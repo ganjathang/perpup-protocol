@@ -89,7 +89,15 @@ function `λ k. empty` before account updates. The model, account bytes,
 expected payouts and refusal codes are unchanged. The exporter regression
 requires this function-valued base in every case.
 
-To reproduce, build the checker at the exact revision above. Create a
+To reproduce in one command (also run in CI by the `antt-check` job):
+
+```sh
+bash conformance/antt/check.sh
+```
+
+The script fetches the pinned `anthropics/rattle` (`3237c1496bb7566637d2bacf51c67d8c984d4e56`) and `aeyakovenko/svm-antt` (`c2e6cc17554550dbc2bcf3d65459b849867623d9`) commits into the exact relative layout `svm-antt`'s unmodified `antt-project.json` expects, builds `antt` when `ANTT_BIN` is not already executable, and runs `antt check --no-cache src` in a disposable project directory. Pass `RATTLE_DIR`, `SVM_ANTT_DIR`, `ANTT_BIN`, or `ANTT_WORK_DIR` to reuse local checkouts or a prebuilt checker binary.
+
+Manual setup: build the checker at the exact revision above. Create a
 project directory with the five `.antt` modules here copied into `src/`
 and this `src/Lib.antt`:
 

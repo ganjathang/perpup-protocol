@@ -34,7 +34,7 @@ Replay compares all five executable digests and checks each named statement for 
 
 ### Rattle / AnTT model and fixture check
 
-Separate from the Lean 4 replay above, [`conformance/antt/`](../conformance/antt/README.md) checks concrete model and fixture modules with Anthropic's Rattle AnTT checker (`3237c1496bb7566637d2bacf51c67d8c984d4e56`) and [`svm-antt`](https://github.com/aeyakovenko/svm-antt) (`c2e6cc17554550dbc2bcf3d65459b849867623d9`). On 19 December 2026 `antt check --no-cache src` accepted all **173 declarations** with **0 rejections and 0 holes** in 0.64 s, covering `CollectModel.antt` + 8 Generation 1 `CollectLocked` fixtures (reusing `svm-antt`'s classic SPL Token `TransferChecked` model) and `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`).
+Separate from the Lean 4 replay above, [`conformance/antt/`](../conformance/antt/README.md) checks concrete model and fixture modules with Anthropic's Rattle AnTT checker (`3237c1496bb7566637d2bacf51c67d8c984d4e56`) and [`svm-antt`](https://github.com/aeyakovenko/svm-antt) (`c2e6cc17554550dbc2bcf3d65459b849867623d9`). On 19 December 2026 `antt check --no-cache src` accepted all **173 declarations** with **0 rejections and 0 holes** in 0.64 s, covering `CollectModel.antt` + 8 Generation 1 `CollectLocked` fixtures (reusing `svm-antt`'s classic SPL Token `TransferChecked` model) and `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`). Reproduce with `bash conformance/antt/check.sh` (also run in CI by the `antt-check` job).
 
 This checks the concrete AnTT model results under the normal checker kernel — not an independent slow-kernel replay, full handler coverage, or equivalence with compiled sBPF binaries. Executable checks run separately in LiteSVM.
 

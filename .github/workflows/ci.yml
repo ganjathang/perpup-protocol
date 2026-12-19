@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
 # Every action is pinned by commit SHA (the tag is in the comment). The heavy jobs reproduce the seven release
-# executables and replay every proof from an empty build directory: only the Lean toolchain download is cached,
-# never build outputs, because build.sh does not re-verify cached outputs.
+# executables and replay every proof from an empty build directory: only the Lean toolchain download and the
+# pinned third-party `antt` checker binary (not a PerpUp release executable) are cached.
 name: ci
 on:
   push:
@@ -77,6 +77,32 @@ jobs:
       - run: lean --version
       - run: lean -DwarningAsError=true protocol/generations/g0001/proofs/Settlement.lean
       - run: lean -DwarningAsError=true protocol/generations/g0001/proofs/FeeCarry.lean
+
+  antt-check:
+    name: Rattle / AnTT model and fixture checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/perpup-antt-cache
+          key: antt-3237c1496bb7566637d2bacf51c67d8c984d4e56-ubuntu-24.04-${{ runner.arch }}-v1
+      - name: Install Rust nightly-2026-08-15 if checker binary is not cached
+        run: |
+          if [ ! -f /tmp/perpup-antt-cache/antt ] || [ ! -x /tmp/perpup-antt-cache/antt ]; then
+            rustup toolchain install nightly-2026-08-15 --profile minimal
+          fi
+      - name: Check PerpUp AnTT modules against pinned Rattle and svm-antt
+        env:
+          ANTT_BIN: /tmp/perpup-antt-cache/antt
+          ANTT_CACHE_BIN: /tmp/perpup-antt-cache/antt
+        run: bash conformance/antt/check.sh
 
   release-build:
     name: Historical (curve-first-1) release hashes and proofs

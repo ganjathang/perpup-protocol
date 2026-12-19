@@ -69,19 +69,20 @@ Full program IDs, SHA-256 digests, byte sizes, deployed slots, DEX (`aniXDYsDUse
 | --- | --- | --- |
 | Standalone G1 arithmetic proofs | Lean 4.36.0 | `Settlement.lean` (9 theorems) and `FeeCarry.lean` (3 theorems) — run in CI |
 | Full G1 proof replay | Lean 4.36.0 | 26 named G1 statements + 19 pinned upstream Core/Matcher/Adapter statements via [`tools/verify/replay-g1.py`](tools/verify/replay-g1.py) |
-| AnTT fixture & model checks | Rattle AnTT + `svm-antt` | **173 declarations accepted, 0 rejections, 0 holes** in 0.64 s — `CollectModel.antt` + 8 G1 `CollectLocked` fixtures reusing `svm-antt` SPL `TransferChecked`, plus `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`) ([`conformance/antt/README.md`](conformance/antt/README.md)) |
+| AnTT fixture & model checks | Rattle AnTT + `svm-antt` | **173 declarations accepted, 0 rejections, 0 holes** in 0.64 s — `CollectModel.antt` + 8 G1 `CollectLocked` fixtures reusing `svm-antt` SPL `TransferChecked`, plus `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`) — runs in CI (`antt-check`, [`conformance/antt/README.md`](conformance/antt/README.md)) |
 | Conformance suite | LiteSVM (Rust) | 68 frozen `curve-first-1` fixtures, 4 upstream `percolator-rattle` Core `RefreshLeg` vectors, and 30 G1 draft vectors ([`conformance/README.md`](conformance/README.md)) |
 
 > [!NOTE]
 > Proofs check models or Lean source definitions, **not** compiled sBPF executables. The `lean-svm` compiler is not verified, and Rattle does not yet have an sBPF backend. Executable correspondence and runtime behavior are checked separately via LiteSVM and on-chain byte verification.
 
-Check the standalone G1 specification and arithmetic proofs locally (Node.js and Lean 4.36.0):
+Check the standalone G1 specification and arithmetic proofs locally (Node.js and Lean 4.36.0; `check.sh` also requires `git`, `tar`, and Rust `nightly-2026-08-15` unless `ANTT_BIN` is set):
 
 ```sh
 node tools/spec/check-spec.mjs
 node --test tools/spec/check-spec.test.mjs
 lean -DwarningAsError=true protocol/generations/g0001/proofs/Settlement.lean
 lean -DwarningAsError=true protocol/generations/g0001/proofs/FeeCarry.lean
+bash conformance/antt/check.sh           # fetches pinned Rattle + svm-antt, builds antt if needed, checks all 5 .antt modules
 ```
 
 ### Reproduce the Generation 1 local draft
