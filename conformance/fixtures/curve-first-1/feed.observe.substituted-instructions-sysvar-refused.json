@@ -1,0 +1,141 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "feed.observe.substituted-instructions-sysvar-refused",
+  "description": "Observe with a substituted Instructions sysvar account is refused (1002).",
+  "kind": "recorded",
+  "rule": "SPEC 6 Observe: the Instructions sysvar",
+  "tags": [
+    "feed",
+    "observe",
+    "refusal"
+  ],
+  "source": {
+    "ordinal": 9,
+    "scenario": "feed_observe_refusals_leave_every_byte_unchanged"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "1003",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000001"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": [
+      {
+        "address": "11111111111111111111111111111111",
+        "name": "system"
+      },
+      {
+        "address": "Ed25519SigVerify111111111111111111111111111",
+        "name": "ed25519-precompile"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "role": "feed",
+      "address": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "referenceSha256": "7ae811462832c4f10fe0b7c941626ee760c66811462b8c01596d3f6044218a2b"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "9Nf1aDFnUHAjYKXhYBmbwQqEBcJn3LAaUseL5XMqoNDy",
+      "lamports": "1788160",
+      "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "executable": false,
+      "data": "UFVFVklEMDIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMgEAAAAAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eakpMMpqZm8pfQogAt3AfXnSY/XMu2SNas0JfVDzMhG0wQDh9QUAAAAAoIYBAAAAAAAAo+ERAAAAAP5352gAAAAA6AMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb/AAAAAAA="
+    },
+    {
+      "address": "9UHgaYR7yB5qTGEs5Rx4FDoBxW4nmm8CAmfGurm4a42a",
+      "lamports": "1000000",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "address": "A6oPDb2dDGmXtWCqpcwPckHVoSQfD1wRCLaDFf8wvN52",
+      "lamports": "9998126840",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "A6oPDb2dDGmXtWCqpcwPckHVoSQfD1wRCLaDFf8wvN52",
+    "signers": [
+      "A6oPDb2dDGmXtWCqpcwPckHVoSQfD1wRCLaDFf8wvN52"
+    ],
+    "instructions": [
+      {
+        "programId": "Ed25519SigVerify111111111111111111111111111",
+        "accounts": [],
+        "data": "AQAwAP//EAD//3AAAAH//0plE04S6H+Kou38/NW8jeQYv8m30Jfw/A5/zEK1dlgvnOCI2C/jy+F8MyJmgiP7/vS5Oe2TFkGIyITXMvd9BRTtclxn1wuyXSS4tOsFvTBCaW50gLdMG1q5RMkS2U+LDlBFUlBVUF9GRUVEX09CUzHOWdtQgPwsbTvPfKkHEtPC5ebCjyfw37uZU72wiUwDq0ZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjLG+nrzvtutOj1l82qryXQxsbvkwtL24OR8pgIDRS9dYQEACQYAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eakpMMpqZm8pfQogAt3AfXnSY/XMu2SNas0JfVDzMhG0wUAjBQYAAAAAiIoBAAAAAAAKo+ERAAAAAP9352gAAAAA6wMAAAAAAAA="
+      },
+      {
+        "programId": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+        "accounts": [
+          {
+            "pubkey": "A6oPDb2dDGmXtWCqpcwPckHVoSQfD1wRCLaDFf8wvN52",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "9Nf1aDFnUHAjYKXhYBmbwQqEBcJn3LAaUseL5XMqoNDy",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "9UHgaYR7yB5qTGEs5Rx4FDoBxW4nmm8CAmfGurm4a42a",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "SysvarRent111111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "data": "AA=="
+      }
+    ]
+  },
+  "expect": {
+    "status": "failure",
+    "error": {
+      "scope": "instruction",
+      "instructionIndex": 1,
+      "type": "Custom",
+      "code": 1002
+    },
+    "accounts": [
+      {
+        "address": "A6oPDb2dDGmXtWCqpcwPckHVoSQfD1wRCLaDFf8wvN52",
+        "exists": true,
+        "lamports": "9998116840",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      }
+    ],
+    "unchanged": [
+      "9Nf1aDFnUHAjYKXhYBmbwQqEBcJn3LAaUseL5XMqoNDy",
+      "9UHgaYR7yB5qTGEs5Rx4FDoBxW4nmm8CAmfGurm4a42a"
+    ]
+  }
+}

@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The PerpUp Authors
+# Every action is pinned by commit SHA (the tag is in the comment). The heavy jobs reproduce the seven release
+# executables and replay every proof from an empty build directory: only the Lean toolchain download is cached,
+# never build outputs, because build.sh does not re-verify cached outputs.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Privacy, hygiene and licence gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: node tools/gate/gate.mjs . --config tools/gate/gate-config.json
+      - run: node tools/docs/gen-reference.mjs --check
+
+  node-tests:
+    name: Node tests (offline), Node ${{ matrix.node }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        node: ['20', '22', '24']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node tools/run-tests.mjs
+
+  release-build:
+    name: Reproduce the seven release hashes and replay the proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: protocol/.build/generations/curve-first-1/toolchain
+          key: lean-toolchain-${{ hashFiles('protocol/upstream-pins.json') }}-v2
+      # build.sh installs Lean 4.36.0 from the pinned release archive (SHA-256 checked) when it is not on PATH,
+      # fetches and verifies the pinned upstream commits, replays upstream's proofs and checks every proof file.
+      - run: protocol/generations/curve-first-1/build.sh --profile release
+      - run: node tools/verify/compare-build.mjs protocol/.build/generations/curve-first-1/build-receipt.json
+
+  litesvm-tests:
+    name: LiteSVM tests of the three PerpUp programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: protocol/.build/generations/curve-first-1/toolchain
+          key: lean-toolchain-${{ hashFiles('protocol/upstream-pins.json') }}-v2
+      - run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' protocol/generations/rust-toolchain.toml)" --profile minimal
+      - run: node rehearsal/draft-manifest.mjs --out draft.json
+      - run: CURVE_FIRST_GENERATION_JSON=draft.json protocol/generations/curve-first-1/build.sh --profile draft --test --launch-test
+      - run: protocol/generations/curve-first-1/sources/feed/test.sh
+      # The frozen conformance suite on the draft executables the two steps above built: every fixture twice, the
+      # executables must be the recorded ones. The runner reuses the pinned nightly installed above; the second
+      # command checks the same fixtures through the adapter boundary with a pure JavaScript model (4 of 68 fixtures).
+      - run: conformance/run.sh
+      - run: conformance/runner/target/release/conformance-runner run conformance/fixtures/curve-first-1 --filter launch.reopen --adapter node conformance/adapters/node/reopen-model.mjs
+      - run: node --test conformance/tools/upstream-replay.test.mjs
+        env:
+          CONFORMANCE_CORE_ELF: protocol/.build/generations/curve-first-1/elf/percolator.so

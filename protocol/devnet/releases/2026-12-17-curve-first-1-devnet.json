@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "kind": "perpup-curve-generation",
+  "generation": "curve-first-1",
+  "label": "PerpUp v0.2-Alpha (curve first, generation 1)",
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+  "quoteMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "quoteDecimals": 6,
+  "fundingTargetUsdc": 500,
+  "netTargetRaw": "500000000",
+  "upgradeAuthority": null,
+  "programs": {
+    "core": "GsVEwoG25Fo1p2JfDGVBNMtqgE6QfKAfGbjhv3xhU1p5",
+    "adapter": "7VoivZfCRrpxme5eTexLGp7pZpmqhkpTQP2R3N5Wzyq9",
+    "feed": "JA24MriUTRK3EuQS6ecAETwZv5dDg5PkiNTB8fuAbrDr",
+    "vault": "8ZFJLsg3EWmcgsPvfNiz9iDochN49pLmTL9648Pu6tL1",
+    "matcher": "98US5haoezTb33Z8gVMGtzZ1gzaNp2m8bhGxuUZ4R8nj",
+    "launch": "6CT9jddYSUeKZd3Zf14girMe3Mh93qmwsdvkJTCMpwZb",
+    "feeSplitter": "4Ax46hZd5giezYv76v1cEP1wVWNZpiewi2wyvyNzeMtS"
+  },
+  "programData": {
+    "core": "EGjvwvLp1FRL3GtJmq8boiy5Hmq3ywqPCT9cE8UDwYcf",
+    "adapter": "C9d7mDRzp8fs4HghPxKhnCnN2Gq22z4PbnydW1vJX9Sw",
+    "feed": "2huvAYjhFgVYeq3Pcx4aT8635UbK59dVfiaE9a3HTcoS",
+    "vault": "8hsEmNJBbaZXRV4txZZPwSZrW8JsZddNsVaSZ3aXZUfy",
+    "matcher": "9kN4YY823Yj2gwGHRXsE4xbZtfiEKhkfDwGnRXaAfuGL",
+    "launch": "7AnmZg1XKjVZ2NdwTDxw3LWcUpmgkjHVQPWUg2hvKsrs",
+    "feeSplitter": "6jQYK6XYqCmu3NAc4Zf6uZUPdCr8T2yjZWfazjfG9kaX"
+  },
+  "sha256": {
+    "core": "a79323f143268571169ff496118d9e8149e0eb942297a40779e5280d0d947e26",
+    "adapter": "2b4c1e5a6cffe48634e00213b1ff4a4a5c15350a540b7c4b0dc0b957beba4182",
+    "feed": "af94dae3e2e314bcd0d2cee5acf33e0d6c840cc6ce762aa8c31f868e2294b7d1",
+    "vault": "abffc0196a2bdc86a626a7eb5907c8e02cafad9fe3747482a328303d870ec4e2",
+    "matcher": "763e3465f58fa70bfe94f40ab688420fdfd240a9e89bbb52ea3fa634757990bc",
+    "launch": "0507efffdeaec07dc1552d6e7e538692aec0cd813308ec9a5be38e0d5bac6e9a",
+    "feeSplitter": "d004c6c882642ac41728660d10fae65904951185f373f14efedb06d854d36bee"
+  },
+  "deployedSlot": {
+    "core": "534232516",
+    "adapter": "534232583",
+    "feed": "534232850",
+    "vault": "534232719",
+    "matcher": "534232651",
+    "launch": "534232913",
+    "feeSplitter": "534232782"
+  },
+  "authorityRemovedSlot": {
+    "core": "534232535",
+    "adapter": "534232599",
+    "feed": "534232869",
+    "vault": "534232734",
+    "matcher": "534232667",
+    "launch": "534232928",
+    "feeSplitter": "534232802"
+  },
+  "signatures": {
+    "core": {
+      "deploy": "38C1kC3fgQDw2H9jYeQVpopGXPXVL8JiNxRcBygNp3657dFPwsdx7NytzaYJavgGiHqK9Q8C7bJvunVicEu4xpiY",
+      "removeAuthority": "22bJ6HGbWEUaYg4icFdizjngkkAAkQbEromxN1bEV2cTrNmhdivAqSHHMerThdS8kVR4RbwFGVHpAodLhzJXCYrZ"
+    },
+    "adapter": {
+      "deploy": "JwNFdGKGBPShgsEgDW7CTiMjda7K5kYZkidTGtEk2WokuR2Vm7iYoagc6iYj5r3bGuUEPdQE4HHZfMiH4T9MuvR",
+      "removeAuthority": "44QcDNcoFBq3WGMgXCJDs9mj5Hyvy6az12sagrgsjSTqXXsSZ4Xp7sTYfs7gidHEYeeQh7YVqECLSP5ncB9kRSAD"
+    },
+    "feed": {
+      "deploy": "4rbtrG5eAxXzdExXPzhY5ZqyrZpQnDMkYFW45KC373SegauPyNuBSzfQgYUgUczyjnKrJ9M1eQyPPTttiiPAZkXc",
+      "removeAuthority": "S19gdkUn8yhMU1Y9CHmXDZGtYMV44EX8S2vxi4k7f42h45vuxVvQZSy5vNASGwcqyZWee5XrG161SNg9sVjQfoG"
+    },
+    "vault": {
+      "deploy": "2NQb5gGGwFsGytisFASPqU28Diy3VFeARTa8prMHbLZcyygUTKMrAbPqDtA7SbRkodj7kCtYURHbQtdoQUkLX4ok",
+      "removeAuthority": "4BtwgUFE8VyWMaYqau5Rr9H7ju7QbkcPvbfKL3PBWsiKE7FmGnEs3iwT7guSkjCvTZpn5esCgYTLRFHy1Q54ZUHf"
+    },
+    "matcher": {
+      "deploy": "w92NfmVXyw1WEnkA13B6MpELgoYr4AmL22kN2SfvUnJ4j4q4692ujwtqmG1TYMXhYSNLBBcecxY4hkSRZXhsai8",
+      "removeAuthority": "37RFYfpe5RvTp6BF4hDCuH6i79HkvvCvge56P7kDR6VCtwWRcFAZE9PsvZoeppcvtPKN4AiEhy6SHF3b39MYASWM"
+    },
+    "launch": {
+      "deploy": "5HzYFRLWZcC9PvPWoWE9iZX3KR1j4r3Yccp1UGNMrX21chcTFceW1zi3iFr6ZqpCMRrU5YjeEyRkNsRNhPz9idc6",
+      "removeAuthority": "4qz4wZfLVhwa2r1mLRTz5MnkZrX4cwnY7jVqLkqJRKErmbthnaUHsVu3LbiBdhxYPjkj2Qo5GDsf9baAsm9kHHes"
+    },
+    "feeSplitter": {
+      "deploy": "4KfBnN8ZzJg5PYm9H56BEENf8ZYAESvAAc2GcrB1PLX1ZaAVQF7rtu7zxqj3Waf8NL2n6NxZTRzJusoZ3GDhUook",
+      "removeAuthority": "4jD9sZNidjMhvkcu2PP6exyy78ZN2bjdnnDs4uUKS3ZL7arJkTzGvVYq5pZTV2EpUrFTAzPT7TVJNKBrNiHJZMiZ"
+    }
+  },
+  "deploySlot": {
+    "core": "534232516",
+    "adapter": "534232583",
+    "feed": "534232850",
+    "vault": "534232719",
+    "matcher": "534232651",
+    "launch": "534232913",
+    "feeSplitter": "534232782"
+  },
+  "dex": "9sZFUM4fqGScFC25cFjSz7n6crQt3C8j2ogiAVUoGZKs",
+  "treasuryOwner": "2512yELjMQ8DkbbZvBoVN9P2wbBWxj1TVfSVYs1Gyqd1",
+  "feedPublisher": "EzmWYnb5S2WXM1m8LrSBTG6ByVm6zJd3tLUxYwDedcmA",
+  "sourceCommit": "ec6877d32d5f7b79aa2e5c374268ead7b31cbda9",
+  "upstream": {
+    "pinsFile": "protocol/upstream-pins.json",
+    "pinsLine": "next",
+    "line": {
+      "note": "Basis of the next generation (D-038: build every generation on the latest Percolator Lean). Heads resolved with git ls-remote and recorded on the date below. leanSvm is the revision the percolatorLean head pins in its lake-manifest.json (what upstream builds, certifies and tests with); leanSvmHead records the lean-svm default branch on the same date when it differs. The pin stays fixed within a generation; replace this section with a named line under released when the generation deploys.",
+      "status": "building",
+      "resolvedOn": "2026-12-17",
+      "percolatorLean": "f8be70ef709181b0b70277810abb4c8492057e35",
+      "leanSvm": "3a065765105f62de10a5e573ae94706f78873771",
+      "leanSvmHead": "69cb22de46f2245cc365b9e4e102429b82ca9467",
+      "percolatorCli": "d7180f62243fb34cc403b62f2f696d059fb5643e",
+      "toolchain": {
+        "lean": "4.36.0",
+        "leanSource": "lean-toolchain of percolator-lean f8be70ef and lean-svm 3a065765 (both leanprover/lean4:v4.36.0); lake-manifest and lakefile of percolator-lean f8be70ef pin lean-svm 3a065765 as a git dependency. lean-svm head 69cb22de is one proof-only commit (Verify) ahead of it.",
+        "leanCommit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+        "leanCommitSource": "the Lean 4.36.0 build that protocol/devnet/build-core-fees.sh already asserts; not stated in the upstream repositories",
+        "liteSvm": "0.18.2",
+        "liteSvmSource": "svm-runner/Cargo.toml and Cargo.lock of percolator-lean f8be70ef",
+        "rust": "nightly-2026-11-19",
+        "solanaAgave": "4.3.2",
+        "rustSource": "percolator-lean f8be70ef ships no rust-toolchain file. Minimum 1.97.1: the rust-version of litesvm 0.18.2 and the agave 4.3.2 crates locked in svm-runner/Cargo.lock (cargo +1.90.0 check --locked refuses with that message). Verified: svm-runner builds and its tests run with nightly-2026-11-19 (rustc 1.102.0-nightly), the channel of protocol/generations/rust-toolchain.toml. See docs/operations/briefs/2026-12-17-wp0-upstream-rebase.md.",
+        "solanaAgaveSource": "Agave runtime crates (solana-program-runtime, agave-feature-set) 4.3.2 under LiteSVM 0.18.2 in svm-runner/Cargo.lock of percolator-lean f8be70ef: the runtime upstream tests against. Neither repository names an Agave CLI or validator version; the deploy CLI is recorded per deployment (this repository deploys with 4.4.1, protocol/devnet/deploy.sh)."
+      }
+    }
+  },
+  "build": {
+    "receipt": "protocol/.build/generations/curve-first-1/build-receipt.json",
+    "receiptSha256": "bd47b384a3e8bc95bf5c1aa24caa4e2bbbb05ff00f7c8088cb666cd26714c7c6",
+    "identityProfile": "release",
+    "toolchain": {
+      "lean": "4.36.0",
+      "rust": "nightly-2026-11-19",
+      "agave": "4.3.2"
+    },
+    "proofReplay": {
+      "status": "replayed",
+      "command": "lake build --wfail Percolator Percolator.Core.Dispatch Percolator.Matcher Percolator.OracleAdapter Percolator.RewardModule Percolator.InsuranceModule Percolator.PercolatorVault Percolator.EvilMatcher Percolator.LimitMatcher Percolator.OracleAmmMatcher Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule Examples.Noop Percolator.Verify.TypedCompanionFixes Percolator.Verify.TypedHygieneCheck; lake build --wfail LeanSVM.Compiler.LowerABISelfTest LeanSVM.Compiler.LowerTraceCoreRegression LeanSVM.Compiler.LowerTraceCursorABIRegression LeanSVM.Compiler.LowerTraceGovRegression LeanSVM.Compiler.LowerTraceGovRewAdpRegression LeanSVM.Compiler.LowerTraceInsVaultRegression LeanSVM.Compiler.LowerTraceJoinPruningRegression LeanSVM.Compiler.LowerTraceLimitInsRegression LeanSVM.Compiler.LowerTraceMatcherRegression LeanSVM.Compiler.LowerTraceMultiAllocRegression LeanSVM.Compiler.LowerTraceNarrowRegression LeanSVM.Compiler.LowerTraceOracleAmmRegression LeanSVM.Compiler.LowerTracePairJoinRegression LeanSVM.Compiler.LowerTraceScalarJoinRegression LeanSVM.Compiler.LowerTraceStackAllocProgRegression LeanSVM.Verify.HygieneCheck LeanSVM.Verify.SepHeapIris",
+      "seconds": 3,
+      "orphanCheck": "REACHABLE=112/112, VERIFY_REACHABLE=92/92, ORPHANS=0",
+      "certifiedDigests": "checked in this run (TypedCertifiedIndex elaborated by the upstream proof replay)",
+      "coverageComplete": true,
+      "percolatorVerify": "94/94",
+      "leanSvm": "310/311",
+      "generationProofFiles": "15/16"
+    }
+  },
+  "verification": {
+    "commitment": "finalized",
+    "rpc": "https://api.devnet.solana.com",
+    "deployRpc": "https://devnet.helius-rpc.com",
+    "minimumSlot": 534232928,
+    "contextSlot": {
+      "core": 534232935,
+      "adapter": 534232935,
+      "feed": 534232935,
+      "vault": 534232935,
+      "matcher": 534232935,
+      "launch": 534232935,
+      "feeSplitter": 534232935
+    },
+    "configSha256": "fa226fb6ecccad1137524c7403f073347878840b44ce644a106ec03bd85b6907",
+    "verifiedAt": "2026-12-17T23:59:43.476Z",
+    "method": "protocol/generations/curve-first-1/release/deploy.mjs readback (second endpoint, finalized, solana program dump)",
+    "elfBytes": {
+      "core": 113664,
+      "adapter": 25152,
+      "feed": 18736,
+      "vault": 69120,
+      "matcher": 35472,
+      "launch": 59960,
+      "feeSplitter": 10184
+    }
+  }
+}

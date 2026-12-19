@@ -1,0 +1,125 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "feed.observe.creates-record",
+  "description": "A relayer unrelated to the publisher relays a signed observation; FEED creates the record with exactly the signed fields.",
+  "kind": "recorded",
+  "rule": "SPEC 6 Observe: anyone may relay a signed observation; FEED writes the record [\"ev\"+venue, mint]",
+  "tags": [
+    "feed",
+    "observe"
+  ],
+  "source": {
+    "ordinal": 0,
+    "scenario": "feed_observe_from_any_relayer_writes_exactly_the_signed_fields"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "1000",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000000"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": [
+      {
+        "address": "11111111111111111111111111111111",
+        "name": "system"
+      },
+      {
+        "address": "Ed25519SigVerify111111111111111111111111111",
+        "name": "ed25519-precompile"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "role": "feed",
+      "address": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "referenceSha256": "7ae811462832c4f10fe0b7c941626ee760c66811462b8c01596d3f6044218a2b"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R",
+      "lamports": "10000000000",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R",
+    "signers": [
+      "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R"
+    ],
+    "instructions": [
+      {
+        "programId": "Ed25519SigVerify111111111111111111111111111",
+        "accounts": [],
+        "data": "AQAwAP//EAD//3AAAAH//0plE04S6H+Kou38/NW8jeQYv8m30Jfw/A5/zEK1dlgvmRxOLJV3cCfilPk8jpWFADc6IVa8xJOWIxttyAMJbhBI/1advb2tMEel1ACrExFYGckSinJjsJB/W0gaozvtD1BFUlBVUF9GRUVEX09CUzHOWdtQgPwsbTvPfKkHEtPC5ebCjyfw37uZU72wiUwDq0ZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTHG+nrzvtutOj1l82qryXQxsbvkwtL24OR8pgIDRS9dYQEACQYAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eamkxvNMRuhu/OgG1jWBcl8W1WLJq3c0/ydEYwunFLT901DkAwkAAAAA0k4CAAAAAAAAo+ERAAAAAP5352gAAAAA6AMAAAAAAAA="
+      },
+      {
+        "programId": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+        "accounts": [
+          {
+            "pubkey": "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "Bf3Z4v55v1DYsHB41os2aPF7q7NiWCErFNpCeAXQ3W6y",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "Sysvar1nstructions1111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "SysvarRent111111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "data": "AA=="
+      }
+    ]
+  },
+  "expect": {
+    "status": "success",
+    "accounts": [
+      {
+        "address": "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R",
+        "exists": true,
+        "lamports": "9998201840",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      },
+      {
+        "address": "Bf3Z4v55v1DYsHB41os2aPF7q7NiWCErFNpCeAXQ3W6y",
+        "exists": true,
+        "lamports": "1788160",
+        "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+        "executable": false,
+        "data": "UFVFVklEMDIxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMQEAAAAAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eamkxvNMRuhu/OgG1jWBcl8W1WLJq3c0/ydEYwunFLT901DkAwkAAAAA0k4CAAAAAAAAo+ERAAAAAP5352gAAAAA6AMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb+AAAAAAA="
+      }
+    ],
+    "unchanged": []
+  }
+}

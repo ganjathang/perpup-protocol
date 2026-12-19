@@ -1,0 +1,79 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
+# Trust model
+
+What the programs guarantee on their own, what they depend on, and what happens when a dependency fails. Addresses are in [DEPLOYMENTS.md](DEPLOYMENTS.md).
+
+## Generation 1
+
+Use only test funds. The five program upgrades are disabled. The single publisher still selects and signs both observations. A faulty or compromised publisher can misprice a market. The keeper must maintain each market inside its 2,667-slot window. A lapse can lead to permanent wind-down.
+
+Depositing or redeeming just before a price update can shift gains or losses between LPs. A tiny open position can delay locked payouts. Even a small balance can keep a curve in its tier. Rent calculations assume a threshold of 1.0 or 2.0. Review the [G1 specification](../protocol/generations/g0001/SPEC.md) before relying on any particular exit.
+
+The following sections describe the earlier experimental generation.
+
+## Summary
+
+| Component | Trusted for | If it fails |
+| --- | --- | --- |
+| PerpUp programs (Launch, FEED, fee splitter) | Correct custody and accounting | No upgrade path. A fix is a new generation; exits of the old one stay callable |
+| Percolator Lean programs | Margin, liquidation, vault accounting, wind-down | Same: immutable, upstream's behaviour including any defect |
+| Price publisher (one key) | Honest, live prices | False prices can migrate a curve or move a mark; a stopped publisher halts migration and marks, and markets can then be wound down |
+| Quote token issuer | Not freezing protocol accounts | Transfers involving a frozen account fail; no program-level remedy |
+| lean-svm compiler | Translating source to bytecode faithfully | Proved source properties may not hold for the executable |
+| Solana runtime and cluster | Execution, Ed25519 precompile, sysvars, liveness | Out of scope of any program |
+
+## What needs no trust
+
+- **Immutability.** None of the programs has an upgrade authority. The three PerpUp programs have no administrator, pause or parameter instruction; Launch configures each market's Percolator accounts once, at graduation, as the curve's PDA. [VERIFY.md](VERIFY.md) shows how to check the deployed bytes and the missing authority.
+- **Permissionless operation.** Open, Buy, Sell, Reopen, the fee splitter Crank, StartWindDown, ClearDeadLeg, ResolveMarket, ClaimResolved and Claim need no PerpUp key. The [client](../client/README.md) sends each of them from any wallet through any RPC endpoint.
+- **Fixed destinations.** Every transfer in the three PerpUp programs goes to an account the code checks: curve fees and the treasury share to a token account of the compiled treasury owner, LP capital into the vault portfolio of the curve's own vault. Sell and Claim require the signer's authority to burn the shares; the quote destination is chosen by the caller, and the client uses the signer's associated token account. This is established by review and by tests that substitute accounts and observe the refusal. It is not proved: Graduate's CPI chain and the account bindings are outside the proofs ([PROOFS.md](PROOFS.md)).
+- **The treasury cannot block exits.** The programs accept any plain quote token account owned by the treasury owner, and anyone can create one. Closing a treasury account does not stop buys, sales, cranks or claims.
+
+## Price publisher
+
+A Devnet program cannot read Mainnet accounts. Prices are Mainnet pool observations signed by one key, compiled into FEED and operated by PerpUp.
+
+FEED enforces:
+
+- a record holds exactly what that key signed for this cluster, this program, this mint, Mainnet USDC as quote and a registered venue;
+- the observation is fresh and newer than the stored one, with confidence within 5 % of price;
+- a market feed is built from two such records of different venues and pools that agree within 1 %.
+
+FEED cannot enforce that the publisher read the pool honestly, that the pool is the one named, that the price is not inverted, or that the two pools are economically independent. "Two venues" means two pools on two DEX programs, observed and signed by one party.
+
+| Failure | Effect | Recovery |
+| --- | --- | --- |
+| Key signs false prices | A curve can migrate at a false price. A market's mark can move by at most 0.75 % per update, which can trigger liquidations | None in the affected generation |
+| Publisher stops | No curve migrates. Markets receive no marks | Frozen curves reopen after 600 s and holders sell ([EXITS.md](EXITS.md) A). After 2,667 slots anyone winds a market down and LPs claim (EXITS.md B) |
+
+The publisher's selection, validation, aggregation and signing policy is in [`publisher/`](../protocol/generations/curve-first-1/publisher/README.md). Publishing the code does not prove that the operator runs it. The admission rule (two venues, 15,000 USD of depth) is publisher policy, not a program rule.
+
+## Quote token
+
+The quote token is Circle's Devnet USDC, which has a freeze authority. The DEX is initialised with `allowFreeze = 1`. The SPL Token program refuses every transfer from or to a frozen account:
+
+| Frozen account | Blocked |
+| --- | --- |
+| DEX vault | Deposits, withdrawals, claims and wind-down payouts of every market |
+| Curve escrow | Buy, Sell and Graduate of that curve |
+| Treasury token account | Buy, Sell, Crank and Claim using it; another account of the treasury owner works unless frozen too |
+| Holder account | That holder's claim into it |
+
+This table is derived from the source and has not been exercised.
+
+## Proofs and compiler
+
+Each Lean proof states a property of a model, of a source definition or of the program source under lean-svm's semantics ([PROOFS.md](PROOFS.md) names the level). Nothing is proved about the executables. The lean-svm compiler is not verified; `--certify` is upstream's lowering certification, not a proof about a given executable. What can be checked independently is that the source builds to the deployed bytes ([VERIFY.md](VERIFY.md)). Scope and exclusions: [PROOFS.md](PROOFS.md).
+
+## Upstream programs
+
+Core, Vault, Matcher and Oracle Adapter are Percolator Lean at the pinned commit, unmodified. Their executables equal upstream's certified digests and the release build replays upstream's proofs. Margin, liquidation, wind-down, resolution and vault accounting are upstream's behaviour.
+
+## Known limits
+
+- **Claims are limited by open positions.** While the vault portfolio holds a position, five times its initial margin stays in the vault, in an active market a claim needs a market feed at most 60 s old, and the client does not build that claim ([SPECIFICATION.md](SPECIFICATION.md) §8, [EXITS.md](EXITS.md) C).
+- **Fee capture before a crank.** A vault deposit placed just before a crank receives part of the fees accrued earlier (§8).
+- **Slot-based staleness.** 2,667 slots are about ten minutes at 225 ms per slot and longer at slower slots.
+- **Liquidation on an old mark.** Until wind-down starts, Core may liquidate on a mark up to 2,667 slots old.
+- **No external audit.** They have had an AI-assisted security review only. The programs are deployed on Devnet only; a Devnet reset removes them.

@@ -1,0 +1,703 @@
+{
+  "schemaVersion": 1,
+  "tool": {
+    "name": "qualify-upstream",
+    "version": 2
+  },
+  "startedAt": "2026-12-18T20:52:51.930Z",
+  "finishedAt": "2026-12-18T21:22:36.137Z",
+  "candidate": {
+    "commit": "7bc56732ce90baa74456ec210df8f95dc397211b",
+    "committedAt": "2026-12-18T19:54:26Z",
+    "leanSvm": "82342d340737e13de9ced95acc818248f1bba08d",
+    "toolchain": "leanprover/lean4:v4.36.0"
+  },
+  "baseline": {
+    "commit": "f8be70ef709181b0b70277810abb4c8492057e35",
+    "pinsPath": "next",
+    "leanSvm": "3a065765105f62de10a5e573ae94706f78873771",
+    "toolchain": "leanprover/lean4:v4.36.0"
+  },
+  "inputs": {
+    "perpupInputsSha256": "3d9b33cd854af04cc2ef98dc86a99d304f4dded3f1829687a722af62b78c7e04",
+    "tools": {
+      "lean": {
+        "version": "Lean (version 4.36.0, arm64-apple-darwin24.6.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+        "sha256": "a4c5d3dfc1672faf014e59bd17724035259ff0d22a4ffbdf5a75e142f564817e"
+      },
+      "lake": {
+        "version": "Lake version 5.0.0-src+611c117 (Lean version 4.36.0)",
+        "sha256": "a0e516de0ba03a26cb90c80f06666022ef9de3f0943f8b26e9b902d229b43ebe"
+      },
+      "python3": {
+        "version": "Python 3.13.5",
+        "sha256": "23fd3fcafb3ca2399bed60cd6009c607d3a180075fa7d8adced528b88f43d08d"
+      },
+      "git": {
+        "version": "git version 2.50.1 (Apple Git-155)",
+        "sha256": "61e77a2d557f8677a9da3b403c054c8b6e2d2ba5f6389bce100b55b65977df2e"
+      },
+      "node": {
+        "version": "v24.22.3",
+        "sha256": "ba7073582822078d8c90bca3facacc46690bc5366fab4b815aeef9148cd6e854"
+      },
+      "rustc": {
+        "version": "rustc 1.102.0-nightly (65ce8611f 2026-11-18)",
+        "sha256": "70c0283807742fab392cce718d81e55ced4e90841a7fe551c69582435dd19f1f"
+      },
+      "cargo": {
+        "version": "cargo 1.102.0-nightly (f93c676e3 2026-11-15)",
+        "sha256": "2e514fd28a1192c5236fb8e9bbd9db66ecf2a7e3dd322f582e0d3364fa24db0c"
+      }
+    }
+  },
+  "costTolerancePct": 1,
+  "allowedUpstreamTestLossPct": 0,
+  "steps": [
+    {
+      "id": "fetch",
+      "item": "a",
+      "title": "Fetch upstream at the commit, verify the clean checkout",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 0,
+      "evidence": [
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/lake-manifest.json",
+          "sha256": "1b454272f894b923a0ead1c5b52c761cbdd093e8439d75b55dac97b2e9f25a06",
+          "bytes": 1515
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/lean-toolchain",
+          "sha256": "582a63f8f9c5128067b688778c1051cf1464c3ca9d57b9325025c051c29b774a",
+          "bytes": 25
+        }
+      ],
+      "details": {
+        "commit": "7bc56732ce90baa74456ec210df8f95dc397211b",
+        "committedAt": "2026-12-18T19:54:26Z",
+        "leanSvm": "82342d340737e13de9ced95acc818248f1bba08d",
+        "toolchain": "leanprover/lean4:v4.36.0",
+        "packages": [
+          {
+            "name": "batteries",
+            "url": "https://github.com/leanprover-community/batteries",
+            "rev": "b4b25a3886a16daacaf6615c2eea7170a6e8f458",
+            "inputRev": "v4.36.0",
+            "subDir": null,
+            "inherited": true
+          },
+          {
+            "name": "iris",
+            "url": "https://github.com/leanprover-community/iris-lean.git",
+            "rev": "40e6418437a794dcd0429bfbe4d6b60fdafb2ecd",
+            "inputRev": "40e6418437a794dcd0429bfbe4d6b60fdafb2ecd",
+            "subDir": "Iris",
+            "inherited": true
+          },
+          {
+            "name": "lean-svm",
+            "url": "https://github.com/aeyakovenko/lean-svm.git",
+            "rev": "82342d340737e13de9ced95acc818248f1bba08d",
+            "inputRev": "82342d340737e13de9ced95acc818248f1bba08d",
+            "subDir": null,
+            "inherited": false
+          },
+          {
+            "name": "Qq",
+            "url": "https://github.com/leanprover-community/quote4",
+            "rev": "ff055a2fcc835935e0ae607339b455a5f5896b4b",
+            "inputRev": "v4.36.0",
+            "subDir": null,
+            "inherited": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "manifest",
+      "item": "a",
+      "title": "Toolchain and package manifest against the previous pin",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 0,
+      "evidence": [
+        {
+          "path": "results/manifest.json",
+          "sha256": "15980db621a8f6ad2e12684ee12e06ee635201fb3081d3c0c519e9b9efcbb266",
+          "bytes": 880
+        }
+      ],
+      "details": {
+        "toolchain": {
+          "before": "leanprover/lean4:v4.36.0",
+          "after": "leanprover/lean4:v4.36.0",
+          "changed": false
+        },
+        "leanSvm": {
+          "before": "3a065765105f62de10a5e573ae94706f78873771",
+          "after": "82342d340737e13de9ced95acc818248f1bba08d",
+          "changed": true
+        },
+        "packages": {
+          "added": [],
+          "removed": [],
+          "changed": [
+            {
+              "name": "lean-svm",
+              "before": {
+                "url": "https://github.com/aeyakovenko/lean-svm.git",
+                "rev": "3a065765105f62de10a5e573ae94706f78873771"
+              },
+              "after": {
+                "url": "https://github.com/aeyakovenko/lean-svm.git",
+                "rev": "82342d340737e13de9ced95acc818248f1bba08d"
+              }
+            }
+          ]
+        },
+        "unchanged": false,
+        "notes": [
+          "lean-svm (the compiler) changed: 3a065765105f62de10a5e573ae94706f78873771 -> 82342d340737e13de9ced95acc818248f1bba08d"
+        ]
+      }
+    },
+    {
+      "id": "upstream-proofs",
+      "item": "b",
+      "title": "Upstream's own full check and proof replay",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 940.5,
+      "evidence": [
+        {
+          "path": "logs/proofs.log",
+          "sha256": "7faa93494ab9f4b367e2df1f3e1ed4368e6450d920288ee99aa066faddbf9036",
+          "bytes": 321662
+        },
+        {
+          "path": "logs/upstream-orphans.txt",
+          "sha256": "249ac7aa909dc6d59f7b6ae5ef0d50c03101b062b3c3231442595c2e0c01210f",
+          "bytes": 95
+        },
+        {
+          "path": "logs/proof-leaves.log",
+          "sha256": "28ed305f7c931f1d3ade4c527b35e361c5852b656896a03bf8d85c32ad08ab66",
+          "bytes": 3134
+        }
+      ],
+      "details": {
+        "cold": true,
+        "coldResetDirs": 5,
+        "commands": [
+          "lake build <four modules>",
+          "check_orphans.py",
+          "check_certified_artifacts.py",
+          "lake build --wfail 16 proof targets",
+          "lake build --wfail 68 lean-svm leaves"
+        ],
+        "proofTargets": 16,
+        "lean4svmLeaves": 68,
+        "orphanCheck": "REACHABLE=116/116, VERIFY_REACHABLE=96/96, ORPHANS=0",
+        "seconds": 938
+      }
+    },
+    {
+      "id": "certify",
+      "item": "c",
+      "title": "Core, Vault, OracleAmmMatcher, OracleAdapter certified and compared with the index",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 140.9,
+      "evidence": [
+        {
+          "path": "logs/certify.log",
+          "sha256": "a89c430408d31abd2b8438247f7828bba2ce7480a4eda23a6dcbd8f442f69f51",
+          "bytes": 65260
+        },
+        {
+          "path": "elf-upstream/percolator.so",
+          "sha256": "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f",
+          "bytes": 113584
+        },
+        {
+          "path": "elf-upstream/percolator.certify.log",
+          "sha256": "2d1bb803ae80e2e7a95f0ee683cbef8f04ef0b760dbcb5dda6ac95aa5d0691f6",
+          "bytes": 2362
+        },
+        {
+          "path": "elf-upstream/percolator_vault.so",
+          "sha256": "860dec79b3518df15d9c4eb3362810b8e4ec3e4d435cce79f1d74d35e397411f",
+          "bytes": 69040
+        },
+        {
+          "path": "elf-upstream/percolator_vault.certify.log",
+          "sha256": "7418fb4027e989dd975ec5e1fd07491fcebd41d908d93230afe00ef1826317e4",
+          "bytes": 2428
+        },
+        {
+          "path": "elf-upstream/oracle_amm_matcher.so",
+          "sha256": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c",
+          "bytes": 35392
+        },
+        {
+          "path": "elf-upstream/oracle_amm_matcher.certify.log",
+          "sha256": "1c5eb5b847d9612ea4d9a209a1e68c4d730130d976cc6303e93a64d38f28d376",
+          "bytes": 2440
+        },
+        {
+          "path": "elf-upstream/oracle_adapter.so",
+          "sha256": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4",
+          "bytes": 25072
+        },
+        {
+          "path": "elf-upstream/oracle_adapter.certify.log",
+          "sha256": "27daa10c457d55a35bf1ab9ce91bd1268d46dff2f419e49bf446724a6e2d6833",
+          "bytes": 2404
+        }
+      ],
+      "details": {
+        "compilerRevision": "82342d340737e13de9ced95acc818248f1bba08d",
+        "programs": {
+          "core": {
+            "file": "percolator.so",
+            "module": "Percolator.Core.Dispatch",
+            "sha256": "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f",
+            "size": 113584,
+            "indexDigest": "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f",
+            "matchesIndex": true
+          },
+          "vault": {
+            "file": "percolator_vault.so",
+            "module": "Percolator.PercolatorVault",
+            "sha256": "860dec79b3518df15d9c4eb3362810b8e4ec3e4d435cce79f1d74d35e397411f",
+            "size": 69040,
+            "indexDigest": "860dec79b3518df15d9c4eb3362810b8e4ec3e4d435cce79f1d74d35e397411f",
+            "matchesIndex": true
+          },
+          "matcher": {
+            "file": "oracle_amm_matcher.so",
+            "module": "Percolator.OracleAmmMatcher",
+            "sha256": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c",
+            "size": 35392,
+            "indexDigest": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c",
+            "matchesIndex": true
+          },
+          "oracleAdapter": {
+            "file": "oracle_adapter.so",
+            "module": "Percolator.OracleAdapter",
+            "sha256": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4",
+            "size": 25072,
+            "indexDigest": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4",
+            "matchesIndex": true
+          }
+        }
+      }
+    },
+    {
+      "id": "abi",
+      "item": "d",
+      "title": "ABI drift of everything PerpUp calls or reads",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 0.3,
+      "evidence": [
+        {
+          "path": "results/abi.json",
+          "sha256": "be8f77b06bf1cfbb6fda9049fbca4ec5c4196419f72c9aee4d623bf8954b7a64",
+          "bytes": 299
+        }
+      ],
+      "details": {
+        "summary": {
+          "factsBefore": 720,
+          "factsAfter": 720,
+          "changed": 0,
+          "touchingPerpUp": 0,
+          "breaking": 0,
+          "review": 0,
+          "catalogEntries": 138,
+          "autoDetectedUses": 31
+        },
+        "breaking": [],
+        "review": [],
+        "reviewDigest": null,
+        "acceptedReview": false,
+        "catalogErrors": [],
+        "otherChanges": []
+      }
+    },
+    {
+      "id": "perpup-build",
+      "item": "e",
+      "title": "PerpUp programs rebuilt and certified with the candidate compiler",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 286.3,
+      "evidence": [
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/build-receipt.json",
+          "sha256": "d687053f78dde490bfaebabd34a9be21b308cf92a177b9b55a005026b9f5c844",
+          "bytes": 7206
+        },
+        {
+          "path": "logs/build.log",
+          "sha256": "69e77dc2b64a1eeae17da96571c5e142ebdf721cb6a02c975ff77e665567315b",
+          "bytes": 463751
+        }
+      ],
+      "details": {
+        "programs": {
+          "core": {
+            "size": 113584,
+            "sha256": "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f"
+          },
+          "vault": {
+            "size": 69040,
+            "sha256": "860dec79b3518df15d9c4eb3362810b8e4ec3e4d435cce79f1d74d35e397411f"
+          },
+          "matcher": {
+            "size": 35392,
+            "sha256": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c"
+          },
+          "oracleAdapter": {
+            "size": 25072,
+            "sha256": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4"
+          },
+          "feeSplitter": {
+            "size": 10184,
+            "sha256": "7abba6155b6e26bdff29eeefa30eb0d76c430612a0c3f897a4cba19f991b0636"
+          },
+          "launch": {
+            "size": 59880,
+            "sha256": "d4f5d911fc0e0e131ae051e26271bc302f4fbb265acb80627baeea1297c36fb8"
+          },
+          "feed": {
+            "size": 18656,
+            "sha256": "6db5bc7886f0c22466bbc320ea7b1c7c5886255345203133effdd6300bf049a9"
+          }
+        },
+        "configSha256": "3f8b299ca8454e997e143da0bda70c30560fa5b6dbe5810e138d1375e68a4772",
+        "upstreamProofs": "replayed",
+        "proofCoverageComplete": true,
+        "compiler": "82342d340737e13de9ced95acc818248f1bba08d",
+        "rust": "nightly-2026-11-19"
+      }
+    },
+    {
+      "id": "perpup-tests",
+      "item": "e",
+      "title": "PerpUp's LiteSVM tests and upstream's cargo test suite",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 286.3,
+      "evidence": [
+        {
+          "path": "results/tests.json",
+          "sha256": "71071a5789fd9fb2fdd74dd85237524e84912773d0f235ac80f25931389eba5d",
+          "bytes": 34262
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/feed-measurements.jsonl",
+          "sha256": "fae4fbd4e7bf16a1a88d4b3a5c995de9abedd0b13c39163b246c6db4619265d8",
+          "bytes": 3500
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/fee-splitter-crank.jsonl",
+          "sha256": "61bffdd54dcc46c83fe1c896fbbe3d3df2ea7a45b4d531c8b34056aa97cd0085",
+          "bytes": 1038
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/migration-sizing.jsonl",
+          "sha256": "913d3a44449f83a6eeffcd50f556248e52e1928be198ab5b74804a4f26e56a84",
+          "bytes": 1319
+        },
+        {
+          "path": "logs/perpup-tests.log",
+          "sha256": "56dd993a64d6eb5a2fec6e8fb41af7aab1bca0dc8bff6a1e02e22372631cb401",
+          "bytes": 10418
+        },
+        {
+          "path": "logs/build.log",
+          "sha256": "69e77dc2b64a1eeae17da96571c5e142ebdf721cb6a02c975ff77e665567315b",
+          "bytes": 463751
+        }
+      ],
+      "details": {
+        "cargo": {
+          "passed": 113,
+          "failed": 0,
+          "ignored": 0,
+          "invocations": 1
+        },
+        "perpupLiteSvm": {
+          "passed": 38,
+          "failed": 0,
+          "ignored": 0,
+          "invocations": 1
+        },
+        "measurementFiles": [
+          "feed-measurements.jsonl",
+          "fee-splitter-crank.jsonl",
+          "migration-sizing.jsonl"
+        ]
+      }
+    },
+    {
+      "id": "upstream-suite",
+      "item": "e",
+      "title": "Upstream's svm-runner suite against the candidate executables",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 12.1,
+      "evidence": [
+        {
+          "path": "logs/upstream-suite.log",
+          "sha256": "1ed61f00de048fde93f40deb38661f8412723d5c9953c3834b8c774456220ba0",
+          "bytes": 11912
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/percolator.so",
+          "sha256": "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f",
+          "bytes": 113584
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/matcher.so",
+          "sha256": "70b2b05b3b5290f209f510105d405728abdfdaf50d9ab7bd76181e1f2aa5c009",
+          "bytes": 12176
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/oracle_adapter.so",
+          "sha256": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4",
+          "bytes": 25072
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/reward_module.so",
+          "sha256": "48a83296565359fa38d322af26894267b6d61610dd0d920b82c06c7cfc58b894",
+          "bytes": 38672
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/evil_matcher.so",
+          "sha256": "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1",
+          "bytes": 1776
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/percolator_vault.so",
+          "sha256": "860dec79b3518df15d9c4eb3362810b8e4ec3e4d435cce79f1d74d35e397411f",
+          "bytes": 69040
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/limit_matcher.so",
+          "sha256": "d32d93141776af41de6a1aeaff27c6a511b5a935f0d73165c89cf4a55848b936",
+          "bytes": 20088
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/oracle_amm_matcher.so",
+          "sha256": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c",
+          "bytes": 35392
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/ewma_oracle.so",
+          "sha256": "299097d7b1e76558cb739d1d3d43b85fc3b02a741a4ed08d688ee55a032f02a7",
+          "bytes": 26928
+        },
+        {
+          "path": "repo/protocol/.build/generations/curve-first-1/percolator-lean/build/insurance_module.so",
+          "sha256": "2bfb61905f8eff14497a4f58dfe3b0ce49162ca7ee1f0c4f4d9b733f3cb618ea",
+          "bytes": 27976
+        }
+      ],
+      "details": {
+        "executables": {
+          "build/percolator.so": "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f",
+          "build/matcher.so": "70b2b05b3b5290f209f510105d405728abdfdaf50d9ab7bd76181e1f2aa5c009",
+          "build/oracle_adapter.so": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4",
+          "build/reward_module.so": "48a83296565359fa38d322af26894267b6d61610dd0d920b82c06c7cfc58b894",
+          "build/evil_matcher.so": "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1",
+          "build/percolator_vault.so": "860dec79b3518df15d9c4eb3362810b8e4ec3e4d435cce79f1d74d35e397411f",
+          "build/limit_matcher.so": "d32d93141776af41de6a1aeaff27c6a511b5a935f0d73165c89cf4a55848b936",
+          "build/oracle_amm_matcher.so": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c",
+          "build/ewma_oracle.so": "299097d7b1e76558cb739d1d3d43b85fc3b02a741a4ed08d688ee55a032f02a7",
+          "build/insurance_module.so": "2bfb61905f8eff14497a4f58dfe3b0ce49162ca7ee1f0c4f4d9b733f3cb618ea"
+        },
+        "passLines": 17,
+        "suites": [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "8",
+          "9",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14",
+          "15",
+          "16",
+          "17"
+        ],
+        "finishedLine": true,
+        "seconds": 12
+      }
+    },
+    {
+      "id": "costs",
+      "item": "f",
+      "title": "Compute units against the previous pin",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 0,
+      "evidence": [
+        {
+          "path": "results/costs.json",
+          "sha256": "2f253a8af6ed35550ea28213d39bc2412d7649c39236dfd3f3f15ee80623ae07",
+          "bytes": 13750
+        }
+      ],
+      "details": {
+        "tolerancePct": 1,
+        "compared": 59,
+        "increases": [],
+        "missingRequired": [],
+        "missingFamilies": [],
+        "vanished": [],
+        "failures": [],
+        "unchangedOrLower": 59
+      }
+    },
+    {
+      "id": "released-generation",
+      "item": "-",
+      "title": "Files of the released generation unchanged by the run",
+      "status": "passed",
+      "cached": false,
+      "durationSeconds": 0,
+      "evidence": [
+        {
+          "path": "results/released-generation.json",
+          "sha256": "595154ec25caeb6065caf7ca71e2da1206405e18dfc89703bb73b64a9392dec1",
+          "bytes": 14103
+        }
+      ],
+      "details": {
+        "protectedFiles": 103,
+        "unchanged": true
+      }
+    }
+  ],
+  "executables": {
+    "upstream": [
+      {
+        "name": "core",
+        "baselineSize": 113664,
+        "candidateSize": 113584,
+        "baselineSha256": "a79323f143268571169ff496118d9e8149e0eb942297a40779e5280d0d947e26",
+        "candidateSha256": "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f",
+        "deltaSize": -80,
+        "identical": false
+      },
+      {
+        "name": "matcher",
+        "baselineSize": 35472,
+        "candidateSize": 35392,
+        "baselineSha256": "763e3465f58fa70bfe94f40ab688420fdfd240a9e89bbb52ea3fa634757990bc",
+        "candidateSha256": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c",
+        "deltaSize": -80,
+        "identical": false
+      },
+      {
+        "name": "oracleAdapter",
+        "baselineSize": 25152,
+        "candidateSize": 25072,
+        "baselineSha256": "2b4c1e5a6cffe48634e00213b1ff4a4a5c15350a540b7c4b0dc0b957beba4182",
+        "candidateSha256": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4",
+        "deltaSize": -80,
+        "identical": false
+      },
+      {
+        "name": "vault",
+        "baselineSize": 69120,
+        "candidateSize": 69040,
+        "baselineSha256": "abffc0196a2bdc86a626a7eb5907c8e02cafad9fe3747482a328303d870ec4e2",
+        "candidateSha256": "860dec79b3518df15d9c4eb3362810b8e4ec3e4d435cce79f1d74d35e397411f",
+        "deltaSize": -80,
+        "identical": false
+      }
+    ],
+    "perpup": [
+      {
+        "name": "core",
+        "baselineSize": 113664,
+        "candidateSize": 113584,
+        "baselineSha256": "a79323f143268571169ff496118d9e8149e0eb942297a40779e5280d0d947e26",
+        "candidateSha256": "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f",
+        "deltaSize": -80,
+        "identical": false
+      },
+      {
+        "name": "feeSplitter",
+        "baselineSize": 10184,
+        "candidateSize": 10184,
+        "baselineSha256": "7abba6155b6e26bdff29eeefa30eb0d76c430612a0c3f897a4cba19f991b0636",
+        "candidateSha256": "7abba6155b6e26bdff29eeefa30eb0d76c430612a0c3f897a4cba19f991b0636",
+        "deltaSize": 0,
+        "identical": true
+      },
+      {
+        "name": "feed",
+        "baselineSize": 18736,
+        "candidateSize": 18656,
+        "baselineSha256": "7ae811462832c4f10fe0b7c941626ee760c66811462b8c01596d3f6044218a2b",
+        "candidateSha256": "6db5bc7886f0c22466bbc320ea7b1c7c5886255345203133effdd6300bf049a9",
+        "deltaSize": -80,
+        "identical": false
+      },
+      {
+        "name": "launch",
+        "baselineSize": 59960,
+        "candidateSize": 59880,
+        "baselineSha256": "a5feaca2c48f6c0dffe91f2962c8a04bd00f6b3c259530acdcc22f186ac41ea8",
+        "candidateSha256": "d4f5d911fc0e0e131ae051e26271bc302f4fbb265acb80627baeea1297c36fb8",
+        "deltaSize": -80,
+        "identical": false
+      },
+      {
+        "name": "matcher",
+        "baselineSize": 35472,
+        "candidateSize": 35392,
+        "baselineSha256": "763e3465f58fa70bfe94f40ab688420fdfd240a9e89bbb52ea3fa634757990bc",
+        "candidateSha256": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c",
+        "deltaSize": -80,
+        "identical": false
+      },
+      {
+        "name": "oracleAdapter",
+        "baselineSize": 25152,
+        "candidateSize": 25072,
+        "baselineSha256": "2b4c1e5a6cffe48634e00213b1ff4a4a5c15350a540b7c4b0dc0b957beba4182",
+        "candidateSha256": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4",
+        "deltaSize": -80,
+        "identical": false
+      },
+      {
+        "name": "vault",
+        "baselineSize": 69120,
+        "candidateSize": 69040,
+        "baselineSha256": "abffc0196a2bdc86a626a7eb5907c8e02cafad9fe3747482a328303d870ec4e2",
+        "candidateSha256": "860dec79b3518df15d9c4eb3362810b8e4ec3e4d435cce79f1d74d35e397411f",
+        "deltaSize": -80,
+        "identical": false
+      }
+    ]
+  },
+  "verdict": {
+    "qualified": true,
+    "failingStep": null,
+    "reason": null,
+    "errors": []
+  }
+}

@@ -1,0 +1,25 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+-- Reference model for the Reopen fixture subset: one op 5 with a valid writable curve account.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from svm.Account use Db, Ix, Res, err, fld, key, ok, put, upd
+
+unfoldable pub chargeFee : Db → ℕ → Db
+chargeFee db payer = upd db payer (record (db payer) { lamports = (db payer).lamports - 5000 })
+
+unfoldable pub reopenCurve : ℕ → Db → ℕ → Res Db
+reopenCurve now db k = cond (eqb (fld 1 db k 8) 1)
+  (cond (leb (fld 8 db k 136 + 600) now)
+    (ok (put 8 (put 1 (put 1 db k 8 0) k 10 1) k 136 0))
+    (err 909))
+  (err 900)
+
+unfoldable pub reopen : Ix → ℕ → Db → Res Db
+reopen ix now db = reopenCurve now db (key ix 0)
+
+unfoldable pub succeeded : Res Db → Bool
+succeeded (ok db) = true
+succeeded (err code) = false

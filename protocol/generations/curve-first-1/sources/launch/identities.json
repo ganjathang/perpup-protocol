@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "note": "Addresses the curve-first programs bind at compile time, resolved by gen-terms.mjs. draft profile: every role is sha256(testLabelPrefix + role), an address with no private key that must never be deployed; Launch and fee splitter are built from the same draft set. release profile: program IDs come from generation.json programs.*.id, the treasury owner and the splitter's Vault program from terms.fees.tradeFeeSplit (which must equal programs.vault.id); only the DEX and the quote mint, which are not programs, are listed here. Any placeholder or mismatch stops the release build.",
+  "roles": {
+    "core": "Percolator Core program (unmodified upstream)",
+    "adapter": "Percolator Oracle Adapter program (unmodified upstream)",
+    "vault": "Percolator Vault program (unmodified upstream)",
+    "matcher": "Percolator OracleAmmMatcher program (unmodified upstream)",
+    "feed": "PerpUp FEED program: owner of the evidence records and of the PythV2-layout market feed",
+    "splitter": "Fee-splitter program (sources/fee-splitter); its canonical PDA [splitterSeedTag, market, vault] is each market's rewardRecipient",
+    "dex": "The generation's Percolator DEX account (one InitDex per generation; no stored admin)",
+    "quoteMint": "Devnet USDC mint (classic SPL Token, 6 decimals)",
+    "treasuryOwner": "Owner of the token accounts that receive the 0.95 % curve fee and the splitter's 20 % (generation.json terms.fees.tradeFeeSplit.treasuryOwner in release)"
+  },
+  "splitterSeedTag": "fees",
+  "testLabelPrefix": "perpup curve-first-1 test fixture: ",
+  "release": {
+    "dex": "9sZFUM4fqGScFC25cFjSz7n6crQt3C8j2ogiAVUoGZKs",
+    "quoteMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+  }
+}

@@ -1,0 +1,684 @@
+{
+  "schemaVersion": 1,
+  "generation": "g0001",
+  "upstream": {"percolatorLean": "7bc56732ce90baa74456ec210df8f95dc397211b", "leanSvm": "82342d340737e13de9ced95acc818248f1bba08d"},
+  "note": "One contract per CPI the two PerpUp programs make. accounts are in the order of the callee's instruction with the privileges Launch or FEED passes. signedBy says how a signer privilege is given: \"pda\" (signer seeds), \"transaction\" (a signer of the transaction, passed on) or \"either\". Which instruction account is passed for each contract account is recorded per invocation in instructions.json. data is the exact instruction data. A field with binding takes its value from the invocation. Other fields use the expression stated by the contract. A callee's error is always returned unchanged and the whole transaction is rolled back; no handler catches a CPI error. Line references are to Percolator Lean at upstream.percolatorLean and have to be re-checked on the pinned commit.",
+  "executables": [
+    {"program": "core", "sha256": null, "status": "Set when the upstream pin of the generation is qualified: the SHA-256 of the unmodified upstream executable built at the pin, equal to upstream's certified digest."},
+    {"program": "matcher", "sha256": null, "status": "Set when the upstream pin of the generation is qualified: the SHA-256 of the unmodified upstream executable built at the pin, equal to upstream's certified digest."},
+    {"program": "adapter", "sha256": null, "status": "Set when the upstream pin of the generation is qualified: the SHA-256 of the unmodified upstream executable built at the pin, equal to upstream's certified digest."}
+  ],
+  "runtimeLimits": {
+    "transactionBytes": 1232,
+    "maxInvokeHeightAllowed": 5,
+    "note": "Runtime limits taken from the previous generation's tests and public Solana documentation, not from upstream source: 1,232 bytes per transaction, invoke height at most 5 with the top-level program at height 1. Graduate, Deposit, Redeem, SettleLocked, RecoverOrphan and SettleFees reach height 3 (Launch, Core, Token), so they can be called through up to two wrapping programs."
+  },
+  "procedures": {
+    "create": {
+      "contracts": ["system.transfer", "system.allocate", "system.assign"],
+      "note": "The account creation procedure of SPEC 4.3: system.transfer only when the target holds less than the rent-exempt minimum, then system.allocate, then system.assign. A check with error \"create\" in instructions.json stands for this sequence."
+    }
+  },
+  "contracts": [
+    {
+      "id": "system.transfer",
+      "generic": true,
+      "callee": "SYSTEM_PROGRAM",
+      "instruction": "Transfer",
+      "source": "System program instruction 2",
+      "accounts": [
+        {"index": 0, "name": "from", "writable": true, "signer": true, "signedBy": "transaction", "desc": "The payer of the instruction."},
+        {"index": 1, "name": "to", "writable": true, "signer": false, "desc": "The account being created."}
+      ],
+      "dataLength": 12,
+      "data": [
+        {"offset": 0, "size": 4, "type": "u32", "value": "2"},
+        {"offset": 4, "size": 8, "type": "u64", "value": "lamports missing to the rent-exempt minimum"}
+      ],
+      "signerSeeds": [],
+      "preconditions": ["The target holds fewer lamports than the rent-exempt minimum of its future size."],
+      "permittedMutations": ["Lamports of from and to."],
+      "postconditions": ["to holds at least the rent-exempt minimum."],
+      "failure": "The callee's error is returned.",
+      "usedBy": ["launch.open", "launch.relaunch", "launch.graduate", "launch.redeem", "launch.settleLocked", "feed.observe", "feed.aggregate"]
+    },
+    {
+      "id": "system.allocate",
+      "generic": true,
+      "callee": "SYSTEM_PROGRAM",
+      "instruction": "Allocate",
+      "source": "System program instruction 8",
+      "accounts": [
+        {"index": 0, "name": "account", "writable": true, "signer": true, "signedBy": "pda", "desc": "The PDA being created; signed with its seeds."}
+      ],
+      "dataLength": 12,
+      "data": [
+        {"offset": 0, "size": 4, "type": "u32", "value": "8"},
+        {"offset": 4, "size": 8, "type": "u64", "value": "space"}
+      ],
+      "signerSeeds": ["seeds of the PDA being created"],
+      "preconditions": ["The account has no data and is owned by the System program."],
+      "permittedMutations": ["Data length of the account."],
+      "postconditions": ["The account has space zero bytes."],
+      "failure": "The callee's error is returned.",
+      "usedBy": ["launch.open", "launch.relaunch", "launch.graduate", "launch.redeem", "launch.settleLocked", "feed.observe", "feed.aggregate"]
+    },
+    {
+      "id": "system.assign",
+      "generic": true,
+      "callee": "SYSTEM_PROGRAM",
+      "instruction": "Assign",
+      "source": "System program instruction 1",
+      "accounts": [
+        {"index": 0, "name": "account", "writable": true, "signer": true, "signedBy": "pda", "desc": "The PDA being created; signed with its seeds."}
+      ],
+      "dataLength": 36,
+      "data": [
+        {"offset": 0, "size": 4, "type": "u32", "value": "1"},
+        {"offset": 4, "size": 32, "type": "pubkey", "value": "new owner program"}
+      ],
+      "signerSeeds": ["seeds of the PDA being created"],
+      "preconditions": [],
+      "permittedMutations": ["Owner of the account."],
+      "postconditions": ["The account is owned by the new owner program."],
+      "failure": "The callee's error is returned.",
+      "usedBy": ["launch.open", "launch.relaunch", "launch.graduate", "launch.redeem", "launch.settleLocked", "feed.observe", "feed.aggregate"]
+    },
+    {
+      "id": "token.initializeMint2",
+      "generic": true,
+      "callee": "TOKEN_PROGRAM",
+      "instruction": "InitializeMint2",
+      "source": "SPL Token instruction 20",
+      "accounts": [
+        {"index": 0, "name": "mint", "writable": true, "signer": false, "desc": "shareMint."}
+      ],
+      "dataLength": 35,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "20"},
+        {"offset": 1, "size": 1, "type": "u8", "value": "SHARE_DECIMALS"},
+        {"offset": 2, "size": 32, "type": "pubkey", "value": "curve (mint authority)"},
+        {"offset": 34, "size": 1, "type": "u8", "value": "0 (no freeze authority)"}
+      ],
+      "signerSeeds": [],
+      "preconditions": ["The mint account is 82 zero bytes owned by SPL Token."],
+      "permittedMutations": ["Data of the mint."],
+      "postconditions": ["Initialized mint, supply 0, 6 decimals, mint authority curve, no freeze authority."],
+      "failure": "The callee's error is returned.",
+      "usedBy": ["launch.open", "launch.relaunch"]
+    },
+    {
+      "id": "token.initializeAccount3",
+      "generic": true,
+      "callee": "TOKEN_PROGRAM",
+      "instruction": "InitializeAccount3",
+      "source": "SPL Token instruction 18",
+      "accounts": [
+        {"index": 0, "name": "account", "writable": true, "signer": false, "desc": "The token account."},
+        {"index": 1, "name": "mint", "writable": false, "signer": false, "desc": "Its mint."}
+      ],
+      "dataLength": 33,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "18"},
+        {"offset": 1, "size": 32, "type": "pubkey", "value": "token owner"}
+      ],
+      "signerSeeds": [],
+      "preconditions": ["The account is 165 zero bytes owned by SPL Token."],
+      "permittedMutations": ["Data of the token account."],
+      "postconditions": ["Initialized token account of the mint, amount 0, the stated token owner, no delegate, no close authority."],
+      "failure": "The callee's error is returned.",
+      "usedBy": ["launch.open", "launch.relaunch", "launch.graduate"]
+    },
+    {
+      "id": "token.transferChecked",
+      "generic": true,
+      "callee": "TOKEN_PROGRAM",
+      "instruction": "TransferChecked",
+      "source": "SPL Token instruction 12",
+      "accounts": [
+        {"index": 0, "name": "source", "writable": true, "signer": false, "desc": ""},
+        {"index": 1, "name": "mint", "writable": false, "signer": false, "desc": ""},
+        {"index": 2, "name": "destination", "writable": true, "signer": false, "desc": ""},
+        {"index": 3, "name": "authority", "writable": false, "signer": true, "signedBy": "either", "desc": "The user (transaction signer) or the curve (PDA signer)."}
+      ],
+      "dataLength": 10,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "12"},
+        {"offset": 1, "size": 8, "type": "u64", "value": "amount", "binding": "amount"},
+        {"offset": 9, "size": 1, "type": "u8", "value": "QUOTE_DECIMALS for a quote transfer, SHARE_DECIMALS for a share transfer"}
+      ],
+      "signerSeeds": ["[\"curv\", curve.mint, curve.epoch as u16 little-endian, curve.bump] when the authority is the curve"],
+      "preconditions": ["amount > 0."],
+      "permittedMutations": [
+        "Amounts of source and destination.",
+        "When a user account is spent by a delegate instead of its owner: the delegated amount of the source, and its delegate when the allowance is used up. Accounts whose authority is the curve never have a delegate."
+      ],
+      "postconditions": ["source amount fell and destination amount rose by amount (the caller re-reads the balances it depends on)."],
+      "failure": "The callee's error is returned (for example a frozen account).",
+      "usedBy": ["launch.buy", "launch.sell", "launch.sweep", "launch.resetEmptyCurve", "launch.collectLocked"]
+    },
+    {
+      "id": "token.mintTo",
+      "generic": true,
+      "callee": "TOKEN_PROGRAM",
+      "instruction": "MintTo",
+      "source": "SPL Token instruction 7",
+      "accounts": [
+        {"index": 0, "name": "mint", "writable": true, "signer": false, "desc": "shareMint."},
+        {"index": 1, "name": "destination", "writable": true, "signer": false, "desc": "The token account the invocation names; the amount is the one the invocation binds (shares in Buy, minted in Deposit)."},
+        {"index": 2, "name": "authority", "writable": false, "signer": true, "signedBy": "pda", "desc": "The curve."}
+      ],
+      "dataLength": 9,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "7"},
+        {"offset": 1, "size": 8, "type": "u64", "value": "amount", "binding": "amount"}
+      ],
+      "signerSeeds": ["[\"curv\", curve.mint, curve.epoch as u16 little-endian, curve.bump]"],
+      "preconditions": [],
+      "permittedMutations": ["Supply of the mint; amount of the destination."],
+      "postconditions": ["Supply rose by amount."],
+      "failure": "The callee's error is returned.",
+      "usedBy": ["launch.buy", "launch.deposit"]
+    },
+    {
+      "id": "token.burn",
+      "generic": true,
+      "callee": "TOKEN_PROGRAM",
+      "instruction": "Burn",
+      "source": "SPL Token instruction 8",
+      "accounts": [
+        {"index": 0, "name": "account", "writable": true, "signer": false, "desc": "The share token account."},
+        {"index": 1, "name": "mint", "writable": true, "signer": false, "desc": "shareMint."},
+        {"index": 2, "name": "authority", "writable": false, "signer": true, "signedBy": "either", "desc": "The holder (a signer of the transaction)."}
+      ],
+      "dataLength": 9,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "8"},
+        {"offset": 1, "size": 8, "type": "u64", "value": "amount", "binding": "amount"}
+      ],
+      "signerSeeds": ["[\"curv\", curve.mint, curve.epoch as u16 little-endian, curve.bump] when the authority is the curve"],
+      "preconditions": [],
+      "permittedMutations": [
+        "Supply of the mint; amount of the account.",
+        "When a user account is burned from by a delegate instead of its owner: its delegated amount, and its delegate when the allowance is used up."
+      ],
+      "postconditions": ["Supply fell by amount."],
+      "failure": "The callee's error is returned.",
+      "usedBy": ["launch.sell", "launch.redeem"]
+    },
+    {
+      "id": "core.createMarket",
+      "callee": "CORE_PROGRAM",
+      "instruction": "CreateMarket (op 2)",
+      "source": "Percolator/Core/SimpleOps.lean:67-143 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "dex", "writable": true, "signer": false, "desc": "DEX."},
+        {"index": 1, "name": "market", "writable": true, "signer": false, "desc": "Fresh account owned by Core, 464 bytes."},
+        {"index": 2, "name": "quoteMint", "writable": false, "signer": false, "desc": "QUOTE_MINT."},
+        {"index": 3, "name": "oracleAuthority", "writable": false, "signer": false, "desc": "PDA oracleAuthority; stored as the market's oracleAuth."}
+      ],
+      "dataLength": 121,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "2"},
+        {"offset": 1, "size": 8, "type": "u64", "value": "price (initial mark)"},
+        {"offset": 9, "size": 8, "type": "u64", "value": "MARKET_IM_BPS"},
+        {"offset": 17, "size": 8, "type": "u64", "value": "MARKET_MM_BPS"},
+        {"offset": 25, "size": 8, "type": "u64", "value": "MARKET_LIQ_FEE_BPS"},
+        {"offset": 33, "size": 8, "type": "u64", "value": "MARKET_TRADE_FEE_BPS"},
+        {"offset": 41, "size": 8, "type": "u64", "value": "MARKET_MAX_MOVE_BPS"},
+        {"offset": 49, "size": 8, "type": "u64", "value": "oiQuantity (maxOi)"},
+        {"offset": 57, "size": 8, "type": "u64", "value": "0 (not read by Core at this commit)"},
+        {"offset": 65, "size": 8, "type": "u64", "value": "MARKET_MAX_STALENESS_SLOTS"},
+        {"offset": 73, "size": 8, "type": "u64", "value": "MARKET_MIN_MM"},
+        {"offset": 81, "size": 32, "type": "pubkey", "value": "PDA rewardAuthority of the curve (rewardRecipient)"},
+        {"offset": 113, "size": 8, "type": "u64", "value": "MARKET_FUNDING_CFG"}
+      ],
+      "signerSeeds": [],
+      "preconditions": [
+        "The market account was created in phase 4 and is uninitialized.",
+        "The data ends at byte 121: no maxFrontBps, no insuranceAuth, no bufferAuth, so all three are zero.",
+        "The compiled terms satisfy Core's parameter rules (SimpleOps.lean:89-109); the validator recomputes them."
+      ],
+      "permittedMutations": ["market data (initialized).", "dex.nextMarketId."],
+      "postconditions": [
+        "market.magic = \"MKTP\", status Active, markPrice = price, maxOi = oiQuantity, minMm = MARKET_MIN_MM, tradeFeeBps = MARKET_TRADE_FEE_BPS, rewardRecipient = PDA rewardAuthority, buffer = 0, bufferAuth = 0, insuranceAuth = 0, maxFrontBps = 0, lastOracleSlot = Clock.slot.",
+        "Launch reads marketId from market offset 8."
+      ],
+      "failure": "Core's error (103 for a parameter Core refuses) is returned; the transaction is rolled back.",
+      "usedBy": ["launch.graduate"]
+    },
+    {
+      "id": "core.depositBuffer",
+      "callee": "CORE_PROGRAM",
+      "instruction": "DepositBuffer (op 24)",
+      "source": "Percolator/Core/VaultOps.lean:171-200 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "dex", "writable": true, "signer": false, "desc": "DEX."},
+        {"index": 1, "name": "market", "writable": true, "signer": false, "desc": "The curve's market."},
+        {"index": 2, "name": "depositor", "writable": false, "signer": true, "signedBy": "pda", "desc": "The curve."},
+        {"index": 3, "name": "sourceToken", "writable": true, "signer": false, "desc": "feeEscrow."},
+        {"index": 4, "name": "quoteMint", "writable": false, "signer": false, "desc": "QUOTE_MINT."},
+        {"index": 5, "name": "dexVault", "writable": true, "signer": false, "desc": "The DEX quote token account."},
+        {"index": 6, "name": "tokenProgram", "writable": false, "signer": false, "desc": "SPL Token."}
+      ],
+      "dataLength": 9,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "24"},
+        {"offset": 1, "size": 8, "type": "u64", "value": "amount", "binding": "amount"}
+      ],
+      "signerSeeds": ["[\"curv\", curve.mint, curve.epoch as u16 little-endian, curve.bump]"],
+      "preconditions": ["feeEscrow balance >= bufferSeed (checked by Launch, 904).", "Market status Active.", "bufferSeed > 0 (true for every tier)."],
+      "permittedMutations": ["market.buffer; dex.totalBuffer; dex.vaultBalance; token amounts of feeEscrow and dexVault."],
+      "postconditions": [
+        "market.buffer = bufferSeed; feeEscrow amount fell by bufferSeed.",
+        "With bufferAuth = 0 nobody can withdraw the buffer (Core op 25 requires a non-zero bufferAuth, VaultOps.lean:221-222). At resolution, once no positive PnL is pending, Core moves what is left of it to the market's reward (Kernels.lean:146-154)."
+      ],
+      "failure": "Core's or the Token program's error is returned; the transaction is rolled back.",
+      "usedBy": ["launch.graduate"]
+    },
+    {
+      "id": "core.claimResolved",
+      "callee": "CORE_PROGRAM",
+      "instruction": "ClaimResolved (op 17)",
+      "source": "Percolator/Core/TradeAndLiqOps.lean:431-462 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "dex", "writable": true, "signer": false, "desc": "DEX."},
+        {"index": 1, "name": "market", "writable": true, "signer": false, "desc": "The curve's market."},
+        {"index": 2, "name": "portfolio", "writable": true, "signer": false, "desc": "The pool portfolio."}
+      ],
+      "dataLength": 1,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "17"}
+      ],
+      "signerSeeds": [],
+      "preconditions": [
+        "Market status Resolved.",
+        "The portfolio has a leg slot with active != 0 and marketId = curve.marketId (Core fails with 125 otherwise; Launch makes the CPI only then).",
+        "The leg slot's market key is the market account (Core compares it and fails with 110 otherwise, TradeAndLiqOps.lean:445); it is, because the slot was written by Core for this market.",
+        "The leg is flat with rawBasis 0 (true in a resolved market: ResolveMarket requires zero active legs, SimpleOps.lean:295-297)."
+      ],
+      "permittedMutations": [
+        "portfolio.capital; the leg slot (posPnl set to 0, slot freed when empty); market.realizedPool, totalPosPnl; at the last claim also market.rewardAccrued, insurance, buffer (dust and orphan sweep); dex totals."
+      ],
+      "postconditions": [
+        "The leg's posPnl is 0. portfolio.capital rose by pay, where pay = 0 when market.resolvedDen = 0 or the leg's posPnl was 0, and floor(posPnl x resolvedNum / resolvedDen) otherwise (TradeAndLiqOps.lean:448-456).",
+        "Core frees the leg slot only when it is flat with rawBasis 0, posPnl 0 and lockedMm 0 (Core/Kernels.lean:450-459). Launch does not rely on the slot being freed: a later instruction that still finds the slot makes the CPI again, which then pays 0."
+      ],
+      "failure": "Core's error is returned; the transaction is rolled back.",
+      "usedBy": ["launch.deposit", "launch.redeem", "launch.settleLocked", "launch.recoverOrphan"]
+    },
+    {
+      "id": "core.claimReward",
+      "callee": "CORE_PROGRAM",
+      "instruction": "ClaimReward (op 21)",
+      "source": "Percolator/Core/VaultOps.lean:243-272 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "dex", "writable": true, "signer": false, "desc": "DEX."},
+        {"index": 1, "name": "market", "writable": true, "signer": false, "desc": "The curve's market."},
+        {"index": 2, "name": "rewardAuthority", "writable": false, "signer": true, "signedBy": "pda", "desc": "PDA rewardAuthority of the curve."},
+        {"index": 3, "name": "quoteMint", "writable": false, "signer": false, "desc": "QUOTE_MINT."},
+        {"index": 4, "name": "dexVault", "writable": true, "signer": false, "desc": "The DEX quote token account."},
+        {"index": 5, "name": "destination", "writable": true, "signer": false, "desc": "The curve's fee escrow."},
+        {"index": 6, "name": "tokenProgram", "writable": false, "signer": false, "desc": "SPL Token."}
+      ],
+      "dataLength": 9,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "21"},
+        {"offset": 1, "size": 8, "type": "u64", "value": "amount (the whole market.rewardAccrued, greater than 0)", "binding": "amount"}
+      ],
+      "signerSeeds": ["[\"rwrd\", curve key, curve.rewardBump]"],
+      "preconditions": [
+        "accrued > 0. Core treats a requested amount of 0 as \"everything available\" and refuses when the resulting amount is 0 or exceeds the reward (VaultOps.lean:261-264). Launch always passes the exact positive amount it read and makes no CPI when nothing has accrued."
+      ],
+      "permittedMutations": ["market.rewardAccrued; dex.totalRewards; dex.vaultBalance; token amounts of dexVault and the destination."],
+      "postconditions": [
+        "market.rewardAccrued = 0; the fee escrow amount rose by accrued (Launch re-checks the net change after the pool's part was deposited, 904).",
+        "No portfolio is an account of this CPI."
+      ],
+      "failure": "Core's or the Token program's error is returned; the transaction is rolled back.",
+      "usedBy": ["launch.settleFees", "launch.deposit", "launch.redeem", "launch.settleLocked", "launch.recoverOrphan"]
+    },
+    {
+      "id": "core.initPortfolio",
+      "callee": "CORE_PROGRAM",
+      "instruction": "InitPortfolio (op 5)",
+      "source": "Percolator/Core/SimpleOps.lean:260-269; Percolator/TypedAccounts.lean:64-68 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "dex", "writable": false, "signer": false, "desc": "DEX."},
+        {"index": 1, "name": "portfolio", "writable": true, "signer": false, "desc": "Fresh account owned by Core, 976 bytes, all zero."},
+        {"index": 2, "name": "owner", "writable": false, "signer": true, "signedBy": "pda", "desc": "The curve: it becomes the stored owner of the portfolio."}
+      ],
+      "dataLength": 1,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "5"}
+      ],
+      "signerSeeds": ["[\"curv\", curve.mint, curve.epoch as u16 little-endian, curve.bump]"],
+      "preconditions": ["The portfolio account was created in this instruction at PDA portfolio of the curve, owned by Core, 976 zero bytes."],
+      "permittedMutations": ["portfolio data (initialized)."],
+      "postconditions": ["portfolio.magic = PFLO; portfolio.dex = DEX; portfolio.owner = the curve key; every leg slot empty; capital 0."],
+      "failure": "Core's error is returned; the transaction is rolled back.",
+      "usedBy": ["launch.graduate"]
+    },
+    {
+      "id": "core.depositCollateral",
+      "callee": "CORE_PROGRAM",
+      "instruction": "DepositCollateral (op 6)",
+      "source": "Percolator/Core/VaultOps.lean:36-57 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "dex", "writable": true, "signer": false, "desc": "DEX."},
+        {"index": 1, "name": "portfolio", "writable": true, "signer": false, "desc": "The pool portfolio."},
+        {"index": 2, "name": "payer", "writable": false, "signer": true, "signedBy": "either", "desc": "Authority of the source token account: the curve (escrow, fee escrow) or the depositor."},
+        {"index": 3, "name": "source", "writable": true, "signer": false, "desc": "Quote token account the amount is taken from."},
+        {"index": 4, "name": "quoteMint", "writable": false, "signer": false, "desc": "QUOTE_MINT."},
+        {"index": 5, "name": "dexVault", "writable": true, "signer": false, "desc": "The DEX quote token account."},
+        {"index": 6, "name": "tokenProgram", "writable": false, "signer": false, "desc": "SPL Token."}
+      ],
+      "dataLength": 9,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "6"},
+        {"offset": 1, "size": 8, "type": "u64", "value": "amount (greater than 0)", "binding": "amount"}
+      ],
+      "signerSeeds": ["[\"curv\", curve.mint, curve.epoch as u16 little-endian, curve.bump] when the curve is the payer; none when the depositor is"],
+      "preconditions": ["amount > 0 (Core refuses 0). Core does not compare the payer with the portfolio owner: anyone can deposit into any portfolio (SPEC 10.1)."],
+      "permittedMutations": [
+        "portfolio.capital; dex.vaultBalance, dex.totalCapital; token amounts of the source and dexVault; when the payer is a delegate of the source account, its delegated amount (and the delegate field when the allowance reaches 0)."
+      ],
+      "postconditions": ["portfolio.capital rose by amount (re-checked by Launch, 904); nothing else of the portfolio changed."],
+      "failure": "Core's or the Token program's error is returned; the transaction is rolled back.",
+      "usedBy": ["launch.graduate", "launch.settleFees", "launch.deposit", "launch.redeem", "launch.settleLocked", "launch.recoverOrphan"]
+    },
+    {
+      "id": "core.withdrawCollateral",
+      "callee": "CORE_PROGRAM",
+      "instruction": "WithdrawCollateral (op 7)",
+      "source": "Percolator/Core/VaultOps.lean:59-101 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "dex", "writable": true, "signer": false, "desc": "DEX."},
+        {"index": 1, "name": "portfolio", "writable": true, "signer": false, "desc": "The pool portfolio."},
+        {"index": 2, "name": "owner", "writable": false, "signer": true, "signedBy": "pda", "desc": "The curve, the stored owner of the portfolio."},
+        {"index": 3, "name": "destination", "writable": true, "signer": false, "desc": "Quote token account that is paid."},
+        {"index": 4, "name": "quoteMint", "writable": false, "signer": false, "desc": "QUOTE_MINT."},
+        {"index": 5, "name": "dexVault", "writable": true, "signer": false, "desc": "The DEX quote token account."},
+        {"index": 6, "name": "tokenProgram", "writable": false, "signer": false, "desc": "SPL Token."},
+        {"index": 7, "name": "market", "writable": false, "signer": false, "optional": true, "desc": "Trailing account: the curve's market. Passed exactly when the portfolio has a leg slot with active != 0 and side != 0."}
+      ],
+      "forms": [7, 8],
+      "dataLength": 9,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "7"},
+        {"offset": 1, "size": 8, "type": "u64", "value": "amount (greater than 0)", "binding": "amount"}
+      ],
+      "signerSeeds": ["[\"curv\", curve.mint, curve.epoch as u16 little-endian, curve.bump]"],
+      "preconditions": [
+        "pay > 0; Launch makes no CPI otherwise.",
+        "For correctly supplied accounts, Launch has already established what Core checks about the portfolio here (SPEC 10.5): every open leg refreshed in this slot, without bankruptcy mark, with lockedMm >= cachedMm and margins coherent with the market passed as trailing account; pay <= portfolio.capital; capital - pay + totalLockedMm >= totalIm. A refusal by Core on those grounds is therefore not expected. dexVault and the token accounts are validated by Core and the Token program, not by Launch: a wrong dexVault fails here with Core 113, and a frozen or wrong destination in the transfer."
+      ],
+      "permittedMutations": ["portfolio.capital; dex.vaultBalance, dex.totalCapital; token amounts of dexVault and the destination."],
+      "postconditions": ["portfolio.capital fell by pay and the destination amount rose by pay (re-checked by Launch, 904)."],
+      "failure": "Core's error is returned (113 wrong DEX token account, 108 payment above free capital, 107 remaining equity below initial margin, a bankruptcy mark or a leg under-locked, 122 a stale or incoherent leg; SPEC 10.5); the transaction is rolled back, nothing is burned.",
+      "usedBy": ["launch.redeem", "launch.settleLocked", "launch.recoverOrphan"]
+    },
+    {
+      "id": "core.setPortfolioMatcher",
+      "callee": "CORE_PROGRAM",
+      "instruction": "SetPortfolioMatcher (op 22)",
+      "source": "Percolator/Core/SimpleOps.lean:352-364 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "portfolio", "writable": true, "signer": false, "desc": "The pool portfolio."},
+        {"index": 1, "name": "owner", "writable": false, "signer": true, "signedBy": "pda", "desc": "The curve."},
+        {"index": 2, "name": "matcherCtx", "writable": false, "signer": false, "desc": "The matcher context initialized by matcher.initOracleAmm."}
+      ],
+      "dataLength": 1,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "22"}
+      ],
+      "signerSeeds": ["[\"curv\", curve.mint, curve.epoch as u16 little-endian, curve.bump]"],
+      "preconditions": [
+        "Called once, in Graduate. No other instruction of Launch signs for the portfolio owner towards this operation, so the binding cannot be changed or cleared afterwards."
+      ],
+      "permittedMutations": ["portfolio.matcherCtx."],
+      "postconditions": ["portfolio.matcherCtx = the key of matcherCtx (re-checked by Launch, 904)."],
+      "failure": "Core's error is returned; the transaction is rolled back.",
+      "usedBy": ["launch.graduate"]
+    },
+    {
+      "id": "adapter.initAdapter",
+      "callee": "ADAPTER_PROGRAM",
+      "instruction": "InitAdapter (op 0)",
+      "source": "Percolator/OracleAdapter.lean:545-644 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "adapterState", "writable": true, "signer": true, "signedBy": "pda", "desc": "Fresh account owned by the Adapter, 312 bytes."},
+        {"index": 1, "name": "admin", "writable": false, "signer": false, "desc": "The payer; unused by the callee."},
+        {"index": 2, "name": "coreProgram", "writable": false, "signer": false, "desc": "CORE_PROGRAM."},
+        {"index": 3, "name": "market", "writable": false, "signer": false, "desc": "The curve's market."},
+        {"index": 4, "name": "feed", "writable": false, "signer": false, "desc": "marketFeed."}
+      ],
+      "dataLength": 60,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "0"},
+        {"offset": 1, "size": 1, "type": "u8", "value": "bump of PDA oracleAuthority"},
+        {"offset": 2, "size": 1, "type": "u8", "value": "1 (PythV2 feed)"},
+        {"offset": 3, "size": 1, "type": "u8", "value": "0 (no quote feed)"},
+        {"offset": 4, "size": 8, "type": "u64", "value": "ADAPTER_MAX_FEED_AGE_SECONDS"},
+        {"offset": 12, "size": 8, "type": "u64", "value": "ADAPTER_MAX_CONF_BPS"},
+        {"offset": 20, "size": 8, "type": "u64", "value": "ADAPTER_FUNDING_BPS_PER_STEP"},
+        {"offset": 28, "size": 32, "type": "pubkey", "value": "curve.mint (pinned feed id)"}
+      ],
+      "signerSeeds": ["[\"adpt\", curve key, bump]"],
+      "preconditions": ["market was created by core.createMarket with oracleAuth = PDA oracleAuthority of adapterState."],
+      "permittedMutations": ["adapterState data (initialized)."],
+      "postconditions": ["The adapter is bound to (Core, market, marketFeed, owner of marketFeed = FEED, feed id = mint) for its life; only it can update the market's mark."],
+      "failure": "The Adapter's error is returned; the transaction is rolled back.",
+      "usedBy": ["launch.graduate"]
+    },
+    {
+      "id": "matcher.initOracleAmm",
+      "callee": "MATCHER_PROGRAM",
+      "instruction": "InitOracleAmm (op 0)",
+      "source": "Percolator/OracleAmmMatcher.lean:683-754, 791-871 @7bc56732",
+      "accounts": [
+        {"index": 0, "name": "matcherCtx", "writable": true, "signer": true, "signedBy": "pda", "desc": "Fresh account owned by the Matcher, 1,856 bytes."},
+        {"index": 1, "name": "portfolio", "writable": false, "signer": false, "desc": "The pool portfolio (pinned as the LP portfolio)."},
+        {"index": 2, "name": "coreProgram", "writable": false, "signer": false, "desc": "CORE_PROGRAM."},
+        {"index": 3, "name": "feed", "writable": false, "signer": false, "desc": "marketFeed."},
+        {"index": 4, "name": "market", "writable": false, "signer": false, "desc": "The curve's market."},
+        {"index": 5, "name": "adapterState", "writable": false, "signer": false, "desc": "The adapter initialized by adapter.initAdapter."}
+      ],
+      "dataLength": 152,
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "value": "0"},
+        {"offset": 1, "size": 1, "type": "u8", "value": "MATCHER_PAUSED"},
+        {"offset": 2, "size": 1, "type": "u8", "value": "1 (one market)"},
+        {"offset": 3, "size": 1, "type": "u8", "value": "0"},
+        {"offset": 4, "size": 8, "type": "u64", "value": "MATCHER_BASE_SPREAD_BPS"},
+        {"offset": 12, "size": 8, "type": "u64", "value": "MATCHER_REDUCE_SPREAD_BPS"},
+        {"offset": 20, "size": 8, "type": "u64", "value": "MATCHER_MAX_SKEW_BPS"},
+        {"offset": 28, "size": 8, "type": "u64", "value": "MATCHER_IMPACT_BPS"},
+        {"offset": 36, "size": 8, "type": "u64", "value": "MATCHER_CONF_MULT_BPS"},
+        {"offset": 44, "size": 8, "type": "u64", "value": "MATCHER_MAX_UTIL_BPS"},
+        {"offset": 52, "size": 2, "type": "u16", "value": "MATCHER_CROSS_BETA_BPS"},
+        {"offset": 54, "size": 2, "type": "u16", "value": "MATCHER_TOXIC_FLOW_MAX_BPS"},
+        {"offset": 56, "size": 2, "type": "u16", "value": "MATCHER_BASIS_SURCHARGE_BPS"},
+        {"offset": 58, "size": 2, "type": "u16", "value": "MATCHER_QUAD_IMPACT_BPS"},
+        {"offset": 60, "size": 2, "type": "u16", "value": "MATCHER_VOL_MULT_BPS"},
+        {"offset": 62, "size": 2, "type": "u16", "value": "MATCHER_EWMA_DECAY_SLOTS"},
+        {"offset": 64, "size": 1, "type": "u8", "value": "1 (PythV2 feed)"},
+        {"offset": 65, "size": 1, "type": "u8", "value": "1 (pin the feed id)"},
+        {"offset": 66, "size": 1, "type": "u8", "value": "MATCHER_CORR_GROUP"},
+        {"offset": 67, "size": 5, "type": "bytes[5]", "value": "zero"},
+        {"offset": 72, "size": 8, "type": "u64", "value": "marketId"},
+        {"offset": 80, "size": 8, "type": "u64", "value": "inventoryQuantity (maxInvQty)"},
+        {"offset": 88, "size": 8, "type": "u64", "value": "fillQuantity (maxFillQty)"},
+        {"offset": 96, "size": 8, "type": "u64", "value": "MATCHER_MAX_FEED_AGE_SECONDS"},
+        {"offset": 104, "size": 8, "type": "u64", "value": "MATCHER_MAX_CONF_BPS"},
+        {"offset": 112, "size": 32, "type": "pubkey", "value": "curve.mint (pinned feed id)"},
+        {"offset": 144, "size": 8, "type": "u64", "value": "MATCHER_COOLDOWN_SLOTS"}
+      ],
+      "signerSeeds": ["[\"mctx\", curve key, bump]"],
+      "preconditions": [
+        "The compiled terms satisfy the Matcher's parameter rules (OracleAmmMatcher.lean:700-701, 833-844); the validator recomputes them.",
+        "The adapter state is bound to this market and to marketFeed."
+      ],
+      "permittedMutations": ["matcherCtx data (initialized)."],
+      "postconditions": [
+        "The context is bound to (portfolio, Core, DEX, the one market id, marketFeed and its owner and feed id) and holds the caps and the market's tradeFeeBps, imBps and minMm as read from the market."
+      ],
+      "failure": "The Matcher's error is returned; the transaction is rolled back.",
+      "usedBy": ["launch.graduate"]
+    }
+  ],
+  "envelopes": [
+    {"instruction": "launch.open", "maxInvokeHeight": 2, "computeBudget": 200000, "note": ""},
+    {"instruction": "launch.relaunch", "maxInvokeHeight": 2, "computeBudget": 200000, "note": ""},
+    {"instruction": "launch.buy", "maxInvokeHeight": 2, "computeBudget": 200000, "note": "Fits a legacy transaction without a lookup table."},
+    {"instruction": "launch.sell", "maxInvokeHeight": 2, "computeBudget": 200000, "note": "Fits a legacy transaction without a lookup table."},
+    {"instruction": "launch.reopen", "maxInvokeHeight": 1, "computeBudget": 50000, "note": ""},
+    {"instruction": "launch.graduate", "maxInvokeHeight": 3, "computeBudget": 400000, "note": "Launch, Core, Token. Sent with feed.aggregate in one version-0 transaction with an address lookup table. The previous generation measured about 95,000 units for a Graduate with Vault CPIs; this one has none of those and adds four Core CPIs."},
+    {"instruction": "launch.settleFees", "maxInvokeHeight": 3, "computeBudget": 150000, "note": "Launch, Core, Token."},
+    {"instruction": "launch.sweep", "maxInvokeHeight": 2, "computeBudget": 100000, "note": ""},
+    {"instruction": "launch.resetEmptyCurve", "maxInvokeHeight": 2, "computeBudget": 100000, "note": ""},
+    {"instruction": "launch.deposit", "maxInvokeHeight": 3, "computeBudget": 300000, "note": "Launch, Core, Token. Sent after an Adapter crank and a Core RefreshLeg of the pool portfolio when the pool holds a position; must fit a version-0 transaction with a lookup table."},
+    {"instruction": "launch.redeem", "maxInvokeHeight": 3, "computeBudget": 300000, "note": "Launch, Core, Token. With a compute budget instruction and the creation of the holder's quote account it must fit a version-0 transaction with a lookup table; with a crank and a refresh in front as well. Each redemption that locks something costs the holder the rent of a lot of 104 bytes."},
+    {"instruction": "launch.settleLocked", "maxInvokeHeight": 3, "computeBudget": 300000, "note": "As launch.redeem. Costs the caller the rent of 32 bytes."},
+    {"instruction": "launch.collectLocked", "maxInvokeHeight": 2, "computeBudget": 60000, "note": "One Token transfer and two 128-bit divisions. Fits a legacy transaction."},
+    {"instruction": "launch.recoverOrphan", "maxInvokeHeight": 3, "computeBudget": 300000, "note": ""},
+    {"instruction": "launch.assertPosition", "maxInvokeHeight": 1, "computeBudget": 20000, "note": "No CPI. Once or twice per wallet-first transaction (appendix A). Estimated in the hundreds of units; to be measured."},
+    {"instruction": "feed.observe", "maxInvokeHeight": 2, "computeBudget": 100000, "note": ""},
+    {
+      "instruction": "feed.aggregate",
+      "maxInvokeHeight": 2,
+      "computeBudget": 100000,
+      "note": "Two Ed25519 checks, two Observe and one Aggregate must fit one legacy transaction of 1,232 bytes with one signer that is fee payer and rent payer of all three FEED instructions. Computed for a legacy message with the five Aggregate accounts: 1,127 bytes, 1,167 with a compute-unit limit, 1,179 with limit and price. With a separate fee payer 1,223, 1,263 and 1,275: that fits only without compute-budget instructions; such a relay uses a version-0 transaction or separate transactions (an exact repeat of an Observe or Aggregate succeeds without writing). An exact-size assertion per supported payer configuration is required in the publisher tests."
+    }
+  ],
+  "envelopeNote": "computeBudget is a budget the tests must hold each instruction to, not a measurement. Account counts and data lengths are in instructions.json.",
+  "invocationOrder": {
+    "launch.open": [
+      "system.transfer(payer, mintState) when the target holds less than the rent-exempt minimum",
+      "system.allocate(mintState)",
+      "system.assign(mintState)",
+      "system.transfer(payer, curve) when the target holds less than the rent-exempt minimum",
+      "system.allocate(curve)",
+      "system.assign(curve)",
+      "system.transfer(payer, shareMint) when the target holds less than the rent-exempt minimum",
+      "system.allocate(shareMint)",
+      "system.assign(shareMint)",
+      "token.initializeMint2(shareMint)",
+      "system.transfer(payer, escrow) when the target holds less than the rent-exempt minimum",
+      "system.allocate(escrow)",
+      "system.assign(escrow)",
+      "token.initializeAccount3(escrow, quoteMint)",
+      "system.transfer(payer, feeEscrow) when the target holds less than the rent-exempt minimum",
+      "system.allocate(feeEscrow)",
+      "system.assign(feeEscrow)",
+      "token.initializeAccount3(feeEscrow, quoteMint)"
+    ],
+    "launch.relaunch": [
+      "system.transfer(payer, curve) when the target holds less than the rent-exempt minimum",
+      "system.allocate(curve)",
+      "system.assign(curve)",
+      "system.transfer(payer, shareMint) when the target holds less than the rent-exempt minimum",
+      "system.allocate(shareMint)",
+      "system.assign(shareMint)",
+      "token.initializeMint2(shareMint)",
+      "system.transfer(payer, escrow) when the target holds less than the rent-exempt minimum",
+      "system.allocate(escrow)",
+      "system.assign(escrow)",
+      "token.initializeAccount3(escrow, quoteMint)",
+      "system.transfer(payer, feeEscrow) when the target holds less than the rent-exempt minimum",
+      "system.allocate(feeEscrow)",
+      "system.assign(feeEscrow)",
+      "token.initializeAccount3(feeEscrow, quoteMint)"
+    ],
+    "launch.buy": [
+      "token.transferChecked(buyerQuote, quoteMint, escrow, buyer) with amount = spend",
+      "token.transferChecked(buyerQuote, quoteMint, feeEscrow, buyer) with amount = fee",
+      "token.mintTo(shareMint, buyerShares, curve) with amount = shares"
+    ],
+    "launch.sell": [
+      "token.burn(sellerShares, shareMint, seller) with amount = shares",
+      "token.transferChecked(escrow, quoteMint, sellerQuote, curve) with amount = net when net > 0",
+      "token.transferChecked(escrow, quoteMint, feeEscrow, curve) with amount = fee when fee > 0"
+    ],
+    "launch.graduate": [
+      "system.transfer(payer, market) when the target holds less than the rent-exempt minimum",
+      "system.allocate(market)",
+      "system.assign(market)",
+      "system.transfer(payer, adapterState) when the target holds less than the rent-exempt minimum",
+      "system.allocate(adapterState)",
+      "system.assign(adapterState)",
+      "system.transfer(payer, portfolio) when the target holds less than the rent-exempt minimum",
+      "system.allocate(portfolio)",
+      "system.assign(portfolio)",
+      "system.transfer(payer, matcherCtx) when the target holds less than the rent-exempt minimum",
+      "system.allocate(matcherCtx)",
+      "system.assign(matcherCtx)",
+      "system.transfer(payer, releaseEscrow) when the target holds less than the rent-exempt minimum",
+      "system.allocate(releaseEscrow)",
+      "system.assign(releaseEscrow)",
+      "token.initializeAccount3(releaseEscrow, quoteMint)",
+      "core.createMarket(dex, market, quoteMint, oracleAuthority)",
+      "core.depositBuffer(dex, market, curve, feeEscrow, quoteMint, dexVault, tokenProgram) with amount = bufferSeed",
+      "adapter.initAdapter(adapterState, payer, coreProgram, market, marketFeed)",
+      "core.initPortfolio(dex, portfolio, curve)",
+      "core.depositCollateral(dex, portfolio, curve, escrow, quoteMint, dexVault, tokenProgram) with amount = funds",
+      "matcher.initOracleAmm(matcherCtx, portfolio, coreProgram, marketFeed, market, adapterState)",
+      "core.setPortfolioMatcher(portfolio, curve, matcherCtx)"
+    ],
+    "launch.settleFees": [
+      "core.claimReward(dex, market, rewardAuthority, quoteMint, dexVault, feeEscrow, tokenProgram) with amount = accrued when the market is live and accrued > 0",
+      "core.depositCollateral(dex, portfolio, curve, feeEscrow, quoteMint, dexVault, tokenProgram) with amount = lpPart when lpPart > 0"
+    ],
+    "launch.sweep": ["token.transferChecked(feeEscrow, quoteMint, treasury, curve) with amount = amount when amount > 0"],
+    "launch.resetEmptyCurve": [
+      "token.transferChecked(escrow, quoteMint, treasury, curve) with amount = the escrow balance when the escrow balance is greater than 0",
+      "token.transferChecked(feeEscrow, quoteMint, treasury, curve) with amount = the feeEscrow balance when the feeEscrow balance is greater than 0"
+    ],
+    "launch.deposit": [
+      "core.claimReward(dex, market, rewardAuthority, quoteMint, dexVault, feeEscrow, tokenProgram) with amount = accrued when the market is live and accrued > 0",
+      "core.depositCollateral(dex, portfolio, curve, feeEscrow, quoteMint, dexVault, tokenProgram) with amount = lpPart when lpPart > 0",
+      "core.claimResolved(dex, market, portfolio) when the market is live and Resolved and the portfolio has the leg slot",
+      "core.depositCollateral(dex, portfolio, depositor, depositorQuote, quoteMint, dexVault, tokenProgram) with amount = cost",
+      "token.mintTo(shareMint, depositorShares, curve) with amount = minted"
+    ],
+    "launch.redeem": [
+      "core.claimReward(dex, market, rewardAuthority, quoteMint, dexVault, feeEscrow, tokenProgram) with amount = accrued when the market is live and accrued > 0",
+      "core.depositCollateral(dex, portfolio, curve, feeEscrow, quoteMint, dexVault, tokenProgram) with amount = lpPart when lpPart > 0",
+      "core.claimResolved(dex, market, portfolio) when the market is live and Resolved and the portfolio has the leg slot",
+      "system.transfer(holder, lockLot) when lock > 0 when the target holds less than the rent-exempt minimum",
+      "system.allocate(lockLot) when lock > 0",
+      "system.assign(lockLot) when lock > 0",
+      "token.burn(holderShares, shareMint, holder) with amount = shares",
+      "core.withdrawCollateral(dex, portfolio, curve, holderQuote, quoteMint, dexVault, tokenProgram) with amount = pay when pay > 0 and the portfolio has no leg slot with active != 0 and side != 0",
+      "core.withdrawCollateral(dex, portfolio, curve, holderQuote, quoteMint, dexVault, tokenProgram, market) with amount = pay when pay > 0 and the portfolio has a leg slot with active != 0 and side != 0"
+    ],
+    "launch.settleLocked": [
+      "core.claimReward(dex, market, rewardAuthority, quoteMint, dexVault, feeEscrow, tokenProgram) with amount = accrued when the market is live and accrued > 0",
+      "core.depositCollateral(dex, portfolio, curve, feeEscrow, quoteMint, dexVault, tokenProgram) with amount = lpPart when lpPart > 0",
+      "core.claimResolved(dex, market, portfolio) when the market is live and Resolved and the portfolio has the leg slot",
+      "core.withdrawCollateral(dex, portfolio, curve, releaseEscrow, quoteMint, dexVault, tokenProgram) with amount = pay when pay > 0 and the portfolio has no leg slot with active != 0 and side != 0",
+      "core.withdrawCollateral(dex, portfolio, curve, releaseEscrow, quoteMint, dexVault, tokenProgram, market) with amount = pay when pay > 0 and the portfolio has a leg slot with active != 0 and side != 0",
+      "system.transfer(payer, lockEpochEnd) when the target holds less than the rent-exempt minimum",
+      "system.allocate(lockEpochEnd)",
+      "system.assign(lockEpochEnd)"
+    ],
+    "launch.collectLocked": ["token.transferChecked(releaseEscrow, quoteMint, holderQuote, curve) with amount = due when due > 0"],
+    "launch.recoverOrphan": [
+      "core.claimReward(dex, market, rewardAuthority, quoteMint, dexVault, feeEscrow, tokenProgram) with amount = accrued when the market is live and accrued > 0",
+      "core.depositCollateral(dex, portfolio, curve, feeEscrow, quoteMint, dexVault, tokenProgram) with amount = lpPart when lpPart > 0",
+      "core.claimResolved(dex, market, portfolio) when the market is live and Resolved and the portfolio has the leg slot",
+      "core.withdrawCollateral(dex, portfolio, curve, treasury, quoteMint, dexVault, tokenProgram) with amount = pay when pay > 0 and the portfolio has no leg slot with active != 0 and side != 0",
+      "core.withdrawCollateral(dex, portfolio, curve, treasury, quoteMint, dexVault, tokenProgram, market) with amount = pay when pay > 0 and the portfolio has a leg slot with active != 0 and side != 0"
+    ],
+    "feed.observe": [
+      "system.transfer(payer, record) when the record has no data when the target holds less than the rent-exempt minimum",
+      "system.allocate(record) when the record has no data",
+      "system.assign(record) when the record has no data"
+    ],
+    "feed.aggregate": [
+      "system.transfer(payer, marketFeed) when the market feed has no data when the target holds less than the rent-exempt minimum",
+      "system.allocate(marketFeed) when the market feed has no data",
+      "system.assign(marketFeed) when the market feed has no data"
+    ]
+  }
+}

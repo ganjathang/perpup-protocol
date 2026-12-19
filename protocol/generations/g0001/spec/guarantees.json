@@ -1,0 +1,499 @@
+{
+  "schemaVersion": 1,
+  "generation": "g0001",
+  "note": "Numbered guarantees of Generation 1. Each guarantee is a statement in plain mathematics about the programs of this specification. status is \"intended\" for all of them: no program has been built from this specification, so nothing here is established yet. evidence lists what is to establish the guarantee and at which level; a guarantee is never called proven without naming the level.",
+  "levels": {
+    "model": "Lean theorem about an abstract transition system written for the proof; it says nothing about the program source by itself.",
+    "source definition": "Lean theorem about a pure definition that the program source uses (arithmetic, predicates).",
+    "source semantics": "Lean theorem about the handler as written in the program source: a successful run implies the stated guard or effect. It does not cover the compiled executable.",
+    "test": "Executable test (LiteSVM or local validator on the built executables, or the BigInt validator of this specification). It covers the cases it runs.",
+    "conformance fixture": "Frozen, reviewed fixture of the tool-neutral conformance suite: serialized inputs, account snapshots and the expected committed outputs or error. Any toolchain qualifies by passing the unchanged suite."
+  },
+  "notEstablishedByAnyLevel": "No level above covers the compiled executables beyond what tests and fixtures run, the upstream programs, or the runtime. Statements that rest on upstream behaviour list it under assumes.",
+  "guarantees": [
+    {
+      "id": "G-001",
+      "title": "The curve escrow covers the reserve",
+      "statement": "For every curve that has not graduated, after every instruction: tokenBalance(escrow) >= curve.reserve, and curve.virtualQuote = 19 x curve.target + curve.reserve.",
+      "instructions": ["launch.open", "launch.relaunch", "launch.buy", "launch.sell", "launch.resetEmptyCurve"],
+      "answers": [],
+      "status": "intended",
+      "evidence": [
+        {"level": "model", "what": "Invariant over the transition system of Open, Buy, Sell, Reopen and ResetEmptyCurve with external token transfers into the escrow."},
+        {"level": "source semantics", "what": "Buy and Sell handlers: a successful run implies the balance equalities of their last check."},
+        {"level": "test", "what": "LiteSVM: random sequences of buys, sells, external transfers and resets."},
+        {"level": "conformance fixture", "what": "Buy and Sell fixtures with exact balances before and after."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-002",
+      "title": "Buy arithmetic",
+      "statement": "A successful Buy with input amount moves exactly spend to the escrow and fee to the fee escrow and mints exactly shares, where spend = min(floor(amount x 10,000 / 10,095), target - reserve), fee = ceil(spend x 95 / 10,000), shares = floor(spend x vShares / (vQuote + spend)); spend + fee <= amount; shares >= minimumShares; reserve never exceeds target.",
+      "instructions": ["launch.buy"],
+      "answers": [],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "Pure functions buySpend, buyFee, buyShares and their bounds."},
+        {"level": "source semantics", "what": "A successful Buy implies the three transfers with these amounts."},
+        {"level": "conformance fixture", "what": "Boundary fixtures: first atom, last atom before the target, amount = 2^64 - 1, every tier."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-003",
+      "title": "Sell arithmetic and last-holder sweep",
+      "statement": "A successful Sell of s shares burns s, takes output from the escrow and pays net = output - fee to the seller and fee to the fee escrow, where output = reserve when s = supply and floor(s x vQuote / (vShares + s)) otherwise, fee = 0 when output = 0 and min(ceil(output x 95 / 10,000), output - 1) otherwise; net >= minimumQuote; net > 0 unless flag bit 0 is set. After the sale of the whole supply the reserve is 0.",
+      "instructions": ["launch.sell"],
+      "answers": [],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "Pure functions sellOutput and sellFee."},
+        {"level": "source semantics", "what": "A successful Sell implies the burn and the transfers with these amounts."},
+        {"level": "conformance fixture", "what": "Boundary fixtures: output 0 and 1, last holder, flag bit 0."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-004",
+      "title": "A round trip on the curve returns no more than was paid",
+      "statement": "For a curve whose share supply changes only through Buy and Sell: a Buy that pays spend + fee followed immediately by a Sell of exactly the shares it minted returns net <= spend. With external burns of other holders' shares in between, the bound does not hold for the last holder (the sweep pays the whole reserve); that case is stated, not excluded.",
+      "instructions": ["launch.buy", "launch.sell"],
+      "answers": [],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "Theorem about buyShares and sellOutput (the existing arithmetic theorem of the previous generation, restated per tier)."},
+        {"level": "test", "what": "LiteSVM: round trips at random curve states for every tier."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-005",
+      "title": "Every tier has the same price path",
+      "statement": "For every compiled tier with target T: virtualQuote_0 = 19 x T and virtualShares_0 = 4,000 x T, so the initial marginal price vQuote / vShares is 19 / 4,000 for every tier. A single purchase of the whole target on a fresh curve mints exactly 200 x T share atoms and leaves vQuote = 20 x T, vShares = 3,800 x T: the marginal price has then risen by the factor (20 / 19)^2 for every tier. When a fresh curve reaches its target through n purchases with no sale and no reset in between, the floor in the share formula gives the buyers no more shares than the exact amount: the total minted is at most 200 x T and at least 200 x T - n.",
+      "instructions": ["launch.open", "launch.relaunch", "launch.resetEmptyCurve", "launch.buy"],
+      "answers": ["scale: fixed virtual reserves"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "Tier table; the single-purchase identity; the rounding bound for n purchases without a sale."},
+        {"level": "test", "what": "Validator: tools/spec/check-spec.mjs recomputes every tier with BigInt; its tests compare one purchase with two."},
+        {"level": "conformance fixture", "what": "One Open fixture per tier; a target reached in one purchase and in several."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-006",
+      "title": "A curve at its target holds the buffer seed in its fee escrow",
+      "statement": "For every curve that has not graduated, after every instruction: tokenBalance(feeEscrow) >= min(seed, floor(reserve x 95 / 10,000)) with seed = floor(target x 80 / 10,000). At reserve = target the right side is seed.",
+      "instructions": ["launch.buy", "launch.sell", "launch.sweep", "launch.resetEmptyCurve", "launch.graduate"],
+      "answers": ["F-N-1"],
+      "status": "intended",
+      "evidence": [
+        {"level": "model", "what": "Invariant over Buy, Sell, Sweep (source 0) and ResetEmptyCurve, from fee = ceil(spend x 95 / 10,000) and floor(x) + ceil(y) >= floor(x + y)."},
+        {"level": "test", "what": "LiteSVM: sweep after every trade, then fill and graduate; fault injection for the 904 of Graduate."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-007",
+      "title": "Every market starts with a funded bad-debt buffer and a real minimum margin",
+      "statement": "After a successful Graduate: market.buffer >= floor(target x 80 / 10,000), market.bufferAuth = 0, market.minMm = 10,000. Consequently (an upstream rule, outside the evidence listed here) a market leaves Active through an uncovered shortfall only after shortfalls of at least the buffer in total have been charged, or through upstream's independent ADL floor rule.",
+      "instructions": ["launch.graduate"],
+      "answers": ["F-N-1", "F-L-5", "A3-P-02"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "A successful Graduate implies the DepositBuffer CPI with bufferSeed and the postcondition check of market.buffer."},
+        {
+          "level": "test",
+          "what": "LiteSVM on the upstream executables, each fixture stating its opening capital, execution price, fee and the margin Core then stores: a dust position is stored with 10,000 atoms of margin (the minimum is a floor on the margin requirement, not on the position size), so the reproduction's portfolios funded with a few atoms cannot open it; a portfolio funded with the fee plus exactly the floor can when the fill executes at the mark (execution price 0, no spread debit). With such a position, in a market where upstream's separate ADL floor rule does not apply, a shortfall of s atoms charged through Liquidate leaves the market Active and the buffer s atoms smaller as long as s is below the buffer."
+        },
+        {"level": "conformance fixture", "what": "Graduate fixture: market account bytes after graduation."}
+      ],
+      "assumes": ["Core charges min(shortfall, buffer) and winds down only when the charge leaves the buffer empty (Core/Kernels.lean:698-708, 811-814)."]
+    },
+    {
+      "id": "G-008",
+      "title": "Every stored price lets the mark move",
+      "statement": "Every price p in a record or market feed satisfies 10,000 <= p <= 10^12. Hence floor(p x 37 / 10,000) >= 37 and floor(p x 100 / 10,000) >= 100: a market with open interest whose mark differs from an accepted feed price moves by at least min(37, |feed - mark|) units per accepted oracle update (Core accepts one per slot).",
+      "instructions": ["feed.observe", "feed.aggregate"],
+      "answers": ["F-H-1", "A2-H2"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "The two inequalities from MIN_PRICE and the compiled bps."},
+        {"level": "source semantics", "what": "A successful Observe implies the price bounds; a successful Aggregate writes the mean of two such prices."},
+        {"level": "test", "what": "LiteSVM on the upstream executables: at the floor price, with an open pool leg and the feed one unit away, one crank makes the mark equal to the feed and the Redeem succeeds; at 9,999 nothing is observed."},
+        {"level": "conformance fixture", "what": "Observe fixtures at MIN_PRICE - 1, MIN_PRICE, MAX_PRICE, MAX_PRICE + 1."}
+      ],
+      "assumes": ["The Adapter moves the mark by min(|feed - mark|, floor(mark x effMaxMove / 10,000)) with effMaxMove 75 or 37 (OracleAdapter.lean:651-668)."]
+    },
+    {
+      "id": "G-009",
+      "title": "A market is created only where its first quotes are usable",
+      "statement": "A successful Graduate implies 10^7 <= price <= 999,999,999 and conf <= floor(price x 500 / 10,000). For every price in [10,000, 10^12 / 2] and every confidence the feed can carry, with mark = feed, the Matcher's opening ask and bid computed from the compiled terms lie inside the band mark +- floor(mark x 1,667 / 10,000) that Core hands it.",
+      "instructions": ["launch.graduate"],
+      "answers": ["A2-M1", "C-20", "F-H-1"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "The band inequality for the compiled terms (worst-case edge 153 bps at the compiled terms: base spread, skew, impact, both surcharge caps and the trading fee; confidence pad 10 %)."},
+        {"level": "source semantics", "what": "A successful Graduate implies the window and confidence checks."},
+        {"level": "test", "what": "Validator: integer evaluation of ask and bid at the floor, at both window edges and at maximum confidence. LiteSVM on the upstream executables: first opening fill in both directions at both window edges and at the floor price."}
+      ],
+      "assumes": ["Matcher quote formulas (OracleAmmMatcher.lean:966-969, 1174-1203); Core passes imBps - mmBps as the band (Core/TradeAndLiqOps.lean:585-587)."]
+    },
+    {
+      "id": "G-010",
+      "title": "Caps follow the tier and the signed depth and are never clamped",
+      "statement": "A successful Graduate creates the market with maxOi = floor(N_oi x 10^6 / price) and the matcher with maxInvQty = floor(N_inv x 10^6 / price), maxFillQty = floor(N_fill x 10^6 / price), where R = min(target, floor(depth x 15 / 100)), N_inv = floor(R / 15), N_oi = floor(4 x R / 45), N_fill = floor(R / 90), depth = depthA + depthB of the market feed; and 0 < maxFillQty <= maxInvQty <= maxOi <= 10^13 and ceil(maxOi x price / 10^6) <= 10^14. For the compiled tiers and the migration window, ceil(maxOi x p / 10^6) < 10^17 for every later price p up to 10^12, so no accepted price makes Core refuse an oracle update for exceeding its market notional limit. The caps are entry caps in quantity at the migration price; they are not a bound on an LP's loss.",
+      "instructions": ["launch.graduate"],
+      "answers": ["F-H-2", "scale: caps"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "Pure function deriveMarketTerms and its bounds."},
+        {"level": "source semantics", "what": "A successful Graduate implies the three CPI arguments."},
+        {"level": "test", "what": "Validator: every tier at both window edges, at full depth and at the admission depth. LiteSVM: a thin-depth graduation yields small caps; depth 0 fails with 915."},
+        {"level": "conformance fixture", "what": "Graduate fixtures with expected market and matcher bytes."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-011",
+      "title": "No arithmetic overflows silently",
+      "statement": "Every formula of Launch and FEED yields the mathematical floor or ceiling of its exact value, or ends the instruction with ArithmeticOverflow and changes nothing; no result is ever truncated or wrapped. For every compiled tier (target T0 <= 10^12), every price P in [10,000, 10^12] (and in [10^7, 10^9) where a formula is used at graduation), every signed depth up to 10^17 per pool, every pool equity E that fits 64 bits (direct Core deposits are not bounded, so no smaller ceiling is assumed) and share supplies up to 2^64 - 1, none of the following overflows on a reachable state: Buy (budget <= amount; spend <= T0; shares <= virtualShares <= 4,000 x T0; fee <= spend); Sell (output <= virtualQuote <= 20 x T0); market terms (riskBase <= T0; each notional n <= T0; each quantity floor(n x 10^6 / P) <= n / 10; ceil(oiQuantity x P / 10^6) <= n_oi); pool pricing (5 x I is formed only when I <= floor(E / 5); reserve <= E; reserve x T, L x E and A x E are products of two 64-bit values, below 2^128; the lock ceil(shares x num / den) is evaluated exactly, its intermediate product is below 2^192, so a 256-bit intermediate suffices, and its result is at most shares; a payment floor(x x E / T) with x <= T is at most E; the fee split total = accrued x 8,000 + carry is below 2^78; forfeit = floor(x x residual / T) is at most residual, a 64-bit value). Deposit: minted = floor(amount x T / E) fails with ArithmeticOverflow when it does not fit 64 bits, and the instruction fails with ArithmeticOverflow when T + minted would exceed 2^64 - 1; so T = A + L never overflows in a later instruction (Redeem and SettleLocked lower T, nothing else mints); the locked shares of an epoch are a checked 64-bit sum; a lot's part floor(P x b / U) - floor(P x a / U) has products below 2^128 and is at most P; the lock epoch is a 64-bit counter whose largest value is never used for a lock, so the increment at settlement cannot overflow. At the share price of a fresh pool, 200 share atoms per quote atom, the limit is a pool of about 9 x 10^16 atoms.",
+      "instructions": [
+        "launch.buy",
+        "launch.sell",
+        "launch.graduate",
+        "launch.deposit",
+        "launch.redeem",
+        "launch.settleLocked",
+        "launch.collectLocked",
+        "launch.recoverOrphan",
+        "launch.settleFees",
+        "launch.sweep",
+        "feed.observe",
+        "feed.aggregate"
+      ],
+      "answers": ["scale: numeric range"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "The bound of each pure arithmetic function over its stated operand domain, one lemma per formula."},
+        {"level": "test", "what": "Validator: BigInt evaluation at the extremes of each operand domain for every tier (a sample of the domain, not a universal result); the pool model at equity and supply of 2^64 - 1. LiteSVM: pools of 10^15 atoms up to the full 64-bit width for Deposit, Redeem and SettleLocked, and a share supply at 2^64 - 1."}
+      ],
+      "assumes": [
+        "lean-svm mulDiv64 and mulDiv64Ceil return the exact floor and ceiling of a x b / d for 64-bit operands and fail when d = 0 or the result does not fit 64 bits (LeanSVM/Math.lean:93-115 at the pinned lean-svm)."
+      ]
+    },
+    {
+      "id": "G-012",
+      "title": "Trading fees are settled before anyone enters or leaves the pool",
+      "statement": "Every successful Deposit, Redeem, SettleLocked and RecoverOrphan first claims the whole market reward (when the market is live and the reward is above 0), deposits the pool's part of it into the pool portfolio unless the market is Resolved (80 %: floor((accrued x 8,000 + carry) / 10,000), with the remainder carried in the curve to the next settlement, so the totals each side receives do not depend on how the reward is partitioned into settlements), and leaves the rest in the fee escrow for the treasury; the shares it mints or burns are priced after that. SettleFees does the same alone. Hence no share is minted or burned by Launch against a pool value that lacks trading fees already accrued in Core (a transfer of share tokens settles nothing and changes no price; a burn outside Launch settles nothing and raises the value of the shares that remain), and the sequence Deposit(X), SettleFees, Redeem of the shares minted, with nothing else in between and no reserve in the way, returns at most X. The spread never leaves the pool: Core moves it between portfolios inside the trade. In a Resolved market the whole reward (which then also holds the unused buffer and the swept pool remainder) stays with the treasury, including trading fees nobody settled before resolution; anyone may settle first and anyone may resolve first, so the split of the last unsettled fees depends on that order. Clients should prefer atomic settlement before resolution and preserve direct resolution if settlement cannot run.",
+      "instructions": ["launch.settleFees", "launch.deposit", "launch.redeem", "launch.settleLocked", "launch.recoverOrphan", "launch.sweep"],
+      "answers": ["F-M-1", "A3 reward classification", "F-I-3", "fee split decision"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "The shared settle rows precede every pricing row; a successful run implies the three balance equations of the settle postcondition."},
+        {"level": "test", "what": "LiteSVM on the upstream executables: the capture sequence of the reproduction (deposit of 1, 10 and 100 times the pool, settlement, redemption) yields a profit of at most 0; a randomized sequence of trades, settlements, deposits and redemptions conserves fee escrow + pool capital + treasury against the reward claimed."},
+        {"level": "conformance fixture", "what": "SettleFees fixtures with a zero reward, five rewards of 1 atom (the pool receives 4 in total, as for one reward of 5), a large reward, and both orders at the end of a market with 5 fee atoms outstanding: settlement before ResolveMarket (4 to the pool) and after (0), each through the last ClaimResolved and Sweep with every beneficiary's balance."}
+      ],
+      "assumes": [
+        "Core credits the whole trading fee to market.rewardAccrued and pays it only to the reward recipient (Core/Kernels.lean:855-861; Core/VaultOps.lean:243-272). The reward recipient of the market is the curve's reward authority, set at CreateMarket."
+      ]
+    },
+    {
+      "id": "G-013",
+      "title": "Pool arithmetic, rounded against the party that acts",
+      "statement": "With the pool values of SPEC 10.1 (A, L, T = A + L, E, F, I, Q, reserve = E - Q): a successful Redeem of s shares burns s shares, records lock pool shares as a lock lot of the holder, one for one, and pays pay quote atoms, where num = max(0, reserve x T - L x E), den = A x E, lock = 0 when num = 0, s when num >= den, and ceil(s x num / den) otherwise, all exact, and pay = floor((s - lock) x E / T). A successful SettleLocked retires all L locked pool shares at once and withdraws floor(L x E / T) for them. A successful Deposit mints minted = floor(amount x T / E) shares and takes cost = ceil(minted x E / T) <= amount quote atoms. In each, the value per pool share of the shares not involved does not fall, whenever shares remain: (E - pay) x T >= E x (T - (s - lock)) for a Redeem, (E - P) x T >= E x (T - L) for a SettleLocked with P = floor(L x E / T), and (E + cost) x T >= E x (T + minted) for a Deposit. A deposit followed by a redemption of the shares minted, with no other change of the pool between them, pays at most the cost. A depositor pays less than one quote atom more than the value of the shares it receives. A failed instruction burns, mints and pays nothing.",
+      "instructions": ["launch.deposit", "launch.redeem", "launch.settleLocked"],
+      "answers": ["no dilution"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "The three inequalities, the round-trip bound and cost <= amount, as lemmas about the pure pricing functions (the upstream share lemmas pv_nav_no_dilution_arb and pv_withdraw_le_capital are the model)."},
+        {"level": "source semantics", "what": "Check the pure pricing results against the capital and share mint deltas of Deposit and Redeem, the lot and locked-share updates of Redeem, and the capital, release escrow and epoch transitions of SettleLocked."},
+        {"level": "test", "what": "LiteSVM on the upstream executables: randomized interleavings of deposits, redemptions, trades, donations and external burns never lower the value per share through a Launch instruction; a pool with T at 2^64 - 1 - k and locked shares outstanding accepts a deposit that mints k and refuses one that mints k + 1, and stays redeemable."},
+        {"level": "conformance fixture", "what": "Redeem and Deposit fixtures at num = 0, 0 < num < den and num >= den, at one share atom worth less than and far more than one quote atom, with exact amounts. The redemption from a flat, funded pool portfolio through Core WithdrawCollateral is the first fixture set shared with the upstream port (SPEC 20)."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-014",
+      "title": "No whole atom of pending profit is given up silently, and none is sold to a depositor",
+      "statement": "A successful Redeem without flag bit 1 implies floor(x x residual / T) = 0 at its residual check, where x = s - lock is the number of pool shares that leave (the shares that become locked keep their part) and residual the sum of posPnl over the pool portfolio's active leg slots: the shares that leave give up less than one atom of booked pending profit to the shares that stay. The statement is about the amount booked as pending; what that profit later pays is not known at the time. A successful SettleLocked implies residual = 0: the lock epoch is never settled while any profit of the pool is pending, so no locked holder gives up pending profit without its own signature, and splitting cannot get around it because an epoch is settled once. A successful Deposit implies residual = 0: a depositor never buys shares at a price that leaves pending profit out. In a Resolved market the Core ClaimResolved of the pool portfolio precedes these checks whenever the portfolio still has its leg slot.",
+      "instructions": ["launch.deposit", "launch.redeem", "launch.settleLocked"],
+      "answers": ["A2-H1", "C-18", "release with pending profit"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "Guards of the three instructions; the ClaimResolved CPI precedes them in Resolved status; no write to the portfolio between the check and the pricing."},
+        {
+          "level": "test",
+          "what": "LiteSVM on the upstream executables: a wound-down market with pending pool profit: a redemption without the flag is refused with 912 and changes nothing; after ResolveMarket the same redemption succeeds without a separate ClaimResolved; with the flag it pays capital only; a redemption that locks everything requires bit 0 for zero payment, without bit 1 for forfeiture; in an Active market a deposit is refused with 912 while profit is pending (in wind-down it is refused earlier, with 900)."
+        }
+      ],
+      "assumes": [
+        "Core realizes or defers a winner's profit as stated in SPEC 14 (Core/Kernels.lean:655-688) and pays the funded part at ClaimResolved (Core/TradeAndLiqOps.lean:431-462)."
+      ]
+    },
+    {
+      "id": "G-015",
+      "title": "Equity is what Core holds for the pool, and only Launch can take it out",
+      "statement": "The pool of a curve is one Core portfolio whose stored owner is the curve address. Core withdraws collateral from a portfolio to a chosen account only on its owner's signature (trading losses, fees and liquidation debit a portfolio under Core's own rules, as for every portfolio), and only three Launch instructions sign for the curve towards Core WithdrawCollateral: Redeem, for exactly pay atoms to the account the signer names, against shares burned in the same instruction; SettleLocked, once per lock epoch, for exactly the value of all locked shares, into the curve's own release escrow, from which only CollectLocked pays, each lot its part on its holder's signature; and RecoverOrphan, to an account whose token owner is the compiled treasury owner, while no share and no locked share exists. The matcher binding of the portfolio is written once, in Graduate, and no instruction signs for a change. Anyone can add collateral to the portfolio directly through Core; such an amount raises E for all shares and gives its sender no claim.",
+      "instructions": ["launch.graduate", "launch.redeem", "launch.settleLocked", "launch.collectLocked", "launch.recoverOrphan"],
+      "answers": ["own vault role", "donations"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "The CPI lists of all instructions: core.withdrawCollateral appears only in the three; core.setPortfolioMatcher only in Graduate."},
+        {"level": "test", "what": "Validator: the same statement over instructions.json. LiteSVM on the upstream executables: a direct Core deposit by a third party raises the next redemption of every holder pro rata and cannot be withdrawn by its sender; a withdrawal signed by any other key is refused by Core."}
+      ],
+      "assumes": [
+        "Core WithdrawCollateral requires the stored owner's signature (Core/VaultOps.lean:62-71); DepositCollateral does not compare the payer with the owner (Core/VaultOps.lean:36-57); SetPortfolioMatcher requires the owner (Core/SimpleOps.lean:352-364)."
+      ]
+    },
+    {
+      "id": "G-016",
+      "title": "No reserve migrates without holders",
+      "statement": "A successful Graduate implies share supply > 0 at its supply check (error 913). A successful Buy implies supply > 0 or reserve = 0 before the purchase.",
+      "instructions": ["launch.graduate", "launch.buy"],
+      "answers": ["A2-M3"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "Guards of Graduate and Buy."},
+        {"level": "test", "what": "LiteSVM: the reproduction (all shares burned at the target, then Graduate) fails with 913 and the reserve stays in the escrow."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-017",
+      "title": "No quote is left where no instruction can move it",
+      "statement": "For every curve: (a) not graduated and supply = 0: ResetEmptyCurve moves the whole escrow balance to a treasury account (quote sent to the escrow outside Buy is allocated to nobody before graduation: Graduate deposits it for the holders, a reset sends it to the treasury); (b) the fee escrow above the buffer seed, and all of it after graduation: Sweep; the whole fee escrow of a curve without shares before graduation: ResetEmptyCurve; (c) graduated with no share outstanding and no locked share left in the pool (all were redeemed and the lock epoch settled, or burned outside Launch): RecoverOrphan pays what the pool can pay at that moment to a treasury account, again whenever more is released; the pool's capital then has no other owner. Each is permissionless; (a) and (b) need only a treasury account, which anyone can create; (c) is conditional like every pricing instruction: with an open pool position it needs the leg refreshed and, in an Active market, the mark at a fresh feed, and it pays only when Q is above 0, so it can wait. Not covered: lamports, share tokens in a token account nobody can sign for and lock lots whose holder never collects (their part stays in the release escrow and is never paid), quote sent to a release escrow from outside, and a quote amount sent directly to the curve's escrow after graduation (no instruction moves it; the escrow is not an account anyone has a reason to pay).",
+      "instructions": ["launch.resetEmptyCurve", "launch.sweep", "launch.recoverOrphan"],
+      "answers": ["A2-M3", "A2-L5", "C-19", "stranded treasury fees"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "Guards: ResetEmptyCurve only at supply 0; RecoverOrphan only at T = 0 (no share and no locked share)."},
+        {"level": "test", "what": "LiteSVM: burn of all shares at target - 1, at the target before and after Reopen, and after graduation; a reset of an abandoned curve empties its fee escrow, seed included, and later purchases collect the seed again; one extra atom in the escrow before Graduate; refusals while supply > 0; RecoverOrphan with an open pool position pays Q and later the rest."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-018",
+      "title": "One record per pool",
+      "statement": "An Observe of a message for (venue v, mint m, pool p) writes observation data only into the account at PDA record(v, m, p) (creating it debits the payer for rent). Observations of another pool never change it, and a pool that appears later gets its own record. A message equal in every stored field to the record's content that passes every earlier check (signature, domain, bounds, freshness) succeeds and writes nothing; a stale one fails with 1010 like any other; any other message must be strictly newer in time and not older in source slot or signing slot.",
+      "instructions": ["feed.observe"],
+      "answers": ["F-M-3"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "A successful Observe implies the PDA check and the equality of the record's mint, pool and venue with the message."},
+        {"level": "test", "what": "FEED LiteSVM: a second pool on the same venue creates a second record; both can be used."},
+        {"level": "conformance fixture", "what": "Observe fixtures: creation, successor, wrong pool."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-019",
+      "title": "A market feed is the aggregate of one pair the publisher formed",
+      "statement": "Every changing write of a market feed is derived from two records A and B with A.mint = B.mint, A.venue != B.venue, A.pool != B.pool, A.obsSlot = B.obsSlot, A.obsTime = B.obsTime, A.lotExp = B.lotExp, A.peerPool = B.pool, B.peerPool = A.pool, both fresh, prices within 100 bps of the lower one; price = lo + floor((hi - lo) / 2), conf = max(confA, confB) + ceil((hi - lo) / 2) <= floor(price x 500 / 10,000), so [price - conf, price + conf] contains both venue prices. Since each record holds exactly what the publisher key signed, only a pair the publisher named in both messages can be aggregated. Each message names its peer's pool and venue, not its peer's numbers: that the two numeric contents were issued as one round rests on the publisher never signing two different messages for one (pool, source slot, time), a rule of the publisher specification and not of FEED.",
+      "instructions": ["feed.aggregate", "feed.observe"],
+      "answers": ["F-L-4", "F-M-3", "C-11"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "meanOf between the two prices; widenedConf covers both."},
+        {"level": "source semantics", "what": "A successful Aggregate implies the pair conditions."},
+        {"level": "test", "what": "FEED LiteSVM: records of different rounds, of a third venue of the same round, with unequal lot exponents: refused with 1017."},
+        {"level": "conformance fixture", "what": "Aggregate fixtures for each refusal and for the idempotent repeat."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-020",
+      "title": "A market feed never goes back and never changes its unit",
+      "statement": "For every market feed account: between two successive accepted aggregates that change it, publishTime strictly increases and the source slot does not decrease (the first aggregate creates the feed with prevPublishTime = 0); feedId and lotExp never change after creation; the account at PDA marketFeed(m, k) only ever holds prices per 10^k tokens of mint m.",
+      "instructions": ["feed.aggregate"],
+      "answers": ["F-H-1"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "A successful Aggregate that changes an existing feed implies obsTime > the stored publishTime; lotExp is a seed of the address."},
+        {
+          "level": "conformance fixture",
+          "what": "Aggregate fixtures: creation at cluster time 0 with obsTime = 0 (publishTime = 0 and prevPublishTime = 0 are stored; the freshness rule allows it) and an exact repeat; then, on a feed advanced to a positive publish time, an exact repeat (success, no write), an equal-time different pair and an older pair (1011), a strictly newer pair (written), a newer time with an older source slot (1011)."
+        }
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-021",
+      "title": "The same lock fraction for every holder",
+      "statement": "At one state of the pool every Redeem locks the same fraction f of the shares redeemed, up to the rounding of one call: lock = ceil(s x f), with L the locked shares of the pool, f = 0 when E = 0 or reserve x T <= L x E, and f = min(1, (reserve x T - L x E) / (A x E)) otherwise. f depends only on the pool: not on the holder, on when or how the shares were acquired, or on how many are redeemed. Three bounds, each for a pool in which nothing changes except the redemptions named, with p = E / T the value of one share atom at the first state. (1) One call: lock - s x f < 1 share atom, and (s - lock) x p - pay < 1 quote atom; both differences stay in the pool. (2) One order of s shares split into k calls, against the same order in one call: lock_split <= lock_whole + k; pay_split >= pay_whole - k x (1 + p); pay_split - pay_whole < 1 + p; and pay_split <= Q of the first state. A split can lock fewer shares and pay more than the whole order: what earlier calls leave in the pool lowers f for the later ones. (3) Two holders with equal amounts who redeem everything one after the other: their payments differ by less than 2 x (1 + p) quote atoms and, for p > 0, their locks by less than 2 + 1 / p share atoms (a difference of less than two quote atoms in value is many share atoms when a share atom is cheap); the reserve is covered by both together, and the one who overlocked holds the difference as locked shares of the same value per share, settled with all others (G-024). In rational arithmetic, while ordinary shares remain, a Redeem leaves f unchanged (its numerator and its denominator both scale by (A - s) / A x (E - pay) / E). For a pool that started on the curve p is about 1/200 quote atom and the payment bounds are about one to two quote atoms; where one share atom has become valuable (most of the supply burned outside Launch, or a donation of many times the pool) they are that large, and the first of two equal holders can end up carrying the whole reserve. f changes when the pool changes for other reasons: a position opened, closed or repriced, a deposit, a donation, a loss, a burn.",
+      "instructions": ["launch.redeem"],
+      "answers": ["pro-rata decision, point 2"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "Invariance of f under Redeem in rational arithmetic for positive remaining ordinary supply; the three integer bounds."},
+        {"level": "source semantics", "what": "The handler computes lock and pay from the pool values alone, with exact intermediate arithmetic."},
+        {
+          "level": "test",
+          "what": "Exact-integer model (poolRedeem in tools/spec/check-spec.mjs) with the reviewers' cases as regressions: A = 20,000, E = 5 x 10^8: 4 shares lock 1 and pay 75,000, 2 + 2 lock 2 and pay 50,000; A = 10^11: all at once locks 10,000,000, split 99,999,000,000 + 1,000,000 locks 9,999,910; six share atoms, E = 149,999, reserve 50,000: the first of two holders of three is paid 24,999 and locks 2, the second is paid 75,000 and locks 0, and all six at once lock 3 and pay 74,999 against 99,999 for the split; A = 3 x 10^7 and A = 2 x 10^7 at about the graduation price: equal holders' locks differ by 51 and 67 share atoms. All comparisons exact, by cross-multiplication. A model search over a wider grid for the bounds. LiteSVM on the upstream executables with a positioned pool: all holders redeeming everything in every order."
+        },
+        {"level": "conformance fixture", "what": "Redeem fixtures in sequence at a fixed position: the lock and payment of the first, a middle and the last redeemer, at a cheap and at an expensive share atom."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-022",
+      "title": "Redemptions never pay out of the reserve, and a lock epoch is settled only when there is none",
+      "statement": "With reserve = E - Q and Q = min(F, E - 5 x I) (0 when I > floor(E / 5)): a successful Redeem pays pay <= Q, and the sum of the payments of a sequence of Redeem calls is at most the Q of its first state as long as nothing else changes the pool in between (no trade, oracle step, settlement, deposit, donation or burn). After a Redeem E' = E - pay >= min(E, 5 x I): a payment above 0 implies E' >= 5 x I, and a call that pays nothing leaves equity as it was. A successful SettleLocked implies I = 0, F = E and residual = 0 at its pricing: the pool has no position, no locked margin and no pending profit, the reserve is 0, and pay = floor(L x E / T) <= E = F. Hence, for correctly supplied accounts, Core's conditions on the portfolio for either withdrawal (payment <= free capital; remaining equity >= initial margin) hold.",
+      "instructions": ["launch.redeem", "launch.settleLocked"],
+      "answers": ["reserve multiple"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source definition", "what": "pay <= Q for Redeem; sum of pays of successive Redeems <= Q; E - pay >= min(E, 5 x I); L x E / T <= E."},
+        {"level": "source semantics", "what": "Guards 911, 929 and 912."},
+        {
+          "level": "test",
+          "what": "Exact-integer model (poolRedeem, settleLocked). LiteSVM on the upstream executables: at full pool inventory and at prices of 1 to 6 times the migration price, with equity below, at and above 5 x initial margin, no sequence of redemptions brings equity below min(E, 5 x I); SettleLocked after all earlier checks pass (including ClaimResolved when resolved): no locked shares in a flat pool, an open position or locked margin returns 929 even with pending profit; flat with positive locked shares and pending profit returns 912; a positioned leg failing alignment returns 927 before 929; Core never refuses a withdrawal Launch attempts with correct accounts; a wrong DEX token account fails with Core 113 and changes nothing."
+        }
+      ],
+      "assumes": [
+        "Core WithdrawCollateral: payment <= capital, capital - payment + totalLockedMm >= totalIm, legs fresh and locked (Core/VaultOps.lean:75-93); DEX token account check (Core/Kernels.lean:65-74)."
+      ]
+    },
+    {
+      "id": "G-023",
+      "title": "The pool is priced only on current, coherent state",
+      "statement": "Every successful Deposit, Redeem, SettleLocked and RecoverOrphan implies, at its pricing: when the pool portfolio has a leg with a position, the market account is live, bound to the DEX and in a known status; every such leg was refreshed in the current slot after any oracle step of the slot, has the market's entry index, no bankruptcy mark, locked margin not below the cached requirement, and cached margins equal to the upstream formula on the market's current mark, open interest and raw totals; and, when the market is Active and the pool holds a position, the market feed is the one the market was created on, at most 60 s old (30 s ahead), not posted in a future slot, within the confidence bound, and the mark equals its price. A Deposit with a position additionally implies an oracle update in the current slot. On reachable states of a pool created by Graduate these conditions are at least as strict as those under which the upstream Vault priced a withdrawal or a deposit and those Core demands for a withdrawal; Launch applies Core's withdrawal conditions (cached initial margin, locked margin) to deposits as well, which upstream does not. Launch's own check order (instructions.json) is normative; upstream's order is not reproduced. Launch has no rule against a deposit and a redemption in one slot (upstream refuses a withdrawal in the slot of a deposit when a position is open); G-013 bounds that round trip instead.",
+      "instructions": ["launch.deposit", "launch.redeem", "launch.settleLocked", "launch.recoverOrphan"],
+      "answers": ["own NAV code"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "The shared nav rows and the Deposit row for the oracle slot."},
+        {
+          "level": "test",
+          "what": "LiteSVM on the upstream executables, differential against the pinned upstream Vault executable on the same Core state, for the predicates both have: stale leg, pre-oracle refresh, bankrupt mark, ADL-changed margin, stale feed, future posted slot, wide confidence and mark off the feed; and against Core's withdrawal for under-locked margin and stale initial margin with unchanged maintenance margin. Launch refuses wherever upstream refuses; where Launch is stricter the fixture says so."
+        },
+        {"level": "conformance fixture", "what": "One fixture per refusal with the Core account bytes, including a leg with zero raw basis, zero effective quantity with positive raw basis, a market of unknown status and a closed market with and without a leg."}
+      ],
+      "assumes": [
+        "The upstream conditions ported: PercolatorVault.lean:656-763 (leg scan and equity), 795-830 (market and feed alignment, strict mode for deposits), 1297-1327 (deposit), 1391-1446 (withdrawal); OracleAdapter.lean:438-448 (feed times and posted slot); Core/Kernels.lean:297-328, 387-403."
+      ]
+    },
+    {
+      "id": "G-024",
+      "title": "A lock epoch is settled once, and its lots are paid exactly the amount withdrawn",
+      "statement": "What a Redeem locks is recorded one for one: a lot of lock pool shares that is the interval [start, start + lock) of the current lock epoch, where start is the epoch's locked shares before it. The lots of an epoch are disjoint and together are [0, L). A locked pool share stays in the pool until settlement and has the same part of E, of every gain, loss, fee and donation as an ordinary share. SettleLocked succeeds only when the pool is flat (I = 0, F = E) and no profit is pending; it withdraws P = floor(L x E / T) once, records (U = L, P) for the epoch, sets the locked shares to 0 and starts the next epoch. CollectLocked pays a lot [a, b) of a settled epoch floor(P x b / U) - floor(P x a / U), once. Hence: (1) the payments of all lots of an epoch sum to exactly P, the amount withdrawn for it: nothing is left over and nothing is missing, in any order of collection; (2) a lot's payment depends only on its interval and on (U, P): not on who called SettleLocked and not on when or in which order holders collect; lots that subdivide one contiguous interval are paid together exactly what one lot over that interval is paid; (3) a lot's payment differs from its exact share P x lock / U by less than one quote atom. Which lot receives a rounding atom depends on where its interval lies, so a holder with several separate lots can differ from its exact share by up to one atom per separate run of lots, and how a holder split its redemptions can also change how many shares were locked in the first place (G-021); (4) every lot of an epoch is settled at the same moment and the same price. A lot cannot be transferred; only its holder's signature collects, to an account it names then. There is no partial release: locked value is paid only after the pool has been flat with no pending profit at a moment someone calls SettleLocked, and it remains invested and at risk until then.",
+      "instructions": ["launch.redeem", "launch.settleLocked", "launch.collectLocked"],
+      "answers": ["pro-rata decision, points 2 and 6", "release of locked shares: single settlement per lock epoch"],
+      "status": "intended",
+      "evidence": [
+        {"level": "model", "what": "Lock epochs as a transition system: the lots of an epoch tile [0, L); after settlement, collected + collectable = P in every state."},
+        {"level": "source definition", "what": "The interval rule: telescoping sum, independence of the partition, the one-atom bound."},
+        {"level": "source semantics", "what": "Guards and effects of Redeem, SettleLocked and CollectLocked; SettleLocked is the only instruction that funds an epoch and CollectLocked the only one that pays from the release escrow."},
+        {
+          "level": "test",
+          "what": "Exact-integer model (lockInto, settleLocked, collectLocked in tools/spec/check-spec.mjs): exhaustive over small states (every partition of up to 7 locked shares into lots, every P up to 9, every order of collection): closing all lots empties the epoch's funding exactly; the cases in which the earlier index design left quote stranded or shifted ownership when a lock was split; U = 3, P = 50,002 with one holder at [0, 2) or at [0, 1) and [2, 3) (33,334 against 33,335), and U = 4, P = 2 with four lots of one share (0, 1, 0, 1). LiteSVM on the upstream executables: two epochs with late collection of the first; a lot number used twice (930); collection before settlement (929); SettleLocked after all earlier checks pass (including ClaimResolved when resolved): no locked shares in a flat pool, an open position or locked margin returns 929 even with pending profit; flat with positive locked shares and pending profit returns 912; a positioned leg failing alignment returns 927 before 929; settlement after resolution; unsolicited quote in the escrow; a wrong epoch record. For each supported size and both pool sides, test an initially flat funded taker taking over the full inventory at the open-interest cap in one transaction with SettleLocked. Assert exact final signed taker quantity, flat pool, unchanged open interest and exactly one funded epoch. Verify atomic rollback on a clipped fill, active ADL or remaining pending profit. Record transaction bytes, compute units and instruction trace for each case."
+        },
+        {"level": "conformance fixture", "what": "SettleLocked and CollectLocked fixtures with the curve, epoch record and lot bytes before and after."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-025",
+      "title": "One live curve per mint",
+      "statement": "For every mint, curve epochs are 0, 1, 2, ... without gaps. Relaunch creates epoch e + 1 only if the curve of epoch e is Graduated and its market is Resolved or closed. Hence at most one curve of a mint is in a phase other than Graduated-with-a-resolved-or-closed-market.",
+      "instructions": ["launch.open", "launch.relaunch"],
+      "answers": ["C-13", "F-M-2"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "Guards of Open and Relaunch."},
+        {"level": "test", "what": "LiteSVM: Relaunch refused while the market is Active or in wind-down, accepted after ResolveMarket and after CloseAccount; redemptions of epoch e keep working after epoch e + 1 opened."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-026",
+      "title": "Accounts cannot be substituted",
+      "statement": "Every account slot of every instruction in instructions.json has a kind (signer, userToken, burnSource, payoutToken, identity, pda, stored, typed, treasury, callee) and is validated as that kind says, by exactly the check rows that name it and on every execution path that reaches those rows. A slot of kind burnSource has one local check (it is a token account whose token owner is neither the System program nor the incinerator) and is otherwise validated by the Token program in the Burn. A slot of kind callee or userToken has no local check: a wrong account there is refused by the program that consumes it, on the execution paths that make the consuming CPI; on a path that ends before it (SettleFees with nothing accrued, a redemption that pays nothing and so makes no Core withdrawal) the slot has no effect. A userToken destination need not belong to the signer. Graduate creates every per-curve account of the market at a Launch PDA of the curve in the same instruction that binds it. This guarantee covers all instructions of instructions.json.",
+      "instructions": [],
+      "answers": ["A3 account and CPI contract"],
+      "status": "intended",
+      "evidence": [
+        {"level": "test", "what": "Validator: every slot has a kind. LiteSVM: one fixture per account slot with one invalid value, on an execution path that reaches the check or the consuming CPI of that slot (for a callee slot used only by a nested call: a positive payout), asserting the error and unchanged state."},
+        {"level": "conformance fixture", "what": "Negative fixtures generated from instructions.json: each account slot replaced once, on a path that consumes it."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-027",
+      "title": "No administrator and no changeable term",
+      "statement": "Launch and FEED have exactly the instructions of instructions.json. Open, Relaunch and Graduate succeed only while the compiled DEX account is an initialized Core DEX of QUOTE_MINT whose stored quote token account is the one passed, so no curve takes funds and no market is created on a DEX bound to another mint or vault. That the stored quote token account is the canonical one for the stored bump is established by the release attestation, not by Launch. FEED has no account of Launch among its inputs and Launch has no instruction that stops FEED: no holder can halt a market. None takes a privileged signer other than the user acting for itself; none writes a compiled constant, a program id or another curve's state.",
+      "instructions": [],
+      "answers": ["DEX bootstrap (security review)"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "Dispatch theorem: an opcode and account count outside instructions.json fails."},
+        {"level": "test", "what": "Conformance: unknown opcodes and account counts fail with the stated error."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-028",
+      "title": "Leaving the curve or the pool needs no PerpUp-operated account",
+      "statement": "The account lists of Buy, Sell, Reopen, Redeem, SettleLocked and CollectLocked contain no treasury account and no account whose token owner or authority is a PerpUp key. The fee escrow they pass is a token account of the curve; a redemption only adds to it. The accounts that can be frozen by the quote token issuer are stated in SPEC 13.",
+      "instructions": ["launch.buy", "launch.sell", "launch.reopen", "launch.redeem", "launch.settleLocked", "launch.collectLocked"],
+      "answers": ["F-L-2", "A2-M8", "A2-L1", "F-I-4"],
+      "status": "intended",
+      "evidence": [
+        {"level": "test", "what": "Validator: the account lists of these instructions in instructions.json contain no account named treasury. LiteSVM: Redeem succeeds with every treasury account closed."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-029",
+      "title": "Before migration the exit is a sale",
+      "statement": "A curve in phase Open accepts Sell at any time. A curve in phase Frozen accepts Reopen once now >= frozenAt and now - frozenAt >= 600 (signed cluster time; frozenAt >= 0 because the Buy that froze it required now >= 0) and is Open afterwards. Graduate is the only instruction that sets phase Graduated.",
+      "instructions": ["launch.sell", "launch.reopen", "launch.graduate"],
+      "answers": ["F-L-6"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "Phase guards (the state-machine theorems of the previous generation, restated)."},
+        {"level": "test", "what": "LiteSVM: Frozen at 599 s, Open at 600 s; sale after a plain refill following a reopen."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-030",
+      "title": "Every instruction stays inside its resource envelope",
+      "statement": "Each instruction is called with exactly the account count and data length of instructions.json, reaches at most the invoke height of cpi.json, and consumes at most the compute budget of cpi.json on the release executables; the transaction shapes named in cpi.json fit 1,232 bytes in the payer configuration named there.",
+      "instructions": [],
+      "answers": ["A3-P-05", "F-L-1"],
+      "status": "intended",
+      "evidence": [
+        {"level": "test", "what": "LiteSVM and local validator: compute units, invoke height, serialized size asserted per shape on the release executables."}
+      ],
+      "assumes": []
+    },
+    {
+      "id": "G-031",
+      "title": "A wallet-first transaction ends at exactly the expected position or changes nothing",
+      "statement": "Instruction: a successful AssertPosition(portfolio, market, side, q) implies, for the account data at that point of the transaction: when side = 0, the portfolio has no active leg whose market key is this market, or that leg is flat with raw basis 0 (the market may be reduced by ADL; this case makes no statement about quantities); when side != 0, both sides of the market have open interest equal to their raw total, and the portfolio's one active leg of this market has exactly this side and raw basis q, which on such a market is its quantity. The instruction writes nothing. Transaction: if no later instruction of the transaction changes this leg or the market's open interest and raw totals, a transaction containing the assertion either leaves the position in this market at exactly the expected side and quantity or fails as a whole and changes nothing but the network fee. The statement is about the end state. It does not by itself say which fills produced it: in the builder sequences of appendix A, and only there (the starting position asserted before the trades or the portfolio created in the transaction, the same portfolio and market in trades and assertions, no other instruction that changes the position between the assertions, an unreduced market throughout, trade directions and quantities that sum to the difference), the transaction ends at the expected position only if its fills sum to exactly that difference. A starting assertion of a non-flat position is impossible in a market reduced by ADL; the close-only journey there asserts the flat end alone. It bounds neither the execution price (Core's limit price does) nor the collateral moved (the fixed deposit and withdrawal amounts do), and it says nothing about other markets' legs or pending profit.",
+      "instructions": ["launch.assertPosition"],
+      "answers": ["wallet-first decision: option C"],
+      "status": "intended",
+      "evidence": [
+        {"level": "source semantics", "what": "The handler writes no account; success implies the decoded leg state equals the arguments under the stated layout."},
+        {
+          "level": "test",
+          "what": "LiteSVM, instruction level: the leg in every slot 0 to 7; no leg; a flat leg with pending PnL; wrong owner program, size, magic and DEX; a genuine other portfolio or market of the same DEX; a duplicate match; every invalid combination of side and quantity; a reduced market on either side with a non-flat expectation (925) and with a flat expectation (success); a mismatch in side and in quantity by one unit; no account modified on success."
+        },
+        {
+          "level": "test",
+          "what": "LiteSVM on the upstream executables, transaction level: a clipped mode 4 open reverts deposit, portfolio creation and trade; a clipped close reverts trade and withdrawal; a crossing order as two trade instructions succeeds when both requested fills are available and fails when either is clipped; a flip; a liquidation before the transaction; a changed start with the same final quantity, with and without the starting assertion; a later position-changing instruction after the assertion; a market with ADL fails a non-flat assertion with 925 and allows the close with a final flat assertion; a crank in a slot whose oracle was already updated; a close with insufficient opposing Matcher inventory; a withdrawal above free capital reverts; a close better than its bound leaves the difference in the portfolio."
+        },
+        {
+          "level": "conformance fixture",
+          "what": "Builder fixtures: maxQty <= maxFillQty per trade instruction; a non-zero limit price always; trade and assertions name the same portfolio and market; a starting assertion for every existing portfolio, also when the start is flat, except a non-flat start in a market reduced by ADL, where only the close-only journey with a flat end assertion exists; no position-changing instruction after the final assertion; measured bytes and compute units for first trade, later trade, crossing trade and close-and-return with the largest number of other legs the client supports."
+        }
+      ],
+      "assumes": [
+        "Solana executes a transaction atomically. Core keeps at most one active leg per market in a portfolio (Core/Kernels.lean:425-440). On an unreduced side an opening trade credits raw basis equal to the quantity; on a reduced side at least the quantity (Core/Kernels.lean:528-534)."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "launch.reopen.allowed-at-exactly-frozen-at-plus-600",
+  "description": "A curve frozen at unix time 1,700,000,000 is reopened by a wallet that holds nothing at exactly 1,700,000,600: the phase becomes Open and the reopened flag is set; no other byte changes. Expected values computed from the specification.",
+  "kind": "specification",
+  "rule": "SPEC 2.5 Reopen: allowed once unix_timestamp >= frozenAt + 600; sets the phase to Open and the reopened flag; moves no funds",
+  "tags": [
+    "launch",
+    "reopen",
+    "specification"
+  ],
+  "source": {
+    "specification": "docs/SPECIFICATION.md 2.5",
+    "preStateTemplate": "launch.reopen.success-at-600-seconds"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "111",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1700000600"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": []
+  },
+  "programs": [
+    {
+      "role": "launch",
+      "address": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+      "referenceSha256": "a5feaca2c48f6c0dffe91f2962c8a04bd00f6b3c259530acdcc22f186ac41ea8"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "2emNcvzaJ7aCMJLtiGtuaUzh252KSbYwzEtUGGfuggyL",
+      "lamports": "2113280",
+      "owner": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+      "executable": false,
+      "data": "UFVDVVJWRTEB/gAAAAAAAAoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKXusprhuCaT6lFwp2xE9Bhpth2d4reAYgulzWvqjWV5VSFZvqXuiSh0aI+boYpN6cAL9ETYcwX3xt/YrlOzmkeADkC1QCAAAAATjTYLoBAAAAZc0dAAAAAADxU2UAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+      "lamports": "99999935000",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+    "signers": [
+      "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t"
+    ],
+    "instructions": [
+      {
+        "programId": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+        "accounts": [
+          {
+            "pubkey": "2emNcvzaJ7aCMJLtiGtuaUzh252KSbYwzEtUGGfuggyL",
+            "isSigner": false,
+            "isWritable": true
+          }
+        ],
+        "data": "BQ=="
+      }
+    ]
+  },
+  "expect": {
+    "status": "success",
+    "accounts": [
+      {
+        "address": "2emNcvzaJ7aCMJLtiGtuaUzh252KSbYwzEtUGGfuggyL",
+        "exists": true,
+        "lamports": "2113280",
+        "owner": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+        "executable": false,
+        "data": "UFVDVVJWRTEA/gEAAAAAAAoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKXusprhuCaT6lFwp2xE9Bhpth2d4reAYgulzWvqjWV5VSFZvqXuiSh0aI+boYpN6cAL9ETYcwX3xt/YrlOzmkeADkC1QCAAAAATjTYLoBAAAAZc0dAAAAAADxU2UAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "ignore": [
+          {
+            "offset": 136,
+            "length": 8,
+            "reason": "SPEC 2.5 does not say whether Reopen clears or keeps frozenAt"
+          }
+        ]
+      },
+      {
+        "address": "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+        "exists": true,
+        "lamports": "99999930000",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      }
+    ],
+    "unchanged": []
+  }
+}

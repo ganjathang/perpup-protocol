@@ -1,0 +1,28 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance-suite/1",
+  "name": "curve-first-1",
+  "description": "Frozen conformance suite of the curve-first-1 programs (Launch, FEED, fee splitter and the four upstream programs they call), bound to the draft identity set of the build.",
+  "roles": {
+    "core": "percolator.so",
+    "oracleAdapter": "oracle_adapter.so",
+    "vault": "percolator_vault.so",
+    "matcher": "oracle_amm_matcher.so",
+    "launch": "perpup_launch.so",
+    "feeSplitter": "perpup_fee_splitter.so",
+    "feed": "perpup_feed.so"
+  },
+  "referenceSha256": {
+    "core": "a79323f143268571169ff496118d9e8149e0eb942297a40779e5280d0d947e26",
+    "oracleAdapter": "2b4c1e5a6cffe48634e00213b1ff4a4a5c15350a540b7c4b0dc0b957beba4182",
+    "vault": "abffc0196a2bdc86a626a7eb5907c8e02cafad9fe3747482a328303d870ec4e2",
+    "matcher": "763e3465f58fa70bfe94f40ab688420fdfd240a9e89bbb52ea3fa634757990bc",
+    "launch": "a5feaca2c48f6c0dffe91f2962c8a04bd00f6b3c259530acdcc22f186ac41ea8",
+    "feeSplitter": "7abba6155b6e26bdff29eeefa30eb0d76c430612a0c3f897a4cba19f991b0636",
+    "feed": "7ae811462832c4f10fe0b7c941626ee760c66811462b8c01596d3f6044218a2b"
+  },
+  "identitySet": "draft"
+}

@@ -1,0 +1,1785 @@
+{
+  "schemaVersion": 1,
+  "generation": "g0001",
+  "note": "accounts are in instruction order; kind says how the slot is validated (accountKinds); optional accounts are present only in the long form. checks are made in the listed order; the first one that fails ends the instruction with its error. A check with error \"callee\" is a CPI whose own error is returned unchanged; \"create\" is the account creation procedure of SPEC 4.3. cpi lists the invocations of such a check in order: the contract of cpi.json, the instruction account passed for each of its accounts, and the condition under which it is made. Formulas use the integer conventions of SPEC 3.",
+  "dispatch": {"launch": "The first data byte is the opcode. The opcode and the number of accounts select the form; a combination that is not listed, an empty instruction or a data length other than the form's fails with InvalidInstructionData.", "feed": "The instruction data is exactly one byte, the opcode. The opcode and the number of accounts select the instruction; anything else fails with 1000."},
+  "accountKinds": {
+    "signer": "A signer acting for itself. Validated by its signature where a check row says so.",
+    "userToken": "A token account chosen by the signer. No local check. As a source the Token program checks its mint and that the signer is its owner or delegate; as a destination it need not belong to the signer and is subject to the Token program's ordinary acceptance rules (an initialized, unfrozen account of the mint). The check happens in the Token CPI of the row that uses the slot.",
+    "burnSource": "A share token account the signer redeems or sells from. One local check (901): it is owned by SPL Token, 165 bytes long, and its token owner field (offset 32) is neither the System program nor the incinerator address, because the Token program lets anyone burn from such accounts. Mint and authority (owner or delegate within its allowance) are checked by the Token program in the Burn CPI.",
+    "payoutToken": "The quote token account a payment goes to: checked by the plain-token-account rule of SPEC 4.4; its token owner is the signer's choice.",
+    "identity": "A compiled key: a program id (with the executable flag where a row says so), the DEX (with its layout and bindings where a row says so), the quote mint, a sysvar.",
+    "pda": "Derive the canonical address with find_program_address and compare it. For rewardAuthority after graduation also compare the derived bump to the stored bump.",
+    "stored": "A key compared with a key stored in an account the instruction has already validated: the curve (for previousMarket the previous curve), or the DEX (dexVault in Open, Relaunch and Graduate). ",
+    "typed": "An account recognized by owner program, size and magic, and by a back-reference a row names (the curve by its layout; a record or market feed by its mint; in AssertPosition a Core portfolio, and a Core market by the portfolio's DEX).",
+    "treasury": "A treasury account: SPEC 4.4.",
+    "callee": "No local check. The upstream program that consumes the account refuses a wrong one against its own stored state, on the execution paths that make that CPI (and, for an account only its nested call uses, that nested call); on a path that ends before it, the slot has no effect."
+  },
+  "sharedChecks": [
+    {
+      "id": "settle",
+      "note": "Fee settlement (SPEC 9.2): the first step of every instruction that mints, burns or pays pool value.",
+      "rows": [
+        {"error": "callee", "rule": "When the market is live (SPEC 4.5) and accrued > 0, where accrued = market.rewardAccrued: Core ClaimReward of accrued to feeEscrow (cpi core.claimReward). Otherwise accrued counts as 0 below."},
+        {
+          "error": "callee",
+          "rule": "When lpPart > 0, where lpPart = 0 and carry = curve.feeCarry when accrued = 0 or the market status byte is 2 (Resolved); else, in exact arithmetic, total = accrued x 8,000 + curve.feeCarry, lpPart = floor(total / 10,000) and carry = total - lpPart x 10,000: Core DepositCollateral of lpPart from feeEscrow into the portfolio (authority curve; cpi core.depositCollateral)."
+        },
+        {"error": 904, "rule": "After these CPIs: feeEscrow balance = balance before + accrued - lpPart; portfolio.capital = capital before + lpPart; and, when a claim was made, market.rewardAccrued = 0."}
+      ],
+      "in": ["launch.settleFees", "launch.deposit", "launch.redeem", "launch.settleLocked", "launch.recoverOrphan"]
+    },
+    {
+      "id": "nav",
+      "note": "Resolved profit, leg freshness and spot alignment (SPEC 10.2): the checks under which the pool may be priced.",
+      "rows": [
+        {"error": "callee", "rule": "When the market is live (SPEC 4.5), its status byte is 2 (Resolved) and the portfolio has a leg slot with active != 0 and marketId = curve.marketId: Core ClaimResolved for the portfolio (cpi core.claimResolved). Otherwise no CPI."},
+        {"error": 901, "rule": "When the portfolio has a leg slot with active != 0 and side != 0: the market is live (SPEC 4.5), market.dex = DEX and its status byte is 0, 1 or 2."},
+        {
+          "error": 922,
+          "rule": "Every leg slot of the portfolio with active != 0 and side != 0 has market = curve.market, lastRefreshSlot = Clock.slot, bankruptMark = 0, entryK = market.kLong (side 1) or market.kShort (side 2), when market.lastOracleSlot = Clock.slot also postOracle = 1, lockedMm >= cachedMm, cachedMm = margin(market.mmBps) and cachedIm = margin(market.imBps), where margin is the upstream margin formula of SPEC 10.2 on the market's current mark, open interest and raw totals."
+        },
+        {"error": 905, "rule": "When the market is live with status byte 0 (Active) and the portfolio has a leg slot with active != 0 and side != 0: marketFeed is owned by FEED, 240 bytes, discriminator 0xCDF47E9D6323F122, verificationLevel = 1, exponent = -6, feedId = curve.mint; 0 < price <= MAX_PRICE, where price = marketFeed.price; and marketFeed.conf <= floor(price x 500 / 10,000)."},
+        {"error": 906, "rule": "Under the same condition: now >= 0; publishTime >= 0; when publishTime > now, publishTime - now <= 30, otherwise now - publishTime <= 60; and postedSlot <= Clock.slot; for the market feed's publishTime and postedSlot."},
+        {"error": 927, "rule": "Under the same condition: market.markPrice = price."}
+      ],
+      "in": ["launch.deposit", "launch.redeem", "launch.settleLocked", "launch.recoverOrphan"]
+    }
+  ],
+  "instructions": [
+    {
+      "id": "launch.open",
+      "name": "Open",
+      "opcode": 0,
+      "forms": [
+        {"accounts": 11, "dataLength": 34}
+      ],
+      "summary": "Opens the first curve (epoch 0) of a mint. Permissionless.",
+      "accounts": [
+        {"index": 0, "name": "payer", "signer": true, "writable": true, "kind": "signer", "desc": "Pays the rent of the created accounts. Gains no right."},
+        {"index": 1, "name": "mintState", "signer": false, "writable": true, "kind": "pda", "desc": "PDA mintState of the mint."},
+        {"index": 2, "name": "curve", "signer": false, "writable": true, "kind": "pda", "desc": "PDA curve of (mint, epoch)."},
+        {"index": 3, "name": "shareMint", "signer": false, "writable": true, "kind": "pda", "desc": "PDA shareMint of the curve."},
+        {"index": 4, "name": "escrow", "signer": false, "writable": true, "kind": "pda", "desc": "PDA escrow of the curve."},
+        {"index": 5, "name": "feeEscrow", "signer": false, "writable": true, "kind": "pda", "desc": "PDA feeEscrow of the curve."},
+        {"index": 6, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 7, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."},
+        {"index": 8, "name": "systemProgram", "signer": false, "writable": false, "kind": "identity", "desc": "System program."},
+        {"index": 9, "name": "dex", "signer": false, "writable": false, "kind": "identity", "desc": "DEX. Must be initialized for QUOTE_MINT."},
+        {"index": 10, "name": "dexVault", "signer": false, "writable": false, "kind": "stored", "desc": "The DEX quote token account stored in the DEX."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""},
+        {"offset": 1, "size": 32, "type": "pubkey", "name": "mint", "desc": "The Mainnet token mint."},
+        {"offset": 33, "size": 1, "type": "u8", "name": "tier", "desc": "Tier id."}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 0 with 11 accounts and 34 data bytes."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": "MissingRequiredSignature", "rule": "payer is a signer and writable."},
+        {"n": 4, "error": 901, "rule": "tokenProgram is SPL Token and executable; systemProgram is the System program."},
+        {"n": 5, "error": 901, "rule": "quoteMint = QUOTE_MINT, owned by SPL Token, 82 bytes, initialized, 6 decimals."},
+        {"n": 6, "error": 901, "rule": "dex = DEX, owned by the Core program, 136 bytes, magic PDEX; dex.quoteMint = QUOTE_MINT; dex.decimals = 6; dexVault = dex.vaultPda; dexVault is a plain quote token account (SPEC 4.4) whose token owner is dexVault itself."},
+        {"n": 7, "error": 901, "rule": "mint is not all zero and is not FEED_QUOTE_MINT (FEED never accepts an observation of either, so such a curve could never graduate)."},
+        {"n": 8, "error": 920, "rule": "tier is a tier id compiled into this build."},
+        {"n": 9, "error": 901, "rule": "mintState is PDA mintState of mint; curve is PDA curve of (mint, 0); shareMint, escrow and feeEscrow are the PDAs of that curve."},
+        {
+          "n": 10,
+          "error": "create",
+          "rule": "Create mintState (64 bytes, owner Launch) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "mintState"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "mintState"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "mintState"}
+            }
+          ]
+        },
+        {
+          "n": 11,
+          "error": "create",
+          "rule": "Create curve (408 bytes, owner Launch) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "curve"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "curve"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "curve"}
+            }
+          ]
+        },
+        {
+          "n": 12,
+          "error": "create",
+          "rule": "Create shareMint (82 bytes, owner SPL Token) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "shareMint"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "shareMint"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "shareMint"}
+            }
+          ]
+        },
+        {
+          "n": 13,
+          "error": "callee",
+          "rule": "Token InitializeMint2 of shareMint: 6 decimals, mint authority curve, no freeze authority.",
+          "cpi": [
+            {
+              "contract": "token.initializeMint2",
+              "accounts": {"mint": "shareMint"}
+            }
+          ]
+        },
+        {
+          "n": 14,
+          "error": "create",
+          "rule": "Create escrow (165 bytes, owner SPL Token) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "escrow"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "escrow"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "escrow"}
+            }
+          ]
+        },
+        {
+          "n": 15,
+          "error": "callee",
+          "rule": "Token InitializeAccount3 of escrow: mint QUOTE_MINT, token owner curve.",
+          "cpi": [
+            {
+              "contract": "token.initializeAccount3",
+              "accounts": {"account": "escrow", "mint": "quoteMint"}
+            }
+          ]
+        },
+        {
+          "n": 16,
+          "error": "create",
+          "rule": "Create feeEscrow (165 bytes, owner SPL Token) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "feeEscrow"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "feeEscrow"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "feeEscrow"}
+            }
+          ]
+        },
+        {
+          "n": 17,
+          "error": "callee",
+          "rule": "Token InitializeAccount3 of feeEscrow: mint QUOTE_MINT, token owner curve.",
+          "cpi": [
+            {
+              "contract": "token.initializeAccount3",
+              "accounts": {"account": "feeEscrow", "mint": "quoteMint"}
+            }
+          ]
+        }
+      ],
+      "effects": [
+        "Mint state: every byte zero, then magic, bump, currentEpoch 0, mint.",
+        "Curve: every byte zero (so feeCarry = 0), then magic, phase 0, bump, tier, epoch 0, mint, shareMint, escrow, feeEscrow, target = TARGET[tier], virtualQuote = 19 x target, virtualShares = 4,000 x target."
+      ]
+    },
+    {
+      "id": "launch.relaunch",
+      "name": "Relaunch",
+      "opcode": 8,
+      "forms": [
+        {"accounts": 13, "dataLength": 34}
+      ],
+      "summary": "Opens the next curve epoch of a mint after the previous curve has graduated and its market is resolved or closed. Permissionless.",
+      "accounts": [
+        {"index": 0, "name": "payer", "signer": true, "writable": true, "kind": "signer", "desc": "Pays the rent of the created accounts. Gains no right."},
+        {"index": 1, "name": "mintState", "signer": false, "writable": true, "kind": "pda", "desc": "PDA mintState of the mint."},
+        {"index": 2, "name": "curve", "signer": false, "writable": true, "kind": "pda", "desc": "PDA curve of (mint, epoch)."},
+        {"index": 3, "name": "shareMint", "signer": false, "writable": true, "kind": "pda", "desc": "PDA shareMint of the curve."},
+        {"index": 4, "name": "escrow", "signer": false, "writable": true, "kind": "pda", "desc": "PDA escrow of the curve."},
+        {"index": 5, "name": "feeEscrow", "signer": false, "writable": true, "kind": "pda", "desc": "PDA feeEscrow of the curve."},
+        {"index": 6, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 7, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."},
+        {"index": 8, "name": "systemProgram", "signer": false, "writable": false, "kind": "identity", "desc": "System program."},
+        {"index": 9, "name": "dex", "signer": false, "writable": false, "kind": "identity", "desc": "DEX. Must be initialized for QUOTE_MINT."},
+        {"index": 10, "name": "dexVault", "signer": false, "writable": false, "kind": "stored", "desc": "The DEX quote token account stored in the DEX."},
+        {"index": 11, "name": "previousCurve", "signer": false, "writable": false, "kind": "pda", "desc": "PDA curve of (mint, mintState.currentEpoch)."},
+        {"index": 12, "name": "previousMarket", "signer": false, "writable": false, "kind": "stored", "desc": "previousCurve.market."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""},
+        {"offset": 1, "size": 32, "type": "pubkey", "name": "mint", "desc": "The Mainnet token mint."},
+        {"offset": 33, "size": 1, "type": "u8", "name": "tier", "desc": "Tier id."}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 8 with 13 accounts and 34 data bytes."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": "MissingRequiredSignature", "rule": "payer is a signer and writable."},
+        {"n": 4, "error": 901, "rule": "tokenProgram is SPL Token and executable; systemProgram is the System program."},
+        {"n": 5, "error": 901, "rule": "quoteMint = QUOTE_MINT, owned by SPL Token, 82 bytes, initialized, 6 decimals."},
+        {"n": 6, "error": 901, "rule": "dex = DEX, owned by the Core program, 136 bytes, magic PDEX; dex.quoteMint = QUOTE_MINT; dex.decimals = 6; dexVault = dex.vaultPda; dexVault is a plain quote token account (SPEC 4.4) whose token owner is dexVault itself."},
+        {"n": 7, "error": 920, "rule": "tier is a tier id compiled into this build."},
+        {"n": 8, "error": 901, "rule": "mintState is PDA mintState of mint, writable, owned by Launch, 64 bytes, magic PUMINT01, and mintState.mint = mint."},
+        {"n": 9, "error": 900, "rule": "e < 65,535, where e = mintState.currentEpoch."},
+        {"n": 10, "error": 901, "rule": "previousCurve is PDA curve of (mint, e), owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 11, "error": 921, "rule": "previousCurve.phase = 2 (Graduated)."},
+        {"n": 12, "error": 901, "rule": "previousMarket = previousCurve.market."},
+        {"n": 13, "error": 921, "rule": "previousMarket is closed (SPEC 4.5), or it is live and its status byte is 2 (Resolved)."},
+        {"n": 14, "error": 901, "rule": "curve is PDA curve of (mint, e + 1); shareMint, escrow and feeEscrow are the PDAs of that curve."},
+        {
+          "n": 15,
+          "error": "create",
+          "rule": "Create curve (408 bytes, owner Launch) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "curve"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "curve"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "curve"}
+            }
+          ]
+        },
+        {
+          "n": 16,
+          "error": "create",
+          "rule": "Create shareMint (82 bytes, owner SPL Token) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "shareMint"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "shareMint"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "shareMint"}
+            }
+          ]
+        },
+        {
+          "n": 17,
+          "error": "callee",
+          "rule": "Token InitializeMint2 of shareMint: 6 decimals, mint authority curve, no freeze authority.",
+          "cpi": [
+            {
+              "contract": "token.initializeMint2",
+              "accounts": {"mint": "shareMint"}
+            }
+          ]
+        },
+        {
+          "n": 18,
+          "error": "create",
+          "rule": "Create escrow (165 bytes, owner SPL Token) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "escrow"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "escrow"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "escrow"}
+            }
+          ]
+        },
+        {
+          "n": 19,
+          "error": "callee",
+          "rule": "Token InitializeAccount3 of escrow: mint QUOTE_MINT, token owner curve.",
+          "cpi": [
+            {
+              "contract": "token.initializeAccount3",
+              "accounts": {"account": "escrow", "mint": "quoteMint"}
+            }
+          ]
+        },
+        {
+          "n": 20,
+          "error": "create",
+          "rule": "Create feeEscrow (165 bytes, owner SPL Token) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "feeEscrow"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "feeEscrow"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "feeEscrow"}
+            }
+          ]
+        },
+        {
+          "n": 21,
+          "error": "callee",
+          "rule": "Token InitializeAccount3 of feeEscrow: mint QUOTE_MINT, token owner curve.",
+          "cpi": [
+            {
+              "contract": "token.initializeAccount3",
+              "accounts": {"account": "feeEscrow", "mint": "quoteMint"}
+            }
+          ]
+        }
+      ],
+      "effects": [
+        "Mint state: currentEpoch = e + 1.",
+        "Curve: every byte zero (so feeCarry = 0), then magic, phase 0, bump, tier, epoch e + 1, mint, shareMint, escrow, feeEscrow, target = TARGET[tier], virtualQuote = 19 x target, virtualShares = 4,000 x target."
+      ]
+    },
+    {
+      "id": "launch.buy",
+      "name": "Buy",
+      "opcode": 1,
+      "forms": [
+        {"accounts": 9, "dataLength": 17}
+      ],
+      "summary": "Buys LP shares on an open curve.",
+      "accounts": [
+        {"index": 0, "name": "buyer", "signer": true, "writable": false, "kind": "signer", "desc": "The buyer."},
+        {"index": 1, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""},
+        {"index": 2, "name": "shareMint", "signer": false, "writable": true, "kind": "stored", "desc": "curve.shareMint."},
+        {"index": 3, "name": "buyerShares", "signer": false, "writable": true, "kind": "userToken", "desc": "Share token account that receives the minted shares. Checked by the Token program only."},
+        {"index": 4, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 5, "name": "escrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.escrow."},
+        {"index": 6, "name": "buyerQuote", "signer": false, "writable": true, "kind": "userToken", "desc": "Quote token account of the buyer. Checked by the Token program only."},
+        {"index": 7, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."},
+        {"index": 8, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""},
+        {"offset": 1, "size": 8, "type": "u64", "name": "amount", "desc": "Most quote atoms the buyer pays, fee included."},
+        {"offset": 9, "size": 8, "type": "u64", "name": "minimumShares", "desc": "Least share atoms accepted."}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 1 with 9 accounts and 17 data bytes."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": "MissingRequiredSignature", "rule": "buyer is a signer."},
+        {"n": 4, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 5, "error": 901, "rule": "tokenProgram is SPL Token and executable; shareMint = curve.shareMint; escrow = curve.escrow; feeEscrow = curve.feeEscrow; quoteMint = QUOTE_MINT."},
+        {"n": 6, "error": 900, "rule": "curve.phase = 0 (Open)."},
+        {"n": 7, "error": 900, "rule": "curve.reserve < curve.target."},
+        {"n": 8, "error": 913, "rule": "supply > 0 or curve.reserve = 0, where supply is the share mint supply. A reserve without holders is recovered by ResetEmptyCurve, never bought into."},
+        {"n": 9, "error": 902, "rule": "spend > 0, where budget = floor(amount x 10,000 / 10,095) and spend = min(budget, target - reserve)."},
+        {"n": 10, "error": 903, "rule": "shares > 0 and shares < virtualShares and shares >= minimumShares, where shares = floor(spend x virtualShares / (virtualQuote + spend))."},
+        {"n": 11, "error": 902, "rule": "spend + fee <= amount, where fee = ceil(spend x 95 / 10,000)."},
+        {"n": 12, "error": 904, "rule": "The escrow token balance is at least curve.reserve."},
+        {
+          "n": 13,
+          "error": "callee",
+          "rule": "Token TransferChecked of spend from buyerQuote to escrow, then of fee from buyerQuote to feeEscrow (authority buyer, 6 decimals); Token MintTo of shares to buyerShares (authority curve).",
+          "cpi": [
+            {
+              "contract": "token.transferChecked",
+              "accounts": {"source": "buyerQuote", "mint": "quoteMint", "destination": "escrow", "authority": "buyer"},
+              "bind": {"amount": "spend"}
+            },
+            {
+              "contract": "token.transferChecked",
+              "accounts": {"source": "buyerQuote", "mint": "quoteMint", "destination": "feeEscrow", "authority": "buyer"},
+              "bind": {"amount": "fee"}
+            },
+            {
+              "contract": "token.mintTo",
+              "accounts": {"mint": "shareMint", "destination": "buyerShares", "authority": "curve"},
+              "bind": {"amount": "shares"}
+            }
+          ]
+        },
+        {"n": 14, "error": 904, "rule": "After the transfers: escrow balance = balance before + spend, feeEscrow balance = balance before + fee, share supply = supply before + shares."},
+        {"n": 15, "error": 900, "rule": "When the purchase made reserve = target and curve.reopened = 0: now >= 0, where now is Clock.unix_timestamp."}
+      ],
+      "effects": [
+        "virtualQuote += spend; virtualShares -= shares; reserve += spend.",
+        "When reserve = target and curve.reopened = 0: phase = 1 (Frozen), frozenAt = Clock.unix_timestamp. When curve.reopened = 1 the curve stays Open at the target (buys are refused because the reserve is full, sales work) until Graduate."
+      ]
+    },
+    {
+      "id": "launch.sell",
+      "name": "Sell",
+      "opcode": 3,
+      "forms": [
+        {"accounts": 9, "dataLength": 18}
+      ],
+      "summary": "Sells LP shares back to an open curve.",
+      "accounts": [
+        {"index": 0, "name": "seller", "signer": true, "writable": false, "kind": "signer", "desc": "The seller."},
+        {"index": 1, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""},
+        {"index": 2, "name": "shareMint", "signer": false, "writable": true, "kind": "stored", "desc": "curve.shareMint."},
+        {"index": 3, "name": "sellerShares", "signer": false, "writable": true, "kind": "burnSource", "desc": "Share token account the shares are burned from. Checked by the Token program only."},
+        {"index": 4, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 5, "name": "escrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.escrow."},
+        {"index": 6, "name": "sellerQuote", "signer": false, "writable": true, "kind": "userToken", "desc": "Quote token account of the seller. Checked by the Token program only."},
+        {"index": 7, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."},
+        {"index": 8, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""},
+        {"offset": 1, "size": 8, "type": "u64", "name": "shares", "desc": "Share atoms to burn."},
+        {"offset": 9, "size": 8, "type": "u64", "name": "minimumQuote", "desc": "Least net quote atoms accepted."},
+        {"offset": 17, "size": 1, "type": "u8", "name": "flags", "desc": "Bit 0: accept a net payout of zero."}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 3 with 9 accounts and 18 data bytes."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": "MissingRequiredSignature", "rule": "seller is a signer."},
+        {"n": 4, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 5, "error": 901, "rule": "tokenProgram is SPL Token and executable; shareMint = curve.shareMint; escrow = curve.escrow; feeEscrow = curve.feeEscrow; quoteMint = QUOTE_MINT."},
+        {"n": 6, "error": 901, "rule": "sellerShares is owned by SPL Token and 165 bytes long, and its token owner field is neither the System program nor the incinerator address (the Token program lets anyone burn from such accounts; a burn there entitles nobody to a payment)."},
+        {"n": 7, "error": 900, "rule": "curve.phase = 0 (Open)."},
+        {"n": 8, "error": 902, "rule": "shares > 0 and shares <= supply."},
+        {"n": 9, "error": 904, "rule": "output <= reserve and output <= virtualQuote, where output = reserve when shares = supply, else floor(shares x virtualQuote / (virtualShares + shares))."},
+        {"n": 10, "error": 902, "rule": "flags <= 1."},
+        {"n": 11, "error": 911, "rule": "net > 0 or flags bit 0 is set, where fee = 0 when output = 0, else min(ceil(output x 95 / 10,000), output - 1), and net = output - fee."},
+        {"n": 12, "error": 903, "rule": "net >= minimumQuote."},
+        {"n": 13, "error": 904, "rule": "The escrow token balance is at least curve.reserve."},
+        {
+          "n": 14,
+          "error": "callee",
+          "rule": "Token Burn of shares from sellerShares (authority seller); when net > 0, TransferChecked of net from escrow to sellerQuote; when fee > 0, TransferChecked of fee from escrow to feeEscrow (authority curve, 6 decimals).",
+          "cpi": [
+            {
+              "contract": "token.burn",
+              "accounts": {"account": "sellerShares", "mint": "shareMint", "authority": "seller"},
+              "bind": {"amount": "shares"}
+            },
+            {
+              "contract": "token.transferChecked",
+              "when": "net > 0",
+              "accounts": {"source": "escrow", "mint": "quoteMint", "destination": "sellerQuote", "authority": "curve"},
+              "bind": {"amount": "net"}
+            },
+            {
+              "contract": "token.transferChecked",
+              "when": "fee > 0",
+              "accounts": {"source": "escrow", "mint": "quoteMint", "destination": "feeEscrow", "authority": "curve"},
+              "bind": {"amount": "fee"}
+            }
+          ]
+        },
+        {"n": 15, "error": 904, "rule": "After the transfers: escrow balance = balance before - output and share supply = supply before - shares."}
+      ],
+      "effects": ["reserve -= output; virtualQuote -= output; virtualShares += shares."]
+    },
+    {
+      "id": "launch.reopen",
+      "name": "Reopen",
+      "opcode": 5,
+      "forms": [
+        {"accounts": 1, "dataLength": 1}
+      ],
+      "summary": "Reopens a frozen curve 600 s after the freeze. Permissionless; moves no funds.",
+      "accounts": [
+        {"index": 0, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 5 with 1 account and 1 data byte."},
+        {"n": 2, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 3, "error": 900, "rule": "curve.phase = 1 (Frozen)."},
+        {"n": 4, "error": 909, "rule": "now >= curve.frozenAt and now - curve.frozenAt >= 600, where now is Clock.unix_timestamp."}
+      ],
+      "effects": ["phase = 0 (Open); reopened = 1; frozenAt = 0."]
+    },
+    {
+      "id": "launch.graduate",
+      "name": "Graduate",
+      "opcode": 6,
+      "forms": [
+        {"accounts": 20, "dataLength": 1}
+      ],
+      "summary": "Migrates a curve at its target into a new market of the unmodified upstream Core, Matcher and Oracle Adapter, with the reserve as the capital of a Core portfolio the curve owns. One instruction. Permissionless.",
+      "accounts": [
+        {"index": 0, "name": "payer", "signer": true, "writable": true, "kind": "signer", "desc": "Pays the rent of the five created accounts. Gains no right."},
+        {"index": 1, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""},
+        {"index": 2, "name": "systemProgram", "signer": false, "writable": false, "kind": "identity", "desc": "System program."},
+        {"index": 3, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."},
+        {"index": 4, "name": "coreProgram", "signer": false, "writable": false, "kind": "identity", "desc": "CORE_PROGRAM."},
+        {"index": 5, "name": "adapterProgram", "signer": false, "writable": false, "kind": "identity", "desc": "ADAPTER_PROGRAM."},
+        {"index": 6, "name": "matcherProgram", "signer": false, "writable": false, "kind": "identity", "desc": "MATCHER_PROGRAM."},
+        {"index": 7, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 8, "name": "escrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.escrow."},
+        {"index": 9, "name": "shareMint", "signer": false, "writable": false, "kind": "stored", "desc": "curve.shareMint."},
+        {"index": 10, "name": "dex", "signer": false, "writable": true, "kind": "identity", "desc": "DEX."},
+        {"index": 11, "name": "dexVault", "signer": false, "writable": true, "kind": "stored", "desc": "The DEX quote token account stored in the DEX."},
+        {"index": 12, "name": "market", "signer": false, "writable": true, "kind": "pda", "desc": "PDA market of the curve."},
+        {"index": 13, "name": "oracleAuthority", "signer": false, "writable": false, "kind": "pda", "desc": "PDA oracleAuthority of adapterState under the Adapter program."},
+        {"index": 14, "name": "adapterState", "signer": false, "writable": true, "kind": "pda", "desc": "PDA adapterState of the curve."},
+        {"index": 15, "name": "portfolio", "signer": false, "writable": true, "kind": "pda", "desc": "PDA portfolio of the curve."},
+        {"index": 16, "name": "matcherCtx", "signer": false, "writable": true, "kind": "pda", "desc": "PDA matcherCtx of the curve."},
+        {"index": 17, "name": "releaseEscrow", "signer": false, "writable": true, "kind": "pda", "desc": "PDA releaseEscrow of the curve."},
+        {"index": 18, "name": "marketFeed", "signer": false, "writable": false, "kind": "typed", "desc": "A FEED market feed of curve.mint."},
+        {"index": 19, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""}
+      ],
+      "effects": [
+        "phase = 2 (Graduated); frozenAt = 0; graduatedAt = Clock.unix_timestamp; reserve = 0; lotExp = marketFeed.lotExp; rewardBump; market, portfolio, matcherCtx, releaseEscrow, marketFeed (keys); lockedShares = 0, lockEpoch = 0; marketId; migrationPrice = price; migrationDepth = depth; bufferSeed. virtualQuote and virtualShares keep their last values."
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 6 with 20 accounts and 1 data byte.", "phase": 1},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list.", "phase": 1},
+        {"n": 3, "error": "MissingRequiredSignature", "rule": "payer is a signer and writable.", "phase": 1},
+        {"n": 4, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3.", "phase": 1},
+        {"n": 5, "error": 900, "rule": "curve.phase is 0 or 1 and curve.reserve = curve.target.", "phase": 1},
+        {"n": 6, "error": 901, "rule": "systemProgram is the System program; tokenProgram is SPL Token and executable; coreProgram, adapterProgram and matcherProgram are the compiled ids and executable; quoteMint = QUOTE_MINT; escrow = curve.escrow; shareMint = curve.shareMint; feeEscrow = curve.feeEscrow.", "phase": 1},
+        {"n": 7, "error": 901, "rule": "dex = DEX, owned by the Core program, 136 bytes, magic PDEX; dex.quoteMint = QUOTE_MINT; dex.decimals = 6; dexVault = dex.vaultPda; dexVault is a plain quote token account (SPEC 4.4) whose token owner is dexVault itself.", "phase": 1},
+        {"n": 8, "error": 913, "rule": "The share mint supply is greater than 0.", "phase": 1},
+        {"n": 9, "error": 905, "rule": "marketFeed is owned by FEED and is 240 bytes long.", "phase": 2},
+        {"n": 10, "error": 905, "rule": "marketFeed.discriminator = 0xCDF47E9D6323F122, verificationLevel = 1, exponent = -6.", "phase": 2},
+        {"n": 11, "error": 905, "rule": "marketFeed.feedId = curve.mint.", "phase": 2},
+        {"n": 12, "error": 905, "rule": "0 < price <= MAX_PRICE, where price = marketFeed.price.", "phase": 2},
+        {"n": 13, "error": 914, "rule": "GRADUATE_MIN_PRICE <= price <= GRADUATE_MAX_PRICE.", "phase": 2},
+        {"n": 14, "error": 905, "rule": "marketFeed.conf <= floor(price x 500 / 10,000) (the Adapter and Matcher confidence bounds, both 500 bps).", "phase": 2},
+        {"n": 15, "error": 906, "rule": "Fresh time: now >= 0; publishTime >= 0; when publishTime > now, publishTime - now <= 30, otherwise now - publishTime <= 60; and postedSlot <= slot. now is Clock.unix_timestamp, slot is Clock.slot, publishTime and postedSlot are the market feed's.", "phase": 2},
+        {"n": 16, "error": 906, "rule": "Fresh signature: signedSlot <= slot and slot - signedSlot <= 150, for the market feed's signedSlot.", "phase": 2},
+        {"n": 17, "error": 915, "rule": "fillQuantity > 0, where depth = marketFeed.depthA + marketFeed.depthB, riskBase = min(target, floor(depth x 15 / 100)), inventoryNotional = floor(riskBase / 15), oiNotional = floor(riskBase x 4 / 45), fillNotional = floor(riskBase / 90), and each quantity = floor(notional x 1,000,000 / price).", "phase": 2},
+        {"n": 18, "error": 915, "rule": "oiQuantity <= 10,000,000,000,000 (UPSTREAM_MAX_OI). No cap is ever clamped.", "phase": 2},
+        {"n": 19, "error": 915, "rule": "ceil(oiQuantity x price / 1,000,000) <= 100,000,000,000,000 (MAX_GRADUATION_OI_NOTIONAL).", "phase": 2},
+        {"n": 20, "error": 901, "rule": "oracleAuthority is PDA oracleAuthority of adapterState under adapterProgram; market, adapterState, portfolio, matcherCtx and releaseEscrow are the PDAs of the curve.", "phase": 3},
+        {
+          "n": 21,
+          "error": "create",
+          "rule": "Create market (464 bytes, owner Core) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "market"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "market"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "market"}
+            }
+          ],
+          "phase": 4
+        },
+        {
+          "n": 22,
+          "error": "create",
+          "rule": "Create adapterState (312 bytes, owner Adapter) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "adapterState"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "adapterState"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "adapterState"}
+            }
+          ],
+          "phase": 4
+        },
+        {
+          "n": 23,
+          "error": "create",
+          "rule": "Create portfolio (976 bytes, owner Core) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "portfolio"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "portfolio"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "portfolio"}
+            }
+          ],
+          "phase": 4
+        },
+        {
+          "n": 24,
+          "error": "create",
+          "rule": "Create matcherCtx (1,856 bytes, owner Matcher) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "matcherCtx"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "matcherCtx"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "matcherCtx"}
+            }
+          ],
+          "phase": 4
+        },
+        {
+          "n": 25,
+          "error": "create",
+          "rule": "Create releaseEscrow (165 bytes, owner SPL Token) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "releaseEscrow"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "releaseEscrow"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "releaseEscrow"}
+            }
+          ],
+          "phase": 4
+        },
+        {
+          "n": 26,
+          "error": "callee",
+          "rule": "Token InitializeAccount3 of releaseEscrow: mint QUOTE_MINT, token owner curve.",
+          "cpi": [
+            {
+              "contract": "token.initializeAccount3",
+              "accounts": {"account": "releaseEscrow", "mint": "quoteMint"}
+            }
+          ],
+          "phase": 4
+        },
+        {
+          "n": 27,
+          "error": "callee",
+          "rule": "Core CreateMarket (cpi core.createMarket) with initial price = price and maxOi = oiQuantity.",
+          "cpi": [
+            {
+              "contract": "core.createMarket",
+              "accounts": {"dex": "dex", "market": "market", "quoteMint": "quoteMint", "oracleAuthority": "oracleAuthority"}
+            }
+          ],
+          "phase": 5
+        },
+        {"n": 28, "error": 904, "rule": "The feeEscrow token balance is at least bufferSeed = floor(target x 80 / 10,000).", "phase": 6},
+        {
+          "n": 29,
+          "error": "callee",
+          "rule": "Core DepositBuffer of bufferSeed from feeEscrow (cpi core.depositBuffer).",
+          "cpi": [
+            {
+              "contract": "core.depositBuffer",
+              "accounts": {"dex": "dex", "market": "market", "depositor": "curve", "sourceToken": "feeEscrow", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "bufferSeed"}
+            }
+          ],
+          "phase": 6
+        },
+        {
+          "n": 30,
+          "error": "callee",
+          "rule": "Adapter InitAdapter (cpi adapter.initAdapter).",
+          "cpi": [
+            {
+              "contract": "adapter.initAdapter",
+              "accounts": {"adapterState": "adapterState", "admin": "payer", "coreProgram": "coreProgram", "market": "market", "feed": "marketFeed"}
+            }
+          ],
+          "phase": 7
+        },
+        {
+          "n": 31,
+          "error": "callee",
+          "rule": "Core InitPortfolio with the curve as owner (cpi core.initPortfolio).",
+          "cpi": [
+            {
+              "contract": "core.initPortfolio",
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "owner": "curve"}
+            }
+          ],
+          "phase": 8
+        },
+        {"n": 32, "error": 904, "rule": "funds >= target, where funds is the escrow token balance.", "phase": 9},
+        {
+          "n": 33,
+          "error": "callee",
+          "rule": "Core DepositCollateral of funds from escrow into the portfolio (authority curve; cpi core.depositCollateral).",
+          "cpi": [
+            {
+              "contract": "core.depositCollateral",
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "payer": "curve", "source": "escrow", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "funds"}
+            }
+          ],
+          "phase": 9
+        },
+        {
+          "n": 34,
+          "error": "callee",
+          "rule": "Matcher InitOracleAmm with maxInvQty = inventoryQuantity and maxFillQty = fillQuantity (cpi matcher.initOracleAmm).",
+          "cpi": [
+            {
+              "contract": "matcher.initOracleAmm",
+              "accounts": {"matcherCtx": "matcherCtx", "portfolio": "portfolio", "coreProgram": "coreProgram", "feed": "marketFeed", "market": "market", "adapterState": "adapterState"}
+            }
+          ],
+          "phase": 10
+        },
+        {
+          "n": 35,
+          "error": "callee",
+          "rule": "Core SetPortfolioMatcher binding matcherCtx to the portfolio (owner curve; cpi core.setPortfolioMatcher).",
+          "cpi": [
+            {
+              "contract": "core.setPortfolioMatcher",
+              "accounts": {"portfolio": "portfolio", "owner": "curve", "matcherCtx": "matcherCtx"}
+            }
+          ],
+          "phase": 11
+        },
+        {"n": 36, "error": 904, "rule": "The escrow token balance is 0; portfolio.capital = funds; portfolio.owner = the curve key; portfolio.matcherCtx = the key of matcherCtx; market.buffer >= bufferSeed; market.rewardRecipient = the reward authority address.", "phase": 12}
+      ],
+      "phases": [
+        {
+          "id": 1,
+          "name": "Curve and bindings",
+          "cpi": [],
+          "steps": "Checks 1 to 8.",
+          "onFailure": "Nothing was written."
+        },
+        {
+          "id": 2,
+          "name": "Evidence and terms",
+          "cpi": [],
+          "steps": "Checks 9 to 19. A pure function of (curve.target, marketFeed, Clock): price, depth, lotExp and the three quantity caps.",
+          "onFailure": "Nothing was written."
+        },
+        {
+          "id": 3,
+          "name": "Addresses",
+          "cpi": [],
+          "steps": "Check 20. Also derives the bumps of the PDAs that sign later and the key and bump of PDA rewardAuthority.",
+          "onFailure": "Nothing was written."
+        },
+        {
+          "id": 4,
+          "name": "Create accounts",
+          "cpi": ["system.transfer", "system.allocate", "system.assign", "token.initializeAccount3"],
+          "steps": "Checks 21 to 26.",
+          "onFailure": "The transaction is rolled back."
+        },
+        {
+          "id": 5,
+          "name": "Create the market",
+          "cpi": ["core.createMarket"],
+          "steps": "Check 27.",
+          "onFailure": "The callee's error is returned; rolled back."
+        },
+        {
+          "id": 6,
+          "name": "Fund the bad-debt buffer",
+          "cpi": ["core.depositBuffer"],
+          "steps": "Checks 28 to 29.",
+          "onFailure": "904 or the callee's error; rolled back."
+        },
+        {
+          "id": 7,
+          "name": "Bind the oracle adapter",
+          "cpi": ["adapter.initAdapter"],
+          "steps": "Check 30.",
+          "onFailure": "The callee's error is returned; rolled back."
+        },
+        {
+          "id": 8,
+          "name": "Create the pool portfolio",
+          "cpi": ["core.initPortfolio"],
+          "steps": "Check 31.",
+          "onFailure": "The callee's error is returned; rolled back."
+        },
+        {
+          "id": 9,
+          "name": "Deposit the reserve",
+          "cpi": ["core.depositCollateral"],
+          "steps": "Checks 32 to 33. The whole escrow balance is deposited, including quote sent to the escrow outside Buy.",
+          "onFailure": "904 or the callee's error; rolled back."
+        },
+        {
+          "id": 10,
+          "name": "Create the matcher",
+          "cpi": ["matcher.initOracleAmm"],
+          "steps": "Check 34.",
+          "onFailure": "The callee's error is returned; rolled back."
+        },
+        {
+          "id": 11,
+          "name": "Bind the matcher",
+          "cpi": ["core.setPortfolioMatcher"],
+          "steps": "Check 35.",
+          "onFailure": "The callee's error is returned; rolled back."
+        },
+        {
+          "id": 12,
+          "name": "Postconditions and commit",
+          "cpi": [],
+          "steps": "Check 36. Then the effects.",
+          "onFailure": "904; rolled back."
+        }
+      ]
+    },
+    {
+      "id": "launch.settleFees",
+      "name": "SettleFees",
+      "opcode": 9,
+      "forms": [
+        {"accounts": 10, "dataLength": 1}
+      ],
+      "summary": "Claims the market's accrued reward, deposits the pool's part into the pool portfolio and leaves the treasury's part in the fee escrow. Permissionless. Deposit, Redeem, SettleLocked and RecoverOrphan do the same as their first step.",
+      "accounts": [
+        {"index": 0, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""},
+        {"index": 1, "name": "market", "signer": false, "writable": true, "kind": "stored", "desc": "curve.market."},
+        {"index": 2, "name": "portfolio", "signer": false, "writable": true, "kind": "stored", "desc": "curve.portfolio."},
+        {"index": 3, "name": "rewardAuthority", "signer": false, "writable": false, "kind": "pda", "desc": "PDA rewardAuthority of the curve."},
+        {"index": 4, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."},
+        {"index": 5, "name": "dex", "signer": false, "writable": true, "kind": "identity", "desc": "DEX."},
+        {"index": 6, "name": "dexVault", "signer": false, "writable": true, "kind": "callee", "desc": "The DEX quote token account. Checked by Core."},
+        {"index": 7, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 8, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."},
+        {"index": 9, "name": "coreProgram", "signer": false, "writable": false, "kind": "identity", "desc": "CORE_PROGRAM."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 9 with 10 accounts and 1 data byte."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 4, "error": 900, "rule": "curve.phase = 2 (Graduated)."},
+        {"n": 5, "error": 901, "rule": "market = curve.market; portfolio = curve.portfolio; feeEscrow = curve.feeEscrow; rewardAuthority is the canonical PDA for \"rwrd\" and the curve key, and its canonical bump equals curve.rewardBump; dex = DEX; quoteMint = QUOTE_MINT; coreProgram and tokenProgram are the compiled ids and executable."},
+        {"n": 6, "error": 901, "rule": "portfolio is owned by the Core program, 976 bytes, magic PFLO, and portfolio.owner = the curve key."},
+        {
+          "n": 7,
+          "error": "callee",
+          "rule": "When the market is live (SPEC 4.5) and accrued > 0, where accrued = market.rewardAccrued: Core ClaimReward of accrued to feeEscrow (cpi core.claimReward). Otherwise accrued counts as 0 below.",
+          "cpi": [
+            {
+              "contract": "core.claimReward",
+              "when": "the market is live and accrued > 0",
+              "accounts": {"dex": "dex", "market": "market", "rewardAuthority": "rewardAuthority", "quoteMint": "quoteMint", "dexVault": "dexVault", "destination": "feeEscrow", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "accrued"}
+            }
+          ]
+        },
+        {
+          "n": 8,
+          "error": "callee",
+          "rule": "When lpPart > 0, where lpPart = 0 and carry = curve.feeCarry when accrued = 0 or the market status byte is 2 (Resolved); else, in exact arithmetic, total = accrued x 8,000 + curve.feeCarry, lpPart = floor(total / 10,000) and carry = total - lpPart x 10,000: Core DepositCollateral of lpPart from feeEscrow into the portfolio (authority curve; cpi core.depositCollateral).",
+          "cpi": [
+            {
+              "contract": "core.depositCollateral",
+              "when": "lpPart > 0",
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "payer": "curve", "source": "feeEscrow", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "lpPart"}
+            }
+          ]
+        },
+        {"n": 9, "error": 904, "rule": "After these CPIs: feeEscrow balance = balance before + accrued - lpPart; portfolio.capital = capital before + lpPart; and, when a claim was made, market.rewardAccrued = 0."}
+      ],
+      "effects": ["curve.feeCarry = carry (the remainder of the fee split, below 10,000, carried to the next settlement)."]
+    },
+    {
+      "id": "launch.sweep",
+      "name": "Sweep",
+      "opcode": 10,
+      "forms": [
+        {"accounts": 5, "dataLength": 1}
+      ],
+      "summary": "Moves the treasury's money in the fee escrow to a treasury account: before graduation the curve fees above the buffer seed, afterwards the whole balance (the treasury's part of settled trading fees). Permissionless.",
+      "accounts": [
+        {"index": 0, "name": "curve", "signer": false, "writable": false, "kind": "typed", "desc": ""},
+        {"index": 1, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."},
+        {"index": 2, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 3, "name": "treasury", "signer": false, "writable": true, "kind": "treasury", "desc": "A treasury account."},
+        {"index": 4, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 10 with 5 accounts and 1 data byte."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": 901, "rule": "curve is owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 4, "error": 901, "rule": "tokenProgram is SPL Token and executable; quoteMint = QUOTE_MINT; feeEscrow = curve.feeEscrow."},
+        {"n": 5, "error": 901, "rule": "treasury is a treasury account (SPEC 4.4)."},
+        {
+          "n": 6,
+          "error": "callee",
+          "rule": "When amount > 0: Token TransferChecked of amount from feeEscrow to treasury (authority curve, 6 decimals). After graduation amount = balance; before, amount = balance - min(balance, floor(target x 80 / 10,000)). When amount = 0 the instruction ends here with success.",
+          "cpi": [
+            {
+              "contract": "token.transferChecked",
+              "when": "amount > 0",
+              "accounts": {"source": "feeEscrow", "mint": "quoteMint", "destination": "treasury", "authority": "curve"},
+              "bind": {"amount": "amount"}
+            }
+          ]
+        },
+        {"n": 7, "error": 904, "rule": "After the transfer: feeEscrow balance = balance before - amount."}
+      ],
+      "effects": ["No field of the curve changes."]
+    },
+    {
+      "id": "launch.resetEmptyCurve",
+      "name": "ResetEmptyCurve",
+      "opcode": 11,
+      "forms": [
+        {"accounts": 7, "dataLength": 2}
+      ],
+      "summary": "On a curve that has not graduated and has no share outstanding: sends what is left in the escrow and in the fee escrow to a treasury account, returns the curve to its initial state and sets its tier. Permissionless.",
+      "accounts": [
+        {"index": 0, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""},
+        {"index": 1, "name": "shareMint", "signer": false, "writable": false, "kind": "stored", "desc": "curve.shareMint."},
+        {"index": 2, "name": "escrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.escrow."},
+        {"index": 3, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 4, "name": "treasury", "signer": false, "writable": true, "kind": "treasury", "desc": "A treasury account."},
+        {"index": 5, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."},
+        {"index": 6, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""},
+        {"offset": 1, "size": 1, "type": "u8", "name": "tier", "desc": "Tier id of the reset curve."}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 11 with 7 accounts and 2 data bytes."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 4, "error": 901, "rule": "tokenProgram is SPL Token and executable; quoteMint = QUOTE_MINT; shareMint = curve.shareMint; escrow = curve.escrow; feeEscrow = curve.feeEscrow."},
+        {"n": 5, "error": 900, "rule": "curve.phase is 0 or 1."},
+        {"n": 6, "error": 919, "rule": "The share mint supply is 0."},
+        {"n": 7, "error": 920, "rule": "tier is a tier id compiled into this build."},
+        {"n": 8, "error": 901, "rule": "treasury is a treasury account (SPEC 4.4)."},
+        {
+          "n": 9,
+          "error": "callee",
+          "rule": "When the escrow balance is greater than 0: Token TransferChecked of the whole balance from escrow to treasury (authority curve, 6 decimals).",
+          "cpi": [
+            {
+              "contract": "token.transferChecked",
+              "when": "the escrow balance is greater than 0",
+              "accounts": {"source": "escrow", "mint": "quoteMint", "destination": "treasury", "authority": "curve"},
+              "bind": {"amount": "the escrow balance"}
+            }
+          ]
+        },
+        {
+          "n": 10,
+          "error": "callee",
+          "rule": "When the feeEscrow balance is greater than 0: Token TransferChecked of the whole balance from feeEscrow to treasury (authority curve, 6 decimals). With no share outstanding the curve fees collected so far are the treasury's, the buffer seed included: later purchases collect the seed again.",
+          "cpi": [
+            {
+              "contract": "token.transferChecked",
+              "when": "the feeEscrow balance is greater than 0",
+              "accounts": {"source": "feeEscrow", "mint": "quoteMint", "destination": "treasury", "authority": "curve"},
+              "bind": {"amount": "the feeEscrow balance"}
+            }
+          ]
+        },
+        {"n": 11, "error": 904, "rule": "After the transfers the escrow balance and the feeEscrow balance are 0."}
+      ],
+      "effects": [
+        "tier = tier; target = TARGET[tier]; virtualQuote = 19 x target; virtualShares = 4,000 x target; reserve = 0; phase = 0 (Open); reopened = 0; frozenAt = 0."
+      ]
+    },
+    {
+      "id": "launch.deposit",
+      "name": "Deposit",
+      "opcode": 12,
+      "forms": [
+        {"accounts": 15, "dataLength": 17}
+      ],
+      "summary": "Adds quote to the pool of a graduated curve and mints LP shares at the current value per share. Anyone may deposit. Only while the market is Active, after fees are settled and with no profit pending.",
+      "accounts": [
+        {"index": 0, "name": "depositor", "signer": true, "writable": false, "kind": "signer", "desc": "Pays the quote."},
+        {"index": 1, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""},
+        {"index": 2, "name": "shareMint", "signer": false, "writable": true, "kind": "stored", "desc": "curve.shareMint."},
+        {"index": 3, "name": "market", "signer": false, "writable": true, "kind": "stored", "desc": "curve.market."},
+        {"index": 4, "name": "portfolio", "signer": false, "writable": true, "kind": "stored", "desc": "curve.portfolio: the Core portfolio that holds the pool, owned by the curve."},
+        {"index": 5, "name": "marketFeed", "signer": false, "writable": false, "kind": "stored", "desc": "curve.marketFeed."},
+        {"index": 6, "name": "rewardAuthority", "signer": false, "writable": false, "kind": "pda", "desc": "PDA rewardAuthority of the curve: the market's rewardRecipient."},
+        {"index": 7, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."},
+        {"index": 8, "name": "dex", "signer": false, "writable": true, "kind": "identity", "desc": "DEX."},
+        {"index": 9, "name": "dexVault", "signer": false, "writable": true, "kind": "callee", "desc": "The DEX quote token account. Checked by Core."},
+        {"index": 10, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 11, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."},
+        {"index": 12, "name": "coreProgram", "signer": false, "writable": false, "kind": "identity", "desc": "CORE_PROGRAM."},
+        {"index": 13, "name": "depositorQuote", "signer": false, "writable": true, "kind": "userToken", "desc": "Quote token account the deposit is taken from. Checked by the Token program in Core's transfer."},
+        {"index": 14, "name": "depositorShares", "signer": false, "writable": true, "kind": "userToken", "desc": "Share token account that receives the minted shares. Checked by the Token program only."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""},
+        {"offset": 1, "size": 8, "type": "u64", "name": "amount", "desc": "Most quote atoms the depositor pays."},
+        {"offset": 9, "size": 8, "type": "u64", "name": "minimumShares", "desc": "Least share atoms accepted."}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 12 with 15 accounts and 17 data bytes."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": "MissingRequiredSignature", "rule": "depositor is a signer."},
+        {"n": 4, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 5, "error": 900, "rule": "curve.phase = 2 (Graduated)."},
+        {"n": 6, "error": 901, "rule": "shareMint = curve.shareMint; market = curve.market; portfolio = curve.portfolio; marketFeed = curve.marketFeed; feeEscrow = curve.feeEscrow; rewardAuthority is the canonical PDA for \"rwrd\" and the curve key, and its canonical bump equals curve.rewardBump; dex = DEX; quoteMint = QUOTE_MINT; coreProgram and tokenProgram are the compiled ids and executable."},
+        {"n": 7, "error": 901, "rule": "portfolio is owned by the Core program, 976 bytes, magic PFLO, and portfolio.owner = the curve key."},
+        {"n": 8, "error": 900, "rule": "The market is live (SPEC 4.5) and its status byte is 0 (Active)."},
+        {
+          "n": 9,
+          "error": "callee",
+          "rule": "When the market is live (SPEC 4.5) and accrued > 0, where accrued = market.rewardAccrued: Core ClaimReward of accrued to feeEscrow (cpi core.claimReward). Otherwise accrued counts as 0 below.",
+          "cpi": [
+            {
+              "contract": "core.claimReward",
+              "when": "the market is live and accrued > 0",
+              "accounts": {"dex": "dex", "market": "market", "rewardAuthority": "rewardAuthority", "quoteMint": "quoteMint", "dexVault": "dexVault", "destination": "feeEscrow", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "accrued"}
+            }
+          ]
+        },
+        {
+          "n": 10,
+          "error": "callee",
+          "rule": "When lpPart > 0, where lpPart = 0 and carry = curve.feeCarry when accrued = 0 or the market status byte is 2 (Resolved); else, in exact arithmetic, total = accrued x 8,000 + curve.feeCarry, lpPart = floor(total / 10,000) and carry = total - lpPart x 10,000: Core DepositCollateral of lpPart from feeEscrow into the portfolio (authority curve; cpi core.depositCollateral).",
+          "cpi": [
+            {
+              "contract": "core.depositCollateral",
+              "when": "lpPart > 0",
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "payer": "curve", "source": "feeEscrow", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "lpPart"}
+            }
+          ]
+        },
+        {"n": 11, "error": 904, "rule": "After these CPIs: feeEscrow balance = balance before + accrued - lpPart; portfolio.capital = capital before + lpPart; and, when a claim was made, market.rewardAccrued = 0."},
+        {
+          "n": 12,
+          "error": "callee",
+          "rule": "When the market is live (SPEC 4.5), its status byte is 2 (Resolved) and the portfolio has a leg slot with active != 0 and marketId = curve.marketId: Core ClaimResolved for the portfolio (cpi core.claimResolved). Otherwise no CPI.",
+          "cpi": [
+            {
+              "contract": "core.claimResolved",
+              "when": "the market is live and Resolved and the portfolio has the leg slot",
+              "accounts": {"dex": "dex", "market": "market", "portfolio": "portfolio"}
+            }
+          ]
+        },
+        {"n": 13, "error": 901, "rule": "When the portfolio has a leg slot with active != 0 and side != 0: the market is live (SPEC 4.5), market.dex = DEX and its status byte is 0, 1 or 2."},
+        {
+          "n": 14,
+          "error": 922,
+          "rule": "Every leg slot of the portfolio with active != 0 and side != 0 has market = curve.market, lastRefreshSlot = Clock.slot, bankruptMark = 0, entryK = market.kLong (side 1) or market.kShort (side 2), when market.lastOracleSlot = Clock.slot also postOracle = 1, lockedMm >= cachedMm, cachedMm = margin(market.mmBps) and cachedIm = margin(market.imBps), where margin is the upstream margin formula of SPEC 10.2 on the market's current mark, open interest and raw totals."
+        },
+        {"n": 15, "error": 905, "rule": "When the market is live with status byte 0 (Active) and the portfolio has a leg slot with active != 0 and side != 0: marketFeed is owned by FEED, 240 bytes, discriminator 0xCDF47E9D6323F122, verificationLevel = 1, exponent = -6, feedId = curve.mint; 0 < price <= MAX_PRICE, where price = marketFeed.price; and marketFeed.conf <= floor(price x 500 / 10,000)."},
+        {"n": 16, "error": 906, "rule": "Under the same condition: now >= 0; publishTime >= 0; when publishTime > now, publishTime - now <= 30, otherwise now - publishTime <= 60; and postedSlot <= Clock.slot; for the market feed's publishTime and postedSlot."},
+        {"n": 17, "error": 927, "rule": "Under the same condition: market.markPrice = price."},
+        {"n": 18, "error": 927, "rule": "When the portfolio has a leg slot with active != 0 and side != 0: market.lastOracleSlot = Clock.slot (the oracle was updated in this slot)."},
+        {"n": 19, "error": 912, "rule": "residual = 0, with the pool values of SPEC 10.1, read after the checks above: A = share mint supply, L = curve.lockedShares, T = A + L, F = portfolio.capital, E = F + portfolio.totalLockedMm, I = portfolio.totalIm, residual = the sum of posPnl over the leg slots with active != 0, Q = 0 when I > floor(E / 5), else min(F, E - 5 x I), and reserve = E - Q."},
+        {"n": 20, "error": 928, "rule": "E > 0 and T > 0."},
+        {"n": 21, "error": 902, "rule": "amount > 0."},
+        {"n": 22, "error": 903, "rule": "minted > 0 and minted >= minimumShares, where minted = floor(amount x T / E)."},
+        {"n": 23, "error": "ArithmeticOverflow", "rule": "T + minted <= 18,446,744,073,709,551,615: the pool shares of both classes together stay within 64 bits."},
+        {
+          "n": 24,
+          "error": "callee",
+          "rule": "Core DepositCollateral of cost from depositorQuote into the portfolio (authority depositor; cpi core.depositCollateral), where cost = ceil(minted x E / T), which is at most amount: the depositor pays for the shares minted and not for the rounding; Token MintTo of minted share atoms to depositorShares (authority curve).",
+          "cpi": [
+            {
+              "contract": "core.depositCollateral",
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "payer": "depositor", "source": "depositorQuote", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "cost"}
+            },
+            {
+              "contract": "token.mintTo",
+              "accounts": {"mint": "shareMint", "destination": "depositorShares", "authority": "curve"},
+              "bind": {"amount": "minted"}
+            }
+          ]
+        },
+        {"n": 25, "error": 904, "rule": "After the CPIs: portfolio.capital = F + cost and share mint supply = A + minted."}
+      ],
+      "effects": ["curve.feeCarry = carry (the remainder of the fee split, below 10,000, carried to the next settlement)."]
+    },
+    {
+      "id": "launch.redeem",
+      "name": "Redeem",
+      "opcode": 7,
+      "forms": [
+        {"accounts": 17, "dataLength": 22}
+      ],
+      "summary": "Redeems LP shares pro rata: the holder is paid its part of what the pool can pay now, and the rest of the shares become a lock lot of the holder, which keeps its part of gains and losses and is paid, together with all other lots of the lock epoch and in exact proportion, when the pool is flat and the epoch is settled.",
+      "accounts": [
+        {"index": 0, "name": "holder", "signer": true, "writable": true, "kind": "signer", "desc": "The share holder (the owner of holderShares or a delegate within its allowance). Owns the locked position and pays its rent when it is created."},
+        {"index": 1, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""},
+        {"index": 2, "name": "shareMint", "signer": false, "writable": true, "kind": "stored", "desc": "curve.shareMint."},
+        {"index": 3, "name": "market", "signer": false, "writable": true, "kind": "stored", "desc": "curve.market."},
+        {"index": 4, "name": "portfolio", "signer": false, "writable": true, "kind": "stored", "desc": "curve.portfolio: the Core portfolio that holds the pool, owned by the curve."},
+        {"index": 5, "name": "marketFeed", "signer": false, "writable": false, "kind": "stored", "desc": "curve.marketFeed."},
+        {"index": 6, "name": "rewardAuthority", "signer": false, "writable": false, "kind": "pda", "desc": "PDA rewardAuthority of the curve: the market's rewardRecipient."},
+        {"index": 7, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."},
+        {"index": 8, "name": "dex", "signer": false, "writable": true, "kind": "identity", "desc": "DEX."},
+        {"index": 9, "name": "dexVault", "signer": false, "writable": true, "kind": "callee", "desc": "The DEX quote token account. Checked by Core."},
+        {"index": 10, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 11, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."},
+        {"index": 12, "name": "coreProgram", "signer": false, "writable": false, "kind": "identity", "desc": "CORE_PROGRAM."},
+        {"index": 13, "name": "holderShares", "signer": false, "writable": true, "kind": "burnSource", "desc": "Share token account the shares are burned from."},
+        {"index": 14, "name": "lockLot", "signer": false, "writable": true, "kind": "pda", "desc": "PDA lockLot of (curve, holder, curve.lockEpoch, lot). Created when the redemption locks something; not read otherwise."},
+        {"index": 15, "name": "holderQuote", "signer": false, "writable": true, "kind": "payoutToken", "desc": "Quote token account that receives the payment: a plain quote token account (SPEC 4.4) of any token owner."},
+        {"index": 16, "name": "systemProgram", "signer": false, "writable": false, "kind": "identity", "desc": "System program."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""},
+        {"offset": 1, "size": 8, "type": "u64", "name": "shares", "desc": "Share atoms to redeem."},
+        {"offset": 9, "size": 8, "type": "u64", "name": "minimumQuote", "desc": "Least quote atoms accepted now."},
+        {"offset": 17, "size": 1, "type": "u8", "name": "flags", "desc": "Bit 0: accept a payment of zero. Bit 1: forfeit the part of the pool's pending profit."},
+        {"offset": 18, "size": 4, "type": "u32", "name": "lot", "desc": "Number the holder chooses for the lock lot of this redemption; any number not used by this holder in the current lock epoch."}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 7 with 17 accounts and 22 data bytes."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": "MissingRequiredSignature", "rule": "holder is a signer and writable."},
+        {"n": 4, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 5, "error": 900, "rule": "curve.phase = 2 (Graduated)."},
+        {"n": 6, "error": 901, "rule": "shareMint = curve.shareMint; market = curve.market; portfolio = curve.portfolio; marketFeed = curve.marketFeed; feeEscrow = curve.feeEscrow; rewardAuthority is the canonical PDA for \"rwrd\" and the curve key, and its canonical bump equals curve.rewardBump; dex = DEX; quoteMint = QUOTE_MINT; coreProgram and tokenProgram are the compiled ids and executable."},
+        {"n": 7, "error": 901, "rule": "portfolio is owned by the Core program, 976 bytes, magic PFLO, and portfolio.owner = the curve key."},
+        {"n": 8, "error": 901, "rule": "holderQuote is a plain quote token account (SPEC 4.4); systemProgram is the System program."},
+        {"n": 9, "error": 901, "rule": "holderShares is owned by SPL Token and 165 bytes long, and its token owner field is neither the System program nor the incinerator address (the Token program lets anyone burn from such accounts; a burn there entitles nobody to a payment)."},
+        {"n": 10, "error": 902, "rule": "flags <= 3."},
+        {
+          "n": 11,
+          "error": "callee",
+          "rule": "When the market is live (SPEC 4.5) and accrued > 0, where accrued = market.rewardAccrued: Core ClaimReward of accrued to feeEscrow (cpi core.claimReward). Otherwise accrued counts as 0 below.",
+          "cpi": [
+            {
+              "contract": "core.claimReward",
+              "when": "the market is live and accrued > 0",
+              "accounts": {"dex": "dex", "market": "market", "rewardAuthority": "rewardAuthority", "quoteMint": "quoteMint", "dexVault": "dexVault", "destination": "feeEscrow", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "accrued"}
+            }
+          ]
+        },
+        {
+          "n": 12,
+          "error": "callee",
+          "rule": "When lpPart > 0, where lpPart = 0 and carry = curve.feeCarry when accrued = 0 or the market status byte is 2 (Resolved); else, in exact arithmetic, total = accrued x 8,000 + curve.feeCarry, lpPart = floor(total / 10,000) and carry = total - lpPart x 10,000: Core DepositCollateral of lpPart from feeEscrow into the portfolio (authority curve; cpi core.depositCollateral).",
+          "cpi": [
+            {
+              "contract": "core.depositCollateral",
+              "when": "lpPart > 0",
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "payer": "curve", "source": "feeEscrow", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "lpPart"}
+            }
+          ]
+        },
+        {"n": 13, "error": 904, "rule": "After these CPIs: feeEscrow balance = balance before + accrued - lpPart; portfolio.capital = capital before + lpPart; and, when a claim was made, market.rewardAccrued = 0."},
+        {
+          "n": 14,
+          "error": "callee",
+          "rule": "When the market is live (SPEC 4.5), its status byte is 2 (Resolved) and the portfolio has a leg slot with active != 0 and marketId = curve.marketId: Core ClaimResolved for the portfolio (cpi core.claimResolved). Otherwise no CPI.",
+          "cpi": [
+            {
+              "contract": "core.claimResolved",
+              "when": "the market is live and Resolved and the portfolio has the leg slot",
+              "accounts": {"dex": "dex", "market": "market", "portfolio": "portfolio"}
+            }
+          ]
+        },
+        {"n": 15, "error": 901, "rule": "When the portfolio has a leg slot with active != 0 and side != 0: the market is live (SPEC 4.5), market.dex = DEX and its status byte is 0, 1 or 2."},
+        {
+          "n": 16,
+          "error": 922,
+          "rule": "Every leg slot of the portfolio with active != 0 and side != 0 has market = curve.market, lastRefreshSlot = Clock.slot, bankruptMark = 0, entryK = market.kLong (side 1) or market.kShort (side 2), when market.lastOracleSlot = Clock.slot also postOracle = 1, lockedMm >= cachedMm, cachedMm = margin(market.mmBps) and cachedIm = margin(market.imBps), where margin is the upstream margin formula of SPEC 10.2 on the market's current mark, open interest and raw totals."
+        },
+        {"n": 17, "error": 905, "rule": "When the market is live with status byte 0 (Active) and the portfolio has a leg slot with active != 0 and side != 0: marketFeed is owned by FEED, 240 bytes, discriminator 0xCDF47E9D6323F122, verificationLevel = 1, exponent = -6, feedId = curve.mint; 0 < price <= MAX_PRICE, where price = marketFeed.price; and marketFeed.conf <= floor(price x 500 / 10,000)."},
+        {"n": 18, "error": 906, "rule": "Under the same condition: now >= 0; publishTime >= 0; when publishTime > now, publishTime - now <= 30, otherwise now - publishTime <= 60; and postedSlot <= Clock.slot; for the market feed's publishTime and postedSlot."},
+        {"n": 19, "error": 927, "rule": "Under the same condition: market.markPrice = price."},
+        {
+          "n": 20,
+          "error": 902,
+          "rule": "shares > 0 and shares <= A, with the pool values of SPEC 10.1, read after the checks above: A = share mint supply, L = curve.lockedShares, T = A + L, F = portfolio.capital, E = F + portfolio.totalLockedMm, I = portfolio.totalIm, residual = the sum of posPnl over the leg slots with active != 0, Q = 0 when I > floor(E / 5), else min(F, E - 5 x I), and reserve = E - Q."
+        },
+        {"n": 21, "error": 911, "rule": "pay > 0 or flags bit 0 is set, where, in exact arithmetic (the products exceed 64 bits; SPEC 10.4): num = 0 when reserve x T <= L x E, else reserve x T - L x E; den = A x E; lock = 0 when num = 0, lock = shares when num >= den, else ceil(shares x num / den); pay = floor((shares - lock) x E / T)."},
+        {"n": 22, "error": 912, "rule": "forfeit = 0 or flags bit 1 is set, where forfeit = floor((shares - lock) x residual / T): the pool shares that leave give up less than one atom of pending profit; the shares that become locked keep their part."},
+        {"n": 23, "error": 903, "rule": "pay >= minimumQuote."},
+        {"n": 24, "error": 900, "rule": "When lock > 0: curve.lockEpoch < 18,446,744,073,709,551,615 (the last epoch number is never used for a lock, so a settlement can always count on)."},
+        {"n": 25, "error": 901, "rule": "When lock > 0: lockLot is PDA lockLot of (curve, holder, curve.lockEpoch, lot)."},
+        {"n": 26, "error": 930, "rule": "When lock > 0: lockLot has no data (the holder has not used this lot number in this lock epoch)."},
+        {"n": 27, "error": "ArithmeticOverflow", "rule": "When lock > 0: curve.lockedShares + lock <= 18,446,744,073,709,551,615."},
+        {
+          "n": 28,
+          "error": "create",
+          "rule": "When lock > 0: create lockLot (104 bytes, owner Launch) by the procedure of SPEC 4.3.",
+          "when": "lock > 0",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "holder", "to": "lockLot"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "lockLot"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "lockLot"}
+            }
+          ]
+        },
+        {
+          "n": 29,
+          "error": "callee",
+          "rule": "Token Burn of shares from holderShares (authority holder); when pay > 0, Core WithdrawCollateral of pay to holderQuote (owner curve; cpi core.withdrawCollateral), with seven accounts when the portfolio has no leg with a position and with the market as eighth account when it has one.",
+          "cpi": [
+            {
+              "contract": "token.burn",
+              "accounts": {"account": "holderShares", "mint": "shareMint", "authority": "holder"},
+              "bind": {"amount": "shares"}
+            },
+            {
+              "contract": "core.withdrawCollateral",
+              "when": "pay > 0 and the portfolio has no leg slot with active != 0 and side != 0",
+              "form": 7,
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "owner": "curve", "destination": "holderQuote", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "pay"}
+            },
+            {
+              "contract": "core.withdrawCollateral",
+              "when": "pay > 0 and the portfolio has a leg slot with active != 0 and side != 0",
+              "form": 8,
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "owner": "curve", "destination": "holderQuote", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram", "market": "market"},
+              "bind": {"amount": "pay"}
+            }
+          ]
+        },
+        {"n": 30, "error": 904, "rule": "After the CPIs: share mint supply = A - shares; portfolio.capital = F - pay; holderQuote balance = balance before + pay."}
+      ],
+      "effects": [
+        "curve.feeCarry = carry (the remainder of the fee split, below 10,000, carried to the next settlement).",
+        "When lock > 0. Lot: every byte zero, then magic, bump, lot, epoch = curve.lockEpoch, curve, holder, start = curve.lockedShares (before this redemption), shares = lock, collected = 0. Curve: lockedShares += lock."
+      ]
+    },
+    {
+      "id": "launch.settleLocked",
+      "name": "SettleLocked",
+      "opcode": 13,
+      "forms": [
+        {"accounts": 16, "dataLength": 1}
+      ],
+      "summary": "Settles the current lock epoch once the pool is flat: withdraws the value of all locked shares from the pool into the curve's release escrow in one payment, records the epoch's share total and quote total, and starts the next epoch. Permissionless. Every lot of the epoch is then paid its exact part by CollectLocked.",
+      "accounts": [
+        {"index": 0, "name": "payer", "signer": true, "writable": true, "kind": "signer", "desc": "Pays the rent of the epoch record. Gains no right."},
+        {"index": 1, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""},
+        {"index": 2, "name": "shareMint", "signer": false, "writable": true, "kind": "stored", "desc": "curve.shareMint."},
+        {"index": 3, "name": "market", "signer": false, "writable": true, "kind": "stored", "desc": "curve.market."},
+        {"index": 4, "name": "portfolio", "signer": false, "writable": true, "kind": "stored", "desc": "curve.portfolio: the Core portfolio that holds the pool, owned by the curve."},
+        {"index": 5, "name": "marketFeed", "signer": false, "writable": false, "kind": "stored", "desc": "curve.marketFeed."},
+        {"index": 6, "name": "rewardAuthority", "signer": false, "writable": false, "kind": "pda", "desc": "PDA rewardAuthority of the curve: the market's rewardRecipient."},
+        {"index": 7, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."},
+        {"index": 8, "name": "dex", "signer": false, "writable": true, "kind": "identity", "desc": "DEX."},
+        {"index": 9, "name": "dexVault", "signer": false, "writable": true, "kind": "callee", "desc": "The DEX quote token account. Checked by Core."},
+        {"index": 10, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 11, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."},
+        {"index": 12, "name": "coreProgram", "signer": false, "writable": false, "kind": "identity", "desc": "CORE_PROGRAM."},
+        {"index": 13, "name": "releaseEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.releaseEscrow."},
+        {"index": 14, "name": "lockEpochEnd", "signer": false, "writable": true, "kind": "pda", "desc": "PDA lockEpochEnd of (curve, curve.lockEpoch)."},
+        {"index": 15, "name": "systemProgram", "signer": false, "writable": false, "kind": "identity", "desc": "System program."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 13 with 16 accounts and 1 data byte."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": "MissingRequiredSignature", "rule": "payer is a signer and writable."},
+        {"n": 4, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 5, "error": 900, "rule": "curve.phase = 2 (Graduated)."},
+        {"n": 6, "error": 901, "rule": "shareMint = curve.shareMint; market = curve.market; portfolio = curve.portfolio; marketFeed = curve.marketFeed; feeEscrow = curve.feeEscrow; rewardAuthority is the canonical PDA for \"rwrd\" and the curve key, and its canonical bump equals curve.rewardBump; dex = DEX; quoteMint = QUOTE_MINT; coreProgram and tokenProgram are the compiled ids and executable."},
+        {"n": 7, "error": 901, "rule": "portfolio is owned by the Core program, 976 bytes, magic PFLO, and portfolio.owner = the curve key."},
+        {"n": 8, "error": 901, "rule": "releaseEscrow = curve.releaseEscrow; systemProgram is the System program; lockEpochEnd is PDA lockEpochEnd of (curve, curve.lockEpoch) and has no data."},
+        {
+          "n": 9,
+          "error": "callee",
+          "rule": "When the market is live (SPEC 4.5) and accrued > 0, where accrued = market.rewardAccrued: Core ClaimReward of accrued to feeEscrow (cpi core.claimReward). Otherwise accrued counts as 0 below.",
+          "cpi": [
+            {
+              "contract": "core.claimReward",
+              "when": "the market is live and accrued > 0",
+              "accounts": {"dex": "dex", "market": "market", "rewardAuthority": "rewardAuthority", "quoteMint": "quoteMint", "dexVault": "dexVault", "destination": "feeEscrow", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "accrued"}
+            }
+          ]
+        },
+        {
+          "n": 10,
+          "error": "callee",
+          "rule": "When lpPart > 0, where lpPart = 0 and carry = curve.feeCarry when accrued = 0 or the market status byte is 2 (Resolved); else, in exact arithmetic, total = accrued x 8,000 + curve.feeCarry, lpPart = floor(total / 10,000) and carry = total - lpPart x 10,000: Core DepositCollateral of lpPart from feeEscrow into the portfolio (authority curve; cpi core.depositCollateral).",
+          "cpi": [
+            {
+              "contract": "core.depositCollateral",
+              "when": "lpPart > 0",
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "payer": "curve", "source": "feeEscrow", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "lpPart"}
+            }
+          ]
+        },
+        {"n": 11, "error": 904, "rule": "After these CPIs: feeEscrow balance = balance before + accrued - lpPart; portfolio.capital = capital before + lpPart; and, when a claim was made, market.rewardAccrued = 0."},
+        {
+          "n": 12,
+          "error": "callee",
+          "rule": "When the market is live (SPEC 4.5), its status byte is 2 (Resolved) and the portfolio has a leg slot with active != 0 and marketId = curve.marketId: Core ClaimResolved for the portfolio (cpi core.claimResolved). Otherwise no CPI.",
+          "cpi": [
+            {
+              "contract": "core.claimResolved",
+              "when": "the market is live and Resolved and the portfolio has the leg slot",
+              "accounts": {"dex": "dex", "market": "market", "portfolio": "portfolio"}
+            }
+          ]
+        },
+        {"n": 13, "error": 901, "rule": "When the portfolio has a leg slot with active != 0 and side != 0: the market is live (SPEC 4.5), market.dex = DEX and its status byte is 0, 1 or 2."},
+        {
+          "n": 14,
+          "error": 922,
+          "rule": "Every leg slot of the portfolio with active != 0 and side != 0 has market = curve.market, lastRefreshSlot = Clock.slot, bankruptMark = 0, entryK = market.kLong (side 1) or market.kShort (side 2), when market.lastOracleSlot = Clock.slot also postOracle = 1, lockedMm >= cachedMm, cachedMm = margin(market.mmBps) and cachedIm = margin(market.imBps), where margin is the upstream margin formula of SPEC 10.2 on the market's current mark, open interest and raw totals."
+        },
+        {"n": 15, "error": 905, "rule": "When the market is live with status byte 0 (Active) and the portfolio has a leg slot with active != 0 and side != 0: marketFeed is owned by FEED, 240 bytes, discriminator 0xCDF47E9D6323F122, verificationLevel = 1, exponent = -6, feedId = curve.mint; 0 < price <= MAX_PRICE, where price = marketFeed.price; and marketFeed.conf <= floor(price x 500 / 10,000)."},
+        {"n": 16, "error": 906, "rule": "Under the same condition: now >= 0; publishTime >= 0; when publishTime > now, publishTime - now <= 30, otherwise now - publishTime <= 60; and postedSlot <= Clock.slot; for the market feed's publishTime and postedSlot."},
+        {"n": 17, "error": 927, "rule": "Under the same condition: market.markPrice = price."},
+        {
+          "n": 18,
+          "error": 929,
+          "rule": "L > 0, I = 0 and F = E, with the pool values of SPEC 10.1, read after the checks above: A = share mint supply, L = curve.lockedShares, T = A + L, F = portfolio.capital, E = F + portfolio.totalLockedMm, I = portfolio.totalIm, residual = the sum of posPnl over the leg slots with active != 0, Q = 0 when I > floor(E / 5), else min(F, E - 5 x I), and reserve = E - Q: the pool holds locked shares and is flat (no initial margin and no locked margin, so the reserve is 0)."
+        },
+        {"n": 19, "error": 912, "rule": "residual = 0: no profit of the pool is pending (in a Resolved market it was claimed by the check above)."},
+        {
+          "n": 20,
+          "error": "callee",
+          "rule": "When pay > 0, where pay = floor(L x E / T): Core WithdrawCollateral of pay to releaseEscrow (owner curve; cpi core.withdrawCollateral), with seven accounts when the portfolio has no leg with a position and with the market as eighth account when it has one.",
+          "cpi": [
+            {
+              "contract": "core.withdrawCollateral",
+              "when": "pay > 0 and the portfolio has no leg slot with active != 0 and side != 0",
+              "form": 7,
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "owner": "curve", "destination": "releaseEscrow", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "pay"}
+            },
+            {
+              "contract": "core.withdrawCollateral",
+              "when": "pay > 0 and the portfolio has a leg slot with active != 0 and side != 0",
+              "form": 8,
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "owner": "curve", "destination": "releaseEscrow", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram", "market": "market"},
+              "bind": {"amount": "pay"}
+            }
+          ]
+        },
+        {"n": 21, "error": 904, "rule": "After the CPI: portfolio.capital = F - pay and releaseEscrow balance = balance before + pay."},
+        {
+          "n": 22,
+          "error": "create",
+          "rule": "Create lockEpochEnd (32 bytes, owner Launch) by the procedure of SPEC 4.3.",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "lockEpochEnd"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "lockEpochEnd"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "lockEpochEnd"}
+            }
+          ]
+        }
+      ],
+      "effects": [
+        "curve.feeCarry = carry (the remainder of the fee split, below 10,000, carried to the next settlement).",
+        "lockEpochEnd: every byte zero, then magic, epoch = curve.lockEpoch, shares = L, quote = pay. Curve: lockedShares = 0; lockEpoch += 1."
+      ]
+    },
+    {
+      "id": "launch.collectLocked",
+      "name": "CollectLocked",
+      "opcode": 14,
+      "forms": [
+        {"accounts": 8, "dataLength": 1}
+      ],
+      "summary": "Pays one lock lot of a settled epoch its exact part of the epoch's quote, from the curve's release escrow to an account the holder names. Possible in every state of the curve and the market after the settlement.",
+      "accounts": [
+        {"index": 0, "name": "holder", "signer": true, "writable": false, "kind": "signer", "desc": "lot.holder."},
+        {"index": 1, "name": "curve", "signer": false, "writable": false, "kind": "typed", "desc": ""},
+        {"index": 2, "name": "lockLot", "signer": false, "writable": true, "kind": "pda", "desc": "A lock lot of this curve and holder."},
+        {"index": 3, "name": "lockEpochEnd", "signer": false, "writable": false, "kind": "pda", "desc": "PDA lockEpochEnd of (curve, lot.epoch)."},
+        {"index": 4, "name": "releaseEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.releaseEscrow."},
+        {"index": 5, "name": "holderQuote", "signer": false, "writable": true, "kind": "userToken", "desc": "Quote token account that is paid. Checked by the Token program only."},
+        {"index": 6, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 7, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 14 with 8 accounts and 1 data byte."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": "MissingRequiredSignature", "rule": "holder is a signer."},
+        {"n": 4, "error": 901, "rule": "curve is owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 5, "error": 901, "rule": "lockLot is writable, owned by Launch, 104 bytes, magic PULOT001, with lot.curve = the curve and lot.holder = holder, and it is PDA lockLot of (curve, holder, lot.epoch, lot.lot); releaseEscrow = curve.releaseEscrow; quoteMint = QUOTE_MINT; tokenProgram is SPL Token and executable."},
+        {"n": 6, "error": 930, "rule": "lot.collected = 0."},
+        {"n": 7, "error": 901, "rule": "lockEpochEnd is PDA lockEpochEnd of (curve, lot.epoch)."},
+        {"n": 8, "error": 929, "rule": "lockEpochEnd has data (the epoch is settled): it is owned by Launch, 32 bytes, magic PULEND01, and its epoch field = lot.epoch."},
+        {"n": 9, "error": 904, "rule": "a + lot.shares <= U, where a = lot.start and U = lockEpochEnd.shares."},
+        {
+          "n": 10,
+          "error": "callee",
+          "rule": "When due > 0, where, with P = lockEpochEnd.quote and b = a + lot.shares, in exact arithmetic (the products are below 2^128): due = floor(P x b / U) - floor(P x a / U): Token TransferChecked of due from releaseEscrow to holderQuote (authority curve, 6 decimals).",
+          "cpi": [
+            {
+              "contract": "token.transferChecked",
+              "when": "due > 0",
+              "accounts": {"source": "releaseEscrow", "mint": "quoteMint", "destination": "holderQuote", "authority": "curve"},
+              "bind": {"amount": "due"}
+            }
+          ]
+        },
+        {"n": 11, "error": 904, "rule": "After the transfer: releaseEscrow balance = balance before - due."}
+      ],
+      "effects": ["lot.collected = 1. No field of the curve changes."]
+    },
+    {
+      "id": "launch.recoverOrphan",
+      "name": "RecoverOrphan",
+      "opcode": 15,
+      "forms": [
+        {"accounts": 13, "dataLength": 1}
+      ],
+      "summary": "After graduation, when no share is outstanding and no locked share is left in the pool: pays what the pool portfolio can pay now to a treasury account. Permissionless; repeatable as capital is released.",
+      "accounts": [
+        {"index": 0, "name": "curve", "signer": false, "writable": true, "kind": "typed", "desc": ""},
+        {"index": 1, "name": "shareMint", "signer": false, "writable": true, "kind": "stored", "desc": "curve.shareMint."},
+        {"index": 2, "name": "market", "signer": false, "writable": true, "kind": "stored", "desc": "curve.market."},
+        {"index": 3, "name": "portfolio", "signer": false, "writable": true, "kind": "stored", "desc": "curve.portfolio: the Core portfolio that holds the pool, owned by the curve."},
+        {"index": 4, "name": "marketFeed", "signer": false, "writable": false, "kind": "stored", "desc": "curve.marketFeed."},
+        {"index": 5, "name": "rewardAuthority", "signer": false, "writable": false, "kind": "pda", "desc": "PDA rewardAuthority of the curve: the market's rewardRecipient."},
+        {"index": 6, "name": "feeEscrow", "signer": false, "writable": true, "kind": "stored", "desc": "curve.feeEscrow."},
+        {"index": 7, "name": "dex", "signer": false, "writable": true, "kind": "identity", "desc": "DEX."},
+        {"index": 8, "name": "dexVault", "signer": false, "writable": true, "kind": "callee", "desc": "The DEX quote token account. Checked by Core."},
+        {"index": 9, "name": "quoteMint", "signer": false, "writable": false, "kind": "identity", "desc": "QUOTE_MINT."},
+        {"index": 10, "name": "tokenProgram", "signer": false, "writable": false, "kind": "identity", "desc": "SPL Token."},
+        {"index": 11, "name": "coreProgram", "signer": false, "writable": false, "kind": "identity", "desc": "CORE_PROGRAM."},
+        {"index": 12, "name": "treasury", "signer": false, "writable": true, "kind": "treasury", "desc": "A treasury account."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 15 with 13 accounts and 1 data byte."},
+        {"n": 2, "error": 901, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": 901, "rule": "curve is writable, owned by Launch, 408 bytes, magic PUCURVE3."},
+        {"n": 4, "error": 900, "rule": "curve.phase = 2 (Graduated)."},
+        {"n": 5, "error": 901, "rule": "shareMint = curve.shareMint; market = curve.market; portfolio = curve.portfolio; marketFeed = curve.marketFeed; feeEscrow = curve.feeEscrow; rewardAuthority is the canonical PDA for \"rwrd\" and the curve key, and its canonical bump equals curve.rewardBump; dex = DEX; quoteMint = QUOTE_MINT; coreProgram and tokenProgram are the compiled ids and executable."},
+        {"n": 6, "error": 901, "rule": "portfolio is owned by the Core program, 976 bytes, magic PFLO, and portfolio.owner = the curve key."},
+        {"n": 7, "error": 901, "rule": "treasury is a treasury account (SPEC 4.4)."},
+        {
+          "n": 8,
+          "error": "callee",
+          "rule": "When the market is live (SPEC 4.5) and accrued > 0, where accrued = market.rewardAccrued: Core ClaimReward of accrued to feeEscrow (cpi core.claimReward). Otherwise accrued counts as 0 below.",
+          "cpi": [
+            {
+              "contract": "core.claimReward",
+              "when": "the market is live and accrued > 0",
+              "accounts": {"dex": "dex", "market": "market", "rewardAuthority": "rewardAuthority", "quoteMint": "quoteMint", "dexVault": "dexVault", "destination": "feeEscrow", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "accrued"}
+            }
+          ]
+        },
+        {
+          "n": 9,
+          "error": "callee",
+          "rule": "When lpPart > 0, where lpPart = 0 and carry = curve.feeCarry when accrued = 0 or the market status byte is 2 (Resolved); else, in exact arithmetic, total = accrued x 8,000 + curve.feeCarry, lpPart = floor(total / 10,000) and carry = total - lpPart x 10,000: Core DepositCollateral of lpPart from feeEscrow into the portfolio (authority curve; cpi core.depositCollateral).",
+          "cpi": [
+            {
+              "contract": "core.depositCollateral",
+              "when": "lpPart > 0",
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "payer": "curve", "source": "feeEscrow", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "lpPart"}
+            }
+          ]
+        },
+        {"n": 10, "error": 904, "rule": "After these CPIs: feeEscrow balance = balance before + accrued - lpPart; portfolio.capital = capital before + lpPart; and, when a claim was made, market.rewardAccrued = 0."},
+        {
+          "n": 11,
+          "error": "callee",
+          "rule": "When the market is live (SPEC 4.5), its status byte is 2 (Resolved) and the portfolio has a leg slot with active != 0 and marketId = curve.marketId: Core ClaimResolved for the portfolio (cpi core.claimResolved). Otherwise no CPI.",
+          "cpi": [
+            {
+              "contract": "core.claimResolved",
+              "when": "the market is live and Resolved and the portfolio has the leg slot",
+              "accounts": {"dex": "dex", "market": "market", "portfolio": "portfolio"}
+            }
+          ]
+        },
+        {"n": 12, "error": 901, "rule": "When the portfolio has a leg slot with active != 0 and side != 0: the market is live (SPEC 4.5), market.dex = DEX and its status byte is 0, 1 or 2."},
+        {
+          "n": 13,
+          "error": 922,
+          "rule": "Every leg slot of the portfolio with active != 0 and side != 0 has market = curve.market, lastRefreshSlot = Clock.slot, bankruptMark = 0, entryK = market.kLong (side 1) or market.kShort (side 2), when market.lastOracleSlot = Clock.slot also postOracle = 1, lockedMm >= cachedMm, cachedMm = margin(market.mmBps) and cachedIm = margin(market.imBps), where margin is the upstream margin formula of SPEC 10.2 on the market's current mark, open interest and raw totals."
+        },
+        {"n": 14, "error": 905, "rule": "When the market is live with status byte 0 (Active) and the portfolio has a leg slot with active != 0 and side != 0: marketFeed is owned by FEED, 240 bytes, discriminator 0xCDF47E9D6323F122, verificationLevel = 1, exponent = -6, feedId = curve.mint; 0 < price <= MAX_PRICE, where price = marketFeed.price; and marketFeed.conf <= floor(price x 500 / 10,000)."},
+        {"n": 15, "error": 906, "rule": "Under the same condition: now >= 0; publishTime >= 0; when publishTime > now, publishTime - now <= 30, otherwise now - publishTime <= 60; and postedSlot <= Clock.slot; for the market feed's publishTime and postedSlot."},
+        {"n": 16, "error": 927, "rule": "Under the same condition: market.markPrice = price."},
+        {"n": 17, "error": 919, "rule": "T = 0, with the pool values of SPEC 10.1, read after the checks above: A = share mint supply, L = curve.lockedShares, T = A + L, F = portfolio.capital, E = F + portfolio.totalLockedMm, I = portfolio.totalIm, residual = the sum of posPnl over the leg slots with active != 0, Q = 0 when I > floor(E / 5), else min(F, E - 5 x I), and reserve = E - Q."},
+        {"n": 18, "error": 911, "rule": "pay > 0, where pay = Q."},
+        {
+          "n": 19,
+          "error": "callee",
+          "rule": "Core WithdrawCollateral of pay to treasury (owner curve; cpi core.withdrawCollateral).",
+          "cpi": [
+            {
+              "contract": "core.withdrawCollateral",
+              "when": "pay > 0 and the portfolio has no leg slot with active != 0 and side != 0",
+              "form": 7,
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "owner": "curve", "destination": "treasury", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram"},
+              "bind": {"amount": "pay"}
+            },
+            {
+              "contract": "core.withdrawCollateral",
+              "when": "pay > 0 and the portfolio has a leg slot with active != 0 and side != 0",
+              "form": 8,
+              "accounts": {"dex": "dex", "portfolio": "portfolio", "owner": "curve", "destination": "treasury", "quoteMint": "quoteMint", "dexVault": "dexVault", "tokenProgram": "tokenProgram", "market": "market"},
+              "bind": {"amount": "pay"}
+            }
+          ]
+        },
+        {"n": 20, "error": 904, "rule": "After the CPI: portfolio.capital = F - pay and treasury balance = balance before + pay."}
+      ],
+      "effects": ["curve.feeCarry = carry (the remainder of the fee split, below 10,000, carried to the next settlement)."]
+    },
+    {
+      "id": "launch.assertPosition",
+      "name": "AssertPosition",
+      "opcode": 17,
+      "forms": [
+        {"accounts": 2, "dataLength": 10}
+      ],
+      "summary": "Fails unless a Core portfolio holds exactly the stated position in a market. Permissionless; reads only; no signer, no CPI, no effect. A wallet-first transaction ends with it, so that it leaves the position at exactly the expected side and quantity or changes nothing but the network fee (SPEC 9.3).",
+      "accounts": [
+        {"index": 0, "name": "portfolio", "signer": false, "writable": false, "kind": "typed", "desc": "The Core portfolio asserted."},
+        {"index": 1, "name": "market", "signer": false, "writable": false, "kind": "typed", "desc": "The Core market asserted."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""},
+        {"offset": 1, "size": 1, "type": "u8", "name": "expectedSide", "desc": "0 flat, 1 long, 2 short (Core's values)."},
+        {"offset": 2, "size": 8, "type": "u64", "name": "expectedRawBasis", "desc": "Expected raw basis of the leg, Core quantity atoms; 0 exactly when expectedSide = 0."}
+      ],
+      "checks": [
+        {"n": 1, "error": "InvalidInstructionData", "rule": "Opcode 17 with 2 accounts and 10 data bytes."},
+        {"n": 2, "error": 902, "rule": "expectedSide <= 2; expectedRawBasis = 0 when expectedSide = 0, and expectedRawBasis > 0 otherwise."},
+        {"n": 3, "error": 901, "rule": "portfolio is owned by the Core program, 976 bytes, magic PFLO."},
+        {"n": 4, "error": 901, "rule": "market is owned by the Core program, 464 bytes, magic MKTP; market.dex = portfolio.dex."},
+        {"n": 5, "error": 901, "rule": "Among the eight leg slots of the portfolio (all eight are examined; legCount and slot order are not used) at most one has active != 0 and its market field equal to the key of market. That slot, if any, is the leg."},
+        {"n": 6, "error": 926, "rule": "When expectedSide = 0: there is no leg, or the leg has side = 0 and rawBasis = 0 (its posPnl may be above 0). The instruction ends here."},
+        {"n": 7, "error": 925, "rule": "When expectedSide != 0: market.oiLong = market.rawBasisLong and market.oiShort = market.rawBasisShort."},
+        {"n": 8, "error": 926, "rule": "When expectedSide != 0: there is a leg, leg.side = expectedSide and leg.rawBasis = expectedRawBasis."}
+      ],
+      "effects": ["None. The instruction writes no account and makes no CPI."]
+    },
+    {
+      "id": "feed.observe",
+      "name": "Observe",
+      "opcode": 0,
+      "forms": [
+        {"accounts": 4, "dataLength": 1}
+      ],
+      "summary": "Writes one signed observation into the record of its pool. Anyone may relay it.",
+      "accounts": [
+        {"index": 0, "name": "payer", "signer": true, "writable": true, "kind": "signer", "desc": "Pays the rent when the record is created."},
+        {"index": 1, "name": "record", "signer": false, "writable": true, "kind": "pda", "desc": "PDA record of (venue, mint, pool) of the message."},
+        {"index": 2, "name": "instructionsSysvar", "signer": false, "writable": false, "kind": "identity", "desc": "The Instructions sysvar."},
+        {"index": 3, "name": "systemProgram", "signer": false, "writable": false, "kind": "identity", "desc": "System program."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""}
+      ],
+      "checks": [
+        {"n": 1, "error": 1000, "rule": "Exactly 1 data byte; opcode 0 with 4 accounts."},
+        {"n": 2, "error": 1001, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": 1001, "rule": "payer is a signer and writable; record is writable; systemProgram is the System program."},
+        {"n": 4, "error": 1002, "rule": "instructionsSysvar is the Instructions sysvar."},
+        {"n": 5, "error": 1003, "rule": "The instruction immediately before this one in the transaction is a canonical one-signature Ed25519 check of a 256-byte message (SPEC 7.2)."},
+        {"n": 6, "error": 1004, "rule": "The public key of that check is PUBLISHER_0."},
+        {"n": 7, "error": 1005, "rule": "message.domain = \"PERPUP_FEED_OBS2\"; message.genesis = GENESIS_HASH; message.program = this program."},
+        {"n": 8, "error": 1020, "rule": "message.signer = 0 and the 24 reserved bytes are zero."},
+        {"n": 9, "error": 1006, "rule": "message.quoteDecimals = 6; message.mint is not all zero and is not FEED_QUOTE_MINT."},
+        {"n": 10, "error": 1007, "rule": "message.venue and message.peerVenue are registered venue ids and differ; message.pool and message.peerPool are not all zero and differ."},
+        {"n": 11, "error": 1019, "rule": "LOT_EXP_MIN <= message.lotExp <= LOT_EXP_MAX."},
+        {"n": 12, "error": 1009, "rule": "MIN_PRICE <= message.price <= MAX_PRICE."},
+        {"n": 13, "error": 1015, "rule": "message.conf <= floor(message.price x 500 / 10,000)."},
+        {"n": 14, "error": 1018, "rule": "message.depth <= MAX_DEPTH."},
+        {"n": 15, "error": 1010, "rule": "The message is fresh: signedSlot <= slot and slot - signedSlot <= 150; now >= 0; obsTime >= 0; when obsTime > now, obsTime - now <= 30, otherwise now - obsTime <= 60. now is Clock.unix_timestamp, slot is Clock.slot."},
+        {"n": 16, "error": 1008, "rule": "record is PDA record of (message.venue, message.mint, message.pool)."},
+        {"n": 17, "error": 1008, "rule": "When the record has data: it is owned by this program, 192 bytes, magic PUEVID03, and record.mint, record.pool and record.venue equal the message's."},
+        {"n": 18, "error": 1006, "rule": "When the record has data: record.baseDecimals = message.baseDecimals."},
+        {
+          "n": 19,
+          "error": 1011,
+          "rule": "When the record has data and does not already hold this observation: message.obsTime > record.obsTime, message.obsSlot >= record.obsSlot and message.signedSlot >= record.signedSlot. The record already holds this observation when its peerPool, peerVenue, lotExp, price, conf, depth, obsSlot, obsTime and signedSlot all equal the message's; then the instruction ends here with success and writes nothing."
+        },
+        {
+          "n": 20,
+          "error": "create",
+          "rule": "When the record has no data: create it (192 bytes, owner this program) by the procedure of SPEC 4.3.",
+          "when": "the record has no data",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "record"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "record"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "record"}
+            }
+          ]
+        }
+      ],
+      "effects": [
+        "On creation: every byte zero, then magic, mint, pool, venue, baseDecimals, quoteDecimals, bump.",
+        "Always: peerPool, peerVenue, lotExp, price, conf, depth, obsSlot, obsTime, signedSlot from the message; signerMask = 1."
+      ]
+    },
+    {
+      "id": "feed.aggregate",
+      "name": "Aggregate",
+      "opcode": 1,
+      "forms": [
+        {"accounts": 5, "dataLength": 1}
+      ],
+      "summary": "Writes the market feed of a mint and lot scale from the two records of one signed round. Permissionless.",
+      "accounts": [
+        {"index": 0, "name": "payer", "signer": true, "writable": true, "kind": "signer", "desc": "Pays the rent when the market feed is created."},
+        {"index": 1, "name": "marketFeed", "signer": false, "writable": true, "kind": "pda", "desc": "PDA marketFeed of (mint, lotExp)."},
+        {"index": 2, "name": "recordA", "signer": false, "writable": false, "kind": "typed", "desc": "A record."},
+        {"index": 3, "name": "recordB", "signer": false, "writable": false, "kind": "typed", "desc": "The record of the peer pool."},
+        {"index": 4, "name": "systemProgram", "signer": false, "writable": false, "kind": "identity", "desc": "System program."}
+      ],
+      "data": [
+        {"offset": 0, "size": 1, "type": "u8", "name": "opcode", "desc": ""}
+      ],
+      "checks": [
+        {"n": 1, "error": 1000, "rule": "Exactly 1 data byte; opcode 1 with 5 accounts."},
+        {"n": 2, "error": 1001, "rule": "No account appears twice in the account list."},
+        {"n": 3, "error": 1001, "rule": "payer is a signer and writable; marketFeed is writable; systemProgram is the System program."},
+        {"n": 4, "error": 1008, "rule": "recordA and recordB are owned by this program, 192 bytes, magic PUEVID03."},
+        {"n": 5, "error": 1008, "rule": "recordA.mint = recordB.mint."},
+        {"n": 6, "error": 1012, "rule": "recordA.venue != recordB.venue."},
+        {"n": 7, "error": 1014, "rule": "recordA.pool != recordB.pool."},
+        {"n": 8, "error": 1006, "rule": "recordA.baseDecimals = recordB.baseDecimals and recordA.quoteDecimals = recordB.quoteDecimals."},
+        {"n": 9, "error": 1017, "rule": "Same round: recordA.obsSlot = recordB.obsSlot, recordA.obsTime = recordB.obsTime, recordA.lotExp = recordB.lotExp, recordA.peerPool = recordB.pool, recordA.peerVenue = recordB.venue, recordB.peerPool = recordA.pool, recordB.peerVenue = recordA.venue."},
+        {"n": 10, "error": 1010, "rule": "Both records are fresh: signedSlot <= slot and slot - signedSlot <= 150; now >= 0; obsTime >= 0; when obsTime > now, obsTime - now <= 30, otherwise now - obsTime <= 60."},
+        {"n": 11, "error": 1013, "rule": "hi - lo <= floor(lo x 100 / 10,000), where lo and hi are the smaller and larger of the two prices."},
+        {"n": 12, "error": 1008, "rule": "marketFeed is PDA marketFeed of (mint, recordA.lotExp). When it has data: owned by this program, 240 bytes, discriminator 0xCDF47E9D6323F122."},
+        {"n": 13, "error": 1015, "rule": "conf <= floor(price x 500 / 10,000), where price = lo + floor((hi - lo) / 2) and conf = max(confA, confB) + ((hi - lo) - floor((hi - lo) / 2))."},
+        {"n": 14, "error": 1011, "rule": "When the market feed has data and is not already this aggregate: recordA.obsTime > marketFeed.publishTime and recordA.obsSlot >= marketFeed.obsSlot. It is already this aggregate when its recordA and recordB are these two records in either order and its publishTime = recordA.obsTime; then the instruction ends here with success and writes nothing."},
+        {
+          "n": 15,
+          "error": "create",
+          "rule": "When the market feed has no data: create it (240 bytes, owner this program) by the procedure of SPEC 4.3.",
+          "when": "the market feed has no data",
+          "cpi": [
+            {
+              "contract": "system.transfer",
+              "when": "the target holds less than the rent-exempt minimum",
+              "accounts": {"from": "payer", "to": "marketFeed"}
+            },
+            {
+              "contract": "system.allocate",
+              "accounts": {"account": "marketFeed"}
+            },
+            {
+              "contract": "system.assign",
+              "accounts": {"account": "marketFeed"}
+            }
+          ]
+        }
+      ],
+      "effects": [
+        "On creation: every byte zero, then discriminator, writeAuthority = this program, verificationLevel = 1, feedId = mint, exponent = -6, lotExp, bump.",
+        "On every changing write: prevPublishTime = the old publishTime (0 on creation); price; conf; emaPrice = price; emaConf = conf; publishTime = recordA.obsTime; postedSlot = slot; recordA and recordB (keys, in the order passed); obsSlot; signedSlot = the smaller of the two; depthA; depthB; venueA; venueB."
+      ]
+    }
+  ]
+}

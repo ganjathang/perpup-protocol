@@ -1,0 +1,66 @@
+{
+  "schema": "perpup.curve-first-1.bringup.v1",
+  "generation": "curve-first-1",
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "releaseManifest": "protocol/devnet/releases/2026-12-17-curve-first-1-devnet.json",
+  "receiptSha256": "bd47b384a3e8bc95bf5c1aa24caa4e2bbbb05ff00f7c8088cb666cd26714c7c6",
+  "accounts": {
+    "dex": "9sZFUM4fqGScFC25cFjSz7n6crQt3C8j2ogiAVUoGZKs",
+    "dexVault": "7GntPPsGmk8hp8XvWbsy9YVCCC7g9TsboVqBocHUiFmF",
+    "quoteMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    "treasuryOwner": "2512yELjMQ8DkbbZvBoVN9P2wbBWxj1TVfSVYs1Gyqd1",
+    "treasuryUsdcAccount": "DyTYKRu1b8CBhLYHXMaRg6kxbotfhaMhLrnY4AnPjdyn",
+    "lookupTable": {
+      "address": "cJC7b49E6Y8vUAWH6z4HM25q2r23shybu7sGY9KBqbP",
+      "recentSlot": 534244259,
+      "authority": null,
+      "keys": [
+        "11111111111111111111111111111111",
+        "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "SysvarRent111111111111111111111111111111111",
+        "GsVEwoG25Fo1p2JfDGVBNMtqgE6QfKAfGbjhv3xhU1p5",
+        "7VoivZfCRrpxme5eTexLGp7pZpmqhkpTQP2R3N5Wzyq9",
+        "8ZFJLsg3EWmcgsPvfNiz9iDochN49pLmTL9648Pu6tL1",
+        "98US5haoezTb33Z8gVMGtzZ1gzaNp2m8bhGxuUZ4R8nj",
+        "4Ax46hZd5giezYv76v1cEP1wVWNZpiewi2wyvyNzeMtS",
+        "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "9sZFUM4fqGScFC25cFjSz7n6crQt3C8j2ogiAVUoGZKs",
+        "7GntPPsGmk8hp8XvWbsy9YVCCC7g9TsboVqBocHUiFmF"
+      ]
+    }
+  },
+  "transactions": [
+    {
+      "step": "setup/dex",
+      "signature": "3AGVmU91xBqfsduFeMrWMBVo7pgexUNwgKrJDQViJm7MvZScVXXTQRggeWEBcKPNGNcakdKFCkqoFpLx24ENgNN",
+      "slot": 534244246,
+      "blockTime": "2026-12-18T00:44:25.000Z",
+      "err": null,
+      "writes": "9sZFUM4fqGScFC25cFjSz7n6crQt3C8j2ogiAVUoGZKs"
+    },
+    {
+      "step": "setup/treasury",
+      "signature": "2oYoSTwwGPkLRqUYGZD77L1AhrQWNjkx8Kq4Ci8e5vWGj3GfgbrFac1NmUoPuoTiqRVLxPHdFaAbKmAF6p1pVKgR",
+      "slot": 534244255,
+      "blockTime": "2026-12-18T00:44:27.000Z",
+      "err": null,
+      "writes": "DyTYKRu1b8CBhLYHXMaRg6kxbotfhaMhLrnY4AnPjdyn"
+    },
+    {
+      "step": "setup/table",
+      "signature": "2VT7jDhyFUabTuFGHadqXKhHR5RuueteqetqK9Y29m1cHRRVFddBwg8cBhs1DdRvzCGyBriLF3nxCUV7QhQFo6Qo",
+      "slot": 534244264,
+      "blockTime": "2026-12-18T00:44:30.000Z",
+      "err": null,
+      "writes": "cJC7b49E6Y8vUAWH6z4HM25q2r23shybu7sGY9KBqbP"
+    }
+  ],
+  "readBack": {
+    "commitment": "finalized",
+    "endpoint": "https://api.devnet.solana.com",
+    "slot": 534247043,
+    "at": "2026-12-18T00:55:36.116Z",
+    "status": "every row ok, no setup step left"
+  }
+}

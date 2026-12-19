@@ -1,0 +1,31 @@
+{
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "quoteMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "profile": "release",
+  "feedProfile": "release",
+  "upstream": {
+    "percolatorLean": "7bc56732ce90baa74456ec210df8f95dc397211b",
+    "percolatorLeanCommittedAt": "2026-12-18T19:54:26Z",
+    "leanSvm": "82342d340737e13de9ced95acc818248f1bba08d",
+    "note": "The commit this specification was written against (upstream main on 18 December 2026). Generation 1 pins the newest qualified upstream commit; every cited line has to be re-checked on the pin. Between the previous generation's pin and this commit the four program sources differ only in import lines (Layout.lean moved down by one line)."
+  },
+  "identities": {
+    "LAUNCH_PROGRAM": "HaajrpGpYrQ6h73exH3d5acXVMf6VVLmLRtQ4aS5juHS",
+    "CORE_PROGRAM": "Hrw6sDYcvDthirkZ35TAQtZcSx8nsLwNE5FgT6o1grY5",
+    "FEED_PROGRAM": "SoQcJwFnFSPoLpJ6LYqQRSK5tc1nxCYqmwGfTXxMnux",
+    "MATCHER_PROGRAM": "CCn2RaUX75GMpT19y42jKPVxntFCmdz2oN74oCG7aHRz",
+    "ADAPTER_PROGRAM": "C3TcSMTQE3jexbb4XMN8fzvxGHFDgvACnqZbbtr7rSeC",
+    "DEX": "aniXDYsDUsexrEEQZaSJYBQxn2c4PfLtHPBAZwrDRJ1",
+    "TREASURY_OWNER": "E4KqGiLm4d2KUa7ixFbdeqoQM49rrx9CZojeuqa7K2vU",
+    "PUBLISHER_0": "7RARRfrbfmDCqaFm6rAqQUABm1tUPL6KGYJY9SQMfaZA"
+  },
+  "publisher": "7RARRfrbfmDCqaFm6rAqQUABm1tUPL6KGYJY9SQMfaZA",
+  "sha256": {
+    "launch": "1c08c86708b606daab854537a110fb8d89b8f3d0bfdd943844dfa858c46c152d",
+    "feed": "db41df1bd7666b4b2636c3f53d27ea7c5fa619f85c0be62f7c6febad6987abb4",
+    "core": "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f",
+    "matcher": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c",
+    "adapter": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4"
+  }
+}

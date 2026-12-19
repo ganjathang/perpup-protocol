@@ -1,0 +1,98 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "launch.reopen.success-at-600-seconds",
+  "description": "Reopen exactly 600 seconds after the freeze, by a wallet that holds nothing, opens the curve and sets the reopened flag without moving funds.",
+  "kind": "recorded",
+  "rule": "SPEC 2.5 Reopen: permissionless, moves no funds, allowed at frozenAt + 600",
+  "tags": [
+    "launch",
+    "reopen"
+  ],
+  "source": {
+    "ordinal": 7,
+    "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "111",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000600"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": []
+  },
+  "programs": [
+    {
+      "role": "launch",
+      "address": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+      "referenceSha256": "a5feaca2c48f6c0dffe91f2962c8a04bd00f6b3c259530acdcc22f186ac41ea8"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "2emNcvzaJ7aCMJLtiGtuaUzh252KSbYwzEtUGGfuggyL",
+      "lamports": "2113280",
+      "owner": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+      "executable": false,
+      "data": "UFVDVVJWRTEB/gAAAAAAAAoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKXusprhuCaT6lFwp2xE9Bhpth2d4reAYgulzWvqjWV5VSFZvqXuiSh0aI+boYpN6cAL9ETYcwX3xt/YrlOzmkeADkC1QCAAAAATjTYLoBAAAAZc0dAAAAAAB452gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+      "lamports": "99999935000",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+    "signers": [
+      "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t"
+    ],
+    "instructions": [
+      {
+        "programId": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+        "accounts": [
+          {
+            "pubkey": "2emNcvzaJ7aCMJLtiGtuaUzh252KSbYwzEtUGGfuggyL",
+            "isSigner": false,
+            "isWritable": true
+          }
+        ],
+        "data": "BQ=="
+      }
+    ]
+  },
+  "expect": {
+    "status": "success",
+    "accounts": [
+      {
+        "address": "2emNcvzaJ7aCMJLtiGtuaUzh252KSbYwzEtUGGfuggyL",
+        "exists": true,
+        "lamports": "2113280",
+        "owner": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+        "executable": false,
+        "data": "UFVDVVJWRTEA/gEAAAAAAAoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKXusprhuCaT6lFwp2xE9Bhpth2d4reAYgulzWvqjWV5VSFZvqXuiSh0aI+boYpN6cAL9ETYcwX3xt/YrlOzmkeADkC1QCAAAAATjTYLoBAAAAZc0dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      {
+        "address": "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+        "exists": true,
+        "lamports": "99999930000",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      }
+    ],
+    "unchanged": []
+  }
+}

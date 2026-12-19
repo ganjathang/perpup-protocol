@@ -1,0 +1,138 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "feed.aggregate.writes-market-feed",
+  "description": "Two fresh records from different venues that agree are aggregated into the market feed in the Pyth layout: mean price, widened confidence, older publish time.",
+  "kind": "recorded",
+  "rule": "SPEC 6 Aggregate: price is the mean rounded down, confidence the larger plus half the spread, publish time the older observation time",
+  "tags": [
+    "feed",
+    "aggregate"
+  ],
+  "source": {
+    "ordinal": 1,
+    "scenario": "feed_aggregate_writes_the_pyth_layout_from_two_fresh_venues"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "1000",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000000"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": [
+      {
+        "address": "11111111111111111111111111111111",
+        "name": "system"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "role": "feed",
+      "address": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "referenceSha256": "7ae811462832c4f10fe0b7c941626ee760c66811462b8c01596d3f6044218a2b"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "81JDVYFxbN1jce3yiq3WFGgwVnHo5SJ8QnCgoFye3nhx",
+      "lamports": "1788160",
+      "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "executable": false,
+      "data": "UFVFVklEMDIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMwEAAAAAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eanWMx/v7m/D8nS3GIAKfX5UENs/2t15ao35wxBF3YsNxADC6wsAAAAA8EkCAAAAAAAAo+ERAAAAAP5352gAAAAA6AMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb/AAAAAAA="
+    },
+    {
+      "address": "F2ZiVpaK9Qgu4TqpSTyrTGbJELjWvqrq9wZKUEVxbrGC",
+      "lamports": "1788160",
+      "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "executable": false,
+      "data": "UFVFVklEMDIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMwIAAAAAAAAApdXKngTPXbWQtxS6L+MssVkTP8HBkrciV/0H05ywQB7+1XVnpTgiYvhYhHf8ncE9ZCC8d3AAho8d4ObhdQ5LlkEE+wsAAAAAkF8BAAAAAAAKo+ERAAAAAPt352gAAAAA6AMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb/AAAAAAA="
+    },
+    {
+      "address": "HQYBJsh1vEqLnvAAkERKqPqK6zRiDs8Fb9QBL75qk5UG",
+      "lamports": "9996408680",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "HQYBJsh1vEqLnvAAkERKqPqK6zRiDs8Fb9QBL75qk5UG",
+    "signers": [
+      "HQYBJsh1vEqLnvAAkERKqPqK6zRiDs8Fb9QBL75qk5UG"
+    ],
+    "instructions": [
+      {
+        "programId": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+        "accounts": [
+          {
+            "pubkey": "HQYBJsh1vEqLnvAAkERKqPqK6zRiDs8Fb9QBL75qk5UG",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "GU8KwmKdw6acqyvc9ppg1FajDxPkDLZBPjMynj9oe4Jw",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "81JDVYFxbN1jce3yiq3WFGgwVnHo5SJ8QnCgoFye3nhx",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "F2ZiVpaK9Qgu4TqpSTyrTGbJELjWvqrq9wZKUEVxbrGC",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "SysvarRent111111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "data": "AQ=="
+      }
+    ]
+  },
+  "expect": {
+    "status": "success",
+    "accounts": [
+      {
+        "address": "GU8KwmKdw6acqyvc9ppg1FajDxPkDLZBPjMynj9oe4Jw",
+        "exists": true,
+        "lamports": "1747520",
+        "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+        "executable": false,
+        "data": "IvEjY51+9M1GRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRgEzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMyBj8wsAAAAAEesJAAAAAAD6////+3fnaAAAAAAAAAAAAAAAACBj8wsAAAAAEesJAAAAAADoAwAAAAAAAAAAAGgVRiNZiZdgng00SekUuRAPyiHjYGVM2g66OHvRv0a70GowdA4zaUVo/edNwW/WSYY6DAfNDVIPKMiqMegJQ1X+d+doAAAAAPt352gAAAAA"
+      },
+      {
+        "address": "HQYBJsh1vEqLnvAAkERKqPqK6zRiDs8Fb9QBL75qk5UG",
+        "exists": true,
+        "lamports": "9994656160",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      }
+    ],
+    "unchanged": [
+      "81JDVYFxbN1jce3yiq3WFGgwVnHo5SJ8QnCgoFye3nhx",
+      "F2ZiVpaK9Qgu4TqpSTyrTGbJELjWvqrq9wZKUEVxbrGC"
+    ]
+  }
+}

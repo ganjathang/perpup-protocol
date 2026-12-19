@@ -1,0 +1,132 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "feed.observe.updates-record",
+  "description": "A newer observation of the same pool overwrites only the observation fields.",
+  "kind": "recorded",
+  "rule": "SPEC 6 Observe: a record is overwritten only with a strictly newer Mainnet time for the same pool",
+  "tags": [
+    "feed",
+    "observe"
+  ],
+  "source": {
+    "ordinal": 1,
+    "scenario": "feed_observe_from_any_relayer_writes_exactly_the_signed_fields"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "1005",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000002"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": [
+      {
+        "address": "11111111111111111111111111111111",
+        "name": "system"
+      },
+      {
+        "address": "Ed25519SigVerify111111111111111111111111111",
+        "name": "ed25519-precompile"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "role": "feed",
+      "address": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "referenceSha256": "7ae811462832c4f10fe0b7c941626ee760c66811462b8c01596d3f6044218a2b"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R",
+      "lamports": "9998201840",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    },
+    {
+      "address": "Bf3Z4v55v1DYsHB41os2aPF7q7NiWCErFNpCeAXQ3W6y",
+      "lamports": "1788160",
+      "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "executable": false,
+      "data": "UFVFVklEMDIxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMQEAAAAAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eamkxvNMRuhu/OgG1jWBcl8W1WLJq3c0/ydEYwunFLT901DkAwkAAAAA0k4CAAAAAAAAo+ERAAAAAP5352gAAAAA6AMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb+AAAAAAA="
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R",
+    "signers": [
+      "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R"
+    ],
+    "instructions": [
+      {
+        "programId": "Ed25519SigVerify111111111111111111111111111",
+        "accounts": [],
+        "data": "AQAwAP//EAD//3AAAAH//0plE04S6H+Kou38/NW8jeQYv8m30Jfw/A5/zEK1dlgvrXs6BFdqpL4KNQQjERvl9NvFxZHwHH4eND9cNJu5U5oSilKHjGL6LDIzMN15lk9wC3a/mWgiQf0dzbS/+f87AlBFUlBVUF9GRUVEX09CUzHOWdtQgPwsbTvPfKkHEtPC5ebCjyfw37uZU72wiUwDq0ZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTHG+nrzvtutOj1l82qryXQxsbvkwtL24OR8pgIDRS9dYQEACQYAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eamkxvNMRuhu/OgG1jWBcl8W1WLJq3c0/ydEYwunFLT90wBWDwkAAAAAMHUAAAAAAAAKo+ERAAAAAAB452gAAAAA7QMAAAAAAAA="
+      },
+      {
+        "programId": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+        "accounts": [
+          {
+            "pubkey": "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "Bf3Z4v55v1DYsHB41os2aPF7q7NiWCErFNpCeAXQ3W6y",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "Sysvar1nstructions1111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "SysvarRent111111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "data": "AA=="
+      }
+    ]
+  },
+  "expect": {
+    "status": "success",
+    "accounts": [
+      {
+        "address": "2MQGMwCPktG9Tkr6zJsnzgoToCBAZjbQdw3UGtefrq1R",
+        "exists": true,
+        "lamports": "9998191840",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      },
+      {
+        "address": "Bf3Z4v55v1DYsHB41os2aPF7q7NiWCErFNpCeAXQ3W6y",
+        "exists": true,
+        "lamports": "1788160",
+        "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+        "executable": false,
+        "data": "UFVFVklEMDIxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMQEAAAAAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eamkxvNMRuhu/OgG1jWBcl8W1WLJq3c0/ydEYwunFLT90wBWDwkAAAAAMHUAAAAAAAAKo+ERAAAAAAB452gAAAAA7QMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb+AAAAAAA="
+      }
+    ],
+    "unchanged": []
+  }
+}

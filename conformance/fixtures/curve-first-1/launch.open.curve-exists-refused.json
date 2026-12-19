@@ -1,0 +1,176 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "launch.open.curve-exists-refused",
+  "description": "A second Open for a mint whose curve exists is refused with badState (900) and nothing changes.",
+  "kind": "recorded",
+  "rule": "SPEC 2.1 Open: opening fails if the curve address is already in use",
+  "tags": [
+    "launch",
+    "open",
+    "refusal"
+  ],
+  "source": {
+    "ordinal": 2,
+    "scenario": "launch_open_by_any_wallet_and_uniqueness"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "100",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000000"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": [
+      {
+        "address": "11111111111111111111111111111111",
+        "name": "system"
+      },
+      {
+        "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "name": "spl-token"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "role": "launch",
+      "address": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+      "referenceSha256": "a5feaca2c48f6c0dffe91f2962c8a04bd00f6b3c259530acdcc22f186ac41ea8"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "5QtELKYz1dR3BgXXEJ1xGhYKahGDGPB4aD7QUAnPwWoG",
+      "lamports": "1000000000",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    },
+    {
+      "address": "5iR9e2p9Azzmmsvfoz8XBeuDuAttNmr9BzPBLU4aprvA",
+      "lamports": "2113280",
+      "owner": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+      "executable": false,
+      "data": "UFVDVVJWRTEA/gAAAAAAAAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH+3+/mzPHV7X3nu4j9oOHJ1+nuew0Ra2+WqoewQrYtNZvyqV9ek8fWJRQ0OGiPrM5TkaY6pSlWjeVyQD5u42b5AB/PjYCAAAAACBKqdEBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "8XPUcFSZa1RbYWj5tECGteYKPyGofCqW1p3TcGu2wvUK",
+      "lamports": "1488440",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "9NYAqDiC58or7L6z1FKEJmEyyU7jMU70ta8MAPRnCjJGCt29UX2pdMwLe5NIq8SesEeGFJ5C+jzqlIWR9aGXdwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "DX4VVfbicmC4nyRfrkumpK7Ep6UL2Z7EHBWCZhZzBzXa",
+      "lamports": "99999980000",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    },
+    {
+      "address": "HUjk79wY45oi3jJrop9q8STja19mYEuvHUNHQroLBaUq",
+      "lamports": "10000000",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "AQAAACGTzrm3yuNymsUU2P5JM262YDWSvdZsQkBIR/654wrRAAAAAAAAABAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "address": "HvkKBhaEMZtvusEjjF9rjeKEEzsdbsAf5VXTkpDBp3bb",
+      "lamports": "1066800",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "AQAAAEYK3b1Rfal0zAt7k0irxJ6wR4YUnkL6POqUhZH1oZd3AAAAAAAAAAAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "DX4VVfbicmC4nyRfrkumpK7Ep6UL2Z7EHBWCZhZzBzXa",
+    "signers": [
+      "5QtELKYz1dR3BgXXEJ1xGhYKahGDGPB4aD7QUAnPwWoG",
+      "DX4VVfbicmC4nyRfrkumpK7Ep6UL2Z7EHBWCZhZzBzXa"
+    ],
+    "instructions": [
+      {
+        "programId": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+        "accounts": [
+          {
+            "pubkey": "5QtELKYz1dR3BgXXEJ1xGhYKahGDGPB4aD7QUAnPwWoG",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "5iR9e2p9Azzmmsvfoz8XBeuDuAttNmr9BzPBLU4aprvA",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "HvkKBhaEMZtvusEjjF9rjeKEEzsdbsAf5VXTkpDBp3bb",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "8XPUcFSZa1RbYWj5tECGteYKPyGofCqW1p3TcGu2wvUK",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "HUjk79wY45oi3jJrop9q8STja19mYEuvHUNHQroLBaUq",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "SysvarRent111111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "data": "AAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH"
+      }
+    ]
+  },
+  "expect": {
+    "status": "failure",
+    "error": {
+      "scope": "instruction",
+      "instructionIndex": 0,
+      "type": "Custom",
+      "code": 900
+    },
+    "accounts": [
+      {
+        "address": "DX4VVfbicmC4nyRfrkumpK7Ep6UL2Z7EHBWCZhZzBzXa",
+        "exists": true,
+        "lamports": "99999970000",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      }
+    ],
+    "unchanged": [
+      "5QtELKYz1dR3BgXXEJ1xGhYKahGDGPB4aD7QUAnPwWoG",
+      "5iR9e2p9Azzmmsvfoz8XBeuDuAttNmr9BzPBLU4aprvA",
+      "8XPUcFSZa1RbYWj5tECGteYKPyGofCqW1p3TcGu2wvUK",
+      "HUjk79wY45oi3jJrop9q8STja19mYEuvHUNHQroLBaUq",
+      "HvkKBhaEMZtvusEjjF9rjeKEEzsdbsAf5VXTkpDBp3bb"
+    ]
+  }
+}

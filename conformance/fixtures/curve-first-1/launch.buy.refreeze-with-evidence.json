@@ -1,0 +1,277 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "launch.buy.refreeze-with-evidence",
+  "description": "After a reopen, the 12-account buy that reaches the target with valid FEED evidence freezes the curve again.",
+  "kind": "recorded",
+  "rule": "SPEC 2.5 Reopen: the 12-account buy with valid price evidence freezes the curve again",
+  "tags": [
+    "launch",
+    "buy",
+    "freeze",
+    "evidence"
+  ],
+  "source": {
+    "ordinal": 13,
+    "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "112",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000601"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": [
+      {
+        "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "name": "spl-token"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "role": "launch",
+      "address": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+      "referenceSha256": "a5feaca2c48f6c0dffe91f2962c8a04bd00f6b3c259530acdcc22f186ac41ea8"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "2emNcvzaJ7aCMJLtiGtuaUzh252KSbYwzEtUGGfuggyL",
+      "lamports": "2113280",
+      "owner": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+      "executable": false,
+      "data": "UFVDVVJWRTEA/gEAAAAAAAoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKXusprhuCaT6lFwp2xE9Bhpth2d4reAYgulzWvqjWV5VSFZvqXuiSh0aI+boYpN6cAL9ETYcwX3xt/YrlOzmkeJufu1MCAAAANQJunLoBAACbIH0dAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "4ZSz1UkMyYK7jbZWReUUoTE7JnrhonvRiX1zk2v4nsFY",
+      "lamports": "10000000",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "9NYAqDiC58or7L6z1FKEJmEyyU7jMU70ta8MAPRnCjJd0QdEFhMGRAvSyGEf9Wo77JJPIdQQou7xSoOi5tgXhFPESgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "6XRYTWz7oyeZo3gsxKPP1yY15HGGAhde3cXJiLyZpjJX",
+      "lamports": "1488440",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "9NYAqDiC58or7L6z1FKEJmEyyU7jMU70ta8MAPRnCjIYiFlrGb/4LlmpbclJceGLKIlGilRESk5MRN0HMT7Gl5sgfR0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+      "lamports": "99994556160",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    },
+    {
+      "address": "7PXJZXjLbxtcy7td4uv87E26Scr1QUJgXmMGrMgaNXYY",
+      "lamports": "1066800",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "AQAAABiIWWsZv/guWaltyUlx4YsoiUaKVERKTkxE3QcxPsaXyx3cDBcAAAAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "address": "97n3TxzkXPR9QYsAmoiYEGYtEUYhhJ57BUyqQp3BxeMn",
+      "lamports": "1747520",
+      "owner": "Eutonpqq6Zojzob6TnJTB4PorsSFWftbjJU2oMp92T6t",
+      "executable": false,
+      "data": "IvEjY51+9M3OtLXNbdkaJU6pTNIYEDVhNSWqp3UPAenaa9JFMB0lBQEKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCkDu+AUAAAAAcJUEAAAAAAD6////WXrnaAAAAAAAAAAAAAAAAEDu+AUAAAAAcJUEAAAAAABwAAAAAAAAAAAAAKOXZMxc5yV7JaqY1ROBORWikQqBjuFnT1q5CiBXc9ev4EHn8h/TypY3MQqYx/SyAbeGfOXzxQ8gk+tSZWYU5uJZeudoAAAAAFl652gAAAAA"
+    },
+    {
+      "address": "B8Y7ekKVZfY9Pf7yGdrfGWKETFghvsSqVu1nXwTrMGSt",
+      "lamports": "10000000000",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    },
+    {
+      "address": "C1bMC7BDWwgnDyRcKjUFfv3rqmFxka1mnYmPyx4usW54",
+      "lamports": "1788160",
+      "owner": "Eutonpqq6Zojzob6TnJTB4PorsSFWftbjJU2oMp92T6t",
+      "executable": false,
+      "data": "UFVFVklEMDIKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgEAAAAAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eak9Go8Gmk8Bepfy4D7wIQh8ga5ichRl2y2WHKXxn+O89ADh9QUAAAAAoIYBAAAAAAAAo+ERAAAAAFl652gAAAAAcAAAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb9AAAAAAA="
+    },
+    {
+      "address": "C52tBB5ZakjXsmjK9ZNfvGkgb7Pg7CjNbFSRvhzD8Jeg",
+      "lamports": "10000000",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "9NYAqDiC58or7L6z1FKEJmEyyU7jMU70ta8MAPRnCjKWgx3MGZmtzSET7fVbgheKCR6CKonBuUHdtOByfMuR6RKvbVkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "FpQKSoSpWhLYPhJuFHGsM4izWREadpx7NRe4kfV5Wbr7",
+      "lamports": "10000000",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "XusprhuCaT6lFwp2xE9Bhpth2d4reAYgulzWvqjWV5WWgx3MGZmtzSET7fVbgheKCR6CKonBuUHdtOByfMuR6csd3AwXAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "G6QcVYSu2EP6aFvJ4kJDjt4CAQoR4EcPmkrHgivfhhff",
+      "lamports": "1788160",
+      "owner": "Eutonpqq6Zojzob6TnJTB4PorsSFWftbjJU2oMp92T6t",
+      "executable": false,
+      "data": "UFVFVklEMDIKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgIAAAAAAAAApdXKngTPXbWQtxS6L+MssVkTP8HBkrciV/0H05ywQB6sI4H6UvYiQxrAKLa7GsDVAtF2fy/T6LM2CkwGF6mwY4D7+wUAAAAAMIgBAAAAAAAKo+ERAAAAAFl652gAAAAAcAAAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb+AAAAAAA="
+    },
+    {
+      "address": "HUjk79wY45oi3jJrop9q8STja19mYEuvHUNHQroLBaUq",
+      "lamports": "10000000",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "AQAAANWpfJ565xqr9DYFNBA4O1eJl/8zw4kTkF4MmaIq0/RZAAAAAAAAABAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+    "signers": [
+      "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+      "B8Y7ekKVZfY9Pf7yGdrfGWKETFghvsSqVu1nXwTrMGSt"
+    ],
+    "instructions": [
+      {
+        "programId": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+        "accounts": [
+          {
+            "pubkey": "B8Y7ekKVZfY9Pf7yGdrfGWKETFghvsSqVu1nXwTrMGSt",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "2emNcvzaJ7aCMJLtiGtuaUzh252KSbYwzEtUGGfuggyL",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "7PXJZXjLbxtcy7td4uv87E26Scr1QUJgXmMGrMgaNXYY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "FpQKSoSpWhLYPhJuFHGsM4izWREadpx7NRe4kfV5Wbr7",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "HUjk79wY45oi3jJrop9q8STja19mYEuvHUNHQroLBaUq",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "6XRYTWz7oyeZo3gsxKPP1yY15HGGAhde3cXJiLyZpjJX",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "C52tBB5ZakjXsmjK9ZNfvGkgb7Pg7CjNbFSRvhzD8Jeg",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4ZSz1UkMyYK7jbZWReUUoTE7JnrhonvRiX1zk2v4nsFY",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "C1bMC7BDWwgnDyRcKjUFfv3rqmFxka1mnYmPyx4usW54",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "G6QcVYSu2EP6aFvJ4kJDjt4CAQoR4EcPmkrHgivfhhff",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "97n3TxzkXPR9QYsAmoiYEGYtEUYhhJ57BUyqQp3BxeMn",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "data": "AZwHUQAAAAAAAQAAAAAAAAA="
+      }
+    ]
+  },
+  "expect": {
+    "status": "success",
+    "accounts": [
+      {
+        "address": "2emNcvzaJ7aCMJLtiGtuaUzh252KSbYwzEtUGGfuggyL",
+        "exists": true,
+        "lamports": "2113280",
+        "owner": "433vfRELv2uL5NRgvmyqfG9YubNP9dQNPxubwtsLsKQ9",
+        "executable": false,
+        "data": "UFVDVVJWRTEB/gEAAAAAAAoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKXusprhuCaT6lFwp2xE9Bhpth2d4reAYgulzWvqjWV5VSFZvqXuiSh0aI+boYpN6cAL9ETYcwX3xt/YrlOzmkeADkC1QCAAAAaTjTYLoBAAAAZc0dAAAAAFl652gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      {
+        "address": "4ZSz1UkMyYK7jbZWReUUoTE7JnrhonvRiX1zk2v4nsFY",
+        "exists": true,
+        "lamports": "10000000",
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "data": "9NYAqDiC58or7L6z1FKEJmEyyU7jMU70ta8MAPRnCjJd0QdEFhMGRAvSyGEf9Wo77JJPIdQQou7xSoOi5tgXhImHSwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      {
+        "address": "6XRYTWz7oyeZo3gsxKPP1yY15HGGAhde3cXJiLyZpjJX",
+        "exists": true,
+        "lamports": "1488440",
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "data": "9NYAqDiC58or7L6z1FKEJmEyyU7jMU70ta8MAPRnCjIYiFlrGb/4LlmpbclJceGLKIlGilRESk5MRN0HMT7GlwBlzR0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      {
+        "address": "7BWd8M9VvqEcL1ciawPbTQcdSyLvM6QpFFKGdkNrqs3t",
+        "exists": true,
+        "lamports": "99994546160",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      },
+      {
+        "address": "7PXJZXjLbxtcy7td4uv87E26Scr1QUJgXmMGrMgaNXYY",
+        "exists": true,
+        "lamports": "1066800",
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "data": "AQAAABiIWWsZv/guWaltyUlx4YsoiUaKVERKTkxE3QcxPsaXl+d2SBcAAAAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      },
+      {
+        "address": "C52tBB5ZakjXsmjK9ZNfvGkgb7Pg7CjNbFSRvhzD8Jeg",
+        "exists": true,
+        "lamports": "10000000",
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "data": "9NYAqDiC58or7L6z1FKEJmEyyU7jMU70ta8MAPRnCjKWgx3MGZmtzSET7fVbgheKCR6CKonBuUHdtOByfMuR6XenHFkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      {
+        "address": "FpQKSoSpWhLYPhJuFHGsM4izWREadpx7NRe4kfV5Wbr7",
+        "exists": true,
+        "lamports": "10000000",
+        "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "executable": false,
+        "data": "XusprhuCaT6lFwp2xE9Bhpth2d4reAYgulzWvqjWV5WWgx3MGZmtzSET7fVbgheKCR6CKonBuUHdtOByfMuR6ZfndkgXAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+    ],
+    "unchanged": [
+      "97n3TxzkXPR9QYsAmoiYEGYtEUYhhJ57BUyqQp3BxeMn",
+      "B8Y7ekKVZfY9Pf7yGdrfGWKETFghvsSqVu1nXwTrMGSt",
+      "C1bMC7BDWwgnDyRcKjUFfv3rqmFxka1mnYmPyx4usW54",
+      "G6QcVYSu2EP6aFvJ4kJDjt4CAQoR4EcPmkrHgivfhhff",
+      "HUjk79wY45oi3jJrop9q8STja19mYEuvHUNHQroLBaUq"
+    ]
+  }
+}

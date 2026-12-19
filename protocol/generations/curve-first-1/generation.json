@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "id": "curve-first-1",
+  "label": "PerpUp v0.2-Alpha (curve first, generation 1)",
+  "status": "built",
+  "sourceCommit": "ec6877d32d5f7b79aa2e5c374268ead7b31cbda9",
+  "upstream": {
+    "pinsFile": "protocol/upstream-pins.json",
+    "pinsLine": "released.curveFirst1",
+    "percolatorLean": "f8be70ef709181b0b70277810abb4c8492057e35",
+    "leanSvm": "3a065765105f62de10a5e573ae94706f78873771",
+    "percolatorCli": "d7180f62243fb34cc403b62f2f696d059fb5643e"
+  },
+  "toolchain": {
+    "lean": "v4.36.0",
+    "rust": "nightly-2026-11-19",
+    "agave": "4.3.2"
+  },
+  "programs": {
+    "launch": {
+      "source": "sources/launch (new curve-first Launch)",
+      "id": "6CT9jddYSUeKZd3Zf14girMe3Mh93qmwsdvkJTCMpwZb",
+      "elfSha256": "0507efffdeaec07dc1552d6e7e538692aec0cd813308ec9a5be38e0d5bac6e9a"
+    },
+    "vault": {
+      "source": "sources/vault (upstream PercolatorVault rebuilt with the PerpUp registry and feed patches for the new Launch and FEED IDs)",
+      "id": "8ZFJLsg3EWmcgsPvfNiz9iDochN49pLmTL9648Pu6tL1",
+      "elfSha256": "abffc0196a2bdc86a626a7eb5907c8e02cafad9fe3747482a328303d870ec4e2"
+    },
+    "core": {
+      "source": "sources/upstream (Percolator.Core.Dispatch at the pinned commit, unmodified)",
+      "id": "GsVEwoG25Fo1p2JfDGVBNMtqgE6QfKAfGbjhv3xhU1p5",
+      "elfSha256": "a79323f143268571169ff496118d9e8149e0eb942297a40779e5280d0d947e26"
+    },
+    "matcher": {
+      "source": "sources/upstream (Percolator.OracleAmmMatcher at the pinned commit, unmodified)",
+      "id": "98US5haoezTb33Z8gVMGtzZ1gzaNp2m8bhGxuUZ4R8nj",
+      "elfSha256": "763e3465f58fa70bfe94f40ab688420fdfd240a9e89bbb52ea3fa634757990bc"
+    },
+    "oracleAdapter": {
+      "source": "sources/upstream (Percolator.OracleAdapter at the pinned commit, unmodified)",
+      "id": "7VoivZfCRrpxme5eTexLGp7pZpmqhkpTQP2R3N5Wzyq9",
+      "elfSha256": "2b4c1e5a6cffe48634e00213b1ff4a4a5c15350a540b7c4b0dc0b957beba4182"
+    },
+    "feeSplitter": {
+      "source": "sources/fee-splitter (new PerpUp trading-fee splitter, D-046 and D-047)",
+      "id": "4Ax46hZd5giezYv76v1cEP1wVWNZpiewi2wyvyNzeMtS",
+      "elfSha256": "d004c6c882642ac41728660d10fae65904951185f373f14efedb06d854d36bee"
+    },
+    "feed": {
+      "source": "sources/feed (new PerpUp price-evidence program: Ed25519-signed Mainnet pool observations, two-venue PythV2-layout market feed; no admin, no runtime configuration)",
+      "id": "JA24MriUTRK3EuQS6ecAETwZv5dDg5PkiNTB8fuAbrDr",
+      "elfSha256": "af94dae3e2e314bcd0d2cee5acf33e0d6c840cc6ce762aa8c31f868e2294b7d1"
+    }
+  },
+  "terms": {
+    "admission": {"minimumVenues": 2, "minimumQuoteUsdTogether": 15000, "source": "D-037; D-045: gates migration evidence and app listing, enforced by the publisher and the worker, not by a program"},
+    "fundingTargetUsdc": 500,
+    "maxStalenessTargetSeconds": 600,
+    "maxStalenessSlots": 2667,
+    "reopenDelayTargetSeconds": 600,
+    "reopenDelaySlots": 2667,
+    "slotBasis": {
+      "guarantee": "The programs count slots only: the guaranteed value is the slot count (2,667). The wall-clock time it takes is not guaranteed; it is 600 s only while the average slot lasts at least 225 ms.",
+      "derivation": "slots = ceil(targetSeconds * 1000 / fastestMeasuredSlotMs) = ceil(600000 / 225) = 2667",
+      "wallClockAtMeasuredSlotTimes": {"225ms": "600 s (10.0 min)", "242ms": "645 s (10.8 min)", "245ms": "653 s (10.9 min)", "400ms": "1,067 s (17.8 min)"},
+      "fastestMeasuredSlotMs": 225,
+      "typicalMeasuredSlotMs": 242,
+      "measuredRangeMs": [225, 245],
+      "source": "protocol/qualification/immutable-b/publication-health.test.mjs (live run: 225 to 245 ms slots) and policy.mjs (242 ms slots); one live run, not a bound on future slot times",
+      "status": "executor proposal; DEFINITION open point 1. Options and the Core finding are in docs/operations/briefs/2026-12-17-wp0-upstream-rebase.md section 5"
+    },
+    "maxFeedAgeSlots": 50,
+    "maxMoveBps": 75,
+    "fees": {
+      "curveFeeBps": 95,
+      "perpTradeFeeBps": 30,
+      "tradeFeeSplit": {
+        "lpBps": 8000,
+        "treasuryBps": 2000,
+        "treasuryOwner": "2512yELjMQ8DkbbZvBoVN9P2wbBWxj1TVfSVYs1Gyqd1",
+        "treasuryOwnerStatus": "Devnet treasury owner created by release/keys.mjs (role cf1_treasury_owner), backup first in the protected Devnet backup. Compiled into the fee splitter by build.sh; changing it changes the splitter ELF.",
+        "vaultProgram": "8ZFJLsg3EWmcgsPvfNiz9iDochN49pLmTL9648Pu6tL1",
+        "vaultProgramStatus": "Equals programs.vault.id (role cf1_vault, release/keys.mjs). Compiled into the fee splitter by build.sh; changing it changes the splitter ELF.",
+        "source": "D-046, D-047"
+      }
+    },
+    "launch": {
+      "note": "No lock bonus and no lockups (D-048). Rule values of the curve-first Launch beyond the shared terms above, read by sources/launch/gen-terms.mjs. reopenDelaySeconds is the D-045 rule (600 s of Clock.unix_timestamp, measured in the Launch); reopenDelaySlots above is not used by the Launch. Curve reserves are the SOL500 values; market, adapter, matcher and vault values are executor proposals from the SOL500 profile and the WP0 sizing run (build brief section 6, D6). Feed ages are in seconds because the market feed uses the PythV2 layout (build brief D2). vault.lockupSlots, withdrawDelaySlots and depositCap are the Vault InitVault parameters; withdrawDelaySlots must stay 0 because Claim redeems only through the instant WithdrawVault and never leaves a pending request (gen-terms.mjs refuses another value).",
+      "quoteDecimals": 6,
+      "shareDecimals": 6,
+      "virtualQuote": 9500000000,
+      "virtualShares": 2000000000000,
+      "reopenDelaySeconds": 600,
+      "freshnessUnits": "The Launch reads only unit-suffixed values: reopenDelaySeconds (Clock unix time), evidence.maxAgeSlots (evidence publish slot), adapter and matcher maxFeedAgeSeconds (PythV2 publish_time), terms.maxStalenessSlots (Core market). terms.maxFeedAgeSlots and terms.reopenDelaySlots belong to the slot-based draft and are not read by the Launch.",
+      "evidence": {"maxAgeSlots": 150, "priceAgreementBps": 100, "maxObservationAgeSeconds": 60, "maxClockSkewSeconds": 30, "maxConfBps": 500, "note": "Read by the Launch and compiled into FEED. maxConfBps bounds every observation's and every market feed's confidence relative to price; it must not exceed terms.launch.adapter.maxConfBps or terms.launch.matcher.maxConfBps, so FEED never writes a feed the adapter or matcher rejects (OracleAdapter.lean:787, OracleAmmMatcher.lean:954). maxAgeSlots bounds the Devnet slot the publisher signed; maxObservationAgeSeconds bounds the signed Mainnet observation time against Devnet Clock.unix_timestamp; maxClockSkewSeconds is how far that time may lie ahead of the Devnet clock (the 30 s the upstream adapter tolerates, OracleAdapter.lean:444)."},
+      "market": {"imBps": 3334, "mmBps": 1667, "liquidationFeeBps": 50, "exitWindowSlots": 10, "minMaintenanceMargin": 1, "fundingCfg": "0", "maxOiNotionalQuote": 44444444},
+      "adapter": {"maxFeedAgeSeconds": 60, "maxConfBps": 500, "fundingBpsPerStep": 0},
+      "matcher": {"baseSpreadBps": 15, "reduceSpreadBps": 3, "maxSkewBps": 18, "impactBps": 10, "confMultBps": 20000, "maxUtilBps": 15000, "maxFeedAgeSeconds": 60, "maxConfBps": 500, "maxInventoryNotionalQuote": 33333333, "maxFillNotionalQuote": 5555555, "paused": 0, "corrGroup": 0, "crossBetaBps": 0, "toxicFlowMaxBps": 0, "basisSurchargeBps": 0, "quadImpactBps": 0, "volMultBps": 0, "ewmaDecaySlots": 0},
+      "vault": {"lockupSlots": 0, "withdrawDelaySlots": 0, "depositCap": 0, "minDepositQuote": 1000000}
+    },
+    "feed": {
+      "note": "Compiled into the FEED program by sources/feed/feed-constants.mjs; changing any value changes the FEED ELF. FEED has no admin and no runtime configuration. Freshness and agreement terms are shared with the Launch under terms.launch.evidence.",
+      "publishers": ["EzmWYnb5S2WXM1m8LrSBTG6ByVm6zJd3tLUxYwDedcmA"],
+      "publishersStatus": "Devnet publisher key created by release/keys.mjs (role cf1_feed_publisher), backup first in the protected Devnet backup; used only by the publisher service. Compiled into FEED; rotation is a new FEED build under a new program ID.",
+      "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+      "genesisHashSource": "Devnet genesis hash, read with getGenesisHash from api.devnet.solana.com on 2026-12-17. Bound into every signed observation so a signature for another cluster is refused.",
+      "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "quoteDecimals": 6,
+      "quoteSource": "Mainnet USDC (classic SPL Token mint, 6 decimals; getAccountInfo on api.mainnet-beta.solana.com on 2026-12-17). Every observation prices the curve's Mainnet mint in this token, quote per whole base token, E6.",
+      "venues": [
+        {"id": 1, "name": "Orca Whirlpools", "dexProgram": "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc"},
+        {"id": 2, "name": "Raydium CLMM", "dexProgram": "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK"},
+        {"id": 3, "name": "Meteora DLMM", "dexProgram": "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo"}
+      ],
+      "venuesSource": "executor proposal; each dexProgram checked as an executable Mainnet program (getAccountInfo, api.mainnet-beta.solana.com, 2026-12-17)"
+    }
+  },
+  "deployment": {
+    "cluster": "devnet"
+  }
+}

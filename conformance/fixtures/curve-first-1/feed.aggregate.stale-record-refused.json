@@ -1,0 +1,138 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "feed.aggregate.stale-record-refused",
+  "description": "Aggregate with a record whose observation has expired is refused as stale (1010).",
+  "kind": "recorded",
+  "rule": "SPEC 6 Aggregate: two fresh records",
+  "tags": [
+    "feed",
+    "aggregate",
+    "refusal"
+  ],
+  "source": {
+    "ordinal": 1,
+    "scenario": "feed_aggregate_inputs_expire_independently"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "1001",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000019"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": [
+      {
+        "address": "11111111111111111111111111111111",
+        "name": "system"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "role": "feed",
+      "address": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "referenceSha256": "7ae811462832c4f10fe0b7c941626ee760c66811462b8c01596d3f6044218a2b"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "5ZfgyMcnNiaWbQBwfGB2PxEU2ZpAX6ZHZtkScjLjbHdF",
+      "lamports": "9996408680",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    },
+    {
+      "address": "5wTTBX6HWQbKx6VL7rXyqCMBufUoaZfyBXgjmPAHjUpR",
+      "lamports": "1788160",
+      "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "executable": false,
+      "data": "UFVFVklEMDI7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7OwIAAAAAAAAApdXKngTPXbWQtxS6L+MssVkTP8HBkrciV/0H05ywQB4WNmXp3KgBe3hguiVijIHsP6QNaOXAVn+9vx6BOS5OzQDh9QUAAAAAoIYBAAAAAAAKo+ERAAAAAP5352gAAAAA6AMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb9AAAAAAA="
+    },
+    {
+      "address": "7Kyjjqv7G1AotHFYcbh7gMVsRfy6r4qc4HcwjYQPmDZD",
+      "lamports": "1788160",
+      "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "executable": false,
+      "data": "UFVFVklEMDI7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7OwEAAAAAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eal9KlseJFzC6P3zDRFOJ5/mMgQJI/zuTz6Z3iCXuAYd9QDh9QUAAAAAoIYBAAAAAAAAo+ERAAAAANZ352gAAAAA6AMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb+AAAAAAA="
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "5ZfgyMcnNiaWbQBwfGB2PxEU2ZpAX6ZHZtkScjLjbHdF",
+    "signers": [
+      "5ZfgyMcnNiaWbQBwfGB2PxEU2ZpAX6ZHZtkScjLjbHdF"
+    ],
+    "instructions": [
+      {
+        "programId": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+        "accounts": [
+          {
+            "pubkey": "5ZfgyMcnNiaWbQBwfGB2PxEU2ZpAX6ZHZtkScjLjbHdF",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "EJd3ru5k1D65GQz6v8DsQGYptP5MRRbEwGmr6g6hnBgT",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "7Kyjjqv7G1AotHFYcbh7gMVsRfy6r4qc4HcwjYQPmDZD",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "5wTTBX6HWQbKx6VL7rXyqCMBufUoaZfyBXgjmPAHjUpR",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "SysvarRent111111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "data": "AQ=="
+      }
+    ]
+  },
+  "expect": {
+    "status": "failure",
+    "error": {
+      "scope": "instruction",
+      "instructionIndex": 0,
+      "type": "Custom",
+      "code": 1010
+    },
+    "accounts": [
+      {
+        "address": "5ZfgyMcnNiaWbQBwfGB2PxEU2ZpAX6ZHZtkScjLjbHdF",
+        "exists": true,
+        "lamports": "9996403680",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      }
+    ],
+    "unchanged": [
+      "5wTTBX6HWQbKx6VL7rXyqCMBufUoaZfyBXgjmPAHjUpR",
+      "7Kyjjqv7G1AotHFYcbh7gMVsRfy6r4qc4HcwjYQPmDZD",
+      "EJd3ru5k1D65GQz6v8DsQGYptP5MRRbEwGmr6g6hnBgT"
+    ]
+  }
+}

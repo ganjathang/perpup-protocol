@@ -1,0 +1,321 @@
+{
+  "schemaVersion": 1,
+  "generation": "g0001",
+  "encoding": "All integers little-endian. Signed integers two's complement. A pubkey is 32 raw bytes.",
+  "accounts": [
+    {
+      "id": "curve",
+      "program": "launch",
+      "owner": "LAUNCH_PROGRAM",
+      "pda": "curve",
+      "size": 408,
+      "fields": [
+        {"name": "magic", "offset": 0, "size": 8, "type": "u64", "desc": "0x3345565255435550, the ASCII bytes \"PUCURVE3\"."},
+        {"name": "phase", "offset": 8, "size": 1, "type": "u8", "desc": "0 Open, 1 Frozen, 2 Graduated."},
+        {"name": "bump", "offset": 9, "size": 1, "type": "u8", "desc": "Bump of the curve PDA."},
+        {"name": "reopened", "offset": 10, "size": 1, "type": "u8", "desc": "1 after Reopen; reset to 0 by ResetEmptyCurve."},
+        {"name": "tier", "offset": 11, "size": 1, "type": "u8", "desc": "Tier id chosen at Open, Relaunch or ResetEmptyCurve."},
+        {"name": "epoch", "offset": 12, "size": 2, "type": "u16", "desc": "Curve epoch of this mint, 0 for the first curve."},
+        {"name": "lotExp", "offset": 14, "size": 1, "type": "i8", "desc": "Lot exponent of the market feed, written at Graduate; 0 before."},
+        {"name": "rewardBump", "offset": 15, "size": 1, "type": "u8", "desc": "Bump of the reward authority PDA, written at Graduate; 0 before."},
+        {"name": "mint", "offset": 16, "size": 32, "type": "pubkey", "desc": "The Mainnet token mint the curve is about."},
+        {"name": "shareMint", "offset": 48, "size": 32, "type": "pubkey", "desc": "LP share mint (PDA shareMint)."},
+        {"name": "escrow", "offset": 80, "size": 32, "type": "pubkey", "desc": "Quote escrow holding the reserve (PDA escrow)."},
+        {"name": "feeEscrow", "offset": 112, "size": 32, "type": "pubkey", "desc": "Quote escrow holding curve fees and, after graduation, the treasury's part of settled trading fees (PDA feeEscrow)."},
+        {"name": "target", "offset": 144, "size": 8, "type": "u64", "desc": "Target of the tier in quote atoms."},
+        {"name": "virtualQuote", "offset": 152, "size": 8, "type": "u64", "desc": "Virtual quote reserve. Before graduation it is 19 x target + reserve. Graduate leaves it unchanged (20 x target); it has no meaning afterwards."},
+        {"name": "virtualShares", "offset": 160, "size": 8, "type": "u64", "desc": "Virtual share reserve. Graduate leaves it unchanged; it has no meaning afterwards."},
+        {"name": "reserve", "offset": 168, "size": 8, "type": "u64", "desc": "Quote atoms the curve holds for its share holders; 0 after Graduate moved it."},
+        {"name": "frozenAt", "offset": 176, "size": 8, "type": "i64", "desc": "Clock.unix_timestamp of the freeze; 0 when not frozen."},
+        {"name": "graduatedAt", "offset": 184, "size": 8, "type": "i64", "desc": "Clock.unix_timestamp of Graduate; 0 before."},
+        {"name": "market", "offset": 192, "size": 32, "type": "pubkey", "desc": "Core market (PDA market), written at Graduate."},
+        {"name": "portfolio", "offset": 224, "size": 32, "type": "pubkey", "desc": "Core portfolio that holds the pool (PDA portfolio); its stored owner is this curve. Written at Graduate."},
+        {"name": "matcherCtx", "offset": 256, "size": 32, "type": "pubkey", "desc": "Matcher context (PDA matcherCtx), written at Graduate."},
+        {"name": "releaseEscrow", "offset": 288, "size": 32, "type": "pubkey", "desc": "Quote token account holding the quote of settled lock epochs that their lots have not collected (PDA releaseEscrow), written at Graduate."},
+        {"name": "marketFeed", "offset": 320, "size": 32, "type": "pubkey", "desc": "FEED market feed the market was created on, written at Graduate."},
+        {"name": "marketId", "offset": 352, "size": 8, "type": "u64", "desc": "Core market id, written at Graduate."},
+        {"name": "migrationPrice", "offset": 360, "size": 8, "type": "u64", "desc": "Market feed price at Graduate (the market's initial mark)."},
+        {"name": "migrationDepth", "offset": 368, "size": 8, "type": "u64", "desc": "Sum of the two signed pool depths at Graduate, quote atoms."},
+        {"name": "bufferSeed", "offset": 376, "size": 8, "type": "u64", "desc": "Quote atoms deposited into the market's bad-debt buffer at Graduate."},
+        {"name": "feeCarry", "offset": 384, "size": 8, "type": "u64", "desc": "Remainder of the fee split carried between settlements: below 10,000, in units of 1/10,000 quote atom (SPEC 9.2)."},
+        {"name": "lockedShares", "offset": 392, "size": 8, "type": "u64", "desc": "Pool shares of all lock lots of the current lock epoch together (L). They count in the pool's share total and cover its reserve."},
+        {"name": "lockEpoch", "offset": 400, "size": 8, "type": "u64", "desc": "Number of the current lock epoch; SettleLocked raises it by one. The largest 64-bit value is never used for a lock."}
+      ]
+    },
+    {
+      "id": "lockLot",
+      "program": "launch",
+      "owner": "LAUNCH_PROGRAM",
+      "pda": "lockLot",
+      "size": 104,
+      "fields": [
+        {"name": "magic", "offset": 0, "size": 8, "type": "u64", "desc": "0x313030544f4c5550, the ASCII bytes \"PULOT001\"."},
+        {"name": "bump", "offset": 8, "size": 1, "type": "u8", "desc": "Bump of the lot PDA."},
+        {"name": "collected", "offset": 9, "size": 1, "type": "u8", "desc": "0 until CollectLocked paid the lot; 1 afterwards."},
+        {"name": "reserved", "offset": 10, "size": 2, "type": "bytes[2]", "desc": "Zero."},
+        {"name": "lot", "offset": 12, "size": 4, "type": "u32", "desc": "The number the holder chose."},
+        {"name": "epoch", "offset": 16, "size": 8, "type": "u64", "desc": "Lock epoch of the lot."},
+        {"name": "curve", "offset": 24, "size": 32, "type": "pubkey", "desc": "The curve."},
+        {"name": "holder", "offset": 56, "size": 32, "type": "pubkey", "desc": "The signer of the Redeem that created the lot; only this key collects."},
+        {"name": "start", "offset": 88, "size": 8, "type": "u64", "desc": "Locked shares of the epoch before this lot: the lot is the interval [start, start + shares) of the epoch."},
+        {"name": "shares", "offset": 96, "size": 8, "type": "u64", "desc": "Pool shares locked by the redemption, one for one."}
+      ]
+    },
+    {
+      "id": "lockEpochEnd",
+      "program": "launch",
+      "owner": "LAUNCH_PROGRAM",
+      "pda": "lockEpochEnd",
+      "size": 32,
+      "fields": [
+        {"name": "magic", "offset": 0, "size": 8, "type": "u64", "desc": "0x3130444e454c5550, the ASCII bytes \"PULEND01\"."},
+        {"name": "epoch", "offset": 8, "size": 8, "type": "u64", "desc": "The lock epoch that was settled."},
+        {"name": "shares", "offset": 16, "size": 8, "type": "u64", "desc": "Locked shares of the epoch at settlement (U): the lots of the epoch are disjoint intervals that together are [0, U)."},
+        {"name": "quote", "offset": 24, "size": 8, "type": "u64", "desc": "Quote atoms withdrawn for the epoch at settlement (P)."}
+      ]
+    },
+    {
+      "id": "mintState",
+      "program": "launch",
+      "owner": "LAUNCH_PROGRAM",
+      "pda": "mintState",
+      "size": 64,
+      "fields": [
+        {"name": "magic", "offset": 0, "size": 8, "type": "u64", "desc": "0x3130544e494d5550, the ASCII bytes \"PUMINT01\"."},
+        {"name": "bump", "offset": 8, "size": 1, "type": "u8", "desc": "Bump of the mint state PDA."},
+        {"name": "reserved0", "offset": 9, "size": 1, "type": "bytes[1]", "desc": "Zero."},
+        {"name": "currentEpoch", "offset": 10, "size": 2, "type": "u16", "desc": "Epoch of the newest curve of this mint."},
+        {"name": "reserved1", "offset": 12, "size": 4, "type": "bytes[4]", "desc": "Zero."},
+        {"name": "mint", "offset": 16, "size": 32, "type": "pubkey", "desc": "The Mainnet token mint."},
+        {"name": "reserved3", "offset": 48, "size": 8, "type": "bytes[8]", "desc": "Zero."},
+        {"name": "reserved2", "offset": 56, "size": 8, "type": "bytes[8]", "desc": "Zero."}
+      ]
+    },
+    {
+      "id": "record",
+      "program": "feed",
+      "owner": "FEED_PROGRAM",
+      "pda": "record",
+      "size": 192,
+      "fields": [
+        {"name": "magic", "offset": 0, "size": 8, "type": "u64", "desc": "0x3330444956455550, the ASCII bytes \"PUEVID03\"."},
+        {"name": "mint", "offset": 8, "size": 32, "type": "pubkey", "desc": "Base mint. Fixed at creation."},
+        {"name": "pool", "offset": 40, "size": 32, "type": "pubkey", "desc": "Observed Mainnet pool. Fixed at creation (it is a seed of the address)."},
+        {"name": "peerPool", "offset": 72, "size": 32, "type": "pubkey", "desc": "Pool of the other observation of the same round."},
+        {"name": "venue", "offset": 104, "size": 2, "type": "u16", "desc": "Venue id. Fixed at creation."},
+        {"name": "peerVenue", "offset": 106, "size": 2, "type": "u16", "desc": "Venue id of the other observation of the same round."},
+        {"name": "baseDecimals", "offset": 108, "size": 1, "type": "u8", "desc": "Decimals of the base mint. Fixed at creation."},
+        {"name": "quoteDecimals", "offset": 109, "size": 1, "type": "u8", "desc": "6."},
+        {"name": "lotExp", "offset": 110, "size": 1, "type": "i8", "desc": "Lot exponent of the stored observation."},
+        {"name": "bump", "offset": 111, "size": 1, "type": "u8", "desc": "Bump of the record PDA."},
+        {"name": "price", "offset": 112, "size": 8, "type": "u64", "desc": "Quote E6 per lot."},
+        {"name": "conf", "offset": 120, "size": 8, "type": "u64", "desc": "Confidence, quote E6 per lot."},
+        {"name": "depth", "offset": 128, "size": 8, "type": "u64", "desc": "Signed quote depth of the pool, quote atoms."},
+        {"name": "obsSlot", "offset": 136, "size": 8, "type": "u64", "desc": "Mainnet slot of the observation."},
+        {"name": "obsTime", "offset": 144, "size": 8, "type": "i64", "desc": "Mainnet unix time of the observation."},
+        {"name": "signedSlot", "offset": 152, "size": 8, "type": "u64", "desc": "Cluster slot the publisher read when signing."},
+        {"name": "signerMask", "offset": 160, "size": 1, "type": "u8", "desc": "Bit i set when signer i signed the stored observation. Always 1 in Generation 1."},
+        {"name": "reserved0", "offset": 161, "size": 7, "type": "bytes[7]", "desc": "Zero."},
+        {"name": "reserved1", "offset": 168, "size": 24, "type": "bytes[24]", "desc": "Zero. Reserved for further signers."}
+      ]
+    },
+    {
+      "id": "marketFeed",
+      "program": "feed",
+      "owner": "FEED_PROGRAM",
+      "pda": "marketFeed",
+      "size": 240,
+      "fields": [
+        {"name": "discriminator", "offset": 0, "size": 8, "type": "u64", "desc": "0xCDF47E9D6323F122, the Pyth PriceUpdateV2 account discriminator."},
+        {"name": "writeAuthority", "offset": 8, "size": 32, "type": "pubkey", "desc": "The FEED program id."},
+        {"name": "verificationLevel", "offset": 40, "size": 1, "type": "u8", "desc": "1 (Full)."},
+        {"name": "feedId", "offset": 41, "size": 32, "type": "pubkey", "desc": "The base mint."},
+        {"name": "price", "offset": 73, "size": 8, "type": "i64", "desc": "Mean of the two venue prices, rounded down; quote E6 per lot."},
+        {"name": "conf", "offset": 81, "size": 8, "type": "u64", "desc": "Larger venue confidence plus the upper half of the spread."},
+        {"name": "exponent", "offset": 89, "size": 4, "type": "i32", "desc": "-6."},
+        {"name": "publishTime", "offset": 93, "size": 8, "type": "i64", "desc": "Mainnet unix time of the aggregated round."},
+        {"name": "prevPublishTime", "offset": 101, "size": 8, "type": "i64", "desc": "publishTime before this write."},
+        {"name": "emaPrice", "offset": 109, "size": 8, "type": "i64", "desc": "Equal to price."},
+        {"name": "emaConf", "offset": 117, "size": 8, "type": "u64", "desc": "Equal to conf."},
+        {"name": "postedSlot", "offset": 125, "size": 8, "type": "u64", "desc": "Cluster slot of the write."},
+        {"name": "reserved0", "offset": 133, "size": 3, "type": "bytes[3]", "desc": "Zero. End of the PriceUpdateV2 part (133 bytes) and alignment."},
+        {"name": "recordA", "offset": 136, "size": 32, "type": "pubkey", "desc": "First aggregated record."},
+        {"name": "recordB", "offset": 168, "size": 32, "type": "pubkey", "desc": "Second aggregated record."},
+        {"name": "obsSlot", "offset": 200, "size": 8, "type": "u64", "desc": "Mainnet slot of the aggregated round."},
+        {"name": "signedSlot", "offset": 208, "size": 8, "type": "u64", "desc": "The smaller of the two signed cluster slots."},
+        {"name": "depthA", "offset": 216, "size": 8, "type": "u64", "desc": "Signed depth of record A, quote atoms."},
+        {"name": "depthB", "offset": 224, "size": 8, "type": "u64", "desc": "Signed depth of record B, quote atoms."},
+        {"name": "lotExp", "offset": 232, "size": 1, "type": "i8", "desc": "Lot exponent; a seed of the address, fixed for the feed's life."},
+        {"name": "bump", "offset": 233, "size": 1, "type": "u8", "desc": "Bump of the market feed PDA."},
+        {"name": "venueA", "offset": 234, "size": 2, "type": "u16", "desc": "Venue id of record A."},
+        {"name": "venueB", "offset": 236, "size": 2, "type": "u16", "desc": "Venue id of record B."},
+        {"name": "reserved1", "offset": 238, "size": 2, "type": "bytes[2]", "desc": "Zero."}
+      ],
+      "note": "Bytes 0 to 132 are the Pyth PriceUpdateV2 layout the upstream Oracle Adapter and Matcher parse (Percolator/OracleAdapter.lean:105-114 @7bc56732); they accept any account of at least 133 bytes (Percolator/OracleAdapter.lean:430 @7bc56732)."
+    }
+  ],
+  "messages": [
+    {
+      "id": "observation",
+      "program": "feed",
+      "size": 256,
+      "signedBy": "PUBLISHER_0 (Ed25519)",
+      "fields": [
+        {"name": "domain", "offset": 0, "size": 16, "type": "bytes[16]", "desc": "ASCII \"PERPUP_FEED_OBS2\"."},
+        {"name": "genesis", "offset": 16, "size": 32, "type": "bytes[32]", "desc": "Genesis hash of the cluster FEED runs on (GENESIS_HASH)."},
+        {"name": "program", "offset": 48, "size": 32, "type": "pubkey", "desc": "The FEED program id."},
+        {"name": "mint", "offset": 80, "size": 32, "type": "pubkey", "desc": "Base: the Mainnet token mint."},
+        {"name": "pool", "offset": 112, "size": 32, "type": "pubkey", "desc": "Mainnet pool observed."},
+        {"name": "peerPool", "offset": 144, "size": 32, "type": "pubkey", "desc": "Pool of the other observation the publisher formed this round with."},
+        {"name": "venue", "offset": 176, "size": 2, "type": "u16", "desc": "Registered venue id of pool. Signing it states that the pool is owned by that venue's DEX program (terms.json venues)."},
+        {"name": "peerVenue", "offset": 178, "size": 2, "type": "u16", "desc": "Registered venue id of peerPool; differs from venue."},
+        {"name": "baseDecimals", "offset": 180, "size": 1, "type": "u8", "desc": "Decimals of the base mint."},
+        {"name": "quoteDecimals", "offset": 181, "size": 1, "type": "u8", "desc": "Must be 6."},
+        {"name": "lotExp", "offset": 182, "size": 1, "type": "i8", "desc": "Lot exponent: price is per 10^lotExp whole base tokens. LOT_EXP_MIN to LOT_EXP_MAX."},
+        {"name": "signer", "offset": 183, "size": 1, "type": "u8", "desc": "Index of the signing key in the compiled signer set. Must be 0 in Generation 1."},
+        {"name": "price", "offset": 184, "size": 8, "type": "u64", "desc": "Quote (Mainnet USDC) E6 per lot."},
+        {"name": "conf", "offset": 192, "size": 8, "type": "u64", "desc": "Confidence, quote E6 per lot."},
+        {"name": "depth", "offset": 200, "size": 8, "type": "u64", "desc": "Quote depth of the pool at obsSlot, quote atoms."},
+        {"name": "obsSlot", "offset": 208, "size": 8, "type": "u64", "desc": "Mainnet slot of the observation."},
+        {"name": "obsTime", "offset": 216, "size": 8, "type": "i64", "desc": "Mainnet unix time of the observation."},
+        {"name": "signedSlot", "offset": 224, "size": 8, "type": "u64", "desc": "Slot of the cluster FEED runs on, read by the publisher when signing."},
+        {"name": "reserved", "offset": 232, "size": 24, "type": "bytes[24]", "desc": "Must be zero. Reserved for a signer-set version, a quorum bitmap and a time-weighted reference price."}
+      ]
+    }
+  ],
+  "tokenAccounts": [
+    {"id": "shareMint", "kind": "SPL mint", "size": 82, "pda": "shareMint", "init": "InitializeMint2: decimals 6, mint authority = curve, no freeze authority."},
+    {"id": "releaseEscrow", "kind": "SPL token account", "size": 165, "pda": "releaseEscrow", "init": "InitializeAccount3 at Graduate: mint QUOTE_MINT, token owner = curve. Never closed."},
+    {"id": "escrow", "kind": "SPL token account", "size": 165, "pda": "escrow", "init": "InitializeAccount3: mint QUOTE_MINT, token owner = curve."},
+    {"id": "feeEscrow", "kind": "SPL token account", "size": 165, "pda": "feeEscrow", "init": "InitializeAccount3: mint QUOTE_MINT, token owner = curve."}
+  ],
+  "upstreamAccounts": [
+    {"id": "market", "program": "core", "size": 464, "pda": "market", "source": "Percolator/Layout.lean:132-176 @7bc56732"},
+    {"id": "portfolio", "program": "core", "size": 976, "pda": "portfolio", "source": "Percolator/Layout.lean:179-205, 303-306 @7bc56732"},
+    {"id": "adapterState", "program": "adapter", "size": 312, "pda": "adapterState", "source": "Percolator/OracleAdapter.lean:70-94 @7bc56732"},
+    {"id": "matcherCtx", "program": "matcher", "size": 1856, "pda": "matcherCtx", "source": "Percolator/OracleAmmMatcher.lean:80-117 @7bc56732"}
+  ],
+  "foreignViews": [
+    {
+      "id": "dex",
+      "size": 136,
+      "source": "Percolator/Layout.lean:50, 112-127 @7bc56732",
+      "readBy": ["launch"],
+      "fields": [
+        {"name": "magic", "offset": 0, "size": 4, "type": "u32", "desc": "0x58454450 (\"PDEX\")."},
+        {"name": "decimals", "offset": 6, "size": 1, "type": "u8", "desc": "Decimals of the collateral mint."},
+        {"name": "quoteMint", "offset": 8, "size": 32, "type": "pubkey", "desc": "Collateral mint, written by InitDex."},
+        {"name": "vaultPda", "offset": 40, "size": 32, "type": "pubkey", "desc": "The DEX quote token account, written by InitDex."}
+      ]
+    },
+    {
+      "id": "market",
+      "size": 464,
+      "source": "Percolator/Layout.lean:132-176 @7bc56732",
+      "readBy": ["launch"],
+      "fields": [
+        {"name": "magic", "offset": 0, "size": 4, "type": "u32", "desc": "0x50544B4D (\"MKTP\") for a live market."},
+        {"name": "status", "offset": 4, "size": 1, "type": "u8", "desc": "0 Active, 1 WindDown, 2 Resolved."},
+        {"name": "marketId", "offset": 8, "size": 8, "type": "u64", "desc": ""},
+        {"name": "dex", "offset": 16, "size": 32, "type": "pubkey", "desc": ""},
+        {"name": "markPrice", "offset": 80, "size": 8, "type": "u64", "desc": ""},
+        {"name": "lastOracleSlot", "offset": 88, "size": 8, "type": "u64", "desc": ""},
+        {"name": "imBps", "offset": 128, "size": 8, "type": "u64", "desc": ""},
+        {"name": "mmBps", "offset": 136, "size": 8, "type": "u64", "desc": ""},
+        {"name": "oiLong", "offset": 208, "size": 8, "type": "u64", "desc": ""},
+        {"name": "oiShort", "offset": 216, "size": 8, "type": "u64", "desc": ""},
+        {"name": "rawBasisLong", "offset": 224, "size": 8, "type": "u64", "desc": ""},
+        {"name": "rawBasisShort", "offset": 232, "size": 8, "type": "u64", "desc": ""},
+        {"name": "kLong", "offset": 256, "size": 8, "type": "u64", "desc": ""},
+        {"name": "kShort", "offset": 264, "size": 8, "type": "u64", "desc": ""},
+        {"name": "minMm", "offset": 296, "size": 8, "type": "u64", "desc": ""},
+        {"name": "rewardAccrued", "offset": 304, "size": 8, "type": "u64", "desc": ""},
+        {"name": "rewardRecipient", "offset": 312, "size": 32, "type": "pubkey", "desc": ""},
+        {"name": "buffer", "offset": 400, "size": 8, "type": "u64", "desc": ""}
+      ]
+    },
+    {
+      "id": "portfolioHeader",
+      "size": 144,
+      "source": "Percolator/Layout.lean:179-189 @7bc56732",
+      "readBy": ["launch"],
+      "fields": [
+        {"name": "magic", "offset": 0, "size": 4, "type": "u32", "desc": "0x4F4C4650 (\"PFLO\")."},
+        {"name": "totalLockedMm", "offset": 16, "size": 8, "type": "u64", "desc": ""},
+        {"name": "dex", "offset": 24, "size": 32, "type": "pubkey", "desc": ""},
+        {"name": "owner", "offset": 56, "size": 32, "type": "pubkey", "desc": "The signer Core requires for withdrawals and the matcher binding. The curve, for a pool portfolio."},
+        {"name": "capital", "offset": 88, "size": 8, "type": "u64", "desc": "Free capital."},
+        {"name": "totalIm", "offset": 104, "size": 8, "type": "u64", "desc": ""},
+        {"name": "matcherCtx", "offset": 112, "size": 32, "type": "pubkey", "desc": ""}
+      ]
+    },
+    {
+      "id": "portfolioLeg",
+      "size": 104,
+      "source": "Percolator/Layout.lean:192-205 @7bc56732",
+      "readBy": ["launch"],
+      "note": "Leg slot i (0 to 7) starts at byte 144 + 104 x i of the portfolio account.",
+      "fields": [
+        {"name": "active", "offset": 0, "size": 1, "type": "u8", "desc": ""},
+        {"name": "side", "offset": 1, "size": 1, "type": "u8", "desc": "0 flat, 1 long, 2 short."},
+        {"name": "bankruptMark", "offset": 2, "size": 1, "type": "u8", "desc": ""},
+        {"name": "postOracle", "offset": 3, "size": 1, "type": "u8", "desc": ""},
+        {"name": "marketId", "offset": 8, "size": 8, "type": "u64", "desc": ""},
+        {"name": "market", "offset": 16, "size": 32, "type": "pubkey", "desc": ""},
+        {"name": "rawBasis", "offset": 48, "size": 8, "type": "u64", "desc": ""},
+        {"name": "entryK", "offset": 56, "size": 8, "type": "u64", "desc": ""},
+        {"name": "posPnl", "offset": 64, "size": 8, "type": "u64", "desc": "Pending positive PnL that is not capital."},
+        {"name": "cachedMm", "offset": 72, "size": 8, "type": "u64", "desc": ""},
+        {"name": "cachedIm", "offset": 80, "size": 8, "type": "u64", "desc": ""},
+        {"name": "lastRefreshSlot", "offset": 88, "size": 8, "type": "u64", "desc": ""},
+        {"name": "lockedMm", "offset": 96, "size": 8, "type": "u64", "desc": ""}
+      ]
+    },
+    {
+      "id": "splToken",
+      "size": 165,
+      "source": "SPL Token account layout",
+      "readBy": ["launch"],
+      "fields": [
+        {"name": "mint", "offset": 0, "size": 32, "type": "pubkey", "desc": ""},
+        {"name": "owner", "offset": 32, "size": 32, "type": "pubkey", "desc": "Token owner."},
+        {"name": "amount", "offset": 64, "size": 8, "type": "u64", "desc": ""},
+        {"name": "delegateTag", "offset": 72, "size": 4, "type": "u32", "desc": "COption tag; 0 = no delegate."},
+        {"name": "state", "offset": 108, "size": 1, "type": "u8", "desc": "1 = initialized, 2 = frozen."},
+        {"name": "closeAuthorityTag", "offset": 129, "size": 4, "type": "u32", "desc": "COption tag; 0 = no close authority."}
+      ]
+    },
+    {
+      "id": "splMint",
+      "size": 82,
+      "source": "SPL Token mint layout",
+      "readBy": ["launch"],
+      "fields": [
+        {"name": "supply", "offset": 36, "size": 8, "type": "u64", "desc": ""},
+        {"name": "decimals", "offset": 44, "size": 1, "type": "u8", "desc": ""},
+        {"name": "isInitialized", "offset": 45, "size": 1, "type": "u8", "desc": ""}
+      ]
+    },
+    {
+      "id": "marketFeedInLaunch",
+      "size": 240,
+      "mirrors": "marketFeed",
+      "source": "accounts.marketFeed",
+      "readBy": ["launch"],
+      "fields": [
+        {"name": "discriminator", "offset": 0, "size": 8, "type": "u64", "desc": ""},
+        {"name": "verificationLevel", "offset": 40, "size": 1, "type": "u8", "desc": ""},
+        {"name": "feedId", "offset": 41, "size": 32, "type": "pubkey", "desc": ""},
+        {"name": "price", "offset": 73, "size": 8, "type": "i64", "desc": ""},
+        {"name": "conf", "offset": 81, "size": 8, "type": "u64", "desc": ""},
+        {"name": "exponent", "offset": 89, "size": 4, "type": "i32", "desc": ""},
+        {"name": "publishTime", "offset": 93, "size": 8, "type": "i64", "desc": ""},
+        {"name": "postedSlot", "offset": 125, "size": 8, "type": "u64", "desc": ""},
+        {"name": "signedSlot", "offset": 208, "size": 8, "type": "u64", "desc": ""},
+        {"name": "depthA", "offset": 216, "size": 8, "type": "u64", "desc": ""},
+        {"name": "depthB", "offset": 224, "size": 8, "type": "u64", "desc": ""},
+        {"name": "lotExp", "offset": 232, "size": 1, "type": "i8", "desc": ""}
+      ]
+    }
+  ]
+}

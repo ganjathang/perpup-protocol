@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The PerpUp Authors
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://perpup.fun/.well-known/security.txt
+    about: Write to security@perpup.fun; do not open a public issue.

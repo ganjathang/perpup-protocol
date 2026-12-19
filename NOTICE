@@ -1,0 +1,65 @@
+PerpUp protocol
+Copyright 2026 The PerpUp Authors
+
+"The PerpUp Authors" means ganjathang, who founded and maintains PerpUp, and the
+people and organisations who have contributed to this repository. The file
+AUTHORS lists them; the git history records every contribution.
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party works
+-----------------
+
+The build (protocol/generations/curve-first-1/build.sh) fetches its dependencies
+at the exact commits pinned by protocol/upstream-pins.json and by Percolator
+Lean's lake-manifest.json,
+verifies each checkout, and compiles from them. Each pinned checkout's LICENSE
+file is the Apache License 2.0; none contains a NOTICE file.
+
+  Percolator Lean   https://github.com/aeyakovenko/percolator-lean
+                    f8be70ef709181b0b70277810abb4c8492057e35   Apache-2.0
+  lean-svm          https://github.com/aeyakovenko/lean-svm
+                    3a065765105f62de10a5e573ae94706f78873771   Apache-2.0
+  batteries         https://github.com/leanprover-community/batteries
+                    b4b25a3886a16daacaf6615c2eea7170a6e8f458   Apache-2.0
+  iris-lean         https://github.com/leanprover-community/iris-lean
+                    40e6418437a794dcd0429bfbe4d6b60fdafb2ecd   Apache-2.0
+  Qq (quote4)       https://github.com/leanprover-community/quote4
+                    ff055a2fcc835935e0ae607339b455a5f5896b4b   Apache-2.0
+  Lean 4            https://github.com/leanprover/lean4, release v4.36.0
+                    (toolchain, downloaded by build.sh with a pinned SHA-256)
+
+The four programs Core (Percolator.Core.Dispatch), Vault
+(Percolator.PercolatorVault), Matcher (Percolator.OracleAmmMatcher) and Oracle
+Adapter (Percolator.OracleAdapter) of PerpUp v0.2-Alpha are built from Percolator
+Lean UNMODIFIED; each executable equals the digest in upstream's own certified
+index (Percolator/Verify/TypedCertifiedIndex.lean). The three PerpUp programs
+(Launch, FEED, fee splitter) are compiled with the lean-svm compiler of the pin
+and use its library.
+
+Adapted and derived files:
+
+  conformance/fixtures/upstream-core/core.refresh-leg.*.json
+      The instruction and pre- and post-state literals are copied from
+      src/RefreshFx.antt in percolator-rattle and converted to JSON. The
+      pinned source and its generator carry no separate copyright notice.
+      https://github.com/aeyakovenko/percolator-rattle
+      95b49c32c24f08f61b9e608306d5fb8aea4ff7b1   Apache-2.0
+  conformance/antt/ and conformance/UPSTREAM-FIXTURES.md
+      The Reopen modules use the account model from svm-antt. The fixture
+      documentation describes its serialized input format.
+      https://github.com/aeyakovenko/svm-antt
+      c2e6cc17554550dbc2bcf3d65459b849867623d9   Apache-2.0
+  protocol/generations/curve-first-1/sources/launch/Launch.lean
+      The constant-product buy and sell formulas are adapted from lean-svm's
+      Examples/BondingCurve.lean (Apache-2.0), by way of an earlier PerpUp
+      Launch program; the file states this in its header.
+  protocol/generations/curve-first-1/sources/feed/runner/Cargo.lock
+      The Cargo.lock of Percolator Lean's svm-runner at the pin, extended with
+      agave-precompiles 4.3.2 and its dependencies.
+  The LiteSVM tests (*_tests.rs) and rehearsal/sizing/migration_sizing.rs are
+      compiled inside a copy of Percolator Lean's svm-runner test harness at
+      build time and follow its helper conventions.
+
+"PerpUp" and the PerpUp logo are not licensed under the Apache License; see
+section 6 of the licence.

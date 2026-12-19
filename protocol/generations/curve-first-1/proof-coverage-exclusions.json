@@ -1,0 +1,9 @@
+{
+  "note": "LeanSVM modules build.sh --verify-upstream may leave unchecked, each with its reason. proof-coverage.mjs fails on any other unchecked LeanSVM module and on an entry that names no module or one the build covers. Percolator.Verify modules cannot be excluded. A generation proof file may be excluded only by name under generationProofFiles, with its reason; it is then reported as not checked in every receipt.",
+  "leanSvm": {
+    "LeanSVM.Compiler.LowerTraceRegression": "Fails to build at lean-svm 3a065765: kernel application type mismatch at LeanSVM/Compiler/LowerTraceRegression.lean:1213 in sharedJoin_fewer_attempts, which states that the non-shared join search takes exactly 2 attempts (Except.ok 2); the kernel does not reduce it to that value. The module and LowerTrace.lean are unchanged up to lean-svm head 336147f2 (17 December 2026). lean-svm's own `lake build` does not build this leaf. It is an attempt-count regression suite; the rest of the file elaborates, but no .olean is written while one proof fails, so nothing in it counts as checked. Remove this entry when a pin builds it (measured 2026-12-17)."
+  },
+  "generationProofFiles": {
+    "sources/fee-splitter/FeeSplitterRunWitness.lean": "not checked: optional kernel run witness (cost unknown, stopped after 36 CPU minutes on 17 December). Kernel evaluation of a full Crank and payOut run on a concrete transaction; compiled only by build.sh --run-witness. The cheap witnesses and negative controls are in FeeSplitterSanity.lean and checked on every build (proofs/README.md)."
+  }
+}

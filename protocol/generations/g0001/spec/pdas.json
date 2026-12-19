@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "generation": "g0001",
+  "derivation": "Every PDA is the canonical address: find_program_address(seeds, program), the first bump from 255 downward that is off the curve. A signer seed list is the seeds followed by the one-byte bump.",
+  "pdas": [
+    {
+      "id": "mintState",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "mnts"},
+        {"kind": "pubkey", "value": "mint"}
+      ],
+      "holds": "accounts.mintState",
+      "createdBy": "launch.open"
+    },
+    {
+      "id": "curve",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "curv"},
+        {"kind": "pubkey", "value": "mint"},
+        {"kind": "u16le", "value": "epoch"}
+      ],
+      "holds": "accounts.curve",
+      "createdBy": "launch.open, launch.relaunch",
+      "signs": "Token transfers from escrow, feeEscrow and releaseEscrow; MintTo of shares; Core InitPortfolio, DepositCollateral, WithdrawCollateral and SetPortfolioMatcher as owner of the pool portfolio; Core DepositBuffer as depositor."
+    },
+    {
+      "id": "shareMint",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "shar"},
+        {"kind": "pubkey", "value": "curve"}
+      ],
+      "holds": "tokenAccounts.shareMint",
+      "createdBy": "launch.open, launch.relaunch"
+    },
+    {
+      "id": "escrow",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "escr"},
+        {"kind": "pubkey", "value": "curve"}
+      ],
+      "holds": "tokenAccounts.escrow",
+      "createdBy": "launch.open, launch.relaunch"
+    },
+    {
+      "id": "feeEscrow",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "fesc"},
+        {"kind": "pubkey", "value": "curve"}
+      ],
+      "holds": "tokenAccounts.feeEscrow",
+      "createdBy": "launch.open, launch.relaunch"
+    },
+    {
+      "id": "releaseEscrow",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "resc"},
+        {"kind": "pubkey", "value": "curve"}
+      ],
+      "holds": "tokenAccounts.releaseEscrow",
+      "createdBy": "launch.graduate"
+    },
+    {
+      "id": "lockLot",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "lot_"},
+        {"kind": "pubkey", "value": "curve"},
+        {"kind": "pubkey", "value": "holder"},
+        {"kind": "u64le", "value": "lock epoch"},
+        {"kind": "u32le", "value": "lot"}
+      ],
+      "holds": "accounts.lockLot",
+      "createdBy": "launch.redeem"
+    },
+    {
+      "id": "lockEpochEnd",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "lend"},
+        {"kind": "pubkey", "value": "curve"},
+        {"kind": "u64le", "value": "lock epoch"}
+      ],
+      "holds": "accounts.lockEpochEnd",
+      "createdBy": "launch.settleLocked"
+    },
+    {
+      "id": "rewardAuthority",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "rwrd"},
+        {"kind": "pubkey", "value": "curve"}
+      ],
+      "holds": "no account data; the market's rewardRecipient",
+      "createdBy": "never created",
+      "signs": "Core ClaimReward only."
+    },
+    {
+      "id": "market",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "mrkt"},
+        {"kind": "pubkey", "value": "curve"}
+      ],
+      "holds": "upstreamAccounts.market",
+      "createdBy": "launch.graduate"
+    },
+    {
+      "id": "adapterState",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "adpt"},
+        {"kind": "pubkey", "value": "curve"}
+      ],
+      "holds": "upstreamAccounts.adapterState",
+      "createdBy": "launch.graduate",
+      "signs": "Adapter InitAdapter."
+    },
+    {
+      "id": "portfolio",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "pfl_"},
+        {"kind": "pubkey", "value": "curve"}
+      ],
+      "holds": "upstreamAccounts.portfolio",
+      "createdBy": "launch.graduate"
+    },
+    {
+      "id": "matcherCtx",
+      "program": "LAUNCH_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "mctx"},
+        {"kind": "pubkey", "value": "curve"}
+      ],
+      "holds": "upstreamAccounts.matcherCtx",
+      "createdBy": "launch.graduate",
+      "signs": "Matcher InitOracleAmm."
+    },
+    {
+      "id": "record",
+      "program": "FEED_PROGRAM",
+      "seeds": [
+        {"kind": "bytes", "value": "0x65 0x76 (\"ev\") followed by the venue id as u16 little-endian"},
+        {"kind": "pubkey", "value": "mint"},
+        {"kind": "pubkey", "value": "pool"}
+      ],
+      "holds": "accounts.record",
+      "createdBy": "feed.observe"
+    },
+    {
+      "id": "marketFeed",
+      "program": "FEED_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "mfed"},
+        {"kind": "pubkey", "value": "mint"},
+        {"kind": "i8", "value": "lotExp"}
+      ],
+      "holds": "accounts.marketFeed",
+      "createdBy": "feed.aggregate"
+    },
+    {
+      "id": "oracleAuthority",
+      "program": "ADAPTER_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "orac"},
+        {"kind": "pubkey", "value": "adapterState"}
+      ],
+      "holds": "no account data; the market's oracleAuth",
+      "createdBy": "never created",
+      "source": "Percolator/OracleAdapter.lean:39, 522 @7bc56732"
+    },
+    {
+      "id": "dexVault",
+      "program": "CORE_PROGRAM",
+      "seeds": [
+        {"kind": "ascii", "value": "dvlt"},
+        {"kind": "pubkey", "value": "DEX"}
+      ],
+      "holds": "the DEX quote token account",
+      "createdBy": "Core InitDex, in the release transaction that creates the DEX (SPEC 2.1)",
+      "source": "Percolator/Layout.lean:58; Percolator/Core/SimpleOps.lean:52-54 @7bc56732"
+    }
+  ]
+}

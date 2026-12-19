@@ -1,0 +1,1170 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "scenarios": [
+    {
+      "fixture": "launch.open.success",
+      "scenario": "launch_open_by_any_wallet_and_uniqueness",
+      "ordinal": 1,
+      "guard": {
+        "instructions": [
+          "launch:0"
+        ],
+        "status": "success"
+      },
+      "description": "A wallet unrelated to PerpUp opens the curve of a mint and pays the rent of the curve, its share mint and its escrow.",
+      "rule": "SPEC 2.1 Open: anyone opens the curve of any mint; the payer creates the curve, the share mint and the escrow",
+      "tags": [
+        "launch",
+        "open"
+      ]
+    },
+    {
+      "fixture": "launch.open.curve-exists-refused",
+      "scenario": "launch_open_by_any_wallet_and_uniqueness",
+      "ordinal": 2,
+      "guard": {
+        "instructions": [
+          "launch:0"
+        ],
+        "status": "failure"
+      },
+      "description": "A second Open for a mint whose curve exists is refused with badState (900) and nothing changes.",
+      "rule": "SPEC 2.1 Open: opening fails if the curve address is already in use",
+      "tags": [
+        "launch",
+        "open",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.open.non-canonical-address-refused",
+      "scenario": "launch_open_by_any_wallet_and_uniqueness",
+      "ordinal": 3,
+      "guard": {
+        "instructions": [
+          "launch:0"
+        ],
+        "status": "failure"
+      },
+      "description": "Open with a curve address that is not the canonical PDA of the mint is refused with badAccount (901).",
+      "rule": "SPEC 2: the curve address is the Launch PDA of the mint, so there is at most one curve per mint",
+      "tags": [
+        "launch",
+        "open",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.buy.first-purchase",
+      "scenario": "launch_buy_sell_round_trip_fee_arithmetic",
+      "ordinal": 2,
+      "guard": {
+        "instructions": [
+          "launch:1"
+        ],
+        "status": "success"
+      },
+      "description": "First purchase of 100 USDC on a fresh curve: spend, curve fee and shares follow the curve formulas.",
+      "rule": "SPEC 2.2 Buy: budget = amount*10000/10095, fee = ceil(spend*95/10000), shares = spend*vShares/(vQuote+spend)",
+      "tags": [
+        "launch",
+        "buy"
+      ]
+    },
+    {
+      "fixture": "launch.buy.reaches-target-freezes",
+      "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence",
+      "ordinal": 3,
+      "guard": {
+        "instructions": [
+          "launch:1"
+        ],
+        "status": "success"
+      },
+      "description": "The purchase that makes the reserve equal the target is capped at the remaining amount and freezes the curve at the cluster time.",
+      "rule": "SPEC 2.2 Buy: the purchase that makes reserve = target freezes the curve (phase 1, frozenAt = cluster unix time)",
+      "tags": [
+        "launch",
+        "buy",
+        "freeze"
+      ]
+    },
+    {
+      "fixture": "launch.buy.frozen-refused",
+      "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence",
+      "ordinal": 4,
+      "guard": {
+        "instructions": [
+          "launch:1"
+        ],
+        "status": "failure"
+      },
+      "description": "A buy on a frozen curve is refused with badState (900).",
+      "rule": "SPEC 2.4 Freeze: a frozen curve refuses Buy and Sell",
+      "tags": [
+        "launch",
+        "buy",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.buy.no-refreeze-without-evidence-after-reopen",
+      "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence",
+      "ordinal": 10,
+      "guard": {
+        "instructions": [
+          "launch:1"
+        ],
+        "status": "success"
+      },
+      "description": "After a reopen, a buy that reaches the target without evidence succeeds and leaves the curve Open.",
+      "rule": "SPEC 2.5 Reopen: after a reopen a buy that reaches the target without evidence does not freeze the curve",
+      "tags": [
+        "launch",
+        "buy",
+        "reopen"
+      ]
+    },
+    {
+      "fixture": "launch.buy.refreeze-with-evidence",
+      "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence",
+      "ordinal": 13,
+      "guard": {
+        "instructions": [
+          "launch:1"
+        ],
+        "status": "success"
+      },
+      "description": "After a reopen, the 12-account buy that reaches the target with valid FEED evidence freezes the curve again.",
+      "rule": "SPEC 2.5 Reopen: the 12-account buy with valid price evidence freezes the curve again",
+      "tags": [
+        "launch",
+        "buy",
+        "freeze",
+        "evidence"
+      ]
+    },
+    {
+      "fixture": "launch.buy.evidence-without-filling-refused",
+      "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence",
+      "ordinal": 16,
+      "guard": {
+        "instructions": [
+          "launch:1"
+        ],
+        "status": "failure"
+      },
+      "description": "Evidence attached to a buy that does not reach the target is refused with badAccount (901).",
+      "rule": "SPEC 2.2 Buy: the 12-account form is only valid for the buy that reaches the target",
+      "tags": [
+        "launch",
+        "buy",
+        "refusal",
+        "evidence"
+      ]
+    },
+    {
+      "fixture": "launch.sell.half-of-position",
+      "scenario": "launch_buy_sell_round_trip_fee_arithmetic",
+      "ordinal": 3,
+      "guard": {
+        "instructions": [
+          "launch:3"
+        ],
+        "status": "success"
+      },
+      "description": "The buyer sells half of the shares: output, curve fee and net follow the sell formulas.",
+      "rule": "SPEC 2.3 Sell: output = shares*vQuote/(vShares+shares), fee = min(ceil(output*95/10000), output-1)",
+      "tags": [
+        "launch",
+        "sell"
+      ]
+    },
+    {
+      "fixture": "launch.sell.last-share-takes-whole-reserve",
+      "scenario": "launch_buy_sell_round_trip_fee_arithmetic",
+      "ordinal": 4,
+      "guard": {
+        "instructions": [
+          "launch:3"
+        ],
+        "status": "success"
+      },
+      "description": "Selling the last outstanding shares takes the whole remaining reserve so no reserve is stranded.",
+      "rule": "SPEC 2.3 Sell: the sale of the last outstanding share takes the whole reserve",
+      "tags": [
+        "launch",
+        "sell"
+      ]
+    },
+    {
+      "fixture": "launch.sell.frozen-refused",
+      "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence",
+      "ordinal": 5,
+      "guard": {
+        "instructions": [
+          "launch:3"
+        ],
+        "status": "failure"
+      },
+      "description": "A sell on a frozen curve is refused with badState (900).",
+      "rule": "SPEC 2.4 Freeze: a frozen curve refuses Buy and Sell",
+      "tags": [
+        "launch",
+        "sell",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.sell.dust-refused",
+      "scenario": "launch_dust_rules_and_final_claimant",
+      "ordinal": 3,
+      "guard": {
+        "instructions": [
+          "launch:3"
+        ],
+        "status": "failure"
+      },
+      "description": "A sale whose net is zero is refused with dust (911) unless the opt-in flag is set.",
+      "rule": "SPEC 2.3 Sell: a sale whose net is zero is refused (911) unless flag bit 0 is set",
+      "tags": [
+        "launch",
+        "sell",
+        "refusal",
+        "dust"
+      ]
+    },
+    {
+      "fixture": "launch.sell.dust-opt-in-burns-shares",
+      "scenario": "launch_dust_sale_opt_in",
+      "ordinal": 4,
+      "guard": {
+        "instructions": [
+          "launch:3"
+        ],
+        "status": "success"
+      },
+      "description": "With flag bit 0 set, a sale whose net is zero burns the shares for nothing on purpose.",
+      "rule": "SPEC 2.3 Sell: with flag bit 0 the shares are burned for nothing on purpose",
+      "tags": [
+        "launch",
+        "sell",
+        "dust"
+      ]
+    },
+    {
+      "fixture": "launch.reopen.too-early-refused",
+      "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence",
+      "ordinal": 6,
+      "guard": {
+        "instructions": [
+          "launch:5"
+        ],
+        "status": "failure"
+      },
+      "description": "Reopen 599 seconds after the freeze is refused with tooEarly (909).",
+      "rule": "SPEC 2.5 Reopen: allowed once unix_timestamp >= frozenAt + 600; before that it fails with 909",
+      "tags": [
+        "launch",
+        "reopen",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.reopen.success-at-600-seconds",
+      "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence",
+      "ordinal": 7,
+      "guard": {
+        "instructions": [
+          "launch:5"
+        ],
+        "status": "success"
+      },
+      "description": "Reopen exactly 600 seconds after the freeze, by a wallet that holds nothing, opens the curve and sets the reopened flag without moving funds.",
+      "rule": "SPEC 2.5 Reopen: permissionless, moves no funds, allowed at frozenAt + 600",
+      "tags": [
+        "launch",
+        "reopen"
+      ]
+    },
+    {
+      "fixture": "launch.reopen.open-curve-refused",
+      "scenario": "launch_freeze_reopen_and_no_refreeze_without_evidence",
+      "ordinal": 8,
+      "guard": {
+        "instructions": [
+          "launch:5"
+        ],
+        "status": "failure"
+      },
+      "description": "Reopen of a curve that is already open is refused with badState (900).",
+      "rule": "SPEC 2.5 Reopen: only a frozen curve can be reopened",
+      "tags": [
+        "launch",
+        "reopen",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.stale-evidence-by-slot-refused",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 6,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "launch:6"
+        ],
+        "status": "failure"
+      },
+      "description": "Graduate with evidence whose signed Devnet slot is one slot too old is refused with stale (906).",
+      "rule": "SPEC 3 Graduate: a signed Devnet slot at most 150 slots old",
+      "tags": [
+        "launch",
+        "graduate",
+        "refusal",
+        "evidence"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.stale-evidence-by-time-refused",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 8,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "launch:6"
+        ],
+        "status": "failure"
+      },
+      "description": "Graduate with evidence whose Mainnet observation is 61 seconds old is refused with stale (906).",
+      "rule": "SPEC 3 Graduate: a Mainnet observation at most 60 s old",
+      "tags": [
+        "launch",
+        "graduate",
+        "refusal",
+        "evidence"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.single-venue-refused",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 10,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "launch:6"
+        ],
+        "status": "failure"
+      },
+      "description": "Graduate with the same FEED record as both evidence A and B is refused with badAccount (901).",
+      "rule": "SPEC 3 Graduate: two evidence records from different venues",
+      "tags": [
+        "launch",
+        "graduate",
+        "refusal",
+        "evidence"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.record-of-another-mint-refused",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 14,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "launch:6"
+        ],
+        "status": "failure"
+      },
+      "description": "Graduate with a record of another mint as evidence B is refused with badEvidence (905).",
+      "rule": "SPEC 3 Graduate: two FEED evidence records of this mint",
+      "tags": [
+        "launch",
+        "graduate",
+        "refusal",
+        "evidence"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.disagreeing-venues-refused",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 17,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "launch:6"
+        ],
+        "status": "failure"
+      },
+      "description": "Graduate with records whose prices disagree by more than 1 percent is refused with disagree (908).",
+      "rule": "SPEC 3 Graduate: the two prices agree within 1 % of the lower one",
+      "tags": [
+        "launch",
+        "graduate",
+        "refusal",
+        "evidence"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.feed-not-aggregated-from-records-refused",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 20,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "launch:6"
+        ],
+        "status": "failure"
+      },
+      "description": "Graduate with fresh records that the market feed was never aggregated from is refused with badEvidence (905): the nearest case of missing evidence in the existing tests.",
+      "rule": "SPEC 3 Graduate: the market feed is the aggregate of exactly these two records as they stand",
+      "tags": [
+        "launch",
+        "graduate",
+        "refusal",
+        "evidence"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.success-by-stranger",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 22,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "launch:6"
+        ],
+        "status": "success"
+      },
+      "description": "A stranger graduates a frozen curve with valid evidence in one version-0 transaction with a lookup table: the market, adapter, vault, portfolio, matcher context, receipt and splitter escrow are created and the escrow is deposited into the vault.",
+      "rule": "SPEC 3 Graduate: creates the market and its accounts at Launch PDAs, deposits the whole escrow into the vault and sets the phase to Graduated",
+      "tags": [
+        "launch",
+        "graduate",
+        "v0"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.second-graduate-refused",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 23,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "launch:6"
+        ],
+        "status": "failure"
+      },
+      "description": "A second Graduate of a graduated curve is refused with badState (900).",
+      "rule": "SPEC 2: a Graduated curve cannot graduate again",
+      "tags": [
+        "launch",
+        "graduate",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.atomic-aggregate-success",
+      "scenario": "launch_graduate_atomic_with_aggregate_and_retries",
+      "ordinal": 6,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "feed:1",
+          "launch:6"
+        ],
+        "status": "success"
+      },
+      "description": "FEED Aggregate followed by Graduate in one transaction graduates on exactly the records the transaction names.",
+      "rule": "SPEC 3 Graduate: sent together with FEED Aggregate in one version-0 transaction",
+      "tags": [
+        "launch",
+        "graduate",
+        "feed",
+        "v0"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.atomic-repeat-refused",
+      "scenario": "launch_graduate_atomic_with_aggregate_and_retries",
+      "ordinal": 11,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "feed:1",
+          "launch:6"
+        ],
+        "status": "failure"
+      },
+      "description": "The same atomic Aggregate and Graduate sent again is refused whole at Graduate (900) and changes nothing.",
+      "rule": "SPEC 3 Graduate: a graduated curve cannot graduate again; the transaction is atomic",
+      "tags": [
+        "launch",
+        "graduate",
+        "refusal",
+        "feed",
+        "v0"
+      ]
+    },
+    {
+      "fixture": "launch.graduate.atomic-disagreeing-records-refused",
+      "scenario": "launch_graduate_atomic_with_aggregate_and_retries",
+      "ordinal": 16,
+      "guard": {
+        "instructions": [
+          "compute-budget:2",
+          "feed:1",
+          "launch:6"
+        ],
+        "status": "failure"
+      },
+      "description": "Aggregate and Graduate in one transaction over disagreeing records is refused whole at Aggregate (1013).",
+      "rule": "SPEC 6 Aggregate: records must agree within 1 %; SPEC 3: the transaction is atomic",
+      "tags": [
+        "launch",
+        "graduate",
+        "refusal",
+        "feed",
+        "v0"
+      ]
+    },
+    {
+      "fixture": "launch.claim.flat-vault-success",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 24,
+      "guard": {
+        "instructions": [
+          "launch:7"
+        ],
+        "status": "success"
+      },
+      "description": "A holder claims all shares from a flat vault and receives exactly their fraction of the curve vault shares.",
+      "rule": "SPEC 8 Claims: burned*receiptShares/supply vault shares withdrawn, paid at floor(vaultShares*capital/totalShares)",
+      "tags": [
+        "launch",
+        "claim"
+      ]
+    },
+    {
+      "fixture": "launch.claim.with-open-position-and-fees-success",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 32,
+      "guard": {
+        "instructions": [
+          "launch:7"
+        ],
+        "status": "success"
+      },
+      "description": "A holder claims while the vault holds a position; accrued trading fees are settled through the splitter first, so the payout includes the holder share of the 80 percent.",
+      "rule": "SPEC 8 Claims: the 22-account form; fees accrued before the claim are settled first",
+      "tags": [
+        "launch",
+        "claim",
+        "splitter"
+      ]
+    },
+    {
+      "fixture": "launch.claim.stale-feed-with-position-refused",
+      "scenario": "launch_graduate_claim_trade_and_refusals",
+      "ordinal": 33,
+      "guard": {
+        "instructions": [
+          "launch:7"
+        ],
+        "status": "failure"
+      },
+      "description": "A claim that needs a fresh price while the publisher has disappeared is refused (upstream feedStale, 122) and changes nothing.",
+      "rule": "SPEC 8 Claims: with a position the claim needs a mark equal to a feed at most 60 s old",
+      "tags": [
+        "launch",
+        "claim",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.claim.vault-im-cap-exceeded-refused",
+      "scenario": "launch_audit_m4_last_lp_blocked_by_dust_counter_position",
+      "ordinal": 41,
+      "guard": {
+        "instructions": [
+          "launch:7"
+        ],
+        "status": "failure"
+      },
+      "description": "A paying claim that would leave the vault initial margin above one fifth of its remaining equity is refused by the Vault (510).",
+      "rule": "SPEC 8 Claims are limited by open positions: Vault 510 imCapExceeded",
+      "tags": [
+        "launch",
+        "claim",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.claim.spot-diverged-refused",
+      "scenario": "launch_audit_h1_low_price_mark_frozen_claims_blocked_never_stale",
+      "ordinal": 13,
+      "guard": {
+        "instructions": [
+          "launch:7"
+        ],
+        "status": "failure"
+      },
+      "description": "A claim while the Active market mark differs from the feed price is refused by the Vault (509).",
+      "rule": "SPEC 8 Claims: while the market is Active the mark must equal the feed price (Vault 509 spotDiverged)",
+      "tags": [
+        "launch",
+        "claim",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.claim.dust-refused",
+      "scenario": "launch_dust_rules_and_final_claimant",
+      "ordinal": 8,
+      "guard": {
+        "instructions": [
+          "launch:7"
+        ],
+        "status": "failure"
+      },
+      "description": "A claim that would redeem or pay nothing is refused with dust (911) unless flag bit 0 is set.",
+      "rule": "SPEC 8 Claims: a claim that would redeem or pay nothing is refused (911)",
+      "tags": [
+        "launch",
+        "claim",
+        "refusal",
+        "dust"
+      ]
+    },
+    {
+      "fixture": "launch.claim.below-minimum-refused",
+      "scenario": "launch_claim_rollback_and_splitter_failure",
+      "ordinal": 12,
+      "guard": {
+        "instructions": [
+          "launch:7"
+        ],
+        "status": "failure"
+      },
+      "description": "A claim whose payout is below minimumQuote is refused (903) and rolls back, including the fee settlement.",
+      "rule": "SPEC 8 Claims: data [7, shares, minimumQuote, flags]; a payout below minimumQuote is refused",
+      "tags": [
+        "launch",
+        "claim",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "launch.claim.treasury-owned-by-another-wallet-refused",
+      "scenario": "launch_claim_rollback_and_splitter_failure",
+      "ordinal": 13,
+      "guard": {
+        "instructions": [
+          "launch:7"
+        ],
+        "status": "failure"
+      },
+      "description": "A claim whose treasury token account is owned by another wallet (everything else valid) is refused by the splitter (808) and the whole claim rolls back.",
+      "rule": "SPEC 4 Fees: the treasury is a classic SPL token account of the quote mint owned by the compiled treasury owner",
+      "tags": [
+        "launch",
+        "claim",
+        "refusal",
+        "splitter"
+      ]
+    },
+    {
+      "fixture": "feed.observe.creates-record",
+      "scenario": "feed_observe_from_any_relayer_writes_exactly_the_signed_fields",
+      "ordinal": 0,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "success"
+      },
+      "description": "A relayer unrelated to the publisher relays a signed observation; FEED creates the record with exactly the signed fields.",
+      "rule": "SPEC 6 Observe: anyone may relay a signed observation; FEED writes the record [\"ev\"+venue, mint]",
+      "tags": [
+        "feed",
+        "observe"
+      ]
+    },
+    {
+      "fixture": "feed.observe.updates-record",
+      "scenario": "feed_observe_from_any_relayer_writes_exactly_the_signed_fields",
+      "ordinal": 1,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "success"
+      },
+      "description": "A newer observation of the same pool overwrites only the observation fields.",
+      "rule": "SPEC 6 Observe: a record is overwritten only with a strictly newer Mainnet time for the same pool",
+      "tags": [
+        "feed",
+        "observe"
+      ]
+    },
+    {
+      "fixture": "feed.observe.wrong-signer-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 1,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "An observation signed by a key other than the compiled publisher is refused (1004).",
+      "rule": "SPEC 6 Observe: the Ed25519 check must be by the compiled publisher",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.observe.no-signature-instruction-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 7,
+      "guard": {
+        "instructions": [
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "Observe without the preceding Ed25519 instruction is refused (1003).",
+      "rule": "SPEC 6 Observe: the instruction immediately before must be an Ed25519 signature check",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.observe.substituted-instructions-sysvar-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 9,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "Observe with a substituted Instructions sysvar account is refused (1002).",
+      "rule": "SPEC 6 Observe: the Instructions sysvar",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.observe.wrong-domain-tag-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 10,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "A message whose domain tag is not PERPUP_FEED_OBS1, signed by the publisher with the genesis hash, program id and everything else correct, is refused (1005).",
+      "rule": "SPEC 6 Observe: the message starts with the domain tag PERPUP_FEED_OBS1",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.observe.wrong-genesis-hash-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 11,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "A message signed by the publisher for another cluster (one bit of the genesis hash changed; tag, program id and everything else correct) is refused (1005).",
+      "rule": "SPEC 6 Observe: the message binds the Devnet genesis hash",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.observe.wrong-program-id-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 12,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "A message signed by the publisher for another FEED program id (tag, genesis hash and everything else correct) is refused (1005).",
+      "rule": "SPEC 6 Observe: the message binds the FEED program id",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.observe.venue-bound-to-another-venues-dex-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 18,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "A message for registered venue 1 that names the DEX program of registered venue 2 (the venue itself is valid) is refused (1007).",
+      "rule": "SPEC 5 Admission: each signed observation names the Mainnet DEX program that owns the pool, which must be the registered venue DEX",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.observe.wide-confidence-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 23,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "An observation with a confidence above 5 percent of price is refused (1015).",
+      "rule": "SPEC 6 Observe: a confidence within 5 % of price",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.observe.stale-devnet-slot-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 24,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "An observation whose signed Devnet slot is older than the 150-slot limit (everything else valid) is refused as stale (1010).",
+      "rule": "SPEC 6 Observe: FEED writes the record only with fresh times",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.observe.replayed-or-older-refused",
+      "scenario": "feed_observe_refusals_leave_every_byte_unchanged",
+      "ordinal": 28,
+      "guard": {
+        "instructions": [
+          "ed25519-precompile:1",
+          "feed:0"
+        ],
+        "status": "failure"
+      },
+      "description": "An observation that is not strictly newer than the record for the same pool is refused as replayed (1011).",
+      "rule": "SPEC 6 Observe: only a strictly newer Mainnet time overwrites a record",
+      "tags": [
+        "feed",
+        "observe",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.aggregate.writes-market-feed",
+      "scenario": "feed_aggregate_writes_the_pyth_layout_from_two_fresh_venues",
+      "ordinal": 1,
+      "guard": {
+        "instructions": [
+          "feed:1"
+        ],
+        "status": "success"
+      },
+      "description": "Two fresh records from different venues that agree are aggregated into the market feed in the Pyth layout: mean price, widened confidence, older publish time.",
+      "rule": "SPEC 6 Aggregate: price is the mean rounded down, confidence the larger plus half the spread, publish time the older observation time",
+      "tags": [
+        "feed",
+        "aggregate"
+      ]
+    },
+    {
+      "fixture": "feed.aggregate.repeat-is-noop",
+      "scenario": "feed_aggregate_writes_the_pyth_layout_from_two_fresh_venues",
+      "ordinal": 2,
+      "guard": {
+        "instructions": [
+          "feed:1"
+        ],
+        "status": "success"
+      },
+      "description": "Aggregating exactly the recorded pair at the recorded times again succeeds and changes nothing but the fee payer.",
+      "rule": "SPEC 6 Aggregate: repeating the same aggregate is a no-op",
+      "tags": [
+        "feed",
+        "aggregate"
+      ]
+    },
+    {
+      "fixture": "feed.aggregate.same-record-twice-refused",
+      "scenario": "feed_aggregate_writes_the_pyth_layout_from_two_fresh_venues",
+      "ordinal": 4,
+      "guard": {
+        "instructions": [
+          "feed:1"
+        ],
+        "status": "failure"
+      },
+      "description": "Aggregate with the same record as both A and B (1001).",
+      "rule": "SPEC 6 Aggregate: two records of one mint from different venues",
+      "tags": [
+        "feed",
+        "aggregate",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.aggregate.disagreeing-venues-refused",
+      "scenario": "feed_aggregate_writes_the_pyth_layout_from_two_fresh_venues",
+      "ordinal": 10,
+      "guard": {
+        "instructions": [
+          "feed:1"
+        ],
+        "status": "failure"
+      },
+      "description": "Aggregate of records that disagree by more than 1 percent is refused (1013).",
+      "rule": "SPEC 6 Aggregate: the records must agree within 1 %",
+      "tags": [
+        "feed",
+        "aggregate",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.aggregate.stale-record-refused",
+      "scenario": "feed_aggregate_inputs_expire_independently",
+      "ordinal": 1,
+      "guard": {
+        "instructions": [
+          "feed:1"
+        ],
+        "status": "failure"
+      },
+      "description": "Aggregate with a record whose observation has expired is refused as stale (1010).",
+      "rule": "SPEC 6 Aggregate: two fresh records",
+      "tags": [
+        "feed",
+        "aggregate",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.aggregate.same-pool-refused",
+      "scenario": "feed_aggregate_requires_two_pools_one_normalisation",
+      "ordinal": 1,
+      "guard": {
+        "instructions": [
+          "feed:1"
+        ],
+        "status": "failure"
+      },
+      "description": "Aggregate of two records of the same pool is refused (1014).",
+      "rule": "SPEC 6 Aggregate: different venues and different pools",
+      "tags": [
+        "feed",
+        "aggregate",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feed.aggregate.confidence-would-degrade-refused",
+      "scenario": "feed_confidence_never_degrades_a_live_feed",
+      "ordinal": 2,
+      "guard": {
+        "instructions": [
+          "feed:1"
+        ],
+        "status": "failure"
+      },
+      "description": "Aggregate whose resulting confidence is above the limit is refused (1015).",
+      "rule": "SPEC 3 and 6: confidence within 5 % of price",
+      "tags": [
+        "feed",
+        "aggregate",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feeSplitter.crank.splits-80-20",
+      "scenario": "perpup_fee_splitter_crank_splits_80_20_exactly",
+      "ordinal": 10,
+      "guard": {
+        "instructions": [
+          "feeSplitter:0"
+        ],
+        "status": "success"
+      },
+      "description": "An unrelated wallet cranks a market with accrued fees: floor(fee*2000/10000) goes to the treasury token account and the rest into the vault portfolio capital.",
+      "rule": "SPEC 4 Splitter Crank: 20 % to the treasury (rounded down), the rest deposited as LP capital",
+      "tags": [
+        "feeSplitter",
+        "crank"
+      ]
+    },
+    {
+      "fixture": "feeSplitter.crank.second-crank-moves-nothing",
+      "scenario": "perpup_fee_splitter_crank_splits_80_20_exactly",
+      "ordinal": 11,
+      "guard": {
+        "instructions": [
+          "feeSplitter:0"
+        ],
+        "status": "success"
+      },
+      "description": "A second crank right after the first succeeds and moves nothing.",
+      "rule": "SPEC 4 Splitter Crank: with nothing accrued it succeeds and moves nothing",
+      "tags": [
+        "feeSplitter",
+        "crank"
+      ]
+    },
+    {
+      "fixture": "feeSplitter.crank.nothing-accrued-no-op",
+      "scenario": "perpup_fee_splitter_no_fee_is_a_no_op_and_donations_go_to_lp_capital",
+      "ordinal": 7,
+      "guard": {
+        "instructions": [
+          "feeSplitter:0"
+        ],
+        "status": "success"
+      },
+      "description": "Crank of a market that never accrued a fee succeeds and moves nothing.",
+      "rule": "SPEC 4 Splitter Crank: with nothing accrued it succeeds and moves nothing",
+      "tags": [
+        "feeSplitter",
+        "crank"
+      ]
+    },
+    {
+      "fixture": "feeSplitter.crank.other-market-original-recipient-refused",
+      "scenario": "perpup_fee_splitter_rejects_substituted_accounts",
+      "ordinal": 12,
+      "guard": {
+        "instructions": [
+          "feeSplitter:0"
+        ],
+        "status": "failure"
+      },
+      "description": "Crank of a second market of the same dex while the recipient account stays the first market splitter PDA is refused (806).",
+      "rule": "SPEC 1: the splitter settles the market whose rewardRecipient is its PDA",
+      "tags": [
+        "feeSplitter",
+        "crank",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feeSplitter.crank.vault-with-other-portfolio-refused",
+      "scenario": "perpup_fee_splitter_rejects_substituted_accounts",
+      "ordinal": 17,
+      "guard": {
+        "instructions": [
+          "feeSplitter:0"
+        ],
+        "status": "failure"
+      },
+      "description": "Crank with the right vault but another portfolio than the one the vault records is refused (805).",
+      "rule": "SPEC 1: the addresses each program trusts are compiled in or recorded in its accounts",
+      "tags": [
+        "feeSplitter",
+        "crank",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feeSplitter.crank.dex-account-as-market-refused",
+      "scenario": "perpup_fee_splitter_rejects_substituted_accounts",
+      "ordinal": 25,
+      "guard": {
+        "instructions": [
+          "feeSplitter:0"
+        ],
+        "status": "failure"
+      },
+      "description": "Crank with the dex account in the market slot (unknown market magic) is refused (804).",
+      "rule": "SPEC 4 Splitter Crank: claims the market accrued reward from Core",
+      "tags": [
+        "feeSplitter",
+        "crank",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feeSplitter.crank.frozen-escrow-refused",
+      "scenario": "perpup_fee_splitter_hostile_token_states",
+      "ordinal": 10,
+      "guard": {
+        "instructions": [
+          "feeSplitter:0"
+        ],
+        "status": "failure"
+      },
+      "description": "Crank with a frozen splitter escrow token account is refused (807).",
+      "rule": "SPEC 4: the splitter escrow is a quote token account owned by the recipient PDA, not frozen, without delegate or close authority",
+      "tags": [
+        "feeSplitter",
+        "crank",
+        "refusal"
+      ]
+    },
+    {
+      "fixture": "feeSplitter.crank.frozen-treasury-refused",
+      "scenario": "perpup_fee_splitter_hostile_token_states",
+      "ordinal": 17,
+      "guard": {
+        "instructions": [
+          "feeSplitter:0"
+        ],
+        "status": "failure"
+      },
+      "description": "Crank with a frozen treasury token account of the treasury owner is refused (808).",
+      "rule": "SPEC 4 Fees: the treasury is an initialised, not frozen classic SPL token account of the quote mint",
+      "tags": [
+        "feeSplitter",
+        "crank",
+        "refusal"
+      ]
+    }
+  ]
+}

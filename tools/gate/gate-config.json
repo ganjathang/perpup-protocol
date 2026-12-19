@@ -1,0 +1,99 @@
+{
+  "note": "Public gate configuration, run by CI on every change: node tools/gate/gate.mjs . --config tools/gate/gate-config.json. Waivers name one file, one rule and the exact matched text (or a list of texts in `matches`), with the reason; a waiver that matches nothing fails the gate.",
+  "maxFileBytes": 262144,
+  "allowedEmails": [
+    "security@perpup.fun",
+    "hello@perpup.fun",
+    "ganjathang@users.noreply.github.com"
+  ],
+  "denyHosts": [],
+  "binaryFiles": [],
+  "largeFiles": [],
+  "waivers": [
+    {
+      "file": "protocol/devnet/releases/2026-12-17-curve-first-1-devnet.json",
+      "rule": "internal-reference",
+      "matches": [
+        "D-038",
+        "docs/operations/"
+      ],
+      "reason": "Historical release record, published exactly as committed after the deployment so that its hashes and recorded values stay verifiable; the text quotes an internal decision number and an internal document path from the build."
+    },
+    {
+      "file": "protocol/generations/curve-first-1/generation.json",
+      "rule": "internal-reference",
+      "matches": [
+        "D-037",
+        "D-045",
+        "D-046",
+        "D-047",
+        "D-048",
+        "DEFINITION open point",
+        "WP0",
+        "build brief",
+        "docs/operations/",
+        "executor"
+      ],
+      "reason": "Frozen build input, published exactly as the release build read it: the release receipt records its SHA-256 (bfa87d2a...250b), so its free-text notes cannot be edited without invalidating that record. The notes name internal decisions and documents that are not published."
+    },
+    {
+      "file": "protocol/upstream-pins.json",
+      "rule": "internal-reference",
+      "matches": [
+        "docs/operations/"
+      ],
+      "reason": "The release manifest embeds this pins line verbatim and a test asserts the equality, so the notes stay exactly as recorded at release time."
+    }
+  ],
+  "extraPatterns": [
+    {
+      "rule": "internal-reference",
+      "pattern": "\\bD-0\\d{2}\\b",
+      "message": "internal decision number"
+    },
+    {
+      "rule": "internal-reference",
+      "pattern": "docs/operations/",
+      "message": "path of an unpublished internal document"
+    },
+    {
+      "rule": "internal-reference",
+      "pattern": "(?<![A-Za-z0-9_-])research/",
+      "message": "path of unpublished internal research"
+    },
+    {
+      "rule": "internal-reference",
+      "pattern": "\\b(?:build|design|FEED|WP\\d) brief\\b|\\bbrief (?:section|\u00a7)",
+      "message": "reference to an unpublished design brief"
+    },
+    {
+      "rule": "internal-reference",
+      "pattern": "\\b(?:DECISIONS|STATUS|AGENTS)\\.md\\b",
+      "message": "internal project file"
+    },
+    {
+      "rule": "internal-reference",
+      "pattern": "\\bWP\\d\\b",
+      "message": "internal work-package label"
+    },
+    {
+      "rule": "internal-reference",
+      "pattern": "docs/DEFINITION\\.md|\\bDEFINITION open point",
+      "message": "unpublished internal definition document"
+    },
+    {
+      "rule": "internal-reference",
+      "pattern": "\\b[Ee]xecutor\\b",
+      "message": "internal role name"
+    }
+  ],
+  "definitionFiles": [
+    "tools/gate/gate-config.json"
+  ],
+  "ignore": [
+    "node_modules",
+    "protocol/.build",
+    "conformance/runner/target",
+    "draft.json"
+  ]
+}

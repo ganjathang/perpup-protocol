@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The PerpUp Authors
+[package]
+name = "perpup-conformance-runner"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Tool-neutral conformance runner: replays JSON fixtures against Solana program executables in LiteSVM or against an external adapter."
+
+[lib]
+name = "conformance_runner"
+path = "src/lib.rs"
+
+[[bin]]
+name = "conformance-runner"
+path = "src/main.rs"
+
+# Same crate versions as the LiteSVM tests of the generations (see protocol/generations/curve-first-1/sources/feed/runner/Cargo.lock);
+# the lock file starts from that one so the runner executes programs exactly as those tests do.
+[dependencies]
+base64 = "0.22.1"
+litesvm = { version = "0.18.2", features = ["precompiles"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+solana-account = "4"
+solana-address = "~2.7.0"
+solana-clock = "3"
+solana-instruction = "3"
+solana-message = "4"
+solana-rent = "4"
+solana-signature = "3"
+solana-transaction = "4"

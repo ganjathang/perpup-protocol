@@ -1,0 +1,6 @@
+protocol/.build/
+node_modules/
+.DS_Store
+/draft.json
+/REPORT-CODEX.md
+conformance/runner/target/

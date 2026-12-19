@@ -1,0 +1,145 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "feed.aggregate.confidence-would-degrade-refused",
+  "description": "Aggregate whose resulting confidence is above the limit is refused (1015).",
+  "kind": "recorded",
+  "rule": "SPEC 3 and 6: confidence within 5 % of price",
+  "tags": [
+    "feed",
+    "aggregate",
+    "refusal"
+  ],
+  "source": {
+    "ordinal": 2,
+    "scenario": "feed_confidence_never_degrades_a_live_feed"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "1002",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000002"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": [
+      {
+        "address": "11111111111111111111111111111111",
+        "name": "system"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "role": "feed",
+      "address": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "referenceSha256": "7ae811462832c4f10fe0b7c941626ee760c66811462b8c01596d3f6044218a2b"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "6qkqohC9kU2ccDpLduWMDaZ1Bqi5cuZiBPftidwcTwWs",
+      "lamports": "1788160",
+      "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "executable": false,
+      "data": "UFVFVklEMDI6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6OgIAAAAAAAAApdXKngTPXbWQtxS6L+MssVkTP8HBkrciV/0H05ywQB4i+0lYLVtY9Hww4ojcXVXv6RQ7wLkds6d6vNNfZNgRtyCC/QUAAAAAlIgBAAAAAAAeo+ERAAAAAAB452gAAAAA6gMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb/AAAAAAA="
+    },
+    {
+      "address": "752PYLcq1RMzGPRHf4TY6YyffNtSfmcUqcja7KqopYCX",
+      "lamports": "1788160",
+      "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "executable": false,
+      "data": "UFVFVklEMDI6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6OgEAAAAAAAAADgNoX46QkFPkWBIcZvWnau3HcGqhHIL4qpUqjyt4eaniEfX+ihiqIrCWvqVdDMoz5yH0En2+Wpukl0X0p5zcpgDh9QUAAAAAQEtMAAAAAAAUo+ERAAAAAAB452gAAAAA6gMAAAAAAABKZRNOEuh/iqLt/PzVvI3kGL/Jt9CX8PwOf8xCtXZYL8b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hCQb/AAAAAAA="
+    },
+    {
+      "address": "9yUegFBqtTMJ24giZ3piBKCYDKRTAUpr5wUL9cbzj62B",
+      "lamports": "1747520",
+      "owner": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+      "executable": false,
+      "data": "IvEjY51+9M1GRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRgE6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6Ojo6OgDh9QUAAAAAQEtMAAAAAAD6/////nfnaAAAAAAAAAAAAAAAAADh9QUAAAAAQEtMAAAAAADoAwAAAAAAAAAAAFouA9G6rDbpkuWdp28LQu8Cgxy6eGnLFs0BfGjSo56wVsfimpjGZ/l6YHum+U+i40ITu1uSq1aTzMH+XtuZw9z+d+doAAAAAP5352gAAAAA"
+    },
+    {
+      "address": "AW4RCcNPm3ugkuwsmk66kr3FEokbdoACo9RzhQDxiDFJ",
+      "lamports": "9994646160",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "AW4RCcNPm3ugkuwsmk66kr3FEokbdoACo9RzhQDxiDFJ",
+    "signers": [
+      "AW4RCcNPm3ugkuwsmk66kr3FEokbdoACo9RzhQDxiDFJ"
+    ],
+    "instructions": [
+      {
+        "programId": "5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV",
+        "accounts": [
+          {
+            "pubkey": "AW4RCcNPm3ugkuwsmk66kr3FEokbdoACo9RzhQDxiDFJ",
+            "isSigner": true,
+            "isWritable": true
+          },
+          {
+            "pubkey": "9yUegFBqtTMJ24giZ3piBKCYDKRTAUpr5wUL9cbzj62B",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "752PYLcq1RMzGPRHf4TY6YyffNtSfmcUqcja7KqopYCX",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "6qkqohC9kU2ccDpLduWMDaZ1Bqi5cuZiBPftidwcTwWs",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "SysvarRent111111111111111111111111111111111",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "data": "AQ=="
+      }
+    ]
+  },
+  "expect": {
+    "status": "failure",
+    "error": {
+      "scope": "instruction",
+      "instructionIndex": 0,
+      "type": "Custom",
+      "code": 1015
+    },
+    "accounts": [
+      {
+        "address": "AW4RCcNPm3ugkuwsmk66kr3FEokbdoACo9RzhQDxiDFJ",
+        "exists": true,
+        "lamports": "9994641160",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      }
+    ],
+    "unchanged": [
+      "6qkqohC9kU2ccDpLduWMDaZ1Bqi5cuZiBPftidwcTwWs",
+      "752PYLcq1RMzGPRHf4TY6YyffNtSfmcUqcja7KqopYCX",
+      "9yUegFBqtTMJ24giZ3piBKCYDKRTAUpr5wUL9cbzj62B"
+    ]
+  }
+}

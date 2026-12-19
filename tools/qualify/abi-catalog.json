@@ -1,0 +1,1280 @@
+{
+ "note": "Upstream ABI items the PerpUp programs, client, rehearsal and docs depend on. kind value: PerpUp assumes this value (decimal or 0x hex, struct fields as type@offset); opcode: the handler the opcode must route to; handler: a called handler whose changed text is a review item. Tested against PerpUp sources by abi-catalog.test.mjs.",
+ "entries": [
+  {
+   "id": "size.Dex",
+   "key": "layout:size.Dex",
+   "kind": "value",
+   "expected": "136",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-lib.mjs DEX_SIZE",
+    "docs/ACCOUNTS.md"
+   ]
+  },
+  {
+   "id": "size.Market",
+   "key": "layout:size.Market",
+   "kind": "value",
+   "expected": "464",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean SIZE_MARKET",
+    "docs/ACCOUNTS.md"
+   ]
+  },
+  {
+   "id": "size.Leg",
+   "key": "layout:size.Leg",
+   "kind": "value",
+   "expected": "104",
+   "usedBy": [
+    "client/lib/exits.mjs PORTFOLIO.legStride"
+   ]
+  },
+  {
+   "id": "size.PortfolioHeader",
+   "key": "layout:size.PortfolioHeader",
+   "kind": "value",
+   "expected": "144",
+   "usedBy": [
+    "client/lib/exits.mjs PORTFOLIO.legBase"
+   ]
+  },
+  {
+   "id": "portfolio.size",
+   "key": "layout:Percolator.PflOff.size",
+   "kind": "value",
+   "expected": "976",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean SIZE_PORTFOLIO",
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs PFL.size",
+    "client/lib/exits.mjs PORTFOLIO.size"
+   ]
+  },
+  {
+   "id": "adapter.size",
+   "key": "adapter:Percolator.OracleAdapter.AdpOff.size",
+   "kind": "value",
+   "expected": "312",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean SIZE_ADAPTER"
+   ]
+  },
+  {
+   "id": "matcherContext.size",
+   "key": "matcher:Percolator.OracleAmmMatcher.AmmOff.size",
+   "kind": "value",
+   "expected": "1856",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean SIZE_MATCHER"
+   ]
+  },
+  {
+   "id": "vault.size",
+   "key": "vault:Percolator.PercolatorVault.PvOff.size",
+   "kind": "value",
+   "expected": "304",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean SIZE_VAULT",
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "receipt.size",
+   "key": "vault:Percolator.PercolatorVault.PvRecOff.size",
+   "kind": "value",
+   "expected": "152",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean SIZE_RECEIPT"
+   ]
+  },
+  {
+   "id": "magic.market",
+   "key": "layout:Percolator.MAGIC_MARKET",
+   "kind": "value",
+   "expected": "0x50544B4D",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean MAGIC_MARKET",
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "magic.dex",
+   "key": "layout:Percolator.MAGIC_DEX",
+   "kind": "value",
+   "expected": "0x58454450",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "magic.vault",
+   "key": "vault:Percolator.PercolatorVault.MAGIC_PVAULT",
+   "kind": "value",
+   "expected": "0x544C5650",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "tag.vaultAuth",
+   "key": "vault:Percolator.PercolatorVault.TAG_PV_AUTH",
+   "kind": "value",
+   "expected": "0x746C7670",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean TAG_VAULT_AUTH"
+   ]
+  },
+  {
+   "id": "tag.oracleAuth",
+   "key": "adapter:Percolator.OracleAdapter.TAG_ORAC_AUTH",
+   "kind": "value",
+   "expected": "0x6361726F",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean TAG_ORACLE"
+   ]
+  },
+  {
+   "id": "scale.position",
+   "key": "layout:Percolator.POS_SCALE",
+   "kind": "value",
+   "expected": "1000000",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean POS_SCALE",
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs POS_SCALE"
+   ]
+  },
+  {
+   "id": "limit.maxPrice",
+   "key": "layout:Percolator.MAX_PRICE",
+   "kind": "value",
+   "expected": "1000000000000",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean UPSTREAM_MAX_PRICE"
+   ]
+  },
+  {
+   "id": "limit.maxOi",
+   "key": "layout:Percolator.MAX_OI",
+   "kind": "value",
+   "expected": "10000000000000",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean UPSTREAM_MAX_OI"
+   ]
+  },
+  {
+   "id": "adapter.feedPythV2",
+   "key": "adapter:Percolator.OracleAdapter.FEED_PYTH_V2",
+   "kind": "value",
+   "expected": "1",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean FEED_PYTH_V2"
+   ]
+  },
+  {
+   "id": "adapter.discPythV2",
+   "key": "adapter:Percolator.OracleAdapter.DISC_PYTH_V2",
+   "kind": "value",
+   "expected": "0xCDF47E9D6323F122",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean PYTH_DISC"
+   ]
+  },
+  {
+   "id": "vault.totalPendingShares",
+   "key": "vault:Percolator.PercolatorVault.PvOff.totalPendingShares",
+   "kind": "value",
+   "expected": "296",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean VAULT_TOTAL_PENDING",
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs PV.totalPending"
+   ]
+  },
+  {
+   "id": "vault.totalShares",
+   "key": "vault:Percolator.PercolatorVault.PvOff.totalShares",
+   "kind": "value",
+   "expected": "152",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs PV.totalShares"
+   ]
+  },
+  {
+   "id": "vault.magic",
+   "key": "vault:Percolator.PercolatorVault.PvOff.magic",
+   "kind": "value",
+   "expected": "0",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "vault.percProg",
+   "key": "vault:Percolator.PercolatorVault.PvOff.percProg",
+   "kind": "value",
+   "expected": "8",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "vault.dex",
+   "key": "vault:Percolator.PercolatorVault.PvOff.dex",
+   "kind": "value",
+   "expected": "40",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "vault.vaultPortfolio",
+   "key": "vault:Percolator.PercolatorVault.PvOff.vaultPortfolio",
+   "kind": "value",
+   "expected": "72",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "receipt.shares",
+   "key": "vault:Percolator.PercolatorVault.PvRecOff.shares",
+   "kind": "value",
+   "expected": "72",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean RECEIPT_SHARES",
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs PVR.shares"
+   ]
+  },
+  {
+   "id": "receipt.pendingWithdrawShares",
+   "key": "vault:Percolator.PercolatorVault.PvRecOff.pendingWithdrawShares",
+   "kind": "value",
+   "expected": "88",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean RECEIPT_PENDING"
+   ]
+  },
+  {
+   "id": "Market.status",
+   "key": "layout:struct.Market.status",
+   "kind": "value",
+   "expected": "u8@4",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.status"
+   ]
+  },
+  {
+   "id": "Market.markPrice",
+   "key": "layout:struct.Market.markPrice",
+   "kind": "value",
+   "expected": "u64@80",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.markPrice"
+   ]
+  },
+  {
+   "id": "Market.lastOracleSlot",
+   "key": "layout:struct.Market.lastOracleSlot",
+   "kind": "value",
+   "expected": "u64@88",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.lastOracleSlot"
+   ]
+  },
+  {
+   "id": "Market.windDownSlot",
+   "key": "layout:struct.Market.windDownSlot",
+   "kind": "value",
+   "expected": "u64@96",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.windDownSlot"
+   ]
+  },
+  {
+   "id": "Market.insurance",
+   "key": "layout:struct.Market.insurance",
+   "kind": "value",
+   "expected": "u64@184",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.insurance"
+   ]
+  },
+  {
+   "id": "Market.oiLong",
+   "key": "layout:struct.Market.oiLong",
+   "kind": "value",
+   "expected": "u64@208",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.oiLong"
+   ]
+  },
+  {
+   "id": "Market.oiShort",
+   "key": "layout:struct.Market.oiShort",
+   "kind": "value",
+   "expected": "u64@216",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.oiShort"
+   ]
+  },
+  {
+   "id": "Market.rewardAccrued",
+   "key": "layout:struct.Market.rewardAccrued",
+   "kind": "value",
+   "expected": "u64@304",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.rewardAccrued"
+   ]
+  },
+  {
+   "id": "Market.buffer",
+   "key": "layout:struct.Market.buffer",
+   "kind": "value",
+   "expected": "u64@400",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.buffer"
+   ]
+  },
+  {
+   "id": "Market.rewardRecipient",
+   "key": "layout:struct.Market.rewardRecipient",
+   "kind": "value",
+   "expected": "pubkey@312",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean MARKET_REWARD_RECIPIENT",
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT.rewardRecipient"
+   ]
+  },
+  {
+   "id": "Dex.vaultBalance",
+   "key": "layout:struct.Dex.vaultBalance",
+   "kind": "value",
+   "expected": "u64@88",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs DEX.vaultBalance"
+   ]
+  },
+  {
+   "id": "Dex.totalCapital",
+   "key": "layout:struct.Dex.totalCapital",
+   "kind": "value",
+   "expected": "u64@96",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs DEX.totalCapital"
+   ]
+  },
+  {
+   "id": "Dex.totalInsurance",
+   "key": "layout:struct.Dex.totalInsurance",
+   "kind": "value",
+   "expected": "u64@104",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs DEX.totalInsurance"
+   ]
+  },
+  {
+   "id": "Dex.totalResidual",
+   "key": "layout:struct.Dex.totalResidual",
+   "kind": "value",
+   "expected": "u64@112",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs DEX.totalResidual"
+   ]
+  },
+  {
+   "id": "Dex.totalRewards",
+   "key": "layout:struct.Dex.totalRewards",
+   "kind": "value",
+   "expected": "u64@120",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs DEX.totalRewards"
+   ]
+  },
+  {
+   "id": "Dex.totalBuffer",
+   "key": "layout:struct.Dex.totalBuffer",
+   "kind": "value",
+   "expected": "u64@128",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs DEX.totalBuffer"
+   ]
+  },
+  {
+   "id": "PortfolioHeader.dex",
+   "key": "layout:struct.PortfolioHeader.dex",
+   "kind": "value",
+   "expected": "pubkey@24",
+   "usedBy": [
+    "client/lib/exits.mjs PORTFOLIO.dex"
+   ]
+  },
+  {
+   "id": "PortfolioHeader.totalLockedMm",
+   "key": "layout:struct.PortfolioHeader.totalLockedMm",
+   "kind": "value",
+   "expected": "u64@16",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs PFL.lockedMm"
+   ]
+  },
+  {
+   "id": "PortfolioHeader.capital",
+   "key": "layout:struct.PortfolioHeader.capital",
+   "kind": "value",
+   "expected": "u64@88",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs PFL.freeCapital"
+   ]
+  },
+  {
+   "id": "Leg.active",
+   "key": "layout:struct.Leg.active",
+   "kind": "value",
+   "expected": "u8@0",
+   "usedBy": [
+    "client/lib/exits.mjs activeLegs"
+   ]
+  },
+  {
+   "id": "Leg.side",
+   "key": "layout:struct.Leg.side",
+   "kind": "value",
+   "expected": "u8@1",
+   "usedBy": [
+    "client/lib/exits.mjs activeLegs"
+   ]
+  },
+  {
+   "id": "Leg.market",
+   "key": "layout:struct.Leg.market",
+   "kind": "value",
+   "expected": "pubkey@16",
+   "usedBy": [
+    "client/lib/exits.mjs PORTFOLIO.legMarket"
+   ]
+  },
+  {
+   "id": "Leg.rawBasis",
+   "key": "layout:struct.Leg.rawBasis",
+   "kind": "value",
+   "expected": "u64@48",
+   "usedBy": [
+    "client/lib/exits.mjs activeLegs"
+   ]
+  },
+  {
+   "id": "Market.marketId",
+   "key": "layout:struct.Market.marketId",
+   "kind": "value",
+   "expected": "u64@8",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean OFF_MARKET_ID reads",
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitVault"
+   ]
+  },
+  {
+   "id": "Market.magic",
+   "key": "layout:struct.Market.magic",
+   "kind": "value",
+   "expected": "u32@0",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean marketClosed / MAGIC_MARKET checks",
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "Market.dex",
+   "key": "layout:struct.Market.dex",
+   "kind": "value",
+   "expected": "pubkey@16",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "Dex.magic",
+   "key": "layout:struct.Dex.magic",
+   "kind": "value",
+   "expected": "u32@0",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "Dex.quoteMint",
+   "key": "layout:struct.Dex.quoteMint",
+   "kind": "value",
+   "expected": "pubkey@8",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "Dex.vaultPda",
+   "key": "layout:struct.Dex.vaultPda",
+   "kind": "value",
+   "expected": "pubkey@40",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "PortfolioHeader.totalIm",
+   "key": "layout:struct.PortfolioHeader.totalIm",
+   "kind": "value",
+   "expected": "u64@104",
+   "usedBy": [
+    "client/lib/claim.mjs"
+   ]
+  },
+  {
+   "id": "Leg.posPnl",
+   "key": "layout:struct.Leg.posPnl",
+   "kind": "value",
+   "expected": "u64@64",
+   "usedBy": [
+    "client/lib/claim.mjs"
+   ]
+  },
+  {
+   "id": "limit.maxLegs",
+   "key": "layout:Percolator.MAX_LEGS",
+   "kind": "value",
+   "expected": "8",
+   "usedBy": [
+    "client/lib/exits.mjs PORTFOLIO.legs"
+   ]
+  },
+  {
+   "id": "tag.dexVault",
+   "key": "layout:Percolator.TAG_DEX_VAULT",
+   "kind": "value",
+   "expected": "0x746C7664",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-lib.mjs dexVaultOf",
+    "client/lib/perpup.mjs"
+   ]
+  },
+  {
+   "id": "adapter.pythMinSize",
+   "key": "adapter:Percolator.OracleAdapter.PythOff.minSize",
+   "kind": "value",
+   "expected": "133",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean PYTH_MIN_SIZE"
+   ]
+  },
+  {
+   "id": "error.insufficientMargin",
+   "key": "layout:Percolator.PErr.insufficientMargin",
+   "kind": "value",
+   "expected": "107",
+   "usedBy": [
+    "client/lib/claim.mjs REFUSALS",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "error.stalePortfolioLeg",
+   "key": "layout:Percolator.PErr.stalePortfolioLeg",
+   "kind": "value",
+   "expected": "122",
+   "usedBy": [
+    "client/lib/claim.mjs REFUSALS",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "error.oracleSameSlot",
+   "key": "layout:Percolator.PErr.oracleSameSlot",
+   "kind": "value",
+   "expected": "126",
+   "usedBy": [
+    "client/lib/claim.mjs REFUSALS",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "error.feedStale",
+   "key": "adapter:Percolator.OracleAdapter.OErr.feedStale",
+   "kind": "value",
+   "expected": "300",
+   "usedBy": [
+    "client/lib/claim.mjs REFUSALS",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "error.feedWideConf",
+   "key": "adapter:Percolator.OracleAdapter.OErr.feedWideConf",
+   "kind": "value",
+   "expected": "301",
+   "usedBy": [
+    "client/lib/claim.mjs REFUSALS",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "error.spotDiverged",
+   "key": "vault:Percolator.PercolatorVault.VErr.spotDiverged",
+   "kind": "value",
+   "expected": "509",
+   "usedBy": [
+    "client/lib/claim.mjs REFUSALS",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "error.imCapExceeded",
+   "key": "vault:Percolator.PercolatorVault.VErr.imCapExceeded",
+   "kind": "value",
+   "expected": "510",
+   "usedBy": [
+    "client/lib/claim.mjs REFUSALS",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "side.FLAT",
+   "key": "layout:Percolator.SIDE_FLAT",
+   "kind": "value",
+   "expected": "0",
+   "usedBy": [
+    "client/lib/exits.mjs activeLegs"
+   ]
+  },
+  {
+   "id": "side.LONG",
+   "key": "layout:Percolator.SIDE_LONG",
+   "kind": "value",
+   "expected": "1",
+   "usedBy": [
+    "client/lib/exits.mjs activeLegs"
+   ]
+  },
+  {
+   "id": "side.SHORT",
+   "key": "layout:Percolator.SIDE_SHORT",
+   "kind": "value",
+   "expected": "2",
+   "usedBy": [
+    "client/lib/exits.mjs activeLegs"
+   ]
+  },
+  {
+   "id": "status.ACTIVE",
+   "key": "layout:Percolator.STATUS_ACTIVE",
+   "kind": "value",
+   "expected": "0",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT_STATUS"
+   ]
+  },
+  {
+   "id": "status.WINDDOWN",
+   "key": "layout:Percolator.STATUS_WINDDOWN",
+   "kind": "value",
+   "expected": "1",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT_STATUS"
+   ]
+  },
+  {
+   "id": "status.RESOLVED",
+   "key": "layout:Percolator.STATUS_RESOLVED",
+   "kind": "value",
+   "expected": "2",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs MKT_STATUS"
+   ]
+  },
+  {
+   "id": "error.oracleNotStale",
+   "key": "layout:Percolator.PErr.oracleNotStale",
+   "kind": "value",
+   "expected": "105",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs CORE_ERR",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "error.insufficientFunds",
+   "key": "layout:Percolator.PErr.insufficientFunds",
+   "kind": "value",
+   "expected": "108",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs CORE_ERR",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "error.nonzeroOi",
+   "key": "layout:Percolator.PErr.nonzeroOi",
+   "kind": "value",
+   "expected": "118",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs CORE_ERR",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "error.legNotFound",
+   "key": "layout:Percolator.PErr.legNotFound",
+   "kind": "value",
+   "expected": "125",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs CORE_ERR",
+    "docs/ERRORS.md"
+   ]
+  },
+  {
+   "id": "opcode.core.0",
+   "key": "core:opcode.0",
+   "kind": "opcode",
+   "expected": "SimpleOps.handleInitDex",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-lib.mjs data.initDex"
+   ]
+  },
+  {
+   "id": "closure.core.handleInitDex",
+   "key": "core:closure.handleInitDex",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-lib.mjs data.initDex"
+   ]
+  },
+  {
+   "id": "wire.core.handleInitDex",
+   "key": "core:wire.handleInitDex",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-lib.mjs data.initDex"
+   ]
+  },
+  {
+   "id": "opcode.core.2",
+   "key": "core:opcode.2",
+   "kind": "opcode",
+   "expected": "SimpleOps.handleCreateMarket",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiCreateMarket"
+   ]
+  },
+  {
+   "id": "closure.core.handleCreateMarket",
+   "key": "core:closure.handleCreateMarket",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiCreateMarket"
+   ]
+  },
+  {
+   "id": "wire.core.handleCreateMarket",
+   "key": "core:wire.handleCreateMarket",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiCreateMarket"
+   ]
+  },
+  {
+   "id": "opcode.core.5",
+   "key": "core:opcode.5",
+   "kind": "opcode",
+   "expected": "SimpleOps.handleInitPortfolio",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.initPortfolio"
+   ]
+  },
+  {
+   "id": "closure.core.handleInitPortfolio",
+   "key": "core:closure.handleInitPortfolio",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.initPortfolio"
+   ]
+  },
+  {
+   "id": "wire.core.handleInitPortfolio",
+   "key": "core:wire.handleInitPortfolio",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.initPortfolio"
+   ]
+  },
+  {
+   "id": "opcode.core.6",
+   "key": "core:opcode.6",
+   "kind": "opcode",
+   "expected": "VaultOps.handleDepositCollateral",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.depositCollateral",
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "closure.core.handleDepositCollateral",
+   "key": "core:closure.handleDepositCollateral",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.depositCollateral",
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "wire.core.handleDepositCollateral",
+   "key": "core:wire.handleDepositCollateral",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.depositCollateral",
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "opcode.core.7",
+   "key": "core:opcode.7",
+   "kind": "opcode",
+   "expected": "VaultOps.handleWithdrawCollateral",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.withdrawCollateral"
+   ]
+  },
+  {
+   "id": "closure.core.handleWithdrawCollateral",
+   "key": "core:closure.handleWithdrawCollateral",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.withdrawCollateral"
+   ]
+  },
+  {
+   "id": "wire.core.handleWithdrawCollateral",
+   "key": "core:wire.handleWithdrawCollateral",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.withdrawCollateral"
+   ]
+  },
+  {
+   "id": "opcode.core.10",
+   "key": "core:opcode.10",
+   "kind": "opcode",
+   "expected": "TradeAndLiqOps.handleRefreshLeg",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.refreshLeg"
+   ]
+  },
+  {
+   "id": "closure.core.handleRefreshLeg",
+   "key": "core:closure.handleRefreshLeg",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.refreshLeg"
+   ]
+  },
+  {
+   "id": "wire.core.handleRefreshLeg",
+   "key": "core:wire.handleRefreshLeg",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.refreshLeg"
+   ]
+  },
+  {
+   "id": "opcode.core.13",
+   "key": "core:opcode.13",
+   "kind": "opcode",
+   "expected": "TradeAndLiqOps.handleClearDeadLeg",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.clearDeadLeg",
+    "client/lib/exits.mjs"
+   ]
+  },
+  {
+   "id": "closure.core.handleClearDeadLeg",
+   "key": "core:closure.handleClearDeadLeg",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.clearDeadLeg",
+    "client/lib/exits.mjs"
+   ]
+  },
+  {
+   "id": "wire.core.handleClearDeadLeg",
+   "key": "core:wire.handleClearDeadLeg",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.clearDeadLeg",
+    "client/lib/exits.mjs"
+   ]
+  },
+  {
+   "id": "opcode.core.14",
+   "key": "core:opcode.14",
+   "kind": "opcode",
+   "expected": "SimpleOps.handleStartWindDown",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.startWindDown"
+   ]
+  },
+  {
+   "id": "closure.core.handleStartWindDown",
+   "key": "core:closure.handleStartWindDown",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.startWindDown"
+   ]
+  },
+  {
+   "id": "wire.core.handleStartWindDown",
+   "key": "core:wire.handleStartWindDown",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.startWindDown"
+   ]
+  },
+  {
+   "id": "opcode.core.16",
+   "key": "core:opcode.16",
+   "kind": "opcode",
+   "expected": "SimpleOps.handleResolveMarket",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.resolveMarket"
+   ]
+  },
+  {
+   "id": "closure.core.handleResolveMarket",
+   "key": "core:closure.handleResolveMarket",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.resolveMarket"
+   ]
+  },
+  {
+   "id": "wire.core.handleResolveMarket",
+   "key": "core:wire.handleResolveMarket",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.resolveMarket"
+   ]
+  },
+  {
+   "id": "opcode.core.17",
+   "key": "core:opcode.17",
+   "kind": "opcode",
+   "expected": "TradeAndLiqOps.handleClaimResolved",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.claimResolved"
+   ]
+  },
+  {
+   "id": "closure.core.handleClaimResolved",
+   "key": "core:closure.handleClaimResolved",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.claimResolved"
+   ]
+  },
+  {
+   "id": "wire.core.handleClaimResolved",
+   "key": "core:wire.handleClaimResolved",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.claimResolved"
+   ]
+  },
+  {
+   "id": "opcode.core.21",
+   "key": "core:opcode.21",
+   "kind": "opcode",
+   "expected": "VaultOps.handleClaimReward",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "closure.core.handleClaimReward",
+   "key": "core:closure.handleClaimReward",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "wire.core.handleClaimReward",
+   "key": "core:wire.handleClaimReward",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean"
+   ]
+  },
+  {
+   "id": "opcode.core.23",
+   "key": "core:opcode.23",
+   "kind": "opcode",
+   "expected": "TradeAndLiqOps.handleTradeWithMatcher",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.trade"
+   ]
+  },
+  {
+   "id": "closure.core.handleTradeWithMatcher",
+   "key": "core:closure.handleTradeWithMatcher",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.trade"
+   ]
+  },
+  {
+   "id": "wire.core.handleTradeWithMatcher",
+   "key": "core:wire.handleTradeWithMatcher",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.trade"
+   ]
+  },
+  {
+   "id": "opcode.vault.0",
+   "key": "vault:opcode.0",
+   "kind": "opcode",
+   "expected": "handleInitVault",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitVault"
+   ]
+  },
+  {
+   "id": "closure.vault.handleInitVault",
+   "key": "vault:closure.handleInitVault",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitVault"
+   ]
+  },
+  {
+   "id": "wire.vault.handleInitVault",
+   "key": "vault:wire.handleInitVault",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitVault"
+   ]
+  },
+  {
+   "id": "opcode.vault.1",
+   "key": "vault:opcode.1",
+   "kind": "opcode",
+   "expected": "handleSetVaultMatcher",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiSetMatcher"
+   ]
+  },
+  {
+   "id": "closure.vault.handleSetVaultMatcher",
+   "key": "vault:closure.handleSetVaultMatcher",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiSetMatcher"
+   ]
+  },
+  {
+   "id": "wire.vault.handleSetVaultMatcher",
+   "key": "vault:wire.handleSetVaultMatcher",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiSetMatcher"
+   ]
+  },
+  {
+   "id": "opcode.vault.2",
+   "key": "vault:opcode.2",
+   "kind": "opcode",
+   "expected": "handleDepositVault",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiDeposit"
+   ]
+  },
+  {
+   "id": "closure.vault.handleDepositVault",
+   "key": "vault:closure.handleDepositVault",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiDeposit"
+   ]
+  },
+  {
+   "id": "wire.vault.handleDepositVault",
+   "key": "vault:wire.handleDepositVault",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiDeposit"
+   ]
+  },
+  {
+   "id": "opcode.vault.3",
+   "key": "vault:opcode.3",
+   "kind": "opcode",
+   "expected": "handleWithdrawVault",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiWithdraw"
+   ]
+  },
+  {
+   "id": "closure.vault.handleWithdrawVault",
+   "key": "vault:closure.handleWithdrawVault",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiWithdraw"
+   ]
+  },
+  {
+   "id": "wire.vault.handleWithdrawVault",
+   "key": "vault:wire.handleWithdrawVault",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiWithdraw"
+   ]
+  },
+  {
+   "id": "opcode.adapter.0",
+   "key": "adapter:opcode.0",
+   "kind": "opcode",
+   "expected": "handleInitAdapter",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitAdapter"
+   ]
+  },
+  {
+   "id": "closure.adapter.handleInitAdapter",
+   "key": "adapter:closure.handleInitAdapter",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitAdapter"
+   ]
+  },
+  {
+   "id": "wire.adapter.handleInitAdapter",
+   "key": "adapter:wire.handleInitAdapter",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitAdapter"
+   ]
+  },
+  {
+   "id": "opcode.adapter.1",
+   "key": "adapter:opcode.1",
+   "kind": "opcode",
+   "expected": "handleCrank",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.adapterCrank",
+    "protocol/generations/curve-first-1/sources/feed/Feed.lean"
+   ]
+  },
+  {
+   "id": "closure.adapter.handleCrank",
+   "key": "adapter:closure.handleCrank",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.adapterCrank",
+    "protocol/generations/curve-first-1/sources/feed/Feed.lean"
+   ]
+  },
+  {
+   "id": "wire.adapter.handleCrank",
+   "key": "adapter:wire.handleCrank",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.adapterCrank",
+    "protocol/generations/curve-first-1/sources/feed/Feed.lean"
+   ]
+  },
+  {
+   "id": "opcode.matcher.0",
+   "key": "matcher:opcode.0",
+   "kind": "opcode",
+   "expected": "handleInitOracleAmm",
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitMatcher"
+   ]
+  },
+  {
+   "id": "closure.matcher.handleInitOracleAmm",
+   "key": "matcher:closure.handleInitOracleAmm",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitMatcher"
+   ]
+  },
+  {
+   "id": "wire.matcher.handleInitOracleAmm",
+   "key": "matcher:wire.handleInitOracleAmm",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/sources/launch/Launch.lean cpiInitMatcher"
+   ]
+  },
+  {
+   "id": "opcode.matcher.2",
+   "key": "matcher:opcode.2",
+   "kind": "opcode",
+   "expected": "handleOracleAmmQuote",
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.trade (Core calls the matcher)"
+   ]
+  },
+  {
+   "id": "closure.matcher.handleOracleAmmQuote",
+   "key": "matcher:closure.handleOracleAmmQuote",
+   "kind": "closure",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.trade (Core calls the matcher)"
+   ]
+  },
+  {
+   "id": "wire.matcher.handleOracleAmmQuote",
+   "key": "matcher:wire.handleOracleAmmQuote",
+   "kind": "wire",
+   "expected": null,
+   "usedBy": [
+    "protocol/generations/curve-first-1/release/rehearse-market.mjs ix.trade (Core calls the matcher)"
+   ]
+  }
+ ]
+}

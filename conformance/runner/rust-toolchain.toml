@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The PerpUp Authors
+# The nightly the LiteSVM tests of the generations use (protocol/generations/rust-toolchain.toml); keep the two equal.
+[toolchain]
+channel = "nightly-2026-11-19"
+profile = "minimal"

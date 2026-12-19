@@ -1,0 +1,216 @@
+{
+  "$spdx": [
+    "SPDX-License-Identifier: Apache-2.0",
+    "SPDX-FileCopyrightText: 2026 The PerpUp Authors"
+  ],
+  "format": "perpup-conformance/1",
+  "name": "feeSplitter.crank.frozen-treasury-refused",
+  "description": "Crank with a frozen treasury token account of the treasury owner is refused (808).",
+  "kind": "recorded",
+  "rule": "SPEC 4 Fees: the treasury is an initialised, not frozen classic SPL token account of the quote mint",
+  "tags": [
+    "feeSplitter",
+    "crank",
+    "refusal"
+  ],
+  "source": {
+    "ordinal": 17,
+    "scenario": "perpup_fee_splitter_hostile_token_states"
+  },
+  "runtime": {
+    "clock": {
+      "slot": "100",
+      "epochStartTimestamp": "0",
+      "epoch": "0",
+      "leaderScheduleEpoch": "0",
+      "unixTimestamp": "1760000000"
+    },
+    "rent": {
+      "lamportsPerByte": "5080"
+    },
+    "featureSet": "litesvm-0.18.2-mainnet",
+    "assumedPrograms": [
+      {
+        "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "name": "spl-token"
+      }
+    ]
+  },
+  "programs": [
+    {
+      "role": "core",
+      "address": "EjdFs4sHZiQ9hDiGBG1ie161KCVvfz5WTVHHSC3rrCps",
+      "referenceSha256": "a79323f143268571169ff496118d9e8149e0eb942297a40779e5280d0d947e26"
+    },
+    {
+      "role": "feeSplitter",
+      "address": "1119DWteoLSdjvrT6g6L8C2PfDD2faiTQUpsjY2RiF",
+      "referenceSha256": "7abba6155b6e26bdff29eeefa30eb0d76c430612a0c3f897a4cba19f991b0636"
+    }
+  ],
+  "accounts": [
+    {
+      "address": "389sFWvnH5CU1aycTKLqK9VpGnRS4eBWKqhkpFf24NCQ",
+      "lamports": "10000000",
+      "owner": "EjdFs4sHZiQ9hDiGBG1ie161KCVvfz5WTVHHSC3rrCps",
+      "executable": false,
+      "data": "UERFWAD/BgA0vtLNpWTq4Xx+PF+974vrhnMA78jM4ucp6+SS/lrz0skiS8zqChNb2fU70nIbKfFOW8A1ExrpzEhcn/NZP0hjAgAAAAAAAAAAAAAAAAAAAABOclMAAAAA/g8pUwAAAAAAAAAAAAAAAAAAAAAAAAAAAj5JAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "address": "4YtxzygXoq9J56MS9UMBjWpgciKvBFkNvxVhX1Rzht4h",
+      "lamports": "10000000",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "AQAAADRChUaLxr6q6BaVqDOapanM92qWLC2sbM2Weaa4Uf0hAEB6EPNaAAAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "address": "7JpaCFpFBWPt7RZvSgHomNH1Tw3CjN9eL6zFRnjZjFYd",
+      "lamports": "10000000",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "NL7SzaVk6uF8fjxfve+L64ZzAO/IzOLnKevkkv5a89Jd0QdEFhMGRAvSyGEf9Wo77JJPIdQQou7xSoOi5tgXhAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "B4kGqaVxUk9pqenJinDEcSZj97Cjr4vH8y7YQ9mDrfvv",
+      "lamports": "100000000",
+      "owner": "36tHskTtxFXaUfDxpF5gDDxdHE6iUPmjwPrLbDmagMsU",
+      "executable": false,
+      "data": "UFZMVPwBAADME1GxNpRyZ/hMYtwAgXiLxYHUOCJB/h/0dIWfQgOTnB+MdvsUC38ui2NAfvH2dXK7HZy+xCZ7Yjw0RsejeofRCtGum694KKWbyeEHaAtLDXXun91Vc9wNLhy149FDCggW9Nu4pWYoRX/4EdBaoNgsJ0w2myD32KwXzbvrYXKpWgAAAAAAAAAAAOQLVAIAAAAA6aQ1AAAAAEBCDwAAAAAAAAAAApH67GnYXioXT2s4ohQRHj4dJl8AqZ7icS4XgOUBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA6aQ1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "address": "Bq7xLnW6JtpKaiaUBTvyGtkMK6WLj52PR3jE73gGdYGz",
+      "lamports": "10000000",
+      "owner": "EjdFs4sHZiQ9hDiGBG1ie161KCVvfz5WTVHHSC3rrCps",
+      "executable": false,
+      "data": "TUtUUAAAAAABAAAAAAAAAB+MdvsUC38ui2NAfvH2dXK7HZy+xCZ7Yjw0RsejeofR1Y3v0Kbf+cBO4Tf1qwOyefG4ChgOozd9qEpeDvDyowoA4fUFAAAAAGQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPQBAAAAAAAAAAAAAAAAAADoAwAAAAAAAPQBAAAAAAAAMgAAAAAAAAAeAAAAAAAAAEsAAAAAAAAAABCl1OgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMSegAAAAAAAxJ6AAAAAAADEnoAAAAAAAMSegAAAAAAAMqaOwAAAAAAypo7AAAAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAABAAAAAAAAAAI+SQAAAAAAQumJyzGPVeWOn2xOvUKo5FXzjWBYqtS2Y0eo41lYoRsAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    },
+    {
+      "address": "DQ6n2u42NgSXyz8CvTR6pghjvjhc5ur1o5XUuArdAYqE",
+      "lamports": "1000000000",
+      "owner": "11111111111111111111111111111111",
+      "executable": false,
+      "data": ""
+    },
+    {
+      "address": "EY9HBBvmfeJfYPV779FEHcRYwWYzWcuwd39FvjZ8Q3vJ",
+      "lamports": "2039280",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "NL7SzaVk6uF8fjxfve+L64ZzAO/IzOLnKevkkv5a89LJIkvM6goTW9n1O9JyGynxTlvANRMa6cxIXJ/zWT9IYwBOclMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "FS94C79nhQVN611ybjnLeGioSwLUdTGBcuHYkETe49aU",
+      "lamports": "10000000",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "executable": false,
+      "data": "NL7SzaVk6uF8fjxfve+L64ZzAO/IzOLnKevkkv5a89JC6YnLMY9V5Y6fbE69QqjkVfONYFiq1LZjR6jjWVihGwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "address": "jEXDAUrx7X6uUFgFr8DF2hDZ6g8Pu35bzXT4jEdobfM",
+      "lamports": "10000000",
+      "owner": "EjdFs4sHZiQ9hDiGBG1ie161KCVvfz5WTVHHSC3rrCps",
+      "executable": false,
+      "data": "UEZMTwAAAAAAAAAAAAAAAA9aYgIAAAAAH4x2+xQLfy6LY0B+8fZ1crsdnL7EJntiPDRGx6N6h9GZolaHO5VArD3JqOjO5fpEehOoSgJe/brCDeYCXlZG8yovUTMAAAAAD1piAgAAAAAetMQEAAAAAGsO0SsDP909Bcp80iFBImcHWeNDDMwpWOLBScn2WnvXAQEAAQAAAAABAAAAAAAAAKDonHbshvllCfGRrJm7EGRvJiB+g8nZ7eY9WuMxkZxrAxJ6AAAAAAAAAAAAAAAAQAAAAAAAAAAAD1piAgAAAAAetMQEAAAAAGQAAAAAAAAAD1piAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    }
+  ],
+  "transaction": {
+    "version": "legacy",
+    "feePayer": "DQ6n2u42NgSXyz8CvTR6pghjvjhc5ur1o5XUuArdAYqE",
+    "signers": [
+      "DQ6n2u42NgSXyz8CvTR6pghjvjhc5ur1o5XUuArdAYqE"
+    ],
+    "instructions": [
+      {
+        "programId": "1119DWteoLSdjvrT6g6L8C2PfDD2faiTQUpsjY2RiF",
+        "accounts": [
+          {
+            "pubkey": "Bq7xLnW6JtpKaiaUBTvyGtkMK6WLj52PR3jE73gGdYGz",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "B4kGqaVxUk9pqenJinDEcSZj97Cjr4vH8y7YQ9mDrfvv",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "5WCT8PBS3hhQmVsGvM9NKziRmT7u1Dbhu3Q78HjtsBkv",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "FS94C79nhQVN611ybjnLeGioSwLUdTGBcuHYkETe49aU",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "7JpaCFpFBWPt7RZvSgHomNH1Tw3CjN9eL6zFRnjZjFYd",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "389sFWvnH5CU1aycTKLqK9VpGnRS4eBWKqhkpFf24NCQ",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "jEXDAUrx7X6uUFgFr8DF2hDZ6g8Pu35bzXT4jEdobfM",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "4YtxzygXoq9J56MS9UMBjWpgciKvBFkNvxVhX1Rzht4h",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "EY9HBBvmfeJfYPV779FEHcRYwWYzWcuwd39FvjZ8Q3vJ",
+            "isSigner": false,
+            "isWritable": true
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "isSigner": false,
+            "isWritable": false
+          },
+          {
+            "pubkey": "EjdFs4sHZiQ9hDiGBG1ie161KCVvfz5WTVHHSC3rrCps",
+            "isSigner": false,
+            "isWritable": false
+          }
+        ],
+        "data": "AP8="
+      }
+    ]
+  },
+  "expect": {
+    "status": "failure",
+    "error": {
+      "scope": "instruction",
+      "instructionIndex": 0,
+      "type": "Custom",
+      "code": 808
+    },
+    "accounts": [
+      {
+        "address": "DQ6n2u42NgSXyz8CvTR6pghjvjhc5ur1o5XUuArdAYqE",
+        "exists": true,
+        "lamports": "999995000",
+        "owner": "11111111111111111111111111111111",
+        "executable": false,
+        "data": ""
+      }
+    ],
+    "unchanged": [
+      "389sFWvnH5CU1aycTKLqK9VpGnRS4eBWKqhkpFf24NCQ",
+      "4YtxzygXoq9J56MS9UMBjWpgciKvBFkNvxVhX1Rzht4h",
+      "5WCT8PBS3hhQmVsGvM9NKziRmT7u1Dbhu3Q78HjtsBkv",
+      "7JpaCFpFBWPt7RZvSgHomNH1Tw3CjN9eL6zFRnjZjFYd",
+      "B4kGqaVxUk9pqenJinDEcSZj97Cjr4vH8y7YQ9mDrfvv",
+      "Bq7xLnW6JtpKaiaUBTvyGtkMK6WLj52PR3jE73gGdYGz",
+      "EY9HBBvmfeJfYPV779FEHcRYwWYzWcuwd39FvjZ8Q3vJ",
+      "FS94C79nhQVN611ybjnLeGioSwLUdTGBcuHYkETe49aU",
+      "jEXDAUrx7X6uUFgFr8DF2hDZ6g8Pu35bzXT4jEdobfM"
+    ]
+  }
+}

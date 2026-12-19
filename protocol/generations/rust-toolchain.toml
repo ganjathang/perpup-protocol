@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The PerpUp Authors
+# One exact nightly for Cargo invocations below protocol/generations/ (the next-generation build and harness crate).
+# It is deliberately not at protocol/: frozen flows (test-v2.sh, prepare-v2.sh and the other script families) run under protocol/.build or protocol/devnet and keep their previous ambient toolchain.
+# This is the nightly of the most recent deployed builds (see tools.rust in the 17 December 2026 upstream audit).
+# An explicit +toolchain argument or RUSTUP_TOOLCHAIN overrides this file, so released builds are unchanged.
+[toolchain]
+channel = "nightly-2026-11-19"
+profile = "minimal"

@@ -1,0 +1,68 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+-- Generation 1 SPEC 10.5, for the admitted CollectLocked byte fixtures.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌^◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use [], ◌∷◌
+from svm.Account use Db, Ix, Res, err, fld, key, ok, put
+from svm.Bytes use wr
+from svm.Spl use amount, transferChecked
+
+-- Quote allocated to the half-open interval [start, stop).
+unfoldable pub allocation : ℕ → ℕ → ℕ → ℕ → ℕ
+allocation start stop total quote = (quote * stop / total) - (quote * start / total)
+
+-- Same program, account order, curve signer privilege and data as Launch's CPI.
+-- The exporter checks canonical PDAs and the fixture's token and signer accounts.
+unfoldable pub payoutIx : Ix → ℕ → Ix
+payoutIx ix due = record
+  { prog = key ix 7
+  ; accs = [ key ix 4, key ix 6, key ix 5, key ix 1 ]
+  ; signers = [ key ix 1 ]
+  ; writable = [ key ix 4, key ix 5 ]
+  ; ixd = wr 8 [ 12, 0, 0, 0, 0, 0, 0, 0, 0, 6 ] 1 due
+  ; slot = ix.slot
+  ; slot_ok = ix.slot_ok }
+
+unfoldable pub markCollected : Ix → Res Db → Res Db
+markCollected ix (ok db) = ok (put 1 db (key ix 2) 9 1)
+markCollected ix (err code) = err code
+
+unfoldable pub finishPayout : Ix → ℕ → Res Db → Res Db
+finishPayout ix expected (ok db) = cond (eqb (amount db (key ix 4)) expected)
+  (markCollected ix (ok db)) (err 904)
+finishPayout ix expected (err code) = err code
+
+unfoldable pub pay : Ix → Db → ℕ → Res Db
+pay ix db due = cond (eqb due 0)
+  (markCollected ix (ok db))
+  (finishPayout ix (amount db (key ix 4) - due) (transferChecked (payoutIx ix due) db))
+
+-- The admitted fixtures vary the recorded holder, collected flag, epoch and
+-- interval endpoints. The signer, canonical addresses, layout and token shape
+-- are validated by the exporter before a fixture enters this model.
+unfoldable pub collect : Ix → Db → Res Db
+collect ix db =
+  let lot = key ix 2 in
+  let settlement = key ix 3 in
+  let epoch = fld 8 db lot 16 in
+  let start = fld 8 db lot 88 in
+  let stop = start + fld 8 db lot 96 in
+  let total = fld 8 db settlement 16 in
+  let quote = fld 8 db settlement 24 in
+  cond (eqb (fld 32 db lot 56) (key ix 0))
+    (cond (eqb (fld 1 db lot 9) 0)
+      (cond (eqb epoch (fld 8 db settlement 8))
+        (cond (ltb stop (2 ^ 64))
+          (cond (leb stop total)
+            (cond (eqb total 0) (err 0x1800000000) (pay ix db (allocation start stop total quote)))
+            (err 904))
+          (err 0x1800000000))
+        (err 929))
+      (err 930))
+    (err 901)
+
+unfoldable pub succeeded : Res Db → Bool
+succeeded (ok db) = true
+succeeded (err code) = false
