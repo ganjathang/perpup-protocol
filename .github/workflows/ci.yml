@@ -45,8 +45,41 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: node tools/run-tests.mjs
 
+  g1-spec-and-proofs:
+    name: Generation 1 specification, verifier and Lean proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: node tools/spec/check-spec.mjs
+      - run: node tools/spec/render-spec.mjs --check
+      - run: node --test tools/spec/check-spec.test.mjs tools/verify/verify-g1.test.mjs conformance/tools/export-collect-antt.test.mjs conformance/tools/export-antt.test.mjs
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/lean-4.36.0
+          key: lean-4.36.0-linux-x86_64-2b7ab1ed
+      - name: Install pinned Lean 4.36.0
+        run: |
+          if [ ! -x /tmp/lean-4.36.0/bin/lean ]; then
+            archive="$(mktemp)"
+            curl --retry 3 -fsSL "https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst" -o "$archive"
+            echo "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  $archive" | sha256sum -c -
+            mkdir -p /tmp/lean-4.36.0
+            tar --zstd -xf "$archive" --strip-components=1 -C /tmp/lean-4.36.0
+            rm -f "$archive"
+          fi
+          echo "/tmp/lean-4.36.0/bin" >> "$GITHUB_PATH"
+      - run: lean --version
+      - run: lean -DwarningAsError=true protocol/generations/g0001/proofs/Settlement.lean
+      - run: lean -DwarningAsError=true protocol/generations/g0001/proofs/FeeCarry.lean
+
   release-build:
-    name: Reproduce the seven release hashes and replay the proofs
+    name: Historical (curve-first-1) release hashes and proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -66,7 +99,7 @@ jobs:
       - run: node tools/verify/compare-build.mjs protocol/.build/generations/curve-first-1/build-receipt.json
 
   litesvm-tests:
-    name: LiteSVM tests of the three PerpUp programs
+    name: Historical (curve-first-1) LiteSVM tests
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:

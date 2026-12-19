@@ -13,10 +13,10 @@ PerpUp's programs are written in Lean 4, compiled to sBPF with [lean-svm](https:
 | Part | Status |
 | --- | --- |
 | Lean 4 programs, lean-svm certified compilation, Lean proofs | In use. Everything deployed is built this way |
-| Machine-readable specification: layouts, encodings, constants, errors in check order, numbered guarantees | In progress for the next generation |
-| Tool-neutral conformance suite: frozen fixtures (inputs, account snapshots, expected outputs or errors) that every implementation and every model has to pass | In progress |
-| CPI contracts with the Percolator programs, pinned to executable hashes | In progress |
-| First PerpUp handler checked in AnTT against the same fixtures | Planned. Not started |
+| Machine-readable specification: layouts, encodings, constants, errors in check order, numbered guarantees | In use for Generation 1 ([`protocol/generations/g0001/spec/`](../protocol/generations/g0001/spec/), checked by `tools/spec/check-spec.mjs`) |
+| Tool-neutral conformance suite: frozen fixtures (inputs, account snapshots, expected outputs or errors) that every implementation and every model has to pass | In use (68 frozen `curve-first-1` fixtures, 4 upstream `percolator-rattle` Core `RefreshLeg` vectors, and 30 Generation 1 draft vectors for `Aggregate`, `AssertPosition` and `CollectLocked`; [`conformance/README.md`](../conformance/README.md)) |
+| CPI contracts with the Percolator programs, pinned to executable hashes | In use for Generation 1 ([`CPI.md`](../protocol/generations/g0001/CPI.md), `spec/cpi.json`, [`2026-12-19-g0001-devnet.json`](../protocol/devnet/releases/2026-12-19-g0001-devnet.json)) |
+| First PerpUp handlers checked in AnTT against the same fixtures | **Checked (19 December 2026):** 173 declarations accepted, 0 rejections, 0 holes in 0.64 s against pinned Rattle checker `3237c149` and `svm-antt` `c2e6cc17` — `CollectModel.antt` + 8 Generation 1 `CollectLocked` fixtures and `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`) ([`conformance/antt/README.md`](../conformance/antt/README.md)) |
 | Programs compiled from Rattle | Not possible today: Rattle has no sBPF backend |
 
 ## How a switch works
@@ -30,4 +30,4 @@ Programs are immutable, so a switch never changes a deployed generation. It appl
 
 ## What we do not claim
 
-We have no AnTT or Rattle proofs today, and nothing here is checked by two proof systems. A first AnTT check of our own code is planned and not started. This page is updated when that changes.
+The AnTT checks cover concrete model and fixture modules (`Reopen` and Generation 1 `CollectLocked`) under the normal checker kernel, not an independent slow-kernel replay, full end-to-end equivalence across all Launch/FEED handlers, or equivalence with compiled sBPF binaries. Executable replay is covered separately by LiteSVM and on-chain byte verification.

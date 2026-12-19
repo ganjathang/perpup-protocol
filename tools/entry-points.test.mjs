@@ -55,6 +55,7 @@ const ENTRY_POINTS = [
   {file: 'tools/spec/render-spec.mjs', args: ['--check'], code: 0, out: /up to date/},
   {file: 'tools/verify/compare-build.mjs', args: [], code: 2, err: /Usage: node tools\/verify\/compare-build\.mjs/},
   {file: 'tools/verify/verify-devnet.mjs', args: ['--url', 'http://127.0.0.1:9'], code: 1, err: /./},
+  {file: 'tools/verify/verify-g1-devnet.mjs', args: ['--url', 'http://127.0.0.1:9'], code: 1, err: /./},
 ];
 
 const cleanEnv = () => {

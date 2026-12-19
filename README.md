@@ -2,9 +2,12 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # PerpUp Protocol
 
-Permissionless perpetual-futures markets for Solana tokens, bootstrapped by bonding curves.
+[![CI](https://github.com/ganjathang/perpup-protocol/actions/workflows/ci.yml/badge.svg)](https://github.com/ganjathang/perpup-protocol/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**Generation 1 · Solana Devnet · v0.2.0-alpha**. Start with the [specification](protocol/generations/g0001/SPEC.md), [five immutable deployments](docs/DEPLOYMENTS.md#generation-1), [proof replay](docs/PROOFS.md#generation-1) and [operating assumptions](docs/TRUST.md#generation-1). Earlier experimental generations ran on Devnet during development. Their sources remain here for regression testing and existing holders.
+Permissionless perpetual-futures markets for Solana tokens, bootstrapped by bonding curves. Live Devnet app: **[perpup.fun](https://perpup.fun)**.
+
+**Generation 1 (`v0.2.0-alpha`) · Solana Devnet · Five immutable programs.** Start with the [specification](protocol/generations/g0001/SPEC.md), [deployments](docs/DEPLOYMENTS.md#generation-1), [proofs](docs/PROOFS.md#generation-1), [verification toolchains](docs/TOOLCHAINS.md), and [operating assumptions](docs/TRUST.md#generation-1).
 
 Anyone can open a curve for a token mint. Buyers supply Devnet USDC and receive LP shares. Once the target is met and two venues provide fresh, agreeing prices, anyone can trigger migration in one transaction. Launch manages the pool portfolio in Core. LPs earn the spread and a share of trading fees. They also bear losses when traders profit.
 
@@ -13,33 +16,77 @@ When LPs redeem, some shares may stay locked to back existing positions. The loc
 > [!WARNING]
 > Devnet only. The programs have had an AI-assisted security review and no external audit. They run with Devnet USDC, which has no value. The $PERPUP spot token on Solana Mainnet is separate from this protocol and repository.
 
-## Generation 1
+## Quick verify (read-only, no keys)
 
-The design uses [Percolator Lean](https://github.com/aeyakovenko/percolator-lean) Core, Matcher and Oracle Adapter unchanged. Launch manages curves, trading-fee distribution and the pool. FEED combines two price observations from a single publisher. [lean-svm](https://github.com/aeyakovenko/lean-svm) compiles the on-chain Lean sources. [Trust assumptions](docs/TRUST.md) include the single publisher and the collateral issuer.
+Requires Node.js 20 or newer. Nothing is signed or sent.
 
-Check the specification and run the [locked settlement](protocol/generations/g0001/proofs/Settlement.lean)
-and [fee carry](protocol/generations/g0001/proofs/FeeCarry.lean) arithmetic proofs
-with Node.js and Lean 4.36.0. The fee proof covers arbitrary partitions before
-resolution, assuming exact integer arithmetic. It makes no claim about the
-ordering of settlement and resolution.
+```sh
+node tools/verify/verify-g1-devnet.mjs   # verifies all 5 immutable Devnet programs, SHA-256 bytes, DEX and vault
+node tools/spec/check-spec.mjs           # validates the machine-readable Generation 1 specification
+node tools/run-tests.mjs                 # offline unit and conformance format tests
+```
+
+`verify-g1-devnet.mjs` reads every Generation 1 program account and its program data at `finalized` commitment, verifies upgrade authority is `null`, checks exact SHA-256 digests and zero padding, and validates the Core DEX account and its derived quote-mint vault PDA. Pass `--elf-dir DIR` to compare against your own local build.
+
+## Generation 1 architecture
+
+Five immutable programs compiled with [lean-svm](https://github.com/aeyakovenko/lean-svm). Core, Matcher and Oracle Adapter are used unmodified from [Percolator Lean](https://github.com/aeyakovenko/percolator-lean) (commit `7bc56732`). Launch integrates bonding-curve funding, graduation, fee distribution, pool management and settled locked withdrawals without a separate Vault or fee-splitter program.
+
+```mermaid
+flowchart LR
+  P[Price publisher] -- "signed pool observations" --> FEED
+  subgraph PerpUp["PerpUp (Generation 1)"]
+    Launch
+    FEED
+  end
+  subgraph PL["Percolator Lean (unmodified)"]
+    Core
+    Matcher
+    A[Oracle Adapter]
+  end
+  FEED -- "price feed" --> A --> Core
+  FEED -- "price feed" --> Matcher
+  Launch -- "graduate, pool & locked exits" --> Core
+  Core -- "trading fees" --> Launch
+  Launch -- "treasury share" --> T[Treasury]
+```
+
+| Program | Devnet address | Role |
+| --- | --- | --- |
+| Core | [`Hrw6sDYc…1grY5`](https://explorer.solana.com/address/Hrw6sDYcvDthirkZ35TAQtZcSx8nsLwNE5FgT6o1grY5?cluster=devnet) | Clearing engine (unmodified Percolator Lean) |
+| Oracle Adapter | [`C3TcSMTQ…rSeC`](https://explorer.solana.com/address/C3TcSMTQE3jexbb4XMN8fzvxGHFDgvACnqZbbtr7rSeC?cluster=devnet) | Reads FEED and supplies marks to Core |
+| Matcher | [`CCn2RaUX…aHRz`](https://explorer.solana.com/address/CCn2RaUX75GMpT19y42jKPVxntFCmdz2oN74oCG7aHRz?cluster=devnet) | Oracle-priced AMM matcher |
+| FEED | [`SoQcJwFn…Mnux`](https://explorer.solana.com/address/SoQcJwFnFSPoLpJ6LYqQRSK5tc1nxCYqmwGfTXxMnux?cluster=devnet) | Verifies Ed25519-signed venue observations and aggregates two pools |
+| Launch | [`HaajrpGp…juHS`](https://explorer.solana.com/address/HaajrpGpYrQ6h73exH3d5acXVMf6VVLmLRtQ4aS5juHS?cluster=devnet) | Curves, graduation, pool management, fees and locked redemptions |
+
+Full program IDs, SHA-256 digests, byte sizes, deployed slots, DEX (`aniXDYsDUsexrEEQZaSJYBQxn2c4PfLtHPBAZwrDRJ1`) and authority-removal slots are in [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md#generation-1) and [`protocol/devnet/releases/2026-12-19-g0001-devnet.json`](protocol/devnet/releases/2026-12-19-g0001-devnet.json).
+
+## Dual verification: Lean 4 and Rattle / AnTT
+
+**Lean today. Rattle next. We support both.** On 18 December 2026 the author of Percolator started porting Percolator's models and proofs to [AnTT](https://github.com/aeyakovenko/svm-antt), the proof checker of Anthropic's Rattle ([percolator-rattle](https://github.com/aeyakovenko/percolator-rattle)). PerpUp keeps the specification, conformance fixtures and ABI independent of any single compiler or proof checker ([docs/TOOLCHAINS.md](docs/TOOLCHAINS.md)).
+
+| Layer | Checker | Scope |
+| --- | --- | --- |
+| Standalone G1 arithmetic proofs | Lean 4.36.0 | `Settlement.lean` (9 theorems) and `FeeCarry.lean` (3 theorems) — run in CI |
+| Full G1 proof replay | Lean 4.36.0 | 26 named G1 statements + 19 pinned upstream Core/Matcher/Adapter statements via [`tools/verify/replay-g1.py`](tools/verify/replay-g1.py) |
+| AnTT fixture & model checks | Rattle AnTT + `svm-antt` | **173 declarations accepted, 0 rejections, 0 holes** in 0.64 s — `CollectModel.antt` + 8 G1 `CollectLocked` fixtures reusing `svm-antt` SPL `TransferChecked`, plus `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`) ([`conformance/antt/README.md`](conformance/antt/README.md)) |
+| Conformance suite | LiteSVM (Rust) | 68 frozen `curve-first-1` fixtures, 4 upstream `percolator-rattle` Core `RefreshLeg` vectors, and 30 G1 draft vectors ([`conformance/README.md`](conformance/README.md)) |
+
+> [!NOTE]
+> Proofs check models or Lean source definitions, **not** compiled sBPF executables. The `lean-svm` compiler is not verified, and Rattle does not yet have an sBPF backend. Executable correspondence and runtime behavior are checked separately via LiteSVM and on-chain byte verification.
+
+Check the standalone G1 specification and arithmetic proofs locally (Node.js and Lean 4.36.0):
 
 ```sh
 node tools/spec/check-spec.mjs
 node --test tools/spec/check-spec.test.mjs
-lean protocol/generations/g0001/proofs/Settlement.lean
-lean protocol/generations/g0001/proofs/FeeCarry.lean
+lean -DwarningAsError=true protocol/generations/g0001/proofs/Settlement.lean
+lean -DwarningAsError=true protocol/generations/g0001/proofs/FeeCarry.lean
 ```
 
-The proof assumes the lots partition the epoch and are each collected once. It shows that the payouts sum to the amount withdrawn in any collection order and bounds the rounding error per lot. Account checks, settlement availability and executable behavior require separate verification.
+### Reproduce the Generation 1 local draft
 
-### Reproduce the local draft
-
-Use the pinned toolchain and a clean checkout of Percolator Lean. See the
-[Launch build](protocol/generations/g0001/sources/launch/README.md) and
-[FEED build](protocol/generations/g0001/sources/feed/README.md). The following
-example uses public synthetic identities for local replay only. Never fund or
-deploy these addresses. Set `UPSTREAM` to the built upstream checkout and put
-the [conformance runner](conformance/README.md) on PATH.
+Use the pinned toolchain and a clean checkout of Percolator Lean (`7bc56732ce90baa74456ec210df8f95dc397211b`). See the [Launch build](protocol/generations/g0001/sources/launch/README.md) and [FEED build](protocol/generations/g0001/sources/feed/README.md). The following example uses public synthetic identities for local replay only. Never fund or deploy these addresses.
 
 ```sh
 export LEAN_SVM_DIR="$UPSTREAM/.lake/packages/lean-svm"
@@ -49,7 +96,7 @@ export CORE_ID=11111111111111111111111111111112
 export FEED_ID=11111111111111111111111111111113
 export LAUNCH_ID=5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV
 export QUOTE_MINT=4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU
-export FEED_ELF="$OUT/perpup_feed.so" LAUNCH_ELF="$OUT/perpup_launch.so"
+export FEED_ELF="$OUT/perpup_feed.so" LAUNCH_ELF="$OUT/launch.so"
 cat > "$OUT/draft.json" <<EOF
 {
   "cluster": "devnet",
@@ -70,147 +117,60 @@ bash "$src/launch/build-launch.sh" "$OUT/draft.json" "$LAUNCH_ELF"
 ```
 
 Continue in the same shell with the [draft replay commands](conformance/README.md#generation-1-draft-cases).
-The 30 synthetic cases cover Aggregate, AssertPosition and CollectLocked.
-They do not exercise a live publisher, market lifecycle or deployment.
 
-**Lean today. Rattle next. We will do both.** On 18 December 2026 the upstream author started porting Percolator's models and proofs to AnTT, the proof checker of Anthropic's Rattle. PerpUp will support both toolchains. Today everything is Lean, and we have no AnTT or Rattle proof yet. We build so that the compiler and the proof checker stay replaceable: see [verification toolchains](docs/TOOLCHAINS.md).
+## Security model (summary)
 
-Percolator Lean and lean-svm are pinned in [`protocol/upstream-pins.json`](protocol/upstream-pins.json), the transitive packages in Percolator Lean's `lake-manifest.json`. The build verifies every checkout. No upstream source is vendored: the build fetches it. Licences and exact commits are in [NOTICE](NOTICE).
+The short version; [docs/TRUST.md](docs/TRUST.md) has the full one.
 
-## Internal pre-release architecture (curve-first-1)
+- **Immutable and permissionless.** No key can upgrade, pause or reconfigure the deployed programs. Every user action and recovery path is callable by anyone ([docs/EXITS.md](docs/EXITS.md)).
+- **One trusted price publisher.** A Devnet program cannot read Mainnet pools, so prices are signed by a single publisher key compiled into FEED. FEED checks signature, freshness and cross-venue agreement, not publisher honesty.
+- **Quote token freeze authority.** Devnet USDC has an issuer freeze authority that no program can override.
+- **Proofs are not about the executables.** See [docs/PROOFS.md](docs/PROOFS.md) for what each proof level establishes and what remains open.
 
-```mermaid
-flowchart LR
-  P[Price publisher] -- "signed pool observations" --> FEED
-  subgraph PerpUp
-    Launch
-    FEED
-    S[Fee splitter]
-  end
-  subgraph PL["Percolator Lean (unmodified)"]
-    Core
-    Vault
-    Matcher
-    A[Oracle Adapter]
-  end
-  FEED -- "price feed" --> A --> Core
-  FEED -- "price feed" --> Matcher
-  Launch -- "Graduate: create market" --> Core
-  Launch -- "deposit reserve, LP claims" --> Vault
-  Vault -- "LP capital" --> Core
-  Core -- "trading fees" --> S
-  S -- "Pool share" --> Core
-  S -- "Remainder" --> T[Treasury]
-```
-
-| Program | Source | Role |
-| --- | --- | --- |
-| Launch | [`sources/launch/`](protocol/generations/curve-first-1/sources/launch/README.md) | Bonding curve per token mint, single-transaction migration into a market, LP claims after migration |
-| FEED | [`sources/feed/`](protocol/generations/curve-first-1/sources/feed/README.md) | Verifies Ed25519-signed observations of Mainnet pools and aggregates two venues into a Pyth-layout price feed |
-| Fee splitter | [`sources/fee-splitter/`](protocol/generations/curve-first-1/sources/fee-splitter/README.md) | Settles a market's trading fees: split between LP capital and the treasury |
-| Core, Vault, Matcher, Oracle Adapter | [Percolator Lean](protocol/generations/curve-first-1/sources/upstream/README.md) | Perpetual-futures engine, used as is |
-
-A curve moves through three phases:
-
-1. **Open.** Constant-product curve with virtual reserves. Buy and sell at any time; each trade pays the curve fee.
-2. **Frozen.** The buy that reaches the target freezes the curve until it migrates. If it does not migrate within 600 seconds, anyone can reopen it and holders can sell. A reopened curve freezes again only through a buy that carries valid price evidence.
-3. **Graduated.** `Graduate` checks two fresh, agreeing price records from different venues, then creates the market, vault, matcher and adapter state through CPI and deposits the whole reserve. Shares are redeemed with `Claim`.
-
-No program has an upgrade authority, and the three PerpUp programs have no administrator, pause switch or runtime configuration. Launch initialises and configures each market's Percolator accounts once, signing as the curve's PDA. Generation-wide identities (the other programs, DEX, quote mint, treasury owner, publisher) are compiled in; curve and user accounts are derived or passed at run time. The complete rules are in the [specification](docs/SPECIFICATION.md).
-
-### Generations
-
-Deployed programs are immutable, so the protocol evolves in generations. A generation is a self-contained directory under [`protocol/generations/`](protocol/generations/) with its sources, build script, proofs and tests, deployed under its own program ids with its own release manifest. A new generation never changes an earlier one, and positions exit through the programs of the generation they were opened in. [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md) lists the deployed generations.
-
-## Check the internal pre-release
-
-Requires Node.js 20 or newer. These commands read only; nothing is signed or sent.
-
-```sh
-node tools/run-tests.mjs                 # offline unit tests
-node tools/verify/verify-devnet.mjs      # deployed bytes match the release manifest, upgrade authority is none
-node client/perpup.mjs curve JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN   # read a live curve
-```
-
-The [client](client/README.md) covers the curve lifecycle, LP claims, the fee crank and the wind-down (open, buy, sell, reopen, graduate, crank, resolve, claim). It does not build trades or price observations. It has no dependencies, simulates by default and sends only with `--send`.
-
-## Build the internal pre-release
-
-```sh
-GEN=protocol/generations/curve-first-1
-$GEN/build.sh --profile release
-node tools/verify/compare-build.mjs protocol/.build/generations/curve-first-1/build-receipt.json
-```
-
-`build.sh` fetches and verifies the pinned upstream checkouts, replays Percolator's proofs, compiles the four upstream programs and compares them with upstream's certified digests, checks the PerpUp proofs, compiles the three PerpUp programs and writes a build receipt. The executables are reproducible byte for byte: `compare-build.mjs` compares the seven hashes in the build receipt with the release manifest, and `verify-devnet.mjs --elf-dir` compares the built files with the bytes on chain.
-
-Supported hosts are macOS arm64 and Linux x86_64. A cold build takes about 22 minutes on 12 cores and needs about 11 GB of memory and 6 GB of disk. Requirements and details: [docs/VERIFY.md](docs/VERIFY.md).
-
-## Test
-
-```sh
-# Unit tests (Node.js only)
-node tools/run-tests.mjs
-
-# Program tests in LiteSVM against the real upstream executables (Lean, Rust nightly)
-node rehearsal/draft-manifest.mjs --out draft.json
-CURVE_FIRST_GENERATION_JSON=draft.json $GEN/build.sh --profile draft --test --launch-test
-$GEN/sources/feed/test.sh
-
-# The frozen conformance suite (68 fixtures) on the draft executables, see conformance/README.md
-conformance/run.sh
-
-# End to end on a local validator (Agave 4.3.x)
-node rehearsal/rehearse.mjs --profile draft
-```
-
-The draft profile builds the same sources with fixture identities, so that tests can sign as the publisher. Details: [docs/VERIFY.md](docs/VERIFY.md#tests) and [rehearsal/README.md](rehearsal/README.md). CI runs the unit tests, the program tests and the release build with the hash comparison ([ci.yml](.github/workflows/ci.yml)).
+Report vulnerabilities to security@perpup.fun; see [SECURITY.md](SECURITY.md).
 
 ## Repository layout
 
 ```
 protocol/
   upstream-pins.json            pinned commits of Percolator Lean and lean-svm
-  generations/<id>/
-    build.sh                    the build
-    generation.json             build input: terms, pins, program ids
-    sources/launch/             Launch program, proofs
-    sources/feed/               FEED program, proofs, tests
-    sources/fee-splitter/       fee splitter program, proofs, tests
-    sources/upstream/           how the four Percolator programs are built
-    publisher/                  price publisher: selection, validation and signing policy
-    rehearsal/                  LiteSVM tests of Launch, migration sizing
-  devnet/releases/              release manifests
-client/                         command-line client and library
+  generations/g0001/            Generation 1: spec, CPI contracts, sources, proofs, byte-match test
+  generations/curve-first-1/    Historical 7-program pre-release (retained for exits & regression tests)
+  devnet/releases/              release manifests (Generation 1 and curve-first-1)
+client/                         command-line client and library (curve-first-1)
+conformance/                    tool-neutral conformance suite, upstream vectors, and AnTT pilots
 rehearsal/                      end-to-end runs on a local validator
-conformance/                    tool-neutral conformance suite: fixture format, runner, frozen fixtures, adapters
-tools/                          test runner, on-chain verifier, build comparison, reference generator
-docs/                           specification and reference
+tools/                          test runner, spec checker, on-chain verifiers, build & proof replay
+docs/                           specification, deployments, trust model, proofs, toolchains
 ```
-
-## Internal pre-release security model
-
-The short version; [docs/TRUST.md](docs/TRUST.md) has the full one.
-
-- **Immutable and permissionless.** No key can change, pause or configure the programs. Every user action and every recovery path (sell, reopen, wind-down, resolve, claim) is callable by anyone. [docs/EXITS.md](docs/EXITS.md) documents each path.
-- **One trusted price publisher.** A Devnet program cannot read Mainnet pools, so prices are signed by a single publisher key compiled into FEED. FEED checks signature, freshness and cross-venue agreement. It cannot check that the publisher reported honestly. If the publisher stops, curves can be reopened and markets can be wound down by anyone.
-- **Quote token freeze authority.** Devnet USDC has an issuer freeze authority that no program can override.
-- **Proofs are not about the executables.** The Lean proofs are about models, source definitions or the program source under lean-svm's semantics. Nothing is proved about the compiled executables, and the compiler is not verified. [docs/PROOFS.md](docs/PROOFS.md) lists what is proved at which level and what is not.
-
-Report vulnerabilities to security@perpup.fun, see [SECURITY.md](SECURITY.md).
 
 ## Documentation
 
 | Document | Content |
 | --- | --- |
-| [SPECIFICATION.md](docs/SPECIFICATION.md) | Curve lifecycle, instructions, fees, graduation, price feed, wind-down, claims |
-| [ACCOUNTS.md](docs/ACCOUNTS.md), [ERRORS.md](docs/ERRORS.md) | Account layouts and error codes, generated from the source |
+| [g0001/SPEC.md](protocol/generations/g0001/SPEC.md) | Generation 1 specification (layouts, lifecycle, locked exits, guarantees) |
+| [g0001/CPI.md](protocol/generations/g0001/CPI.md) | Generation 1 CPI contracts with Percolator Lean |
+| [DEPLOYMENTS.md](docs/DEPLOYMENTS.md) | Program IDs, SHA-256 hashes, byte sizes and slots per generation |
+| [PROOFS.md](docs/PROOFS.md) | Proof inventory, levels, replay commands and AnTT pilot scope |
+| [TOOLCHAINS.md](docs/TOOLCHAINS.md) | Lean 4 and Rattle/AnTT status and toolchain-independence strategy |
 | [TRUST.md](docs/TRUST.md) | Trust assumptions and known limits |
-| [EXITS.md](docs/EXITS.md) | Recovery paths with commands |
-| [PROOFS.md](docs/PROOFS.md) | Proof inventory, levels, exclusions, replay |
-| [VERIFY.md](docs/VERIFY.md) | Reproducible build, on-chain verification, test setup |
-| [TOOLCHAINS.md](docs/TOOLCHAINS.md) | Lean today, Rattle next: how we will support both and keep the compiler and the proof checker replaceable |
-| [DEPLOYMENTS.md](docs/DEPLOYMENTS.md) | Program ids, hashes and accounts per generation |
+| [EXITS.md](docs/EXITS.md) | Recovery paths |
+| [VERIFY.md](docs/VERIFY.md) | Reproducible builds and test setup |
+
+## Historical generations (`curve-first-1`)
+
+Deployed programs are immutable, so each generation lives in its own directory under [`protocol/generations/`](protocol/generations/) with its own program IDs and manifest. Earlier positions exit through the programs they were opened in.
+
+The preceding 7-program internal pre-release (`curve-first-1`, with separate Vault and fee-splitter programs) remains on Devnet and is retained for regression testing and existing holders:
+
+```sh
+node tools/verify/verify-devnet.mjs                                              # verify the 7 historical Devnet programs
+node client/perpup.mjs curve JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN         # read a curve-first-1 curve
+protocol/generations/curve-first-1/build.sh --profile release                    # reproducible cold build (~22 min on 12 cores)
+node tools/verify/compare-build.mjs protocol/.build/generations/curve-first-1/build-receipt.json
+```
+
+See [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md#curve-first-1), [docs/SPECIFICATION.md](docs/SPECIFICATION.md), and [conformance/README.md](conformance/README.md) for the historical 68-fixture suite.
 
 ## Contributing
 
