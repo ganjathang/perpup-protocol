@@ -37,7 +37,8 @@ export function candidateHashes(record) {
     return [role,digest];
   }));
 }
-if (process.argv[1] && process.argv[1] !== "-" && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const IS_MAIN = (() => { try { return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } })();
+if (IS_MAIN) {
   const hashes = verifyCurrentPin();
   if (process.argv.length > 2) {
     const role = process.argv[2].toLowerCase();

@@ -51,6 +51,7 @@ const ENTRY_POINTS = [
   {file: 'tools/qualify/qualify-upstream.mjs', args: ['--help'], code: 0, out: /Usage: node tools\/qualify\/qualify-upstream\.mjs/},
   {file: 'tools/run-tests.mjs', args: ['--help'], code: 0, out: /Usage: node/},
   {file: 'tools/spec/check-spec.mjs', args: [], code: 0, out: /spec ok: g0001/},
+  {file: 'tools/spec/g1-pins.mjs', args: ['core'], code: 0, out: /^[a-f0-9]{64}\n$/},
   {file: 'tools/spec/render-spec.mjs', args: ['--check'], code: 0, out: /up to date/},
   {file: 'tools/verify/compare-build.mjs', args: [], code: 2, err: /Usage: node tools\/verify\/compare-build\.mjs/},
   {file: 'tools/verify/verify-devnet.mjs', args: ['--url', 'http://127.0.0.1:9'], code: 1, err: /./},
