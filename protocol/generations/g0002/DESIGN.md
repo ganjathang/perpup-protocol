@@ -404,12 +404,10 @@ Because unmodified `Core` fixes `maxOi` at `CreateMarket` and unmodified `Oracle
 
 ## 5. Verification, Proofs, Conformance & CLI Plan (Item 18)
 
-### 5.1 Lean 4 proofs (`protocol/generations/g0002/proofs/`)
-1. **`TwoHopFeed.lean`:** Interval-containment theorem for outward-rounded WSOL-to-USDC conversion (`[p_usdc - c_usdc, p_usdc + c_usdc]` contains every product in `[p_t - c_t, p_t + c_t] × [R - dR, R + dR]`), depth lower-bound conservation, `pairDigest` non-zero/equality checks, circuit-breaker bound soundness, single-feed-PDA tag injectivity, and `rentExemptCeil` exactness.
-2. **`SettlementV2.lean`:** Positioned `SettleLocked` equity-per-share non-dilution theorem (`E' / A >= E / T`), `5 * I` post-withdrawal reserve preservation (`pay <= Q`), lot tiling exact sum, and `lockLot` closure ordering (`collected = 1` + monotonic `lockEpoch`).
-3. **`ForwardPricing.lean`:** Strict round-advancement soundness (`postedSlot > requestSlot && publishTime > requestTime`), cancellation floor preventing free options, and `Deposit` share conservation under non-zero `residual`.
-4. **`ResetAndFees.lean`:** 5% reset threshold bound (`< floor(target * 500 / 10_000)`), fee-free `resetEscrow` pro-rata conservation across all old holders, and `feeCarry` + `treasuryAccrued` partition/conservation.
-5. **Upgraded CPI proofs via `lean-svm@be6aa017` `VerifiedCpiHandler`:** Apply `Query.ByteUpdate` / `VerifiedCpiHandler` to at least the key state-transition handlers (`windDown`-style guards, `CollectLocked` rent-refund close, and `Buy` tier/epoch validation) where compatible with zero-allocation compilation.
+### 5.1 Lean 4 proofs (actual files & scope)
+- `sources/feed/FeedProofs.lean` — 16 theorems covering two-hop WSOL interval containment, depth lower-bound conservation, circuit-breaker arithmetic bounds, and `rentCeilPure` on three bounded thresholds; `FEED` (`r2`) builds with `refinement: CERTIFIED`.
+- `sources/launch/LaunchProofs.lean` — 12 theorems covering positioned `SettleLocked` equity-per-share non-dilution, conditional `5 * I` reserve preservation, reset threshold and fee conservation; `Launch` (`r2`) builds with `refinement: CERTIFIED`.
+- **Scope limit:** These theorems cover pure arithmetic helpers and constants, not full end-to-end handler refinement (no separate `g0002/proofs/` directory or `VerifiedCpiHandler` handler proofs, and `PoolMath.lean` multiword redemption arithmetic is tested deterministically rather than formally proven).
 
 ### 5.2 Rattle / AnTT conformance models (`conformance/antt/`)
 Added alongside the existing green G1 `antt-check` CI job:

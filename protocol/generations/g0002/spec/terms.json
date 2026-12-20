@@ -290,7 +290,7 @@
       "programs": [
         "launch"
       ],
-      "derivation": "oiNotional = floor(riskBase x 4 / 45) (8.89 %)."
+      "derivation": "Core.maxOi uses depth-derived capacity depthRisk = floor(depth x 15 / 100) with oiNotional = min(MAX_GRADUATION_OI_NOTIONAL, floor(depthRisk x 4 / 45)), clamped to UPSTREAM_MAX_OI. Matcher enforces the tighter pool-equity cap riskBase = min(poolEquity, depthRisk)."
     },
     {
       "id": "OI_DEN",
@@ -320,7 +320,7 @@
       "programs": [
         "launch"
       ],
-      "derivation": "Upstream MAX_OI, Percolator/Layout.lean:28 @32532530. Graduate fails when a quantity cap exceeds it; it never clamps."
+      "derivation": "Upstream MAX_OI, Percolator/Layout.lean:28 @32532530. Core.maxOi at graduation is clamped to UPSTREAM_MAX_OI to enable dynamic RefreshCapacity scaling while Matcher caps active inventory."
     },
     {
       "id": "MAX_GRADUATION_OI_NOTIONAL",
