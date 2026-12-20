@@ -131,3 +131,25 @@ keeping all `.antt` source files unchanged. Run from the new project:
 ```sh
 /path/to/rattle/antt/target/release/antt check --no-cache src
 ```
+
+## Generation 2 models
+
+Four self-contained AnTT reference models mirror the core Generation 2 (`g0002`)
+invariants and constants from `protocol/generations/g0002/spec/terms.json`:
+
+- [G2SettlePositionedModel.antt](G2SettlePositionedModel.antt) — positioned
+  `SettleLocked` (`availableQuote = min(capital, equity - 5 * I)`, zero-rounded
+  pending residual check `912`, solvency gate `929`).
+- [G2ForwardPricingModel.antt](G2ForwardPricingModel.antt) — forward-priced LP
+  execution (`feedReady`, `932`) and anti-free-option cancellation floor
+  (`150` / `1800` slots, armed circuit-breaker hold, immediate resolved cancel).
+- [G2TwoHopAggregateModel.antt](G2TwoHopAggregateModel.antt) — two-hop WSOL
+  conversion, `pairDigest` agreement, and the time-scaled 5% circuit breaker
+  (`300` s cooldown, `900` s confirm window, `1021`).
+- [G2UnderfundedResetModel.antt](G2UnderfundedResetModel.antt) — permissionless
+  underfunded curve reset (`phase == 0`, `3600` s grace `909`, `< 5%` target
+  `934`) and exact 0-fee holder refund conservation.
+
+Offline structural checks run in `conformance/tools/g0002-antt-models.test.mjs`.
+Local `antt check --no-cache` typechecking of these four modules is pending
+until the pinned Rattle checker binary is built in this environment.

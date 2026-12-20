@@ -47,6 +47,8 @@ path = [
   "protocol/generations/g0001/spec/instructions.json",
   "protocol/generations/g0001/spec/pdas.json",
   "protocol/generations/g0001/spec/terms.json",
+  "protocol/generations/g0002/sources/feed/runner/Cargo.lock",
+  "protocol/generations/g0002/spec/terms.json",
   "protocol/upstream-pins.json",
   "tools/gate/gate-config.json",
   "tools/qualify/abi-catalog.json",

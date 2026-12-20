@@ -1,0 +1,49 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+-- Generation 2 underfunded curve reset & 0-fee holder refund model (Pre.lean:333-475).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, ◌≡◌
+
+-- Constants matching protocol/generations/g0002/spec/terms.json.
+unfoldable pub bpsDen : ℕ
+bpsDen = 10000
+
+unfoldable pub curveResetMaxBps : ℕ
+curveResetMaxBps = 500
+
+unfoldable pub curveResetGraceSeconds : ℕ
+curveResetGraceSeconds = 3600
+
+data ResetOutcome : Type
+| allowed : ResetOutcome
+| refused : ℕ → ResetOutcome
+
+unfoldable pub resetAllowed : ℕ → ℕ → ℕ → ℕ → ℕ → ResetOutcome
+resetAllowed phase openedAt now reserve target =
+  cond (eqb phase 0)
+    (cond (leb (openedAt + curveResetGraceSeconds) now)
+      (cond (ltb reserve ((target * curveResetMaxBps) / bpsDen)) allowed (refused 934))
+      (refused 909))
+    (refused 900)
+
+-- Exact 0-fee holder refund: last holder receives exact remaining reserve with zero dust.
+unfoldable pub refundDue : ℕ → ℕ → ℕ → ℕ
+refundDue shares remSupply remReserve =
+  cond (eqb shares remSupply) remReserve ((shares * remReserve) / remSupply)
+
+pub test_reset_before_grace_refused : resetAllowed 0 1000 4599 0 500000000 ≡ refused 909
+test_reset_before_grace_refused = refl
+
+pub test_reset_at_threshold_refused : resetAllowed 0 1000 4600 25000000 500000000 ≡ refused 934
+test_reset_at_threshold_refused = refl
+
+pub test_reset_underfunded_allowed : resetAllowed 0 1000 4600 24999999 500000000 ≡ allowed
+test_reset_underfunded_allowed = refl
+
+pub test_refund_partial : refundDue 3 10 101 ≡ 30
+test_refund_partial = refl
+
+pub test_refund_final_zero_dust : refundDue 7 7 71 ≡ 71
+test_refund_final_zero_dust = refl

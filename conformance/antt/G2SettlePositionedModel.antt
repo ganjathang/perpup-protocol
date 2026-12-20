@@ -1,0 +1,52 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+-- Generation 2 positioned SettleLocked reference model (Launch.lean:972-1010).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true
+from std.Path use refl, ◌≡◌
+
+data Outcome : Type
+| settled : ℕ → Outcome
+| refused : ℕ → Outcome
+
+unfoldable pub minNat : ℕ → ℕ → ℕ
+minNat a b = cond (leb a b) a b
+
+-- Exact mirror of PoolMath.availableQuote: min(capital, max(0, equity - 5 * initialMargin)).
+unfoldable pub availableQuote : ℕ → ℕ → ℕ → ℕ
+availableQuote capital equity initialMargin =
+  cond (ltb (equity / 5) initialMargin) 0 (minNat capital (equity - 5 * initialMargin))
+
+unfoldable pub settlePay : ℕ → ℕ → ℕ → ℕ
+settlePay locked equity total = (locked * equity) / total
+
+unfoldable pub lockedResidual : ℕ → ℕ → ℕ → ℕ
+lockedResidual locked residual total = (locked * residual) / total
+
+-- Mirrors Launch.handleSettleLocked: requires locked > 0, lockedResidual == 0 (912), pay <= q (929).
+unfoldable pub settleLocked : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Outcome
+settleLocked locked total capital equity initialMargin residual =
+  cond (eqb locked 0)
+    (refused 929)
+    (cond (eqb (lockedResidual locked residual total) 0)
+      (let pay = settlePay locked equity total in
+       let q = availableQuote capital equity initialMargin in
+       cond (leb pay q) (settled pay) (refused 929))
+      (refused 912))
+
+-- Positioned happy settlement: capital=600, equity=600, I=10 => q=550; locked=100/1000 => pay=60 <= 550.
+pub test_positioned_happy : settleLocked 100 1000 600 600 10 0 ≡ settled 60
+test_positioned_happy = refl
+
+-- Refusal when pay > availableQuote (5x I solvency reserve protected): error 929.
+pub test_reserve_protected : settleLocked 500 1000 600 600 80 0 ≡ refused 929
+test_reserve_protected = refl
+
+-- Refusal when cohort share of pending profit does not round to 0 atoms: error 912.
+pub test_residual_pending : settleLocked 100 1000 600 600 10 10 ≡ refused 912
+test_residual_pending = refl
+
+-- Zero-rounded residual still settles cleanly while positioned.
+pub test_zero_rounded_residual : settleLocked 100 1000 600 600 10 9 ≡ settled 60
+test_zero_rounded_residual = refl

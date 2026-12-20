@@ -1,0 +1,66 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+-- Generation 2 forward-pricing LP request & anti-free-option cancel model (Launch.lean:863-969).
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Path use refl, ◌≡◌
+
+-- Constants matching protocol/generations/g0002/spec/terms.json.
+unfoldable pub requestMinCancelSlots : ℕ
+requestMinCancelSlots = 150
+
+unfoldable pub requestExpirySlots : ℕ
+requestExpirySlots = 1800
+
+data ReqOutcome : Type
+| allowed : ReqOutcome
+| refused : ℕ → ReqOutcome
+
+unfoldable pub feedReady : ℕ → ℕ → ℕ → ℕ → Bool
+feedReady postedSlot publishTime reqSlot reqTime =
+  ltb reqSlot postedSlot && ltb reqTime publishTime
+
+-- ExecuteLpRequest requires strictly newer aggregated round (postedSlot > reqSlot && publishTime > reqTime).
+unfoldable pub executeAllowed : ℕ → ℕ → ℕ → ℕ → ReqOutcome
+executeAllowed postedSlot publishTime reqSlot reqTime =
+  cond (feedReady postedSlot publishTime reqSlot reqTime) allowed (refused 932)
+
+-- CancelLpRequest enforces 150-slot floor, blocks while (feedReady || breakerArmed) until 1800 slots,
+-- requires owner before expiry (Err.missingRequiredSignature = 0x800000000), and allows immediate cancel
+-- when market is no longer Active.
+unfoldable pub cancelAllowed : Bool → Bool → Bool → Bool → ℕ → ℕ → ReqOutcome
+cancelAllowed active ready breakerArmed isOwner slot reqSlot =
+  cond active
+    (cond (leb (reqSlot + requestMinCancelSlots) slot)
+      (cond (ready || breakerArmed)
+        (cond (leb (reqSlot + requestExpirySlots) slot) allowed (refused 932))
+        (cond (ltb slot (reqSlot + requestExpirySlots))
+          (cond isOwner allowed (refused 0x800000000))
+          allowed))
+      (refused 932))
+    allowed
+
+pub test_exec_same_round_refused : executeAllowed 1000 1760000000 1000 1760000000 ≡ refused 932
+test_exec_same_round_refused = refl
+
+pub test_exec_newer_round_allowed : executeAllowed 1001 1760000001 1000 1760000000 ≡ allowed
+test_exec_newer_round_allowed = refl
+
+pub test_cancel_early_refused : cancelAllowed true false false true 1149 1000 ≡ refused 932
+test_cancel_early_refused = refl
+
+pub test_cancel_ready_blocked_until_expiry : cancelAllowed true true false true 1200 1000 ≡ refused 932
+test_cancel_ready_blocked_until_expiry = refl
+
+pub test_cancel_breaker_blocked_until_expiry : cancelAllowed true false true true 1200 1000 ≡ refused 932
+test_cancel_breaker_blocked_until_expiry = refl
+
+pub test_cancel_non_owner_before_expiry_refused : cancelAllowed true false false false 1200 1000 ≡ refused 0x800000000
+test_cancel_non_owner_before_expiry_refused = refl
+
+pub test_cancel_expired_permissionless : cancelAllowed true true true false 2800 1000 ≡ allowed
+test_cancel_expired_permissionless = refl
+
+pub test_cancel_resolved_immediate : cancelAllowed false true true false 1000 1000 ≡ allowed
+test_cancel_resolved_immediate = refl
