@@ -34,9 +34,9 @@ Replay compares all five executable digests and checks each named statement for 
 
 ### Rattle / AnTT model and fixture check
 
-Separate from the Lean 4 replay above, [`conformance/antt/`](../conformance/antt/README.md) checks concrete model and fixture modules with Anthropic's Rattle AnTT checker (`3237c1496bb7566637d2bacf51c67d8c984d4e56`) and [`svm-antt`](https://github.com/aeyakovenko/svm-antt) (`c2e6cc17554550dbc2bcf3d65459b849867623d9`). On 19 December 2026 `antt check --no-cache src` accepted all **173 declarations** with **0 rejections and 0 holes** in 0.64 s, covering `CollectModel.antt` + 8 Generation 1 `CollectLocked` fixtures (reusing `svm-antt`'s classic SPL Token `TransferChecked` model) and `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`). Reproduce with `bash conformance/antt/check.sh` (also run in CI by the `antt-check` job).
+Separate from the Lean 4 replay above, [`conformance/antt/`](../conformance/antt/README.md) checks nine standalone AnTT modules with Anthropic's Rattle AnTT checker (`3237c1496bb7566637d2bacf51c67d8c984d4e56`) and [`svm-antt`](https://github.com/aeyakovenko/svm-antt) (`c2e6cc17554550dbc2bcf3d65459b849867623d9`). On 20 December 2026 `antt check --no-cache src` admitted all **279 declarations** (10 modules including generated `Lib`, 51 dependency modules elaborated, 1,181 admitted items whose checks used trusted native computation) with **0 rejections, 0 holes, 0 project axioms, and 0 warnings** in the four Generation 2 models in **0.66 s median** (`0.66 s`, `0.66 s`, `0.71 s`). This covers `CollectModel.antt` + 8 Generation 1 `CollectLocked` fixtures (reusing `svm-antt`'s classic SPL Token `TransferChecked` model), `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`), and four Generation 2 reference models with **35 concrete `refl` checks** and **31 universally quantified theorems** mirroring core invariants of `FeedProofs.lean`, `LaunchProofs.lean`, `Feed.lean`, `Launch.lean`, and `Pre.lean`. Reproduce with `bash conformance/antt/check.sh` (also run in CI by the `antt-check` job).
 
-This checks the concrete AnTT model results under the normal checker kernel — not an independent slow-kernel replay, full handler coverage, or equivalence with compiled sBPF binaries. Executable checks run separately in LiteSVM.
+This checks standalone AnTT models over unbounded `ℕ` under the normal checker kernel — not an independent slow-kernel replay, `UInt64` overflow safety, full handler refinement, or equivalence with compiled sBPF binaries. Executable checks run separately in LiteSVM. For the side-by-side empirical comparison against Lean 4.36.0, see [DUAL-PROVER-COMPARISON.md](DUAL-PROVER-COMPARISON.md).
 
 ## Historical scope · curve-first-1
 
@@ -143,6 +143,7 @@ One lean-svm limitation affects the source: the compiler cannot certify the `sys
 ```sh
 protocol/generations/curve-first-1/build.sh --profile release    # every check above, then the executables
 protocol/generations/curve-first-1/build.sh --run-witness        # additionally the two fee splitter run witnesses
+bash conformance/antt/check.sh                                   # all nine standalone AnTT modules (279 declarations)
 ```
 
 A warm build reuses proof outputs from its cache. For a cold replay, delete `protocol/.build/generations/curve-first-1` first. Requirements and timing: [VERIFY.md](VERIFY.md).

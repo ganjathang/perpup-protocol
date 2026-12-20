@@ -150,6 +150,25 @@ invariants and constants from `protocol/generations/g0002/spec/terms.json`:
   underfunded curve reset (`phase == 0`, `3600` s grace `909`, `< 5%` target
   `934`) and exact 0-fee holder refund conservation.
 
-Offline structural checks run in `conformance/tools/g0002-antt-models.test.mjs`.
-Local `antt check --no-cache` typechecking of these four modules is pending
-until the pinned Rattle checker binary is built in this environment.
+Offline structural checks run in `conformance/tools/g0002-antt-models.test.mjs`, and
+pinned checker verification runs via `conformance/antt/check.sh` (covered by
+`conformance/antt/check.test.mjs` and the `antt-check` CI job).
+
+On 20 December 2026, running the pinned Rattle/AnTT checker
+(`3237c1496bb7566637d2bacf51c67d8c984d4e56`, Rust `nightly-2026-08-15`,
+`svm-antt` `c2e6cc17554550dbc2bcf3d65459b849867623d9`) on all nine modules
+(plus generated `Lib`, 51 dependency modules elaborated, 1,181 admitted items
+whose checks used trusted native computation)
+admitted all **279 declarations** with **zero rejections, zero holes, zero
+project axioms, and zero warnings** in the four Generation 2 modules in
+**0.66 s median** across three `antt check --no-cache src` runs
+(`0.66 s`, `0.66 s`, `0.71 s`). The four Generation 2 modules contain
+**35 concrete `refl` checks** and **31 universally quantified theorems**
+(7 + 9 + 8 + 7).
+
+For the side-by-side empirical comparison against Lean 4.36.0, see
+[DUAL-PROVER-COMPARISON.md](../../docs/DUAL-PROVER-COMPARISON.md).
+
+```sh
+bash conformance/antt/check.sh
+```

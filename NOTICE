@@ -30,7 +30,8 @@ file is the Apache License 2.0; none contains a NOTICE file.
                     (toolchain, downloaded by build.sh with a pinned SHA-256)
   AnTT (Rattle)     https://github.com/anthropics/rattle
                     3237c1496bb7566637d2bacf51c67d8c984d4e56   Apache-2.0
-                    (fetched and built by conformance/antt/check.sh; not redistributed here)
+                    (fetched and built by conformance/antt/check.sh; not redistributed here;
+                    upstream includes root NOTICE and antt/NOTICE.md)
 
 The four programs Core (Percolator.Core.Dispatch), Vault
 (Percolator.PercolatorVault), Matcher (Percolator.OracleAmmMatcher) and Oracle

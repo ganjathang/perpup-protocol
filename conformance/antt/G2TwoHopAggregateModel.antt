@@ -1,87 +1,88 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
--- Generation 2 two-hop WSOL conversion, pairDigest check & circuit breaker model (Feed.lean).
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌
+-- Generation 2 two-hop WSOL conversion, pairDigest check, circuit breaker model and universal theorems (Feed.lean, FeedProofs.lean).
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
+from native.Nat use div-mul-le_self, mul-le-mul, mul-le-mul_left
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.Path use refl, ◌≡◌
 
 -- Constants matching protocol/generations/g0002/spec/terms.json.
-unfoldable pub scaleE6 : ℕ
+abbrev pub scaleE6 : ℕ
 scaleE6 = 1000000
 
-unfoldable pub bpsDen : ℕ
+abbrev pub bpsDen : ℕ
 bpsDen = 10000
 
-unfoldable pub circuitBaseMoveBps : ℕ
+abbrev pub circuitBaseMoveBps : ℕ
 circuitBaseMoveBps = 500
 
-unfoldable pub circuitMoveBpsPerSec : ℕ
+abbrev pub circuitMoveBpsPerSec : ℕ
 circuitMoveBpsPerSec = 50
 
-unfoldable pub circuitMaxWindowMoveBps : ℕ
+abbrev pub circuitMaxWindowMoveBps : ℕ
 circuitMaxWindowMoveBps = 3500
 
-unfoldable pub circuitCooldownSeconds : ℕ
+abbrev pub circuitCooldownSeconds : ℕ
 circuitCooldownSeconds = 300
 
-unfoldable pub circuitConfirmWindowSeconds : ℕ
+abbrev pub circuitConfirmWindowSeconds : ℕ
 circuitConfirmWindowSeconds = 900
 
-unfoldable pub priceAgreementBps : ℕ
+abbrev pub priceAgreementBps : ℕ
 priceAgreementBps = 100
 
-data BreakerOutcome : Type
-| publish : BreakerOutcome
-| arm : BreakerOutcome
-| noop : BreakerOutcome
-| confirm : BreakerOutcome
-| refused : ℕ → BreakerOutcome
+pub data BreakerOutcome : Type 0 where
+  publish : BreakerOutcome
+  arm : BreakerOutcome
+  noop : BreakerOutcome
+  confirm : BreakerOutcome
+  refused : ℕ → BreakerOutcome
 
-unfoldable pub minNat : ℕ → ℕ → ℕ
+abbrev pub minNat : ℕ → ℕ → ℕ
 minNat a b = cond (leb a b) a b
 
-unfoldable pub maxNat : ℕ → ℕ → ℕ
+abbrev pub maxNat : ℕ → ℕ → ℕ
 maxNat a b = cond (leb a b) b a
 
-unfoldable pub satSub : ℕ → ℕ → ℕ
+abbrev pub satSub : ℕ → ℕ → ℕ
 satSub a b = cond (ltb b a) (a - b) 0
 
-unfoldable pub divCeil : ℕ → ℕ → ℕ
+abbrev pub divCeil : ℕ → ℕ → ℕ
 divCeil a d = (a + d - 1) / d
 
-unfoldable pub twoHopPrice : ℕ → ℕ → ℕ
+abbrev pub twoHopPrice : ℕ → ℕ → ℕ
 twoHopPrice pWsol rSol = (pWsol * rSol) / scaleE6
 
 -- Outward-rounded two-hop USDC confidence matching Feed.lean:twoHopConvert.
-unfoldable pub twoHopConf : ℕ → ℕ → ℕ → ℕ → ℕ
+abbrev pub twoHopConf : ℕ → ℕ → ℕ → ℕ → ℕ
 twoHopConf pWsol cWsol rSol rConf =
   let p = twoHopPrice pWsol rSol in
   let hi = divCeil ((pWsol + cWsol) * (rSol + rConf)) scaleE6 in
   let lo = (satSub pWsol cWsol * satSub rSol rConf) / scaleE6 in
   maxNat (hi - p) (p - lo)
 
-unfoldable pub twoHopDepth : ℕ → ℕ → ℕ → ℕ
+abbrev pub twoHopDepth : ℕ → ℕ → ℕ → ℕ
 twoHopDepth dWsol rSol rConf = (dWsol * satSub rSol rConf) / scaleE6
 
 -- Non-zero equality check matching Feed.lean:387,514-515.
-unfoldable pub pairDigestMatch : ℕ → ℕ → Bool
+abbrev pub pairDigestMatch : ℕ → ℕ → Bool
 pairDigestMatch dA dB = cond (eqb dA 0) false (eqb dA dB)
 
-unfoldable pub circuitAllowedBps : ℕ → ℕ
+abbrev pub circuitAllowedBps : ℕ → ℕ
 circuitAllowedBps dt =
   minNat circuitMaxWindowMoveBps (circuitBaseMoveBps + (minNat dt 1000) * circuitMoveBpsPerSec)
 
-unfoldable pub absDiff : ℕ → ℕ → ℕ
+abbrev pub absDiff : ℕ → ℕ → ℕ
 absDiff a b = maxNat a b - minNat a b
 
--- Models Feed.lean ArmCircuitBreaker (op 2, lines 696-715).
-unfoldable pub evalArm : Bool → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → BreakerOutcome
-evalArm hasData lotChanged prevPrice prevTime bState bPrice bTime now price =
+-- Models Feed.lean ArmCircuitBreaker (op 2, lines 700-719).
+abbrev pub evalArm : Bool → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → BreakerOutcome
+evalArm hasData lotChanged prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price =
   cond (hasData && cond lotChanged false true)
     (cond (eqb prevPrice 0)
       (refused 1021)
-      (cond (ltb prevTime now)
+      (cond (ltb prevTime now && leb prevObsSlot obsSlot)
         (let dt = now - prevTime in
          let maxDelta = (prevPrice * circuitAllowedBps dt) / bpsDen in
          let delta = absDiff price prevPrice in
@@ -96,32 +97,36 @@ evalArm hasData lotChanged prevPrice prevTime bState bPrice bTime now price =
         (refused 1011)))
     (refused 1021)
 
--- Models Feed.lean Aggregate (op 1, lines 718-739).
-unfoldable pub evalAggregate : Bool → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → BreakerOutcome
-evalAggregate hasData lotChanged prevPrice prevTime bState bPrice bTime now price =
+-- Models Feed.lean Aggregate (op 1, lines 722-750).
+-- `isCurrentAgg` mirrors Feed.isCurrentAggregate (publishTime, lastPairDigest, unordered record keys).
+abbrev pub evalAggregate : Bool → Bool → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → BreakerOutcome
+evalAggregate hasData isCurrentAgg lotChanged prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price =
   cond hasData
-    (cond (ltb prevTime now)
-      (cond (eqb prevPrice 0)
-        publish
-        (let dt = now - prevTime in
-         let maxDelta = (prevPrice * circuitAllowedBps dt) / bpsDen in
-         let delta = absDiff price prevPrice in
-         cond (leb delta maxDelta)
-           publish
-           (cond lotChanged
-             (refused 1021)
-             (let maxAge = circuitCooldownSeconds + circuitConfirmWindowSeconds in
-              cond (eqb bState 1 && leb bTime now)
-                (let age = now - bTime in
-                 cond (leb circuitCooldownSeconds age && leb age maxAge)
-                   (let lo = minNat price bPrice in
-                    let hi = maxNat price bPrice in
-                    cond (leb (hi - lo) ((lo * priceAgreementBps) / bpsDen)) confirm (refused 1021))
-                   (refused 1021))
-                (refused 1021)))))
-      (refused 1011))
+    (cond isCurrentAgg
+      noop
+      (cond (ltb prevTime now && leb prevObsSlot obsSlot)
+        (cond (eqb prevPrice 0)
+          publish
+          (let dt = now - prevTime in
+           let maxDelta = (prevPrice * circuitAllowedBps dt) / bpsDen in
+           let delta = absDiff price prevPrice in
+           cond (leb delta maxDelta)
+             publish
+             (cond lotChanged
+               (refused 1021)
+               (let maxAge = circuitCooldownSeconds + circuitConfirmWindowSeconds in
+                cond (eqb bState 1 && leb bTime now)
+                  (let age = now - bTime in
+                   cond (leb circuitCooldownSeconds age && leb age maxAge)
+                     (let lo = minNat price bPrice in
+                      let hi = maxNat price bPrice in
+                      cond (leb (hi - lo) ((lo * priceAgreementBps) / bpsDen)) confirm (refused 1021))
+                     (refused 1021))
+                  (refused 1021)))))
+        (refused 1011)))
     publish
 
+-- Concrete refl checks
 pub test_two_hop_price : twoHopPrice 50000 200000000 ≡ 10000000
 test_two_hop_price = refl
 
@@ -137,26 +142,97 @@ test_pair_digest_match = refl
 pub test_pair_digest_zero_refused : pairDigestMatch 0 0 ≡ false
 test_pair_digest_zero_refused = refl
 
-pub test_agg_normal_publish : evalAggregate true false 10000000 1000 0 0 0 1001 10400000 ≡ publish
+pub test_agg_normal_publish : evalAggregate true false false 10000000 1000 500 0 0 0 1001 501 10400000 ≡ publish
 test_agg_normal_publish = refl
 
-pub test_agg_replayed_refused : evalAggregate true false 10000000 1000 0 0 0 1000 10400000 ≡ refused 1011
+pub test_agg_exact_replay_noop : evalAggregate true true false 10000000 1000 500 0 0 0 1000 500 10000000 ≡ noop
+test_agg_exact_replay_noop = refl
+
+pub test_agg_replayed_refused : evalAggregate true false false 10000000 1000 500 0 0 0 1000 500 10400000 ≡ refused 1011
 test_agg_replayed_refused = refl
 
-pub test_agg_unarmed_refused : evalAggregate true false 10000000 1000 0 0 0 1001 12000000 ≡ refused 1021
+pub test_agg_obs_slot_regression_refused : evalAggregate true false false 10000000 1000 500 0 0 0 1001 499 10400000 ≡ refused 1011
+test_agg_obs_slot_regression_refused = refl
+
+pub test_agg_unarmed_refused : evalAggregate true false false 10000000 1000 500 0 0 0 1001 501 12000000 ≡ refused 1021
 test_agg_unarmed_refused = refl
 
-pub test_arm_large_move : evalArm true false 10000000 1000 0 0 0 1001 12000000 ≡ arm
+pub test_arm_large_move : evalArm true false 10000000 1000 500 0 0 0 1001 501 12000000 ≡ arm
 test_arm_large_move = refl
 
-pub test_arm_idempotent_noop : evalArm true false 10000000 1000 1 12000000 1001 1001 12000000 ≡ noop
+pub test_arm_obs_slot_regression_refused : evalArm true false 10000000 1000 500 0 0 0 1001 499 12000000 ≡ refused 1011
+test_arm_obs_slot_regression_refused = refl
+
+pub test_arm_idempotent_noop : evalArm true false 10000000 1000 500 1 12000000 1001 1001 501 12000000 ≡ noop
 test_arm_idempotent_noop = refl
 
-pub test_arm_expired_rearm : evalArm true false 10000000 1000 1 14000000 1001 2202 14000000 ≡ arm
+pub test_arm_expired_rearm : evalArm true false 10000000 1000 500 1 14000000 1001 2202 501 14000000 ≡ arm
 test_arm_expired_rearm = refl
 
-pub test_agg_confirm_in_window : evalAggregate true false 10000000 1000 1 14000000 1001 1350 14050000 ≡ confirm
+pub test_agg_confirm_in_window : evalAggregate true false false 10000000 1000 500 1 14000000 1001 1350 501 14050000 ≡ confirm
 test_agg_confirm_in_window = refl
 
-pub test_agg_expired_refused : evalAggregate true false 10000000 1000 1 14000000 1001 2202 14000000 ≡ refused 1021
+pub test_agg_expired_refused : evalAggregate true false false 10000000 1000 500 1 14000000 1001 2202 501 14000000 ≡ refused 1021
 test_agg_expired_refused = refl
+
+-- Universal theorems mirroring FeedProofs.lean
+pub pairDigest_zero_always_false : (dB : ℕ) → pairDigestMatch 0 dB ≡ false
+pairDigest_zero_always_false dB = refl
+
+pub evalAggregate_first_round_publishes :
+    (isCurrentAgg lotChanged : Bool) (prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price : ℕ) →
+    evalAggregate false isCurrentAgg lotChanged prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price ≡ publish
+evalAggregate_first_round_publishes isCurrentAgg lotChanged prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price = refl
+
+pub evalAggregate_exact_replay_noop :
+    (lotChanged : Bool) (prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price : ℕ) →
+    evalAggregate true true lotChanged prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price ≡ noop
+evalAggregate_exact_replay_noop lotChanged prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price = refl
+
+pub evalArm_no_data_refused :
+    (lotChanged : Bool) (prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price : ℕ) →
+    evalArm false lotChanged prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price ≡ refused 1021
+evalArm_no_data_refused lotChanged prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price = refl
+
+pub evalArm_lotChanged_refused :
+    (hasData : Bool) (prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price : ℕ) →
+    evalArm hasData true prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price ≡ refused 1021
+evalArm_lotChanged_refused hasData prevPrice prevTime prevObsSlot bState bPrice bTime now obsSlot price = grind_qf
+
+pub circuitAllowedBps_bounded :
+    (dt : ℕ) →
+    (circuitBaseMoveBps ≤ circuitAllowedBps dt) ×
+    (circuitAllowedBps dt ≤ circuitMaxWindowMoveBps)
+circuitAllowedBps_bounded dt = grind_qf
+
+pub twoHop_depth_monotone :
+    (dWsol R dR r : ℕ) →
+    satSub R dR ≤ r →
+    twoHopDepth dWsol R dR * scaleE6 ≤ dWsol * r
+twoHop_depth_monotone dWsol R dR r hrLo =
+  omega (div-mul-le_self (dWsol * satSub R dR) scaleE6, mul-le-mul_left dWsol hrLo)
+
+pub twoHop_interval_containment :
+    (pT cT R dR p r : ℕ) →
+    satSub pT cT ≤ p →
+    p ≤ pT + cT →
+    satSub R dR ≤ r →
+    r ≤ R + dR →
+    ((twoHopPrice pT R - twoHopConf pT cT R dR) * scaleE6 ≤ p * r) ×
+    (p * r ≤ (twoHopPrice pT R + twoHopConf pT cT R dR) * scaleE6)
+twoHop_interval_containment pT cT R dR p r hpLo hpHi hrLo hrHi =
+  let hprodLo : satSub pT cT * satSub R dR ≤ p * r = mul-le-mul hpLo hrLo in
+  let hprodHi : p * r ≤ (pT + cT) * (R + dR) = mul-le-mul hpHi hrHi in
+  let hloBound : ((satSub pT cT * satSub R dR) / scaleE6) * scaleE6 ≤ satSub pT cT * satSub R dR =
+    div-mul-le_self (satSub pT cT * satSub R dR) scaleE6 in
+  let hloMax : twoHopPrice pT R - (satSub pT cT * satSub R dR) / scaleE6 ≤ twoHopConf pT cT R dR =
+    grind_qf in
+  let hhiMax : divCeil ((pT + cT) * (R + dR)) scaleE6 - twoHopPrice pT R ≤ twoHopConf pT cT R dR =
+    grind_qf in
+  let hleft : (twoHopPrice pT R - twoHopConf pT cT R dR) * scaleE6 ≤ p * r =
+    let hstep : twoHopPrice pT R - twoHopConf pT cT R dR ≤ (satSub pT cT * satSub R dR) / scaleE6 =
+      omega hloMax in
+    omega (hprodLo, hloBound, hstep) in
+  let hright : p * r ≤ (twoHopPrice pT R + twoHopConf pT cT R dR) * scaleE6 =
+    omega (hprodHi, hhiMax) in
+  (hleft, hright)

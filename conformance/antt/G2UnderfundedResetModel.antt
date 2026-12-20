@@ -1,45 +1,61 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
--- Generation 2 underfunded curve reset & 0-fee holder refund model (Pre.lean:333-475).
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌
+-- Generation 2 underfunded curve reset & 0-fee holder refund model and universal theorems (Pre.lean:333-475, LaunchProofs.lean).
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
-from std.Bool use Bool, cond, false, true
-from std.Path use refl, ◌≡◌
+from native.Nat use div-le_of_le-mul, mul-le-mul_right
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Path use refl, subst, sym, ◌≡◌
 
 -- Constants matching protocol/generations/g0002/spec/terms.json.
-unfoldable pub bpsDen : ℕ
+abbrev pub bpsDen : ℕ
 bpsDen = 10000
 
-unfoldable pub curveResetMaxBps : ℕ
+abbrev pub curveResetMaxBps : ℕ
 curveResetMaxBps = 500
 
-unfoldable pub curveResetGraceSeconds : ℕ
+abbrev pub curveResetGraceSeconds : ℕ
 curveResetGraceSeconds = 3600
 
-data ResetOutcome : Type
-| allowed : ResetOutcome
-| refused : ℕ → ResetOutcome
+abbrev pub resetNonceMax : ℕ
+resetNonceMax = 65535
 
-unfoldable pub resetAllowed : ℕ → ℕ → ℕ → ℕ → ℕ → ResetOutcome
-resetAllowed phase openedAt now reserve target =
+pub data ResetOutcome : Type 0 where
+  allowed : ResetOutcome
+  refused : ℕ → ResetOutcome
+
+-- Exact branch order of Pre.lean:358-369: phase == 0, non-negative clock & grace elapsed (909),
+-- resetNonce < 65535 (900), reserve < floor(target * 500 / 10000) (934).
+abbrev pub resetAllowed : ℕ → Bool → ℕ → ℕ → ℕ → ℕ → ℕ → ResetOutcome
+resetAllowed phase clockNonNeg resetNonce openedAt now reserve target =
   cond (eqb phase 0)
-    (cond (leb (openedAt + curveResetGraceSeconds) now)
-      (cond (ltb reserve ((target * curveResetMaxBps) / bpsDen)) allowed (refused 934))
+    (cond (clockNonNeg && leb openedAt now && leb (openedAt + curveResetGraceSeconds) now)
+      (cond (ltb resetNonce resetNonceMax)
+        (cond (ltb reserve ((target * curveResetMaxBps) / bpsDen)) allowed (refused 934))
+        (refused 900))
       (refused 909))
     (refused 900)
 
 -- Exact 0-fee holder refund: last holder receives exact remaining reserve with zero dust.
-unfoldable pub refundDue : ℕ → ℕ → ℕ → ℕ
+-- Pre.lean:462 requires shares > 0 before computing refundDue.
+abbrev pub refundDue : ℕ → ℕ → ℕ → ℕ
 refundDue shares remSupply remReserve =
   cond (eqb shares remSupply) remReserve ((shares * remReserve) / remSupply)
 
-pub test_reset_before_grace_refused : resetAllowed 0 1000 4599 0 500000000 ≡ refused 909
+-- Concrete refl checks
+pub test_reset_before_grace_refused : resetAllowed 0 true 0 1000 4599 0 500000000 ≡ refused 909
 test_reset_before_grace_refused = refl
 
-pub test_reset_at_threshold_refused : resetAllowed 0 1000 4600 25000000 500000000 ≡ refused 934
+pub test_reset_negative_clock_refused : resetAllowed 0 false 0 1000 4600 0 500000000 ≡ refused 909
+test_reset_negative_clock_refused = refl
+
+pub test_reset_nonce_exhausted_refused : resetAllowed 0 true 65535 1000 4600 0 500000000 ≡ refused 900
+test_reset_nonce_exhausted_refused = refl
+
+pub test_reset_at_threshold_refused : resetAllowed 0 true 0 1000 4600 25000000 500000000 ≡ refused 934
 test_reset_at_threshold_refused = refl
 
-pub test_reset_underfunded_allowed : resetAllowed 0 1000 4600 24999999 500000000 ≡ allowed
+pub test_reset_underfunded_allowed : resetAllowed 0 true 0 1000 4600 24999999 500000000 ≡ allowed
 test_reset_underfunded_allowed = refl
 
 pub test_refund_partial : refundDue 3 10 101 ≡ 30
@@ -47,3 +63,56 @@ test_refund_partial = refl
 
 pub test_refund_final_zero_dust : refundDue 7 7 71 ≡ 71
 test_refund_final_zero_dust = refl
+
+-- Universal theorems mirroring Pre.lean:358-369 and LaunchProofs.resetRefund_bounded
+pub reset_nonzero_phase_refused :
+    (p : ℕ) (clockNonNeg : Bool) (resetNonce openedAt now reserve target : ℕ) →
+    resetAllowed (suc p) clockNonNeg resetNonce openedAt now reserve target ≡ refused 900
+reset_nonzero_phase_refused p clockNonNeg resetNonce openedAt now reserve target = grind_qf
+
+pub reset_before_grace_refused :
+    (clockNonNeg : Bool) (resetNonce openedAt now reserve target : ℕ) →
+    now < openedAt + curveResetGraceSeconds →
+    resetAllowed 0 clockNonNeg resetNonce openedAt now reserve target ≡ refused 909
+reset_before_grace_refused clockNonNeg resetNonce openedAt now reserve target h = grind_qf
+
+pub reset_nonce_exhausted_refused :
+    (resetNonce openedAt now reserve target : ℕ) →
+    openedAt + curveResetGraceSeconds ≤ now →
+    resetNonceMax ≤ resetNonce →
+    resetAllowed 0 true resetNonce openedAt now reserve target ≡ refused 900
+reset_nonce_exhausted_refused resetNonce openedAt now reserve target hgrace hnonce = grind_qf
+
+pub reset_at_or_above_threshold_refused :
+    (resetNonce openedAt now reserve target : ℕ) →
+    openedAt + curveResetGraceSeconds ≤ now →
+    resetNonce < resetNonceMax →
+    (target * curveResetMaxBps) / bpsDen ≤ reserve →
+    resetAllowed 0 true resetNonce openedAt now reserve target ≡ refused 934
+reset_at_or_above_threshold_refused resetNonce openedAt now reserve target hgrace hnonce hres = grind_qf
+
+pub reset_underfunded_allowed :
+    (resetNonce openedAt now reserve target : ℕ) →
+    openedAt + curveResetGraceSeconds ≤ now →
+    resetNonce < resetNonceMax →
+    reserve < (target * curveResetMaxBps) / bpsDen →
+    resetAllowed 0 true resetNonce openedAt now reserve target ≡ allowed
+reset_underfunded_allowed resetNonce openedAt now reserve target hgrace hnonce hres = grind_qf
+
+pub refundDue_final_holder_exact :
+    (shares remReserve : ℕ) →
+    refundDue shares shares remReserve ≡ remReserve
+refundDue_final_holder_exact shares remReserve = grind_qf
+
+pub refundDue_bounded :
+    (shares remSupply remReserve : ℕ) →
+    shares ≤ remSupply →
+    (refundDue shares remSupply remReserve ≤ remReserve) ×
+    ((shares ≡ remSupply) → remReserve - refundDue shares remSupply remReserve ≡ 0)
+refundDue_bounded shares remSupply remReserve hS =
+  let hfin : (shares ≡ remSupply) → remReserve - refundDue shares remSupply remReserve ≡ 0 =
+    λ heq. subst (λ s. remReserve - refundDue s remSupply remReserve ≡ 0) (sym heq)
+      (omega (refundDue_final_holder_exact remSupply remReserve)) in
+  let hle : refundDue shares remSupply remReserve ≤ remReserve =
+    grind_qf (div-le_of_le-mul remSupply (mul-le-mul_right remReserve hS)) in
+  (hle, hfin)

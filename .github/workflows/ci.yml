@@ -98,6 +98,7 @@ jobs:
           if [ ! -f /tmp/perpup-antt-cache/antt ] || [ ! -x /tmp/perpup-antt-cache/antt ]; then
             rustup toolchain install nightly-2026-08-15 --profile minimal
           fi
+      # Cached binaries rely on GitHub Actions cache scoping until a Linux SHA-256 digest is pinned in ANTT_BIN_SHA256.
       - name: Check PerpUp AnTT modules against pinned Rattle and svm-antt
         env:
           ANTT_BIN: /tmp/perpup-antt-cache/antt

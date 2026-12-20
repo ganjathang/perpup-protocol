@@ -69,7 +69,7 @@ Full program IDs, SHA-256 digests, byte sizes, deployed slots, DEX (`aniXDYsDUse
 | --- | --- | --- |
 | Standalone G1 arithmetic proofs | Lean 4.36.0 | `Settlement.lean` (9 theorems) and `FeeCarry.lean` (3 theorems) — run in CI |
 | Full G1 proof replay | Lean 4.36.0 | 26 named G1 statements + 19 pinned upstream Core/Matcher/Adapter statements via [`tools/verify/replay-g1.py`](tools/verify/replay-g1.py) |
-| AnTT fixture & model checks | Rattle AnTT + `svm-antt` | **173 declarations accepted, 0 rejections, 0 holes** in 0.64 s — `CollectModel.antt` + 8 G1 `CollectLocked` fixtures reusing `svm-antt` SPL `TransferChecked`, plus `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`) — runs in CI (`antt-check`, [`conformance/antt/README.md`](conformance/antt/README.md)) |
+| AnTT fixture & model checks | Rattle AnTT + `svm-antt` | **279 declarations admitted, 0 rejections, 0 holes** in 0.66 s median — `CollectModel.antt` + 8 G1 `CollectLocked` fixtures reusing `svm-antt` SPL `TransferChecked`, `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`), and four Generation 2 reference models with 35 `refl` checks and 31 universal theorems — runs in CI (`antt-check`, [`conformance/antt/README.md`](conformance/antt/README.md), [`docs/DUAL-PROVER-COMPARISON.md`](docs/DUAL-PROVER-COMPARISON.md)) |
 | Conformance suite | LiteSVM (Rust) | 68 frozen `curve-first-1` fixtures, 4 upstream `percolator-rattle` Core `RefreshLeg` vectors, and 30 G1 draft vectors ([`conformance/README.md`](conformance/README.md)) |
 
 > [!NOTE]
@@ -82,7 +82,7 @@ node tools/spec/check-spec.mjs
 node --test tools/spec/check-spec.test.mjs
 lean -DwarningAsError=true protocol/generations/g0001/proofs/Settlement.lean
 lean -DwarningAsError=true protocol/generations/g0001/proofs/FeeCarry.lean
-bash conformance/antt/check.sh           # fetches pinned Rattle + svm-antt, builds antt if needed, checks all 5 .antt modules
+bash conformance/antt/check.sh           # fetches pinned Rattle + svm-antt, builds antt if needed, checks all 9 .antt modules (279 declarations)
 ```
 
 ### Reproduce the Generation 1 local draft
@@ -154,6 +154,7 @@ docs/                           specification, deployments, trust model, proofs,
 | [DEPLOYMENTS.md](docs/DEPLOYMENTS.md) | Program IDs, SHA-256 hashes, byte sizes and slots per generation |
 | [PROOFS.md](docs/PROOFS.md) | Proof inventory, levels, replay commands and AnTT pilot scope |
 | [TOOLCHAINS.md](docs/TOOLCHAINS.md) | Lean 4 and Rattle/AnTT status and toolchain-independence strategy |
+| [DUAL-PROVER-COMPARISON.md](docs/DUAL-PROVER-COMPARISON.md) | Empirical side-by-side comparison of Lean 4.36.0 and Rattle/AnTT on Generation 2 invariants |
 | [TRUST.md](docs/TRUST.md) | Trust assumptions and known limits |
 | [EXITS.md](docs/EXITS.md) | Recovery paths |
 | [VERIFY.md](docs/VERIFY.md) | Reproducible builds and test setup |

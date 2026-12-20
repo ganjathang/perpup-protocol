@@ -1,35 +1,36 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
--- Generation 2 forward-pricing LP request & anti-free-option cancel model (Launch.lean:863-969).
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+-- Generation 2 forward-pricing LP request & anti-free-option cancel model and universal theorems (Launch.lean:863-969).
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from native.Bool use leb, ltb
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.Logic use ◌≢◌
 from std.Path use refl, ◌≡◌
 
 -- Constants matching protocol/generations/g0002/spec/terms.json.
-unfoldable pub requestMinCancelSlots : ℕ
+abbrev pub requestMinCancelSlots : ℕ
 requestMinCancelSlots = 150
 
-unfoldable pub requestExpirySlots : ℕ
+abbrev pub requestExpirySlots : ℕ
 requestExpirySlots = 1800
 
-data ReqOutcome : Type
-| allowed : ReqOutcome
-| refused : ℕ → ReqOutcome
+pub data ReqOutcome : Type 0 where
+  allowed : ReqOutcome
+  refused : ℕ → ReqOutcome
 
-unfoldable pub feedReady : ℕ → ℕ → ℕ → ℕ → Bool
+abbrev pub feedReady : ℕ → ℕ → ℕ → ℕ → Bool
 feedReady postedSlot publishTime reqSlot reqTime =
   ltb reqSlot postedSlot && ltb reqTime publishTime
 
 -- ExecuteLpRequest requires strictly newer aggregated round (postedSlot > reqSlot && publishTime > reqTime).
-unfoldable pub executeAllowed : ℕ → ℕ → ℕ → ℕ → ReqOutcome
+abbrev pub executeAllowed : ℕ → ℕ → ℕ → ℕ → ReqOutcome
 executeAllowed postedSlot publishTime reqSlot reqTime =
   cond (feedReady postedSlot publishTime reqSlot reqTime) allowed (refused 932)
 
 -- CancelLpRequest enforces 150-slot floor, blocks while (feedReady || breakerArmed) until 1800 slots,
 -- requires owner before expiry (Err.missingRequiredSignature = 0x800000000), and allows immediate cancel
 -- when market is no longer Active.
-unfoldable pub cancelAllowed : Bool → Bool → Bool → Bool → ℕ → ℕ → ReqOutcome
+abbrev pub cancelAllowed : Bool → Bool → Bool → Bool → ℕ → ℕ → ReqOutcome
 cancelAllowed active ready breakerArmed isOwner slot reqSlot =
   cond active
     (cond (leb (reqSlot + requestMinCancelSlots) slot)
@@ -41,6 +42,7 @@ cancelAllowed active ready breakerArmed isOwner slot reqSlot =
       (refused 932))
     allowed
 
+-- Concrete refl checks
 pub test_exec_same_round_refused : executeAllowed 1000 1760000000 1000 1760000000 ≡ refused 932
 test_exec_same_round_refused = refl
 
@@ -64,3 +66,58 @@ test_cancel_expired_permissionless = refl
 
 pub test_cancel_resolved_immediate : cancelAllowed false true true false 1000 1000 ≡ allowed
 test_cancel_resolved_immediate = refl
+
+-- Universal theorems mirroring Launch.lean:863-969
+pub execute_not_ready_refused :
+    (postedSlot publishTime reqSlot reqTime : ℕ) →
+    feedReady postedSlot publishTime reqSlot reqTime ≡ false →
+    executeAllowed postedSlot publishTime reqSlot reqTime ≡ refused 932
+execute_not_ready_refused postedSlot publishTime reqSlot reqTime h = grind_qf
+
+pub execute_same_slot_refused :
+    (slot publishTime reqTime : ℕ) →
+    executeAllowed slot publishTime slot reqTime ≡ refused 932
+execute_same_slot_refused slot publishTime reqTime = grind_qf
+
+pub execute_same_time_refused :
+    (postedSlot t reqSlot : ℕ) →
+    executeAllowed postedSlot t reqSlot t ≡ refused 932
+execute_same_time_refused postedSlot t reqSlot = grind_qf
+
+pub cancel_resolved_always_allowed :
+    (ready breakerArmed isOwner : Bool) (slot reqSlot : ℕ) →
+    cancelAllowed false ready breakerArmed isOwner slot reqSlot ≡ allowed
+cancel_resolved_always_allowed ready breakerArmed isOwner slot reqSlot = refl
+
+pub cancel_early_always_refused :
+    (ready breakerArmed isOwner : Bool) (slot reqSlot : ℕ) →
+    slot < reqSlot + requestMinCancelSlots →
+    cancelAllowed true ready breakerArmed isOwner slot reqSlot ≡ refused 932
+cancel_early_always_refused ready breakerArmed isOwner slot reqSlot h = grind_qf
+
+pub cancel_ready_blocked_before_expiry :
+    (breakerArmed isOwner : Bool) (slot reqSlot : ℕ) →
+    reqSlot + requestMinCancelSlots ≤ slot →
+    slot < reqSlot + requestExpirySlots →
+    cancelAllowed true true breakerArmed isOwner slot reqSlot ≡ refused 932
+cancel_ready_blocked_before_expiry breakerArmed isOwner slot reqSlot hmin hexp = grind_qf
+
+pub cancel_breaker_blocked_before_expiry :
+    (ready isOwner : Bool) (slot reqSlot : ℕ) →
+    reqSlot + requestMinCancelSlots ≤ slot →
+    slot < reqSlot + requestExpirySlots →
+    cancelAllowed true ready true isOwner slot reqSlot ≡ refused 932
+cancel_breaker_blocked_before_expiry ready isOwner slot reqSlot hmin hexp = grind_qf
+
+pub cancel_non_owner_blocked_before_expiry :
+    (ready breakerArmed : Bool) (slot reqSlot : ℕ) →
+    reqSlot + requestMinCancelSlots ≤ slot →
+    slot < reqSlot + requestExpirySlots →
+    cancelAllowed true ready breakerArmed false slot reqSlot ≢ allowed
+cancel_non_owner_blocked_before_expiry ready breakerArmed slot reqSlot hmin hexp = grind_qf
+
+pub cancel_expired_permissionless :
+    (ready breakerArmed isOwner : Bool) (slot reqSlot : ℕ) →
+    reqSlot + requestExpirySlots ≤ slot →
+    cancelAllowed true ready breakerArmed isOwner slot reqSlot ≡ allowed
+cancel_expired_permissionless ready breakerArmed isOwner slot reqSlot h = grind_qf
