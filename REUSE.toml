@@ -16,6 +16,7 @@ path = [
   "protocol/devnet/releases/2026-12-19-g0001-devnet.json",
   "protocol/devnet/releases/2026-12-17-curve-first-1-devnet.json",
   "protocol/devnet/releases/2026-12-18-curve-first-1-bringup.json",
+  "protocol/devnet/releases/2026-12-20-g0002-devnet.json",
   "protocol/generations/curve-first-1/generation.json",
   "protocol/generations/curve-first-1/proof-coverage-exclusions.json",
   "protocol/generations/curve-first-1/sources/fee-splitter/FeeSplitter.lean",
