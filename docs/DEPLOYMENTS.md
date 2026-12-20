@@ -4,7 +4,7 @@
 
 | Generation | Release | Cluster | Deployed | Status |
 | --- | --- | --- | --- | --- |
-| [Generation 2](#generation-2) | v0.3.0-alpha | Solana Devnet | 20 December 2026 | Current · Live, immutable |
+| [Generation 2](#generation-2) | v0.2.1-alpha | Solana Devnet | 20 December 2026 | Current · Live, immutable |
 | [Generation 1](#generation-1) | v0.2.0-alpha | Solana Devnet | 19 December 2026 | Earlier · Live, immutable |
 | [`curve-first-1`](#curve-first-1) | v0.2-alpha | Solana Devnet | 17 December 2026 | Historical · Immutable |
 

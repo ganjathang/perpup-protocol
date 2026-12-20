@@ -7,7 +7,7 @@
 
 Permissionless perpetual-futures markets for Solana tokens, bootstrapped by bonding curves. Live Devnet app: **[perpup.fun](https://perpup.fun)**.
 
-**Generation 2 (`v0.3.0-alpha`) · Solana Devnet · Five immutable programs.** Start with the [design specification](protocol/generations/g0002/DESIGN.md), [deployments](docs/DEPLOYMENTS.md#generation-2), [proofs](docs/PROOFS.md), [Lean 4 vs Rattle/AnTT comparison](docs/DUAL-PROVER-COMPARISON.md), [verification toolchains](docs/TOOLCHAINS.md), and [operating assumptions](docs/TRUST.md).
+**Generation 2 (`v0.2.1-alpha`) · Solana Devnet · Five immutable programs.** Start with the [design specification](protocol/generations/g0002/DESIGN.md), [deployments](docs/DEPLOYMENTS.md#generation-2), [proofs](docs/PROOFS.md), [Lean 4 vs Rattle/AnTT comparison](docs/DUAL-PROVER-COMPARISON.md), [verification toolchains](docs/TOOLCHAINS.md), and [operating assumptions](docs/TRUST.md).
 
 Anyone can open a curve for a token mint. Buyers supply Devnet USDC and receive LP shares. Once the target is met and two venues provide fresh, agreeing prices (direct USDC or two-hop WSOL + Meteora DLMM), anyone can trigger migration in one transaction. Launch manages the pool portfolio in Core with dynamic capacity scaling and forward-priced async LP deposits and redemptions. LPs earn the spread and a share of trading fees. They also bear losses when traders profit.
 
@@ -21,7 +21,7 @@ Underfunded curves below 5% of target can be reset permissionlessly after one ho
 Requires Node.js 20 or newer. Nothing is signed or sent.
 
 ```sh
-node client/perpup-g2.mjs info           # inspects Generation 2 (v0.3.0-alpha) Devnet program IDs and accounts
+node client/perpup-g2.mjs info           # inspects Generation 2 (v0.2.1-alpha) Devnet program IDs and accounts
 node tools/verify/verify-g1-devnet.mjs   # verifies the 5 immutable Generation 1 Devnet programs, DEX and vault
 node tools/spec/check-spec.mjs           # validates the machine-readable Generation 1 specification
 node tools/run-tests.mjs                 # offline unit and conformance format tests
@@ -30,14 +30,14 @@ bash conformance/antt/check.sh           # checks all 9 standalone AnTT modules 
 
 For Generation 2, check exact on-chain program IDs, SHA-256 digests, byte sizes, deployed slots and `upgradeAuthority: null` in [`protocol/devnet/releases/2026-12-20-g0002-devnet.json`](protocol/devnet/releases/2026-12-20-g0002-devnet.json) and [docs/DEPLOYMENTS.md#generation-2](docs/DEPLOYMENTS.md#generation-2).
 
-## Generation 2 architecture (`v0.3.0-alpha`)
+## Generation 2 architecture (`v0.2.1-alpha`)
 
 Five immutable programs compiled with [lean-svm](https://github.com/aeyakovenko/lean-svm) (`be6aa017`). Core, Matcher and Oracle Adapter are used unmodified from [Percolator Lean](https://github.com/aeyakovenko/percolator-lean) (commit `32532530`). Generation 2 adds two-hop WSOL + Meteora DLMM price feeds, a time-scaled on-chain circuit breaker, 24-byte observation pair digests, a single feed PDA per mint, permissionless underfunded curve resets below 5%, dynamic LP capacity scaling, and forward-priced async LP deposits and redemptions.
 
 ```mermaid
 flowchart LR
   P[Price publisher] -- "signed pool observations" --> FEED
-  subgraph PerpUp["PerpUp (Generation 2 · v0.3.0-alpha)"]
+  subgraph PerpUp["PerpUp (Generation 2 · v0.2.1-alpha)"]
     Launch
     FEED
   end
@@ -138,7 +138,7 @@ Report vulnerabilities to security@perpup.fun; see [SECURITY.md](SECURITY.md).
 ```
 protocol/
   upstream-pins.json            pinned commits of Percolator Lean and lean-svm
-  generations/g0002/            Generation 2 (v0.3.0-alpha): design, spec, sources, Lean 4 proofs
+  generations/g0002/            Generation 2 (v0.2.1-alpha): design, spec, sources, Lean 4 proofs
   generations/g0001/            Generation 1 (v0.2.0-alpha): spec, CPI contracts, sources, proofs, byte-match test
   generations/curve-first-1/    Historical 7-program pre-release (retained for exits & regression tests)
   devnet/releases/              release manifests (Generation 2, Generation 1 and curve-first-1)
