@@ -1,0 +1,149 @@
+{
+  "schema": "perpup.g0002.bringup.v1",
+  "generation": "g0002",
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "releaseManifest": "protocol/devnet/releases/2026-12-20-g0002-devnet.json",
+  "observationSource": "coingecko (SOL=$59.52, FARTCOIN=$0.068097, lotExp=2)",
+  "accounts": {
+    "dex": "9jM8jmo3MMynhTn7wyAJydQPfq7bYx9YkWdDkpDJJsWn",
+    "dexVault": "7whUnr322eTh4pdKYTLvve5oSoD3YmF2Ub3QpTN2rC3T",
+    "quoteMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    "treasuryOwner": "DYHDNYHRgpo27i1wBwKNnesxXhb1z6augqeaZ8oMehtv",
+    "treasuryUsdcAccount": "2fF1BPVLB4bVz5MLuj8bM3PCTjNmNdpkDmLxvtQjtK1p",
+    "treasuryUsdcBalanceAtoms": "0",
+    "solCurveFeeEscrow": "AgtFvCR26Z5evhYnp39UpD9TD5HrPVWGJgsVVpnXEfsN",
+    "solCurveFeeEscrowBalanceAtoms": "28234",
+    "solCurveBufferSeedCapAtoms": "4000000",
+    "payerUsdcBalanceAtoms": "5490656",
+    "lookupTable": {
+      "address": "2dsHm8sxfqVz9nhKUMqFmPFv3mc3wNE4TSCpJ9sD8UYp",
+      "authority": null,
+      "deactivationSlot": "18446744073709551615",
+      "keyCount": 11,
+      "keys": [
+        "11111111111111111111111111111111",
+        "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "HckNq8nFADzLS5t5yY69MM4pvkLR7TTtSfWZ7TVHigTt",
+        "9yCcG6uB13RG5LhJhnJaEf3VURhZwbUg64ewFRHhYjFK",
+        "3PDDstG97PoCNY3xrfRfuo5GSLiKb87ionPK989W6FBM",
+        "J1bFNZb6rSKv885tyF63SjZUqAnNHe5yF2bpguSU1doy",
+        "2bg2RCeWSURhjnr74g7Vp9stUSnTmA1UifCNtnq9emie",
+        "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "9jM8jmo3MMynhTn7wyAJydQPfq7bYx9YkWdDkpDJJsWn",
+        "7whUnr322eTh4pdKYTLvve5oSoD3YmF2Ub3QpTN2rC3T",
+        "2fF1BPVLB4bVz5MLuj8bM3PCTjNmNdpkDmLxvtQjtK1p"
+      ]
+    },
+    "solFeed": {
+      "address": "AYd8sZDmWNstkwCs9Lx7geDWR7QJB2k9drdnpBqhYzeS",
+      "price": "59529920",
+      "conf": "307520",
+      "lotExp": 0,
+      "flags": 0,
+      "venueA": 1,
+      "venueB": 2,
+      "breakerState": 0,
+      "obsSlot": "535048617",
+      "signedSlot": "535048617"
+    },
+    "fartcoinTwoHopFeed": {
+      "address": "D3EULLmYT4ryr8xtbeWq9dcfEVy8UzuG4DwNt3pvS12o",
+      "price": "6811353",
+      "conf": "70551",
+      "lotExp": 2,
+      "flags": 1,
+      "venueA": 1,
+      "venueB": 3,
+      "refObsSlot": "535048617",
+      "breakerState": 0,
+      "obsSlot": "535048617",
+      "signedSlot": "535048617"
+    },
+    "solCurve": {
+      "address": "6uEvXcnjzt3iQwF34eDk5WaAtGXwSjXJnKpkwLdnQ6DE",
+      "phase": "open",
+      "tier": 0,
+      "epoch": 0,
+      "resetNonce": 0,
+      "reserve": "990486",
+      "target": "500000000",
+      "openedAt": "1797747374"
+    }
+  },
+  "simulations": {
+    "feedCircuitBreaker": {
+      "code": 1021,
+      "name": "circuitBreaker",
+      "expected": 1021
+    },
+    "buyWrongTier": {
+      "code": 931,
+      "name": "termMismatch",
+      "expected": 931
+    },
+    "resetBeforeGrace": {
+      "code": 909,
+      "name": "tooEarly",
+      "expected": 909
+    }
+  },
+  "transactions": [
+    {
+      "step": "setup/table-create",
+      "signature": "5HFhVvSb1J8tsu9wPsyFVwb8MUyqZnNARGqwHRxyQXKPqP17FWrvQJt9gxzmC4p5cyj4mq3mtPyvQTa2KnZpJ9gz",
+      "slot": 535048608
+    },
+    {
+      "step": "setup/table-freeze",
+      "signature": "51e6WfoDD1wfBdb37bhL5ddZ1sbonkBUaDPei1QXLDA2xGiqdfU69ua3Uuh5kZyjG8Xgm757m2PevzXdspkzFJ2F",
+      "slot": 535048614
+    },
+    {
+      "step": "smoke/feed-sol-observe",
+      "signature": "4kWqcwiNSSo5HpXq6xtPyEbZvjjGdGEbzuWgT6Wgr63ZWV2hrdMDKGp31iYWtymF65Q6WTCE1rR31pomExgkVMoQ",
+      "slot": 535048621
+    },
+    {
+      "step": "smoke/feed-sol-aggregate",
+      "signature": "3k1FAuYAMg8B3FnTdsjN8XZnxzyezSd5A11VwEEnUARw35yEbNHq5saa5cCVoppRZbjKYmRuwtCJxdPLjh8UwpqD",
+      "slot": 535048627
+    },
+    {
+      "step": "smoke/feed-fart-twohop-observe",
+      "signature": "Sy1chk1jBKwynEr87UjKcVTVpyuGiGtVdYR93XCni69hWhYkHYXfGVoR3nGD6p8gRzSfJiJwDUJuMzgf6azhqtD",
+      "slot": 535048634
+    },
+    {
+      "step": "smoke/feed-fart-twohop-aggregate",
+      "signature": "35RcpgMQ1BpLkDYQS8K5fh7vPvDpCVucvNDjjVkyTmLTc8mZVCYw9ZPaRQ6tt8hizFbkQ8oWPDzbtS7osHRmwhrW",
+      "slot": 535048640
+    },
+    {
+      "step": "smoke/curve-open-sol",
+      "signature": "5rMWYKTuv4B939txi6NaD8v8FP3oUVyHSEsSrv16GgsuTsQX4vq4rwvKr3vmt4e1rFZ77rbtYRLjwhR5uQrKTfKF",
+      "slot": 535048647
+    },
+    {
+      "step": "smoke/curve-buy-sol",
+      "signature": "3tW2dqWDBJfFjK8XcEVCQzs2itG7rm8i431fLszkVFc1ZaL6Pfne5Kgyjv7zZWCTz7b3QyJKoT3aKor6jyMVr5W2",
+      "slot": 535048653
+    },
+    {
+      "step": "smoke/curve-sell-sol",
+      "signature": "62MGyhF9au3DaqAYyez8QT4FCBjeUdXRkwB52LQiRcy9rMgBLZgCq9a34cQDrCfmPmofrMpe3mD5U6jhwmDp9uzb",
+      "slot": 535048660
+    },
+    {
+      "step": "smoke/curve-sweep-sol",
+      "signature": "2FhtdcCrZwsG5UzdiMmq4MX5g54gq2MX76tXRwAYUBqnYZdWnQtJhFVKzae1KAHJft9572UhBLfzX2ZTJeT1UneW",
+      "slot": 535048678
+    }
+  ],
+  "readBack": {
+    "commitment": "finalized",
+    "endpoint": "https://api.devnet.solana.com",
+    "slot": 535048681,
+    "at": "2026-12-20T06:16:23.177Z"
+  }
+}
