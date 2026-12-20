@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {encodeBase58} from '../../../../../client/lib/solana.mjs';
 import {renderFeedConfig, terms} from './feed-constants.mjs';
@@ -61,4 +62,10 @@ test('release FEED v2 configuration refuses draft, placeholder and forbidden inp
   }
   assert.throws(() => renderFeedConfig('release', {...input, publisher: pubFixture}), /draft fixture publisher/);
   assert.throws(() => renderFeedConfig('release', {...input, publisher: '11111111111111111111111111111111'}), /non-placeholder/);
+});
+
+test('Feed.lean does not lift eager memory binds before hasData short-circuit', () => {
+  const src = readFileSync(new URL('./Feed.lean', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /hasData\s*&&[^\n]*←/, 'eager Lean do-bind in hasData && reads uninitialized account data under sBPF direct mapping');
+  assert.match(src, /let lotChanged ←\s*\n\s*if hasData then\s*\n\s*let curLotExp ← loadU8 f FeedSrc\.lotExp/);
 });

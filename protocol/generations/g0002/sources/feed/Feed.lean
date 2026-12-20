@@ -652,7 +652,11 @@ abbrev ED_IX_LEN : UInt64 := 404
   let hasData := (← AccountView.dataLen feed) != 0
   if hasData then requireFeed feed program
   let f := AccountView.dataPtr feed
-  let lotChanged := hasData && newLotExp != (← loadU8 f FeedSrc.lotExp)
+  let lotChanged ←
+    if hasData then
+      let curLotExp ← loadU8 f FeedSrc.lotExp
+      pure (newLotExp != curLotExp)
+    else pure false
   let expectedCount : UInt64 := 5 + (if isTwoHop then 1 else 0) + (if lotChanged then 1 else 0)
   if isTwoHop then
     SolanaM.require (count >= 6) FErr.badRefFeed
