@@ -4,8 +4,35 @@
 
 | Generation | Release | Cluster | Deployed | Status |
 | --- | --- | --- | --- | --- |
-| [Generation 1](#generation-1) | v0.2.0-alpha | Solana Devnet | 19 December 2026 | Current · Live, immutable |
+| [Generation 2](#generation-2) | v0.3.0-alpha | Solana Devnet | 20 December 2026 | Current · Live, immutable |
+| [Generation 1](#generation-1) | v0.2.0-alpha | Solana Devnet | 19 December 2026 | Earlier · Live, immutable |
 | [`curve-first-1`](#curve-first-1) | v0.2-alpha | Solana Devnet | 17 December 2026 | Historical · Immutable |
+
+## Generation 2
+
+The [Devnet release manifest](../protocol/devnet/releases/2026-12-20-g0002-devnet.json) records the genesis hash (`EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`), identities, upstream revisions and SHA-256 digests for all five immutable Generation 2 executables. All programs are owned by `BPFLoaderUpgradeab1e11111111111111111111111` and have no upgrade authority. Independent finalized readback verified all five programs at slot `535048373`.
+
+| Program | Devnet address | SHA-256 | Bytes | Deployed slot | Authority removed |
+| --- | --- | --- | ---: | ---: | ---: |
+| Core | [HckNq8nFADzLS5t5yY69MM4pvkLR7TTtSfWZ7TVHigTt](https://explorer.solana.com/address/HckNq8nFADzLS5t5yY69MM4pvkLR7TTtSfWZ7TVHigTt?cluster=devnet) | `1b99d31301c271454a60f0da5349f8bd7eb402424d2311d9a653433ec76169c7` | 113,992 | 535039606 | 535039620 |
+| Adapter | [9yCcG6uB13RG5LhJhnJaEf3VURhZwbUg64ewFRHhYjFK](https://explorer.solana.com/address/9yCcG6uB13RG5LhJhnJaEf3VURhZwbUg64ewFRHhYjFK?cluster=devnet) | `63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4` | 25,072 | 535039668 | 535039686 |
+| Matcher | [3PDDstG97PoCNY3xrfRfuo5GSLiKb87ionPK989W6FBM](https://explorer.solana.com/address/3PDDstG97PoCNY3xrfRfuo5GSLiKb87ionPK989W6FBM?cluster=devnet) | `2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c` | 35,392 | 535039740 | 535039756 |
+| FEED v2 | [J1bFNZb6rSKv885tyF63SjZUqAnNHe5yF2bpguSU1doy](https://explorer.solana.com/address/J1bFNZb6rSKv885tyF63SjZUqAnNHe5yF2bpguSU1doy?cluster=devnet) | `5c7a3952aa4dde5b3a71f7acb79444cecd6a673473d1191c6b017319d75ee808` | 27,648 | 535048284 | 535048301 |
+| Launch v2 | [2bg2RCeWSURhjnr74g7Vp9stUSnTmA1UifCNtnq9emie](https://explorer.solana.com/address/2bg2RCeWSURhjnr74g7Vp9stUSnTmA1UifCNtnq9emie?cluster=devnet) | `0e56ca2bc8bdba097560ef316c8438e0dc91d2b5da2ce8c935303281ca977ea9` | 134,360 | 535048349 | 535048365 |
+
+### Build inputs and compiled identities
+
+| Item | Value |
+| --- | --- |
+| [Percolator Lean](https://github.com/aeyakovenko/percolator-lean) | `32532530dbee5b96c6a50c11729ad4c57f9c7412` |
+| [lean-svm](https://github.com/aeyakovenko/lean-svm) | `be6aa017592af6034a825c413d400ad4cb792c9a` |
+| Lean | `4.36.0` |
+| Source commit | `d1dc697cf17180292c413369ab7943010e684aef` |
+| Quote mint | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` (Circle Devnet USDC, 6 decimals, has freeze authority) |
+| DEX | `9jM8jmo3MMynhTn7wyAJydQPfq7bYx9YkWdDkpDJJsWn` |
+| DEX vault PDA | `7whUnr322eTh4pdKYTLvve5oSoD3YmF2Ub3QpTN2rC3T` |
+| Treasury owner | `DYHDNYHRgpo27i1wBwKNnesxXhb1z6augqeaZ8oMehtv` |
+| FEED publisher | `8nHu8hQCTzQqiT5Yx42K5kPAS5FK7eGdwXamtSHpZZm` |
 
 ## Generation 1
 

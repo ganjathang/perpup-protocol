@@ -7,11 +7,11 @@
 
 Permissionless perpetual-futures markets for Solana tokens, bootstrapped by bonding curves. Live Devnet app: **[perpup.fun](https://perpup.fun)**.
 
-**Generation 1 (`v0.2.0-alpha`) · Solana Devnet · Five immutable programs.** Start with the [specification](protocol/generations/g0001/SPEC.md), [deployments](docs/DEPLOYMENTS.md#generation-1), [proofs](docs/PROOFS.md#generation-1), [verification toolchains](docs/TOOLCHAINS.md), and [operating assumptions](docs/TRUST.md#generation-1).
+**Generation 2 (`v0.3.0-alpha`) · Solana Devnet · Five immutable programs.** Start with the [design specification](protocol/generations/g0002/DESIGN.md), [deployments](docs/DEPLOYMENTS.md#generation-2), [proofs](docs/PROOFS.md), [Lean 4 vs Rattle/AnTT comparison](docs/DUAL-PROVER-COMPARISON.md), [verification toolchains](docs/TOOLCHAINS.md), and [operating assumptions](docs/TRUST.md).
 
-Anyone can open a curve for a token mint. Buyers supply Devnet USDC and receive LP shares. Once the target is met and two venues provide fresh, agreeing prices, anyone can trigger migration in one transaction. Launch manages the pool portfolio in Core. LPs earn the spread and a share of trading fees. They also bear losses when traders profit.
+Anyone can open a curve for a token mint. Buyers supply Devnet USDC and receive LP shares. Once the target is met and two venues provide fresh, agreeing prices (direct USDC or two-hop WSOL + Meteora DLMM), anyone can trigger migration in one transaction. Launch manages the pool portfolio in Core with dynamic capacity scaling and forward-priced async LP deposits and redemptions. LPs earn the spread and a share of trading fees. They also bear losses when traders profit.
 
-When LPs redeem, some shares may stay locked to back existing positions. The locked portion stays at risk. Even a small position can delay payout until wind-down. Anyone can settle a lock epoch once the pool is flat and no profit is pending. Each holder then collects the proceeds for their lots. Collection order does not affect the amount.
+Underfunded curves below 5% of target can be reset permissionlessly after one hour with exact 0-fee holder refunds. When LPs redeem against open positions, locked portions stay exposed to pool gains and losses, and even a small open position can delay settlement until wind-down. Anyone can settle a lock epoch once reserves and pending residual checks pass. Each holder then collects the proceeds for their lots. Collection order does not affect the amount.
 
 > [!WARNING]
 > Devnet only. The programs have had an AI-assisted security review and no external audit. They run with Devnet USDC, which has no value. The $PERPUP spot token on Solana Mainnet is separate from this protocol and repository.
@@ -21,21 +21,23 @@ When LPs redeem, some shares may stay locked to back existing positions. The loc
 Requires Node.js 20 or newer. Nothing is signed or sent.
 
 ```sh
-node tools/verify/verify-g1-devnet.mjs   # verifies all 5 immutable Devnet programs, SHA-256 bytes, DEX and vault
+node client/perpup-g2.mjs info           # inspects Generation 2 (v0.3.0-alpha) Devnet program IDs and accounts
+node tools/verify/verify-g1-devnet.mjs   # verifies the 5 immutable Generation 1 Devnet programs, DEX and vault
 node tools/spec/check-spec.mjs           # validates the machine-readable Generation 1 specification
 node tools/run-tests.mjs                 # offline unit and conformance format tests
+bash conformance/antt/check.sh           # checks all 9 standalone AnTT modules (279 declarations)
 ```
 
-`verify-g1-devnet.mjs` reads every Generation 1 program account and its program data at `finalized` commitment, verifies upgrade authority is `null`, checks exact SHA-256 digests and zero padding, and validates the Core DEX account and its derived quote-mint vault PDA. Pass `--elf-dir DIR` to compare against your own local build.
+For Generation 2, check exact on-chain program IDs, SHA-256 digests, byte sizes, deployed slots and `upgradeAuthority: null` in [`protocol/devnet/releases/2026-12-20-g0002-devnet.json`](protocol/devnet/releases/2026-12-20-g0002-devnet.json) and [docs/DEPLOYMENTS.md#generation-2](docs/DEPLOYMENTS.md#generation-2).
 
-## Generation 1 architecture
+## Generation 2 architecture (`v0.3.0-alpha`)
 
-Five immutable programs compiled with [lean-svm](https://github.com/aeyakovenko/lean-svm). Core, Matcher and Oracle Adapter are used unmodified from [Percolator Lean](https://github.com/aeyakovenko/percolator-lean) (commit `7bc56732`). Launch integrates bonding-curve funding, graduation, fee distribution, pool management and settled locked withdrawals without a separate Vault or fee-splitter program.
+Five immutable programs compiled with [lean-svm](https://github.com/aeyakovenko/lean-svm) (`be6aa017`). Core, Matcher and Oracle Adapter are used unmodified from [Percolator Lean](https://github.com/aeyakovenko/percolator-lean) (commit `32532530`). Generation 2 adds two-hop WSOL + Meteora DLMM price feeds, a time-scaled on-chain circuit breaker, 24-byte observation pair digests, a single feed PDA per mint, permissionless underfunded curve resets below 5%, dynamic LP capacity scaling, and forward-priced async LP deposits and redemptions.
 
 ```mermaid
 flowchart LR
   P[Price publisher] -- "signed pool observations" --> FEED
-  subgraph PerpUp["PerpUp (Generation 1)"]
+  subgraph PerpUp["PerpUp (Generation 2 · v0.3.0-alpha)"]
     Launch
     FEED
   end
@@ -53,13 +55,13 @@ flowchart LR
 
 | Program | Devnet address | Role |
 | --- | --- | --- |
-| Core | [`Hrw6sDYc…1grY5`](https://explorer.solana.com/address/Hrw6sDYcvDthirkZ35TAQtZcSx8nsLwNE5FgT6o1grY5?cluster=devnet) | Clearing engine (unmodified Percolator Lean) |
-| Oracle Adapter | [`C3TcSMTQ…rSeC`](https://explorer.solana.com/address/C3TcSMTQE3jexbb4XMN8fzvxGHFDgvACnqZbbtr7rSeC?cluster=devnet) | Reads FEED and supplies marks to Core |
-| Matcher | [`CCn2RaUX…aHRz`](https://explorer.solana.com/address/CCn2RaUX75GMpT19y42jKPVxntFCmdz2oN74oCG7aHRz?cluster=devnet) | Oracle-priced AMM matcher |
-| FEED | [`SoQcJwFn…Mnux`](https://explorer.solana.com/address/SoQcJwFnFSPoLpJ6LYqQRSK5tc1nxCYqmwGfTXxMnux?cluster=devnet) | Verifies Ed25519-signed venue observations and aggregates two pools |
-| Launch | [`HaajrpGp…juHS`](https://explorer.solana.com/address/HaajrpGpYrQ6h73exH3d5acXVMf6VVLmLRtQ4aS5juHS?cluster=devnet) | Curves, graduation, pool management, fees and locked redemptions |
+| Core | [`HckNq8nF…HigTt`](https://explorer.solana.com/address/HckNq8nFADzLS5t5yY69MM4pvkLR7TTtSfWZ7TVHigTt?cluster=devnet) | Clearing engine (unmodified Percolator Lean) |
+| Oracle Adapter | [`9yCcG6uB…hYjFK`](https://explorer.solana.com/address/9yCcG6uB13RG5LhJhnJaEf3VURhZwbUg64ewFRHhYjFK?cluster=devnet) | Reads FEED and supplies marks to Core |
+| Matcher | [`3PDDstG9…6FBM`](https://explorer.solana.com/address/3PDDstG97PoCNY3xrfRfuo5GSLiKb87ionPK989W6FBM?cluster=devnet) | Oracle-priced AMM matcher |
+| FEED v2 | [`J1bFNZb6…1doy`](https://explorer.solana.com/address/J1bFNZb6rSKv885tyF63SjZUqAnNHe5yF2bpguSU1doy?cluster=devnet) | Direct USDC & two-hop WSOL + Meteora DLMM feed, circuit breaker |
+| Launch v2 | [`2bg2RCeW…emie`](https://explorer.solana.com/address/2bg2RCeWSURhjnr74g7Vp9stUSnTmA1UifCNtnq9emie?cluster=devnet) | Curves, underfunded resets, forward-priced LP requests, locked exits |
 
-Full program IDs, SHA-256 digests, byte sizes, deployed slots, DEX (`aniXDYsDUsexrEEQZaSJYBQxn2c4PfLtHPBAZwrDRJ1`) and authority-removal slots are in [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md#generation-1) and [`protocol/devnet/releases/2026-12-19-g0001-devnet.json`](protocol/devnet/releases/2026-12-19-g0001-devnet.json).
+Full program IDs, SHA-256 digests, byte sizes, deployed slots, DEX (`9jM8jmo3MMynhTn7wyAJydQPfq7bYx9YkWdDkpDJJsWn`) and authority-removal slots are in [docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md#generation-2) and [`protocol/devnet/releases/2026-12-20-g0002-devnet.json`](protocol/devnet/releases/2026-12-20-g0002-devnet.json).
 
 ## Dual verification: Lean 4 and Rattle / AnTT
 
@@ -67,6 +69,7 @@ Full program IDs, SHA-256 digests, byte sizes, deployed slots, DEX (`aniXDYsDUse
 
 | Layer | Checker | Scope |
 | --- | --- | --- |
+| Generation 2 source proofs | Lean 4.36.0 + `lean-svm` | `FeedProofs.lean` (16 theorems) and `LaunchProofs.lean` (12 theorems) with certified sBPF v3 lowering (`refinement: CERTIFIED`) |
 | Standalone G1 arithmetic proofs | Lean 4.36.0 | `Settlement.lean` (9 theorems) and `FeeCarry.lean` (3 theorems) — run in CI |
 | Full G1 proof replay | Lean 4.36.0 | 26 named G1 statements + 19 pinned upstream Core/Matcher/Adapter statements via [`tools/verify/replay-g1.py`](tools/verify/replay-g1.py) |
 | AnTT fixture & model checks | Rattle AnTT + `svm-antt` | **279 declarations admitted, 0 rejections, 0 holes** in 0.66 s median — `CollectModel.antt` + 8 G1 `CollectLocked` fixtures reusing `svm-antt` SPL `TransferChecked`, `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`), and four Generation 2 reference models with 35 `refl` checks and 31 universal theorems — runs in CI (`antt-check`, [`conformance/antt/README.md`](conformance/antt/README.md), [`docs/DUAL-PROVER-COMPARISON.md`](docs/DUAL-PROVER-COMPARISON.md)) |
@@ -75,7 +78,7 @@ Full program IDs, SHA-256 digests, byte sizes, deployed slots, DEX (`aniXDYsDUse
 > [!NOTE]
 > Proofs check models or Lean source definitions, **not** compiled sBPF executables. The `lean-svm` compiler is not verified, and Rattle does not yet have an sBPF backend. Executable correspondence and runtime behavior are checked separately via LiteSVM and on-chain byte verification.
 
-Check the standalone G1 specification and arithmetic proofs locally (Node.js and Lean 4.36.0; `check.sh` also requires `git`, `tar`, and Rust `nightly-2026-08-15` unless `ANTT_BIN` is set):
+Check the standalone G1 specification, arithmetic proofs, and full 9-module AnTT suite locally (Node.js and Lean 4.36.0; `check.sh` also requires `git`, `tar`, and Rust `nightly-2026-08-15` unless `ANTT_BIN` is set):
 
 ```sh
 node tools/spec/check-spec.mjs
@@ -135,10 +138,11 @@ Report vulnerabilities to security@perpup.fun; see [SECURITY.md](SECURITY.md).
 ```
 protocol/
   upstream-pins.json            pinned commits of Percolator Lean and lean-svm
-  generations/g0001/            Generation 1: spec, CPI contracts, sources, proofs, byte-match test
+  generations/g0002/            Generation 2 (v0.3.0-alpha): design, spec, sources, Lean 4 proofs
+  generations/g0001/            Generation 1 (v0.2.0-alpha): spec, CPI contracts, sources, proofs, byte-match test
   generations/curve-first-1/    Historical 7-program pre-release (retained for exits & regression tests)
-  devnet/releases/              release manifests (Generation 1 and curve-first-1)
-client/                         command-line client and library (curve-first-1)
+  devnet/releases/              release manifests (Generation 2, Generation 1 and curve-first-1)
+client/                         command-line clients (perpup-g2.mjs for G2, perpup.mjs for curve-first-1)
 conformance/                    tool-neutral conformance suite, upstream vectors, and AnTT pilots
 rehearsal/                      end-to-end runs on a local validator
 tools/                          test runner, spec checker, on-chain verifiers, build & proof replay
@@ -159,9 +163,11 @@ docs/                           specification, deployments, trust model, proofs,
 | [EXITS.md](docs/EXITS.md) | Recovery paths |
 | [VERIFY.md](docs/VERIFY.md) | Reproducible builds and test setup |
 
-## Historical generations (`curve-first-1`)
+## Earlier generations (`v0.2.0-alpha` and `curve-first-1`)
 
 Deployed programs are immutable, so each generation lives in its own directory under [`protocol/generations/`](protocol/generations/) with its own program IDs and manifest. Earlier positions exit through the programs they were opened in.
+
+Generation 1 (`v0.2.0-alpha`, 5 immutable Devnet programs: Core `Hrw6sDYc…1grY5`, Adapter `C3TcSMTQ…rSeC`, Matcher `CCn2RaUX…aHRz`, FEED `SoQcJwFn…Mnux`, Launch `HaajrpGp…juHS`, DEX `aniXDYsDUsexrEEQZaSJYBQxn2c4PfLtHPBAZwrDRJ1`) remains live for existing holders; see [docs/DEPLOYMENTS.md#generation-1](docs/DEPLOYMENTS.md#generation-1) and [`protocol/devnet/releases/2026-12-19-g0001-devnet.json`](protocol/devnet/releases/2026-12-19-g0001-devnet.json).
 
 The preceding 7-program internal pre-release (`curve-first-1`, with separate Vault and fee-splitter programs) remains on Devnet and is retained for regression testing and existing holders:
 
