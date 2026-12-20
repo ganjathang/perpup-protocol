@@ -17,36 +17,36 @@
     "core": "HckNq8nFADzLS5t5yY69MM4pvkLR7TTtSfWZ7TVHigTt",
     "adapter": "9yCcG6uB13RG5LhJhnJaEf3VURhZwbUg64ewFRHhYjFK",
     "matcher": "3PDDstG97PoCNY3xrfRfuo5GSLiKb87ionPK989W6FBM",
-    "feed": "Aw3E2bVUFrV1TYwWVTnPmPTMzUgCnWBdARgVHx8c8Ynb",
-    "launch": "dFERcBBoUDi6rHxym6fASBvg5B3T8JUdYJLvCLFvU97"
+    "feed": "J1bFNZb6rSKv885tyF63SjZUqAnNHe5yF2bpguSU1doy",
+    "launch": "2bg2RCeWSURhjnr74g7Vp9stUSnTmA1UifCNtnq9emie"
   },
   "programData": {
     "core": "65RQkBaBDttzVmxn2sM8EJxQZuCnCF9qowAUvZWqShsQ",
     "adapter": "EjTFyFxA66gsarAy37R7afktiX74GQXoEtRGm28pk625",
     "matcher": "3Eke7y76ww6f4s5JqVrJTyptsBGePHu9r6h9Lfcu2hGo",
-    "feed": "E4zRjwuJGUPWd8KzTH7UnJeGcxNCNHTKb8kEGsCcq9QV",
-    "launch": "Gmee81Ecbue4jSU1Qtap2ApsF2CDq99wVzFj9XCYzbjs"
+    "feed": "BZF5b3zMLSCW4TjZKfHMbjBR5cP6BbeCiGhY59NEyyV7",
+    "launch": "4ECYPcrnaRGbrXVpM65yxoqTccVAkR4uvGQvyupwkkzH"
   },
   "sha256": {
     "core": "1b99d31301c271454a60f0da5349f8bd7eb402424d2311d9a653433ec76169c7",
     "adapter": "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4",
     "matcher": "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c",
-    "feed": "cb41816e8e7a8cfa111fa99751ad338055845f71bd9387ec7a5ff1882fbfd606",
-    "launch": "bb88ac8b5890574128a409343fa1f63a72a330c04f9a0bdafd7343ff9ab52714"
+    "feed": "5c7a3952aa4dde5b3a71f7acb79444cecd6a673473d1191c6b017319d75ee808",
+    "launch": "0e56ca2bc8bdba097560ef316c8438e0dc91d2b5da2ce8c935303281ca977ea9"
   },
   "deployedSlot": {
     "core": "535039606",
     "adapter": "535039668",
     "matcher": "535039740",
-    "feed": "535039806",
-    "launch": "535039876"
+    "feed": "535048284",
+    "launch": "535048349"
   },
   "authorityRemovedSlot": {
     "core": "535039620",
     "adapter": "535039686",
     "matcher": "535039756",
-    "feed": "535039824",
-    "launch": "535039894"
+    "feed": "535048301",
+    "launch": "535048365"
   },
   "signatures": {
     "core": {
@@ -62,19 +62,19 @@
       "removeAuthority": "5o1Tn4DKvpsFHL2qiruS16mrA7zxzZVMD2YtthDkrA9c2z7SotAphfdfiThfNUk4zKEqwPzX3GbgQTDxj6XnHFpN"
     },
     "feed": {
-      "deploy": "5Te64UobxDv9vU9sd6L2kynpnguLrCZZidJK8KFmTS5WMcav3YoDYdx3nA1UU3ebdNSmuPzYgFJBAmrU1ZPwuZUg",
-      "removeAuthority": "5j1A5g96YCR41SCNy7hmMR2G4mrC1wGQUYcMw4YLM7KjuGTQWeTEqVeFBXbiHbJcsbX5rFSyWBTdQzMtsNg7np2i"
+      "deploy": "5TxeQ5LovZGfssRKKGC1FzcSW9JM9kfyQBTBa5FeJcFzfducD6bm1xAgiBboWT987FQoXrxn6bXpQvrYa62LhshY",
+      "removeAuthority": "2m9kWAvAvYFDVMQG1F4NgVS7WwqCYk8tN8tY6KCq8buF3P7TPxt5s54LSmmXjbK2Co3xh94EtPBgd6cQ47UB22dK"
     },
     "launch": {
-      "deploy": "66wbkNX3sAAa8qSoeRrdWvwNSBdSg6AVLitm2NFsLVkUJgRY9PLmQK55PXxB6LdGKHLAGjjh2swsZUV5EhWQEvwy",
-      "removeAuthority": "Wg8DPFVb7PxvF4qfzhDhDnqEuzipC5C2Coxo6XQdnABdn2k9JKCDP5NGUEVi1tRAHfiw5Xaoneyb3QygAQruc8s"
+      "deploy": "3TjBmQSCJ2o4YhWfakQ9FtVYnqWMYjU6R6v97FdwaoSQEpyNKYHA7gXCpkiueQYC3BgNND9coooz7DY6sTV1rQzu",
+      "removeAuthority": "65vwAWnXhf1Hhkso94hkAGTMPreNjYLuKEpVHMpbzWPJLwsvmHDU5UkpssNak5saRWkAZPk1d1bn6BW8yBcgBpv6"
     }
   },
   "dex": "9jM8jmo3MMynhTn7wyAJydQPfq7bYx9YkWdDkpDJJsWn",
   "dexVault": "7whUnr322eTh4pdKYTLvve5oSoD3YmF2Ub3QpTN2rC3T",
   "treasuryOwner": "DYHDNYHRgpo27i1wBwKNnesxXhb1z6augqeaZ8oMehtv",
   "feedPublisher": "8nHu8hQCTzQqiT5Yx42K5kPAS5FK7eGdwXamtSHpZZm",
-  "sourceCommit": "a747865ab79881ee4e673aa472a34aa5dd9d0cde",
+  "sourceCommit": "d1dc697cf17180292c413369ab7943010e684aef",
   "upstream": {
     "pinsFile": "protocol/upstream-pins.json",
     "pinsLine": "g0002",
@@ -82,8 +82,8 @@
     "leanSvm": "be6aa017592af6034a825c413d400ad4cb792c9a"
   },
   "build": {
-    "receipt": "protocol/.build/g0002-release/build-receipt.json",
-    "receiptSha256": "7dc5c99a3f7e0efef1dbe3fd2426195c0e36b3d074d01b9a490b615ba3aa85e0",
+    "receipt": "protocol/.build/g0002-release-r2/build-receipt.json",
+    "receiptSha256": "239e54eaed69265888d9805f3260a952e7abffc4580ccdc18eb97b89ffdb296a",
     "identityProfile": "release",
     "proofs": {
       "feedVerifiedTheorems": 16,
@@ -96,13 +96,13 @@
     "commitment": "finalized",
     "rpc": "https://api.devnet.solana.com",
     "deployRpc": "https://devnet.helius-rpc.com",
-    "minimumSlot": 535039894,
+    "minimumSlot": 535048365,
     "contextSlot": {
-      "core": 535041140,
-      "adapter": 535041140,
-      "matcher": 535041140,
-      "feed": 535041140,
-      "launch": 535041140
+      "core": 535048373,
+      "adapter": 535048373,
+      "matcher": 535048373,
+      "feed": 535048373,
+      "launch": 535048373
     },
     "elfBytes": {
       "core": 113992,
@@ -111,7 +111,7 @@
       "feed": 27648,
       "launch": 134360
     },
-    "verifiedAt": "2026-12-20T05:46:18.507Z",
+    "verifiedAt": "2026-12-20T06:15:10.421Z",
     "method": "protocol/generations/g0002/release/deploy.mjs verify (second endpoint, finalized, solana program dump)"
   }
 }
