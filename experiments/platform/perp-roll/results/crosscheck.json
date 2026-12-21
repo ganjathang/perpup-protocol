@@ -1,0 +1,14 @@
+{
+  "web3Version": "1.99.0",
+  "harnessBytes": 843,
+  "web3Bytes": 843,
+  "identical": true,
+  "version": 0,
+  "signatures": 1,
+  "requiredSignatures": 1,
+  "instructions": 15,
+  "staticKeys": 10,
+  "lookupTables": 2,
+  "lookupKeys": 16,
+  "underLimit": true
+}

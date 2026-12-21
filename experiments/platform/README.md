@@ -10,4 +10,5 @@ Nothing in this directory is deployed, and nothing here changes a released gener
 
 | Package | Issue | State |
 | --- | --- | --- |
+| [perp-roll](perp-roll/) | #2 | One-transaction roll executed in local simulation (843 of 1,232 bytes); wallet transport and a second Core open |
 | [fee-policy](fee-policy/) | #5 | Offline fixtures ready; on-chain run open |
