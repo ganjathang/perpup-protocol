@@ -1,0 +1,1951 @@
+{
+  "schemaVersion": 1,
+  "generation2": {
+    "baseSpreadBps": 15,
+    "reduceSpreadBps": 3,
+    "maxSkewBps": 18,
+    "crossBetaBps": 0,
+    "impactBps": 10,
+    "maxMoveBps": 75,
+    "tradeFeeBps": 10,
+    "lpFeeShareBps": 8000
+  },
+  "policy": {
+    "baseSpreadBps": {
+      "min": 5,
+      "max": 25
+    },
+    "reduceSpreadBps": {
+      "min": 0,
+      "max": 5
+    },
+    "crossBetaBps": 0,
+    "skewCapBps": 18
+  },
+  "matcherDefaults": {
+    "paused": 0,
+    "nMkts": 1,
+    "impactBps": 10,
+    "confMultBps": 20000,
+    "maxUtilBps": 15000,
+    "toxicFlowMaxBps": 50,
+    "basisSurchargeBps": 0,
+    "quadImpactBps": 0,
+    "volMultBps": 10000,
+    "ewmaDecaySlots": 150,
+    "cooldownSlots": 2667
+  },
+  "combinations": [
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 5,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 6,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 7,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 8,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 6,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 7,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 8,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 7,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 8,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 8,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAccepts": true,
+      "matcherRejection": null
+    }
+  ],
+  "fixedSkewFailures": [
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherRejection": "skewPlusCross"
+    }
+  ],
+  "boundaryBase": {
+    "paused": 0,
+    "nMkts": 1,
+    "impactBps": 10,
+    "confMultBps": 20000,
+    "maxUtilBps": 15000,
+    "toxicFlowMaxBps": 50,
+    "basisSurchargeBps": 0,
+    "quadImpactBps": 0,
+    "volMultBps": 10000,
+    "ewmaDecaySlots": 150,
+    "cooldownSlots": 2667,
+    "baseSpreadBps": 15,
+    "reduceSpreadBps": 3,
+    "crossBetaBps": 0,
+    "maxSkewBps": 18
+  },
+  "boundaryCases": [
+    {
+      "id": "minimum-spreads",
+      "overrides": {
+        "baseSpreadBps": 5,
+        "reduceSpreadBps": 0,
+        "crossBetaBps": 0,
+        "maxSkewBps": 5
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": true
+    },
+    {
+      "id": "minimum-base-equals-maximum-reduce",
+      "overrides": {
+        "baseSpreadBps": 5,
+        "reduceSpreadBps": 5,
+        "crossBetaBps": 0,
+        "maxSkewBps": 10
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": true
+    },
+    {
+      "id": "maximum-spreads",
+      "overrides": {
+        "baseSpreadBps": 25,
+        "reduceSpreadBps": 5,
+        "crossBetaBps": 0,
+        "maxSkewBps": 18
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": true
+    },
+    {
+      "id": "one-below-skew-cap-transition",
+      "overrides": {
+        "baseSpreadBps": 12,
+        "reduceSpreadBps": 5,
+        "crossBetaBps": 0,
+        "maxSkewBps": 17
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": true
+    },
+    {
+      "id": "exact-skew-cap-transition",
+      "overrides": {
+        "baseSpreadBps": 13,
+        "reduceSpreadBps": 5,
+        "crossBetaBps": 0,
+        "maxSkewBps": 18
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": true
+    },
+    {
+      "id": "one-above-skew-cap-transition",
+      "overrides": {
+        "baseSpreadBps": 14,
+        "reduceSpreadBps": 5,
+        "crossBetaBps": 0,
+        "maxSkewBps": 18
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": true
+    },
+    {
+      "id": "base-below-policy",
+      "overrides": {
+        "baseSpreadBps": 4,
+        "reduceSpreadBps": 0,
+        "crossBetaBps": 0,
+        "maxSkewBps": 4
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": false
+    },
+    {
+      "id": "base-above-policy",
+      "overrides": {
+        "baseSpreadBps": 26,
+        "reduceSpreadBps": 5,
+        "crossBetaBps": 0,
+        "maxSkewBps": 18
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": false
+    },
+    {
+      "id": "reduce-below-policy",
+      "overrides": {
+        "baseSpreadBps": 5,
+        "reduceSpreadBps": -1,
+        "crossBetaBps": 0,
+        "maxSkewBps": 4
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "reduceSpreadBps.encoding",
+      "accepted": false
+    },
+    {
+      "id": "reduce-above-policy-only",
+      "overrides": {
+        "baseSpreadBps": 15,
+        "reduceSpreadBps": 6,
+        "crossBetaBps": 0,
+        "maxSkewBps": 18
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": false
+    },
+    {
+      "id": "reduce-above-base",
+      "overrides": {
+        "baseSpreadBps": 5,
+        "reduceSpreadBps": 6,
+        "crossBetaBps": 0,
+        "maxSkewBps": 11
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "reduceSpreadBps",
+      "accepted": false
+    },
+    {
+      "id": "fractional-base",
+      "overrides": {
+        "baseSpreadBps": 5.5,
+        "reduceSpreadBps": 0,
+        "crossBetaBps": 0,
+        "maxSkewBps": 5.5
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "baseSpreadBps.encoding",
+      "accepted": false
+    },
+    {
+      "id": "nonzero-cross-beta",
+      "overrides": {
+        "baseSpreadBps": 25,
+        "reduceSpreadBps": 0,
+        "crossBetaBps": 1,
+        "maxSkewBps": 18
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": false
+    },
+    {
+      "id": "skew-below-derived",
+      "overrides": {
+        "maxSkewBps": 17
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": false
+    },
+    {
+      "id": "skew-above-cap-within-budget",
+      "overrides": {
+        "baseSpreadBps": 25,
+        "reduceSpreadBps": 0,
+        "crossBetaBps": 0,
+        "maxSkewBps": 19
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": false
+    },
+    {
+      "id": "skew-over-budget",
+      "overrides": {
+        "maxSkewBps": 19
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "skewPlusCross",
+      "accepted": false
+    },
+    {
+      "id": "skew-plus-cross-over-budget",
+      "overrides": {
+        "crossBetaBps": 1
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "skewPlusCross",
+      "accepted": false
+    },
+    {
+      "id": "cross-above-base",
+      "overrides": {
+        "crossBetaBps": 16,
+        "maxSkewBps": 0
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "crossBetaBps",
+      "accepted": false
+    },
+    {
+      "id": "cross-u16-overflow",
+      "overrides": {
+        "crossBetaBps": 65536
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "crossBetaBps.encoding",
+      "accepted": false
+    },
+    {
+      "id": "zero-base",
+      "overrides": {
+        "baseSpreadBps": 0,
+        "reduceSpreadBps": 0,
+        "crossBetaBps": 0,
+        "maxSkewBps": 0
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "baseSpreadBps",
+      "accepted": false
+    },
+    {
+      "id": "base-at-upstream-limit",
+      "overrides": {
+        "baseSpreadBps": 10000,
+        "reduceSpreadBps": 10000,
+        "maxSkewBps": 10000,
+        "crossBetaBps": 10000
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": false
+    },
+    {
+      "id": "base-above-upstream-limit",
+      "overrides": {
+        "baseSpreadBps": 10001
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "baseSpreadBps",
+      "accepted": false
+    },
+    {
+      "id": "skew-above-upstream-limit",
+      "overrides": {
+        "maxSkewBps": 10001
+      },
+      "spreadPolicyAccepts": false,
+      "matcherAccepts": false,
+      "matcherRejection": "maxSkewBps",
+      "accepted": false
+    },
+    {
+      "id": "frozen-scalars-at-upstream-limits",
+      "overrides": {
+        "paused": 1,
+        "nMkts": 8,
+        "impactBps": 10000,
+        "quadImpactBps": 10000,
+        "toxicFlowMaxBps": 10000,
+        "basisSurchargeBps": 50000,
+        "volMultBps": 50000,
+        "confMultBps": 50000,
+        "maxUtilBps": 20000,
+        "cooldownSlots": 1512000,
+        "ewmaDecaySlots": 65535
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": true
+    },
+    {
+      "id": "frozen-scalars-at-upstream-minima",
+      "overrides": {
+        "confMultBps": 10000,
+        "maxUtilBps": 1,
+        "cooldownSlots": 0
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": true,
+      "matcherRejection": null,
+      "accepted": true
+    },
+    {
+      "id": "bad-pause-flag",
+      "overrides": {
+        "paused": 2
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "paused",
+      "accepted": false
+    },
+    {
+      "id": "no-markets",
+      "overrides": {
+        "nMkts": 0
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "nMkts",
+      "accepted": false
+    },
+    {
+      "id": "too-many-markets",
+      "overrides": {
+        "nMkts": 9
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "nMkts",
+      "accepted": false
+    },
+    {
+      "id": "impact-over-limit",
+      "overrides": {
+        "impactBps": 10001
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "impactBps",
+      "accepted": false
+    },
+    {
+      "id": "quad-impact-over-limit",
+      "overrides": {
+        "quadImpactBps": 10001
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "quadImpactBps",
+      "accepted": false
+    },
+    {
+      "id": "toxic-flow-over-limit",
+      "overrides": {
+        "toxicFlowMaxBps": 10001
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "toxicFlowMaxBps",
+      "accepted": false
+    },
+    {
+      "id": "basis-surcharge-over-limit",
+      "overrides": {
+        "basisSurchargeBps": 50001
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "basisSurchargeBps",
+      "accepted": false
+    },
+    {
+      "id": "volatility-over-limit",
+      "overrides": {
+        "volMultBps": 50001
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "volMultBps",
+      "accepted": false
+    },
+    {
+      "id": "confidence-below-minimum",
+      "overrides": {
+        "confMultBps": 9999
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "confMultBps",
+      "accepted": false
+    },
+    {
+      "id": "confidence-over-limit",
+      "overrides": {
+        "confMultBps": 50001
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "confMultBps",
+      "accepted": false
+    },
+    {
+      "id": "zero-utilization",
+      "overrides": {
+        "maxUtilBps": 0
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "maxUtilBps",
+      "accepted": false
+    },
+    {
+      "id": "utilization-over-limit",
+      "overrides": {
+        "maxUtilBps": 20001
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "maxUtilBps",
+      "accepted": false
+    },
+    {
+      "id": "cooldown-over-limit",
+      "overrides": {
+        "cooldownSlots": 1512001
+      },
+      "spreadPolicyAccepts": true,
+      "matcherAccepts": false,
+      "matcherRejection": "cooldownSlots",
+      "accepted": false
+    }
+  ]
+}

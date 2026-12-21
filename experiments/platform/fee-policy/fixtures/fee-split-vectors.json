@@ -1,0 +1,5103 @@
+{
+  "schemaVersion": 1,
+  "denominatorBps": "10000",
+  "u64Max": "18446744073709551615",
+  "treasuryShareRangeBps": {
+    "min": "0",
+    "max": "4000"
+  },
+  "vectors": [
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "6",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "6",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "6",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "9999",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "9999",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "9999",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "10000",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "10000",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "10000",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "10001",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "10001",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "10001",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "18446744073709551614",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "18446744073709551614",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "18446744073709551614",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "0",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "18446744073709551615",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "8000",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "18446744073709551615",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "9999",
+        "treasuryShareBps": "0"
+      },
+      "expected": {
+        "lpPart": "18446744073709551615",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "1",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "7999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "9998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "1",
+        "carryOutBps": "9998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "7998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "9997"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "1",
+        "carryOutBps": "9997"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "7997"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "9996"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "1",
+        "carryOutBps": "9996"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "7996"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "9995"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "1",
+        "carryOutBps": "9995"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "0",
+        "carryOutBps": "7995"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "0",
+        "carryOutBps": "9994"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "1",
+        "carryOutBps": "9994"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "6",
+        "treasuryPart": "0",
+        "carryOutBps": "7994"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "6",
+        "treasuryPart": "0",
+        "carryOutBps": "9993"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "9998",
+        "treasuryPart": "1",
+        "carryOutBps": "1"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "9998",
+        "treasuryPart": "1",
+        "carryOutBps": "8001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "9999",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "9999",
+        "treasuryPart": "1",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "9999",
+        "treasuryPart": "1",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "9999",
+        "treasuryPart": "1",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "9999",
+        "treasuryPart": "2",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "10000",
+        "treasuryPart": "1",
+        "carryOutBps": "7999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "10000",
+        "treasuryPart": "1",
+        "carryOutBps": "9998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "18444899399302180658",
+        "treasuryPart": "1844674407370956",
+        "carryOutBps": "8386"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "18444899399302180659",
+        "treasuryPart": "1844674407370955",
+        "carryOutBps": "6386"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "18444899399302180659",
+        "treasuryPart": "1844674407370955",
+        "carryOutBps": "8385"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "0",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "18444899399302180659",
+        "treasuryPart": "1844674407370956",
+        "carryOutBps": "8385"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "18444899399302180660",
+        "treasuryPart": "1844674407370955",
+        "carryOutBps": "6385"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1"
+      },
+      "expected": {
+        "lpPart": "18444899399302180660",
+        "treasuryPart": "1844674407370955",
+        "carryOutBps": "8384"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "1",
+        "carryOutBps": "8001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "6001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "1",
+        "carryOutBps": "6002"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "4002"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "6001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "1",
+        "carryOutBps": "4003"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "2003"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "4002"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "1",
+        "carryOutBps": "2004"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "4"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "2003"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "1",
+        "carryOutBps": "5"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "1",
+        "carryOutBps": "8005"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "0",
+        "carryOutBps": "4"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "2",
+        "carryOutBps": "8006"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "1",
+        "carryOutBps": "6006"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "1",
+        "carryOutBps": "8005"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "1999",
+        "carryOutBps": "1999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "1999",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "8001",
+        "treasuryPart": "1998",
+        "carryOutBps": "1998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "8001",
+        "treasuryPart": "1999",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "8001",
+        "treasuryPart": "1999",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "8001",
+        "treasuryPart": "1999",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "8001",
+        "treasuryPart": "2000",
+        "carryOutBps": "8001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "8002",
+        "treasuryPart": "1999",
+        "carryOutBps": "6001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "8002",
+        "treasuryPart": "1999",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "14759239933375012246",
+        "treasuryPart": "3687504140334539368",
+        "carryOutBps": "3614"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "14759239933375012247",
+        "treasuryPart": "3687504140334539367",
+        "carryOutBps": "1614"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "14759239933375012247",
+        "treasuryPart": "3687504140334539367",
+        "carryOutBps": "3613"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "0",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "14759239933375012247",
+        "treasuryPart": "3687504140334539368",
+        "carryOutBps": "1615"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "8000",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "14759239933375012247",
+        "treasuryPart": "3687504140334539368",
+        "carryOutBps": "9615"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "9999",
+        "treasuryShareBps": "1999"
+      },
+      "expected": {
+        "lpPart": "14759239933375012248",
+        "treasuryPart": "3687504140334539367",
+        "carryOutBps": "1614"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "1",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "7999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "1",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "4000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "5999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "1",
+        "carryOutBps": "4000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "2000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "3999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "1",
+        "carryOutBps": "2000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "1999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "1",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "1",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "1",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "2",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "1",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "1",
+        "carryOutBps": "7999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "7999",
+        "treasuryPart": "2000",
+        "carryOutBps": "2000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "1999",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "1999",
+        "carryOutBps": "1999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "2000",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "2000",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "2000",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "2001",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "8001",
+        "treasuryPart": "2000",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "8001",
+        "treasuryPart": "2000",
+        "carryOutBps": "7999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "14757395258967641291",
+        "treasuryPart": "3689348814741910323",
+        "carryOutBps": "2000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "14757395258967641292",
+        "treasuryPart": "3689348814741910322",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "14757395258967641292",
+        "treasuryPart": "3689348814741910322",
+        "carryOutBps": "1999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "14757395258967641292",
+        "treasuryPart": "3689348814741910323",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "14757395258967641292",
+        "treasuryPart": "3689348814741910323",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2000"
+      },
+      "expected": {
+        "lpPart": "14757395258967641292",
+        "treasuryPart": "3689348814741910323",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "1",
+        "carryOutBps": "7999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "5999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "7998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "1",
+        "carryOutBps": "5998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "3998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "5997"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "1",
+        "carryOutBps": "3997"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "1997"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "0",
+        "carryOutBps": "3996"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "1",
+        "carryOutBps": "1996"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "1",
+        "carryOutBps": "9996"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "0",
+        "carryOutBps": "1995"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "2",
+        "carryOutBps": "9995"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "1",
+        "carryOutBps": "7995"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "1",
+        "carryOutBps": "9994"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "2",
+        "carryOutBps": "7994"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "1",
+        "carryOutBps": "5994"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "5",
+        "treasuryPart": "1",
+        "carryOutBps": "7993"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "7998",
+        "treasuryPart": "2001",
+        "carryOutBps": "2001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "7999",
+        "treasuryPart": "2000",
+        "carryOutBps": "1"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "7999",
+        "treasuryPart": "2000",
+        "carryOutBps": "2000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "7999",
+        "treasuryPart": "2001",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "7999",
+        "treasuryPart": "2001",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "7999",
+        "treasuryPart": "2001",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "7999",
+        "treasuryPart": "2002",
+        "carryOutBps": "7999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "2001",
+        "carryOutBps": "5999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "8000",
+        "treasuryPart": "2001",
+        "carryOutBps": "7998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "14755550584560270336",
+        "treasuryPart": "3691193489149281278",
+        "carryOutBps": "386"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "14755550584560270336",
+        "treasuryPart": "3691193489149281278",
+        "carryOutBps": "8386"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "14755550584560270337",
+        "treasuryPart": "3691193489149281277",
+        "carryOutBps": "385"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "0",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "14755550584560270336",
+        "treasuryPart": "3691193489149281279",
+        "carryOutBps": "8385"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "8000",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "14755550584560270337",
+        "treasuryPart": "3691193489149281278",
+        "carryOutBps": "6385"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "9999",
+        "treasuryShareBps": "2001"
+      },
+      "expected": {
+        "lpPart": "14755550584560270337",
+        "treasuryPart": "3691193489149281278",
+        "carryOutBps": "8384"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "1",
+        "carryOutBps": "6001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "4001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "1",
+        "carryOutBps": "2002"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "2"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "2001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "2",
+        "carryOutBps": "8003"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "1",
+        "carryOutBps": "6003"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "1",
+        "carryOutBps": "8002"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "2",
+        "carryOutBps": "4004"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "1",
+        "carryOutBps": "2004"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "1",
+        "carryOutBps": "4003"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "2",
+        "carryOutBps": "5"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "2",
+        "carryOutBps": "8005"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "1",
+        "carryOutBps": "4"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "3",
+        "carryOutBps": "6006"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "2",
+        "carryOutBps": "4006"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "2",
+        "carryOutBps": "6005"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "6000",
+        "treasuryPart": "3999",
+        "carryOutBps": "3999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "6001",
+        "treasuryPart": "3998",
+        "carryOutBps": "1999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "6001",
+        "treasuryPart": "3998",
+        "carryOutBps": "3998"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "6001",
+        "treasuryPart": "3999",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "6001",
+        "treasuryPart": "3999",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "6001",
+        "treasuryPart": "3999",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "6001",
+        "treasuryPart": "4000",
+        "carryOutBps": "6001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "6002",
+        "treasuryPart": "3999",
+        "carryOutBps": "4001"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "6002",
+        "treasuryPart": "3999",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "11069891118633101923",
+        "treasuryPart": "7376852955076449691",
+        "carryOutBps": "5614"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "11069891118633101924",
+        "treasuryPart": "7376852955076449690",
+        "carryOutBps": "3614"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "11069891118633101924",
+        "treasuryPart": "7376852955076449690",
+        "carryOutBps": "5613"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "0",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "11069891118633101924",
+        "treasuryPart": "7376852955076449691",
+        "carryOutBps": "1615"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "8000",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "11069891118633101924",
+        "treasuryPart": "7376852955076449691",
+        "carryOutBps": "9615"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "9999",
+        "treasuryShareBps": "3999"
+      },
+      "expected": {
+        "lpPart": "11069891118633101925",
+        "treasuryPart": "7376852955076449690",
+        "carryOutBps": "1614"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "0",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "0",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "0",
+        "treasuryPart": "1",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "4000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "0",
+        "carryOutBps": "5999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "1",
+        "carryOutBps": "2000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "2",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "0",
+        "carryOutBps": "1999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "1",
+        "treasuryPart": "2",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "1",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "3",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "1",
+        "carryOutBps": "7999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "2",
+        "treasuryPart": "2",
+        "carryOutBps": "4000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "1",
+        "carryOutBps": "2000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "4",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "1",
+        "carryOutBps": "3999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "2",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "2",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "5",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "2",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "3",
+        "treasuryPart": "3",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "2",
+        "carryOutBps": "4000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "6",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "4",
+        "treasuryPart": "2",
+        "carryOutBps": "5999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "5999",
+        "treasuryPart": "4000",
+        "carryOutBps": "4000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "6000",
+        "treasuryPart": "3999",
+        "carryOutBps": "2000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "9999",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "6000",
+        "treasuryPart": "3999",
+        "carryOutBps": "3999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "6000",
+        "treasuryPart": "4000",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "6000",
+        "treasuryPart": "4000",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10000",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "6000",
+        "treasuryPart": "4000",
+        "carryOutBps": "9999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "6000",
+        "treasuryPart": "4001",
+        "carryOutBps": "6000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "6001",
+        "treasuryPart": "4000",
+        "carryOutBps": "4000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "10001",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "6001",
+        "treasuryPart": "4000",
+        "carryOutBps": "5999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "11068046444225730968",
+        "treasuryPart": "7378697629483820646",
+        "carryOutBps": "4000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "11068046444225730969",
+        "treasuryPart": "7378697629483820645",
+        "carryOutBps": "2000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551614",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "11068046444225730969",
+        "treasuryPart": "7378697629483820645",
+        "carryOutBps": "3999"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "0",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "11068046444225730969",
+        "treasuryPart": "7378697629483820646",
+        "carryOutBps": "0"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "8000",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "11068046444225730969",
+        "treasuryPart": "7378697629483820646",
+        "carryOutBps": "8000"
+      }
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551615",
+        "carryInBps": "9999",
+        "treasuryShareBps": "4000"
+      },
+      "expected": {
+        "lpPart": "11068046444225730969",
+        "treasuryPart": "7378697629483820646",
+        "carryOutBps": "9999"
+      }
+    }
+  ],
+  "policySequence": {
+    "initialState": {
+      "treasuryShareBps": "2000",
+      "carryBps": "0",
+      "lpCapital": "0",
+      "treasuryAccrued": "0"
+    },
+    "changes": [
+      {
+        "input": {
+          "feesIn": "1",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "0",
+            "treasuryPart": "1",
+            "carryOutBps": "8000"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "8000",
+            "lpCapital": "0",
+            "treasuryAccrued": "1"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "1",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "1",
+            "treasuryPart": "0",
+            "carryOutBps": "8000"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "8000",
+            "lpCapital": "1",
+            "treasuryAccrued": "1"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "2",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "2",
+            "treasuryPart": "0",
+            "carryOutBps": "0"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "0",
+            "lpCapital": "3",
+            "treasuryAccrued": "1"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "3",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "2",
+            "treasuryPart": "1",
+            "carryOutBps": "4000"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "4000",
+            "lpCapital": "5",
+            "treasuryAccrued": "2"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "4",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "4",
+            "treasuryPart": "0",
+            "carryOutBps": "3996"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "3996",
+            "lpCapital": "9",
+            "treasuryAccrued": "2"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "5",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "3",
+            "treasuryPart": "2",
+            "carryOutBps": "4001"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "4001",
+            "lpCapital": "12",
+            "treasuryAccrued": "4"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "6",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "6",
+            "treasuryPart": "0",
+            "carryOutBps": "4001"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "4001",
+            "lpCapital": "18",
+            "treasuryAccrued": "4"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "7",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "4",
+            "treasuryPart": "3",
+            "carryOutBps": "6001"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "6001",
+            "lpCapital": "22",
+            "treasuryAccrued": "7"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "8",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "1",
+            "carryOutBps": "1"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "1",
+            "lpCapital": "29",
+            "treasuryAccrued": "8"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "9",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "8",
+            "treasuryPart": "1",
+            "carryOutBps": "9992"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "9992",
+            "lpCapital": "37",
+            "treasuryAccrued": "9"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "10",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "3",
+            "carryOutBps": "2"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "2",
+            "lpCapital": "44",
+            "treasuryAccrued": "12"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "11",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "11",
+            "treasuryPart": "0",
+            "carryOutBps": "2"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "2",
+            "lpCapital": "55",
+            "treasuryAccrued": "12"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "12",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "5",
+            "carryOutBps": "2002"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "2002",
+            "lpCapital": "62",
+            "treasuryAccrued": "17"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "13",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "10",
+            "treasuryPart": "3",
+            "carryOutBps": "6002"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "6002",
+            "lpCapital": "72",
+            "treasuryAccrued": "20"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "14",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "14",
+            "treasuryPart": "0",
+            "carryOutBps": "5988"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "5988",
+            "lpCapital": "86",
+            "treasuryAccrued": "20"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "15",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "9",
+            "treasuryPart": "6",
+            "carryOutBps": "6003"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "6003",
+            "lpCapital": "95",
+            "treasuryAccrued": "26"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "16",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "16",
+            "treasuryPart": "0",
+            "carryOutBps": "6003"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "6003",
+            "lpCapital": "111",
+            "treasuryAccrued": "26"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "0",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "0",
+            "treasuryPart": "0",
+            "carryOutBps": "6003"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "6003",
+            "lpCapital": "111",
+            "treasuryAccrued": "26"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "1",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "1",
+            "treasuryPart": "0",
+            "carryOutBps": "4003"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "4003",
+            "lpCapital": "112",
+            "treasuryAccrued": "26"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "2",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "2",
+            "treasuryPart": "0",
+            "carryOutBps": "4001"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "4001",
+            "lpCapital": "114",
+            "treasuryAccrued": "26"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "3",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "2",
+            "treasuryPart": "1",
+            "carryOutBps": "2004"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "2004",
+            "lpCapital": "116",
+            "treasuryAccrued": "27"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "4",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "4",
+            "treasuryPart": "0",
+            "carryOutBps": "2004"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "2004",
+            "lpCapital": "120",
+            "treasuryAccrued": "27"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "5",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "3",
+            "treasuryPart": "2",
+            "carryOutBps": "2004"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "2004",
+            "lpCapital": "123",
+            "treasuryAccrued": "29"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "6",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "5",
+            "treasuryPart": "1",
+            "carryOutBps": "4"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "4",
+            "lpCapital": "128",
+            "treasuryAccrued": "30"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "7",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "6",
+            "treasuryPart": "1",
+            "carryOutBps": "9997"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "9997",
+            "lpCapital": "134",
+            "treasuryAccrued": "31"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "8",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "5",
+            "treasuryPart": "3",
+            "carryOutBps": "8005"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "8005",
+            "lpCapital": "139",
+            "treasuryAccrued": "34"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "9",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "9",
+            "treasuryPart": "0",
+            "carryOutBps": "8005"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "8005",
+            "lpCapital": "148",
+            "treasuryAccrued": "34"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "10",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "6",
+            "treasuryPart": "4",
+            "carryOutBps": "8005"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "8005",
+            "lpCapital": "154",
+            "treasuryAccrued": "38"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "11",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "9",
+            "treasuryPart": "2",
+            "carryOutBps": "6005"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "6005",
+            "lpCapital": "163",
+            "treasuryAccrued": "40"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "12",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "12",
+            "treasuryPart": "0",
+            "carryOutBps": "5993"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "5993",
+            "lpCapital": "175",
+            "treasuryAccrued": "40"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "13",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "8",
+            "treasuryPart": "5",
+            "carryOutBps": "4006"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "4006",
+            "lpCapital": "183",
+            "treasuryAccrued": "45"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "14",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "14",
+            "treasuryPart": "0",
+            "carryOutBps": "4006"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "4006",
+            "lpCapital": "197",
+            "treasuryAccrued": "45"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "15",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "9",
+            "treasuryPart": "6",
+            "carryOutBps": "4006"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "4006",
+            "lpCapital": "206",
+            "treasuryAccrued": "51"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "16",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "13",
+            "treasuryPart": "3",
+            "carryOutBps": "2006"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "2006",
+            "lpCapital": "219",
+            "treasuryAccrued": "54"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "0",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "0",
+            "treasuryPart": "0",
+            "carryOutBps": "2006"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "2006",
+            "lpCapital": "219",
+            "treasuryAccrued": "54"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "1",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "0",
+            "treasuryPart": "1",
+            "carryOutBps": "8007"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "8007",
+            "lpCapital": "219",
+            "treasuryAccrued": "55"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "2",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "2",
+            "treasuryPart": "0",
+            "carryOutBps": "8007"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "8007",
+            "lpCapital": "221",
+            "treasuryAccrued": "55"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "3",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "2",
+            "treasuryPart": "1",
+            "carryOutBps": "6007"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "6007",
+            "lpCapital": "223",
+            "treasuryAccrued": "56"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "4",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "3",
+            "treasuryPart": "1",
+            "carryOutBps": "8007"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "8007",
+            "lpCapital": "226",
+            "treasuryAccrued": "57"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "5",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "5",
+            "treasuryPart": "0",
+            "carryOutBps": "8002"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "8002",
+            "lpCapital": "231",
+            "treasuryAccrued": "57"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "6",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "4",
+            "treasuryPart": "2",
+            "carryOutBps": "4008"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "4008",
+            "lpCapital": "235",
+            "treasuryAccrued": "59"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "7",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "0",
+            "carryOutBps": "4008"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "4008",
+            "lpCapital": "242",
+            "treasuryAccrued": "59"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "8",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "5",
+            "treasuryPart": "3",
+            "carryOutBps": "2008"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "2008",
+            "lpCapital": "247",
+            "treasuryAccrued": "62"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "9",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "2",
+            "carryOutBps": "4008"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "4008",
+            "lpCapital": "254",
+            "treasuryAccrued": "64"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "10",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "10",
+            "treasuryPart": "0",
+            "carryOutBps": "3998"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "3998",
+            "lpCapital": "264",
+            "treasuryAccrued": "64"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "11",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "4",
+            "carryOutBps": "9"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "9",
+            "lpCapital": "271",
+            "treasuryAccrued": "68"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "12",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "12",
+            "treasuryPart": "0",
+            "carryOutBps": "9"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "9",
+            "lpCapital": "283",
+            "treasuryAccrued": "68"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "13",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "6",
+            "carryOutBps": "8009"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "8009",
+            "lpCapital": "290",
+            "treasuryAccrued": "74"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "14",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "12",
+            "treasuryPart": "2",
+            "carryOutBps": "9"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "9",
+            "lpCapital": "302",
+            "treasuryAccrued": "76"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "15",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "14",
+            "treasuryPart": "1",
+            "carryOutBps": "9994"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "9994",
+            "lpCapital": "316",
+            "treasuryAccrued": "77"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "16",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "10",
+            "treasuryPart": "6",
+            "carryOutBps": "6010"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "6010",
+            "lpCapital": "326",
+            "treasuryAccrued": "83"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "0",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "0",
+            "treasuryPart": "0",
+            "carryOutBps": "6010"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "6010",
+            "lpCapital": "326",
+            "treasuryAccrued": "83"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "1",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "1",
+            "treasuryPart": "0",
+            "carryOutBps": "2010"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "2010",
+            "lpCapital": "327",
+            "treasuryAccrued": "83"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "2",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "1",
+            "treasuryPart": "1",
+            "carryOutBps": "8010"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "8010",
+            "lpCapital": "328",
+            "treasuryAccrued": "84"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "3",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "3",
+            "treasuryPart": "0",
+            "carryOutBps": "8007"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "8007",
+            "lpCapital": "331",
+            "treasuryAccrued": "84"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "4",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "3",
+            "treasuryPart": "1",
+            "carryOutBps": "2011"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "2011",
+            "lpCapital": "334",
+            "treasuryAccrued": "85"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "5",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "5",
+            "treasuryPart": "0",
+            "carryOutBps": "2011"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "2011",
+            "lpCapital": "339",
+            "treasuryAccrued": "85"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "6",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "3",
+            "treasuryPart": "3",
+            "carryOutBps": "8011"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "8011",
+            "lpCapital": "342",
+            "treasuryAccrued": "88"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "7",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "6",
+            "treasuryPart": "1",
+            "carryOutBps": "4011"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "4011",
+            "lpCapital": "348",
+            "treasuryAccrued": "89"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "8",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "8",
+            "treasuryPart": "0",
+            "carryOutBps": "4003"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "4003",
+            "lpCapital": "356",
+            "treasuryAccrued": "89"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "9",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "5",
+            "treasuryPart": "4",
+            "carryOutBps": "8012"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "8012",
+            "lpCapital": "361",
+            "treasuryAccrued": "93"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "10",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "10",
+            "treasuryPart": "0",
+            "carryOutBps": "8012"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "8012",
+            "lpCapital": "371",
+            "treasuryAccrued": "93"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "11",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "4",
+            "carryOutBps": "4012"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "4012",
+            "lpCapital": "378",
+            "treasuryAccrued": "97"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "12",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "10",
+            "treasuryPart": "2",
+            "carryOutBps": "12"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "12",
+            "lpCapital": "388",
+            "treasuryAccrued": "99"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "13",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "12",
+            "treasuryPart": "1",
+            "carryOutBps": "9999"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "9999",
+            "lpCapital": "400",
+            "treasuryAccrued": "100"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "14",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "9",
+            "treasuryPart": "5",
+            "carryOutBps": "4013"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "4013",
+            "lpCapital": "409",
+            "treasuryAccrued": "105"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "15",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "15",
+            "treasuryPart": "0",
+            "carryOutBps": "4013"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "4013",
+            "lpCapital": "424",
+            "treasuryAccrued": "105"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "16",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "10",
+            "treasuryPart": "6",
+            "carryOutBps": "13"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "13",
+            "lpCapital": "434",
+            "treasuryAccrued": "111"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "0",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "0",
+            "treasuryPart": "0",
+            "carryOutBps": "13"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "13",
+            "lpCapital": "434",
+            "treasuryAccrued": "111"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "1",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "1",
+            "treasuryPart": "0",
+            "carryOutBps": "12"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "12",
+            "lpCapital": "435",
+            "treasuryAccrued": "111"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "2",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "1",
+            "treasuryPart": "1",
+            "carryOutBps": "2014"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "2014",
+            "lpCapital": "436",
+            "treasuryAccrued": "112"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "3",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "3",
+            "treasuryPart": "0",
+            "carryOutBps": "2014"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "2014",
+            "lpCapital": "439",
+            "treasuryAccrued": "112"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "4",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "2",
+            "treasuryPart": "2",
+            "carryOutBps": "6014"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "6014",
+            "lpCapital": "441",
+            "treasuryAccrued": "114"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "5",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "4",
+            "treasuryPart": "1",
+            "carryOutBps": "6014"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "6014",
+            "lpCapital": "445",
+            "treasuryAccrued": "115"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "6",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "6",
+            "treasuryPart": "0",
+            "carryOutBps": "6008"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "6008",
+            "lpCapital": "451",
+            "treasuryAccrued": "115"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "7",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "4",
+            "treasuryPart": "3",
+            "carryOutBps": "8015"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "8015",
+            "lpCapital": "455",
+            "treasuryAccrued": "118"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "8",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "8",
+            "treasuryPart": "0",
+            "carryOutBps": "8015"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "8015",
+            "lpCapital": "463",
+            "treasuryAccrued": "118"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "9",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "6",
+            "treasuryPart": "3",
+            "carryOutBps": "2015"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "2015",
+            "lpCapital": "469",
+            "treasuryAccrued": "121"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "10",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "8",
+            "treasuryPart": "2",
+            "carryOutBps": "2015"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "2015",
+            "lpCapital": "477",
+            "treasuryAccrued": "123"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "11",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "11",
+            "treasuryPart": "0",
+            "carryOutBps": "2004"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "2004",
+            "lpCapital": "488",
+            "treasuryAccrued": "123"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "12",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "5",
+            "carryOutBps": "4016"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "4016",
+            "lpCapital": "495",
+            "treasuryAccrued": "128"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "13",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "13",
+            "treasuryPart": "0",
+            "carryOutBps": "4016"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "4016",
+            "lpCapital": "508",
+            "treasuryAccrued": "128"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "14",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "8",
+            "treasuryPart": "6",
+            "carryOutBps": "8016"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "8016",
+            "lpCapital": "516",
+            "treasuryAccrued": "134"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "15",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "12",
+            "treasuryPart": "3",
+            "carryOutBps": "8016"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "8016",
+            "lpCapital": "528",
+            "treasuryAccrued": "137"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "16",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "16",
+            "treasuryPart": "0",
+            "carryOutBps": "8000"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "8000",
+            "lpCapital": "544",
+            "treasuryAccrued": "137"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "0",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "0",
+            "treasuryPart": "0",
+            "carryOutBps": "8000"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "8000",
+            "lpCapital": "544",
+            "treasuryAccrued": "137"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "1",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "1",
+            "treasuryPart": "0",
+            "carryOutBps": "8000"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "8000",
+            "lpCapital": "545",
+            "treasuryAccrued": "137"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "2",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "2",
+            "treasuryPart": "0",
+            "carryOutBps": "0"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "0",
+            "lpCapital": "547",
+            "treasuryAccrued": "137"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "3",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "2",
+            "treasuryPart": "1",
+            "carryOutBps": "4000"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "4000",
+            "lpCapital": "549",
+            "treasuryAccrued": "138"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "4",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "4",
+            "treasuryPart": "0",
+            "carryOutBps": "3996"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "3996",
+            "lpCapital": "553",
+            "treasuryAccrued": "138"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "5",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "3",
+            "treasuryPart": "2",
+            "carryOutBps": "4001"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "4001",
+            "lpCapital": "556",
+            "treasuryAccrued": "140"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "6",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "6",
+            "treasuryPart": "0",
+            "carryOutBps": "4001"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "4001",
+            "lpCapital": "562",
+            "treasuryAccrued": "140"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "7",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "4",
+            "treasuryPart": "3",
+            "carryOutBps": "6001"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "6001",
+            "lpCapital": "566",
+            "treasuryAccrued": "143"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "8",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "1",
+            "carryOutBps": "1"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "1",
+            "lpCapital": "573",
+            "treasuryAccrued": "144"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "9",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "8",
+            "treasuryPart": "1",
+            "carryOutBps": "9992"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "9992",
+            "lpCapital": "581",
+            "treasuryAccrued": "145"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "10",
+          "nextTreasuryShareBps": "0"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "3",
+            "carryOutBps": "2"
+          },
+          "state": {
+            "treasuryShareBps": "0",
+            "carryBps": "2",
+            "lpCapital": "588",
+            "treasuryAccrued": "148"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "11",
+          "nextTreasuryShareBps": "4000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "11",
+            "treasuryPart": "0",
+            "carryOutBps": "2"
+          },
+          "state": {
+            "treasuryShareBps": "4000",
+            "carryBps": "2",
+            "lpCapital": "599",
+            "treasuryAccrued": "148"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "12",
+          "nextTreasuryShareBps": "2000"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "7",
+            "treasuryPart": "5",
+            "carryOutBps": "2002"
+          },
+          "state": {
+            "treasuryShareBps": "2000",
+            "carryBps": "2002",
+            "lpCapital": "606",
+            "treasuryAccrued": "153"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "13",
+          "nextTreasuryShareBps": "1"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "10",
+            "treasuryPart": "3",
+            "carryOutBps": "6002"
+          },
+          "state": {
+            "treasuryShareBps": "1",
+            "carryBps": "6002",
+            "lpCapital": "616",
+            "treasuryAccrued": "156"
+          }
+        }
+      },
+      {
+        "input": {
+          "feesIn": "14",
+          "nextTreasuryShareBps": "3999"
+        },
+        "expected": {
+          "split": {
+            "lpPart": "14",
+            "treasuryPart": "0",
+            "carryOutBps": "5988"
+          },
+          "state": {
+            "treasuryShareBps": "3999",
+            "carryBps": "5988",
+            "lpCapital": "630",
+            "treasuryAccrued": "156"
+          }
+        }
+      }
+    ]
+  },
+  "balanceBoundaryCases": [
+    {
+      "id": "maximum-lp-balance",
+      "state": {
+        "treasuryShareBps": "0",
+        "carryBps": "9999",
+        "lpCapital": "0",
+        "treasuryAccrued": "0"
+      },
+      "input": {
+        "feesIn": "18446744073709551615",
+        "nextTreasuryShareBps": "0"
+      },
+      "expected": {
+        "split": {
+          "lpPart": "18446744073709551615",
+          "treasuryPart": "0",
+          "carryOutBps": "9999"
+        },
+        "state": {
+          "treasuryShareBps": "0",
+          "carryBps": "9999",
+          "lpCapital": "18446744073709551615",
+          "treasuryAccrued": "0"
+        }
+      }
+    },
+    {
+      "id": "maximum-treasury-balance",
+      "state": {
+        "treasuryShareBps": "2000",
+        "carryBps": "0",
+        "lpCapital": "0",
+        "treasuryAccrued": "18446744073709551614"
+      },
+      "input": {
+        "feesIn": "1",
+        "nextTreasuryShareBps": "0"
+      },
+      "expected": {
+        "split": {
+          "lpPart": "0",
+          "treasuryPart": "1",
+          "carryOutBps": "8000"
+        },
+        "state": {
+          "treasuryShareBps": "0",
+          "carryBps": "8000",
+          "lpCapital": "0",
+          "treasuryAccrued": "18446744073709551615"
+        }
+      }
+    }
+  ],
+  "rejectedSplits": [
+    {
+      "input": {
+        "feesIn": "-1",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expectedError": "feesIn"
+    },
+    {
+      "input": {
+        "feesIn": "18446744073709551616",
+        "carryInBps": "0",
+        "treasuryShareBps": "2000"
+      },
+      "expectedError": "feesIn"
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "-1",
+        "treasuryShareBps": "2000"
+      },
+      "expectedError": "carryInBps"
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "10000",
+        "treasuryShareBps": "2000"
+      },
+      "expectedError": "carryInBps"
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "0",
+        "treasuryShareBps": "-1"
+      },
+      "expectedError": "treasuryShareBps"
+    },
+    {
+      "input": {
+        "feesIn": "1",
+        "carryInBps": "0",
+        "treasuryShareBps": "4001"
+      },
+      "expectedError": "treasuryShareBps"
+    }
+  ],
+  "rejectedPolicyChanges": [
+    {
+      "state": {
+        "treasuryShareBps": "0",
+        "carryBps": "0",
+        "lpCapital": "18446744073709551615",
+        "treasuryAccrued": "0"
+      },
+      "input": {
+        "feesIn": "1",
+        "nextTreasuryShareBps": "0"
+      },
+      "expectedError": "lpCapital"
+    },
+    {
+      "state": {
+        "treasuryShareBps": "2000",
+        "carryBps": "0",
+        "lpCapital": "0",
+        "treasuryAccrued": "18446744073709551615"
+      },
+      "input": {
+        "feesIn": "1",
+        "nextTreasuryShareBps": "0"
+      },
+      "expectedError": "treasuryAccrued"
+    },
+    {
+      "state": {
+        "treasuryShareBps": "2000",
+        "carryBps": "0",
+        "lpCapital": "0",
+        "treasuryAccrued": "0"
+      },
+      "input": {
+        "feesIn": "1",
+        "nextTreasuryShareBps": "-1"
+      },
+      "expectedError": "nextTreasuryShareBps"
+    },
+    {
+      "state": {
+        "treasuryShareBps": "2000",
+        "carryBps": "0",
+        "lpCapital": "0",
+        "treasuryAccrued": "0"
+      },
+      "input": {
+        "feesIn": "1",
+        "nextTreasuryShareBps": "4001"
+      },
+      "expectedError": "nextTreasuryShareBps"
+    }
+  ]
+}

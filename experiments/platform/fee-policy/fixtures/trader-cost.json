@@ -1,0 +1,1140 @@
+{
+  "schemaVersion": 1,
+  "scope": "Indicative inventory-increasing trade cost before dynamic parts, in basis points.",
+  "rows": [
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 5,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 25
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 6,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 25
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 7,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 25
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 8,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 25
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 25
+    },
+    {
+      "baseSpreadBps": 5,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 25
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 6,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 26
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 7,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 26
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 8,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 26
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 26
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 26
+    },
+    {
+      "baseSpreadBps": 6,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 26
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 7,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 27
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 8,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 27
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 27
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 27
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 27
+    },
+    {
+      "baseSpreadBps": 7,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 27
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 8,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 28
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 28
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 28
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 28
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 28
+    },
+    {
+      "baseSpreadBps": 8,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 28
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 9,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 29
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 29
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 29
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 29
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 29
+    },
+    {
+      "baseSpreadBps": 9,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 29
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 10,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 30
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 30
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 30
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 30
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 30
+    },
+    {
+      "baseSpreadBps": 10,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 30
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 11,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 31
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 31
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 31
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 31
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 31
+    },
+    {
+      "baseSpreadBps": 11,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 31
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 12,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 32
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 32
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 32
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 32
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 32
+    },
+    {
+      "baseSpreadBps": 12,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 32
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 13,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 33
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 33
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 33
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 33
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 33
+    },
+    {
+      "baseSpreadBps": 13,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 33
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 14,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 34
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 34
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 34
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 34
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 34
+    },
+    {
+      "baseSpreadBps": 14,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 34
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 15,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 35
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 35
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 35
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 35
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 35
+    },
+    {
+      "baseSpreadBps": 15,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 35
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 16,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 36
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 36
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 36
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 36
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 36
+    },
+    {
+      "baseSpreadBps": 16,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 36
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 17,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 37
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 37
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 37
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 37
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 37
+    },
+    {
+      "baseSpreadBps": 17,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 37
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 38
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 38
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 38
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 38
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 38
+    },
+    {
+      "baseSpreadBps": 18,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 38
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 39
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 39
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 39
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 39
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 39
+    },
+    {
+      "baseSpreadBps": 19,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 39
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 40
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 40
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 40
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 40
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 40
+    },
+    {
+      "baseSpreadBps": 20,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 40
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 41
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 41
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 41
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 41
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 41
+    },
+    {
+      "baseSpreadBps": 21,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 41
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 42
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 42
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 42
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 42
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 42
+    },
+    {
+      "baseSpreadBps": 22,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 42
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 43
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 43
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 43
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 43
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 43
+    },
+    {
+      "baseSpreadBps": 23,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 43
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 44
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 44
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 44
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 44
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 44
+    },
+    {
+      "baseSpreadBps": 24,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 44
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 0,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 45
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 1,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 45
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 2,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 45
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 3,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 45
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 4,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 45
+    },
+    {
+      "baseSpreadBps": 25,
+      "reduceSpreadBps": 5,
+      "crossBetaBps": 0,
+      "maxSkewBps": 18,
+      "matcherAddedTradeFeeBps": 10,
+      "traderOpeningFeeBps": 10,
+      "totalBeforeDynamicPartsBps": 45
+    }
+  ]
+}

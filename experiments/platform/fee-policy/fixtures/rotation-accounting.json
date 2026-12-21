@@ -1,0 +1,926 @@
+{
+  "schemaVersion": 1,
+  "rentAssumption": {
+    "verifiedOnChain": false,
+    "formula": "(contextDataBytes + storageOverheadBytes) * lamportsPerByteYear * exemptionYears",
+    "storageOverheadBytes": 128,
+    "lamportsPerByteYear": "3480",
+    "exemptionYears": 2,
+    "retainsRetiredContexts": true
+  },
+  "initialContext": {
+    "version": 0,
+    "contextDataBytes": 1856,
+    "rentFundedLamports": "13808640"
+  },
+  "rotations": [
+    {
+      "priorContextVersion": 0,
+      "newContextVersion": 1,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "13808640",
+      "totalFundedContextRentLamports": "27617280"
+    },
+    {
+      "priorContextVersion": 1,
+      "newContextVersion": 2,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "27617280",
+      "totalFundedContextRentLamports": "41425920"
+    },
+    {
+      "priorContextVersion": 2,
+      "newContextVersion": 3,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "41425920",
+      "totalFundedContextRentLamports": "55234560"
+    },
+    {
+      "priorContextVersion": 3,
+      "newContextVersion": 4,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "55234560",
+      "totalFundedContextRentLamports": "69043200"
+    },
+    {
+      "priorContextVersion": 4,
+      "newContextVersion": 5,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "69043200",
+      "totalFundedContextRentLamports": "82851840"
+    },
+    {
+      "priorContextVersion": 5,
+      "newContextVersion": 6,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "82851840",
+      "totalFundedContextRentLamports": "96660480"
+    },
+    {
+      "priorContextVersion": 6,
+      "newContextVersion": 7,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "96660480",
+      "totalFundedContextRentLamports": "110469120"
+    },
+    {
+      "priorContextVersion": 7,
+      "newContextVersion": 8,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "110469120",
+      "totalFundedContextRentLamports": "124277760"
+    },
+    {
+      "priorContextVersion": 8,
+      "newContextVersion": 9,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "124277760",
+      "totalFundedContextRentLamports": "138086400"
+    },
+    {
+      "priorContextVersion": 9,
+      "newContextVersion": 10,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "138086400",
+      "totalFundedContextRentLamports": "151895040"
+    },
+    {
+      "priorContextVersion": 10,
+      "newContextVersion": 11,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "151895040",
+      "totalFundedContextRentLamports": "165703680"
+    },
+    {
+      "priorContextVersion": 11,
+      "newContextVersion": 12,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "165703680",
+      "totalFundedContextRentLamports": "179512320"
+    },
+    {
+      "priorContextVersion": 12,
+      "newContextVersion": 13,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "179512320",
+      "totalFundedContextRentLamports": "193320960"
+    },
+    {
+      "priorContextVersion": 13,
+      "newContextVersion": 14,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "193320960",
+      "totalFundedContextRentLamports": "207129600"
+    },
+    {
+      "priorContextVersion": 14,
+      "newContextVersion": 15,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "207129600",
+      "totalFundedContextRentLamports": "220938240"
+    },
+    {
+      "priorContextVersion": 15,
+      "newContextVersion": 16,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "220938240",
+      "totalFundedContextRentLamports": "234746880"
+    },
+    {
+      "priorContextVersion": 16,
+      "newContextVersion": 17,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "234746880",
+      "totalFundedContextRentLamports": "248555520"
+    },
+    {
+      "priorContextVersion": 17,
+      "newContextVersion": 18,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "248555520",
+      "totalFundedContextRentLamports": "262364160"
+    },
+    {
+      "priorContextVersion": 18,
+      "newContextVersion": 19,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "262364160",
+      "totalFundedContextRentLamports": "276172800"
+    },
+    {
+      "priorContextVersion": 19,
+      "newContextVersion": 20,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "276172800",
+      "totalFundedContextRentLamports": "289981440"
+    },
+    {
+      "priorContextVersion": 20,
+      "newContextVersion": 21,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "289981440",
+      "totalFundedContextRentLamports": "303790080"
+    },
+    {
+      "priorContextVersion": 21,
+      "newContextVersion": 22,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "303790080",
+      "totalFundedContextRentLamports": "317598720"
+    },
+    {
+      "priorContextVersion": 22,
+      "newContextVersion": 23,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "317598720",
+      "totalFundedContextRentLamports": "331407360"
+    },
+    {
+      "priorContextVersion": 23,
+      "newContextVersion": 24,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "331407360",
+      "totalFundedContextRentLamports": "345216000"
+    },
+    {
+      "priorContextVersion": 24,
+      "newContextVersion": 25,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "345216000",
+      "totalFundedContextRentLamports": "359024640"
+    },
+    {
+      "priorContextVersion": 25,
+      "newContextVersion": 26,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "359024640",
+      "totalFundedContextRentLamports": "372833280"
+    },
+    {
+      "priorContextVersion": 26,
+      "newContextVersion": 27,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "372833280",
+      "totalFundedContextRentLamports": "386641920"
+    },
+    {
+      "priorContextVersion": 27,
+      "newContextVersion": 28,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "386641920",
+      "totalFundedContextRentLamports": "400450560"
+    },
+    {
+      "priorContextVersion": 28,
+      "newContextVersion": 29,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "400450560",
+      "totalFundedContextRentLamports": "414259200"
+    },
+    {
+      "priorContextVersion": 29,
+      "newContextVersion": 30,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "414259200",
+      "totalFundedContextRentLamports": "428067840"
+    },
+    {
+      "priorContextVersion": 30,
+      "newContextVersion": 31,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "428067840",
+      "totalFundedContextRentLamports": "441876480"
+    },
+    {
+      "priorContextVersion": 31,
+      "newContextVersion": 32,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "441876480",
+      "totalFundedContextRentLamports": "455685120"
+    },
+    {
+      "priorContextVersion": 32,
+      "newContextVersion": 33,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "455685120",
+      "totalFundedContextRentLamports": "469493760"
+    },
+    {
+      "priorContextVersion": 33,
+      "newContextVersion": 34,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "469493760",
+      "totalFundedContextRentLamports": "483302400"
+    },
+    {
+      "priorContextVersion": 34,
+      "newContextVersion": 35,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "483302400",
+      "totalFundedContextRentLamports": "497111040"
+    },
+    {
+      "priorContextVersion": 35,
+      "newContextVersion": 36,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "497111040",
+      "totalFundedContextRentLamports": "510919680"
+    },
+    {
+      "priorContextVersion": 36,
+      "newContextVersion": 37,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "510919680",
+      "totalFundedContextRentLamports": "524728320"
+    },
+    {
+      "priorContextVersion": 37,
+      "newContextVersion": 38,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "524728320",
+      "totalFundedContextRentLamports": "538536960"
+    },
+    {
+      "priorContextVersion": 38,
+      "newContextVersion": 39,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "538536960",
+      "totalFundedContextRentLamports": "552345600"
+    },
+    {
+      "priorContextVersion": 39,
+      "newContextVersion": 40,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "552345600",
+      "totalFundedContextRentLamports": "566154240"
+    },
+    {
+      "priorContextVersion": 40,
+      "newContextVersion": 41,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "566154240",
+      "totalFundedContextRentLamports": "579962880"
+    },
+    {
+      "priorContextVersion": 41,
+      "newContextVersion": 42,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "579962880",
+      "totalFundedContextRentLamports": "593771520"
+    },
+    {
+      "priorContextVersion": 42,
+      "newContextVersion": 43,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "593771520",
+      "totalFundedContextRentLamports": "607580160"
+    },
+    {
+      "priorContextVersion": 43,
+      "newContextVersion": 44,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "607580160",
+      "totalFundedContextRentLamports": "621388800"
+    },
+    {
+      "priorContextVersion": 44,
+      "newContextVersion": 45,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "621388800",
+      "totalFundedContextRentLamports": "635197440"
+    },
+    {
+      "priorContextVersion": 45,
+      "newContextVersion": 46,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "635197440",
+      "totalFundedContextRentLamports": "649006080"
+    },
+    {
+      "priorContextVersion": 46,
+      "newContextVersion": 47,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "649006080",
+      "totalFundedContextRentLamports": "662814720"
+    },
+    {
+      "priorContextVersion": 47,
+      "newContextVersion": 48,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "662814720",
+      "totalFundedContextRentLamports": "676623360"
+    },
+    {
+      "priorContextVersion": 48,
+      "newContextVersion": 49,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "676623360",
+      "totalFundedContextRentLamports": "690432000"
+    },
+    {
+      "priorContextVersion": 49,
+      "newContextVersion": 50,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "690432000",
+      "totalFundedContextRentLamports": "704240640"
+    },
+    {
+      "priorContextVersion": 50,
+      "newContextVersion": 51,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "704240640",
+      "totalFundedContextRentLamports": "718049280"
+    },
+    {
+      "priorContextVersion": 51,
+      "newContextVersion": 52,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "718049280",
+      "totalFundedContextRentLamports": "731857920"
+    },
+    {
+      "priorContextVersion": 52,
+      "newContextVersion": 53,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "731857920",
+      "totalFundedContextRentLamports": "745666560"
+    },
+    {
+      "priorContextVersion": 53,
+      "newContextVersion": 54,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "745666560",
+      "totalFundedContextRentLamports": "759475200"
+    },
+    {
+      "priorContextVersion": 54,
+      "newContextVersion": 55,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "759475200",
+      "totalFundedContextRentLamports": "773283840"
+    },
+    {
+      "priorContextVersion": 55,
+      "newContextVersion": 56,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "773283840",
+      "totalFundedContextRentLamports": "787092480"
+    },
+    {
+      "priorContextVersion": 56,
+      "newContextVersion": 57,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "787092480",
+      "totalFundedContextRentLamports": "800901120"
+    },
+    {
+      "priorContextVersion": 57,
+      "newContextVersion": 58,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "800901120",
+      "totalFundedContextRentLamports": "814709760"
+    },
+    {
+      "priorContextVersion": 58,
+      "newContextVersion": 59,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "814709760",
+      "totalFundedContextRentLamports": "828518400"
+    },
+    {
+      "priorContextVersion": 59,
+      "newContextVersion": 60,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "828518400",
+      "totalFundedContextRentLamports": "842327040"
+    },
+    {
+      "priorContextVersion": 60,
+      "newContextVersion": 61,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "842327040",
+      "totalFundedContextRentLamports": "856135680"
+    },
+    {
+      "priorContextVersion": 61,
+      "newContextVersion": 62,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "856135680",
+      "totalFundedContextRentLamports": "869944320"
+    },
+    {
+      "priorContextVersion": 62,
+      "newContextVersion": 63,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "869944320",
+      "totalFundedContextRentLamports": "883752960"
+    },
+    {
+      "priorContextVersion": 63,
+      "newContextVersion": 64,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "883752960",
+      "totalFundedContextRentLamports": "897561600"
+    },
+    {
+      "priorContextVersion": 64,
+      "newContextVersion": 65,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "897561600",
+      "totalFundedContextRentLamports": "911370240"
+    },
+    {
+      "priorContextVersion": 65,
+      "newContextVersion": 66,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "911370240",
+      "totalFundedContextRentLamports": "925178880"
+    },
+    {
+      "priorContextVersion": 66,
+      "newContextVersion": 67,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "925178880",
+      "totalFundedContextRentLamports": "938987520"
+    },
+    {
+      "priorContextVersion": 67,
+      "newContextVersion": 68,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "938987520",
+      "totalFundedContextRentLamports": "952796160"
+    },
+    {
+      "priorContextVersion": 68,
+      "newContextVersion": 69,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "952796160",
+      "totalFundedContextRentLamports": "966604800"
+    },
+    {
+      "priorContextVersion": 69,
+      "newContextVersion": 70,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "966604800",
+      "totalFundedContextRentLamports": "980413440"
+    },
+    {
+      "priorContextVersion": 70,
+      "newContextVersion": 71,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "980413440",
+      "totalFundedContextRentLamports": "994222080"
+    },
+    {
+      "priorContextVersion": 71,
+      "newContextVersion": 72,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "994222080",
+      "totalFundedContextRentLamports": "1008030720"
+    },
+    {
+      "priorContextVersion": 72,
+      "newContextVersion": 73,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1008030720",
+      "totalFundedContextRentLamports": "1021839360"
+    },
+    {
+      "priorContextVersion": 73,
+      "newContextVersion": 74,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1021839360",
+      "totalFundedContextRentLamports": "1035648000"
+    },
+    {
+      "priorContextVersion": 74,
+      "newContextVersion": 75,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1035648000",
+      "totalFundedContextRentLamports": "1049456640"
+    },
+    {
+      "priorContextVersion": 75,
+      "newContextVersion": 76,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1049456640",
+      "totalFundedContextRentLamports": "1063265280"
+    },
+    {
+      "priorContextVersion": 76,
+      "newContextVersion": 77,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1063265280",
+      "totalFundedContextRentLamports": "1077073920"
+    },
+    {
+      "priorContextVersion": 77,
+      "newContextVersion": 78,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1077073920",
+      "totalFundedContextRentLamports": "1090882560"
+    },
+    {
+      "priorContextVersion": 78,
+      "newContextVersion": 79,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1090882560",
+      "totalFundedContextRentLamports": "1104691200"
+    },
+    {
+      "priorContextVersion": 79,
+      "newContextVersion": 80,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1104691200",
+      "totalFundedContextRentLamports": "1118499840"
+    },
+    {
+      "priorContextVersion": 80,
+      "newContextVersion": 81,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1118499840",
+      "totalFundedContextRentLamports": "1132308480"
+    },
+    {
+      "priorContextVersion": 81,
+      "newContextVersion": 82,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1132308480",
+      "totalFundedContextRentLamports": "1146117120"
+    },
+    {
+      "priorContextVersion": 82,
+      "newContextVersion": 83,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1146117120",
+      "totalFundedContextRentLamports": "1159925760"
+    },
+    {
+      "priorContextVersion": 83,
+      "newContextVersion": 84,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1159925760",
+      "totalFundedContextRentLamports": "1173734400"
+    },
+    {
+      "priorContextVersion": 84,
+      "newContextVersion": 85,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1173734400",
+      "totalFundedContextRentLamports": "1187543040"
+    },
+    {
+      "priorContextVersion": 85,
+      "newContextVersion": 86,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1187543040",
+      "totalFundedContextRentLamports": "1201351680"
+    },
+    {
+      "priorContextVersion": 86,
+      "newContextVersion": 87,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1201351680",
+      "totalFundedContextRentLamports": "1215160320"
+    },
+    {
+      "priorContextVersion": 87,
+      "newContextVersion": 88,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1215160320",
+      "totalFundedContextRentLamports": "1228968960"
+    },
+    {
+      "priorContextVersion": 88,
+      "newContextVersion": 89,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1228968960",
+      "totalFundedContextRentLamports": "1242777600"
+    },
+    {
+      "priorContextVersion": 89,
+      "newContextVersion": 90,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1242777600",
+      "totalFundedContextRentLamports": "1256586240"
+    },
+    {
+      "priorContextVersion": 90,
+      "newContextVersion": 91,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1256586240",
+      "totalFundedContextRentLamports": "1270394880"
+    },
+    {
+      "priorContextVersion": 91,
+      "newContextVersion": 92,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1270394880",
+      "totalFundedContextRentLamports": "1284203520"
+    },
+    {
+      "priorContextVersion": 92,
+      "newContextVersion": 93,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1284203520",
+      "totalFundedContextRentLamports": "1298012160"
+    },
+    {
+      "priorContextVersion": 93,
+      "newContextVersion": 94,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1298012160",
+      "totalFundedContextRentLamports": "1311820800"
+    },
+    {
+      "priorContextVersion": 94,
+      "newContextVersion": 95,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1311820800",
+      "totalFundedContextRentLamports": "1325629440"
+    },
+    {
+      "priorContextVersion": 95,
+      "newContextVersion": 96,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1325629440",
+      "totalFundedContextRentLamports": "1339438080"
+    },
+    {
+      "priorContextVersion": 96,
+      "newContextVersion": 97,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1339438080",
+      "totalFundedContextRentLamports": "1353246720"
+    },
+    {
+      "priorContextVersion": 97,
+      "newContextVersion": 98,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1353246720",
+      "totalFundedContextRentLamports": "1367055360"
+    },
+    {
+      "priorContextVersion": 98,
+      "newContextVersion": 99,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1367055360",
+      "totalFundedContextRentLamports": "1380864000"
+    },
+    {
+      "priorContextVersion": 99,
+      "newContextVersion": 100,
+      "contextDataBytes": 1856,
+      "rentFundedLamports": "13808640",
+      "modeledRentReclaimedLamports": "0",
+      "cumulativeRotationRentLamports": "1380864000",
+      "totalFundedContextRentLamports": "1394672640"
+    }
+  ],
+  "totals": {
+    "rotationContexts": 100,
+    "rotationDataBytes": 185600,
+    "rotationRentLamports": "1380864000",
+    "contextsIncludingInitial": 101,
+    "dataBytesIncludingInitial": 187456,
+    "rentLamportsIncludingInitial": "1394672640"
+  }
+}

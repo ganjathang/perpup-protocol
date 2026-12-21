@@ -59,3 +59,15 @@ path = [
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 The PerpUp Authors"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = [
+  "experiments/platform/fee-policy/fixtures/fee-split-vectors.json",
+  "experiments/platform/fee-policy/fixtures/rotation-accounting.json",
+  "experiments/platform/fee-policy/fixtures/spread-matrix.json",
+  "experiments/platform/fee-policy/fixtures/trader-cost.json",
+  "experiments/platform/fee-policy/package.json",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 The PerpUp Authors"
+SPDX-License-Identifier = "Apache-2.0"
