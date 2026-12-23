@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "sha256": {
+    "adapter": "de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d",
+    "core": "c44e5ed24ab302b1e97f4c4afcffcf7ba5ecc5442bed11ed55ecaf4ec8c69038",
+    "curve": "f306e3d8df8231cc48670eee5a60bb0101fef42e6682a516b97d5c1787513ebd",
+    "fault_ceiling": "2ed8024f925b75bff1daa8f10168fbcb0f9577ce00e51ac71d243573997a5904",
+    "fault_empty": "1ce7934b99a4d2a56913fc6c081120ffa80d4c6cc50ada02a0f4953ad10fb480",
+    "fault_inventory": "cc66b5258a3cde16f0d941d1a5f7257eecc43bd1aacff7eb8432e715a49106bb",
+    "fault_lastsale": "1f2c44337865f46edcbf6266aa26859f7528df6e9d8bdaa0a9fb33ee0e73ef82",
+    "fault_margin": "855cc5605963adcd2567bbe5c98d7e174731fb63eddadbd6b1708523b0767a98",
+    "fault_noticed": "d2ca0acd7b7020b854736f5fedcb125bb8140cbb1111c5462693c860437a6ffb",
+    "fault_price": "8585228f2db1d06d85ef2f95c3ea2d5aa8a9129d0e2c0374194785d7d2ace253",
+    "fault_receiver": "cc6cb70e6e1fa307ba9d788e93d5b9324f88899388b5d242697dd40d370e2b1e",
+    "fault_record": "83312fcb8108296aa59cd80971dfac647eb661f4b1ccaaace1ed38f19264be18",
+    "fault_reward": "328ae93df753c4990ac4e8fd2f60279cd55124a00528a6b4bb167973dfe3f0ab",
+    "fault_unbound": "e28af651fbaacd364ac7a6d7f30e35a05fc7e10522100825f285b32819aedf22",
+    "feed": "12d4a81d6bfca7c0e99a985c05ca569cf81273f84fa858abbed9463ef67e46a8",
+    "idle": "f513564e52df555cfdace9173451cb44471d54972c413fc4f4845d92ea2b9230",
+    "matcher": "0778a6a7720023d9ee0dafdce98eb563f93c1e87178a86da812c8b22f79a7628",
+    "register": "708f64c2abcc9029c24a43fa3b9d428fefa4d9ae2b43946c559e7c1c990b7772",
+    "verifier": "e43d3de3d56f64da308f6b4f5228d72b7f8f0b4154678eb762c208a5a98dc381",
+    "verifier_no_freeze": "28523c0de3e9a960514faf172f88aaf77e0968ab30bd2aeb784913def06cb675",
+    "wrapper": "9ee7072dbd76e403aeb60d0726ab56d7dfb29eb18e444ece5e4552da5ca24e06"
+  }
+}

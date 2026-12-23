@@ -1,0 +1,10 @@
+{
+  "suite": "feed",
+  "fixtures": "../fixtures/feed",
+  "programs": {
+    "feed": "../../../../.build/generations/g0003/feed/perpup_feed.so",
+    "local_feed": "../../../../.build/generations/g0003/feed/perpup_feed_local.so",
+    "successor_feed": "../../../../.build/generations/g0003/feed/perpup_feed_successor.so",
+    "threshold_feed": "../../../../.build/generations/g0003/feed/perpup_feed_threshold.so"
+  }
+}

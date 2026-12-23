@@ -1,0 +1,109 @@
+{
+  "name": "graduation under release R1, sections 10.1 to 10.3 of the specification",
+  "payer": "payer",
+  "computeBudget": {
+    "unitLimit": 300000,
+    "unitPriceMicroLamports": 1000
+  },
+  "lookupTables": [
+    {
+      "name": "release R1",
+      "accounts": [
+        "System program",
+        "Token program",
+        "Core program",
+        "Adapter program",
+        "Matcher program",
+        "collateral mint",
+        "Core DEX",
+        "Core vault",
+        "Register config",
+        "release record",
+        "Instructions sysvar",
+        "Verifier program",
+        "Register program"
+      ]
+    }
+  ],
+  "instructions": [
+    {
+      "name": "FEED.Publish",
+      "program": "FEED program",
+      "dataBytes": 1,
+      "accounts": [
+        {"account": "mint reference"},
+        {"account": "price account", "writable": true}
+      ]
+    },
+    {
+      "name": "Wrapper.GraduateV1",
+      "program": "Wrapper program",
+      "dataBytes": 37,
+      "accounts": [
+        {"account": "payer", "signer": true, "writable": true},
+        {"account": "pool", "writable": true},
+        {"account": "System program"},
+        {"account": "Token program"},
+        {"account": "Core program"},
+        {"account": "Adapter program"},
+        {"account": "Matcher program"},
+        {"account": "collateral mint"},
+        {"account": "reserve receiver", "writable": true},
+        {"account": "share mint", "writable": true},
+        {"account": "Core DEX", "writable": true},
+        {"account": "Core vault", "writable": true},
+        {"account": "market", "writable": true},
+        {"account": "oracle authority"},
+        {"account": "adapter state", "writable": true},
+        {"account": "portfolio", "writable": true},
+        {"account": "matcher context", "writable": true},
+        {"account": "release escrow", "writable": true},
+        {"account": "price account"},
+        {"account": "pool fee escrow", "writable": true},
+        {"account": "Register config"},
+        {"account": "deposit escrow", "writable": true},
+        {"account": "share escrow", "writable": true},
+        {"account": "Curve program"},
+        {"account": "curve", "writable": true},
+        {"account": "curve escrow", "writable": true},
+        {"account": "curve fee escrow", "writable": true},
+        {"account": "release record"},
+        {"account": "Instructions sysvar"},
+        {"account": "mint reference"}
+      ]
+    },
+    {
+      "name": "Curve.FinalizeHandoverV1",
+      "program": "Curve program",
+      "dataBytes": 28,
+      "accounts": [
+        {"account": "curve", "writable": true},
+        {"account": "Register config"},
+        {"account": "release record"},
+        {"account": "price account"},
+        {"account": "share mint"},
+        {"account": "curve escrow"},
+        {"account": "Core vault"},
+        {"account": "reserve receiver"},
+        {"account": "Instructions sysvar"},
+        {"account": "Verifier program"},
+        {"account": "Register program"},
+        {"account": "mint slot", "writable": true},
+        {"account": "market record", "writable": true},
+        {"account": "payer", "signer": true, "writable": true},
+        {"account": "System program"},
+        {"account": "pool"},
+        {"account": "Core DEX"},
+        {"account": "market"},
+        {"account": "portfolio"},
+        {"account": "matcher context"},
+        {"account": "adapter state"},
+        {"account": "mint reference"},
+        {"account": "deposit escrow"},
+        {"account": "share escrow"},
+        {"account": "release escrow"},
+        {"account": "pool fee escrow"}
+      ]
+    }
+  ]
+}

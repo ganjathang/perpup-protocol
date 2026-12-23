@@ -1,0 +1,4 @@
+# Lets a plain `cargo test` find the research fixtures; tools/run.py sets the variable from its
+# configuration file, and a value from the environment wins over this one.
+[env]
+HARNESS_FIXTURES = { value = "fixtures", relative = true }

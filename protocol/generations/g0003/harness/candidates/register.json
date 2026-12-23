@@ -1,0 +1,10 @@
+{
+  "suite": "register",
+  "fixtures": "../fixtures/register",
+  "programs": {
+    "register": "../../../../.build/generations/g0003/register/perpup_register.so",
+    "proxy": "../../../../.build/generations/g0003/register/test_proxy.so",
+    "verifier": "../../../../.build/generations/g0003/register/test_verifier.so",
+    "wrapper": "../../../../.build/generations/g0003/register/test_wrapper.so"
+  }
+}

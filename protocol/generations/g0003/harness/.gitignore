@@ -1,0 +1,6 @@
+# Build and run output. Unanchored on purpose: no copy of it may be committed from any subdirectory.
+target/
+output/
+__pycache__/
+*.so
+*.o

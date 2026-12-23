@@ -1,0 +1,12 @@
+{
+  "suite": "curve",
+  "fixtures": "../fixtures/curve",
+  "programs": {
+    "curve": "../../../../.build/generations/g0003/curve/perpup_curve.so",
+    "register": "../../../../.build/generations/g0003/register/perpup_register.so",
+    "verifier": "../../../../.build/generations/g0003/curve/test_verifier.so",
+    "wrapper": "../../../../.build/generations/g0003/curve/test_wrapper.so",
+    "feed": "../../../../.build/generations/g0003/curve/test_feed.so",
+    "token": "../../../../.build/generations/g0003/curve/test_token.so"
+  }
+}

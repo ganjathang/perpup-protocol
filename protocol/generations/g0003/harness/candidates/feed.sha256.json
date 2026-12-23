@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "sha256": {
+    "feed": "12d4a81d6bfca7c0e99a985c05ca569cf81273f84fa858abbed9463ef67e46a8",
+    "local_feed": "6790c8c7c1795cb2f52683600bf4f69011c25b54f5304a5175090bc16ae4da9e",
+    "successor_feed": "7cae2c70e2fc2250408099b71edf06cdf4301ed218f139b574046af971d8804b",
+    "threshold_feed": "acc2235d881be02d651e1eae6b23947bcb7962bc10222f19cf9d6704dbd225ad"
+  }
+}

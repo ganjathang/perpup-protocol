@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "sha256": {
+    "curve": "f306e3d8df8231cc48670eee5a60bb0101fef42e6682a516b97d5c1787513ebd",
+    "feed": "92968290dcc00e50c33f143d6daf0447f6e160b600ab349470d0585de00e069c",
+    "register": "708f64c2abcc9029c24a43fa3b9d428fefa4d9ae2b43946c559e7c1c990b7772",
+    "token": "de64c148ff3b022c55dd85e93eebd13f04d921ee33d5bbfa1d1292ee2b0c1837",
+    "verifier": "791b6369cb89fc179b6cf59c367f0d29528a7d9d05090aee1ffa3e1e981db827",
+    "wrapper": "9e86ab36a94ec381e2634eece134a407bd818fa4b7253ae8c62c97401e360f06"
+  }
+}

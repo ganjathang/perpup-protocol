@@ -1,0 +1,27 @@
+{
+  "suite": "graduation",
+  "fixtures": "../fixtures/graduation",
+  "programs": {
+    "register": "../../../../.build/generations/g0003/register/perpup_register.so",
+    "curve": "../../../../.build/generations/g0003/curve/perpup_curve.so",
+    "wrapper": "../../../../.build/generations/g0003/wrapper/perpup_wrapper.so",
+    "verifier": "../../../../.build/generations/g0003/verifier/perpup_verifier.so",
+    "verifier_no_freeze": "../../../../.build/generations/g0003/verifier/test_verifier_no_freeze.so",
+    "feed": "../../../../.build/generations/g0003/feed/perpup_feed.so",
+    "core": "../../../../.build/generations/g0003/components/percolator.so",
+    "adapter": "../../../../.build/generations/g0003/components/oracle_adapter.so",
+    "matcher": "../../../../.build/generations/g0003/components/oracle_amm_matcher.so",
+    "idle": "../../../../.build/generations/g0003/wrapper/test_idle.so",
+    "fault_price": "../../../../.build/generations/g0003/wrapper/fault_price.so",
+    "fault_ceiling": "../../../../.build/generations/g0003/wrapper/fault_ceiling.so",
+    "fault_inventory": "../../../../.build/generations/g0003/wrapper/fault_inventory.so",
+    "fault_reward": "../../../../.build/generations/g0003/wrapper/fault_reward.so",
+    "fault_margin": "../../../../.build/generations/g0003/wrapper/fault_margin.so",
+    "fault_unbound": "../../../../.build/generations/g0003/wrapper/fault_unbound.so",
+    "fault_noticed": "../../../../.build/generations/g0003/wrapper/fault_noticed.so",
+    "fault_receiver": "../../../../.build/generations/g0003/wrapper/fault_receiver.so",
+    "fault_record": "../../../../.build/generations/g0003/wrapper/fault_record.so",
+    "fault_empty": "../../../../.build/generations/g0003/wrapper/fault_empty.so",
+    "fault_lastsale": "../../../../.build/generations/g0003/curve/fault_lastsale.so"
+  }
+}

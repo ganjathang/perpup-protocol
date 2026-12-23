@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "sha256": {
+    "proxy": "235cb36b184e5d024568fb9fbeb2d623bf2db52c3d3b053844c398e13ce5e46c",
+    "register": "708f64c2abcc9029c24a43fa3b9d428fefa4d9ae2b43946c559e7c1c990b7772",
+    "verifier": "511cd1d07181d3bbd5afda126c67727bb999e9d9e3bf8d43127e067cb1ab5471",
+    "wrapper": "ed85ee57ff5a8c939094ab636b9d9d44a2cf69f0197485e7df8f0630de2caf5d"
+  }
+}

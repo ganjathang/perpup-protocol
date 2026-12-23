@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "sha256": {
+    "adapter": "de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d",
+    "core": "c44e5ed24ab302b1e97f4c4afcffcf7ba5ecc5442bed11ed55ecaf4ec8c69038",
+    "curve": "f306e3d8df8231cc48670eee5a60bb0101fef42e6682a516b97d5c1787513ebd",
+    "fault_split": "0b6c8e6849bbfff0e3cfd46cbb91639ce774902fb49d12a27e17ba7e0a5437c0",
+    "feed": "12d4a81d6bfca7c0e99a985c05ca569cf81273f84fa858abbed9463ef67e46a8",
+    "matcher": "0778a6a7720023d9ee0dafdce98eb563f93c1e87178a86da812c8b22f79a7628",
+    "register": "708f64c2abcc9029c24a43fa3b9d428fefa4d9ae2b43946c559e7c1c990b7772",
+    "verifier": "e43d3de3d56f64da308f6b4f5228d72b7f8f0b4154678eb762c208a5a98dc381",
+    "wrapper": "9ee7072dbd76e403aeb60d0726ab56d7dfb29eb18e444ece5e4552da5ca24e06"
+  }
+}

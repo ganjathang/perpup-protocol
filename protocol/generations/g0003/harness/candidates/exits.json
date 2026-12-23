@@ -1,0 +1,15 @@
+{
+  "suite": "exits",
+  "fixtures": "../fixtures/graduation",
+  "programs": {
+    "register": "../../../../.build/generations/g0003/register/perpup_register.so",
+    "curve": "../../../../.build/generations/g0003/curve/perpup_curve.so",
+    "wrapper": "../../../../.build/generations/g0003/wrapper/perpup_wrapper.so",
+    "verifier": "../../../../.build/generations/g0003/verifier/perpup_verifier.so",
+    "feed": "../../../../.build/generations/g0003/feed/perpup_feed.so",
+    "core": "../../../../.build/generations/g0003/components/percolator.so",
+    "adapter": "../../../../.build/generations/g0003/components/oracle_adapter.so",
+    "matcher": "../../../../.build/generations/g0003/components/oracle_amm_matcher.so",
+    "fault_split": "../../../../.build/generations/g0003/wrapper/fault_split.so"
+  }
+}
