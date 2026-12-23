@@ -2,6 +2,19 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Proofs
 
+## Generation 2
+
+The [Devnet manifest](../protocol/devnet/releases/2026-12-20-g0002-devnet.json) records 28 Lean 4 theorems in two files. Each statement gives its inputs and assumptions.
+
+| Source | Theorems | Example |
+| --- | ---: | --- |
+| [FEED](../protocol/generations/g0002/sources/feed/FeedProofs.lean) | 16 | `circuitAllowedBps_bounded` puts the circuit breaker allowance between 500 and 3,500 basis points for every elapsed time represented by a UInt64. |
+| [Launch](../protocol/generations/g0002/sources/launch/LaunchProofs.lean) | 12 | `resetRefund_bounded` shows that when claimed shares fit within the remaining supply, the refund fits within the remaining reserve. Claiming the full supply leaves zero reserve. |
+
+FEED also covers price aggregation, two-hop intervals and record layout. Launch covers settlement, deposit rounding and fee carry. For example, `deposit_cost_le_amount` bounds the rounded cost by the amount offered when total supply is positive.
+
+These results apply to the stated formulas and source definitions. They do not prove execution of the compiled programs. [Replay the checks](TOOLCHAINS.md) and compare the resulting hashes with the [deployment record](DEPLOYMENTS.md#generation-2).
+
 ## Generation 1
 
 The [offline replay](../tools/verify/replay-g1.py) checks 26 named Lean statements in [G1](../protocol/generations/g0001/) and 19 from the pinned upstream checkout.
@@ -30,17 +43,11 @@ bash "$src/feed/build-feed.sh" "$UPSTREAM" "$OUT" release "$OUT/build.json"
 python3.11 tools/verify/replay-g1.py "$UPSTREAM" "$OUT" --upstream
 ```
 
-Replay compares all five executable digests and checks each named statement for unexpected axioms. The allowed axioms are propext, Classical.choice and Quot.sound. It trusts the compiler and cached upstream objects. These statements do not establish end-to-end execution, price integrity, exit availability or a security audit. The digest check establishes file equality only.
-
-### Rattle / AnTT model and fixture check
-
-Separate from the Lean 4 replay above, [`conformance/antt/`](../conformance/antt/README.md) checks nine standalone AnTT modules with Anthropic's Rattle AnTT checker (`3237c1496bb7566637d2bacf51c67d8c984d4e56`) and [`svm-antt`](https://github.com/aeyakovenko/svm-antt) (`c2e6cc17554550dbc2bcf3d65459b849867623d9`). On 20 December 2026 `antt check --no-cache src` admitted all **279 declarations** (10 modules including generated `Lib`, 51 dependency modules elaborated, 1,181 admitted items whose checks used trusted native computation) with **0 rejections, 0 holes, 0 project axioms, and 0 warnings** in the four Generation 2 models in **0.66 s median** (`0.66 s`, `0.66 s`, `0.71 s`). This covers `CollectModel.antt` + 8 Generation 1 `CollectLocked` fixtures (reusing `svm-antt`'s classic SPL Token `TransferChecked` model), `ReopenModel.antt` + 2 `Reopen` fixtures (`curve-first-1`), and four Generation 2 reference models with **35 concrete `refl` checks** and **31 universally quantified theorems** mirroring core invariants of `FeedProofs.lean`, `LaunchProofs.lean`, `Feed.lean`, `Launch.lean`, and `Pre.lean`. Reproduce with `bash conformance/antt/check.sh` (also run in CI by the `antt-check` job).
-
-This checks standalone AnTT models over unbounded `ℕ` under the normal checker kernel — not an independent slow-kernel replay, `UInt64` overflow safety, full handler refinement, or equivalence with compiled sBPF binaries. Executable checks run separately in LiteSVM. For the side-by-side empirical comparison against Lean 4.36.0, see [DUAL-PROVER-COMPARISON.md](DUAL-PROVER-COMPARISON.md).
+Replay compares all five executable digests and checks the named statements against the allowed axioms `propext`, `Classical.choice` and `Quot.sound`. It trusts the compiler and cached upstream objects. Price integrity and exit availability depend on runtime conditions.
 
 ## Historical scope · curve-first-1
 
-The three PerpUp programs are written in Lean 4 and carry machine-checked proofs. The four Percolator programs carry upstream's proofs, which the release build replays. This page lists what is proved, at which level, and what is not.
+The remaining sections cover the seven programs in this historical release. The build checks the three PerpUp programs’ Lean proofs and replays upstream proofs for the four Percolator programs.
 
 ## Levels
 
@@ -51,7 +58,7 @@ The three PerpUp programs are written in Lean 4 and carry machine-checked proofs
 | Source semantics | The program's `SolanaM` code under lean-svm's semantics, for every state and every CPI handler | `handleReopen_spec` |
 | Compiled | The executable | **Nothing is proved at this level** |
 
-The lean-svm compiler is not verified. Its `--certify` mode is upstream's lowering certification, not a proof about a given executable. That the source compiles to the deployed bytes ([VERIFY.md](VERIFY.md)) and that the theorems below check are separate facts; neither implies that the deployed programs are safe.
+The compiler’s `--certify` flag checks a lowering step. [VERIFY.md](VERIFY.md) describes the separate comparison with deployed bytes.
 
 ## What the build checks
 
@@ -73,7 +80,7 @@ With `--verify-upstream`, which `--profile release` always sets, it replays upst
 | Fee splitter | 55 theorems |
 | FEED | 10 theorems |
 
-Theorem counts are counts, not a coverage measure.
+These totals include helper lemmas.
 
 ## Launch
 
@@ -141,9 +148,8 @@ One lean-svm limitation affects the source: the compiler cannot certify the `sys
 ## Replay
 
 ```sh
-protocol/generations/curve-first-1/build.sh --profile release    # every check above, then the executables
+protocol/generations/curve-first-1/build.sh --profile release    # historical release build
 protocol/generations/curve-first-1/build.sh --run-witness        # additionally the two fee splitter run witnesses
-bash conformance/antt/check.sh                                   # all nine standalone AnTT modules (279 declarations)
 ```
 
-A warm build reuses proof outputs from its cache. For a cold replay, delete `protocol/.build/generations/curve-first-1` first. Requirements and timing: [VERIFY.md](VERIFY.md).
+For a cold replay, use a clean checkout without cached build outputs. See [requirements and timing](VERIFY.md).

@@ -114,7 +114,7 @@ The message stays **256 bytes**, keeping legacy publisher round packets inside S
 ### 2.3 Meteora DLMM (`venue: 3`)
 
 - On-chain: `venue = 3` is already admitted by `venueRegistered` once compiled into `terms.json`.
-- Off-chain (`protocol/qualification/g0002/`):
+- Off-chain:
   - `venue-layouts.mjs`: add `meteoraDlmm` (`owner: 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo'`, `LbPair` discriminator check, exact `tokenXMint`/`tokenYMint`/`reserveX`/`reserveY`/`activeId`/`binStep`/`status`/`parameters` offsets).
   - `venue.mjs`: decode `LbPair` + adjacent `BinArray` PDAs, compute exact bin price `(1 + binStep/10_000)^activeId` in `BigInt` rational arithmetic (zero floating point!), and sum executable quote depth inside the 1% band across traversed active bins.
   - `auto-sources.mjs`: discover both direct-USDC and WSOL-quoted pools across Orca (`1`), Raydium CLMM (`2`), and Meteora DLMM (`3`), requiring two distinct venues (`venueA != venueB`).

@@ -2,6 +2,8 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Deployments
 
+PerpUp runs on Solana Devnet with test USDC. Use Generation 2 for new markets. For an existing position, match its program IDs to the original generation.
+
 | Generation | Release | Cluster | Deployed | Status |
 | --- | --- | --- | --- | --- |
 | [Generation 2](#generation-2) | v0.2.1-alpha | Solana Devnet | 20 December 2026 | Current · Live, immutable |
@@ -10,7 +12,17 @@
 
 ## Generation 2
 
-The [Devnet release manifest](../protocol/devnet/releases/2026-12-20-g0002-devnet.json) records the genesis hash (`EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`), identities, upstream revisions and SHA-256 digests for all five immutable Generation 2 executables. All programs are owned by `BPFLoaderUpgradeab1e11111111111111111111111` and have no upgrade authority. Independent finalized readback verified all five programs at slot `535048373`.
+The [Devnet release manifest](../protocol/devnet/releases/2026-12-20-g0002-devnet.json) records the genesis hash (`EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`), identities, upstream revisions and SHA-256 digests for all five immutable Generation 2 executables. All programs are owned by `BPFLoaderUpgradeab1e11111111111111111111111` and have no upgrade authority. A second endpoint confirmed all five executables at finalized slot `535048373`.
+
+From the repository root with Node.js 24, run
+
+```sh
+node client/perpup-g2.mjs info --deployment protocol/devnet/releases/2026-12-20-g0002-devnet.json
+```
+
+The client checks the Devnet endpoint's genesis hash and prints the addresses from the manifest. No wallet is needed. Open an Explorer link below to compare the program data address and upgrade authority with the manifest.
+
+To check a binary, compare the SHA-256 of the program dump with its row below. To check the source properties, see the [Generation 2 Lean proofs](PROOFS.md#generation-2).
 
 | Program | Devnet address | SHA-256 | Bytes | Deployed slot | Authority removed |
 | --- | --- | --- | ---: | ---: | ---: |
@@ -58,6 +70,45 @@ The [Devnet release input](../protocol/devnet/releases/2026-12-19-g0001-devnet.j
 | DEX vault PDA | `AXKoayRLfFp5yaEPZ44N3nnHsCgYRE7RC7pLpXCnh9m9` |
 | Treasury owner | `E4KqGiLm4d2KUa7ixFbdeqoQM49rrx9CZojeuqa7K2vU` |
 | FEED publisher | `7RARRfrbfmDCqaFm6rAqQUABm1tUPL6KGYJY9SQMfaZA` |
+
+### Reproduce the Generation 1 local draft
+
+<details>
+<summary>Show local build commands</summary>
+
+Set `UPSTREAM` to a clean, built checkout of Percolator Lean (`7bc56732ce90baa74456ec210df8f95dc397211b`). See the [Launch build](../protocol/generations/g0001/sources/launch/README.md) and [FEED build](../protocol/generations/g0001/sources/feed/README.md). The following example uses public synthetic identities for local replay. Never fund or deploy these addresses.
+
+```sh
+export LEAN_SVM_DIR="$UPSTREAM/.lake/packages/lean-svm"
+src=protocol/generations/g0001/sources
+OUT="$(mktemp -d)"
+export CORE_ID=11111111111111111111111111111112
+export FEED_ID=11111111111111111111111111111113
+export LAUNCH_ID=5jKh25biPsnrmLWXXuqKNH2Q67j69T4Q7Zew5c8wJKaV
+export QUOTE_MINT=4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU
+export FEED_ELF="$OUT/perpup_feed.so" LAUNCH_ELF="$OUT/launch.so"
+cat > "$OUT/draft.json" <<EOF
+{
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "quoteMint": "$QUOTE_MINT",
+  "identities": {
+    "CORE_PROGRAM": "$CORE_ID",
+    "FEED_PROGRAM": "$FEED_ID",
+    "MATCHER_PROGRAM": "11111111111111111111111111111114",
+    "ADAPTER_PROGRAM": "11111111111111111111111111111115",
+    "DEX": "11111111111111111111111111111116",
+    "TREASURY_OWNER": "11111111111111111111111111111117"
+  }
+}
+EOF
+bash "$src/feed/build-feed.sh" "$UPSTREAM" "$OUT" draft
+bash "$src/launch/build-launch.sh" "$OUT/draft.json" "$LAUNCH_ELF"
+```
+
+Continue in the same shell with the [draft replay commands](../conformance/README.md#generation-1-draft-cases).
+
+</details>
 
 ## curve-first-1
 
