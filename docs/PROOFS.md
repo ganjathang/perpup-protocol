@@ -2,6 +2,21 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Proofs
 
+## Generation 3
+
+[Ten questions](../protocol/generations/g0003/proofs/README.md) a trader or liquidity provider asks, each with a plain answer, its limits and the names of its theorems.
+
+| Program | What the theorems describe |
+| --- | --- |
+| [Register](../protocol/generations/g0003/sources/register/README.md) | Which releases and markets it records, and when |
+| [Curve](../protocol/generations/g0003/sources/curve/README.md) | What a purchase, a sale, a reopening and a sweep may move, and where to |
+| [FEED](../protocol/generations/g0003/sources/feed/README.md) | Which price reports it accepts and what it publishes |
+| [Verifier](../protocol/generations/g0003/sources/verifier/README.md) | That a market opens only on a recent price |
+| [Wrapper](../protocol/generations/g0003/sources/wrapper/README.md) | Deposits, withdrawals, cancellations, fees and the closing of a pool |
+| [Percolator Lean](../protocol/generations/g0003/sources/policy/proofs/trader/README.md) | Losses, liquidation and claims of a trader, from upstream theorems |
+
+Every theorem uses only the axioms `propext`, `Classical.choice` and `Quot.sound`. The statements are about the Lean functions the programs are compiled from, or about a model where the README says so. They do not cover the compiled programs, and they do not say that a payment always succeeds. [Replay the checks](TOOLCHAINS.md#replay-generation-3).
+
 ## Generation 2
 
 The [Devnet manifest](../protocol/devnet/releases/2026-12-20-g0002-devnet.json) records 28 Lean 4 theorems in two files. Each statement gives its inputs and assumptions.

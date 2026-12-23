@@ -2,6 +2,18 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Verification toolchains
 
+## Replay Generation 3
+
+Use Bash, Node.js 20 or later, Git and Lean 4.36.0, with about 11 GB of free memory. Build [Percolator Lean](https://github.com/aeyakovenko/percolator-lean/tree/6655750bab025f10365ccdbc0953364709e09d12) and [lean-svm](https://github.com/aeyakovenko/lean-svm/tree/82b05a6123e7655fecdeae77a544747364f3cfad) at these revisions, then run from the repository root
+
+```sh
+bash protocol/generations/g0003/proofs/check-all.sh "$PERCOLATOR_LEAN" "$LEAN_SVM"
+```
+
+It runs the checks of all programs, stops at none and prints the number of theorems. A missing proof or another axiom makes it fail. The build of each program is described in its README under [`sources/`](../protocol/generations/g0003/sources/).
+
+## Generation 2
+
 Generation 2 uses [Lean 4.36.0](https://github.com/leanprover/lean4/releases/tag/v4.36.0) to check the [FEED and Launch theorems](PROOFS.md#generation-2). [lean-svm](https://github.com/aeyakovenko/lean-svm/tree/be6aa017592af6034a825c413d400ad4cb792c9a) compiles the programs to Solana sBPF. The compiler's `--certify` check covers lowering. It does not extend the Lean theorems to the executable bytes.
 
 ## Replay Generation 2
