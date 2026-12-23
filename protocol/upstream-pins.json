@@ -1,24 +1,25 @@
 {
   "schemaVersion": 1,
   "next": {
-    "generation": "g0001",
+    "note": "Basis of Generation 3. leanSvm is the revision this Percolator Lean commit pins in its lake-manifest.json, leanSvmHead the lean-svm default branch on the same day.",
+    "generation": "g0003",
     "status": "building",
-    "qualification": "protocol/qualification/7bc56732ce90.json",
-    "resolvedOn": "2026-12-18",
-    "percolatorLean": "7bc56732ce90baa74456ec210df8f95dc397211b",
-    "percolatorLeanCommittedAt": "2026-12-18T19:54:26Z",
-    "leanSvm": "82342d340737e13de9ced95acc818248f1bba08d",
+    "resolvedOn": "2026-12-23",
+    "percolatorLean": "6655750bab025f10365ccdbc0953364709e09d12",
+    "percolatorLeanCommittedAt": "2026-12-23T00:44:33Z",
+    "leanSvm": "82b05a6123e7655fecdeae77a544747364f3cfad",
+    "leanSvmHead": "9d2def38a37b42a2ad0c9452cd4aa42a4c1e2577",
     "toolchain": {
       "lean": "4.36.0",
       "leanSource": "Both lean-toolchain files require Lean 4.36.0.",
       "leanCommit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
       "leanCommitSource": "the Lean 4.36.0 build that protocol/devnet/build-core-fees.sh already asserts; not stated in the upstream repositories",
       "liteSvm": "0.18.2",
-      "liteSvmSource": "svm-runner/Cargo.lock at the qualified pin.",
+      "liteSvmSource": "svm-runner/Cargo.lock at this pin.",
       "rust": "nightly-2026-11-19",
       "solanaAgave": "4.3.2",
       "rustSource": "protocol/generations/rust-toolchain.toml",
-      "solanaAgaveSource": "Agave runtime crates in the qualified upstream svm-runner/Cargo.lock."
+      "solanaAgaveSource": "Agave runtime crates in the upstream svm-runner/Cargo.lock at this pin."
     }
   },
   "released": {
@@ -41,6 +42,27 @@
         "solanaAgave": "4.3.2",
         "rustSource": "percolator-lean f8be70ef ships no rust-toolchain file. Minimum 1.97.1: the rust-version of litesvm 0.18.2 and the agave 4.3.2 crates locked in svm-runner/Cargo.lock (cargo +1.90.0 check --locked refuses with that message). Verified: svm-runner builds and its tests run with nightly-2026-11-19 (rustc 1.102.0-nightly), the channel of protocol/generations/rust-toolchain.toml. See docs/operations/briefs/2026-12-17-wp0-upstream-rebase.md.",
         "solanaAgaveSource": "Agave runtime crates (solana-program-runtime, agave-feature-set) 4.3.2 under LiteSVM 0.18.2 in svm-runner/Cargo.lock of percolator-lean f8be70ef: the runtime upstream tests against. Neither repository names an Agave CLI or validator version; the deploy CLI is recorded per deployment (this repository deploys with 4.4.1, protocol/devnet/deploy.sh)."
+      }
+    },
+    "g0001": {
+      "generation": "g0001",
+      "status": "building",
+      "qualification": "protocol/qualification/7bc56732ce90.json",
+      "resolvedOn": "2026-12-18",
+      "percolatorLean": "7bc56732ce90baa74456ec210df8f95dc397211b",
+      "percolatorLeanCommittedAt": "2026-12-18T19:54:26Z",
+      "leanSvm": "82342d340737e13de9ced95acc818248f1bba08d",
+      "toolchain": {
+        "lean": "4.36.0",
+        "leanSource": "Both lean-toolchain files require Lean 4.36.0.",
+        "leanCommit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+        "leanCommitSource": "the Lean 4.36.0 build that protocol/devnet/build-core-fees.sh already asserts; not stated in the upstream repositories",
+        "liteSvm": "0.18.2",
+        "liteSvmSource": "svm-runner/Cargo.lock at the qualified pin.",
+        "rust": "nightly-2026-11-19",
+        "solanaAgave": "4.3.2",
+        "rustSource": "protocol/generations/rust-toolchain.toml",
+        "solanaAgaveSource": "Agave runtime crates in the qualified upstream svm-runner/Cargo.lock."
       }
     }
   }

@@ -1,0 +1,119 @@
+/-
+  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+  Calls into Core and Token of the LP lifecycle (INTERFACE.md sections 11 and 11.6), signed by the pool.
+  `block` is the pool block `P` of section 11: thirteen account words.
+-/
+import PerpUpG0003.Wrapper.LpSupport
+import PerpUpG0003.Wrapper.Calls
+
+open LeanSVM LeanSVM.CPI
+
+namespace PerpUpG0003.Wrapper
+
+/-! Positions in the pool block. -/
+namespace Blk
+  abbrev pool      : UInt64 := 0
+  abbrev shareMint : UInt64 := 1
+  abbrev market    : UInt64 := 2
+  abbrev portfolio : UInt64 := 3
+  abbrev price     : UInt64 := 4
+  abbrev reward    : UInt64 := 5
+  abbrev feeEscrow : UInt64 := 6
+  abbrev dex       : UInt64 := 7
+  abbrev vault     : UInt64 := 8
+  abbrev quote     : UInt64 := 9
+  abbrev token     : UInt64 := 10
+  abbrev core      : UInt64 := 11
+  abbrev mintRef   : UInt64 := 12
+  abbrev size      : UInt64 := 104
+end Blk
+
+/-- Signer vector of the pool from its stored bump, in the first 144 bytes of a seed block. -/
+@[inline] def poolSigns (s : Ptr) (pool : AccountView) : SolanaM Ptr := do
+  let p := AccountView.dataPtr pool
+  seedStart s poolTag (← loadU8 p Pool.bump) (p + Pool.mint)
+  part (s + 32) 2 (p + Pool.epoch) 2
+  signerFor s 3
+
+/-- The seven accounts and the data that both collateral calls begin with. -/
+@[noinline] def collateralCall (buf block : Ptr) (tokens op amount : UInt64) : SolanaM Unit := do
+  entry (buf + 40) (buf + 168) (← acc block Blk.dex) 1 0
+  entry (buf + 56) (buf + 224) (← acc block Blk.portfolio) 1 0
+  entry (buf + 72) (buf + 280) (← acc block Blk.pool) 0 1
+  entry (buf + 88) (buf + 336) tokens 1 0
+  entry (buf + 104) (buf + 392) (← acc block Blk.quote) 0 0
+  entry (buf + 120) (buf + 448) (← acc block Blk.vault) 1 0
+  entry (buf + 136) (buf + 504) (← acc block Blk.token) 0 0
+  storeU8 buf 616 op.toUInt8
+  storeU64 buf 617 amount
+
+/-- Core DepositCollateral (6) out of `tokens`, or WithdrawCollateral (7) into it, of a pool without a
+    position. -/
+@[noinline] def moveCollateral (block : Ptr) (tokens op amount : UInt64) : SolanaM Unit := do
+  let buf ← stackAlloc 776
+  collateralCall buf block tokens op amount
+  writeInstruction buf (← keyAt block Blk.core) (buf + 40) 7 (buf + 616) 9
+  let seeds ← poolSigns (buf + 632) (← acc block Blk.pool)
+  let rc ← sysInvokeSignedC buf (buf + 168) 7 seeds 1
+  SolanaM.require (rc == 0) rc
+
+/-- WithdrawCollateral of a pool with a position: Core reads the position's market too. -/
+@[noinline] def withdrawPositioned (block : Ptr) (tokens amount : UInt64) : SolanaM Unit := do
+  let buf ← stackAlloc 776
+  collateralCall buf block tokens 7 amount
+  entry (buf + 152) (buf + 560) (← acc block Blk.market) 0 0
+  writeInstruction buf (← keyAt block Blk.core) (buf + 40) 8 (buf + 616) 9
+  let seeds ← poolSigns (buf + 632) (← acc block Blk.pool)
+  let rc ← sysInvokeSignedC buf (buf + 168) 8 seeds 1
+  SolanaM.require (rc == 0) rc
+
+/-- Core ClaimReward (21) into the fee escrow, signed by the reward recipient's address. -/
+@[noinline] def claimReward (block : Ptr) (amount : UInt64) : SolanaM Unit := do
+  let buf ← stackAlloc 704
+  let pool ← acc block Blk.pool
+  entry (buf + 40) (buf + 152) (← acc block Blk.dex) 1 0
+  entry (buf + 56) (buf + 208) (← acc block Blk.market) 1 0
+  entry (buf + 72) (buf + 264) (← acc block Blk.reward) 0 1
+  entry (buf + 88) (buf + 320) (← acc block Blk.quote) 0 0
+  entry (buf + 104) (buf + 376) (← acc block Blk.vault) 1 0
+  entry (buf + 120) (buf + 432) (← acc block Blk.feeEscrow) 1 0
+  entry (buf + 136) (buf + 488) (← acc block Blk.token) 0 0
+  storeU8 buf 544 21
+  storeU64 buf 545 amount
+  writeInstruction buf (← keyAt block Blk.core) (buf + 40) 7 (buf + 544) 9
+  let s := buf + 560
+  seedStart s rewardTag (← loadU8 (AccountView.dataPtr pool) Pool.rewardBump) (AccountView.keyPtr pool)
+  let seeds ← signerFor s 2
+  let rc ← sysInvokeSignedC buf (buf + 152) 7 seeds 1
+  SolanaM.require (rc == 0) rc
+
+/-- Core ClaimResolved (17) for the pool portfolio. -/
+@[noinline] def claimResolved (block : Ptr) : SolanaM Unit := do
+  let buf ← stackAlloc 272
+  entry (buf + 40) (buf + 88) (← acc block Blk.dex) 1 0
+  entry (buf + 56) (buf + 144) (← acc block Blk.market) 1 0
+  entry (buf + 72) (buf + 200) (← acc block Blk.portfolio) 1 0
+  storeU8 buf 256 17
+  writeInstruction buf (← keyAt block Blk.core) (buf + 40) 3 (buf + 256) 1
+  let rc ← sysInvokeSignedC buf (buf + 88) 3 0 0
+  SolanaM.require (rc == 0) rc
+
+/-- Token MintTo (7) into, or Burn (8) out of, a share account; the pool is mint authority and owner
+    of the share escrow. The two calls name mint and account in opposite order. -/
+@[noinline] def changeShares (block : Ptr) (tokens op amount : UInt64) : SolanaM Unit := do
+  let buf ← stackAlloc 416
+  let pool ← acc block Blk.pool
+  let mint ← acc block Blk.shareMint
+  entry (buf + 40) (buf + 88) (if op == 7 then mint else tokens) 1 0
+  entry (buf + 56) (buf + 144) (if op == 7 then tokens else mint) 1 0
+  entry (buf + 72) (buf + 200) pool 0 1
+  storeU8 buf 256 op.toUInt8
+  storeU64 buf 257 amount
+  writeInstruction buf (← keyAt block Blk.token) (buf + 40) 3 (buf + 256) 9
+  let seeds ← poolSigns (buf + 272) pool
+  let rc ← sysInvokeSignedC buf (buf + 88) 3 seeds 1
+  SolanaM.require (rc == 0) rc
+
+end PerpUpG0003.Wrapper

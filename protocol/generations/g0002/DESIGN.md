@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Generation 2 (`g0002`) · Technical Design
 
-**Status:** Draft for review (Milestone 1) · **Decision:** `D-100` (20 December 2026) · **Frozen predecessors:** `curve-first-1`, `g0001` (untouched)
+**Status:** Draft for review (Milestone 1) · **Date:** 20 December 2026 · **Frozen predecessors:** `curve-first-1`, `g0001` (untouched)
 
 Generation 2 keeps Percolator Core, Oracle Adapter, and Oracle AMM Matcher unmodified (rebased onto the newest qualified `percolator-lean` commit), and ships new immutable `FEED` and `Launch` programs under new program IDs alongside an updated off-chain publisher, a standalone dependency-free CLI, Lean 4 proofs, and Rattle/AnTT conformance models.
 
@@ -13,7 +13,7 @@ Generation 2 keeps Percolator Core, Oracle Adapter, and Oracle AMM Matcher unmod
 
 ---
 
-## 1. Scope matrix (`D-100`)
+## 1. Scope matrix
 
 | # | Area | Summary | G2 component |
 | --- | --- | --- | --- |
@@ -328,7 +328,7 @@ G1 allowed instant `Deposit` and `Redeem` priced against a feed up to 60 s old, 
 - **Pre-graduation (`Buy` / `Sell` / `ResetUnderfundedCurve`):** Fees already go into `feeEscrow` (never directly to `treasury`!). `Sweep` is optional and separate — so a frozen treasury **never** blocks `Buy`, `Sell`, `Graduate`, or `ResetUnderfundedCurve`!
 - **Post-graduation (`SettleFees`, `Deposit`, `Redeem`, `SettleLocked`, `CollectLocked`, `RecoverOrphan`):**
   - `settleFees` splits accrued trading fees 80% LP (deposited into Core pool `portfolio`) / 20% treasury (**kept in `feeEscrow`**!).
-  - **`Sweep` (permissionless, separate instruction)** transfers `feeEscrow - keep` to the configured `treasury` token account (or, **if** the primary treasury is frozen, adds an explicit `treasuryBackup` fallback **no** — wait: `D-100` says keep unpaid protocol fees on-chain for later claim; keeping them inside `feeEscrow` and tracking `curve.treasuryAccrued: u64` achieves exactly that with **zero extra accounts**, and if the primary treasury is later unfrozen or migrated via a new generation, the funds remain intact and accounted for!).
+  - **`Sweep` (permissionless, separate instruction)** transfers `feeEscrow - keep` to the configured `treasury` token account (or, **if** the primary treasury is frozen, adds an explicit `treasuryBackup` fallback **no**: unpaid protocol fees stay on-chain for a later claim; keeping them inside `feeEscrow` and tracking `curve.treasuryAccrued: u64` achieves exactly that with **zero extra accounts**, and if the primary treasury is later unfrozen or migrated via a new generation, the funds remain intact and accounted for!).
   - **`RecoverOrphan` when treasury is frozen:** If `treasury` account is frozen (`loadU8 treasury 108 == 2`), `RecoverOrphan` transfers orphan quote into `feeEscrow` and increments `curve.orphanEscrowed`, so even orphan recovery never reverts on a frozen treasury.
   - **Double-check `loadU8 treasury 108`:** SPL Token account `state` byte `108` is `0` = Uninitialized, `1` = Initialized, `2` = Frozen. Checking state cleanly on-chain avoids relying on caught CPI reverts (Solana CPI reverts abort the whole tx atomically!).
 

@@ -1,0 +1,11 @@
+{
+  "publishers": [
+    "PLACEHOLDER_PUBLISHER_1",
+    "PLACEHOLDER_PUBLISHER_2",
+    "PLACEHOLDER_PUBLISHER_3"
+  ],
+  "genesisHash": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "quoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "predecessorFeed": null,
+  "sourceIsLocal": true
+}

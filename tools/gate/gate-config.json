@@ -8,7 +8,17 @@
   ],
   "denyHosts": [],
   "binaryFiles": [],
-  "largeFiles": [],
+  "largeFiles": [
+    "protocol/generations/g0003/client/fixtures/graduation.json",
+    "protocol/generations/g0003/client/fixtures/liquidation.json",
+    "protocol/generations/g0003/client/fixtures/lp.json",
+    "protocol/generations/g0003/client/fixtures/register.json",
+    "protocol/generations/g0003/client/fixtures/risk.json",
+    "protocol/generations/g0003/harness/fixtures/feed/vectors.json",
+    "protocol/generations/g0003/harness/inventory-graduation.json",
+    "protocol/generations/g0003/harness/inventory-lp.json",
+    "protocol/generations/g0003/harness/inventory-register.json"
+  ],
   "waivers": [
     {
       "file": "protocol/devnet/releases/2026-12-17-curve-first-1-devnet.json",
@@ -48,7 +58,7 @@
   "extraPatterns": [
     {
       "rule": "internal-reference",
-      "pattern": "\\bD-0\\d{2}\\b",
+      "pattern": "\\bD-\\d{3}\\b",
       "message": "internal decision number"
     },
     {
@@ -63,7 +73,7 @@
     },
     {
       "rule": "internal-reference",
-      "pattern": "\\b(?:build|design|FEED|WP\\d) brief\\b|\\bbrief (?:section|\u00a7)",
+      "pattern": "\\b(?:build|design|FEED|WP\\d) brief\\b|\\bbrief (?:section|§)",
       "message": "reference to an unpublished design brief"
     },
     {
@@ -85,6 +95,21 @@
       "rule": "internal-reference",
       "pattern": "\\b[Ee]xecutor\\b",
       "message": "internal role name"
+    },
+    {
+      "rule": "internal-reference",
+      "pattern": "\\bperpup-g[3-9]-|\\bg\\d-research\\b|\\bperpupfun[\\\\/]",
+      "message": "private working directory"
+    },
+    {
+      "rule": "internal-reference",
+      "pattern": "\\bpackage P\\d{1,2}\\b|\\(P\\d{1,2}\\)",
+      "message": "internal work-package label"
+    },
+    {
+      "rule": "unfilled-placeholder",
+      "pattern": "@@[A-Z0-9_]+@@",
+      "message": "placeholder of a release text that was not filled in"
     }
   ],
   "definitionFiles": [

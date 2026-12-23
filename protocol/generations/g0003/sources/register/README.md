@@ -1,0 +1,64 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
+# Register
+
+The Register keeps the configuration, the releases, the mint slots and the market records of Generation 3. The rules are in
+`../../spec/INTERFACE.md`, sections 0, 5.1, 6, 6.1, 6.2, 14 and 15.3. This page says where things are and how to check them.
+
+| Path | Content |
+| --- | --- |
+| `PerpUpG0003/Register/Layout.lean` | Sizes, offsets, magics, limits, error codes |
+| `PerpUpG0003/Register/Support.lean` | Account list, clock, addresses, account creation, read-only calls |
+| `PerpUpG0003/Register/Governance.lean` | `Initialize`, `SetParams` and the operator handover |
+| `PerpUpG0003/Register/Release.lean` | `ProposeRelease` with the program digests and the manifest, `ActivateRelease`, `CancelRelease` |
+| `PerpUpG0003/Register/Market.lean` | `ReserveCurve`, `CommitGraduation`, `MarkResolved` and the recommendation |
+| `PerpUpG0003/Register/Program.lean` | Entry point |
+| `generate.mjs` | Writes the identities compiled into the program |
+| `testing/` | Test programs in place of the Curve, the Verifier and the Wrapper, and an independent manifest vector |
+| `proofs/` | Transition model, theorems and their check |
+
+## Build and check
+
+Needs the Lean toolchain and a built lean-svm checkout at the pins named in `build.sh`, and Node 20 or later. Build output stays
+outside the repository.
+
+```bash
+./build.sh <lean-svm checkout> <output dir> draft                     # with test identities and test programs
+./build.sh <lean-svm checkout> <output dir> release identities.json   # refuses test identities
+proofs/check.sh                                                       # Lean only
+node --test
+python3 -m unittest discover -s ../tools                              # tests of the proof check
+```
+
+`identities.json` for a release names `genesisHash`, `bootstrapKey`, `curveProgram`, `quoteMint` and `noticeMinSeconds`, the smallest
+notice the platform can be initialised with. On Mainnet it is above zero.
+
+A build fails unless the compiler certifies every program. The executed cases are in `../../harness`:
+
+```bash
+../../harness/run.sh --config ../../harness/candidates/register.json
+```
+
+## Theorems
+
+`proofs/RegisterModel.lean` states them about a model of the instructions, not about the compiled program; no theorem connects the
+two. The model accepts more than the program does. Its header lists every condition it leaves out, per instruction: above all
+funding, account validation, the program and manifest checks of a proposal, `SetParams`, the answers of Verifier and Wrapper, and
+the limits of 64-bit time.
+
+| Obligation | Theorems | In plain words |
+| --- | --- | --- |
+| TH-1 | `th1_slot_names_funding_curve`, `th1_one_curve_holds_the_slot` | The slot of a mint names at most one curve; any other curve that still funds has an earlier epoch and was overtaken |
+| TH-2 | `th2_epochs_in_order`, `th2_only_reservations_open`, `th2_no_wraparound` | Epochs start at 0, go up by one, are never reused and end at 65,535 |
+| TH-3 | `th3_consumed_only_by_graduation`, `th3_one_record`, `th3_records_only_by_graduation`, `th3_overtaken_graduation_keeps_the_slot` | A reservation ends only with the graduation of that curve, which creates exactly one market record. The graduation of an overtaken curve leaves the slot, its curve and its last market alone; `overtaken_curve_is_reachable` shows that the case exists |
+| TH-6 | `th6_bindings_never_change` | Curve, release, keys, unit and graduation slot of a market record never change |
+| TH-8 | `th8_previous_market_done` | A later curve needs a resolved previous market, a head newer than that market's release, or a funding curve bound to an older release |
+| TH-9, Register part | `th9_activation_touches_no_market` | An activation changes no slot, market record or reservation |
+| TH-10 | `th10_head_changes_only_by_activation`, `th10_destination_was_activated`, `th10_notice`, `th10_eligibility_is_fixed` | The head changes only by an activation after the notice. A graduation names a release that was activated, never a pending or cancelled one; that it is the one the curve is bound to is TH-32 of the Curve |
+| TH-12 | `th12_operator_changes_only_by_acceptance`, `th12_acceptance_cancels_the_pending_release` | Only the proposed key can take over, before the expiry; the head stays, and the record of a pending release becomes cancelled |
+
+## Traps
+
+- **An account left with 0 lamports disappears and is not refused for rent.** `fundAddress` therefore refuses a creation that would
+  leave none (1277). Without this check a slot could vanish and its mint could start a second curve at epoch 0.
+- **The rent-exempt minimum differs between clusters.** The program reads no rent sysvar; clients ask the cluster for `fund`.

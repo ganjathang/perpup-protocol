@@ -74,3 +74,50 @@ path = [
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 The PerpUp Authors"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Generation 3
+[[annotations]]
+path = [
+  "protocol/generations/g0003/client/fixtures/curve.json",
+  "protocol/generations/g0003/client/fixtures/error-codes.json",
+  "protocol/generations/g0003/client/fixtures/feed-executables.json",
+  "protocol/generations/g0003/client/fixtures/feed.json",
+  "protocol/generations/g0003/client/fixtures/graduation.json",
+  "protocol/generations/g0003/client/fixtures/liquidation.json",
+  "protocol/generations/g0003/client/fixtures/lp.json",
+  "protocol/generations/g0003/client/fixtures/manifest-vector.json",
+  "protocol/generations/g0003/client/fixtures/register.json",
+  "protocol/generations/g0003/client/fixtures/risk.json",
+  "protocol/generations/g0003/client/fixtures/solana-errors.json",
+  "protocol/generations/g0003/harness/.cargo/config.toml",
+  "protocol/generations/g0003/harness/.gitignore",
+  "protocol/generations/g0003/harness/Cargo.lock",
+  "protocol/generations/g0003/harness/Cargo.toml",
+  "protocol/generations/g0003/harness/accounts/graduation-r1.json",
+  "protocol/generations/g0003/harness/accounts/graduation.json",
+  "protocol/generations/g0003/harness/candidates/curve.json",
+  "protocol/generations/g0003/harness/candidates/curve.sha256.json",
+  "protocol/generations/g0003/harness/candidates/exits.json",
+  "protocol/generations/g0003/harness/candidates/exits.sha256.json",
+  "protocol/generations/g0003/harness/candidates/feed.json",
+  "protocol/generations/g0003/harness/candidates/feed.sha256.json",
+  "protocol/generations/g0003/harness/candidates/graduation.json",
+  "protocol/generations/g0003/harness/candidates/graduation.sha256.json",
+  "protocol/generations/g0003/harness/candidates/lp.json",
+  "protocol/generations/g0003/harness/candidates/lp.sha256.json",
+  "protocol/generations/g0003/harness/candidates/register.json",
+  "protocol/generations/g0003/harness/candidates/register.sha256.json",
+  "protocol/generations/g0003/harness/fixtures/feed/vectors.json",
+  "protocol/generations/g0003/harness/fixtures/register/manifest_vector.json",
+  "protocol/generations/g0003/harness/inventory-curve.json",
+  "protocol/generations/g0003/harness/inventory-exits.json",
+  "protocol/generations/g0003/harness/inventory-feed.json",
+  "protocol/generations/g0003/harness/inventory-graduation.json",
+  "protocol/generations/g0003/harness/inventory-lp.json",
+  "protocol/generations/g0003/harness/inventory-register.json",
+  "protocol/generations/g0003/sources/feed/identities.mainnet.json",
+  "protocol/generations/g0003/sources/wrapper/proofs/decisions.json",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 The PerpUp Authors"
+SPDX-License-Identifier = "Apache-2.0"
