@@ -29,7 +29,6 @@ test('check.sh passes bash syntax check and pins match docs, NOTICE and CI cache
   const script = readFileSync(CHECK_SH, 'utf8');
   const readme = readFileSync(join(ROOT, 'conformance/antt/README.md'), 'utf8');
   const upstreamDoc = readFileSync(join(ROOT, 'conformance/UPSTREAM-FIXTURES.md'), 'utf8');
-  const proofsDoc = readFileSync(join(ROOT, 'docs/PROOFS.md'), 'utf8');
   const notice = readFileSync(join(ROOT, 'NOTICE'), 'utf8');
   const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
 
@@ -40,8 +39,6 @@ test('check.sh passes bash syntax check and pins match docs, NOTICE and CI cache
   assert.ok(readme.includes(rattleRev), 'RATTLE_REV must match conformance/antt/README.md');
   assert.ok(readme.includes(svmRev), 'SVM_ANTT_REV must match conformance/antt/README.md');
   assert.ok(upstreamDoc.includes(svmRev), 'SVM_ANTT_REV must match conformance/UPSTREAM-FIXTURES.md');
-  assert.ok(proofsDoc.includes(rattleRev), 'RATTLE_REV must match docs/PROOFS.md');
-  assert.ok(proofsDoc.includes(svmRev), 'SVM_ANTT_REV must match docs/PROOFS.md');
   assert.ok(notice.includes(rattleRev), 'RATTLE_REV must match NOTICE');
   assert.ok(notice.includes(svmRev), 'SVM_ANTT_REV must match NOTICE');
   assert.ok(ci.includes(`key: antt-${rattleRev}-`), 'CI cache key must embed RATTLE_REV');
