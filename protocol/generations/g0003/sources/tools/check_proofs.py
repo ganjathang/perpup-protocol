@@ -10,8 +10,8 @@ Usage: check_proofs.py <file.lean>
        check_proofs.py --dependency <lean-svm checkout>   the checkout is at the pin and unmodified
        check_proofs.py --inventory <folder> [--elsewhere <script> <file.lean>]...
                                                           every .lean file of the folder was checked
-A file that passes is noted in the file named by PROOF_LEDGER, if set; --inventory reads it. A subfolder with its own
-check.sh is its own folder. `--elsewhere` names a file that another script of the folder checks."""
+A file that passes is noted in the file named by PROOF_LEDGER, if set; --inventory reads it. A subfolder is its
+own folder if a line of its check.sh that is not a comment names the file; proofs/check-all.sh runs that script. `--elsewhere` names a file that another script of the folder checks."""
 import collections
 import os
 from pathlib import Path
@@ -57,6 +57,8 @@ def code_of(source):
 def theorem_names(source):
     """Full names of all theorems. The file has one namespace and may not nest another, and every theorem starts its
     line, after `private` or `protected` at most."""
+    if found := re.search("[«»]", source):
+        raise ValueError("unsupported construct: a name in « », which can hide a comment mark")
     code = code_of(source)
     if found := UNREAD.search(code) or MACRO.search(code) or OPTION.search(code):
         raise ValueError(f"unsupported construct: {found.group(0).strip()}")
@@ -100,18 +102,23 @@ def check_dependency(checkout, pin=LEAN_SVM_PIN):
         raise ValueError("lean-svm checkout is modified")
 
 
+def commands(script):
+    return [line for line in Path(script).read_text().splitlines() if not line.lstrip().startswith("#")]
+
+
 def check_inventory(folder, checked, elsewhere=()):
     """Every .lean file of `folder` is in `checked`, or in `elsewhere`, pairs of a script and the name of a file that the
     script runs this check on."""
     folder = Path(folder).resolve()
     listed = {Path(line).resolve() for line in checked}
     for script, name in elsewhere:
-        if not any("check_proofs.py" in line and f'/{name}"' in line for line in Path(script).read_text().splitlines()):
+        if not any("check_proofs.py" in line and f'/{name}"' in line for line in commands(script)):
             raise ValueError(f"{Path(script).name} does not check {name}")
         listed.add(folder / name)
 
     def own(path):
-        return not any((above / "check.sh").exists() for above in path.parents if folder in above.parents)
+        scripts = [above / "check.sh" for above in path.parents if folder in above.parents and (above / "check.sh").exists()]
+        return not any(path.name in line for script in scripts for line in commands(script))
 
     missed = sorted(str(path.relative_to(folder)) for path in folder.rglob("*.lean") if own(path) and path not in listed)
     if missed:

@@ -77,6 +77,11 @@ end A.B""")
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, "does not read, line 7"):
                 theorem_names(SOURCE.replace("end A.B", text + "\nend A.B"))
 
+    def test_an_escaped_name_that_hides_a_declaration_fails(self):
+        hidden = "def «/-» := 0\n/- test -/ axiom extra : False\ntheorem skipped : False := extra\ndef «-/» := 0\n"
+        with self.assertRaisesRegex(ValueError, "unsupported construct"):
+            theorem_names(SOURCE.replace("end A.B", hidden + "end A.B"))
+
     def test_an_indented_namespace_fails(self):
         with self.assertRaisesRegex(ValueError, "one namespace"):
             theorem_names(SOURCE + "  namespace C\n  end C\n")
@@ -100,17 +105,21 @@ end A.B""")
             folder = Path(temporary).resolve()
             for name in ("A.lean", "B.lean", "more/C.lean", "other/D.lean", "other/check.sh"):
                 (folder / name).parent.mkdir(exist_ok=True)
-                (folder / name).write_text("")
+                (folder / name).write_text("lean D.lean\n" if name.endswith("check.sh") else "")
             checked = [str(folder / "A.lean")]
             with self.assertRaisesRegex(ValueError, "not checked: B.lean, more/C.lean$"):
                 check_inventory(folder, checked)
             checked.append(str(folder / "more/C.lean"))
             script = folder / "check-b.sh"
-            script.write_text("# B.lean is checked here\n")
-            with self.assertRaisesRegex(ValueError, "does not check B.lean"):
-                check_inventory(folder, checked, [(script, "B.lean")])
+            for text in ("# B.lean is checked here\n", '  # python3 "$here/../../tools/check_proofs.py" "$here/B.lean"\n'):
+                script.write_text(text)
+                with self.subTest(text=text), self.assertRaisesRegex(ValueError, "does not check B.lean"):
+                    check_inventory(folder, checked, [(script, "B.lean")])
             script.write_text('python3 "$here/../../tools/check_proofs.py" "$here/B.lean"\n')
             check_inventory(folder, checked, [(script, "B.lean")])
+            (folder / "other/check.sh").write_text("# lean D.lean\n")
+            with self.assertRaisesRegex(ValueError, "not checked: other/D.lean"):
+                check_inventory(folder, checked, [(script, "B.lean")])
 
     def test_another_or_a_modified_dependency_fails(self):
         with tempfile.TemporaryDirectory() as folder:
