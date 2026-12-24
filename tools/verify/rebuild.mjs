@@ -94,8 +94,8 @@ export async function checkCommitments(sources, inputs, expected) {
   return got;
 }
 
-// Proofs, documentation and tests beside the sources never enter a program and may grow after a release.
-const PROGRAM_SOURCES = [SOURCES, `:(exclude,glob)${SOURCES}/*/proofs/**`, `:(exclude,glob)${SOURCES}/**/*.md`, `:(exclude,glob)${SOURCES}/**/*.test.mjs`];
+// Proofs, their checker in tools/, documentation and tests never enter a program and may change after a release.
+const PROGRAM_SOURCES = [SOURCES, `:(exclude,glob)${SOURCES}/tools/**`, `:(exclude,glob)${SOURCES}/*/proofs/**`, `:(exclude,glob)${SOURCES}/**/*.md`, `:(exclude,glob)${SOURCES}/**/*.test.mjs`];
 
 /** The program sources in the working tree are exactly those of the release commit. */
 export function checkSources(root, commit, run = spawnSync) {

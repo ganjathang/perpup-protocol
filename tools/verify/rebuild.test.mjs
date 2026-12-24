@@ -70,7 +70,7 @@ test('a changed or added program file is refused; proofs, documentation and test
   write('feed/Feed.lean', 'a');
   git('add', '.'); git('commit', '-qm', 'release');
   const commit = spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).stdout.trim();
-  for (const beside of ['feed/proofs/New.lean', 'feed/README.md', 'feed/layout.test.mjs']) write(beside, 'b');
+  for (const beside of ['feed/proofs/New.lean', 'feed/README.md', 'feed/layout.test.mjs', 'tools/check.py']) write(beside, 'b');
   assert.doesNotThrow(() => checkSources(repo, commit));
   git('add', '.'); git('commit', '-qm', 'proofs');
   assert.doesNotThrow(() => checkSources(repo, commit));
