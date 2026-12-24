@@ -4,7 +4,13 @@
 
 ## Replay Generation 3
 
-Use Bash, Node.js 20 or later, Git and Lean 4.36.0, with about 11 GB of free memory. Build [Percolator Lean](https://github.com/aeyakovenko/percolator-lean/tree/6655750bab025f10365ccdbc0953364709e09d12) and [lean-svm](https://github.com/aeyakovenko/lean-svm/tree/82b05a6123e7655fecdeae77a544747364f3cfad) at these revisions, then run from the repository root
+Use Bash, Node.js 20 or later, Python 3, Git and about 11 GB of free memory. From the repository root, build the pinned upstream dependencies and replay all the proof checks.
+
+```sh
+protocol/generations/g0003/build.sh proofs ../perpup-g0003-work
+```
+
+The script uses Lean 4.36.0 at the pinned commit or downloads the SHA-256-checked archive. The selected work directory must be outside the repository. Add `--dry-run` before `proofs` to print the build plan. If [Percolator Lean](https://github.com/aeyakovenko/percolator-lean/tree/6655750bab025f10365ccdbc0953364709e09d12) and [lean-svm](https://github.com/aeyakovenko/lean-svm/tree/82b05a6123e7655fecdeae77a544747364f3cfad) are already built at the pins and Lean is on `PATH`, run the proof checks directly.
 
 ```sh
 bash protocol/generations/g0003/proofs/check-all.sh "$PERCOLATOR_LEAN" "$LEAN_SVM"

@@ -56,9 +56,11 @@ def check_hashes(actual, recorded):
     if recorded.get("version") != 1:
         raise ValueError("hash record has an unknown version")
     expected = recorded.get("sha256", {})
-    wrong = sorted(r for r in set(actual["sha256"]) | set(expected) if actual["sha256"].get(r) != expected.get(r))
+    observed = actual["sha256"]
+    wrong = [f"{role}: expected {expected.get(role, 'missing')}, got {observed.get(role, 'missing')}"
+             for role in sorted(set(observed) | set(expected)) if observed.get(role) != expected.get(role)]
     if wrong:
-        raise ValueError(f"binaries differ from the recorded hashes: {', '.join(wrong)}")
+        raise ValueError("binaries differ from the recorded hashes:\n" + "\n".join(wrong))
 
 
 def run_cases(suite, profile, programs, fixtures, jobs):

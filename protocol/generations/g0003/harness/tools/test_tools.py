@@ -112,8 +112,12 @@ class Hashes(unittest.TestCase):
     def test_changed_missing_and_unknown_binaries(self):
         actual = {"version": 1, "sha256": {"curve": "a", "feed": "b"}}
         run.check_hashes(actual, actual)
-        for recorded in ({"curve": "x", "feed": "b"}, {"curve": "a"}, {"curve": "a", "feed": "b", "core": "c"}):
-            with self.subTest(recorded), self.assertRaisesRegex(ValueError, "recorded hashes"):
+        for recorded, message in (
+            ({"curve": "x", "feed": "b"}, "curve: expected x, got a"),
+            ({"curve": "a"}, "feed: expected missing, got b"),
+            ({"curve": "a", "feed": "b", "core": "c"}, "core: expected c, got missing"),
+        ):
+            with self.subTest(recorded), self.assertRaisesRegex(ValueError, message):
                 run.check_hashes(actual, {"version": 1, "sha256": recorded})
 
 

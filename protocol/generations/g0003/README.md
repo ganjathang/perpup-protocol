@@ -32,7 +32,16 @@ The Node tests need nothing but Node.js 20 or later. From the repository root:
 node tools/run-tests.mjs
 ```
 
-The proofs need Lean 4.36.0, both upstream checkouts at the revisions above and about 11 GB of memory. The steps are in [`proofs/`](proofs/README.md#run-every-check).
+The [proof replay](../../../docs/TOOLCHAINS.md#replay-generation-3) needs about 11 GB of memory. To build the draft binaries and run a simulator suite, use the following commands from the repository root.
+
+```sh
+protocol/generations/g0003/build.sh draft ../perpup-g0003-work
+harness=protocol/generations/g0003/harness
+(cd "$harness" && cargo fetch --locked)
+"$harness/run.sh" --config "$harness/candidates/lp.json" --profile both --jobs 2
+```
+
+The build requires `shasum`. If the pinned Lean toolchain is missing, it also needs `curl` and `tar` with `zstd`. Add `--dry-run` before `draft` to print the steps. The build writes the binaries, including test programs, under `protocol/.build/generations/g0003/`. Cargo uses the Rust nightly pinned in `protocol/generations/rust-toolchain.toml`. Each suite checks the recorded binary hashes before running its cases.
 
 ## What the proofs cover
 

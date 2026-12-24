@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The PerpUp Authors
+name: Generation 3 checks
+on:
+  pull_request:
+    paths: &paths
+      - '.github/workflows/g0003.yml'
+      - 'protocol/generations/g0003/**'
+      - 'protocol/generations/rust-toolchain.toml'
+      - 'protocol/generations/verify-checkout.sh'
+      - 'protocol/read-pin.mjs'
+      - 'protocol/pins.sh'
+      - 'protocol/upstream-pins.json'
+      - 'tools/verify/rebuild.mjs'
+      - 'client/lib/**'
+      - 'experiments/platform/fee-policy/fixtures/**'
+  push:
+    branches: [main]
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: g0003-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proofs:
+    name: Generation 3 proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/g0003/toolchain
+          key: g0003-lean-4.36.0-ubuntu-24.04-${{ runner.arch }}-2b7ab1ed
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/g0003/percolator-lean
+          key: g0003-proof-deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('protocol/upstream-pins.json', 'protocol/generations/g0003/build.sh') }}
+      - run: protocol/generations/g0003/build.sh proofs "$RUNNER_TEMP/g0003"
+
+  draft:
+    name: Build Generation 3 draft binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    outputs:
+      artifact-attempt: ${{ steps.draft-name.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/g0003/toolchain
+          key: g0003-lean-4.36.0-ubuntu-24.04-${{ runner.arch }}-2b7ab1ed
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/g0003/percolator-lean
+          key: g0003-draft-deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('protocol/upstream-pins.json', 'protocol/generations/g0003/build.sh') }}
+      - run: protocol/generations/g0003/build.sh draft "$RUNNER_TEMP/g0003"
+      - id: draft-name
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: g0003-draft-${{ github.run_attempt }}
+          path: protocol/.build/generations/g0003/*/*.so
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  simulator:
+    name: Generation 3 simulator (${{ matrix.suite }}, ${{ matrix.profile }})
+    needs: draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [register, feed, curve, graduation, lp, exits]
+        profile: [baseline, direct-mapping]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: g0003-draft-${{ needs.draft.outputs.artifact-attempt }}
+          path: protocol/.build/generations/g0003
+      - name: Fetch locked Rust dependencies for offline tests
+        working-directory: protocol/generations/g0003/harness
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' ../../rust-toolchain.toml)" --profile minimal
+          cargo fetch --locked
+      - name: Run suite and compare the inventory
+        env:
+          SUITE: ${{ matrix.suite }}
+          PROFILE: ${{ matrix.profile }}
+          HARNESS_OUTPUT: ${{ runner.temp }}/g0003-results
+        run: |
+          harness=protocol/generations/g0003/harness
+          "$harness/run.sh" --config "$harness/candidates/$SUITE.json" --profile "$PROFILE" --jobs 2
+      - name: Print Cargo log on failure
+        if: failure()
+        env:
+          SUITE: ${{ matrix.suite }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          log="$RUNNER_TEMP/g0003-results/$SUITE-$PROFILE/cargo.log"
+          if [[ -f "$log" ]]; then tail -n 100 "$log"; fi
