@@ -15,7 +15,7 @@ PerpUp runs on Solana Devnet with test USDC. Use Generation 3 for new markets. F
 
 The [Devnet release manifest](../protocol/devnet/releases/2026-12-24-g0003-devnet.json) records the genesis hash (`EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`), identities, upstream revisions and SHA-256 digests for all eight immutable Generation 3 executables. All programs are owned by `BPFLoaderUpgradeab1e11111111111111111111111` and have no upgrade authority. A second endpoint confirmed all eight executables at finalized slot `536418413`.
 
-To check a binary, compare the SHA-256 of the program dump with its row below, or let [ProofTab](https://github.com/ganjathang/perpup-labs/blob/main/prooftab/README.md) compare them in your browser. To check the source properties, see the [Generation 3 Lean proofs](PROOFS.md#generation-3).
+To check a binary, compare the SHA-256 of the program dump with its row below, or let [ProofTab](https://prooftab.perpup.fun/) compare them in your browser. To check the source properties, see the [Generation 3 Lean proofs](PROOFS.md#generation-3).
 
 | Program | Devnet address | SHA-256 | Bytes | Deployed slot | Authority removed |
 | --- | --- | --- | ---: | ---: | ---: |

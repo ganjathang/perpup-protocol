@@ -5,6 +5,8 @@
 [![CI](https://github.com/ganjathang/perpup-protocol/actions/workflows/ci.yml/badge.svg)](https://github.com/ganjathang/perpup-protocol/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
+**[perpup.fun](https://perpup.fun) · [ProofTab](https://prooftab.perpup.fun/) · [Docs](https://perpup.fun/docs/) · [PerpUp Labs](https://github.com/ganjathang/perpup-labs)**
+
 PerpUp lets anyone start a perpetual futures market for a Solana token. [Try it on Solana Devnet](https://perpup.fun) with test USDC.
 
 ## How a market opens
@@ -52,7 +54,7 @@ flowchart LR
 
 Can someone take my money? Is my payout sent to me? Can a sale pay out less than its minimum? The [proofs](docs/PROOFS.md) answer ten such questions, each with its limits.
 
-You can check them yourself. [ProofTab](https://github.com/ganjathang/perpup-labs/blob/main/prooftab/README.md) runs the check in your browser, with nothing to install. With Lean on your machine, use the [build instructions](docs/TOOLCHAINS.md).
+You can check them yourself. [ProofTab](https://prooftab.perpup.fun/) runs the check in your browser, with nothing to install. With Lean on your machine, use the [build instructions](docs/TOOLCHAINS.md).
 
 The proofs cover Lean functions and models. We compare the compiled programs with the deployed bytes.
 

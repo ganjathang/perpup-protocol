@@ -4,7 +4,7 @@
 
 ## Generation 3
 
-[Ten questions](../protocol/generations/g0003/proofs/README.md) a trader or liquidity provider asks, each with a plain answer, its limits and the names of its theorems. [ProofTab](https://github.com/ganjathang/perpup-labs/blob/main/prooftab/README.md) checks them in a browser.
+[Ten questions](../protocol/generations/g0003/proofs/README.md) a trader or liquidity provider asks, each with a plain answer, its limits and the names of its theorems. [ProofTab](https://prooftab.perpup.fun/) checks them in a browser.
 
 | Program | What the theorems describe |
 | --- | --- |

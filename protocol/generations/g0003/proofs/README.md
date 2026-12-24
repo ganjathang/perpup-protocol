@@ -2,6 +2,8 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Generation 3 proofs: what a user can ask
 
+To check these proofs in your browser, open [ProofTab](https://prooftab.perpup.fun/).
+
 Each answer starts in plain words; the exact statement and its limits follow. Each answer is taken from the README of the program it is about; that README has the full statement, its assumptions and what
 is not proved. Everywhere: the theorems are about the Lean functions of the programs (or, where said, a model), not the compiled
 binary; an order to Core or the Token program is not proof that it is carried out; a failed transaction is assumed to change
