@@ -50,16 +50,17 @@ This follows [Reproducible Build & Mainnet Byte-for-Byte Comparison](https://git
 
 ## Requirements
 
-| | |
-| --- | --- |
-| Host | macOS on Apple silicon or Linux x86_64. Measured on macOS only |
-| Tools | git, curl, `tar` with `zstd`, `shasum` (part of Perl, not on every Linux), Node.js 20 or later |
-| Lean | 4.36.0, taken from `PATH` or downloaded by the script (about 640 MB) |
-| Memory | The largest single process used 5.4 GiB. All processes together reached 22 GiB of resident memory at the peak, with shared pages counted once per process |
-| Disk | 5 GB, of which 3 GB are the toolchain |
-| Time | 9 minutes, including all downloads |
+| | macOS, Apple silicon | Linux x86_64 |
+| --- | --- | --- |
+| Measured on | macOS 26, 12-core Apple M2 Max, 32 GiB | Ubuntu 24.04, GitHub runner with 4 cores and 15 GiB |
+| Lean threads | one per core | 2 (`LEAN_NUM_THREADS=2`) |
+| Time, with all downloads | 9 minutes | 24 minutes |
+| Largest single process | 5.4 GiB | 5.9 GiB |
+| Disk, of which 3 GB are the toolchain | 5 GB | 5.4 GB |
 
-Measured on 24 December 2026 on a 12-core Apple M2 Max with 32 GiB, macOS 26, Node.js 24. The build ran at low priority next to other work. Lean builds one module per core in parallel. Machines with less memory have not been tried.
+Both runs are from 24 December 2026 and match the release and Devnet byte for byte ([Linux run](https://github.com/ganjathang/perpup-protocol/actions/runs/51650890834)). On the Mac all processes together reached 22 GiB of resident memory at the peak, with shared pages counted once per process, next to other work.
+
+You need git, curl, `tar` with `zstd`, `shasum` (part of Perl, not on every Linux) and Node.js 20 or later. The script takes Lean 4.36.0 from `PATH` or downloads it (about 640 MB).
 
 ## Programs
 
