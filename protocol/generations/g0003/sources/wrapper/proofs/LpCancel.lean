@@ -951,7 +951,8 @@ theorem back_counts {way escrow dest mint token pool owner request lot : UInt64}
     (tk : Account token) {key : Pubkey} (sh : Shields t key pool) (own : readPubkey t (pool + 40) = key)
     (other : readPubkey t (token + 8) ≠ key) (tp : Apart token pool) (tr : Apart token request)
     (ar : request.toNat + extent ≤ pool.toNat ∨ pool.toNat + extent ≤ request.toNat)
-    (al : lot ≠ request → lot.toNat + extent ≤ pool.toNat ∨ pool.toNat + extent ≤ lot.toNat) (po : Apart pool owner) :
+    (al : lot ≠ request → lot.toNat + extent ≤ pool.toNat ∨ pool.toNat + extent ≤ lot.toNat) (po : Apart pool owner)
+    (beside : ∀ y ∈ [escrow, mint, dest], Aside y pool) :
     let amount := t.readU64 (request + 88 + Req.amount)
     let pay := paid t dest (readPubkey t (mint + 8)) (readPubkey t (owner + 8)) amount
     let deposit := t.readU8 (request + 88 + Req.kind) == 0
@@ -1013,6 +1014,9 @@ theorem back_counts {way escrow dest mint token pool owner request lot : UInt64}
   have own1 : readPubkey t1 (pool + 40) = key := (header pool 40 ap (by decide) (.inl rfl) (.inr (ar.symm))).trans own
   have other1 : readPubkey t1 (token + 8) ≠ key := by rw [header token 8 tk (by decide) tp tr]; exact other
   have k2 := asset_keeps r2 p1 (by omega) (by omega) a1 a2 a3 (sh.of h1) ap own1 tk other1
+    (by
+      simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+      exact ⟨beside _ (by simp), beside _ (by simp), beside _ (by simp), .inl rfl⟩)
   have c2 : countersOf t2 pool = countersOf t1 pool := by
     unfold countersOf
     rw [k2.word pb (o := Pool.pendingDepositQuote) (by decide), k2.word pb (o := Pool.pendingRedeemShares) (by decide),
@@ -1069,6 +1073,9 @@ theorem cancel_books {arr program count : UInt64} {s v : SvmState} {x : Unit} (h
   have counts := back_counts r.delivered r.party (by omega) (by omega) (in' 7 (by decide)) (in' 8 (by decide)) (in' 9 (by decide))
     (in' 10 (by decide)) (shield.of r.handler) key other (i.apart 10 1 (by decide) (by decide)) (i.apart 10 5 (by decide) (by decide))
     request lot (i.apart 1 6 (by decide) (by decide))
+    (by
+      simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+      exact ⟨i.clear 1 (by decide) 7 (by decide), i.clear 1 (by decide) 9 (by decide), i.clear 1 (by decide) 8 (by decide)⟩)
   have amt : t.readU64 (a 5 + 88 + Req.amount) = amount := u.word n5.2 (by decide)
   have kind : t.readU8 (a 5 + 88 + Req.kind) = s.readU8 (a 5 + 88 + Req.kind) := u.byte n5.2 (by decide)
   have mint : readPubkey t (a 9 + 8) = readPubkey s (a 9 + 8) := u.name n9.1 (by decide)
@@ -1291,12 +1298,12 @@ theorem cancel_listed {arr program count a0 : UInt64} {s0 mid s : SvmState} (up 
 def sample : SvmState :=
   let at' (s : SvmState) (k v : UInt64) := s.writeU64 (0x200001000 + 8 * k) v
   at' (at' (at' (at' (at' (at' (at' (at' (at' (at' (at' (at'
-    { mem := fun _ => 0, cpiHandler := fun m _ => (0, m) }
+    { mem := fun _ => 0, cpiHandler := defaultCpiHandler }
     0 0x400000000) 1 0x400004000) 2 0x400008000) 3 0x40000c000) 4 0x400010000) 5 0x400014000) 6 0x400018000)
     7 0x40001c000) 8 0x400020000) 9 0x400024000) 10 0x400028000) 11 0x400014000
 
 /-- The state and the hypotheses above are not contradictory: a list, a program id, the stack, the runtime rule on the
-    pool under a called program that changes nothing, distinct ids and the entry's twelfth slot, together. -/
+    pool under the runtime's built-in programs, distinct ids and the entry's twelfth slot, together. -/
 theorem assumptions_met : Input sample 0x200001000 12 ∧ Near sample 0x500000000 ∧ 2048 ≤ sample.stackSp.toNat ∧
     Entry sample 0x200001000 11 ∧ Shields sample (readPubkey sample 0x500000000) (sample.readU64 (0x200001000 + 8 * 1)) ∧
     DistinctIds (readPubkey sample 0x500000000) := by
@@ -1326,7 +1333,7 @@ theorem assumptions_met : Input sample 0x200001000 12 ∧ Near sample 0x50000000
     · exact .inl (UInt64.toNat_inj.mp (by omega))
     · exact .inr (.inr (by omega))
   · rw [slot 11 (by decide), slot 5 (by decide)]; decide
-  · intro m inv _ _ y _; rfl
+  · exact shields_builtin rfl _ (by rw [slot 1 (by decide)]; decide) (by rw [slot 1 (by decide)]; decide)
   · have zero : readPubkey sample 0x500000000 = readPubkey ({ mem := fun _ => 0 } : SvmState) 0x500000000 := by decide +kernel
     rw [zero]
     exact ⟨by decide +kernel, by decide +kernel⟩

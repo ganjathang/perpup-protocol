@@ -73,8 +73,8 @@ theorem keys_apart {s0 mid s : SvmState} {a0 arr count : UInt64} (up : Upward s0
     `s0`, fills the twenty-first slot with account 14 where there are twenty, and runs `ExecuteLpRequest` in `s`. Every
     successful run makes exactly the calls of the list, and where the pool's capital is paid to another account than the
     deposit escrow (18), which is then the user's quote account (16), the token owner of that account at the order is the
-    user stored in the request. Besides the assumptions of `execute_redemption`: a called program writes only what it is
-    given as writable (`WritesDeclared`, about account 16), two entries of the input that are not repeats have different
+    user stored in the request. Besides the assumptions of `execute_redemption`: a call that is not handed account 16
+    keeps its token owner (`hands`; the built-in programs do, `keepsOwner_builtin`), two entries of the input that are not repeats have different
     keys (`UniqueKeys`), and the walk over the accounts goes upwards (`Upward`). -/
 theorem execute_redemption_owner {arr program count a0 : UInt64} {s0 mid s : SvmState} (up : Upward s0 a0 count.toNat)
     (unique : UniqueKeys s0 a0 count.toNat) (counted : count = 20 ∨ count = 21)
@@ -83,12 +83,12 @@ theorem execute_redemption_owner {arr program count a0 : UInt64} {s0 mid s : Svm
     (i : Input s arr 21) (own : Near s program) (room : 4096 ≤ s.stackSp.toNat)
     (poolShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
     (requestShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 14)))
-    (keys : KeysKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
+    (keys : AddressesKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
     (ids : DistinctIds (readPubkey s program))
     (burns : BurnSupply s (shares (fun j => s.readU64 (arr + 8 + 8 * j)) (s.readU64 (arr + 8 * 19)) 8
       (s.readU64 (s.readU64 (arr + 8 * 14) + 88 + Req.amount))) (s.readU64 (arr + 8 * 2)))
     (redemption : s.readU8 (s.readU64 (arr + 8 * 14) + 88 + Req.kind) ≠ 0)
-    (declared : WritesDeclared s arr 21 (s.readU64 (arr + 8 * 16))) :
+    (hands : KeepsOwner s (Unhanded (s.readU64 (arr + 8 * 16))) (s.readU64 (arr + 8 * 16))) :
     ∃ l, Runs l (fun t => Accepted s arr program ∧
       OutcomeWith (fun dest lot => PaysOwner dest (s.readU64 (arr + 8 * 18))
         (readPubkey s (s.readU64 (arr + 8 * 14) + 88 + Req.user)) lot) s arr program count l t)
@@ -126,10 +126,12 @@ theorem execute_redemption_owner {arr program count a0 : UInt64} {s0 mid s : Svm
     refine h.2 notEscrow locked ?_
     have apart (j : UInt64) (lj : j.toNat < 20) (other : j ≠ 16) (pair : j ≠ 15) (pair' : j ≠ 0) :=
       keys_apart up unique i counted collected entry j 16 lj (by decide) other (fun h => pair h.1) (fun h => pair' h.1)
+    have account (j : UInt64) (k : readPubkey s (s.readU64 (arr + 8 * j) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * 16) + 8)) :
+        s.readU64 (arr + 8 * j) ≠ s.readU64 (arr + 8 * 16) := fun e => k (by rw [e])
     rw [quote]
-    exact keeps_shares declared ⟨19, by decide, rfl⟩ ⟨2, by decide, mint⟩ ⟨1, by decide, pool⟩
-      (apart 19 (by decide) (by decide) (by decide) (by decide))
-      (by rw [mint]; exact apart 2 (by decide) (by decide) (by decide) (by decide))
+    exact keeps_shares hands (account 19 (apart 19 (by decide) (by decide) (by decide) (by decide)))
+      (by rw [mint]; exact account 2 (apart 2 (by decide) (by decide) (by decide) (by decide)))
+      (by rw [pool]; exact account 1 (apart 1 (by decide) (by decide) (by decide) (by decide)))
   refine ⟨_, makes_weaker run.1 weaker, fun a' t' e' => ?_⟩
   rw [only e']
   exact ⟨accepted, .inr ⟨q, w, way, vp, x, pay, dest, settles, rfl, priced, lot⟩⟩

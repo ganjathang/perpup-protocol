@@ -124,22 +124,24 @@ theorem quad_laid {b : UInt64} {c : Transfer} {v1 v2 v3 v4 v5 v6 v7 v8 : Unit} {
 theorem call_leaves {s u t : SvmState} {j : Nat} {ix infos n seeds q program : UInt64} {key : Pubkey} {A W : UInt64 → Prop} (use : Uses j s u)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (call : sysInvokeSignedC ix infos n seeds q u = .ok 0 t) (handler : t.cpiHandler = s.cpiHandler)
     (hp : (callOf u ix infos n seeds q).progKeyPtr = program + 8) (near : Near s program) (other : readPubkey s (program + 8) ≠ key)
-    (keys : KeysKept s A) : Leaves s t key A W := by
+    (keys : AddressesKept s A) (wide : ∀ x, W x → Listing (fun y => Aside y x) (callOf u ix infos n seeds q))
+    (named : ∀ x, A x → Account x → Listing (fun y => Aside y x) (callOf u ix infos n seeds q)) : Leaves s t key A W := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have hu : u.cpiHandler = s.cpiHandler := (call_handler call).symm.trans handler
   have n1 := near.1; have n2 := near.2
   have e8 : (program + 8).toNat = program.toNat + 8 := plus (by simp; omega)
-  refine ⟨handler, fun x ax _ sh own => ?_, fun x m ax => ?_⟩
+  refine ⟨handler, fun x ax w sh own => ?_, fun x m ax => ?_⟩
   · have x1 := ax.1; have x2 := ax.2
     have e40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
     have before : Kept x s u := ⟨fun a ha => use.mem a (by have := ha.1; omega), hu⟩
-    refine before.trans (call_shields call (sh.of hu) ?_ ?_)
+    refine before.trans (call_shields call (sh.of hu) ?_ ?_ (wide x w))
     · exact (use.key (by omega) (by omega)).trans own
     · rw [hp, use.key (p := program + 8) (by omega) (by omega)]
       exact other
   · have x1 := ax.1; have x2 := ax.2
     have e : (x + 8).toNat = x.toNat + 8 := plus (by simp; omega)
-    exact key_same (by omega) fun a la r => (call_same call ((keys.of hu) _ _ x m a (by omega) (by omega))).trans (use.mem a (by omega))
+    exact key_same (by omega) fun a la r => (call_same call ((keys.of hu) _ _ x m (by omega) (by omega)
+      (passed_run call (named x m ax) fun _ z => z) a (by omega) (by omega))).trans (use.mem a (by omega))
 
 /-- **A transfer of the Token program, signed by a signer of the instruction.** It is one call. `M` is what is to be said
     of the memory with which the call is made. -/
@@ -148,8 +150,9 @@ theorem token_runs {token source mint dest authority amount : UInt64} {s : SvmSt
     (a : Account source ∧ Account mint ∧ Account dest ∧ Account authority) (holds : ∀ u, Uses 376 s u → M u.mem) :
     Runs [fun m inv => Asks ⟨token, source, mint, dest, authority, amount⟩ m inv ∧ M m]
       (fun t => Ran 376 s t ∧ (t.cpiHandler = s.cpiHandler → ∀ (key : Pubkey) (A W : UInt64 → Prop), Near s token →
-        readPubkey s (token + 8) ≠ key → KeysKept s A → Leaves s t key A W) ∧
-        (t.cpiHandler = s.cpiHandler → Spares s t [Asks ⟨token, source, mint, dest, authority, amount⟩]))
+        readPubkey s (token + 8) ≠ key → AddressesKept s A → (∀ x, W x → ∀ y ∈ [source, mint, dest, authority], Aside y x) →
+          (∀ x, A x → Account x → ∀ y ∈ [source, mint, dest, authority], Aside y x) → Leaves s t key A W) ∧
+        (t.cpiHandler = s.cpiHandler → Spares s [source, mint, dest, authority] t [Asks ⟨token, source, mint, dest, authority, amount⟩]))
       (tokenTransferChecked token source mint dest authority amount 6) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold tokenTransferChecked
@@ -253,13 +256,14 @@ theorem token_runs {token source mint dest authority amount : UInt64} {s : SvmSt
   obtain ⟨z', rfl⟩ := require_ok.mp z0
   obtain ⟨-, spc⟩ := call_recorded call (eq_of_beq z')
   refine ⟨⟨fun x k l => (far _ _ x call (by omega) l).trans (use.mem x k), by rw [spc]; exact use.low, by rw [spc]; exact use.room⟩,
-    fun handler key A W near other keys => ?_, fun handler => ?_⟩
+    fun handler key A W near other keys wide named => ?_, fun handler => ?_⟩
   · obtain rfl : rc = 0 := eq_of_beq z'
-    exact call_leaves use top call handler ask.1 near other keys
-  · intro x ax alone a p q
+    exact call_leaves use top call handler ask.1 near other keys (fun x w => listed.mono (wide x w))
+      (fun x m ax => listed.mono (named x m ax))
+  · intro x ax alone apart a p q
     have hu : u.cpiHandler = s.cpiHandler := (call_handler call).symm.trans handler
     have far := ax.1
-    exact (call_same call (by rw [hu]; exact alone _ List.mem_cons_self _ _ ask a p q)).trans (use.mem a (by omega))
+    exact (call_same call (by rw [hu]; exact alone _ List.mem_cons_self _ _ ask (passed_run call listed apart) a p q)).trans (use.mem a (by omega))
 
 /-! ### The block in which a request is put together -/
 
@@ -447,10 +451,11 @@ theorem request_created {ask : UInt64} {t : SvmState} {key : Pubkey} {A W : UInt
     (fu : t.readU64 (ask + Ask.user) = user) (fs : t.readU64 (ask + Ask.system) = system) (fr : t.readU64 (ask + Ask.request) = request)
     (fp : t.readU64 (ask + Ask.program) = program) (ff : t.readU64 (ask + Ask.fund) = fund)
     (au : Account user) (ay : Account system) (ar : Account request) (own : Account (program - 8))
-    (other : readPubkey t (system + 8) ≠ key) (keys : KeysKept t A) (asys : A system) (aown : A (program - 8)) :
+    (other : readPubkey t (system + 8) ≠ key) (keys : AddressesKept t A) (asys : A system) (aown : A (program - 8))
+    (wide : ∀ x, W x → Aside user x ∧ Aside request x) (named : ∀ x, A x → Account x → Aside user x ∧ Aside request x) :
     Runs (creation system user request (t.readU64 (request + 72)) fund requestSize (readPubkey t program))
       (fun v => Ran 712 t v ∧ Leaves t v key A W ∧
-        Spares t v (creation system user request (t.readU64 (request + 72)) fund requestSize (readPubkey t program)))
+        Spares t [user, request] v (creation system user request (t.readU64 (request + 72)) fund requestSize (readPubkey t program)))
       (createRequest ask) t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have o1 := own.1; have o2 := own.2
@@ -516,17 +521,17 @@ theorem request_created {ask : UInt64} {t : SvmState} {key : Pubkey} {A W : UInt
   have id : readPubkey v program = readPubkey t program := use.key (by omega) (by omega)
   have sk : readPubkey v (system + 8) ≠ key := by rw [use.key (p := system + 8) (by omega) (by omega)]; exact other
   have made := create_runs (payer := user) (system := system) (target := request) (program := program) (fund := fund) (size := requestSize)
-    (seeds := x15) (s := v) (W := W) (by omega) (by omega) ay au ar own sk (keys.of hv) asys aown
+    (seeds := x15) (s := v) (W := W) (by omega) (by omega) ay au ar own sk (keys.of hv) asys aown wide named
   rw [held, id] at made
   refine ⟨made.1, fun a z run => ?_⟩
   obtain ⟨r, l, k⟩ := made.2 a z run
   have all := use.ran.trans r
-  have spared : Spares t z (creation system user request (t.readU64 (request + 72)) fund requestSize (readPubkey t program)) := by
-    intro x ax alone y p q
+  have spared : Spares t [user, request] z (creation system user request (t.readU64 (request + 72)) fund requestSize (readPubkey t program)) := by
+    intro x ax alone apart y p q
     have far := ax.1
     have alone' : LeftAlone v (creation system user request (t.readU64 (request + 72)) fund requestSize (readPubkey t program)) x :=
-      fun c m i inv h b h1 h2 => by rw [hv]; exact alone c m i inv h b h1 h2
-    exact (k x ax alone' y p q).trans (use.mem y (by omega))
+      fun c m i inv h b h1 h2 h3 => by rw [hv]; exact alone c m i inv h b h1 h2 h3
+    exact (k x ax alone' apart y p q).trans (use.mem y (by omega))
   exact ⟨⟨all.mem, all.low, by have := all.room; omega⟩, (Leaves.stack use hv (by omega)).trans l, spared⟩
 
 /-- The fields that the record of a request holds after `writeRequest`, at `r`, the data of the request account. -/
@@ -1184,9 +1189,9 @@ def Deposited (s t : SvmState) (program data : UInt64) (a : UInt64 → UInt64) :
 
 /-- The second half of RequestDeposit: the counter, the two orders and the record. -/
 theorem deposit_rest {arr data program ask b : UInt64} {s t20 : SvmState} (i : Input s arr 11) (room : 4096 ≤ s.stackSp.toNat)
-    (nd : Near s data) (dd : DataKept s data (s.readU64 (arr + 8 * 1))) (dp : DataKept s (program - 1) (s.readU64 (arr + 8 * 1)))
+    (nd : Near s data) (dd : DataKept s data arr 11) (dp : DataKept s (program - 1) arr 11)
     (sh : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
-    (keys : KeysKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
+    (keys : AddressesKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
       x = s.readU64 (arr + 8 * 6) ∨ x = s.readU64 (arr + 8 * 9) ∨ x = s.readU64 (arr + 8 * 10)))
     (ids : DistinctIds (readPubkey s program)) (sys : readPubkey s program ≠ ⟨0, 0, 0, 0⟩)
     (checks : DepositChecks s program data (fun i => s.readU64 (arr + 8 * i)))
@@ -1263,7 +1268,7 @@ theorem deposit_rest {arr data program ask b : UInt64} {s t20 : SvmState} (i : I
         (a 1 + 88 + Pool.pendingDepositQuote).toNat + 8 ≤ (data + 21).toNat := by
       have : extent = 10328 := rfl
       rw [e, pending]
-      have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart
+      have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart 1 (by decide)
       generalize (data - 7).toNat = d7 at dn d8 y
       omega
     exact e23.trans ((xT.r64 (by omega) (by omega)).trans (u20.word nd (by decide)))
@@ -1277,7 +1282,7 @@ theorem deposit_rest {arr data program ask b : UInt64} {s t20 : SvmState} (i : I
     have h : (program - 8 + 8).toNat = (program - 8).toNat + 8 := plus (by simp; omega)
     rwa [UInt64.sub_add_cancel] at h
   have preg : ACC_MEM_LO.toNat ≤ (program - 8).toNat ∧ (program - 8).toNat < 2 ^ 62 := e78 ▸ dp.region
-  have papart : (program - 8).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (program - 8).toNat := e78 ▸ dp.apart
+  have papart : (program - 8).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (program - 8).toNat := e78 ▸ dp.apart 1 (by decide)
   have progT : readPubkey T program = readPubkey s program := by
     have far : program.toNat + 32 ≤ (a 1 + 88 + Pool.pendingDepositQuote).toNat ∨
         (a 1 + 88 + Pool.pendingDepositQuote).toNat + 8 ≤ program.toNat := by
@@ -1316,7 +1321,20 @@ theorem deposit_rest {arr data program ask b : UInt64} {s t20 : SvmState} (i : I
     change readPubkey s (s.readU64 (arr + 8 * 10) + 8) ≠ _
     rw [csys]; exact fun h => sys h.symm
   let A : UInt64 → Prop := fun x => (x = a 0 ∨ x = a 1 ∨ x = a 5 ∨ x = a 6 ∨ x = a 9 ∨ x = a 10) ∨ x = program - 8
-  have kA : KeysKept s A := fun m inv x hx => by
+  have clearA (x : UInt64) (hx : A x) : Clear s arr 11 x := by
+    rcases hx with (rfl | rfl | rfl | rfl | rfl | rfl) | rfl
+    · exact i.clear 0 (by decide)
+    · exact i.clear 1 (by decide)
+    · exact i.clear 5 (by decide)
+    · exact i.clear 6 (by decide)
+    · exact i.clear 9 (by decide)
+    · exact i.clear 10 (by decide)
+    · exact e78 ▸ dp.clear
+  have two {x : UInt64} (c : Clear s arr 11 x) : Aside (a 0) x ∧ Aside (a 4) x := ⟨c 0 (by decide), c 4 (by decide)⟩
+  have four {x : UInt64} (c : Clear s arr 11 x) : ∀ y ∈ [a 5, a 8, a 3, a 0], Aside y x := by
+    simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+    exact ⟨c 5 (by decide), c 8 (by decide), c 3 (by decide), c 0 (by decide)⟩
+  have kA : AddressesKept s A := fun m inv x hx => by
     rcases hx with h | h
     · exact keys m inv x h
     · exact dp.kept m inv x (h.trans e78.symm)
@@ -1326,7 +1344,7 @@ theorem deposit_rest {arr data program ask b : UInt64} {s t20 : SvmState} (i : I
     (word Ask.user (a 0) (by member)) (word Ask.system (a 10) (by member)) (word Ask.request (a 4) (by member))
     (word Ask.program program (by member)) (word Ask.fund (s.readU64 (data + 21)) (by member))
     (in' 0 (by decide)) (in' 10 (by decide)) (in' 4 (by decide)) preg other (kA.of hdT)
-    (Or.inl (by simp)) (Or.inr rfl)
+    (Or.inl (by simp)) (Or.inr rfl) (fun x h => two (h ▸ i.clear 1 (by decide))) (fun x m _ => two (clearA x m))
   rw [held, progT] at made
   refine Runs.part made.1 fun x c1 e1 => ?_
   obtain ⟨r1, l1, -⟩ := made.2 x c1 e1
@@ -1348,7 +1366,7 @@ theorem deposit_rest {arr data program ask b : UInt64} {s t20 : SvmState} (i : I
       rw [l1.named (a 9) (Or.inl (by simp)) (in' 9 (by decide)), header 9 (by decide)]
       change readPubkey s (s.readU64 (arr + 8 * 9) + 8) ≠ _
       rw [show readPubkey s (s.readU64 (arr + 8 * 9) + 8) = tokenProgram from checks.token]
-      exact fun h => ids.2 h.symm) (kA.of hdc)
+      exact fun h => ids.2 h.symm) (kA.of hdc) (fun x h => four (h ▸ i.clear 1 (by decide))) (fun x m _ => four (clearA x m))
   have word2 (off v : UInt64) (l : off.toNat ≤ 144) (e : T.readU64 (ask + off) = v) : c2.readU64 (ask + off) = v := by
     have eo : (ask + off).toNat = ask.toNat + off.toNat := plus (by omega)
     have := r1.low
@@ -1405,9 +1423,9 @@ theorem deposit_rest {arr data program ask b : UInt64} {s t20 : SvmState} (i : I
     the Token program: the named amount from the account at position 5 to the pool's deposit escrow, on the signature
     of the account at position 0. The record that it leaves holds what the signed instruction and these accounts name. -/
 theorem request_deposit {arr data program : UInt64} {s : SvmState} (i : Input s arr 11) (room : 4096 ≤ s.stackSp.toNat)
-    (nd : Near s data) (dd : DataKept s data (s.readU64 (arr + 8 * 1))) (dp : DataKept s (program - 1) (s.readU64 (arr + 8 * 1)))
+    (nd : Near s data) (dd : DataKept s data arr 11) (dp : DataKept s (program - 1) arr 11)
     (sh : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
-    (keys : KeysKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
+    (keys : AddressesKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
       x = s.readU64 (arr + 8 * 6) ∨ x = s.readU64 (arr + 8 * 9) ∨ x = s.readU64 (arr + 8 * 10)))
     (ids : DistinctIds (readPubkey s program)) (sys : readPubkey s program ≠ ⟨0, 0, 0, 0⟩) :
     let a := fun i : UInt64 => s.readU64 (arr + 8 * i)

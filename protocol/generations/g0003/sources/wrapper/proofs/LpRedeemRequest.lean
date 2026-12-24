@@ -170,9 +170,9 @@ def Requested (s t : SvmState) (program data : UInt64) (a : UInt64 → UInt64) (
 
 /-- The second half of RequestRedeem without a lot: the counter, the two orders and the record. -/
 theorem redeem_rest {arr data program ask b fl : UInt64} {s t20 : SvmState} (i : Input s arr 10) (room : 4096 ≤ s.stackSp.toNat)
-    (nd : Near s data) (dd : DataKept s data (s.readU64 (arr + 8 * 1))) (dp : DataKept s (program - 1) (s.readU64 (arr + 8 * 1)))
+    (nd : Near s data) (dd : DataKept s data arr 10) (dp : DataKept s (program - 1) arr 10)
     (sh : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
-    (keys : KeysKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
+    (keys : AddressesKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
       x = s.readU64 (arr + 8 * 6) ∨ x = s.readU64 (arr + 8 * 8) ∨ x = s.readU64 (arr + 8 * 9)))
     (ids : DistinctIds (readPubkey s program)) (sys : readPubkey s program ≠ ⟨0, 0, 0, 0⟩)
     (checks : RedeemChecks s program data (fun i => s.readU64 (arr + 8 * i)))
@@ -246,7 +246,7 @@ theorem redeem_rest {arr data program ask b fl : UInt64} {s t20 : SvmState} (i :
         (a 1 + 88 + Pool.pendingRedeemShares).toNat + 8 ≤ (data + o).toNat := by
       have : extent = 10328 := rfl
       rw [e, pending]
-      have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart
+      have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart 1 (by decide)
       generalize (data - 7).toNat = d7 at dn d8 y
       omega
     exact (xT.r64 (by omega) (by omega)).trans (u20.word nd (by omega))
@@ -286,7 +286,7 @@ theorem redeem_rest {arr data program ask b fl : UInt64} {s t20 : SvmState} (i :
     have h : (program - 8 + 8).toNat = (program - 8).toNat + 8 := plus (by simp; omega)
     rwa [UInt64.sub_add_cancel] at h
   have preg : ACC_MEM_LO.toNat ≤ (program - 8).toNat ∧ (program - 8).toNat < 2 ^ 62 := e78 ▸ dp.region
-  have papart : (program - 8).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (program - 8).toNat := e78 ▸ dp.apart
+  have papart : (program - 8).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (program - 8).toNat := e78 ▸ dp.apart 1 (by decide)
   have progT : readPubkey T program = readPubkey s program := by
     have far : program.toNat + 32 ≤ (a 1 + 88 + Pool.pendingRedeemShares).toNat ∨
         (a 1 + 88 + Pool.pendingRedeemShares).toNat + 8 ≤ program.toNat := by
@@ -332,7 +332,21 @@ theorem redeem_rest {arr data program ask b fl : UInt64} {s t20 : SvmState} (i :
     change readPubkey s (s.readU64 (arr + 8 * 9) + 8) ≠ _
     rw [csys]; exact fun h => sys h.symm
   let A : UInt64 → Prop := fun x => (x = a 0 ∨ x = a 1 ∨ x = a 5 ∨ x = a 6 ∨ x = a 8 ∨ x = a 9) ∨ x = program - 8 ∨ x = data - 7
-  have kA : KeysKept s A := fun m inv x hx => by
+  have clearA (x : UInt64) (hx : A x) : Clear s arr 10 x := by
+    rcases hx with (rfl | rfl | rfl | rfl | rfl | rfl) | rfl | rfl
+    · exact i.clear 0 (by decide)
+    · exact i.clear 1 (by decide)
+    · exact i.clear 5 (by decide)
+    · exact i.clear 6 (by decide)
+    · exact i.clear 8 (by decide)
+    · exact i.clear 9 (by decide)
+    · exact e78 ▸ dp.clear
+    · exact dd.clear
+  have two {x : UInt64} (c : Clear s arr 10 x) : Aside (a 0) x ∧ Aside (a 4) x := ⟨c 0 (by decide), c 4 (by decide)⟩
+  have four {x : UInt64} (c : Clear s arr 10 x) : ∀ y ∈ [a 5, a 7, a 3, a 0], Aside y x := by
+    simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+    exact ⟨c 5 (by decide), c 7 (by decide), c 3 (by decide), c 0 (by decide)⟩
+  have kA : AddressesKept s A := fun m inv x hx => by
     rcases hx with h | h | h
     · exact keys m inv x h
     · exact dp.kept m inv x (h.trans e78.symm)
@@ -343,7 +357,7 @@ theorem redeem_rest {arr data program ask b fl : UInt64} {s t20 : SvmState} (i :
     (word Ask.user (a 0) (by member)) (word Ask.system (a 9) (by member)) (word Ask.request (a 4) (by member))
     (word Ask.program program (by member)) (word Ask.fund fd (by member))
     (in' 0 (by decide)) (in' 9 (by decide)) (in' 4 (by decide)) preg other (kA.of hdF)
-    (Or.inl (by simp)) (Or.inr (Or.inl rfl))
+    (Or.inl (by simp)) (Or.inr (Or.inl rfl)) (fun x h => two (h ▸ i.clear 1 (by decide))) (fun x m _ => two (clearA x m))
   rw [heldF, progF, d23] at made
   refine Runs.part made.1 fun x c1 e1 => ?_
   obtain ⟨r1, l1, -⟩ := made.2 x c1 e1
@@ -358,7 +372,7 @@ theorem redeem_rest {arr data program ask b fl : UInt64} {s t20 : SvmState} (i :
       have far : (data - 7).toNat + 40 ≤ (a 1 + 88 + Pool.pendingRedeemShares).toNat ∨
           (a 1 + 88 + Pool.pendingRedeemShares).toNat + 8 ≤ (data - 7).toNat + 8 := by
         have : extent = 10328 := rfl
-        have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart
+        have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart 1 (by decide)
         generalize (data - 7).toNat = d7 at y d8 ⊢
         omega
       have far2 : (data - 7 + 8).toNat + 32 ≤ ask.toNat + 112 ∨ ask.toNat + 120 ≤ (data - 7 + 8).toNat := by
@@ -386,7 +400,7 @@ theorem redeem_rest {arr data program ask b fl : UInt64} {s t20 : SvmState} (i :
       rw [l1.named (a 8) (Or.inl (by simp)) (in' 8 (by decide)), headerF 8 (by decide)]
       change readPubkey s (s.readU64 (arr + 8 * 8) + 8) ≠ _
       rw [show readPubkey s (s.readU64 (arr + 8 * 8) + 8) = tokenProgram from checks.token]
-      exact fun h => ids.2 h.symm) (kA.of hdc)
+      exact fun h => ids.2 h.symm) (kA.of hdc) (fun x h => four (h ▸ i.clear 1 (by decide))) (fun x m _ => four (clearA x m))
   have word2 (off v : UInt64) (l : off.toNat ≤ 144) (e : F.readU64 (ask + off) = v) : c2.readU64 (ask + off) = v := by
     have eo : (ask + off).toNat = ask.toNat + off.toNat := plus (by omega)
     have := r1.low
@@ -666,9 +680,9 @@ theorem redeem_front {arr data program : UInt64} {s : SvmState} {n : Nat} {l : L
     5 to the pool's share escrow, on the signature of the account at position 0. The record that it leaves holds what the
     signed instruction and these accounts name. -/
 theorem request_redeem_unlocked {arr data program : UInt64} {s : SvmState} (i : Input s arr 10) (room : 4096 ≤ s.stackSp.toNat)
-    (nd : Near s data) (dd : DataKept s data (s.readU64 (arr + 8 * 1))) (dp : DataKept s (program - 1) (s.readU64 (arr + 8 * 1)))
+    (nd : Near s data) (dd : DataKept s data arr 10) (dp : DataKept s (program - 1) arr 10)
     (sh : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
-    (keys : KeysKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
+    (keys : AddressesKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
       x = s.readU64 (arr + 8 * 6) ∨ x = s.readU64 (arr + 8 * 8) ∨ x = s.readU64 (arr + 8 * 9)))
     (ids : DistinctIds (readPubkey s program)) (sys : readPubkey s program ≠ ⟨0, 0, 0, 0⟩)
     (noLock : (s.readU8 (data + 17)).toUInt64 &&& flagNoLock ≠ 0) :

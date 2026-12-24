@@ -199,6 +199,11 @@ theorem collect_drawn {arr program : UInt64} {s : SvmState} (i : Input s arr 8) 
     split at h
     · exact transfer_keeps h (by rw [sp]; omega) (by rw [sp]; omega) (by rw [sp]; omega) (in' 4 (by decide)) (by rw [m1]; exact in' 6 (by decide))
         (in' 5 (by decide)) pa (sh.of h_6) pa mine (in' 7 (by decide)) token
+        (by
+          rw [m1]
+          simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+          have c := i.clear 1 (by decide)
+          exact ⟨c 4 (by decide), c 6 (by decide), c 5 (by decide), c 1 (by decide)⟩)
     · obtain ⟨-, rfl⟩ := pure_ok.mp h
       exact Kept.refl _ _
   -- the lot is another account than the pool

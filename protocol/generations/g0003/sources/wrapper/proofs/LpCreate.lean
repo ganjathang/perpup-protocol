@@ -32,23 +32,39 @@ def assignOrder (system target : UInt64) (owner : Pubkey) : Calls :=
 
 /-! ### An account that a call is not handed -/
 
-/-- ASSUMED RUNTIME RULE. None of the calls `l` changes a byte of the account at `x`, header and data. The runtime lets
-    a called program change only the accounts that the call hands to it, so this holds for an account that none of these
-    calls names. It is a hypothesis of the theorems that use it, never an axiom. -/
+/-- ASSUMED RUNTIME RULE, proved below for the runtime's built-in programs (`leftAlone_builtin`). No passed call of `l`
+    whose account infos all stand for accounts apart from the one at `x` changes a byte of that account, header and data.
+    It is a hypothesis of the theorems that use it, never an axiom. -/
 def LeftAlone (s : SvmState) (l : List Calls) (x : UInt64) : Prop :=
-  ∀ c ∈ l, ∀ (m : UInt64 → UInt8) (inv : CpiInvocation), c m inv →
+  ∀ c ∈ l, ∀ (m : UInt64 → UInt8) (inv : CpiInvocation), c m inv → Passed m inv (fun y => y ≠ x ∧ Aside y x) →
     ∀ a : UInt64, x.toNat ≤ a.toNat → a.toNat < x.toNat + 4192 → (s.cpiHandler m inv).2 a = m a
 
-/-- After steps with the calls `l`, every account that those calls leave alone has the bytes it had. -/
-def Spares (s t : SvmState) (l : List Calls) : Prop :=
-  ∀ x, Account x → LeftAlone s l x → ∀ a : UInt64, x.toNat ≤ a.toNat → a.toNat < x.toNat + 4192 → t.mem a = s.mem a
+/-- **The built-in programs obey `LeftAlone`,** for every list of calls and every account. -/
+theorem leftAlone_builtin {s : SvmState} (h : s.cpiHandler = defaultCpiHandler) (l : List Calls) {x : UInt64} (ax : Account x) :
+    LeftAlone s l x := by
+  intro c _ m inv _ passed a low high
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have x1 := ax.1
+  rw [h]
+  refine passed.builtin (by omega) fun y _ y2 p i _ _ _ => ?_
+  have apart := p.2.resolve_left p.1
+  exact ⟨by omega, fun _ => by omega⟩
 
-theorem Spares.trans {s t u : SvmState} {k l : List Calls} (a : Spares s t k) (h : t.cpiHandler = s.cpiHandler) (b : Spares t u l) :
-    Spares s u (k ++ l) := by
-  intro x ax alone y lo hi
-  have second : LeftAlone t l x := fun c m i inv c' z p q => by
-    rw [h]; exact alone c (List.mem_append_right _ m) i inv c' z p q
-  exact (b x ax second y lo hi).trans (a x ax (fun c m => alone c (List.mem_append_left _ m)) y lo hi)
+/-- After steps with the calls `l`, which hand over the accounts `H`, every account apart from those that the calls leave
+    alone has the bytes it had. -/
+def Spares (s : SvmState) (H : List UInt64) (t : SvmState) (l : List Calls) : Prop :=
+  ∀ x, Account x → LeftAlone s l x → (∀ y ∈ H, y ≠ x ∧ Aside y x) →
+    ∀ a : UInt64, x.toNat ≤ a.toNat → a.toNat < x.toNat + 4192 → t.mem a = s.mem a
+
+theorem Spares.mono {s t : SvmState} {H K : List UInt64} {l : List Calls} (a : Spares s H t l) (h : ∀ y ∈ H, y ∈ K) : Spares s K t l :=
+  fun x ax alone apart => a x ax alone fun y m => apart y (h y m)
+
+theorem Spares.trans {s t u : SvmState} {H : List UInt64} {k l : List Calls} (a : Spares s H t k) (h : t.cpiHandler = s.cpiHandler)
+    (b : Spares t H u l) : Spares s H u (k ++ l) := by
+  intro x ax alone apart y lo hi
+  have second : LeftAlone t l x := fun c m i inv c' q z p r => by
+    rw [h]; exact alone c (List.mem_append_right _ m) i inv c' q z p r
+  exact (b x ax second apart y lo hi).trans (a x ax (fun c m => alone c (List.mem_append_left _ m)) apart y lo hi)
 
 /-- **One order to the system program.** It goes out as it stands in the block, once. The accounts of another program and
     the keys of the named accounts are as before. -/
@@ -56,9 +72,10 @@ theorem system_sent {s u : SvmState} {b i d n len seeds q system : UInt64} {size
     {key : Pubkey} {A W : UInt64 → Prop} (us : Uses size s u) (e : b.toNat + size = s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
     (rows : Rows u (b + 40) (b + i) l) (hd : Head u b (system + 8) (b + 40) n (b + d) len) (hn : n.toNat = l.length) (dat : data u.mem (b + d))
     (room : i.toNat + 56 * l.length ≤ size) (high : ∀ a ∈ l, Account a.1) (sys : Account system)
-    (other : readPubkey s (system + 8) ≠ key) (keys : KeysKept s A) :
+    (other : readPubkey s (system + 8) ≠ key) (keys : AddressesKept s A)
+    (wide : ∀ x, W x → ∀ a ∈ l, Aside a.1 x) (named : ∀ x, A x → Account x → ∀ a ∈ l, Aside a.1 x) :
     Runs [SystemOrder system l len data] (fun t => Ran size s t ∧ (t.cpiHandler = s.cpiHandler → Leaves s t key A W) ∧
-        (t.cpiHandler = s.cpiHandler → Spares s t [SystemOrder system l len data]))
+        (t.cpiHandler = s.cpiHandler → Spares s (l.map Prod.fst) t [SystemOrder system l len data]))
       (sysInvokeSignedC b (b + i) n seeds q >>= fun rc => SolanaM.require (rc == 0) rc) u := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   obtain ⟨h1, h2, h3, h4, h5⟩ := hd
@@ -71,11 +88,16 @@ theorem system_sent {s u : SvmState} {b i d n len seeds q system : UInt64} {size
   obtain ⟨rc, t', call, z0⟩ := bind_ok.mp run
   obtain ⟨z, rfl⟩ := require_ok.mp z0
   obtain ⟨-, sp⟩ := call_recorded call (eq_of_beq z)
-  have spared (handler : t.cpiHandler = s.cpiHandler) : Spares s t [SystemOrder system l len data] := by
-    intro x ax alone a p q'
+  have listed : Listing (fun y => y ∈ l.map Prod.fst) (callOf u b (b + i) n seeds q) :=
+    rows_listing rows hn (by omega) high
+  have each (P : UInt64 → Prop) (h : ∀ a ∈ l, P a.1) (y : UInt64) (m : y ∈ l.map Prod.fst) : P y := by
+    obtain ⟨a, ma, rfl⟩ := List.mem_map.mp m
+    exact h a ma
+  have spared (handler : t.cpiHandler = s.cpiHandler) : Spares s (l.map Prod.fst) t [SystemOrder system l len data] := by
+    intro x ax alone apart a p q'
     have hu : u.cpiHandler = s.cpiHandler := (call_handler call).symm.trans handler
     have far := ax.1
-    exact (call_same call (by rw [hu]; exact alone _ List.mem_cons_self _ _ asked a p q')).trans (us.mem a (by omega))
+    exact (call_same call (by rw [hu]; exact alone _ List.mem_cons_self _ _ asked (passed_run call listed apart) a p q')).trans (us.mem a (by omega))
   refine ⟨⟨fun x k lx => (call_keeps call lx fun info m => ?_).trans (us.mem x k), by rw [sp]; exact us.low, by rw [sp]; exact us.room⟩, fun handler => ?_, spared⟩
   · change info ∈ decodeCpiInfos u.mem (b + i) n.toNat at m
     rw [hn] at m
@@ -88,17 +110,18 @@ theorem system_sent {s u : SvmState} {b i d n len seeds q system : UInt64} {size
   have hu : u.cpiHandler = s.cpiHandler := (call_handler call).symm.trans handler
   have s1 := sys.1; have s2 := sys.2
   have e8 : (system + 8).toNat = system.toNat + 8 := plus (by simp; omega)
-  refine ⟨handler, fun x ax _ sh own => ?_, fun x m ax => ?_⟩
+  refine ⟨handler, fun x ax w sh own => ?_, fun x m ax => ?_⟩
   · have x1 := ax.1; have x2 := ax.2
     have e40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
     have before : Kept x s u := ⟨fun a ha => us.mem a (by have := ha.1; omega), hu⟩
-    refine before.trans (call_shields call (sh.of hu) ?_ ?_)
+    refine before.trans (call_shields call (sh.of hu) ?_ ?_ (listed.mono (each _ (wide x w))))
     · exact (us.key (by omega) (by omega)).trans own
     · rw [show (callOf u b (b + i) n seeds q).progKeyPtr = system + 8 from h1, us.key (p := system + 8) (by omega) (by omega)]
       exact other
   · have x1 := ax.1; have x2 := ax.2
     have e : (x + 8).toNat = x.toNat + 8 := plus (by simp; omega)
-    exact key_same (by omega) fun a la r => (call_same call ((keys.of hu) _ _ x m a (by omega) (by omega))).trans (us.mem a (by omega))
+    exact key_same (by omega) fun a la r => (call_same call ((keys.of hu) _ _ x m (by omega) (by omega)
+      (passed_run call listed (each _ (named x m ax))) a (by omega) (by omega))).trans (us.mem a (by omega))
 
 instance (d s : UInt64) : Silent (pubkeyCopy d s) := by silent [pubkeyCopy]
 
@@ -152,9 +175,10 @@ theorem twelve {s : SvmState} {p p4 v : UInt64} {op : UInt32} (e : p4.toNat = p.
 
 theorem transfer_run {system payer target amount : UInt64} {s : SvmState} {key : Pubkey} {A W : UInt64 → Prop} (room : 200 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (sys : Account system) (a1 : Account payer) (a2 : Account target)
-    (other : readPubkey s (system + 8) ≠ key) (keys : KeysKept s A) :
+    (other : readPubkey s (system + 8) ≠ key) (keys : AddressesKept s A)
+    (wide : ∀ x, W x → Aside payer x ∧ Aside target x) (named : ∀ x, A x → Account x → Aside payer x ∧ Aside target x) :
     Runs [fundOrder system payer target amount] (fun t => Ran 200 s t ∧ (t.cpiHandler = s.cpiHandler → Leaves s t key A W) ∧
-        (t.cpiHandler = s.cpiHandler → Spares s t [fundOrder system payer target amount]))
+        (t.cpiHandler = s.cpiHandler → Spares s [payer, target] t [fundOrder system payer target amount]))
       (systemTransfer system payer target amount) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold systemTransfer
@@ -212,6 +236,8 @@ theorem transfer_run {system payer target amount : UInt64} {s : SvmState} {key :
       (fun x h => by have := ad 40 (by decide); have : (40 : UInt64).toNat = 40 := rfl; simp; omega)
       (fun x h => by have := ad 72 (by decide); have : (72 : UInt64).toNat = 72 := rfl; simp; omega))
     head rfl dat (by simp) (by simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]; exact ⟨a1, a2⟩) sys other keys
+    (fun x w => by simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]; exact wide x w)
+    (fun x m ax => by simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]; exact named x m ax)
 
 /-- The one account of an allocation or an assignment, noted. -/
 theorem one_seat {b target : UInt64} {o p : Unit} {s v w : SvmState} {m : Nat} (h1 : writeMeta (b + 40) target 1 1 s = .ok o v)
@@ -228,9 +254,10 @@ theorem one_seat {b target : UInt64} {o p : Unit} {s v w : SvmState} {m : Nat} (
 
 theorem allocate_run {system target size seeds : UInt64} {s : SvmState} {key : Pubkey} {A W : UInt64 → Prop} (room : 128 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (sys : Account system) (a1 : Account target)
-    (other : readPubkey s (system + 8) ≠ key) (keys : KeysKept s A) :
+    (other : readPubkey s (system + 8) ≠ key) (keys : AddressesKept s A)
+    (wide : ∀ x, W x → Aside target x) (named : ∀ x, A x → Account x → Aside target x) :
     Runs [allocateOrder system target size] (fun t => Ran 128 s t ∧ (t.cpiHandler = s.cpiHandler → Leaves s t key A W) ∧
-        (t.cpiHandler = s.cpiHandler → Spares s t [allocateOrder system target size]))
+        (t.cpiHandler = s.cpiHandler → Spares s [target] t [allocateOrder system target size]))
       (allocateSigned system target size seeds) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold allocateSigned
@@ -266,12 +293,15 @@ theorem allocate_run {system target size seeds : UInt64} {s : SvmState} {key : P
   exact system_sent (b := b) (i := 56) (d := 112) use e top
     (rows_keep after _ f1.rows (by simp; omega) (by simp; omega) (fun x h => by simp; omega) (fun x h => by simp; omega))
     head rfl dat (by simp) (by simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq]; exact a1) sys other keys
+    (fun x w => by simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]; exact wide x w)
+    (fun x m ax => by simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]; exact named x m ax)
 
 theorem assign_run {system target owner seeds : UInt64} {s : SvmState} {key : Pubkey} {A W : UInt64 → Prop} (room : 152 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (sys : Account system) (a1 : Account target) (own : Account (owner - 8))
-    (other : readPubkey s (system + 8) ≠ key) (keys : KeysKept s A) :
+    (other : readPubkey s (system + 8) ≠ key) (keys : AddressesKept s A)
+    (wide : ∀ x, W x → Aside target x) (named : ∀ x, A x → Account x → Aside target x) :
     Runs [assignOrder system target (readPubkey s owner)] (fun t => Ran 152 s t ∧ (t.cpiHandler = s.cpiHandler → Leaves s t key A W) ∧
-        (t.cpiHandler = s.cpiHandler → Spares s t [assignOrder system target (readPubkey s owner)]))
+        (t.cpiHandler = s.cpiHandler → Spares s [target] t [assignOrder system target (readPubkey s owner)]))
       (assignSigned system target owner seeds) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have o1 := own.1; have o2 := own.2
@@ -339,6 +369,8 @@ theorem assign_run {system target owner seeds : UInt64} {s : SvmState} {key : Pu
   exact system_sent (b := b) (i := 56) (d := 112) use e top
     (rows_keep after _ f1.rows (by simp; omega) (by simp; omega) (fun x h => by simp; omega) (fun x h => by simp; omega))
     head rfl dat (by simp) (by simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq]; exact a1) sys other keys
+    (fun x w => by simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]; exact wide x w)
+    (fun x m ax => by simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]; exact named x m ax)
 
 /-! ### A record account -/
 
@@ -354,14 +386,15 @@ def creation (system payer target held fund size : UInt64) (owner : Pubkey) : Li
     assignment to the program whose id stands at `program`, and no other call. -/
 theorem create_runs {payer system target program fund size seeds : UInt64} {s : SvmState} {key : Pubkey} {A W : UInt64 → Prop}
     (room : 480 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (sys : Account system) (a1 : Account payer) (a2 : Account target)
-    (own : Account (program - 8)) (other : readPubkey s (system + 8) ≠ key) (keys : KeysKept s A) (asys : A system) (aown : A (program - 8)) :
+    (own : Account (program - 8)) (other : readPubkey s (system + 8) ≠ key) (keys : AddressesKept s A) (asys : A system) (aown : A (program - 8))
+    (wide : ∀ x, W x → Aside payer x ∧ Aside target x) (named : ∀ x, A x → Account x → Aside payer x ∧ Aside target x) :
     Runs (creation system payer target (s.readU64 (target + 72)) fund size (readPubkey s program))
       (fun t => Ran 480 s t ∧ Leaves s t key A W ∧
-        Spares s t (creation system payer target (s.readU64 (target + 72)) fund size (readPubkey s program)))
+        Spares s [payer, target] t (creation system payer target (s.readU64 (target + 72)) fund size (readPubkey s program)))
       (createRecord payer system target program fund size seeds) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have funded : Runs (funding system payer target (s.readU64 (target + 72)) fund)
-      (fun t => Ran 200 s t ∧ Leaves s t key A W ∧ Spares s t (funding system payer target (s.readU64 (target + 72)) fund))
+      (fun t => Ran 200 s t ∧ Leaves s t key A W ∧ Spares s [payer, target] t (funding system payer target (s.readU64 (target + 72)) fund))
       (fundAddress payer target system fund) s := by
     unfold fundAddress
     refine .next fun held s0 h => ?_
@@ -371,13 +404,13 @@ theorem create_runs {payer system target program fund size seeds : UInt64} {s : 
     unfold funding
     by_cases c : s.readU64 (target + 72) < fund
     · rw [ite_eq_left c, ite_eq_left c]
-      have k := transfer_run (amount := fund - s.readU64 (target + 72)) (W := W) (by omega) top sys a1 a2 other keys
+      have k := transfer_run (amount := fund - s.readU64 (target + 72)) (W := W) (by omega) top sys a1 a2 other keys wide named
       exact ⟨k.1, fun a t r => ⟨(k.2 a t r).1, (k.2 a t r).2.1 (k.1.handler r), (k.2 a t r).2.2 (k.1.handler r)⟩⟩
     · rw [ite_eq_right c, ite_eq_right c]
       exact .done fun _ t e => by
         obtain ⟨-, rfl⟩ := pure_ok.mp e
         exact ⟨⟨fun _ _ _ => rfl, Nat.le_refl _, Nat.le_add_right _ _⟩, ⟨rfl, fun x _ _ _ _ => ⟨fun _ _ => rfl, rfl⟩, fun _ _ _ => rfl⟩,
-          fun _ _ _ _ _ _ => rfl⟩
+          fun _ _ _ _ _ _ _ => rfl⟩
   have sysKey {t : SvmState} (l : Leaves s t key A W) : readPubkey t (system + 8) ≠ key := by
     rw [l.named system asys sys]; exact other
   unfold createRecord creation
@@ -385,11 +418,13 @@ theorem create_runs {payer system target program fund size seeds : UInt64} {s : 
   · obtain ⟨r1, l1, -⟩ := funded.2 x t e
     have q1 := r1.room; have q2 := r1.low
     have first := allocate_run (size := size) (seeds := seeds) (W := W) (s := t) (by omega) (by omega) sys a2 (sysKey l1) (keys.of l1.handler)
+      (fun x w => (wide x w).2) (fun x m ax => (named x m ax).2)
     refine first.1.append (l := [assignOrder system target (readPubkey s program)]) fun y u e' => ?_
     obtain ⟨r2, l2', -⟩ := first.2 y u e'
     have l2 := l1.trans (l2' (first.1.handler e'))
     have q3 := r2.room; have q4 := r2.low
     have second := assign_run (owner := program) (seeds := seeds) (W := W) (s := u) (by omega) (by omega) sys a2 own (sysKey l2) (keys.of l2.handler)
+      (fun x w => (wide x w).2) (fun x m ax => (named x m ax).2)
     have id : readPubkey u program = readPubkey s program := by
       have h := l2.named (program - 8) aown own
       rwa [UInt64.sub_add_cancel] at h
@@ -401,13 +436,16 @@ theorem create_runs {payer system target program fund size seeds : UInt64} {s : 
     obtain ⟨r1, l1, k1⟩ := funded.2 x t e1
     have q1 := r1.room; have q2 := r1.low
     have first := allocate_run (size := size) (seeds := seeds) (W := W) (s := t) (by omega) (by omega) sys a2 (sysKey l1) (keys.of l1.handler)
+      (fun x w => (wide x w).2) (fun x m ax => (named x m ax).2)
     obtain ⟨r2, l2', k2'⟩ := first.2 y u e2
     have l2 := l1.trans (l2' (first.1.handler e2))
     have q3 := r2.room; have q4 := r2.low
     have second := assign_run (owner := program) (seeds := seeds) (W := W) (s := u) (by omega) (by omega) sys a2 own (sysKey l2) (keys.of l2.handler)
+      (fun x w => (wide x w).2) (fun x m ax => (named x m ax).2)
     obtain ⟨r3, l3', k3'⟩ := second.2 a v e3
     have all := (r1.trans r2).trans r3
-    have spared := (k1.trans l1.handler (k2' (first.1.handler e2))).trans l2.handler (k3' (second.1.handler e3))
+    have one : ∀ y ∈ [target], y ∈ [payer, target] := by simp
+    have spared := (k1.trans l1.handler ((k2' (first.1.handler e2)).mono one)).trans l2.handler ((k3' (second.1.handler e3)).mono one)
     have id : readPubkey u program = readPubkey s program := by
       have h := l2.named (program - 8) aown own
       rwa [UInt64.sub_add_cancel] at h

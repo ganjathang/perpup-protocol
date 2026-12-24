@@ -144,13 +144,23 @@ theorem rows_listing {u : SvmState} {b i n seeds q : UInt64} {l : List Seat} (ro
   obtain ⟨a, m1, m2, -, m4⟩ := rows_infos _ rows (by omega) info m
   exact ⟨by omega, a.1, (high a m1).1, (high a m1).2, m2, List.mem_map.mpr ⟨a, m1, rfl⟩⟩
 
-/-- The order leaves alone the accounts of this program (the ones it owns, the called program not being this one), and,
-    under `KeysKept`, the key of every account named there. -/
+/-- The accounts of the order are each the account at `x` or lie apart from it. -/
+def Beside (o : Order) (x : UInt64) : Prop := ∀ a ∈ o.accounts, Aside a.1 x
+
+/-- The order leaves alone the accounts of this program (the ones it owns, the called program not being this one), under
+    `Shields`, and, under `AddressesKept`, the key of every account named there, if the accounts of the order are that
+    account or lie apart from it (`Beside`). -/
 def Spares (o : Order) (s t : SvmState) : Prop :=
-  (∀ (key : Pubkey) (x : UInt64), t.cpiHandler = s.cpiHandler → Shields s key x → ACC_MEM_LO.toNat ≤ x.toNat ∧ x.toNat < 2 ^ 62 → Near s o.program →
-    readPubkey s (x + 40) = key → readPubkey s (o.program + 8) ≠ key → Kept x s t) ∧
-  ∀ (accounts : UInt64 → Prop) (x : UInt64), t.cpiHandler = s.cpiHandler → KeysKept s accounts → accounts x →
-    ACC_MEM_LO.toNat ≤ x.toNat ∧ x.toNat < 2 ^ 62 → readPubkey t (x + 8) = readPubkey s (x + 8)
+  (∀ (key : Pubkey) (x : UInt64), t.cpiHandler = s.cpiHandler → Shields s key x → ACC_MEM_LO.toNat ≤ x.toNat ∧ x.toNat < 2 ^ 62 → Beside o x →
+    Near s o.program → readPubkey s (x + 40) = key → readPubkey s (o.program + 8) ≠ key → Kept x s t) ∧
+  ∀ (accounts : UInt64 → Prop) (x : UInt64), t.cpiHandler = s.cpiHandler → AddressesKept s accounts → accounts x →
+    ACC_MEM_LO.toNat ≤ x.toNat ∧ x.toNat < 2 ^ 62 → Beside o x → readPubkey t (x + 8) = readPubkey s (x + 8)
+
+/-- What one order spares, an order to the same program with more accounts spares. -/
+theorem Spares.mono {o p : Order} {s t : SvmState} (h : Spares o s t) (program : p.program = o.program) (more : ∀ a ∈ o.accounts, a ∈ p.accounts) :
+    Spares p s t :=
+  ⟨fun key x e sh big bx near own other => h.1 key x e sh big (fun a m => bx a (more a m)) (program ▸ near) own (program ▸ other),
+    fun accounts x e keys named big bx => h.2 accounts x e keys named big fun a m => bx a (more a m)⟩
 
 /-- **An order goes out as it stands in the block**, once, and the part of the stack in use keeps its bytes. `c` is
     anything that holds of this order in a memory in which the accounts are those of `s`. -/
@@ -181,18 +191,23 @@ theorem sent_as {s u : SvmState} {b i d n len seeds q : UInt64} {size : Nat} {o 
     obtain ⟨-, sp⟩ := call_recorded call (eq_of_beq z)
     refine ⟨⟨fun x k l => (call_keeps call l fun info m => ?_).trans (us.mem x k), by rw [sp]; exact us.low, by rw [sp]; exact us.room⟩, ?_⟩
     case refine_2 =>
-      refine ⟨fun key x handler sh big on own other => ?_, fun accounts x handler keys named big => ?_⟩
+      have listed (x : UInt64) (bx : Beside o x) : Listing (fun y => Aside y x) (callOf u b (b + i) n seeds q) :=
+        (rows_listing rows hn (by have := us.low; omega) high).mono fun y m => by
+          obtain ⟨a, m1, rfl⟩ := List.mem_map.mp m
+          exact bx a m1
+      refine ⟨fun key x handler sh big bx on own other => ?_, fun accounts x handler keys named big bx => ?_⟩
       case refine_2 =>
         have e8 : (x + 8).toNat = x.toNat + 8 := plus (by simp; omega)
         have hu : u.cpiHandler = s.cpiHandler := (call_handler call).symm.trans handler
         exact key_same (by omega) fun a l r =>
-          (call_same call ((keys.of hu) _ _ x named a (by omega) (by omega))).trans (us.mem a (by omega))
+          (call_same call ((keys.of hu) _ _ x named big.1 big.2 (passed_run call (listed x bx) fun _ z => z) a (by omega) (by omega))).trans
+            (us.mem a (by omega))
       have o1 := on.1; have o2 := on.2
       have e40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
       have e8 : (o.program + 8).toNat = o.program.toNat + 8 := plus (by simp; omega)
       have hu : u.cpiHandler = s.cpiHandler := (call_handler call).symm.trans handler
       have before : Kept x s u := ⟨fun a ha => us.mem a (by have := ha.1; omega), hu⟩
-      refine before.trans (call_shields call (sh.of hu) ?_ ?_)
+      refine before.trans (call_shields call (sh.of hu) ?_ ?_ (listed x bx))
       · exact (us.key (by omega) (by omega)).trans own
       · rw [show (callOf u b (b + i) n seeds q).progKeyPtr = o.program + 8 from h1, us.key (p := o.program + 8) (by omega) (by omega)]
         exact other

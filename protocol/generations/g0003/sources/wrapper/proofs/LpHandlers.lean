@@ -270,23 +270,49 @@ theorem ownerIn_unwritten {m : UInt64 → UInt8} {a : UInt64} {s : SvmState} (h 
   ownerIn_of (fun x l => h x (by omega)) ax
 
 /-- ASSUMED ABOUT THE CALLED PROGRAM: **a call of this order changes no token owner of the account at `x`.** Whenever the
-    program whose handler `s` has is given an order that satisfies `c`, the 32 bytes of the owner field of `x` are the same
-    afterwards. It is a hypothesis of the theorems that use it, never an axiom. -/
+    program whose handler `s` has is given an order that satisfies `c`, in a passed call whose account infos stand for that
+    account or for accounts apart from it (`Passed`, `Aside`), the 32 bytes of the owner field of `x` are the same
+    afterwards. The built-in programs obey it for every order that is not handed `x` (`keepsOwner_builtin`). It is a
+    hypothesis of the theorems that use it, never an axiom. -/
 def KeepsOwner (s : SvmState) (c : Calls) (x : UInt64) : Prop :=
   ∀ (u t : SvmState) (ix infos n seeds k rc : UInt64), u.cpiHandler = s.cpiHandler → c u.mem (callOf u ix infos n seeds k) →
-    sysInvokeSignedC ix infos n seeds k u = .ok rc t → ∀ a : UInt64, x.toNat + 120 ≤ a.toNat → a.toNat < x.toNat + 152 → t.mem a = u.mem a
+    Passed u.mem (callOf u ix infos n seeds k) (fun y => Aside y x) → sysInvokeSignedC ix infos n seeds k u = .ok rc t →
+    ∀ a : UInt64, x.toNat + 120 ≤ a.toNat → a.toNat < x.toNat + 152 → t.mem a = u.mem a
+
+/-- The calls that are not handed the account at `x`: none of their account infos stands for it. -/
+def Unhanded (x : UInt64) : Calls := fun _ inv => ∀ info ∈ inv.infos, info.lamportsPtr ≠ x + 72
+
+/-- A transfer whose four accounts are not the one at `x` is not handed it. -/
+theorem asks_unhanded {c : Transfer} {x : UInt64} {m : UInt64 → UInt8} {inv : CpiInvocation} (asks : Asks c m inv)
+    (other : ∀ y ∈ [c.source, c.mint, c.dest, c.signer], y ≠ x) : Unhanded x m inv := by
+  intro info member e
+  obtain ⟨y, inside, q⟩ := asks.2.2.2.2.2.2.2 info member
+  exact other y inside (by rw [q] at e; simpa using e)
+
+/-- **The built-in programs change no token owner of an account that a call is not handed.** -/
+theorem keepsOwner_builtin {s : SvmState} (h : s.cpiHandler = defaultCpiHandler) {c : Calls} {x : UInt64}
+    (x1 : ACC_MEM_LO.toNat ≤ x.toNat) (unhanded : ∀ m inv, c m inv → Unhanded x m inv) : KeepsOwner s c x := by
+  intro u t ix infos n seeds k rc handler asked passed run a low high
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  refine call_same run ?_
+  rw [handler, h]
+  refine passed.builtin (by omega) fun y _ y2 aside i mine e _ => ?_
+  have other : y ≠ x := fun same => unhanded _ _ asked i (cpiActiveInfos_mem mine) (by rw [e, same])
+  have apart := aside.resolve_left other
+  exact ⟨by omega, fun _ => by omega⟩
 
 theorem KeepsOwner.of {s t : SvmState} {c : Calls} {x : UInt64} (h : KeepsOwner s c x) (e : t.cpiHandler = s.cpiHandler) : KeepsOwner t c x :=
   fun u v ix infos n seeds k rc hu => h u v ix infos n seeds k rc (hu.trans e)
 
 theorem KeepsOwner.owner {s u t : SvmState} {c : Calls} {x ix infos n seeds k rc : UInt64} (h : KeepsOwner s c x) (e : u.cpiHandler = s.cpiHandler)
-    (a : c u.mem (callOf u ix infos n seeds k)) (run : sysInvokeSignedC ix infos n seeds k u = .ok rc t) (ax : Account x) :
+    (a : c u.mem (callOf u ix infos n seeds k)) (run : sysInvokeSignedC ix infos n seeds k u = .ok rc t) (ax : Account x)
+    (l : Listing (fun y => Aside y x) (callOf u ix infos n seeds k)) :
     readPubkey t (x + 88 + Tok.owner) = readPubkey u (x + 88 + Tok.owner) := by
   have big := ax.2
   have e120 : (x + 88 + Tok.owner).toNat = x.toNat + 120 := by
     have e88 : (x + 88).toNat = x.toNat + 88 := plus (by simp; omega)
     rw [plus (by simp [Tok.owner]; omega), e88]; rfl
-  exact key_same (by omega) fun y l r => h u t ix infos n seeds k rc e a run y (by omega) (by omega)
+  exact key_same (by omega) fun y low high => h u t ix infos n seeds k rc e a (passed_run run l fun _ z => z) run y (by omega) (by omega)
 
 /-- What keeps the owner under more calls keeps it under fewer. -/
 theorem KeepsOwner.fewer {s : SvmState} {c d : Calls} {x : UInt64} (h : KeepsOwner s c x) (e : ∀ m inv, d m inv → c m inv) : KeepsOwner s d x :=
@@ -331,7 +357,7 @@ theorem asks_renames {c : Transfer} {s t : SvmState} {m : UInt64 → UInt8} {inv
 
 /-- The assumption can be met: it holds of called programs that succeed and change nothing. -/
 theorem keepsOwner_of_idle (s : SvmState) (c : Calls) (x : UInt64) (idle : s.cpiHandler = fun m _ => (0, m)) : KeepsOwner s c x :=
-  fun _ _ _ _ _ _ _ _ h _ run a _ _ => call_same run (by rw [h, idle])
+  fun _ _ _ _ _ _ _ _ h _ _ run a _ _ => call_same run (by rw [h, idle])
 
 /-- A token account does not overlap an account of another size. -/
 theorem holds_apart {s : SvmState} {x y : UInt64} {m o : Pubkey} (h : Holds s x m o) (size : s.readU64 (y + 80) ≠ tokenSize)
@@ -384,6 +410,7 @@ theorem transfer_ok {token source dest pool args : UInt64} {u : Unit} {s t : Svm
     Ran 512 s t ∧ (∃ inv, t.cpiTrace = s.cpiTrace ++ [inv]) ∧
       ∃ (v : SvmState) (stack seeds : UInt64), Unwritten s v.mem ∧
         Asks ⟨token, source, s.readU64 args, dest, pool, s.readU64 (args + 8)⟩ v.mem (callOf v stack (stack + 104) 4 seeds 1) ∧
+        Listing (fun y => y ∈ [source, s.readU64 args, dest, pool]) (callOf v stack (stack + 104) 4 seeds 1) ∧
         sysInvokeSignedC stack (stack + 104) 4 seeds 1 v = .ok 0 t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   steps [transferSigned, signerFor] at h
@@ -393,11 +420,11 @@ theorem transfer_ok {token source dest pool args : UInt64} {u : Unit} {s t : Svm
   have args8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
   rw [us.r64 (p := args) (by omega) (by omega), us.r64 (p := args + 8) (by omega) (by omega)] at h
   obtain ⟨_, _, m1, _, _, i1, _, _, m2, _, _, i2, _, _, m3, _, _, i3, _, _, m4, _, s8, i4, _, s9, hd, _, _, p1, _, _, p2, sg, _, ⟨_, _, p3, -, last⟩, rc, _, call, z, rfl⟩ := h
-  obtain ⟨ask, use, -, far⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
+  obtain ⟨ask, use, listed, far⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
   obtain ⟨tr, sp'⟩ := call_recorded call (eq_of_beq z)
   obtain rfl : rc = 0 := eq_of_beq z
   exact ⟨⟨fun x k l => (far _ _ x call (by omega) l).trans (use.mem x k), by rw [sp']; exact use.low, by rw [sp']; exact use.room⟩,
-    ⟨_, tr.trans (congrArg (· ++ _) use.calls)⟩, _, b, sg, use.mem, ask, call⟩
+    ⟨_, tr.trans (congrArg (· ++ _) use.calls)⟩, _, b, sg, use.mem, ask, listed, call⟩
 
 instance (v i p l : UInt64) : Silent (part v i p l) := by silent [part]
 instance (s : UInt64) (tag : UInt32) (b : UInt8) (k : UInt64) : Silent (seedStart s tag b k) := by silent [seedStart]
@@ -597,6 +624,7 @@ theorem component_runs {arr escrow dest mint amount : UInt64} {n : Nat} {s : Svm
 theorem component_keeps {arr escrow dest mint amount x : UInt64} {n : Nat} {u : Unit} {s t : SvmState} (i : Input s arr n) (n9 : 9 < n)
     (room : 528 ≤ s.stackSp.toNat) (a1 : Account escrow) (a2 : Account mint) (a3 : Account dest) (ax : Account x)
     (h : payComponent arr escrow dest mint amount s = .ok u t)
+    (beside : ∀ y ∈ [escrow, mint, dest, s.readU64 (arr + 8 * 1)], Aside y x)
     (keeps : amount ≠ 0 →
       KeepsOwner s (OnInput s (Asks ⟨s.readU64 (arr + 8 * 9), escrow, mint, dest, s.readU64 (arr + 8 * 1), amount⟩)) x) :
     readPubkey t (x + 88 + Tok.owner) = readPubkey s (x + 88 + Tok.owner) := by
@@ -627,9 +655,10 @@ theorem component_keeps {arr escrow dest mint amount x : UInt64} {n : Nat} {u : 
     simp only [bne_self_eq_false, Bool.false_eq_true, ite_false] at h
     rw [(pure_ok.mp h).2]; exact before
   · rw [ite_eq_left (show (amount != 0) = true by simpa using z)] at h
-    obtain ⟨-, -, v, stack, seeds, seen, ask, call⟩ := transfer_ok h (by rw [sp]; omega) (by rw [sp]; omega) (by rw [sp]; omega) a1 (by rw [r1]; exact a2) a3
+    obtain ⟨-, -, v, stack, seeds, seen, ask, listed, call⟩ := transfer_ok h (by rw [sp]; omega) (by rw [sp]; omega) (by rw [sp]; omega) a1 (by rw [r1]; exact a2) a3
       (i.acc 1 (by simp; omega))
     rw [r1, r2] at ask
+    rw [r1] at listed
     have handler : ((s0.writeU64 (args + 0) mint).writeU64 (args + 8) amount).cpiHandler = s.cpiHandler := by
       have k : s0.cpiHandler = s.cpiHandler := handler_ok al
       exact k
@@ -642,7 +671,7 @@ theorem component_keeps {arr escrow dest mint amount x : UInt64} {n : Nat} {u : 
         · rw [e]; exact a1.1
         · rw [e]; exact a3.1
       exact (seen y (by rw [sp]; omega)).trans (us.mem y (by omega))
-    refine ((keeps z).owner hv ⟨ask, names⟩ call ax).trans (Eq.trans ?_ before)
+    refine ((keeps z).owner hv ⟨ask, names⟩ call ax (listed.mono beside)).trans (Eq.trans ?_ before)
     have k := above_key (s := (s0.writeU64 (args + 0) mint).writeU64 (args + 8) amount) (t := v) (fun a l => seen a (by rw [sp]; omega)) ax (o := 88 + Tok.owner) (by decide)
     rw [← UInt64.add_assoc] at k
     exact k
@@ -800,7 +829,17 @@ theorem collect_request {arr program : UInt64} {s : SvmState} (i : Input s arr 1
       refine ⟨p, fun keeps => (ownerIn_unwritten k (by have := r5.low; omega) (in' 6 (by decide))).trans ?_⟩
       have holds := sharesTo nz
       have kept := component_keeps (x := a 6) i4 (by decide) (by have := r4.room; omega) (in' 3 (by decide)) (in' 7 (by decide))
-        (in' 5 (by decide)) (in' 6 (by decide)) e5 (fun n => by
+        (in' 5 (by decide)) (in' 6 (by decide)) e5
+        (fun y m => by
+          have far := i.clear 6 (by decide)
+          rw [i.same r4 1 (by decide)] at m
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+          rcases m with rfl | rfl | rfl | rfl
+          · exact far 3 (by decide)
+          · exact far 7 (by decide)
+          · exact far 5 (by decide)
+          · exact far 1 (by decide))
+        (fun n => by
           rw [i.same r4 9 (by decide), i.same r4 1 (by decide)]
           have i3 := in' 3 (by decide); have i5 := in' 5 (by decide)
           refine ((keeps n).of h4).fewer fun m j p => ⟨p.1, asks_renames (t := t4) p.1 i3.2 i5.2 p.2 fun d which y low high => ?_⟩

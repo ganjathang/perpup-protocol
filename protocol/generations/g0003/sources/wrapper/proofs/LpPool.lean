@@ -43,6 +43,10 @@ theorem Block.same {k : Nat} {s t : SvmState} {block : UInt64} (b : Block s bloc
 theorem Block.keep {k : Nat} {s t : SvmState} {block : UInt64} (b : Block s block) (r : Ran k s t) : Block t block :=
   ⟨Nat.le_trans r.low b.low, b.high, fun i l => by rw [b.same r l]; exact b.acc i l⟩
 
+theorem Block.clear_keep {k n : Nat} {s t : SvmState} {block x : UInt64} (b : Block s block) (r : Ran k s t) (h : Clear s block n x) (le : n ≤ 13) :
+    Clear t block n x :=
+  fun j l => by rw [b.same r (by omega)]; exact h j l
+
 /-- Core's order to move `amount` between the pool's capital and the token account `tokens`: 6 pays in, 7 pays out. The
     pool signs. `P i` is the account at position `i` of the pool block. -/
 def moves (P : UInt64 → UInt64) (tokens : UInt64) (op : UInt8) (amount : UInt64) : Order where
@@ -385,7 +389,7 @@ theorem positioned_runs {block tokens amount : UInt64} {s : SvmState} (b : Block
   ⟨z.1, fun a t r => (z.2 a t r).1⟩
 
 theorem spares_refl (o : Order) (s : SvmState) : Spares o s s :=
-  ⟨fun _ x _ _ _ _ _ _ => Kept.refl x _, fun _ _ _ _ _ _ => rfl⟩
+  ⟨fun _ x _ _ _ _ _ _ _ => Kept.refl x _, fun _ _ _ _ _ _ _ => rfl⟩
 
 /-- What leaves the pool's capital: nothing for an amount of zero, one order to Core otherwise. -/
 def withdrawal (P : UInt64 → UInt64) (tokens amount positioned : UInt64) : List Calls :=
@@ -397,7 +401,7 @@ theorem withdraw_as {block v dest amount : UInt64} {s : SvmState} {c' : Calls} (
     (seen : amount ≠ 0 → ∀ m i, Unwritten s m → Placed (if s.readU64 (v + Val.positioned) = 0 then moves (fun i => s.readU64 (block + 8 * i)) dest 7 amount
       else movesPositioned (fun i => s.readU64 (block + 8 * i)) dest amount) m i → c' m i) :
     Runs (if amount = 0 then [] else [c'])
-      (fun t => Ran 776 s t ∧ amount ≤ s.readU64 (v + Val.capital) ∧ Spares (moves (fun i => s.readU64 (block + 8 * i)) dest 7 amount) s t)
+      (fun t => Ran 776 s t ∧ amount ≤ s.readU64 (v + Val.capital) ∧ Spares (movesPositioned (fun i => s.readU64 (block + 8 * i)) dest amount) s t)
       (withdraw block v dest amount) s := by
   unfold withdraw
   by_cases z : amount = 0
@@ -407,8 +411,8 @@ theorem withdraw_as {block v dest amount : UInt64} {s : SvmState} {c' : Calls} (
   · rw [ite_eq_right z, ite_eq_right (show ¬ (amount == 0) = true from fun h => z (eq_of_beq h))]
     refine next_balance <| next_load64 <| next_load64 ?_
     have tail {m : SolanaM Unit} {c : Calls}
-        (h : Runs [c] (fun t => Ran 776 s t ∧ Spares (moves (fun i => s.readU64 (block + 8 * i)) dest 7 amount) s t) m s) :
-        Runs [c] (fun t => Ran 776 s t ∧ amount ≤ s.readU64 (v + Val.capital) ∧ Spares (moves (fun i => s.readU64 (block + 8 * i)) dest 7 amount) s t) (do
+        (h : Runs [c] (fun t => Ran 776 s t ∧ Spares (movesPositioned (fun i => s.readU64 (block + 8 * i)) dest amount) s t) m s) :
+        Runs [c] (fun t => Ran 776 s t ∧ amount ≤ s.readU64 (v + Val.capital) ∧ Spares (movesPositioned (fun i => s.readU64 (block + 8 * i)) dest amount) s t) (do
         m
         SolanaM.require (amount <= s.readU64 (v + Val.capital) && (← capital (← acc block Blk.portfolio)) == s.readU64 (v + Val.capital) - amount) errAccounting
         SolanaM.require ((← balance dest) - s.readU64 (dest + 88 + tokenAmount) == amount) errAccounting) s := by
@@ -423,7 +427,8 @@ theorem withdraw_as {block v dest amount : UInt64} {s : SvmState} {c' : Calls} (
       exact ⟨z.1, of_decide_eq_true y.1, z.2⟩
     by_cases y : s.readU64 (v + Val.positioned) = 0
     · rw [ite_eq_right (show ¬ (s.readU64 (v + Val.positioned) != 0) = true by simp [y])]
-      exact tail (move_as (op := 7) (amount := amount) b g room fun m i k p => seen z m i k (by rw [ite_eq_left y]; exact p))
+      have order := move_as (op := 7) (amount := amount) (c := c') b g room fun m i k p => seen z m i k (by rw [ite_eq_left y]; exact p)
+      exact tail ⟨order.1, fun a t e => ⟨(order.2 a t e).1, (order.2 a t e).2.mono rfl fun _ m => List.mem_append_left _ m⟩⟩
     · rw [ite_eq_left (show (s.readU64 (v + Val.positioned) != 0) = true by simpa using y)]
       exact tail (positioned_as b g room fun m i k p => seen z m i k (by rw [ite_eq_right y]; exact p))
 
@@ -431,7 +436,7 @@ theorem withdraw_as {block v dest amount : UInt64} {s : SvmState} {c' : Calls} (
     read before. The order leaves the accounts of this program and the keys alone. -/
 theorem withdraw_runs {block v dest amount : UInt64} {s : SvmState} (b : Block s block) (g : Account dest) (room : 776 ≤ s.stackSp.toNat) :
     Runs (withdrawal (fun i => s.readU64 (block + 8 * i)) dest amount (s.readU64 (v + Val.positioned)))
-      (fun t => Ran 776 s t ∧ amount ≤ s.readU64 (v + Val.capital) ∧ Spares (moves (fun i => s.readU64 (block + 8 * i)) dest 7 amount) s t)
+      (fun t => Ran 776 s t ∧ amount ≤ s.readU64 (v + Val.capital) ∧ Spares (movesPositioned (fun i => s.readU64 (block + 8 * i)) dest amount) s t)
       (withdraw block v dest amount) s :=
   withdraw_as b g room fun _ _ _ _ p => p
 

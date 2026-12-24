@@ -751,6 +751,9 @@ theorem Runs.done {α : Type} {P : SvmState → Prop} {f : SolanaM α} {s : SvmS
 /-- `y` is the account at `x`, or the two lie at least 10328 bytes apart, the room the loader gives an account. -/
 def Aside (y x : UInt64) : Prop := y = x ∨ y.toNat + 10328 ≤ x.toNat ∨ x.toNat + 10328 ≤ y.toNat
 
+/-- The account at `x` is one of the `n` accounts listed at `arr`, or lies apart from every one of them. -/
+def Clear (s : SvmState) (arr : UInt64) (n : Nat) (x : UInt64) : Prop := ∀ j : UInt64, j.toNat < n → Aside (s.readU64 (arr + 8 * j)) x
+
 /-- The list of account infos of the call lies below the accounts, and every one of them stands for an account for which
     `P` holds. -/
 def Listing (P : UInt64 → Prop) (inv : CpiInvocation) : Prop :=
@@ -1281,39 +1284,33 @@ theorem Passed.builtin {m : UInt64 → UInt8} {inv : CpiInvocation} {P : UInt64 
 def Inside (x a : UInt64) : Prop :=
   x.toNat ≤ a.toNat ∧ a.toNat < x.toNat + 4192 ∧ ¬ (x.toNat + 72 ≤ a.toNat ∧ a.toNat < x.toNat + 80)
 
-/-- ASSUMED RUNTIME RULE. A program other than the one with the id `key` changes no byte `Inside` an account that
-    `key` owns, whenever `key` calls it. It is a hypothesis of the theorems that use it, never an axiom. -/
+/-- ASSUMED RUNTIME RULE, proved below for the runtime's built-in programs (`shields_builtin`). A program other than the
+    one with the id `key` changes no byte `Inside` an account that `key` owns, in a passed call whose account infos stand
+    for that account or for accounts apart from it (`Passed`, `Aside`). Of any other call nothing is assumed. It is a
+    hypothesis of the theorems that use it, never an axiom. -/
 def Shields (s : SvmState) (key : Pubkey) (x : UInt64) : Prop :=
-  ∀ (m : SvmState) (inv : CpiInvocation), readPubkey m (x + 40) = key → readPubkey m inv.progKeyPtr ≠ key →
-    ∀ a : UInt64, Inside x a → (s.cpiHandler m.mem inv).2 a = m.mem a
+  ∀ (m : SvmState) (inv : CpiInvocation), Passed m.mem inv (fun y => Aside y x) → readPubkey m (x + 40) = key →
+    readPubkey m inv.progKeyPtr ≠ key → ∀ a : UInt64, Inside x a → (s.cpiHandler m.mem inv).2 a = m.mem a
 
-/-- ASSUMED RUNTIME RULE. No called program changes the key, at offset 8, of any of the `accounts`: after a call the
-    runtime writes back lamports, owner, data length and data, never a key. The model's writeback windows name no key
-    either, but it does not bound a window by the space the account really has. -/
-def KeysKept (s : SvmState) (accounts : UInt64 → Prop) : Prop :=
-  ∀ (m : UInt64 → UInt8) (inv : CpiInvocation) (x : UInt64), accounts x →
-    ∀ a : UInt64, x.toNat + 8 ≤ a.toNat → a.toNat < x.toNat + 40 → (s.cpiHandler m inv).2 a = m a
-
-theorem KeysKept.of {s t : SvmState} {accounts : UInt64 → Prop} (h : KeysKept s accounts) (e : t.cpiHandler = s.cpiHandler) : KeysKept t accounts := by
-  intro m inv; rw [e]; exact h m inv
-
-/-- The rule can be met: it holds of any called programs that change bytes only from the owner field on (owner, lamports,
-    length, data with its room to grow) of accounts that do not overlap. -/
-theorem keysKept_of_writes {s : SvmState} {accounts : UInt64 → Prop}
-    (apart : ∀ x y, accounts x → accounts y → x = y ∨ x.toNat + 10328 ≤ y.toNat ∨ y.toNat + 10328 ≤ x.toNat)
-    (writes : ∀ m inv a, (s.cpiHandler m inv).2 a ≠ m a → ∃ y, accounts y ∧ y.toNat + 40 ≤ a.toNat ∧ a.toNat < y.toNat + 10328) :
-    KeysKept s accounts := by
-  intro m inv x hx a l h
-  refine Classical.byContradiction fun c => ?_
-  obtain ⟨y, hy, l', h'⟩ := writes m inv a c
-  rcases apart x y hx hy with e | e | e
-  · subst e; omega
+/-- **The built-in programs obey `Shields`,** for every account. -/
+theorem shields_builtin {s : SvmState} (h : s.cpiHandler = defaultCpiHandler) (key : Pubkey) {x : UInt64}
+    (x1 : ACC_MEM_LO.toNat ≤ x.toNat) (x2 : x.toNat < 2 ^ 62) : Shields s key x := by
+  intro m inv q own other a ha
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have a1 := ha.1; have a2 := ha.2.1; have a3 := ha.2.2
+  rw [h]
+  refine q.builtin (by omega) fun y _ y2 aside i _ _ _ => ?_
+  refine ⟨by rcases aside with rfl | c | c <;> omega, fun owned => ?_⟩
+  rcases aside with rfl | c | c
+  · refine absurd ?_ other
+    rw [← own]
+    exact ((memEq32_iff ..).mp owned).symm
   · omega
   · omega
 
-/-- What `KeysKept` says, asked only of a passed call whose account infos stand for that account or for accounts apart
-    from it (`Passed`, `Aside`). Of any other call nothing is assumed, and the runtime's built-in programs obey it
-    (`addressesKept_builtin`). -/
+/-- ASSUMED RUNTIME RULE, proved below for the runtime's built-in programs (`addressesKept_builtin`). No called program
+    changes the key, at offset 8, of any of the `accounts`, in a passed call whose account infos stand for that account or
+    for accounts apart from it (`Passed`, `Aside`). Of any other call nothing is assumed. -/
 def AddressesKept (s : SvmState) (accounts : UInt64 → Prop) : Prop :=
   ∀ (m : UInt64 → UInt8) (inv : CpiInvocation) (x : UInt64), accounts x → ACC_MEM_LO.toNat ≤ x.toNat → x.toNat < 2 ^ 62 →
     Passed m inv (fun y => Aside y x) → ∀ a : UInt64, x.toNat + 8 ≤ a.toNat → a.toNat < x.toNat + 40 → (s.cpiHandler m inv).2 a = m a
@@ -1394,11 +1391,13 @@ theorem call_same {ix infos n seeds k rc a : UInt64} {s t : SvmState} (h : sysIn
                 · exact kept
                 · rfl
 
-/-- A call by the owner of the account at `x`, to another program, keeps that account. -/
+/-- A call by the owner of the account at `x`, to another program, keeps that account, if the infos of the call stand for
+    accounts that are that account or lie apart from it. -/
 theorem call_shields {ix infos n seeds k rc x : UInt64} {key : Pubkey} {s t : SvmState} (h : sysInvokeSignedC ix infos n seeds k s = .ok rc t)
     (sh : Shields s key x) (own : readPubkey s (x + 40) = key)
-    (other : readPubkey s (callOf s ix infos n seeds k).progKeyPtr ≠ key) : Kept x s t :=
-  ⟨fun a ha => call_same h (sh s (callOf s ix infos n seeds k) own other a ha), call_handler h⟩
+    (other : readPubkey s (callOf s ix infos n seeds k).progKeyPtr ≠ key)
+    (l : Listing (fun y => Aside y x) (callOf s ix infos n seeds k)) : Kept x s t :=
+  ⟨fun a ha => call_same h (sh s (callOf s ix infos n seeds k) (passed_run h l fun _ z => z) own other a ha), call_handler h⟩
 
 theorem Kept.refl (x : UInt64) (s : SvmState) : Kept x s s := ⟨fun _ _ => rfl, rfl⟩
 

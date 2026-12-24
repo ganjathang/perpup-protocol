@@ -151,15 +151,15 @@ theorems stated with `Runs` list every call the function makes: for them, what i
 | `back_runs` | `giveAssetBack` | A request that cannot be executed gives the whole asset back; cancellation and execution share this function. At the payment order the destination's token owner is the key of the account passed as the user; that this is the user stored in the request is established by the two callers, `cancel_request` and the executions, not here |
 | `withdraw_runs` | `withdraw` | Capital leaves a pool by at most one order, for the stated amount, never more than its capital, into the stated account |
 | `move_runs`, `positioned_runs`, `reward_runs`, `shares_runs` | `moveCollateral`, `withdrawPositioned`, `claimReward`, `changeShares` | Each makes exactly one call, with exactly these accounts and this amount |
-| `redeem_resolved` | `redeemResolved` | From a resolved pool the program orders, after the pool's claim and fee settlement, one burn of the shares named in the holder's instruction data out of the holder's own share account, then at most one payment, `floor(shares x E / T)` of the pool's capital, into a quote account of the signer, whose token owner at the order is the signer. It gives no other order. Under `Shields`, the data of no other account of this program that does not overlap the pool account changes |
+| `redeem_resolved` | `redeemResolved` | From a resolved pool the program orders, after the pool's claim and fee settlement, one burn of the shares named in the holder's instruction data out of the holder's own share account, then at most one payment, `floor(shares x E / T)` of the pool's capital, into a quote account of the signer, whose token owner at the order is the signer. It gives no other order. Under `Shields`, the data of no other account of this program that lies apart from every account of the instruction changes |
 | `recover_orphan` | `recoverOrphan` | Only for a pool whose counters show no share, no locked share and no request claim when the instruction begins: the program orders, after the pool's claim and fee settlement, at most one payment of the free capital into the pool's own fee escrow, and books exactly that amount to the treasury. Anyone may call it; nobody signs |
 | `through` | `executeLpRequest` | The program is its steps up to the checks of the valuation, followed by fee settlement, the reading of the pool's values and the deposit or redemption. With it, `Settles` says that the run reaches the state in which fees are settled |
 | `execute_redemption` | `executeLpRequest`, for a redemption | A successful execution either orders the shares of the request back (whole) or records them as owed on the request, or, after fee settlement, orders the burn of all of them and then at most one payment: exactly `floor(x E / T)` for the part `x` of the shares that the program calculates as payable, never more than the part of all of them, never more than the capital of the pool's portfolio, to the account fixed in the request, or into the pool's deposit escrow with the request recording it as owed. At the order of a payment that goes elsewhere than that escrow, the destination's token owner is the user stored in the request, on conditions (below). If shares stay locked, the reserved lot records exactly their number and where they start, and the pool's count of locked shares rises by exactly that (conditions below). Anyone may trigger it |
 | `execute_deposit` | `executeLpRequest`, for a deposit | A successful execution either orders the money of the request back (whole), at the order the destination's token owner being the user stored in the request, or records it as owed on the request, or, after fee settlement, orders `cost` of it into the pool's capital, then orders the mint of the shares, then orders the rest `n - cost` back or records it as owed. The shares are `floor(n T / (E + R))`, never fewer than the request's `minOut`, at the values the program reads in this run after fee settlement; no credit to any account is proved. Anyone may trigger it |
 | `deposit_no_dilution` | `executeLpRequest`, for a deposit | A successful execution either gives no order to move the deposited money into the pool's capital and none to mint, or the value behind each share that already exists does not fall by what it orders, and it orders `floor(n S / (V + R))` shares to be minted (below). The values are those the program reads in this run after fee settlement, in the state `w` of `Settles`. A change of the market between two transactions is not covered |
-| `settle_runs`, `settle_kept` | `settleFees` | Fee settlement makes at most two calls, in order: Core pays the accrued reward into the pool's fee escrow, then moves the LP part and the returned buffer from there into the pool's capital. It calls nothing else, and nothing when the market is gone. The treasury is booked exactly its part. Under `Shields`, the data of no request, lot or other account of this program that does not overlap the pool account changes |
+| `settle_runs`, `settle_kept` | `settleFees` | Fee settlement makes at most two calls, in order: Core pays the accrued reward into the pool's fee escrow, then moves the LP part and the returned buffer from there into the pool's capital. It calls nothing else, and nothing when the market is gone. The treasury is booked exactly its part. Under `Shields`, the data of no request, lot or other account of this program that lies apart from the accounts of the orders changes |
 | `graduate_success`, `pool_address` | `graduate` | In a successful graduation account 1 has the key of the pool's address. One run leads from the start to the end: after the Curve's handover the two source accounts hold exactly the curve's reserve and buffer; the seven orders of the market opening follow, each in the state the one before it left; then both accounts are empty, the portfolio's capital is the reserve, the market's buffer is the buffer and the portfolio's owner is the key of account 1 (below) |
-| `create_runs` | `createRecord` | Creating a record account makes at most one transfer to it, of the lamports missing to the funding target and from the named payer, then allocates the stated size, then assigns the account to the program whose id stands where the instruction reads it, and calls nothing else. It assumes that no called program changes that id (`KeysKept`, on the 32 bytes of it, which lie where accounts lie) and that the id of the system program differs from this program's |
+| `create_runs` | `createRecord` | Creating a record account makes at most one transfer to it, of the lamports missing to the funding target and from the named payer, then allocates the stated size, then assigns the account to the program whose id stands where the instruction reads it, and calls nothing else. It assumes that no called program changes that id (`AddressesKept`, on the 32 bytes of it, which lie where accounts lie, apart from the accounts of the orders) and that the id of the system program differs from this program's |
 | `request_deposit` | `requestDeposit` | A successful deposit request orders the request account and one transfer of exactly the named amount from the signer's side into the escrow, and records what was signed |
 | `request_redeem_unlocked`, `request_redeem_locked` | `requestRedeem` | A successful redemption request orders the request account, with a lot also the lot account, and one transfer of exactly the named shares into the share escrow, and records what was signed; a lot records the pool, the signer and the epoch, which the lock writes again |
 
@@ -170,34 +170,43 @@ the owner of the pool, the request and the lot are what make it apply to them. T
 instructions such a layout is not proved. Which account `withdraw` is given is not part of its theorem: it has to be shown for each
 instruction that calls it.
 
-Fee settlement also assumes two runtime rules about the modelled called programs, stated as hypotheses, not proved:
-
-- `Shields`: a called program other than this one changes no data, owner, key or length of an account that this program owns.
-- `KeysKept`: a called program does not change the key of the accounts that a theorem names. For fee settlement that is Core's
-  account alone.
-
-Both are stated for any call, including ones the runtime would refuse; see
-[below](#the-runtime-rules-and-the-default-handler).
+Fee settlement also assumes two runtime rules about the called programs (`Shields`, `AddressesKept`). They are hypotheses of
+the theorems, and the System and classic Token programs of the pinned lean-svm are proved to obey them
+([below](#the-runtime-rules-and-the-default-handler)).
 
 ### The runtime rules and the default handler
 
-**Open gap.** `Shields`, `KeysKept` (also inside `DataKept`) and `LeftAlone` are stated for every handler call with any
-account infos. The default handler of the pinned lean-svm, which models the System and the classic Token program, writes
-through malformed account-info pointers in such a call and so satisfies none of them. A theorem of this program that takes
-one of these rules therefore says nothing about a state that runs that handler. It applies to called programs that obey the
-rule as stated, for example ones that change nothing. The programs themselves are not at fault: the runtime checks the
-account infos before the handler runs. `WritesDeclared` and `KeepsOwner` are not proved for that handler either.
-`Steps.Passed.builtin` is the statement about the default handler from which a repair can start; the Curve's rules have
-been repaired that way.
+The rules about called programs are stated about a **passed** call only: one that passes the runtime's own checks of signer
+seeds, privileges and places of the account infos, and whose account infos stand for accounts that are the one at `x` or lie
+at least 10328 bytes from it (`Passed`, `Aside`, `tools/proofs/Steps.lean`). Of any other call nothing is assumed. Each rule
+is proved for the default handler of the pinned lean-svm, which models the System and the classic Token program:
 
-Neither covers lamports, and `KeysKept` says nothing about the owner or data of an account of another program
-(`keysKept_of_writes` shows that called programs which write only those satisfy it). The same theorems take Core to be a
-program other than this one, and Core's account to be the pool account or one that does not overlap it (`Apart`).
+| Rule | What it says | Proved by |
+| --- | --- | --- |
+| `Shields` | a program other than this one changes no data, owner, key or length of an account that this program owns | `shields_builtin` |
+| `AddressesKept` | no called program changes the key of the named accounts (also inside `DataKept`) | `addressesKept_builtin` |
+| `LeftAlone` | a call of the listed orders that is not handed the account changes none of its bytes, lamports included | `leftAlone_builtin` |
+| `KeepsOwner` | the named calls change no token owner of the account | `keepsOwner_builtin`, `keepsOwner_placed`, `deposit_owner_builtin`, for calls that are not handed the account |
+| `BurnSupply` | a `Burn` order does not raise the supply of its mint | `burnSupply_builtin` |
+| `BurnOthers` | a `Burn` order changes no data of an account that it is not handed | `burnOthers_builtin` |
+
+Because a rule says nothing about an account that half overlaps one of a call, a conclusion about **any other account** `x`
+now asks that `x` is one of the instruction's accounts or lies apart from all of them (`Beside`, `Clear`): `Redeemed.others`,
+`Recovered.others`, `CohortSettled.others`, `Settled.others`, `Settled.named`, `settlement_leaves_requests`, `back_counts` and the `Spares` of the
+record orders. Accounts that the runtime itself lays out meet this. The programs make no such call, and their sources are
+unchanged.
+
+That default handler does not run Core: it refuses a Core order, so no run that gives one succeeds under it. The proofs
+above show that the rules can be met and that the System and Token programs meet them. For Core they stay assumptions.
+
+No rule covers lamports except `LeftAlone`, and `AddressesKept` says nothing about the owner or data of an account. The same
+theorems take Core to be a program other than this one, and Core's account to be the pool account or one that does not overlap
+it (`Apart`).
 
 **A caller of `settleFees`** carries facts about another account of this program (request, lot) across it with `settle_kept`,
 then `Kept.word`, `Kept.byte`, `Kept.name` and `Kept.owner`; facts about the pool with `Settled.held`, `Settled.carry` and
 `Settled.rest`; words of the pool block with `Block.same` and `Settled.ran`; the called programs with the first part of the
-postcondition of `settle_runs`, which `Shields.of` and `KeysKept.of` take.
+postcondition of `settle_runs`, which `Shields.of` and `AddressesKept.of` take.
 
 ### Every order that moves money out
 
@@ -267,17 +276,18 @@ Its assumptions, besides `Input` and the free stack:
 
 - `Shields` for the pool account.
 - `BurnSupply`: a successful `Burn` order does not raise the supply of the mint it names. `BurnOthers`: the same order
-  changes no data of an account that overlaps neither that mint nor the share account it names. Both are about that one
-  call (`burnContract_of_idle` shows that they can be satisfied). `execute_redemption` needs the first only.
-- `KeysKept` for the holder, the share mint, the share account, the quote mint, the Token program and Core.
+  changes no data of an account that lies apart from every account it is handed. Both are about that one call and hold for
+  the built-in programs (`burnSupply_builtin`, `burnOthers_builtin`, `burn_rules_builtin`). The quote account stays the
+  signer's if it is also not account 0, the signer's own record. `execute_redemption` needs the first only.
+- `AddressesKept` for the holder, the share mint, the share account, the quote mint, the Token program and Core.
 - `DataKept`: a called program does not change the caller's instruction data (the runtime never writes it back). The data lies
-  where accounts lie, outside the pool account. The assumption covers 32 bytes, of which the
-  instruction uses 17.
+  where accounts lie, apart from every account of the instruction. The statement covers 32 bytes, of which the instruction
+  uses 17; the rule about the called program in it is `AddressesKept`.
 - `DistinctIds`: the deployed id of this program differs from those of the Core program and the Token program. The source
   checks which Core and Token program it calls; that neither is this program is a fact of the deployment.
 
 `recover_orphan` assumes `Input` and the free stack, the program's own address in memory, `Shields` for the pool account,
-`KeysKept` for Core's account, and that the id of this program differs from Core's. It reads no instruction data. "No share and
+`AddressesKept` for Core's account, and that the id of this program differs from Core's. It reads no instruction data. "No share and
 no claim" means the counters that the program reads when the instruction begins: the supply of the share mint and the pool's
 counters of locked shares and claims. That these counters equal the rights that are really outstanding is an invariant of the
 other instructions and no part of this theorem. "Free capital" is what
@@ -312,10 +322,8 @@ the right ones and that the request was pending.
 - **The locked lot** (`Creates`). When `n - x` is not zero, the reserved lot at position 20 holds, after the run, `lock =
   n - x` and `start =` the pool's locked shares as read after fee settlement (the number that is part of `T`), and the pool's
   locked shares are exactly that number plus `n - x`, without wrap. `Creates` states this on the conditions that the lot is
-  neither the pool nor the request, that the lot and the pool are accounts of this program and that `Shields` holds for both.
-  **`Shields` is assumed**, not proved. As stated it is stronger than the runtime's rule that another program cannot
-  change an account of this one, and the built-in programs of the pinned lean-svm do not satisfy it
-  ([below](#the-runtime-rules-and-the-default-handler)).
+  neither the pool nor the request, that the lot and the pool are accounts of this program and that `Shields` holds for both
+  ([above](#the-runtime-rules-and-the-default-handler)).
   The other conditions on the lot follow from the program's own checks, and `execute_redemption` proves them when shares are
   locked: `reservedLot` accepts only an account of this program with the size of a lot (104 bytes), and the pool (640) and the
   request (208) have other sizes, so the three are different accounts. The entrypoint also refuses a repeated account at
@@ -326,7 +334,7 @@ the right ones and that the request was pending.
   request.
 
 Its assumptions are `Input`, the free stack, `Near` for the program's address, `Shields` for the pool and the request,
-`KeysKept` for the share mint, the share account of position 19, the quote mint, the Token program, Core and the
+`AddressesKept` for the share mint, the share account of position 19, the quote mint, the Token program, Core and the
 request's owner, `DistinctIds` and
 `BurnSupply`, and for the locked lot the `Shields` of the lot and the pool named above. It does not state which of the two
 branches is taken (`decision_is_table` is about that).
@@ -358,7 +366,7 @@ was pending. In the executed branch the instruction runs from its start into the
   and the mint, not the destination.
 
 Its assumptions are those of `execute_redemption` without `BurnSupply`: `Input`, the free stack, `Near`, `Shields` for the
-pool and the request, `KeysKept` and `DistinctIds`. No fact about the mint or transfer order of the Token program is used.
+pool and the request, `AddressesKept` and `DistinctIds`. No fact about the mint or transfer order of the Token program is used.
 The proof finds enough of the 4096 bytes of stack only because a deposit has no lot to check.
 
 **Can new deposits shrink my share?** (`deposit_no_dilution`, predicate `Undiluted`). Four numbers, all read in the
@@ -387,45 +395,33 @@ the order is given with a memory in which the 32 bytes of the destination's owne
 | Payment | The destination must be owned by | Shown at the order by | Condition |
 | --- | --- | --- | --- |
 | The quote of a finished request | the user stored in the request (`Req.user`), who signed | `collect_request` | none |
-| The shares of a finished request | the same | `collect_request` | if quote is paid first: `KeepsOwner` of the quote transfer, in calls that name their accounts by the input's keys; `collect_request_owner` replaces it with `WritesDeclared` and two inequalities of keys |
+| The shares of a finished request | the same | `collect_request` | if quote is paid first: `KeepsOwner` of the quote transfer, in calls that name their accounts by the input's keys; `collect_request_owner` asks instead `KeepsOwner` of calls that are not handed account 6, and that accounts 1, 3, 5 and 7 are not account 6 |
 | The part of a locked lot | the holder stored in the lot (`Lot.holder`), who signed | `collect_locked` | none |
 | The asset of a request that is cancelled | the user stored in the request | `cancel_request` | none |
 | The asset of a request that an execution gives back | the same | `execute_redemption`, `execute_deposit` | none |
 | The rest of an executed deposit | the same | `execute_deposit` | `KeepsOwner` of the move and of the mint (assumed, below) |
 | The minted shares, where the request's share account receives them | the same, at the mint order | `execute_deposit` | `KeepsOwner` of the move (assumed, below) |
-| The payment of a resolved pool | the holder who signed | `redeem_resolved` | account 15 is neither 14 nor 2 (`redeem_resolved_apart`); `BurnOthers`, asked of calls that name their accounts by the input's keys |
+| The payment of a resolved pool | the holder who signed | `redeem_resolved` | account 15 is neither 14 nor 2 (`redeem_resolved_apart`); account 15 is not account 0; `BurnOthers` |
 | The fees of the treasury | the treasury named in the program | `claim_fees` | none |
-| The payment of a redemption to the quote account | the user stored in the request | `execute_redemption_owner` | `WritesDeclared`, `UniqueKeys`, `Upward`, no `KeepsOwner`; where shares stay locked, `Shields` for the reserved lot |
+| The payment of a redemption to the quote account | the user stored in the request | `execute_redemption_owner` | `UniqueKeys`, `Upward`, `KeepsOwner` of calls that are not handed account 16; where shares stay locked, `Shields` for the reserved lot |
 
 A redemption whose quote account the user did not own as usable is paid into the pool's deposit escrow, with the request
 recording it as owed; the last row is about every other destination. A deposit whose share account the user did not own as
 usable has the shares minted into the pool's share escrow instead (account 19, the escrow named in the pool), with all of
 them recorded on the request as owed to the user (`Minted`).
 
-`KeepsOwner` is a **hypothesis about the called program**, never an axiom: a call of the order named changes none of the
-32 bytes of the owner field of the account named. `LpDistinct.lean` draws it from two named rules of the runtime, both
-assumptions:
+`KeepsOwner` is a **hypothesis about the called program**, never an axiom: a passed call of the order named changes none of
+the 32 bytes of the owner field of the account named. The built-in programs obey it for every call that is not handed the
+account:
 
-- `WritesDeclared`: a called program changes no byte of an account's owner field unless the call names the account's
-  **public key** as writable. It is assumed only of calls with a valid account mapping: the call passes the runtime's
-  checks of signer seeds, privileges and places of the account infos it uses (`cpiPrivilegesValid`,
-  `cpiAccountInfosValid`, so an account named as writable was writable for this program), every account info of the call
-  points its lamports at the loader's address for one of the transaction's accounts (`Mapped`), every account named as writable is one
-  of them (`Listed`), and its key reads in the memory of the call as the transaction gave it (`NamesInput`). Of any other
-  call nothing is assumed. `keeps_order` and `keeps_transfer` show that the calls they are used for are of this kind.
-- `UniqueKeys`: two entries of the input that are not marked as repeats have different keys.
-
-`keys_distinct` gives from `UniqueKeys` that accounts which `collectPaired` keeps in different places have different keys.
-`keeps_order`, `keeps_transfer` and `keeps_shares` then give `KeepsOwner` for calls that name their writable accounts by
-the keys of the input (`OnInput`). The program's calls are shown to be of this kind for the quote transfer of
-`CollectRequest` (`collect_request`), for the burn of a redemption (`redeem_runs`, following the keys through fee
-settlement) and for the burn of a resolved pool (`redeem_resolved`). **For the deposit it is not shown**: the
-`KeepsOwner` of its move and mint stays an assumption as written, over any memory with the order in it, which is more than
-the runtime's rule gives. For the redemption, `execute_redemption_owner` (`LpOwner.lean`) joins the two: from the
-entrypoint's collection of the accounts to the calls of the handler, where the pool's capital is paid to account 16, the
-order is given with the user as its token owner and, where shares remain locked, `Shields` for the reserved lot, under
-`WritesDeclared`, `UniqueKeys`, `Upward` and the assumptions of
-`execute_redemption`. No condition `KeepsOwner` is left in it.
+- `collect_request_owner` and `execute_redemption_owner` ask it only of such calls (`Unhanded`), so
+  `keepsOwner_builtin` discharges it outright.
+- The deposit asks it of its move and of its mint. `deposit_owner_builtin` discharges both when the move names neither the
+  user's share account nor the account that gets the rest, and the mint does not name the latter: plain facts about the
+  instruction's accounts.
+- `keeps_order`, `keeps_transfer` and `keeps_shares` give it for calls that name their accounts by the keys of the input
+  (`OnInput`), from the same rule. `keys_distinct` gives from `UniqueKeys`, that two entries of the input that are not marked
+  as repeats have different keys, that accounts which `collectPaired` keeps in different places have different keys.
 
 An account that a call names as writable gets no preservation from these rules. That its token owner stays the same there
 rests on the Token program's rule that only the owner, or the authority it names, changes it; no theorem here states or
@@ -434,12 +430,12 @@ uses that rule.
 `CollectRequest`: the user's share account (position 6) is neither the quote escrow (3) nor the user's quote account (5)
 (`collect_request_apart`); the only account it may be is the share mint (8), which the source accepts only when no share
 is owed, and then no share payment is ordered. Otherwise `collect_request` requires it to hold the user as token owner.
-`collect_request_owner` states both orders with the user as owner at the order, under `WritesDeclared` and the two
-inequalities of keys that `collect_request_apart` and `keys_distinct` give. `ExecuteLpRequest`: the only pair let through
+`collect_request_owner` states both orders with the user as owner at the order, under `KeepsOwner` of calls that are not
+handed account 6 and four inequalities of account positions. `ExecuteLpRequest`: the only pair let through
 is 15 and 0 (`execute_apart`), so the destination of a payment (16) is neither the share escrow (19) nor the share mint
 (2). For redemption, `execute_redemption_owner` joins successful account collection to the payment order. They assume `Upward`: the walk over the serialized accounts goes upwards and
-stays where the runtime puts accounts. `keepsOwner_of_idle`, `writesDeclared_of_idle`, `uniqueKeys_of_repeats` and
-`upward_of_repeats` show that the assumptions can be met.
+stays where the runtime puts accounts. `keepsOwner_builtin`, `uniqueKeys_of_repeats` and `upward_of_repeats` show that the
+assumptions can be met.
 
 What this does not say. That the Token program carries out the transfer; that the destination is at the order still a token
 account of the expected mint, or initialised (only the owner field is stated); and nothing about an order that is not in the
@@ -498,7 +494,7 @@ account 0, the two token accounts, the amount and `minOut` as signed or named. I
 owed amounts, slot or time.
 
 Its assumptions are `Input`, the free stack, `Near` for the instruction data, `DataKept` for the data and for the program
-id, `Shields` for the pool, `KeysKept` for the accounts it names again, `DistinctIds`, and that the program id is not the
+id, `Shields` for the pool, `AddressesKept` for the accounts it names again, `DistinctIds`, and that the program id is not the
 system program's. The orders are assumed to be given, not carried out. 
 
 **The redemption request without a lot** (`request_redeem_unlocked`, flag `NoLock` in byte 17 of the data). On success
@@ -522,9 +518,9 @@ allocated. The funding target of the lot is
 `base + 104 x perByte`, from the lamports the account at position 10 held.
 
 The lot is written **before** the transfer of the shares, so what is said about it needs one more assumption,
-`LeftAlone`: the calls of the listed orders change no byte, lamports included, of the account. The statement covers any
-account infos sent with such an order, so it is stronger than the runtime's rule, and the built-in programs of the pinned
-lean-svm do not satisfy it ([below](#the-runtime-rules-and-the-default-handler)). `LeftAlone` is assumed for the account at
+`LeftAlone`: the passed calls of the listed orders that are not handed the account change none of its bytes, lamports
+included. The built-in programs obey it (`leftAlone_builtin`). The theorem asks that positions 0, 3 and 7 are not position
+10, stated on the account addresses. `LeftAlone` is assumed for the account at
 position 10 and only for the orders that create the request account and for the transfer; none of them names it (the
 transfer names the share account, the share mint, the escrow and the signer). That the lot's address differs from those
 accounts is not proved from the hashes: the theorem also assumes that position 10 is not the request account
@@ -549,7 +545,7 @@ are read in `w`, and the payment is ordered in `q`, right after the record is wr
 is also the same after the payment if this program owns the record account when the payment is ordered and `Shields`
 holds for it; that the system program carried out the order to assign it is not proved, so neither is that condition. That the
 record can be created at all uses `system`, the key of the system program being all zero and not this program's.
-Its other assumptions are those of the redemption request, with `KeysKept` for positions 0 to 4, 10 to 12 and 14 to 16.
+Its other assumptions are those of the redemption request, with `AddressesKept` for positions 0 to 4, 10 to 12 and 14 to 16.
 
 **Collecting a locked lot** (`collect_drawn`). On success the signer is the holder named in the lot, the pool, the lot and
 the record at account 3 belong to this program, the lot names the pool and the signer, the record holds the lot's epoch and
@@ -625,7 +621,7 @@ of an account changes its data. No theorem runs over every instruction of the en
 **All locked lots together.** `lock_step`: a lock writes a range that starts at the pool's count of locked shares, raises
 the count by exactly its length, without wrap, and leaves the lock epoch. `lock_epoch_written`: the lot takes that epoch and
 starts at that count. `settlement_leaves_requests`: a settlement changes no word of a request or a reserved lot, which are
-other accounts of this program than the pool and the record, for which `Shields` is assumed. `reserved_empty`: a lot that holds shares is
+other accounts of this program than the pool and the record, apart from the instruction's accounts, for which `Shields` is assumed. `reserved_empty`: a lot that holds shares is
 never taken for a reservation again. `counted_tiles`: after any chain of such locks the ranges are adjacent and make up
 the count, which the settlement records as `T`. `cohort_orders`: the amounts that the program orders for different lots
 of that tiling add up, in whole numbers, to at most the recorded payment `Q`, in any order and whether or not all are

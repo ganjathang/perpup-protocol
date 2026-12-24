@@ -575,13 +575,25 @@ structure Burned (s t : SvmState) (program : Pubkey) (request mint vp shares owe
 def PaysUser (s : SvmState) (burn : Order) (dest escrow : UInt64) (user : Pubkey) (lot : Prop) (m : UInt64 → UInt8) : Prop :=
   dest ≠ escrow → lot → KeepsOwner s (OnInput s (Placed burn)) dest → ownerIn m dest = user
 
+/-- The pool block, in a state with the same words, holds only accounts of the instruction. -/
+theorem block_in {s t : SvmState} {arr x : UInt64} (c : Clear s arr 21 x)
+    (slot : ∀ j : UInt64, j.toNat < 13 → t.readU64 (arr + 8 + 8 * j) = s.readU64 (arr + 8 + 8 * j)) : Clear t (arr + 8) 13 x :=
+  fun j l => by rw [slot j l]; exact block_clear c (by decide) j l
+
+theorem beside_shares {s : SvmState} {block tokens op amount x : UInt64} (c : Clear s block 13 x) (d : Aside tokens x) :
+    Beside (shares (fun i => s.readU64 (block + 8 * i)) tokens op amount) x := by
+  simp only [Beside, LpPool.shares, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+  refine ⟨?_, ?_, c _ (by decide)⟩
+  · split <;> first | exact c _ (by decide) | exact d
+  · split <;> first | exact c _ (by decide) | exact d
+
 theorem redeem_runs {arr way vp pay lock : UInt64} {s : SvmState} {key : Pubkey} (i : Input s arr 21)
     (p : Party s way (s.readU64 (arr + 8 * 11)) (s.readU64 (arr + 8 * 1)) (s.readU64 (arr + 8 * 15)) (s.readU64 (arr + 8 * 14)) (s.readU64 (arr + 8 * 20)))
     (above : way.toNat + 40 ≤ arr.toNat) (vlow : s.stackSp.toNat ≤ vp.toNat) (vhigh : vp.toNat + 64 ≤ way.toNat)
     (room : 1192 ≤ s.stackSp.toNat)
     (ordinary : s.readU64 (vp + Val.ordinary) = s.readU64 (s.readU64 (arr + 8 * 2) + 88 + mintSupply))
     (sh : Shields s key (s.readU64 (arr + 8 * 14))) (own : readPubkey s (s.readU64 (arr + 8 * 14) + 40) = key)
-    (keys : KeysKept s (fun x => x = s.readU64 (arr + 8 * 11) ∨ x = s.readU64 (arr + 8 * 12)))
+    (keys : AddressesKept s (fun x => x = s.readU64 (arr + 8 * 11) ∨ x = s.readU64 (arr + 8 * 12)))
     (token : readPubkey s (s.readU64 (arr + 8 * 11) + 8) = tokenProgram) (core : readPubkey s (s.readU64 (arr + 8 * 12) + 8) = coreProgram)
     (ids : key ≠ coreProgram ∧ key ≠ tokenProgram)
     (burns : BurnSupply s (shares (fun j => s.readU64 (arr + 8 + 8 * j)) (s.readU64 (arr + 8 * 19)) 8
@@ -691,7 +703,10 @@ theorem redeem_runs {arr way vp pay lock : UInt64} {s : SvmState} {key : Pubkey}
       rw [slot2 _ (by decide), slot2 _ (by decide), slot2 _ (by decide)]
     rw [order] at burn
     refine .part burn.1 fun _ t3 e => ?_
-    obtain ⟨r3, spares, c, ix, infos, m, seeds, q, uc, placed, -, ran⟩ := burn.2 _ t3 e
+    obtain ⟨r3, spares, c, ix, infos, m, seeds, q, uc, placed, listed, ran⟩ := burn.2 _ t3 e
+    have shareBeside {x : UInt64} (cx : Clear s arr 21 x) : Beside (shares P (a 19) 8 n) x := by
+      have z := beside_shares (tokens := a 19) (op := 8) (amount := n) (block_in (t := t2) cx slot2) (cx 19 (by decide))
+      rwa [order] at z
     have h3 : t3.cpiHandler = s.cpiHandler := (burn.1.handler e).trans h2'
     have hc : c.cpiHandler = s.cpiHandler := (call_handler ran).symm.trans h3
     have c40 := r3.low; have c41 := r3.room
@@ -754,7 +769,9 @@ theorem redeem_runs {arr way vp pay lock : UInt64} {s : SvmState} {key : Pubkey}
         · exact at_call 19 (by decide)
         · dsimp only; rw [p1]; exact at_call 2 (by decide)
         · exact absurd rfl writable
-      exact (keeps.owner hc ⟨placed, named⟩ ran a16).trans (called.trans (ended2.trans ((moved o0 np lotOwned).trans (holds16 o0 np).2.2.2.1)))
+      exact (keeps.owner hc ⟨placed, named⟩ ran a16 (listed.mono fun y member => by
+        obtain ⟨b, hb, rfl⟩ := List.mem_map.mp member
+        exact shareBeside (i.clear 16 (by decide)) b hb)).trans (called.trans (ended2.trans ((moved o0 np lotOwned).trans (holds16 o0 np).2.2.2.1)))
     have out := withdraw_as (block := arr + 8) (v := vp) (dest := if owed == 0 then a 16 else a 18) (amount := pay) (s := t3)
       (c' := fun m inv => (Placed (moves P dest 7 pay) m inv ∨ Placed (movesPositioned P dest pay) m inv) ∧ Q m)
       b3 dest_acc (by have := sp2.2; have := r3.room; omega) (fun np m j k p => by
@@ -778,7 +795,7 @@ theorem redeem_runs {arr way vp pay lock : UInt64} {s : SvmState} {key : Pubkey}
           exact (ownerIn_unwritten k (by have := sp2.1; have := r3.low; omega) (in' 16 (by decide))).trans (owner o0 np lotOwned keeps))
     have list : Runs (payoutTo P dest pay Q)
         (fun t => Ran 776 t3 t ∧ pay ≤ t3.readU64 (vp + Val.capital) ∧
-          Spares (moves (fun i => t3.readU64 (arr + 8 + 8 * i)) (if owed == 0 then a 16 else a 18) 7 pay) t3 t)
+          Spares (movesPositioned (fun i => t3.readU64 (arr + 8 + 8 * i)) (if owed == 0 then a 16 else a 18) pay) t3 t)
         (withdraw (arr + 8) vp (if owed == 0 then a 16 else a 18) pay) t3 := by
       unfold payoutTo
       exact out
@@ -787,6 +804,9 @@ theorem redeem_runs {arr way vp pay lock : UInt64} {s : SvmState} {key : Pubkey}
     refine .part list.1 fun _ t4 e4 => .done fun _ t5 e5 => ?_
     obtain ⟨r4, funded, spares4⟩ := list.2 _ t4 e4
     have h4 : t4.cpiHandler = t3.cpiHandler := list.1.handler e4
+    have moveBeside {x : UInt64} (cx : Clear s arr 21 x) :
+        Beside (movesPositioned (fun i => t3.readU64 (arr + 8 + 8 * i)) dest pay) x :=
+      beside_positioned (block_in cx slot3) (by rw [← same]; split <;> first | exact cx 16 (by decide) | exact cx 18 (by decide))
     rw [val3 _ (by decide)] at funded
     have party4 : Party t4 way (a 11) (a 1) (a 15) (a 14) lot' := ((pt.keep ended.1).keep r3).keep r4
     have creates : Creates s t5 key (a 20) (a 1) (a 14) (s.readU64 (a 1 + 88 + Pool.lockedShares)) lock := by
@@ -808,26 +828,27 @@ theorem redeem_runs {arr way vp pay lock : UInt64} {s : SvmState} {key : Pubkey}
       have z := near (in' 11 (by decide)) (s := t2) (by have := sp2.1; omega)
       have core2 : readPubkey t2 (a 12 + 8) = coreProgram := ((fr 12 (by decide)).name (in' 12 (by decide))).trans core
       have core3 : readPubkey t3 (a 12 + 8) = coreProgram :=
-        (spares.2 (fun x => x = a 11 ∨ x = a 12) (a 12) (burn.1.handler e) (keys.of h2') (.inr rfl) (in' 12 (by decide))).trans core2
+        (spares.2 (fun x => x = a 11 ∨ x = a 12) (a 12) (burn.1.handler e) (keys.of h2') (.inr rfl) (in' 12 (by decide))
+          (shareBeside (i.clear 12 (by decide)))).trans core2
       have isReq : lot' = a 14 := isRequest
       have party : Party t4 way (a 11) (a 1) (a 15) (a 14) (a 14) := isReq ▸ party4
-      have carried (y : UInt64) (ay : Account y) (ysh : Shields s key y) (yown : readPubkey t2 (y + 40) = key) :
+      have carried (y : UInt64) (ay : Account y) (yc : Clear s arr 21 y) (ysh : Shields s key y) (yown : readPubkey t2 (y + 40) = key) :
           Steps.Kept y t2 t4 := by
         have k3 : Steps.Kept y t2 t3 := by
-          refine spares.1 key y (burn.1.handler e) (ysh.of h2') ay ?_ yown ?_
+          refine spares.1 key y (burn.1.handler e) (ysh.of h2') ay (shareBeside yc) ?_ yown ?_
           · rw [show (shares P (a 19) 8 n).program = a 11 from p10]; exact z.1
           · rw [show (shares P (a 19) 8 n).program = a 11 from p10, (fr 11 (by decide)).name (in' 11 (by decide)), token]
             exact Ne.symm ids.2
         have z' := near (in' 12 (by decide)) (s := t3) (by omega)
-        have prog : (moves (fun j => t3.readU64 (arr + 8 + 8 * j)) (if owed == 0 then a 16 else a 18) 7 pay).program = a 12 :=
+        have prog : (movesPositioned (fun j => t3.readU64 (arr + 8 + 8 * j)) (if owed == 0 then a 16 else a 18) pay).program = a 12 :=
           (slot3 _ (by decide)).trans p11
         rw [same] at prog
         have k4 : Steps.Kept y t3 t4 := by
-          refine spares4.1 key y h4 (ysh.of h3) ay (by rw [prog]; exact z'.1) ((k3.owner ay.2).trans yown) ?_
+          refine spares4.1 key y h4 (ysh.of h3) ay (moveBeside yc) (by rw [prog]; exact z'.1) ((k3.owner ay.2).trans yown) ?_
           rw [prog, core3]; exact Ne.symm ids.1
         exact k3.trans k4
-      have lotKept := carried (a 20) al lsh (((fr 20 (by decide)).owner al).trans lown)
-      have poolKept := carried (a 1) ap psh (((fr 1 (by decide)).owner ap).trans pown)
+      have lotKept := carried (a 20) al (i.clear 20 (by decide)) lsh (((fr 20 (by decide)).owner al).trans lown)
+      have poolKept := carried (a 1) ap (i.clear 1 (by decide)) psh (((fr 1 (by decide)).owner ap).trans pown)
       -- one byte of the lot's data or of the pool's locked shares, from the locking to the end
       have byte (y : UInt64) (ay : Account y) (ky : Steps.Kept y t2 t4) (c : UInt64) (lo' : y.toNat + 88 ≤ c.toNat) (hi : c.toNat < y.toNat + 720)
           (np : c.toNat < (a 1).toNat + 88 + 560 ∨ (a 1).toNat + 88 + 592 ≤ c.toNat)
@@ -870,18 +891,19 @@ theorem redeem_runs {arr way vp pay lock : UInt64} {s : SvmState} {key : Pubkey}
     have core2 : readPubkey t2 (a 12 + 8) = coreProgram := ((fr 12 (by decide)).name (in' 12 (by decide))).trans core
     have k3 : Steps.Kept (a 14) t2 t3 := by
       have z := near (in' 11 (by decide)) (s := t2) (by have := sp2.1; omega)
-      refine spares.1 key (a 14) (burn.1.handler e) (sh.of h2') a14 ?_ own2 ?_
+      refine spares.1 key (a 14) (burn.1.handler e) (sh.of h2') a14 (shareBeside (i.clear 14 (by decide))) ?_ own2 ?_
       · rw [show (shares P (a 19) 8 n).program = a 11 from p10]; exact z.1
       · rw [show (shares P (a 19) 8 n).program = a 11 from p10, (fr 11 (by decide)).name (in' 11 (by decide)), token]
         exact Ne.symm ids.2
     have core3 : readPubkey t3 (a 12 + 8) = coreProgram := by
-      refine (spares.2 (fun x => x = a 11 ∨ x = a 12) (a 12) (burn.1.handler e) (keys.of h2') (.inr rfl) (in' 12 (by decide))).trans core2
+      refine (spares.2 (fun x => x = a 11 ∨ x = a 12) (a 12) (burn.1.handler e) (keys.of h2') (.inr rfl) (in' 12 (by decide))
+        (shareBeside (i.clear 12 (by decide)))).trans core2
     have k4 : Steps.Kept (a 14) t3 t4 := by
       have z := near (in' 12 (by decide)) (s := t3) (by omega)
-      have prog : (moves (fun j => t3.readU64 (arr + 8 + 8 * j)) (if owed == 0 then a 16 else a 18) 7 pay).program = a 12 :=
+      have prog : (movesPositioned (fun j => t3.readU64 (arr + 8 + 8 * j)) (if owed == 0 then a 16 else a 18) pay).program = a 12 :=
         (slot3 _ (by decide)).trans p11
       rw [same] at prog
-      refine spares4.1 key (a 14) h4 (sh.of h3) a14 (by rw [prog]; exact z.1) ((k3.owner a14.2).trans own2) ?_
+      refine spares4.1 key (a 14) h4 (sh.of h3) a14 (moveBeside (i.clear 14 (by decide))) (by rw [prog]; exact z.1) ((k3.owner a14.2).trans own2) ?_
       rw [prog, core3]; exact Ne.symm ids.1
     exact ⟨carried k4 (carried k3 owes2),
       ((kept.trans (record_named r pt away)).trans (named_kept a14 k3)).trans (named_kept a14 k4)⟩
@@ -1038,7 +1060,7 @@ theorem redemption_runs {arr way vp : UInt64} {s : SvmState} {key : Pubkey} (i :
     (total : (s.readU64 (s.readU64 (arr + 8 * 2) + 88 + mintSupply)).toNat ≤ (s.readU64 (vp + Val.total)).toNat)
     (sh : Shields s key (s.readU64 (arr + 8 * 14))) (own : readPubkey s (s.readU64 (arr + 8 * 14) + 40) = key)
     (kind : s.readU8 (s.readU64 (arr + 8 * 14) + 88 + Req.kind) ≠ 0)
-    (keys : KeysKept s (fun x => x = s.readU64 (arr + 8 * 11) ∨ x = s.readU64 (arr + 8 * 12)))
+    (keys : AddressesKept s (fun x => x = s.readU64 (arr + 8 * 11) ∨ x = s.readU64 (arr + 8 * 12)))
     (token : readPubkey s (s.readU64 (arr + 8 * 11) + 8) = tokenProgram) (core : readPubkey s (s.readU64 (arr + 8 * 12) + 8) = coreProgram)
     (ids : key ≠ coreProgram ∧ key ≠ tokenProgram)
     (burns : BurnSupply s (shares (fun j => s.readU64 (arr + 8 + 8 * j)) (s.readU64 (arr + 8 * 19)) 8
@@ -1680,7 +1702,7 @@ theorem execute_running {arr program count : UInt64} {s : SvmState} {G : List Ca
     (own : Near s program) (room : 4096 ≤ s.stackSp.toNat)
     (poolShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
     (requestShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 14)))
-    (keys : KeysKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
+    (keys : AddressesKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
     (ids : DistinctIds (readPubkey s program))
     (unpriced : Accepted s arr program → ∀ back t,
       back = s.readU64 (s.readU64 (arr + 8 * 14) + 88 + Req.amount) ∨ back = 0 →
@@ -2115,11 +2137,15 @@ theorem execute_running {arr program count : UInt64} {s : SvmState} {G : List Ca
               exact z.trans checked.pool.2.2)
           (by rw [pool1]; exact poolShield.of handler1) (keys.of handler1) ⟨12, by decide, core1⟩
           (by rw [core1, key_s1 12 (by decide), checked.core]; exact Ne.symm ids.1)
-          (by rw [core1, pool1]; exact i.apart 12 1 (by decide) (by decide))
+          (by rw [pool1]; exact block_in (i.clear 1 (by decide)) slot1)
           (by rw [pool1]; rintro x ⟨j, l, rfl⟩; exact i.apart j 1 l.low (by decide))
           (by rw [pool1]; rintro x (rfl | ⟨rfl, ne⟩)
               · exact away
               · exact (i.apart 20 1 (by decide) (by decide)).resolve_left ne)
+          (by rintro x (rfl | ⟨rfl, -⟩)
+              · exact block_in (i.clear 14 (by decide)) slot1
+              · exact block_in (i.clear 20 (by decide)) slot1)
+          (by rintro x ⟨j, l, rfl⟩ _; exact block_in (i.clear j l.low) slot1)
         rw [settleCalls_congr (block := arr + 8) (v := s1) (P := fun j => s1.readU64 (arr + 8 + 8 * j))
           (Q := fun j => s.readU64 (arr + 8 + 8 * j)) slot1, pool1] at settle
         rw [show s1.readU64 (arr + 8 * 1) = s.readU64 (arr + 8 * 1) from i.same z8.ran 1 (by decide)] at E ⊢
@@ -2282,7 +2308,7 @@ theorem execute_running {arr program count : UInt64} {s : SvmState} {G : List Ca
     are the epoch of a reserved lot of this program. -/
 theorem fees_keep {arr program : UInt64} {s q w : SvmState} (i : Input s arr 21)
     (room : 4096 ≤ s.stackSp.toNat) (poolShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
-    (keys : KeysKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
+    (keys : AddressesKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
     (ids : DistinctIds (readPubkey s program)) (checked : Executable s program (fun j => s.readU64 (arr + 8 * j)))
     (handler : q.cpiHandler = s.cpiHandler) (uq : Uses 1400 s q)
     (se : settleFees (arr + 8) (s.readU64 (arr + 8 * 1) + 88) q = .ok () w) :
@@ -2320,9 +2346,10 @@ theorem fees_keep {arr program : UInt64} {s q w : SvmState} (i : Input s arr 21)
     (by rw [poolP]; exact poolShield.of handler) (keys.of handler)
     (by rw [coreP]; exact ⟨12, by simp [RunningKey], rfl⟩)
     (by rw [coreP, uq.name (near' 12 (by decide)).1 (by decide), checked.core]; exact Ne.symm ids.1)
-    (by rw [coreP, poolP]; exact i.apart 12 1 (by decide) (by decide))
+    (by rw [poolP]; exact block_in (i.clear 1 (by decide)) slot)
     (fun x ⟨j, m, e⟩ => by rw [poolP, e]; exact i.apart j 1 (RunningKey.low m) (by decide))
-    (fun _ h => h.elim)
+    (fun _ h => h.elim) (fun _ h => h.elim)
+    (fun x ⟨j, m, e⟩ _ => by rw [e]; exact block_in (i.clear j (RunningKey.low m)) slot)
   rw [poolP] at step
   have z := step.2 () w se
   have x : extent = 10328 := rfl
@@ -2350,7 +2377,8 @@ theorem fees_keep {arr program : UInt64} {s q w : SvmState} (i : Input s arr 21)
       (by rw [poolP]; exact ⟨rfl, size, magic⟩) (by rw [poolP, mine]; exact poolShield.of handler)
       (by rw [coreP]; exact keys_part (keys.of handler) (fun _ h => h ▸ ⟨12, by simp [RunningKey], rfl⟩))
       (by rw [coreP, mine, uq.name (near' 12 (by decide)).1 (by decide), checked.core]; exact Ne.symm ids.1)
-      (by rw [coreP, poolP]; exact i.apart 12 1 (by decide) (by decide)) al (by rw [poolP]; exact ap)
+      (by rw [coreP]; exact block_in (i.clear 12 (by decide)) slot) (by rw [poolP]; exact block_in (i.clear 1 (by decide)) slot)
+      al (by rw [poolP]; exact ap) (block_in (i.clear 20 (by decide)) slot)
       (by rw [mine]; exact lsh.of handler)
       (by rw [mine, uq.name (near' 20 (by decide)).1 (by decide)]; exact lown)
       (by rw [poolP]; exact se)
@@ -2362,7 +2390,7 @@ theorem execute_redemption {arr program count : UInt64} {s : SvmState} (i : Inpu
     (room : 4096 ≤ s.stackSp.toNat)
     (poolShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
     (requestShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 14)))
-    (keys : KeysKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
+    (keys : AddressesKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
     (ids : DistinctIds (readPubkey s program))
     (burns : BurnSupply s (shares (fun j => s.readU64 (arr + 8 + 8 * j)) (s.readU64 (arr + 8 * 19)) 8
       (s.readU64 (s.readU64 (arr + 8 * 14) + 88 + Req.amount))) (s.readU64 (arr + 8 * 2)))

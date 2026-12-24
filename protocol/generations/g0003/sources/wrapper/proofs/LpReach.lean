@@ -513,10 +513,10 @@ structure SettleCall (s t : SvmState) (arr data program : UInt64) : Prop where
   input : Input s arr 17
   room : 4096 ≤ s.stackSp.toNat
   near : Near s data
-  dataKept : DataKept s data (s.readU64 (arr + 8 * 1))
-  programKept : DataKept s (program - 1) (s.readU64 (arr + 8 * 1))
+  dataKept : DataKept s data arr 17
+  programKept : DataKept s (program - 1) arr 17
   shield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1))
-  keys : KeysKept s (fun x => ∃ j : UInt64, SettleKey j ∧ x = s.readU64 (arr + 8 * j))
+  keys : AddressesKept s (fun x => ∃ j : UInt64, SettleKey j ∧ x = s.readU64 (arr + 8 * j))
   ids : DistinctIds (readPubkey s program)
   system : readPubkey s program ≠ ⟨0, 0, 0, 0⟩
   ran : settleLocked arr data program s = .ok () t
@@ -539,7 +539,7 @@ structure RedeemCall (s t : SvmState) (arr program count : UInt64) : Prop where
   poolShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1))
   requestShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 14))
   lotShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 20))
-  keys : KeysKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j))
+  keys : AddressesKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j))
   ids : DistinctIds (readPubkey s program)
   burns : BurnSupply s (shares (fun j => s.readU64 (arr + 8 + 8 * j)) (s.readU64 (arr + 8 * 19)) 8
     (s.readU64 (s.readU64 (arr + 8 * 14) + 88 + Req.amount))) (s.readU64 (arr + 8 * 2))

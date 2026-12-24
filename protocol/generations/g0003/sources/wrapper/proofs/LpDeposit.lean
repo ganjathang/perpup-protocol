@@ -22,7 +22,7 @@ theorem transfer_keeps {token source dest pool args x : UInt64} {u : Unit} {s t 
     (arg : s.stackSp.toNat ≤ args.toNat ∧ args.toNat + 16 ≤ ACC_MEM_LO.toNat)
     (a1 : Account source) (a2 : Account (s.readU64 args)) (a3 : Account dest) (a4 : Account pool)
     (sh : Shields s key x) (ax : Account x) (own : readPubkey s (x + 40) = key) (tk : Account token)
-    (other : readPubkey s (token + 8) ≠ key) : Kept x s t := by
+    (other : readPubkey s (token + 8) ≠ key) (beside : ∀ y ∈ [source, s.readU64 args, dest, pool], Aside y x) : Kept x s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have handler : t.cpiHandler = s.cpiHandler := (transfer_makes room top arg a1 a2 a3 a4).handler h
   steps [transferSigned, signerFor] at h
@@ -32,12 +32,12 @@ theorem transfer_keeps {token source dest pool args x : UInt64} {u : Unit} {s t 
   have args8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
   rw [us.r64 (p := args) (by omega) (by omega), us.r64 (p := args + 8) (by omega) (by omega)] at h
   obtain ⟨_, _, m1, _, _, i1, _, _, m2, _, _, i2, _, _, m3, _, _, i3, _, _, m4, _, s8, i4, _, s9, hd, _, _, p1, _, _, p2, sg, _, ⟨_, _, p3, -, last⟩, rc, _, call, z, rfl⟩ := h
-  obtain ⟨ask, use, -, -⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
+  obtain ⟨ask, use, listed, -⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
   have x1 := ax.1; have x2 := ax.2; have t1 := tk.1; have t2 := tk.2
   have e40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
   have e8 : (token + 8).toNat = token.toNat + 8 := plus (by simp; omega)
   have hu := (call_handler call).symm.trans handler
-  refine (show Kept x s _ from ⟨fun a ha => use.mem a (by have := ha.1; omega), hu⟩).trans (call_shields call (sh.of hu) ?_ ?_)
+  refine (show Kept x s _ from ⟨fun a ha => use.mem a (by have := ha.1; omega), hu⟩).trans (call_shields call (sh.of hu) ?_ ?_ (listed.mono beside))
   · exact (use.key (by omega) (by omega)).trans own
   · rw [ask.1, use.key (p := token + 8) (by omega) (by omega)]
     exact other
@@ -47,7 +47,7 @@ theorem asset_keeps {way escrow dest mint amount token pool owner request lot x 
     (h : payAsset way escrow dest mint amount s = .ok v t) (p : Party s way token pool owner request lot)
     (room : 528 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account escrow) (a2 : Account dest) (a3 : Account mint)
     (sh : Shields s key x) (ax : Account x) (own : readPubkey s (x + 40) = key) (tk : Account token)
-    (other : readPubkey s (token + 8) ≠ key) : Kept x s t := by
+    (other : readPubkey s (token + 8) ≠ key) (beside : ∀ y ∈ [escrow, mint, dest, pool], Aside y x) : Kept x s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have handler : t.cpiHandler = s.cpiHandler := (asset_runs (amount := amount) p room top a1 a2 a3).1.handler h
   unfold payAsset at h
@@ -76,7 +76,7 @@ theorem asset_keeps {way escrow dest mint amount token pool owner request lot x 
   · have e40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
     have e8 : (token + 8).toNat = token.toNat + 8 := plus (by simp; omega)
     refine before.trans (transfer_keeps h (by rw [sp]; omega) (by rw [sp]; omega) (by rw [sp]; omega) a1 (by rw [r1]; exact a3) a2
-      p.accounts.1 (sh.of hu) ax ?_ tk ?_)
+      p.accounts.1 (sh.of hu) ax ?_ tk ?_ (by rw [r1]; exact beside))
     · exact (us.key (by omega) (by omega)).trans own
     · rw [us.key (p := token + 8) (by omega) (by omega)]; exact other
   · obtain ⟨-, rfl⟩ := pure_ok.mp h
@@ -239,10 +239,12 @@ theorem keeps_eq {s t : SvmState} (h : t.cpiHandler = s.cpiHandler) : KeepsOwner
 
 /-- A call that was made keeps the token owner of `x`, if calls of its order do. -/
 theorem called_owner {o : Order} {size : Nat} {s a b : SvmState} {x : UInt64} (k : KeepsOwner s (Placed o) x) (c : Called o size a b)
-    (h : b.cpiHandler = s.cpiHandler) (top : a.stackSp.toNat < ACC_MEM_LO.toNat) (ax : Account x) :
+    (h : b.cpiHandler = s.cpiHandler) (top : a.stackSp.toNat < ACC_MEM_LO.toNat) (ax : Account x) (beside : Beside o x) :
     readPubkey b (x + 88 + Tok.owner) = readPubkey a (x + 88 + Tok.owner) := by
-  obtain ⟨u, ix, infos, n, seeds, q, us, placed, -, ran⟩ := c
-  exact (k.owner ((call_handler ran).symm.trans h) placed ran ax).trans (us.name (o := Tok.owner) (near ax top).2 (by decide))
+  obtain ⟨u, ix, infos, n, seeds, q, us, placed, listed, ran⟩ := c
+  exact (k.owner ((call_handler ran).symm.trans h) placed ran ax (listed.mono fun y member => by
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp member
+    exact beside b hb)).trans (us.name (o := Tok.owner) (near ax top).2 (by decide))
 
 /-- The calls of an executed deposit: the money of the pool's part moves into the capital, the shares are minted, the rest
     is paid. `owedQ` and `owedS` are what the two destinations cannot take. At the mint order and at the payment order, the
@@ -253,7 +255,7 @@ theorem mint_runs {arr way vp held rest owedQ owedS cost minted dest : UInt64} {
     (above : way.toNat + 40 ≤ arr.toNat) (vlow : s.stackSp.toNat ≤ vp.toNat) (vhigh : vp.toNat + 64 ≤ way.toNat)
     (room : 1720 ≤ s.stackSp.toNat)
     (sh : Shields s key (s.readU64 (arr + 8 * 14))) (own : readPubkey s (s.readU64 (arr + 8 * 14) + 40) = key)
-    (keys : KeysKept s (fun x => x = s.readU64 (arr + 8 * 11) ∨ x = s.readU64 (arr + 8 * 12)))
+    (keys : AddressesKept s (fun x => x = s.readU64 (arr + 8 * 11) ∨ x = s.readU64 (arr + 8 * 12)))
     (token : readPubkey s (s.readU64 (arr + 8 * 11) + 8) = tokenProgram) (core : readPubkey s (s.readU64 (arr + 8 * 12) + 8) = coreProgram)
     (ids : key ≠ coreProgram ∧ key ≠ tokenProgram)
     (away : LpFees.Apart (s.readU64 (arr + 8 * 14)) (s.readU64 (arr + 8 * 1)))
@@ -293,6 +295,14 @@ theorem mint_runs {arr way vp held rest owedQ owedS cost minted dest : UInt64} {
   have p10 : P Blk.token = a 11 := by simp only [P, a, shift]; rfl
   have p11 : P Blk.core = a 12 := by simp only [P, a, shift]; rfl
   have apart (j k : UInt64) (lj : j.toNat < 21) (lk : k.toNat < 21) : a j = a k ∨ LpFees.Apart (a j) (a k) := i.apart j k lj lk
+  have moveB {x : UInt64} (c : Clear s arr 21 x) : Beside (moves P (a 18) 6 cost) x := by
+    have k := block_in (t := s) c fun _ _ => rfl
+    simp only [Beside, moves, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+    exact ⟨k _ (by decide), k _ (by decide), k _ (by decide), c 18 (by decide), k _ (by decide), k _ (by decide), k _ (by decide)⟩
+  have shareB {x : UInt64} (c : Clear s arr 21 x) : Beside (shares P dest 7 minted) x :=
+    beside_shares (block_in (t := s) c fun _ _ => rfl)
+      (by rw [hd]; split <;> first | exact c 17 (by decide) | exact c 19 (by decide))
+  have clearA (k : UInt64) (l : k.toNat < 21) : Clear s arr 21 (a k) := i.clear k l
   refine .next fun _ t2 r => ?_
   have h2' : t2.cpiHandler = s.cpiHandler := handler_ok r
   have ended := record_ok r p
@@ -344,7 +354,7 @@ theorem mint_runs {arr way vp held rest owedQ owedS cost minted dest : UInt64} {
     (fun m i un placed => by
       refine ⟨order' ▸ placed, fun none keeps => ?_⟩
       exact (ownerIn_unwritten un top3 (in' 17 (by decide))).trans
-        ((called_owner keeps moved3 h3 top2 (in' 17 (by decide))).trans (recorded 17 (by decide) (shareApart none))))
+        ((called_owner keeps moved3 h3 top2 (in' 17 (by decide)) (moveB (clearA 17 (by decide)))).trans (recorded 17 (by decide) (shareApart none))))
   rw [order'] at mint
   refine .part mint.1 fun _ t4 e4 => ?_
   obtain ⟨r4, spares4, minted4⟩ := mint.2 _ t4 e4
@@ -370,8 +380,8 @@ theorem mint_runs {arr way vp held rest owedQ owedS cost minted dest : UInt64} {
     (fun nz m i un asks => by
       refine ⟨asks, fun keepsMove keepsMint => ?_⟩
       exact (ownerIn_unwritten un top4 (in' 16 (by decide))).trans
-        ((called_owner keepsMint minted4 h4 top3 (in' 16 (by decide))).trans
-          ((called_owner keepsMove moved3 h3 top2 (in' 16 (by decide))).trans (recorded 16 (by decide) (restApart (hback ▸ nz))))))
+        ((called_owner keepsMint minted4 h4 top3 (in' 16 (by decide)) (shareB (clearA 16 (by decide)))).trans
+          ((called_owner keepsMove moved3 h3 top2 (in' 16 (by decide)) (moveB (clearA 16 (by decide)))).trans (recorded 16 (by decide) (restApart (hback ▸ nz))))))
   rw [← List.append_nil (restTo _ _)]
   refine .part pay.1 fun _ t5 e5 => .done fun _ t6 e6 => ?_
   obtain ⟨r5, -⟩ := pay.2 _ t5 e5
@@ -389,20 +399,26 @@ theorem mint_runs {arr way vp held rest owedQ owedS cost minted dest : UInt64} {
     have k3 : Steps.Kept (a 14) t2 t3 := by
       have z := near (in' 12 (by decide)) (s := t2) (by have := sp2.1; omega)
       have prog : (moves P (a 18) 6 cost).program = a 12 := p11
-      refine spares3.1 key (a 14) (move.1.handler e) (sh.of h2') a14 (by rw [prog]; exact z.1) own2 ?_
+      refine spares3.1 key (a 14) (move.1.handler e) (sh.of h2') a14 (moveB (i.clear 14 (by decide))) (by rw [prog]; exact z.1) own2 ?_
       rw [prog, core2]; exact Ne.symm ids.1
     have token3 : readPubkey t3 (a 11 + 8) = tokenProgram :=
-      (spares3.2 (fun x => x = a 11 ∨ x = a 12) (a 11) (move.1.handler e) (keys.of h2') (.inl rfl) (in' 11 (by decide))).trans token2
+      (spares3.2 (fun x => x = a 11 ∨ x = a 12) (a 11) (move.1.handler e) (keys.of h2') (.inl rfl) (in' 11 (by decide))
+        (moveB (i.clear 11 (by decide)))).trans token2
     have k4 : Steps.Kept (a 14) t3 t4 := by
       have z := near (in' 11 (by decide)) (s := t3) (by omega)
       have prog : (shares P dest 7 minted).program = a 11 := p10
-      refine spares4.1 key (a 14) (mint.1.handler e4) (sh.of h3) a14 (by rw [prog]; exact z.1) ((k3.owner a14.2).trans own2) ?_
+      refine spares4.1 key (a 14) (mint.1.handler e4) (sh.of h3) a14 (shareB (i.clear 14 (by decide))) (by rw [prog]; exact z.1)
+        ((k3.owner a14.2).trans own2) ?_
       rw [prog, token3]; exact Ne.symm ids.2
     have token4 : readPubkey t4 (a 11 + 8) = tokenProgram :=
-      (spares4.2 (fun x => x = a 11 ∨ x = a 12) (a 11) (mint.1.handler e4) (keys.of h3) (.inl rfl) (in' 11 (by decide))).trans token3
+      (spares4.2 (fun x => x = a 11 ∨ x = a 12) (a 11) (mint.1.handler e4) (keys.of h3) (.inl rfl) (in' 11 (by decide))
+        (shareB (i.clear 11 (by decide)))).trans token3
     have k5 : Steps.Kept (a 14) t4 t5 :=
       asset_keeps e5 p4 (by omega) (by omega) (in' 18 (by decide)) (in' 16 (by decide)) (in' 10 (by decide)) (sh.of h4) a14
         ((k4.owner a14.2).trans ((k3.owner a14.2).trans own2)) (in' 11 (by decide)) (by rw [token4]; exact Ne.symm ids.2)
+        (by simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+            have c := i.clear 14 (by decide)
+            exact ⟨c 18 (by decide), c 10 (by decide), c 16 (by decide), c 1 (by decide)⟩)
     have owes5 := carried k5 (carried k4 (carried k3 owes2))
     exact ⟨closed.2 _ _ owes5,
       ((((record_named r p away).trans (named_kept a14 k3)).trans (named_kept a14 k4)).trans (named_kept a14 k5)).trans
@@ -465,7 +481,7 @@ theorem deposit_runs {arr way vp : UInt64} {s : SvmState} {key : Pubkey} (i : In
     (room : 1720 ≤ s.stackSp.toNat)
     (sh : Shields s key (s.readU64 (arr + 8 * 14))) (own : readPubkey s (s.readU64 (arr + 8 * 14) + 40) = key)
     (kind : (s.readU8 (s.readU64 (arr + 8 * 14) + 88 + Req.kind) == 0) = true)
-    (keys : KeysKept s (fun x => x = s.readU64 (arr + 8 * 11) ∨ x = s.readU64 (arr + 8 * 12)))
+    (keys : AddressesKept s (fun x => x = s.readU64 (arr + 8 * 11) ∨ x = s.readU64 (arr + 8 * 12)))
     (token : readPubkey s (s.readU64 (arr + 8 * 11) + 8) = tokenProgram) (core : readPubkey s (s.readU64 (arr + 8 * 12) + 8) = coreProgram)
     (ids : key ≠ coreProgram ∧ key ≠ tokenProgram)
     (away : LpFees.Apart (s.readU64 (arr + 8 * 14)) (s.readU64 (arr + 8 * 1)))
@@ -695,7 +711,7 @@ theorem execute_deposit {arr program count : UInt64} {s : SvmState} (i : Input s
     (room : 4096 ≤ s.stackSp.toNat)
     (poolShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
     (requestShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 14)))
-    (keys : KeysKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
+    (keys : AddressesKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
     (ids : DistinctIds (readPubkey s program))
     (deposit : s.readU8 (s.readU64 (arr + 8 * 14) + 88 + Req.kind) = 0) :
     ∃ l, Runs l (fun t => Accepted s arr program ∧ DepositOutcome s arr program count l t) (executeLpRequest arr program count) s := by
@@ -908,7 +924,7 @@ theorem deposit_no_dilution {arr program count : UInt64} {s : SvmState} (i : Inp
     (room : 4096 ≤ s.stackSp.toNat)
     (poolShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
     (requestShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 14)))
-    (keys : KeysKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
+    (keys : AddressesKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
     (ids : DistinctIds (readPubkey s program))
     (deposit : s.readU8 (s.readU64 (arr + 8 * 14) + 88 + Req.kind) = 0) :
     let a := fun j : UInt64 => s.readU64 (arr + 8 * j)
@@ -946,7 +962,7 @@ theorem deposit_all_made {arr program count : UInt64} {s : SvmState} (i : Input 
     (room : 4096 ≤ s.stackSp.toNat)
     (poolShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
     (requestShield : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 14)))
-    (keys : KeysKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
+    (keys : AddressesKept s (fun x => ∃ j : UInt64, RunningKey j ∧ x = s.readU64 (arr + 8 * j)))
     (ids : DistinctIds (readPubkey s program))
     (deposit : s.readU8 (s.readU64 (arr + 8 * 14) + 88 + Req.kind) = 0) :
     ∃ l, ∀ t, executeLpRequest arr program count s = .ok () t →

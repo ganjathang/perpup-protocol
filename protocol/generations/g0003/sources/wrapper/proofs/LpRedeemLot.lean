@@ -187,10 +187,11 @@ theorem lot_reserved {ask lot fund user system pool program : UInt64} {bump : UI
     (room : 712 ≤ t.stackSp.toNat) (above : t.stackSp.toNat ≤ ask.toNat) (w : ask.toNat + 152 < ACC_MEM_LO.toNat)
     (fu : t.readU64 (ask + Ask.user) = user) (fs : t.readU64 (ask + Ask.system) = system) (fp : t.readU64 (ask + Ask.program) = program)
     (fq : t.readU64 (ask + Ask.pool) = pool) (au : Account user) (ay : Account system) (al : Account lot) (own : Account (program - 8))
-    (bp : Beside t pool lot) (bu : Beside t user lot) (other : readPubkey t (system + 8) ≠ key) (keys : KeysKept t A)
-    (asys : A system) (aown : A (program - 8)) (auser : A user) (apool : A pool) :
+    (bp : Beside t pool lot) (bu : Beside t user lot) (other : readPubkey t (system + 8) ≠ key) (keys : AddressesKept t A)
+    (asys : A system) (aown : A (program - 8)) (auser : A user) (apool : A pool)
+    (wide : ∀ x, W x → Aside user x ∧ Aside lot x) (named : ∀ x, A x → Account x → Aside user x ∧ Aside lot x) :
     Runs (creation system user lot (t.readU64 (lot + 72)) fund lotSize (readPubkey t program))
-      (fun v => ∃ c, Ran 712 t c ∧ Leaves t c key A W ∧ Spares t c (creation system user lot (t.readU64 (lot + 72)) fund lotSize (readPubkey t program)) ∧
+      (fun v => ∃ c, Ran 712 t c ∧ Leaves t c key A W ∧ Spares t [user, lot] c (creation system user lot (t.readU64 (lot + 72)) fund lotSize (readPubkey t program)) ∧
         Wrote (lot + 88).toNat 96 c v ∧ v.cpiHandler = c.cpiHandler ∧ LotWritten v (lot + 88) bump (t.readU32 (ask + Ask.lot)) (t.readU64 (pool + 88 + Pool.lockEpoch))
           (readPubkey t (pool + 8)) (readPubkey t (user + 8)) (t.readU64 (ask + Ask.nonce)))
       (reserveLot ask (pool + 88) lot fund bump) t := by
@@ -260,7 +261,7 @@ theorem lot_reserved {ask lot fund user system pool program : UInt64} {bump : UI
   have sk : readPubkey v (system + 8) ≠ key := by rw [use.key (p := system + 8) (by omega) (by omega)]; exact other
   have q := use.room; have q' := use.low
   have made := create_runs (payer := user) (system := system) (target := lot) (program := program) (fund := fund) (size := lotSize)
-    (seeds := b + 160) (s := v) (W := W) (by omega) (by omega) ay au al own sk (keys.of hs) asys aown
+    (seeds := b + 160) (s := v) (W := W) (by omega) (by omega) ay au al own sk (keys.of hs) asys aown wide named
   rw [held, id] at made
   rw [← List.append_nil (creation _ _ _ _ _ _ _)]
   refine Runs.part made.1 fun z c e => ?_
@@ -275,12 +276,12 @@ theorem lot_reserved {ask lot fund user system pool program : UInt64} {bump : UI
   obtain ⟨rec, wr⟩ := lot_written ef (by omega) al bp bu
   rw [show c.readU32 (ask + Ask.lot) = t.readU32 (ask + Ask.lot) by rw [half, half, pask Ask.lot (by decide)],
     pask Ask.nonce (by decide), leaves.named pool apool bp.1, leaves.named user auser bu.1] at rec
-  have spared : Spares t c (creation system user lot (t.readU64 (lot + 72)) fund lotSize (readPubkey t program)) := by
-    intro x ax alone a p q''
+  have spared : Spares t [user, lot] c (creation system user lot (t.readU64 (lot + 72)) fund lotSize (readPubkey t program)) := by
+    intro x ax alone apart a p q''
     have far := ax.1
     have alone' : LeftAlone v (creation system user lot (t.readU64 (lot + 72)) fund lotSize (readPubkey t program)) x :=
-      fun c' m i inv h' b' h1' h2' => by rw [hs]; exact alone c' m i inv h' b' h1' h2'
-    exact (k x ax alone' a p q'').trans (use.mem a (by omega))
+      fun c' m i inv h' b' h1' h2' h3' => by rw [hs]; exact alone c' m i inv h' b' h1' h2' h3'
+    exact (k x ax alone' apart a p q'').trans (use.mem a (by omega))
   exact ⟨c, ⟨all.mem, all.low, by have := all.room; omega⟩, leaves, by rw [List.append_nil]; exact spared, wr,
     handler_ok (m := lotTail ask (lot + 88) user (pool + 8) (t.readU64 (pool + 88 + Pool.lockEpoch)) bump) ef, rec⟩
 
@@ -336,15 +337,15 @@ def Reserved (s t : SvmState) (program data : UInt64) (a : UInt64 → UInt64) (f
     that create the request account, then those that create the account at position 10, then one order of the Token
     program: the named shares from the account at position 5 to the pool's share escrow, on the signature of the account
     at position 0. The lot account is written before that order, so it rests on `alone`: neither the orders for the
-    request account nor the transfer is handed the account at position 10. -/
+    request account nor the transfer is handed the account at position 10, which `lotOwn` says of positions 0, 3 and 7. -/
 theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : Input s arr 11) (room : 4096 ≤ s.stackSp.toNat)
-    (nd : Near s data) (dd : DataKept s data (s.readU64 (arr + 8 * 1))) (dp : DataKept s (program - 1) (s.readU64 (arr + 8 * 1)))
-    (dl : LpFees.Apart (data - 7) (s.readU64 (arr + 8 * 10)))
+    (nd : Near s data) (dd : DataKept s data arr 11) (dp : DataKept s (program - 1) arr 11)
     (sh : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
-    (keys : KeysKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
+    (keys : AddressesKept s (fun x => x = s.readU64 (arr + 8 * 0) ∨ x = s.readU64 (arr + 8 * 1) ∨ x = s.readU64 (arr + 8 * 5) ∨
       x = s.readU64 (arr + 8 * 6) ∨ x = s.readU64 (arr + 8 * 8) ∨ x = s.readU64 (arr + 8 * 9)))
     (ids : DistinctIds (readPubkey s program)) (sys : readPubkey s program ≠ ⟨0, 0, 0, 0⟩)
     (two : s.readU64 (arr + 8 * 10) ≠ s.readU64 (arr + 8 * 4))
+    (lotOwn : ∀ y ∈ [s.readU64 (arr + 8 * 0), s.readU64 (arr + 8 * 3), s.readU64 (arr + 8 * 7)], y ≠ s.readU64 (arr + 8 * 10))
     (alone : LeftAlone s (creation (s.readU64 (arr + 8 * 9)) (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 4))
         (s.readU64 (s.readU64 (arr + 8 * 4) + 72)) (redeemTarget s data) requestSize (readPubkey s program) ++
       [Asks ⟨s.readU64 (arr + 8 * 8), s.readU64 (arr + 8 * 5), s.readU64 (arr + 8 * 7), s.readU64 (arr + 8 * 3),
@@ -441,7 +442,7 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
     have far : (data + o).toNat + 8 ≤ (a 1 + 88 + Pool.pendingRedeemShares).toNat ∨
         (a 1 + 88 + Pool.pendingRedeemShares).toNat + 8 ≤ (data + o).toNat := by
       rw [e, pending]
-      have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart
+      have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart 1 (by decide)
       generalize (data - 7).toNat = d7 at dn d8 y
       omega
     exact (xT.r64 (by omega) (by omega)).trans (uU.word nd (by omega))
@@ -489,7 +490,7 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
     have h : (program - 8 + 8).toNat = (program - 8).toNat + 8 := plus (by simp; omega)
     rwa [UInt64.sub_add_cancel] at h
   have preg : ACC_MEM_LO.toNat ≤ (program - 8).toNat ∧ (program - 8).toNat < 2 ^ 62 := e78 ▸ dp.region
-  have papart : (program - 8).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (program - 8).toNat := e78 ▸ dp.apart
+  have papart : (program - 8).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (program - 8).toNat := e78 ▸ dp.apart 1 (by decide)
   have progT : readPubkey T program = readPubkey s program := by
     have far : program.toNat + 32 ≤ (a 1 + 88 + Pool.pendingRedeemShares).toNat ∨
         (a 1 + 88 + Pool.pendingRedeemShares).toNat + 8 ≤ program.toNat := by omega
@@ -531,7 +532,40 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
     change readPubkey s (s.readU64 (arr + 8 * 9) + 8) ≠ _
     rw [csys]; exact fun h => sys h.symm
   let A : UInt64 → Prop := fun x => (x = a 0 ∨ x = a 1 ∨ x = a 5 ∨ x = a 6 ∨ x = a 8 ∨ x = a 9) ∨ x = program - 8 ∨ x = data - 7
-  have kA : KeysKept s A := fun m inv x hx => by
+  have clearA (x : UInt64) (hx : A x) : Clear s arr 11 x := by
+    rcases hx with (rfl | rfl | rfl | rfl | rfl | rfl) | rfl | rfl
+    · exact j.clear 0 (by decide)
+    · exact j.clear 1 (by decide)
+    · exact j.clear 5 (by decide)
+    · exact j.clear 6 (by decide)
+    · exact j.clear 8 (by decide)
+    · exact j.clear 9 (by decide)
+    · exact e78 ▸ dp.clear
+    · exact dd.clear
+  have two4 {x : UInt64} (c : Clear s arr 11 x) : Aside (a 0) x ∧ Aside (a 4) x := ⟨c 0 (by decide), c 4 (by decide)⟩
+  have two0 {x : UInt64} (c : Clear s arr 11 x) : Aside (a 0) x ∧ Aside (a 10) x := ⟨c 0 (by decide), c 10 (by decide)⟩
+  have four {x : UInt64} (c : Clear s arr 11 x) : ∀ y ∈ [a 5, a 7, a 3, a 0], Aside y x := by
+    simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+    exact ⟨c 5 (by decide), c 7 (by decide), c 3 (by decide), c 0 (by decide)⟩
+  -- none of the accounts that the other calls are handed is the lot account
+  have ne5 : a 5 ≠ a 10 := by
+    intro h
+    have z := checks.shareAcc.1
+    change readPubkey s (a 5 + 40) = tokenProgram at z
+    rw [h, own10s] at z
+    exact absurd z (by decide)
+  have ne0 : a 0 ≠ a 10 := lotOwn _ (by simp [a])
+  have ne3 : a 3 ≠ a 10 := lotOwn _ (by simp [a])
+  have ne7 : a 7 ≠ a 10 := lotOwn _ (by simp [a])
+  have ne4 : a 4 ≠ a 10 := fun h => two h.symm
+  have to10 := j.clear 10 (by decide)
+  have handed4 : ∀ y ∈ [a 0, a 4], y ≠ a 10 ∧ Aside y (a 10) := by
+    simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+    exact ⟨⟨ne0, to10 0 (by decide)⟩, ⟨ne4, to10 4 (by decide)⟩⟩
+  have handedT : ∀ y ∈ [a 5, a 7, a 3, a 0], y ≠ a 10 ∧ Aside y (a 10) := by
+    simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+    exact ⟨⟨ne5, to10 5 (by decide)⟩, ⟨ne7, to10 7 (by decide)⟩, ⟨ne3, to10 3 (by decide)⟩, ⟨ne0, to10 0 (by decide)⟩⟩
+  have kA : AddressesKept s A := fun m inv x hx => by
     rcases hx with h | h | h
     · exact keys m inv x h
     · exact dp.kept m inv x (h.trans e78.symm)
@@ -543,7 +577,7 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
     (word Ask.user (a 0) (by member)) (word Ask.system (a 9) (by member)) (word Ask.request (a 4) (by member))
     (word Ask.program program (by member)) (word Ask.fund fd (by member))
     (in' 0 (by decide)) (in' 9 (by decide)) (in' 4 (by decide)) preg other (kA.of hdF)
-    (Or.inl (by simp)) (Or.inr (Or.inl rfl))
+    (Or.inl (by simp)) (Or.inr (Or.inl rfl)) (fun x h => two4 (h ▸ j.clear 1 (by decide))) (fun x m _ => two4 (clearA x m))
   rw [heldF, progF, d23] at made
   refine Runs.part made.1 fun x c1 e1 => ?_
   obtain ⟨r1, l1, k1⟩ := made.2 x c1 e1
@@ -558,8 +592,8 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
   have held10 : c1.readU64 (a 10 + 72) = s.readU64 (a 10 + 72) := by
     have e : (a 10 + 72).toNat = (a 10).toNat + 72 := plus (by simp; omega)
     have aloneF : LeftAlone F (creation (a 9) (a 0) (a 4) (s.readU64 (a 4 + 72)) (redeemTarget s data) requestSize (readPubkey s program)) (a 10) :=
-      fun c m i inv h b' h1' h2' => by rw [hdF]; exact alone c (List.mem_append_left _ m) i inv h b' h1' h2'
-    have z := k1 (a 10) (in' 10 (by decide)) aloneF
+      fun c m i inv h b' h1' h2' h3' => by rw [hdF]; exact alone c (List.mem_append_left _ m) i inv h b' h1' h2' h3'
+    have z := k1 (a 10) (in' 10 (by decide)) aloneF handed4
     have same : c1.readU64 (a 10 + 72) = F.readU64 (a 10 + 72) :=
       read64_same (by omega) fun y ly hy => z y (by omega) (by omega)
     have inF : F.readU64 (a 10 + 72) = T.readU64 (a 10 + 72) := keepF _ (by omega) (by omega)
@@ -609,6 +643,7 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
       change readPubkey s (s.readU64 (arr + 8 * 9) + 8) ≠ _
       rw [csys]; exact fun h => sys h.symm)
     (kA.of hdc) (Or.inl (by simp)) (Or.inr (Or.inl rfl)) (Or.inl (by simp)) (Or.inl (by simp))
+    (fun x h => two0 (h ▸ j.clear 1 (by decide))) (fun x m _ => two0 (clearA x m))
   have nonce1 : c1.readU64 (ask + Ask.nonce) = (s.readU32 (data + 22)).toUInt64 :=
     word1 Ask.nonce _ (by decide) (word _ _ (by member))
   have number1 : c1.readU32 (ask + Ask.lot) = s.readU32 (data + 18) := by
@@ -628,7 +663,7 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
     have dk : readPubkey v (data - 7 + 8) = readPubkey s (data - 7 + 8) := by
       have far : (data - 7).toNat + 40 ≤ (a 1 + 88 + Pool.pendingRedeemShares).toNat ∨
           (a 1 + 88 + Pool.pendingRedeemShares).toNat + 8 ≤ (data - 7).toNat + 8 := by
-        have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart
+        have y : (data - 7).toNat + extent ≤ (a 1).toNat ∨ (a 1).toNat + extent ≤ (data - 7).toNat := dd.apart 1 (by decide)
         generalize (data - 7).toNat = d7 at y d8 ⊢
         omega
       have far2 : (data - 7 + 8).toNat + 32 ≤ ask.toNat + 112 ∨ ask.toNat + 120 ≤ (data - 7 + 8).toNat := by
@@ -642,7 +677,7 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
       have to2 : readPubkey c2 (data - 7 + 8) = readPubkey s (data - 7 + 8) :=
         (l2.named (data - 7) (Or.inr (Or.inr rfl)) dd.region).trans to1
       have off : (data - 7 + 8).toNat + 32 ≤ (a 10 + 88).toNat ∨ (a 10 + 88).toNat + 96 ≤ (data - 7 + 8).toNat := by
-        have y : (data - 7).toNat + extent ≤ (a 10).toNat ∨ (a 10).toNat + extent ≤ (data - 7).toNat := dl
+        have y : (data - 7).toNat + extent ≤ (a 10).toNat ∨ (a 10).toNat + extent ≤ (data - 7).toNat := dd.apart 10 (by decide)
         generalize (data - 7).toNat = d7 at y ed d8
         omega
       exact (key_same (by generalize (data - 7).toNat = d7 at ed d8; omega) fun y ly hy => wl.mem y (by omega)).trans to2
@@ -679,7 +714,7 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
       rw [keyv 8 (by decide) (Or.inl (by simp))]
       change readPubkey s (s.readU64 (arr + 8 * 8) + 8) ≠ _
       rw [show readPubkey s (s.readU64 (arr + 8 * 8) + 8) = tokenProgram from checks.token]
-      exact fun h => ids.2 h.symm) (kA.of hdV)
+      exact fun h => ids.2 h.symm) (kA.of hdV) (fun x h => four (h ▸ j.clear 1 (by decide))) (fun x m _ => four (clearA x m))
   have word3 (off w' : UInt64) (l : off.toNat ≤ 144) (e : F.readU64 (ask + off) = w') : c3.readU64 (ask + off) = w' := by
     have eo : (ask + off).toNat = ask.toNat + off.toNat := plus (by omega)
     have h1' : c1.readU64 (ask + off) = w' := word1 off w' l e
@@ -747,8 +782,8 @@ theorem request_redeem_locked {arr data program : UInt64} {s : SvmState} (j : In
     exact fits
   · refine rec.same (by omega) fun y ly hy => ?_
     have aloneV : LeftAlone v [Asks ⟨a 8, a 5, a 7, a 3, a 0, amount⟩] (a 10) :=
-      fun c m i inv h b' h1' h2' => by rw [hdV]; exact alone c (List.mem_append_right _ m) i inv h b' h1' h2'
-    have kept3 := k3 hd3 (a 10) (in' 10 (by decide)) aloneV y (by omega) (by omega)
+      fun c m i inv h b' h1' h2' h3' => by rw [hdV]; exact alone c (List.mem_append_right _ m) i inv h b' h1' h2' h3'
+    have kept3 := k3 hd3 (a 10) (in' 10 (by decide)) aloneV handedT y (by omega) (by omega)
     have e4' : (a 4 + 88).toNat = (a 4).toNat + 88 := plus (by simp; omega)
     exact (wr.mem y (by omega)).trans kept3
 

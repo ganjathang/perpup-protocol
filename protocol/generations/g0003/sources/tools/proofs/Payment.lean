@@ -225,6 +225,10 @@ theorem Input.keep {s t : SvmState} {arr : UInt64} {n k : Nat} (h : Input s arr 
   acc i l := by rw [h.same r i l]; exact h.acc i l
   apart i j l m := by rw [h.same r i l, h.same r j m]; exact h.apart i j l m
 
+/-- Every account of the instruction is such an account. -/
+theorem Input.clear {s : SvmState} {arr : UInt64} {n : Nat} (h : Input s arr n) (i : UInt64) (l : i.toNat < n) : Clear s arr n (s.readU64 (arr + 8 * i)) :=
+  fun j m => h.apart j i m l
+
 theorem near {s : SvmState} {x : UInt64} (a : Account x) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) : Near s x ∧ Near s (x + 88) := by
   have h1 := a.1; have h2 := a.2
   have e : (x + 88).toNat = x.toNat + 88 := plus (by simp; omega)

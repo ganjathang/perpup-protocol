@@ -2,9 +2,9 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  That a destination is none of the accounts a called program is told to write, from the program's own refusal of a
-  repeated account, and what that gives: a called program leaves the destination's token owner as it is, if it writes
-  only the accounts it is given as writable.
+  That a destination is none of the accounts a called program is handed, from the program's own refusal of a repeated
+  account, and what that gives: a called program leaves the destination's token owner as it is, if a call that is not
+  handed an account keeps it.
 -/
 import PerpUpG0003.Orders
 import PerpUpG0003.LpExits
@@ -17,100 +17,6 @@ open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders Per
   PerpUpG0003.Wrapper PerpUpG0003.LpExits
 
 /-! ### A called program writes only what it is given as writable -/
-
-/-- Every account the call names as writable is one of the `n` accounts of the transaction listed at `arr`. -/
-def Listed (s : SvmState) (arr : UInt64) (n : Nat) (m : UInt64 → UInt8) (inv : CpiInvocation) : Prop :=
-  ∀ meta' ∈ decodeCpiMetas m inv.metasPtr inv.metasLen.toNat, meta'.isWritable = true →
-    ∃ j : UInt64, j.toNat < n ∧ meta'.pubkeyPtr = s.readU64 (arr + 8 * j) + 8
-
-/-- Every account info of the call stands for one of the `n` accounts of the transaction listed at `arr`. -/
-def Mapped (s : SvmState) (arr : UInt64) (n : Nat) (inv : CpiInvocation) : Prop :=
-  ∀ info ∈ inv.infos, ∃ j : UInt64, j.toNat < n ∧ info.lamportsPtr = s.readU64 (arr + 8 * j) + 72
-
-/-- ASSUMED RUNTIME RULE, about the account at `x`, whose key stands at `x + 8` in `s`: **a called program changes no byte
-    of its token owner unless the call names that key as writable.** It is asked only of calls with a valid account
-    mapping: the call passes the runtime's checks of signer seeds, privileges (so a writable account was writable for the
-    caller) and places of the account infos it uses (`cpiPrivilegesValid`, `cpiAccountInfosValid`), every account info
-    stands for one of the transaction's accounts (`Mapped`), every account named as writable is one of them (`Listed`),
-    and its key reads in the memory of the call as the transaction gave it (`NamesInput`). Of any other call nothing is
-    assumed. It is a hypothesis of the theorems that use it, never an axiom. -/
-def WritesDeclared (s : SvmState) (arr : UInt64) (n : Nat) (x : UInt64) : Prop :=
-  ∀ (m : UInt64 → UInt8) (inv : CpiInvocation), cpiPrivilegesValid m inv = true → cpiAccountInfosValid m inv = true →
-    Mapped s arr n inv → Listed s arr n m inv → NamesInput s m inv →
-    (∀ meta' ∈ decodeCpiMetas m inv.metasPtr inv.metasLen.toNat, meta'.isWritable = true →
-      readPubkey s meta'.pubkeyPtr ≠ readPubkey s (x + 8)) →
-    ∀ a : UInt64, x.toNat + 120 ≤ a.toNat → a.toNat < x.toNat + 152 → (s.cpiHandler m inv).2 a = m a
-
-/-- The rule can be met: it holds of called programs that succeed and change nothing. -/
-theorem writesDeclared_of_idle (s : SvmState) (arr : UInt64) (n : Nat) (x : UInt64) (idle : s.cpiHandler = fun m _ => (0, m)) :
-    WritesDeclared s arr n x :=
-  fun _ _ _ _ _ _ _ _ _ _ _ => by rw [idle]
-
-/-- An order whose accounts are all accounts of the transaction, the writable ones with keys other than that of `x`, keeps
-    the token owner of `x`, in calls that name their writable accounts by the keys of `s`. -/
-theorem keeps_order {s : SvmState} {arr : UInt64} {n : Nat} {o : Order} {x : UInt64} (w : WritesDeclared s arr n x)
-    (listed : ∀ a ∈ o.accounts, ∃ j : UInt64, j.toNat < n ∧ a.1 = s.readU64 (arr + 8 * j))
-    (other : ∀ a ∈ o.accounts, a.2.1 ≠ 0 → readPubkey s (a.1 + 8) ≠ readPubkey s (x + 8)) :
-    KeepsOwner s (OnInput s (Placed o)) x := by
-  intro u t ix infos k seeds q rc handler placed run a low high
-  obtain ⟨⟨-, len, metas, -, -, sent⟩, names⟩ := placed
-  refine call_same run ?_
-  rw [handler]
-  have seat (meta' : CpiAccountMeta) (member : meta' ∈ decodeCpiMetas u.mem (callOf u ix infos k seeds q).metasPtr
-      (callOf u ix infos k seeds q).metasLen.toNat) (writable : meta'.isWritable = true) :
-      ∃ a ∈ o.accounts, meta' = seen a ∧ a.2.1 ≠ 0 := by
-    rw [len, metas] at member
-    obtain ⟨b, inside, rfl⟩ := List.mem_map.mp member
-    exact ⟨b, inside, rfl, by simpa [seen] using writable⟩
-  refine w _ _ (call_valid run).1 (call_valid run).2 (fun info member => ?_) (fun meta' member writable => ?_) names
-    (fun meta' member writable => ?_) a low high
-  · obtain ⟨b, inside, e⟩ := sent info member
-    obtain ⟨c, inner, rfl⟩ := List.mem_map.mp inside
-    obtain ⟨j, l, h⟩ := listed c inner
-    exact ⟨j, l, by rw [e, h]⟩
-  · obtain ⟨b, inside, rfl, -⟩ := seat meta' member writable
-    obtain ⟨j, l, e⟩ := listed b inside
-    exact ⟨j, l, by simp only [seen, e]⟩
-  · obtain ⟨b, inside, rfl, nz⟩ := seat meta' member writable
-    exact other b inside nz
-
-/-- The same for a transfer: its source and destination are the accounts it is given as writable. -/
-theorem keeps_transfer {s : SvmState} {arr : UInt64} {n : Nat} {c : Transfer} {x : UInt64} (w : WritesDeclared s arr n x)
-    (source : ∃ j : UInt64, j.toNat < n ∧ c.source = s.readU64 (arr + 8 * j))
-    (mint : ∃ j : UInt64, j.toNat < n ∧ c.mint = s.readU64 (arr + 8 * j))
-    (dest : ∃ j : UInt64, j.toNat < n ∧ c.dest = s.readU64 (arr + 8 * j))
-    (signer : ∃ j : UInt64, j.toNat < n ∧ c.signer = s.readU64 (arr + 8 * j))
-    (source' : readPubkey s (c.source + 8) ≠ readPubkey s (x + 8)) (dest' : readPubkey s (c.dest + 8) ≠ readPubkey s (x + 8)) :
-    KeepsOwner s (OnInput s (Asks c)) x := by
-  intro u t ix infos k seeds q rc handler asks run a low high
-  obtain ⟨⟨-, len, -, metas, -, -, -, sent⟩, names⟩ := asks
-  refine call_same run ?_
-  rw [handler]
-  have seat (meta' : CpiAccountMeta) (member : meta' ∈ decodeCpiMetas u.mem (callOf u ix infos k seeds q).metasPtr
-      (callOf u ix infos k seeds q).metasLen.toNat) (writable : meta'.isWritable = true) :
-      meta'.pubkeyPtr = c.source + 8 ∨ meta'.pubkeyPtr = c.dest + 8 := by
-    rw [len, show (4 : UInt64).toNat = 4 from rfl, metas] at member
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl | rfl
-    · exact .inl rfl
-    · cases writable
-    · exact .inr rfl
-    · cases writable
-  refine w _ _ (call_valid run).1 (call_valid run).2 (fun info member => ?_) (fun meta' member writable => ?_) names
-    (fun meta' member writable => ?_) a low high
-  · obtain ⟨b, inside, e⟩ := sent info member
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at inside
-    rcases inside with rfl | rfl | rfl | rfl
-    · obtain ⟨j, l, h⟩ := source; exact ⟨j, l, by rw [e, h]⟩
-    · obtain ⟨j, l, h⟩ := mint; exact ⟨j, l, by rw [e, h]⟩
-    · obtain ⟨j, l, h⟩ := dest; exact ⟨j, l, by rw [e, h]⟩
-    · obtain ⟨j, l, h⟩ := signer; exact ⟨j, l, by rw [e, h]⟩
-  · rcases seat meta' member writable with e | e
-    · obtain ⟨j, l, h⟩ := source; exact ⟨j, l, by rw [e, h]⟩
-    · obtain ⟨j, l, h⟩ := dest; exact ⟨j, l, by rw [e, h]⟩
-  · rcases seat meta' member writable with e | e
-    · rw [e]; exact source'
-    · rw [e]; exact dest'
 
 /-! ### The entrypoint's account list -/
 
@@ -501,13 +407,14 @@ theorem collect_request_apart {s t : SvmState} {a0 arr : UInt64} {done : Unit} (
     · exact no' e
   exact ⟨apart 3 (by decide) (by decide) (by decide) (by decide), apart 5 (by decide) (by decide) (by decide) (by decide)⟩
 
-/-- **`CollectRequest`: at each of its two orders the destination belongs to the user**, if a called program writes only
-    what it is given as writable and neither the quote escrow nor the user's quote account has the key of the user's share
-    account. `collect_request_apart` and `keys_distinct` give the two statements about keys. -/
+/-- **`CollectRequest`: at each of its two orders the destination belongs to the user**, if the account of the user's share
+    account is none of the four accounts of the payment out of the quote escrow. `hands` asks of the Token program that a
+    call which is not handed that account keeps its token owner; the built-in programs do (`keepsOwner_builtin`).
+    `collect_request_apart` and `keys_distinct` give that the accounts differ. -/
 theorem collect_request_owner {arr program : UInt64} {s : SvmState} (i : Input s arr 10) (own : Near s program)
-    (room : 2048 ≤ s.stackSp.toNat) (declared : WritesDeclared s arr 10 (s.readU64 (arr + 8 * 6)))
-    (escrow : readPubkey s (s.readU64 (arr + 8 * 3) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * 6) + 8))
-    (quoteAccount : readPubkey s (s.readU64 (arr + 8 * 5) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * 6) + 8)) :
+    (room : 2048 ≤ s.stackSp.toNat) (hands : KeepsOwner s (Unhanded (s.readU64 (arr + 8 * 6))) (s.readU64 (arr + 8 * 6)))
+    (escrow : s.readU64 (arr + 8 * 3) ≠ s.readU64 (arr + 8 * 6)) (mint : s.readU64 (arr + 8 * 7) ≠ s.readU64 (arr + 8 * 6))
+    (quoteAccount : s.readU64 (arr + 8 * 5) ≠ s.readU64 (arr + 8 * 6)) (signer : s.readU64 (arr + 8 * 1) ≠ s.readU64 (arr + 8 * 6)) :
     let a := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let user := readPubkey s (a 2 + 88 + Req.user)
     Runs (paidTo ⟨a 9, a 3, a 7, a 5, a 1, s.readU64 (a 2 + 88 + Req.owedQuote)⟩ user ++
@@ -527,8 +434,9 @@ theorem collect_request_owner {arr program : UInt64} {s : SvmState} (i : Input s
     dsimp only
     split
     · exact .nil
-    · exact .cons (fun _ _ q => ⟨q.1, q.2 fun _ => keeps_transfer declared ⟨3, by decide, rfl⟩ ⟨7, by decide, rfl⟩ ⟨5, by decide, rfl⟩ ⟨1, by decide, rfl⟩
-        escrow quoteAccount⟩) .nil
+    · exact .cons (fun _ _ q => ⟨q.1, q.2 fun _ => hands.fewer fun _ _ p => asks_unhanded p.1 (by
+        simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+        exact ⟨escrow, mint, quoteAccount, signer⟩)⟩) .nil
   unfold paidTo at second ⊢
   dsimp only at second ⊢
   split
@@ -569,26 +477,40 @@ theorem redeem_resolved_apart {s t : SvmState} {a0 arr : UInt64} {done : Unit} (
 
 /-! ### The orders that change shares -/
 
-/-- A mint or a burn of shares keeps the token owner of an account whose key is neither that of the share mint nor that
-    of the share account it names, in calls that name their writable accounts by the keys of `s`. The share account, the
-    share mint and the pool are accounts of the transaction. -/
-theorem keeps_shares {s : SvmState} {arr : UInt64} {n : Nat} {P : UInt64 → UInt64} {tokens op amount x : UInt64}
-    (w : WritesDeclared s arr n x)
-    (holder : ∃ j : UInt64, j.toNat < n ∧ tokens = s.readU64 (arr + 8 * j))
-    (mint : ∃ j : UInt64, j.toNat < n ∧ P Blk.shareMint = s.readU64 (arr + 8 * j))
-    (pool : ∃ j : UInt64, j.toNat < n ∧ P Blk.pool = s.readU64 (arr + 8 * j))
-    (holder' : readPubkey s (tokens + 8) ≠ readPubkey s (x + 8)) (mint' : readPubkey s (P Blk.shareMint + 8) ≠ readPubkey s (x + 8)) :
+/-- A call of an order that is not handed the account at `x`. -/
+theorem placed_unhanded {o : Order} {x : UInt64} {m : UInt64 → UInt8} {inv : CpiInvocation} (placed : Placed o m inv)
+    (other : ∀ a ∈ o.accounts, a.1 ≠ x) : Unhanded x m inv := by
+  intro info member e
+  obtain ⟨y, inside, q⟩ := placed.2.2.2.2.2 info member
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp inside
+  exact other b hb (by rw [q] at e; simpa using e)
+
+/-- **With the built-in programs an order keeps the token owner of every account it does not name.** -/
+theorem keepsOwner_placed {s : SvmState} (h : s.cpiHandler = defaultCpiHandler) {o : Order} {x : UInt64} (ax : Account x)
+    (other : ∀ a ∈ o.accounts, a.1 ≠ x) : KeepsOwner s (Placed o) x :=
+  keepsOwner_builtin h ax.1 fun _ _ p => placed_unhanded p other
+
+/-- What `execute_deposit` asks of its two orders, for the built-in programs: the move of the money names neither the user's
+    share account nor the account that gets the rest, and the mint does not name the latter. -/
+theorem deposit_owner_builtin {s : SvmState} (h : s.cpiHandler = defaultCpiHandler) {P : UInt64 → UInt64}
+    {escrow dest cost minted rest share : UInt64} (ar : Account rest) (as' : Account share)
+    (moveShare : ∀ y ∈ (LpPool.moves P escrow 6 cost).accounts, y.1 ≠ share)
+    (moveRest : ∀ y ∈ (LpPool.moves P escrow 6 cost).accounts, y.1 ≠ rest)
+    (mintRest : ∀ y ∈ (LpPool.shares P dest 7 minted).accounts, y.1 ≠ rest) :
+    KeepsOwner s (Placed (LpPool.moves P escrow 6 cost)) share ∧ KeepsOwner s (Placed (LpPool.moves P escrow 6 cost)) rest ∧
+      KeepsOwner s (Placed (LpPool.shares P dest 7 minted)) rest :=
+  ⟨keepsOwner_placed h as' moveShare, keepsOwner_placed h ar moveRest, keepsOwner_placed h ar mintRest⟩
+
+/-- A mint or a burn of shares keeps the token owner of an account that is neither the share mint, the pool nor the share
+    account it names. -/
+theorem keeps_shares {s : SvmState} {P : UInt64 → UInt64} {tokens op amount x : UInt64}
+    (hands : KeepsOwner s (Unhanded x) x) (holder : tokens ≠ x) (mint : P Blk.shareMint ≠ x) (pool : P Blk.pool ≠ x) :
     KeepsOwner s (OnInput s (Placed (LpPool.shares P tokens op amount))) x := by
-  refine keeps_order w (fun a member => ?_) fun a member writable => ?_
-  · simp only [LpPool.shares, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl
-    · dsimp only; split <;> assumption
-    · dsimp only; split <;> assumption
-    · exact pool
-  · simp only [LpPool.shares, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl
-    · dsimp only; split <;> assumption
-    · dsimp only; split <;> assumption
-    · exact absurd rfl writable
+  refine hands.fewer fun _ _ p => placed_unhanded p.1 fun a member => ?_
+  simp only [LpPool.shares, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl
+  · dsimp only; split <;> assumption
+  · dsimp only; split <;> assumption
+  · exact pool
 
 end PerpUpG0003.LpDistinct

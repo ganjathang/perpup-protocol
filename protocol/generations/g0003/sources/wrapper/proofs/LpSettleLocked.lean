@@ -202,15 +202,17 @@ theorem end_written {p e epoch pay : UInt64} {u : Unit} {t v : SvmState} (h : en
     are the pool's locked shares. -/
 theorem end_created {arr program fund pay : UInt64} {bump : UInt8} {t : SvmState} {key : Pubkey} {A W : UInt64 → Prop} {n : Nat}
     (i : Input t arr n) (big : 16 < n) (room : 712 ≤ t.stackSp.toNat)
-    (own : Account (program - 8)) (other : readPubkey t (t.readU64 (arr + 8 * 16) + 8) ≠ key) (keys : KeysKept t A)
+    (own : Account (program - 8)) (other : readPubkey t (t.readU64 (arr + 8 * 16) + 8) ≠ key) (keys : AddressesKept t A)
     (asys : A (t.readU64 (arr + 8 * 16))) (aown : A (program - 8))
     (sh : Shields t key (t.readU64 (arr + 8 * 1))) (mine : readPubkey t (t.readU64 (arr + 8 * 1) + 40) = key)
     (wpool : W (t.readU64 (arr + 8 * 1)))
     (apart : (t.readU64 (arr + 8 * 15)).toNat + extent ≤ (t.readU64 (arr + 8 * 1)).toNat ∨
-      (t.readU64 (arr + 8 * 1)).toNat + extent ≤ (t.readU64 (arr + 8 * 15)).toNat) :
+      (t.readU64 (arr + 8 * 1)).toNat + extent ≤ (t.readU64 (arr + 8 * 15)).toNat)
+    (wide : ∀ x, W x → Aside (t.readU64 (arr + 8 * 0)) x ∧ Aside (t.readU64 (arr + 8 * 15)) x)
+    (named : ∀ x, A x → Account x → Aside (t.readU64 (arr + 8 * 0)) x ∧ Aside (t.readU64 (arr + 8 * 15)) x) :
     let a := fun j : UInt64 => t.readU64 (arr + 8 * j)
     Runs (creation (a 16) (a 0) (a 15) (t.readU64 (a 15 + 72)) fund epochEndSize (readPubkey t program))
-      (fun v => ∃ c, Ran 712 t c ∧ Leaves t c key A W ∧ Spares t c (creation (a 16) (a 0) (a 15) (t.readU64 (a 15 + 72)) fund epochEndSize (readPubkey t program)) ∧
+      (fun v => ∃ c, Ran 712 t c ∧ Leaves t c key A W ∧ Spares t [a 0, a 15] c (creation (a 16) (a 0) (a 15) (t.readU64 (a 15 + 72)) fund epochEndSize (readPubkey t program)) ∧
         Wrote (a 15 + 88).toNat 32 c v ∧ v.cpiHandler = c.cpiHandler ∧
         EndWritten v (a 15 + 88) (t.readU64 (a 1 + 88 + Pool.lockEpoch)) (t.readU64 (a 1 + 88 + Pool.lockedShares)) pay)
       (writeEpochEnd arr program bump fund pay) t := by
@@ -291,7 +293,7 @@ theorem end_created {arr program fund pay : UInt64} {bump : UInt8} {t : SvmState
     rw [use.key (p := a 16 + 8) (by omega) (by omega)]; exact other
   have q := use.room; have q' := use.low
   have made := create_runs (payer := a 0) (system := a 16) (target := a 15) (program := program) (fund := fund) (size := epochEndSize)
-    (seeds := b + 160) (s := v13) (W := W) (by omega) (by omega) ya (in' 0 (by decide)) ra own sk (keys.of hs) asys aown
+    (seeds := b + 160) (s := v13) (W := W) (by omega) (by omega) ya (in' 0 (by decide)) ra own sk (keys.of hs) asys aown wide named
   rw [held, id] at made
   rw [← List.append_nil (creation _ _ _ _ _ _ _)]
   refine Runs.part made.1 fun z c ev => ?_
@@ -306,12 +308,12 @@ theorem end_created {arr program fund pay : UInt64} {bump : UInt8} {t : SvmState
     have kp := leaves.kept (a 1) pa wpool sh mine
     exact kp.word pa.2 (o := Pool.lockedShares) (by decide)
   rw [shares] at rec
-  have spared : Spares t c (creation (a 16) (a 0) (a 15) (t.readU64 (a 15 + 72)) fund epochEndSize (readPubkey t program)) := by
-    intro x ax alone y p q''
+  have spared : Spares t [a 0, a 15] c (creation (a 16) (a 0) (a 15) (t.readU64 (a 15 + 72)) fund epochEndSize (readPubkey t program)) := by
+    intro x ax alone apart y p q''
     have far := ax.1
     have alone' : LeftAlone v13 (creation (a 16) (a 0) (a 15) (t.readU64 (a 15 + 72)) fund epochEndSize (readPubkey t program)) x :=
-      fun c' m i' inv h' b' h1'' h2'' => by rw [hs]; exact alone c' m i' inv h' b' h1'' h2''
-    exact (k x ax alone' y p q'').trans (use.mem y (by omega))
+      fun c' m i' inv h' b' h1'' h2'' h3'' => by rw [hs]; exact alone c' m i' inv h' b' h1'' h2'' h3''
+    exact (k x ax alone' apart y p q'').trans (use.mem y (by omega))
   exact ⟨c, ⟨all.mem, all.low, by have := all.room; omega⟩, leaves, by rw [List.append_nil]; exact spared, wr,
     handler_ok (m := endTail (a 1 + 88) (a 15 + 88) (t.readU64 (a 1 + 88 + Pool.lockEpoch)) pay) ef, rec⟩
 
@@ -340,15 +342,14 @@ theorem prepare_runs {block : UInt64} {s : SvmState} {key : Pubkey} {A : UInt64 
     (size : s.readU64 (s.readU64 (block + 8 * Blk.pool) + 80) = poolSize)
     (magic : s.readU64 (s.readU64 (block + 8 * Blk.pool) + 88) = poolMagic)
     (sh : Shields s key (s.readU64 (block + 8 * Blk.pool)))
-    (keys : KeysKept s A) (hasCore : A (s.readU64 (block + 8 * Blk.core)))
+    (keys : AddressesKept s A) (hasCore : A (s.readU64 (block + 8 * Blk.core)))
     (other : readPubkey s (s.readU64 (block + 8 * Blk.core) + 8) ≠ key)
-    (core : s.readU64 (block + 8 * Blk.core) = s.readU64 (block + 8 * Blk.pool) ∨
-      LpFees.Apart (s.readU64 (block + 8 * Blk.core)) (s.readU64 (block + 8 * Blk.pool)))
+    (poolClear : Clear s block 13 (s.readU64 (block + 8 * Blk.pool))) (named : ∀ x, A x → Account x → Clear s block 13 x)
     (accounts : ∀ x, A x → x = s.readU64 (block + 8 * Blk.pool) ∨ LpFees.Apart x (s.readU64 (block + 8 * Blk.pool))) :
     let P := fun i : UInt64 => s.readU64 (block + 8 * i)
     let v := after (prepareStart block) s
     Runs (claims block s ++ settleCalls P block v)
-      (fun t => Ran 1752 s t ∧ Leaves s t key A (fun x => LpFees.Apart x (P Blk.pool)) ∧
+      (fun t => Ran 1752 s t ∧ Leaves s t key A (fun x => LpFees.Apart x (P Blk.pool) ∧ Clear s block 13 x) ∧
         readPubkey t (P Blk.pool + 40) = key ∧
         ∀ o ∈ cohortFields, t.readU64 (P Blk.pool + 88 + o) = s.readU64 (P Blk.pool + 88 + o))
       (prepareSettlement block (P Blk.pool + 88)) s := by
@@ -384,8 +385,8 @@ theorem prepare_runs {block : UInt64} {s : SvmState} {key : Pubkey} {A : UInt64 
       simp only [Pool.bufferRecorded, Pool.feeCarry, Pool.treasuryAccrued, Pool.bufferReturned, Pool.bufferInconsistent, Pool.treasuryHeld, UInt64.reduceToNat] <;> omega
   -- fee settlement, from whatever state `t0` the claim or the valuation left
   have finish : ∀ t0 : SvmState, v = t0 → (∀ j : UInt64, j.toNat < 13 → t0.readU64 (block + 8 * j) = P j) →
-      Ran 272 s t0 → Leaves s t0 key A (fun _ => True) →
-      Runs (settleCalls P block v) (fun t => Ran 1752 s t ∧ Leaves s t key A (fun x => LpFees.Apart x (P Blk.pool)) ∧
+      Ran 272 s t0 → Leaves s t0 key A (fun x => Clear s block 13 x) →
+      Runs (settleCalls P block v) (fun t => Ran 1752 s t ∧ Leaves s t key A (fun x => LpFees.Apart x (P Blk.pool) ∧ Clear s block 13 x) ∧
         readPubkey t (P Blk.pool + 40) = key ∧ ∀ o ∈ cohortFields, t.readU64 (P Blk.pool + 88 + o) = s.readU64 (P Blk.pool + 88 + o))
         (settleFees block (P Blk.pool + 88)) t0 := by
     intro t0 hv slots ran l
@@ -393,10 +394,11 @@ theorem prepare_runs {block : UInt64} {s : SvmState} {key : Pubkey} {A : UInt64 
     subst hv
     have pool0 : v.readU64 (block + 8 * Blk.pool) = P Blk.pool := slots _ (by decide)
     have coreSlot : v.readU64 (block + 8 * Blk.core) = P Blk.core := slots _ (by decide)
-    have kp : Kept (P Blk.pool) s v := l.kept _ pa trivial sh own
+    have kp : Kept (P Blk.pool) s v := l.kept _ pa poolClear sh own
+    have inBlock (x : UInt64) (c : Clear s block 13 x) : Clear v block 13 x := fun j lj => by rw [slots j lj]; exact c j lj
     have bv : Block v block := ⟨by omega, b.high, fun j lj => by rw [slots j lj]; exact b.acc j lj⟩
     have c80 : (P Blk.pool + 80).toNat = (P Blk.pool).toNat + 80 := plus (by simp; omega)
-    have settle := settle_step (block := block) (v := v) (key := key) (A := A) (W := fun x => LpFees.Apart x (P Blk.pool)) bv (by omega)
+    have settle := settle_step (block := block) (v := v) (key := key) (A := A) (W := fun x => LpFees.Apart x (P Blk.pool) ∧ Clear s block 13 x) bv (by omega)
       (by rw [pool0]; exact (kp.owner pa2).trans own)
       (by
         rw [pool0]
@@ -409,9 +411,10 @@ theorem prepare_runs {block : UInt64} {s : SvmState} {key : Pubkey} {A : UInt64 
       (by rw [coreSlot]; rw [show P Blk.core = s.readU64 (block + 8 * Blk.core) from rfl]; exact hasCore)
       (by
         rw [coreSlot, l.named _ (show A (P Blk.core) from hasCore) (b.acc _ (by decide))]; exact other)
-      (by rw [coreSlot, pool0]; exact core)
+      (by rw [pool0]; exact inBlock _ poolClear)
       (by rw [pool0]; exact accounts)
-      (by rw [pool0]; exact fun _ h => h)
+      (by rw [pool0]; exact fun _ h => h.1)
+      (fun x h => inBlock x h.2) (fun x m ax => inBlock x (named x m ax))
     rw [settleCalls_congr (block := block) (v := v) (P := fun j => v.readU64 (block + 8 * j)) (Q := P) slots, pool0] at settle
     refine ⟨settle.1, fun x t e => ?_⟩
     obtain ⟨r3, l3, rest⟩ := settle.2 x t e
@@ -424,7 +427,7 @@ theorem prepare_runs {block : UInt64} {s : SvmState} {key : Pubkey} {A : UInt64 
       refine Or.inl ?_
       simp only [feeFields, List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl | rfl | rfl | rfl | rfl <;> rw [at' _ (by decide)] <;> omega
-    refine ⟨ran.trans r3, (l.weaken (V := fun x => LpFees.Apart x (P Blk.pool)) fun _ _ => trivial).trans l3, own_t, fun o m => ?_⟩
+    refine ⟨ran.trans r3, (l.weaken (V := fun x => LpFees.Apart x (P Blk.pool) ∧ Clear s block 13 x) fun _ h => h.2).trans l3, own_t, fun o m => ?_⟩
     · refine (field v t o m fun x x1 x2 => rest x (inside o m x x1 x2).1 (inside o m x x1 x2).2).trans ?_
       exact field s v o m fun x x1 x2 => kp.mem x (inside o m x x1 x2).1
   unfold prepareSettlement
@@ -447,7 +450,7 @@ theorem prepare_runs {block : UInt64} {s : SvmState} {key : Pubkey} {A : UInt64 
     exact e
   by_cases st : status ≥ 2
   · rw [ite_eq_left st]
-    have claim := claimPool_runs (key := key) (A := A) (W := fun _ => True) b (by omega) keys other
+    have claim := claimPool_runs (key := key) (A := A) (W := fun x => Clear s block 13 x) b (by omega) keys other (fun _ c => c) named
     refine .part claim.1 fun x t0 e => ?_
     obtain ⟨r2, l2⟩ := claim.2 x t0 e
     have hv : v = t0 := prefix_ (by rw [ite_eq_left st]; exact e)
@@ -488,7 +491,7 @@ theorem prepare_runs {block : UInt64} {s : SvmState} {key : Pubkey} {A : UInt64 
     have use : Uses 40 s s3 := by
       have z := us1.wrote wrote (by omega)
       exact z
-    have l2 : Leaves s s3 key A (fun _ => True) := Leaves.stack use (h2'.trans (handler_ok al)) top
+    have l2 : Leaves s s3 key A (fun x => Clear s block 13 x) := Leaves.stack use (h2'.trans (handler_ok al)) top
     refine finish s3 hv (fun j lj => ?_) (Ran.more use.ran (by decide)) l2
     have e := slot h2 lj
     exact use.r64 (by omega) (by omega)
@@ -565,7 +568,7 @@ structure CohortSettled (s w q t : SvmState) (arr data program : UInt64) (a : UI
   /-- Any other account of this program, apart from the pool and the record, keeps its owner, its length and its data, **if**
       `Shields` holds for it. A request and a reserved lot are such accounts. -/
   others : ∀ x, Account x → Shields s (readPubkey s program) x → readPubkey s (x + 40) = readPubkey s program →
-    LpFees.Apart x (a 1) → LpFees.Apart x (a 15) → Kept x s t
+    LpFees.Apart x (a 1) → LpFees.Apart x (a 15) → (∀ j : UInt64, j.toNat < 17 → Aside (a j) x) → Kept x s t
 
 /-- **SettleLocked.** Anyone may call it: the signer only pays the rent of the record. The orders the program gives are: the
     claim of the pool and fee settlement, the orders that create the record of the current lock epoch, and at most one
@@ -573,9 +576,9 @@ structure CohortSettled (s w q t : SvmState) (arr data program : UInt64) (a : UI
     other order, so no account of a holder is paid here. `u` is the state after the checks and `v` the state before fee
     settlement. -/
 theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s arr 17) (room : 4096 ≤ s.stackSp.toNat)
-    (dn : Near s data) (dd : DataKept s data (s.readU64 (arr + 8 * 1))) (dp : DataKept s (program - 1) (s.readU64 (arr + 8 * 1)))
+    (dn : Near s data) (dd : DataKept s data arr 17) (dp : DataKept s (program - 1) arr 17)
     (sh : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
-    (keys : KeysKept s (fun x => ∃ j : UInt64, SettleKey j ∧ x = s.readU64 (arr + 8 * j)))
+    (keys : AddressesKept s (fun x => ∃ j : UInt64, SettleKey j ∧ x = s.readU64 (arr + 8 * j)))
     (ids : DistinctIds (readPubkey s program)) (sys : readPubkey s program ≠ ⟨0, 0, 0, 0⟩) :
     let a := fun j : UInt64 => s.readU64 (arr + 8 * j)
     let P := fun j : UInt64 => s.readU64 (arr + 8 + 8 * j)
@@ -609,7 +612,7 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
     rw [show program - 1 - 7 = program - 8 from by
       rw [UInt64.sub_eq_add_neg, UInt64.sub_eq_add_neg, UInt64.sub_eq_add_neg, UInt64.add_assoc]; rfl]
   have own : Account (program - 8) := own8 ▸ dp.region
-  have ownApart : LpFees.Apart (program - 8) (a 1) := own8 ▸ dp.apart
+  have ownApart : LpFees.Apart (program - 8) (a 1) := own8 ▸ dp.apart 1 (by decide)
   unfold settleLocked
   refine .next fun p s1 e1 => ?_
   obtain ⟨rfl, us1, checked⟩ := settler_ok e1 i room
@@ -649,7 +652,7 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
   have locked_u : u.readU64 (a 1 + 88 + Pool.lockedShares) = s.readU64 (a 1 + 88 + Pool.lockedShares) := field 1 _ (by decide) (by decide)
   have some : s.readU64 (a 1 + 88 + Pool.lockedShares) ≠ 0 := by rw [← locked_u]; exact bne_iff_ne.mp nonzero
   -- the keys that the orders and the later reads need
-  have all_keys : KeysKept s (fun x => (∃ j : UInt64, SettleKey j ∧ x = a j) ∨ x = data - 7 ∨ x = program - 8) :=
+  have all_keys : AddressesKept s (fun x => (∃ j : UInt64, SettleKey j ∧ x = a j) ∨ x = data - 7 ∨ x = program - 8) :=
     fun m inv x h => h.elim (keys m inv x) fun h => h.elim (dd.kept m inv x) fun h => dp.kept m inv x (h.trans own8.symm)
   have region (x : UInt64) (h : (∃ j : UInt64, SettleKey j ∧ x = a j) ∨ x = data - 7 ∨ x = program - 8) : Account x := by
     rcases h with ⟨j, l, rfl⟩ | rfl | rfl
@@ -660,8 +663,15 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
       x = a 1 ∨ LpFees.Apart x (a 1) := by
     rcases h with ⟨j, l, rfl⟩ | rfl | rfl
     · exact i.apart j 1 l.low (by decide)
-    · exact .inr dd.apart
+    · exact .inr (dd.apart 1 (by decide))
     · exact .inr ownApart
+  have clear_s (x : UInt64) (h : (∃ j : UInt64, SettleKey j ∧ x = a j) ∨ x = data - 7 ∨ x = program - 8) : Clear s arr 17 x := by
+    rcases h with ⟨j, l, rfl⟩ | rfl | rfl
+    · exact i.clear j l.low
+    · exact dd.clear
+    · exact own8 ▸ dp.clear
+  have clear_u (x : UInt64) (c : Clear s arr 17 x) : Clear u (arr + 8) 13 x := fun j l => by
+    rw [slot_u j l]; exact block_clear c (by decide) j l
   -- the pool in `u`
   have mine_u : readPubkey u (a 1 + 40) = readPubkey s program := (uu.name (near' 1 (by decide)).1 (by decide)).trans checked.pool.1
   have size_u : u.readU64 (a 1 + 80) = poolSize := (uu.word (near' 1 (by decide)).1 (by decide)).trans checked.pool.2.1
@@ -676,7 +686,8 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
     (by rw [slot_u _ (by decide), poolP]; exact magic_u) (by rw [slot_u _ (by decide), poolP]; exact sh.of h_2) (all_keys.of h_2)
     (by rw [slot_u _ (by decide), coreP]; exact .inl ⟨12, by simp [SettleKey], rfl⟩)
     (by rw [slot_u _ (by decide), coreP, key_u 12 (by decide), checked.core]; exact Ne.symm ids.1)
-    (by rw [slot_u _ (by decide), slot_u _ (by decide), coreP, poolP]; exact i.apart 12 1 (by decide) (by decide))
+    (by rw [slot_u _ (by decide), poolP]; exact clear_u _ (i.clear 1 (by decide)))
+    (fun x m _ => clear_u x (clear_s x m))
     (by rw [slot_u _ (by decide), poolP]; exact apartPool)
   simp only at prep
   rw [slot_u Blk.pool (by decide), poolP, ← dv,
@@ -772,7 +783,7 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
     have e7 : (data - 7).toNat + 7 = data.toNat := by
       have h : (data - 7 + 7).toNat = (data - 7).toNat + 7 := plus (by simp; omega)
       rw [UInt64.sub_add_cancel] at h; omega
-    have dap := dd.apart
+    have dap := dd.apart 1 (by decide)
     have fit : (data + 1).toNat + 8 ≤ 2 ^ 64 := by have := dn.2; omega
     refine (off _ ?_ fit).trans dy
     have far : (data + 1).toNat + 8 ≤ (a 1).toNat + 88 ∨ (a 1).toNat + extent ≤ (data + 1).toNat := by
@@ -835,10 +846,14 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
     exact Ne.symm sys
   have made := end_created (arr := arr) (program := program) (fund := s.readU64 (data + 1)) (pay := pay') (bump := bump) (t := z)
     (key := readPubkey s program) (A := fun x => (∃ j : UInt64, SettleKey j ∧ x = a j) ∨ x = data - 7 ∨ x = program - 8)
-    (W := fun _ => True) in_z (by decide) (by have := sz.low; have := sz.room; omega) own sys_z (all_keys.of hz)
+    (W := fun x => Clear s arr 17 x) in_z (by decide) (by have := sz.low; have := sz.room; omega) own sys_z (all_keys.of hz)
     (by rw [slot_z 16 (by decide)]; exact .inl ⟨16, by simp [SettleKey], rfl⟩) (.inr (.inr rfl))
-    (by rw [slot_z 1 (by decide)]; exact shz) (by rw [slot_z 1 (by decide)]; exact mine_z) trivial
+    (by rw [slot_z 1 (by decide)]; exact shz) (by rw [slot_z 1 (by decide)]; exact mine_z)
+    (by rw [slot_z 1 (by decide)]; exact i.clear 1 (by decide))
     (by rw [slot_z 15 (by decide), slot_z 1 (by decide)]; exact rec_apart)
+    (fun x c => by rw [slot_z 0 (by decide), slot_z 15 (by decide)]; exact ⟨c 0 (by decide), c 15 (by decide)⟩)
+    (fun x m _ => by
+      rw [slot_z 0 (by decide), slot_z 15 (by decide)]; exact ⟨clear_s x m 0 (by decide), clear_s x m 15 (by decide)⟩)
   simp only at made
   rw [slot_z 16 (by decide), slot_z 0 (by decide), slot_z 15 (by decide), slot_z 1 (by decide), held, prog_z, epoch_z, locked_z] at made
   refine .part made.1 fun x2 q ce => ?_
@@ -854,6 +869,8 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
   have bq : Block q (arr + 8) := by
     have := (sz.trans zq).low
     exact ⟨by omega, b.high, fun j l => by rw [slot_qb j l, ← slot_u j l]; exact bu.acc j l⟩
+  have clear_q (x : UInt64) (c : Clear s arr 17 x) : Clear q (arr + 8) 13 x := fun j l => by
+    rw [slot_qb j l]; exact block_clear c (by decide) j l
   refine next_acc ?_
   rw [slot_q 14 (by decide)]
   have out := withdraw_runs (block := arr + 8) (v := vp) (dest := a 14) (amount := pay') (s := q) bq (in' 14 (by decide))
@@ -875,7 +892,7 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
   obtain rfl := store64_ok.mp st2
   -- the pool's words from the reservation to the end
   have pool_word (o : UInt64) (l : o.toNat ≤ 700) : r.readU64 (a 1 + 88 + o) = z.readU64 (a 1 + 88 + o) := by
-    have kc : Kept (a 1) z c := lc.kept _ pa trivial shz mine_z
+    have kc : Kept (a 1) z c := lc.kept _ pa (i.clear 1 (by decide)) shz mine_z
     have eo := at' o l
     have cq : q.readU64 (a 1 + 88 + o) = c.readU64 (a 1 + 88 + o) := by
       have ap := rec_apart
@@ -905,7 +922,7 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
           omega
       rw [kq, kc', checked.core]; exact Ne.symm ids.1
     have kr : Kept (a 1) q r := by
-      refine spares.1 _ _ hr (sh.of hq') pa ?_ owner_q ?_
+      refine spares.1 _ _ hr (sh.of hq') pa (beside_positioned (clear_q _ (i.clear 1 (by decide))) (i.clear 1 (by decide) 14 (by decide))) ?_ owner_q ?_
       · change Near q (q.readU64 (arr + 8 + 8 * Blk.core))
         rw [core_q]
         exact (near (in' 12 (by decide)) (by have := (sz.trans zq).low; omega)).1
@@ -983,7 +1000,7 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
           omega
       rw [kq, kc', checked.core]; exact Ne.symm ids.1
     have kr : Kept (a 15) q r := by
-      refine spares.1 _ _ hr (shr.of hq') r15 ?_ owned ?_
+      refine spares.1 _ _ hr (shr.of hq') r15 (beside_positioned (clear_q _ (i.clear 15 (by decide))) (i.clear 15 (by decide) 14 (by decide))) ?_ owned ?_
       · change Near q (q.readU64 (arr + 8 + 8 * Blk.core))
         rw [core_q]
         exact (near ac (by have := (sz.trans zq).low; omega)).1
@@ -1002,10 +1019,10 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
     rw [UInt64.add_zero] at z
     exact z.trans record.magic
   have others : ∀ x, Account x → Shields s (readPubkey s program) x → readPubkey s (x + 40) = readPubkey s program →
-      LpFees.Apart x (a 1) → LpFees.Apart x (a 15) →
+      LpFees.Apart x (a 1) → LpFees.Apart x (a 15) → Clear s arr 17 x →
       Kept x s ((r.writeU64 (a 1 + 88 + Pool.lockedShares) 0).writeU64 (a 1 + 88 + Pool.lockEpoch)
         (s.readU64 (a 1 + 88 + Pool.lockEpoch) + 1)) := by
-    intro x ax shx ownx ap1 ap15
+    intro x ax shx ownx ap1 ap15 cx
     have x1' := ax.1; have x2' := ax.2
     have e4' : extent = 10328 := rfl
     have far1 := ap1; have far15 := ap15
@@ -1014,14 +1031,12 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
       unfold Inside at h; omega
     have su : Kept x s u := ⟨fun m h => uu.mem m (by have := (inside m h).1; omega), h_2⟩
     have ownu : readPubkey u (x + 40) = readPubkey s program := (su.owner x2').trans ownx
-    have poolU : LpFees.Apart x (u.readU64 (arr + 8 + 8 * Blk.pool)) := by
-      rw [slot_u _ (by decide), poolP]; exact ap1
-    have uw' : Kept x u w := l3.kept x ax (by first | exact ap1 | exact poolU) (shx.of h_2) ownu
+    have uw' : Kept x u w := l3.kept x ax ⟨ap1, clear_u x cx⟩ (shx.of h_2) ownu
     have sw : Kept x s w := su.trans uw'
     have wy : Kept x w y' := ⟨fun m h => uy.mem m (by have := (inside m h).1; omega), hy.trans hw.symm⟩
     have yz : Kept x y' z := ⟨fun m h => wz.mem m (by have := inside m h; omega), hz.trans hy.symm⟩
     have sz' : Kept x s z := (sw.trans wy).trans yz
-    have zc : Kept x z c := lc.kept x ax trivial (shx.of hz) ((sz'.owner x2').trans ownx)
+    have zc : Kept x z c := lc.kept x ax cx (shx.of hz) ((sz'.owner x2').trans ownx)
     have cq : Kept x c q := ⟨fun m h => wr.mem m (by have := inside m h; omega), hq⟩
     have sq : Kept x s q := (sz'.trans zc).trans cq
     have core_q : q.readU64 (arr + 8 + 8 * Blk.core) = a 12 := (slot_qb _ (by decide)).trans coreP
@@ -1041,7 +1056,7 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
           omega
       rw [kq, kc', checked.core]; exact Ne.symm ids.1
     have qr : Kept x q r := by
-      refine spares.1 _ _ hr (shx.of hq') ax ?_ ((sq.owner x2').trans ownx) ?_
+      refine spares.1 _ _ hr (shx.of hq') ax (beside_positioned (clear_q _ cx) (cx 14 (by decide))) ?_ ((sq.owner x2').trans ownx) ?_
       · change Near q (q.readU64 (arr + 8 + 8 * Blk.core))
         rw [core_q]
         exact (near ac (by have := (sz.trans zq).low; omega)).1
@@ -1082,16 +1097,17 @@ theorem settle_locked {arr data program : UInt64} {s : SvmState} (i : Input s ar
     data of any account `x` of this program that is apart from the pool and from the record of the epoch, **if** `Shields`
     holds for `x`: that the called programs change no account of this program is assumed, as elsewhere. -/
 theorem settlement_leaves_requests {arr data program x o : UInt64} {s t : SvmState} (i : Input s arr 17)
-    (room : 4096 ≤ s.stackSp.toNat) (dn : Near s data) (dd : DataKept s data (s.readU64 (arr + 8 * 1)))
-    (dp : DataKept s (program - 1) (s.readU64 (arr + 8 * 1))) (sh : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
-    (keys : KeysKept s (fun x => ∃ j : UInt64, SettleKey j ∧ x = s.readU64 (arr + 8 * j)))
+    (room : 4096 ≤ s.stackSp.toNat) (dn : Near s data) (dd : DataKept s data arr 17)
+    (dp : DataKept s (program - 1) arr 17) (sh : Shields s (readPubkey s program) (s.readU64 (arr + 8 * 1)))
+    (keys : AddressesKept s (fun x => ∃ j : UInt64, SettleKey j ∧ x = s.readU64 (arr + 8 * j)))
     (ids : DistinctIds (readPubkey s program)) (sys : readPubkey s program ≠ ⟨0, 0, 0, 0⟩)
     (ran : settleLocked arr data program s = .ok () t) (ax : Account x) (shx : Shields s (readPubkey s program) x)
     (own : readPubkey s (x + 40) = readPubkey s program) (pool : LpFees.Apart x (s.readU64 (arr + 8 * 1)))
-    (record : LpFees.Apart x (s.readU64 (arr + 8 * 15))) (l : o.toNat ≤ 4096) :
+    (record : LpFees.Apart x (s.readU64 (arr + 8 * 15)))
+    (clear : ∀ j : UInt64, j.toNat < 17 → Aside (s.readU64 (arr + 8 * j)) x) (l : o.toNat ≤ 4096) :
     t.readU64 (x + 88 + o) = s.readU64 (x + 88 + o) := by
   have run := settle_locked i room dn dd dp sh keys ids sys
   obtain ⟨q, h⟩ := run.2 () t ran
-  exact (h.others x ax shx own pool record).word ax.2 l
+  exact (h.others x ax shx own pool record clear).word ax.2 l
 
 end PerpUpG0003.LpRequests

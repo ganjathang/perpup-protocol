@@ -9,12 +9,10 @@ is not proved. Everywhere: the theorems are about the Lean functions of the prog
 binary; an order to Core or the Token program is not proof that it is carried out; a failed transaction is assumed to change
 nothing. Paths are relative to `../sources/`.
 
-**Open gap in the pool program's proofs.** Several theorems of the pool program (wrapper) assume runtime rules (`Shields`,
-`KeysKept`, `LeftAlone`) in a form that lean-svm's built-in System and Token programs do not satisfy. With those programs as
-the called programs such a theorem says nothing. This touches answers below that rest on the pool program, including those
-about where withdrawals, refunds and collections go and about the history of a pool. Details:
-[wrapper/README.md](../sources/wrapper/README.md#the-runtime-rules-and-the-default-handler). The curve's rules are proved for
-those built-in programs.
+Theorems of the pool program (wrapper) and the curve also assume rules about the programs they call, for example that a
+called program changes no account of the caller. These rules are proved for the System and classic Token programs built into
+lean-svm; for Core they are assumptions. Which calls they cover, and the premises they add:
+[wrapper/README.md](../sources/wrapper/README.md#the-runtime-rules-and-the-default-handler).
 
 ## 1. Can someone take my money?
 
@@ -38,9 +36,9 @@ them.
 When you take out, collect or cancel, direct payment orders name a destination whose token owner field matches your recorded
 wallet or signing holder.
 
-- Limits: some amounts can stay owed for later collection; the deposit's rest and shares assume `KeepsOwner`; you must not have
-  given someone else a spending right over the account. Selling on the curve is different: the signer of the sale names the
-  receiving account.
+- Limits: some amounts can stay owed for later collection; the deposit's rest and shares assume `KeepsOwner`; you must not
+  have given someone else a spending right over the account. Selling on the curve is different: the signer of the sale names
+  the receiving account.
 - Theorems: `collect_request`, `collect_request_owner`, `collect_locked`, `cancel_request`, `redeem_resolved`,
   `execute_redemption_owner` (`wrapper/README.md`, "Can someone else take my money?").
 
