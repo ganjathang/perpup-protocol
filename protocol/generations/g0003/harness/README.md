@@ -326,11 +326,16 @@ Every market has its own second books (below), audited after each step.
 
 What the last case of `X1-LEAVE` shows about a holder once the publisher of the older release has stopped:
 
-- A request made before the last round is executed on that round by the holder alone, for 286 slots after it (about 60 seconds).
-  With a position open in the pool a part is paid and the rest stays locked until the resolution.
-- A request made after the last round is never executed (1432). The holder cancels it after 286 slots.
-- A holder who missed the 286 slots cancels after 3,429 slots without an update.
-- Everybody else redeems after the resolution, which anyone can bring about from 9,000 slots without an update.
+- A request made before the last round can be executed on that round by the holder alone. The Wrapper takes the round for 60 seconds
+  after its publication and for 286 slots after its signed slot, whichever ends first; later it answers 1433. In the case Alice
+  executes 4 slots after the round, with a position open in the pool: a part is paid and the rest stays locked until the resolution.
+- If nobody executed it in that time, a cancellation is refused (1435) until the coin's reference has taken no round for 3,429 slots
+  and the request is that old. Then the holder cancels and has the shares back. The case shows the refusal and a cancellation after
+  that threshold, not at its first slot.
+- A request made after the last round is never executed (1432). The holder cancels it from 286 slots after the request, unless the
+  FEED's movement limit is armed at that time.
+- The holders redeem the shares they still have after the resolution. Anyone can start the wind-down once Core's last oracle update
+  is more than 9,000 slots old; the market resolves when its open positions are cleared.
 
 The case records as metrics the transactions and network fees of holders, traders and strangers on the older market, in total and
 after the publisher's stop, the amounts paid and the rent that stays on each account. The publisher's and the keeper's fees before
