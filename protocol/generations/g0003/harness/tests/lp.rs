@@ -59,6 +59,7 @@ include!("lp/precedence.rs");
 include!("lp/claims.rs");
 include!("lp/attribution.rs");
 include!("lp/capacity.rs");
+include!("lp/spreads.rs");
 include!("lp/portfolio.rs");
 include!("lp/conditions.rs");
 include!("lp/journeys.rs");
@@ -79,6 +80,7 @@ const PARTS: &[Part] = &[
     ("claims", claim_cases),
     ("attribution", attribution_cases),
     ("capacity", capacity_cases),
+    ("spreads", matcher_spread_cases),
     ("portfolio", portfolio_cases),
     ("isolation", isolation_cases),
     ("conditions", condition_cases),

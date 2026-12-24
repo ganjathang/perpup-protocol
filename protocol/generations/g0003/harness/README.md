@@ -190,12 +190,20 @@ graduation, prices from the FEED, trades, wind-down and resolution from Core.
 | `LP-VARIANT-*` | A Wrapper without one check (`../sources/wrapper/testing/faults.mjs`) and what a holder loses then |
 | `CAP-REFRESH`, `LP-PORTFOLIO`, `LP-ISOLATED`, `LP-PACKETS` | New Matcher contexts, assertions about a portfolio, two pools of one DEX, transaction sizes, also of the complete transaction with `Publish` and both refreshes, compared with the same steps sent one by one |
 | `LP-ORDER` | Every condition of section 11.10 broken on its own and together with every other one of its instruction. Two conditions with one code are told apart by the compute units used, because the runner records no reads; the row names the pairs it leaves out or cannot tell apart |
+| `LP-MATCHER-SPREADS` | Direct initialization of fresh Matcher contexts with the fee-policy spread fixture |
 | `LP-ARITHMETIC` | The compiled arithmetic against the reference |
 
 `tests/lp/reference.rs` computes amounts with integers of any length and uses no constant of a program; its own checks run beside the
 suite. `tests/lp/decision.rs` takes the results of cancellations and executions from `../sources/wrapper/proofs/decisions.json`. `tests/lp/after.rs` writes down from section 11 what an instruction leaves behind. A successful case compares every byte of
 every account the instruction may write, the lamports of all who take part, and the counters with the escrows. A complete transaction in
 `LP-PACKETS` is compared in the same way with its steps sent one by one instead of with that model.
+
+`LP-MATCHER-SPREADS` checks `matcherAccepts` from
+[spread-matrix.json](../../../../experiments/platform/fee-policy/fixtures/spread-matrix.json).
+The cases send 126 spread pairs and 35 boundary rows to the pinned Matcher, using real market, feed and adapter
+accounts from graduations. The eight-market boundary supplies one descriptor and account triplet per market.
+The encoder rejects negative reduce spread, fractional base spread, and cross beta above the unsigned
+16-bit range before submission because the wire fields cannot represent those values.
 
 `KEEP-LPEXEC` and `OBS-001` to `OBS-004` need whole journeys and are part of the exits suite.
 
