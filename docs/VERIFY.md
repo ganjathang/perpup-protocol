@@ -14,6 +14,8 @@ node tools/verify/rebuild.mjs build ../perpup-rebuild
 
 The folder has to be new or empty and outside the repository. Clone with the history, because the script compares the sources with the release commit.
 
+On GitHub Actions, dispatch [Rebuild release on Linux](../.github/workflows/rebuild-linux.yml) to run the same command on Ubuntu 24.04 x86_64. The run prints elapsed time, peak single-process RSS and the peak sampled disk use of the rebuild directory. It uploads the available hashes and step logs even when the comparison fails.
+
 [`rebuild.mjs`](../tools/verify/rebuild.mjs) stops at the first failure and
 
 1. reads every PerpUp address and key compiled into the programs from the [release manifest](../protocol/devnet/releases/2026-12-24-g0003-devnet.json). Standard Solana addresses, such as the token program and the sysvars, and the Mainnet mints of the price source are fixed in the sources;

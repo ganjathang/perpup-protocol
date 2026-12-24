@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The PerpUp Authors
+name: Rebuild release on Linux
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rebuild:
+    name: Release rebuild and Devnet comparison (Linux x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      LEAN_NUM_THREADS: '2'
+    steps:
+      - name: Record Linux runner
+        run: |
+          report="$RUNNER_TEMP/rebuild-report"
+          mkdir -p "$report"
+          { cat /etc/os-release; uname -sm; nproc; free -h; df -h "$RUNNER_TEMP"; } | tee "$report/runner.log"
+          [[ "$(uname -m)" == x86_64 ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Rebuild and measure
+        run: |
+          report="$RUNNER_TEMP/rebuild-report"
+          work="$RUNNER_TEMP/release-rebuild"
+          sample_disk() {
+            if [[ -d "$work" ]]; then du -sk "$work" 2>/dev/null | cut -f1 || true; fi
+          }
+          (
+            while true; do sample_disk; sleep 5; done
+          ) > "$report/disk-kib.samples" &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+
+          status=0
+          /usr/bin/time -o "$report/time.log" -f 'Elapsed seconds: %e\nPeak RSS of a single process (KiB): %M' \
+            node tools/verify/rebuild.mjs build "$work" 2>&1 | tee "$report/rebuild.log" || status=$?
+
+          kill "$sampler" 2>/dev/null || true
+          wait "$sampler" 2>/dev/null || true
+          trap - EXIT
+          sample_disk >> "$report/disk-kib.samples"
+          awk 'BEGIN {peak = 0} $1 > peak {peak = $1} END {print "Peak sampled rebuild directory size (KiB):", peak}' \
+            "$report/disk-kib.samples" | tee "$report/disk.log"
+          cat "$report/time.log"
+          df -h "$RUNNER_TEMP" | tee -a "$report/disk.log"
+          exit "$status"
+      - name: Collect hashes and step logs
+        if: always()
+        run: |
+          report="$RUNNER_TEMP/rebuild-report"
+          work="$RUNNER_TEMP/release-rebuild"
+          if [[ -d "$work/logs" ]]; then cp -R "$work/logs" "$report/"; fi
+          if [[ -f "$work/programs/SHA256SUMS" ]]; then
+            cat "$work/programs/SHA256SUMS" | tee "$report/SHA256SUMS"
+          elif [[ -d "$work/programs" ]]; then
+            (cd "$work/programs"; shopt -s nullglob; programs=(*.so)
+             if (( ${#programs[@]} )); then shasum -a 256 -- "${programs[@]}"; fi) | tee "$report/SHA256SUMS"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: release-rebuild-linux-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/rebuild-report/
+          if-no-files-found: error
