@@ -17,7 +17,7 @@ run() {
   echo "=== $name"
   if bash "$@" 2>&1 | tee -a "$log"; then passed=$((passed + 1)); else failed+=("$name"); fi
 }
-run register "$root/register/proofs/check.sh"
+run register "$root/register/proofs/check.sh" "$svm"
 run policy "$root/policy/proofs/check.sh"
 run curve "$root/curve/proofs/check.sh" "$svm"
 run feed "$root/feed/proofs/check.sh" "$svm"

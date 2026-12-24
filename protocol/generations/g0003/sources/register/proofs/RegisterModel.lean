@@ -5,13 +5,14 @@
   Transition model of the Register (INTERFACE.md sections 5.1, 6, 6.1, 6.2 and 14) and the Register
   theorems of section 17: TH-1, 2, 3, 6, 8, 10, 12 and the Register part of TH-9.
 
-  The theorems speak about this model. Nothing here shows that a compiled program implements it.
+  The theorems speak about this model. RegisterRefines.lean shows that a successful run of the program's `reserveCurve`
+  and `commitGraduation` is a step of it; no other instruction is connected, and no compiled program.
 
   Modelling choices
   * One step is one successful instruction or the passing of time. A failed instruction changes
     nothing. The model is meant to accept every step the program accepts, so that the states
     between and inside transactions are among the reachable ones. That is an argument from the list
-    below, not a theorem: nothing here is proved about the program.
+    below, not a theorem: nothing in this file is proved about the program.
   * A release is its sequence; its record exists at one address only. Sequence 0 means "no head".
   * A curve is the pair (mint, epoch), the seeds of its address. `signer` is the curve that signed;
     that a signature proves the address is an assumption about the runtime.

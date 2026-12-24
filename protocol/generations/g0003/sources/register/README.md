@@ -15,7 +15,7 @@ The Register keeps the configuration, the releases, the mint slots and the marke
 | `PerpUpG0003/Register/Program.lean` | Entry point |
 | `generate.mjs` | Writes the identities compiled into the program |
 | `testing/` | Test programs in place of the Curve, the Verifier and the Wrapper, and an independent manifest vector |
-| `proofs/` | Transition model, theorems and their check |
+| `proofs/` | Transition model, its theorems, the theorems about `reserveCurve` and `commitGraduation`, and their check |
 
 ## Build and check
 
@@ -25,7 +25,7 @@ outside the repository.
 ```bash
 ./build.sh <lean-svm checkout> <output dir> draft                     # with test identities and test programs
 ./build.sh <lean-svm checkout> <output dir> release identities.json   # refuses test identities
-proofs/check.sh                                                       # Lean only
+proofs/check.sh <lean-svm checkout>                                   # Lean only
 node --test
 python3 -m unittest discover -s ../tools                              # tests of the proof check
 ```
@@ -41,10 +41,11 @@ A build fails unless the compiler certifies every program. The executed cases ar
 
 ## Theorems
 
-`proofs/RegisterModel.lean` states them about a model of the instructions, not about the compiled program; no theorem connects the
-two. The model accepts more than the program does. Its header lists every condition it leaves out, per instruction: above all
-funding, account validation, the program and manifest checks of a proposal, `SetParams`, the answers of Verifier and Wrapper, and
-the limits of 64-bit time.
+`proofs/RegisterModel.lean` states them about a model of the instructions. For `ReserveCurve` and `CommitGraduation` the model
+is connected to the program's functions (next section); for every other instruction no theorem connects the two, and nothing is
+proved about the compiled binary. The model accepts more than the program does. Its header lists every condition it leaves out,
+per instruction: above all funding, account validation, the program and manifest checks of a proposal, `SetParams`, the answers
+of Verifier and Wrapper, and the limits of 64-bit time.
 
 | Obligation | Theorems | In plain words |
 | --- | --- | --- |
@@ -56,6 +57,42 @@ the limits of 64-bit time.
 | TH-9, Register part | `th9_activation_touches_no_market` | An activation changes no slot, market record or reservation |
 | TH-10 | `th10_head_changes_only_by_activation`, `th10_destination_was_activated`, `th10_notice`, `th10_eligibility_is_fixed` | The head changes only by an activation after the notice. A graduation names a release that was activated, never a pending or cancelled one; that it is the one the curve is bound to is TH-32 of the Curve |
 | TH-12 | `th12_operator_changes_only_by_acceptance`, `th12_acceptance_cancels_the_pending_release` | Only the proposed key can take over, before the expiry; the head stays, and the record of a pending release becomes cancelled |
+
+## Theorems about `reserveCurve` and `commitGraduation`
+
+These speak about the functions in `PerpUpG0003/Register/Market.lean` that the program is compiled from, for every state of the
+memory from which a run succeeds. A failed run is covered by none of them.
+
+| Theorem | File in `proofs/` | What a successful run does |
+| --- | --- | --- |
+| `reserveCurve_writes` | `RegisterHandlers.lean` | Lists what was checked. The slot gets the signing curve, the epoch of the data and the bump of the market record; a new slot also gets magic, bump and mint, and the headers of the new account and its payer are those of its creation. From the handler's stack pointer up, nothing else changes |
+| `commitGraduation_writes` | `RegisterCommit.lean` | Lists what was checked. The market account did not exist and holds the record of the data afterwards; the slot counts one more. If the signing curve held the slot, the slot is free and names that market; if the curve was overtaken, only the counter of the slot changes. From the handler's stack pointer up, only the market account, its payer's header and those fields change |
+| `reserveCurve_refines`, `commitGraduation_refines` | `RegisterRefines.lean` | The run is a step of the model: `slotOf` and `marketOf` read the model's slot and market record out of the accounts, and the accounts afterwards hold what the step produces |
+| `th123_reserveCurve`, `th13_commitGraduation` | `RegisterRefines.lean` | TH-1, TH-2 and TH-3 for those runs: the signing curve funds and the slot names it, epochs below it are used up and none is reopened, a graduation consumes that one reservation and creates that one record, and no other curve stops funding |
+| `th2_reserveCurve_next_epoch` | `RegisterRefines.lean` | From the accounts alone, without the model: the epoch is 0 for a new slot and otherwise one more than before, at most 65,535 |
+
+### What is assumed
+
+- **The system program.** `SystemLeaves`: a call to it writes only the owner, lamports and data length of the new account, the
+  lamports of the payer and the lengths in the call's account list. It writes no account data.
+- **The input.** `Given`: at least 6 (`reserveCurve`) or 7 accounts in the account region, each two the same or apart, the
+  instruction data and the program id outside them, the account list below them. The entry point is not proved to call the
+  handlers this way. 8 KiB of stack are free. In `reserveCurve` the signing curve and the slot are two accounts.
+- **The model state.** `ReserveAgrees` and `CommitAgrees`: there is a reachable state of the model that says of the head, the
+  slot, the release and the market records involved what the accounts say. No theorem shows that the other instructions keep
+  program and model in step, so TH-1 to TH-3 hold for a run only under this.
+- **Addresses.** `Names`: the address of a curve stands for one mint and epoch, the address of a market for one epoch. The
+  program checks addresses with a hash; nothing about the hash is used. Keys of curves and markets are not zero.
+- **Config and new accounts.** A config with a head key has a head version above 0, and the data of an account that does not
+  exist reads as zero.
+
+Not proved: that any run succeeds, the arguments of the account creation (lamports, size, owner, seeds), and anything about
+the accounts of other mints and epochs beyond their not being written.
+
+`proofs/RegisterChecks.lean` shows that the assumptions about input, system program and model state can be met together, for a
+first reservation and for the graduation of the curve that holds a slot. That the handlers succeed is not shown there; the
+simulator cases in `../../harness/tests/register` (`reservation.rs`, `graduation.rs`, `overtaken.rs`, `funding.rs`) execute
+successful runs of the built program.
 
 ## Traps
 
