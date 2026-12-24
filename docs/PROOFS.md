@@ -17,6 +17,8 @@
 
 Every theorem uses only the axioms `propext`, `Classical.choice` and `Quot.sound`. The statements are about the Lean functions the programs are compiled from, or about a model where the README says so. They do not cover the compiled programs, and they do not say that a payment always succeeds. [Replay the checks](TOOLCHAINS.md#replay-generation-3). We compare the compiled programs with the deployed bytes. See the [deployment record](DEPLOYMENTS.md#generation-3).
 
+[Known gap](../protocol/generations/g0003/proofs/README.md#known-gap): part of the Curve and Wrapper results rests on assumptions that are too broad.
+
 ## Generation 2
 
 The [Devnet manifest](../protocol/devnet/releases/2026-12-20-g0002-devnet.json) records 28 Lean 4 theorems in two files. Each statement gives its inputs and assumptions.

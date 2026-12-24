@@ -299,7 +299,8 @@ the right ones and that the request was pending.
   n - x` and `start =` the pool's locked shares as read after fee settlement (the number that is part of `T`), and the pool's
   locked shares are exactly that number plus `n - x`, without wrap. `Creates` states this on the conditions that the lot is
   neither the pool nor the request, that the lot and the pool are accounts of this program and that `Shields` holds for both.
-  **`Shields` is assumed**, not proved: it is the runtime's rule that another program cannot change an account of this one.
+  **`Shields` is assumed**, not proved: it is meant as the runtime's rule that another program cannot change the data or owner of an account of this one (lamports are not covered), but is written more broadly
+  than the pinned runtime model satisfies ([known gap](../../proofs/README.md#known-gap)).
   The other conditions on the lot follow from the program's own checks, and `execute_redemption` proves them when shares are
   locked: `reservedLot` accepts only an account of this program with the size of a lot (104 bytes), and the pool (640) and the
   request (208) have other sizes, so the three are different accounts. The entrypoint also refuses a repeated account at
@@ -506,8 +507,8 @@ allocated. The funding target of the lot is
 `base + 104 x perByte`, from the lamports the account at position 10 held.
 
 The lot is written **before** the transfer of the shares, so what is said about it needs one more assumption,
-`LeftAlone`: a called program changes no byte, lamports included, of an account that the call does not hand to it. The
-runtime gives a program access only to the accounts of its instruction. `LeftAlone` is assumed for the account at
+`LeftAlone`: a called program changes no byte, lamports included, of an account that the call does not hand to it. This
+is written more broadly than the pinned runtime model satisfies ([known gap](../../proofs/README.md#known-gap)). `LeftAlone` is assumed for the account at
 position 10 and only for the orders that create the request account and for the transfer; none of them names it (the
 transfer names the share account, the share mint, the escrow and the signer). That the lot's address differs from those
 accounts is not proved from the hashes: the theorem also assumes that position 10 is not the request account

@@ -87,7 +87,7 @@ what INTERFACE.md section 7.3 describes. A client should show the receiving acco
 `proofs/CurveHandlers.lean` is about these functions, with their reads and writes of accounts. In each theorem whose name
 ends in `_runs`, every call the function makes is listed: what is not listed does not happen. Each listed call names the
 accounts of the instruction by their position, and at the moment it is made those accounts still have the addresses they
-had when the instruction started (`Stable`, which rests on the runtime rule `KeysKept`).
+had when the instruction started (`Stable`, which rests on the assumption `KeysKept`; see the [known gap](../../proofs/README.md#known-gap)).
 
 | Theorem | Function | What it states |
 | --- | --- | --- |
