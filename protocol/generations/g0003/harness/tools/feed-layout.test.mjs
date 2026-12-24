@@ -18,7 +18,7 @@ const feedNames = new Map([
 ]);
 
 function constants(program, file, expectedCounts) {
-  const path = `../${program.toLowerCase()}/PerpUpG0003/${program}/${file}.lean`;
+  const path = `../../sources/${program.toLowerCase()}/PerpUpG0003/${program}/${file}.lean`;
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
   const root = `PerpUpG0003.${program}`;
   const namespaces = [];

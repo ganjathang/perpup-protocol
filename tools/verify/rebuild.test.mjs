@@ -3,6 +3,7 @@
 
 // Offline tests of rebuild.mjs: what is read from the manifest, what is refused and how the comparison judges. Nothing is compiled here.
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -59,6 +60,13 @@ test('the program sources have to be those of the release commit', () => {
   assert.throws(() => checkSources('.', 'a'.repeat(40), git({known: 1})), /history/);
   assert.throws(() => checkSources('.', 'a'.repeat(40), git({diff: 1})), /differs from commit/);
   assert.throws(() => checkSources('.', 'a'.repeat(40), git({status: '?? new.lean'})), /differs from commit/);
+});
+
+// Without the history (a ZIP download, a shallow clone) the release commit is missing and nothing can be compared.
+const releaseCommit = manifest().sourceCommit;
+const hasRelease = spawnSync('git', ['-C', root, 'cat-file', '-e', `${releaseCommit}^{commit}`]).status === 0;
+test('the program sources of this checkout are those of the current release', {skip: !hasRelease && 'the release commit is not in this checkout'}, () => {
+  assert.doesNotThrow(() => checkSources(root, releaseCommit));
 });
 
 test('the build folder is new or empty and outside the repository', () => {
