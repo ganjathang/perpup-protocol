@@ -67,12 +67,18 @@ jobs:
           path: ${{ runner.temp }}/g0003/percolator-lean
           key: g0003-draft-deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('protocol/upstream-pins.json', 'protocol/generations/g0003/build.sh') }}
       - run: protocol/generations/g0003/build.sh draft "$RUNNER_TEMP/g0003"
+      - name: Build the Wrapper and Verifier of the second release
+        run: |
+          export PATH="$RUNNER_TEMP/g0003/toolchain/bin:$PATH"
+          node protocol/generations/g0003/harness/tools/second_release.mjs build "$RUNNER_TEMP/g0003/percolator-lean/.lake/packages/lean-svm"
       - id: draft-name
         run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: g0003-draft-${{ github.run_attempt }}
-          path: protocol/.build/generations/g0003/*/*.so
+          path: |
+            protocol/.build/generations/g0003/*/*.so
+            protocol/.build/generations/g0003/x1/*/*.so
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
@@ -85,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [register, feed, curve, graduation, lp, exits]
+        suite: [register, feed, curve, graduation, lp, exits, x1]
         profile: [baseline, direct-mapping]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
