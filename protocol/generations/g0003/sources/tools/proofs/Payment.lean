@@ -86,11 +86,32 @@ theorem Laid.keep {A : Nat → Prop} {s t : SvmState} {b : UInt64} {c : Transfer
 theorem Laid.send {u : SvmState} {b seeds k : UInt64} {c : Transfer} (l : Laid u b c) (hd : Head u b (c.token + 8) (b + 40) 4 (b + 328) 10)
     (d : u.readU8 (b + 328) = 12 ∧ u.readU64 (b + 328 + 1) = c.amount ∧ u.readU8 (b + 328 + 9) = 6) (w : b.toNat + 344 < ACC_MEM_LO.toNat)
     (a : Account c.source ∧ Account c.mint ∧ Account c.dest ∧ Account c.signer)
-    : Asks c u.mem (callOf u b (b + 104) 4 seeds k) ∧ ∀ rc t x, sysInvokeSignedC b (b + 104) 4 seeds k u = .ok rc t →
+    : Asks c u.mem (callOf u b (b + 104) 4 seeds k) ∧
+      Listing (fun y => y ∈ [c.source, c.mint, c.dest, c.signer]) (callOf u b (b + 104) 4 seeds k) ∧ ∀ rc t x, sysInvokeSignedC b (b + 104) 4 seeds k u = .ok rc t →
       b.toNat + 328 ≤ x.toNat → x.toNat < ACC_MEM_LO.toNat → t.mem x = u.mem x := by
   obtain ⟨⟨e1, e2, e3, e4⟩, f1, f2, f3, f4⟩ := l
   obtain ⟨h1, h2, h3, h4, h5⟩ := hd
-  refine ⟨⟨h1, h3, h5, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  have listed : Listing (fun y => y ∈ [c.source, c.mint, c.dest, c.signer]) (callOf u b (b + 104) 4 seeds k) := by
+    intro info hm
+    change info ∈ decodeCpiInfos u.mem (b + 104) 4 at hm
+    have q1 : b + 104 + 56 = b + 160 := by rw [UInt64.add_assoc]; rfl
+    have q2 : b + 160 + 56 = b + 216 := by rw [UInt64.add_assoc]; rfl
+    have q3 : b + 216 + 56 = b + 272 := by rw [UInt64.add_assoc]; rfl
+    have r (q : UInt64) : memReadU64 u.mem q = u.readU64 q := rfl
+    have lo4 : ACC_MEM_LO.toNat = 0x400000000 := rfl
+    have ad (o : UInt64) (l : o.toNat ≤ 511) : (b + o).toNat = b.toNat + o.toNat := plus (by omega)
+    have b1 : (b + 104).toNat = b.toNat + 104 := ad 104 (by decide)
+    have b2 : (b + 160).toNat = b.toNat + 160 := ad 160 (by decide)
+    have b3 : (b + 216).toNat = b.toNat + 216 := ad 216 (by decide)
+    have b4 : (b + 272).toNat = b.toNat + 272 := ad 272 (by decide)
+    simp only [decodeCpiInfos, q1, q2, q3, r, f1, f2, f3, f4, List.mem_cons, List.not_mem_nil, or_false] at hm
+    obtain ⟨g1, g2, g3, g4⟩ := a
+    rcases hm with rfl | rfl | rfl | rfl
+    · exact ⟨by dsimp only; omega, c.source, g1.1, g1.2, rfl, by simp⟩
+    · exact ⟨by dsimp only; omega, c.mint, g2.1, g2.2, rfl, by simp⟩
+    · exact ⟨by dsimp only; omega, c.dest, g3.1, g3.2, rfl, by simp⟩
+    · exact ⟨by dsimp only; omega, c.signer, g4.1, g4.2, rfl, by simp⟩
+  refine ⟨⟨h1, h3, h5, ?_, ?_, ?_, ?_, ?_⟩, listed, ?_⟩
   · have q1 : b + 40 + 16 = b + 56 := by rw [UInt64.add_assoc]; rfl
     have q2 : b + 56 + 16 = b + 72 := by rw [UInt64.add_assoc]; rfl
     have q3 : b + 72 + 16 = b + 88 := by rw [UInt64.add_assoc]; rfl

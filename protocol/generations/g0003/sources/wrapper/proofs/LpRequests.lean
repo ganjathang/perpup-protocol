@@ -246,7 +246,7 @@ theorem token_runs {token source mint dest authority amount : UInt64} {s : SvmSt
     refine ⟨(after.mem _ (by omega)).trans o0, ?_, ?_⟩
     · rw [q1']; exact after.word a0 (by omega) (fun x h => by omega)
     · rw [q9']; exact (after.mem _ (by omega)).trans c0
-  obtain ⟨ask, far⟩ := (l8.keep z (by omega) (fun x h => by omega)).send (seeds := 0) (k := 0) head dat (by omega) a
+  obtain ⟨ask, listed, far⟩ := (l8.keep z (by omega) (fun x h => by omega)).send (seeds := 0) (k := 0) head dat (by omega) a
   refine ⟨.call ⟨ask, holds u use⟩ (fun rc t _ n => ⟨quiet _ _, rc, t, by rw [beq_false_of_ne n]; rfl⟩) fun _ _ _ _ => .quiet (quiet _ _), ?_⟩
   intro _ t run
   obtain ⟨rc, t', call, z0⟩ := bind_ok.mp run

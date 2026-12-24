@@ -1168,7 +1168,7 @@ theorem redeem_resolved {arr data program : UInt64} {s : SvmState} (i : Input s 
   have out := withdraw_runs (block := arr + 8) (v := vp) (dest := a 15) (amount := pay) (s := z) bz (in' 15 (by decide))
     (by have := uy.low; have := uy.room; have := zsp.2; rw [ysp] at *; omega)
   -- what the burn of the Token program does: the supply does not rise, and account 15 stays as it was
-  obtain ⟨bu, ix, infos, n, seeds, k, ub, placed, ran⟩ := called
+  obtain ⟨bu, ix, infos, n, seeds, k, ub, placed, -, ran⟩ := called
   have btop : y1.stackSp.toNat ≤ (a 2 + 88 + mintSupply).toNat ∧ (a 2 + 88 + mintSupply).toNat + 8 ≤ 2 ^ 64 := by
     have f := field_high (o := mintSupply) (in' 2 (by decide)) (by decide)
     exact ⟨by omega, by omega⟩

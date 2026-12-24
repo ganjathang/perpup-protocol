@@ -9,22 +9,12 @@ is not proved. Everywhere: the theorems are about the Lean functions of the prog
 binary; an order to Core or the Token program is not proof that it is carried out; a failed transaction is assumed to change
 nothing. Paths are relative to `../sources/`.
 
-## Known gap
-
-Five assumptions say what a called program leaves alone: `Undisturbed`, `Shielded`, `KeysKept`, `Shields` and `LeftAlone`. Within
-each one's own conditions they cover arbitrary memory and calls, invalid account lists included. The default handler of the
-pinned runtime model does not satisfy them for invalid lists. The theorems stay valid as conditional statements, but a result
-that uses one of the assumptions is not yet established for that handler. Affected are:
-
-- Curve: `sweep_runs`, the recorded reserve in `sell_runs` and `buy_runs`, and the account addresses in every theorem that uses
-  `Stable`, `reset_runs` included;
-- Wrapper: among others `settle_runs`, `settle_locked`, `execute_deposit`, `execute_redemption` and `cancel_whole`, and the use of
-  the history in `LpReach.lean` for real runs.
-
-Questions 1 to 3, 5, 7 and 10 use such results directly, question 6 uses them through the history.
-
-The runtime model checks the account list before a program's call runs and limits what is written back. The proof for the calls
-these programs make is missing. We know of no input that makes a program break these results.
+**Open gap in the pool program's proofs.** Several theorems of the pool program (wrapper) assume runtime rules (`Shields`,
+`KeysKept`, `LeftAlone`) in a form that lean-svm's built-in System and Token programs do not satisfy. With those programs as
+the called programs such a theorem says nothing. This touches answers below that rest on the pool program, including those
+about where withdrawals, refunds and collections go and about the history of a pool. Details:
+[wrapper/README.md](../sources/wrapper/README.md#the-runtime-rules-and-the-default-handler). The curve's rules are proved for
+those built-in programs.
 
 ## 1. Can someone take my money?
 

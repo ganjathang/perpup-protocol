@@ -175,11 +175,37 @@ def place (s : SvmState) : Nat → List UInt64 → SvmState
 
 def programBytes : List UInt8 := [programId.1, programId.2.1, programId.2.2.1, programId.2.2.2].flatMap leBytes
 
-/-- The state an instruction starts in. The length of the curve record is written once more at the end, so that the
-    theorems below read it without unfolding the whole state. -/
+def patched (s : SvmState) : SvmState :=
+  ((s.writeU64 (base 8 + 8) TOKEN_PROGRAM_0).writeU64 (base 1 + 40) programId.1).writeU64 (base 1 + 80) curveSize
+
+/-- The three words that `patched` writes, and what it leaves alone. -/
+theorem patched_reads (s : SvmState) :
+    (patched s).readU64 (base 8 + 8) = TOKEN_PROGRAM_0 ∧ (patched s).readU64 (base 1 + 40) = programId.1 ∧
+      (patched s).readU64 (base 1 + 80) = curveSize ∧ ∀ y : UInt64, y.toNat < 0x400000000 → (patched s).mem y = s.mem y := by
+  have a : (base 8 + 8).toNat = 0x400040008 := rfl
+  have b : (base 1 + 40).toNat = 0x400008028 := rfl
+  have c : (base 1 + 80).toNat = 0x400008050 := rfl
+  unfold patched
+  have w1 := wrote64 s (p := base 8 + 8) (v := TOKEN_PROGRAM_0) (by omega)
+  have w2 := wrote64 (s.writeU64 (base 8 + 8) TOKEN_PROGRAM_0) (p := base 1 + 40) (v := programId.1) (by omega)
+  have w3 := wrote64 ((s.writeU64 (base 8 + 8) TOKEN_PROGRAM_0).writeU64 (base 1 + 40) programId.1) (p := base 1 + 80) (v := curveSize) (by omega)
+  refine ⟨?_, ?_, SvmState.readU64_writeU64_same .., fun y l =>
+    (w3.mem y (by omega)).trans ((w2.mem y (by omega)).trans (w1.mem y (by omega)))⟩
+  · exact (w3.r64 (by omega) (by omega)).trans ((w2.r64 (by omega) (by omega)).trans (SvmState.readU64_writeU64_same ..))
+  · exact (w3.r64 (by omega) (by omega)).trans (SvmState.readU64_writeU64_same ..)
+
+/-- The state an instruction starts in. The length of the curve record, its owner and the address of the Token program
+    are written once more at the end, so that the theorems below read them without unfolding the whole state. -/
 def world (n : Numbers) (roles : List UInt64) : SvmState :=
-  { (place (pool n) 0 roles).writeU64 (base 1 + 80) curveSize with
+  { patched (place (pool n) 0 roles) with
     callerProgramId := programBytes, stackSp := 0x200001000, cpiHandler := token }
+
+/-- Reading the memory of a starting state is reading the patched memory. Stated once, so that no proof below has to
+    unfold the state. -/
+theorem world_read (n : Numbers) (roles : List UInt64) (p : UInt64) :
+    (world n roles).readU64 p = (patched (place (pool n) 0 roles)).readU64 p := by
+  unfold world SvmState.readU64
+  rfl
 
 /-! ### The hypotheses can be met -/
 
@@ -242,13 +268,23 @@ theorem slot_at (s : SvmState) (k : Nat) (roles : List UInt64) (bound : k + role
         have := inside j (by simpa using h)
         rwa [show k + 1 + j = k + (j + 1) by omega] at this
 
+/-- In the world of these checks, the program passed as the Token program is not the program that owns the curve,
+    whatever handler it runs. -/
+theorem hypotheses_other (n : Numbers) (roles : List UInt64) (s : SvmState) (same : ∀ p, s.readU64 p = (world n roles).readU64 p) :
+    readPubkey s (base 8 + 8) ≠ readPubkey s (base 1 + 40) := by
+  intro e
+  have first : s.readU64 (base 8 + 8) = s.readU64 (base 1 + 40) := congrArg (·.w0) e
+  have r := patched_reads (place (pool n) 0 roles)
+  rw [same, same, world_read, world_read, r.1, r.2.1] at first
+  exact absurd first (by decide)
+
 /-- The hypotheses of the theorems of CurveHandlers about the accounts, the instruction data, the stack and the two
     assumed runtime rules hold together: for every account array whose positions hold roles below 16, with the curve
     record at position `p` and the Token program at position `q`. -/
 theorem hypotheses_met (n : Numbers) (roles : List UInt64) (len : roles.length ≤ 16) (low : ∀ r ∈ roles, r.toNat < 16) :
     Input (world n roles) arr roles.length ∧ Near (world n roles) data ∧ 4096 ≤ (world n roles).stackSp.toNat ∧
     Shielded (world n roles) (readPubkey (world n roles) (base 1 + 40)) (base 8) (base 1) ∧
-    KeysKept (world n roles) (Slots (world n roles) arr roles.length) ∧ data.toNat + 37 ≤ (base 1).toNat := by
+    AddressesKept (world n roles) (Slots (world n roles) arr roles.length) ∧ data.toNat + 37 ≤ (base 1).toNat := by
   have sp : (world n roles).stackSp.toNat = 0x200001000 := rfl
   have handler : (world n roles).cpiHandler = token := rfl
   obtain ⟨-, -, inside⟩ := slot_at (pool n) 0 roles (by omega)
@@ -260,9 +296,10 @@ theorem hypotheses_met (n : Numbers) (roles : List UInt64) (len : roles.length �
     have e : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by
       rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
     have b : (base 1 + 80).toNat = 0x400008050 := rfl
-    have w := wrote64 (place (pool n) 0 roles) (p := base 1 + 80) (v := curveSize) (by omega)
-    exact read64_same (by omega) (fun y l m => w.mem y (by omega))
-  have size : (world n roles).readU64 (base 1 + 80) = curveSize := SvmState.readU64_writeU64_same ..
+    have r := (patched_reads (place (pool n) 0 roles)).2.2.2
+    exact read64_same (by omega) (fun y l m => r y (by omega))
+  have size : (world n roles).readU64 (base 1 + 80) = curveSize :=
+    (world_read n roles _).trans (patched_reads (place (pool n) 0 roles)).2.2.1
   have at' (r : UInt64) (h : r.toNat < 16) : (base r).toNat = 0x400000000 + 0x8000 * r.toNat := by
     unfold base
     rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
@@ -282,14 +319,35 @@ theorem hypotheses_met (n : Numbers) (roles : List UInt64) (len : roles.length �
     · exact Or.inr (by omega)
   · rw [sp]; decide
   · decide
-  · refine ⟨fun m inv _ _ _ a w => ?_, rfl, size, account' 1 (by decide), account' 8 (by decide)⟩
+  · refine ⟨fun _ _ _ m inv _ _ _ _ a w => ?_, rfl, size, account' 1 (by decide), account' 8 (by decide), hypotheses_other n roles (world n roles) (fun _ => rfl)⟩
     rw [handler]
     rcases w with w | ⟨l, r⟩
     · exact token_record _ _ _ w
     · exact token_head _ _ 8 _ (by decide) l (by omega)
-  · intro m inv x ⟨i, h, e⟩ a l r
+  · intro m inv x ⟨i, h, e⟩ _ _ _ a l r
     rw [handler, e, slot i h] at *
     exact token_head _ _ _ _ (role _ h) l (by omega)
+
+/-- Any state with the memory of a starting state and the runtime's built-in programs. -/
+theorem builtin_met (n : Numbers) (roles : List UInt64) (s : SvmState) (handled : s.cpiHandler = defaultCpiHandler)
+    (same : ∀ p, s.readU64 p = (world n roles).readU64 p) :
+    Shielded s (readPubkey s (base 1 + 40)) (base 8) (base 1) ∧ AddressesKept s (Slots s arr roles.length) := by
+  refine ⟨⟨undisturbed_builtin handled _ _ _, rfl, ?_, ⟨by decide, by decide⟩, ⟨by decide, by decide⟩, ?_⟩, addressesKept_builtin handled _⟩
+  · rw [same, world_read]; exact (patched_reads _).2.2.1
+  · exact hypotheses_other n roles s same
+
+theorem handled_reads (w : SvmState) (handler : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8)) (p : UInt64) :
+    { w with cpiHandler := handler }.readU64 p = w.readU64 p := rfl
+
+/-- **The same with the runtime's built-in programs.** The two runtime rules are not assumed here: the default handler of
+    lean-svm obeys them (`undisturbed_builtin`, `addressesKept_builtin`), in this world as in every other. -/
+theorem hypotheses_met_builtin (n : Numbers) (roles : List UInt64) :
+    ∃ s : SvmState, s.cpiHandler = defaultCpiHandler ∧ (∀ p, s.readU64 p = (world n roles).readU64 p) ∧
+      Shielded s (readPubkey s (base 1 + 40)) (base 8) (base 1) ∧ AddressesKept s (Slots s arr roles.length) := by
+  have r := handled_reads (world n roles) defaultCpiHandler
+  generalize e : { world n roles with cpiHandler := defaultCpiHandler } = s at r
+  have handled : s.cpiHandler = defaultCpiHandler := by rw [← e]
+  exact ⟨s, handled, r, builtin_met n roles s handled r⟩
 
 /-! ### The instructions succeed, and broken ones contradict the conclusions -/
 

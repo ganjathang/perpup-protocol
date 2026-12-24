@@ -176,6 +176,20 @@ Fee settlement also assumes two runtime rules about the modelled called programs
 - `KeysKept`: a called program does not change the key of the accounts that a theorem names. For fee settlement that is Core's
   account alone.
 
+Both are stated for any call, including ones the runtime would refuse; see
+[below](#the-runtime-rules-and-the-default-handler).
+
+### The runtime rules and the default handler
+
+**Open gap.** `Shields`, `KeysKept` (also inside `DataKept`) and `LeftAlone` are stated for every handler call with any
+account infos. The default handler of the pinned lean-svm, which models the System and the classic Token program, writes
+through malformed account-info pointers in such a call and so satisfies none of them. A theorem of this program that takes
+one of these rules therefore says nothing about a state that runs that handler. It applies to called programs that obey the
+rule as stated, for example ones that change nothing. The programs themselves are not at fault: the runtime checks the
+account infos before the handler runs. `WritesDeclared` and `KeepsOwner` are not proved for that handler either.
+`Steps.Passed.builtin` is the statement about the default handler from which a repair can start; the Curve's rules have
+been repaired that way.
+
 Neither covers lamports, and `KeysKept` says nothing about the owner or data of an account of another program
 (`keysKept_of_writes` shows that called programs which write only those satisfy it). The same theorems take Core to be a
 program other than this one, and Core's account to be the pool account or one that does not overlap it (`Apart`).
@@ -299,8 +313,9 @@ the right ones and that the request was pending.
   n - x` and `start =` the pool's locked shares as read after fee settlement (the number that is part of `T`), and the pool's
   locked shares are exactly that number plus `n - x`, without wrap. `Creates` states this on the conditions that the lot is
   neither the pool nor the request, that the lot and the pool are accounts of this program and that `Shields` holds for both.
-  **`Shields` is assumed**, not proved: it is meant as the runtime's rule that another program cannot change the data or owner of an account of this one (lamports are not covered), but is written more broadly
-  than the pinned runtime model satisfies ([known gap](../../proofs/README.md#known-gap)).
+  **`Shields` is assumed**, not proved. As stated it is stronger than the runtime's rule that another program cannot
+  change an account of this one, and the built-in programs of the pinned lean-svm do not satisfy it
+  ([below](#the-runtime-rules-and-the-default-handler)).
   The other conditions on the lot follow from the program's own checks, and `execute_redemption` proves them when shares are
   locked: `reservedLot` accepts only an account of this program with the size of a lot (104 bytes), and the pool (640) and the
   request (208) have other sizes, so the three are different accounts. The entrypoint also refuses a repeated account at
@@ -507,8 +522,9 @@ allocated. The funding target of the lot is
 `base + 104 x perByte`, from the lamports the account at position 10 held.
 
 The lot is written **before** the transfer of the shares, so what is said about it needs one more assumption,
-`LeftAlone`: a called program changes no byte, lamports included, of an account that the call does not hand to it. This
-is written more broadly than the pinned runtime model satisfies ([known gap](../../proofs/README.md#known-gap)). `LeftAlone` is assumed for the account at
+`LeftAlone`: the calls of the listed orders change no byte, lamports included, of the account. The statement covers any
+account infos sent with such an order, so it is stronger than the runtime's rule, and the built-in programs of the pinned
+lean-svm do not satisfy it ([below](#the-runtime-rules-and-the-default-handler)). `LeftAlone` is assumed for the account at
 position 10 and only for the orders that create the request account and for the transfer; none of them names it (the
 transfer names the share account, the share mint, the escrow and the signer). That the lot's address differs from those
 accounts is not proved from the hashes: the theorem also assumes that position 10 is not the request account

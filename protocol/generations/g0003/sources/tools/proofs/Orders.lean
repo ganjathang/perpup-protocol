@@ -133,6 +133,17 @@ theorem data_nine {b d d1 key list n amount : UInt64} {op : UInt8} {v : Unit} {s
   · rw [q1, w3.r64 (by omega) (by omega), SvmState.readU64_writeU64_same]
   · exact (w3.mem _ (by omega)).trans ((w2.mem _ (by omega)).trans (w1.mem _ (by omega)))
 
+/-- The account infos of an order stand for its accounts, and the list of them lies on the stack. -/
+theorem rows_listing {u : SvmState} {b i n seeds q : UInt64} {l : List Seat} (rows : Rows u (b + 40) (b + i) l) (hn : n.toNat = l.length)
+    (k : (b + i).toNat + 56 * l.length ≤ ACC_MEM_LO.toNat) (high : ∀ a ∈ l, ACC_MEM_LO.toNat ≤ a.1.toNat ∧ a.1.toNat < 2 ^ 62) :
+    Listing (fun y => y ∈ l.map Prod.fst) (callOf u b (b + i) n seeds q) := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  intro info m
+  change info ∈ decodeCpiInfos u.mem (b + i) n.toNat at m
+  rw [hn] at m
+  obtain ⟨a, m1, m2, -, m4⟩ := rows_infos _ rows (by omega) info m
+  exact ⟨by omega, a.1, (high a m1).1, (high a m1).2, m2, List.mem_map.mpr ⟨a, m1, rfl⟩⟩
+
 /-- The order leaves alone the accounts of this program (the ones it owns, the called program not being this one), and,
     under `KeysKept`, the key of every account named there. -/
 def Spares (o : Order) (s t : SvmState) : Prop :=
@@ -215,7 +226,7 @@ theorem sent {s u : SvmState} {b i d n len seeds q : UInt64} {size : Nat} {o : O
     `s` only below the stack that was then in use, and the call succeeded. -/
 def Called (o : Order) (size : Nat) (s t : SvmState) : Prop :=
   ∃ (u : SvmState) (ix infos n seeds k : UInt64), Uses size s u ∧ Placed o u.mem (callOf u ix infos n seeds k) ∧
-    sysInvokeSignedC ix infos n seeds k u = .ok 0 t
+    Listing (fun y => y ∈ o.accounts.map Prod.fst) (callOf u ix infos n seeds k) ∧ sysInvokeSignedC ix infos n seeds k u = .ok 0 t
 
 /-- As `sent_full`, keeping the state in which the order went out. -/
 theorem sent_called {s u : SvmState} {b i d n len seeds q : UInt64} {size : Nat} {o : Order} (us : Uses size s u) (e : b.toNat + size = s.stackSp.toNat)
@@ -233,7 +244,8 @@ theorem sent_called {s u : SvmState} {b i d n len seeds q : UInt64} {size : Nat}
   obtain ⟨rc, t', call, z0⟩ := bind_ok.mp run
   obtain ⟨z, rfl⟩ := require_ok.mp z0
   obtain rfl : rc = 0 := eq_of_beq z
-  refine ⟨u, b, b + i, n, seeds, q, us, ⟨h1, (congrArg UInt64.toNat h3).trans hn, ?_, (congrArg u.mem h4).trans op, ?_, ?_⟩, call⟩
+  refine ⟨u, b, b + i, n, seeds, q, us, ⟨h1, (congrArg UInt64.toNat h3).trans hn, ?_, (congrArg u.mem h4).trans op, ?_, ?_⟩,
+    rows_listing rows hn (by have := us.low; omega) high, call⟩
   · exact (congrArg (fun q => decodeCpiMetas u.mem q o.accounts.length) h2).trans (rows_metas _ rows)
   · revert am
     cases o.amount with

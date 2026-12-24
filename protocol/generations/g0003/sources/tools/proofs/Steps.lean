@@ -746,6 +746,535 @@ theorem Runs.done {α : Type} {P : SvmState → Prop} {f : SolanaM α} {s : SvmS
   ⟨.quiet (quiet f s), h⟩
 
 
+/-! ### Which calls the rules below are about -/
+
+/-- `y` is the account at `x`, or the two lie at least 10328 bytes apart, the room the loader gives an account. -/
+def Aside (y x : UInt64) : Prop := y = x ∨ y.toNat + 10328 ≤ x.toNat ∨ x.toNat + 10328 ≤ y.toNat
+
+/-- The list of account infos of the call lies below the accounts, and every one of them stands for an account for which
+    `P` holds. -/
+def Listing (P : UInt64 → Prop) (inv : CpiInvocation) : Prop :=
+  ∀ info ∈ inv.infos, info.infoPtr.toNat + 56 ≤ ACC_MEM_LO.toNat ∧
+    ∃ y : UInt64, ACC_MEM_LO.toNat ≤ y.toNat ∧ y.toNat < 2 ^ 62 ∧ info.lamportsPtr = y + 72 ∧ P y
+
+/-- The accounts of `K` are one and the same or lie apart, pair by pair. -/
+def Spread (K : UInt64 → Prop) : Prop := ∀ y x, K y → K x → Aside y x
+
+theorem Listing.mono {P Q : UInt64 → Prop} {inv : CpiInvocation} (l : Listing P inv) (h : ∀ y, P y → Q y) : Listing Q inv := by
+  intro info m
+  obtain ⟨c, y, y1, y2, e, p⟩ := l info m
+  exact ⟨c, y, y1, y2, e, h y p⟩
+
+/-- A call that passes the runtime's own checks of signer seeds, privileges and places of the account infos it uses, and
+    whose account infos stand for accounts for which `P` holds. -/
+structure Passed (m : UInt64 → UInt8) (inv : CpiInvocation) (P : UInt64 → Prop) : Prop where
+  privileges : cpiPrivilegesValid m inv = true
+  places : cpiAccountInfosValid m inv = true
+  infos : Listing P inv
+
+/-- A call that was not refused is a passed one. -/
+theorem passed_run {ix infos n seeds k rc : UInt64} {s t : SvmState} {K P : UInt64 → Prop} (h : sysInvokeSignedC ix infos n seeds k s = .ok rc t)
+    (l : Listing K (callOf s ix infos n seeds k)) (c : ∀ y, K y → P y) : Passed s.mem (callOf s ix infos n seeds k) P :=
+  ⟨(call_valid h).1, (call_valid h).2, l.mono c⟩
+
+/-! ### What the built-in programs of the runtime write -/
+
+theorem out8 (m : UInt64 → UInt8) (p a : UInt64) (v : UInt8) (_ : p.toNat < 2 ^ 64) (h : a.toNat < p.toNat ∨ p.toNat + 1 ≤ a.toNat) :
+    memWriteU8 m p v a = m a := by
+  have ne : (a == p) = false := by
+    refine beq_eq_false_iff_ne.mpr fun e => ?_
+    rw [e] at h; omega
+  simp only [memWriteU8, ne, Bool.false_eq_true, ↓reduceIte]
+
+theorem out32 (m : UInt64 → UInt8) (p : UInt64) (v : UInt32) (a : UInt64) (k : p.toNat + 4 < 2 ^ 64) (h : a.toNat < p.toNat ∨ p.toNat + 4 ≤ a.toNat) :
+    memWriteU32 m p v a = m a := by
+  have ne (i : UInt64) (l : i.toNat < 4) : (a == p + i) = false := by
+    refine beq_eq_false_iff_ne.mpr fun e => ?_
+    rw [e, plus (by omega)] at h; omega
+  have ne0 : (a == p) = false := by
+    have := ne 0 (by decide)
+    rwa [UInt64.add_zero] at this
+  simp only [memWriteU32, memWriteU8, ne0, ne 1 (by decide), ne 2 (by decide), ne 3 (by decide), Bool.false_eq_true, ↓reduceIte]
+
+theorem out64 (m : UInt64 → UInt8) (p v a : UInt64) (k : p.toNat + 8 < 2 ^ 64) (h : a.toNat < p.toNat ∨ p.toNat + 8 ≤ a.toNat) :
+    memWriteU64 m p v a = m a := by
+  have ne (i : UInt64) (l : i.toNat < 8) : (a == p + i) = false := by
+    refine beq_eq_false_iff_ne.mpr fun e => ?_
+    rw [e, plus (by omega)] at h; omega
+  have ne0 : (a == p) = false := by
+    have := ne 0 (by decide)
+    rwa [UInt64.add_zero] at this
+  simp only [memWriteU64, memWriteU8, ne0, ne 1 (by decide), ne 2 (by decide), ne 3 (by decide), ne 4 (by decide),
+    ne 5 (by decide), ne 6 (by decide), ne 7 (by decide), Bool.false_eq_true, ↓reduceIte]
+
+theorem outFill (m : UInt64 → UInt8) (p a : UInt64) (v : UInt8) (n : Nat) (k : p.toNat + n < 2 ^ 64) (h : a.toNat < p.toNat ∨ p.toNat + n ≤ a.toNat) :
+    memFillBytes m p v n a = m a := by
+  unfold memFillBytes
+  refine ite_eq_right ?_
+  have := a.toNat_lt
+  have := p.toNat_lt
+  rw [UInt64.toNat_sub]; omega
+
+theorem outZero (m : UInt64 → UInt8) (p a : UInt64) (n : Nat) (k : p.toNat + n < 2 ^ 64) (h : a.toNat < p.toNat ∨ p.toNat + n ≤ a.toNat) :
+    memZeroBytes m p n a = m a := outFill m p a 0 n k h
+
+theorem outCopy (m : UInt64 → UInt8) (d p a : UInt64) (n : Nat) (k : d.toNat + n < 2 ^ 64) (h : a.toNat < d.toNat ∨ d.toNat + n ≤ a.toNat) :
+    memCopyBytes m d p n a = m a := by
+  unfold memCopyBytes
+  refine ite_eq_right ?_
+  have := a.toNat_lt
+  have := d.toNat_lt
+  rw [UInt64.toNat_sub]; omega
+
+/-- The bytes of the account info `i` that a built-in program may write: the lamports and the data length in the list of
+    account infos, and, if the called program owns the account, its owner, its data length and 10240 bytes of data. -/
+def Field (m : UInt64 → UInt8) (inv : CpiInvocation) (i : CpiAccountInfo) (a : Nat) : Prop :=
+  (i.lamportsPtr.toNat ≤ a ∧ a < i.lamportsPtr.toNat + 8) ∨ (i.infoPtr.toNat + 16 ≤ a ∧ a < i.infoPtr.toNat + 24) ∨
+    (memEq32 m i.ownerPtr inv.progKeyPtr = true ∧
+      ((i.lamportsPtr.toNat ≤ a + 32 ∧ a < i.lamportsPtr.toNat) ∨ (i.lamportsPtr.toNat + 8 ≤ a ∧ a < i.lamportsPtr.toNat + 16 + 10240)))
+
+/-- The call names the account of `i` as writable. -/
+def Named (m : UInt64 → UInt8) (inv : CpiInvocation) (i : CpiAccountInfo) : Prop :=
+  ∃ w ∈ decodeCpiMetas m inv.metasPtr inv.metasLen.toNat, w.isWritable = true ∧ memEq32 m i.keyPtr w.pubkeyPtr = true
+
+/-- `i` is a used account info of the call, named as writable, with the places the loader gives an account. -/
+structure Target (m : UInt64 → UInt8) (inv : CpiInvocation) (i : CpiAccountInfo) : Prop where
+  active : i ∈ cpiActiveInfos m inv
+  named : Named m inv i
+  owner : i.ownerPtr.toNat + 32 = i.lamportsPtr.toNat
+  data : i.dataPtr.toNat = i.lamportsPtr.toNat + 16
+  key : i.keyPtr.toNat + 64 = i.lamportsPtr.toNat
+  high : 64 ≤ i.lamportsPtr.toNat ∧ i.lamportsPtr.toNat < 2 ^ 63
+  cell : i.infoPtr.toNat + 56 < 2 ^ 64
+
+theorem memEq32_iff (m : UInt64 → UInt8) (a b : UInt64) : memEq32 m a b = true ↔ memReadPubkey m a = memReadPubkey m b := by
+  simp only [memEq32, memReadPubkey, Pubkey.mk.injEq, Bool.and_eq_true, beq_iff_eq, and_assoc]
+
+theorem memEq32_trans {m : UInt64 → UInt8} {a b c : UInt64} (x : memEq32 m a b = true) (y : memEq32 m a c = true) : memEq32 m b c = true := by
+  rw [memEq32_iff] at x y ⊢
+  exact x.symm.trans y
+
+theorem same_find {m : UInt64 → UInt8} {infos : List CpiAccountInfo} {p q : UInt64} (h : memReadPubkey m p = memReadPubkey m q) :
+    (infos.find? fun info => memEq32 m info.keyPtr p) = (infos.find? fun info => memEq32 m info.keyPtr q) ∧
+      (infos.findIdx? fun info => memEq32 m info.keyPtr p) = (infos.findIdx? fun info => memEq32 m info.keyPtr q) := by
+  have e : (fun info : CpiAccountInfo => memEq32 m info.keyPtr p) = fun info => memEq32 m info.keyPtr q := by
+    funext info
+    apply Bool.eq_iff_iff.mpr
+    rw [memEq32_iff, memEq32_iff, h]
+  rw [e]; exact ⟨rfl, rfl⟩
+
+/-- Where the built-in handler takes an account info from. -/
+theorem resolved_from {m : UInt64 → UInt8} {infos : List CpiAccountInfo} {slots : List CpiCallerSlot} {ms : List CpiAccountMeta}
+    {r : List CpiAccountInfo} (h : resolveCpiMetaInfos m infos ms slots = some r) :
+    ∀ x ∈ r, ∃ w ∈ ms, (infos.find? fun info => memEq32 m info.keyPtr w.pubkeyPtr) = some x ∨
+      ((infos.find? fun info => memEq32 m info.keyPtr w.pubkeyPtr) = none ∧
+        ∃ cs ∈ slots, cs.isExecutable = true ∧ memEq32 m cs.info.keyPtr w.pubkeyPtr = true ∧ x = cs.info) := by
+  induction ms generalizing r with
+  | nil =>
+    simp only [resolveCpiMetaInfos, Option.some.injEq] at h
+    subst h; intro x hx; cases hx
+  | cons w ms ih =>
+    simp only [resolveCpiMetaInfos] at h
+    split at h
+    · cases h
+    · rename_i info found
+      split at h
+      · cases h
+      · rename_i tail rest
+        simp only [Option.some.injEq] at h
+        subst h
+        intro x hx
+        rcases List.mem_cons.mp hx with hx | hx
+        · subst hx
+          refine ⟨w, List.mem_cons_self .., ?_⟩
+          split at found
+          · rename_i j hj
+            cases found
+            exact .inl hj
+          · rename_i none
+            obtain ⟨cs, hc, e⟩ := Option.map_eq_some_iff.mp found
+            have p := List.find?_some hc
+            simp only [Bool.and_eq_true] at p
+            exact .inr ⟨none, cs, List.mem_of_find?_eq_some hc, p.1, p.2, e.symm⟩
+        · obtain ⟨v, hv, q⟩ := ih rest x hx
+          exact ⟨v, List.mem_cons_of_mem _ hv, q⟩
+
+/-- An info of the handler that the call names as writable is one the runtime has checked. -/
+theorem resolved_active {m : UInt64 → UInt8} {inv : CpiInvocation} {r : List CpiAccountInfo} (valid : cpiPrivilegesValid m inv = true)
+    (res : resolveDefaultCpiInfos m inv = some r) {i : CpiAccountInfo} (mine : i ∈ r) (named : Named m inv i) : i ∈ cpiActiveInfos m inv := by
+  obtain ⟨w, hw, writable, key⟩ := named
+  unfold resolveDefaultCpiInfos at res
+  split at res
+  · cases res
+  rename_i sane
+  have some_ : inv.metasLen ≠ 0 := fun z => by rw [z] at hw; cases hw
+  simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq, decide_eq_true_eq, not_or, not_and] at sane
+  have pointer : inv.metasPtr ≠ 0 := sane.1 some_
+  have short : ¬ inv.metasLen > 255 := sane.2
+  unfold cpiPrivilegesValid at valid
+  split at valid
+  · cases valid
+  split at valid
+  · cases valid
+  split at valid
+  · rename_i z; exact absurd (eq_of_beq z) some_
+  split at valid
+  · cases valid
+  have flags := List.all_eq_true.mp valid w hw
+  -- The meta is not an executable account, and an info with its key was given.
+  have given : cpiIsExecutableKey m inv w.pubkeyPtr = false ∧ (inv.infos.find? fun info => memEq32 m info.keyPtr w.pubkeyPtr).isSome = true := by
+    split at flags
+    · rename_i none
+      have empty : inv.callerSlots = [] := List.isEmpty_iff.mp none
+      refine ⟨by simp [cpiIsExecutableKey, cpiCallerSlotLookup, empty], ?_⟩
+      split at flags
+      · cases flags
+      · rename_i info found; rw [found]; rfl
+    · split at flags
+      · cases flags
+      · rename_i cs look
+        simp only [writable, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_eq_eq_not] at flags
+        have ne : cs.isExecutable = false := flags.1.2.2
+        refine ⟨by rw [cpiIsExecutableKey, look]; exact ne, ?_⟩
+        rcases flags.1.1 with c | c
+        · rw [ne] at c; cases c
+        · exact c
+  -- So the handler's info is the one found for that key.
+  have keys (v : CpiAccountMeta) (k : memEq32 m i.keyPtr v.pubkeyPtr = true) : memReadPubkey m v.pubkeyPtr = memReadPubkey m w.pubkeyPtr := by
+    exact (memEq32_iff ..).mp (memEq32_trans k key)
+  have found : (inv.infos.find? fun info => memEq32 m info.keyPtr w.pubkeyPtr) = some i := by
+    obtain ⟨v, -, q⟩ := resolved_from res i mine
+    rcases q with q | ⟨none, cs, -, -, k, rfl⟩
+    · have p := List.find?_some q
+      rw [(same_find (keys v p)).1] at q; exact q
+    · rw [(same_find (keys v k)).1] at none
+      rw [none] at given; exact absurd given.2 (by simp)
+  obtain ⟨-, n, hn, at_, earlier⟩ := List.find?_eq_some_iff_getElem.mp found
+  have first : (inv.infos.findIdx? fun info => memEq32 m info.keyPtr w.pubkeyPtr) = some n := by
+    refine List.findIdx?_eq_some_iff_getElem.mpr ⟨hn, ?_, fun j lj => ?_⟩
+    · have p := List.find?_some found
+      rw [at_]; exact p
+    · have := earlier j lj
+      simpa using this
+  unfold cpiActiveInfos
+  refine List.mem_filterMap.mpr ⟨(i, n), ?_, ?_⟩
+  · rw [List.mk_mem_zipIdx_iff_getElem?, List.getElem?_eq_getElem hn, at_]
+  · have inMetas : w ∈ cpiNonExecMetas m inv := by
+      unfold cpiNonExecMetas
+      rw [ite_eq_right (by simp [some_, pointer, short])]
+      exact List.mem_filter.mpr ⟨hw, by rw [given.1]; rfl⟩
+    have any : (cpiNonExecMetas m inv).any (fun v => inv.infos.findIdx? (fun j => memEq32 m j.keyPtr v.pubkeyPtr) == some n) = true :=
+      List.any_eq_true.mpr ⟨w, inMetas, by rw [first]; exact beq_self_eq_true _⟩
+    simp only [any, ↓reduceIte]
+
+theorem writable_named {m : UInt64 → UInt8} {inv : CpiInvocation} {n : Nat} {i : CpiAccountInfo} (h : cpiCalleeIsWritable m inv n i = true) :
+    Named m inv i := by
+  unfold cpiCalleeIsWritable at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · simp only [Bool.and_eq_true] at h
+      obtain ⟨w, hw, p⟩ := List.any_eq_true.mp h.2
+      simp only [Bool.and_eq_true] at p
+      exact ⟨w, hw, p.1, p.2⟩
+    · cases h
+
+/-- What an account info that the handler writes leaves of the byte at `a`, if no checked info covers it. -/
+structure Away (m : UInt64 → UInt8) (inv : CpiInvocation) (i : CpiAccountInfo) (a : UInt64) : Prop where
+  lamports : ∀ (u : UInt64 → UInt8) (v : UInt64), memWriteU64 u i.lamportsPtr v a = u a
+  cell : ∀ (u : UInt64 → UInt8) (v : UInt64), memWriteU64 u (i.infoPtr + 16) v a = u a
+  length : memEq32 m i.ownerPtr inv.progKeyPtr = true → ∀ (u : UInt64 → UInt8) (v : UInt64), memWriteU64 u (i.lamportsPtr + 8) v a = u a
+  owner : memEq32 m i.ownerPtr inv.progKeyPtr = true → ∀ (u : UInt64 → UInt8) (p : UInt64), memCopyBytes u i.ownerPtr p 32 a = u a
+  zero : memEq32 m i.ownerPtr inv.progKeyPtr = true → ∀ (u : UInt64 → UInt8) (n : Nat), n ≤ 10240 → memZeroBytes u i.dataPtr n a = u a
+  data8 : memEq32 m i.ownerPtr inv.progKeyPtr = true → ∀ (u : UInt64 → UInt8) (o : UInt64) (v : UInt8), o.toNat ≤ 1024 → memWriteU8 u (i.dataPtr + o) v a = u a
+  data32 : memEq32 m i.ownerPtr inv.progKeyPtr = true → ∀ (u : UInt64 → UInt8) (o : UInt64) (v : UInt32), o.toNat ≤ 1024 → memWriteU32 u (i.dataPtr + o) v a = u a
+  data64 : memEq32 m i.ownerPtr inv.progKeyPtr = true → ∀ (u : UInt64 → UInt8) (o v : UInt64), o.toNat ≤ 1024 → memWriteU64 u (i.dataPtr + o) v a = u a
+  copy : memEq32 m i.ownerPtr inv.progKeyPtr = true → ∀ (u : UInt64 → UInt8) (o p : UInt64) (n : Nat), o.toNat ≤ 1024 → n ≤ 1024 →
+    memCopyBytes u (i.dataPtr + o) p n a = u a
+  copy0 : memEq32 m i.ownerPtr inv.progKeyPtr = true → ∀ (u : UInt64 → UInt8) (p : UInt64) (n : Nat), n ≤ 1024 → memCopyBytes u i.dataPtr p n a = u a
+
+theorem away {m : UInt64 → UInt8} {inv : CpiInvocation} {i : CpiAccountInfo} {a : UInt64} (t : Target m inv i) (h : ¬ Field m inv i a.toNat) :
+    Away m inv i a := by
+  have o := t.owner; have d := t.data; have c := t.cell; have l := t.high.1; have r := t.high.2
+  unfold Field at h
+  simp only [not_or, not_and] at h
+  obtain ⟨h1, h2, h3⟩ := h
+  have e8 : (i.lamportsPtr + 8).toNat = i.lamportsPtr.toNat + 8 := plus (by simp; omega)
+  have e16 : (i.infoPtr + 16).toNat = i.infoPtr.toNat + 16 := plus (by simp; omega)
+  have owned (q : memEq32 m i.ownerPtr inv.progKeyPtr = true) :
+      (i.lamportsPtr.toNat ≤ a.toNat + 32 → ¬ a.toNat < i.lamportsPtr.toNat) ∧
+        (i.lamportsPtr.toNat + 8 ≤ a.toNat → ¬ a.toNat < i.lamportsPtr.toNat + 16 + 10240) := by
+    exact h3 q
+  have at_ (q : memEq32 m i.ownerPtr inv.progKeyPtr = true) (x : UInt64) (x_ : x.toNat ≤ 1024) :
+      (i.dataPtr + x).toNat = i.lamportsPtr.toNat + 16 + x.toNat := by
+    rw [plus (by omega), d]
+  refine ⟨fun u v => out64 _ _ _ _ (by omega) (by omega), fun u v => out64 _ _ _ _ (by omega) (by omega),
+    fun q u v => ?_, fun q u p => ?_, fun q u n n_ => ?_, fun q u x v x_ => ?_, fun q u x v x_ => ?_, fun q u x v x_ => ?_,
+    fun q u x p n x_ n_ => ?_, fun q u p n n_ => ?_⟩
+  all_goals have w := owned q
+  · exact out64 _ _ _ _ (by omega) (by omega)
+  · exact outCopy _ _ _ _ _ (by omega) (by omega)
+  · exact outZero _ _ _ _ (by omega) (by omega)
+  · have := at_ q x x_; exact out8 _ _ _ _ (by omega) (by omega)
+  · have := at_ q x x_; exact out32 _ _ _ _ (by omega) (by omega)
+  · have := at_ q x x_; exact out64 _ _ _ _ (by omega) (by omega)
+  · have := at_ q x x_; exact outCopy _ _ _ _ _ (by omega) (by omega)
+  · exact outCopy _ _ _ _ _ (by omega) (by omega)
+
+theorem snd_ite {c : Prop} {_ : Decidable c} {x y : UInt64 × (UInt64 → UInt8)} {a : UInt64} {v : UInt8} (hx : c → x.2 a = v)
+    (hy : ¬ c → y.2 a = v) : (ite c x y).2 a = v := by
+  by_cases h : c
+  · rw [ite_eq_left h]; exact hx h
+  · rw [ite_eq_right h]; exact hy h
+
+/-- **The system and Token programs built into the runtime write only what the runtime lets a called program change.**
+    A byte that lies in no `Field` of a checked account info named as writable is the same after the call. -/
+theorem builtin_writes {m : UInt64 → UInt8} {inv : CpiInvocation} {a : UInt64} (valid : cpiPrivilegesValid m inv = true)
+    (place : ∀ i ∈ cpiActiveInfos m inv, Named m inv i → Target m inv i)
+    (outside : ∀ i, Target m inv i → ¬ Field m inv i a.toNat) : (defaultCpiHandler m inv).2 a = m a := by
+  unfold defaultCpiHandler
+  cases res : resolveDefaultCpiInfos m inv with
+  | none => rfl
+  | some r =>
+    have acc (i : CpiAccountInfo) (mine : i ∈ r) (n : Nat) (w : cpiCalleeIsWritable m inv n i = true) : Away m inv i a := by
+      have named := writable_named w
+      have t := place i (resolved_active valid res mine named) named
+      exact away t (outside i t)
+    have zeroing (i : CpiAccountInfo) (mine : i ∈ r) (n : Nat) (w : cpiCalleeIsWritable m inv n i = true)
+        (own : memEq32 m i.ownerPtr inv.progKeyPtr = true) (u : UInt64 → UInt8) : memZeroBytes u (i.dataPtr + 72) 93 a = u a := by
+      have named := writable_named w
+      have t := place i (resolved_active valid res mine named) named
+      have h := outside i t
+      unfold Field at h
+      simp only [not_or, not_and] at h
+      have h3 := h.2.2 own
+      have o := t.data; have r2 := t.high.2
+      have e : (i.dataPtr + 72).toNat = i.lamportsPtr.toNat + 88 := by rw [plus (by simp; omega), o]; rfl
+      have h4 := h3.2
+      exact outZero _ _ _ _ (by omega) (by omega)
+    dsimp -zeta only
+    refine snd_ite (fun system => ?_) (fun system => ?_)
+    · -- the system program
+      have zeroKey (i : CpiAccountInfo) (z : memIsZero32 m i.ownerPtr = true) : memEq32 m i.ownerPtr inv.progKeyPtr = true := by
+        have k : memReadPubkey m inv.progKeyPtr = Pubkey.zero := by
+          have s := eq_of_beq system
+          obtain ⟨s123, s4⟩ := UInt64.or_eq_zero_iff.mp s
+          obtain ⟨s12, s3⟩ := UInt64.or_eq_zero_iff.mp s123
+          obtain ⟨s1, s2⟩ := UInt64.or_eq_zero_iff.mp s12
+          have t1 : memReadU64 m inv.progKeyPtr = 0 := s1
+          have t2 : memReadU64 m (inv.progKeyPtr + 8) = 0 := s2
+          have t3 : memReadU64 m (inv.progKeyPtr + 16) = 0 := s3
+          have t4 : memReadU64 m (inv.progKeyPtr + 24) = 0 := s4
+          simp only [memReadPubkey, Pubkey.zero, t1, t2, t3, t4]
+        have o : memReadPubkey m i.ownerPtr = Pubkey.zero := by
+          simp only [memIsZero32, beq_iff_eq] at z
+          obtain ⟨z123, z4⟩ := UInt64.or_eq_zero_iff.mp z
+          obtain ⟨z12, z3⟩ := UInt64.or_eq_zero_iff.mp z123
+          obtain ⟨z1, z2⟩ := UInt64.or_eq_zero_iff.mp z12
+          simp only [memReadPubkey, Pubkey.zero, z1, z2, z3, z4]
+        rw [memEq32_iff, o, k]
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      refine snd_ite (fun _ => ?_) (fun _ => ?_)
+      · -- Transfer
+        refine snd_ite (fun _ => rfl) (fun _ => ?_)
+        rcases r with _ | ⟨src, _ | ⟨dst, rest⟩⟩
+        · rfl
+        · rfl
+        dsimp only
+        refine snd_ite (fun _ => rfl) (fun ok => ?_)
+        simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false] at ok
+        have s := acc src (List.mem_cons_self ..) 0 ok.1.1.1.2
+        have d := acc dst (List.mem_cons_of_mem _ (List.mem_cons_self ..)) 1 ok.1.1.2
+        refine snd_ite (fun _ => rfl) (fun _ => ?_)
+        refine snd_ite (fun _ => rfl) (fun _ => ?_)
+        exact (d.lamports _ _).trans (s.lamports _ _)
+      refine snd_ite (fun _ => ?_) (fun _ => ?_)
+      · -- Allocate
+        refine snd_ite (fun _ => rfl) (fun _ => ?_)
+        rcases r with _ | ⟨x, rest⟩
+        · rfl
+        dsimp only
+        refine snd_ite (fun _ => rfl) (fun ok => ?_)
+        simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false, decide_eq_true_eq] at ok
+        have w := acc x (List.mem_cons_self ..) 0 ok.1.1.1.1.1.2
+        have owned := zeroKey x ok.1.1.1.2
+        have small : (memReadU64 m (inv.dataPtr + 4)).toNat ≤ 10240 :=
+          Nat.le_of_not_lt (fun c => ok.1.1.2 (UInt64.lt_iff_toNat_lt.mpr c))
+        exact (w.zero owned _ _ small).trans ((w.length owned _ _).trans (w.cell _ _))
+      refine snd_ite (fun _ => ?_) (fun _ => rfl)
+      -- Assign
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      rcases r with _ | ⟨x, rest⟩
+      · rfl
+      dsimp only
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      refine snd_ite (fun _ => rfl) (fun ok => ?_)
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false] at ok
+      have w := acc x (List.mem_cons_self ..) 0 ok.1.1.2
+      exact w.owner (zeroKey x ok.1.2) _ _
+    refine snd_ite (fun _ => ?_) (fun _ => rfl)
+    refine snd_ite (fun _ => rfl) (fun _ => ?_)
+    refine snd_ite (fun _ => ?_) (fun _ => ?_)
+    · -- Token: Transfer
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      rcases r with _ | ⟨src, _ | ⟨dst, _ | ⟨auth, rest⟩⟩⟩
+      · rfl
+      · rfl
+      · rfl
+      dsimp only
+      refine snd_ite (fun _ => rfl) (fun ok => ?_)
+      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at ok
+      have s := acc src (List.mem_cons_self ..) 0 ok.1.1.1.1.1.1.1.1.1
+      have d := acc dst (List.mem_cons_of_mem _ (List.mem_cons_self ..)) 1 ok.1.1.1.1.1.1.1.1.2
+      have so := ok.1.1.1.1.1.1.2
+      have do_ := ok.1.1.1.1.1.2
+      repeat' (refine snd_ite (fun _ => ?_) (fun _ => ?_))
+      all_goals (try dsimp only)
+      all_goals (repeat' split)
+      all_goals first
+        | rfl
+        | simp only [s.lamports, d.lamports, s.data64 so _ 64 _ (by decide), s.data64 so _ 121 _ (by decide),
+            s.data32 so _ 72 _ (by decide), d.data64 do_ _ 64 _ (by decide)]
+    refine snd_ite (fun _ => ?_) (fun _ => ?_)
+    · -- Token: TransferChecked
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      rcases r with _ | ⟨src, _ | ⟨mint, _ | ⟨dst, _ | ⟨auth, rest⟩⟩⟩⟩
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      dsimp only
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      refine snd_ite (fun _ => rfl) (fun ok => ?_)
+      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at ok
+      have s := acc src (List.mem_cons_self ..) 0 ok.1.1.1.1.1.1.1.1.1
+      have d := acc dst (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))) 2 ok.1.1.1.1.1.1.1.1.2
+      have so := ok.1.1.1.1.1.1.2
+      have do_ := ok.1.1.1.1.1.2
+      repeat' (refine snd_ite (fun _ => ?_) (fun _ => ?_))
+      all_goals (try dsimp only)
+      all_goals (repeat' split)
+      all_goals first
+        | rfl
+        | simp only [s.lamports, d.lamports, s.data64 so _ 64 _ (by decide), s.data64 so _ 121 _ (by decide),
+            s.data32 so _ 72 _ (by decide), d.data64 do_ _ 64 _ (by decide)]
+    refine snd_ite (fun _ => ?_) (fun _ => ?_)
+    · -- Token: MintTo
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      rcases r with _ | ⟨mint, _ | ⟨dst, _ | ⟨auth, rest⟩⟩⟩
+      · rfl
+      · rfl
+      · rfl
+      dsimp only
+      refine snd_ite (fun _ => rfl) (fun ok => ?_)
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false] at ok
+      have mw := acc mint (List.mem_cons_self ..) 0 ok.1.1.1.1.1.1.1.1.1.1.1
+      have d := acc dst (List.mem_cons_of_mem _ (List.mem_cons_self ..)) 1 ok.1.1.1.1.1.1.1.1.1.1.2
+      have mo := ok.1.1.1.1.1.1.1.1.2
+      have do_ := ok.1.1.1.1.1.1.1.2
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      simp only [mw.data64 mo _ 36 _ (by decide), d.data64 do_ _ 64 _ (by decide)]
+    refine snd_ite (fun _ => ?_) (fun _ => ?_)
+    · -- Token: Burn
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      rcases r with _ | ⟨src, _ | ⟨mint, _ | ⟨auth, rest⟩⟩⟩
+      · rfl
+      · rfl
+      · rfl
+      dsimp only
+      refine snd_ite (fun _ => rfl) (fun ok => ?_)
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false] at ok
+      have s := acc src (List.mem_cons_self ..) 0 ok.1.1.1.1.1.1.1.1.1.1
+      have mw := acc mint (List.mem_cons_of_mem _ (List.mem_cons_self ..)) 1 ok.1.1.1.1.1.1.1.1.1.2
+      have so := ok.1.1.1.1.1.1.1.2
+      have mo := ok.1.1.1.1.1.1.2
+      repeat' (refine snd_ite (fun _ => ?_) (fun _ => ?_))
+      all_goals (try dsimp only)
+      all_goals (repeat' split)
+      all_goals first
+        | rfl
+        | simp only [s.data64 so _ 64 _ (by decide), s.data64 so _ 121 _ (by decide), s.data32 so _ 72 _ (by decide),
+            mw.data64 mo _ 36 _ (by decide)]
+    refine snd_ite (fun _ => ?_) (fun _ => ?_)
+    · -- Token: SetAuthority
+      refine snd_ite (fun _ => rfl) (fun _ => ?_)
+      rcases r with _ | ⟨tgt, _ | ⟨auth, rest⟩⟩
+      · rfl
+      · rfl
+      dsimp only
+      refine snd_ite (fun _ => rfl) (fun ok => ?_)
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at ok
+      have w := acc tgt (List.mem_cons_self ..) 0 ok.2.1.1
+      have own := ok.2.2
+      have p4 (x : UInt64) : tgt.dataPtr + x + 4 = tgt.dataPtr + (x + 4) := UInt64.add_assoc ..
+      repeat' (refine snd_ite (fun _ => ?_) (fun _ => ?_))
+      all_goals (try dsimp only)
+      all_goals (repeat' split)
+      all_goals first
+        | rfl
+        | simp only [p4, w.data32 own _ 0 _ (by decide), w.data32 own _ 46 _ (by decide), w.data32 own _ 129 _ (by decide),
+            w.data32 own _ 72 _ (by decide), w.data64 own _ 121 _ (by decide), w.copy own _ (0 + 4) _ 32 (by decide) (by decide),
+            w.copy own _ (46 + 4) _ 32 (by decide) (by decide), w.copy own _ (129 + 4) _ 32 (by decide) (by decide),
+            w.copy own _ 32 _ 32 (by decide) (by decide)]
+    refine snd_ite (fun _ => ?_) (fun _ => rfl)
+    -- Token: InitializeAccount3
+    refine snd_ite (fun _ => rfl) (fun _ => ?_)
+    rcases r with _ | ⟨x, _ | ⟨mint, rest⟩⟩
+    · rfl
+    · rfl
+    dsimp only
+    refine snd_ite (fun _ => rfl) (fun ok => ?_)
+    simp only [Bool.or_eq_true, not_or, Bool.not_eq_true', Bool.not_eq_false] at ok
+    have w := acc x (List.mem_cons_self ..) 0 ok.1.1.1.1.1
+    have own := ok.1.1.1.1.2
+    have z := zeroing x (List.mem_cons_self ..) 0 ok.1.1.1.1.1 own
+    dsimp only
+    split
+    all_goals simp only [w.data8 own _ 108 _ (by decide), w.data64 own _ 113 _ (by decide), w.data32 own _ 109 _ (by decide),
+      w.data64 own _ 64 _ (by decide), w.copy own _ 32 _ 32 (by decide) (by decide), w.copy0 own _ _ 32 (by decide), z]
+
+/-- A passed call gives every checked info that it names as writable the places of an account. -/
+theorem Passed.target {m : UInt64 → UInt8} {inv : CpiInvocation} {P : UInt64 → Prop} (q : Passed m inv P) {i : CpiAccountInfo}
+    (mine : i ∈ cpiActiveInfos m inv) (named : Named m inv i) : Target m inv i := by
+  have v := q.places
+  rw [cpiAccountInfosValid, Bool.and_eq_true] at v
+  have pin := List.all_eq_true.mp v.1 i mine
+  simp only [cpiAccountInfoPinned, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at pin
+  obtain ⟨⟨⟨p1, p2⟩, p3⟩, p4⟩ := pin
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have low := UInt64.le_iff_toNat_le.mp p1
+  obtain ⟨cell, y, -, y2, e, -⟩ := q.infos i (cpiActiveInfos_mem mine)
+  have high : i.lamportsPtr.toNat = y.toNat + 72 := by rw [e]; exact plus (by simp; omega)
+  have o : i.ownerPtr.toNat + 32 = i.lamportsPtr.toNat := by
+    rw [p3, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]; simp; omega
+  have k : i.keyPtr.toNat + 64 = i.lamportsPtr.toNat := by
+    rw [p2, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]; simp; omega
+  have d : i.dataPtr.toNat = i.lamportsPtr.toNat + 16 := by rw [p4]; exact plus (by simp; omega)
+  exact ⟨mine, named, o, d, k, ⟨by omega, by omega⟩, by omega⟩
+
+/-- What the built-in programs change in a passed call lies in the fields of an account of the call, and if it is more than
+    lamports or the list of account infos, the called program owns that account. -/
+theorem Passed.builtin {m : UInt64 → UInt8} {inv : CpiInvocation} {P : UInt64 → Prop} (q : Passed m inv P) {a : UInt64}
+    (low : ACC_MEM_LO.toNat ≤ a.toNat)
+    (outside : ∀ y : UInt64, ACC_MEM_LO.toNat ≤ y.toNat → y.toNat < 2 ^ 62 → P y →
+      ∀ i ∈ cpiActiveInfos m inv, i.lamportsPtr = y + 72 → Named m inv i →
+        ¬ (y.toNat + 72 ≤ a.toNat ∧ a.toNat < y.toNat + 80) ∧
+        (memEq32 m (y + 40) inv.progKeyPtr = true → ¬ (y.toNat + 40 ≤ a.toNat ∧ a.toNat < y.toNat + 10328))) :
+    (defaultCpiHandler m inv).2 a = m a := by
+  refine builtin_writes q.privileges (fun i mine named => q.target mine named) fun i t h => ?_
+  obtain ⟨cell, y, y1, y2, e, py⟩ := q.infos i (cpiActiveInfos_mem t.active)
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have l : i.lamportsPtr.toNat = y.toNat + 72 := by rw [e]; exact plus (by simp; omega)
+  have o := t.owner
+  have oe : i.ownerPtr = y + 40 := UInt64.toNat_inj.mp (by rw [plus (by simp; omega)]; simp; omega)
+  obtain ⟨x1, x2⟩ := outside y y1 y2 py i t.active e t.named
+  rcases h with h | h | ⟨own, h⟩
+  · exact x1 (by omega)
+  · omega
+  · rw [oe] at own
+    exact x2 own (by omega)
+
 /-! ### What no other program changes -/
 
 /-- The bytes of the account at `x` that only its owner may change: the header without the lamports, and 4104 bytes of data. -/
@@ -781,6 +1310,26 @@ theorem keysKept_of_writes {s : SvmState} {accounts : UInt64 → Prop}
   · subst e; omega
   · omega
   · omega
+
+/-- What `KeysKept` says, asked only of a passed call whose account infos stand for that account or for accounts apart
+    from it (`Passed`, `Aside`). Of any other call nothing is assumed, and the runtime's built-in programs obey it
+    (`addressesKept_builtin`). -/
+def AddressesKept (s : SvmState) (accounts : UInt64 → Prop) : Prop :=
+  ∀ (m : UInt64 → UInt8) (inv : CpiInvocation) (x : UInt64), accounts x → ACC_MEM_LO.toNat ≤ x.toNat → x.toNat < 2 ^ 62 →
+    Passed m inv (fun y => Aside y x) → ∀ a : UInt64, x.toNat + 8 ≤ a.toNat → a.toNat < x.toNat + 40 → (s.cpiHandler m inv).2 a = m a
+
+theorem AddressesKept.of {s t : SvmState} {accounts : UInt64 → Prop} (h : AddressesKept s accounts) (e : t.cpiHandler = s.cpiHandler) :
+    AddressesKept t accounts := by
+  intro m inv; rw [e]; exact h m inv
+
+/-- **The built-in programs obey `AddressesKept`,** for every set of accounts. -/
+theorem addressesKept_builtin {s : SvmState} (h : s.cpiHandler = defaultCpiHandler) (accounts : UInt64 → Prop) :
+    AddressesKept s accounts := by
+  intro m inv x _ x1 x2 q a a1 a2
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  rw [h]
+  refine q.builtin (by omega) fun y _ y2 aside i _ _ _ => ?_
+  refine ⟨?_, fun _ => ?_⟩ <;> rcases aside with rfl | c | c <;> omega
 
 /-- No other program changed the account at `x`, and the called programs are the same. -/
 structure Kept (x : UInt64) (s t : SvmState) : Prop where

@@ -691,7 +691,7 @@ theorem redeem_runs {arr way vp pay lock : UInt64} {s : SvmState} {key : Pubkey}
       rw [slot2 _ (by decide), slot2 _ (by decide), slot2 _ (by decide)]
     rw [order] at burn
     refine .part burn.1 fun _ t3 e => ?_
-    obtain ⟨r3, spares, c, ix, infos, m, seeds, q, uc, placed, ran⟩ := burn.2 _ t3 e
+    obtain ⟨r3, spares, c, ix, infos, m, seeds, q, uc, placed, -, ran⟩ := burn.2 _ t3 e
     have h3 : t3.cpiHandler = s.cpiHandler := (burn.1.handler e).trans h2'
     have hc : c.cpiHandler = s.cpiHandler := (call_handler ran).symm.trans h3
     have c40 := r3.low; have c41 := r3.room

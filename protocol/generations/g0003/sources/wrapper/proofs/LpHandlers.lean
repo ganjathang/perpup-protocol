@@ -354,7 +354,7 @@ theorem ready {b token source mint dest pool amount seeds : UInt64} {tag : UInt3
     (last : u = (s12.writeU64 (b + 344 + 128) (b + 344 + 32)).writeU64 (b + 344 + 136) (3 + 1))
     (a : Account source ∧ Account mint ∧ Account dest ∧ Account pool) :
     Asks ⟨token, source, mint, dest, pool, amount⟩ u.mem (callOf u b (b + 104) 4 seeds 1) ∧ Uses 512 s u ∧
-      ∀ rc t x, sysInvokeSignedC b (b + 104) 4 seeds 1 u = .ok rc t → b.toNat + 512 ≤ x.toNat → x.toNat < ACC_MEM_LO.toNat → t.mem x = u.mem x := by
+      Listing (fun y => y ∈ [source, mint, dest, pool]) (callOf u b (b + 104) 4 seeds 1) ∧ ∀ rc t x, sysInvokeSignedC b (b + 104) 4 seeds 1 u = .ok rc t → b.toNat + 512 ≤ x.toNat → x.toNat < ACC_MEM_LO.toNat → t.mem x = u.mem x := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have wb : b.toNat + 512 < 2 ^ 64 := by omega
   obtain ⟨l8, w8⟩ := laid_ok (c := ⟨token, source, mint, dest, pool, amount⟩) wb m1 i1 m2 i2 m3 i3 m4 i4
@@ -370,12 +370,12 @@ theorem ready {b token source mint dest pool amount seeds : UInt64} {tag : UInt3
   have b1 : (b + 328 + 1).toNat = b.toNat + 329 := by rw [UInt64.add_assoc]; exact plus (n := 329) (by simp; omega)
   have b9 : (b + 328 + 9).toNat = b.toNat + 337 := by rw [UInt64.add_assoc]; exact plus (n := 337) (by simp; omega)
   have all := (w8.trans w9).trans t10
-  obtain ⟨ask, far⟩ := ((l8.keep w9 wb (fun x z => by omega)).keep t10 wb (fun x z => by omega)).send (seeds := seeds)
+  obtain ⟨ask, listed, far⟩ := ((l8.keep w9 wb (fun x z => by omega)).keep t10 wb (fun x z => by omega)).send (seeds := seeds)
     (hd.keep t10 (by omega) (fun x z => by omega))
     ⟨(t10.mem _ (by omega)).trans dat.1, t10.word dat.2.1 (by omega) (fun x z => by omega), (t10.mem _ (by omega)).trans dat.2.2⟩
     (by omega) a
   exact ⟨ask, ⟨fun x k => (all.mem x (by omega)).trans (us.mem x k), by rw [all.sp, sp]; omega, by rw [all.sp, sp]; omega, all.calls.trans us.calls⟩,
-    fun rc t x h l k => far rc t x h (by omega) k⟩
+    listed, fun rc t x h l k => far rc t x h (by omega) k⟩
 
 /-- An accepted payment out of an escrow is one call, and it leaves the caller's stack as it was. -/
 theorem transfer_ok {token source dest pool args : UInt64} {u : Unit} {s t : SvmState} (h : transferSigned token source dest pool args s = .ok u t)
@@ -393,7 +393,7 @@ theorem transfer_ok {token source dest pool args : UInt64} {u : Unit} {s t : Svm
   have args8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
   rw [us.r64 (p := args) (by omega) (by omega), us.r64 (p := args + 8) (by omega) (by omega)] at h
   obtain ⟨_, _, m1, _, _, i1, _, _, m2, _, _, i2, _, _, m3, _, _, i3, _, _, m4, _, s8, i4, _, s9, hd, _, _, p1, _, _, p2, sg, _, ⟨_, _, p3, -, last⟩, rc, _, call, z, rfl⟩ := h
-  obtain ⟨ask, use, far⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
+  obtain ⟨ask, use, -, far⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
   obtain ⟨tr, sp'⟩ := call_recorded call (eq_of_beq z)
   obtain rfl : rc = 0 := eq_of_beq z
   exact ⟨⟨fun x k l => (far _ _ x call (by omega) l).trans (use.mem x k), by rw [sp']; exact use.low, by rw [sp']; exact use.room⟩,
@@ -428,7 +428,7 @@ theorem transfer_as {token source dest pool args : UInt64} {s : SvmState} {c : C
   obtain ⟨_, _, p3, -, last⟩ := last
   rw [UInt64.add_zero, us.r64 (p := args) (by omega) (by omega)] at m2 i2
   rw [us.r64 (p := args + 8) (by omega) (by omega)] at hd
-  obtain ⟨ask, use, -⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
+  obtain ⟨ask, use, -, -⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
   refine .call (seen _ _ use.mem ask) (fun rc t _ n => ⟨quiet _ _, rc, t, ?_⟩) fun _ _ _ _ => .quiet (quiet _ _)
   rw [beq_false_of_ne n]; rfl
 

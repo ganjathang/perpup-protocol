@@ -87,7 +87,7 @@ what INTERFACE.md section 7.3 describes. A client should show the receiving acco
 `proofs/CurveHandlers.lean` is about these functions, with their reads and writes of accounts. In each theorem whose name
 ends in `_runs`, every call the function makes is listed: what is not listed does not happen. Each listed call names the
 accounts of the instruction by their position, and at the moment it is made those accounts still have the addresses they
-had when the instruction started (`Stable`, which rests on the assumption `KeysKept`; see the [known gap](../../proofs/README.md#known-gap)).
+had when the instruction started (`Stable`, which rests on the runtime rule `AddressesKept`).
 
 | Theorem | Function | What it states |
 | --- | --- | --- |
@@ -122,11 +122,16 @@ Anyone can also send quote tokens into the escrow. That adds to its balance and 
 Hypotheses of the theorems, none of them an axiom:
 
 - **`Shielded`**, used for the statements about the recorded reserve after a sale or a purchase and for `sweep_runs`: the
-  pool record belongs to the Curve and has its full length, and the called Token program changes no byte of that account
-  except its lamports, nor the address held by the Token program account. It speaks only about that program, such
-  accounts and that record.
-- **`KeysKept`**, used for the addresses inside the listed calls: no called program changes the address of an account of
-  the instruction.
+  pool record belongs to the Curve and has its full length, the program passed as the Token program is not the Curve, and
+  a call to it changes no byte of that account except its lamports, nor the address held by the Token program account.
+- **`AddressesKept`**, used for the addresses inside the listed calls: no called program changes the address of an account
+  of the instruction.
+- **Which calls these two rules speak about** (`Passed`): only calls that pass the runtime's checks of privileges and of
+  the places of the account infos, and whose account infos stand for the account in question or for accounts apart from
+  it. Of any other call nothing is assumed. The listed calls are shown to be of that kind.
+- **For the built-in programs of the pinned lean-svm** (its default handler, which models the System and the classic Token
+  program) both rules are proved, for every state (`undisturbed_builtin`, `addressesKept_builtin`; `CurveChecks.lean`
+  shows the other hypotheses to hold together with them). For any other called program they remain assumptions.
 - **Layout** (`Input`, `Near`): the accounts lie above the stack and do not overlap, the instruction data lies above the
   stack, and the data of a purchase does not overlap the curve account. That the entrypoint produces this is not proved.
 - **Stack:** 2048 bytes free for a purchase or a sale, 4096 for a sweep.

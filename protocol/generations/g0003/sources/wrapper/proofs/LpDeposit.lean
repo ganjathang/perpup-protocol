@@ -32,7 +32,7 @@ theorem transfer_keeps {token source dest pool args x : UInt64} {u : Unit} {s t 
   have args8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
   rw [us.r64 (p := args) (by omega) (by omega), us.r64 (p := args + 8) (by omega) (by omega)] at h
   obtain ⟨_, _, m1, _, _, i1, _, _, m2, _, _, i2, _, _, m3, _, _, i3, _, _, m4, _, s8, i4, _, s9, hd, _, _, p1, _, _, p2, sg, _, ⟨_, _, p3, -, last⟩, rc, _, call, z, rfl⟩ := h
-  obtain ⟨ask, use, -⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
+  obtain ⟨ask, use, -, -⟩ := ready us sp e top m1 i1 m2 i2 m3 i3 m4 i4 hd p1 p2 p3 last ⟨a1, a2, a3, a4⟩ (seeds := sg)
   have x1 := ax.1; have x2 := ax.2; have t1 := tk.1; have t2 := tk.2
   have e40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
   have e8 : (token + 8).toNat = token.toNat + 8 := plus (by simp; omega)
@@ -241,7 +241,7 @@ theorem keeps_eq {s t : SvmState} (h : t.cpiHandler = s.cpiHandler) : KeepsOwner
 theorem called_owner {o : Order} {size : Nat} {s a b : SvmState} {x : UInt64} (k : KeepsOwner s (Placed o) x) (c : Called o size a b)
     (h : b.cpiHandler = s.cpiHandler) (top : a.stackSp.toNat < ACC_MEM_LO.toNat) (ax : Account x) :
     readPubkey b (x + 88 + Tok.owner) = readPubkey a (x + 88 + Tok.owner) := by
-  obtain ⟨u, ix, infos, n, seeds, q, us, placed, ran⟩ := c
+  obtain ⟨u, ix, infos, n, seeds, q, us, placed, -, ran⟩ := c
   exact (k.owner ((call_handler ran).symm.trans h) placed ran ax).trans (us.name (o := Tok.owner) (near ax top).2 (by decide))
 
 /-- The calls of an executed deposit: the money of the pool's part moves into the capital, the shares are minted, the rest
