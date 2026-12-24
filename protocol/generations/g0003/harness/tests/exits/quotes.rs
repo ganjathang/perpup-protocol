@@ -13,6 +13,8 @@ const MIDDLE: N = 1_000_000;
 #[derive(Clone)]
 struct Quotes {
     context: Address,
+    /// Basis points between the price and the first quote.
+    base: N,
     inventory: N, largest: N,
     price: N, slot: N, movement: N, flow: N, held: N, side: N,
     /// The last quote.
@@ -20,8 +22,8 @@ struct Quotes {
 }
 
 impl Quotes {
-    fn new(context: Address, c: &Capacity, price: u64) -> Self {
-        Self { context, inventory: c.inventory.into(), largest: c.fill.into(), price: price.into(), slot: 0, movement: 0, flow: MIDDLE, held: 0, side: FLAT, filled_at: 0, filled: 0 }
+    fn new(context: Address, c: &Capacity, price: u64, base: u64) -> Self {
+        Self { context, base: base.into(), inventory: c.inventory.into(), largest: c.fill.into(), price: price.into(), slot: 0, movement: 0, flow: MIDDLE, held: 0, side: FLAT, filled_at: 0, filled: 0 }
     }
     /// What traders took from the pool since the last quote: units, and whether they bought.
     fn taken(&self, side: N, held: N) -> (N, bool) {
@@ -79,7 +81,7 @@ impl Shadow {
             matcher(initial + ceil_i(value_of(filled, dearer) * INITIAL, 10_000).max(10_000) <= equity / 10, 609)?;
             let same_way = floor_i((if buys { flow - MIDDLE } else { MIDDLE - flow }).max(0) * 50, MIDDLE).min(50);
             // Spread, tilt, impact, movement, flow and the trading fee the pool pays.
-            let edge = 15 + tilt(l.raw) + floor_i(after * 10, q.inventory) + floor_i(movement * 10_000, WHOLE_MOVE).min(50) + same_way + 10;
+            let edge = q.base + tilt(l.raw) + floor_i(after * 10, q.inventory) + floor_i(movement * 10_000, WHOLE_MOVE).min(50) + same_way + 10;
             if buys {
                 let at = dearer + pad + ceil_i((dearer + pad) * edge, 10_000);
                 matcher(mode == 1 || at <= high, 604)?;

@@ -6,11 +6,11 @@ const SCHEMA: u64 = 1;
 const SLOT_HASHES: Address = Address::from_str_const("SysvarS1otHashes111111111111111111111111111");
 const LOOKUP: Address = Address::from_str_const("AddressLookupTab1e1111111111111111111111111");
 
-fn core() -> Address { key(ids::COMPONENTS[0]) }
-fn adapter_program() -> Address { key(ids::COMPONENTS[1]) }
-fn matcher_program() -> Address { key(ids::COMPONENTS[2]) }
-fn dex() -> Address { key(ids::PRE_STATE) }
-fn vault() -> Address { key(ids::VAULT) }
+fn core() -> Address { key(of_release(ids::COMPONENTS[0])) }
+fn adapter_program() -> Address { key(of_release(ids::COMPONENTS[1])) }
+fn matcher_program() -> Address { key(of_release(ids::COMPONENTS[2])) }
+fn dex() -> Address { key(of_release(ids::PRE_STATE)) }
+fn vault() -> Address { key(of_release(ids::VAULT)) }
 
 fn program_name(a: Address) -> String {
     let known = [(register(), "Register"), (curve_program(), "Curve"), (wrapper(), "Wrapper"), (verifier(), "Verifier"), (feed(), "Feed"), (core(), "Core"),
@@ -94,16 +94,17 @@ impl World {
         Instruction { program_id: core(), accounts: vec![w(dex()), ws(keeper().pubkey()), r(quote()), w(vault()), r(TOKEN), r(SYSTEM)], data }
     }
     /// The lookup table of section 10.3, created by the lookup table program.
-    fn lookup_table(&mut self) {
+    fn lookup_table(&mut self) { self.lookup_table_by(&opener()); }
+    /// The slot hashes stand still, so a second table needs another authority for another address.
+    fn lookup_table_by(&mut self, authority: &Keypair) {
         let addresses = vec![SYSTEM, TOKEN, core(), adapter_program(), matcher_program(), quote(), dex(), vault(), config_key(), self.head(), INSTRUCTIONS, verifier(), register()];
-        let authority = opener();
         let slot = u64_at(&self.data(SLOT_HASHES), 8);
         let (table, bump) = pda(LOOKUP, &[authority.pubkey().as_ref(), &slot.to_le_bytes()]);
         let create = [&[0, 0, 0, 0][..], &slot.to_le_bytes(), &[bump]].concat();
         let mut extend = [&[2, 0, 0, 0][..], &(addresses.len() as u64).to_le_bytes()].concat();
         for a in &addresses { extend.extend(a.as_ref()); }
         let accounts = vec![w(table), rs(authority.pubkey()), ws(authority.pubkey()), r(SYSTEM)];
-        self.must(&[create, extend].map(|data| Instruction { program_id: LOOKUP, accounts: accounts.clone(), data }), &[&authority]);
+        self.must(&[create, extend].map(|data| Instruction { program_id: LOOKUP, accounts: accounts.clone(), data }), &[authority]);
         self.pass(1);
         self.sim.use_lookup_table(AddressLookupTableAccount { key: table, addresses });
     }

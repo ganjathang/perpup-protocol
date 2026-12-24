@@ -25,6 +25,8 @@ struct Life {
     /// Where a branch left its trunk: checks, wrong audits and audits so far.
     from: (usize, usize, u64),
     protected: u64, audits: u64, transactions: u64, signatures: u64, wrong: Vec<String>, notes: Vec<(bool, String)>, values: Vec<(String, u64)>,
+    /// The fee of each transaction, as the runtime reports it.
+    charged: Vec<u64>,
 }
 
 impl Life {
@@ -44,7 +46,7 @@ impl Life {
     }
     /// The books start from the purchases on the curves.
     fn over(world: World, openings: Vec<Opening>) -> Self {
-        let mut life = Self { world, m: vec![], books: Shadow::new(), caller: STRANGER, alone: false, bound: None, depth: DEPTH, from: (0, 0, 0), protected: 0, audits: 0, transactions: 0, signatures: 0, wrong: vec![], notes: vec![], values: vec![] };
+        let mut life = Self { world, m: vec![], books: Shadow::new(), caller: STRANGER, alone: false, bound: None, depth: DEPTH, from: (0, 0, 0), protected: 0, audits: 0, transactions: 0, signatures: 0, wrong: vec![], notes: vec![], values: vec![], charged: vec![] };
         for opening in &openings { life.market(opening); }
         life.audit("the start");
         life
@@ -101,6 +103,7 @@ impl Life {
         let said = next.follow(&self.sight(), ixs);
         let out = send_by(&mut self.world, &payer, &keys.iter().collect::<Vec<_>>(), ixs);
         if !agrees(said.as_ref().err(), &out) { self.wrong.push(format!("{:?}: the programs say {} {}, the books {said:?}", ixs.iter().map(instruction_name).collect::<Vec<_>>(), out.program, if out.accepted { "accepted" } else { &out.error })); }
+        self.charged.push(out.charged);
         if out.accepted { self.books = next; }
         out
     }

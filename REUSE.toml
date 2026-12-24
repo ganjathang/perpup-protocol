@@ -109,6 +109,8 @@ path = [
   "protocol/generations/g0003/harness/candidates/lp.sha256.json",
   "protocol/generations/g0003/harness/candidates/register.json",
   "protocol/generations/g0003/harness/candidates/register.sha256.json",
+  "protocol/generations/g0003/harness/candidates/x1.json",
+  "protocol/generations/g0003/harness/candidates/x1.sha256.json",
   "protocol/generations/g0003/harness/fixtures/feed/vectors.json",
   "protocol/generations/g0003/harness/fixtures/register/manifest_vector.json",
   "protocol/generations/g0003/harness/inventory-curve.json",
@@ -117,6 +119,8 @@ path = [
   "protocol/generations/g0003/harness/inventory-graduation.json",
   "protocol/generations/g0003/harness/inventory-lp.json",
   "protocol/generations/g0003/harness/inventory-register.json",
+  "protocol/generations/g0003/harness/inventory-x1.json",
+  "protocol/generations/g0003/harness/second-release.json",
   "protocol/generations/g0003/sources/feed/identities.mainnet.json",
   "protocol/generations/g0003/sources/wrapper/proofs/decisions.json",
 ]

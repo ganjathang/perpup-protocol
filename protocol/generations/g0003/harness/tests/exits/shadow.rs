@@ -147,11 +147,11 @@ impl Sight<'_> {
 }
 
 /// How a pool was sold: the purchases that filled its curve, in order.
-struct Opening { pool: Pool, target: u64, spends: Vec<(&'static str, u64)>, price: u64, depth: u64, slot: u64 }
+struct Opening { pool: Pool, target: u64, spends: Vec<(&'static str, u64)>, price: u64, depth: u64, spread: u64, slot: u64 }
 impl Opening {
     /// The fill of `World::fill`; the pool opened in the slot of now.
     fn usual(pool: Pool, world: &World) -> Self {
-        Self { pool, target: TARGET, spends: vec![("alice", 10_000_000), ("bob", 5_000_003), ("carol", 2 * TARGET)], price: START, depth: 2 * DEPTH, slot: world.now().0 }
+        Self { pool, target: TARGET, spends: vec![("alice", 10_000_000), ("bob", 5_000_003), ("carol", 2 * TARGET)], price: START, depth: 2 * DEPTH, spread: 15, slot: world.now().0 }
     }
 }
 
@@ -196,7 +196,7 @@ impl Shadow {
         self.venues.push(Venue {
             pool: p, closed: false, status: 0, mark: from.price.into(), updated: from.slot.into(), ceiling: capacity.max_oi.into(), open: [0; 2], raw: [0; 2], sums: [0; 2], proceeds: 0, profits: 0,
             buffer: buffer.into(), bad_debt: 0, reward: 0, ratio: [0; 2],
-            quotes: Quotes::new(p.matcher, &capacity, from.price), shares: Shares { supply, seed: buffer.into(), risk_base: capacity.risk_base.into(), ..Default::default() },
+            quotes: Quotes::new(p.matcher, &capacity, from.price, from.spread), shares: Shares { supply, seed: buffer.into(), risk_base: capacity.risk_base.into(), ..Default::default() },
         });
     }
 
@@ -209,12 +209,21 @@ impl Shadow {
                 p if p == adapter_program() => self.update(sight, keys[1]),
                 p if p == wrapper() => self.shares(sight, &ix.data, &keys),
                 p if p == TOKEN => { self.token(&ix.data, &keys); Ok(()) }
+                p if p == curve_program() && ix.data[0] == 12 => { self.swept(&keys); Ok(()) }
                 // The unit limit, the creation of accounts, the FEED and the Register move none of these numbers.
                 _ => Ok(()),
             };
             done.map_err(|refusal| (n, refusal))?;
         }
         Ok(())
+    }
+    /// SweepV1 of a graduated curve: all that its two escrows hold goes to the treasury.
+    fn swept(&mut self, keys: &[Address]) {
+        for escrow in [keys[1], keys[2]] {
+            let all = self.held(escrow);
+            self.pay(escrow, -all);
+            self.pay(keys[4], all);
+        }
     }
     fn token(&mut self, data: &[u8], keys: &[Address]) {
         match data[0] {

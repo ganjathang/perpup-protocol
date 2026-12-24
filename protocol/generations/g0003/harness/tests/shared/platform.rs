@@ -29,12 +29,19 @@ fn opener() -> Keypair { wallet("opener") }
 fn operator() -> Keypair { wallet("operator") }
 fn bootstrap() -> Keypair { Keypair::new_from_array(ids::BOOTSTRAP_SEED) }
 
+thread_local! {
+    /// Identities of a second release that stand in for those of `ids`; only the x1 suite sets any.
+    static INSTEAD: std::cell::RefCell<Vec<([u8; 32], [u8; 32])>> = const { std::cell::RefCell::new(vec![]) };
+}
+/// What the release under test has in the place of an identity of `ids`.
+fn of_release(id: [u8; 32]) -> [u8; 32] { INSTEAD.with_borrow(|known| known.iter().find(|(first, _)| *first == id).map_or(id, |(_, other)| *other)) }
+
 fn register() -> Address { key(ids::REGISTER) }
 fn curve_program() -> Address { key(ids::CURVE) }
-fn wrapper() -> Address { key(ids::WRAPPER) }
+fn wrapper() -> Address { key(of_release(ids::WRAPPER)) }
 fn next_wrapper() -> Address { named("wrapper of the next release") }
-fn verifier() -> Address { key(ids::VERIFIER) }
-fn feed() -> Address { key(ids::FEED) }
+fn verifier() -> Address { key(of_release(ids::VERIFIER)) }
+fn feed() -> Address { key(of_release(ids::FEED)) }
 fn third_party() -> Address { named("undeployed third-party program") }
 fn quote() -> Address { key(ids::QUOTE_MINT) }
 fn treasury() -> Address { named("treasury token account") }

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "sha256": {
+    "adapter": "de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d",
+    "core": "c44e5ed24ab302b1e97f4c4afcffcf7ba5ecc5442bed11ed55ecaf4ec8c69038",
+    "curve": "f306e3d8df8231cc48670eee5a60bb0101fef42e6682a516b97d5c1787513ebd",
+    "feed": "12d4a81d6bfca7c0e99a985c05ca569cf81273f84fa858abbed9463ef67e46a8",
+    "matcher": "0778a6a7720023d9ee0dafdce98eb563f93c1e87178a86da812c8b22f79a7628",
+    "other_verifier": "a622430f993e1fd2e4c82b899f1f95852b192ca4f51f7e81f1ebd91932a2b980",
+    "other_wrapper": "491f419d550c6954d20ed5ba1cff76c51f8f3d501e9179dc69342f080eb57dcf",
+    "register": "708f64c2abcc9029c24a43fa3b9d428fefa4d9ae2b43946c559e7c1c990b7772",
+    "successor_feed": "7cae2c70e2fc2250408099b71edf06cdf4301ed218f139b574046af971d8804b",
+    "verifier": "e43d3de3d56f64da308f6b4f5228d72b7f8f0b4154678eb762c208a5a98dc381",
+    "wrapper": "9ee7072dbd76e403aeb60d0726ab56d7dfb29eb18e444ece5e4552da5ca24e06"
+  }
+}

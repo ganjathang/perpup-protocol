@@ -40,13 +40,13 @@ fn ix_propose(world: &World, wrapper: Address, release: Address) -> Instruction 
     d.extend((EVIDENCE_SIZE as u32).to_le_bytes());
     d.push(3);
     d.extend(SCHEMA.to_le_bytes());
-    d.extend(ids::POLICY);
+    d.extend(of_release(ids::POLICY));
     d.extend(sha(&[b"qualification package"]));
     d.extend(world.rent(544).to_le_bytes());
     let mut a = vec![rs(operator().pubkey()), ws(opener().pubkey()), w(config_key()), w(release), r(SYSTEM)];
     for p in [wrapper, verifier(), feed()] { a.extend([r(p), r(programdata(p))]); }
-    a.extend([r(quote()), r(TOKEN), r(key(ids::VAULT)), r(key(ids::PRE_STATE))]);
-    for p in ids::COMPONENTS[..3].iter().map(|k| key(*k)) { a.extend([r(p), r(programdata(p))]); }
+    a.extend([r(quote()), r(TOKEN), r(key(of_release(ids::VAULT))), r(key(of_release(ids::PRE_STATE)))]);
+    for p in ids::COMPONENTS[..3].iter().map(|k| key(of_release(*k))) { a.extend([r(p), r(programdata(p))]); }
     let mut ix = Instruction { program_id: register(), accounts: a, data: d };
     ix.accounts[0].is_signer = true;
     ix

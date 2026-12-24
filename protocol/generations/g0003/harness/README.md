@@ -28,6 +28,7 @@ that `run.sh` sets.
 | `fixtures/` | Program identities compiled into those binaries |
 | `inventory-<suite>.json` | Every case of a suite: id, kind, what it proves, expected result |
 | `tests/register/`, `tests/feed/`, `tests/curve/`, `tests/graduation/`, `tests/lp/` | The cases and their helpers |
+| `second-release.json` | What the second release of the `x1` suite has of its own |
 | `tests/shared/` | Runner, sequences and the platform state that several suites use |
 | `src/` | Simulator with provenance tracking, transaction size tool |
 | `fixtures/slots.rs` | Every slot count of the programs, written by `../sources/slots.mjs`; cases name the constant and never a number |
@@ -287,6 +288,56 @@ Not shown by these cases:
 - The keeper program. In `KEEP-LPEXEC` the harness sends the transaction a keeper would send.
 - A mint whose address searches exceed one transaction, and a buffer larger than the claimed reward: no natural sequence reaches them.
 - Seconds. The clock runs at 400 ms per slot; a cluster may be slower.
+
+## The suite with two releases
+
+`candidates/x1.json` selects it with `"suite": "x1"`. One Register holds two releases: the first one is the bundle of the other
+suites; the second one has its own Wrapper and Verifier, the successor FEED of the `feed` build, another policy, and Core, Adapter
+and Matcher under other addresses. Core, Adapter and Matcher are the same binaries in both, because their inputs are the same.
+
+The second Wrapper and Verifier are built from the unchanged sources with the configuration in `second-release.json`: names of the
+other program identities, the addresses that follow from them and the policy values that differ. `tools/second_release.mjs` puts
+these into copies of the generated modules, checks the Lean and lean-svm revisions against `../../../upstream-pins.json` and writes
+both binaries to `protocol/.build/generations/g0003/x1/`. All other roles are the draft binaries the other suites run.
+
+From a clean checkout, with Node.js, Python and Rust as above:
+
+```bash
+# from the repository root: every draft binary, and the lean-svm of the pins built
+protocol/generations/g0003/build.sh draft <work directory outside the repository>
+# from this directory
+export PATH="<work directory>/toolchain/bin:$PATH"   # only if build.sh had to fetch the pinned Lean
+node tools/second_release.mjs build <work directory>/percolator-lean/.lake/packages/lean-svm
+./run.sh --config candidates/x1.json
+```
+
+`fixtures/x1/x1_ids.rs` holds the addresses of both releases; `node tools/second_release.mjs ids` writes it after a change of the
+configuration. The paths in `candidates/x1.json` point into `protocol/.build`, relative to the file, and `x1.sha256.json` beside it
+pins every binary.
+
+| Groups | Subject |
+| --- | --- |
+| `X1-RELEASE` | Proposal and activation of the second release; which programs a curve of either release accepts; the next epoch of a mint |
+| `X1-BOTH` | Markets of two coins in two releases: the older one is left and resolved while the newer one trades |
+| `X1-MINT` | One coin with a market in each release, each priced by the FEED of its release |
+| `X1-LEAVE` | One coin: its first curve graduates after the activation and a later curve goes into the newer release. The older market is left, wound down, resolved and closed with its publisher stopped, while the newer one trades |
+
+Every market has its own second books (below), audited after each step.
+
+What the last case of `X1-LEAVE` shows about a holder once the publisher of the older release has stopped:
+
+- A request made before the last round is executed on that round by the holder alone, for 286 slots after it (about 60 seconds).
+  With a position open in the pool a part is paid and the rest stays locked until the resolution.
+- A request made after the last round is never executed (1432). The holder cancels it after 286 slots.
+- A holder who missed the 286 slots cancels after 3,429 slots without an update.
+- Everybody else redeems after the resolution, which anyone can bring about from 9,000 slots without an update.
+
+The case records as metrics the transactions and network fees of holders, traders and strangers on the older market, in total and
+after the publisher's stop, the amounts paid and the rent that stays on each account. The publisher's and the keeper's fees before
+the stop are not in them.
+
+Not covered: wallet acceptance, interrupted submission and discovery in a client, recovery time on a live cluster, a release with a
+different Core, and moving shares between releases.
 
 ## What each kind of case means
 

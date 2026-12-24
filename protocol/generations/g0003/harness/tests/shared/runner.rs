@@ -54,6 +54,9 @@ struct Outcome {
     /// Accounts that differ after the transaction. The fee payer counts as changed when anything
     /// but the transaction fee was taken from it.
     changed: Vec<Address>,
+    /// Lamports the runtime charged for the transaction.
+    #[allow(dead_code)]
+    charged: u64,
 }
 
 const FEE_PER_SIGNATURE: u64 = 5_000;
@@ -121,7 +124,8 @@ fn send_by(world: &mut World, payer: &Keypair, signers: &[&Keypair], ixs: &[Inst
         (None, None) => true,
     };
     let changed = keys.iter().zip(&before).filter(|(k, a)| !same(a, &world.sim.get_account(k))).map(|(k, _)| *k).collect();
-    Outcome { accepted, error, program, index, rent_account, cu, own_cu, bytes, calls, max_invoke_depth, units, changed }
+    let charged = match &result { Ok(m) => m.fee, Err(e) => e.meta.fee };
+    Outcome { accepted, error, program, index, rent_account, cu, own_cu, bytes, calls, max_invoke_depth, units, changed, charged }
 }
 
 impl Outcome {

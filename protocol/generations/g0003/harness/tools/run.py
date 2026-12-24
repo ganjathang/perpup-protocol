@@ -21,7 +21,7 @@ SUITES = {
                    "fault_reward", "fault_margin", "fault_unbound", "fault_noticed", "fault_receiver", "fault_record", "fault_empty", "fault_lastsale"),
     "lp": ("lp_arithmetic", "register", "curve", "wrapper", "verifier", "feed", "core", "adapter", "matcher", "fault_reservation", "fault_reference"),
     "exits": ("register", "curve", "wrapper", "verifier", "feed", "core", "adapter", "matcher", "fault_split"),
-    "x1": ("register", "curve", "feed", "wrapper", "verifier", "core", "adapter", "matcher", "other_wrapper", "other_verifier", "other_core", "other_adapter", "other_matcher"),
+    "x1": ("register", "curve", "feed", "wrapper", "verifier", "core", "adapter", "matcher", "successor_feed", "other_wrapper", "other_verifier"),
 }
 PROFILES = ("baseline", "direct-mapping")
 

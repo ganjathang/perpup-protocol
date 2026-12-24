@@ -1,0 +1,13 @@
+{
+  "wrapperProgram": "wrapper program of another release",
+  "programs": {
+    "VERIFIER_PROGRAM": "verifier program of another release",
+    "CORE_PROGRAM": "first component program of another release",
+    "ADAPTER_PROGRAM": "second component program of another release",
+    "MATCHER_PROGRAM": "third component program of another release"
+  },
+  "dex": "pre state of another release",
+  "policy": {
+    "MATCHER_BASE_SPREAD_BPS": 20
+  }
+}

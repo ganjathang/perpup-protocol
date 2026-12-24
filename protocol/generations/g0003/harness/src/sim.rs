@@ -197,6 +197,11 @@ impl Sim {
         }
     }
 
+    /// Every account a program owns.
+    pub fn owned_by(&self, program: &Address) -> Vec<Address> {
+        self.svm.get_program_accounts(program).into_iter().filter(|(_, a)| a.lamports > 0).map(|(k, _)| k).collect()
+    }
+
     /// Whether the supply of `mint` is the sum of all token accounts there are.
     pub fn conserves(&self, mint: Address) -> bool {
         let held: u128 = self.svm.get_program_accounts(&TOKEN_PROGRAM).iter().filter_map(|(_, a)| holding(a)).filter(|(m, _)| *m == mint).map(|(_, n)| u128::from(n)).sum();

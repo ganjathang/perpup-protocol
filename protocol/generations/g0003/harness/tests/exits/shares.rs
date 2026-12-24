@@ -214,7 +214,7 @@ impl Shadow {
                 wrapper_needs(!self.accounts[&p.portfolio].legs.contains_key(&i), 1452)?;
                 let price = sight.round(&p).0;
                 let capacity = Terms { price: small(price), depth: sight.depth, reserve: small(reserve), buffer: 0, slot: 0, market_id: 0 }.capacity();
-                v.quotes = Quotes::new(keys[7], &capacity, small(price));
+                v.quotes = Quotes::new(keys[7], &capacity, small(price), small(v.quotes.base));
                 v.shares.version += 1;
                 v.shares.risk_base = capacity.risk_base.into();
             }

@@ -20,7 +20,7 @@ impl Round {
         let peer = 3 - venue;
         let mut m = vec![0u8; 256];
         put(&mut m, 0, b"PERPUP_FEED_OBS4");
-        for (at, k) in [(16, ids::GENESIS_HASH), (48, ids::FEED), (80, self.mint.to_bytes()), (112, [venue as u8; 32]), (144, [peer as u8; 32])] { put(&mut m, at, &k); }
+        for (at, k) in [(16, ids::GENESIS_HASH), (48, feed().to_bytes()), (80, self.mint.to_bytes()), (112, [venue as u8; 32]), (144, [peer as u8; 32])] { put(&mut m, at, &k); }
         put(&mut m, 176, &venue.to_le_bytes());
         put(&mut m, 178, &peer.to_le_bytes());
         put(&mut m, 180, &[9, 6, self.unit as u8, 0]);
