@@ -96,6 +96,10 @@ python3 fixtures/feed/generate_vectors.py   # after a change of ../spec/feed_exa
 Cases are in `tests/feed/`, the inventory in `inventory-feed.json`, results in `output/feed-<profile>/`. `FEED-RANDOM` replays
 `fixtures/feed/vectors.json`: random rounds with a fixed seed whose results and account bytes come from `../spec/feed_examples.py`.
 
+`FEED-COMPUTE` measures both observation packets and the one-, two- and four-price aggregation packets with and
+without a compute price. The priced cases request 1,000 micro-lamports per compute unit and assert the
+1,232-byte packet limit.
+
 Not covered: a failed search for a derived address, and 1038, which no FEED instruction can return.
 
 ## The Curve suite
