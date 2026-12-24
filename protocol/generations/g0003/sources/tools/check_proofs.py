@@ -11,7 +11,8 @@ Usage: check_proofs.py <file.lean>
        check_proofs.py --inventory <folder> [--elsewhere <script> <file.lean>]...
                                                           every .lean file of the folder was checked
 A file that passes is noted in the file named by PROOF_LEDGER, if set; --inventory reads it. A subfolder is its
-own folder if a line of its check.sh that is not a comment names the file; proofs/check-all.sh runs that script. `--elsewhere` names a file that another script of the folder checks."""
+own folder if a line of its check.sh that is not a comment names the file; proofs/check-all.sh runs that script. This and `--elsewhere` read the script's text;
+they do not show that it ran. `--elsewhere` names a file that another script of the folder checks."""
 import collections
 import os
 from pathlib import Path
@@ -103,7 +104,7 @@ def check_dependency(checkout, pin=LEAN_SVM_PIN):
 
 
 def commands(script):
-    return [line for line in Path(script).read_text().splitlines() if not line.lstrip().startswith("#")]
+    return [re.sub(r"(^|\s)#.*", "", line) for line in Path(script).read_text().splitlines()]
 
 
 def check_inventory(folder, checked, elsewhere=()):

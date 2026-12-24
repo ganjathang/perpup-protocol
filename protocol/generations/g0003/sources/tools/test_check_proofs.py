@@ -111,7 +111,7 @@ end A.B""")
                 check_inventory(folder, checked)
             checked.append(str(folder / "more/C.lean"))
             script = folder / "check-b.sh"
-            for text in ("# B.lean is checked here\n", '  # python3 "$here/../../tools/check_proofs.py" "$here/B.lean"\n'):
+            for text in ("# B.lean is checked here\n", 'true # check_proofs.py "$here/B.lean"\n', '  # python3 "$here/../../tools/check_proofs.py" "$here/B.lean"\n'):
                 script.write_text(text)
                 with self.subTest(text=text), self.assertRaisesRegex(ValueError, "does not check B.lean"):
                     check_inventory(folder, checked, [(script, "B.lean")])
