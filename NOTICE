@@ -10,6 +10,11 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 Third-party works
 -----------------
 
+tools/verify/rebuild.mjs fetches Percolator Lean and lean-svm at the revisions of
+the released.g0003 line of protocol/upstream-pins.json and builds Core, Matcher
+and Oracle Adapter from Percolator Lean unmodified. Both are Apache-2.0 works of
+their authors.
+
 The build (protocol/generations/curve-first-1/build.sh) fetches its dependencies
 at the exact commits pinned by protocol/upstream-pins.json and by Percolator
 Lean's lake-manifest.json,

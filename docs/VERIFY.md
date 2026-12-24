@@ -2,6 +2,88 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Build and verification
 
+Rebuild the programs that run on Solana Devnet from public source and compare them byte for byte. Nothing here sends a transaction or needs a key.
+
+## Rebuild and compare
+
+```sh
+git clone https://github.com/ganjathang/perpup-protocol
+cd perpup-protocol
+node tools/verify/rebuild.mjs build ../perpup-rebuild
+```
+
+The folder has to be new or empty and outside the repository. Clone with the history, because the script compares the sources with the release commit.
+
+[`rebuild.mjs`](../tools/verify/rebuild.mjs) stops at the first failure and
+
+1. reads every PerpUp address and key compiled into the programs from the [release manifest](../protocol/devnet/releases/2026-12-24-g0003-devnet.json). Standard Solana addresses, such as the token program and the sysvars, and the Mainnet mints of the price source are fixed in the sources;
+2. checks that the manifest and [`upstream-pins.json`](../protocol/upstream-pins.json) name the same revisions, that the program sources are those of the release commit and that they give the two commitments the manifest records;
+3. takes Lean 4.36.0 from `PATH`, or downloads the release archive and checks its SHA-256;
+4. fetches [Percolator Lean](https://github.com/aeyakovenko/percolator-lean/tree/6655750bab025f10365ccdbc0953364709e09d12) and [lean-svm](https://github.com/aeyakovenko/lean-svm/tree/82b05a6123e7655fecdeae77a544747364f3cfad) at the pins and checks that both checkouts are unmodified;
+5. builds Core, Matcher and Oracle Adapter from the upstream source, and Register, FEED, Curve, Verifier and Wrapper from [this repository](../protocol/generations/g0003/sources), each with `lean-svm build --certify`;
+6. compares all eight, byte for byte and in length, with the manifest and with the program data on chain, read at `finalized`, and checks that no program has an upgrade authority.
+
+A successful run ends with
+
+```text
+all 8 programs match the release manifest and Solana Devnet, byte for byte
+```
+
+and the exit status is 0.
+
+Use `--url "$RPC_URL"` for another endpoint and `--offline` to compare with the manifest only. The programs are in `../perpup-rebuild/programs`, with `SHA256SUMS`, and the log of every step is in `../perpup-rebuild/logs`. To compare them again:
+
+```sh
+node tools/verify/rebuild.mjs compare ../perpup-rebuild/programs
+```
+
+The same comparison for one program with the Solana CLI:
+
+```sh
+solana program dump -u devnet 3vr7e4dosDtbgv5cVcjXxpRahiVz9NCeqmnYNZaJJuP5 curve.so
+cmp curve.so ../perpup-rebuild/programs/perpup_curve.so && echo "EXACT BYTE-FOR-BYTE MATCH"
+```
+
+This follows [Reproducible Build & Mainnet Byte-for-Byte Comparison](https://github.com/aeyakovenko/lean-svm#2-reproducible-build--mainnet-byte-for-byte-comparison) of lean-svm.
+
+## Requirements
+
+| | |
+| --- | --- |
+| Host | macOS on Apple silicon or Linux x86_64. Measured on macOS only |
+| Tools | git, curl, `tar` with `zstd`, `shasum` (part of Perl, not on every Linux), Node.js 20 or later |
+| Lean | 4.36.0, taken from `PATH` or downloaded by the script (about 640 MB) |
+| Memory | The largest single process used 5.4 GiB. All processes together reached 22 GiB of resident memory at the peak, with shared pages counted once per process |
+| Disk | 5 GB, of which 3 GB are the toolchain |
+| Time | 9 minutes, including all downloads |
+
+Measured on 24 December 2026 on a 12-core Apple M2 Max with 32 GiB, macOS 26, Node.js 24. The build ran at low priority next to other work. Lean builds one module per core in parallel. Machines with less memory have not been tried.
+
+## Programs
+
+| Program | Devnet address | SHA-256 | Bytes |
+| --- | --- | --- | ---: |
+| Curve | `3vr7e4dosDtbgv5cVcjXxpRahiVz9NCeqmnYNZaJJuP5` | `373a5a638e8d47af57eabfec2cf241fb5893fe373b10d8f43713505b6b70b7d3` | 119,472 |
+| Wrapper | `24uNuMySbzzCcGYgvggMA9GB7MUnYKVdVF6CH4yJbhhb` | `a3c0607a914297a0a70c11791b7ff287829818603908d4416e0ec320359f954a` | 131,144 |
+| Verifier | `AS2rB8yYwqCRJRHFxgFCwuqSxneQ5zcytFN7PjVmyzmJ` | `60591de229e86d4d646fe289db0b7d467520a0599a28adcbb02fa4db9ffab073` | 39,864 |
+| FEED | `DcY23VYvDFq5QXZBjJmZZSLZGs91H5MvFGvVxQa7QmmQ` | `59d99f1c5f2c4bd31d4fe5a05275956db7940fb5d9bbb354be68c66d8847c8d9` | 34,608 |
+| Register | `9PQ11TUAEJoPyfbqzMWq4PCWcRHncaQm3BQGLMy8SsC9` | `25d3608c48c580f44418df526f4aace73f599799a8310ae16a64c54f0a72bbb2` | 47,176 |
+| Core | `5K8nJxdXfWCfa7rz5QnwkaZKJv6qzLfDgGp9127M5W18` | `c44e5ed24ab302b1e97f4c4afcffcf7ba5ecc5442bed11ed55ecaf4ec8c69038` | 133,512 |
+| Matcher | `BF8KE3S1ZgnLy6L2XuQPZR2WKiYb8KFoXeCNREAfChFs` | `0778a6a7720023d9ee0dafdce98eb563f93c1e87178a86da812c8b22f79a7628` | 35,688 |
+| Oracle Adapter | `3cu8J1AfYqSwYuLhtZtZaQjZtDVSGhzmKBdWGBAjvbnb` | `de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d` | 25,032 |
+
+## What this shows
+
+A successful `build` shows that this source, built with this compiler at this revision, gives exactly the bytes on chain. It does not show how the deployed files were made. `compare` on its own builds nothing: it shows only that the files you give it equal the chain and the manifest.
+
+`--certify` is lean-svm's check of its own lowering steps during the build. It is not yet a machine-checked proof from the source to the bytes.
+
+The properties proved about the sources are listed in the [proofs](PROOFS.md#generation-3). This script does not replay them; [`check-all.sh`](TOOLCHAINS.md#replay-generation-3) does.
+
+## Earlier release: curve-first-1
+
+The text below describes the seven programs of `curve-first-1`, deployed on 17 December 2026.
+
 Two independent checks establish what runs on chain:
 
 1. The deployed programs are immutable and their bytes are the ones the release manifest names.
@@ -9,7 +91,7 @@ Two independent checks establish what runs on chain:
 
 Neither sends a transaction or needs a key.
 
-## Verify the deployment
+### Verify the deployment
 
 ```sh
 node tools/verify/verify-devnet.mjs                    # default endpoint
@@ -35,9 +117,9 @@ shasum -a 256 out.so
 
 Each program-data account is sized to its executable, so the dump needs no trimming.
 
-## Reproduce the build
+### Reproduce the build
 
-### Requirements
+#### Requirements
 
 | | |
 | --- | --- |
@@ -48,7 +130,7 @@ Each program-data account is sized to its executable, so the dump needs no trimm
 | Resources | About 11 GB of memory in a single Lean process, 6 GB of disk |
 | Time | About 22 minutes cold and 5 minutes warm on a 12-core Apple-silicon machine |
 
-### Build and compare
+#### Build and compare
 
 ```sh
 GEN=protocol/generations/curve-first-1
@@ -69,7 +151,7 @@ node tools/verify/verify-devnet.mjs --elf-dir $OUT/elf          # local build eq
 - checks the proof coverage of the whole generation;
 - writes `build-receipt.json` and validates `generation.json` against it.
 
-### Expected output
+#### Expected output
 
 | Program | SHA-256 | Bytes |
 | --- | --- | --- |
@@ -83,7 +165,7 @@ node tools/verify/verify-devnet.mjs --elf-dir $OUT/elf          # local build eq
 
 Build configuration digest (`configSha256`): `fa226fb6ecccad1137524c7403f073347878840b44ce644a106ec03bd85b6907`.
 
-### Reproducibility
+#### Reproducibility
 
 | Artifact | Reproducible |
 | --- | --- |
@@ -92,14 +174,14 @@ Build configuration digest (`configSha256`): `fa226fb6ecccad1137524c7403f0733478
 | `build-receipt.json` | No. It records the duration of the proof replay, so two receipts generally differ |
 | Deployment signatures and slots | No. They are on-chain evidence |
 
-### Notes
+#### Notes
 
 - **Shared output directory.** The draft and release profiles write to the same directory. A draft build replaces the release executables; rebuild with `--profile release` before comparing or verifying.
 - **Cached proof replay.** `build.sh` verifies that cached checkouts are at their pinned commits with clean trees, then lets Lake decide what to rebuild. It does not re-verify cached build outputs, so a warm replay takes seconds. For a cold replay of every proof, delete the output directory first: `rm -rf protocol/.build/generations/curve-first-1`. CI caches only the Lean toolchain and always replays cold.
 - **`generation.json` is the build input, not the deployment record.** The release receipt records its SHA-256, so the file stays as it was at build time (status `built`). Slots and signatures are in the [release manifest](../protocol/devnet/releases/2026-12-17-curve-first-1-devnet.json). Its `vault.source` note describes a patch set that was not used: the deployed Vault is upstream's, as its hash shows.
 - **Paths.** `CURVE_FIRST_GENERATION_JSON` and `CURVE_FIRST_WORK_DIR` may be relative or absolute.
 
-## Tests
+### Tests
 
 ```sh
 # Unit tests: generators, manifest validation, proof tooling, publisher policy, client, verifier

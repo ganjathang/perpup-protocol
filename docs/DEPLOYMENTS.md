@@ -43,6 +43,8 @@ To check a binary, compare the SHA-256 of the program dump with its row below, o
 
 The [bring-up record](../protocol/devnet/releases/2026-12-24-g0003-bringup.json) has the setup signatures.
 
+To build all eight programs from source and compare them with the chain, follow [VERIFY.md](VERIFY.md#rebuild-and-compare).
+
 ## Generation 2
 
 The [Devnet release manifest](../protocol/devnet/releases/2026-12-20-g0002-devnet.json) records the genesis hash (`EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`), identities, upstream revisions and SHA-256 digests for all five immutable Generation 2 executables. All programs are owned by `BPFLoaderUpgradeab1e11111111111111111111111` and have no upgrade authority. A second endpoint confirmed all five executables at finalized slot `535048373`.

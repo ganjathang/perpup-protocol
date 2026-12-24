@@ -14,6 +14,7 @@ Generation 3 (`g0003`) on Solana Devnet. See [addresses and hashes](docs/DEPLOYM
 - **Proofs a user can ask for.** Ten questions with answers, limits and links to the Lean theorems. ProofTab checks them in your browser.
 - **Simulator suites.** Every case runs the compiled programs and is compared with a recorded result.
 - **Client library.** Addresses, account decoders and instruction builders in JavaScript.
+- **Rebuild from source.** One command builds all eight programs and compares them byte for byte with Devnet ([docs/VERIFY.md](docs/VERIFY.md)).
 
 ## Unreleased
 

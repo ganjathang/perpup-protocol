@@ -17,7 +17,7 @@ LPs earn a share of trading fees and take the other side of trades. When traders
 
 ## Quick verify (read-only, no keys)
 
-[ProofTab](https://prooftab.perpup.fun/) compares the published program files with Solana in your browser. To do it by hand, open the [deployment record](docs/DEPLOYMENTS.md) and find the program IDs for your market. Follow the Explorer links to check that the programs have no upgrade authority. The record lists the hashes for checking the deployed bytes.
+[ProofTab](https://prooftab.perpup.fun/) compares the published program files with Solana in your browser. To do it by hand, open the [deployment record](docs/DEPLOYMENTS.md) and find the program IDs for your market. Follow the Explorer links to check that the programs have no upgrade authority. The record lists the hashes for checking the deployed bytes. You can also [rebuild the programs from source](docs/VERIFY.md) and compare them byte for byte.
 
 Existing positions stay with the programs they opened with.
 

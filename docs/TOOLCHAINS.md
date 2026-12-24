@@ -51,4 +51,4 @@ Compare the two digests with `sha256.feed` and `sha256.launch` in the manifest. 
 
 ## Earlier deployments
 
-[Generation 1](PROOFS.md#generation-1) has its own replay script and upstream revisions. The [seven-program build](VERIFY.md) belongs to `curve-first-1`.
+[Generation 1](PROOFS.md#generation-1) has its own replay script and upstream revisions. The [seven-program build](VERIFY.md#earlier-release-curve-first-1) belongs to `curve-first-1`. The current programs are [rebuilt and compared](VERIFY.md#rebuild-and-compare) with one command.
