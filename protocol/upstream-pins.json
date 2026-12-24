@@ -64,6 +64,28 @@
         "rustSource": "protocol/generations/rust-toolchain.toml",
         "solanaAgaveSource": "Agave runtime crates in the qualified upstream svm-runner/Cargo.lock."
       }
+    },
+    "g0003": {
+      "note": "Inputs of Generation 3 as deployed on Devnet, see protocol/devnet/releases/2026-12-24-g0003-devnet.json.",
+      "generation": "g0003",
+      "status": "released",
+      "resolvedOn": "2026-12-23",
+      "percolatorLean": "6655750bab025f10365ccdbc0953364709e09d12",
+      "percolatorLeanCommittedAt": "2026-12-23T00:44:33Z",
+      "leanSvm": "82b05a6123e7655fecdeae77a544747364f3cfad",
+      "leanSvmHead": "9d2def38a37b42a2ad0c9452cd4aa42a4c1e2577",
+      "toolchain": {
+        "lean": "4.36.0",
+        "leanSource": "Both lean-toolchain files require Lean 4.36.0.",
+        "leanCommit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+        "leanCommitSource": "the Lean 4.36.0 build that protocol/devnet/build-core-fees.sh already asserts; not stated in the upstream repositories",
+        "liteSvm": "0.18.2",
+        "liteSvmSource": "svm-runner/Cargo.lock at this pin.",
+        "rust": "nightly-2026-11-19",
+        "solanaAgave": "4.3.2",
+        "rustSource": "protocol/generations/rust-toolchain.toml",
+        "solanaAgaveSource": "Agave runtime crates in the upstream svm-runner/Cargo.lock at this pin."
+      }
     }
   }
 }

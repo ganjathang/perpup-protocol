@@ -4,7 +4,7 @@
 
 ## Generation 3
 
-[Ten questions](../protocol/generations/g0003/proofs/README.md) a trader or liquidity provider asks, each with a plain answer, its limits and the names of its theorems.
+[Ten questions](../protocol/generations/g0003/proofs/README.md) a trader or liquidity provider asks, each with a plain answer, its limits and the names of its theorems. [ProofTab](https://github.com/ganjathang/perpup-labs/blob/main/prooftab/README.md) checks them in a browser.
 
 | Program | What the theorems describe |
 | --- | --- |
@@ -15,7 +15,7 @@
 | [Wrapper](../protocol/generations/g0003/sources/wrapper/README.md) | Deposits, withdrawals, cancellations, fees and the closing of a pool |
 | [Percolator Lean](../protocol/generations/g0003/sources/policy/proofs/trader/README.md) | Losses, liquidation and claims of a trader, from upstream theorems |
 
-Every theorem uses only the axioms `propext`, `Classical.choice` and `Quot.sound`. The statements are about the Lean functions the programs are compiled from, or about a model where the README says so. They do not cover the compiled programs, and they do not say that a payment always succeeds. [Replay the checks](TOOLCHAINS.md#replay-generation-3).
+Every theorem uses only the axioms `propext`, `Classical.choice` and `Quot.sound`. The statements are about the Lean functions the programs are compiled from, or about a model where the README says so. They do not cover the compiled programs, and they do not say that a payment always succeeds. [Replay the checks](TOOLCHAINS.md#replay-generation-3). We compare the compiled programs with the deployed bytes. See the [deployment record](DEPLOYMENTS.md#generation-3).
 
 ## Generation 2
 

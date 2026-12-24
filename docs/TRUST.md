@@ -6,7 +6,7 @@ What the programs guarantee on their own, what they depend on, and what happens 
 
 ## Generation 3
 
-What the Generation 3 programs do not cover, and whom you rely on.
+What the Generation 3 programs do not cover, and whom you rely on. Devnet with test USDC. No program has an upgrade authority.
 
 | Limit | What it means |
 | --- | --- |
@@ -15,7 +15,7 @@ What the Generation 3 programs do not cover, and whom you rely on.
 | Burning shares | If all shares of a filling curve are burned outside the Curve program, anyone can move the remaining reserve into the curve’s fee account. |
 | Empty pools | Once a pool has no shares left, including locked shares, it cannot accept new deposits in this version. |
 | Cancelling a request | Cancellation depends on price availability and market status. Owners can cancel any pending request after 411,429 slots. See “When can you not cancel?” in the [Wrapper README](../protocol/generations/g0003/sources/wrapper/README.md). |
-| Price publisher | The Devnet setting has one key for both price reports. FEED checks signature, age and agreement. It cannot know whether the publisher read the market correctly. |
+| Price publisher | One key signs both price reports on Devnet. FEED checks signature, age and agreement. It cannot know whether the publisher read the market correctly. |
 | Trades and the age of a price | Priced requests and market openings accept timestamps from 60 seconds behind to 30 seconds ahead. Trades can use older prices. |
 | Trading costs | The trading charge and the price spread are set in the programs. No theorem bounds them. |
 | Register operator | The operator sets new curve terms, proposes, cancels and activates releases after notice, recommends markets and nominates a successor. |

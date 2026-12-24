@@ -9,25 +9,29 @@ PerpUp lets anyone start a perpetual futures market for a Solana token. [Try it 
 
 ## How a market opens
 
-Buyers contribute USDC through a bonding curve and receive liquidity provider (LP) shares. When the curve reaches its target and the price checks pass, anyone can open the market.
+Buyers contribute USDC through a bonding curve and receive liquidity provider (LP) shares. When the curve reaches its target and the price checks pass, anyone can open the market. Deposits and withdrawals priced in an active market use a newer price and respect your minimum.
+
+A coin needs no account on Devnet to get a pool. While a curve fills, buyers can sell back. A full curve freezes until its market opens, and if that takes longer than ten minutes anyone can reopen it.
 
 LPs earn a share of trading fees and take the other side of trades. When traders profit, the pool can lose money. Shares locked against open positions remain exposed to gains and losses.
 
 ## Quick verify (read-only, no keys)
 
-Open the [deployment record](docs/DEPLOYMENTS.md) and find the program IDs for your market. Follow the Explorer links to check that the programs have no upgrade authority. The record lists the hashes for checking the deployed bytes.
+[ProofTab](https://prooftab.perpup.fun/) compares the published program files with Solana in your browser. To do it by hand, open the [deployment record](docs/DEPLOYMENTS.md) and find the program IDs for your market. Follow the Explorer links to check that the programs have no upgrade authority. The record lists the hashes for checking the deployed bytes.
 
 Existing positions stay with the programs they opened with.
 
 ## Architecture
 
-[Percolator Lean](https://github.com/aeyakovenko/percolator-lean) supplies Core, Matcher and the Oracle Adapter. PerpUp adds FEED for prices and Launch for bonding curves and liquidity.
+[Percolator Lean](https://github.com/aeyakovenko/percolator-lean) supplies Core, Matcher and the Oracle Adapter. PerpUp adds five programs: Curve for the bonding curve, FEED for prices, Verifier for the checks before a market opens, Wrapper for the pool, and Register for the list of releases.
 
 ```mermaid
 flowchart LR
   P[Price publisher] -- "signed pool observations" --> FEED
   subgraph PerpUp["PerpUp"]
-    Launch
+    Curve
+    Verifier
+    Wrapper
     FEED
   end
   subgraph PL["Percolator Lean (unmodified)"]
@@ -37,22 +41,26 @@ flowchart LR
   end
   FEED -- "price feed" --> A --> Core
   FEED -- "price feed" --> Matcher
-  Launch -- "graduate, pool & locked exits" --> Core
-  Core -- "trading fees" --> Launch
-  Launch -- "treasury share" --> T[Treasury]
+  Curve -- "full curve" --> Wrapper
+  Wrapper -- "asks before opening" --> Verifier
+  Wrapper -- "opens the market, holds the pool" --> Core
+  Core -- "trading fees" --> Wrapper
+  Wrapper -- "treasury share" --> T[Treasury]
 ```
 
 ## Lean proofs
 
-What happens to rounding dust when the last holder claims a reset refund? The refund formula assigns that holder the entire remaining reserve. Lean checks this rule and the bound on each refund.
+Can someone take my money? Is my payout sent to me? Can a sale pay out less than its minimum? The [proofs](docs/PROOFS.md) answer ten such questions, each with its limits.
 
-The [proofs](docs/PROOFS.md) cover selected source definitions and arithmetic. Use the [build instructions](docs/TOOLCHAINS.md) to check executable hashes separately.
+You can check them yourself. [ProofTab](https://github.com/ganjathang/perpup-labs/blob/main/prooftab/README.md) runs the check in your browser, with nothing to install. With Lean on your machine, use the [build instructions](docs/TOOLCHAINS.md).
+
+The proofs cover Lean functions and models. We compare the compiled programs with the deployed bytes.
 
 ## Security model (summary)
 
 A single publisher signs the price observations. FEED checks freshness and agreement. Markets still rely on the publisher for accurate inputs. The issuer of Devnet USDC can freeze token accounts.
 
-The programs have had an AI-assisted review but no external audit. Open positions can delay withdrawals. See the [trust assumptions](docs/TRUST.md) and [earlier exit paths](docs/EXITS.md).
+The programs have had an AI-assisted review but no external audit. Open positions can delay withdrawals, and short-term deposits can raise a pool's trading limit. The [trust assumptions](docs/TRUST.md) explain the known limits.
 
 ## Repository layout
 

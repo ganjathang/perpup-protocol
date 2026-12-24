@@ -2,13 +2,46 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Deployments
 
-PerpUp runs on Solana Devnet with test USDC. Use Generation 2 for new markets. For an existing position, match its program IDs to the original generation.
+PerpUp runs on Solana Devnet with test USDC. Use Generation 3 for new markets. For an existing position, match its program IDs to the original generation.
 
 | Generation | Release | Cluster | Deployed | Status |
 | --- | --- | --- | --- | --- |
-| [Generation 2](#generation-2) | v0.2.1-alpha | Solana Devnet | 20 December 2026 | Current · Live, immutable |
+| [Generation 3](#generation-3) | v0.3.0-alpha | Solana Devnet | 24 December 2026 | Current · Live, immutable |
+| [Generation 2](#generation-2) | v0.2.1-alpha | Solana Devnet | 20 December 2026 | Earlier · Live, immutable |
 | [Generation 1](#generation-1) | v0.2.0-alpha | Solana Devnet | 19 December 2026 | Earlier · Live, immutable |
 | [`curve-first-1`](#curve-first-1) | v0.2-alpha | Solana Devnet | 17 December 2026 | Historical · Immutable |
+
+## Generation 3
+
+The [Devnet release manifest](../protocol/devnet/releases/2026-12-24-g0003-devnet.json) records the genesis hash (`EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`), identities, upstream revisions and SHA-256 digests for all eight immutable Generation 3 executables. All programs are owned by `BPFLoaderUpgradeab1e11111111111111111111111` and have no upgrade authority. A second endpoint confirmed all eight executables at finalized slot `536418413`.
+
+To check a binary, compare the SHA-256 of the program dump with its row below, or let [ProofTab](https://github.com/ganjathang/perpup-labs/blob/main/prooftab/README.md) compare them in your browser. To check the source properties, see the [Generation 3 Lean proofs](PROOFS.md#generation-3).
+
+| Program | Devnet address | SHA-256 | Bytes | Deployed slot | Authority removed |
+| --- | --- | --- | ---: | ---: | ---: |
+| Curve | [3vr7e4dosDtbgv5cVcjXxpRahiVz9NCeqmnYNZaJJuP5](https://explorer.solana.com/address/3vr7e4dosDtbgv5cVcjXxpRahiVz9NCeqmnYNZaJJuP5?cluster=devnet) | `373a5a638e8d47af57eabfec2cf241fb5893fe373b10d8f43713505b6b70b7d3` | 119,472 | 536416847 | 536416861 |
+| Wrapper | [24uNuMySbzzCcGYgvggMA9GB7MUnYKVdVF6CH4yJbhhb](https://explorer.solana.com/address/24uNuMySbzzCcGYgvggMA9GB7MUnYKVdVF6CH4yJbhhb?cluster=devnet) | `a3c0607a914297a0a70c11791b7ff287829818603908d4416e0ec320359f954a` | 131,144 | 536417050 | 536417069 |
+| Verifier | [AS2rB8yYwqCRJRHFxgFCwuqSxneQ5zcytFN7PjVmyzmJ](https://explorer.solana.com/address/AS2rB8yYwqCRJRHFxgFCwuqSxneQ5zcytFN7PjVmyzmJ?cluster=devnet) | `60591de229e86d4d646fe289db0b7d467520a0599a28adcbb02fa4db9ffab073` | 39,864 | 536416979 | 536416995 |
+| FEED | [DcY23VYvDFq5QXZBjJmZZSLZGs91H5MvFGvVxQa7QmmQ](https://explorer.solana.com/address/DcY23VYvDFq5QXZBjJmZZSLZGs91H5MvFGvVxQa7QmmQ?cluster=devnet) | `59d99f1c5f2c4bd31d4fe5a05275956db7940fb5d9bbb354be68c66d8847c8d9` | 34,608 | 536416908 | 536416926 |
+| Register | [9PQ11TUAEJoPyfbqzMWq4PCWcRHncaQm3BQGLMy8SsC9](https://explorer.solana.com/address/9PQ11TUAEJoPyfbqzMWq4PCWcRHncaQm3BQGLMy8SsC9?cluster=devnet) | `25d3608c48c580f44418df526f4aace73f599799a8310ae16a64c54f0a72bbb2` | 47,176 | 536416779 | 536416794 |
+| Core | [5K8nJxdXfWCfa7rz5QnwkaZKJv6qzLfDgGp9127M5W18](https://explorer.solana.com/address/5K8nJxdXfWCfa7rz5QnwkaZKJv6qzLfDgGp9127M5W18?cluster=devnet) | `c44e5ed24ab302b1e97f4c4afcffcf7ba5ecc5442bed11ed55ecaf4ec8c69038` | 133,512 | 536417120 | 536417138 |
+| Matcher | [BF8KE3S1ZgnLy6L2XuQPZR2WKiYb8KFoXeCNREAfChFs](https://explorer.solana.com/address/BF8KE3S1ZgnLy6L2XuQPZR2WKiYb8KFoXeCNREAfChFs?cluster=devnet) | `0778a6a7720023d9ee0dafdce98eb563f93c1e87178a86da812c8b22f79a7628` | 35,688 | 536417287 | 536417304 |
+| Oracle Adapter | [3cu8J1AfYqSwYuLhtZtZaQjZtDVSGhzmKBdWGBAjvbnb](https://explorer.solana.com/address/3cu8J1AfYqSwYuLhtZtZaQjZtDVSGhzmKBdWGBAjvbnb?cluster=devnet) | `de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d` | 25,032 | 536417190 | 536417208 |
+
+### Build inputs and compiled identities
+
+| Item | Value |
+| --- | --- |
+| [Percolator Lean](https://github.com/aeyakovenko/percolator-lean) | `6655750bab025f10365ccdbc0953364709e09d12` |
+| [lean-svm](https://github.com/aeyakovenko/lean-svm) | `82b05a6123e7655fecdeae77a544747364f3cfad` |
+| Lean | `4.36.0` |
+| Source commit | `39b7c3de5049875e42bb155da5bb22c7060711b0` |
+| Quote mint | `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` |
+| Treasury owner | `DYHDNYHRgpo27i1wBwKNnesxXhb1z6augqeaZ8oMehtv` |
+| FEED publisher | `GSB5J8McL2s73NN3zo1QxBUSY4HM1uur7TxFkvZsNdcZ` |
+| Lookup table | `5osUtFDorNPZcxwFGQfrp8QB1xCFdBhBDjDAPkkZ2qQ4` (frozen, 13 keys) |
+
+The [bring-up record](../protocol/devnet/releases/2026-12-24-g0003-bringup.json) has the setup signatures.
 
 ## Generation 2
 

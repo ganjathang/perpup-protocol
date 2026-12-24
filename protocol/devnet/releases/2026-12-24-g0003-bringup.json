@@ -1,0 +1,64 @@
+{
+  "schema": "perpup.g0003.bringup.v1",
+  "generation": "g0003",
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "releaseManifest": "protocol/devnet/releases/2026-12-24-g0003-devnet.json",
+  "accounts": {
+    "dex": "HuSs1vKJ9qZG8akSEzydRQTkujNw886ct7c4xH3Qb2Rj",
+    "dexVault": "Gxc77La8pq36TYvaopZvB5UgXoF7UFvruNiUMTTwp6pm",
+    "register": "Hbrv8iXc1Jm8PEevB9b1PJ2DmK5CGEogNQu76enBv2Ns",
+    "quoteMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    "treasuryOwner": "DYHDNYHRgpo27i1wBwKNnesxXhb1z6augqeaZ8oMehtv",
+    "lookupTable": {
+      "address": "5osUtFDorNPZcxwFGQfrp8QB1xCFdBhBDjDAPkkZ2qQ4",
+      "authority": null,
+      "deactivationSlot": "18446744073709551615",
+      "lastExtendedSlot": 536418473,
+      "keyCount": 13,
+      "keys": [
+        "11111111111111111111111111111111",
+        "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "5K8nJxdXfWCfa7rz5QnwkaZKJv6qzLfDgGp9127M5W18",
+        "3cu8J1AfYqSwYuLhtZtZaQjZtDVSGhzmKBdWGBAjvbnb",
+        "BF8KE3S1ZgnLy6L2XuQPZR2WKiYb8KFoXeCNREAfChFs",
+        "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "HuSs1vKJ9qZG8akSEzydRQTkujNw886ct7c4xH3Qb2Rj",
+        "Gxc77La8pq36TYvaopZvB5UgXoF7UFvruNiUMTTwp6pm",
+        "Hbrv8iXc1Jm8PEevB9b1PJ2DmK5CGEogNQu76enBv2Ns",
+        "8KJbiEzJ13FMGUTHko2hPe2vuip9Y87DuRpXWwHTAF2C",
+        "Sysvar1nstructions1111111111111111111111111",
+        "AS2rB8yYwqCRJRHFxgFCwuqSxneQ5zcytFN7PjVmyzmJ",
+        "9PQ11TUAEJoPyfbqzMWq4PCWcRHncaQm3BQGLMy8SsC9"
+      ]
+    }
+  },
+  "registerManifestDigest": "9788a68f36cb44b89086b92682d30fe61333ab022f2c6d1340b9d17ea62cc706",
+  "transactions": [
+    {
+      "step": "create the DEX account and initialise it",
+      "account": "HuSs1vKJ9qZG8akSEzydRQTkujNw886ct7c4xH3Qb2Rj",
+      "signature": "562CsyBh8pg5STdK5cavgT76ywoiGNaXfqvEbvHSLQyC12Ndu1HYNhjgS4VXX4ne35VPpcYU3X9hCRdTmX27W1cB",
+      "slot": 536418444
+    },
+    {
+      "step": "initialise the Register",
+      "account": "Hbrv8iXc1Jm8PEevB9b1PJ2DmK5CGEogNQu76enBv2Ns",
+      "signature": "8Ph26hCdQKTuQdqqf58xALtKcPVRcuxRZqiT44cpdqy11FhF9fjevWjtDnuuiFzKWAY5tmeV7aSPbJ1CexijzNA",
+      "slot": 536418460
+    },
+    {
+      "step": "create, fill and freeze the lookup table",
+      "account": "5osUtFDorNPZcxwFGQfrp8QB1xCFdBhBDjDAPkkZ2qQ4",
+      "signature": "2R7qMdnCVg2vszHMVK5y5YS6ifytqNzCRVDXYpsTe4hC5W4EuoJk499Fdc78p1w4oPJCMQ92hHSKcv8TK2FBLdZZ",
+      "slot": 536418473
+    }
+  ],
+  "readBack": {
+    "commitment": "finalized",
+    "endpoint": "https://api.devnet.solana.com",
+    "scope": "lookup table",
+    "slot": 536424829,
+    "at": "2026-12-24T01:48:53.739Z"
+  }
+}

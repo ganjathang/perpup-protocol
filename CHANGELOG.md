@@ -4,6 +4,17 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Protocol changes ship as new generations; a released generation's programs never change, so later entries for the same generation cover documentation, tests and tooling only.
 
+## v0.3.0-alpha
+
+Generation 3 (`g0003`) on Solana Devnet. See [addresses and hashes](docs/DEPLOYMENTS.md), [proofs](docs/PROOFS.md#generation-3) and [known limits](docs/TRUST.md#generation-3).
+
+- **Five programs instead of two.** Curve, Verifier, Wrapper and Register share the work of the former Launch program, next to FEED. A new release can bring another Wrapper and Verifier, while open pools stay with theirs. Core, Matcher and Oracle Adapter are unmodified Percolator Lean at `6655750b`.
+- **A pool for any coin.** A coin needs no account on Devnet to get a pool. A full curve freezes, and anyone can reopen it after 600 seconds.
+- **Deposits and withdrawals.** When priced in an active market, they use a newer price and respect your minimum.
+- **Proofs a user can ask for.** Ten questions with answers, limits and links to the Lean theorems. ProofTab checks them in your browser.
+- **Simulator suites.** Every case runs the compiled programs and is compared with a recorded result.
+- **Client library.** Addresses, account decoders and instruction builders in JavaScript.
+
 ## Unreleased
 
 Planned tag: `v0.2.0-alpha`. First public source release, Generation 1 (`g0001`). The five programs were deployed on Solana Devnet on 19 December 2026. See [addresses and slots](docs/DEPLOYMENTS.md#generation-1) and [proof scope](docs/PROOFS.md#generation-1). Full live web acceptance remains pending.

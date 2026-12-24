@@ -26,7 +26,7 @@ Do not exploit a vulnerability on Devnet beyond what is needed to demonstrate it
 
 In scope:
 
-- Launch, FEED and the fee splitter as deployed ([docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md)), and their interaction with the Percolator programs;
+- the PerpUp programs as deployed ([docs/DEPLOYMENTS.md](docs/DEPLOYMENTS.md)), and their interaction with the Percolator programs;
 - the build and verification tooling;
 - the publisher logic in `protocol/generations/*/publisher/`;
 - the client and the rehearsal.

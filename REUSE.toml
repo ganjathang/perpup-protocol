@@ -78,6 +78,8 @@ SPDX-License-Identifier = "Apache-2.0"
 # Generation 3
 [[annotations]]
 path = [
+  "protocol/devnet/releases/2026-12-24-g0003-bringup.json",
+  "protocol/devnet/releases/2026-12-24-g0003-devnet.json",
   "protocol/generations/g0003/client/fixtures/curve.json",
   "protocol/generations/g0003/client/fixtures/error-codes.json",
   "protocol/generations/g0003/client/fixtures/feed-executables.json",

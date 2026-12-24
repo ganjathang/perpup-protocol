@@ -1,0 +1,218 @@
+{
+  "schemaVersion": 1,
+  "kind": "perpup-release-generation",
+  "generation": "g0003",
+  "profile": "release",
+  "label": "PerpUp Generation 3 (Devnet)",
+  "cluster": "devnet",
+  "genesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "loader": "BPFLoaderUpgradeab1e11111111111111111111111",
+  "quoteMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "quoteDecimals": 6,
+  "sourceQuoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "upgradeAuthority": null,
+  "programs": {
+    "curve": "3vr7e4dosDtbgv5cVcjXxpRahiVz9NCeqmnYNZaJJuP5",
+    "wrapper": "24uNuMySbzzCcGYgvggMA9GB7MUnYKVdVF6CH4yJbhhb",
+    "verifier": "AS2rB8yYwqCRJRHFxgFCwuqSxneQ5zcytFN7PjVmyzmJ",
+    "feed": "DcY23VYvDFq5QXZBjJmZZSLZGs91H5MvFGvVxQa7QmmQ",
+    "register": "9PQ11TUAEJoPyfbqzMWq4PCWcRHncaQm3BQGLMy8SsC9",
+    "core": "5K8nJxdXfWCfa7rz5QnwkaZKJv6qzLfDgGp9127M5W18",
+    "matcher": "BF8KE3S1ZgnLy6L2XuQPZR2WKiYb8KFoXeCNREAfChFs",
+    "adapter": "3cu8J1AfYqSwYuLhtZtZaQjZtDVSGhzmKBdWGBAjvbnb"
+  },
+  "programData": {
+    "curve": "64hLzKJPmmZmbWiaFm7ra9zLxF1EBCrm7wj5dKTUjmQL",
+    "wrapper": "41EYchJ3VAYBrEeMD2r5zo1PFaA5Xm8VkB3F6z8Bb4mk",
+    "verifier": "Bm9GGxV3AShfFenKtL451bbTYrRBbH5MbLu1ghrAFpeh",
+    "feed": "3jDXVpa4TyRTFWMXaSRCRpDMTM2urfWsRY6U9NApxA7b",
+    "register": "5aMMvdRxmPXsQPcuu4TPoToe4dCNTQzUXjfPU8FbaGWc",
+    "core": "8wSYGmKqXn8ibjKGZP1p6pSdLawM34be6pXncNkmKGTB",
+    "matcher": "266JRHUWBsEa9dZsvTD5bz4MQgUPR4cDzq6WVuM8nhbJ",
+    "adapter": "Cky1WpxE3SyvtTiWDzPqvs7M6RVPxYzXWhdvztMUEM2x"
+  },
+  "sha256": {
+    "curve": "373a5a638e8d47af57eabfec2cf241fb5893fe373b10d8f43713505b6b70b7d3",
+    "wrapper": "a3c0607a914297a0a70c11791b7ff287829818603908d4416e0ec320359f954a",
+    "verifier": "60591de229e86d4d646fe289db0b7d467520a0599a28adcbb02fa4db9ffab073",
+    "feed": "59d99f1c5f2c4bd31d4fe5a05275956db7940fb5d9bbb354be68c66d8847c8d9",
+    "register": "25d3608c48c580f44418df526f4aace73f599799a8310ae16a64c54f0a72bbb2",
+    "core": "c44e5ed24ab302b1e97f4c4afcffcf7ba5ecc5442bed11ed55ecaf4ec8c69038",
+    "matcher": "0778a6a7720023d9ee0dafdce98eb563f93c1e87178a86da812c8b22f79a7628",
+    "adapter": "de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d"
+  },
+  "deployedSlot": {
+    "curve": "536416847",
+    "wrapper": "536417050",
+    "verifier": "536416979",
+    "feed": "536416908",
+    "register": "536416779",
+    "core": "536417120",
+    "matcher": "536417287",
+    "adapter": "536417190"
+  },
+  "authorityRemovedSlot": {
+    "curve": "536416861",
+    "wrapper": "536417069",
+    "verifier": "536416995",
+    "feed": "536416926",
+    "register": "536416794",
+    "core": "536417138",
+    "matcher": "536417304",
+    "adapter": "536417208"
+  },
+  "signatures": {
+    "curve": {
+      "deploy": "2xygVZWkLxNVciaY7zEkXFN98W54XsYEeMJHe7ceDD5VokpBAQS6fX1tCDeSTqEi6qNZbWCvh47iFExW4Y8UYAWJ",
+      "removeAuthority": "4H4bbysLmLYXrjofDLEhNyNdbeQcNgsUT4YDAjBAGZ4hDGeh9HXipntWwoiao8TbysHDDQ5MGkE5vzurRiVWd9tb"
+    },
+    "wrapper": {
+      "deploy": "5FbV2whGTsJq8RQMZyaaKgZwY6P3vi2qWhndrchev2sRdvh2Hs9WzJA5t35nJEYSUoWsUVgPYcLy1s12vrvMDYjm",
+      "removeAuthority": "4yBSic7NvknF3YXsGjS4jXTzn1trY5FTnfsHUuzYziSnPWwaXFub3YGoQhmVkDXyawAtrX13eyxsGP9L6pNZAgSU"
+    },
+    "verifier": {
+      "deploy": "5jXeBscC9tc4VWbex8L586tL3YeVFSJLnnNEEf7amJrJjooZWdp5KMu7qqeLaHvTpMGHTCM4mwbnPxkegDdosQcv",
+      "removeAuthority": "4nn3xAKcVrHw5y4wyLspXwczfVTvAxywvrdYBEXmoK8ByGCc1dtViiRFoKJKDpEFPgy6tatMrdvFNe2FAAMaJFmU"
+    },
+    "feed": {
+      "deploy": "4BWH36RsxgnhnGJzmVKcEGGHKVFmsnCkwVjRRjv2Tgu8hhW3xX9RoDXPcPXXWUEm1GgMUABapyXfsf7LhStXLUFX",
+      "removeAuthority": "5X3owYQeRFh3P6vvvidCEKfWyyfyCwCSfkP5KMFiY37v8ugvdrmCJqsbQnppnDhMB5komhXsG4gwUfwLjs6GECDj"
+    },
+    "register": {
+      "deploy": "37vxTJLt8YGEabP54L3Xbcdv6zWzom1N4DQoAPA6jFbspGssF1mMCi3e538xpcp15Lb6gfTttoJeunY7YL7kWqEX",
+      "removeAuthority": "2pA4K3huH93ucAh5Agv58zxf5X9SNESxsNzQcZ9oKo7oUXaPgu38U43EcdAxbH46Uzpyg8zSTYPU5goEPzQQMNgE"
+    },
+    "core": {
+      "deploy": "3Jsdin8adQKqgewes1G92bXYgUXFZyQ684M6mc9GTUXPpYkkzMbCCLgDzeSioKuqDQMaHb3yJ2RyBLWkJfGwQodM",
+      "removeAuthority": "4M6s4K4r15RVeSWiGFtcfoPMAu8gqUVSw52QAKpXaCUD9CNkAYJmJx4iDddogY3UJEbGeCHDXokscmQrjsuCNkTd"
+    },
+    "matcher": {
+      "deploy": "36qg1NV2APtYv7dUFAuKq3X7Av17Ai7Z6pAh2Ave9BmLR56XpJYtFxzXaFnWvCTU2wp7gaN6zFtdu9tB6c8wEBod",
+      "removeAuthority": "erRzjimvN8w9tbFDcuyoNobL8D414ZEgvAkwa4KukL9AZctKYuHeisiwS8zuYxdAzYC4TaM3DqoZXyhkyMsFbDw"
+    },
+    "adapter": {
+      "deploy": "3SoECuMmMpfrjRUDS7EnyjVPNpiCpXFQBjfPCCsBi1ypCsiHVPzVCAW3yWEkQWxHoHctw6ReTGqqNNQoAVJz5qXf",
+      "removeAuthority": "Pm2A6Coh7vL9smd4fKTkvFmDA7goZBsJdA1e7q8sTVPLL7PXnVUVc43peij6AKVpxeBC2dde71LzRjf21G4mweQ"
+    }
+  },
+  "dex": "HuSs1vKJ9qZG8akSEzydRQTkujNw886ct7c4xH3Qb2Rj",
+  "dexVault": "Gxc77La8pq36TYvaopZvB5UgXoF7UFvruNiUMTTwp6pm",
+  "treasuryOwner": "DYHDNYHRgpo27i1wBwKNnesxXhb1z6augqeaZ8oMehtv",
+  "feedPublisher": "GSB5J8McL2s73NN3zo1QxBUSY4HM1uur7TxFkvZsNdcZ",
+  "operator": "4j4XxCSm3GbDNnB6wYfvNXvrdX5vCiYbiK4nquBe9RcG",
+  "bootstrapKey": "7jiTD51owQViTvrwcCP6JzMVp7XiYMg4sdWsEijnkKrh",
+  "sourceCommit": "39b7c3de5049875e42bb155da5bb22c7060711b0",
+  "upstream": {
+    "pinsFile": "protocol/upstream-pins.json",
+    "pinsLine": "released.g0003",
+    "percolatorLean": "6655750bab025f10365ccdbc0953364709e09d12",
+    "leanSvm": "82b05a6123e7655fecdeae77a544747364f3cfad",
+    "leanCommit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9"
+  },
+  "build": {
+    "receiptSha256": "2fb11bd3692837c652c2365c0dc4a0b177a6eaed266f79e2a5eba32f392635ab",
+    "identityProfile": "release",
+    "commitments": {
+      "policy": "8deea60eb8956dbc31fd07b37cf27b8cd16536686ff83332a052635e16d2f4bf",
+      "bundle": "2757e1979df6c0aae7e88ab2fbc86858b036ec504307eddb61fec4ab8bd00e34"
+    }
+  },
+  "registerManifest": {
+    "version": 1,
+    "clusterGenesisHash": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+    "platform": {
+      "register": "9PQ11TUAEJoPyfbqzMWq4PCWcRHncaQm3BQGLMy8SsC9",
+      "curve": "3vr7e4dosDtbgv5cVcjXxpRahiVz9NCeqmnYNZaJJuP5",
+      "quoteMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "sourceQuoteMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    },
+    "release": {
+      "sequence": "1",
+      "predecessor": "11111111111111111111111111111111",
+      "handoverIface": 1,
+      "verifierIface": 1,
+      "evidenceTimeOffset": 93,
+      "evidenceSlotOffset": 125,
+      "evidenceMinSize": 304,
+      "schemaId": "1",
+      "wrapper": "24uNuMySbzzCcGYgvggMA9GB7MUnYKVdVF6CH4yJbhhb",
+      "verifier": "AS2rB8yYwqCRJRHFxgFCwuqSxneQ5zcytFN7PjVmyzmJ",
+      "feedProgram": "DcY23VYvDFq5QXZBjJmZZSLZGs91H5MvFGvVxQa7QmmQ",
+      "components": [
+        "5K8nJxdXfWCfa7rz5QnwkaZKJv6qzLfDgGp9127M5W18",
+        "3cu8J1AfYqSwYuLhtZtZaQjZtDVSGhzmKBdWGBAjvbnb",
+        "BF8KE3S1ZgnLy6L2XuQPZR2WKiYb8KFoXeCNREAfChFs"
+      ],
+      "vault": "Gxc77La8pq36TYvaopZvB5UgXoF7UFvruNiUMTTwp6pm",
+      "preState": "HuSs1vKJ9qZG8akSEzydRQTkujNw886ct7c4xH3Qb2Rj",
+      "policy": "8deea60eb8956dbc31fd07b37cf27b8cd16536686ff83332a052635e16d2f4bf",
+      "qualification": "e0867c552cfbe4b7a6b8203c3044dffd04a53f45494b6e18b8f0731adde83401"
+    },
+    "executables": {
+      "register": "25d3608c48c580f44418df526f4aace73f599799a8310ae16a64c54f0a72bbb2",
+      "curve": "373a5a638e8d47af57eabfec2cf241fb5893fe373b10d8f43713505b6b70b7d3",
+      "wrapper": "a3c0607a914297a0a70c11791b7ff287829818603908d4416e0ec320359f954a",
+      "verifier": "60591de229e86d4d646fe289db0b7d467520a0599a28adcbb02fa4db9ffab073",
+      "feedProgram": "59d99f1c5f2c4bd31d4fe5a05275956db7940fb5d9bbb354be68c66d8847c8d9",
+      "components": [
+        "c44e5ed24ab302b1e97f4c4afcffcf7ba5ecc5442bed11ed55ecaf4ec8c69038",
+        "de4f3ee09a929fd57ae4181b1d57826694dd56b7b185d367f42ca1164956970d",
+        "0778a6a7720023d9ee0dafdce98eb563f93c1e87178a86da812c8b22f79a7628"
+      ]
+    },
+    "collateral": {
+      "dexAllowFreeze": 1
+    },
+    "feed": {
+      "predecessorFeed": null
+    },
+    "lookupTable": {
+      "address": "5osUtFDorNPZcxwFGQfrp8QB1xCFdBhBDjDAPkkZ2qQ4",
+      "addresses": [
+        "11111111111111111111111111111111",
+        "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        "5K8nJxdXfWCfa7rz5QnwkaZKJv6qzLfDgGp9127M5W18",
+        "3cu8J1AfYqSwYuLhtZtZaQjZtDVSGhzmKBdWGBAjvbnb",
+        "BF8KE3S1ZgnLy6L2XuQPZR2WKiYb8KFoXeCNREAfChFs",
+        "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+        "HuSs1vKJ9qZG8akSEzydRQTkujNw886ct7c4xH3Qb2Rj",
+        "Gxc77La8pq36TYvaopZvB5UgXoF7UFvruNiUMTTwp6pm",
+        "Hbrv8iXc1Jm8PEevB9b1PJ2DmK5CGEogNQu76enBv2Ns",
+        "8KJbiEzJ13FMGUTHko2hPe2vuip9Y87DuRpXWwHTAF2C",
+        "Sysvar1nstructions1111111111111111111111111",
+        "AS2rB8yYwqCRJRHFxgFCwuqSxneQ5zcytFN7PjVmyzmJ",
+        "9PQ11TUAEJoPyfbqzMWq4PCWcRHncaQm3BQGLMy8SsC9"
+      ]
+    },
+    "digest": "9788a68f36cb44b89086b92682d30fe61333ab022f2c6d1340b9d17ea62cc706"
+  },
+  "verification": {
+    "commitment": "finalized",
+    "rpc": "https://api.devnet.solana.com",
+    "deployRpc": "https://devnet.helius-rpc.com",
+    "minimumSlot": 536417305,
+    "contextSlot": {
+      "curve": 536418413,
+      "wrapper": 536418413,
+      "verifier": 536418413,
+      "feed": 536418413,
+      "register": 536418413,
+      "core": 536418413,
+      "matcher": 536418413,
+      "adapter": 536418413
+    },
+    "elfBytes": {
+      "curve": 119472,
+      "wrapper": 131144,
+      "verifier": 39864,
+      "feed": 34608,
+      "register": 47176,
+      "core": 133512,
+      "matcher": 35688,
+      "adapter": 25032
+    },
+    "verifiedAt": "2026-12-24T01:23:16.142Z",
+    "method": "getMultipleAccounts and solana program dump on the second endpoint"
+  }
+}

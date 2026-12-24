@@ -36,4 +36,4 @@ The proofs need Lean 4.36.0, both upstream checkouts at the revisions above and 
 
 ## What the proofs cover
 
-The theorems are about Lean functions and models. The [known limits](../../../docs/TRUST.md#generation-3) are listed in one place.
+The theorems are about Lean functions and models. We compare the compiled programs with the deployed bytes. See the [deployment record](../../../docs/DEPLOYMENTS.md#generation-3). The [known limits](../../../docs/TRUST.md#generation-3) are listed in one place.
