@@ -94,12 +94,15 @@ export async function checkCommitments(sources, inputs, expected) {
   return got;
 }
 
+// Proofs, documentation and tests beside the sources never enter a program and may grow after a release.
+const PROGRAM_SOURCES = [SOURCES, `:(exclude,glob)${SOURCES}/*/proofs/**`, `:(exclude,glob)${SOURCES}/**/*.md`, `:(exclude,glob)${SOURCES}/**/*.test.mjs`];
+
 /** The program sources in the working tree are exactly those of the release commit. */
 export function checkSources(root, commit, run = spawnSync) {
   const git = (...args) => run('git', ['-C', root, ...args], {encoding: 'utf8'});
   if (git('cat-file', '-e', `${commit}^{commit}`).status !== 0) throw new Error(`commit ${commit} is not in this checkout: clone the repository with its history`);
-  const status = git('status', '--porcelain', '--untracked-files=all', '--', SOURCES);
-  if (git('diff', '--quiet', commit, '--', SOURCES).status !== 0 || status.status !== 0 || status.stdout.trim() !== '') {
+  const status = git('status', '--porcelain', '--untracked-files=all', '--', ...PROGRAM_SOURCES);
+  if (git('diff', '--quiet', commit, '--', ...PROGRAM_SOURCES).status !== 0 || status.status !== 0 || status.stdout.trim() !== '') {
     throw new Error(`${SOURCES} differs from commit ${commit}`);
   }
 }

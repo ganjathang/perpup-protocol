@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
@@ -60,6 +60,24 @@ test('the program sources have to be those of the release commit', () => {
   assert.throws(() => checkSources('.', 'a'.repeat(40), git({known: 1})), /history/);
   assert.throws(() => checkSources('.', 'a'.repeat(40), git({diff: 1})), /differs from commit/);
   assert.throws(() => checkSources('.', 'a'.repeat(40), git({status: '?? new.lean'})), /differs from commit/);
+});
+
+test('a changed or added program file is refused; proofs, documentation and tests beside it are not', () => {
+  const repo = fresh();
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args]).status, 0);
+  const write = (file, text) => { mkdirSync(join(repo, SOURCES, file, '..'), {recursive: true}); writeFileSync(join(repo, SOURCES, file), text); };
+  git('init', '-q');
+  write('feed/Feed.lean', 'a');
+  git('add', '.'); git('commit', '-qm', 'release');
+  const commit = spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).stdout.trim();
+  for (const beside of ['feed/proofs/New.lean', 'feed/README.md', 'feed/layout.test.mjs']) write(beside, 'b');
+  assert.doesNotThrow(() => checkSources(repo, commit));
+  git('add', '.'); git('commit', '-qm', 'proofs');
+  assert.doesNotThrow(() => checkSources(repo, commit));
+  write('feed/Extra.lean', 'c');
+  assert.throws(() => checkSources(repo, commit), /differs from commit/);
+  git('add', '.'); git('commit', '-qm', 'extra');
+  assert.throws(() => checkSources(repo, commit), /differs from commit/);
 });
 
 // Without the history (a ZIP download, a shallow clone) the release commit is missing and nothing can be compared.
