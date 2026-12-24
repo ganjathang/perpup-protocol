@@ -149,6 +149,9 @@ working on one area, set `HARNESS_PARTS` as for the Register suite.
 | `VER-*` | Each condition of the Verifier broken on its own, by direct calls on accounts a real graduation left; `VER-ORDER` breaks each together with the next one of section 15.4 |
 | `WRP-*` | The Wrapper's own refusals, their order (11.10) and the funding rule |
 
+`GRAD-COMPUTE` records `maxInvokeDepth` on the successful graduation with the exact compute limit.
+The pinned binaries reach depth 3, counting the top-level invocation as depth 1.
+
 `tests/graduation/model.rs` predicts the bytes from the specification with its own literals; it uses neither the policy module nor a
 program's constants. A successful graduation is compared with an account list computed before it is sent; of the price account, whose
 writer is the FEED, the expected bytes are those Publish alone leaves. The units over 5,000 mints are a calculation, not executions: a

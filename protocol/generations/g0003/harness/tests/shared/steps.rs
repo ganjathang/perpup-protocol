@@ -59,7 +59,7 @@ impl Suite {
     fn sequence(&mut self, name: &str, proves: &str, run: impl FnOnce(&mut Steps)) -> &mut Row {
         let mut steps = Steps::default();
         run(&mut steps);
-        let out = Outcome { accepted: true, error: String::new(), program: String::new(), index: -1, rent_account: None, cu: 0, own_cu: 0, bytes: 0, calls: vec![], units: vec![], changed: vec![] };
+        let out = Outcome { accepted: true, error: String::new(), program: String::new(), index: -1, rent_account: None, cu: 0, own_cu: 0, bytes: 0, calls: vec![], max_invoke_depth: 0, units: vec![], changed: vec![] };
         let mut row = Row {
             group: self.group, case: name.into(), proves: proves.into(), condition: String::new(), constructed: steps.constructed, instructions: vec![],
             pass: !steps.checks.is_empty(), expect: Expect::Ok, checks: vec![], metrics: Default::default(), measured: false, out,

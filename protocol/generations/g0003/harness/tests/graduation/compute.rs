@@ -29,7 +29,9 @@ fn compute_cases(s: &mut Suite) {
         s.graduates(&mut world, &format!("retry after {name}"), "The same graduation with a higher limit succeeds afterwards", &g, 50_000_000, 2 * DEPTH);
     }
     let exact = Graduation { limit: units as u32, ..g.clone() };
-    s.graduates(&mut world.clone(), "a limit of exactly the units used", "The measured units are the units needed", &exact, 50_000_000, 2 * DEPTH);
+    let row = s.graduates(&mut world.clone(), "a limit of exactly the units used", "The measured units are the units needed", &exact, 50_000_000, 2 * DEPTH);
+    let depth = row.out.max_invoke_depth;
+    row.metric("maxInvokeDepth", depth).check(depth == 3, &format!("the largest invocation depth is 3 (got {depth})"));
 
     distribution(s);
     base_cases(s);

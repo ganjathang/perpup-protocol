@@ -45,6 +45,9 @@ struct Outcome {
     /// Programs called by other programs, in order. Not every suite asks for it.
     #[allow(dead_code)]
     calls: Vec<String>,
+    /// Highest invocation depth reported by the runtime. Top-level instructions are at depth 1.
+    #[allow(dead_code)]
+    max_invoke_depth: u64,
     /// Compute units of every program invocation, in the order in which they ended.
     #[allow(dead_code)]
     units: Vec<(String, u64)>,
@@ -91,9 +94,13 @@ fn send_by(world: &mut World, payer: &Keypair, signers: &[&Keypair], ixs: &[Inst
     }).collect();
     // Largest single invocation of the program under test.
     let own_cu = units.iter().filter(|(program, _)| program == PROGRAM).map(|(_, cu)| *cu).max().unwrap_or(0);
+    let mut max_invoke_depth = 0;
     let calls = logs.iter().filter_map(|l| {
         let (id, depth) = l.strip_prefix("Program ")?.split_once(" invoke [")?;
-        (depth != "1]").then(|| id.parse().map_or(id.to_string(), program_name))
+        let id = id.parse().ok()?;
+        let depth: u64 = depth.strip_suffix(']')?.parse().ok()?;
+        max_invoke_depth = max_invoke_depth.max(depth);
+        (depth > 1).then(|| program_name(id))
     }).collect();
     let (accepted, error, program, rent_account, cu) = match &result {
         Ok(m) => (true, String::new(), String::new(), None, m.compute_units_consumed),
@@ -114,7 +121,7 @@ fn send_by(world: &mut World, payer: &Keypair, signers: &[&Keypair], ixs: &[Inst
         (None, None) => true,
     };
     let changed = keys.iter().zip(&before).filter(|(k, a)| !same(a, &world.sim.get_account(k))).map(|(k, _)| *k).collect();
-    Outcome { accepted, error, program, index, rent_account, cu, own_cu, bytes, calls, units, changed }
+    Outcome { accepted, error, program, index, rent_account, cu, own_cu, bytes, calls, max_invoke_depth, units, changed }
 }
 
 impl Outcome {
