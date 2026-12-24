@@ -223,6 +223,8 @@ user pays in, what every step costs in USDC and SOL, and what comes back.
 ./run.sh --config candidates/exits.json
 ```
 
+The exits suite needs Node.js 20 or later. KPR-001 through KPR-003 pass live simulator account bytes to the client keeper planner and execute its returned transactions against the same second books.
+
 **The second books** (`tests/exits/shadow.rs`, `quotes.rs`, `shares.rs`). They start from what the holders paid on the curve and follow
 every instruction by their own arithmetic: quotes, fees, margins, settlements, liquidations, the end of a market, and the shares,
 requests, receipts and lots of a pool. From the chain they take the clock, the round that the price account shows and whether a token

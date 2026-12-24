@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Generation 3 client
 
-Addresses, account decoders, instruction builders and the error table of the Generation 3 programs. Nothing here uses the network and nothing here signs.
+Addresses, account decoders, instruction builders and the error table of the Generation 3 programs. The library is offline. The keeper command uses RPC and can sign when asked.
 
 | File | Holds |
 | --- | --- |
@@ -28,6 +28,26 @@ Addresses, account decoders, instruction builders and the error table of the Gen
 `version` (1), `clusterGenesisHash`, `platform` (`register`, `curve`, `quoteMint`, `sourceQuoteMint`, `tokenProgram`), `release` (the fields of the release record; 64-bit numbers as decimal text, hashes as hex; exactly the three components Core, Adapter and Matcher), `executables` (SHA-256 of each program's executable range, for the bundle and for `register` and `curve`), `collateral` (`dexAllowFreeze`: 0 or 1, the freeze setting the Verifier is built for, fixed at the qualification, section 2.4), `feed` (`predecessorFeed`: the FEED compiled into `feedProgram` as `PREDECESSOR_FEED`, or null for one that follows no other, section 8.3), `digest` (follows from the rest) and `lookupTable` (null before the table exists, then its `address` and its whole content `addresses` in stored order: exactly the thirteen shared accounts). Unknown fields are refused. The digest is the one the Register stores and covers the bundle only: cluster, platform executables, source quote mint, freeze setting, predecessor and lookup table are outside it, so the manifest file itself has to be pinned as well.
 
 **Gotcha: `feed.predecessorFeed` is a claim, and the digest does not cover it.** The release build writes it from the `identities.json` that `sources/feed/generate.mjs` compiled.
+
+## Bankruptcy keeper
+
+The keeper reads Core's stored mark and portfolios for one isolated pool. It plans one transaction at a time. It can take over the pool position if a funded receiver is ready, or close an insolvent position against the buffer without refreshing it first. It clears eligible positions, resolves a wind-down after the last open position is cleared, and claims available resolved proceeds into the traders' Core accounts.
+
+The command runs once per invocation. Run it again to read the next state. It uses the existing mark and supports an empty takeover receiver owned by the signer. It does not publish prices, open or fund accounts, start a wind-down for staleness, or withdraw traders' collateral. It skips a pool with legs in other markets and a clearing that would first require settling losses across markets.
+
+When a takeover has no usable receiver, the keeper checks for other ready work before reporting that it must wait. Both modes simulate each candidate, skip and report any clear or claim the program refuses with its portfolio address and error code, and stop on RPC failure so only a transaction that passed simulation can be signed.
+
+Create a JSON file with public addresses for `core`, `dex`, `market`, `quoteMint`, `vault`, `tokenProgram`, `poolPortfolio` and `feeAccount`. Use the market's own release and the pool's Core portfolio. Supply an optional `receiver` address to enable takeover. The fee account is a token account for the quote mint.
+
+From the repository root, an unsigned simulation is the default.
+
+```sh
+node protocol/generations/g0003/client/keeper-cli.mjs --rpc "$RPC_URL" --config pool.json --keypair "$KEEPER_KEY"
+```
+
+Append `--send --journal /path/to/keeper-journal` to sign and submit. The RPC must report the Devnet genesis hash and allow filtered `getProgramAccounts` calls. Use one journal directory per keeper and pool, on a local filesystem. Each signed packet is saved before submission. After an unclear reply, rerun with the same journal. The keeper checks the recorded signature and may resend the same bytes while they are valid. A finalized result or an expired packet clears the pending entry for the next run. If a crash leaves a `lock` directory, remove only that empty directory after verifying the process has stopped. Keep the pending packet.
+
+`explainKeeperClose(107)` in `keeper.mjs` gives trader-facing steps for a close refusal attributed to Core.
 
 ## Fixtures
 

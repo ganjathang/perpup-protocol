@@ -23,6 +23,48 @@ impl Life {
         for user in HALVES { life.clears(0, portfolio_of(user)); }
         life
     }
+    /// Pass real simulator bytes to the client and execute its returned account metas and data.
+    fn planned_keeper(&mut self, action: &str, fee_user: &'static str, label: &str) {
+        use std::{io::Write, process::{Command, Stdio}};
+        use serde_json::{json, Value};
+        let p = self.m[0];
+        let accounts: serde_json::Map<String, Value> = self.books.accounts.keys().copied()
+            .chain([p.market]).map(|key| {
+                let account = self.world.sim.get_account(&key).expect("keeper snapshot account");
+                (key.to_string(), json!({"owner": account.owner.to_string(), "data": account.data}))
+            }).collect();
+        let receiver = portfolio_of(fee_user);
+        let input = json!({
+            "context": {
+                "core": core().to_string(), "dex": dex().to_string(),
+                "market": p.market.to_string(), "quoteMint": quote().to_string(),
+                "vault": vault().to_string(), "tokenProgram": TOKEN.to_string(),
+            },
+            "accounts": accounts, "slot": self.world.now().0.to_string(),
+            "poolPortfolio": p.portfolio.to_string(), "feeAccount": quote_of(fee_user).to_string(),
+            "payer": at(fee_user).to_string(), "receiver": receiver.to_string(),
+        });
+        let mut node = Command::new("node")
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/keeper_plan.mjs"))
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("start keeper planner");
+        node.stdin.take().unwrap().write_all(input.to_string().as_bytes()).expect("write keeper snapshot");
+        let output = node.wait_with_output().expect("read keeper plan");
+        assert!(output.status.success(), "keeper planner exited with {}", output.status);
+        let plan: Value = serde_json::from_slice(&output.stdout).expect("keeper plan JSON");
+        assert_eq!(plan["action"], action, "keeper plan: {}", plan["reason"]);
+        let address = |value: &Value| value.as_str().unwrap().parse::<Address>().unwrap();
+        let ixs: Vec<_> = plan["instructions"].as_array().unwrap().iter().map(|ix| Instruction {
+            program_id: address(&ix["programId"]),
+            accounts: ix["keys"].as_array().unwrap().iter().map(|key| AccountMeta {
+                pubkey: address(&key["pubkey"]),
+                is_signer: key["isSigner"].as_bool().unwrap(),
+                is_writable: key["isWritable"].as_bool().unwrap(),
+            }).collect(),
+            data: serde_json::from_value(ix["data"].clone()).unwrap(),
+        }).collect();
+        let signers = if action == "takeover" { vec![fee_user] } else { vec![] };
+        self.step(label, &signers, &ixs);
+    }
     fn holders_redeem_resolved(&mut self) -> u64 { HOLDERS.iter().map(|user| { let shares = self.held(0, user); self.redeems_resolved(0, user, shares) }).sum() }
     fn traders_leave(&mut self) {
         for user in HALVES { self.withdraw(user); }
@@ -64,8 +106,9 @@ fn keeper_cases(s: &mut Suite) {
         l.stake(WALT, need - USDC - 1);
         l.refuse("takeover one atom short of the margin", "Core", 107, &[WALT], &ixs);
         l.stake(WALT, 1);
-        let fee = l.takes_over(0, pool, WALT, 0);
-        l.value("fee of the keeper", fee);
+        let earned = l.books.people[&at(WALT)].earned;
+        l.planned_keeper("takeover", WALT, "walt takes a position over");
+        l.value("fee of the keeper", small(l.books.people[&at(WALT)].earned - earned));
         for user in HALVES { l.trade_direct(0, user, WALT, 1, 300_000); }
         l.traders_leave();
         l.withdraw(WALT);
@@ -89,11 +132,14 @@ fn keeper_cases(s: &mut Suite) {
         l.refuse("RefreshLeg of the bankrupt pool", "Core", 107, &[], &[ix]);
         let ixs = l.ixs_liquidate(0, pool, 1, 0, WALT);
         l.refuse("takeover after the bankruptcy", "Core", 107, &[WALT], &ixs);
-        let (missing, charge) = l.liquidates(0, pool);
+        let missing = l.missing(0, pool, &[]);
+        let debt = l.books.venues[0].bad_debt;
+        l.planned_keeper("bankruptcy", "carol", "Liquidate, mode 0");
+        let charge = small(l.books.venues[0].bad_debt - debt);
         l.note(missing > 0 && missing == charge, format!("the pool cannot pay {missing}, the buffer pays {charge}"));
         let status = l.world.status(&l.m[0]);
         l.same("status of the market", status, 0u8);
-        for user in HALVES { l.clears(0, portfolio_of(user)); }
+        for _ in HALVES { l.planned_keeper("clear", "carol", "ClearDeadLeg"); }
         l.traders_leave();
         l.settles_fees(0);
         l.value("fee income left for the holders", l.equity(pool));
@@ -106,12 +152,15 @@ fn keeper_cases(s: &mut Suite) {
     });
 
     s.group = "KPR-003";
-    let large = Life::after_large_loss();
-    s.journey("a bankruptcy beyond the buffer", "Every winner carries the same part of the shortfall", &large, |l| {
+    let mut before_large_loss = short;
+    before_large_loss.drift(0, true, |l, _| l.health(pool).0 < -4_000_000);
+    s.journey("a bankruptcy beyond the buffer", "Every winner carries the same part of the shortfall", &before_large_loss, |l| {
+        l.planned_keeper("bankruptcy", "carol", "Liquidate, mode 0");
+        for _ in HALVES { l.planned_keeper("clear", "carol", "ClearDeadLeg"); }
         let (status, buffer) = (l.world.status(&l.m[0]), l.market_u(0, mkt::BUFFER));
         l.note(status == 1 && buffer == 0, "the market winds down by itself and the buffer is empty");
-        l.resolves(0);
-        for user in HALVES { l.claims(0, portfolio_of(user)); }
+        l.planned_keeper("resolve", "carol", "ResolveMarket");
+        for _ in HALVES { l.planned_keeper("claim", "carol", "ClaimResolved"); }
         let cuts = HALVES.map(|user| l.book(portfolio_of(user)).haircut);
         l.note(cuts[0] > 0 && (cuts[0] - cuts[1]).abs() < 10_000, format!("haircuts of {cuts:?}"));
         l.traders_leave();
@@ -121,6 +170,7 @@ fn keeper_cases(s: &mut Suite) {
         l.gone(&HOLDERS);
     });
 
+    let large = Life::after_large_loss();
     s.group = "KPR-004";
     s.journey("fees settled before or after the resolution, buffer used up", "The holders receive the same in both orders; the returned buffer is zero in both", &large, |l| {
         let mut late = l.branch();
