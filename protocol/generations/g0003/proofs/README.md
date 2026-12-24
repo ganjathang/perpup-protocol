@@ -10,7 +10,7 @@ binary; an order to Core or the Token program is not proof that it is carried ou
 nothing. Paths are relative to `../sources/`.
 
 Theorems of the pool program (wrapper) and the curve also assume rules about the programs they call, for example that a
-called program changes no account of the caller. These rules are proved for the System and classic Token programs built into the
+called program does not change the records of the calling program. These rules are proved for the System and classic Token programs built into the
 default handler of lean-svm. That handler rejects Core calls, so no run that needs Core succeeds under it. Results about such
 runs assume a handler that follows the rules. Which calls the rules cover, and the premises they add:
 [wrapper/README.md](../sources/wrapper/README.md#the-runtime-rules-and-the-default-handler).
