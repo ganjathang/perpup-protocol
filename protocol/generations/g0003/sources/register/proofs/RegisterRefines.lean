@@ -193,7 +193,7 @@ theorem reserveCurve_refines {n : Names} {σ : RegisterModel.State} {arr data pr
   unfold RegisterModel.step
   simp only
   rw [ite_eq_right (by intro c; rcases c with c | c; exact head0 c; exact c rfl)]
-  rcases r.path with ⟨gone, zero, -, magic, -, m⟩ | ⟨-, succ, m⟩
+  rcases r.path with ⟨gone, zero, -, magic, -, -, m⟩ | ⟨-, succ, m⟩
   · have b := g.blank gone
     have none : σ.slot (mintOf s data) = Option.none := by
       rw [g.slot]; unfold slotOf
@@ -204,12 +204,22 @@ theorem reserveCurve_refines {n : Names} {σ : RegisterModel.State} {arr data pr
     simp only [e0, ↓reduceIte]
     refine ⟨_, rfl, ?_⟩
     have keep := untouched m (fun x a c d z => by
-      unfold FreshSet NewSet RecordSet In Header at z
+      have z' : (In (Acc s arr 3) 88 9 x ∨ In (Acc s arr 3) 104 32 x ∨ Header (Acc s arr 1).toNat (Acc s arr 3).toNat x) ∨
+          RecordSet (Acc s arr 3) x := by
+        rcases z with (z | z | z | ⟨-, y, ey, ny⟩) | z
+        · exact Or.inl (Or.inl z)
+        · exact Or.inl (Or.inr (Or.inl z))
+        · exact Or.inl (Or.inr (Or.inr z))
+        · have f := a3.2
+          exact absurd (b y (by omega) (by omega)) ny
+        · exact Or.inr z
+      clear z
+      unfold RecordSet In Header at z'
       have a1 := account_of e 1 (by decide)
       have p := e.input.apart 1 3 (by decide) (by decide)
       rcases p with p | p
       · have p' : Acc s arr 1 = Acc s arr 3 := p
-        rw [p'] at z; omega
+        rw [p'] at z'; omega
       · simp only [extent] at p
         have p' : (Acc s arr 1).toNat + 10328 ≤ (Acc s arr 3).toNat ∨ (Acc s arr 3).toNat + 10328 ≤ (Acc s arr 1).toNat := p
         omega)
@@ -379,25 +389,30 @@ theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr dat
   have n200 : (200 : UInt64).toNat = 200 := rfl
   have n232 : (232 : UInt64).toNat = 232 := rfl
   -- Nothing of the slot lies in what the creation of the market writes.
-  have clear : ∀ x, (Acc s arr 4).toNat + 88 ≤ x → x < (Acc s arr 4).toNat + 248 → ¬ NewMarket (Acc s arr 1) (Acc s arr 5) x := by
+  have clear : ∀ x, (Acc s arr 4).toNat + 88 ≤ x → x < (Acc s arr 4).toNat + 248 → ¬ NewMarket s (Acc s arr 1) (Acc s arr 5) x := by
     intro x l u z
-    unfold NewMarket FreshMarket Header MarketSet In at z
-    omega
-  have free97 : ¬ NewMarket (Acc s arr 1) (Acc s arr 5) (Acc s arr 5 + 97).toNat := by
+    unfold NewMarket FreshMarket Created MarketSet Dirty Header Data In at z
+    rcases z with ((z | ⟨z, -⟩) | z) | z <;> omega
+  have free97 : ¬ NewMarket s (Acc s arr 1) (Acc s arr 5) (Acc s arr 5 + 97).toNat := by
     intro z
     have p : (Acc s arr 1).toNat = (Acc s arr 5).toNat ∨ (Acc s arr 1).toNat + 10328 ≤ (Acc s arr 5).toNat ∨
         (Acc s arr 5).toNat + 10328 ≤ (Acc s arr 1).toNat := by
       rcases e.input.apart 1 5 (by decide) (by decide) with p | p
       · exact Or.inl (congrArg UInt64.toNat p)
       · exact Or.inr p
-    unfold NewMarket FreshMarket Header MarketSet In at z
-    omega
+    rcases z with ((z | z) | z) | z
+    · unfold Header at z; omega
+    · have f := field_at (o := 97) a5 (by decide)
+      have n97 : (97 : UInt64).toNat = 97 := rfl
+      exact not_dirty (blank (Acc s arr 5 + 97) (by omega) (by omega)) z
+    · unfold In at z; omega
+    · unfold MarketSet In at z; omega
   unfold RegisterModel.step
   simp only
   rw [ite_eq_right (by intro q; rcases q with q | q; exact head0 q; exact q rfl), some_, hrel]
   simp only
   rw [ite_eq_left ⟨ract, unmade, (show _ < RegisterModel.maxU32 from counter.2)⟩]
-  rcases c.path with ⟨held, epoch, -, cleared, last, seq, m⟩ | ⟨other, earlier, m⟩
+  rcases c.path with ⟨held, epoch, -, cleared, last, seq, m⟩ | ⟨other, earlier, -, m⟩
   · have fund : entry n.curveOf (readPubkey s (Acc s arr 4 + 136)) = some (mintOf s data, (s.readU16 (data + 33)).toNat) := by
       unfold entry; rw [held, ite_eq_right g.signerKey, g.signer]
     have le : (s.readU16 (Acc s arr 4 + 98)).toNat = (s.readU16 (data + 33)).toNat := by rw [epoch]
@@ -405,7 +420,7 @@ theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr dat
     refine ⟨_, rfl, ?_, ?_⟩
     · have away : ∀ x, (Acc s arr 4).toNat + 88 ≤ x → x < (Acc s arr 4).toNat + 100 ∨ (Acc s arr 4).toNat + 200 ≤ x →
           x < (Acc s arr 4).toNat + 232 →
-          ¬ (HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4) x ∨ In (Acc s arr 4) 100 4 x) := by
+          ¬ (HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4) x ∨ In (Acc s arr 4) 100 4 x) := by
         intro x l q u z
         rcases z with (z | z | z) | z
         · exact clear x l (by omega) z
@@ -443,7 +458,7 @@ theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr dat
     refine ⟨_, rfl, ?_, ?_⟩
     · have away : ∀ x, (Acc s arr 4).toNat + 88 ≤ x → x < (Acc s arr 4).toNat + 100 ∨ (Acc s arr 4).toNat + 104 ≤ x →
           x < (Acc s arr 4).toNat + 240 →
-          ¬ (NewMarket (Acc s arr 1) (Acc s arr 5) x ∨ In (Acc s arr 4) 100 4 x) := by
+          ¬ (NewMarket s (Acc s arr 1) (Acc s arr 5) x ∨ In (Acc s arr 4) 100 4 x) := by
         intro x l q u z
         rcases z with z | z
         · exact clear x l (by omega) z
@@ -531,7 +546,13 @@ theorem th123_reserveCurve {n : Names} {σ : RegisterModel.State} {arr data prog
 theorem th13_commitGraduation {n : Names} {σ : RegisterModel.State} {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : commitGraduation arr data program s = .ok u t) (e : Given s arr data program 7 220) (deep : 8192 ≤ s.stackSp.toNat)
     (leaves : SystemLeaves s (Acc s arr 1) (Acc s arr 5)) (reach : RegisterModel.Reachable σ) (g : CommitAgrees n σ s arr data) :
-    ∃ σ', RegisterModel.Reachable σ' ∧ σ'.slot (mintOf s data) = slotOf n t (Acc s arr 4) ∧
+    ∃ σ', RegisterModel.step σ (.commitGraduation (mintOf s data, (s.readU16 (data + 33)).toNat) (mintOf s data)
+        (s.readU16 (data + 33)).toNat (s.readU64 (data + 36)).toNat
+        (bindingsAt s (data + 52) (data + 84) (data + 116) (data + 148) (data + 180) (data + 44)) s.slot.toNat) = some σ' ∧
+      RegisterModel.Reachable σ' ∧ σ'.slot (mintOf s data) = slotOf n t (Acc s arr 4) ∧
+      σ'.market (mintOf s data) (s.readU16 (data + 33)).toNat = some ⟨(mintOf s data, (s.readU16 (data + 33)).toNat),
+        (s.readU64 (data + 36)).toNat, bindingsAt s (data + 52) (data + 84) (data + 116) (data + 148) (data + 180) (data + 44),
+        s.slot.toNat, false⟩ ∧
       σ'.market (mintOf s data) (s.readU16 (data + 33)).toNat = marketOf n t (Acc s arr 5) ∧
       RegisterModel.Funding σ (mintOf s data) (s.readU16 (data + 33)).toNat ∧
       ¬ RegisterModel.Funding σ' (mintOf s data) (s.readU16 (data + 33)).toNat ∧
@@ -543,7 +564,7 @@ theorem th13_commitGraduation {n : Names} {σ : RegisterModel.State} {arr data p
   obtain ⟨σ', step, slot, market⟩ := commitGraduation_refines h e deep leaves reach g
   have reach' := RegisterModel.Reachable.next _ reach step
   have one := RegisterModel.th3_one_record reach step
-  refine ⟨σ', reach', slot, market, one.1, one.2.1, one.2.2.2, fun m' e' other f => ?_, fun e' => ?_⟩
+  refine ⟨σ', step, reach', slot, one.2.2.1, market, one.1, one.2.1, one.2.2.2, fun m' e' other f => ?_, fun e' => ?_⟩
   · exact Classical.byContradiction fun c => by
       obtain ⟨_, _, _, k⟩ := RegisterModel.th3_consumed_only_by_graduation step f c
       injection k with _ k1 k2

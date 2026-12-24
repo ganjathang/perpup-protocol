@@ -2,10 +2,10 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  The hypotheses of RegisterRefines.lean can be met together: the input layout, the runtime rule about the system program,
-  a reachable model state and its agreement with the accounts, for a first reservation and for the graduation of the curve
-  that holds a slot. That the two handlers succeed is executed by the simulator cases in `harness/tests/register`, not
-  here.
+  Two states, one for a first reservation and one for the graduation of the curve that holds a slot. The theorems below
+  prove that each meets the hypotheses of RegisterRefines.lean together with a reachable model state. The `#guard` lines
+  run the compiled Lean of the handlers on the same states, with the built-in system program, and both succeed: they are
+  tests by evaluation, not proofs.
 -/
 import PerpUpG0003.RegisterRefines
 
@@ -25,20 +25,56 @@ def put (s : SvmState) : List (UInt64 × UInt64) → SvmState
   | [] => s
   | (p, v) :: r => put (s.writeU64 p v) r
 
-/-- The account list, the config with head version 1, the key of the signing curve and of account 5. -/
+abbrev Words := UInt64 × UInt64 × UInt64 × UInt64
+
+def key (p : UInt64) (k : Words) : List (UInt64 × UInt64) := [(p, k.1), (p + 8, k.2.1), (p + 16, k.2.2.1), (p + 24, k.2.2.2)]
+
+def programKey : Words := (0x1111, 0x2222, 0x3333, 0x4444)
+def mintKey : Words := (0x9999, 1, 2, 3)
+
+/- The addresses the programs derive for this program id and this mint at epoch 0. A wrong one makes a `#guard` fail. -/
+def configKey : Words := (2698228593438987718, 1995266327714318353, 2997827443089923144, 18304611012882060674)
+def curveKey : Words := (1597567017221323851, 5474529376616360607, 13520169001041192975, 14241197262972061396)
+def slotKey : Words := (2505646504966813396, 7720578661972919592, 54447866699759217, 8910712339255806628)
+def marketKey : Words := (1954822781723397054, 13142747415484549302, 4623733470769168578, 12347471852461985085)
+def releaseKey : Words := (9636273382013865565, 6930370687824140623, 9693475076106012819, 8611181837494060293)
+
+/- The first word of a serialized account: the signer flag is byte 1, the writable flag byte 2. -/
+def signer : UInt64 := 0x000100
+def writable : UInt64 := 0x010000
+
+/-- The account list, the program id, the mint in the data, the signing curve, the payer and the config with head
+    version 1. -/
 def common : List (UInt64 × UInt64) :=
-  [(arr, base 0), (arr + 8, base 1), (arr + 16, base 2), (arr + 24, base 3), (arr + 32, base 4), (arr + 40, base 5), (arr + 48, base 6),
-   (base 0 + 8, 1), (base 2 + 176, 1), (base 2 + 208, 1), (base 5 + 8, 2)]
+  [(arr, base 0), (arr + 8, base 1), (arr + 16, base 2), (arr + 24, base 3), (arr + 32, base 4), (arr + 40, base 5),
+    (arr + 48, base 6), (base 0, signer), (base 1, signer ||| writable), (base 1 + 72, 1000000000)] ++
+  key prog programKey ++ key (data + 1) mintKey ++ key (base 0 + 8) curveKey ++ key (base 2 + 8) configKey ++
+  key (base 2 + 40) programKey ++
+  [(base 2 + 80, configSize), (base 2 + 88, configMagic), (base 2 + 96, 255), (base 2 + 176, 1), (base 2 + 208, 1)]
 
-/-- The state of a first reservation: the accounts 3 and 5 do not exist. -/
+/-- Nothing in memory, the program running under the id the accounts name, and the built-in system program. -/
+def empty : SvmState :=
+  let z : SvmState := { mem := fun _ => 0, stackSp := 0x200001000 }
+  { z with callerProgramId := (put z (key prog programKey)).readBytes prog 32 }
+
+/-- The state of a first reservation: the accounts 3 and 5 do not exist, account 4 is the system program. The data asks
+    for curve bump 255 and funds the slot. -/
 def reserving : SvmState :=
-  put { mem := fun _ => 0, stackSp := 0x200001000, cpiHandler := fun m _ => (0, m) } common
+  put empty (common ++ [(base 3, writable)] ++ key (base 3 + 8) slotKey ++ [(data + 33, 0xff0000), (data + 36, 2000000)])
 
-/-- The state of a graduation: release 1 is activated, and the slot of the mint names the signing curve. -/
+/-- The state of a graduation: release 1 is activated, the slot of the mint names the signing curve, account 5 does not
+    exist and account 6 is the system program. -/
 def graduating : SvmState :=
-  put reserving [(base 3 + 96, 1), (base 3 + 112, 0x200), (base 4 + 88, slotMagic), (base 4 + 136, 1), (data + 36, 1)]
+  put empty (common ++ key (base 3 + 8) releaseKey ++ key (base 3 + 40) programKey ++
+    [(base 3 + 80, releaseSize), (base 3 + 88, releaseMagic), (base 3 + 96, 1), (base 3 + 112, 0x2ff),
+      (base 4, writable)] ++ key (base 4 + 8) slotKey ++ key (base 4 + 40) programKey ++
+    [(base 4 + 80, slotSize), (base 4 + 88, slotMagic), (base 4 + 96, 0xfeff), (base 5, writable)] ++
+    key (base 4 + 104) mintKey ++ key (base 4 + 136) curveKey ++ key (base 5 + 8) marketKey ++
+    [(data + 33, 0xff0000), (data + 36, 1), (data + 212, 3000000)])
 
-def names : Names := { curveOf := fun _ => (0, 0), marketEpoch := fun _ => 0 }
+def theMint : RegisterModel.Mint := keyNat ⟨0x9999, 1, 2, 3⟩
+
+def names : Names := { curveOf := fun _ => (theMint, 0), marketEpoch := fun _ => 0 }
 
 def released : List RegisterModel.Instr := [.proposeRelease 9 0, .wait 60, .activateRelease 9 1]
 
@@ -84,11 +120,16 @@ theorem entry (s : SvmState) (sp : s.stackSp.toNat = 0x200001000) (list : ∀ i 
     · have ne : i.toNat ≠ j.toNat := fun c => h (UInt64.toNat_inj.mp c)
       exact Or.inr (by simp only [extent]; omega)
 
+theorem put_handler (s : SvmState) (l : List (UInt64 × UInt64)) : (put s l).cpiHandler = s.cpiHandler := by
+  induction l generalizing s with
+  | nil => rfl
+  | cons w r ih => exact ih _
+
 theorem reserving_list (i : UInt64) (l : i.toNat < 7) : reserving.readU64 (arr + 8 * i) = base i := by
-  rcases index_cases l (Nat.le_refl _) with h | h | h | h | h | h | h <;> subst h <;> decide
+  rcases index_cases l (Nat.le_refl _) with h | h | h | h | h | h | h <;> subst h <;> decide +kernel
 
 theorem graduating_list (i : UInt64) (l : i.toNat < 7) : graduating.readU64 (arr + 8 * i) = base i := by
-  rcases index_cases l (Nat.le_refl _) with h | h | h | h | h | h | h <;> subst h <;> decide
+  rcases index_cases l (Nat.le_refl _) with h | h | h | h | h | h | h <;> subst h <;> decide +kernel
 
 /-- Writes that stay outside `[first, last)` leave a byte of it as it was. -/
 theorem put_blank {s : SvmState} {l : List (UInt64 × UInt64)} {x : UInt64} {first last : Nat} (z : s.mem x = 0)
@@ -108,12 +149,12 @@ theorem put_blank {s : SvmState} {l : List (UInt64 × UInt64)} {x : UInt64} {fir
 theorem reserving_blank3 : Blank reserving (base 3) 160 := by
   intro x a b
   have n : (base 3).toNat = 0x400009000 := rfl
-  exact put_blank (first := 0x400009058) (last := 0x4000090f8) rfl (by omega) (by omega) (by decide)
+  exact put_blank (first := 0x400009058) (last := 0x4000090f8) rfl (by omega) (by omega) (by decide +kernel)
 
-theorem reserving_blank5 : Blank reserving (base 5) 320 := by
+theorem graduating_blank5 : Blank graduating (base 5) 320 := by
   intro x a b
   have n : (base 5).toNat = 0x40000f000 := rfl
-  exact put_blank (first := 0x40000f058) (last := 0x40000f198) rfl (by omega) (by omega) (by decide)
+  exact put_blank (first := 0x40000f058) (last := 0x40000f198) rfl (by omega) (by omega) (by decide +kernel)
 
 theorem acc_reserving (i : UInt64) (l : i.toNat < 7) : Acc reserving arr i = base i := reserving_list i l
 theorem acc_graduating (i : UInt64) (l : i.toNat < 7) : Acc graduating arr i = base i := graduating_list i l
@@ -123,25 +164,25 @@ theorem reservation_hypotheses :
     Given reserving arr data prog 6 44 ∧ 8192 ≤ reserving.stackSp.toNat ∧ Acc reserving arr 0 ≠ Acc reserving arr 3 ∧
       SystemLeaves reserving (Acc reserving arr 1) (Acc reserving arr 3) ∧ Absent reserving (Acc reserving arr 3) ∧
       ∃ σ, RegisterModel.Reachable σ ∧ ReserveAgrees names σ reserving arr data prog := by
-  have a0 := acc_reserving 0 (by decide); have a1 := acc_reserving 1 (by decide); have a2 := acc_reserving 2 (by decide)
-  have a3 := acc_reserving 3 (by decide); have a5 := acc_reserving 5 (by decide)
-  refine ⟨entry _ rfl reserving_list 6 44 (by decide) (by decide), by decide, by rw [a0, a3]; decide,
-    systemLeaves_of_idle (fun _ _ => rfl) _ _, by rw [a3]; unfold Absent; decide, ?_⟩
+  have a0 := acc_reserving 0 (by decide +kernel); have a1 := acc_reserving 1 (by decide +kernel); have a2 := acc_reserving 2 (by decide +kernel)
+  have a3 := acc_reserving 3 (by decide +kernel); have a5 := acc_reserving 5 (by decide +kernel)
+  refine ⟨entry reserving (by decide +kernel) reserving_list 6 44 (by decide +kernel) (by decide +kernel), by decide +kernel, by rw [a0, a3]; decide +kernel,
+    systemLeaves_builtin (s := reserving) (put_handler _ _) _ _, by rw [a3]; unfold Absent; decide +kernel, ?_⟩
   obtain ⟨σ, run, head, free⟩ : ∃ σ, RegisterModel.run (RegisterModel.start 0 9 60) released = some σ ∧ σ.head = 1 ∧
-      σ.slot 0 = none := ⟨_, rfl, by decide, rfl⟩
+      σ.slot theMint = none := ⟨_, rfl, by decide +kernel, rfl⟩
   refine ⟨σ, RegisterModel.run_reachable (.start 0 9 60) released run, ?_⟩
   have facts : σ.head = 1 ∧ σ.slot (mintOf reserving data) = none := by
-    have m : mintOf reserving data = 0 := by decide
+    have m : mintOf reserving data = theMint := by decide +kernel
     rw [m]; exact ⟨head, free⟩
   have absent : ¬ IsRecord reserving (base 5) prog marketSize marketMagic := fun r => by
-    have m : reserving.readU64 (base 5 + 88) ≠ marketMagic := by decide
+    have m : reserving.readU64 (base 5 + 88) ≠ marketMagic := by decide +kernel
     exact m r.2.2
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [a2, facts.1]; decide
-  · rw [a2]; decide
-  · rw [a3, facts.2]; unfold slotOf; exact (ite_eq_right (by decide)).symm
-  · rw [a0]; decide
-  · rw [a0]; decide
+  · rw [a2, facts.1]; decide +kernel
+  · rw [a2]; decide +kernel
+  · rw [a3, facts.2]; unfold slotOf; exact (ite_eq_right (by decide +kernel)).symm
+  · rw [a0]; decide +kernel
+  · rw [a0]; decide +kernel
   · intro _; rw [a3]; exact reserving_blank3
   · rw [a5]; exact fun r => (absent r).elim
   · rw [a5]; exact fun r => (absent r).elim
@@ -151,46 +192,59 @@ theorem graduation_hypotheses :
     Given graduating arr data prog 7 220 ∧ 8192 ≤ graduating.stackSp.toNat ∧
       SystemLeaves graduating (Acc graduating arr 1) (Acc graduating arr 5) ∧
       ∃ σ, RegisterModel.Reachable σ ∧ CommitAgrees names σ graduating arr data := by
-  have a0 := acc_graduating 0 (by decide); have a2 := acc_graduating 2 (by decide); have a3 := acc_graduating 3 (by decide)
-  have a4 := acc_graduating 4 (by decide); have a5 := acc_graduating 5 (by decide)
-  refine ⟨entry _ rfl graduating_list 7 220 (by decide) (by decide), by decide, systemLeaves_of_idle (fun _ _ => rfl) _ _, ?_⟩
+  have a0 := acc_graduating 0 (by decide +kernel); have a2 := acc_graduating 2 (by decide +kernel); have a3 := acc_graduating 3 (by decide +kernel)
+  have a4 := acc_graduating 4 (by decide +kernel); have a5 := acc_graduating 5 (by decide +kernel)
+  refine ⟨entry graduating (by decide +kernel) graduating_list 7 220 (by decide +kernel) (by decide +kernel), by decide +kernel, systemLeaves_builtin (s := graduating) (put_handler _ _) _ _, ?_⟩
   obtain ⟨σ, run, head, holder, unmade, active⟩ : ∃ σ,
-      RegisterModel.run (RegisterModel.start 0 9 60) (released ++ [.reserveCurve (0, 0) 0 0 0]) = some σ ∧ σ.head = 1 ∧
-        σ.slot 0 = some ⟨0, some (0, 0), none, none, 0, 0⟩ ∧ σ.market 0 0 = none ∧
-        (σ.release 1).map (·.status) = some .activated := ⟨_, rfl, by decide, rfl, rfl, rfl⟩
+      RegisterModel.run (RegisterModel.start 0 9 60) (released ++ [.reserveCurve (theMint, 0) theMint 0 0]) = some σ ∧
+        σ.head = 1 ∧ σ.slot theMint = some ⟨0, some (theMint, 0), none, none, 0, 0⟩ ∧ σ.market theMint 0 = none ∧
+        (σ.release 1).map (·.status) = some .activated := ⟨_, rfl, by decide +kernel, rfl, rfl, rfl⟩
   refine ⟨σ, RegisterModel.run_reachable (.start 0 9 60) _ run, ?_⟩
-  have facts : σ.head = 1 ∧ σ.slot 0 = some ⟨0, some (0, 0), none, none, 0, 0⟩ ∧ σ.market 0 0 = none ∧
+  have facts : σ.head = 1 ∧ σ.slot theMint = some ⟨0, some (theMint, 0), none, none, 0, 0⟩ ∧ σ.market theMint 0 = none ∧
       (σ.release 1).map (·.status) = some .activated := ⟨head, holder, unmade, active⟩
-  have m : mintOf graduating data = 0 := by decide
-  have e : (graduating.readU16 (data + 33)).toNat = 0 := by decide
+  have m : mintOf graduating data = theMint := by decide +kernel
+  have e : (graduating.readU16 (data + 33)).toNat = 0 := by decide +kernel
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [a2, facts.1]; decide
-  · rw [a2]; decide
-  · have holds : slotOf names graduating (base 4) = some ⟨0, some (0, 0), none, none, 0, 0⟩ := by
-      have magic : graduating.readU64 (base 4 + 88) = slotMagic := by decide
-      have last : (graduating.readU16 (base 4 + 98)).toNat = 0 := by decide
-      have held : readPubkey graduating (base 4 + 136) ≠ Pubkey.zero := by decide
-      have recorded : readPubkey graduating (base 4 + 168) = Pubkey.zero := by decide
-      have suggested : readPubkey graduating (base 4 + 200) = Pubkey.zero := by decide
-      have sequence : (graduating.readU64 (base 4 + 232)).toNat = 0 := by decide
-      have count : (graduating.readU32 (base 4 + 100)).toNat = 0 := by decide
+  · rw [a2, facts.1]; decide +kernel
+  · rw [a2]; decide +kernel
+  · have holds : slotOf names graduating (base 4) = some ⟨0, some (theMint, 0), none, none, 0, 0⟩ := by
+      have magic : graduating.readU64 (base 4 + 88) = slotMagic := by decide +kernel
+      have last : (graduating.readU16 (base 4 + 98)).toNat = 0 := by decide +kernel
+      have held : readPubkey graduating (base 4 + 136) ≠ Pubkey.zero := by decide +kernel
+      have recorded : readPubkey graduating (base 4 + 168) = Pubkey.zero := by decide +kernel
+      have suggested : readPubkey graduating (base 4 + 200) = Pubkey.zero := by decide +kernel
+      have sequence : (graduating.readU64 (base 4 + 232)).toNat = 0 := by decide +kernel
+      have count : (graduating.readU32 (base 4 + 100)).toNat = 0 := by decide +kernel
       unfold slotOf RegisterRefines.entry
       rw [ite_eq_left magic, last, ite_eq_right held, ite_eq_left recorded, ite_eq_left suggested, sequence, count]
       rfl
     rw [m, a4, facts.2.1, holds]
   · intro _
-    have q : (graduating.readU64 (Acc graduating arr 3 + 96)).toNat = 1 := by rw [a3]; decide
+    have q : (graduating.readU64 (Acc graduating arr 3 + 96)).toNat = 1 := by rw [a3]; decide +kernel
     rw [q]
     exact Option.map_eq_some_iff.mp facts.2.2.2
-  · rw [m, e, a5, facts.2.2.1]; unfold marketOf; exact (ite_eq_right (by decide)).symm
+  · rw [m, e, a5, facts.2.2.1]; unfold marketOf; exact (ite_eq_right (by decide +kernel)).symm
   · rw [a0, m, e]; rfl
-  · rw [a0]; decide
+  · rw [a0]; decide +kernel
   · rw [e]; rfl
-  · rw [a5]; decide
-  · intro _ x a b
-    rw [a5] at a b
-    have n : (base 5).toNat = 0x40000f000 := rfl
-    exact put_blank (s := reserving) (first := 0x40000f058) (last := 0x40000f198) (reserving_blank5 x a b) (by omega) (by omega)
-      (by decide)
+  · rw [a5]; decide +kernel
+  · intro _; rw [a5]; exact graduating_blank5
+
+/-! ### The handlers succeed on these states -/
+
+def after (r : SvmStep Unit) (check : SvmState → Bool) : Bool :=
+  match r with
+  | .ok _ t => check t
+  | .err _ _ => false
+
+/- The reservation creates the slot: the payer pays, the slot gets its magic and the signing curve. -/
+#guard after (reserveCurve arr data prog reserving) fun t =>
+  t.readU64 (base 3 + 88) == slotMagic && decide (readPubkey t (base 3 + 136) = readPubkey reserving (base 0 + 8)) &&
+    t.readU64 (base 3 + 72) == 2000000 && t.readU64 (base 3 + 80) == slotSize && t.readU64 (base 1 + 72) == 998000000
+
+/- The graduation creates the market record and frees the slot. -/
+#guard after (commitGraduation arr data prog graduating) fun t =>
+  t.readU64 (base 5 + 88) == marketMagic && decide (readPubkey t (base 4 + 136) = Pubkey.zero) &&
+    t.readU32 (base 4 + 100) == 1 && t.readU64 (base 5 + 72) == 3000000 && t.readU64 (base 5 + 80) == marketSize
 
 end PerpUpG0003.RegisterChecks

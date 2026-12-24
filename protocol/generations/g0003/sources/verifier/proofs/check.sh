@@ -8,10 +8,11 @@
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 library="$(cd -- "${1:?built lean-svm checkout required}" && pwd)/.lake/build/lib/lean"
+python3 "$here/../../tools/check_proofs.py" --dependency "$1"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/PerpUpG0003/Verifier"
-export LEAN_PATH="$library:$work"
+export LEAN_PATH="$library:$work" PROOF_LEDGER="$work/checked"
 cp "$here"/../PerpUpG0003/Verifier/*.lean "$work/PerpUpG0003/Verifier/"
 node "$here/../generate.mjs" draft "$work/PerpUpG0003/Verifier"
 cp "$here/../../tools/proofs"/{Steps,Payment,Timeless}.lean "$work/PerpUpG0003/"
@@ -21,3 +22,4 @@ for module in Policy Verifier/{Layout,Ids,Support,Release,Evidence,Market,Compon
 done
 python3 "$here/../../tools/check_proofs.py" "$here/../../tools/proofs/Timeless.lean"
 python3 "$here/../../tools/check_proofs.py" "$here/VerifierFreshness.lean"
+python3 "$here/../../tools/check_proofs.py" --inventory "$here"

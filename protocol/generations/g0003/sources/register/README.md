@@ -60,24 +60,29 @@ of Verifier and Wrapper, and the limits of 64-bit time.
 
 ## Theorems about `reserveCurve` and `commitGraduation`
 
-These speak about the functions in `PerpUpG0003/Register/Market.lean` that the program is compiled from, for every state of the
-memory from which a run succeeds. A failed run is covered by none of them.
+These theorems concern the program's `Market.lean` handlers instantiated with draft identities, for successful runs satisfying
+the assumptions below. Failed runs, release-specific instantiations and compiled binaries are outside their scope. A bump is
+canonical if it is the one the address search of the Lean runtime semantics (`tryFindPda`) returns for the seeds.
 
 | Theorem | File in `proofs/` | What a successful run does |
 | --- | --- | --- |
-| `reserveCurve_writes` | `RegisterHandlers.lean` | Lists what was checked. The slot gets the signing curve, the epoch of the data and the bump of the market record; a new slot also gets magic, bump and mint, and the headers of the new account and its payer are those of its creation. From the handler's stack pointer up, nothing else changes |
-| `commitGraduation_writes` | `RegisterCommit.lean` | Lists what was checked. The market account did not exist and holds the record of the data afterwards; the slot counts one more. If the signing curve held the slot, the slot is free and names that market; if the curve was overtaken, only the counter of the slot changes. From the handler's stack pointer up, only the market account, its payer's header and those fields change |
+| `reserveCurve_writes` | `RegisterHandlers.lean` | Lists what was checked. The slot receives the signing curve's key, the supplied epoch and the canonical bump of the market record. A new slot also receives its magic, its mint and its own canonical bump. A creation may change the headers of the new account and its payer, without guarantees about the values, and may zero data of the new account. All other memory at or above the initial stack pointer is unchanged |
+| `commitGraduation_writes` | `RegisterCommit.lean` | Lists what was checked. Account 5 initially has zero data length and System ownership. It receives the fields specified by `Written`; a resolved flag that was zero stays zero. The slot counter increases by one. A holder graduation clears funding, records the market and release sequence, and copies the stored bump to the record. An overtaken graduation gives the record the canonical bump and preserves the remaining slot data. The values of the creation headers are unspecified |
 | `reserveCurve_refines`, `commitGraduation_refines` | `RegisterRefines.lean` | The run is a step of the model: `slotOf` and `marketOf` read the model's slot and market record out of the accounts, and the accounts afterwards hold what the step produces |
 | `th123_reserveCurve`, `th13_commitGraduation` | `RegisterRefines.lean` | TH-1, TH-2 and TH-3 for those runs: the signing curve funds and the slot names it, epochs below it are used up and none is reopened, a graduation consumes that one reservation and creates that one record, and no other curve stops funding |
 | `th2_reserveCurve_next_epoch` | `RegisterRefines.lean` | From the accounts alone, without the model: the epoch is 0 for a new slot and otherwise one more than before, at most 65,535 |
 
 ### What is assumed
 
-- **The system program.** `SystemLeaves`: a call to it writes only the owner, lamports and data length of the new account, the
-  lamports of the payer and the lengths in the call's account list. It writes no account data.
+- **The system program.** `SystemLeaves` speaks of the calls these handlers make: Transfer, Allocate and Assign, with the
+  accounts laid out as `SystemCall` says. Such a call changes only the owner, lamports and data length of the new account, the
+  lamports of the payer and the lengths in the call's account list, and may zero data of the new account.
+  `systemLeaves_builtin` proves this for the built-in system program of the Lean runtime semantics (`defaultCpiHandler`). That
+  the system program of a cluster behaves the same is assumed.
 - **The input.** `Given`: at least 6 (`reserveCurve`) or 7 accounts in the account region, each two the same or apart, the
   instruction data and the program id outside them, the account list below them. The entry point is not proved to call the
-  handlers this way. 8 KiB of stack are free. In `reserveCurve` the signing curve and the slot are two accounts.
+  handlers this way. The numerical stack pointer is at least 8,192, preventing underflow in the stack calculations used by
+  these proofs. In `reserveCurve` the signing curve and the slot are two accounts.
 - **The model state.** `ReserveAgrees` and `CommitAgrees`: there is a reachable state of the model that says of the head, the
   slot, the release and the market records involved what the accounts say. No theorem shows that the other instructions keep
   program and model in step, so TH-1 to TH-3 hold for a run only under this.
@@ -86,13 +91,15 @@ memory from which a run succeeds. A failed run is covered by none of them.
 - **Config and new accounts.** A config with a head key has a head version above 0, and the data of an account that does not
   exist reads as zero.
 
-Not proved: that any run succeeds, the arguments of the account creation (lamports, size, owner, seeds), and anything about
-the accounts of other mints and epochs beyond their not being written.
+No theorem establishes successful execution, the correctness of account-creation arguments or resulting headers, or the
+identity and separation of unrelated logical accounts. Memory preservation holds outside the specified write ranges at or
+above the initial stack pointer.
 
-`proofs/RegisterChecks.lean` shows that the assumptions about input, system program and model state can be met together, for a
-first reservation and for the graduation of the curve that holds a slot. That the handlers succeed is not shown there; the
-simulator cases in `../../harness/tests/register` (`reservation.rs`, `graduation.rs`, `overtaken.rs`, `funding.rs`) execute
-successful runs of the built program.
+`proofs/RegisterChecks.lean` proves that the assumptions about input, system program and model state can be met together, for
+a first reservation and for the graduation of the curve that holds a slot. Its `#guard` lines run the two handlers on those
+states, with draft identities and the built-in system program, and both succeed: tests by evaluation, not proofs. The simulator
+cases in `../../harness/tests/register` (`reservation.rs`, `graduation.rs`, `overtaken.rs`, `funding.rs`) execute successful
+runs of the built program.
 
 ## Traps
 

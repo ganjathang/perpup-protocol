@@ -11,6 +11,7 @@ pl="$(cd -- "${1:?built percolator-lean checkout required}" && pwd)"
 svm="$(cd -- "${2:?built lean-svm checkout required}" && pwd)"
 [[ "$(git -C "$pl" rev-parse HEAD)" == 6655750bab025f10365ccdbc0953364709e09d12 ]] || { echo "percolator-lean is not at the pin" >&2; exit 1; }
 [[ "$(git -C "$svm" rev-parse HEAD)" == 82b05a6123e7655fecdeae77a544747364f3cfad ]] || { echo "lean-svm is not at the pin" >&2; exit 1; }
+python3 "$here/../../../tools/check_proofs.py" --dependency "$svm"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/PerpUpG0003"
@@ -24,8 +25,13 @@ python3 -B - "$here/../../../tools" <<'PY'
 import re, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-from check_proofs import FORBIDDEN, REPORT, check_reports, theorem_names
+from check_proofs import FORBIDDEN, REPORT, check_inventory, check_reports, theorem_names
 
+here = Path(sys.argv[1]).parent / "policy/proofs/trader"
+try:
+    check_inventory(here, [here / "TraderFacts.lean"])
+except ValueError as error:
+    sys.exit(f"error: {error}")
 source = Path("PerpUpG0003/TraderFacts.lean").read_text()
 if found := FORBIDDEN.search(source):
     sys.exit(f"error: forbidden construct: {found.group(0).strip()}")

@@ -9,11 +9,12 @@
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 library="$(cd -- "${1:?built lean-svm checkout required}" && pwd)/.lake/build/lib/lean"
+python3 "$here/../../tools/check_proofs.py" --dependency "$1"
 modules=(Layout Ids Support Governance Release Market)
 work="$(mktemp -d)"
-trap 'rm -f "$work"/PerpUpG0003/{,Register/}*.{lean,olean}; rmdir "$work/PerpUpG0003/Register" "$work/PerpUpG0003" "$work"' EXIT
+trap 'rm -f "$work"/checked "$work"/PerpUpG0003/{,Register/}*.{lean,olean}; rmdir "$work/PerpUpG0003/Register" "$work/PerpUpG0003" "$work"' EXIT
 mkdir -p "$work/PerpUpG0003/Register"
-export LEAN_PATH="$library:$work"
+export LEAN_PATH="$library:$work" PROOF_LEDGER="$work/checked"
 cp "$here"/../PerpUpG0003/Register/*.lean "$work/PerpUpG0003/Register/"
 node "$here/../generate.mjs" draft "$work/PerpUpG0003/Register"
 cd "$work"
@@ -28,3 +29,4 @@ check() {
 }
 for name in Steps Payment; do check "$here/../../tools/proofs/$name.lean"; done
 for name in Model Steps Handlers Commit Refines Checks; do check "$here/Register$name.lean"; done
+python3 "$here/../../tools/check_proofs.py" --inventory "$here"

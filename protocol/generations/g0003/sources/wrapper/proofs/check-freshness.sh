@@ -8,6 +8,7 @@
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 library="$(cd -- "${1:?built lean-svm checkout required}" && pwd)/.lake/build/lib/lean"
+python3 "$here/../../tools/check_proofs.py" --dependency "$1"
 modules=(Policy Feed/Math Wrapper/{Layout,Ids,Support,Create,Calls,LpLayout,LpMath,LpRules,LpSupport,LpRecords,LpCalls,LpMarket,LpFees,LpCollect,LpExecute,LpSettle,LpRequest,LpTable})
 proofs=(Steps Payment Orders Timeless LpModel LpHandlers LpLots LpReturn LpPool LpFees LpExits LpRunning)
 work="$(mktemp -d)"

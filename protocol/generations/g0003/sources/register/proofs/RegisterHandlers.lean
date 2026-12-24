@@ -76,7 +76,7 @@ theorem key_wrote {a n : Nat} {s t : SvmState} (w : Wrote a n s t) {p : UInt64} 
 theorem allocate_moved {system payer target size seeds : UInt64} {s t : SvmState} {u : Unit} {top : Nat}
     (h : allocateSigned system target size seeds s = .ok u t) (p : Parties s payer target system)
     (leaves : SystemLeaves s payer target) (room : 128 ≤ s.stackSp.toNat) (sp : s.stackSp.toNat ≤ top) (hi : top ≤ ACC_MEM_LO.toNat) :
-    Moved top 128 (Header payer.toNat target.toNat) s t := by
+    Moved top 128 (Created s payer target) s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold allocateSigned at h
   obtain ⟨b, s0, al, h⟩ := bind_ok.mp h
@@ -109,32 +109,52 @@ theorem allocate_moved {system payer target size seeds : UInt64} {s t : SvmState
   obtain ⟨rc, s6, call, h⟩ := bind_ok.mp h
   obtain ⟨z, rfl⟩ := require_ok.mp h
   have all := ((((m0.trans m1).trans m2).trans m3).trans m4).trans m5
-  have p5 : Parties s5 payer target system := p.after (all.quiet (A := Header payer.toNat target.toNat)) (by omega)
-  have b64 : (b + 56 + 8).toNat = b.toNat + 64 := by rw [plus (by rw [b56]; simp; omega), b56]; rfl
-  have l1 : s5.readU64 (b + 56 + 8) = target + 72 := by
-    refine (w5.r64 (by omega) (by omega)).trans ?_
-    have w4 : Wrote (b.toNat + 112) 12 s2 s4 := by
-      have a3 : Wrote (b.toNat + 112) 12 s2 s3 := by
-        rw [store32_ok.mp d3]; exact (wrote32 s2 (by rw [b112]; omega)).wide (by omega) (by omega)
+  have p5 : Parties s5 payer target system := p.after (all.quiet (A := Created s payer target)) (by omega)
+  have f := info_full d2 (by omega)
+  have w4 : Wrote (b.toNat + 112) 12 s2 s4 := by
+    have a3 : Wrote (b.toNat + 112) 12 s2 s3 := by
+      rw [store32_ok.mp d3]; exact (wrote32 s2 (by rw [b112]; omega)).wide (by omega) (by omega)
+    have d4' : s4 = s3.writeU64 (b + 116) size := by
+      have := store64_ok.mp d4
+      rw [this]
+    have a4 : Wrote (b.toNat + 112) 12 s3 s4 := by
+      rw [d4']; exact (wrote64 s3 (by omega)).wide (by omega) (by omega)
+    exact a3.also a4
+  have keep {p : UInt64} (l : b.toNat + 40 ≤ p.toNat) (h : p.toNat + 8 ≤ b.toNat + 112) : s5.readU64 p = s2.readU64 p :=
+    (w5.r64 (by omega) (by omega)).trans (w4.r64 (by omega) (by omega))
+  have at56 (o : UInt64) (l : o.toNat ≤ 40) : (b + 56 + o).toNat = b.toNat + 56 + o.toNat := by rw [plus (by omega), b56]
+  have n8 : (8 : UInt64).toNat = 8 := rfl
+  have n24 : (24 : UInt64).toNat = 24 := rfl
+  have n32 : (32 : UInt64).toNat = 32 := rfl
+  have op : s5.readU32 (b + 112) = 8 := by
+    have first : s3.readU32 (b + 112) = 8 := by rw [store32_ok.mp d3, LeanSVM.Verify.readU32_writeU32_same]
+    have later : ∀ x : UInt64, b.toNat + 112 ≤ x.toNat → x.toNat < b.toNat + 116 → s5.mem x = s3.mem x := by
+      intro x l u
       have d4' : s4 = s3.writeU64 (b + 116) size := by
         have := store64_ok.mp d4
         rw [this]
-      have a4 : Wrote (b.toNat + 112) 12 s3 s4 := by
-        rw [d4']; exact (wrote64 s3 (by omega)).wide (by omega) (by omega)
-      exact a3.also a4
-    exact (w4.r64 (by omega) (by omega)).trans i2
-  have sent : Moved s.stackSp.toNat 0 (Header payer.toNat target.toNat) s5 t := by
-    refine sys_moved call z ?_ (leaves.of all.handler) (fun info m => ?_)
-    · rw [hd.1]; exact p5.key
-    · obtain ⟨a, c⟩ := info_at info m
-      exact ⟨Or.inr (c.trans l1), by rw [a, b56]; omega⟩
-  exact ((all.quiet).trans sent).weaken sp (by omega) (fun _ _ h => h)
+      have q4 : s4.mem x = s3.mem x := by rw [d4']; exact (wrote64 s3 (by omega)).mem x (by omega)
+      exact (w5.mem x (by omega)).trans q4
+    exact (read32_same (by omega) (fun x l u => later x (by omega) (by omega))).trans first
+  have named : s5.readU64 (b + 40) = target + 8 := by
+    refine (keep (by omega) (by omega)).trans ((w2.r64 (by omega) (by omega)).trans ?_)
+    exact (entry_ok d1 (by omega)).1.1
+  have sent : Moved s.stackSp.toNat 0 (Created s5 payer target) s5 t := by
+    refine sys_moved call z (single_call (by omega) (by rw [hd.1]; exact p5.key) hd.2.1 hd.2.2.1 hd.2.2.2.1 (Or.inl op) named
+      ((keep (by omega) (by omega)).trans f.1)
+      ((keep (by rw [at56 8 (by decide)]; omega) (by rw [at56 8 (by decide)]; omega)).trans f.2.1)
+      ((keep (by rw [at56 24 (by decide)]; omega) (by rw [at56 24 (by decide)]; omega)).trans f.2.2.1)
+      ((keep (by rw [at56 32 (by decide)]; omega) (by rw [at56 32 (by decide)]; omega)).trans f.2.2.2))
+      (leaves.of all.handler) p.apayer p.atarget (fun info m => ?_)
+    obtain ⟨a, -⟩ := info_at info m
+    rw [a, b56]; omega
+  exact (all.after_quiet sent).weaken sp (by omega) (fun _ _ h => h)
 
 theorem assign_moved {system payer target owner seeds : UInt64} {s t : SvmState} {u : Unit} {top : Nat}
     (h : assignSigned system target owner seeds s = .ok u t) (p : Parties s payer target system)
     (leaves : SystemLeaves s payer target) (room : 152 ≤ s.stackSp.toNat) (own : s.stackSp.toNat ≤ owner.toNat ∧ owner.toNat < 2 ^ 63)
     (sp : s.stackSp.toNat ≤ top) (hi : top ≤ ACC_MEM_LO.toNat) :
-    Moved top 152 (Header payer.toNat target.toNat) s t := by
+    Moved top 152 (Created s payer target) s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold assignSigned at h
   obtain ⟨b, s0, al, h⟩ := bind_ok.mp h
@@ -167,21 +187,38 @@ theorem assign_moved {system payer target owner seeds : UInt64} {s t : SvmState}
   obtain ⟨rc, s6, call, h⟩ := bind_ok.mp h
   obtain ⟨z, rfl⟩ := require_ok.mp h
   have all := ((((m0.trans m1).trans m2).trans m3).trans m4).trans m5
-  have p5 : Parties s5 payer target system := p.after (all.quiet (A := Header payer.toNat target.toNat)) (by omega)
-  have b64 : (b + 56 + 8).toNat = b.toNat + 64 := by rw [plus (by rw [b56]; simp; omega), b56]; rfl
-  have l1 : s5.readU64 (b + 56 + 8) = target + 72 :=
-    (w5.r64 (by omega) (by omega)).trans ((w4.r64 (by omega) (by omega)).trans ((a3.r64 (by omega) (by omega)).trans i2))
-  have sent : Moved s.stackSp.toNat 0 (Header payer.toNat target.toNat) s5 t := by
-    refine sys_moved call z ?_ (leaves.of all.handler) (fun info m => ?_)
-    · rw [hd.1]; exact p5.key
-    · obtain ⟨a, c⟩ := info_at info m
-      exact ⟨Or.inr (c.trans l1), by rw [a, b56]; omega⟩
-  exact ((all.quiet).trans sent).weaken sp (by omega) (fun _ _ h => h)
+  have p5 : Parties s5 payer target system := p.after (all.quiet (A := Created s payer target)) (by omega)
+  have f := info_full d2 (by omega)
+  have keep {p : UInt64} (l : b.toNat + 40 ≤ p.toNat) (h : p.toNat + 8 ≤ b.toNat + 112) : s5.readU64 p = s2.readU64 p :=
+    (w5.r64 (by omega) (by omega)).trans ((w4.r64 (by omega) (by omega)).trans (a3.r64 (by omega) (by omega)))
+  have at56 (o : UInt64) (l : o.toNat ≤ 40) : (b + 56 + o).toNat = b.toNat + 56 + o.toNat := by rw [plus (by omega), b56]
+  have n8 : (8 : UInt64).toNat = 8 := rfl
+  have n24 : (24 : UInt64).toNat = 24 := rfl
+  have n32 : (32 : UInt64).toNat = 32 := rfl
+  have op : s5.readU32 (b + 112) = 1 := by
+    have first : s3.readU32 (b + 112) = 1 := by rw [store32_ok.mp d3, LeanSVM.Verify.readU32_writeU32_same]
+    have later : ∀ x : UInt64, b.toNat + 112 ≤ x.toNat → x.toNat < b.toNat + 116 → s5.mem x = s3.mem x := by
+      intro x l u
+      exact (w5.mem x (by omega)).trans (w4.mem x (by omega))
+    exact (read32_same (by omega) (fun x l u => later x (by omega) (by omega))).trans first
+  have named : s5.readU64 (b + 40) = target + 8 := by
+    refine (keep (by omega) (by omega)).trans ((w2.r64 (by omega) (by omega)).trans ?_)
+    exact (entry_ok d1 (by omega)).1.1
+  have sent : Moved s.stackSp.toNat 0 (Created s5 payer target) s5 t := by
+    refine sys_moved call z (single_call (by omega) (by rw [hd.1]; exact p5.key) hd.2.1 hd.2.2.1 hd.2.2.2.1 (Or.inr op) named
+      ((keep (by omega) (by omega)).trans f.1)
+      ((keep (by rw [at56 8 (by decide)]; omega) (by rw [at56 8 (by decide)]; omega)).trans f.2.1)
+      ((keep (by rw [at56 24 (by decide)]; omega) (by rw [at56 24 (by decide)]; omega)).trans f.2.2.1)
+      ((keep (by rw [at56 32 (by decide)]; omega) (by rw [at56 32 (by decide)]; omega)).trans f.2.2.2))
+      (leaves.of all.handler) p.apayer p.atarget (fun info m => ?_)
+    obtain ⟨a, -⟩ := info_at info m
+    rw [a, b56]; omega
+  exact (all.after_quiet sent).weaken sp (by omega) (fun _ _ h => h)
 
 theorem fund_moved {payer target system fund : UInt64} {s t : SvmState} {u : Unit} {top : Nat}
     (h : fundAddress payer target system fund s = .ok u t) (p : Parties s payer target system)
     (leaves : SystemLeaves s payer target) (room : 200 ≤ s.stackSp.toNat) (sp : s.stackSp.toNat ≤ top) (hi : top ≤ ACC_MEM_LO.toNat) :
-    Moved top 200 (Header payer.toNat target.toNat) s t := by
+    Moved top 200 (Created s payer target) s t := by
   unfold fundAddress at h
   obtain ⟨held, x, h1, h⟩ := bind_ok.mp h
   have x1 : x = s := by
@@ -203,7 +240,7 @@ theorem create_moved {list fund size payer target system program : UInt64} {s t 
     (w3 : s.readU64 (list + 24) = program) (leaves : SystemLeaves s payer target) (room : 600 ≤ s.stackSp.toNat)
     (low : s.stackSp.toNat ≤ list.toNat) (high : list.toNat + 40 ≤ ACC_MEM_LO.toNat)
     (own : s.stackSp.toNat ≤ program.toNat ∧ program.toNat < 2 ^ 63) (sp : s.stackSp.toNat ≤ top) (_below : top ≤ ACC_MEM_LO.toNat) :
-    Moved top 600 (Header payer.toNat target.toNat) s t := by
+    Moved top 600 (Created s payer target) s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold create at h
   obtain ⟨v1, s1, h1, h⟩ := bind_ok.mp h
@@ -229,17 +266,19 @@ theorem create_moved {list fund size payer target system program : UInt64} {s t 
   obtain ⟨v5, s5, h5, h⟩ := bind_ok.mp h
   obtain ⟨e5, x5⟩ := load64_ok.mp h5
   rw [x5] at h
-  have m2 := mf.trans mg
+  have m2 := mf.then_created mg
   have l24 : (list + 24).toNat = list.toNat + 24 := plus (by simp; omega)
   have kept : g.readU64 (list + 24) = program :=
     (m2.r64 (by omega) (by omega) (fun x a b n => by
       have t1 := p.atarget.1; have q1 := p.apayer.1
-      unfold Header at n; omega)).trans w3
+      rcases n with n | n
+      · unfold Header at n; omega
+      · have n1 := n.1; unfold Data at n1; omega)).trans w3
   rw [kept] at e5; rw [e5] at h
   have gl := m2.low; have gr := m2.room
   have ma := assign_moved (top := s.stackSp.toNat) h (p.after m2 (by omega)) (leaves.of m2.handler) (by omega)
     ⟨by omega, own.2⟩ gl (by omega)
-  exact (m2.trans ma).weaken sp (by omega) (fun _ _ h => h)
+  exact (m2.then_created ma).weaken sp (by omega) (fun _ _ h => h)
 
 /-! ### Records -/
 
@@ -520,17 +559,219 @@ theorem header_account {p t : UInt64} {x : Nat} (h : Header p.toNat t.toNat x) :
     (p.toNat ≤ x ∧ x < p.toNat + extent) ∨ (t.toNat ≤ x ∧ x < t.toNat + extent) := by
   unfold Header at h; simp only [extent]; omega
 
+theorem created_account {u : SvmState} {p t : UInt64} {x : Nat} (h : Created u p t x) :
+    (p.toNat ≤ x ∧ x < p.toNat + extent) ∨ (t.toNat ≤ x ∧ x < t.toNat + extent) := by
+  rcases h with h | ⟨h, -⟩
+  · exact header_account h
+  · exact Or.inr (by unfold Data at h; simp only [extent]; omega)
+
+/-! ### The seeds of the two records -/
+
+/-- The seeds of the slot of the mint at `data + 1`: the tag and the mint. -/
+def slotSeeds (s : SvmState) (data : UInt64) : List UInt8 := tagBytes slotTag ++ s.readBytes (data + 1) 32
+
+/-- The seeds of the market record of the mint at `data + 1` and the epoch at `data + 33`. -/
+def marketSeeds (s : SvmState) (data : UInt64) : List UInt8 :=
+  tagBytes marketTag ++ s.readBytes (data + 1) 32 ++
+    [(s.readU16 (data + 33)).toUInt8, (s.readU16 (data + 33) >>> 8).toUInt8]
+
+theorem part_words {v i p len : UInt64} {u : Unit} {s t : SvmState} (h : Register.part v i p len s = .ok u t)
+    (k : v.toNat + 16 * i.toNat + 16 < 2 ^ 64) :
+    t.readU64 (v + 16 * i) = p ∧ t.readU64 (v + (16 * i + 8)) = len ∧ Wrote (v.toNat + 16 * i.toNat) 16 s t := by
+  have e2 : (16 * i).toNat = 16 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
+  have e3 : (v + 16 * i).toNat = v.toNat + 16 * i.toNat := by rw [plus (by omega), e2]
+  have e : v + (16 * i + 8) = v + 16 * i + 8 := (UInt64.add_assoc _ _ _).symm
+  simp only [Register.part, bind_ok, store64_ok, e] at h
+  rw [e]
+  generalize v + 16 * i = q at h e3 ⊢
+  have e8 : (q + 8).toNat = q.toNat + 8 := plus (by simp; omega)
+  obtain ⟨_, _, rfl, rfl⟩ := h
+  refine ⟨?_, by rw [SvmState.readU64_writeU64_same], ?_⟩
+  · rw [(wrote64 _ (by omega)).r64 (by omega) (by omega), SvmState.readU64_writeU64_same]
+  · exact ((wrote64 s (by omega)).wide (by omega) (by omega)).also ((wrote64 _ (by omega)).wide (by omega) (by omega))
+
+theorem half_read (s : SvmState) (p : UInt64) (v : UInt16) (k : p.toNat + 2 < 2 ^ 64) :
+    (s.writeU16 p v).readBytes p 2 = [v.toUInt8, (v >>> 8).toUInt8] := by
+  have ne : p ≠ p + 1 := by
+    intro e
+    have := congrArg UInt64.toNat e
+    rw [plus (show p.toNat + (1 : UInt64).toNat < 2 ^ 64 by simp; omega)] at this
+    simp at this
+  simp only [SvmState.readBytes, SvmState.readU8, SvmState.writeU16, SvmState.writeU8, beq_iff_eq, ne, ↓reduceIte]
+
+/-- One seed of the vector of a search: `len` bytes at `p`. -/
+theorem seed_entry {m : UInt64 → UInt8} {v p len : UInt64} {k : Nat} {r : List UInt8} (h : decodeSignerSeedGroup m v (k + 1) = some r)
+    (s : SvmState) (mem : s.mem = m) (at_ : s.readU64 v = p) (long : s.readU64 (v + 8) = len) :
+    ∃ rest, decodeSignerSeedGroup m (v + 16) k = some rest ∧ r = s.readBytes p len.toNat ++ rest := by
+  obtain ⟨rest, d, e⟩ := seeds_head h
+  subst mem
+  refine ⟨rest, d, ?_⟩
+  rw [e, SvmState.readBytes_eq_memReadBytes, ← at_, ← long]
+  rfl
+
+/-- The bump a successful search leaves in the block of the Register. -/
+theorem found_bump {w n program err : UInt64} {u : Unit} {s t : SvmState} (h : findSeeds w n program err s = .ok u t)
+    (k : w.toNat + 184 < 2 ^ 64) :
+    ∃ seeds, decodeSignerSeedGroup s.mem (w + 16) n.toNat = some seeds ∧ CanonicalBump s program seeds (t.readU8 (w + 160)) := by
+  unfold findSeeds at h
+  obtain ⟨rc, s1, h1, h⟩ := bind_ok.mp h
+  obtain ⟨zero, x⟩ := require_ok.mp h
+  have ok : rc = 0 := by simpa using zero
+  rw [ok] at h1
+  have a128 : (w + 128).toNat = w.toNat + 128 := plus (show w.toNat + 128 < 2 ^ 64 by omega)
+  have a160 : (w + 160).toNat = w.toNat + 160 := plus (show w.toNat + 160 < 2 ^ 64 by omega)
+  obtain ⟨seeds, bump, d, b, c⟩ := search_bump h1 (by omega) (by omega)
+  exact ⟨seeds, d, by rw [x, b]; exact c⟩
+
+theorem slot_search {w data program err : UInt64} {u1 u2 u3 : Unit} {s s1 s2 s3 : SvmState} (h1 : seedTag w slotTag s = .ok u1 s1)
+    (h2 : Register.part (w + 16) 1 (data + 1) 32 s1 = .ok u2 s2) (h3 : findSeeds w 2 program err s2 = .ok u3 s3)
+    (k : w.toNat + 184 < 2 ^ 63) (dlo : w.toNat + 184 ≤ data.toNat) (dhi : data.toNat + 44 < 2 ^ 64)
+    (plo : w.toNat + 184 ≤ program.toNat) (phi : program.toNat < 2 ^ 63) :
+    CanonicalBump s program (slotSeeds s data) (s3.readU8 (w + 160)) := by
+  have at' (o : UInt64) (l : o.toNat ≤ 180) : (w + o).toNat = w.toNat + o.toNat := plus (by omega)
+  have a16 := at' 16 (by decide); have n16 : (16 : UInt64).toNat = 16 := rfl
+  have data1 : (data + 1).toNat = data.toNat + 1 := plus (by simp; omega)
+  unfold seedTag at h1
+  obtain ⟨_, s0, h0, h1⟩ := bind_ok.mp h1
+  rw [store32_ok, UInt64.add_zero] at h0
+  have w0 : Wrote w.toNat 4 s s0 := by rw [h0]; exact wrote32 s (by omega)
+  have p0 := part_words h1 (by rw [a16]; simp; omega)
+  have p1 := part_words h2 (by rw [a16]; simp; omega)
+  have z0 : (16 * 0 : UInt64) = 0 := rfl
+  have z1 : (16 * 1 : UInt64) = 16 := rfl
+  have q0 : (0 : UInt64).toNat = 0 := rfl
+  have q1 : (1 : UInt64).toNat = 1 := rfl
+  rw [z0, UInt64.add_zero, q0, UInt64.zero_add] at p0
+  rw [z1, q1] at p1
+  obtain ⟨ptr0, len0, w1⟩ := p0
+  obtain ⟨ptr1, len1, w2⟩ := p1
+  rw [a16] at w1 w2
+  obtain ⟨seeds, d, c⟩ := found_bump h3 (by omega)
+  have two : (2 : UInt64).toNat = 0 + 1 + 1 := rfl
+  rw [two] at d
+  have v16 : (w + 16 + 16).toNat = w.toNat + 32 := by rw [plus (by simp; omega), a16]; rfl
+  have v24 : (w + 16 + 16 + 8).toNat = w.toNat + 40 := by rw [plus (by rw [v16]; simp; omega), v16]; rfl
+  have w8 : (w + 16 + 8).toNat = w.toNat + 24 := by rw [plus (by rw [a16]; simp; omega), a16]; rfl
+  obtain ⟨r0, d0, e0⟩ := seed_entry (p := w) (len := 4) d s2 rfl
+    ((w2.r64 (by omega) (by rw [a16]; omega)).trans ptr0) ((w2.r64 (by omega) (by omega)).trans len0)
+  obtain ⟨r1, d1, e1⟩ := seed_entry (p := data + 1) (len := 32) d0 s2 rfl ptr1
+    (by rw [show w + 16 + 16 + 8 = w + 16 + (16 + 8) by simp only [UInt64.add_assoc]]; exact len1)
+  have r1nil : r1 = [] := by simpa [decodeSignerSeedGroup] using d1.symm
+  have tag : s2.readBytes w 4 = tagBytes slotTag := by
+    have same : s2.readBytes w 4 = s0.readBytes w 4 := bytes_congr 4 w (by omega) (fun x a b =>
+      (w2.mem x (by omega)).trans (w1.mem x (by omega)))
+    rw [same, h0, tag_read s w slotTag (by omega)]
+  have mint : s2.readBytes (data + 1) 32 = s.readBytes (data + 1) 32 := bytes_congr 32 (data + 1) (by omega) (fun x a b =>
+    (w2.mem x (by omega)).trans ((w1.mem x (by omega)).trans (w0.mem x (by omega))))
+  have prog : s2.readBytes program 32 = s.readBytes program 32 := bytes_congr 32 program (by omega) (fun x a b =>
+    (w2.mem x (by omega)).trans ((w1.mem x (by omega)).trans (w0.mem x (by omega))))
+  have all : seeds = slotSeeds s data := by
+    have four : (4 : UInt64).toNat = 4 := rfl
+    have thirty : (32 : UInt64).toNat = 32 := rfl
+    rw [e0, e1, r1nil, List.append_nil, four, thirty, tag, mint]; rfl
+  obtain ⟨address, c⟩ := c
+  exact ⟨address, by rw [← all, ← prog]; exact c⟩
+
+theorem market_search {w data program err : UInt64} {u1 u2 u3 u4 u5 : Unit} {s s1 s2 s3 s4 s5 : SvmState}
+    (h1 : seedTag w marketTag s = .ok u1 s1) (h2 : Register.part (w + 16) 1 (data + 1) 32 s1 = .ok u2 s2)
+    (h3 : storeU16 w 168 (s2.readU16 (data + 33)) s2 = .ok u3 s3) (h4 : Register.part (w + 16) 2 (w + 168) 2 s3 = .ok u4 s4)
+    (h5 : findSeeds w 3 program err s4 = .ok u5 s5) (k : w.toNat + 184 < 2 ^ 63) (dlo : w.toNat + 184 ≤ data.toNat)
+    (dhi : data.toNat + 44 < 2 ^ 64) (plo : w.toNat + 184 ≤ program.toNat) (phi : program.toNat < 2 ^ 63) :
+    CanonicalBump s program (marketSeeds s data) (s5.readU8 (w + 160)) := by
+  have at' (o : UInt64) (l : o.toNat ≤ 180) : (w + o).toNat = w.toNat + o.toNat := plus (by omega)
+  have a16 := at' 16 (by decide); have n16 : (16 : UInt64).toNat = 16 := rfl
+  have a168 := at' 168 (by decide); have n168 : (168 : UInt64).toNat = 168 := rfl
+  have data1 : (data + 1).toNat = data.toNat + 1 := plus (by simp; omega)
+  have data33 : (data + 33).toNat = data.toNat + 33 := plus (by simp; omega)
+  unfold seedTag at h1
+  obtain ⟨_, s0, h0, h1⟩ := bind_ok.mp h1
+  rw [store32_ok, UInt64.add_zero] at h0
+  have w0 : Wrote w.toNat 4 s s0 := by rw [h0]; exact wrote32 s (by omega)
+  have p0 := part_words h1 (by rw [a16]; simp; omega)
+  have p1 := part_words h2 (by rw [a16]; simp; omega)
+  have p2 := part_words h4 (by rw [a16]; simp; omega)
+  rw [store16_ok] at h3
+  have w3 : Wrote (w.toNat + 168) 2 s2 s3 := by
+    rw [h3, show w.toNat + 168 = (w + 168).toNat from a168.symm]; exact wrote16 s2 (by omega)
+  have z0 : (16 * 0 : UInt64) = 0 := rfl
+  have z1 : (16 * 1 : UInt64) = 16 := rfl
+  have z2 : (16 * 2 : UInt64) = 32 := rfl
+  have q0 : (0 : UInt64).toNat = 0 := rfl
+  have q1 : (1 : UInt64).toNat = 1 := rfl
+  have q2 : (2 : UInt64).toNat = 2 := rfl
+  rw [z0, UInt64.add_zero, q0, UInt64.zero_add] at p0
+  rw [z1, q1] at p1
+  rw [z2, q2] at p2
+  obtain ⟨ptr0, len0, w1⟩ := p0
+  obtain ⟨ptr1, len1, w2⟩ := p1
+  obtain ⟨ptr2, len2, w4⟩ := p2
+  rw [a16] at w1 w2 w4
+  obtain ⟨seeds, d, c⟩ := found_bump h5 (by omega)
+  have three : (3 : UInt64).toNat = 0 + 1 + 1 + 1 := rfl
+  rw [three] at d
+  have s16 : w + 16 + 16 = w + 32 := by rw [UInt64.add_assoc]; rfl
+  have s32 : w + 16 + 16 + 16 = w + 48 := by rw [s16, show w + 48 = w + 32 + 16 by rw [UInt64.add_assoc]; rfl]
+  have v24 : w + 16 + 16 + 8 = w + 16 + (16 + 8) := by simp only [UInt64.add_assoc]
+  have v40 : w + 16 + 16 + 16 + 8 = w + 16 + (32 + 8) := by
+    rw [s32, show w + 48 + 8 = w + 56 by rw [UInt64.add_assoc]; rfl, show w + 16 + (32 + 8) = w + 56 by rw [UInt64.add_assoc]; rfl]
+  have n8 : (w + 16 + 8).toNat = w.toNat + 24 := by rw [plus (by rw [a16]; simp; omega), a16]; rfl
+  have n32 : (w + 16 + 16).toNat = w.toNat + 32 := by rw [plus (by rw [a16]; simp; omega), a16]; rfl
+  have n40 : (w + 16 + 16 + 8).toNat = w.toNat + 40 := by rw [plus (by rw [n32]; simp; omega), n32]; rfl
+  obtain ⟨r0, d0, e0⟩ := seed_entry (p := w) (len := 4) d s4 rfl
+    ((w4.r64 (by omega) (by rw [a16]; omega)).trans ((w3.r64 (by omega) (by rw [a16]; omega)).trans
+      ((w2.r64 (by omega) (by rw [a16]; omega)).trans ptr0)))
+    ((w4.r64 (by omega) (by omega)).trans ((w3.r64 (by omega) (by omega)).trans ((w2.r64 (by omega) (by omega)).trans
+      len0)))
+  obtain ⟨r1, d1, e1⟩ := seed_entry (p := data + 1) (len := 32) d0 s4 rfl
+    ((w4.r64 (by omega) (by omega)).trans ((w3.r64 (by omega) (by omega)).trans ptr1))
+    ((w4.r64 (by omega) (by omega)).trans ((w3.r64 (by omega) (by omega)).trans (by rw [v24]; exact len1)))
+  have at48 : w + 16 + 16 + 16 = w + 16 + 32 := by rw [s32, show w + 16 + 32 = w + 48 by rw [UInt64.add_assoc]; rfl]
+  have third : s4.readU64 (w + 16 + 16 + 16) = w + 168 := by rw [at48]; exact ptr2
+  have long : s4.readU64 (w + 16 + 16 + 16 + 8) = 2 := by rw [v40]; exact len2
+  obtain ⟨r2, d2, e2⟩ := seed_entry (p := w + 168) (len := 2) d1 s4 rfl third long
+  have r2nil : r2 = [] := by simpa [decodeSignerSeedGroup] using d2.symm
+  have tag : s4.readBytes w 4 = tagBytes marketTag := by
+    have same : s4.readBytes w 4 = s0.readBytes w 4 := bytes_congr 4 w (by omega) (fun x a b =>
+      (w4.mem x (by omega)).trans ((w3.mem x (by omega)).trans ((w2.mem x (by omega)).trans (w1.mem x (by omega)))))
+    rw [same, h0, tag_read s w marketTag (by omega)]
+  have mint : s4.readBytes (data + 1) 32 = s.readBytes (data + 1) 32 := bytes_congr 32 (data + 1) (by omega) (fun x a b =>
+    (w4.mem x (by omega)).trans ((w3.mem x (by omega)).trans ((w2.mem x (by omega)).trans ((w1.mem x (by omega)).trans
+      (w0.mem x (by omega))))))
+  have prog : s4.readBytes program 32 = s.readBytes program 32 := bytes_congr 32 program (by omega) (fun x a b =>
+    (w4.mem x (by omega)).trans ((w3.mem x (by omega)).trans ((w2.mem x (by omega)).trans ((w1.mem x (by omega)).trans
+      (w0.mem x (by omega))))))
+  have epochs : s2.readU16 (data + 33) = s.readU16 (data + 33) := by
+    have same : s2.readBytes (data + 33) 2 = s.readBytes (data + 33) 2 := bytes_congr 2 (data + 33) (by omega) (fun x a b =>
+      (w2.mem x (by omega)).trans ((w1.mem x (by omega)).trans (w0.mem x (by omega))))
+    have next : (data + 33 + 1).toNat = data.toNat + 34 := by rw [plus (by rw [data33]; simp; omega), data33]; rfl
+    have low : s2.mem (data + 33) = s.mem (data + 33) :=
+      (w2.mem _ (by omega)).trans ((w1.mem _ (by omega)).trans (w0.mem _ (by omega)))
+    have high : s2.mem (data + 33 + 1) = s.mem (data + 33 + 1) :=
+      (w2.mem _ (by omega)).trans ((w1.mem _ (by omega)).trans (w0.mem _ (by omega)))
+    simp only [SvmState.readU16, low, high]
+  have epoch : s4.readBytes (w + 168) 2 = [(s.readU16 (data + 33)).toUInt8, (s.readU16 (data + 33) >>> 8).toUInt8] := by
+    have same : s4.readBytes (w + 168) 2 = s3.readBytes (w + 168) 2 := bytes_congr 2 (w + 168) (by omega) (fun x a b =>
+      w4.mem x (by omega))
+    rw [same, h3, half_read s2 (w + 168) _ (by omega), epochs]
+  have all : seeds = marketSeeds s data := by
+    have four : (4 : UInt64).toNat = 4 := rfl
+    have thirty : (32 : UInt64).toNat = 32 := rfl
+    rw [e0, e1, e2, r2nil, List.append_nil, four, thirty, q2, tag, mint, epoch, ← List.append_assoc]; rfl
+  obtain ⟨address, c⟩ := c
+  exact ⟨address, by rw [← all, ← prog]; exact c⟩
+
 /-! ### ReserveCurve: a new slot -/
 
-/-- What `newSlot` writes: magic and bump, the mint, and the headers of the new account and of its payer. -/
-def NewSet (payer slot : UInt64) (x : Nat) : Prop := In slot 88 9 x ∨ In slot 104 32 x ∨ Header payer.toNat slot.toNat x
+/-- What `newSlot` writes: magic and bump, the mint, and what the creation of the account changes. -/
+def NewSet (s : SvmState) (payer slot : UInt64) (x : Nat) : Prop := In slot 88 9 x ∨ In slot 104 32 x ∨ Created s payer slot x
 
 theorem newSlot_ok {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : newSlot arr data program s = .ok u t)
     (e : Given s arr data program 6 44) (sys : readPubkey s (Acc s arr 4 + 8) = Pubkey.zero)
     (leaves : SystemLeaves s (Acc s arr 1) (Acc s arr 3)) :
     s.readU16 (data + 33) = 0 ∧ readPubkey s (Acc s arr 5 + 8) = Pubkey.zero ∧
-      Moved s.stackSp.toNat 1000 (NewSet (Acc s arr 1) (Acc s arr 3)) s t ∧
-      t.readU64 (Acc s arr 3 + 88) = slotMagic ∧ readPubkey t (Acc s arr 3 + 104) = readPubkey s (data + 1) := by
+      Moved s.stackSp.toNat 1000 (NewSet s (Acc s arr 1) (Acc s arr 3)) s t ∧
+      t.readU64 (Acc s arr 3 + 88) = slotMagic ∧ readPubkey t (Acc s arr 3 + 104) = readPubkey s (data + 1) ∧
+      CanonicalBump s program (slotSeeds s data) (t.readU8 (Acc s arr 3 + 96)) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have room := e.room
   have arrlo := e.input.low; have arrhi := e.input.high
@@ -602,8 +843,8 @@ theorem newSlot_ok {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : 
     rw [ek] at ez
     rw [← kk]; exact ez.mp c13
   obtain ⟨bump, s14, h14, h⟩ := bind_ok.mp h
-  obtain ⟨-, x14⟩ := load8_ok.mp h14
-  rw [x14] at h
+  obtain ⟨x14, x14s⟩ := load8_ok.mp h14
+  rw [x14s] at h
   obtain ⟨seeds, s15, h15, h⟩ := bind_ok.mp h
   obtain ⟨-, m15⟩ := signer_moved h15 (top := s.stackSp.toNat) (by decide) (by omega) hi
   obtain ⟨payer, s16, h16, h⟩ := bind_ok.mp h
@@ -646,8 +887,8 @@ theorem newSlot_ok {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : 
     refine ⟨apayer, by rw [← eslot]; exact aslot, asys, ?_, ?_⟩
     · exact (m20.key (p := Acc s arr 4 + 8) (by have := asys.1; omega) (by have := asys.2; omega) (fun _ _ _ z => z)).trans sys
     · intro x a b hd
-      unfold Header at hd
-      rcases hd with hd | hd
+      unfold Header Data at hd
+      rcases hd with (hd | hd) | hd
       · rcases e.input.apart 4 3 (by decide) (by decide) with q | q
         · have q' : Acc s arr 4 = Acc s arr 3 := q
           rw [q'] at a b; omega
@@ -659,6 +900,12 @@ theorem newSlot_ok {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : 
           rw [q'] at a b; omega
         · simp only [extent] at q
           have q' : (Acc s arr 4).toNat + 10328 ≤ (Acc s arr 1).toNat ∨ (Acc s arr 1).toNat + 10328 ≤ (Acc s arr 4).toNat := q
+          omega
+      · rcases e.input.apart 4 3 (by decide) (by decide) with q | q
+        · have q' : Acc s arr 4 = Acc s arr 3 := q
+          rw [q'] at a b; omega
+        · simp only [extent] at q
+          have q' : (Acc s arr 4).toNat + 10328 ≤ (Acc s arr 3).toNat ∨ (Acc s arr 3).toNat + 10328 ≤ (Acc s arr 4).toNat := q
           omega
   have prog : t5.stackSp.toNat ≤ program.toNat ∧ program.toNat < 2 ^ 63 := by
     have a1 := e.program.1; have a2 := e.program.2.1
@@ -692,20 +939,20 @@ theorem newSlot_ok {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : 
   have dhi := e.data.2.1
   have alow := aslot.1
   obtain ⟨copied, wc, kc, cc⟩ := copy_ok h (by omega) (by omega) (by omega)
-  have mw : Moved s.stackSp.toNat 0 (NewSet (Acc s arr 1) (Acc s arr 3)) s22 t := by
-    have a1 : Moved s.stackSp.toNat 0 (NewSet (Acc s arr 1) (Acc s arr 3)) s22 s23 := by
+  have mw : Moved s.stackSp.toNat 0 (NewSet s (Acc s arr 1) (Acc s arr 3)) s22 t := by
+    have a1 : Moved s.stackSp.toNat 0 (NewSet s (Acc s arr 1) (Acc s arr 3)) s22 s23 := by
       rw [k23]
       exact write64_moved (by omega) (fun x a b _ => by rw [← eslot]; exact Or.inl (by unfold In; omega))
-    have a2 : Moved s.stackSp.toNat 0 (NewSet (Acc s arr 1) (Acc s arr 3)) s23 s24 := by
+    have a2 : Moved s.stackSp.toNat 0 (NewSet s (Acc s arr 1) (Acc s arr 3)) s23 s24 := by
       rw [k24]
       refine write8_moved (Or.inr ?_)
       rw [d96, ← eslot]; exact Or.inl (by unfold In; omega)
-    have a3 : Moved s.stackSp.toNat 0 (NewSet (Acc s arr 1) (Acc s arr 3)) s24 t :=
+    have a3 : Moved s.stackSp.toNat 0 (NewSet s (Acc s arr 1) (Acc s arr 3)) s24 t :=
       moved_of_wrote wc kc cc (fun x a b _ => by rw [← eslot]; exact Or.inr (Or.inl (by unfold In; omega)))
     exact (a1.trans a2).trans a3
-  have mh : Moved s.stackSp.toNat 600 (NewSet (Acc s arr 1) (Acc s arr 3)) t5 s22 :=
-    mc.weaken (Nat.le_refl _) (Nat.le_refl _) (fun x _ z => Or.inr (Or.inr z))
-  refine ⟨epoch0, prevzero, ((m20.quiet).trans mh).trans mw |>.weaken (Nat.le_refl _) (by decide) (fun _ _ z => z), ?_, ?_⟩
+  have mh : Moved s.stackSp.toNat 600 (NewSet s (Acc s arr 1) (Acc s arr 3)) t5 s22 :=
+    mc.weaken (Nat.le_refl _) (Nat.le_refl _) (fun x hx z => Or.inr (Or.inr (m20.created_before hx z)))
+  refine ⟨epoch0, prevzero, ((m20.quiet).trans mh).trans mw |>.weaken (Nat.le_refl _) (by decide) (fun _ _ z => z), ?_, ?_, ?_⟩
   · rw [← eslot]
     have a2 : (s24.readU64 (slot + 88)) = slotMagic := by
       rw [k24]
@@ -714,31 +961,55 @@ theorem newSlot_ok {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : 
       rw [k23, SvmState.readU64_writeU64_same]
     exact (wc.r64 (Or.inl (by omega)) (by omega)).trans a2
   · rw [← eslot, copied]
-    have m22 : Moved s.stackSp.toNat 1000 (NewSet (Acc s arr 1) (Acc s arr 3)) s s22 :=
+    have m22 : Moved s.stackSp.toNat 1000 (NewSet s (Acc s arr 1) (Acc s arr 3)) s s22 :=
       ((m20.quiet).trans mh).weaken (Nat.le_refl _) (by decide) (fun _ _ z => z)
-    have m24 : Moved s.stackSp.toNat 1000 (NewSet (Acc s arr 1) (Acc s arr 3)) s s24 := by
-      have a1 : Moved s.stackSp.toNat 0 (NewSet (Acc s arr 1) (Acc s arr 3)) s22 s23 := by
+    have m24 : Moved s.stackSp.toNat 1000 (NewSet s (Acc s arr 1) (Acc s arr 3)) s s24 := by
+      have a1 : Moved s.stackSp.toNat 0 (NewSet s (Acc s arr 1) (Acc s arr 3)) s22 s23 := by
         rw [k23]; exact write64_moved (by omega) (fun x a b _ => by rw [← eslot]; exact Or.inl (by unfold In; omega))
-      have a2 : Moved s.stackSp.toNat 0 (NewSet (Acc s arr 1) (Acc s arr 3)) s23 s24 := by
+      have a2 : Moved s.stackSp.toNat 0 (NewSet s (Acc s arr 1) (Acc s arr 3)) s23 s24 := by
         rw [k24]
         refine write8_moved (Or.inr ?_)
         rw [d96, ← eslot]; exact Or.inl (by unfold In; omega)
       exact (m22.trans a1).trans a2
-    have within : Within s arr 6 (NewSet (Acc s arr 1) (Acc s arr 3)) := by
+    have within : Within s arr 6 (NewSet s (Acc s arr 1) (Acc s arr 3)) := by
       intro x z
       rcases z with z | z | z
       · exact ⟨3, by decide, in_account z (by decide)⟩
       · exact ⟨3, by decide, in_account z (by decide)⟩
-      · rcases header_account z with q | q
+      · rcases created_account z with q | q
         · exact ⟨1, by decide, q⟩
         · exact ⟨3, by decide, q⟩
     exact m24.key (by have := e.data.1; omega) (by have := e.data.2.1; omega) (fun x a b => out_of e.data within x (by omega) (by omega))
+  · have at96 : slot + 88 + Slot.bump = slot + 96 := by rw [UInt64.add_assoc]; rfl
+    have n96 : (slot + 96).toNat = slot.toNat + 96 := by rw [← at96]; exact d96
+    have kept : t.readU8 (Acc s arr 3 + 96) = bump := by
+      rw [← eslot]
+      have q : t.mem (slot + 96) = s24.mem (slot + 96) := wc.mem _ (by omega)
+      show t.mem (slot + 96) = bump
+      rw [q, k24, at96]
+      simp [SvmState.writeU8]
+    have found : CanonicalBump s program (slotSeeds s data) bump := by
+      have dlo := e.data.1; have plo := e.program.1; have phi := e.program.2.1
+      have l := m02.low; have r := m02.room
+      have searched := slot_search h4 h5 h6 (by omega) (by omega) (by omega) (by omega) (by omega)
+      have same (p : UInt64) (n : Nat) (lp : s.stackSp.toNat ≤ p.toNat) (u : p.toNat + n < 2 ^ 64) : s2.readBytes p n = s.readBytes p n :=
+        bytes_congr n p u (fun x a _ => m02.mem x (by omega) (fun z => z))
+      have data1 : (data + 1).toNat = data.toNat + 1 := plus (by have := e.data.2.1; simp; omega)
+      have seeds : slotSeeds s2 data = slotSeeds s data := by
+        unfold slotSeeds
+        rw [same (data + 1) 32 (by omega) (by have := e.data.2.1; omega)]
+      obtain ⟨address, c⟩ := searched
+      rw [x14]
+      exact ⟨address, by rw [← seeds, ← same program 32 plo (by omega)]; exact c⟩
+    rw [kept]; exact found
 
 /-! ### ReserveCurve: recording the reservation -/
 
 theorem bump_moved {data program out : UInt64} {u : Unit} {s t : SvmState} {top : Nat} (h : marketBump data program out s = .ok u t)
-    (room : 184 ≤ s.stackSp.toNat) (sp : s.stackSp.toNat ≤ top) (hi : top < 2 ^ 63) :
-    ∃ s1 b, Moved top 184 Nowhere s s1 ∧ t = s1.writeU8 out b := by
+    (room : 184 ≤ s.stackSp.toNat) (sp : s.stackSp.toNat ≤ top) (hi : top < 2 ^ 63)
+    (dlo : s.stackSp.toNat ≤ data.toNat) (dhi : data.toNat + 44 < 2 ^ 64) (plo : s.stackSp.toNat ≤ program.toNat)
+    (phi : program.toNat < 2 ^ 63) :
+    ∃ s1 b, Moved top 184 Nowhere s s1 ∧ t = s1.writeU8 out b ∧ CanonicalBump s program (marketSeeds s data) b := by
   unfold marketBump at h
   obtain ⟨w, s1, al, h⟩ := bind_ok.mp h
   obtain ⟨ew, sp1, m1⟩ := alloc_moved (top := top) al (by decide) (by simpa [seedBlock] using room)
@@ -750,9 +1021,10 @@ theorem bump_moved {data program out : UInt64} {u : Unit} {s t : SvmState} {top 
   obtain ⟨_, s3, h3, h⟩ := bind_ok.mp h
   have m3 := part_moved h3 (n := 184) (top := top) (by decide) (by omega) hi
   obtain ⟨ep, s4, h4, h⟩ := bind_ok.mp h
-  obtain ⟨-, x4⟩ := load16_ok.mp h4
+  obtain ⟨v4, x4⟩ := load16_ok.mp h4
   rw [x4] at h
   obtain ⟨_, s5, h5, h⟩ := bind_ok.mp h
+  rw [v4] at h5
   have m5 : Moved top 0 Nowhere s3 s5 := by
     rw [store16_ok.mp h5]; exact write16_moved (by omega) (fun x _ _ _ => by omega)
   obtain ⟨_, s6, h6, h⟩ := bind_ok.mp h
@@ -760,9 +1032,26 @@ theorem bump_moved {data program out : UInt64} {u : Unit} {s t : SvmState} {top 
   obtain ⟨_, s7, h7, h⟩ := bind_ok.mp h
   have m7 := find_moved h7 (top := top) (by omega) hi
   obtain ⟨b, s8, h8, h⟩ := bind_ok.mp h
-  obtain ⟨-, x8⟩ := load8_ok.mp h8
+  have x8 := (load8_ok.mp h8).2
   rw [x8] at h
-  refine ⟨s7, b, ((((((m1.trans m2).trans m3).trans m5).trans m6).trans m7)).weaken (Nat.le_refl _) (by omega) (fun _ _ z => z), ?_⟩
+  have searched := market_search h2 h3 h5 h6 h7 (by omega) (by omega) dhi (by omega) phi
+  have found : CanonicalBump s program (marketSeeds s data) (s7.readU8 (w + 160)) := by
+    obtain ⟨-, -, m1'⟩ := alloc_moved (top := s.stackSp.toNat) al (by decide) (by simpa [seedBlock] using room)
+    have same (p : UInt64) (n : Nat) (l : s.stackSp.toNat ≤ p.toNat) (u : p.toNat + n < 2 ^ 64) : s1.readBytes p n = s.readBytes p n :=
+      bytes_congr n p u (fun x a _ => m1'.mem x (by omega) (fun z => z))
+    have data1 : (data + 1).toNat = data.toNat + 1 := plus (by simp; omega)
+    have data33 : (data + 33).toNat = data.toNat + 33 := plus (by simp; omega)
+    have seeds : marketSeeds s1 data = marketSeeds s data := by
+      have e : s1.readU16 (data + 33) = s.readU16 (data + 33) := m1'.r16 (by omega) (by omega) (fun _ _ _ z => z)
+      unfold marketSeeds
+      rw [same (data + 1) 32 (by omega) (by omega), e]
+    obtain ⟨address, c⟩ := searched
+    exact ⟨address, by rw [← seeds, ← same program 32 plo (by omega)]; exact c⟩
+  have eb : b = s7.readU8 (w + 160) := by
+    have := h8
+    exact (load8_ok.mp this).1
+  refine ⟨s7, b, ((((((m1.trans m2).trans m3).trans m5).trans m6).trans m7)).weaken (Nat.le_refl _) (by omega) (fun _ _ z => z), ?_,
+    eb ▸ found⟩
   rw [store8_ok.mp h, UInt64.add_zero]
 
 /-- What `recordReservation` writes: the bump of the market record, the epoch and the funding curve. -/
@@ -771,7 +1060,8 @@ def RecordSet (slot : UInt64) (x : Nat) : Prop := In slot 97 3 x ∨ In slot 136
 theorem record_reservation_ok {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : recordReservation arr data program s = .ok u t)
     (e : Given s arr data program 6 44) (d : Acc s arr 0 ≠ Acc s arr 3) :
     Moved s.stackSp.toNat 184 (RecordSet (Acc s arr 3)) s t ∧ readPubkey t (Acc s arr 3 + 136) = readPubkey s (Acc s arr 0 + 8) ∧
-      t.readU16 (Acc s arr 3 + 98) = s.readU16 (data + 33) := by
+      t.readU16 (Acc s arr 3 + 98) = s.readU16 (data + 33) ∧
+      CanonicalBump s program (marketSeeds s data) (t.readU8 (Acc s arr 3 + 97)) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have room := e.room
   have arrlo := e.input.low; have arrhi := e.input.high
@@ -827,13 +1117,29 @@ theorem record_reservation_ok {arr data program : UInt64} {u : Unit} {s t : SvmS
     rw [k5]; exact write16_moved (by omega) (fun x a b _ => by rw [← eslot]; exact Or.inl (by unfold In; omega))
   have m35 := m3.trans m5
   have l5 := m35.low; have r5 := m35.room
-  obtain ⟨s6, b, m6, k6⟩ := bump_moved h (top := s.stackSp.toNat) (by omega) (by omega) hi
+  have plo := e.program.1; have phi := e.program.2.1; have dlow := e.data.1
+  obtain ⟨s6, b, m6, k6, found⟩ := bump_moved h (top := s.stackSp.toNat) (by omega) (by omega) hi (by omega) (by omega) (by omega)
+    (by omega)
+  have canonical : CanonicalBump s program (marketSeeds s data) b := by
+    have data1 : (data + 1).toNat = data.toNat + 1 := plus (by simp; omega)
+    have dlo := e.data.1
+    have mint : s5.readBytes (data + 1) 32 = s.readBytes (data + 1) 32 := bytes_congr 32 (data + 1) (by omega) (fun x a b =>
+      m35.mem x (by omega) (out_of e.data within x.toNat (by omega) (by omega)))
+    have prog : s5.readBytes program 32 = s.readBytes program 32 := bytes_congr 32 program (by omega) (fun x a b =>
+      m35.mem x (by omega) (out_of e.program within x.toNat (by omega) (by omega)))
+    have epochs : s5.readU16 (data + 33) = s.readU16 (data + 33) :=
+      m35.r16 (by omega) (by omega) (fun x a b => out_of e.data within x (by omega) (by omega))
+    have seeds : marketSeeds s5 data = marketSeeds s data := by
+      unfold marketSeeds
+      rw [mint, epochs]
+    obtain ⟨address, c⟩ := found
+    exact ⟨address, by rw [← seeds, ← prog]; exact c⟩
   have m7 : Moved s.stackSp.toNat 0 (RecordSet (Acc s arr 3)) s6 t := by
     rw [k6]
     refine write8_moved (Or.inr ?_)
     rw [d97, ← eslot]; exact Or.inl (by unfold In; omega)
   have all := (m35.trans m6.quiet).trans m7
-  refine ⟨all.weaken (Nat.le_refl _) (by omega) (fun _ _ z => z), ?_, ?_⟩
+  refine ⟨all.weaken (Nat.le_refl _) (by omega) (fun _ _ z => z), ?_, ?_, ?_⟩
   · rw [← eslot]
     have w6 : ∀ x : UInt64, slot.toNat + 136 ≤ x.toNat → x.toNat < slot.toNat + 168 → t.mem x = s3.mem x := by
       intro x a b
@@ -849,6 +1155,11 @@ theorem record_reservation_ok {arr data program : UInt64} {u : Unit} {s t : SvmS
       have q2 : t.mem x = s6.mem x := by rw [k6]; exact (wrote8 _).mem x (by omega)
       rw [q2, q1]
     exact (read16_same (by omega) (fun x a b => q x (by omega) (by omega))).trans (by rw [k5, LeanSVM.Verify.readU16_writeU16_same])
+  · have at97 : slot + 88 + Slot.instanceBump = slot + 97 := by rw [UInt64.add_assoc]; rfl
+    have q : t.readU8 (Acc s arr 3 + 97) = b := by
+      rw [← eslot, k6, at97]
+      simp [SvmState.readU8, SvmState.writeU8]
+    rw [q]; exact canonical
 
 /-! ### ReserveCurve: the earlier curve and the earlier market -/
 
@@ -1277,7 +1588,7 @@ theorem succeeded_back {s p : SvmState} {arr data program : UInt64} {k : Nat} (e
     · rwa [word5 584 (by decide), word2 208 (by decide)] at older
 
 /-- What a new slot writes. -/
-def FreshSet (payer slot : UInt64) (x : Nat) : Prop := NewSet payer slot x ∨ RecordSet slot x
+def FreshSet (s : SvmState) (payer slot : UInt64) (x : Nat) : Prop := NewSet s payer slot x ∨ RecordSet slot x
 
 /-- What a successful `reserveCurve` checked and wrote. Accounts: 0 the signing curve, 1 payer, 2 config, 3 mint slot,
     4 system program, 5 the last market record or the funding curve. -/
@@ -1290,11 +1601,34 @@ structure Reserved (s t : SvmState) (arr data program : UInt64) : Prop where
   slotWritable : s.readU8 (Acc s arr 3 + 2) ≠ 0
   funding : readPubkey t (Acc s arr 3 + 136) = readPubkey s (Acc s arr 0 + 8)
   epoch : t.readU16 (Acc s arr 3 + 98) = s.readU16 (data + 33)
+  /-- The stored bump of the market record is the canonical one of its seeds. -/
+  marketBump : CanonicalBump s program (marketSeeds s data) (t.readU8 (Acc s arr 3 + 97))
   path :
     (Absent s (Acc s arr 3) ∧ s.readU16 (data + 33) = 0 ∧ readPubkey s (Acc s arr 5 + 8) = Pubkey.zero ∧
       t.readU64 (Acc s arr 3 + 88) = slotMagic ∧ readPubkey t (Acc s arr 3 + 104) = readPubkey s (data + 1) ∧
-      Moved s.stackSp.toNat 2000 (FreshSet (Acc s arr 1) (Acc s arr 3)) s t) ∨
+      CanonicalBump s program (slotSeeds s data) (t.readU8 (Acc s arr 3 + 96)) ∧
+      Moved s.stackSp.toNat 2000 (FreshSet s (Acc s arr 1) (Acc s arr 3)) s t) ∨
     (¬ Absent s (Acc s arr 3) ∧ Succeeded s arr data program ∧ Moved s.stackSp.toNat 2000 (RecordSet (Acc s arr 3)) s t)
+
+/-- The seeds and the program id are inputs outside the accounts: steps that write accounts only leave the canonical
+    bumps what they were. -/
+theorem canonical_back {s u : SvmState} {arr data program : UInt64} {k n len : Nat} {A : Nat → Prop} (e : Given s arr data program n len)
+    (long : 35 ≤ len) (m : Moved s.stackSp.toNat k A s u) (w : Within s arr n A) {b : UInt8} :
+    (CanonicalBump u program (slotSeeds u data) b → CanonicalBump s program (slotSeeds s data) b) ∧
+      (CanonicalBump u program (marketSeeds u data) b → CanonicalBump s program (marketSeeds s data) b) := by
+  have dlen := e.data.2.1; have dlo := e.data.1
+  have plo := e.program.1; have phi := e.program.2.1
+  have data1 : (data + 1).toNat = data.toNat + 1 := plus (by simp; omega)
+  have data33 : (data + 33).toNat = data.toNat + 33 := plus (by simp; omega)
+  have mint : u.readBytes (data + 1) 32 = s.readBytes (data + 1) 32 := bytes_congr 32 (data + 1) (by omega) (fun x a b =>
+    m.mem x (by omega) (out_of e.data w x.toNat (by omega) (by omega)))
+  have prog : u.readBytes program 32 = s.readBytes program 32 := bytes_congr 32 program (by omega) (fun x a b =>
+    m.mem x (by omega) (out_of e.program w x.toNat (by omega) (by omega)))
+  have epochs : u.readU16 (data + 33) = s.readU16 (data + 33) :=
+    m.r16 (by omega) (by omega) (fun x a b => out_of e.data w x (by omega) (by omega))
+  unfold CanonicalBump slotSeeds marketSeeds
+  rw [mint, prog, epochs]
+  exact ⟨id, id⟩
 
 /-- **ReserveCurve.** A successful run of the handler the program is compiled from. The runtime rule about the system
     program is needed only for the run that creates the slot. -/
@@ -1397,26 +1731,27 @@ theorem reserveCurve_writes {arr data program : UInt64} {u : Unit} {s t : SvmSta
       exact (same_key m24 top a4 (by decide)).trans (by rwa [same_key m24 top a4 (by decide)] at syszero)
     have leaves4 : SystemLeaves s4 (Acc s4 arr 1) (Acc s4 arr 3) := by
       rw [acc4 1 (by decide), acc4 3 (by decide)]; exact (leaves gone').of m24.handler
-    obtain ⟨zero, prev, m13, magic, gm⟩ := newSlot_ok h13 entry4 sys4 leaves4
+    obtain ⟨zero, prev, m13, magic, gm, sbump⟩ := newSlot_ok h13 entry4 sys4 leaves4
     rw [acc4 1 (by decide), acc4 3 (by decide)] at m13
-    rw [acc4 3 (by decide)] at magic gm
+    rw [acc4 3 (by decide)] at magic gm sbump
     rw [acc4 5 (by decide)] at prev
-    have within : Within s arr 6 (NewSet (Acc s arr 1) (Acc s arr 3)) := by
+    have within : Within s arr 6 (NewSet s (Acc s arr 1) (Acc s arr 3)) := by
       intro x z
       rcases z with z | z | z
       · exact ⟨3, by decide, in_account z (by decide)⟩
       · exact ⟨3, by decide, in_account z (by decide)⟩
-      · rcases header_account z with q | q
+      · rcases created_account z with q | q
         · exact ⟨1, by decide, q⟩
         · exact ⟨3, by decide, q⟩
-    have m13' : Moved s.stackSp.toNat 1368 (NewSet (Acc s arr 1) (Acc s arr 3)) s s13 :=
-      ((m24.quiet).trans (m13.weaken (top' := s.stackSp.toNat) l4 (Nat.le_refl _) (fun _ _ z => z))).weaken (Nat.le_refl _) (by omega) (fun _ _ z => z)
+    have m13' : Moved s.stackSp.toNat 1368 (NewSet s (Acc s arr 1) (Acc s arr 3)) s s13 :=
+      ((m24.quiet).trans (m13.weaken (top' := s.stackSp.toNat) (B := NewSet s (Acc s arr 1) (Acc s arr 3)) l4 (Nat.le_refl _)
+        (fun _ hx z => z.imp id (fun z => z.imp id (m24.created_before hx))))).weaken (Nat.le_refl _) (by omega) (fun _ _ z => z)
     have l13 := m13.low; have r13 := m13.room
     have entry13 : Given s13 arr data program 6 44 := entry_of e m13' within (by omega) (by omega)
     have acc13 := acc_of e m13' within
     have d13 : Acc s13 arr 0 ≠ Acc s13 arr 3 := by rw [acc13 0 (by decide), acc13 3 (by decide)]; exact apart
-    obtain ⟨m14, fund, ep⟩ := record_reservation_ok h entry13 d13
-    rw [acc13 3 (by decide)] at m14 fund ep
+    obtain ⟨m14, fund, ep, mbump⟩ := record_reservation_ok h entry13 d13
+    rw [acc13 3 (by decide)] at m14 fund ep mbump
     rw [acc13 0 (by decide)] at fund
     have s3' := a3.2
     have curve13 : readPubkey s13 (Acc s arr 0 + 8) = readPubkey s (Acc s arr 0 + 8) := by
@@ -1425,7 +1760,8 @@ theorem reserveCurve_writes {arr data program : UInt64} {u : Unit} {s t : SvmSta
       rcases z with z | z | z
       · unfold In at z; omega
       · unfold In at z; omega
-      · unfold Header at z
+      · have z' : Header (Acc s arr 1).toNat (Acc s arr 3).toNat x ∨ Data (Acc s arr 3).toNat x := z.imp id (fun d => d.1)
+        unfold Header Data at z'
         rcases d01 with q | q
         · have q' : Acc s arr 0 = Acc s arr 1 := q
           rw [q'] at b c c8 d03; omega
@@ -1444,13 +1780,19 @@ theorem reserveCurve_writes {arr data program : UInt64} {u : Unit} {s t : SvmSta
     have gm' : readPubkey t (Acc s arr 3 + 104) = readPubkey s (data + 1) := by
       refine (m14.key (by omega) (by omega) (fun x b c z => ?_)).trans (gm.trans mint4)
       unfold RecordSet In at z; omega
-    have all : Moved s.stackSp.toNat 2000 (FreshSet (Acc s arr 1) (Acc s arr 3)) s t :=
-      ((m13'.weaken (B := FreshSet (Acc s arr 1) (Acc s arr 3)) (Nat.le_refl _) (Nat.le_refl _) (fun _ _ z => Or.inl z)).trans
-        (m14'.weaken (B := FreshSet (Acc s arr 1) (Acc s arr 3)) (Nat.le_refl _) (Nat.le_refl _) (fun _ _ z => Or.inr z))).weaken
+    have all : Moved s.stackSp.toNat 2000 (FreshSet s (Acc s arr 1) (Acc s arr 3)) s t :=
+      ((m13'.weaken (B := FreshSet s (Acc s arr 1) (Acc s arr 3)) (Nat.le_refl _) (Nat.le_refl _) (fun _ _ z => Or.inl z)).trans
+        (m14'.weaken (B := FreshSet s (Acc s arr 1) (Acc s arr 3)) (Nat.le_refl _) (Nat.le_refl _) (fun _ _ z => Or.inr z))).weaken
         (Nat.le_refl _) (by omega) (fun _ _ z => z)
-    exact ⟨crec, headed, signed', psig', pwr', swr', fund.trans curve13, ep.trans ep13,
+    have slotb : CanonicalBump s program (slotSeeds s data) (t.readU8 (Acc s arr 3 + 96)) := by
+      have n96 : (Acc s arr 3 + 96).toNat = (Acc s arr 3).toNat + 96 := plus (by simp; omega)
+      have kept : t.readU8 (Acc s arr 3 + 96) = s13.readU8 (Acc s arr 3 + 96) := by
+        refine m14.mem _ (by omega) (fun z => ?_)
+        unfold RecordSet In at z; omega
+      rw [kept]; exact (canonical_back e (by decide) m24 within0).1 sbump
+    exact ⟨crec, headed, signed', psig', pwr', swr', fund.trans curve13, ep.trans ep13, (canonical_back e (by decide) m13' within).2 mbump,
       Or.inl ⟨gone', by rw [← d33]; exact zero, by rwa [same_key m24 top (account_of e 5 (by decide)) (by decide)] at prev,
-        magic', gm', all⟩⟩
+        magic', gm', slotb, all⟩⟩
   | false =>
     have gone' : ¬ Absent s (Acc s arr 3) := fun z => Bool.noConfusion (egone.mpr (absent4.mpr z))
     simp only [Bool.false_eq_true, ↓reduceIte] at h
@@ -1463,15 +1805,15 @@ theorem reserveCurve_writes {arr data program : UInt64} {u : Unit} {s t : SvmSta
     have entry13 : Given s13 arr data program 6 44 := entry_of e m13' within0 (by omega) (by omega)
     have acc13 := acc_of e m13' within0
     have d13 : Acc s13 arr 0 ≠ Acc s13 arr 3 := by rw [acc13 0 (by decide), acc13 3 (by decide)]; exact apart
-    obtain ⟨m14, fund, ep⟩ := record_reservation_ok h entry13 d13
-    rw [acc13 3 (by decide)] at m14 fund ep
+    obtain ⟨m14, fund, ep, mbump⟩ := record_reservation_ok h entry13 d13
+    rw [acc13 3 (by decide)] at m14 fund ep mbump
     rw [acc13 0 (by decide)] at fund
     have curve13 : readPubkey s13 (Acc s arr 0 + 8) = readPubkey s (Acc s arr 0 + 8) := same_key m13' top a0 (by decide)
     have ep13 : s13.readU16 (data + 33) = s.readU16 (data + 33) := m13'.r16 (by omega) (by omega) (fun _ _ _ z => z)
     have all : Moved s.stackSp.toNat 2000 (RecordSet (Acc s arr 3)) s t :=
       ((m13'.quiet).trans (m14.weaken (top' := s.stackSp.toNat) (by omega) (Nat.le_refl _) (fun _ _ z => z))).weaken
         (Nat.le_refl _) (by omega) (fun _ _ z => z)
-    exact ⟨crec, headed, signed', psig', pwr', swr', fund.trans curve13, ep.trans ep13,
+    exact ⟨crec, headed, signed', psig', pwr', swr', fund.trans curve13, ep.trans ep13, (canonical_back e (by decide) m13' within0).2 mbump,
       Or.inr ⟨gone', succeeded_back e m24 succ, all⟩⟩
 
 end PerpUpG0003.RegisterHandlers

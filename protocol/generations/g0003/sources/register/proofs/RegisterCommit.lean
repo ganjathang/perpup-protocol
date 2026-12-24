@@ -424,19 +424,25 @@ theorem parties_of {s : SvmState} {arr data program : UInt64} {n len : Nat} (e :
     · simp only [extent] at c
       have c' : (Acc s arr k).toNat + 10328 ≤ (Acc s arr q).toNat ∨ (Acc s arr q).toNat + 10328 ≤ (Acc s arr k).toNat := c
       omega
-  unfold Header at hd
-  rcases hd with hd | hd
+  unfold Header Data at hd
+  rcases hd with (hd | hd) | hd
   · exact one j lj hd
   · exact one i li ⟨by omega, by omega⟩
+  · rcases e.input.apart k j lk lj with c | c
+    · have c' : Acc s arr k = Acc s arr j := c
+      rw [c'] at a b; omega
+    · simp only [extent] at c
+      have c' : (Acc s arr k).toNat + 10328 ≤ (Acc s arr j).toNat ∨ (Acc s arr j).toNat + 10328 ≤ (Acc s arr k).toNat := c
+      omega
 
-/-- What the creation of a market account writes: the headers of the account and of its payer, and the bump. -/
-def FreshMarket (payer market : UInt64) (x : Nat) : Prop := Header payer.toNat market.toNat x ∨ In market 96 1 x
+/-- What the creation of a market account writes: what the creation changes, and the bump. -/
+def FreshMarket (s : SvmState) (payer market : UInt64) (x : Nat) : Prop := Created s payer market x ∨ In market 96 1 x
 
-theorem within_fresh {s : SvmState} {arr : UInt64} {n : Nat} {i j : UInt64} (li : i.toNat < n) (lj : j.toNat < n) :
-    Within s arr n (FreshMarket (Acc s arr i) (Acc s arr j)) := by
+theorem within_fresh {s u : SvmState} {arr : UInt64} {n : Nat} {i j : UInt64} (li : i.toNat < n) (lj : j.toNat < n) :
+    Within s arr n (FreshMarket u (Acc s arr i) (Acc s arr j)) := by
   intro x z
   rcases z with z | z
-  · rcases header_account z with q | q
+  · rcases created_account z with q | q
     · exact ⟨i, li, q⟩
     · exact ⟨j, lj, q⟩
   · exact ⟨j, lj, in_account z (by decide)⟩
@@ -444,7 +450,7 @@ theorem within_fresh {s : SvmState} {arr : UInt64} {n : Nat} {i j : UInt64} (li 
 theorem createMarket_ok {arr data program m : UInt64} {bump : UInt8} {s t : SvmState} (h : createMarket arr data program bump s = .ok m t)
     (e : Given s arr data program 7 220) (sys : readPubkey s (Acc s arr 6 + 8) = Pubkey.zero)
     (leaves : SystemLeaves s (Acc s arr 1) (Acc s arr 5)) :
-    Absent s (Acc s arr 5) ∧ m = Acc s arr 5 + 88 ∧ Moved s.stackSp.toNat 1500 (FreshMarket (Acc s arr 1) (Acc s arr 5)) s t ∧
+    Absent s (Acc s arr 5) ∧ m = Acc s arr 5 + 88 ∧ Moved s.stackSp.toNat 1500 (FreshMarket s (Acc s arr 1) (Acc s arr 5)) s t ∧
       t.readU8 (Acc s arr 5 + 96) = bump := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have room := e.room
@@ -539,7 +545,7 @@ theorem createMarket_ok {arr data program m : UInt64} {bump : UInt8} {s t : SvmS
     omega
   have parties : Parties t5 (Acc s arr 1) (Acc s arr 5) (Acc s arr 6) :=
     (parties_of e (i := 1) (j := 5) (k := 6) (by decide) (by decide) (by decide) sys).after
-      (md.quiet (A := Header (Acc s arr 1).toNat (Acc s arr 5).toNat)) top
+      (md.quiet (A := Created s (Acc s arr 1) (Acc s arr 5))) top
   have prog : t5.stackSp.toNat ≤ program.toNat ∧ program.toNat < 2 ^ 63 := by
     have a1 := e.program.1; have a2 := e.program.2.1
     omega
@@ -553,12 +559,12 @@ theorem createMarket_ok {arr data program m : UInt64} {bump : UInt8} {s t : SvmS
     rw [e8]; exact field_at (o := 96) am (by decide)
   have k23 := store8_ok.mp h23
   obtain ⟨em, et⟩ := pure_ok.mp h
-  have mw : Moved s.stackSp.toNat 0 (FreshMarket (Acc s arr 1) (Acc s arr 5)) s22 t := by
+  have mw : Moved s.stackSp.toNat 0 (FreshMarket s (Acc s arr 1) (Acc s arr 5)) s22 t := by
     rw [et, k23]
     refine write8_moved (Or.inr (Or.inr ?_))
     unfold In; omega
-  have mh : Moved s.stackSp.toNat 600 (FreshMarket (Acc s arr 1) (Acc s arr 5)) t5 s22 :=
-    mc.weaken (Nat.le_refl _) (Nat.le_refl _) (fun x _ z => Or.inl z)
+  have mh : Moved s.stackSp.toNat 600 (FreshMarket s (Acc s arr 1) (Acc s arr 5)) t5 s22 :=
+    mc.weaken (Nat.le_refl _) (Nat.le_refl _) (fun x hx z => Or.inl (md.created_before hx z))
   refine ⟨absent, em, (((md.quiet).trans mh).trans mw).weaken (Nat.le_refl _) (by decide) (fun _ _ z => z), ?_⟩
   have e96 : Acc s arr 5 + 96 = AccountView.dataPtr (Acc s arr 5) + Mkt.bump := by
     show Acc s arr 5 + 96 = Acc s arr 5 + 88 + 8
@@ -720,15 +726,18 @@ theorem written_from {s p t : SvmState} {arr data program : UInt64} {k : Nat} {A
   · rw [w.curve, acc 0 (by decide)]; exact key_kept e m b top (by decide)
 
 /-- The market account and its payer: what a creation and `writeMarket` write. -/
-def NewMarket (payer market : UInt64) (x : Nat) : Prop := FreshMarket payer market x ∨ MarketSet market x
+def NewMarket (s : SvmState) (payer market : UInt64) (x : Nat) : Prop := FreshMarket s payer market x ∨ MarketSet market x
 
-theorem beyond_market {s : SvmState} {arr : UInt64} : Beyond s arr 7 (NewMarket (Acc s arr 1) (Acc s arr 5)) := by
+theorem beyond_market {s u : SvmState} {arr : UInt64} : Beyond s arr 7 (NewMarket u (Acc s arr 1) (Acc s arr 5)) := by
   intro x z
   rcases z with (z | z) | z
-  · unfold Header at z
-    rcases z with z | z
-    · exact ⟨5, by decide, z.1, by simp only [extent]; omega⟩
-    · exact ⟨1, by decide, by omega, by simp only [extent]; omega⟩
+  · rcases z with z | ⟨z, -⟩
+    · unfold Header at z
+      rcases z with z | z
+      · exact ⟨5, by decide, z.1, by simp only [extent]; omega⟩
+      · exact ⟨1, by decide, by omega, by simp only [extent]; omega⟩
+    · unfold Data at z
+      exact ⟨5, by decide, by omega, by simp only [extent]; omega⟩
   · unfold In at z
     exact ⟨5, by decide, by omega, by simp only [extent]; omega⟩
   · have := market_bytes z
@@ -740,11 +749,11 @@ theorem market_made {arr data program m : UInt64} {bump : UInt8} {u : Unit} {p q
     (e : Given p arr data program 7 220) (deep : 6000 ≤ p.stackSp.toNat) (sys : readPubkey p (Acc p arr 6 + 8) = Pubkey.zero)
     (leaves : SystemLeaves p (Acc p arr 1) (Acc p arr 5)) :
     Absent p (Acc p arr 5) ∧ Written p t arr data (Acc p arr 5) ∧ t.readU8 (Acc p arr 5 + 96) = bump ∧
-      Moved p.stackSp.toNat 1540 (NewMarket (Acc p arr 1) (Acc p arr 5)) p t := by
+      Moved p.stackSp.toNat 1540 (NewMarket p (Acc p arr 1) (Acc p arr 5)) p t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top : p.stackSp.toNat ≤ ACC_MEM_LO.toNat := Nat.le_trans e.input.low (Nat.le_trans (Nat.le_add_right _ _) e.input.high)
   obtain ⟨absent, em, m1, byte⟩ := createMarket_ok made e sys leaves
-  have within := within_fresh (s := p) (arr := arr) (n := 7) (i := 1) (j := 5) (by decide) (by decide)
+  have within := within_fresh (s := p) (u := p) (arr := arr) (n := 7) (i := 1) (j := 5) (by decide) (by decide)
   have l1 := m1.low; have r1 := m1.room
   have eq : Given q arr data program 7 220 := entry_of e m1 within (by omega) l1
   have acc := acc_of e m1 within
@@ -752,11 +761,11 @@ theorem market_made {arr data program m : UInt64} {bump : UInt8} {u : Unit} {p q
   obtain ⟨w, m2⟩ := writeMarket_ok written eq
   rw [acc 5 (by decide)] at w m2
   have am := account_of e 5 (by decide)
-  have m2' : Moved p.stackSp.toNat 40 (NewMarket (Acc p arr 1) (Acc p arr 5)) q t :=
+  have m2' : Moved p.stackSp.toNat 40 (NewMarket p (Acc p arr 1) (Acc p arr 5)) q t :=
     m2.weaken l1 (Nat.le_refl _) (fun _ _ z => Or.inr z.1)
-  have m1' : Moved p.stackSp.toNat 1500 (NewMarket (Acc p arr 1) (Acc p arr 5)) p q :=
+  have m1' : Moved p.stackSp.toNat 1500 (NewMarket p (Acc p arr 1) (Acc p arr 5)) p q :=
     m1.weaken (Nat.le_refl _) (Nat.le_refl _) (fun _ _ z => Or.inl z)
-  have beyond : Beyond p arr 7 (FreshMarket (Acc p arr 1) (Acc p arr 5)) := fun x z => beyond_market x (Or.inl z)
+  have beyond : Beyond p arr 7 (FreshMarket p (Acc p arr 1) (Acc p arr 5)) := fun x z => beyond_market x (Or.inl z)
   refine ⟨absent, written_from e m1 beyond w, ?_, m1'.trans m2'⟩
   have f96 := field_at (o := 96) am (by decide)
   have n96 : (96 : UInt64).toNat = 96 := rfl
@@ -778,7 +787,8 @@ theorem two_accounts {s : SvmState} {arr data program : UInt64} (e : Given s arr
   · exact q
 
 /-- What the graduation of the curve that holds the slot writes. -/
-def HolderSet (payer market slot : UInt64) (x : Nat) : Prop := NewMarket payer market x ∨ In slot 136 64 x ∨ In slot 232 8 x
+def HolderSet (s : SvmState) (payer market slot : UInt64) (x : Nat) : Prop :=
+  NewMarket s payer market x ∨ In slot 136 64 x ∨ In slot 232 8 x
 
 theorem commitHolder_ok {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : commitHolder arr data (Acc s arr 4 + 88) program s = .ok u t) (e : Given s arr data program 7 220)
@@ -787,7 +797,7 @@ theorem commitHolder_ok {arr data program : UInt64} {u : Unit} {s t : SvmState}
     Absent s (Acc s arr 5) ∧ Written s t arr data (Acc s arr 5) ∧ t.readU8 (Acc s arr 5 + 96) = s.readU8 (Acc s arr 4 + 97) ∧
       readPubkey t (Acc s arr 4 + 136) = Pubkey.zero ∧ readPubkey t (Acc s arr 4 + 168) = readPubkey s (Acc s arr 5 + 8) ∧
       t.readU64 (Acc s arr 4 + 232) = s.readU64 (data + 36) ∧
-      Moved s.stackSp.toNat 1540 (HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) s t := by
+      Moved s.stackSp.toNat 1540 (HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top : s.stackSp.toNat ≤ ACC_MEM_LO.toNat := Nat.le_trans e.input.low (Nat.le_trans (Nat.le_add_right _ _) e.input.high)
   have a4 := account_of e 4 (by decide)
@@ -815,7 +825,7 @@ theorem commitHolder_ok {arr data program : UInt64} {u : Unit} {s t : SvmState}
   obtain ⟨absent, w, byte, m3⟩ := market_made h2 h3 e deep sys leaves
   have other := two_accounts e slot absent
   simp only [extent] at other
-  have within : Within s arr 7 (NewMarket (Acc s arr 1) (Acc s arr 5)) := beyond_market.within
+  have within : Within s arr 7 (NewMarket s (Acc s arr 1) (Acc s arr 5)) := beyond_market.within
   have l3 := m3.low; have r3 := m3.room
   have acc3 := acc_of e m3 within
   -- the funding curve is cleared
@@ -850,11 +860,11 @@ theorem commitHolder_ok {arr data program : UInt64} {u : Unit} {s t : SvmState}
   obtain ⟨k5, s5, h5, h⟩ := bind_ok.mp h
   obtain ⟨v5, x5⟩ := keyAt_ok.mp h5
   rw [x5] at h
-  have m34 : Moved s.stackSp.toNat 1540 (HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) s s4 :=
-    ((m3.weaken (B := HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) (Nat.le_refl _) (Nat.le_refl _) (fun _ _ z => Or.inl z)).trans
-      (m4.weaken (B := HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) (Nat.le_refl _) (Nat.le_refl _)
+  have m34 : Moved s.stackSp.toNat 1540 (HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) s s4 :=
+    ((m3.weaken (B := HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) (Nat.le_refl _) (Nat.le_refl _) (fun _ _ z => Or.inl z)).trans
+      (m4.weaken (B := HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) (Nat.le_refl _) (Nat.le_refl _)
         (fun x _ z => Or.inr (Or.inl (by unfold In at z ⊢; omega))))).weaken (Nat.le_refl _) (by decide) (fun _ _ z => z)
-  have beyond : Beyond s arr 7 (HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) := by
+  have beyond : Beyond s arr 7 (HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) := by
     intro x z
     rcases z with z | z | z
     · exact beyond_market x z
@@ -872,8 +882,8 @@ theorem commitHolder_ok {arr data program : UInt64} {u : Unit} {s t : SvmState}
   obtain ⟨sq, s7, h7, h⟩ := bind_ok.mp h
   obtain ⟨v7, x7⟩ := load64_ok.mp h7
   rw [x7] at h
-  have m36 : Moved s.stackSp.toNat 1540 (HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) s s6 :=
-    (m34.trans (m6.weaken (B := HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) (Nat.le_refl _) (Nat.le_refl _)
+  have m36 : Moved s.stackSp.toNat 1540 (HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) s s6 :=
+    (m34.trans (m6.weaken (B := HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) (Nat.le_refl _) (Nat.le_refl _)
       (fun x _ z => Or.inr (Or.inl (by unfold In at z ⊢; omega))))).weaken (Nat.le_refl _) (by decide) (fun _ _ z => z)
   have d36 : (data + 36).toNat = data.toNat + 36 := by
     have := e.data.2.1
@@ -884,8 +894,8 @@ theorem commitHolder_ok {arr data program : UInt64} {u : Unit} {s t : SvmState}
   have k7 : t = s6.writeU64 (Acc s arr 4 + 232) sq := by rw [store64_ok.mp h]; exact congrArg (fun q => s6.writeU64 q sq) o144
   have m7 : Moved s.stackSp.toNat 0 (In (Acc s arr 4) 232 8) s6 t := by
     rw [k7]; exact write64_moved (by omega) (fun x a b _ => by unfold In; omega)
-  have all : Moved s.stackSp.toNat 1540 (HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) s t :=
-    (m36.trans (m7.weaken (B := HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) (Nat.le_refl _) (Nat.le_refl _)
+  have all : Moved s.stackSp.toNat 1540 (HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) s t :=
+    (m36.trans (m7.weaken (B := HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4)) (Nat.le_refl _) (Nat.le_refl _)
       (fun x _ z => Or.inr (Or.inr z)))).weaken (Nat.le_refl _) (by decide) (fun _ _ z => z)
   have after : Moved s.stackSp.toNat 0 (In (Acc s arr 4) 136 104) s3 t :=
     ((m4.weaken (B := In (Acc s arr 4) 136 104) (Nat.le_refl _) (Nat.le_refl _) (fun x _ z => by unfold In at z ⊢; omega)).trans
@@ -934,7 +944,8 @@ theorem commitOvertaken_ok {arr data program : UInt64} {u : Unit} {s t : SvmStat
     (deep : 7000 ≤ s.stackSp.toNat) (sys : readPubkey s (Acc s arr 6 + 8) = Pubkey.zero)
     (leaves : SystemLeaves s (Acc s arr 1) (Acc s arr 5)) :
     Absent s (Acc s arr 5) ∧ Written s t arr data (Acc s arr 5) ∧
-      Moved s.stackSp.toNat 1800 (NewMarket (Acc s arr 1) (Acc s arr 5)) s t := by
+      Moved s.stackSp.toNat 1800 (NewMarket s (Acc s arr 1) (Acc s arr 5)) s t ∧
+      CanonicalBump s program (marketSeeds s data) (t.readU8 (Acc s arr 5 + 96)) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top : s.stackSp.toNat ≤ ACC_MEM_LO.toNat := Nat.le_trans e.input.low (Nat.le_trans (Nat.le_add_right _ _) e.input.high)
   have hi : s.stackSp.toNat < 2 ^ 63 := by omega
@@ -946,7 +957,8 @@ theorem commitOvertaken_ok {arr data program : UInt64} {u : Unit} {s t : SvmStat
   have l1 := m1.low; have r1 := m1.room
   have q1 : s1.stackSp.toNat = b.toNat := by rw [sp1]
   obtain ⟨_, s2, h2, h⟩ := bind_ok.mp h
-  obtain ⟨s2', v, m2, k2⟩ := bump_moved h2 (top := s.stackSp.toNat) (by omega) l1 hi
+  have dlo := e.data.1; have dlen := e.data.2.1; have plo := e.program.1; have phi := e.program.2.1
+  obtain ⟨s2', v, m2, k2, found⟩ := bump_moved h2 (top := s.stackSp.toNat) (by omega) l1 hi (by omega) (by omega) (by omega) (by omega)
   have m2' : Moved s.stackSp.toNat 0 Nowhere s2' s2 := by
     rw [k2]
     have a1 := m2.low
@@ -954,7 +966,7 @@ theorem commitOvertaken_ok {arr data program : UInt64} {u : Unit} {s t : SvmStat
   have m02 := (m1.trans m2).trans m2'
   have l2 := m02.low; have r2 := m02.room
   obtain ⟨bump, s3, h3, h⟩ := bind_ok.mp h
-  obtain ⟨-, x3⟩ := load8_ok.mp h3
+  obtain ⟨v3, x3⟩ := load8_ok.mp h3
   rw [x3] at h
   obtain ⟨m, s4, h4, h⟩ := bind_ok.mp h
   have e2 : Given s2 arr data program 7 220 := entry_of e m02 within0 (by omega) l2
@@ -964,12 +976,17 @@ theorem commitOvertaken_ok {arr data program : UInt64} {u : Unit} {s t : SvmStat
     exact (same_key m02 top (account_of e 6 (by decide)) (by decide)).trans sys
   have leaves2 : SystemLeaves s2 (Acc s2 arr 1) (Acc s2 arr 5) := by
     rw [acc 1 (by decide), acc 5 (by decide)]; exact leaves.of m02.handler
-  obtain ⟨absent, w, -, m3⟩ := market_made h4 h e2 (by omega) sys2 leaves2
+  obtain ⟨absent, w, byte, m3⟩ := market_made h4 h e2 (by omega) sys2 leaves2
+  have stored : s2.readU8 b = v := by rw [k2]; simp [SvmState.readU8, SvmState.writeU8]
+  rw [acc 5 (by decide), v3, UInt64.add_zero, stored] at byte
+  have canonical : CanonicalBump s program (marketSeeds s data) v :=
+    (canonical_back e (by decide) m1 within0).2 found
   rw [acc 5 (by decide)] at absent w
   rw [acc 1 (by decide), acc 5 (by decide)] at m3
   have a5 := account_of e 5 (by decide)
-  refine ⟨?_, written_from e m02 (fun _ z => z.elim) w, ((m02.quiet).trans (m3.weaken l2 (Nat.le_refl _) (fun _ _ z => z))).weaken
-    (Nat.le_refl _) (by decide) (fun _ _ z => z)⟩
+  refine ⟨?_, written_from e m02 (fun _ z => z.elim) w, ((m02.quiet).trans (m3.weaken l2 (Nat.le_refl _)
+    (fun _ hx z => z.imp (fun z => z.imp (m02.created_before hx) id) id))).weaken
+    (Nat.le_refl _) (by decide) (fun _ _ z => z), by rw [byte]; exact canonical⟩
   unfold Absent at absent ⊢
   rwa [same_word m02 top a5 (by decide), same_key m02 top a5 (by decide)] at absent
 
@@ -994,13 +1011,16 @@ structure Committed (s t : SvmState) (arr data program : UInt64) : Prop where
   absent : Absent s (Acc s arr 5)
   record : Written s t arr data (Acc s arr 5)
   counted : t.readU32 (Acc s arr 4 + 100) = s.readU32 (Acc s arr 4 + 100) + 1
+  /-- The resolved flag of the new record is not written: it is zero afterwards if it was zero before. -/
+  resolved : s.readU8 (Acc s arr 5 + 97) = 0 → t.readU8 (Acc s arr 5 + 97) = 0
   path :
     (readPubkey s (Acc s arr 4 + 136) = readPubkey s (Acc s arr 0 + 8) ∧ s.readU16 (Acc s arr 4 + 98) = s.readU16 (data + 33) ∧
       t.readU8 (Acc s arr 5 + 96) = s.readU8 (Acc s arr 4 + 97) ∧ readPubkey t (Acc s arr 4 + 136) = Pubkey.zero ∧
       readPubkey t (Acc s arr 4 + 168) = readPubkey s (Acc s arr 5 + 8) ∧ t.readU64 (Acc s arr 4 + 232) = s.readU64 (data + 36) ∧
-      Moved s.stackSp.toNat 3000 (fun x => HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4) x ∨ In (Acc s arr 4) 100 4 x) s t) ∨
+      Moved s.stackSp.toNat 3000 (fun x => HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4) x ∨ In (Acc s arr 4) 100 4 x) s t) ∨
     (readPubkey s (Acc s arr 4 + 136) ≠ readPubkey s (Acc s arr 0 + 8) ∧ s.readU16 (data + 33) < s.readU16 (Acc s arr 4 + 98) ∧
-      Moved s.stackSp.toNat 3000 (fun x => NewMarket (Acc s arr 1) (Acc s arr 5) x ∨ In (Acc s arr 4) 100 4 x) s t)
+      CanonicalBump s program (marketSeeds s data) (t.readU8 (Acc s arr 5 + 96)) ∧
+      Moved s.stackSp.toNat 3000 (fun x => NewMarket s (Acc s arr 1) (Acc s arr 5) x ∨ In (Acc s arr 4) 100 4 x) s t)
 
 /-- **CommitGraduation.** A successful run of the handler the program is compiled from. -/
 theorem commitGraduation_writes {arr data program : UInt64} {u : Unit} {s t : SvmState}
@@ -1218,6 +1238,24 @@ theorem commitGraduation_writes {arr data program : UInt64} {u : Unit} {s t : Sv
       (key 232 (by decide)).trans r.pool, (key 264 (by decide)).trans r.shareMint, (key 296 (by decide)).trans r.evidence,
       (key 328 (by decide)).trans r.curve, (word 360 (by decide)).trans r.releaseSeq, (word 368 (by decide)).trans r.committedSlot,
       (word 384 (by decide)).trans r.unitId⟩, byte⟩
+  have at97 := field_at (o := 97) a5 (by decide)
+  have n97 : (97 : UInt64).toNat = 97 := rfl
+  have low5 : s.stackSp.toNat ≤ (Acc s arr 5 + 97).toNat := by
+    have q : s.stackSp.toNat ≤ (Acc s arr 5).toNat :=
+      Nat.le_trans e.input.low (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans e.input.high a5.1))
+    omega
+  have untouched97 (zero : s.readU8 (Acc s arr 5 + 97) = 0) : ¬ NewMarket s (Acc s arr 1) (Acc s arr 5) (Acc s arr 5 + 97).toNat := by
+    intro z
+    have p : (Acc s arr 1).toNat = (Acc s arr 5).toNat ∨ (Acc s arr 1).toNat + 10328 ≤ (Acc s arr 5).toNat ∨
+        (Acc s arr 5).toNat + 10328 ≤ (Acc s arr 1).toNat := by
+      rcases e.input.apart 1 5 (by decide) (by decide) with p | p
+      · exact Or.inl (congrArg UInt64.toNat p)
+      · exact Or.inr p
+    rcases z with ((z | z) | z) | z
+    · unfold Header at z; omega
+    · exact not_dirty zero z
+    · unfold In at z; omega
+    · unfold MarketSet In at z; omega
   cases same with
   | true =>
     have eq : readPubkey s (Acc s arr 4 + 136) = readPubkey s (Acc s arr 0 + 8) := of_decide_eq_true v20.symm
@@ -1234,9 +1272,18 @@ theorem commitGraduation_writes {arr data program : UInt64} {u : Unit} {s t : Sv
     have beyond : Beyond s arr 7 Nowhere := fun _ z => z.elim
     have record := written_from e m06 beyond w
     obtain ⟨record', byte'⟩ := market_stays m22 apart record
-    have all : Moved s.stackSp.toNat 3000 (fun x => HolderSet (Acc s arr 1) (Acc s arr 5) (Acc s arr 4) x ∨ In (Acc s arr 4) 100 4 x) s t :=
-      (((m06'.quiet).trans (m21.weaken (top' := s.stackSp.toNat) l6 (Nat.le_refl _) (fun _ _ z => Or.inl z))).trans
+    have all : Moved s.stackSp.toNat 3000 (fun x => HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4) x ∨ In (Acc s arr 4) 100 4 x) s t :=
+      (((m06'.quiet).trans (m21.weaken (top' := s.stackSp.toNat) l6 (Nat.le_refl _) (fun _ hx z => Or.inl (z.imp
+        (fun z => z.imp (fun z => z.imp (m06'.created_before hx) id) id) id)))).trans
         (m22.weaken (Nat.le_refl _) (Nat.le_refl _) (fun _ _ z => Or.inr z))).weaken (Nat.le_refl _) (by decide) (fun _ _ z => z)
+    have flag : s.readU8 (Acc s arr 5 + 97) = 0 → t.readU8 (Acc s arr 5 + 97) = 0 := by
+      intro zero
+      have both := apart
+      simp only [extent] at both
+      refine (all.r8 (by omega) (fun z => ?_)).trans zero
+      rcases z with (z | z | z) | z
+      · exact untouched97 zero z
+      all_goals (unfold In at z; omega)
     have f136 := field_at (o := 136) a4 (by decide)
     have f168 := field_at (o := 168) a4 (by decide)
     have f232 := field_at (o := 232) a4 (by decide)
@@ -1247,7 +1294,8 @@ theorem commitGraduation_writes {arr data program : UInt64} {u : Unit} {s t : Sv
     have n232 : (232 : UInt64).toNat = 232 := rfl
     have before97 : s16.readU8 (Acc s arr 4 + 97) = s.readU8 (Acc s arr 4 + 97) := same_byte m06 top a4 (by decide)
     refine ⟨crec, headed, signed', psig', pwr', swr', mwr', slotRec, minted, releaseRec, activated, sequence, croom, absent', record',
-      by rw [k, LeanSVM.Verify.readU32_writeU32_same, ecount], Or.inl ⟨eq, holder eq, byte'.trans (byte.trans before97), ?_, ?_, ?_, all⟩⟩
+      by rw [k, LeanSVM.Verify.readU32_writeU32_same, ecount], flag, Or.inl ⟨eq, holder eq, byte'.trans (byte.trans before97), ?_, ?_, ?_,
+        all⟩⟩
     · exact (m22.key (by omega) (by omega) (fun x a b z => by unfold In at z; omega)).trans zeroed
     · refine (m22.key (by omega) (by omega) (fun x a b z => by unfold In at z; omega)).trans (remembered.trans ?_)
       exact same_key m06 top a5 (by decide)
@@ -1257,19 +1305,30 @@ theorem commitGraduation_writes {arr data program : UInt64} {u : Unit} {s t : Sv
     have ne : readPubkey s (Acc s arr 4 + 136) ≠ readPubkey s (Acc s arr 0 + 8) := of_decide_eq_false v20.symm
     simp only [Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨_, s21, h21, h⟩ := bind_ok.mp h
-    obtain ⟨absent, w, m21⟩ := commitOvertaken_ok h21 e6 (by omega) sys6 leaves6
-    rw [acc6' 5 (by decide)] at absent w
+    obtain ⟨absent, w, m21, found⟩ := commitOvertaken_ok h21 e6 (by omega) sys6 leaves6
+    rw [acc6' 5 (by decide)] at absent w found
     rw [acc6' 1 (by decide), acc6' 5 (by decide)] at m21
     obtain ⟨k, m22⟩ := counter h
     have absent' := absent_of absent
     have apart := two_accounts e slotRec.2.1 absent'
     have beyond : Beyond s arr 7 Nowhere := fun _ z => z.elim
     have record := written_from e m06 beyond w
-    obtain ⟨record', -⟩ := market_stays m22 apart record
-    have all : Moved s.stackSp.toNat 3000 (fun x => NewMarket (Acc s arr 1) (Acc s arr 5) x ∨ In (Acc s arr 4) 100 4 x) s t :=
-      (((m06'.quiet).trans (m21.weaken (top' := s.stackSp.toNat) l6 (Nat.le_refl _) (fun _ _ z => Or.inl z))).trans
+    obtain ⟨record', byte'⟩ := market_stays m22 apart record
+    have canonical : CanonicalBump s program (marketSeeds s data) (t.readU8 (Acc s arr 5 + 96)) := by
+      rw [byte']; exact (canonical_back e (by decide) m06' within0).2 found
+    have all : Moved s.stackSp.toNat 3000 (fun x => NewMarket s (Acc s arr 1) (Acc s arr 5) x ∨ In (Acc s arr 4) 100 4 x) s t :=
+      (((m06'.quiet).trans (m21.weaken (top' := s.stackSp.toNat) l6 (Nat.le_refl _) (fun _ hx z => Or.inl (z.imp
+        (fun z => z.imp (m06'.created_before hx) id) id)))).trans
         (m22.weaken (Nat.le_refl _) (Nat.le_refl _) (fun _ _ z => Or.inr z))).weaken (Nat.le_refl _) (by decide) (fun _ _ z => z)
+    have flag : s.readU8 (Acc s arr 5 + 97) = 0 → t.readU8 (Acc s arr 5 + 97) = 0 := by
+      intro zero
+      have both := apart
+      simp only [extent] at both
+      refine (all.r8 (by omega) (fun z => ?_)).trans zero
+      rcases z with z | z
+      · exact untouched97 zero z
+      · unfold In at z; omega
     exact ⟨crec, headed, signed', psig', pwr', swr', mwr', slotRec, minted, releaseRec, activated, sequence, croom, absent', record',
-      by rw [k, LeanSVM.Verify.readU32_writeU32_same, ecount], Or.inr ⟨ne, over ne, all⟩⟩
+      by rw [k, LeanSVM.Verify.readU32_writeU32_same, ecount], flag, Or.inr ⟨ne, over ne, canonical, all⟩⟩
 
 end PerpUpG0003.RegisterCommit

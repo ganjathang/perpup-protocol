@@ -9,9 +9,11 @@
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 library="$(cd -- "${1:?built lean-svm checkout required}" && pwd)/.lake/build/lib/lean"
+python3 "$here/../../tools/check_proofs.py" --dependency "$1"
 modules=(Layout Ids Math Support Observe Round Transition Publish Program)
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
+export PROOF_LEDGER="$work/checked"
 
 for profile in draft draft-threshold; do
   dir="$work/$profile"
@@ -31,3 +33,4 @@ for profile in draft draft-threshold; do
   python3 "$here/../../tools/check_proofs.py" "$here/FeedHandlers.lean"
   python3 "$here/../../tools/check_proofs.py" "$here/FeedObserve.lean"
 done
+python3 "$here/../../tools/check_proofs.py" --inventory "$here"

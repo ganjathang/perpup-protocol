@@ -5,8 +5,9 @@
   Transition model of the Register (INTERFACE.md sections 5.1, 6, 6.1, 6.2 and 14) and the Register
   theorems of section 17: TH-1, 2, 3, 6, 8, 10, 12 and the Register part of TH-9.
 
-  The theorems speak about this model. RegisterRefines.lean shows that a successful run of the program's `reserveCurve`
-  and `commitGraduation` is a step of it; no other instruction is connected, and no compiled program.
+  The theorems speak about this model. Under the stated runtime, input and reachable-state agreement hypotheses,
+  `RegisterRefines.lean` connects successful runs of the draft-instantiated `reserveCurve` and `commitGraduation` handlers
+  to their corresponding model steps. Other instructions and compiled binaries remain outside this result.
 
   Modelling choices
   * One step is one successful instruction or the passing of time. A failed instruction changes
