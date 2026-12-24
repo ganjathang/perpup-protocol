@@ -128,7 +128,7 @@ Hypotheses of the theorems, none of them an axiom:
   of the instruction.
 - **Which calls these two rules speak about** (`Passed`): only calls that pass the runtime's checks of privileges and of
   the places of the account infos, and whose account infos stand for the account in question or for accounts apart from
-  it. Of any other call nothing is assumed. The listed calls are shown to be of that kind.
+  it. Of any other call nothing is assumed. The successful calls whose effect a theorem uses are shown to be of that kind.
 - **For the built-in programs of the pinned lean-svm** (its default handler, which models the System and the classic Token
   program) both rules are proved, for every state (`undisturbed_builtin`, `addressesKept_builtin`; `CurveChecks.lean`
   shows the other hypotheses to hold together with them). For any other called program they remain assumptions.

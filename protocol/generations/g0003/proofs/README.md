@@ -10,8 +10,9 @@ binary; an order to Core or the Token program is not proof that it is carried ou
 nothing. Paths are relative to `../sources/`.
 
 Theorems of the pool program (wrapper) and the curve also assume rules about the programs they call, for example that a
-called program changes no account of the caller. These rules are proved for the System and classic Token programs built into
-lean-svm; for Core they are assumptions. Which calls they cover, and the premises they add:
+called program changes no account of the caller. These rules are proved for the System and classic Token programs built into the
+default handler of lean-svm. That handler rejects Core calls, so no run that needs Core succeeds under it. Results about such
+runs assume a handler that follows the rules. Which calls the rules cover, and the premises they add:
 [wrapper/README.md](../sources/wrapper/README.md#the-runtime-rules-and-the-default-handler).
 
 ## 1. Can someone take my money?
@@ -30,8 +31,8 @@ listed movements; every place where the pool program orders money out is listed 
 
 ## 2. Does my withdrawal go to me?
 
-Direct withdrawals, refunds and collections go to an account registered to you. Some payments stay owed to you until you collect
-them.
+The program orders direct withdrawals, refunds and collections to an account registered to you. That the order is carried out is
+not proved. Some payments stay owed to you until you collect them.
 
 When you take out, collect or cancel, direct payment orders name a destination whose token owner field matches your recorded
 wallet or signing holder.
@@ -92,7 +93,7 @@ accepted, adopted or candidate round or from request age 411,429 slots (about 24
 The pool's records cover everyone still owed money after a settlement. That the tokens are there is a separate question these
 proofs do not answer.
 
-Over every history of one pool, the unpaid counter covers all uncollected lots of settled epochs together, and no range is
+Over every history of one pool that meets the assumptions below, the unpaid counter covers all uncollected lots of settled epochs together, and no range is
 collected twice.
 
 - Limits: only under the assumptions of "One pool over a history" (every other instruction leaves the pool's words, records and

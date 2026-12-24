@@ -15,7 +15,7 @@
 | [Wrapper](../protocol/generations/g0003/sources/wrapper/README.md) | Deposits, withdrawals, cancellations, fees and the closing of a pool |
 | [Percolator Lean](../protocol/generations/g0003/sources/policy/proofs/trader/README.md) | Losses, liquidation and claims of a trader, from upstream theorems |
 
-Wrapper and Curve theorems assume rules about the programs they call. The rules are proved for the System and classic Token programs built into lean-svm and remain assumptions for Core. See [the rules](../protocol/generations/g0003/sources/wrapper/README.md#the-runtime-rules-and-the-default-handler).
+Wrapper and Curve theorems assume rules about the programs they call. The rules are proved for the System and classic Token programs built into the default handler of lean-svm. That handler rejects Core calls, so no run that needs Core succeeds under it. Results about such runs assume a handler that follows the rules. See [the rules](../protocol/generations/g0003/sources/wrapper/README.md#the-runtime-rules-and-the-default-handler).
 
 Every theorem uses only the axioms `propext`, `Classical.choice` and `Quot.sound`. The statements are about the Lean functions the programs are compiled from, or about a model where the README says so. They do not cover the compiled programs, and they do not say that a payment always succeeds. [Replay the checks](TOOLCHAINS.md#replay-generation-3). We compare the compiled programs with the deployed bytes. See the [deployment record](DEPLOYMENTS.md#generation-3).
 

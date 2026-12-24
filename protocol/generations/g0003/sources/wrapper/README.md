@@ -151,7 +151,7 @@ theorems stated with `Runs` list every call the function makes: for them, what i
 | `back_runs` | `giveAssetBack` | A request that cannot be executed gives the whole asset back; cancellation and execution share this function. At the payment order the destination's token owner is the key of the account passed as the user; that this is the user stored in the request is established by the two callers, `cancel_request` and the executions, not here |
 | `withdraw_runs` | `withdraw` | Capital leaves a pool by at most one order, for the stated amount, never more than its capital, into the stated account |
 | `move_runs`, `positioned_runs`, `reward_runs`, `shares_runs` | `moveCollateral`, `withdrawPositioned`, `claimReward`, `changeShares` | Each makes exactly one call, with exactly these accounts and this amount |
-| `redeem_resolved` | `redeemResolved` | From a resolved pool the program orders, after the pool's claim and fee settlement, one burn of the shares named in the holder's instruction data out of the holder's own share account, then at most one payment, `floor(shares x E / T)` of the pool's capital, into a quote account of the signer, whose token owner at the order is the signer. It gives no other order. Under `Shields`, the data of no other account of this program that lies apart from every account of the instruction changes |
+| `redeem_resolved` | `redeemResolved` | From a resolved pool the program orders, after the pool's claim and fee settlement, one burn of the shares named in the holder's instruction data out of the holder's own share account, then at most one payment, `floor(shares x E / T)` of the pool's capital, into a quote account of the signer. At the order its token owner is still the signer if account 15 differs from accounts 0, 2 and 14. It gives no other order. Under `Shields`, the data of no other account of this program that lies apart from every account of the instruction changes |
 | `recover_orphan` | `recoverOrphan` | Only for a pool whose counters show no share, no locked share and no request claim when the instruction begins: the program orders, after the pool's claim and fee settlement, at most one payment of the free capital into the pool's own fee escrow, and books exactly that amount to the treasury. Anyone may call it; nobody signs |
 | `through` | `executeLpRequest` | The program is its steps up to the checks of the valuation, followed by fee settlement, the reading of the pool's values and the deposit or redemption. With it, `Settles` says that the run reaches the state in which fees are settled |
 | `execute_redemption` | `executeLpRequest`, for a redemption | A successful execution either orders the shares of the request back (whole) or records them as owed on the request, or, after fee settlement, orders the burn of all of them and then at most one payment: exactly `floor(x E / T)` for the part `x` of the shares that the program calculates as payable, never more than the part of all of them, never more than the capital of the pool's portfolio, to the account fixed in the request, or into the pool's deposit escrow with the request recording it as owed. At the order of a payment that goes elsewhere than that escrow, the destination's token owner is the user stored in the request, on conditions (below). If shares stay locked, the reserved lot records exactly their number and where they start, and the pool's count of locked shares rises by exactly that (conditions below). Anyone may trigger it |
@@ -183,12 +183,12 @@ is proved for the default handler of the pinned lean-svm, which models the Syste
 
 | Rule | What it says | Proved by |
 | --- | --- | --- |
-| `Shields` | a program other than this one changes no data, owner, key or length of an account that this program owns | `shields_builtin` |
+| `Shields` | a program other than this one changes no owner, key, length or byte in the first 4,104 bytes of data of an account that this program owns | `shields_builtin` |
 | `AddressesKept` | no called program changes the key of the named accounts (also inside `DataKept`) | `addressesKept_builtin` |
-| `LeftAlone` | a call of the listed orders that is not handed the account changes none of its bytes, lamports included | `leftAlone_builtin` |
+| `LeftAlone` | a call of the listed orders that is not handed the account changes nothing in its header, lamports included, and in its first 4,104 bytes of data | `leftAlone_builtin` |
 | `KeepsOwner` | the named calls change no token owner of the account | `keepsOwner_builtin`, `keepsOwner_placed`, `deposit_owner_builtin`, for calls that are not handed the account |
 | `BurnSupply` | a `Burn` order does not raise the supply of its mint | `burnSupply_builtin` |
-| `BurnOthers` | a `Burn` order changes no data of an account that it is not handed | `burnOthers_builtin` |
+| `BurnOthers` | a `Burn` order changes no owner, key, length or byte in the first 4,104 bytes of data of an account that it is not handed | `burnOthers_builtin` |
 
 Because a rule says nothing about an account that half overlaps one of a call, a conclusion about **any other account** `x`
 now asks that `x` is one of the instruction's accounts or lies apart from all of them (`Beside`, `Clear`): `Redeemed.others`,
@@ -269,7 +269,7 @@ compare the shares with `T` before the burn; it compares the supply after the bu
 (below) that gives `0 < T`, `shares <= T` and the exact quotient.
 
 The holder chooses account 15. It is checked before the burn, and it is still a quote account of the signer at the payment if it
-is neither account 14, the share account that is burned from, nor account 2, the share mint. The source does not compare these
+is neither account 14, the share account that is burned from, nor account 2, the share mint, nor account 0. The source does not compare these
 positions; the entrypoint refuses a repeated account (`collect_distinct`, `collect_apart`).
 
 Its assumptions, besides `Input` and the free stack:
@@ -419,8 +419,8 @@ account:
 - The deposit asks it of its move and of its mint. `deposit_owner_builtin` discharges both when the move names neither the
   user's share account nor the account that gets the rest, and the mint does not name the latter: plain facts about the
   instruction's accounts.
-- `keeps_order`, `keeps_transfer` and `keeps_shares` give it for calls that name their accounts by the keys of the input
-  (`OnInput`), from the same rule. `keys_distinct` gives from `UniqueKeys`, that two entries of the input that are not marked
+- `placed_unhanded` and `asks_unhanded` show that a call is not handed the account, and `keeps_shares` applies this to the
+  orders that move shares. `keys_distinct` gives from `UniqueKeys`, that two entries of the input that are not marked
   as repeats have different keys, that accounts which `collectPaired` keeps in different places have different keys.
 
 An account that a call names as writable gets no preservation from these rules. That its token owner stays the same there
