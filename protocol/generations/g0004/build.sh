@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The PerpUp Authors
+# Usage: build.sh [--dry-run] <work directory outside the repository>
+# Builds the pinned Core and OracleAdapter with certification, checks the Lean interface and its proofs against them
+# and compares the tables it writes with the ones the client and the harness use.
+set -euo pipefail
+
+dry=0
+if [[ "${1:-}" == --dry-run ]]; then dry=1; shift; fi
+if [[ $# != 1 || -z "$1" ]]; then
+  echo 'usage: build.sh [--dry-run] <work directory outside the repository>' >&2
+  exit 2
+fi
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+protocol="$(cd "$here/../.." && pwd -P)"
+repo="$(dirname "$protocol")"
+work="$(node - "$1" <<'NODE'
+const {existsSync, realpathSync} = require('node:fs');
+const {basename, dirname, join, resolve} = require('node:path');
+const physical = path => existsSync(path) ? realpathSync(path) : join(physical(dirname(path)), basename(path));
+console.log(physical(resolve(process.argv[2])));
+NODE
+)"
+if [[ "$work/" == "$repo/"* ]]; then
+  echo 'the work directory must be outside the repository' >&2
+  exit 2
+fi
+if (( ! dry )); then
+  mkdir -p "$work"
+fi
+# shellcheck source=../../pins.sh
+source "$protocol/pins.sh"
+# shellcheck source=../verify-checkout.sh
+source "$protocol/generations/verify-checkout.sh"
+percolator_pin='' svm_pin='' lean_pin='' lean_version=''
+generation="$(node "$protocol/read-pin.mjs" next.generation)"
+if [[ "$generation" != g0004 ]]; then
+  echo "the next line of upstream-pins.json is for $generation" >&2
+  exit 1
+fi
+read_commit percolator_pin next.percolatorLean
+read_commit svm_pin next.leanSvm
+read_commit lean_pin next.toolchain.leanCommit
+read_version lean_version next.toolchain.lean
+upstream="$work/percolator-lean"
+svm="$upstream/.lake/packages/lean-svm"
+out="$protocol/.build/generations/g0004/components"
+stage="$work/draft-stage.XXXXXX"
+interface="$here/sources/interface"
+fixtures="$here/client/fixtures"
+rebuild="$repo/tools/verify/rebuild.mjs"
+
+run() {
+  printf ' +'; printf ' %q' "$@"; printf '\n'
+  if (( ! dry )); then "$@"; fi
+}
+
+# Use the release rebuild's archive digests.
+toolchain_archive() {
+  node --input-type=module - "$rebuild" <<'NODE'
+import {pathToFileURL} from 'node:url';
+const {TOOLCHAINS} = await import(pathToFileURL(process.argv[2]).href);
+const toolchain = TOOLCHAINS[`${process.platform}-${process.arch}`];
+if (!toolchain) throw new Error('put the pinned Lean toolchain on PATH');
+console.log(toolchain.asset, toolchain.sha256);
+NODE
+}
+
+lean_is_pinned() {
+  [[ "$(lean --version 2>/dev/null)" == *"commit $lean_pin,"* ]]
+}
+if (( dry )); then
+  printf 'Use Lean %s at %s from PATH or install its SHA-256-checked archive in %s/toolchain.\n' "$lean_version" "$lean_pin" "$work"
+elif ! lean_is_pinned; then
+  if [[ ! -x "$work/toolchain/bin/lean" ]]; then
+    toolchain="$(toolchain_archive)"
+    read -r asset digest <<<"$toolchain"
+    install="$(mktemp -d "$work/lean-install.XXXXXX")"
+    trap 'rm -rf -- "$install"' EXIT
+    name="lean-$lean_version-$asset.tar.zst"
+    run curl --retry 3 -fsSL "https://github.com/leanprover/lean4/releases/download/v$lean_version/$name" -o "$install/$name"
+    [[ "$(shasum -a 256 "$install/$name" | cut -d' ' -f1)" == "$digest" ]] || { echo "$name does not match the pinned SHA-256" >&2; exit 1; }
+    run mkdir "$install/toolchain"
+    run tar --zstd -xf "$install/$name" --strip-components=1 -C "$install/toolchain"
+    run mv "$install/toolchain" "$work/toolchain"
+    rm -rf -- "$install"
+    trap - EXIT
+  fi
+  export PATH="$work/toolchain/bin:$PATH"
+  lean_is_pinned || { echo "wrong Lean toolchain: expected commit $lean_pin" >&2; exit 1; }
+fi
+
+export LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-2}"
+if [[ ! -e "$upstream" ]]; then
+  checkout="$work/percolator-lean.XXXXXX"
+  if (( ! dry )); then
+    checkout="$(mktemp -d "$checkout")"
+    trap 'rm -rf -- "$checkout"' EXIT
+  fi
+  run git -C "$checkout" init -q
+  run git -C "$checkout" fetch -q --depth 1 https://github.com/aeyakovenko/percolator-lean.git "$percolator_pin"
+  run git -C "$checkout" checkout -q --detach FETCH_HEAD
+  run mv "$checkout" "$upstream"
+  trap - EXIT
+fi
+run verify_checkout "$upstream" "$percolator_pin" percolator-lean
+lake_upstream() (
+  cd "$upstream"
+  lake "$@"
+)
+if [[ -d "$svm/.git" ]]; then
+  run verify_checkout "$svm" "$svm_pin" lean-svm
+fi
+run lake_upstream env true
+run verify_checkout "$svm" "$svm_pin" lean-svm
+run verify_lake_packages "$upstream"
+
+# The modules of upstream that sources/interface imports.
+imports="$(sed -n 's/^import \(Percolator\..*\)/\1/p' "$interface"/PerpUpG0004/*.lean | sort -u | tr '\n' ' ')"
+# shellcheck disable=SC2086
+run lake_upstream build lean-svm:lean-svm LeanSVM $imports
+if (( ! dry )); then
+  stage="$(mktemp -d "$stage")"
+  trap 'rm -rf -- "$stage"' EXIT
+fi
+run mkdir -p "$stage/components" "$stage/interface/PerpUpG0004"
+lean_path="$upstream/.lake/build/lib/lean:$svm/.lake/build/lib/lean"
+compile() (
+  cd "$upstream"
+  export LEAN_PATH="$lean_path"
+  "$svm/.lake/build/bin/lean-svm" build "$1" "$2" -o "$stage/components/$3" --certify 2>&1 | tee "$stage/components/${3%.so}.log"
+  grep -q 'refinement   : CERTIFIED' "$stage/components/${3%.so}.log"
+)
+run compile Percolator.Core.Program Percolator.Core.program percolator.so
+run compile Percolator.Oracle.Impl.Adapter Percolator.Oracle.Adapter.entrypoint oracle_adapter.so
+
+# Each module after those it imports.
+for module in Core OracleAdapter Token Bytes CoreProofs OracleAdapterProofs EmitTables; do
+  run env LEAN_PATH="$stage/interface:$lean_path" lean -DwarningAsError=true -R "$interface" \
+    -o "$stage/interface/PerpUpG0004/$module.olean" "$interface/PerpUpG0004/$module.lean"
+done
+if (( dry )); then
+  printf ' + lean %s/Emit.lean, compared with %s/lean.json\n' "$interface" "$fixtures"
+else
+  LEAN_PATH="$stage/interface:$lean_path" PERPUP_KEYS="$fixtures/keys.json" \
+    lean -R "$interface" "$interface/Emit.lean" >"$stage/lean.json"
+  if ! cmp -s "$stage/lean.json" "$fixtures/lean.json"; then
+    cp "$stage/lean.json" "$work/lean.json"
+    echo "client/fixtures/lean.json differs from what Lean writes now, see $work/lean.json" >&2
+    exit 1
+  fi
+fi
+
+run verify_checkout "$upstream" "$percolator_pin" percolator-lean
+run verify_checkout "$svm" "$svm_pin" lean-svm
+run verify_lake_packages "$upstream"
+run mkdir -p "$out"
+if (( dry )); then
+  printf ' + copy %s/*.so to %s/\n' "$stage/components" "$out"
+else
+  run cp "$stage/components/"*.so "$out/"
+fi

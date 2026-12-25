@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "next": {
-    "note": "Basis of Generation 3. leanSvm is the revision this Percolator Lean commit pins in its lake-manifest.json, leanSvmHead the lean-svm default branch on the same day.",
-    "generation": "g0003",
+    "note": "Basis of Generation 4. leanSvm is the revision this Percolator Lean commit pins in its lake-manifest.json, leanSvmHead the lean-svm default branch on the day of resolution.",
+    "generation": "g0004",
     "status": "building",
-    "resolvedOn": "2026-12-23",
-    "percolatorLean": "6655750bab025f10365ccdbc0953364709e09d12",
-    "percolatorLeanCommittedAt": "2026-12-23T00:44:33Z",
-    "leanSvm": "82b05a6123e7655fecdeae77a544747364f3cfad",
-    "leanSvmHead": "9d2def38a37b42a2ad0c9452cd4aa42a4c1e2577",
+    "resolvedOn": "2026-12-25",
+    "percolatorLean": "457977bf3da73a79c0a62e66380a71a704a078cf",
+    "percolatorLeanCommittedAt": "2026-12-24T22:42:38Z",
+    "leanSvm": "1285f53cad9cba1d963c1488d36d51aeaf5eefb3",
+    "leanSvmHead": "e7a6bbd86d6be449ee9e404d8f8128a804ef06ad",
     "toolchain": {
       "lean": "4.36.0",
       "leanSource": "Both lean-toolchain files require Lean 4.36.0.",

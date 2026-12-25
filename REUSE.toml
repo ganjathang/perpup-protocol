@@ -127,3 +127,17 @@ path = [
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 The PerpUp Authors"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Generation 4
+[[annotations]]
+path = [
+  "protocol/generations/g0004/client/fixtures/accounts.json",
+  "protocol/generations/g0004/client/fixtures/keys.json",
+  "protocol/generations/g0004/client/fixtures/lean.json",
+  "protocol/generations/g0004/harness/.gitignore",
+  "protocol/generations/g0004/harness/Cargo.lock",
+  "protocol/generations/g0004/harness/Cargo.toml",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 The PerpUp Authors"
+SPDX-License-Identifier = "Apache-2.0"
