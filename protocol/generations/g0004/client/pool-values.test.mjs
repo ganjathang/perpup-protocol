@@ -66,8 +66,8 @@ const short = (state, capital, more = {}) => ({
   pool: {market: 'M', marketId: 1n, lockedShares: 5n, feeCarry: 0n}, dex: 'D', shareSupply: 100n,
   market: {state, dex: 'D', marketId: 1n, markPrice: 70_000_000n, kLong: K(70_000_000n), kShort: -K(70_000_000n) + K(100_000_000n),
     lastOracleSlot: 1_000n, maxStaleness: 9_000n, oiLong: 10_000_000n, oiShort: 10_000_000n, rawBasisLong: 10_000_000n,
-    rawBasisShort: 10_000_000n, activeLegs: 2n, ...more},
-  portfolio: {capital, legs: [{market: 'M', side: 2, rawBasis: 10_000_000n, entryK: K(50_000_000n), posPnl: 0n, lockedMm: 100_000_000n}]},
+    rawBasisShort: 10_000_000n, activeLegs: 2n, rewardAccrued: 0n, buffer: 0n, ...more},
+  portfolio: {dex: 'D', capital, legs: [{market: 'M', marketId: 1n, side: 2, rawBasis: 10_000_000n, entryK: K(50_000_000n), posPnl: 0n, lockedMm: 100_000_000n}]},
 });
 const clock = {slot: 1_001n, now: 0n};
 const nextSteps = (inputs, at = clock) => [settlement(inputs, at).waits, resolvedRedemption(inputs, at, 1n).waits];
@@ -90,4 +90,28 @@ test('a pool whose money covers the loss takes no liquidate', () => {
 test('Core closes nothing in an active market without a young price', () => {
   for (const waits of nextSteps(short('active', 0n), {slot: 10_001n, now: 0n})) assert.equal(waits.send, 'startWindDown');
   for (const waits of nextSteps(short('windDown', 0n), {slot: 10_001n, now: 0n})) assert.equal(waits.send, 'liquidate');
+});
+
+test('a pool that its unsettled reward makes solvent takes the fee settlement next', () => {
+  for (const state of ['active', 'windDown']) {
+    for (const waits of nextSteps(short(state, 99_999_999n, {rewardAccrued: 100n}))) assert.equal(waits.send, 'settleFees', state);
+    // Eighty atoms are credited: one atom more is missing than they cover.
+    for (const waits of nextSteps(short(state, 99_999_919n, {rewardAccrued: 100n}))) assert.equal(waits.send, 'liquidate', state);
+    for (const waits of nextSteps(short(state, 99_999_920n, {rewardAccrued: 100n}))) assert.equal(waits.send, 'settleFees', state);
+  }
+  for (const waits of nextSteps(short('active', 99_999_999n, {rewardAccrued: 100n}), {slot: 10_001n, now: 0n})) {
+    assert.equal(waits.send, 'startWindDown');
+  }
+});
+
+test('no liquidation is named where Core would not find the position or a price', () => {
+  const broke = short('active', 0n);
+  const [leg] = broke.portfolio.legs;
+  const others = [
+    {...broke, portfolio: {...broke.portfolio, dex: 'E'}},
+    {...broke, portfolio: {...broke.portfolio, legs: [{...leg, marketId: 2n}]}},
+    short('active', 0n, {markPrice: 0n}),
+  ];
+  for (const inputs of others) for (const waits of nextSteps(inputs)) assert.notEqual(waits.send, 'liquidate');
+  for (const waits of nextSteps(short('windDown', 0n, {markPrice: 0n}))) assert.equal(waits.send, 'liquidate');
 });

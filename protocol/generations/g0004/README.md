@@ -177,10 +177,11 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
 - There is no capacity refresh and no pause; the matcher replaces both.
 - In a resolved market a holder redeems after every position was claimed, which anyone may do. For `SettleLocked` and
   `RedeemResolved` the client says what is waited for, with a next step or what is missing, and no amount before that.
-  For a pool that cannot pay its loss, and whose portfolio Core therefore does not refresh, that step is Core's
-  liquidation (opcode 12). In the states of `harness/tests/lp/differential.rs`, drawn and fixed, the programs accept each
-  step that it names; other states are not tested. The client reads the pool's portfolio only: it does not see whether a
-  trader's portfolio needs the liquidation.
+  For a pool that cannot pay its loss, and whose portfolio Core therefore does not refresh, that step is the fee
+  settlement where the unsettled reward covers what is missing, and otherwise Core's liquidation (opcode 12). In the
+  states of `harness/tests/lp/differential.rs`, drawn and fixed, the programs accept each step that it names; other
+  states are not tested. The client reads the pool's portfolio only: it does not see whether a trader's portfolio needs
+  the liquidation.
 
 `LpModel.lean` of `sources/proofs/` restates the released arithmetic and request model for these rules,
 `LpDecision.lean` the decision of an execution, `LpPots.lean` who gets what, and `LpRuns.lean` accepted runs of the

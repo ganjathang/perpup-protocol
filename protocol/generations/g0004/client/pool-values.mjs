@@ -217,8 +217,7 @@ export function resolvedRedemption(inputs, clock, shares, {minOut = 0n, flags = 
   if (market.state === 'malformed') return {waits: waiting(1407, 'the market account cannot be read', null)};
   if (market.state === 'active') {
     if (isOverdue(market, clock)) return {waits: overdue(1407)};
-    if (isBroke(inputs, market, inputs.portfolio)) return {waits: liquidation(1407)};
-    return {waits: waiting(1407, 'the market is not resolved', 'requestRedeem')};
+    return {waits: unhealthy(1407, inputs, market) ?? waiting(1407, 'the market is not resolved', 'requestRedeem')};
   }
   if (market.state === 'windDown') return {waits: windingDown(1407, inputs, market)};
   if (pool.lockedShares !== 0n) {
@@ -252,11 +251,14 @@ const overdue = code => waiting(code, 'the market has had no price for too long'
  * own (pin 457977bf): `closeBroken` in `Percolator/Core/Impl/PortfolioWalk.lean` goes on only when the debts are
  * larger than the free money, and `settle` in `Impl/Settle.lean` takes a loss from the unpaid gain, then from the
  * money locked for the position. The pool trades in one market, so its free money is its capital. A portfolio
- * with positions in several markets cannot be judged from one market: the answer is then false.
+ * with positions in several markets cannot be judged from one market: the answer is then false. It is false as
+ * well where Core does not take the position: the portfolio of another DEX, the leg of another market id
+ * (`PortfolioWalk.lean`), or an active market without a mark (`young` in `Impl/Portfolio.lean`).
  */
-function isBroke({pool}, market, {capital, legs}) {
+function isBroke({pool, dex}, market, {dex: of, capital, legs}) {
   const [leg] = legs;
-  if (legs.length !== 1 || leg.market !== pool.market || leg.side === SIDE.none) return false;
+  if (of !== dex || legs.length !== 1 || leg.market !== pool.market || leg.marketId !== market.marketId || leg.side === SIDE.none) return false;
+  if (market.state === 'active' && market.markPrice === 0n) return false;
   const k = leg.side === SIDE.long ? market.kLong : market.kShort;
   if (leg.entryK <= k) return false;
   const scale = POLICY.POS_SCALE * K_SCALE;
@@ -264,15 +266,27 @@ function isBroke({pool}, market, {capital, legs}) {
   return lost > leg.posPnl + leg.lockedMm + capital;
 }
 
-/** Core's close of the pool's position. It takes a market that winds down, or an active one with a young price. */
-const liquidation = code => waiting(code, 'the pool cannot pay its loss, so its portfolio cannot be refreshed', 'liquidate',
-  needs("Core's liquidate (opcode 12) on the pool's portfolio, with the DEX and the market", 'anyone'));
+/**
+ * The step for a pool whose portfolio Core does not refresh, or null when it refreshes it. The fee settlement
+ * credits the pool's capital without a refresh, in an active market and in one that winds down, so it comes first
+ * where that is enough. Otherwise Core closes the position, in a market that winds down or has a young price.
+ */
+function unhealthy(code, inputs, market) {
+  const {pool, dex, portfolio} = inputs;
+  if (!isBroke(inputs, market, portfolio)) return null;
+  const credited = {...portfolio, capital: portfolio.capital + settledFees(pool, market, dex).toCapital};
+  if (!isBroke(inputs, market, credited)) {
+    return waiting(code, 'the pool cannot pay its loss until its fees are settled', 'settleFees',
+      needs("the Wrapper's SettleFees (opcode 9) on the pool", 'anyone'));
+  }
+  return waiting(code, 'the pool cannot pay its loss, so its portfolio cannot be refreshed', 'liquidate',
+    needs("Core's liquidate (opcode 12) on the pool's portfolio, with the DEX and the market", 'anyone'));
+}
 
 /** A market that winds down resolves once nobody holds anything in it. */
 function windingDown(code, inputs, market) {
   if (isEmpty(market)) return waiting(code, 'the market is winding down and not resolved yet', 'resolve');
-  if (isBroke(inputs, market, inputs.portfolio)) return liquidation(code);
-  return waiting(code, 'positions are still open', 'clearPosition',
+  return unhealthy(code, inputs, market) ?? waiting(code, 'positions are still open', 'clearPosition',
     needs("the portfolios that hold a position, each refreshed first; Core's liquidate closes one that cannot be refreshed", 'anyone'));
 }
 
@@ -327,8 +341,8 @@ export function settlement(inputs, clock) {
       return crank(1418, `valuations wait until the mark has reached the price${about}`, {steps});
     };
     const waits = early();
-    if (isBroke(inputs, market, portfolio)) return {waits: liquidation(waits ? waits.code : CORE_INSUFFICIENT_MARGIN)};
-    if (waits) return {waits};
+    const stuck = unhealthy(waits ? waits.code : CORE_INSUFFICIENT_MARGIN, inputs, market);
+    if (stuck ?? waits) return {waits: stuck ?? waits};
   }
   const values = poolValues(inputs);
   if (values.waits) return {waits: values.waits};

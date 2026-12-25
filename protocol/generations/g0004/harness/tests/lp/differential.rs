@@ -58,6 +58,7 @@ impl World {
                 }
             },
             "claimResolved" => for k in portfolios { after.claim(p, k) },
+            "settleFees" => { after.must(&[compute_limit(1_400_000), after.ix_settle_fees(p)], &[]); }
             "liquidate" => { after.must(&[core_ix(vec![12], vec![r(dex()), w(p.portfolio), w(p.market)])], &[]); }
             "crank" => after.crank(p),
             "refresh" => for k in portfolios { after.refresh(p, k) },
@@ -221,4 +222,51 @@ fn the_client_names_the_liquidation_of_a_pool_that_cannot_pay() {
     assert_eq!(told(&old, "active, too old", "startWindDown"), (1413, 1407));
     world.wind_down(&p);
     assert_eq!(told(&world, "winding down", "liquidate"), (1413, 1407));
+}
+
+/// The pool lacks one atom for its loss and its market's reward is not settled: the fee settlement, which
+/// refreshes nothing, credits what is missing, and the client names it instead of the liquidation.
+#[test]
+fn the_client_names_the_fee_settlement_that_keeps_a_pool_from_liquidation() {
+    let (mut world, p) = World::positioned(50_000_000);
+    let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
+    world.priced_round(&p);
+    world.executes(&p, request);
+    assert!(world.u(p.key, pol::LOCKED) > 0);
+    // Only an opening pays a fee: a second trader sells a little, which reduces the pool's position.
+    world.trader("ann", 100 * USDC);
+    world.trade(&p, "ann", false, false, world.capacity(&p) / 100);
+    world.mark_to(&p, 70_000_000);
+    assert!(world.u(p.market, mkt::REWARD) > 1, "the trade left no reward");
+    // Core's loss of the pool's short position, one atom more than the unpaid gain, the lock and the capital.
+    let (own, market) = (world.data(p.portfolio), world.data(p.market));
+    let leg = pfl::LEGS + usize::from(world.position(&p, p.portfolio).unwrap().place) * pfl::LEG;
+    let [units, entry, gain, lock] = [48, 56, 64, 88].map(|at| u128::from(u64_at(&own, leg + at)));
+    let lost = (units * (entry - u128::from(u64_at(&market, 312)))).div_ceil(10_000_000_000);
+    world.patch_u64(p.portfolio, pfl::CAPITAL, u64::try_from(lost - gain - lock - 1).unwrap());
+
+    let mut winding = world.clone();
+    winding.wind_down(&p);
+    for (mut world, what, code, next) in [(world, "active", 107, None), (winding, "winding down", 1413, Some("clearPosition"))] {
+        let ask = |world: &World| {
+            let ask = serde_json::json!({ "clock": world.clock_asked(), "redeem": { "shares": "1", "held": world.held(&p, "alice").to_string() } });
+            world.answer(&p, None, serde_json::json!({}), ask)
+        };
+        let told = ask(&world);
+        for name in ["settlement", "redemption"] { assert_eq!(told[name]["waits"]["send"], "settleFees", "{what}: {told}"); }
+        let refresh = send(&mut world.clone(), &[], &[compute_limit(1_400_000), world.ix_refresh(&p, p.portfolio)]);
+        assert!(!refresh.accepted, "{what}: the pool can be refreshed before the settlement");
+        assert_eq!(world.settlement_agrees(&p, what), code);
+        assert_eq!(world.redemption_agrees(&p, what, 1, 0, ACCEPT_ZERO), 1407);
+        world.must(&[compute_limit(1_400_000), world.ix_settle_fees(&p)], &[]);
+        world.refresh(&p, p.portfolio);
+        let told = ask(&world);
+        for name in ["settlement", "redemption"] {
+            let step = told[name]["waits"]["send"].as_str();
+            assert!(step != Some("settleFees") && step != Some("liquidate"), "{what}: {told}");
+            if let Some(next) = next { assert_eq!(step, Some(next), "{what}: {told}"); }
+        }
+        world.settlement_agrees(&p, what);
+        world.redemption_agrees(&p, what, 1, 0, ACCEPT_ZERO);
+    }
 }
