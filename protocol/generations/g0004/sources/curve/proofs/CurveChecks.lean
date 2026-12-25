@@ -6,14 +6,18 @@
   state that meets them, and a broken version of an instruction contradicts the conclusion.
 
   The state is built here: one pool, its accounts, and a stand-in for the Token program that moves balances. The theorems
-  below prove that this state and this stand-in satisfy the hypotheses. The `#guard` lines execute the compiled Lean of
-  the instructions on it; they are tests by evaluation, not proofs.
+  `selling_met`, `buying_met`, `resetting_met` and `sweeping_met` prove the hypotheses for the very states that the
+  `#guard` lines start from. The `#guard` lines execute the compiled Lean of the instructions on them; that these runs
+  succeed is a test by evaluation, not a proof. The stand-in is not the Token program: it refuses calls whose write
+  window is larger than the room of an account, which the theorems assume of the run (`RunFits`).
 -/
 import PerpUpG0004.CurveHandlers
+import PerpUpG0004.GraduationProofs
 
 namespace PerpUpG0004.CurveChecks
 
 open LeanSVM LeanSVM.CPI LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.DslArith PerpUpG0004.Curve PerpUpG0004.CurveHandlers PerpUpG0003.Steps PerpUpG0003.Payment
+open PerpUpG0004.CallFrame (Within Fits RunFits Spaced)
 
 /-! ### Where things are -/
 
@@ -133,7 +137,34 @@ def over (m : UInt64 → UInt8) (inv : CpiInvocation) (a : UInt64) : List UInt64
   | [] => m a
   | f :: r => if f ≤ a ∧ a < f + 8 then (moved m inv f >>> (8 * (a - f))).toUInt8 else over m inv a r
 
-def token (m : UInt64 → UInt8) (inv : CpiInvocation) : UInt64 × (UInt64 → UInt8) := (0, fun a => over m inv a fields)
+/-- The bytes of data that every account of this world has room for: no account is longer than 10240. -/
+def room (_ : UInt64) : Nat := 10240
+
+/-- No write window of the call is longer than `room`, in either mode of the runtime. -/
+def small (m : UInt64 → UInt8) (inv : CpiInvocation) (after : UInt64 → UInt8) : Bool :=
+  (cpiActiveInfos m inv).all fun info => [CpiWritebackMode.direct, .committed].all fun mode =>
+    match cpiWriteWindowOf m after inv info mode with
+    | none => true
+    | some w => decide (w.maxLen.toNat ≤ 10240)
+
+def written (m : UInt64 → UInt8) (inv : CpiInvocation) (a : UInt64) : UInt8 := over m inv a fields
+
+def token (m : UInt64 → UInt8) (inv : CpiInvocation) : UInt64 × (UInt64 → UInt8) :=
+  if small m inv (written m inv) then (0, written m inv) else (1, m)
+
+/-- Every call that the stand-in accepts fits. -/
+theorem token_within {s : SvmState} (h : s.cpiHandler = token) : Within room s := by
+  intro m inv z
+  rw [h] at z ⊢
+  unfold token at z ⊢
+  split at z
+  · rename_i ok
+    rw [ite_eq_left ok]
+    intro info mine mode w e _ _
+    have one := List.all_eq_true.mp (List.all_eq_true.mp ok info mine) mode (by cases mode <;> simp)
+    simp only [e] at one
+    exact of_decide_eq_true one
+  · cases z
 
 /-! ### The state -/
 
@@ -175,70 +206,44 @@ def place (s : SvmState) : Nat → List UInt64 → SvmState
 
 def programBytes : List UInt8 := [programId.1, programId.2.1, programId.2.2.1, programId.2.2.2].flatMap leBytes
 
-def patched (s : SvmState) : SvmState :=
-  ((s.writeU64 (base 8 + 8) TOKEN_PROGRAM_0).writeU64 (base 1 + 40) programId.1).writeU64 (base 1 + 80) curveSize
+/-- The first word of the address of the pool, as `curveAddress` computes it. -/
+def curveWord : UInt64 := 10004732527894595278
 
-/-- The three words that `patched` writes, and what it leaves alone. -/
-theorem patched_reads (s : SvmState) :
-    (patched s).readU64 (base 8 + 8) = TOKEN_PROGRAM_0 ∧ (patched s).readU64 (base 1 + 40) = programId.1 ∧
-      (patched s).readU64 (base 1 + 80) = curveSize ∧ ∀ y : UInt64, y.toNat < 0x400000000 → (patched s).mem y = s.mem y := by
-  have a : (base 8 + 8).toNat = 0x400040008 := rfl
-  have b : (base 1 + 40).toNat = 0x400008028 := rfl
-  have c : (base 1 + 80).toNat = 0x400008050 := rfl
-  unfold patched
-  have w1 := wrote64 s (p := base 8 + 8) (v := TOKEN_PROGRAM_0) (by omega)
-  have w2 := wrote64 (s.writeU64 (base 8 + 8) TOKEN_PROGRAM_0) (p := base 1 + 40) (v := programId.1) (by omega)
-  have w3 := wrote64 ((s.writeU64 (base 8 + 8) TOKEN_PROGRAM_0).writeU64 (base 1 + 40) programId.1) (p := base 1 + 80) (v := curveSize) (by omega)
-  refine ⟨?_, ?_, SvmState.readU64_writeU64_same .., fun y l =>
-    (w3.mem y (by omega)).trans ((w2.mem y (by omega)).trans (w1.mem y (by omega)))⟩
-  · exact (w3.r64 (by omega) (by omega)).trans ((w2.r64 (by omega) (by omega)).trans (SvmState.readU64_writeU64_same ..))
-  · exact (w3.r64 (by omega) (by omega)).trans (SvmState.readU64_writeU64_same ..)
+/-- The first words of the addresses of the pool and of the accounts that the calls may write. -/
+def finals : List (UInt64 × UInt64) :=
+  [(base 1 + 8, curveWord), (base 2 + 8, 0xbbbb), (base 3 + 8, 0xcccc), (base 5 + 8, 0xdddd), (base 6 + 8, 0xeeee),
+   (base 7 + 8, 0xffff), (base 10 + 8, 0x1234)]
 
-/-- The state an instruction starts in. The length of the curve record, its owner and the address of the Token program
-    are written once more at the end, so that the theorems below read them without unfolding the whole state. -/
+def patched (phase : UInt8) (s : SvmState) : SvmState := GraduationProofs.put (s.writeU8 (base 1 + 88 + Crv.phase) phase) finals
+
+theorem put_mem (l : List (UInt64 × UInt64)) (a : UInt64) (h : ∀ w ∈ l, w.1.toNat + 8 < 2 ^ 64 ∧ (a.toNat < w.1.toNat ∨ w.1.toNat + 8 ≤ a.toNat)) :
+    ∀ s : SvmState, (GraduationProofs.put s l).mem a = s.mem a := by
+  induction l with
+  | nil => exact fun _ => rfl
+  | cons w rest ih =>
+    intro s
+    have here := h w List.mem_cons_self
+    exact (ih (fun v m => h v (List.mem_cons_of_mem _ m)) _).trans ((wrote64 s here.1).mem a here.2)
+
+theorem patched_low (phase : UInt8) (s : SvmState) (y : UInt64) (l : y.toNat < 0x400000000) : (patched phase s).mem y = s.mem y := by
+  refine (put_mem finals y (fun w m => ?_) _).trans ?_
+  · simp only [finals, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> refine ⟨by decide, Or.inl (Nat.lt_of_lt_of_le l (by decide))⟩
+  · have at' : (base 1 + 88 + Crv.phase).toNat = 0x400008060 := rfl
+    exact (wrote8 s (p := base 1 + 88 + Crv.phase) (v := phase)).mem y (by omega)
+
+theorem patched_phase (phase : UInt8) (s : SvmState) : (patched phase s).readU8 (base 1 + 88 + Crv.phase) = phase := by
+  refine (put_mem finals (base 1 + 88 + Crv.phase) (by decide) _).trans ?_
+  simp [SvmState.writeU8]
+
+/-- The state an instruction starts in. The phase of the pool and the first words of the addresses are written once more at
+    the end, so that the theorems below read them without unfolding the whole state. A `#guard` below shows that the
+    pool's word is the computed one. -/
 def world (n : Numbers) (roles : List UInt64) : SvmState :=
-  { patched (place (pool n) 0 roles) with
+  { patched n.phase (place (pool n) 0 roles) with
     callerProgramId := programBytes, stackSp := 0x200001000, cpiHandler := token }
 
-/-- Reading the memory of a starting state is reading the patched memory. Stated once, so that no proof below has to
-    unfold the state. -/
-theorem world_read (n : Numbers) (roles : List UInt64) (p : UInt64) :
-    (world n roles).readU64 p = (patched (place (pool n) 0 roles)).readU64 p := by
-  unfold world SvmState.readU64
-  rfl
-
 /-! ### The hypotheses can be met -/
-
-theorem over_outside (m : UInt64 → UInt8) (inv : CpiInvocation) (a : UInt64) (l : List UInt64)
-    (h : ∀ f ∈ l, ¬ (f ≤ a ∧ a < f + 8)) : over m inv a l = m a := by
-  induction l with
-  | nil => rfl
-  | cons f r ih =>
-    rw [over, ite_eq_right (h f List.mem_cons_self)]
-    exact ih fun g hg => h g (List.mem_cons_of_mem _ hg)
-
-/-- The stand-in leaves alone every byte of the first 120 of every account. -/
-theorem token_head (m : UInt64 → UInt8) (inv : CpiInvocation) (i a : UInt64) (hi : i.toNat < 16)
-    (l : (base i).toNat + 8 ≤ a.toNat) (r : a.toNat < (base i).toNat + 120) : (token m inv).2 a = m a := by
-  have at' : (base i).toNat = 0x400000000 + 0x8000 * i.toNat := by
-    unfold base
-    rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
-  refine over_outside m inv a fields fun f hf ⟨x, y⟩ => ?_
-  have x' := UInt64.le_iff_toNat_le.mp x
-  have y' := UInt64.lt_iff_toNat_lt.mp y
-  simp only [fields, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;> simp at x' y' <;> omega
-
-/-- The record of the curve, data and all, is not among the words it writes. -/
-theorem token_record (m : UInt64 → UInt8) (inv : CpiInvocation) (a : UInt64) (h : Record (base 1) a) : (token m inv).2 a = m a := by
-  have at' : (base 1).toNat = 0x400008000 := rfl
-  have size : curveSize.toNat = 576 := rfl
-  obtain ⟨l, r, -⟩ := h
-  refine over_outside m inv a fields fun f hf ⟨x, y⟩ => ?_
-  have x' := UInt64.le_iff_toNat_le.mp x
-  have y' := UInt64.lt_iff_toNat_lt.mp y
-  simp only [fields, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl <;> simp at x' y' <;> omega
 
 theorem slot_at (s : SvmState) (k : Nat) (roles : List UInt64) (bound : k + roles.length ≤ 16) :
     (place s k roles).cpiHandler = s.cpiHandler ∧
@@ -268,86 +273,90 @@ theorem slot_at (s : SvmState) (k : Nat) (roles : List UInt64) (bound : k + role
         have := inside j (by simpa using h)
         rwa [show k + 1 + j = k + (j + 1) by omega] at this
 
-/-- In the world of these checks, the program passed as the Token program is not the program that owns the curve,
-    whatever handler it runs. -/
-theorem hypotheses_other (n : Numbers) (roles : List UInt64) (s : SvmState) (same : ∀ p, s.readU64 p = (world n roles).readU64 p) :
-    readPubkey s (base 8 + 8) ≠ readPubkey s (base 1 + 40) := by
-  intro e
-  have first : s.readU64 (base 8 + 8) = s.readU64 (base 1 + 40) := congrArg (·.w0) e
-  have r := patched_reads (place (pool n) 0 roles)
-  rw [same, same, world_read, world_read, r.1, r.2.1] at first
-  exact absurd first (by decide)
+theorem world_mem (n : Numbers) (roles : List UInt64) (a : UInt64) :
+    (world n roles).mem a = (patched n.phase (place (pool n) 0 roles)).mem a := by
+  unfold world
+  rfl
 
-/-- The hypotheses of the theorems of CurveHandlers about the accounts, the instruction data, the stack and the two
-    assumed runtime rules hold together: for every account array whose positions hold roles below 16, with the curve
-    record at position `p` and the Token program at position `q`. -/
-theorem hypotheses_met (n : Numbers) (roles : List UInt64) (len : roles.length ≤ 16) (low : ∀ r ∈ roles, r.toNat < 16) :
-    Input (world n roles) arr roles.length ∧ Near (world n roles) data ∧ 4096 ≤ (world n roles).stackSp.toNat ∧
-    Shielded (world n roles) (readPubkey (world n roles) (base 1 + 40)) (base 8) (base 1) ∧
-    AddressesKept (world n roles) (Slots (world n roles) arr roles.length) ∧ data.toNat + 37 ≤ (base 1).toNat := by
-  have sp : (world n roles).stackSp.toNat = 0x200001000 := rfl
-  have handler : (world n roles).cpiHandler = token := rfl
+/-- `s` is the starting state with some other instruction data: the same bytes below the data and in the accounts. -/
+structure Starts (n : Numbers) (roles : List UInt64) (s : SvmState) : Prop where
+  mem : ∀ a : UInt64, a.toNat < data.toNat ∨ 0x400000000 ≤ a.toNat → s.mem a = (world n roles).mem a
+  sp : s.stackSp = 0x200001000
+  handler : s.cpiHandler = token
+
+theorem Starts.word {n : Numbers} {roles : List UInt64} {s : SvmState} (h : Starts n roles s) {q x : UInt64} (hq : 0x400000000 ≤ q.toNat)
+    (fits : q.toNat + 8 ≤ 2 ^ 64) (e : GraduationProofs.seen q finals none = some x) : s.readU64 q = x := by
+  refine Eq.trans ?_ (GraduationProofs.word (s := (place (pool n) 0 roles).writeU8 (base 1 + 88 + Crv.phase) n.phase) e fits (by decide))
+  exact read64_same fits fun y l _ => (h.mem y (Or.inr (by omega))).trans (world_mem n roles y)
+
+theorem Starts.phase {n : Numbers} {roles : List UInt64} {s : SvmState} (h : Starts n roles s) :
+    s.readU8 (base 1 + 88 + Crv.phase) = n.phase :=
+  ((h.mem _ (Or.inr (by decide))).trans (world_mem n roles _)).trans (patched_phase n.phase _)
+
+/-- The accounts that the calls of the instructions may write, by role. -/
+def paid : List UInt64 := [2, 3, 5, 6, 7, 10]
+
+/-- The premises that all the theorems share hold in every such state, whatever the roles at the positions are, and every
+    program run from it `RunFits`. The key of the pool is none of the keys of the accounts `paid`. -/
+theorem hypotheses_met {n : Numbers} {roles : List UInt64} {s : SvmState} (h : Starts n roles s) (len : roles.length ≤ 16)
+    (low : ∀ r ∈ roles, r.toNat < 16) :
+    Input s arr roles.length ∧ Near s data ∧ 4096 ≤ s.stackSp.toNat ∧ s.stackSp.toNat < ACC_MEM_LO.toNat ∧ Spaced room s arr roles.length ∧
+    (∀ {α : Type} (f : SolanaM α), RunFits room f s) ∧ (∀ r ∈ paid, readPubkey s (base 1 + 8) ≠ readPubkey s (base r + 8)) ∧
+    ∀ (i : UInt64) (l : i.toNat < roles.length), s.readU64 (arr + 8 * i) = base roles[i.toNat] := by
+  have sp : s.stackSp.toNat = 0x200001000 := by rw [h.sp]; rfl
   obtain ⟨-, -, inside⟩ := slot_at (pool n) 0 roles (by omega)
-  have slot (i : UInt64) (h : i.toNat < roles.length) : (world n roles).readU64 (arr + 8 * i) = base roles[i.toNat] := by
-    have := inside i.toNat h
+  have slot (i : UInt64) (l : i.toNat < roles.length) : s.readU64 (arr + 8 * i) = base roles[i.toNat] := by
+    have := inside i.toNat l
     rw [Nat.zero_add, UInt64.ofNat_toNat] at this
     refine Eq.trans ?_ this
     have a : arr.toNat = 0x300000000 := rfl
+    have d : data.toNat = 0x300001000 := rfl
     have e : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by
       rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
-    have b : (base 1 + 80).toNat = 0x400008050 := rfl
-    have r := (patched_reads (place (pool n) 0 roles)).2.2.2
-    exact read64_same (by omega) (fun y l m => r y (by omega))
-  have size : (world n roles).readU64 (base 1 + 80) = curveSize :=
-    (world_read n roles _).trans (patched_reads (place (pool n) 0 roles)).2.2.1
-  have at' (r : UInt64) (h : r.toNat < 16) : (base r).toNat = 0x400000000 + 0x8000 * r.toNat := by
+    exact read64_same (by omega) fun y _ m => ((h.mem y (Or.inl (by omega))).trans (world_mem n roles y)).trans (patched_low _ _ y (by omega))
+  have at' (r : UInt64) (l : r.toNat < 16) : (base r).toNat = 0x400000000 + 0x8000 * r.toNat := by
     unfold base
     rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
-  have role (i : Nat) (h : i < roles.length) : roles[i].toNat < 16 := low _ (List.getElem_mem h)
-  have account' (r : UInt64) (h : r.toNat < 16) : Account (base r) := by
-    have e := at' r h
+  have role (i : Nat) (l : i < roles.length) : roles[i].toNat < 16 := low _ (List.getElem_mem l)
+  have account' (r : UInt64) (l : r.toNat < 16) : Account (base r) := by
+    have e := at' r l
     exact ⟨by rw [show ACC_MEM_LO.toNat = 0x400000000 from rfl]; omega, by omega⟩
-  refine ⟨⟨?_, ?_, fun i h => ?_, fun i j hi hj => ?_⟩, ⟨?_, ?_⟩, by omega, ?_, ?_, by decide⟩
-  · rw [sp]; decide
-  · rw [show arr.toNat = 0x300000000 from rfl, show ACC_MEM_LO.toNat = 0x400000000 from rfl]; omega
-  · rw [slot i h]; exact account' _ (role _ h)
-  · rw [slot i hi, slot j hj]
+  have apart (i j : UInt64) (hi : i.toNat < roles.length) (hj : j.toNat < roles.length) :
+      base roles[i.toNat] = base roles[j.toNat] ∨ (base roles[i.toNat]).toNat + 0x8000 ≤ (base roles[j.toNat]).toNat ∨
+        (base roles[j.toNat]).toNat + 0x8000 ≤ (base roles[i.toNat]).toNat := by
     have a := at' _ (role _ hi); have b := at' _ (role _ hj)
-    have z : extent = 10328 := rfl
     by_cases e : roles[i.toNat].toNat = roles[j.toNat].toNat
     · exact Or.inl (congrArg base (UInt64.toNat_inj.mp e))
     · exact Or.inr (by omega)
+  have z : extent = 10328 := rfl
+  refine ⟨⟨?_, ?_, fun i l => ?_, fun i j hi hj => ?_⟩, ⟨?_, by decide⟩, by rw [sp]; decide, by rw [sp]; decide, fun i j hi hj => ?_, fun f => (token_within h.handler).run_fits f, fun r m e => ?_, slot⟩
   · rw [sp]; decide
-  · decide
-  · refine ⟨fun _ _ _ m inv _ _ _ _ a w => ?_, rfl, size, account' 1 (by decide), account' 8 (by decide), hypotheses_other n roles (world n roles) (fun _ => rfl)⟩
-    rw [handler]
-    rcases w with w | ⟨l, r⟩
-    · exact token_record _ _ _ w
-    · exact token_head _ _ 8 _ (by decide) l (by omega)
-  · intro m inv x ⟨i, h, e⟩ _ _ _ a l r
-    rw [handler, e, slot i h] at *
-    exact token_head _ _ _ _ (role _ h) l (by omega)
+  · rw [show arr.toNat = 0x300000000 from rfl, show ACC_MEM_LO.toNat = 0x400000000 from rfl]; omega
+  · rw [slot i l]; exact account' _ (role _ l)
+  · rw [slot i hi, slot j hj]
+    rcases apart i j hi hj with e | e | e
+    · exact Or.inl e
+    · exact Or.inr (Or.inl (by omega))
+    · exact Or.inr (Or.inr (by omega))
+  · rw [sp]; decide
+  · rw [slot i hi, slot j hj]
+    unfold CallFrame.Beside room PerpUpG0003.Steps.Aside
+    rcases apart i j hi hj with e | e | e
+    · exact ⟨Or.inl e, fun l => by rw [e] at l; omega⟩
+    · exact ⟨Or.inr (Or.inl (by omega)), fun _ => by omega⟩
+    · exact ⟨Or.inr (Or.inr (by omega)), fun l => by omega⟩
+  · have first : s.readU64 (base 1 + 8) = s.readU64 (base r + 8) := congrArg (·.w0) e
+    rw [h.word (q := base 1 + 8) (x := curveWord) (by decide) (by decide) (by decide)] at first
+    simp only [paid, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl | rfl
+    · rw [h.word (q := base 2 + 8) (x := 0xbbbb) (by decide) (by decide) (by decide)] at first; exact absurd first (by decide)
+    · rw [h.word (q := base 3 + 8) (x := 0xcccc) (by decide) (by decide) (by decide)] at first; exact absurd first (by decide)
+    · rw [h.word (q := base 5 + 8) (x := 0xdddd) (by decide) (by decide) (by decide)] at first; exact absurd first (by decide)
+    · rw [h.word (q := base 6 + 8) (x := 0xeeee) (by decide) (by decide) (by decide)] at first; exact absurd first (by decide)
+    · rw [h.word (q := base 7 + 8) (x := 0xffff) (by decide) (by decide) (by decide)] at first; exact absurd first (by decide)
+    · rw [h.word (q := base 10 + 8) (x := 0x1234) (by decide) (by decide) (by decide)] at first; exact absurd first (by decide)
 
-/-- Any state with the memory of a starting state and the runtime's built-in programs. -/
-theorem builtin_met (n : Numbers) (roles : List UInt64) (s : SvmState) (handled : s.cpiHandler = defaultCpiHandler)
-    (same : ∀ p, s.readU64 p = (world n roles).readU64 p) :
-    Shielded s (readPubkey s (base 1 + 40)) (base 8) (base 1) ∧ AddressesKept s (Slots s arr roles.length) := by
-  refine ⟨⟨undisturbed_builtin handled _ _ _, rfl, ?_, ⟨by decide, by decide⟩, ⟨by decide, by decide⟩, ?_⟩, addressesKept_builtin handled _⟩
-  · rw [same, world_read]; exact (patched_reads _).2.2.1
-  · exact hypotheses_other n roles s same
-
-theorem handled_reads (w : SvmState) (handler : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8)) (p : UInt64) :
-    { w with cpiHandler := handler }.readU64 p = w.readU64 p := rfl
-
-/-- **The same with the runtime's built-in programs.** The two runtime rules are not assumed here: the default handler of
-    lean-svm obeys them (`undisturbed_builtin`, `addressesKept_builtin`), in this world as in every other. -/
-theorem hypotheses_met_builtin (n : Numbers) (roles : List UInt64) :
-    ∃ s : SvmState, s.cpiHandler = defaultCpiHandler ∧ (∀ p, s.readU64 p = (world n roles).readU64 p) ∧
-      Shielded s (readPubkey s (base 1 + 40)) (base 8) (base 1) ∧ AddressesKept s (Slots s arr roles.length) := by
-  have r := handled_reads (world n roles) defaultCpiHandler
-  generalize e : { world n roles with cpiHandler := defaultCpiHandler } = s at r
-  have handled : s.cpiHandler = defaultCpiHandler := by rw [← e]
-  exact ⟨s, handled, r, builtin_met n roles s handled r⟩
+theorem starts (n : Numbers) (roles : List UInt64) : Starts n roles (world n roles) := ⟨fun _ _ => rfl, rfl, rfl⟩
 
 /-! ### The instructions succeed, and broken ones contradict the conclusions -/
 
@@ -366,6 +375,24 @@ def amount (s : SvmState) (i : UInt64) : UInt64 := s.readU64 (base i + 88 + Tok.
 def withData (s : SvmState) (op : UInt8) (words : List (UInt64 × UInt64)) : SvmState :=
   putWords (s.writeU8 data op) words
 
+theorem putWords_starts {n : Numbers} {roles : List UInt64} (l : List (UInt64 × UInt64)) :
+    ∀ {s : SvmState}, Starts n roles s → (∀ w ∈ l, data.toNat ≤ w.1.toNat ∧ w.1.toNat + 8 ≤ 0x400000000) → Starts n roles (putWords s l) := by
+  induction l with
+  | nil => exact fun h _ => h
+  | cons w rest ih =>
+    intro s h low
+    have here := low w List.mem_cons_self
+    refine ih ⟨fun a q => ?_, h.sp, h.handler⟩ fun v m => low v (List.mem_cons_of_mem _ m)
+    exact ((wrote64 s (p := w.1) (v := w.2) (by omega)).mem a (by omega)).trans (h.mem a q)
+
+theorem data_starts {n : Numbers} {roles : List UInt64} (op : UInt8) (l : List (UInt64 × UInt64))
+    (low : ∀ w ∈ l, data.toNat ≤ w.1.toNat ∧ w.1.toNat + 8 ≤ 0x400000000) : Starts n roles (withData (world n roles) op l) := by
+  have d : data.toNat = 0x300001000 := rfl
+  refine putWords_starts l ⟨fun a q => ?_, rfl, rfl⟩ low
+  exact (wrote8 (world n roles) (p := data) (v := op)).mem a (by omega)
+
+#guard (pool {}).readU64 (base 1 + 8) == curveWord
+
 /-! #### A sale -/
 
 def trade : List UInt64 := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -376,7 +403,28 @@ def saleTakes : UInt64 :=
     (selling.readU64 (c + Crv.virtualQuote)) (selling.readU64 (c + Crv.virtualShares))
 def saleCharge : UInt64 := saleFee saleTakes 100
 
-/-- The conclusion of `sell_runs` about the pool record, and the balances its two payments lead to. -/
+/-- The premises of `sell_pays` hold in `selling`. -/
+theorem selling_met : Input selling arr 9 ∧ Near selling data ∧ 2048 ≤ selling.stackSp.toNat ∧ selling.stackSp.toNat < ACC_MEM_LO.toNat ∧
+    Spaced room selling arr 9 ∧ RunFits room (sell arr data prog) selling ∧ KeyApart selling arr 1 tradeWrites := by
+  have h := hypotheses_met (data_starts (n := {}) (roles := trade) 3 [(data + 1, sold), (data + 9, 0)] (by decide)) (by decide) (by simp [trade])
+  obtain ⟨inp, d, deep, top, spaced, fits, keys, slot⟩ := h
+  have deep2 := Nat.le_trans (show 2048 ≤ 4096 by decide) deep
+  change ∀ (i : UInt64) (l : i.toNat < 10), _ at slot
+  have keyed : KeyApart selling arr 1 tradeWrites := by
+    intro j m
+    rw [show selling.readU64 (arr + 8 * 1) = base 1 from slot 1 (by decide)]
+    simp only [tradeWrites, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl
+    · rw [show selling.readU64 (arr + 8 * 2) = base 2 from slot 2 (by decide)]; exact keys 2 (by decide)
+    · rw [show selling.readU64 (arr + 8 * 3) = base 3 from slot 3 (by decide)]; exact keys 3 (by decide)
+    · rw [show selling.readU64 (arr + 8 * 5) = base 5 from slot 5 (by decide)]; exact keys 5 (by decide)
+    · rw [show selling.readU64 (arr + 8 * 6) = base 6 from slot 6 (by decide)]; exact keys 6 (by decide)
+    · rw [show selling.readU64 (arr + 8 * 7) = base 7 from slot 7 (by decide)]; exact keys 7 (by decide)
+  exact ⟨⟨inp.low, by decide, fun i l => inp.acc i (Nat.lt_succ_of_lt l), fun i j a b => inp.apart i j (Nat.lt_succ_of_lt a) (Nat.lt_succ_of_lt b)⟩,
+    d, deep2, top,
+    fun i j a b => spaced i j (Nat.lt_succ_of_lt a) (Nat.lt_succ_of_lt b), fits _, keyed⟩
+
+/-- The conclusion of `sell_pays` about the pool record, and the balances its two payments lead to. -/
 def saleHolds (t : SvmState) : Bool :=
   (t.readU64 (c + Crv.reserve)).toNat + saleTakes.toNat == (selling.readU64 (c + Crv.reserve)).toNat &&
   amount t 5 == amount selling 5 - saleTakes && amount t 6 == amount selling 6 + (saleTakes - saleCharge) &&
@@ -407,7 +455,29 @@ def buying : SvmState := withData (world {} trade) 1 [(data + 1, 10000000), (dat
 def boughtNet : UInt64 := 9900990
 def boughtFee : UInt64 := 99010
 
-/-- The conclusion of `buy_runs`: the reserve grows by the net amount, and the fee goes to the fee escrow. -/
+/-- The premises of `buy_pays` hold in `buying`. -/
+theorem buying_met : Input buying arr 10 ∧ Near buying data ∧ 2048 ≤ buying.stackSp.toNat ∧ buying.stackSp.toNat < ACC_MEM_LO.toNat ∧
+    data.toNat + 37 ≤ (buying.readU64 (arr + 8 * 1)).toNat ∧ Spaced room buying arr 10 ∧ RunFits room (buy arr data prog) buying ∧
+    KeyApart buying arr 1 tradeWrites := by
+  have h := hypotheses_met (data_starts (n := {}) (roles := trade) 1 [(data + 1, 10000000), (data + 9, 0), (data + 21, 0), (data + 29, 0)] (by decide)) (by decide) (by simp [trade])
+  obtain ⟨inp, d, deep, top, spaced, fits, keys, slot⟩ := h
+  have deep2 := Nat.le_trans (show 2048 ≤ 4096 by decide) deep
+  change ∀ (i : UInt64) (l : i.toNat < 10), _ at slot
+  have keyed : KeyApart buying arr 1 tradeWrites := by
+    intro j m
+    rw [show buying.readU64 (arr + 8 * 1) = base 1 from slot 1 (by decide)]
+    simp only [tradeWrites, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl
+    · rw [show buying.readU64 (arr + 8 * 2) = base 2 from slot 2 (by decide)]; exact keys 2 (by decide)
+    · rw [show buying.readU64 (arr + 8 * 3) = base 3 from slot 3 (by decide)]; exact keys 3 (by decide)
+    · rw [show buying.readU64 (arr + 8 * 5) = base 5 from slot 5 (by decide)]; exact keys 5 (by decide)
+    · rw [show buying.readU64 (arr + 8 * 6) = base 6 from slot 6 (by decide)]; exact keys 6 (by decide)
+    · rw [show buying.readU64 (arr + 8 * 7) = base 7 from slot 7 (by decide)]; exact keys 7 (by decide)
+  have one : buying.readU64 (arr + 8 * 1) = base 1 := slot 1 (by decide)
+  exact ⟨inp, d, deep2, top,
+    by rw [one]; decide, spaced, fits _, keyed⟩
+
+/-- The conclusion of `buy_pays`: the reserve grows by the net amount, and the fee goes to the fee escrow. -/
 def buyHolds (t : SvmState) : Bool :=
   t.readU64 (c + Crv.reserve) == buying.readU64 (c + Crv.reserve) + boughtNet &&
   amount t 5 == amount buying 5 + boughtNet && amount t 7 == amount buying 7 + boughtFee
@@ -447,7 +517,15 @@ def reopenAtOnce (arr program : UInt64) : SolanaM Unit := do
 
 def resetting (supply : UInt64) : SvmState := world { supply := supply } [1, 2, 5, 7, 4, 8]
 
-/-- The conclusion of `reset_runs`. -/
+/-- The premises of `reset_pays` hold in `resetting`, and so do those under which its call is `Kept`. -/
+theorem resetting_met (supply : UInt64) : Input (resetting supply) arr 6 ∧ 1024 ≤ (resetting supply).stackSp.toNat ∧
+    (resetting supply).stackSp.toNat < ACC_MEM_LO.toNat ∧ Spaced room (resetting supply) arr 6 ∧
+    RunFits room (recoveryReset arr prog) (resetting supply) := by
+  obtain ⟨inp, -, deep, top, spaced, fits, -, -⟩ := hypotheses_met (starts { supply := supply } [1, 2, 5, 7, 4, 8]) (by decide) (by simp)
+  have deep1 := Nat.le_trans (show 1024 ≤ 4096 by decide) deep
+  exact ⟨inp, deep1, top, spaced, fits _⟩
+
+/-- The conclusion of `reset_pays`. -/
 def resetHolds (s t : SvmState) : Bool :=
   s.readU64 (base 2 + 88 + Mint.supply) == 0 && t.readU64 (c + Crv.reserve) == 0 &&
   amount t 5 == amount s 5 - s.readU64 (c + Crv.reserve) && amount t 7 == amount s 7 + s.readU64 (c + Crv.reserve)
@@ -472,7 +550,25 @@ def resetWithHolders (arr program : UInt64) : SolanaM Unit := do
 
 def sweeping : SvmState := world { escrow := 100000005, fees := 12000000, feeHeld := 10000000 } [1, 5, 7, 4, 10, 8, 11]
 
-/-- The conclusion of `sweep_runs`: only the surplus leaves the escrow, the fees up to the buffer contribution stay. -/
+/-- The premises of `sweep_pays` hold in `sweeping`, except that the run succeeds, which a `#guard` below evaluates. -/
+theorem sweeping_met : Input sweeping arr 7 ∧ 4096 ≤ sweeping.stackSp.toNat ∧ sweeping.stackSp.toNat < ACC_MEM_LO.toNat ∧
+    sweeping.readU8 (sweeping.readU64 (arr + 8 * 0) + 88 + Crv.phase) ≠ phaseGraduated ∧ Spaced room sweeping arr 7 ∧
+    KeyApart sweeping arr 0 sweepWrites ∧ RunFits room (sweep arr prog) sweeping := by
+  have start := starts { escrow := 100000005, fees := 12000000, feeHeld := 10000000 } [1, 5, 7, 4, 10, 8, 11]
+  obtain ⟨inp, -, deep, top, spaced, fits, keys, slot⟩ := hypotheses_met start (by decide) (by simp)
+  change ∀ (i : UInt64) (l : i.toNat < 7), _ at slot
+  have none_ : sweeping.readU64 (arr + 8 * 0) = base 1 := slot 0 (by decide)
+  refine ⟨inp, deep, top, ?_, spaced, ?_, fits _⟩
+  · rw [none_, show sweeping.readU8 (base 1 + 88 + Crv.phase) = _ from start.phase]; decide
+  · intro j m
+    rw [none_]
+    simp only [sweepWrites, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl
+    · rw [show sweeping.readU64 (arr + 8 * 1) = base 5 from slot 1 (by decide)]; exact keys 5 (by decide)
+    · rw [show sweeping.readU64 (arr + 8 * 2) = base 7 from slot 2 (by decide)]; exact keys 7 (by decide)
+    · rw [show sweeping.readU64 (arr + 8 * 4) = base 10 from slot 4 (by decide)]; exact keys 10 (by decide)
+
+/-- The conclusion of `sweep_pays`: only the surplus leaves the escrow, the fees up to the buffer contribution stay. -/
 def sweepHolds (s t : SvmState) : Bool :=
   t.readU64 (c + Crv.reserve) == s.readU64 (c + Crv.reserve) && amount t 5 == s.readU64 (c + Crv.reserve) &&
   amount t 7 == 8000000 && amount t 10 == amount s 10 + 5 + 4000000

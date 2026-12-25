@@ -98,6 +98,10 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `call_outside`, `distance_is_not_enough` | A successful call changes a byte of the accounts only between the owner field and the end of the room reserved for the data of an account that the call names as writable; derived from the runtime's `sysInvokeSignedC_preserves_non_writable`, if the runtime's write window of this call ends within that room. The end of the data afterwards is no such boundary: a call that shortens an account may still write behind its new end. A concrete successful call shows that 10,328 bytes between two addresses do not protect the second: its writable account has 10,256 bytes of data. The room excludes it |
 | `window_of`, `proposed_is_not_committed`, `window_is_not_length`, `run_fits_ignored` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Three examples show what the premise about the calls does not say: a length that a called program proposes need not be committed, a call inside the room can leave a larger length in the header, and a step that ignores how its call ended meets the premise with any call |
 | `handover_conserves` | From the entry to the exit of an accepted Curve `handover`, under the conditions below: the reserve receiver ends with exactly the reserve the curve record named at the entry and the escrow with that much less; the buffer receiver ends with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; the share mint's supply at the exit is what it was at the entry. The product wraps for a target of 2^64 / 80 or more; that `Open` refuses such a target is not part of the statement |
+| `sell_pays`, `buy_pays` | A `sell` or `buy` of the Curve makes the listed calls in this order and no others; a run that fails may stop early. A sale burns the shares and pays amount and fee out of the pool's reserve escrow; a purchase pays price and fee in and has the shares minted. An accepted run passed the checks named in the theorem: signature, phase, pool accounts, minimum, fee. If the run also meets the premises below, every account still has its entry address at each call, and the recorded reserve falls by exactly the amount or grows by exactly the price |
+| `reset_pays` | The same for `recoveryReset`: at most one payment, the recorded reserve into the pool's own fee escrow, only with a share supply of zero, and the record ends at zero |
+| `sweep_pays` | An accepted `sweep` of a curve that has not graduated, under the premises below: at most two payments, both to the given account of the treasury, of what the reserve escrow holds above the record and the fee escrow above the kept fees. Every account has its entry address at each call, and the recorded reserve is unchanged. It says nothing about a sweep that fails or of a graduated curve |
+| `selling_met`, `buying_met`, `resetting_met`, `sweeping_met` | The premises of these four hold in concrete states, with a stand-in for the Token program that refuses a call that does not fit. That the runs from these states are accepted is evaluated by `#guard`, not proved |
 | `checks_unstarted`, `record_marks` | Successful checks of a handover read the phase open or frozen; the successful record write leaves the handover phase |
 | `reservation_run`, `reserve_money` | An accepted `ReserveMarket` is cut before its accounts are created (`m`), after that (`n`) and at its call of the program in position 8 (`x`) (`ReserveRun`). Under the conditions below, from `m` to the end: accounts outside positions 0 to 4 that lie beside those keep their header except lamports and their first 4,104 data bytes. At the call, the words of the instruction block name account 8's key as the program, op 2, the ceiling that `reservedCeiling` returned (three quarters of `M`, rounded up), the policy's staleness bound and, as the one who gets the rent back, the payer's key as read after the accounts were created. The account list of the block is not covered |
 | `ten_of_entry`, `reserve_money_from_entry` | `reserve_money` with premises about the entry and the calls: the checks before the creation call nobody and leave the list of the ten accounts as it was, so the statement holds from the entry to the end. The payer's key in the block is still the one read after the accounts were created |
@@ -130,6 +134,13 @@ About the functions of the programs, not the compiled binary, and about one acce
   without checking its growth. Solana's runtime checks the length against the one at the entry.
 - `handover_conserves` also assumes that the curve record's key is none of the keys of the five accounts that its calls may
   write. The calls name the record as read only.
+- For the Curve's trades, reset and sweep, too, nothing is assumed about what a called program leaves alone. Their
+  premises are: the accounts lie above the stack and do not overlap (`Input`), 2,048 bytes of stack for a trade, 1,024 for
+  a reset and 4,096 for a sweep, and instruction data that lies above the stack and, for a purchase, does not overlap the
+  curve account. The statements about addresses at the calls also need the accounts to lie beside each other (`Spaced`) and
+  an accepted run that meets `RunFits`. Those about the recorded reserve after a trade or a sweep need, further, that the
+  curve account's key is none of the keys of the accounts that the calls may write (`KeyApart`): five for a trade, three
+  for a sweep. The theorems do not derive this from the checks of the program, nor the layout from the entry point.
 - `graduate_money` assumes that the vault and the market's buffer do not overflow a word with what is added. The
   statements from the entry do not assume it and state the sums modulo 2^64.
 - `graduate_vault_delta` also assumes that the vault's key is none of the keys of the six accounts that the Curve's `handover`
@@ -278,7 +289,8 @@ market is resolved or a later release supersedes it. Once all are gone, a deposi
 Wrapper still returns and pays them. The old market is not read and not written, so its traders close and withdraw as
 before. `client/reopen.mjs` says whether a coin can get a new curve and which instruction anyone can send next.
 
-The released Register's and Curve's theorems are checked for these sources, TH-8 now with the third way to a finished
+The released Register's and Curve's theorems are checked for these sources, those about the Curve's trades, reset and
+sweep with other premises about called programs (above), TH-8 now with the third way to a finished
 market. New:
 
 | Theorem | Statement |

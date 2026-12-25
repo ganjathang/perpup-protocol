@@ -8,11 +8,13 @@
 import PerpUpG0004.Curve.Handover
 import PerpUpG0003.Orders
 import PerpUpG0003.Payment
+import PerpUpG0004.CallFrame
 import LeanSVM.Verify.DslArith
 
 namespace PerpUpG0004.CurveHandlers
 
 open LeanSVM LeanSVM.CPI LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.DslArith PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Curve
+open PerpUpG0004.CallFrame (Within within_guarded RunFits Fitting Spaced call_outside call_accepted)
 
 /-! ### Steps that change nothing -/
 
@@ -188,133 +190,147 @@ theorem curve_ok {a program c : UInt64} {s t : SvmState} (h : curveRecord a prog
   rw [et]
   exact ⟨ec, diff_uses h4 room⟩
 
-/-! ### What a call to the Token program leaves alone -/
+/-! ### What a call leaves alone
+
+  Nothing is assumed about what a called program writes: a successful call changes bytes only inside the windows that the
+  runtime gives it (`CallFrame.call_outside`). What stays is a premise about the size of these windows (`Fenced`) and one
+  about the keys of the accounts (`Unwritten`). -/
 
 /-- The record of a pool account at `x`: its address, owner, length and data, everything but the lamports, as far as the
     record of this program reaches. Nothing beyond it, such as the room for growth, is meant. -/
 def Record (x a : UInt64) : Prop :=
   x.toNat ≤ a.toNat ∧ a.toNat < x.toNat + 88 + curveSize.toNat ∧ ¬ (x.toNat + 72 ≤ a.toNat ∧ a.toNat < x.toNat + 80)
 
-/-- ASSUMED RUNTIME RULE, proved below for the runtime's built-in programs (`undisturbed_builtin`). It says something only
-    about passed calls (`Passed`) to the program whose account was passed at `token`, a program other than `key`, made with
-    a memory in which the account at `x` belongs to `key` and has the length of a pool record, and whose account infos
-    stand for accounts that are `x` or lie apart from it, and are `token` or lie apart from it: such a call changes no byte
-    of that record, and not the address of the Token program account either. It is a hypothesis of the theorems that use
-    it, never an axiom. -/
-def Undisturbed (s : SvmState) (key : Pubkey) (token x : UInt64) : Prop :=
-  Account x → Account token → readPubkey s (token + 8) ≠ key → ∀ (m : SvmState) (inv : CpiInvocation),
-    Passed m.mem inv (fun y => Aside y x ∧ Aside y token) → readPubkey m inv.progKeyPtr = readPubkey s (token + 8) →
-    readPubkey m (x + 40) = key → m.readU64 (x + 80) = curveSize →
-    ∀ a : UInt64, Record x a ∨ (token.toNat + 8 ≤ a.toNat ∧ a.toNat < token.toNat + 40) → (s.cpiHandler m.mem inv).2 a = m.mem a
+/-- The bytes of the address of the account at `y`. -/
+def AddressOf (y a : UInt64) : Prop := y.toNat + 8 ≤ a.toNat ∧ a.toNat < y.toNat + 40
 
-/-- **The runtime's built-in programs obey `Undisturbed`,** for every program id and every pair of accounts. -/
-theorem undisturbed_builtin {s : SvmState} (h : s.cpiHandler = defaultCpiHandler) (key : Pubkey) (token x : UInt64) :
-    Undisturbed s key token x := by
-  intro ax tok other m inv q prog own _ a w
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have size : curveSize.toNat = 576 := rfl
-  have x1 := ax.1; have x2 := ax.2; have t1 := tok.1; have t2 := tok.2
-  have low : ACC_MEM_LO.toNat ≤ a.toNat := by
-    rcases w with ⟨w, -, -⟩ | ⟨w, -⟩ <;> omega
-  rw [h]
-  refine q.builtin low fun y _ y2 aside i _ _ _ => ?_
-  obtain ⟨bx, bt⟩ := aside
-  refine ⟨?_, fun mine => ?_⟩
-  · rcases w with ⟨w1, w2, w3⟩ | ⟨w1, w2⟩
-    · rcases bx with rfl | c | c <;> omega
-    · rcases bt with rfl | c | c <;> omega
-  · rcases w with ⟨w1, w2, w3⟩ | ⟨w1, w2⟩
-    · rcases bx with rfl | c | c
-      · have e : memReadPubkey m.mem (y + 40) = memReadPubkey m.mem inv.progKeyPtr := (memEq32_iff ..).mp mine
-        exact absurd (prog.symm.trans (e.symm.trans own)) other
-      · omega
-      · omega
-    · rcases bt with rfl | c | c <;> omega
+/-- For some `room`, the accounts of `K` are one and the same or lie beside each other, and the called programs of `s` are
+    `Within` it. The second part speaks of every call that could be made; the theorems about whole instructions ask it of
+    their run only (`Roomy`). -/
+def Fenced (K : UInt64 → Prop) (s : SvmState) : Prop :=
+  ∃ room : UInt64 → Nat, (∀ y x, K y → K x → CallFrame.Beside room y x) ∧ Within room s
 
-/-- The account at `x` is a pool record of `key`, and the Token program passed at `token`, which is not the program `key`,
-    leaves it alone. -/
-structure Shielded (s : SvmState) (key : Pubkey) (token x : UInt64) : Prop where
-  rule : Undisturbed s key token x
-  own : readPubkey s (x + 40) = key
-  size : s.readU64 (x + 80) = curveSize
-  account : Account x
-  program : Account token
-  other : readPubkey s (token + 8) ≠ key
+theorem Fenced.of {K : UInt64 → Prop} {s t : SvmState} (h : Fenced K s) (e : t.cpiHandler = s.cpiHandler) : Fenced K t := by
+  obtain ⟨room, beside, within⟩ := h
+  exact ⟨room, beside, within.of e⟩
+
+/-- The account at `x` is one of `K`, the calls are `Fenced`, and the key of `x` is none of the keys of the accounts of `W`,
+    which are those that the calls may write. The account may well be named by the calls as read only. -/
+structure Unwritten (K W : UInt64 → Prop) (s : SvmState) (x : UInt64) : Prop where
+  fence : Fenced K s
+  mine : K x
+  accounts : ∀ y, K y → Account y
+  listed : ∀ y, W y → K y
+  other : ∀ y, W y → readPubkey s (x + 8) ≠ readPubkey s (y + 8)
+
+theorem Unwritten.account {K W : UInt64 → Prop} {s : SvmState} {x : UInt64} (h : Unwritten K W s x) : Account x := h.accounts x h.mine
 
 /-- No other program changed the record of the account at `x`, and the called programs are the same. -/
 structure Stays (x : UInt64) (s t : SvmState) : Prop where
   mem : ∀ a : UInt64, Record x a → t.mem a = s.mem a
   handler : t.cpiHandler = s.cpiHandler
 
-/-- From `s` to `t` every pool record shielded from the program at `token` keeps its bytes. -/
-def Holds (token : UInt64) (K : UInt64 → Prop) (s t : SvmState) : Prop :=
-  ∀ key x, (∀ y, K y → Aside y x) → (∀ y, K y → Aside y token) → Shielded s key token x → Stays x s t ∧ Shielded t key token x
+/-- From `s` to `t` every unwritten pool record keeps its bytes. -/
+def Holds (K W : UInt64 → Prop) (s t : SvmState) : Prop :=
+  ∀ x, Unwritten K W s x → Stays x s t ∧ Unwritten K W t x
 
-theorem Holds.refl (token : UInt64) (K : UInt64 → Prop) (s : SvmState) : Holds token K s s := fun _ _ _ _ h => ⟨⟨fun _ _ => rfl, rfl⟩, h⟩
+theorem Holds.refl (K W : UInt64 → Prop) (s : SvmState) : Holds K W s s := fun _ h => ⟨⟨fun _ _ => rfl, rfl⟩, h⟩
 
-theorem Holds.trans {token : UInt64} {K : UInt64 → Prop} {s t u : SvmState} (a : Holds token K s t) (b : Holds token K t u) :
-    Holds token K s u := fun key x cx ct h =>
-  let p := a key x cx ct h
-  let q := b key x cx ct p.2
+theorem Holds.trans {K W : UInt64 → Prop} {s t u : SvmState} (a : Holds K W s t) (b : Holds K W t u) : Holds K W s u := fun x h =>
+  let p := a x h
+  let q := b x p.2
   ⟨⟨fun y r => (q.1.mem y r).trans (p.1.mem y r), q.1.handler.trans p.1.handler⟩, q.2⟩
-
-theorem program_key {token : UInt64} (a : Account token) : (token + 8).toNat = token.toNat + 8 := by
-  have := a.2; exact plus (by simp; omega)
 
 theorem record_size : curveSize.toNat = 576 := rfl
 
-/-- The same called programs and the same bytes in the three ranges that matter. -/
-theorem Shielded.moved {s t : SvmState} {key : Pubkey} {token x : UInt64} (h : Shielded s key token x) (e : t.cpiHandler = s.cpiHandler)
-    (own : ∀ a : UInt64, x.toNat + 40 ≤ a.toNat → a.toNat < x.toNat + 72 → t.mem a = s.mem a)
-    (size : ∀ a : UInt64, x.toNat + 80 ≤ a.toNat → a.toNat < x.toNat + 88 → t.mem a = s.mem a)
-    (id : ∀ a : UInt64, token.toNat + 8 ≤ a.toNat → a.toNat < token.toNat + 40 → t.mem a = s.mem a) : Shielded t key token x := by
-  have x2 := h.account.2; have k2 := h.program.2
-  have e40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
-  have e80 : (x + 80).toNat = x.toNat + 80 := plus (by simp; omega)
-  have e8 := program_key h.program
-  have token_key : readPubkey t (token + 8) = readPubkey s (token + 8) :=
-    key_same (by omega) (fun a l r => id a (by omega) (by omega))
-  refine ⟨?_, ?_, ?_, h.account, h.program, by rw [token_key]; exact h.other⟩
-  · intro ax at_ o m inv passed p q z a w
-    rw [e]
-    exact h.rule ax at_ (token_key ▸ o) m inv passed (p.trans token_key) q z a w
-  · rw [key_same (s := s) (t := t) (p := x + 40) (by omega) (fun a l r => own a (by omega) (by omega))]; exact h.own
-  · rw [read64_same (s := s) (t := t) (p := x + 80) (by omega) (fun a l r => size a (by omega) (by omega))]; exact h.size
+theorem address_same {s t : SvmState} {y : UInt64} (acc : Account y) (same : ∀ a, AddressOf y a → t.mem a = s.mem a) :
+    readPubkey t (y + 8) = readPubkey s (y + 8) := by
+  have big := acc.2
+  have e8 : (y + 8).toNat = y.toNat + 8 := plus (by simp; omega)
+  exact key_same (by omega) fun a l r => same a ⟨by omega, by omega⟩
+
+/-- The same called programs, and the same addresses of the accounts. -/
+theorem Unwritten.moved {K W : UInt64 → Prop} {s t : SvmState} {x : UInt64} (h : Unwritten K W s x) (e : t.cpiHandler = s.cpiHandler)
+    (same : ∀ y, K y → ∀ a, AddressOf y a → t.mem a = s.mem a) : Unwritten K W t x := by
+  have key (y : UInt64) (m : K y) := address_same (h.accounts y m) (same y m)
+  exact ⟨h.fence.of e, h.mine, h.accounts, h.listed, fun y m => by rw [key x h.mine, key y (h.listed y m)]; exact h.other y m⟩
 
 /-- Steps that leave the accounts as they are. -/
-theorem holds_low {token : UInt64} {K : UInt64 → Prop} {s t : SvmState} (e : t.cpiHandler = s.cpiHandler)
-    (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a) : Holds token K s t := fun key x _ _ h => by
-  have x1 := h.account.1; have k1 := h.program.1
+theorem holds_low {K W : UInt64 → Prop} {s t : SvmState} (e : t.cpiHandler = s.cpiHandler)
+    (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a) : Holds K W s t := fun x h => by
+  have x1 := h.account.1
   exact ⟨⟨fun a ha => mem a (by have := ha.1; omega), e⟩,
-    h.moved e (fun a l _ => mem a (by omega)) (fun a l _ => mem a (by omega)) (fun a l _ => mem a (by omega))⟩
+    h.moved e fun y m a r => mem a (by have := (h.accounts y m).1; have := r.1; omega)⟩
 
-theorem holds_uses {token : UInt64} {K : UInt64 → Prop} {k : Nat} {s t : SvmState} (u : Uses k s t) (e : t.cpiHandler = s.cpiHandler)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) : Holds token K s t := holds_low e fun a l => u.mem a (by omega)
+theorem holds_uses {K W : UInt64 → Prop} {k : Nat} {s t : SvmState} (u : Uses k s t) (e : t.cpiHandler = s.cpiHandler)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) : Holds K W s t := holds_low e fun a l => u.mem a (by omega)
 
-theorem holds_wrote {token : UInt64} {K : UInt64 → Prop} {a n : Nat} {s t : SvmState} (w : Wrote a n s t) (e : t.cpiHandler = s.cpiHandler)
-    (l : a + n ≤ ACC_MEM_LO.toNat) : Holds token K s t := holds_low e fun x h => w.mem x (Or.inr (by omega))
+theorem holds_wrote {K W : UInt64 → Prop} {a n : Nat} {s t : SvmState} (w : Wrote a n s t) (e : t.cpiHandler = s.cpiHandler)
+    (l : a + n ≤ ACC_MEM_LO.toNat) : Holds K W s t := holds_low e fun x h => w.mem x (Or.inr (by omega))
 
-/-- A call to the program at `token`, made after writing only to new stack. -/
-theorem holds_call {token ix infos n seeds q rc : UInt64} {K : UInt64 → Prop} {k : Nat} {s u t : SvmState} (us : Uses k s u) (e : u.cpiHandler = s.cpiHandler)
+/-- The accounts that the call names as writable are of `W`, each named by the key in its header. -/
+def Writes (W : UInt64 → Prop) (m : UInt64 → UInt8) (inv : CpiInvocation) : Prop :=
+  ∀ w ∈ decodeCpiMetas m inv.metasPtr inv.metasLen.toNat, w.isWritable = true → ∃ y, W y ∧ w.pubkeyPtr = y + 8
+
+theorem asks_writes {W : UInt64 → Prop} {c : Transfer} {m : UInt64 → UInt8} {inv : CpiInvocation} (h : Asks c m inv) (w1 : W c.source)
+    (w2 : W c.dest) : Writes W m inv := by
+  obtain ⟨-, len, -, metas, -⟩ := h
+  intro w mine writable
+  rw [len, show (4 : UInt64).toNat = 4 from rfl, metas] at mine
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+  rcases mine with rfl | rfl | rfl | rfl
+  · exact ⟨_, w1, rfl⟩
+  · cases writable
+  · exact ⟨_, w2, rfl⟩
+  · cases writable
+
+theorem placed_writes {W : UInt64 → Prop} {o : Order} {m : UInt64 → UInt8} {inv : CpiInvocation} (h : Placed o m inv)
+    (w : ∀ a ∈ o.accounts, a.2.1 ≠ 0 → W a.1) : Writes W m inv := by
+  obtain ⟨-, len, metas, -⟩ := h
+  intro v mine writable
+  rw [len, metas] at mine
+  obtain ⟨a, m1, rfl⟩ := List.mem_map.mp mine
+  exact ⟨a.1, w a m1 (by simpa [seen] using writable), rfl⟩
+
+/-- A call keeps the address of every account of `K`. -/
+theorem call_address {K : UInt64 → Prop} {ix infos n seeds q rc : UInt64} {u t : SvmState}
+    (run : sysInvokeSignedC ix infos n seeds q u = .ok rc t) (listing : Listing K (callOf u ix infos n seeds q)) (fence : Fenced K u)
+    {y : UInt64} (m : K y) (acc : Account y) {a : UInt64} (r : AddressOf y a) : t.mem a = u.mem a := by
+  obtain ⟨room, beside, within⟩ := fence
+  have r1 := r.1; have r2 := r.2
+  refine call_outside run (within _ _ (call_accepted run)) (by have := acc.1; omega) listing fun z _ mz _ => ?_
+  obtain ⟨aside, ends⟩ := beside z y mz m
+  rcases aside with e | c | c
+  · exact Or.inl (by rw [e]; omega)
+  · exact Or.inr (by have := ends (by omega); omega)
+  · exact Or.inl (by omega)
+
+/-- A call made after writing only to new stack, which may write accounts of `W` only. -/
+theorem holds_call {ix infos n seeds q rc : UInt64} {K W : UInt64 → Prop} {k : Nat} {s u t : SvmState} (us : Uses k s u) (e : u.cpiHandler = s.cpiHandler)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (run : sysInvokeSignedC ix infos n seeds q u = .ok rc t)
-    (prog : (callOf u ix infos n seeds q).progKeyPtr = token + 8) (listing : Listing K (callOf u ix infos n seeds q)) :
-    Holds token K s t := by
-  refine (holds_uses us e top).trans fun key x cx ct h => ?_
-  have x2 := h.account.2; have k2 := h.program.2
-  have e8 := program_key h.program
-  have same : ∀ a : UInt64, Record x a ∨ (token.toNat + 8 ≤ a.toNat ∧ a.toNat < token.toNat + 40) → t.mem a = u.mem a :=
-    fun a w => call_same run (h.rule h.account h.program h.other u (callOf u ix infos n seeds q)
-      (passed_run run listing fun y m => ⟨cx y m, ct y m⟩) (by rw [prog]) h.own h.size a w)
+    (listing : Listing K (callOf u ix infos n seeds q)) (writes : Writes W u.mem (callOf u ix infos n seeds q)) : Holds K W s t := by
+  refine (holds_uses us e top).trans fun x h => ?_
   have handled : t.cpiHandler = u.cpiHandler := call_handler run
-  refine ⟨⟨fun a w => same a (Or.inl w), handled⟩, h.moved handled (fun a l r => same a (Or.inl ?_))
-    (fun a l r => same a (Or.inl ?_)) (fun a l r => same a (Or.inr ⟨l, r⟩))⟩
-  all_goals (unfold Record; rw [record_size]; omega)
+  refine ⟨⟨fun a w => ?_, handled⟩, h.moved handled fun y m a r => call_address run listing h.fence m (h.accounts y m) r⟩
+  obtain ⟨room, beside, within⟩ := h.fence
+  obtain ⟨w1, w2, -⟩ := w
+  rw [record_size] at w2
+  refine call_outside run (within _ _ (call_accepted run)) (by have := h.account.1; omega) listing fun z _ mz named => ?_
+  obtain ⟨aside, ends⟩ := beside z x mz h.mine
+  rcases aside with same | c | c
+  · exfalso
+    obtain ⟨w, mine, writable, eq⟩ := named
+    obtain ⟨y, my, place⟩ := writes w mine writable
+    rw [place, same] at eq
+    exact h.other y my ((memEq32_iff ..).mp eq)
+  · exact Or.inr (Nat.le_trans (ends (by omega)) w1)
+  · exact Or.inl (by omega)
 
-/-- What an order that went out says about the shielded records. -/
-theorem holds_called {o : Order} {K : UInt64 → Prop} {size : Nat} {s t : SvmState} (c : Called o size s t) (e : t.cpiHandler = s.cpiHandler)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (sub : ∀ a ∈ o.accounts, K a.1) : Holds o.program K s t := by
+/-- What an order that went out says about the unwritten records. -/
+theorem holds_called {o : Order} {K W : UInt64 → Prop} {size : Nat} {s t : SvmState} (c : Called o size s t) (e : t.cpiHandler = s.cpiHandler)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (sub : ∀ a ∈ o.accounts, K a.1) (writes : ∀ a ∈ o.accounts, a.2.1 ≠ 0 → W a.1) : Holds K W s t := by
   obtain ⟨u, ix, infos, n, seeds, q, us, placed, listing, run⟩ := c
-  refine holds_call us ((call_handler run).symm.trans e) top run placed.1 (listing.mono fun y m => ?_)
+  refine holds_call us ((call_handler run).symm.trans e) top run (listing.mono fun y m => ?_) (placed_writes placed writes)
   obtain ⟨a, m1, rfl⟩ := List.mem_map.mp m
   exact sub a m1
 
@@ -323,27 +339,17 @@ theorem holds_called {o : Order} {K : UInt64 → Prop} {size : Nat} {s t : SvmSt
 /-- The accounts in the first `n` slots of the instruction. -/
 def Slots (s : SvmState) (arr : UInt64) (n : Nat) (y : UInt64) : Prop := ∃ i : UInt64, i.toNat < n ∧ y = s.readU64 (arr + 8 * i)
 
-/-- The accounts of an instruction are one and the same or lie apart. -/
-theorem slots_spread {s : SvmState} {arr : UInt64} {n m : Nat} (inp : Input s arr m) (l : n ≤ m) : Spread (Slots s arr n) := by
-  rintro y x ⟨i, li, rfl⟩ ⟨j, lj, rfl⟩
-  exact inp.apart i j (by omega) (by omega)
+/-- The accounts of the instruction at the positions `js`. -/
+def At (s : SvmState) (arr : UInt64) (js : List UInt64) (y : UInt64) : Prop := ∃ j ∈ js, y = s.readU64 (arr + 8 * j)
 
-/-- Each account of an instruction is one with any other of them, or lies apart from it. -/
-theorem slot_aside {s : SvmState} {arr : UInt64} {n : Nat} (inp : Input s arr n) (i : UInt64) (l : i.toNat < n) :
-    ∀ y, Slots s arr n y → Aside y (s.readU64 (arr + 8 * i)) :=
-  fun y m => slots_spread inp (Nat.le_refl _) y _ m ⟨i, l, rfl⟩
-
-/-- The bytes of the address of the account at `y`. -/
-def AddressOf (y a : UInt64) : Prop := y.toNat + 8 ≤ a.toNat ∧ a.toNat < y.toNat + 40
-
-/-- The call `c`, and at the moment it is made every account of `K` still has the address it had in `s`. The second part
-    rests on the runtime rule `AddressesKept`: no called program changes the address of an account. -/
+/-- The call `c`, and at the moment it is made every account of `K` still has the address it had in `s`, if the called
+    programs are `Fenced`. -/
 def Stable (K : UInt64 → Prop) (s : SvmState) (c : Calls) : Calls := fun m i =>
-  c m i ∧ (AddressesKept s K → ∀ y, K y → Account y → ∀ a, AddressOf y a → m a = s.mem a)
+  c m i ∧ (Fenced K s → ∀ y, K y → Account y → ∀ a, AddressOf y a → m a = s.mem a)
 
-/-- Between `s` and `t` no account of `K` changed its address. -/
+/-- Between `s` and `t` no account of `K` changed its address, if the called programs are `Fenced`. -/
 def Steady (K : UInt64 → Prop) (s t : SvmState) : Prop :=
-  AddressesKept s K → t.cpiHandler = s.cpiHandler ∧ ∀ y, K y → Account y → ∀ a, AddressOf y a → t.mem a = s.mem a
+  Fenced K s → t.cpiHandler = s.cpiHandler ∧ ∀ y, K y → Account y → ∀ a, AddressOf y a → t.mem a = s.mem a
 
 theorem Steady.refl (K : UInt64 → Prop) (s : SvmState) : Steady K s s := fun _ => ⟨rfl, fun _ _ _ _ _ => rfl⟩
 
@@ -370,16 +376,14 @@ theorem stable_uses {K : UInt64 → Prop} {c : Calls} {k : Nat} {s u : SvmState}
 
 theorem steady_call {K : UInt64 → Prop} {ix infos n seeds q rc : UInt64} {k : Nat} {s u t : SvmState} (us : Uses k s u)
     (e : u.cpiHandler = s.cpiHandler) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (run : sysInvokeSignedC ix infos n seeds q u = .ok rc t)
-    (spread : Spread K) (listing : Listing K (callOf u ix infos n seeds q)) : Steady K s t := fun kept => by
-  refine ⟨(call_handler run).trans e, fun y hy acc a r => ?_⟩
-  have same : t.mem a = u.mem a := call_same run (by
-    rw [e]; exact kept _ _ y hy acc.1 acc.2 (passed_run run listing fun z m => spread z y m hy) a r.1 r.2)
-  exact same.trans (us.mem a (by have := acc.1; have := r.1; omega))
+    (listing : Listing K (callOf u ix infos n seeds q)) : Steady K s t := fun fence =>
+  ⟨(call_handler run).trans e, fun _ hy acc a r =>
+    (call_address run listing (fence.of e) hy acc r).trans (us.mem a (by have := acc.1; have := r.1; omega))⟩
 
 theorem steady_called {K : UInt64 → Prop} {o : Order} {size : Nat} {s t : SvmState} (c : Called o size s t) (e : t.cpiHandler = s.cpiHandler)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (spread : Spread K) (sub : ∀ a ∈ o.accounts, K a.1) : Steady K s t := by
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (sub : ∀ a ∈ o.accounts, K a.1) : Steady K s t := by
   obtain ⟨u, ix, infos, n, seeds, q, us, -, listing, run⟩ := c
-  refine steady_call us ((call_handler run).symm.trans e) top run spread (listing.mono fun y m => ?_)
+  refine steady_call us ((call_handler run).symm.trans e) top run (listing.mono fun y m => ?_)
   obtain ⟨a, m1, rfl⟩ := List.mem_map.mp m
   exact sub a m1
 
@@ -591,12 +595,13 @@ theorem accounts_in {K : UInt64 → Prop} {a b c d : UInt64} (ha : K a) (hb : K 
 
 /-- **A payment out of an escrow of the curve** is one call: it asks the Token program for the transfer of exactly the
     amount given, between the accounts given, signed by the curve. -/
-theorem pay_runs {K : UInt64 → Prop} {token source dest curve args : UInt64} {s : SvmState}
+theorem pay_runs {K W : UInt64 → Prop} {token source dest curve args : UInt64} {s : SvmState}
     (room : 528 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (arg : s.stackSp.toNat ≤ args.toNat ∧ args.toNat + 16 ≤ ACC_MEM_LO.toNat)
     (a1 : Account source) (a2 : Account (s.readU64 args)) (a3 : Account dest) (a4 : Account curve)
-    (spread : Spread K) (k1 : K source) (k2 : K (s.readU64 args)) (k3 : K dest) (k4 : K curve) :
+    (k1 : K source) (k2 : K (s.readU64 args)) (k3 : K dest) (k4 : K curve)
+    (wa : W source) (wb : W dest) :
     Runs [Stable K s (Asks ⟨token, source, s.readU64 args, dest, curve, s.readU64 (args + 8)⟩)]
-      (fun t => Ran 528 s t ∧ Holds token K s t ∧ Steady K s t)
+      (fun t => Ran 528 s t ∧ Holds K W s t ∧ Steady K s t)
       (transferByCurve token source dest curve args) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have args8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
@@ -643,8 +648,8 @@ theorem pay_runs {K : UInt64 → Prop} {token source dest curve args : UInt64} {
     have h12 := handler_ok last
     exact h12.trans (h11.trans (h10.trans (h9.trans (h8.trans (h7.trans (h6.trans (h5.trans (h4.trans (h3.trans h1)))))))))
   exact ⟨⟨fun x k l => (far _ _ x call (by omega) l).trans (use.mem x k), by rw [sp']; exact use.low, by rw [sp']; exact use.room⟩,
-    holds_call use same top call ask.1 (listed.mono (accounts_in k1 k2 k3 k4)),
-    steady_call use same top call spread (listed.mono (accounts_in k1 k2 k3 k4))⟩
+    holds_call use same top call (listed.mono (accounts_in k1 k2 k3 k4)) (asks_writes ask wa wb),
+    steady_call use same top call (listed.mono (accounts_in k1 k2 k3 k4))⟩
 
 theorem next_curve {α : Type} {l : List Calls} {P : SvmState → Prop} {s : SvmState} {arr i : UInt64} {f : UInt64 → SolanaM α}
     (h : Runs l P (f (s.readU64 (arr + 8 * i))) s) : Runs l P (Curve.acc arr i >>= f) s :=
@@ -699,12 +704,13 @@ theorem started_reserve {x : UInt64} {u : Unit} {s t : SvmState} (a : Account x)
 /-! ### SellV1 -/
 
 /-- One leg of a sale: the amount goes into the block, and the curve pays it from its escrow. -/
-theorem leg_runs {K : UInt64 → Prop} {arr args k amount token escrow curve : UInt64} {x : SvmState} (inp : Input x arr 9) (l : k.toNat < 9)
+theorem leg_runs {K W : UInt64 → Prop} {arr args k amount token escrow curve : UInt64} {x : SvmState} (inp : Input x arr 9) (l : k.toNat < 9)
     (room : 528 ≤ x.stackSp.toNat) (top : x.stackSp.toNat < ACC_MEM_LO.toNat) (arg : x.stackSp.toNat ≤ args.toNat ∧ args.toNat + 16 ≤ ACC_MEM_LO.toNat)
     (below : args.toNat + 16 ≤ arr.toNat) (a1 : Account escrow) (a2 : Account (x.readU64 args)) (a4 : Account curve)
-    (spread : Spread K) (g1 : K escrow) (g2 : K (x.readU64 args)) (g3 : K (x.readU64 (arr + 8 * k))) (g4 : K curve) :
+    (g1 : K escrow) (g2 : K (x.readU64 args)) (g3 : K (x.readU64 (arr + 8 * k))) (g4 : K curve)
+    (w1 : W escrow) (w2 : W (x.readU64 (arr + 8 * k))) :
     Runs [Stable K x (Asks ⟨token, escrow, x.readU64 args, x.readU64 (arr + 8 * k), curve, amount⟩)]
-      (fun t => Ran 528 (x.writeU64 (args + 8) amount) t ∧ t.readU64 args = x.readU64 args ∧ Holds token K x t ∧ Steady K x t)
+      (fun t => Ran 528 (x.writeU64 (args + 8) amount) t ∧ t.readU64 args = x.readU64 args ∧ Holds K W x t ∧ Steady K x t)
       (do storeU64 args 8 amount; transferByCurve token escrow (← Curve.acc arr k) curve args) x := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have args8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
@@ -720,24 +726,33 @@ theorem leg_runs {K : UInt64 → Prop} {arr args k amount token escrow curve : U
   have q : (x.writeU64 (args + 8) amount).readU64 (arr + 8 * k) = x.readU64 (arr + 8 * k) := w.r64 (by omega) (by omega)
   have v : (x.writeU64 (args + 8) amount).readU64 (args + 8) = amount := SvmState.readU64_writeU64_same ..
   rw [q]
-  have h := pay_runs (K := K) (token := token) (source := escrow) (dest := x.readU64 (arr + 8 * k)) (curve := curve) (args := args)
-    (s := x.writeU64 (args + 8) amount) room top arg a1 (m.symm ▸ a2) (inp.acc k l) a4 spread g1 (m.symm ▸ g2) g3 g4
+  have h := pay_runs (K := K) (W := W) (token := token) (source := escrow) (dest := x.readU64 (arr + 8 * k)) (curve := curve) (args := args)
+    (s := x.writeU64 (args + 8) amount) room top arg a1 (m.symm ▸ a2) (inp.acc k l) a4 g1 (m.symm ▸ g2) g3 g4 w1 w2
   rw [m, v] at h
   have before : Steady K x (x.writeU64 (args + 8) amount) := steady_low rfl fun y hy => w.mem y (by omega)
   refine ⟨Makes.back (l := [_]) h.1 before, fun a t e => ?_⟩
   have r := h.2 a t e
   exact ⟨r.1, (r.1.r64 (p := args) arg.1 (by omega)).trans m, (holds_wrote w rfl (by omega)).trans r.2.1, before.trans r.2.2⟩
 
+/-- The positions of the accounts that the calls of a trade may write: share mint, share account, reserve escrow, quote
+    account and fee escrow. -/
+def tradeWrites : List UInt64 := [2, 3, 5, 6, 7]
+
+theorem trade_small (j : UInt64) (m : j ∈ tradeWrites) : j.toNat < 9 := by
+  simp only [tradeWrites, List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl <;> decide
+
 /-- The calls of a sale, on the accounts of the instruction: burn the shares, pay the seller, book the fee. -/
 def sale (P : UInt64 → UInt64) (shares net fee : UInt64) : List Calls :=
   Placed (burns (P 8) (P 3) (P 2) (P 0) shares) ::
     (payment ⟨P 8, P 5, P 4, P 6, P 1, net⟩ ++ payment ⟨P 8, P 5, P 4, P 7, P 1, fee⟩)
 
-theorem transfers_runs {K : UInt64 → Prop} {arr shares net fee : UInt64} {s : SvmState} (inp : Input s arr 9) (room : 1344 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat)  (spread : Spread K)
-    (sub : ∀ i : UInt64, i.toNat < 9 → K (s.readU64 (arr + 8 * i))):
+theorem transfers_runs {K W : UInt64 → Prop} {arr shares net fee : UInt64} {s : SvmState} (inp : Input s arr 9) (room : 1344 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (sub : ∀ i : UInt64, i.toNat < 9 → K (s.readU64 (arr + 8 * i)))
+    (own : ∀ j ∈ tradeWrites, W (s.readU64 (arr + 8 * j))) :
     Runs ((sale (fun i => s.readU64 (arr + 8 * i)) shares net fee).map (Stable K s))
-      (fun t => Ran 1344 s t ∧ Holds (s.readU64 (arr + 8 * 8)) K s t ∧ Steady K s t)
+      (fun t => Ran 1344 s t ∧ Holds K W s t ∧ Steady K s t)
       (sellTransfers arr shares net fee) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold sellTransfers sale
@@ -760,9 +775,17 @@ theorem transfers_runs {K : UInt64 → Prop} {arr shares net fee : UInt64} {s : 
     intro a m
     simp only [burns, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl <;> exact sub _ (by decide)
-  have held1 : Holds (s.readU64 (arr + 8 * 8)) K s u :=
-    (holds_uses us (handler_ok al) (by omega)).trans (holds_called b1.2 (burn.1.handler k1) (by rw [sp]; omega) burners)
-  have steady1 : Steady K s u := start.trans (steady_called b1.2 (burn.1.handler k1) (by rw [sp]; omega) spread burners)
+  have burned : ∀ a ∈ (burns (s.readU64 (arr + 8 * 8)) (s.readU64 (arr + 8 * 3)) (s.readU64 (arr + 8 * 2)) (s.readU64 (arr + 8 * 0)) shares).accounts,
+      a.2.1 ≠ 0 → W a.1 := by
+    intro a m w
+    simp only [burns, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl
+    · exact own 3 (by decide)
+    · exact own 2 (by decide)
+    · exact absurd rfl w
+  have held1 : Holds K W s u :=
+    (holds_uses us (handler_ok al) (by omega)).trans (holds_called b1.2 (burn.1.handler k1) (by rw [sp]; omega) burners burned)
+  have steady1 : Steady K s u := start.trans (steady_called b1.2 (burn.1.handler k1) (by rw [sp]; omega) burners)
   have i1 := i0.keep r1
   refine next_curve <| .next fun _ v k2 => ?_
   obtain rfl := store64_ok.mp k2
@@ -778,21 +801,22 @@ theorem transfers_runs {K : UInt64 → Prop} {arr shares net fee : UInt64} {s : 
   have r2 : Ran 288 s v := by
     have r := us.ran.trans r1
     exact ⟨fun y lo1 hi => (w.mem y (by omega)).trans (r.mem y lo1 hi), by rw [spv]; exact r.low, by rw [spv]; exact r.room⟩
-  have held2 : Holds (s.readU64 (arr + 8 * 8)) K s v := held1.trans (holds_wrote w (by rw [← hv]; rfl) (by have := inp.low; have := inp.high; omega))
+  have held2 : Holds K W s v := held1.trans (holds_wrote w (by rw [← hv]; rfl) (by have := inp.low; have := inp.high; omega))
   have steady2 : Steady K s v := steady1.trans (steady_low (by rw [← hv]; rfl) fun z hz => w.mem z (by have := inp.low; have := inp.high; omega))
-  have part (k amount : UInt64) (l : k.toNat < 9) (y : SvmState) (r : Ran 816 s y) (st : Steady K s y) (m : y.readU64 args = s.readU64 (arr + 8 * 4))
+  have part (k amount : UInt64) (l : k.toNat < 9) (wk : W (s.readU64 (arr + 8 * k))) (y : SvmState) (r : Ran 816 s y) (st : Steady K s y) (m : y.readU64 args = s.readU64 (arr + 8 * 4))
       (low : y.stackSp.toNat ≤ args.toNat) :
       Runs ((payment ⟨s.readU64 (arr + 8 * 8), s.readU64 (arr + 8 * 5), s.readU64 (arr + 8 * 4), s.readU64 (arr + 8 * k), s.readU64 (arr + 8 * 1), amount⟩).map (Stable K s))
         (fun t => (∀ z : UInt64, s.stackSp.toNat ≤ z.toNat → z.toNat < ACC_MEM_LO.toNat → t.mem z = y.mem z) ∧
           t.stackSp.toNat ≤ y.stackSp.toNat ∧ y.stackSp.toNat ≤ t.stackSp.toNat + 528 ∧ t.readU64 args = s.readU64 (arr + 8 * 4) ∧
-          Holds (s.readU64 (arr + 8 * 8)) K y t ∧ Steady K y t)
+          Holds K W y t ∧ Steady K y t)
         (if amount > 0 then (do storeU64 args 8 amount; transferByCurve (s.readU64 (arr + 8 * 8)) (s.readU64 (arr + 8 * 5)) (← Curve.acc arr k) (s.readU64 (arr + 8 * 1)) args) else pure ()) y := by
     have rl := r.low; have rr := r.room
     by_cases z : amount > 0
     · have nz : amount ≠ 0 := by rintro rfl; exact absurd z (by decide)
-      have h := leg_runs (K := K) (token := s.readU64 (arr + 8 * 8)) (escrow := s.readU64 (arr + 8 * 5)) (curve := s.readU64 (arr + 8 * 1)) (amount := amount)
+      have h := leg_runs (K := K) (W := W) (token := s.readU64 (arr + 8 * 8)) (escrow := s.readU64 (arr + 8 * 5)) (curve := s.readU64 (arr + 8 * 1)) (amount := amount)
         (inp.keep r) l (by omega) (by omega) ⟨low, by omega⟩ (by have := inp.low; omega) (inp.acc 5 (by decide)) (m.symm ▸ inp.acc 4 (by decide)) (inp.acc 1 (by decide))
-        spread (sub 5 (by decide)) (m.symm ▸ sub 4 (by decide)) (by rw [inp.same r k l]; exact sub k l) (sub 1 (by decide))
+        (sub 5 (by decide)) (m.symm ▸ sub 4 (by decide)) (by rw [inp.same r k l]; exact sub k l) (sub 1 (by decide))
+        (own 5 (by decide)) (by rw [inp.same r k l]; exact wk)
       rw [m, inp.same r k l] at h
       rw [ite_eq_left z]
       have w := wrote64 y (p := args + 8) (v := amount) (by rw [plus (by simp; omega)]; simp; omega)
@@ -814,12 +838,12 @@ theorem transfers_runs {K : UInt64 → Prop} {arr shares net fee : UInt64} {s : 
       = ((storeU64 args 8 amount >>= fun _ => Curve.acc arr k >>= fun d =>
         transferByCurve (s.readU64 (arr + 8 * 8)) (s.readU64 (arr + 8 * 5)) d (s.readU64 (arr + 8 * 1)) args) >>= g) := by
     simp only [bind_next]
-  have after (y : SvmState) (r : Ran 816 s y) (st : Steady K s y) (g : Holds (s.readU64 (arr + 8 * 8)) K s y) (m : y.readU64 args = s.readU64 (arr + 8 * 4))
+  have after (y : SvmState) (r : Ran 816 s y) (st : Steady K s y) (g : Holds K W s y) (m : y.readU64 args = s.readU64 (arr + 8 * 4))
       (low' : y.stackSp.toNat ≤ args.toNat) :
       Runs ((payment ⟨s.readU64 (arr + 8 * 8), s.readU64 (arr + 8 * 5), s.readU64 (arr + 8 * 4), s.readU64 (arr + 8 * 7), s.readU64 (arr + 8 * 1), fee⟩).map (Stable K s))
-        (fun t => Ran 1344 s t ∧ Holds (s.readU64 (arr + 8 * 8)) K s t ∧ Steady K s t)
+        (fun t => Ran 1344 s t ∧ Holds K W s t ∧ Steady K s t)
         (if fee > 0 then (do storeU64 args 8 fee; transferByCurve (s.readU64 (arr + 8 * 8)) (s.readU64 (arr + 8 * 5)) (← Curve.acc arr 7) (s.readU64 (arr + 8 * 1)) args) else pure ()) y := by
-    have h := part 7 fee (by decide) y r st m low'
+    have h := part 7 fee (by decide) (own 7 (by decide)) y r st m low'
     refine ⟨h.1, fun a t e => ?_⟩
     obtain ⟨f, l, o, -, g', st'⟩ := h.2 a t e
     have rl := r.low; have rr := r.room
@@ -828,7 +852,7 @@ theorem transfers_runs {K : UInt64 → Prop} {arr shares net fee : UInt64} {s : 
   have low : v.stackSp.toNat ≤ args.toNat := by rw [spv]; have := r1.low; rw [sp] at this; exact this
   by_cases z : net > 0
   · rw [ite_eq_left z, join]
-    have h := part 6 net (by decide) v r2' steady2 key low
+    have h := part 6 net (by decide) (own 6 (by decide)) v r2' steady2 key low
     rw [ite_eq_left z] at h
     refine .part h.1 fun a y e => ?_
     obtain ⟨f, l, o, m, g, st⟩ := h.2 a y e
@@ -874,11 +898,12 @@ theorem fee_bind {α : Type} (c out : UInt64) (g : UInt64 → SolanaM α) :
     = feeStep c out >>= g := by
   unfold feeStep; split <;> simp only [bind_next]
 
-theorem settle_sale {K : UInt64 → Prop} {arr shares net fee : UInt64} {s : SvmState} (inp : Input s arr 9) (room : 1344 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat)  (spread : Spread K)
-    (sub : ∀ i : UInt64, i.toNat < 9 → K (s.readU64 (arr + 8 * i))):
+theorem settle_sale {K W : UInt64 → Prop} {arr shares net fee : UInt64} {s : SvmState} (inp : Input s arr 9) (room : 1344 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (sub : ∀ i : UInt64, i.toNat < 9 → K (s.readU64 (arr + 8 * i)))
+    (own : ∀ j ∈ tradeWrites, W (s.readU64 (arr + 8 * j))) :
     Runs ((sale (fun i => s.readU64 (arr + 8 * i)) shares net fee).map (Stable K s))
-      (fun t => Holds (s.readU64 (arr + 8 * 8)) K s t ∧ Steady K s t) (sellSettle arr shares net fee) s := by
+      (fun t => Holds K W s t ∧ Steady K s t) (sellSettle arr shares net fee) s := by
   unfold sellSettle
   refine next_curve <| next_curve <| next_curve <| .next fun _ t1 h1 => ?_
   obtain rfl := (reads h1).symm
@@ -888,7 +913,7 @@ theorem settle_sale {K : UInt64 → Prop} {arr shares net fee : UInt64} {s : Svm
   obtain rfl := (reads h3).symm
   refine .next fun _ t4 h4 => ?_
   obtain rfl := (reads h4).symm
-  have h := transfers_runs (K := K) (shares := shares) (net := net) (fee := fee) inp room top spread sub
+  have h := transfers_runs (K := K) (W := W) (shares := shares) (net := net) (fee := fee) inp room top sub own
   rw [← List.append_nil (List.map _ (sale _ shares net fee))]
   refine .part h.1 fun x u e => .done fun _ w k => ?_
   have same : w = u := by
@@ -1122,13 +1147,8 @@ theorem buy_cost {net spend bps : UInt64} (small : bps.toNat ≤ 10000) (capped 
   rw [Nat.mul_add] at h
   omega
 
-/-- **A sale.** `sell` burns the shares named in the instruction with the signature of the seller, pays the net amount
-    out of the curve's escrow to the quote account given and the fee into the fee escrow, and does nothing else. It
-    succeeds only if the seller signed, the pool is filling and the net amount reaches the minimum of the instruction.
-    The share mint and both escrows are the pool's own. The fee is at most the pool's stored rate on the amount, rounded
-    up to the next atom, and payment and fee add up to the amount. The quote account is the one the instruction names
-    (`PayoutAccount`): the program does not require the seller to own it. -/
-theorem sell_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 9) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
+/-- `sell_pays` below, with premises about every call that could be made (`Fenced`). -/
+theorem sell_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr 9) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let c := P 1 + 88
@@ -1141,7 +1161,8 @@ theorem sell_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 
         (out - fee = 0 → s.readU8 (data + 17) = ACCEPT_ZERO) ∧ s.readU64 (data + 9) ≤ out - fee ∧ out ≤ s.readU64 (c + Crv.reserve) ∧
         s.readU8 (c + Crv.phase) = phaseOpen ∧ PoolAccounts s P c ∧ PayoutAccount s (P 6) (P 4 + 8) (P 1 + 8) ∧
         fee.toNat ≤ (out.toNat * (s.readU64 (c + Crv.feeBps)).toNat + 9999) / 10000 ∧ (out - fee).toNat + fee.toNat = out.toNat ∧
-        ∀ key, Shielded s key (P 8) (P 1) → (t.readU64 (c + Crv.reserve)).toNat + out.toNat = (s.readU64 (c + Crv.reserve)).toNat)
+        (Unwritten (Slots s arr 9) (At s arr tradeWrites) s (P 1) →
+          (t.readU64 (c + Crv.reserve)).toNat + out.toNat = (s.readU64 (c + Crv.reserve)).toNat))
       (sell arr data program) s := by
   intro P c shares out fee
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -1278,9 +1299,9 @@ theorem sell_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 
       fee.toNat ≤ (out.toNat * (s.readU64 (c + Crv.feeBps)).toNat + 9999) / 10000 ∧ (out - fee).toNat + fee.toNat = out.toNat :=
     ⟨signed, quoted, tokened, zero, by rw [← us.word d (o := 9) (by decide)]; exact of_decide_eq_true least, of_decide_eq_true enough, opened, pool, payout, charged.1, split⟩
   have before_t3 : Steady (Slots s arr 9) s t3 := steady_uses us (handler_ok e3) top
-  have h := settle_sale (K := Slots s arr 9) (shares := shares) (net := out - fee) (fee := fee) (inp.keep us.ran)
+  have h := settle_sale (K := Slots s arr 9) (W := At s arr tradeWrites) (shares := shares) (net := out - fee) (fee := fee) (inp.keep us.ran)
     (by have := us.room; omega) (by have := us.low; omega)
-    (slots_spread inp (Nat.le_refl 9)) (fun i l => ⟨i, l, inp.same us.ran i l⟩)
+    (fun i l => ⟨i, l, inp.same us.ran i l⟩) (fun j m => ⟨j, m, inp.same us.ran j (trade_small j m)⟩)
   have same : sale (fun i => t3.readU64 (arr + 8 * i)) shares (out - fee) fee = sale P shares (out - fee) fee := by
     simp only [sale]
     rw [acct 0 (by decide), acct 1 (by decide), acct 2 (by decide), acct 3 (by decide), acct 4 (by decide), acct 5 (by decide), acct 6 (by decide),
@@ -1289,13 +1310,11 @@ theorem sell_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 
   rw [← List.append_nil (List.map _ (sale P shares (out - fee) fee))]
   refine .part (Makes.back h.1 before_t3) fun x v e => .done fun _ w k => ?_
   obtain ⟨g0, gq, gt, gz, g1, g2, g3, g4, g5, g6, g7⟩ := facts
-  refine ⟨g0, gq, gt, gz, g1, g2, g3, g4, g5, g6, g7, fun key sh => ?_⟩
+  refine ⟨g0, gq, gt, gz, g1, g2, g3, g4, g5, g6, g7, fun sh => ?_⟩
   have h3 : t3.cpiHandler = s.cpiHandler := handler_ok e3
-  have held : Holds (P 8) (Slots s arr 9) s v := by
-    have after := (h.2 x v e).1
-    rw [acct 8 (by decide)] at after
-    exact (holds_uses us h3 top).trans after
-  have kept := (held key (P 1) (slot_aside inp 1 (by decide)) (slot_aside inp 8 (by decide)) sh).1
+  have held : Holds (Slots s arr 9) (At s arr tradeWrites) s v := by
+    exact (holds_uses us h3 top).trans (h.2 x v e).1
+  have kept := (held (P 1) sh).1
   have a1 : Account (P 1) := sh.account
   have r : (c + Crv.reserve).toNat = (P 1).toNat + 88 + 200 := record_at a1 (by decide)
   have before : v.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.reserve) :=
@@ -1537,10 +1556,11 @@ theorem quad_laid {b : UInt64} {c : Transfer} {v1 v2 v3 v4 v5 v6 v7 v8 : Unit} {
     g4.keep y (by omega) (fun x h => by omega)⟩, f1, f2, f3, f4⟩, widen (x.trans y) fun x h => by omega⟩
 
 /-- A transfer of the library, signed by one of the accounts of the instruction, is one call. -/
-theorem unsigned_runs {K : UInt64 → Prop} {token source mint dest authority amount : UInt64} {s : SvmState} (room : 376 ≤ s.stackSp.toNat)
+theorem unsigned_runs {K W : UInt64 → Prop} {token source mint dest authority amount : UInt64} {s : SvmState} (room : 376 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a : Account source ∧ Account mint ∧ Account dest ∧ Account authority)
-    (spread : Spread K) (g1 : K source) (g2 : K mint) (g3 : K dest) (g4 : K authority):
-    Runs [Stable K s (Asks ⟨token, source, mint, dest, authority, amount⟩)] (fun t => Ran 376 s t ∧ Holds token K s t ∧ Steady K s t)
+    (g1 : K source) (g2 : K mint) (g3 : K dest) (g4 : K authority)
+    (wa : W source) (wb : W dest) :
+    Runs [Stable K s (Asks ⟨token, source, mint, dest, authority, amount⟩)] (fun t => Ran 376 s t ∧ Holds K W s t ∧ Steady K s t)
       (tokenTransferChecked token source mint dest authority amount 6) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold tokenTransferChecked
@@ -1651,8 +1671,8 @@ theorem unsigned_runs {K : UInt64 → Prop} {token source mint dest authority am
   have same : u.cpiHandler = s.cpiHandler :=
     (handler_ok hd).trans ((handler_ok i4).trans ((handler_ok i3).trans ((handler_ok i2).trans ((handler_ok i1).trans ((handler_ok m4).trans
       ((handler_ok m3).trans ((handler_ok m2).trans ((handler_ok m1).trans handled2))))))))
-  exact ⟨holds_call use same top call ask.1 (listed.mono (accounts_in g1 g2 g3 g4)),
-    steady_call use same top call spread (listed.mono (accounts_in g1 g2 g3 g4))⟩
+  exact ⟨holds_call use same top call (listed.mono (accounts_in g1 g2 g3 g4)) (asks_writes ask wa wb),
+    steady_call use same top call (listed.mono (accounts_in g1 g2 g3 g4))⟩
 
 /-! ### Minting shares -/
 
@@ -1814,19 +1834,20 @@ theorem release_wrote {config shares c data : UInt64} {u : Unit} {s t : SvmState
 def purchase (P : UInt64 → UInt64) (net fee minted : UInt64) : List Calls :=
   [Asks ⟨P 8, P 6, P 4, P 5, P 0, net⟩, Asks ⟨P 8, P 6, P 4, P 7, P 0, fee⟩, Placed (mints (P 8) (P 2) (P 3) (P 1) minted)]
 
-theorem buy_transfers {K : UInt64 → Prop} {arr net fee minted : UInt64} {s : SvmState} (inp : Input s arr 9) (room : 1208 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat)  (spread : Spread K)
-    (sub : ∀ i : UInt64, i.toNat < 9 → K (s.readU64 (arr + 8 * i))):
+theorem buy_transfers {K W : UInt64 → Prop} {arr net fee minted : UInt64} {s : SvmState} (inp : Input s arr 9) (room : 1208 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (sub : ∀ i : UInt64, i.toNat < 9 → K (s.readU64 (arr + 8 * i)))
+    (own : ∀ j ∈ tradeWrites, W (s.readU64 (arr + 8 * j))) :
     Runs ((purchase (fun i => s.readU64 (arr + 8 * i)) net fee minted).map (Stable K s))
-      (fun t => Ran 1208 s t ∧ Holds (s.readU64 (arr + 8 * 8)) K s t ∧ Steady K s t)
+      (fun t => Ran 1208 s t ∧ Holds K W s t ∧ Steady K s t)
       (buyTransfers arr net fee minted) s := by
   unfold buyTransfers purchase
   simp only [List.map_cons, List.map_nil]
   refine next_curve <| next_curve <| next_curve <| next_curve <| next_curve ?_
-  have one := unsigned_runs (K := K) (token := s.readU64 (arr + 8 * 8)) (source := s.readU64 (arr + 8 * 6)) (mint := s.readU64 (arr + 8 * 4))
+  have one := unsigned_runs (K := K) (W := W) (token := s.readU64 (arr + 8 * 8)) (source := s.readU64 (arr + 8 * 6)) (mint := s.readU64 (arr + 8 * 4))
     (dest := s.readU64 (arr + 8 * 5)) (authority := s.readU64 (arr + 8 * 0)) (amount := net) (s := s) (by omega) top
     ⟨inp.acc 6 (by decide), inp.acc 4 (by decide), inp.acc 5 (by decide), inp.acc 0 (by decide)⟩
-    spread (sub 6 (by decide)) (sub 4 (by decide)) (sub 5 (by decide)) (sub 0 (by decide))
+    (sub 6 (by decide)) (sub 4 (by decide)) (sub 5 (by decide)) (sub 0 (by decide)) (own 6 (by decide)) (own 5 (by decide))
   refine .part (k := [_]) one.1 fun _ u e => ?_
   have r1 := (one.2 _ u e).1
   have g1 := (one.2 _ u e).2.1
@@ -1835,10 +1856,10 @@ theorem buy_transfers {K : UInt64 → Prop} {arr net fee minted : UInt64} {s : S
   refine next_curve ?_
   rw [inp.same r1 7 (by decide)]
   have l1 := r1.low; have o1 := r1.room
-  have two := unsigned_runs (K := K) (token := s.readU64 (arr + 8 * 8)) (source := s.readU64 (arr + 8 * 6)) (mint := s.readU64 (arr + 8 * 4))
+  have two := unsigned_runs (K := K) (W := W) (token := s.readU64 (arr + 8 * 8)) (source := s.readU64 (arr + 8 * 6)) (mint := s.readU64 (arr + 8 * 4))
     (dest := s.readU64 (arr + 8 * 7)) (authority := s.readU64 (arr + 8 * 0)) (amount := fee) (s := u) (by omega) (by omega)
     ⟨inp.acc 6 (by decide), inp.acc 4 (by decide), inp.acc 7 (by decide), inp.acc 0 (by decide)⟩
-    spread (sub 6 (by decide)) (sub 4 (by decide)) (sub 7 (by decide)) (sub 0 (by decide))
+    (sub 6 (by decide)) (sub 4 (by decide)) (sub 7 (by decide)) (sub 0 (by decide)) (own 6 (by decide)) (own 7 (by decide))
   refine .part (k := [_]) (Makes.back (l := [_]) two.1 s1) fun _ v e2 => ?_
   have r2 := (two.2 _ v e2).1
   have g2 := (two.2 _ v e2).2.1
@@ -1857,14 +1878,23 @@ theorem buy_transfers {K : UInt64 → Prop} {arr net fee minted : UInt64} {s : S
     intro b m
     simp only [mints, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl <;> exact sub _ (by decide)
-  exact ⟨both.trans made.1, (g1.trans g2).trans (holds_called made.2 (three.1.handler e3) (by omega) minters),
-    s2.trans (steady_called made.2 (three.1.handler e3) (by omega) spread minters)⟩
+  have minted : ∀ b ∈ (mints (s.readU64 (arr + 8 * 8)) (s.readU64 (arr + 8 * 2)) (s.readU64 (arr + 8 * 3)) (s.readU64 (arr + 8 * 1)) minted).accounts,
+      b.2.1 ≠ 0 → W b.1 := by
+    intro b m w
+    simp only [mints, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl
+    · exact own 2 (by decide)
+    · exact own 3 (by decide)
+    · exact absurd rfl w
+  exact ⟨both.trans made.1, (g1.trans g2).trans (holds_called made.2 (three.1.handler e3) (by omega) minters minted),
+    s2.trans (steady_called made.2 (three.1.handler e3) (by omega) minters)⟩
 
-theorem buy_settle {K : UInt64 → Prop} {arr net fee minted : UInt64} {s : SvmState} (inp : Input s arr 9) (room : 1208 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat)  (spread : Spread K)
-    (sub : ∀ i : UInt64, i.toNat < 9 → K (s.readU64 (arr + 8 * i))):
+theorem buy_settle {K W : UInt64 → Prop} {arr net fee minted : UInt64} {s : SvmState} (inp : Input s arr 9) (room : 1208 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (sub : ∀ i : UInt64, i.toNat < 9 → K (s.readU64 (arr + 8 * i)))
+    (own : ∀ j ∈ tradeWrites, W (s.readU64 (arr + 8 * j))) :
     Runs ((purchase (fun i => s.readU64 (arr + 8 * i)) net fee minted).map (Stable K s))
-      (fun t => Ran 1208 s t ∧ Holds (s.readU64 (arr + 8 * 8)) K s t ∧ Steady K s t)
+      (fun t => Ran 1208 s t ∧ Holds K W s t ∧ Steady K s t)
       (buySettle arr net fee minted) s := by
   unfold buySettle
   refine next_curve <| next_curve <| next_curve <| .next fun _ t1 h1 => ?_
@@ -1879,7 +1909,7 @@ theorem buy_settle {K : UInt64 → Prop} {arr net fee minted : UInt64} {s : SvmS
   obtain rfl := (reads h5).symm
   refine .next fun _ t6 h6 => ?_
   obtain rfl := (reads h6).symm
-  have h := buy_transfers (K := K) (net := net) (fee := fee) (minted := minted) inp room top spread sub
+  have h := buy_transfers (K := K) (W := W) (net := net) (fee := fee) (minted := minted) inp room top sub own
   rw [← List.append_nil (List.map _ (purchase _ net fee minted))]
   refine .part h.1 fun x u e => .done fun _ w k => ?_
   have same : w = u := by
@@ -1897,12 +1927,8 @@ theorem buy_settle {K : UInt64 → Prop} {arr net fee minted : UInt64} {s : SvmS
   subst same
   exact h.2 x _ e
 
-/-- **A purchase.** `buy` moves the price into the curve's escrow and the fee into the fee escrow out of the buyer's
-    quote account, has the shares minted to the account given, and does nothing else. It succeeds only if the buyer
-    signed, the pool is filling and the shares reach the minimum of the instruction. The share mint and both escrows are
-    the pool's own, the fee is the pool's stored rate on the price rounded up to the next atom, and with a rate of at
-    most 100 % price and fee together do not exceed the maximum of the instruction. -/
-theorem buy_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 10) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
+/-- `buy_pays` below, with premises about every call that could be made (`Fenced`). -/
+theorem buy_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr 10) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
     (beside : data.toNat + 37 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
@@ -1916,7 +1942,8 @@ theorem buy_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 1
       (fun t => s.readU8 (P 0 + 1) ≠ 0 ∧ IsQuoteMint s (P 4) ∧ IsTokenProgram s (P 8) ∧ s.readU8 (c + Crv.phase) = phaseOpen ∧ s.readU64 (data + 9) ≤ minted ∧
         PoolAccounts s P c ∧ fee.toNat = (net.toNat * bps.toNat + 9999) / 10000 ∧
         (bps.toNat ≤ 10000 → net.toNat + fee.toNat ≤ (s.readU64 (data + 1)).toNat) ∧
-        ∀ key, Shielded s key (P 8) (P 1) → (t.readU64 (c + Crv.reserve)).toNat = (s.readU64 (c + Crv.reserve)).toNat + net.toNat)
+        (Unwritten (Slots s arr 10) (At s arr tradeWrites) s (P 1) →
+          (t.readU64 (c + Crv.reserve)).toNat = (s.readU64 (c + Crv.reserve)).toNat + net.toNat))
       (buy arr data program) s := by
   intro P c bps net minted fee
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -2074,7 +2101,7 @@ theorem buy_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 1
     · subst q; omega
     · omega
     · omega
-  have before_t9 : Steady (Slots s arr 10) s t9 := steady_ran handled (fun y hy acc a r => by
+  have before_t9_mem : ∀ y, Slots s arr 10 y → Account y → ∀ a, AddressOf y a → t9.mem a = s.mem a := fun y hy acc a r => by
     obtain ⟨i, li, rfl⟩ := hy
     have apart := beyond _ (P 1) a (inp.apart i 1 li (by decide)) r.1 r.2
     have c88 : c.toNat = (P 1).toNat + 88 := plus (p := P 1) (n := 88) (by have : (P 1).toNat < 2 ^ 62 := acc1.2; simp; omega)
@@ -2082,11 +2109,12 @@ theorem buy_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 1
     refine (w.mem a (by omega)).trans (both.mem a ?_)
     have : ACC_MEM_LO.toNat ≤ (s.readU64 (arr + 8 * i)).toNat := acc.1
     have := us.low; have := top
-    omega)
-  have h := buy_settle (K := Slots s arr 10) (net := net) (fee := fee) (minted := minted) (arr := arr) (s := t9)
+    omega
+  have before_t9 : Steady (Slots s arr 10) s t9 := steady_ran handled before_t9_mem
+  have h := buy_settle (K := Slots s arr 10) (W := At s arr tradeWrites) (net := net) (fee := fee) (minted := minted) (arr := arr) (s := t9)
     ⟨i9.low, by have := i9.high; omega, fun i l => i9.acc i (by omega), fun i j li lj => i9.apart i j (by omega) (by omega)⟩
     (by have := r9.room; omega) (by have := r9.low; omega)
-    (slots_spread inp (Nat.le_refl 10)) (fun i l => ⟨i, by omega, inp.same r9 i (by omega)⟩)
+    (fun i l => ⟨i, by omega, inp.same r9 i (by omega)⟩) (fun j m => ⟨j, m, inp.same r9 j (by have := trade_small j m; omega)⟩)
   have same : purchase (fun i => t9.readU64 (arr + 8 * i)) net fee minted = purchase P net fee minted := by
     have at' (i : UInt64) (l : i.toNat < 10) : t9.readU64 (arr + 8 * i) = P i := inp.same r9 i l
     simp only [purchase]
@@ -2096,40 +2124,18 @@ theorem buy_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 1
   rw [← List.append_nil (List.map _ (purchase P net fee minted))]
   refine .part (Makes.back h.1 before_t9) fun x v e => .done fun _ w' k => ?_
   obtain ⟨g0, gq, gt, g1, g2, g3, g4, g5⟩ := facts
-  refine ⟨g0, gq, gt, g1, g2, g3, g4, g5, fun key sh => ?_⟩
+  refine ⟨g0, gq, gt, g1, g2, g3, g4, g5, fun sh => ?_⟩
   have h3 : t3.cpiHandler = s.cpiHandler := handler_ok e3
   have h7 : t7.cpiHandler = s.cpiHandler := (handler_ok e7).trans h3
   have h9 : t9.cpiHandler = s.cpiHandler := (handler_ok e9).trans h7
   have a1 : Account (P 1) := sh.account
-  have a8 := sh.program
-  have x2 := a1.2; have k2 := a8.2
+  have x2 := a1.2
   have e40 : (P 1 + 40).toNat = (P 1).toNat + 40 := plus (by simp; omega)
-  have e8 := program_key a8
   have c88 : c.toNat = (P 1).toNat + 88 := plus (p := P 1) (n := 88) (by simp; omega)
   have c376 : c.toNat + 376 = (P 1).toNat + 464 := by omega
-  have moved : Shielded t9 key (P 8) (P 1) := by
-    refine sh.moved h9 (fun y l m => ?_) (fun y l m => ?_) (fun y l m => ?_)
-    · have := a1.1
-      exact (w.mem y (by omega)).trans (both.mem y (by have := r1; have := top; have := lo; have := us.low; have := inp.low; have := inp.high; omega))
-    · have := a1.1
-      exact (w.mem y (by omega)).trans (both.mem y (by have := r1; have := top; have := lo; have := us.low; have := inp.low; have := inp.high; omega))
-    · have := a8.1
-      have apart : (P 8).toNat + 40 ≤ (P 1).toNat + 464 ∨ (P 1).toNat + 592 ≤ (P 8).toNat + 8 := by
-        have z : extent = 10328 := rfl
-        rcases inp.apart 8 1 (by decide) (by decide) with q | q | q
-        · have q' : P 8 = P 1 := q
-          rw [q']; omega
-        · have q' : (P 8).toNat + extent ≤ (P 1).toNat := q
-          omega
-        · have q' : (P 1).toNat + extent ≤ (P 8).toNat := q
-          omega
-      exact (w.mem y (by omega)).trans (both.mem y (by have := top; have := lo; omega))
-  have held : Holds (P 8) (Slots s arr 10) t9 v := by
-    have after := h.2 x v e
-    have p8 : t9.readU64 (arr + 8 * 8) = P 8 := inp.same r9 8 (by decide)
-    rw [p8] at after
-    exact after.2.1
-  have kept := (held key (P 1) (slot_aside inp 1 (by decide)) (slot_aside inp 8 (by decide)) moved).1
+  have moved : Unwritten (Slots s arr 10) (At s arr tradeWrites) t9 (P 1) := sh.moved h9 fun y hy z q => (before_t9_mem y hy (sh.accounts y hy) z q)
+  have held : Holds (Slots s arr 10) (At s arr tradeWrites) t9 v := (h.2 x v e).2.1
+  have kept := (held (P 1) moved).1
   have r : (c + Crv.reserve).toNat = (P 1).toNat + 88 + 200 := record_at a1 (by decide)
   have before : v.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.reserve) :=
     (read64_same (by omega) (fun y l m => kept.mem y (by unfold Record; rw [record_size]; omega))).trans (old Crv.reserve (by decide))
@@ -2156,12 +2162,13 @@ theorem buy_runs {arr data program : UInt64} {s : SvmState} (inp : Input s arr 1
 
 /-! ### RecoveryResetV1 -/
 
-theorem move_runs {K : UInt64 → Prop} {token source dest curve args : UInt64} {s : SvmState} (room : 528 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+theorem move_runs {K W : UInt64 → Prop} {token source dest curve args : UInt64} {s : SvmState} (room : 528 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
     (arg : s.stackSp.toNat ≤ args.toNat ∧ args.toNat + 16 ≤ ACC_MEM_LO.toNat) (a1 : Account source) (a2 : Account (s.readU64 args))
     (a3 : Account dest) (a4 : Account curve)
-    (spread : Spread K) (k1 : K source) (k2 : K (s.readU64 args)) (k3 : K dest) (k4 : K curve) :
+    (k1 : K source) (k2 : K (s.readU64 args)) (k3 : K dest) (k4 : K curve)
+    (wa : W source) (wb : W dest) :
     Runs ((payment ⟨token, source, s.readU64 args, dest, curve, s.readU64 (args + 8)⟩).map (Stable K s))
-      (fun t => Ran 528 s t ∧ Holds token K s t ∧ Steady K s t)
+      (fun t => Ran 528 s t ∧ Holds K W s t ∧ Steady K s t)
       (moveExactly token source dest curve args) s := by
   unfold moveExactly
   refine .next fun amount t1 e1 => ?_
@@ -2179,7 +2186,7 @@ theorem move_runs {K : UInt64 → Prop} {token source dest curve args : UInt64} 
   by_cases z : s.readU64 (args + 8) > 0
   · have nz : s.readU64 (args + 8) ≠ 0 := by intro h; rw [h] at z; exact absurd z (by decide)
     rw [ite_eq_left z]
-    have h := pay_runs (K := K) (token := token) (source := source) (dest := dest) (curve := curve) (args := args) (s := s) room top arg a1 a2 a3 a4 spread k1 k2 k3 k4
+    have h := pay_runs (K := K) (W := W) (token := token) (source := source) (dest := dest) (curve := curve) (args := args) (s := s) room top arg a1 a2 a3 a4 k1 k2 k3 k4 wa wb
     simp only [payment, nz, ↓reduceIte, List.map_cons, List.map_nil]
     rw [← List.append_nil [Stable K s (Asks ⟨token, source, s.readU64 args, dest, curve, s.readU64 (args + 8)⟩)]]
     refine .part h.1 fun x u e => .done fun _ w k => ?_
@@ -2208,9 +2215,8 @@ theorem move_runs {K : UInt64 → Prop} {token source dest curve args : UInt64} 
     subst same
     exact ⟨⟨fun _ _ _ => rfl, Nat.le_refl _, Nat.le_add_right _ _⟩, Holds.refl _ _ _, Steady.refl _ _⟩
 
-/-- **A recovery reset.** It works only on an open pool of which no share exists, and its one call pays the remaining
-    reserve from the pool's escrow into the pool's own fee escrow. -/
-theorem reset_runs {arr program : UInt64} {s : SvmState} (inp : Input s arr 6) (room : 1024 ≤ s.stackSp.toNat)
+/-- `reset_pays` below, with premises about every call that could be made (`Fenced`). -/
+theorem reset_within {arr program : UInt64} {s : SvmState} (inp : Input s arr 6) (room : 1024 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let c := P 0 + 88
@@ -2318,9 +2324,9 @@ theorem reset_runs {arr program : UInt64} {s : SvmState} (inp : Input s arr 6) (
   rw [kept 5 (by decide), kept 2 (by decide), kept 3 (by decide)]
   have handledv : v.cpiHandler = s.cpiHandler := handled0
   have high : ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → v.mem x = s.mem x := high0
-  have h := move_runs (K := Slots s arr 6) (token := P 5) (source := P 2) (dest := P 3) (curve := P 0) (args := args) (s := v)
+  have h := move_runs (K := Slots s arr 6) (W := fun _ => True) (token := P 5) (source := P 2) (dest := P 3) (curve := P 0) (args := args) (s := v)
     (by rw [spv]; omega) (by rw [spv]; omega) (by rw [spv]; omega) (inp.acc 2 (by decide)) (m0.symm ▸ inp.acc 4 (by decide)) (inp.acc 3 (by decide)) (inp.acc 0 (by decide))
-    (slots_spread inp (Nat.le_refl 6)) ⟨2, by decide, rfl⟩ (m0.symm ▸ ⟨4, by decide, rfl⟩) ⟨3, by decide, rfl⟩ ⟨0, by decide, rfl⟩
+    ⟨2, by decide, rfl⟩ (m0.symm ▸ ⟨4, by decide, rfl⟩) ⟨3, by decide, rfl⟩ ⟨0, by decide, rfl⟩ trivial trivial
   rw [m0, m8] at h
   rw [← List.append_nil (List.map _ (payment _))]
   refine .part (Makes.back h.1 (steady_low handledv high)) fun _ u _ => .done fun _ w k =>
@@ -2485,15 +2491,17 @@ theorem plan_fees {a c plan : UInt64} {u : Unit} {s t : SvmState} (h : planFees 
   · exact ((w1.wide (a := plan.toNat + 8) (n := 24) (by omega) (by omega)).also (w2.wide (by omega) (by omega))).also
       (w3.wide (by omega) (by omega))
 
+/-- The positions of the accounts that the payments of a sweep may write: both escrows and the account of the treasury. -/
+def sweepWrites : List UInt64 := [1, 2, 4]
+
 /-- **One escrow of a sweep** of a curve that has not graduated: at most one order, to the account at position 4, and the
     escrow stays. -/
-theorem sweep_escrow {K : UInt64 → Prop} {arr source amount : UInt64} {s : SvmState} (inp : Input s arr 7) (room : 1024 ≤ s.stackSp.toNat)
+theorem sweep_escrow {K W : UInt64 → Prop} {arr source amount : UInt64} {s : SvmState} (inp : Input s arr 7) (room : 1024 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account source) (p : s.readU8 (s.readU64 (arr + 8 * 0) + 88 + Crv.phase) ≠ phaseGraduated)
-    (key : Pubkey) (sh : Shielded s key (s.readU64 (arr + 8 * 5)) (s.readU64 (arr + 8 * 0)))
-    (spread : Spread K) (sub : ∀ i : UInt64, i.toNat < 7 → K (s.readU64 (arr + 8 * i))) (k1 : K source)
-    (cx : ∀ y, K y → Aside y (s.readU64 (arr + 8 * 0))) (ct : ∀ y, K y → Aside y (s.readU64 (arr + 8 * 5))) :
+    (sh : Unwritten K W s (s.readU64 (arr + 8 * 0)))
+    (sub : ∀ i : UInt64, i.toNat < 7 → K (s.readU64 (arr + 8 * i))) (k1 : K source) (wa : W source) (wb : W (s.readU64 (arr + 8 * 4))) :
     Runs ((payment ⟨s.readU64 (arr + 8 * 5), source, s.readU64 (arr + 8 * 3), s.readU64 (arr + 8 * 4), s.readU64 (arr + 8 * 0), amount⟩).map (Stable K s))
-      (fun t => Ran 1024 s t ∧ Holds (s.readU64 (arr + 8 * 5)) K s t ∧ Steady K s t)
+      (fun t => Ran 1024 s t ∧ Holds K W s t ∧ Steady K s t)
       (sweepEscrow arr (s.readU64 (arr + 8 * 0) + 88) source amount) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold sweepEscrow
@@ -2532,14 +2540,14 @@ theorem sweep_escrow {K : UInt64 → Prop} {arr source amount : UInt64} {s : Svm
       ((s0.writeU64 args (s.readU64 (arr + 8 * 3))).writeU64 (args + 8) amount).mem x = s.mem x := fun x l =>
     (w2.mem x (by omega)).trans ((w1.mem x (by omega)).trans (us.mem x l))
   generalize (s0.writeU64 args (s.readU64 (arr + 8 * 3))).writeU64 (args + 8) amount = v at m0 m8 kept spv handled high stack ⊢
-  have before : Holds (s.readU64 (arr + 8 * 5)) K s v := holds_low handled high
+  have before : Holds K W s v := holds_low handled high
   have steady0 : Steady K s v := steady_low handled high
   refine next_curve ?_
   rw [kept 4 (by decide)]
-  have h := move_runs (K := K) (token := s.readU64 (arr + 8 * 5)) (source := source) (dest := s.readU64 (arr + 8 * 4)) (curve := s.readU64 (arr + 8 * 0))
+  have h := move_runs (K := K) (W := W) (token := s.readU64 (arr + 8 * 5)) (source := source) (dest := s.readU64 (arr + 8 * 4)) (curve := s.readU64 (arr + 8 * 0))
     (args := args) (s := v) (by rw [spv]; omega) (by rw [spv]; omega) (by rw [spv]; omega) a1 (m0.symm ▸ inp.acc 3 (by decide)) (inp.acc 4 (by decide))
     (inp.acc 0 (by decide))
-    spread k1 (m0.symm ▸ sub 3 (by decide)) (sub 4 (by decide)) (sub 0 (by decide))
+    k1 (m0.symm ▸ sub 3 (by decide)) (sub 4 (by decide)) (sub 0 (by decide)) wa wb
   rw [m0, m8] at h
   rw [← List.append_nil (List.map _ (payment _))]
   refine .part (Makes.back h.1 steady0) fun x u ev => .next fun ph y1 q1 => .next fun bal y2 q2 => ?_
@@ -2547,12 +2555,12 @@ theorem sweep_escrow {K : UInt64 → Prop} {arr source amount : UInt64} {s : Svm
   obtain rfl := e1.symm
   obtain rfl := (reads q2).symm
   obtain ⟨ran, holds, steady⟩ := h.2 x u ev
-  have all : Holds (s.readU64 (arr + 8 * 5)) K s u := before.trans holds
+  have all : Holds K W s u := before.trans holds
   have acc0 := inp.acc 0 (by decide)
   have phase : u.readU8 (s.readU64 (arr + 8 * 0) + 88 + Crv.phase) = s.readU8 (s.readU64 (arr + 8 * 0) + 88 + Crv.phase) := by
     have x2 := acc0.2
     have at8 : (s.readU64 (arr + 8 * 0) + 88 + Crv.phase).toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 + 8 := record_at acc0 (by decide)
-    exact (all key _ cx ct sh).1.mem _ (by unfold Record; rw [record_size]; omega)
+    exact (all _ sh).1.mem _ (by unfold Record; rw [record_size]; omega)
   have no : ¬ (ph == phaseGraduated && bal == 0) = true := by
     intro z
     rw [Bool.and_eq_true] at z
@@ -2573,12 +2581,10 @@ theorem committed_reserve {x plan : UInt64} {u : Unit} {s t : SvmState} (a : Acc
     reserve_word (o := Crv.paidFees) a (by decide) (by decide), reserve_word (o := Crv.paidOwnerless) a (by decide) (by decide),
     reserve_word (o := Crv.paidDonations) a (by decide) (by decide)]
 
-/-- **A sweep** of a curve that has not graduated makes at most two payments, both to an account of the treasury: out of
-    the reserve escrow what it holds above the recorded reserve, and out of the fee escrow all but the fees up to the
-    buffer contribution. It needs no signature, and it leaves the recorded reserve as it is. -/
-theorem sweep_runs {arr program : UInt64} {s : SvmState} (inp : Input s arr 7) (room : 4096 ≤ s.stackSp.toNat)
+/-- `sweep_pays` below, with premises about every call that could be made (`Fenced`). -/
+theorem sweep_within {arr program : UInt64} {s : SvmState} (inp : Input s arr 7) (room : 4096 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (p : s.readU8 (s.readU64 (arr + 8 * 0) + 88 + Crv.phase) ≠ phaseGraduated)
-    (key : Pubkey) (sh : Shielded s key (s.readU64 (arr + 8 * 5)) (s.readU64 (arr + 8 * 0))) :
+    (sh : Unwritten (Slots s arr 7) (At s arr sweepWrites) s (s.readU64 (arr + 8 * 0))) :
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let c := P 0 + 88
     Runs ((payment ⟨P 5, P 1, P 3, P 4, P 0, held s (P 1) - s.readU64 (c + Crv.reserve)⟩ ++
@@ -2739,16 +2745,14 @@ theorem sweep_runs {arr program : UInt64} {s : SvmState} (inp : Input s arr 7) (
   rw [reserveOut] at am
   subst am
   have acc2 (y : SvmState) (r : Ran 200 s y) (i : UInt64) (l : i.toNat < 7) : y.readU64 (arr + 8 * i) = P i := inp.same r i l
-  have sh2 : Shielded v2 key (P 5) (P 0) := (holds_uses (K := Slots s arr 7) u2 h4 top key _ (slot_aside inp 0 (by decide)) (slot_aside inp 5 (by decide)) sh).2
+  have sh2 : Unwritten (Slots s arr 7) (At s arr sweepWrites) v2 (P 0) := (holds_uses u2 h4 top _ sh).2
   have p3 : v2.readU8 (c + Crv.phase) ≠ phaseGraduated := by rw [u2.byte nc (show Crv.phase.toNat ≤ 4096 by decide)]; exact p
   have i2 := inp.keep u2.ran
   have steady2 : Steady (Slots s arr 7) s v2 := steady_uses u2 h4 top
-  have one := sweep_escrow (K := Slots s arr 7) (arr := arr) (source := P 1) (amount := held s (P 1) - s.readU64 (c + Crv.reserve)) (s := v2) i2
+  have one := sweep_escrow (K := Slots s arr 7) (W := At s arr sweepWrites) (arr := arr) (source := P 1) (amount := held s (P 1) - s.readU64 (c + Crv.reserve)) (s := v2) i2
     (by rw [sp_2]; omega) (by rw [sp_2]; omega) (inp.acc 1 (by decide))
-    (by rw [acc2 v2 u2.ran 0 (by decide)]; exact p3) key (by rw [acc2 v2 u2.ran 5 (by decide), acc2 v2 u2.ran 0 (by decide)]; exact sh2)
-    (slots_spread inp (Nat.le_refl 7)) (fun i l => ⟨i, l, acc2 v2 u2.ran i l⟩) ⟨1, by decide, rfl⟩
-    (by rw [acc2 v2 u2.ran 0 (by decide)]; exact slot_aside inp 0 (by decide))
-    (by rw [acc2 v2 u2.ran 5 (by decide)]; exact slot_aside inp 5 (by decide))
+    (by rw [acc2 v2 u2.ran 0 (by decide)]; exact p3) (by rw [acc2 v2 u2.ran 0 (by decide)]; exact sh2)
+    (fun i l => ⟨i, l, acc2 v2 u2.ran i l⟩) ⟨1, by decide, rfl⟩ ⟨1, by decide, rfl⟩ ⟨4, by decide, acc2 v2 u2.ran 4 (by decide)⟩
   rw [acc2 v2 u2.ran 0 (by decide), acc2 v2 u2.ran 3 (by decide), acc2 v2 u2.ran 4 (by decide), acc2 v2 u2.ran 5 (by decide)] at one
   refine .part (Makes.back one.1 steady2) fun x w1' ev => ?_
   obtain ⟨ran1, holds1, steady1⟩ := one.2 x w1' ev
@@ -2762,34 +2766,266 @@ theorem sweep_runs {arr program : UInt64} {s : SvmState} (inp : Input s arr 7) (
   rw [stillFee] at am
   subst am
   have ran : Ran 1224 s w1' := u2.ran.trans ran1
-  have all : Holds (P 5) (Slots s arr 7) s w1' := (holds_uses u2 h4 top).trans holds1
-  have sh3 : Shielded w1' key (P 5) (P 0) := (all key _ (slot_aside inp 0 (by decide)) (slot_aside inp 5 (by decide)) sh).2
+  have all : Holds (Slots s arr 7) (At s arr sweepWrites) s w1' := (holds_uses u2 h4 top).trans holds1
+  have sh3 : Unwritten (Slots s arr 7) (At s arr sweepWrites) w1' (P 0) := (all _ sh).2
   have p4 : w1'.readU8 (c + Crv.phase) ≠ phaseGraduated := by
     have x2 : (s.readU64 (arr + 8 * 0)).toNat < 2 ^ 62 := a0.2
     have at8 : (c + Crv.phase).toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 + 8 := record_at a0 (by decide)
-    have e : w1'.readU8 (c + Crv.phase) = s.readU8 (c + Crv.phase) := (all key _ (slot_aside inp 0 (by decide)) (slot_aside inp 5 (by decide)) sh).1.mem _ (by unfold Record; rw [record_size]; omega)
+    have e : w1'.readU8 (c + Crv.phase) = s.readU8 (c + Crv.phase) := (all _ sh).1.mem _ (by unfold Record; rw [record_size]; omega)
     rw [e]; exact p
   have rl := ran.low; have rr := ran.room
   have rl1 := ran1.low
   have i3 := inp.keep ran
   have steady3 : Steady (Slots s arr 7) s w1' := steady2.trans steady1
-  have two := sweep_escrow (K := Slots s arr 7) (arr := arr) (source := P 2) (amount := held s (P 2) - keptFees s c) (s := w1') i3
+  have two := sweep_escrow (K := Slots s arr 7) (W := At s arr sweepWrites) (arr := arr) (source := P 2) (amount := held s (P 2) - keptFees s c) (s := w1') i3
     (by have := ran1.room; rw [sp_2] at this; omega) (by rw [sp_2] at rl1; omega) (inp.acc 2 (by decide))
-    (by rw [inp.same ran 0 (by decide)]; exact p4) key (by rw [inp.same ran 5 (by decide), inp.same ran 0 (by decide)]; exact sh3)
-    (slots_spread inp (Nat.le_refl 7)) (fun i l => ⟨i, l, inp.same ran i l⟩) ⟨2, by decide, rfl⟩
-    (by rw [inp.same ran 0 (by decide)]; exact slot_aside inp 0 (by decide))
-    (by rw [inp.same ran 5 (by decide)]; exact slot_aside inp 5 (by decide))
+    (by rw [inp.same ran 0 (by decide)]; exact p4) (by rw [inp.same ran 0 (by decide)]; exact sh3)
+    (fun i l => ⟨i, l, inp.same ran i l⟩) ⟨2, by decide, rfl⟩ ⟨2, by decide, rfl⟩ ⟨4, by decide, inp.same ran 4 (by decide)⟩
   rw [inp.same ran 0 (by decide), inp.same ran 3 (by decide), inp.same ran 4 (by decide), inp.same ran 5 (by decide)] at two
   rw [← List.append_nil (List.map _ (payment ⟨P 5, P 2, P 3, P 4, P 0, held s (P 2) - keptFees s c⟩))]
   refine .part (Makes.back two.1 steady3) fun x w3' ev2 => .done fun _ t k =>
     ⟨pinned.1, pinned.2, treasury', keys.1, keys.2, enough, ?_⟩
   obtain ⟨-, holds2, -⟩ := two.2 x w3' ev2
-  have total : Holds (P 5) (Slots s arr 7) s w3' := all.trans holds2
+  have total : Holds (Slots s arr 7) (At s arr sweepWrites) s w3' := all.trans holds2
   have r : (c + Crv.reserve).toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 + 200 := record_at a0 (by decide)
   have x2 : (s.readU64 (arr + 8 * 0)).toNat < 2 ^ 62 := a0.2
   have before : w3'.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.reserve) :=
-    read64_same (by omega) (fun y l m => (total key _ (slot_aside inp 0 (by decide)) (slot_aside inp 5 (by decide)) sh).1.mem y (by unfold Record; rw [record_size]; omega))
+    read64_same (by omega) (fun y l m => (total _ sh).1.mem y (by unfold Record; rw [record_size]; omega))
   exact (committed_reserve a0 k).trans before
+
+/-! ### The instructions, with premises about their own run
+
+  The theorems above assume of every call that could be made that it is `Within` the room of the accounts. Here this is
+  asked of the calls of the run only (`RunFits`). -/
+
+theorem quiet_other {α : Type} {f : SolanaM α} {Q : Calls} {u : SvmState} (q : Quiet f (guarded Q u)) : Quiet f u := by
+  have back : f u = outcome (fun t => { t with cpiHandler := u.cpiHandler }) (f (guarded Q u)) := q.1 u.cpiHandler
+  refine ⟨fun h => ?_, fun a t e => ?_⟩
+  · have there : f { u with cpiHandler := h } = outcome (fun t => { t with cpiHandler := h }) (f (guarded Q u)) := q.1 h
+    rw [there, back]
+    cases f (guarded Q u) <;> rfl
+  · rw [e] at back
+    cases r : f (guarded Q u) with
+    | ok b v =>
+      rw [r] at back
+      simp only [outcome, SvmStep.ok.injEq] at back
+      rw [back.2]
+      exact q.2 b v r
+    | err b v => rw [r] at back; cases back
+
+/-- Every call of a successful run that `RunFits` was accepted by the called program and fits. -/
+theorem call_fits {α : Type} {room : UInt64 → Nat} {ix infos n seeds k : UInt64} {f : UInt64 → SolanaM α} {u v : SvmState} {a : α}
+    (fits : RunFits room (sysInvokeSignedC ix infos n seeds k >>= f) u) (run : (sysInvokeSignedC ix infos n seeds k >>= f) u = .ok a v) :
+    Fitting room u u.mem (callOf u ix infos n seeds k) := by
+  obtain ⟨rc, t, e, -⟩ := bind_ok.mp (fits.run run)
+  have yes := call_accepted e
+  refine Classical.byContradiction fun q => ?_
+  · have no : ((guarded (Fitting room u) u).cpiHandler (guarded (Fitting room u) u).mem
+        (callOf (guarded (Fitting room u) u) ix infos n seeds k)).1 = 1 := by
+      exact congrArg Prod.fst (ite_eq_right q)
+    rw [no] at yes
+    cases yes
+
+/-- What follows a first step of a run that `RunFits` does so too. -/
+theorem fits_after {α β : Type} {room : UInt64 → Nat} {m : SolanaM β} {f : β → SolanaM α} {u t : SvmState} {x : β}
+    (fits : RunFits room (m >>= f) u) (first : Only (Fitting room u) m u) (e : m u = .ok x t) (same : t.cpiHandler = u.cpiHandler) :
+    RunFits room (f x) t := by
+  have g : m (guarded (Fitting room u) u) = .ok x (guarded (Fitting room u) t) := by
+    rw [show m (guarded (Fitting room u) u) = _ from first, e]; rfl
+  have whole : (m >>= f) (guarded (Fitting room u) u) = outcome (guarded (Fitting room u)) ((m >>= f) u) := fits
+  rw [bind_err g, bind_err e] at whole
+  have q : Fitting room t = Fitting room u := by unfold Fitting; rw [same]
+  unfold RunFits Only
+  rw [q]
+  exact whole
+
+/-- A successful run that `RunFits` makes the calls that it makes when the called programs also refuse what does not fit. -/
+theorem makes_other {α : Type} {room : UInt64 → Nat} {l : List Calls} {f : SolanaM α} {g : SvmState} (h : Makes l f g) :
+    ∀ (u : SvmState), g = guarded (Fitting room u) u → RunFits room f u → ∀ (a : α) (v : SvmState), f u = .ok a v → Makes l f u := by
+  induction h with
+  | quiet q => intro u e _ _ _ _; subst e; exact .quiet (quiet_other q)
+  | next q _ ih =>
+    intro u e fits a v run
+    subst e
+    have qu := quiet_other q
+    refine .next qu fun x t e1 => ?_
+    have same := qu.handler e1
+    have first := qu.only (Fitting room u)
+    have there : _ = _ := first
+    rw [e1] at there
+    have rest : _ = _ := run
+    rw [bind_err e1] at rest
+    exact ih x _ there t (by unfold Fitting; rw [same]) (fits_after fits first e1 same) a v rest
+  | call c z _ ih =>
+    intro u e fits a v run
+    subst e
+    have first := only_call (call_fits fits run)
+    refine .call c (fun rc t e1 n => ?_) fun rc t e1 n => ?_
+    · have there : _ = _ := first
+      rw [e1] at there
+      obtain ⟨-, x, w, bad⟩ := z rc _ there n
+      have rest : _ = _ := fits.run run
+      rw [bind_err there, bad] at rest
+      cases rest
+    · have there : _ = _ := first
+      rw [e1] at there
+      have same := call_handler e1
+      have rest : _ = _ := run
+      rw [bind_err e1] at rest
+      exact ih rc _ there n t (by unfold Fitting; rw [same]) (fits_after fits first e1 same) a v rest
+
+/-- `f` succeeds from `s`, and for some `room` the accounts of `K` lie `Beside` each other and the run `RunFits`. -/
+def Roomy {α : Type} (K : UInt64 → Prop) (f : SolanaM α) (s : SvmState) : Prop :=
+  ∃ room : UInt64 → Nat, (∀ y x, K y → K x → CallFrame.Beside room y x) ∧ RunFits room f s ∧ ∃ a t, f s = .ok a t
+
+/-- The call `c`, and at the moment it is made every account of `K` still has the address it had in `s`. -/
+def Kept (K : UInt64 → Prop) (s : SvmState) (c : Calls) : Calls := fun m i =>
+  c m i ∧ ∀ y, K y → Account y → ∀ a, AddressOf y a → m a = s.mem a
+
+/-- The call `c`, and if the run of `f` from `s` that makes it is `Roomy`, the call is `Kept`. Of a run that fails only `c` is said; the runtime takes its calls back. -/
+def Settled {α : Type} (K : UInt64 → Prop) (f : SolanaM α) (s : SvmState) (c : Calls) : Calls := fun m i =>
+  c m i ∧ (Roomy K f s → Kept K s c m i)
+
+theorem makes_settled {α : Type} {K : UInt64 → Prop} {l : List Calls} {f : SolanaM α} {s : SvmState}
+    (all : ∀ Q : Calls, Makes (l.map (Stable K (guarded Q s))) f (guarded Q s)) (plain : Makes (l.map (Stable K s)) f s) :
+    Makes (l.map (Settled K f s)) f s := by
+  by_cases roomy : Roomy K f s
+  · obtain ⟨room, beside, fits, a, t, run⟩ := roomy
+    have fence : Fenced K (guarded (Fitting room s) s) := ⟨room, beside, within_guarded room s⟩
+    exact makes_other (Makes.rebase (fun _ _ _ p => ⟨p.1, fun _ => ⟨p.1, p.2 fence⟩⟩) (all (Fitting room s))) s rfl fits a t run
+  · exact Makes.rebase (fun _ _ _ p => ⟨p.1, fun r => absurd r roomy⟩) plain
+
+theorem slots_beside {room : UInt64 → Nat} {s : SvmState} {arr : UInt64} {n : Nat} (h : Spaced room s arr n) :
+    ∀ y x, Slots s arr n y → Slots s arr n x → CallFrame.Beside room y x := by
+  rintro _ _ ⟨i, li, rfl⟩ ⟨j, lj, rfl⟩
+  exact h i j li lj
+
+/-- The key of the account in slot `x` is none of the keys of the accounts in the slots `js`. -/
+def KeyApart (s : SvmState) (arr x : UInt64) (js : List UInt64) : Prop :=
+  ∀ j ∈ js, readPubkey s (s.readU64 (arr + 8 * x) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)
+
+theorem unwritten_slot {room : UInt64 → Nat} {s : SvmState} {arr x : UInt64} {n : Nat} {js : List UInt64} (inp : Input s arr n)
+    (beside : Spaced room s arr n) (l : x.toNat < n) (small : ∀ j ∈ js, j.toNat < n) (keys : KeyApart s arr x js) :
+    Unwritten (Slots s arr n) (At s arr js) (guarded (Fitting room s) s) (s.readU64 (arr + 8 * x)) where
+  fence := ⟨room, slots_beside beside, within_guarded room s⟩
+  mine := ⟨x, l, rfl⟩
+  accounts := by rintro _ ⟨i, li, rfl⟩; exact inp.acc i li
+  listed := by rintro _ ⟨j, m, rfl⟩; exact ⟨j, small j m, rfl⟩
+  other := by rintro _ ⟨j, m, rfl⟩; exact keys j m
+
+theorem input_guard {s : SvmState} {arr : UInt64} {n : Nat} (h : Input s arr n) (Q : Calls) : Input (guarded Q s) arr n :=
+  ⟨h.low, h.high, h.acc, h.apart⟩
+
+/-- **A sale.** `sell` burns the shares named in the instruction with the signature of the seller, pays the net amount
+    out of the curve's escrow to the quote account given and the fee into the fee escrow, and does nothing else. It
+    succeeds only if the seller signed, the pool is filling and the net amount reaches the minimum of the instruction.
+    The share mint and both escrows are the pool's own. The fee is at most the pool's stored rate on the amount, rounded
+    up to the next atom, and payment and fee add up to the amount. The quote account is the one the instruction names
+    (`PayoutAccount`): the program does not require the seller to own it.
+
+    Of a successful run that `RunFits`, with accounts `Spaced` for the same `room`, two things more hold. At each call every
+    account still has the address it had at the start (`Settled`). And if the curve account's key is none of the keys of
+    the accounts that the calls may write, the recorded reserve falls by exactly the amount. -/
+theorem sell_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 9) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
+    let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
+    let c := P 1 + 88
+    let shares := s.readU64 (data + 1)
+    let out := saleOut shares (s.readU64 (P 2 + 88 + Mint.supply)) (s.readU64 (c + Crv.reserve)) (s.readU64 (c + Crv.virtualQuote))
+      (s.readU64 (c + Crv.virtualShares))
+    let fee := saleFee out (s.readU64 (c + Crv.feeBps))
+    Runs ((sale P shares (out - fee) fee).map (Settled (Slots s arr 9) (sell arr data program) s))
+      (fun t => s.readU8 (P 0 + 1) ≠ 0 ∧ IsQuoteMint s (P 4) ∧ IsTokenProgram s (P 8) ∧
+        (out - fee = 0 → s.readU8 (data + 17) = ACCEPT_ZERO) ∧ s.readU64 (data + 9) ≤ out - fee ∧ out ≤ s.readU64 (c + Crv.reserve) ∧
+        s.readU8 (c + Crv.phase) = phaseOpen ∧ PoolAccounts s P c ∧ PayoutAccount s (P 6) (P 4 + 8) (P 1 + 8) ∧
+        fee.toNat ≤ (out.toNat * (s.readU64 (c + Crv.feeBps)).toNat + 9999) / 10000 ∧ (out - fee).toNat + fee.toNat = out.toNat ∧
+        ∀ room, Spaced room s arr 9 → RunFits room (sell arr data program) s → KeyApart s arr 1 tradeWrites →
+          (t.readU64 (c + Crv.reserve)).toNat + out.toNat = (s.readU64 (c + Crv.reserve)).toNat)
+      (sell arr data program) s := by
+  intro P c shares out fee
+  have plain := sell_within (program := program) inp d room top
+  refine ⟨makes_settled (fun Q => (sell_within (program := program) (input_guard inp Q) d room top).1) plain.1, fun a t run => ?_⟩
+  obtain ⟨g0, gq, gt, gz, g1, g2, g3, g4, g5, g6, g7, -⟩ := plain.2 a t run
+  refine ⟨g0, gq, gt, gz, g1, g2, g3, g4, g5, g6, g7, fun big spaced fits keys => ?_⟩
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, last⟩ := (sell_within (program := program) (s := guarded (Fitting big s) s) (input_guard inp _) d room top).2 a _ (fits.run run)
+  exact last (unwritten_slot inp spaced (by decide) trade_small keys)
+
+
+/-- **A purchase.** `buy` moves the price into the curve's escrow and the fee into the fee escrow out of the buyer's
+    quote account, has the shares minted to the account given, and does nothing else. It succeeds only if the buyer
+    signed, the pool is filling and the shares reach the minimum of the instruction. The share mint and both escrows are
+    the pool's own, the fee is the pool's stored rate on the price rounded up to the next atom, and with a rate of at
+    most 100 % price and fee together do not exceed the maximum of the instruction.
+
+    Of a successful run that `RunFits`, with accounts `Spaced` for the same `room`, two things more hold. At each call every
+    account still has the address it had at the start (`Settled`). And if the curve account's key is none of the keys of
+    the accounts that the calls may write, the recorded reserve grows by exactly the price. -/
+theorem buy_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 10) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (beside : data.toNat + 37 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
+    let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
+    let c := P 1 + 88
+    let bps := s.readU64 (c + Crv.feeBps)
+    let net := min (UInt64.ofNat ((s.readU64 (data + 1)).toNat * BPS.toNat / (BPS + bps).toNat))
+      (s.readU64 (c + Crv.target) - s.readU64 (c + Crv.reserve))
+    let minted := UInt64.ofNat (net.toNat * (s.readU64 (c + Crv.virtualShares)).toNat / (s.readU64 (c + Crv.virtualQuote) + net).toNat)
+    let fee := UInt64.ofNat ((net.toNat * bps.toNat + BPS.toNat - 1) / BPS.toNat)
+    Runs ((purchase P net fee minted).map (Settled (Slots s arr 10) (buy arr data program) s))
+      (fun t => s.readU8 (P 0 + 1) ≠ 0 ∧ IsQuoteMint s (P 4) ∧ IsTokenProgram s (P 8) ∧ s.readU8 (c + Crv.phase) = phaseOpen ∧ s.readU64 (data + 9) ≤ minted ∧
+        PoolAccounts s P c ∧ fee.toNat = (net.toNat * bps.toNat + 9999) / 10000 ∧
+        (bps.toNat ≤ 10000 → net.toNat + fee.toNat ≤ (s.readU64 (data + 1)).toNat) ∧
+        ∀ room, Spaced room s arr 10 → RunFits room (buy arr data program) s → KeyApart s arr 1 tradeWrites →
+          (t.readU64 (c + Crv.reserve)).toNat = (s.readU64 (c + Crv.reserve)).toNat + net.toNat)
+      (buy arr data program) s := by
+  intro P c bps net minted fee
+  have plain := buy_within (program := program) inp d room top beside
+  refine ⟨makes_settled (fun Q => (buy_within (program := program) (input_guard inp Q) d room top beside).1) plain.1, fun a t run => ?_⟩
+  obtain ⟨g0, gq, gt, g1, g2, g3, g4, g5, -⟩ := plain.2 a t run
+  refine ⟨g0, gq, gt, g1, g2, g3, g4, g5, fun big spaced fits keys => ?_⟩
+  obtain ⟨-, -, -, -, -, -, -, -, last⟩ := (buy_within (program := program) (s := guarded (Fitting big s) s) (input_guard inp _) d room top beside).2 a _ (fits.run run)
+  exact last (unwritten_slot inp spaced (by decide) (fun j m => by have := trade_small j m; omega) keys)
+
+
+/-- **A recovery reset.** It works only on an open pool of which no share exists, and its one call pays the remaining
+    reserve from the pool's escrow into the pool's own fee escrow. In a
+    successful run that `RunFits`, with accounts `Spaced` for the same `room`, every account still has the address it had
+    at the start when the call is made (`Settled`). -/
+theorem reset_pays {arr program : UInt64} {s : SvmState} (inp : Input s arr 6) (room : 1024 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
+    let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
+    let c := P 0 + 88
+    Runs ((payment ⟨P 5, P 2, P 4, P 3, P 0, s.readU64 (c + Crv.reserve)⟩).map (Settled (Slots s arr 6) (recoveryReset arr program) s))
+      (fun t => s.readU8 (c + Crv.phase) = phaseOpen ∧ s.readU64 (P 1 + 88 + Mint.supply) = 0 ∧
+        readPubkey s (P 1 + 8) = readPubkey s (c + Crv.shareMint) ∧ readPubkey s (P 2 + 8) = readPubkey s (c + Crv.escrow) ∧
+        readPubkey s (P 3 + 8) = readPubkey s (c + Crv.feeEscrow) ∧ IsQuoteMint s (P 4) ∧ IsTokenProgram s (P 5) ∧
+        t.readU64 (c + Crv.reserve) = 0)
+      (recoveryReset arr program) s := by
+  intro P c
+  have plain := reset_within (program := program) inp room top
+  exact ⟨makes_settled (fun Q => (reset_within (program := program) (input_guard inp Q) room top).1) plain.1, plain.2⟩
+
+
+/-- **A sweep** of a curve that has not graduated, if it succeeds and `RunFits`, makes at most two payments, both to an
+    account of the treasury: out of the reserve escrow what it holds above the recorded reserve, and out of the fee escrow
+    all but the fees up to the buffer contribution. It needs no signature, and it leaves the recorded reserve as it is. The
+    accounts are `Spaced`, and the curve account's key is neither that of an escrow nor that of the account paid: the sweep
+    reads the phase again after each payment, and would close an escrow if a call could change it. -/
+theorem sweep_pays {arr program : UInt64} {s : SvmState} (inp : Input s arr 7) (room : 4096 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (p : s.readU8 (s.readU64 (arr + 8 * 0) + 88 + Crv.phase) ≠ phaseGraduated)
+    {big : UInt64 → Nat} (spaced : Spaced big s arr 7)
+    (keys : KeyApart s arr 0 sweepWrites) (fits : RunFits big (sweep arr program) s) {u : Unit} {t : SvmState} (run : sweep arr program s = .ok u t) :
+    let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
+    let c := P 0 + 88
+    Makes ((payment ⟨P 5, P 1, P 3, P 4, P 0, held s (P 1) - s.readU64 (c + Crv.reserve)⟩ ++
+        payment ⟨P 5, P 2, P 3, P 4, P 0, held s (P 2) - keptFees s c⟩).map (Kept (Slots s arr 7) s)) (sweep arr program) s ∧
+      IsQuoteMint s (P 3) ∧ IsTokenProgram s (P 5) ∧ Treasury s (P 4) ∧ readPubkey s (P 1 + 8) = readPubkey s (c + Crv.escrow) ∧
+        readPubkey s (P 2 + 8) = readPubkey s (c + Crv.feeEscrow) ∧ s.readU64 (c + Crv.reserve) ≤ held s (P 1) ∧
+        t.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.reserve) := by
+  intro P c
+  have there := sweep_within (program := program) (s := guarded (Fitting big s) s) (input_guard inp _) room top p
+    (unwritten_slot inp spaced (by decide) (by simp [sweepWrites]) keys)
+  have fence : Fenced (Slots s arr 7) (guarded (Fitting big s) s) := ⟨big, slots_beside spaced, within_guarded big s⟩
+  exact ⟨makes_other (Makes.rebase (g := Kept (Slots s arr 7) s) (fun _ _ _ q => ⟨q.1, q.2 fence⟩) there.1) s rfl fits u t run, there.2 u (guarded (Fitting big s) t) (fits.run run)⟩
 
 /-! ### HandoverV1: only a full curve -/
 
