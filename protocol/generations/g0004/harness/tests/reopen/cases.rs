@@ -15,7 +15,7 @@ impl World {
         let record = key_at(&slot, 80);
         let input = serde_json::json!({
             "platform": { "curve": text(curve_program()), "register": text(register()), "quoteMint": text(quote()), "tokenProgram": text(TOKEN) },
-            "verifier": text(verifier()), "mint": text(p.site.mint), "payer": text(keeper().pubkey()),
+            "verifier": text(verifier()), "mint": text(p.site.mint), "payer": text(wallet("stranger").pubkey()),
             "rentBase": rent_base.to_string(), "rentPerByte": rent_per_byte.to_string(), "slotFund": self.rent(160).to_string(),
             "config": hex(&self.data(config_key())), "slot": hex(&slot), "record": hex(&self.data(record)),
             "holder": if holder == ZERO { None } else { Some(hex(&self.data(holder))) },
@@ -55,7 +55,7 @@ fn an_emptied_market_gives_its_coin_a_new_curve_while_its_traders_still_close() 
     let mark = world.ix_mark_emptied(&p);
     let answer = world.client_on(&p);
     assert_eq!(built(&answer["markEmptied"]), mark);
-    assert_eq!(built(&answer["open"]).accounts[1..], open.accounts[1..]);
+    assert_eq!(built(&answer["open"]), open);
     let out = send_by(&mut world.clone(), &stranger, &[], &[compute_limit(1_400_000), open.clone(), mark.clone()]);
     assert!(out.matches(&Expect::Code("Register", 1218)), "the mark has to come first: {} {}", out.program, out.error);
 
@@ -265,4 +265,53 @@ fn what_waits_in_the_old_pool_is_returned_after_the_new_curve_opened() {
     world.ok("CollectRequest", ix, &[&wallet("carol")]);
     assert_eq!(world.tokens(quote_of("carol")) - before, owed);
     assert_eq!((world.pool_supply(&p), world.total(&second) > 0), (0, true));
+}
+
+#[test]
+fn a_third_curve_follows_one_that_a_later_release_overtook() {
+    let (mut world, p) = World::graduated();
+    world.everyone_leaves(&p);
+    let mark = world.ix_mark_emptied(&p);
+    world.ok("MarkEmptied", mark, &[]);
+    let second = next_site();
+    let stranger = wallet("stranger");
+    let open = world.ix_open_by(&second, &stranger);
+    world.ok("Open", open, &[&stranger]);
+    world.run(|w| step_buy(w, &second, "alice", 10_000_000));
+    world.client_says(&p, None, Some("curveOpen"));
+    world.release(wrapper());
+
+    let third = Site::new("mint A", 2);
+    let answer = world.client_says(&p, Some("open"), None);
+    assert_eq!(answer["epoch"].as_u64(), Some(2));
+    let open = built(&answer["open"]);
+    assert_eq!(open, world.ix_open_by(&third, &stranger));
+    assert_eq!(open.accounts[12], w(second.key), "the curve that holds the slot");
+    let mut without = open.clone();
+    without.accounts[12] = r(p.site.record().0);
+    world.refused("the last market in the holder's place", without, &[&stranger], "Register", 1217);
+    world.ok("Open", open, &[&stranger]);
+    assert_eq!(key_at(&world.data(slot_key(p.site.mint)), 48), third.key);
+    world.client_says(&p, None, Some("curveOpen"));
+}
+
+#[test]
+fn a_share_given_to_the_escrow_keeps_the_pool_until_a_later_release() {
+    let (mut world, p) = World::graduated();
+    let give = Instruction { program_id: TOKEN, data: [&[3][..], &1u64.to_le_bytes()].concat(),
+        accounts: vec![w(world.shares(&p, "alice")), w(p.share_escrow), rs(at("alice"))] };
+    world.ok("a share sent to the escrow", give, &[&wallet("alice")]);
+    for user in HOLDERS { world.leaves(&p, user, 0, false); }
+    assert_eq!((world.total(&p), world.pool_supply(&p), world.tokens(p.share_escrow)), (1, 1, 1));
+
+    let mark = world.ix_mark_emptied(&p);
+    world.refused("a gift is a share", mark, &[], "Verifier", 1531);
+    world.client_says(&p, None, Some("shares"));
+    let stranger = wallet("stranger");
+    let open = world.ix_open_by(&next_site(), &stranger);
+    world.refused("the gift holds the coin", open, &[&stranger], "Register", 1218);
+    world.release(wrapper());
+    world.client_says(&p, Some("open"), None);
+    let open = world.ix_open_by(&next_site(), &stranger);
+    world.ok("Open", open, &[&stranger]);
 }

@@ -39,12 +39,14 @@ pub fn deposit_works(sim: Sim) -> Sim {
 }
 
 /// The released Wrapper is handed another record in the place of its pool; returns what refused it.
-pub fn takes(sim: &Sim, record: Address) -> (bool, String) {
+pub fn takes(sim: &Sim, record: Address) -> (bool, String, String) {
     let world = World { sim: sim.clone() };
     let mut ix = world.ix_request_deposit(&Pool::new(site_a(), 1), &deposit("alice", 25 * USDC));
+    let own = send(&mut world.clone(), &[&wallet("alice")], &[ix.clone()]);
+    assert!(own.accepted, "the released line's own pool: {} from {}", own.error, own.program);
     ix.accounts[1].pubkey = record;
     let out = send(&mut world.clone(), &[&wallet("alice")], &[ix]);
-    (out.accepted, out.program)
+    (out.accepted, out.program, out.error)
 }
 
 /// AssertGraduationV1 of the released Verifier with another record in the place of its pool.
@@ -65,20 +67,29 @@ pub fn asserts(sim: &Sim, record: Address) -> (bool, String, String) {
 /// The mint slot and the curve of mint A in this line's Register and Curve.
 pub fn records() -> (Address, Address) { (slot_key(site_a().mint), site_a().key) }
 
-fn refusals(world: &World, slot: Address, curve: Address) -> [(bool, String, String); 2] {
-    // ClearRecommendation with another slot, and a purchase on another curve.
-    let clear = Instruction { program_id: register(), accounts: vec![rs(operator().pubkey()), r(config_key()), w(slot)], data: vec![12] };
-    let mut buy = ix_buy(world, &site_a(), "alice", 1_000_000);
-    let at_curve = buy.accounts.iter().position(|a| a.pubkey == site_a().key).unwrap();
-    buy.accounts[at_curve].pubkey = curve;
-    [(clear, operator()), (buy, wallet("alice"))].map(|(ix, signer)| {
+/// ClearRecommendation of `own_site`'s slot and a purchase on its funding curve are taken; the same two with `slot`
+/// and `curve` in their places are returned.
+fn refusals(world: &World, own_site: &Site, slot: Address, curve: Address) -> [(bool, String, String); 2] {
+    let clear = Instruction { program_id: register(), accounts: vec![rs(operator().pubkey()), r(config_key()), w(slot_key(own_site.mint))], data: vec![12] };
+    let mut funded = world.clone();
+    funded.share_account("alice", world.curve(own_site).key(crv::SHARES));
+    let world = &funded;
+    let buy = ix_buy(world, own_site, "alice", 1_000_000);
+    let at_curve = buy.accounts.iter().position(|a| a.pubkey == own_site.key).unwrap();
+    [(clear, 2, slot, operator()), (buy, at_curve, curve, wallet("alice"))].map(|(mut ix, at, other, signer)| {
+        let own = send(&mut world.clone(), &[&signer], &[ix.clone()]);
+        assert!(own.accepted, "its own record: {} from {}", own.error, own.program);
+        ix.accounts[at].pubkey = other;
         let out = send(&mut world.clone(), &[&signer], &[ix]);
         (out.accepted, out.program, out.error)
     })
 }
 
+/// Mint A has graduated on the released line, so mint B's curve is opened for the control.
 pub fn refuses(sim: &Sim, slot: Address, curve: Address) -> [(bool, String, String); 2] {
-    refusals(&World { sim: sim.clone() }, slot, curve)
+    let mut world = World { sim: sim.clone() };
+    world.run(|w| step_open_at(w, &site_b()));
+    refusals(&world, &site_b(), slot, curve)
 }
 
 impl World {
