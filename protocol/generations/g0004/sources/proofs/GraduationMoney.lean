@@ -771,7 +771,80 @@ theorem deposits_frame {ctx arr values : UInt64} {w z : SvmState} (b : Blocks w 
 /-- The word at `o` of the data of the account that the state `a` names at position `i`, read in the state `t`. -/
 def later (a t : SvmState) (arr i o : UInt64) : UInt64 := t.readU64 (a.readU64 (arr + 8 * i) + 88 + o)
 
-/-- **The money of the market start, from the handover to the end of an accepted `Graduate`.** Let `a` be the state that
+/-! ### The real run of `graduate` -/
+
+/-- `graduate` as far as the return of the Curve's `handover`: its statements up to there, unchanged. -/
+def toHandover (arr data program : UInt64) : SolanaM (UInt64 × UInt64 × UInt64 × UInt64) := do
+  let ctx ← stackAlloc Ctx.block
+  let values ← stackAlloc Val.block
+  let clock ← stackAlloc 40
+  let rc ← sysGetClock clock
+  SolanaM.require (rc == 0) rc
+  storeU64 ctx Ctx.list arr
+  storeU64 ctx Ctx.data data
+  storeU64 ctx Ctx.program program
+  checkFixed arr
+  let c ← curveRecord arr
+  storeU64 ctx Ctx.curve c
+  checkRelease arr c program
+  checkAddresses ctx
+  checkReservation ctx arr clock
+  readEvidence arr c clock values
+  deriveCapacity arr c values
+  checkFundings arr data
+  createAccounts ctx
+  let c ← loadU64 ctx Ctx.curve
+  callInitAdapter ctx arr
+  callRecord arr
+  callCrank arr
+  callHandover ctx arr
+  pure (ctx, values, clock, c)
+
+/-- What `graduate` does after that. -/
+def afterHandover (arr ctx values clock c : UInt64) : SolanaM Unit := do
+  checkReceived arr c
+  storeU64 values Val.buffer (← loadU64 (← dataAt arr 12) Mkt.buffer)
+  storeU64 values Val.vault (← balance (← Wrapper.acc arr 11))
+  callDeposit ctx (← Wrapper.acc arr 12) (← Wrapper.acc arr 19) 24 (← loadU64 c Crv.bufferPaid)
+  callInitPortfolio ctx arr
+  callDeposit ctx (← Wrapper.acc arr 15) (← Wrapper.acc arr 8) 6 (← loadU64 c Crv.reserve)
+  callInitMatcher ctx arr values
+  callBindMatcher ctx arr
+  checkDeposited ctx arr values
+  closeReceiver ctx arr
+  writePool ctx arr values clock
+
+theorem graduate_split (arr data program : UInt64) : graduate arr data program =
+    toHandover arr data program >>= fun r => afterHandover arr r.1 r.2.1 r.2.2.1 r.2.2.2 := by
+  unfold graduate openMarket toHandover afterHandover
+  simp only [bind_assoc, pure_bind]
+
+/-- **A real run of `graduate`,** cut where the Curve's `handover` returns: from the entry state `s` the program reaches
+    `a`, holding the block `ctx`, the snapshot block `values`, the clock block `clock` and the curve record `c`, and from
+    `a` it ends in `t`. Both parts are runs of the program's own statements, so `a` is not a choice. -/
+structure GraduationRun (arr data program ctx values clock c : UInt64) (s a t : SvmState) : Prop where
+  before : toHandover arr data program s = .ok (ctx, values, clock, c) a
+  after : afterHandover arr ctx values clock c a = .ok () t
+
+theorem graduation_run {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t) :
+    ∃ (ctx values clock c : UInt64) (a : SvmState), GraduationRun arr data program ctx values clock c s a t := by
+  rw [graduate_split] at h
+  obtain ⟨⟨ctx, values, clock, c⟩, a, before, after⟩ := bind_ok.mp h
+  exact ⟨ctx, values, clock, c, a, before, after⟩
+
+/-- The run determines where it is cut. -/
+theorem GraduationRun.unique {arr data program ctx values clock c ctx' values' clock' c' : UInt64} {s a t a' t' : SvmState}
+    (r : GraduationRun arr data program ctx values clock c s a t)
+    (r' : GraduationRun arr data program ctx' values' clock' c' s a' t') :
+    ctx = ctx' ∧ values = values' ∧ clock = clock' ∧ c = c' ∧ a = a' := by
+  have q := r.before.symm.trans r'.before
+  injection q with q1 q2
+  injection q1 with e1 q1
+  injection q1 with e2 q1
+  injection q1 with e3 e4
+  exact ⟨e1, e2, e3, e4, q2⟩
+
+/-- **The money of the market start, from the handover to the end of an accepted `Graduate`.** Let `a` be the state of the real run (`GraduationRun`) that
     the handover leaves, `buffer` the market's buffer and `vault` the balance of Core's vault in it. If the program still
     has on its stack what it wrote there (`Entered`, a premise), called programs change no account they are not given
     (`Unlisted`) and the sums fit in a word, then at the end:
@@ -781,25 +854,78 @@ def later (a t : SvmState) (arr i o : UInt64) : UInt64 := t.readU64 (a.readU64 (
     curve's two words say what they said; and every account other than the payer, the pool, the token program, the
     quote mint, the reserve receiver, the vault, the market, the portfolio, the matcher's context, the buffer receiver
     and Core's account 10 keeps its whole record, which covers the curve, its escrows and the share mint. -/
-theorem graduate_money {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
-    (room : 120 ≤ s.stackSp.toNat) :
-    ∃ (ctx values c : UInt64) (h0 a : SvmState), callHandover ctx arr h0 = .ok () a ∧ checkReceived arr c a = .ok () a ∧
-      (Entered a ctx arr values c → (∀ x : UInt64, Account x → Unlisted a x) →
-        (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 →
-        (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 →
-        (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
-        (held a arr 19 tokenAmount).toNat = (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-        later a t arr 19 tokenAmount = 0 ∧
-        (later a t arr 11 tokenAmount).toNat = (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat +
-          (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-        (later a t arr 12 Mkt.buffer).toNat = (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-        (later a t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
-        t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
-        t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
-        ∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Aside (a.readU64 (arr + 8 * i)) x) → Same x a t) := by
-  obtain ⟨ctx, values, clock, c, m, p1, p2, h0, a, w, z, z1, z2, buffer, vault, _, _, _, _, _, handover, received, eb, ev, ew,
-    calls, checked, closed, written, conserve⟩ := graduate_conserves h room
-  refine ⟨ctx, values, c, h0, a, handover, received, fun e rule fits pot => ?_⟩
+theorem graduate_money {arr data program ctx values clock c : UInt64} {s a t : SvmState}
+    (run : GraduationRun arr data program ctx values clock c s a t) (e : Entered a ctx arr values c)
+    (rule : ∀ x : UInt64, Account x → Unlisted a x)
+    (fits : (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64)
+    (pot : (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64) :
+    (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
+      (held a arr 19 tokenAmount).toNat = (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+      later a t arr 19 tokenAmount = 0 ∧
+      (later a t arr 11 tokenAmount).toNat = (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat +
+        (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+      (later a t arr 12 Mkt.buffer).toNat = (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+      (later a t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
+      t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
+      t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
+      ∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Aside (a.readU64 (arr + 8 * i)) x) → Same x a t := by
+  have h := run.after
+  unfold afterHandover dataAt balance at h
+  simp only [bind_assoc, pure_bind] at h
+  obtain ⟨_, a', received, h_6⟩ := bind_ok.mp h
+  have same := (received_checked received).2.2
+  rw [same] at h_6 received
+  obtain ⟨m, _, h1, h_7⟩ := bind_ok.mp h_6
+  obtain ⟨em, es_h1⟩ := acc_ok.mp h1
+  rw [es_h1] at h_7
+  obtain ⟨buffer, _, h2, h_8⟩ := bind_ok.mp h_7
+  obtain ⟨emb, es_h2⟩ := load64_ok.mp h2
+  rw [es_h2] at h_8
+  obtain ⟨_, b, h3, h_9⟩ := bind_ok.mp h_8
+  have eb' := store64_ok.mp h3
+  obtain ⟨v, _, h4, h_10⟩ := bind_ok.mp h_9
+  obtain ⟨ev', es_h4⟩ := acc_ok.mp h4
+  rw [es_h4] at h_10
+  obtain ⟨vault, _, h5, h_11⟩ := bind_ok.mp h_10
+  obtain ⟨evb, es_h5⟩ := load64_ok.mp h5
+  rw [es_h5] at h_11
+  obtain ⟨_, w, h6, h_12⟩ := bind_ok.mp h_11
+  have ew' := store64_ok.mp h6
+  obtain ⟨t1, _, g1, h_13⟩ := bind_ok.mp h_12
+  obtain ⟨et1, eg1⟩ := acc_ok.mp g1
+  rw [eg1] at h_13
+  obtain ⟨s1', _, g2, h_14⟩ := bind_ok.mp h_13
+  obtain ⟨es1, eg2⟩ := acc_ok.mp g2
+  rw [eg2] at h_14
+  obtain ⟨n1, _, g3, h_15⟩ := bind_ok.mp h_14
+  obtain ⟨_, eg3⟩ := load64_ok.mp g3
+  rw [eg3] at h_15
+  obtain ⟨_, d1, first, h_16⟩ := bind_ok.mp h_15
+  obtain ⟨_, d2, portfolio, h_17⟩ := bind_ok.mp h_16
+  obtain ⟨t2, _, g4, h_18⟩ := bind_ok.mp h_17
+  obtain ⟨et2, eg4⟩ := acc_ok.mp g4
+  rw [eg4] at h_18
+  obtain ⟨s2', _, g5, h_19⟩ := bind_ok.mp h_18
+  obtain ⟨es2, eg5⟩ := acc_ok.mp g5
+  rw [eg5] at h_19
+  obtain ⟨n2, _, g6, h_20⟩ := bind_ok.mp h_19
+  obtain ⟨_, eg6⟩ := load64_ok.mp g6
+  rw [eg6] at h_20
+  obtain ⟨_, d3, second, h_21⟩ := bind_ok.mp h_20
+  obtain ⟨_, d4, matcher, h_22⟩ := bind_ok.mp h_21
+  obtain ⟨_, z, bound, h_23⟩ := bind_ok.mp h_22
+  rw [et1, es1] at first
+  rw [et2, es2] at second
+  simp only [AccountView.dataPtr] at *
+  have calls : Deposits ctx arr values w z := ⟨d1, d2, d3, d4, n1, n2, first, portfolio, second, matcher, bound⟩
+  obtain ⟨_, z1, checked, h_24⟩ := bind_ok.mp h_23
+  obtain ⟨_, z2, closed, written⟩ := bind_ok.mp h_24
+  have after := (deposited checked).1
+  have eb : buffer = held a arr 12 Mkt.buffer := by unfold held; rw [← em]; exact emb
+  have ev : vault = held b arr 11 tokenAmount := by unfold held; rw [← ev']; exact evb
+  have ebb : b = a.writeU64 (values + Val.buffer) buffer := eb'
+  have ew : w = (a.writeU64 (values + Val.buffer) buffer).writeU64 (values + Val.vault) vault := by rw [ew', ebb]
+  rw [ebb] at ev
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := e.blocks.top
   have s1 := e.stack
@@ -893,9 +1019,13 @@ theorem graduate_money {arr data program : UInt64} {u : Unit} {s t : SvmState} (
     rw [one.r64 (p := arr + 8 * 11) (by omega) (by omega), one.r64 (by omega) (by omega)]
   have checked_state : z1 = z := (deposited checked).2
   subst checked_state
-  have after := (deposited checked).1
-  obtain ⟨r8, r19, _, empty, all, pots, capital⟩ := conserve untouched (by rw [vault_before]; exact fits)
-    (by rw [before]; exact pot)
+  have at40 : (values + Val.buffer).toNat = values.toNat + 40 := v40
+  have both : w.readU64 (values + Val.buffer) = buffer ∧ w.readU64 (values + Val.vault) = vault := by
+    rw [ew]
+    refine ⟨?_, SvmState.readU64_writeU64_same _ _ _⟩
+    rw [(wrote64 _ (by omega)).r64 (by omega) (by omega), SvmState.readU64_writeU64_same]
+  obtain ⟨r8, r19, _, empty, all, pots, capital⟩ := conserved received both untouched after
+    (by rw [vault_before]; exact fits) (by rw [before]; exact pot)
   have accounts_z := accounts.keep run
   have blocks_z := blocks.keep run
   have room_z : 90000 ≤ z1.stackSp.toNat := by have := run.room; omega
@@ -930,5 +1060,113 @@ theorem graduate_money {arr data program : UInt64} {u : Unit} {s t : SvmState} (
     rw [listed i (moved_small i mi)]
     exact e.accounts.outside moved 24 (by decide) (by decide) moved_small _ (at_mem mi)
   · exact (same_w x ax).trans (whole.keeps x ax (keep x ax apart) (rule_w x ax))
+
+/-! ### The layout premises can be met -/
+
+/-- `n` accounts `0x10000` apart, listed at `0x300000000`. -/
+def rows (n : Nat) : List (UInt64 × UInt64) :=
+  (List.range n).map (fun k => (0x300000000 + 8 * UInt64.ofNat k, 0x400000000 + 0x10000 * UInt64.ofNat k))
+
+/-- A state whose stack is in use from `0x100000000` and whose called programs change nothing, with `l` written. -/
+def still (base : SvmState) (l : List (UInt64 × UInt64)) : SvmState :=
+  put { base with stackSp := 0x100000000, cpiHandler := fun m _ => (0, m) } l
+
+theorem still_keeps (base : SvmState) (l : List (UInt64 × UInt64)) :
+    (still base l).stackSp = 0x100000000 ∧ (still base l).cpiHandler = fun m _ => (0, m) := by
+  have kept : ∀ (l : List (UInt64 × UInt64)) (x : SvmState),
+      (put x l).stackSp = x.stackSp ∧ (put x l).cpiHandler = x.cpiHandler := by
+    intro l
+    induction l with
+    | nil => exact fun _ => ⟨rfl, rfl⟩
+    | cons w rest ih =>
+      obtain ⟨p, v⟩ := w
+      exact fun x => ih (x.writeU64 p v)
+  exact kept l _
+
+theorem still_unlisted (base : SvmState) (l : List (UInt64 × UInt64)) (x : UInt64) : Unlisted (still base l) x :=
+  fun m inv _ a _ => by rw [(still_keeps base l).2]
+
+theorem row_apart {i j : UInt64} (li : i.toNat < 30) (lj : j.toNat < 30) :
+    (0x400000000 + 0x10000 * i : UInt64) = 0x400000000 + 0x10000 * j ∧ i = j ∨
+      i ≠ j ∧ ((0x400000000 + 0x10000 * i : UInt64).toNat + 10328 ≤ (0x400000000 + 0x10000 * j : UInt64).toNat ∨
+        (0x400000000 + 0x10000 * j : UInt64).toNat + 10328 ≤ (0x400000000 + 0x10000 * i : UInt64).toNat) := by
+  have place (i : UInt64) (l : i.toNat < 30) : (0x400000000 + 0x10000 * i : UInt64).toNat = 0x400000000 + 0x10000 * i.toNat := by
+    rw [UInt64.toNat_add, UInt64.toNat_mul]
+    simp
+    omega
+  by_cases e : i = j
+  · exact Or.inl ⟨by rw [e], e⟩
+  · have ne : i.toNat ≠ j.toNat := fun q => e (UInt64.toNat.inj q)
+    refine Or.inr ⟨e, ?_⟩
+    rw [place i li, place j lj]
+    omega
+
+theorem row_account {i : UInt64} (li : i.toNat < 30) : Account (0x400000000 + 0x10000 * i) := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  unfold Account
+  rw [UInt64.toNat_add, UInt64.toNat_mul, lo]
+  simp
+  omega
+
+/-- **The premises of `graduate_money` about the state after the handover hold together** in one memory with a called
+    program that changes nothing, so they do not contradict each other. That the program accepts a run is what the harness
+    shows. -/
+theorem entered_premises_met (base : SvmState) : ∃ (a : SvmState) (ctx arr values c : UInt64), Entered a ctx arr values c ∧
+    (∀ x : UInt64, Account x → Unlisted a x) ∧
+    (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 ∧
+    (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 := by
+  let l : List (UInt64 × UInt64) := rows 30 ++
+    [(0x200000000, 0x300000000), (0x200000000 + 24, 0x400180058), (0x4000B0000 + 88 + tokenAmount, 3),
+     (0x400180058 + Crv.reserve, 500), (0x400180058 + Crv.bufferPaid, 4), (0x4000C0000 + 88 + Mkt.buffer, 7)]
+  have listed : ∀ k : Fin 30, (still base l).readU64 (0x300000000 + 8 * UInt64.ofNat k.val) =
+      0x400000000 + 0x10000 * UInt64.ofNat k.val :=
+    fun k => word (by revert k; decide) (by revert k; decide) (by decide)
+  have at_ (i : UInt64) (li : i.toNat < 30) : (still base l).readU64 (0x300000000 + 8 * i) = 0x400000000 + 0x10000 * i := by
+    have := listed ⟨i.toNat, li⟩
+    simpa using this
+  have sp := (still_keeps base l).1
+  have reserve : (still base l).readU64 (0x400180058 + Crv.reserve) = 500 := word (by decide)
+  have paid : (still base l).readU64 (0x400180058 + Crv.bufferPaid) = 4 := word (by decide)
+  have vault : held (still base l) 0x300000000 11 tokenAmount = 3 := by
+    unfold held
+    rw [at_ 11 (by decide)]
+    exact word (by decide)
+  have pot : held (still base l) 0x300000000 12 Mkt.buffer = 7 := by
+    unfold held
+    rw [at_ 12 (by decide)]
+    exact word (by decide)
+  refine ⟨still base l, 0x200000000, 0x300000000, 0x180000000, 0x400180058, ?_, fun x _ => still_unlisted base l x,
+    by rw [vault, reserve, paid]; decide, by rw [pot, paid]; decide⟩
+  exact
+    { accounts :=
+        { input :=
+            { low := by rw [sp]; decide
+              high := by decide
+              acc := fun i li => by rw [at_ i li]; exact row_account li
+              apart := fun i j li lj => by
+                rw [at_ i li, at_ j lj]
+                rcases row_apart li lj with q | q
+                · exact Or.inl q.1
+                · exact Or.inr q.2 }
+          distinct := fun i j li lj q => by
+            rw [at_ i li, at_ j lj] at q
+            rcases row_apart li lj with r | r
+            · exact r.2
+            · have := congrArg UInt64.toNat q
+              have := r.2
+              omega }
+      blocks :=
+        { top := by rw [sp]; decide
+          low := by rw [sp]; decide
+          high := by decide
+          list := word (by decide) }
+      curve := word (by decide)
+      record := by
+        rw [at_ 24 (by decide)]
+        decide
+      stack := by rw [sp]; decide
+      below := by decide
+      above := by decide
+      room := by rw [sp]; decide }
 
 end PerpUpG0004.GraduationMoney

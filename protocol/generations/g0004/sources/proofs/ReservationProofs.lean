@@ -203,7 +203,7 @@ theorem kept64 {a n : Nat} {s t : SvmState} {p v : UInt64} (e : s.readU64 p = v)
 /-- **The data of the call to Core, as written.** The writes of the block's data, run from `s0` with a continuation `K`,
     hand `K` a state that differs from `s0` only in the block and holds: a new market (op 2), the ceiling `maxOi`, the
     policy's staleness bound and the payer's key as the one who gets the rent back. -/
-theorem data_written {K : SolanaM Unit} {s0 t : SvmState} {u : Unit} {arr buf keys maxOi payer : UInt64}
+theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {arr buf keys maxOi payer : UInt64}
     (w : buf.toNat + 736 < 2 ^ 64) (low : buf.toNat + 736 ≤ payer.toNat) (acc0 : Account payer)
     (slot : buf.toNat + 736 ≤ (arr + 8 * 0).toNat) (slot' : (arr + 8 * 0).toNat + 8 ≤ 2 ^ 64)
     (names : s0.readU64 (arr + 8 * 0) = payer)
@@ -399,18 +399,62 @@ theorem data_written {K : SolanaM Unit} {s0 t : SvmState} {u : Unit} {arr buf ke
     · exact y24
   exact val.trans (word k lk)
 
+/-- `callCreateMarket` as far as its call: its statements up to there, unchanged, then the block of the call and its
+    seeds. -/
+def toInvoke (arr keys : Ptr) (maxOi : UInt64) : SolanaM (Ptr × Ptr) := do
+  let buf ← stackAlloc 736
+  let d := buf + 328
+  writeMeta (buf + 40) (← Wrapper.acc arr 2) 1 0
+  writeAccountInfo (buf + 104) (← Wrapper.acc arr 2)
+  writeMeta (buf + 56) (← Wrapper.acc arr 1) 1 1
+  writeAccountInfo (buf + 160) (← Wrapper.acc arr 1)
+  writeMeta (buf + 72) (← Wrapper.acc arr 3) 0 0
+  writeAccountInfo (buf + 216) (← Wrapper.acc arr 3)
+  writeMeta (buf + 88) (← Wrapper.acc arr 4) 0 0
+  writeAccountInfo (buf + 272) (← Wrapper.acc arr 4)
+  storeU8 d 0 2
+  storeU64 d 1 Policy.MARKET_IM_BPS
+  storeU64 d 9 Policy.MARKET_MM_BPS
+  storeU64 d 17 Policy.MARKET_LIQ_FEE_BPS
+  storeU64 d 25 Policy.MARKET_TRADE_FEE_BPS
+  storeU64 d 33 Policy.MARKET_MAX_MOVE_BPS
+  storeU64 d 41 maxOi
+  storeU64 d 49 Policy.MARKET_MAX_STALENESS_SLOTS
+  storeU64 d 57 Policy.MARKET_MIN_MM
+  storeU64 d 65 Policy.MARKET_FUNDING_CFG
+  storeU64 d 73 Policy.MARKET_MAX_FRONT_BPS
+  pubkeyCopy (d + 81) (keys + Keys.reward)
+  storeKey (d + 113) 0 0 0 0
+  pubkeyCopy (d + 145) (keys + Keys.pool)
+  pubkeyCopy (d + 177) (← keyAt arr 0)
+  writeInstruction buf (← keyAt arr 8) (buf + 40) 4 d 209
+  let s := buf + 544
+  seedStart s marketTag (← loadU8 keys Keys.bump) (keys + Keys.pool)
+  part (s + 32) 2 (keys + Keys.number) 8
+  let seeds ← signerFor s 3
+  pure (buf, seeds)
+
+/-- The call itself and the check of what it returns. -/
+def send (r : Ptr × Ptr) : SolanaM Unit := do
+  let rc ← sysInvokeSignedC r.1 (r.1 + 104) 4 r.2 1
+  SolanaM.require (rc == 0) rc
+
+theorem call_split (arr keys : Ptr) (maxOi : UInt64) :
+    callCreateMarket arr keys maxOi = toInvoke arr keys maxOi >>= send := by
+  unfold callCreateMarket toInvoke send
+  simp only [bind_assoc, pure_bind]
+
 /-- **The call a reservation makes to Core.** It goes out of the block at `buf` with the accounts 2, 1, 3 and 4 and touches
     nothing else. At that moment its data at `buf + 328` asks for a new market (op 2) with the ceiling `maxOi`, the
     policy's staleness bound, the payer as the one who gets the rent back, and the program named by account 8. -/
-theorem create_call {arr keys maxOi : UInt64} {u : Unit} {s t : SvmState} (a : Ten s arr)
-    (h : callCreateMarket arr keys maxOi s = .ok u t) :
-    Frame (At s arr [2, 1, 3, 4]) 736 s t ∧
-      ∃ (x : SvmState) (buf seeds rc : UInt64), sysInvokeSignedC buf (buf + 104) 4 seeds 1 x = .ok rc t ∧ rc = 0 ∧
-        x.readU64 buf = s.readU64 (arr + 8 * 8) + 8 ∧ x.mem (buf + 328) = 2 ∧ x.readU64 (buf + 328 + 41) = maxOi ∧
-        x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
-        (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 →
-          x.readU64 (buf + 328 + 177 + k) = s.readU64 (s.readU64 (arr + 8 * 0) + 8 + k)) := by
-  unfold callCreateMarket at h
+theorem create_call {arr keys maxOi buf seeds : UInt64} {s x : SvmState} (a : Ten s arr)
+    (h : toInvoke arr keys maxOi s = .ok (buf, seeds) x) :
+    x.readU64 buf = s.readU64 (arr + 8 * 8) + 8 ∧ x.mem (buf + 328) = 2 ∧ x.readU64 (buf + 328 + 41) = maxOi ∧
+      x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
+      (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 →
+        x.readU64 (buf + 328 + 177 + k) = s.readU64 (s.readU64 (arr + 8 * 0) + 8 + k)) ∧
+      ∀ t : SvmState, send (buf, seeds) x = .ok () t → Frame (At s arr [2, 1, 3, 4]) 736 s t := by
+  unfold toInvoke at h
   simp only [keyAt, Wrapper.acc, storeKey, bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
   clear h
@@ -549,11 +593,11 @@ theorem create_call {arr keys maxOi : UInt64} {u : Unit} {s t : SvmState} (a : T
     have lk : k.toNat ≤ 24 := by rcases hk with rfl | rfl | rfl | rfl <;> decide
     have at_k : (buf + 328 + 177 + k).toNat = buf.toNat + 505 + k.toNat := by rw [plus (by omega), c177]
     exact kept64 (kept64 (rent k hk) hw (by omega) (by omega)) late (by omega) (by omega)
-  have sent := h
-  obtain ⟨rc, t', call, z0⟩ := bind_ok.mp sent
-  obtain ⟨z0', rfl⟩ := require_ok.mp z0
-  refine ⟨send_frame (b := buf) (i := 104) (cnt := 4) (n := 328) us e top f4 r hh rfl (by simp) h fun p m => ?_,
-    v41, buf, seeds, rc, call, eq_of_beq z0', by rw [program, core], op, cap, age, rent_late⟩
+  obtain ⟨q, rfl⟩ := pure_ok.mp h
+  injection q with q1 q2
+  subst q1 q2
+  refine ⟨by rw [program, core], op, cap, age, rent_late, fun t run => ?_⟩
+  refine send_frame (b := buf) (i := 104) (cnt := 4) (n := 328) us e top f4 r hh rfl (by simp) run fun p m => ?_
   simp only [List.nil_append, List.cons_append, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl
   · exact ⟨at_mem (by simp), a.input.acc 2 (by decide)⟩
@@ -693,28 +737,62 @@ theorem create_frame {arr data keys : UInt64} {u : Unit} {s t : SvmState} (a : T
     mine y (List.mem_cons_of_mem _ m)
   exact (((f0.trans f1).trans f2).trans f3).more (by omega)
 
+/-! ### The real run of `reserveMarket` -/
+
+/-- `reserveMarket` as far as the creation of the accounts: its statements up to there, unchanged. -/
+def toCreate (arr data program : Ptr) : SolanaM (Ptr × Ptr × UInt64) := do
+  let keys ← stackAlloc Keys.block
+  storeU64 keys Keys.number (← loadU64 data 1)
+  checkReserveFixed arr
+  let c ← checkReserveCurve arr program
+  let ceiling ← reservedCeiling arr c
+  derivePool c program keys
+  checkReserveAddresses arr program keys
+  pure (keys, c, ceiling)
+
+theorem reserve_split (arr data program : Ptr) : reserveMarket arr data program =
+    toCreate arr data program >>= fun r => createReserved arr data r.1 >>= fun _ => callCreateMarket arr r.1 r.2.2 := by
+  unfold reserveMarket toCreate
+  simp only [bind_assoc, pure_bind]
+
+/-- **A real run of `reserveMarket`,** cut in three places: from the entry state `s` the program reaches `m`, holding the
+    block `keys`, the curve record `c` and the ceiling its `reservedCeiling` returned; `createReserved` leads from `m` to
+    `n`; from `n` the program fills the block of the call at `buf`, reaching `x`, and calls, ending in `t`. Every part is a
+    run of the program's own statements, so no state of it is a choice. -/
+structure ReserveRun (arr data program keys c ceiling buf seeds : UInt64) (s m n x t : SvmState) : Prop where
+  prefix_ : toCreate arr data program s = .ok (keys, c, ceiling) m
+  created : createReserved arr data keys m = .ok () n
+  filled : toInvoke arr keys ceiling n = .ok (buf, seeds) x
+  called : send (buf, seeds) x = .ok () t
+
+theorem reservation_run {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : reserveMarket arr data program s = .ok u t) :
+    ∃ (keys c ceiling buf seeds : UInt64) (m n x : SvmState),
+      ReserveRun arr data program keys c ceiling buf seeds s m n x t := by
+  rw [reserve_split] at h
+  obtain ⟨⟨keys, c, ceiling⟩, m, first, rest⟩ := bind_ok.mp h
+  obtain ⟨_, n, created, asked⟩ := bind_ok.mp rest
+  dsimp only at created asked
+  rw [call_split] at asked
+  obtain ⟨⟨buf, seeds⟩, x, filled, called⟩ := bind_ok.mp asked
+  exact ⟨keys, c, ceiling, buf, seeds, m, n, x, first, created, filled, called⟩
+
 /-- **A reservation moves no depositor's money and asks Core for an empty market of the policy.** From the state in which
     the market is created to the end of an accepted `ReserveMarket`, if the ten accounts are on the stack as the program
     got them (`Ten`, a premise) and called programs change no account they are not given (`Unlisted`): every account other
     than the payer, the market, the DEX, the quote mint and the price-key address keeps its whole record, which covers the
     curve. The call to Core asks for a new market with the ceiling `ceil(3M/4)`, the policy's staleness bound, the payer as
     the one who gets the rent back and account 8 as the program. -/
-theorem reserve_money {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : reserveMarket arr data program s = .ok u t) :
-    ∃ (keys c ceiling : UInt64) (s1 s2 m n : SvmState), reservedCeiling arr c s1 = .ok ceiling s2 ∧
-      createReserved arr data keys m = .ok () n ∧ callCreateMarket arr keys ceiling n = .ok () t ∧
-      (Ten m arr → 20000 ≤ m.stackSp.toNat → (∀ x : UInt64, Account x → Unlisted m x) →
-        (∀ x : UInt64, Account x → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → m.readU64 (arr + 8 * i) ≠ x ∧ Aside (m.readU64 (arr + 8 * i)) x) →
-          Same x m t) ∧
-        ∃ (x : SvmState) (buf seeds : UInt64), sysInvokeSignedC buf (buf + 104) 4 seeds 1 x = .ok 0 t ∧
-          x.readU64 buf = m.readU64 (arr + 8 * 8) + 8 ∧ x.mem (buf + 328) = 2 ∧ x.readU64 (buf + 328 + 41) = ceiling ∧
-          x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
-          (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 →
-            x.readU64 (buf + 328 + 177 + k) = n.readU64 (m.readU64 (arr + 8 * 0) + 8 + k))) := by
-  obtain ⟨keys, c, ceiling, s1, s2, m, n, priced, created, sent⟩ := reserve_runs h
-  refine ⟨keys, c, ceiling, s1, s2, m, n, priced, created, sent, fun a more rule => ?_⟩
-  have first := create_frame a created
+theorem reserve_money {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten m arr)
+    (room : 20000 ≤ m.stackSp.toNat) (rule : ∀ y : UInt64, Account y → Unlisted m y) :
+    (∀ y : UInt64, Account y → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → m.readU64 (arr + 8 * i) ≠ y ∧ Aside (m.readU64 (arr + 8 * i)) y) →
+        Same y m t) ∧
+      x.readU64 buf = m.readU64 (arr + 8 * 8) + 8 ∧ x.mem (buf + 328) = 2 ∧ x.readU64 (buf + 328 + 41) = ceiling ∧
+      x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
+      (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 →
+        x.readU64 (buf + 328 + 177 + k) = n.readU64 (m.readU64 (arr + 8 * 0) + 8 + k)) := by
+  have first := create_frame a run.created
   have top := a.top
-  have room := a.room
   have low := first.room
   have names (i : UInt64) (li : i.toNat < 10) : n.readU64 (arr + 8 * i) = m.readU64 (arr + 8 * i) := a.same first li
   have an : Ten n arr :=
@@ -726,8 +804,9 @@ theorem reserve_money {arr data program : UInt64} {u : Unit} {s t : SvmState} (h
       distinct := fun i j li lj q => a.distinct i j li lj (by rwa [names i li, names j lj] at q)
       room := by omega
       top := Nat.lt_of_le_of_lt first.low top }
-  obtain ⟨second, x, buf, seeds, rc, call, zero, program_, op, cap, age, rent⟩ := create_call an sent
-  refine ⟨fun y ay apart => ?_, x, buf, seeds, zero ▸ call, by rw [program_, names 8 (by decide)], op, cap, age, fun k hk => ?_⟩
+  obtain ⟨program_, op, cap, age, rent, framed⟩ := create_call an run.filled
+  have second := framed t run.called
+  refine ⟨fun y ay apart => ?_, by rw [program_, names 8 (by decide)], op, cap, age, fun k hk => ?_⟩
   · have small : ∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → i.toNat < 10 := by
       intro i mi
       simp only [List.mem_cons, List.not_mem_nil, or_false] at mi
@@ -745,5 +824,38 @@ theorem reserve_money {arr data program : UInt64} {u : Unit} {s t : SvmState} (h
       exact ⟨i, inside, e.trans (names i (small i inside))⟩
     exact (one.trans two).keeps y ay keep (rule y ay)
   · rw [rent k hk, names 0 (by decide)]
+
+/-- **The premises of `reserve_money` about the state before the accounts are created hold together** in one memory with a
+    called program that changes nothing. -/
+theorem ten_premises_met (base : SvmState) : ∃ (m : SvmState) (arr : UInt64), Ten m arr ∧ 20000 ≤ m.stackSp.toNat ∧
+    ∀ y : UInt64, Account y → Unlisted m y := by
+  have listed : ∀ k : Fin 10, (still base (rows 10)).readU64 (0x300000000 + 8 * UInt64.ofNat k.val) =
+      0x400000000 + 0x10000 * UInt64.ofNat k.val :=
+    fun k => word (by revert k; decide) (by revert k; decide) (by decide)
+  have at_ (i : UInt64) (li : i.toNat < 10) :
+      (still base (rows 10)).readU64 (0x300000000 + 8 * i) = 0x400000000 + 0x10000 * i := by
+    have := listed ⟨i.toNat, li⟩
+    simpa using this
+  have sp := (still_keeps base (rows 10)).1
+  refine ⟨still base (rows 10), 0x300000000, ?_, by rw [sp]; decide, fun y _ => still_unlisted base _ y⟩
+  exact
+    { input :=
+        { low := by rw [sp]; decide
+          high := by decide
+          acc := fun i li => by rw [at_ i li]; exact row_account (by omega)
+          apart := fun i j li lj => by
+            rw [at_ i li, at_ j lj]
+            rcases row_apart (i := i) (j := j) (by omega) (by omega) with q | q
+            · exact Or.inl q.1
+            · exact Or.inr q.2 }
+      distinct := fun i j li lj q => by
+        rw [at_ i li, at_ j lj] at q
+        rcases row_apart (i := i) (j := j) (by omega) (by omega) with r | r
+        · exact r.2
+        · have := congrArg UInt64.toNat q
+          have := r.2
+          omega
+      room := by rw [sp]; decide
+      top := by rw [sp]; decide }
 
 end PerpUpG0004.ReservationProofs

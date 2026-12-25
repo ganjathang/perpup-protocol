@@ -525,66 +525,6 @@ def Deposits (ctx arr values : UInt64) (w t : SvmState) : Prop :=
     callDeposit ctx (d2.readU64 (arr + 8 * 15)) (d2.readU64 (arr + 8 * 8)) 6 reserve d2 = .ok () d3 ∧
     callInitMatcher ctx arr values d3 = .ok () d4 ∧ callBindMatcher ctx arr d4 = .ok () t
 
-/-- `openMarket` around the deposits. The handover leads to `a`, where the receivers hold the curve's reserve and buffer.
-    The market's buffer and the vault's balance are then written into `values`, which gives `w`, and the calls from there
-    lead to `t`. -/
-theorem market_runs {ctx arr values : UInt64} {u : Unit} {s t : SvmState} (h : openMarket ctx arr values s = .ok u t) :
-    ∃ (c : UInt64) (p1 p2 h0 a b w : SvmState) (buffer vault : UInt64),
-      c = s.readU64 (ctx + Ctx.curve) ∧ callInitAdapter ctx arr s = .ok () p1 ∧ callRecord arr p1 = .ok () p2 ∧
-      callCrank arr p2 = .ok () h0 ∧ callHandover ctx arr h0 = .ok () a ∧ checkReceived arr c a = .ok () a ∧ buffer = held a arr 12 Mkt.buffer ∧ b = a.writeU64 (values + Val.buffer) buffer ∧
-      vault = held b arr 11 tokenAmount ∧ w = b.writeU64 (values + Val.vault) vault ∧ Deposits ctx arr values w t := by
-  unfold openMarket dataAt balance at h
-  simp only [bind_assoc, pure_bind] at h
-  obtain ⟨c, s0, loaded, h_1⟩ := bind_ok.mp h
-  obtain ⟨ec, rfl⟩ := load64_ok.mp loaded
-  obtain ⟨_, p1, adapter, h_2⟩ := bind_ok.mp h_1
-  obtain ⟨_, p2, recorded, h_3⟩ := bind_ok.mp h_2
-  obtain ⟨_, h0, cranked, h_4⟩ := bind_ok.mp h_3
-  obtain ⟨_, a, handover, h_5⟩ := bind_ok.mp h_4
-  obtain ⟨_, a', received, h_6⟩ := bind_ok.mp h_5
-  have same := (received_checked received).2.2
-  subst same
-  obtain ⟨m, _, h1, h_7⟩ := bind_ok.mp h_6
-  obtain ⟨em, rfl⟩ := acc_ok.mp h1
-  obtain ⟨mb, _, h2, h_8⟩ := bind_ok.mp h_7
-  obtain ⟨emb, rfl⟩ := load64_ok.mp h2
-  obtain ⟨_, b, h3, h_9⟩ := bind_ok.mp h_8
-  have eb := store64_ok.mp h3
-  obtain ⟨v, _, h4, h_10⟩ := bind_ok.mp h_9
-  obtain ⟨ev, rfl⟩ := acc_ok.mp h4
-  obtain ⟨vb, _, h5, h_11⟩ := bind_ok.mp h_10
-  obtain ⟨evb, rfl⟩ := load64_ok.mp h5
-  obtain ⟨_, w, h6, h_12⟩ := bind_ok.mp h_11
-  have ew := store64_ok.mp h6
-  obtain ⟨t1, _, g1, h_13⟩ := bind_ok.mp h_12
-  obtain ⟨et1, eg1⟩ := acc_ok.mp g1
-  rw [eg1] at h_13
-  obtain ⟨s1, _, g2, h_14⟩ := bind_ok.mp h_13
-  obtain ⟨es1, eg2⟩ := acc_ok.mp g2
-  rw [eg2] at h_14
-  obtain ⟨n1, _, g3, h_15⟩ := bind_ok.mp h_14
-  obtain ⟨_, eg3⟩ := load64_ok.mp g3
-  rw [eg3] at h_15
-  obtain ⟨_, d1, first, h_16⟩ := bind_ok.mp h_15
-  obtain ⟨_, d2, portfolio, h_17⟩ := bind_ok.mp h_16
-  obtain ⟨t2, _, g4, h_18⟩ := bind_ok.mp h_17
-  obtain ⟨et2, eg4⟩ := acc_ok.mp g4
-  rw [eg4] at h_18
-  obtain ⟨s2, _, g5, h_19⟩ := bind_ok.mp h_18
-  obtain ⟨es2, eg5⟩ := acc_ok.mp g5
-  rw [eg5] at h_19
-  obtain ⟨n2, _, g6, h_20⟩ := bind_ok.mp h_19
-  obtain ⟨_, eg6⟩ := load64_ok.mp g6
-  rw [eg6] at h_20
-  obtain ⟨_, d3, second, h_21⟩ := bind_ok.mp h_20
-  obtain ⟨_, d4, matcher, bound⟩ := bind_ok.mp h_21
-  rw [et1, es1] at first
-  rw [et2, es2] at second
-  simp only [AccountView.dataPtr] at *
-  refine ⟨c, _, _, _, _, _, _, mb, vb, ec, adapter, recorded, cranked, handover, received, ?_, eb, ?_, ew, d1, d2, d3, d4, n1, n2, first, portfolio, second, matcher, bound⟩
-  · unfold held; rw [← em]; exact emb
-  · unfold held; rw [← ev]; exact evb
-
 /-- What the calls after the handover have to leave alone for the deposits to be read against the state before them.
     The program does not ask for it, and it is not proved here: the calls get neither the program's stack nor, as a
     writable account, anything named here, but what a called program does is no part of these proofs. -/
@@ -632,43 +572,6 @@ theorem conserved {ctx arr values c : UInt64} {a w t : SvmState} {buffer vault :
   · have := grown all (by omega)
     unfold held; omega
   · exact grown pots pot
-
-/-- The same for a successful run, with its states from the entry to the end: `m` is the state in which the market is
-    opened, `c` the curve record named there, `a` the state after the handover, `w` the one with both snapshots and `z`
-    the one that `checkDeposited` accepts, which the closing of the receivers and the pool record follow. Between `a`
-    and `z` conservation holds if the calls leave the named words alone and the sums fit. -/
-theorem graduate_conserves {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
-    (room : 120 ≤ s.stackSp.toNat) :
-    ∃ (ctx values clock c : UInt64) (m p1 p2 h0 a w z z1 z2 : SvmState) (buffer vault : UInt64),
-      openMarket ctx arr values m = .ok () z ∧ c = m.readU64 (ctx + Ctx.curve) ∧ callInitAdapter ctx arr m = .ok () p1 ∧
-      callRecord arr p1 = .ok () p2 ∧ callCrank arr p2 = .ok () h0 ∧ callHandover ctx arr h0 = .ok () a ∧
-      checkReceived arr c a = .ok () a ∧ buffer = held a arr 12 Mkt.buffer ∧
-      vault = held (a.writeU64 (values + Val.buffer) buffer) arr 11 tokenAmount ∧
-      w = (a.writeU64 (values + Val.buffer) buffer).writeU64 (values + Val.vault) vault ∧ Deposits ctx arr values w z ∧
-      checkDeposited ctx arr values z = .ok () z1 ∧ closeReceiver ctx arr z1 = .ok () z2 ∧
-      writePool ctx arr values clock z2 = .ok () t ∧
-      (Untouched a w z ctx arr values c →
-        vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 →
-        buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 →
-        (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
-        (held a arr 19 tokenAmount).toNat = (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-        held z arr 8 tokenAmount = 0 ∧ held z arr 19 tokenAmount = 0 ∧
-        (held z arr 11 tokenAmount).toNat = vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-        (held z arr 12 Mkt.buffer).toNat = buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-        (held z arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat) := by
-  obtain ⟨ctx, values, clock, _, _, _, _, _, m, z, z1, z2, fit, _, _, _, _, _, _, _, _, market, checked, after, closed,
-    written⟩ := graduate_means h room
-  obtain ⟨c, p1, p2, h0, a, b, w, buffer, vault, ec, adapter, recorded, cranked, handover, received, eb, ebb, ev, ew, calls⟩ :=
-    market_runs market
-  have at40 : (values + Val.buffer).toNat = values.toNat + 40 := plus (by show values.toNat + 40 < _; omega)
-  have at48 : (values + Val.vault).toNat = values.toNat + 48 := plus (by show values.toNat + 48 < _; omega)
-  have stored : w.readU64 (values + Val.buffer) = buffer ∧ w.readU64 (values + Val.vault) = vault := by
-    subst ew
-    refine ⟨?_, SvmState.readU64_writeU64_same _ _ _⟩
-    rw [(wrote64 _ (by omega)).r64 (by omega) (by omega), ebb, SvmState.readU64_writeU64_same]
-  exact ⟨ctx, values, clock, c, m, p1, p2, h0, a, w, z, z1, z2, buffer, vault, market, ec, adapter, recorded, cranked,
-    handover, received, eb, by rw [← ebb]; exact ev, by rw [← ebb]; exact ew, calls, checked, closed, written,
-    fun same fits pot => conserved received stored same after fits pot⟩
 
 /-! ### The conditions can be met -/
 

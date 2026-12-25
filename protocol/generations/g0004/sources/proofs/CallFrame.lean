@@ -94,6 +94,13 @@ theorem Same.word {x o : UInt64} {s t : SvmState} (h : Same x s t) (a : Account 
   have e : (x + 88 + o).toNat = x.toNat + 88 + o.toNat := by rw [plus (by omega), e1]
   exact read64_same (by omega) fun b y z => h b ⟨by omega, by omega, by omega⟩
 
+/-- A key in the header of an account that is as it was. -/
+theorem Same.key {x o : UInt64} {s t : SvmState} (h : Same x s t) (a : Account x) (l : o.toNat + 32 ≤ 72) :
+    readPubkey t (x + o) = readPubkey s (x + o) := by
+  have big := a.2
+  have e : (x + o).toNat = x.toNat + o.toNat := plus (by omega)
+  exact key_same (by omega) fun b y z => h b ⟨by omega, by omega, by omega⟩
+
 /-! ### One call -/
 
 /-- **A call that goes out of a block on the stack is framed by the accounts laid into the block.** `f` are those accounts,
@@ -135,6 +142,52 @@ theorem send_frame {K : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds
         obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
         exact apart _ (high p m1).1
     exact (call_same call (rule.of same u _ passed a ha)).trans (use.mem a (by have := ax.1; have := ha.1; omega))
+
+/-- From `s` to `t`, through a call to the program whose id lies at `P`, given accounts of `K` only: an account apart
+    from all of `K` or one of them, which another program than the called one owns, keeps its record, if the runtime keeps
+    it (`Shields`). -/
+def Kept (P : UInt64) (K : UInt64 → Prop) (s t : SvmState) : Prop :=
+  ∀ (key : Pubkey) (x : UInt64), Account x → (∀ y, K y → Aside y x) → Shields s key x → readPubkey s (x + 40) = key →
+    readPubkey s P ≠ key → Same x s t
+
+/-- The same call as `send_frame`, for the owned accounts: what `Shields` keeps. -/
+theorem send_keeps {K : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds q P : UInt64} {n size : Nat} {l : List Seat}
+    {v : Unit} (us : Uses size s s0) (e : b.toNat + size = s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (f : Filled s0 s1 b i n l)
+    (w : Touched (fun x => b.toNat ≤ x ∧ x < b.toNat + 40 ∨ b.toNat + n ≤ x ∧ x < b.toNat + size) s1 u)
+    (same : u.cpiHandler = s.cpiHandler)
+    (hn : cnt.toNat = l.length) (c : 40 + 16 * l.length ≤ i.toNat ∧ i.toNat + 56 * l.length ≤ n ∧ n ≤ size)
+    (run : (sysInvokeSignedC b (b + i) cnt seeds q >>= fun rc => SolanaM.require (rc == 0) rc) u = .ok v t)
+    (high : ∀ a ∈ l, K a.1 ∧ Account a.1) (prog : u.readU64 b = P) (account : ACC_MEM_LO.toNat ≤ P.toNat)
+    (bound : P.toNat + 32 ≤ 2 ^ 64) : Kept P K s t := by
+  intro key x ax aside shield own other a ha
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  obtain ⟨c1, c2, c3⟩ := c
+  have b40 : (b + 40).toNat = b.toNat + 40 := plus (n := 40) (by simp; omega)
+  have bi : (b + i).toNat = b.toNat + i.toNat := plus (by omega)
+  have all := f.only.trans w
+  have use : Uses size s u := ⟨fun x k => (all.mem x (by omega)).trans (us.mem x k), by rw [all.sp]; exact us.low,
+    by rw [all.sp]; exact us.room, all.calls.trans us.calls⟩
+  have rows : Rows u (b + 40) (b + i) l := rows_keep w l f.rows (by omega) (by omega) (fun x h => by omega) (fun x h => by omega)
+  obtain ⟨rc, t', call, z0⟩ := bind_ok.mp run
+  obtain ⟨-, rfl⟩ := require_ok.mp z0
+  have listing := rows_listing (q := q) (seeds := seeds) rows hn (by have := us.low; omega) fun a m => (high a m).2
+  have passed : Passed u.mem (callOf u b (b + i) cnt seeds q) (fun y => Aside y x) :=
+    passed_run call listing fun y m => by
+      obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
+      exact aside _ (high p m1).1
+  have big := ax.2
+  have x40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
+  have own' : readPubkey u (x + 40) = key := by
+    rw [key_same (s := s) (t := u) (p := x + 40) (by omega) fun y l1 _ => use.mem y (by have := ax.1; omega)]
+    exact own
+  have called : (callOf u b (b + i) cnt seeds q).progKeyPtr = P := prog
+  have other' : readPubkey u (callOf u b (b + i) cnt seeds q).progKeyPtr ≠ key := by
+    rw [called, key_same (s := s) (t := u) (p := P) bound fun y l1 _ => use.mem y (by omega)]
+    exact other
+  have kept := shield u _ passed own' other' a ha
+  rw [← same] at kept
+  exact (call_same call kept).trans (use.mem a (by have := ax.1; have := ha.1; omega))
 
 /-! ### Writing into a block -/
 
