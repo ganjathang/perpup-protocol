@@ -264,7 +264,8 @@ theorem settling_met : Block settling arr ∧ 3104 ≤ settling.stackSp.toNat �
 def settle : SolanaM Unit := settleFees arr (base 0 + 88)
 def capitalNow (s : SvmState) : UInt64 := capitalOf s (base 3)
 
-/-- What the theorems say of the state after a settlement that took `buffer`. With the carry four fifths of 1,003 are 803. -/
+/-- What a settlement that took `buffer` leaves with this stand-in for Core, which also keeps the other pot of the market at
+    each payout; the theorems do not say that. With the carry the pool's part of 1,003 is 803. -/
 def holds (buffer : UInt64) (s t : SvmState) : Bool :=
   let p := base 0 + 88
   t.readU64 (p + Pool.treasuryHeld) == 250 && t.readU64 (p + Pool.treasuryAccrued) == 270 && t.readU64 (p + Pool.feeCarry) == 0 &&

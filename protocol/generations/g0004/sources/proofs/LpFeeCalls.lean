@@ -65,7 +65,7 @@ theorem Block.keep {k : Nat} {s t : SvmState} {block : UInt64} (b : Block s bloc
 
 /-! ### The orders. `P i` is the account at position `i` of the pool block. -/
 
-/-- Core's order to pay `amount` out of `tokens` into the pool's capital (6). The pool signs. -/
+/-- Core's order to pay `amount` out of `tokens` into the pool's capital (6). It names the pool as signer. -/
 def deposits (P : UInt64 → UInt64) (tokens amount : UInt64) : Order where
   program := P Blk.core
   accounts := [(P Blk.dex, 0, 0), (P Blk.portfolio, 1, 0), (P Blk.pool, 0, 1), (tokens, 1, 0), (P Blk.quote, 0, 0), (P Blk.vault, 1, 0), (P Blk.token, 0, 0)]
@@ -73,14 +73,14 @@ def deposits (P : UInt64 → UInt64) (tokens amount : UInt64) : Order where
   amount := some amount
 
 /-- Core's order to pay `amount` out of a pot of the market into the fee escrow: ClaimReward (21) or WithdrawBuffer (25).
-    `auth` signs. -/
+    It names `auth` as signer. -/
 def payouts (P : UInt64 → UInt64) (auth : UInt64) (op : UInt8) (amount : UInt64) : Order where
   program := P Blk.core
   accounts := [(P Blk.dex, 0, 0), (P Blk.market, 1, 0), (auth, 0, 1), (P Blk.feeEscrow, 1, 0), (P Blk.quote, 0, 0), (P Blk.vault, 1, 0), (P Blk.token, 0, 0)]
   op := op
   amount := some amount
 
-/-- Core's order to refresh the pool's portfolio with its market (10). Nobody signs. -/
+/-- Core's order to refresh the pool's portfolio with its market (10). It names no signer. -/
 def refreshes (P : UInt64 → UInt64) : Order where
   program := P Blk.core
   accounts := [(P Blk.dex, 0, 0), (P Blk.portfolio, 1, 0), (P Blk.market, 1, 0)]
@@ -89,11 +89,11 @@ def refreshes (P : UInt64 → UInt64) : Order where
 
 /-! ### What an order leaves alone -/
 
-/-- `y` is an account of the order, and one that the order names as writable. -/
+/-- `Named`: the order lists the account `y`. `Written`: it lists `y` as writable. -/
 def Named (o : Order) (y : UInt64) : Prop := y ∈ o.accounts.map Prod.fst
 def Written (o : Order) (y : UInt64) : Prop := ∃ a ∈ o.accounts, a.2.1 ≠ 0 ∧ a.1 = y
 
-/-- Between `s` and `t` one call went out and succeeded, the order `o`. Used stack and called programs are as they were, and
+/-- What holds between `s` and `t` after a successful call of the order `o`; by itself it does not say that a call went out. Used stack and called programs are as they were, and
     so are the accounts that the order does not name as writable, as `Frames` says, and all addresses, as `Steady` says. -/
 structure Sent (size : Nat) (o : Order) (s t : SvmState) : Prop where
   ran : Ran size s t
@@ -225,7 +225,7 @@ theorem deposit_runs {block tokens amount : UInt64} {s : SvmState} {c : Calls} (
   have e4 : (buf + 632).toNat = buf.toNat + 632 := plus (n := 632) (by simp; omega)
   exact goes_out b us e handled f k3 (signs_ok k5 (by omega)) rfl (deposits_high (amount := amount) b g) seen
 
-/-- **The claim of the accrued reward** is one order to Core, for exactly this amount; the reward recipient signs. -/
+/-- **The claim of the accrued reward** is one order to Core, for exactly this amount; it names the reward recipient as signer. -/
 theorem claim_runs {block amount : UInt64} {s : SvmState} (b : Block s block) (room : 776 ≤ s.stackSp.toNat) :
     let o := payouts (acct s block) (acct s block Blk.reward) 21 amount
     Runs [Placed o] (Sent 776 o s) (claimReward block amount) s := by
@@ -258,7 +258,7 @@ theorem claim_runs {block amount : UInt64} {s : SvmState} (b : Block s block) (r
     ((in64 (o := 128) (v := buf + 632 + 32) (by decide) t).also (in64 (o := 136) (v := 2 + 1) (by decide) t))
   exact goes_out b us e handled f k3 w rfl (payouts_high (op := 21) (amount := amount) b (b.acc _ (by decide))) fun _ _ _ p => p
 
-/-- **The withdrawal of the buffer** is one order to Core, for exactly this amount; the pool signs. -/
+/-- **The withdrawal of the buffer** is one order to Core, for exactly this amount; it names the pool as signer. -/
 theorem withdraw_runs {block amount : UInt64} {s : SvmState} {c : Calls} (b : Block s block) (room : 776 ≤ s.stackSp.toNat)
     (seen : ∀ m i, Unwritten s m → Placed (payouts (acct s block) (acct s block Blk.pool) 25 amount) m i → c m i) :
     Runs [c] (Sent 776 (payouts (acct s block) (acct s block Blk.pool) 25 amount) s) (withdrawBuffer block amount) s := by

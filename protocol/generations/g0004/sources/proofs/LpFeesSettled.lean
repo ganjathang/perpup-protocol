@@ -44,7 +44,7 @@ theorem status_guard (market p : UInt64) (Q : Calls) (s : SvmState) : statusOf m
   rw [e]
   cases knownMarket market p s <;> rfl
 
-/-- The deposit of the pool's part `lp` of `reward`: four fifths with the carry that the pool records at the call. -/
+/-- The deposit of the pool's part `lp` of `reward`: `lpFee` with the carry that the pool records at the call. -/
 def LpOrder (P : UInt64 → UInt64) (p reward lp : UInt64) : Calls := fun m i =>
   Placed (deposits P (P Blk.feeEscrow) lp) m i ∧ lp = lpFee reward (memReadU64 m (p + Pool.feeCarry))
 
@@ -52,8 +52,8 @@ def LpOrder (P : UInt64 → UInt64) (p reward lp : UInt64) : Calls := fun m i =>
 def BufferOrder (P : UInt64 → UInt64) (status buffer : UInt64) : Calls := fun m i =>
   Placed (payouts P (P Blk.pool) 25 buffer) m i ∧ status = 2 ∧ buffer = memReadU64 m (P Blk.market + 88 + Mkt.buffer)
 
-/-- The orders of a settlement. The reward goes into the fee escrow and the pool's part of it from there into the pool's
-    capital; then the buffer the same way, in full. An amount of zero is no order. -/
+/-- The orders of a settlement: the payout of the reward and the deposit of the pool's part, then the payout and the deposit
+    of the buffer. An amount of zero is no order. -/
 def settlement (P : UInt64 → UInt64) (p status reward lp buffer : UInt64) : List Calls :=
   (if reward = 0 then [] else [Placed (payouts P (P Blk.reward) 21 reward)]) ++
     ((if lp = 0 then [] else [LpOrder P p reward lp]) ++
@@ -296,7 +296,8 @@ structure Checked (s t : SvmState) (P : UInt64 → UInt64) (status reward lp buf
   /-- What the pool holds for the treasury and the treasury's part have a sum below 2^64. -/
   fits : (s.readU64 (P Blk.pool + 88 + Pool.treasuryHeld)).toNat + (treasuryFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry))).toNat < 2 ^ 64
   resolved : buffer ≠ 0 → status = 2
-  /-- The balance of the fee escrow, as 64-bit words: the reward came in, the pool's part went out, the buffer did both. -/
+  /-- If pool and fee escrow are two accounts, the balance of the fee escrow is the one before plus `reward` less `lp`,
+      modulo 2^64. -/
   balance : P Blk.feeEscrow ≠ P Blk.pool → held t (P Blk.feeEscrow) = held s (P Blk.feeEscrow) + reward - lp
 
 /-- What holds besides, if the calls write data only within `room` and the accounts are `Distinct`. -/
@@ -313,7 +314,7 @@ structure Booked (room : UInt64 → Nat) (s t : SvmState) (P : UInt64 → UInt64
   capital : capitalOf t (P Blk.portfolio) = capitalOf s (P Blk.portfolio) + lp + buffer
   rewardGone : buffer = 0 → t.readU64 (P Blk.market + 88 + Mkt.rewardAccrued) = 0
   bufferGone : status = 2 → t.readU64 (P Blk.market + 88 + Mkt.buffer) = 0
-  /-- Without a reward no call comes before the buffer is read, so it is that of the entry. -/
+  /-- Without a reward the amount due from the buffer is `bufferDue` of the status and the buffer at the entry. -/
   bufferRead : reward = 0 → buffer = bufferDue status (s.readU64 (P Blk.market + 88 + Mkt.buffer))
 
 /-- The called programs and the addresses are still those of `s`. -/
@@ -698,8 +699,8 @@ theorem Booked.plain {Q : Calls} {big : UInt64 → Nat} {s t : SvmState} {P : UI
 /-- **A fee settlement of a market that is not gone.** Whether it fails or not, it makes the orders of `settlement` in this
     sequence and no other; a run that fails may stop early. The first amount is the reward that the market records at the
     entry; the others stand in the orders themselves (`LpOrder`, `BufferOrder`), read when each order goes out. An accepted run has checked what `Checked`
-    says, whatever Core did, and if its calls write data only within the room of the accounts (`RunFits`) and the accounts
-    are `Distinct`, it has booked what `Booked` says and left everything else. That the orders move money is Core's part:
+    says, whatever Core did. If its calls also write data only within the room of the accounts (`RunFits`) and the accounts
+    are `Distinct`, `Booked` holds too, with the accounts and bytes that `Booked.spares` keeps. That the orders move money is Core's part:
     the Wrapper compares balances, it does not see where money comes from. -/
 theorem settle_orders {block p status reward : UInt64} {s : SvmState} (big : UInt64 → Nat) (b : Block s block) (hp : p = acct s block Blk.pool + 88)
     (room : 3104 ≤ s.stackSp.toNat) (hs : statusOf (acct s block Blk.market) p s = status) (here : status ≠ marketGone)
@@ -782,9 +783,9 @@ theorem settle_books (h : Accepted big s t block) :
   exact Nat.mod_eq_of_lt c.fits
 
 /-- **The money of the pool**, as 64-bit words. The balance of the fee escrow rises by the treasury's part, and the capital that Core records
-    for the pool's portfolio by the pool's part and the buffer; `buffer` is zero unless the market was resolved. Without a reward it is
-    the buffer that the market records at the entry, otherwise what the market records after the reward was claimed. In a resolved market
-    no buffer is left. A sum that does not fit is one modulo 2^64. -/
+    for the pool's portfolio by the pool's part and the buffer. `buffer` is zero unless the market was resolved. In a resolved
+    market without a reward it is the buffer at the entry; with a reward, the withdrawal order names the buffer recorded at that
+    call. In a resolved market no buffer is left. A sum that does not fit is one modulo 2^64. -/
 theorem settle_money (h : Accepted big s t block) : ∃ buffer,
     held t (acct s block Blk.feeEscrow) = held s (acct s block Blk.feeEscrow) + treasuryPart s block ∧
       capitalOf t (acct s block Blk.portfolio) = capitalOf s (acct s block Blk.portfolio) + poolPart s block + buffer ∧
