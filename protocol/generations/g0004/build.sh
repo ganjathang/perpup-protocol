@@ -196,7 +196,7 @@ prove() {
   run env LEAN_PATH="$programs_path" python3 -B "$check_proofs" "$programs/PerpUpG0004/$1.lean"
 }
 module_of Steps
-for module in GraduationSpec GraduationProofs VerifierProofs LayoutProof EmptiedProofs; do prove "$module"; done
+for module in GraduationSpec VerifierProofs LayoutProof EmptiedProofs; do prove "$module"; done
 
 # The Register and the Curve: the released line's proofs, checking this line's sources. They import its reasoning about
 # payments and orders under its own names.
@@ -206,8 +206,11 @@ for module in Steps Payment Orders; do
   run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
     -o "$programs/PerpUpG0003/$module.olean" "$programs/PerpUpG0003/$module.lean"
 done
+# What the calls of a graduation and of a reservation leave untouched: these use the same reasoning.
+for module in GraduationProofs CallFrame GraduationMoney ReservationProofs; do prove "$module"; done
 run cp "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean "$programs/PerpUpG0004/"
 for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
+prove HandoverMoney
 
 # The pool accounting. Its model compares with the released Feed's rule and with the decision table.
 lp_table() { node "$proofs/table.mjs" >"$programs/PerpUpG0004/Wrapper/LpTable.lean"; }
