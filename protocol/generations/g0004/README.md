@@ -97,13 +97,34 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
 - In a resolved market a holder redeems after every position was claimed, which anyone may do. The client says what an
   instruction waits for and what anyone can send next, and names no amount before that.
 
-`sources/proofs/LpModel.lean` restates the released arithmetic and request model for these rules, `LpDecision.lean` the
-decision of an execution and `LpPots.lean` statements about who gets what. In the model, the buffer is released by the
-resolution once and counted in one place, every receipt of a settled cohort is covered, and whoever holds every share is
-paid all of the equity and not the buffer. As arithmetic, a joiner dilutes nobody whatever of the unpaid gain arrives,
-and a payment within the free money keeps the margin covered five times. None of this is a statement about runs of the
-program: that an execution refreshes before it prices, the settlement runs and the released run theorems are not yet
-proved for these sources, and neither is that Core's refresh books every loss or accepts every such payment.
+Three files of `sources/proofs/` are about the rules and one about the program. `LpModel.lean` restates the released
+arithmetic and request model for these rules, `LpDecision.lean` the decision of an execution, `LpPots.lean` who gets
+what, and `LpRuns.lean` accepted runs of the functions of the program. Each statement holds under its conditions only:
+
+| Statement | About | Conditions |
+| --- | --- | --- |
+| `deposit_no_dilution` | arithmetic | the joiner paid at least the minted share, rounded up, of equity, unpaid gain and buffer; at most the unpaid gain arrives |
+| `reserve_passes_core` | arithmetic | the payment is positive and within the available money; that Core then accepts it is assumed |
+| `holders_covered` | model, every reachable state | the release escrow covers what the receipts of settled cohorts say; it says nothing about other receipts |
+| `last_holder` | model | the redeemer holds every share, nothing is locked, the request is not returned, and the whole equity is free (equity at most the quote) |
+| `buffer_has_one_place`, `buffer_released_once` | model, every reachable state, and from the resolution on | the run starts with the buffer in the market's pot |
+| `cash_conserved`, `resolution_cash` | model, from the resolution on | the pool was not swept when the market was resolved |
+| `executeLpRequest_current` | program, `executePriced` | accepted run: the round was posted after the request and the evidence is current; with a position, the mark is the price |
+| `executed_or_returned` | program, `executeLpRequest` | accepted run: it ends in `executePriced` or in the return of the escrow |
+| `current_after_refresh`, `refresh_accepted` | program | accepted run with a position: Core's Refresh was called and accepted before fees were settled and values read |
+| `settle_runs`, `collected_ok`, `deposited_ok`, `taken_ok` | program | accepted settlement: the calls in their order, and the balances each one is checked against |
+
+The statements about the program hold on any state and whatever a called program does, so they cover exactly what the
+Wrapper checks. They leave open:
+
+- what Core's Refresh changes in the accounts. Upstream proves that its own handler books the results; that the call
+  from the Wrapper leaves the accounts as that handler does is not connected.
+- the accounts between the start of the instruction and the pricing. `executeLpRequest_current` speaks about them as
+  they stand when `executePriced` starts, which `executed_or_returned` does not tie to the start of the instruction.
+- the balances after a whole fee settlement: what each call is checked for is proved, that a later call leaves the
+  earlier balances alone is not.
+- that Core accepts every payment the pool offers it, and the settlement of locked shares and the redemption after
+  the resolution. These are covered by the harness runs and the comparison of the client with the program.
 
 ### Limits
 
@@ -143,7 +164,7 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 ## Not here yet
 
 - The release's assertion about a portfolio and the capacity refresh have no counterpart: the matcher reads the market itself.
-- The proofs listed above as not yet proved.
+- The statements listed above as left open.
 - Changes to the Register and the Curve, among them reopening after an emptied pool.
 - A release build with identities of its own.
 - The keeper and the other off-chain tools of the client.

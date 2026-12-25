@@ -15,8 +15,8 @@ impl World {
             self.must(&[ix], &[&wallet(user)]);
         }
     }
-    fn warning(&self, p: &Pool, burned: u64, held: u64) -> serde_json::Value {
-        self.answer(p, None, serde_json::json!({}), serde_json::json!({ "last": { "burned": burned.to_string(), "held": held.to_string() } }))["last"].clone()
+    fn warning(&self, p: &Pool, extinguished: u64, held: u64) -> serde_json::Value {
+        self.answer(p, None, serde_json::json!({}), serde_json::json!({ "last": { "extinguished": extinguished.to_string(), "held": held.to_string() } }))["last"].clone()
     }
 }
 
@@ -40,15 +40,21 @@ fn the_last_shares_out_of_a_running_market_leave_the_buffer() {
     // The same through a lock: the settlement burns the last shares.
     let (mut world, p) = World::positioned(50_000_000);
     world.all_to_carol(&p);
-    let request = world.requests_redemption(&p, &redemption("carol", world.total(&p)));
+    let all = world.total(&p);
+    let request = world.requests_redemption(&p, &redemption("carol", all));
     world.priced_round(&p);
+    world.refresh(&p, p.portfolio);
+    // A part is paid and the rest locks: the locked shares still hold the buffer, so there is no warning.
+    let paid = number(&world.asked(&p, Some(request), serde_json::json!({}))["outcome"]["paid"]);
+    assert!(paid > 0 && paid < all);
+    assert!(world.warning(&p, paid, all).is_null());
     world.executes(&p, request);
     let locked = world.u(p.key, pol::LOCKED);
     assert_eq!(world.total(&p), locked, "the cohort is all that is left");
     world.closes(&p);
     world.priced_round(&p);
     world.refresh(&p, p.portfolio);
-    let told = world.answer(&p, None, serde_json::json!({}), serde_json::json!({ "slot": world.now().0 }))["settlement"].clone();
+    let told = world.answer(&p, None, serde_json::json!({}), serde_json::json!({ "clock": world.clock_asked() }))["settlement"].clone();
     let buffer = world.u(p.market, mkt::BUFFER);
     assert_eq!(number(&told["givenUp"]["buffer"]), buffer);
     assert_eq!(number(&world.warning(&p, locked, locked)["buffer"]), buffer);

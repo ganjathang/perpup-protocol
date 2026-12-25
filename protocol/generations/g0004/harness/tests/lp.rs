@@ -57,3 +57,4 @@ include!("lp/client.rs");
 include!("lp/rights.rs");
 include!("lp/exits.rs");
 include!("lp/faults.rs");
+include!("lp/differential.rs");
