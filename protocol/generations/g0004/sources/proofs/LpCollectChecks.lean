@@ -177,7 +177,7 @@ def lotPart : UInt64 := 310 - 77
 def holds (s t : SvmState) : Bool :=
   (unpaid t (base 1)).toNat + lotPart.toNat == (unpaid s (base 1)).toNat &&
   (held t (base 5)).toNat + lotPart.toNat == (held s (base 5)).toNat && decide ((unpaid t (base 1)).toNat ≤ (held t (base 5)).toNat) &&
-  t.readU64 (base 2 + 80) == 0 && t.readU64 (base 2 + 88) == 0 && 
+  t.readU64 (base 2 + 80) == 0 && t.readU64 (base 2 + 88) == 0 &&
   (List.range 40).all (fun i => t.mem (base 3 + 80 + UInt64.ofNat i) == s.mem (base 3 + 80 + UInt64.ofNat i)) && held t (base 6) == held s (base 6) + lotPart
 
 #guard after (collectLocked arr prog collecting) (holds collecting)

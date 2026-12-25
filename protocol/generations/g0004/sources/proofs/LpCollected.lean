@@ -32,7 +32,7 @@ def held (s : SvmState) (account : UInt64) : UInt64 := s.readU64 (account + 88 +
 /-- `s` with the pool's unpaid amount lowered by `due`, and nothing else changed. -/
 def lowered (s : SvmState) (pool due : UInt64) : SvmState := s.writeU64 (pool + 88 + Pool.settledUnpaid) (unpaid s pool - due)
 
-/-- The transfer of `due` out of the release escrow to account 5, signed by the pool. When it is ordered, account 5 is a
+/-- The transfer of `due` out of the release escrow to account 5, naming the pool as signer. When it is ordered, account 5 is a
     quote account of the holder that the lot records and is not frozen, and all memory of the accounts is that of the entry
     with the unpaid amount lowered. -/
 def Ordered (s : SvmState) (a : UInt64 → UInt64) (due : UInt64) : Calls := fun m j =>

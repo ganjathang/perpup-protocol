@@ -178,7 +178,7 @@ theorem diff_wrote {p n program target r : UInt64} {s t : SvmState} (h : seedsDi
   have e := hash_wrote (m := 176) h1 h2 h3 h4 (by omega) (by omega) (by decide) w
   split at h5 <;> obtain ⟨-, rfl⟩ := pure_ok.mp h5 <;> exact e
 
-/-- `pool` is a pool of this program: the program owns the account and wrote its mark. -/
+/-- `pool` has the marks of a pool of this program: the program owns the account, and length and mark are a pool's. -/
 def IsPool (s : SvmState) (pool program : UInt64) : Prop :=
   readPubkey s (pool + 40) = readPubkey s program ∧ s.readU64 (pool + 80) = poolSize ∧ s.readU64 (pool + 88) = poolMagic
 
@@ -206,7 +206,7 @@ def IsLot (s : SvmState) (lot pool holder program : UInt64) : Prop :=
   readPubkey s (lot + 40) = readPubkey s program ∧ s.readU64 (lot + 80) = lotSize ∧ s.readU64 (lot + 88) = lotMagic ∧ s.readU64 (lot + 88 + Lot.lock) ≠ 0 ∧
     readPubkey s (pool + 8) = readPubkey s (lot + 88 + Lot.pool) ∧ readPubkey s (holder + 8) = readPubkey s (lot + 88 + Lot.holder)
 
-/-- `e` is the record of an epoch that this program settled. -/
+/-- `e` has the marks of a record of this epoch: this program owns the account, and length, mark and epoch are the record's. -/
 def IsEnd (s : SvmState) (e program epoch : UInt64) : Prop :=
   readPubkey s (e + 40) = readPubkey s program ∧ s.readU64 (e + 80) = epochEndSize ∧ s.readU64 (e + 88) = epochEndMagic ∧ s.readU64 (e + 88 + End.epoch) = epoch
 
@@ -360,7 +360,7 @@ theorem ready {b token source mint dest pool amount seeds : UInt64} {tag : UInt3
     listed, fun rc t x h l k => far rc t x h (by omega) k⟩
 
 /-- **A payment out of an escrow** is one call to the Token program that it is given: the transfer of exactly the amount it is
-    given, between the accounts it is given, signed by the pool. An amount of zero is no call. `c` is anything that holds of
+    given, between the accounts it is given, naming the pool as signer. An amount of zero is no call. `c` is anything that holds of
     this order in a memory in which the accounts are those of `s`. Afterwards the stack in use is as it was, and so is every
     account that the call does not name as writable (`Frames`). -/
 theorem escrow_runs {token source dest pool args : UInt64} {s : SvmState} {c : Calls} {K W : UInt64 → Prop}
@@ -409,8 +409,8 @@ theorem escrow_runs {token source dest pool args : UInt64} {s : SvmState} {c : C
 
 /-! ### Closing a lot -/
 
-/-- All bytes of the account at `lot` but its key and its lamports are zero: it belongs to the system program, and its length,
-    its mark and the rest of a lot's 104 bytes are gone. -/
+/-- The owner field, the current length and the 104 data bytes of the account at `lot` are zero: it belongs to the system
+    program and holds no lot. Of its flags, original length, key and lamports nothing is said. -/
 def Closed (t : SvmState) (lot : UInt64) : Prop :=
   ∀ y : UInt64, lot.toNat + 40 ≤ y.toNat ∧ y.toNat < lot.toNat + 72 ∨ lot.toNat + 80 ≤ y.toNat ∧ y.toNat < lot.toNat + 192 → t.mem y = 0
 
