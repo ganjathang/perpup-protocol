@@ -1,0 +1,481 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+//! One dex of the pinned Core with one market, a pool whose matcher is the program under test, and traders.
+//! Money and contracts are in millionths; a mark of 1.000000 makes a basis point 100 price ticks.
+
+use generation_4_harness::runtime;
+use litesvm::LiteSVM;
+use solana_account::Account;
+use solana_address::Address;
+use solana_clock::Clock;
+use solana_instruction::{AccountMeta, Instruction};
+use solana_keypair::Keypair;
+use solana_message::Message;
+use solana_program_runtime::solana_sbpf::program::BuiltinFunctionDefinition;
+use solana_signer::Signer;
+use solana_transaction::Transaction;
+
+use crate::lean;
+
+pub const ONE: u64 = 1_000_000;
+pub const MARK: u64 = ONE;
+pub const MAX_MOVE_BPS: u64 = 75;
+pub const STALENESS: u64 = 50;
+pub const CORE: Address = Address::new_from_array([0xC0; 32]);
+pub const MATCHER: Address = Address::new_from_array([0x3A; 32]);
+/// Another program that passes a request on to the matcher.
+pub const FORWARD: Address = Address::new_from_array([0xF0; 32]);
+const SYSTEM: Address = Address::from_str_const("11111111111111111111111111111111");
+const TOKEN: Address = Address::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+pub const INSTRUCTIONS: Address = Address::from_str_const("Sysvar1nstructions1111111111111111111111111");
+const MINT: Address = Address::new_from_array([0x30; 32]);
+
+// Accounts: the matcher, the request, the matcher's context, the maker's portfolio, the instructions sysvar.
+solana_program_runtime::declare_process_instruction!(Forward, 100, |invoke_context| {
+    let (program_id, accounts, data) = {
+        let tc = &invoke_context.transaction_context;
+        let ic = tc.get_current_instruction_context()?;
+        let program_id = *ic.get_key_of_instruction_account(0)?;
+        let data = ic.try_borrow_instruction_account(1)?.get_data().to_vec();
+        let mut accounts = vec![];
+        for i in 2..ic.get_number_of_instruction_accounts() {
+            accounts.push(AccountMeta {
+                pubkey: *ic.get_key_of_instruction_account(i)?,
+                is_signer: ic.is_instruction_account_signer(i)?,
+                is_writable: ic.is_instruction_account_writable(i)?,
+            });
+        }
+        (program_id, accounts, data)
+    };
+    invoke_context.native_invoke_signed(Instruction { program_id, accounts, data }, &[])
+});
+
+pub fn simulator(profile: &str) -> LiteSVM {
+    let mut svm = runtime(profile);
+    for (id, variable) in [(CORE, "PERPUP_CORE_ELF"), (MATCHER, "PERPUP_MATCHER_ELF")] {
+        let path = std::env::var(variable).unwrap_or_else(|_| panic!("{variable} names no program"));
+        svm.add_program(id, &std::fs::read(path).unwrap()).unwrap();
+    }
+    svm.add_builtin(FORWARD, Forward::register);
+    svm
+}
+
+pub fn put(svm: &mut LiteSVM, at: Address, owner: Address, data: Vec<u8>) {
+    let lamports = svm.minimum_balance_for_rent_exemption(data.len());
+    svm.set_account(at, Account { lamports, data, owner, executable: false, rent_epoch: 0 }).unwrap();
+}
+
+/// The settings of `Init` after the pool's portfolio and market number.
+#[derive(Clone, Copy)]
+pub struct Settings {
+    pub depth: u64,
+    pub half_spread: u64,
+    pub skew: u64,
+    pub slope: u64,
+    pub max_oi: u64,
+}
+
+/// The working values of the client, for a pool that starts with a capacity of 100 contracts.
+pub const WORKING: Settings = Settings { depth: u64::MAX, half_spread: 20, skew: 3, slope: 200, max_oi: 200 * ONE };
+
+pub fn init_data(portfolio: Address, market_id: u64, s: Settings) -> Vec<u8> {
+    let mut data = vec![0; 8];
+    data.extend_from_slice(portfolio.as_ref());
+    for number in [market_id, s.depth, s.half_spread, s.skew, s.slope, s.max_oi] {
+        data.extend_from_slice(&number.to_le_bytes());
+    }
+    data
+}
+
+#[derive(Clone, Copy)]
+pub struct Ask {
+    pub buys: bool,
+    pub units: u64,
+    pub only_reduces: bool,
+}
+
+pub fn buy(units: u64) -> Ask {
+    Ask { buys: true, units, only_reduces: false }
+}
+
+pub fn sell(units: u64) -> Ask {
+    Ask { buys: false, units, only_reduces: false }
+}
+
+impl Ask {
+    /// The same, with Core holding the taker to a fill that only reduces.
+    pub fn closing(self) -> Self {
+        Ask { only_reduces: true, ..self }
+    }
+}
+
+pub struct Owner {
+    pub key: Keypair,
+    pub portfolio: Address,
+    pub token: Address,
+}
+
+pub struct World {
+    pub svm: LiteSVM,
+    pub payer: Keypair,
+    admin: Keypair,
+    dex: Address,
+    vault: Address,
+    pub markets: Vec<Address>,
+    pub context: Address,
+    pub pool: Owner,
+    pub slot: u64,
+    /// The log of the last transaction.
+    pub logs: Vec<String>,
+}
+
+/// The price and quantity of a quote.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Quote {
+    pub price: u64,
+    pub qty: u64,
+}
+
+pub fn word(data: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(data[at..at + 8].try_into().unwrap())
+}
+
+impl World {
+    /// A market at a mark of 1 with a trading fee of 10 bps, and a pool of `money` with these settings.
+    pub fn new(money: u64, settings: Settings) -> Self {
+        let mut svm = simulator("baseline");
+        let payer = Keypair::new();
+        let admin = Keypair::new();
+        svm.airdrop(&payer.pubkey(), 1_000_000_000_000).unwrap();
+        let mut mint = vec![0; lean::size("mint")];
+        mint[0] = 1;
+        mint[4..36].copy_from_slice(admin.pubkey().as_ref());
+        mint[lean::offset("mint", "supply")..][..8].copy_from_slice(&u64::MAX.to_le_bytes());
+        mint[lean::offset("mint", "decimals")] = 6;
+        mint[lean::offset("mint", "initialized")] = 1;
+        put(&mut svm, MINT, TOKEN, mint);
+        let dex = Keypair::new();
+        let tag = (lean::constant("core", "TAG_DEX_VAULT") as u32).to_le_bytes();
+        let vault = Address::find_program_address(&[&tag, dex.pubkey().as_ref()], &CORE).0;
+        let pool = Owner { key: Keypair::new(), portfolio: Address::default(), token: Address::default() };
+        let mut w = World {
+            svm, payer, admin, dex: dex.pubkey(), vault, markets: vec![], context: Address::default(), pool, slot: 0,
+            logs: vec![],
+        };
+        w.wait(100);
+        let create = w.create(dex.pubkey(), lean::size("dex"), CORE);
+        let init = w.core(vec![0, 0], vec![
+            AccountMeta::new(w.dex, true), AccountMeta::new(w.payer.pubkey(), true),
+            AccountMeta::new_readonly(MINT, false), AccountMeta::new(vault, false),
+            AccountMeta::new_readonly(TOKEN, false), AccountMeta::new_readonly(SYSTEM, false),
+        ]);
+        w.send(&[create, init], &[&dex]).unwrap();
+        w.market();
+        w.pool = w.owner(money);
+        w.context = w.matcher_account(settings, w.pool.portfolio, w.number(0));
+        let set = w.core(vec![22], vec![
+            AccountMeta::new(w.pool.portfolio, false), AccountMeta::new_readonly(w.pool.key.pubkey(), true),
+            AccountMeta::new_readonly(w.context, false),
+        ]);
+        let key = w.pool.key.insecure_clone();
+        w.send(&[set], &[&key]).unwrap();
+        w
+    }
+
+    pub fn create(&self, new: Address, size: usize, owner: Address) -> Instruction {
+        let lamports = self.svm.minimum_balance_for_rent_exemption(size);
+        let data = [&0u32.to_le_bytes()[..], &lamports.to_le_bytes(), &(size as u64).to_le_bytes(), owner.as_ref()].concat();
+        Instruction::new_with_bytes(SYSTEM, &data,
+            vec![AccountMeta::new(self.payer.pubkey(), true), AccountMeta::new(new, true)])
+    }
+
+    /// A new account of the matcher, set up with `Init`.
+    pub fn matcher_account(&mut self, settings: Settings, portfolio: Address, market_id: u64) -> Address {
+        let context = Keypair::new();
+        let create = self.create(context.pubkey(), 224, MATCHER);
+        let init = Instruction { program_id: MATCHER, accounts: vec![AccountMeta::new(context.pubkey(), true)],
+            data: init_data(portfolio, market_id, settings) };
+        self.send(&[create, init], &[&context]).unwrap();
+        context.pubkey()
+    }
+
+    pub fn core(&self, data: Vec<u8>, accounts: Vec<AccountMeta>) -> Instruction {
+        Instruction { program_id: CORE, accounts, data }
+    }
+
+    /// One transaction. The error names the instruction that failed.
+    pub fn send(&mut self, instructions: &[Instruction], signers: &[&Keypair]) -> Result<u64, String> {
+        self.svm.expire_blockhash();
+        let mut all = vec![&self.payer];
+        all.extend_from_slice(signers);
+        let message = Message::new(instructions, Some(&self.payer.pubkey()));
+        let transaction = Transaction::new(&all, message, self.svm.latest_blockhash());
+        match self.svm.send_transaction(transaction) {
+            Ok(meta) => {
+                self.logs = meta.logs;
+                Ok(meta.compute_units_consumed)
+            }
+            Err(e) => {
+                self.logs = e.meta.logs;
+                Err(format!("{:?}", e.err))
+            }
+        }
+    }
+
+    pub fn wait(&mut self, slots: u64) {
+        self.slot += slots;
+        self.svm.set_sysvar(&Clock { slot: self.slot, unix_timestamp: 1_760_000_000, ..Clock::default() });
+    }
+
+    /// A further market at the first price.
+    pub fn market(&mut self) -> Address {
+        let market = Keypair::new();
+        let mut data = vec![2u8];
+        // initial and maintenance margin, liquidation and trade fee, largest step and position, age limit,
+        // smallest margin, funding, front limit
+        for number in [3_334, 1_667, 50, 10, MAX_MOVE_BPS, 10_000_000 * ONE, STALENESS, 1, 0, 5_000u64] {
+            data.extend_from_slice(&number.to_le_bytes());
+        }
+        let admin = self.admin.pubkey();
+        for key in [admin, admin, admin, admin] {
+            data.extend_from_slice(key.as_ref());
+        }
+        let create = self.create(market.pubkey(), lean::size("market"), CORE);
+        let init = self.core(data, vec![
+            AccountMeta::new(self.dex, false), AccountMeta::new(market.pubkey(), true),
+            AccountMeta::new_readonly(MINT, false), AccountMeta::new_readonly(admin, false),
+        ]);
+        self.send(&[create, init], &[&market]).unwrap();
+        self.markets.push(market.pubkey());
+        self.wait(1);
+        self.price(market.pubkey(), MARK);
+        market.pubkey()
+    }
+
+    pub fn price(&mut self, market: Address, price: u64) {
+        let data = [&[4u8][..], &price.to_le_bytes()].concat();
+        let admin = self.admin.insecure_clone();
+        let ix = self.core(data, vec![AccountMeta::new(market, false), AccountMeta::new_readonly(admin.pubkey(), true)]);
+        self.send(&[ix], &[&admin]).unwrap();
+    }
+
+    /// Steps the first market to `target`, one update every two slots.
+    pub fn move_to(&mut self, target: u64) {
+        loop {
+            let old = self.mark();
+            if old == target {
+                return;
+            }
+            self.wait(2);
+            let most = old * MAX_MOVE_BPS / 10_000;
+            self.price(self.markets[0], target.clamp(old - most, old + most));
+        }
+    }
+
+    pub fn of_market(&self, name: &str) -> u64 {
+        lean::number(&self.data(self.markets[0]), 0, "market", name)
+    }
+
+    pub fn mark(&self) -> u64 {
+        self.of_market("markPrice")
+    }
+
+    pub fn number(&self, market: usize) -> u64 {
+        lean::number(&self.data(self.markets[market]), 0, "market", "marketId")
+    }
+
+    pub fn data(&self, account: Address) -> Vec<u8> {
+        self.svm.get_account(&account).unwrap().data
+    }
+
+    pub fn owner(&mut self, money: u64) -> Owner {
+        let key = Keypair::new();
+        let portfolio = Keypair::new();
+        self.svm.airdrop(&key.pubkey(), 1_000_000_000).unwrap();
+        let token = Address::new_unique();
+        let mut data = vec![0; lean::size("tokenAccount")];
+        data[lean::offset("tokenAccount", "mint")..][..32].copy_from_slice(MINT.as_ref());
+        data[lean::offset("tokenAccount", "owner")..][..32].copy_from_slice(key.pubkey().as_ref());
+        data[lean::offset("tokenAccount", "amount")..][..8].copy_from_slice(&(1u64 << 50).to_le_bytes());
+        data[lean::offset("tokenAccount", "state")] = 1;
+        put(&mut self.svm, token, TOKEN, data);
+        let size = lean::constant("portfolio", "accountSize") as usize;
+        let create = self.create(portfolio.pubkey(), size, CORE);
+        let init = self.core(vec![5], vec![
+            AccountMeta::new_readonly(self.dex, false), AccountMeta::new(portfolio.pubkey(), true),
+            AccountMeta::new_readonly(key.pubkey(), true),
+        ]);
+        self.send(&[create, init], &[&portfolio, &key]).unwrap();
+        let owner = Owner { key, portfolio: portfolio.pubkey(), token };
+        if money > 0 {
+            self.deposit(&owner, money);
+        }
+        owner
+    }
+
+    fn token_accounts(&self, owner: &Owner) -> Vec<AccountMeta> {
+        vec![
+            AccountMeta::new_readonly(self.dex, false), AccountMeta::new(owner.portfolio, false),
+            AccountMeta::new_readonly(owner.key.pubkey(), true), AccountMeta::new(owner.token, false),
+            AccountMeta::new_readonly(MINT, false), AccountMeta::new(self.vault, false),
+            AccountMeta::new_readonly(TOKEN, false),
+        ]
+    }
+
+    pub fn deposit(&mut self, owner: &Owner, amount: u64) {
+        let ix = self.core([&[6u8][..], &amount.to_le_bytes()].concat(), self.token_accounts(owner));
+        let key = owner.key.insecure_clone();
+        self.send(&[ix], &[&key]).unwrap();
+    }
+
+    pub fn withdraw(&mut self, owner: &Owner, amount: u64) {
+        let mut accounts = self.token_accounts(owner);
+        accounts.extend(self.held(owner.portfolio).into_iter().map(|m| AccountMeta::new_readonly(m, false)));
+        let ix = self.core([&[7u8][..], &amount.to_le_bytes()].concat(), accounts);
+        let key = owner.key.insecure_clone();
+        self.send(&[ix], &[&key]).unwrap();
+    }
+
+    pub fn places(&self, portfolio: Address, market: Address) -> Option<Vec<u8>> {
+        let data = self.data(portfolio);
+        data[lean::size("portfolio")..].chunks(lean::size("leg")).find(|leg| {
+            lean::number(leg, 0, "leg", "active") != 0 && leg[lean::offset("leg", "market")..][..32] == *market.as_ref()
+        }).map(<[u8]>::to_vec)
+    }
+
+    pub fn held(&self, portfolio: Address) -> Vec<Address> {
+        self.markets.iter().copied().filter(|m| self.places(portfolio, *m).is_some()).collect()
+    }
+
+    /// The position in the first market, long above 0.
+    pub fn position(&self, portfolio: Address) -> i64 {
+        self.places(portfolio, self.markets[0]).map_or(0, |leg| {
+            let units = lean::number(&leg, 0, "leg", "rawBasis") as i64;
+            if lean::number(&leg, 0, "leg", "side") == lean::constant("core", "SIDE_LONG") { units } else { -units }
+        })
+    }
+
+    /// Booked capital plus locked margin: what the matcher reads as the pool's money.
+    pub fn money(&self, portfolio: Address) -> u64 {
+        let data = self.data(portfolio);
+        lean::number(&data, 0, "portfolio", "capital") + lean::number(&data, 0, "portfolio", "totalLockedMm")
+    }
+
+    /// Free and locked money plus gains that are not yet paid out.
+    pub fn worth(&self, portfolio: Address) -> u64 {
+        self.money(portfolio)
+            + self.places(portfolio, self.markets[0]).map_or(0, |leg| lean::number(&leg, 0, "leg", "posPnl"))
+    }
+
+    pub fn refresh_ix(&self, portfolio: Address) -> Instruction {
+        let mut accounts = vec![AccountMeta::new_readonly(self.dex, false), AccountMeta::new(portfolio, false)];
+        accounts.extend(self.held(portfolio).into_iter().map(|m| AccountMeta::new(m, false)));
+        self.core(vec![10], accounts)
+    }
+
+    pub fn refresh(&mut self, portfolio: Address) {
+        let ix = self.refresh_ix(portfolio);
+        self.send(&[ix], &[]).unwrap();
+    }
+
+    /// Op 11 between two traders, at the mark.
+    pub fn trade_ix(&self, buyer: &Owner, seller: &Owner, units: u64) -> Instruction {
+        let mut data = vec![11, 0, 0];
+        data.extend_from_slice(&units.to_le_bytes());
+        data.extend_from_slice(&0u64.to_le_bytes());
+        self.core(data, vec![
+            AccountMeta::new_readonly(self.dex, false), AccountMeta::new(buyer.portfolio, false),
+            AccountMeta::new(seller.portfolio, false), AccountMeta::new_readonly(buyer.key.pubkey(), true),
+            AccountMeta::new_readonly(seller.key.pubkey(), true), AccountMeta::new(self.markets[0], false),
+        ])
+    }
+
+    /// Op 11 between two traders in any one market. Markets that they hold besides are passed, asking for nothing.
+    pub fn trade_in(&self, market: Address, buyer: &Owner, seller: &Owner, units: u64) -> Instruction {
+        let theirs = [self.held(buyer.portfolio), self.held(seller.portfolio)].concat();
+        let mut accounts = vec![
+            AccountMeta::new_readonly(self.dex, false), AccountMeta::new(buyer.portfolio, false),
+            AccountMeta::new(seller.portfolio, false), AccountMeta::new_readonly(buyer.key.pubkey(), true),
+            AccountMeta::new_readonly(seller.key.pubkey(), true),
+        ];
+        let mut data = vec![11];
+        for m in self.markets.iter().filter(|m| **m == market || theirs.contains(m)) {
+            data.extend([0, 0]);
+            data.extend_from_slice(&(if *m == market { units } else { 0 }).to_le_bytes());
+            data.extend_from_slice(&0u64.to_le_bytes());
+            accounts.push(AccountMeta::new(*m, false));
+        }
+        self.core(data, accounts)
+    }
+
+    /// Money of `from` for a market's insurance (`op` 8) or buffer (`op` 24).
+    pub fn donate(&mut self, op: u8, from: &Owner, amount: u64) {
+        let mut accounts = self.token_accounts(from);
+        accounts[1] = AccountMeta::new(self.markets[0], false);
+        let ix = self.core([&[op][..], &amount.to_le_bytes()].concat(), accounts);
+        let key = from.key.insecure_clone();
+        self.send(&[ix], &[&key]).unwrap();
+    }
+
+    /// A request sent to the matcher without Core.
+    pub fn direct(&mut self, context: Address, portfolio: Address, data: Vec<u8>) -> Result<u64, String> {
+        let accounts = vec![
+            AccountMeta::new(context, false), AccountMeta::new_readonly(portfolio, false),
+            AccountMeta::new_readonly(INSTRUCTIONS, false),
+        ];
+        self.send(&[Instruction { program_id: MATCHER, accounts, data }], &[])
+    }
+
+    /// Op 23 in the first market against the maker whose matcher account is `context`. The limit takes any price.
+    pub fn fill_with(&self, taker: &Owner, maker: Address, context: Address, ask: Ask) -> Instruction {
+        let market = self.markets[0];
+        let mut accounts = vec![
+            AccountMeta::new_readonly(self.dex, false), AccountMeta::new(taker.portfolio, false),
+            AccountMeta::new_readonly(taker.key.pubkey(), true), AccountMeta::new(maker, false),
+            AccountMeta::new_readonly(MATCHER, false), AccountMeta::new(context, false),
+            AccountMeta::new_readonly(INSTRUCTIONS, false),
+        ];
+        let theirs = [self.held(taker.portfolio), self.held(maker)].concat();
+        let mut data = vec![23];
+        // every market that one of the two holds is passed, in the order of its number
+        for m in self.markets.iter().filter(|m| **m == market || theirs.contains(m)) {
+            let asked = *m == market;
+            let limit: u64 = if ask.buys { 1_000_000_000_000 } else { 1 };
+            data.extend([(asked && ask.only_reduces) as u8, ask.buys as u8]);
+            data.extend_from_slice(&(if asked { ask.units } else { 0 }).to_le_bytes());
+            data.extend_from_slice(&limit.to_le_bytes());
+            accounts.push(AccountMeta::new(*m, false));
+        }
+        self.core(data, accounts)
+    }
+
+    pub fn fill_ix(&self, taker: &Owner, ask: Ask) -> Instruction {
+        self.fill_with(taker, self.pool.portfolio, self.context, ask)
+    }
+
+    /// The answer that stands in the pool's matcher account.
+    pub fn answer(&self) -> Quote {
+        let data = self.data(self.context);
+        Quote { price: word(&data, 16), qty: word(&data, 24) }
+    }
+
+    /// One trade with the pool. All portfolios that hold a position are settled first.
+    pub fn fill(&mut self, taker: &Owner, ask: Ask) -> Result<Quote, String> {
+        let mut instructions = vec![];
+        for portfolio in [taker.portfolio, self.pool.portfolio] {
+            if !self.held(portfolio).is_empty() {
+                instructions.push(self.refresh_ix(portfolio));
+            }
+        }
+        instructions.push(self.fill_ix(taker, ask));
+        let key = taker.key.insecure_clone();
+        self.send(&instructions, &[&key])?;
+        Ok(self.answer())
+    }
+
+    /// Units of compute that the matcher used in the last transaction.
+    pub fn matcher_units(&self) -> Vec<u64> {
+        let name = format!("Program {MATCHER} consumed ");
+        self.logs.iter().filter_map(|l| l.strip_prefix(&name)?.split(' ').next()?.parse().ok()).collect()
+    }
+}

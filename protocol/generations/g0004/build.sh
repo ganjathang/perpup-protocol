@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
 # Usage: build.sh [--dry-run] <work directory outside the repository>
-# Builds the pinned Core and OracleAdapter with certification, checks the Lean interface and its proofs against them
+# Builds the pinned Core and OracleAdapter and our matcher with certification, checks the Lean interface and all proofs
 # and compares the tables it writes with the ones the client and the harness use.
 set -euo pipefail
 
@@ -49,6 +49,7 @@ out="$protocol/.build/generations/g0004/components"
 stage="$work/draft-stage.XXXXXX"
 interface="$here/sources/interface"
 fixtures="$here/client/fixtures"
+matcher="$here/sources/matcher"
 rebuild="$repo/tools/verify/rebuild.mjs"
 
 run() {
@@ -116,15 +117,16 @@ run lake_upstream env true
 run verify_checkout "$svm" "$svm_pin" lean-svm
 run verify_lake_packages "$upstream"
 
-# The modules of upstream that sources/interface imports.
-imports="$(sed -n 's/^import \(Percolator\..*\)/\1/p' "$interface"/PerpUpG0004/*.lean | sort -u | tr '\n' ' ')"
+# The modules of upstream and lean-svm that our Lean files import.
+imports="$(sed -nE 's/^import ((Percolator|LeanSVM)\..*)/\1/p' "$interface"/PerpUpG0004/*.lean "$matcher"/PerpUpG0004/Matcher/*.lean \
+  "$matcher"/proofs/*.lean | sort -u | tr '\n' ' ')"
 # shellcheck disable=SC2086
 run lake_upstream build lean-svm:lean-svm LeanSVM $imports
 if (( ! dry )); then
   stage="$(mktemp -d "$stage")"
   trap 'rm -rf -- "$stage"' EXIT
 fi
-run mkdir -p "$stage/components" "$stage/interface/PerpUpG0004"
+run mkdir -p "$stage/components" "$stage/interface/PerpUpG0004" "$stage/matcher/PerpUpG0004/Matcher"
 lean_path="$upstream/.lake/build/lib/lean:$svm/.lake/build/lib/lean"
 compile() (
   cd "$upstream"
@@ -134,6 +136,22 @@ compile() (
 )
 run compile Percolator.Core.Program Percolator.Core.program percolator.so
 run compile Percolator.Oracle.Impl.Adapter Percolator.Oracle.Adapter.entrypoint oracle_adapter.so
+
+# The matcher, each module after those it imports.
+matcher_path="$stage/matcher:$lean_path"
+for module in Policy Layout Program; do
+  run env LEAN_PATH="$matcher_path" lean -DwarningAsError=true -R "$matcher" \
+    -o "$stage/matcher/PerpUpG0004/Matcher/$module.olean" "$matcher/PerpUpG0004/Matcher/$module.lean"
+done
+compile_matcher() (
+  lean_path="$matcher_path"
+  compile PerpUpG0004.Matcher.Program PerpUpG0004.Matcher.entry matcher.so
+)
+run compile_matcher
+for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps; do
+  run env LEAN_PATH="$matcher_path" lean -DwarningAsError=true -R "$matcher/proofs" \
+    -o "$stage/matcher/$module.olean" "$matcher/proofs/$module.lean"
+done
 
 # Each module after those it imports.
 for module in Core OracleAdapter Token Bytes CoreProofs OracleAdapterProofs EmitTables; do

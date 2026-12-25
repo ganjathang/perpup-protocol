@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+// The cases that the harness runs through the compiled matcher and that `matcher.mjs` must answer the same way.
+// `node quote-cases.mjs` prints them as JSON.
+import {pathToFileURL} from 'node:url';
+import {MAX_OI, MAX_PRICE, POS_SCALE, capacity, money, quote, workingSettings} from './matcher.mjs';
+
+const U64_MAX = (1n << 64n) - 1n;
+
+/** splitmix64, so that the cases are the same everywhere. */
+function generator(seed) {
+  let state = seed;
+  const next = () => {
+    state = (state + 0x9e3779b97f4a7c15n) & U64_MAX;
+    let z = state;
+    z = ((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n) & U64_MAX;
+    z = ((z ^ (z >> 27n)) * 0x94d049bb133111ebn) & U64_MAX;
+    return z ^ (z >> 31n);
+  };
+  const below = n => next() % n;
+  return {
+    below,
+    pick: list => list[Number(below(BigInt(list.length)))],
+    chance: percent => below(100n) < BigInt(percent),
+    /** Up to `most`, spread over all sizes. */
+    scaled: most => { const bits = below(BigInt(most.toString(2).length) + 1n); return min(below((1n << bits) + 1n), most); },
+  };
+}
+const min = (a, b) => (a < b ? a : b);
+
+function randomCase(r) {
+  const mark = r.chance(10) ? r.pick([1n, 2n, 9_999n, MAX_PRICE, MAX_PRICE - 1n]) : r.scaled(MAX_PRICE) + 1n;
+  const funds = r.chance(10) ? r.pick([0n, 1n, U64_MAX]) : r.scaled(1n << 62n);
+  const capital = r.chance(50) ? funds : funds / 3n;
+  const totalLockedMm = funds === U64_MAX ? r.pick([0n, U64_MAX]) : funds - capital;
+  const depth = r.chance(60) ? U64_MAX : r.scaled(1n << 62n);
+  const booked = money({capital, totalLockedMm});
+  const cap = capacity(booked, depth, mark);
+  const halfSpread = r.chance(70) ? r.pick([20n, 38n, 0n, 1n]) : r.below(10_001n);
+  const slope = r.chance(70) ? 200n : r.below(10_000n) + 1n;
+  const skew = min(r.chance(70) ? r.pick([3n, 75n, 0n]) : r.below(10_001n), slope);
+  const maxOi = r.chance(60) ? min(2n * cap, MAX_OI) : r.pick([MAX_OI, r.scaled(MAX_OI), 0n]);
+  // Positions and sizes around the capacity and the largest position, where the pieces of the price meet.
+  const around = () => {
+    const at = r.pick([0n, cap, maxOi, cap / 2n, cap * 9n, r.scaled(MAX_OI)]);
+    const near = at + r.below(5n) - 2n;
+    return r.chance(50) ? (near > 0n ? near : 0n) : r.scaled(at + 1n);
+  };
+  const makerSide = r.pick([0n, 1n, 2n]);
+  const makerContracts = makerSide === 0n ? 0n : r.chance(2) ? U64_MAX : min(around(), MAX_OI);
+  const qty = r.chance(5) ? r.pick([U64_MAX, 1n, 0n]) : around() + (r.chance(50) ? 1n : 0n);
+  const bandBps = r.chance(70) ? 1_667n : r.pick([0n, 1n, 21n, 23n, 200n, 10_000n, 10_001n, r.below(10_001n)]);
+  return {
+    capital, totalLockedMm, depth, halfSpread, skew, slope, maxOi,
+    takerBuys: r.below(2n), oldPrice: r.chance(12) ? 1n : 0n, makerSide, qty, mark, bandBps, makerContracts,
+    closes: r.chance(55),
+  };
+}
+
+/** Settings at the limits, mark and money at theirs. */
+function edgeCases() {
+  const cases = [];
+  const add = over => cases.push({
+    capital: 1_500n * POS_SCALE, totalLockedMm: 0n, depth: U64_MAX, halfSpread: 20n, skew: 3n, slope: 200n,
+    maxOi: 200n * POS_SCALE, takerBuys: 1n, oldPrice: 0n, makerSide: 2n, qty: 1n, mark: POS_SCALE, bandBps: 1_667n,
+    makerContracts: 0n, closes: false, ...over,
+  });
+  const working = workingSettings({money: 1_500n * POS_SCALE, depth: U64_MAX, mark: POS_SCALE});
+  for (const takerBuys of [0n, 1n]) {
+    const makerSide = takerBuys === 1n ? 2n : 1n; // the fill adds to the pool
+    for (const mark of [1n, 10_000n, POS_SCALE, MAX_PRICE]) {
+      for (const [capital, maxOi] of [[0n, MAX_OI], [1n, MAX_OI], [U64_MAX, MAX_OI], [U64_MAX, 0n]]) {
+        for (const closes of [false, true]) {
+          add({takerBuys, makerSide, mark, capital, maxOi, closes, qty: U64_MAX});
+          add({takerBuys, makerSide, mark, capital, maxOi, closes, qty: U64_MAX, halfSpread: 10_000n, skew: 10_000n, slope: 10_000n, bandBps: 10_000n});
+          add({takerBuys, makerSide, mark, capital, maxOi, closes, qty: 1n, makerContracts: maxOi > 0n ? maxOi - 1n : 0n});
+        }
+      }
+    }
+    // the capacity 0 by the depth risk, closes only
+    add({takerBuys, makerSide, depth: 0n, closes: true, qty: 40n * POS_SCALE, maxOi: working.maxOi});
+    // across the capacity, the end of the line and the largest position
+    for (const makerContracts of [0n, 90n, 100n, 101n, 199n].map(n => n * POS_SCALE)) {
+      for (const closes of [false, true]) add({takerBuys, makerSide, makerContracts, closes, qty: 110n * POS_SCALE});
+    }
+    add({takerBuys, makerSide, closes: true, qty: MAX_OI, maxOi: MAX_OI, capital: 15n});
+  }
+  return cases;
+}
+
+export function cases(count = 2_000, seed = 1n) {
+  const r = generator(seed);
+  const all = [...edgeCases(), ...Array.from({length: count}, () => randomCase(r))];
+  return all.map(c => {
+    const pool = {money: money(c), depth: c.depth, halfSpread: c.halfSpread, skew: c.skew, slope: c.slope, maxOi: c.maxOi};
+    return {...c, closes: c.closes, expect: quote(pool, c, c.closes)};
+  });
+}
+
+export const text = list => `[\n${list.map(c => JSON.stringify(c, (_, v) => (typeof v === 'bigint' ? String(v) : v))).join(',\n')}\n]\n`;
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) process.stdout.write(text(cases()));

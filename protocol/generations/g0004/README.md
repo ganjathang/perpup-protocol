@@ -2,9 +2,9 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Generation 4
 
-**In development. Nothing of it is deployed, and no program of its own exists yet.** This tree holds the base on a newer upstream: every
-account layout, constant and instruction of the new Core and OracleAdapter that this project reads or sends, checked against the
-programs built from that pin.
+**In development. Nothing of it is deployed.** This tree holds the base on a newer upstream, every account layout,
+constant and instruction of the new Core and OracleAdapter that this project reads or sends, checked against the programs
+built from that pin, and the first program of its own, the [pool's matcher](sources/matcher/README.md).
 
 The pin is the `next` line of [`upstream-pins.json`](../../upstream-pins.json): Percolator Lean `457977bf` with lean-svm `1285f53c`.
 Generation 3 keeps its own tree and pin and does not change.
@@ -12,8 +12,9 @@ Generation 3 keeps its own tree and pin and does not change.
 | Path | Content |
 | --- | --- |
 | `sources/interface/` | Lean: one file per upstream program (`Core`, `OracleAdapter`, `Token`), proofs that upstream's decoders read our instruction data, and `Emit.lean` |
-| `client/` | Account decoders and instruction builders; `fixtures/lean.json` is written by Lean, `fixtures/accounts.json` by the harness |
-| `harness/` | Runs the built Core and OracleAdapter in a local simulator (LiteSVM) |
+| `sources/matcher/` | Lean: the pool's matcher, its rule and its proofs |
+| `client/` | Account decoders, instruction builders and the matcher's quote; `fixtures/lean.json` is written by Lean, `fixtures/accounts.json` by the harness |
+| `harness/` | Runs the built programs in a local simulator (LiteSVM) |
 
 ## Build and test
 
@@ -22,10 +23,10 @@ Needs git, Node 20 or later, the Rust toolchain named in `../rust-toolchain.toml
 ```bash
 protocol/generations/g0004/build.sh ../g0004-build      # from the repository root; a directory outside the repository
 protocol/generations/g0004/harness/run.sh
-node --test protocol/generations/g0004/client/agreement.test.mjs
+node --test protocol/generations/g0004/client/*.test.mjs
 ```
 
-`build.sh` fetches upstream at the pin, compiles Core and OracleAdapter with certification, checks the Lean files with their proofs and
+`build.sh` fetches upstream at the pin, compiles Core, OracleAdapter and the matcher with certification, checks the Lean files with their proofs and
 fails when `client/fixtures/lean.json` is not what Lean writes now. The programs go to `protocol/.build/generations/g0004/components/`.
 
 ## How agreement is checked
@@ -49,7 +50,7 @@ the public keys of the harness's fixed test seeds, which Lean writes into instru
 - ReserveMarket, the first step of the two-step graduation.
 - Graduate, the second step.
 - Share accounting of the pool.
-- The matcher, including Op 23 of Core.
+- Binding the matcher to the pool at graduation.
 - Changes to the Register.
 - The Curve, Verifier, Wrapper and price programs of this generation.
 - The keeper and the other off-chain tools of the client.
