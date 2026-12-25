@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
-# Runs the harness against the programs that ../build.sh wrote, and the released Register, Curve and FEED that
+# Runs the harness against the programs that ../build.sh wrote, and the released FEED, Register and Curve that
 # ../../g0003/build.sh wrote. The matcher's cases and the client's instructions need Node. PERPUP_RECORD=1 rewrites
 # the client fixture.
 set -euo pipefail
@@ -20,6 +20,8 @@ for program in WRAPPER:wrapper/perpup_wrapper VERIFIER:verifier/perpup_verifier 
   export "$name=${!name:-$released/${program#*:}.so}"
 done
 export HARNESS_PROFILE="${HARNESS_PROFILE:-baseline}"
+export HARNESS_G4_REGISTER_ELF="${HARNESS_G4_REGISTER_ELF:-$components/register.so}"
+export HARNESS_G4_CURVE_ELF="${HARNESS_G4_CURVE_ELF:-$components/curve.so}"
 export HARNESS_WRAPPER_ELF="${HARNESS_WRAPPER_ELF:-$components/wrapper.so}"
 export HARNESS_VERIFIER_ELF="${HARNESS_VERIFIER_ELF:-$components/verifier.so}"
 export HARNESS_MATCHER_ELF="${HARNESS_MATCHER_ELF:-$PERPUP_MATCHER_ELF}"

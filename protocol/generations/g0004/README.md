@@ -5,7 +5,8 @@
 **In development. Nothing of it is deployed.** This tree holds the base on a newer upstream, every account layout,
 constant and instruction of the new Core and OracleAdapter that this project reads or sends, checked against the programs
 built from that pin, the [pool's matcher](sources/matcher/README.md), graduation in two steps with its Wrapper and
-Verifier, and the [pool's shares](#the-pools-shares): deposits, redemptions, fees and the way out. It is under review
+Verifier, the [pool's shares](#the-pools-shares): deposits, redemptions, fees and the way out, and its own Register and
+Curve with [a new curve for an emptied pool](#a-new-curve-after-an-emptied-pool). It is under review
 and **must not be released** yet; see [Not here yet](#not-here-yet).
 
 The pin is the `next` line of [`upstream-pins.json`](../../upstream-pins.json): Percolator Lean `457977bf` with lean-svm `1285f53c`.
@@ -16,8 +17,9 @@ Generation 3 keeps its own tree and pin and does not change.
 | `sources/interface/` | Lean: one file per upstream program (`Core`, `OracleAdapter`, `Token`), proofs that upstream's decoders read our instruction data, and `Emit.lean` |
 | `sources/matcher/` | Lean: the pool's matcher, its rule and its proofs |
 | `sources/policy/` | The terms of a new market, the evidence bounds and the graduation's quantities, with their commitment |
-| `sources/wrapper/`, `sources/verifier/` | Lean: the two steps of a graduation, and the check the Curve asks of it |
-| `sources/proofs/` | Proofs about the graduation, the layouts and the pool accounting |
+| `sources/wrapper/`, `sources/verifier/` | Lean: the two steps of a graduation, and the checks that the Curve and the Register ask for |
+| `sources/register/`, `sources/curve/` | Lean: the released Register and Curve with this line's identities, the Register's mark of an emptied market, and their proofs |
+| `sources/proofs/` | Proofs about the graduation, the layouts, the pool accounting and the emptied pool |
 | `client/` | Account decoders, instruction builders and the matcher's quote; `fixtures/lean.json` is written by Lean, `fixtures/accounts.json` by the harness |
 | `harness/` | Runs the built programs in a local simulator (LiteSVM) |
 
@@ -32,7 +34,7 @@ protocol/generations/g0004/harness/run.sh
 node --test protocol/generations/g0004/client/*.test.mjs
 ```
 
-`build.sh` fetches upstream at the pin, compiles Core, OracleAdapter, the matcher, the Wrapper and the Verifier with certification, checks the Lean files with their proofs, builds the faulty Wrappers that the harness expects to be refused, and
+`build.sh` fetches upstream at the pin, compiles Core, OracleAdapter, the matcher, the Register, the Curve, the Wrapper and the Verifier with certification, checks the Lean files with their proofs, builds the faulty Wrappers that the harness expects to be refused, and
 fails when `client/fixtures/lean.json` is not what Lean writes now. The programs go to `protocol/.build/generations/g0004/components/`.
 
 ## Graduation in two steps
@@ -65,13 +67,13 @@ none of them; the Verifier derives all three again and compares them with the ma
 Reservations are numbered from zero. The client takes the first that fits and is younger than 4,500 slots, or else the first
 free number (`client/graduation.mjs`). Anyone can wind down a market that has no price after 9,000 slots.
 
-Register, Curve, FEED and the quote mint are the released line's, unchanged: the programs read nothing that differs, and
-take what does from the release record. The released Register asks a release's Wrapper for its identity, so the Wrapper
-also has opcode 1.
+FEED and the quote mint are the released line's, unchanged: FEED reads nothing of the Register or of a release. The
+Register asks a release's Wrapper for its identity, so the Wrapper also has opcode 1.
 
-This line has its own Wrapper, Verifier, Core, Adapter, matcher, DEX, vault and policy identities, all test drafts
-(`sources/generate.mjs`); there is no release build. `harness/tests/coexistence.rs` runs both lines on one Register: a
-released pool takes a deposit while a market of this line starts, and no program takes the other line's pool record.
+This line has its own Register, Curve, Wrapper, Verifier, Core, Adapter, matcher, DEX, vault and policy identities, all
+test drafts (`sources/generate.mjs`); there is no release build. `harness/tests/coexistence.rs` runs both lines on one
+FEED: a released pool takes a deposit while a market of this line starts, a coin with a released market opens a curve
+here, and no program takes the other line's records.
 
 ### Proved
 
@@ -141,6 +143,37 @@ the instructions (no dilution by a deposit, the last holder, the holders' cover,
 runs) are not yet proved for these sources, and neither is that Core's refresh books every loss or accepts every payment
 the pool values allow.
 
+## A new curve after an emptied pool
+
+The Register gives a coin its next curve when its last market is resolved, superseded by a later release, or emptied.
+`MarkEmptied`, opcode 13 of the Register, is sent by anyone. It binds release, market, pool and share mint to the market
+record, asks the release's Verifier (`AssertEmptiedV1`, opcode 4, read-only) and sets a flag in the record that nothing
+clears. It clears the slot's recommendation only if that names this market, and an emptied market can not be recommended
+again. It fits into one transaction with `Curve.Open`.
+
+The Verifier accepts a pool only with no share at all: the share mint's supply, the locked shares, the shares of pending
+redemptions and the owed shares are all zero. One share in any of them holds the coin; once all are gone, nobody can make
+another, because a deposit into such a pool is returned whole. Waiting deposits and owed quote do not count: the
+Wrapper still returns and pays them. The old market is not read and not written, so its traders close and withdraw as
+before. `client/reopen.mjs` says whether a coin can get a new curve and which instruction anyone can send next.
+
+The released Register's and Curve's theorems are checked for these sources, TH-8 now with the third way to a finished
+market. New:
+
+| Theorem | Statement |
+| --- | --- |
+| `assert_emptied_reads` | A successful `AssertEmptiedV1` writes nothing and has found the pool owned by the release's Wrapper, of this release, market and share mint, the mint of Token with supply zero, and no share locked, waiting or owed |
+| `mark_after_assertion` | A successful `markEmptied` ran the assertion with success and set the flag after it |
+| `emptied_only_by_marking`, `emptied_is_permanent`, `emptied_keeps_market`, `emptied_is_never_recommended` | Of the Register's transition model: the flag is set only by `MarkEmptied`, never cleared, changes nothing else of the market, and ends recommendation |
+| `nothing_deposited`, `empty_deposit_returns` | A pool without a share mints none for a deposit: its execution is the return |
+
+**Not proved.** That no other path of the Wrapper creates a share in such a pool: the only minting call is in the
+execution of a deposit, and the others move or burn shares that exist. That the accounts `markEmptied` hands to the
+assertion are the ones its checks bound. The model's instruction `MarkEmptied` does not contain the assertion, and no
+refinement connects it to the handler.
+
+`MarkEmptied` and `Curve.Open` in one transaction, and the sizes, are measured by `harness/tests/reopen.rs`.
+
 ## What is checked, and how
 
 - Lean takes every offset, size, constant and operation number from upstream's declarations. A field that upstream removes or renames
@@ -171,7 +204,7 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 
 - The release's assertion about a portfolio and the capacity refresh have no counterpart: the matcher reads the market itself.
 - The proofs listed above as not yet proved.
-- Changes to the Register and the Curve, among them reopening after an emptied pool.
+- Further changes to the Register and the Curve.
 - A release build.
 - The keeper and the other off-chain tools of the client.
 - A CI workflow for this generation.

@@ -3,12 +3,17 @@
 
 // What this line's side of the test does.
 
-/// This line's programs and DEX join the platform, and its release becomes the Register's head.
+/// This line's Register, Curve, programs and DEX join the platform, and its release is its Register's head.
 /// The platform with this line's release on it.
 pub struct Platform(World);
 
 pub fn joined(sim: Sim) -> Platform {
     let mut world = World { sim };
+    for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE")] {
+        world.sim.add_program(id, &program_bytes(role));
+    }
+    let initialize = ix_initialize(&world, TARGET, FEE_BPS);
+    world.must(&[initialize], &[&bootstrap()]);
     world.deploy(&[]);
     world.open_dex();
     world.release(wrapper());
@@ -58,3 +63,24 @@ pub fn asserts(platform: &Platform, record: Address) -> (bool, String, String) {
 }
 
 pub fn sim(platform: &Platform) -> Sim { platform.0.sim.clone() }
+
+pub fn opens_mint_a(platform: &mut Platform) { platform.0.run(|w| step_open_at(w, &site_a())); }
+
+pub fn refuses(platform: &Platform, slot: Address, curve: Address) -> [(bool, String, String); 2] {
+    refusals(&platform.0, slot, curve)
+}
+
+/// The mint slot and the curve of mint A in this line's Register and Curve.
+pub fn records() -> (Address, Address) { (slot_key(site_a().mint), site_a().key) }
+
+fn refusals(world: &World, slot: Address, curve: Address) -> [(bool, String, String); 2] {
+    // ClearRecommendation with another slot, and a purchase on another curve.
+    let clear = Instruction { program_id: register(), accounts: vec![rs(operator().pubkey()), r(config_key()), w(slot)], data: vec![12] };
+    let mut buy = ix_buy(world, &site_a(), "alice", 1_000_000);
+    let at_curve = buy.accounts.iter().position(|a| a.pubkey == site_a().key).unwrap();
+    buy.accounts[at_curve].pubkey = curve;
+    [(clear, operator()), (buy, wallet("alice"))].map(|(ix, signer)| {
+        let out = send(&mut world.clone(), &[&signer], &[ix]);
+        (out.accepted, out.program, out.error)
+    })
+}

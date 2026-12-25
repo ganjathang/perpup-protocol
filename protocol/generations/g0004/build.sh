@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
 # Usage: build.sh [--dry-run] <work directory outside the repository>
-# Builds the pinned Core and OracleAdapter and our matcher, Wrapper and Verifier with certification, checks the Lean interface and all proofs
+# Builds the pinned Core and OracleAdapter and our matcher, Register, Curve, Wrapper and Verifier with certification, checks the Lean interface and all proofs
 # and compares the tables it writes with the ones the client and the harness use. Core and OracleAdapter must have the
 # hashes of harness/pinned.json.
 # Writes outside this folder: the upstream checkout, a Lean toolchain if none is on PATH and the build files in the
@@ -126,7 +126,8 @@ run verify_lake_packages "$upstream"
 
 # The modules of upstream and lean-svm that our Lean files import.
 imports="$(sed -nE 's/^import ((Percolator|LeanSVM)\..*)/\1/p' "$interface"/PerpUpG0004/*.lean "$matcher"/PerpUpG0004/Matcher/*.lean \
-  "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier}/PerpUpG0004/*/*.lean "$proofs"/*.lean "$steps" "$interface"/*.lean | sort -u | tr '\n' ' ')"
+  "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier,register,curve}/PerpUpG0004/*/*.lean "$here"/sources/{register,curve}/proofs/*.lean \
+  "$proofs"/*.lean "$steps" "$here"/../g0003/sources/tools/proofs/*.lean "$interface"/*.lean | sort -u | tr '\n' ' ')"
 # shellcheck disable=SC2086
 run lake_upstream build lean-svm:lean-svm LeanSVM $imports
 if (( ! dry )); then
@@ -160,20 +161,23 @@ for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps;
     -o "$stage/matcher/$module.olean" "$matcher/proofs/$module.lean"
 done
 
-# The Wrapper and the Verifier with the draft identities and one copy of both policies, and the proofs about them.
+# The Register, the Curve, the Wrapper and the Verifier with the draft identities and one copy of both policies, and the proofs about them.
 programs="$stage/programs"
 programs_path="$programs:$lean_path"
-run mkdir -p "$programs/PerpUpG0004/Matcher" "$programs/PerpUpG0004/Wrapper" "$programs/PerpUpG0004/Verifier"
-run node "$here/sources/generate.mjs" "$programs" "$programs"
+run mkdir -p "$programs/PerpUpG0004/"{Matcher,Register,Curve,Wrapper,Verifier}
+run node "$here/sources/generate.mjs" "$programs" "$programs" "$programs" "$programs"
 run cp "$matcher/PerpUpG0004/Matcher/Policy.lean" "$programs/PerpUpG0004/Matcher/"
 run cp "$here/sources/wrapper/PerpUpG0004/Wrapper/"*.lean "$programs/PerpUpG0004/Wrapper/"
 run cp "$here/sources/verifier/PerpUpG0004/Verifier/"*.lean "$programs/PerpUpG0004/Verifier/"
+run cp "$here/sources/register/PerpUpG0004/Register/"*.lean "$programs/PerpUpG0004/Register/"
+run cp "$here/sources/curve/PerpUpG0004/Curve/"*.lean "$programs/PerpUpG0004/Curve/"
 run cp "$steps" "$proofs/"*.lean "$programs/PerpUpG0004/"
 module_of() {
   run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
     -o "$programs/PerpUpG0004/$1.olean" "$programs/PerpUpG0004/$1.lean"
 }
-for module in Matcher/Policy Policy Wrapper/{Layout,Ids,Support,Reserve,Create,Calls,Graduate} \
+for module in Matcher/Policy Policy Register/{Layout,Ids,Support,Governance,Release,Market,Program} \
+  Curve/{Layout,Ids,Support,Token,Open,Trade,Reset,Sweep,Handover,Finalize,Program} Wrapper/{Layout,Ids,Support,Reserve,Create,Calls,Graduate} \
   Wrapper/{LpLayout,LpMath,LpRules,LpSupport,LpRecords,LpCalls,LpMarket,LpFees,LpRequest,LpExecute,LpSettle,LpCollect,LpDispatch,Program} \
   Verifier/{Layout,Ids,Support,Release,Evidence,Market,Components,Pool,Graduation,Operating,Program}; do
   module_of "$module"
@@ -182,6 +186,8 @@ compile_program() (
   lean_path="$programs_path"
   compile "PerpUpG0004.$1.Program" "PerpUpG0004.$1.entrypoint" "$2"
 )
+run compile_program Register register.so
+run compile_program Curve curve.so
 run compile_program Wrapper wrapper.so
 run compile_program Verifier verifier.so
 # Every theorem with its axioms: the released checker reads the file, so it runs on the staged copy.
@@ -190,7 +196,18 @@ prove() {
   run env LEAN_PATH="$programs_path" python3 -B "$check_proofs" "$programs/PerpUpG0004/$1.lean"
 }
 module_of Steps
-for module in GraduationSpec GraduationProofs VerifierProofs LayoutProof; do prove "$module"; done
+for module in GraduationSpec GraduationProofs VerifierProofs LayoutProof EmptiedProofs; do prove "$module"; done
+
+# The Register and the Curve: the released line's proofs, checking this line's sources. They import its reasoning about
+# payments and orders under its own names.
+run mkdir -p "$programs/PerpUpG0003"
+for module in Steps Payment Orders; do
+  run cp "$here/../g0003/sources/tools/proofs/$module.lean" "$programs/PerpUpG0003/"
+  run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
+    -o "$programs/PerpUpG0003/$module.olean" "$programs/PerpUpG0003/$module.lean"
+done
+run cp "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean "$programs/PerpUpG0004/"
+for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
 
 # The pool accounting. Its model compares with the released Feed's rule and with the decision table.
 lp_table() { node "$proofs/table.mjs" >"$programs/PerpUpG0004/Wrapper/LpTable.lean"; }

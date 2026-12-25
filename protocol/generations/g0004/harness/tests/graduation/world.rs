@@ -27,7 +27,10 @@ fn program_bytes(role: &str) -> Vec<u8> {
     match role {
         "CORE" => pinned_elf("PERPUP_CORE_ELF"),
         "ADAPTER" => pinned_elf("PERPUP_ADAPTER_ELF"),
-        "REGISTER" | "CURVE" | "FEED" => {
+        // This line's own; `HARNESS_{REGISTER,CURVE}_ELF` name the released ones.
+        "REGISTER" => elf("G4_REGISTER"),
+        "CURVE" => elf("G4_CURVE"),
+        "FEED" => {
             let bytes = elf(role);
             let recorded: serde_json::Value = serde_json::from_str(RELEASED).unwrap();
             let digest: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();

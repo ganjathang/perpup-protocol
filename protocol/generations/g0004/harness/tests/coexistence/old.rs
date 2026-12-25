@@ -62,6 +62,25 @@ pub fn asserts(sim: &Sim, record: Address) -> (bool, String, String) {
     (out.accepted, out.program, out.error)
 }
 
+/// The mint slot and the curve of mint A in this line's Register and Curve.
+pub fn records() -> (Address, Address) { (slot_key(site_a().mint), site_a().key) }
+
+fn refusals(world: &World, slot: Address, curve: Address) -> [(bool, String, String); 2] {
+    // ClearRecommendation with another slot, and a purchase on another curve.
+    let clear = Instruction { program_id: register(), accounts: vec![rs(operator().pubkey()), r(config_key()), w(slot)], data: vec![12] };
+    let mut buy = ix_buy(world, &site_a(), "alice", 1_000_000);
+    let at_curve = buy.accounts.iter().position(|a| a.pubkey == site_a().key).unwrap();
+    buy.accounts[at_curve].pubkey = curve;
+    [(clear, operator()), (buy, wallet("alice"))].map(|(ix, signer)| {
+        let out = send(&mut world.clone(), &[&signer], &[ix]);
+        (out.accepted, out.program, out.error)
+    })
+}
+
+pub fn refuses(sim: &Sim, slot: Address, curve: Address) -> [(bool, String, String); 2] {
+    refusals(&World { sim: sim.clone() }, slot, curve)
+}
+
 impl World {
     /// The release the pool graduated into, as its record names it.
     fn head_of(&self, p: &Pool) -> Address { key_at(&self.data(p.key), 432) }

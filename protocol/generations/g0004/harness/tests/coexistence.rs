@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
-//! Both lines on one Register, Curve and FEED: a market of the released line keeps working while a market of this
-//! line starts, and no program takes the other line's pool record.
+//! Both lines side by side on one FEED: a market of the released line keeps working on its Register and Curve
+//! while markets of this line start on their own, the same coin included, and no program takes the other line's
+//! records.
 //!
-//! HARNESS_G3_{WRAPPER,VERIFIER,CORE,ADAPTER,MATCHER}_ELF name the programs of the released line's candidate, the
-//! other variables are those of `graduation.rs`.
+//! HARNESS_G3_{WRAPPER,VERIFIER,CORE,ADAPTER,MATCHER}_ELF name the programs of the released line's candidate,
+//! HARNESS_{REGISTER,CURVE,FEED}_ELF its Register, Curve and FEED; the other variables are those of `graduation.rs`.
 
 #![allow(dead_code, unused_imports)]
 
@@ -56,7 +57,7 @@ mod new {
         include!("../fixtures/graduation_ids.rs");
     }
     mod ids {
-        pub use super::own::{COMPONENTS, POLICY, PRE_STATE, PRE_STATE_SEED, VAULT, VERIFIER, WRAPPER};
+        pub use super::own::{COMPONENTS, CURVE, POLICY, PRE_STATE, PRE_STATE_SEED, REGISTER, VAULT, VERIFIER, WRAPPER};
         pub use super::released::*;
     }
     const PROGRAM: &str = "Wrapper";
@@ -82,7 +83,19 @@ fn a_released_market_keeps_working_while_a_new_one_starts() {
     let (sim, old_pool) = old::graduated();
     let mut world = new::joined(sim);
     let new_pool = new::starts_a_market(&mut world);
+    // Mint A has its released market; its first curve on this line's Register opens all the same.
+    new::opens_mint_a(&mut world);
     let sim = old::deposit_works(new::sim(&world));
+
+    // Each Register and each Curve refuses the other line's records.
+    let ((old_slot, old_curve), (new_slot, new_curve)) = (old::records(), new::records());
+    assert_ne!((old_slot, old_curve), (new_slot, new_curve));
+    for (name, refusals) in [("released", old::refuses(&sim, new_slot, new_curve)), ("this", new::refuses(&world, old_slot, old_curve))] {
+        for (program, (accepted, from, error)) in ["Register", "Curve"].into_iter().zip(refusals) {
+            println!("{name} {program}: {error} for the other line's record");
+            assert!(!accepted && from == program, "{name} {program}: {error} from {from}");
+        }
+    }
 
     // Each program refuses the other line's pool record.
     let (accepted, program) = old::takes(&sim, new_pool);

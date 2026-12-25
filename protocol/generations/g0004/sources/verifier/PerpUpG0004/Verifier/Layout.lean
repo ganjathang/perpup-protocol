@@ -296,7 +296,18 @@ namespace Pool
   abbrev graduatedSlot  : UInt64 := 600
   abbrev lateAccounts   : UInt64 := 608 -- three words, zero until then
   abbrev baseCapacity   : UInt64 := 632
+  -- Words of the share accounting, which the Verifier reads only for an emptied pool.
+  abbrev lockedShares   : UInt64 := 504
+  abbrev pendingRedeem  : UInt64 := 568
+  abbrev owedShares     : UInt64 := 584
 end Pool
+
+/-! ### SPL mint -/
+abbrev mintSize : UInt64 := 82
+namespace Mnt
+  abbrev supply      : UInt64 := 36
+  abbrev initialized : UInt64 := 45
+end Mnt
 
 /-! ### SPL token account -/
 abbrev tokenSize : UInt64 := 165
@@ -373,6 +384,13 @@ abbrev errNotActive : UInt64 := 1343
 abbrev errNoCapital : UInt64 := 1345
 abbrev errNotResolved : UInt64 := 1364
 abbrev errMarketStale : UInt64 := 1395
+
+/-! ### A pool that has no shares left -/
+abbrev errShareMint : UInt64 := 1530
+abbrev errShareSupply : UInt64 := 1531
+abbrev errLockedShares : UInt64 := 1532
+abbrev errPendingShares : UInt64 := 1533
+abbrev errOwedShares : UInt64 := 1534
 /-- A market is recommended on an update at most this many slots old. -/
 abbrev MARKET_MAX_AGE_SLOTS : UInt64 := 286
 /-- First bytes of an account that Core closed. -/

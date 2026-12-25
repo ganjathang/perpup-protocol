@@ -44,6 +44,12 @@ namespace PerpUpG0004.Verifier
   collect (← loadU64 input 8) arr 3
   assertResolved arr (← loadU64 input 32)
 
+@[noinline] def runEmptied (input : UInt64) : SolanaM Unit := do
+  shape input 4 1
+  let arr ← stackAlloc 32
+  collect (← loadU64 input 8) arr 4
+  assertEmptied arr (← loadU64 input 32)
+
 def entrypoint (raw : Ptr) : SolanaM Unit := do
   let (n, a0, ix, program) ← Input.parseIxOnly raw
   SolanaM.require (ix.len >= 1) errMalformed
@@ -58,6 +64,7 @@ def entrypoint (raw : Ptr) : SolanaM Unit := do
   else if op == 1 then runRelease input
   else if op == 2 then runOperating input
   else if op == 3 then runResolved input
+  else if op == 4 then runEmptied input
   else SolanaM.fail Err.invalidInstructionData
 
 end PerpUpG0004.Verifier

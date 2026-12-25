@@ -28,7 +28,7 @@ mod own {
 }
 /// The drafts' identities: this line's release on the released line's Register, Curve, FEED and quote mint.
 mod ids {
-    pub use super::own::{COMPONENTS, POLICY, PRE_STATE, PRE_STATE_SEED, VAULT, VERIFIER, WRAPPER};
+    pub use super::own::{COMPONENTS, CURVE, POLICY, PRE_STATE, PRE_STATE_SEED, REGISTER, VAULT, VERIFIER, WRAPPER};
     pub use super::released::*;
 }
 

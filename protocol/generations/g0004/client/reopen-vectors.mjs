@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+//
+// What the client reads and builds for the state of one coin, for the harness to compare with what the
+// programs do. Usage: node reopen-vectors.mjs <inputs as JSON>
+import {decodeAccount} from '../../g0003/client/accounts.mjs';
+import {decodeMarketRecord, markEmptied, newCurve, open, sharesOfPool} from './reopen.mjs';
+
+const input = JSON.parse(process.argv[2]);
+const bytes = hex => (hex ? Buffer.from(hex, 'hex') : null);
+const read = (kind, hex) => (hex ? decodeAccount(kind, bytes(hex)) : null);
+const record = input.record ? decodeMarketRecord(bytes(input.record)) : null;
+const slot = read('mintSlot', input.slot);
+const state = {
+  config: read('config', input.config), slot, record,
+  holder: read('curve', input.holder),
+  shares: input.pool ? sharesOfPool(bytes(input.pool), bytes(input.shareMint)) : null,
+  terminal: input.terminal,
+};
+const answer = newCurve(state);
+const built = ix => ({program: ix.programId, keys: ix.keys.map(k => [k.pubkey, k.isSigner, k.isWritable]), data: Buffer.from(ix.data).toString('hex')});
+const platform = input.platform;
+
+process.stdout.write(JSON.stringify({
+  possible: answer.possible, next: answer.next, reason: answer.reason ?? null, epoch: answer.epoch ?? null,
+  emptied: record?.emptied ?? null,
+  markEmptied: record && built(markEmptied(platform.register,
+    {mint: record.mint, epoch: record.epoch, verifier: input.verifier, release: record.release, market: record.market, pool: record.pool, shareMint: record.shareMint})),
+  open: built(open(platform, {
+    mint: input.mint, epoch: answer.epoch ?? 0, payer: input.payer, rentBase: BigInt(input.rentBase), rentPerByte: BigInt(input.rentPerByte),
+    slotFund: BigInt(input.slotFund), lastInstance: slot ? slot.lastInstance : null,
+  })),
+}));

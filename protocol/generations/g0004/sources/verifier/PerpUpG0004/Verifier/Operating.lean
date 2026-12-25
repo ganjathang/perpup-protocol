@@ -2,8 +2,8 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Opcodes 2 and 3: the assertions the released Register asks before it records a market as
-  recommended, and as resolved.
+  Opcodes 2 to 4: the assertions the Register asks before it records a market as recommended, as
+  resolved, and as emptied.
 -/
 import PerpUpG0004.Verifier.Release
 import PerpUpG0004.Verifier.Evidence
@@ -68,5 +68,26 @@ namespace PerpUpG0004.Verifier
   requireSame (l + Pool.market) (← keyAt arr 1) errPoolMarket
   requireSame (l + Pool.release) (← keyAt arr 0) errPoolRelease
   requireTerminal (← acc arr 1) (r + Rel.core)
+
+/-- No share of the pool exists and none can come back: none in circulation or escrow, none locked,
+    none waiting for a redemption, none owed. Deposits that wait and quote that is owed do not count. -/
+@[noinline] def checkNoShares (mint : AccountView) (l : Ptr) : SolanaM Unit := do
+  SolanaM.require (← keyIs (AccountView.ownerPtr mint) TOKEN_PROGRAM_0 TOKEN_PROGRAM_1 TOKEN_PROGRAM_2 TOKEN_PROGRAM_3) errShareMint
+  SolanaM.require ((← AccountView.dataLen mint) == mintSize) errShareMint
+  let s := AccountView.dataPtr mint
+  SolanaM.require ((← loadU8 s Mnt.initialized) == 1) errShareMint
+  SolanaM.require ((← loadU64 s Mnt.supply) == 0) errShareSupply
+  SolanaM.require ((← loadU64 l Pool.lockedShares) == 0) errLockedShares
+  SolanaM.require ((← loadU64 l Pool.pendingRedeem) == 0) errPendingShares
+  SolanaM.require ((← loadU64 l Pool.owedShares) == 0) errOwedShares
+
+/-- [0 release, 1 market, 2 pool, 3 share mint]; data [4]. The state of the market is not read. -/
+@[noinline] def assertEmptied (arr program : Ptr) : SolanaM Unit := do
+  let r ← releaseRecord (← acc arr 0) program
+  let l ← poolRecord (← acc arr 2) (r + Rel.wrapper)
+  requireSame (l + Pool.market) (← keyAt arr 1) errPoolMarket
+  requireSame (l + Pool.release) (← keyAt arr 0) errPoolRelease
+  requireSame (l + Pool.shareMint) (← keyAt arr 3) errPoolShareMint
+  checkNoShares (← acc arr 3) l
 
 end PerpUpG0004.Verifier

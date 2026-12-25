@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
-//! Graduation in two steps against the compiled programs: the released Register, Curve and FEED, and this line's
+//! Graduation in two steps against the compiled programs: the released FEED, and this line's Register, Curve,
 //! Wrapper, Verifier and matcher with the pinned Core and OracleAdapter.
 //!
-//! HARNESS_{REGISTER,CURVE,FEED,WRAPPER,VERIFIER,MATCHER}_ELF and PERPUP_{CORE,ADAPTER}_ELF name the programs,
-//! HARNESS_PROFILE the runtime. The released three must be those of the released line's candidate.
+//! HARNESS_{G4_REGISTER,G4_CURVE,FEED,WRAPPER,VERIFIER,MATCHER}_ELF and PERPUP_{CORE,ADAPTER}_ELF name the programs,
+//! HARNESS_PROFILE the runtime. The FEED must be that of the released line's candidate.
 
 // The shared models also describe records and steps that only their own suites use.
 #![allow(dead_code)]
@@ -27,9 +27,9 @@ mod released {
 mod own {
     include!("../fixtures/graduation_ids.rs");
 }
-/// The drafts' identities: this line's release on the released line's Register, Curve, FEED and quote mint.
+/// The drafts' identities: this line's programs, with the released line's FEED and quote mint.
 mod ids {
-    pub use super::own::{COMPONENTS, POLICY, PRE_STATE, PRE_STATE_SEED, VAULT, VERIFIER, WRAPPER};
+    pub use super::own::{COMPONENTS, CURVE, POLICY, PRE_STATE, PRE_STATE_SEED, REGISTER, VAULT, VERIFIER, WRAPPER};
     pub use super::released::*;
 }
 
