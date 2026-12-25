@@ -2813,7 +2813,7 @@ theorem quiet_other {α : Type} {f : SolanaM α} {Q : Calls} {u : SvmState} (q :
       exact q.2 b v r
     | err b v => rw [r] at back; cases back
 
-/-- Every call of a successful run that `RunFits` was accepted by the called program and fits. -/
+/-- If a run begins with a call, succeeds and `RunFits`, the called program accepted that first call and the call fits. -/
 theorem call_fits {α : Type} {room : UInt64 → Nat} {ix infos n seeds k : UInt64} {f : UInt64 → SolanaM α} {u v : SvmState} {a : α}
     (fits : RunFits room (sysInvokeSignedC ix infos n seeds k >>= f) u) (run : (sysInvokeSignedC ix infos n seeds k >>= f) u = .ok a v) :
     Fitting room u u.mem (callOf u ix infos n seeds k) := by
@@ -2826,7 +2826,8 @@ theorem call_fits {α : Type} {room : UInt64 → Nat} {ix infos n seeds k : UInt
     rw [no] at yes
     cases yes
 
-/-- What follows a first step of a run that `RunFits` does so too. -/
+/-- What follows a successful first step of a run that `RunFits` does so too, if the step makes only calls that fit (`Only`) and
+    leaves the called programs as they are. -/
 theorem fits_after {α β : Type} {room : UInt64 → Nat} {m : SolanaM β} {f : β → SolanaM α} {u t : SvmState} {x : β}
     (fits : RunFits room (m >>= f) u) (first : Only (Fitting room u) m u) (e : m u = .ok x t) (same : t.cpiHandler = u.cpiHandler) :
     RunFits room (f x) t := by
@@ -2916,8 +2917,9 @@ theorem unwritten_slot {room : UInt64 → Nat} {s : SvmState} {arr x : UInt64} {
 theorem input_guard {s : SvmState} {arr : UInt64} {n : Nat} (h : Input s arr n) (Q : Calls) : Input (guarded Q s) arr n :=
   ⟨h.low, h.high, h.acc, h.apart⟩
 
-/-- **A sale.** `sell` burns the shares named in the instruction with the signature of the seller, pays the net amount
-    out of the curve's escrow to the quote account given and the fee into the fee escrow, and does nothing else. It
+/-- **A sale.** `sell` orders the burn of the shares named in the instruction with the signature of the seller, the payment of
+    the net amount out of the curve's escrow to the quote account given and that of the fee into the fee escrow, and calls
+    nothing else. What the Token program does with the balances is not part of it. It
     succeeds only if the seller signed, the pool is filling and the net amount reaches the minimum of the instruction.
     The share mint and both escrows are the pool's own. The fee is at most the pool's stored rate on the amount, rounded
     up to the next atom, and payment and fee add up to the amount. The quote account is the one the instruction names
@@ -2951,8 +2953,9 @@ theorem sell_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 
   exact last (unwritten_slot inp spaced (by decide) trade_small keys)
 
 
-/-- **A purchase.** `buy` moves the price into the curve's escrow and the fee into the fee escrow out of the buyer's
-    quote account, has the shares minted to the account given, and does nothing else. It succeeds only if the buyer
+/-- **A purchase.** `buy` orders the transfer of the price into the curve's escrow and of the fee into the fee escrow out of the
+    buyer's quote account and the mint of the shares to the account given, and calls nothing else. What the Token program does
+    with the balances is not part of it. It succeeds only if the buyer
     signed, the pool is filling and the shares reach the minimum of the instruction. The share mint and both escrows are
     the pool's own, the fee is the pool's stored rate on the price rounded up to the next atom, and with a rate of at
     most 100 % price and fee together do not exceed the maximum of the instruction.
@@ -2986,10 +2989,10 @@ theorem buy_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 1
   exact last (unwritten_slot inp spaced (by decide) (fun j m => by have := trade_small j m; omega) keys)
 
 
-/-- **A recovery reset.** It works only on an open pool of which no share exists, and its one call pays the remaining
-    reserve from the pool's escrow into the pool's own fee escrow. In a
+/-- **A recovery reset.** It works only on an open pool of which no share exists, and orders at most one payment: the
+    remaining reserve from the pool's escrow into the pool's own fee escrow, and nothing if that is zero. In a
     successful run that `RunFits`, with accounts `Spaced` for the same `room`, every account still has the address it had
-    at the start when the call is made (`Settled`). -/
+    at the start when a call is made (`Settled`). -/
 theorem reset_pays {arr program : UInt64} {s : SvmState} (inp : Input s arr 6) (room : 1024 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
@@ -3005,7 +3008,7 @@ theorem reset_pays {arr program : UInt64} {s : SvmState} (inp : Input s arr 6) (
   exact ⟨makes_settled (fun Q => (reset_within (program := program) (input_guard inp Q) room top).1) plain.1, plain.2⟩
 
 
-/-- **A sweep** of a curve that has not graduated, if it succeeds and `RunFits`, makes at most two payments, both to an
+/-- **A sweep** of a curve that has not graduated, if it succeeds and `RunFits`, orders at most two payments, both to an
     account of the treasury: out of the reserve escrow what it holds above the recorded reserve, and out of the fee escrow
     all but the fees up to the buffer contribution. It needs no signature, and it leaves the recorded reserve as it is. The
     accounts are `Spaced`, and the curve account's key is neither that of an escrow nor that of the account paid: the sweep

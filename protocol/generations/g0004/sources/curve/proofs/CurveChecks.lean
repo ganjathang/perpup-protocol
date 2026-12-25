@@ -477,7 +477,7 @@ theorem buying_met : Input buying arr 10 ∧ Near buying data ∧ 2048 ≤ buyin
   exact ⟨inp, d, deep2, top,
     by rw [one]; decide, spaced, fits _, keyed⟩
 
-/-- The conclusion of `buy_pays`: the reserve grows by the net amount, and the fee goes to the fee escrow. -/
+/-- What `buy_pays` says about the record, and the balances after the stand-in's transfers: the reserve grows by the net amount, and the fee goes to the fee escrow. -/
 def buyHolds (t : SvmState) : Bool :=
   t.readU64 (c + Crv.reserve) == buying.readU64 (c + Crv.reserve) + boughtNet &&
   amount t 5 == amount buying 5 + boughtNet && amount t 7 == amount buying 7 + boughtFee
@@ -517,7 +517,8 @@ def reopenAtOnce (arr program : UInt64) : SolanaM Unit := do
 
 def resetting (supply : UInt64) : SvmState := world { supply := supply } [1, 2, 5, 7, 4, 8]
 
-/-- The premises of `reset_pays` hold in `resetting`, and so do those under which its call is `Kept`. -/
+/-- The premises of `reset_pays` hold in `resetting`, and so do those under which a successful run is
+    `Kept`. They hold for every supply, also for one with which the run is refused. -/
 theorem resetting_met (supply : UInt64) : Input (resetting supply) arr 6 ∧ 1024 ≤ (resetting supply).stackSp.toNat ∧
     (resetting supply).stackSp.toNat < ACC_MEM_LO.toNat ∧ Spaced room (resetting supply) arr 6 ∧
     RunFits room (recoveryReset arr prog) (resetting supply) := by
@@ -525,7 +526,7 @@ theorem resetting_met (supply : UInt64) : Input (resetting supply) arr 6 ∧ 102
   have deep1 := Nat.le_trans (show 1024 ≤ 4096 by decide) deep
   exact ⟨inp, deep1, top, spaced, fits _⟩
 
-/-- The conclusion of `reset_pays`. -/
+/-- What `reset_pays` says about the record, and the balances after the stand-in's transfers. -/
 def resetHolds (s t : SvmState) : Bool :=
   s.readU64 (base 2 + 88 + Mint.supply) == 0 && t.readU64 (c + Crv.reserve) == 0 &&
   amount t 5 == amount s 5 - s.readU64 (c + Crv.reserve) && amount t 7 == amount s 7 + s.readU64 (c + Crv.reserve)
@@ -568,7 +569,7 @@ theorem sweeping_met : Input sweeping arr 7 ∧ 4096 ≤ sweeping.stackSp.toNat 
     · rw [show sweeping.readU64 (arr + 8 * 2) = base 7 from slot 2 (by decide)]; exact keys 7 (by decide)
     · rw [show sweeping.readU64 (arr + 8 * 4) = base 10 from slot 4 (by decide)]; exact keys 10 (by decide)
 
-/-- The conclusion of `sweep_pays`: only the surplus leaves the escrow, the fees up to the buffer contribution stay. -/
+/-- What `sweep_pays` says about the record, and the balances after the stand-in's transfers: only the surplus leaves the escrow, the fees up to the buffer contribution stay. -/
 def sweepHolds (s t : SvmState) : Bool :=
   t.readU64 (c + Crv.reserve) == s.readU64 (c + Crv.reserve) && amount t 5 == s.readU64 (c + Crv.reserve) &&
   amount t 7 == 8000000 && amount t 10 == amount s 10 + 5 + 4000000
