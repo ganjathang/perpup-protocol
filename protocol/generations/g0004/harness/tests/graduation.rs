@@ -27,9 +27,9 @@ mod released {
 mod own {
     include!("../fixtures/graduation_ids.rs");
 }
-/// The drafts' identities: those of the released line, with this line's policy and Core's own DEX.
+/// The drafts' identities: this line's release on the released line's Register, Curve, FEED and quote mint.
 mod ids {
-    pub use super::own::{POLICY, PRE_STATE, PRE_STATE_SEED, VAULT};
+    pub use super::own::{COMPONENTS, POLICY, PRE_STATE, PRE_STATE_SEED, VAULT, VERIFIER, WRAPPER};
     pub use super::released::*;
 }
 
@@ -50,5 +50,8 @@ include!("../../../g0003/harness/tests/graduation/publisher.rs");
 include!("graduation/world.rs");
 include!("graduation/build.rs");
 include!("graduation/expected.rs");
+include!("graduation/send.rs");
+include!("graduation/trader.rs");
 include!("graduation/cases.rs");
+include!("graduation/limits.rs");
 include!("graduation/client.rs");

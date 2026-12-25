@@ -103,7 +103,7 @@ abbrev searchBlock : UInt64 := 120
   SolanaM.require (depth >= depthA) errOverflow
   let ceiling ← Policy.marketCeiling price depth
   SolanaM.require (ceiling != 0) errCapacity
-  return ceiling
+  return (ceiling * Policy.RESERVATION_NUM + (Policy.RESERVATION_DEN - 1)) / Policy.RESERVATION_DEN
 
 /-! `keys` (184 bytes): pool @0, reward @32, adapter @64, Adapter program @96, market bump @128,
     number @136, an address just searched @144. -/

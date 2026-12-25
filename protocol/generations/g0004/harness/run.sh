@@ -14,6 +14,12 @@ released="$here/../../../.build/generations/g0003"
 export HARNESS_REGISTER_ELF="${HARNESS_REGISTER_ELF:-$released/register/perpup_register.so}"
 export HARNESS_CURVE_ELF="${HARNESS_CURVE_ELF:-$released/curve/perpup_curve.so}"
 export HARNESS_FEED_ELF="${HARNESS_FEED_ELF:-$released/feed/perpup_feed.so}"
+for program in WRAPPER:wrapper/perpup_wrapper VERIFIER:verifier/perpup_verifier CORE:components/percolator \
+  ADAPTER:components/oracle_adapter MATCHER:components/oracle_amm_matcher; do
+  name="HARNESS_G3_${program%%:*}_ELF"
+  export "$name=${!name:-$released/${program#*:}.so}"
+done
+export HARNESS_PROFILE="${HARNESS_PROFILE:-baseline}"
 export HARNESS_WRAPPER_ELF="${HARNESS_WRAPPER_ELF:-$components/wrapper.so}"
 export HARNESS_VERIFIER_ELF="${HARNESS_VERIFIER_ELF:-$components/verifier.so}"
 export HARNESS_MATCHER_ELF="${HARNESS_MATCHER_ELF:-$PERPUP_MATCHER_ELF}"

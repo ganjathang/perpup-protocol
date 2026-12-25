@@ -5,7 +5,8 @@
 **In development. Nothing of it is deployed.** This tree holds the base on a newer upstream, every account layout,
 constant and instruction of the new Core and OracleAdapter that this project reads or sends, checked against the programs
 built from that pin, the [pool's matcher](sources/matcher/README.md), and graduation in two steps with its Wrapper and
-Verifier. A pool of this generation cannot yet take deposits or be left; see [Not here yet](#not-here-yet).
+Verifier. A pool of this generation cannot yet take deposits or be left, so **this version must not be released** before
+depositors have their exit; see [Not here yet](#not-here-yet).
 
 The pin is the `next` line of [`upstream-pins.json`](../../upstream-pins.json): Percolator Lean `457977bf` with lean-svm `1285f53c`.
 Generation 3 keeps its own tree and pin and does not change.
@@ -25,7 +26,7 @@ Generation 3 keeps its own tree and pin and does not change.
 Needs git, Node 20 or later, the Rust toolchain named in `../rust-toolchain.toml`, and network access for the first fetch.
 
 ```bash
-protocol/generations/g0003/build.sh ../g0003-build      # the released Register, Curve and FEED
+protocol/generations/g0003/build.sh draft ../g0003-build  # the released programs, for the harness
 protocol/generations/g0004/build.sh ../g0004-build      # from the repository root; a directory outside the repository
 protocol/generations/g0004/harness/run.sh
 node --test protocol/generations/g0004/client/*.test.mjs
@@ -47,17 +48,29 @@ instructions of the Wrapper.
    accounts, gives the market its first price through the Adapter, takes the curve's handover, deposits buffer and capital,
    binds the pool's matcher and checks every balance by its exact growth.
 
-The reserved ceiling serves while it is at most the ceiling of the graduation's own evidence and at least half of it. The
-depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
+A reservation asks for three quarters of the ceiling `M` of its price, rounded up. A graduation takes it while it is at
+most the `M` of its own evidence and at least half of that, rounded up. With the depth unchanged, one reservation so
+serves prices from about two thirds to four thirds of its own. A change of depth moves `M` as well and has no such
+bound; anyone can then reserve again under the next number.
+
+The matcher's ceiling is twice `C0`, and Core's market ceiling can be the tighter of the two, also below `C0` after the
+price fell. Core then refuses a fill that adds contracts to the market (error 114, the whole fill, no smaller one), so
+openings end first; a close that hands a position to the pool adds none and is not refused. `openingRoom` in
+`client/graduation.mjs` takes the smaller limit.
+
+The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
 none of them; the Verifier derives all three again and compares them with the matcher's account.
 
 Reservations are numbered from zero. The client takes the first that fits and is younger than 4,500 slots, or else the first
 free number (`client/graduation.mjs`). Anyone can wind down a market that has no price after 9,000 slots.
 
-Register, Curve and FEED are the released programs, unchanged: they read nothing that differs, and take what does from the
-release record. The released Register asks a release's Wrapper for its identity, so the Wrapper also has opcode 1.
+Register, Curve, FEED and the quote mint are the released line's, unchanged: the programs read nothing that differs, and
+take what does from the release record. The released Register asks a release's Wrapper for its identity, so the Wrapper
+also has opcode 1.
 
-The identities are those of the released line's test drafts (`sources/generate.mjs`). There is no release build.
+This line has its own Wrapper, Verifier, Core, Adapter, matcher, DEX, vault and policy identities, all test drafts
+(`sources/generate.mjs`); there is no release build. `harness/tests/coexistence.rs` runs both lines on one Register: a
+released pool takes a deposit while a market of this line starts, and no program takes the other line's pool record.
 
 ### Proved
 
@@ -68,13 +81,18 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `graduate_runs` | A successful `graduate` passed the reservation check, the evidence check, the derivation, the account creation, the steps that move money and the check of their result, in this order |
 | `reservation_checked` | The market is Core's, active, unpriced, created before this slot, for this DEX, paying the pool's reward address |
 | `evidence_checked` | Price inside the bounds, signed no more than 286 slots ago |
-| `derived`, `quantities`, `matcher_requires` | Wrapper and Verifier compute the same `D`, `C0` and matcher ceiling, the reserved ceiling is between one half and the whole, and the Verifier accepts a matcher account only with its own three values |
+| `derived`, `quantities`, `matcher_requires` | Wrapper and Verifier compute the same `D`, `C0` and matcher ceiling, the reserved ceiling is between one half, rounded up, and the whole, and the Verifier accepts a matcher account only with its own three values |
 | `deposited` | Buffer and vault grew by exactly the curve's amounts whatever was there before, capital is the reserve, the mark is the evidence price |
-| `graduate_means` | A successful run had the reserved market, the deposit result and, for its stack block, the evidence and quantities above |
+| `graduate_means` | With 120 bytes of stack at the entry, a successful run passed the steps in order, each from the state the one before left, with the reserved market, evidence, quantities and deposit result above |
+| `conserved`, `graduate_conserves` | Over whole numbers: the reserve and buffer that the receivers held after the handover are gone from them, the vault has both more, the market's buffer the buffer and the portfolio's capital is the reserve, **if** the later calls leave the named stack, account-list and curve words alone and the sums fit in a word |
+| `reserved_ceiling`, `reserve_runs`, `reservation_fits` | The ceiling that `reserveMarket` hands to the call of Core is three quarters, rounded up, of the price account's `M`, and fits the graduation's bounds at that price and depth |
 | `sources/proofs/LayoutProof.lean` | The offsets used for Core's and the Adapter's records are upstream's |
 
-**Not proved.** That only this Wrapper can create a market under a pool's address, and that a reservation leaves it unpriced
-and moves no money: both need the data of the call to Core and upstream's statement about it. That a failed graduation
+**Not proved.** That the calls after the handover leave the words of `Untouched` alone, what each single call moved (from
+the curve's escrows to the receivers, and from there into the vault), and that the share supply does not change: each
+needs what the Curve, Token and Core do when called. That only this Wrapper can create a market under a pool's address,
+and that a reservation leaves it unpriced and moves no money: these need the data of the call to Core and upstream's
+statement about it. That a failed graduation
 leaves nothing behind is the runtime's atomicity. That strangers cannot block a graduation and that a curve graduates once
 rest on the runtime's account rules; the harness tests them. What Core, the Adapter and the matcher do with the calls is
 upstream's and the matcher's matter. The two theorems about leaving a curve before its market runs are about the released
@@ -115,6 +133,6 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 - The Verifier's assertions for a recommended and for a resolved market, so the Register cannot record either for a release
   of this generation.
 - Changes to the Register and the Curve, among them reopening after an emptied pool.
-- A release build with identities of its own.
+- A release build.
 - The keeper and the other off-chain tools of the client.
 - A CI workflow for this generation.

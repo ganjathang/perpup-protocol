@@ -102,7 +102,7 @@ end Val
   let ceiling ← Policy.marketCeiling price depth
   let reserved ← loadU64 (← dataAt arr 12) Mkt.maxOi
   SolanaM.require (reserved <= ceiling) errCeiling
-  SolanaM.require (reserved >= ceiling * Policy.RESERVATION_MIN_NUM / Policy.RESERVATION_MIN_DEN) errCeiling
+  SolanaM.require (reserved >= (ceiling * Policy.RESERVATION_MIN_NUM + (Policy.RESERVATION_MIN_DEN - 1)) / Policy.RESERVATION_MIN_DEN) errCeiling
   let risk ← mulDiv64 depth Policy.DEPTH_RISK_NUM Policy.DEPTH_RISK_DEN
   let money ← loadU64 c Crv.reserve
   let funds := min money risk

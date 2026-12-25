@@ -17,6 +17,14 @@ def risk (depth : Nat) : Nat := depth * 15 / 100
 def ceiling (price depth : Nat) : Nat :=
   min 10000000000000 (min 100000000000000 (risk depth * 4 / 45) * 1000000 / price)
 
+/-- The ceiling a reservation asks for: three quarters, rounded up. -/
+def reservation (price depth : Nat) : Nat := (ceiling price depth * 3 + 3) / 4
+
+/-- At the price and depth it was made with, a reservation is inside the graduation's bounds, down to one contract. -/
+theorem reservation_fits (price depth : Nat) :
+    (ceiling price depth + 1) / 2 ≤ reservation price depth ∧ reservation price depth ≤ ceiling price depth := by
+  unfold reservation; omega
+
 /-- The base capacity `C0` of the matcher, from the pool's cash and the depth risk. -/
 def base (price depth cash : Nat) : Nat :=
   min 10000000000000 (min cash (risk depth) * 1000000 / (15 * price))

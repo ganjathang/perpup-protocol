@@ -7,6 +7,7 @@ import {findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 import {SIZE, readMarket} from './core-accounts.mjs';
 import {SYSTEM_PROGRAM} from './addresses.mjs';
+import {capacity} from './matcher.mjs';
 import {pack} from './bytes.mjs';
 import {fields} from './records.mjs';
 
@@ -68,10 +69,31 @@ export function matcherQuantities(price, depth, cash) {
   return {depth: risk, baseCapacity, maxOi: min(POLICY.OI_QUANTITY_MAX, baseCapacity * POLICY.MAX_OI_CAPACITIES)};
 }
 
-/** Whether a graduation that computes `ceiling` in the slot `slot` takes this reserved market, with time to spare. */
+/**
+ * What a reservation at that price and depth asks Core for: three quarters of the ceiling, rounded up. With the depth
+ * unchanged it serves prices from about two thirds to four thirds of this one. A change of depth has no such bound.
+ */
+export const reservedCeiling = (price, depth) =>
+  (marketCeiling(price, depth) * POLICY.RESERVATION_NUM + POLICY.RESERVATION_DEN - 1n) / POLICY.RESERVATION_DEN;
+
+/**
+ * The contracts a new position can still open against the pool: the smaller of what the pool's matcher quotes and
+ * what Core's market ceiling leaves. `money` is the pool's capital and locked margin, `held` its contracts in this
+ * market, `open` the market's larger side. A close that hands a position to the pool is not bound by the ceiling.
+ */
+export function openingRoom({money, depth, maxOi, mark}, {held, open, ceiling}) {
+  const limit = min(capacity(money, depth, mark), maxOi);
+  const [pool, core] = [limit - held, ceiling - open];
+  return pool > 0n && core > 0n ? min(pool, core) : 0n;
+}
+
+/**
+ * Whether a graduation that computes `ceiling` in the slot `slot` takes this reserved market: by the programs' rule, a
+ * reserved ceiling from half the current one, rounded up, to the whole; and with time to spare before it is wound down.
+ */
 export function fits(market, {ceiling, slot}) {
   if (market.state !== 'active' || market.markPrice !== 0n) return false;
-  const floor = ceiling * POLICY.RESERVATION_MIN_NUM / POLICY.RESERVATION_MIN_DEN;
+  const floor = (ceiling * POLICY.RESERVATION_MIN_NUM + POLICY.RESERVATION_MIN_DEN - 1n) / POLICY.RESERVATION_MIN_DEN;
   return market.maxOi >= floor && market.maxOi <= ceiling && market.lastOracleSlot < slot && slot - market.lastOracleSlot <= REUSE_SLOTS;
 }
 
@@ -79,7 +101,11 @@ const free = account => account === null || (account.owner === SYSTEM_PROGRAM &&
 
 /**
  * The reservation to graduate with: the first number whose market fits, else the first free number, which has to be
- * reserved. Numbers are counted from zero, so that everybody finds the reservations of everybody else.
+ * reserved. `ceiling` is the current one, and a market fits by the rule of the programs, which `fits` repeats; it
+ * also has to be young enough. Numbers are counted from zero, so that everybody finds the reservations of everybody
+ * else. They are read `PAGE` at a time, and the search ends with the first page that has a fitting market or a free
+ * number: a fitting market in a later page, which only a caller that skipped numbers can have left, is not looked
+ * for. After `pages` full pages it gives up; the caller may search on with more, or reserve any free number.
  * `load` reads the accounts of a list of addresses, with null for one that does not exist.
  */
 export async function chooseReservation({wrapper, core, pool, ceiling, slot, load, pages = 64}) {
@@ -95,5 +121,10 @@ export async function chooseReservation({wrapper, core, pool, ceiling, slot, loa
   throw new Error('no free reservation number');
 }
 
-/** The lamports a new reservation puts down: the rent of its market, which goes back to the payer when it is closed. */
+/**
+ * The lamports a new reservation puts down: the rent of its market. They come back to the payer only when Core closes
+ * that market: after `MARKET_MAX_STALENESS_SLOTS` without a price anybody may wind an unused one down, resolve it and
+ * close it. Core does not close a market while somebody's payment sits in its insurance or buffer pot, and this
+ * version has no way to take one out. A market that a graduation took keeps its rent as long as it lives.
+ */
 export const reservationRent = ({rentBase, rentPerByte}) => rentBase + rentPerByte * BigInt(SIZE.market);

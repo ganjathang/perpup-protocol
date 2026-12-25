@@ -44,15 +44,9 @@ impl World {
     fn programs(replaced: &[(&str, &str)]) -> Self {
         let mut sim = Sim::new(&std::env::var("HARNESS_PROFILE").unwrap_or_else(|_| "baseline".into()));
         sim.set_clock(1, 1);
-        for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE"), (wrapper(), "WRAPPER"), (verifier(), "VERIFIER"), (feed(), "FEED"),
-                           (core(), "CORE"), (adapter_program(), "ADAPTER"), (matcher_program(), "MATCHER")] {
-            let bytes = match replaced.iter().find(|(r, _)| *r == role) {
-                Some((_, path)) => std::fs::read(path).unwrap(),
-                None => program_bytes(role),
-            };
-            sim.add_program(id, &bytes);
-        }
+        for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE"), (feed(), "FEED")] { sim.add_program(id, &program_bytes(role)); }
         let mut world = Self { sim };
+        world.deploy(replaced);
         for k in [keeper(), opener(), operator(), bootstrap(), wallet("stranger")] { world.sim.airdrop(&k.pubkey(), 100_000_000_000); }
         world.clock(BASE_SLOT, BASE_TIME);
         world.seed(quote(), quote_mint_bytes(true));
@@ -62,26 +56,41 @@ impl World {
             world.sim.airdrop(&wallet(user).pubkey(), 1_000_000_000);
             world.seed(quote_of(user), token_bytes(quote(), wallet(user).pubkey(), WALLET_QUOTE));
         }
-        let create = world.create_account(dex(), 80, core());
-        let init = Instruction { program_id: core(), accounts: vec![ws(dex()), ws(keeper().pubkey()), r(quote()), w(vault()), r(TOKEN), r(SYSTEM)], data: vec![0, 1] };
-        world.must(&[create, init], &[&dex_keypair()]);
+        world.open_dex();
         world
+    }
+    /// The programs of this line's release.
+    fn deploy(&mut self, replaced: &[(&str, &str)]) {
+        for (id, role) in [(wrapper(), "WRAPPER"), (verifier(), "VERIFIER"), (core(), "CORE"), (adapter_program(), "ADAPTER"), (matcher_program(), "MATCHER")] {
+            let bytes = match replaced.iter().find(|(r, _)| *r == role) {
+                Some((_, path)) => std::fs::read(path).unwrap(),
+                None => program_bytes(role),
+            };
+            self.sim.add_program(id, &bytes);
+        }
+    }
+    /// The release's DEX of Core over the quote mint.
+    fn open_dex(&mut self) {
+        let create = self.create_account(dex(), 80, core());
+        let init = Instruction { program_id: core(), accounts: vec![ws(dex()), ws(keeper().pubkey()), r(quote()), w(vault()), r(TOKEN), r(SYSTEM)], data: vec![0, 1] };
+        self.must(&[create, init], &[&dex_keypair()]);
     }
     /// System CreateAccount, paid by the keeper.
     fn create_account(&self, new: Address, size: usize, owner: Address) -> Instruction {
         let data = [&0u32.to_le_bytes()[..], &self.rent(size).to_le_bytes(), &(size as u64).to_le_bytes(), owner.as_ref()].concat();
         Instruction { program_id: SYSTEM, accounts: vec![ws(keeper().pubkey()), ws(new)], data }
     }
-    fn lookup_table(&mut self) {
+    fn lookup_table(&mut self) { self.lookup_table_by(&opener()); }
+    /// The slot hashes stand still, so a second table needs another authority for another address.
+    fn lookup_table_by(&mut self, authority: &Keypair) {
         let addresses = vec![SYSTEM, TOKEN, core(), adapter_program(), matcher_program(), quote(), dex(), vault(), config_key(), self.head(), INSTRUCTIONS, verifier(), register()];
         let slot = u64_at(&self.data(SLOT_HASHES), 8);
-        let authority = opener();
         let (table, bump) = pda(LOOKUP, &[authority.pubkey().as_ref(), &slot.to_le_bytes()]);
         let create = [&[0, 0, 0, 0][..], &slot.to_le_bytes(), &[bump]].concat();
         let mut extend = [&[2, 0, 0, 0][..], &(addresses.len() as u64).to_le_bytes()].concat();
         for a in &addresses { extend.extend(a.as_ref()); }
         let accounts = vec![w(table), rs(authority.pubkey()), ws(authority.pubkey()), r(SYSTEM)];
-        self.must(&[create, extend].map(|data| Instruction { program_id: LOOKUP, accounts: accounts.clone(), data }), &[&authority]);
+        self.must(&[create, extend].map(|data| Instruction { program_id: LOOKUP, accounts: accounts.clone(), data }), &[authority]);
         self.pass(1);
         self.sim.use_lookup_table(AddressLookupTableAccount { key: table, addresses });
     }

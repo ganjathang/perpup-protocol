@@ -38,7 +38,12 @@ abbrev OI_NUM : UInt64 := 4
 abbrev OI_DEN : UInt64 := 45
 abbrev OI_NOTIONAL_MAX : UInt64 := 100000000000000
 abbrev OI_QUANTITY_MAX : UInt64 := 10000000000000
-/-- A reserved market serves as long as its ceiling is at least this share of the current one. -/
+/-- A reservation takes this share of the ceiling of its price, rounded up, so that the price can move both ways
+    before the graduation. -/
+abbrev RESERVATION_NUM : UInt64 := 3
+abbrev RESERVATION_DEN : UInt64 := 4
+/-- A reserved market serves as long as its ceiling is at most the current one and at least this share of it,
+    rounded up. -/
 abbrev RESERVATION_MIN_NUM : UInt64 := 1
 abbrev RESERVATION_MIN_DEN : UInt64 := 2
 

@@ -9,6 +9,7 @@
 import PerpUpG0004.Steps
 import PerpUpG0004.GraduationSpec
 import PerpUpG0004.Wrapper.Graduate
+import PerpUpG0004.Wrapper.Reserve
 
 set_option autoImplicit false
 
@@ -208,12 +209,12 @@ theorem reservation_checked {ctx arr clock : UInt64} {u : Unit} {s t : SvmState}
 
 /-! ### The quantities -/
 
-/-- After `deriveCapacity`: the reserved ceiling `r` is at most the current one and at least half of it, and the
+/-- After `deriveCapacity`: the reserved ceiling `r` is at most the current one and at least half of it rounded up, and the
     three words for the matcher are those of the specification, with a positive base capacity. -/
 structure Derived (v w : SvmState) (arr c values : UInt64) : Prop where
   atMost : (v.readU64 (v.readU64 (arr + 8 * 12) + 88 + Mkt.maxOi)).toNat ≤
     GraduationSpec.ceiling (v.readU64 values).toNat (v.readU64 (values + Val.depth)).toNat
-  atLeast : GraduationSpec.ceiling (v.readU64 values).toNat (v.readU64 (values + Val.depth)).toNat / 2 ≤
+  atLeast : (GraduationSpec.ceiling (v.readU64 values).toNat (v.readU64 (values + Val.depth)).toNat + 1) / 2 ≤
     (v.readU64 (v.readU64 (arr + 8 * 12) + 88 + Mkt.maxOi)).toNat
   risk : (w.readU64 (values + Val.risk)).toNat = GraduationSpec.risk (v.readU64 (values + Val.depth)).toNat
   base : (w.readU64 (values + Val.base)).toNat =
@@ -291,10 +292,11 @@ theorem derived {arr c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveC
   have rs : reserved = s11.readU64 (s11.readU64 (arr + 8 * 12) + 88 + Mkt.maxOi) := by
     rw [em] at er; exact er
   have up : reserved.toNat ≤ cap.toNat := UInt64.le_iff_toNat_le.mp (of_decide_eq_true upper)
-  have low : cap.toNat / 2 ≤ reserved.toNat := by
+  have low : (cap.toNat + 1) / 2 ≤ reserved.toNat := by
     have l := UInt64.le_iff_toNat_le.mp (of_decide_eq_true lower)
-    have half : (cap * Policy.RESERVATION_MIN_NUM / Policy.RESERVATION_MIN_DEN).toNat = cap.toNat / 2 := by
-      rw [UInt64.toNat_div, UInt64.toNat_mul]; show cap.toNat * 1 % 2 ^ 64 / 2 = _; omega
+    have half : ((cap * Policy.RESERVATION_MIN_NUM + (Policy.RESERVATION_MIN_DEN - 1)) / Policy.RESERVATION_MIN_DEN).toNat =
+        (cap.toNat + 1) / 2 := by
+      rw [UInt64.toNat_div, UInt64.toNat_add, UInt64.toNat_mul]; show (cap.toNat * 1 % 2 ^ 64 + 1) % 2 ^ 64 / 2 = _; omega
     omega
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [← rs, ← ep', ← dv, ← ec]; exact up
@@ -432,16 +434,293 @@ theorem graduate_runs {arr data program : UInt64} {u : Unit} {s t : SvmState} (h
   obtain ⟨_, s8, checked, _⟩ := bind_ok.mp h_19
   exact ⟨ctx, values, clock, c, _, s2, s3, s4, s5, s6, s7, s8, reservation, evidence, quantities, created, market, checked⟩
 
-/-- The same with what each check means: a successful run used a reserved market of an earlier slot, recent
-    evidence inside the price bounds, matcher quantities of the specification and exact growth with the mark at the
-    evidence price. `values` is the program's block on its stack. -/
-theorem graduate_means {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t) :
-    ∃ (ctx values clock c : UInt64) (s1 s2 s3 s4 s7 : SvmState), Reserved s1 ctx arr clock ∧ Deposited s7 ctx arr values ∧
-      (values.toNat + 56 < 2 ^ 64 → Evidence s2 s3 arr values clock ∧ Derived s3 s4 arr c values) := by
-  obtain ⟨ctx, values, clock, c, s1, s2, s3, s4, _, _, s7, _, reservation, evidence, quantities, _, _, checked⟩ := graduate_runs h
+/-- At the entry of `graduate` the stack has room for the program's two blocks, which gives the bound on `values` that
+    the checks' statements need. -/
+theorem blocks_fit {s t u : SvmState} {ctx values : UInt64} (first : stackAlloc Ctx.block s = .ok ctx t)
+    (second : stackAlloc Val.block t = .ok values u) (room : 120 ≤ s.stackSp.toNat) : values.toNat + 56 < 2 ^ 64 := by
+  have n64 : Ctx.block.toNat = 64 := rfl
+  have n56 : Val.block.toNat = 56 := rfl
+  obtain ⟨a, sp, _⟩ := alloc_ok first (by decide) (by omega)
+  obtain ⟨b, _, _⟩ := alloc_ok second (by decide) (by rw [sp]; omega)
+  have := s.stackSp.toNat_lt
+  rw [sp] at b
+  omega
+
+/-- What a successful run has passed and what each check means, with the steps that lead from one state to the next:
+    a reserved market of an earlier slot, recent evidence inside the price bounds, matcher quantities of the
+    specification, then the fundings, the new accounts, the market's opening and the exact growth with the mark at the
+    evidence price. `values` and `ctx` are the program's blocks on its stack. -/
+theorem graduate_means {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
+    (room : 120 ≤ s.stackSp.toNat) :
+    ∃ (ctx values clock c : UInt64) (s1 s2 s3 s4 s5 s6 s7 : SvmState), values.toNat + 56 < 2 ^ 64 ∧
+      checkReservation ctx arr clock s1 = .ok () s1 ∧ Reserved s1 ctx arr clock ∧
+      readEvidence arr c clock values s1 = .ok () s2 ∧ Evidence s1 s2 arr values clock ∧
+      deriveCapacity arr c values s2 = .ok () s3 ∧ Derived s2 s3 arr c values ∧
+      checkFundings arr data s3 = .ok () s4 ∧ createAccounts ctx s4 = .ok () s5 ∧ openMarket ctx arr values s5 = .ok () s6 ∧
+      checkDeposited ctx arr values s6 = .ok () s7 ∧ Deposited s6 ctx arr values := by
+  unfold graduate at h
+  obtain ⟨ctx, a1, first, h_1⟩ := bind_ok.mp h
+  obtain ⟨values, a2, second, h_2⟩ := bind_ok.mp h_1
+  have fit := blocks_fit first second room
+  obtain ⟨clock, _, _, h_3⟩ := bind_ok.mp h_2
+  obtain ⟨_, _, _, h_4⟩ := bind_ok.mp h_3
+  obtain ⟨_, _, _, h_5⟩ := bind_ok.mp h_4
+  obtain ⟨_, _, _, h_6⟩ := bind_ok.mp h_5
+  obtain ⟨_, _, _, h_7⟩ := bind_ok.mp h_6
+  obtain ⟨_, _, _, h_8⟩ := bind_ok.mp h_7
+  obtain ⟨_, _, _, h_9⟩ := bind_ok.mp h_8
+  obtain ⟨c, _, _, h_10⟩ := bind_ok.mp h_9
+  obtain ⟨_, _, _, h_11⟩ := bind_ok.mp h_10
+  obtain ⟨_, _, _, h_12⟩ := bind_ok.mp h_11
+  obtain ⟨_, _, _, h_13⟩ := bind_ok.mp h_12
+  obtain ⟨_, s2, reservation, h_14⟩ := bind_ok.mp h_13
+  obtain ⟨_, s3, evidence, h_15⟩ := bind_ok.mp h_14
+  obtain ⟨_, s4, quantities, h_16⟩ := bind_ok.mp h_15
+  obtain ⟨_, s5, fundings, h_17⟩ := bind_ok.mp h_16
+  obtain ⟨_, s6, created, h_18⟩ := bind_ok.mp h_17
+  obtain ⟨_, s7, market, h_19⟩ := bind_ok.mp h_18
+  obtain ⟨_, s8, checked, _⟩ := bind_ok.mp h_19
   obtain ⟨reserved, e⟩ := reservation_checked reservation
-  refine ⟨ctx, values, clock, c, s1, s2, s3, s4, s7, reserved, (deposited checked).1, fun room => ?_⟩
-  have found := evidence_checked evidence room
-  exact ⟨found, derived quantities found.top room⟩
+  subst s2
+  have found := evidence_checked evidence fit
+  exact ⟨ctx, values, clock, c, _, _, _, _, _, _, _, fit, reservation, reserved, evidence, found, quantities,
+    derived quantities found.top fit, fundings, created, market, checked, (deposited checked).1⟩
+
+/-! ### Conservation -/
+
+/-- What the account at position `i` of the list holds in the word at `o` of its data. -/
+def held (v : SvmState) (arr i o : UInt64) : UInt64 := v.readU64 (v.readU64 (arr + 8 * i) + 88 + o)
+
+theorem received_checked {arr c : UInt64} {u : Unit} {s t : SvmState} (h : checkReceived arr c s = .ok u t) :
+    held s arr 8 tokenAmount = s.readU64 (c + Crv.reserve) ∧ held s arr 19 tokenAmount = s.readU64 (c + Crv.bufferPaid) ∧ t = s := by
+  unfold checkReceived balance at h
+  obtain ⟨a8, s1, h1, h_1⟩ := bind_ok.mp h
+  obtain ⟨e8, rfl⟩ := acc_ok.mp h1
+  obtain ⟨b8, s2, h2, h_2⟩ := bind_ok.mp h_1
+  obtain ⟨eb8, rfl⟩ := load64_ok.mp h2
+  obtain ⟨r, s3, h3, h_3⟩ := bind_ok.mp h_2
+  obtain ⟨er, rfl⟩ := load64_ok.mp h3
+  obtain ⟨_, s4, h4, h_4⟩ := bind_ok.mp h_3
+  obtain ⟨q1, rfl⟩ := require_ok.mp h4
+  obtain ⟨a19, s5, h5, h_5⟩ := bind_ok.mp h_4
+  obtain ⟨e19, rfl⟩ := acc_ok.mp h5
+  obtain ⟨b19, s6, h6, h_6⟩ := bind_ok.mp h_5
+  obtain ⟨eb19, rfl⟩ := load64_ok.mp h6
+  obtain ⟨p, s7, h7, h_7⟩ := bind_ok.mp h_6
+  obtain ⟨ep, rfl⟩ := load64_ok.mp h7
+  obtain ⟨q2, rfl⟩ := require_ok.mp h_7
+  simp only [AccountView.dataPtr] at *
+  refine ⟨?_, ?_, trivial⟩
+  · unfold held; rw [← e8, ← eb8, ← er]; exact eq_of_beq q1
+  · unfold held; rw [← e19, ← eb19, ← ep]; exact eq_of_beq q2
+
+/-- What `openMarket` calls after the handover, from `w` to `t`: the buffer's deposit, the pool's portfolio, the
+    capital's deposit, the matcher and its binding, in this order. -/
+def Deposits (ctx arr values : UInt64) (w t : SvmState) : Prop :=
+  ∃ (d1 d2 d3 d4 : SvmState) (buffer reserve : UInt64),
+    callDeposit ctx (w.readU64 (arr + 8 * 12)) (w.readU64 (arr + 8 * 19)) 24 buffer w = .ok () d1 ∧
+    callInitPortfolio ctx arr d1 = .ok () d2 ∧
+    callDeposit ctx (d2.readU64 (arr + 8 * 15)) (d2.readU64 (arr + 8 * 8)) 6 reserve d2 = .ok () d3 ∧
+    callInitMatcher ctx arr values d3 = .ok () d4 ∧ callBindMatcher ctx arr d4 = .ok () t
+
+/-- `openMarket` around the deposits. The handover leads to `a`, where the receivers hold the curve's reserve and buffer.
+    The market's buffer and the vault's balance are then written into `values`, which gives `w`, and the calls from there
+    lead to `t`. -/
+theorem market_runs {ctx arr values : UInt64} {u : Unit} {s t : SvmState} (h : openMarket ctx arr values s = .ok u t) :
+    ∃ (c : UInt64) (h0 a b w : SvmState) (buffer vault : UInt64),
+      callHandover ctx arr h0 = .ok () a ∧ checkReceived arr c a = .ok () a ∧ buffer = held a arr 12 Mkt.buffer ∧ b = a.writeU64 (values + Val.buffer) buffer ∧
+      vault = held b arr 11 tokenAmount ∧ w = b.writeU64 (values + Val.vault) vault ∧ Deposits ctx arr values w t := by
+  unfold openMarket dataAt balance at h
+  simp only [bind_assoc, pure_bind] at h
+  obtain ⟨c, _, _, h_1⟩ := bind_ok.mp h
+  obtain ⟨_, _, _, h_2⟩ := bind_ok.mp h_1
+  obtain ⟨_, _, _, h_3⟩ := bind_ok.mp h_2
+  obtain ⟨_, _, _, h_4⟩ := bind_ok.mp h_3
+  obtain ⟨_, a, handover, h_5⟩ := bind_ok.mp h_4
+  obtain ⟨_, a', received, h_6⟩ := bind_ok.mp h_5
+  have same := (received_checked received).2.2
+  subst same
+  obtain ⟨m, _, h1, h_7⟩ := bind_ok.mp h_6
+  obtain ⟨em, rfl⟩ := acc_ok.mp h1
+  obtain ⟨mb, _, h2, h_8⟩ := bind_ok.mp h_7
+  obtain ⟨emb, rfl⟩ := load64_ok.mp h2
+  obtain ⟨_, b, h3, h_9⟩ := bind_ok.mp h_8
+  have eb := store64_ok.mp h3
+  obtain ⟨v, _, h4, h_10⟩ := bind_ok.mp h_9
+  obtain ⟨ev, rfl⟩ := acc_ok.mp h4
+  obtain ⟨vb, _, h5, h_11⟩ := bind_ok.mp h_10
+  obtain ⟨evb, rfl⟩ := load64_ok.mp h5
+  obtain ⟨_, w, h6, h_12⟩ := bind_ok.mp h_11
+  have ew := store64_ok.mp h6
+  obtain ⟨t1, _, g1, h_13⟩ := bind_ok.mp h_12
+  obtain ⟨et1, eg1⟩ := acc_ok.mp g1
+  rw [eg1] at h_13
+  obtain ⟨s1, _, g2, h_14⟩ := bind_ok.mp h_13
+  obtain ⟨es1, eg2⟩ := acc_ok.mp g2
+  rw [eg2] at h_14
+  obtain ⟨n1, _, g3, h_15⟩ := bind_ok.mp h_14
+  obtain ⟨_, eg3⟩ := load64_ok.mp g3
+  rw [eg3] at h_15
+  obtain ⟨_, d1, first, h_16⟩ := bind_ok.mp h_15
+  obtain ⟨_, d2, portfolio, h_17⟩ := bind_ok.mp h_16
+  obtain ⟨t2, _, g4, h_18⟩ := bind_ok.mp h_17
+  obtain ⟨et2, eg4⟩ := acc_ok.mp g4
+  rw [eg4] at h_18
+  obtain ⟨s2, _, g5, h_19⟩ := bind_ok.mp h_18
+  obtain ⟨es2, eg5⟩ := acc_ok.mp g5
+  rw [eg5] at h_19
+  obtain ⟨n2, _, g6, h_20⟩ := bind_ok.mp h_19
+  obtain ⟨_, eg6⟩ := load64_ok.mp g6
+  rw [eg6] at h_20
+  obtain ⟨_, d3, second, h_21⟩ := bind_ok.mp h_20
+  obtain ⟨_, d4, matcher, bound⟩ := bind_ok.mp h_21
+  rw [et1, es1] at first
+  rw [et2, es2] at second
+  simp only [AccountView.dataPtr] at *
+  refine ⟨c, _, _, _, _, mb, vb, handover, received, ?_, eb, ?_, ew, d1, d2, d3, d4, n1, n2, first, portfolio, second, matcher, bound⟩
+  · unfold held; rw [← em]; exact emb
+  · unfold held; rw [← ev]; exact evb
+
+/-- What the calls after the handover have to leave alone for the deposits to be read against the state before them.
+    The program does not ask for it, and it is not proved here: the calls get neither the program's stack nor, as a
+    writable account, anything named here, but what a called program does is no part of these proofs. -/
+structure Untouched (a w t : SvmState) (ctx arr values c : UInt64) : Prop where
+  curve : t.readU64 (ctx + Ctx.curve) = c
+  list : ∀ i : UInt64, i = 8 ∨ i = 11 ∨ i = 12 ∨ i = 15 ∨ i = 19 → t.readU64 (arr + 8 * i) = a.readU64 (arr + 8 * i)
+  buffer : t.readU64 (values + Val.buffer) = w.readU64 (values + Val.buffer)
+  vault : t.readU64 (values + Val.vault) = w.readU64 (values + Val.vault)
+  reserve : t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve)
+  paid : t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid)
+
+theorem grown {after before amount : UInt64} (h : after - before = amount) (fits : before.toNat + amount.toNat < 2 ^ 64) :
+    after.toNat = before.toNat + amount.toNat := by
+  have e := congrArg UInt64.toNat h
+  rw [UInt64.toNat_sub] at e
+  have := after.toNat_lt
+  have := before.toNat_lt
+  omega
+
+/-- Conservation over whole numbers, from the state `a` after the handover to the state `t` at the end: the reserve and
+    the buffer that the receivers held are gone from them, the vault has exactly both more, the market's buffer has the
+    buffer more and the pool's portfolio has the reserve as capital. `vault` and `buffer` are what was there before,
+    which with the deposits has to fit in a word, as the supply of a mint does. -/
+theorem conserved {ctx arr values c : UInt64} {a w t : SvmState} {buffer vault : UInt64}
+    (received : checkReceived arr c a = .ok () a) (stored : w.readU64 (values + Val.buffer) = buffer ∧ w.readU64 (values + Val.vault) = vault)
+    (same : Untouched a w t ctx arr values c) (after : Deposited t ctx arr values)
+    (fits : vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64)
+    (pot : buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64) :
+    (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
+    (held a arr 19 tokenAmount).toNat = (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+    held t arr 8 tokenAmount = 0 ∧ held t arr 19 tokenAmount = 0 ∧
+    (held t arr 11 tokenAmount).toNat = vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+    (held t arr 12 Mkt.buffer).toNat = buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+    (held t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat := by
+  obtain ⟨r8, r19, _⟩ := received_checked received
+  have capital := after.capital
+  have pots := after.buffer
+  have all := after.vault
+  rw [same.curve, same.reserve] at capital
+  rw [same.curve, same.paid, same.buffer, stored.1] at pots
+  rw [same.curve, same.reserve, same.paid, same.vault, stored.2] at all
+  have sum : (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)).toNat =
+      (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat := plus (by omega)
+  refine ⟨congrArg UInt64.toNat r8, congrArg UInt64.toNat r19, after.reserveEmpty, after.bufferEmpty, ?_, ?_, congrArg UInt64.toNat capital⟩
+  · have := grown all (by omega)
+    unfold held; omega
+  · exact grown pots pot
+
+/-- The same for a successful run: the handover leads to a state `a` and the deposits from `w` to the end `z`, and
+    conservation between them holds if the calls leave the named words alone and the sums fit. -/
+theorem graduate_conserves {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
+    (room : 120 ≤ s.stackSp.toNat) :
+    ∃ (ctx values c : UInt64) (h0 a w z : SvmState) (buffer vault : UInt64),
+      callHandover ctx arr h0 = .ok () a ∧ Deposits ctx arr values w z ∧ buffer = held a arr 12 Mkt.buffer ∧ vault = held (a.writeU64 (values + Val.buffer) buffer) arr 11 tokenAmount ∧
+      (Untouched a w z ctx arr values c →
+        vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 →
+        buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 →
+        (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
+        (held a arr 19 tokenAmount).toNat = (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+        held z arr 8 tokenAmount = 0 ∧ held z arr 19 tokenAmount = 0 ∧
+        (held z arr 11 tokenAmount).toNat = vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+        (held z arr 12 Mkt.buffer).toNat = buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+        (held z arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat) := by
+  obtain ⟨ctx, values, _, _, _, _, _, _, s5, z, _, fit, _, _, _, _, _, _, _, _, market, _, after⟩ := graduate_means h room
+  obtain ⟨c, h0, a, b, w, buffer, vault, handover, received, eb, ebb, ev, ew, calls⟩ := market_runs market
+  have at40 : (values + Val.buffer).toNat = values.toNat + 40 := plus (by show values.toNat + 40 < _; omega)
+  have at48 : (values + Val.vault).toNat = values.toNat + 48 := plus (by show values.toNat + 48 < _; omega)
+  have stored : w.readU64 (values + Val.buffer) = buffer ∧ w.readU64 (values + Val.vault) = vault := by
+    subst ew
+    refine ⟨?_, SvmState.readU64_writeU64_same _ _ _⟩
+    rw [(wrote64 _ (by omega)).r64 (by omega) (by omega), ebb, SvmState.readU64_writeU64_same]
+  exact ⟨ctx, values, c, h0, a, w, z, buffer, vault, handover, calls, eb, by rw [← ebb]; exact ev,
+    fun same fits pot => conserved received stored same after fits pot⟩
+
+/-! ### The reservation -/
+
+/-- What `reservedCeiling` returns: the reservation of the price account's price and depth, with the price inside the
+    policy's bounds. -/
+theorem reserved_ceiling {arr c ceiling : UInt64} {s t : SvmState} (h : reservedCeiling arr c s = .ok ceiling t) :
+    ∃ (price depth : UInt64), price = s.readU64 (s.readU64 (arr + 8 * 7) + 88 + Price.price) ∧
+      depth = s.readU64 (s.readU64 (arr + 8 * 7) + 88 + Price.depthA) + s.readU64 (s.readU64 (arr + 8 * 7) + 88 + Price.depthB) ∧
+      Policy.PRICE_MIN ≤ price ∧ price ≤ Policy.PRICE_MAX ∧ ceiling.toNat = GraduationSpec.reservation price.toNat depth.toNat ∧ t = s := by
+  unfold reservedCeiling at h
+  obtain ⟨a, s1, h1, h_1⟩ := bind_ok.mp h
+  obtain ⟨ea, rfl⟩ := acc_ok.mp h1
+  obtain ⟨o, s2, h2, h_2⟩ := bind_ok.mp h_1
+  have e2 := keyIs_same h2
+  subst s2
+  obtain ⟨_, s3, h3, h_3⟩ := bind_ok.mp h_2
+  obtain ⟨_, rfl⟩ := require_ok.mp h3
+  obtain ⟨len, s4, h4, h_4⟩ := bind_ok.mp h_3
+  obtain ⟨_, rfl⟩ := len_ok.mp h4
+  obtain ⟨_, s5, h5, h_5⟩ := bind_ok.mp h_4
+  obtain ⟨_, rfl⟩ := require_ok.mp h5
+  obtain ⟨magic, s6, h6, h_6⟩ := bind_ok.mp h_5
+  obtain ⟨_, rfl⟩ := load64_ok.mp h6
+  obtain ⟨_, s7, h7, h_7⟩ := bind_ok.mp h_6
+  obtain ⟨_, rfl⟩ := require_ok.mp h7
+  obtain ⟨same, s8, h8, h_8⟩ := bind_ok.mp h_7
+  obtain ⟨_, s9, h9, h_9⟩ := bind_ok.mp h_8
+  obtain ⟨_, rfl⟩ := equal_ok h8 h9
+  obtain ⟨price, s10, h10, h_10⟩ := bind_ok.mp h_9
+  obtain ⟨ep, rfl⟩ := load64_ok.mp h10
+  obtain ⟨_, s11, h11, h_11⟩ := bind_ok.mp h_10
+  obtain ⟨bounds, rfl⟩ := require_ok.mp h11
+  obtain ⟨depthA, s12, h12, h_12⟩ := bind_ok.mp h_11
+  obtain ⟨eda, rfl⟩ := load64_ok.mp h12
+  obtain ⟨depthB, s13, h13, h_13⟩ := bind_ok.mp h_12
+  obtain ⟨edb, rfl⟩ := load64_ok.mp h13
+  obtain ⟨_, s14, h14, h_14⟩ := bind_ok.mp h_13
+  obtain ⟨_, rfl⟩ := require_ok.mp h14
+  obtain ⟨cap, s15, h15, h_15⟩ := bind_ok.mp h_14
+  obtain ⟨ec, rfl⟩ := ceiling_ok h15
+  obtain ⟨_, s16, h16, h_16⟩ := bind_ok.mp h_15
+  obtain ⟨_, rfl⟩ := require_ok.mp h16
+  obtain ⟨er, rfl⟩ := pure_ok.mp h_16
+  simp only [AccountView.dataPtr] at *
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at bounds
+  have capNat : cap.toNat ≤ 10000000000000 := by rw [ec]; exact Nat.min_le_left _ _
+  refine ⟨price, depthA + depthB, by rw [ep, ea], by rw [eda, edb, ea], bounds.1, bounds.2, ?_, trivial⟩
+  unfold GraduationSpec.reservation
+  rw [← ec, er, UInt64.toNat_div, UInt64.toNat_add, UInt64.toNat_mul]
+  show (cap.toNat * 3 % 2 ^ 64 + 3) % 2 ^ 64 / 4 = _
+  omega
+
+/-- A successful `reserveMarket` asks Core, after creating the account, for the ceiling that `reserved_ceiling`
+    describes. -/
+theorem reserve_runs {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : reserveMarket arr data program s = .ok u t) :
+    ∃ (keys c ceiling : UInt64) (s1 s2 s3 s4 : SvmState), reservedCeiling arr c s1 = .ok ceiling s2 ∧
+      createReserved arr data keys s3 = .ok () s4 ∧ callCreateMarket arr keys ceiling s4 = .ok () t := by
+  unfold reserveMarket at h
+  obtain ⟨keys, _, _, h_1⟩ := bind_ok.mp h
+  obtain ⟨_, _, _, h_2⟩ := bind_ok.mp h_1
+  obtain ⟨_, _, _, h_3⟩ := bind_ok.mp h_2
+  obtain ⟨_, _, _, h_4⟩ := bind_ok.mp h_3
+  obtain ⟨c, _, _, h_5⟩ := bind_ok.mp h_4
+  obtain ⟨ceiling, s2, found, h_6⟩ := bind_ok.mp h_5
+  obtain ⟨_, _, _, h_7⟩ := bind_ok.mp h_6
+  obtain ⟨_, s3, _, h_8⟩ := bind_ok.mp h_7
+  obtain ⟨_, s4, created, asked⟩ := bind_ok.mp h_8
+  exact ⟨keys, c, ceiling, _, s2, s3, s4, found, created, asked⟩
 
 end PerpUpG0004.GraduationProofs

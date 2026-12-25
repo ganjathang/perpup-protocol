@@ -30,7 +30,7 @@ namespace PerpUpG0004.Verifier
 @[noinline] def checkCeiling (m ceiling : UInt64) : SolanaM Unit := do
   let reserved ← loadU64 m Mkt.maxOi
   SolanaM.require (reserved <= ceiling) errCeiling
-  SolanaM.require (reserved >= ceiling * Policy.RESERVATION_MIN_NUM / Policy.RESERVATION_MIN_DEN) errCeiling
+  SolanaM.require (reserved >= (ceiling * Policy.RESERVATION_MIN_NUM + (Policy.RESERVATION_MIN_DEN - 1)) / Policy.RESERVATION_MIN_DEN) errCeiling
 
 /-- Priced once, now, at the evidence's price, with the indices of a first price and nothing else.
     `buffer` is what the graduation deposited; a stranger's deposit comes on top. -/

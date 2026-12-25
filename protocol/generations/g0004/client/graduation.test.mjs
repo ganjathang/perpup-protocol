@@ -7,7 +7,8 @@ import test from 'node:test';
 import {harnessIds} from '../sources/generate.mjs';
 import {SYSTEM_PROGRAM} from './addresses.mjs';
 import {SIZE, MAGIC, LAYOUTS as CORE} from './core-accounts.mjs';
-import {PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, readPool, reservationRent, reservedMarketAddress} from './graduation.mjs';
+import {PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, openingRoom, readPool, reservationRent, reservedCeiling,
+  reservedMarketAddress} from './graduation.mjs';
 
 const WRAPPER = 'Sysvar1nstructions1111111111111111111111111';
 const CORE_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -33,8 +34,9 @@ test('an empty pool gets number zero', async () => {
 });
 
 test('a reservation is used while its ceiling is between one half and the whole of the current one', async () => {
-  for (const [maxOi, reserved] of [[499n, false], [500n, true], [1000n, true], [1001n, false]]) {
-    assert.deepEqual(await chooses({0: market({maxOi, slot: 9_999n})}), {number: reserved ? 0n : 1n, reserved}, `${maxOi}`);
+  for (const [ceiling, maxOi, reserved] of [[1000n, 499n, false], [1000n, 500n, true], [1000n, 1000n, true], [1000n, 1001n, false],
+    [1001n, 500n, false], [1001n, 501n, true], [1n, 1n, true]]) {
+    assert.deepEqual(await chooses({0: market({maxOi, slot: 9_999n})}, {ceiling}), {number: reserved ? 0n : 1n, reserved}, `${ceiling} ${maxOi}`);
   }
 });
 
@@ -61,6 +63,24 @@ test('the quantities of a graduation', () => {
   const quantities = matcherQuantities(price, depth, 500_000_000n);
   assert.deepEqual(quantities, {depth: 6_000_000_000n, baseCapacity: 666_666n, maxOi: 1_333_332n});
   assert.equal(reservationRent({rentBase: 890_880n, rentPerByte: 6_960n}), 890_880n + 6_960n * 456n);
+});
+
+test('a reservation asks for three quarters of the ceiling, rounded up, which loses no contract of the capacity', () => {
+  const [price, depth] = [50_000_000n, 3_000_005_000n];
+  assert.equal(marketCeiling(price, depth), 800_001n);
+  assert.equal(reservedCeiling(price, depth), 600_001n);
+  assert.deepEqual(matcherQuantities(price, depth, 500_000_000n), {depth: 450_000_750n, baseCapacity: 600_001n, maxOi: 1_200_002n});
+  assert.equal(reservedCeiling(price, 5_000n), 1n);
+  assert.equal(reservedCeiling(price, 3_000n), 0n);
+});
+
+test('the opening room is the smaller of the matcher limit and what the market ceiling leaves', () => {
+  const pool = {money: 500_000_000n, depth: 450_000_750n, maxOi: 1_500_002n, mark: 40_000_000n};
+  assert.equal(openingRoom(pool, {held: 0n, open: 0n, ceiling: 600_001n}), 600_001n);
+  assert.equal(openingRoom(pool, {held: 0n, open: 0n, ceiling: 2_000_000n}), 750_001n);
+  assert.equal(openingRoom(pool, {held: 750_001n, open: 0n, ceiling: 2_000_000n}), 0n);
+  assert.equal(openingRoom(pool, {held: 0n, open: 600_001n, ceiling: 600_001n}), 0n);
+  assert.equal(openingRoom({...pool, maxOi: 10n}, {held: 4n, open: 0n, ceiling: 100n}), 6n);
 });
 
 test('an account that is no pool record is none', () => {

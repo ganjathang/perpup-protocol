@@ -12,23 +12,7 @@ const RESERVATION: u32 = 1450;
 const CEILING: u32 = 1451;
 const CAPACITY: u32 = 1452;
 
-/// The transaction is refused by `program` with `code` and changes nothing but the fee.
-#[track_caller]
-fn refused(world: &World, ixs: &[Instruction], signers: &[&Keypair], program: &'static str, code: u32) -> Outcome {
-    let out = send(&mut world.clone(), signers, ixs);
-    assert!(out.matches(&Expect::Code(program, code)), "expected {program} {code}, got {} from {}", out.error, out.program);
-    assert!(out.changed.is_empty(), "a refusal changes nothing");
-    out
-}
-#[track_caller]
-fn accepted(world: &mut World, ixs: &[Instruction], signers: &[&Keypair]) -> Outcome {
-    let out = send(world, signers, ixs);
-    assert!(out.accepted, "{} from {}", out.error, out.program);
-    out
-}
-
 impl World {
-    fn word(&self, account: Address, at: usize) -> u64 { u64_at(&self.data(account), at) }
     /// The terms of a graduation of `site` in the current slot.
     fn terms(&self, depth: u64) -> Terms { Terms { price: PRICE, depth, reserve: RESERVE, buffer: BUFFER, slot: self.now().0 } }
     /// The graduation succeeds and leaves exactly these balances and records.
@@ -64,34 +48,18 @@ impl Pool {
     fn pool_key(&self) -> Address { self.key }
 }
 
-/// A trader's portfolio in Core with `money`, then a buy and the close of the same quantity against the pool.
+/// A buy and the close of the same quantity against the pool.
 fn trade_and_close(world: &mut World, g: &Graduation) -> (Outcome, Outcome) {
     let p = g.pool;
-    let trader = wallet("alice");
-    let portfolio = wallet("alice's portfolio");
-    let money = 100_000_000u64;
-    let create = world.create_account(portfolio.pubkey(), 904, core());
-    let init = Instruction { program_id: core(), accounts: vec![r(dex()), ws(portfolio.pubkey()), rs(trader.pubkey())], data: vec![5] };
-    let deposit = Instruction { program_id: core(), data: [&[6][..], &money.to_le_bytes()].concat(),
-        accounts: vec![r(dex()), w(portfolio.pubkey()), rs(trader.pubkey()), w(quote_of("alice")), r(quote()), w(vault()), r(TOKEN)] };
-    accepted(world, &[create, init, deposit], &[&portfolio, &trader]);
-    let fill = |buys: bool, only_reduces: bool, quantity: u64| Instruction {
-        program_id: core(),
-        data: [&[23, only_reduces as u8, buys as u8][..], &quantity.to_le_bytes(), &(if buys { 1_000_000_000_000u64 } else { 1 }).to_le_bytes()].concat(),
-        accounts: vec![r(dex()), w(portfolio.pubkey()), rs(trader.pubkey()), w(p.portfolio), r(matcher_program()), w(p.matcher), r(INSTRUCTIONS), w(p.market)],
-    };
+    let alice = world.trader("alice", p, 100_000_000);
     let quantity = world.word(p.matcher, 224) / 2;
     assert!(quantity > 0);
-    let buy = fill(true, false, quantity);
-    let opened = accepted(world, &[compute_limit(1_400_000), buy], &[&trader]);
-    assert_eq!(world.word(p.market, 320), quantity, "open interest long");
-    assert_eq!(world.word(p.market, 328), quantity, "open interest short");
+    let opened = alice.trades(world, true, false, quantity);
+    assert_eq!(world.contracts(&p), (quantity, quantity));
     let ask = world.word(p.matcher, 16);
     assert!(ask > PRICE && ask <= PRICE + PRICE * 75 / 10_000, "a buy pays more than the mark: {ask}");
-    let sell = fill(false, true, quantity);
-    let closed = accepted(world, &[compute_limit(1_400_000), sell], &[&trader]);
-    assert_eq!(world.word(p.market, 320), 0);
-    assert_eq!(world.word(p.market, 328), 0);
+    let closed = alice.trades(world, false, true, quantity);
+    assert_eq!(world.contracts(&p), (0, 0));
     assert!(world.word(p.matcher, 16) < PRICE);
     (opened, closed)
 }
@@ -118,7 +86,7 @@ fn full_path_from_the_reservation_to_a_closed_trade() {
     assert_eq!(world.word(dex(), 72), dex_counter + 1);
     assert!(!world.exists(p.key));
     let ceiling = world.terms(2 * DEPTH).quantities().ceiling;
-    assert_eq!(world.word(p.market, 248), ceiling);
+    assert_eq!(world.word(p.market, 248), (ceiling * 3).div_ceil(4));
     assert_eq!(world.word(p.market, 280), 0, "unpriced");
     assert_eq!(key_at(&world.data(p.market), 80), p.reward);
     assert_eq!(key_at(&world.data(p.market), 144), p.key, "the pool is the buffer's key");
@@ -241,30 +209,30 @@ fn stale_missing_or_newer_evidence_moves_nothing() {
     world.run(|w| step_sell(w, &site_a(), "alice", 1_000_000, false));
 }
 
+/// At most the current ceiling and at least half of it, rounded up: with the price unchanged, from three quarters to
+/// one and a half times the depth of the reservation.
 #[test]
 fn the_reserved_ceiling_is_a_bound() {
-    let mut world = World::reserved();
-    let reserved = world.terms(2 * DEPTH).quantities().ceiling;
-    let at = |world: &World, depth_per_venue: u64| {
+    let world = World::reserved();
+    let reserved = (world.terms(2 * DEPTH).quantities().ceiling * 3).div_ceil(4);
+    assert_eq!(world.word(Pool::new(site_a(), 7).market, 248), reserved);
+    let at = |depth_per_venue: u64| {
         let mut w = world.clone();
         w.pass(1);
         w.round_at(&site_a(), 5_000_000, depth_per_venue);
         w
     };
-    // Less depth than at the reservation: the reserved ceiling is above the current one.
-    let low = at(&world, DEPTH - 1_000_000_000);
-    refused(&low, &low.graduation().ixs(), &[], "Wrapper", CEILING);
-    // The same ceiling, and twice as much: the reservation is exactly half and still serves.
-    let mut same = at(&world, DEPTH);
-    let g = same.graduation();
-    same.graduates(&g, 2 * DEPTH);
-    let mut double = at(&world, 2 * DEPTH);
-    assert_eq!(double.terms(4 * DEPTH).quantities().ceiling / 2, reserved);
-    let g = double.graduation();
-    double.graduates(&g, 4 * DEPTH);
-    let more = at(&world, 2 * DEPTH + 1_000_000_000);
-    refused(&more, &more.graduation().ixs(), &[], "Wrapper", CEILING);
-    world.pass(1);
+    for (venue, halves) in [(DEPTH / 4 * 3, false), (DEPTH / 2 * 3, true)] {
+        let mut edge = at(venue);
+        let ceiling = edge.terms(2 * venue).quantities().ceiling;
+        assert_eq!(if halves { ceiling.div_ceil(2) } else { ceiling }, reserved);
+        let g = edge.graduation();
+        edge.graduates(&g, 2 * venue);
+    }
+    for venue in [DEPTH / 4 * 3 - 1_000_000_000, DEPTH / 2 * 3 + 1_000_000_000] {
+        let outside = at(venue);
+        refused(&outside, &outside.graduation().ixs(), &[], "Wrapper", CEILING);
+    }
 }
 
 #[test]
@@ -365,6 +333,6 @@ fn faulty_wrappers_cannot_graduate() {
     let path = format!("{directory}/fault_ceiling.so");
     let mut world = World::reserved_with(&[("WRAPPER", &path)]);
     world.pass(1);
-    world.round_at(&site_a(), 5_000_000, DEPTH - 1_000_000_000);
+    world.round_at(&site_a(), 5_000_000, DEPTH / 4 * 3 - 1_000_000_000);
     refused(&world, &world.graduation().ixs(), &[], "Verifier", 1360);
 }
