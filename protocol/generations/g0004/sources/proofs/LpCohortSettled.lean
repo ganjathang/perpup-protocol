@@ -25,7 +25,7 @@ open PerpUpG0004.CallFrame (Within within_guarded RunFits Fitting Same Spaced)
 /-- What the orders of one run are made of: the `status` and the `place` that choose the first order, which no statement below ties to
     the accounts, the status and the amounts of the fee settlement, the lamports of the record's address and the ones it shall have, the cohort's
     payment, whether the pool holds a position, and the program id. `values` is the state whose values the payment is
-    computed from: the one after the fee settlement. -/
+    computed from; `Cohort` and `Settled` say what ties it to the entry and the exit. -/
 structure Plan where
   status : UInt64
   place : UInt64
@@ -56,9 +56,11 @@ def marginOf (m : SvmState) (a : UInt64 → UInt64) : UInt64 := m.readU64 (a 4 +
 def initialOf (m : SvmState) (a : UInt64 → UInt64) : UInt64 := m.readU64 (a 4 + 88 + Pfl.im)
 def epochOf (m : SvmState) (a : UInt64 → UInt64) : UInt64 := m.readU64 (a 1 + 88 + Pool.lockEpoch)
 
-/-- The pending profit that the program reads for the pool block `block` from the accounts as they stand in `m`. -/
-def Pending (m : SvmState) (block profit : UInt64) : Prop :=
-  ∃ r, (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → r.mem x = m.mem x) ∧ pendingProfit block r = .ok profit r
+/-- The program reads the pending profit `profit` for the pool block `block` in a state with the account memory of `m` and the
+    13 account pointers that the block has in `s`. -/
+def Pending (s m : SvmState) (block profit : UInt64) : Prop :=
+  ∃ r, (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → r.mem x = m.mem x) ∧ (∀ i : UInt64, i.toNat < 13 → acct r block i = acct s block i) ∧
+    pendingProfit block r = .ok profit r
 
 /-- What an accepted run has checked, whatever the called programs did. -/
 structure Cohort (s : SvmState) (arr program : UInt64) (g : Plan) : Prop where
@@ -74,8 +76,9 @@ structure Cohort (s : SvmState) (arr program : UInt64) (g : Plan) : Prop where
   /-- The payment is the locked shares' part of the equity, rounded down. -/
   pay : g.pay = shareOf (lockedOf g.values (role s arr)) (capitalOf g.values (role s arr 4) + marginOf g.values (role s arr))
     (supplyOf g.values (role s arr) + lockedOf g.values (role s arr))
-  /-- The locked shares' part of the pending profit rounds to zero. -/
-  profit : ∃ y, Pending g.values (arr + 8) y ∧ shareOf (lockedOf g.values (role s arr)) y (supplyOf g.values (role s arr) + lockedOf g.values (role s arr)) = 0
+  /-- The locked shares' part of a pending-profit value rounds to zero. `Pending` witnesses that value in a state with the
+      account memory of `g.values` and the block's account pointers of the entry. -/
+  profit : ∃ y, Pending s g.values (arr + 8) y ∧ shareOf (lockedOf g.values (role s arr)) y (supplyOf g.values (role s arr) + lockedOf g.values (role s arr)) = 0
   least : g.pay ≤ availableQuote (capitalOf g.values (role s arr 4)) (capitalOf g.values (role s arr 4) + marginOf g.values (role s arr)) (initialOf g.values (role s arr))
   unpaidFits : (unpaid g.values (role s arr 1)).toNat + g.pay.toNat < 2 ^ 64
   epochFits : epochOf g.values (role s arr) ≠ 0xffffffffffffffff
@@ -89,9 +92,8 @@ def settledAs (b : SvmState) (pool pay : UInt64) : SvmState :=
   ((b.writeU64 (pool + 88 + Pool.settledUnpaid) (b.readU64 (pool + 88 + Pool.settledUnpaid) + pay)).writeU64 (pool + 88 + Pool.lockedShares) 0).writeU64
     (pool + 88 + Pool.lockEpoch) (b.readU64 (pool + 88 + Pool.lockEpoch) + 1)
 
-/-- The premises about the accounts that no check gives. They, the instruction data and the program id lie beside each
-    other, as the loader places them. The keys of pool, share mint, market, portfolio, release escrow and record are none
-    of the listed keys, which are those of the accounts that the orders name as writable. -/
+/-- The premises about the accounts that no check gives. The accounts satisfy `Spaced`, and the instruction data and program id
+    each lie beside and differ from every account. `Layout` requires the listed key inequalities for each role. -/
 structure Layout (room : UInt64 → Nat) (s : SvmState) (arr data program : UInt64) : Prop where
   spaced : Spaced room s arr 17
   data : Account data ∧ ∀ i : UInt64, i.toNat < 17 → Beside room (role s arr i) data ∧ data ≠ role s arr i
@@ -117,7 +119,8 @@ structure Settled (room : UInt64 → Nat) (s t : SvmState) (arr data program : U
   /-- The balance of the release escrow rises by the payment, as a 64-bit word. -/
   gain : held t (role s arr 14) = held s (role s arr 14) + g.pay
   record : EndWritten t (role s arr 15) (epochOf s (role s arr)) (lockedOf s (role s arr)) g.pay
-  /-- The order names this program as owner of the record's account and asks for the lamports that the instruction data names. -/
+  /-- The funding target is the instruction's `fund` word. Transfer orders only the shortfall, and Assign names the supplied
+      program id under the stated premises. -/
   owner : g.owner = readPubkey s program
   fund : g.fund = s.readU64 (data + 1)
 
@@ -524,6 +527,13 @@ theorem cohort_runs {arr data program : UInt64} {s : SvmState} (i : Input s arr 
   have mem2 : v1.mem = m.mem := by
     simp only [stackAlloc, rawStackAlloc, SvmStep.ok.injEq] at al
     obtain ⟨-, rfl⟩ := al; rfl
+  have slotr (j : UInt64) (l : j.toNat < 13) : acct r (arr + 8) j = acct s (arr + 8) j := by
+    refine Eq.trans ?_ ((slotm j l).trans (named j l).symm)
+    have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (by simp; omega)
+    have ej : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega
+    have e : (arr + 8 + 8 * j).toNat = arr.toNat + 8 + 8 * j.toNat := by rw [plus (by omega), e8, ej]
+    have ls := us.low
+    exact read64_same (by omega) fun y b _ => rm' y (.inr (by omega))
   unfold capitalOf at vc ve va fe
   simp only [slotm Blk.portfolio (by decide), slotm Blk.pool (by decide), slotm Blk.shareMint (by decide), mem1] at vc ve vl vt va fe ft
   obtain ⟨e, ep, zero, least⟩ := cohort_ok cp
@@ -578,7 +588,7 @@ theorem cohort_runs {arr data program : UInt64} {s : SvmState} (i : Input s arr 
   rw [← List.append_nil (if pay = 0 then _ else _)]
   refine .part hd.1 fun _ x ex => .done fun _ t et => ?_
   steps [raise] at et
-  refine ⟨⟨settler, ?_, ⟨empty, free⟩, by simpa [lockedOf] using locked, fe, ft, ep, ⟨_, ⟨r, fun y l => (rm' y (.inr (by omega))).trans (by rw [mem2]), rp⟩, zero⟩, least, ?_, ?_⟩, s2, z, u, c, w, x, ⟨us, hs⟩, prep, ⟨uz, hz⟩, rec', rfl, hd.2 _ _ ex, et⟩
+  refine ⟨⟨settler, ?_, ⟨empty, free⟩, by simpa [lockedOf] using locked, fe, ft, ep, ⟨_, ⟨r, fun y l => (rm' y (.inr (by omega))).trans (by rw [mem2]), slotr, rp⟩, zero⟩, least, ?_, ?_⟩, s2, z, u, c, w, x, ⟨us, hs⟩, prep, ⟨uz, hz⟩, rec', rfl, hd.2 _ _ ex, et⟩
   · obtain ⟨_, r', -, -, -, f⟩ := prep
     rcases f with ⟨gone, -⟩ | ⟨-, e, -, c, -⟩
     · exact .inl gone
@@ -717,9 +727,9 @@ theorem settling_keeps_covered (h : Accepted room s t arr data program) (sum : (
   unfold Covered at covered ⊢
   exact ⟨z, by omega⟩
 
-/-- **Every other account stays**: one at `x` that is not the pool and lies beside the 17 keeps its header, except the
-    lamports, and the first 4,104 bytes of its data. If the instruction names it, this needs that its key is none of the
-    seven that an order names as writable. So other pools, lots, requests and epoch records stay. -/
+/-- **Other accounts.** An account other than the pool satisfying the spacing condition retains `Same` if, when listed, its key
+    differs from all seven potentially writable keys: its header, except the lamports, and the first 4,104 bytes of its
+    data. This covers other pools, lots, requests and epoch records that meet these conditions. -/
 theorem settling_keeps_other (h : Accepted room s t arr data program) {x : UInt64} (ax : Account x) (beside : ∀ i : UInt64, i.toNat < 17 → Beside room (role s arr i) x)
     (other : x ≠ role s arr 1)
     (keys : (∃ i : UInt64, i.toNat < 17 ∧ x = role s arr i) → ∀ j ∈ [0, 3, 4, 7, 9, 14, 15], readPubkey s (x + 8) ≠ readPubkey s (role s arr j + 8)) : Same x s t := by
@@ -742,12 +752,12 @@ structure Figures (x : LpModel.State) (m : SvmState) (a : UInt64 → UInt64) (pr
   unpaid_ : x.unpaid = (unpaid m (a 1)).toNat
   epoch : x.epoch = (epochOf m a).toNat
 
-/-- **The payment is the model's.** There is a state `m`, the one after the fee settlement, with the locked shares, the supply,
-    the epoch and the unpaid amount of the entry, so that for every state of the model with the `Figures` of `m` the
-    model's step `settleCohort` succeeds with the same payment. After it the model has the capital, the locked shares, the epoch
-    and the unpaid amount that the accounts have after the run. The release escrow of the model rises by the same payment. -/
+/-- **The payment is the model's.** There exist `m` and `profit` satisfying `Pending` and the four entry equalities such that
+    every model state matching their `Figures` settles for the recorded payment and matches the four stated exit figures.
+    `Pending` ties the profit to the account memory of `m` and the block's account pointers of the entry. The release
+    escrow of the model rises by the same payment. That `m` is the state after the fee settlement is not part of the statement. -/
 theorem settling_model (h : Accepted room s t arr data program) : let a := role s arr
-    ∃ m profit, Pending m (arr + 8) profit ∧ lockedOf m a = lockedOf s a ∧ supplyOf m a = supplyOf s a ∧ epochOf m a = epochOf s a ∧ unpaid m (a 1) = unpaid s (a 1) ∧
+    ∃ m profit, Pending s m (arr + 8) profit ∧ lockedOf m a = lockedOf s a ∧ supplyOf m a = supplyOf s a ∧ epochOf m a = epochOf s a ∧ unpaid m (a 1) = unpaid s (a 1) ∧
       ∀ x : LpModel.State, Figures x m a profit → LpModel.cohortPayment x = (setAside t a).toNat ∧
         ∃ y, LpModel.settleCohort x = some y ∧ y.free = (capitalOf t (a 4)).toNat ∧ y.locked = (lockedOf t a).toNat ∧ y.epoch = (epochOf t a).toNat ∧
           y.unpaid = (unpaid t (a 1)).toNat ∧ y.releaseEscrow = x.releaseEscrow + (setAside t a).toNat := by

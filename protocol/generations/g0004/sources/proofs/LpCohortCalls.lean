@@ -67,7 +67,7 @@ structure Settler (s : SvmState) (program : UInt64) (a : UInt64 → UInt64) : Pr
   quote : readPubkey s (a 10 + 8) = quoteMint
   token : readPubkey s (a 11 + 8) = tokenProgram
   core : readPubkey s (a 12 + 8) = coreProgram
-  /-- Account 14, into which the money goes, is the release escrow that the pool records. -/
+  /-- Account 14 has the release-escrow key recorded by the pool. -/
   escrow : readPubkey s (a 14 + 8) = readPubkey s (a 1 + 88 + Pool.releaseEscrow)
   system : readPubkey s (a 16 + 8) = ⟨0, 0, 0, 0⟩
 
@@ -193,7 +193,7 @@ theorem epoch_free {arr p program : UInt64} {bump : UInt8} {t t' : SvmState} {n 
 
 /-! ### The claim of a resolved position -/
 
-/-- Core's order to claim the leg at `place` of the pool's portfolio in a resolved market (17). Nobody signs. -/
+/-- Core's order to claim the leg at `place` of the pool's portfolio in a resolved market (17). The order names no signer. -/
 def claims (P : UInt64 → UInt64) (place : UInt64) : Calls :=
   Raw (P Blk.core) [(P Blk.market, 1, 0), (P Blk.portfolio, 1, 0)] 2 fun m d => m d = 17 ∧ m (d + 1) = place.toUInt8
 
@@ -245,8 +245,8 @@ theorem claimed_runs {block place : UInt64} {s : SvmState} (b : Block s block) (
 
 /-! ### The withdrawal -/
 
-/-- Core's order to pay `amount` out of the pool's capital into `tokens` (7). The pool signs. If the pool holds a position,
-    the market follows as an eighth account, which the order does not name as writable. -/
+/-- Core's order to pay `amount` out of the pool's capital into `tokens` (7). The order names the pool as signer. If the pool holds a
+    position, the market follows as an eighth account, which the order does not name as writable. -/
 def withdrawals (P : UInt64 → UInt64) (positioned tokens amount : UInt64) : Order where
   program := P Blk.core
   accounts := (deposits P tokens amount).accounts ++ if positioned = 0 then [] else [(P Blk.market, 0, 0)]
@@ -362,8 +362,8 @@ theorem withdrawn_runs {block tokens positioned amount : UInt64} {s : SvmState} 
     exact sends (by omega) handled high (sent_called (o := withdrawals (acct s block) positioned tokens amount) (d := 616) (len := 9) use e (by omega) (q ▸ rows) hd (by rw [q]; rfl) op ⟨rfl, am⟩
       (by rw [q]; exact (by decide : (168 : UInt64).toNat + 56 * 8 ≤ 776)) high)
 
-/-- What an accepted withdrawal of `amount` has checked, whatever Core did: the capital that Core records and the balance of
-    `dest`, before and after. -/
+/-- What an accepted withdrawal of `amount` has checked, whatever Core did. For a nonzero withdrawal, final capital equals the
+    supplied `free` less `amount`, and the destination balance increases by `amount` modulo 2^64. -/
 structure Withdrawn (P : UInt64 → UInt64) (positioned dest free amount : UInt64) (s t : SvmState) : Prop where
   sent : Sent 776 (withdrawals P positioned dest amount) s t
   least : amount ≤ free

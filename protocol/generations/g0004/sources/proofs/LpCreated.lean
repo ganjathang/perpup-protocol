@@ -129,15 +129,15 @@ theorem raw_runs {s u : SvmState} {b i d n len seeds q : UInt64} {size : Nat} {o
 
 /-! ### The three orders to the System program -/
 
-/-- `Transfer` (2): `amount` lamports from `payer`, which signs, to `target`. -/
+/-- `Transfer` (2): `amount` lamports from `payer` to `target`. The order names the payer as signer. -/
 def fundOrder (system payer target amount : UInt64) : Calls :=
   Raw system [(payer, 1, 1), (target, 1, 0)] 12 fun m d => memReadU32 m d = 2 ∧ memReadU64 m (d + 4) = amount
 
-/-- `Allocate` (8): `size` bytes for `target`, which signs. -/
+/-- `Allocate` (8): `size` bytes for `target`. The order names the target as signer. -/
 def allocateOrder (system target size : UInt64) : Calls :=
   Raw system [(target, 1, 1)] 12 fun m d => memReadU32 m d = 8 ∧ memReadU64 m (d + 4) = size
 
-/-- `Assign` (1): `target`, which signs, goes to the program with the id `owner`. -/
+/-- `Assign` (1): `target` goes to the program with the id `owner`. The order names the target as signer. -/
 def assignOrder (system target : UInt64) (owner : Pubkey) : Calls :=
   Raw system [(target, 1, 1)] 36 fun m d => memReadU32 m d = 1 ∧
     (⟨memReadU64 m (d + 4), memReadU64 m (d + 12), memReadU64 m (d + 20), memReadU64 m (d + 28)⟩ : Pubkey) = owner
@@ -295,8 +295,8 @@ theorem assign_runs {system target program seeds : UInt64} {s : SvmState} (room 
 
 /-! ### A record account -/
 
-/-- What `createRecord` leaves: used stack and called programs, and, if the calls write data only within `room` and the accounts of
-    some `K` with payer and target lie beside each other, every account but these two. -/
+/-- What `createRecord` leaves: used stack and called programs. Under `Within` and the spacing and key conditions of
+    `Made.lets`, other accounts retain the bytes specified by `Same`. -/
 structure Made (payer target : UInt64) (s t : SvmState) : Prop where
   ran : Ran 480 s t
   handler : t.cpiHandler = s.cpiHandler
@@ -309,8 +309,8 @@ theorem Made.sent {size : Nat} {payer target : UInt64} {o : Order} {s t : SvmSta
 
 /-- **Creating a record account.** Whether it fails or not, it makes at most these calls to the program at `system`, in
     this sequence: the transfer of the lamports that are missing to `fund`, the allocation of `size` bytes and the assignment
-    to the id `owner`. If it succeeds, all of them succeeded, and it leaves everything but payer and target (`Made`). The id
-    is what stands at `program` when the assignment goes out; it is that of the entry if `program` lies beside the accounts
+    to the id `owner`. If it succeeds, all of them succeeded. Under `Within` and the spacing and key conditions of
+    `Made.lets`, other accounts retain the bytes specified by `Same`. The id is what stands at `program` when the assignment goes out; it is that of the entry if `program` lies beside the accounts
     and the calls write data only within `room`. The function checks nothing about the account itself. -/
 theorem create_within {payer system target program fund size seeds : UInt64} {s : SvmState} (room : 480 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
     (a1 : Account payer) (a2 : Account target) (own : Near s program) :

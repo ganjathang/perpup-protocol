@@ -57,7 +57,7 @@ instance (a : UInt64) : Silent (readClock a) := by silent [readClock]
 def opening (P : UInt64 → UInt64) (status place : UInt64) : List Calls :=
   if legCount ≤ place then [] else if status = 0 then [Placed (refreshes P)] else if status = 2 then [claims P place] else []
 
-/-- At most one order went out, and it names only market and portfolio as writable. -/
+/-- `Opened` records the stack, handler and conditional preservation properties of the opening stage. -/
 structure Opened (block : UInt64) (s r : SvmState) : Prop where
   ran : Ran 400 s r
   handler : r.cpiHandler = s.cpiHandler
@@ -251,8 +251,7 @@ theorem prepare_runs {block : UInt64} {s : SvmState} (b : Block s block) (room :
 
 /-! ### The record of the epoch -/
 
-/-- What `writeEpochEnd` has done from `t` to `w`: the orders for the account went out from `u` to `c`, and the program wrote
-    the record from `c` to `w`. -/
+/-- `Recorded` describes the states around creation, `u` and `c`, and the subsequent record writes, from `c` to `w`. -/
 structure Recorded (a : UInt64 → UInt64) (program pay : UInt64) (owner : Pubkey) (t u c w : SvmState) : Prop where
   before : Uses 232 t u
   handled : u.cpiHandler = t.cpiHandler

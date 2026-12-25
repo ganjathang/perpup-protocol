@@ -17,6 +17,8 @@ namespace PerpUpG0004.LpCohortChecks
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpCohortSettled
 open PerpUpG0004.LpCollected (role held Covered unpaid)
+open PerpUpG0004.LpFeeCalls (acct)
+open PerpUpG0004.LpCohortCalls (acct_role)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (RunFits Beside Spaced)
 open PerpUpG0004.CurveChecks (Words arr prog base putKey account holding tokenProgram quoteMint programId programBytes escrowKey feeKey mintKey payerKey derived word
@@ -205,8 +207,8 @@ theorem cohort_met : Input cohortWorld arr 17 ∧ 8192 ≤ cohortWorld.stackSp.t
 
 def settle (s : SvmState) : SvmStep Unit := settleLocked arr data program s
 
-/-- What a settlement with the payment `pay` leaves that began with the pool's capital at `free` after the fee settlement. Length
-    and owner of the record are the stand-in's work, of which no theorem speaks. -/
+/-- What a settlement with the payment `pay` leaves that began with the pool's capital at `free` after the fee settlement. `holds`
+    also checks the fixture's record lamports. -/
 def holds (free pay : UInt64) (s t : SvmState) : Bool :=
   let p := base 1 + 88
   let e := base 15 + 88
@@ -215,6 +217,7 @@ def holds (free pay : UInt64) (s t : SvmState) : Bool :=
   (held t (base 14)).toNat == (held s (base 14)).toNat + pay.toNat && t.readU64 (base 4 + 88 + Pfl.capital) == free - pay &&
   t.readU64 (base 2 + 88 + mintSupply) == 900 && t.readU64 (base 15 + 72) == 1200000
 
+/-- `owned` checks the length and first owner word. -/
 def owned (t : SvmState) : Bool := t.readU64 (base 15 + 80) == epochEndSize && t.readU64 (base 15 + 40) == programId.1
 
 /- Six orders: the claim, which pays 40, two of the fee settlement, 803 of them for the pool, two for the record, whose
@@ -229,8 +232,26 @@ def quiet : SvmState := ((world 0 0).writeU64 (base 3 + 88 + Mkt.rewardAccrued) 
 /- A called program that accepts and moves nothing is refused by the look at the balances. -/
 #guard refused (settle { quiet with cpiHandler := fun m _ => (0, m) })
 
-/- Why the theorems do not say who owns the record: a stand-in that does not assign it, unlike the System program, is accepted. -/
-#guard after (settle { quiet with cpiHandler := fun m i => if i.dataLen == 36 then (0, m) else programs m i }) fun t => holds 5000 505 quiet t && !owned t
+/- Why the theorems do not say how long the record is or who owns it: a stand-in that neither allocates nor assigns it, unlike the
+   System program, is accepted. -/
+#guard after (settle { quiet with cpiHandler := fun m i => if i.dataLen == 36 || i.dataLen == 12 && m i.dataPtr == 8 then (0, m) else programs m i }) fun t =>
+  holds 5000 505 quiet t && t.readU64 (base 15 + 80) == 0 && t.readU64 (base 15 + 40) == 0
+
+/- Why `Pending` names the pointers of the block: two states with the same account memory, whose blocks name different accounts as
+   portfolio, give the pending profits 20 and 0. Only the first has the pointers of the entry. -/
+def gaining : SvmState := cohortWorld.writeU64 (base 4 + 88 + Pfl.legs + Leg.profit) 20
+def portfolioSlot : UInt64 := arr + 8 + 8 * Blk.portfolio
+def elsewhere : SvmState := gaining.writeU64 portfolioSlot (base 5)
+def profitIn (s : SvmState) (x : UInt64) : Bool := match pendingProfit (arr + 8) s with | .ok y _ => y == x | .err _ _ => false
+#guard profitIn gaining 20 && profitIn elsewhere 0
+example : ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → elsewhere.mem x = gaining.mem x := fun x l =>
+  (wrote64 gaining (p := portfolioSlot) (v := base 5) (by decide)).mem x (.inr (Nat.le_trans (by decide) l))
+example : ¬ ∃ r : SvmState, r.mem = elsewhere.mem ∧ ∀ i : UInt64, i.toNat < 13 → acct r (arr + 8) i = acct cohortWorld (arr + 8) i := by
+  rintro ⟨r, m, h⟩
+  have a : acct r (arr + 8) Blk.portfolio = base 5 :=
+    (read64_same (s := elsewhere) (by decide) fun y _ _ => congrFun m y).trans (SvmState.readU64_writeU64_same ..)
+  have b : acct cohortWorld (arr + 8) Blk.portfolio = base 4 := (acct_role cohortWorld arr Blk.portfolio).trans (world_reads.1 4 (by decide))
+  exact absurd (a.symm.trans ((h _ (by decide)).trans b)) (by decide)
 
 /- Why the sum of balance and payment is a premise: this stand-in, unlike the Token program, lets a balance pass 2^64. The words then
    agree modulo 2^64, the run is accepted, and the escrow no longer covers what is unpaid. -/
