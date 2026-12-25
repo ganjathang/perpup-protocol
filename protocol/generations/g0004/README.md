@@ -270,4 +270,3 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 - The statements listed above as left open.
 - A release build.
 - The keeper and the other off-chain tools of the client.
-- A CI workflow for this generation.

@@ -1,0 +1,215 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2026 The PerpUp Authors
+# The harness also runs the released line's programs. `released` builds them from source as g0003.yml does, and every
+# job that runs them first compares all eight with the hashes of g0003/harness/candidates/graduation.sha256.json.
+name: Generation 4 checks
+on:
+  pull_request:
+    paths: &paths
+      - '.github/workflows/g0004.yml'
+      - 'protocol/generations/g0004/**'
+      - 'protocol/generations/g0003/**'
+      - 'protocol/generations/rust-toolchain.toml'
+      - 'protocol/generations/verify-checkout.sh'
+      - 'protocol/read-pin.mjs'
+      - 'protocol/pins.sh'
+      - 'protocol/upstream-pins.json'
+      - 'tools/verify/rebuild.mjs'
+      - 'client/lib/**'
+  push:
+    branches: [main, next]
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: g0004-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash # with pipefail
+
+jobs:
+  released:
+    name: Build the released Generation 3 programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    outputs:
+      artifact-attempt: ${{ steps.released-name.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      # The keys of g0003.yml's draft job: the same build, so the two share these caches.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/g0003/toolchain
+          key: g0003-lean-4.36.0-ubuntu-24.04-${{ runner.arch }}-2b7ab1ed
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/g0003/percolator-lean
+          key: g0003-draft-deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('protocol/upstream-pins.json', 'protocol/generations/g0003/build.sh') }}
+      - run: protocol/generations/g0003/build.sh draft "$RUNNER_TEMP/g0003"
+      - id: released-name
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: g0004-released-${{ github.run_attempt }}
+          path: protocol/.build/generations/g0003/*/*.so
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  programs:
+    name: Generation 4 programs, certification and proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    outputs:
+      artifact-attempt: ${{ steps.programs-name.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/g0004/toolchain
+          key: g0004-lean-4.36.0-ubuntu-24.04-${{ runner.arch }}-2b7ab1ed
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/g0004/percolator-lean
+          key: g0004-deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('protocol/upstream-pins.json', 'protocol/generations/g0004/build.sh') }}
+      # Fetches and verifies the `next` pins of upstream-pins.json, certifies every program, checks all proofs and the
+      # client's Lean fixtures, compares Core and OracleAdapter with harness/pinned.json and builds the faulty Wrappers.
+      - run: protocol/generations/g0004/build.sh "$RUNNER_TEMP/g0004"
+      - id: programs-name
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: g0004-programs-${{ github.run_attempt }}
+          path: |
+            protocol/.build/generations/g0004/components/*.so
+            protocol/.build/generations/g0004/components/*.log
+            protocol/.build/generations/g0004/components/faults/*.so
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  client:
+    name: Generation 4 client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - run: node --test protocol/generations/g0004/client/*.test.mjs
+
+  harness:
+    name: Generation 4 harness (${{ matrix.profile }})
+    needs: [released, programs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [baseline, direct-mapping]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: g0004-released-${{ needs.released.outputs.artifact-attempt }}
+          path: protocol/.build/generations/g0003
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: g0004-programs-${{ needs.programs.outputs.artifact-attempt }}
+          path: protocol/.build/generations/g0004/components
+      - name: Check the released programs
+        run: &check-released |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const recorded = JSON.parse(fs.readFileSync('protocol/generations/g0003/harness/candidates/graduation.sha256.json', 'utf8')).sha256;
+          for (const [name, file] of Object.entries({
+            register: 'register/perpup_register', curve: 'curve/perpup_curve', feed: 'feed/perpup_feed',
+            wrapper: 'wrapper/perpup_wrapper', verifier: 'verifier/perpup_verifier', core: 'components/percolator',
+            adapter: 'components/oracle_adapter', matcher: 'components/oracle_amm_matcher',
+          })) {
+            const digest = crypto.createHash('sha256').update(fs.readFileSync(`protocol/.build/generations/g0003/${file}.so`)).digest('hex');
+            if (recorded[name] !== digest) throw new Error(`${name} has sha256 ${digest}, recorded is ${recorded[name]}`);
+            console.log(`${digest}  ${name}`);
+          }
+          NODE
+      - name: Fetch locked Rust dependencies for offline tests
+        working-directory: &harness-directory protocol/generations/g0004/harness
+        run: &fetch-crates |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' ../../rust-toolchain.toml)" --profile minimal
+          cargo fetch --locked
+      # The two tests of the faulty Wrappers are the `faults` job.
+      - name: Run the harness
+        env:
+          HARNESS_PROFILE: ${{ matrix.profile }}
+        run: >
+          protocol/generations/g0004/harness/run.sh --
+          --skip faulty_wrappers_cannot_graduate --skip faulty_share_accounting_is_caught
+
+  faults:
+    name: Generation 4 faulty Wrappers (${{ matrix.profile }})
+    needs: [released, programs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [baseline, direct-mapping]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: g0004-released-${{ needs.released.outputs.artifact-attempt }}
+          path: protocol/.build/generations/g0003
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: g0004-programs-${{ needs.programs.outputs.artifact-attempt }}
+          path: protocol/.build/generations/g0004/components
+      - name: Check that a test names every fault
+        run: |
+          tests=protocol/generations/g0004/harness/tests
+          faults="$(node protocol/generations/g0004/sources/testing/faults.mjs)"
+          [[ -n "$faults" ]]
+          for fault in $faults; do
+            grep -qE "\"$fault\"|fault_$fault\.so" "$tests/graduation/cases.rs" "$tests/lp/faults.rs" ||
+              { echo "no test runs the faulty Wrapper $fault" >&2; exit 1; }
+          done
+      - name: Check the released programs
+        run: *check-released
+      - name: Fetch locked Rust dependencies for offline tests
+        working-directory: *harness-directory
+        run: *fetch-crates
+      # Each test fails unless its faulty Wrappers are refused or caught. A name that matches no test is a failure too.
+      - name: Run the faulty Wrappers
+        env:
+          HARNESS_PROFILE: ${{ matrix.profile }}
+        run: |
+          log="$RUNNER_TEMP/faults.log"
+          for case in graduation:faulty_wrappers_cannot_graduate lp:faulty_share_accounting_is_caught; do
+            protocol/generations/g0004/harness/run.sh --test "${case%%:*}" -- --exact "${case#*:}" 2>&1 | tee "$log"
+            grep -q '^test result: ok\. 1 passed' "$log"
+          done
