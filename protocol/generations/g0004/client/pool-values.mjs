@@ -6,12 +6,17 @@
 //
 // The Wrapper values a pool after Core's refresh of the pool portfolio. The portfolio given here has to
 // be a refreshed one at the mark, as a simulation of that refresh returns it; a fee settlement in front
-// of every instruction is computed here.
-import {isEmpty} from './core-accounts.mjs';
+// of every instruction is computed here. Where Core refuses that refresh, the next steps take the portfolio as it
+// is on chain.
+import {SIDE, isEmpty} from './core-accounts.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
 const U64 = (1n << 64n) - 1n;
+/** The scale of Core's price counters `kLong` and `kShort`, from `Percolator/Layout.lean` of the pinned Core. */
+const K_SCALE = 10_000n;
+/** Core's code for a refresh that it refuses because a loss is larger than the money. */
+const CORE_INSUFFICIENT_MARGIN = 107;
 const isZeroKey = key => /^1+$/.test(key);
 const smaller = (a, b) => (a < b ? a : b);
 
@@ -31,8 +36,10 @@ export function asFound({pool, dex}, market) {
 }
 
 /** What the fee settlement moves: the pool's part of the reward with its carry, the treasury's part, and
-    the market's buffer once the market is resolved. `market` is what `asFound` answers. */
-export function settledFees(pool, market) {
+    the market's buffer once the market is resolved. A market that is not the pool's pays nothing; `dex` is the
+    DEX of the pool's release. */
+export function settledFees(pool, found, dex) {
+  const market = asFound({pool, dex}, found);
   if (market.state === 'gone') return {toCapital: 0n, treasury: 0n, buffer: 0n, carry: pool.feeCarry};
   const share = market.rewardAccrued * POLICY.LP_FEE_SHARE_BPS + pool.feeCarry;
   const toPool = share / POLICY.BPS;
@@ -52,9 +59,10 @@ const needs = (what, from) => ({what, from});
  * How many cranks the mark still needs to reach `price`, as `{least, most}`. With positions open Core moves the
  * mark by at most `maxMoveBps` of itself at a time, and by half of that in the slot right after the last move:
  * `least` with a slot between the cranks, `most` with a crank in every slot (null when half a step is nothing).
- * Null when the mark cannot move that far.
+ * Null when the mark cannot move that far, and for a market that is not active: its mark takes no price.
  */
 export function markSteps(market, price) {
+  if (market.state !== undefined && market.state !== 'active') return null;
   if (isEmpty(market)) {
     const steps = market.markPrice === price ? 0 : 1;
     return {least: steps, most: steps};
@@ -113,7 +121,7 @@ export function poolValues({pool, dex, shareSupply, market: found, portfolio}) {
   if (found.state === 'malformed') return null;
   const {market, own, claimed, waits} = afterClaim({pool, dex, market: found, portfolio});
   if (waits) return {waits};
-  const capital = portfolio.capital + claimed + settledFees(pool, market).toCapital;
+  const capital = portfolio.capital + claimed + settledFees(pool, market, dex).toCapital;
   const equity = capital + portfolio.totalLockedMm;
   const margin = portfolio.totalIm;
   return {
@@ -208,9 +216,11 @@ export function resolvedRedemption(inputs, clock, shares, {minOut = 0n, flags = 
   if (shares === 0n || shares > held) return {waits: waiting(1431, 'the holder does not have that many shares', null)};
   if (market.state === 'malformed') return {waits: waiting(1407, 'the market account cannot be read', null)};
   if (market.state === 'active') {
-    return {waits: isOverdue(market, clock) ? overdue(1407) : waiting(1407, 'the market is not resolved', 'requestRedeem')};
+    if (isOverdue(market, clock)) return {waits: overdue(1407)};
+    if (isBroke(inputs, market, inputs.portfolio)) return {waits: liquidation(1407)};
+    return {waits: waiting(1407, 'the market is not resolved', 'requestRedeem')};
   }
-  if (market.state === 'windDown') return {waits: windingDown(1407, market)};
+  if (market.state === 'windDown') return {waits: windingDown(1407, inputs, market)};
   if (pool.lockedShares !== 0n) {
     const first = settlement(inputs, clock).waits;
     return {waits: waiting(1415, 'locked shares are settled first', first ? first.send : 'settleLocked', first?.needs)};
@@ -237,10 +247,34 @@ export function cohortPayment({locked, total, equity, profit, available}) {
 /** Core lets anyone start the wind-down of this Active market now. */
 const isOverdue = (market, {slot}) => max0(slot - market.lastOracleSlot) > market.maxStaleness;
 const overdue = code => waiting(code, 'the market has had no price for too long', 'startWindDown');
+/**
+ * Whether Core refuses to refresh the pool's portfolio and closes its position instead. The condition is Core's
+ * own (pin 457977bf): `closeBroken` in `Percolator/Core/Impl/PortfolioWalk.lean` goes on only when the debts are
+ * larger than the free money, and `settle` in `Impl/Settle.lean` takes a loss from the unpaid gain, then from the
+ * money locked for the position. The pool trades in one market, so its free money is its capital. A portfolio
+ * with positions in several markets cannot be judged from one market: the answer is then false.
+ */
+function isBroke({pool}, market, {capital, legs}) {
+  const [leg] = legs;
+  if (legs.length !== 1 || leg.market !== pool.market || leg.side === SIDE.none) return false;
+  const k = leg.side === SIDE.long ? market.kLong : market.kShort;
+  if (leg.entryK <= k) return false;
+  const scale = POLICY.POS_SCALE * K_SCALE;
+  const lost = smaller(U64, (leg.rawBasis * (leg.entryK - k) + scale - 1n) / scale);
+  return lost > leg.posPnl + leg.lockedMm + capital;
+}
+
+/** Core's close of the pool's position. It takes a market that winds down, or an active one with a young price. */
+const liquidation = code => waiting(code, 'the pool cannot pay its loss, so its portfolio cannot be refreshed', 'liquidate',
+  needs("Core's liquidate (opcode 12) on the pool's portfolio, with the DEX and the market", 'anyone'));
+
 /** A market that winds down resolves once nobody holds anything in it. */
-const windingDown = (code, market) => (isEmpty(market)
-  ? waiting(code, 'the market is winding down and not resolved yet', 'resolve')
-  : waiting(code, 'positions are still open', 'clearPosition', needs('the portfolios that hold a position, each refreshed first', 'anyone')));
+function windingDown(code, inputs, market) {
+  if (isEmpty(market)) return waiting(code, 'the market is winding down and not resolved yet', 'resolve');
+  if (isBroke(inputs, market, inputs.portfolio)) return liquidation(code);
+  return waiting(code, 'positions are still open', 'clearPosition',
+    needs("the portfolios that hold a position, each refreshed first; Core's liquidate closes one that cannot be refreshed", 'anyone'));
+}
 
 const isLater = (a, b) => a > b;
 
@@ -272,7 +306,7 @@ export function settlement(inputs, clock) {
   const market = asFound(inputs, inputs.market);
   if (pool.lockedShares === 0n) return {waits: waiting(1441, 'no shares are locked', null)};
   if (market.state === 'malformed') return {waits: waiting(1407, 'the market account cannot be read', null)};
-  if (market.state === 'windDown') return {waits: windingDown(1413, market)};
+  if (market.state === 'windDown') return {waits: windingDown(1413, inputs, market)};
   if (market.state === 'active') {
     if (isOverdue(market, clock)) return {waits: overdue(1413)};
     const usable = Boolean(price && mintRef) && isEvidenceUsable({price, mintRef}, clock);
@@ -282,15 +316,19 @@ export function settlement(inputs, clock) {
       if (clock.slot <= market.lastOracleSlot) return waiting(code, reason, null, needs('the next slot', 'time'));
       return {...waiting(code, reason, 'crank', needs('the price recorded by the Adapter in the same slot as the crank', 'anyone')), ...more};
     };
-    if (max0(clock.slot - market.lastOracleSlot) > SETTLE_MAX_AGE_SLOTS) return {waits: crank(1471, 'the price of the market is too old')};
-    if (portfolio.legs.some(leg => leg.market === pool.market && leg.side !== 0)) {
-      if (!usable) return {waits: waiting(1433, 'the pool holds a position and there is no recent price for it', null, publication(mintRef, clock))};
-      if (market.markPrice !== price.price) {
-        const steps = markSteps(market, price.price);
-        const about = steps === null ? '' : `, about ${steps.least} to ${steps.most ?? 'more'} price steps from here`;
-        return {waits: crank(1418, `valuations wait until the mark has reached the price${about}`, {steps})};
-      }
-    }
+    // What the Wrapper asks of the market before it has Core refresh the pool.
+    const early = () => {
+      if (max0(clock.slot - market.lastOracleSlot) > SETTLE_MAX_AGE_SLOTS) return crank(1471, 'the price of the market is too old');
+      if (!portfolio.legs.some(leg => leg.market === pool.market && leg.side !== 0)) return null;
+      if (!usable) return waiting(1433, 'the pool holds a position and there is no recent price for it', null, publication(mintRef, clock));
+      if (market.markPrice === price.price) return null;
+      const steps = markSteps(market, price.price);
+      const about = steps === null ? '' : `, about ${steps.least} to ${steps.most ?? 'more'} price steps from here`;
+      return crank(1418, `valuations wait until the mark has reached the price${about}`, {steps});
+    };
+    const waits = early();
+    if (isBroke(inputs, market, portfolio)) return {waits: liquidation(waits ? waits.code : CORE_INSUFFICIENT_MARGIN)};
+    if (waits) return {waits};
   }
   const values = poolValues(inputs);
   if (values.waits) return {waits: values.waits};

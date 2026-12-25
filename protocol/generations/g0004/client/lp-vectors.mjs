@@ -40,7 +40,7 @@ const settlement = clock ? values.settlement(inputs, clock) : null;
 const {shares, held, minOut, flags} = input.redeem ?? {};
 const redemption = shares === undefined ? null
   : values.resolvedRedemption(inputs, clock, BigInt(shares), {held: held === undefined ? undefined : BigInt(held), minOut: BigInt(minOut ?? 0), flags: flags ?? 1});
-const steps = price && !['gone', 'malformed'].includes(values.asFound(inputs, market).state) ? values.markSteps(market, inputs.price.price) : null;
+const steps = price ? values.markSteps(values.asFound(inputs, market), inputs.price.price) : null;
 const last = input.last && values.lastShares(state, BigInt(input.last.extinguished), BigInt(input.last.held));
 console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last, steps},
   (_, value) => (typeof value === 'bigint' ? value.toString() : value)));

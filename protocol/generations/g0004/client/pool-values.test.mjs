@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {ZERO_KEY} from './bytes.mjs';
-import {afterClaim, asFound, givenUp, lastShares, markSteps, resolvedRedemption} from './pool-values.mjs';
+import {afterClaim, asFound, givenUp, lastShares, markSteps, resolvedRedemption, settledFees, settlement} from './pool-values.mjs';
 
 test('a sum above 64 bits is not told as part of the buffer', () => {
   const values = {total: 1n, equity: (1n << 64n) - 2n, profit: 2n, buffer: 0n};
@@ -42,4 +42,52 @@ test('a market with another DEX or id at the address is gone for the pool', () =
 
 test('a resolved redemption without a clock is a programming error', () => {
   assert.throws(() => resolvedRedemption({}, undefined, 1n), /needs `clock`/);
+});
+
+test('a replacement market pays the pool no fees', () => {
+  const pool = {market: 'M', marketId: 1n, feeCarry: 3n};
+  const market = {state: 'resolved', dex: 'D', marketId: 1n, rewardAccrued: 100n, buffer: 50n};
+  assert.equal(settledFees(pool, market, 'D').toCapital, 130n);
+  for (const other of [{dex: 'E'}, {marketId: 2n}]) {
+    assert.deepEqual(settledFees(pool, {...market, ...other}, 'D'), {toCapital: 0n, treasury: 0n, buffer: 0n, carry: 3n});
+  }
+  assert.throws(() => settledFees(pool, market), /need `dex`/);
+});
+
+test('only an active market has mark steps left', () => {
+  const market = {markPrice: 50_000_000n, maxMoveBps: 75n, oiLong: 0n, oiShort: 0n, rawBasisLong: 0n, rawBasisShort: 0n, activeLegs: 0n};
+  assert.deepEqual(markSteps({...market, state: 'active'}, 51_000_000n), {least: 1, most: 1});
+  for (const state of ['windDown', 'resolved', 'tombstoned', 'gone', 'malformed']) assert.equal(markSteps({...market, state}, 51_000_000n), null);
+});
+
+// Ten contracts short from 50 with 100 USDC locked for them, and the mark at 70: 200 USDC are lost.
+const K = price => price * 10_000n;
+const short = (state, capital, more = {}) => ({
+  pool: {market: 'M', marketId: 1n, lockedShares: 5n, feeCarry: 0n}, dex: 'D', shareSupply: 100n,
+  market: {state, dex: 'D', marketId: 1n, markPrice: 70_000_000n, kLong: K(70_000_000n), kShort: -K(70_000_000n) + K(100_000_000n),
+    lastOracleSlot: 1_000n, maxStaleness: 9_000n, oiLong: 10_000_000n, oiShort: 10_000_000n, rawBasisLong: 10_000_000n,
+    rawBasisShort: 10_000_000n, activeLegs: 2n, ...more},
+  portfolio: {capital, legs: [{market: 'M', side: 2, rawBasis: 10_000_000n, entryK: K(50_000_000n), posPnl: 0n, lockedMm: 100_000_000n}]},
+});
+const clock = {slot: 1_001n, now: 0n};
+const nextSteps = (inputs, at = clock) => [settlement(inputs, at).waits, resolvedRedemption(inputs, at, 1n).waits];
+
+test('a pool that Core cannot refresh takes Core\'s liquidate next', () => {
+  for (const state of ['active', 'windDown']) {
+    for (const waits of nextSteps(short(state, 99_999_999n))) {
+      assert.equal(waits.send, 'liquidate', state);
+      assert.match(waits.needs.what, /opcode 12/);
+      assert.equal(waits.needs.from, 'anyone');
+    }
+  }
+});
+
+test('a pool whose money covers the loss takes no liquidate', () => {
+  for (const waits of nextSteps(short('windDown', 100_000_000n))) assert.equal(waits.send, 'clearPosition');
+  for (const waits of nextSteps(short('active', 100_000_000n))) assert.notEqual(waits.send, 'liquidate');
+});
+
+test('Core closes nothing in an active market without a young price', () => {
+  for (const waits of nextSteps(short('active', 0n), {slot: 10_001n, now: 0n})) assert.equal(waits.send, 'startWindDown');
+  for (const waits of nextSteps(short('windDown', 0n), {slot: 10_001n, now: 0n})) assert.equal(waits.send, 'liquidate');
 });

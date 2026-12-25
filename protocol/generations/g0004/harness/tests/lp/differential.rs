@@ -11,8 +11,8 @@ impl World {
         ix.data = [&[7][..], &shares.to_le_bytes(), &min_out.to_le_bytes(), &[flags]].concat();
         ix
     }
-    /// The program does with `ix` what `answer` says: `paid` moves by the amount, or the Wrapper refuses
-    /// with the code. Returns the code.
+    /// The program does with `ix` what `answer` says: `paid` moves by the amount, or it is refused with the
+    /// code, the Wrapper's or, below 1,000, Core's. Returns the code.
     #[track_caller]
     fn agrees(&self, what: &str, answer: &serde_json::Value, amount: &str, ix: Instruction, signer: &Keypair, paid: Address) -> u64 {
         let mut after = self.clone();
@@ -20,7 +20,8 @@ impl World {
         let out = send(&mut after, &[signer], &[compute_limit(1_400_000), ix]);
         match answer["waits"]["code"].as_u64() {
             Some(code) => {
-                assert!(out.matches(&Expect::Code("Wrapper", u32::try_from(code).unwrap())), "{what}: told {answer}, got {} from {}", out.error, out.program);
+                let program = if code < 1_000 { "Core" } else { "Wrapper" };
+                assert!(out.matches(&Expect::Code(program, u32::try_from(code).unwrap())), "{what}: told {answer}, got {} from {}", out.error, out.program);
                 code
             }
             None => {
@@ -57,6 +58,7 @@ impl World {
                 }
             },
             "claimResolved" => for k in portfolios { after.claim(p, k) },
+            "liquidate" => { after.must(&[core_ix(vec![12], vec![r(dex()), w(p.portfolio), w(p.market)])], &[]); }
             "crank" => after.crank(p),
             "refresh" => for k in portfolios { after.refresh(p, k) },
             "settleLocked" => { after.must(&[compute_limit(1_400_000), after.ix_settle_locked(p)], &[&opener()]); }
@@ -188,4 +190,35 @@ fn a_pool_without_shares_answers_a_redemption() {
     for shares in [0, 1] {
         assert_eq!(world.redemption_agrees(&p, "empty", shares, 0, ACCEPT_ZERO), 1431);
     }
+}
+
+/// The pool is short more than its money can lose: Core refuses its refresh, and the client names Core's
+/// liquidation wherever Core takes it. The loss of money is written into the account, as in `market.rs`.
+#[test]
+fn the_client_names_the_liquidation_of_a_pool_that_cannot_pay() {
+    let (mut world, p) = World::positioned(50_000_000);
+    let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
+    world.priced_round(&p);
+    world.executes(&p, request);
+    assert!(world.u(p.key, pol::LOCKED) > 0);
+    world.patch_u64(p.portfolio, pfl::CAPITAL, USDC);
+    world.mark_to(&p, 70_000_000);
+
+    let told = |world: &World, what: &str, step: &str| {
+        let ask = serde_json::json!({ "clock": world.clock_asked(), "redeem": { "shares": "1", "held": world.held(&p, "alice").to_string() } });
+        let answer = world.answer(&p, None, serde_json::json!({}), ask);
+        for name in ["settlement", "redemption"] { assert_eq!(answer[name]["waits"]["send"], step, "{what}: {answer}"); }
+        let refresh = send(&mut world.clone(), &[], &[compute_limit(1_400_000), world.ix_refresh(&p, p.portfolio)]);
+        assert!(!refresh.accepted, "{what}: the pool can be refreshed");
+        (world.settlement_agrees(&p, what), world.redemption_agrees(&p, what, 1, 0, ACCEPT_ZERO))
+    };
+    assert_eq!(told(&world, "active", "liquidate"), (107, 1407));
+    let mut later = world.clone();
+    later.pass(120);
+    assert_eq!(told(&later, "active, a little old", "liquidate"), (1471, 1407));
+    let mut old = world.clone();
+    old.pass(10_000);
+    assert_eq!(told(&old, "active, too old", "startWindDown"), (1413, 1407));
+    world.wind_down(&p);
+    assert_eq!(told(&world, "winding down", "liquidate"), (1413, 1407));
 }
