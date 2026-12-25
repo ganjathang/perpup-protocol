@@ -544,6 +544,28 @@ theorem grown {after before amount : UInt64} (h : after - before = amount) (fits
   have := before.toNat_lt
   omega
 
+/-- What the state after the deposits says about the state `a` after the handover, word by word: the vault has the reserve
+    and the buffer more, the market's buffer has the buffer more, both in 64-bit arithmetic, the portfolio's capital is the
+    reserve and both receivers are empty. -/
+theorem conserved_words {ctx arr values c : UInt64} {a w t : SvmState} {buffer vault : UInt64}
+    (received : checkReceived arr c a = .ok () a) (stored : w.readU64 (values + Val.buffer) = buffer ∧ w.readU64 (values + Val.vault) = vault)
+    (same : Untouched a w t ctx arr values c) (after : Deposited t ctx arr values) :
+    held a arr 8 tokenAmount = a.readU64 (c + Crv.reserve) ∧
+    held a arr 19 tokenAmount = a.readU64 (c + Crv.bufferPaid) ∧
+    held t arr 8 tokenAmount = 0 ∧ held t arr 19 tokenAmount = 0 ∧
+    held t arr 11 tokenAmount = vault + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
+    held t arr 12 Mkt.buffer = buffer + a.readU64 (c + Crv.bufferPaid) ∧
+    held t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) := by
+  obtain ⟨r8, r19, _⟩ := received_checked received
+  have capital := after.capital
+  have pots := after.buffer
+  have all := after.vault
+  rw [same.curve, same.reserve] at capital
+  rw [same.curve, same.paid, same.buffer, stored.1] at pots
+  rw [same.curve, same.reserve, same.paid, same.vault, stored.2] at all
+  have grew {x y d : UInt64} (h : x - y = d) : x = y + d := by rw [← h, UInt64.add_comm, UInt64.sub_add_cancel]
+  exact ⟨r8, r19, after.reserveEmpty, after.bufferEmpty, grew all, grew pots, capital⟩
+
 /-- Conservation over whole numbers, from the state `a` after the handover to the state `t` at the end: the reserve and
     the buffer that the receivers held are gone from them, the vault has exactly both more, the market's buffer has the
     buffer more and the pool's portfolio has the reserve as capital. `vault` and `buffer` are what was there before,
@@ -559,19 +581,12 @@ theorem conserved {ctx arr values c : UInt64} {a w t : SvmState} {buffer vault :
     (held t arr 11 tokenAmount).toNat = vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
     (held t arr 12 Mkt.buffer).toNat = buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
     (held t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat := by
-  obtain ⟨r8, r19, _⟩ := received_checked received
-  have capital := after.capital
-  have pots := after.buffer
-  have all := after.vault
-  rw [same.curve, same.reserve] at capital
-  rw [same.curve, same.paid, same.buffer, stored.1] at pots
-  rw [same.curve, same.reserve, same.paid, same.vault, stored.2] at all
+  obtain ⟨r8, r19, empty8, empty19, all, pots, capital⟩ := conserved_words received stored same after
   have sum : (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)).toNat =
       (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat := plus (by omega)
-  refine ⟨congrArg UInt64.toNat r8, congrArg UInt64.toNat r19, after.reserveEmpty, after.bufferEmpty, ?_, ?_, congrArg UInt64.toNat capital⟩
-  · have := grown all (by omega)
-    unfold held; omega
-  · exact grown pots pot
+  refine ⟨congrArg UInt64.toNat r8, congrArg UInt64.toNat r19, empty8, empty19, ?_, ?_, congrArg UInt64.toNat capital⟩
+  · rw [all, plus (by omega)]; omega
+  · rw [pots, plus (by omega)]
 
 /-! ### The conditions can be met -/
 

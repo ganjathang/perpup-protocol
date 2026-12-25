@@ -207,7 +207,7 @@ for module in Steps Payment Orders; do
     -o "$programs/PerpUpG0003/$module.olean" "$programs/PerpUpG0003/$module.lean"
 done
 # What the calls of a graduation and of a reservation leave untouched: these use the same reasoning.
-for module in GraduationProofs CallFrame GraduationMoney ReservationProofs; do prove "$module"; done
+for module in GraduationProofs CallFrame GraduationMoney ReservationProofs EntryProofs; do prove "$module"; done
 run cp "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean "$programs/PerpUpG0004/"
 for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
 prove HandoverMoney

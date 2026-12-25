@@ -714,13 +714,17 @@ theorem write_pool_frame {ctx arr values clock : UInt64} {u : Unit} {s t : SvmSt
   have handled : t.cpiHandler = s.cpiHandler := handler_ok h
   have top := b.top
   refine ⟨fun x _ k => w.mem x (by omega), by rw [w.sp]; exact Nat.le_refl _, by rw [w.sp]; exact Nat.le_refl _, handled,
-    fun x _ apart _ y hy => w.mem y ?_⟩
-  obtain ⟨ne, aside⟩ := apart _ (at_mem (s := s) (arr := arr) (i := 1) (l := [1]) (by simp))
-  have y1 := hy.1; have y2 := hy.2.1
-  rcases aside with c | c | c
-  · exact absurd c ne
-  · omega
-  · omega
+    fun x _ apart _ y hy => w.mem y ?_, fun x _ aside _ y l h => w.mem y ?_⟩
+  · obtain ⟨ne, aside⟩ := apart _ (at_mem (s := s) (arr := arr) (i := 1) (l := [1]) (by simp))
+    have y1 := hy.1; have y2 := hy.2.1
+    rcases aside with c | c | c
+    · exact absurd c ne
+    · omega
+    · omega
+  · rcases aside _ (at_mem (s := s) (arr := arr) (i := 1) (l := [1]) (by simp)) with c | c | c
+    · rw [c] at e ⊢; omega
+    · omega
+    · omega
 
 /-! ### From the handover to the end -/
 
@@ -844,28 +848,17 @@ theorem GraduationRun.unique {arr data program ctx values clock c ctx' values' c
   injection q1 with e3 e4
   exact ⟨e1, e2, e3, e4, q2⟩
 
-/-- **The money of the market start, from the handover to the end of an accepted `Graduate`.** Let `a` be the state of the real run (`GraduationRun`) that
-    the handover leaves, `buffer` the market's buffer and `vault` the balance of Core's vault in it. If the program still
-    has on its stack what it wrote there (`Entered`, a premise), called programs change no account they are not given
-    (`Unlisted`) and the sums fit in a word, then at the end:
-
-    the receivers held exactly the curve's reserve and buffer in `a`; the buffer receiver is empty; Core's vault has
-    exactly both more; the market's buffer has the buffer more; the pool's portfolio has the reserve as capital; the
-    curve's two words say what they said; and every account other than the payer, the pool, the token program, the
-    quote mint, the reserve receiver, the vault, the market, the portfolio, the matcher's context, the buffer receiver
-    and Core's account 10 that lies apart from these keeps its header except lamports and its first 4,104 data bytes. -/
-theorem graduate_money {arr data program ctx values clock c : UInt64} {s a t : SvmState}
+/-- The money of the market start from the state `a` that the handover leaves to the end, word by word: `graduate_money`
+    in 64-bit arithmetic, without a condition on the sums. -/
+theorem graduate_words {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Entered a ctx arr values c)
-    (rule : ∀ x : UInt64, Account x → Unlisted a x)
-    (fits : (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64)
-    (pot : (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64) :
-    (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
-      (held a arr 19 tokenAmount).toNat = (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+    (rule : ∀ x : UInt64, Account x → Unlisted a x) :
+    held a arr 8 tokenAmount = a.readU64 (c + Crv.reserve) ∧
+      held a arr 19 tokenAmount = a.readU64 (c + Crv.bufferPaid) ∧
       later a t arr 19 tokenAmount = 0 ∧
-      (later a t arr 11 tokenAmount).toNat = (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat +
-        (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-      (later a t arr 12 Mkt.buffer).toNat = (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-      (later a t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
+      later a t arr 11 tokenAmount = held a arr 11 tokenAmount + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
+      later a t arr 12 Mkt.buffer = held a arr 12 Mkt.buffer + a.readU64 (c + Crv.bufferPaid) ∧
+      later a t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) ∧
       t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
       ∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Aside (a.readU64 (arr + 8 * i)) x) → Same x a t := by
@@ -1024,8 +1017,7 @@ theorem graduate_money {arr data program ctx values clock c : UInt64} {s a t : S
     rw [ew]
     refine ⟨?_, SvmState.readU64_writeU64_same _ _ _⟩
     rw [(wrote64 _ (by omega)).r64 (by omega) (by omega), SvmState.readU64_writeU64_same]
-  obtain ⟨r8, r19, _, empty, all, pots, capital⟩ := conserved received both untouched after
-    (by rw [vault_before]; exact fits) (by rw [before]; exact pot)
+  obtain ⟨r8, r19, _, empty, all, pots, capital⟩ := conserved_words received both untouched after
   have accounts_z := accounts.keep run
   have blocks_z := blocks.keep run
   have room_z : 90000 ≤ z1.stackSp.toNat := by have := run.room; omega
@@ -1060,6 +1052,38 @@ theorem graduate_money {arr data program ctx values clock c : UInt64} {s a t : S
     rw [listed i (moved_small i mi)]
     exact e.accounts.outside moved 24 (by decide) (by decide) moved_small _ (at_mem mi)
   · exact (same_w x ax).trans (whole.keeps x ax (keep x ax apart) (rule_w x ax))
+
+/-- **The money of the market start, from the handover to the end of an accepted `Graduate`.** Let `a` be the state of the real run (`GraduationRun`) that
+    the handover leaves, `buffer` the market's buffer and `vault` the balance of Core's vault in it. If the program still
+    has on its stack what it wrote there (`Entered`, a premise), called programs change no account they are not given
+    (`Unlisted`) and the sums fit in a word, then at the end:
+
+    the receivers held exactly the curve's reserve and buffer in `a`; the buffer receiver is empty; Core's vault has
+    exactly both more; the market's buffer has the buffer more; the pool's portfolio has the reserve as capital; the
+    curve's two words say what they said; and every account other than the payer, the pool, the token program, the
+    quote mint, the reserve receiver, the vault, the market, the portfolio, the matcher's context, the buffer receiver
+    and Core's account 10 that lies apart from these keeps its header except lamports and its first 4,104 data bytes. -/
+theorem graduate_money {arr data program ctx values clock c : UInt64} {s a t : SvmState}
+    (run : GraduationRun arr data program ctx values clock c s a t) (e : Entered a ctx arr values c)
+    (rule : ∀ x : UInt64, Account x → Unlisted a x)
+    (fits : (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64)
+    (pot : (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64) :
+    (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
+      (held a arr 19 tokenAmount).toNat = (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+      later a t arr 19 tokenAmount = 0 ∧
+      (later a t arr 11 tokenAmount).toNat = (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat +
+        (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+      (later a t arr 12 Mkt.buffer).toNat = (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+      (later a t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
+      t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
+      t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
+      ∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Aside (a.readU64 (arr + 8 * i)) x) → Same x a t := by
+  obtain ⟨r8, r19, empty, all, pots, capital, reserve, paid, rest⟩ := graduate_words run e rule
+  have sum : (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)).toNat =
+      (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat := plus (by omega)
+  refine ⟨congrArg UInt64.toNat r8, congrArg UInt64.toNat r19, empty, ?_, ?_, congrArg UInt64.toNat capital, reserve, paid, rest⟩
+  · rw [all, plus (by omega)]; omega
+  · rw [pots, plus (by omega)]
 
 /-! ### The layout premises can be met -/
 
