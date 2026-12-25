@@ -776,11 +776,11 @@ theorem reservation_run {arr data program : UInt64} {u : Unit} {s t : SvmState} 
   obtain ⟨⟨buf, seeds⟩, x, filled, called⟩ := bind_ok.mp asked
   exact ⟨keys, c, ceiling, buf, seeds, m, n, x, first, created, filled, called⟩
 
-/-- **A reservation moves no depositor's money and asks Core for an empty market of the policy.** From the state in which
+/-- **What a reservation leaves alone, and what its call block says.** From the state in which
     the market is created to the end of an accepted `ReserveMarket`, if the ten accounts are on the stack as the program
     got them (`Ten`, a premise) and called programs change no account they are not given (`Unlisted`): every account other
-    than the payer, the market, the DEX, the quote mint and the price-key address keeps its whole record, which covers the
-    curve. The call to Core asks for a new market with the ceiling `ceil(3M/4)`, the policy's staleness bound, the payer as
+    than the payer, the market, the DEX, the quote mint and the price-key address that lies apart from these keeps its
+    header except lamports and its first 4,104 data bytes. The call block holds op 2, the ceiling `ceil(3M/4)`, the policy's staleness bound, the payer as
     the one who gets the rent back and account 8 as the program. -/
 theorem reserve_money {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
     (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten m arr)

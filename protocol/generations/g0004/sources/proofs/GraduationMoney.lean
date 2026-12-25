@@ -853,7 +853,7 @@ theorem GraduationRun.unique {arr data program ctx values clock c ctx' values' c
     exactly both more; the market's buffer has the buffer more; the pool's portfolio has the reserve as capital; the
     curve's two words say what they said; and every account other than the payer, the pool, the token program, the
     quote mint, the reserve receiver, the vault, the market, the portfolio, the matcher's context, the buffer receiver
-    and Core's account 10 keeps its whole record, which covers the curve, its escrows and the share mint. -/
+    and Core's account 10 that lies apart from these keeps its header except lamports and its first 4,104 data bytes. -/
 theorem graduate_money {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Entered a ctx arr values c)
     (rule : ∀ x : UInt64, Account x → Unlisted a x)

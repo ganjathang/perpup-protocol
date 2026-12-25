@@ -1034,13 +1034,13 @@ theorem record_writes {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : hand
 
 /-! ### The handover from its entry to its exit -/
 
-/-- **An accepted `handover` pays out exactly what the curve held, and mints nothing.** From the entry state `s`: with the
+/-- **An accepted `handover` pays out exactly the two amounts, and leaves the share supply as it was.** From the entry state `s`: with the
     fifteen accounts on the stack, each named once (`Paying`), if called programs change no account they are not given
     (`Unlisted`) and no other program changes the curve record (`Shields`; the Token program is not the record's owner):
 
     the reserve receiver ends with exactly the curve's reserve and the escrow with that much less; the buffer receiver
-    ends with exactly the buffer, the policy's share of the curve's target, and the fee escrow with that much less; and
-    the share mint's supply is what it was at the entry. -/
+    ends with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; and
+    the share mint's supply at the exit is what it was at the entry. -/
 theorem handover_conserves {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : handover arr data program s = .ok u t)
     (p : Paying s arr) (room : 101000 ≤ s.stackSp.toNat) (rule : ∀ z : UInt64, Account z → Unlisted s z)
     (shield : Shields s (readPubkey s (nth s arr 0 + 40)) (nth s arr 0))
