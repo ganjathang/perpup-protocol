@@ -219,8 +219,8 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
 
 `LpModel.lean` of `sources/proofs/` restates the released arithmetic and request model for these rules,
 `LpDecision.lean` the decision of an execution, `LpPots.lean` who gets what, and `LpRuns.lean` accepted runs of the
-functions of the program. `LpEmptied.lean` and `MintProofs.lean` are about a pool without a share, below. Each
-statement holds under its conditions only:
+functions of the program. `LpCollected.lean` is about the collection of a settled lot; `LpEmptied.lean` and
+`MintProofs.lean` are about a pool without a share, below. Each statement holds under its conditions only:
 
 | Statement | About | Conditions |
 | --- | --- | --- |
@@ -234,10 +234,31 @@ statement holds under its conditions only:
 | `executed_or_returned` | program, `executeLpRequest` | accepted run: it ends in `executePriced` or in the return of the escrow |
 | `current_after_refresh`, `refresh_accepted` | program | accepted run with a position: Core's Refresh was called and accepted before fees were settled and values read |
 | `settle_runs`, `collected_ok`, `deposited_ok`, `taken_ok` | program | accepted settlement: the calls in their order, and the balances each one is checked against |
+| `collect_orders` | program, `collectLocked` | any run: it orders at most one payment, the lot's computed part, out of the release escrow, with the pool as signer. At the order the destination is a quote account, not frozen, of the holder that the lot records. Accepted run: the checks listed in `Collected` hold, the lot is closed and, if lot and escrow are two accounts, the escrow's balance is smaller by the amount, as a 64-bit difference |
+| `due_exact` | program, `collectLocked` | accepted run: the amount is the lot's part of what the epoch record says was paid, the difference of two shares that are each rounded down, as natural numbers |
+| `collect_keeps_covered` | program, `collectLocked` | accepted run under the premises below: the recorded unpaid amount falls by exactly the amount. If the escrow's balance covered it at the entry, the balance falls by the same amount as natural numbers and covers it at the exit |
+| `collect_keeps_other`, `collect_keeps_record` | program, `collectLocked` | accepted run under the premises below: the epoch record, and every other account that is neither pool nor lot, keeps its header except lamports and its first 4,104 data bytes |
+| `collecting_met` | program, `collectLocked` | none: the premises of these statements hold in a concrete state, with a stand-in for the Token program. That the run from it is accepted is evaluated by `#guard`, not proved |
 
 The statements about the program hold on any state and whatever a called program does, so they cover exactly what the
-Wrapper checks. They leave open:
+Wrapper checks. Only those about `collectLocked` have premises:
 
+- For all of them: the eight accounts lie above the stack and do not overlap (`Input`), the program's id lies above
+  the stack too, and 2,048 bytes of stack are free.
+- For `collect_keeps_covered`, `collect_keeps_other` and `collect_keeps_record` also: the accounts lie beside each other,
+  and the calls of the run meet `RunFits`, both as described [above](#proved).
+- The pool's key, for the unpaid amount, and the epoch record's, for the record, is neither the escrow's nor the
+  destination's; for `collect_keeps_other` the same of any other account that the transfer names. For the balance of the
+  escrow, lot and escrow are two accounts. The function does not check this itself. The dispatch refuses an account that is
+  given twice, which these theorems do not connect.
+- That the balance covers the unpaid amount at the entry is a premise of `collect_keeps_covered`. That every instruction
+  keeps it, over a pool's whole history, is not proved for the program; `holders_covered` states it of the model.
+
+They leave open:
+
+- that the holder's account receives what `collectLocked` orders. The Wrapper looks at the escrow's balance only, so
+  this rests on the Token program. The lamports of the closed lot, and that the epoch record stands at its derived
+  address, are not part of the statements either.
 - what Core's Refresh changes in the accounts. Upstream proves that its own handler books the results; that the call
   from the Wrapper leaves the accounts as that handler does is not connected.
 - the accounts between the start of the instruction and the pricing. `executeLpRequest_current` speaks about them as

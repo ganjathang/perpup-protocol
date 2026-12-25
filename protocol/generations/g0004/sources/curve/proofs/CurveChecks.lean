@@ -17,6 +17,7 @@ import PerpUpG0004.GraduationProofs
 namespace PerpUpG0004.CurveChecks
 
 open LeanSVM LeanSVM.CPI LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.DslArith PerpUpG0004.Curve PerpUpG0004.CurveHandlers PerpUpG0003.Steps PerpUpG0003.Payment
+open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Within Fits RunFits Spaced)
 
 /-! ### Where things are -/
@@ -296,6 +297,41 @@ theorem Starts.phase {n : Numbers} {roles : List UInt64} {s : SvmState} (h : Sta
 /-- The accounts that the calls of the instructions may write, by role. -/
 def paid : List UInt64 := [2, 3, 5, 6, 7, 10]
 
+/-- Accounts at the places of their roles are an `Input`, and `Spaced`. -/
+theorem laid_out {s : SvmState} {roles : List UInt64} (sp : s.stackSp.toNat = 0x200001000) (len : roles.length ≤ 16) (low : ∀ r ∈ roles, r.toNat < 16)
+    (slot : ∀ (i : UInt64) (l : i.toNat < roles.length), s.readU64 (arr + 8 * i) = base roles[i.toNat]) :
+    Input s arr roles.length ∧ Spaced room s arr roles.length := by
+  have at' (r : UInt64) (l : r.toNat < 16) : (base r).toNat = 0x400000000 + 0x8000 * r.toNat := by
+    unfold base
+    rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
+  have role (i : Nat) (l : i < roles.length) : roles[i].toNat < 16 := low _ (List.getElem_mem l)
+  have account' (r : UInt64) (l : r.toNat < 16) : Account (base r) := by
+    have e := at' r l
+    exact ⟨by rw [show ACC_MEM_LO.toNat = 0x400000000 from rfl]; omega, by omega⟩
+  have apart (i j : UInt64) (hi : i.toNat < roles.length) (hj : j.toNat < roles.length) :
+      base roles[i.toNat] = base roles[j.toNat] ∨ (base roles[i.toNat]).toNat + 0x8000 ≤ (base roles[j.toNat]).toNat ∨
+        (base roles[j.toNat]).toNat + 0x8000 ≤ (base roles[i.toNat]).toNat := by
+    have a := at' _ (role _ hi); have b := at' _ (role _ hj)
+    by_cases e : roles[i.toNat].toNat = roles[j.toNat].toNat
+    · exact Or.inl (congrArg base (UInt64.toNat_inj.mp e))
+    · exact Or.inr (by omega)
+  have z : extent = 10328 := rfl
+  refine ⟨⟨?_, ?_, fun i l => ?_, fun i j hi hj => ?_⟩, fun i j hi hj => ?_⟩
+  · rw [sp]; decide
+  · rw [show arr.toNat = 0x300000000 from rfl, show ACC_MEM_LO.toNat = 0x400000000 from rfl]; omega
+  · rw [slot i l]; exact account' _ (role _ l)
+  · rw [slot i hi, slot j hj]
+    rcases apart i j hi hj with e | e | e
+    · exact Or.inl e
+    · exact Or.inr (Or.inl (by omega))
+    · exact Or.inr (Or.inr (by omega))
+  · rw [slot i hi, slot j hj]
+    unfold CallFrame.Beside room PerpUpG0003.Steps.Aside
+    rcases apart i j hi hj with e | e | e
+    · exact ⟨Or.inl e, fun l => by rw [e] at l; omega⟩
+    · exact ⟨Or.inr (Or.inl (by omega)), fun _ => by omega⟩
+    · exact ⟨Or.inr (Or.inr (by omega)), fun l => by omega⟩
+
 /-- The premises that all the theorems share hold in every such state, whatever the roles at the positions are, and every
     program run from it `RunFits`. The key of the pool is none of the keys of the accounts `paid`. -/
 theorem hypotheses_met {n : Numbers} {roles : List UInt64} {s : SvmState} (h : Starts n roles s) (len : roles.length ≤ 16)
@@ -314,37 +350,8 @@ theorem hypotheses_met {n : Numbers} {roles : List UInt64} {s : SvmState} (h : S
     have e : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by
       rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
     exact read64_same (by omega) fun y _ m => ((h.mem y (Or.inl (by omega))).trans (world_mem n roles y)).trans (patched_low _ _ y (by omega))
-  have at' (r : UInt64) (l : r.toNat < 16) : (base r).toNat = 0x400000000 + 0x8000 * r.toNat := by
-    unfold base
-    rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
-  have role (i : Nat) (l : i < roles.length) : roles[i].toNat < 16 := low _ (List.getElem_mem l)
-  have account' (r : UInt64) (l : r.toNat < 16) : Account (base r) := by
-    have e := at' r l
-    exact ⟨by rw [show ACC_MEM_LO.toNat = 0x400000000 from rfl]; omega, by omega⟩
-  have apart (i j : UInt64) (hi : i.toNat < roles.length) (hj : j.toNat < roles.length) :
-      base roles[i.toNat] = base roles[j.toNat] ∨ (base roles[i.toNat]).toNat + 0x8000 ≤ (base roles[j.toNat]).toNat ∨
-        (base roles[j.toNat]).toNat + 0x8000 ≤ (base roles[i.toNat]).toNat := by
-    have a := at' _ (role _ hi); have b := at' _ (role _ hj)
-    by_cases e : roles[i.toNat].toNat = roles[j.toNat].toNat
-    · exact Or.inl (congrArg base (UInt64.toNat_inj.mp e))
-    · exact Or.inr (by omega)
-  have z : extent = 10328 := rfl
-  refine ⟨⟨?_, ?_, fun i l => ?_, fun i j hi hj => ?_⟩, ⟨?_, by decide⟩, by rw [sp]; decide, by rw [sp]; decide, fun i j hi hj => ?_, fun f => (token_within h.handler).run_fits f, fun r m e => ?_, slot⟩
-  · rw [sp]; decide
-  · rw [show arr.toNat = 0x300000000 from rfl, show ACC_MEM_LO.toNat = 0x400000000 from rfl]; omega
-  · rw [slot i l]; exact account' _ (role _ l)
-  · rw [slot i hi, slot j hj]
-    rcases apart i j hi hj with e | e | e
-    · exact Or.inl e
-    · exact Or.inr (Or.inl (by omega))
-    · exact Or.inr (Or.inr (by omega))
-  · rw [sp]; decide
-  · rw [slot i hi, slot j hj]
-    unfold CallFrame.Beside room PerpUpG0003.Steps.Aside
-    rcases apart i j hi hj with e | e | e
-    · exact ⟨Or.inl e, fun l => by rw [e] at l; omega⟩
-    · exact ⟨Or.inr (Or.inl (by omega)), fun _ => by omega⟩
-    · exact ⟨Or.inr (Or.inr (by omega)), fun l => by omega⟩
+  obtain ⟨inp, spaced⟩ := laid_out sp len low slot
+  refine ⟨inp, ⟨by rw [sp]; decide, by decide⟩, by rw [sp]; decide, by rw [sp]; decide, spaced, fun f => (token_within h.handler).run_fits f, fun r m e => ?_, slot⟩
   · have first : s.readU64 (base 1 + 8) = s.readU64 (base r + 8) := congrArg (·.w0) e
     rw [h.word (q := base 1 + 8) (x := curveWord) (by decide) (by decide) (by decide)] at first
     simp only [paid, List.mem_cons, List.not_mem_nil, or_false] at m
