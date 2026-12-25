@@ -6,7 +6,7 @@
   derives for the matcher and the exact growth after the deposits. The statements are about the
   program's own steps; what Core, the Adapter and the matcher do is not proved here.
 -/
-import PerpUpG0004.Steps
+import PerpUpG0003.Steps
 import PerpUpG0004.GraduationSpec
 import PerpUpG0004.Wrapper.Graduate
 import PerpUpG0004.Wrapper.Reserve

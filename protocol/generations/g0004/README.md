@@ -90,26 +90,47 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `conserved`, `graduate_conserves` | Over whole numbers, from the state after the handover to the one the last check accepts: the reserve and buffer that the receivers held are gone from them, the vault has both more, the market's buffer the buffer and the portfolio's capital is the reserve, **if** the calls between leave the named stack, account-list and curve words alone and the sums fit in a word |
 | `conserved_premises_met` | The premises of `conserved` hold together in a memory with these figures: they exclude no run by contradicting each other |
 | `reserved_ceiling`, `reserve_runs`, `reservation_fits` | The ceiling that `reserveMarket` hands to the call of Core is three quarters, rounded up, of the price account's `M`, and fits the graduation's bounds at that price and depth |
+| `graduate_money` | From the state after the handover call of an accepted `graduate`, under the conditions below: the receivers held exactly the curve's reserve and buffer; at the end the vault has both more, the market's buffer the buffer more, the portfolio's capital is the reserve, the buffer receiver is empty, the curve record's two amounts are unchanged, and every account at a position the calls are not given (all but 0, 1, 3, 7, 8, 10, 11, 12, 15, 16 and 19) keeps its whole record |
+| `handover_money` | From the state in which an accepted Curve `handover` begins to pay, under the conditions below: the reserve receiver holds exactly the curve's reserve and the escrow that much less, the buffer receiver exactly the buffer due and the fee escrow that much less, and the share mint's supply is the number in the curve's record |
+| `checks_unstarted`, `record_marks` | The Curve accepts a handover only for a curve that is open or frozen, and its record write leaves the curve in the handover phase |
+| `reserve_money` | From the state in which an accepted `ReserveMarket` creates the market, under the conditions below: no account besides the payer, the market, the DEX, the quote mint and the price-key address changes, and Core is asked for a new market with the ceiling `ceil(3M/4)`, the policy's staleness bound, the payer as the one who gets the rent back and account 8 as the program |
 | `sources/proofs/LayoutProof.lean` | The offsets used for Core's and the Adapter's records are upstream's |
 
-**Not proved.** There is no single statement from the entry to the final state about what left the curve. Missing links:
+**Conditions of `graduate_money`, `handover_money` and `reserve_money`.** They are premises, not results:
 
-- That the calls after the handover leave the words of `Untouched` alone. This needs the account list of each of the five
-  calls; the stack words then follow from the runtime's rules, the curve record from its not being writable there.
-- What the handover and the deposits themselves move: from the curve's escrows to the receivers, and from there into the
-  vault. The Curve's and Core's statements about that speak of their own execution; that a call here runs those programs
-  is not part of these proofs.
-- That the share supply does not change, which the released Curve checks in its handover, for the same reason.
-- That closing the receivers and writing the pool record leave the balances as `checkDeposited` found them.
+- The stack holds the account list and the blocks as the program lays them out, and every account of the instruction is
+  given once (`Entered`, `Paying`, `Ten`). These are not derived from the entry.
+- A called program changes no account it is not given (`CallFrame.Unlisted`). This is a rule of the runtime, assumed by
+  name and proved only for its built-in programs.
+- `graduate_money` assumes that the vault and the market's buffer do not overflow a word with what is added.
+
+**Not proved.** The link between a call and the program that runs:
+
+- `graduate_money` starts after the handover call and `handover_money` speaks about the Curve's own execution. That the
+  call of `graduate` runs that handover is not proved, so there is no single statement from the entry of `graduate` to what
+  left the curve's escrows and no statement about the share supply across `graduate`.
+- That the deposit calls run Core. `graduate_money` rests on the check of the balances the calls left, not on upstream's
+  statements about Core.
+- That a failed graduation leaves nothing behind, and that strangers cannot block one: the runtime's atomicity and account
+  rules. The harness tests them.
+
+Still open about the reservation:
+
+- That a reserved market serves only its coin and its curve. It needs the hash of the pool's address seeds through
+  `graduate`; `../g0003/proofs` states this for the released pool address.
+- That it is used once. The two Curve theorems give one handover per curve as long as the record stays; the write of the
+  graduated phase by `FinalizeHandover` and Core's refusal of a second initialisation are not stated here.
+- That an unused one can be closed again. `reserve_money` shows what Core is asked for; that Core does it, and that the
+  rent comes back after the staleness bound, is upstream's `CreateMarket` and wind-down, which needs the link above.
+
+These links wait for one statement about the runtime: that for a call whose program is Core (or the Curve),
+`cpiHandler` changes exactly the accounts that program's own execution changes on the bytes read at the call's account
+infos. Upstream states what its execution does (`Percolator.Core.Audit.CreateMarket.ExactlyAsAsked`, proved as
+`exactlyAsAsked`), not that a caller's call is that execution. What Core, the Adapter and the matcher do with the calls is
+upstream's and the matcher's matter. The two theorems about leaving a curve before its market runs are about the released
+Curve's source, which is unchanged; `../g0003/proofs` checks them.
 
 The harness compares balances and the share supply on its runs.
-
-That only this Wrapper can create a market under a pool's address, and that a reservation leaves it unpriced and moves no money:
-these need the data of the call to Core and upstream's statement about it. That a failed graduation leaves nothing behind is the
-runtime's atomicity. That strangers cannot block a graduation and that a curve graduates once rest on the runtime's account rules;
-the harness tests them. What Core, the Adapter and the matcher do with the calls is upstream's and the matcher's matter. The two
-theorems about leaving a curve before its market runs are about the released Curve's source, which is unchanged; `../g0003/proofs`
-checks them.
 
 ## Compute
 
