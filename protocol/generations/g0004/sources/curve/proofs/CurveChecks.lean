@@ -424,7 +424,7 @@ theorem selling_met : Input selling arr 9 ∧ Near selling data ∧ 2048 ≤ sel
     d, deep2, top,
     fun i j a b => spaced i j (Nat.lt_succ_of_lt a) (Nat.lt_succ_of_lt b), fits _, keyed⟩
 
-/-- The conclusion of `sell_pays` about the pool record, and the balances its two payments lead to. -/
+/-- What `sell_pays` says about the record, and the balances after the stand-in's transfers. -/
 def saleHolds (t : SvmState) : Bool :=
   (t.readU64 (c + Crv.reserve)).toNat + saleTakes.toNat == (selling.readU64 (c + Crv.reserve)).toNat &&
   amount t 5 == amount selling 5 - saleTakes && amount t 6 == amount selling 6 + (saleTakes - saleCharge) &&
