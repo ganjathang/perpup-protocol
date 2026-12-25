@@ -44,6 +44,8 @@
     market's release, and the Verifier's answer.
   * RecommendMarket: the same release checks, the market's bindings and the Verifier's answer.
   * ClearRecommendation: nothing further.
+  * MarkEmptied: the release checks and the market's bindings; the Verifier's answer is a parameter of the instruction,
+    and no theorem connects it with the call the program makes (RegisterEmptied.lean gives that call).
 -/
 
 namespace PerpUpG0004.RegisterModel
@@ -148,7 +150,9 @@ inductive Instr
   | markResolved (mint : Mint) (epoch : Nat)
   | recommendMarket (signer : Key) (mint : Mint) (epoch : Nat)
   | clearRecommendation (signer : Key) (mint : Mint)
-  | markEmptied (mint : Mint) (epoch : Nat)
+  /-- `answer`: what the Verifier says, of the release and the bindings of the record, to whether the pool has no
+      share left. Anyone may send the instruction. -/
+  | markEmptied (mint : Mint) (epoch : Nat) (answer : Nat → Bindings → Bool)
 
 def cancelIn (release : Nat → Option Release) (sequence : Nat) : Nat → Option Release :=
   upd release sequence ((release sequence).map fun r => { r with status := .cancelled })
@@ -263,11 +267,11 @@ def step (s : State) : Instr → Option State
     | some sl =>
       if signer = s.operator then some { s with slot := upd s.slot m (some { sl with recommended := none }) } else none
     | none => none
-  -- Sent by anyone. That the pool has no share is the Verifier's assertion, outside this model.
-  | .markEmptied m e =>
+  -- Sent by anyone, and refused unless the Verifier asserts that the pool has no share.
+  | .markEmptied m e answer =>
     match s.slot m, s.market m e with
     | some sl, some r =>
-      if r.emptied = false then
+      if r.emptied = false ∧ answer r.releaseSeq r.bindings = true then
         some { s with
           market := upd2 s.market m e (some { r with emptied := true }),
           slot := upd s.slot m (some { sl with recommended := if sl.recommended = some e then none else sl.recommended }) }
@@ -531,7 +535,7 @@ theorem mint_step {s t : State} (m : Mint) (g : GovInv s) (h : MintInv s m) (i :
       all_goals first
         | contradiction
         | (cases hs; exact mint_frame h (upd_other _ _ hm) (upd2_other _ _ _ hm) rfl hh)
-  | markEmptied m' e =>
+  | markEmptied m' e answer =>
     by_cases hm : m = m'
     · subst hm
       simp only [step] at hs
@@ -800,7 +804,8 @@ theorem emptied_is_permanent {s t : State} (st : Steps s t) {m : Mint} {e : Nat}
 
 /-- **emptied_keeps_market.** `MarkEmptied` changes the flag of one record and at most takes the recommendation of
     exactly that market away. Keys, unit, curve, release and the resolved flag stay, as does everything else. -/
-theorem emptied_keeps_market {s t : State} {m : Mint} {e : Nat} (hs : step s (.markEmptied m e) = some t) :
+theorem emptied_keeps_market {s t : State} {m : Mint} {e : Nat} {answer : Nat → Bindings → Bool}
+    (hs : step s (.markEmptied m e answer) = some t) :
     ∃ sl r, s.slot m = some sl ∧ s.market m e = some r ∧ r.emptied = false ∧
       t = { s with
         market := upd2 s.market m e (some { r with emptied := true }),
@@ -809,19 +814,37 @@ theorem emptied_keeps_market {s t : State} {m : Mint} {e : Nat} (hs : step s (.m
   split at hs
   next sl r hsl hr =>
     split at hs
-    next hg => cases hs; exact ⟨sl, r, hsl, hr, hg, rfl⟩
+    next hg => cases hs; exact ⟨sl, r, hsl, hr, hg.1, rfl⟩
     · contradiction
   · contradiction
 
-/-- **emptied_only_by_marking** (the model's half of `emptied_only_by_assertion`): a flag that is set was set by
-    `MarkEmptied` of that market. -/
-theorem emptied_only_by_marking {s t : State} {i : Instr} (hs : step s i = some t) {m : Mint} {e : Nat} {r' : Market}
+/-- **emptied_only_by_assertion** (in the model): a flag that is set was set before, or this step is a `MarkEmptied`
+    of that market for which the Verifier asserted that the pool of the record has no share. -/
+theorem emptied_only_by_assertion {s t : State} {i : Instr} (hs : step s i = some t) {m : Mint} {e : Nat} {r' : Market}
     (h : t.market m e = some r') (gone : r'.emptied = true) :
-    (∃ r, s.market m e = some r ∧ r.emptied = true) ∨ i = .markEmptied m e := by
-  cases i <;> simp only [step] at hs <;> (repeat' split at hs) <;>
-    first
-    | contradiction
-    | (cases hs; simp only [reserved, upd2_apply] at *; grind)
+    (∃ r, s.market m e = some r ∧ r.emptied = true) ∨
+      ∃ r answer, s.market m e = some r ∧ i = .markEmptied m e answer ∧ answer r.releaseSeq r.bindings = true := by
+  cases i with
+  | markEmptied m' e' answer =>
+    simp only [step] at hs
+    split at hs
+    next sl r hsl hr =>
+      split at hs
+      next hg =>
+        cases hs
+        simp only [upd2_apply] at h
+        split at h
+        next same =>
+          obtain ⟨rfl, rfl⟩ := same
+          exact .inr ⟨r, answer, hr, rfl, hg.2⟩
+        next => exact .inl ⟨r', h, gone⟩
+      · contradiction
+    · contradiction
+  | _ =>
+    simp only [step] at hs <;> (repeat' split at hs) <;>
+      first
+      | contradiction
+      | (cases hs; simp only [reserved, upd2_apply] at *; grind)
 
 /-- An emptied market is never recommended. -/
 theorem emptied_is_never_recommended {s : State} {signer : Key} {m : Mint} {e : Nat} {r : Market}

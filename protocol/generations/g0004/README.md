@@ -141,9 +141,10 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
   instruction waits for, the step that the chain takes now or what is missing and who can supply it, and names no amount
   before that.
 
-Three files of `sources/proofs/` are about the rules and one about the program. `LpModel.lean` restates the released
-arithmetic and request model for these rules, `LpDecision.lean` the decision of an execution, `LpPots.lean` who gets
-what, and `LpRuns.lean` accepted runs of the functions of the program. Each statement holds under its conditions only:
+`LpModel.lean` of `sources/proofs/` restates the released arithmetic and request model for these rules,
+`LpDecision.lean` the decision of an execution, `LpPots.lean` who gets what, and `LpRuns.lean` accepted runs of the
+functions of the program. `LpEmptied.lean` and `MintProofs.lean` are about a pool without a share, below. Each
+statement holds under its conditions only:
 
 | Statement | About | Conditions |
 | --- | --- | --- |
@@ -205,8 +206,10 @@ clears. It clears the slot's recommendation only if that names this market, and 
 again. It fits into one transaction with `Curve.Open`.
 
 The Verifier accepts a pool only with no share at all: the share mint's supply, the locked shares, the shares of pending
-redemptions and the owed shares are all zero. One share in any of them holds the coin; once all are gone, nobody can make
-another, because a deposit into such a pool is returned whole. Waiting deposits and owed quote do not count: the
+redemptions and the owed shares are all zero. One share in any of them holds the coin. So a share that nobody redeems,
+also one sent to the share escrow as a gift, keeps the coin's pool from being empty for as long as it exists, until the
+market is resolved or a later release supersedes it. Once all are gone, a deposit into such a pool is returned whole
+(what is proved of this is below). Waiting deposits and owed quote do not count: the
 Wrapper still returns and pays them. The old market is not read and not written, so its traders close and withdraw as
 before. `client/reopen.mjs` says whether a coin can get a new curve and which instruction anyone can send next.
 
@@ -216,14 +219,21 @@ market. New:
 | Theorem | Statement |
 | --- | --- |
 | `assert_emptied_reads` | A successful `AssertEmptiedV1` writes nothing and has found the pool owned by the release's Wrapper, of this release, market and share mint, the mint of Token with supply zero, and no share locked, waiting or owed |
-| `mark_after_assertion` | A successful `markEmptied` ran the assertion with success and set the flag after it |
-| `emptied_only_by_marking`, `emptied_is_permanent`, `emptied_keeps_market`, `emptied_is_never_recommended` | Of the Register's transition model: the flag is set only by `MarkEmptied`, never cleared, changes nothing else of the market, and ends recommendation |
+| `mark_after_assertion`, `assert_names`, `mark_asks` | A successful `markEmptied` called the Verifier of the market's release with success, with the release, market, pool and share mint that the record names, and set the flag after it |
+| `emptied_only_by_assertion`, `emptied_is_permanent`, `emptied_keeps_market`, `emptied_is_never_recommended` | Of the Register's transition model: the flag is set only by `MarkEmptied` and only if the Verifier asserts the pool of the record empty, is never cleared, changes nothing else of the market, and ends recommendation |
+| `empty_stays_empty`, `empty_runs_empty` | Of the pool model: from a total of zero no step and no accepted run creates a share |
+| `no_share_outside_execution`, `no_share_by_redemption` | Of the program: requests, cancelling, collecting, the settlement of locked shares, the redemption after the resolution, recovery, the fees, and the return and redemption paths of an execution make no call that mints |
+| `no_share_by_deposit`, `no_share_by_priced_redemption` | Of the program: an execution of a deposit that reads a total of zero makes no such call, nor does a priced execution of a redemption |
 | `nothing_deposited`, `empty_deposit_returns` | A pool without a share mints none for a deposit: its execution is the return |
 
-**Not proved.** That no other path of the Wrapper creates a share in such a pool: the only minting call is in the
-execution of a deposit, and the others move or burn shares that exist. That the accounts `markEmptied` hands to the
-assertion are the ones its checks bound. The model's instruction `MarkEmptied` does not contain the assertion, and no
-refinement connects it to the handler.
+**Not proved.**
+
+- That no instruction as a whole creates a share in an emptied pool. The program theorems speak of the handlers and
+  paths they name, not of the dispatch, the collection loops or `executeLpRequest` as a whole, whose choice between
+  deposit and redemption rests on values read after calls. The total that an execution reads is not connected to the
+  four values the Verifier checks. A minting call here means one with three accounts whose data starts with 7 or 14.
+- What the Verifier's assertion means in the Register's model: it takes the answer as given. No refinement connects
+  the model's `MarkEmptied` to the handler, whose call `mark_asks` states.
 
 `MarkEmptied` and `Curve.Open` in one transaction, and the sizes, are measured by `harness/tests/reopen.rs`.
 

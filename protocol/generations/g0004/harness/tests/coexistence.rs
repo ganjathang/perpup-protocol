@@ -87,25 +87,25 @@ fn a_released_market_keeps_working_while_a_new_one_starts() {
     new::opens_mint_a(&mut world);
     let sim = old::deposit_works(new::sim(&world));
 
-    // Each Register and each Curve refuses the other line's records.
+    // Each Register and each Curve refuses the other line's records, and takes the same instruction with its own.
     let ((old_slot, old_curve), (new_slot, new_curve)) = (old::records(), new::records());
     assert_ne!((old_slot, old_curve), (new_slot, new_curve));
-    for (name, refusals) in [("released", old::refuses(&sim, new_slot, new_curve)), ("this", new::refuses(&world, old_slot, old_curve))] {
-        for (program, (accepted, from, error)) in ["Register", "Curve"].into_iter().zip(refusals) {
-            println!("{name} {program}: {error} for the other line's record");
-            assert!(!accepted && from == program, "{name} {program}: {error} from {from}");
-        }
+    for refusals in [old::refuses(&sim, new_slot, new_curve), new::refuses(&world, old_slot, old_curve)] {
+        refused(&refusals[0], "Register", 1252);
+        refused(&refusals[1], "Curve", 1191);
     }
 
-    // Each program refuses the other line's pool record.
-    let (accepted, program) = old::takes(&sim, new_pool);
-    assert!(!accepted && program == "Wrapper", "released Wrapper: {program}");
-    let (accepted, program) = new::takes(&world, old_pool);
-    assert!(!accepted && program == "Wrapper", "this Wrapper: {program}");
-    let verifiers = [("released", old::asserts(&sim, new_pool), old::asserts(&sim, old_pool)), ("this", new::asserts(&world, old_pool), new::asserts(&world, new_pool))];
-    for (name, (accepted, program, error), own) in verifiers {
-        println!("{name} Verifier: {error} for the other line's record, {} for its own", own.2);
-        assert!(!accepted && program == "Verifier", "{name} Verifier: {error} from {program}");
-        assert_ne!(error, own.2, "{name} Verifier: the record is what is refused");
+    // Each Wrapper refuses the other line's pool record, in an instruction that it takes with its own.
+    refused(&old::takes(&sim, new_pool), "Wrapper", 1404);
+    refused(&new::takes(&world, old_pool), "Wrapper", 1408);
+    // The assertion gets past the record with the line's own one and stops later, at the data that is left empty here.
+    for (other, own, code) in [(old::asserts(&sim, new_pool), old::asserts(&sim, old_pool), 1349), (new::asserts(&world, old_pool), new::asserts(&world, new_pool), 1348)] {
+        refused(&other, "Verifier", code);
+        refused(&own, "Verifier", 1354);
     }
+}
+
+#[track_caller]
+fn refused((accepted, from, error): &(bool, String, String), program: &str, code: u32) {
+    assert!(!accepted && from == program && error.contains(&format!("Custom({code})")), "{program} {code} expected: {error} from {from}");
 }
