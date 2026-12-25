@@ -7,7 +7,7 @@ import {findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 import {SIZE, readMarket} from './core-accounts.mjs';
 import {SYSTEM_PROGRAM} from './addresses.mjs';
-import {capacity} from './matcher.mjs';
+import {SIDE, capacity} from './matcher.mjs';
 import {pack} from './bytes.mjs';
 import {fields} from './records.mjs';
 
@@ -77,14 +77,22 @@ export const reservedCeiling = (price, depth) =>
   (marketCeiling(price, depth) * POLICY.RESERVATION_NUM + POLICY.RESERVATION_DEN - 1n) / POLICY.RESERVATION_DEN;
 
 /**
- * The contracts a new position can still open against the pool: the smaller of what the pool's matcher quotes and
- * what Core's market ceiling leaves. `money` is the pool's capital and locked margin, `held` its contracts in this
- * market, `open` the market's larger side. A close that hands a position to the pool is not bound by the ceiling.
+ * The contracts a new position on one side can open against the pool. `money` is the pool's capital and locked margin.
+ * `takerBuys` is the trade's direction, `makerSide` and `held` the pool's position in this market as the matcher names
+ * it, `open` the market's larger side.
+ *
+ * Returns `{next, total}`. `next` is the most that one fill takes now: a fill never takes the pool through zero, so
+ * while the pool holds the other side this is what it holds, which Core's market ceiling does not bind. `total` is
+ * `next` and, after it, one more fill that adds to the pool: the smaller of the matcher's limit and what the ceiling
+ * leaves. A fill above that second part is refused whole. Both are quantities only; price and margin checks still apply,
+ * and the pool's money, and with it the matcher's limit, moves with the first fill.
  */
-export function openingRoom({money, depth, maxOi, mark}, {held, open, ceiling}) {
+export function openingRoom({money, depth, maxOi, mark}, {takerBuys, makerSide, held, open, ceiling}) {
   const limit = min(capacity(money, depth, mark), maxOi);
-  const [pool, core] = [limit - held, ceiling - open];
-  return pool > 0n && core > 0n ? min(pool, core) : 0n;
+  const reduces = held !== 0n && makerSide === (takerBuys ? SIDE.long : SIDE.short);
+  const [pool, core] = [limit - (reduces ? 0n : held), ceiling - open];
+  const adds = pool > 0n && core > 0n ? min(pool, core) : 0n;
+  return reduces ? {next: held, total: held + adds} : {next: adds, total: adds};
 }
 
 /**

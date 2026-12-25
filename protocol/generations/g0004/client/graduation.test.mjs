@@ -7,6 +7,7 @@ import test from 'node:test';
 import {harnessIds} from '../sources/generate.mjs';
 import {SYSTEM_PROGRAM} from './addresses.mjs';
 import {SIZE, MAGIC, LAYOUTS as CORE} from './core-accounts.mjs';
+import {SIDE} from './matcher.mjs';
 import {PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, openingRoom, readPool, reservationRent, reservedCeiling,
   reservedMarketAddress} from './graduation.mjs';
 
@@ -74,13 +75,24 @@ test('a reservation asks for three quarters of the ceiling, rounded up, which lo
   assert.equal(reservedCeiling(price, 3_000n), 0n);
 });
 
-test('the opening room is the smaller of the matcher limit and what the market ceiling leaves', () => {
+test('the opening room adds to the pool up to the smaller of the matcher limit and what the ceiling leaves', () => {
   const pool = {money: 500_000_000n, depth: 450_000_750n, maxOi: 1_500_002n, mark: 40_000_000n};
-  assert.equal(openingRoom(pool, {held: 0n, open: 0n, ceiling: 600_001n}), 600_001n);
-  assert.equal(openingRoom(pool, {held: 0n, open: 0n, ceiling: 2_000_000n}), 750_001n);
-  assert.equal(openingRoom(pool, {held: 750_001n, open: 0n, ceiling: 2_000_000n}), 0n);
-  assert.equal(openingRoom(pool, {held: 0n, open: 600_001n, ceiling: 600_001n}), 0n);
-  assert.equal(openingRoom({...pool, maxOi: 10n}, {held: 4n, open: 0n, ceiling: 100n}), 6n);
+  const flat = {takerBuys: true, makerSide: SIDE.flat, held: 0n, open: 0n, ceiling: 600_001n};
+  const both = n => ({next: n, total: n});
+  assert.deepEqual(openingRoom(pool, flat), both(600_001n));
+  assert.deepEqual(openingRoom(pool, {...flat, ceiling: 2_000_000n}), both(750_001n));
+  assert.deepEqual(openingRoom(pool, {...flat, makerSide: SIDE.short, held: 750_001n, ceiling: 2_000_000n}), both(0n));
+  assert.deepEqual(openingRoom(pool, {...flat, open: 600_001n}), both(0n));
+  assert.deepEqual(openingRoom({...pool, maxOi: 10n}, {...flat, takerBuys: false, makerSide: SIDE.long, held: 4n, ceiling: 100n}), both(6n));
+});
+
+test('against the pool\'s own position one fill takes what it holds, and a second may add', () => {
+  const pool = {money: 500_000_000n, depth: 450_000_750n, maxOi: 1_500_002n, mark: 40_000_000n};
+  for (const [takerBuys, makerSide] of [[false, SIDE.short], [true, SIDE.long]]) {
+    const at = held => openingRoom(pool, {takerBuys, makerSide, held, open: held, ceiling: 600_001n});
+    assert.deepEqual(at(600_001n), {next: 600_001n, total: 600_001n});
+    assert.deepEqual(at(200_000n), {next: 200_000n, total: 600_001n});
+  }
 });
 
 test('an account that is no pool record is none', () => {

@@ -42,6 +42,33 @@ impl World {
         world.show(price, depth);
         refused(&world, &world.graduation().ixs(), &[], program, code);
     }
+    /// What the client's `openingRoom` says from the accounts as they are, for a taker on this side against a pool
+    /// that holds `held` contracts on `maker` (the matcher's numbers: 0 flat, 1 long, 2 short).
+    fn room(&self, p: &Pool, buys: bool, maker: u64, held: u64) -> (u64, u64) {
+        let hex = |key| self.data(key).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let script = r#"
+            const [client, core, market, portfolio, context, buys, maker, held] = process.argv.slice(1);
+            const from = name => import(`${client}/${name}.mjs`);
+            const {readMarket, readPortfolio} = await from('core-accounts');
+            const {money, readContext} = await from('matcher');
+            const {openingRoom} = await from('graduation');
+            const account = text => ({owner: core, data: Buffer.from(text, 'hex')});
+            const {maxOi: ceiling, markPrice: mark, oiLong, oiShort} = readMarket(account(market), core);
+            const {depth, maxOi} = readContext(Buffer.from(context, 'hex'));
+            const room = openingRoom({money: money(readPortfolio(account(portfolio), core)), depth, maxOi, mark},
+              {takerBuys: buys === 'true', makerSide: BigInt(maker), held: BigInt(held), ceiling,
+                open: oiLong > oiShort ? oiLong : oiShort});
+            console.log(`${room.next} ${room.total}`);
+        "#;
+        let out = std::process::Command::new("node").args(["--input-type=module", "-e", script])
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../client")).arg(core().to_string())
+            .args([hex(p.market), hex(p.portfolio), hex(p.matcher)])
+            .args([buys.to_string(), maker.to_string(), held.to_string()]).output().expect("node");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let text = String::from_utf8(out.stdout).unwrap();
+        let (next, total) = text.trim().split_once(' ').unwrap();
+        (next.parse().unwrap(), total.parse().unwrap())
+    }
     /// The reserved ceiling, the base capacity and the matcher's ceiling.
     fn limits(&self, p: &Pool) -> (u64, u64, u64) { (self.word(p.market, 248), self.word(p.matcher, 224), self.word(p.matcher, 216)) }
 }
@@ -145,6 +172,39 @@ fn the_market_ceiling_ends_openings_and_never_a_close() {
     assert_eq!(closed.contracts(&p), (ceiling, ceiling), "the pool holds what Alice held, against Bob");
     bob.trades(&mut closed, true, true, ceiling);
     assert_eq!(closed.contracts(&p), (0, 0));
+}
+
+/// A taker on the side that the pool holds takes it off the pool, at a full market too; one fill ends at flat, and the
+/// next adds only what the ceiling leaves. The same in both directions.
+#[test]
+fn the_client_room_is_what_the_pool_fills() {
+    let mut world = World::ready_at(PRICE, SHALLOW);
+    world.reserves();
+    let p = world.graduates_at(40_000_000, SHALLOW);
+    let (ceiling, base, _) = world.limits(&p);
+    assert_eq!((ceiling, base), (600_001, 750_001));
+    let alice = world.trader("alice", p, 100_000_000);
+    let bob = world.trader("bob", p, 100_000_000);
+    // `first` is the side of the takers that fill the pool; it holds the other one.
+    for (first, maker) in [(true, 2), (false, 1)] {
+        assert_eq!(world.room(&p, first, 0, 0), (ceiling, ceiling));
+        for held in [ceiling, 200_000] {
+            let mut world = world.clone();
+            alice.trades(&mut world, first, false, held);
+            assert_eq!(world.room(&p, first, maker, held), (ceiling - held, ceiling - held));
+            assert_eq!(world.room(&p, !first, maker, held), (held, ceiling));
+            // Asking for more gives what the pool holds, and no contract is added.
+            bob.trades(&mut world, !first, false, 1_000_000);
+            assert_eq!(world.contracts(&p), (held, held));
+            let rest = ceiling - held;
+            assert_eq!(world.room(&p, !first, 0, 0), (rest, rest));
+            bob.refused(&world, !first, rest + 1);
+            if rest > 0 {
+                bob.trades(&mut world, !first, false, rest);
+                assert_eq!(world.contracts(&p), (ceiling, ceiling));
+            }
+        }
+    }
 }
 
 /// With several things wrong, the first check in the program's order answers: addresses, then the reservation, the

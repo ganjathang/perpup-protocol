@@ -452,12 +452,13 @@ theorem blocks_fit {s t u : SvmState} {ctx values : UInt64} (first : stackAlloc 
     evidence price. `values` and `ctx` are the program's blocks on its stack. -/
 theorem graduate_means {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
     (room : 120 ≤ s.stackSp.toNat) :
-    ∃ (ctx values clock c : UInt64) (s1 s2 s3 s4 s5 s6 s7 : SvmState), values.toNat + 56 < 2 ^ 64 ∧
+    ∃ (ctx values clock c : UInt64) (s1 s2 s3 s4 s5 s6 s7 s8 : SvmState), values.toNat + 56 < 2 ^ 64 ∧
       checkReservation ctx arr clock s1 = .ok () s1 ∧ Reserved s1 ctx arr clock ∧
       readEvidence arr c clock values s1 = .ok () s2 ∧ Evidence s1 s2 arr values clock ∧
       deriveCapacity arr c values s2 = .ok () s3 ∧ Derived s2 s3 arr c values ∧
       checkFundings arr data s3 = .ok () s4 ∧ createAccounts ctx s4 = .ok () s5 ∧ openMarket ctx arr values s5 = .ok () s6 ∧
-      checkDeposited ctx arr values s6 = .ok () s7 ∧ Deposited s6 ctx arr values := by
+      checkDeposited ctx arr values s6 = .ok () s7 ∧ Deposited s6 ctx arr values ∧
+      closeReceiver ctx arr s7 = .ok () s8 ∧ writePool ctx arr values clock s8 = .ok () t := by
   unfold graduate at h
   obtain ⟨ctx, a1, first, h_1⟩ := bind_ok.mp h
   obtain ⟨values, a2, second, h_2⟩ := bind_ok.mp h_1
@@ -479,12 +480,13 @@ theorem graduate_means {arr data program : UInt64} {u : Unit} {s t : SvmState} (
   obtain ⟨_, s5, fundings, h_17⟩ := bind_ok.mp h_16
   obtain ⟨_, s6, created, h_18⟩ := bind_ok.mp h_17
   obtain ⟨_, s7, market, h_19⟩ := bind_ok.mp h_18
-  obtain ⟨_, s8, checked, _⟩ := bind_ok.mp h_19
+  obtain ⟨_, s8, checked, h_20⟩ := bind_ok.mp h_19
+  obtain ⟨_, s9, closed, written⟩ := bind_ok.mp h_20
   obtain ⟨reserved, e⟩ := reservation_checked reservation
   subst s2
   have found := evidence_checked evidence fit
-  exact ⟨ctx, values, clock, c, _, _, _, _, _, _, _, fit, reservation, reserved, evidence, found, quantities,
-    derived quantities found.top fit, fundings, created, market, checked, (deposited checked).1⟩
+  exact ⟨ctx, values, clock, c, _, _, _, _, _, _, _, _, fit, reservation, reserved, evidence, found, quantities,
+    derived quantities found.top fit, fundings, created, market, checked, (deposited checked).1, closed, written⟩
 
 /-! ### Conservation -/
 
@@ -527,15 +529,17 @@ def Deposits (ctx arr values : UInt64) (w t : SvmState) : Prop :=
     The market's buffer and the vault's balance are then written into `values`, which gives `w`, and the calls from there
     lead to `t`. -/
 theorem market_runs {ctx arr values : UInt64} {u : Unit} {s t : SvmState} (h : openMarket ctx arr values s = .ok u t) :
-    ∃ (c : UInt64) (h0 a b w : SvmState) (buffer vault : UInt64),
-      callHandover ctx arr h0 = .ok () a ∧ checkReceived arr c a = .ok () a ∧ buffer = held a arr 12 Mkt.buffer ∧ b = a.writeU64 (values + Val.buffer) buffer ∧
+    ∃ (c : UInt64) (p1 p2 h0 a b w : SvmState) (buffer vault : UInt64),
+      c = s.readU64 (ctx + Ctx.curve) ∧ callInitAdapter ctx arr s = .ok () p1 ∧ callRecord arr p1 = .ok () p2 ∧
+      callCrank arr p2 = .ok () h0 ∧ callHandover ctx arr h0 = .ok () a ∧ checkReceived arr c a = .ok () a ∧ buffer = held a arr 12 Mkt.buffer ∧ b = a.writeU64 (values + Val.buffer) buffer ∧
       vault = held b arr 11 tokenAmount ∧ w = b.writeU64 (values + Val.vault) vault ∧ Deposits ctx arr values w t := by
   unfold openMarket dataAt balance at h
   simp only [bind_assoc, pure_bind] at h
-  obtain ⟨c, _, _, h_1⟩ := bind_ok.mp h
-  obtain ⟨_, _, _, h_2⟩ := bind_ok.mp h_1
-  obtain ⟨_, _, _, h_3⟩ := bind_ok.mp h_2
-  obtain ⟨_, _, _, h_4⟩ := bind_ok.mp h_3
+  obtain ⟨c, s0, loaded, h_1⟩ := bind_ok.mp h
+  obtain ⟨ec, rfl⟩ := load64_ok.mp loaded
+  obtain ⟨_, p1, adapter, h_2⟩ := bind_ok.mp h_1
+  obtain ⟨_, p2, recorded, h_3⟩ := bind_ok.mp h_2
+  obtain ⟨_, h0, cranked, h_4⟩ := bind_ok.mp h_3
   obtain ⟨_, a, handover, h_5⟩ := bind_ok.mp h_4
   obtain ⟨_, a', received, h_6⟩ := bind_ok.mp h_5
   have same := (received_checked received).2.2
@@ -577,7 +581,7 @@ theorem market_runs {ctx arr values : UInt64} {u : Unit} {s t : SvmState} (h : o
   rw [et1, es1] at first
   rw [et2, es2] at second
   simp only [AccountView.dataPtr] at *
-  refine ⟨c, _, _, _, _, mb, vb, handover, received, ?_, eb, ?_, ew, d1, d2, d3, d4, n1, n2, first, portfolio, second, matcher, bound⟩
+  refine ⟨c, _, _, _, _, _, _, mb, vb, ec, adapter, recorded, cranked, handover, received, ?_, eb, ?_, ew, d1, d2, d3, d4, n1, n2, first, portfolio, second, matcher, bound⟩
   · unfold held; rw [← em]; exact emb
   · unfold held; rw [← ev]; exact evb
 
@@ -629,12 +633,20 @@ theorem conserved {ctx arr values c : UInt64} {a w t : SvmState} {buffer vault :
     unfold held; omega
   · exact grown pots pot
 
-/-- The same for a successful run: the handover leads to a state `a` and the deposits from `w` to the end `z`, and
-    conservation between them holds if the calls leave the named words alone and the sums fit. -/
+/-- The same for a successful run, with its states from the entry to the end: `m` is the state in which the market is
+    opened, `c` the curve record named there, `a` the state after the handover, `w` the one with both snapshots and `z`
+    the one that `checkDeposited` accepts, which the closing of the receivers and the pool record follow. Between `a`
+    and `z` conservation holds if the calls leave the named words alone and the sums fit. -/
 theorem graduate_conserves {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
     (room : 120 ≤ s.stackSp.toNat) :
-    ∃ (ctx values c : UInt64) (h0 a w z : SvmState) (buffer vault : UInt64),
-      callHandover ctx arr h0 = .ok () a ∧ Deposits ctx arr values w z ∧ buffer = held a arr 12 Mkt.buffer ∧ vault = held (a.writeU64 (values + Val.buffer) buffer) arr 11 tokenAmount ∧
+    ∃ (ctx values clock c : UInt64) (m p1 p2 h0 a w z z1 z2 : SvmState) (buffer vault : UInt64),
+      openMarket ctx arr values m = .ok () z ∧ c = m.readU64 (ctx + Ctx.curve) ∧ callInitAdapter ctx arr m = .ok () p1 ∧
+      callRecord arr p1 = .ok () p2 ∧ callCrank arr p2 = .ok () h0 ∧ callHandover ctx arr h0 = .ok () a ∧
+      checkReceived arr c a = .ok () a ∧ buffer = held a arr 12 Mkt.buffer ∧
+      vault = held (a.writeU64 (values + Val.buffer) buffer) arr 11 tokenAmount ∧
+      w = (a.writeU64 (values + Val.buffer) buffer).writeU64 (values + Val.vault) vault ∧ Deposits ctx arr values w z ∧
+      checkDeposited ctx arr values z = .ok () z1 ∧ closeReceiver ctx arr z1 = .ok () z2 ∧
+      writePool ctx arr values clock z2 = .ok () t ∧
       (Untouched a w z ctx arr values c →
         vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 →
         buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 →
@@ -644,16 +656,149 @@ theorem graduate_conserves {arr data program : UInt64} {u : Unit} {s t : SvmStat
         (held z arr 11 tokenAmount).toNat = vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
         (held z arr 12 Mkt.buffer).toNat = buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
         (held z arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat) := by
-  obtain ⟨ctx, values, _, _, _, _, _, _, s5, z, _, fit, _, _, _, _, _, _, _, _, market, _, after⟩ := graduate_means h room
-  obtain ⟨c, h0, a, b, w, buffer, vault, handover, received, eb, ebb, ev, ew, calls⟩ := market_runs market
+  obtain ⟨ctx, values, clock, _, _, _, _, _, m, z, z1, z2, fit, _, _, _, _, _, _, _, _, market, checked, after, closed,
+    written⟩ := graduate_means h room
+  obtain ⟨c, p1, p2, h0, a, b, w, buffer, vault, ec, adapter, recorded, cranked, handover, received, eb, ebb, ev, ew, calls⟩ :=
+    market_runs market
   have at40 : (values + Val.buffer).toNat = values.toNat + 40 := plus (by show values.toNat + 40 < _; omega)
   have at48 : (values + Val.vault).toNat = values.toNat + 48 := plus (by show values.toNat + 48 < _; omega)
   have stored : w.readU64 (values + Val.buffer) = buffer ∧ w.readU64 (values + Val.vault) = vault := by
     subst ew
     refine ⟨?_, SvmState.readU64_writeU64_same _ _ _⟩
     rw [(wrote64 _ (by omega)).r64 (by omega) (by omega), ebb, SvmState.readU64_writeU64_same]
-  exact ⟨ctx, values, c, h0, a, w, z, buffer, vault, handover, calls, eb, by rw [← ebb]; exact ev,
+  exact ⟨ctx, values, clock, c, m, p1, p2, h0, a, w, z, z1, z2, buffer, vault, market, ec, adapter, recorded, cranked,
+    handover, received, eb, by rw [← ebb]; exact ev, by rw [← ebb]; exact ew, calls, checked, closed, written,
     fun same fits pot => conserved received stored same after fits pot⟩
+
+/-! ### The conditions can be met -/
+
+/-- Words written one after the other. -/
+def put (s : SvmState) : List (UInt64 × UInt64) → SvmState
+  | [] => s
+  | (p, v) :: rest => put (s.writeU64 p v) rest
+
+/-- What the list `l` leaves at `q`: the last word written there, nothing if a later write overlaps it. -/
+def seen (q : UInt64) : List (UInt64 × UInt64) → Option UInt64 → Option UInt64
+  | [], found => found
+  | (p, v) :: rest, found =>
+    seen q rest (if p = q then some v else if p.toNat + 8 ≤ q.toNat ∨ q.toNat + 8 ≤ p.toNat then found else none)
+
+theorem read_put {q x : UInt64} (fits : q.toNat + 8 ≤ 2 ^ 64) (l : List (UInt64 × UInt64)) :
+    ∀ (s : SvmState) (found : Option UInt64), (∀ a, found = some a → s.readU64 q = a) → (∀ w ∈ l, w.1.toNat + 8 < 2 ^ 64) →
+      seen q l found = some x → (put s l).readU64 q = x := by
+  induction l with
+  | nil => intro s found held _ h; exact held x h
+  | cons w rest ih =>
+    obtain ⟨p, v⟩ := w
+    intro s found held small h
+    have here : p.toNat + 8 < 2 ^ 64 := small (p, v) List.mem_cons_self
+    refine ih _ _ (fun a e => ?_) (fun w m => small w (List.mem_cons_of_mem _ m)) h
+    split at e
+    · rename_i same
+      injection e with e
+      rw [← e, ← same, SvmState.readU64_writeU64_same]
+    · split at e
+      · rename_i apart
+        rw [(wrote64 s here).r64 (by omega) fits]
+        exact held a e
+      · cases e
+
+/-- A word of `put s l`, by evaluation of the list. -/
+theorem word {s : SvmState} {l : List (UInt64 × UInt64)} {q x : UInt64} (h : seen q l none = some x)
+    (fits : q.toNat + 8 ≤ 2 ^ 64 := by decide) (small : ∀ w ∈ l, w.1.toNat + 8 < 2 ^ 64 := by decide) :
+    (put s l).readU64 q = x :=
+  read_put fits l s none (fun _ e => nomatch e) small h
+
+/-- A list of accounts at 0x1000, the program's blocks at 0x2000 and 0x3000, the curve record at 0x900000, and account
+    `i`'s record at `0x10000 * i`. -/
+def before : List (UInt64 × UInt64) :=
+  [(0x1008, 0x10000), (0x1040, 0x80000), (0x1058, 0xB0000), (0x1060, 0xC0000), (0x1078, 0xF0000), (0x1080, 0x100000),
+   (0x1098, 0x130000), (0x2000 + Ctx.curve, 0x900000), (0x900000 + Crv.reserve, 500000000),
+   (0x900000 + Crv.bufferPaid, 4000000), (0x80000 + 88 + tokenAmount, 500000000), (0x130000 + 88 + tokenAmount, 4000000),
+   (0x3000 + Val.price, 40000000)]
+
+/-- The pool's and the matcher's keys, and the same as the portfolio's owner and matcher. -/
+def keys : List (UInt64 × UInt64) :=
+  [(0x10008, 1), (0x10010, 2), (0x10018, 3), (0x10020, 4), (0x100008, 5), (0x100010, 6), (0x100018, 7), (0x100020, 8),
+   (0xF0000 + 88 + Pfl.owner, 1), (0xF0000 + 88 + Pfl.owner + 8, 2), (0xF0000 + 88 + Pfl.owner + 16, 3),
+   (0xF0000 + 88 + Pfl.owner + 24, 4), (0xF0000 + 88 + Pfl.matcher, 5), (0xF0000 + 88 + Pfl.matcher + 8, 6),
+   (0xF0000 + 88 + Pfl.matcher + 16, 7), (0xF0000 + 88 + Pfl.matcher + 24, 8)]
+
+/-- What the deposits leave: a vault that held 1,000 and a market buffer that held 7 have grown by the curve's
+    500,000,000 and 4,000,000. -/
+def later : List (UInt64 × UInt64) :=
+  keys ++ [(0x80000 + 88 + tokenAmount, 0), (0x130000 + 88 + tokenAmount, 0), (0xF0000 + 88 + Pfl.capital, 500000000),
+    (0xC0000 + 88 + Mkt.buffer, 4000007), (0xB0000 + 88 + tokenAmount, 504001000), (0xC0000 + 88 + Mkt.markPrice, 40000000)]
+
+/-- Both receivers holding what the curve record names passes the check. -/
+theorem received_met {arr c : UInt64} {s : SvmState} (reserve : held s arr 8 tokenAmount = s.readU64 (c + Crv.reserve))
+    (buffer : held s arr 19 tokenAmount = s.readU64 (c + Crv.bufferPaid)) : checkReceived arr c s = .ok () s := by
+  unfold checkReceived balance
+  refine bind_ok.mpr ⟨_, s, acc_ok.mpr ⟨rfl, rfl⟩, ?_⟩
+  refine bind_ok.mpr ⟨_, s, load64_ok.mpr ⟨rfl, rfl⟩, ?_⟩
+  refine bind_ok.mpr ⟨_, s, load64_ok.mpr ⟨rfl, rfl⟩, ?_⟩
+  refine bind_ok.mpr ⟨(), s, require_ok.mpr ⟨beq_iff_eq.mpr reserve, rfl⟩, ?_⟩
+  refine bind_ok.mpr ⟨_, s, acc_ok.mpr ⟨rfl, rfl⟩, ?_⟩
+  refine bind_ok.mpr ⟨_, s, load64_ok.mpr ⟨rfl, rfl⟩, ?_⟩
+  refine bind_ok.mpr ⟨_, s, load64_ok.mpr ⟨rfl, rfl⟩, ?_⟩
+  exact require_ok.mpr ⟨beq_iff_eq.mpr buffer, rfl⟩
+
+/-- **The premises of `conserved` can be met,** with these figures, whatever else is in memory. This is about the
+    premises; that `graduate` accepts a run is what the harness shows. -/
+theorem conserved_premises_met (s : SvmState) :
+    ∃ (ctx arr values c : UInt64) (a w t : SvmState), checkReceived arr c a = .ok () a ∧
+      (w.readU64 (values + Val.buffer) = 7 ∧ w.readU64 (values + Val.vault) = 1000) ∧ Untouched a w t ctx arr values c ∧
+      Deposited t ctx arr values ∧ a.readU64 (c + Crv.reserve) = 500000000 ∧ a.readU64 (c + Crv.bufferPaid) = 4000000 := by
+  let snap : List (UInt64 × UInt64) := [(0x3000 + Val.buffer, 7), (0x3000 + Val.vault, 1000)]
+  refine ⟨0x2000, 0x1000, 0x3000, 0x900000, put s before, put s (before ++ snap), put s (before ++ snap ++ later),
+    ?_, ?_, ?_, ?_, word (by decide), word (by decide)⟩
+  · refine received_met ?_ ?_ <;> unfold held
+    · rw [word (q := 0x1000 + 8 * 8) (x := 0x80000) (by decide), word (q := 0x80000 + 88 + tokenAmount) (x := 500000000) (by decide),
+        word (q := 0x900000 + Crv.reserve) (x := 500000000) (by decide)]
+    · rw [word (q := 0x1000 + 8 * 19) (x := 0x130000) (by decide), word (q := 0x130000 + 88 + tokenAmount) (x := 4000000) (by decide),
+        word (q := 0x900000 + Crv.bufferPaid) (x := 4000000) (by decide)]
+  · exact ⟨word (by decide), word (by decide)⟩
+  · have curve : (put s (before ++ snap ++ later)).readU64 (0x2000 + Ctx.curve) = 0x900000 := word (by decide)
+    have list : ∀ i : UInt64, i = 8 ∨ i = 11 ∨ i = 12 ∨ i = 15 ∨ i = 19 →
+        (put s (before ++ snap ++ later)).readU64 (0x1000 + 8 * i) = (put s before).readU64 (0x1000 + 8 * i) := by
+      rintro i (rfl | rfl | rfl | rfl | rfl)
+      · exact (word (x := 0x80000) (by decide)).trans (word (by decide)).symm
+      · exact (word (x := 0xB0000) (by decide)).trans (word (by decide)).symm
+      · exact (word (x := 0xC0000) (by decide)).trans (word (by decide)).symm
+      · exact (word (x := 0xF0000) (by decide)).trans (word (by decide)).symm
+      · exact (word (x := 0x130000) (by decide)).trans (word (by decide)).symm
+    exact ⟨curve, list, (word (x := 7) (by decide)).trans (word (by decide)).symm,
+      (word (x := 1000) (by decide)).trans (word (by decide)).symm,
+      (word (x := 500000000) (by decide)).trans (word (by decide)).symm,
+      (word (x := 4000000) (by decide)).trans (word (by decide)).symm⟩
+  · have r8 : (put s (before ++ snap ++ later)).readU64 (0x1000 + 8 * 8) = 0x80000 := word (by decide)
+    have r19 : (put s (before ++ snap ++ later)).readU64 (0x1000 + 8 * 19) = 0x130000 := word (by decide)
+    have r15 : (put s (before ++ snap ++ later)).readU64 (0x1000 + 8 * 15) = 0xF0000 := word (by decide)
+    have r12 : (put s (before ++ snap ++ later)).readU64 (0x1000 + 8 * 12) = 0xC0000 := word (by decide)
+    have r11 : (put s (before ++ snap ++ later)).readU64 (0x1000 + 8 * 11) = 0xB0000 := word (by decide)
+    have r1 : (put s (before ++ snap ++ later)).readU64 (0x1000 + 8 * 1) = 0x10000 := word (by decide)
+    have r16 : (put s (before ++ snap ++ later)).readU64 (0x1000 + 8 * 16) = 0x100000 := word (by decide)
+    have curve : (put s (before ++ snap ++ later)).readU64 (0x2000 + Ctx.curve) = 0x900000 := word (by decide)
+    constructor
+    · rw [r8]; exact word (by decide)
+    · rw [r19]; exact word (by decide)
+    · rw [r15, curve]; exact (word (x := 500000000) (by decide)).trans (word (by decide)).symm
+    · rw [r15, r1]; unfold readPubkey
+      rw [word (q := 0xF0000 + 88 + Pfl.owner) (x := 1) (by decide), word (q := 0xF0000 + 88 + Pfl.owner + 8) (x := 2) (by decide), word (q := 0xF0000 + 88 + Pfl.owner + 16) (x := 3) (by decide), word (q := 0xF0000 + 88 + Pfl.owner + 24) (x := 4) (by decide),
+        word (q := 0x10000 + 8) (x := 1) (by decide), word (q := 0x10000 + 8 + 8) (x := 2) (by decide), word (q := 0x10000 + 8 + 16) (x := 3) (by decide), word (q := 0x10000 + 8 + 24) (x := 4) (by decide)]
+    · rw [r15, r16]; unfold readPubkey
+      rw [word (q := 0xF0000 + 88 + Pfl.matcher) (x := 5) (by decide), word (q := 0xF0000 + 88 + Pfl.matcher + 8) (x := 6) (by decide), word (q := 0xF0000 + 88 + Pfl.matcher + 16) (x := 7) (by decide), word (q := 0xF0000 + 88 + Pfl.matcher + 24) (x := 8) (by decide),
+        word (q := 0x100000 + 8) (x := 5) (by decide), word (q := 0x100000 + 8 + 8) (x := 6) (by decide), word (q := 0x100000 + 8 + 16) (x := 7) (by decide), word (q := 0x100000 + 8 + 24) (x := 8) (by decide)]
+    · rw [r12, curve]
+      rw [word (q := 0xC0000 + 88 + Mkt.buffer) (x := 4000007) (by decide),
+        word (q := 0x3000 + Val.buffer) (x := 7) (by decide), word (q := 0x900000 + Crv.bufferPaid) (x := 4000000) (by decide)]
+      decide
+    · rw [r11, curve]
+      rw [word (q := 0xB0000 + 88 + tokenAmount) (x := 504001000) (by decide),
+        word (q := 0x3000 + Val.vault) (x := 1000) (by decide), word (q := 0x900000 + Crv.reserve) (x := 500000000) (by decide),
+        word (q := 0x900000 + Crv.bufferPaid) (x := 4000000) (by decide)]
+      decide
+    · rw [r12]; exact (word (x := 40000000) (by decide)).trans (word (by decide)).symm
 
 /-! ### The reservation -/
 

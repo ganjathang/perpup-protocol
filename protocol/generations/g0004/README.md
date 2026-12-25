@@ -56,7 +56,8 @@ bound; anyone can then reserve again under the next number.
 The matcher's ceiling is twice `C0`, and Core's market ceiling can be the tighter of the two, also below `C0` after the
 price fell. Core then refuses a fill that adds contracts to the market (error 114, the whole fill, no smaller one), so
 openings end first; a close that hands a position to the pool adds none and is not refused. `openingRoom` in
-`client/graduation.mjs` takes the smaller limit.
+`client/graduation.mjs` says for one direction what the next fill takes (against the pool's own position: what it holds,
+which the ceiling does not bind) and what that and one adding fill take together.
 
 The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
 none of them; the Verifier derives all three again and compares them with the matcher's account.
@@ -83,20 +84,41 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `evidence_checked` | Price inside the bounds, signed no more than 286 slots ago |
 | `derived`, `quantities`, `matcher_requires` | Wrapper and Verifier compute the same `D`, `C0` and matcher ceiling, the reserved ceiling is between one half, rounded up, and the whole, and the Verifier accepts a matcher account only with its own three values |
 | `deposited` | Buffer and vault grew by exactly the curve's amounts whatever was there before, capital is the reserve, the mark is the evidence price |
-| `graduate_means` | With 120 bytes of stack at the entry, a successful run passed the steps in order, each from the state the one before left, with the reserved market, evidence, quantities and deposit result above |
-| `conserved`, `graduate_conserves` | Over whole numbers: the reserve and buffer that the receivers held after the handover are gone from them, the vault has both more, the market's buffer the buffer and the portfolio's capital is the reserve, **if** the later calls leave the named stack, account-list and curve words alone and the sums fit in a word |
+| `graduate_means` | With 120 bytes of stack at the entry, a successful run passed the steps in order to its final state, each from the state the one before left, with the reserved market, evidence, quantities and deposit result above |
+| `conserved`, `graduate_conserves` | Over whole numbers, from the state after the handover to the one the last check accepts: the reserve and buffer that the receivers held are gone from them, the vault has both more, the market's buffer the buffer and the portfolio's capital is the reserve, **if** the calls between leave the named stack, account-list and curve words alone and the sums fit in a word |
+| `conserved_premises_met` | The premises of `conserved` hold together in a memory with these figures: they exclude no run by contradicting each other |
 | `reserved_ceiling`, `reserve_runs`, `reservation_fits` | The ceiling that `reserveMarket` hands to the call of Core is three quarters, rounded up, of the price account's `M`, and fits the graduation's bounds at that price and depth |
 | `sources/proofs/LayoutProof.lean` | The offsets used for Core's and the Adapter's records are upstream's |
 
-**Not proved.** That the calls after the handover leave the words of `Untouched` alone, what each single call moved (from
-the curve's escrows to the receivers, and from there into the vault), and that the share supply does not change: each
-needs what the Curve, Token and Core do when called. That only this Wrapper can create a market under a pool's address,
-and that a reservation leaves it unpriced and moves no money: these need the data of the call to Core and upstream's
-statement about it. That a failed graduation
-leaves nothing behind is the runtime's atomicity. That strangers cannot block a graduation and that a curve graduates once
-rest on the runtime's account rules; the harness tests them. What Core, the Adapter and the matcher do with the calls is
-upstream's and the matcher's matter. The two theorems about leaving a curve before its market runs are about the released
-Curve's source, which is unchanged; `../g0003/proofs` checks them.
+**Not proved.** There is no single statement from the entry to the final state about what left the curve. Missing links:
+
+- That the calls after the handover leave the words of `Untouched` alone. This needs the account list of each of the five
+  calls; the stack words then follow from the runtime's rules, the curve record from its not being writable there.
+- What the handover and the deposits themselves move: from the curve's escrows to the receivers, and from there into the
+  vault. The Curve's and Core's statements about that speak of their own execution; that a call here runs those programs
+  is not part of these proofs.
+- That the share supply does not change, which the released Curve checks in its handover, for the same reason.
+- That closing the receivers and writing the pool record leave the balances as `checkDeposited` found them.
+
+The harness compares balances and the share supply on its runs.
+
+That only this Wrapper can create a market under a pool's address, and that a reservation leaves it unpriced and moves no money:
+these need the data of the call to Core and upstream's statement about it. That a failed graduation leaves nothing behind is the
+runtime's atomicity. That strangers cannot block a graduation and that a curve graduates once rest on the runtime's account rules;
+the harness tests them. What Core, the Adapter and the matcher do with the calls is upstream's and the matcher's matter. The two
+theorems about leaving a curve before its market runs are about the released Curve's source, which is unchanged; `../g0003/proofs`
+checks them.
+
+## Compute
+
+A transaction may use at most 1,400,000 compute units. Measured in the harness: `ReserveMarket` 26,584, with the filling
+purchase 32,758; publication, `Graduate` and `FinalizeHandover` together 141,526; a first trade 10,416.
+
+These depend on the pool's addresses. Every program address is searched by trying bumps from 255 downwards, and each
+further try costs 1,500 units, so another pool or other program identities measure differently. There is no fixed upper
+bound below the limit: a search may take up to 255 tries. `ReserveMarket` makes five searches and a graduation
+thirteen, and each try succeeds with a chance of about one half. The graduation above has 16 further tries and room for about 850 more, so
+it exceeds the limit only if one of its searches takes more than 65: a chance below 1 in 10^18 for a pool. A client has to request the limit.
 
 ## What is checked, and how
 

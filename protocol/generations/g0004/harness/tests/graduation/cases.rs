@@ -22,7 +22,11 @@ impl World {
         let (market_id, reserved, buffer_before) = (self.word(p.market, 8), self.word(p.market, 248), self.word(p.market, 392));
         let (escrow, fees, vaulted, dex_before) = (self.tokens(s.escrow()), self.tokens(s.fee_escrow()), self.tokens(vault()), self.data(dex()));
         let t = self.terms(depth);
+        // The supply of a mint is its second field.
+        let shares = self.curve(&s).key(crv::SHARES);
+        let supply = self.word(shares, 36);
         let out = accepted(self, &g.ixs(), &[]);
+        assert_eq!(self.word(shares, 36), supply, "no share is made or burned");
         assert_eq!(self.tokens(s.escrow()), escrow - RESERVE);
         assert_eq!(self.tokens(s.fee_escrow()), fees - BUFFER);
         assert_eq!(self.tokens(vault()), vaulted + RESERVE + BUFFER);
