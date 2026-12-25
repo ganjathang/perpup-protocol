@@ -48,6 +48,7 @@ fn run(profile: &str) {
         let settings = Settings {
             depth: number(case, "depth"), half_spread: number(case, "halfSpread"), skew: number(case, "skew"),
             slope: number(case, "slope"), max_oi: number(case, "maxOi"),
+            base_capacity: number(case, "baseCapacity"),
         };
         let context = w.matcher_account(settings, portfolio, 7);
         let mut maker = vec![0; 904];

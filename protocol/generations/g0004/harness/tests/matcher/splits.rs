@@ -24,13 +24,13 @@ fn paid(pieces: u64, units: u64, ask: fn(u64) -> Ask, closing: bool) -> u128 {
 }
 
 /// The rule saves a splitter less than a tick per contract at one mark and capacity. In trades, the spread of the
-/// first piece is booked before the second is quoted, so the capacity grows a little: that is worth at most a few
-/// hundredths of a basis point here, and only above the capacity, where the line is steep.
+/// first piece is booked before the second is quoted, so the capacity grows a little: that is worth up to about 0.7
+/// basis points here (100 ticks are one), and only above the capacity, where the line is steep.
 #[test]
 fn splitting_saves_nearly_nothing() {
     let cases: [(&str, u64, fn(u64) -> Ask, bool, u128); 2] = [
         ("open 100", 100 * ONE, buy, false, 1),
-        ("close 200 across the capacity", 200 * ONE, sell, true, 10),
+        ("close 200 across the capacity", 200 * ONE, sell, true, 100),
     ];
     for (label, units, ask, closing, ticks) in cases {
         let one = paid(1, units, ask, closing);

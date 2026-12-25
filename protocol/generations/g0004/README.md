@@ -29,21 +29,31 @@ node --test protocol/generations/g0004/client/*.test.mjs
 `build.sh` fetches upstream at the pin, compiles Core, OracleAdapter and the matcher with certification, checks the Lean files with their proofs and
 fails when `client/fixtures/lean.json` is not what Lean writes now. The programs go to `protocol/.build/generations/g0004/components/`.
 
-## How agreement is checked
+## What is checked, and how
 
 - Lean takes every offset, size, constant and operation number from upstream's declarations. A field that upstream removes or renames
   stops the build. Where upstream has only a decoder or an accessor, a theorem connects our definition to it.
-- The harness runs one life of two markets from creation to close. It sends the instruction data that Lean encoded, so every instruction
-  is accepted by a real program, and reads every field of the DEX, the market before and after its first price, a portfolio with an open
-  position, the adapter, the vault and the mint at the places Lean names.
-- The client must have the same tables, decode the recorded accounts to the values that were sent, and build the same bytes and account
-  lists. Changing one offset in Lean or in the client turns a check red.
+- Lean lists the accounts of every call. Their names are those of upstream's account tables, which a theorem checks. The harness sends
+  each call with exactly those signatures and writes, and then without one of them at a time: the program must refuse. The fee payer is
+  left out, because every transaction grants it both.
+- The harness sends the instruction data that Lean encoded, so every instruction is accepted by a real program. It runs only the
+  Core and OracleAdapter whose hashes `harness/pinned.json` records for the pin. It runs offline: the Cargo cache must already hold
+  the crates of `harness/Cargo.lock` (`cargo fetch --locked` in `harness/`).
+- `build.sh` reads the recorded records, and two patterns in which no two places of a record read alike, with upstream's own decoders
+  (`fixtures/decoded.json`). The tables of the client and of Lean must read the same, and a test shows that swapping any two neighbouring
+  fields of equal width is noticed. Token accounts and the mint, which the Token program made, are compared with what was sent. Not
+  covered by these values: the option tags of a token account (`delegateTag`, `nativeTag`, `closeAuthorityTag`), which are only all
+  set or all empty here, so that one read at the place of another would go unnoticed.
 
-Op 0, 1 and 2 of the OracleAdapter are literals in upstream's dispatch, so only the harness checks them. So is the offset of a mint's
-decimals.
+Covered runs: an adapter with two Pyth feeds, trades with and without a named price and "only reduce", a matcher fill, a takeover and a
+liquidation in one market. **Not run:** an adapter without a quote feed, the custom, Chainlink and Switchboard formats, a takeover
+across several markets, and a close of the first market. Op 0, 1 and 2 of the OracleAdapter are literals in upstream's dispatch, and the
+decimals of a mint have no upstream accessor: only the harness checks these. The matcher fill of these runs is answered by the harness's
+own small matcher, not by the pool's.
 
-`PERPUP_RECORD=1 harness/run.sh` rewrites `client/fixtures/accounts.json` after a deliberate change. `client/fixtures/keys.json` holds
-the public keys of the harness's fixed test seeds, which Lean writes into instruction data.
+`PERPUP_RECORD=1 harness/run.sh --test agreement` rewrites `client/fixtures/accounts.json` after a deliberate change; `build.sh` then
+writes the new `decoded.json` into its work directory and stops until it is committed. `client/fixtures/keys.json` holds the public keys
+of the harness's fixed test seeds, which Lean writes into instruction data.
 
 ## Not here yet
 

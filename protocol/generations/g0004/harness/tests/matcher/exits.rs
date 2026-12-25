@@ -42,7 +42,7 @@ fn reducing_fills_are_always_quoted() {
 
 /// Two accounts of one person open against each other with `[11]`, and one of them hands its side to the pool with a
 /// close that Core enforces. The pool takes up to `maxOi`, at the price of the line with the steeper slope above the
-/// capacity: 72.25 basis points on average for two capacities, against 21.5 for an opening up to the capacity.
+/// capacity: 222.25 basis points on average for two capacities, against 21.5 for an opening up to the capacity.
 #[test]
 fn the_two_account_attack_has_its_price() {
     let mut open = World::new(1_500 * ONE, WORKING);
@@ -55,7 +55,7 @@ fn the_two_account_attack_has_its_price() {
     let pair = w.trade_ix(&a, &b, 200 * ONE);
     w.send(&[pair], &[&a.key, &b.key]).unwrap();
     let handed = w.fill(&a, sell(200 * ONE).closing()).unwrap();
-    assert_eq!((handed.qty, handed.price), (200 * ONE, MARK - 7_225));
+    assert_eq!((handed.qty, handed.price), (200 * ONE, MARK - 22_225));
     assert_eq!(w.position(w.pool.portfolio), 200 * ONE as i64);
     let c = w.owner(5_000 * ONE);
     let pair = w.trade_ix(&c, &a, ONE);
@@ -66,7 +66,23 @@ fn the_two_account_attack_has_its_price() {
         MARK - handed.price, 200 * (MARK - handed.price));
 }
 
-/// With capacity 0 (here: no depth risk left) nothing opens, and a verified close is quoted at the edge of Core's band.
+/// What closing into a pool at its capacity costs somebody who does hold the other side.
+#[test]
+fn an_honest_close_at_the_capacity() {
+    let mut w = World::new(1_500 * ONE, WORKING);
+    let (a, b) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
+    w.fill(&a, sell(100 * ONE)).unwrap();
+    let pair = w.trade_ix(&b, &a, 10 * ONE);
+    w.send(&[pair], &[&b.key, &a.key]).unwrap();
+    // `b` is long 10 and leaves through the pool, which is long 100
+    let left = w.fill(&b, sell(10 * ONE).closing()).unwrap();
+    println!("honest close of a tenth at the capacity: {} below the mark", MARK - left.price);
+    // 63 bps at a capacity of exactly 100; the spread of the first fill has raised it by a little
+    assert!(left.qty == 10 * ONE && (5_000..=6_300).contains(&(MARK - left.price)), "{left:?}");
+}
+
+/// With capacity 0 (here: no depth risk left) nothing opens, and a verified close is quoted on the slope per capacity
+/// at `Init`.
 #[test]
 fn capacity_zero_still_lets_a_taker_leave() {
     let mut w = World::new(1_500 * ONE, Settings { depth: 0, ..WORKING });
@@ -76,7 +92,7 @@ fn capacity_zero_still_lets_a_taker_leave() {
     let error = w.fill(&a, sell(40 * ONE)).unwrap_err();
     assert!(error.contains("Custom(114)"), "{error}");
     let left = w.fill(&a, sell(40 * ONE).closing()).unwrap();
-    assert_eq!((left.qty, left.price), (40 * ONE, MARK - 166_700));
+    assert_eq!((left.qty, left.price), (40 * ONE, MARK - 18_300));
     assert!(w.held(a.portfolio).is_empty());
 }
 

@@ -7,6 +7,7 @@ import {pack} from './bytes.mjs';
 
 export const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+export const INSTRUCTIONS_SYSVAR = 'Sysvar1nstructions1111111111111111111111111';
 
 const derive = (program, tag, key) => findProgramAddress([Buffer.from(tag), pack(['key', key])], program);
 

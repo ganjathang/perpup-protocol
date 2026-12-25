@@ -3,7 +3,7 @@
 //! One dex of the pinned Core with one market, a pool whose matcher is the program under test, and traders.
 //! Money and contracts are in millionths; a mark of 1.000000 makes a basis point 100 price ticks.
 
-use generation_4_harness::runtime;
+use generation_4_harness::{pinned_elf, runtime};
 use litesvm::LiteSVM;
 use solana_account::Account;
 use solana_address::Address;
@@ -52,10 +52,9 @@ solana_program_runtime::declare_process_instruction!(Forward, 100, |invoke_conte
 
 pub fn simulator(profile: &str) -> LiteSVM {
     let mut svm = runtime(profile);
-    for (id, variable) in [(CORE, "PERPUP_CORE_ELF"), (MATCHER, "PERPUP_MATCHER_ELF")] {
-        let path = std::env::var(variable).unwrap_or_else(|_| panic!("{variable} names no program"));
-        svm.add_program(id, &std::fs::read(path).unwrap()).unwrap();
-    }
+    svm.add_program(CORE, &pinned_elf("PERPUP_CORE_ELF")).unwrap();
+    let path = std::env::var("PERPUP_MATCHER_ELF").unwrap_or_else(|_| panic!("PERPUP_MATCHER_ELF names no program"));
+    svm.add_program(MATCHER, &std::fs::read(path).unwrap()).unwrap();
     svm.add_builtin(FORWARD, Forward::register);
     svm
 }
@@ -73,15 +72,23 @@ pub struct Settings {
     pub skew: u64,
     pub slope: u64,
     pub max_oi: u64,
+    pub base_capacity: u64,
 }
 
 /// The working values of the client, for a pool that starts with a capacity of 100 contracts.
-pub const WORKING: Settings = Settings { depth: u64::MAX, half_spread: 20, skew: 3, slope: 200, max_oi: 200 * ONE };
+pub const WORKING: Settings = Settings {
+    depth: u64::MAX,
+    half_spread: 20,
+    skew: 3,
+    slope: 800,
+    max_oi: 200 * ONE,
+    base_capacity: 100 * ONE,
+};
 
 pub fn init_data(portfolio: Address, market_id: u64, s: Settings) -> Vec<u8> {
     let mut data = vec![0; 8];
     data.extend_from_slice(portfolio.as_ref());
-    for number in [market_id, s.depth, s.half_spread, s.skew, s.slope, s.max_oi] {
+    for number in [market_id, s.depth, s.half_spread, s.skew, s.slope, s.max_oi, s.base_capacity] {
         data.extend_from_slice(&number.to_le_bytes());
     }
     data
@@ -192,7 +199,7 @@ impl World {
     /// A new account of the matcher, set up with `Init`.
     pub fn matcher_account(&mut self, settings: Settings, portfolio: Address, market_id: u64) -> Address {
         let context = Keypair::new();
-        let create = self.create(context.pubkey(), 224, MATCHER);
+        let create = self.create(context.pubkey(), 232, MATCHER);
         let init = Instruction { program_id: MATCHER, accounts: vec![AccountMeta::new(context.pubkey(), true)],
             data: init_data(portfolio, market_id, settings) };
         self.send(&[create, init], &[&context]).unwrap();

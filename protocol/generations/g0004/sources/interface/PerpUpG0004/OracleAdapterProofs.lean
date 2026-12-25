@@ -2,6 +2,8 @@
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import PerpUpG0004.Bytes
 import PerpUpG0004.OracleAdapter
+import PerpUpG0004.EmitTables
+import Percolator.Oracles.Audit.AdapterCrank
 import Percolator.Oracles.Audit.AdapterInit
 import Percolator.Oracles.Audit.AdapterRecord
 
@@ -53,3 +55,14 @@ theorem record_read (d : AdapterRecord.Record) (format : UInt8) (quote : Bool)
   simp [AdapterRecord.Record.kind, h, record, Bytes.read]
 
 end PerpUpG0004.OracleAdapter.Data
+
+/-! The account names of each call are those of upstream's account tables. -/
+namespace PerpUpG0004.OracleAdapter.Accounts
+
+private abbrev names (accounts : List PerpUpG0004.Meta) := accounts.map (·.name)
+
+theorem init_names : names (init false) = upstreamAccounts% Percolator.Oracles.Audit.AdapterInit.InitAcc := rfl
+theorem record_names : names record = upstreamAccounts% Percolator.Oracles.Audit.AdapterRecord.RecordAccounts := rfl
+theorem crank_names : names crank = upstreamAccounts% Percolator.Oracles.Audit.AdapterCrank.CrankAccounts := rfl
+
+end PerpUpG0004.OracleAdapter.Accounts

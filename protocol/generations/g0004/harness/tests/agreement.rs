@@ -11,6 +11,10 @@
 mod expected;
 #[path = "agreement/lean.rs"]
 mod lean;
+#[path = "agreement/matcher.rs"]
+mod matcher;
+#[path = "agreement/oracle.rs"]
+mod oracle;
 #[path = "agreement/record.rs"]
 mod record;
 #[path = "agreement/scenario.rs"]

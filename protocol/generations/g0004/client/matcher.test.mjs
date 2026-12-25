@@ -4,14 +4,16 @@
 // The matcher's client on its own. That the program answers as `quote` does is checked by the harness.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {BPS, ERROR, POS_SCALE, SIDE, capacity, initData, quote, requestBytes, workingSettings} from './matcher.mjs';
+import {ERROR, POS_SCALE, SIDE, capacity, initData, poolCanFund, quote, requestBytes, settingsFit, workingSettings}
+  from './matcher.mjs';
 import {cases} from './quote-cases.mjs';
 
 const ONE = POS_SCALE;
 const contracts = n => BigInt(n) * ONE;
 // A pool of 1,500 at a mark of 1: capacity 100 contracts. The price is at 1,000,000 so that a bps is 100 ticks.
 const mark = ONE;
-const pool = {money: contracts(1_500), depth: 1n << 62n, halfSpread: 38n, skew: 75n, slope: 200n, maxOi: contracts(200)};
+const pool = {money: contracts(1_500), depth: 1n << 62n, halfSpread: 38n, skew: 75n, slope: 200n, maxOi: contracts(200),
+  baseCapacity: contracts(100)};
 const ask = over => ({takerBuys: 1n, oldPrice: 0n, makerSide: SIDE.flat, qty: contracts(40), mark, bandBps: 1_667n, makerContracts: 0n, ...over});
 const distance = (answer, over = {}) => ((over.takerBuys ?? 1n) === 1n ? answer.price - mark : mark - answer.price);
 
@@ -44,10 +46,93 @@ test('a fill that reduces the pool pays the half-spread, is cut at flat, and at 
   assert.equal(quote(pool, ask({...held, takerBuys: 1n, oldPrice: 1n}), true).error, ERROR.oracleStale);
 });
 
-test('with capacity 0 a closing taker is quoted at the edge of the band', () => {
+test('with capacity 0 a closing taker is quoted on the slope per capacity at Init', () => {
   const empty = {...pool, depth: 0n};
   assert.equal(quote(empty, ask({}), false).error, ERROR.oiLimitExceeded);
-  assert.equal(distance(quote(empty, ask({}), true)), mark * 1_667n / BPS);
+  // 38 + 75 bps, and 200 bps per 100 contracts over 40 contracts: 40 bps more on average
+  assert.equal(distance(quote(empty, ask({}), true)), 15_300n);
+});
+
+// ---- golden vectors, computed with exact fractions and apart from `quote` ----
+
+const F = (num, den = 1n) => ({num, den});
+const add = (a, b) => F(a.num * b.den + b.num * a.den, a.den * b.den);
+const sub = (a, b) => add(a, F(-b.num, b.den));
+const mul = (a, b) => F(a.num * b.num, a.den * b.den);
+const less = (a, b) => a.num * b.den < b.num * a.den;
+
+/** The average distance, in basis points, of the positions `from .. to`, by trapezoids between the kinks of the line. */
+function average({cap, base, halfSpread, skew, slope, ceiling}, from, to) {
+  const width = cap > base ? cap : base;
+  const line = x => {
+    const raw = cap > 0n && less(x, F(cap))
+      ? add(F(halfSpread), mul(F(skew, cap), x))
+      : add(F(halfSpread + skew), mul(F(slope, width), sub(x, F(cap))));
+    return less(raw, F(ceiling)) ? raw : F(ceiling);
+  };
+  const kinks = [F(from), F(to), F(cap)];
+  if (skew > 0n) kinks.push(F(cap * (ceiling - halfSpread), skew));
+  kinks.push(add(F(cap), F(width * (ceiling - halfSpread - skew), slope)));
+  const inside = kinks.filter(x => !less(x, F(from)) && !less(F(to), x)).sort((a, b) => (less(a, b) ? -1 : less(b, a) ? 1 : 0));
+  let sum = F(0n);
+  for (let i = 1; i < inside.length; i++) {
+    const [a, b] = [inside[i - 1], inside[i]];
+    sum = add(sum, mul(sub(b, a), mul(add(line(a), line(b)), F(1n, 2n))));
+  }
+  return mul(sum, F(1n, to - from));
+}
+
+/** `mark * bps / 10000`, rounded up. */
+const ticks = ({num, den}) => (mark * num + 10_000n * den - 1n) / (10_000n * den);
+
+const golden = [
+  // [name, capacity, capacity at Init, slope, held, size, ticks]
+  ['the line meets the ceiling inside a contract', 1n, 1n, 200n, 9n, 1n, 166_216n],
+  ['capacity 1 of 100, the old slope', contracts(1), contracts(100), 200n, 0n, contracts(40), 6_099n],
+  ['capacity 1 of 100', contracts(1), contracts(100), 800n, 0n, contracts(40), 17_507n],
+  ['capacity 0, the old slope', 0n, contracts(100), 200n, 0n, contracts(40), 6_300n],
+  ['capacity 0', 0n, contracts(100), 800n, 0n, contracts(40), 18_300n],
+  ['a close of a tenth of the capacity at Init, at the capacity', contracts(100), contracts(100), 800n,
+    contracts(100), contracts(10), 6_300n],
+];
+
+test('golden vectors', () => {
+  for (const [name, cap, base, slope, held, size, expected] of golden) {
+    const line = {cap, base, halfSpread: 20n, skew: 3n, slope, ceiling: 1_667n};
+    assert.equal(ticks(average(line, held, held + size)), expected, `${name}: by hand`);
+    const settings = {money: cap * 15n, depth: 1n << 62n, halfSpread: 20n, skew: 3n, slope, maxOi: contracts(200),
+      baseCapacity: base};
+    for (const takerBuys of [1n, 0n]) {
+      const makerSide = held === 0n ? SIDE.flat : takerBuys === 1n ? SIDE.short : SIDE.long;
+      const got = quote(settings, ask({takerBuys, makerSide, makerContracts: held, qty: size}), true);
+      assert.deepEqual(got, {price: takerBuys === 1n ? mark + expected : mark - expected, qty: size}, name);
+    }
+  }
+});
+
+test('the client takes what Init takes', () => {
+  const good = workingSettings({money: pool.money, depth: pool.depth, mark});
+  assert.equal(good.baseCapacity, contracts(100));
+  assert.ok(settingsFit(good));
+  for (const bad of [{skew: -1n}, {halfSpread: -1n}, {maxOi: -1n}, {slope: 0n}, {baseCapacity: 0n}, {skew: 801n}]) {
+    assert.ok(!settingsFit({...good, ...bad}), Object.keys(bad)[0]);
+    assert.equal(quote({money: pool.money, depth: pool.depth, ...good, ...bad}, ask({}), false).error, ERROR.invalidParams);
+  }
+  assert.throws(() => capacity(1n, 1n, 0n), RangeError);
+  assert.throws(() => workingSettings({money: 0n, depth: 1n, mark}), RangeError);
+  assert.equal(quote(pool, ask({mark: 0n}), false).error, ERROR.invalidParams);
+  assert.equal(quote(pool, ask({qty: -1n}), false).error, ERROR.invalidParams);
+});
+
+test('a close that the pool cannot fund is quoted and still will not go through', () => {
+  const market = {imBps: 3_334n, mmBps: 1_667n, feeBps: 10n, minMargin: 1n};
+  const taking = ask({takerBuys: 0n});
+  const answer = quote({...pool, money: 0n}, taking, true);
+  assert.equal(answer.qty, contracts(40));
+  assert.equal(poolCanFund({capital: 0n, totalLockedMm: 0n}, taking, answer, market), false);
+  assert.equal(poolCanFund({capital: contracts(14), totalLockedMm: 0n}, taking, answer, market), true);
+  const reducing = ask({takerBuys: 0n, makerSide: SIDE.short, makerContracts: contracts(10)});
+  assert.equal(poolCanFund({capital: 0n, totalLockedMm: 0n}, reducing, quote(pool, reducing, false), market), true);
 });
 
 test('two fills never pay more than one, and one less than a tick per contract more than two', () => {
@@ -76,6 +161,6 @@ test('the cases for the harness reach every answer', () => {
 
 test('instruction data has the program lengths', () => {
   const key = '11111111111111111111111111111111';
-  assert.equal(initData({portfolio: key, marketId: 1n, depth: 2n, halfSpread: 3n, skew: 4n, slope: 5n, maxOi: 6n}).length, 88);
+  assert.equal(initData({portfolio: key, marketId: 1n, depth: 2n, halfSpread: 3n, skew: 4n, slope: 5n, maxOi: 6n, baseCapacity: 7n}).length, 96);
   assert.equal(requestBytes({number: 1n, ...ask({}), marketId: 1n}).length, 64);
 });

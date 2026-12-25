@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import Lean
+import LeanSVM.Svm.AccountsMacro
+import LeanSVM.Verify.World
 
 /-!
 Builds the tables of `Emit.lean` from the declarations themselves. The list of fields of a record and the list of
@@ -10,6 +12,7 @@ set_option autoImplicit false
 
 namespace PerpUpG0004.Emit
 open Lean Elab Term Meta
+open LeanSVM LeanSVM.Verify
 
 private def ours (name : Name) : TermElabM Ident := do
   discard <| realizeGlobalConstNoOverloadWithInfo (mkIdent name)
@@ -61,5 +64,36 @@ elab "family% " space:ident upstream:ident : term => do
   if names.isEmpty then throwError "{upstream.getId} declares nothing"
   let entries ← names.mapM (entry space.getId)
   elabTerm (← object entries) none
+
+/-- `upstreamAccounts% Table`: the account names of upstream's `accounts Table` declaration, in order. -/
+elab "upstreamAccounts% " table:ident : term => do
+  let some names := (LeanSVM.Svm.AccountsMacro.accountsExt.getState (← getEnv)).find? table.getId
+    | throwError "upstream declares no accounts {table.getId}"
+  let literals : Array (TSyntax `term) := names.map fun name => quote name.toString
+  elabTerm (← `([$literals,*])) none
+
+def hex (bytes : List UInt8) : String :=
+  let digit (n : Nat) := "0123456789abcdef".toList.getD n '0'
+  String.ofList (bytes.flatMap fun b => [digit (b.toNat / 16), digit (b.toNat % 16)])
+
+/-- A field of a decoded record as text: a number in decimal, a key as its bytes in hex. -/
+class Shown (α : Type) where
+  shown : α → String
+
+instance : Shown UInt8 := ⟨fun v => toString v.toNat⟩
+instance : Shown UInt16 := ⟨fun v => toString v.toNat⟩
+instance : Shown UInt32 := ⟨fun v => toString v.toNat⟩
+instance : Shown UInt64 := ⟨fun v => toString v.toNat⟩
+instance : Shown Pubkey := ⟨fun k => hex (pubkeyToBytes k)⟩
+
+/-- `decode% Upstream`: upstream's own decoder of the record, as a function from account bytes to every field. -/
+elab "decode% " record:ident : term => do
+  let upstream ← realizeGlobalConstNoOverloadWithInfo record
+  let read := mkIdent (upstream ++ `readBytes)
+  let decoded := mkIdent `decoded
+  let fields ← (getStructureFields (← getEnv) upstream).mapM fun field => do
+    let projection := mkIdent (upstream ++ field)
+    `(($(quote field.toString), Lean.Json.str (PerpUpG0004.Emit.Shown.shown ($projection $decoded))))
+  elabTerm (← `(fun (bytes : ByteArray) => let $decoded := $read bytes; $(← object fields))) none
 
 end PerpUpG0004.Emit

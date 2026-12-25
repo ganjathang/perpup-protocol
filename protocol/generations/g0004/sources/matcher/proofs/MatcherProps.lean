@@ -6,9 +6,12 @@ import MatcherHandler
 /-!
 # What the matcher promises
 
-About the rule `Policy.quote` for every pool that `Init` accepts, and about accepted calls of the compiled program's
-entry point. `SettingsFit` of the stored settings is what `Init` checks (`init_accepted`); `settings_stay` shows
-that no quote changes them.
+About the rule `Policy.quote` for every pool that `Init` accepts, one quote at a time, and about single accepted
+calls of the program's entry point. `SettingsFit` of the stored settings is what `Init` checks (`init_accepted`);
+`settings_stay` shows that an accepted quote leaves them as they were.
+
+A quote is an offer. Nothing here says that Core can execute it: Core refuses a fill when the pool cannot fund the
+margin of what it takes over. Nothing here is about a history of trades, about fees or about what the pool can lose.
 -/
 set_option autoImplicit false
 
@@ -20,9 +23,9 @@ open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 
 /-! ### The rule -/
 
-/-- No pool that `Init` accepts and no row that Core sends makes a number overflow: the only refusals are an old price
-and nothing left to quote. -/
-theorem quote_never_overflows (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v : Valid a) (e : UInt64)
+/-- The rule returns an error for one of two reasons only, an old price or nothing left to quote, never for a number
+that does not fit. Single steps of the program may wrap on the way; `quote_cases` says that the result is exact. -/
+theorem quote_refuses_only_age_or_room (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v : Valid a) (e : UInt64)
     (refused : (quote p a closes).eval = .error e) : e = PErr.oracleStale ∨ e = PErr.oiLimitExceeded := by
   rcases quote_cases p a closes f v with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, r, h, _⟩
   · exact .inl (Except.error.inj (h.symm.trans refused)).symm
@@ -50,7 +53,7 @@ theorem quote_valid (p : Pool) (a : Ask) (closes : Bool) (r : Answer) (ok : (quo
   simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
-/-- **A good answer**: a price Core takes, and a quantity that is not 0 and not more than asked. -/
+/-- **A good answer in form**: a price in Core's range, and a quantity that is not 0 and not more than asked. -/
 theorem quote_good (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (r : Answer)
     (ok : (quote p a closes).eval = .ok r) :
     0 < r.price.toNat ∧ r.price.toNat ≤ 1000000000000 ∧ 0 < r.qty.toNat ∧ r.qty.toNat ≤ a.qty.toNat := by
@@ -70,8 +73,8 @@ theorem quote_good (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (r :
   · rw [ite_eq_left buys] at side; omega
   · omega
 
-/-- **The mark or the pool's side of it, inside Core's band**: a buyer never pays less and a seller never gets more
-than the mark, and no price is further from it than `mark * bandBps`. At an old price it is the mark. -/
+/-- **The mark or the pool's side of it, inside Core's band**: a quoted buy is never under the mark and a quoted sell
+never over it, and no quoted price is further from it than `mark * bandBps / 10000`. At an old price it is the mark. -/
 theorem mark_or_better (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (r : Answer)
     (ok : (quote p a closes).eval = .ok r) :
     (a.takerBuys ≠ 0 → a.mark.toNat ≤ r.price.toNat) ∧ (a.takerBuys = 0 → r.price.toNat ≤ a.mark.toNat) ∧
@@ -90,9 +93,10 @@ theorem mark_or_better (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) 
     rw [pr, zero]
     split <;> omega
 
-/-- **The limits**: a fill that reduces the pool never takes it through flat. Any other fill ends at the capacity, or,
-where Core holds the taker to reducing, at `maxOi`; it never goes past `maxOi`. -/
-theorem exposure_bound (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (r : Answer)
+/-- **The size of one quote**: a fill that reduces the pool is not larger than what the pool holds. Any other fill ends
+at the capacity or before, or, where Core holds the taker to reducing, at `maxOi` or before. This bounds what one quote
+offers from the position in the request, not the pool's position over time. -/
+theorem quote_size_bound (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (r : Answer)
     (ok : (quote p a closes).eval = .ok r) :
     (Reduces a → r.qty.toNat ≤ a.makerContracts.toNat) ∧
       (¬ Reduces a → a.makerContracts.toNat + r.qty.toNat ≤ p.maxOi.toNat) ∧
@@ -110,8 +114,9 @@ theorem exposure_bound (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) 
     have : limitN p a closes ≤ capN p a := by unfold limitN; rw [no]; exact Nat.min_le_left _ _
     omega
 
-/-- **A fill that reduces the pool is always quoted**: at any price age, at any capacity and any `maxOi`, up to what
-the pool holds, at most the half-spread from the mark. -/
+/-- **A fill that reduces the pool is always quoted**: at any price age, at any capacity and any `maxOi`, for the asked
+quantity up to what the pool holds, at most the half-spread from the mark (rounded up to a tick). That it is quoted
+does not say that Core executes it. -/
 theorem reduce_always_quoted (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v : Valid a) (red : Reduces a) :
     ∃ r, (quote p a closes).eval = .ok r ∧ r.qty.toNat = min a.qty.toNat a.makerContracts.toNat ∧
       (r.price.toNat - a.mark.toNat) + (a.mark.toNat - r.price.toNat)
@@ -140,10 +145,11 @@ theorem reduce_always_quoted (p : Pool) (a : Ask) (closes : Bool) (f : SettingsF
 def SameOffer (a b : Ask) : Prop :=
   a.takerBuys = b.takerBuys ∧ a.mark = b.mark ∧ a.bandBps = b.bandBps ∧ a.oldPrice = b.oldPrice
 
-/-- **Splitting**: two fills of one taker that add to the pool, at the same mark and capacity, together stay less than
-one price tick per contract under the one fill of both. `distanceN` is the distance of the answered price from the mark
-(`quote_answer`). -/
-theorem split_no_gain (p : Pool) (whole first second : Ask) (closes : Bool)
+/-- **Splitting**: the one fill of both is dearer than two fills that add to the pool by less than one price tick per
+contract, where the three quotes are taken at the same mark and capacity. In trades the capacity moves with the pool's
+money between two fills, and this says nothing about that. `distanceN` is the distance of the answered price from the
+mark (`quote_answer`). -/
+theorem split_saves_under_a_tick (p : Pool) (whole first second : Ask) (closes : Bool)
     (young : whole.oldPrice = 0) (adds : ¬ Reduces whole ∧ ¬ Reduces first ∧ ¬ Reduces second)
     (e1 : SameOffer first whole) (e2 : SameOffer second whole) (held : first.makerContracts = whole.makerContracts)
     (q1 : 0 < first.qty.toNat) (q2 : 0 < second.qty.toNat)
@@ -171,19 +177,20 @@ theorem split_no_gain (p : Pool) (whole first second : Ask) (closes : Bool)
   have size2 : sizeN p second closes = second.qty.toNat := by
     unfold sizeN roomN; rw [ite_eq_right adds.2.2, limit.2, next]; omega
   have d : ∀ a : Ask, a.oldPrice = 0 → ¬ Reduces a → distanceN p a closes =
-      Spec.delta a.mark.toNat (capN p a) p.halfSpread.toNat p.skew.toNat p.slope.toNat (ceilingN a)
+      Spec.delta a.mark.toNat (capN p a) p.baseCapacity.toNat p.halfSpread.toNat p.skew.toNat p.slope.toNat (ceilingN a)
         a.makerContracts.toNat (sizeN p a closes) := by
     intro a old no
     unfold distanceN
     rw [ite_eq_right (fun h : a.oldPrice ≠ 0 => h old), ite_eq_right no]
   rw [d whole young adds.1, d first o1 adds.2.1, d second o2 adds.2.2, size, size1, size2, m1, m2, cap1, cap2, ceil1,
     ceil2, c1, next, both]
-  exact Spec.delta_split _ _ _ _ _ _ _ _ _ q1 q2
+  exact Spec.delta_split _ _ _ _ _ _ _ _ _ _ q1 q2
 
 /-! ### Accepted calls -/
 
-/-- **A call of the program answers as Core reads it.** For settings that `Init` accepts, whatever an accepted quote
-leaves in the context is a good answer to the request's one row, under the request's number. -/
+/-- **An accepted call answers in the form Core reads.** For settings that `Init` accepts, what an accepted quote leaves
+in the context passes `MatcherRequest.GoodAnswer` for the request's one row, under the request's number. That is about
+the form and the ranges of the answer, not about whether Core accepts the trade. -/
 theorem quote_good_answer (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok)
     (f : SettingsFit (settingsOf (d.c.acctOrEmpty (d.key 0)).data))
     (context : byteArrayReadU32 (d.c.acctOrEmpty (d.key 0)).data 0 = Context.marker) :
@@ -191,16 +198,16 @@ theorem quote_good_answer (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok
       (MatcherRequest.row d.ix) := by
   obtain ⟨money, closes, a, quoted, data, _, _, _, size⟩ := quote_accepted d ok
   have f' : SettingsFit { settingsOf (d.c.acctOrEmpty (d.key 0)).data with money := money } :=
-    ⟨f.half, f.skew, f.slope0, f.slope, f.maxOi⟩
+    ⟨f.half, f.skew, f.slope0, f.slope, f.maxOi, f.base0, f.base⟩
   have good := quote_good _ _ _ f' a quoted
-  have fit : 224 ≤ (d.c.acctOrEmpty (d.key 0)).data.size := by omega
+  have fit : 232 ≤ (d.c.acctOrEmpty (d.key 0)).data.size := by omega
   have marker := Context.set_marker (d.c.acctOrEmpty (d.key 0)).data
     [.header 0, .seq (byteArrayReadU64 d.ix 8), .price a.price, .qty a.qty] fit context
   have fields := Context.readBytes_set (d.c.acctOrEmpty (d.key 0)).data
     [.header 0, .seq (byteArrayReadU64 d.ix 8), .price a.price, .qty a.qty] fit
   rw [← data] at marker fields
   simp only [List.foldl_cons, List.foldl_nil, Context.Put.apply] at fields
-  have length : (d.account 0 (R := ByteArray) id).new.data.size = 224 := by
+  have length : (d.account 0 (R := ByteArray) id).new.data.size = 232 := by
     rw [data, LeanSVM.Verify.DslLifecycle.applyWordsBytes_size, size]
   have status := congrArg Context.status fields
   have number := congrArg Context.seq fields
@@ -220,7 +227,7 @@ theorem quote_good_answer (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok
     UInt64.lt_iff_toNat_lt.mpr (by rw [zero]; exact good.2.2.1),
     UInt64.le_iff_toNat_le.mpr good.2.2.2⟩
 
-/-- **No quote changes a setting.** -/
+/-- **An accepted quote leaves the settings as they were.** -/
 theorem settings_stay (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
     settingsOf (d.account 0 (R := ByteArray) id).new.data = settingsOf (d.c.acctOrEmpty (d.key 0)).data ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).portfolio =
@@ -230,7 +237,7 @@ theorem settings_stay (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
   obtain ⟨money, closes, a, quoted, data, _, _, _, size⟩ := quote_accepted d ok
   have fields := Context.readBytes_set (d.c.acctOrEmpty (d.key 0)).data
     [.header 0, .seq (byteArrayReadU64 d.ix 8), .price a.price, .qty a.qty] (by
-      show 224 ≤ _
+      show 232 ≤ _
       omega)
   rw [← data] at fields
   simp only [List.foldl_cons, List.foldl_nil, Context.Put.apply] at fields
@@ -238,9 +245,9 @@ theorem settings_stay (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
   rw [fields]
   exact ⟨rfl, rfl, rfl⟩
 
-/-- **A call without Core is harmless**: whoever sends a quote, only the context changes, only in its data, and no
-program is called. Core takes an answer only under the number it asked with, which it raises with every call. -/
-theorem direct_call_harmless (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
+/-- **Whoever sends a quote**, with or without Core, an accepted call changes only the data of the context and calls no
+program. -/
+theorem direct_call_writes_only_context (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
     (d.account 0 (R := ByteArray) id).OnlyDataChanges ∧ d.OnlyChanges [d.key 0] ∧ d.calls = [] := by
   obtain ⟨_, _, _, _, _, data, only, silent, _⟩ := quote_accepted d ok
   exact ⟨data, only, silent⟩

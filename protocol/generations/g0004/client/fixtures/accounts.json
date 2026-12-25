@@ -1,8 +1,15 @@
 {
   "accounts": {
+    "adapterMoved": {
+      "at": 0,
+      "data": "4f414450ff01010fc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c066be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a31313131313131313131313131313131313131313131313131313131313131313c00000000000000f401000000000000fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe07070707070707070707070707070707070707070707070707070707070707073232323232323232323232323232323232323232323232323232323232323232fdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfd0808080808080808080808080808080808080808080808080808080808080808d00700000000000056af5d07000000002c0100000000000068000000000000000078e7680000000001000000000000000078e768000000005838650700000000a4ee1200000000000078e768000000006800000000000000ff77e768000000000100000000000000ff77e76800000000dc410f00000000000f27000000000000ff77e76800000000680000000000000043a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c0100000000000000",
+      "key": "AoVsGaj8MSJ6xwKxfFxo9iZWH3enC8RRTXKH2fx2F8os",
+      "owner": "Cgy8m6ZmJbPC8fGoTgRxLSWyEUPpWzmrfbJX5kkeFdoJ",
+      "record": "adapter"
+    },
     "adapterPriced": {
       "at": 0,
-      "data": "4f414450ff01010fc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c066be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a31313131313131313131313131313131313131313131313131313131313131313c00000000000000f401000000000000fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe07070707070707070707070707070707070707070707070707070707070707073232323232323232323232323232323232323232323232323232323232323232fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe0808080808080808080808080808080808080808080808080808080808080808d00700000000000015cd5b07000000002c010000000000006500000000000000ff77e768000000000100000000000000ff77e7680000000015cd5b070000000087d6120000000000ff77e768000000006500000000000000fe77e768000000000100000000000000fe77e7680000000040420f00000000001027000000000000fe77e76800000000650000000000000043a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c0100000000000000",
+      "data": "4f414450ff01010fc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c066be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a31313131313131313131313131313131313131313131313131313131313131313c00000000000000f401000000000000fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe07070707070707070707070707070707070707070707070707070707070707073232323232323232323232323232323232323232323232323232323232323232fdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfdfd0808080808080808080808080808080808080808080808080808080808080808d00700000000000015cd5b07000000002c010000000000006500000000000000ff77e768000000000100000000000000ff77e7680000000015cd5b070000000087d6120000000000ff77e768000000006500000000000000fe77e768000000000100000000000000fe77e7680000000040420f00000000001027000000000000fe77e76800000000650000000000000043a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c0100000000000000",
       "expected": {
         "average": "123456789",
         "baseConf": "1234567",
@@ -30,7 +37,7 @@
         "quoteConf": "10000",
         "quoteFeed": "4NwnA4HWZurKyXWNowJwYmb9CwX4gBKzwQKov1ExMf8M",
         "quoteFeedId": "YMN9Qj5jPNp7j14VPcML1B6xGgcPWVZUGLFU3Mnyfaf",
-        "quoteFeedOwner": "JAQ5MVHbCkSYRzXunsrNuM2m1LS859PGveHfoYPAmcvZ",
+        "quoteFeedOwner": "J6UnDBpacT9KHuHQMaXTcUFzmBDvQ5hTNEd1kALa2Hbr",
         "quoteFeedType": "1",
         "quoteId": "1759999998",
         "quoteLive": "1",
@@ -45,12 +52,12 @@
     },
     "dex": {
       "at": 0,
-      "data": "50444558ff0600003030303030303030303030303030303030303030303030303030303030303030f2a54ee7cd91d3c926e7fbfcb4f2281ce02cf4806ecb2c690f01de61c6fb2b460100000000000000",
+      "data": "50444558ff060100acdb0e29743f0ccb8686d0a104cb96e05abefec1538765e7595869f7dc8c49aaf2a54ee7cd91d3c926e7fbfcb4f2281ce02cf4806ecb2c690f01de61c6fb2b460100000000000000",
       "expected": {
-        "allowFreeze": "0",
+        "allowFreeze": "1",
         "decimals": "6",
         "nextMarketId": "1",
-        "quoteMint": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw",
+        "quoteMint": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D",
         "reserved": "0",
         "vaultBump": "255",
         "vaultPda": "HLBs1k8Sei2n683wZvWqPzcUVY6w6gGqj3LTVGgXHnBo"
@@ -109,6 +116,13 @@
       "owner": "DyRkUpQxYG2VnP2SkMdQs5BTsVPeKCpSHLxzByc2Sxvj",
       "record": "market"
     },
+    "marketMoved": {
+      "at": 0,
+      "data": "4d4b545000006400010000000000000043a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c7c43e43f13c907a75238bed2b0121a5738fad1192a29f2fc0fea47db906967668a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c060d000000000000830600000000000032000000000000000a000000000000004b0000000000000000ca9a3b000000001027000000000000282300000000000000000000640028239ddf5d070000000068000000000000000000000000000040d0e4eec21f010040301b113de0feff3fb0710b0000000000b0710b0000000000b0710b0000000000b0710b0000000000030000000000000000000000000000009fd212000000000000000000000000000000000000000000fec223000000000021f1000000000000000000000000000000000000000000000000000000000000000000000000000065000000000000000000000000000040",
+      "key": "7v54NWdBtkjuAFJrLGsS2SXnuk8nKam81mZJeeYxVFi9",
+      "owner": "DyRkUpQxYG2VnP2SkMdQs5BTsVPeKCpSHLxzByc2Sxvj",
+      "record": "market"
+    },
     "marketPriced": {
       "at": 0,
       "data": "4d4b545000006400010000000000000043a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c7c43e43f13c907a75238bed2b0121a5738fad1192a29f2fc0fea47db906967668a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c060d000000000000830600000000000032000000000000000a000000000000004b0000000000000000ca9a3b0000000010270000000000002823000000000000000000006400282315cd5b0700000000650000000000000000000000000000405004fb711f010040b0fb048ee0feff3f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040",
@@ -159,18 +173,32 @@
       "owner": "DyRkUpQxYG2VnP2SkMdQs5BTsVPeKCpSHLxzByc2Sxvj",
       "record": "market"
     },
+    "marketResolved": {
+      "at": 0,
+      "data": "4d4b545002000000020000000000000043a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c0beef5a9e679e6a3e134fe27837bff32c7cb5f5d44ea09bcb0e542bad6a4c0cc8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7cc409000000000000dc0500000000000064000000000000001400000000000000fa0000000000000000ca9a3b000000001027000000000000282300000000000000000000000000009f1866040000000080000000000000000000000000000040f0c221d4ab000040103dde2b54ffff3f00000000000000000000000000000000000000000000000000000000000000000000000000000000264c7f0f000000000000000000000000cad39d0f000000000000000000000000000000000000000000093d0000000000264c7f0f00000000cad39d0f000000000000000000000000000000000000000065000000000000000000000000000040",
+      "key": "mBKqcnGotbsSb5vNrdyhzZ5EhqZdids9QYiTRckvi7v",
+      "owner": "DyRkUpQxYG2VnP2SkMdQs5BTsVPeKCpSHLxzByc2Sxvj",
+      "record": "market"
+    },
     "mint": {
       "at": 0,
-      "data": "01000000fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618ffffffffffffffff0601000000000000000000000000000000000000000000000000000000000000000000000000",
+      "data": "01000000fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618003c534c10000000060101000000fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
       "expected": {
         "decimals": "6",
-        "freezeTag": "0",
+        "freezeTag": "1",
         "initialized": "1",
-        "supply": "18446744073709551615"
+        "supply": "70000000000"
       },
-      "key": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw",
+      "key": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D",
       "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
       "record": "mint"
+    },
+    "portfolioMatched": {
+      "at": 0,
+      "data": "50464c4f0000000043a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c20828bf5c5bdcacb684863336c202fb5599da48be5596615742170705beca9f7d9bf2148748a85c89da5aad8ee0b0fc2d105fd39d41a4c796536354f0ae2900c75819e3a00000000b285eb0000000000b285eb0000000000630bd701000000000101000000000000010000000000000066be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473ab0710b00000000005004fb711f0100400000000000000000b285eb0000000000630bd70100000000b285eb0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "key": "GhFJh9xhWQULf6W1WJLNTViiTWEs4wAj3FevZ616wxL2",
+      "owner": "DyRkUpQxYG2VnP2SkMdQs5BTsVPeKCpSHLxzByc2Sxvj",
+      "record": "portfolio"
     },
     "portfolioOpen": {
       "at": 0,
@@ -210,9 +238,36 @@
       "owner": "DyRkUpQxYG2VnP2SkMdQs5BTsVPeKCpSHLxzByc2Sxvj",
       "record": "leg"
     },
+    "positionSecond": {
+      "at": 232,
+      "data": "50464c4f0000000043a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3cd54207da194977dcf46adbfec2bc2e75b52d5a8a42184fedfdc00024f0e3e8da0000000000000000000000000000000000000000000000000000000000000000288a4f310000000017d92a0a0000000017d92a0a00000000aec15a11000000000102000000000000010000000000000066be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a40420f0000000000b0fb048ee0feff3f000000000000000097073a01000000002e0f74020000000097073a0100000000010200000000000002000000000000000b513ad9b4924015ca0902ed079044d3ac5dbec2306f06948c10da8eb6e39f2d809698000000000000f05a2b17ffff3f000000000000000080d1f0080000000080b2e60e0000000080d1f00800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "key": "HqznL4EpJTbWZmqqetb4sJPftBUN1s6uNdQURBAfAsBr",
+      "owner": "DyRkUpQxYG2VnP2SkMdQs5BTsVPeKCpSHLxzByc2Sxvj",
+      "record": "leg"
+    },
+    "tokenNative": {
+      "at": 0,
+      "data": "069b8857feab8184fb687f634618c035dac439dc1aeb3b5598a0f0000000000131f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2fc0cf6a00000000000100000031debe55d37c722768b137131caa6087080b2e0b60b94bd785d14575cfa498bc0101000000f01d1f0000000000c0c62d00000000000100000053470962558a6e0839022ae65c6b2723b32772e5c0c5f4776cb8e6a3e10ba2f3",
+      "expected": {
+        "amount": "7000000",
+        "closeAuthority": "6c5fX1cKYGRNNbozjDdUr2s5vfUuS1XTistmZeG2kZY6",
+        "closeAuthorityTag": "1",
+        "delegate": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
+        "delegateTag": "1",
+        "delegatedAmount": "3000000",
+        "mint": "So11111111111111111111111111111111111111112",
+        "nativeReserve": "2039280",
+        "nativeTag": "1",
+        "owner": "4Mz4Y6iXdBdAbPMv874YWPgH2oy6QKARovMt2pNurh6e",
+        "state": "1"
+      },
+      "key": "7EWrbxU7YpHthanStG9yF6KyHS77LBPH6f52ANJmL9rs",
+      "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "record": "tokenAccount"
+    },
     "vault": {
       "at": 0,
-      "data": "3030303030303030303030303030303030303030303030303030303030303030f2a54ee7cd91d3c926e7fbfcb4f2281ce02cf4806ecb2c690f01de61c6fb2b460000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "data": "acdb0e29743f0ccb8686d0a104cb96e05abefec1538765e7595869f7dc8c49aaf2a54ee7cd91d3c926e7fbfcb4f2281ce02cf4806ecb2c690f01de61c6fb2b460000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
       "expected": {
         "amount": "0",
         "closeAuthority": "11111111111111111111111111111111",
@@ -220,7 +275,7 @@
         "delegate": "11111111111111111111111111111111",
         "delegateTag": "0",
         "delegatedAmount": "0",
-        "mint": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw",
+        "mint": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D",
         "nativeReserve": "0",
         "nativeTag": "0",
         "owner": "HLBs1k8Sei2n683wZvWqPzcUVY6w6gGqj3LTVGgXHnBo",
@@ -295,12 +350,12 @@
       {
         "isSigner": false,
         "isWritable": true,
-        "pubkey": "548jb4wcUtpbNS1TAva8TXJmeXd5QpCCXUzNVogwpzMR"
+        "pubkey": "6jQ7iw7szEgN6hp49SAAMagYSYdDAZTQRDF3b8vTLNqM"
       },
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -349,6 +404,43 @@
         "pubkey": "4Mz4Y6iXdBdAbPMv874YWPgH2oy6QKARovMt2pNurh6e"
       }
     ],
+    "closeSome": [
+      {
+        "isSigner": false,
+        "isWritable": false,
+        "pubkey": "5Z6Ay5NEcbg3xhopc522sBCRXQujkTiuDRnHGfQdcnSf"
+      },
+      {
+        "isSigner": false,
+        "isWritable": true,
+        "pubkey": "HqznL4EpJTbWZmqqetb4sJPftBUN1s6uNdQURBAfAsBr"
+      },
+      {
+        "isSigner": false,
+        "isWritable": true,
+        "pubkey": "GhFJh9xhWQULf6W1WJLNTViiTWEs4wAj3FevZ616wxL2"
+      },
+      {
+        "isSigner": true,
+        "isWritable": false,
+        "pubkey": "FMUEmtxhU46GzhKF4FW9MLJdQWiLgjiXP9TYRWSrqTpV"
+      },
+      {
+        "isSigner": true,
+        "isWritable": false,
+        "pubkey": "3BuW9SR5tG6VFK4MmkQQ3Ak8ny1K1Vv5Uz7is8Aa5pwG"
+      },
+      {
+        "isSigner": false,
+        "isWritable": true,
+        "pubkey": "7v54NWdBtkjuAFJrLGsS2SXnuk8nKam81mZJeeYxVFi9"
+      },
+      {
+        "isSigner": false,
+        "isWritable": true,
+        "pubkey": "mBKqcnGotbsSb5vNrdyhzZ5EhqZdids9QYiTRckvi7v"
+      }
+    ],
     "crank": [
       {
         "isSigner": false,
@@ -385,7 +477,7 @@
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -407,7 +499,7 @@
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -434,12 +526,12 @@
       {
         "isSigner": false,
         "isWritable": true,
-        "pubkey": "548jb4wcUtpbNS1TAva8TXJmeXd5QpCCXUzNVogwpzMR"
+        "pubkey": "6jQ7iw7szEgN6hp49SAAMagYSYdDAZTQRDF3b8vTLNqM"
       },
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -471,12 +563,12 @@
       {
         "isSigner": false,
         "isWritable": true,
-        "pubkey": "548jb4wcUtpbNS1TAva8TXJmeXd5QpCCXUzNVogwpzMR"
+        "pubkey": "6jQ7iw7szEgN6hp49SAAMagYSYdDAZTQRDF3b8vTLNqM"
       },
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -508,12 +600,12 @@
       {
         "isSigner": false,
         "isWritable": true,
-        "pubkey": "548jb4wcUtpbNS1TAva8TXJmeXd5QpCCXUzNVogwpzMR"
+        "pubkey": "6jQ7iw7szEgN6hp49SAAMagYSYdDAZTQRDF3b8vTLNqM"
       },
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -545,12 +637,12 @@
       {
         "isSigner": false,
         "isWritable": true,
-        "pubkey": "5ByKsfsdfVR3ecWU3XDy3GrJ8r3UkwZqeJKgcZn9Kezq"
+        "pubkey": "HnQFUEqUAkeAqU1PZZCbd4UfFAQhJDSYy7Qkd8DkfBJC"
       },
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -577,7 +669,7 @@
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -627,6 +719,48 @@
         "isSigner": false,
         "isWritable": true,
         "pubkey": "mBKqcnGotbsSb5vNrdyhzZ5EhqZdids9QYiTRckvi7v"
+      }
+    ],
+    "matcherFill": [
+      {
+        "isSigner": false,
+        "isWritable": false,
+        "pubkey": "5Z6Ay5NEcbg3xhopc522sBCRXQujkTiuDRnHGfQdcnSf"
+      },
+      {
+        "isSigner": false,
+        "isWritable": true,
+        "pubkey": "7AGsCnKtecC7daLzc949oViBw2Ypvb3LFeBRfZurXkLq"
+      },
+      {
+        "isSigner": true,
+        "isWritable": false,
+        "pubkey": "7nLFtY5yiR4CZnkB6bYMth3bbAns9DnFhtgjHGqcCiRn"
+      },
+      {
+        "isSigner": false,
+        "isWritable": true,
+        "pubkey": "GhFJh9xhWQULf6W1WJLNTViiTWEs4wAj3FevZ616wxL2"
+      },
+      {
+        "isSigner": false,
+        "isWritable": false,
+        "pubkey": "4zDSSmUbtbXNELkwjdFDAeY1QNQsjkWNy5KiSReM5f2i"
+      },
+      {
+        "isSigner": false,
+        "isWritable": true,
+        "pubkey": "FezWPm3UEFa4nbF76D45V3gg9eZzhSxfw3tUES1Gr3o1"
+      },
+      {
+        "isSigner": false,
+        "isWritable": false,
+        "pubkey": "Sysvar1nstructions1111111111111111111111111"
+      },
+      {
+        "isSigner": false,
+        "isWritable": true,
+        "pubkey": "7v54NWdBtkjuAFJrLGsS2SXnuk8nKam81mZJeeYxVFi9"
       }
     ],
     "openFirst": [
@@ -916,7 +1050,7 @@
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "JAQ5MVHbCkSYRzXunsrNuM2m1LS859PGveHfoYPAmcvZ"
+        "pubkey": "FezWPm3UEFa4nbF76D45V3gg9eZzhSxfw3tUES1Gr3o1"
       }
     ],
     "startWindDown": [
@@ -972,12 +1106,12 @@
       {
         "isSigner": false,
         "isWritable": true,
-        "pubkey": "548jb4wcUtpbNS1TAva8TXJmeXd5QpCCXUzNVogwpzMR"
+        "pubkey": "6jQ7iw7szEgN6hp49SAAMagYSYdDAZTQRDF3b8vTLNqM"
       },
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -1009,12 +1143,12 @@
       {
         "isSigner": false,
         "isWritable": true,
-        "pubkey": "548jb4wcUtpbNS1TAva8TXJmeXd5QpCCXUzNVogwpzMR"
+        "pubkey": "6jQ7iw7szEgN6hp49SAAMagYSYdDAZTQRDF3b8vTLNqM"
       },
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -1051,12 +1185,12 @@
       {
         "isSigner": false,
         "isWritable": true,
-        "pubkey": "548jb4wcUtpbNS1TAva8TXJmeXd5QpCCXUzNVogwpzMR"
+        "pubkey": "6jQ7iw7szEgN6hp49SAAMagYSYdDAZTQRDF3b8vTLNqM"
       },
       {
         "isSigner": false,
         "isWritable": false,
-        "pubkey": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw"
+        "pubkey": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D"
       },
       {
         "isSigner": false,
@@ -1075,12 +1209,15 @@
     "adapterProgram": "Cgy8m6ZmJbPC8fGoTgRxLSWyEUPpWzmrfbJX5kkeFdoJ",
     "baseFeed": "4K2V1kpVycZ6qSFsNdz2FtpNxnJs17eBNzf9rdCMcKoe",
     "buffer": "GyGKxMyg1p9SsHfm15MkNUu1u9TN2JtTspcdmrtGUdse",
+    "context": "FezWPm3UEFa4nbF76D45V3gg9eZzhSxfw3tUES1Gr3o1",
     "core": "DyRkUpQxYG2VnP2SkMdQs5BTsVPeKCpSHLxzByc2Sxvj",
     "dex": "5Z6Ay5NEcbg3xhopc522sBCRXQujkTiuDRnHGfQdcnSf",
     "feedProgram": "JAQ5MVHbCkSYRzXunsrNuM2m1LS859PGveHfoYPAmcvZ",
     "firstMarket": "7v54NWdBtkjuAFJrLGsS2SXnuk8nKam81mZJeeYxVFi9",
+    "instructions": "Sysvar1nstructions1111111111111111111111111",
     "insurance": "9hSR6S7WPtxmTojgo6GG3k4yDPecgJY292j7xrsUGWBu",
-    "mint": "4F7BsTMVPKFshM1MwLf6y23cid6fL3xMpazVoF9krzUw",
+    "matcher": "4zDSSmUbtbXNELkwjdFDAeY1QNQsjkWNy5KiSReM5f2i",
+    "mint": "Cdkrk8tujFY6mTyGwFgKpnbiGc1hqtXCog1qvUdKAe6D",
     "oracle": "oapfTk8FG2np1vSoGANkbijWiQApHZMFAytSdCoass9",
     "oracleAuthority": "9N5bhJNWTfS6onufjXaPdo8JDGz2ABBZMFVxQNZiehp9",
     "ownerA": "3BuW9SR5tG6VFK4MmkQQ3Ak8ny1K1Vv5Uz7is8Aa5pwG",
@@ -1088,6 +1225,7 @@
     "ownerC": "6TcyBfPdBt1kjsvDZLzmBFnuMaLWiTaAt4RjUr9VA5YD",
     "ownerD": "4MfyR4G3NWfVRDWo6iNAHDBZqWMgwZX6FNtMqEW3a9JT",
     "ownerF": "4Mz4Y6iXdBdAbPMv874YWPgH2oy6QKARovMt2pNurh6e",
+    "ownerG": "7nLFtY5yiR4CZnkB6bYMth3bbAns9DnFhtgjHGqcCiRn",
     "payer": "J2xccRtuG43drESLYznHhLhQkLTdfepcKYbiQ9BsJVaf",
     "portfolioA": "GhFJh9xhWQULf6W1WJLNTViiTWEs4wAj3FevZ616wxL2",
     "portfolioB": "HqznL4EpJTbWZmqqetb4sJPftBUN1s6uNdQURBAfAsBr",
@@ -1095,13 +1233,221 @@
     "portfolioD": "5eUm8K9YiCqAxtyZgmmN1NGhmD3D2C9Azp2Za7nxwhiN",
     "portfolioE": "AzXW61LgzhJTXN1so7rBR5auU2oCSzRyNEqFxPkZct3G",
     "portfolioF": "CLgkj2ReAC27sKejYBrF63qVv1664RotByq5nnedp7bk",
+    "portfolioG": "7AGsCnKtecC7daLzc949oViBw2Ypvb3LFeBRfZurXkLq",
     "quoteFeed": "4NwnA4HWZurKyXWNowJwYmb9CwX4gBKzwQKov1ExMf8M",
+    "quoteFeedProgram": "J6UnDBpacT9KHuHQMaXTcUFzmBDvQ5hTNEd1kALa2Hbr",
     "rent": "EdmxWPmx2WH6WgFfTdu9xfkYf3k1g5wD1zccTVySEEh1",
     "reward": "AKnL4NNf3DGWZJS6cPknBuEGnVsV4A4m5tgebLHaRSZ9",
     "secondMarket": "mBKqcnGotbsSb5vNrdyhzZ5EhqZdids9QYiTRckvi7v",
-    "tokenA": "548jb4wcUtpbNS1TAva8TXJmeXd5QpCCXUzNVogwpzMR",
-    "tokenB": "5842jNQd5C7pWXFxcDu3kQ5XtgqH5st25tf2ZBjYaKg8",
-    "tokenC": "5ByKsfsdfVR3ecWU3XDy3GrJ8r3UkwZqeJKgcZn9Kezq",
+    "tokenA": "6jQ7iw7szEgN6hp49SAAMagYSYdDAZTQRDF3b8vTLNqM",
+    "tokenB": "8bcRzB3v6PxbbtkVCiX9ceW2whwakA6gX7qvSYbeMHLq",
+    "tokenC": "HnQFUEqUAkeAqU1PZZCbd4UfFAQhJDSYy7Qkd8DkfBJC",
     "vault": "HLBs1k8Sei2n683wZvWqPzcUVY6w6gGqj3LTVGgXHnBo"
+  },
+  "refusals": {
+    "adapterInit": [
+      "0 signature MissingRequiredSignature",
+      "0 write InvalidAccountData"
+    ],
+    "claimResolved": [
+      "0 write InvalidAccountData",
+      "1 write InvalidAccountData"
+    ],
+    "claimReward": [
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature",
+      "3 write PrivilegeEscalation",
+      "5 write PrivilegeEscalation"
+    ],
+    "clearPosition": [
+      "0 write InvalidAccountData",
+      "1 write InvalidAccountData"
+    ],
+    "closeMarket": [
+      "0 write InvalidAccountData",
+      "1 write InvalidAccountData"
+    ],
+    "closePortfolio": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature",
+      "1 write InvalidAccountData"
+    ],
+    "closeSome": [
+      "1 write InvalidAccountData",
+      "2 write InvalidAccountData",
+      "3 signature MissingRequiredSignature",
+      "4 signature MissingRequiredSignature",
+      "5 write InvalidAccountData",
+      "6 write InvalidAccountData"
+    ],
+    "crank": [
+      "1 write InvalidAccountData"
+    ],
+    "createFirstMarket": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature",
+      "1 write InvalidAccountData"
+    ],
+    "createSecondMarket": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature",
+      "1 write InvalidAccountData"
+    ],
+    "depositBuffer": [
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature",
+      "3 write PrivilegeEscalation",
+      "5 write PrivilegeEscalation"
+    ],
+    "depositInsurance": [
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature",
+      "3 write PrivilegeEscalation",
+      "5 write PrivilegeEscalation"
+    ],
+    "depositLarge": [
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature",
+      "3 write PrivilegeEscalation",
+      "5 write PrivilegeEscalation"
+    ],
+    "depositSmall": [
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature",
+      "3 write PrivilegeEscalation",
+      "5 write PrivilegeEscalation"
+    ],
+    "initDex": [
+      "0 signature MissingRequiredSignature",
+      "0 write InvalidAccountData",
+      "3 write InvalidAccountData"
+    ],
+    "initPortfolio": [
+      "1 signature MissingRequiredSignature",
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature"
+    ],
+    "liquidate": [
+      "1 write InvalidAccountData",
+      "2 write InvalidAccountData"
+    ],
+    "matcherFill": [
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature",
+      "3 write InvalidAccountData",
+      "5 write InvalidAccountData",
+      "7 write InvalidAccountData"
+    ],
+    "openFirst": [
+      "1 write InvalidAccountData",
+      "2 write InvalidAccountData",
+      "3 signature MissingRequiredSignature",
+      "4 signature MissingRequiredSignature",
+      "5 write InvalidAccountData"
+    ],
+    "openSecond": [
+      "1 write InvalidAccountData",
+      "2 write InvalidAccountData",
+      "3 signature MissingRequiredSignature",
+      "4 signature MissingRequiredSignature",
+      "5 write InvalidAccountData",
+      "6 write InvalidAccountData"
+    ],
+    "price0": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price1": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price10": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price11": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price12": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price2": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price3": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price4": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price5": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price6": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price7": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price8": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "price9": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "recordBase": [
+      "0 write InvalidAccountData"
+    ],
+    "recordQuote": [
+      "0 write InvalidAccountData"
+    ],
+    "refresh": [
+      "1 write InvalidAccountData",
+      "2 write InvalidAccountData"
+    ],
+    "resolve": [
+      "0 write InvalidAccountData"
+    ],
+    "setMatcher": [
+      "0 write InvalidAccountData",
+      "1 signature MissingRequiredSignature"
+    ],
+    "startWindDown": [
+      "0 write InvalidAccountData"
+    ],
+    "takeover": [
+      "1 write InvalidAccountData",
+      "2 write InvalidAccountData",
+      "3 signature MissingRequiredSignature",
+      "4 write InvalidAccountData"
+    ],
+    "withdrawBuffer": [
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature",
+      "3 write PrivilegeEscalation",
+      "5 write PrivilegeEscalation"
+    ],
+    "withdrawCollateral": [
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature",
+      "3 write PrivilegeEscalation",
+      "5 write PrivilegeEscalation"
+    ],
+    "withdrawInsurance": [
+      "1 write InvalidAccountData",
+      "2 signature MissingRequiredSignature",
+      "3 write PrivilegeEscalation",
+      "5 write PrivilegeEscalation"
+    ]
   }
 }

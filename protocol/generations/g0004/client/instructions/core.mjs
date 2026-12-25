@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // Instructions of the pinned Core. `core` is its program address. Account lists follow upstream's `Core/Audit/`.
-import {SYSTEM_PROGRAM, TOKEN_PROGRAM} from '../addresses.mjs';
+import {INSTRUCTIONS_SYSVAR, SYSTEM_PROGRAM, TOKEN_PROGRAM} from '../addresses.mjs';
 import {pack} from '../bytes.mjs';
 import {payer, readonly, signer, writable} from './metas.mjs';
 
@@ -84,3 +84,13 @@ export const closeMarket = ({core, market, rentTo}) =>
 /** The System program as `context` names no matcher. */
 export const setMatcher = ({core, portfolio, owner, context}) =>
   instruction(core, [writable(portfolio), signer(owner), readonly(context)], ['u8', OP.setPortfolioMatcher]);
+
+/**
+ * Op 23. `context` is the matcher account that the maker's portfolio names, `matcher` the program that owns it.
+ * `orders`: as for `trade`, with the taker's side, the largest quantity and a limit price for every passed market.
+ */
+export const tradeWithMatcher = ({core, dex, taker, takerOwner, maker, matcher, context, orders}) => instruction(core,
+  [readonly(dex), writable(taker), signer(takerOwner), writable(maker), readonly(matcher), writable(context),
+    readonly(INSTRUCTIONS_SYSVAR), ...orders.map(order => writable(order.market))],
+  ['u8', OP.tradeWithMatcher], ...orders.flatMap(order => [['u8', order.onlyReduces ? 1 : 0], ['u8', order.takerBuys ? 1 : 0],
+    ['u64', order.quantity], ['u64', order.limit]]));

@@ -31,10 +31,11 @@ open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslIxSysvar Percolator
 
 /-! ### Op 0 `Init`
 
-Data: `[0, 0 × 7, portfolio : 32, market : u64, depth : u64, halfSpread : u64, skew : u64, slope : u64, maxOi : u64]`.
+Data: `[0, 0 × 7, portfolio : 32, market : u64, depth : u64, halfSpread : u64, skew : u64, slope : u64, maxOi : u64,
+baseCapacity : u64]`.
 The context signs, so nobody can take it between its creation and this instruction. -/
 
-abbrev initLen : UInt64 := 88
+abbrev initLen : UInt64 := 96
 
 @[inline] def freshSpec : AccountSpec (Fin 1) :=
   { writable := true, signer := true, owner := .program, minSize := contextSize, exactSize := some contextSize,
@@ -52,8 +53,10 @@ abbrev initLen : UInt64 := 88
     let skew ← Query.arg 64
     let slope ← Query.arg 72
     let maxOi ← Query.arg 80
-    Query.check (Policy.settingsFit halfSpread skew slope maxOi) PErr.invalidParams
-    return { status := 0, seq := 0, price := 0, qty := 0, portfolio, marketId, depth, halfSpread, skew, slope, maxOi }
+    let baseCapacity ← Query.arg 88
+    Query.check (Policy.settingsFit halfSpread skew slope maxOi baseCapacity) PErr.invalidParams
+    -- the answer is empty until the first quote
+    return ⟨0, 0, 0, 0, portfolio, marketId, depth, halfSpread, skew, slope, maxOi, baseCapacity⟩
   compute := fun r _ => Pure.pure r
   fields := fun _ _ _ r => Context.init r
   event := fun _ _ _ => ⟨0, 0, 0, 0, 0⟩
@@ -154,7 +157,7 @@ structure Quoted where
     let closes ← takerCloses takerBuys qty
     let pool : Policy.Pool :=
       ⟨money, ← Context.q.depth 0, ← Context.q.halfSpread 0, ← Context.q.skew 0, ← Context.q.slope 0,
-        ← Context.q.maxOi 0⟩
+        ← Context.q.maxOi 0, ← Context.q.baseCapacity 0⟩
     return ⟨number, pool, ⟨takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts⟩, closes⟩
   compute := fun r _ => do
     let a ← Policy.quote r.pool r.ask (r.closes != 0)

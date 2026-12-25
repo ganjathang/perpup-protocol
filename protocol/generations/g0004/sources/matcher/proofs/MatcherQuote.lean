@@ -54,7 +54,7 @@ def ceilingN (a : Ask) : Nat := ticksN a * 10000 / a.mark.toNat
 def distanceN (p : Pool) (a : Ask) (closes : Bool) : Nat :=
   if a.oldPrice ≠ 0 then 0
   else if Reduces a then Spec.ceil (a.mark.toNat * min p.halfSpread.toNat (ceilingN a)) 10000
-  else Spec.delta a.mark.toNat (capN p a) p.halfSpread.toNat p.skew.toNat p.slope.toNat (ceilingN a)
+  else Spec.delta a.mark.toNat (capN p a) p.baseCapacity.toNat p.halfSpread.toNat p.skew.toNat p.slope.toNat (ceilingN a)
     a.makerContracts.toNat (sizeN p a closes)
 
 theorem ceiling_le (a : Ask) (v : Valid a) : ceilingN a ≤ 10000 ∧ Spec.ceil (a.mark.toNat * ceilingN a) 10000 ≤ ticksN a := by
@@ -81,7 +81,7 @@ theorem distance_le (p : Pool) (a : Ask) (closes : Bool) (v : Valid a) (room : 0
       unfold sizeN
       have := v.qty
       omega
-    exact Nat.le_trans (Spec.delta_bounds _ _ _ _ _ _ _ _ q).2 ticks
+    exact Nat.le_trans (Spec.delta_le _ _ _ _ _ _ _ _ _ q) ticks
 
 /-! ### The steps -/
 
@@ -289,7 +289,7 @@ theorem quote_cases (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v 
   -- the distance from the mark
   have far : ∃ d, (Scalar.ite (a.oldPrice != 0) (Scalar.pure 0)
       (Scalar.ite (reduces a) (ticksUp a.mark flat)
-        (curve a.mark cap p.halfSpread p.skew p.slope ceiling a.makerContracts size))).eval = .ok d ∧
+        (curve a.mark cap p.baseCapacity p.halfSpread p.skew p.slope ceiling a.makerContracts size))).eval = .ok d ∧
         d.toNat = distanceN p a closes := by
     unfold distanceN
     rw [Scalar.eval_ite]
@@ -307,8 +307,9 @@ theorem quote_cases (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v 
           have e : roomN p a closes = limit.toNat - a.makerContracts.toNat := by
             unfold roomN; rw [ite_eq_right r, limitVal]
           omega
-        obtain ⟨d, run, val⟩ := curve_ok a.mark cap p.halfSpread p.skew p.slope ceiling a.makerContracts size m capLe
-          f.half f.skew f.slope0 f.slope (by rw [valCeiling]; exact ceilingLe) q0 inside
+        have skewLe : p.skew.toNat ≤ 10000 := Nat.le_trans f.skew f.slope
+        obtain ⟨d, run, val⟩ := curve_ok a.mark cap p.baseCapacity p.halfSpread p.skew p.slope ceiling a.makerContracts
+          size m capLe f.base f.half skewLe f.slope (by rw [valCeiling]; exact ceilingLe) q0 inside
         exact ⟨d, run, by rw [val, valCap, valCeiling, sizeVal]⟩
     · rw [ite_eq_left (by simpa using old), ite_eq_left (show a.oldPrice ≠ 0 from old)]
       exact ⟨0, rfl, zero⟩

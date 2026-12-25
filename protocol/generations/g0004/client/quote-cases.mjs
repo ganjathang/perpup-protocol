@@ -38,12 +38,13 @@ function randomCase(r) {
   const booked = money({capital, totalLockedMm});
   const cap = capacity(booked, depth, mark);
   const halfSpread = r.chance(70) ? r.pick([20n, 38n, 0n, 1n]) : r.below(10_001n);
-  const slope = r.chance(70) ? 200n : r.below(10_000n) + 1n;
+  const slope = r.chance(70) ? r.pick([800n, 200n]) : r.below(10_000n) + 1n;
   const skew = min(r.chance(70) ? r.pick([3n, 75n, 0n]) : r.below(10_001n), slope);
   const maxOi = r.chance(60) ? min(2n * cap, MAX_OI) : r.pick([MAX_OI, r.scaled(MAX_OI), 0n]);
+  const baseCapacity = r.chance(50) && cap > 0n ? cap : r.pick([1n, 100n * POS_SCALE, MAX_OI, r.scaled(MAX_OI - 1n) + 1n]);
   // Positions and sizes around the capacity and the largest position, where the pieces of the price meet.
   const around = () => {
-    const at = r.pick([0n, cap, maxOi, cap / 2n, cap * 9n, r.scaled(MAX_OI)]);
+    const at = r.pick([0n, cap, maxOi, baseCapacity, cap / 2n, cap * 9n, r.scaled(MAX_OI)]);
     const near = at + r.below(5n) - 2n;
     return r.chance(50) ? (near > 0n ? near : 0n) : r.scaled(at + 1n);
   };
@@ -52,7 +53,7 @@ function randomCase(r) {
   const qty = r.chance(5) ? r.pick([U64_MAX, 1n, 0n]) : around() + (r.chance(50) ? 1n : 0n);
   const bandBps = r.chance(70) ? 1_667n : r.pick([0n, 1n, 21n, 23n, 200n, 10_000n, 10_001n, r.below(10_001n)]);
   return {
-    capital, totalLockedMm, depth, halfSpread, skew, slope, maxOi,
+    capital, totalLockedMm, depth, halfSpread, skew, slope, maxOi, baseCapacity,
     takerBuys: r.below(2n), oldPrice: r.chance(12) ? 1n : 0n, makerSide, qty, mark, bandBps, makerContracts,
     closes: r.chance(55),
   };
@@ -63,7 +64,7 @@ function edgeCases() {
   const cases = [];
   const add = over => cases.push({
     capital: 1_500n * POS_SCALE, totalLockedMm: 0n, depth: U64_MAX, halfSpread: 20n, skew: 3n, slope: 200n,
-    maxOi: 200n * POS_SCALE, takerBuys: 1n, oldPrice: 0n, makerSide: 2n, qty: 1n, mark: POS_SCALE, bandBps: 1_667n,
+    maxOi: 200n * POS_SCALE, baseCapacity: 100n * POS_SCALE, takerBuys: 1n, oldPrice: 0n, makerSide: 2n, qty: 1n, mark: POS_SCALE, bandBps: 1_667n,
     makerContracts: 0n, closes: false, ...over,
   });
   const working = workingSettings({money: 1_500n * POS_SCALE, depth: U64_MAX, mark: POS_SCALE});
@@ -85,6 +86,12 @@ function edgeCases() {
       for (const closes of [false, true]) add({takerBuys, makerSide, makerContracts, closes, qty: 110n * POS_SCALE});
     }
     add({takerBuys, makerSide, closes: true, qty: MAX_OI, maxOi: MAX_OI, capital: 15n});
+    // the line meets the ceiling inside a contract, above the capacity and below it
+    add({takerBuys, makerSide, closes: true, qty: 1n, makerContracts: 9n, capital: 15n, baseCapacity: 1n, slope: 200n, maxOi: 1_000n});
+    add({takerBuys, makerSide, qty: 3n, makerContracts: 4n, capital: 150n, skew: 7n, slope: 200n, bandBps: 24n, maxOi: 1_000n});
+    for (const [capital, baseCapacity] of [[15n * POS_SCALE, 100n * POS_SCALE], [15n, MAX_OI], [1_500n * POS_SCALE, 7n]]) {
+      add({takerBuys, makerSide, closes: true, qty: 40n * POS_SCALE, capital, baseCapacity});
+    }
   }
   return cases;
 }
@@ -93,7 +100,8 @@ export function cases(count = 2_000, seed = 1n) {
   const r = generator(seed);
   const all = [...edgeCases(), ...Array.from({length: count}, () => randomCase(r))];
   return all.map(c => {
-    const pool = {money: money(c), depth: c.depth, halfSpread: c.halfSpread, skew: c.skew, slope: c.slope, maxOi: c.maxOi};
+    const pool = {money: money(c), depth: c.depth, halfSpread: c.halfSpread, skew: c.skew, slope: c.slope, maxOi: c.maxOi,
+      baseCapacity: c.baseCapacity};
     return {...c, closes: c.closes, expect: quote(pool, c, c.closes)};
   });
 }

@@ -12,6 +12,8 @@ mod lean;
 mod cases;
 #[path = "matcher/exits.rs"]
 mod exits;
+#[path = "matcher/funding.rs"]
+mod funding;
 #[path = "matcher/limits.rs"]
 mod limits;
 #[path = "matcher/splits.rs"]

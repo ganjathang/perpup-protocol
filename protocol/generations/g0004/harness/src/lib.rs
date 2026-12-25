@@ -1,9 +1,53 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-//! The simulator profiles of the Generation 4 harness.
+//! The simulator profiles of the Generation 4 harness, and the check that the upstream programs are those of the pin.
 
 use litesvm::LiteSVM;
+use sha2::{Digest, Sha256};
+
+/// `pinned.json`: what `../build.sh` must produce from the pin.
+const PINNED: &str = include_str!("../pinned.json");
+const PINS: &str = include_str!("../../../../upstream-pins.json");
+
+/// The upstream programs, by the variable that names each.
+const UPSTREAM: [(&str, &str); 2] = [("PERPUP_CORE_ELF", "percolator.so"), ("PERPUP_ADAPTER_ELF", "oracle_adapter.so")];
+
+/// Whether `elf` is the program `name` of the pin.
+pub fn check_pinned(name: &str, elf: &[u8]) {
+    let pinned: serde_json::Value = serde_json::from_str(PINNED).unwrap();
+    let pins: serde_json::Value = serde_json::from_str(PINS).unwrap();
+    let released = &pins["released"]["g0004"];
+    let line = if released.is_null() {
+        assert_eq!(pins["next"]["generation"], "g0004", "upstream-pins.json has no line for g0004");
+        &pins["next"]
+    } else {
+        released
+    };
+    for key in ["percolatorLean", "leanSvm"] {
+        assert_eq!(pinned[key], line[key], "pinned.json was made for another {key}");
+    }
+    let digest: String = Sha256::digest(elf).iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(pinned["sha256"][name].as_str(), Some(digest.as_str()), "{name} is not the program of the pin");
+}
+
+/// The bytes of the upstream program that `variable` names, checked: load these, not a second read of the file.
+pub fn pinned_elf(variable: &str) -> Vec<u8> {
+    let (_, name) = UPSTREAM.into_iter().find(|(named, _)| *named == variable).expect("no upstream program");
+    let path = std::env::var(variable).unwrap_or_else(|_| panic!("{variable} names no program"));
+    let elf = std::fs::read(path).unwrap();
+    check_pinned(name, &elf);
+    elf
+}
+
+/// Every upstream program that the environment names is checked before a simulator exists.
+fn check_environment() {
+    for (variable, name) in UPSTREAM {
+        if let Ok(path) = std::env::var(variable) {
+            check_pinned(name, &std::fs::read(path).unwrap());
+        }
+    }
+}
 
 /// The two runtime profiles.
 ///
@@ -13,6 +57,7 @@ use litesvm::LiteSVM;
 pub fn runtime(profile: &str) -> LiteSVM {
     use agave_feature_set::*;
 
+    check_environment();
     match profile {
         "baseline" => LiteSVM::new().with_precompiles(),
         "direct-mapping" => {

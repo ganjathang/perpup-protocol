@@ -1,0 +1,8 @@
+{
+  "percolatorLean": "457977bf3da73a79c0a62e66380a71a704a078cf",
+  "leanSvm": "1285f53cad9cba1d963c1488d36d51aeaf5eefb3",
+  "sha256": {
+    "percolator.so": "33383467d2eac36c7f6853cd63abca2e926d249479d668eb85faf1e5058fdcf9",
+    "oracle_adapter.so": "3f994036401631fdd16bc3a902e9695a0c6bfd80c0ce1c9192dffa961fd8e1a5"
+  }
+}

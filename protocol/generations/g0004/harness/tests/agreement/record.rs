@@ -19,16 +19,18 @@ pub struct Snapshot {
     pub key: Address,
     pub owner: Address,
     pub data: Vec<u8>,
-    pub expected: BTreeMap<String, String>,
+    /// What the fields must be, worked out from what was sent. Without it upstream's decoder is the only reference.
+    pub expected: Option<BTreeMap<String, String>>,
 }
 
 pub struct Recording {
     pub keys: Vec<(&'static str, Address)>,
     pub calls: BTreeMap<String, Vec<AccountMeta>>,
+    pub refusals: BTreeMap<String, Vec<String>>,
     pub snapshots: Vec<Snapshot>,
 }
 
-fn value(recording: Recording) -> Value {
+fn value(recording: &Recording) -> Value {
     let keys: Map<String, Value> = recording.keys.iter().map(|(name, key)| (name.to_string(), json!(key.to_string()))).collect();
     let calls: Map<String, Value> = recording.calls.iter().map(|(name, accounts)| {
         let metas: Vec<Value> = accounts.iter()
@@ -37,11 +39,14 @@ fn value(recording: Recording) -> Value {
         (name.clone(), Value::Array(metas))
     }).collect();
     let accounts: Map<String, Value> = recording.snapshots.iter().map(|s| {
-        let entry = json!({"record": s.record, "at": s.at, "key": s.key.to_string(), "owner": s.owner.to_string(),
-            "data": lean::hex(&s.data), "expected": s.expected});
+        let mut entry = json!({"record": s.record, "at": s.at, "key": s.key.to_string(), "owner": s.owner.to_string(),
+            "data": lean::hex(&s.data)});
+        if let Some(expected) = &s.expected {
+            entry["expected"] = json!(expected);
+        }
         (s.name.to_string(), entry)
     }).collect();
-    json!({"keys": keys, "calls": calls, "accounts": accounts})
+    json!({"keys": keys, "calls": calls, "refusals": recording.refusals, "accounts": accounts})
 }
 
 /// Every call that Lean wrote was accepted, and the run reproduces the committed fixture.
@@ -52,7 +57,7 @@ pub fn check(recording: Recording) {
     assert_eq!(accepted, written, "every instruction that Lean wrote is accepted by a program");
 
     let path = format!("{}/accounts.json", lean::FIXTURES);
-    let text = serde_json::to_string_pretty(&value(recording)).unwrap() + "\n";
+    let text = serde_json::to_string_pretty(&value(&recording)).unwrap() + "\n";
     if std::env::var_os("PERPUP_RECORD").is_some() {
         // The two profiles run side by side and write the same text.
         let part = format!("{path}.{:?}", std::thread::current().id());
@@ -60,5 +65,22 @@ pub fn check(recording: Recording) {
         std::fs::rename(&part, &path).unwrap();
     } else {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "PERPUP_RECORD=1 rewrites the fixture");
+        // Upstream's decoders, run over these bytes by `../build.sh`, and Lean's places must read the same.
+        // The two patterns of `Decode.lean`.
+        let patterns: [(&str, fn(usize) -> usize); 2] = [("low", |i| i % 256), ("high", |i| i / 256 + 1)];
+        for (kind, byte) in patterns {
+            let pattern: Vec<u8> = (0..1024).map(|i| byte(i) as u8).collect();
+            for record in ["dex", "market", "portfolio", "leg", "adapter"] {
+                let upstream = lean::decoded(&format!("{kind}.{record}")).unwrap();
+                assert_eq!(lean::fields(&pattern, 0, record), upstream, "{kind} pattern: upstream reads {record}");
+            }
+        }
+        for s in &recording.snapshots {
+            if let Some(upstream) = lean::decoded(s.name) {
+                assert_eq!(lean::fields(&s.data, s.at, s.record), upstream, "{}: upstream reads {}", s.name, s.record);
+            } else {
+                assert!(s.record == "tokenAccount" || s.record == "mint", "{}: not in decoded.json", s.name);
+            }
+        }
     }
 }

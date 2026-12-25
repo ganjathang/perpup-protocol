@@ -41,7 +41,7 @@ theorem quote_safe : quoteHandler.toUpdateN.Safe := by
     (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne)
     (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl)
     (fun x a slot b long sat apart read computed _ => ?_)
-  change Contract.Fits 224 (Context.set _).words
+  change Contract.Fits 232 (Context.set _).words
   exact Context.set_fits _ _ (Nat.le_refl _)
 
 /-! ### The read stays inside the accounts -/
@@ -85,7 +85,7 @@ def askOf (ix : ByteArray) : Policy.Ask :=
 /-- The settings as the account holds them. -/
 def settingsOf (data : ByteArray) : Policy.Pool :=
   let c := Context.readBytes data
-  ⟨0, c.depth, c.halfSpread, c.skew, c.slope, c.maxOi⟩
+  ⟨0, c.depth, c.halfSpread, c.skew, c.slope, c.maxOi, c.baseCapacity⟩
 
 theorem quote_read (x : Inputs (Fin 3)) (v : Seen) (read : quoteHandler.read.eval x = .ok v) :
     v.number = byteArrayReadU64 x.ix 8 ∧ v.ask = askOf x.ix ∧
@@ -93,7 +93,7 @@ theorem quote_read (x : Inputs (Fin 3)) (v : Seen) (read : quoteHandler.read.eva
   unfold quoteHandler at read
   dsimp only at read
   query_ok [Query.arg, Context.q.marketId, Context.q.depth, Context.q.halfSpread, Context.q.skew, Context.q.slope,
-    Context.q.maxOi] at read
+    Context.q.maxOi, Context.q.baseCapacity] at read
   obtain ⟨_, _, _, _, _, money, _, _, closes, _, rfl⟩ := read
   exact ⟨rfl, rfl, rfl⟩
 
@@ -129,11 +129,11 @@ theorem quote_bounded : quoteHandler.toUpdateN.Bounded := by
   refine quoteHandler.bounded (fun p listed => ?_) (fun x long sat _ => ?_)
   · simp only [quoteHandler, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl | rfl
-    · exact ⟨trivial, show 0 + 4 ≤ 224 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 232 by decide⟩
     · exact ⟨trivial, trivial⟩
     · exact ⟨trivial, trivial⟩
-  · have size : UInt64.ofNat (x.acct 0).data.size = 224 :=
-      (sat _ (List.Mem.head _)).exactSize 224 rfl
+  · have size : UInt64.ofNat (x.acct 0).data.size = 232 :=
+      (sat _ (List.Mem.head _)).exactSize 232 rfl
     have maker : (904 : UInt64) ≤ UInt64.ofNat (x.acct 1).data.size :=
       (sat _ (List.Mem.tail _ (List.Mem.head _))).minSize (by decide)
     have word : ∀ o : UInt64, o.toNat + 8 ≤ 904 → Fits x 1 o 8 := by
@@ -175,7 +175,8 @@ theorem quote_bounded : quoteHandler.toUpdateN.Bounded := by
     refine bind_bounded _ _ x (Context.fits_q.halfSpread size (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x (Context.fits_q.skew size (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x (Context.fits_q.slope size (by decide)) fun _ _ => ?_
-    exact bind_bounded _ _ x (Context.fits_q.maxOi size (by decide)) fun _ _ => trivial
+    refine bind_bounded _ _ x (Context.fits_q.maxOi size (by decide)) fun _ _ => ?_
+    exact bind_bounded _ _ x (Context.fits_q.baseCapacity size (by decide)) fun _ _ => trivial
 
 /-! ### An accepted quote -/
 
@@ -195,7 +196,7 @@ theorem quote_accepted (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
       (d.account 0 (R := ByteArray) id).new.data = applyWordsBytes (d.c.acctOrEmpty (d.key 0)).data
         (Context.set [.header 0, .seq (byteArrayReadU64 d.ix 8), .price a.price, .qty a.qty]).words ∧
       (d.account 0 (R := ByteArray) id).OnlyDataChanges ∧ d.OnlyChanges [d.key 0] ∧ d.calls = [] ∧
-      (d.c.acctOrEmpty (d.key 0)).data.size = 224 := by
+      (d.c.acctOrEmpty (d.key 0)).data.size = 232 := by
   have met := d.met (fun _ => quoteHandler) table quote_row quote_safe quote_bounded ok (by decide) unique
   obtain ⟨_, _, specs, v, new, read, computed⟩ := met
   obtain ⟨number, asked, pool⟩ := quote_read _ v read
@@ -212,7 +213,7 @@ theorem quote_accepted (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
       List.ofFn fun i : Fin 1 => (d.key (quoteHandler.targets i),
         (quoteHandler.fields i v' d.c.slot ⟨v'.number, a.price, a.qty⟩).words) :=
     List.mem_ofFn.mpr ⟨0, rfl⟩
-  have record : (d.c.acctOrEmpty (d.key 0)).lamports ≠ 0 ∧ (d.c.acctOrEmpty (d.key 0)).data.size = 224 := by
+  have record : (d.c.acctOrEmpty (d.key 0)).lamports ≠ 0 ∧ (d.c.acctOrEmpty (d.key 0)).data.size = 232 := by
     have sat := specs _ (List.Mem.head _)
     have held := (d.sat_record 0 contextSpec rfl rfl rfl rfl (UInt64.le_refl _)).mp sat
     exact ⟨held.2.2.1, held.2.2.2.2.1⟩
@@ -247,15 +248,15 @@ theorem init_safe : initHandler.toUpdateN.Safe := by
     (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne)
     (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl)
     (fun x a slot b long sat apart read computed _ => ?_)
-  change Contract.Fits 224 (Context.init _).words
+  change Contract.Fits 232 (Context.init _).words
   exact Context.set_fits _ _ (Nat.le_refl _)
 
 theorem init_bounded : initHandler.toUpdateN.Bounded := by
   refine initHandler.bounded (fun p listed => ?_) (fun x long sat _ => ?_)
   · simp only [initHandler, List.mem_cons, List.not_mem_nil, or_false] at listed
     subst listed
-    exact ⟨trivial, show 0 + 4 ≤ 224 by decide⟩
-  · have data : 88 ≤ x.ix.size := long
+    exact ⟨trivial, show 0 + 4 ≤ 232 by decide⟩
+  · have data : 96 ≤ x.ix.size := long
     unfold initHandler
     dsimp only
     repeat'
@@ -272,12 +273,13 @@ theorem init_accepted (d : Attempt PerpUpG0004.Matcher.entry 0 1) (ok : d.ok) :
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).portfolio = byteArrayReadPubkey d.ix 8 ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).marketId = byteArrayReadU64 d.ix 40 ∧
       Policy.settingsFit (byteArrayReadU64 d.ix 56) (byteArrayReadU64 d.ix 64) (byteArrayReadU64 d.ix 72)
-        (byteArrayReadU64 d.ix 80) = true ∧
+        (byteArrayReadU64 d.ix 80) (byteArrayReadU64 d.ix 88) = true ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).depth = byteArrayReadU64 d.ix 48 ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).halfSpread = byteArrayReadU64 d.ix 56 ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).skew = byteArrayReadU64 d.ix 64 ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).slope = byteArrayReadU64 d.ix 72 ∧
-      (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).maxOi = byteArrayReadU64 d.ix 80 := by
+      (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).maxOi = byteArrayReadU64 d.ix 80 ∧
+      (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).baseCapacity = byteArrayReadU64 d.ix 88 := by
   have met := d.met (fun _ => initHandler) table init_row init_safe init_bounded ok (by decide) unique
   obtain ⟨_, _, specs, v, new, read, computed⟩ := met
   have ran := d.row table init_row ok unique
@@ -292,7 +294,7 @@ theorem init_accepted (d : Attempt PerpUpG0004.Matcher.entry 0 1) (ok : d.ok) :
   subst same
   have sat := specs _ (List.Mem.head _)
   have fresh : byteArrayReadU32 (d.c.acctOrEmpty (d.key 0)).data 0 = 0 ∧ d.key 0 ∈ d.sg ∧
-      (d.c.acctOrEmpty (d.key 0)).lamports ≠ 0 ∧ (d.c.acctOrEmpty (d.key 0)).data.size = 224 := by
+      (d.c.acctOrEmpty (d.key 0)).lamports ≠ 0 ∧ (d.c.acctOrEmpty (d.key 0)).data.size = 232 := by
     have held := (d.sat_record 0 freshSpec rfl rfl rfl rfl (UInt64.le_refl _)).mp sat
     exact ⟨held.2.2.2.2.2, held.2.1 rfl, held.2.2.1, held.2.2.2.2.1⟩
   have listed : (d.key 0, (initHandler.fields 0 new' d.c.slot new').words) ∈
@@ -302,7 +304,7 @@ theorem init_accepted (d : Attempt PerpUpG0004.Matcher.entry 0 1) (ok : d.ok) :
   have bytes : (d.account 0 (R := ByteArray) id).new.data
       = applyWordsBytes (d.c.acctOrEmpty (d.key 0)).data (Context.init new').words :=
     (congrArg ChainAcct.data data).trans (afterWrites_data _ _)
-  have fit : 224 ≤ (d.c.acctOrEmpty (d.key 0)).data.size := by omega
+  have fit : 232 ≤ (d.c.acctOrEmpty (d.key 0)).data.size := by omega
   have record := Context.readBytes_init (d.c.acctOrEmpty (d.key 0)).data new' fit
   have marker := Context.init_marker (d.c.acctOrEmpty (d.key 0)).data new' fit
   rw [← bytes] at record marker
@@ -311,6 +313,6 @@ theorem init_accepted (d : Attempt PerpUpG0004.Matcher.entry 0 1) (ok : d.ok) :
   query_ok [Query.arg, argPubkey] at read
   obtain ⟨_, fits, rfl⟩ := read
   rw [record]
-  exact ⟨fresh.1, fresh.2.1, marker, rfl, rfl, fits, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨fresh.1, fresh.2.1, marker, rfl, rfl, fits, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end PerpUpG0004.Matcher.Proofs

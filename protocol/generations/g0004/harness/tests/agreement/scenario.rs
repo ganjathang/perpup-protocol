@@ -10,15 +10,21 @@ use solana_signer::Signer;
 
 use crate::expected;
 use crate::lean;
+use crate::matcher::{CONTEXT_SIZE, MATCHER};
 use crate::record::{Recording, Snapshot};
-use crate::world::{keypair, read, sign, write, World, ADAPTER, CORE, FEED_PROGRAM, MINT, NOW, SYSTEM, TOKEN};
+use crate::world::{
+    keypair, read, sign, write, World, ADAPTER, CORE, FEED_PROGRAM, MINT_SIZE, QUOTE_FEED_PROGRAM, SYSTEM, TOKEN,
+    TOKEN_ACCOUNT_SIZE,
+};
 
 pub const BASE_FEED: Address = Address::new_from_array([0x31; 32]);
 pub const QUOTE_FEED: Address = Address::new_from_array([0x32; 32]);
+const INSTRUCTIONS: Address = Address::from_str_const("Sysvar1nstructions1111111111111111111111111");
 
 pub struct Trader {
     pub key: Keypair,
     pub portfolio: Keypair,
+    pub token_key: Keypair,
     pub token: Address,
 }
 
@@ -35,6 +41,8 @@ pub struct Scene {
     pub insurance: Keypair,
     pub buffer: Keypair,
     pub rent: Keypair,
+    /// The account of the matcher for the maker `A`.
+    pub context: Keypair,
     pub traders: Vec<Trader>,
     pub snapshots: Vec<Snapshot>,
 }
@@ -48,24 +56,31 @@ impl Scene {
         let adapter = keypair(13);
         let tag = (lean::constant("adapter", "TAG_ORAC_AUTH") as u32).to_le_bytes();
         let authority = Address::find_program_address(&[&tag, adapter.pubkey().as_ref()], &ADAPTER).0;
-        let traders = (20..26).map(|seed| Trader {
-            key: keypair(seed), portfolio: keypair(seed + 20), token: Address::new_from_array([seed + 40; 32]),
+        let traders = (20..27).map(|seed| Trader {
+            key: keypair(seed), portfolio: keypair(seed + 20), token_key: keypair(seed + 40),
+            token: keypair(seed + 40).pubkey(),
         }).collect();
         Scene {
             w, dex, vault, first: keypair(11), second: keypair(12), adapter, authority, oracle: keypair(14),
-            reward: keypair(1), insurance: keypair(2), buffer: keypair(3), rent: keypair(4), traders, snapshots: vec![],
+            reward: keypair(1), insurance: keypair(2), buffer: keypair(3), rent: keypair(4), context: keypair(15), traders, snapshots: vec![],
         }
     }
 
     pub fn snapshot(&mut self, name: &'static str, record: &'static str, key: Address, at: usize,
-        expected: std::collections::BTreeMap<String, String>) {
+        expected: Option<std::collections::BTreeMap<String, String>>) {
         let account = self.w.svm.get_account(&key).unwrap();
         if let Some(marker) = lean::marker(record) {
             assert_eq!(account.data[..4], marker.to_le_bytes(), "{name}: marker");
         }
-        let fields = lean::fields(&account.data, at, record);
-        assert_eq!(fields, expected, "{name}: every field of {record} as the program wrote it");
+        if let Some(expected) = &expected {
+            let fields = lean::fields(&account.data, at, record);
+            assert_eq!(&fields, expected, "{name}: every field of {record} as the program wrote it");
+        }
         self.snapshots.push(Snapshot { name, record, at, key, owner: account.owner, data: account.data, expected });
+    }
+
+    pub fn market(&mut self, name: &'static str, market: Address) {
+        self.snapshot(name, "market", market, 0, None);
     }
 
     fn markets(&mut self) {
@@ -73,14 +88,15 @@ impl Scene {
         let payer = self.w.payer.pubkey();
         let create = self.w.create(dex.pubkey(), lean::size("dex"), CORE);
         self.w.call_after(&[create], CORE, "initDex", vec![
-            AccountMeta::new(dex.pubkey(), true), AccountMeta::new(payer, true), read(MINT), write(self.vault),
+            AccountMeta::new(dex.pubkey(), true), AccountMeta::new(payer, true), read(self.w.mint()), write(self.vault),
             read(TOKEN), read(SYSTEM),
         ], &[&dex]);
         let new_dex = expected::dex(self, 1);
-        self.snapshot("dex", "dex", dex.pubkey(), 0, new_dex);
-        assert_eq!(self.w.data(self.vault).len(), lean::size("tokenAccount"));
-        self.snapshot("vault", "tokenAccount", self.vault, 0, expected::new_vault(self));
-        self.snapshot("mint", "mint", MINT, 0, expected::mint());
+        self.snapshot("dex", "dex", dex.pubkey(), 0, Some(new_dex));
+        assert_eq!(self.w.data(self.vault).len(), TOKEN_ACCOUNT_SIZE);
+        assert_eq!((lean::size("tokenAccount"), lean::size("mint")), (TOKEN_ACCOUNT_SIZE, MINT_SIZE));
+        let new_vault = expected::new_vault(self);
+        self.snapshot("vault", "tokenAccount", self.vault, 0, Some(new_vault));
 
         for (name, market, oracle) in [
             ("createFirstMarket", self.first.insecure_clone(), self.authority),
@@ -88,56 +104,15 @@ impl Scene {
         ] {
             let create = self.w.create(market.pubkey(), lean::size("market"), CORE);
             self.w.call_after(&[create], CORE, name, vec![
-                write(dex.pubkey()), AccountMeta::new(market.pubkey(), true), read(MINT), read(oracle),
+                write(dex.pubkey()), AccountMeta::new(market.pubkey(), true), read(self.w.mint()), read(oracle),
             ], &[&market]);
         }
         let created = expected::created_market(self);
-        self.snapshot("marketCreated", "market", self.first.pubkey(), 0, created);
-    }
-
-    /// A price account in the layout the adapter reads for `FEED_PYTH_V2`.
-    fn feed(&mut self, at: Address, feed_id: Address, price: u64, age: i64) {
-        let off = |name| lean::constant("price", name) as usize;
-        let mut data = vec![0; 304];
-        data[..8].copy_from_slice(&lean::constant("adapter", "DISC_PYTH_V2").to_le_bytes());
-        data[off("verLevel")] = 1;
-        data[off("feedId")..][..32].copy_from_slice(feed_id.as_ref());
-        data[off("price")..][..8].copy_from_slice(&price.to_le_bytes());
-        data[off("conf")..][..8].copy_from_slice(&(price / 100).to_le_bytes());
-        data[off("expo")..][..4].copy_from_slice(&(-6i32).to_le_bytes());
-        data[off("publishTime")..][..8].copy_from_slice(&(NOW - age).to_le_bytes());
-        data[off("postedSlot")..][..8].copy_from_slice(&(self.w.slot - age as u64).to_le_bytes());
-        self.w.put(at, FEED_PROGRAM, data);
-    }
-
-    fn prices(&mut self) {
-        let adapter = self.adapter.insecure_clone();
-        let market = self.first.pubkey();
-        let base = lean::key_argument("adapterInit", "feedId");
-        let quote = lean::key_argument("adapterInit", "quoteFeedId");
-        self.feed(BASE_FEED, base, expected::FIRST_PRICE, 1);
-        self.feed(QUOTE_FEED, quote, expected::QUOTE_PRICE, 2);
-        let create = self.w.create(adapter.pubkey(), lean::size("adapter"), ADAPTER);
-        self.w.call_after(&[create], ADAPTER, "adapterInit", vec![
-            AccountMeta::new(adapter.pubkey(), true), read(self.authority), read(CORE), read(market), read(BASE_FEED),
-            read(QUOTE_FEED),
-        ], &[&adapter]);
-        self.w.wait(1);
-        for (name, feed) in [("recordBase", BASE_FEED), ("recordQuote", QUOTE_FEED)] {
-            self.w.call_after(&[], ADAPTER, name, vec![write(adapter.pubkey()), read(feed)], &[]);
-        }
-        self.w.call_after(&[], ADAPTER, "crank", vec![
-            read(adapter.pubkey()), write(market), read(self.authority), read(CORE),
-        ], &[]);
-        let priced = expected::priced_market(self);
-        self.snapshot("marketPriced", "market", market, 0, priced);
-        let record = expected::adapter(self);
-        self.snapshot("adapterPriced", "adapter", adapter.pubkey(), 0, record);
-        self.price("price0");
+        self.snapshot("marketCreated", "market", self.first.pubkey(), 0, Some(created));
     }
 
     /// Op 4 on the second market.
-    fn price(&mut self, name: &str) {
+    pub fn price(&mut self, name: &str) {
         let oracle = self.oracle.insecure_clone();
         self.w.call(name, vec![write(self.second.pubkey()), sign(oracle.pubkey())], &[&oracle]);
     }
@@ -150,10 +125,10 @@ impl Scene {
             self.w.call_after(&[create], CORE, "initPortfolio", vec![
                 read(self.dex.pubkey()), AccountMeta::new(portfolio.pubkey(), true), sign(owner.pubkey()),
             ], &[&portfolio, &owner]);
-            let token = self.traders[i].token;
-            self.w.token_account(token, owner.pubkey(), 10_000_000_000);
+            let token = self.traders[i].token_key.insecure_clone();
+            self.w.token_account(&token, owner.pubkey(), 10_000_000_000);
         }
-        for (i, name) in [(A, "depositLarge"), (B, "depositLarge"), (D, "depositLarge"), (C, "depositSmall"), (E, "depositSmall")] {
+        for (i, name) in [(A, "depositLarge"), (B, "depositLarge"), (D, "depositLarge"), (G, "depositLarge"), (C, "depositSmall"), (E, "depositSmall")] {
             let portfolio = self.traders[i].portfolio.pubkey();
             self.pay_in(name, portfolio, i);
         }
@@ -163,7 +138,7 @@ impl Scene {
         let owner = self.traders[payer].key.insecure_clone();
         let source = self.traders[payer].token;
         self.w.call(name, vec![
-            read(self.dex.pubkey()), write(goal), sign(owner.pubkey()), write(source), read(MINT), write(self.vault),
+            read(self.dex.pubkey()), write(goal), sign(owner.pubkey()), write(source), read(self.w.mint()), write(self.vault),
             read(TOKEN),
         ], &[&owner]);
     }
@@ -171,7 +146,7 @@ impl Scene {
     fn pay_out(&mut self, name: &str, market: Address, key: &Keypair) {
         let destination = self.traders[A].token;
         self.w.call(name, vec![
-            read(self.dex.pubkey()), write(market), sign(key.pubkey()), write(destination), read(MINT), write(self.vault),
+            read(self.dex.pubkey()), write(market), sign(key.pubkey()), write(destination), read(self.w.mint()), write(self.vault),
             read(TOKEN),
         ], &[key]);
     }
@@ -209,11 +184,17 @@ impl Scene {
         self.trade("openFirst", A, B, &[first]);
         let open = expected::open_portfolio(self);
         let portfolio = self.traders[A].portfolio.pubkey();
-        self.snapshot("portfolioOpen", "portfolio", portfolio, 0, open);
+        self.snapshot("portfolioOpen", "portfolio", portfolio, 0, Some(open));
         let position = expected::open_position(self);
-        self.snapshot("positionOpen", "leg", portfolio, lean::size("portfolio"), position);
+        self.snapshot("positionOpen", "leg", portfolio, lean::size("portfolio"), Some(position));
         self.trade("openSecond", C, B, &[first, second]);
         self.trade("openSecond", E, B, &[first, second]);
+        // `B` sold in both markets, so its second position stands in the second place.
+        let held = self.traders[B].portfolio.pubkey();
+        let second_place = lean::size("portfolio") + lean::size("leg");
+        assert_eq!(lean::number(&self.w.data(held), second_place, "leg", "active"), 1);
+        self.snapshot("positionSecond", "leg", held, second_place, None);
+        self.trade("closeSome", B, A, &[first, second]);
 
         self.pay_in("depositInsurance", first, A);
         self.pay_in("depositBuffer", first, A);
@@ -226,11 +207,39 @@ impl Scene {
         let a = self.traders[A].key.insecure_clone();
         let (portfolio, destination) = (self.traders[A].portfolio.pubkey(), self.traders[A].token);
         self.w.call("withdrawCollateral", vec![
-            read(self.dex.pubkey()), write(portfolio), sign(a.pubkey()), write(destination), read(MINT),
+            read(self.dex.pubkey()), write(portfolio), sign(a.pubkey()), write(destination), read(self.w.mint()),
             write(self.vault), read(TOKEN), read(first),
         ], &[&a]);
         self.walk("refresh", A);
-        self.w.call("setMatcher", vec![write(portfolio), sign(a.pubkey()), read(FEED_PROGRAM)], &[&a]);
+        self.fill(&a);
+        self.tokens();
+        self.moved();
+    }
+
+    /// Op 23: `G` buys from `A` through the matcher that `A` names.
+    fn fill(&mut self, a: &Keypair) {
+        let context = self.context.insecure_clone();
+        let create = self.w.create(context.pubkey(), CONTEXT_SIZE, MATCHER);
+        self.w.send(&[create], &[&context]);
+        let maker = self.traders[A].portfolio.pubkey();
+        self.w.call("setMatcher", vec![write(maker), sign(a.pubkey()), read(context.pubkey())], &[a]);
+        self.snapshot("portfolioMatched", "portfolio", maker, 0, None);
+        let taker = self.traders[G].key.insecure_clone();
+        self.w.call("matcherFill", vec![
+            read(self.dex.pubkey()), write(self.traders[G].portfolio.pubkey()), sign(taker.pubkey()), write(maker),
+            read(MATCHER), write(context.pubkey()), read(INSTRUCTIONS), write(self.first.pubkey()),
+        ], &[&taker]);
+    }
+
+    fn tokens(&mut self) {
+        let mint = self.w.mint();
+        let funded = expected::mint(self);
+        self.snapshot("mint", "mint", mint, 0, Some(funded));
+        let (account, owner) = (keypair(16), self.traders[F].key.insecure_clone());
+        let (delegate, close) = (self.traders[D].key.pubkey(), self.traders[E].key.pubkey());
+        self.w.native_account(&account, &owner, expected::NATIVE_AMOUNT, expected::DELEGATED, delegate, close);
+        let native = expected::native_account(self);
+        self.snapshot("tokenNative", "tokenAccount", account.pubkey(), 0, Some(native));
     }
 
     /// The price of the second market falls by the largest step each time.
@@ -281,6 +290,7 @@ impl Scene {
             }
         }
         self.w.call("resolve", vec![write(second)], &[]);
+        self.market("marketResolved", second);
         self.w.call("claimResolved", vec![write(second), write(self.traders[B].portfolio.pubkey())], &[]);
         let reward = self.reward.insecure_clone();
         self.pay_out("claimReward", second, &reward);
@@ -293,7 +303,10 @@ impl Scene {
 
     fn keys(&self) -> Vec<(&'static str, Address)> {
         vec![
-            ("core", CORE), ("adapterProgram", ADAPTER), ("feedProgram", FEED_PROGRAM), ("mint", MINT),
+            ("core", CORE), ("adapterProgram", ADAPTER), ("feedProgram", FEED_PROGRAM), ("mint", self.w.mint()),
+            ("quoteFeedProgram", QUOTE_FEED_PROGRAM), ("matcher", MATCHER), ("context", self.context.pubkey()),
+            ("instructions", INSTRUCTIONS),
+            ("portfolioG", self.traders[G].portfolio.pubkey()), ("ownerG", self.traders[G].key.pubkey()),
             ("dex", self.dex.pubkey()), ("vault", self.vault), ("payer", self.w.payer.pubkey()),
             ("firstMarket", self.first.pubkey()), ("secondMarket", self.second.pubkey()),
             ("adapter", self.adapter.pubkey()), ("oracleAuthority", self.authority), ("oracle", self.oracle.pubkey()),
@@ -316,6 +329,7 @@ pub const C: usize = 2;
 pub const D: usize = 3;
 pub const E: usize = 4;
 pub const F: usize = 5;
+pub const G: usize = 6;
 
 /// Where the places for positions start in a portfolio.
 pub fn places() -> impl Iterator<Item = usize> {
@@ -337,5 +351,5 @@ pub fn run(profile: &str) -> Recording {
     scene.fall();
     scene.end();
     let keys = scene.keys();
-    Recording { keys, calls: scene.w.calls, snapshots: scene.snapshots }
+    Recording { keys, calls: scene.w.calls, refusals: scene.w.refusals, snapshots: scene.snapshots }
 }

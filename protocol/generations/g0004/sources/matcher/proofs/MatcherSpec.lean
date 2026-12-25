@@ -4,37 +4,150 @@
 /-!
 # The price line, in natural numbers
 
-What `Policy.curve` computes, as exact arithmetic, and what follows from it: the distance of a fill lies between the
-half-spread and the ceiling, and cutting a fill saves less than a tick per contract.
+What `Policy.curve` computes, as exact arithmetic, and what follows from it: the distance of a fill is at most the
+ceiling, and cutting a fill saves less than a tick per contract.
 
-`c` is the capacity, `h`, `k`, `s`, `β` the half-spread, the skew, the slope above the capacity and the ceiling, all in
-basis points.
+`c` is the capacity, `c0` the capacity at `Init`, `h`, `k`, `s`, `β` the half-spread, the skew, the slope above the
+capacity and the ceiling, all in basis points. The distance at position `x` is the line, `h + k * x / c` up to `c` and
+`h + k + s * (x - c) / max c c0` above it, or `β` where that is less.
+
+Areas under the ceiling are whole numbers in the unit `full`, which the settings and the capacity fix, also where the
+line meets the ceiling at a fraction of a contract.
 -/
 set_option autoImplicit false
 
 namespace PerpUpG0004.Matcher.Spec
 
-/-- The position at which the line reaches the ceiling. -/
-def reach (c h k s β : Nat) : Nat :=
-  if β ≤ h then 0 else if β ≤ h + k then c * (β - h) / k else c + c * (β - h - k) / s
+/-! ### One straight piece of the line
 
-def unit (c : Nat) : Nat := if c = 0 then 1 else c
+It starts `g` under the ceiling and rises by `m` per `w` contracts. -/
 
-/-- `2 * unit c` times the sum of the distance over the first `x` contracts, in three pieces: up to the capacity,
-above it, and from `reach` on. -/
-def area (c h k s β x : Nat) : Nat :=
-  let line := min x (reach c h k s β)
-  let low := min line c
-  let high := line - low
-  2 * unit c * h * low + k * (low * low) + 2 * unit c * (h + k) * high + s * (high * high)
-    + 2 * unit c * β * (x - line)
+/-- The unit of an area of such a piece. -/
+def unit (m w : Nat) : Nat := 2 * max w 1 * max m 1
+
+/-- `unit m w` times the area between the ceiling and the piece over its first `y` contracts. -/
+def under (g m w y : Nat) : Nat :=
+  if w * g ≤ m * y then w * g * (w * g) else max m 1 * (2 * (w * g) * y - m * (y * y))
+
+/-- The area from `y0` to `y1` as a fraction `(numerator, denominator)`, the way the program takes it. -/
+def piece (g m w y0 y1 : Nat) : Nat × Nat :=
+  if w * g ≤ m * y0 then (0, 1)
+  else if w * g ≤ m * y1 then ((w * g - m * y0) * (w * g - m * y0), 2 * w * m)
+  else ((y1 - y0) * (2 * (w * g) - m * (y0 + y1)), 2 * w)
+
+theorem unit_pos (m w : Nat) : 0 < unit m w :=
+  Nat.mul_pos (Nat.mul_pos (by decide) (by omega)) (by omega)
+
+theorem piece_ok (g m w y0 y1 : Nat) (order : y0 ≤ y1) :
+    0 < (piece g m w y0 y1).2 ∧
+      under g m w y1 * (piece g m w y0 y1).2
+        = under g m w y0 * (piece g m w y0 y1).2 + (piece g m w y0 y1).1 * unit m w ∧
+      (piece g m w y0 y1).1 ≤ g * (y1 - y0) * (piece g m w y0 y1).2 := by
+  have up : m * y0 ≤ m * y1 := Nat.mul_le_mul_left _ order
+  unfold piece under
+  by_cases none : w * g ≤ m * y0
+  · rw [ite_eq_left none, ite_eq_left none, ite_eq_left (Nat.le_trans none up)]
+    simp
+  have some : 0 < w * g := by omega
+  have w0 : 0 < w := Nat.pos_of_mul_pos_right some
+  have wide : max w 1 = w := by omega
+  rw [ite_eq_right none, ite_eq_right none]
+  by_cases meets : w * g ≤ m * y1
+  · have m0 : 0 < m := by
+      refine Nat.pos_of_ne_zero fun z => ?_
+      rw [z, Nat.zero_mul] at meets
+      omega
+    have steep : max m 1 = m := by omega
+    rw [ite_eq_left meets, ite_eq_left meets]
+    have U : unit m w = 2 * w * m := by unfold unit; rw [wide, steep]
+    obtain ⟨r, hr⟩ : ∃ r, w * g = m * y0 + r := ⟨w * g - m * y0, by omega⟩
+    have left : w * g - m * y0 = r := by omega
+    refine ⟨Nat.mul_pos (Nat.mul_pos (by decide) w0) m0, ?_, ?_⟩
+    · dsimp only
+      rw [left, U, steep]
+      have low : 2 * (w * g) * y0 - m * (y0 * y0) = m * (y0 * y0) + 2 * r * y0 := by
+        have : 2 * (w * g) * y0 = m * (y0 * y0) + (m * (y0 * y0) + 2 * r * y0) := by rw [hr]; grind
+        omega
+      have top : w * g * (w * g) = m * (m * (y0 * y0) + 2 * r * y0) + r * r := by rw [hr]; grind
+      rw [low, top, Nat.add_mul]
+    · dsimp only
+      rw [left]
+      have most : r ≤ m * (y1 - y0) := by rw [Nat.mul_sub]; omega
+      have under_ : r ≤ w * g := by omega
+      have := Nat.mul_le_mul under_ most
+      have e : w * g * (m * (y1 - y0)) = g * (y1 - y0) * (w * m) := by grind
+      have : g * (y1 - y0) * (w * m) ≤ g * (y1 - y0) * (2 * w * m) :=
+        Nat.mul_le_mul_left _ (by rw [Nat.mul_assoc 2]; omega)
+      omega
+  · rw [ite_eq_right meets, ite_eq_right meets]
+    obtain ⟨d, hd⟩ : ∃ d, y1 = y0 + d := ⟨y1 - y0, by omega⟩
+    obtain ⟨r, hr⟩ : ∃ r, w * g = m * (y0 + d) + r := ⟨w * g - m * y1, by rw [← hd]; omega⟩
+    have len : y1 - y0 = d := by omega
+    have height : 2 * (w * g) - m * (y0 + y1) = m * d + 2 * r := by
+      have : 2 * (w * g) = m * (y0 + y1) + (m * d + 2 * r) := by rw [hr, hd]; grind
+      omega
+    refine ⟨Nat.mul_pos (by decide) w0, ?_, ?_⟩
+    · dsimp only
+      rw [len, height]
+      have low : 2 * (w * g) * y0 - m * (y0 * y0) = m * (y0 * y0) + 2 * m * d * y0 + 2 * r * y0 := by
+        have : 2 * (w * g) * y0 = m * (y0 * y0) + (m * (y0 * y0) + 2 * m * d * y0 + 2 * r * y0) := by
+          rw [hr]; grind
+        omega
+      have top : 2 * (w * g) * y1 - m * (y1 * y1)
+          = m * (y0 * y0) + 2 * m * d * y0 + 2 * r * y0 + d * (m * d + 2 * r) := by
+        have : 2 * (w * g) * y1
+            = m * (y1 * y1) + (m * (y0 * y0) + 2 * m * d * y0 + 2 * r * y0 + d * (m * d + 2 * r)) := by
+          rw [hr, hd]; grind
+        omega
+      rw [low, top]
+      unfold unit
+      rw [wide]
+      grind
+    · dsimp only
+      rw [len, height]
+      have : m * d + 2 * r ≤ 2 * (w * g) := by
+        rw [hr, Nat.mul_add m]; omega
+      have := Nat.mul_le_mul_left d this
+      have e : d * (2 * (w * g)) = g * d * (2 * w) := by grind
+      omega
+
+/-- The area over a piece grows with its length, at most by the gap at its start per contract. -/
+theorem under_step (g m w y0 y1 : Nat) (order : y0 ≤ y1) :
+    under g m w y0 ≤ under g m w y1 ∧ under g m w y1 ≤ under g m w y0 + g * (y1 - y0) * unit m w := by
+  obtain ⟨den, same, most⟩ := piece_ok g m w y0 y1 order
+  refine ⟨Nat.le_of_mul_le_mul_right (c := (piece g m w y0 y1).2) (by omega) den, ?_⟩
+  refine Nat.le_of_mul_le_mul_right (c := (piece g m w y0 y1).2) ?_ den
+  have := Nat.mul_le_mul_right (unit m w) most
+  have e : g * (y1 - y0) * (piece g m w y0 y1).2 * unit m w
+      = g * (y1 - y0) * unit m w * (piece g m w y0 y1).2 := by grind
+  rw [same, Nat.add_mul]
+  omega
+
+theorem under_zero (g m w : Nat) : under g m w 0 = 0 := by
+  unfold under
+  split
+  · rename_i le
+    rw [show w * g = 0 by omega]
+  · simp
+
+/-! ### The distance of one fill -/
+
+/-- The unit of an area of the whole line: that of its two pieces. -/
+def full (c c0 k s : Nat) : Nat := unit k c * unit s (max c c0)
+
+/-- What stays under the ceiling over the first `x` contracts, in the unit `full`. -/
+def gap (c c0 h k s β x : Nat) : Nat :=
+  under (β - h) k c (min x c) * unit s (max c c0) + under (β - h - k) s (max c c0) (x - c) * unit k c
+
+/-- `full` times the sum of the distance over the first `x` contracts, in basis points. -/
+def area (c c0 h k s β x : Nat) : Nat := β * full c c0 k s * x - gap c c0 h k s β x
 
 /-- `ceil (a / b)`. -/
 def ceil (a b : Nat) : Nat := (a + b - 1) / b
 
 /-- The distance, in ticks, of a fill of `q` contracts from the position `a`. -/
-def delta (mark c h k s β a q : Nat) : Nat :=
-  ceil (mark * (area c h k s β (a + q) - area c h k s β a)) (q * (2 * unit c * 10000))
+def delta (mark c c0 h k s β a q : Nat) : Nat :=
+  ceil (mark * (area c c0 h k s β (a + q) - area c c0 h k s β a)) (q * (full c c0 k s * 10000))
 
 theorem ceil_le_iff {a b n : Nat} (b0 : 0 < b) : ceil a b ≤ n ↔ a ≤ n * b := by
   unfold ceil
@@ -51,199 +164,100 @@ theorem ceil_mul_lt {a b : Nat} (b0 : 0 < b) : ceil a b * b < a + b := by
 theorem ceil_mono {a a' b : Nat} (le : a ≤ a') : ceil a b ≤ ceil a' b :=
   Nat.div_le_div_right (by omega)
 
-/-! ### Where the pieces end -/
+theorem full_pos (c c0 k s : Nat) : 0 < full c c0 k s := Nat.mul_pos (unit_pos _ _) (unit_pos _ _)
 
-theorem reach_low {c h k s β : Nat} (over : h < β) (under : β ≤ h + k) :
-    reach c h k s β ≤ c ∧ k * reach c h k s β ≤ c * (β - h) := by
-  unfold reach
-  rw [ite_eq_right (by omega), ite_eq_left under]
-  refine ⟨?_, Nat.mul_div_le _ _⟩
-  exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm k]; exact Nat.mul_le_mul_left _ (by omega))
-
-theorem reach_high {c h k s β : Nat} (over : h + k < β) :
-    c ≤ reach c h k s β ∧ s * (reach c h k s β - c) ≤ c * (β - h - k) := by
-  unfold reach
-  rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-  refine ⟨Nat.le_add_right _ _, ?_⟩
-  rw [Nat.add_sub_cancel_left]
-  exact Nat.mul_div_le _ _
-
-/-- Each piece of the line stays under the ceiling. -/
-theorem pieces (c h k s β x : Nat) (over : h < β) :
-    k * min (min x (reach c h k s β)) c ≤ c * (β - h) ∧
-      (min x (reach c h k s β) - min (min x (reach c h k s β)) c ≠ 0 →
-        h + k < β ∧ min (min x (reach c h k s β)) c = c ∧
-          s * (min x (reach c h k s β) - min (min x (reach c h k s β)) c) ≤ c * (β - h - k)) := by
-  generalize line : min x (reach c h k s β) = l
-  have le : l ≤ reach c h k s β := by omega
-  by_cases under : β ≤ h + k
-  · have ⟨short, fits⟩ := reach_low (c := c) (s := s) over under
-    refine ⟨Nat.le_trans (Nat.mul_le_mul_left _ (by omega)) fits, fun some => absurd some (by omega)⟩
-  · have over' : h + k < β := by omega
-    have ⟨long, fits⟩ := reach_high (s := s) (c := c) over'
-    refine ⟨?_, fun some => ?_⟩
-    · exact Nat.le_trans (Nat.mul_le_mul_left _ (Nat.min_le_right _ _))
-        (by rw [Nat.mul_comm]; exact Nat.mul_le_mul_left _ (by omega))
-    · have full : min l c = c := by omega
-      exact ⟨over', full, Nat.le_trans (Nat.mul_le_mul_left _ (by omega)) fits⟩
-
-/-! ### The distance of one fill -/
-
-theorem unit_pos (c : Nat) : 0 < unit c := by
-  unfold unit
-  split <;> omega
-
-/-- What one piece adds, from `p` to `p + d` contracts, if its marginal value is `base + slope * position`. -/
-theorem piece (base slope p d : Nat) :
-    base * (p + d) + slope * ((p + d) * (p + d)) = base * p + slope * (p * p) + d * (base + slope * (2 * p + d)) := by
-  grind
-
-theorem piece_bounds (base slope p d lo hi : Nat) (low : lo ≤ base) (high : d ≠ 0 → base + slope * (2 * p + d) ≤ hi) :
-    lo * d ≤ d * (base + slope * (2 * p + d)) ∧ d * (base + slope * (2 * p + d)) ≤ hi * d := by
-  refine ⟨?_, ?_⟩
-  · rw [Nat.mul_comm lo]
-    exact Nat.mul_le_mul_left _ (Nat.le_trans low (Nat.le_add_right _ _))
-  · by_cases zero : d = 0
-    · simp [zero]
-    · rw [Nat.mul_comm hi]
-      exact Nat.mul_le_mul_left _ (high zero)
-
-/-- Between two positions the line stays between the half-spread and the ceiling. -/
-theorem area_step (c h k s β x n : Nat) :
-    area c h k s β x + 2 * unit c * min h β * n ≤ area c h k s β (x + n) ∧
-      area c h k s β (x + n) ≤ area c h k s β x + 2 * unit c * β * n := by
-  by_cases under : β ≤ h
-  · have zero : reach c h k s β = 0 := by unfold reach; rw [ite_eq_left under]
-    have less : min h β = β := Nat.min_eq_right under
-    simp [area, zero, less, Nat.mul_add]
-  have over : h < β := by omega
-  have less : min h β = h := Nat.min_eq_left (by omega)
-  obtain ⟨short1, long1⟩ := pieces c h k s β x over
-  obtain ⟨short2, long2⟩ := pieces c h k s β (x + n) over
-  -- the three pieces of both positions
-  generalize l1 : min x (reach c h k s β) = a at short1 long1
-  generalize l2 : min (x + n) (reach c h k s β) = b at short2 long2
-  have order : a ≤ b ∧ b - a ≤ n ∧ a ≤ x ∧ b ≤ x + n ∧ x - a ≤ x + n - b := by
-    simp only [Nat.min_def] at l1 l2
-    split at l1 <;> split at l2 <;> omega
-  have zeroCap : c = 0 → b = 0 := by
-    intro none
-    have : reach c h k s β = 0 := by
-      subst none
-      unfold reach
-      simp
-    simp only [this, Nat.min_def] at l2
-    split at l2 <;> omega
-  generalize p1 : min a c = lo1 at short1 long1
-  generalize p2 : min b c = lo2 at short2 long2
-  have split : lo1 ≤ lo2 ∧ lo1 ≤ a ∧ lo2 ≤ b ∧ a - lo1 ≤ b - lo2 := by
-    simp only [Nat.min_def] at p1 p2
-    split at p1 <;> split at p2 <;> omega
-  obtain ⟨dLow, hLow⟩ : ∃ d, lo2 = lo1 + d := ⟨lo2 - lo1, by omega⟩
-  obtain ⟨dHigh, hHigh⟩ : ∃ d, b - lo2 = (a - lo1) + d := ⟨(b - lo2) - (a - lo1), by omega⟩
-  obtain ⟨dRest, hRest⟩ : ∃ d, x + n - b = (x - a) + d := ⟨(x + n - b) - (x - a), by omega⟩
-  have total : n = dLow + dHigh + dRest := by omega
-  have eval1 : area c h k s β x = 2 * unit c * h * lo1 + k * (lo1 * lo1) + 2 * unit c * (h + k) * (a - lo1)
-      + s * ((a - lo1) * (a - lo1)) + 2 * unit c * β * (x - a) := by
-    simp only [area, l1, p1]
-  have eval2 : area c h k s β (x + n) = 2 * unit c * h * lo2 + k * (lo2 * lo2) + 2 * unit c * (h + k) * (b - lo2)
-      + s * ((b - lo2) * (b - lo2)) + 2 * unit c * β * (x + n - b) := by
-    simp only [area, l2, p2]
-  have low := piece_bounds (2 * unit c * h) k lo1 dLow (2 * unit c * h) (2 * unit c * β) (Nat.le_refl _) (by
-    intro some
-    have pos : c ≠ 0 := fun none => by have := zeroCap none; omega
-    have : unit c = c := by unfold unit; rw [ite_eq_right pos]
-    have e : k * (2 * lo1 + dLow) = k * lo1 + k * lo2 := by rw [← Nat.mul_add, hLow]; congr 1; omega
-    have : 2 * c * h + (c * (β - h) + c * (β - h)) = 2 * c * β := by
-      obtain ⟨m, rfl⟩ : ∃ m, β = h + m := ⟨β - h, by omega⟩
-      rw [Nat.add_sub_cancel_left]
-      grind
-    rw [‹unit c = c›]
-    omega)
-  have high := piece_bounds (2 * unit c * (h + k)) s (a - lo1) dHigh (2 * unit c * h) (2 * unit c * β)
-    (Nat.mul_le_mul_left _ (Nat.le_add_right _ _)) (by
-    intro some
-    obtain ⟨over', _, fits2⟩ := long2 (by omega)
-    have pos : c ≠ 0 := fun none => by have := zeroCap none; omega
-    have uc : unit c = c := by unfold unit; rw [ite_eq_right pos]
-    have fits1 : s * (a - lo1) ≤ c * (β - h - k) := by
-      by_cases z : a - lo1 = 0
-      · simp [z]
-      · exact (long1 z).2.2
-    have e : s * (2 * (a - lo1) + dHigh) = s * (a - lo1) + s * (b - lo2) := by
-      rw [← Nat.mul_add, hHigh]; congr 1; omega
-    have : 2 * c * (h + k) + (c * (β - h - k) + c * (β - h - k)) = 2 * c * β := by
-      obtain ⟨m, rfl⟩ : ∃ m, β = h + k + m := ⟨β - h - k, by omega⟩
-      rw [show h + k + m - h - k = m by omega]
-      grind
-    rw [uc]
-    omega)
-  have rest : 2 * unit c * h * dRest ≤ 2 * unit c * β * dRest :=
-    Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ (by omega))
-  have e2 : area c h k s β (x + n) = area c h k s β x
-      + dLow * (2 * unit c * h + k * (2 * lo1 + dLow))
-      + dHigh * (2 * unit c * (h + k) + s * (2 * (a - lo1) + dHigh)) + 2 * unit c * β * dRest := by
-    rw [eval1, eval2, hRest, hHigh, hLow, Nat.mul_add (2 * unit c * β)]
-    have q1 := piece (2 * unit c * h) k lo1 dLow
-    have q2 := piece (2 * unit c * (h + k)) s (a - lo1) dHigh
-    omega
-  have sum : ∀ m, m * n = m * dLow + m * dHigh + m * dRest := fun m => by rw [total, Nat.mul_add, Nat.mul_add]
-  rw [less, e2, sum (2 * unit c * h), sum (2 * unit c * β)]
+theorem gap_step (c c0 h k s β x n : Nat) :
+    gap c c0 h k s β x ≤ gap c c0 h k s β (x + n) ∧
+      gap c c0 h k s β (x + n) ≤ gap c c0 h k s β x + β * full c c0 k s * n := by
+  have o1 : min x c ≤ min (x + n) c := by omega
+  have o2 : x - c ≤ x + n - c := by omega
+  have len : min (x + n) c - min x c + (x + n - c - (x - c)) = n := by omega
+  have low := under_step (β - h) k c _ _ o1
+  have high := under_step (β - h - k) s (max c c0) _ _ o2
+  unfold gap full
+  refine ⟨Nat.add_le_add (Nat.mul_le_mul_right _ low.1) (Nat.mul_le_mul_right _ high.1), ?_⟩
+  have a := Nat.mul_le_mul_right (unit s (max c c0)) low.2
+  have b := Nat.mul_le_mul_right (unit k c) high.2
+  have g1 : (β - h) * (min (x + n) c - min x c) ≤ β * (min (x + n) c - min x c) :=
+    Nat.mul_le_mul_right _ (Nat.sub_le _ _)
+  have g2 : (β - h - k) * (x + n - c - (x - c)) ≤ β * (x + n - c - (x - c)) :=
+    Nat.mul_le_mul_right _ (by omega)
+  have c1 := Nat.mul_le_mul_right (unit k c * unit s (max c c0)) g1
+  have c2 := Nat.mul_le_mul_right (unit k c * unit s (max c c0)) g2
+  have sum : β * (unit k c * unit s (max c c0)) * n
+      = β * (min (x + n) c - min x c) * (unit k c * unit s (max c c0))
+        + β * (x + n - c - (x - c)) * (unit k c * unit s (max c c0)) := by
+    rw [← Nat.add_mul, ← Nat.mul_add, len]; grind
+  have e1 : (β - h) * (min (x + n) c - min x c) * unit k c * unit s (max c c0)
+      = (β - h) * (min (x + n) c - min x c) * (unit k c * unit s (max c c0)) := Nat.mul_assoc _ _ _
+  have e2 : (β - h - k) * (x + n - c - (x - c)) * unit s (max c c0) * unit k c
+      = (β - h - k) * (x + n - c - (x - c)) * (unit k c * unit s (max c c0)) := by grind
+  rw [Nat.add_mul] at a b
   omega
 
-theorem area_mono (c h k s β x n : Nat) : area c h k s β x ≤ area c h k s β (x + n) :=
-  Nat.le_trans (Nat.le_add_right _ _) (area_step c h k s β x n).1
+theorem gap_le (c c0 h k s β x : Nat) : gap c c0 h k s β x ≤ β * full c c0 k s * x := by
+  have := (gap_step c c0 h k s β 0 x).2
+  have zero : gap c c0 h k s β 0 = 0 := by simp [gap, under_zero]
+  rwa [zero, Nat.zero_add, Nat.zero_add] at this
 
-/-- A fill is never dearer than the ceiling and never cheaper than a fill that reduces the pool. -/
-theorem delta_bounds (mark c h k s β a q : Nat) (q0 : 0 < q) :
-    ceil (mark * min h β) 10000 ≤ delta mark c h k s β a q ∧ delta mark c h k s β a q ≤ ceil (mark * β) 10000 := by
-  have den : 0 < q * (2 * unit c * 10000) :=
-    Nat.mul_pos q0 (Nat.mul_pos (Nat.mul_pos (by decide) (unit_pos c)) (by decide))
-  have ⟨lower, upper⟩ := area_step c h k s β a q
-  have key : ∀ m n : Nat, mark * (2 * unit c * m * q) ≤ n * (q * (2 * unit c * 10000)) ↔ mark * m ≤ n * 10000 := by
-    intro m n
-    have e1 : mark * (2 * unit c * m * q) = (mark * m) * (2 * unit c * q) := by grind
-    have e2 : n * (q * (2 * unit c * 10000)) = (n * 10000) * (2 * unit c * q) := by grind
-    rw [e1, e2]
-    exact Nat.mul_le_mul_right_iff (Nat.mul_pos (Nat.mul_pos (by decide) (unit_pos c)) q0)
-  refine ⟨?_, ?_⟩
-  · rw [ceil_le_iff (by decide)]
-    refine (key _ _).mp ?_
-    exact Nat.le_trans (Nat.mul_le_mul_left _ (by omega)) (le_ceil_mul den)
-  · unfold delta
-    rw [ceil_le_iff den]
-    exact Nat.le_trans (Nat.mul_le_mul_left _ (by omega)) ((key _ _).mpr (le_ceil_mul (by decide)))
+/-- What a fill adds to the area is at most the ceiling on each of its contracts. -/
+theorem area_step (c c0 h k s β x n : Nat) :
+    area c c0 h k s β x ≤ area c c0 h k s β (x + n) ∧
+      area c c0 h k s β (x + n) ≤ area c c0 h k s β x + β * full c c0 k s * n := by
+  have := gap_step c c0 h k s β x n
+  have := gap_le c c0 h k s β x
+  have := gap_le c c0 h k s β (x + n)
+  have : β * full c c0 k s * (x + n) = β * full c c0 k s * x + β * full c c0 k s * n := Nat.mul_add _ _ _
+  unfold area
+  omega
+
+theorem area_mono (c c0 h k s β x n : Nat) : area c c0 h k s β x ≤ area c c0 h k s β (x + n) :=
+  (area_step c c0 h k s β x n).1
+
+/-- A fill is never dearer than the ceiling. -/
+theorem delta_le (mark c c0 h k s β a q : Nat) (q0 : 0 < q) : delta mark c c0 h k s β a q ≤ ceil (mark * β) 10000 := by
+  have F := full_pos c c0 k s
+  have den : 0 < q * (full c c0 k s * 10000) := Nat.mul_pos q0 (Nat.mul_pos F (by decide))
+  have step := (area_step c c0 h k s β a q).2
+  unfold delta
+  rw [ceil_le_iff den]
+  refine Nat.le_trans (Nat.mul_le_mul_left mark (show _ ≤ β * full c c0 k s * q by omega)) ?_
+  have := Nat.mul_le_mul_right (full c c0 k s * q) (le_ceil_mul (a := mark * β) (show 0 < 10000 by decide))
+  have e1 : mark * (β * full c c0 k s * q) = mark * β * (full c c0 k s * q) := by grind
+  have e2 : ceil (mark * β) 10000 * (q * (full c c0 k s * 10000))
+      = ceil (mark * β) 10000 * 10000 * (full c c0 k s * q) := by grind
+  omega
 
 /-- **Cutting a fill saves less than a tick per contract**, at the same mark and capacity. -/
-theorem delta_split (mark c h k s β a q r : Nat) (q0 : 0 < q) (r0 : 0 < r) :
-    delta mark c h k s β a (q + r) * (q + r) <
-      delta mark c h k s β a q * q + delta mark c h k s β (a + q) r * r + (q + r) := by
-  have D0 : 0 < 2 * unit c * 10000 := Nat.mul_pos (Nat.mul_pos (by decide) (unit_pos c)) (by decide)
-  have first := le_ceil_mul (a := mark * (area c h k s β (a + q) - area c h k s β a)) (Nat.mul_pos q0 D0)
-  have second := le_ceil_mul (a := mark * (area c h k s β (a + q + r) - area c h k s β (a + q))) (Nat.mul_pos r0 D0)
-  have whole := ceil_mul_lt (a := mark * (area c h k s β (a + (q + r)) - area c h k s β a))
+theorem delta_split (mark c c0 h k s β a q r : Nat) (q0 : 0 < q) (r0 : 0 < r) :
+    delta mark c c0 h k s β a (q + r) * (q + r) <
+      delta mark c c0 h k s β a q * q + delta mark c c0 h k s β (a + q) r * r + (q + r) := by
+  have D0 : 0 < full c c0 k s * 10000 := Nat.mul_pos (full_pos _ _ _ _) (by decide)
+  have first := le_ceil_mul (a := mark * (area c c0 h k s β (a + q) - area c c0 h k s β a)) (Nat.mul_pos q0 D0)
+  have second := le_ceil_mul (a := mark * (area c c0 h k s β (a + q + r) - area c c0 h k s β (a + q))) (Nat.mul_pos r0 D0)
+  have whole := ceil_mul_lt (a := mark * (area c c0 h k s β (a + (q + r)) - area c c0 h k s β a))
     (Nat.mul_pos (Nat.add_pos_left q0 r) D0)
-  have m1 := area_mono c h k s β a q
-  have m2 := area_mono c h k s β (a + q) r
-  have sum : mark * (area c h k s β (a + (q + r)) - area c h k s β a) =
-      mark * (area c h k s β (a + q) - area c h k s β a)
-        + mark * (area c h k s β (a + q + r) - area c h k s β (a + q)) := by
+  have m1 := area_mono c c0 h k s β a q
+  have m2 := area_mono c c0 h k s β (a + q) r
+  have sum : mark * (area c c0 h k s β (a + (q + r)) - area c c0 h k s β a) =
+      mark * (area c c0 h k s β (a + q) - area c c0 h k s β a)
+        + mark * (area c c0 h k s β (a + q + r) - area c c0 h k s β (a + q)) := by
     rw [← Nat.mul_add, ← Nat.add_assoc]
     congr 1
     omega
   unfold delta
-  generalize ceil (mark * (area c h k s β (a + q) - area c h k s β a)) (q * (2 * unit c * 10000)) = x at first ⊢
-  generalize ceil (mark * (area c h k s β (a + q + r) - area c h k s β (a + q))) (r * (2 * unit c * 10000)) = y
+  generalize ceil (mark * (area c c0 h k s β (a + q) - area c c0 h k s β a)) (q * (full c c0 k s * 10000)) = x at first ⊢
+  generalize ceil (mark * (area c c0 h k s β (a + q + r) - area c c0 h k s β (a + q))) (r * (full c c0 k s * 10000)) = y
     at second ⊢
-  generalize ceil (mark * (area c h k s β (a + (q + r)) - area c h k s β a)) ((q + r) * (2 * unit c * 10000)) = z
+  generalize ceil (mark * (area c c0 h k s β (a + (q + r)) - area c c0 h k s β a)) ((q + r) * (full c c0 k s * 10000)) = z
     at whole ⊢
-  generalize 2 * unit c * 10000 = D at first second whole
+  generalize full c c0 k s * 10000 = D at first second whole
   refine Nat.lt_of_mul_lt_mul_right (a := D) ?_
   have e : (x * q + y * r + (q + r)) * D = x * (q * D) + y * (r * D) + (q + r) * D := by grind
   have e' : z * (q + r) * D = z * ((q + r) * D) := Nat.mul_assoc _ _ _
   omega
 
-/-! ### The two sums that the program takes -/
+/-! ### The sum that the program takes -/
 
 theorem ceil_cancel {a b m : Nat} (b0 : 0 < b) (m0 : 0 < m) : ceil (a * m) (b * m) = ceil a b := by
   have key : ∀ n, ceil (a * m) (b * m) ≤ n ↔ ceil a b ≤ n := by
@@ -252,98 +266,66 @@ theorem ceil_cancel {a b m : Nat} (b0 : 0 < b) (m0 : 0 < m) : ceil (a * m) (b * 
     exact Nat.mul_le_mul_right_iff m0
   exact Nat.le_antisymm ((key _).mpr (Nat.le_refl _)) ((key _).mp (Nat.le_refl _))
 
-/-- Past the end of the line every contract costs the ceiling. -/
-theorem delta_past (mark c h k s β a q : Nat) (q0 : 0 < q) (past : reach c h k s β ≤ a) :
-    delta mark c h k s β a q = ceil (mark * β) 10000 := by
-  have line : min a (reach c h k s β) = reach c h k s β := by omega
-  have line' : min (a + q) (reach c h k s β) = reach c h k s β := by omega
-  have diff : area c h k s β (a + q) = area c h k s β a + 2 * unit c * β * q := by
-    simp only [area, line, line']
-    have : a + q - reach c h k s β = (a - reach c h k s β) + q := by omega
-    rw [this, Nat.mul_add (2 * unit c * β) (a - reach c h k s β) q]
+/-- Dividing what is taken off first gives the same ticks. -/
+theorem ceil_shift {M D X B : Nat} (D0 : 0 < D) (B0 : 0 < B) :
+    ceil (M * D - X) (D * B) = ceil (M - X / D) B := by
+  have key : ∀ n, ceil (M * D - X) (D * B) ≤ n ↔ ceil (M - X / D) B ≤ n := by
+    intro n
+    rw [ceil_le_iff (Nat.mul_pos D0 B0), ceil_le_iff B0]
+    have q := Nat.le_div_iff_mul_le (x := M - n * B) (y := X) D0
+    have : (M - n * B) * D = M * D - n * (D * B) := by
+      rw [Nat.sub_mul]; congr 1; grind
+    generalize (M - n * B) * D = z at q this
+    generalize n * (D * B) = v at this ⊢
+    generalize n * B = u at q this ⊢
+    generalize M * D = w at this ⊢
+    generalize X / D = y at q ⊢
     omega
-  have U := unit_pos c
-  unfold delta
-  rw [diff, Nat.add_sub_cancel_left]
-  have e1 : mark * (2 * unit c * β * q) = (mark * β) * (2 * unit c * q) := by grind
-  have e2 : q * (2 * unit c * 10000) = 10000 * (2 * unit c * q) := by grind
-  rw [e1, e2]
-  exact ceil_cancel (by decide) (Nat.mul_pos (Nat.mul_pos (by decide) U) q0)
+  exact Nat.le_antisymm ((key _).mpr (Nat.le_refl _)) ((key _).mp (Nat.le_refl _))
 
-/-- Below the end of the line, what a fill stays under the ceiling is the sum of its two pieces. -/
-theorem area_gaps (c h k s β a q x p1 p2 : Nat) (before : a < reach c h k s β)
-    (hx : x = min (a + q) (reach c h k s β)) (h1 : p1 = min a c) (h2 : p2 = min x c) :
-    area c h k s β (a + q)
-        + ((p2 - p1) * (2 * c * (β - h) - k * (p1 + p2))
-          + (x - a - (p2 - p1)) * (2 * c * (β - h - k) - s * (a - p1 + (x - p2))))
-      = area c h k s β a + 2 * c * β * q := by
-  have over : h < β := by
-    refine Nat.lt_of_not_le fun under => ?_
-    have : reach c h k s β = 0 := by unfold reach; rw [ite_eq_left under]
-    omega
-  have c0 : c ≠ 0 := fun none => by
-    have : reach c h k s β = 0 := by subst none; unfold reach; simp
-    omega
-  have uc : unit c = c := by unfold unit; rw [ite_eq_right c0]
-  have la : min a (reach c h k s β) = a := by omega
-  obtain ⟨short1, long1⟩ := pieces c h k s β a over
-  obtain ⟨short2, long2⟩ := pieces c h k s β (a + q) over
-  rw [la, ← h1] at short1 long1
-  rw [← hx, ← h2] at short2 long2
-  have order : a ≤ x ∧ x ≤ a + q ∧ p1 ≤ p2 ∧ p1 ≤ a ∧ p2 ≤ x ∧ a - p1 ≤ x - p2 := by
-    subst h1 h2
-    simp only [Nat.min_def] at hx ⊢
-    split <;> split <;> split at hx <;> omega
-  obtain ⟨d1, e1⟩ : ∃ d, p2 = p1 + d := ⟨p2 - p1, by omega⟩
-  obtain ⟨d2, e2⟩ : ∃ d, x - p2 = (a - p1) + d := ⟨(x - p2) - (a - p1), by omega⟩
-  have n1 : p2 - p1 = d1 := by omega
-  have n2 : x - a - d1 = d2 := by omega
-  have q3 : a + q - x = q - (d1 + d2) := by omega
-  have qsum : q = d1 + d2 + (a + q - x) := by omega
-  have at_a : area c h k s β a = 2 * c * h * p1 + k * (p1 * p1) + 2 * c * (h + k) * (a - p1)
-      + s * ((a - p1) * (a - p1)) := by
-    simp only [area, la, ← h1, uc, Nat.sub_self, Nat.mul_zero, Nat.add_zero]
-  have at_b : area c h k s β (a + q) = 2 * c * h * p2 + k * (p2 * p2) + 2 * c * (h + k) * (x - p2)
-      + s * ((x - p2) * (x - p2)) + 2 * c * β * (a + q - x) := by
-    simp only [area, ← hx, ← h2, uc]
-  -- each piece and its gap make the ceiling
-  have g1 : d1 * (2 * c * h + k * (2 * p1 + d1)) + d1 * (2 * c * (β - h) - k * (p1 + p2)) = 2 * c * β * d1 := by
-    have e : k * (2 * p1 + d1) = k * (p1 + p2) := by congr 1; omega
-    have fits : k * (p1 + p2) ≤ 2 * c * (β - h) := by
-      rw [Nat.mul_add, Nat.two_mul c, Nat.add_mul]
-      exact Nat.add_le_add short1 short2
-    have all : 2 * c * h + 2 * c * (β - h) = 2 * c * β := by
-      rw [← Nat.mul_add]; congr 1; omega
-    rw [e, ← Nat.mul_add, ← all, Nat.mul_comm _ d1]
+/-- The distance from the two pieces of a fill: `n1 / d1` below the capacity and `n2 / d2` above it stay under the
+ceiling, in basis points times contracts, and `mark` times their sum per contract is rounded down once. -/
+theorem delta_pieces (mark c c0 h k s β a q n1 d1 n2 d2 : Nat) (q0 : 0 < q) (D1 : 0 < d1) (D2 : 0 < d2)
+    (low : under (β - h) k c (min (a + q) c) * d1 = under (β - h) k c (min a c) * d1 + n1 * unit k c)
+    (high : under (β - h - k) s (max c c0) (a + q - c) * d2
+      = under (β - h - k) s (max c c0) (a - c) * d2 + n2 * unit s (max c c0)) :
+    delta mark c c0 h k s β a q = ceil (mark * β - mark * (n1 * d2 + n2 * d1) / (q * (d1 * d2))) 10000 := by
+  have F := full_pos c c0 k s
+  have D : 0 < d1 * d2 := Nat.mul_pos D1 D2
+  have gaps : gap c c0 h k s β (a + q) * (d1 * d2)
+      = gap c c0 h k s β a * (d1 * d2) + full c c0 k s * (n1 * d2 + n2 * d1) := by
+    have l := congrArg (· * (unit s (max c c0) * d2)) low
+    have r := congrArg (· * (unit k c * d1)) high
+    unfold gap full
+    grind
+  have areas : (area c c0 h k s β (a + q) - area c c0 h k s β a) * (d1 * d2)
+      = full c c0 k s * (β * (q * (d1 * d2)) - (n1 * d2 + n2 * d1)) := by
+    have g1 := gap_le c c0 h k s β a
+    have g2 := gap_le c c0 h k s β (a + q)
+    have mono := (gap_step c c0 h k s β a q).1
+    have step := (gap_step c c0 h k s β a q).2
+    have diff : area c c0 h k s β (a + q) - area c c0 h k s β a
+        = β * full c c0 k s * q - (gap c c0 h k s β (a + q) - gap c c0 h k s β a) := by
+      have : β * full c c0 k s * (a + q) = β * full c c0 k s * a + β * full c c0 k s * q := Nat.mul_add _ _ _
+      unfold area
+      omega
+    have inner : (gap c c0 h k s β (a + q) - gap c c0 h k s β a) * (d1 * d2)
+        = full c c0 k s * (n1 * d2 + n2 * d1) := by
+      rw [Nat.sub_mul]; omega
+    rw [diff, Nat.sub_mul, inner, Nat.mul_sub]
     congr 1
-    omega
-  have g2 : d2 * (2 * c * (h + k) + s * (2 * (a - p1) + d2))
-      + d2 * (2 * c * (β - h - k) - s * (a - p1 + (x - p2))) = 2 * c * β * d2 := by
-    by_cases zero : d2 = 0
-    · simp [zero]
-    have some : x - p2 ≠ 0 := by omega
-    obtain ⟨over', _, fits2⟩ := long2 some
-    have fits1 : s * (a - p1) ≤ c * (β - h - k) := by
-      by_cases z : a - p1 = 0
-      · simp [z]
-      · exact (long1 z).2.2
-    have e : s * (2 * (a - p1) + d2) = s * (a - p1 + (x - p2)) := by congr 1; omega
-    have fits : s * (a - p1 + (x - p2)) ≤ 2 * c * (β - h - k) := by
-      rw [Nat.mul_add, Nat.two_mul c, Nat.add_mul]
-      exact Nat.add_le_add fits1 fits2
-    have all : 2 * c * (h + k) + 2 * c * (β - h - k) = 2 * c * β := by
-      rw [← Nat.mul_add]; congr 1; omega
-    rw [e, ← Nat.mul_add, ← all, Nat.mul_comm _ d2]
-    congr 1
-    omega
-  have v1 := piece (2 * c * h) k p1 d1
-  have v2 := piece (2 * c * (h + k)) s (a - p1) d2
-  have split : 2 * c * β * q = 2 * c * β * d1 + 2 * c * β * d2 + 2 * c * β * (a + q - x) := by
-    rw [← Nat.mul_add, ← Nat.mul_add, ← qsum]
-  rw [n1, n2, at_a, at_b, show p2 = p1 + d1 from e1, show x - (p1 + d1) = a - p1 + d2 by omega]
-  have r1 : k * (p1 + (p1 + d1)) = k * (p1 + p2) := by rw [e1]
-  have r2 : s * (a - p1 + (a - p1 + d2)) = s * (a - p1 + (x - p2)) := by rw [e2]
-  rw [r1, r2]
-  omega
+    grind
+  have Dq : 0 < q * (d1 * d2) := Nat.mul_pos q0 D
+  rw [← ceil_shift Dq (by decide)]
+  unfold delta
+  rw [← ceil_cancel (a := mark * (area c c0 h k s β (a + q) - area c c0 h k s β a))
+    (Nat.mul_pos q0 (Nat.mul_pos F (by decide))) D]
+  have top : mark * (area c c0 h k s β (a + q) - area c c0 h k s β a) * (d1 * d2)
+      = (mark * β * (q * (d1 * d2)) - mark * (n1 * d2 + n2 * d1)) * full c c0 k s := by
+    have e : mark * β * (q * (d1 * d2)) = mark * (β * (q * (d1 * d2))) := Nat.mul_assoc _ _ _
+    rw [Nat.mul_assoc, areas, e, ← Nat.mul_sub]
+    grind
+  have bottom : q * (full c c0 k s * 10000) * (d1 * d2) = q * (d1 * d2) * 10000 * full c c0 k s := by grind
+  rw [top, bottom, ceil_cancel (Nat.mul_pos Dq (by decide)) F]
 
 end PerpUpG0004.Matcher.Spec

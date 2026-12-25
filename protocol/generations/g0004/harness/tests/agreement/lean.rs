@@ -36,6 +36,30 @@ pub fn data(name: &str) -> Vec<u8> {
     unhex(call(name)["data"].as_str().unwrap())
 }
 
+/// The accounts of a call as Lean lists them: name, signs, is written.
+pub fn accounts(name: &str) -> Vec<(&'static str, bool, bool)> {
+    call(name)["accounts"].as_array().unwrap().iter()
+        .map(|a| (a[0].as_str().unwrap(), a[1].as_bool().unwrap(), a[2].as_bool().unwrap()))
+        .collect()
+}
+
+/// `client/fixtures/decoded.json`: the recorded records as upstream's own decoders read them.
+pub fn decoded(name: &str) -> Option<BTreeMap<String, String>> {
+    static DECODED: OnceLock<Value> = OnceLock::new();
+    let all = DECODED.get_or_init(|| {
+        serde_json::from_str(&std::fs::read_to_string(format!("{FIXTURES}/decoded.json")).unwrap()).unwrap()
+    });
+    Some(all.get(name)?.as_object().unwrap().iter().map(|(field, value)| {
+        let text = value.as_str().unwrap();
+        let shown = if text.len() == 64 {
+            Address::new_from_array(unhex(text).try_into().unwrap()).to_string()
+        } else {
+            text.to_string()
+        };
+        (field.clone(), shown)
+    }).collect())
+}
+
 pub fn argument(call_name: &str, field: &str) -> u64 {
     call(call_name)["args"][field].as_str().unwrap().parse().unwrap()
 }

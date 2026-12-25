@@ -1274,6 +1274,7 @@ dependencies = [
  "solana-keypair",
  "solana-message",
  "solana-program-runtime",
+ "solana-rent",
  "solana-signer",
  "solana-transaction",
  "solana-transaction-error",

@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+import LeanSVM.Verify.DslArithU128Core
 import LeanSVM.Verify.StepHandler
 import Percolator.Layout
 
@@ -16,7 +17,7 @@ set_option autoImplicit false
 
 namespace PerpUpG0004.Matcher.Policy
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArithU128 Percolator
 
 /-! ### Constants of the program -/
 
@@ -25,26 +26,29 @@ abbrev INVENTORY_DEN : UInt64 := 15
 
 /-! ### Working values of the settings
 
-The program takes these as arguments of `Init` and does not read the four numbers below. They will be calibrated. -/
+The program takes these as arguments of `Init` and does not read the four numbers below. They will be calibrated.
+The fifth setting, the capacity at the time of `Init`, is computed by whoever sets the pool up. -/
 
 /-- Half-spread, in basis points of the mark. -/
 abbrev HALF_SPREAD_BPS : UInt64 := 20
 /-- How much the distance from the mark grows from a flat pool to a pool at its capacity. -/
 abbrev SKEW_BPS : UInt64 := 3
-/-- The same growth per further capacity above the capacity. -/
-abbrev ABOVE_CAPACITY_SLOPE_BPS : UInt64 := 200
+/-- How much it grows per capacity at `Init` above the capacity (per the capacity, where that is larger). -/
+abbrev ABOVE_CAPACITY_SLOPE_BPS : UInt64 := 800
 /-- The largest position the pool is ever quoted into, in capacities at the time of `Init`. -/
 abbrev MAX_OI_CAPACITIES : UInt64 := 2
 
-/-- What `Init` accepts. The slope above the capacity is at least the one below it, and not 0. -/
-def settingsFit (halfSpread skew slope maxOi : UInt64) : Bool :=
-  halfSpread <= BPS_DEN && skew <= slope && 1 <= slope && slope <= BPS_DEN && maxOi <= MAX_OI
+/-- What `Init` accepts. The slope above the capacity is at least the one below it, and not 0; neither is the capacity
+at `Init`. -/
+def settingsFit (halfSpread skew slope maxOi baseCapacity : UInt64) : Bool :=
+  halfSpread <= BPS_DEN && skew <= slope && 1 <= slope && slope <= BPS_DEN && maxOi <= MAX_OI && 1 <= baseCapacity &&
+    baseCapacity <= MAX_OI
 
 /-! ### The rule -/
 
 /-- The pool: its booked money and the settings written by `Init`. -/
 structure Pool where
-  (money depth halfSpread skew slope maxOi : UInt64)
+  (money depth halfSpread skew slope maxOi baseCapacity : UInt64)
 
 /-- One row of Core's request. -/
 structure Ask where
@@ -71,44 +75,55 @@ most `MAX_OI`. -/
   let low ← Scalar.mulDiv mark bps BPS_DEN
   return low + Math.select64 (low * BPS_DEN == mark * bps) 0 1
 
-/-- The position at which the price line reaches `ceiling`. With capacity 0 it is 0. -/
-@[inline] def reach (cap halfSpread skew slope ceiling : UInt64) : Scalar UInt64 :=
-  Scalar.ite (ceiling <= halfSpread) (Scalar.pure 0)
-    (Scalar.ite (ceiling <= halfSpread + skew) (Scalar.mulDiv cap (ceiling - halfSpread) skew)
-      (do
-        let above ← Scalar.mulDiv cap (ceiling - halfSpread - skew) slope
-        return cap + above))
+/-- A part of the area between the ceiling and the price line: `whole + part / den`. -/
+structure Area where
+  (whole part den : UInt64)
+
+/-- The area under the ceiling of one straight piece of the line, from `y0` to `y1` contracts. At 0 the line is `gap`
+below the ceiling, and it rises by `slope` per `width` contracts. Where it meets the ceiling inside the piece, the area
+ends there, at a fraction of a contract. `a * b / den` covers all three cases, without a branch. -/
+@[inline] def area (gap slope width y0 y1 : UInt64) : Scalar Area := do
+  let full := width * gap
+  let none_ : Bool := full <= slope * y0
+  let meets : Bool := full <= slope * y1
+  let left := full - slope * y0
+  let height := 2 * full - slope * (y0 + y1)
+  let a := Math.select64 none_ 0 (Math.select64 meets left (y1 - y0))
+  let b := Math.select64 none_ 0 (Math.select64 meets left height)
+  let den := Math.select64 none_ 1 (Math.select64 meets (2 * width * slope) (2 * width))
+  let whole ← Scalar.mulDiv a b den
+  return ⟨whole, a * b - whole * den, den⟩
+
+/-- 1 if `a * b >= c * d`, else 0. The products are taken in 128 bits. -/
+@[inline] def atLeast (a b c d : UInt64) : UInt64 :=
+  let high := mulHi64 a b
+  let other := mulHi64 c d
+  Math.select64 (other < high) 1 (Math.select64 (high == other) (Math.select64 (c * d <= a * b) 1 0) 0)
 
 /-- The distance, in price ticks, of a fill that takes the pool from `held` to `held + size` contracts.
 
-The distance at position `x` is `halfSpread + skew * x / cap` up to the capacity, grows by `slope` per further
-capacity above it, and is `ceiling` from the position `reach` on. The fill pays the average over its contracts, so
-what two fills pay together does not depend on where one is cut. All in `2 * cap` basis points until the last step;
-`part / size` is the fraction that would be lost by dividing early. -/
-@[inline] def curve (mark cap halfSpread skew slope ceiling held size : UInt64) : Scalar UInt64 := do
-  let last ← reach cap halfSpread skew slope ceiling
-  Scalar.ite (last <= held) (ticksUp mark ceiling)
-    (do
-      let stop := Math.select64 (held + size <= last) (held + size) last
-      let lowFrom := Math.select64 (held <= cap) held cap
-      let lowTo := Math.select64 (stop <= cap) stop cap
-      let below := lowTo - lowFrom
-      let above := (stop - held) - below
-      -- how far each piece of the line stays under the ceiling, on average
-      let gapBelow := 2 * cap * (ceiling - halfSpread) - skew * (lowFrom + lowTo)
-      let gapAbove := 2 * cap * (ceiling - halfSpread - skew) - slope * ((held - lowFrom) + (stop - lowTo))
-      let wholeBelow ← Scalar.mulDiv below gapBelow size
-      let wholeAbove ← Scalar.mulDiv above gapAbove size
-      let rest := (below * gapBelow - wholeBelow * size) + (above * gapAbove - wholeAbove * size)
-      let part := rest % size
-      let top := 2 * cap * ceiling - (wholeBelow + wholeAbove + rest / size)
-      let den := 2 * cap * BPS_DEN
-      -- the ticks are `(mark * top - mark * part / size) / den`, rounded up
-      let less ← Scalar.mulDiv mark part size
-      let ticks ← Scalar.mulDiv mark top den
-      let left := mark * top - ticks * den
-      Scalar.ite (less <= left) (Scalar.pure (ticks + Math.select64 (left == less) 0 1))
-        (Scalar.pure (ticks - (less - left) / den)))
+The distance at position `x` is `halfSpread + skew * x / cap` up to the capacity, then `halfSpread + skew` plus `slope`
+per `max cap base` contracts, and nowhere more than `ceiling`. The fill pays the average over its contracts, rounded up
+to a tick once, so what two fills pay together does not depend on where one is cut. -/
+@[inline] def curve (mark cap base halfSpread skew slope ceiling held size : UInt64) : Scalar UInt64 := do
+  let width := Math.select64 (base <= cap) cap base
+  let from_ := Math.select64 (held <= cap) held cap
+  let to := Math.select64 (held + size <= cap) (held + size) cap
+  -- what stays under the ceiling, up to the capacity and above it
+  let low ← area (Math.select64 (halfSpread <= ceiling) (ceiling - halfSpread) 0) skew cap from_ to
+  let high ← area (Math.select64 (halfSpread + skew <= ceiling) (ceiling - halfSpread - skew) 0) slope width
+    (held - from_) (held + size - to)
+  -- `mark * area / size`, rounded down: the two fractions add up to at most one more
+  let lowTicks ← Scalar.mulDiv mark low.part low.den
+  let highTicks ← Scalar.mulDiv mark high.part high.den
+  let lowRest := mark * low.part - lowTicks * low.den
+  let highRest := mark * high.part - highTicks * high.den
+  let carry := atLeast lowRest high.den (high.den - highRest) low.den
+  let whole := low.whole + high.whole
+  let each ← Scalar.mulDiv mark whole size
+  let under := each + (mark * whole - each * size + lowTicks + highTicks + carry) / size
+  -- the ticks are `(mark * ceiling - mark * area / size) / BPS_DEN`, rounded up
+  return (mark * ceiling - under + (BPS_DEN - 1)) / BPS_DEN
 
 /-- A fill reduces the pool's position if the taker is on the side that the pool holds. -/
 @[inline] def reduces (a : Ask) : Bool :=
@@ -139,7 +154,7 @@ No fill takes the pool through flat. -/
   let flat := Math.select64 (p.halfSpread <= ceiling) p.halfSpread ceiling
   let distance ← Scalar.ite (a.oldPrice != 0) (Scalar.pure 0)
     (Scalar.ite less (ticksUp a.mark flat)
-      (curve a.mark cap p.halfSpread p.skew p.slope ceiling held size))
+      (curve a.mark cap p.baseCapacity p.halfSpread p.skew p.slope ceiling held size))
   return ⟨Math.select64 (a.takerBuys != 0) (a.mark + distance) (a.mark - distance), size⟩
 
 end PerpUpG0004.Matcher.Policy

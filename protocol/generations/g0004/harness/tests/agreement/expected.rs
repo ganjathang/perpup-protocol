@@ -8,8 +8,8 @@ use solana_address::Address;
 use solana_signer::Signer;
 
 use crate::lean::{self, argument, constant};
-use crate::scenario::{places, Scene, A, BASE_FEED, QUOTE_FEED};
-use crate::world::{CORE, DECIMALS, FEED_PROGRAM, MINT, NOW};
+use crate::scenario::{places, Scene, A, BASE_FEED, D, E, F, QUOTE_FEED};
+use crate::world::{CORE, DECIMALS, FEED_PROGRAM, NATIVE_MINT, NOW, QUOTE_FEED_PROGRAM, TOKEN_ACCOUNT_SIZE};
 
 pub const FIRST_PRICE: u64 = 123_456_789;
 pub const QUOTE_PRICE: u64 = 1_000_000;
@@ -36,8 +36,8 @@ pub fn dex(s: &Scene, next_market: u64) -> BTreeMap<String, String> {
     let tag = (constant("core", "TAG_DEX_VAULT") as u32).to_le_bytes();
     let bump = Address::find_program_address(&[&tag, s.dex.pubkey().as_ref()], &CORE).1;
     map([
-        ("vaultBump", n(bump.into())), ("decimals", n(DECIMALS.into())), ("allowFreeze", n(0)), ("reserved", n(0)),
-        ("quoteMint", k(MINT)), ("vaultPda", k(s.vault)), ("nextMarketId", n(next_market)),
+        ("vaultBump", n(bump.into())), ("decimals", n(DECIMALS.into())), ("allowFreeze", n(1)), ("reserved", n(0)),
+        ("quoteMint", k(s.w.mint())), ("vaultPda", k(s.vault)), ("nextMarketId", n(next_market)),
     ])
 }
 
@@ -90,7 +90,7 @@ pub fn adapter(s: &Scene) -> BTreeMap<String, String> {
         ("flags", n(flags)), ("percProg", k(CORE)), ("market", k(s.first.pubkey())), ("feedAccount", k(BASE_FEED)),
         ("maxFeedAge", number("maxFeedAge")), ("maxConfBps", number("maxConfBps")), ("feedOwner", k(FEED_PROGRAM)),
         ("feedId", k(lean::key_argument(call, "feedId"))), ("quoteFeed", k(QUOTE_FEED)),
-        ("quoteFeedOwner", k(FEED_PROGRAM)), ("quoteFeedId", k(lean::key_argument(call, "quoteFeedId"))),
+        ("quoteFeedOwner", k(QUOTE_FEED_PROGRAM)), ("quoteFeedId", k(lean::key_argument(call, "quoteFeedId"))),
         ("ewmaAlphaBps", number("alphaBps")), ("average", n(FIRST_PRICE)), ("ewmaMaxDevBps", number("maxDevBps")),
         ("movedAt", n(PRICE_SLOT)), ("baseSeen", time(1)), ("baseLive", n(1)), ("baseId", time(1)),
         ("basePrice", n(FIRST_PRICE)), ("baseConf", n(FIRST_PRICE / 100)), ("baseTime", time(1)),
@@ -140,12 +140,29 @@ pub fn open_position(s: &Scene) -> BTreeMap<String, String> {
 /// The vault as the Token program made it for Core.
 pub fn new_vault(s: &Scene) -> BTreeMap<String, String> {
     map([
-        ("mint", k(MINT)), ("owner", k(s.vault)), ("amount", n(0)), ("delegateTag", n(0)), ("delegate", zero()),
+        ("mint", k(s.w.mint())), ("owner", k(s.vault)), ("amount", n(0)), ("delegateTag", n(0)), ("delegate", zero()),
         ("state", n(1)), ("nativeTag", n(0)), ("nativeReserve", n(0)), ("delegatedAmount", n(0)),
         ("closeAuthorityTag", n(0)), ("closeAuthority", zero()),
     ])
 }
 
-pub fn mint() -> BTreeMap<String, String> {
-    map([("supply", n(u64::MAX)), ("decimals", n(DECIMALS.into())), ("initialized", n(1)), ("freezeTag", n(0))])
+/// Seven traders got the same amount; the payer mints and may freeze.
+pub fn mint(s: &Scene) -> BTreeMap<String, String> {
+    map([
+        ("supply", n(10_000_000_000 * s.traders.len() as u64)), ("decimals", n(DECIMALS.into())), ("initialized", n(1)),
+        ("freezeTag", n(1)),
+    ])
+}
+
+pub const NATIVE_AMOUNT: u64 = 7_000_000;
+pub const DELEGATED: u64 = 3_000_000;
+
+/// Wrapped SOL: the reserve is the rent of the account, and the rest of its lamports is the amount.
+pub fn native_account(s: &Scene) -> BTreeMap<String, String> {
+    map([
+        ("mint", k(NATIVE_MINT)), ("owner", k(s.traders[F].key.pubkey())), ("amount", n(NATIVE_AMOUNT)),
+        ("delegateTag", n(1)), ("delegate", k(s.traders[D].key.pubkey())), ("state", n(1)), ("nativeTag", n(1)),
+        ("nativeReserve", n(s.w.svm.minimum_balance_for_rent_exemption(TOKEN_ACCOUNT_SIZE))),
+        ("delegatedAmount", n(DELEGATED)), ("closeAuthorityTag", n(1)), ("closeAuthority", k(s.traders[E].key.pubkey())),
+    ])
 }

@@ -2,6 +2,7 @@
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import Percolator.Core.Impl.CreateMarket
 import Percolator.Records
+import PerpUpG0004.Meta
 
 /-!
 Every read of and call into the pinned Core. All names are upstream's own definitions; a field, constant or operation
@@ -94,5 +95,47 @@ def takeover (quantities : List UInt64) : List UInt8 :=
 
 def claimResolved (place : UInt8) : List UInt8 := [Percolator.IxOp.claimResolved, place]
 
+/-- What Op 23 asks of one passed market. -/
+structure MatcherOrder where
+  (onlyReduces takerBuys : Bool) (qty limit : UInt64)
+
+def MatcherOrder.line (o : MatcherOrder) : Order := ⟨o.onlyReduces, o.takerBuys, o.qty, o.limit⟩
+
+def tradeWithMatcher (orders : List MatcherOrder) : List UInt8 :=
+  Percolator.IxOp.tradeWithMatcher :: (orders.map MatcherOrder.line).flatMap Order.bytes
+
 end Data
+
+/-! ## Calls: the accounts, in order
+
+The names before the markets are those of upstream's account tables, which `CoreProofs.lean` checks. Whether each
+signature and write is needed is checked by the harness against the program. -/
+
+namespace Accounts
+open PerpUpG0004.Meta
+
+def initDex := [signWrite "dex", signWrite "payer", read "mint", write "vault", read "token", read "sys"]
+def createMarket := [write "dex", signWrite "market", read "mint", read "oracle"]
+def updateOracle := [write "mkt", sign "oracle"]
+def initPortfolio := [read "dex", signWrite "pfl", sign "owner"]
+def deposit := [read "dex", write "goal", sign "payer", write "source", read "mint", write "vault", read "token"]
+def potPayout := [read "dex", write "mkt", sign "auth", write "dest", read "mint", write "vault", read "token"]
+def withdrawCollateral (count : Nat) :=
+  [read "dex", write "pfl", sign "owner", write "dest", read "mint", write "vault", read "token"] ++ markets count false
+def walk (count : Nat) := [read "dex", write "portfolio"] ++ markets count true
+def trade (count : Nat) :=
+  [read "dex", write "buyer", write "seller", sign "buyerOwner", sign "sellerOwner"] ++ markets count true
+def takeover (count : Nat) := [read "dex", write "loser", write "taker", sign "owner"] ++ markets count true
+def tradeWithMatcher (count : Nat) :=
+  [read "dex", write "taker", sign "takerOwner", write "maker", read "matcher", write "ctx", read "instructions"] ++
+    markets count true
+def clearPosition := [write "mkt", write "pfl"]
+def startWindDown := [write "mkt"]
+def resolve := [write "mkt"]
+def claimResolved := [write "mkt", write "pfl"]
+def closePortfolio := [write "pfl", signWrite "owner"]
+def closeMarket := [write "mkt", write "dest"]
+def setMatcher := [write "pfl", sign "owner", read "ctx"]
+
+end Accounts
 end PerpUpG0004.Core

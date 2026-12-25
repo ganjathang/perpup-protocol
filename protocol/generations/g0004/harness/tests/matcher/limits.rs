@@ -167,9 +167,16 @@ fn init_writes_once() {
     assert_eq!(w.data(w.context), before);
 
     let other = Keypair::new();
-    let create = w.create(other.pubkey(), 224, crate::world::MATCHER);
+    let create = w.create(other.pubkey(), 232, crate::world::MATCHER);
     let bad = solana_instruction::Instruction {
         data: crate::world::init_data(w.pool.portfolio, w.number(0), crate::world::Settings { slope: 0, ..WORKING }),
+        ..again(&w, other.pubkey(), true)
+    };
+    let error = w.send(&[create.clone(), bad], &[&other]).unwrap_err();
+    assert!(error.contains("Custom(103)"), "{error}");
+    let without = crate::world::Settings { base_capacity: 0, ..WORKING };
+    let bad = solana_instruction::Instruction {
+        data: crate::world::init_data(w.pool.portfolio, w.number(0), without),
         ..again(&w, other.pubkey(), true)
     };
     let error = w.send(&[create.clone(), bad], &[&other]).unwrap_err();

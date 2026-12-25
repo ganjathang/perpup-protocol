@@ -3,7 +3,10 @@
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
 # Usage: build.sh [--dry-run] <work directory outside the repository>
 # Builds the pinned Core and OracleAdapter and our matcher with certification, checks the Lean interface and all proofs
-# and compares the tables it writes with the ones the client and the harness use.
+# and compares the tables it writes with the ones the client and the harness use. Core and OracleAdapter must have the
+# hashes of harness/pinned.json.
+# Writes outside this folder: the upstream checkout, a Lean toolchain if none is on PATH and the build files in the
+# work directory, and the programs with their certification logs in protocol/.build/generations/g0004/components/.
 set -euo pipefail
 
 dry=0
@@ -119,7 +122,7 @@ run verify_lake_packages "$upstream"
 
 # The modules of upstream and lean-svm that our Lean files import.
 imports="$(sed -nE 's/^import ((Percolator|LeanSVM)\..*)/\1/p' "$interface"/PerpUpG0004/*.lean "$matcher"/PerpUpG0004/Matcher/*.lean \
-  "$matcher"/proofs/*.lean | sort -u | tr '\n' ' ')"
+  "$matcher"/proofs/*.lean "$interface"/*.lean | sort -u | tr '\n' ' ')"
 # shellcheck disable=SC2086
 run lake_upstream build lean-svm:lean-svm LeanSVM $imports
 if (( ! dry )); then
@@ -154,28 +157,54 @@ for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps;
 done
 
 # Each module after those it imports.
-for module in Core OracleAdapter Token Bytes CoreProofs OracleAdapterProofs EmitTables; do
+for module in Meta Core OracleAdapter Token Bytes EmitTables CoreProofs OracleAdapterProofs; do
   run env LEAN_PATH="$stage/interface:$lean_path" lean -DwarningAsError=true -R "$interface" \
     -o "$stage/interface/PerpUpG0004/$module.olean" "$interface/PerpUpG0004/$module.lean"
 done
-if (( dry )); then
-  printf ' + lean %s/Emit.lean, compared with %s/lean.json\n' "$interface" "$fixtures"
-else
-  LEAN_PATH="$stage/interface:$lean_path" PERPUP_KEYS="$fixtures/keys.json" \
-    lean -R "$interface" "$interface/Emit.lean" >"$stage/lean.json"
-  if ! cmp -s "$stage/lean.json" "$fixtures/lean.json"; then
-    cp "$stage/lean.json" "$work/lean.json"
-    echo "client/fixtures/lean.json differs from what Lean writes now, see $work/lean.json" >&2
+# `Emit.lean` writes the tables and calls; `Decode.lean` reads the recorded accounts with upstream's decoders.
+written() {
+  local source="$1" fixture="$2"
+  LEAN_PATH="$stage/interface:$lean_path" PERPUP_KEYS="$fixtures/keys.json" PERPUP_ACCOUNTS="$fixtures/accounts.json" \
+    lean -R "$interface" "$interface/$source" >"$stage/$fixture"
+  if ! cmp -s "$stage/$fixture" "$fixtures/$fixture"; then
+    cp "$stage/$fixture" "$work/$fixture"
+    echo "client/fixtures/$fixture differs from what Lean writes now, see $work/$fixture" >&2
     exit 1
   fi
-fi
+}
+run written Emit.lean lean.json
+run written Decode.lean decoded.json
+
+# The pin names the programs that it gives.
+pinned() {
+  node - "$here/harness/pinned.json" "$stage/components" "$percolator_pin" "$svm_pin" <<'NODE'
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const [, , file, directory, percolatorLean, leanSvm] = process.argv;
+const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+const refuse = reason => {
+  console.error(`harness/pinned.json: ${reason}`);
+  process.exit(1);
+};
+for (const [key, revision] of Object.entries({percolatorLean, leanSvm})) {
+  if (manifest[key] !== revision) refuse(`${key} is ${manifest[key]}, the pin has ${revision}`);
+}
+for (const name of ['percolator.so', 'oracle_adapter.so']) {
+  const digest = manifest.sha256?.[name];
+  if (!digest) refuse(`no sha256 for ${name}`);
+  const built = crypto.createHash('sha256').update(fs.readFileSync(`${directory}/${name}`)).digest('hex');
+  if (built !== digest) refuse(`${name} has sha256 ${built}, recorded is ${digest}`);
+}
+NODE
+}
+run pinned
 
 run verify_checkout "$upstream" "$percolator_pin" percolator-lean
 run verify_checkout "$svm" "$svm_pin" lean-svm
 run verify_lake_packages "$upstream"
 run mkdir -p "$out"
 if (( dry )); then
-  printf ' + copy %s/*.so to %s/\n' "$stage/components" "$out"
+  printf ' + copy %s/*.so and *.log to %s/\n' "$stage/components" "$out"
 else
-  run cp "$stage/components/"*.so "$out/"
+  run cp "$stage/components/"*.so "$stage/components/"*.log "$out/"
 fi

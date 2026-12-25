@@ -2,6 +2,7 @@
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import Percolator.Oracle.Impl.Formats
 import Percolator.Oracle.Records
+import PerpUpG0004.Meta
 
 /-!
 Every read of and call into the pinned OracleAdapter, and the price account it reads, which the price program writes.
@@ -63,4 +64,18 @@ def crank : List UInt8 := [OP_CRANK]
 def record (format : UInt8) (quote : Bool) : List UInt8 := [OP_RECORD, format + if quote then 4 else 0]
 
 end Data
+
+/-! ## Calls: the accounts, in order, by the names of upstream's account tables -/
+
+namespace Accounts
+open PerpUpG0004.Meta
+
+/-- Upstream's table ends at the base feed; the quote feed follows when the adapter has one. -/
+def init (hasQuote : Bool) :=
+  [signWrite "adapter", read "authority", read "core", read "market", read "feed"] ++
+    if hasQuote then [read "quoteFeed"] else []
+def record := [write "adapter", read "feed"]
+def crank := [read "adapter", write "market", read "authority", read "core"]
+
+end Accounts
 end PerpUpG0004.OracleAdapter
