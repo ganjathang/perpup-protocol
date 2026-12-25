@@ -72,8 +72,9 @@ impl Money {
 
 impl World {
     /// A pool that this line's graduation made, its market open.
-    fn graduated() -> (Self, Pool) {
-        let mut world = Self::reserved();
+    fn graduated() -> (Self, Pool) { Self::graduated_with(&[]) }
+    fn graduated_with(replaced: &[(&str, &str)]) -> (Self, Pool) {
+        let mut world = Self::reserved_with(replaced);
         let g = world.graduation();
         world.must(&g.ixs(), &[]);
         (world, g.pool)

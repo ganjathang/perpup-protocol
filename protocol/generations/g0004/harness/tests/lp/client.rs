@@ -42,14 +42,26 @@ impl World {
     }
     /// What `client/lp-vectors.mjs` reads out of this world.
     fn asked(&self, p: &Pool, request: Option<Address>, build: serde_json::Value) -> serde_json::Value {
-        let input = serde_json::json!({
+        self.answer(p, request, build, serde_json::json!({}))
+    }
+    /// The cluster's clock, as the client takes it.
+    fn clock_asked(&self) -> serde_json::Value {
+        let (slot, now) = self.now();
+        serde_json::json!({ "slot": slot.to_string(), "now": now.to_string() })
+    }
+    /// The same with further questions: `clock` for a settlement, `redeem` of a resolved market, `last`
+    /// for the warning about the last shares.
+    fn answer(&self, p: &Pool, request: Option<Address>, build: serde_json::Value, ask: serde_json::Value) -> serde_json::Value {
+        let mut input = serde_json::json!({
             "context": self.context(p),
             "accounts": {
                 "pool": self.dumped(p.key), "market": self.dumped(p.market), "portfolio": self.dumped(p.portfolio),
                 "shareMint": self.dumped(self.share_mint(p)), "request": request.map(|k| self.dumped(k)),
+                "price": self.dumped(p.price()), "mintRef": self.dumped(p.reference()),
             },
             "build": build,
         });
+        input.as_object_mut().unwrap().extend(ask.as_object().unwrap().clone());
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../client/lp-vectors.mjs");
         let out = std::process::Command::new("node").arg(script).arg(input.to_string()).output().expect("node");
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -161,10 +173,10 @@ fn the_client_predicts_the_cohort_and_a_resolved_redemption() {
     world.closes(&p);
     world.priced_round(&p);
     world.refresh(&p, p.portfolio);
-    let told = world.asked(&p, None, serde_json::json!({}));
-    assert!(told["cohort"]["code"].is_null(), "{told}");
+    let told = world.answer(&p, None, serde_json::json!({}), serde_json::json!({ "clock": world.clock_asked() }));
+    assert!(told["settlement"]["waits"].is_null(), "{told}");
     let release = world.tokens(p.release_escrow);
     let ix = world.ix_settle_locked(&p);
     world.ok("SettleLocked", ix, &[&opener()]);
-    assert_eq!(world.tokens(p.release_escrow) - release, number(&told["cohort"]["payment"]));
+    assert_eq!(world.tokens(p.release_escrow) - release, number(&told["settlement"]["payment"]));
 }

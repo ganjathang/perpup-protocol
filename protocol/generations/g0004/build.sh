@@ -217,16 +217,16 @@ run cp "$here/../g0003/sources/feed/PerpUpG0003/Feed/Math.lean" "$programs/PerpU
 run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
   -o "$programs/PerpUpG0003/Feed/Math.olean" "$programs/PerpUpG0003/Feed/Math.lean"
 module_of Wrapper/LpTable
-for module in LpModel LpDecision LpPots; do prove "$module"; done
+for module in LpModel LpDecision LpPots LpRuns; do prove "$module"; done
 
 # Wrappers with one line changed, which the harness expects to be refused.
 fault_build() (
   directory="$stage/faults/$1"
   mkdir -p "$directory/PerpUpG0004"
   cp -R "$programs/PerpUpG0004/." "$directory/PerpUpG0004/"
-  node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004/Wrapper"
+  modules="$(node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004/Wrapper")"
   export LEAN_PATH="$directory:$lean_path"
-  for module in Graduate Program; do
+  for module in $modules; do
     lean -R "$directory" -o "$directory/PerpUpG0004/Wrapper/$module.olean" "$directory/PerpUpG0004/Wrapper/$module.lean"
   done
   cd "$upstream"

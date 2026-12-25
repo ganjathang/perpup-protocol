@@ -113,3 +113,77 @@ fn a_round_that_can_price_a_request_ends_the_right_to_cancel_it() {
     world.executes(&p, request);
     assert!(!world.exists(request));
 }
+
+/// While a move beyond the price limit is being reported, the owner cannot take a request back before the
+/// return limit.
+#[test]
+fn an_armed_limit_keeps_the_owner_waiting_until_the_return_limit() {
+    let (mut world, p) = World::graduated();
+    world.pass(4);
+    world.priced_round(&p);
+    let request = world.requests_deposit(&p, &deposit("carol", 25 * USDC));
+    let (slot, now) = world.now();
+    world.pass(4);
+    let round = Round { unit: p.unit, ..world.round(p.site.mint, p.unit, 65_000_000) };
+    world.deliver(&round);
+    assert_eq!(world.data(p.reference())[13], 1, "the limit is armed");
+    world.clock(slot + 300, now + 120);
+    let owner = world.ix_cancel(&p, at("carol"), request);
+    world.refused("armed", owner.clone(), &[&wallet("carol")], "Wrapper", 1438);
+    let stranger = world.ix_cancel(&p, at("bob"), request);
+    world.refused("a stranger", stranger, &[&wallet("bob")], "Wrapper", 1437);
+    world.clock(slot + 3_429, now + 1_400);
+    world.ok("CancelLpRequest", owner, &[&wallet("carol")]);
+}
+
+/// After the expiry a request without a round is anyone's to return; one with a round stays the owner's.
+#[test]
+fn a_strangers_cancel_after_the_expiry() {
+    for priced in [false, true] {
+        let (mut world, p) = World::graduated();
+        let request = world.requests_deposit(&p, &deposit("carol", 25 * USDC));
+        if priced {
+            world.pass(200);
+            world.priced_round(&p);
+        }
+        let (slot, now) = world.now();
+        world.clock(slot + 411_429, now + 150_000);
+        let stranger = world.ix_cancel(&p, at("bob"), request);
+        if priced {
+            world.refused("a stranger", stranger, &[&wallet("bob")], "Wrapper", 1437);
+            let owner = world.ix_cancel(&p, at("carol"), request);
+            world.ok("CancelLpRequest", owner, &[&wallet("carol")]);
+        } else {
+            world.ok("CancelLpRequest", stranger, &[&wallet("bob")]);
+        }
+        assert!(!world.exists(request));
+    }
+}
+
+/// A round qualified, then none came for the outage time: the owner may cancel, a stranger may not.
+#[test]
+fn after_an_outage_the_owner_cancels_a_request_that_had_a_round() {
+    let (mut world, p) = World::graduated();
+    let request = world.requests_deposit(&p, &deposit("carol", 25 * USDC));
+    world.pass(200);
+    world.priced_round(&p);
+    let owner = world.ix_cancel(&p, at("carol"), request);
+    world.refused("rounds continue", owner.clone(), &[&wallet("carol")], "Wrapper", 1435);
+    let (slot, now) = world.now();
+    world.clock(slot + 3_429, now + 1_400);
+    let stranger = world.ix_cancel(&p, at("bob"), request);
+    world.refused("a stranger", stranger, &[&wallet("bob")], "Wrapper", 1437);
+    world.ok("CancelLpRequest", owner, &[&wallet("carol")]);
+}
+
+#[test]
+fn evidence_that_is_too_old_prices_nothing() {
+    let (mut world, p) = World::graduated();
+    let request = world.requests_deposit(&p, &deposit("carol", 25 * USDC));
+    world.pass(4);
+    world.priced_round(&p);
+    let (slot, now) = world.now();
+    world.clock(slot + 287, now + 115);
+    let ix = world.ix_execute(&p, request);
+    world.refused("old evidence", ix, &[], "Wrapper", 1433);
+}

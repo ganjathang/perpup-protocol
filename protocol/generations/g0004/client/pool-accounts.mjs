@@ -19,6 +19,13 @@ const RECORDS = {
     holder: ['key', 56], start: ['u64', 88], lock: ['u64', 96]}},
   epochEnd: {magic: 'PULEND01', size: 32, fields: {epoch: ['u64', 8], shares: ['u64', 16], payment: ['u64', 24]}},
 };
+/** What the Wrapper reads of the price account and of the mint reference when it values a position. */
+const PRICE = {price: ['u64', 73], publishTime: ['i64', 93], signedSlot: ['u64', 208], digest: ['bytes:24', 264]};
+const REFERENCE = {armed: ['u8', 13], time: ['i64', 64], digest: ['bytes:24', 112], armedAt: ['i64', 136]};
+
+export const readPrice = account => fields(PRICE, account.data);
+export const readReference = account => fields(REFERENCE, account.data);
+
 export const LAYOUTS = {words: WORDS, ...Object.fromEntries(Object.entries(RECORDS).map(([name, {fields: list}]) => [name, list]))};
 export const REQUEST_KIND = {deposit: 0, redemption: 1};
 export const REQUEST_STATE = {pending: 0, collectible: 3};
