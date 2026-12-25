@@ -140,7 +140,8 @@ cost more, as each piece is rounded up. -/
 /-- **The rule.** `takerCloses` says that Core itself enforces that the fill only reduces the taker's position.
 
 * A fill that reduces the pool: up to what the pool holds, the half-spread from the mark.
-* Any other fill: up to the capacity, for a closing taker up to `maxOi`, on the price line.
+* Any other fill: on the price line, up to the capacity, and for a closing taker up to twice the capacity; neither
+  beyond `maxOi`.
 * An old price: only fills that reduce the pool, at the mark.
 * A fill that opens, adding to the pool without a closing taker: only where the line's full distance, at least the
   half-spread, is a price in `1 .. MAX_PRICE`. Fills that leave a position are quoted at the cut-off price instead.
@@ -152,7 +153,9 @@ No fill takes the pool through flat. -/
   Scalar.require (less || a.oldPrice == 0) PErr.oracleStale
   let cap ← capacity p.money p.depth a.mark
   let openTo := Math.select64 (cap <= p.maxOi) cap p.maxOi
-  let limit := Math.select64 takerCloses p.maxOi openTo
+  -- the lesser of `maxOi` and twice the capacity, without a product that could overflow
+  let more := Math.select64 (openTo <= p.maxOi - openTo) openTo (p.maxOi - openTo)
+  let limit := Math.select64 takerCloses (openTo + more) openTo
   let held := a.makerContracts
   let room := Math.select64 less held (Math.select64 (held <= limit) (limit - held) 0)
   Scalar.require (0 < room) PErr.oiLimitExceeded

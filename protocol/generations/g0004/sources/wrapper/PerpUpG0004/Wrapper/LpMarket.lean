@@ -133,13 +133,13 @@ namespace PerpUpG0004.Wrapper
     place. A market that is gone has paid every claim. -/
 @[noinline] def claimPool (block : Ptr) : SolanaM Unit := do
   let market ← acc block Blk.market
-  if (← marketStatus market) != 2 then return ()
+  if (← marketStatus market (← dataAt block Blk.pool)) != 2 then return ()
   let place ← poolPlace block
   if place >= legCount then return ()
   claimResolved block place
 
-@[noinline] def marketSwept (market : AccountView) : SolanaM Bool := do
-  let status ← marketStatus market
+@[noinline] def marketSwept (market : AccountView) (p : Ptr) : SolanaM Bool := do
+  let status ← marketStatus market p
   if status == marketGone then return true
   let m := AccountView.dataPtr market
   return status == 2 && (← loadU64 m Mkt.totalPosPnl) == 0 && (← loadU64 m Mkt.buffer) == 0
@@ -170,14 +170,14 @@ end PoolVal
 
 /-- Unpaid gain of the pool's position, a face value. A closed market owes nothing. -/
 @[noinline] def pendingProfit (block : Ptr) : SolanaM UInt64 := do
-  if (← marketStatus (← acc block Blk.market)) == marketGone then return 0
+  if (← marketStatus (← acc block Blk.market) (← dataAt block Blk.pool)) == marketGone then return 0
   let place ← poolPlace block
   if place >= legCount then return 0
   loadU64 (← legAt block place) Leg.profit
 
 /-- The market's buffer, which a deposit pays for. In wind-down or later no deposit is priced. -/
-@[noinline] def poolBuffer (market : AccountView) : SolanaM UInt64 := do
-  if (← marketStatus market) != 0 then return 0
+@[noinline] def poolBuffer (market : AccountView) (p : Ptr) : SolanaM UInt64 := do
+  if (← marketStatus market p) != 0 then return 0
   loadU64 (AccountView.dataPtr market) Mkt.buffer
 
 @[noinline] def readValues (block v : Ptr) : SolanaM Unit := do
@@ -194,7 +194,7 @@ end PoolVal
   storeU64 v PoolVal.profit (← pendingProfit block)
   storeU64 v PoolVal.available (availableQuote free equity (← loadU64 p Pfl.im))
   storeU64 v PoolVal.positioned (← holdsPosition block)
-  storeU64 v PoolVal.buffer (← poolBuffer (← acc block Blk.market))
+  storeU64 v PoolVal.buffer (← poolBuffer (← acc block Blk.market) (← dataAt block Blk.pool))
 
 /-- Withdraws `amount` of the pool's capital into `dest` and checks both sides (1447). Core refuses an
     amount of zero, so there is no call then. -/

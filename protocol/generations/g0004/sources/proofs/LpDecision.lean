@@ -32,7 +32,7 @@ def at_ (arr i : UInt64) (s : SvmState) : UInt64 := s.readU64 (arr + 8 * i)
 /-- One run up to the decision. `status` is what the market's account says, `usable` what the evidence is.
     The state after the market is `s1`, after the clock `s2`, after the block for the pool values `s3`. -/
 structure Reads (arr r clock : Ptr) (s s1 s2 s3 s4 s5 : SvmState) (status : UInt64) (v : Ptr) (positioned : UInt64) (usable : Bool) : Prop where
-  market : knownMarket (at_ arr 3 s) s = .ok status s1
+  market : knownMarket (at_ arr 3 s) (AccountView.dataPtr (at_ arr 1 s)) s = .ok status s1
   time : readClock clock s1 = .ok () s2
   room : stackAlloc PoolVal.block s2 = .ok v s3
   position : holdsPosition (arr + 8) s3 = .ok positioned s4
@@ -67,7 +67,7 @@ theorem decision_is_table {arr way r clock v positioned status : UInt64} {s s1 s
       (if status != 0 then returnAsset arr way r s1
        else if executesPriced true (ageAt r clock s2) then executePriced arr way r clock s2 else returnAsset arr way r s2) := by
     unfold at_ at m
-    simp only [priceOrReturn, pricesRequest, Bind.bind, SolanaM.bind, Pure.pure, acc, load64, m, ageAt]
+    simp only [priceOrReturn, pricesRequest, Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, dataAt, acc, load64, m, ageAt]
     by_cases z : status = 0
     · simp only [z, bne_self_eq_false, Bool.false_eq_true, ite_false, c, load64, SolanaM.bind, SolanaM.pure]
       split <;> simp_all

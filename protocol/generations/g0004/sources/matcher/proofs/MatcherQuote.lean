@@ -35,7 +35,7 @@ def capN (p : Pool) (a : Ask) : Nat :=
 
 /-- How far a fill that does not reduce may take the pool. -/
 def limitN (p : Pool) (a : Ask) (closes : Bool) : Nat :=
-  if closes then p.maxOi.toNat else min (capN p a) p.maxOi.toNat
+  if closes then min (2 * capN p a) p.maxOi.toNat else min (capN p a) p.maxOi.toNat
 
 def roomN (p : Pool) (a : Ask) (closes : Bool) : Nat :=
   if Reduces a then a.makerContracts.toNat else limitN p a closes - a.makerContracts.toNat
@@ -275,13 +275,25 @@ theorem quote_cases (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v 
     rw [← openDef, Math.select64_eq]
     simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le]
     split <;> omega
-  generalize limitDef : Math.select64 closes p.maxOi openTo = limit
+  generalize moreDef : Math.select64 (openTo ≤ p.maxOi - openTo) openTo (p.maxOi - openTo) = more
+  have maxOiLe := f.maxOi
+  have inside : openTo.toNat ≤ p.maxOi.toNat := by rw [openVal]; omega
+  have left : (p.maxOi - openTo).toNat = p.maxOi.toNat - openTo.toNat := sub_nat inside
+  have moreVal : more.toNat = min openTo.toNat (p.maxOi.toNat - openTo.toNat) := by
+    rw [← moreDef, Math.select64_eq]
+    simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, left]
+    split
+    · omega
+    · rw [left]; omega
+  have sum : (openTo + more).toNat = openTo.toNat + more.toNat := add_nat (by omega)
+  generalize limitDef : Math.select64 closes (openTo + more) openTo = limit
   have limitVal : limit.toNat = limitN p a closes := by
     rw [← limitDef, Math.select64_eq]
     unfold limitN
     cases closes
     · rw [ite_eq_right (by decide), ite_eq_right (by decide), openVal, valCap]
-    · rw [ite_eq_left rfl, ite_eq_left rfl]
+    · rw [ite_eq_left rfl, ite_eq_left rfl, sum, moreVal, openVal, valCap]
+      omega
   have limitLe : limit.toNat ≤ 10000000000000 := by
     have := f.maxOi
     rw [limitVal]; unfold limitN; split <;> omega

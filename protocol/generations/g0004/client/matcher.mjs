@@ -85,7 +85,7 @@ export function quote({money, depth, ...settings}, ask, closes) {
   const reduces = isReducing(ask);
   if (!reduces && oldPrice !== 0n) return {error: ERROR.oracleStale};
   const cap = capacity(money, depth, mark);
-  const limit = closes ? settings.maxOi : min(cap, settings.maxOi);
+  const limit = closes ? min(2n * cap, settings.maxOi) : min(cap, settings.maxOi);
   const room = reduces ? held : held <= limit ? limit - held : 0n;
   if (room === 0n) return {error: ERROR.oiLimitExceeded};
   const size = min(qty, room);

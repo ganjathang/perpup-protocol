@@ -81,19 +81,32 @@ fn an_honest_close_at_the_capacity() {
     assert!(left.qty == 10 * ONE && (5_000..=6_300).contains(&(MARK - left.price)), "{left:?}");
 }
 
-/// With capacity 0 (here: no depth risk left) nothing opens, and a verified close is quoted on the slope per capacity
-/// at `Init`.
+/// With capacity 0 (here: no depth risk left) nothing opens and nothing is added by a verified close either.
 #[test]
-fn capacity_zero_still_lets_a_taker_leave() {
+fn capacity_zero_adds_nothing() {
     let mut w = World::new(1_500 * ONE, Settings { depth: 0, ..WORKING });
     let (a, b) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     let pair = w.trade_ix(&a, &b, 40 * ONE);
     w.send(&[pair], &[&a.key, &b.key]).unwrap();
-    let error = w.fill(&a, sell(40 * ONE)).unwrap_err();
-    assert!(error.contains("Custom(114)"), "{error}");
-    let left = w.fill(&a, sell(40 * ONE).closing()).unwrap();
-    assert_eq!((left.qty, left.price), (40 * ONE, MARK - 18_300));
-    assert!(w.held(a.portfolio).is_empty());
+    for ask in [sell(40 * ONE), sell(40 * ONE).closing()] {
+        let error = w.fill(&a, ask).unwrap_err();
+        assert!(error.contains("Custom(114)"), "{error}");
+    }
+}
+
+/// At twenty times the price of `Init` a handover of two capacities of that time takes only twice the capacity
+/// of today: two fifteenths of the pool's money as notional.
+#[test]
+fn a_handover_after_a_rise_takes_twice_the_capacity() {
+    let mut w = World::new(1_500 * ONE, WORKING);
+    let (a, b) = (w.owner(50_000 * ONE), w.owner(50_000 * ONE));
+    w.wait(1);
+    w.price(w.markets[0], 20 * MARK);
+    let pair = w.trade_ix(&a, &b, 200 * ONE);
+    w.send(&[pair], &[&a.key, &b.key]).unwrap();
+    let handed = w.fill(&a, sell(200 * ONE).closing()).unwrap();
+    assert_eq!(handed.qty, 10 * ONE);
+    assert_eq!(w.position(w.pool.portfolio), 10 * ONE as i64);
 }
 
 /// Saying "only reduce" without a position to reduce: the matcher answers for a close, and Core refuses the fill.

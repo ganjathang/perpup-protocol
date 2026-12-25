@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // The client's two answers with an amount, `settlement` and `resolvedRedemption`, against the program in
-// drawn states: it names the amount that is paid, or the code the program refuses with.
+// drawn states: it names the amount that is paid, or the code the program refuses with. A step that it
+// names succeeds, and where it names none it says what is missing and who supplies it.
 
 impl World {
     fn ix_redeem_signed(&self, p: &Pool, user: &str, shares: u64, min_out: u64, flags: u8) -> Instruction {
@@ -29,15 +30,52 @@ impl World {
             }
         }
     }
+    /// Takes the step the client names, or checks that it says what is missing. Refusals of the signed
+    /// numbers themselves (1403, 1431), no locked shares (1441) and an unreadable market name neither.
+    #[track_caller]
+    fn takes_the_step(&self, p: &Pool, what: &str, waits: &serde_json::Value) -> String {
+        if waits.is_null() { return String::new(); }
+        let Some(step) = waits["send"].as_str() else {
+            assert!(waits["needs"]["from"].is_string() || [1403, 1431, 1441].contains(&waits["code"].as_u64().unwrap()),
+                "{what}: nothing to do and nothing missing in {waits}");
+            return format!("needs {}", waits["needs"]["from"].as_str().unwrap_or("nothing"));
+        };
+        println!("{what}: {step}");
+        let mut after = self.clone();
+        let portfolios: Vec<Address> = [p.portfolio, portfolio_of("tom")].into_iter().filter(|k| after.sim.get_account(k).is_some()).collect();
+        match step {
+            "requestRedeem" => {
+                let q = Redemption { nonce: 4_000, flags: ACCEPT_ZERO | NO_LOCK, ..redemption("alice", 1) };
+                after.requests_redemption(p, &q);
+            }
+            "startWindDown" => { after.must(&[core_ix(vec![14], vec![w(p.market)])], &[]); }
+            "resolve" => { after.must(&[core_ix(vec![16], vec![w(p.market)])], &[]); }
+            "clearPosition" => for k in portfolios {
+                if after.position(p, k).is_some_and(|l| l.side != 0) {
+                    after.must(&[after.ix_refresh(p, k)], &[]);
+                    after.must(&[core_ix(vec![13], vec![w(p.market), w(k)])], &[]);
+                }
+            },
+            "claimResolved" => for k in portfolios { after.claim(p, k) },
+            "crank" => after.crank(p),
+            "refresh" => for k in portfolios { after.refresh(p, k) },
+            "settleLocked" => { after.must(&[compute_limit(1_400_000), after.ix_settle_locked(p)], &[&opener()]); }
+            other => panic!("{what}: unknown step {other}"),
+        }
+        step.to_string()
+    }
     fn settlement_agrees(&self, p: &Pool, what: &str) -> u64 {
         let ask = serde_json::json!({ "clock": self.clock_asked() });
         let answer = self.answer(p, None, serde_json::json!({}), ask)["settlement"].clone();
+        self.takes_the_step(p, what, &answer["waits"]);
         self.agrees(what, &answer, "payment", self.ix_settle_locked(p), &opener(), p.release_escrow)
     }
     fn redemption_agrees(&self, p: &Pool, what: &str, shares: u64, min_out: u64, flags: u8) -> u64 {
         let held = self.held(p, "alice");
-        let ask = serde_json::json!({ "redeem": { "shares": shares.to_string(), "held": held.to_string(), "minOut": min_out.to_string(), "flags": flags } });
+        let ask = serde_json::json!({ "redeem": { "shares": shares.to_string(), "held": held.to_string(), "minOut": min_out.to_string(), "flags": flags },
+            "clock": self.clock_asked() });
         let answer = self.answer(p, None, serde_json::json!({}), ask)["redemption"].clone();
+        self.takes_the_step(p, what, &answer["waits"]);
         self.agrees(what, &answer, "pay", self.ix_redeem_signed(p, "alice", shares, min_out, flags), &wallet("alice"), quote_of("alice"))
     }
 }
@@ -73,7 +111,7 @@ fn drawn(draw: &mut Draw, kind: u64) -> (World, Pool, String) {
         0 => {}
         1 => if positioned { world.closes(&p) },
         // Time passes: the evidence or the market is old.
-        2 => world.pass([30, 90, 130, 4_000][draw.below(4) as usize]),
+        2 => world.pass([30, 90, 130, 4_000, 10_000][draw.below(5) as usize]),
         // A fresh market with a price that it has not taken, or with evidence that is too old.
         3 => {
             world.priced_round(&p);

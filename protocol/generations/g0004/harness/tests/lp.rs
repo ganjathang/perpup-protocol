@@ -58,3 +58,5 @@ include!("lp/rights.rs");
 include!("lp/exits.rs");
 include!("lp/faults.rs");
 include!("lp/differential.rs");
+include!("lp/identity.rs");
+include!("lp/handover.rs");

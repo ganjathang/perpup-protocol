@@ -30,12 +30,23 @@ test('a fill pays the average of the price line', () => {
   assert.equal(distance(quote(pool, ask({qty: contracts(20), makerSide: SIDE.short, makerContracts: contracts(20)}), false)), 6_050n);
 });
 
-test('openings end at the capacity, a closing taker may go on to maxOi on the steeper line', () => {
+test('openings end at the capacity, a closing taker may go on to twice the capacity on the steeper line', () => {
   const held = {makerSide: SIDE.short, makerContracts: contracts(90), qty: contracts(30)};
   assert.deepEqual(quote(pool, ask(held), false), {price: mark + 10_925n, qty: contracts(10)});
   // 10 contracts on the line up to the capacity, 20 above it: (10 * 109.25 + 20 * (38 + 75 + 20)) / 30
   assert.deepEqual(quote(pool, ask(held), true), {price: mark + (10n * 10_925n + 20n * 13_300n + 29n) / 30n, qty: contracts(30)});
   assert.equal(quote(pool, ask({...held, makerContracts: contracts(100)}), false).error, ERROR.oiLimitExceeded);
+});
+
+test('the room of a close is maxOi or twice the capacity, whichever is less, and a reducing fill keeps its own', () => {
+  // at a price of 5 the capacity is 20 contracts
+  const dear = {mark: 5n * mark, qty: contracts(500)};
+  assert.equal(quote(pool, ask(dear), true).qty, contracts(40));
+  assert.equal(quote(pool, ask(dear), false).qty, contracts(20));
+  const above = {...dear, makerSide: SIDE.short, makerContracts: contracts(90)};
+  assert.equal(quote(pool, ask(above), true).error, ERROR.oiLimitExceeded);
+  assert.equal(quote(pool, ask({...above, takerBuys: 0n}), true).qty, contracts(90));
+  assert.equal(quote({...pool, money: 1n << 62n, depth: 1n << 62n}, ask({qty: contracts(500)}), true).qty, contracts(200));
 });
 
 test('a fill that reduces the pool pays the half-spread, is cut at flat, and at an old price pays nothing', () => {
@@ -46,11 +57,9 @@ test('a fill that reduces the pool pays the half-spread, is cut at flat, and at 
   assert.equal(quote(pool, ask({...held, takerBuys: 1n, oldPrice: 1n}), true).error, ERROR.oracleStale);
 });
 
-test('with capacity 0 a closing taker is quoted on the slope per capacity at Init', () => {
+test('with capacity 0 nothing is added, whatever Core holds the taker to', () => {
   const empty = {...pool, depth: 0n};
-  assert.equal(quote(empty, ask({}), false).error, ERROR.oiLimitExceeded);
-  // 38 + 75 bps, and 200 bps per 100 contracts over 40 contracts: 40 bps more on average
-  assert.equal(distance(quote(empty, ask({}), true)), 15_300n);
+  for (const closes of [false, true]) assert.equal(quote(empty, ask({}), closes).error, ERROR.oiLimitExceeded);
 });
 
 test('an opening is quoted only where its whole distance is a price', () => {
@@ -111,11 +120,9 @@ const ticks = ({num, den}) => (mark * num + 10_000n * den - 1n) / (10_000n * den
 
 const golden = [
   // [name, capacity, capacity at Init, slope, held, size, ticks]
-  ['the line meets the ceiling inside a contract', 1n, 1n, 200n, 9n, 1n, 166_216n],
-  ['capacity 1 of 100, the old slope', contracts(1), contracts(100), 200n, 0n, contracts(40), 6_099n],
-  ['capacity 1 of 100', contracts(1), contracts(100), 800n, 0n, contracts(40), 17_507n],
-  ['capacity 0, the old slope', 0n, contracts(100), 200n, 0n, contracts(40), 6_300n],
-  ['capacity 0', 0n, contracts(100), 800n, 0n, contracts(40), 18_300n],
+  ['the line meets the ceiling inside a contract', 5n, 1n, 1_826n, 9n, 1n, 162_105n],
+  ['capacity 20 of 100, a gentler slope', contracts(20), contracts(100), 200n, 0n, contracts(40), 3_225n],
+  ['capacity 20 of 100', contracts(20), contracts(100), 800n, 0n, contracts(40), 6_225n],
   ['a close of a tenth of the capacity at Init, at the capacity', contracts(100), contracts(100), 800n,
     contracts(100), contracts(10), 6_300n],
 ];
@@ -151,7 +158,7 @@ test('the client takes what Init takes', () => {
 test('a close that the pool cannot fund is quoted and still will not go through', () => {
   const market = {imBps: 3_334n, mmBps: 1_667n, feeBps: 10n, minMargin: 1n};
   const taking = ask({takerBuys: 0n});
-  const answer = quote({...pool, money: 0n}, taking, true);
+  const answer = quote({...pool, money: contracts(300)}, taking, true);
   assert.equal(answer.qty, contracts(40));
   assert.equal(poolCanFund({capital: 0n, totalLockedMm: 0n}, taking, answer, market), false);
   assert.equal(poolCanFund({capital: contracts(14), totalLockedMm: 0n}, taking, answer, market), true);

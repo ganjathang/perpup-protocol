@@ -35,10 +35,11 @@ const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [
   if (given.record) given.record = record;
   return [name, hex(ix[builder](c, given))];
 }));
-const settlement = input.clock ? values.settlement(inputs, {slot: BigInt(input.clock.slot), now: BigInt(input.clock.now)}) : null;
+const clock = input.clock && {slot: BigInt(input.clock.slot), now: BigInt(input.clock.now)};
+const settlement = clock ? values.settlement(inputs, clock) : null;
 const {shares, held, minOut, flags} = input.redeem ?? {};
 const redemption = shares === undefined ? null
-  : values.resolvedRedemption(inputs, BigInt(shares), {held: held === undefined ? undefined : BigInt(held), minOut: BigInt(minOut ?? 0), flags: flags ?? 1});
+  : values.resolvedRedemption(inputs, BigInt(shares), {held: held === undefined ? undefined : BigInt(held), minOut: BigInt(minOut ?? 0), flags: flags ?? 1, clock});
 const last = input.last && values.lastShares(state, BigInt(input.last.extinguished), BigInt(input.last.held));
 console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last},
   (_, value) => (typeof value === 'bigint' ? value.toString() : value)));

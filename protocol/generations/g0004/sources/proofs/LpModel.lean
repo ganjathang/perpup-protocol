@@ -1099,7 +1099,7 @@ def step (s : State) : Action → Option State
       some { t with free := t.free - shares * t.equity / t.total, supply := t.supply - shares }
     else none
   | .recoverOrphan =>
-    if s.total = 0 ∧ s.pendingDeposit = 0 ∧ s.pendingRedeem = 0 ∧ s.owedQuote = 0 ∧ s.owedShares = 0 then
+    if s.total = 0 ∧ s.pendingDeposit = 0 ∧ s.pendingRedeem = 0 ∧ s.owedQuote = 0 ∧ s.owedShares = 0 ∧ s.phase = .resolved then
       let t := LpModel.settleFees s
       if t.quote = 0 then none
       else some { t with free := t.free - t.quote, feeEscrow := t.feeEscrow + t.quote, held := t.held + t.quote }

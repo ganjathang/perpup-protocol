@@ -69,7 +69,7 @@ namespace PerpUpG0004.Wrapper
 /-- The accrued reward is known before it is claimed, so the treasury's part is recorded before a
     token moves, and a counter that does not fit is refused first. -/
 @[noinline] def settleFees (block p : Ptr) : SolanaM Unit := do
-  let status ← knownMarket (← acc block Blk.market)
+  let status ← knownMarket (← acc block Blk.market) p
   -- Core closes a market only with empty pots, so nothing was left in one.
   if status == marketGone then return ()
   checkFeeAccounts block

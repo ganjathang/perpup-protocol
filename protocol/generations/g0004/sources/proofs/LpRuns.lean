@@ -451,16 +451,17 @@ theorem taken_ok {block status : UInt64} {s t : SvmState} (h : takeBuffer block 
     recorded, the reward is collected, the pool's part is deposited and the carry kept, and then the
     released buffer is taken. -/
 theorem settle_runs {block p : UInt64} {s t : SvmState} (h : settleFees block p s = .ok () t) :
-    ∃ status, knownMarket (s.readU64 (block + 8 * Blk.market)) s = .ok status s ∧ (status = marketGone ∧ t = s ∨
+    ∃ status, knownMarket (s.readU64 (block + 8 * Blk.market)) p s = .ok status s ∧ (status = marketGone ∧ t = s ∨
       status ≠ marketGone ∧ ∃ a b c : SvmState,
         let reward := s.readU64 (marketData block s + Mkt.rewardAccrued)
         creditTreasury p (treasuryFee reward (s.readU64 (p + Pool.feeCarry))) s = .ok () a
         ∧ collectReward block reward a = .ok () b
         ∧ depositEscrowed block (lpFee reward (b.readU64 (p + Pool.feeCarry))) b = .ok () c
         ∧ takeBuffer block status (c.writeU64 (p + Pool.feeCarry) (nextCarry reward (b.readU64 (p + Pool.feeCarry)))) = .ok () t) := by
-  have keep : Reads (knownMarket (s.readU64 (block + 8 * Blk.market))) := by
-    have : ∀ a, Reads (ownedByCore a) := fun a => by only_reads [ownedByCore, keyIs]
-    have : ∀ a, Reads (marketStatus a) := fun a => by only_reads [marketStatus]
+  have keep : Reads (knownMarket (s.readU64 (block + 8 * Blk.market)) p) := by
+    have : ∀ q a b c d, Reads (keyIs q a b c d) := fun q a b c d => by only_reads [keyIs]
+    have : ∀ a, Reads (ownedByCore a) := fun a => by only_reads [ownedByCore]
+    have : ∀ a q, Reads (marketStatus a q) := fun a q => by only_reads [marketStatus]
     only_reads [knownMarket]
   have fees : ∀ a, Reads (checkFeeAccounts a) := fun a => by
     have : ∀ a i, Reads (keyAt a i) := fun a i => by only_reads [keyAt]

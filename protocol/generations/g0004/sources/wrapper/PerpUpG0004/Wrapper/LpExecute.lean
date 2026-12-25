@@ -168,7 +168,7 @@ abbrev executeAliases : UInt64 := 15
 /-- Whether this execution prices the request. The one read of the clock is here, in an
     Active market only: everywhere else the asset goes back without a condition. -/
 @[noinline] def pricesRequest (arr r clock : Ptr) : SolanaM Bool := do
-  if (← knownMarket (← acc arr 3)) != 0 then return false
+  if (← knownMarket (← acc arr 3) (← dataAt arr 1)) != 0 then return false
   readClock clock
   return executesPriced true (ageOf (← loadU64 clock 0) (← loadU64 r Req.requestSlot))
 
@@ -242,7 +242,7 @@ abbrev cancelAliases : UInt64 := 6
 
 /-- Whether the state permits this cancellation. -/
 @[noinline] def checkCancellation (arr r : Ptr) (byOwner : Bool) : SolanaM Unit := do
-  if (← knownMarket (← acc arr 2)) != 0 then
+  if (← knownMarket (← acc arr 2) (← dataAt arr 1)) != 0 then
     let code := cancelCode false false false byOwner false 0
     SolanaM.require (code == 0) code
   else

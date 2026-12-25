@@ -16,7 +16,7 @@ mod pol {
     pub const SHARE_MINT: usize = 80; pub const FEE_CARRY: usize = 496; pub const LOCKED: usize = 504; pub const EPOCH: usize = 512;
     pub const ACCRUED: usize = 536; pub const PAID: usize = 544; pub const OWNERLESS: usize = 552; pub const PENDING_DEPOSIT: usize = 560;
     pub const PENDING_REDEEM: usize = 568; pub const OWED_QUOTE: usize = 576; pub const OWED_SHARES: usize = 584; pub const UNPAID: usize = 608;
-    pub const HELD: usize = 624;
+    pub const HELD: usize = 624; pub const MARKET_ID: usize = 464;
 }
 /// A request.
 mod req {
@@ -27,7 +27,7 @@ mod req {
 mod mkt {
     pub const STATUS: usize = 4; pub const INSURANCE: usize = 368; pub const MARK: usize = 280; pub const LAST_ORACLE: usize = 288;
     pub const TOTAL_PROFIT: usize = 376; pub const BUFFER: usize = 392; pub const REWARD: usize = 400; pub const RES_NUM: usize = 408;
-    pub const RES_DEN: usize = 416;
+    pub const RES_DEN: usize = 416; pub const ID: usize = 8;
 }
 mod pfl { pub const CAPITAL: usize = 104; pub const LOCKED: usize = 112; pub const IM: usize = 128; pub const LEGS: usize = 136; pub const LEG: usize = 96; }
 

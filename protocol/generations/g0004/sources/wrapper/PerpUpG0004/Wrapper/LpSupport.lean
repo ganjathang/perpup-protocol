@@ -73,9 +73,11 @@ decreasing_by exact loop_step h
 @[noinline] def ownedByCore (a : AccountView) : SolanaM Bool :=
   keyIs (AccountView.ownerPtr a) CORE_PROGRAM_0 CORE_PROGRAM_1 CORE_PROGRAM_2 CORE_PROGRAM_3
 
-/-- The status Core stores, `marketGone` or `marketMalformed`. An instruction that needs an Active market
+/-- The status Core stores for the pool's market, `marketGone` or `marketMalformed`. The pool's market is
+    one instance: the DEX and the number in `p`. Its account can be closed and reserved again at the same
+    address, so another instance there is gone like a closed account. An instruction that needs an Active market
     compares the result with 0; every other one goes through `knownMarket`. -/
-@[noinline] def marketStatus (market : AccountView) : SolanaM UInt64 := do
+@[noinline] def marketStatus (market : AccountView) (p : Ptr) : SolanaM UInt64 := do
   if !(← ownedByCore market) then return marketGone
   let len ← AccountView.dataLen market
   if len < 4 then return marketMalformed
@@ -83,12 +85,14 @@ decreasing_by exact loop_step h
   let magic ← loadU32 m 0
   if magic == closedMagic then return marketGone
   if magic != marketMagic || len != marketSize then return marketMalformed
+  if !(← keyIs (m + Mkt.dex) DEX_0 DEX_1 DEX_2 DEX_3) then return marketGone
+  if (← loadU64 m Mkt.marketId) != (← loadU64 p Pool.marketId) then return marketGone
   let status := (← loadU8 m Mkt.status).toUInt64
   return if status > 2 then marketMalformed else status
 
 /-- 0 Active, 1 winding down, 2 resolved, 3 gone. Malformed data is refused (1407). -/
-@[noinline] def knownMarket (market : AccountView) : SolanaM UInt64 := do
-  let status ← marketStatus market
+@[noinline] def knownMarket (market : AccountView) (p : Ptr) : SolanaM UInt64 := do
+  let status ← marketStatus market p
   SolanaM.require (status != marketMalformed) errNotResolved
   return status
 

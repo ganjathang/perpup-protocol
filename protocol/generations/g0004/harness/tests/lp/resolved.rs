@@ -100,7 +100,10 @@ fn every_order_out_of_a_resolved_market_pays_the_same_and_leaves_nothing() {
     }
 }
 
-/// Every share has left a running market: what stays in it is nobody's and goes to the treasury.
+/// Every share has left a running market: what stays in it is nobody's and goes to the treasury once
+/// the market is resolved.
+const ERR_ORPHAN_OPEN: u32 = 1453;
+const ERR_ORPHAN: u32 = 1444;
 #[test]
 fn what_nobody_owns_goes_to_the_treasury() {
     let (mut world, p) = World::graduated();
@@ -120,17 +123,55 @@ fn what_nobody_owns_goes_to_the_treasury() {
     world.priced_round(&p);
     world.executes(&p, join);
     assert_eq!(world.tokens(quote_of("alice")) - cash, USDC, "a pool without shares mints none");
-    let ix = world.ix_recover_orphan(&p);
-    world.ok("RecoverOrphan", ix, &[]);
-    assert_eq!((world.capital(&p), world.u(p.key, pol::HELD), world.u(p.key, pol::OWNERLESS)), (0, 2 * USDC, 2 * USDC));
+    // Closing traders may still need the money while the market runs or winds down.
+    world.refused("an active market", world.ix_recover_orphan(&p), &[], "Wrapper", ERR_ORPHAN_OPEN);
     let buffer = world.u(p.market, mkt::BUFFER);
     world.wind_down(&p);
+    world.refused("a market winding down", world.ix_recover_orphan(&p), &[], "Wrapper", ERR_ORPHAN_OPEN);
     world.resolve(&p, &[]);
     let ix = world.ix_recover_orphan(&p);
     world.ok("RecoverOrphan", ix, &[]);
     assert_eq!((world.u(p.market, mkt::BUFFER), world.u(p.key, pol::OWNERLESS)), (0, 2 * USDC + buffer));
+    assert_eq!((world.capital(&p), world.u(p.key, pol::HELD)), (0, 2 * USDC + buffer));
     let before = world.tokens(treasury());
     let ix = world.ix_claim_fees(&p);
     world.ok("ClaimFees", ix, &[]);
     assert_eq!(world.tokens(treasury()) - before, 2 * USDC + buffer);
+}
+
+/// Nothing is stuck while the money of an emptied pool waits for the resolution: a trader holds a position
+/// against it, a deposit waits, fees accrue, and at the end the market closes with every pot empty.
+#[test]
+fn an_emptied_pool_with_a_position_ends_with_nothing_left_behind() {
+    let (mut world, p) = World::graduated();
+    for (i, user) in ["alice", "bob", "carol"].into_iter().enumerate() {
+        let q = Redemption { nonce: i as u32, flags: ACCEPT_ZERO | NO_LOCK, ..redemption(user, world.held(&p, user)) };
+        let request = world.requests_redemption(&p, &q);
+        world.priced_round(&p);
+        world.executes(&p, request);
+    }
+    assert_eq!(world.total(&p), 0);
+    world.trader("dana", 1_000 * USDC);
+    world.donate(&p, "dana", false, 100 * USDC);
+    world.priced_round(&p);
+    world.trade(&p, "dana", true, false, world.capacity(&p) / 10);
+    assert!(world.position(&p, p.portfolio).is_some_and(|l| l.side != 0));
+    let join = world.requests_deposit(&p, &deposit("alice", USDC));
+    let cash = world.tokens(quote_of("alice"));
+    world.wind_down(&p);
+    let ix = world.ix_recover_orphan(&p);
+    world.refused("a deposit waits", ix, &[], "Wrapper", ERR_ORPHAN);
+    world.executes(&p, join);
+    assert_eq!(world.tokens(quote_of("alice")) - cash, USDC);
+    let ix = world.ix_recover_orphan(&p);
+    world.refused("a market winding down", ix, &[], "Wrapper", ERR_ORPHAN_OPEN);
+    world.resolve(&p, &["dana"]);
+    world.claim(&p, portfolio_of("dana"));
+    let ix = world.ix_recover_orphan(&p);
+    world.ok("RecoverOrphan", ix, &[]);
+    assert_eq!(world.capital(&p), 0);
+    for at in [mkt::BUFFER, mkt::REWARD] { assert_eq!(world.u(p.market, at), 0); }
+    let ix = world.ix_claim_fees(&p);
+    world.ok("ClaimFees", ix, &[]);
+    world.close_market(&p);
 }

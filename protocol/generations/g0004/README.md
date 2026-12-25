@@ -59,7 +59,9 @@ The matcher's ceiling is twice `C0`, and Core's market ceiling can be the tighte
 price fell. Core then refuses a fill that adds contracts to the market (error 114, the whole fill, no smaller one), so
 openings end first; a close that hands a position to the pool adds none and is not refused. `openingRoom` in
 `client/graduation.mjs` says for one direction what the next fill takes (against the pool's own position: what it holds,
-which the ceiling does not bind) and what that and one adding fill take together.
+which the ceiling does not bind) and what that and one adding fill take together. Two accounts that trade against each
+other can fill Core's ceiling and, with no funding, hold it for the price of their margin and one fee each. Every fill
+that would add contracts to the market is then refused; no principal moves, but the pool earns nothing from it.
 
 The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
 none of them; the Verifier derives all three again and compares them with the matcher's account.
@@ -133,10 +135,11 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
   given up within its stated limit.
 - A request is priced at the mark that the newest evidence shows.
 - The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the
-  resolution and is not touched before.
+  resolution, and only what is left of it then.
 - There is no capacity refresh and no pause; the matcher replaces both.
 - In a resolved market a holder redeems after every position was claimed, which anyone may do. The client says what an
-  instruction waits for and what anyone can send next, and names no amount before that.
+  instruction waits for, the step that the chain takes now or what is missing and who can supply it, and names no amount
+  before that.
 
 Three files of `sources/proofs/` are about the rules and one about the program. `LpModel.lean` restates the released
 arithmetic and request model for these rules, `LpDecision.lean` the decision of an execution, `LpPots.lean` who gets
@@ -169,6 +172,23 @@ Wrapper checks. They leave open:
 
 ### Limits
 
+- A deposit is at risk as a whole. The pool is the other side of its traders: each price move costs it its position
+  times the move, and nothing limits what many moves add up to short of the pool's money. The free money that is held
+  back against the margin protects the order of withdrawals, not their amount.
+- The buffer is not a promised amount. Before the resolution Core takes from it what a losing trader cannot pay.
+- A close that would add to the pool goes up to twice the pool's capacity at the current mark. After a strong price rise
+  it can be refused (`sources/matcher/README.md`).
+- A position that the pool already holds can grow in value until it ties up all free money. Redemptions then lock, and
+  their settlement waits until the position is smaller or the market ends.
+- The last mark stays in use until it is older than 9,000 slots. After a pause of the price updates a trader can open on
+  it, while no redemption can be priced.
+- While the mark is still moving to a new price, a pool with a position values nothing; the client says roughly how many
+  price steps that takes. A recommendation does not require the two to be equal.
+- `RecoverOrphan` is sent by anyone, once the market is resolved or gone and no share or request exists. It moves all
+  the free money of the pool to the treasury, including the unpaid gain that leavers gave up and the pool's four fifths
+  of the fees that were not yet settled.
+- A stranger's payment into the market's insurance pot, which has no key, keeps the market from being closed, and with
+  it the rent of its reservation.
 - A redemption in a running market gives up two things, which the client shows apart: the leaver's part of the pool's gain
   that is not paid yet, which the holder can bound, and of the market's buffer, which the pool only gets at the resolution.
 - Whoever redeems every share of a running market gives up the whole buffer: nobody is left to receive it, and after the

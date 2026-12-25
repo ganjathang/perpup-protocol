@@ -66,8 +66,8 @@ fn splitting_returns_a_small_share_of_what_was_paid() {
             within_the_share(label, one, split, pieces.into(), units.into());
         }
     }
-    let (one, split) = (beyond_a_small_capacity(1), beyond_a_small_capacity(100));
-    within_the_share("close beyond a small capacity", one, split, 100, u128::from(150 * ONE));
+    let (one, split) = (at_a_small_capacity(1), at_a_small_capacity(100));
+    within_the_share("close at a small capacity", one, split, 100, u128::from(10 * ONE));
     let (one, split) = (round_trips(1), round_trips(100));
     let million = u128::from(ONE);
     within_the_share("100 round trips", one * million, split * million, 10_000, u128::from(100 * 400 * ONE));
@@ -116,24 +116,22 @@ fn a_close_above_the_capacity_in_pieces() {
     assert_eq!([close(1), close(2), close(100)], [4_445_000_000_000, 4_444_100_000_000, 4_431_532_000_000]);
 }
 
-/// The pool holds 50 contracts long with money for a capacity of 5, and a taker who only reduces sells it 150 more.
-fn beyond_a_small_capacity(pieces: u64) -> u128 {
+/// The pool has money for a capacity of 5, a twentieth of that at `Init`, and a taker who only reduces sells it
+/// twice that.
+fn at_a_small_capacity(pieces: u64) -> u128 {
     let mut w = World::new(1_500 * ONE, WORKING);
-    let (ann, bob, carl) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE), w.owner(5_000 * ONE));
-    w.fill(&carl, sell(50 * ONE)).unwrap();
+    let (ann, bob) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     let pool = Owner { key: w.pool.key.insecure_clone(), ..w.pool };
-    w.refresh(pool.portfolio);
-    let spare = w.money(pool.portfolio) - 75 * ONE;
-    w.withdraw(&pool, spare);
-    let pair = w.trade_ix(&ann, &bob, 150 * ONE);
+    w.withdraw(&pool, 1_425 * ONE);
+    let pair = w.trade_ix(&ann, &bob, 10 * ONE);
     w.send(&[pair], &[&ann.key, &bob.key]).unwrap();
-    (0..pieces).map(|_| cost(w.fill(&ann, sell(150 * ONE / pieces).closing()).unwrap())).sum()
+    (0..pieces).map(|_| cost(w.fill(&ann, sell(10 * ONE / pieces).closing()).unwrap())).sum()
 }
 
 #[test]
-fn a_close_far_beyond_the_capacity_in_pieces() {
-    let (one, split) = (beyond_a_small_capacity(1), beyond_a_small_capacity(100));
-    assert_eq!([one, split], [14_745_000_000_000, 14_699_391_000_000]);
+fn a_close_at_a_small_capacity_in_pieces() {
+    let (one, split) = (at_a_small_capacity(1), at_a_small_capacity(100));
+    assert_eq!([one, split], [32_250_000_000, 32_249_300_000]);
 }
 
 /// A taker closes 200 contracts into the pool in `pieces` and takes them back in one fill, 100 times at one mark.

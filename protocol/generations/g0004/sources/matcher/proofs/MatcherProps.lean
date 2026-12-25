@@ -108,18 +108,20 @@ theorem mark_or_better (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) 
     split <;> omega
 
 /-- **The size of one quote**: a fill that reduces the pool is not larger than what the pool holds. Any other fill ends
-at the capacity or before, or, where Core holds the taker to reducing, at `maxOi` or before. This bounds what one quote
+at the capacity or before, or, where Core holds the taker to reducing, at twice the capacity or before; neither passes
+`maxOi`. This bounds what one quote
 offers from the position in the request, not the pool's position over time. -/
 theorem quote_size_bound (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (r : Answer)
     (ok : (quote p a closes).eval = .ok r) :
     (Reduces a → r.qty.toNat ≤ a.makerContracts.toNat) ∧
       (¬ Reduces a → a.makerContracts.toNat + r.qty.toNat ≤ p.maxOi.toNat) ∧
-      (¬ Reduces a → closes = false → a.makerContracts.toNat + r.qty.toNat ≤ capN p a) := by
+      (¬ Reduces a → closes = false → a.makerContracts.toNat + r.qty.toNat ≤ capN p a) ∧
+      (¬ Reduces a → a.makerContracts.toNat + r.qty.toNat ≤ 2 * capN p a) := by
   have v := quote_valid p a closes r ok
   obtain ⟨_, room, _, q, _⟩ := quote_answer p a closes f v r ok
   have within : r.qty.toNat ≤ roomN p a closes := by rw [q]; exact Nat.min_le_right _ _
   unfold roomN at within room
-  refine ⟨fun red => ?_, fun open_ => ?_, fun open_ no => ?_⟩
+  refine ⟨fun red => ?_, fun open_ => ?_, fun open_ no => ?_, fun open_ => ?_⟩
   · rwa [ite_eq_left red] at within
   · rw [ite_eq_right open_] at within room
     have : limitN p a closes ≤ p.maxOi.toNat := by unfold limitN; split <;> omega
@@ -127,6 +129,25 @@ theorem quote_size_bound (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p
   · rw [ite_eq_right open_] at within room
     have : limitN p a closes ≤ capN p a := by unfold limitN; rw [no]; exact Nat.min_le_left _ _
     omega
+  · rw [ite_eq_right open_] at within room
+    have : limitN p a closes ≤ 2 * capN p a := by unfold limitN; split <;> omega
+    omega
+
+/-- **The notional one quote can leave the pool with**: a fill that adds to the pool is quoted only up to a position
+whose notional at the quoted mark is two fifteenths of the pool's money or of the depth risk, whichever is less, at any
+mark. It is a bound for each quote and not an invariant: a position that exists grows with the price, and money can
+leave the pool. -/
+theorem added_notional_bound (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (r : Answer)
+    (ok : (quote p a closes).eval = .ok r) (adds : ¬ Reduces a) :
+    (a.makerContracts.toNat + r.qty.toNat) * a.mark.toNat * 15 ≤ 2 * min p.money.toNat p.depth.toNat * 1000000 := by
+  have bound := (quote_size_bound p a closes f r ok).2.2.2 adds
+  have capacity : capN p a * (15 * a.mark.toNat) ≤ min p.money.toNat p.depth.toNat * 1000000 := by
+    refine Nat.le_trans (Nat.mul_le_mul_right _ (Nat.min_le_left _ _)) (Nat.div_mul_le_self _ _)
+  have step := Nat.mul_le_mul_right (15 * a.mark.toNat) bound
+  rw [Nat.mul_assoc (a.makerContracts.toNat + r.qty.toNat), Nat.mul_comm a.mark.toNat 15]
+  refine Nat.le_trans step ?_
+  rw [Nat.mul_assoc 2, Nat.mul_assoc 2]
+  exact Nat.mul_le_mul_left 2 capacity
 
 /-- **A fill that reduces the pool is always quoted**: at any price age, at any capacity and any `maxOi`, for the asked
 quantity up to what the pool holds, at most the half-spread from the mark (rounded up to a tick). That it is quoted

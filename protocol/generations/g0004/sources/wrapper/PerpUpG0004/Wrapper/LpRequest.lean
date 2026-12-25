@@ -114,7 +114,7 @@ end Ask
   requireTokenProgram (← acc arr 9)
   requireSystem (← acc arr 10)
   SolanaM.require ((← loadU64 data 1) != 0) errZeroAmount
-  SolanaM.require ((← marketStatus market) == 0) errNotActive
+  SolanaM.require ((← marketStatus market p) == 0) errNotActive
   SolanaM.require (← tokensOf (← acc arr 5) (← acc arr 8) user) errTokenAccount
   SolanaM.require (← tokensOf (← acc arr 6) (← acc arr 7) user) errTokenAccount
   SolanaM.require (← undelegated (← acc arr 6)) errDelegated
@@ -156,7 +156,7 @@ end Ask
   requireTokenProgram (← acc arr 8)
   requireSystem (← acc arr 9)
   SolanaM.require ((← loadU64 data 1) != 0) errZeroAmount
-  SolanaM.require ((← marketStatus market) == 0) errNotActive
+  SolanaM.require ((← marketStatus market p) == 0) errNotActive
   SolanaM.require (← tokensOf (← acc arr 5) (← acc arr 7) user) errTokenAccount
   SolanaM.require (← undelegated (← acc arr 5)) errDelegated
   SolanaM.require (← quoteAccountOf (← acc arr 6) user) errTokenAccount

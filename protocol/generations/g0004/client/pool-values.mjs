@@ -7,6 +7,7 @@
 // The Wrapper values a pool after Core's refresh of the pool portfolio. The portfolio given here has to
 // be a refreshed one at the mark, as a simulation of that refresh returns it; a fee settlement in front
 // of every instruction is computed here.
+import {isEmpty} from './core-accounts.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
@@ -18,9 +19,17 @@ export const REDEEM_FLAGS = {acceptZero: 1, noLock: 4};
 /** Below this age of the market's last update a locked cohort can be settled. */
 export const SETTLE_MAX_AGE_SLOTS = POLICY.LP_SETTLE_MAX_AGE_SLOTS;
 
+/**
+ * The market as the pool knows it. Core can close a market and another can be reserved at the same address:
+ * an instance with another id is gone for this pool, like a closed account.
+ */
+export const asFound = (pool, market) => (market.state === 'gone' || market.state === 'malformed' || market.marketId === pool.marketId
+  ? market : {state: 'gone'});
+
 /** What the fee settlement moves: the pool's part of the reward with its carry, the treasury's part, and
     the market's buffer once the market is resolved. */
-export function settledFees(pool, market) {
+export function settledFees(pool, found) {
+  const market = asFound(pool, found);
   if (market.state === 'gone') return {toCapital: 0n, treasury: 0n, buffer: 0n, carry: pool.feeCarry};
   const share = market.rewardAccrued * POLICY.LP_FEE_SHARE_BPS + pool.feeCarry;
   const toPool = share / POLICY.BPS;
@@ -31,9 +40,24 @@ export function settledFees(pool, market) {
 const max0 = a => (a < 0n ? 0n : a);
 const larger = (a, b) => (a > b ? a : b);
 
-/** What an instruction on a pool waits for: the code the program refuses with today, why, and the
-    instruction that anyone can send next. */
-const waiting = (code, reason, send) => ({code, reason, send});
+/** What an instruction on a pool waits for: the code the program refuses with today, why, the step that the
+    chain takes now (or null), and in `needs` what that step or the next one requires and who can supply it. */
+const waiting = (code, reason, send, needs) => ({code, reason, send, ...(needs && {needs})});
+const needs = (what, from) => ({what, from});
+
+/** How often the mark has to take a step to reach `price`: with positions open, Core moves it by at most
+    `maxMoveBps` of itself at a time. Null when it cannot move that far. */
+export function markSteps(market, price) {
+  if (isEmpty(market)) return market.markPrice === price ? 0 : 1;
+  let mark = market.markPrice;
+  for (let steps = 0; steps <= 10_000; steps++) {
+    if (mark === price) return steps;
+    const most = mark * market.maxMoveBps / POLICY.BPS;
+    if (most === 0n) return null;
+    mark += price > mark ? smaller(price - mark, most) : -smaller(mark - price, most);
+  }
+  return null;
+}
 
 /**
  * The market as the pool's next instruction finds it. In a resolved market the Wrapper first sends the
@@ -41,12 +65,14 @@ const waiting = (code, reason, send) => ({code, reason, send});
  * reward pot. `claimed` is what the claim adds to the pool's capital. While another portfolio's gain is
  * open, what the pool will get is not known: the answer is what has to happen first.
  */
-export function afterClaim({pool, market, portfolio}) {
+export function afterClaim({pool, market: found, portfolio}) {
+  const market = asFound(pool, found);
   const own = portfolio.legs.find(leg => leg.market === pool.market);
   if (market.state !== 'resolved') return {market, own, claimed: 0n, waits: null};
   const gain = own ? own.posPnl : 0n;
   if (market.totalPosPnl > gain) {
-    return {market, own, claimed: 0n, waits: waiting(1412, 'gains of other portfolios in the market are not claimed yet', 'claimResolved')};
+    return {market, own, claimed: 0n, waits: waiting(1412, 'gains of other portfolios in the market are not claimed yet', 'claimResolved',
+      needs('the portfolios whose gain is open', 'anyone'))};
   }
   if (!own) return {market, own, claimed: 0n, waits: null};
   const claimed = market.resolvedDen === 0n ? 0n : gain * market.resolvedNum / market.resolvedDen;
@@ -157,22 +183,31 @@ export function redemptionOutcome(values, {shares, minOut, flags, maxForfeit}) {
 
 /**
  * What `RedeemResolved` does with `shares` of a holder who has `held`: its payment, the holder's part of
- * all that is there, or what refuses it.
+ * all that is there, or what refuses it. `clock` (`slot` and unix time `now`) tells what a market that is
+ * not resolved yet takes next.
  */
-export function resolvedRedemption(inputs, shares, {minOut = 0n, flags = 0, held = inputs.shareSupply} = {}) {
-  const {market, pool} = inputs;
+export function resolvedRedemption(inputs, shares, {minOut = 0n, flags = 0, held = inputs.shareSupply, clock} = {}) {
+  const {pool} = inputs;
+  const market = asFound(pool, inputs.market);
   if (flags !== 0 && flags !== REDEEM_FLAGS.acceptZero) return {waits: waiting(1403, 'this instruction takes no other flag than the accepted zero', null)};
   if (shares === 0n || shares > held) return {waits: waiting(1431, 'the holder does not have that many shares', null)};
   if (market.state === 'malformed') return {waits: waiting(1407, 'the market account cannot be read', null)};
-  if (market.state === 'active') return {waits: waiting(1407, 'the market is not resolved', 'requestRedeem')};
-  if (market.state === 'windDown') return {waits: waiting(1407, 'the market is winding down and not resolved yet', 'resolve')};
-  if (pool.lockedShares !== 0n) return {waits: waiting(1415, 'locked shares are settled first', 'settleLocked')};
+  if (market.state === 'active') {
+    return {waits: isOverdue(market, clock) ? overdue(1407) : waiting(1407, 'the market is not resolved', 'requestRedeem')};
+  }
+  if (market.state === 'windDown') return {waits: windingDown(1407, market)};
+  if (pool.lockedShares !== 0n) {
+    const first = settlement(inputs, clock).waits;
+    return {waits: waiting(1415, 'locked shares are settled first', first ? first.send : 'settleLocked', first?.needs)};
+  }
   const values = poolValues(inputs);
   if (values.waits) return {waits: values.waits};
   const pay = shares * values.equity / values.total;
   // The program takes a payment of nothing only with exactly this flag byte.
-  if (pay === 0n && flags !== REDEEM_FLAGS.acceptZero) return {waits: waiting(1446, 'these shares get nothing, which has to be accepted', null)};
-  if (pay < minOut) return {waits: waiting(1430, 'the payment is below the signed minimum', null)};
+  if (pay === 0n && flags !== REDEEM_FLAGS.acceptZero) {
+    return {waits: waiting(1446, 'these shares get nothing, which has to be accepted', null, needs('a signature that accepts nothing', 'the holder'))};
+  }
+  if (pay < minOut) return {waits: waiting(1430, 'the payment is below the signed minimum', null, needs('a signature with a lower minimum', 'the holder'))};
   return {waits: null, pay};
 }
 
@@ -183,6 +218,14 @@ export function cohortPayment({locked, total, equity, profit, available}) {
   if (locked * profit / total > 0n) return {code: 1442, payment};
   return {code: payment > available ? 1443 : null, payment};
 }
+
+/** Core lets anyone start the wind-down of this Active market now. */
+const isOverdue = (market, {slot}) => max0(slot - market.lastOracleSlot) > market.maxStaleness;
+const overdue = code => waiting(code, 'the market has had no price for too long', 'startWindDown');
+/** A market that winds down resolves once nobody holds anything in it. */
+const windingDown = (code, market) => (isEmpty(market)
+  ? waiting(code, 'the market is winding down and not resolved yet', 'resolve')
+  : waiting(code, 'positions are still open', 'clearPosition', needs('the portfolios that hold a position, each refreshed first', 'anyone')));
 
 const isLater = (a, b) => a > b;
 
@@ -197,32 +240,54 @@ export function isEvidenceUsable({price, mintRef}, {slot, now}) {
   return recent && signed && !armed;
 }
 
+/** What is missing when the price account cannot be used. */
+function publication(mintRef, {now}) {
+  const armed = mintRef?.armed === 1 && !isLater(mintRef.armedAt, now) && now - mintRef.armedAt < POLICY.ARMED_SECONDS;
+  return armed ? needs('the end of the armed movement limit, then a current price publication', 'time, then anyone with a current price update')
+    : needs('a current price publication', 'anyone with a current price update');
+}
+
 /**
  * What `SettleLocked` does at `clock` (`slot` and unix time `now`): what it waits for, or its payment and
  * what the cohort gives up of the unpaid gain and the buffer. With an open position `inputs` needs the
  * price account and the mint reference (`readPrice`, `readReference`).
  */
 export function settlement(inputs, clock) {
-  const {market, pool, portfolio, price, mintRef} = inputs;
+  const {pool, portfolio, price, mintRef} = inputs;
+  const market = asFound(pool, inputs.market);
   if (pool.lockedShares === 0n) return {waits: waiting(1441, 'no shares are locked', null)};
   if (market.state === 'malformed') return {waits: waiting(1407, 'the market account cannot be read', null)};
-  if (market.state === 'windDown') return {waits: waiting(1413, 'the market is winding down', 'resolve')};
+  if (market.state === 'windDown') return {waits: windingDown(1413, market)};
   if (market.state === 'active') {
-    const age = max0(clock.slot - market.lastOracleSlot);
-    if (age > market.maxStaleness) return {waits: waiting(1413, 'the market has had no price for too long', 'crank')};
-    if (age > SETTLE_MAX_AGE_SLOTS) return {waits: waiting(1471, 'the price of the market is too old', 'crank')};
+    if (isOverdue(market, clock)) return {waits: overdue(1413)};
+    const usable = Boolean(price && mintRef) && isEvidenceUsable({price, mintRef}, clock);
+    // The mark takes a price once in a slot, and only one that can be shown now.
+    const crank = (code, reason, more) => {
+      if (!usable) return waiting(code, reason, null, publication(mintRef, clock));
+      if (clock.slot <= market.lastOracleSlot) return waiting(code, reason, null, needs('the next slot', 'time'));
+      return {...waiting(code, reason, 'crank'), ...more};
+    };
+    if (max0(clock.slot - market.lastOracleSlot) > SETTLE_MAX_AGE_SLOTS) return {waits: crank(1471, 'the price of the market is too old')};
     if (portfolio.legs.some(leg => leg.market === pool.market && leg.side !== 0)) {
-      if (!price || !mintRef || !isEvidenceUsable({price, mintRef}, clock)) {
-        return {waits: waiting(1433, 'the pool holds a position and there is no recent price for it', 'publishPrice')};
+      if (!usable) return {waits: waiting(1433, 'the pool holds a position and there is no recent price for it', null, publication(mintRef, clock))};
+      if (market.markPrice !== price.price) {
+        const steps = markSteps(market, price.price);
+        const about = steps === null ? '' : `, about ${steps} price steps from here`;
+        return {waits: crank(1418, `valuations wait until the mark has reached the price${about}`, {steps})};
       }
-      if (market.markPrice !== price.price) return {waits: waiting(1418, 'the market has not taken the latest price', 'crank')};
     }
   }
   const values = poolValues(inputs);
   if (values.waits) return {waits: values.waits};
   const {code, payment} = cohortPayment(values);
-  if (code === 1442) return {waits: waiting(code, 'the gain of the locked shares is not paid yet', 'refresh')};
-  if (code === 1443) return {waits: waiting(code, 'the free money of the pool does not cover the locked shares', 'trade')};
+  if (code === 1442) {
+    return {waits: waiting(code, 'the gain of the locked shares is not paid yet', 'refresh',
+      needs('the losing positions, refreshed so that they pay it', 'anyone'))};
+  }
+  if (code === 1443) {
+    return {waits: waiting(code, 'the free money of the pool does not cover the locked shares', null,
+      needs('a trade that makes the position of the pool smaller', 'a trader'))};
+  }
   return {waits: null, payment, givenUp: givenUp(values, values.locked)};
 }
 

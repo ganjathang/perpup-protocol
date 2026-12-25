@@ -181,6 +181,7 @@ abbrev errFeeAccounts : UInt64 := 1445
 abbrev errZeroPayment : UInt64 := 1446
 abbrev errAccounting : UInt64 := 1447
 abbrev errEpochEnd : UInt64 := 1449
+abbrev errOrphanOpen : UInt64 := 1453
 abbrev errTreasury : UInt64 := 1455
 abbrev errNothingDue : UInt64 := 1456
 abbrev errMintInPlace : UInt64 := 1459

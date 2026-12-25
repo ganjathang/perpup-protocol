@@ -13,6 +13,12 @@ open LeanSVM
 
 namespace PerpUpG0004.Verifier
 
+/-- `m` is the instance the pool `l` graduated into, in the DEX of the release `r`. Core can close a market
+    and another can be reserved at its address. -/
+@[noinline] def samePoolMarket (m r l : Ptr) : SolanaM Bool := do
+  if !(← pubkeyEq (m + Mkt.dex) (r + Rel.preState)) then return false
+  return (← loadU64 m Mkt.marketId) == (← loadU64 l Pool.marketId)
+
 /-- The pool's matcher context, which its portfolio trades with, and money to trade on. The matcher
     stores no switch that could close it. -/
 @[noinline] def checkQuoting (arr r : Ptr) : SolanaM Unit := do
@@ -38,6 +44,7 @@ namespace PerpUpG0004.Verifier
   readClock clock
   requireForm (← acc arr 1) (r + Rel.core) marketSize marketMagic errMarketForm
   let m ← dataAt arr 1
+  SolanaM.require (← samePoolMarket m r l) errPoolMarketId
   SolanaM.require ((← loadU8 m Mkt.status) == 0) errNotActive
   let last ← loadU64 m Mkt.lastOracleSlot
   -- A slot ahead of the clock wraps to a large age.
@@ -49,8 +56,9 @@ namespace PerpUpG0004.Verifier
   requireFresh e clock
   requireNotArmed f clock
 
-/-- A market that ended: not Core's account any more, closed by Core, or resolved. -/
-@[noinline] def requireTerminal (market : AccountView) (core : Ptr) : SolanaM Unit := do
+/-- The pool's market ended: not Core's account any more, closed by Core, another instance, or resolved. -/
+@[noinline] def requireTerminal (market : AccountView) (r l : Ptr) : SolanaM Unit := do
+  let core := r + Rel.core
   if (← pubkeyEq (AccountView.ownerPtr market) core) then
     let len ← AccountView.dataLen market
     SolanaM.require (len >= 4) errNotResolved
@@ -58,6 +66,7 @@ namespace PerpUpG0004.Verifier
     let magic ← loadU32 m 0
     if magic == closedMagic then return ()
     SolanaM.require (magic == marketMagic && len == marketSize) errNotResolved
+    if !(← samePoolMarket m r l) then return ()
     SolanaM.require ((← loadU8 m Mkt.status) == 2) errNotResolved
   else return ()
 
@@ -67,7 +76,7 @@ namespace PerpUpG0004.Verifier
   let l ← poolRecord (← acc arr 2) (r + Rel.wrapper)
   requireSame (l + Pool.market) (← keyAt arr 1) errPoolMarket
   requireSame (l + Pool.release) (← keyAt arr 0) errPoolRelease
-  requireTerminal (← acc arr 1) (r + Rel.core)
+  requireTerminal (← acc arr 1) r l
 
 /-- No share of the pool exists and none can come back: none in circulation or escrow, none locked,
     none waiting for a redemption, none owed. Deposits that wait and quote that is owed do not count. -/

@@ -18,11 +18,11 @@ namespace PerpUpG0004.Wrapper
     freshness and the age of the last update are judged on the market's own fields. -/
 @[noinline] def prepareSettlement (block p : Ptr) : SolanaM Unit := do
   let market ← acc block Blk.market
-  let status ← knownMarket market
+  let status ← knownMarket market p
   if status >= 2 then
     claimPool block
     settleFees block p
-    SolanaM.require (← marketSwept market) errNotSwept
+    SolanaM.require (← marketSwept market p) errNotSwept
   else
     let clock ← stackAlloc 40
     SolanaM.require (status == 0) errWindDown
@@ -112,7 +112,7 @@ namespace PerpUpG0004.Wrapper
   SolanaM.require (← tokensOf source (← acc arr 2) (← keyAt arr 0)) errTokenAccount
   let shares ← loadU64 data 1
   SolanaM.require (shares != 0 && shares <= (← balance source)) errShares
-  SolanaM.require ((← knownMarket (← acc arr 3)) >= 2) errNotResolved
+  SolanaM.require ((← knownMarket (← acc arr 3) p) >= 2) errNotResolved
   SolanaM.require ((← loadU64 p Pool.lockedShares) == 0) errCohortOpen
   return p
 
@@ -128,7 +128,7 @@ namespace PerpUpG0004.Wrapper
   let p ← checkRedeemer arr data program
   claimPool block
   settleFees block p
-  SolanaM.require (← marketSwept (← acc arr 3)) errNotSwept
+  SolanaM.require (← marketSwept (← acc arr 3) p) errNotSwept
   let v ← stackAlloc PoolVal.block
   readValues block v
   let pay ← terminalPayment data v
@@ -143,7 +143,8 @@ namespace PerpUpG0004.Wrapper
 
 /-! ### 15 RecoverOrphan: [0 to 12 pool block]; data 1. -/
 
-/-- No share exists and no request has a claim (1444). Payments of settled epochs lie in the release
+/-- No share exists and no request has a claim (1444). The market has to be resolved or gone as well
+    (1453): until then the money stays where closing traders may need it. Payments of settled epochs lie in the release
     escrow, which this instruction never touches. -/
 @[noinline] def requireOwnerless (block p : Ptr) : SolanaM Unit := do
   SolanaM.require ((← supply (← acc block Blk.shareMint)) == 0 && (← loadU64 p Pool.lockedShares) == 0) errOrphan
@@ -151,18 +152,13 @@ namespace PerpUpG0004.Wrapper
   SolanaM.require ((← loadU64 p Pool.owedQuote) == 0 && (← loadU64 p Pool.owedShares) == 0) errOrphan
 
 @[noinline] def recoverOrphan (block program : Ptr) : SolanaM Unit := do
-  let clock ← stackAlloc 40
   let v ← stackAlloc PoolVal.block
   blockWritable block
   let p ← lpPool (← acc block Blk.pool) program
   blockBindings block p program
   requireOwnerless block p
-  let status ← knownMarket (← acc block Blk.market)
-  if status >= 2 then claimPool block
-  else
-    readClock clock
-    checkValuation block clock status false
-    refreshPool block status
+  SolanaM.require ((← knownMarket (← acc block Blk.market) p) >= 2) errOrphanOpen
+  claimPool block
   settleFees block p
   readValues block v
   let amount ← loadU64 v PoolVal.available
