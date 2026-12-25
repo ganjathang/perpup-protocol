@@ -94,13 +94,25 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
 - The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the
   resolution and is not touched before.
 - There is no capacity refresh and no pause; the matcher replaces both.
-- In a resolved market a holder redeems after every position was claimed, which anyone may do.
+- In a resolved market a holder redeems after every position was claimed, which anyone may do. The client says what an
+  instruction waits for and what anyone can send next, and names no amount before that.
 
 `sources/proofs/LpModel.lean` restates the released arithmetic and request model for these rules, `LpDecision.lean` the
-decision of an execution and `LpPots.lean` three statements about who gets what. The released theorems about whole runs of
-the instructions (no dilution by a deposit, the last holder, the holders' cover, currency of an execution, the settlement
-runs) are not yet proved for these sources, and neither is that Core's refresh books every loss or accepts every payment
-the pool values allow.
+decision of an execution and `LpPots.lean` statements about who gets what. In the model, the buffer is released by the
+resolution once and counted in one place, every receipt of a settled cohort is covered, and whoever holds every share is
+paid all of the equity and not the buffer. As arithmetic, a joiner dilutes nobody whatever of the unpaid gain arrives,
+and a payment within the free money keeps the margin covered five times. None of this is a statement about runs of the
+program: that an execution refreshes before it prices, the settlement runs and the released run theorems are not yet
+proved for these sources, and neither is that Core's refresh books every loss or accepts every such payment.
+
+### Limits
+
+- A redemption in a running market gives up two things, which the client shows apart: the leaver's part of the pool's gain
+  that is not paid yet, which the holder can bound, and of the market's buffer, which the pool only gets at the resolution.
+- Whoever redeems every share of a running market gives up the whole buffer: nobody is left to receive it, and after the
+  resolution it goes to the treasury. The same holds for the settlement of the last locked shares. Keeping a small rest of
+  shares avoids that; `lastShares` of `client/pool-values.mjs` suggests one and blocks nothing.
+- While such a rest exists the pool is not empty: it takes joiners, at a price that includes the buffer.
 
 ## What is checked, and how
 

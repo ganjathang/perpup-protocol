@@ -852,8 +852,10 @@ structure Claim where
   holder : Nat
   due : Nat
 
-/-- One pool with its four escrows. `income` and `returned` are what Core's reward holds for this
-    pool: fee income, and the returned buffer as the rule of 11.6 finds it. -/
+/-- One pool with its four escrows. `income` is the fee income in Core's reward pot. `buffer` is the
+    market's buffer pot while the market is not resolved, `returned` the same money from the resolution on,
+    until a fee settlement takes it into the pool's capital, and `taken` what settlements took. `taken` is
+    a record of the model alone. -/
 structure State where
   phase : Phase
   swept : Bool
@@ -867,6 +869,7 @@ structure State where
   buffer : Nat
   income : Nat
   returned : Nat
+  taken : Nat
   carry : Nat
   depositEscrow : Nat
   shareEscrow : Nat
@@ -888,7 +891,7 @@ def State.equity (s : State) : Nat := s.free + s.margin
 def State.total (s : State) : Nat := s.supply + s.locked
 def State.quote (s : State) : Nat := available s.free s.equity s.initial
 
-/-- Fee settlement: the LP part and the whole returned buffer become pool capital. -/
+/-- Fee settlement: the LP part and the whole released buffer become pool capital. -/
 def settleFees (s : State) : State :=
   { s with
     free := s.free + lpPart s.income s.carry + s.returned
@@ -896,7 +899,8 @@ def settleFees (s : State) : State :=
     feeEscrow := s.feeEscrow + (s.income - lpPart s.income s.carry)
     held := s.held + (s.income - lpPart s.income s.carry)
     income := 0
-    returned := 0 }
+    returned := 0
+    taken := s.taken + s.returned }
 
 def usesLot (r : Request) : Bool := !r.deposit && !r.noLock
 
@@ -974,12 +978,12 @@ def cohortPayment (s : State) : Nat := s.locked * s.equity / s.total
 /-- One step. The last two are not steps of this program: anybody can take them with the Token program or
     with Core. A refusal is `none`. Evidence, valuation and Core's freshness are given as flags. -/
 inductive Action
-  /-- Trading and Core operations before the sweep; fee income only grows. -/
+  /-- Trading and Core operations before the resolution; fee income only grows. -/
   | market (free margin initial profit fees buffer : Nat)
   | windDown
   | resolve
-  /-- The last resolved claim: the pool has its profit, holds no margin, and the buffer is swept. -/
-  | sweep (free fees buffer : Nat)
+  /-- The last resolved claim: the pool has its profit and holds no margin. -/
+  | sweep (free fees : Nat)
   /-- Unsolicited tokens sent to the four escrows. -/
   | donate (deposit shares release fee : Nat)
   | request (r : Request)
@@ -1020,12 +1024,13 @@ def settleCohort (s : State) : Option State :=
 
 def step (s : State) : Action → Option State
   | .market free margin initial profit fees buffer =>
-    if s.swept then none else some { s with free, margin, initial, profit, buffer, income := s.income + fees }
+    if s.swept = true ∨ s.phase = .resolved then none else some { s with free, margin, initial, profit, buffer, income := s.income + fees }
   | .windDown => if s.phase = .active then some { s with phase := .windDown } else none
-  | .resolve => if s.phase = .windDown then some { s with phase := .resolved } else none
-  | .sweep free fees buffer =>
+  | .resolve =>
+    if s.phase = .windDown then some { s with phase := .resolved, returned := s.returned + s.buffer, buffer := 0 } else none
+  | .sweep free fees =>
     if s.phase = .resolved ∧ s.swept = false then
-      some { s with swept := true, free, margin := 0, initial := 0, profit := 0, buffer := 0, income := s.income + fees, returned := buffer }
+      some { s with swept := true, free, margin := 0, initial := 0, profit := 0, income := s.income + fees }
     else none
   | .donate d m l f =>
     if s.shareEscrow + m ≤ s.supply then
@@ -1344,7 +1349,7 @@ theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) 
     · cases e; exact { h with }
   | windDown => simp only [step] at e; split at e <;> cases e; exact { h with }
   | resolve => simp only [step] at e; split at e <;> cases e; exact { h with }
-  | sweep free fees buffer => simp only [step] at e; split at e <;> cases e; exact { h with }
+  | sweep free fees => simp only [step] at e; split at e <;> cases e; exact { h with }
   | donate d m l f =>
     have a := h.depositEscrow
     have b := h.shareEscrow
@@ -1570,11 +1575,198 @@ theorem run_inv {s t : State} (h : Inv s) (l : List Action) (e : run s l = some 
 /-- A pool as graduation leaves it. -/
 def start (supply free : Nat) : State :=
   { phase := .active, swept := false, supply, locked := 0, free, margin := 0, initial := 0, profit := 0, buffer := 0, income := 0, returned := 0,
-    carry := 0, depositEscrow := 0, shareEscrow := 0, releaseEscrow := 0, feeEscrow := 0, pendingDeposit := 0, pendingRedeem := 0,
+    taken := 0, carry := 0, depositEscrow := 0, shareEscrow := 0, releaseEscrow := 0, feeEscrow := 0, pendingDeposit := 0, pendingRedeem := 0,
     owedQuote := 0, owedShares := 0, unpaid := 0, held := 0, epoch := 0, requests := [], reserved := [], cohort := [], claims := [] }
 
 theorem start_inv (supply free : Nat) : Inv (start supply free) := by
   constructor <;> simp [start, sumOf, Tiles]
+
+/-! ### The buffer is released at the resolution, once
+
+The program takes the buffer pot with the first fee settlement after the resolution, before or after
+outside claims finish, and Core takes no money into the pot of a resolved market. -/
+
+/-- The money of the buffer is in one place in every phase: before the resolution in the pot, where a
+    joiner's price counts it once; from then on released or taken, and the price counts the pot no more. -/
+structure BufferPlace (s : State) : Prop where
+  running : s.phase ≠ .resolved → s.returned = 0 ∧ s.taken = 0
+  ended : s.phase = .resolved → s.buffer = 0 ∧ s.counted = 0
+
+/-- What a step may change of the buffer's places. -/
+def keepsBuffer (s t : State) : Prop :=
+  t.phase = s.phase ∧ t.buffer = s.buffer ∧ t.returned + t.taken = s.returned + s.taken
+    ∧ (s.returned = 0 → t.returned = 0 ∧ t.taken = s.taken)
+
+theorem keeps_refl (s : State) : keepsBuffer s s := ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+
+theorem keeps_settle (s : State) : keepsBuffer s (LpModel.settleFees s) :=
+  ⟨rfl, rfl, by simp only [LpModel.settleFees]; omega, fun z => ⟨rfl, by simp only [LpModel.settleFees]; omega⟩⟩
+
+theorem keeps_trans {s t u : State} (a : keepsBuffer s t) (b : keepsBuffer t u) : keepsBuffer s u :=
+  ⟨b.1.trans a.1, b.2.1.trans a.2.1, b.2.2.1.trans a.2.2.1,
+    fun z => ⟨(b.2.2.2 (a.2.2.2 z).1).1, (b.2.2.2 (a.2.2.2 z).1).2.trans (a.2.2.2 z).2⟩⟩
+
+theorem keeps_finish (s : State) (r : Request) (q m : Nat) (qo so : Bool) : keepsBuffer s (finish s r q m qo so) :=
+  ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+
+theorem keeps_giveBack (s : State) (r : Request) (ok : Bool) : keepsBuffer s (giveBack s r ok) := by
+  unfold giveBack
+  split <;> exact keeps_finish _ _ _ _ _ _
+
+theorem keeps_deposit (s : State) (r : Request) (qo so : Bool) : keepsBuffer s (executeDeposit s r qo so) := by
+  unfold executeDeposit
+  simp only
+  split
+  · exact keeps_giveBack _ _ _
+  · exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+
+theorem keeps_redemption (s : State) (r : Request) (qo so : Bool) : keepsBuffer s (executeRedemption s r qo so) := by
+  unfold executeRedemption
+  split
+  · exact keeps_giveBack _ _ _
+  · exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+
+/-- Only a market action, the wind-down and the resolution change where the buffer's money is; every other
+    step leaves it or takes the released part into the capital. -/
+theorem step_keeps_buffer {s t : State} (a : Action) (e : step s a = some t)
+    (nm : ∀ f m i p g b, a ≠ .market f m i p g b) (nw : a ≠ .windDown) (nr : a ≠ .resolve) : keepsBuffer s t := by
+  cases a with
+  | market f m i p g b => exact absurd rfl (nm f m i p g b)
+  | windDown => exact absurd rfl nw
+  | resolve => exact absurd rfl nr
+  | sweep f g => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+  | donate => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+  | request => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+  | execute id evidence age qo mo =>
+    simp only [step] at e
+    split at e
+    · cases e
+    · split at e
+      · cases e
+      · split at e
+        · split at e
+          · cases e
+          · split at e
+            · cases e; exact keeps_trans (keeps_settle s) (keeps_deposit _ _ _ _)
+            · cases e; exact keeps_trans (keeps_settle s) (keeps_redemption _ _ _ _)
+        · cases e; exact keeps_giveBack _ _ _
+  | cancel id qualifies interrupted owner armed age ok =>
+    simp only [step] at e
+    split at e
+    · cases e
+    · split at e
+      · cases e
+      · cases e; exact keeps_giveBack _ _ _
+  | collectRequest id caller =>
+    simp only [step] at e
+    split at e
+    · cases e
+    · split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+  | settleLocked o =>
+    have cohort (u : State) (x : settleCohort (LpModel.settleFees s) = some u) : keepsBuffer s u := by
+      unfold settleCohort at x
+      split at x <;> cases x
+      exact keeps_trans (keeps_settle s) ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+    simp only [step] at e
+    split at e
+    · cases e
+    · split at e
+      · cases e
+      · exact cohort t e
+    · split at e
+      · exact cohort t e
+      · cases e
+  | collectLocked holder index =>
+    simp only [step] at e
+    split at e
+    · cases e
+    · split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+  | settleFees => simp only [step] at e; cases e; exact keeps_settle s
+  | claimFees => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+  | redeemResolved shares =>
+    simp only [step] at e
+    split at e <;> cases e
+    exact keeps_trans (keeps_settle s) ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+  | recoverOrphan =>
+    simp only [step] at e
+    split at e
+    · split at e
+      · cases e
+      · cases e; exact keeps_trans (keeps_settle s) ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+    · cases e
+  | outsideBurn n => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+  | outsideDeposit n => simp only [step] at e; cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
+
+theorem step_place {s t : State} (h : BufferPlace s) (a : Action) (e : step s a = some t) : BufferPlace t := by
+  by_cases nm : ∃ f m i p g b, a = .market f m i p g b
+  · obtain ⟨f, m, i, p, g, b, rfl⟩ := nm
+    simp only [step] at e
+    split at e <;> cases e
+    rename_i c
+    have nr : s.phase ≠ .resolved := fun x => c (Or.inr x)
+    exact ⟨fun _ => h.running nr, fun x => absurd x nr⟩
+  by_cases nw : a = .windDown
+  · subst nw
+    simp only [step] at e
+    split at e <;> cases e
+    rename_i c
+    have nr : s.phase ≠ .resolved := by rw [c]; decide
+    exact ⟨fun _ => h.running nr, fun x => by cases x⟩
+  by_cases nr : a = .resolve
+  · subst nr
+    simp only [step] at e
+    split at e <;> cases e
+    exact ⟨fun x => absurd rfl x, fun _ => ⟨rfl, by simp [State.counted]⟩⟩
+  have k := step_keeps_buffer a e (fun f m i p g b x => nm ⟨f, m, i, p, g, b, x⟩) nw nr
+  refine ⟨fun x => ?_, fun x => ?_⟩
+  · have o := h.running (by rw [← k.1]; exact x)
+    have z := k.2.2.2 o.1
+    exact ⟨z.1, z.2.trans o.2⟩
+  · have o := h.ended (by rw [← k.1]; exact x)
+    have p : t.phase ≠ .active := by rw [x]; decide
+    exact ⟨k.2.1.trans o.1, by simp [State.counted, p]⟩
+
+/-- **No figure counts the buffer twice.** In every state a run can reach, the released buffer is zero
+    before the resolution, and after it the pot is empty and no price adds it to the capital. -/
+theorem buffer_has_one_place {supply free : Nat} {l : List Action} {s : State} (e : run (start supply free) l = some s) :
+    BufferPlace s := by
+  have keep : ∀ (l : List Action) (u v : State), BufferPlace u → run u l = some v → BufferPlace v := by
+    intro l
+    induction l with
+    | nil => intro u v h e; cases e; exact h
+    | cons a rest ih =>
+      intro u v h e
+      obtain ⟨w, one, more⟩ := run_cons e
+      exact ih w v (step_place h a one) more
+  refine keep l _ s ⟨fun _ => ⟨rfl, rfl⟩, fun x => ?_⟩ e
+  cases x
+
+/-- **The resolution releases the buffer exactly once.** It moves the whole pot, and whatever follows,
+    in any order, the released and the taken part add up to it: nothing is released again and nothing of it
+    is lost. -/
+theorem buffer_released_once {s t u : State} (p : BufferPlace s) (r : step s .resolve = some t) (l : List Action)
+    (e : run t l = some u) : u.buffer = 0 ∧ u.returned + u.taken = s.buffer := by
+  have w : s.phase = .windDown := by
+    simp only [step] at r
+    split at r
+    · assumption
+    · cases r
+  have o := p.running (by rw [w]; decide)
+  simp only [step, w, ite_true, Option.some.injEq] at r
+  have first : t.phase = .resolved ∧ t.buffer = 0 ∧ t.returned + t.taken = s.buffer := by
+    subst r
+    exact ⟨rfl, rfl, by simp only [o.1, o.2]; omega⟩
+  clear r
+  induction l generalizing t with
+  | nil => cases e; exact ⟨first.2.1, first.2.2⟩
+  | cons a rest ih =>
+    obtain ⟨v, one, more⟩ := run_cons e
+    refine ih (t := v) more ?_
+    have nw : a ≠ .windDown := fun x => by subst x; simp [step, first.1] at one
+    have nr : a ≠ .resolve := fun x => by subst x; simp [step, first.1] at one
+    have nm : ∀ f m i q g b, a ≠ .market f m i q g b := fun f m i q g b x => by subst x; simp [step, first.1] at one
+    have k := step_keeps_buffer a one nm nw nr
+    exact ⟨k.1.trans first.1, k.2.1.trans first.2.1, k.2.2.1.trans first.2.2⟩
 
 /-- **TH-23.** The escrow invariants of section 5.4 in every reachable state. -/
 theorem escrows_cover {supply free : Nat} {l : List Action} {s : State} (e : run (start supply free) l = some s) :
@@ -1705,7 +1897,7 @@ theorem swept_step {s t : State} (r : s.phase = .resolved) (w : s.swept = true) 
   | settleLocked o => cases n
   | outsideBurn => cases x
   | outsideDeposit => cases x
-  | market => simp [step, w] at e
+  | market => simp [step, w, r] at e
   | windDown => simp [step, r] at e
   | resolve => simp [step, r] at e
   | sweep => simp [step, w] at e
@@ -1775,8 +1967,8 @@ theorem cohort_payment_fixed {s t u : State} (h : Inv s) (r : s.phase = .resolve
 /-- A swept pool with the equity 101, one ordinary and one locked share. -/
 def twoShares : State :=
   { phase := .resolved, swept := true, supply := 1, locked := 1, free := 101, margin := 0, initial := 0, profit := 0, buffer := 0, income := 0,
-    returned := 0, carry := 0, depositEscrow := 0, shareEscrow := 0, releaseEscrow := 0, feeEscrow := 0, pendingDeposit := 0,
-    pendingRedeem := 0, owedQuote := 0, owedShares := 0, unpaid := 0, held := 0, epoch := 0, requests := [], reserved := [],
+    returned := 0, taken := 0, carry := 0, depositEscrow := 0, shareEscrow := 0, releaseEscrow := 0, feeEscrow := 0,
+    pendingDeposit := 0, pendingRedeem := 0, owedQuote := 0, owedShares := 0, unpaid := 0, held := 0, epoch := 0, requests := [], reserved := [],
     cohort := [⟨0, 0, 1⟩], claims := [] }
 
 /-- The locked share receives 50. After a burn of the other share it receives 101, and after an outside
@@ -1868,5 +2060,45 @@ theorem dry_redemption {s : State} {r : Request} (hq : s.quote = 0) (hr : r.amou
 theorem forfeit_bounded {s : State} {r : Request} (h : redeemReturns s r = false) : forfeitFor s r ≤ r.maxForfeit := by
   simp only [redeemReturns, Bool.or_eq_false_iff, decide_eq_false_iff_not] at h
   exact Nat.le_of_not_gt h.1.2
+
+/-! ### Holders are covered, and the last one -/
+
+/-- **Every receipt of a settled cohort is covered by the release escrow**, in every reachable state:
+    what the receipts say adds up to what the program holds back for them, and the escrow has it. -/
+theorem holders_covered {supply free : Nat} {l : List Action} {s : State} (e : run (start supply free) l = some s) :
+    (s.claims.map (·.due)).sum ≤ s.releaseEscrow := by
+  have h := run_inv (start_inv supply free) l e
+  rw [← h.unpaid]
+  exact h.release
+
+/-- **Whoever holds every share gets all of the equity, and not the buffer.** With the pool's money free,
+    nothing locked and an execution that does not return the request, the last holder is paid the whole
+    equity, no share remains, and the buffer pot of the market is as before. -/
+theorem last_holder {s : State} {r : Request} (all : r.amount = s.supply) (unlocked : s.locked = 0)
+    (shares : 0 < s.supply) (money : s.equity ≤ s.quote) (goes : redeemReturns s r = false) (qo so : Bool) :
+    paymentFor s r = s.equity ∧ (executeRedemption s r qo so).supply = 0
+      ∧ (executeRedemption s r qo so).buffer = s.buffer := by
+  have total : s.total = s.supply := by simp [State.total, unlocked]
+  have paid : paidFor s r = s.supply := by
+    unfold paidFor payable
+    split
+    · exact all
+    · rename_i nz
+      rw [all, total]
+      refine Nat.min_eq_left ?_
+      have pos : 0 < s.supply * s.equity := Nat.mul_pos shares (Nat.pos_of_ne_zero nz)
+      rw [Nat.le_div_iff_mul_le pos]
+      have le := Nat.mul_le_mul_left (s.supply * s.supply) money
+      simp only [Nat.mul_comm, Nat.mul_assoc] at le ⊢
+      exact le
+  refine ⟨?_, ?_, ?_⟩
+  · unfold paymentFor
+    rw [paid, total, Nat.mul_div_cancel_left _ shares]
+  · unfold executeRedemption
+    rw [goes]
+    simp [finish, all]
+  · unfold executeRedemption
+    rw [goes]
+    simp [finish]
 
 end PerpUpG0004.LpModel

@@ -55,3 +55,5 @@ include!("lp/resolved.rs");
 include!("lp/register.rs");
 include!("lp/client.rs");
 include!("lp/rights.rs");
+include!("lp/exits.rs");
+include!("lp/faults.rs");

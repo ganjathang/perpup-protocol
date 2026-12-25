@@ -207,9 +207,9 @@ fault_build() (
   directory="$stage/faults/$1"
   mkdir -p "$directory/PerpUpG0004"
   cp -R "$programs/PerpUpG0004/." "$directory/PerpUpG0004/"
-  node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004/Wrapper"
+  modules="$(node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004/Wrapper")"
   export LEAN_PATH="$directory:$lean_path"
-  for module in Graduate Program; do
+  for module in $modules; do
     lean -R "$directory" -o "$directory/PerpUpG0004/Wrapper/$module.olean" "$directory/PerpUpG0004/Wrapper/$module.lean"
   done
   cd "$upstream"

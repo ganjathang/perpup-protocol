@@ -24,6 +24,26 @@ theorem leave_no_dilution {E T paid pay : Nat} (inside : paid ≤ T) (fair : pay
 /-- The payment the program computes is such a payment. -/
 theorem payment_fair (E T paid : Nat) : (paid * E / T) * T ≤ paid * E := Nat.div_mul_le_self _ _
 
+/-- **A joiner lowers nobody's share, whatever of the unpaid gain finally arrives.** `base` is the equity,
+    the whole unpaid gain `R` and the buffer, and a joiner pays for `minted` shares at least their part of
+    it, rounded up (`LpModel.cost_bounds`). Whether `U ≤ R` of the gain is paid in the end, a share of
+    those who stayed is worth at least what it would have been worth without the joiner. -/
+theorem deposit_no_dilution {E R B T minted cost U : Nat} (paid : minted * (E + R + B) ≤ cost * T) (part : U ≤ R) :
+    (E + U + B) * (T + minted) ≤ (E + cost + U + B) * T := by
+  have le : minted * (E + U + B) ≤ cost * T :=
+    Nat.le_trans (Nat.mul_le_mul_left _ (by omega)) paid
+  have split : E + cost + U + B = E + U + B + cost := by omega
+  rw [split, Nat.mul_add (E + U + B) T minted, Nat.add_mul (E + U + B) cost T, Nat.mul_comm (E + U + B) minted]
+  omega
+
+/-- **A payment within the pool's free money leaves its margin covered five times.** Core asks that the
+    equity still covers the initial margin once; that it then accepts the withdrawal is Core's statement
+    and not proved here. -/
+theorem reserve_passes_core {F E I pay : Nat} (within : pay ≤ available F E I) (some : 0 < pay) :
+    5 * I ≤ E - pay ∧ pay ≤ F := by
+  unfold available at within
+  split at within <;> omega
+
 /-- **The pots are split the same whatever else is there.** A settlement gives the treasury its part of the
     reward pot alone: neither the pool's capital, nor the buffer, nor a donation to any escrow moves it. The
     pool receives its part of the reward and the whole buffer that has been released. -/

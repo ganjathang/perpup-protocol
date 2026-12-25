@@ -16,8 +16,9 @@ const DOWN: u64 = 45_000_000;
 impl World {
     /// Tom is long one largest opening against the pool, and the mark has moved to `price`. Fees are
     /// settled, so that the pool's money is what the next instruction reads.
-    fn positioned(price: u64) -> (Self, Pool) {
-        let (mut world, p) = Self::graduated();
+    fn positioned(price: u64) -> (Self, Pool) { Self::positioned_with(&[], price) }
+    fn positioned_with(replaced: &[(&str, &str)], price: u64) -> (Self, Pool) {
+        let (mut world, p) = Self::graduated_with(replaced);
         world.trader("tom", 1_000 * USDC);
         world.trade(&p, "tom", true, false, world.capacity(&p));
         if price != world.mark(&p) { world.mark_to(&p, price); }

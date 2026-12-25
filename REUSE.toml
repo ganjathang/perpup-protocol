@@ -139,6 +139,7 @@ path = [
   "protocol/generations/g0004/harness/Cargo.lock",
   "protocol/generations/g0004/harness/Cargo.toml",
   "protocol/generations/g0004/harness/pinned.json",
+  "protocol/generations/g0004/sources/proofs/decisions.json",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 The PerpUp Authors"

@@ -18,13 +18,12 @@ const market = readMarket(account(input.accounts.market), c.core);
 const portfolio = readPortfolio(account(input.accounts.portfolio), c.core);
 const shareSupply = readMint(account(input.accounts.shareMint)).supply;
 const record = input.accounts.request && readRecord('request', account(input.accounts.request), c.wrapper);
-const state = values.poolValues({pool, shareSupply, market, portfolio});
-
-const numbers = object => Object.fromEntries(Object.entries(object).map(([name, value]) => [name, BigInt(value)]));
+const inputs = {pool, shareSupply, market, portfolio};
+const state = values.poolValues(inputs);
 const hex = built => built && {program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])};
 
 let outcome = null;
-if (record) {
+if (record && market.state === 'active') {
   outcome = record.kind === 0 ? values.depositOutcome(state, record) : values.redemptionOutcome(state, {...record, shares: record.amount});
 }
 const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [builder, args]]) => {
@@ -35,6 +34,8 @@ const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [
   if (given.record) given.record = record;
   return [name, hex(ix[builder](c, given))];
 }));
-const cohort = state && values.cohortPayment(state);
-console.log(JSON.stringify({state, outcome, record, built, cohort},
+const settlement = input.slot === undefined ? null : values.settlement(inputs, BigInt(input.slot));
+const redemption = input.redeem === undefined ? null : values.resolvedRedemption(inputs, BigInt(input.redeem));
+const last = input.last && values.lastShares(state, BigInt(input.last.burned), BigInt(input.last.held));
+console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last},
   (_, value) => (typeof value === 'bigint' ? value.toString() : value)));
