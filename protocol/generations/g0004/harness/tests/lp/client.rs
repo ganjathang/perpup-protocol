@@ -180,3 +180,27 @@ fn the_client_predicts_the_cohort_and_a_resolved_redemption() {
     world.ok("SettleLocked", ix, &[&opener()]);
     assert_eq!(world.tokens(p.release_escrow) - release, number(&told["settlement"]["payment"]));
 }
+
+/// The two numbers of `markSteps`, counted against the programs from a mark that moved in the slot before.
+#[test]
+fn the_mark_takes_as_many_cranks_as_the_client_says() {
+    let (mut world, p) = World::positioned(50_000_000);
+    world.priced_round(&p);
+    world.next_round(&p, 51_000_000);
+    world.crank(&p);
+    assert!(world.mark(&p) > 50_000_000 && world.mark(&p) < 51_000_000, "a position holds the mark back");
+    let steps = world.answer(&p, None, serde_json::json!({}), serde_json::json!({}))["steps"].clone();
+    let counted = |between: u64| {
+        let mut world = world.clone();
+        (1..=20u64).find(|_| {
+            let (slot, now) = world.now();
+            world.clock(slot + between, now + 1);
+            world.crank(&p);
+            world.mark(&p) == 51_000_000
+        }).expect("the mark reaches the price")
+    };
+    let (every_slot, a_slot_between) = (counted(1), counted(2));
+    assert_eq!(steps["most"], every_slot, "{steps}");
+    assert_eq!(steps["least"], a_slot_between, "{steps}");
+    assert!(every_slot > a_slot_between);
+}

@@ -137,9 +137,10 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
 - The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the
   resolution, and only what is left of it then.
 - There is no capacity refresh and no pause; the matcher replaces both.
-- In a resolved market a holder redeems after every position was claimed, which anyone may do. The client says what an
-  instruction waits for, the step that the chain takes now or what is missing and who can supply it, and names no amount
-  before that.
+- In a resolved market a holder redeems after every position was claimed, which anyone may do. For `SettleLocked` and
+  `RedeemResolved` the client says what is waited for, with a next step or what is missing, and no amount before that.
+  In the states that `harness/tests/lp/differential.rs` draws, the programs accept each step that it names; other
+  states are not tested.
 
 `LpModel.lean` of `sources/proofs/` restates the released arithmetic and request model for these rules,
 `LpDecision.lean` the decision of an execution, `LpPots.lean` who gets what, and `LpRuns.lean` accepted runs of the

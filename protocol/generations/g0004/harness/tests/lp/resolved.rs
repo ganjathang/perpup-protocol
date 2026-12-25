@@ -51,7 +51,7 @@ fn every_order_out_of_a_resolved_market_pays_the_same_and_leaves_nothing() {
                     world.refused("settlement waits", world.ix_settle_locked(&p), &[&opener()], "Wrapper", code as u32);
                     waited[0] += 1;
                 }
-                let answer = told(&world, serde_json::json!({ "redeem": { "shares": "1000" } }))["redemption"].clone();
+                let answer = told(&world, serde_json::json!({ "redeem": { "shares": "1000" }, "clock": world.clock_asked() }))["redemption"].clone();
                 let code = answer["waits"]["code"].as_u64().expect("an open cohort");
                 let ix = world.ix_redeem_resolved(&p, "alice", world.held(&p, "alice"));
                 world.refused("redemption waits", ix, &[&wallet("alice")], "Wrapper", code as u32);
@@ -74,7 +74,7 @@ fn every_order_out_of_a_resolved_market_pays_the_same_and_leaves_nothing() {
                 }
                 holder => {
                     let mine = world.held(&p, holder);
-                    let answer = told(&world, serde_json::json!({ "redeem": { "shares": mine.to_string() } }))["redemption"].clone();
+                    let answer = told(&world, serde_json::json!({ "redeem": { "shares": mine.to_string() }, "clock": world.clock_asked() }))["redemption"].clone();
                     let cash = world.tokens(quote_of(holder));
                     let ix = world.ix_redeem_resolved(&p, holder, mine);
                     world.ok("RedeemResolved", ix, &[&wallet(holder)]);

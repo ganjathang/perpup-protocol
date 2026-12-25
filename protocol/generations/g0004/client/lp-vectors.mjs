@@ -19,12 +19,12 @@ const portfolio = readPortfolio(account(input.accounts.portfolio), c.core);
 const shareSupply = readMint(account(input.accounts.shareMint)).supply;
 const record = input.accounts.request && readRecord('request', account(input.accounts.request), c.wrapper);
 const {price, mintRef} = input.accounts;
-const inputs = {pool, shareSupply, market, portfolio, price: price && readPrice(account(price)), mintRef: mintRef && readReference(account(mintRef))};
+const inputs = {pool, dex: c.dex, shareSupply, market, portfolio, price: price && readPrice(account(price)), mintRef: mintRef && readReference(account(mintRef))};
 const state = values.poolValues(inputs);
 const hex = built => built && {program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])};
 
 let outcome = null;
-if (record && market.state === 'active') {
+if (record && values.asFound(inputs, market).state === 'active') {
   outcome = record.kind === 0 ? values.depositOutcome(state, record) : values.redemptionOutcome(state, {...record, shares: record.amount});
 }
 const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [builder, args]]) => {
@@ -39,7 +39,8 @@ const clock = input.clock && {slot: BigInt(input.clock.slot), now: BigInt(input.
 const settlement = clock ? values.settlement(inputs, clock) : null;
 const {shares, held, minOut, flags} = input.redeem ?? {};
 const redemption = shares === undefined ? null
-  : values.resolvedRedemption(inputs, BigInt(shares), {held: held === undefined ? undefined : BigInt(held), minOut: BigInt(minOut ?? 0), flags: flags ?? 1, clock});
+  : values.resolvedRedemption(inputs, clock, BigInt(shares), {held: held === undefined ? undefined : BigInt(held), minOut: BigInt(minOut ?? 0), flags: flags ?? 1});
+const steps = price && !['gone', 'malformed'].includes(values.asFound(inputs, market).state) ? values.markSteps(market, inputs.price.price) : null;
 const last = input.last && values.lastShares(state, BigInt(input.last.extinguished), BigInt(input.last.held));
-console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last},
+console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last, steps},
   (_, value) => (typeof value === 'bigint' ? value.toString() : value)));

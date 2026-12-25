@@ -20,16 +20,19 @@ export const REDEEM_FLAGS = {acceptZero: 1, noLock: 4};
 export const SETTLE_MAX_AGE_SLOTS = POLICY.LP_SETTLE_MAX_AGE_SLOTS;
 
 /**
- * The market as the pool knows it. Core can close a market and another can be reserved at the same address:
- * an instance with another id is gone for this pool, like a closed account.
+ * The market as the pool knows it. Core can close a market and another can be reserved at its address: an
+ * instance with another DEX or id is gone for this pool, like a closed account. `dex` is the DEX of the pool's
+ * release, which every function on a pool needs.
  */
-export const asFound = (pool, market) => (market.state === 'gone' || market.state === 'malformed' || market.marketId === pool.marketId
-  ? market : {state: 'gone'});
+export function asFound({pool, dex}, market) {
+  if (market.state === 'gone' || market.state === 'malformed') return market;
+  if (dex === undefined && market.dex !== undefined) throw new TypeError('the inputs of a pool need `dex`, the DEX of its release');
+  return market.dex === dex && market.marketId === pool.marketId ? market : {state: 'gone'};
+}
 
 /** What the fee settlement moves: the pool's part of the reward with its carry, the treasury's part, and
-    the market's buffer once the market is resolved. */
-export function settledFees(pool, found) {
-  const market = asFound(pool, found);
+    the market's buffer once the market is resolved. `market` is what `asFound` answers. */
+export function settledFees(pool, market) {
   if (market.state === 'gone') return {toCapital: 0n, treasury: 0n, buffer: 0n, carry: pool.feeCarry};
   const share = market.rewardAccrued * POLICY.LP_FEE_SHARE_BPS + pool.feeCarry;
   const toPool = share / POLICY.BPS;
@@ -45,18 +48,29 @@ const larger = (a, b) => (a > b ? a : b);
 const waiting = (code, reason, send, needs) => ({code, reason, send, ...(needs && {needs})});
 const needs = (what, from) => ({what, from});
 
-/** How often the mark has to take a step to reach `price`: with positions open, Core moves it by at most
-    `maxMoveBps` of itself at a time. Null when it cannot move that far. */
+/**
+ * How many cranks the mark still needs to reach `price`, as `{least, most}`. With positions open Core moves the
+ * mark by at most `maxMoveBps` of itself at a time, and by half of that in the slot right after the last move:
+ * `least` with a slot between the cranks, `most` with a crank in every slot (null when half a step is nothing).
+ * Null when the mark cannot move that far.
+ */
 export function markSteps(market, price) {
-  if (isEmpty(market)) return market.markPrice === price ? 0 : 1;
-  let mark = market.markPrice;
-  for (let steps = 0; steps <= 10_000; steps++) {
-    if (mark === price) return steps;
-    const most = mark * market.maxMoveBps / POLICY.BPS;
-    if (most === 0n) return null;
-    mark += price > mark ? smaller(price - mark, most) : -smaller(mark - price, most);
+  if (isEmpty(market)) {
+    const steps = market.markPrice === price ? 0 : 1;
+    return {least: steps, most: steps};
   }
-  return null;
+  const count = bps => {
+    let mark = market.markPrice;
+    for (let steps = 0; steps <= 20_000; steps++) {
+      if (mark === price) return steps;
+      const most = mark * bps / POLICY.BPS;
+      if (most === 0n) return null;
+      mark += price > mark ? smaller(price - mark, most) : -smaller(mark - price, most);
+    }
+    return null;
+  };
+  const least = count(market.maxMoveBps);
+  return least === null ? null : {least, most: count(market.maxMoveBps > 1n ? market.maxMoveBps / 2n : market.maxMoveBps)};
 }
 
 /**
@@ -65,8 +79,8 @@ export function markSteps(market, price) {
  * reward pot. `claimed` is what the claim adds to the pool's capital. While another portfolio's gain is
  * open, what the pool will get is not known: the answer is what has to happen first.
  */
-export function afterClaim({pool, market: found, portfolio}) {
-  const market = asFound(pool, found);
+export function afterClaim({pool, dex, market: found, portfolio}) {
+  const market = asFound({pool, dex}, found);
   const own = portfolio.legs.find(leg => leg.market === pool.market);
   if (market.state !== 'resolved') return {market, own, claimed: 0n, waits: null};
   const gain = own ? own.posPnl : 0n;
@@ -92,12 +106,12 @@ export function afterClaim({pool, market: found, portfolio}) {
 
 /**
  * Shares, money and pending gain of a pool. `market` is `readMarket`'s answer, `portfolio`
- * `readPortfolio`'s. Null when the market is malformed. Only `{waits}` when the market is resolved and
+ * `readPortfolio`'s, `dex` the DEX of the pool's release. Null when the market is malformed. Only `{waits}` when the market is resolved and
  * gains of others are still unclaimed.
  */
-export function poolValues({pool, shareSupply, market: found, portfolio}) {
+export function poolValues({pool, dex, shareSupply, market: found, portfolio}) {
   if (found.state === 'malformed') return null;
-  const {market, own, claimed, waits} = afterClaim({pool, market: found, portfolio});
+  const {market, own, claimed, waits} = afterClaim({pool, dex, market: found, portfolio});
   if (waits) return {waits};
   const capital = portfolio.capital + claimed + settledFees(pool, market).toCapital;
   const equity = capital + portfolio.totalLockedMm;
@@ -183,12 +197,13 @@ export function redemptionOutcome(values, {shares, minOut, flags, maxForfeit}) {
 
 /**
  * What `RedeemResolved` does with `shares` of a holder who has `held`: its payment, the holder's part of
- * all that is there, or what refuses it. `clock` (`slot` and unix time `now`) tells what a market that is
- * not resolved yet takes next.
+ * all that is there, or what refuses it. `clock` (`slot` and unix time `now`) is required: it tells what a
+ * market that is not resolved yet takes next.
  */
-export function resolvedRedemption(inputs, shares, {minOut = 0n, flags = 0, held = inputs.shareSupply, clock} = {}) {
+export function resolvedRedemption(inputs, clock, shares, {minOut = 0n, flags = 0, held = inputs.shareSupply} = {}) {
+  if (typeof clock?.slot !== 'bigint') throw new TypeError('resolvedRedemption needs `clock`, {slot, now}, before the shares');
   const {pool} = inputs;
-  const market = asFound(pool, inputs.market);
+  const market = asFound(inputs, inputs.market);
   if (flags !== 0 && flags !== REDEEM_FLAGS.acceptZero) return {waits: waiting(1403, 'this instruction takes no other flag than the accepted zero', null)};
   if (shares === 0n || shares > held) return {waits: waiting(1431, 'the holder does not have that many shares', null)};
   if (market.state === 'malformed') return {waits: waiting(1407, 'the market account cannot be read', null)};
@@ -254,7 +269,7 @@ function publication(mintRef, {now}) {
  */
 export function settlement(inputs, clock) {
   const {pool, portfolio, price, mintRef} = inputs;
-  const market = asFound(pool, inputs.market);
+  const market = asFound(inputs, inputs.market);
   if (pool.lockedShares === 0n) return {waits: waiting(1441, 'no shares are locked', null)};
   if (market.state === 'malformed') return {waits: waiting(1407, 'the market account cannot be read', null)};
   if (market.state === 'windDown') return {waits: windingDown(1413, market)};
@@ -265,14 +280,14 @@ export function settlement(inputs, clock) {
     const crank = (code, reason, more) => {
       if (!usable) return waiting(code, reason, null, publication(mintRef, clock));
       if (clock.slot <= market.lastOracleSlot) return waiting(code, reason, null, needs('the next slot', 'time'));
-      return {...waiting(code, reason, 'crank'), ...more};
+      return {...waiting(code, reason, 'crank', needs('the price recorded by the Adapter in the same slot as the crank', 'anyone')), ...more};
     };
     if (max0(clock.slot - market.lastOracleSlot) > SETTLE_MAX_AGE_SLOTS) return {waits: crank(1471, 'the price of the market is too old')};
     if (portfolio.legs.some(leg => leg.market === pool.market && leg.side !== 0)) {
       if (!usable) return {waits: waiting(1433, 'the pool holds a position and there is no recent price for it', null, publication(mintRef, clock))};
       if (market.markPrice !== price.price) {
         const steps = markSteps(market, price.price);
-        const about = steps === null ? '' : `, about ${steps} price steps from here`;
+        const about = steps === null ? '' : `, about ${steps.least} to ${steps.most ?? 'more'} price steps from here`;
         return {waits: crank(1418, `valuations wait until the mark has reached the price${about}`, {steps})};
       }
     }
