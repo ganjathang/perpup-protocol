@@ -4,9 +4,9 @@
 
 **In development. Nothing of it is deployed.** This tree holds the base on a newer upstream, every account layout,
 constant and instruction of the new Core and OracleAdapter that this project reads or sends, checked against the programs
-built from that pin, the [pool's matcher](sources/matcher/README.md), and graduation in two steps with its Wrapper and
-Verifier. A pool of this generation cannot yet take deposits or be left, so **this version must not be released** before
-depositors have their exit; see [Not here yet](#not-here-yet).
+built from that pin, the [pool's matcher](sources/matcher/README.md), graduation in two steps with its Wrapper and
+Verifier, and the [pool's shares](#the-pools-shares): deposits, redemptions, fees and the way out. It is under review
+and **must not be released** yet; see [Not here yet](#not-here-yet).
 
 The pin is the `next` line of [`upstream-pins.json`](../../upstream-pins.json): Percolator Lean `457977bf` with lean-svm `1285f53c`.
 Generation 3 keeps its own tree and pin and does not change.
@@ -17,7 +17,7 @@ Generation 3 keeps its own tree and pin and does not change.
 | `sources/matcher/` | Lean: the pool's matcher, its rule and its proofs |
 | `sources/policy/` | The terms of a new market, the evidence bounds and the graduation's quantities, with their commitment |
 | `sources/wrapper/`, `sources/verifier/` | Lean: the two steps of a graduation, and the check the Curve asks of it |
-| `sources/proofs/` | Proofs about the graduation and the layouts |
+| `sources/proofs/` | Proofs about the graduation, the layouts and the pool accounting |
 | `client/` | Account decoders, instruction builders and the matcher's quote; `fixtures/lean.json` is written by Lean, `fixtures/accounts.json` by the harness |
 | `harness/` | Runs the built programs in a local simulator (LiteSVM) |
 
@@ -120,6 +120,27 @@ bound below the limit: a search may take up to 255 tries. `ReserveMarket` makes 
 thirteen, and each try succeeds with a chance of about one half. The graduation above has 16 further tries and room for about 850 more, so
 it exceeds the limit only if one of its searches takes more than 65: a chance below 1 in 10^18 for a pool. A client has to request the limit.
 
+## The pool's shares
+
+Requests, lots, locks, cohorts and their rules are the released ones, and so are the opcodes 7, 9, 10, 12 to 16 and 21 to
+23. What the new Core changes:
+
+- A pool is valued after Core's refresh of its portfolio in its one market: capital `F`, locked margin, the gain that is not
+  paid yet `R` and, while the market is active, the market's buffer `B`. A deposit pays `(F + margin + R + B)` per share and
+  goes back when `R` is more than a twentieth of that. A redemption is paid from capital and margin; its part of `R` is
+  given up within its stated limit.
+- A request is priced at the mark that the newest evidence shows.
+- The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the
+  resolution and is not touched before.
+- There is no capacity refresh and no pause; the matcher replaces both.
+- In a resolved market a holder redeems after every position was claimed, which anyone may do.
+
+`sources/proofs/LpModel.lean` restates the released arithmetic and request model for these rules, `LpDecision.lean` the
+decision of an execution and `LpPots.lean` three statements about who gets what. The released theorems about whole runs of
+the instructions (no dilution by a deposit, the last holder, the holders' cover, currency of an execution, the settlement
+runs) are not yet proved for these sources, and neither is that Core's refresh books every loss or accepts every payment
+the pool values allow.
+
 ## What is checked, and how
 
 - Lean takes every offset, size, constant and operation number from upstream's declarations. A field that upstream removes or renames
@@ -148,12 +169,8 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 
 ## Not here yet
 
-- Share accounting of the pool. The pool record keeps the released offsets for it; its words are zero.
-- Until then these rights of the released line have no counterpart: deposits into a pool and their cancellation,
-  redemptions, locked lots and their settlement, the split and claim of fees, redemption after a market is resolved, and
-  the recovery of an orphaned pool.
-- The Verifier's assertions for a recommended and for a resolved market, so the Register cannot record either for a release
-  of this generation.
+- The release's assertion about a portfolio and the capacity refresh have no counterpart: the matcher reads the market itself.
+- The proofs listed above as not yet proved.
 - Changes to the Register and the Curve, among them reopening after an emptied pool.
 - A release build.
 - The keeper and the other off-chain tools of the client.

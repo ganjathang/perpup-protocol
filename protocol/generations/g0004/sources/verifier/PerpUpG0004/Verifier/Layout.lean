@@ -368,6 +368,16 @@ namespace Pfl
   abbrev legs     : UInt64 := 136 -- 96 words
 end Pfl
 
+/-! ### The Register's two assertions about a market that exists. The codes are the released ones. -/
+abbrev errNotActive : UInt64 := 1343
+abbrev errNoCapital : UInt64 := 1345
+abbrev errNotResolved : UInt64 := 1364
+abbrev errMarketStale : UInt64 := 1395
+/-- A market is recommended on an update at most this many slots old. -/
+abbrev MARKET_MAX_AGE_SLOTS : UInt64 := 286
+/-- First bytes of an account that Core closed. -/
+abbrev closedMagic : UInt32 := 0x44454144 -- "DAED"
+
 /-! ### Matcher context -/
 abbrev matcherMagic : UInt32 := 0x5445524d -- "MRET"
 abbrev matcherSize : UInt64 := 232

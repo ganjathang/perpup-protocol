@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+// For the harness: reads the accounts it dumped, predicts what a request will give and builds the
+// depositor's instructions, so that both can be compared with the programs and the harness's own.
+// Usage: node lp-vectors.mjs <json>
+import {readMarket, readPortfolio} from './core-accounts.mjs';
+import * as ix from './instructions/lp.mjs';
+import {readRecord, readShares} from './pool-accounts.mjs';
+import * as values from './pool-values.mjs';
+import {readMint} from './token-accounts.mjs';
+
+const input = JSON.parse(process.argv[2]);
+const account = found => found && {owner: found.owner, data: Buffer.from(found.data, 'hex')};
+const c = input.context;
+const pool = readShares(account(input.accounts.pool), c.wrapper);
+const market = readMarket(account(input.accounts.market), c.core);
+const portfolio = readPortfolio(account(input.accounts.portfolio), c.core);
+const shareSupply = readMint(account(input.accounts.shareMint)).supply;
+const record = input.accounts.request && readRecord('request', account(input.accounts.request), c.wrapper);
+const state = values.poolValues({pool, shareSupply, market, portfolio});
+
+const numbers = object => Object.fromEntries(Object.entries(object).map(([name, value]) => [name, BigInt(value)]));
+const hex = built => built && {program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])};
+
+let outcome = null;
+if (record) {
+  outcome = record.kind === 0 ? values.depositOutcome(state, record) : values.redemptionOutcome(state, {...record, shares: record.amount});
+}
+const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [builder, args]]) => {
+  const given = {...args};
+  for (const big of ['amount', 'minOut', 'fund', 'shares', 'maxForfeit', 'rentBase', 'rentPerByte', 'lockEpoch', 'epoch']) {
+    if (given[big] !== undefined) given[big] = BigInt(given[big]);
+  }
+  if (given.record) given.record = record;
+  return [name, hex(ix[builder](c, given))];
+}));
+const cohort = state && values.cohortPayment(state);
+console.log(JSON.stringify({state, outcome, record, built, cohort},
+  (_, value) => (typeof value === 'bigint' ? value.toString() : value)));

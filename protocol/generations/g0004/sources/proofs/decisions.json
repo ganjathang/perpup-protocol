@@ -1,0 +1,19 @@
+{
+  "about": "The decision table of section 11.3 of the released line. The first row whose conditions all hold decides. `from` and `below` bound the age of the request in slots. An outage includes its condition on that age. Codes are numbers, 0 permits. LpModel.lean proves the program equal to this table; the LP suite of the harness takes its expected results from it.",
+  "cancel": [
+    { "row": "C1", "when": { "active": false }, "owner": 0, "other": 1437 },
+    { "row": "C2", "when": { "qCancel": true, "from": 411429 }, "owner": 0, "other": 1437 },
+    { "row": "C3", "when": { "qCancel": true, "outage": false }, "owner": 1435, "other": 1435 },
+    { "row": "C4", "when": { "qCancel": true }, "owner": 0, "other": 1437 },
+    { "row": "C5", "when": { "below": 286 }, "owner": 1434, "other": 1434 },
+    { "row": "C6", "when": { "below": 3429 }, "owner": 0, "ownerWhileArmed": 1438, "other": 1437 },
+    { "row": "C7", "when": {}, "owner": 0, "other": 0 }
+  ],
+  "execute": [
+    { "row": "E1", "when": { "active": false }, "result": "returned" },
+    { "row": "E2", "when": { "from": 411429 }, "result": "returned" },
+    { "row": "E3", "when": { "qExecute": false }, "result": 1432 },
+    { "row": "E4", "when": { "usable": false }, "result": 1433 },
+    { "row": "E5", "when": {}, "result": "priced" }
+  ]
+}
