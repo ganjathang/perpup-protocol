@@ -22,3 +22,7 @@ solana-signer = "3"
 solana-transaction = { version = "4", features = ["wincode"] }
 solana-transaction-error = "3"
 wincode = "0.6"
+
+[dev-dependencies]
+# The simulator record of the released line, whose Register, Curve and FEED a graduation here runs on.
+generation-3-harness = { path = "../../g0003/harness" }

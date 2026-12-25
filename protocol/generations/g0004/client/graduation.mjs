@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+// Graduation in two steps: the pool's addresses and record, the quantities the Wrapper derives, and the
+// choice of a reservation. All numbers are BigInt.
+import {findProgramAddress} from '../../../../client/lib/solana.mjs';
+import {policyConstants} from '../sources/policy/commitment.mjs';
+import {SIZE, readMarket} from './core-accounts.mjs';
+import {SYSTEM_PROGRAM} from './addresses.mjs';
+import {pack} from './bytes.mjs';
+import {fields} from './records.mjs';
+
+const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
+const min = (a, b) => (a < b ? a : b);
+
+export const POOL_SIZE = 640;
+export const POOL_MAGIC = 'PUPOOL03';
+/** A reservation older than this is not used: Core lets anyone wind an unpriced market down after twice as long. */
+export const REUSE_SLOTS = POLICY.MARKET_MAX_STALENESS_SLOTS / 2n;
+/** How many numbers are read at once when a reservation is searched. */
+export const PAGE = 16;
+
+const derive = (program, tag, ...seeds) => findProgramAddress([Buffer.from(tag), ...seeds], program);
+const key = value => pack(['key', value]);
+
+export const reservedMarketAddress = (wrapper, pool, number) => derive(wrapper, 'mrkt', key(pool), pack(['u64', number])).address;
+
+/** Every address of the pool of `{mint, epoch}` and of its reservation `number`, with the bumps in the Wrapper's order. */
+export function poolAddresses(wrapper, adapterProgram, mint, epoch, number) {
+  const pool = derive(wrapper, 'curv', key(mint), pack(['u16', epoch]));
+  const own = tag => derive(wrapper, tag, key(pool.address));
+  const numbered = tag => derive(wrapper, tag, key(pool.address), pack(['u64', number]));
+  const reserveReceiver = own('escr');
+  const market = numbered('mrkt');
+  const adapterState = numbered('adpt');
+  const found = {
+    pool, reserveReceiver, market, adapterState, oracleAuthority: derive(adapterProgram, 'orac', key(adapterState.address)),
+    rewardRecipient: own('rwrd'), portfolio: own('pfl_'), matcherContext: derive(wrapper, 'mctx', key(pool.address), pack(['u32', 0])),
+    depositEscrow: own('desc'), shareEscrow: own('sesc'), releaseEscrow: own('resc'), feeEscrow: own('fesc'),
+  };
+  return {...Object.fromEntries(Object.entries(found).map(([name, {address}]) => [name, address])), number, bumps: Object.values(found).map(({bump}) => bump)};
+}
+
+const POOL = {bump: ['u8', 8], rewardBump: ['u8', 9], unit: ['i8', 10], epoch: ['u16', 12], mint: ['key', 16], curve: ['key', 48], shareMint: ['key', 80],
+  market: ['key', 112], portfolio: ['key', 144], matcherContext: ['key', 176], adapterState: ['key', 208], price: ['key', 240], mintRef: ['key', 272],
+  feeEscrow: ['key', 304], releaseEscrow: ['key', 336], depositEscrow: ['key', 368], shareEscrow: ['key', 400], release: ['key', 432],
+  marketId: ['u64', 464], graduationPrice: ['u64', 472], graduationDepth: ['u64', 480], number: ['u64', 488], depthRisk: ['u64', 528],
+  graduatedSlot: ['u64', 600], baseCapacity: ['u64', 632]};
+export const LAYOUTS = {pool: POOL};
+
+/** A pool record, or null when the account is none. */
+export function readPool(account, wrapper) {
+  if (account?.owner !== wrapper || account.data.length !== POOL_SIZE || account.data.subarray(0, 8).toString('latin1') !== POOL_MAGIC) return null;
+  return fields(POOL, account.data);
+}
+
+/** The ceiling a market is created with, from a price account's price and depth. */
+export function marketCeiling(price, depth) {
+  const risk = depth * POLICY.DEPTH_RISK_NUM / POLICY.DEPTH_RISK_DEN;
+  const notional = min(POLICY.OI_NOTIONAL_MAX, risk * POLICY.OI_NUM / POLICY.OI_DEN);
+  return min(POLICY.OI_QUANTITY_MAX, notional * POLICY.POS_SCALE / price);
+}
+
+/** What a graduation derives from the evidence and the pool's cash for its matcher. */
+export function matcherQuantities(price, depth, cash) {
+  const risk = depth * POLICY.DEPTH_RISK_NUM / POLICY.DEPTH_RISK_DEN;
+  const baseCapacity = min(POLICY.OI_QUANTITY_MAX, min(cash, risk) * POLICY.POS_SCALE / (POLICY.INVENTORY_DEN * price));
+  return {depth: risk, baseCapacity, maxOi: min(POLICY.OI_QUANTITY_MAX, baseCapacity * POLICY.MAX_OI_CAPACITIES)};
+}
+
+/** Whether a graduation that computes `ceiling` in the slot `slot` takes this reserved market, with time to spare. */
+export function fits(market, {ceiling, slot}) {
+  if (market.state !== 'active' || market.markPrice !== 0n) return false;
+  const floor = ceiling * POLICY.RESERVATION_MIN_NUM / POLICY.RESERVATION_MIN_DEN;
+  return market.maxOi >= floor && market.maxOi <= ceiling && market.lastOracleSlot < slot && slot - market.lastOracleSlot <= REUSE_SLOTS;
+}
+
+const free = account => account === null || (account.owner === SYSTEM_PROGRAM && account.data.length === 0);
+
+/**
+ * The reservation to graduate with: the first number whose market fits, else the first free number, which has to be
+ * reserved. Numbers are counted from zero, so that everybody finds the reservations of everybody else.
+ * `load` reads the accounts of a list of addresses, with null for one that does not exist.
+ */
+export async function chooseReservation({wrapper, core, pool, ceiling, slot, load, pages = 64}) {
+  for (let page = 0; page < pages; page += 1) {
+    const numbers = Array.from({length: PAGE}, (_, i) => BigInt(page * PAGE + i));
+    const accounts = await load(numbers.map(number => reservedMarketAddress(wrapper, pool, number)));
+    const found = numbers.findIndex((_, i) => fits(readMarket(accounts[i], core), {ceiling, slot}));
+    if (found >= 0) return {number: numbers[found], reserved: true};
+    // Numbers are taken from the lowest, so a page with a free number is the last one worth reading.
+    const open = accounts.findIndex(free);
+    if (open >= 0) return {number: numbers[open], reserved: false};
+  }
+  throw new Error('no free reservation number');
+}
+
+/** The lamports a new reservation puts down: the rent of its market, which goes back to the payer when it is closed. */
+export const reservationRent = ({rentBase, rentPerByte}) => rentBase + rentPerByte * BigInt(SIZE.market);

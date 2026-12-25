@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+//
+// Faulty Wrappers for the harness: each changes one line of Graduate.lean in a staged copy.
+// Usage: node faults.mjs                 lists the faults
+//        node faults.mjs <fault> <dir>   applies one to <dir>/Graduate.lean
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const risk = 'storeU64 values Val.risk risk';
+const base = 'storeU64 values Val.base base';
+const maxOi = 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES))';
+const capital = 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 (← loadU64 c Crv.reserve)';
+const buffer = 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 (← loadU64 c Crv.bufferPaid)';
+
+export const FAULTS = {
+  risk_high: [risk, 'storeU64 values Val.risk (risk + 1)'],
+  risk_low: [risk, 'storeU64 values Val.risk (risk - 1)'],
+  base_high: [base, 'storeU64 values Val.base (base + 1)'],
+  base_low: [base, 'storeU64 values Val.base (base - 1)'],
+  max_high: [maxOi, 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES) + 1)'],
+  max_low: [maxOi, 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES) - 1)'],
+  capital: [capital, 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 ((← loadU64 c Crv.reserve) - 1)'],
+  buffer: [buffer, 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 ((← loadU64 c Crv.bufferPaid) - 1)'],
+  ceiling: ['SolanaM.require (reserved <= ceiling) errCeiling', 'SolanaM.require (reserved <= ceiling * 2) errCeiling'],
+};
+
+export function apply(source, fault) {
+  if (!FAULTS[fault]) throw new Error(`unknown fault ${fault}`);
+  const [from, to] = FAULTS[fault];
+  if (source.split(from).length !== 2) throw new Error(`${fault}: the line to change is not there exactly once`);
+  return source.replace(from, to);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const [fault, directory] = process.argv.slice(2);
+  if (!fault) process.stdout.write(`${Object.keys(FAULTS).join('\n')}\n`);
+  else {
+    const file = join(directory, 'Graduate.lean');
+    writeFileSync(file, apply(readFileSync(file, 'utf8'), fault));
+  }
+}

@@ -1,0 +1,49 @@
+/-
+  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+  Dispatcher of the Verifier: one exact account count and data length per operation. The program
+  never writes, signs or calls. The two assertions the Register asks of a market later, for a
+  recommendation and for a resolution, are not part of it yet.
+-/
+import PerpUpG0004.Verifier.Graduation
+
+open LeanSVM
+
+namespace PerpUpG0004.Verifier
+
+/-- Input words handed to every runner: [account count, first account, data, data length, program]. -/
+@[inline] def shape (input count len : UInt64) : SolanaM Unit := do
+  SolanaM.require ((← loadU64 input 0) == count && (← loadU64 input 24) == len) errMalformed
+
+@[noinline] def runGraduation (input : UInt64) : SolanaM Unit := do
+  shape input 14 Dat.size
+  let arr ← stackAlloc 112
+  collect (← loadU64 input 8) arr 14
+  assertGraduation arr (← loadU64 input 16) (← loadU64 input 32)
+
+/-- The component count is judged before the account list, whose length depends on it. -/
+@[noinline] def runRelease (input : UInt64) : SolanaM Unit := do
+  SolanaM.require ((← loadU64 input 24) == 12) errMalformed
+  let data ← loadU64 input 16
+  SolanaM.require ((← loadU8 data 11) == COMPONENTS) errComponentCount
+  shape input 8 12
+  let arr ← stackAlloc 64
+  collect (← loadU64 input 8) arr 8
+  assertRelease arr data
+
+def entrypoint (raw : Ptr) : SolanaM Unit := do
+  let (n, a0, ix, program) ← Input.parseIxOnly raw
+  SolanaM.require (ix.len >= 1) errMalformed
+  let input ← stackAlloc 40
+  storeU64 input 0 n
+  storeU64 input 8 a0
+  storeU64 input 16 ix.ptr
+  storeU64 input 24 ix.len
+  storeU64 input 32 program
+  let op ← loadU8 ix.ptr 0
+  if op == 0 then runGraduation input
+  else if op == 1 then runRelease input
+  else SolanaM.fail Err.invalidInstructionData
+
+end PerpUpG0004.Verifier

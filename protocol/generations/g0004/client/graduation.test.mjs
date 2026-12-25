@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {harnessIds} from '../sources/generate.mjs';
+import {SYSTEM_PROGRAM} from './addresses.mjs';
+import {SIZE, MAGIC, LAYOUTS as CORE} from './core-accounts.mjs';
+import {PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, readPool, reservationRent, reservedMarketAddress} from './graduation.mjs';
+
+const WRAPPER = 'Sysvar1nstructions1111111111111111111111111';
+const CORE_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const POOL = 'ComputeBudget111111111111111111111111111111';
+
+function market({maxOi, slot, status = 0, mark = 0n}) {
+  const data = Buffer.alloc(SIZE.market);
+  data.writeUInt32LE(MAGIC.market, 0);
+  data[CORE.market.status[1]] = status;
+  data.writeBigUInt64LE(maxOi, CORE.market.maxOi[1]);
+  data.writeBigUInt64LE(mark, CORE.market.markPrice[1]);
+  data.writeBigUInt64LE(slot, CORE.market.lastOracleSlot[1]);
+  return {owner: CORE_PROGRAM, data};
+}
+const chooses = (accounts, over = {}) => {
+  const at = new Map(Object.entries(accounts).map(([n, a]) => [reservedMarketAddress(WRAPPER, POOL, BigInt(n)), a]));
+  return chooseReservation({wrapper: WRAPPER, core: CORE_PROGRAM, pool: POOL, ceiling: 1000n, slot: 10_000n,
+    load: async addresses => addresses.map(a => at.get(a) ?? null), ...over});
+};
+
+test('an empty pool gets number zero', async () => {
+  assert.deepEqual(await chooses({}), {number: 0n, reserved: false});
+});
+
+test('a reservation is used while its ceiling is between one half and the whole of the current one', async () => {
+  for (const [maxOi, reserved] of [[499n, false], [500n, true], [1000n, true], [1001n, false]]) {
+    assert.deepEqual(await chooses({0: market({maxOi, slot: 9_999n})}), {number: reserved ? 0n : 1n, reserved}, `${maxOi}`);
+  }
+});
+
+test('a reservation that is old, priced, winding down or of this slot is passed over', async () => {
+  const good = market({maxOi: 800n, slot: 9_999n});
+  for (const other of [market({maxOi: 800n, slot: 10_000n - REUSE_SLOTS - 1n}), market({maxOi: 800n, slot: 9_999n, mark: 1n}),
+    market({maxOi: 800n, slot: 9_999n, status: 1}), market({maxOi: 800n, slot: 10_000n})]) {
+    assert.deepEqual(await chooses({0: other, 1: good}), {number: 1n, reserved: true});
+  }
+  assert.deepEqual(await chooses({0: market({maxOi: 800n, slot: 10_000n - REUSE_SLOTS})}), {number: 0n, reserved: true});
+});
+
+test('lamports at an address do not take its number, and a full page leads to the next', async () => {
+  assert.deepEqual(await chooses({0: {owner: SYSTEM_PROGRAM, data: Buffer.alloc(0)}}), {number: 0n, reserved: false});
+  const full = Object.fromEntries(Array.from({length: PAGE}, (_, i) => [i, market({maxOi: 1n, slot: 9_999n})]));
+  assert.deepEqual(await chooses(full), {number: BigInt(PAGE), reserved: false});
+  await assert.rejects(chooses(full, {pages: 1}), /no free reservation number/);
+});
+
+test('the quantities of a graduation', () => {
+  const price = 50_000_000n;
+  const depth = 40_000_000_000n;
+  assert.equal(marketCeiling(price, depth), depth * 15n / 100n * 4n / 45n * 1_000_000n / price);
+  const quantities = matcherQuantities(price, depth, 500_000_000n);
+  assert.deepEqual(quantities, {depth: 6_000_000_000n, baseCapacity: 666_666n, maxOi: 1_333_332n});
+  assert.equal(reservationRent({rentBase: 890_880n, rentPerByte: 6_960n}), 890_880n + 6_960n * 456n);
+});
+
+test('an account that is no pool record is none', () => {
+  const data = Buffer.alloc(640);
+  data.write('PUPOOL03', 0, 'latin1');
+  assert.equal(readPool({owner: WRAPPER, data}, WRAPPER).number, 0n);
+  assert.equal(readPool({owner: CORE_PROGRAM, data}, WRAPPER), null);
+  assert.equal(readPool({owner: WRAPPER, data: data.subarray(1)}, WRAPPER), null);
+  assert.equal(readPool(null, WRAPPER), null);
+});
+
+test('the harness holds the identities that the generator writes', () => {
+  assert.equal(readFileSync(new URL('../harness/fixtures/graduation_ids.rs', import.meta.url), 'utf8'), harnessIds());
+});

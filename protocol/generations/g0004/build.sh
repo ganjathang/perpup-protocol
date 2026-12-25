@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
 # Usage: build.sh [--dry-run] <work directory outside the repository>
-# Builds the pinned Core and OracleAdapter and our matcher with certification, checks the Lean interface and all proofs
+# Builds the pinned Core and OracleAdapter and our matcher, Wrapper and Verifier with certification, checks the Lean interface and all proofs
 # and compares the tables it writes with the ones the client and the harness use. Core and OracleAdapter must have the
 # hashes of harness/pinned.json.
 # Writes outside this folder: the upstream checkout, a Lean toolchain if none is on PATH and the build files in the
@@ -53,6 +53,10 @@ stage="$work/draft-stage.XXXXXX"
 interface="$here/sources/interface"
 fixtures="$here/client/fixtures"
 matcher="$here/sources/matcher"
+proofs="$here/sources/proofs"
+# The reasoning about single steps of the released line, which the graduation's proofs use as it is.
+steps="$here/../g0003/sources/tools/proofs/Steps.lean"
+check_proofs="$here/../g0003/sources/tools/check_proofs.py"
 rebuild="$repo/tools/verify/rebuild.mjs"
 
 run() {
@@ -122,7 +126,7 @@ run verify_lake_packages "$upstream"
 
 # The modules of upstream and lean-svm that our Lean files import.
 imports="$(sed -nE 's/^import ((Percolator|LeanSVM)\..*)/\1/p' "$interface"/PerpUpG0004/*.lean "$matcher"/PerpUpG0004/Matcher/*.lean \
-  "$matcher"/proofs/*.lean "$interface"/*.lean | sort -u | tr '\n' ' ')"
+  "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier}/PerpUpG0004/*/*.lean "$proofs"/*.lean "$steps" "$interface"/*.lean | sort -u | tr '\n' ' ')"
 # shellcheck disable=SC2086
 run lake_upstream build lean-svm:lean-svm LeanSVM $imports
 if (( ! dry )); then
@@ -154,6 +158,56 @@ run compile_matcher
 for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps; do
   run env LEAN_PATH="$matcher_path" lean -DwarningAsError=true -R "$matcher/proofs" \
     -o "$stage/matcher/$module.olean" "$matcher/proofs/$module.lean"
+done
+
+# The Wrapper and the Verifier with the draft identities and one copy of both policies, and the proofs about them.
+programs="$stage/programs"
+programs_path="$programs:$lean_path"
+run mkdir -p "$programs/PerpUpG0004/Matcher" "$programs/PerpUpG0004/Wrapper" "$programs/PerpUpG0004/Verifier"
+run node "$here/sources/generate.mjs" "$programs" "$programs"
+run cp "$matcher/PerpUpG0004/Matcher/Policy.lean" "$programs/PerpUpG0004/Matcher/"
+run cp "$here/sources/wrapper/PerpUpG0004/Wrapper/"*.lean "$programs/PerpUpG0004/Wrapper/"
+run cp "$here/sources/verifier/PerpUpG0004/Verifier/"*.lean "$programs/PerpUpG0004/Verifier/"
+run cp "$steps" "$proofs/"*.lean "$programs/PerpUpG0004/"
+module_of() {
+  run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
+    -o "$programs/PerpUpG0004/$1.olean" "$programs/PerpUpG0004/$1.lean"
+}
+for module in Matcher/Policy Policy Wrapper/{Layout,Ids,Support,Reserve,Create,Calls,Graduate,Program} \
+  Verifier/{Layout,Ids,Support,Release,Evidence,Market,Components,Pool,Graduation,Program}; do
+  module_of "$module"
+done
+compile_program() (
+  lean_path="$programs_path"
+  compile "PerpUpG0004.$1.Program" "PerpUpG0004.$1.entrypoint" "$2"
+)
+run compile_program Wrapper wrapper.so
+run compile_program Verifier verifier.so
+# Every theorem with its axioms: the released checker reads the file, so it runs on the staged copy.
+prove() {
+  module_of "$1"
+  run env LEAN_PATH="$programs_path" python3 -B "$check_proofs" "$programs/PerpUpG0004/$1.lean"
+}
+module_of Steps
+for module in GraduationSpec GraduationProofs VerifierProofs LayoutProof; do prove "$module"; done
+
+# Wrappers with one line changed, which the harness expects to be refused.
+fault_build() (
+  directory="$stage/faults/$1"
+  mkdir -p "$directory/PerpUpG0004"
+  cp -R "$programs/PerpUpG0004/." "$directory/PerpUpG0004/"
+  node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004/Wrapper"
+  export LEAN_PATH="$directory:$lean_path"
+  for module in Graduate Program; do
+    lean -R "$directory" -o "$directory/PerpUpG0004/Wrapper/$module.olean" "$directory/PerpUpG0004/Wrapper/$module.lean"
+  done
+  cd "$upstream"
+  "$svm/.lake/build/bin/lean-svm" build PerpUpG0004.Wrapper.Program PerpUpG0004.Wrapper.entrypoint \
+    -o "$stage/components/faults/fault_$1.so" >"$directory/build.log"
+)
+run mkdir -p "$stage/components/faults"
+for fault in $(node "$here/sources/testing/faults.mjs"); do
+  run fault_build "$fault"
 done
 
 # Each module after those it imports.
@@ -202,9 +256,10 @@ run pinned
 run verify_checkout "$upstream" "$percolator_pin" percolator-lean
 run verify_checkout "$svm" "$svm_pin" lean-svm
 run verify_lake_packages "$upstream"
-run mkdir -p "$out"
+run mkdir -p "$out/faults"
 if (( dry )); then
   printf ' + copy %s/*.so and *.log to %s/\n' "$stage/components" "$out"
 else
   run cp "$stage/components/"*.so "$stage/components/"*.log "$out/"
+  run cp "$stage/components/faults/"*.so "$out/faults/"
 fi

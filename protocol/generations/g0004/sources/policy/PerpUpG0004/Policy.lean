@@ -1,0 +1,71 @@
+/-
+  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+  Policy of the next release: one source, compiled into Wrapper and Verifier. The matcher's settings
+  are those of its own policy and are not repeated here. `ReleaseV1.policy` is the hash that
+  commitment.mjs takes over the names and values of the matcher's constants and of all constants here
+  before the formulas.
+-/
+import LeanSVM
+import PerpUpG0004.Matcher.Policy
+
+open LeanSVM LeanSVM.Math
+
+namespace PerpUpG0004.Policy
+
+/-- Raised with every change of a formula below: the commitment covers values, not code. -/
+abbrev FORMULAS : UInt64 := 1
+
+/-! ### Scales -/
+abbrev BPS : UInt64 := 10000
+abbrev POS_SCALE : UInt64 := 1000000
+
+/-! ### Evidence -/
+abbrev PRICE_MIN : UInt64 := 10000000
+abbrev PRICE_MAX : UInt64 := 999999999
+abbrev MAX_CONF_BPS : UInt64 := 500
+abbrev EVIDENCE_MAX_AGE_SECONDS : UInt64 := 60
+abbrev EVIDENCE_MAX_FUTURE_SECONDS : UInt64 := 30
+abbrev EVIDENCE_MAX_AGE_SLOTS : UInt64 := 286
+/-- An armed movement limit counts for this long. -/
+abbrev ARMED_SECONDS : UInt64 := 1200
+
+/-! ### Depth and market ceiling -/
+abbrev DEPTH_RISK_NUM : UInt64 := 15
+abbrev DEPTH_RISK_DEN : UInt64 := 100
+abbrev OI_NUM : UInt64 := 4
+abbrev OI_DEN : UInt64 := 45
+abbrev OI_NOTIONAL_MAX : UInt64 := 100000000000000
+abbrev OI_QUANTITY_MAX : UInt64 := 10000000000000
+/-- A reserved market serves as long as its ceiling is at least this share of the current one. -/
+abbrev RESERVATION_MIN_NUM : UInt64 := 1
+abbrev RESERVATION_MIN_DEN : UInt64 := 2
+
+/-! ### Market -/
+abbrev MARKET_IM_BPS : UInt64 := 3334
+abbrev MARKET_MM_BPS : UInt64 := 1667
+abbrev MARKET_LIQ_FEE_BPS : UInt64 := 50
+abbrev MARKET_TRADE_FEE_BPS : UInt64 := 10
+abbrev MARKET_MAX_MOVE_BPS : UInt64 := 75
+abbrev MARKET_MAX_STALENESS_SLOTS : UInt64 := 9000
+abbrev MARKET_MIN_MM : UInt64 := 10000
+abbrev MARKET_FUNDING_CFG : UInt64 := 0
+abbrev MARKET_MAX_FRONT_BPS : UInt64 := 0
+
+/-! ### Adapter -/
+abbrev ADAPTER_MAX_FEED_AGE_SECONDS : UInt64 := 60
+abbrev ADAPTER_MAX_CONF_BPS : UInt64 := 500
+abbrev ADAPTER_EWMA_ALPHA_BPS : UInt64 := 0
+abbrev ADAPTER_EWMA_MAX_DEV_BPS : UInt64 := 0
+
+/-! ### Formulas. The depth `D` and the two quantities the matcher is set up with come from the
+    graduation's evidence and the pool's cash. -/
+
+/-- The ceiling of a market for a price and the depth of both venues. The caller refuses zero. -/
+@[noinline] def marketCeiling (price depth : UInt64) : SolanaM UInt64 := do
+  let depthRisk ← mulDiv64 depth DEPTH_RISK_NUM DEPTH_RISK_DEN
+  let notional := min OI_NOTIONAL_MAX (← mulDiv64 depthRisk OI_NUM OI_DEN)
+  return min OI_QUANTITY_MAX (← mulDiv64 notional POS_SCALE price)
+
+end PerpUpG0004.Policy

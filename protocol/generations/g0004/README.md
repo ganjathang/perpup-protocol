@@ -4,7 +4,8 @@
 
 **In development. Nothing of it is deployed.** This tree holds the base on a newer upstream, every account layout,
 constant and instruction of the new Core and OracleAdapter that this project reads or sends, checked against the programs
-built from that pin, and the first program of its own, the [pool's matcher](sources/matcher/README.md).
+built from that pin, the [pool's matcher](sources/matcher/README.md), and graduation in two steps with its Wrapper and
+Verifier. A pool of this generation cannot yet take deposits or be left; see [Not here yet](#not-here-yet).
 
 The pin is the `next` line of [`upstream-pins.json`](../../upstream-pins.json): Percolator Lean `457977bf` with lean-svm `1285f53c`.
 Generation 3 keeps its own tree and pin and does not change.
@@ -13,6 +14,9 @@ Generation 3 keeps its own tree and pin and does not change.
 | --- | --- |
 | `sources/interface/` | Lean: one file per upstream program (`Core`, `OracleAdapter`, `Token`), proofs that upstream's decoders read our instruction data, and `Emit.lean` |
 | `sources/matcher/` | Lean: the pool's matcher, its rule and its proofs |
+| `sources/policy/` | The terms of a new market, the evidence bounds and the graduation's quantities, with their commitment |
+| `sources/wrapper/`, `sources/verifier/` | Lean: the two steps of a graduation, and the check the Curve asks of it |
+| `sources/proofs/` | Proofs about the graduation and the layouts |
 | `client/` | Account decoders, instruction builders and the matcher's quote; `fixtures/lean.json` is written by Lean, `fixtures/accounts.json` by the harness |
 | `harness/` | Runs the built programs in a local simulator (LiteSVM) |
 
@@ -21,13 +25,60 @@ Generation 3 keeps its own tree and pin and does not change.
 Needs git, Node 20 or later, the Rust toolchain named in `../rust-toolchain.toml`, and network access for the first fetch.
 
 ```bash
+protocol/generations/g0003/build.sh ../g0003-build      # the released Register, Curve and FEED
 protocol/generations/g0004/build.sh ../g0004-build      # from the repository root; a directory outside the repository
 protocol/generations/g0004/harness/run.sh
 node --test protocol/generations/g0004/client/*.test.mjs
 ```
 
-`build.sh` fetches upstream at the pin, compiles Core, OracleAdapter and the matcher with certification, checks the Lean files with their proofs and
+`build.sh` fetches upstream at the pin, compiles Core, OracleAdapter, the matcher, the Wrapper and the Verifier with certification, checks the Lean files with their proofs, builds the faulty Wrappers that the harness expects to be refused, and
 fails when `client/fixtures/lean.json` is not what Lean writes now. The programs go to `protocol/.build/generations/g0004/components/`.
+
+## Graduation in two steps
+
+Upstream's Core creates a market without a price, and takes its first price in a later slot. A graduation therefore has two
+instructions of the Wrapper.
+
+1. `ReserveMarket(number)`, opcode 24. It creates an empty market of Core at `["mrkt", pool, number]`, with the terms of the
+   policy and the ceiling that the price account gives. No token moves, and neither the curve nor the pool is written. It
+   needs a curve that is bound to the release, not a full one, so it fits into the transaction of the filling purchase. The
+   payer puts down the market's rent and gets it back when the market is closed.
+2. `Graduate(number)`, opcode 6, in a later slot, in one transaction with `Curve.FinalizeHandover`. It creates the other
+   accounts, gives the market its first price through the Adapter, takes the curve's handover, deposits buffer and capital,
+   binds the pool's matcher and checks every balance by its exact growth.
+
+The reserved ceiling serves while it is at most the ceiling of the graduation's own evidence and at least half of it. The
+depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
+none of them; the Verifier derives all three again and compares them with the matcher's account.
+
+Reservations are numbered from zero. The client takes the first that fits and is younger than 4,500 slots, or else the first
+free number (`client/graduation.mjs`). Anyone can wind down a market that has no price after 9,000 slots.
+
+Register, Curve and FEED are the released programs, unchanged: they read nothing that differs, and take what does from the
+release record. The released Register asks a release's Wrapper for its identity, so the Wrapper also has opcode 1.
+
+The identities are those of the released line's test drafts (`sources/generate.mjs`). There is no release build.
+
+### Proved
+
+About the functions of the programs, not the compiled binary, and about one accepted run:
+
+| Theorem | Statement |
+| --- | --- |
+| `graduate_runs` | A successful `graduate` passed the reservation check, the evidence check, the derivation, the account creation, the steps that move money and the check of their result, in this order |
+| `reservation_checked` | The market is Core's, active, unpriced, created before this slot, for this DEX, paying the pool's reward address |
+| `evidence_checked` | Price inside the bounds, signed no more than 286 slots ago |
+| `derived`, `quantities`, `matcher_requires` | Wrapper and Verifier compute the same `D`, `C0` and matcher ceiling, the reserved ceiling is between one half and the whole, and the Verifier accepts a matcher account only with its own three values |
+| `deposited` | Buffer and vault grew by exactly the curve's amounts whatever was there before, capital is the reserve, the mark is the evidence price |
+| `graduate_means` | A successful run had the reserved market, the deposit result and, for its stack block, the evidence and quantities above |
+| `sources/proofs/LayoutProof.lean` | The offsets used for Core's and the Adapter's records are upstream's |
+
+**Not proved.** That only this Wrapper can create a market under a pool's address, and that a reservation leaves it unpriced
+and moves no money: both need the data of the call to Core and upstream's statement about it. That a failed graduation
+leaves nothing behind is the runtime's atomicity. That strangers cannot block a graduation and that a curve graduates once
+rest on the runtime's account rules; the harness tests them. What Core, the Adapter and the matcher do with the calls is
+upstream's and the matcher's matter. The two theorems about leaving a curve before its market runs are about the released
+Curve's source, which is unchanged; `../g0003/proofs` checks them.
 
 ## What is checked, and how
 
@@ -57,11 +108,13 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 
 ## Not here yet
 
-- ReserveMarket, the first step of the two-step graduation.
-- Graduate, the second step.
-- Share accounting of the pool.
-- Binding the matcher to the pool at graduation.
-- Changes to the Register.
-- The Curve, Verifier, Wrapper and price programs of this generation.
+- Share accounting of the pool. The pool record keeps the released offsets for it; its words are zero.
+- Until then these rights of the released line have no counterpart: deposits into a pool and their cancellation,
+  redemptions, locked lots and their settlement, the split and claim of fees, redemption after a market is resolved, and
+  the recovery of an orphaned pool.
+- The Verifier's assertions for a recommended and for a resolved market, so the Register cannot record either for a release
+  of this generation.
+- Changes to the Register and the Curve, among them reopening after an emptied pool.
+- A release build with identities of its own.
 - The keeper and the other off-chain tools of the client.
 - A CI workflow for this generation.

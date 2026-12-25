@@ -1259,10 +1259,32 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6d5a32815ae3f33302d95fdcb2ce17862f8c65363dcfd29360480ba1001fc9c"
 
 [[package]]
+name = "generation-3-harness"
+version = "0.1.0"
+dependencies = [
+ "agave-feature-set",
+ "litesvm",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "solana-account",
+ "solana-address 2.7.0",
+ "solana-clock 3.2.1",
+ "solana-instruction 3.5.1",
+ "solana-keypair",
+ "solana-message",
+ "solana-signer",
+ "solana-transaction",
+ "solana-transaction-error",
+ "wincode",
+]
+
+[[package]]
 name = "generation-4-harness"
 version = "0.1.0"
 dependencies = [
  "agave-feature-set",
+ "generation-3-harness",
  "litesvm",
  "serde",
  "serde_json",

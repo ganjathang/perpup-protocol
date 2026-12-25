@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
-# Runs the harness against the programs that ../build.sh wrote. The matcher's cases need Node. PERPUP_RECORD=1 rewrites
+# Runs the harness against the programs that ../build.sh wrote, and the released Register, Curve and FEED that
+# ../../g0003/build.sh wrote. The matcher's cases and the client's instructions need Node. PERPUP_RECORD=1 rewrites
 # the client fixture.
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -9,5 +10,13 @@ components="$here/../../../.build/generations/g0004/components"
 export PERPUP_CORE_ELF="${PERPUP_CORE_ELF:-$components/percolator.so}"
 export PERPUP_ADAPTER_ELF="${PERPUP_ADAPTER_ELF:-$components/oracle_adapter.so}"
 export PERPUP_MATCHER_ELF="${PERPUP_MATCHER_ELF:-$components/matcher.so}"
+released="$here/../../../.build/generations/g0003"
+export HARNESS_REGISTER_ELF="${HARNESS_REGISTER_ELF:-$released/register/perpup_register.so}"
+export HARNESS_CURVE_ELF="${HARNESS_CURVE_ELF:-$released/curve/perpup_curve.so}"
+export HARNESS_FEED_ELF="${HARNESS_FEED_ELF:-$released/feed/perpup_feed.so}"
+export HARNESS_WRAPPER_ELF="${HARNESS_WRAPPER_ELF:-$components/wrapper.so}"
+export HARNESS_VERIFIER_ELF="${HARNESS_VERIFIER_ELF:-$components/verifier.so}"
+export HARNESS_MATCHER_ELF="${HARNESS_MATCHER_ELF:-$PERPUP_MATCHER_ELF}"
+export HARNESS_FAULTS="${HARNESS_FAULTS:-$components/faults}"
 cd "$here"
 cargo test --locked --offline --release "$@"
