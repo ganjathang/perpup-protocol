@@ -59,6 +59,28 @@ abbrev ADAPTER_MAX_CONF_BPS : UInt64 := 500
 abbrev ADAPTER_EWMA_ALPHA_BPS : UInt64 := 0
 abbrev ADAPTER_EWMA_MAX_DEV_BPS : UInt64 := 0
 
+/-! ### Liquidity providers. The block joins the constants above in this order. -/
+/-- Raised with every change of an LP rule that is a formula: buffer, fee income, carry, lot
+    rounding, redemption quotient. -/
+abbrev LP_FORMULAS : UInt64 := 1
+abbrev LP_RESERVE_MULT : UInt64 := 5
+abbrev LP_FEE_SHARE_BPS : UInt64 := 8000
+abbrev LP_CANCEL_MIN_SLOTS : UInt64 := 286
+abbrev LP_RETURN_SLOTS : UInt64 := 3429
+abbrev LP_DEPOSIT_PENDING_BPS : UInt64 := 500
+/-! The treasury owner as four little-endian words. Here stands the test key of the drafts;
+    generate.mjs writes the key of a release. -/
+abbrev LP_TREASURY_OWNER_0 : UInt64 := 16600310568997868
+abbrev LP_TREASURY_OWNER_1 : UInt64 := 14349561744466697045
+abbrev LP_TREASURY_OWNER_2 : UInt64 := 14156861788270789377
+abbrev LP_TREASURY_OWNER_3 : UInt64 := 12884971490261069732
+/-- Without a price round for this long, the owner may cancel a request that has a qualifying round. -/
+abbrev LP_OUTAGE_SLOTS : UInt64 := 3429
+/-- From this age a request can only be returned. -/
+abbrev LP_EXPIRY_SLOTS : UInt64 := 411429
+/-- In an open market a locked cohort is settled only on a market updated within this many slots. -/
+abbrev LP_SETTLE_MAX_AGE_SLOTS : UInt64 := 286
+
 /-! ### Formulas. The depth `D` and the two quantities the matcher is set up with come from the
     graduation's evidence and the pool's cash. -/
 

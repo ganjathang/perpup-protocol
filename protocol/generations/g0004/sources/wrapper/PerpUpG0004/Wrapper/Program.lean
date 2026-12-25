@@ -4,10 +4,11 @@
 
   Dispatcher of the Wrapper: one opcode, one exact account count and one exact data length per
   instruction. The released Register asks a release's Wrapper for its identity, so that opcode is
-  here beside the two steps of a graduation.
+  here beside the two steps of a graduation. LpDispatch.lean has the depositor's instructions.
 -/
 import PerpUpG0004.Wrapper.Reserve
 import PerpUpG0004.Wrapper.Graduate
+import PerpUpG0004.Wrapper.LpDispatch
 
 open LeanSVM
 
@@ -50,6 +51,6 @@ def entrypoint (raw : Ptr) : SolanaM Unit := do
   if op == 1 then runIdentity input
   else if op == 6 then runGraduate input
   else if op == 24 then runReserveMarket input
-  else SolanaM.fail Err.invalidInstructionData
+  else runLp input op.toUInt64
 
 end PerpUpG0004.Wrapper

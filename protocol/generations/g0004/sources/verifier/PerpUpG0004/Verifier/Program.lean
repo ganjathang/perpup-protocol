@@ -3,10 +3,10 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   Dispatcher of the Verifier: one exact account count and data length per operation. The program
-  never writes, signs or calls. The two assertions the Register asks of a market later, for a
-  recommendation and for a resolution, are not part of it yet.
+  never writes, signs or calls.
 -/
 import PerpUpG0004.Verifier.Graduation
+import PerpUpG0004.Verifier.Operating
 
 open LeanSVM
 
@@ -32,6 +32,18 @@ namespace PerpUpG0004.Verifier
   collect (← loadU64 input 8) arr 8
   assertRelease arr data
 
+@[noinline] def runOperating (input : UInt64) : SolanaM Unit := do
+  shape input 8 1
+  let arr ← stackAlloc 64
+  collect (← loadU64 input 8) arr 8
+  assertOperating arr (← loadU64 input 32)
+
+@[noinline] def runResolved (input : UInt64) : SolanaM Unit := do
+  shape input 3 1
+  let arr ← stackAlloc 24
+  collect (← loadU64 input 8) arr 3
+  assertResolved arr (← loadU64 input 32)
+
 def entrypoint (raw : Ptr) : SolanaM Unit := do
   let (n, a0, ix, program) ← Input.parseIxOnly raw
   SolanaM.require (ix.len >= 1) errMalformed
@@ -44,6 +56,8 @@ def entrypoint (raw : Ptr) : SolanaM Unit := do
   let op ← loadU8 ix.ptr 0
   if op == 0 then runGraduation input
   else if op == 1 then runRelease input
+  else if op == 2 then runOperating input
+  else if op == 3 then runResolved input
   else SolanaM.fail Err.invalidInstructionData
 
 end PerpUpG0004.Verifier

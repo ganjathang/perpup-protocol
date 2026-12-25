@@ -173,8 +173,9 @@ module_of() {
   run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
     -o "$programs/PerpUpG0004/$1.olean" "$programs/PerpUpG0004/$1.lean"
 }
-for module in Matcher/Policy Policy Wrapper/{Layout,Ids,Support,Reserve,Create,Calls,Graduate,Program} \
-  Verifier/{Layout,Ids,Support,Release,Evidence,Market,Components,Pool,Graduation,Program}; do
+for module in Matcher/Policy Policy Wrapper/{Layout,Ids,Support,Reserve,Create,Calls,Graduate} \
+  Wrapper/{LpLayout,LpMath,LpRules,LpSupport,LpRecords,LpCalls,LpMarket,LpFees,LpRequest,LpExecute,LpSettle,LpCollect,LpDispatch,Program} \
+  Verifier/{Layout,Ids,Support,Release,Evidence,Market,Components,Pool,Graduation,Operating,Program}; do
   module_of "$module"
 done
 compile_program() (
@@ -190,6 +191,16 @@ prove() {
 }
 module_of Steps
 for module in GraduationSpec GraduationProofs VerifierProofs LayoutProof; do prove "$module"; done
+
+# The pool accounting. Its model compares with the released Feed's rule and with the decision table.
+lp_table() { node "$proofs/table.mjs" >"$programs/PerpUpG0004/Wrapper/LpTable.lean"; }
+run lp_table
+run mkdir -p "$programs/PerpUpG0003/Feed"
+run cp "$here/../g0003/sources/feed/PerpUpG0003/Feed/Math.lean" "$programs/PerpUpG0003/Feed/"
+run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
+  -o "$programs/PerpUpG0003/Feed/Math.olean" "$programs/PerpUpG0003/Feed/Math.lean"
+module_of Wrapper/LpTable
+for module in LpModel LpDecision LpPots; do prove "$module"; done
 
 # Wrappers with one line changed, which the harness expects to be refused.
 fault_build() (
