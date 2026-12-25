@@ -61,7 +61,9 @@ rounding of a side that was cut, additional margin and the pool's other position
 
 - **A close at a cut-off price can cost the pool its fee.** The pool then takes the position for less than `h`, at
   the worst for nothing: it loses at most its trading fee on that fill, at 10 basis points 1,000 quote units per
-  contract at the highest price.
+  contract at the highest price. The bound is per fill and adds up over many. As Core rounds each fee up, many tiny
+  closes cost the pool more than one large one: at a mark of 5 millionths, a million closes of one position atom cost it
+  one quote unit.
 - **The capacity limits openings only.** It is not an invariant: after money leaves the pool or the price rises, the
   position can stand above it.
 - **The "only reduce" exemption can be used to get in.** Two accounts of one person can open against each other and hand
@@ -75,11 +77,15 @@ rounding of a side that was cut, additional margin and the pool's other position
 - **Splitting can save, and can cost more.** At one mark and capacity, two fills save less than a price tick per
   contract (proved) and can pay more than one, as each is rounded up. In real trades the spread of a fill is booked
   before the next is quoted, so the capacity grows: above the capacity, where the line is steep, the later pieces are
-  then a little cheaper, but with `maxOi` twice `C0` and the working values this never returns more than about 1.1
-  percent of what was paid, plus rounding. The rounding that matters is one position atom of capacity at very small
+  then a little cheaper. With `maxOi` twice `C0` and the working values this returns at most about 1.1 percent of what
+  was paid, plus rounding, as long as nothing but the splitter's own spread changes the pool's money, every piece is of
+  the same kind (an opening or a verified close) and the price is not cut off. Outside that the bound does not apply:
+  gains that become payable between two pieces raise the capacity too, and on a side that was cut the pieces do not end
+  at the same position as one fill. The rounding that matters is one position atom of capacity at very small
   capacities: it can give a splitter a discount of at most about 0.16 quote units at the highest allowed price,
-  in proportion to the price, for each fill that is split, however many pieces it is cut into. Against one fill, 100 pieces save 0.67 basis points closing 200 contracts across a capacity of 100, and
-  3.04 closing 150 while the pool holds 50 at a capacity of 5. In 100 round trips of 200 contracts at one mark, each
+  in proportion to the price, for each fill that is split, however many pieces it is cut into. Against one fill, 100 pieces save 0.67 basis
+  points closing 200 contracts across a capacity of 100, and 3.04 closing 150 while the pool holds 50 at a capacity
+  of 5. In 100 round trips of 200 contracts at one mark, each
   close in 100 pieces, the taker pays 361.723344 instead of 362.263, which is 0.539656 less.
 - **The band is counted in whole basis points of the mark,** which at a very small mark is narrower than Core's.
 

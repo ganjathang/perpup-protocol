@@ -41,7 +41,8 @@ fn paid(pieces: u64, units: u64, closing: bool) -> u128 {
     paid_in(1_500 * ONE, 0, &vec![units / pieces; pieces as usize], closing)
 }
 
-/// What a splitter may save against one fill.
+/// What a splitter may save against one fill, when all pieces are of one kind, no price is cut off, no side was cut and
+/// only the splitter's spread changes the pool's money.
 ///
 /// The spread of earlier pieces is money of the pool, so it raises the capacity by at most `paid / (15 * mark)`. Per
 /// contract of capacity, the prices of all positions up to `maxOi = 2 * C0` fall together by at most `2 s + k / 2`.
