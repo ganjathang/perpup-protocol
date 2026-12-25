@@ -311,7 +311,9 @@ theorem derived {arr c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveC
 
 /-! ### After the deposits -/
 
-/-- What `checkDeposited` accepts. `values` holds what the market's buffer and the vault were before anything moved. -/
+/-- What `checkDeposited` accepts. `values` is the program's block for two snapshots, of the market's buffer and of the
+    vault. Growth here is a difference of 64-bit words against these two words: it does not say that the balance did not
+    wrap, nor where the words in the block come from. -/
 structure Deposited (v : SvmState) (ctx arr values : UInt64) : Prop where
   reserveEmpty : v.readU64 (v.readU64 (arr + 8 * 8) + 88 + tokenAmount) = 0
   bufferEmpty : v.readU64 (v.readU64 (arr + 8 * 19) + 88 + tokenAmount) = 0
@@ -319,10 +321,10 @@ structure Deposited (v : SvmState) (ctx arr values : UInt64) : Prop where
   capital : v.readU64 (v.readU64 (arr + 8 * 15) + 88 + Pfl.capital) = v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.reserve)
   owner : readPubkey v (v.readU64 (arr + 8 * 15) + 88 + Pfl.owner) = readPubkey v (v.readU64 (arr + 8 * 1) + 8)
   matcher : readPubkey v (v.readU64 (arr + 8 * 15) + 88 + Pfl.matcher) = readPubkey v (v.readU64 (arr + 8 * 16) + 8)
-  /-- The market's buffer grew by the paid buffer, whatever was in it before. -/
+  /-- The market's buffer less its snapshot word, in 64-bit arithmetic, is the paid buffer. -/
   buffer : v.readU64 (v.readU64 (arr + 8 * 12) + 88 + Mkt.buffer) - v.readU64 (values + Val.buffer) =
     v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.bufferPaid)
-  /-- The vault grew by the reserve and the buffer, whatever was in it before. -/
+  /-- The vault's balance less its snapshot word is the reserve and the buffer, all in 64-bit arithmetic. -/
   vault : v.readU64 (v.readU64 (arr + 8 * 11) + 88 + tokenAmount) - v.readU64 (values + Val.vault) =
     v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.reserve) + v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.bufferPaid)
   /-- The market's mark is the evidence price. -/
@@ -448,8 +450,8 @@ theorem blocks_fit {s t u : SvmState} {ctx values : UInt64} (first : stackAlloc 
 
 /-- What a successful run has passed and what each check means, with the steps that lead from one state to the next:
     a reserved market of an earlier slot, recent evidence inside the price bounds, matcher quantities of the
-    specification, then the fundings, the new accounts, the market's opening and the exact growth with the mark at the
-    evidence price. `values` and `ctx` are the program's blocks on its stack. -/
+    specification, then the fundings, the new accounts, the market's opening and `Deposited`: the differences to the
+    snapshot words, in 64-bit arithmetic, and the mark at the evidence price. `values` and `ctx` are the program's blocks on its stack. -/
 theorem graduate_means {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
     (room : 120 ≤ s.stackSp.toNat) :
     ∃ (ctx values clock c : UInt64) (s1 s2 s3 s4 s5 s6 s7 s8 : SvmState), values.toNat + 56 < 2 ^ 64 ∧

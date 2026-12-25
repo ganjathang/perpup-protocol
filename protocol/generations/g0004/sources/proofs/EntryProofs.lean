@@ -5,7 +5,8 @@
   `Graduate` and `ReserveMarket` from the entry of their functions. The layout that `GraduationMoney` and
   `ReservationProofs` ask for in a state inside the run (`Entered`, `Ten`) is derived here from the layout at the entry.
 
-  Called programs are not modelled: they obey the named rules of the runtime in `CallFrame`.
+  Called programs are not modelled. What their calls leave alone follows from the runtime (`CallFrame.call_outside`), if
+  the data of the accounts they write stays in the room that the loader gave it (`RunFits`, `CallsFit`).
 -/
 import PerpUpG0004.ReservationProofs
 
@@ -440,10 +441,11 @@ theorem handover_split (arr data program : UInt64) : toHandover arr data program
 instance (arr data program : UInt64) : Silent (toChecked arr data program) := by mere_silent [toChecked]
 
 /-- **What the caller of `graduate` has to have laid out:** in the state `s` in which the function starts, the list of the
-    thirty accounts lies at `arr` on the stack in use, each account named once and apart from the others, and the stack
-    has room. -/
+    thirty accounts lies at `arr` on the stack in use, each account named once and apart from the others, with room for the
+    length of its data in `s` and 10240 bytes more before the next one begins, and the stack has room. -/
 structure Start (s : SvmState) (arr : UInt64) : Prop where
   accounts : Accounts s arr
+  spaced : Spaced (roomOf s) s arr 30
   top : s.stackSp.toNat < ACC_MEM_LO.toNat
   room : 120000 ≤ s.stackSp.toNat
 
@@ -1089,11 +1091,11 @@ theorem handover_seats {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Block
   exact ⟨buf, s0, v15, e, us, f15, hh, h⟩
 
 /-- The call of the Curve's `handover`, by the accounts it is given. The vault of Core, account 11, is given as read only: it
-    keeps what it holds if the runtime keeps a read-only account (`ReadOnly`) and no writable account has its key. -/
+    keeps the bytes `Inside` it if no writable account has its key and the called programs are `Within` their room. -/
 theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
     (room : 1320 ≤ s.stackSp.toNat) (h : callHandover ctx arr s = .ok u t) :
     Frame (At s arr [24, 20, 27, 1, 25, 26, 9, 8, 19, 7, 3, 28, 11, 18, 10]) 1320 s t ∧
-      (ReadOnly s (s.readU64 (arr + 8 * 11)) →
+      (∀ space : UInt64 → Nat, Spaced space s arr 30 → Within space s →
         (∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)) →
         Same (s.readU64 (arr + 8 * 11)) s t) := by
   obtain ⟨buf, s0, v, e, us, f15, hh, h⟩ := handover_seats b a room h
@@ -1127,7 +1129,7 @@ theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks
   have signed := pool_signer_wrote sg (by omega)
   have r := r.wrote signed (by omega)
   have head := (head_ok hd (by omega)).1.keep signed.touched (by omega) (fun x h => by omega)
-  refine ⟨?_, fun rule named => ?_⟩
+  refine ⟨?_, fun space spaced rule named => ?_⟩
   · refine send_frame (b := buf) (i := 280) (cnt := 15) (n := 1120) us e top f15 r hh rfl (by simp [handed]) h fun p m => ?_
     simp only [handed, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -1150,21 +1152,21 @@ theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks
       (fun p m => ?_) rule fun p m writable => ?_
     · simp only [handed, List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact ⟨a.input.apart 24 11 (by decide) (by decide), a.input.acc 24 (by decide)⟩
-      · exact ⟨a.input.apart 20 11 (by decide) (by decide), a.input.acc 20 (by decide)⟩
-      · exact ⟨a.input.apart 27 11 (by decide) (by decide), a.input.acc 27 (by decide)⟩
-      · exact ⟨a.input.apart 1 11 (by decide) (by decide), a.input.acc 1 (by decide)⟩
-      · exact ⟨a.input.apart 25 11 (by decide) (by decide), a.input.acc 25 (by decide)⟩
-      · exact ⟨a.input.apart 26 11 (by decide) (by decide), a.input.acc 26 (by decide)⟩
-      · exact ⟨a.input.apart 9 11 (by decide) (by decide), a.input.acc 9 (by decide)⟩
-      · exact ⟨a.input.apart 8 11 (by decide) (by decide), a.input.acc 8 (by decide)⟩
-      · exact ⟨a.input.apart 19 11 (by decide) (by decide), a.input.acc 19 (by decide)⟩
-      · exact ⟨a.input.apart 7 11 (by decide) (by decide), a.input.acc 7 (by decide)⟩
-      · exact ⟨a.input.apart 3 11 (by decide) (by decide), a.input.acc 3 (by decide)⟩
-      · exact ⟨a.input.apart 28 11 (by decide) (by decide), a.input.acc 28 (by decide)⟩
-      · exact ⟨a.input.apart 11 11 (by decide) (by decide), a.input.acc 11 (by decide)⟩
-      · exact ⟨a.input.apart 18 11 (by decide) (by decide), a.input.acc 18 (by decide)⟩
-      · exact ⟨a.input.apart 10 11 (by decide) (by decide), a.input.acc 10 (by decide)⟩
+      · exact ⟨spaced 24 11 (by decide) (by decide), a.input.acc 24 (by decide)⟩
+      · exact ⟨spaced 20 11 (by decide) (by decide), a.input.acc 20 (by decide)⟩
+      · exact ⟨spaced 27 11 (by decide) (by decide), a.input.acc 27 (by decide)⟩
+      · exact ⟨spaced 1 11 (by decide) (by decide), a.input.acc 1 (by decide)⟩
+      · exact ⟨spaced 25 11 (by decide) (by decide), a.input.acc 25 (by decide)⟩
+      · exact ⟨spaced 26 11 (by decide) (by decide), a.input.acc 26 (by decide)⟩
+      · exact ⟨spaced 9 11 (by decide) (by decide), a.input.acc 9 (by decide)⟩
+      · exact ⟨spaced 8 11 (by decide) (by decide), a.input.acc 8 (by decide)⟩
+      · exact ⟨spaced 19 11 (by decide) (by decide), a.input.acc 19 (by decide)⟩
+      · exact ⟨spaced 7 11 (by decide) (by decide), a.input.acc 7 (by decide)⟩
+      · exact ⟨spaced 3 11 (by decide) (by decide), a.input.acc 3 (by decide)⟩
+      · exact ⟨spaced 28 11 (by decide) (by decide), a.input.acc 28 (by decide)⟩
+      · exact ⟨spaced 11 11 (by decide) (by decide), a.input.acc 11 (by decide)⟩
+      · exact ⟨spaced 18 11 (by decide) (by decide), a.input.acc 18 (by decide)⟩
+      · exact ⟨spaced 10 11 (by decide) (by decide), a.input.acc 10 (by decide)⟩
     · simp only [handed, List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact named 24 (by decide)
@@ -1227,7 +1229,7 @@ structure Reached (s m n a : SvmState) (arr ctx values c : UInt64) : Prop where
   checked : Checked s m arr ctx values c
   opening : Frame (At s arr opened) 11664 s n
   handing : Frame (At n arr given) 1320 n a
-  vault : ReadOnly n (n.readU64 (arr + 8 * 11)) →
+  vault : ∀ space : UInt64 → Nat, Spaced space n arr 30 → Within space n →
     (∀ j ∈ paying, readPubkey n (n.readU64 (arr + 8 * 11) + 8) ≠ readPubkey n (n.readU64 (arr + 8 * j) + 8)) →
     Same (n.readU64 (arr + 8 * 11)) n a
   entered : Entered a ctx arr values c
@@ -1295,19 +1297,32 @@ theorem entered_of_entry {arr data program ctx values clock c : UInt64} {s a : S
   exact ⟨r.entered, r.handing.handler.trans r.opening.handler, fun i li =>
     ((e.accounts.keep r.opening).same r.handing i li).trans (e.accounts.same r.opening i li)⟩
 
-/-- **The money of the market start, with premises about the entry state only.** Let `s` be the state in which an accepted
-    `graduate` starts and `a` the state of that run that the Curve's `handover` leaves (`GraduationRun`). If the accounts are laid
-    out as `Start` says and called programs change no account they are not given (`Unlisted`), then, with every account the
-    one the list named in `s` and sums in 64-bit arithmetic:
+/-- `Start` speaks of memory and stack only: it holds with any called programs. -/
+theorem Start.with {s : SvmState} {arr : UInt64} (e : Start s arr)
+    (h : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8)) : Start { s with cpiHandler := h } arr :=
+  ⟨⟨⟨e.accounts.input.low, e.accounts.input.high, e.accounts.input.acc, e.accounts.input.apart⟩, e.accounts.distinct⟩, e.spaced,
+    e.top, e.room⟩
 
-    the curve record is the data of account 24; both receivers had no data in `s`; in `a` they hold exactly the reserve
-    and the buffer that the curve record names in `a`; from `a` to the end the buffer receiver is emptied, Core's vault
-    gets both, the market's buffer gets the buffer, the portfolio's capital is the reserve and the curve's two words stay;
-    and from `s` to the end every account at none of the positions `named` that lies apart from those keeps its
-    header except lamports and its first 4,104 data bytes. -/
-theorem graduate_money_from_entry {arr data program ctx values clock c : UInt64} {s a t : SvmState}
+/-- Every accepted call of the run `Fits`: those that `graduate` makes from `s` until the handover returns, and those that it
+    makes from `a` on. Of other calls nothing is assumed. -/
+structure CallsFit (room : UInt64 → Nat) (arr data program ctx values clock c : UInt64) (s a : SvmState) : Prop where
+  before : RunFits room (toHandover arr data program) s
+  after : RunFits room (afterHandover arr ctx values clock c) a
+
+/-- The same run with called programs that are `Within` everywhere. -/
+theorem CallsFit.run {room : UInt64 → Nat} {arr data program ctx values clock c : UInt64} {s a t : SvmState}
+    (calls : CallsFit room arr data program ctx values clock c s a) (run : GraduationRun arr data program ctx values clock c s a t)
+    (e : Start s arr) :
+    GraduationRun arr data program ctx values clock c (guarded (Fitting room s) s) (guarded (Fitting room s) a) (guarded (Fitting room s) t) := by
+  have same : Fitting room a = Fitting room s := by
+    unfold Fitting
+    rw [(entered_of_entry e run.before).2.1]
+  exact ⟨calls.before.run run.before, by rw [← same]; exact calls.after.run run.after⟩
+
+/-- `graduate_money_from_entry` for called programs that are `Within` everywhere. -/
+theorem graduate_money_within {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Start s arr)
-    (rule : ∀ x : UInt64, Account x → Unlisted s x) :
+    (rule : Within (roomOf s) s) :
     c = s.readU64 (arr + 8 * 24) + 88 ∧
       s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧
       s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 ∧
@@ -1320,14 +1335,14 @@ theorem graduate_money_from_entry {arr data program ctx values clock c : UInt64}
       later s t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) ∧
       t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
-      ∀ x : UInt64, Account x → (∀ i ∈ named, s.readU64 (arr + 8 * i) ≠ x ∧ Aside (s.readU64 (arr + 8 * i)) x) → Same x s t := by
+      ∀ x : UInt64, Account x → (∀ i ∈ named, s.readU64 (arr + 8 * i) ≠ x ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) x) → Same x s t := by
   obtain ⟨m, n, r⟩ := reached e run.before
   have hn := r.opening.handler
   have ha := r.handing.handler.trans hn
   have an := e.accounts.keep r.opening
   have names (i : UInt64) (li : i.toNat < 30) : a.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) :=
     (an.same r.handing i li).trans (e.accounts.same r.opening i li)
-  have words := graduate_words run r.entered fun x ax => (rule x ax).of ha
+  have words := graduate_words run.after r.entered (e.spaced.of names) (rule.of ha)
   unfold later held at words
   rw [names 8 (by decide), names 19 (by decide), names 11 (by decide), names 12 (by decide), names 15 (by decide)] at words
   obtain ⟨w1, w2, w3, w4, w5, w6, w7, w8, rest⟩ := words
@@ -1335,32 +1350,75 @@ theorem graduate_money_from_entry {arr data program ctx values clock c : UInt64}
   have in1 : ∀ i ∈ opened, i ∈ named := fun i q => List.mem_append_left _ (List.mem_append_left _ q)
   have in2 : ∀ i ∈ given, i ∈ named := fun i q => List.mem_append_left _ (List.mem_append_right _ q)
   have in3 : ∀ i ∈ moved, i ∈ named := fun i q => List.mem_append_right _ q
-  have one : Same x s n := r.opening.keeps x ax (fun y ⟨i, mi, q⟩ => by rw [q]; exact apart i (in1 i mi)) (rule x ax)
+  have one : Same x s n := r.opening.keeps x ax (fun y ⟨i, mi, q⟩ => by rw [q]; exact apart i (in1 i mi)) rule
   have two : Same x n a := r.handing.keeps x ax (fun y ⟨i, mi, q⟩ => by
-    rw [q, e.accounts.same r.opening i (thirty (l := given) (by decide) i mi)]; exact apart i (in2 i mi)) ((rule x ax).of hn)
+    rw [q, e.accounts.same r.opening i (thirty (l := given) (by decide) i mi)]; exact apart i (in2 i mi)) (rule.of hn)
   exact (one.trans two).trans (rest x ax fun i mi => by rw [names i (moved_small i mi)]; exact apart i (in3 i mi))
 
-/-- The key of an account whose key bytes are as they were. -/
-theorem account_key {x : UInt64} {s t : SvmState} (ax : Account x)
-    (h : ∀ a : UInt64, x.toNat + 8 ≤ a.toNat → a.toNat < x.toNat + 40 → t.mem a = s.mem a) :
-    readPubkey t (x + 8) = readPubkey s (x + 8) := by
-  have big := ax.2
-  have e8 : (x + 8).toNat = x.toNat + 8 := plus (by simp; omega)
-  exact key_same (by omega) fun b y z => h b (by omega) (by omega)
+/-- **The money of the market start, with premises about the entry state and the calls of the run only.** Let `s` be the state in which an accepted
+    `graduate` starts and `a` the state of that run that the Curve's `handover` leaves (`GraduationRun`). If the accounts are laid
+    out as `Start` says and the calls of the run leave the accounts they write within the room that the loader gave them
+    (`CallsFit`), then, with every account the one the list named in `s` and sums in 64-bit arithmetic:
 
-/-- **The reserve and the buffer of a market start, from the entry of `graduate` to its end.** To the premises of
-    `graduate_money_from_entry` this adds three about the called programs and the keys in the entry state: called programs
-    keep the keys of the accounts (`AddressesKept`), they leave Core's vault alone in a call that names it as read only (`ReadOnly`), and the
-    vault's key is none of the keys of the accounts that the Curve's `handover` may write (`paying`). Then the balance of the
-    vault at the end is its balance **at the entry** and the reserve and buffer, in 64-bit arithmetic.
-
-    The reserve and the buffer are the two words of the curve record in `a`, where the `handover` has returned. That they are what
-    left the curve's escrows is not stated: it would need that the call ran the Curve program. The market's buffer is
-    compared with its value in `a`, since the Adapter's `Crank` before the `handover` is given the market as writable. -/
-theorem graduate_conserves {arr data program ctx values clock c : UInt64} {s a t : SvmState}
+    the curve record is the data of account 24; both receivers had no data in `s`; in `a` they hold exactly the reserve
+    and the buffer that the curve record names in `a`; from `a` to the end the buffer receiver is emptied, Core's vault
+    gets both, the market's buffer gets the buffer, the portfolio's capital is the reserve and the curve's two words stay;
+    and from `s` to the end every account at none of the positions `named` that lies beside those keeps its
+    header except lamports and its first 4,104 data bytes. -/
+theorem graduate_money_from_entry {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Start s arr)
-    (rule : ∀ x : UInt64, Account x → Unlisted s x) (keys : AddressesKept s Account)
-    (quiet : ReadOnly s (s.readU64 (arr + 8 * 11)))
+    (calls : CallsFit (roomOf s) arr data program ctx values clock c s a) :
+    c = s.readU64 (arr + 8 * 24) + 88 ∧
+      s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧
+      s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 ∧
+      later s a arr 8 tokenAmount = a.readU64 (c + Crv.reserve) ∧
+      later s a arr 19 tokenAmount = a.readU64 (c + Crv.bufferPaid) ∧
+      later s t arr 19 tokenAmount = 0 ∧
+      later s t arr 11 tokenAmount =
+        later s a arr 11 tokenAmount + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
+      later s t arr 12 Mkt.buffer = later s a arr 12 Mkt.buffer + a.readU64 (c + Crv.bufferPaid) ∧
+      later s t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) ∧
+      t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
+      t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
+      ∀ x : UInt64, Account x → (∀ i ∈ named, s.readU64 (arr + 8 * i) ≠ x ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) x) → Same x s t := by
+  have all := graduate_money_within (calls.run run e) (e.with _) (within_guarded (roomOf s) s)
+  exact all
+
+/-- Until the `handover` returns, the vault of Core keeps the bytes `Inside` it, for called programs that are `Within`
+    everywhere, if none of the accounts that the Curve's `handover` may write (`paying`) has its key. -/
+theorem vault_kept {arr data program ctx values clock c : UInt64} {s a : SvmState} (e : Start s arr)
+    (h : toHandover arr data program s = .ok (ctx, values, clock, c) a) (rule : Within (roomOf s) s)
+    (other : ∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)) :
+    Same (s.readU64 (arr + 8 * 11)) s a := by
+  obtain ⟨m, n, r⟩ := reached e h
+  have small : ∀ i ∈ opened, i.toNat < 30 := thirty (by decide)
+  have a11 := e.accounts.input.acc 11 (by decide)
+  have name (i : UInt64) (li : i.toNat < 30) := e.accounts.same r.opening i li
+  have one : Same (s.readU64 (arr + 8 * 11)) s n :=
+    r.opening.keeps _ a11 (e.accounts.outside e.spaced opened 11 (by decide) (by decide) small) rule
+  have key (i : UInt64) (li : i.toNat < 30) :
+      readPubkey n (s.readU64 (arr + 8 * i) + 8) = readPubkey s (s.readU64 (arr + 8 * i) + 8) :=
+    r.opening.key (e.accounts.input.acc i li) (fun y ⟨j, mj, q⟩ => by rw [q]; exact e.spaced j i (small j mj) li) rule
+  refine one.trans ?_
+  have v := r.vault _ (e.spaced.of name) (rule.of r.opening.handler)
+  rw [name 11 (by decide)] at v
+  refine v fun j mj => ?_
+  have lj : j.toNat < 30 := thirty (l := paying) (by decide) j mj
+  rw [name j lj, key 11 (by decide), key j lj]
+  exact other j mj
+
+/-- **The vault's change in a market start, from the entry of `graduate` to its end.** To the premises of
+    `graduate_money_from_entry` this adds one about the entry state: the vault's key is none of the keys of the accounts that
+    the Curve's `handover` may write (`paying`). Then the balance of the vault at the end is its balance **at the entry** and
+    the reserve and buffer, in 64-bit arithmetic: the sum may wrap.
+
+    The reserve and the buffer are the two words of the curve record in `a`, where the `handover` has returned. That they are
+    what left the curve's escrows is not stated: it would need that the call ran the Curve program. Nor is it stated that the
+    reserve receiver is empty at the end. The market's buffer is compared with its value in `a`, since the Adapter's `Crank`
+    before the `handover` is given the market as writable. -/
+theorem graduate_vault_delta {arr data program ctx values clock c : UInt64} {s a t : SvmState}
+    (run : GraduationRun arr data program ctx values clock c s a t) (e : Start s arr)
+    (calls : CallsFit (roomOf s) arr data program ctx values clock c s a)
     (other : ∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)) :
     s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧
       s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 ∧
@@ -1372,28 +1430,10 @@ theorem graduate_conserves {arr data program ctx values clock c : UInt64} {s a t
         held s arr 11 tokenAmount + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
       later s t arr 12 Mkt.buffer = later s a arr 12 Mkt.buffer + a.readU64 (c + Crv.bufferPaid) ∧
       later s t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) := by
-  obtain ⟨-, z1, z2, w1, w2, w3, w4, w5, w6, -, -, -⟩ := graduate_money_from_entry run e rule
-  obtain ⟨m, n, r⟩ := reached e run.before
-  have hn := r.opening.handler
-  have small : ∀ i ∈ opened, i.toNat < 30 := thirty (by decide)
-  have a11 := e.accounts.input.acc 11 (by decide)
-  have name (i : UInt64) (li : i.toNat < 30) := e.accounts.same r.opening i li
-  have one : Same (s.readU64 (arr + 8 * 11)) s n :=
-    r.opening.keeps _ a11 (e.accounts.outside opened 11 (by decide) (by decide) small) (rule _ a11)
-  have key (i : UInt64) (li : i.toNat < 30) :
-      readPubkey n (s.readU64 (arr + 8 * i) + 8) = readPubkey s (s.readU64 (arr + 8 * i) + 8) := by
-    have ai := e.accounts.input.acc i li
-    exact account_key ai (r.opening.keys _ ai
-      (fun y ⟨j, mj, q⟩ => by rw [q]; exact e.accounts.input.apart j i (small j mj) li)
-      (fun m inv x q => keys m inv x (by rw [q]; exact ai)))
-  have two : Same (s.readU64 (arr + 8 * 11)) n a := by
-    have v := r.vault
-    rw [name 11 (by decide)] at v
-    refine v (fun m inv => by rw [hn]; exact quiet m inv) fun j mj => ?_
-    have lj : j.toNat < 30 := thirty (l := paying) (by decide) j mj
-    rw [name j lj, key 11 (by decide), key j lj]
-    exact other j mj
-  have before : later s a arr 11 tokenAmount = held s arr 11 tokenAmount := (one.trans two).word a11 (by decide)
+  obtain ⟨-, z1, z2, w1, w2, w3, w4, w5, w6, -, -, -⟩ := graduate_money_from_entry run e calls
+  have kept := vault_kept (e.with _) (calls.before.run run.before) (within_guarded (roomOf s) s) other
+  have before : later s a arr 11 tokenAmount = held s arr 11 tokenAmount :=
+    kept.word (e.accounts.input.acc 11 (by decide)) (by decide)
   exact ⟨z1, z2, w1, w2, before, w3, by rw [w4, before], w5, w6⟩
 
 /-! ### The premises about the entry can be met -/
@@ -1404,20 +1444,28 @@ theorem listed_row {base : SvmState} {l : List (UInt64 × UInt64)}
   have := listed ⟨i.toNat, li⟩
   simpa using this
 
-/-- **The premises of `graduate_money_from_entry` and `graduate_conserves` about the entry state hold together** in one
-    memory with a called program that changes nothing, so they do not contradict each other. That the program accepts a run
-    from such a state is not shown here. -/
+/-- **The premises of `graduate_money_from_entry` and `graduate_vault_delta` hold together** in one memory with
+    a called program that changes nothing, so they do not contradict each other. `CallsFit` holds there for every state with
+    the same called programs. That the program accepts a run from such a state is not shown here. -/
 theorem start_premises_met (base : SvmState) : ∃ (s : SvmState) (arr : UInt64), Start s arr ∧
-    (∀ x : UInt64, Account x → Unlisted s x) ∧ AddressesKept s Account ∧ ReadOnly s (s.readU64 (arr + 8 * 11)) ∧
+    (∀ (data program ctx values clock c : UInt64) (a : SvmState), a.cpiHandler = s.cpiHandler →
+      CallsFit (roomOf s) arr data program ctx values clock c s a) ∧
     ∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8) := by
-  let l : List (UInt64 × UInt64) := rows 30 ++ [(0x4000B0008, 1), (0x400080008, 2), (0x400090008, 2), (0x400130008, 2),
-    (0x400180008, 2), (0x400190008, 2), (0x4001A0008, 2)]
+  let l : List (UInt64 × UInt64) := rows 30 ++ (empty 30 ++ [(0x4000B0008, 1), (0x400080008, 2), (0x400090008, 2), (0x400130008, 2),
+    (0x400180008, 2), (0x400190008, 2), (0x4001A0008, 2)])
   have at_ : ∀ i : UInt64, i.toNat < 30 → (still base l).readU64 (0x300000000 + 8 * i) = 0x400000000 + 0x10000 * i :=
     listed_row fun k => word (by revert k; decide) (by revert k; decide) (by decide)
   have sp := (still_keeps base l).1
-  have hd := (still_keeps base l).2
-  refine ⟨still base l, 0x300000000, ?_, fun x _ => still_unlisted base l x, fun m inv _ _ _ _ _ a _ _ => by rw [hd],
-    fun m inv _ _ a _ => by rw [hd], fun j mj => ?_⟩
+  have none : ∀ k : Fin 30, (still base l).readU64 (0x400000000 + 0x10000 * UInt64.ofNat k.val + 80) = 0 :=
+    fun k => word (by revert k; decide) (by revert k; decide) (by decide)
+  have lengths (i : UInt64) (li : i.toNat < 30) : roomOf (still base l) (0x400000000 + 0x10000 * i) = 10240 := by
+    have := none ⟨i.toNat, li⟩
+    unfold roomOf
+    simp only [UInt64.ofNat_toNat] at this
+    rw [this]
+    rfl
+  have fits : Within (roomOf (still base l)) (still base l) := still_within base l fun y => Nat.le_add_left _ _
+  refine ⟨still base l, 0x300000000, ?_, fun _ _ _ _ _ _ a same => ⟨fits.run_fits _, (fits.of same).run_fits _⟩, fun j mj => ?_⟩
   · exact
       { accounts :=
           { input :=
@@ -1436,6 +1484,9 @@ theorem start_premises_met (base : SvmState) : ∃ (s : SvmState) (arr : UInt64)
               · have := congrArg UInt64.toNat q
                 have := r.2
                 omega }
+        spaced := fun i j li lj => by
+          rw [at_ i li, at_ j lj]
+          exact row_beside li lj (by rw [lengths i li]; decide)
         top := by rw [sp]; decide
         room := by rw [sp]; decide }
   · have one : (still base l).readU64 (0x400000000 + 0x10000 * 11 + 8) = 1 := word (by decide)
@@ -1631,15 +1682,16 @@ theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState}
       room := by omega
       top := Nat.lt_of_le_of_lt f.low a.top }
 
-/-- **What a reservation leaves alone, and what its call block says, with premises about the entry state only.** It is
-    `reserve_money` for the entry state `s` of an accepted `reserveMarket`: from `s` to the end every account other than the
-    payer, the market, the DEX, the quote mint and the price-key address that lies apart from these keeps its header except
+/-- **What a reservation leaves alone, and what its call block says, from the entry state.** It is `reserve_money` for the
+    entry state `s` of an accepted `reserveMarket`, which calls nobody before `m`; the calls from `m` on leave the accounts
+    they write within the room that the loader gave them (`RunFits`). From `s` to the end every account other than the
+    payer, the market, the DEX, the quote mint and the price-key address that lies beside these keeps its header except
     lamports and its first 4,104 data bytes. The accounts named in the block are those the list named in `s`; the payer's
-    key is the one read in `n`, after the accounts were created. -/
+    key is the one read in `n`, after the accounts were created. The list of accounts in the block is not part of this. -/
 theorem reserve_money_from_entry {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
     (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten s arr)
-    (room : 21000 ≤ s.stackSp.toNat) (rule : ∀ y : UInt64, Account y → Unlisted s y) :
-    (∀ y : UInt64, Account y → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → s.readU64 (arr + 8 * i) ≠ y ∧ Aside (s.readU64 (arr + 8 * i)) y) →
+    (room : 21000 ≤ s.stackSp.toNat) (calls : RunFits (roomOf s) (fromCreate arr data keys ceiling) m) :
+    (∀ y : UInt64, Account y → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → s.readU64 (arr + 8 * i) ≠ y ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) y) →
         Same y s t) ∧
       x.readU64 buf = s.readU64 (arr + 8 * 8) + 8 ∧ x.mem (buf + 328) = 2 ∧ x.readU64 (buf + 328 + 41) = ceiling ∧
       x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
@@ -1651,15 +1703,17 @@ theorem reserve_money_from_entry {arr data program keys c ceiling buf seeds : UI
     intro i mi
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mi
     rcases mi with rfl | rfl | rfl | rfl | rfl <;> decide
-  obtain ⟨kept, program_, op, cap, age, rent⟩ := reserve_money run am rm fun y ay => (rule y ay).of f.handler
+  obtain ⟨kept, program_, op, cap, age, rent⟩ := reserve_money run am rm calls
   refine ⟨fun y ay apart => ?_, by rw [program_, names 8 (by decide)], op, cap, age, fun k hk => by rw [rent k hk, names 0 (by decide)]⟩
-  have first : Same y s m := f.keeps y ay (fun z ⟨i, mi, q⟩ => by rw [q]; exact apart i mi) (rule y ay)
+  have first : Same y s m := fun b hb => (to_create_uses (by omega) a.top run.prefix_).mem b (by
+    have := ay.1; have := hb.1; have := a.top; omega)
   exact first.trans (kept y ay fun i mi => by rw [names i (small i mi)]; exact apart i mi)
 
 /-- **The premises of `reserve_money_from_entry` about the entry state hold together** in one memory with a called program
     that changes nothing. That the program accepts a run from such a state is not shown here. -/
 theorem reserve_start_premises_met (base : SvmState) : ∃ (s : SvmState) (arr : UInt64), Ten s arr ∧ 21000 ≤ s.stackSp.toNat ∧
-    ∀ y : UInt64, Account y → Unlisted s y := by
+    ∀ (data keys ceiling : UInt64) (m : SvmState), m.cpiHandler = s.cpiHandler →
+      RunFits (roomOf s) (fromCreate arr data keys ceiling) m := by
   have listed : ∀ k : Fin 10, (still base (rows 10)).readU64 (0x300000000 + 8 * UInt64.ofNat k.val) =
       0x400000000 + 0x10000 * UInt64.ofNat k.val :=
     fun k => word (by revert k; decide) (by revert k; decide) (by decide)
@@ -1668,7 +1722,8 @@ theorem reserve_start_premises_met (base : SvmState) : ∃ (s : SvmState) (arr :
     have := listed ⟨i.toNat, li⟩
     simpa using this
   have sp := (still_keeps base (rows 10)).1
-  refine ⟨still base (rows 10), 0x300000000, ?_, by rw [sp]; decide, fun y _ => still_unlisted base _ y⟩
+  refine ⟨still base (rows 10), 0x300000000, ?_, by rw [sp]; decide, fun _ _ _ m same =>
+    ((still_within base _ fun y => Nat.le_add_left _ _).of same).run_fits _⟩
   exact
     { input :=
         { low := by rw [sp]; decide

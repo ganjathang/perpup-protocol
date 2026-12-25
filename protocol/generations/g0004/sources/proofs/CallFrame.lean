@@ -4,9 +4,11 @@
 
   What a call of one of the two programs leaves as it was, whatever the called program does.
 
-  Two rules of the runtime are assumed about called programs: `Unlisted`, a call changes no byte `Inside` an account that
-  it was not given, and `ReadOnly`, nor of one that it names as writable nowhere. Both are proved for the runtime's
-  built-in programs and are hypotheses elsewhere, never axioms.
+  The runtime commits the writes of a successful call only inside the windows of the accounts that the call names as
+  writable (`sysInvokeSignedC_preserves_non_writable`). `call_outside` turns that into places: a byte outside those
+  windows is the same afterwards. One premise about the called programs is left, `Within`: the data of a writable account
+  stays within the room that the loader gave the account. The theorems for whole instructions ask it of the calls of their
+  run only (`RunFits`).
 -/
 import PerpUpG0003.Steps
 import PerpUpG0003.Orders
@@ -18,72 +20,246 @@ namespace PerpUpG0004.CallFrame
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment
 
-/-! ### The rule of the runtime -/
+/-! ### The windows of a call -/
 
-/-- ASSUMED RUNTIME RULE, proved below for the runtime's built-in programs (`unlisted_builtin`): in a passed call whose
-    account infos all stand for accounts that are not `x` and lie apart from it, no byte `Inside` the account at `x`
-    changes. -/
-def Unlisted (s : SvmState) (x : UInt64) : Prop :=
-  ∀ (m : SvmState) (inv : CpiInvocation), Passed m.mem inv (fun y => y ≠ x ∧ Aside y x) → ∀ a : UInt64, Inside x a →
-    (s.cpiHandler m.mem inv).2 a = m.mem a
+/-- `y` is the account at `x`, or the two lie apart (`Aside`) and `y` ends before `x` begins if it lies below: its
+    header and `room y` bytes of data. The loader lays accounts out like this with the length of the data at the entry
+    and 10240 bytes more as `room` (`roomOf`). -/
+def Beside (room : UInt64 → Nat) (y x : UInt64) : Prop :=
+  Aside y x ∧ (y.toNat < x.toNat → y.toNat + 88 + room y ≤ x.toNat)
 
-theorem unlisted_builtin {s : SvmState} (h : s.cpiHandler = defaultCpiHandler) {x : UInt64} (x1 : ACC_MEM_LO.toNat ≤ x.toNat)
-    (x2 : x.toNat < 2 ^ 62) : Unlisted s x := by
-  intro m inv q a ha
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have a1 := ha.1; have a2 := ha.2.1
-  rw [h]
-  refine q.builtin (by omega) fun y _ y2 aside i _ _ _ => ?_
-  obtain ⟨ne, aside⟩ := aside
-  rcases aside with rfl | c | c
-  · exact absurd rfl ne
-  · exact ⟨by omega, fun _ => by omega⟩
-  · exact ⟨by omega, fun _ => by omega⟩
+/-- The `n` accounts listed at `arr` lie beside each other. -/
+def Spaced (room : UInt64 → Nat) (s : SvmState) (arr : UInt64) (n : Nat) : Prop :=
+  ∀ i j : UInt64, i.toNat < n → j.toNat < n → Beside room (s.readU64 (arr + 8 * i)) (s.readU64 (arr + 8 * j))
 
-theorem Unlisted.of {s t : SvmState} {x : UInt64} (h : Unlisted s x) (e : t.cpiHandler = s.cpiHandler) : Unlisted t x := by
+theorem Spaced.of {room : UInt64 → Nat} {s t : SvmState} {arr : UInt64} {n : Nat} (h : Spaced room s arr n)
+    (same : ∀ i : UInt64, i.toNat < n → t.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i)) : Spaced room t arr n :=
+  fun i j li lj => by rw [same i li, same j lj]; exact h i j li lj
+
+/-- The bytes of data that the loader has room for in the account at `y`: the length at the entry and 10240 more. -/
+def roomOf (s : SvmState) (y : UInt64) : Nat := (s.readU64 (y + 80)).toNat + 10240
+
+/-- The data of every account that the call `inv` names as writable, and that the caller holds as writable, is at most
+    `room` bytes long, before the call in `m` and in the memory `after` that the called program hands back. It is asked
+    whoever owns the account, because the runtime model lets a linked program write to all of them. -/
+def Fits (room : UInt64 → Nat) (m : UInt64 → UInt8) (inv : CpiInvocation) (after : UInt64 → UInt8) : Prop :=
+  ∀ info ∈ cpiActiveInfos m inv, cpiMetaAllowsWrite m inv info = true → ∀ y : UInt64, info.lamportsPtr = y + 72 →
+    info.dataLen.toNat ≤ room y ∧ (memReadU64 after (info.infoPtr + 16)).toNat ≤ room y
+
+/-- Every call that a called program accepts `Fits`. A PREMISE about called programs that the runtime model does not give:
+    it bounds the growth of an account by 10240 bytes in each call, and not by the length at the entry. An account that is
+    created and then written to again could so grow past its room. Solana's runtime refuses that. -/
+def Within (room : UInt64 → Nat) (s : SvmState) : Prop :=
+  ∀ (m : UInt64 → UInt8) (inv : CpiInvocation), (s.cpiHandler m inv).1 = 0 → Fits room m inv (s.cpiHandler m inv).2
+
+theorem Within.of {room : UInt64 → Nat} {s t : SvmState} (h : Within room s) (e : t.cpiHandler = s.cpiHandler) : Within room t := by
   intro m inv; rw [e]; exact h m inv
 
-/-- ASSUMED RUNTIME RULE, proved below for the runtime's built-in programs (`read_only_builtin`): in a passed call whose
-    account infos stand for the account at `x` or for accounts apart from it, and which names the key of `x` as writable
-    nowhere, no byte `Inside` the account at `x` changes. -/
-def ReadOnly (s : SvmState) (x : UInt64) : Prop :=
-  ∀ (m : SvmState) (inv : CpiInvocation), Passed m.mem inv (fun y => Aside y x) →
-    (∀ w ∈ decodeCpiMetas m.mem inv.metasPtr inv.metasLen.toNat, w.isWritable = true → memEq32 m.mem (x + 8) w.pubkeyPtr = false) →
-      ∀ a : UInt64, Inside x a → (s.cpiHandler m.mem inv).2 a = m.mem a
+/-- The calls that the program called from `s` refuses, or that fit. -/
+def Fitting (room : UInt64 → Nat) (s : SvmState) : Calls :=
+  fun m inv => (s.cpiHandler m inv).1 = 0 → Fits room m inv (s.cpiHandler m inv).2
 
-theorem read_only_builtin {s : SvmState} (h : s.cpiHandler = defaultCpiHandler) {x : UInt64} (x1 : ACC_MEM_LO.toNat ≤ x.toNat)
-    (x2 : x.toNat < 2 ^ 62) : ReadOnly s x := by
-  intro m inv q quiet a ha
+/-- **`Within` for the calls of one run:** every call that `f` makes from `s` and that is accepted, `Fits`. Of calls that
+    `f` does not make nothing is assumed (`Only`). -/
+def RunFits {α : Type} (room : UInt64 → Nat) (f : SolanaM α) (s : SvmState) : Prop := Only (Fitting room s) f s
+
+/-- The state `s` with called programs that also refuse what does not fit. They all are `Within`. -/
+theorem within_guarded (room : UInt64 → Nat) (s : SvmState) : Within room (guarded (Fitting room s) s) := by
+  intro m inv z
+  by_cases q : Fitting room s m inv
+  · have e : (guarded (Fitting room s) s).cpiHandler m inv = s.cpiHandler m inv := by
+      simp only [guarded, q, ↓reduceIte]
+    rw [e] at z ⊢
+    exact q z
+  · simp [guarded, q] at z
+
+/-- The run is the same with those programs. -/
+theorem RunFits.run {α : Type} {room : UInt64 → Nat} {f : SolanaM α} {s t : SvmState} {a : α} (h : RunFits room f s)
+    (run : f s = .ok a t) : f (guarded (Fitting room s) s) = .ok a (guarded (Fitting room s) t) := by
+  have e : f (guarded (Fitting room s) s) = outcome (guarded (Fitting room s)) (f s) := h
+  rw [e, run]
+  rfl
+
+/-- Programs that are `Within` everywhere are so along every run. -/
+theorem Within.run_fits {α : Type} {room : UInt64 → Nat} {s : SvmState} (h : Within room s) (f : SolanaM α) : RunFits room f s := by
+  have same (t : SvmState) : guarded (Fitting room s) t = t := by
+    have all : ∀ m inv, Fitting room s m inv := h
+    simp only [guarded, all, ↓reduceIte]
+  unfold RunFits Only
+  rw [same]
+  cases f s <;> simp only [outcome, same]
+
+theorem call_accepted {ix infos n seeds k rc : UInt64} {s t : SvmState} (h : sysInvokeSignedC ix infos n seeds k s = .ok rc t) :
+    (s.cpiHandler s.mem (callOf s ix infos n seeds k)).1 = 0 := by
+  unfold callOf
+  unfold sysInvokeSignedC at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i no
+          simpa using no
+
+theorem writeback_le (a b : UInt64) : (cpiWritebackDataLen a b).toNat ≤ max a.toNat b.toNat ∧ (cpiWritebackDataLen a b).toNat ≤ 10485760 := by
+  have capped : (cpiCappedDataLen a b).toNat ≤ max a.toNat b.toNat := by
+    unfold cpiCappedDataLen
+    split
+    · split
+      · omega
+      · rename_i no
+        have := UInt64.not_le.mp no
+        have := UInt64.lt_iff_toNat_lt.mp this
+        omega
+    · omega
+  unfold cpiWritebackDataLen
+  split
+  · rename_i z
+    exact ⟨capped, UInt64.le_iff_toNat_le.mp z⟩
+  · rename_i no
+    have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp no)
+    exact ⟨by omega, Nat.le_refl _⟩
+
+/-- An account info that the call may write names a writable account of the call by its key. -/
+theorem writable_named {m : UInt64 → UInt8} {inv : CpiInvocation} {info : CpiAccountInfo} (h : cpiMetaAllowsWrite m inv info = true) :
+    ∃ w ∈ decodeCpiMetas m inv.metasPtr inv.metasLen.toNat, w.isWritable = true ∧ memEq32 m info.keyPtr w.pubkeyPtr = true := by
+  unfold cpiMetaAllowsWrite at h
+  split at h
+  · cases h
+  · obtain ⟨w, mine, both⟩ := List.any_eq_true.mp h
+    rw [Bool.and_eq_true] at both
+    exact ⟨w, mine, both⟩
+
+/-- **What a successful call leaves as it was, derived from the runtime.** A byte of the accounts changes only between the
+    owner and the end of the data of an account that the call may write. The key of such an account is where the loader
+    puts it, 8 bytes behind its start. -/
+theorem call_outside {room : UInt64 → Nat} {P : UInt64 → Prop} {ix infos n seeds k rc a : UInt64} {s t : SvmState}
+    (h : sysInvokeSignedC ix infos n seeds k s = .ok rc t) (rule : Within room s) (la : ACC_MEM_LO.toNat ≤ a.toNat)
+    (l : Listing P (callOf s ix infos n seeds k))
+    (out : ∀ y : UInt64, y.toNat < 2 ^ 62 → P y →
+      (∃ w ∈ decodeCpiMetas s.mem (callOf s ix infos n seeds k).metasPtr (callOf s ix infos n seeds k).metasLen.toNat,
+        w.isWritable = true ∧ memEq32 s.mem (y + 8) w.pubkeyPtr = true) →
+      a.toNat < y.toNat + 40 ∨ y.toNat + 88 + room y ≤ a.toNat) : t.mem a = s.mem a := by
+  have valid := (call_valid h).2
+  have fits := rule _ _ (call_accepted h)
+  apply (sysInvokeSignedC_preserves_non_writable _ _ _ _ _ _ _ _ h).2 a
+  show cpiAddrWritable s.mem (s.cpiHandler s.mem (callOf s ix infos n seeds k)).2 (callOf s ix infos n seeds k) a _ = false
+  generalize (s.cpiHandler s.mem (callOf s ix infos n seeds k)).2 = after at fits ⊢
+  generalize callOf s ix infos n seeds k = inv at l valid fits out ⊢
+  rw [cpiAddrWritable, List.any_eq_false]
+  intro info mine
+  obtain ⟨cell, y, y1, y2, place, py⟩ := l info (cpiActiveInfos_mem mine)
+  rw [cpiAccountInfosValid, Bool.and_eq_true] at valid
+  have pin := List.all_eq_true.mp valid.1 info mine
+  simp only [cpiAccountInfoPinned, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at pin
+  obtain ⟨⟨⟨-, p1⟩, p2⟩, p3⟩ := pin
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have a1 := ha.1; have a2 := ha.2.1
-  rw [h]
-  refine q.builtin (by omega) fun y _ y2 aside i active place named => ?_
-  rcases aside with rfl | c | c
-  · exfalso
-    have key := (q.target active named).key
-    have l : i.lamportsPtr.toNat = y.toNat + 72 := by rw [place]; exact plus (by simp; omega)
-    have e : i.keyPtr = y + 8 := UInt64.toNat_inj.mp (by rw [plus (by simp; omega)]; simp; omega)
-    obtain ⟨w, mine, writable, same⟩ := named
-    rw [e, quiet w mine writable] at same
-    cases same
-  · exact ⟨by omega, fun _ => by omega⟩
-  · exact ⟨by omega, fun _ => by omega⟩
+  have e72 : info.lamportsPtr.toNat = y.toNat + 72 := by rw [place]; exact plus (by simp; omega)
+  have e8 : info.keyPtr = y + 8 := UInt64.toNat_inj.mp (by
+    rw [p1, plus (by simp; omega), UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]; simp; omega)
+  have e40 : info.ownerPtr.toNat = y.toNat + 40 := by
+    rw [p2, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]; simp; omega
+  have e88 : info.dataPtr.toNat = y.toNat + 88 := by rw [p3, plus (by simp; omega)]; simp; omega
+  have e80 : (info.lamportsPtr + 8).toNat = y.toNat + 80 := by rw [plus (by simp; omega)]; simp; omega
+  have i16 : (info.infoPtr + 16).toNat = info.infoPtr.toNat + 16 := plus (by simp; omega)
+  have off {q w : UInt64} (hq : a.toNat < q.toNat ∧ q.toNat + w.toNat ≤ 2 ^ 64 ∨ q.toNat + w.toNat ≤ a.toNat) : decide (a - q < w) = false :=
+    decide_eq_false fun z => by
+      have := UInt64.lt_iff_toNat_lt.mp z
+      rw [UInt64.toNat_sub] at this
+      have := a.toNat_lt; have := q.toNat_lt
+      omega
+  unfold cpiAccountWritable cpiWriteWindowOf
+  split
+  · simp
+  · rename_i w hw
+    split at hw
+    · cases hw
+    · rename_i may
+      have may : cpiMetaAllowsWrite s.mem inv info = true := by simpa using may
+      have named := writable_named may
+      rw [e8] at named
+      have outside := out y y2 py named
+      have fit := fits info mine may y place
+      cases hw
+      have n8 : (8 : UInt64).toNat = 8 := rfl
+      have n32 : (32 : UInt64).toNat = 32 := rfl
+      have last {c : Bool} : decide (a - info.dataPtr < if c = true then cpiWritebackDataLen info.dataLen (memReadU64 after (info.infoPtr + 16)) else 0) = false := by
+        have le := writeback_le info.dataLen (memReadU64 after (info.infoPtr + 16))
+        split
+        · exact off (by omega)
+        · exact decide_eq_false fun z => by have := UInt64.lt_iff_toNat_lt.mp z; simp at this
+      have w1 : decide (a - info.lamportsPtr < 8) = false := off (by omega)
+      have w2 : decide (a - info.ownerPtr < 32) = false := off (by omega)
+      have w3 : decide (a - (info.lamportsPtr + 8) < 8) = false := off (by omega)
+      have w4 : decide (a - (info.infoPtr + 16) < 8) = false := off (by omega)
+      simp only [CpiWriteWindow.contains, last, w1, w2, w3, w4, Bool.and_false, Bool.or_false, not_false_eq_true, Bool.false_eq_true]
 
-theorem ReadOnly.of {s t : SvmState} {x : UInt64} (h : ReadOnly s x) (e : t.cpiHandler = s.cpiHandler) : ReadOnly t x := by
-  intro m inv; rw [e]; exact h m inv
+/-! ### A distance alone is not enough -/
+
+/-- The words of a memory with one serialized account at `0x400000008` that has 10256 bytes of data and is owned by the
+    called program, and with a call on the stack that names it as writable. -/
+def nearWords : List (UInt64 × UInt64) :=
+  [(0x400000000, 1), (0x400000008, 0x100FF), (0x400000010, 9), (0x400000030, 5), (0x400000050, 1), (0x400000058, 10256),
+   (0x200000000, 5), (0x200000100, 0x200000000), (0x200000108, 0x200000200), (0x200000110, 1), (0x200000118, 0x200000300),
+   (0x200000200, 0x400000010), (0x200000208, 1), (0x200000400, 0x400000010), (0x200000408, 0x400000050), (0x200000410, 10256),
+   (0x200000418, 0x400000060), (0x200000420, 0x400000030), (0x200000430, 0x100)]
+
+/-- That memory, with a called program that accepts and writes a 7 to the byte 10248 of the account's data. -/
+def near : SvmState where
+  mem := nearWords.foldl (fun m w => memWriteU64 m w.1 w.2) (fun _ => 0)
+  stackSp := 0x200000000
+  cpiHandler := fun m _ => (0, fun a => if a = 0x400002868 then 7 else m a)
+
+/-- **Why the premises ask for room and not for a distance.** The call succeeds and changes the first byte of the key of an
+    "account" at `x`, 10328 bytes behind the account at `y` that it was given: `x` lies in the data of `y`. So no rule about
+    calls can protect `x` at that distance. What excludes it here is that `x` is not `Beside` an account at `y` for any
+    `room` that the call `Fits`. -/
+theorem distance_is_not_enough :
+    Account 0x400000008 ∧ Account 0x400002860 ∧ Aside 0x400000008 0x400002860 ∧
+      (∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 near = .ok 0 t ∧
+        near.mem (0x400002860 + 8) = 0 ∧ t.mem (0x400002860 + 8) = 7) ∧
+      ∀ room : UInt64 → Nat, Fitting room near near.mem (callOf near 0x200000100 0x200000400 1 0 0) →
+        ¬ Beside room 0x400000008 0x400002860 := by
+  refine ⟨by unfold Account; decide, by unfold Account; decide, by unfold Aside; decide, ?_, fun room fits beside => ?_⟩
+  · have run : (match sysInvokeSignedC 0x200000100 0x200000400 1 0 0 near with
+        | .ok rc t => rc == 0 && near.mem (0x400002860 + 8) == 0 && t.mem (0x400002860 + 8) == 7
+        | .err _ _ => false) = true := by decide +kernel
+    split at run
+    · rename_i rc t e
+      simp only [Bool.and_eq_true, beq_iff_eq] at run
+      exact ⟨t, by rw [e, run.1.1], run.1.2, run.2⟩
+    · cases run
+  · have mine : (cpiActiveInfos near.mem (callOf near 0x200000100 0x200000400 1 0 0)).any (fun i =>
+        cpiMetaAllowsWrite near.mem (callOf near 0x200000100 0x200000400 1 0 0) i && i.lamportsPtr == 0x400000008 + 72 &&
+          i.dataLen == 10256) = true := by decide +kernel
+    obtain ⟨info, member, q⟩ := List.any_eq_true.mp mine
+    simp only [Bool.and_eq_true, beq_iff_eq] at q
+    have long := (fits rfl info member q.1.1 _ q.1.2).1
+    rw [q.2] at long
+    have ends := beside.2 (by decide)
+    have a : (0x400000008 : UInt64).toNat = 0x400000008 := rfl
+    have b : (0x400002860 : UInt64).toNat = 0x400002860 := rfl
+    have c : (10256 : UInt64).toNat = 10256 := rfl
+    omega
 
 /-! ### What a stretch of the program leaves as it was -/
 
 /-- From `s` to `t`, with calls that are given accounts of `K` only: the stack in use keeps its bytes, at most `k` more
-    bytes of stack are taken, the called programs are the same, every account apart from all of `K` keeps its record,
-    under `Unlisted`, and every account that is one of `K` or apart from them keeps its key, under `AddressesKept`. -/
+    bytes of stack are taken and the called programs are the same. If the calls are `Within` some `room`, then every
+    account beside all of `K` keeps the bytes `Inside` it, and every account that is one of `K` or beside them keeps its
+    key. -/
 structure Frame (K : UInt64 → Prop) (k : Nat) (s t : SvmState) : Prop where
   stack : ∀ a : UInt64, s.stackSp.toNat ≤ a.toNat → a.toNat < ACC_MEM_LO.toNat → t.mem a = s.mem a
   low : t.stackSp.toNat ≤ s.stackSp.toNat
   room : s.stackSp.toNat ≤ t.stackSp.toNat + k
   handler : t.cpiHandler = s.cpiHandler
-  keeps : ∀ x : UInt64, Account x → (∀ y, K y → y ≠ x ∧ Aside y x) → Unlisted s x → ∀ a : UInt64, Inside x a → t.mem a = s.mem a
-  keys : ∀ x : UInt64, Account x → (∀ y, K y → Aside y x) → AddressesKept s (fun y => y = x) →
+  keeps : ∀ {room : UInt64 → Nat} (x : UInt64), Account x → (∀ y, K y → y ≠ x ∧ Beside room y x) → Within room s →
+    ∀ a : UInt64, Inside x a → t.mem a = s.mem a
+  keys : ∀ {room : UInt64 → Nat} (x : UInt64), Account x → (∀ y, K y → Beside room y x) → Within room s →
     ∀ a : UInt64, x.toNat + 8 ≤ a.toNat → a.toNat < x.toNat + 40 → t.mem a = s.mem a
 
 theorem Frame.refl (K : UInt64 → Prop) (s : SvmState) : Frame K 0 s s :=
@@ -114,7 +290,15 @@ theorem Frame.word {K : UInt64 → Prop} {k : Nat} {s t : SvmState} (f : Frame K
   have : ACC_MEM_LO.toNat = 0x400000000 := rfl
   exact read64_same (by omega) (fun x a b => f.stack x (Nat.le_trans h a) (by omega))
 
-/-- The record of the account at `x` is in `t` as it was in `s`. -/
+/-- The key of an account that the calls were given, or that lies beside all of them. -/
+theorem Frame.key {K : UInt64 → Prop} {k : Nat} {s t : SvmState} {room : UInt64 → Nat} (f : Frame K k s t) {x : UInt64} (ax : Account x)
+    (beside : ∀ y, K y → Beside room y x) (rule : Within room s) : readPubkey t (x + 8) = readPubkey s (x + 8) := by
+  have big := ax.2
+  have e8 : (x + 8).toNat = x.toNat + 8 := plus (by simp; omega)
+  exact key_same (by omega) fun b y z => f.keys x ax beside rule b (by omega) (by omega)
+
+/-- The bytes `Inside` the account at `x` are in `t` as they were in `s`: the header without the lamports, and the first
+    4,104 bytes of data. -/
 def Same (x : UInt64) (s t : SvmState) : Prop := ∀ a : UInt64, Inside x a → t.mem a = s.mem a
 
 theorem Same.refl (x : UInt64) (s : SvmState) : Same x s s := fun _ _ => rfl
@@ -161,7 +345,7 @@ theorem send_frame {K : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds
   have listing := rows_listing (q := q) (seeds := seeds) rows hn (by have := us.low; omega) fun a m => (high a m).2
   have handled : t.cpiHandler = s.cpiHandler := (call_handler call).trans same
   refine ⟨fun x h k => (call_keeps call k fun info m => ?_).trans (use.mem x h), ?_, ?_, handled, fun x ax apart rule a ha => ?_,
-    fun x ax aside rule a l h => ?_⟩
+    fun x ax beside rule a l h => ?_⟩
   · change info ∈ decodeCpiInfos u.mem (b + i) cnt.toNat at m
     rw [hn] at m
     obtain ⟨a, m1, m2, m3, m4⟩ := rows_infos _ rows (by omega) info m
@@ -173,73 +357,34 @@ theorem send_frame {K : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds
     omega
   · rw [(call_recorded call (eq_of_beq z)).2]; exact use.low
   · rw [(call_recorded call (eq_of_beq z)).2]; exact use.room
-  · have passed : Passed u.mem (callOf u b (b + i) cnt seeds q) (fun y => y ≠ x ∧ Aside y x) :=
-      passed_run call listing fun y m => by
-        obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
-        exact apart _ (high p m1).1
-    exact (call_same call (rule.of same u _ passed a ha)).trans (use.mem a (by have := ax.1; have := ha.1; omega))
-  · have passed : Passed u.mem (callOf u b (b + i) cnt seeds q) (fun y => Aside y x) :=
-      passed_run call listing fun y m => by
-        obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
-        exact aside _ (high p m1).1
-    exact (call_same call ((rule.of same) u.mem _ x rfl ax.1 ax.2 passed a l h)).trans (use.mem a (by have := ax.1; omega))
+  · refine (call_outside call (rule.of same) (by have := ax.1; have := ha.1; omega) listing fun y _ m _ => ?_).trans
+      (use.mem a (by have := ax.1; have := ha.1; omega))
+    obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
+    obtain ⟨ne, aside, ends⟩ := apart _ (high p m1).1
+    have h1 := ha.1; have h2 := ha.2.1
+    rcases aside with rfl | c | c
+    · exact absurd rfl ne
+    · exact Or.inr (Nat.le_trans (ends (by omega)) h1)
+    · exact Or.inl (by omega)
+  · refine (call_outside call (rule.of same) (by have := ax.1; omega) listing fun y _ m _ => ?_).trans (use.mem a (by have := ax.1; omega))
+    obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
+    obtain ⟨aside, ends⟩ := beside _ (high p m1).1
+    rcases aside with e | c | c
+    · exact Or.inl (by rw [e]; omega)
+    · exact Or.inr (by have := ends (by omega); omega)
+    · exact Or.inl (by omega)
 
-/-- From `s` to `t`, through a call to the program whose id lies at `P`, given accounts of `K` only: an account apart
-    from all of `K` or one of them, which another program than the called one owns, keeps its record, if the runtime keeps
-    it (`Shields`). -/
-def Kept (P : UInt64) (K : UInt64 → Prop) (s t : SvmState) : Prop :=
-  ∀ (key : Pubkey) (x : UInt64), Account x → (∀ y, K y → Aside y x) → Shields s key x → readPubkey s (x + 40) = key →
-    readPubkey s P ≠ key → Same x s t
-
-/-- The same call as `send_frame`, for the owned accounts: what `Shields` keeps. -/
-theorem send_keeps {K : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds q P : UInt64} {n size : Nat} {l : List Seat}
+/-- The same call as `send_frame`, for an account that the block lists as read only, or not at all: it keeps the bytes
+    `Inside` it. The head of the call names the list in the block, and the key of `x` is not that of a writable account. -/
+theorem send_reads {room : UInt64 → Nat} {s s0 s1 u t : SvmState} {b i cnt seeds q P d len x : UInt64} {n size : Nat} {l : List Seat}
     {v : Unit} (us : Uses size s s0) (e : b.toNat + size = s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
     (f : Filled s0 s1 b i n l)
     (w : Touched (fun x => b.toNat ≤ x ∧ x < b.toNat + 40 ∨ b.toNat + n ≤ x ∧ x < b.toNat + size) s1 u)
     (same : u.cpiHandler = s.cpiHandler)
     (hn : cnt.toNat = l.length) (c : 40 + 16 * l.length ≤ i.toNat ∧ i.toNat + 56 * l.length ≤ n ∧ n ≤ size)
     (run : (sysInvokeSignedC b (b + i) cnt seeds q >>= fun rc => SolanaM.require (rc == 0) rc) u = .ok v t)
-    (high : ∀ a ∈ l, K a.1 ∧ Account a.1) (prog : u.readU64 b = P) (account : ACC_MEM_LO.toNat ≤ P.toNat)
-    (bound : P.toNat + 32 ≤ 2 ^ 64) : Kept P K s t := by
-  intro key x ax aside shield own other a ha
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  obtain ⟨c1, c2, c3⟩ := c
-  have b40 : (b + 40).toNat = b.toNat + 40 := plus (n := 40) (by simp; omega)
-  have bi : (b + i).toNat = b.toNat + i.toNat := plus (by omega)
-  have all := f.only.trans w
-  have use : Uses size s u := ⟨fun x k => (all.mem x (by omega)).trans (us.mem x k), by rw [all.sp]; exact us.low,
-    by rw [all.sp]; exact us.room, all.calls.trans us.calls⟩
-  have rows : Rows u (b + 40) (b + i) l := rows_keep w l f.rows (by omega) (by omega) (fun x h => by omega) (fun x h => by omega)
-  obtain ⟨rc, t', call, z0⟩ := bind_ok.mp run
-  obtain ⟨-, rfl⟩ := require_ok.mp z0
-  have listing := rows_listing (q := q) (seeds := seeds) rows hn (by have := us.low; omega) fun a m => (high a m).2
-  have passed : Passed u.mem (callOf u b (b + i) cnt seeds q) (fun y => Aside y x) :=
-    passed_run call listing fun y m => by
-      obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
-      exact aside _ (high p m1).1
-  have big := ax.2
-  have x40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
-  have own' : readPubkey u (x + 40) = key := by
-    rw [key_same (s := s) (t := u) (p := x + 40) (by omega) fun y l1 _ => use.mem y (by have := ax.1; omega)]
-    exact own
-  have called : (callOf u b (b + i) cnt seeds q).progKeyPtr = P := prog
-  have other' : readPubkey u (callOf u b (b + i) cnt seeds q).progKeyPtr ≠ key := by
-    rw [called, key_same (s := s) (t := u) (p := P) bound fun y l1 _ => use.mem y (by omega)]
-    exact other
-  have kept := shield u _ passed own' other' a ha
-  rw [← same] at kept
-  exact (call_same call kept).trans (use.mem a (by have := ax.1; have := ha.1; omega))
-
-/-- The same call as `send_frame`, for an account that the block lists as read only: what `ReadOnly` keeps. The head of the
-    call names the list in the block, and the key of `x` is not that of a writable account. -/
-theorem send_reads {s s0 s1 u t : SvmState} {b i cnt seeds q P d len x : UInt64} {n size : Nat} {l : List Seat}
-    {v : Unit} (us : Uses size s s0) (e : b.toNat + size = s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
-    (f : Filled s0 s1 b i n l)
-    (w : Touched (fun x => b.toNat ≤ x ∧ x < b.toNat + 40 ∨ b.toNat + n ≤ x ∧ x < b.toNat + size) s1 u)
-    (same : u.cpiHandler = s.cpiHandler)
-    (hn : cnt.toNat = l.length) (c : 40 + 16 * l.length ≤ i.toNat ∧ i.toNat + 56 * l.length ≤ n ∧ n ≤ size)
-    (run : (sysInvokeSignedC b (b + i) cnt seeds q >>= fun rc => SolanaM.require (rc == 0) rc) u = .ok v t)
-    (head : Head u b P (b + 40) cnt d len) (ax : Account x) (high : ∀ a ∈ l, Aside a.1 x ∧ Account a.1) (rule : ReadOnly s x)
+    (head : Head u b P (b + 40) cnt d len) (ax : Account x) (high : ∀ a ∈ l, Beside room a.1 x ∧ Account a.1)
+    (rule : Within room s)
     (quiet : ∀ a ∈ l, a.2.1 ≠ 0 → readPubkey s (x + 8) ≠ readPubkey s (a.1 + 8)) : Same x s t := by
   intro a ha
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -253,25 +398,49 @@ theorem send_reads {s s0 s1 u t : SvmState} {b i cnt seeds q P d len x : UInt64}
   obtain ⟨rc, t', call, z0⟩ := bind_ok.mp run
   obtain ⟨-, rfl⟩ := require_ok.mp z0
   have listing := rows_listing (q := q) (seeds := seeds) rows hn (by have := us.low; omega) fun a m => (high a m).2
-  have passed : Passed u.mem (callOf u b (b + i) cnt seeds q) (fun y => Aside y x) :=
-    passed_run call listing fun y m => by
-      obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
-      exact (high p m1).1
   have key (y : UInt64) (ay : Account y) : readPubkey u (y + 8) = readPubkey s (y + 8) := by
     have y1 := ay.1; have y2 := ay.2
     have e8 : (y + 8).toNat = y.toNat + 8 := plus (by simp; omega)
     exact use.key (by omega) (by omega)
-  refine (call_same call ((rule.of same) u _ passed (fun w m writable => ?_) a ha)).trans (use.mem a (by have := ax.1; have := ha.1; omega))
   have metas : decodeCpiMetas u.mem (callOf u b (b + i) cnt seeds q).metasPtr (callOf u b (b + i) cnt seeds q).metasLen.toNat = l.map seen := by
     have e1 : (callOf u b (b + i) cnt seeds q).metasPtr = b + 40 := head.2.1
     have e2 : (callOf u b (b + i) cnt seeds q).metasLen = cnt := head.2.2.1
     rw [e1, e2, hn]
     exact rows_metas _ rows
-  rw [metas] at m
+  refine (call_outside call (rule.of same) (by have := ax.1; have := ha.1; omega) listing fun y _ m named => ?_).trans
+    (use.mem a (by have := ax.1; have := ha.1; omega))
   obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
-  refine Bool.eq_false_iff.mpr fun z => quiet p m1 (by simpa [seen] using writable) ?_
-  rw [← key x ax, ← key p.1 (high p m1).2]
-  exact (memEq32_iff ..).mp z
+  obtain ⟨⟨aside, ends⟩, -⟩ := high p m1
+  have h1 := ha.1; have h2 := ha.2.1
+  rcases aside with e | c | c
+  · exfalso
+    obtain ⟨w, mine, writable, z⟩ := named
+    rw [metas] at mine
+    obtain ⟨p', m2, rfl⟩ := List.mem_map.mp mine
+    refine quiet p' m2 (by simpa [seen] using writable) ?_
+    rw [← key x ax, ← key p'.1 (high p' m2).2, ← e]
+    exact (memEq32_iff ..).mp z
+  · exact Or.inr (Nat.le_trans (ends (by omega)) h1)
+  · exact Or.inl (by omega)
+
+/-- From `s` to `t`, through a call that was given accounts of `K` only and may write those of `W` only: an account whose key
+    is none of those of `W` keeps the bytes `Inside` it, also if the call names it as read only. -/
+def Spared (K W : UInt64 → Prop) (s t : SvmState) : Prop :=
+  ∀ (room : UInt64 → Nat) (x : UInt64), Account x → (∀ y, K y → Beside room y x) → Within room s →
+    (∀ y, W y → readPubkey s (x + 8) ≠ readPubkey s (y + 8)) → Same x s t
+
+/-- The same call as `send_frame`, for all accounts that the block does not name as writable. -/
+theorem send_spares {K W : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds q P d len : UInt64} {n size : Nat} {l : List Seat}
+    {v : Unit} (us : Uses size s s0) (e : b.toNat + size = s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (f : Filled s0 s1 b i n l)
+    (w : Touched (fun x => b.toNat ≤ x ∧ x < b.toNat + 40 ∨ b.toNat + n ≤ x ∧ x < b.toNat + size) s1 u)
+    (same : u.cpiHandler = s.cpiHandler)
+    (hn : cnt.toNat = l.length) (c : 40 + 16 * l.length ≤ i.toNat ∧ i.toNat + 56 * l.length ≤ n ∧ n ≤ size)
+    (run : (sysInvokeSignedC b (b + i) cnt seeds q >>= fun rc => SolanaM.require (rc == 0) rc) u = .ok v t)
+    (head : Head u b P (b + 40) cnt d len) (high : ∀ a ∈ l, K a.1 ∧ Account a.1) (writes : ∀ a ∈ l, a.2.1 ≠ 0 → W a.1) :
+    Spared K W s t := fun _ _ ax beside rule others =>
+  send_reads us e top f w same hn c run head ax (fun a m => ⟨beside _ (high a m).1, (high a m).2⟩) rule
+    fun a m z => others _ (writes a m z)
 
 /-! ### Writing into a block -/
 

@@ -5,7 +5,8 @@
   A reservation and its one use: what a reservation's calls can touch, what it asks of Core, and what a graduation asks of
   the market it takes.
 
-  Called programs are not modelled: they obey `CallFrame.Unlisted`, a named rule of the runtime.
+  Called programs are not modelled. What their calls leave alone follows from the runtime (`CallFrame.call_outside`), if
+  the data of the accounts they write stays in its room (`RunFits`).
 -/
 import PerpUpG0004.GraduationMoney
 
@@ -776,16 +777,70 @@ theorem reservation_run {arr data program : UInt64} {u : Unit} {s t : SvmState} 
   obtain ⟨⟨buf, seeds⟩, x, filled, called⟩ := bind_ok.mp asked
   exact ⟨keys, c, ceiling, buf, seeds, m, n, x, first, created, filled, called⟩
 
+/-- `reserveMarket` from the state in which it creates the market's account. -/
+def fromCreate (arr data keys ceiling : Ptr) : SolanaM Unit := createReserved arr data keys >>= fun _ => callCreateMarket arr keys ceiling
+
+theorem ReserveRun.rest {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) : fromCreate arr data keys ceiling m = .ok () t := by
+  unfold fromCreate
+  rw [call_split]
+  exact bind_ok.mpr ⟨(), n, run.created, bind_ok.mpr ⟨(buf, seeds), x, run.filled, run.called⟩⟩
+
+/-- `Ten` speaks of memory and stack only: it holds with any called programs. -/
+theorem Ten.with {s : SvmState} {arr : UInt64} (a : Ten s arr)
+    (h : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8)) : Ten { s with cpiHandler := h } arr :=
+  ⟨⟨a.input.low, a.input.high, a.input.acc, a.input.apart⟩, a.distinct, a.room, a.top⟩
+
+/-- What the calls of a reservation leave alone, for called programs that are `Within` everywhere. -/
+theorem reserve_keeps {room : UInt64 → Nat} {arr data keys ceiling y : UInt64} {m t : SvmState}
+    (run : fromCreate arr data keys ceiling m = .ok () t) (a : Ten m arr) (deep : 20000 ≤ m.stackSp.toNat) (rule : Within room m)
+    (ay : Account y) (apart : ∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → m.readU64 (arr + 8 * i) ≠ y ∧ Beside room (m.readU64 (arr + 8 * i)) y) :
+    Same y m t := by
+  unfold fromCreate at run
+  rw [call_split] at run
+  obtain ⟨_, n, created, rest⟩ := bind_ok.mp run
+  obtain ⟨⟨buf, seeds⟩, x, filled, called⟩ := bind_ok.mp rest
+  have first := create_frame a created
+  have low := first.room
+  have names (i : UInt64) (li : i.toNat < 10) : n.readU64 (arr + 8 * i) = m.readU64 (arr + 8 * i) := a.same first li
+  have an : Ten n arr :=
+    { input :=
+        { low := Nat.le_trans first.low a.input.low
+          high := a.input.high
+          acc := fun i li => by rw [names i li]; exact a.input.acc i li
+          apart := fun i j li lj => by rw [names i li, names j lj]; exact a.input.apart i j li lj }
+      distinct := fun i j li lj q => a.distinct i j li lj (by rwa [names i li, names j lj] at q)
+      room := by omega
+      top := Nat.lt_of_le_of_lt first.low a.top }
+  obtain ⟨-, -, -, -, -, framed⟩ := create_call an filled
+  have second := framed t called
+  have small : ∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → i.toNat < 10 := by
+    intro i mi
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mi
+    rcases mi with rfl | rfl | rfl | rfl | rfl <;> decide
+  have keep : ∀ z, At m arr [0, 1, 2, 3, 4] z → z ≠ y ∧ Beside room z y := by
+    rintro z ⟨i, mi, rfl⟩
+    exact apart i mi
+  have one := first.mono (L := At m arr [0, 1, 2, 3, 4]) fun z ⟨i, mi, e⟩ => ⟨i, by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mi ⊢
+    rcases mi with rfl | rfl <;> simp, e⟩
+  have two := second.mono (L := At m arr [0, 1, 2, 3, 4]) fun z ⟨i, mi, e⟩ => by
+    have inside : i ∈ [0, 1, 2, 3, 4] := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mi ⊢
+      rcases mi with rfl | rfl | rfl | rfl <;> simp
+    exact ⟨i, inside, e.trans (names i (small i inside))⟩
+  exact (one.trans two).keeps y ay keep rule
+
 /-- **What a reservation leaves alone, and what its call block says.** From the state in which
     the market is created to the end of an accepted `ReserveMarket`, if the ten accounts are on the stack as the program
-    got them (`Ten`, a premise) and called programs change no account they are not given (`Unlisted`): every account other
-    than the payer, the market, the DEX, the quote mint and the price-key address that lies apart from these keeps its
+    got them (`Ten`, a premise) and the calls leave the accounts they write within their room (`RunFits`): every account
+    other than the payer, the market, the DEX, the quote mint and the price-key address that lies beside these keeps its
     header except lamports and its first 4,104 data bytes. The call block holds op 2, the ceiling `ceil(3M/4)`, the policy's staleness bound, the payer as
-    the one who gets the rent back and account 8 as the program. -/
-theorem reserve_money {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
+    the one who gets the rent back and account 8 as the program. The list of accounts in the block is not part of this. -/
+theorem reserve_money {room : UInt64 → Nat} {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
     (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten m arr)
-    (room : 20000 ≤ m.stackSp.toNat) (rule : ∀ y : UInt64, Account y → Unlisted m y) :
-    (∀ y : UInt64, Account y → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → m.readU64 (arr + 8 * i) ≠ y ∧ Aside (m.readU64 (arr + 8 * i)) y) →
+    (deep : 20000 ≤ m.stackSp.toNat) (calls : RunFits room (fromCreate arr data keys ceiling) m) :
+    (∀ y : UInt64, Account y → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → m.readU64 (arr + 8 * i) ≠ y ∧ Beside room (m.readU64 (arr + 8 * i)) y) →
         Same y m t) ∧
       x.readU64 buf = m.readU64 (arr + 8 * 8) + 8 ∧ x.mem (buf + 328) = 2 ∧ x.readU64 (buf + 328 + 41) = ceiling ∧
       x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
@@ -804,31 +859,17 @@ theorem reserve_money {arr data program keys c ceiling buf seeds : UInt64} {s m 
       distinct := fun i j li lj q => a.distinct i j li lj (by rwa [names i li, names j lj] at q)
       room := by omega
       top := Nat.lt_of_le_of_lt first.low top }
-  obtain ⟨program_, op, cap, age, rent, framed⟩ := create_call an run.filled
-  have second := framed t run.called
+  obtain ⟨program_, op, cap, age, rent, -⟩ := create_call an run.filled
   refine ⟨fun y ay apart => ?_, by rw [program_, names 8 (by decide)], op, cap, age, fun k hk => ?_⟩
-  · have small : ∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → i.toNat < 10 := by
-      intro i mi
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at mi
-      rcases mi with rfl | rfl | rfl | rfl | rfl <;> decide
-    have keep : ∀ z, At m arr [0, 1, 2, 3, 4] z → z ≠ y ∧ Aside z y := by
-      rintro z ⟨i, mi, rfl⟩
-      exact apart i mi
-    have one := first.mono (L := At m arr [0, 1, 2, 3, 4]) fun z ⟨i, mi, e⟩ => ⟨i, by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at mi ⊢
-      rcases mi with rfl | rfl <;> simp, e⟩
-    have two := second.mono (L := At m arr [0, 1, 2, 3, 4]) fun z ⟨i, mi, e⟩ => by
-      have inside : i ∈ [0, 1, 2, 3, 4] := by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at mi ⊢
-        rcases mi with rfl | rfl | rfl | rfl <;> simp
-      exact ⟨i, inside, e.trans (names i (small i inside))⟩
-    exact (one.trans two).keeps y ay keep (rule y ay)
+  · have kept := reserve_keeps (m := guarded (Fitting room m) m) (calls.run run.rest) (a.with _) deep (within_guarded room m) ay apart
+    exact kept
   · rw [rent k hk, names 0 (by decide)]
 
 /-- **The premises of `reserve_money` about the state before the accounts are created hold together** in one memory with a
-    called program that changes nothing. -/
-theorem ten_premises_met (base : SvmState) : ∃ (m : SvmState) (arr : UInt64), Ten m arr ∧ 20000 ≤ m.stackSp.toNat ∧
-    ∀ y : UInt64, Account y → Unlisted m y := by
+    called program that changes nothing. `RunFits` holds there along every run, and the accounts lie beside each other. -/
+theorem ten_premises_met (base : SvmState) : ∃ (room : UInt64 → Nat) (m : SvmState) (arr : UInt64), Ten m arr ∧
+    20000 ≤ m.stackSp.toNat ∧ Spaced room m arr 10 ∧
+    ∀ data keys ceiling : UInt64, RunFits room (fromCreate arr data keys ceiling) m := by
   have listed : ∀ k : Fin 10, (still base (rows 10)).readU64 (0x300000000 + 8 * UInt64.ofNat k.val) =
       0x400000000 + 0x10000 * UInt64.ofNat k.val :=
     fun k => word (by revert k; decide) (by revert k; decide) (by decide)
@@ -837,7 +878,9 @@ theorem ten_premises_met (base : SvmState) : ∃ (m : SvmState) (arr : UInt64), 
     have := listed ⟨i.toNat, li⟩
     simpa using this
   have sp := (still_keeps base (rows 10)).1
-  refine ⟨still base (rows 10), 0x300000000, ?_, by rw [sp]; decide, fun y _ => still_unlisted base _ y⟩
+  refine ⟨fun _ => 10240, still base (rows 10), 0x300000000, ?_, by rw [sp]; decide,
+    fun i j li lj => by rw [at_ i li, at_ j lj]; exact row_beside (by omega) (by omega) (by decide),
+    fun data keys ceiling => (still_within base _ fun _ => Nat.le_refl _).run_fits _⟩
   exact
     { input :=
         { low := by rw [sp]; decide
