@@ -7,7 +7,7 @@ use solana_instruction::AccountMeta;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 
-use crate::world::{buy, sell, Owner, Quote, World, CORE, ONE, WORKING};
+use crate::world::{buy, sell, Owner, Quote, Settings, World, CORE, ONE, WORKING};
 
 /// The capacity at a mark of 1 for this money.
 fn capacity(money: u64) -> u64 {
@@ -220,4 +220,52 @@ fn compute_of_a_trade() {
     measure(&mut w, "a taker with 8 markets", buy(ONE));
     measure(&mut w, "the same, held to reducing", sell(ONE).closing());
     println!("{}", lines.join("\n"));
+}
+
+/// Core's highest price.
+const MAX_PRICE: u64 = 1_000_000_000_000;
+
+/// A tenth of a capacity of `base` position atoms from a flat pool at `mark`, quoted on 20.15 bps on average.
+fn opening(mark: u64, base: u64, buys: bool) -> Result<Quote, String> {
+    let settings = Settings { base_capacity: base, max_oi: 2 * base, ..WORKING };
+    let money = (15 * u128::from(base) * u128::from(mark)).div_ceil(u128::from(ONE)) as u64;
+    let mut w = World::at(mark, money, settings);
+    let ann = w.owner(100 * money);
+    w.fill(&ann, if buys { buy(base / 10) } else { sell(base / 10) })
+}
+
+fn refused(got: Result<Quote, String>) {
+    let error = got.expect_err("the opening must be refused");
+    assert!(error.contains("Custom(130)"), "{error}");
+}
+
+#[test]
+fn the_last_marks_at_which_an_opening_is_quoted() {
+    let last = (u128::from(MAX_PRICE) * 1_000_000 / 1_002_015) as u64;
+    let distance = (u128::from(last) * 2_015).div_ceil(1_000_000) as u64;
+    assert_eq!(opening(last, 1_000, true).unwrap().price, last + distance);
+    refused(opening(last + 1, 1_000, true));
+    refused(opening(MAX_PRICE, 1_000, true));
+    assert!(opening(MAX_PRICE, 1_000, false).unwrap().price < MAX_PRICE);
+    // at a mark of 6 the band is one price tick, below it none
+    for buys in [false, true] {
+        assert_eq!(opening(6, 1_000 * ONE, buys).unwrap().price, if buys { 7 } else { 5 });
+        refused(opening(5, 1_000 * ONE, buys));
+        refused(opening(1, 1_000 * ONE, buys));
+    }
+}
+
+/// A taker who only reduces stays quoted at the cut-off price. At the highest mark that is the mark for a buy, and the
+/// pool takes the position for nothing: it loses its trading fee, 10 bps here, 1,000 of money per contract.
+#[test]
+fn a_close_at_the_cut_off_price_costs_the_pool_its_fee() {
+    let settings = Settings { base_capacity: ONE, max_oi: 2 * ONE, ..WORKING };
+    let money = 15 * MAX_PRICE;
+    let mut w = World::at(MAX_PRICE, money, settings);
+    let (ann, bob) = (w.owner(10 * money), w.owner(10 * money));
+    let pair = w.trade_ix(&bob, &ann, ONE);
+    w.send(&[pair], &[&bob.key, &ann.key]).unwrap();
+    let before = w.money(w.pool.portfolio);
+    assert_eq!(w.fill(&ann, buy(ONE).closing()).unwrap(), Quote { price: MAX_PRICE, qty: ONE });
+    assert_eq!(before - w.money(w.pool.portfolio), 1_000 * ONE);
 }

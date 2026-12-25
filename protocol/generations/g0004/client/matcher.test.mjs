@@ -4,7 +4,7 @@
 // The matcher's client on its own. That the program answers as `quote` does is checked by the harness.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {ERROR, POS_SCALE, SIDE, capacity, initData, poolCanFund, quote, requestBytes, settingsFit, workingSettings}
+import {ERROR, MAX_PRICE, POS_SCALE, SIDE, capacity, initData, poolCanFund, quote, requestBytes, settingsFit, workingSettings}
   from './matcher.mjs';
 import {cases} from './quote-cases.mjs';
 
@@ -51,6 +51,30 @@ test('with capacity 0 a closing taker is quoted on the slope per capacity at Ini
   assert.equal(quote(empty, ask({}), false).error, ERROR.oiLimitExceeded);
   // 38 + 75 bps, and 200 bps per 100 contracts over 40 contracts: 40 bps more on average
   assert.equal(distance(quote(empty, ask({}), true)), 15_300n);
+});
+
+test('an opening is quoted only where its whole distance is a price', () => {
+  // 100 atoms of a capacity of `base` atoms from a flat pool: 20 bps and 3 bps per capacity, 20.15 on average
+  const at = (mark, base, takerBuys, closes = false) => {
+    const money = (15n * mark * base + POS_SCALE - 1n) / POS_SCALE;
+    return quote({money, depth: 1n << 62n, halfSpread: 20n, skew: 3n, slope: 800n, maxOi: 2n * base, baseCapacity: base},
+      ask({takerBuys, mark, qty: base / 10n}), closes);
+  };
+  const last = MAX_PRICE * 1_000_000n / 1_002_015n;
+  assert.equal(at(last, 1_000n, 1n).price, last + (last * 2_015n + 999_999n) / 1_000_000n);
+  assert.equal(at(last + 1n, 1_000n, 1n).error, ERROR.execPriceClamp);
+  assert.equal(at(MAX_PRICE, 1_000n, 1n).error, ERROR.execPriceClamp);
+  // a verified close is quoted at the cut-off price
+  assert.deepEqual(at(MAX_PRICE, 1_000n, 1n, true), {price: MAX_PRICE, qty: 100n});
+  // a selling taker has the room of the mark
+  assert.ok(at(MAX_PRICE, 1_000n, 0n).price < MAX_PRICE);
+  // at a mark of 5 the band is no whole tick, at 6 it is one
+  for (const takerBuys of [0n, 1n]) {
+    assert.equal(at(5n, contracts(1_000), takerBuys).error, ERROR.execPriceClamp);
+    assert.equal(distance({price: at(6n, contracts(1_000), takerBuys).price + mark - 6n}, {takerBuys}), 1n);
+    assert.equal(at(1n, contracts(1_000), takerBuys).error, ERROR.execPriceClamp);
+    assert.equal(at(5n, contracts(1_000), takerBuys, true).price, 5n);
+  }
 });
 
 // ---- golden vectors, computed with exact fractions and apart from `quote` ----

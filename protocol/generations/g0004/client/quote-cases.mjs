@@ -70,7 +70,7 @@ function edgeCases() {
   const working = workingSettings({money: 1_500n * POS_SCALE, depth: U64_MAX, mark: POS_SCALE});
   for (const takerBuys of [0n, 1n]) {
     const makerSide = takerBuys === 1n ? 2n : 1n; // the fill adds to the pool
-    for (const mark of [1n, 10_000n, POS_SCALE, MAX_PRICE]) {
+    for (const mark of [1n, 5n, 6n, 10_000n, POS_SCALE, MAX_PRICE]) {
       for (const [capital, maxOi] of [[0n, MAX_OI], [1n, MAX_OI], [U64_MAX, MAX_OI], [U64_MAX, 0n]]) {
         for (const closes of [false, true]) {
           add({takerBuys, makerSide, mark, capital, maxOi, closes, qty: U64_MAX});
@@ -91,6 +91,16 @@ function edgeCases() {
     add({takerBuys, makerSide, qty: 3n, makerContracts: 4n, capital: 150n, skew: 7n, slope: 200n, bandBps: 24n, maxOi: 1_000n});
     for (const [capital, baseCapacity] of [[15n * POS_SCALE, 100n * POS_SCALE], [15n, MAX_OI], [1_500n * POS_SCALE, 7n]]) {
       add({takerBuys, makerSide, closes: true, qty: 40n * POS_SCALE, capital, baseCapacity});
+    }
+  }
+  // the last mark at which an opening is quoted and one above it: a buy of 100 atoms of a capacity of 1,000 pays 20.15 bps
+  const last = MAX_PRICE * 1_000_000n / 1_002_015n;
+  for (const mark of [last, last + 1n]) {
+    for (const takerBuys of [0n, 1n]) {
+      for (const closes of [false, true]) {
+        add({takerBuys, makerSide: takerBuys === 1n ? 2n : 1n, mark, closes, qty: 100n, slope: 800n,
+          capital: (15n * mark * 1_000n + 999_999n) / 1_000_000n, baseCapacity: 1_000n, maxOi: 2_000n});
+      }
     }
   }
   return cases;

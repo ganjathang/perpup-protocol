@@ -5,7 +5,7 @@
 # The price line, in natural numbers
 
 What `Policy.curve` computes, as exact arithmetic, and what follows from it: the distance of a fill is at most the
-ceiling, and cutting a fill saves less than a tick per contract.
+ceiling and at least the half-spread, and cutting a fill saves less than a tick per contract at one mark and capacity.
 
 `c` is the capacity, `c0` the capacity at `Init`, `h`, `k`, `s`, `β` the half-spread, the skew, the slope above the
 capacity and the ceiling, all in basis points. The distance at position `x` is the line, `h + k * x / c` up to `c` and
@@ -164,11 +164,18 @@ theorem ceil_mul_lt {a b : Nat} (b0 : 0 < b) : ceil a b * b < a + b := by
 theorem ceil_mono {a a' b : Nat} (le : a ≤ a') : ceil a b ≤ ceil a' b :=
   Nat.div_le_div_right (by omega)
 
+theorem ceil_cancel {a b m : Nat} (b0 : 0 < b) (m0 : 0 < m) : ceil (a * m) (b * m) = ceil a b := by
+  have key : ∀ n, ceil (a * m) (b * m) ≤ n ↔ ceil a b ≤ n := by
+    intro n
+    rw [ceil_le_iff (Nat.mul_pos b0 m0), ceil_le_iff b0, ← Nat.mul_assoc]
+    exact Nat.mul_le_mul_right_iff m0
+  exact Nat.le_antisymm ((key _).mpr (Nat.le_refl _)) ((key _).mp (Nat.le_refl _))
+
 theorem full_pos (c c0 k s : Nat) : 0 < full c c0 k s := Nat.mul_pos (unit_pos _ _) (unit_pos _ _)
 
 theorem gap_step (c c0 h k s β x n : Nat) :
     gap c c0 h k s β x ≤ gap c c0 h k s β (x + n) ∧
-      gap c c0 h k s β (x + n) ≤ gap c c0 h k s β x + β * full c c0 k s * n := by
+      gap c c0 h k s β (x + n) ≤ gap c c0 h k s β x + (β - h) * full c c0 k s * n := by
   have o1 : min x c ≤ min (x + n) c := by omega
   have o2 : x - c ≤ x + n - c := by omega
   have len : min (x + n) c - min x c + (x + n - c - (x - c)) = n := by omega
@@ -178,15 +185,12 @@ theorem gap_step (c c0 h k s β x n : Nat) :
   refine ⟨Nat.add_le_add (Nat.mul_le_mul_right _ low.1) (Nat.mul_le_mul_right _ high.1), ?_⟩
   have a := Nat.mul_le_mul_right (unit s (max c c0)) low.2
   have b := Nat.mul_le_mul_right (unit k c) high.2
-  have g1 : (β - h) * (min (x + n) c - min x c) ≤ β * (min (x + n) c - min x c) :=
+  have g2 : (β - h - k) * (x + n - c - (x - c)) ≤ (β - h) * (x + n - c - (x - c)) :=
     Nat.mul_le_mul_right _ (Nat.sub_le _ _)
-  have g2 : (β - h - k) * (x + n - c - (x - c)) ≤ β * (x + n - c - (x - c)) :=
-    Nat.mul_le_mul_right _ (by omega)
-  have c1 := Nat.mul_le_mul_right (unit k c * unit s (max c c0)) g1
   have c2 := Nat.mul_le_mul_right (unit k c * unit s (max c c0)) g2
-  have sum : β * (unit k c * unit s (max c c0)) * n
-      = β * (min (x + n) c - min x c) * (unit k c * unit s (max c c0))
-        + β * (x + n - c - (x - c)) * (unit k c * unit s (max c c0)) := by
+  have sum : (β - h) * (unit k c * unit s (max c c0)) * n
+      = (β - h) * (min (x + n) c - min x c) * (unit k c * unit s (max c c0))
+        + (β - h) * (x + n - c - (x - c)) * (unit k c * unit s (max c c0)) := by
     rw [← Nat.add_mul, ← Nat.mul_add, len]; grind
   have e1 : (β - h) * (min (x + n) c - min x c) * unit k c * unit s (max c c0)
       = (β - h) * (min (x + n) c - min x c) * (unit k c * unit s (max c c0)) := Nat.mul_assoc _ _ _
@@ -196,37 +200,51 @@ theorem gap_step (c c0 h k s β x n : Nat) :
   omega
 
 theorem gap_le (c c0 h k s β x : Nat) : gap c c0 h k s β x ≤ β * full c c0 k s * x := by
-  have := (gap_step c c0 h k s β 0 x).2
+  have step := (gap_step c c0 h k s β 0 x).2
   have zero : gap c c0 h k s β 0 = 0 := by simp [gap, under_zero]
-  rwa [zero, Nat.zero_add, Nat.zero_add] at this
+  rw [zero, Nat.zero_add, Nat.zero_add] at step
+  exact Nat.le_trans step (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (Nat.sub_le _ _)))
 
-/-- What a fill adds to the area is at most the ceiling on each of its contracts. -/
+/-- What a fill adds to the area is at least the half-spread and at most the ceiling on each of its contracts. -/
 theorem area_step (c c0 h k s β x n : Nat) :
-    area c c0 h k s β x ≤ area c c0 h k s β (x + n) ∧
+    area c c0 h k s β x + min h β * full c c0 k s * n ≤ area c c0 h k s β (x + n) ∧
       area c c0 h k s β (x + n) ≤ area c c0 h k s β x + β * full c c0 k s * n := by
   have := gap_step c c0 h k s β x n
   have := gap_le c c0 h k s β x
   have := gap_le c c0 h k s β (x + n)
   have : β * full c c0 k s * (x + n) = β * full c c0 k s * x + β * full c c0 k s * n := Nat.mul_add _ _ _
+  have split : β * full c c0 k s * n = min h β * full c c0 k s * n + (β - h) * full c c0 k s * n := by
+    rw [← Nat.add_mul, ← Nat.add_mul, show min h β + (β - h) = β by omega]
   unfold area
   omega
 
 theorem area_mono (c c0 h k s β x n : Nat) : area c c0 h k s β x ≤ area c c0 h k s β (x + n) :=
-  (area_step c c0 h k s β x n).1
+  Nat.le_trans (Nat.le_add_right _ _) (area_step c c0 h k s β x n).1
 
-/-- A fill is never dearer than the ceiling. -/
-theorem delta_le (mark c c0 h k s β a q : Nat) (q0 : 0 < q) : delta mark c c0 h k s β a q ≤ ceil (mark * β) 10000 := by
+/-- A fill is never cheaper than the half-spread and never dearer than the ceiling. -/
+theorem delta_bounds (mark c c0 h k s β a q : Nat) (q0 : 0 < q) :
+    ceil (mark * min h β) 10000 ≤ delta mark c c0 h k s β a q ∧
+      delta mark c c0 h k s β a q ≤ ceil (mark * β) 10000 := by
   have F := full_pos c c0 k s
-  have den : 0 < q * (full c c0 k s * 10000) := Nat.mul_pos q0 (Nat.mul_pos F (by decide))
-  have step := (area_step c c0 h k s β a q).2
+  have D0 : 0 < full c c0 k s * 10000 := Nat.mul_pos F (by decide)
+  have den : 0 < q * (full c c0 k s * 10000) := Nat.mul_pos q0 D0
+  have step := area_step c c0 h k s β a q
   unfold delta
-  rw [ceil_le_iff den]
-  refine Nat.le_trans (Nat.mul_le_mul_left mark (show _ ≤ β * full c c0 k s * q by omega)) ?_
-  have := Nat.mul_le_mul_right (full c c0 k s * q) (le_ceil_mul (a := mark * β) (show 0 < 10000 by decide))
-  have e1 : mark * (β * full c c0 k s * q) = mark * β * (full c c0 k s * q) := by grind
-  have e2 : ceil (mark * β) 10000 * (q * (full c c0 k s * 10000))
-      = ceil (mark * β) 10000 * 10000 * (full c c0 k s * q) := by grind
-  omega
+  constructor
+  · have same : ceil (mark * min h β) 10000
+        = ceil (mark * min h β * (full c c0 k s * q)) (10000 * (full c c0 k s * q)) :=
+      (ceil_cancel (by decide) (Nat.mul_pos F q0)).symm
+    have e1 : 10000 * (full c c0 k s * q) = q * (full c c0 k s * 10000) := by grind
+    have e2 : mark * min h β * (full c c0 k s * q) = mark * (min h β * full c c0 k s * q) := by grind
+    rw [same, e1, e2]
+    exact ceil_mono (Nat.mul_le_mul_left mark (by omega))
+  · rw [ceil_le_iff den]
+    refine Nat.le_trans (Nat.mul_le_mul_left mark (show _ ≤ β * full c c0 k s * q by omega)) ?_
+    have := Nat.mul_le_mul_right (full c c0 k s * q) (le_ceil_mul (a := mark * β) (show 0 < 10000 by decide))
+    have e1 : mark * (β * full c c0 k s * q) = mark * β * (full c c0 k s * q) := by grind
+    have e2 : ceil (mark * β) 10000 * (q * (full c c0 k s * 10000))
+        = ceil (mark * β) 10000 * 10000 * (full c c0 k s * q) := by grind
+    omega
 
 /-- **Cutting a fill saves less than a tick per contract**, at the same mark and capacity. -/
 theorem delta_split (mark c c0 h k s β a q r : Nat) (q0 : 0 < q) (r0 : 0 < r) :
@@ -258,13 +276,6 @@ theorem delta_split (mark c c0 h k s β a q r : Nat) (q0 : 0 < q) (r0 : 0 < r) :
   omega
 
 /-! ### The sum that the program takes -/
-
-theorem ceil_cancel {a b m : Nat} (b0 : 0 < b) (m0 : 0 < m) : ceil (a * m) (b * m) = ceil a b := by
-  have key : ∀ n, ceil (a * m) (b * m) ≤ n ↔ ceil a b ≤ n := by
-    intro n
-    rw [ceil_le_iff (Nat.mul_pos b0 m0), ceil_le_iff b0, ← Nat.mul_assoc]
-    exact Nat.mul_le_mul_right_iff m0
-  exact Nat.le_antisymm ((key _).mpr (Nat.le_refl _)) ((key _).mp (Nat.le_refl _))
 
 /-- Dividing what is taken off first gives the same ticks. -/
 theorem ceil_shift {M D X B : Nat} (D0 : 0 < D) (B0 : 0 < B) :

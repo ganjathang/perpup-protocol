@@ -6,7 +6,7 @@ import MatcherCurve
 # The rule as a whole
 
 `quote_cases` says what `Policy.quote` answers for every pool that `Init` accepts and every row with a mark, a band
-and a quantity: one of two refusals, or a price and a quantity. No number that Core can send overflows.
+and a quantity: one of three refusals, or a price and a quantity. No number that Core can send overflows.
 -/
 set_option autoImplicit false
 
@@ -42,25 +42,54 @@ def roomN (p : Pool) (a : Ask) (closes : Bool) : Nat :=
 
 def sizeN (p : Pool) (a : Ask) (closes : Bool) : Nat := min a.qty.toNat (roomN p a closes)
 
-/-- The most that the price may differ from the mark, in ticks. -/
-def ticksN (a : Ask) : Nat :=
-  min (a.mark.toNat * a.bandBps.toNat / 10000)
-    (if a.takerBuys ≠ 0 then 1000000000000 - a.mark.toNat else a.mark.toNat - 1)
+/-- A fill that opens: it adds to the pool, and Core does not hold the taker to reducing. -/
+def Opens (a : Ask) (closes : Bool) : Prop := ¬ Reduces a ∧ closes = false
+
+instance (a : Ask) (closes : Bool) : Decidable (Opens a closes) := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- The most that the mark can be moved against the taker and stay a price. -/
+def priceRoomN (a : Ask) : Nat :=
+  if a.takerBuys ≠ 0 then 1000000000000 - a.mark.toNat else a.mark.toNat - 1
+
+/-- The most that the price may differ from the mark, in ticks: Core's band, and for a fill that does not open, no
+price outside `1 .. MAX_PRICE`. -/
+def ticksN (a : Ask) (closes : Bool) : Nat :=
+  if Opens a closes then a.mark.toNat * a.bandBps.toNat / 10000
+  else min (a.mark.toNat * a.bandBps.toNat / 10000) (priceRoomN a)
 
 /-- The same in whole basis points of the mark. -/
-def ceilingN (a : Ask) : Nat := ticksN a * 10000 / a.mark.toNat
+def ceilingN (a : Ask) (closes : Bool) : Nat := ticksN a closes * 10000 / a.mark.toNat
 
 /-- The distance of the fill from the mark, in ticks. -/
 def distanceN (p : Pool) (a : Ask) (closes : Bool) : Nat :=
   if a.oldPrice ≠ 0 then 0
-  else if Reduces a then Spec.ceil (a.mark.toNat * min p.halfSpread.toNat (ceilingN a)) 10000
-  else Spec.delta a.mark.toNat (capN p a) p.baseCapacity.toNat p.halfSpread.toNat p.skew.toNat p.slope.toNat (ceilingN a)
+  else if Reduces a then Spec.ceil (a.mark.toNat * min p.halfSpread.toNat (ceilingN a closes)) 10000
+  else Spec.delta a.mark.toNat (capN p a) p.baseCapacity.toNat p.halfSpread.toNat p.skew.toNat p.slope.toNat (ceilingN a closes)
     a.makerContracts.toNat (sizeN p a closes)
 
-theorem ceiling_le (a : Ask) (v : Valid a) : ceilingN a ≤ 10000 ∧ Spec.ceil (a.mark.toNat * ceilingN a) 10000 ≤ ticksN a := by
+/-- A fill that the rule refuses for its price: it opens, and the half-spread or the line's distance does not fit. -/
+def CutOff (p : Pool) (a : Ask) (closes : Bool) : Prop :=
+  Opens a closes ∧ (ceilingN a closes < p.halfSpread.toNat ∨ priceRoomN a < distanceN p a closes)
+
+instance (p : Pool) (a : Ask) (closes : Bool) : Decidable (CutOff p a closes) := inferInstanceAs (Decidable (_ ∧ _))
+
+theorem ticks_le_band (a : Ask) (closes : Bool) : ticksN a closes ≤ a.mark.toNat * a.bandBps.toNat / 10000 := by
+  unfold ticksN
+  split
+  · exact Nat.le_refl _
+  · exact Nat.min_le_left _ _
+
+/-- A fill that does not open is never quoted outside `1 .. MAX_PRICE`. -/
+theorem ticks_le_room (a : Ask) (closes : Bool) (no : ¬ Opens a closes) : ticksN a closes ≤ priceRoomN a := by
+  unfold ticksN
+  rw [ite_eq_right no]
+  exact Nat.min_le_right _ _
+
+theorem ceiling_le (a : Ask) (closes : Bool) (v : Valid a) :
+    ceilingN a closes ≤ 10000 ∧ Spec.ceil (a.mark.toNat * ceilingN a closes) 10000 ≤ ticksN a closes := by
   have m0 := v.mark0
-  have inBand : ticksN a ≤ a.mark.toNat := by
-    refine Nat.le_trans (Nat.min_le_left _ _) ?_
+  have inBand : ticksN a closes ≤ a.mark.toNat := by
+    refine Nat.le_trans (ticks_le_band a closes) ?_
     exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm 10000]; exact Nat.mul_le_mul_left _ v.band)
   refine ⟨?_, ?_⟩
   · unfold ceilingN
@@ -70,8 +99,8 @@ theorem ceiling_le (a : Ask) (v : Valid a) : ceilingN a ≤ 10000 ∧ Spec.ceil 
     exact Nat.mul_div_le _ _
 
 theorem distance_le (p : Pool) (a : Ask) (closes : Bool) (v : Valid a) (room : 0 < roomN p a closes) :
-    distanceN p a closes ≤ ticksN a := by
-  have ⟨_, ticks⟩ := ceiling_le a v
+    distanceN p a closes ≤ ticksN a closes := by
+  have ⟨_, ticks⟩ := ceiling_le a closes v
   unfold distanceN
   split
   · exact Nat.zero_le _
@@ -81,7 +110,14 @@ theorem distance_le (p : Pool) (a : Ask) (closes : Bool) (v : Valid a) (room : 0
       unfold sizeN
       have := v.qty
       omega
-    exact Nat.le_trans (Spec.delta_le _ _ _ _ _ _ _ _ _ q) ticks
+    exact Nat.le_trans (Spec.delta_bounds _ _ _ _ _ _ _ _ _ q).2 ticks
+
+/-- What is quoted is a price: the distance fits below `MAX_PRICE` and above 0. -/
+theorem distance_room (p : Pool) (a : Ask) (closes : Bool) (v : Valid a) (room : 0 < roomN p a closes)
+    (fits : ¬ CutOff p a closes) : distanceN p a closes ≤ priceRoomN a := by
+  by_cases o : Opens a closes
+  · exact Nat.le_of_not_lt fun far => fits ⟨o, .inr far⟩
+  · exact Nat.le_trans (distance_le p a closes v room) (ticks_le_room a closes o)
 
 /-! ### The steps -/
 
@@ -150,30 +186,34 @@ theorem capacity_ok (p : Pool) (a : Ask) (v : Valid a) :
     refine ⟨q, run, ?_⟩
     rw [val, large]; omega
 
-theorem ticks_ok (a : Ask) (v : Valid a) :
-    ∃ t, (ceilingTicks a.mark a.bandBps a.takerBuys).eval = .ok t ∧ t.toNat = ticksN a := by
+theorem priceRoom_val (a : Ask) (v : Valid a) : (priceRoom a.mark a.takerBuys).toNat = priceRoomN a := by
   have m := v.mark
   have m0 := v.mark0
-  have bps : (BPS_DEN : UInt64).toNat = 10000 := by decide
   have price : (MAX_PRICE : UInt64).toNat = 1000000000000 := by decide
   have one : (1 : UInt64).toNat = 1 := by decide
+  unfold priceRoom priceRoomN
+  rw [Math.select64_eq]
+  by_cases buys : a.takerBuys = 0
+  · rw [ite_eq_right (by simp [buys]), ite_eq_right (by simp [buys]), sub_nat (by rw [one]; omega), one]
+  · rw [ite_eq_left (by simp [buys]), ite_eq_left buys, sub_nat (by rw [price]; omega), price]
+
+theorem ticks_ok (a : Ask) (closes opens : Bool) (v : Valid a) (which : opens = true ↔ Opens a closes) :
+    ∃ t, (ceilingTicks a.mark a.bandBps a.takerBuys opens).eval = .ok t ∧ t.toNat = ticksN a closes := by
+  have m := v.mark
+  have bps : (BPS_DEN : UInt64).toNat = 10000 := by decide
   have prod : a.mark.toNat * a.bandBps.toNat ≤ 1000000000000 * 10000 := Nat.mul_le_mul m v.band
   obtain ⟨inBand, run, val⟩ := mulDiv_ok a.mark a.bandBps BPS_DEN (by rw [bps]; decide) (by rw [bps]; omega)
   rw [bps] at val
   unfold ceilingTicks
   rw [bind_ok run]
   refine ⟨_, rfl, ?_⟩
-  generalize roomDef : Math.select64 (a.takerBuys != 0) (MAX_PRICE - a.mark) (a.mark - 1) = room
-  have roomVal : room.toNat = if a.takerBuys ≠ 0 then 1000000000000 - a.mark.toNat else a.mark.toNat - 1 := by
-    rw [← roomDef, Math.select64_eq]
-    by_cases buys : a.takerBuys = 0
-    · rw [ite_eq_right (by simp [buys]), ite_eq_right (by simp [buys]), sub_nat (by rw [one]; omega), one]
-    · rw [ite_eq_left (by simp [buys]), ite_eq_left buys, sub_nat (by rw [price]; omega), price]
   rw [Math.select64_eq]
   unfold ticksN
-  rw [← roomVal, ← val]
-  simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le]
-  split <;> omega
+  by_cases o : Opens a closes
+  · rw [ite_eq_left (which.mpr o), ite_eq_left o, val]
+  · rw [ite_eq_right (mt which.mp o), ite_eq_right o, Math.select64_eq, ← priceRoom_val a v, ← val]
+    simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le]
+    split <;> omega
 
 theorem reduces_iff (a : Ask) : reduces a = true ↔ Reduces a := by
   have zero : a.makerContracts.toNat ≠ 0 ↔ a.makerContracts ≠ 0 :=
@@ -186,10 +226,17 @@ theorem reduces_iff (a : Ask) : reduces a = true ↔ Reduces a := by
 
 /-! ### What the rule answers -/
 
+theorem opens_iff (a : Ask) (closes : Bool) : (!reduces a && !closes) = true ↔ Opens a closes := by
+  unfold Opens
+  rw [← reduces_iff]
+  cases reduces a <;> cases closes <;> decide
+
 theorem quote_cases (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v : Valid a) :
     (¬ Reduces a ∧ a.oldPrice ≠ 0 ∧ (quote p a closes).eval = .error PErr.oracleStale) ∨
     ((Reduces a ∨ a.oldPrice = 0) ∧ roomN p a closes = 0 ∧ (quote p a closes).eval = .error PErr.oiLimitExceeded) ∨
-    ((Reduces a ∨ a.oldPrice = 0) ∧ 0 < roomN p a closes ∧ ∃ r, (quote p a closes).eval = .ok r ∧
+    ((Reduces a ∨ a.oldPrice = 0) ∧ 0 < roomN p a closes ∧ CutOff p a closes ∧
+      (quote p a closes).eval = .error PErr.execPriceClamp) ∨
+    ((Reduces a ∨ a.oldPrice = 0) ∧ 0 < roomN p a closes ∧ ¬ CutOff p a closes ∧ ∃ r, (quote p a closes).eval = .ok r ∧
       r.qty.toNat = sizeN p a closes ∧
       r.price.toNat = if a.takerBuys ≠ 0 then a.mark.toNat + distanceN p a closes
         else a.mark.toNat - distanceN p a closes) := by
@@ -256,7 +303,7 @@ theorem quote_cases (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v 
     simp only [decide_eq_false_iff_not, UInt64.lt_iff_toNat_lt, zero, roomVal]
     omega
   have some : 0 < roomN p a closes := Nat.pos_of_ne_zero empty
-  refine .inr ⟨young, some, ?_⟩
+  refine .inr ?_
   have roomPos : decide (0 < room) = true := by
     simp only [decide_eq_true_eq, UInt64.lt_iff_toNat_lt, zero, roomVal]
     exact some
@@ -268,21 +315,21 @@ theorem quote_cases (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v 
     rw [← roomVal]
     simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le]
     split <;> omega
-  obtain ⟨ticks, runTicks, valTicks⟩ := ticks_ok a v
-  have ⟨ceilingLe, _⟩ := ceiling_le a v
+  obtain ⟨ticks, runTicks, valTicks⟩ := ticks_ok a closes (!reduces a && !closes) v (opens_iff a closes)
+  have ⟨ceilingLe, _⟩ := ceiling_le a closes v
   have ticksLe : ticks.toNat ≤ a.mark.toNat := by
     rw [valTicks]
-    refine Nat.le_trans (Nat.min_le_left _ _) ?_
+    refine Nat.le_trans (ticks_le_band a closes) ?_
     exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm 10000]; exact Nat.mul_le_mul_left _ v.band)
   have cfits : ticks.toNat * (BPS_DEN : UInt64).toNat / a.mark.toNat < 2 ^ 64 := by
     have : ticks.toNat * 10000 / a.mark.toNat ≤ 10000 :=
       Nat.div_le_of_le_mul (by rw [Nat.mul_comm a.mark.toNat, Nat.mul_comm 10000]; exact Nat.mul_le_mul_right _ ticksLe)
     rw [bps]; omega
   obtain ⟨ceiling, runC, valC⟩ := mulDiv_ok ticks BPS_DEN a.mark m0 cfits
-  have valCeiling : ceiling.toNat = ceilingN a := by rw [valC, bps, valTicks]; rfl
+  have valCeiling : ceiling.toNat = ceilingN a closes := by rw [valC, bps, valTicks]; rfl
   rw [bind_ok runTicks, bind_ok runC]
   generalize flatDef : Math.select64 (p.halfSpread ≤ ceiling) p.halfSpread ceiling = flat
-  have flatVal : flat.toNat = min p.halfSpread.toNat (ceilingN a) := by
+  have flatVal : flat.toNat = min p.halfSpread.toNat (ceilingN a closes) := by
     rw [← flatDef, Math.select64_eq, ← valCeiling]
     simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le]
     split <;> omega
@@ -315,10 +362,23 @@ theorem quote_cases (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v 
       exact ⟨0, rfl, zero⟩
   obtain ⟨d, runD, valD⟩ := far
   rw [bind_ok runD]
+  have gate : (!(!reduces a && !closes) || (decide (p.halfSpread ≤ ceiling)
+      && decide (d ≤ priceRoom a.mark a.takerBuys))) = true ↔ ¬ CutOff p a closes := by
+    have opens : (!reduces a && !closes) = false ↔ ¬ Opens a closes :=
+      Bool.eq_false_iff.trans (not_congr (opens_iff a closes))
+    rw [Bool.or_eq_true, Bool.not_eq_true', opens, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq,
+      UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, valCeiling, valD, priceRoom_val a v]
+    unfold CutOff
+    by_cases o : Opens a closes
+    · simp [o]
+    · simp [o]
+  by_cases cut : CutOff p a closes
+  · exact .inl ⟨young, some, cut, require_err (Bool.eq_false_iff.mpr fun h => gate.mp h cut)⟩
+  refine .inr ⟨young, some, cut, ?_⟩
+  rw [require_ok (gate.mpr cut)]
   refine ⟨_, rfl, sizeVal, ?_⟩
-  have dLe : d.toNat ≤ ticks.toNat := by rw [valD, valTicks]; exact distance_le p a closes v some
-  have roomSide : ticks.toNat ≤ if a.takerBuys ≠ 0 then 1000000000000 - a.mark.toNat else a.mark.toNat - 1 := by
-    rw [valTicks]; exact Nat.min_le_right _ _
+  have roomSide : d.toNat ≤ if a.takerBuys ≠ 0 then 1000000000000 - a.mark.toNat else a.mark.toNat - 1 := by
+    rw [valD]; exact distance_room p a closes v some cut
   show (Math.select64 (a.takerBuys != 0) (a.mark + d) (a.mark - d)).toNat = _
   rw [Math.select64_eq, ← valD]
   by_cases buys : a.takerBuys = 0

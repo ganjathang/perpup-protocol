@@ -18,7 +18,7 @@ export const INVENTORY_DEN = 15n;
 export const WORKING = {halfSpread: 20n, skew: 3n, slope: 800n, maxOiCapacities: 2n};
 export const SIDE = {flat: 0n, long: 1n, short: 2n};
 /** The errors of the rule, by the numbers of upstream's `PErr`. */
-export const ERROR = {invalidParams: 103, oracleStale: 106, oiLimitExceeded: 114};
+export const ERROR = {invalidParams: 103, oracleStale: 106, oiLimitExceeded: 114, execPriceClamp: 130};
 
 const U64_MAX = (1n << 64n) - 1n;
 const min = (a, b) => (a < b ? a : b);
@@ -89,14 +89,20 @@ export function quote({money, depth, ...settings}, ask, closes) {
   const room = reduces ? held : held <= limit ? limit - held : 0n;
   if (room === 0n) return {error: ERROR.oiLimitExceeded};
   const size = min(qty, room);
-  // Core's band, and no price outside 1 .. MAX_PRICE; then as whole basis points of the mark.
-  const ticks = min(mark * bandBps / BPS, buys ? MAX_PRICE - mark : mark - 1n);
+  // A fill that opens: the pool takes on more, and Core does not hold the taker to reducing.
+  const opens = !reduces && !closes;
+  // Core's band, and, unless the fill opens, no price outside 1 .. MAX_PRICE; then as whole basis points of the mark.
+  const priceRoom = buys ? MAX_PRICE - mark : mark - 1n;
+  const band = mark * bandBps / BPS;
+  const ticks = opens ? band : min(band, priceRoom);
   const ceiling = ticks * BPS / mark;
   let distance = 0n;
   if (oldPrice === 0n) {
     distance = reduces ? ceil(mark * min(settings.halfSpread, ceiling), BPS)
       : lineDistance(mark, cap, settings, ceiling, held, size);
   }
+  // An opening carries the line's full distance, at least the half-spread, or it is not quoted.
+  if (opens && (settings.halfSpread > ceiling || distance > priceRoom)) return {error: ERROR.execPriceClamp};
   return {price: buys ? mark + distance : mark - distance, qty: size};
 }
 
@@ -114,8 +120,11 @@ const valueOf = (contracts, mark) => ceil(contracts * mark, POS_SCALE);
  *
  * A fill that reduces the pool needs nothing. A fill that adds is paid for from the pool's money, the spread it
  * receives and less its fee: that has to cover the maintenance margin of the new position, and with `credit` the
- * initial margin. Not looked at: the taker's own money, the market's position limits, the age of the price when the
- * trade lands, and the small extra margin on a side that was cut.
+ * initial margin.
+ *
+ * An estimate for a pool refreshed in this market. Left out: the rounding of a side that was cut, additional margin,
+ * the pool's other positions, and also the taker's own money, the market's position limits and the age of the price
+ * when the trade lands.
  */
 export function poolCanFund({capital, totalLockedMm}, ask, answer, {imBps, mmBps, feeBps, minMargin}, credit = 0n) {
   if (isReducing(ask)) return true;

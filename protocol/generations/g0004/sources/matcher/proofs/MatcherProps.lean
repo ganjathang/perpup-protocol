@@ -23,26 +23,41 @@ open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 
 /-! ### The rule -/
 
-/-- The rule returns an error for one of two reasons only, an old price or nothing left to quote, never for a number
-that does not fit. Single steps of the program may wrap on the way; `quote_cases` says that the result is exact. -/
-theorem quote_refuses_only_age_or_room (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v : Valid a) (e : UInt64)
-    (refused : (quote p a closes).eval = .error e) : e = PErr.oracleStale ∨ e = PErr.oiLimitExceeded := by
-  rcases quote_cases p a closes f v with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, r, h, _⟩
+/-- The rule returns an error for one of three reasons only, an old price, nothing left to quote, or an opening whose
+price does not fit (`CutOff`), never for a number that does not fit. Single steps of the program may wrap on the way;
+`quote_cases` says that the result is exact. -/
+theorem quote_refuses_only_age_room_or_price (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v : Valid a)
+    (e : UInt64) (refused : (quote p a closes).eval = .error e) :
+    e = PErr.oracleStale ∨ e = PErr.oiLimitExceeded ∨ (e = PErr.execPriceClamp ∧ CutOff p a closes) := by
+  rcases quote_cases p a closes f v with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, cut, h⟩ | ⟨_, _, _, r, h, _⟩
   · exact .inl (Except.error.inj (h.symm.trans refused)).symm
-  · exact .inr (Except.error.inj (h.symm.trans refused)).symm
+  · exact .inr (.inl (Except.error.inj (h.symm.trans refused)).symm)
+  · exact .inr (.inr ⟨(Except.error.inj (h.symm.trans refused)).symm, cut⟩)
   · rw [h] at refused; cases refused
+
+/-- **The third refusal**: a fill that opens, with a price that is not old and something left to take, is refused for
+its price exactly when the half-spread or the line's distance does not fit. -/
+theorem cut_off_refused (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v : Valid a)
+    (young : a.oldPrice = 0) (room : 0 < roomN p a closes) (cut : CutOff p a closes) :
+    (quote p a closes).eval = .error PErr.execPriceClamp := by
+  rcases quote_cases p a closes f v with ⟨_, old, _⟩ | ⟨_, empty, _⟩ | ⟨_, _, _, h⟩ | ⟨_, _, no, _⟩
+  · exact absurd young old
+  · omega
+  · exact h
+  · exact absurd cut no
 
 /-- The parts of an answer. -/
 theorem quote_answer (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (v : Valid a) (r : Answer)
     (ok : (quote p a closes).eval = .ok r) :
-    (Reduces a ∨ a.oldPrice = 0) ∧ 0 < roomN p a closes ∧ r.qty.toNat = sizeN p a closes ∧
+    (Reduces a ∨ a.oldPrice = 0) ∧ 0 < roomN p a closes ∧ ¬ CutOff p a closes ∧ r.qty.toNat = sizeN p a closes ∧
       r.price.toNat = (if a.takerBuys ≠ 0 then a.mark.toNat + distanceN p a closes
         else a.mark.toNat - distanceN p a closes) := by
-  rcases quote_cases p a closes f v with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨young, room, s, h, q, pr⟩
+  rcases quote_cases p a closes f v with ⟨_, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | ⟨young, room, fits, s, h, q, pr⟩
+  · rw [h] at ok; cases ok
   · rw [h] at ok; cases ok
   · rw [h] at ok; cases ok
   · cases Except.ok.inj (h.symm.trans ok)
-    exact ⟨young, room, q, pr⟩
+    exact ⟨young, room, fits, q, pr⟩
 
 /-- A quote is only given for a row that Core can send. -/
 theorem quote_valid (p : Pool) (a : Ask) (closes : Bool) (r : Answer) (ok : (quote p a closes).eval = .ok r) :
@@ -58,19 +73,18 @@ theorem quote_good (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) (r :
     (ok : (quote p a closes).eval = .ok r) :
     0 < r.price.toNat ∧ r.price.toNat ≤ 1000000000000 ∧ 0 < r.qty.toNat ∧ r.qty.toNat ≤ a.qty.toNat := by
   have v := quote_valid p a closes r ok
-  obtain ⟨_, room, q, pr⟩ := quote_answer p a closes f v r ok
-  have far := distance_le p a closes v room
+  obtain ⟨_, room, fits, q, pr⟩ := quote_answer p a closes f v r ok
+  have far := distance_room p a closes v room fits
+  unfold priceRoomN at far
   have m := v.mark
   have m0 := v.mark0
-  have side : ticksN a ≤ if a.takerBuys ≠ 0 then 1000000000000 - a.mark.toNat else a.mark.toNat - 1 :=
-    Nat.min_le_right _ _
   have size : 0 < sizeN p a closes ∧ sizeN p a closes ≤ a.qty.toNat := by
     unfold sizeN; have := v.qty; omega
   rw [q, pr]
   refine ⟨?_, ?_, size.1, size.2⟩ <;> split <;> rename_i buys
   · omega
-  · rw [ite_eq_right buys] at side; omega
-  · rw [ite_eq_left buys] at side; omega
+  · rw [ite_eq_right buys] at far; omega
+  · rw [ite_eq_left buys] at far; omega
   · omega
 
 /-- **The mark or the pool's side of it, inside Core's band**: a quoted buy is never under the mark and a quoted sell
@@ -81,9 +95,9 @@ theorem mark_or_better (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p) 
       (r.price.toNat - a.mark.toNat) + (a.mark.toNat - r.price.toNat) ≤ a.mark.toNat * a.bandBps.toNat / 10000 ∧
       (a.oldPrice ≠ 0 → r.price = a.mark) := by
   have v := quote_valid p a closes r ok
-  obtain ⟨_, room, _, pr⟩ := quote_answer p a closes f v r ok
+  obtain ⟨_, room, _, _, pr⟩ := quote_answer p a closes f v r ok
   have far := distance_le p a closes v room
-  have band : ticksN a ≤ a.mark.toNat * a.bandBps.toNat / 10000 := Nat.min_le_left _ _
+  have band := ticks_le_band a closes
   refine ⟨fun buys => ?_, fun sells => ?_, ?_, fun old => ?_⟩
   · rw [pr, ite_eq_left buys]; omega
   · rw [pr, ite_eq_right (fun h : a.takerBuys ≠ 0 => h sells)]; omega
@@ -102,7 +116,7 @@ theorem quote_size_bound (p : Pool) (a : Ask) (closes : Bool) (f : SettingsFit p
       (¬ Reduces a → a.makerContracts.toNat + r.qty.toNat ≤ p.maxOi.toNat) ∧
       (¬ Reduces a → closes = false → a.makerContracts.toNat + r.qty.toNat ≤ capN p a) := by
   have v := quote_valid p a closes r ok
-  obtain ⟨_, room, q, _⟩ := quote_answer p a closes f v r ok
+  obtain ⟨_, room, _, q, _⟩ := quote_answer p a closes f v r ok
   have within : r.qty.toNat ≤ roomN p a closes := by rw [q]; exact Nat.min_le_right _ _
   unfold roomN at within room
   refine ⟨fun red => ?_, fun open_ => ?_, fun open_ no => ?_⟩
@@ -123,9 +137,10 @@ theorem reduce_always_quoted (p : Pool) (a : Ask) (closes : Bool) (f : SettingsF
         ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 := by
   have room : roomN p a closes = a.makerContracts.toNat := by unfold roomN; rw [ite_eq_left red]
   have held := red.1
-  rcases quote_cases p a closes f v with ⟨no, _, _⟩ | ⟨_, empty, _⟩ | ⟨_, some, r, h, q, pr⟩
+  rcases quote_cases p a closes f v with ⟨no, _, _⟩ | ⟨_, empty, _⟩ | ⟨_, _, cut, _⟩ | ⟨_, some, _, r, h, q, pr⟩
   · exact absurd red no
   · omega
+  · exact absurd red cut.1.1
   refine ⟨r, h, by rw [q]; unfold sizeN; rw [room], ?_⟩
   have far : distanceN p a closes ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 := by
     unfold distanceN
@@ -133,21 +148,48 @@ theorem reduce_always_quoted (p : Pool) (a : Ask) (closes : Bool) (f : SettingsF
     · exact Nat.zero_le _
     exact Spec.ceil_mono (Nat.mul_le_mul_left _ (Nat.min_le_left _ _))
   have := distance_le p a closes v some
-  have side : ticksN a ≤ if a.takerBuys ≠ 0 then 1000000000000 - a.mark.toNat else a.mark.toNat - 1 :=
-    Nat.min_le_right _ _
+  have side := ticks_le_room a closes fun o => o.1 red
+  unfold priceRoomN at side
   have m0 := v.mark0
   rw [pr]
   split <;> rename_i buys
   · omega
   · rw [ite_eq_right buys] at side; omega
 
+/-- **An opening carries at least the half-spread**, rounded up to a tick, against the taker: every accepted fill that
+adds to the pool without a closing taker, whatever the mark. -/
+theorem opening_carries_half_spread (p : Pool) (a : Ask) (f : SettingsFit p) (r : Answer) (adds : ¬ Reduces a)
+    (ok : (quote p a false).eval = .ok r) :
+    Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000
+      ≤ (if a.takerBuys ≠ 0 then r.price.toNat - a.mark.toNat else a.mark.toNat - r.price.toNat) := by
+  have v := quote_valid p a false r ok
+  obtain ⟨young, room, fits, q, pr⟩ := quote_answer p a false f v r ok
+  have old : a.oldPrice = 0 := young.resolve_left adds
+  have half : p.halfSpread.toNat ≤ ceilingN a false :=
+    Nat.le_of_not_lt fun short => fits ⟨⟨adds, rfl⟩, .inl short⟩
+  have size : 0 < sizeN p a false := by unfold sizeN; have := v.qty; omega
+  have least : Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 ≤ distanceN p a false := by
+    unfold distanceN
+    rw [ite_eq_right (not_not_intro old), ite_eq_right adds]
+    have := (Spec.delta_bounds a.mark.toNat (capN p a) p.baseCapacity.toNat p.halfSpread.toNat p.skew.toNat
+      p.slope.toNat (ceilingN a false) a.makerContracts.toNat _ size).1
+    rwa [Nat.min_eq_left half] at this
+  have far := distance_room p a false v room fits
+  unfold priceRoomN at far
+  have m0 := v.mark0
+  rw [pr]
+  split <;> rename_i buys
+  · omega
+  · rw [ite_eq_right buys] at far; omega
+
 /-- Two rows of one side of the book at one price and one band. -/
 def SameOffer (a b : Ask) : Prop :=
   a.takerBuys = b.takerBuys ∧ a.mark = b.mark ∧ a.bandBps = b.bandBps ∧ a.oldPrice = b.oldPrice
 
 /-- **Splitting**: the one fill of both is dearer than two fills that add to the pool by less than one price tick per
-contract, where the three quotes are taken at the same mark and capacity. In trades the capacity moves with the pool's
-money between two fills, and this says nothing about that. `distanceN` is the distance of the answered price from the
+contract, where the three quotes are taken at the same mark and capacity. The two can also cost more than the one, as
+each is rounded up on its own. In trades the capacity moves with the pool's money between two fills, and this says
+nothing about that. `distanceN` is the distance of the answered price from the
 mark (`quote_answer`). -/
 theorem split_saves_under_a_tick (p : Pool) (whole first second : Ask) (closes : Bool)
     (young : whole.oldPrice = 0) (adds : ¬ Reduces whole ∧ ¬ Reduces first ∧ ¬ Reduces second)
@@ -165,8 +207,10 @@ theorem split_saves_under_a_tick (p : Pool) (whole first second : Ask) (closes :
   have c1 : first.makerContracts = whole.makerContracts := held
   have cap1 : capN p first = capN p whole := by unfold capN; rw [m1]
   have cap2 : capN p second = capN p whole := by unfold capN; rw [m2]
-  have ceil1 : ceilingN first = ceilingN whole := by unfold ceilingN ticksN; rw [m1, b1, t1]
-  have ceil2 : ceilingN second = ceilingN whole := by unfold ceilingN ticksN; rw [m2, b2, t2]
+  have ceil1 : ceilingN first closes = ceilingN whole closes := by
+    unfold ceilingN ticksN Opens priceRoomN; rw [m1, b1, t1]; simp only [adds.1, adds.2.1]
+  have ceil2 : ceilingN second closes = ceilingN whole closes := by
+    unfold ceilingN ticksN Opens priceRoomN; rw [m2, b2, t2]; simp only [adds.1, adds.2.2]
   have limit : limitN p first closes = limitN p whole closes ∧ limitN p second closes = limitN p whole closes := by
     unfold limitN; rw [cap1, cap2]; exact ⟨rfl, rfl⟩
   have room : roomN p whole closes = limitN p whole closes - whole.makerContracts.toNat := by
@@ -177,7 +221,7 @@ theorem split_saves_under_a_tick (p : Pool) (whole first second : Ask) (closes :
   have size2 : sizeN p second closes = second.qty.toNat := by
     unfold sizeN roomN; rw [ite_eq_right adds.2.2, limit.2, next]; omega
   have d : ∀ a : Ask, a.oldPrice = 0 → ¬ Reduces a → distanceN p a closes =
-      Spec.delta a.mark.toNat (capN p a) p.baseCapacity.toNat p.halfSpread.toNat p.skew.toNat p.slope.toNat (ceilingN a)
+      Spec.delta a.mark.toNat (capN p a) p.baseCapacity.toNat p.halfSpread.toNat p.skew.toNat p.slope.toNat (ceilingN a closes)
         a.makerContracts.toNat (sizeN p a closes) := by
     intro a old no
     unfold distanceN

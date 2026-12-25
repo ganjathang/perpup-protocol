@@ -134,6 +134,7 @@ pub struct World {
     pub slot: u64,
     /// The log of the last transaction.
     pub logs: Vec<String>,
+    first_price: u64,
 }
 
 /// The price and quantity of a quote.
@@ -150,6 +151,11 @@ pub fn word(data: &[u8], at: usize) -> u64 {
 impl World {
     /// A market at a mark of 1 with a trading fee of 10 bps, and a pool of `money` with these settings.
     pub fn new(money: u64, settings: Settings) -> Self {
+        Self::at(MARK, money, settings)
+    }
+
+    /// The same, with `mark` as the market's first price.
+    pub fn at(mark: u64, money: u64, settings: Settings) -> Self {
         let mut svm = simulator("baseline");
         let payer = Keypair::new();
         let admin = Keypair::new();
@@ -168,6 +174,7 @@ impl World {
         let mut w = World {
             svm, payer, admin, dex: dex.pubkey(), vault, markets: vec![], context: Address::default(), pool, slot: 0,
             logs: vec![],
+            first_price: mark,
         };
         w.wait(100);
         let create = w.create(dex.pubkey(), lean::size("dex"), CORE);
@@ -255,7 +262,7 @@ impl World {
         self.send(&[create, init], &[&market]).unwrap();
         self.markets.push(market.pubkey());
         self.wait(1);
-        self.price(market.pubkey(), MARK);
+        self.price(market.pubkey(), self.first_price);
         market.pubkey()
     }
 
