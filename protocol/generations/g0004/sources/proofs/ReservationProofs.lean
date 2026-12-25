@@ -6,7 +6,7 @@
   the market it takes.
 
   Called programs are not modelled. What their calls leave alone follows from the runtime (`CallFrame.call_outside`), if
-  the data of the accounts they write stays in its room (`RunFits`).
+  the runtime's windows for the data they write end in its room (`RunFits`).
 -/
 import PerpUpG0004.GraduationMoney
 
@@ -833,7 +833,7 @@ theorem reserve_keeps {room : UInt64 → Nat} {arr data keys ceiling y : UInt64}
 
 /-- **What a reservation leaves alone, and what its call block says.** From the state in which
     the market is created to the end of an accepted `ReserveMarket`, if the ten accounts are on the stack as the program
-    got them (`Ten`, a premise) and the calls leave the accounts they write within their room (`RunFits`): every account
+    got them (`Ten`, a premise) and the calls write data only within the room of its account (`RunFits`): every account
     other than the payer, the market, the DEX, the quote mint and the price-key address that lies beside these keeps its
     header except lamports and its first 4,104 data bytes. The call block holds op 2, the ceiling `ceil(3M/4)`, the policy's staleness bound, the payer as
     the one who gets the rent back and account 8 as the program. The list of accounts in the block is not part of this. -/

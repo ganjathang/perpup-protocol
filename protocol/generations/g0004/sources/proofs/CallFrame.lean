@@ -6,9 +6,9 @@
 
   The runtime commits the writes of a successful call only inside the windows of the accounts that the call names as
   writable (`sysInvokeSignedC_preserves_non_writable`). `call_outside` turns that into places: a byte outside those
-  windows is the same afterwards. One premise about the called programs is left, `Within`: the data of a writable account
-  stays within the room that the loader gave the account. The theorems for whole instructions ask it of the calls of their
-  run only (`RunFits`).
+  windows is the same afterwards. One premise about the called programs is left, `Within`: the window for the data of a
+  writable account ends within the room that the loader gave the account. The theorems for whole instructions ask it of
+  the calls of their run only (`RunFits`).
 -/
 import PerpUpG0003.Steps
 import PerpUpG0003.Orders
@@ -39,16 +39,21 @@ theorem Spaced.of {room : UInt64 → Nat} {s t : SvmState} {arr : UInt64} {n : N
 /-- The bytes of data that the loader has room for in the account at `y`: the length at the entry and 10240 more. -/
 def roomOf (s : SvmState) (y : UInt64) : Nat := (s.readU64 (y + 80)).toNat + 10240
 
-/-- The data of every account that the call `inv` names as writable, and that the caller holds as writable, is at most
-    `room` bytes long, before the call in `m` and in the memory `after` that the called program hands back. It is asked
-    whoever owns the account, because the runtime model lets a linked program write to all of them. -/
+/-- The runtime commits data of an account that the call `inv`, made in the memory `m`, may write only inside a window that
+    starts with the data. It is `maxLen` bytes long (`cpiWriteWindowOf`), at most `room` here, when the called program hands
+    back the memory `after`. It bounds where the call can write, not the length of the account afterwards. The window
+    depends on the runtime's mode, on whether the called program is linked; this asks it of both modes. The linked one has the
+    larger window, so for a program that is not linked this asks more than its own window: it includes accounts of other
+    owners, whose data such a program cannot write. -/
 def Fits (room : UInt64 → Nat) (m : UInt64 → UInt8) (inv : CpiInvocation) (after : UInt64 → UInt8) : Prop :=
-  ∀ info ∈ cpiActiveInfos m inv, cpiMetaAllowsWrite m inv info = true → ∀ y : UInt64, info.lamportsPtr = y + 72 →
-    info.dataLen.toNat ≤ room y ∧ (memReadU64 after (info.infoPtr + 16)).toNat ≤ room y
+  ∀ info ∈ cpiActiveInfos m inv, ∀ (mode : CpiWritebackMode) (w : CpiWriteWindow),
+    cpiWriteWindowOf m after inv info mode = some w → ∀ y : UInt64, w.lamportsPtr = y + 72 → w.maxLen.toNat ≤ room y
 
-/-- Every call that a called program accepts `Fits`. A PREMISE about called programs that the runtime model does not give:
-    it bounds the growth of an account by 10240 bytes in each call, and not by the length at the entry. An account that is
-    created and then written to again could so grow past its room. Solana's runtime refuses that. -/
+/-- Every call for which the called program returns success `Fits`, whoever makes it and in whatever memory, also if the
+    runtime then refuses its writes. A PREMISE about called programs that the runtime model does not give: `window_of` bounds
+    the window by the length that the account has at the call and 10240 bytes, and nothing ties that length to the one at the
+    entry. An account that is created and then written to again could so be written past its room. Solana's runtime
+    refuses that. -/
 def Within (room : UInt64 → Nat) (s : SvmState) : Prop :=
   ∀ (m : UInt64 → UInt8) (inv : CpiInvocation), (s.cpiHandler m inv).1 = 0 → Fits room m inv (s.cpiHandler m inv).2
 
@@ -59,8 +64,10 @@ theorem Within.of {room : UInt64 → Nat} {s t : SvmState} (h : Within room s) (
 def Fitting (room : UInt64 → Nat) (s : SvmState) : Calls :=
   fun m inv => (s.cpiHandler m inv).1 = 0 → Fits room m inv (s.cpiHandler m inv).2
 
-/-- **`Within` for the calls of one run:** every call that `f` makes from `s` and that is accepted, `Fits`. Of calls that
-    `f` does not make nothing is assumed (`Only`). -/
+/-- **The premise about one run:** `f` from `s` has the same outcome if the called programs also refuse every call that does
+    not fit (`guarded`), up to that change of the called programs in its final state. Calls that `f` does not make play no
+    part, and neither do those that the runtime refuses anyway, if `f` fails with them. It does not say of every `f` that each
+    call it makes fits: an `f` that ignores how a call ended meets it with any call (`run_fits_ignored`). -/
 def RunFits {α : Type} (room : UInt64 → Nat) (f : SolanaM α) (s : SvmState) : Prop := Only (Fitting room s) f s
 
 /-- The state `s` with called programs that also refuse what does not fit. They all are `Within`. -/
@@ -105,16 +112,18 @@ theorem call_accepted {ix infos n seeds k rc : UInt64} {s t : SvmState} (h : sys
         · rename_i no
           simpa using no
 
-theorem writeback_le (a b : UInt64) : (cpiWritebackDataLen a b).toNat ≤ max a.toNat b.toNat ∧ (cpiWritebackDataLen a b).toNat ≤ 10485760 := by
-  have capped : (cpiCappedDataLen a b).toNat ≤ max a.toNat b.toNat := by
+theorem writeback_le (a b : UInt64) :
+    (cpiWritebackDataLen a b).toNat ≤ a.toNat + 10240 ∧ (cpiWritebackDataLen a b).toNat ≤ 10485760 := by
+  have more : (a + MAX_PERMITTED_DATA_INCREASE).toNat ≤ a.toNat + 10240 := by
+    rw [UInt64.toNat_add]
+    exact Nat.mod_le _ _
+  have capped : (cpiCappedDataLen a b).toNat ≤ a.toNat + 10240 := by
     unfold cpiCappedDataLen
     split
     · split
-      · omega
-      · rename_i no
-        have := UInt64.not_le.mp no
-        have := UInt64.lt_iff_toNat_lt.mp this
-        omega
+      · rename_i le
+        exact Nat.le_trans (UInt64.le_iff_toNat_le.mp le) more
+      · exact more
     · omega
   unfold cpiWritebackDataLen
   split
@@ -134,18 +143,36 @@ theorem writable_named {m : UInt64 → UInt8} {inv : CpiInvocation} {info : CpiA
     rw [Bool.and_eq_true] at both
     exact ⟨w, mine, both⟩
 
+/-- **The window that the runtime gives a call**, with the account's own places and two bounds on its length that hold for
+    every called program: the length at the call and 10240 bytes more, and 10 MiB. -/
+theorem window_of {m after : UInt64 → UInt8} {inv : CpiInvocation} {info : CpiAccountInfo} {mode : CpiWritebackMode} {w : CpiWriteWindow}
+    (h : cpiWriteWindowOf m after inv info mode = some w) :
+    cpiMetaAllowsWrite m inv info = true ∧
+      (w.lamportsPtr = info.lamportsPtr ∧ w.ownerPtr = info.ownerPtr ∧ w.infoPtr = info.infoPtr ∧ w.dataPtr = info.dataPtr) ∧
+      w.maxLen.toNat ≤ info.dataLen.toNat + 10240 ∧ w.maxLen.toNat ≤ 10485760 := by
+  unfold cpiWriteWindowOf at h
+  split at h
+  · cases h
+  · rename_i may
+    cases h
+    refine ⟨by simpa using may, ⟨rfl, rfl, rfl, rfl⟩, ?_⟩
+    dsimp only
+    split
+    · exact writeback_le _ _
+    · exact ⟨Nat.zero_le _, Nat.zero_le _⟩
+
 /-- **What a successful call leaves as it was, derived from the runtime.** A byte of the accounts changes only between the
-    owner and the end of the data of an account that the call may write. The key of such an account is where the loader
-    puts it, 8 bytes behind its start. -/
+    owner and the end of the room for the data of an account that the call may write, if this one call `Fits`. The key of
+    such an account is where the loader puts it, 8 bytes behind its start. -/
 theorem call_outside {room : UInt64 → Nat} {P : UInt64 → Prop} {ix infos n seeds k rc a : UInt64} {s t : SvmState}
-    (h : sysInvokeSignedC ix infos n seeds k s = .ok rc t) (rule : Within room s) (la : ACC_MEM_LO.toNat ≤ a.toNat)
+    (h : sysInvokeSignedC ix infos n seeds k s = .ok rc t) (fits : Fits room s.mem (callOf s ix infos n seeds k) (s.cpiHandler s.mem (callOf s ix infos n seeds k)).2)
+    (la : ACC_MEM_LO.toNat ≤ a.toNat)
     (l : Listing P (callOf s ix infos n seeds k))
     (out : ∀ y : UInt64, y.toNat < 2 ^ 62 → P y →
       (∃ w ∈ decodeCpiMetas s.mem (callOf s ix infos n seeds k).metasPtr (callOf s ix infos n seeds k).metasLen.toNat,
         w.isWritable = true ∧ memEq32 s.mem (y + 8) w.pubkeyPtr = true) →
       a.toNat < y.toNat + 40 ∨ y.toNat + 88 + room y ≤ a.toNat) : t.mem a = s.mem a := by
   have valid := (call_valid h).2
-  have fits := rule _ _ (call_accepted h)
   apply (sysInvokeSignedC_preserves_non_writable _ _ _ _ _ _ _ _ h).2 a
   show cpiAddrWritable s.mem (s.cpiHandler s.mem (callOf s ix infos n seeds k)).2 (callOf s ix infos n seeds k) a _ = false
   generalize (s.cpiHandler s.mem (callOf s ix infos n seeds k)).2 = after at fits ⊢
@@ -172,31 +199,23 @@ theorem call_outside {room : UInt64 → Nat} {P : UInt64 → Prop} {ix infos n s
       rw [UInt64.toNat_sub] at this
       have := a.toNat_lt; have := q.toNat_lt
       omega
-  unfold cpiAccountWritable cpiWriteWindowOf
+  unfold cpiAccountWritable
   split
   · simp
   · rename_i w hw
-    split at hw
-    · cases hw
-    · rename_i may
-      have may : cpiMetaAllowsWrite s.mem inv info = true := by simpa using may
-      have named := writable_named may
-      rw [e8] at named
-      have outside := out y y2 py named
-      have fit := fits info mine may y place
-      cases hw
-      have n8 : (8 : UInt64).toNat = 8 := rfl
-      have n32 : (32 : UInt64).toNat = 32 := rfl
-      have last {c : Bool} : decide (a - info.dataPtr < if c = true then cpiWritebackDataLen info.dataLen (memReadU64 after (info.infoPtr + 16)) else 0) = false := by
-        have le := writeback_le info.dataLen (memReadU64 after (info.infoPtr + 16))
-        split
-        · exact off (by omega)
-        · exact decide_eq_false fun z => by have := UInt64.lt_iff_toNat_lt.mp z; simp at this
-      have w1 : decide (a - info.lamportsPtr < 8) = false := off (by omega)
-      have w2 : decide (a - info.ownerPtr < 32) = false := off (by omega)
-      have w3 : decide (a - (info.lamportsPtr + 8) < 8) = false := off (by omega)
-      have w4 : decide (a - (info.infoPtr + 16) < 8) = false := off (by omega)
-      simp only [CpiWriteWindow.contains, last, w1, w2, w3, w4, Bool.and_false, Bool.or_false, not_false_eq_true, Bool.false_eq_true]
+    obtain ⟨may, ⟨q1, q2, q3, q4⟩, -, cap⟩ := window_of hw
+    have named := writable_named may
+    rw [e8] at named
+    have outside := out y y2 py named
+    have fit := fits info mine _ w hw y (by rw [q1, place])
+    have n8 : (8 : UInt64).toNat = 8 := rfl
+    have n32 : (32 : UInt64).toNat = 32 := rfl
+    have w0 : decide (a - w.dataPtr < w.maxLen) = false := by rw [q4]; exact off (by omega)
+    have w1 : decide (a - w.lamportsPtr < 8) = false := by rw [q1]; exact off (by omega)
+    have w2 : decide (a - w.ownerPtr < 32) = false := by rw [q2]; exact off (by omega)
+    have w3 : decide (a - (w.lamportsPtr + 8) < 8) = false := by rw [q1]; exact off (by omega)
+    have w4 : decide (a - (w.infoPtr + 16) < 8) = false := by rw [q3]; exact off (by omega)
+    simp only [CpiWriteWindow.contains, w0, w1, w2, w3, w4, Bool.and_false, Bool.or_false, not_false_eq_true, Bool.false_eq_true]
 
 /-! ### A distance alone is not enough -/
 
@@ -234,17 +253,81 @@ theorem distance_is_not_enough :
       exact ⟨t, by rw [e, run.1.1], run.1.2, run.2⟩
     · cases run
   · have mine : (cpiActiveInfos near.mem (callOf near 0x200000100 0x200000400 1 0 0)).any (fun i =>
-        cpiMetaAllowsWrite near.mem (callOf near 0x200000100 0x200000400 1 0 0) i && i.lamportsPtr == 0x400000008 + 72 &&
-          i.dataLen == 10256) = true := by decide +kernel
+        match cpiWriteWindowOf near.mem (near.cpiHandler near.mem (callOf near 0x200000100 0x200000400 1 0 0)).2
+          (callOf near 0x200000100 0x200000400 1 0 0) i .direct with
+        | some w => w.lamportsPtr == 0x400000008 + 72 && w.maxLen == 10256
+        | none => false) = true := by decide +kernel
     obtain ⟨info, member, q⟩ := List.any_eq_true.mp mine
-    simp only [Bool.and_eq_true, beq_iff_eq] at q
-    have long := (fits rfl info member q.1.1 _ q.1.2).1
-    rw [q.2] at long
-    have ends := beside.2 (by decide)
-    have a : (0x400000008 : UInt64).toNat = 0x400000008 := rfl
-    have b : (0x400002860 : UInt64).toNat = 0x400002860 := rfl
-    have c : (10256 : UInt64).toNat = 10256 := rfl
-    omega
+    split at q
+    · rename_i w hw
+      simp only [Bool.and_eq_true, beq_iff_eq] at q
+      have long := fits rfl info member _ w hw _ q.1
+      rw [q.2] at long
+      have ends := beside.2 (by decide)
+      have a : (0x400000008 : UInt64).toNat = 0x400000008 := rfl
+      have b : (0x400002860 : UInt64).toNat = 0x400002860 := rfl
+      have c : (10256 : UInt64).toNat = 10256 := rfl
+      omega
+    · cases q
+
+/-! ### What the premise bounds -/
+
+/-- The memory of `near` with the account owned by another program than the called one, which accepts and hands back the word
+    `v` at `p`. `linked` are the programs that run in the runtime's committed mode. -/
+def foreign (linked : List (List UInt8)) (p v : UInt64) : SvmState where
+  mem := memWriteU64 near.mem 0x400000030 6
+  stackSp := 0x200000000
+  linkedCalleeProgs := linked
+  cpiHandler := fun m _ => (0, memWriteU64 m p v)
+
+/-- For such a program the call fits a room of 20496 bytes, whatever it hands back: the account has 10256 bytes. -/
+theorem foreign_fits (linked : List (List UInt8)) (p v : UInt64) :
+    Fits (fun _ => 20496) (foreign linked p v).mem (callOf (foreign linked p v) 0x200000100 0x200000400 1 0 0)
+      ((foreign linked p v).cpiHandler (foreign linked p v).mem (callOf (foreign linked p v) 0x200000100 0x200000400 1 0 0)).2 := by
+  intro info mine mode w hw y _
+  have all : (decodeCpiInfos (foreign [] 0 0).mem 0x200000400 1).all (fun i => i.dataLen == 10256) = true := by decide +kernel
+  have long := List.all_eq_true.mp all info (cpiActiveInfos_mem mine)
+  have bound := (window_of hw).2.2.1
+  rw [eq_of_beq long] at bound
+  exact bound
+
+/-- **A proposed length is not a committed one.** The called program is not linked and proposes the length 20497 for an
+    account of another owner. The call succeeds and commits neither length. It fits a room of 20496 bytes (`foreign_fits`). -/
+theorem proposed_is_not_committed :
+    ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [] 0x200000410 20497) = .ok 0 t ∧
+      t.readU64 0x200000410 = 10256 ∧ t.readU64 0x400000058 = 10256 := by
+  have run : (match sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [] 0x200000410 20497) with
+      | .ok rc t => rc == 0 && t.readU64 0x200000410 == 10256 && t.readU64 0x400000058 == 10256
+      | .err _ _ => false) = true := by decide +kernel
+  split at run
+  · rename_i rc t e
+    simp only [Bool.and_eq_true, beq_iff_eq] at run
+    exact ⟨t, by rw [e, run.1.1], run.1.2, run.2⟩
+  · cases run
+
+/-- **A window is not a length.** The called program is linked and writes the length 20497 into the header of an account of
+    another owner. The runtime model commits it, although the call fits a room of 20496 bytes (`foreign_fits`): the premise
+    says where a call can write, not how long the account says it is afterwards. -/
+theorem window_is_not_length :
+    ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [5 :: List.replicate 31 0] 0x400000058 20497) = .ok 0 t ∧
+      t.readU64 0x400000058 = 20497 := by
+  have run : (match sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [5 :: List.replicate 31 0] 0x400000058 20497) with
+      | .ok rc t => rc == 0 && t.readU64 0x400000058 == 20497
+      | .err _ _ => false) = true := by decide +kernel
+  split at run
+  · rename_i rc t e
+    simp only [Bool.and_eq_true, beq_iff_eq] at run
+    exact ⟨t, by rw [e, run.1], run.2⟩
+  · cases run
+
+/-- A step that ignores how its call ended meets `RunFits` with any called program: the premise is about the outcome. -/
+theorem run_fits_ignored (room : UInt64 → Nat) (ix infos n seeds k : UInt64) (s : SvmState) :
+    RunFits room (fun x => match sysInvokeSignedC ix infos n seeds k x with
+      | .ok _ _ => .ok () x
+      | .err _ _ => .ok () x) s := by
+  unfold RunFits Only
+  dsimp only
+  split <;> split <;> rfl
 
 /-! ### What a stretch of the program leaves as it was -/
 
@@ -357,7 +440,7 @@ theorem send_frame {K : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds
     omega
   · rw [(call_recorded call (eq_of_beq z)).2]; exact use.low
   · rw [(call_recorded call (eq_of_beq z)).2]; exact use.room
-  · refine (call_outside call (rule.of same) (by have := ax.1; have := ha.1; omega) listing fun y _ m _ => ?_).trans
+  · refine (call_outside call (rule.of same _ _ (call_accepted call)) (by have := ax.1; have := ha.1; omega) listing fun y _ m _ => ?_).trans
       (use.mem a (by have := ax.1; have := ha.1; omega))
     obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
     obtain ⟨ne, aside, ends⟩ := apart _ (high p m1).1
@@ -366,7 +449,7 @@ theorem send_frame {K : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds
     · exact absurd rfl ne
     · exact Or.inr (Nat.le_trans (ends (by omega)) h1)
     · exact Or.inl (by omega)
-  · refine (call_outside call (rule.of same) (by have := ax.1; omega) listing fun y _ m _ => ?_).trans (use.mem a (by have := ax.1; omega))
+  · refine (call_outside call (rule.of same _ _ (call_accepted call)) (by have := ax.1; omega) listing fun y _ m _ => ?_).trans (use.mem a (by have := ax.1; omega))
     obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
     obtain ⟨aside, ends⟩ := beside _ (high p m1).1
     rcases aside with e | c | c
@@ -407,7 +490,7 @@ theorem send_reads {room : UInt64 → Nat} {s s0 s1 u t : SvmState} {b i cnt see
     have e2 : (callOf u b (b + i) cnt seeds q).metasLen = cnt := head.2.2.1
     rw [e1, e2, hn]
     exact rows_metas _ rows
-  refine (call_outside call (rule.of same) (by have := ax.1; have := ha.1; omega) listing fun y _ m named => ?_).trans
+  refine (call_outside call (rule.of same _ _ (call_accepted call)) (by have := ax.1; have := ha.1; omega) listing fun y _ m named => ?_).trans
     (use.mem a (by have := ax.1; have := ha.1; omega))
   obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m
   obtain ⟨⟨aside, ends⟩, -⟩ := high p m1

@@ -7,7 +7,7 @@
   proved, not assumed.
 
   Called programs are not modelled. What their calls leave alone follows from the runtime (`CallFrame.call_outside`), if
-  the accounts lie beside each other (`Spaced`) and the data of the accounts they write stays in its room (`RunFits`).
+  the accounts lie beside each other (`Spaced`) and the runtime's windows for the data they write end in its room (`RunFits`).
 -/
 import PerpUpG0004.GraduationProofs
 import PerpUpG0004.CallFrame
@@ -1064,7 +1064,7 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
 /-- **The money of the market start, from the handover to the end of an accepted `Graduate`.** Let `a` be the state of the real run (`GraduationRun`) that
     the handover leaves, `buffer` the market's buffer and `vault` the balance of Core's vault in it. If the program still
     has on its stack what it wrote there (`Entered`, a premise), the thirty accounts lie beside each other (`Spaced`), the
-    calls from `a` on leave the accounts they write within their room (`RunFits`) and the sums fit in a word, then at the
+    calls from `a` on write data only within the room of its account (`RunFits`) and the sums fit in a word, then at the
     end:
 
     the receivers held exactly the curve's reserve and buffer in `a`; the buffer receiver is empty; Core's vault has
@@ -1109,8 +1109,7 @@ def rows (n : Nat) : List (UInt64 × UInt64) :=
 /-- The lengths of `n` accounts of `rows`: none has data. -/
 def empty (n : Nat) : List (UInt64 × UInt64) := (List.range n).map (fun k => (0x400000000 + 0x10000 * UInt64.ofNat k + 80, 0))
 
-/-- A called program that accepts every call whose writable accounts have at most 10240 bytes of data, and changes
-    nothing. -/
+/-- A called program that accepts every call whose windows for data are at most 10240 bytes long, and changes nothing. -/
 noncomputable def gentle (m : UInt64 → UInt8) (inv : CpiInvocation) : UInt64 × (UInt64 → UInt8) :=
   open Classical in if Fits (fun _ => 10240) m inv m then (0, m) else (1, m)
 
@@ -1138,10 +1137,8 @@ theorem still_within {room : UInt64 → Nat} (base : SvmState) (l : List (UInt64
   split at z
   · rename_i fits
     rw [ite_eq_left fits]
-    intro info mine may y place
-    have q : info.dataLen.toNat ≤ 10240 ∧ (memReadU64 m (info.infoPtr + 16)).toNat ≤ 10240 := fits info mine may y place
-    have := large y
-    exact ⟨by omega, Nat.le_trans q.2 this⟩
+    intro info mine mode w hw y place
+    exact Nat.le_trans (fits info mine mode w hw y place) (large y)
   · exact absurd z (by simp)
 
 theorem row_apart {i j : UInt64} (li : i.toNat < 30) (lj : j.toNat < 30) :

@@ -6,7 +6,7 @@
   `ReservationProofs` ask for in a state inside the run (`Entered`, `Ten`) is derived here from the layout at the entry.
 
   Called programs are not modelled. What their calls leave alone follows from the runtime (`CallFrame.call_outside`), if
-  the data of the accounts they write stays in the room that the loader gave it (`RunFits`, `CallsFit`).
+  the runtime's windows for the data they write end in the room that the loader gave it (`RunFits`, `CallsFit`).
 -/
 import PerpUpG0004.ReservationProofs
 
@@ -1303,8 +1303,8 @@ theorem Start.with {s : SvmState} {arr : UInt64} (e : Start s arr)
   ⟨⟨⟨e.accounts.input.low, e.accounts.input.high, e.accounts.input.acc, e.accounts.input.apart⟩, e.accounts.distinct⟩, e.spaced,
     e.top, e.room⟩
 
-/-- Every accepted call of the run `Fits`: those that `graduate` makes from `s` until the handover returns, and those that it
-    makes from `a` on. Of other calls nothing is assumed. -/
+/-- `RunFits` for both parts of the run: `graduate` from `s` until the handover returns, and from `a` on. Each has the same
+    outcome if the called programs also refuse the calls that do not fit. -/
 structure CallsFit (room : UInt64 → Nat) (arr data program ctx values clock c : UInt64) (s a : SvmState) : Prop where
   before : RunFits room (toHandover arr data program) s
   after : RunFits room (afterHandover arr ctx values clock c) a
@@ -1357,7 +1357,7 @@ theorem graduate_money_within {arr data program ctx values clock c : UInt64} {s 
 
 /-- **The money of the market start, with premises about the entry state and the calls of the run only.** Let `s` be the state in which an accepted
     `graduate` starts and `a` the state of that run that the Curve's `handover` leaves (`GraduationRun`). If the accounts are laid
-    out as `Start` says and the calls of the run leave the accounts they write within the room that the loader gave them
+    out as `Start` says and the calls of the run write data only within the room that the loader gave its account
     (`CallsFit`), then, with every account the one the list named in `s` and sums in 64-bit arithmetic:
 
     the curve record is the data of account 24; both receivers had no data in `s`; in `a` they hold exactly the reserve
@@ -1683,8 +1683,8 @@ theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState}
       top := Nat.lt_of_le_of_lt f.low a.top }
 
 /-- **What a reservation leaves alone, and what its call block says, from the entry state.** It is `reserve_money` for the
-    entry state `s` of an accepted `reserveMarket`, which calls nobody before `m`; the calls from `m` on leave the accounts
-    they write within the room that the loader gave them (`RunFits`). From `s` to the end every account other than the
+    entry state `s` of an accepted `reserveMarket`, which calls nobody before `m`; the calls from `m` on write data
+    only within the room that the loader gave its account (`RunFits`). From `s` to the end every account other than the
     payer, the market, the DEX, the quote mint and the price-key address that lies beside these keeps its header except
     lamports and its first 4,104 data bytes. The accounts named in the block are those the list named in `s`; the payer's
     key is the one read in `n`, after the accounts were created. The list of accounts in the block is not part of this. -/

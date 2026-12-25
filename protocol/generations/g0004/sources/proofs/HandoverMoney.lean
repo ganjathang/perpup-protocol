@@ -4,7 +4,7 @@
 
   What an accepted `Curve.handover` moves, from its entry to its exit: exactly the reserve out of the curve's escrow and
   exactly the buffer out of its fee escrow, each into its receiver, with the share mint's supply as it was, whatever the
-  Token program does with the calls, as long as the accounts it writes stay within their room (`CallFrame.RunFits`).
+  Token program does with the calls, as long as it writes data only within the room of its account (`CallFrame.RunFits`).
 -/
 import PerpUpG0004.CurveHandlers
 import PerpUpG0004.CallFrame
@@ -1232,8 +1232,8 @@ theorem Paying.with {s : SvmState} {arr : UInt64} (p : Paying s arr)
   ⟨⟨p.input.low, p.input.high, p.input.acc, p.input.apart⟩, p.distinct, p.room, p.top⟩
 
 /-- **An accepted `handover` pays out exactly the two amounts, and leaves the share supply as it was.** From the entry state `s`: with the
-    fifteen accounts on the stack, each named once (`Paying`) and beside the others (`Spaced`), if the calls of the run leave
-    the accounts they write within their room (`RunFits`) and the curve's key is none of the keys of the accounts that they
+    fifteen accounts on the stack, each named once (`Paying`) and beside the others (`Spaced`), if the calls of the run write
+    data only within the room of its account (`RunFits`) and the curve's key is none of the keys of the accounts that they
     may write (`written`):
 
     the reserve receiver ends with exactly the curve's reserve and the escrow with that much less; the buffer receiver
