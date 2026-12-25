@@ -220,7 +220,7 @@ run cp "$here/../g0003/sources/feed/PerpUpG0003/Feed/Math.lean" "$programs/PerpU
 run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
   -o "$programs/PerpUpG0003/Feed/Math.olean" "$programs/PerpUpG0003/Feed/Math.lean"
 module_of Wrapper/LpTable
-for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks; do prove "$module"; done
+for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused.

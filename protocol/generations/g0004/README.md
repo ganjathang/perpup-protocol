@@ -219,7 +219,8 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
 
 `LpModel.lean` of `sources/proofs/` restates the released arithmetic and request model for these rules,
 `LpDecision.lean` the decision of an execution, `LpPots.lean` who gets what, and `LpRuns.lean` accepted runs of the
-functions of the program. `LpCollected.lean` is about the collection of a settled lot; `LpEmptied.lean` and
+functions of the program. `LpCollected.lean` is about the collection of a settled lot, `LpFeesSettled.lean` about a whole fee
+settlement, from the single calls in `LpFeeCalls.lean`; `LpEmptied.lean` and
 `MintProofs.lean` are about a pool without a share, below. Each statement holds under its conditions only:
 
 | Statement | About | Conditions |
@@ -239,6 +240,15 @@ functions of the program. `LpCollected.lean` is about the collection of a settle
 | `collect_keeps_covered` | program, `collectLocked` | accepted run under the premises below: the recorded unpaid amount falls by exactly the amount. If the escrow's balance covered it at the entry, the balance falls by the same amount as natural numbers and covers it at the exit |
 | `collect_keeps_other`, `collect_keeps_record` | program, `collectLocked` | accepted run under the premises below: the epoch record, and every other account that is neither pool nor lot, keeps its header except lamports and its first 4,104 data bytes |
 | `collecting_met` | program, `collectLocked` | none: the premises of these statements hold in a concrete state, with a stand-in for the Token program. That the run from it is accepted is evaluated by `#guard`, not proved |
+| `settle_gone` | program, `settleFees` | any run whose market is gone: no call, and an accepted run changes nothing |
+| `settle_orders` | program, `settleFees` | any run whose market is not gone: it orders at most these calls to Core, in this sequence: ClaimReward for the reward that the market records at the entry, DepositCollateral out of the fee escrow for the pool's part of it, computed with the carry recorded at that call, and in a resolved market WithdrawBuffer for the whole buffer recorded at that call and DepositCollateral for the same amount. An amount of zero is no call. Accepted run: the checks listed in `Checked` hold, whatever Core did |
+| `settle_books` | program, `settleFees` | accepted run under the premises below: what the pool holds for the treasury rises by the treasury's part as natural numbers, the lifetime total by the same amount modulo 2^64, the carry is the next one, and every other word in the first 4,104 data bytes of the pool stays |
+| `settle_exact` | program, `settleFees` | the same, and the carry at the entry is below 10,000: the pool's part is four fifths of the reward with the carry, rounded down, the treasury's part is the rest, both as natural numbers, and the new carry is below 10,000 |
+| `settle_money` | program, `settleFees` | accepted run under the premises below, as 64-bit words that wrap: the balance of the fee escrow rises by the treasury's part, the capital in the pool's portfolio by the pool's part and the withdrawn buffer. If the market was resolved, no buffer is left in it |
+| `settle_keeps_other`, `settle_keeps_covered` | program, `settleFees` | accepted run under the premises below: every account that is not the pool and that no order names as writable keeps its header except lamports and its first 4,104 data bytes, so requests, lots and epoch records stay. The release escrow's balance and the recorded unpaid amount stay, so it covers the amount if it did before |
+| `settle_keeps_treasury` | program, `settleFees` | the same, and the fee escrow's balance and the treasury's part have a sum below 2^64, which the program does not check: if the balance covered what the pool holds for the treasury, it does afterwards |
+| `refresh_runs`, `refresh_keeps` | program, `callRefresh` | any run: at most one call, Core's Refresh of portfolio and market. Accepted run under the premises below: every account that the call does not name as writable keeps the same bytes as above, the pool among them |
+| `settling_met` | program, `settleFees` | none: the premises of the statements about `settleFees` hold in a concrete state, with a stand-in for Core. That the run from it is accepted is evaluated by `#guard`, not proved |
 
 The statements about the program hold on any state and whatever a called program does, so they cover exactly what the
 Wrapper checks. An accepted run is a condition where the table says so; `collected_ok` and `deposited_ok` also ask that the
@@ -252,6 +262,14 @@ amount is not zero. Those about `collectLocked` have further premises, about the
   destination's; for `collect_keeps_other` the same of any other account that the transfer names. For the balance of the
   escrow, lot and escrow are two accounts. The function does not check this itself. The dispatch refuses an account that is
   given twice, which these theorems do not connect.
+- For `settleFees` and `callRefresh`: the pool block lies above the stack and below the accounts, the ten accounts of it that
+  they use do not overlap (`Block`), and 3,104 bytes of stack are free, 400 for `callRefresh`. The pool record that
+  `settleFees` is given is the data of the block's pool.
+- For what an accepted settlement books and keeps also (`Accepted`): the accounts lie beside each other and the calls meet
+  `RunFits`, as above. The keys of pool, market and portfolio are none of the keys of market, portfolio, fee escrow and
+  vault, other than their own (`Distinct`). An account that is to stay lies beside those of the block, and if the block names
+  it, its key is none of those four either. `callRefresh` asks the same with portfolio and market only. The
+  functions do not check this themselves.
 - That the balance covers the unpaid amount at the entry is a premise of `collect_keeps_covered`. That every instruction
   keeps it, over a pool's whole history, is not proved for the program; `escrows_cover` states it of the model.
 
@@ -264,8 +282,11 @@ They leave open:
   from the Wrapper leaves the accounts as that handler does is not connected.
 - the accounts between the start of the instruction and the pricing. `executeLpRequest_current` speaks about them as
   they stand when `executePriced` starts, which `executed_or_returned` does not tie to the start of the instruction.
-- the balances after a whole fee settlement: what each call is checked for is proved, that a later call leaves the
-  earlier balances alone is not.
+- where the money of a fee settlement comes from. The Wrapper compares the balance of the fee escrow, the capital and the
+  two pots; that Core takes the amounts from the vault, and moves them at all, rests on Core and the Token program.
+- the buffer that a settlement withdraws after a claimed reward. It is what the market records after that claim; that
+  the claim leaves the buffer alone is Core's part. Without a reward it is the buffer at the entry.
+- that the instructions which settle fees on their way meet the premises above when they call `settleFees`.
 - that Core accepts every payment the pool offers it, and the settlement of locked shares and the redemption after
   the resolution. These are covered by the harness runs and the comparison of the client with the program.
 
