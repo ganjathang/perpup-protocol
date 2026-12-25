@@ -197,7 +197,9 @@ record orders. Accounts that the runtime itself lays out meet this. The programs
 unchanged.
 
 That default handler does not run Core: it refuses a Core order, so no run that gives one succeeds under it. The proofs
-above show that the rules can be met and that the System and Token programs meet them. For Core they stay assumptions.
+above show that the rules can be met and that the System and Token programs meet them. For Core they stay assumptions, and stronger ones than the runtime
+guarantees: they also restrict what a refused call proposes, and an account with more than 10,240 bytes of data reaches further than
+the distance they use ([#27](https://github.com/ganjathang/perpup-protocol/issues/27)).
 
 No rule covers lamports except `LeftAlone`, and `AddressesKept` says nothing about the owner or data of an account. The same
 theorems take Core to be a program other than this one, and Core's account to be the pool account or one that does not overlap

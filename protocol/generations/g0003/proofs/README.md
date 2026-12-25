@@ -2,7 +2,7 @@
 <!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # Generation 3 proofs: what a user can ask
 
-To check these proofs in your browser, open [ProofTab](https://prooftab.perpup.fun/).
+[ProofTab](https://prooftab.perpup.fun/) checks ten questions in your browser, from an earlier version of these proofs.
 
 Each answer starts in plain words; the exact statement and its limits follow. Each answer is taken from the README of the program it is about; that README has the full statement, its assumptions and what
 is not proved. Everywhere: the theorems are about the Lean functions of the programs (or, where said, a model), not the compiled
@@ -12,7 +12,7 @@ nothing. Paths are relative to `../sources/`.
 Theorems of the pool program (wrapper) and the curve also assume rules about the programs they call, for example that a
 called program does not change the records of the calling program. These rules are proved for the System and classic Token programs built into the
 default handler of lean-svm. That handler rejects Core calls, so no run that needs Core succeeds under it. Results about such
-runs assume a handler that follows the rules. Which calls the rules cover, and the premises they add:
+runs assume a handler that follows the rules; that a working connection to Core does is not shown ([#27](https://github.com/ganjathang/perpup-protocol/issues/27)). Which calls the rules cover, and the premises they add:
 [wrapper/README.md](../sources/wrapper/README.md#the-runtime-rules-and-the-default-handler).
 
 ## 1. Can someone take my money?
@@ -77,7 +77,7 @@ observations with different signer bits, whose signing times may differ.
 ## 5. If I cancel, do I get everything back?
 
 A successful cancellation returns your full deposit or all your withdrawal shares, at once or as a claim. A successful collection
-pays that claim in full. That a collection always goes through is not proved.
+orders payment of that claim in full. That a collection always goes through is not proved.
 
 You cannot always cancel: while the market is active and a price qualifies, only you can cancel, after 3,429 slots without an
 accepted, adopted or candidate round or from request age 411,429 slots (about 24.8 hours on Mainnet, 27.3 on Devnet).
@@ -130,7 +130,7 @@ the remainder. This assumes the payout percentage set at closure stays unchanged
 A healthy sole active position resists liquidation, but wind-down or deleveraging can still affect it, and a healthy portfolio
 can contain a liquidatable position.
 
-- Limits: with several positions, one that is backed by less than half, rounded down, of its own margin can be taken over although the
+- Limits: the market needs a minimum margin above zero; with several positions, one that is backed by less than half, rounded down, of its own margin can be taken over although the
   portfolio as a whole is healthy.
 - Theorems: `healthy_single_position_is_refused`, `maintenance_margin_R1`, `stale_price_is_refused`
   (`policy/proofs/trader/README.md`).
