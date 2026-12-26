@@ -82,7 +82,9 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/g0004/percolator-lean
-          key: g0004-deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('protocol/upstream-pins.json', 'protocol/generations/g0004/build.sh') }}
+          key: g0004-deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('protocol/upstream-pins.json') }}-${{ hashFiles('protocol/generations/g0004/build.sh') }}
+          # A changed build.sh with the same pins starts from the last build of upstream; Lake builds what is missing.
+          restore-keys: g0004-deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('protocol/upstream-pins.json') }}-
       # Fetches and verifies the `next` pins of upstream-pins.json, certifies every program, checks all proofs and the
       # client's Lean fixtures, compares Core and OracleAdapter with harness/pinned.json and builds the faulty Wrappers.
       - run: protocol/generations/g0004/build.sh "$RUNNER_TEMP/g0004"
