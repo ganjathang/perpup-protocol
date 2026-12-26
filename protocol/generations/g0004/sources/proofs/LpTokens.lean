@@ -5,8 +5,9 @@
   What an accepted transfer or mint moves. The Wrapper orders both from the Token program, whose part no theorem about the Wrapper
   can prove, because the statements hold for every behaviour of the called programs. `Exact` is that part, as a premise: an accepted
   transfer lowers the balance of its source and raises that of its destination by the ordered amount, and an accepted mint raises
-  the supply and the balance of its destination by it. It speaks about nothing else: not about refused calls, not about other
-  orders or programs, and not about an order whose accounts share a key.
+  the supply and the balance of its destination by it. It covers every accepted call of this form that `answers` handles, whoever
+  makes it, not only those of the Wrapper. It speaks about nothing else: not about refused calls, not about other orders or
+  programs, and not about an order whose accounts share a key.
 
   The premise asks no more than the runtime's own model of the Token program gives: `exact_model` derives it for every runtime that
   answers the calls to the Token program as this model does, whatever its other programs do.

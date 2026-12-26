@@ -231,7 +231,8 @@ end
 
 /-! ### CancelLpRequest -/
 
-/-- The request at `x` is a receipt for `quote` and `shares`, which `person` can collect. -/
+/-- The request at `x` is a receipt that is marked collectible, for `quote` and `shares`, with `person` as its user. That a
+    collection is accepted, or that the escrows cover it, is not said. -/
 structure Owes (t : SvmState) (x : UInt64) (person : Pubkey) (quote shares : UInt64) : Prop where
   collectible : t.readU8 (x + 88 + Req.state) = 3
   user : readPubkey t (x + 88 + Req.user) = person

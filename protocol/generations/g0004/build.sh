@@ -166,7 +166,7 @@ measured() {
     LpAskedChecks) echo '2100 40' ;;
     LpFoundedChecks) echo '2100 120' ;;
     LpPayeesChecks) echo '2100 45' ;;
-    LpDepositChecks) echo '2100 260' ;;
+    LpDepositChecks) echo '2100 330' ;;
     CurveChecks) echo '1600 55' ;;
     *.so) echo '3000 30' ;; # the other certifications and the faulty Wrappers
     *) echo '1600 5' ;;
@@ -270,7 +270,7 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns \
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
   LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited \
-  LpTokens LpDepositSteps LpDepositValue LpAsked LpKeys LpLeaving LpFounded \
+  LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpKeys LpLeaving LpFounded \
   LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory \
   LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks; do prove "$module"; done
 prove MintProofs

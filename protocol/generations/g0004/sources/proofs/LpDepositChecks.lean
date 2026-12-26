@@ -21,6 +21,7 @@ open PerpUpG0004.LpSteps (Usable tokenProgram)
 open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.LpCollected (role held)
 open PerpUpG0004.LpCohortSettled (supplyOf)
+open PerpUpG0004.LpRedeemSteps (ClosedRequest)
 open PerpUpG0004.LpFeesSettled (capitalOf)
 open PerpUpG0004.LpDepositValue (amountOf userOf Entry)
 open PerpUpG0004.LpTokens (Exact exact_model)
@@ -69,13 +70,30 @@ def entry : SvmState := { LpLeavingChecks.list depositing ((List.range 20).map U
 def first : SvmState := entry.writeU64 (arr + 8 * 20) (base 14)
 def run (s : SvmState) : SvmStep Unit := executeLpRequest arr prog 20 s
 
+/-- The request is closed, byte by byte. -/
+def gone (t : SvmState) : Bool := (List.range 32).all (fun k => t.mem (base 14 + 40 + UInt64.ofNat k) == 0) &&
+  (List.range 216).all fun k => t.mem (base 14 + 80 + UInt64.ofNat k) == 0
+
+/-- That is `ClosedRequest`. -/
+theorem gone_closed {t : SvmState} (h : gone t = true) : ClosedRequest t (base 14) := by
+  simp only [gone, Bool.and_eq_true, List.all_eq_true, List.mem_range, beq_iff_eq] at h
+  have e1 : (base 14 + 40).toNat = (base 14).toNat + 40 := by decide
+  have e2 : (base 14 + 80).toNat = (base 14).toNat + 80 := by decide
+  have at' {x y : UInt64} {n : Nat} (l : x.toNat ≤ y.toNat) (u : y.toNat < x.toNat + n)
+      (z : ∀ k < n, t.mem (x + UInt64.ofNat k) = 0) : t.mem y = 0 := by
+    have k := z (y.toNat - x.toNat) (by omega)
+    rwa [← UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr l), UInt64.ofNat_toNat, UInt64.add_comm, UInt64.sub_add_cancel]
+      at k
+  rintro y (⟨l, u⟩ | ⟨l, u⟩)
+  · exact at' (by omega) (by omega) h.1
+  · exact at' (by omega) (by omega) h.2
+
 /-- What a deposit that ends with these numbers leaves; `capital` is the pool's capital before the cost is added. -/
 def leaves (s : SvmState) (capital minted cost owedQuote owedShares : UInt64) : Bool :=
   let r := run s
   let t := exit r s
   let more (f : SvmState → UInt64) (x : UInt64) : Bool := (f t).toNat == (f s).toNat + x.toNat
   let back := amountOf s arr - cost - owedQuote
-  let closed := t.readU64 (base 14 + 80) == 0
   accepted r && more (supplyOf · (role s arr)) minted && capitalOf t (base 4) == capital + cost &&
     more (held · (base 16)) back && more (held · (base 17)) (minted - owedShares) && more (held · (base 19)) owedShares &&
     held t (base 18) == held s (base 18) - (amountOf s arr - owedQuote) &&
@@ -85,16 +103,16 @@ def leaves (s : SvmState) (capital minted cost owedQuote owedShares : UInt64) : 
     decide (nameOf s arr 15 = userOf s arr) &&
     (back == 0 || decide (Usable s (base 16) (nameOf s arr 10) (userOf s arr))) &&
     (minted == 0 || owedShares != 0 || decide (Usable s (base 17) (nameOf s arr 2) (userOf s arr))) &&
-    if owedQuote == 0 && owedShares == 0 then closed
-    else !closed && t.readU8 (base 14 + 88 + Req.state) == 3 && decide (userOf t arr = userOf s arr) &&
+    if owedQuote == 0 && owedShares == 0 then gone t
+    else t.readU64 (base 14 + 80) != 0 && t.readU8 (base 14 + 88 + Req.state) == 3 && decide (userOf t arr = userOf s arr) &&
       t.readU64 (base 14 + 88 + Req.owedQuote) == owedQuote && t.readU64 (base 14 + 88 + Req.owedShares) == owedShares
 
 /-- The user's quote account, or the user's share account, is frozen. -/
 def frozen (s : SvmState) (x : UInt64) : SvmState := s.writeU8 (base x + 88 + Tok.state) 2
 
 /- The pool is worth 5,880 for 1,000 shares behind the fee settlement: 91 shares cost 536. They go to the user, and so does the
-   rest of 4. -/
-#guard leaves first 5803 91 536 0 0
+   rest of 4. This is the state of which `deposit_met` proves the premises; the runs below start from its faster layout. -/
+#guard leaves depositing 5803 91 536 0 0
 
 /- The user's share account cannot take them: they go into the share escrow and are owed. -/
 #guard leaves (frozen first 17) 5803 91 536 0 91
