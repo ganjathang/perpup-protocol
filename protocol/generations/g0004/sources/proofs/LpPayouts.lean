@@ -99,11 +99,17 @@ def Paying.Premises : Paying → Prop
   | .collectLocked => Input s arr 8 ∧ Near s program ∧ 2048 ≤ s.stackSp.toNat
   | .collectRequest => Input s arr 10 ∧ Near s program ∧ 4096 ≤ s.stackSp.toNat
   | .cancelRequest => Input s arr 12 ∧ Near s program ∧ 4096 ≤ s.stackSp.toNat
-  | .executeRedemption => LpRequested.Entry room s arr program count ∧ LpRequested.Payees s arr
+  | .executeRedemption => LpRequested.Entry room s arr program count
   | .executeDeposit => LpDepositValue.Entry room s arr program count
   | .redeemResolved => Input s arr 16 ∧ 8192 ≤ s.stackSp.toNat ∧ Spaced room s arr 16 ∧ Lengths room s arr 16 ∧
       KeyApart s arr 1 [3, 4, 7, 9] ∧ KeyApart s arr 3 [4, 7, 9] ∧ KeyApart s arr 4 [3, 7, 9] ∧
       Account data ∧ ∀ j : UInt64, j.toNat < 16 → CallFrame.Beside room (role s arr j) data ∧ data ≠ role s arr j
+
+/-- What `Settled` needs beyond the premises: for a redemption the keys of the owner's two token accounts and of the deposit
+    escrow differ from those that `Payees` lists. The other instructions need nothing. -/
+def Paying.Distinct : Paying → Prop
+  | .executeRedemption => LpRequested.Payees s arr
+  | _ => True
 
 /-- Who is entitled, read at the entry: the holder that the lot records, the user that the request records, or account 0, which
     the burn in a resolved market names as signer. -/
@@ -295,11 +301,13 @@ theorem redemption_settled {w : LpRequested.Ending} (h : LpRequested.Entry room 
 /-- **Who receives a payout.** For each instruction that pays a holder or a user, under the premises of its single result: every
     run, also one that fails, makes at most the orders of `Paying.payments`, in this sequence. Each payout goes to one account,
     which is the entitled person's at the point that `Seen` names. An accepted run is what the single result says for the same
-    plan, and what it leaves owed is on a receipt for the same person. Nothing is assumed about the called programs, and nothing
-    is said about balances here. -/
+    plan (`Done`), and under `Distinct`, a condition for redemptions only, it is `Settled`: what only accepted runs say of the
+    paid account holds, and what is left owed is on a receipt for the same person. Nothing is assumed about the called programs.
+    The common form adds no guarantee about balances; those of the single results stay in `Done`, with their conditions. -/
 theorem paid_or_owed (p : Paying) (h : p.Premises room s arr data program count) : ∃ g : p.Plan s arr,
     Runs ((p.payments s arr data g).calls s (p.person s arr))
-      (fun t => p.Done room s t arr data program count g ∧ Settled s t (p.person s arr) (p.payments s arr data g))
+      (fun t => p.Done room s t arr data program count g ∧
+        (p.Distinct s arr → Settled s t (p.person s arr) (p.payments s arr data g)))
       (p.run arr data program count) s := by
   cases p with
   | collectLocked =>
@@ -317,14 +325,14 @@ theorem paid_or_owed (p : Paying) (h : p.Premises room s arr data program count)
           ⟨fun q => ⟨q.1.1, q.2, q.1.2⟩, fun q => ⟨⟨q.1, q.2.2⟩, q.2.1⟩⟩)
     rw [e]
     exact LpFeesSettled.Runs.imp k fun t d =>
-      ⟨d, { paid := fun x m z => by obtain rfl := List.mem_singleton.mp m; cases z
-            owed := fun n => absurd ⟨rfl, rfl⟩ n }⟩
+      ⟨d, fun _ => { paid := fun x m z => by obtain rfl := List.mem_singleton.mp m; cases z
+                     owed := fun n => absurd ⟨rfl, rfl⟩ n }⟩
   | collectRequest =>
     obtain ⟨i, own, stack⟩ := h
     refine ⟨(), ?_⟩
     have k := LpPayees.receipt_orders i own stack
     refine LpFeesSettled.Runs.imp (P := fun t => LpPayees.RequestCollected s t (role s arr) program) ?_ fun t d =>
-      ⟨d, fun x m z => ?_, fun n => absurd ⟨rfl, rfl⟩ n⟩
+      ⟨d, fun _ => ⟨fun x m z => ?_, fun n => absurd ⟨rfl, rfl⟩ n⟩⟩
     · simp only [Paying.payments, Payments.calls, Payout.calls, List.flatMap_cons, List.flatMap_nil, List.append_nil,
         List.nil_append]
       exact k
@@ -334,30 +342,30 @@ theorem paid_or_owed (p : Paying) (h : p.Premises room s arr data program count)
     obtain ⟨i, own, stack⟩ := h
     obtain ⟨owed, whole, k⟩ := LpPayees.cancel_orders (count := count) i own stack
     refine ⟨⟨owed, whole⟩, LpFeesSettled.Runs.imp (P := fun t => LpPayees.RequestCancelled s t arr program owed) ?_ fun t d =>
-      ⟨d, fun x m z => ?_, fun n => d.receipt fun e => n ?_⟩⟩
+      ⟨d, fun _ => ⟨fun x m z => ?_, fun n => d.receipt fun e => n ?_⟩⟩⟩
     · simp only [Paying.payments, Payments.calls, Payout.calls, List.flatMap_cons, List.flatMap_nil, List.append_nil,
         List.nil_append]
       exact k
     · obtain rfl := List.mem_singleton.mp m; cases z
     · simp [Paying.payments, e]
   | executeRedemption =>
-    obtain ⟨w, k⟩ := LpRequested.request_orders h.1
+    obtain ⟨w, k⟩ := LpRequested.request_orders h
     refine ⟨w, ?_⟩
     rw [redemption_calls]
-    exact LpFeesSettled.Runs.imp k fun t d => ⟨d, redemption_settled h.1 h.2 d⟩
+    exact LpFeesSettled.Runs.imp k fun t d => ⟨d, fun k => redemption_settled h k d⟩
   | executeDeposit =>
     obtain ⟨g, k⟩ := LpDepositValue.deposit_orders h
     refine ⟨g, ?_⟩
     change Runs ((Paying.payments s arr data .executeDeposit g).calls s (userOf s arr)) _ _ _
     rw [deposit_calls]
-    refine LpFeesSettled.Runs.imp k fun t d => ⟨d, fun x m z => ?_, d.delivered.receipt⟩
+    refine LpFeesSettled.Runs.imp k fun t d => ⟨d, fun _ => ⟨fun x m z => ?_, d.delivered.receipt⟩⟩
     simp only [Paying.payments, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl <;> cases z
   | redeemResolved =>
     obtain ⟨i, stack, spaced, lens, kp, km, kf, apart⟩ := h
     obtain ⟨g, k⟩ := LpPayees.resolved_orders i stack spaced lens kp km kf apart
     refine ⟨g, LpFeesSettled.Runs.imp (P := fun _ => LpPayees.Redeemed s arr data program g) ?_ fun t d =>
-      ⟨d, fun x m z => ?_, fun n => absurd ⟨rfl, rfl⟩ n⟩⟩
+      ⟨d, fun _ => ⟨fun x m z => ?_, fun n => absurd ⟨rfl, rfl⟩ n⟩⟩⟩
     · simp only [Paying.payments, Payments.calls, Payout.calls, List.flatMap_cons, List.flatMap_nil, List.append_nil,
         List.append_assoc]
       exact k
