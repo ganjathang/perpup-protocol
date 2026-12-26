@@ -26,7 +26,7 @@ open PerpUpG0004.CallFrame (Housed Lengths housed_slots Same Spaced)
 /-- What the orders of one run are made of: the `status` and the `place` that choose the first order, which no statement below ties to
     the accounts, the status and the amounts of the fee settlement, the lamports of the record's address and the ones it shall have, the cohort's
     payment, whether the pool holds a position, and the program id. `values` is the state whose values the payment is
-    computed from; `Cohort` and `Settled` say what ties it to the entry and the exit. -/
+    computed from; `Traced`, `Cohort` and `Settled` say what ties it to the entry and the exit. -/
 structure Plan where
   status : UInt64
   place : UInt64
@@ -62,6 +62,62 @@ def epochOf (m : SvmState) (a : UInt64 → UInt64) : UInt64 := m.readU64 (a 1 + 
 def Pending (s m : SvmState) (block profit : UInt64) : Prop :=
   ∃ r, (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → r.mem x = m.mem x) ∧ (∀ i : UInt64, i.toNat < 13 → acct r block i = acct s block i) ∧
     pendingProfit block r = .ok profit r
+
+/-- `Wrapper.settleLocked` up to the reading of the values: the checks, the claim or the refresh, and the fee settlement. It
+    returns the place of the pool's data and the bump of the record's address. -/
+def started (arr program : UInt64) : SolanaM (UInt64 × UInt8) := do
+  let p ← checkSettleAccounts arr program
+  let bump ← checkEpochEnd arr p program
+  SolanaM.require ((← loadU64 p Pool.lockedShares) != 0) errNothingLocked
+  prepareSettlement (arr + 8) p
+  return (p, bump)
+
+/-- The reading of the values, which returns their place. -/
+def valuing (block : UInt64) : SolanaM UInt64 := do
+  let v ← stackAlloc PoolVal.block
+  readValues block v
+  return v
+
+/-- What follows the two in the program. -/
+theorem settle_split (arr data program : UInt64) : settleLocked arr data program = (do
+    let x ← started arr program
+    let v ← valuing (arr + 8)
+    let pay ← cohortPayment v
+    raise (x.1 + Pool.settledUnpaid) pay
+    let epoch ← loadU64 x.1 Pool.lockEpoch
+    SolanaM.require (epoch != 0xffffffffffffffff) errOverflow
+    let fund ← loadU64 data 1
+    requireFunded (← acc arr 15) fund
+    writeEpochEnd arr program x.2 fund pay
+    withdraw (arr + 8) v (← acc arr 14) pay
+    storeU64 x.1 Pool.lockedShares 0
+    storeU64 x.1 Pool.lockEpoch (epoch + 1)) := by
+  unfold settleLocked started valuing
+  simp only [bind_assoc, pure_bind]
+
+/-- The run from `s` and the plan `g` belong together: the successful steps up to the reading of the values lead from `s` to
+    `g.values`, the values are read there and lie at `v` in `z`, and the payment is what `cohortPayment` returns for them. -/
+structure Traced (s : SvmState) (arr program : UInt64) (g : Plan) (v : UInt64) (z : SvmState) : Prop where
+  reached : ∃ x, started arr program s = .ok x g.values
+  read : valuing (arr + 8) g.values = .ok v z
+  pending : Pending s g.values (arr + 8) (z.readU64 (v + PoolVal.profit))
+  pay : ∃ u, cohortPayment v z = .ok g.pay u
+  /-- The locked shares' part of the pending profit rounds to zero. -/
+  rounds : shareOf (lockedOf g.values (role s arr)) (z.readU64 (v + PoolVal.profit)) (supplyOf g.values (role s arr) + lockedOf g.values (role s arr)) = 0
+
+/-- The entry fixes the state that the values are read in, the values and the payment. -/
+theorem Traced.unique {s z z' : SvmState} {arr program v v' : UInt64} {g g' : Plan} (a : Traced s arr program g v z)
+    (b : Traced s arr program g' v' z') : g.values = g'.values ∧ v = v' ∧ z = z' ∧ g.pay = g'.pay := by
+  obtain ⟨x, e⟩ := a.reached; obtain ⟨x', e'⟩ := b.reached
+  rw [e] at e'
+  have m : g.values = g'.values := by injection e'
+  have q := a.read
+  rw [m, b.read] at q
+  simp only [SvmStep.ok.injEq] at q
+  obtain ⟨rfl, rfl⟩ := q
+  obtain ⟨u, p⟩ := a.pay; obtain ⟨u', p'⟩ := b.pay
+  rw [p] at p'
+  exact ⟨m, rfl, rfl, by injection p'⟩
 
 /-- What an accepted run has checked, whatever the called programs did. -/
 structure Cohort (s : SvmState) (arr program : UInt64) (g : Plan) : Prop where
@@ -461,9 +517,9 @@ theorem recorded_same {a b : UInt64 → UInt64} {program pay : UInt64} {owner : 
   rw [e15, e1] at h7
   exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
 
-/-- What a run establishes: the checks, and the stages from which `settled_of` concludes. -/
+/-- What a run establishes: the checks, the values that it read, and the stages from which `settled_of` concludes. -/
 def Ended (s : SvmState) (arr data program : UInt64) (g : Plan) (t : SvmState) : Prop :=
-  Cohort s arr program g ∧ ∃ p z u c w x, Passed s t arr data program g p z u c w x
+  Cohort s arr program g ∧ (∃ v z, Traced s arr program g v z) ∧ ∃ p z u c w x, Passed s t arr data program g p z u c w x
 
 theorem cohort_runs {arr data program : UInt64} {s : SvmState} (i : Input s arr 17) (room : 8192 ≤ s.stackSp.toNat) (own : Near s program) :
     ∃ g, Runs (cohort (acct s (arr + 8)) (role s arr) g) (Ended s arr data program g) (settleLocked arr data program) s := by
@@ -514,6 +570,8 @@ theorem cohort_runs {arr data program : UInt64} {s : SvmState} (i : Input s arr 
   haveI : Nonempty (UInt64 × UInt64 × UInt64 × UInt64 × Pubkey × SvmState) := ⟨0, 0, 0, 0, ⟨0, 0, 0, 0⟩, s⟩
   refine Runs.pick h.1 fun _ m em => ?_
   have prep := h.2 _ _ em
+  have reach : started arr program s = .ok (role s arr 1 + 88, bump) m :=
+    bind_ok.mpr ⟨_, _, c1, bind_ok.mpr ⟨_, _, c2, bind_ok.mpr ⟨_, _, l1, bind_ok.mpr ⟨_, _, some', bind_ok.mpr ⟨_, _, em, rfl⟩⟩⟩⟩⟩
   have rm := us.ran.trans prep.ran
   have qm := rm.room; have lm := rm.low
   refine Runs.pass fun v v1 al => Runs.pass fun _ z rv => Runs.pass fun pay _ cp => Runs.pass fun _ z2 rs => Runs.pass fun _ _ l1 => Runs.pass fun _ _ r1 => Runs.pass fun _ _ l2 =>
@@ -591,7 +649,10 @@ theorem cohort_runs {arr data program : UInt64} {s : SvmState} (i : Input s arr 
   rw [← List.append_nil (if pay = 0 then _ else _)]
   refine .part hd.1 fun _ x ex => .done fun _ t et => ?_
   steps [raise] at et
-  refine ⟨⟨settler, ?_, ⟨empty, free⟩, by simpa [lockedOf] using locked, fe, ft, ep, ⟨_, ⟨r, fun y l => (rm' y (.inr (by omega))).trans (by rw [mem2]), slotr, rp⟩, zero⟩, least, ?_, ?_⟩, s2, z, u, c, w, x, ⟨us, hs⟩, prep, ⟨uz, hz⟩, rec', rfl, hd.2 _ _ ex, et⟩
+  have pend : Pending s m (arr + 8) (z.readU64 (v + PoolVal.profit)) :=
+    ⟨r, fun y l => (rm' y (.inr (by omega))).trans (by rw [mem2]), slotr, rp⟩
+  refine ⟨⟨settler, ?_, ⟨empty, free⟩, by simpa [lockedOf] using locked, fe, ft, ep, ⟨_, pend, zero⟩, least, ?_, ?_⟩,
+    ⟨v, z, ⟨_, reach⟩, bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, rv, rfl⟩⟩, pend, ⟨_, cp⟩, zero⟩, s2, z, u, c, w, x, ⟨us, hs⟩, prep, ⟨uz, hz⟩, rec', rfl, hd.2 _ _ ex, et⟩
   · obtain ⟨_, r', -, -, -, f⟩ := prep
     rcases f with ⟨gone, -⟩ | ⟨-, e, -, c, -⟩
     · exact .inl gone
@@ -606,16 +667,16 @@ theorem cohort_runs {arr data program : UInt64} {s : SvmState} (i : Input s arr 
 
 /-- **The settlement of an epoch's locked shares.** Whether it fails or not, it makes the orders of `cohort` in this sequence and
     no other; a run that fails may stop early. An accepted run has checked what `Cohort` says, whatever the called programs
-    did. If the state also records the lengths of the accounts at the entry (`Lengths`) and they have the `Layout`, `Settled`
+    did, and is `Traced`. If the state also records the lengths of the accounts at the entry (`Lengths`) and they have the `Layout`, `Settled`
     holds too. That the orders move money is Core's part: the Wrapper compares balances. -/
 theorem settle_cohort_orders {arr data program : UInt64} {s : SvmState} (room : UInt64 → Nat) (i : Input s arr 17) (stack : 8192 ≤ s.stackSp.toNat) (own : Near s program) :
-    ∃ g, Runs (cohort (acct s (arr + 8)) (role s arr) g) (fun t => Cohort s arr program g ∧
+    ∃ g, Runs (cohort (acct s (arr + 8)) (role s arr) g) (fun t => Cohort s arr program g ∧ (∃ v z, Traced s arr program g v z) ∧
       (Lengths room s arr 17 → Layout room s arr data program → Settled room s t arr data program g))
           (settleLocked arr data program) s := by
   obtain ⟨g, h⟩ := cohort_runs (data := data) (program := program) i stack own
   refine ⟨g, h.1, fun u t run => ?_⟩
-  obtain ⟨c, _, _, _, _, _, _, k⟩ := h.2 u t run
-  exact ⟨c, settled_of i k⟩
+  obtain ⟨c, tr, _, _, _, _, _, _, k⟩ := h.2 u t run
+  exact ⟨c, tr, settled_of i k⟩
 
 /-! ### What follows for an accepted settlement -/
 
@@ -635,11 +696,12 @@ def setAside (t : SvmState) (a : UInt64 → UInt64) : UInt64 := t.readU64 (a 15 
 section
 variable {room : UInt64 → Nat} {s t : SvmState} {arr data program : UInt64}
 
-theorem Accepted.outcome (h : Accepted room s t arr data program) : ∃ g, g.pay = setAside t (role s arr) ∧ Cohort s arr program g ∧ Settled room s t arr data program g := by
+theorem Accepted.outcome (h : Accepted room s t arr data program) : ∃ g, g.pay = setAside t (role s arr) ∧ Cohort s arr program g ∧ (∃ v z, Traced s arr program g v z) ∧
+    Settled room s t arr data program g := by
   obtain ⟨g, -, after⟩ := settle_cohort_orders room h.input h.stack h.own
-  obtain ⟨c, k⟩ := after () t h.run
+  obtain ⟨c, tr, k⟩ := after () t h.run
   have k := k h.lens h.layout
-  exact ⟨g, k.record.payment_.symm, c, k⟩
+  exact ⟨g, k.record.payment_.symm, c, tr, k⟩
 
 /-- **The record and the pool's words.** The record holds the epoch and the locked shares of the entry and the payment. In the
     pool, no shares are locked, the epoch is the next one and the unpaid amount is higher by exactly the payment, both as
@@ -648,7 +710,7 @@ theorem settling_books (h : Accepted room s t arr data program) : let a := role 
     EndWritten t (a 15) (epochOf s a) (lockedOf s a) (setAside t a) ∧ lockedOf t a = 0 ∧ (epochOf t a).toNat = (epochOf s a).toNat + 1 ∧
       (unpaid t (a 1)).toNat = (unpaid s (a 1)).toNat + (setAside t a).toNat ∧
       ∀ q : UInt64, Calm q → (q.toNat + 8 ≤ 504 ∨ 520 ≤ q.toNat) → (q.toNat + 8 ≤ 608 ∨ 616 ≤ q.toNat) → t.readU64 (a 1 + 88 + q) = s.readU64 (a 1 + 88 + q) := by
-  obtain ⟨g, e, c, k⟩ := h.outcome
+  obtain ⟨g, e, c, -, k⟩ := h.outcome
   have p1 := h.input.acc 1 (by decide)
   have pool := k.spares _ p1 (fun j l => h.layout.spaced j 1 l (by decide)) fun _ => h.layout.pool
   have word {q : UInt64} (l : q.toNat ≤ 4096) := pool.word p1 (o := q) l
@@ -690,7 +752,7 @@ theorem settling_keeps_covered (h : Accepted room s t arr data program) (sum : (
     (covered : Covered s (role s arr 1) (role s arr 14)) :
     (held t (role s arr 14)).toNat = (held s (role s arr 14)).toNat + (setAside t (role s arr)).toNat ∧ Covered t (role s arr 1) (role s arr 14) := by
   have b := (settling_books h).2.2.2.1
-  obtain ⟨g, e, -, k⟩ := h.outcome
+  obtain ⟨g, e, -, -, k⟩ := h.outcome
   have z : (held t (role s arr 14)).toNat = (held s (role s arr 14)).toNat + (setAside t (role s arr)).toNat := by
     rw [k.gain, e, UInt64.toNat_add]
     exact Nat.mod_eq_of_lt sum
@@ -703,7 +765,7 @@ theorem settling_keeps_covered (h : Accepted room s t arr data program) (sum : (
 theorem settling_keeps_other (h : Accepted room s t arr data program) {x : UInt64} (ax : Account x) (beside : ∀ i : UInt64, i.toNat < 17 → Beside room (role s arr i) x)
     (other : x ≠ role s arr 1)
     (keys : (∃ i : UInt64, i.toNat < 17 ∧ x = role s arr i) → ∀ j ∈ [0, 3, 4, 7, 9, 14, 15], readPubkey s (x + 8) ≠ readPubkey s (role s arr j + 8)) : Same x s t := by
-  obtain ⟨g, -, -, k⟩ := h.outcome
+  obtain ⟨g, -, -, -, k⟩ := h.outcome
   have p1 := h.input.acc 1 (by decide)
   refine Same.trans (fun y m => ?_) (k.spares x ax beside keys)
   have far := inside_far (beside 1 (by decide)).1 other m
@@ -722,19 +784,19 @@ structure Figures (x : LpModel.State) (m : SvmState) (a : UInt64 → UInt64) (pr
   unpaid_ : x.unpaid = (unpaid m (a 1)).toNat
   epoch : x.epoch = (epochOf m a).toNat
 
-/-- **The payment is the model's.** There exist `m` and `profit` satisfying `Pending` and the four entry equalities such that
-    every model state matching their `Figures` settles for the recorded payment and matches the four stated exit figures.
-    `Pending` ties the profit to the account memory of `m` and the block's account pointers of the entry. The release
-    escrow of the model rises by the same payment. That `m` is the state after the fee settlement is not part of the statement. -/
+/-- **The payment is the model's.** The steps of this run up to the reading of the values lead from `s` to `m`, and the values
+    read there lie at `v` in `z`. Every model state that matches the `Figures` of `m`, with the pending profit read, settles for
+    the recorded payment and matches the four stated exit figures. The release escrow of the model rises by the same payment. -/
 theorem settling_model (h : Accepted room s t arr data program) : let a := role s arr
-    ∃ m profit, Pending s m (arr + 8) profit ∧ lockedOf m a = lockedOf s a ∧ supplyOf m a = supplyOf s a ∧ epochOf m a = epochOf s a ∧ unpaid m (a 1) = unpaid s (a 1) ∧
-      ∀ x : LpModel.State, Figures x m a profit → LpModel.cohortPayment x = (setAside t a).toNat ∧
+    ∃ m v z, (∃ x, started arr program s = .ok x m) ∧ valuing (arr + 8) m = .ok v z ∧
+      Pending s m (arr + 8) (z.readU64 (v + PoolVal.profit)) ∧ lockedOf m a = lockedOf s a ∧ supplyOf m a = supplyOf s a ∧ epochOf m a = epochOf s a ∧
+      unpaid m (a 1) = unpaid s (a 1) ∧ ∀ x : LpModel.State, Figures x m a (z.readU64 (v + PoolVal.profit)) → LpModel.cohortPayment x = (setAside t a).toNat ∧
         ∃ y, LpModel.settleCohort x = some y ∧ y.free = (capitalOf t (a 4)).toNat ∧ y.locked = (lockedOf t a).toNat ∧ y.epoch = (epochOf t a).toNat ∧
           y.unpaid = (unpaid t (a 1)).toNat ∧ y.releaseEscrow = x.releaseEscrow + (setAside t a).toNat := by
   have b := settling_books h
-  obtain ⟨g, e, c, k⟩ := h.outcome
-  obtain ⟨profit, pending, none'⟩ := c.profit
-  refine ⟨g.values, profit, pending, k.shares.1, k.shares.2, k.counters.1, k.counters.2, fun x f => ?_⟩
+  obtain ⟨g, e, c, ⟨v, z, tr⟩, k⟩ := h.outcome
+  have none' := tr.rounds
+  refine ⟨g.values, v, z, tr.reached, tr.read, tr.pending, k.shares.1, k.shares.2, k.counters.1, k.counters.2, fun x f => ?_⟩
   have ne := c.some_
   rw [← k.shares.1] at ne
   have pos : 0 < (lockedOf g.values (role s arr)).toNat := Nat.pos_of_ne_zero fun z => ne (UInt64.toNat_inj.mp z)

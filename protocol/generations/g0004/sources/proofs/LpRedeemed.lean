@@ -302,7 +302,8 @@ structure Layout (room : UInt64 → Nat) (s : SvmState) (arr d : UInt64) : Prop 
   paid : KeyApart s arr d [19]
 
 /-- What holds besides in an accepted run, if the state records the lengths of the accounts (`Lengths`) and they have the
-    `Layout`. -/
+    `Layout`. The words at `v` are supplied: that they are the supply and the capital of the accounts is not said here, it follows
+    where `readValues` has written them (`LpExecuted`). -/
 structure Redeemed (room : UInt64 → Nat) (s t : SvmState) (arr v pay lock owed : UInt64) : Prop where
   /-- The supply is the ordinary shares that the run started from, less the redeemed ones, as a 64-bit word. -/
   supply : t.readU64 (role s arr 2 + 88 + mintSupply) = s.readU64 (v + PoolVal.ordinary) - s.readU64

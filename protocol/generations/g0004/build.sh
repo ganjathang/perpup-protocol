@@ -159,6 +159,8 @@ measured() {
     LpCohortChecks) echo '1600 150' ;;
     LpRedeemChecks) echo '1600 75' ;;
     LpRedeemRuns) echo '1600 100' ;;
+    LpRequestChecks) echo '1600 100' ;;
+    LpRequestRuns) echo '1600 65' ;;
     CurveChecks) echo '1600 55' ;;
     *.so) echo '3000 30' ;; # the other certifications and the faulty Wrappers
     *) echo '1600 5' ;;
@@ -259,7 +261,8 @@ run cp "$here/../g0003/sources/feed/PerpUpG0003/Feed/Math.lean" "$programs/PerpU
 module_job "$programs_path" "$programs" "$programs" PerpUpG0003/Feed/Math
 module_of Wrapper/LpTable
 for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks LpCreated LpCohortCalls LpCohortStages LpCohortSettled LpCohortChecks \
-  LpRedeemSteps LpRedeemed LpExecuteSteps LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns; do prove "$module"; done
+  LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns \
+  LpRequestSteps LpRequested LpRequestChecks LpRequestRuns; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are

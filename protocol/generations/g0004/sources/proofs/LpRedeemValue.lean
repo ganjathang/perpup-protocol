@@ -2,9 +2,15 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  What an accepted redemption is worth, in natural numbers and against the model: the payment is the share of the pool value
-  that the model computes, it is at most the quote that was available, the shares that stay lose nothing by it, and the unpaid
-  amount of settled epochs stays covered. All of it follows from `LpExecuted.execution_orders`.
+  What an accepted execution of a request to redeem has done, which branch it took, and what an accepted redemption is worth in
+  natural numbers and against the model. The plan is the one of the run (`Follows`). The results have these premises:
+  * the payment, that it is at most the quote that was available, and that the shares that stay lose nothing by it: no more
+    shares are redeemed than the supply has;
+  * the agreement with the model: besides, equity and pending profit fit 64 bits together;
+  * the unpaid amount of settled epochs stays covered: the escrow lies beside the 21 accounts and is none of them;
+  * a payment that stays owed is covered: the balance of the deposit escrow and the payment fit 64 bits, and it covered what was
+    pending and owed before.
+  All of it follows from `LpExecuted.execution_orders`.
 -/
 import PerpUpG0004.LpExecuted
 
@@ -17,7 +23,11 @@ open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpExecut
 open PerpUpG0004.LpRedeemed (paidTo)
 open PerpUpG0004.LpFeesSettled (capitalOf)
 open PerpUpG0004.LpCollected (role held unpaid Covered)
-open PerpUpG0004.LpCohortSettled (lockedOf supplyOf marginOf initialOf epochOf Pending Figures)
+open PerpUpG0004.LpCohortSettled (lockedOf supplyOf marginOf initialOf epochOf Pending Figures Calm)
+open PerpUpG0004.LpReturned (Returned)
+open PerpUpG0004.CallRules (KeyApart)
+open PerpUpG0004.LpFeeCalls (acct)
+open PerpUpG0003.Steps (Makes)
 open PerpUpG0004.CallFrame (Same Beside)
 open PerpUpG0003.Payment (Account)
 
@@ -29,18 +39,65 @@ structure Accepted (room : UInt64 → Nat) (s t : SvmState) (arr way clock : UIn
   payees : Payee s arr 16 ∧ Payee s arr 18
   run : executePriced arr way (role s arr 14 + 88) clock s = .ok () t
 
-/-- An accepted execution has sent the shares back, or redeemed them. Which of the two is the plan's `returned`. -/
-theorem Accepted.outcome (h : Accepted room s t arr way clock) :
-    ∃ g : Plan, g.out.returned = true ∨ g.out.returned = false ∧ (∃ profit, Worth s arr g profit) ∧ Executed room s t arr g := by
+/-- The branch that the program takes from `s`: the steps up to the reading of the values succeed, and `redemptionReturns` over
+    the values read is `back`. This speaks about the entry and the program alone, not about a plan. -/
+def Takes (s : SvmState) (arr clock : UInt64) (back : Bool) : Prop :=
+  ∃ v m z g, valued arr (role s arr 14 + 88) clock s = .ok (v, s.readU8 (role s arr 14 + 88 + Req.kind)) m ∧
+    readValues (arr + 8) v m = .ok () z ∧ Chosen z arr v g ∧ g.returned = back
+
+/-- The orders of the run are those of the plan, and the run is `Traced` with it. -/
+def Follows (s t : SvmState) (arr way clock : UInt64) (g : Plan) (v : UInt64) (z : SvmState) : Prop :=
+  Makes (execution (acct s (arr + 8)) (role s arr) (sharesOf s arr) g) (executePriced arr way (role s arr 14 + 88) clock) s ∧
+    Traced s t arr way clock g v z
+
+theorem Traced.branch {v : UInt64} {z : SvmState} {back : Bool} (a : Traced s t arr way clock g v z)
+    (b : Takes s arr clock back) : g.out.returned = back := by
+  obtain ⟨v', m, z', o, e1, e2, c, rfl⟩ := b
+  have e := a.reached.symm.trans e1
+  simp only [SvmStep.ok.injEq, Prod.mk.injEq, and_true] at e
+  obtain ⟨rfl, e⟩ := e
+  have q := a.read
+  rw [e, e2] at q
+  simp only [SvmStep.ok.injEq, true_and] at q
+  subst q
+  exact (a.chosen.unique c).1
+
+/-- **An accepted execution**, with the plan that the run fixes: it took the return branch, or it redeemed for what `Worth` says
+    about the values that it read. -/
+theorem Accepted.outcome (h : Accepted room s t arr way clock) : ∃ g v z, Follows s t arr way clock g v z ∧
+    (Takes s arr clock true ∧ g.out.returned = true ∧ (g.out.owed = 0 ∨ g.out.owed = sharesOf s arr) ∧
+        ((g.out.owed ≠ sharesOf s arr → KeyApart s arr 17 [1, 3, 4, 7, 9, 14]) →
+          Returned room s t arr g.out.owed Calm [3, 4, 7, 9]) ∨
+      Takes s arr clock false ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) ∧
+        Executed room s t arr g) := by
   obtain ⟨g, k⟩ := execution_orders (clock := clock) h.start
-  refine ⟨g, ?_⟩
-  rcases k.2 _ _ h.run with r | ⟨r, w, x⟩
-  · exact .inl r.1
-  · refine .inr ⟨r, w, x ?_⟩
+  obtain ⟨v, z, tr, r⟩ := k.2 _ _ h.run
+  refine ⟨g, v, z, ⟨k.1, tr⟩, ?_⟩
+  have takes : Takes s arr clock g.out.returned := ⟨v, g.values, z, g.out, tr.reached, tr.read, tr.chosen, rfl⟩
+  rcases r with ⟨b, w, x⟩ | ⟨b, w, x⟩
+  · exact .inl ⟨b ▸ takes, b, w, x⟩
+  · refine .inr ⟨b ▸ takes, b, w, x ?_⟩
     unfold paidTo
     split
     · exact h.payees.2
     · exact h.payees.1
+
+/-- **An accepted run that takes the redemption branch.** -/
+theorem Accepted.redeemed (h : Accepted room s t arr way clock) (b : Takes s arr clock false) : ∃ g v z,
+    Follows s t arr way clock g v z ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) ∧
+      Executed room s t arr g := by
+  obtain ⟨g, v, z, f, ⟨-, r, -⟩ | ⟨-, r⟩⟩ := h.outcome
+  · exact absurd (r.symm.trans (Traced.branch f.2 b)) (by decide)
+  · exact ⟨g, v, z, f, r⟩
+
+/-- **An accepted run that takes the return branch.** That the shares arrive in the owner's account is not stated: the program
+    does not read a balance again behind the order. -/
+theorem Accepted.returned (h : Accepted room s t arr way clock) (b : Takes s arr clock true)
+    (taker : KeyApart s arr 17 [1, 3, 4, 7, 9, 14]) : ∃ g v z, Follows s t arr way clock g v z ∧ g.out.returned = true ∧
+      Returned room s t arr g.out.owed Calm [3, 4, 7, 9] := by
+  obtain ⟨g, v, z, f, ⟨-, r, -, x⟩ | ⟨-, r, -⟩⟩ := h.outcome
+  · exact ⟨g, v, z, f, r, x fun _ => taker⟩
+  · exact absurd (r.symm.trans (Traced.branch f.2 b)) (by decide)
 
 /-! ### The numbers -/
 
@@ -152,20 +209,24 @@ theorem owed_covered (x : Executed room s t arr g) (w : Worth s arr g profit) (o
 
 /-! ### The model -/
 
-/-- The request `r` of the model has the words of account 14, a pending request to redeem. -/
+/-- The request `r` of the model is a pending request to redeem with the words of account 14. Its owner, its identity and its
+    place in the list of a model state are not related to the accounts. -/
 structure Asked (r : LpModel.Request) (s : SvmState) (arr : UInt64) : Prop where
   deposit : r.deposit = false
+  pending : r.pending = true
   amount : r.amount = (sharesOf s arr).toNat
   minOut : r.minOut = (s.readU64 (role s arr 14 + 88 + Req.minOut)).toNat
   maxForfeit : r.maxForfeit = (s.readU64 (role s arr 14 + 88 + Req.maxForfeit)).toNat
   acceptZero : r.acceptZero = true ↔ flagsOf s arr &&& 1 ≠ 0
   noLock : r.noLock = true ↔ flagsOf s arr &&& 4 ≠ 0
 
-/-- **The redemption is the model's.** For every model state `x` with the figures that the program reads after the fee settlement,
-    and with the pool's pending and owed amounts of the entry, the model redeems too: it pays the same shares and the same amount,
-    and ends with the supply, the locked shares, the capital, the epoch, the pending shares and the owed quote that the run
+/-- **The decision and the listed accounting fields are the model's.** For every model state `y` with the figures that the program
+    reads after the fee settlement, and with the pool's pending and owed amounts of the entry, `LpModel.executeRedemption` redeems
+    too: it pays the same shares and the same amount, and ends with the supply, the locked shares, the capital, the epoch, the
+    pending shares and the owed quote that the run
     leaves. Two premises are about amounts: `some'` as for `Numbers`, and that equity and pending profit fit 64 bits together,
-    since above that the program counts the largest word and the model the true sum. -/
+    since above that the program counts the largest word and the model the true sum. It is not stated that the model's `step`
+    accepts the request, and whether the quote account can take the payment is given to the model as what the run found. -/
 theorem redemption_model (x : Executed room s t arr g) (w : Worth s arr g profit) (some' : sharesOf s arr ≤ supplyOf s (role s arr))
     (sum : (equityOf g.values (role s arr)).toNat + profit.toNat < 2 ^ 64)
     {y : LpModel.State} {r : LpModel.Request} (f : Figures y g.values (role s arr) profit) (q : Asked r s arr)
@@ -233,5 +294,22 @@ theorem redemption_model (x : Executed room s t arr g) (w : Worth s arr g profit
     · by_cases z' : g.out.owed = 0
       · simp [z']
       · rw [z] at z'; simp [z', z]
+
+/-- **An accepted redemption against the model**, for the values that the run itself read: `redemption_model` holds for the plan
+    of the run. -/
+theorem Accepted.model (h : Accepted room s t arr way clock) (b : Takes s arr clock false)
+    (some' : sharesOf s arr ≤ supplyOf s (role s arr)) : ∃ g v z, Follows s t arr way clock g v z ∧ Numbers s arr g ∧
+      ∀ {y : LpModel.State} {r : LpModel.Request}, (equityOf g.values (role s arr)).toNat + (z.readU64 (v +
+        PoolVal.profit)).toNat < 2 ^ 64 → Figures y g.values (role s arr) (z.readU64 (v + PoolVal.profit)) → Asked r s arr →
+      y.pendingRedeem = (s.readU64 (role s arr 1 + 88 + Pool.pendingRedeemShares)).toNat →
+      y.owedQuote = (s.readU64 (role s arr 1 + 88 + Pool.owedQuote)).toNat → ∀ sharesOk : Bool,
+      LpModel.redeemReturns y r = false ∧ LpModel.paidFor y r = g.out.paid.toNat ∧ LpModel.paymentFor y r = g.out.pay.toNat ∧
+        let z := LpModel.executeRedemption y r (decide (g.out.owed = 0)) sharesOk
+        z.supply = (supplyOf t (role s arr)).toNat ∧ z.locked = (lockedOf t (role s arr)).toNat ∧
+          z.free = (capitalOf t (role s arr 4)).toNat ∧ z.epoch = (epochOf t (role s arr)).toNat ∧
+          z.pendingRedeem = (t.readU64 (role s arr 1 + 88 + Pool.pendingRedeemShares)).toNat ∧
+          z.owedQuote = (t.readU64 (role s arr 1 + 88 + Pool.owedQuote)).toNat := by
+  obtain ⟨g, v, z, f, -, w, x⟩ := h.redeemed b
+  exact ⟨g, v, z, f, worth_numbers w some', fun sum fig q p o ok => redemption_model x w some' sum fig q p o ok⟩
 
 end PerpUpG0004.LpRedeemValue
