@@ -196,6 +196,185 @@ theorem record_goes {way q m : UInt64} (h : recordEnd way q m s = .ok () t) (hp 
     exact last (put g2 (o := Pool.pendingRedeemShares) _ (by decide)) h6
 end
 
+/-! ### The end of a request
+
+    Every instruction that ends a request does it with the same four functions, and the five words at `way` tell them the
+    accounts. The next lemmas are for any of these instructions: `n` is the number of its accounts, the pool is at position 1, and
+    `z` is a later state of the run. -/
+
+/-- The words at `way`, but the one for the Token program, and where they lie. -/
+structure Words (z : SvmState) (way pool owner request lot : UInt64) : Prop where
+  low : z.stackSp.toNat ≤ way.toNat
+  high : way.toNat + 40 ≤ ACC_MEM_LO.toNat
+  pool_ : z.readU64 (way + Way.pool) = pool
+  owner_ : z.readU64 (way + Way.owner) = owner
+  request_ : z.readU64 (way + Way.request) = request
+  lot_ : z.readU64 (way + Way.lot) = lot
+
+theorem Words.ran {k : Nat} {z t : SvmState} {way p o x l : UInt64} (w : Words z way p o x l) (r : Ran k z t) :
+    Words t way p o x l := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have h1 := w.low; have h2 := w.high; have h3 := r.low
+  have back (q : UInt64) (l : q.toNat ≤ 32) : t.readU64 (way + q) = z.readU64 (way + q) := by
+    have e : (way + q).toNat = way.toNat + q.toNat := plus (by omega)
+    exact r.r64 (by omega) (by omega)
+  exact ⟨by omega, h2, (back _ (by decide)).trans w.pool_, (back _ (by decide)).trans w.owner_,
+    (back _ (by decide)).trans w.request_, (back _ (by decide)).trans w.lot_⟩
+
+section
+variable {k n : Nat} {room : UInt64 → Nat} {K V W : UInt64 → Prop} {arr way p x o l e d m amount : UInt64} {js : List UInt64}
+  {s z t : SvmState}
+
+/-- A stretch that may write only accounts with other keys leaves the mark of a request. -/
+theorem Goes.marks (g : Goes k room K W p z t) (housed : Housed room K z) (kx : K x)
+    (away : ∀ y, W y → readPubkey z (x + 8) ≠ readPubkey z (y + 8)) : t.readU64 (x + 88) = z.readU64 (x + 88) := by
+  have ax := housed.accounts x kx
+  have same : Same x z t := g.lets.spares x ax (fun y m => housed.beside y x m kx) fun _ => away
+  have r := same.word ax (o := 0) (by decide)
+  rwa [UInt64.add_zero] at r
+
+/-- **`payAsset`** is at most one transfer, none for zero. -/
+theorem paid_goes {escrow dest mint : UInt64} (h : payAsset way escrow dest mint amount z = .ok () t)
+    (hp : z.readU64 (way + Way.pool) = p) (stack : 528 ≤ z.stackSp.toNat) (low : z.stackSp.toNat ≤ way.toNat)
+    (high : way.toNat + 40 ≤ ACC_MEM_LO.toNat) (housed : Housed room K z) (j : K escrow ∧ K mint ∧ K dest ∧ K p)
+    (sub : ∀ y, V y → K y) (v : amount ≠ 0 → V escrow ∧ V dest) (away : amount ≠ 0 → readPubkey z (p + 8) ≠ readPubkey z
+      (escrow + 8) ∧ readPubkey z (p + 8) ≠ readPubkey z (dest + 8)) : Goes 528 room K V p z t := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have ap := housed.accounts _ j.2.2.2
+  unfold payAsset at h
+  obtain ⟨args, y0, al, b1⟩ := bind_ok.mp h
+  obtain ⟨_, y1, s1, b2⟩ := bind_ok.mp b1
+  obtain ⟨_, z2, s2, b3⟩ := bind_ok.mp b2
+  obtain ⟨us, sp, ea, m1, m2⟩ := prepared (mint := mint) (amount := amount) al (by omega)
+  have e2 : z2 = (y0.writeU64 (args + 0) mint).writeU64 (args + 8) amount := by rw [store64_ok.mp s2, store64_ok.mp s1]
+  rw [← e2] at us sp m1 m2
+  have b4 := past_load b3
+  have b5 := past_load b4
+  have o8 : (way + Way.pool).toNat = way.toNat + 8 := plus (n := 8) (by simp; omega)
+  rw [us.r64 (p := way + Way.pool) (by omega) (by omega), hp] at b5
+  have q := us.room; have q' := us.low
+  have g1 : Goes 16 room K V p z z2 :=
+    .uses us ((setting_ok s2).trans ((setting_ok s1).trans (setting_ok al))) housed (by omega) ap
+  have nm {y : UInt64} (i : K y) : readPubkey z2 (y + 8) = readPubkey z (y + 8) := g1.lets.names _ i
+  have spn := congrArg UInt64.toNat sp
+  exact g1.trans (escrow_goes b5 m1 m2 (by omega) (by omega) (by omega) g1.lets.housed j v (by
+    rw [nm j.2.2.2, nm j.1, nm j.2.2.1]; exact away)) sub
+
+/-- **`closeEnded`** behind a stretch that has changed the pool, the request at `x` and the accounts `js`. It closes the lot at
+    `l`, unless this is the request again, and the request, unless it is a receipt. -/
+theorem ended_passes (i : Input s arr n) (spaced : Spaced room s arr n) (p1 : (1 : UInt64).toNat < n) (lx : x.toNat < n)
+    (lo' : o.toNat < n) (ll : l.toNat < n)
+    (g : Goes k room (Slots s arr n) (Opens s arr 1 (x :: js)) (role s arr 1) s z)
+    (w : Words z way (role s arr 1) (role s arr o) (role s arr x) (role s arr l))
+    (mark : z.readU64 (role s arr x + 88) = requestMagic) (run : closeEnded way z = .ok () t)
+    (two : role s arr x ≠ role s arr 1) (lot : role s arr l ≠ role s arr x → role s arr l ≠ role s arr 1) :
+    (Shut t (role s arr x) ∨ Receipt t (role s arr x)) ∧ (role s arr l ≠ role s arr x → Shut t (role s arr l)) ∧
+      Passes s t arr n 1 [x, l] js := by
+  have a (j : UInt64) (l : j.toNat < n) : Account (role s arr j) := i.acc j l
+  have f := ended_ok run w.request_ w.owner_ w.lot_ (a l ll) (a x lx) (a o lo') (i.apart l o ll lo')
+    (i.apart x o lx lo') (i.apart l x ll lx)
+  have still (j : UInt64) (lj : j.toNat < n) (n1 : role s arr l ≠ role s arr x → role s arr j ≠ role s arr l)
+      (n2 : role s arr j ≠ role s arr x) : Same (role s arr j) z t :=
+    f.same (i.apart l j ll lj) (i.apart x j lx lj) (i.apart o j lo' lj) n1 fun _ => n2
+  have pool := still 1 p1 (fun q => (lot q).symm) two.symm
+  refine ⟨?_, fun q y m => f.lot q y (m.imp id fun m => ⟨m.1, by omega⟩), ⟨g.head.trans (heading_of pool),
+    fun q h => (pool.word (a 1 p1) h.small).trans (g.words q h), fun j lj x' y u => ?_⟩⟩
+  · by_cases c : z.readU8 (role s arr x + 88 + Req.state) = 0
+    · exact .inl fun y m => f.request_ c y (m.imp id fun m => ⟨m.1, by omega⟩)
+    · right
+      have same : Same (role s arr x) z t := f.same (i.apart l x ll lx) (i.apart x x lx lx) (i.apart o x lo' lx)
+        (fun q => q.symm) fun q => absurd q c
+      have r := same.word (a x lx) (o := 0) (by decide)
+      rw [UInt64.add_zero] at r
+      exact r.trans mark
+  · have q (c : UInt64) (m : c ∈ [x, l]) : role s arr j ≠ role s arr c := fun e => y c m (by unfold nameOf; rw [e])
+    refine Same.trans (g.lets.spares _ (a j lj) (fun y ⟨j', l', e⟩ => e ▸ spaced j' j l' lj) fun _ y' m => ?_)
+      (still j lj (fun _ => q l (by simp)) (q x (by simp)))
+    rcases m with rfl | ⟨j', m, rfl⟩
+    · exact x'
+    · rcases List.mem_cons.mp m with rfl | m
+      · exact y _ (by simp)
+      · exact u j' m
+
+theorem ended_slots (p1 : (1 : UInt64).toNat < n) (lx : x.toNat < n) (lj : ∀ j ∈ js, j.toNat < n) :
+    ∀ y, Opens s arr 1 (x :: js) y → Slots s arr n y := by
+  rintro y (rfl | ⟨j, m, rfl⟩)
+  · exact ⟨1, p1, rfl⟩
+  · rcases List.mem_cons.mp m with rfl | m
+    · exact ⟨_, lx, rfl⟩
+    · exact ⟨j, lj j m, rfl⟩
+
+/-- **The last payment and the end.** Out of the escrow at `e` goes `amount` to the account at `d`, or nothing. -/
+theorem paid_passes (i : Input s arr n) (spaced : Spaced room s arr n) (p1 : (1 : UInt64).toNat < n) (lx : x.toNat < n)
+    (lo' : o.toNat < n) (ll : l.toNat < n) (le : e.toNat < n) (ld : d.toNat < n) (lm : m.toNat < n)
+    (lj : ∀ j ∈ js, j.toNat < n)
+    (g : Goes k room (Slots s arr n) (Opens s arr 1 (x :: js)) (role s arr 1) s z)
+    (w : Words z way (role s arr 1) (role s arr o) (role s arr x) (role s arr l))
+    (mark : z.readU64 (role s arr x + 88) = requestMagic)
+    (run : (payAsset way (role s arr e) (role s arr d) (role s arr m) amount >>= fun _ => closeEnded way) z = .ok () t)
+    (stack : 528 ≤ z.stackSp.toNat)
+    (two : role s arr x ≠ role s arr 1) (lot : role s arr l ≠ role s arr x → role s arr l ≠ role s arr 1)
+    (kp : KeyApart s arr 1 [e, d]) (kr : KeyApart s arr x [e, d]) (sent : amount ≠ 0 → e ∈ js ∧ d ∈ js) :
+    (Shut t (role s arr x) ∨ Receipt t (role s arr x)) ∧ (role s arr l ≠ role s arr x → Shut t (role s arr l)) ∧
+      Passes s t arr n 1 [x, l] js := by
+  have sl (j : UInt64) (l : j.toNat < n) : Slots s arr n (role s arr j) := ⟨j, l, rfl⟩
+  obtain ⟨_, z3, pay, ends⟩ := bind_ok.mp run
+  have nm (j : UInt64) (l : j.toNat < n) : readPubkey z (role s arr j + 8) = nameOf s arr j := g.lets.names _ (sl j l)
+  have pay' := paid_goes (V := fun y => amount ≠ 0 ∧ (y = role s arr e ∨ y = role s arr d)) pay w.pool_ stack w.low
+    w.high g.lets.housed ⟨sl e le, sl m lm, sl d ld, sl 1 p1⟩ (by rintro y ⟨-, rfl | rfl⟩ <;> exact sl _ (by assumption))
+    (fun c => ⟨⟨c, .inl rfl⟩, ⟨c, .inr rfl⟩⟩) fun _ => by
+      rw [nm 1 p1, nm e le, nm d ld]; exact ⟨kp e (by simp), kp d (by simp)⟩
+  have mark3 := Goes.marks pay' g.lets.housed (sl x lx) (by
+    rintro y ⟨-, rfl | rfl⟩
+    · rw [nm x lx, nm e le]; exact kr e (by simp)
+    · rw [nm x lx, nm d ld]; exact kr d (by simp))
+  have more : Goes 528 room (Slots s arr n) (Opens s arr 1 (x :: js)) (role s arr 1) z z3 := ⟨pay'.ran, pay'.lets.more fun y => by
+    rintro ⟨c, rfl | rfl⟩
+    · exact .inr ⟨e, .tail _ (sent c).1, rfl⟩
+    · exact .inr ⟨d, .tail _ (sent c).2, rfl⟩, pay'.head, pay'.words⟩
+  exact ended_passes i spaced p1 lx lo' ll (g.trans more (ended_slots p1 lx lj)) (w.ran more.ran) (mark3.trans mark) ends two lot
+
+/-- **`giveAssetBack`** ends the request: it sends the asset out of the escrow at `e` to the account at `d`, or records that it is
+    owed. `pays` puts these two on the list `js` if the account at `d` belongs to the Token program when the run looks at it; if
+    not, nothing is sent. -/
+theorem back_passes (i : Input s arr n) (spaced : Spaced room s arr n) (p1 : (1 : UInt64).toNat < n) (lx : x.toNat < n)
+    (lo' : o.toNat < n) (ll : l.toNat < n) (le : e.toNat < n) (ld : d.toNat < n) (lm : m.toNat < n)
+    (lj : ∀ j ∈ js, j.toNat < n)
+    (g : Goes k room (Slots s arr n) (Opens s arr 1 (x :: js)) (role s arr 1) s z)
+    (w : Words z way (role s arr 1) (role s arr o) (role s arr x) (role s arr l))
+    (mark : z.readU64 (role s arr x + 88) = requestMagic)
+    (run : giveAssetBack way (role s arr e) (role s arr d) (role s arr m) z = .ok () t) (stack : 528 ≤ z.stackSp.toNat)
+    (two : role s arr x ≠ role s arr 1) (lot : role s arr l ≠ role s arr x → role s arr l ≠ role s arr 1)
+    (kp : KeyApart s arr 1 [e, d]) (kr : KeyApart s arr x [e, d])
+    (pays : readPubkey z (role s arr d + 40) = tokenProgram → e ∈ js ∧ d ∈ js) :
+    (Shut t (role s arr x) ∨ Receipt t (role s arr x)) ∧ (role s arr l ≠ role s arr x → Shut t (role s arr l)) ∧
+      Passes s t arr n 1 [x, l] js := by
+  have sub := ended_slots (s := s) (arr := arr) p1 lx lj
+  unfold giveAssetBack at run
+  have g4 := past_load run
+  rw [w.request_] at g4
+  have g5 := past_load g4
+  generalize z.readU64 _ = amount at g5
+  obtain ⟨owed, _, ow, g6⟩ := bind_ok.mp g5
+  obtain ⟨eq, -, good⟩ := owed_ok ow
+  rw [eq] at g6
+  have g7 := past_byte g6
+  have rest : ∃ q r, (do
+      recordEnd way q r
+      payAsset way (role s arr e) (role s arr d) (role s arr m) (amount - owed)
+      closeEnded way) z = .ok () t := by
+    split at g7
+    · exact ⟨_, _, g7⟩
+    · exact ⟨_, _, g7⟩
+  obtain ⟨q, r, g8⟩ := rest
+  obtain ⟨_, z1, rec', g9⟩ := bind_ok.mp g8
+  obtain ⟨r1, mark1⟩ := record_goes (V := Opens s arr 1 (x :: js)) rec' w.pool_ w.request_ g.lets.housed ⟨1, p1, rfl⟩ ⟨x, lx, rfl⟩
+    (.inl rfl) (.inr ⟨x, .head _, rfl⟩) two sub
+  have q1 := r1.ran.room
+  exact paid_passes i spaced p1 lx lo' ll le ld lm lj (g.trans r1 sub) (w.ran r1.ran) (mark1.trans mark) g9 (by omega) two lot kp kr
+    fun c => pays (good fun q => c (by rw [q, UInt64.sub_self])).1
+end
+
 /-! ### The checks, up to the end of the request -/
 
 /-- What the checks have found, in the state `e` in which the asset goes back. The five words at `way` name the accounts. -/
@@ -335,8 +514,6 @@ theorem cancel_pass {arr program count : UInt64} {s t : SvmState} {room : UInt64
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have a (j : UInt64) (l : j.toNat < 12) : Account (role s arr j) := i.acc j l
-  have sl (j : UInt64) (l : j.toNat < 12) : Slots s arr 12 (role s arr j) := ⟨j, l, rfl⟩
   obtain ⟨way, e, b, c, go⟩ := cancel_checked run i own stack
   have two : role s arr 5 ≠ role s arr 1 := fun q => by
     have x := c.request.size
@@ -359,93 +536,12 @@ theorem cancel_pass {arr program count : UInt64} {s t : SvmState} {room : UInt64
       rwa [re 7 (by decide)] at k5
     · have k5 := past_acc (past_key (past_byte g2))
       rwa [re 7 (by decide)] at k5
-  unfold giveAssetBack at g3
-  have g4 := past_load g3
-  rw [c.request_] at g4
-  have g5 := past_load g4
-  generalize e.readU64 _ = amount at g5
-  obtain ⟨owed, _, ow, g6⟩ := bind_ok.mp g5
-  obtain ⟨eq, -, good⟩ := owed_ok ow
-  rw [eq] at g6
-  have g7 := past_byte g6
-  have rest : ∃ q m, (do
-      recordEnd way q m
-      payAsset way (role s arr 7) (role s arr 8) (role s arr 9) (amount - owed)
-      closeEnded way) e = .ok () t := by
-    split at g7
-    · exact ⟨_, _, g7⟩
-    · exact ⟨_, _, g7⟩
-  obtain ⟨q, m, g8⟩ := rest
-  obtain ⟨_, z1, rec', g9⟩ := bind_ok.mp g8
-  obtain ⟨_, z3, pay, ends⟩ := bind_ok.mp g9
-  let js : List UInt64 := if amount - owed = 0 then [] else [7, 8]
-  let V := Opens s arr 1 (5 :: js)
-  have some' (n : amount - owed ≠ 0) : js = [7, 8] := ite_eq_right n
-  have inside (j : UInt64) (m : j ∈ js) : j = 7 ∨ j = 8 ∧ amount - owed ≠ 0 := by
-    by_cases z : amount - owed = 0
-    · rw [show js = [] from ite_eq_left z] at m; exact absurd m List.not_mem_nil
-    · rw [some' z] at m
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-      exact m.imp id fun h => ⟨h, z⟩
-  have sub : ∀ y, V y → Slots s arr 12 y := by
-    rintro y (rfl | ⟨j, m, rfl⟩)
-    · exact sl 1 (by decide)
-    · refine sl j ?_
-      rcases List.mem_cons.mp m with rfl | m
-      · decide
-      · rcases inside j m with rfl | ⟨rfl, -⟩ <;> decide
-  have v5 : V (role s arr 5) := .inr ⟨5, .head _, rfl⟩
-  have p0 : Goes 1024 room (Slots s arr 12) V (role s arr 1) s e :=
-    .uses c.uses c.setting (housed_slots i spaced lens) top (a 1 (by decide))
-  obtain ⟨p1, mark1⟩ := record_goes (V := V) rec' c.pool_ c.request_ p0.lets.housed (sl 1 (by decide)) (sl 5 (by decide))
-      (.inl rfl) v5
-    two sub
-  unfold payAsset at pay
-  obtain ⟨args, y0, al, b1⟩ := bind_ok.mp pay
-  obtain ⟨_, y1, s1, b2⟩ := bind_ok.mp b1
-  obtain ⟨_, z2, s2, b3⟩ := bind_ok.mp b2
-  have r1 := p1.ran.room; have r1' := p1.ran.low
-  obtain ⟨us, sp, ea, m1, m2⟩ := prepared (mint := role s arr 9) (amount := amount - owed) al (by omega)
-  have e2 : z2 = (y0.writeU64 (args + 0) (role s arr 9)).writeU64 (args + 8) (amount - owed) := by
-    rw [store64_ok.mp s2, store64_ok.mp s1]
-  rw [← e2] at us sp m1 m2
-  have b4 := past_load b3
-  have b5 := past_load b4
-  have p2 := (p0.trans p1 sub).trans (.uses us ((setting_ok s2).trans ((setting_ok s1).trans (setting_ok al))) p1.lets.housed
-    (by omega) (a 1 (by decide))) sub
-  have r2 := p2.ran.room; have r2' := p2.ran.low
-  have spn := congrArg UInt64.toNat sp
-  have o8 : (way + Way.pool).toNat = way.toNat + 8 := plus (n := 8) (by simp; omega)
-  have o16 : (way + Way.owner).toNat = way.toNat + 16 := plus (n := 16) (by simp; omega)
-  have o24 : (way + Way.request).toNat = way.toNat + 24 := plus (n := 24) (by simp; omega)
-  have o32 : (way + Way.lot).toNat = way.toNat + 32 := plus (n := 32) (by simp; omega)
-  have e0 : way + Way.token = way := by unfold Way.token; exact UInt64.add_zero _
-  have k2 := p1.ran.trans us.ran
-  have back2 {q : UInt64} (g : way.toNat ≤ q.toNat) (g' : q.toNat + 8 ≤ way.toNat + 40) : z2.readU64 q = e.readU64 q :=
-    k2.r64 (by omega) (by omega)
-  rw [e0, (back2 (q := way) (by omega) (by omega)).trans c.token, (back2 (by omega) (by omega)).trans c.pool_] at b5
-  have nm (j : UInt64) (l : j.toNat < 12) : readPubkey z2 (role s arr j + 8) = nameOf s arr j := p2.lets.names _ (sl j l)
-  have p3 := escrow_goes (V := fun y => amount - owed ≠ 0 ∧ (y = role s arr 7 ∨ y = role s arr 8)) b5 m1 m2 (by omega) (by omega)
-    (by omega) p2.lets.housed ⟨sl 7 (by decide), sl 9 (by decide), sl 8 (by decide), sl 1 (by decide)⟩
-    (fun n => ⟨⟨n, .inl rfl⟩, ⟨n, .inr rfl⟩⟩) fun _ => by
-      rw [nm 1 (by decide), nm 7 (by decide), nm 8 (by decide)]
-      exact ⟨kp 7 (by simp), kp 8 (by simp)⟩
-  have four : Same (role s arr 5) z2 z3 := p3.lets.spares _ (a 5 (by decide))
-    (fun y ⟨j, l, e⟩ => e ▸ spaced j 5 l (by decide)) fun _ y ⟨_, m⟩ => by
-      rcases m with rfl | rfl
-      · rw [nm 5 (by decide), nm 7 (by decide)]; exact kr 7 (by simp)
-      · rw [nm 5 (by decide), nm 8 (by decide)]; exact kr 8 (by simp)
-  have more : Goes 512 room (Slots s arr 12) V (role s arr 1) z2 z3 := ⟨p3.ran, p3.lets.more fun y ⟨n, m⟩ => by
-    rcases m with rfl | rfl
-    · exact .inr ⟨7, .tail _ (by rw [some' n]; exact .head _), rfl⟩
-    · exact .inr ⟨8, .tail _ (by rw [some' n]; exact .tail _ (.head _)), rfl⟩, p3.head, p3.words⟩
-  have p4 := p2.trans more sub
-  have r4 := p4.ran.room; have r4' := p4.ran.low
-  have back3 {q : UInt64} (g : way.toNat ≤ q.toNat) (g' : q.toNat + 8 ≤ way.toNat + 40) : z3.readU64 q = e.readU64 q :=
-    (p3.ran.r64 (by omega) (by omega)).trans (back2 g g')
-  have f := ended_ok ends ((back3 (by omega) (by omega)).trans c.request_) ((back3 (by omega) (by omega)).trans c.owner)
-    ((back3 (by omega) (by omega)).trans c.lot_) (a 11 (by decide)) (a 5 (by decide)) (a 6 (by decide))
-    (i.apart 11 6 (by decide) (by decide)) (i.apart 5 6 (by decide) (by decide)) (i.apart 11 5 (by decide) (by decide))
+  let js : List UInt64 := if readPubkey s (role s arr 8 + 40) = tokenProgram then [7, 8] else []
+  have inside (j : UInt64) (m : j ∈ js) : (j = 7 ∨ j = 8) ∧ readPubkey s (role s arr 8 + 40) = tokenProgram := by
+    by_cases z : readPubkey s (role s arr 8 + 40) = tokenProgram
+    · rw [show js = [7, 8] from ite_eq_left z] at m
+      exact ⟨by simpa using m, z⟩
+    · rw [show js = [] from ite_eq_right z] at m; exact absurd m List.not_mem_nil
   have lotted : role s arr 11 = role s arr 5 ∨ role s arr 11 ≠ role s arr 5 ∧
       IsReserved s (role s arr 11) (role s arr 1) (role s arr 5 + 88) program := by
     by_cases n : count = 12
@@ -454,39 +550,21 @@ theorem cancel_pass {arr program count : UInt64} {s t : SvmState} {room : UInt64
       rw [q, c.request.size] at x
       exact absurd x (by decide)
     · exact .inl (alone n)
-  have still (j : UInt64) (l : j.toNat < 12) (n1 : role s arr 11 ≠ role s arr 5 → role s arr j ≠ role s arr 11)
-      (n2 : role s arr j ≠ role s arr 5) : Same (role s arr j) z3 t :=
-    f.same (i.apart 11 j (by decide) l) (i.apart 5 j (by decide) l) (i.apart 6 j (by decide) l) n1 fun _ => n2
-  have pool := still 1 (by decide) (fun n q => by
-    rcases lotted with r | ⟨-, r⟩
-    · exact n r
-    · have x := r.size
-      rw [← q, c.pool.2.1] at x
-      exact absurd x (by decide)) two.symm
-  refine ⟨c.pool, c.request, ?_, ?_, js, fun j m => ?_, ⟨p4.head.trans (heading_of pool),
-    fun q h => (pool.word (a 1 (by decide)) h.small).trans (p4.words q h), fun j l x y w => ?_⟩⟩
-  · by_cases z : z3.readU8 (role s arr 5 + 88 + Req.state) = 0
-    · exact .inl fun y l => f.request_ z y (l.imp id fun l => ⟨l.1, by omega⟩)
-    · right
-      have k : Same (role s arr 5) z3 t := f.same (i.apart 11 5 (by decide) (by decide)) (i.apart 5 5 (by decide) (by decide))
-        (i.apart 6 5 (by decide) (by decide)) (fun n => n.symm) fun q => absurd q z
-      have zero (x : SvmState) : x.readU64 (role s arr 5 + 88) = x.readU64 (role s arr 5 + 88 + 0) := by rw [UInt64.add_zero]
-      have n5 := (near (a 5 (by decide)) top).2
-      show t.readU64 (role s arr 5 + 88) = requestMagic
-      rw [zero t, k.word (a 5 (by decide)) (by decide), four.word (a 5 (by decide)) (by decide),
-        us.word ⟨by have := n5.1; omega, n5.2⟩ (by decide), ← zero, mark1, zero e, c.uses.word n5 (by decide), ← zero]
-      exact c.request.mark
-  · exact lotted.imp id fun ⟨n, r⟩ => ⟨r, fun y l => f.lot n y (l.imp id fun l => ⟨l.1, by omega⟩)⟩
-  · refine (inside j m).imp id fun ⟨q, n⟩ => ⟨q, ?_⟩
-    have n8 := (near (a 8 (by decide)) top).1
-    exact (c.uses.name n8 (by decide)).symm.trans (good fun q => n (by rw [q, UInt64.sub_self])).1
-  · have n (k : UInt64) (m : k ∈ [(5 : UInt64), 11]) : role s arr j ≠ role s arr k := fun q => y k m (by unfold nameOf; rw [q])
-    refine Same.trans (p4.lets.spares _ (a j l) (fun y ⟨j', l', q⟩ => q ▸ spaced j' j l' l) fun _ y' m => ?_)
-      (still j l (fun _ => n 11 (by simp)) (n 5 (by simp)))
-    rcases m with rfl | ⟨j', m, rfl⟩
-    · exact x
-    · rcases List.mem_cons.mp m with rfl | m
-      · exact y 5 (by simp)
-      · exact w j' m
+  have p0 : Goes 1024 room (Slots s arr 12) (Opens s arr 1 (5 :: js)) (role s arr 1) s e :=
+    .uses c.uses c.setting (housed_slots i spaced lens) top (i.acc 1 (by decide))
+  have m5 := c.uses.word (near (i.acc 5 (by decide)) top).2 (o := 0) (by decide)
+  rw [UInt64.add_zero] at m5
+  obtain ⟨r1, r2, r3⟩ := back_passes i spaced (by decide) (x := 5) (o := 6) (l := 11) (e := 7) (d := 8) (m := 9) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (fun j m => by rcases (inside j m).1 with rfl | rfl <;> decide) p0
+    ⟨w1, by omega, c.pool_, c.owner, c.request_, c.lot_⟩ (m5.trans c.request.mark) g3 (by omega) two (fun n q => by
+      rcases lotted with r | ⟨-, r⟩
+      · exact n r
+      · have x := r.size
+        rw [q, c.pool.2.1] at x
+        exact absurd x (by decide)) kp kr fun t => by
+      rw [c.uses.name (near (i.acc 8 (by decide)) top).1 (by decide)] at t
+      rw [show js = [7, 8] from ite_eq_left t]; simp
+  exact ⟨c.pool, c.request, r1, lotted.imp id fun ⟨n, r⟩ => ⟨r, r2 n⟩, js,
+    fun j m => (inside j m).1.imp id fun q => ⟨q, (inside j m).2⟩, r3⟩
 
 end PerpUpG0004.LpCancelled

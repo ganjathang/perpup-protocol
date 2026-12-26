@@ -2,13 +2,12 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Checks on the step of the history for the instructions that pass by the locked shares (LpLeaving.lean, `Step.passed`). The six
-  that create nothing are executed here, and the two requests in LpAskedChecks.lean. Each run
-  begins in a state built from bytes, with a pool that has locked shares or an unpaid amount, or both. The `#guard`
-  lines evaluate that the run is accepted, the premises of the step about marks, keys and the release escrow, and what the step
-  concludes: tests by evaluation, not proofs. That the premises about the accounts hold together is proved for `RecoverOrphan`
-  (`leaving_met`). The stand-ins for the called programs are those of the checks of the redemption and
-  of the settlement.
+  Checks on the step of the history for the instructions that pass by the locked shares (LpLeaving.lean, `Step.passed`). The seven
+  that create nothing are executed here, and the two requests in LpAskedChecks.lean. Each run begins in a state built from bytes,
+  with a pool that has locked shares or an unpaid amount, or both. The `#guard` lines evaluate that the run is
+  accepted, the premises of the step about marks, keys and the release escrow, and what the step concludes: tests by evaluation,
+  not proofs. That the premises about the accounts hold together is proved for `RecoverOrphan` (`leaving_met`). The stand-ins for
+  the called programs are those of the checks of the redemption and of the settlement, and the mint of the Token program.
 -/
 import PerpUpG0004.LpHistoryChecks
 
@@ -63,7 +62,8 @@ def passes (r : SvmStep Unit) (s : SvmState) (n : Nat) (p : UInt64) (own bound j
   apart s p js && namesTill s (role s arr p) escrowKey && namesTill t (role s arr p) escrowKey &&
     (js.all fun j => !nameIs s (role s arr j) escrowKey) &&
   (bound.all fun j => !marked (at' s j)) && (js.all fun j => !marked (at' t j)) &&
-  books (at' t p) == books (at' s p) && (all.all fun i => i == p || own.contains i || js.contains i || kept s t (role s arr i)) &&
+  books (at' t p) == books (at' s p) &&
+  (all.all fun i => i == p || ((own ++ js).any fun j => role s arr j == role s arr i) || kept s t (role s arr i)) &&
   own.all fun j => (ownedBy programId (at' s j) || unused (at' s j)) && idle (at' s j) && idle (at' t j)
 
 /-! ### The states. The accounts are those of the checks of the redemption, by their place there. -/
@@ -146,6 +146,53 @@ def afterOrphan := recoverOrphan arr prog orphan
 #guard passes afterOrphan orphan 13 0 [] [2, 3, 6, 8] [2, 3, 6, 8] && apart orphan 2 [3, 6, 8] && apart orphan 3 [2, 6, 8] &&
   books (orphan, base 0) == (0, 7, 500) && (exit afterOrphan orphan).readU64 (base 0 + 88 + Pool.ownerlessAccrued) != 0
 
+/-! ### ExecuteLpRequest for a request to deposit -/
+
+/-- The stand-in of the redemption, and the mint of the Token program: op 7 with three accounts. Core's op 7 has more. -/
+def minting (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt64) :=
+  if m inv.dataPtr == 7 && inv.metasLen == 3 then
+    let at' (i : UInt64) := CurveChecks.word m (inv.metasPtr + 16 * i) - 8 + 88
+    let amount := CurveChecks.word m (inv.dataPtr + 1)
+    [(at' 0 + mintSupply, amount), (at' 1 + tokenAmount, amount)]
+  else LpRedeemChecks.acts m inv
+
+/-- The request at account 14 deposits 540 for at least `least` shares. It stands in the place of the lot as well, as the dispatch
+    lists it when the instruction has 20 accounts. The pool names its release escrow. -/
+def deposit (least : UInt64) : SvmState :=
+  let s := putWords start [(base 14 + 88 + Req.amount, 540), (base 14 + 88 + Req.minOut, least),
+    (base 3 + 88 + Mkt.lastOracleSlot, 1000), (base 3 + 88 + Mkt.maxStaleness, 100)]
+  let s := list (s.writeU8 (base 14 + 88 + Req.kind) 0) ((List.range 20).map UInt64.ofNat ++ [14])
+  { putWords s [(arr + 8 * 20, base 14)] with cpiHandler := LpFeeChecks.adding minting }
+def executed (s : SvmState) := executeLpRequest arr prog 20 s
+
+/-- Share supply, capital, deposit escrow, share escrow, the owner's quote and shares, the shares that the request says are owed,
+    and the length of the request. -/
+def moved (t : SvmState) : List UInt64 :=
+  [t.readU64 (base 2 + 88 + mintSupply), t.readU64 (base 4 + 88 + Pfl.capital), held t (base 18), held t (base 19),
+    held t (base 16), held t (base 17), t.readU64 (base 14 + 88 + Req.owedShares), t.readU64 (base 14 + 80)]
+
+/-- The premises and conclusions of the step, the premises that `Accepted.execute` adds, and what the run has `moved`. -/
+def executes (s : SvmState) (after : List UInt64) : Bool :=
+  let r := executed s
+  passes r s 21 1 [14] [2, 3, 4, 7, 9, 18, 19] [2, 3, 4, 7, 9, 16, 17, 18, 19] && books (s, base 1) == (100, 7, 500) &&
+    s.readU8 (role s arr 14 + 88 + Req.kind) == 0 && role s arr 20 == role s arr 14 && apart s 3 [4, 7, 9] && apart s 4 [3, 7, 9] &&
+    apart s 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19] && moved (exit r s) == after
+
+#guard moved (deposit 1) == [900, 5000, 600, 700, 40, 5, 0, requestSize]
+
+/- 91 shares cost 536. They go to the owner with the rest of 4, and the request is closed. The capital also takes 803 of
+   the fees. -/
+#guard executes (deposit 1) [991, 6339, 60, 700, 44, 96, 0, 0]
+
+/- The owner's share account is frozen: the shares go into the share escrow, and the request is a receipt for them. -/
+#guard executes ((deposit 1).writeU8 (base 17 + 88 + Tok.state) 2) [991, 6339, 60, 791, 44, 5, 91, requestSize]
+
+/- The amount does not buy 100 shares: it goes back behind the fee settlement. -/
+#guard executes (deposit 100) [900, 5803, 60, 700, 580, 5, 0, 0]
+
+/- The market is resolved: the amount goes back without a price and without a fee settlement. -/
+#guard executes ((deposit 1).writeU8 (base 3 + 88 + Mkt.status) 2) [900, 5000, 60, 700, 580, 5, 0, 0]
+
 /-! ### The premises can be met (proved) -/
 
 /-- The accounts of the checks of the redemption, with their bytes. -/
@@ -158,33 +205,17 @@ theorem leaving_met : PerpUpG0003.Payment.Input listed (arr + 8) 13 ∧ PerpUpG0
     KeyApart listed (arr + 8) 0 [2, 3, 6, 8] ∧ KeyApart listed (arr + 8) 2 [3, 6, 8] ∧ KeyApart listed (arr + 8) 3 [2, 6, 8] := by
   have m : LpRequested.Entry CurveChecks.room listed arr prog 21 := (LpRequestChecks.request_met 0).1
   generalize listed = s at m ⊢
-  have high := m.input.high
-  obtain ⟨i, e⟩ := LpTerminal.behind (s := s) (arr := arr) ⟨m.input.low, by omega, fun j l => m.input.acc j (by omega),
-    fun j k l l' => m.input.apart j k (by omega) (by omega)⟩
+  obtain ⟨i, e⟩ := LpTerminal.behind m.input (by decide)
   have next (j : UInt64) (l : j.toNat < 13) : (j + 1).toNat < 21 := by
     rw [show (j + 1).toNat = j.toNat + 1 from PerpUpG0003.Steps.plus (n := 1) (by simp; omega)]; omega
-  have key {x : UInt64} {js : List UInt64} (lx : x.toNat < 13) (lj : js.all (fun j => decide (j.toNat < 13)) = true)
-      (h : ∀ j ∈ js, readPubkey s (role s arr (x + 1) + 8) ≠ readPubkey s (role s arr (j + 1) + 8)) : KeyApart s (arr + 8) x js :=
-    fun j m => by
-      have a := h j m
-      rwa [← e x lx, ← e j (LpTerminal.small lj j m)] at a
-  refine ⟨i, m.own, by have := m.stack; omega, fun j k lj lk => ?_, fun j l => ?_, key (by decide) rfl fun j n => ?_,
-    key (by decide) rfl fun j n => ?_, key (by decide) rfl fun j n => ?_⟩
+  refine ⟨i, m.own, by have := m.stack; omega, fun j k lj lk => ?_, fun j l => ?_, LpTerminal.keys_behind m.input (by decide)
+    (fun j n => m.keys.pool j ?_) m.keys.market fun j n => ?_⟩
   · have a : Beside CurveChecks.room (role s arr (j + 1)) (role s arr (k + 1)) := m.spaced (j + 1) (k + 1) (next j lj) (next k lk)
     rwa [show s.readU64 (arr + 8 + 8 * j) = _ from e j lj, show s.readU64 (arr + 8 + 8 * k) = _ from e k lk]
   · have a : Sized CurveChecks.room s (role s arr (j + 1)) := m.lens (j + 1) (next j l)
     rwa [show s.readU64 (arr + 8 + 8 * j) = _ from e j l]
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at n
-    rcases n with rfl | rfl | rfl | rfl
-    · exact m.keys.pool 3 (by simp)
-    · exact m.keys.pool 4 (by simp)
-    · exact m.keys.pool 7 (by simp)
-    · exact m.keys.pool 9 (by simp)
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at n
-    rcases n with rfl | rfl | rfl
-    · exact m.keys.market 4 (by simp)
-    · exact m.keys.market 7 (by simp)
-    · exact m.keys.market 9 (by simp)
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at n ⊢
+    rcases n with rfl | rfl | rfl | rfl <;> simp
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at n
     rcases n with rfl | rfl | rfl
     · exact (m.keys.market 4 (by simp)).symm

@@ -28,11 +28,10 @@ instance (b p : UInt64) : Reads (requireOwnerless b p) := by only_reads [require
 section
 variable {room : UInt64 → Nat} {K V : UInt64 → Prop} {block : UInt64} {s r t : SvmState}
 
-/-- **The claim and the fee settlement behind it.** Of the accounts of the block they write market, portfolio, fee escrow and
-    vault, and counters of the pool. -/
-theorem claimed_goes {status : UInt64} (b : Block s block) (claim : claimPool block s = .ok () r)
+/-- **The claim or the refresh, and the fee settlement behind it.** Of the accounts of the block they write market, portfolio, fee
+    escrow and vault, and counters of the pool. -/
+theorem settled_goes (b : Block s block) (o : Opened block s r)
     (settle : settleFees block (acct s block Blk.pool + 88) r = .ok () t) (stack : 3600 ≤ s.stackSp.toNat)
-    (known : marketStatus (acct s block Blk.market) (acct s block Blk.pool + 88) s = .ok status s) (late : status ≠ 0)
     (housed : Housed room K s) (mine : ∀ i ∈ used, K (acct s block i))
     (writes : ∀ i ∈ [Blk.pool, Blk.market, Blk.portfolio, Blk.feeEscrow, Blk.vault], V (acct s block i)) (sub : ∀ y, V y → K y)
     (kp : KeyApart s block Blk.pool [Blk.market, Blk.portfolio, Blk.feeEscrow, Blk.vault])
@@ -41,8 +40,6 @@ theorem claimed_goes {status : UInt64} (b : Block s block) (claim : claimPool bl
     Goes 3504 room K V (acct s block Blk.pool) s t := by
   have k0 := mine Blk.pool (by decide)
   have a := housed.accounts _ k0
-  obtain ⟨_, op⟩ := claimPool_runs b (by omega) known late
-  have o := op.2 _ _ claim
   have l := o.lets room K housed mine
   have pool : Same (acct s block Blk.pool) s r := l.spares _ a (fun y m => housed.beside y _ m k0) fun _ y m => by
     rcases m with rfl | rfl
@@ -128,25 +125,17 @@ theorem keys_from (i : Input s block 13) (g : Goes k room K V (role s block 0) s
   rw [i.same g.ran x lx, i.same g.ran j (lj j m), g.lets.names _ (slots x lx), g.lets.names _ (slots j (lj j m))]
   exact h j m
 
-theorem claimed_from {status : UInt64} (i : Input s block 13) (g : Goes k room K V (role s block 0) s z)
+theorem settled_from (i : Input s block 13) (g : Goes k room K V (role s block 0) s z)
     (slots : ∀ j : UInt64, j.toNat < 13 → K (role s block j)) (writes : ∀ j ∈ [(0 : UInt64), 2, 3, 6, 8], V (role s block j))
-    (sub : ∀ y, V y → K y) (claim : claimPool block z = .ok () r) (settle : settleFees block (role s block 0 + 88) r = .ok () t)
-    (known : knownMarket (role s block 2) (role s block 0 + 88) z = .ok status z) (late : status ≥ 2)
-        (stack : 3600 ≤ z.stackSp.toNat)
+    (sub : ∀ y, V y → K y) (opened : Opened block z r) (settle : settleFees block (role s block 0 + 88) r = .ok () t)
+    (stack : 3600 ≤ z.stackSp.toNat)
     (kp : KeyApart s block 0 [2, 3, 6, 8]) (km : KeyApart s block 2 [3, 6, 8]) (kf : KeyApart s block 3 [2, 6, 8]) :
-    Goes (k + 3504) room K V (role s block 0) s t := by
+    Goes (k + 3504) room K V (role s block 0) s t ∧ Ran 3504 z t := by
   have e (j : UInt64) (l : j.toNat < 13) : acct z block j = role s block j := i.same g.ran j l
   have e0 := e 0 (by decide); have e2 := e 2 (by decide); have e3 := e 3 (by decide); have e6 := e 6 (by decide)
   have e8 := e 8 (by decide)
-  have read : marketStatus (role s block 2) (role s block 0 + 88) z = .ok status z := by
-    unfold knownMarket at known
-    obtain ⟨x, _, h, k⟩ := bind_ok.mp known
-    obtain rfl := (reads h).symm
-    obtain ⟨_, _, -, k⟩ := bind_ok.mp k
-    obtain ⟨rfl, -⟩ := pure_ok.mp k
-    exact h
-  have two := claimed_goes (room := room) (K := K) (V := V) (block_of (i.keep g.ran)) claim (by rw [e0]; exact settle) stack
-    (by rw [e0, e2]; exact read) (fun q => by rw [q] at late; exact absurd late (by decide)) g.lets.housed
+  have two := settled_goes (room := room) (K := K) (V := V) (block_of (i.keep g.ran)) opened (by rw [e0]; exact settle) stack
+    g.lets.housed
     (fun j m => by rw [e j (used_small j m)]; exact slots j (used_small j m)) (fun j m => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl | rfl | rfl | rfl
@@ -157,7 +146,27 @@ theorem claimed_from {status : UInt64} (i : Input s block 13) (g : Goes k room K
       · rw [e8]; exact writes 8 (by simp)) sub (keys_from i g slots (by decide) (small rfl) kp)
     (keys_from i g slots (by decide) (small rfl) km) (keys_from i g slots (by decide) (small rfl) kf)
   rw [e0] at two
-  exact g.trans two sub
+  exact ⟨g.trans two sub, two.ran⟩
+
+theorem claimed_from {status : UInt64} (i : Input s block 13) (g : Goes k room K V (role s block 0) s z)
+    (slots : ∀ j : UInt64, j.toNat < 13 → K (role s block j)) (writes : ∀ j ∈ [(0 : UInt64), 2, 3, 6, 8], V (role s block j))
+    (sub : ∀ y, V y → K y) (claim : claimPool block z = .ok () r) (settle : settleFees block (role s block 0 + 88) r = .ok () t)
+    (known : knownMarket (role s block 2) (role s block 0 + 88) z = .ok status z) (late : status ≥ 2)
+        (stack : 3600 ≤ z.stackSp.toNat)
+    (kp : KeyApart s block 0 [2, 3, 6, 8]) (km : KeyApart s block 2 [3, 6, 8]) (kf : KeyApart s block 3 [2, 6, 8]) :
+    Goes (k + 3504) room K V (role s block 0) s t := by
+  have e0 : acct z block Blk.pool = role s block 0 := i.same g.ran 0 (by decide)
+  have e2 : acct z block Blk.market = role s block 2 := i.same g.ran 2 (by decide)
+  have read : marketStatus (role s block 2) (role s block 0 + 88) z = .ok status z := by
+    unfold knownMarket at known
+    obtain ⟨x, _, h, k⟩ := bind_ok.mp known
+    obtain rfl := (reads h).symm
+    obtain ⟨_, _, -, k⟩ := bind_ok.mp k
+    obtain ⟨rfl, -⟩ := pure_ok.mp k
+    exact h
+  obtain ⟨_, op⟩ := claimPool_runs (block_of (i.keep g.ran)) (by omega) (by rw [e0, e2]; exact read) fun q => by
+    rw [q] at late; exact absurd late (by decide)
+  exact (settled_from i g slots writes sub (op.2 _ _ claim) settle stack kp km kf).1
 
 /-- A call that names the pool only where it may not write. -/
 theorem sent_from {m : Nat} {o : Order} {p : UInt64} (g : Goes k room K V p s z) (h : Sent m o z t) (kp : K p)
@@ -381,7 +390,7 @@ theorem burn_sent {token account mint holder amount : UInt64} {s t : SvmState}
     simp only [burns, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]; exact ⟨a1, a2, a3⟩)).2 _ _ h
 
 /-- The pool block begins at the second account. -/
-theorem behind {s : SvmState} {arr : UInt64} (i : Input s arr 16) : Input s (arr + 8) 13 ∧
+theorem behind {s : SvmState} {arr : UInt64} {n : Nat} (i : Input s arr n) (more : 14 ≤ n) : Input s (arr + 8) 13 ∧
     ∀ j : UInt64, j.toNat < 13 → role s (arr + 8) j = role s arr (j + 1) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -397,7 +406,34 @@ theorem behind {s : SvmState} {arr : UInt64} (i : Input s arr 16) : Input s (arr
   · show Aside (role s (arr + 8) j) (role s (arr + 8) k)
     rw [e, e]; exact i.apart _ _ (by rw [n j lj]; omega) (by rw [n k lk]; omega)
 
-theorem block_behind {s : SvmState} {arr : UInt64} (i : Input s arr 16) : Block s (arr + 8) := block_of (behind i).1
+/-- The keys of pool, market and portfolio, at their places in the block. -/
+theorem keys_behind {s : SvmState} {arr : UInt64} {n : Nat} (i : Input s arr n) (more : 14 ≤ n) (kp : KeyApart s arr 1 [3, 4, 7, 9])
+    (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9]) :
+    KeyApart s (arr + 8) 0 [2, 3, 6, 8] ∧ KeyApart s (arr + 8) 2 [3, 6, 8] ∧ KeyApart s (arr + 8) 3 [2, 6, 8] := by
+  have eb := (behind i more).2
+  have key {x : UInt64} {js : List UInt64} (lx : x.toNat < 13) (lj : ∀ j ∈ js, j.toNat < 13)
+      (h : KeyApart s arr (x + 1) (js.map (· + 1))) : KeyApart s (arr + 8) x js := fun j m => by
+    have a := h (j + 1) (List.mem_map_of_mem m)
+    change readPubkey s (role s arr (x + 1) + 8) ≠ readPubkey s (role s arr (j + 1) + 8) at a
+    rw [← eb x lx, ← eb j (lj j m)] at a
+    exact a
+  exact ⟨key (by decide) (small rfl) kp, key (by decide) (small rfl) km, key (by decide) (small rfl) kf⟩
+
+/-- An account that belongs to the Token program after a stretch did so before, unless its key is one of those that the stretch may
+    write. -/
+theorem owned_before {k n : Nat} {room : UInt64 → Nat} {s z : SvmState} {arr p x : UInt64} {js : List UInt64} (i : Input s arr n)
+    (spaced : Spaced room s arr n) (lx : x.toNat < n) (g : Goes k room (Slots s arr n) (Opens s arr p js) (role s arr p) s z)
+    (np : nameOf s arr x ≠ nameOf s arr p) (own : readPubkey z (role s arr x + 40) = tokenProgram) :
+    readPubkey s (role s arr x + 40) = tokenProgram ∨ ∃ j ∈ js, nameOf s arr x = nameOf s arr j := by
+  by_cases w : ∃ j ∈ js, nameOf s arr x = nameOf s arr j
+  · exact .inr w
+  have keep : Same (role s arr x) s z := g.lets.spares _ (i.acc x lx) (fun y ⟨j, lj, e⟩ => e ▸ spaced j x lj lx) fun _ y m => by
+    rcases m with rfl | ⟨j, m, rfl⟩
+    · exact np
+    · exact fun e => w ⟨j, m, e⟩
+  exact .inl ((keep.key (i.acc x lx) (o := 40) (by decide)).symm.trans own)
+
+theorem block_behind {s : SvmState} {arr : UInt64} (i : Input s arr 16) : Block s (arr + 8) := block_of (behind i (by decide)).1
 
 /-- The checks of the holder: they use stack only. -/
 theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s arr 16)
@@ -462,7 +498,7 @@ theorem terminal_pass {arr data program : UInt64} {s t : SvmState} {room : UInt6
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  obtain ⟨ib, eb⟩ := behind i
+  obtain ⟨ib, eb⟩ := behind i (by decide)
   have e0 : role s (arr + 8) 0 = role s arr 1 := eb 0 (by decide)
   have sl (j : UInt64) (l : j.toNat < 16) : Slots s arr 16 (role s arr j) := ⟨j, l, rfl⟩
   have slots (j : UInt64) (l : j.toNat < 13) : Slots s arr 16 (role s (arr + 8) j) := by
@@ -472,31 +508,9 @@ theorem terminal_pass {arr data program : UInt64} {s t : SvmState} {room : UInt6
     · exact sl 1 (by decide)
     · exact sl j (l j m)
   have wr (j : UInt64) (m : j ∈ [(3 : UInt64), 4, 7, 9]) : Opens s arr 1 [3, 4, 7, 9] (role s arr j) := .inr ⟨j, m, rfl⟩
-  have key {x : UInt64} {js : List UInt64} (lx : x.toNat < 13) (lj : ∀ j ∈ js, j.toNat < 13)
-      (h : ∀ j ∈ js, nameOf s arr (x + 1) ≠ nameOf s arr (j + 1)) : KeyApart s (arr + 8) x js := fun j m => by
-    have a := h j m
-    unfold nameOf at a
-    rw [← eb x lx, ← eb j (lj j m)] at a
-    exact a
-  have kp' : KeyApart s (arr + 8) 0 [2, 3, 6, 8] := key (by decide) (small rfl) (fun j m => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with (rfl | rfl | rfl | rfl)
-    · exact kp 3 (by simp)
-    · exact kp 4 (by simp)
-    · exact kp 7 (by simp)
-    · exact kp 9 (by simp))
-  have km' : KeyApart s (arr + 8) 2 [3, 6, 8] := key (by decide) (small rfl) (fun j m => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with (rfl | rfl | rfl)
-    · exact km 4 (by simp)
-    · exact km 7 (by simp)
-    · exact km 9 (by simp))
-  have kf' : KeyApart s (arr + 8) 3 [2, 6, 8] := key (by decide) (small rfl) (fun j m => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with (rfl | rfl | rfl)
-    · exact kf 3 (by simp)
-    · exact kf 7 (by simp)
-    · exact kf 9 (by simp))
+  obtain ⟨kp', km', kf'⟩ := keys_behind i (by decide) (fun j m => kp j (by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
+    rcases m with rfl | rfl | rfl | rfl <;> simp)) km kf
   unfold redeemResolved at run
   obtain ⟨p, z1, ck, a1⟩ := bind_ok.mp run
   obtain ⟨rfl, u, set, isPool, tok, status, known, late⟩ := redeemer_ok i ck (by omega)
@@ -586,15 +600,8 @@ theorem terminal_pass {arr data program : UInt64} {s t : SvmState} {room : UInt6
     (by rw [e0]; exact kp 15 (by simp))
   rw [e0] at g7
   have n14 := near (i.acc 14 (by decide)) top
-  refine ⟨isPool, (u.name n14.1 (by decide)).symm.trans tok, ?_, g7.passes i spaced⟩
-  by_cases w : ∃ j ∈ [(3 : UInt64), 4, 7, 9], nameOf s arr 15 = nameOf s arr j
-  · exact .inr w
-  have keep : Same (role s arr 15) s z5 := g5.lets.spares _ (i.acc 15 (by decide))
-      (fun y ⟨j, lj, e⟩ => e ▸ spaced j 15 lj (by decide))
-    fun _ y m => by
-      rcases m with rfl | ⟨j, m, rfl⟩
-      · exact (kp 15 (by simp)).symm
-      · exact fun e => w ⟨j, m, e⟩
-  exact .inl ((keep.key (i.acc 15 (by decide)) (o := 40) (by decide)).symm.trans (ok yes).1)
+  rw [e0] at g5
+  exact ⟨isPool, (u.name n14.1 (by decide)).symm.trans tok, owned_before i spaced (by decide) g5 (kp 15 (by simp)).symm (ok yes).1,
+    g7.passes i spaced⟩
 
 end PerpUpG0004.LpTerminal

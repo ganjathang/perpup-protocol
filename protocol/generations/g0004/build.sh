@@ -162,7 +162,7 @@ measured() {
     LpRequestChecks) echo '1600 100' ;;
     LpRequestRuns) echo '1600 65' ;;
     LpHistoryChecks) echo '2100 50' ;;
-    LpLeavingChecks) echo '2100 90' ;;
+    LpLeavingChecks) echo '2100 220' ;;
     LpAskedChecks) echo '2100 40' ;;
     CurveChecks) echo '1600 55' ;;
     *.so) echo '3000 30' ;; # the other certifications and the faulty Wrappers
@@ -266,7 +266,7 @@ module_of Wrapper/LpTable
 for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks LpCreated LpCohortCalls LpCohortStages LpCohortSettled LpCohortChecks \
   LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns \
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
-  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpAsked LpLeaving LpHistory LpHistoryChecks \
+  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpDeposited LpAsked LpLeaving LpHistory LpHistoryChecks \
   LpLeavingChecks LpAskedChecks; do prove "$module"; done
 prove MintProofs
 

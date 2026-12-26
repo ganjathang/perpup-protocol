@@ -8,9 +8,9 @@
 
   What the runtime and the called programs guarantee is written into the steps, one field each, with its source. Nothing is
   assumed about the books of the pool. Three instructions move the ledger: the settlement, the collection and the execution of a
-  redemption. Eight pass it by, which is proved too: `SettleFees`, `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`,
-  `RedeemResolved`, `RecoverOrphan`, `RequestDeposit` and `RequestRedeem`. That the rest leaves locked shares and release escrow
-  alone is an open obligation, `Leaves`, which names it.
+  redemption. Nine pass it by, which is proved too: `SettleFees`, `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`,
+  `RedeemResolved`, `RecoverOrphan`, `RequestDeposit`, `RequestRedeem` and the execution of a request to deposit. That the rest
+  leaves locked shares and release escrow alone is an open obligation, `Leaves`, which names it.
 -/
 import PerpUpG0004.LpBank
 import PerpUpG0004.LpStart
@@ -217,7 +217,8 @@ structure Redeeming (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t :
   apart : ∀ j ∈ [(2 : UInt64), 3, 4, 7, 9, 16, 17, 18, 19], E ≠ nameOf s arr j
 
 /-- An accepted run on the pool `P` of one of the instructions that pass by the locked shares (`LpLeaving.Accepted`): `SettleFees`,
-    `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`, `RedeemResolved`, `RecoverOrphan`, `RequestDeposit` or `RequestRedeem`. -/
+    `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`, `RedeemResolved`, `RecoverOrphan`, `RequestDeposit`, `RequestRedeem` or
+    `ExecuteLpRequest` for a request to deposit. -/
 structure Passing (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt64) (n : Nat) (p : UInt64)
     (own bound js : List UInt64) : Prop where
   run : LpLeaving.Accepted room s t arr program n p own bound js
@@ -860,8 +861,8 @@ theorem fresh_follows {W P E : Pubkey} {B : Bank} (h : Fresh W P E B) : Follows 
 /-! ### After any history -/
 
 /-- The open obligation: a run that `Other` stands for leaves the shares of the pool as they are and takes nothing from its
-    release escrow. These are `Graduate` and `ReserveMarket`, which create accounts, the execution of a request to
-    deposit, `Identity`, and every instruction on another pool. -/
+    release escrow. These are `Graduate` and `ReserveMarket`, which create accounts, `Identity`, and every instruction on another
+    pool. -/
 def Leaves (W P E : Pubkey) (Other : Bank → Bank → Prop) : Prop :=
   ∀ B C, PoolOf W E (B P) → Till (B E) → Other B C → Quiet W P E B C
 

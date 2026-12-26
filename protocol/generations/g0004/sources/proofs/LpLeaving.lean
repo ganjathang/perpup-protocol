@@ -3,12 +3,12 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   One statement for the instructions that pass by the locked shares: `SettleFees`, `ClaimFees`, `CollectLpRequest`,
-  `CancelLpRequest`, `RedeemResolved`, `RecoverOrphan`, `RequestDeposit` and `RequestRedeem`. An accepted run of any of them leaves
-  the pool's locked shares, epoch and unpaid amount as they were, creates or closes at most a request and a lot without shares, and
-  changes besides the pool and these only the accounts that its orders name as writable. The history takes all eight as one kind of
-  step.
+  `CancelLpRequest`, `RedeemResolved`, `RecoverOrphan`, `RequestDeposit`, `RequestRedeem`, and `ExecuteLpRequest` for a request to
+  deposit. An accepted run of any of them leaves the pool's locked shares, epoch and unpaid amount as they were, creates or closes
+  at most a request and a lot without shares, and changes besides the pool and these only the accounts that its orders name as
+  writable. The history takes all nine as one kind of step.
 -/
-import PerpUpG0004.LpTerminal
+import PerpUpG0004.LpDeposited
 import PerpUpG0004.LpAsked
 
 set_option autoImplicit false
@@ -67,6 +67,14 @@ inductive Accepted (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt6
       (¬ Lotless s data → KeyApart s arr 10 [0, 3, 4, 5] ∧ Zeroes room s arr program 11 9 10) →
       Accepted room s t arr program 11 1 [4, 10] [0, 3] [0, 3, 5]
 
+  /-- `ExecuteLpRequest` for a request to deposit: share mint, market, portfolio, fee escrow, vault, the owner's quote and share
+      accounts and the two escrows. The run closes the request or leaves it as a receipt. A request to deposit has no lot, and the
+      list repeats the request in the place of the lot, as the entry of the program writes it. -/
+  | execute {count : UInt64} : executeLpRequest arr program count s = .ok () t →
+      s.readU8 (role s arr 14 + 88 + Req.kind) = 0 → (count ≠ 21 → role s arr 20 = role s arr 14) →
+      KeyApart s arr 3 [4, 7, 9] → KeyApart s arr 4 [3, 7, 9] → KeyApart s arr 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19] →
+      Accepted room s t arr program 21 1 [14] [2, 3, 4, 7, 9, 18, 19] [2, 3, 4, 7, 9, 16, 17, 18, 19]
+
 /-- What the history needs to know of such a run. -/
 structure Leaving (s t : SvmState) (arr program : UInt64) (n : Nat) (p : UInt64) (own bound js : List UInt64) : Prop where
   place : p.toNat < n
@@ -96,10 +104,9 @@ theorem asked {s : SvmState} {arr : UInt64} (d : readPubkey s (role s arr 5 + 40
   · exact ⟨by decide, .inr d⟩
 
 /-- **Each of these instructions writes to the pool, to what it creates or closes and to accounts that its orders name, and to
-    nothing
-    else.** Which of the accounts `js` a cancellation writes depends on the run: `js'` are those. Which account is
-    created, closed or left as a receipt is not kept apart here: `LpAsked.deposit_asked`, `LpAsked.redeem_asked`,
-    `LpPassing.collect_pass` and `LpCancelled.cancel_pass` say it for each. -/
+    nothing else.** A cancellation and the execution of a deposit write only some of the accounts `js`: what they may write is among
+    `js'`. Which account is created, closed or left as a receipt is not kept apart here: `LpAsked.deposit_asked`,
+    `LpAsked.redeem_asked`, `LpPassing.collect_pass`, `LpCancelled.cancel_pass` and `LpDeposited.deposit_passes` say it for each. -/
 theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} {n : Nat} {p : UInt64}
     {own bound js : List UInt64} (h : Accepted room s t arr program n p own bound js) (i : Input s arr n) (mine : Near s program)
     (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr n) (lens : Lengths room s arr n) (kp : KeyApart s arr p js) :
@@ -170,5 +177,16 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
     · rcases made with e | ⟨q, z⟩
       · rw [e]; exact ⟨by decide, .inr free, .inr (.inl mark)⟩
       · exact ⟨by decide, .inr q, .inr (.inr z)⟩
+  | execute run kind alone km kf kr =>
+    obtain ⟨a, r, c, b⟩ := LpDeposited.deposit_passes i mine stack run kind spaced lens alone kp km kf kr
+    refine ⟨LpDeposited.written s arr, fun j m => LpDeposited.written_among m, by decide, a, fun j m => ?_, fun j m => ?_, b⟩
+    · obtain rfl := List.mem_singleton.mp m
+      exact ⟨by decide, .inl ⟨r.owner, .inl r.mark⟩, c.imp id .inl⟩
+    · rcases LpDeposited.written_of m with m | ⟨q, e | ⟨k, m, e⟩⟩
+      · exact named_bound (small rfl) m
+      · exact ⟨by rcases q with rfl | rfl <;> decide, .inr e⟩
+      · refine ⟨by rcases q with rfl | rfl <;> decide, .inl ⟨k, ?_, ?_, e⟩⟩ <;>
+        · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+          rcases m with rfl | rfl | rfl | rfl <;> simp
 
 end PerpUpG0004.LpLeaving

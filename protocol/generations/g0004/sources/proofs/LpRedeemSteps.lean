@@ -25,7 +25,7 @@ instance (w q h : UInt64) : Silent (recordEnd w q h) := by silent [recordEnd]
 instance (a d : UInt64) : Silent (closeRequest a d) := by silent [closeRequest]
 instance (w : UInt64) : Silent (closeEnded w) := by silent [closeEnded]
 
-/-! ### The burn -/
+/-! ### The burn and the mint -/
 
 /-- The order to the Token program to burn `amount` shares (8) out of `tokens`. It names the pool as signer. -/
 def burns (P : UInt64 → UInt64) (tokens amount : UInt64) : Order where
@@ -39,16 +39,30 @@ theorem burns_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 �
   simp only [burns]
   rw [h Blk.token (by decide), h Blk.shareMint (by decide), h Blk.pool (by decide)]
 
-/-- **The burn of shares** is one order to the Token program, for exactly this amount out of this token account. -/
-theorem burn_runs {block tokens amount : UInt64} {s : SvmState} (b : Block s block) (g : Account tokens) (mint :
+/-- The order to mint `amount` shares (7) into `tokens`. It names the pool as signer. -/
+def mints (P : UInt64 → UInt64) (tokens amount : UInt64) : Order where
+  program := P Blk.token
+  accounts := [(P Blk.shareMint, 1, 0), (tokens, 1, 0), (P Blk.pool, 0, 1)]
+  op := 7
+  amount := some amount
+
+/-- The order of `changeShares`: `mints` for 7 and `burns` for every other `op`. -/
+def changes (P : UInt64 → UInt64) (tokens op amount : UInt64) : Order where
+  program := P Blk.token
+  accounts := [(if op == 7 then P Blk.shareMint else tokens, 1, 0), (if op == 7 then tokens else P Blk.shareMint, 1, 0),
+    (P Blk.pool, 0, 1)]
+  op := op.toUInt8
+  amount := some amount
+
+/-- **A change of the shares** is one order to the Token program, for exactly this amount. -/
+theorem change_runs {block tokens op amount : UInt64} {s : SvmState} (b : Block s block) (g : Account tokens) (mint :
     Account (acct s block Blk.shareMint))
     (room : 416 ≤ s.stackSp.toNat) :
-    Runs [Placed (burns (acct s block) tokens amount)] (Sent 416 (burns (acct s block) tokens amount) s)
-      (changeShares block tokens 8 amount) s := by
+    Runs [Placed (changes (acct s block) tokens op amount)] (Sent 416 (changes (acct s block) tokens op amount) s)
+      (changeShares block tokens op amount) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := b.low; have h2 := b.high
   unfold changeShares
-  simp only [show ((8 : UInt64) == 7) = false from rfl, Bool.false_eq_true, ite_false]
   refine .next fun buf s0 al => .next fun _ _ a1 => .next fun _ _ a2 => .next fun _ s1 k1 => .next fun _ s2 k2 =>
     .next fun _ s3 k3 => .next fun _ _ d1 =>
     .next fun _ _ d2 => .next fun _ _ k4 => .next fun _ s4 k5 => .next fun sg u k6 => ?_
@@ -77,8 +91,9 @@ theorem burn_runs {block tokens amount : UInt64} {s : SvmState} (b : Block s blo
     v.readU64 (block + 8 * i) = acct s block i := by
     have e := slot h2 k
     exact (f.word (by omega) (by omega)).trans (b.same us.ran k)
-  have f1 := (Filled.start (b := buf) (i := 88) (n := 256) (s := s0)).add (c := 0) m1 i1 rfl rfl (by decide) z
-  have f2 := f1.add (c := 1) m2 i2 (b.same us.ran (by decide)) rfl (by decide) z
+  have f1 := (Filled.start (b := buf) (i := 88) (n := 256) (s := s0)).add (c := 0) m1 i1
+    (by rw [b.same us.ran (by decide)]) rfl (by decide) z
+  have f2 := f1.add (c := 1) m2 i2 (by rw [b.same us.ran (by decide)]) rfl (by decide) z
   have f3 := f2.add (c := 2) m3 i3 (b.same us.ran (by decide)) rfl (by decide) z
   have e1 := slot h2 (i := Blk.token) (by decide)
   have e0 : (Blk.token).toNat = 10 := rfl
@@ -88,17 +103,31 @@ theorem burn_runs {block tokens amount : UInt64} {s : SvmState} (b : Block s blo
   rw [(wrote64 _ (by omega)).r64 (by omega) (by omega), (wrote8 _).r64 (by omega) (by omega), word f3 _ (by decide)] at k5
   have w := signs_ok k6 (by omega)
   rw [e4] at w
-  have high : ∀ a ∈ (burns (acct s block) tokens amount).accounts, Account a.1 := by
+  have high : ∀ a ∈ (changes (acct s block) tokens op amount).accounts, Account a.1 := by
     intro a m
-    simp only [burns, List.mem_cons, List.not_mem_nil, or_false] at m
+    simp only [changes, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl
-    · exact g
-    · exact mint
+    · dsimp only; split <;> assumption
+    · dsimp only; split <;> assumption
     · exact b.acc _ (by decide)
-  have len : (burns (acct s block) tokens amount).accounts.length = 3 := rfl
+  have len : (changes (acct s block) tokens op amount).accounts.length = 3 := rfl
   exact sends (by omega) handled high ⟨(ordered_as (d1 := 257) (k := 3) (p := 272) (c' :=
-    Placed (burns (acct s block) tokens amount)) us e (by omega) f3 k5 w len (by decide) high fun _ _ _ p => p).1,
+    Placed (changes (acct s block) tokens op amount)) us e (by omega) f3 k5 w len (by decide) high fun _ _ _ p => p).1,
     (ordered_called (d1 := 257) (k := 3) (p := 272) us e (by omega) f3 k5 w len (by decide) high).2⟩
+
+/-- **The burn of shares** is one order to the Token program, for exactly this amount out of this token account. -/
+theorem burn_runs {block tokens amount : UInt64} {s : SvmState} (b : Block s block) (g : Account tokens) (mint :
+    Account (acct s block Blk.shareMint))
+    (room : 416 ≤ s.stackSp.toNat) :
+    Runs [Placed (burns (acct s block) tokens amount)] (Sent 416 (burns (acct s block) tokens amount) s)
+      (changeShares block tokens 8 amount) s := change_runs (op := 8) b g mint room
+
+/-- **The mint of shares** is one order to the Token program, for exactly this amount into this token account. -/
+theorem mint_runs {block tokens amount : UInt64} {s : SvmState} (b : Block s block) (g : Account tokens) (mint :
+    Account (acct s block Blk.shareMint))
+    (room : 416 ≤ s.stackSp.toNat) :
+    Runs [Placed (mints (acct s block) tokens amount)] (Sent 416 (mints (acct s block) tokens amount) s)
+      (changeShares block tokens 7 amount) s := change_runs (op := 7) b g mint room
 
 /-! ### Words of accounts, and words of the stack in use -/
 
