@@ -6,9 +6,9 @@
   the amount back, because the market is not open, the request is too old or the amount buys no share; or it settles the fees, moves
   the cost of the shares into the capital of the pool and mints the shares. What an account of the owner cannot take stays owed, and
   the request becomes a receipt; otherwise it is closed. No branch writes the count of locked shares, the epoch or the unpaid amount,
-  and none orders a change to a lot, a record or the release escrow, which are not among the accounts by their roles; that no
-  account has the key of the release escrow is a premise of the history (`LpHistory.Passing.apart`). So the ledger needs no step
-  of its own for this instruction.
+  and none orders a change to a lot, a record or the release escrow, which are not among the accounts by their roles; that none of
+  the nine accounts that an order may write has the key of the release escrow is a premise of the history
+  (`LpHistory.Passing.apart`). So the ledger needs no step of its own for this instruction.
 -/
 import PerpUpG0004.LpTerminal
 import PerpUpG0004.LpExecuted

@@ -160,7 +160,7 @@ def minting (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt6
     lists it when the instruction has 20 accounts. The pool names its release escrow. -/
 def deposit (least : UInt64) : SvmState :=
   let s := putWords start [(base 14 + 88 + Req.amount, 540), (base 14 + 88 + Req.minOut, least),
-    (base 3 + 88 + Mkt.lastOracleSlot, 1000), (base 3 + 88 + Mkt.maxStaleness, 100)]
+    (base 14 + 88 + Req.maxForfeit, 0), (base 3 + 88 + Mkt.lastOracleSlot, 1000), (base 3 + 88 + Mkt.maxStaleness, 100)]
   let s := list (s.writeU8 (base 14 + 88 + Req.kind) 0) ((List.range 20).map UInt64.ofNat ++ [14])
   { putWords s [(arr + 8 * 20, base 14)] with cpiHandler := LpFeeChecks.adding minting }
 def executed (s : SvmState) := executeLpRequest arr prog 20 s
@@ -171,12 +171,18 @@ def moved (t : SvmState) : List UInt64 :=
   [t.readU64 (base 2 + 88 + mintSupply), t.readU64 (base 4 + 88 + Pfl.capital), held t (base 18), held t (base 19),
     held t (base 16), held t (base 17), t.readU64 (base 14 + 88 + Req.owedShares), t.readU64 (base 14 + 80)]
 
-/-- The premises and conclusions of the step, the premises that `Accepted.execute` adds, and what the run has `moved`. -/
+/-- The request is closed, or it has the mark of a request and can be collected. -/
+def ended (t : SvmState) : Bool :=
+  t.readU64 (base 14 + 80) == 0 ||
+    t.readU64 (base 14 + 88) == requestMagic && t.readU8 (base 14 + 88 + Req.state) == stateCollectible.toUInt8
+
+/-- The premises and conclusions of the step, the premises that `Accepted.execute` adds, how the request has `ended`, and what the
+    run has `moved`. -/
 def executes (s : SvmState) (after : List UInt64) : Bool :=
   let r := executed s
   passes r s 21 1 [14] [2, 3, 4, 7, 9, 18, 19] [2, 3, 4, 7, 9, 16, 17, 18, 19] && books (s, base 1) == (100, 7, 500) &&
     s.readU8 (role s arr 14 + 88 + Req.kind) == 0 && role s arr 20 == role s arr 14 && apart s 3 [4, 7, 9] && apart s 4 [3, 7, 9] &&
-    apart s 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19] && moved (exit r s) == after
+    apart s 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19] && ended (exit r s) && moved (exit r s) == after
 
 #guard moved (deposit 1) == [900, 5000, 600, 700, 40, 5, 0, requestSize]
 
@@ -184,7 +190,8 @@ def executes (s : SvmState) (after : List UInt64) : Bool :=
    the fees. -/
 #guard executes (deposit 1) [991, 6339, 60, 700, 44, 96, 0, 0]
 
-/- The owner's share account is frozen: the shares go into the share escrow, and the request is a receipt for them. -/
+/- The owner's share account is frozen: the shares go into the share escrow, and the request is a receipt for them that can
+   be collected. -/
 #guard executes ((deposit 1).writeU8 (base 17 + 88 + Tok.state) 2) [991, 6339, 60, 791, 44, 5, 91, requestSize]
 
 /- The amount does not buy 100 shares: it goes back behind the fee settlement. -/

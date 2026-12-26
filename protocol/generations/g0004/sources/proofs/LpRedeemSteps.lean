@@ -46,7 +46,8 @@ def mints (P : UInt64 → UInt64) (tokens amount : UInt64) : Order where
   op := 7
   amount := some amount
 
-/-- The order of `changeShares`: `mints` for 7 and `burns` for every other `op`. -/
+/-- The order of `changeShares`. Its opcode is `op`, reduced to a byte. The share mint comes before `tokens` if `op` is 7, and after
+    it otherwise. So it is `mints` for 7 and `burns` for 8, the two that the Wrapper uses. -/
 def changes (P : UInt64 → UInt64) (tokens op amount : UInt64) : Order where
   program := P Blk.token
   accounts := [(if op == 7 then P Blk.shareMint else tokens, 1, 0), (if op == 7 then tokens else P Blk.shareMint, 1, 0),
