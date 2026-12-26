@@ -6,7 +6,7 @@
 // Usage: node lp-vectors.mjs <json>
 import {readMarket, readPortfolio} from './core-accounts.mjs';
 import * as ix from './instructions/lp.mjs';
-import {holding} from './portfolio-assert.mjs';
+import {afterFill, holding} from './portfolio-assert.mjs';
 import {readPrice, readRecord, readReference, readShares} from './pool-accounts.mjs';
 import * as values from './pool-values.mjs';
 import {readMint} from './token-accounts.mjs';
@@ -44,6 +44,13 @@ const redemption = shares === undefined ? null
   : values.resolvedRedemption(inputs, clock, BigInt(shares), {held: held === undefined ? undefined : BigInt(held), minOut: BigInt(minOut ?? 0), flags: flags ?? 1});
 const steps = price ? values.markSteps(values.asFound(inputs, market), inputs.price.price) : null;
 const last = input.last && values.lastShares(state, BigInt(input.last.extinguished), BigInt(input.last.held));
-const holds = input.holder && holding(readPortfolio(account(input.holder), c.core), market, c.market);
-console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last, steps, holds},
+const holds = input.holder && holding(readPortfolio(account(input.holder), c.core), market, c.market, c.dex);
+// Both sides of each trade: what the taker holds after a full fill, and what the maker holds.
+const fills = input.fills?.map(({market: before, taker, maker, buys, quantity}) => {
+  const market = readMarket(account(before), c.core);
+  const [x, y] = [taker, maker].map(k => holding(readPortfolio(account(k), c.core), market, c.market, c.dex));
+  const all = BigInt(quantity);
+  return [afterFill(market, x, y, {buys, quantity: all}), afterFill(market, y, x, {buys: !buys, quantity: all})];
+});
+console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last, steps, holds, fills},
   (_, value) => (typeof value === 'bigint' ? value.toString() : value)));

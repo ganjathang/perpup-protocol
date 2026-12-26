@@ -6,8 +6,8 @@
 //
 // Core fills an order of the pool's matcher up to its quantity, so a trade is bound by two assertions: `AROUND_TRADE.before`
 // right before it and `AROUND_TRADE.after` right behind it, the second with the holding that a full fill leaves. Raw units and
-// contracts are compared on both sides, so another fill passes only where Core's rounding hides it: a few millionths of a
-// contract at most, and none when the position is closed. One assertion alone does not bind the filled quantity.
+// contracts are compared on both sides, so another fill passes only where Core's rounding hides it: at most two millionths
+// of a contract, and none when the position is closed. One assertion alone does not bind the filled quantity.
 import {SIDE} from './core-accounts.mjs';
 
 /** The bits of `mask`. */
@@ -35,17 +35,63 @@ export function contractsOf(market, of, raw) {
 
 /**
  * The values that the program compares, by the names that `assertPortfolio` takes, from a read portfolio and the read market at
- * the address `key`. Null when the program refuses the two: no such portfolio or market, or a position of another market of
- * this address.
+ * the address `key`; `dex` is the DEX of the release. Null when the program refuses the two: no such portfolio or market,
+ * another DEX, or a position of another market of this address.
  */
-export function holding(portfolio, market, key) {
-  if (!portfolio || !market?.marketId || market.state === 'tombstoned' || portfolio.dex !== market.dex) return null;
+export function holding(portfolio, market, key, dex) {
+  if (!dex) throw new TypeError('a holding needs `dex`, the DEX of the release');
+  if (!portfolio || !market?.marketId || market.state === 'tombstoned') return null;
+  if (portfolio.dex !== dex || market.dex !== dex) return null;
   const legs = portfolio.legs.filter(leg => leg.market === key || leg.marketId === market.marketId);
   if (legs.length > 1 || legs.some(leg => leg.market !== key || leg.marketId !== market.marketId)) return null;
   const leg = legs[0] ?? {side: SIDE.none, rawBasis: 0n, posPnl: 0n};
   return {marketId: market.marketId, side: leg.side, quantity: leg.rawBasis, pendingProfit: leg.posPnl,
     freeCapital: portfolio.capital, backing: portfolio.capital + portfolio.totalLockedMm,
     effective: contractsOf(market, leg.side, leg.rawBasis)};
+}
+
+/** Core's bound on the raw units of a side (`MAX_RAW`). */
+const MAX_UNITS = 10_000_000_000_000_000n;
+const least = (a, b) => (a < b ? a : b);
+
+/**
+ * One side of the market in a fill, as `move` of Core's `Impl/TradeSides.lean`: one trader takes `removes` contracts off the
+ * `had` units worth `held`, the other adds `adds`. Added units are rounded down and removed ones up.
+ */
+function moved({units, contracts}, had, held, removes, adds) {
+  const even = units === contracts;
+  if (contracts === 0n && !even && (adds !== 0n || removes !== held)) return null;
+  const added = adds === 0n || even ? adds : adds * units / contracts;
+  const taken = removes === held ? had : (removes * units + contracts - 1n) / contracts;
+  const after = {units: units - taken + added, contracts: contracts - removes + adds};
+  return after.units > MAX_UNITS ? null : {after, taken, added};
+}
+
+/**
+ * What the taker holds once all `quantity` contracts of a trade with the `maker` are filled: `marketId`, `side`, `quantity` and
+ * `effective` for the assertion behind the trade. `taker` and `maker` are what `holding` gives of the two portfolios before it,
+ * with the same `market`; a refresh changes none of these values. The caller adds `freeCapital`, the least that may be left. The
+ * two values that `AROUND_TRADE.after` does not select are zero. With `onlyReduces`, `quantity` has to be within the position.
+ * Null when Core cannot count the fill. That Core and the maker accept it otherwise, or fill all of it, is not said: a pool fills
+ * no more than its own position when a trade reduces that.
+ */
+export function afterFill(market, taker, maker, {buys, quantity}) {
+  if (quantity <= 0n || taker.marketId !== market.marketId || maker.marketId !== market.marketId) return null;
+  const [buyer, seller] = buys ? [taker, maker] : [maker, taker];
+  const had = (who, of) => (who.side === of ? who.quantity : 0n);
+  const [buyerShort, sellerLong] = [had(buyer, SIDE.short), had(seller, SIDE.long)];
+  const [heldShort, heldLong] = [contractsOf(market, SIDE.short, buyerShort), contractsOf(market, SIDE.long, sellerLong)];
+  const [covers, sells] = [least(quantity, heldShort), least(quantity, heldLong)];
+  const long = moved({units: market.rawBasisLong, contracts: market.oiLong}, sellerLong, heldLong, sells, quantity - covers);
+  const short = moved({units: market.rawBasisShort, contracts: market.oiShort}, buyerShort, heldShort, covers, quantity - sells);
+  if (!long || !short) return null;
+  const units = buys ? {long: had(taker, SIDE.long) + long.added, short: buyerShort - short.taken}
+    : {long: sellerLong - long.taken, short: had(taker, SIDE.short) + short.added};
+  const side = units.long ? SIDE.long : units.short ? SIDE.short : SIDE.none;
+  const raw = units.long || units.short;
+  const then = {rawBasisLong: long.after.units, oiLong: long.after.contracts,
+    rawBasisShort: short.after.units, oiShort: short.after.contracts};
+  return {marketId: market.marketId, side, quantity: raw, effective: contractsOf(then, side, raw), pendingProfit: 0n, backing: 0n};
 }
 
 /** What the program's codes say. The first selected condition that fails decides, in the order of the bits. */

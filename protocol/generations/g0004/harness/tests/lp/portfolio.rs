@@ -274,6 +274,48 @@ impl World {
     }
 }
 
+impl World {
+    /// One reviewed trade between two assertions: it passes with all that holds, and with each condition broken that can be,
+    /// before it and after it, the whole packet fails. Gives the bits that were broken before and after, and what the trader
+    /// holds then.
+    #[track_caller]
+    fn fails_with_each(&self, p: &Pool, what: &str, user: &str, order: (bool, bool, u64)) -> ((u8, u8), Claim) {
+        let (buys, only_reduces, quantity) = order;
+        let trade = self.ix_trade(p, user, buys, only_reduces, quantity);
+        let (before, after) = self.reviewed(p, user, &trade);
+        let packet = |b: Claim, a: Claim| self.packet(p, user, b, trade.clone(), a);
+        let mut done = self.clone();
+        let ixs = packet(before.with(BEFORE), after.with(AFTER));
+        let out = send(&mut done, &[&wallet(user)], &ixs);
+        assert!(out.accepted, "{what}: {} from {}", out.error, out.program);
+        assert_eq!(done.claim_of(p, portfolio_of(user)), after, "{what}");
+        let plain: Vec<Instruction> = ixs.iter().filter(|ix| ix.program_id != wrapper()).cloned().collect();
+        let alone = send(&mut self.clone(), &[&wallet(user)], &plain);
+        println!("[measure] {what} with both assertions: {} CU, {} bytes; without: {} CU, {} bytes",
+            out.cu, out.bytes, alone.cu, alone.bytes);
+        assert!(out.bytes <= 1_232 && out.bytes - alone.bytes <= 146 && out.cu - alone.cu <= 2_000, "{what}");
+
+        let selected = |c: Claim| if c.effective == 0 { 0xffu8 } else { 0xfd };
+        let mut broken = (0u8, 0u8);
+        for (bit, code) in CONDITIONS.iter().enumerate() {
+            let break_it = |c: Claim| match bit {
+                1 => (c.effective != 0).then_some(c.with(2)),
+                2 => (c.profit != 0).then(|| c.broken(2).with(4)),
+                _ => Some(c.broken(bit).with(1 << bit)),
+            };
+            if let Some(b) = break_it(before) {
+                self.rolls_back(&format!("{what}, bit {bit} before"), &packet(b, after.with(selected(after))), user, 3, *code);
+                broken.0 |= 1 << bit;
+            }
+            if let Some(a) = break_it(after) {
+                self.rolls_back(&format!("{what}, bit {bit} after"), &packet(before.with(selected(before)), a), user, 1, *code);
+                broken.1 |= 1 << bit;
+            }
+        }
+        (broken, after)
+    }
+}
+
 #[test]
 fn a_trade_fails_with_each_condition_and_leaves_no_trace() {
     let (mut world, p) = World::positioned(50_000_000);
@@ -282,38 +324,18 @@ fn a_trade_fails_with_each_condition_and_leaves_no_trace() {
     world.trade(&p, "tom", false, true, 4 * step);
     world.trade(&p, "ann", true, false, step);
     let tom_holds = world.position(&p, portfolio_of("tom")).unwrap().raw;
-    for (what, user, buys, only_reduces, quantity) in [("an opening", "ann", true, false, step),
-        ("a reduction", "tom", false, true, step),
-        ("a full close", "tom", false, true, tom_holds), ("a turn to the other side", "ann", false, false, 2 * step)] {
-        let trade = world.ix_trade(&p, user, buys, only_reduces, quantity);
-        let (before, after) = world.reviewed(&p, user, &trade);
-        let packet = |b: Claim, a: Claim| world.packet(&p, user, b, trade.clone(), a);
-        let mut done = world.clone();
-        let ixs = packet(before.with(BEFORE), after.with(AFTER));
-        let out = send(&mut done, &[&wallet(user)], &ixs);
-        assert!(out.accepted, "{what}: {} from {}", out.error, out.program);
-        assert_eq!(done.claim_of(&p, portfolio_of(user)), after, "{what}");
-        let plain: Vec<Instruction> = ixs.iter().filter(|ix| ix.program_id != wrapper()).cloned().collect();
-        let alone = send(&mut world.clone(), &[&wallet(user)], &plain);
-        println!("[measure] {what} with both assertions: {} CU, {} bytes; without: {} CU, {} bytes",
-            out.cu, out.bytes, alone.cu, alone.bytes);
-        assert!(out.bytes <= 1_232 && out.bytes - alone.bytes <= 146 && out.cu - alone.cu <= 2_000, "{what}");
-
-        let selected = |c: Claim| if c.effective == 0 { 0xffu8 } else { 0xfd };
-        for (bit, code) in CONDITIONS.iter().enumerate() {
-            let break_it = |c: Claim| match bit {
-                1 => (c.effective != 0).then_some(c.with(2)),
-                2 => (c.profit != 0).then(|| c.broken(2).with(4)),
-                _ => Some(c.broken(bit).with(1 << bit)),
-            };
-            if let Some(b) = break_it(before) {
-                world.rolls_back(&format!("{what}, bit {bit} before"), &packet(b, after.with(selected(after))), user, 3, *code);
-            }
-            if let Some(a) = break_it(after) {
-                world.rolls_back(&format!("{what}, bit {bit} after"), &packet(before.with(selected(before)), a), user, 1, *code);
-            }
-        }
+    for (what, user, order) in [("an opening", "ann", (true, false, step)), ("a reduction", "tom", (false, true, step)),
+        ("a full close", "tom", (false, true, tom_holds)), ("a turn to the other side", "ann", (false, false, 2 * step))] {
+        world.fails_with_each(&p, what, user, order);
     }
+
+    // Ann gains more than the pool loses. The rest is the loss of Tom, who is short and has not paid it.
+    world.trade(&p, "ann", true, false, 2 * step);
+    world.trade(&p, "tom", false, false, tom_holds + 2 * step);
+    world.mark_to(&p, 55_000_000);
+    let (broken, after) = world.fails_with_each(&p, "a reduction with an unpaid gain", "ann", (false, true, step));
+    assert!(after.profit > 0 && after.effective > 0, "{after:?}");
+    assert_eq!(broken, (0xff, 0xff), "every condition was broken before the trade and after it");
 }
 
 /// What the assertions are for: another trade came first, so that the same signed order does something else.
@@ -508,6 +530,75 @@ fn the_client_reads_and_builds_the_assertion() {
         assert_eq!(ix, claim.ix(k, p.market), "{holds}");
         world.holds("what the client read", ix);
     }
+}
+
+/// The client counts the position after a full fill as Core does, for the taker and for the pool, on sides that were cut.
+#[test]
+fn the_client_knows_the_holding_after_a_full_fill() {
+    let (mut world, p) = World::graduated();
+    for user in ["tom", "ann", "cat"] { world.trader(user, 1_000 * USDC); }
+    for (user, buys) in [("tom", true), ("ann", false)] { world.trade(&p, user, buys, false, if buys { 9 } else { 4 }); }
+    let holders = [portfolio_of("tom"), portfolio_of("ann"), p.portfolio];
+    let places = holders.map(|k| world.leg(&p, k).0);
+    let k_of = [world.u(p.market, 304), world.u(p.market, 312)];
+    let mut draw = Draw(0x9e37_79b9_7f4a_7c15);
+    let (mut kinds, mut cut) = (std::collections::BTreeMap::new(), 0);
+    for _ in 0..6 {
+        let (mut asked, mut done) = (vec![], vec![]);
+        for _ in 0..12 {
+            let mut world = world.clone();
+            // The pool on one side, Ann on the other, Tom on either.
+            let pool_side = 1 + draw.below(2);
+            let sides = [1 + draw.below(2), 3 - pool_side, pool_side];
+            let most = [12, 3_000][draw.below(2) as usize];
+            let raws = [0; 3].map(|_: u64| 1 + draw.below(most));
+            let units = [1, 2].map(|side| (0..3).filter(|i| sides[*i] == side).map(|i| raws[i]).sum::<u64>());
+            let room = units[0].min(units[1]);
+            let contracts = room - draw.below(room.div_ceil(2));
+            for i in 0..3 {
+                world.patch(holders[i], |a| {
+                    a.data[places[i] + 1] = sides[i] as u8;
+                    put(&mut a.data, places[i] + 48, &raws[i].to_le_bytes());
+                    put(&mut a.data, places[i] + 56, &k_of[sides[i] as usize - 1].to_le_bytes());
+                });
+            }
+            for side in 0..2 {
+                world.patch_u64(p.market, OI_LONG + 8 * side, contracts);
+                world.patch_u64(p.market, RAW_LONG + 8 * side, units[side]);
+            }
+            let user = ["tom", "tom", "tom", "cat"][draw.below(4) as usize];
+            let k = portfolio_of(user);
+            let before = world.claim_of(&p, k);
+            // Against its own position the pool fills no more than that in one trade. Such an order asks for no more.
+            let pool = world.claim_of(&p, p.portfolio).effective;
+            let buys = if pool == 0 { pool_side == 2 } else { draw.below(2) == 0 };
+            let room = if buys == (pool_side == 1) { pool } else { 2 * most };
+            // Every third order is for exactly the position, if there is one.
+            let exactly = before.effective > 0 && before.effective <= room && draw.below(3) == 0;
+            let quantity = if exactly { before.effective } else { 1 + draw.below(room) };
+            let taker = world.dumped(k);
+            let (market, maker) = (world.dumped(p.market), world.dumped(p.portfolio));
+            asked.push(serde_json::json!({ "market": market, "taker": taker, "maker": maker, "buys": buys,
+                "quantity": quantity.to_string() }));
+            world.trade(&p, user, buys, false, quantity);
+            let after = world.claim_of(&p, k);
+            let kind = match (before.side, after.side) { (0, _) => "opens", (_, 0) => "closes", (a, b) if a != b => "turns",
+                _ if (before.side == 1) == buys => "adds", _ => "reduces" };
+            *kinds.entry(kind).or_insert(0) += 1;
+            cut += u32::from(units.iter().all(|u| *u > contracts));
+            done.push([after, world.claim_of(&p, p.portfolio)]);
+        }
+        let answer = world.answer(&p, None, serde_json::json!({}), serde_json::json!({ "fills": asked }));
+        for (told, held) in answer["fills"].as_array().unwrap().iter().zip(&done) {
+            for (told, held) in told.as_array().unwrap().iter().zip(held) {
+                let told = (told["side"].as_u64().unwrap() as u8, number(&told["quantity"]), number(&told["effective"]));
+                assert_eq!(told, (held.side, held.quantity, held.effective));
+            }
+        }
+        assert_eq!(answer["fills"].as_array().unwrap().len(), done.len());
+    }
+    println!("{kinds:?}, both sides cut in {cut}");
+    assert!(kinds.len() == 5 && cut > 20, "{kinds:?}, {cut}");
 }
 
 trait Tap: Sized {

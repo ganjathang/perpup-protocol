@@ -300,12 +300,16 @@ another. A portfolio that names the market by its key or its number alone, or tw
 The first selected condition that fails decides. 1465 is a wrong market, 1472 a wrong portfolio; the released code for a portfolio,
 1464, has another meaning here (`errOtherMarket`).
 
-Core may fill an order in part. A trade is therefore bound by two assertions with bits 0 and 7, one right before it and one
-right behind it with the holding after a full fill, the second with bit 3 too (`AROUND_TRADE` in `client/portfolio-assert.mjs`).
-One of the two alone does not bind the filled quantity. With both, another fill passes only where Core's rounding hides it, on a
-side that was cut. By hand that is at most three units, each a millionth of a contract, and none when the position is closed. In a
-count of all cases with up to 15 units a side it was at most one, in drawn cases with up to 4,000 at most two. The bound is not
-proved. The harness has a case with one unit. The two assertions add 144 bytes and about 1,150 compute units to a transaction.
+Core may fill an order in part. A trade is therefore bound by two assertions with bits 0 and 7, one right before it and one right
+behind it with the holding after a full fill, the second with bit 3 too (`AROUND_TRADE` in `client/portfolio-assert.mjs`). One of
+the two alone does not bind the filled quantity. With both, another fill passes only where Core's rounding hides it, on a side
+that was cut. Two fills that begin and end alike differ by at most two units, each a millionth of a contract: by none when the
+position is closed, by one when it is reduced, turned to the other side or opened from nothing, by two when it is added to. This
+is derived by hand from Core's rounding (`Impl/TradeSides.lean`) and not a theorem here. Two are possible: a buyer with 2 raw
+units long, worth 1 contract, has 11 units worth 7 after a fill of 5 with 13 units and 7 contracts on the long side, and after one
+of 7 with 37 and 26, where the seller closes 11 and 10 units. The client's tests have this case and a count of small ones, the
+harness one with a difference of one. `afterFill` of the same file gives the holding after a full fill; the harness compares it
+with Core's. The two assertions add 144 bytes and about 1,150 compute units to a transaction.
 
 `LpAsserted.lean` of `sources/proofs/` is about an accepted run:
 

@@ -7,6 +7,7 @@
 // core. A lot is named only where the request has one.
 import {SYSTEM_PROGRAM} from '../addresses.mjs';
 import {pack} from '../bytes.mjs';
+import {CONDITION} from '../portfolio-assert.mjs';
 import {REQUEST_KIND, epochEndAddress, lotAddress, requestAddress} from '../pool-accounts.mjs';
 import {REDEEM_FLAGS} from '../pool-values.mjs';
 import {payer as paying, readonly, signer, writable} from './metas.mjs';
@@ -79,8 +80,9 @@ export const recoverOrphan = c => instruction(c, block(c), ['u8', 15]);
 /**
  * What a portfolio holds in one market, checked beside a trade. Of `c` it needs `wrapper` and `market` alone. `mask`
  * takes the bits of `CONDITION` in portfolio-assert.mjs, whose `holding` gives the values: `quantity` is in Core's raw
- * units, `effective` in contracts.
+ * units, `effective` in contracts. A `backing` beyond 64 bits is refused if the mask selects it, and sent as zero if not.
  */
 export const assertPortfolio = (c, {portfolio, mask, marketId, side, quantity, pendingProfit, freeCapital, backing,
   effective}) => instruction(c, [readonly(portfolio), readonly(c.market)], ['u8', 17], ['u8', mask],
-  ['u64', marketId], ['u8', side], ...[quantity, pendingProfit, freeCapital, backing, effective].map(value => ['u64', value]));
+  ['u64', marketId], ['u8', side], ...[quantity, pendingProfit, freeCapital,
+    mask & CONDITION.backing || backing < 1n << 64n ? backing : 0n, effective].map(value => ['u64', value]));
