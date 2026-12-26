@@ -529,10 +529,12 @@ structure Plan where
   read : SvmState
 
 /-- The run from `s` reaches the plan's values: the steps before lead from `s` to `g.values`, and the payment is what
-    `terminalPayment` returns for the values and the instruction's data. -/
+    `terminalPayment` returns for the values and the instruction's data, whose word for the shares is still that of the entry, the
+    one that the burn names. -/
 structure Tied (s : SvmState) (arr data program : UInt64) (g : Plan) : Prop where
   reached : sweeping arr data program s = .ok () g.values
   read_ : valuing (arr + 8) g.values = .ok g.at_ g.read
+  shares_ : g.read.readU64 (data + 1) = s.readU64 (data + 1)
   pay_ : terminalPayment data g.at_ g.read = .ok g.pay g.read
   positioned_ : g.positioned = g.read.readU64 (g.at_ + PoolVal.positioned)
 
@@ -617,7 +619,7 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
     obtain ⟨g, k⟩ := this
     exact ⟨{ g with place := place }, k.1, fun a t e => by
       obtain ⟨r1, r2, r3, r4⟩ := k.2 a t e
-      exact ⟨r1, r2, r3, r4.1, r4.2, r4.3, r4.4⟩⟩
+      exact ⟨r1, r2, r3, r4.1, r4.2, r4.3, r4.4, r4.5⟩⟩
   refine Runs.pick first.1 fun _ z2 cl => ?_
   have open2 := first.2 _ _ cl
   have r2 := u.ran.trans open2.ran
@@ -632,7 +634,7 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
     obtain ⟨g, k⟩ := this
     exact ⟨{ g with later := later, reward := reward, lp := lp, buffer := buffer }, k.1, fun a t e => by
       obtain ⟨r1, r2, r3, r4⟩ := k.2 a t e
-      exact ⟨r1, r2, r3, r4.1, r4.2, r4.3, r4.4⟩⟩
+      exact ⟨r1, r2, r3, r4.1, r4.2, r4.3, r4.4, r4.5⟩⟩
   refine Runs.pick second.1 fun _ z3 sf => ?_
   have g3 := swept_goes i stack ck cl sf spaced lens kp km kf
   have q3 := g3.ran.room; have q3' := g3.ran.low
@@ -709,6 +711,6 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
     have : PoolVal.positioned.toNat ≤ 64 := by decide
     omega)] at pay'
   exact ⟨pay'.1, fun _ _ _ => ⟨signed, isPool, tok.back u (near (ac 14 (by decide)) top), swept,
-    bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, rv, rfl⟩⟩, tp, rfl⟩⟩
+    bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, rv, rfl⟩⟩, same, tp, rfl⟩⟩
 
 end PerpUpG0004.LpPayees
