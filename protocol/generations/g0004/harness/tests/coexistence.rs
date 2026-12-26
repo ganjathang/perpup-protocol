@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 //! Both lines side by side on one FEED: a market of the released line keeps working on its Register and Curve
 //! while markets of this line start on their own, the same coin included, and no program takes the other line's
-//! records.
+//! records. A holder moves pool shares of a coin from the released pool into this line's (`coexistence/move.rs`,
+//! which needs Node for the client).
 //!
 //! HARNESS_G3_{WRAPPER,VERIFIER,CORE,ADAPTER,MATCHER}_ELF name the programs of the released line's candidate,
 //! HARNESS_{REGISTER,CURVE,FEED}_ELF its Register, Curve and FEED; the other variables are those of `graduation.rs`.
@@ -20,6 +21,11 @@ use solana_keypair::Keypair;
 use solana_message::{v0, AddressLookupTableAccount, VersionedMessage};
 use solana_signer::Signer;
 use solana_transaction::versioned::VersionedTransaction;
+
+mod client {
+    use super::*;
+    include!("coexistence/client.rs");
+}
 
 /// The released line's programs with its own harness.
 mod old {
@@ -77,6 +83,8 @@ mod new {
     include!("graduation/trader.rs");
     include!("coexistence/new.rs");
 }
+
+include!("coexistence/move.rs");
 
 #[test]
 fn a_released_market_keeps_working_while_a_new_one_starts() {

@@ -93,3 +93,78 @@ fn refusals(world: &World, own_site: &Site, slot: Address, curve: Address) -> [(
         (out.accepted, out.program, out.error)
     })
 }
+
+/// Mint A graduates on this line as well.
+pub fn graduates_mint_a(platform: &mut Platform) {
+    let world = &mut platform.0;
+    let site = site_a();
+    // The released line has opened the FEED's accounts of the mint; this line's curve needs a price of now.
+    world.run(|w| step_open_at(w, &site));
+    world.run(|w| step_buy(w, &site, "alice", 10_000_000));
+    world.pass(61);
+    world.round_at(&site, 5_000_000, DEPTH);
+    world.publish(&site);
+    world.complete(&site);
+    let reserve = world.ix_reserve(&site, 0);
+    accepted(world, &[reserve], &[]);
+    world.pass(1);
+    let g = world.graduation_of(site, 0);
+    accepted(world, &g.ixs(), &[]);
+}
+
+impl Platform {
+    pub fn adopt(&mut self, sim: Sim) { self.0.sim = sim; }
+    pub fn sim_of(&self) -> Sim { self.0.sim.clone() }
+    /// The shares that `paid` gets in a pool without a position: the least to accept, and what the pool will mint.
+    pub fn quote_shares(&self, paid: u64) -> (u64, u64) {
+        let (world, p) = (&self.0, Pool::new(site_a(), 0));
+        let supply = u64_at(&world.data(key_at(&world.data(p.key), 80)), 36);
+        let base = world.word(p.portfolio, 104) + world.word(p.market, 392);
+        let shares = (u128::from(paid) * u128::from(supply) / u128::from(base)) as u64;
+        (shares, shares)
+    }
+    /// The deposit the client builds, and its execution at a later price. Returns the shares minted and the USDC gone.
+    pub fn deposits(&mut self, user: &str, amount: u64, min_out: u64) -> (u64, u64) {
+        let p = Pool::new(site_a(), 0);
+        let share_mint = key_at(&self.0.data(p.key), 80);
+        let shares = shares_of(user, share_mint);
+        self.0.share_account(user, share_mint);
+        let (held, cash) = (self.0.tokens(shares), self.0.tokens(quote_of(user)));
+        self.sends(user, "request-deposit", serde_json::json!({ "amount": amount.to_string(), "minOut": min_out.to_string(), "nonce": 1 }));
+        self.priced_again(&p);
+        self.sends(user, "execute", serde_json::json!({ "nonce": 1 }));
+        (self.0.tokens(shares) - held, cash - self.0.tokens(quote_of(user)))
+    }
+}
+
+impl Platform {
+    /// The same price once more, taken by the market: a request made before it can be executed.
+    fn priced_again(&mut self, p: &Pool) {
+        let world = &mut self.0;
+        let key = price_key(p.site.mint, p.unit);
+        let price = world.word(key, 73);
+        world.pass(4);
+        let round = Round { unit: p.unit, ..world.round(p.site.mint, p.unit, price) };
+        world.deliver(&round);
+        let record = Instruction { program_id: adapter_program(), data: vec![2, 1], accounts: vec![w(p.adapter), r(key)] };
+        let crank = Instruction { program_id: adapter_program(), data: vec![1], accounts: vec![r(p.adapter), w(p.market), r(p.oracle), r(core())] };
+        accepted(world, &[ix_publish(p.site.mint, p.unit), record, crank], &[]);
+    }
+    #[track_caller]
+    fn sends(&mut self, user: &str, command: &str, mut args: serde_json::Value) {
+        let world = &self.0;
+        let site = serde_json::json!({ "curve": curve_program().to_string(), "wrapper": wrapper().to_string(), "core": core().to_string(),
+            "adapterProgram": adapter_program().to_string(), "matcherProgram": matcher_program().to_string(), "dex": dex().to_string(),
+            "vault": vault().to_string(), "quoteMint": quote().to_string(), "tokenProgram": TOKEN.to_string(), "mint": site_a().mint.to_string(),
+            "epoch": site_a().epoch });
+        let p = Pool::new(site_a(), 0);
+        args["userQuote"] = quote_of(user).to_string().into();
+        args["userShares"] = shares_of(user, key_at(&world.data(p.key), 80)).to_string().into();
+        let (slot, now) = world.now();
+        let (rent_base, rent_per_byte) = world.rent_terms();
+        let node = client::Node { slot, now, rent_base, rent_per_byte };
+        let built = client::command(&world.sim, node, &site, wallet(user).pubkey(), command, &args);
+        let out = send_by(&mut self.0, &wallet(user), &[], &[vec![compute_limit(1_400_000)], built].concat());
+        assert!(out.accepted, "newer {user} {command}: {} from {}", out.error, out.program);
+    }
+}

@@ -702,6 +702,43 @@ They leave open:
   shares avoids that; `lastShares` of `client/pool-values.mjs` suggests one and blocks nothing.
 - While such a rest exists the pool is not empty: it takes joiners, at a price that includes the buffer.
 
+## Getting out with a key and a public node
+
+`client/exits.mjs` builds the way out of every holding in one coin, `client/holdings.mjs` says what comes next or what
+is waited for, and `client/exit-cli.mjs` sends it. All of it reads a public node and no service.
+
+    node exit-cli.mjs status --rpc URL --config site.json --wallet ADDRESS
+    node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json [--send]
+
+`site.json` names `curve`, `wrapper`, `core`, `adapterProgram`, `matcherProgram`, `dex`, `vault`, `quoteMint`,
+`tokenProgram`, `mint` and `epoch`. Without `--send` a command is only simulated. Positions are told across markets;
+`close`, `clear`, `claim`, `resolve` and `wind-down` take the configuration of the coin whose market they act on.
+
+| State | What the wallet does | Command | What it waits for, if not at once | Test |
+|---|---|---|---|---|
+| Curve shares, curve open | sells to the curve | `sell` | nothing | `curve_shares_leave_without_a_market` |
+| Shares of a full curve, market not started | reopens, then sells | `reopen`, `sell` | 600 s after the curve filled | `curve_shares_leave_without_a_market` |
+| Free trading money | withdraws | `withdraw --portfolio` | nothing; what open positions need as initial margin waits until they are closed | `every_holding_leaves_after_the_price_stopped`, `positions_in_two_markets_are_taken_over_and_the_first_market_closes` |
+| Position, market running | closes against the pool at the last price | `close --portfolio --limit` | if the close is refused: the end of the market, which anyone starts 9001 slots after the last price | `every_holding_leaves_after_the_price_stopped` |
+| Positions in several markets | closes each | `close` per coin | as above | `every_holding_leaves_after_the_price_stopped` |
+| Pending request | cancels, or executes with a price published after it | `cancel --nonce`, `execute --nonce` | cancel: 286 slots; longer if a price was published after it | `every_holding_leaves_after_the_price_stopped` (cancel), `positions_in_two_markets_…` (execute) |
+| Returned deposit | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
+| Owed payout | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
+| Pool shares | asks to redeem | `request-redeem`, then `execute` | a price published after the request | `every_holding_leaves_after_the_price_stopped` (the request comes back), `positions_in_two_markets_…` (paid) |
+| Locked shares | settles, then collects | `settle-locked`, `collect-locked --lot` | a price at most 286 slots old, or the market resolved | `every_holding_leaves_after_the_price_stopped` |
+| Shares of an ended market | redeems | `settle-fees`, `redeem` | the market resolved, which anyone does (`wind-down`, `clear`, `resolve`); locked shares are settled first | `every_holding_leaves_after_the_price_stopped` |
+| Position in an ended market | clears, claims, withdraws | `wind-down`, `clear`, `resolve`, `claim`, `withdraw` | the market resolved | `every_holding_leaves_after_the_price_stopped` |
+
+The waits are the programs' rules (see "The pool's shares"). How long locked shares can
+wait in a running market is not bounded here.
+
+### Moving pool shares to a newer release
+
+Two steps, each signed by the holder: `request-redeem --min USDC --flags 5` with the site of the released pool (flags 5:
+nothing is locked, a request the pool cannot pay in full comes back), then `request-deposit --amount USDC --min SHARES`
+with the site of the newer pool; each request is followed by `execute`. If the deposit fails the USDC stays with the
+holder. Of a released pool this client only does `request-redeem`, `execute`, `cancel` and `collect`.
+
 ## A new curve after an emptied pool
 
 The Register gives a coin its next curve when its last market is resolved, superseded by a later release, or emptied.
@@ -837,8 +874,10 @@ the statements, in the sections above.
   set or all empty here, so that one read at the place of another would go unnoticed.
 
 Covered runs: an adapter with two Pyth feeds, trades with and without a named price and "only reduce", a matcher fill, a takeover and a
-liquidation in one market. **Not run:** an adapter without a quote feed, the custom, Chainlink and Switchboard formats, a takeover
-across several markets, and a close of the first market. Op 0, 1 and 2 of the OracleAdapter are literals in upstream's dispatch, and the
+liquidation in one market. **Not run:** an adapter without a quote feed, the custom, Chainlink and Switchboard formats, and the command
+line of the exits against a real node. The suite `exits` runs a takeover across several markets and a close of the first market;
+`coexistence` moves pool shares from the released pool into this line's and checks the shares minted, a failed deposit, and that
+locked shares and a receipt in the released pool stay byte for byte. Op 0, 1 and 2 of the OracleAdapter are literals in upstream's dispatch, and the
 decimals of a mint have no upstream accessor: only the harness checks these. The matcher fill of these runs is answered by the harness's
 own small matcher, not by the pool's.
 

@@ -96,3 +96,100 @@ impl World {
     /// The release the pool graduated into, as its record names it.
     fn head_of(&self, p: &Pool) -> Address { key_at(&self.data(p.key), 432) }
 }
+
+/// The released pool of mint A as the move finds it: Alice has locked shares and a receipt beside her unlocked
+/// shares, and the market is flat again.
+pub struct Released { world: World, pool: Pool }
+
+/// Nonce of the receipt: a deposit that was returned and not collected.
+const RECEIPT: u32 = 101;
+const LOCK_LOT: u32 = 7;
+
+pub fn locks_and_returns(sim: Sim) -> Released {
+    let mut world = World { sim };
+    let p = Pool::new(site_a(), 1);
+    world.trader("tom", 1_000 * USDC);
+    world.pass(1);
+    world.next_round(&p, world.shown(&p));
+    world.crank(&p);
+    let quantity = world.largest(&p);
+    world.trade(&p, "tom", true, quantity);
+    // Most of Alice's shares: more than the free money pays, so the rest is locked.
+    let q = redemption("alice", world.tokens(world.shares(&p, "alice")) * 3 / 4);
+    let request = world.redeems(&p, &q);
+    world.priced(&p);
+    world.executes(&p, request);
+    assert!(world.u(p.lot(at("alice"), LOCK_LOT).0, 96) > 0, "nothing was locked");
+    // Alice asks for more shares than a deposit can give, into an account that is closed by then: a receipt.
+    let d = Deposit { min_out: MAX, ..deposit("alice", 10 * USDC) };
+    world.share_account(d.user, world.share_mint(&p));
+    let request = world.deposits(&p, &d);
+    let token = quote_of("alice");
+    let kept = world.sim.get_account(&token).unwrap();
+    world.sim.set_account(token, Account { lamports: kept.lamports, data: vec![], owner: kept.owner, executable: false, rent_epoch: kept.rent_epoch });
+    world.priced(&p);
+    world.executes(&p, request);
+    world.sim.set_account(token, kept);
+    assert!(world.u(p.request(at("alice"), RECEIPT).0, 184) > 0, "no receipt");
+    world.trade(&p, "tom", false, quantity);
+    Released { world, pool: p }
+}
+
+/// `shares` of `total` out of `money`, rounded down.
+fn part(shares: u64, money: u64, total: u64) -> u64 { (u128::from(shares) * u128::from(money) / u128::from(total)) as u64 }
+
+impl World {
+    /// A price published now and taken by the market, so that a request made before it can be executed.
+    fn priced(&mut self, p: &Pool) {
+        self.pass(1);
+        self.market_at(p, self.shown(p));
+    }
+    fn largest(&self, p: &Pool) -> u64 { self.u(key_at(&self.data(p.portfolio), 112), 400) / 2 }
+}
+
+impl Released {
+    fn site(&self) -> serde_json::Value {
+        serde_json::json!({ "curve": curve_program().to_string(), "wrapper": wrapper().to_string(), "core": core().to_string(),
+            "adapterProgram": adapter_program().to_string(), "matcherProgram": matcher_program().to_string(), "dex": dex().to_string(),
+            "vault": vault().to_string(), "quoteMint": quote().to_string(), "tokenProgram": TOKEN.to_string(), "mint": site_a().mint.to_string(),
+            "epoch": site_a().epoch })
+    }
+    fn command(&self, user: &str, command: &str, mut args: serde_json::Value) -> Vec<Instruction> {
+        let (slot, now) = self.world.now();
+        let (rent_base, rent_per_byte) = self.world.rent_terms();
+        args["userQuote"] = quote_of(user).to_string().into();
+        args["userShares"] = self.world.shares(&self.pool, user).to_string().into();
+        let node = client::Node { slot, now, rent_base, rent_per_byte };
+        client::command(&self.world.sim, node, &self.site(), at(user), command, &args)
+    }
+    #[track_caller]
+    fn sends(&mut self, user: &str, command: &str, args: serde_json::Value) {
+        let ixs = [vec![compute_limit(1_400_000)], self.command(user, command, args)].concat();
+        let out = send_by(&mut self.world, &wallet(user), &[], &ixs);
+        assert!(out.accepted, "released {user} {command}: {} from {}", out.error, out.program);
+    }
+    pub fn cash(&self, user: &str) -> u64 { self.world.tokens(quote_of(user)) }
+    /// The user's locked shares and the receipt, byte for byte.
+    pub fn kept(&self, user: &str) -> (u64, Vec<u8>, Vec<u8>) {
+        let p = &self.pool;
+        (self.world.u(p.key, pol::LOCKED), self.world.data(p.lot(at(user), LOCK_LOT).0), self.world.data(p.request(at(user), RECEIPT).0))
+    }
+    /// Every unlocked share for at least the holder's part of the pool's money. Returns what was paid.
+    pub fn redeems(&mut self, user: &str) -> u64 {
+        let p = self.pool;
+        let shares = self.world.tokens(self.world.shares(&p, user));
+        let total = u64_at(&self.world.data(self.world.share_mint(&p)), 36) + self.world.u(p.key, pol::LOCKED);
+        let least = part(shares, self.world.u(p.portfolio, pfl::CAPITAL), total);
+        assert!(least > 0);
+        let cash = self.cash(user);
+        // No lock: what the pool cannot pay in full comes back whole.
+        self.sends(user, "request-redeem", serde_json::json!({ "minOut": least.to_string(), "flags": 5, "nonce": 1 }));
+        self.world.priced(&p);
+        self.sends(user, "execute", serde_json::json!({ "nonce": 1 }));
+        let paid = self.cash(user) - cash;
+        assert!(paid >= least && self.world.tokens(self.world.shares(&p, user)) == 0, "{paid} {least}");
+        paid
+    }
+    pub fn sim(&self) -> Sim { self.world.sim.clone() }
+    pub fn takes_over(&mut self, sim: Sim) { self.world.sim = sim; }
+}
