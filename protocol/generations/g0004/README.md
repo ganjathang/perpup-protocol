@@ -143,8 +143,9 @@ About the functions of the programs, not the compiled binary, and about one acce
   `reserve_money` (`Ten`, about `m`) a stack pointer of at least 20,000 in `m`. These are address bounds.
 - `Entered` and `Ten` are about states inside the run. The statements from the entry derive them from the same layout at
   the entry of the function: the list with each account once (`Start`, `Ten`) and a stack pointer of at least 120,000 for
-  `graduate` and 21,000 for `reserveMarket`. That the entry point hands the functions such a list is not derived: it reads the
-  list from the transaction's input, and accounts given twice or closer than their room are outside the statements.
+  `graduate` and 21,000 for `reserveMarket`. That an accepted walk of the entry point over the accounts leaves such a list is
+  proved ([From the loader to a function](#from-the-loader-to-a-function)), but not yet joined to these two functions. Accounts
+  given twice or closer than their room are outside the statements.
 - What a call leaves alone is not assumed: it follows from the runtime for successful calls (`call_outside`) and from how the program lists the accounts of its calls (`Listing`), which is proved for each of them. An account
   that a call is not given keeps its header except lamports and its first 4,104 data bytes, and so does one whose key is
   none of the keys that the call names as writable. An account that is given keeps its key.
@@ -154,9 +155,9 @@ About the functions of the programs, not the compiled binary, and about one acce
 - The state records for each account the length of data with which it was serialized, the length in its header is at most
   10,240 bytes more, and so many fit its room (`Sized`, `Lengths`). The statements from the entry of `graduate` and
   `reserveMarket` ask that the recorded length is the one in the header (`Recorded`). The runtime model's loader records it
-  so for every account that it serializes for the first time (`loaded_sized`); that a run of a function begins in such a
-  state is not derived. From there on it is proved, not assumed: nothing in a run changes the record, and the length in a
-  header may change but stays within that bound. The runtime refuses a call that lengthens an account further, and the
+  so for every account that it serializes for the first time (`loaded_sized`), and it is still so for every list that an
+  entry point makes (`Handed.recorded`); that is not yet joined to these two functions. From there on it is proved, not
+  assumed: nothing in a run changes the record, and the length in a header may change but stays within that bound. The runtime refuses a call that lengthens an account further, and the
   program's own steps leave the length as it is or, where a lot is closed, set it to zero.
 - So no premise of these statements is about what a called program does or writes. `graduate_joined` has one, `Ran`.
 - `handover_conserves` also assumes that the curve record's key is none of the keys of the five accounts that its calls may
@@ -660,7 +661,8 @@ They leave open:
   not stated. That the fee settlement leaves these three alone is listed under [What is assumed](#what-is-assumed).
 - that an accepted run of the program's entry point is one of the steps of a history (`Step`), listed under
   [What is assumed](#what-is-assumed). The steps are about the functions that the dispatch calls. That it reads the transaction's
-  input into the account list, layout, data and stack that they ask for is not derived, for any instruction. One example is that
+  input into the account list, layout, data and stack that they ask for is not derived, for any instruction of the
+  Wrapper. One example is that
   it gives `executeLpRequest` 21 accounts as `Entry` and, for a deposit, `accepted_leaves` and `deposit_orders` ask for them.
   That every opcode of the dispatch has its step is read off the program.
 - that shares which go back arrive in the owner's account, and the balance of the share escrow after a burn, which the program does
@@ -722,24 +724,49 @@ market. New:
 
 | Theorem | Statement |
 | --- | --- |
-| `assert_emptied_reads` | A successful `AssertEmptiedV1` writes nothing and has found the pool owned by the release's Wrapper, of this release, market and share mint, the mint of Token with supply zero, and no share locked, waiting or owed |
+| `assert_emptied_reads` | A successful `AssertEmptiedV1` writes nothing and has found a release record of the Register that names the program with the given id as its Verifier, and the pool owned by the release's Wrapper, of this release, market and share mint, the mint of Token with supply zero, and no share locked, waiting or owed |
 | `mark_after_assertion`, `assert_names`, `mark_asks` | A successful `markEmptied` called the Verifier of the market's release with success, with the release, market, pool and share mint that the record names, and set the flag after it |
 | `emptied_only_by_assertion`, `emptied_is_permanent`, `emptied_keeps_market`, `emptied_is_never_recommended` | Of the Register's transition model: the flag is set only by `MarkEmptied` and only if the Verifier asserts the pool of the record empty, is never cleared, changes nothing else of the market, and ends recommendation |
 | `empty_stays_empty`, `empty_runs_empty` | Of the pool model: from a total of zero no step and no accepted run creates a share |
 | `no_share_outside_execution`, `no_share_by_redemption` | Of the program: requests, cancelling, collecting, the settlement of locked shares, the redemption after the resolution, recovery, the fees, and the return and redemption paths of an execution make no call that mints |
 | `no_share_by_deposit`, `no_share_by_priced_redemption` | Of the program: an execution of a deposit that reads a total of zero makes no such call, nor does a priced execution of a redemption |
 | `nothing_deposited`, `empty_deposit_returns` | A pool without a share mints none for a deposit: its execution is the return |
+| `emptied_on_chain` | The same of a whole instruction and of the accounts as the chain stores them: if the Verifier's entry point accepts data that begins with 4, from the state that the loader makes, the instruction names four different accounts, none writable or signing, and they are such a release, market, pool and share mint; the release names the program that ran |
 
 **Not proved.**
 
 - That no instruction as a whole creates a share in an emptied pool. The program theorems speak of the handlers and paths they
-  name, not of the dispatch, the collection loops ([issue 32](https://github.com/ganjathang/perpup-protocol/issues/32)) or
+  name, not of the Wrapper's instructions from the loader on ([issue 32](https://github.com/ganjathang/perpup-protocol/issues/32)) or
   `executeLpRequest` for a deposit. The total that an execution reads is not connected to the four values the Verifier checks. A
   minting call here means one with three accounts whose data starts with 7 or 14.
 - What the Verifier's assertion means in the Register's model: it takes the answer as given. No refinement connects
   the model's `MarkEmptied` to the handler, whose call `mark_asks` states.
 
 `MarkEmptied` and `Curve.Open` in one transaction, and the sizes, are measured by `harness/tests/reopen.rs`.
+
+## From the loader to a function
+
+The statements about functions ask for a state in which the accounts lie apart, a list of them stands on the stack, and so on.
+These theorems lead there from the state that the runtime model's loader makes of an instruction (`serializeTxWithCpi`), for the
+stored accounts, any list of accounts and signers, any data and any answers of called programs. They speak of the runtime model,
+not of the validator. The one premise is the size of the input (`Small`): at most 255 accounts, no length that wraps, and an end
+below 2^62.
+
+| Theorem | Statement |
+| --- | --- |
+| `small_of_limits` | `Small` holds for at most 255 accounts of at most 10 MiB each and at most 10 KiB of instruction data |
+| `Handed.shows` | For a list of `n` accounts as an entry point makes it (`Handed`): at position `i` the function finds the key that the instruction names there, with the owner, lamports, length and data that the chain stores, and the marks for signing and writing as the instruction asks |
+| `Handed.input`, `Handed.spaced`, `Handed.recorded`, `Handed.keys_apart` | For such a list the premises `Input`, `Spaced` and `Recorded` hold, and, if no account is repeated, the keys at different positions differ |
+| `Handed.before_data`, `data_place`, `Keeps.data_byte`, `Keeps.program_key` | The instruction data and the program's id lie above every account of the list, and hold the bytes and the id of the instruction |
+| `opened`, `Wrapper.dispatched`, `Verifier.dispatched` | A run of the entry point of the Wrapper or the Verifier is refused, or it is the run of the function that belongs to the first byte of the data, and only the stack has changed before |
+| `Wrapper.collected` | An accepted walk of the Wrapper over the accounts (`collect`) leaves such a list, writes nothing else, and no account is repeated |
+| `Wrapper.collected_paired` | The same for the walk of the pool instructions (`collectPaired`), where an account may be repeated only at a position for which the instruction permits a pair, and only from the other position of that pair |
+| `Verifier.from_loader` | **The Verifier whole.** A run of its entry point is refused, or it is the run of the function of one of the five operations, with exactly the accounts and the length of data of that operation, no account repeated, none writable or signing, the list as above, and the instruction's data and the program's id at the places given to the function |
+| `small_met` | The premise holds of an `AssertEmptiedV1` built from bytes. That the entry point accepts it, and refuses it with an account repeated, writable or signing, with another count or length, or with a locked share, is evaluated by `#guard` in `LoaderChecks.lean`, not proved |
+
+A refused run ends with an error, and the runtime keeps nothing of it. Not joined yet: the Wrapper's functions behind its dispatch,
+the Register and the Curve. The matcher's statements about accepted calls speak of its entry point already, by upstream's
+reasoning about handlers.
 
 ## What is assumed
 
@@ -776,9 +803,11 @@ the statements, in the sections above.
 - **The entry point gives each function what its premises ask for.** For each opcode it runs the function that the statements
   name, with the accounts of the transaction in their order, the instruction data and the program's id, laid out as the
   premises about layout, recorded lengths and stack ask. This rests on the loader, on the reading of the input and on the
-  dispatch. No theorem derives it, for any instruction. The statements are about these functions; as statements about
-  instructions they need it, the steps of a pool's history (`Step`) included. A proof is planned before Mainnet
-  ([issue 32](https://github.com/ganjathang/perpup-protocol/issues/32)).
+  dispatch. For the Verifier it is proved, for all five operations. For the Wrapper the dispatch and the walks over the accounts
+  are proved, but not joined to its functions; for the Register and the Curve no theorem derives it
+  ([From the loader to a function](#from-the-loader-to-a-function)). The statements are about these functions; as statements
+  about instructions they need it, the steps of a pool's history (`Step`) included. The proof for the other programs is planned
+  before Mainnet ([issue 32](https://github.com/ganjathang/perpup-protocol/issues/32)).
 - **The Token program leaves the length of an account as it is** when it moves tokens or changes the authority of a mint. This
   is the last part of `Ran`, for the five accounts that the Token program may write in the `handover`. It is a property of that
   program, not of calls.

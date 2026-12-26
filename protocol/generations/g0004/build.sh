@@ -248,7 +248,7 @@ prove() {
   job "$1" "$programs_path" '' "$programs/PerpUpG0004/$1.lean" '' "$check_proofs" \
     env LEAN_PATH="$programs_path" python3 -B "$check_proofs" "$programs/PerpUpG0004/$1.lean"
 }
-for module in Steps GraduationSpec VerifierProofs LayoutProof EmptiedProofs; do prove "$module"; done
+for module in Steps GraduationSpec VerifierProofs LayoutProof; do prove "$module"; done
 
 # The Register and the Curve: the released line's proofs, checking this line's sources. They import its reasoning about
 # payments and orders under its own names.
@@ -258,7 +258,9 @@ for module in Steps Payment Orders; do
   module_job "$programs_path" "$programs" "$programs" "PerpUpG0003/$module"
 done
 # What the calls of a graduation and of a reservation leave untouched: these use the same reasoning.
-for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationProofs EntryProofs; do prove "$module"; done
+for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationProofs EntryProofs EmptiedProofs; do prove "$module"; done
+# From the state that the loader makes to the premises of the functions.
+for module in LoaderInput LoaderEntry LoaderWrapper LoaderVerifier LoaderEmptied LoaderChecks; do prove "$module"; done
 stage_proofs "$programs/PerpUpG0004" "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean
 for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
 for module in HandoverMoney HandoverJoined; do prove "$module"; done

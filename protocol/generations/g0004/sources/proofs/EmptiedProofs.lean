@@ -5,7 +5,7 @@
   A market whose pool has no share left: what the Verifier's assertion reads, and that such a pool mints no share for a
   deposit. Every theorem is about the function that the program calls, for every state of the memory.
 -/
-import PerpUpG0004.Steps
+import PerpUpG0003.Steps
 import PerpUpG0004.Verifier.Operating
 import PerpUpG0004.Wrapper.LpExecute
 
@@ -116,19 +116,22 @@ theorem same_ok {a b err : UInt64} {u : Unit} {s t : SvmState} (h : Verifier.req
   exact ⟨x2, c2⟩
 
 theorem release_read {a program d : UInt64} {s t : SvmState} (h : Verifier.releaseRecord a program s = .ok d t) :
-    t = s ∧ d = a + 88 := by
+    t = s ∧ d = a + 88 ∧
+      readPubkey s (a + 40) =
+        ⟨Verifier.REGISTER_PROGRAM_0, Verifier.REGISTER_PROGRAM_1, Verifier.REGISTER_PROGRAM_2, Verifier.REGISTER_PROGRAM_3⟩ ∧
+      s.readU64 (a + 80) = Verifier.releaseSize ∧ readPubkey s (a + 88 + Verifier.Rel.verifier) = readPubkey s program := by
   unfold Verifier.releaseRecord at h
   obtain ⟨_, _, h1, h⟩ := bind_ok.mp h
-  obtain ⟨x1, -⟩ := key_read h1
+  obtain ⟨x1, owner⟩ := key_read h1
   rw [x1] at h
   obtain ⟨_, _, h2, h⟩ := bind_ok.mp h
-  obtain ⟨-, x2⟩ := require_ok.mp h2
+  obtain ⟨c2, x2⟩ := require_ok.mp h2
   rw [x2] at h
   obtain ⟨_, _, h3, h⟩ := bind_ok.mp h
-  obtain ⟨-, x3⟩ := len_ok.mp h3
+  obtain ⟨e3, x3⟩ := len_ok.mp h3
   rw [x3] at h
   obtain ⟨_, _, h4, h⟩ := bind_ok.mp h
-  obtain ⟨-, x4⟩ := require_ok.mp h4
+  obtain ⟨c4, x4⟩ := require_ok.mp h4
   rw [x4] at h
   obtain ⟨_, _, h5, h⟩ := bind_ok.mp h
   obtain ⟨-, x5⟩ := load64_ok.mp h5
@@ -137,7 +140,7 @@ theorem release_read {a program d : UInt64} {s t : SvmState} (h : Verifier.relea
   obtain ⟨-, x6⟩ := require_ok.mp h6
   rw [x6] at h
   obtain ⟨_, _, h7, h⟩ := bind_ok.mp h
-  obtain ⟨x7, -⟩ := same_ok h7
+  obtain ⟨x7, verifier⟩ := same_ok h7
   rw [x7] at h
   obtain ⟨_, _, h8, h⟩ := bind_ok.mp h
   obtain ⟨-, x8⟩ := load16_ok.mp h8
@@ -158,10 +161,10 @@ theorem release_read {a program d : UInt64} {s t : SvmState} (h : Verifier.relea
   obtain ⟨-, x13⟩ := require_ok.mp h13
   rw [x13] at h
   obtain ⟨ea, eb⟩ := pure_ok.mp h
-  exact ⟨eb, ea⟩
+  exact ⟨eb, ea, owner c2, e3 ▸ eq_of_beq c4, verifier⟩
 
 theorem pool_read {a wrapper d : UInt64} {s t : SvmState} (h : Verifier.poolRecord a wrapper s = .ok d t) :
-    t = s ∧ d = a + 88 ∧ readPubkey s (a + 40) = readPubkey s wrapper := by
+    t = s ∧ d = a + 88 ∧ readPubkey s (a + 40) = readPubkey s wrapper ∧ s.readU64 (a + 80) = Verifier.poolSize := by
   unfold Verifier.poolRecord at h
   obtain ⟨c, _, h1, h⟩ := bind_ok.mp h
   obtain ⟨ec, x1⟩ := (pubkeyEq_ok_iff ..).mp h1
@@ -170,10 +173,10 @@ theorem pool_read {a wrapper d : UInt64} {s t : SvmState} (h : Verifier.poolReco
   obtain ⟨c2, x2⟩ := require_ok.mp h2
   rw [x2] at h
   obtain ⟨_, _, h3, h⟩ := bind_ok.mp h
-  obtain ⟨-, x3⟩ := len_ok.mp h3
+  obtain ⟨e3, x3⟩ := len_ok.mp h3
   rw [x3] at h
   obtain ⟨_, _, h4, h⟩ := bind_ok.mp h
-  obtain ⟨-, x4⟩ := require_ok.mp h4
+  obtain ⟨c4, x4⟩ := require_ok.mp h4
   rw [x4] at h
   obtain ⟨_, _, h5, h⟩ := bind_ok.mp h
   obtain ⟨-, x5⟩ := load64_ok.mp h5
@@ -183,10 +186,15 @@ theorem pool_read {a wrapper d : UInt64} {s t : SvmState} (h : Verifier.poolReco
   rw [x6] at h
   obtain ⟨ea, eb⟩ := pure_ok.mp h
   rw [ec, decide_eq_true_eq] at c2
-  exact ⟨eb, ea, c2⟩
+  exact ⟨eb, ea, c2, e3 ▸ eq_of_beq c4⟩
 
 /-- What `AssertEmptiedV1` has read of its accounts [release, market, pool, share mint]. -/
-structure Emptied (s : SvmState) (release market pool mint : UInt64) : Prop where
+structure Emptied (s : SvmState) (program release market pool mint : UInt64) : Prop where
+  register : readPubkey s (release + 40) =
+    ⟨Verifier.REGISTER_PROGRAM_0, Verifier.REGISTER_PROGRAM_1, Verifier.REGISTER_PROGRAM_2, Verifier.REGISTER_PROGRAM_3⟩
+  releaseSize : s.readU64 (release + 80) = Verifier.releaseSize
+  verifier : readPubkey s (release + 88 + Verifier.Rel.verifier) = readPubkey s program
+  poolSize : s.readU64 (pool + 80) = Verifier.poolSize
   owner : readPubkey s (pool + 40) = readPubkey s (release + 88 + Verifier.Rel.wrapper)
   market : readPubkey s (pool + 88 + Verifier.Pool.market) = readPubkey s (market + 8)
   release : readPubkey s (pool + 88 + Verifier.Pool.release) = readPubkey s (release + 8)
@@ -194,23 +202,23 @@ structure Emptied (s : SvmState) (release market pool mint : UInt64) : Prop wher
   shares : NoShares s mint (pool + 88)
 
 /-- **assert_emptied_reads.** A successful assertion writes nothing and has found the pool of this release, market
-    and share mint without any share. -/
+    and share mint without any share. The release is a record of the Register that names the program whose id is at `program`. -/
 theorem assert_emptied_reads {arr program : UInt64} {u : Unit} {s t : SvmState}
     (h : Verifier.assertEmptied arr program s = .ok u t) :
-    t = s ∧ Emptied s (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 1)) (s.readU64 (arr + 8 * 2))
+    t = s ∧ Emptied s program (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 1)) (s.readU64 (arr + 8 * 2))
       (s.readU64 (arr + 8 * 3)) := by
   unfold Verifier.assertEmptied at h
   obtain ⟨a0, _, h1, h⟩ := bind_ok.mp h
   obtain ⟨e1, x1⟩ := load64_ok.mp h1
   rw [x1] at h
   obtain ⟨r, _, h2, h⟩ := bind_ok.mp h
-  obtain ⟨x2, er⟩ := release_read h2
+  obtain ⟨x2, er, register, releaseSize, verifier⟩ := release_read h2
   rw [x2] at h
   obtain ⟨a2, _, h3, h⟩ := bind_ok.mp h
   obtain ⟨e3, x3⟩ := load64_ok.mp h3
   rw [x3] at h
   obtain ⟨l, _, h4, h⟩ := bind_ok.mp h
-  obtain ⟨x4, el, owner⟩ := pool_read h4
+  obtain ⟨x4, el, owner, poolSize⟩ := pool_read h4
   rw [x4] at h
   obtain ⟨k1, _, h5, h⟩ := bind_ok.mp h
   obtain ⟨a1, _, h5a, h5b⟩ := bind_ok.mp h5
@@ -241,7 +249,7 @@ theorem assert_emptied_reads {arr program : UInt64} {u : Unit} {s t : SvmState}
   rw [x11] at h
   obtain ⟨et, shares⟩ := no_shares h
   subst e1 e3 er el ek1 e5 ek0 e7 ek3 e9 e11
-  exact ⟨et, ⟨owner, market, release, shareMint, shares⟩⟩
+  exact ⟨et, ⟨register, releaseSize, verifier, poolSize, owner, market, release, shareMint, shares⟩⟩
 
 /-! ### empty_stays_empty: a pool without a share mints none -/
 
