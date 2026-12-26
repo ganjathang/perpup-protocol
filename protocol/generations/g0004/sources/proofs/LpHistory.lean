@@ -14,8 +14,9 @@
   Three instructions move the ledger: the settlement, the collection and the execution of a redemption. Nine pass it by, which
   is proved too: `SettleFees`, `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`, `RedeemResolved`, `RecoverOrphan`,
   `RequestDeposit`, `RequestRedeem` and the execution of a request to deposit. So do `Graduate`, which creates another pool,
-  `ReserveMarket`, which creates a market for any curve, and `Identity`, which has no account. That the instructions on another
-  pool leave the pool's record, its locked shares and its release escrow alone is an open obligation, `Leaves`.
+  `ReserveMarket`, which creates a market for any curve, and `Identity`, which has no account. The settlement, the collection, the
+  redemption and the nine on another pool leave the pool's record, its lots and epoch records and its release escrow alone
+  (`another_quiet`), if the other pool's record names neither the pool nor that escrow (`Elsewhere`).
 
   The history of a pool begins behind its own `Graduate`, with the state that the Verifier accepts (`Graduated`, `Fresh`). That
   `Graduate` is no step of it: a `Graduate` in the history finds the pool there and creates another one.
@@ -211,11 +212,13 @@ end
 
 /-! ### Who signs -/
 
-/-- What is assumed once of the pool `P` and its release escrow `E`: the treasury's owner is not the pool, and the vault and the DEX
-    of Core are not the release escrow. The three are constants of the program. `P` and `E` are addresses that the Wrapper derives
-    for this pool; the vault and the DEX were there before any pool, and `Graduate` creates `E`. -/
+/-- What is assumed once of the pool `P` and its release escrow `E`: the treasury's owner and the vault of Core are not the pool,
+    and the vault and the DEX of Core are not the release escrow. The three are constants of the program. `P` and `E` are
+    addresses that the Wrapper derives for this pool; the vault and the DEX were there before any pool, and `Graduate` creates
+    `E`. -/
 structure Distinct (P E : Pubkey) : Prop where
   treasury : P ≠ treasury
+  pool : P ≠ LpKeys.vault
   vault : E ≠ LpKeys.vault
   dex : E ≠ LpFounded.dex
 
@@ -255,6 +258,20 @@ theorem purse_other (l : Loaded B s arr n) (till : Till P (B E)) {j : UInt64} (l
   have q : Till P (image s (role s arr j)) := by rw [l j lj, ← e]; exact till
   exact ne (h.2.symm.trans ((image_name q.size (by decide) (by decide)).symm.trans q.authority))
 end
+
+/-- What is assumed of an instruction on another pool `Q`, whose run from `s` is given `n` accounts. -/
+structure Elsewhere (P E Q : Pubkey) (B : Bank) (s : SvmState) (arr program : UInt64) (n : Nat) : Prop where
+  ne : Q ≠ P
+  /-- The stored record of `Q` names neither the pool `P` nor its release escrow `E`, as its own release escrow or as another
+      account that an order may write. This is a premise about that one record, read off the programs and not proved. `Q` created
+      after `P`: its portfolio and its escrows had no data then, its market was Core's and its share mint a mint, while `P` was a
+      pool and `E` a token account. `Q` created before `P`: `P` and `E` had no data when `P` was created, but the share mint, the
+      portfolio and the escrows of `Q` were there. No one can close these: the Token program closes no mint, and the others can be
+      closed only with a signature of `Q`, which the Wrapper never gives for them. The market of `Q` can have been closed, by
+      anyone, once it was resolved and empty. The seeds of its address begin with another tag than those of `P` and `E`, so it is
+      another address unless two derived addresses coincide. -/
+  names : ∀ o ∈ Pool.releaseEscrow :: recorded, (B Q).name o ≠ P ∧ (B Q).name o ≠ E
+  mute : Mute P E s arr program n
 
 /-! ### The steps -/
 
@@ -362,27 +379,47 @@ structure Answering (B C : Bank) (s t : SvmState) (arr input : UInt64) : Prop wh
   run : runIdentity input s = .ok () t
   stores : Stores B s t arr (s.readU64 input).toNat C
 
-/-- One step of the pool `P` with the release escrow `E`, from the stored accounts `B` to `C`. `Other` stands for the
-    instructions of the Wrapper whose effect on the locked shares is not proved; `Leaves` names them. -/
-inductive Step (W P E : Pubkey) (Other : Bank → Bank → Prop) (B C : Bank) : Prop where
-  | foreign : Foreign W P E B C → Step W P E Other B C
+/-- An accepted run of one of these instructions on another pool `Q`, under the premises that it has as a step of the history of
+    `Q`. In a settlement and a collection the release escrow of `Q` belongs to the Token program at the entry: the Verifier has
+    checked it when `Q` was created, and only its owner, the Token program, could give it away. -/
+inductive Another (W P E : Pubkey) (B C : Bank) : Prop where
+  /-- The new record is not at the address that the same epoch has for `P`. This is a premise about two derived addresses, whose
+      seeds differ in the key of the pool. For an epoch that `P` has settled it holds anyway: a record is there, and this address
+      had no data. -/
+  | settled {Q : Pubkey} {room : UInt64 → Nat} {s t : SvmState} {arr data program : UInt64} :
+      Settling W Q B C room s t arr data program → Elsewhere P E Q B s arr program 17 →
+      (B ((B Q).name Pool.releaseEscrow)).owner = tokenProgram → ¬ Place W P ((B Q).word Pool.lockEpoch) (nameOf s arr 15) →
+      Another W P E B C
+  | collected {Q : Pubkey} {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} :
+      Collecting W Q B C room s t arr program → Elsewhere P E Q B s arr program 8 →
+      (B ((B Q).name Pool.releaseEscrow)).owner = tokenProgram → Another W P E B C
+  | redeemed {Q F : Pubkey} {room : UInt64 → Nat} {s t : SvmState} {arr program count : UInt64} :
+      Redeeming W Q F B C room s t arr program count → Elsewhere P E Q B s arr program 21 → Another W P E B C
+  | passed {Q F : Pubkey} {room : UInt64 → Nat} {s t : SvmState} {arr program p : UInt64} {n : Nat}
+      {own bound js : List UInt64} : Passing W Q F B C room s t arr program n p own bound js →
+      Elsewhere P E Q B s arr program n → Another W P E B C
+
+/-- One step of the pool `P` with the release escrow `E`, from the stored accounts `B` to `C`: something that other programs do, or
+    an accepted run of an instruction of the Wrapper, on this pool or on another. -/
+inductive Step (W P E : Pubkey) (B C : Bank) : Prop where
+  | foreign : Foreign W P E B C → Step W P E B C
   | settled {room : UInt64 → Nat} {s t : SvmState} {arr data program : UInt64} : Settling W P B C room s t arr data program →
-      Step W P E Other B C
+      Step W P E B C
   | collected {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} : Collecting W P B C room s t arr program →
-      Step W P E Other B C
+      Step W P E B C
   | redeemed {room : UInt64 → Nat} {s t : SvmState} {arr program count : UInt64} :
-      Redeeming W P E B C room s t arr program count → Step W P E Other B C
+      Redeeming W P E B C room s t arr program count → Step W P E B C
   | passed {room : UInt64 → Nat} {s t : SvmState} {arr program p : UInt64} {n : Nat} {own bound js : List UInt64} :
-      Passing W P E B C room s t arr program n p own bound js → Step W P E Other B C
+      Passing W P E B C room s t arr program n p own bound js → Step W P E B C
   | founded {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} {n : Nat} {own bound js : List UInt64} :
-      Founding W P E B C room s t arr program n own bound js → Step W P E Other B C
-  | answered {s t : SvmState} {arr input : UInt64} : Answering B C s t arr input → Step W P E Other B C
-  | other : Other B C → Step W P E Other B C
+      Founding W P E B C room s t arr program n own bound js → Step W P E B C
+  | answered {s t : SvmState} {arr input : UInt64} : Answering B C s t arr input → Step W P E B C
+  | another : Another W P E B C → Step W P E B C
 
 /-- Any number of steps, in any order; each begins with the accounts that the one before left. -/
-inductive History (W P E : Pubkey) (Other : Bank → Bank → Prop) : Bank → Bank → Prop where
-  | refl (B : Bank) : History W P E Other B B
-  | step {A B C : Bank} : History W P E Other A B → Step W P E Other B C → History W P E Other A C
+inductive History (W P E : Pubkey) : Bank → Bank → Prop where
+  | refl (B : Bank) : History W P E B B
+  | step {A B C : Bank} : History W P E A B → Step W P E B C → History W P E A C
 
 /-! ### Each step moves the ledger -/
 
@@ -397,14 +434,39 @@ theorem covered_at (f : Follows W P E B L) {x y : UInt64} (p : image s x = B P) 
   rw [till_amount b, ← f.unpaid, ← p, pool_word a (by decide)] at c
   exact c
 
+/-- What a settlement leaves alone, for any pool: the header and the recorded keys of the pool, and every account of the
+    instruction that has none of the listed keys. -/
+theorem settling_passes (h : Settling W P B C room s t arr data program) : Heading (role s arr 1) s t ∧
+    (∀ o : UInt64, o.toNat + 8 ≤ 432 → t.readU64 (role s arr 1 + 88 + o) = s.readU64 (role s arr 1 + 88 + o)) ∧
+    ∀ i : UInt64, i.toNat < 17 → (∀ j ∈ [(1 : UInt64), 15], nameOf s arr i ≠ nameOf s arr j) →
+      (∀ j ∈ [(0 : UInt64), 3, 4, 7, 9, 14], nameOf s arr i ≠ nameOf s arr j) →
+      image t (role s arr i) = image s (role s arr i) := by
+  have ac (j : UInt64) (l : j.toNat < 17) : Account (role s arr j) := h.run.input.acc j l
+  have p1 := ac 1 (by decide)
+  have lay := h.run.layout
+  obtain ⟨-, -, -, -, words⟩ := LpCohortSettled.settling_books h.run
+  obtain ⟨g, -, -, -, k⟩ := h.run.outcome
+  have hp := k.spares _ p1 (fun j l => lay.spaced j 1 l (by decide)) fun _ => lay.pool
+  refine ⟨Heading.trans (fun b l r _ => ?_) (heading_of hp), fun o l => ?_, fun j lj a b => ?_⟩
+  · unfold LpCohortSettled.settledAs
+    rw [write_far _ p1 (by decide) (.inl (by omega)), write_far _ p1 (by decide) (.inl (by omega)),
+      write_far _ p1 (by decide) (.inl (by omega))]
+    exact LpCohortSettled.afterFees_far s g p1 (.inl (by omega))
+  · exact words o ⟨by omega, by omega, by omega, by omega⟩ (by omega) (by omega)
+  · refine image_same (LpCohortSettled.settling_keeps_other h.run (ac j lj) (fun i' l' => lay.spaced i' j l' lj)
+      (fun q => a 1 (by simp) (by unfold nameOf; rw [q])) fun _ j' mj => ?_) (ac j lj)
+    by_cases q : j' = 15
+    · subst q; exact a 15 (by simp)
+    · exact b j' (drop_last mj q)
+
 /-- **A settlement moves the ledger by a settlement** of the payment that its record holds. -/
 theorem settling_follows (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : Settling W P B C room s t arr data program) :
     ∃ M, Move L M ∧ Follows W P E C M := by
   have i := h.run.input
   have ac (j : UInt64) (l : j.toNat < 17) : Account (role s arr j) := i.acc j l
   have p1 := ac 1 (by decide)
-  have lay := h.run.layout
   obtain ⟨g, eg, c, -, k⟩ := h.run.outcome
+  obtain ⟨head, keys, pass⟩ := settling_passes h
   have books := LpCohortSettled.settling_books h.run
   dsimp only at books
   obtain ⟨written, none', next, more, words⟩ := books
@@ -417,29 +479,18 @@ theorem settling_follows (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : 
   have nowE : C E = image t (role s arr 14) := by rw [← esc]; exact h.stores.given 14 (by decide)
   have nowR := h.stores.given 15 (by decide)
   have wordP {o : UInt64} (l : o.toNat + 8 ≤ 640) := pool_word (o := o) mine l
-  have pool : PoolOf W E (image t (role s arr 1)) := by
-    have hp := k.spares _ p1 (fun j l => lay.spaced j 1 l (by decide)) fun _ => lay.pool
-    refine pool_kept mine p1 (Heading.trans (fun b l r _ => ?_) (heading_of hp)) fun o l => ?_
-    · unfold LpCohortSettled.settledAs
-      rw [write_far _ p1 (by decide) (.inl (by omega)), write_far _ p1 (by decide) (.inl (by omega)),
-        write_far _ p1 (by decide) (.inl (by omega))]
-      exact LpCohortSettled.afterFees_far s g p1 (.inl (by omega))
-    · exact words o ⟨by omega, by omega, by omega, by omega⟩ (by omega) (by omega)
+  have pool : PoolOf W E (image t (role s arr 1)) := pool_kept mine p1 head keys
   have wordT {o : UInt64} (l : o.toNat + 8 ≤ 640) := pool_word (o := o) pool l
   have till0 := f.till
   rw [← atE] at till0
   have mv : Moved W (fun k => k = P ∨ k = nameOf s arr 15) B C := by
     have z := moved_of (W := W) (own := [1, 15]) (js := [0, 3, 4, 7, 9, 14]) h.loaded h.stores (by simp <;> decide)
-      (fun j lj a b => image_same (LpCohortSettled.settling_keeps_other h.run (ac j lj) (fun i' l' => lay.spaced i' j l' lj)
-        (fun q => a 1 (by simp) (by unfold nameOf; rw [q])) fun _ j' mj => ?_) (ac j lj)) (fun j mj => ?_) h.still
+      pass (fun j mj => ?_) h.still
     · exact fun k x => z k fun ⟨j, mj, e⟩ => x (by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at mj
         rcases mj with rfl | rfl
         · exact .inl (e.trans h.pool)
         · exact .inr e)
-    · by_cases q : j' = 15
-      · subst q; exact a 15 (by simp)
-      · exact b j' (drop_last mj q)
     · by_cases q : j = 14
       · subst q; exact token_unmarked ne till0.owner
       · exact h.clear j (drop_last mj q)
@@ -501,23 +552,16 @@ theorem collecting_base (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : C
     unfold partOf
     rw [wordL (by decide), wordL (by decide), wordR (by decide), wordR (by decide)]
 
-/-- **A collection moves the ledger by a collection** of the lot at position 2. -/
-theorem collecting_follows (ne : W ≠ tokenProgram) (v : Inv L) (f : Follows W P E B L)
-    (h : Collecting W P B C room s t arr program) : ∃ M, Move L M ∧ Follows W P E C M := by
+/-- What a collection leaves alone, for any pool whose key is not that of the escrow or the destination. -/
+theorem collecting_passes (h : Collecting W P B C room s t arr program) (keys : KeyApart s arr 1 [4, 5]) :
+    Heading (role s arr 1) s t ∧
+    (∀ o : UInt64, o.toNat + 8 ≤ 608 → t.readU64 (role s arr 1 + 88 + o) = s.readU64 (role s arr 1 + 88 + o)) ∧
+    ∀ i : UInt64, i.toNat < 8 → (∀ j ∈ [(1 : UInt64), 2], nameOf s arr i ≠ nameOf s arr j) →
+      (∀ j ∈ [(4 : UInt64), 5], nameOf s arr i ≠ nameOf s arr j) → image t (role s arr i) = image s (role s arr i) := by
   have i := h.input
   have ac (j : UInt64) (l : j.toNat < 8) : Account (role s arr j) := i.acc j l
   have p1 := ac 1 (by decide)
   obtain ⟨c, spares⟩ := (LpCollected.collect_orders i h.own h.stack).2 () t h.run
-  obtain ⟨atP, esc, atE, keys, two, part⟩ := collecting_base ne f h
-  have nowP : C P = image t (role s arr 1) := by rw [← h.pool]; exact h.stores.given 1 (by decide)
-  have mine := f.pool
-  rw [← atP] at mine
-  have nowE : C E = image t (role s arr 4) := by rw [← esc]; exact h.stores.given 4 (by decide)
-  have till0 := f.till
-  rw [← atE] at till0
-  have lotOwn : (image s (role s arr 2)).owner = W := c.lot.1.trans h.id
-  have books := LpCollected.collect_keeps_covered i h.own h.stack h.run h.spaced h.lens keys two
-  dsimp only at books
   have hp := spares room h.lens _ p1 (fun j l => h.spaced j 1 l (by decide)) (fun e => by
     have x := c.lot.2.1
     rw [← e, c.pool.2.1] at x
@@ -527,12 +571,38 @@ theorem collecting_follows (ne : W ≠ tokenProgram) (v : Inv L) (f : Follows W 
       · exact keys 4 (by decide)
       · exact keys 5 (by decide)
   have low := LpCollected.lowered_wrote s (due := LpCollected.dueOf s (role s arr 2) (role s arr 3)) p1
-  have far {o : UInt64} (l : o.toNat + 8 ≤ 608) : t.readU64 (role s arr 1 + 88 + o) = s.readU64 (role s arr 1 + 88 + o) := by
-    have e := field_at p1 (o := o) (by omega)
+  refine ⟨Heading.trans (fun b l r _ => low.mem b (.inl (by omega))) (heading_of hp), fun o l => ?_, fun j lj a b => ?_⟩
+  · have e := field_at p1 (o := o) (by omega)
     have := p1.2
     exact (hp.word p1 (by omega)).trans (low.r64 (by omega) (by omega))
+  · refine image_same (LpCollected.collect_keeps_other i h.own h.stack h.run h.lens (ac j lj)
+      (fun i' l' => h.spaced i' j l' lj) (fun q => a 1 (by simp) (by unfold nameOf; rw [q]))
+      (fun q => a 2 (by simp) (by unfold nameOf; rw [q])) fun _ y m => ?_) (ac j lj)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl
+    · exact b 4 (by simp)
+    · exact b 5 (by simp)
+
+/-- **A collection moves the ledger by a collection** of the lot at position 2. -/
+theorem collecting_follows (ne : W ≠ tokenProgram) (v : Inv L) (f : Follows W P E B L)
+    (h : Collecting W P B C room s t arr program) : ∃ M, Move L M ∧ Follows W P E C M := by
+  have i := h.input
+  have ac (j : UInt64) (l : j.toNat < 8) : Account (role s arr j) := i.acc j l
+  have p1 := ac 1 (by decide)
+  obtain ⟨c, -⟩ := (LpCollected.collect_orders i h.own h.stack).2 () t h.run
+  obtain ⟨atP, esc, atE, keys, two, part⟩ := collecting_base ne f h
+  obtain ⟨head, far, pass⟩ := collecting_passes h keys
+  have nowP : C P = image t (role s arr 1) := by rw [← h.pool]; exact h.stores.given 1 (by decide)
+  have mine := f.pool
+  rw [← atP] at mine
+  have nowE : C E = image t (role s arr 4) := by rw [← esc]; exact h.stores.given 4 (by decide)
+  have till0 := f.till
+  rw [← atE] at till0
+  have lotOwn : (image s (role s arr 2)).owner = W := c.lot.1.trans h.id
+  have books := LpCollected.collect_keeps_covered i h.own h.stack h.run h.spaced h.lens keys two
+  dsimp only at books
   have pool : PoolOf W E (image t (role s arr 1)) :=
-    pool_kept mine p1 (Heading.trans (fun b l r _ => low.mem b (.inl (by omega))) (heading_of hp)) fun o l => far (by omega)
+    pool_kept mine p1 head fun o l => far o (by omega)
   have wordP {o : UInt64} (l : o.toNat + 8 ≤ 640) := pool_word (o := o) mine l
   have wordT {o : UInt64} (l : o.toNat + 8 ≤ 640) := pool_word (o := o) pool l
   have nl : lotSize.toNat = 104 := rfl
@@ -556,18 +626,12 @@ theorem collecting_follows (ne : W ≠ tokenProgram) (v : Inv L) (f : Follows W 
     exact empty_unmarked (image_empty (shut_size (ac 2 (by decide)) fun y l => c.closed y (.inr ⟨l.1, by omega⟩))).2
   have mv : Moved W (fun k => k = P ∨ k = nameOf s arr 2) B C := by
     have z := moved_of (W := W) (own := [1, 2]) (js := [4, 5]) h.loaded h.stores (by simp <;> decide)
-      (fun j lj a b => image_same (LpCollected.collect_keeps_other i h.own h.stack h.run h.lens (ac j lj)
-        (fun i' l' => h.spaced i' j l' lj) (fun q => a 1 (by simp) (by unfold nameOf; rw [q]))
-        (fun q => a 2 (by simp) (by unfold nameOf; rw [q])) fun _ y m => ?_) (ac j lj)) (fun j mj => ?_) h.still
+      pass (fun j mj => ?_) h.still
     · exact fun k x => z k fun ⟨j, mj, e⟩ => x (by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at mj
         rcases mj with rfl | rfl
         · exact .inl (e.trans h.pool)
         · exact .inr e)
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-      rcases m with rfl | rfl
-      · exact b 4 (by simp)
-      · exact b 5 (by simp)
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at mj
       rcases mj with rfl | rfl
       · exact token_unmarked ne till0.owner
@@ -576,8 +640,8 @@ theorem collecting_follows (ne : W ≠ tokenProgram) (v : Inv L) (f : Follows W 
     (nowP ▸ pool) ?_ ?_ ?_ (nowE ▸ h.till) ?_
   · rw [← atK, wordL (by decide)]; exact place
   · rw [← atK, ← atR, wordL (by decide)]; exact rec'
-  · rw [nowP, ← atP, wordT (by decide), wordP (by decide)]; exact far (by decide)
-  · rw [nowP, ← atP, wordT (by decide), wordP (by decide)]; exact far (by decide)
+  · rw [nowP, ← atP, wordT (by decide), wordP (by decide)]; exact far _ (by decide)
+  · rw [nowP, ← atP, wordT (by decide), wordP (by decide)]; exact far _ (by decide)
   · rw [part, nowP, ← atP, wordT (by decide), wordP (by decide)]; exact books.1
   · rw [nowP, wordT (by decide), nowE, till_amount h.till]
     exact (books.2 (covered_at f atP atE)).2
@@ -594,21 +658,127 @@ theorem redeeming_other (far : Distinct P E) (f : Follows W P E B L) (h : Redeem
   exact ⟨fun j m => bound_other far h.mute mine (LpTerminal.small rfl j m) (known j m),
     fun j m l u => purse_other h.loaded f.till l (.of u) (person_other far h.mute owner)⟩
 
+/-- What the execution of a redemption touches, whichever branch it took: the pool, the request, account 14, the lot, account 20,
+    and the accounts `js` that its orders name. -/
+structure Touches (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (js : List UInt64) : Prop where
+  /-- Each is an account of the pool or of Core, or a token account that the program has found to be the owner's. -/
+  payees : ∀ j ∈ js, j ∈ [(2 : UInt64), 3, 4, 7, 9, 18, 19] ∨
+    j ∈ [(16 : UInt64), 17] ∧ ∃ m, Usable s (role s arr j) m (readPubkey s (role s arr 15 + 8))
+  head : Heading (role s arr 1) s t
+  words : ∀ q : UInt64, LpCohortSettled.Calm q → (q.toNat + 8 ≤ 504 ∨ 512 ≤ q.toNat) →
+    (q.toNat + 8 ≤ 568 ∨ 592 ≤ q.toNat) → t.readU64 (role s arr 1 + 88 + q) = s.readU64 (role s arr 1 + 88 + q)
+  request : LpRedeemSteps.ClosedRequest t (role s arr 14) ∨
+    ∀ q : UInt64, q.toNat < 8 → t.readU8 (role s arr 14 + 88 + q) = s.readU8 (role s arr 14 + 88 + q)
+  /-- A lot of its own is closed, or keeps its header and all of its data but start, shares and epoch. -/
+  lot : role s arr 20 = role s arr 14 ∨ Closed t (role s arr 20) ∨ Heading (role s arr 20) s t ∧
+    ∀ q : UInt64, q.toNat ≤ 4096 → (q.toNat < 16 ∨ 24 ≤ q.toNat) → (q.toNat < 88 ∨ 104 ≤ q.toNat) →
+      t.readU8 (role s arr 20 + 88 + q) = s.readU8 (role s arr 20 + 88 + q)
+  same : ∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 21 → Beside room (role s arr i) x) →
+    (∃ i : UInt64, i.toNat < 21 ∧ x = role s arr i) →
+    (∀ j ∈ [(1 : UInt64), 14, 20], readPubkey s (x + 8) ≠ nameOf s arr j) →
+    (∀ j ∈ js, readPubkey s (x + 8) ≠ nameOf s arr j) → Same x s t
+
+/-- The ending in which nothing is redeemed. -/
+theorem returned_touches {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64}
+    (most : ∀ q, LpCohortSettled.Calm q → calm q) (few : ∀ j ∈ js, j ∈ [(3 : UInt64), 4, 7, 9])
+    (r : LpReturned.Returned room s t arr owed calm js) :
+    Touches room s t arr (if owed = s.readU64 (role s arr 14 + 88 + Req.amount) then js else js ++ [17, 19]) where
+  payees := fun j m => by
+    have z (m : j ∈ js) : j ∈ [(2 : UInt64), 3, 4, 7, 9, 18, 19] := by
+      have := few j m
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢
+      rcases this with rfl | rfl | rfl | rfl <;> decide
+    split at m
+    · exact .inl (z m)
+    · rename_i sent
+      rcases List.mem_append.mp m with m | m
+      · exact .inl (z m)
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+        rcases m with rfl | rfl
+        · exact .inr ⟨by decide, _, r.usable sent⟩
+        · exact .inl (by decide)
+  head := r.head
+  words := fun o a b d => r.words o (most o a) (by omega) (by omega)
+  request := by
+    by_cases z : owed = 0
+    · exact .inl (r.closed z)
+    · exact .inr fun q l => (r.receipt z).2.2.2 q (by omega) (fun e => by subst e; exact absurd l (by decide)) (.inl (by omega))
+  lot := by
+    by_cases z : role s arr 20 = role s arr 14
+    · exact .inl z
+    · exact .inr (.inl (r.lot z))
+  same := fun x a b g own others => by
+    refine r.spares x a b (fun e => own 1 (by decide) (by rw [e]; rfl)) (fun e => own 14 (by decide) (by rw [e]; rfl))
+      (fun e => own 20 (by decide) (by rw [e]; rfl)) (fun _ j m => others j ?_) fun sent _ j m => others j ?_
+    · split
+      · exact m
+      · exact List.mem_append_left _ m
+    · rw [ite_eq_right sent]; exact List.mem_append_right _ m
+
+/-- The ending in which shares are redeemed. -/
+theorem executed_touches {g : LpExecuted.Plan} (x : LpExecuted.Executed room s t arr g) :
+    Touches room s t arr [2, 3, 4, 7, 9, 19, LpRedeemed.paidTo g.out.owed g.out.pay] where
+  payees := fun j m => by
+    have pays : LpRedeemed.paidTo g.out.owed g.out.pay = 18 ∨
+        LpRedeemed.paidTo g.out.owed g.out.pay = 16 ∧ g.out.owed ≠ g.out.pay := by
+      unfold LpRedeemed.paidTo
+      split
+      · exact .inl rfl
+      · rename_i z; exact .inr ⟨rfl, z⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> try exact .inl (by decide)
+    rcases pays with e | ⟨e, z⟩ <;> rw [e]
+    · exact .inl (by decide)
+    · exact .inr ⟨by decide, _, x.usable z⟩
+  head := x.heads.1
+  words := fun o a b d => x.words o a b (by omega)
+  request := by
+    by_cases z : g.out.owed = 0
+    · exact .inl (x.closed z)
+    · exact .inr fun q l => (x.receipt z).2.2.2 q (by omega) (fun e => by subst e; exact absurd l (by decide)) (.inl (by omega))
+  lot := by
+    by_cases z : role s arr 20 = role s arr 14
+    · exact .inl z
+    by_cases e : LpExecuted.lockOf s arr g = 0
+    · exact .inr (.inl (x.empty e z))
+    · exact .inr (.inr ⟨x.heads.2 e, (x.lot e).2.2.2⟩)
+  same := fun y a b given own others => x.spares y a b fun _ j m => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact own 1 (by simp)
+    · exact others 2 (by simp)
+    · exact others 3 (by simp)
+    · exact others 4 (by simp)
+    · exact others 7 (by simp)
+    · exact others 9 (by simp)
+    · exact own 14 (by simp)
+    · exact others 19 (by simp)
+    · exact own 20 (by simp)
+    · exact others _ (by simp)
+
+/-- What the orders name is among the nine positions of the instruction's premises, none of it has a mark at the entry, and an
+    account with none of the listed keys is as it was. This is for any pool. -/
+theorem Touches.apart (ne : W ≠ tokenProgram) (h : Redeeming W P E B C room s t arr program count) {js : List UInt64}
+    (x : Touches room s t arr js) : (∀ j ∈ js, j ∈ [(2 : UInt64), 3, 4, 7, 9, 16, 17, 18, 19]) ∧ Unmarked W s s arr js ∧
+    ∀ i : UInt64, i.toNat < 21 → (∀ j ∈ [(1 : UInt64), 14, 20], nameOf s arr i ≠ nameOf s arr j) →
+      (∀ j ∈ js, nameOf s arr i ≠ nameOf s arr j) → image t (role s arr i) = image s (role s arr i) := by
+  refine ⟨fun j m => ?_, fun j m => ?_, fun i li a b => ?_⟩
+  · rcases x.payees j m with q | ⟨q, -⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at q ⊢
+      rcases q with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at q ⊢
+      rcases q with rfl | rfl <;> decide
+  · rcases x.payees j m with q | ⟨-, _, u⟩
+    · exact h.clear j q
+    · exact token_unmarked ne u.1
+  · have a' := h.run.entry.input.acc i li
+    exact image_same (x.same _ a' (fun i' l' => h.run.entry.spaced i' i l' li) ⟨i, li, rfl⟩ a b) a'
+
 /-- What a redemption says of the pool, whichever branch it took: the accounts at 1, 14 and 20 before and after it, when no lot
     gets shares. -/
-theorem redeeming_quiet (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : Redeeming W P E B C room s t arr program count)
-    (c : LpRequestSteps.Checked s arr program count) {js : List UInt64}
-    (inside : ∀ j ∈ js, j ∈ [(2 : UInt64), 3, 4, 7, 9, 16, 17, 18, 19]) (clear : Unmarked W s s arr js)
-    (apart : ∀ j ∈ js, E ≠ nameOf s arr j)
-    (hd : Heading (role s arr 1) s t)
-    (words : ∀ q : UInt64, LpCohortSettled.Calm q → (q.toNat + 8 ≤ 504 ∨ 512 ≤ q.toNat) →
-      (q.toNat + 8 ≤ 568 ∨ 592 ≤ q.toNat) → t.readU64 (role s arr 1 + 88 + q) = s.readU64 (role s arr 1 + 88 + q))
-    (request : LpRedeemSteps.ClosedRequest t (role s arr 14) ∨
-      ∀ q : UInt64, q.toNat < 8 → t.readU8 (role s arr 14 + 88 + q) = s.readU8 (role s arr 14 + 88 + q))
-    (same : ∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 21 → Beside room (role s arr i) x) →
-      (∃ i : UInt64, i.toNat < 21 ∧ x = role s arr i) →
-      (∀ j ∈ [(1 : UInt64), 14, 20], readPubkey s (x + 8) ≠ nameOf s arr j) →
-      (∀ j ∈ js, readPubkey s (x + 8) ≠ nameOf s arr j) → Same x s t) :
+theorem redeeming_quiet (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Follows W P E B L)
+    (h : Redeeming W P E B C room s t arr program count) (c : LpRequestSteps.Checked s arr program count) {js : List UInt64}
+    (x : Touches room s t arr js) :
     image s (role s arr 1) = B P ∧ C P = image t (role s arr 1) ∧ PoolOf W E (image s (role s arr 1)) ∧
       PoolOf W E (image t (role s arr 1)) ∧ Moved W (fun k => ∃ j ∈ [(1 : UInt64), 14, 20], k = nameOf s arr j) B C ∧
       C E = B E ∧ (role s arr 20 = role s arr 14 ∨
@@ -618,20 +788,17 @@ theorem redeeming_quiet (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : R
   have i := h.run.entry.input
   have ac (j : UInt64) (l : j.toNat < 21) : Account (role s arr j) := i.acc j l
   have p1 := ac 1 (by decide)
-  have small : ∀ j ∈ js, j.toNat < 21 := fun j m => by
-    have := inside j m
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at this
-    rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  obtain ⟨inside, clear, pass⟩ := x.apart ne h
+  obtain ⟨other, owners⟩ := redeeming_other far f h
+  have small : ∀ j ∈ js, j.toNat < 21 := fun j m => LpTerminal.small rfl j (inside j m)
+  have apart : ∀ j ∈ js, E ≠ nameOf s arr j := fun j m => (x.payees j m).elim (other j) fun ⟨_, m', u⟩ => owners j m' (small j m) u
   have atP : image s (role s arr 1) = B P := by rw [← h.pool]; exact h.loaded 1 (by decide)
   have nowP : C P = image t (role s arr 1) := by rw [← h.pool]; exact h.stores.given 1 (by decide)
   have mine := f.pool
   rw [← atP] at mine
   have pool : PoolOf W E (image t (role s arr 1)) :=
-    pool_kept mine p1 hd fun o l => words o ⟨by omega, by omega, by omega, by omega⟩ (by omega) (by omega)
+    pool_kept mine p1 x.head fun o l => x.words o ⟨by omega, by omega, by omega, by omega⟩ (by omega) (by omega)
   have still : Still W s t arr js := fun j m => h.still j (inside j m)
-  have pass (j : UInt64) (lj : j.toNat < 21) (a : ∀ i ∈ [(1 : UInt64), 14, 20], nameOf s arr j ≠ nameOf s arr i)
-      (b : ∀ i ∈ js, nameOf s arr j ≠ nameOf s arr i) : image t (role s arr j) = image s (role s arr j) :=
-    image_same (same _ (ac j lj) (fun i' l' => h.run.entry.spaced i' j l' lj) ⟨j, lj, rfl⟩ a b) (ac j lj)
   have lotted : role s arr 20 = role s arr 14 ∨
       LpRequestSteps.IsReserved s (role s arr 20) (role s arr 1) (role s arr 14 + 88) program := by
     by_cases q : s.readU8 (role s arr 14 + 88 + Req.kind) = 1 ∧ (s.readU8 (role s arr 14 + 88 + Req.flags)).toUInt64 &&& 4 = 0
@@ -639,7 +806,7 @@ theorem redeeming_quiet (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : R
     · exact .inl (h.run.entry.alone (by rw [c.plain q]; decide))
   have asks : ¬ Marked W (image s (role s arr 14)) := request_unmarked c.request.mark
   have asked : ¬ Marked W (image t (role s arr 14)) := by
-    rcases request with z | z
+    rcases x.request with z | z
     · exact empty_unmarked (image_empty (shut_size (ac 14 (by decide)) fun y l => z y (.inr ⟨l.1, by omega⟩))).2
     · refine request_unmarked ?_
       have w := word_kept (o := 0) (ac 14 (by decide)) (by decide) fun q _ l => z q (by simpa using l)
@@ -681,7 +848,6 @@ theorem redeeming_quiet (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : R
     from the pool's count on, for the pool's epoch; in every other outcome no lot gets shares. -/
 theorem redeeming_follows (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Follows W P E B L)
     (h : Redeeming W P E B C room s t arr program count) : ∃ M, Move L M ∧ Follows W P E C M := by
-  obtain ⟨other, owners⟩ := redeeming_other far f h
   have ac (j : UInt64) (l : j.toNat < 21) : Account (role s arr j) := h.run.entry.input.acc j l
   have wordOf {x : SvmState} (p : PoolOf W E (image x (role s arr 1))) {o : UInt64} (l : o.toNat + 8 ≤ 640) :=
     pool_word (o := o) p l
@@ -689,71 +855,23 @@ theorem redeeming_follows (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Fo
   have back {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64} (c : LpRequestSteps.Checked s arr program count)
       (most : ∀ q, LpCohortSettled.Calm q → calm q) (few : ∀ j ∈ js, j ∈ [(3 : UInt64), 4, 7, 9])
       (r : LpReturned.Returned room s t arr owed calm js) : ∃ M, Move L M ∧ Follows W P E C M := by
-    have q := redeeming_quiet ne f h c (js := if owed = s.readU64 (role s arr 14 + 88 + Req.amount) then js else js ++ [17, 19])
-      (fun j m => ?_) (fun j m => ?_) (fun j m => ?_) r.head (fun o a b d => r.words o (most o a) (by omega) (by omega)) ?_
-      fun x a b g own others => ?_
-    · obtain ⟨atP, nowP, mine, pool, mv, till, lotted, x⟩ := q
-      have w {o : UInt64} (a : LpCohortSettled.Calm o) (l : o.toNat + 8 ≤ 640) (z : o.toNat + 8 ≤ 568 ∨ 592 ≤ o.toNat) :
-          (C P).word o = (B P).word o := by
-        rw [nowP, ← atP, wordOf pool l, wordOf mine l]; exact r.words o (most o a) (by omega) (by omega)
-      have no (k : Pubkey) (xk : ∃ j ∈ [(1 : UInt64), 14, 20], k = nameOf s arr j) : ¬ Marked W (C k) := by
-        by_cases e : k = nameOf s arr 20
-        · rcases Classical.em (role s arr 20 = role s arr 14) with z | z
-          · exact (x k xk).2.2 (.inr z)
-          · rw [e, h.stores.given 20 (by decide)]
-            exact empty_unmarked (image_empty (shut_size (ac 20 (by decide)) fun y l => r.lot z y (.inr ⟨l.1, by omega⟩))).2
-        · exact (x k xk).2.2 (.inl e)
-      exact ⟨L, .same L, quiet_follows f (mv.quiet (nowP ▸ pool)
-        (w (by unfold LpCohortSettled.Calm; decide) (by decide) (by decide))
-        (w (by unfold LpCohortSettled.Calm; decide) (by decide) (by decide))
-        (w (by unfold LpCohortSettled.Calm; decide) (by decide) (by decide)) (till ▸ f.till)
-        (by rw [till]; exact UInt64.le_refl _)
-        fun k xk => ⟨fun n => ⟨(x k xk).1 n, fun z => no k xk z.marked⟩, (x k xk).2.1, fun z => no k xk z.marked⟩)⟩
-    · split at m
-      · have := few j m
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢
-        rcases this with rfl | rfl | rfl | rfl <;> decide
-      · rcases List.mem_append.mp m with m | m
-        · have := few j m
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢
-          rcases this with rfl | rfl | rfl | rfl <;> decide
-        · simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-          rcases m with rfl | rfl <;> decide
-    · have z (m : j ∈ js) : ¬ Marked W (image s (role s arr j)) := h.clear j (by
-        have := few j m
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢
-        rcases this with rfl | rfl | rfl | rfl <;> decide)
-      split at m
-      · exact z m
-      · rename_i sent
-        rcases List.mem_append.mp m with m | m
-        · exact z m
-        · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-          rcases m with rfl | rfl
-          · exact token_unmarked ne (r.usable sent).1
-          · exact h.clear 19 (by decide)
-    · have z (m : j ∈ js) : E ≠ nameOf s arr j := other j (by
-        have := few j m
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at this ⊢
-        rcases this with rfl | rfl | rfl | rfl <;> decide)
-      split at m
-      · exact z m
-      · rename_i sent
-        rcases List.mem_append.mp m with m | m
-        · exact z m
-        · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-          rcases m with rfl | rfl
-          · exact owners 17 _ (by decide) (r.usable sent)
-          · exact other 19 (by decide)
-    · by_cases z : owed = 0
-      · exact .inl (r.closed z)
-      · exact .inr fun q l => (r.receipt z).2.2.2 q (by omega) (fun e => by subst e; exact absurd l (by decide)) (.inl (by omega))
-    · refine r.spares x a b (fun e => own 1 (by decide) (by rw [e]; rfl)) (fun e => own 14 (by decide) (by rw [e]; rfl))
-        (fun e => own 20 (by decide) (by rw [e]; rfl)) (fun _ j m => others j ?_) fun sent _ j m => others j ?_
-      · split
-        · exact m
-        · exact List.mem_append_left _ m
-      · rw [ite_eq_right sent]; exact List.mem_append_right _ m
+    obtain ⟨atP, nowP, mine, pool, mv, till, lotted, x⟩ := redeeming_quiet ne far f h c (returned_touches most few r)
+    have w {o : UInt64} (a : LpCohortSettled.Calm o) (l : o.toNat + 8 ≤ 640) (z : o.toNat + 8 ≤ 568 ∨ 592 ≤ o.toNat) :
+        (C P).word o = (B P).word o := by
+      rw [nowP, ← atP, wordOf pool l, wordOf mine l]; exact r.words o (most o a) (by omega) (by omega)
+    have no (k : Pubkey) (xk : ∃ j ∈ [(1 : UInt64), 14, 20], k = nameOf s arr j) : ¬ Marked W (C k) := by
+      by_cases e : k = nameOf s arr 20
+      · rcases Classical.em (role s arr 20 = role s arr 14) with z | z
+        · exact (x k xk).2.2 (.inr z)
+        · rw [e, h.stores.given 20 (by decide)]
+          exact empty_unmarked (image_empty (shut_size (ac 20 (by decide)) fun y l => r.lot z y (.inr ⟨l.1, by omega⟩))).2
+      · exact (x k xk).2.2 (.inl e)
+    exact ⟨L, .same L, quiet_follows f (mv.quiet (nowP ▸ pool)
+      (w (by unfold LpCohortSettled.Calm; decide) (by decide) (by decide))
+      (w (by unfold LpCohortSettled.Calm; decide) (by decide) (by decide))
+      (w (by unfold LpCohortSettled.Calm; decide) (by decide) (by decide)) (till ▸ f.till)
+      (by rw [till]; exact UInt64.le_refl _)
+      fun k xk => ⟨fun n => ⟨(x k xk).1 n, fun z => no k xk z.marked⟩, (x k xk).2.1, fun z => no k xk z.marked⟩)⟩
   have go := h.run.run
   rw [LpRequestSteps.request_split] at go
   obtain ⟨⟨way, r, clock, priced⟩, e, opened, -⟩ := bind_ok.mp go
@@ -765,44 +883,7 @@ theorem redeeming_follows (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Fo
     obtain ⟨c, g, _, _, _, _, _, -, -, -, -, ⟨-, -, r⟩ | ⟨-, -, worth, x⟩⟩ :=
       h.run.at_price ⟨way, r, clock, e, opened⟩
     · exact back c (fun q a => a) (fun j m => m) r
-    have pays : LpRedeemed.paidTo g.out.owed g.out.pay = 18 ∨
-        LpRedeemed.paidTo g.out.owed g.out.pay = 16 ∧ g.out.owed ≠ g.out.pay := by
-      unfold LpRedeemed.paidTo
-      split
-      · exact .inl rfl
-      · rename_i z; exact .inr ⟨rfl, z⟩
-    obtain ⟨atP, nowP, mine, pool, mv, till, lotted, own⟩ := redeeming_quiet ne f h c
-      (js := [2, 3, 4, 7, 9, 19, LpRedeemed.paidTo g.out.owed g.out.pay]) (fun j m => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-        rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> try decide
-        rcases pays with e | ⟨e, -⟩ <;> rw [e] <;> decide) (fun j m => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-        rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> try exact h.clear _ (by decide)
-        rcases pays with e | ⟨e, z⟩ <;> rw [e]
-        · exact h.clear 18 (by decide)
-        · exact token_unmarked ne (x.usable z).1) (fun j m => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-        rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> try exact other _ (by decide)
-        rcases pays with e | ⟨e, z⟩ <;> rw [e]
-        · exact other 18 (by decide)
-        · exact owners 16 _ (by decide) (x.usable z)) x.heads.1 (fun o a b d => x.words o a b (by omega)) (by
-        by_cases z : g.out.owed = 0
-        · exact .inl (x.closed z)
-        · exact .inr fun q l => (x.receipt z).2.2.2 q (by omega) (fun e => by subst e; exact absurd l (by decide))
-            (.inl (by omega)))
-      fun y a b given own others => x.spares y a b fun _ j m => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-        rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        · exact own 1 (by simp)
-        · exact others 2 (by simp)
-        · exact others 3 (by simp)
-        · exact others 4 (by simp)
-        · exact others 7 (by simp)
-        · exact others 9 (by simp)
-        · exact own 14 (by simp)
-        · exact others 19 (by simp)
-        · exact own 20 (by simp)
-        · exact others _ (by simp)
+    obtain ⟨atP, nowP, mine, pool, mv, till, lotted, own⟩ := redeeming_quiet ne far f h c (executed_touches x)
     have w {o : UInt64} (a : LpCohortSettled.Calm o) (l : o.toNat + 8 ≤ 640) (y : o.toNat + 8 ≤ 504 ∨ 512 ≤ o.toNat)
         (z : o.toNat + 8 ≤ 568 ∨ 592 ≤ o.toNat) : (C P).word o = (B P).word o := by
       rw [nowP, ← atP, wordOf pool l, wordOf mine l]; exact x.words o a y (by omega)
@@ -997,6 +1078,290 @@ theorem founding_quiet {n : Nat} {own bound js : List UInt64} (far : Distinct P 
 theorem answering_same {input : UInt64} (h : Answering B C s t arr input) : C = B := by
   have none_ := (LpFounded.identity_ok h.run).1
   exact funext fun k => h.stores.rest k fun i li => absurd li (by rw [none_]; exact Nat.not_lt_zero _)
+
+/-! ### Instructions on another pool -/
+
+theorem PoolHead.unmarked {F : Pubkey} {a : Stored} (h : PoolHead W F a) : ¬ Marked W a := fun m => by
+  have k := h.2.2.1
+  rcases m.2 with e | e <;> rw [e] at k <;> exact absurd k (by decide)
+
+/-- An account that is neither the pool nor its release escrow. -/
+def Off (P E : Pubkey) (s : SvmState) (arr j : UInt64) : Prop := P ≠ nameOf s arr j ∧ E ≠ nameOf s arr j
+
+/-- An account of the Wrapper that has another length than a pool is neither, and so is one without data. -/
+theorem off_of {n : Nat} (ne : W ≠ tokenProgram) (mine : PoolOf W E (B P)) (till : Till P (B E)) (l : Loaded B s arr n)
+    {j : UInt64} (lj : j.toNat < n) (size : (image s (role s arr j)).size ≠ poolSize)
+    (other : (image s (role s arr j)).owner = W ∨ (image s (role s arr j)).size = 0) : Off P E s arr j := by
+  rw [l j lj] at size other
+  refine ⟨fun e => size (e ▸ mine.size), fun e => ?_⟩
+  rw [← e, till.owner, till.size] at other
+  exact other.elim (fun q => ne q.symm) fun q => absurd q (by decide)
+
+section
+variable {Q : Pubkey} {n : Nat}
+
+/-- The key that the record of `Q` holds at `o` is that of neither. -/
+theorem Elsewhere.off (e : Elsewhere P E Q B s arr program n) (l : Loaded B s arr n) {p j o : UInt64} (lp : p.toNat < n)
+    (pool : nameOf s arr p = Q) (size : (image s (role s arr p)).size = poolSize) (m : o ∈ Pool.releaseEscrow :: recorded)
+    (k : nameOf s arr j = readPubkey s (role s arr p + 88 + o)) : Off P E s arr j := by
+  have low : o.toNat ≤ 400 := (List.mem_cons.mp m).elim (fun q => by rw [q]; decide) recorded_low
+  have z : poolSize.toNat = 640 := rfl
+  have q : (B Q).name o = nameOf s arr j := by rw [← pool, ← l p lp, k]; exact image_name size (by omega) (by omega)
+  have := e.names o m
+  rw [q] at this
+  exact ⟨this.1.symm, this.2.symm⟩
+
+theorem Elsewhere.off_bound (e : Elsewhere P E Q B s arr program n) (far : Distinct P E) (l : Loaded B s arr n) {p j : UInt64}
+    (lp : p.toNat < n) (pool : nameOf s arr p = Q) (size : (image s (role s arr p)).size = poolSize) (lj : j.toNat < n)
+    (h : Bound s arr p j) : Off P E s arr j := by
+  rcases h with (⟨o, q, a⟩ | a) | g
+  · exact e.off l lp pool size (.tail _ q) a
+  · unfold Off; rw [a]; exact ⟨far.pool, far.vault⟩
+  · exact ⟨((e.mute j lj).1 g).1.symm, ((e.mute j lj).1 g).2.symm⟩
+
+/-- Nor is an account of the Token program with one of these authorities. -/
+theorem Elsewhere.off_purse (e : Elsewhere P E Q B s arr program n) (far : Distinct P E) (ne : W ≠ tokenProgram)
+    (mine : PoolOf W E (B P)) (till : Till P (B E)) (l : Loaded B s arr n) {j : UInt64} (lj : j.toNat < n) {o : Pubkey}
+    (h : Purse s (role s arr j) o) (person : Person s arr program n o) : Off P E s arr j :=
+  ⟨fun q => ne (by rw [← mine.owner, q, ← l j lj]; exact h.1), purse_other l till lj h (person_other far e.mute person)⟩
+
+/-- **One statement for all of them.** An instruction that writes only accounts that are neither the pool nor its release escrow,
+    and in which no lot of the pool with shares and no record at an address of the pool is created or ends, is quiet for the pool.
+    -/
+theorem beside_quiet {own js : List UInt64} (mine : PoolOf W E (B P)) (till : Till P (B E)) (l : Loaded B s arr n)
+    (st : Stores B s t arr n C) (small : ∀ j ∈ js, j.toNat < n) (pass : ∀ i : UInt64, i.toNat < n →
+      (∀ j ∈ own, nameOf s arr i ≠ nameOf s arr j) → (∀ j ∈ js, nameOf s arr i ≠ nameOf s arr j) →
+      image t (role s arr i) = image s (role s arr i))
+    (clear : Unmarked W s s arr js) (still : Still W s t arr js) (off : ∀ j ∈ js, Off P E s arr j)
+    (idle : ∀ j ∈ own, j.toNat < n ∧ Off P E s arr j ∧ (∀ n, Place W P n (nameOf s arr j) →
+      ¬ Record W n (image s (role s arr j)) ∧ ¬ Record W n (image t (role s arr j))) ∧
+      ¬ Live W P (image s (role s arr j)) ∧ ¬ Live W P (image t (role s arr j))) : Quiet W P E B C := by
+  have pool : C P = B P := kept_of l st pass (fun j m => (idle j m).2.1.1) fun j m => (off j m).1
+  have escrow : C E = B E := kept_of l st pass (fun j m => (idle j m).2.1.2) fun j m => (off j m).2
+  refine (moved_of l st small pass clear still).quiet_at (pool ▸ mine) (by rw [pool]) (by rw [pool]) (by rw [pool])
+    (escrow ▸ till) (by rw [escrow]; exact UInt64.le_refl _) ?_
+  rintro k ⟨j, m, rfl⟩
+  obtain ⟨lj, -, x⟩ := idle j m
+  rw [← l j lj, st.given j lj]
+  exact x
+
+/-- Nothing is there that counts, before or after, if neither has a mark. -/
+theorem none_marked {a b : Stored} {k : Pubkey} (x : ¬ Marked W a) (y : ¬ Marked W b) :
+    (∀ n, Place W P n k → ¬ Record W n a ∧ ¬ Record W n b) ∧ ¬ Live W P a ∧ ¬ Live W P b :=
+  ⟨fun _ _ => ⟨fun r => x r.marked, fun r => y r.marked⟩, fun q => x q.marked, fun q => y q.marked⟩
+
+/-- A settlement in another pool. -/
+theorem settling_beside (ne : W ≠ tokenProgram) (far : Distinct P E) (mine : PoolOf W E (B P)) (till : Till P (B E))
+    (h : Settling W Q B C room s t arr data program) (e : Elsewhere P E Q B s arr program 17)
+    (token : (B ((B Q).name Pool.releaseEscrow)).owner = tokenProgram)
+    (place : ¬ Place W P ((B Q).word Pool.lockEpoch) (nameOf s arr 15)) : Quiet W P E B C := by
+  have i := h.run.input
+  have p1 := i.acc 1 (by decide)
+  obtain ⟨g, -, c, -, -⟩ := h.run.outcome
+  obtain ⟨head, keys, pass⟩ := settling_passes h
+  have written := (LpCohortSettled.settling_books h.run).1
+  have atQ := h.loaded 1 (by decide)
+  rw [h.pool] at atQ
+  have q := pool_image c.settler.pool h.id
+  have q' := head_kept q p1 head fun o l => keys o (by omega)
+  have esc : nameOf s arr 14 = (B Q).name Pool.releaseEscrow := by
+    rw [← atQ]; exact c.settler.escrow.trans q.2.2.2.symm
+  have known := LpKeys.settle_bound i (by have := h.run.stack; omega) h.run.run
+  have big : epochEndSize.toNat = 32 := rfl
+  refine beside_quiet (own := [1, 15]) (js := [0, 3, 4, 7, 9, 14]) mine till h.loaded h.stores (LpTerminal.small rfl) pass
+    (fun j m => ?_) h.still (fun j m => ?_) fun j m => ?_
+  · by_cases z : j = 14
+    · subst z; exact token_unmarked ne (by rw [h.loaded 14 (by decide), esc]; exact token)
+    · exact h.clear j (drop_last m z)
+  · by_cases z : j = 14
+    · subst z; exact e.off h.loaded (by decide) h.pool q.2.1 (.head _) c.settler.escrow
+    · have m := drop_last (xs := [0, 3, 4, 7, 9]) m z
+      exact e.off_bound far h.loaded (by decide) h.pool q.2.1 (LpTerminal.small rfl j m) (known j m)
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl
+    · refine ⟨by decide, ⟨by rw [h.pool]; exact e.ne.symm, fun z => ?_⟩, none_marked q.unmarked q'.unmarked⟩
+      have o := till.owner
+      rw [z, ← h.loaded 1 (by decide), q.1] at o
+      exact ne o
+    · have none : (image s (role s arr 15)).size = 0 := c.absent_.1
+      refine ⟨by decide, off_of ne mine till h.loaded (by decide) (by rw [none]; decide) (.inr none), fun n p =>
+        ⟨fun r => absurd (none.symm.trans r.size) (by decide), fun r => place ?_⟩,
+        fun l => absurd (none.symm.trans l.size) (by decide), fun l => absurd (h.made.2.symm.trans l.size) (by decide)⟩
+      have z := r.epoch
+      rw [image_word h.made.2 (by decide) (by decide)] at z
+      rw [← atQ, image_word q.2.1 (by decide) (by decide)]
+      have same : s.readU64 (role s arr 1 + 88 + Pool.lockEpoch) = n := written.epoch_.symm.trans z
+      rw [same]; exact p
+
+/-- A collection from another pool. -/
+theorem collecting_beside (ne : W ≠ tokenProgram) (far : Distinct P E) (mine : PoolOf W E (B P)) (till : Till P (B E))
+    (h : Collecting W Q B C room s t arr program) (e : Elsewhere P E Q B s arr program 8)
+    (token : (B ((B Q).name Pool.releaseEscrow)).owner = tokenProgram) : Quiet W P E B C := by
+  have i := h.input
+  have p1 := i.acc 1 (by decide)
+  obtain ⟨c, -⟩ := (LpCollected.collect_orders i h.own h.stack).2 () t h.run
+  have atQ := h.loaded 1 (by decide)
+  rw [h.pool] at atQ
+  have q := pool_image c.pool h.id
+  have esc : (image s (role s arr 4)).owner = tokenProgram := by
+    rw [h.loaded 4 (by decide), show nameOf s arr 4 = (B Q).name Pool.releaseEscrow by
+      rw [← atQ]; exact c.escrow.trans q.2.2.2.symm]
+    exact token
+  have apart : KeyApart s arr 1 [4, 5] := fun j m => names_differ h.loaded (by decide) (LpTerminal.small rfl j m) (by
+    rw [q.1]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl
+    · rw [esc]; exact ne
+    · exact fun z => ne (z.trans c.dest.1))
+  obtain ⟨head, keys, pass⟩ := collecting_passes h apart
+  have q' := head_kept q p1 head fun o l => keys o (by omega)
+  refine beside_quiet (own := [1, 2]) (js := [4, 5]) mine till h.loaded h.stores (LpTerminal.small rfl) pass (fun j m => ?_)
+    h.still (fun j m => ?_) fun j m => ?_ <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at m <;>
+    rcases m with rfl | rfl
+  · exact token_unmarked ne esc
+  · exact token_unmarked ne c.dest.1
+  · exact e.off h.loaded (by decide) h.pool q.2.1 (.head _) c.escrow
+  · exact e.off_purse far ne mine till h.loaded (by decide) (.of c.dest) (.signs (j := 0) (by decide) c.signed)
+  · refine ⟨by decide, ⟨by rw [h.pool]; exact e.ne.symm, fun z => ?_⟩, none_marked q.unmarked q'.unmarked⟩
+    have o := till.owner
+    rw [z, ← h.loaded 1 (by decide), q.1] at o
+    exact ne o
+  · have size : (image s (role s arr 2)).size = lotSize := c.lot.2.1
+    have a2 : Account (role s arr 2) := i.acc 2 (by decide)
+    have gone := image_empty (shut_size a2 fun y l => c.closed y (.inr ⟨l.1, by omega⟩))
+    have after := empty_unmarked (W := W) gone.2
+    refine ⟨by decide, off_of ne mine till h.loaded (by decide) (by rw [size]; decide) (.inl (c.lot.1.trans h.id)), fun n _ =>
+      ⟨fun r => absurd (size.symm.trans r.size) (by decide), fun r => after r.marked⟩, fun l => e.ne ?_, fun l => after l.marked⟩
+    exact h.pool.symm.trans (c.lot.2.2.2.2.1.trans ((image_name size (by decide) (by decide)).symm.trans l.pool))
+
+/-- The execution of a redemption in another pool. A lot into which shares go names that pool. -/
+theorem redeeming_beside {F : Pubkey} (ne : W ≠ tokenProgram) (far : Distinct P E) (mine : PoolOf W E (B P)) (till : Till P (B E))
+    (h : Redeeming W Q F B C room s t arr program count) (e : Elsewhere P E Q B s arr program 21) : Quiet W P E B C := by
+  have i := h.run.entry.input
+  have ends : LpRequestSteps.Checked s arr program count ∧ ∃ js, Touches room s t arr js := by
+    have go := h.run.run
+    rw [LpRequestSteps.request_split] at go
+    obtain ⟨⟨way, r, clock, priced⟩, e, opened, -⟩ := bind_ok.mp go
+    cases priced with
+    | false =>
+      obtain ⟨c, owed, -, r⟩ := h.run.unpriced ⟨way, r, clock, e, opened⟩
+      exact ⟨c, _, returned_touches (fun q a => a.1) (fun j m => absurd m List.not_mem_nil) r⟩
+    | true =>
+      obtain ⟨c, g, _, _, _, _, _, -, -, -, -, ⟨-, -, r⟩ | ⟨-, -, -, x⟩⟩ := h.run.at_price ⟨way, r, clock, e, opened⟩
+      · exact ⟨c, _, returned_touches (fun q a => a) (fun j m => m) r⟩
+      · exact ⟨c, _, executed_touches x⟩
+  obtain ⟨c, js, x⟩ := ends
+  obtain ⟨inside, clear, pass⟩ := x.apart ne h
+  have small : ∀ j ∈ js, j.toNat < 21 := fun j m => LpTerminal.small rfl j (inside j m)
+  obtain ⟨owner, known⟩ := LpKeys.execute_bound i (by have := h.run.entry.stack; omega) h.run.entry.own h.run.run
+  have q := pool_image c.accounts.pool h.id
+  have q' := head_kept q (i.acc 1 (by decide)) x.head fun o l =>
+    x.words o ⟨by omega, by omega, by omega, by omega⟩ (by omega) (by omega)
+  have ac (j : UInt64) (l : j.toNat < 21) : Account (role s arr j) := i.acc j l
+  have asks : ¬ Marked W (image s (role s arr 14)) := request_unmarked c.request.mark
+  have asked : ¬ Marked W (image t (role s arr 14)) := by
+    rcases x.request with z | z
+    · exact empty_unmarked (image_empty (shut_size (ac 14 (by decide)) fun y l => z y (.inr ⟨l.1, by omega⟩))).2
+    · refine request_unmarked ?_
+      have w := word_kept (o := 0) (i.acc 14 (by decide)) (by decide) fun q _ l => z q (by simpa using l)
+      rw [UInt64.add_zero] at w
+      exact w.trans c.request.mark
+  have request : (14 : UInt64).toNat < 21 ∧ Off P E s arr 14 ∧ _ := ⟨by decide, off_of ne mine till h.loaded (by decide)
+    (by rw [show (image s (role s arr 14)).size = requestSize from c.request.size]; decide) (.inl (c.request.owner.trans h.id)),
+    none_marked (P := P) (k := nameOf s arr 14) asks asked⟩
+  refine beside_quiet (own := [1, 14, 20]) mine till h.loaded h.stores small pass clear (fun j m => h.still j (inside j m))
+    (fun j m => ?_) fun j m => ?_
+  · rcases x.payees j m with k | ⟨-, _, u⟩
+    · exact e.off_bound far h.loaded (by decide) h.pool q.2.1 (small j m) (known j k)
+    · exact e.off_purse far ne mine till h.loaded (small j m) (.of u) owner
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl
+    · refine ⟨by decide, ⟨by rw [h.pool]; exact e.ne.symm, fun z => ?_⟩, none_marked q.unmarked q'.unmarked⟩
+      have o := till.owner
+      rw [z, ← h.loaded 1 (by decide), q.1] at o
+      exact ne o
+    · exact request
+    · by_cases same : role s arr 20 = role s arr 14
+      · unfold Off nameOf at request ⊢
+        rw [same]; exact ⟨by decide, request.2⟩
+      have r : LpRequestSteps.IsReserved s (role s arr 20) (role s arr 1) (role s arr 14 + 88) program := by
+        by_cases k : s.readU8 (role s arr 14 + 88 + Req.kind) = 1 ∧ (s.readU8 (role s arr 14 + 88 + Req.flags)).toUInt64 &&& 4 = 0
+        · exact (c.lotted k.1 k.2).2
+        · exact absurd (h.run.entry.alone (by rw [c.plain k]; decide)) same
+      have size : (image s (role s arr 20)).size = lotSize := r.size
+      have a20 := ac 20 (by decide)
+      have named : (image s (role s arr 20)).name Lot.pool = Q :=
+        (image_name size (by decide) (by decide)).trans (r.pool_.symm.trans h.pool)
+      refine ⟨by decide, off_of ne mine till h.loaded (by decide) (by rw [size]; decide) (.inl (r.owner.trans h.id)), fun n _ =>
+        ⟨fun r => absurd (size.symm.trans r.size) (by decide), fun y => ?_⟩, fun l => e.ne (named.symm.trans l.pool), fun y => ?_⟩
+      all_goals rcases x.lot with z | z | ⟨hd, keep⟩
+      · exact same z
+      · exact empty_unmarked (image_empty (shut_size a20 fun y l => z y (.inr ⟨l.1, by omega⟩))).2 y.marked
+      · exact absurd (((heading_kept a20 hd).2.trans size).symm.trans y.size) (by decide)
+      · exact same z
+      · exact empty_unmarked (image_empty (shut_size a20 fun y l => z y (.inr ⟨l.1, by omega⟩))).2 y.marked
+      · have size' := (heading_kept a20 hd).2.trans size
+        have ls : lotSize.toNat = 104 := rfl
+        have old {o : UInt64} (l : 24 ≤ o.toNat ∧ o.toNat + 8 ≤ 88) :
+            (image t (role s arr 20)).word o = (image s (role s arr 20)).word o := by
+          rw [image_word size' (by omega) (by omega), image_word size (by omega) (by omega)]
+          exact word_kept a20 (by omega) fun q a b => keep q (by omega) (by omega) (by omega)
+        have z : (image t (role s arr 20)).name Lot.pool = Q := by
+          unfold Stored.name at named ⊢
+          rwa [old (by decide), old (by decide), old (by decide), old (by decide)]
+        exact e.ne (z.symm.trans y.pool)
+
+/-- One of the nine instructions that pass by the locked shares, on another pool. -/
+theorem passing_beside {F : Pubkey} {p : UInt64} {own bound js : List UInt64} (ne : W ≠ tokenProgram) (far : Distinct P E)
+    (mine : PoolOf W E (B P)) (till : Till P (B E)) (h : Passing W Q F B C room s t arr program n p own bound js)
+    (e : Elsewhere P E Q B s arr program n) : Quiet W P E B C := by
+  obtain ⟨js', sub, l⟩ := LpLeaving.accepted_leaves h.run h.input h.near h.stack h.spaced h.lens h.keys
+  have ac (j : UInt64) (m : j.toNat < n) : Account (role s arr j) := h.input.acc j m
+  have q := pool_image l.pool h.id
+  have q' := head_kept q (ac p l.place) l.passes.head fun o r => l.passes.words o (.inl (by omega))
+  refine beside_quiet (own := p :: own) (js := js') mine till h.loaded h.stores (fun j m => (l.named j m).1)
+    (fun i li x y => image_same (l.passes.spares i li (x p (.head _)) (fun j m => x j (.tail _ m)) y) (ac i li))
+    (fun j m => ?_) (fun j m => h.still j (sub j m)) (fun j m => ?_) fun j m => ?_
+  · rcases (l.named j m).2 with ⟨k, b, lk, z⟩ | ⟨_, -, z⟩
+    · rw [h.loaded j (l.named j m).1, z, ← h.loaded k lk]; exact h.clear k b
+    · exact token_unmarked ne z.1
+  · obtain ⟨lj, ⟨k, b, lk, z⟩ | ⟨_, o, z⟩⟩ := l.named j m
+    · unfold Off; rw [z]; exact e.off_bound far h.loaded l.place h.pool q.2.1 lk (l.known k b)
+    · exact e.off_purse far ne mine till h.loaded lj z o
+  · rcases List.mem_cons.mp m with rfl | m
+    · refine ⟨l.place, ⟨by rw [h.pool]; exact e.ne.symm, fun z => ?_⟩, none_marked q.unmarked q'.unmarked⟩
+      have o := till.owner
+      rw [z, ← h.loaded j l.place, q.1] at o
+      exact ne o
+    · obtain ⟨lj, idle, shut⟩ := l.idle j m
+      have x := idle.elim (idle_image (W := W) (P := P)) (unused_image (W := W) (P := P))
+      have y : (∀ n, ¬ Record W n (image t (role s arr j))) ∧ ¬ Live W P (image t (role s arr j)) := by
+        rcases shut with shut | mark | lot
+        · have z := empty_unmarked (W := W) (image_empty (shut_size (ac j lj) fun y q => shut y (.inr ⟨q.1, by omega⟩))).2
+          exact ⟨fun _ r => z r.marked, fun r => z r.marked⟩
+        · exact ⟨fun _ r => request_unmarked mark r.marked, fun r => request_unmarked mark r.marked⟩
+        · exact reserved_image lot
+      refine ⟨lj, ?_, fun n _ => ⟨x.1 n, y.1 n⟩, x.2, y.2⟩
+      rcases idle with z | z
+      · refine ⟨fun u => ?_, fun u => ?_⟩
+        · have w := mine
+          rw [u, ← h.loaded j lj] at w
+          have m := (image_mark w.size (by decide)).symm.trans w.mark
+          rcases z.2 with r | ⟨-, r, -⟩ <;> exact absurd (r.symm.trans m) (by decide)
+        · have w := till.owner
+          rw [u, ← h.loaded j lj, show (image s (role s arr j)).owner = W from z.1.trans h.id] at w
+          exact ne w
+      · exact off_of ne mine till h.loaded lj (by rw [show (image s (role s arr j)).size = 0 from z.1]; decide) (.inr z.1)
+
+/-- **An instruction on another pool is quiet.** -/
+theorem another_quiet (ne : W ≠ tokenProgram) (far : Distinct P E) (mine : PoolOf W E (B P)) (till : Till P (B E))
+    (h : Another W P E B C) : Quiet W P E B C := by
+  cases h with
+  | settled x e token place => exact settling_beside ne far mine till x e token place
+  | collected x e token => exact collecting_beside ne far mine till x e token
+  | redeemed x e => exact redeeming_beside ne far mine till x e
+  | passed x e => exact passing_beside ne far mine till x e
+end
 end
 
 /-! ### The beginning -/
@@ -1093,20 +1458,12 @@ theorem fresh_follows {W P E : Pubkey} {B : Bank} (h : Fresh W P E B) : Follows 
 
 /-! ### After any history -/
 
-/-- The open obligation: a run that `Other` stands for is quiet for the pool `P` (`Quiet`). It leaves the pool's record a pool that
-    names `E` as its release escrow and for none of its other accounts (`PoolOf`), and leaves its three words, its epoch records
-    and its lots with shares as they are, and adds none. The release escrow stays an account of the Token program with the length
-    of a token account and the authority `P` (`Till`), and its balance does not fall. These are the instructions on another
-    pool: every instruction of the Wrapper but `Identity`, `Graduate` and `ReserveMarket`, given another pool than `P`. -/
-def Leaves (W P E : Pubkey) (Other : Bank → Bank → Prop) : Prop :=
-  ∀ B C, PoolOf W E (B P) → Till P (B E) → Other B C → Quiet W P E B C
-
 section
-variable {W P E : Pubkey} {Other : Bank → Bank → Prop} {A B C : Bank}
+variable {W P E : Pubkey} {A B C : Bank}
 
-theorem step_follows {L : Ledger} (ne : W ≠ tokenProgram) (far : Distinct P E) (o : Leaves W P E Other) (v : Inv L)
+theorem step_follows {L : Ledger} (ne : W ≠ tokenProgram) (far : Distinct P E) (v : Inv L)
     (f : Follows W P E B L)
-    (h : Step W P E Other B C) : ∃ M, Move L M ∧ Follows W P E C M := by
+    (h : Step W P E B C) : ∃ M, Move L M ∧ Follows W P E C M := by
   cases h with
   | foreign x => exact ⟨L, .same L, quiet_follows f (foreign_quiet f.pool x)⟩
   | settled x => exact settling_follows ne f x
@@ -1115,61 +1472,61 @@ theorem step_follows {L : Ledger} (ne : W ≠ tokenProgram) (far : Distinct P E)
   | passed x => exact ⟨L, .same L, quiet_follows f (passing_quiet ne far f.pool f.till x)⟩
   | founded x => exact ⟨L, .same L, quiet_follows f (founding_quiet far f.pool f.till x)⟩
   | answered x => exact ⟨L, .same L, by rw [answering_same x]; exact f⟩
-  | other x => exact ⟨L, .same L, quiet_follows f (o B C f.pool f.till x)⟩
+  | another x => exact ⟨L, .same L, quiet_follows f (another_quiet ne far f.pool f.till x)⟩
 
 /-- **After any history of a fresh pool its accounts follow a ledger** that the model reaches from the empty one. -/
-theorem history_follows (ne : W ≠ tokenProgram) (far : Distinct P E) (o : Leaves W P E Other) (start : Fresh W P E A)
-    (h : History W P E Other A B) :
+theorem history_follows (ne : W ≠ tokenProgram) (far : Distinct P E) (start : Fresh W P E A)
+    (h : History W P E A B) :
     ∃ L, Reach Ledger.empty L ∧ Follows W P E B L := by
   induction h with
   | refl => exact ⟨_, .refl _, fresh_follows start⟩
   | step _ x ih =>
     obtain ⟨L, r, f⟩ := ih
-    obtain ⟨M, m, g⟩ := step_follows ne far o (LpLedger.inv_reach LpLedger.inv_empty r) f x
+    obtain ⟨M, m, g⟩ := step_follows ne far (LpLedger.inv_reach LpLedger.inv_empty r) f x
     exact ⟨M, .step r m, g⟩
 
 /-- **The holders are covered.** After any history of a fresh pool, the balance of its release escrow is at least the recorded
     unpaid amount, and that is at least what any lots of settled epochs, each counted once, can still collect together. Both are
     inequalities: `ks` may leave lots out, and anyone may pay into the escrow. -/
-theorem history_covered (ne : W ≠ tokenProgram) (far : Distinct P E) (o : Leaves W P E Other) (start : Fresh W P E A)
-    (h : History W P E Other A B)
+theorem history_covered (ne : W ≠ tokenProgram) (far : Distinct P E) (start : Fresh W P E A)
+    (h : History W P E A B)
     (ks : List (Pubkey × Pubkey)) (apart : (ks.map Prod.fst).Nodup) (each : ∀ x ∈ ks, Settled W P B x.1 x.2) :
     (ks.map fun x => partOf (B x.1) (B x.2)).sum ≤ ((B P).word Pool.settledUnpaid).toNat ∧
       ((B P).word Pool.settledUnpaid).toNat ≤ (amount (B E)).toNat := by
-  obtain ⟨L, r, f⟩ := history_follows ne far o start h
+  obtain ⟨L, r, f⟩ := history_follows ne far start h
   exact f.lots (LpLedger.inv_reach LpLedger.inv_empty r) ks apart each
 
 /-- **Every lot of a settled epoch has its record**, at the address of that epoch, and the balance of the release escrow is at
     least the part that the record gives it. -/
-theorem lot_covered (ne : W ≠ tokenProgram) (far : Distinct P E) (o : Leaves W P E Other) (start : Fresh W P E A)
-    (h : History W P E Other A B)
+theorem lot_covered (ne : W ≠ tokenProgram) (far : Distinct P E) (start : Fresh W P E A)
+    (h : History W P E A B)
     {k : Pubkey} (lot : Live W P (B k)) (past : (B k).word Lot.epoch < (B P).word Pool.lockEpoch) :
     ∃ r, Settled W P B k r ∧ partOf (B k) (B r) ≤ (amount (B E)).toNat := by
-  obtain ⟨L, -, f⟩ := history_follows ne far o start h
+  obtain ⟨L, -, f⟩ := history_follows ne far start h
   obtain ⟨r, p, x, -⟩ := f.record ((B k).word Lot.epoch) (by rw [← f.epoch]; exact UInt64.lt_iff_toNat_lt.mp past)
   have s : Settled W P B k r := ⟨lot, p, x⟩
-  have c := history_covered ne far o start h [(k, r)] (by simp) (by simpa using s)
+  have c := history_covered ne far start h [(k, r)] (by simp) (by simpa using s)
   exact ⟨r, s, Nat.le_trans (by simpa using c.1) c.2⟩
 
 /-- **The premise of the instructions is met**: whenever a state after such a history holds images of the pool, at `x`, and of its
     release escrow, at `y`, that match the stored accounts, the recorded unpaid amount is covered by the escrow's balance. A
     redemption is not given the release escrow, so its account list alone does not establish this. This is the premise `Covered` of
     `collect_keeps_covered`, `settling_keeps_covered` and `settled_covered`. -/
-theorem entry_covered (ne : W ≠ tokenProgram) (far : Distinct P E) (o : Leaves W P E Other) (start : Fresh W P E A)
-    (h : History W P E Other A B)
+theorem entry_covered (ne : W ≠ tokenProgram) (far : Distinct P E) (start : Fresh W P E A)
+    (h : History W P E A B)
     {s : SvmState} {x y : UInt64} (pool : image s x = B P) (escrow : image s y = B E) : Covered s x y := by
-  obtain ⟨L, -, f⟩ := history_follows ne far o start h
+  obtain ⟨L, -, f⟩ := history_follows ne far start h
   exact covered_at f pool escrow
 
 /-- **A collection after any history pays the lot's part.** That the run holds the images of the pool and of the release escrow
     as they are stored is part of `Collecting`. The release escrow falls by exactly that, as natural numbers, and it
     covers what is unpaid afterwards. -/
-theorem collection_paid (ne : W ≠ tokenProgram) (far : Distinct P E) (o : Leaves W P E Other) (start : Fresh W P E A)
-    (h : History W P E Other A B)
+theorem collection_paid (ne : W ≠ tokenProgram) (far : Distinct P E) (start : Fresh W P E A)
+    (h : History W P E A B)
     {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} (c : Collecting W P B C room s t arr program) :
     (held t (role s arr 4)).toNat + partOf (B (nameOf s arr 2)) (B (nameOf s arr 3)) = (held s (role s arr 4)).toNat ∧
       Covered t (role s arr 1) (role s arr 4) := by
-  obtain ⟨L, -, f⟩ := history_follows ne far o start h
+  obtain ⟨L, -, f⟩ := history_follows ne far start h
   obtain ⟨atP, -, atE, keys, two, part⟩ := collecting_base ne f c
   rw [part]
   exact (LpCollected.collect_keeps_covered c.input c.own c.stack c.run c.spaced c.lens keys two).2 (covered_at f atP atE)

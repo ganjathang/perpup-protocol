@@ -123,6 +123,25 @@ theorem behind_named {u : Unit} (i : Input s arr n) (big : 13 < n) (us : Uses k 
 
 /-! ### One instruction after the other -/
 
+/-- `settleLocked`: the payer signs, and market, portfolio, fee escrow and vault are bound. The release escrow, account 14, has the
+    key that the pool records for it (`LpCohortCalls.Settler`). -/
+theorem settle_bound (i : Input s arr 17) (stack : 4096 ≤ s.stackSp.toNat) (run : settleLocked arr data program s = .ok () t) :
+    ∀ j ∈ [(0 : UInt64), 3, 4, 7, 9], Bound s arr 1 j := by
+  unfold settleLocked at run
+  obtain ⟨_, _, ck, -⟩ := bind_ok.mp run
+  steps [checkSettleAccounts, acc_ok, signed_ok, keyAt] at ck
+  obtain ⟨signed, _, _, w1, _, _, bw, _, _, w2, _, _, w3, _, _, pl, _, _, bb, -⟩ := ck
+  obtain rfl := writes_ok w1
+  obtain rfl := block_writable bw
+  obtain rfl := writes_ok w2
+  obtain rfl := writes_ok w3
+  obtain ⟨rfl, u1, -⟩ := pool_ok pl (by omega)
+  have all := behind_named i (by decide) u1 (by have := u1.room; omega) bb
+  intro j m
+  rcases List.mem_cons.mp m with rfl | m
+  · exact .inr signed
+  · exact all j (.tail _ m)
+
 theorem fees_bound (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat) (run : settleFeesAlone arr program s = .ok () t) :
     ∀ j ∈ [(1 : UInt64), 2, 4, 6], Bound s arr 0 j := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl

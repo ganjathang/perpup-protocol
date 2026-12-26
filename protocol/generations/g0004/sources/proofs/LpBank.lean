@@ -254,28 +254,39 @@ theorem Foreign.moved (h : Foreign W P E B C) : Moved W (fun _ => False) B C := 
   · exact no (h.kept k o ▸ m)
   · exact empty_unmarked (h.gained k o m.1 0) m
 
-/-- What a step leaves that moves nothing but the pool and accounts that are neither lots with shares nor records. -/
-theorem Moved.quiet (m : Moved W X B C) (pool : PoolOf W E (C P))
+/-- What a step leaves that moves nothing but accounts that are neither lots of the pool with shares nor records at an address of
+    the pool. -/
+theorem Moved.quiet_at (m : Moved W X B C) (pool : PoolOf W E (C P))
     (locked : (C P).word Pool.lockedShares = (B P).word Pool.lockedShares)
     (epoch : (C P).word Pool.lockEpoch = (B P).word Pool.lockEpoch)
     (unpaid : (C P).word Pool.settledUnpaid = (B P).word Pool.settledUnpaid) (till : Till P (C E))
     (least : amount (B E) ≤ amount (C E))
-    (x : ∀ k, X k → (∀ n, ¬ Record W n (B k) ∧ ¬ Record W n (C k)) ∧ ¬ Live W P (B k) ∧ ¬ Live W P (C k)) :
+    (x : ∀ k, X k → (∀ n, Place W P n k → ¬ Record W n (B k) ∧ ¬ Record W n (C k)) ∧ ¬ Live W P (B k) ∧ ¬ Live W P (C k)) :
     Quiet W P E B C where
   pool := pool
   locked := locked
   epoch := epoch
   unpaid := unpaid
-  record := fun n k _ h => by
-    rw [(m k fun q => ((x k q).1 n).1 h).1 h.marked]; exact ⟨h, rfl, rfl⟩
-  unsettled := fun n k _ h => by
-    rw [← m.back (fun q => ((x k q).1 n).2 h) h.marked]; exact h
+  record := fun n k p h => by
+    rw [(m k fun q => ((x k q).1 n p).1 h).1 h.marked]; exact ⟨h, rfl, rfl⟩
+  unsettled := fun n k p h => by
+    rw [← m.back (fun q => ((x k q).1 n p).2 h) h.marked]; exact h
   lots := fun k h => by
     rw [(m k fun q => (x k q).2.1 h).1 h.marked]; exact ⟨h, rfl⟩
   unlocked := fun k h => by
     rw [← m.back (fun q => (x k q).2.2 h) h.marked]; exact h
   till := till
   least := least
+
+/-- The same for accounts that are no records at any address. -/
+theorem Moved.quiet (m : Moved W X B C) (pool : PoolOf W E (C P))
+    (locked : (C P).word Pool.lockedShares = (B P).word Pool.lockedShares)
+    (epoch : (C P).word Pool.lockEpoch = (B P).word Pool.lockEpoch)
+    (unpaid : (C P).word Pool.settledUnpaid = (B P).word Pool.settledUnpaid) (till : Till P (C E))
+    (least : amount (B E) ≤ amount (C E))
+    (x : ∀ k, X k → (∀ n, ¬ Record W n (B k) ∧ ¬ Record W n (C k)) ∧ ¬ Live W P (B k) ∧ ¬ Live W P (C k)) :
+    Quiet W P E B C :=
+  m.quiet_at pool locked epoch unpaid till least fun k q => ⟨fun n _ => (x k q).1 n, (x k q).2⟩
 
 /-- **What other programs do is quiet.** -/
 theorem foreign_quiet (f : PoolOf W E (B P)) (h : Foreign W P E B C) : Quiet W P E B C := by

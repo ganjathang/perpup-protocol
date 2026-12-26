@@ -302,11 +302,12 @@ conditions only:
 | `graduate_spares` | program, `graduate` | accepted run under the premises below: the nine accounts that it creates had no data at the entry. Every account that lies beside the thirty keeps its header except lamports and its first 4,104 data bytes, unless it has the key of the payer, of the share mint, vault, reserved market, curve or one of the curve's two escrows, or of one of the nine; if it is one of the thirty, it counts as beside itself. At the entry the reserved market has the length and mark of a market and the curve those of a curve; at the end the first word of the new pool is the mark of a pool |
 | `reserve_spares` | program, `reserveMarket` | the same for the ten accounts: the market had no data, and only the payer, the market and the DEX, by key, may change |
 | `founding_kept`, `founding_quiet`, `answering_same` | program, `graduate`, `reserveMarket` and `runIdentity` | accepted run under the premises about steps below, while a pool and its release escrow are there: both keep owner, length and data. Every lot and every epoch record of the Wrapper stays with owner, length and its first 4,104 data bytes, and none is added. At the entry neither the pool nor its escrow is among the accounts that the run creates, which had no data, or is the reserved market or the curve, which have another length. At the exit the new pool record has the mark of a pool; that the other accounts that a call may write have no mark of a lot or record then is a premise (`Still`). `founding_quiet` is the part of this that the history uses. An accepted `Identity` has no account, so every stored account stays |
-| `history_follows` | program, `settleLocked`, `collectLocked`, `executeLpRequest` for redemptions, the nine of `accepted_leaves`, and `graduate`, `reserveMarket` and `runIdentity` | any number of steps from a fresh pool, in any order, under the premises about steps below: the accounts follow a ledger that began empty. Its locked shares, epoch and unpaid amount are the pool's words. Every settled epoch has its record at its address, with the ledger's shares and payment. The lots of the pool that hold shares are exactly the ledger's open entries. The release escrow's balance covers the unpaid amount |
+| `another_quiet` | program, `settleLocked`, `collectLocked`, `executeLpRequest` for redemptions and the nine of `accepted_leaves` | accepted run on another pool under the premises about steps below, while a pool and its release escrow are there. The first pool stays a pool that names this escrow for none of its other accounts and keeps its locked shares, epoch and unpaid amount. Each epoch record at an address of the first pool keeps its shares and payment, each of its lots with shares keeps its place in the epoch, its shares and its epoch, and none of either is added. The escrow keeps owner, length and authority, and its balance does not fall. No order may write to the first pool or its release escrow, because the program compares each account that it may write with the other pool's record or checks its authority; the premise about that record is `Elsewhere`. `beside_quiet` is the one statement from which the four cases follow |
+| `history_follows` | program, `settleLocked`, `collectLocked`, `executeLpRequest` for redemptions, the nine of `accepted_leaves`, and `graduate`, `reserveMarket` and `runIdentity` | any number of steps from a fresh pool, in any order, each on this pool or on another, under the premises about steps below: the accounts follow a ledger that began empty. Its locked shares, epoch and unpaid amount are the pool's words. Every settled epoch has its record at its address, with the ledger's shares and payment. The lots of the pool that hold shares are exactly the ledger's open entries. The release escrow's balance covers the unpaid amount |
 | `history_covered` | program, the same | after any such history: for any lots of settled epochs, each counted once, the parts that their records give them add up to at most the recorded unpaid amount, and that is at most the balance of the release escrow. Both are inequalities: the lots may be only some of those that can still collect, and anyone may pay into the escrow |
 | `lot_covered` | program, the same | after any such history: every lot with shares whose epoch is below the pool's has its record, and the balance of the release escrow is at least its part |
 | `entry_covered`, `collection_paid` | program, the same | the entry coverage that `collect_keeps_covered`, `settling_keeps_covered` and `settled_covered` ask for holds whenever, after such a history, the run contains matching images of the pool and its release escrow, that is, both accounts as they are stored. A collection, which is given both, lowers the escrow's balance by exactly the lot's part, as natural numbers |
-| `history_met` | program, the same | none: a fresh pool and a history of one step, a payment into its escrow, exist, with accounts read from bytes in memory. A history of a redemption that locks shares, a change by Core to its own accounts, the settlement, such a payment and the collection, each from the bytes that the one before left, is evaluated by `#guard` with stand-ins for the called programs, not proved. So is one accepted run, from bytes, of each of the nine instructions that pass by the locked shares, with the premises of its step about marks, keys and the release escrow. `leaving_met` proves for `RecoverOrphan` that the premises of `accepted_leaves` hold together in a state of bytes, except that the run is accepted. That is a different state from the one of the accepted run. The premises `Mute` and `Distinct` are evaluated in the run of the redemption and in those of the nine, and proved together with a pool, its escrow and the accounts of `Graduate` in one state of bytes in `founding_met` |
+| `history_met` | program, the same | none: a fresh pool and a history of one step, a payment into its escrow, exist, with accounts read from bytes in memory. A history of a redemption that locks shares, a change by Core to its own accounts, the settlement, such a payment and the collection, each from the bytes that the one before left, is evaluated by `#guard` with stand-ins for the called programs, not proved. So is one accepted run, from bytes, of each of the nine instructions that pass by the locked shares, with the premises of its step about marks, keys and the release escrow. `leaving_met` proves for `RecoverOrphan` that the premises of `accepted_leaves` hold together in a state of bytes, except that the run is accepted. That is a different state from the one of the accepted run. The premises `Mute` and `Distinct` are evaluated in the run of the redemption and in those of the nine, and proved together with a pool, its escrow and the accounts of `Graduate` in one state of bytes in `founding_met`. `Elsewhere`, for a second pool that none of the runs is given, is evaluated in the runs of the redemption, the settlement, the collection and the nine; in the settlement also that the epoch record has another address for that second pool. `elsewhere_met` proves it for two pools stored side by side, with blank accounts for the instruction, not together with an accepted run |
 | `founding_met`, `answering_met` | program, `graduate`, `reserveMarket` and `runIdentity` | none: for the first two the premises of the step about the entry hold together in one state of bytes, with a pool without locked shares, except that the run is accepted. For `Identity` all premises hold together, the accepted run included. An accepted `reserveMarket` and, on the market that it leaves, an accepted `graduate` are evaluated by `#guard` in other states, beside a pool with locked shares, with the premises of the step about marks, keys and lengths and its conclusions, and with stand-ins for the called programs, not proved. What is evaluated is `graduate` with steps in between that change nothing (`quick_is`, proved) |
 
 The statements about the program establish the listed checks and consequences under their premises, whatever the called
@@ -414,9 +415,9 @@ amount is not zero. Those about `collectLocked` have further premises, about the
   - From how the pool and its release escrow were made (`Mute`): no account that signs an instruction is one of the two, and
     no request names the pool as its user. Both are program addresses of the Wrapper, which only the Wrapper can sign for, and
     it never calls itself; a request names the account that signed for it. Once for the whole history (`Distinct`): the owner
-    of the treasury's accounts is not the pool, and the vault and the DEX of Core are not the release escrow. That none of the
-    accounts that a redemption or one of the nine instructions of `accepted_leaves` may write is the release escrow is not
-    assumed: it follows from these, from the keys and authorities that the program checks, and from the pool record.
+    of the treasury's accounts and the vault of Core are not the pool, and the vault and the DEX of Core are not the release
+    escrow. That none of the accounts that a redemption or one of the nine instructions of `accepted_leaves` may write is the
+    release escrow is not assumed: it follows from these, from the keys and authorities that the program checks, and from the pool record.
   - For a `Graduate` and a `ReserveMarket` in the history (`Founding`): the accounts that are there already, that a call may write
     and that the program does not tell apart by length and mark are payer, share mint, vault and the curve's two escrows in the
     one, payer and DEX in the other. They are not the pool, and have no mark of a lot or epoch record: the payer signs, the DEX
@@ -430,11 +431,24 @@ amount is not zero. Those about `collectLocked` have further premises, about the
     `ReserveMarket` may be for any curve, also for that of the pool of the history.
   - For `Identity`: the count that the entry point hands to the function is the number of accounts of the instruction.
   - The premises of the single run, as above. Nothing is assumed about the pool's words, its lots, its records or the coverage.
-  - For every instruction on another pool, as an open obligation (`Leaves`): it leaves the pool's locked shares, epoch, unpaid
-    amount and escrow key, its records and its lots with shares, adds none, and takes nothing from the release escrow. It also
-    keeps two things that the later steps rest on: the pool's record stays that of a pool and names the release escrow for none
-    of its other accounts (`PoolOf.others`), and the escrow keeps its owner, the Token program, its length and its authority, the
-    pool (`Till`). Without such instructions in the history the obligation is empty.
+  - For an instruction on another pool (`Another`): the premises that it has as a step of that pool's own history, and those that
+    follow. **They are read off the programs, not proved.** They speak about that one pool's record and accounts, at the entry.
+    - Its record names neither the pool of the history nor its release escrow, as its own release escrow, share mint, market,
+      portfolio, fee escrow, deposit escrow or share escrow (`Elsewhere`). If the other pool is the later one, its portfolio
+      and escrows had no data when it was created, its market was a market of Core and its share mint a mint, while the first
+      pool and its escrow were there as a pool and a token account. If it is the earlier one, the first pool and its escrow had no data
+      when they were created, while the share mint, portfolio and escrows of the other were there, and these stay: the
+      Token program closes no mint, and Core and the Token program close the others only with a signature of that pool, which
+      the Wrapper never gives for them. The market does not have to stay: once it is resolved and empty, anyone can have Core close
+      it, and `ReserveMarket` can create one at the same address again. For the market the premise therefore does not rest on
+      the account being there, but on its address: the seeds of a market, a pool and a release escrow begin with different
+      tags, so two of them are one address only if two derived addresses coincide.
+    - `Mute` for the pool of the history and its release escrow, in this instruction too, for the reasons above.
+    - In a settlement and a collection the other pool's release escrow belongs to the Token program. The Verifier checks this when that
+      pool is created, and only the Token program could give the account away.
+    - In a settlement the new epoch record is not at the address that the same epoch has for the pool of the history. The
+      two addresses are derived from different seeds, because the pool's key is one of them. That two derived addresses
+      do not coincide is assumed here for these two only.
 
 They leave open:
 
@@ -443,10 +457,9 @@ They leave open:
 - that the asset of a request arrives in the escrow. `RequestDeposit` and `RequestRedeem` order the transfer with the user as
   the signer; the statements say which accounts it may change, not what it orders or the balances afterwards, and the program
   does not compare them. This rests on the Token program.
-- in a history: the obligation above, for every instruction on another pool, that is, each instruction of the Wrapper but
-  `Identity`, `Graduate` and `ReserveMarket`. That covers the numbers, records and lots of the pool, the other accounts that its
-  record names, and the balance and the authority of its release escrow. Also that a collection is accepted. The history says that the
-  money is there, not that the instruction runs.
+- in a history: that the record of another pool names neither the pool nor its release escrow, which is a premise above. No
+  theorem derives it from the creation of the two pools. Also that a collection is accepted. The history says that the money
+  is there, not that the instruction runs.
 - what Core's Refresh changes in the accounts. Upstream proves that its own handler books the results; that the call
   from the Wrapper leaves the accounts as that handler does is not connected.
 - the amounts of an executed deposit: the shares, their cost, the rest that goes back, and the balances afterwards. `deposit_passes`
