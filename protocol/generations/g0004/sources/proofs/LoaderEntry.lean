@@ -35,19 +35,22 @@ variable {x : Instr} {s : SvmState}
 
 /-! ### Steps that change only the stack -/
 
-theorem Keeps.write (k : Keeps x s) {p v : UInt64} (l : p.toNat + 8 ≤ TOP) : Keeps x (s.writeU64 p v) := by
+theorem Keeps.write (k : Keeps x s) {p v : UInt64} (low : s.stackSp.toNat ≤ p.toNat) (l : p.toNat + 8 ≤ TOP) :
+    Keeps x (s.writeU64 p v) := by
   refine ⟨?_, fun a h => ?_⟩
   · obtain ⟨r, -⟩ := k
     generalize s.mem = m at r
     generalize s.stackSp = q at r
     rw [r]; rfl
-  · have : TOP < ACC_MEM_LO.toNat := by decide
-    exact ((wrote64 s (by unfold TOP at l; omega)).mem a (.inr (by omega))).trans (k.mem a h)
+  · change a.toNat < s.stackSp.toNat ∨ _ at h
+    exact ((wrote64 s (by unfold TOP at l; omega)).mem a (by omega)).trans (k.mem a h)
 
-theorem Keeps.alloc (k : Keeps x s) {n p : UInt64} {t : SvmState} (h : stackAlloc n s = .ok p t) : Keeps x t := by
+theorem Keeps.alloc (k : Keeps x s) {n p : UInt64} {t : SvmState} (h : stackAlloc n s = .ok p t)
+    (down : t.stackSp.toNat ≤ s.stackSp.toNat) : Keeps x t := by
   simp only [stackAlloc, rawStackAlloc, SvmStep.ok.injEq] at h
   obtain ⟨-, rfl⟩ := h
-  exact ⟨by obtain ⟨r, -⟩ := k; generalize s.mem = m at r; generalize s.stackSp = q at r; rw [r], k.mem⟩
+  exact ⟨by obtain ⟨r, -⟩ := k; generalize s.mem = m at r; generalize s.stackSp = q at r; rw [r],
+    fun a l => k.mem a (l.imp_left fun l => Nat.lt_of_lt_of_le l down)⟩
 
 /-! ### The five words about the input -/
 
@@ -84,7 +87,9 @@ theorem stored (k : Keeps x s) {input : UInt64} {used : Nat} (low : s.stackSp.to
     MemBytes.readU64_writeU64_disj s w r v (by omega) (by omega) d
   have same (s : SvmState) (w v : UInt64) : (s.writeU64 w v).readU64 w = v := SvmState.readU64_writeU64_same s w v
   unfold stores
-  refine ⟨((((k.write ?_).write ?_).write ?_).write ?_).write ?_, low, high, deep, ?_, ?_, ?_, ?_, same ..⟩ <;> try omega
+  have at_ {p : UInt64} (h : input.toNat ≤ p.toNat) : s.stackSp.toNat ≤ p.toNat := Nat.le_trans low h
+  refine ⟨((((k.write (at_ ?_) ?_).write (at_ ?_) ?_).write (at_ ?_) ?_).write (at_ ?_) ?_).write (at_ ?_) ?_, low, high, deep,
+    ?_, ?_, ?_, ?_, same ..⟩ <;> try omega
   · rw [other _ _ _ _ (by omega) (by omega) (by omega), other _ _ _ _ (by omega) (by omega) (by omega),
       other _ _ _ _ (by omega) (by omega) (by omega), other _ _ _ _ (by omega) (by omega) (by omega), same]
   · rw [other _ _ _ _ (by omega) (by omega) (by omega), other _ _ _ _ (by omega) (by omega) (by omega),
@@ -143,8 +148,8 @@ theorem opened (b : x.Small) (bad : UInt64) (rest : UInt64 → UInt8 → SolanaM
   rcases refused_or (stackAlloc 40) _ x.state with r | ⟨input, t, h, e⟩
   · exact .inl r
   rw [e]
-  have k := keeps_start.alloc h
   obtain ⟨place, sp, -⟩ := alloc_ok h (by decide) (by rw [start_sp]; decide)
+  have k := keeps_start.alloc h (by rw [sp]; omega)
   rw [start_sp] at place
   change input.toNat + 40 = TOP at place
   have block := stored k (input := input) (used := 40) (by rw [sp]; exact Nat.le_refl _) (Nat.le_of_eq place)
@@ -169,7 +174,8 @@ theorem Block.list {t : SvmState} {input arr n : UInt64} {used : Nat} (h : Block
   have deep := h.deep
   have low := h.low
   obtain ⟨place, sp, u⟩ := alloc_ok al whole (by omega)
-  refine ⟨h.keep (h.keeps.alloc al) (fun a l => u.mem a (by omega)) (by rw [sp]; omega) (by rw [sp]; omega), sp, by omega⟩
+  refine ⟨h.keep (h.keeps.alloc al (by rw [sp]; omega)) (fun a l => u.mem a (by omega)) (by rw [sp]; omega)
+    (by rw [sp]; omega), sp, by omega⟩
 
 /-- An empty list. -/
 theorem Block.none {input arr : UInt64} {used : Nat} (h : Block x s input used) (sp : s.stackSp = arr) : Handed x s arr 0 used :=
@@ -181,7 +187,7 @@ theorem Handed.push {arr p v : UInt64} {i used : Nat} (h : Handed x s arr i used
     (few : i < x.metas.length) (at_ : p.toNat = arr.toNat + 8 * i) (entry : ∃ j ≤ i, v = x.slot j ∧ x.First j ∧ x.key j = x.key i) :
     Handed x (s.writeU64 p v) arr (i + 1) used ∧ Wrote p.toNat 8 s (s.writeU64 p v) := by
   have top : TOP = 0x300000000 := rfl
-  refine ⟨⟨h.keeps.write (by omega), few, h.low, h.deep, room, fun q l => ?_⟩, wrote64 s (by omega)⟩
+  refine ⟨⟨h.keeps.write (by have := h.low; omega) (by omega), few, h.low, h.deep, room, fun q l => ?_⟩, wrote64 s (by omega)⟩
   have eight : (8 : UInt64).toNat = 8 := rfl
   have w : (8 * q).toNat = 8 * q.toNat := by rw [UInt64.toNat_mul, eight]; omega
   have a : (arr + 8 * q).toNat = arr.toNat + 8 * q.toNat := by rw [plus (by omega), w]

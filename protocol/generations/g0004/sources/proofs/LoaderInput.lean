@@ -138,10 +138,18 @@ theorem small_of_limits (few : x.metas.length ≤ 255) (each : ∀ m ∈ x.metas
 
 /-! ### The input as the loader left it -/
 
-/-- Nothing but the stack has changed since the entry point started. -/
+/-- Where the stack begins; it grows down from here and ends below the input. -/
+def TOP : Nat := 0x300000000
+
+/-- Nothing but the stack in use has changed since the entry point started: every byte below the stack pointer and every byte
+    from `TOP` on is the loader's, and so is all of the state that is not memory, but for the stack pointer. -/
 structure Keeps (x : Instr) (s : SvmState) : Prop where
   rest : s = { x.state with mem := s.mem, stackSp := s.stackSp }
-  mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → s.mem a = x.state.mem a
+  mem : ∀ a : UInt64, a.toNat < s.stackSp.toNat ∨ TOP ≤ a.toNat → s.mem a = x.state.mem a
+
+/-- So the input is as the loader left it. -/
+theorem Keeps.above {x : Instr} {s : SvmState} (k : Keeps x s) (a : UInt64) (h : ACC_MEM_LO.toNat ≤ a.toNat) :
+    s.mem a = x.state.mem a := k.mem a (.inr (Nat.le_trans (by decide) h))
 
 theorem keeps_start : Keeps x x.state := ⟨rfl, fun _ _ => rfl⟩
 
@@ -202,11 +210,11 @@ theorem slots_end (b : x.Small) : (x.slot x.metas.length).toNat + 8 = x.dataAt.t
 section
 variable {s : SvmState}
 
-theorem Keeps.r8 (k : Keeps x s) {p : UInt64} (h : ACC_MEM_LO.toNat ≤ p.toNat) : s.readU8 p = x.state.readU8 p := k.mem p h
+theorem Keeps.r8 (k : Keeps x s) {p : UInt64} (h : ACC_MEM_LO.toNat ≤ p.toNat) : s.readU8 p = x.state.readU8 p := k.above p h
 theorem Keeps.r64 (k : Keeps x s) {p : UInt64} (h : ACC_MEM_LO.toNat ≤ p.toNat) (l : p.toNat + 8 ≤ 2 ^ 64) :
-    s.readU64 p = x.state.readU64 p := read64_same l fun a h1 _ => k.mem a (by omega)
+    s.readU64 p = x.state.readU64 p := read64_same l fun a h1 _ => k.above a (by omega)
 theorem Keeps.rkey (k : Keeps x s) {p : UInt64} (h : ACC_MEM_LO.toNat ≤ p.toNat) (l : p.toNat + 32 ≤ 2 ^ 64) :
-    readPubkey s p = readPubkey x.state p := key_same l fun a h1 _ => k.mem a (by omega)
+    readPubkey s p = readPubkey x.state p := key_same l fun a h1 _ => k.above a (by omega)
 
 /-- **The input is still a valid one.** Upstream's statements about a loaded input hold in every state that `Keeps` it. -/
 theorem Keeps.valid (k : Keeps x s) (b : x.Small) : ValidSerializedInput s ACC_MEM_LO x.specs (UInt64.ofNat x.data.size) := by
@@ -339,7 +347,7 @@ theorem Keeps.shows (k : Keeps x s) (b : x.Small) {i : Nat} (h : i < x.metas.len
   · have t : (x.slot i + 88 + UInt64.ofNat o).toNat = (x.slot i).toNat + 88 + o := by
       have q : (UInt64.ofNat o).toNat = o := by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
       rw [plus (by omega), a88, q]; rfl
-    rw [k.mem _ (by omega)]; exact bytes o l
+    rw [k.above _ (by omega)]; exact bytes o l
   · have e : s.callerSlotOrigDataLens = origDataLensOfSpecs ACC_MEM_LO x.specs := by rw [k.rest]; rfl
     rw [e]
     exact orig.trans (congrArg some sv.2.2.2.2.2.2.2.1.symm)
@@ -361,7 +369,7 @@ theorem Keeps.data_byte (k : Keeps x s) (b : x.Small) {o : Nat} (l : o < x.data.
   have q : (UInt64.ofNat o).toNat = o := by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by have := b.ends; omega)]
   have e := dataAt_toNat b
   have fin := b.ends
-  rw [k.mem _ (by rw [plus (by omega)]; omega)]
+  rw [k.above _ (by rw [plus (by omega)]; omega)]
   exact serializeTx_ix_byte x.chain x.metas x.signers x.data x.program b.bounds.2.2 l
 
 theorem Keeps.data_word (k : Keeps x s) (b : x.Small) {o : UInt64} (l : o.toNat + 8 ≤ x.data.size) :
@@ -415,7 +423,7 @@ theorem Keeps.program_key (k : Keeps x s) (b : x.Small) : readPubkey s x.program
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have t : (x.programAt + UInt64.ofNat i).toNat = ACC_MEM_LO.toNat + (8 + totalAccsBytes x.specs + 8 + x.data.size + i) := by
     rw [plus (by omega)]; omega
-  rw [k.mem _ (by omega)]
+  rw [k.above _ (by omega)]
   show serializeMem x.chain x.metas x.signers x.data x.program (x.programAt + UInt64.ofNat i) = _
   unfold serializeMem
   dsimp only
@@ -433,9 +441,6 @@ theorem Keeps.program_key (k : Keeps x s) (b : x.Small) : readPubkey s x.program
 end
 
 /-! ### The list of accounts on the stack -/
-
-/-- Where the stack begins; it grows down from here and ends below the input. -/
-def TOP : Nat := 0x300000000
 
 theorem start_sp : x.state.stackSp.toNat = TOP := rfl
 

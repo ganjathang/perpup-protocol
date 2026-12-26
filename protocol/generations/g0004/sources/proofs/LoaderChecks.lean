@@ -2,9 +2,9 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Checks on the statements that begin with the loader. An `AssertEmptiedV1` with four accounts built from bytes is loaded by the
-  runtime model and run from the entry point. The `#guard` lines evaluate which instructions are accepted and which are refused:
-  tests by evaluation, not proofs. That the premise `Small` holds of this instruction is proved.
+  Checks on the statements that begin with the loader. An `AssertEmptiedV1` with four accounts, three of them stored, is built
+  from bytes, loaded by the runtime model and run from the entry point. The `#guard` lines evaluate which instructions are
+  accepted and which are refused: tests by evaluation, not proofs. That the premise `Small` holds of this instruction is proved.
 -/
 import PerpUpG0004.LoaderEmptied
 import PerpUpG0004.LoaderWrapper
@@ -29,7 +29,8 @@ def market : Pubkey := named 5
 def mint : Pubkey := named 6
 
 open PerpUpG0004.Verifier in
-/-- The four accounts, with this many shares at `lockedShares`. -/
+/-- What the chain stores: release, pool and share mint, with this many shares at `lockedShares`. The market is only a key here,
+    which the Verifier accepts, because it does not check that account. -/
 def stored (locked : UInt64) (k : Pubkey) : Option ChainAcct :=
   if k == release then some
     { key := k, owner := ⟨REGISTER_PROGRAM_0, REGISTER_PROGRAM_1, REGISTER_PROGRAM_2, REGISTER_PROGRAM_3⟩, lamports := 1

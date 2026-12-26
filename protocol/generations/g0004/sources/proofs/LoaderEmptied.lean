@@ -16,15 +16,21 @@ open LeanSVM LeanSVM.Verify PerpUpG0003.Steps PerpUpG0004.Loader PerpUpG0004.Ver
 
 variable {x : Instr}
 
-/-- The accounts of an accepted `AssertEmptiedV1` as the chain stores them: release (0), market (1), pool (2), share mint (3). -/
+/-- What an accepted `AssertEmptiedV1` says of the release (0), the pool (2) and the share mint (3) as the chain stores them, and of
+    the key given for the market (1). The market's account is not checked: nothing is said of its owner, length or data, nor that
+    the chain stores one. -/
 structure EmptiedOnChain (x : Instr) : Prop where
   four : x.metas.length = 4
   different : Different x 4
   readOnly : ReadOnly x 4
+  releaseSize : (x.account 0).data.size = releaseSize.toNat
+  poolSize : (x.account 2).data.size = poolSize.toNat
+  mintSize : (x.account 3).data.size = mintSize.toNat
   register : (x.account 0).owner = ⟨REGISTER_PROGRAM_0, REGISTER_PROGRAM_1, REGISTER_PROGRAM_2, REGISTER_PROGRAM_3⟩
   /-- The release names the program that runs as its Verifier. -/
   verifier : byteArrayReadPubkey (x.account 0).data Rel.verifier.toNat = x.program
   owner : (x.account 2).owner = byteArrayReadPubkey (x.account 0).data Rel.wrapper.toNat
+  /-- The pool names the key that is given for the market. -/
   market : byteArrayReadPubkey (x.account 2).data Pool.market.toNat = x.key 1
   release : byteArrayReadPubkey (x.account 2).data Pool.release.toNat = x.key 0
   shareMint : byteArrayReadPubkey (x.account 2).data Pool.shareMint.toNat = x.key 3
@@ -36,8 +42,8 @@ structure EmptiedOnChain (x : Instr) : Prop where
   owed : byteArrayReadU64 (x.account 2).data Pool.owedShares.toNat = 0
 
 /-- **An accepted `AssertEmptiedV1`, from the loader's state.** If the entry point accepts an instruction whose data begins with
-    the byte 4, the chain stores the four accounts as `EmptiedOnChain` says: the pool of this release, market and share mint has
-    no share, neither minted nor locked, pending or owed. -/
+    the byte 4, the chain stores release, pool and share mint as `EmptiedOnChain` says: the pool that names this release, this
+    share mint and the key given for the market has no share, neither minted nor locked, pending or owed. -/
 theorem emptied_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok u t)
     (op : byteArrayRead x.data 0 = 4) : EmptiedOnChain x := by
   rcases from_loader b with r | r
@@ -67,6 +73,9 @@ theorem emptied_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoint
       four := g.all
       different := g.different
       readOnly := g.readOnly
+      releaseSize := z0.symm
+      poolSize := z2.symm
+      mintSize := z3.symm
       register := s0.owner.symm.trans e.register
       verifier := ((in0 Rel.verifier (by decide)).symm.trans e.verifier).trans (g.handed.keeps.program_key b)
       owner := (s2.owner.symm.trans e.owner).trans (in0 Rel.wrapper (by decide))
