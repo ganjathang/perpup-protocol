@@ -6,7 +6,7 @@
   `CollectLpRequest`, `CancelLpRequest` and `RedeemResolved`. Each theorem gives the orders of the instruction in their sequence,
   with exact amounts, and says of the account that is paid whom it belongs to: it is a token account of the right mint, it is not
   frozen, and its recorded authority is the user of the request, or the signer whose shares are burned. What cannot be paid stays
-  owed to the same user, as a receipt. The execution of a deposit is not among them: whom it pays or owes is stated nowhere yet.
+  owed to the same user, as a receipt. LpDepositValue.lean says it for the execution of a deposit.
 
   The statements are about the orders of the Wrapper. That an accepted order moves the ordered amount, and that only the recorded
   authority disposes of a token account, is the part of the Token program and, for `RedeemResolved`, of Core as well. A token

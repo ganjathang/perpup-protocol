@@ -207,7 +207,7 @@ structure Kept (room : UInt64 → Nat) (s b m : SvmState) (arr : UInt64) : Prop 
   spares : ∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 21 → Beside room (role s arr i) x) →
     (Roles s arr x → ∀ j ∈ [(3 : UInt64), 4, 7, 9], readPubkey s (x + 8) ≠ readPubkey s (role s arr j + 8)) → Same x b m
 
-theorem kept_fees (i : Input s arr 21) (f : Front room s arr) (us : Uses 72 s a) (hs : settingOf a = settingOf s) (o :
+theorem kept_fees {k : Nat} (i : Input s arr 21) (f : Front room s arr) (us : Uses k s a) (hs : settingOf a = settingOf s) (o :
     Opened (arr + 8) a r)
     (fe : Fees (arr + 8) r m later reward lp buffer) : Kept room s (afterFees s (role s arr 1)
       (feePlan later reward lp buffer m)) m arr := by

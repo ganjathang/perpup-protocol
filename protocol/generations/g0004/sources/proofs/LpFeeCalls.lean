@@ -102,18 +102,26 @@ structure Sent (size : Nat) (o : Order) (s t : SvmState) : Prop where
   frames : Frames (Named o) (Written o) s t
   steady : ∀ K : UInt64 → Prop, (∀ a ∈ o.accounts, K a.1) → Steady K s t
 
-theorem sends {α : Type} {size : Nat} {o : Order} {c : Calls} {f : SolanaM α} {s u : SvmState} (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
-    (same : settingOf u = settingOf s) (high : ∀ a ∈ o.accounts, Account a.1)
-    (h : Runs [c] (fun t => Ran size s t ∧ Spares o s t ∧ Called o size s t) f u) : Runs [c] (Sent size o s) f u := by
+/-- `Sent`, and the call itself with the state in which it went out. -/
+theorem sends_called {α : Type} {size : Nat} {o : Order} {c : Calls} {f : SolanaM α} {s u : SvmState}
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (same : settingOf u = settingOf s) (high : ∀ a ∈ o.accounts, Account a.1)
+    (h : Runs [c] (fun t => Ran size s t ∧ Spares o s t ∧ Called o size s t) f u) :
+    Runs [c] (fun t => Sent size o s t ∧ Called o size s t) f u := by
   refine ⟨h.1, fun a t run => ?_⟩
   obtain ⟨ran, -, called⟩ := h.2 a t run
   have handled := (h.1.setting run).trans same
-  refine ⟨ran, handled, ?_, fun K sub => steady_called called handled top sub⟩
+  refine ⟨⟨ran, handled, ?_, fun K sub => steady_called called handled top sub⟩, called⟩
   obtain ⟨v, ix, infos, n, seeds, q, us, placed, listing, call⟩ := called
   refine frames_call us ((call_setting call).symm.trans handled) top call listing (placed_writes placed fun a m w => ⟨a, m, w, rfl⟩)
       ?_
   rintro _ ⟨a, m, -, rfl⟩
   exact high a m
+
+theorem sends {α : Type} {size : Nat} {o : Order} {c : Calls} {f : SolanaM α} {s u : SvmState} (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (same : settingOf u = settingOf s) (high : ∀ a ∈ o.accounts, Account a.1)
+    (h : Runs [c] (fun t => Ran size s t ∧ Spares o s t ∧ Called o size s t) f u) : Runs [c] (Sent size o s) f u :=
+  have k := sends_called top same high h
+  ⟨k.1, fun a t run => (k.2 a t run).1⟩
 
 theorem signs_ok {s pool v : UInt64} {a t : SvmState} (h : poolSigns s pool a = .ok v t) (w : s.toNat + 144 < 2 ^ 64) : Wrote s.toNat 144 a t := by
   steps [poolSigns, signerFor] at h

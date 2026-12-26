@@ -55,12 +55,12 @@ def changes (P : UInt64 → UInt64) (tokens op amount : UInt64) : Order where
   op := op.toUInt8
   amount := some amount
 
-/-- **A change of the shares** is one order to the Token program, for exactly this amount. -/
-theorem change_runs {block tokens op amount : UInt64} {s : SvmState} (b : Block s block) (g : Account tokens) (mint :
+/-- **A change of the shares** is one order to the Token program, for exactly this amount. An accepted run keeps the call. -/
+theorem change_called {block tokens op amount : UInt64} {s : SvmState} (b : Block s block) (g : Account tokens) (mint :
     Account (acct s block Blk.shareMint))
     (room : 416 ≤ s.stackSp.toNat) :
-    Runs [Placed (changes (acct s block) tokens op amount)] (Sent 416 (changes (acct s block) tokens op amount) s)
-      (changeShares block tokens op amount) s := by
+    Runs [Placed (changes (acct s block) tokens op amount)] (fun t => Sent 416 (changes (acct s block) tokens op amount) s t ∧
+      Called (changes (acct s block) tokens op amount) 416 s t) (changeShares block tokens op amount) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := b.low; have h2 := b.high
   unfold changeShares
@@ -112,9 +112,17 @@ theorem change_runs {block tokens op amount : UInt64} {s : SvmState} (b : Block 
     · dsimp only; split <;> assumption
     · exact b.acc _ (by decide)
   have len : (changes (acct s block) tokens op amount).accounts.length = 3 := rfl
-  exact sends (by omega) handled high ⟨(ordered_as (d1 := 257) (k := 3) (p := 272) (c' :=
+  exact sends_called (by omega) handled high ⟨(ordered_as (d1 := 257) (k := 3) (p := 272) (c' :=
     Placed (changes (acct s block) tokens op amount)) us e (by omega) f3 k5 w len (by decide) high fun _ _ _ p => p).1,
     (ordered_called (d1 := 257) (k := 3) (p := 272) us e (by omega) f3 k5 w len (by decide) high).2⟩
+
+theorem change_runs {block tokens op amount : UInt64} {s : SvmState} (b : Block s block) (g : Account tokens) (mint :
+    Account (acct s block Blk.shareMint))
+    (room : 416 ≤ s.stackSp.toNat) :
+    Runs [Placed (changes (acct s block) tokens op amount)] (Sent 416 (changes (acct s block) tokens op amount) s)
+      (changeShares block tokens op amount) s :=
+  have k := change_called (op := op) (amount := amount) b g mint room
+  ⟨k.1, fun a t run => (k.2 a t run).1⟩
 
 /-- **The burn of shares** is one order to the Token program, for exactly this amount out of this token account. -/
 theorem burn_runs {block tokens amount : UInt64} {s : SvmState} (b : Block s block) (g : Account tokens) (mint :

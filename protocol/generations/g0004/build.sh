@@ -166,6 +166,7 @@ measured() {
     LpAskedChecks) echo '2100 40' ;;
     LpFoundedChecks) echo '2100 120' ;;
     LpPayeesChecks) echo '2100 45' ;;
+    LpDepositChecks) echo '2100 260' ;;
     CurveChecks) echo '1600 55' ;;
     *.so) echo '3000 30' ;; # the other certifications and the faulty Wrappers
     *) echo '1600 5' ;;
@@ -268,8 +269,9 @@ module_of Wrapper/LpTable
 for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks LpCreated LpCohortCalls LpCohortStages LpCohortSettled LpCohortChecks \
   LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns \
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
-  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited LpAsked LpKeys LpLeaving LpFounded LpHistory \
-  LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks; do prove "$module"; done
+  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited \
+  LpTokens LpDepositSteps LpDepositValue LpAsked LpKeys LpLeaving LpFounded LpHistory \
+  LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are

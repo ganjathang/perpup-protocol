@@ -1,0 +1,933 @@
+/-
+  SPDX-License-Identifier: Apache-2.0
+  SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+  `ExecuteLpRequest` for a request to deposit, from the start of the instruction: what it orders, for how much and for whom, and
+  what it leaves (`deposit_orders`). An accepted run ends in one of these ways. Without shares, because the request is not priced
+  or its amount buys none, the whole amount goes back or stays owed. Otherwise the cost goes into the pool's capital, the shares
+  are minted into the user's share account, or into the share escrow and stay owed, and the rest of the amount goes back or stays
+  owed. What stays owed, one of the two amounts or both, is a receipt for the user of the request.
+
+  Shares and cost are the program's formulas for the values that this run reads behind the refresh and the fee settlement;
+  `deposited_fair` says what they are worth. The statements are about the orders of the Wrapper and what it checks itself. The
+  balances of the user and of the two escrows at the end are a separate part, `Delivered.balances`, under the premise `Exact` of
+  LpTokens.lean about accepted orders to the Token program.
+-/
+import PerpUpG0004.LpDeposited
+import PerpUpG0004.LpDepositSteps
+
+set_option autoImplicit false
+
+namespace PerpUpG0004.LpDepositValue
+
+open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
+open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
+open PerpUpG0004.LpRedeemSteps PerpUpG0004.LpRequestSteps PerpUpG0004.LpPassing PerpUpG0004.LpTerminal
+open PerpUpG0004.LpCollected (role held name_at byte_at usable_moved)
+open PerpUpG0004.LpCohortSettled (supplyOf lockedOf marginOf Calm Pending)
+open PerpUpG0004.LpRequested (Apart entry_near block_back)
+open PerpUpG0004.LpCancelled (Words)
+open PerpUpG0004.LpExecuted (valued priced_split)
+open PerpUpG0004.LpBank (nameOf)
+open PerpUpG0004.LpPayees (paying Owes pass_acc)
+open PerpUpG0004.LpTokens (Exact Placement Alone mint_moves)
+open PerpUpG0004.LpDepositSteps
+open PerpUpG0004.CallFrame (Housed Same Spaced Lengths)
+
+/-! ### What a run decides -/
+
+/-- The request's amount and its user, as the request records them. -/
+def amountOf (s : SvmState) (arr : UInt64) : UInt64 := s.readU64 (role s arr 14 + 88 + Req.amount)
+def userOf (s : SvmState) (arr : UInt64) : Pubkey := readPubkey s (role s arr 14 + 88 + Req.user)
+
+/-- How a deposit of `amount` ends: the shares that are minted, what they cost, and what stays owed. Without shares there is no
+    cost. Of the quote amount that is not spent, everything stays owed or nothing, and so with the shares. -/
+structure Outcome (amount : UInt64) where
+  minted : UInt64
+  cost : UInt64
+  owedQuote : UInt64
+  owedShares : UInt64
+  free : minted = 0 → cost = 0
+  quote : owedQuote = 0 ∨ owedQuote = amount - cost
+  shares : owedShares = 0 ∨ owedShares = minted
+
+/-- The quote amount that is paid back. -/
+def Outcome.back {amount : UInt64} (o : Outcome amount) : UInt64 := amount - o.cost - o.owedQuote
+
+/-- The position of the account that the shares are minted into: the user's share account, or the share escrow. -/
+def Outcome.into {amount : UInt64} (o : Outcome amount) : UInt64 := if o.owedShares = 0 then 17 else 19
+
+/-- The mint of the shares. If they go to account 17, this is at the entry a token account of the share mint, it is not frozen,
+    and `person` is its authority. -/
+def MintsFor (s : SvmState) (arr : UInt64) (person : Pubkey) {amount : UInt64} (o : Outcome amount) : Calls := fun m j =>
+  Placed (mints (acct s (arr + 8)) (role s arr o.into) o.minted) m j ∧
+    (o.owedShares = 0 → Usable s (role s arr 17) (nameOf s arr 2) person)
+
+/-- The orders behind the decision: the cost goes out of the deposit escrow into the pool's capital and the shares are minted,
+    if there are any, and then the rest of the amount goes out of the deposit escrow to account 16. Zero is no order. -/
+def delivery (s : SvmState) (arr : UInt64) (person : Pubkey) {amount : UInt64} (o : Outcome amount) : List Calls :=
+  (if o.minted = 0 then [] else [Placed (deposits (acct s (arr + 8)) (role s arr 18) o.cost), MintsFor s arr person o]) ++
+    paying s person ⟨role s arr 11, role s arr 18, role s arr 10, role s arr 16, role s arr 1, o.back⟩
+
+/-- The balances at the end, if an accepted order moves exactly what it names. -/
+structure Balances (s t : SvmState) (arr : UInt64) {amount : UInt64} (o : Outcome amount) : Prop where
+  supply : (supplyOf t (role s arr)).toNat = (supplyOf s (role s arr)).toNat + o.minted.toNat
+  quote : (held t (role s arr 16)).toNat = (held s (role s arr 16)).toNat + o.back.toNat
+  shares : (held t (role s arr 17)).toNat = (held s (role s arr 17)).toNat + (o.minted - o.owedShares).toNat
+  escrowed : (held t (role s arr 19)).toNat = (held s (role s arr 19)).toNat + o.owedShares.toNat
+  /-- The deposit escrow falls by the amount less what stays owed, as a 64-bit word. -/
+  escrow : held t (role s arr 18) = held s (role s arr 18) - (amount - o.owedQuote)
+
+/-- What an accepted run leaves, from the entry `s` to the exit `t`. `capital` is the pool's capital before the cost is added. -/
+structure Delivered (s t : SvmState) (arr capital : UInt64) (o : Outcome (amountOf s arr)) : Prop where
+  /-- The program compares supply and capital again behind the orders, as 64-bit words. -/
+  supply : supplyOf t (role s arr) = supplyOf s (role s arr) + o.minted
+  capital_ : capitalOf t (role s arr 4) = capital + o.cost
+  counted : Counted s t (role s arr 1) (amountOf s arr) o.owedQuote o.owedShares
+  closed : o.owedQuote = 0 ∧ o.owedShares = 0 → ClosedRequest t (role s arr 14)
+  receipt : ¬ (o.owedQuote = 0 ∧ o.owedShares = 0) → Owes t (role s arr 14) (userOf s arr) o.owedQuote o.owedShares
+  balances : Exact s.cpiHandler → Balances s t arr o
+
+/-! ### Behind the decision -/
+
+theorem mints_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (tokens amount : UInt64) :
+    mints P tokens amount = mints Q tokens amount := by
+  simp only [mints]
+  rw [h Blk.token (by decide), h Blk.shareMint (by decide), h Blk.pool (by decide)]
+
+theorem pass_load {α γ : Type} [Nonempty γ] {F : γ → List Calls} {R : γ → SvmState → Prop} {p o : UInt64}
+    {f : UInt64 → SolanaM α} {s : SvmState} (h : ∃ g, Runs (F g) (R g) (f (s.readU64 (p + o))) s) :
+    ∃ g, Runs (F g) (R g) (loadU64 p o >>= f) s := by
+  obtain ⟨g, h⟩ := h
+  exact ⟨g, next_load64 h⟩
+
+theorem pass_balance {α γ : Type} [Nonempty γ] {F : γ → List Calls} {R : γ → SvmState → Prop} {a : UInt64}
+    {f : UInt64 → SolanaM α} {s : SvmState} (h : ∃ g, Runs (F g) (R g) (f (held s a)) s) :
+    ∃ g, Runs (F g) (R g) (balance a >>= f) s := by
+  obtain ⟨g, h⟩ := h
+  exact ⟨g, next_balance h⟩
+
+/-- What the checks of the instruction and the premises give. -/
+structure Known (s : SvmState) (arr : UInt64) : Prop where
+  apart : Apart s arr
+  alone : role s arr 20 = role s arr 14
+  two : role s arr 14 ≠ role s arr 1
+  token : nameOf s arr 11 = tokenProgram
+  owner : nameOf s arr 15 = userOf s arr
+  kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0
+  pending : s.readU8 (role s arr 14 + 88 + Req.state) = 0
+
+/-- The state in which the decision is made: the stretch from the entry has written market, portfolio, fee escrow and vault, and
+    three words of the pool that are not `Calm`. -/
+structure Begun (room : UInt64 → Nat) (s : SvmState) (arr way : UInt64) (z : SvmState) : Prop where
+  stage : Stage room s arr way z
+  same : ∀ j : UInt64, j.toNat < 21 → (∀ i ∈ [(1 : UInt64), 3, 4, 7, 9], nameOf s arr j ≠ nameOf s arr i) → Same (role s arr j) s z
+  words : ∀ q : UInt64, Calm q → z.readU64 (role s arr 1 + 88 + q) = s.readU64 (role s arr 1 + 88 + q)
+
+section
+variable {room : UInt64 → Nat} {s z y t : SvmState} {arr way v : UInt64}
+
+theorem Known.ne (k : Known s arr) (i j : UInt64) (h : (decide (i.toNat < 21) && decide (j.toNat < 21) && decide (i ≠ j) &&
+    !decide ((i = 0 ∧ j = 15 ∨ i = 15 ∧ j = 0) ∨ (i = 14 ∧ j = 20 ∨ i = 20 ∧ j = 14))) = true) :
+    nameOf s arr i ≠ nameOf s arr j := by
+  simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not] at h
+  exact apart_at k.apart h.1.1.1 h.1.1.2 h.1.2 h.2
+
+/-- An account of the instruction whose key is none of those at `js`. -/
+theorem Known.off (k : Known s arr) (i : UInt64) {js : List UInt64} (h : js.all (fun j => decide (i.toNat < 21) &&
+    decide (j.toNat < 21) && decide (i ≠ j) &&
+    !decide ((i = 0 ∧ j = 15 ∨ i = 15 ∧ j = 0) ∨ (i = 14 ∧ j = 20 ∨ i = 20 ∧ j = 14))) = true) :
+    ∀ j ∈ js, nameOf s arr i ≠ nameOf s arr j := fun j m => k.ne i j (List.all_eq_true.mp h j m)
+
+theorem word_left (h n c q : UInt64) : h - c - (n - c - q) = h - (n - q) := by
+  apply UInt64.toBitVec_inj.mp
+  simp only [UInt64.toBitVec_sub]
+  generalize h.toBitVec = h; generalize n.toBitVec = n; generalize c.toBitVec = c; generalize q.toBitVec = q
+  simp only [BitVec.sub_eq_add_neg, BitVec.neg_add, BitVec.neg_neg]
+  rw [BitVec.add_assoc, ← BitVec.add_assoc (-c), ← BitVec.add_assoc (-c), BitVec.add_comm (-c) (-n), BitVec.add_assoc (-n),
+    BitVec.add_left_neg, BitVec.add_zero]
+
+/-- Everything behind the first write: the counters are written at `u`, the pool and the request stay until `y`, and the payment
+    and the closing lead from `y` to `t`. -/
+theorem delivered_of {u : SvmState} {capital : UInt64} {o : Outcome (amountOf s arr)} (k : Known s arr)
+    (b : Begun room s arr way z)
+    (c : Counted z u (role s arr 1) (z.readU64 (role s arr 14 + 88 + Req.amount)) o.owedQuote o.owedShares)
+    (n1 : o.owedQuote = 0 ∧ o.owedShares = 0 →
+      u.readU8 (role s arr 14 + 88 + Req.state) = z.readU8 (role s arr 14 + 88 + Req.state))
+    (n2 : ¬ (o.owedQuote = 0 ∧ o.owedShares = 0) → Owes u (role s arr 14) (readPubkey z (role s arr 14 + 88 + Req.user))
+      o.owedQuote o.owedShares) (p1 : Same (role s arr 1) u y) (p14 : Same (role s arr 14) u y)
+    (sup : supplyOf y (role s arr) = supplyOf s (role s arr) + o.minted) (cap : capitalOf y (role s arr 4) = capital + o.cost)
+    (left : held y (role s arr 18) = held s (role s arr 18) - o.cost) (same16 : held y (role s arr 16) = held s (role s arr 16))
+    (bal : Exact s.cpiHandler → (supplyOf y (role s arr)).toNat = (supplyOf s (role s arr)).toNat + o.minted.toNat ∧
+      (held y (role s arr 17)).toNat = (held s (role s arr 17)).toNat + (o.minted - o.owedShares).toNat ∧
+      (held y (role s arr 19)).toNat = (held s (role s arr 19)).toNat + o.owedShares.toNat)
+    (f : Finished s y t arr o.back) : Delivered s t arr capital o := by
+  have a (j : UInt64) (l : j.toNat < 21) : Account (role s arr j) := b.stage.acc l
+  have r14 : Same (role s arr 14) s z := b.same 14 (by decide) (k.off 14 (by decide))
+  have amount : z.readU64 (role s arr 14 + 88 + Req.amount) = amountOf s arr := r14.word (a 14 (by decide)) (by decide)
+  have user : readPubkey z (role s arr 14 + 88 + Req.user) = userOf s arr := name_at r14 (a 14 (by decide)) (by decide)
+  have state : z.readU8 (role s arr 14 + 88 + Req.state) = 0 := (byte_at r14 (a 14 (by decide)) (by decide)).trans k.pending
+  have state' : y.readU8 (role s arr 14 + 88 + Req.state) = u.readU8 (role s arr 14 + 88 + Req.state) :=
+    byte_at p14 (a 14 (by decide)) (by decide)
+  have t1 : Same (role s arr 1) u t := p1.trans (f.same 1 (by decide) (k.off 1 (by decide)))
+  have word (j o : UInt64) (l : j.toNat < 21) (n : ∀ i ∈ [(14 : UInt64), 16, 18], nameOf s arr j ≠ nameOf s arr i)
+      (m : o.toNat ≤ 4096) : t.readU64 (role s arr j + 88 + o) = y.readU64 (role s arr j + 88 + o) := (f.same j l n).word (a j l) m
+  have s2 : supplyOf t (role s arr) = supplyOf y (role s arr) := word 2 _ (by decide) (k.off 2 (by decide)) (by decide)
+  have h17 : held t (role s arr 17) = held y (role s arr 17) := word 17 _ (by decide) (k.off 17 (by decide)) (by decide)
+  have h19 : held t (role s arr 19) = held y (role s arr 19) := word 19 _ (by decide) (k.off 19 (by decide)) (by decide)
+  refine ⟨s2.trans sup, (word 4 _ (by decide) (k.off 4 (by decide)) (by decide)).trans cap, ?_, fun q => ?_, fun q => ?_,
+    fun e => ?_⟩
+  · obtain ⟨c1, c2, c3⟩ := c
+    rw [amount, b.words _ (by unfold Calm; decide)] at c1
+    rw [b.words _ (by unfold Calm; decide)] at c2 c3
+    refine ⟨?_, ?_, ?_⟩
+    · rw [t1.word (a 1 (by decide)) (by decide)]; exact c1
+    · rw [t1.word (a 1 (by decide)) (by decide)]; exact c2
+    · rw [t1.word (a 1 (by decide)) (by decide)]; exact c3
+  · exact f.closed (state'.trans ((n1 q).trans state))
+  · have w := n2 q
+    rw [user] at w
+    have m := p14.trans (f.stays (by rw [state', w.collectible]; decide))
+    exact ⟨(byte_at m (a 14 (by decide)) (by decide)).trans w.collectible, (name_at m (a 14 (by decide)) (by decide)).trans w.user,
+      (m.word (a 14 (by decide)) (by decide)).trans w.quote_, (m.word (a 14 (by decide)) (by decide)).trans w.shares_⟩
+  · obtain ⟨b1, b2, b3⟩ := bal e
+    obtain ⟨m1, m2⟩ := f.moved e
+    refine ⟨by rw [s2]; exact b1, by rw [m2, same16], by rw [h17]; exact b2, by rw [h19]; exact b3, ?_⟩
+    have m1' : held t (role s arr 18) = held y (role s arr 18) - o.back := UInt64.toNat_inj.mp (by
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]; omega)
+    rw [m1', left]
+    unfold Outcome.back
+    exact word_left _ _ _ _
+
+theorem no_shares {amount owed : UInt64} (h : owed = 0 ∨ owed = amount) : ∃ o : Outcome amount, o.minted = 0 ∧ o.cost = 0 ∧
+    o.owedQuote = owed ∧ o.owedShares = 0 :=
+  ⟨⟨0, 0, owed, 0, fun _ => rfl, by rwa [UInt64.sub_zero], .inl rfl⟩, rfl, rfl, rfl, rfl⟩
+
+instance (amount : UInt64) : Nonempty (Outcome amount) := ⟨⟨0, 0, 0, 0, fun _ => rfl, .inl rfl, .inl rfl⟩⟩
+instance (amount : UInt64) : Nonempty { o : Outcome amount // o.minted = 0 } :=
+  ⟨⟨⟨0, 0, 0, 0, fun _ => rfl, .inl rfl, .inl rfl⟩, rfl⟩⟩
+
+/-- **The return of a deposit**: the whole amount goes back, or it stays owed. -/
+theorem refund_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 528 ≤ z.stackSp.toNat) :
+    ∃ o : { o : Outcome (amountOf s arr) // o.minted = 0 }, Runs (delivery s arr (userOf s arr) o.1)
+      (Delivered s · arr (capitalOf z (role s arr 4)) o.1) (returnAsset arr way (role s arr 14 + 88)) z := by
+  have h := b.stage
+  have a (j : UInt64) (l : j.toNat < 21) : Account (role s arr j) := h.acc l
+  have r14 : Same (role s arr 14) s z := b.same 14 (by decide) (k.off 14 (by decide))
+  have r16 : Same (role s arr 16) s z := b.same 16 (by decide) (k.off 16 (by decide))
+  have kind : z.readU8 (role s arr 14 + 88 + Req.kind) = 0 := (byte_at r14 (a 14 (by decide)) (by decide)).trans k.kind
+  have amount : z.readU64 (role s arr 14 + 88 + Req.amount) = amountOf s arr := r14.word (a 14 (by decide)) (by decide)
+  unfold returnAsset
+  refine Runs.pass fun _ _ l1 => ?_
+  obtain ⟨e1, e2⟩ := load8_ok.mp l1
+  rw [e1, e2, kind, ite_eq_left (by decide)]
+  refine pass_acc <| pass_acc <| pass_acc ?_
+  rw [h.slots 18 (by decide), h.slots 16 (by decide), h.slots 10 (by decide)]
+  unfold giveAssetBack
+  refine pass_load ?_
+  rw [h.words.request_, data_at]
+  refine pass_load ?_
+  rw [amount]
+  refine Runs.pass fun owed _ ow => ?_
+  obtain ⟨e3, whole, good⟩ := owed_ok ow
+  rw [h.words.owner_, h.names 15 (by decide), h.names 10 (by decide), k.owner] at good
+  obtain ⟨o, m0, c0, q0, s0⟩ := no_shares whole
+  refine ⟨⟨o, m0⟩, ?_⟩
+  dsimp only
+  have back : o.back = amountOf s arr - owed := by unfold Outcome.back; rw [c0, q0, UInt64.sub_zero]
+  unfold delivery
+  rw [ite_eq_left m0, List.nil_append, e3]
+  refine next_load8 ?_
+  rw [kind, ite_eq_left (by decide)]
+  refine .next fun _ u rec' => ?_
+  obtain ⟨st, c, n1, n2⟩ := recorded h rec' k.two kind
+  have q := st.ran.room
+  rw [← back]
+  refine Runs.imp (finish_runs st.stage k.apart k.alone k.token (by omega) fun n => usable_moved (good fun q => n (by
+    rw [back, q, UInt64.sub_self])) (fun x m => (r16 x m).symm) (a 16 (by decide))) fun t f => ?_
+  have still (j o : UInt64) (l : j.toNat < 21) (n : ∀ i ∈ [(1 : UInt64), 14], nameOf s arr j ≠ nameOf s arr i)
+      (n' : ∀ i ∈ [(1 : UInt64), 3, 4, 7, 9], nameOf s arr j ≠ nameOf s arr i) (m : o.toNat ≤ 4096) :
+      u.readU64 (role s arr j + 88 + o) = s.readU64 (role s arr j + 88 + o) :=
+    (st.word l n m).trans ((b.same j l n').word (a j l) m)
+  have sup : supplyOf u (role s arr) = supplyOf s (role s arr) := still 2 _ (by decide) (k.off 2 (by decide)) (k.off 2 (by decide))
+    (by decide)
+  have h16 : held u (role s arr 16) = held s (role s arr 16) := still 16 _ (by decide) (k.off 16 (by decide)) (k.off 16 (by decide))
+    (by decide)
+  have h17 : held u (role s arr 17) = held s (role s arr 17) := still 17 _ (by decide) (k.off 17 (by decide)) (k.off 17 (by decide))
+    (by decide)
+  have h18 : held u (role s arr 18) = held s (role s arr 18) := still 18 _ (by decide) (k.off 18 (by decide)) (k.off 18 (by decide))
+    (by decide)
+  have h19 : held u (role s arr 19) = held s (role s arr 19) := still 19 _ (by decide) (k.off 19 (by decide)) (k.off 19 (by decide))
+    (by decide)
+  refine delivered_of k b (u := u) (y := u) (by rw [q0, s0]; exact c) (by rw [q0, s0]; exact n1) (by rw [q0, s0]; exact n2)
+    (Same.refl _ _) (Same.refl _ _) (by rw [sup, m0, UInt64.add_zero]) ?_ (by rw [h18, c0, UInt64.sub_zero]) h16 (fun _ => ?_) f
+  · rw [c0, UInt64.add_zero]; exact st.word (o := Pfl.capital) (by decide) (k.off 4 (by decide)) (by decide)
+  · rw [sup, h17, h19, m0, s0]; exact ⟨rfl, rfl, rfl⟩
+
+/-- What the program computes from the values at `v` in the state `z`. -/
+def Bought (s : SvmState) (arr v : UInt64) (z : SvmState) {amount : UInt64} (o : Outcome amount) : Prop :=
+  let T := z.readU64 (v + PoolVal.total); let E := z.readU64 (v + PoolVal.equity)
+  let R := z.readU64 (v + PoolVal.profit); let B := z.readU64 (v + PoolVal.buffer)
+  o.minted = depositShares amount (s.readU64 (role s arr 14 + 88 + Req.minOut)) T E R B ∧
+    (o.minted ≠ 0 → o.cost = depositCost o.minted (E + R + B) T)
+
+theorem sub_back {a b c : UInt64} (h : (a - b == c) = true) : a = b + c := by
+  rw [← eq_of_beq h, UInt64.add_comm, UInt64.sub_add_cancel]
+
+/-- **The deposit** behind the reading of the values, which stand at `v`. -/
+theorem deposit_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 1720 ≤ z.stackSp.toNat)
+    (at_ : z.stackSp.toNat ≤ v.toNat ∧ v.toNat + 72 ≤ ACC_MEM_LO.toNat)
+    (ord : z.readU64 (v + PoolVal.ordinary) = supplyOf s (role s arr))
+    (free : z.readU64 (v + PoolVal.capital) = capitalOf z (role s arr 4)) :
+    ∃ o : Outcome (amountOf s arr), Runs (delivery s arr (userOf s arr) o)
+      (fun t => Bought s arr v z o ∧ Delivered s t arr (capitalOf z (role s arr 4)) o)
+      (executeDeposit arr way (role s arr 14 + 88) v) z := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have h := b.stage
+  have w1 := h.words.low; have w2 := h.words.high
+  have a (j : UInt64) (l : j.toNat < 21) : Account (role s arr j) := h.acc l
+  have r14 : Same (role s arr 14) s z := b.same 14 (by decide) (k.off 14 (by decide))
+  have amount : z.readU64 (role s arr 14 + 88 + Req.amount) = amountOf s arr := r14.word (a 14 (by decide)) (by decide)
+  have least : z.readU64 (role s arr 14 + 88 + Req.minOut) = s.readU64 (role s arr 14 + 88 + Req.minOut) :=
+    r14.word (a 14 (by decide)) (by decide)
+  have kind : z.readU8 (role s arr 14 + 88 + Req.kind) = 0 := (byte_at r14 (a 14 (by decide)) (by decide)).trans k.kind
+  unfold executeDeposit
+  refine pass_load <| pass_load <| pass_load <| pass_load <| pass_load <| pass_load ?_
+  rw [amount, least]
+  dsimp only
+  unfold Bought
+  dsimp only
+  generalize z.readU64 (v + PoolVal.total) = T
+  generalize z.readU64 (v + PoolVal.equity) = E
+  generalize z.readU64 (v + PoolVal.profit) = R
+  generalize z.readU64 (v + PoolVal.buffer) = B
+  generalize em : depositShares (amountOf s arr) (s.readU64 (role s arr 14 + 88 + Req.minOut)) T E R B = minted
+  split
+  · rename_i none_
+    obtain ⟨⟨o, m0⟩, run⟩ := refund_runs k b (by omega)
+    exact ⟨o, Runs.imp run fun t d => ⟨⟨m0.trans (eq_of_beq none_).symm, fun n => absurd m0 n⟩, d⟩⟩
+  rename_i some'
+  have some_ : minted ≠ 0 := by simpa using some'
+  generalize ec : depositCost minted (E + R + B) T = cost
+  refine pass_acc <| pass_acc <| pass_acc <| pass_acc <| pass_balance <| pass_acc <| pass_acc ?_
+  rw [h.slots 18 (by decide), h.slots 17 (by decide), h.slots 19 (by decide), h.slots 2 (by decide), h.slots 16 (by decide),
+    h.slots 10 (by decide)]
+  refine Runs.pass fun owedRest _ o1 => ?_
+  obtain ⟨q1, whole1, good1⟩ := owed_ok o1
+  rw [q1]
+  refine Runs.pass fun owedShares _ o2 => ?_
+  obtain ⟨q2, whole2, good2⟩ := owed_ok o2
+  rw [q2]
+  rw [h.words.owner_, h.names 15 (by decide), h.names 10 (by decide), k.owner] at good1
+  rw [h.words.owner_, h.names 15 (by decide), h.names 2 (by decide), k.owner] at good2
+  let o : Outcome (amountOf s arr) := ⟨minted, cost, owedRest, owedShares, fun q => absurd q some_, whole1, whole2⟩
+  refine ⟨o, ?_⟩
+  unfold delivery
+  rw [ite_eq_right (show o.minted ≠ 0 from some_)]
+  refine .next fun _ u rec' => ?_
+  obtain ⟨st1, c, n1, n2⟩ := recorded h rec' k.two kind
+  have g1 := st1.stage
+  have sp1 := st1.ran.room
+  have blockSame {y : SvmState} (g : Stage room s arr way y) (j : UInt64) (l : j.toNat < 13) :
+      acct y (arr + 8) j = acct s (arr + 8) j := (g.seat j l).trans (acct_role s arr j).symm
+  have named (j : UInt64) (l : j.toNat < 13) : acct s (arr + 8) j = role s arr (j + 1) := acct_role s arr j
+  -- the cost
+  have dep := LpFeeCalls.deposit_runs (amount := cost) g1.block (a 18 (by decide)) (by omega) fun _ _ _ p => p
+  rw [deposits_same (blockSame g1)] at dep
+  refine .part (k := [_]) dep.1 fun _ y mv => ?_
+  have sent1 := dep.2 _ _ mv
+  have st2 := g1.sent (js := [4, 9, 18]) sent1 (small rfl) (by
+    simp only [deposits, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    exact ⟨⟨8, by decide, named 7 (by decide), fun n => absurd rfl n⟩, ⟨4, by decide, named 3 (by decide), fun _ => by simp⟩,
+      ⟨1, by decide, named 0 (by decide), fun n => absurd rfl n⟩, ⟨18, by decide, rfl, fun _ => by simp⟩,
+      ⟨10, by decide, named 9 (by decide), fun n => absurd rfl n⟩, ⟨9, by decide, named 8 (by decide), fun _ => by simp⟩,
+      ⟨11, by decide, named 10 (by decide), fun n => absurd rfl n⟩⟩)
+  have g2 := st2.stage
+  have sp2 := st2.ran.room
+  have low2 := (st1.ran.trans st2.ran)
+  have vat (o : UInt64) (l : o.toNat ≤ 64) : y.readU64 (v + o) = z.readU64 (v + o) := by
+    have : (v + o).toNat = v.toNat + o.toNat := plus (by omega)
+    exact low2.r64 (by omega) (by omega)
+  refine next_balance <| next_require fun paid => next_acc ?_
+  rw [g2.slots 4 (by decide)]
+  refine next_load64 <| next_load64 <| next_require fun got => ?_
+  rw [vat _ (by decide), free] at got
+  -- the mint
+  have li : o.into.toNat < 21 := by unfold Outcome.into; split <;> decide
+  have target : (if (owedShares == 0) = true then role s arr 17 else role s arr 19) = role s arr o.into := by
+    unfold Outcome.into
+    by_cases n : owedShares = 0
+    · rw [ite_eq_left (by simpa using n), ite_eq_left n]
+    · rw [ite_eq_right (by simpa using n), ite_eq_right n]
+  rw [target]
+  have mint := change_called (op := 7) (amount := minted) g2.block (a _ li) (by
+    rw [g2.seat _ (by decide)]; exact a 2 (by decide)) (by omega)
+  change Runs [Placed (mints (acct y (arr + 8)) (role s arr o.into) minted)] (fun t =>
+    Sent 416 (mints (acct y (arr + 8)) (role s arr o.into) minted) y t ∧
+      Called (mints (acct y (arr + 8)) (role s arr o.into) minted) 416 y t) _ y at mint
+  rw [mints_same (blockSame g2)] at mint
+  have r17 : Same (role s arr 17) s z := b.same 17 (by decide) (k.off 17 (by decide))
+  have r16 : Same (role s arr 16) s z := b.same 16 (by decide) (k.off 16 (by decide))
+  have mine : o.owedShares = 0 → Usable s (role s arr 17) (nameOf s arr 2) (userOf s arr) := fun q =>
+    usable_moved (good2 fun e => some_ (e ▸ q)) (fun x m => (r17 x m).symm) (a 17 (by decide))
+  refine .part (k := [_]) (CallRules.Makes.rebase (l := [()]) (g := fun _ => MintsFor s arr (userOf s arr) o)
+    (fun _ _ _ p => ⟨p, mine⟩) mint.1) fun _ x mt => ?_
+  obtain ⟨sent2, called⟩ := mint.2 _ _ mt
+  have st3 := g2.sent (js := [2, o.into]) sent2 (fun j m => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+      rcases m with rfl | rfl
+      · decide
+      · exact li) (by
+    simp only [mints, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    exact ⟨⟨2, by decide, named 1 (by decide), fun _ => by simp⟩, ⟨_, li, rfl, fun _ => by simp⟩,
+      ⟨1, by decide, named 0 (by decide), fun n => absurd rfl n⟩⟩)
+  have g3 := st3.stage
+  have sp3 := st3.ran.room
+  have low3 := low2.trans st3.ran
+  have vat3 (o : UInt64) (l : o.toNat ≤ 64) : x.readU64 (v + o) = z.readU64 (v + o) := by
+    have : (v + o).toNat = v.toNat + o.toNat := plus (by omega)
+    exact low3.r64 (by omega) (by omega)
+  refine next_load64 <| next_load64 <| next_require fun more => next_acc <| next_acc ?_
+  rw [vat3 _ (by decide), ord] at more
+  rw [g3.slots 16 (by decide), g3.slots 10 (by decide)]
+  have into (i : UInt64) (n : (i = 1 ∨ i = 4 ∨ i = 14 ∨ i = 16 ∨ i = 18)) : ∀ j ∈ [2, o.into], nameOf s arr i ≠ nameOf s arr j := by
+    unfold Outcome.into
+    split <;> rcases n with rfl | rfl | rfl | rfl | rfl <;> exact k.off _ (by decide)
+  have rest : o.back = amountOf s arr - cost - owedRest := rfl
+  rw [← rest]
+  refine Runs.imp (finish_runs g3 k.apart k.alone k.token (by omega) fun n => usable_moved (good1 fun q => n (by
+    rw [rest, q, UInt64.sub_self])) (fun x m => (r16 x m).symm) (a 16 (by decide))) fun t f => ⟨⟨rfl, fun _ => ec.symm⟩, ?_⟩
+  have still (j o : UInt64) (l : j.toNat < 21) (n : ∀ i ∈ [(1 : UInt64), 14], nameOf s arr j ≠ nameOf s arr i)
+      (n' : ∀ i ∈ [(1 : UInt64), 3, 4, 7, 9], nameOf s arr j ≠ nameOf s arr i) (m : o.toNat ≤ 4096) :
+      u.readU64 (role s arr j + 88 + o) = s.readU64 (role s arr j + 88 + o) :=
+    (st1.word l n m).trans ((b.same j l n').word (a j l) m)
+  have x16 : held x (role s arr 16) = held s (role s arr 16) := (st3.word (by decide) (into 16 (by simp)) (by decide)).trans
+    ((st2.word (by decide) (k.off 16 (by decide)) (by decide)).trans (still 16 _ (by decide) (k.off 16 (by decide))
+      (k.off 16 (by decide)) (by decide)))
+  have z18 : held z (role s arr 18) = held s (role s arr 18) :=
+    (b.same 18 (by decide) (k.off 18 (by decide))).word (a 18 (by decide)) (by decide)
+  refine delivered_of k b (u := u) (y := x) c n1 n2 ?_ ?_ (sub_back more) ?_ ?_ x16 (fun e => ?_) f
+  · exact (st2.same 1 (by decide) (k.off 1 (by decide))).trans (st3.same 1 (by decide) (into 1 (by simp)))
+  · exact (st2.same 14 (by decide) (k.off 14 (by decide))).trans (st3.same 14 (by decide) (into 14 (by simp)))
+  · exact (st3.word (o := Pfl.capital) (by decide) (into 4 (by simp)) (by decide)).trans (sub_back got)
+  · refine (st3.word (o := tokenAmount) (by decide) (into 18 (by simp)) (by decide)).trans ?_
+    have p := sub_back paid
+    rw [z18] at p
+    change held y (role s arr 18) = _
+    rw [p, UInt64.add_sub_cancel]
+    rfl
+  · have n17 (j : UInt64) (m : j = 17 ∨ j = 19 ∨ j = 2) : y.readU64 (role s arr j + 88 + tokenAmount) =
+        s.readU64 (role s arr j + 88 + tokenAmount) ∧ y.readU64 (role s arr j + 88 + mintSupply) =
+        s.readU64 (role s arr j + 88 + mintSupply) := by
+      rcases m with rfl | rfl | rfl <;>
+        exact ⟨(st2.word (by decide) (k.off _ (by decide)) (by decide)).trans (still _ _ (by decide) (k.off _ (by decide))
+          (k.off _ (by decide)) (by decide)), (st2.word (by decide) (k.off _ (by decide)) (by decide)).trans
+          (still _ _ (by decide) (k.off _ (by decide)) (k.off _ (by decide)) (by decide))⟩
+    have w := g2.words.low; have w' := g2.words.high
+    have m := mint_moves (s := y) (by rw [setting_handler g2.setting]; exact e) called sent2.setting (by
+      rw [named _ (by decide)]; exact (near (a 11 (by decide)) (by omega)).1) (by omega) (by
+      rw [named _ (by decide)]; exact (g2.names 11 (by decide)).trans k.token) ⟨by
+        rw [named _ (by decide), named _ (by decide)]
+        simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+        exact ⟨a 2 (by decide), a _ li, a 1 (by decide)⟩, by
+        rw [named _ (by decide), named _ (by decide)]
+        simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+        refine ⟨⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩⟩ <;> exact h.aside (by first | exact li | decide) (by
+          first | exact li | decide)⟩ (by
+      rw [named _ (by decide), named _ (by decide)]
+      simp only [Alone, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+      change readPubkey y (role s arr 2 + 8) ≠ _ ∧ readPubkey y (role s arr 2 + 8) ≠ readPubkey y (role s arr 1 + 8)
+      rw [g2.names 2 (by decide), g2.names _ li, g2.names 1 (by decide)]
+      refine ⟨?_, k.ne _ _ (by decide)⟩
+      unfold Outcome.into; split <;> exact k.ne _ _ (by decide)) (by
+      rw [named _ (by decide)]
+      simp only [Alone, List.mem_cons, List.not_mem_nil, or_false, forall_eq]
+      change _ ≠ readPubkey y (role s arr 1 + 8)
+      rw [g2.names _ li, g2.names 1 (by decide)]
+      unfold Outcome.into; split <;> exact k.ne _ _ (by decide))
+    rw [named _ (by decide)] at m
+    obtain ⟨m1, m2⟩ := m
+    refine ⟨m1.trans (congrArg (·.toNat + minted.toNat) (n17 2 (by simp)).2), ?_⟩
+    by_cases n : owedShares = 0
+    · have ei : o.into = 17 := ite_eq_left n
+      rw [ei] at m2 st3
+      refine ⟨?_, ?_⟩
+      · rw [m2, show held y (role s arr 17) = held s (role s arr 17) from (n17 17 (by simp)).1]
+        change _ = _ + (minted - owedShares).toNat
+        rw [n, UInt64.sub_zero]
+      · change _ = _ + owedShares.toNat
+        rw [n, show held x (role s arr 19) = held s (role s arr 19) from
+          (st3.word (by decide) (k.off 19 (by decide)) (by decide)).trans (n17 19 (by simp)).1]
+        rfl
+    · have ei : o.into = 19 := ite_eq_right n
+      have all : owedShares = minted := whole2.resolve_left n
+      rw [ei] at m2 st3
+      refine ⟨?_, ?_⟩
+      · change _ = _ + (minted - owedShares).toNat
+        rw [all, UInt64.sub_self, show held x (role s arr 17) = held s (role s arr 17) from
+          (st3.word (by decide) (k.off 17 (by decide)) (by decide)).trans (n17 17 (by simp)).1]
+        rfl
+      · rw [m2, show held y (role s arr 19) = held s (role s arr 19) from (n17 19 (by simp)).1]
+        change _ = _ + owedShares.toNat
+        rw [all]
+end
+
+/-! ### The values, and what they buy -/
+
+/-- What the pool counts of the buffer of a resolved market, read in a state with the account memory of `m`. -/
+def Buffered (s m : SvmState) (arr buffer : UInt64) : Prop :=
+  ∃ r, (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → r.mem x = m.mem x) ∧
+    poolBuffer (role s arr 3) (role s arr 1 + 88) r = .ok buffer r
+
+/-- The four values that decide, at `v` in the state `z`, against the accounts in the state `m`, and what they buy. -/
+structure Priced (s m : SvmState) (arr v : UInt64) (z : SvmState) {amount : UInt64} (o : Outcome amount) : Prop where
+  /-- The refresh and the fee settlement leave the supply and the locked shares. -/
+  shares : supplyOf m (role s arr) = supplyOf s (role s arr) ∧ lockedOf m (role s arr) = lockedOf s (role s arr)
+  total : z.readU64 (v + PoolVal.total) = supplyOf m (role s arr) + lockedOf m (role s arr)
+  totalFits : (supplyOf m (role s arr)).toNat + (lockedOf m (role s arr)).toNat < 2 ^ 64
+  equity : z.readU64 (v + PoolVal.equity) = capitalOf m (role s arr 4) + marginOf m (role s arr)
+  equityFits : (capitalOf m (role s arr 4)).toNat + (marginOf m (role s arr)).toNat < 2 ^ 64
+  profit : Pending s m (arr + 8) (z.readU64 (v + PoolVal.profit))
+  buffer : Buffered s m arr (z.readU64 (v + PoolVal.buffer))
+  bought : Bought s arr v z o
+
+/-- What the orders of one run are made of. `priced` says whether the request is priced; if not, no share is minted. `place` to
+    `buffer` belong to the refresh and the fee settlement; no statement below ties them to the accounts. `values` is the state
+    whose values decide: behind the fee settlement, or the entry if nothing is priced. -/
+structure Plan (amount : UInt64) where
+  priced : Bool
+  place : UInt64
+  later : UInt64
+  reward : UInt64
+  lp : UInt64
+  buffer : UInt64
+  values : SvmState
+  out : Outcome amount
+  unpriced : priced = false → out.minted = 0
+
+/-- The orders of the instruction: a priced request has at most one refresh and the fee settlement first, then the delivery. -/
+def depositing (s : SvmState) (arr : UInt64) (person : Pubkey) {amount : UInt64} (g : Plan amount) : List Calls :=
+  (if g.priced = true then
+    opening (acct s (arr + 8)) 0 g.place ++ fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer else []) ++
+    delivery s arr person g.out
+
+/-- The run from `s` reaches the plan's values: the checks lead to `e` and to the decision whether the request is priced; if so,
+    the steps up to the reading of the values lead from there to `g.values`, and the values are read there. -/
+def Reached (s : SvmState) (arr program count : UInt64) {amount : UInt64} (g : Plan amount) : Prop :=
+  ∃ e way clock, opened arr program count s = .ok (way, role s arr 14 + 88, clock, g.priced) e ∧
+    if g.priced = true then ∃ v z, valued arr (role s arr 14 + 88) clock e = .ok (v, 0) g.values ∧
+      readValues (arr + 8) v g.values = .ok () z ∧ Priced s g.values arr v z g.out
+    else g.values = s
+
+/-- What an accepted run has checked, decided and left. -/
+structure Deposited (s t : SvmState) (arr program count : UInt64) (g : Plan (amountOf s arr)) : Prop where
+  checked : Checked s arr program count
+  reached : Reached s arr program count g
+  delivered : Delivered s t arr (capitalOf g.values (role s arr 4)) g.out
+
+theorem buffer_ok {block v : UInt64} {u : Unit} {s t : SvmState} (h : readValues block v s = .ok u t)
+    (low : v.toNat + 72 ≤ ACC_MEM_LO.toNat) (high : v.toNat + 72 ≤ block.toNat) (top : block.toNat + 104 ≤ ACC_MEM_LO.toNat) :
+    ∃ r, (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → r.mem x = s.mem x) ∧
+      poolBuffer (acct s block Blk.market) (acct s block Blk.pool + 88) r = .ok (t.readU64 (v + PoolVal.buffer)) r := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have at' (o : UInt64) (l : o.toNat ≤ 64) : (v + o).toNat = v.toNat + o.toNat := plus (by omega)
+  steps [readValues, acc_ok, dataAt, supply, sum64] at h
+  obtain ⟨c1, c2, a1, u1, pp, a2, u2, hp, a3, u3, bf, rfl⟩ := h
+  obtain rfl := (reads pp).symm
+  obtain rfl := (reads hp).symm
+  obtain rfl := (reads bf).symm
+  have w {x y : SvmState} (k : Wrote v.toNat 72 x y) (o a : UInt64) (l : o.toNat ≤ 64) :
+      Wrote v.toNat 72 x (y.writeU64 (v + o) a) := by
+    have e := at' o l
+    exact k.also ((wrote64 y (p := v + o) (v := a) (by omega)).wide (by omega) (by omega))
+  have w0 (y : SvmState) (x : UInt64) : Wrote v.toNat 72 y (y.writeU64 v x) :=
+    (wrote64 y (p := v) (v := x) (by omega)).wide (Nat.le_refl _) (by omega)
+  have e1 := slot top (i := Blk.market) (by decide)
+  have e2 := slot top (i := Blk.pool) (by decide)
+  have b1 : Blk.market.toNat = 2 := rfl
+  have b2 : Blk.pool.toNat = 0 := rfl
+  have go {y : SvmState} {b : UInt64} (k : Wrote v.toNat 72 s y)
+      (bf : poolBuffer (y.readU64 (block + 8 * Blk.market)) (AccountView.dataPtr (y.readU64 (block + 8 * Blk.pool))) y = .ok b y) :
+      ∃ r, (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → r.mem x = s.mem x) ∧
+        poolBuffer (acct s block Blk.market) (acct s block Blk.pool + 88) r = .ok b r := by
+    rw [k.r64 (p := block + 8 * Blk.market) (by omega) (by omega), k.r64 (p := block + 8 * Blk.pool) (by omega) (by omega)] at bf
+    exact ⟨y, fun x l => k.mem x (.inr (by omega)), bf⟩
+  rw [SvmState.readU64_writeU64_same]
+  refine go ?_ bf
+  exact w (w (w (w (w (w (w (w0 _ _) _ _ (by decide)) _ _ (by decide)) _ _ (by decide)) _ _ (by decide)) _ _ (by decide)) _ _
+    (by decide)) _ _ (by decide)
+
+instance {a b : UInt64} : Silent (overdue a b) := by silent [overdue]
+
+section
+variable {room : UInt64 → Nat} {s e z t : SvmState} {arr clock rq : UInt64}
+
+/-- What `valued` returns for a deposit: the place of its block, and the kind. -/
+theorem valued_shape {x : UInt64 × UInt8} {m : SvmState} (run : valued arr rq clock e = .ok x m)
+    (kind : ∀ a v, stackAlloc PoolVal.block e = .ok v a → a.readU8 (rq + Req.kind) = 0) :
+    ∃ a, stackAlloc PoolVal.block e = .ok x.1 a ∧ x.2 = 0 := by
+  unfold valued at run
+  obtain ⟨v, a, al, run⟩ := bind_ok.mp run
+  have run := LpDeposited.checks_past run (kind a v al)
+  obtain ⟨_, _, -, run⟩ := bind_ok.mp run
+  obtain ⟨_, _, -, run⟩ := bind_ok.mp run
+  obtain ⟨_, _, -, run⟩ := bind_ok.mp run
+  obtain ⟨rfl, -⟩ := pure_ok.mp run
+  exact ⟨a, al, rfl⟩
+
+/-- The refresh and the fee settlement, behind the checks of the price. -/
+theorem settled_runs {a : SvmState} {v : UInt64} {kind : UInt8} (i : Input e arr 21) (stack : 3600 ≤ e.stackSp.toNat)
+    (al : stackAlloc PoolVal.block e = .ok v a) (us : Uses 72 e a) :
+    ∃ g : UInt64 × UInt64 × UInt64 × UInt64 × UInt64, Runs (opening (acct e (arr + 8)) 0 g.1 ++
+      fees (acct e (arr + 8)) g.2.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2)
+      (fun m => ∃ v a r, stackAlloc PoolVal.block e = .ok v a ∧
+        Opened (arr + 8) a r ∧ Fees (arr + 8) r m g.2.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2) (do
+        refreshPool (arr + 8) 0
+        settleFees (arr + 8) (← dataAt arr 1)
+        return (v, kind)) a := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have h1 := i.low; have h2 := i.high
+  have qa := us.room; have qa' := us.low
+  have bs := LpCohortCalls.block_of i (by decide)
+  have sa (j : UInt64) (l : j.toNat < 13) : acct a (arr + 8) j = acct e (arr + 8) j := bs.same us.ran l
+  obtain ⟨place, open'⟩ := refreshPool_runs (bs.keep us.ran) (by omega)
+  rw [opening_same sa] at open'
+  suffices all : ∃ g : UInt64 × UInt64 × UInt64 × UInt64, Runs (opening (acct e (arr + 8)) 0 place ++
+      fees (acct e (arr + 8)) g.1 g.2.1 g.2.2.1 g.2.2.2)
+      (fun m => ∃ v a r, stackAlloc PoolVal.block e = .ok v a ∧
+        Opened (arr + 8) a r ∧ Fees (arr + 8) r m g.1 g.2.1 g.2.2.1 g.2.2.2) (do
+        refreshPool (arr + 8) 0
+        settleFees (arr + 8) (← dataAt arr 1)
+        return (v, kind)) a by
+    obtain ⟨g, k⟩ := all
+    exact ⟨⟨place, g⟩, k⟩
+  refine Runs.pick open'.1 fun _ r er => ?_
+  have o := open'.2 _ _ er
+  have rr := us.ran.trans o.ran
+  have qr := rr.room
+  refine Runs.pass fun _ _ la => ?_
+  obtain ⟨rfl, q⟩ := LpRuns.dataAt_ok la
+  obtain rfl := q.symm
+  obtain ⟨later, reward, lp, buffer, fr⟩ := fees_runs (bs.keep rr) (by omega)
+  rw [fees_same fun j l => bs.same rr l, acct_role] at fr
+  refine ⟨⟨later, reward, lp, buffer⟩, ?_⟩
+  rw [← List.append_nil (fees _ _ _ _ _)]
+  refine .part fr.1 fun _ m em => .done fun _ m' p => ?_
+  obtain ⟨-, rfl⟩ := pure_ok.mp p
+  exact ⟨v, a, r, al, o, fr.2 _ _ em⟩
+
+/-- The first stage: the checks of the price, the refresh and the fee settlement. -/
+theorem valued_runs (i : Input e arr 21) (stack : 3600 ≤ e.stackSp.toNat)
+    (kind : ∀ a v, stackAlloc PoolVal.block e = .ok v a → a.readU8 (rq + Req.kind) = 0) : ∃ place later reward lp buffer,
+    Runs (opening (acct e (arr + 8)) 0 place ++ fees (acct e (arr + 8)) later reward lp buffer)
+      (fun m => ∃ a r, valued arr rq clock e = .ok (a.stackSp, 0) m ∧
+        a.stackSp.toNat + 72 = e.stackSp.toNat ∧ Uses 72 e a ∧ settingOf a = settingOf e ∧ Opened (arr + 8) a r ∧
+        Fees (arr + 8) r m later reward lp buffer) (valued arr rq clock) e := by
+  suffices all : ∃ g : UInt64 × UInt64 × UInt64 × UInt64 × UInt64, Runs (opening (acct e (arr + 8)) 0 g.1 ++
+      fees (acct e (arr + 8)) g.2.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2)
+      (fun m => ∃ v a r, stackAlloc PoolVal.block e = .ok v a ∧
+        Opened (arr + 8) a r ∧ Fees (arr + 8) r m g.2.1 g.2.2.1 g.2.2.2.1 g.2.2.2.2) (valued arr rq clock) e by
+    obtain ⟨g, k1, k2⟩ := all
+    refine ⟨g.1, g.2.1, g.2.2.1, g.2.2.2.1, g.2.2.2.2, k1, fun x m run => ?_⟩
+    obtain ⟨v, a, r, al, o, f⟩ := k2 x m run
+    obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
+    obtain ⟨a', al', k⟩ := valued_shape run kind
+    obtain ⟨e1, e2⟩ : v = x.1 ∧ a = a' := by
+      rw [al] at al'
+      injection al' with e1 e2
+      exact ⟨e1, e2⟩
+    have q := us.room; have q' := us.low
+    refine ⟨a, r, ?_, by rw [sv]; exact ev, us, setting_ok al, o, f⟩
+    rw [run, sv, e1, ← k]
+  unfold valued
+  refine Runs.pass fun v a al => Runs.pass fun _ _ l1 => Runs.pass fun _ _ l2 => Runs.pass fun _ _ l3 => Runs.pass fun _ _ l4 =>
+    Runs.pass fun _ _ l5 => Runs.pass fun _ _ l6 => Runs.pass fun _ _ l7 => Runs.pass fun _ _ l8 => ?_
+  obtain ⟨-, -, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
+  obtain rfl := (reads l1).symm
+  obtain ⟨rfl, q⟩ := load8_ok.mp l2
+  obtain rfl := q.symm
+  obtain rfl := (reads l3).symm
+  obtain rfl := (reads l4).symm
+  obtain rfl := (reads l5).symm
+  obtain rfl := (reads l6).symm
+  obtain ⟨-, q⟩ := require_ok.mp l7
+  obtain rfl := q.symm
+  obtain rfl := (reads l8).symm
+  split
+  · refine Runs.pass fun _ _ l1 => Runs.pass fun _ _ l2 => ?_
+    obtain rfl := (reads l1).symm
+    obtain rfl := (reads l2).symm
+    refine Runs.pass fun _ _ l1 => Runs.pass fun _ _ l2 => ?_
+    obtain rfl := (reads l1).symm
+    obtain ⟨-, q⟩ := require_ok.mp l2
+    obtain rfl := q.symm
+    exact settled_runs i stack al us
+  · exact settled_runs i stack al us
+end
+
+/-- What the program's formulas guarantee if shares are minted, in whole numbers without a limit: at least what the request
+    asks for, at a price that rounds in favour of the pool. `T` stands for all shares, `N` for equity, pending profit and
+    buffer. -/
+structure Fair (amount minOut minted cost T E R B : Nat) : Prop where
+  least : minOut ≤ minted
+  within : 0 < cost ∧ cost ≤ amount
+  shares : 0 < T ∧ T + minted < 2 ^ 64
+  value : 0 < E + R + B ∧ E + R + B < 2 ^ 64
+  /-- The pending profit is at most a twentieth of the value. -/
+  profit : 20 * R ≤ E + R + B
+  /-- The shares are worth at most their cost, at the value before the deposit. -/
+  price : minted * (E + R + B) ≤ cost * T
+
+theorem fair_of {amount minOut T E R B : UInt64} (h : depositShares amount minOut T E R B ≠ 0) :
+    Fair amount.toNat minOut.toNat (depositShares amount minOut T E R B).toNat
+      (depositCost (depositShares amount minOut T E R B) (E + R + B) T).toNat T.toNat E.toNat R.toNat B.toNat := by
+  have same : depositShares amount minOut T E R B = mintedShares amount minOut T (E + R + B) R := by
+    unfold depositShares at h ⊢
+    dsimp only at h ⊢
+    split at h
+    · exact absurd rfl h
+    · rename_i n1
+      split at h
+      · exact absurd rfl h
+      · rename_i n2
+        rw [ite_eq_right n1, ite_eq_right n2]
+  have some_ : LpModel.mintedAt amount.toNat minOut.toNat T.toNat E.toNat R.toNat B.toNat ≠ 0 := by
+    rw [← LpModel.deposit_exact]
+    exact fun q => h (UInt64.toNat_inj.mp q)
+  obtain ⟨fit, eq⟩ := LpModel.mintedAt_some some_
+  have sum : (E + R + B).toNat = E.toNat + R.toNat + B.toNat := by
+    have a : (E + R).toNat = E.toNat + R.toNat := plus (by omega)
+    have b : (E + R + B).toNat = (E + R).toNat + B.toNat := plus (by omega)
+    rw [b, a]
+  have cost : (depositCost (depositShares amount minOut T E R B) (E + R + B) T).toNat = LpModel.costOf
+      (LpModel.minted amount.toNat minOut.toNat T.toNat (E.toNat + R.toNat + B.toNat) R.toNat)
+      (E.toNat + R.toNat + B.toNat) T.toNat := by
+    rw [same] at h ⊢
+    rw [LpModel.cost_exact _ _ _ _ _ h, LpModel.minted_exact, sum]
+  have n := eq ▸ some_
+  obtain ⟨m1, m2, m3, m4, m5, m6⟩ := LpModel.minted_bounds n
+  obtain ⟨c1, c2, c3⟩ := LpModel.cost_bounds n
+  rw [cost, LpModel.deposit_exact, eq]
+  exact ⟨m5, ⟨c2, c1⟩, ⟨m1, m4⟩, ⟨m2, fit⟩, m3, c3⟩
+
+/-- The amount of an accepted deposit is spent, paid back or owed, and nothing of it is left over. -/
+theorem whole_of {amount : UInt64} (o : Outcome amount) (le : o.cost.toNat ≤ amount.toNat) :
+    o.cost.toNat + o.back.toNat + o.owedQuote.toNat = amount.toNat := by
+  have e : (amount - o.cost).toNat = amount.toNat - o.cost.toNat := UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr le)
+  unfold Outcome.back
+  rcases o.quote with q | q
+  · rw [q, UInt64.sub_zero, e, UInt64.toNat_zero]; omega
+  · rw [q, UInt64.sub_self, e, UInt64.toNat_zero]; omega
+
+/-! ### The instruction -/
+
+/-- **The entry** of a request to deposit: nothing here is about a called program. `alone` is what the dispatch does with 20
+    accounts: it lists the request again in the place of the lot. -/
+structure Entry (room : UInt64 → Nat) (s : SvmState) (arr program count : UInt64) : Prop where
+  input : Input s arr 21
+  lens : Lengths room s arr 21
+  spaced : Spaced room s arr 21
+  stack : 9216 ≤ s.stackSp.toNat
+  own : Near s program
+  deposits : s.readU8 (role s arr 14 + 88 + Req.kind) = 0
+  alone : count ≠ 21 → role s arr 20 = role s arr 14
+  apart : Apart s arr
+
+section
+variable {room : UInt64 → Nat} {s e z t : SvmState} {arr program count way clock : UInt64}
+
+theorem Entry.known (h : Entry room s arr program count) (c : Checked s arr program count) : Known s arr where
+  apart := h.apart
+  alone := h.alone (by rw [c.plain fun q => absurd (h.deposits.symm.trans q.1) (by decide)]; decide)
+  two := fun q => apart_at h.apart (i := 14) (j := 1) (by decide) (by decide) (by decide) (by decide) (by unfold nameOf; rw [q])
+  token := c.accounts.token
+  owner := c.owner
+  kind := h.deposits
+  pending := c.pending
+
+theorem Known.front (k : Known s arr) (h : Entry room s arr program count) : LpExecuted.Front room s arr where
+  lens := h.lens
+  spaced := h.spaced
+  pool := k.off 1 (by decide)
+  mint := k.off 2 (by decide)
+  market := k.off 3 (by decide)
+  portfolio := k.off 4 (by decide)
+  request := k.off 14 (by decide)
+  lot := k.off 20 (by decide)
+
+/-- The state behind the refresh and the fee settlement is one in which the decision can be made. -/
+theorem begun_of {k : Nat} {f : LpCohortSettled.Plan} (h : Entry room s arr program count) (kn : Known s arr)
+    (kept : LpExecuted.Kept room s (LpCohortSettled.afterFees s (role s arr 1) f) z arr) (r : Ran k s z)
+    (w : Words z way (role s arr 1) (role s arr 15) (role s arr 14) (role s arr 20)) (tok : z.readU64 way = role s arr 11) :
+    Begun room s arr way z := by
+  have i := h.input
+  have p1 := i.acc 1 (by decide)
+  refine ⟨⟨i.keep r, fun j l => i.same r j l, kept.setting, kept.housed, fun j l => kept.names _ ⟨j, l, rfl⟩, w, tok⟩,
+    fun j l n => ?_, fun q c => ?_⟩
+  · have n1 : role s arr j ≠ role s arr 1 := fun q => n 1 (by simp) (by unfold nameOf; rw [q])
+    exact Same.trans (fun y my => LpCohortSettled.afterFees_far s _ p1 (inside_far (i.apart 1 j (by decide) l) n1 my))
+      (kept.spares _ (i.acc j l) (fun a la => h.spaced a j la l) fun _ a m => n a (by revert a; simp +contextual))
+  · exact ((kept.spares _ p1 (fun a la => h.spaced a 1 la (by decide)) fun _ => kn.off 1 (by decide)).word p1 c.1).trans
+      (LpCohortSettled.afterFees_word s _ p1 c)
+
+/-- **The execution of a request to deposit**, from the start of the instruction. Any run makes at most the orders of `depositing`
+    in this sequence, and one that fails may stop early; its amounts are not tied to the values. An order that pays the user, in
+    quote or in shares, goes to an account that was at the entry a token account of the right mint, not frozen, with the user of
+    the request as its authority. An accepted run is `Deposited`: its checks hold at the entry, the amounts are those that the
+    program computes for the values that this run reads, and the exit is that of `Delivered`. -/
+theorem deposit_orders (h : Entry room s arr program count) : ∃ g : Plan (amountOf s arr),
+    Runs (depositing s arr (userOf s arr) g) (fun t => Deposited s t arr program count g)
+      (executeLpRequest arr program count) s := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have i := h.input
+  have h1 := i.low; have h2 := i.high; have stack := h.stack
+  have a (j : UInt64) (l : j.toNat < 21) : Account (role s arr j) := i.acc j l
+  haveI : Nonempty (Plan (amountOf s arr)) :=
+    ⟨⟨false, 0, 0, 0, 0, 0, s, ⟨0, 0, 0, 0, fun _ => rfl, .inl rfl, .inl rfl⟩, fun _ => rfl⟩⟩
+  rw [request_split]
+  refine Runs.pass fun ⟨way, r, clock, priced⟩ e op => ?_
+  obtain ⟨rfl, us, checked, party⟩ := opened_ok op i (by omega) h.own
+  have kn := h.known checked
+  have hs := setting_ok op
+  have qe := us.room; have qe' := us.low
+  have w1 := party.low; have w2 := party.high
+  have slots (j : UInt64) (l : j.toNat < 21) : role e arr j = role s arr j := i.same us.ran j l
+  have ne14 := (entry_near i 14 (by decide)).2
+  have words {k : Nat} {z : SvmState} (r : Ran k e z) : Words z way (role s arr 1) (role s arr 15) (role s arr 14) (role s arr 20) ∧
+      z.readU64 way = role s arr 11 := by
+    have q := r.low
+    have at' (o : UInt64) (l : o.toNat ≤ 32) : (way + o).toNat = way.toNat + o.toNat := plus (by omega)
+    have rd (o : UInt64) (l : o.toNat ≤ 32) : z.readU64 (way + o) = e.readU64 (way + o) :=
+      r.r64 (by rw [at' o l]; omega) (by rw [at' o l]; omega)
+    exact ⟨⟨by omega, by omega, (rd _ (by decide)).trans (party.pool.trans (slots 1 (by decide))),
+      (rd _ (by decide)).trans (party.owner.trans (slots 15 (by decide))),
+      (rd _ (by decide)).trans (party.request.trans (slots 14 (by decide))),
+      (rd _ (by decide)).trans (party.lot.trans (slots 20 (by decide)))⟩,
+      (r.r64 w1 (by omega)).trans (party.token.trans (slots 11 (by decide)))⟩
+  dsimp only
+  cases priced with
+  | false =>
+    have low (y : UInt64) (l : ACC_MEM_LO.toNat ≤ y.toNat) : e.mem y = s.mem y := us.mem y (by omega)
+    have kept0 : LpExecuted.Kept room s (LpCohortSettled.afterFees s (role s arr 1)
+        (LpExecuted.feePlan marketGone 0 0 0 s)) s arr := by
+      unfold LpCohortSettled.afterFees LpExecuted.feePlan
+      rw [ite_eq_left rfl]
+      exact ⟨rfl, CallFrame.housed_slots i h.spaced h.lens, fun _ _ => rfl, fun _ _ _ _ => Same.refl _ _⟩
+    obtain ⟨w, tok⟩ := words (Uses.refl e).ran
+    have b := begun_of h kn (kept0.low hs low) us.ran w tok
+    obtain ⟨⟨o, m0⟩, run⟩ := refund_runs kn b (by omega)
+    refine ⟨⟨false, 0, 0, 0, 0, 0, s, o, fun _ => m0⟩, ?_⟩
+    unfold depositing
+    rw [ite_eq_right (show ¬ false = true by decide), List.nil_append]
+    refine Runs.imp run fun t d => ⟨checked, ⟨e, way, clock, op, by rw [ite_eq_right (show ¬ false = true by decide)]⟩, ?_⟩
+    have cap : capitalOf e (role s arr 4) = capitalOf s (role s arr 4) := us.word (entry_near i 4 (by decide)).2 (by decide)
+    rwa [cap] at d
+  | true =>
+    have bs := LpCohortCalls.block_of i (by decide)
+    have named (j : UInt64) (l : j.toNat < 13) : acct s (arr + 8) j = role s arr (j + 1) := acct_role s arr j
+    have back (j : UInt64) (l : j.toNat < 13) := block_back i us j l
+    have kind (c : SvmState) (v : Ptr) (al : stackAlloc PoolVal.block e = .ok v c) :
+        c.readU8 (role s arr 14 + 88 + Req.kind) = 0 := by
+      obtain ⟨-, -, uc⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
+      exact ((us.trans uc).byte ne14 (by decide)).trans h.deposits
+    rw [ite_eq_left rfl, priced_split]
+    obtain ⟨place, later, reward, lp, buffer, first⟩ := valued_runs (rq := role s arr 14 + 88) (clock := clock) (i.keep us.ran)
+      (by omega) kind
+    rw [opening_same back, fees_same back] at first
+    suffices all : ∃ g : SvmState × Outcome (amountOf s arr), Runs (opening (acct s (arr + 8)) 0 place ++
+        fees (acct s (arr + 8)) later reward lp buffer ++ delivery s arr (userOf s arr) g.2)
+        (fun t => Deposited s t arr program count ⟨true, place, later, reward, lp, buffer, g.1, g.2, fun q => nomatch q⟩)
+        (do
+          let x ← valued arr (role s arr 14 + 88) clock
+          readValues (arr + 8) x.1
+          if x.2 == 0 then executeDeposit arr way (role s arr 14 + 88) x.1
+          else executeRedemption arr way (role s arr 14 + 88) x.1) e by
+      obtain ⟨g, k⟩ := all
+      refine ⟨⟨true, place, later, reward, lp, buffer, g.1, g.2, fun q => nomatch q⟩, ?_⟩
+      unfold depositing
+      rw [ite_eq_left rfl]
+      exact k
+    haveI : Nonempty (SvmState × Outcome (amountOf s arr)) := ⟨s, ⟨0, 0, 0, 0, fun _ => rfl, .inl rfl, .inl rfl⟩⟩
+    refine Runs.pick first.1 fun x m vl => ?_
+    obtain ⟨c, r, vl', spc, uc, hc, o, fe⟩ := first.2 _ _ vl
+    obtain rfl : x = (c.stackSp, 0) := by
+      have q := vl.symm.trans vl'
+      injection q
+    have u := us.trans uc
+    have qc := u.room; have qc' := u.low
+    have rr := u.ran.trans o.ran
+    have qr := rr.room; have qr' := rr.low; have qo := o.ran.low
+    have em : Ran 3504 c m := by
+      rcases fe with ⟨-, rfl⟩ | ⟨-, -, -, k, -⟩
+      · exact Ran.wide o.ran (by decide)
+      · exact wide_trans o.ran k.ran (by decide)
+    have qm := em.room; have qm' := em.low
+    have rm := u.ran.trans em
+    have front := kn.front h
+    have kept := LpExecuted.kept_fees i front u (hc.trans hs) o fe
+    dsimp only
+    refine Runs.pass fun _ z rv => ?_
+    rw [ite_eq_left (show ((0 : UInt8) == 0) = true by decide)]
+    have sm (j : UInt64) (l : j.toNat < 13) : acct m (arr + 8) j = role s arr (j + 1) := (bs.same rm l).trans (named j l)
+    have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (n := 8) (by simp; omega)
+    have ord := LpExecuted.ordinary_ok rv (by omega)
+    have vals := values_ok rv (by omega) (by rw [sm _ (by decide)]; exact a 4 (by decide))
+    obtain ⟨rb, mb, bf⟩ := buffer_ok rv (by omega) (by omega) (by omega)
+    obtain ⟨wv, vc, ve, vl, vt, -, ⟨w, wm, wp⟩, fitE, fitT⟩ := vals
+    simp only [sm Blk.portfolio (by decide), sm Blk.pool (by decide), sm Blk.shareMint (by decide)] at ord vc ve vl vt fitE fitT
+    rw [sm Blk.market (by decide), sm Blk.pool (by decide)] at bf
+    have hz := setting_ok rv
+    have low (y : UInt64) (l : ACC_MEM_LO.toNat ≤ y.toNat) : z.mem y = m.mem y := wv.mem y (.inr (by omega))
+    have spz := congrArg UInt64.toNat wv.sp
+    have rz : Ran 3576 e z := by
+      have q := uc.ran.trans em
+      exact ⟨fun y l l' => (wv.mem y (.inr (by omega))).trans (q.mem y l l'), by omega, by omega⟩
+    obtain ⟨wz, tok⟩ := words rz
+    have b := begun_of h kn (kept.low hz low) (us.ran.trans rz) wz tok
+    have bm : Begun room s arr way m := by
+      obtain ⟨wz, tok⟩ := words (uc.ran.trans em)
+      exact begun_of h kn kept rm wz tok
+    have two : supplyOf m (role s arr) = supplyOf s (role s arr) :=
+      (bm.same 2 (by decide) (kn.off 2 (by decide))).word (a 2 (by decide)) (by decide)
+    have capz : capitalOf z (role s arr 4) = capitalOf m (role s arr 4) :=
+      Same.word (x := role s arr 4) (fun y my => low y (by have := (a 4 (by decide)).1; have := my.1; omega)) (a 4 (by decide))
+        (by decide)
+    obtain ⟨o', run⟩ := deposit_runs (v := c.stackSp) kn b (by omega) (by omega) (ord.trans two) (vc.trans capz.symm)
+    refine ⟨⟨m, o'⟩, Runs.imp run fun t ⟨bought, d⟩ => ⟨checked, ⟨e, way, clock, op, ?_⟩, by rwa [capz] at d⟩⟩
+    rw [ite_eq_left rfl]
+    refine ⟨c.stackSp, z, vl', rv, ⟨two, bm.words _ (by unfold Calm; decide)⟩, vt, fitT, ve, fitE,
+      ⟨w, fun y l => wm y (.inr (by omega)), fun j l => ?_, wp⟩, ⟨rb, mb, bf⟩, bought⟩
+    have ej : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega
+    have e9 : (arr + 8 + 8 * j).toNat = arr.toNat + 8 + 8 * j.toNat := by rw [plus (by omega), e8, ej]
+    exact (PerpUpG0003.Steps.read64_same (by omega) fun y b _ => wm y (.inr (by omega))).trans (bs.same rm l)
+
+/-- **What an accepted deposit is worth.** If shares are minted, the request was priced, and shares and cost are `Fair` for the
+    values that the run read. In every case cost, payment and debt are together the amount of the request. -/
+theorem deposited_fair {g : Plan (amountOf s arr)} (d : Deposited s t arr program count g) :
+    (g.out.minted ≠ 0 → ∃ v z, readValues (arr + 8) v g.values = .ok () z ∧ Priced s g.values arr v z g.out ∧
+      Fair (amountOf s arr).toNat (s.readU64 (role s arr 14 + 88 + Req.minOut)).toNat g.out.minted.toNat g.out.cost.toNat
+        (z.readU64 (v + PoolVal.total)).toNat (z.readU64 (v + PoolVal.equity)).toNat (z.readU64 (v + PoolVal.profit)).toNat
+        (z.readU64 (v + PoolVal.buffer)).toNat) ∧
+    g.out.cost.toNat + g.out.back.toNat + g.out.owedQuote.toNat = (amountOf s arr).toNat := by
+  have first : g.out.minted ≠ 0 → ∃ v z, readValues (arr + 8) v g.values = .ok () z ∧ Priced s g.values arr v z g.out ∧
+      Fair (amountOf s arr).toNat (s.readU64 (role s arr 14 + 88 + Req.minOut)).toNat g.out.minted.toNat g.out.cost.toNat
+        (z.readU64 (v + PoolVal.total)).toNat (z.readU64 (v + PoolVal.equity)).toNat (z.readU64 (v + PoolVal.profit)).toNat
+        (z.readU64 (v + PoolVal.buffer)).toNat := fun n => by
+    obtain ⟨e, way, clock, -, r⟩ := d.reached
+    split at r
+    · obtain ⟨v, z, -, rv, p⟩ := r
+      obtain ⟨b1, b2⟩ := p.bought
+      refine ⟨v, z, rv, p, ?_⟩
+      rw [b2 n]
+      rw [b1] at n ⊢
+      exact fair_of n
+    · rename_i q
+      exact absurd (g.unpriced (by simpa using q)) n
+  refine ⟨first, whole_of _ ?_⟩
+  by_cases n : g.out.minted = 0
+  · rw [g.out.free n]; exact Nat.zero_le _
+  · obtain ⟨_, _, _, _, f⟩ := first n
+    exact f.within.2
+end
+
+end PerpUpG0004.LpDepositValue

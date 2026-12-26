@@ -117,12 +117,20 @@ def transfers (token source mint dest pool amount : UInt64) : Order where
   op := 12
   amount := some amount
 
+/-- The transfer `c` as the last thing that happened between `s` and `t`: it went out from a state `u`, which differs from `s` only
+    below the stack that was then in use, and the call returned. -/
+def Carried (c : Transfer) (size : Nat) (s t : SvmState) : Prop :=
+  ∃ (u : SvmState) (ix infos n seeds k rc : UInt64), Uses size s u ∧ settingOf u = settingOf s ∧
+    Asks c u.mem (callOf u ix infos n seeds k) ∧ Listing (· ∈ [c.source, c.mint, c.dest, c.signer]) (callOf u ix infos n seeds k) ∧
+    sysInvokeSignedC ix infos n seeds k u = .ok rc t
+
 /-- An accepted transfer is one call that keeps what `Sent` says. Which order goes out is the subject of `escrow_runs`. -/
 theorem transfer_sent {token source dest pool args : UInt64} {s t : SvmState} (h : transferSigned token source dest pool args s =
       .ok () t) (room : 512 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
     (arg : s.stackSp.toNat ≤ args.toNat ∧ args.toNat + 16 ≤ ACC_MEM_LO.toNat)
     (a1 : Account source) (a2 : Account (s.readU64 args)) (a3 : Account dest) (a4 : Account pool) :
-    Sent 512 (transfers token source (s.readU64 args) dest pool (s.readU64 (args + 8))) s t := by
+    Sent 512 (transfers token source (s.readU64 args) dest pool (s.readU64 (args + 8))) s t ∧
+      Carried ⟨token, source, s.readU64 args, dest, pool, s.readU64 (args + 8)⟩ 512 s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   revert h
   unfold transferSigned
@@ -170,10 +178,10 @@ theorem transfer_sent {token source dest pool args : UInt64} {s t : SvmState} (h
   obtain ⟨-, sp'⟩ := call_recorded call (eq_of_beq z)
   have ran : Ran 512 s t := ⟨fun x k l => (far _ _ x call (by omega) l).trans (use.mem x k), by rw [sp']; exact use.low,
     by rw [sp']; exact use.room⟩
-  refine ⟨ran, (call_setting call).trans same, frames_call use same top call (listed.mono fun _ m => m)
+  refine ⟨⟨ran, (call_setting call).trans same, frames_call use same top call (listed.mono fun _ m => m)
     (asks_writes ask ⟨(source, 1, 0), .head _, show (1 : UInt8) ≠ 0 by decide, rfl⟩
       ⟨(dest, 1, 0), .tail _ (.tail _ (.head _)), show (1 : UInt8) ≠ 0 by decide, rfl⟩) ?_,
-    fun K sub => steady_call use same top call (listed.mono fun y m => ?_)⟩
+    fun K sub => steady_call use same top call (listed.mono fun y m => ?_)⟩, _, _, _, _, _, _, _, use, same, ask, listed, call⟩
   · rintro y ⟨a, m, w, rfl⟩
     simp only [transfers, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl
@@ -602,7 +610,7 @@ theorem claim_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Na
   rw [m1, m2] at sent
   have nm (j : UInt64) (l : j.toNat < 5) : readPubkey z7 (role s arr j + 8) = nameOf s arr j := g5.lets.names _ ⟨j, l, rfl⟩
   have g6 : Goes 512 room (Slots s arr 5) V (role s arr 0) z7 z8 := by
-    refine .sent sent g5.lets.housed k0 (fun x m => ?_) (fun x m w => ?_) fun x m w => ?_ <;>
+    refine .sent sent.1 g5.lets.housed k0 (fun x m => ?_) (fun x m w => ?_) fun x m w => ?_ <;>
       simp only [transfers, List.mem_cons, List.not_mem_nil, or_false] at m <;> rcases m with rfl | rfl | rfl | rfl
     · exact ⟨1, by decide, rfl⟩
     · exact ⟨2, by decide, rfl⟩
@@ -686,7 +694,7 @@ theorem escrow_goes {room : UInt64 → Nat} {K V : UInt64 → Prop} {token escro
     rw [m1, m2] at sent
     obtain ⟨v1, v2⟩ := v z
     obtain ⟨n1, n2⟩ := away z
-    refine .sent sent housed k4 (fun x m => ?_) (fun x m w => ?_) fun x m w => ?_ <;>
+    refine .sent sent.1 housed k4 (fun x m => ?_) (fun x m w => ?_) fun x m w => ?_ <;>
       simp only [transfers, List.mem_cons, List.not_mem_nil, or_false] at m <;> rcases m with rfl | rfl | rfl | rfl
     · exact k1
     · exact k2
