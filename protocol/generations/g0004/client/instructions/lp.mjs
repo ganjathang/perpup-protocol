@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The depositor's instructions of the Wrapper. `c` names what every instruction on a pool shares:
-// wrapper, pool, shareMint, market, portfolio, price, mintRef, rewardRecipient, feeEscrow, releaseEscrow,
-// depositEscrow, shareEscrow, dex, vault, quoteMint, tokenProgram, core. A lot is named only where the
-// request has one.
+// The depositor's instructions of the Wrapper, and `assertPortfolio`, which is for every trader. `c` names
+// what every instruction on a pool shares: wrapper, pool, shareMint, market, portfolio, price, mintRef,
+// rewardRecipient, feeEscrow, releaseEscrow, depositEscrow, shareEscrow, dex, vault, quoteMint, tokenProgram,
+// core. A lot is named only where the request has one.
 import {SYSTEM_PROGRAM} from '../addresses.mjs';
 import {pack} from '../bytes.mjs';
 import {REQUEST_KIND, epochEndAddress, lotAddress, requestAddress} from '../pool-accounts.mjs';
@@ -75,3 +75,12 @@ export const redeemResolved = (c, {holder, holderShares, holderQuote, shares, mi
   [paying(holder), ...block(c), writable(holderShares), writable(holderQuote)], ['u8', 7], ['u64', shares], ['u64', minOut], ['u8', flags]);
 
 export const recoverOrphan = c => instruction(c, block(c), ['u8', 15]);
+
+/**
+ * What a portfolio holds in one market, checked beside a trade. Of `c` it needs `wrapper` and `market` alone. `mask`
+ * takes the bits of `CONDITION` in portfolio-assert.mjs, whose `holding` gives the values: `quantity` is in Core's raw
+ * units, `effective` in contracts.
+ */
+export const assertPortfolio = (c, {portfolio, mask, marketId, side, quantity, pendingProfit, freeCapital, backing,
+  effective}) => instruction(c, [readonly(portfolio), readonly(c.market)], ['u8', 17], ['u8', mask],
+  ['u64', marketId], ['u8', side], ...[quantity, pendingProfit, freeCapital, backing, effective].map(value => ['u64', value]));

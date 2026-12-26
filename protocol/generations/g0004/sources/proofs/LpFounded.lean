@@ -317,4 +317,20 @@ theorem identity_ok {input : UInt64} {u : Unit} {s t : SvmState} (h : runIdentit
   rw [UInt64.add_zero] at e
   exact ⟨e.symm.trans (eq_of_beq z), (require_ok.mp h).2⟩
 
+/-! ### `AssertPortfolio` -/
+
+instance (a : UInt64) : Reads (ownedByCore a) := by mere_reads [ownedByCore]
+instance (a : UInt64) : Reads (requirePortfolio a) := by mere_reads [requirePortfolio]
+instance (a n : UInt64) : Reads (requireMarket a n) := by mere_reads [requireMarket]
+instance (l k n f : UInt64) : Reads (seeLeg l k n f) := by mere_reads [seeLeg]
+instance (p m n : UInt64) : Reads (findLeg p m n) := by mere_reads [findLeg]
+instance (m d r : UInt64) : Reads (worth m d r) := by mere_reads [worth]
+instance (d x r e : UInt64) : Reads (checkHeld d x r e) := by mere_reads [checkHeld]
+instance (d p g e : UInt64) : Reads (checkMoney d p g e) := by mere_reads [checkMoney]
+instance (p m d : UInt64) : Reads (assertPortfolio p m d) := by mere_reads [assertPortfolio]
+
+/-- **`AssertPortfolio` only reads**: it leaves the whole state as it is, so it makes no call either. -/
+theorem asserting_same {portfolio market data : UInt64} {u : Unit} {s t : SvmState}
+    (h : assertPortfolio portfolio market data s = .ok u t) : t = s := reads h
+
 end PerpUpG0004.LpFounded

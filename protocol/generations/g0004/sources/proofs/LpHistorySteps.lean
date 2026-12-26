@@ -371,6 +371,12 @@ structure Answering (B C : Bank) (s t : SvmState) (arr input : UInt64) : Prop wh
   run : runIdentity input s = .ok () t
   stores : Stores B s t arr (s.readU64 input).toNat C
 
+/-- An accepted run of `AssertPortfolio` for any portfolio and any market. -/
+structure Asserting (B C : Bank) (s t : SvmState) (arr data : UInt64) : Prop where
+  run : assertPortfolio (role s arr 0) (role s arr 1) data s = .ok () t
+  loaded : Loaded B s arr 2
+  stores : Stores B s t arr 2 C
+
 /-- An accepted run of one of these instructions on another pool `Q`, under the premises that it has as a step of the history of
     `Q`. In a settlement and a collection the release escrow of `Q` belongs to the Token program at the entry: the Verifier has
     checked it when `Q` was created, and only its owner, the Token program, could give it away. -/
@@ -406,6 +412,7 @@ inductive Step (W P E : Pubkey) (B C : Bank) : Prop where
   | founded {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} {n : Nat} {own bound js : List UInt64} :
       Founding W P E B C room s t arr program n own bound js → Step W P E B C
   | answered {s t : SvmState} {arr input : UInt64} : Answering B C s t arr input → Step W P E B C
+  | asserted {s t : SvmState} {arr data : UInt64} : Asserting B C s t arr data → Step W P E B C
   | another : Another W P E B C → Step W P E B C
 
 /-- Any number of steps, in any order; each begins with the accounts that the one before left. -/

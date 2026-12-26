@@ -165,6 +165,7 @@ measured() {
     LpLeavingChecks) echo '2100 220' ;;
     LpAskedChecks) echo '2100 40' ;;
     LpFoundedChecks) echo '2100 120' ;;
+    LpAssertedChecks) echo '1600 20' ;;
     HandoverJoinedChecks) echo '2100 125' ;;
     LpPayeesChecks) echo '2100 45' ;;
     LpDepositChecks) echo '2100 330' ;;
@@ -229,7 +230,8 @@ module_of() {
 program_modules=() program_imports=''
 for module in Matcher/Policy Policy Register/{Layout,Ids,Support,Governance,Release,Market,Program} \
   Curve/{Layout,Ids,Support,Token,Open,Trade,Reset,Sweep,Handover,Finalize,Program} Wrapper/{Layout,Ids,Support,Reserve,Create,Calls,Graduate} \
-  Wrapper/{LpLayout,LpMath,LpRules,LpSupport,LpRecords,LpCalls,LpMarket,LpFees,LpRequest,LpExecute,LpSettle,LpCollect,LpDispatch,Program} \
+  Wrapper/{LpLayout,LpMath,LpRules,LpSupport,LpRecords,LpCalls,LpMarket,LpFees,LpRequest,LpExecute} \
+  Wrapper/{LpSettle,LpCollect,LpAssert,LpDispatch,Program} \
   Verifier/{Layout,Ids,Support,Release,Evidence,Market,Components,Pool,Graduation,Operating,Program}; do
   module_of "$module"
   program_modules+=("$module")
@@ -273,9 +275,9 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
   LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited \
   LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpKeys LpLeaving LpFounded \
-  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing \
+  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted \
   LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
-  MarketClosingChecks HandoverJoinedChecks; do prove "$module"; done
+  MarketClosingChecks LpAssertedChecks HandoverJoinedChecks; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are

@@ -6,6 +6,7 @@
 // Usage: node lp-vectors.mjs <json>
 import {readMarket, readPortfolio} from './core-accounts.mjs';
 import * as ix from './instructions/lp.mjs';
+import {holding} from './portfolio-assert.mjs';
 import {readPrice, readRecord, readReference, readShares} from './pool-accounts.mjs';
 import * as values from './pool-values.mjs';
 import {readMint} from './token-accounts.mjs';
@@ -29,7 +30,8 @@ if (record && values.asFound(inputs, market).state === 'active') {
 }
 const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [builder, args]]) => {
   const given = {...args};
-  for (const big of ['amount', 'minOut', 'fund', 'shares', 'maxForfeit', 'rentBase', 'rentPerByte', 'lockEpoch', 'epoch']) {
+  for (const big of ['amount', 'minOut', 'fund', 'shares', 'maxForfeit', 'rentBase', 'rentPerByte', 'lockEpoch', 'epoch',
+    'marketId', 'quantity', 'pendingProfit', 'freeCapital', 'backing', 'effective']) {
     if (given[big] !== undefined) given[big] = BigInt(given[big]);
   }
   if (given.record) given.record = record;
@@ -42,5 +44,6 @@ const redemption = shares === undefined ? null
   : values.resolvedRedemption(inputs, clock, BigInt(shares), {held: held === undefined ? undefined : BigInt(held), minOut: BigInt(minOut ?? 0), flags: flags ?? 1});
 const steps = price ? values.markSteps(values.asFound(inputs, market), inputs.price.price) : null;
 const last = input.last && values.lastShares(state, BigInt(input.last.extinguished), BigInt(input.last.held));
-console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last, steps},
+const holds = input.holder && holding(readPortfolio(account(input.holder), c.core), market, c.market);
+console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last, steps, holds},
   (_, value) => (typeof value === 'bigint' ? value.toString() : value)));

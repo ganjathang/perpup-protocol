@@ -14,9 +14,10 @@
   Three instructions move the ledger: the settlement, the collection and the execution of a redemption. Nine pass it by, which
   is proved too: `SettleFees`, `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`, `RedeemResolved`, `RecoverOrphan`,
   `RequestDeposit`, `RequestRedeem` and the execution of a request to deposit. So do `Graduate`, which creates another pool,
-  `ReserveMarket`, which creates a market for any curve, and `Identity`, which has no account. The settlement, the collection, the
-  redemption and the nine on another pool leave the pool's record, its lots and epoch records and its release escrow alone
-  (`another_quiet`), if the other pool's record names neither the pool nor that escrow (`Elsewhere`).
+  `ReserveMarket`, which creates a market for any curve, `Identity`, which has no account, and `AssertPortfolio`, which only
+  reads. The settlement, the collection, the redemption and the nine on another pool leave the pool's record, its lots and epoch
+  records and its release escrow alone (`another_quiet`), if the other pool's record names neither the pool nor that escrow
+  (`Elsewhere`).
 
   The history of a pool begins behind its own `Graduate`, with the state that the Verifier accepts (`Graduated`, `Fresh`). That
   `Graduate` is no step of it: a `Graduate` in the history finds the pool there and creates another one.
@@ -149,6 +150,7 @@ theorem step_follows {L : Ledger} (ne : W ≠ tokenProgram) (far : Distinct P E)
   | passed x => exact ⟨L, .same L, quiet_follows f (passing_quiet ne far f.pool f.till x)⟩
   | founded x => exact ⟨L, .same L, quiet_follows f (founding_quiet far f.pool f.till x)⟩
   | answered x => exact ⟨L, .same L, by rw [answering_same x]; exact f⟩
+  | asserted x => exact ⟨L, .same L, by rw [asserting_same x]; exact f⟩
   | another x => exact ⟨L, .same L, quiet_follows f (another_quiet ne far f.pool f.till x)⟩
 
 /-- **After any history of a fresh pool its accounts follow a ledger** that the model reaches from the empty one. -/

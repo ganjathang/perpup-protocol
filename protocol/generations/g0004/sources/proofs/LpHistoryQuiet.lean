@@ -2,8 +2,9 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  The steps of a history that leave the ledger where it is: the nine instructions that pass it by, `Graduate`, `ReserveMarket` and
-  `Identity`, and the settlement, the collection, the redemption and the nine on another pool (`another_quiet`).
+  The steps of a history that leave the ledger where it is: the nine instructions that pass it by, `Graduate`, `ReserveMarket`,
+  `Identity` and `AssertPortfolio`, and the settlement, the collection, the redemption and the nine on another pool
+  (`another_quiet`).
 -/
 import PerpUpG0004.LpHistoryMoves
 
@@ -155,6 +156,13 @@ theorem founding_quiet {n : Nat} {own bound js : List UInt64} (far : Distinct P 
 theorem answering_same {input : UInt64} (h : Answering B C s t arr input) : C = B := by
   have none_ := (LpFounded.identity_ok h.run).1
   exact funext fun k => h.stores.rest k fun i li => absurd li (by rw [none_]; exact Nat.not_lt_zero _)
+
+/-- **`AssertPortfolio` leaves every account as it is**, because it only reads. -/
+theorem asserting_same (h : Asserting B C s t arr data) : C = B := funext fun k => by
+  by_cases given : ∃ i : UInt64, i.toNat < 2 ∧ k = nameOf s arr i
+  · obtain ⟨i, li, rfl⟩ := given
+    rw [h.stores.given i li, LpFounded.asserting_same h.run, h.loaded i li]
+  · exact h.stores.rest k fun i li e => given ⟨i, li, e⟩
 
 /-! ### Instructions on another pool -/
 

@@ -279,9 +279,48 @@ bound below the limit: a search may take up to 255 tries. `ReserveMarket` makes 
 thirteen, and each try succeeds with a chance of about one half. The graduation above has 16 further tries and room for about 850 more, so
 it exceeds the limit only if one of its searches takes more than 65: a chance below 1 in 10^18 for a pool. A client has to request the limit.
 
+## A trade bound to a portfolio
+
+`AssertPortfolio`, opcode 17 of the Wrapper with the released data of 51 bytes, checks what a portfolio holds in one market. It
+takes the portfolio and the market, needs no signature, only reads, and is for every trader. Beside a trade it makes the
+whole transaction fail if a selected condition does not hold at its place. The portfolio and the market have to be Core's and of the
+release's DEX, and the market has to have the signed number: a market that was made again at the address of a closed one has
+another. A portfolio that names the market by its key or its number alone, or twice, is refused.
+
+| Bit | Condition | Code |
+| --- | --- | --- |
+| 0 | side and raw quantity are the signed ones | 1460 |
+| 1 | the position is worth no contract | 1461 |
+| 2 | the market owes the position at most the signed gain | 1462 |
+| 3 | free capital is at least the signed amount | 1463 |
+| 4, 5 | the owed gain, the free capital are exactly the signed ones | 1466, 1467 |
+| 6 | free and locked capital together are exactly the signed sum | 1468 |
+| 7 | the position is worth exactly the signed contracts | 1469 |
+
+The first selected condition that fails decides. 1465 is a wrong market, 1472 a wrong portfolio; the released code for a portfolio,
+1464, has another meaning here (`errOtherMarket`).
+
+Core may fill an order in part. A trade is therefore bound by two assertions with bits 0 and 7, one right before it and one
+right behind it with the holding after a full fill, the second with bit 3 too (`AROUND_TRADE` in `client/portfolio-assert.mjs`).
+One of the two alone does not bind the filled quantity. With both, another fill passes only where Core's rounding hides it, on a
+side that was cut. By hand that is at most three units, each a millionth of a contract, and none when the position is closed. In a
+count of all cases with up to 15 units a side it was at most one, in drawn cases with up to 4,000 at most two. The bound is not
+proved. The harness has a case with one unit. The two assertions add 144 bytes and about 1,150 compute units to a transaction.
+
+`LpAsserted.lean` of `sources/proofs/` is about an accepted run:
+
+| Statement | About | Conditions |
+| --- | --- | --- |
+| `accepted_holds` | program, `assertPortfolio` | accepted run, and the address of the portfolio's account lies where the runtime puts accounts. With the data of the two accounts read by Core's own decoders: owner, length, mark and DEX of both are as above, the market has the signed number, which is not zero, and is active, winding down or resolved. At most one position in use names this market, by key and number, and none by one of them alone. Of this position, or of Core's empty place if there is none, every selected condition holds, with the contracts as Core counts them (`contracts` of its audit) and the sum of the capital without overflow. The state is unchanged, so no account changed and no call was made |
+| `asserting_met`, `worth_five`, `nothing_there`, `refused` | program, `assertPortfolio` | none: in states of bytes, one accepted run with seven conditions and a position of 7 units worth 5 contracts, one with all eight and no position, and eleven runs with one thing wrong, each refused with its code. The premises of the theorem and of the step of a history hold together in the first |
+
+They leave open what a trade between two assertions did beyond these values, at which price it was filled, and that Core changes
+nothing else. An accepted run says nothing about a condition that was not selected. That a refused instruction undoes the
+whole transaction is the runtime's part. Nor do they say when a run is accepted; the harness compares that with a count of its own.
+
 ## The pool's shares
 
-Requests, lots, locks, cohorts and their rules are the released ones, and so are the opcodes 7, 9, 10, 12 to 16 and 21 to
+Requests, lots, locks, cohorts and their rules are the released ones, and so are the opcodes 7, 9, 10, 12 to 17 and 21 to
 23. What the new Core changes:
 
 - A pool is valued after Core's refresh of its portfolio in its one market: capital `F`, locked margin, the gain that is not
@@ -311,7 +350,7 @@ shares alone, one of them the execution of a request to deposit; `LpPayees.lean`
 of these instructions pay; `LpDepositValue.lean`, with the steps in `LpDepositSteps.lean`, is about what a deposit buys, costs and
 gives back, and `LpTokens.lean` about what an accepted order to the Token program moves; `LpPayouts.lean` puts the results about
 payouts into one form; `LpKeys.lean` is about the keys that the instructions on a pool compare; `LpFounded.lean`
-is about `Graduate` and `ReserveMarket` beside a pool that is there already, and `Identity`;
+is about `Graduate` and `ReserveMarket` beside a pool that is there already, and about `Identity` and `AssertPortfolio`;
 `LpHistory.lean` is about any number of these instructions in the history of one pool, with the steps in `LpHistorySteps.lean`,
 those that move the ledger in `LpHistoryMoves.lean`, those that leave it alone in `LpHistoryQuiet.lean`, the stored accounts in
 `LpBank.lean`, the ledger they follow in `LpLedger.lean`, the address of an epoch record in `LpAddress.lean` and the new pool in
@@ -382,9 +421,9 @@ conditions only:
 | `zeroes_met` | program, `createRecord` | none: the premise about the System program that `requestRedeem` needs (`Zeroes`) holds in the state in which the redemption with a lot begins that `#guard` evaluates, with a stand-in for the System and the Token program that refuses while the word of the new lot's shares is not zero and never writes it. With a stand-in that writes the number 7 there, the run is accepted and the lot has 7 shares, which is evaluated by `#guard` too |
 | `graduate_spares` | program, `graduate` | accepted run under the premises below: the nine accounts that it creates had no data at the entry. Every account that lies beside the thirty keeps its header except lamports and its first 4,104 data bytes, unless it has the key of the payer, of the share mint, vault, reserved market, curve or one of the curve's two escrows, or of one of the nine; if it is one of the thirty, it counts as beside itself. At the entry the reserved market has the length and mark of a market and the curve those of a curve; at the end the first word of the new pool is the mark of a pool |
 | `reserve_spares` | program, `reserveMarket` | the same for the ten accounts: the market had no data, and only the payer, the market and the DEX, by key, may change |
-| `founding_kept`, `founding_quiet`, `answering_same` | program, `graduate`, `reserveMarket` and `runIdentity` | accepted run under the premises about steps below, while a pool and its release escrow are there: both keep owner, length and data. Every lot and every epoch record of the Wrapper stays with owner, length and its first 4,104 data bytes, and none is added. At the entry neither the pool nor its escrow is among the accounts that the run creates, which had no data, or is the reserved market or the curve, which have another length. At the exit the new pool record has the mark of a pool; that the other accounts that a call may write have no mark of a lot or record then is a premise (`Still`). `founding_quiet` is the part of this that the history uses. An accepted `Identity` has no account, so every stored account stays |
+| `founding_kept`, `founding_quiet`, `answering_same`, `asserting_same` | program, `graduate`, `reserveMarket`, `runIdentity` and `assertPortfolio` | accepted run under the premises about steps below, while a pool and its release escrow are there: both keep owner, length and data. Every lot and every epoch record of the Wrapper stays with owner, length and its first 4,104 data bytes, and none is added. At the entry neither the pool nor its escrow is among the accounts that the run creates, which had no data, or is the reserved market or the curve, which have another length. At the exit the new pool record has the mark of a pool; that the other accounts that a call may write have no mark of a lot or record then is a premise (`Still`). `founding_quiet` is the part of this that the history uses. An accepted `Identity` has no account and an accepted `AssertPortfolio` only reads, so every stored account stays |
 | `another_quiet` | program, `settleLocked`, `collectLocked`, `executeLpRequest` for redemptions and the nine of `accepted_leaves` | accepted run on another pool under the premises about steps below, while a pool and its release escrow are there. The first pool stays a pool that names this escrow for none of its other accounts and keeps its locked shares, epoch and unpaid amount. Each epoch record at an address of the first pool keeps its shares and payment, each of its lots with shares keeps its place in the epoch, its shares and its epoch, and none of either is added. The escrow keeps owner, length and authority, and its balance does not fall. The proof goes through every account that a run may write, and each is neither the first pool nor its release escrow: the program has compared it with the other pool's record (`Elsewhere`) or with the vault of Core (`Distinct`); or it signs (`Mute`); or it is a token account whose authority the program has checked; or it is a request, a lot or a new record, which has another length or no data at the entry, and in a settlement stands at another address than the record of the same epoch of the first pool. So both keep owner, length and data; the statement (`Quiet`) gives of this what is said above. `beside_quiet` is the one statement from which the four cases follow |
-| `history_follows` | program, `settleLocked`, `collectLocked`, `executeLpRequest` for redemptions, the nine of `accepted_leaves`, and `graduate`, `reserveMarket` and `runIdentity` | any number of steps from a fresh pool, in any order, each on this pool or on another, under the premises about steps below: the accounts follow a ledger that began empty. Its locked shares, epoch and unpaid amount are the pool's words. Every settled epoch has its record at its address, with the ledger's shares and payment. The lots of the pool that hold shares are exactly the ledger's open entries. The release escrow's balance covers the unpaid amount |
+| `history_follows` | program, `settleLocked`, `collectLocked`, `executeLpRequest` for redemptions, the nine of `accepted_leaves`, and `graduate`, `reserveMarket`, `runIdentity` and `assertPortfolio` | any number of steps from a fresh pool, in any order, each on this pool or on another, under the premises about steps below: the accounts follow a ledger that began empty. Its locked shares, epoch and unpaid amount are the pool's words. Every settled epoch has its record at its address, with the ledger's shares and payment. The lots of the pool that hold shares are exactly the ledger's open entries. The release escrow's balance covers the unpaid amount |
 | `history_covered` | program, the same | after any such history: for any lots of settled epochs, each counted once, the parts that their records give them add up to at most the recorded unpaid amount, and that is at most the balance of the release escrow. Both are inequalities: the lots may be only some of those that can still collect, and anyone may pay into the escrow |
 | `lot_covered` | program, the same | after any such history: every lot with shares whose epoch is below the pool's has its record, and the balance of the release escrow is at least its part |
 | `entry_covered`, `collection_paid` | program, the same | the entry coverage that `collect_keeps_covered`, `settling_keeps_covered` and `settled_covered` ask for holds whenever, after such a history, the run contains matching images of the pool and its release escrow, that is, both accounts as they are stored. A collection, which is given both, lowers the escrow's balance by exactly the lot's part, as natural numbers |
@@ -771,7 +810,7 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 
 ## Not here yet
 
-- The release's assertion about a portfolio and the capacity refresh have no counterpart: the matcher reads the market itself.
+- The released line's capacity refresh has no counterpart: the matcher reads the market itself.
 - The statements listed above as left open.
 - A release build.
 - The keeper and the other off-chain tools of the client.

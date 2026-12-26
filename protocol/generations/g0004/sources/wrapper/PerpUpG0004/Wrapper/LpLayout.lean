@@ -119,6 +119,10 @@ end Ref
 /-! ### Fields of Core's records that the graduation does not read -/
 namespace Mkt
   abbrev maxStaleness  : UInt64 := 264
+  abbrev oiLong        : UInt64 := 320
+  abbrev oiShort       : UInt64 := 328
+  abbrev rawLong       : UInt64 := 336
+  abbrev rawShort      : UInt64 := 344
   abbrev totalPosPnl   : UInt64 := 376
   abbrev rewardAccrued : UInt64 := 400
 end Mkt
@@ -129,7 +133,9 @@ abbrev marketGone : UInt64 := 3
 /-- `marketStatus` of data that Core owns and that is no market in any state. It is never read as gone. -/
 abbrev marketMalformed : UInt64 := 4
 
+abbrev portfolioMagic : UInt32 := 0x4f4c4650 -- "PFLO"
 namespace Pfl
+  abbrev dex      : UInt64 := 8
   abbrev lockedMm : UInt64 := 112
   abbrev im       : UInt64 := 128
   abbrev legs     : UInt64 := 136
@@ -138,10 +144,12 @@ end Pfl
 abbrev legCount : UInt64 := 8
 abbrev legSize : UInt64 := 96
 namespace Leg
-  abbrev active : UInt64 := 0
-  abbrev side   : UInt64 := 1 -- 0 flat
-  abbrev market : UInt64 := 16
-  abbrev profit : UInt64 := 64
+  abbrev active   : UInt64 := 0
+  abbrev side     : UInt64 := 1 -- 0 flat, 1 long, 2 short
+  abbrev marketId : UInt64 := 8
+  abbrev market   : UInt64 := 16
+  abbrev raw      : UInt64 := 48
+  abbrev profit   : UInt64 := 64
 end Leg
 
 /-! ### Error codes that Layout.lean does not name -/
@@ -185,6 +193,17 @@ abbrev errOrphanOpen : UInt64 := 1453
 abbrev errTreasury : UInt64 := 1455
 abbrev errNothingDue : UInt64 := 1456
 abbrev errMintInPlace : UInt64 := 1459
+/-! The conditions of AssertPortfolio, bits 0 to 3 and 4 to 7, and its two accounts. -/
+abbrev errSide : UInt64 := 1460
+abbrev errCloseable : UInt64 := 1461
+abbrev errProfitAbove : UInt64 := 1462
+abbrev errCapitalBelow : UInt64 := 1463
+abbrev errMarketId : UInt64 := 1465
+abbrev errProfit : UInt64 := 1466
+abbrev errCapital : UInt64 := 1467
+abbrev errBacking : UInt64 := 1468
+abbrev errEffective : UInt64 := 1469
+abbrev errPortfolio : UInt64 := 1472
 abbrev errClock : UInt64 := 1470
 abbrev errSettleStale : UInt64 := 1471
 /-- The pool's portfolio holds a position of another market than the pool's. -/

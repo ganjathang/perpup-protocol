@@ -7,7 +7,7 @@
 -/
 import Percolator.Records
 import Percolator.Oracle.Records
-import PerpUpG0004.Wrapper.Layout
+import PerpUpG0004.Wrapper.LpLayout
 import PerpUpG0004.Verifier.Layout
 
 set_option autoImplicit false
@@ -25,6 +25,20 @@ theorem wrapper_market :
 theorem wrapper_portfolio :
     [Wrapper.Pfl.owner, Wrapper.Pfl.matcher, Wrapper.Pfl.capital] =
     [Rec.Portfolio.ownerOff, Rec.Portfolio.matcherCtxOff, Rec.Portfolio.capitalOff] := by decide
+
+/-- What the instructions about the pool's shares and `AssertPortfolio` read beyond that. -/
+theorem wrapper_read :
+    [Wrapper.Mkt.maxStaleness, Wrapper.Mkt.oiLong, Wrapper.Mkt.oiShort, Wrapper.Mkt.rawLong, Wrapper.Mkt.rawShort,
+      Wrapper.Mkt.totalPosPnl, Wrapper.Mkt.rewardAccrued, Wrapper.Pfl.dex, Wrapper.Pfl.lockedMm, Wrapper.Pfl.im, Wrapper.Pfl.legs,
+      Wrapper.portfolioSize, Wrapper.legSize, Wrapper.Leg.active, Wrapper.Leg.side, Wrapper.Leg.marketId, Wrapper.Leg.market,
+      Wrapper.Leg.raw, Wrapper.Leg.profit] =
+    [Rec.Market.maxStalenessOff, Rec.Market.oiLongOff, Rec.Market.oiShortOff, Rec.Market.rawBasisLongOff,
+      Rec.Market.rawBasisShortOff, Rec.Market.totalPosPnlOff, Rec.Market.rewardAccruedOff,
+      Rec.Portfolio.dexOff, Rec.Portfolio.totalLockedMmOff,
+      Rec.Portfolio.totalImOff, Rec.Portfolio.size, Rec.Portfolio.accountSize, Rec.Leg.size, Rec.Leg.activeOff, Rec.Leg.sideOff,
+      Rec.Leg.marketIdOff, Rec.Leg.marketOff, Rec.Leg.rawBasisOff, Rec.Leg.posPnlOff] := by decide
+
+theorem wrapper_marks : [Wrapper.marketMagic, Wrapper.portfolioMagic] = [Rec.Market.marker, Rec.Portfolio.marker] := by decide
 
 theorem verifier_market :
     [Verifier.marketSize, Verifier.Mkt.status, Verifier.Mkt.reserved, Verifier.Mkt.maxFrontBps, Verifier.Mkt.marketId, Verifier.Mkt.dex,

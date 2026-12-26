@@ -3,12 +3,14 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   The depositor's instructions, one runner each with its exact account count and data length. The
-  opcodes are the released ones; the released line's capacity refresh and portfolio assertion have none.
+  opcodes are the released ones; the released line's capacity refresh has none. AssertPortfolio is for
+  every trader, not only for a depositor.
 -/
 import PerpUpG0004.Wrapper.LpRequest
 import PerpUpG0004.Wrapper.LpCollect
 import PerpUpG0004.Wrapper.LpExecute
 import PerpUpG0004.Wrapper.LpSettle
+import PerpUpG0004.Wrapper.LpAssert
 
 open LeanSVM
 
@@ -111,6 +113,12 @@ namespace PerpUpG0004.Wrapper
   collect (← loadU64 input 8) arr 5
   claimFees arr (← loadU64 input 32)
 
+@[noinline] def runAssertPortfolio (input : UInt64) : SolanaM Unit := do
+  lpShape input 2 51
+  let arr ← stackAlloc 16
+  collect (← loadU64 input 8) arr 2
+  assertPortfolio (← acc arr 0) (← acc arr 1) (← loadU64 input 16)
+
 /-- Every other opcode is no instruction of this program. -/
 @[noinline] def runLp (input op : UInt64) : SolanaM Unit := do
   if op == 7 then runRedeemResolved input
@@ -121,6 +129,7 @@ namespace PerpUpG0004.Wrapper
   else if op == 14 then runCollectLocked input
   else if op == 15 then runRecoverOrphan input
   else if op == 16 then runRequestRedeem input
+  else if op == 17 then runAssertPortfolio input
   else if op == 21 then runExecuteLpRequest input
   else if op == 22 then runCancelLpRequest input
   else if op == 23 then runCollectRequest input

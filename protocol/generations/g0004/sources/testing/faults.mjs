@@ -16,7 +16,8 @@ const buffer = 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 (← loadU6
 
 /** The Wrapper's modules of the pool's shares, in the order they are compiled; a changed one and all after it are
     compiled again. No such module imports `Graduate`, so a fault there compiles it and `Program` alone. */
-const MODULES = ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees', 'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpDispatch', 'Program'];
+const MODULES = ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
+  'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'];
 
 export const FAULTS = {
   risk_high: [risk, 'storeU64 values Val.risk (risk + 1)'],

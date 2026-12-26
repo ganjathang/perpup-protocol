@@ -60,3 +60,4 @@ include!("lp/faults.rs");
 include!("lp/differential.rs");
 include!("lp/identity.rs");
 include!("lp/handover.rs");
+include!("lp/portfolio.rs");
