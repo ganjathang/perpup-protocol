@@ -39,11 +39,15 @@ fails when `client/fixtures/lean.json` is not what Lean writes now. The programs
 
 What imports nothing unfinished runs at the same time, in the order of the `import` lines (`schedule.mjs`): by default on
 half the processors and in half the memory, set with `PERPUP_JOBS` and `PERPUP_MEMORY_MB`. A step's output is printed
-when it ends; the first failure names it, stops the others and fails the build.
+when it ends; the first failure names it, stops the others and fails the build. Only a run that ends without one
+replaces `components/`, as a whole and with exactly the seven programs, their logs and the faulty Wrappers.
 
 While working on the Lean files, `build.sh --dev ../g0004-build` does not repeat a step whose source, imports,
 toolchain and pins are unchanged since an earlier `--dev` run. **It is not the release check**: that is the run without
-`--dev`, which starts from clean outputs and is what CI runs. The scheduler's tests need no Lean:
+`--dev`, which starts from clean outputs and is what CI runs. A `--dev` run writes its programs to
+`<work directory>/dev-components` and never to `components/`; `harness/run.sh` uses them only if
+`PERPUP_COMPONENTS` names that folder by its absolute path. Its stored results are in `dev-cache/`, which can be deleted
+at any time. The tests of the build's own steps need no Lean:
 `node --test protocol/generations/g0004/schedule.test.mjs`.
 
 ## Graduation in two steps

@@ -6,7 +6,8 @@
 # the client fixture.
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-components="$here/../../../.build/generations/g0004/components"
+# PERPUP_COMPONENTS, an absolute path, names other programs, for example <work directory>/dev-components.
+components="${PERPUP_COMPONENTS:-$here/../../../.build/generations/g0004/components}"
 export PERPUP_CORE_ELF="${PERPUP_CORE_ELF:-$components/percolator.so}"
 export PERPUP_ADAPTER_ELF="${PERPUP_ADAPTER_ELF:-$components/oracle_adapter.so}"
 export PERPUP_MATCHER_ELF="${PERPUP_MATCHER_ELF:-$components/matcher.so}"

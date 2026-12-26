@@ -9,7 +9,8 @@
 # by default to half the processors and half the memory. --dev does not repeat a step whose inputs are unchanged since
 # an earlier --dev run. It is not the release check: that is a run without it, which starts from clean outputs.
 # Writes outside this folder: the upstream checkout, a Lean toolchain if none is on PATH and the build files in the
-# work directory, and the programs with their certification logs in protocol/.build/generations/g0004/components/.
+# work directory, and the programs with their certification logs in protocol/.build/generations/g0004/components/,
+# which the run replaces as a whole. A --dev run writes them to <work directory>/dev-components instead.
 set -euo pipefail
 
 dry=0 dev=0
@@ -40,6 +41,8 @@ fi
 source "$protocol/pins.sh"
 # shellcheck source=../verify-checkout.sh
 source "$protocol/generations/verify-checkout.sh"
+# shellcheck source=build-lib.sh
+source "$here/build-lib.sh"
 percolator_pin='' svm_pin='' lean_pin='' lean_version=''
 generation="$(node "$protocol/read-pin.mjs" next.generation)"
 if [[ "$generation" != g0004 ]]; then
@@ -53,6 +56,7 @@ read_version lean_version next.toolchain.lean
 upstream="$work/percolator-lean"
 svm="$upstream/.lake/packages/lean-svm"
 out="$protocol/.build/generations/g0004/components"
+if (( dev )); then out="$work/dev-components"; fi
 stage="$work/draft-stage.XXXXXX"
 interface="$here/sources/interface"
 fixtures="$here/client/fixtures"
@@ -142,6 +146,8 @@ run mkdir -p "$stage/components" "$stage/interface/PerpUpG0004" "$stage/matcher/
 lean_path="$upstream/.lake/build/lib/lean:$svm/.lake/build/lib/lean"
 # Each step below that compiles or checks Lean is a job; schedule.mjs runs them after the last one is named.
 plan="$stage/plan"
+# The proofs that were copied into staging, and the sources that a job compiles or checks.
+staged='' compiled='' checked=''
 # Peak megabytes of private memory and seconds of a step, rounded up from a measured run (`/usr/bin/time -l`, "peak
 # memory footprint"; a certification also starts a second Lean). They only limit and order the jobs.
 measured() {
@@ -161,6 +167,7 @@ job() {
   local cost path="$2" outputs="$3" source="$4" needs="$5" inputs="$6" command
   cost="$(measured "$1")"
   shift 6
+  if [[ -n "$outputs" ]]; then compiled+="$source"$'\n'; else checked+="$source"$'\n'; fi
   if (( dry )); then run "$@"; return; fi
   printf -v command ' %q' "$@"
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cost" "$path" "$outputs" "$source" "$needs" "$inputs" "${command# }" >>"$plan"
@@ -178,7 +185,8 @@ compile() (
 )
 # A program with certification: <LEAN_PATH> <module> <entry> <file>
 program_job() {
-  job "$4" "$1" "$stage/components/$4"$'\x1f'"$stage/components/${4%.so}.log" '' "$2" '' compile "$2" "$3" "$4" "$1"
+  # lean-svm searches the Lake library of its working directory first.
+  job "$4" "$upstream/.lake/build/lib/lean:$1" "$stage/components/$4"$'\x1f'"$stage/components/${4%.so}.log" '' "$2" '' compile "$2" "$3" "$4" "$1"
 }
 program_job "$lean_path" Percolator.Core.Program Percolator.Core.program percolator.so
 program_job "$lean_path" Percolator.OracleAdapter Percolator.Oracle.Adapter.entrypoint oracle_adapter.so
@@ -202,7 +210,7 @@ run cp "$here/sources/wrapper/PerpUpG0004/Wrapper/"*.lean "$programs/PerpUpG0004
 run cp "$here/sources/verifier/PerpUpG0004/Verifier/"*.lean "$programs/PerpUpG0004/Verifier/"
 run cp "$here/sources/register/PerpUpG0004/Register/"*.lean "$programs/PerpUpG0004/Register/"
 run cp "$here/sources/curve/PerpUpG0004/Curve/"*.lean "$programs/PerpUpG0004/Curve/"
-run cp "$proofs/"*.lean "$programs/PerpUpG0004/"
+stage_proofs "$programs/PerpUpG0004" "$proofs/"*.lean
 module_of() {
   module_job "$programs_path" "$programs" "$programs" "PerpUpG0004/$1"
 }
@@ -221,9 +229,7 @@ program_job "$programs_path" PerpUpG0004.Wrapper.Program PerpUpG0004.Wrapper.ent
 program_job "$programs_path" PerpUpG0004.Verifier.Program PerpUpG0004.Verifier.entrypoint verifier.so
 # Every theorem with its axioms: the released checker reads the file, so it runs on the staged copy. It compiles the file
 # on its own and so does not wait for the module.
-proved=' '
 prove() {
-  proved+="$1 "
   module_of "$1"
   job "$1" "$programs_path" '' "$programs/PerpUpG0004/$1.lean" '' "$check_proofs" \
     env LEAN_PATH="$programs_path" python3 -B "$check_proofs" "$programs/PerpUpG0004/$1.lean"
@@ -239,7 +245,7 @@ for module in Steps Payment Orders; do
 done
 # What the calls of a graduation and of a reservation leave untouched: these use the same reasoning.
 for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationProofs EntryProofs; do prove "$module"; done
-run cp "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean "$programs/PerpUpG0004/"
+stage_proofs "$programs/PerpUpG0004" "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean
 for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
 prove HandoverMoney
 
@@ -252,11 +258,6 @@ module_job "$programs_path" "$programs" "$programs" PerpUpG0003/Feed/Math
 module_of Wrapper/LpTable
 for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks LpCreated LpCohortCalls LpCohortStages LpCohortSettled LpCohortChecks; do prove "$module"; done
 prove MintProofs
-# A proof file that no line above names would never be checked.
-for file in "$proofs/"*.lean "$here"/sources/{register,curve}/proofs/*.lean; do
-  module="$(basename "$file" .lean)"
-  [[ "$proved" == *" $module "* ]] || { echo "build.sh does not check $file" >&2; exit 1; }
-done
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are
 # complete by then, and compiles the changed ones again.
@@ -277,7 +278,8 @@ fault_build() (
 )
 program_list="${program_modules[*]}"
 run mkdir -p "$stage/components/faults"
-for fault in $(node "$here/sources/testing/faults.mjs"); do
+faults="$(fault_list "$here/sources/testing/faults.mjs")"
+for fault in $faults; do
   job "fault_$fault.so" "$programs_path" "$stage/components/faults/fault_$fault.so" '' "${program_imports# }" \
     "$here/sources/testing/faults.mjs" fault_build "$fault"
 done
@@ -302,6 +304,8 @@ written_job() {
 }
 written_job Emit.lean lean.json
 written_job Decode.lean decoded.json
+# A proof file that no job above reads would never be checked.
+check_inventory "$here/sources" "$programs/PerpUpG0004"
 
 if (( ! dry )); then
   export -f compile fault_build written
@@ -313,10 +317,10 @@ if (( ! dry )); then
   if (( dev )); then
     echo 'DEVELOPMENT MODE: steps with unchanged inputs are not run again. This is not the release check.'
     export PERPUP_CACHE="$work/dev-cache"
-    PERPUP_CACHE_SALT="$(lean --version; echo "$percolator_pin $svm_pin"; cat "$protocol/upstream-pins.json" "$here/build.sh" "$here/schedule.mjs")"
+    PERPUP_CACHE_SALT="$(lean --version; echo "$percolator_pin $svm_pin"; cat "$protocol/upstream-pins.json" "$here/build.sh" "$here/build-lib.sh" "$here/schedule.mjs")"
     export PERPUP_CACHE_SALT
   fi
-  node "$here/schedule.mjs" "$plan" "$stage/logs"
+  scheduled node "$here/schedule.mjs" "$plan" "$stage/logs"
 fi
 
 # The pin names the programs that it gives.
@@ -346,13 +350,12 @@ run pinned
 run verify_checkout "$upstream" "$percolator_pin" percolator-lean
 run verify_checkout "$svm" "$svm_pin" lean-svm
 run verify_lake_packages "$upstream"
-run mkdir -p "$out/faults"
-if (( dry )); then
-  printf ' + copy %s/*.so and *.log to %s/\n' "$stage/components" "$out"
-else
-  run cp "$stage/components/"*.so "$stage/components/"*.log "$out/"
-  run cp "$stage/components/faults/"*.so "$out/faults/"
-fi
+built=()
+for program in percolator oracle_adapter matcher register curve wrapper verifier; do
+  built+=("$program.so" "$program.log")
+done
+for fault in $faults; do built+=("faults/fault_$fault.so"); done
+run publish "$stage/components" "$out" "${built[@]}"
 if (( dev && ! dry )); then
   echo 'DEVELOPMENT MODE: done. This was not the release check; run build.sh without --dev for that.'
 fi
