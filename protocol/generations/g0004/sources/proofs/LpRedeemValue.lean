@@ -3,7 +3,8 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   What an accepted execution of a request to redeem has done, which branch it took, and what an accepted redemption is worth in
-  natural numbers and against the model. The plan is the one of the run (`Follows`). The results have these premises:
+  natural numbers and against the model. The plan is one of the run (`Follows`), which fixes
+  its values and its decision (`Traced.unique`). The results have these premises:
   * the payment, that it is at most the quote that was available, and that the shares that stay lose nothing by it: no more
     shares are redeemed than the supply has;
   * the agreement with the model: besides, equity and pending profit fit 64 bits together;
@@ -62,8 +63,8 @@ theorem Traced.branch {v : UInt64} {z : SvmState} {back : Bool} (a : Traced s t 
   subst q
   exact (a.chosen.unique c).1
 
-/-- **An accepted execution**, with the plan that the run fixes: it took the return branch, or it redeemed for what `Worth` says
-    about the values that it read. -/
+/-- **An accepted execution**, with a plan of this run, whose values and decision the run fixes: it took the return branch, or it
+    redeemed for what `Worth` says about the values that it read. -/
 theorem Accepted.outcome (h : Accepted room s t arr way clock) : ∃ g v z, Follows s t arr way clock g v z ∧
     (Takes s arr clock true ∧ g.out.returned = true ∧ (g.out.owed = 0 ∨ g.out.owed = sharesOf s arr) ∧
         ((g.out.owed ≠ sharesOf s arr → KeyApart s arr 17 [1, 3, 4, 7, 9, 14]) →
@@ -295,7 +296,7 @@ theorem redemption_model (x : Executed room s t arr g) (w : Worth s arr g profit
       · simp [z']
       · rw [z] at z'; simp [z', z]
 
-/-- **An accepted redemption against the model**, for the values that the run itself read: `redemption_model` holds for the plan
+/-- **An accepted redemption against the model**, for the values that the run itself read: `redemption_model` holds for a plan
     of the run. -/
 theorem Accepted.model (h : Accepted room s t arr way clock) (b : Takes s arr clock false)
     (some' : sharesOf s arr ≤ supplyOf s (role s arr)) : ∃ g v z, Follows s t arr way clock g v z ∧ Numbers s arr g ∧

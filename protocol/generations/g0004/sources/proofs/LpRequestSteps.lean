@@ -77,7 +77,9 @@ theorem reserved_ok {lot pool r program : UInt64} {u : Unit} {s t : SvmState} (h
 
 /-! ### The accounts -/
 
-/-- What `checkExecution` has checked of the keys: those that the pool records, and those of fixed programs and the quote mint. -/
+/-- What is stated of the keys that `checkExecution` checks: share mint, market, portfolio, deposit escrow and share escrow, which
+    the pool records, and those of fixed programs and the quote mint. The program also checks the price feed, the fee escrow and
+    the mint reference, which are not part of it. -/
 structure Executor (s : SvmState) (program : UInt64) (a : UInt64 → UInt64) : Prop where
   signed : s.readU8 (a 0 + 1) ≠ 0
   pool : IsPool s (a 1) program

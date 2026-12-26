@@ -421,8 +421,8 @@ theorem Accepted.unpriced (h : Accepted room s t arr program count) (d : Decides
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
     rcases m with m | m <;> simp [m]
 
-/-- **An accepted request that is priced**, with the plan that the run fixes: from the state `e` after the checks it read its
-    values in `g.values`, and it took the return branch or redeemed for what `Worth` says about them. All books are those from
+/-- **An accepted request that is priced**, with a plan of this run, whose values and decision the run fixes: from the state `e`
+    after the checks it read its values in `g.values`, and it took the return branch or redeemed for what `Worth` says about them. All books are those from
     the entry `s` to the exit `t`. -/
 theorem Accepted.at_price (h : Accepted room s t arr program count) (d : Decides s arr program count true) :
     Checked s arr program count ∧ ∃ g e way clock v z,
