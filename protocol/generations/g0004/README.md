@@ -236,7 +236,8 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
 `LpDecision.lean` the decision of an execution, `LpPots.lean` who gets what, and `LpRuns.lean` accepted runs of the
 functions of the program. `LpCollected.lean` is about the collection of a settled lot, `LpFeesSettled.lean` about a whole fee
 settlement, from the single calls in `LpFeeCalls.lean`; `LpCreated.lean` is about the creation of a record and
-`LpCohortSettled.lean` about the settlement of an epoch's locked shares; `LpEmptied.lean` and
+`LpCohortSettled.lean` about the settlement of an epoch's locked shares; `LpRedeemed.lean`, `LpExecuted.lean` and
+`LpRedeemValue.lean` are about the redemption of shares; `LpEmptied.lean` and
 `MintProofs.lean` are about a pool without a share, below. Each statement holds under its conditions only:
 
 | Statement | About | Conditions |
@@ -271,6 +272,13 @@ settlement, from the single calls in `LpFeeCalls.lean`; `LpCreated.lean` is abou
 | `settling_keeps_covered` | program, `settleLocked` | the same, and the release escrow's balance and the payment have a sum below 2^64, which the program does not check, and the balance covers the unpaid amount at the entry: the balance rises by exactly the payment, as natural numbers, and covers the unpaid amount at the exit. For nonzero payments the Wrapper compares the increase modulo 2^64. Zero payment makes no withdrawal call |
 | `settling_keeps_other` | program, `settleLocked` | accepted run under the premises below: an account other than the pool that lies beside the 17 keeps its header except lamports and its first 4,104 data bytes if, when the instruction lists it, its key differs from all seven potentially writable keys. This covers other pools, lots, requests and epoch records that meet these conditions |
 | `settling_model` | program and model, `settleLocked` | accepted run under the premises below: there exist a state and a pending profit satisfying `Pending`, the state with the locked shares, supply, epoch and unpaid amount of the entry, such that every model state matching their figures (`Figures`) settles for the recorded payment and matches the capital, locked shares, epoch and unpaid amount at the exit. That this state is the one after the fee settlement is not part of the statement, and that the figures of a whole history agree is not proved |
+| `redeem_orders` | program, `redeem` | any run: it orders at most the burn of the request's shares out of account 19 and Core's withdrawal of the payment, into account 16, or into account 18 if it stays owed; a payment of zero is no withdrawal. Accepted run: the checks listed in `Granted` hold and, under the premises about lengths and keys, the books are those of `Redeemed` |
+| `execution_orders` | program, `executePriced` | any run for a request to redeem: it orders at most these calls, in this sequence: Core's Refresh, the calls of `settle_orders`, and then either the transfer of the shares out of account 19 into account 17, or the burn and the withdrawal of `redeem_orders`. Shares that stay owed are not transferred. Accepted run that redeems: the figures and the decision are those of `Worth`, and the exit is that of `Executed`: the supply, as a 64-bit word, is lower by the shares of the request, the capital by the payment, the locked shares are higher by the shares that are not paid, and lot, request and pool record what is locked and what stays owed. Accepted run that sends the shares back: the statement gives the orders, not the books |
+| `worth_numbers` | program, `executePriced` | accepted redemption of no more shares than the supply at the entry: the number of shares paid is the model's `payable`, the payment is their part of the equity after the fee settlement, rounded down, and at most the available quote, and every share of the request is paid or locked |
+| `redeemed_totals`, `no_dilution` | program, `executePriced` | the same: supply and locked shares together fall by the shares that are paid, and the equity after the fee settlement less the payment is, for each share that stays, at least what it was for each share before |
+| `settled_covered`, `owed_covered` | program, `executePriced` | accepted redemption. For an escrow beside the 21 accounts and none of them: its balance and the unpaid amount of settled epochs stay, so it covers the amount if it did before. For a payment that stays owed, if the balance of account 18 and the payment have a sum below 2^64: account 18 covers the pending deposits and the owed quote if it did before |
+| `redemption_model` | program and model, `executePriced` | accepted redemption as for `worth_numbers`, and equity and pending profit have a sum below 2^64: every model state with the figures read after the fee settlement and the pool's pending and owed amounts of the entry redeems too, with the same shares paid and the same payment, and has the supply, locked shares, capital, epoch, pending shares and owed quote of the exit. That the figures of a whole history agree is not proved |
+| `redeem_met` | program, `executePriced` | none: the premises about the entry hold in a concrete state, with a stand-in for the Token program and Core. That the run from it is accepted, and the outcomes of its variants, are evaluated by `#guard`, not proved |
 | `cohort_met` | program, `settleLocked` | none: the premises of the statements about `settleLocked` hold in a concrete state, with a stand-in for Core and the System program. That the run from it is accepted is evaluated by `#guard`, not proved |
 
 The statements about the program establish the listed checks and consequences under their premises, whatever the called
@@ -304,6 +312,19 @@ amount is not zero. Those about `collectLocked` have further premises, about the
   from every account. `Layout` requires the listed key inequalities for each role: pool, share mint, market, portfolio, release
   escrow and epoch record. An account that is to stay and that the instruction names has none of the seven potentially writable
   keys either. The function does not check this itself. `settling_keeps_covered` also assumes entry coverage.
+- For `execution_orders` (`Start`): the 21 accounts lie above the stack, are the same account or do not overlap, lie beside each
+  other, and the state records their lengths. The five words at `way` name the Token program, the pool, the owner, the request and the
+  lot of the account list. The request is pending and not a deposit, and one that may lock shares has a lot other than itself. The
+  stack pointer is at least 8,192. `Front` lists the keys that differ, for pool, share mint, market, portfolio, request and lot. For
+  `Executed` the key of the account that is paid also differs from those that a run may write (`Payee`). `executePriced` does not
+  check these itself, and the theorems do not connect them with the dispatch.
+- For `redeem_orders` (`Entry`): the same about the accounts, the words at `way` and the request, without the lengths and keys; request
+  and lot are not the pool, shares are locked into a lot other than the request, the values lie between the stack pointer and
+  `way`, and the stack pointer is at least 1,232. For `Redeemed` also the lengths and the spacing and keys of `Layout`. `execution_orders`
+  derives all of it from its own premises.
+- For the numbers of a redemption: the request has no more shares than the supply at the entry. The program does not check this. It
+  compares the change of the supply as a 64-bit word, and the Token program refuses to burn more than there are.
+  `LpRedeemRuns.lean` has a stand-in that burns more, and the run is accepted.
 - That the balance covers the unpaid amount at the entry is a premise of `collect_keeps_covered` and `settling_keeps_covered`. That every instruction
   keeps it, over a pool's whole history, is not proved for the program; `escrows_cover` states it of the model.
 
@@ -330,6 +351,13 @@ They leave open:
 - the margin, the initial margin and the pending profit that a cohort's payment is computed and limited with. They belong to a state
   that the statements only say exists (`Plan.values`). It is tied to the entry by shares, supply, epoch and unpaid amount and to the
   exit by the capital; for the pending profit the accounts read are those of the entry, but not their contents.
+- `executeLpRequest` for a redemption as a whole: that its checks give the premises of `execution_orders`, and what it leaves
+  when it returns the shares without a price.
+- the books of a redemption that sends the shares back, and the balance of the share escrow after a burn, which the program does
+  not check. Nor do the statements say that a payment stays owed only when the owner's account cannot take it.
+- the margin, the initial margin, the pending profit and the capital that a redemption is computed with. They belong to the state after
+  the fee settlement, which the statements only say exists; it is tied to the entry by supply, locked shares and epoch, and to the
+  exit by the capital. That Core leaves the margin alone in the withdrawal is not stated.
 - that Core accepts every payment the pool offers it, and the settlement of locked shares and the redemption after
   the resolution. These are covered by the harness runs and the comparison of the client with the program.
 
