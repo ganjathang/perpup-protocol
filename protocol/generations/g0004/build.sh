@@ -54,8 +54,8 @@ interface="$here/sources/interface"
 fixtures="$here/client/fixtures"
 matcher="$here/sources/matcher"
 proofs="$here/sources/proofs"
-# The reasoning about single steps of the released line, which the graduation's proofs use as it is.
-steps="$here/../g0003/sources/tools/proofs/Steps.lean"
+# The reasoning about single steps: the released line's file, adapted to the runtime of this pin.
+steps="$proofs/Steps.lean"
 check_proofs="$here/../g0003/sources/tools/check_proofs.py"
 rebuild="$repo/tools/verify/rebuild.mjs"
 
@@ -127,7 +127,7 @@ run verify_lake_packages "$upstream"
 # The modules of upstream and lean-svm that our Lean files import.
 imports="$(sed -nE 's/^import ((Percolator|LeanSVM)\..*)/\1/p' "$interface"/PerpUpG0004/*.lean "$matcher"/PerpUpG0004/Matcher/*.lean \
   "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier,register,curve}/PerpUpG0004/*/*.lean "$here"/sources/{register,curve}/proofs/*.lean \
-  "$proofs"/*.lean "$steps" "$here"/../g0003/sources/tools/proofs/*.lean "$interface"/*.lean | sort -u | tr '\n' ' ')"
+  "$proofs"/*.lean "$here"/../g0003/sources/tools/proofs/*.lean "$interface"/*.lean | sort -u | tr '\n' ' ')"
 # shellcheck disable=SC2086
 run lake_upstream build lean-svm:lean-svm LeanSVM $imports
 if (( ! dry )); then
@@ -143,7 +143,7 @@ compile() (
   grep -q 'refinement   : CERTIFIED' "$stage/components/${3%.so}.log"
 )
 run compile Percolator.Core.Program Percolator.Core.program percolator.so
-run compile Percolator.Oracle.Impl.Adapter Percolator.Oracle.Adapter.entrypoint oracle_adapter.so
+run compile Percolator.OracleAdapter Percolator.Oracle.Adapter.entrypoint oracle_adapter.so
 
 # The matcher, each module after those it imports.
 matcher_path="$stage/matcher:$lean_path"
@@ -171,7 +171,7 @@ run cp "$here/sources/wrapper/PerpUpG0004/Wrapper/"*.lean "$programs/PerpUpG0004
 run cp "$here/sources/verifier/PerpUpG0004/Verifier/"*.lean "$programs/PerpUpG0004/Verifier/"
 run cp "$here/sources/register/PerpUpG0004/Register/"*.lean "$programs/PerpUpG0004/Register/"
 run cp "$here/sources/curve/PerpUpG0004/Curve/"*.lean "$programs/PerpUpG0004/Curve/"
-run cp "$steps" "$proofs/"*.lean "$programs/PerpUpG0004/"
+run cp "$proofs/"*.lean "$programs/PerpUpG0004/"
 module_of() {
   run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
     -o "$programs/PerpUpG0004/$1.olean" "$programs/PerpUpG0004/$1.lean"
@@ -195,14 +195,13 @@ prove() {
   module_of "$1"
   run env LEAN_PATH="$programs_path" python3 -B "$check_proofs" "$programs/PerpUpG0004/$1.lean"
 }
-module_of Steps
-for module in GraduationSpec VerifierProofs LayoutProof EmptiedProofs; do prove "$module"; done
+for module in Steps GraduationSpec VerifierProofs LayoutProof EmptiedProofs; do prove "$module"; done
 
 # The Register and the Curve: the released line's proofs, checking this line's sources. They import its reasoning about
 # payments and orders under its own names.
 run mkdir -p "$programs/PerpUpG0003"
+run cp "$steps" "$here/../g0003/sources/tools/proofs/"{Payment,Orders}.lean "$programs/PerpUpG0003/"
 for module in Steps Payment Orders; do
-  run cp "$here/../g0003/sources/tools/proofs/$module.lean" "$programs/PerpUpG0003/"
   run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
     -o "$programs/PerpUpG0003/$module.olean" "$programs/PerpUpG0003/$module.lean"
 done

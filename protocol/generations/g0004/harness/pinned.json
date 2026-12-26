@@ -1,8 +1,8 @@
 {
-  "percolatorLean": "457977bf3da73a79c0a62e66380a71a704a078cf",
-  "leanSvm": "1285f53cad9cba1d963c1488d36d51aeaf5eefb3",
+  "percolatorLean": "be0d1cf19944400a5a65f2b4c35a42710aba029c",
+  "leanSvm": "08d64ff04af5576503689ec6188e4d1337264127",
   "sha256": {
-    "percolator.so": "33383467d2eac36c7f6853cd63abca2e926d249479d668eb85faf1e5058fdcf9",
-    "oracle_adapter.so": "3f994036401631fdd16bc3a902e9695a0c6bfd80c0ce1c9192dffa961fd8e1a5"
+    "percolator.so": "c097679c158d55f2635958a0e56dfeea1d002f8550db669dcbed97aa1aeaa3de",
+    "oracle_adapter.so": "09d0f80b2626dbe16cda16c224c2b7f24879a65f54e9781639d3107722b17caa"
   }
 }

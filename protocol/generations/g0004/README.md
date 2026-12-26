@@ -9,7 +9,7 @@ Verifier, the [pool's shares](#the-pools-shares): deposits, redemptions, fees an
 Curve with [a new curve for an emptied pool](#a-new-curve-after-an-emptied-pool). It is under review
 and **must not be released** yet; see [Not here yet](#not-here-yet).
 
-The pin is the `next` line of [`upstream-pins.json`](../../upstream-pins.json): Percolator Lean `457977bf` with lean-svm `1285f53c`.
+The pin is the `next` line of [`upstream-pins.json`](../../upstream-pins.json): Percolator Lean `be0d1cf1` with lean-svm `08d64ff0`.
 Generation 3 keeps its own tree and pin and does not change.
 
 | Path | Content |
@@ -96,7 +96,7 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `entered_of_entry`, `graduate_money_from_entry` | `graduate_money` with premises about the entry and the calls of the run: an accepted `graduate` that starts with the accounts laid out as below reaches `a` with the layout `graduate_money` asks for. Both receivers had no data at the entry; the statements about `a` and the end hold for the accounts the list named at the entry, with sums in 64-bit arithmetic, so without the condition that they fit; and from the entry to the end accounts outside the positions in `named` (all but 2, 5, 6, 23 and 29) keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
 | `graduate_vault_delta` | From the entry of an accepted `graduate` to its end, under the further condition below: Core's vault ends with its balance **at the entry** and the reserve and buffer; the receivers, without data at the entry, held exactly these in `a` and the buffer receiver ends empty; the market's buffer has the buffer more than in `a` and the portfolio's capital is the reserve. Reserve and buffer are the curve record's two words in `a`, not at the entry. Sums are in 64-bit arithmetic. It does not say what left the escrows, nor that the reserve receiver ends empty |
 | `call_outside`, `distance_is_not_enough` | A successful call changes a byte of the accounts only between the owner field and the end of the room reserved for the data of an account that the call names as writable; derived from the runtime's `sysInvokeSignedC_preserves_non_writable`, if the runtime's write window of this call ends within that room. The end of the data afterwards is no such boundary: a call that shortens an account may still write behind its new end. A concrete successful call shows that 10,328 bytes between two addresses do not protect the second: its writable account has 10,256 bytes of data. The room excludes it |
-| `window_of`, `proposed_is_not_committed`, `window_is_not_length`, `run_fits_ignored` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Three examples show what the premise about the calls does not say: a length that a called program proposes need not be committed, a call inside the room can leave a larger length in the header, and a step that ignores how its call ended meets the premise with any call |
+| `window_of`, `proposed_lengths_must_agree`, `proposed_is_not_committed`, `growth_counts_from_start`, `window_is_not_length`, `run_fits_ignored` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Concrete calls show what the runtime model checks beyond that: it refuses a call that hands back two different lengths of an account, and one that leaves an account more than 10,240 bytes longer than at the start of the instruction, if the state records that length. Two more show what the premise about the calls does not say: a length that a called program proposes need not be committed, and without the record a linked program can leave a length in the header that is larger than the window. A step that ignores how its call ended meets the premise about the calls with any call |
 | `handover_conserves` | From the entry to the exit of an accepted Curve `handover`, under the conditions below: the reserve receiver ends with exactly the reserve the curve record named at the entry and the escrow with that much less; the buffer receiver ends with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; the share mint's supply at the exit is what it was at the entry. The product wraps for a target of 2^64 / 80 or more; that `Open` refuses such a target is not part of the statement |
 | `sell_pays`, `buy_pays` | A `sell` or `buy` of the Curve makes the listed calls in this order and no others; a run that fails may stop early. A sale orders the burn of the shares and the payment of amount and fee out of the pool's reserve escrow; a purchase orders the payment of price and fee into the escrows and the mint of the shares. What the Token program then does with the balances is not part of it. An accepted run passed the checks named in the theorem: signature, phase, pool accounts, minimum, fee. If the run also meets the premises below, every account still has its entry address at each call, and the recorded reserve falls by exactly the amount or grows by exactly the price |
 | `reset_pays` | The same for `recoveryReset`: it orders at most one payment, the recorded reserve into the pool's own fee escrow, only with a share supply of zero, and the record ends at zero |
@@ -128,10 +128,11 @@ About the functions of the programs, not the compiled binary, and about one acce
 - One premise about called programs stays, for the calls of the run (`RunFits`, `CallsFit`): the window in which the
   runtime commits data of a writable account (`cpiWriteWindowOf`) ends within the account's room. Exactly, the run has the same
   outcome if the called programs also refuse every call that does not fit. The window of the runtime's linked mode counts for
-  every program; for one that is not linked this asks more than its own window. The premise cannot be derived: the
-  runtime model bounds a window by the account's length at the call and 10,240 bytes, but does not tie that length to the
-  one at the entry. In linked mode it even commits a changed length of an account that the called program does not own
-  without checking its growth. Solana's runtime checks the length against the one at the entry.
+  every program; for one that is not linked this asks more than its own window. The theorems do not
+  derive the premise. The runtime model bounds a window by the account's length at the call and 10,240 bytes. It ties the
+  length that a call leaves to the one at the start of the instruction, as Solana's runtime does, whoever owns the account,
+  but only for accounts whose length at the start the state records. That the state records them, and that the program's
+  own steps keep the record and the lengths, is neither a premise nor proved here.
 - `handover_conserves` also assumes that the curve record's key is none of the keys of the five accounts that its calls may
   write. The calls name the record as read only.
 - For the Curve's trades, reset and sweep, too, nothing is assumed about what a called program leaves alone. Their
@@ -149,7 +150,7 @@ About the functions of the programs, not the compiled binary, and about one acce
 **Not proved.**
 
 - That the calls run the called programs. Upstream provides conditional call-to-execution theorems
-  (`LeanSVM.Verify.AcceptedAll.ran` with `Deployed`, used by `Percolator.Insurance.DepositArrives`). We have not
+  (`LeanSVM.Verify.AcceptedAll.ran` with `Deployed`, used by `Percolator.Insurance.Proofs.DepositArrives`). We have not
   established their handler, invocation, serialization and writeback premises for these calls. The premise we cannot meet is
   `Presents`: it needs the caller's account infos, stored lengths, privileges and slots as the runtime serialized them,
   and upstream derives it (`presents_of_tables`) for callers written as its handlers, from a memory that is the
@@ -188,7 +189,7 @@ The harness compares balances and the share supply on its runs.
 ## Compute
 
 A transaction may use at most 1,400,000 compute units. Measured in the harness: `ReserveMarket` 26,584, with the filling
-purchase 32,758; publication, `Graduate` and `FinalizeHandover` together 141,526; a first trade 10,416.
+purchase 32,758; publication, `Graduate` and `FinalizeHandover` together 141,526; a first trade 10,429.
 
 These depend on the pool's addresses. Every program address is searched by trying bumps from 255 downwards, and each
 further try costs 1,500 units, so another pool or other program identities measure differently. There is no fixed upper

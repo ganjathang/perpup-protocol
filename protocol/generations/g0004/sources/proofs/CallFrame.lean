@@ -50,10 +50,11 @@ def Fits (room : UInt64 → Nat) (m : UInt64 → UInt8) (inv : CpiInvocation) (a
     cpiWriteWindowOf m after inv info mode = some w → ∀ y : UInt64, w.lamportsPtr = y + 72 → w.maxLen.toNat ≤ room y
 
 /-- Every call for which the called program returns success `Fits`, whoever makes it and in whatever memory, also if the
-    runtime then refuses its writes. A PREMISE about called programs that the runtime model does not give: `window_of` bounds
-    the window by the length that the account has at the call and 10240 bytes, and nothing ties that length to the one at the
-    entry. An account that is created and then written to again could so be written past its room. Solana's runtime
-    refuses that. -/
+    runtime then refuses its writes. A PREMISE about called programs: `window_of` bounds the window by the length that the
+    account has at the call and 10240 bytes, and this speaks of any memory, so also of one where the account is longer than
+    it can become. In a run the runtime model refuses a call that leaves an account more than 10240 bytes longer than at the
+    start of the instruction, as Solana's does, but only if the state records that length (`growth_counts_from_start`). The
+    theorems here neither ask for that record nor use it. -/
 def Within (room : UInt64 → Nat) (s : SvmState) : Prop :=
   ∀ (m : UInt64 → UInt8) (inv : CpiInvocation), (s.cpiHandler m inv).1 = 0 → Fits room m inv (s.cpiHandler m inv).2
 
@@ -272,31 +273,65 @@ theorem distance_is_not_enough :
 
 /-! ### What the premise bounds -/
 
-/-- The memory of `near` with the account owned by another program than the called one, which accepts and hands back the word
-    `v` at `p`. `linked` are the programs that run in the runtime's committed mode. -/
-def foreign (linked : List (List UInt8)) (p v : UInt64) : SvmState where
+/-- The memory of `near` with the account owned by another program than the called one, which accepts and hands back the words
+    `after`, each with its address. `linked` are the programs that run in the runtime's committed mode, `entry` is the length
+    that the state records for the account at the start of the instruction, if it records one. -/
+def foreign (linked : List (List UInt8)) (entry : Option UInt64) (after : List (UInt64 × UInt64)) : SvmState where
   mem := memWriteU64 near.mem 0x400000030 6
   stackSp := 0x200000000
   linkedCalleeProgs := linked
-  cpiHandler := fun m _ => (0, memWriteU64 m p v)
+  callerSlotOrigDataLens := fun y => if y = 0x400000008 then entry else none
+  cpiHandler := fun m _ => (0, after.foldl (fun m w => memWriteU64 m w.1 w.2) m)
+
+/-- The called program of `near`, as a linked one. -/
+def linkedOne : List (List UInt8) := [5 :: List.replicate 31 0]
+
+/-- The length `v`, handed back in both places that hold it: the entry of the call's account list and the account's header. -/
+def lengths (v : UInt64) : List (UInt64 × UInt64) := [(0x200000410, v), (0x400000058, v)]
 
 /-- For such a program the call fits a room of 20496 bytes, whatever it hands back: the account has 10256 bytes. -/
-theorem foreign_fits (linked : List (List UInt8)) (p v : UInt64) :
-    Fits (fun _ => 20496) (foreign linked p v).mem (callOf (foreign linked p v) 0x200000100 0x200000400 1 0 0)
-      ((foreign linked p v).cpiHandler (foreign linked p v).mem (callOf (foreign linked p v) 0x200000100 0x200000400 1 0 0)).2 := by
+theorem foreign_fits (linked : List (List UInt8)) (entry : Option UInt64) (after : List (UInt64 × UInt64)) :
+    Fits (fun _ => 20496) (foreign linked entry after).mem (callOf (foreign linked entry after) 0x200000100 0x200000400 1 0 0)
+      ((foreign linked entry after).cpiHandler (foreign linked entry after).mem
+        (callOf (foreign linked entry after) 0x200000100 0x200000400 1 0 0)).2 := by
   intro info mine mode w hw y _
-  have all : (decodeCpiInfos (foreign [] 0 0).mem 0x200000400 1).all (fun i => i.dataLen == 10256) = true := by decide +kernel
+  have all : (decodeCpiInfos (foreign [] none []).mem 0x200000400 1).all (fun i => i.dataLen == 10256) = true := by decide +kernel
   have long := List.all_eq_true.mp all info (cpiActiveInfos_mem mine)
   have bound := (window_of hw).2.2.1
   rw [eq_of_beq long] at bound
   exact bound
 
-/-- **A proposed length is not a committed one.** The called program is not linked and proposes the length 20497 for an
-    account of another owner. The call succeeds and commits neither length. It fits a room of 20496 bytes (`foreign_fits`). -/
+theorem refused {s : SvmState} (h : (match sysInvokeSignedC 0x200000100 0x200000400 1 0 0 s with
+    | .ok _ _ => false | .err e _ => e == 1) = true) : ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 s = .err 1 t := by
+  split at h
+  · cases h
+  · rename_i e t run; exact ⟨t, by rw [run, eq_of_beq h]⟩
+
+theorem left_long {s : SvmState} {v : UInt64} (h : (match sysInvokeSignedC 0x200000100 0x200000400 1 0 0 s with
+    | .ok rc t => rc == 0 && t.readU64 0x400000058 == v | .err _ _ => false) = true) :
+    ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 s = .ok 0 t ∧ t.readU64 0x400000058 = v := by
+  split at h
+  · rename_i rc t run
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact ⟨t, by rw [run, h.1], h.2⟩
+  · cases h
+
+/-- **The two lengths of an account must agree.** A called program that changes only the one in the call's account list, or
+    only the one in the account's header, is refused, linked or not, also for an account of another owner. -/
+theorem proposed_lengths_must_agree (p : UInt64) (place : p = 0x200000410 ∨ p = 0x400000058) :
+    (∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [] none [(p, 20497)]) = .err 1 t) ∧
+    (∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign linkedOne none [(p, 20497)]) = .err 1 t) := by
+  rcases place with rfl | rfl
+  · exact ⟨refused (by decide +kernel), refused (by decide +kernel)⟩
+  · exact ⟨refused (by decide +kernel), refused (by decide +kernel)⟩
+
+/-- **A proposed length is not a committed one.** The called program is not linked and hands back the length 20497 in both
+    places for an account of another owner. The call succeeds and commits neither. It fits a room of 20496 bytes
+    (`foreign_fits`). -/
 theorem proposed_is_not_committed :
-    ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [] 0x200000410 20497) = .ok 0 t ∧
+    ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [] none (lengths 20497)) = .ok 0 t ∧
       t.readU64 0x200000410 = 10256 ∧ t.readU64 0x400000058 = 10256 := by
-  have run : (match sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [] 0x200000410 20497) with
+  have run : (match sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [] none (lengths 20497)) with
       | .ok rc t => rc == 0 && t.readU64 0x200000410 == 10256 && t.readU64 0x400000058 == 10256
       | .err _ _ => false) = true := by decide +kernel
   split at run
@@ -305,20 +340,24 @@ theorem proposed_is_not_committed :
     exact ⟨t, by rw [e, run.1.1], run.1.2, run.2⟩
   · cases run
 
-/-- **A window is not a length.** The called program is linked and writes the length 20497 into the header of an account of
-    another owner. The runtime model commits it, although the call fits a room of 20496 bytes (`foreign_fits`): the premise
-    says where a call can write, not how long the account says it is afterwards. -/
+/-- **Growth counts from the start of the instruction.** The account has 10256 bytes at the call. If the state records that it
+    started with 16, it has grown by 10240 already: a linked program may leave the length as it is, and one byte more is
+    refused. -/
+theorem growth_counts_from_start :
+    (∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign linkedOne (some 16) (lengths 10256)) = .ok 0 t ∧
+      t.readU64 0x400000058 = 10256) ∧
+    ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign linkedOne (some 16) (lengths 10257)) = .err 1 t :=
+  ⟨left_long (by decide +kernel), refused (by decide +kernel)⟩
+
+/-- **A window is not a length, where no length is recorded.** The call fits a room of 20496 bytes (`foreign_fits`). Without a
+    recorded length a linked program may still leave the length 20497 in the header of another owner's account. With the
+    record of 10256 bytes at the start it is refused. The premise says where a call can write; `Fits` and `Within` ask for no
+    record. -/
 theorem window_is_not_length :
-    ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [5 :: List.replicate 31 0] 0x400000058 20497) = .ok 0 t ∧
-      t.readU64 0x400000058 = 20497 := by
-  have run : (match sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [5 :: List.replicate 31 0] 0x400000058 20497) with
-      | .ok rc t => rc == 0 && t.readU64 0x400000058 == 20497
-      | .err _ _ => false) = true := by decide +kernel
-  split at run
-  · rename_i rc t e
-    simp only [Bool.and_eq_true, beq_iff_eq] at run
-    exact ⟨t, by rw [e, run.1], run.2⟩
-  · cases run
+    (∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign linkedOne none (lengths 20497)) = .ok 0 t ∧
+      t.readU64 0x400000058 = 20497) ∧
+    ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign linkedOne (some 10256) (lengths 20497)) = .err 1 t :=
+  ⟨left_long (by decide +kernel), refused (by decide +kernel)⟩
 
 /-- A step that ignores how its call ended meets `RunFits` with any called program: the premise is about the outcome. -/
 theorem run_fits_ignored (room : UInt64 → Nat) (ix infos n seeds k : UInt64) (s : SvmState) :

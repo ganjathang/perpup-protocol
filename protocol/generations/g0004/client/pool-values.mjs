@@ -248,7 +248,7 @@ const isOverdue = (market, {slot}) => max0(slot - market.lastOracleSlot) > marke
 const overdue = code => waiting(code, 'the market has had no price for too long', 'startWindDown');
 /**
  * Whether Core refuses to refresh the pool's portfolio and closes its position instead. The condition is Core's
- * own (pin 457977bf): `closeBroken` in `Percolator/Core/Impl/PortfolioWalk.lean` goes on only when the debts are
+ * own (pin be0d1cf1): `closeBroken` in `Percolator/Core/Impl/PortfolioWalk.lean` goes on only when the debts are
  * larger than the free money, and `settle` in `Impl/Settle.lean` takes a loss from the unpaid gain, then from the
  * money locked for the position. The pool trades in one market, so its free money is its capital. A portfolio
  * with positions in several markets cannot be judged from one market: the answer is then false. It is false as
