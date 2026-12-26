@@ -260,10 +260,10 @@ done
 # What the calls of a graduation and of a reservation leave untouched: these use the same reasoning.
 for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationProofs EntryProofs EmptiedProofs; do prove "$module"; done
 # From the state that the loader makes to the premises of the functions.
-for module in LoaderInput LoaderEntry LoaderWrapper LoaderVerifier LoaderEmptied LoaderChecks; do prove "$module"; done
+for module in Loader{Input,Entry,Wrapper,Verifier,Emptied,Listed,Register,Curve,WrapperServed,Checks,WalkChecks}; do prove "$module"; done
 stage_proofs "$programs/PerpUpG0004" "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean
 for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
-for module in HandoverMoney HandoverJoined; do prove "$module"; done
+for module in HandoverMoney HandoverJoined LoaderRegisterJoined LoaderCurveJoined; do prove "$module"; done
 
 # The pool accounting. Its model compares with the released Feed's rule and with the decision table.
 lp_table() { node "$proofs/table.mjs" >"$programs/PerpUpG0004/Wrapper/LpTable.lean"; }
@@ -279,7 +279,7 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpKeys LpLeaving LpFounded \
   LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted \
   LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
-  MarketClosingChecks LpAssertedChecks HandoverJoinedChecks; do prove "$module"; done
+  MarketClosingChecks LpAssertedChecks HandoverJoinedChecks LoaderWrapperJoined; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are
