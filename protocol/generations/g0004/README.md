@@ -244,7 +244,8 @@ of these instructions pay; `LpDepositValue.lean`, with the steps in `LpDepositSt
 gives back, and `LpTokens.lean` about what an accepted order to the Token program
 moves; `LpKeys.lean` is about the keys that the instructions on a pool compare; `LpFounded.lean`
 is about `Graduate` and `ReserveMarket` beside a pool that is there already, and `Identity`;
-`LpHistory.lean` is about any number of these instructions in the history of one pool, with the stored accounts in
+`LpHistory.lean` is about any number of these instructions in the history of one pool, with the steps in `LpHistorySteps.lean`,
+those that move the ledger in `LpHistoryMoves.lean`, those that leave it alone in `LpHistoryQuiet.lean`, the stored accounts in
 `LpBank.lean`, the ledger they follow in `LpLedger.lean`, the address of an epoch record in `LpAddress.lean` and the new pool in
 `LpStart.lean`; `LpEmptied.lean` and `MintProofs.lean` are about a pool without a share, below. Each statement holds under its
 conditions only:

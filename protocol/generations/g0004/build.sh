@@ -270,7 +270,8 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns \
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
   LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited \
-  LpTokens LpDepositSteps LpDepositValue LpAsked LpKeys LpLeaving LpFounded LpHistory \
+  LpTokens LpDepositSteps LpDepositValue LpAsked LpKeys LpLeaving LpFounded \
+  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory \
   LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks; do prove "$module"; done
 prove MintProofs
 
