@@ -325,6 +325,20 @@ theorem reservation_closes {d : CreateMarket.Call} {ceiling : UInt64} {reward po
   have shut := c.mpr ⟨m.insurance, m.buffer⟩
   exact ⟨a, b, shut, f shut⟩
 
+/-- **The same from the bytes of the reservation on.** `d` is a call of Core that got the bytes that an accepted `ReserveMarket` had
+    in its memory at the call (`Handed`), and that was accepted. Then the lamports of an unused market go to account 0 of the
+    reservation. Which program and which market `d` names is not said: `reserved_closes` says it, under `Called`. -/
+theorem handed_closes {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
+    (nd : Near s data) (ng : Near s program) (spaced : Spaced (roomOf s) s arr 10) (lens : Recorded s arr 10)
+    {d : CreateMarket.Call} (ok : d.ok) (bytes : Handed d.ix x (buf + 328) 209)
+    (e : Ending d.market.new d.pid (nameOf s arr 0) down over close)
+    (late : d.c.slot.toNat + Policy.MARKET_MAX_STALENESS_SLOTS.toNat < down.c.slot.toNat) :
+    down.ok ∧ over.ok ∧ close.ok ∧ close.mkt.Closed ∧
+      close.dest.new.lamports.toNat = close.dest.old.lamports.toNat + d.market.new.lamports.toNat := by
+  obtain ⟨-, -, -, -, fit, P, -, words⟩ := reserve_call run a room nd ng spaced lens
+  exact reservation_closes ok (terms_asked fit bytes words) e late
+
 /-- **The same from the reservation on.** `d` is the call that an accepted `ReserveMarket` made (`Called`), and Core accepted it.
     Then the three calls are calls of Core, the market that they close is account 1 of the reservation, and its lamports go to
     account 0. -/
@@ -337,7 +351,7 @@ theorem reserved_closes {arr data program keys c ceiling buf seeds : UInt64} {s 
     close.pid = coreProgram ∧ close.mkt.key = nameOf s arr 1 ∧ close.dest.key = nameOf s arr 0 ∧
       down.ok ∧ over.ok ∧ close.ok ∧ close.mkt.Closed ∧
       close.dest.new.lamports.toNat = close.dest.old.lamports.toNat + d.market.new.lamports.toNat := by
-  obtain ⟨-, -, core, -, fit, P, -, words⟩ := reserve_call run a room nd ng spaced lens
+  obtain ⟨-, -, core, -⟩ := reserve_call run a room nd ng spaced lens
   have key : close.mkt.key = d.market.key :=
     calc close.mkt.key = close.mkt.old.key := (HandlerCpiWriteback.acctOrEmpty_key _ _).symm
       _ = over.mkt.new.key := congrArg ChainAcct.key e.third.2.2.2.2.2.2
@@ -347,7 +361,7 @@ theorem reserved_closes {arr data program keys c ceiling buf seeds : UInt64} {s 
       _ = d.market.new.key := congrArg ChainAcct.key e.first.2.2.2.2
       _ = d.market.key := HandlerCpiWriteback.acctOrEmpty_key _ _
   exact ⟨e.third.2.2.2.2.2.1.trans (call.program.trans core), key.trans call.market, e.paid,
-    reservation_closes ok (terms_asked fit call.bytes words) e late⟩
+    handed_closes run a room nd ng spaced lens ok call.bytes e late⟩
 end
 
 end PerpUpG0004.MarketClosing

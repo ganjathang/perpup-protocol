@@ -69,6 +69,15 @@ theorem made_ok : made.ok := by
   case refine_6 => exact List.mem_singleton.mpr rfl
   all_goals decide +kernel
 
+/-- For any memory there is data with its bytes, so `Handed` can hold. -/
+theorem handed_met (x : SvmState) (p : UInt64) (n : Nat) : ∃ ix, Handed ix x p n := by
+  refine ⟨⟨Array.ofFn fun i : Fin n => x.mem (p + UInt64.ofNat i)⟩, Array.size_ofFn, fun i l => ?_⟩
+  have h : i < (⟨Array.ofFn fun i : Fin n => x.mem (p + UInt64.ofNat i)⟩ : ByteArray).size :=
+    Nat.lt_of_lt_of_eq l Array.size_ofFn.symm
+  unfold byteArrayRead
+  rw [dite_eq_left h]
+  exact Array.getElem_ofFn _
+
 /-- The ten accounts of a reservation with the keys of `made`: 0 the payer, 1 the market, 2 the dex, 3 the mint, 4 the price key,
     which is the payer here, and 8 Core. -/
 def names : List (UInt64 × UInt64) :=

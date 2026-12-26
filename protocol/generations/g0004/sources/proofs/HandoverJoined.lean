@@ -136,7 +136,9 @@ theorem seats : ∀ j : UInt64, j.toNat < 15 → (seat j).toNat < 30 := by
     * Core's vault ends with its balance at the entry and `R + B`, the sums in 64-bit arithmetic;
     * the pool's capital in Core is `R`, and the market's buffer is `B` more than when the call returned.
     The market's buffer is not compared with the entry: before the `handover` the Adapter's `Crank` gets the market as writable, and
-    anybody may have paid into the buffer of a reserved market. Nor is it said that the reserve receiver ends empty. -/
+    anybody may have paid into the buffer of a reserved market. Nor is it said that the reserve receiver ends empty. What is
+    said about `t` is about the words in memory where these fields lie. That the vault, the portfolio, the market and the
+    buffer receiver are still long enough for them at the end is not said. -/
 theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64} {space : UInt64 → Nat} {s n a t x y : SvmState}
     (r : Cut arr data program ctx values clock c s n a t) (e : Start s arr) (lens : Recorded s arr 30) (who : Parties s arr)
     (ran : Ran arr data n a arr' ix id space x y) :

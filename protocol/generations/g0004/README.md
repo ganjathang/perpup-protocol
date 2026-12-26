@@ -112,7 +112,7 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `sized_fits`, `call_housed`, `loaded_sized` | If the state records the lengths of the accounts (`Sized`, below), the write window of every accepted call ends within the room of its account, whatever the called program does. The caller's list of accounts must lie below them and name each at its own place (`Listing`); the statements about the programs derive that from how the calls are built. Accounts that lie beside each other are so recorded after the call too (`Housed`), so this is asked of the state in which a run begins only. In the state that the runtime model's loader makes of a transaction (`serializeTx`), every account that is given for the first time meets it |
 | `window_of`, `proposed_lengths_must_agree`, `proposed_is_not_committed`, `growth_counts_from_start`, `window_is_not_length` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Concrete calls show what the runtime model checks beyond that: it refuses a call that hands back two different lengths of an account, and one that lengthens an account to more than 10,240 bytes above its length at the start of the instruction, if the state records that length. A length that a called program proposes need not be committed. Without the record a linked program can leave a length in the header that is larger than the window, which is why the record is a condition |
 | `handover_conserves` | From the entry to the exit of an accepted Curve `handover`, under the conditions below: the reserve receiver ends with exactly the reserve the curve record named at the entry and the escrow with that much less; the buffer receiver ends with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; the share mint's supply at the exit is what it was at the entry. The product wraps for a target of 2^64 / 80 or more; that `Open` refuses such a target is not part of the statement |
-| `graduate_joined` | The money of a market start in one statement, from the entry of an accepted `graduate` to its end, under the premises of `graduate_vault_delta`, those of `Parties` and the premise that the Curve's `handover` ran for the call (`Ran`, below). With reserve and target as the curve record names them **at the entry**, and the buffer `target * 80 / 10000` in 64-bit arithmetic: the reserve escrow ends with exactly the reserve less and the fee escrow with exactly the buffer less; the share mint's supply is what it was; the receivers, without data at the entry, held exactly these two amounts when the call returned, and the buffer receiver ends empty; Core's vault ends with its balance at the entry and both; the pool's capital in Core is the reserve; the market's buffer has the buffer more than when the call returned. The sums of the vault and of the market's buffer are in 64-bit arithmetic. It does not say that the reserve receiver ends empty |
+| `graduate_joined` | The money of a market start in one statement, from the entry of an accepted `graduate` to its end, under the premises of `graduate_vault_delta`, those of `Parties` and the premise that the Curve's `handover` ran for the call (`Ran`, below). With reserve and target as the curve record names them **at the entry**, and the buffer `target * 80 / 10000` in 64-bit arithmetic: the reserve escrow ends with exactly the reserve less and the fee escrow with exactly the buffer less; the share mint's supply is what it was; the receivers, without data at the entry, held exactly these two amounts when the call returned, and the buffer receiver ends empty; Core's vault ends with its balance at the entry and both; the pool's capital in Core is the reserve; the market's buffer has the buffer more than when the call returned. The sums of the vault and of the market's buffer are in 64-bit arithmetic. It does not say that the reserve receiver ends empty. What it says about the end is about the words in memory where these fields lie, as in `graduate_vault_delta`; whether the accounts are still long enough for them is open (below) |
 | `receivers_sized` | An accepted Curve `handover` found both receivers with the length of a token account |
 | HandoverJoinedChecks.lean | An accepted `graduate` in which the Curve's own `handover` answers the call, with every premise of `graduate_joined`, `Ran` included, and its conclusions. Evaluated by `#guard`, not proved; the Token program, Core, the Adapter and the others are stand-ins |
 | `sell_pays`, `buy_pays` | A `sell` or `buy` of the Curve makes the listed calls in this order and no others; a run that fails may stop early. A sale orders the burn of the shares and the payment of amount and fee out of the pool's reserve escrow; a purchase orders the payment of price and fee into the escrows and the mint of the shares. What the Token program then does with the balances is not part of it. An accepted run passed the checks named in the theorem: signature, phase, pool accounts, minimum, fee. Under the premises below every account still has its entry address at each call, also in a run that fails later, and after an accepted run the recorded reserve has fallen by exactly the amount or grown by exactly the price |
@@ -129,8 +129,8 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `reserve_call` | The whole call of an accepted `ReserveMarket` to account 8, at the moment of the call: that program is Core, by its key; the list names accounts 2 and 1 as writable, account 1 also as signer, and accounts 3 and 4; the data are 209 bytes, op 2 and Core's terms. In the terms are the policy's numbers and the ceiling that `reservedCeiling` returned, nobody for the insurance key, the pool of `reserved_for` for the buffer key and account 0, with its key at the entry, as the one who gets the rent back. The reward address is the one that the program derived before; how it is derived is not part of it |
 | `terms_asked`, `created` | If Core gets these 209 bytes as data, the terms that it reads are those (`asked`). A market that Core made in an accepted call has these terms, is active, has nothing in it and counts its staleness from this slot. The second is read off Core's own proof (`exactlyAsAsked`) |
 | `closes_iff_empty` | For a market of Core that is active, stored without a sign of use (`Unused`, below) and whose last price is older than its staleness bound: Core's ops 14 (wind down) and 16 (resolve) are accepted, whoever sends them, and op 26 (close) is accepted exactly if buffer and insurance were both empty before. If it is, the market is closed and the account that it names for its rent has all its lamports. Under the premise `Ending` below |
-| `reservation_closes`, `reserved_closes` | An unused reservation can be closed: the same three calls, for a market that is still as the accepted call that made it left it, after more than the staleness bound. `reserved_closes` says it from the run of `ReserveMarket` on, if the call ran as it was made (`Called`, below) and Core accepted it: the three calls are calls of Core, the market they close is account 1 of the reservation, and its lamports go to account 0 |
-| `made_ok`, `closing_met`, `funded_met`, `called_met` | The premises hold together: Core accepts a call with the terms of a reservation, and three calls as `Ending` asks close the market that it made. If in this market the buffer or the insurance is set to one atom, and nothing else is changed, there are three such calls, too, and the close is refused; the deposit itself is not part of it. `Called` holds for the same accepted call in two states made for it, which are not those of a run. These are proved, not evaluated |
+| `reservation_closes`, `handed_closes`, `reserved_closes` | An unused reservation can be closed: the same three calls, for a market that is still as the accepted call that made it left it, after more than the staleness bound. `handed_closes` says it for an accepted call that got the bytes of an accepted `ReserveMarket` (`Handed`, below), without saying which program or market that call names. `reserved_closes` says it from the run of `ReserveMarket` on, if the call ran as it was made (`Called`, below) and Core accepted it: the three calls are calls of Core, the market they close is account 1 of the reservation, and its lamports go to account 0 |
+| `made_ok`, `closing_met`, `funded_met`, `handed_met`, `called_met` | The premises hold together: Core accepts a call with the terms of a reservation, and three calls as `Ending` asks close the market that it made. If in this market the buffer or the insurance is set to one atom, and nothing else is changed, there are three such calls, too, and the close is refused; the deposit itself is not part of it. `Handed` can hold for any memory. `Called` holds for the same accepted call in two states made for it, which are not those of a run. These are proved, not evaluated |
 | `entered_premises_met`, `handover_premises_met`, `ten_premises_met` | For each of the three money theorems, its premises about one state (layout, room, lengths, keys and, for `graduate_money`, the sums) hold together in a concrete memory. They do not show that an accepted run reaches such a state |
 | `start_premises_met`, `reserve_start_premises_met` | The same for the premises about the entry state of the statements from the entry. They do not show that the program accepts a run from such a state |
 | `sources/proofs/LayoutProof.lean` | The offsets used for Core's and the Adapter's records are upstream's |
@@ -177,11 +177,12 @@ About the functions of the programs, not the compiled binary, and about one acce
   evaluated over all 256 bumps. Both theorems need the layout at the entry (`Ten`, `Laid`) and the instruction data and the
   program's id above the stack, as the loader leaves them.
 - `reserve_call` has the premises of `reserve_money_from_entry`, and the instruction data and the program's id lie above the stack.
-- `terms_asked` assumes that Core receives the bytes that stand in the Wrapper's memory at the call (`Handed`).
+- `terms_asked` and `handed_closes` assume that Core receives the bytes that stand in the Wrapper's memory at the call
+  (`Handed`), and `handed_closes` also that Core accepted that call.
   `reserved_closes` assumes that and the rest of the call (`Called`): the program that runs is account 8 of the reservation,
   and its four accounts, dex, market, mint and price key, have the keys of the reservation's accounts 2, 1, 3 and 4.
-  `reserve_call` proves that the Wrapper asks for this; that the runtime does it is the premise, and part of what is open about
-  calls below. `reserved_closes` also assumes that Core accepted that call.
+  `reserve_call` proves that the Wrapper asks for this; that the runtime does it is the premise, listed under
+  [What is assumed](#what-is-assumed). `reserved_closes` also assumes that Core accepted that call.
 - `closes_iff_empty` and the two after it assume that the three calls are well formed and follow each other (`Ending`): each has
   its accounts, once each and writable, and one byte of data; each finds the market as the one before left it, the first as it
   is stored; and the lamports of the payer have room for those of the market. `closes_iff_empty` also assumes that buffer and
@@ -199,7 +200,7 @@ About the functions of the programs, not the compiled binary, and about one acce
   data as they stood in the Wrapper's memory, laid out as `handover_conserves` needs them; the Wrapper got back the six
   writable ones as the function left them; and the Token program left the lengths of the five that it may write. The last is
   a property of the Token program, the rest of the runtime, the loader and the Curve's entry point. `Ran` states no
-  amount that is moved. It is part of what is open about calls below.
+  amount that is moved. It is listed under [What is assumed](#what-is-assumed).
 - `graduate_joined` also assumes of the accounts at the entry (`Parties`) that the vault's key is none of those of the six
   accounts named above, the curve record's none of those of the other five of them, and the share mint's none of those of the
   accounts that may be written before the call; and that the two escrows are at least as long as a token account and the
@@ -208,7 +209,11 @@ About the functions of the programs, not the compiled binary, and about one acce
 
 **Not proved.**
 
-- That the calls run the called programs. Upstream provides conditional call-to-execution theorems
+- That Core's vault, the pool's portfolio, the market and the buffer receiver are at the end of `graduate` still long enough
+  for the fields that `graduate_vault_delta` and `graduate_joined` name there. `Ran` keeps five lengths, and only through the
+  `handover`. Later calls may write these accounts, and `graduate` then compares the words, not the lengths.
+- That the calls run the called programs, listed under [What is assumed](#what-is-assumed). Upstream provides conditional
+  call-to-execution theorems
   (`LeanSVM.Verify.AcceptedAll.ran` with `Deployed`, used by `Percolator.Insurance.Proofs.DepositArrives`). We have not
   established their handler, invocation, serialization and writeback premises for these calls. The premise we cannot meet is
   `Presents`: it needs the caller's account infos, stored lengths, privileges and slots as the runtime serialized them,
@@ -575,8 +580,10 @@ They leave open:
   64-bit word. A token account can have a delegate or an authority to close it; no statement excludes them. For account 14 of
   `redeemResolved` the row says nothing about its mint or whether it is frozen. Of a receipt its state, user and two amounts are
   stated, not that its collection will be accepted or that the escrow covers it.
-- in `resolved_orders`: the amounts of the fee settlement, and which leg the claim names. In a run that fails the payment is not tied
-  to the values. That account 15 is still the signer's when Core pays, after the burn, rests on the Token program.
+- in `resolved_orders`: the supply of the share mint and the pool's capital at the end of `redeemResolved`. The program compares
+  the supply after the burn and the capital after a withdrawal, but no theorem states them.
+- also in `resolved_orders`: the amounts of the fee settlement, and which leg the claim names. In a run that fails the payment
+  is not tied to the values. That account 15 is still the signer's when Core pays, after the burn, rests on the Token program.
 - that the asset of a request arrives in the escrow. `RequestDeposit` and `RequestRedeem` order the transfer with the user as
   the signer; the statements say which accounts it may change, not what it orders or the balances afterwards, and the program
   does not compare them. This rests on the Token program.
@@ -584,13 +591,16 @@ They leave open:
   theorem derives it from the creation of the two pools. Also that a collection is accepted. The history says that the money
   is there, not that the instruction runs.
 - what Core's Refresh changes in the accounts. Upstream proves that its own handler books the results; that the call
-  from the Wrapper leaves the accounts as that handler does is not connected.
+  from the Wrapper leaves the accounts as that handler does is an instance of the assumption about calls under
+  [What is assumed](#what-is-assumed), and no theorem here draws the conclusion.
 - for an executed deposit: the amounts of the refresh and the fee settlement before it, which `deposit_orders` does not tie to the
   accounts. In a run that fails, shares and cost are not tied to the values. `deposit_passes` says which accounts may change, and
   `Delivered` nothing about the others. What account 18 gives up for the cost is what the program compares, the balance around
   Core's call; that it arrives in Core's vault rests on Core.
 - `executeLpRequest_current` speaks about the accounts as they stand when `executePriced` starts, which `executed_or_returned` does
-  not tie to the start of the instruction.
+  not tie to the start of the instruction. Between the refresh and the reading of the values lies the fee settlement. That
+  Core's calls in it leave the pool's margin, position and unpaid gain as the refresh left them is not proved here, but
+  listed under [What is assumed](#what-is-assumed).
 - where the money of a fee settlement comes from. The Wrapper compares the balance of the fee escrow, the capital and the
   two pots; that Core takes the amounts from the vault, and moves them at all, rests on Core and the Token program.
 - the buffer that a settlement withdraws after a claimed reward. It is what the market records after that claim; that
@@ -603,16 +613,21 @@ They leave open:
   recorded capital and the balance of the release escrow. The statements do not say when the first call is a claim, a
   refresh or none, and do not tie the place that a claim names to the portfolio.
 - how the margin, the initial margin and the pending profit that a cohort's payment is computed and limited with relate to those
-  of the entry. They are read after Core's first call, if there is one, and the fee settlement, and what Core changes there is not stated.
-- that an accepted run of the program's entry point is one of the steps of a history (`Step`). The steps are about the functions
-  that the dispatch calls. That it reads the transaction's input into the account list, layout, data and stack that they ask
-  for is not derived, for any instruction. One example is that it gives `executeLpRequest` 21 accounts as `Entry` and, for a
-  deposit, `accepted_leaves` and `deposit_orders` ask for them. That every opcode of the dispatch has its step is
-  read off the program.
+  of the entry. They are read after Core's first call, if there is one, and the fee settlement. What the first call changes is
+  not stated. That the fee settlement leaves these three alone is listed under [What is assumed](#what-is-assumed).
+- that an accepted run of the program's entry point is one of the steps of a history (`Step`), listed under
+  [What is assumed](#what-is-assumed). The steps are about the functions that the dispatch calls. That it reads the transaction's
+  input into the account list, layout, data and stack that they ask for is not derived, for any instruction. One example is that
+  it gives `executeLpRequest` 21 accounts as `Entry` and, for a deposit, `accepted_leaves` and `deposit_orders` ask for them.
+  That every opcode of the dispatch has its step is read off the program.
 - that shares which go back arrive in the owner's account, and the balance of the share escrow after a burn, which the program does
   not check. Nor do the statements say that a payment, what a cancelled request held, or what a deposit buys or gives back stays
   owed only when the owner's account cannot take it.
-- the same for a redemption, and that Core leaves the margin alone in the withdrawal.
+- that Core leaves the pool's margin, position and unpaid gain alone when it takes in the cost of a deposit or pays a
+  redemption. The program compares the capital and a balance around the call, not these. It is listed under
+  [What is assumed](#what-is-assumed).
+- that the figures of a whole history agree with a run of the model. `redemption_model` and `settling_model` connect single
+  steps, for every model state with the figures of that run. This is open, not an assumption.
 - that Core accepts every payment the pool offers it, and the settlement of locked shares and the redemption after
   the resolution. These are covered by the harness runs and the comparison of the client with the program.
 
@@ -674,13 +689,59 @@ market. New:
 
 **Not proved.**
 
-- That no instruction as a whole creates a share in an emptied pool. The program theorems speak of the handlers and
-  paths they name, not of the dispatch, the collection loops or `executeLpRequest` for a deposit. The total that an
-  execution reads is not connected to the four values the Verifier checks. A minting call here means one with three accounts whose data starts with 7 or 14.
+- That no instruction as a whole creates a share in an emptied pool. The program theorems speak of the handlers and paths they
+  name, not of the dispatch, the collection loops ([issue 32](https://github.com/ganjathang/perpup-protocol/issues/32)) or
+  `executeLpRequest` for a deposit. The total that an execution reads is not connected to the four values the Verifier checks. A
+  minting call here means one with three accounts whose data starts with 7 or 14.
 - What the Verifier's assertion means in the Register's model: it takes the answer as given. No refinement connects
   the model's `MarkEmptied` to the handler, whose call `mark_asks` states.
 
 `MarkEmptied` and `Curve.Open` in one transaction, and the sizes, are measured by `harness/tests/reopen.rs`.
+
+## What is assumed
+
+What the statements about calls rest on and no theorem here shows. It is not the list of all premises: those stand with
+the statements, in the sections above.
+
+- **An accepted call runs the called program.** When a call is accepted, the program whose key the caller names has run, as
+  its Lean function describes it, once and to a successful end. It found the instruction data and the accounts of the call as
+  they stood in the caller's memory, and the caller finds the accounts that the program may write as the program left them. The
+  runtime does this, together with the loader and the entry point of the called program, if the bytes at that address do what the
+  Lean source says. Theorems take it as a premise for two calls, each only what it needs of it:
+  - `Ran`, in `graduate_joined`: the Wrapper's call of the Curve's `handover`, with data, accounts and what comes back.
+  - `Called`, with `Handed`, in `reserved_closes`: the Wrapper's call of Core that creates a market, with program, data and
+    the keys of its four accounts. `terms_asked` and `handed_closes` use only the part about the data (`Handed`).
+    That Core accepted the call is a condition of its own in `handed_closes` and `reserved_closes`.
+
+  A third use is no premise of a theorem. Whoever reads the statements about the pool's shares as statements about the
+  accounts that the refresh left, or that the instruction leaves, needs it: **Core's calls in the fee settlement, in the deposit
+  of a cost and in the withdrawal of a payment leave the pool's margin, initial margin, position and unpaid gain as they
+  were.** Upstream proves this for accepted calls of Core's program, in `Percolator.Core`:
+  - `Audit.PotPayout.onlyThisPotPays` and `Audit.PotPayout.nothingElseChanges`: paying out the reward or the buffer changes
+    this one pot of the market, and no account but the market, the paid account and the vault, so no portfolio.
+  - `Audit.PayIn.goalGetsIt` and `Audit.PayIn.nothingElseChanges`: a deposit into a portfolio raises its capital by the amount,
+    changes no other field and no position, and no account but the portfolio, the paying account and the vault.
+  - `Proofs.Withdraw.yourFreeMoneyPays` and `Proofs.Withdraw.nothingElseChanges`: a withdrawal lowers the capital by the amount,
+    changes no other field and no position, and no account but the portfolio, the paid account and the vault.
+
+  That the Wrapper's calls are such calls is what is assumed. `build.sh` does not check these six theorems.
+
+  For every call but the first two the statements say what the caller asks for and what it checks afterwards, not that the called
+  program did it. Where they need more of the Token program or the System program, their premises name it (`Exact`, `Till`,
+  `Zeroes`). If the assumption were wrong for the `handover`, `graduate_vault_delta` would still hold, and what left the curve's
+  escrows would be open.
+- **The entry point gives each function what its premises ask for.** For each opcode it runs the function that the statements
+  name, with the accounts of the transaction in their order, the instruction data and the program's id, laid out as the
+  premises about layout, recorded lengths and stack ask. This rests on the loader, on the reading of the input and on the
+  dispatch. No theorem derives it, for any instruction. The statements are about these functions; as statements about
+  instructions they need it, the steps of a pool's history (`Step`) included. A proof is planned before Mainnet
+  ([issue 32](https://github.com/ganjathang/perpup-protocol/issues/32)).
+- **The Token program leaves the length of an account as it is** when it moves tokens or changes the authority of a mint. This
+  is the last part of `Ran`, for the five accounts that the Token program may write in the `handover`. It is a property of that
+  program, not of calls.
+
+`HandoverJoinedChecks.lean` evaluates `Ran` in an accepted run with stand-ins for the other programs, `called_met` proves that
+`Called` can hold. Neither shows that the runtime meets them. The harness runs both instructions with the compiled programs.
 
 ## What is checked, and how
 
