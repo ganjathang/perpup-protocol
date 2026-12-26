@@ -125,9 +125,9 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `use_met` | The premises of the last two about the state, the pool and its history hold together in a concrete memory. Its instruction accounts are blank, the pool is one that exists already, apart from those accounts, its history has no step, and the assumption about addresses is taken for one list of seeds with itself. The accepted runs are not in it. They are evaluated by `#guard` in other memories, not proved: the reservation and the start of one market, the refusal of the same start with the pool there, and of a start that names another number. No example has two accepted graduations of different pools in one history |
 | `reserve_call` | The whole call of an accepted `ReserveMarket` to account 8, at the moment of the call: that program is Core, by its key; the list names accounts 2 and 1 as writable, account 1 also as signer, and accounts 3 and 4; the data are 209 bytes, op 2 and Core's terms. In the terms are the policy's numbers and the ceiling that `reservedCeiling` returned, nobody for the insurance key, the pool of `reserved_for` for the buffer key and account 0, with its key at the entry, as the one who gets the rent back. The reward address is the one that the program derived before; how it is derived is not part of it |
 | `terms_asked`, `created` | If Core gets these 209 bytes as data, the terms that it reads are those (`asked`). A market that Core made in an accepted call has these terms, is active, has nothing in it and counts its staleness from this slot. The second is read off Core's own proof (`exactlyAsAsked`) |
-| `closes_iff_empty` | For a market of Core that is active, in which nobody has traded and whose last price is older than its staleness bound: Core's ops 14 (wind down) and 16 (resolve) are accepted, whoever sends them, and op 26 (close) is accepted exactly if buffer and insurance were both empty before. If it is, the market is closed and the account that it names for its rent has all its lamports. Under the premise `Ending` below |
-| `reservation_closes`, `reserved_closes` | An unused reservation can be closed: the same three calls, for a market that is still as the accepted call that made it left it, after more than the staleness bound. `reserved_closes` says it from the run of `ReserveMarket` on, if Core got the bytes of its call: the lamports go to account 0 of the reservation |
-| `made_ok`, `closing_met`, `funded_met`, `handed_met` | The premises hold together: Core accepts a call with the terms of a reservation, and three calls as `Ending` asks close the market that it made. For a market with one atom in the buffer, and for one with one atom in the insurance, there are three such calls, too, and the close is refused. For every memory there is data with its bytes. These are proved, not evaluated |
+| `closes_iff_empty` | For a market of Core that is active, stored without a sign of use (`Unused`, below) and whose last price is older than its staleness bound: Core's ops 14 (wind down) and 16 (resolve) are accepted, whoever sends them, and op 26 (close) is accepted exactly if buffer and insurance were both empty before. If it is, the market is closed and the account that it names for its rent has all its lamports. Under the premise `Ending` below |
+| `reservation_closes`, `reserved_closes` | An unused reservation can be closed: the same three calls, for a market that is still as the accepted call that made it left it, after more than the staleness bound. `reserved_closes` says it from the run of `ReserveMarket` on, if the call ran as it was made (`Called`, below) and Core accepted it: the three calls are calls of Core, the market they close is account 1 of the reservation, and its lamports go to account 0 |
+| `made_ok`, `closing_met`, `funded_met`, `called_met` | The premises hold together: Core accepts a call with the terms of a reservation, and three calls as `Ending` asks close the market that it made. If in this market the buffer or the insurance is set to one atom, and nothing else is changed, there are three such calls, too, and the close is refused; the deposit itself is not part of it. `Called` holds for the same accepted call in two states made for it, which are not those of a run. These are proved, not evaluated |
 | `entered_premises_met`, `handover_premises_met`, `ten_premises_met` | For each of the three money theorems, its premises about one state (layout, room, lengths, keys and, for `graduate_money`, the sums) hold together in a concrete memory. They do not show that an accepted run reaches such a state |
 | `start_premises_met`, `reserve_start_premises_met` | The same for the premises about the entry state of the statements from the entry. They do not show that the program accepts a run from such a state |
 | `sources/proofs/LayoutProof.lean` | The offsets used for Core's and the Adapter's records are upstream's |
@@ -174,13 +174,18 @@ About the functions of the programs, not the compiled binary, and about one acce
   evaluated over all 256 bumps. Both theorems need the layout at the entry (`Ten`, `Laid`) and the instruction data and the
   program's id above the stack, as the loader leaves them.
 - `reserve_call` has the premises of `reserve_money_from_entry`, and the instruction data and the program's id lie above the stack.
-- `terms_asked` and `reserved_closes` assume that Core receives the bytes that stand in the Wrapper's memory at the call
-  (`Handed`). That is the runtime's part, and part of what is open about calls below. `reserved_closes` also assumes that Core
-  accepted that call.
+- `terms_asked` assumes that Core receives the bytes that stand in the Wrapper's memory at the call (`Handed`).
+  `reserved_closes` assumes that and the rest of the call (`Called`): the program that runs is account 8 of the reservation,
+  and its four accounts, dex, market, mint and price key, have the keys of the reservation's accounts 2, 1, 3 and 4.
+  `reserve_call` proves that the Wrapper asks for this; that the runtime does it is the premise, and part of what is open about
+  calls below. `reserved_closes` also assumes that Core accepted that call.
 - `closes_iff_empty` and the two after it assume that the three calls are well formed and follow each other (`Ending`): each has
   its accounts, once each and writable, and one byte of data; each finds the market as the one before left it, the first as it
   is stored; and the lamports of the payer have room for those of the market. `closes_iff_empty` also assumes that buffer and
-  insurance have a sum below 2^64.
+  insurance have a sum below 2^64, and that the market is `Unused`: open interest and units of both sides, active legs, the sum
+  of the gains, the realized pool and the accrued rewards are all zero. That is a condition on the market as it is stored when
+  the first call begins, not on its history: no theorem derives it from nobody having traded. For a market just made it is
+  proved.
 - `pool_starts_once` and `market_starts_once` take the premises of the pool history: it begins with a pool as the Verifier
   accepts it (`Fresh`), and each instruction begins with the accounts as they are stored (`Loaded`).
 - `graduate_vault_delta` also assumes that the vault's key is none of the keys of the six accounts that the Curve's `handover`
@@ -226,12 +231,16 @@ Still open about the reservation:
   part of the theorems.
 - **Exception:** a reservation can be closed if it is unused and its pots are empty. Core lets anybody pay into the market's
   buffer and insurance, and does not close a market with money in it. At the resolution the insurance of a reservation, for
-  which nobody holds the key, becomes a reward, and a reward keeps the market open just as the buffer does. The keys for
-  buffer and rewards are addresses for which only the Wrapper signs, and it takes money only out of the market that a pool
-  records (`claim_bound` and the rows beside it). One atom from a stranger is enough (`funded_met`, and
-  `harness/tests/graduation/limits.rs`, `an_unused_reservation_returns_its_rent`, for both). What stays there is the
-  reservation's rent, the rent of one market account, and what the stranger paid, and the number stays taken. No money of a
-  curve or a pool is in it, and the pool can start with another number.
+  which nobody holds the key, becomes a reward, and a reward keeps the market open just as the buffer does. One atom from a
+  stranger is enough: that the close is refused while money is there is proved (`closes_iff_empty`, `funded_met`), and
+  `harness/tests/graduation/limits.rs`, `an_unused_reservation_returns_its_rent`, makes both deposits.
+- That the money then stays for good, and with it the reservation's rent, the rent of one market account, and its number. This is
+  read from the sources, not proved. Core pays a buffer out only with the signature of the market's buffer key
+  (`Core/Impl/PotPayout.lean`) and a reward only with that of the recipient (`Core/Impl/ClaimReward.lean`). The first is the
+  pool's address and the second one derived from the pool, so that only the Wrapper can sign for them, which rests on the
+  runtime's rule for derived addresses. The Wrapper asks for either payment only in `settleFees` (`LpFees.lean`), and every
+  instruction that gets there first requires the market that the pool records (`marketBindings`, `LpMarket.lean`). An unused
+  reservation is in no pool's record. No money of a curve or a pool is in it, and the pool can start with another number.
 
 What Core, the Adapter and the matcher do with the calls is upstream's and the matcher's matter. The two theorems about
 leaving a curve before its market runs are about the released Curve's source, which is unchanged; `../g0003/proofs`

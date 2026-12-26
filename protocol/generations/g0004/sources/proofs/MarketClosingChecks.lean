@@ -15,17 +15,43 @@ namespace PerpUpG0004.MarketClosingChecks
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.MarketClosing
 open Percolator
-open Percolator.Core.Abi (abiWMktKey abiWOwnerKey abiVaultPid)
+open Percolator.Core.Abi (abiWMktKey abiWOwnerKey abiWMintKey abiDexKey abiMintAcct)
+open PerpUpG0004.LpCohortCalls (coreProgram)
+open PerpUpG0004.LpBank (nameOf)
+open PerpUpG0004.GraduationMoney (rows still)
+open PerpUpG0004.GraduationProofs (word)
+open PerpUpG0004.LpCollected (role)
 open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Cranks Percolator.Core.Audit.Resolve
-open Percolator.Core.Proofs.CreateMarket (exampleOf)
+open Percolator.Core.Proofs.CreateMarket (exampleDex exampleMarket dataOf)
 
 /-! ### The market of a reservation -/
 
 def reward : Pubkey := ⟨21, 0, 0, 0⟩
 def pool : Pubkey := ⟨22, 0, 0, 0⟩
 
-/-- Core's op 2 with the terms of a reservation. The dex gives the number 7, and the slot is 1. -/
-def made : CreateMarket.Call := exampleOf (asked 750 reward pool abiWOwnerKey)
+/-- Core's op 2 with the terms `t`, under Core's own id. The dex gives the number 7, and the slot is 1. -/
+def makes (t : Percolator.Core.Impl.CreateMarket.Terms) : CreateMarket.Call where
+  c := WitnessAuto.mkChain 1 [{ exampleDex with owner := coreProgram }, { exampleMarket with owner := coreProgram }, abiMintAcct]
+  pid := coreProgram
+  sg := [abiWMktKey]
+  ix := dataOf t
+  metas := [⟨abiDexKey, true⟩, ⟨abiWMktKey, true⟩, ⟨abiWMintKey, false⟩, ⟨abiWOwnerKey, false⟩]
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := by decide
+  fits := ⟨by decide, by decide +kernel, by
+    have size : (dataOf t).size = 209 := rfl
+    rw [size]
+    decide +kernel⟩
+  opcode := ⟨by
+    change 0 < 209
+    decide, rfl⟩
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+/-- The same with the terms of a reservation. -/
+def made : CreateMarket.Call := makes (asked 750 reward pool abiWOwnerKey)
 
 theorem made_terms : made.terms = asked 750 reward pool abiWOwnerKey := by
   refine (Percolator.Core.Impl.CreateMarket.Terms.mk.injEq ..).mpr ?_
@@ -43,14 +69,45 @@ theorem made_ok : made.ok := by
   case refine_6 => exact List.mem_singleton.mpr rfl
   all_goals decide +kernel
 
-/-- For any memory there is data with its bytes, so `Handed` can hold. -/
-theorem handed_met (x : SvmState) (p : UInt64) (n : Nat) : ∃ ix, Handed ix x p n := by
-  refine ⟨⟨Array.ofFn fun i : Fin n => x.mem (p + UInt64.ofNat i)⟩, Array.size_ofFn, fun i l => ?_⟩
-  have h : i < (⟨Array.ofFn fun i : Fin n => x.mem (p + UInt64.ofNat i)⟩ : ByteArray).size :=
-    Nat.lt_of_lt_of_eq l Array.size_ofFn.symm
-  unfold byteArrayRead
-  rw [dite_eq_left h]
-  exact Array.getElem_ofFn _
+/-- The ten accounts of a reservation with the keys of `made`: 0 the payer, 1 the market, 2 the dex, 3 the mint, 4 the price key,
+    which is the payer here, and 8 Core. -/
+def names : List (UInt64 × UInt64) :=
+  rows 10 ++ ([(0, abiWOwnerKey), (1, abiWMktKey), (2, abiDexKey), (3, abiWMintKey), (4, abiWOwnerKey), (8, coreProgram)] :
+    List (UInt64 × Pubkey)).flatMap fun (i, k) => let p := 0x400000008 + 0x10000 * i
+      [(p, k.w0), (p + 8, k.w1), (p + 16, k.w2), (p + 24, k.w3)]
+
+/-- **`Called` can hold** for the call `made`, which Core accepts, with Core as account 8 and its payer as account 0. The two states
+    are made for this and are not those of a run. -/
+theorem called_met (base : SvmState) : ∃ (s x : SvmState) (arr buf : UInt64), Called made s x arr buf ∧
+    nameOf s arr 8 = coreProgram ∧ nameOf s arr 0 = abiWOwnerKey := by
+  have key (i : UInt64) (k : Pubkey) (at_ : (still base names).readU64 (0x300000000 + 8 * i) = 0x400000000 + 0x10000 * i)
+      (h : readPubkey (still base names) (0x400000000 + 0x10000 * i + 8) = k) : nameOf (still base names) 0x300000000 i = k := by
+    unfold nameOf role
+    rw [at_, h]
+  have four {p : UInt64} {k : Pubkey} (a : (still base names).readU64 p = k.w0) (b : (still base names).readU64 (p + 8) = k.w1)
+      (c : (still base names).readU64 (p + 16) = k.w2) (d : (still base names).readU64 (p + 24) = k.w3) :
+      readPubkey (still base names) p = k := by
+    unfold readPubkey
+    rw [a, b, c, d]
+  have k0 := key 0 abiWOwnerKey (word (by decide))
+    (four (word (by decide)) (word (by decide)) (word (by decide)) (word (by decide)))
+  have k1 := key 1 abiWMktKey (word (by decide))
+    (four (word (by decide)) (word (by decide)) (word (by decide)) (word (by decide)))
+  have k2 := key 2 abiDexKey (word (by decide))
+    (four (word (by decide)) (word (by decide)) (word (by decide)) (word (by decide)))
+  have k3 := key 3 abiWMintKey (word (by decide))
+    (four (word (by decide)) (word (by decide)) (word (by decide)) (word (by decide)))
+  have k4 := key 4 abiWOwnerKey (word (by decide))
+    (four (word (by decide)) (word (by decide)) (word (by decide)) (word (by decide)))
+  have k8 := key 8 coreProgram (word (by decide))
+    (four (word (by decide)) (word (by decide)) (word (by decide)) (word (by decide)))
+  refine ⟨still base names, { base with mem := fun a => byteArrayRead made.ix a.toNat }, 0x300000000, 0 - 328,
+    ⟨k8.symm, k2.symm, k1.symm, k3.symm, k4.symm, rfl, fun i l => ?_⟩, k8, k0⟩
+  generalize made.ix = ix
+  have e : (0 - 328 + 328 + UInt64.ofNat i : UInt64).toNat = i := by
+    rw [show (0 - 328 + 328 : UInt64) = 0 by decide, UInt64.zero_add, UInt64.toNat_ofNat']
+    omega
+  exact (congrArg (byteArrayRead ix) e).symm
 
 /-! ### Three calls for any stored market -/
 
@@ -86,12 +143,12 @@ def one (op : UInt8) : ByteArray := ByteArray.mk #[op]
 
 theorem fits (slot : UInt64) {old : ChainAcct} (s : Stored old) (metas : List TxAccMeta) (op : UInt8) (few : metas.length ≤ 2)
     (once : (metas.map TxAccMeta.key).Nodup) : AgaveTxBounds (chain slot old) metas [] (one op) :=
-  ConstructiveChainAuto.LocalTxSetup.bounds (progId := abiVaultPid)
+  ConstructiveChainAuto.LocalTxSetup.bounds (progId := coreProgram)
     ⟨fun m _ => small s slot m.key, Nat.le_trans few (by decide), show 1 ≤ PACKET_DATA_SIZE by decide, once⟩
 
 def downOf (slot : UInt64) {old : ChainAcct} (s : Stored old) : WindDown where
   c := chain slot old
-  pid := abiVaultPid
+  pid := coreProgram
   sg := []
   ix := one IxOp.startWindDown
   metas := [⟨abiWMktKey, true⟩]
@@ -106,7 +163,7 @@ def downOf (slot : UInt64) {old : ChainAcct} (s : Stored old) : WindDown where
 
 def overOf (slot : UInt64) {old : ChainAcct} (s : Stored old) : ResolveCall where
   c := chain slot old
-  pid := abiVaultPid
+  pid := coreProgram
   sg := []
   ix := one IxOp.resolveMarket
   metas := [⟨abiWMktKey, true⟩]
@@ -121,7 +178,7 @@ def overOf (slot : UInt64) {old : ChainAcct} (s : Stored old) : ResolveCall wher
 
 def closeOf (slot : UInt64) {old : ChainAcct} (s : Stored old) : CloseMkt where
   c := chain slot old
-  pid := abiVaultPid
+  pid := coreProgram
   sg := []
   ix := one IxOp.closeMarket
   metas := [⟨abiWMktKey, true⟩, ⟨abiWOwnerKey, true⟩]
@@ -150,7 +207,7 @@ theorem still {R : Type} {a : AttemptAccount R} {ok : Prop} (yes : ok → a.Only
 
 /-- For every account of a market's size at that address there are three calls as `Ending` asks, the first in any given slot. -/
 theorem ending_met {old : ChainAcct} (s : Stored old) (slot : UInt64) (paid : Fits (5 + old.lamports.toNat)) :
-    ∃ down over close, down.c.slot = slot ∧ Ending old abiVaultPid abiWOwnerKey down over close := by
+    ∃ down over close, down.c.slot = slot ∧ Ending old coreProgram abiWOwnerKey down over close := by
   have e1 : (downOf slot s).mkt.old = old := found slot s
   obtain ⟨s1, l1⟩ := still (fun ok => (windDown_effect (downOf slot s) ok).2.1)
     (fun no => congrArg (fun c : Chain => c.acctOrEmpty abiWMktKey) ((downOf slot s).refused no)) (e1.symm ▸ s)
@@ -173,7 +230,7 @@ theorem closing_met : ∃ down over close, Ending made.market.new made.pid abiWO
     made.c.slot.toNat + Policy.MARKET_MAX_STALENESS_SLOTS.toNat < down.c.slot.toNat ∧ down.ok ∧ over.ok ∧ close.ok ∧
       close.mkt.Closed := by
   have h := Percolator.Core.Proofs.CreateMarket.exactlyAsAsked made made_ok
-  have was : made.market.old = Percolator.Core.Proofs.CreateMarket.exampleMarket := rfl
+  have was : made.market.old = { exampleMarket with owner := coreProgram } := rfl
   have s : Stored made.market.new := ⟨by rw [h.1.2.1, was]; rfl, h.2.1.2.2.1⟩
   have l : made.market.new.lamports = 1 := by rw [h.1.2.1, was]; rfl
   obtain ⟨down, over, close, slot, e⟩ := ending_met s 9_002 (by rw [l]; unfold Fits; decide)
@@ -181,24 +238,57 @@ theorem closing_met : ∃ down over close, Ending made.market.new made.pid abiWO
   obtain ⟨a, b, c, shut, -⟩ := reservation_closes made_ok made_terms e late
   exact ⟨down, over, close, e, late, a, b, c, shut⟩
 
-/-- A market with the terms of `made` in which nobody has traded, with one atom at byte `pot`. -/
-def funded (pot : Nat) : ChainAcct :=
-  ⟨abiWMktKey, abiVaultPid, 1, ⟨⟨(List.range Rec.Market.size.toNat).map fun i =>
-    (([(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_ACTIVE), (80, 21), (144, 22), (176, 7), (184, 7), (192, 7), (200, 7),
-      (264, 0x28), (265, 0x23), (288, 1), (pot, 1)] : List (Nat × UInt8)).lookup i).getD 0⟩⟩, false⟩
+/-- The market of `made` with one field written, by the words that Core writes for it. -/
+def funded (pot : Rec.Market.Put) : ChainAcct :=
+  { made.market.new with data := DslLifecycle.applyWordsBytes made.market.new.data (Rec.Market.set [pot]).words }
 
-/-- **One atom from a stranger is enough.** With one atom in the buffer (byte 392) or in the insurance (byte 368) the first two
-    calls are accepted and the close is refused. -/
-theorem funded_met {pot : Nat} (h : pot = 392 ∨ pot = 368) : ∃ down over close,
-    Ending (funded pot) abiVaultPid abiWOwnerKey down over close ∧ down.ok ∧ over.ok ∧ ¬close.ok := by
-  have s : Stored (funded pot) := ⟨rfl, by rcases h with rfl | rfl <;> decide +kernel⟩
-  obtain ⟨down, over, close, slot, e⟩ := ending_met s 9_002 (show 5 + 1 < 2 ^ 64 by decide)
-  obtain ⟨a, b, c, -⟩ := closes_iff_empty e
-    (by unfold MarketAt IsRecord; rcases h with rfl | rfl <;> decide +kernel)
-    (by rcases h with rfl | rfl <;> (constructor <;> decide +kernel))
-    (by rcases h with rfl | rfl <;> decide +kernel) (by rw [slot]; rcases h with rfl | rfl <;> decide +kernel)
-    (by rcases h with rfl | rfl <;> decide +kernel) (by unfold Fits; rcases h with rfl | rfl <;> decide +kernel)
+/-- **One atom from a stranger is enough.** The market of `made` with one atom in the buffer or in the insurance, and nothing else
+    changed: the first two calls are accepted and the close is refused. How the atom got there is not part of this; Core's proofs of
+    its deposits say that they change just this field, and the harness makes both deposits. -/
+theorem funded_met {pot : Rec.Market.Put} (h : pot = .buffer 1 ∨ pot = .insurance 1) : ∃ down over close,
+    Ending (funded pot) coreProgram abiWOwnerKey down over close ∧ down.ok ∧ over.ok ∧ ¬close.ok := by
+  have made_ := Percolator.Core.Proofs.CreateMarket.exactlyAsAsked made made_ok
+  have was : made.market.old = { exampleMarket with owner := coreProgram } := rfl
+  have fit : Rec.Market.size.toNat ≤ made.market.new.data.size := Nat.le_of_eq made_.2.1.2.2.1.symm
+  have l : made.market.new.lamports = 1 := by rw [made_.1.2.1, was]; rfl
+  have m : Made (Rec.Market.readBytes made.market.new.data) made.terms made.c.slot := created made_ok
+  have now : Rec.Market.readBytes (funded pot).data = Rec.Market.Put.apply pot (Rec.Market.readBytes made.market.new.data) :=
+    Rec.Market.readBytes_set _ [pot] fit
+  have at_ : MarketAt (funded pot) coreProgram := by
+    obtain ⟨a, b, c, tag⟩ := made_.2.1
+    exact ⟨a, b, (DslLifecycle.applyWordsBytes_size _ _).trans c, Rec.Market.set_marker _ [pot] fit tag⟩
+  have s : Stored (funded pot) := ⟨by show made.market.new.key = _; rw [made_.1.2.1, was]; rfl, at_.2.2.1⟩
+  obtain ⟨down, over, close, slot, e⟩ := ending_met s 9_002 (show Fits (5 + made.market.new.lamports.toNat) by
+    rw [l]; unfold Fits; decide)
+  have u := m.unused
+  have slot1 : made.c.slot = 1 := rfl
+  have stale : made.terms.maxStaleness = Policy.MARKET_MAX_STALENESS_SLOTS := by rw [made_terms]; rfl
+  have payer : made.terms.rentTo = abiWOwnerKey := by rw [made_terms]; rfl
+  obtain ⟨a, b, c, -⟩ := closes_iff_empty e at_
+    (by
+      rw [now]
+      rcases h with rfl | rfl <;> exact ⟨u.long, u.short, u.unitsLong, u.unitsShort, u.legs, u.gains, u.pool, u.rewards⟩)
+    (by rw [now]; rcases h with rfl | rfl <;> exact m.status)
+    (by
+      have since := m.since; have bound := m.bound
+      rw [now, slot]
+      rcases h with rfl | rfl <;>
+        (show (Rec.Market.readBytes made.market.new.data).lastOracleSlot.toNat +
+            (Rec.Market.readBytes made.market.new.data).maxStaleness.toNat < _
+         rw [since, bound, slot1, stale]; decide))
+    (by rw [now]; rcases h with rfl | rfl <;> exact m.rent.trans payer)
+    (by
+      have i := m.insurance; have b := m.buffer
+      rw [now]; unfold Fits
+      rcases h with rfl | rfl
+      · show (Rec.Market.readBytes made.market.new.data).insurance.toNat + (1 : UInt64).toNat < _
+        rw [i]; decide
+      · show (1 : UInt64).toNat + (Rec.Market.readBytes made.market.new.data).buffer.toNat < _
+        rw [b]; decide)
   refine ⟨down, over, close, e, a, b, fun ok => absurd (c.mp ok) ?_⟩
-  rcases h with rfl | rfl <;> decide +kernel
+  rw [now]
+  rcases h with rfl | rfl
+  · exact fun q => absurd (show (1 : UInt64) = 0 from q.2) (by decide)
+  · exact fun q => absurd (show (1 : UInt64) = 0 from q.1) (by decide)
 
 end PerpUpG0004.MarketClosingChecks

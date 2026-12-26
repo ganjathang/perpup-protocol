@@ -9,8 +9,8 @@
   the buffer or the insurance the last call is refused (`closes_iff_empty`).
 
   What Core accepts and does is not stated here again: its own proofs say when each of its calls succeeds and what it writes, for
-  the pinned source. That Core receives the bytes in the Wrapper's memory is a premise (`Handed`), and so is that nothing else
-  touches the market between the calls (`Ending`).
+  the pinned source. That Core runs with the program, the accounts and the bytes of the Wrapper's call is a premise (`Called`,
+  `Handed`), and so is that nothing else touches the market between the calls (`Ending`).
 -/
 import PerpUpG0004.MarketUse
 import PerpUpG0004.LpCohortCalls
@@ -176,7 +176,8 @@ theorem terms_asked {d : CreateMarket.Call} {x : SvmState} {buf ceiling : UInt64
 
 /-! ### Closing -/
 
-/-- Nobody has traded in the market: no contract, no unit, no position, no gain, no money in the pool and no reward. -/
+/-- The market as it is stored shows no use: no contract, no unit, no position, no gain, no money in the pool and no reward. This is
+    about its present state. That nobody ever traded in it is neither said nor needed. -/
 structure Unused (m : Rec.Market) : Prop where
   long : m.oiLong = 0
   short : m.oiShort = 0
@@ -203,6 +204,17 @@ theorem created {d : CreateMarket.Call} (ok : d.ok) : Made d.market.after d.term
   obtain ⟨-, -, is⟩ := Percolator.Core.Proofs.CreateMarket.exactlyAsAsked d ok
   rw [is]
   exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The runtime's part of the call that a reservation makes in `x` out of the block at `buf`: `d` is a run of the program that is
+    account 8 of the reservation, its four accounts are the reservation's accounts 2, 1, 3 and 4 in this order, by their keys,
+    and its data is the 209 bytes behind the block's head. `reserve_call` says that the Wrapper asks for exactly this. -/
+structure Called (d : CreateMarket.Call) (s x : SvmState) (arr buf : UInt64) : Prop where
+  program : d.pid = nameOf s arr 8
+  dex : d.dex.key = nameOf s arr 2
+  market : d.market.key = nameOf s arr 1
+  mint : d.mint.key = nameOf s arr 3
+  oracle : d.oracle.key = nameOf s arr 4
+  bytes : Handed d.ix x (buf + 328) 209
 
 /-- Core's ops 14, 16 and 26 are sent one after the other for the market that is stored as `old`, each with the accounts and the one
     byte of data that it takes. Each finds the market as the one before left it. The last one names `payer`, whose lamports have
@@ -235,7 +247,7 @@ theorem handed_on {m : Rec.Market} (pool : m.realizedPool = 0) (rewards : m.rewa
 section
 variable {old : ChainAcct} {pid payer : Pubkey} {down : WindDown} {over : ResolveCall} {close : CloseMkt}
 
-/-- **The end of a market that nobody has traded in.** It is active and stored as `old`, and its price is older than its terms
+/-- **The end of a market without use (`Unused`).** It is active and stored as `old`, and its price is older than its terms
     allow. Then Core winds it down and resolves it, whoever asks. It closes it exactly if both pots, insurance and buffer, were
     empty, and then pays all its lamports to the account that the market names. The sum of the two pots has to fit into 64 bits.
     -/
@@ -313,18 +325,29 @@ theorem reservation_closes {d : CreateMarket.Call} {ceiling : UInt64} {reward po
   have shut := c.mpr ⟨m.insurance, m.buffer⟩
   exact ⟨a, b, shut, f shut⟩
 
-/-- **The same from the reservation on.** `d` is a call of Core that got the bytes that an accepted `ReserveMarket` had in its
-    memory at the call, and that was accepted. Then the lamports of an unused market go to account 0 of the reservation. -/
+/-- **The same from the reservation on.** `d` is the call that an accepted `ReserveMarket` made (`Called`), and Core accepted it.
+    Then the three calls are calls of Core, the market that they close is account 1 of the reservation, and its lamports go to
+    account 0. -/
 theorem reserved_closes {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
     (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
     (nd : Near s data) (ng : Near s program) (spaced : Spaced (roomOf s) s arr 10) (lens : Recorded s arr 10)
-    {d : CreateMarket.Call} (ok : d.ok) (bytes : Handed d.ix x (buf + 328) 209)
+    {d : CreateMarket.Call} (ok : d.ok) (call : Called d s x arr buf)
     (e : Ending d.market.new d.pid (nameOf s arr 0) down over close)
     (late : d.c.slot.toNat + Policy.MARKET_MAX_STALENESS_SLOTS.toNat < down.c.slot.toNat) :
-    down.ok ∧ over.ok ∧ close.ok ∧ close.mkt.Closed ∧
+    close.pid = coreProgram ∧ close.mkt.key = nameOf s arr 1 ∧ close.dest.key = nameOf s arr 0 ∧
+      down.ok ∧ over.ok ∧ close.ok ∧ close.mkt.Closed ∧
       close.dest.new.lamports.toNat = close.dest.old.lamports.toNat + d.market.new.lamports.toNat := by
-  obtain ⟨-, -, -, -, fit, P, -, words⟩ := reserve_call run a room nd ng spaced lens
-  exact reservation_closes ok (terms_asked fit bytes words) e late
+  obtain ⟨-, -, core, -, fit, P, -, words⟩ := reserve_call run a room nd ng spaced lens
+  have key : close.mkt.key = d.market.key :=
+    calc close.mkt.key = close.mkt.old.key := (HandlerCpiWriteback.acctOrEmpty_key _ _).symm
+      _ = over.mkt.new.key := congrArg ChainAcct.key e.third.2.2.2.2.2.2
+      _ = over.mkt.old.key := (HandlerCpiWriteback.acctOrEmpty_key _ _).trans (HandlerCpiWriteback.acctOrEmpty_key _ _).symm
+      _ = down.mkt.new.key := congrArg ChainAcct.key e.second.2.2.2.2
+      _ = down.mkt.old.key := (HandlerCpiWriteback.acctOrEmpty_key _ _).trans (HandlerCpiWriteback.acctOrEmpty_key _ _).symm
+      _ = d.market.new.key := congrArg ChainAcct.key e.first.2.2.2.2
+      _ = d.market.key := HandlerCpiWriteback.acctOrEmpty_key _ _
+  exact ⟨e.third.2.2.2.2.2.1.trans (call.program.trans core), key.trans call.market, e.paid,
+    reservation_closes ok (terms_asked fit call.bytes words) e late⟩
 end
 
 end PerpUpG0004.MarketClosing
