@@ -123,7 +123,8 @@ structure PoolOf (W E : Pubkey) (a : Stored) : Prop where
   mark : a.word 0 = poolMagic
   escrow : a.name Pool.releaseEscrow = E
 
-/-- A token account. -/
+/-- An account that the Token program owns, with the length of a token account. Nothing more is said: not that it is initialised,
+    nor its mint, its authority, a delegate or a close authority. -/
 structure Till (a : Stored) : Prop where
   owner : a.owner = tokenProgram
   size : a.size = tokenSize
@@ -189,7 +190,7 @@ theorem Follows.records {M : Ledger} (f : Follows W P E B L) (m : Moved W X B C)
 
 /-- What every step that is not one of the three must keep of the accounts of a pool: the pool's three words and its escrow's
     key, every record of the pool, every lot of the pool that holds shares, and that there are no others; and the release
-    escrow stays a token account and does not lose. -/
+    escrow keeps Token ownership and length (`Till`) and its balance does not fall. -/
 structure Quiet (W P E : Pubkey) (B C : Bank) : Prop where
   pool : PoolOf W E (C P)
   locked : (C P).word Pool.lockedShares = (B P).word Pool.lockedShares
@@ -226,10 +227,10 @@ theorem quiet_follows (f : Follows W P E B L) (q : Quiet W P E B C) : Follows W 
 /-- **What other programs do.** Between two instructions of the Wrapper, and seen from `B` to `C`:
     an account that the Wrapper owns keeps its owner and its data, because the runtime lets only the owner change either;
     an account that comes to the Wrapper from another program holds zeros, because the runtime lets an account be given away
-    only with zeroed data; and the release escrow stays a token account and does not lose, because the Token program debits,
-    closes or hands it over only with the signature of its authority, its close authority or a delegate. The Verifier checks
-    that the authority is the pool and that there is neither of the others. The pool is an address of the Wrapper, for which
-    only the Wrapper can sign. A payment into the escrow is allowed. -/
+    only with zeroed data; and the release escrow keeps Token ownership and length (`Till`) and its balance does not fall,
+    because the Token program debits, closes or hands it over only with the signature of its authority, its close authority or
+    a delegate. The Verifier checks that the authority is the pool and that there is neither of the others. The pool is an
+    address of the Wrapper, for which only the Wrapper can sign. A payment into the escrow is allowed. -/
 structure Foreign (W E : Pubkey) (B C : Bank) : Prop where
   kept : ∀ k, (B k).owner = W → C k = B k
   gained : ∀ k, (B k).owner ≠ W → (C k).owner = W → ∀ o, (C k).word o = 0

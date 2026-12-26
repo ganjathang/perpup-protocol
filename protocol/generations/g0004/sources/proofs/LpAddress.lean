@@ -4,7 +4,7 @@
 
   The address of the record of a settled epoch. A settlement (`checkEpochEnd`) and a collection (`settledEpoch`) both search
   the canonical program address of the mark of a record, the pool's key and the epoch number, and refuse another account. The
-  search is a function, so a pool and an epoch have one such address, whichever instruction looks for it.
+  search is a function, so a pool and an epoch have at most one such address, whichever instruction looks for it.
 -/
 import PerpUpG0004.LpCohortSettled
 
@@ -21,7 +21,7 @@ def Place (program pool : Pubkey) (epoch : UInt64) (key : Pubkey) : Prop :=
   ∃ bump, tryFindPda (u32ToLeBytes epochEndTag ++ (pubkeyToBytes pool ++ u64ToLeBytes epoch)) (pubkeyToBytes program) =
     some (pubkeyToBytes key, bump)
 
-/-- **A pool and an epoch have one such address.** -/
+/-- **A pool and an epoch have at most one such address.** That the search finds one is not said. -/
 theorem Place.one {program pool j k : Pubkey} {epoch : UInt64} (a : Place program pool epoch j)
     (b : Place program pool epoch k) : j = k := by
   obtain ⟨x, a⟩ := a

@@ -72,7 +72,7 @@ def built : SvmState :=
   let s := account s 3 0 (0x2222, 1, 2, 3) coreProgram marketSize
   let s := putKey s (base 3 + 88 + Mkt.rewardRecipient) reward
   let s := account s 4 0 (0x3333, 1, 2, 3) coreProgram portfolioSize
-  let s := account s 5 0 (0x4444, 1, 2, 3) (0x4445, 0, 0, 0) 0
+  let s := account s 5 0 (0x4444, 1, 2, 3) (0x4445, 0, 0, 0) priceSize
   let s := account s 6 0 reward (0, 0, 0, 0) 0
   let s := holding s 7 feeKey quoteMint pool 0
   let s := account s 8 0 dexKey coreProgram 0
@@ -80,7 +80,7 @@ def built : SvmState :=
   let s := account s 10 0 quoteMint tokenProgram 82
   let s := account s 11 0 tokenProgram (0, 0, 0, 0) 0
   let s := account s 12 0 coreProgram (0, 0, 0, 0) 0
-  let s := account s 13 0 (0x8888, 1, 2, 3) (0x4445, 0, 0, 0) 0
+  let s := account s 13 0 (0x8888, 1, 2, 3) (0x4445, 0, 0, 0) referenceSize
   let s := holding s 14 escrowKey quoteMint pool 0
   let s := account s 15 0 (derived (recordAddress (base 1) 7) s) (0, 0, 0, 0) 0
   let s := account s 16 0 (0, 0, 0, 0) (0, 0, 0, 0) 0
@@ -102,9 +102,8 @@ def first (i : UInt64) : UInt64 :=
 
 /-- The data length of every account at the entry. The address of the record holds no data yet. -/
 def sizes : List (UInt64 × UInt64) :=
-  [(0, 0), (1, poolSize), (2, 82), (3, marketSize), (4, portfolioSize), (5, 0), (6, 0), (7, tokenSize), (8, 0), (9, tokenSize),
-      (10, 82), (11, 0), (12, 0),
-   (13, 0), (14, tokenSize), (15, 0), (16, 0)]
+  [(0, 0), (1, poolSize), (2, 82), (3, marketSize), (4, portfolioSize), (5, priceSize), (6, 0), (7, tokenSize), (8, 0),
+    (9, tokenSize), (10, 82), (11, 0), (12, 0), (13, referenceSize), (14, tokenSize), (15, 0), (16, 0)]
 
 /-- Written last, so that the theorem below reads them without unfolding the whole state: the list of the accounts, their data
     lengths, the keys that must differ, and the amounts. -/

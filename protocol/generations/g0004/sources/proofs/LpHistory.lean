@@ -685,8 +685,8 @@ end
 
 /-! ### The beginning -/
 
-/-- A pool that has settled nothing: no share is locked, the epoch is zero, nothing is unpaid, its release escrow is a token
-    account, and there is no lot of it that holds shares and no record of an epoch of it. -/
+/-- A pool that has settled nothing: no share is locked, the epoch is zero, nothing is unpaid, its release escrow has
+    Token ownership and length (`Till`), and there is no lot of it that holds shares and no record of an epoch of it. -/
 structure Fresh (W P E : Pubkey) (B : Bank) : Prop where
   pool : PoolOf W E (B P)
   locked : (B P).word Pool.lockedShares = 0
@@ -781,7 +781,8 @@ theorem history_follows (ne : W ≠ tokenProgram) (o : Leaves W P E Other) (star
     exact ⟨M, .step r m, g⟩
 
 /-- **The holders are covered.** After any history of a fresh pool, the balance of its release escrow is at least the recorded
-    unpaid amount, and that is at least what any lots of settled epochs, each counted once, can still collect together. -/
+    unpaid amount, and that is at least what any lots of settled epochs, each counted once, can still collect together. Both are
+    inequalities: `ks` may leave lots out, and anyone may pay into the escrow. -/
 theorem history_covered (ne : W ≠ tokenProgram) (o : Leaves W P E Other) (start : Fresh W P E A) (h : History W P E Other A B)
     (ks : List (Pubkey × Pubkey)) (apart : (ks.map Prod.fst).Nodup) (each : ∀ x ∈ ks, Settled W P B x.1 x.2) :
     (ks.map fun x => partOf (B x.1) (B x.2)).sum ≤ ((B P).word Pool.settledUnpaid).toNat ∧
@@ -800,15 +801,17 @@ theorem lot_covered (ne : W ≠ tokenProgram) (o : Leaves W P E Other) (start : 
   have c := history_covered ne o start h [(k, r)] (by simp) (by simpa using s)
   exact ⟨r, s, Nat.le_trans (by simpa using c.1) c.2⟩
 
-/-- **The premise of the instructions is met**: in every run that begins after such a history, the recorded unpaid amount of the
-    pool at `x` is covered by the release escrow at `y`. This is the premise `Covered` of `collect_keeps_covered`,
-    `settling_keeps_covered` and `settled_covered`. -/
+/-- **The premise of the instructions is met**: whenever a state after such a history holds images of the pool, at `x`, and of its
+    release escrow, at `y`, that match the stored accounts, the recorded unpaid amount is covered by the escrow's balance. An
+    instruction that is not given the release escrow, such as a redemption, has no such image. This is the premise `Covered` of
+    `collect_keeps_covered`, `settling_keeps_covered` and `settled_covered`. -/
 theorem entry_covered (ne : W ≠ tokenProgram) (o : Leaves W P E Other) (start : Fresh W P E A) (h : History W P E Other A B)
     {s : SvmState} {x y : UInt64} (pool : image s x = B P) (escrow : image s y = B E) : Covered s x y := by
   obtain ⟨L, -, f⟩ := history_follows ne o start h
   exact covered_at f pool escrow
 
-/-- **A collection after any history pays the lot's part.** The release escrow falls by exactly that, as natural numbers, and it
+/-- **A collection after any history pays the lot's part.** That the run holds the images of the pool and of the release escrow
+    as they are stored is part of `Collecting`. The release escrow falls by exactly that, as natural numbers, and it
     covers what is unpaid afterwards. -/
 theorem collection_paid (ne : W ≠ tokenProgram) (o : Leaves W P E Other) (start : Fresh W P E A) (h : History W P E Other A B)
     {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} (c : Collecting W P B C room s t arr program) :

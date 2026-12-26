@@ -8,7 +8,8 @@
   begins with the bytes that the one before left. The `#guard` lines execute the compiled Lean of the three instructions, one
   after the other, and evaluate the premises of the steps about marks, owners, lengths, keys and sums, and the conclusions:
   tests by evaluation, not proofs. The stand-ins for the called programs are those of the checks of the three instructions.
-  That the premises about a stored history hold together is proved for a fresh pool and a payment into its escrow (`history_met`).
+  That the premises about a stored history hold together is proved for a fresh pool and a payment into its escrow, with accounts
+  read from bytes (`history_met`).
 -/
 import PerpUpG0004.LpHistory
 import PerpUpG0004.LpCohortChecks
@@ -149,34 +150,125 @@ def wrapperKey : Pubkey := ⟨1, 0, 0, 0⟩
 def poolKey : Pubkey := ⟨2, 0, 0, 0⟩
 def tillKey : Pubkey := ⟨3, 0, 0, 0⟩
 
-/-- A new pool, its release escrow with this balance, and no other account. -/
+/-- Memory of zeros. -/
+def blank : SvmState := { mem := fun _ => 0, cpiHandler := LpRedeemChecks.programs }
+
+/-- The words of a new pool: its owner, its length, its mark, the key of its release escrow, and the three numbers. -/
+def poolWords : List (UInt64 × UInt64) :=
+  [(base 1 + 40, 1), (base 1 + 48, 0), (base 1 + 56, 0), (base 1 + 64, 0), (base 1 + 80, poolSize), (base 1 + 88, poolMagic),
+    (base 1 + 88 + Pool.releaseEscrow, 3), (base 1 + 88 + (Pool.releaseEscrow + 8), 0),
+    (base 1 + 88 + (Pool.releaseEscrow + 16), 0), (base 1 + 88 + (Pool.releaseEscrow + 24), 0),
+    (base 1 + 88 + Pool.lockedShares, 0), (base 1 + 88 + Pool.lockEpoch, 0), (base 1 + 88 + Pool.settledUnpaid, 0)]
+
+/-- Owner and length of its release escrow. -/
+def tillWords : List (UInt64 × UInt64) :=
+  [(base 2 + 40, TOKEN_PROGRAM_0), (base 2 + 48, TOKEN_PROGRAM_1), (base 2 + 56, TOKEN_PROGRAM_2),
+    (base 2 + 64, TOKEN_PROGRAM_3), (base 2 + 80, tokenSize)]
+
+/-- The bytes of the two accounts, in one memory. A payment writes the balance of the escrow and nothing else. -/
+def memory (balance : UInt64) : SvmState :=
+  (GraduationProofs.put blank (poolWords ++ tillWords)).writeU64 (base 2 + 88 + tokenAmount) balance
+
+/-- A new pool, its release escrow with this balance, and no other account. Both are the images of their bytes, so that words
+    that overlap agree. -/
 def bank (balance : UInt64) : Bank := fun k =>
-  if k = poolKey then ⟨wrapperKey, poolSize, fun o => if o = 0 then poolMagic else if o = Pool.releaseEscrow then 3 else 0⟩
-  else if k = tillKey then ⟨LpSteps.tokenProgram, tokenSize, fun o => if o = tokenAmount then balance else 0⟩
+  if k = poolKey then image (memory balance) (base 1)
+  else if k = tillKey then image (memory balance) (base 2)
   else ⟨⟨0, 0, 0, 0⟩, 0, fun _ => 0⟩
 
+/-- A word in front of the balance is the one that was written there last. -/
+theorem reads {balance q x : UInt64} (h : GraduationProofs.seen q (poolWords ++ tillWords) none = some x)
+    (low : q.toNat + 8 ≤ (base 2 + 88 + tokenAmount).toNat) : (memory balance).readU64 q = x := by
+  have top : (base 2 + 88 + tokenAmount).toNat + 8 < 2 ^ 64 := by decide
+  exact ((PerpUpG0003.Steps.wrote64 _ top).r64 (by omega) (by omega)).trans
+    (GraduationProofs.word h (by omega) (by decide +kernel))
+
+/-- The balance does not change the pool, whatever word of it is read. -/
+theorem pool_same (a b : UInt64) : image (memory a) (base 1) = image (memory b) (base 1) := by
+  have size (c : UInt64) : (memory c).readU64 (base 1 + 80) = poolSize := reads (by decide +kernel) (by decide)
+  have front {o : UInt64} (l : o.toNat + 8 ≤ poolSize.toNat) (c : UInt64) :
+      (memory c).readU64 (base 1 + 88 + o) = (GraduationProofs.put blank (poolWords ++ tillWords)).readU64 (base 1 + 88 + o) := by
+    have top : (base 2 + 88 + tokenAmount).toNat = 0x400010000 + 152 := by decide
+    have n : (base 1 + 88).toNat = 0x400008000 + 88 := by decide
+    have z : poolSize.toNat = 640 := rfl
+    have e : (base 1 + 88 + o).toNat = 0x400008000 + 88 + o.toNat := by rw [UInt64.toNat_add, n]; omega
+    exact (PerpUpG0003.Steps.wrote64 _ (by omega)).r64 (by omega) (by omega)
+  have name (c : UInt64) : readPubkey (memory c) (base 1 + 40) = wrapperKey := by
+    unfold readPubkey wrapperKey
+    rw [reads (x := 1) (by decide +kernel) (by decide), reads (x := 0) (by decide +kernel) (by decide),
+      reads (x := 0) (by decide +kernel) (by decide), reads (x := 0) (by decide +kernel) (by decide)]
+  unfold image
+  rw [name a, name b, size a, size b]
+  congr 1
+  funext o
+  split
+  · rename_i l; rw [front l.1 a, front l.1 b]
+  · rfl
+
+theorem pool_is (balance : UInt64) : PoolOf wrapperKey tillKey (bank balance poolKey) := by
+  have size : (memory balance).readU64 (base 1 + 80) = poolSize := reads (by decide +kernel) (by decide)
+  show PoolOf wrapperKey tillKey (image (memory balance) (base 1))
+  refine ⟨?_, size, ?_, ?_⟩
+  · show readPubkey (memory balance) (base 1 + 40) = wrapperKey
+    unfold readPubkey wrapperKey
+    rw [reads (x := 1) (by decide +kernel) (by decide), reads (x := 0) (by decide +kernel) (by decide),
+      reads (x := 0) (by decide +kernel) (by decide), reads (x := 0) (by decide +kernel) (by decide)]
+  · rw [image_mark size (by decide)]; exact reads (by decide +kernel) (by decide)
+  · unfold Stored.name tillKey
+    rw [image_word size (by decide) (by decide), image_word size (by decide) (by decide),
+      image_word size (by decide) (by decide), image_word size (by decide) (by decide),
+      reads (x := 3) (by decide +kernel) (by decide), reads (x := 0) (by decide +kernel) (by decide),
+      reads (x := 0) (by decide +kernel) (by decide), reads (x := 0) (by decide +kernel) (by decide)]
+
+/-- The three numbers of the pool are zero. -/
+theorem pool_zero {balance o : UInt64} (l : o.toNat + 8 ≤ poolSize.toNat) (l' : o.toNat ≤ 4096)
+    (h : GraduationProofs.seen (base 1 + 88 + o) (poolWords ++ tillWords) none = some 0)
+    (low : (base 1 + 88 + o).toNat + 8 ≤ (base 2 + 88 + tokenAmount).toNat) : (bank balance poolKey).word o = 0 := by
+  show (image (memory balance) (base 1)).word o = 0
+  rw [image_word (reads (x := poolSize) (by decide +kernel) (by decide)) l l']
+  exact reads h low
+
+theorem till_is (balance : UInt64) : Till (bank balance tillKey) ∧ amount (bank balance tillKey) = balance := by
+  have size : (memory balance).readU64 (base 2 + 80) = tokenSize := reads (by decide +kernel) (by decide)
+  show Till (image (memory balance) (base 2)) ∧ amount (image (memory balance) (base 2)) = balance
+  refine ⟨⟨?_, size⟩, ?_⟩
+  · show readPubkey (memory balance) (base 2 + 40) = LpSteps.tokenProgram
+    unfold readPubkey LpSteps.tokenProgram
+    rw [reads (x := TOKEN_PROGRAM_0) (by decide +kernel) (by decide), reads (x := TOKEN_PROGRAM_1) (by decide +kernel) (by decide),
+      reads (x := TOKEN_PROGRAM_2) (by decide +kernel) (by decide), reads (x := TOKEN_PROGRAM_3) (by decide +kernel) (by decide)]
+  · unfold amount
+    rw [image_word size (by decide) (by decide)]
+    exact SvmState.readU64_writeU64_same ..
+
 theorem owned_is {balance : UInt64} {k : Pubkey} (h : (bank balance k).owner = wrapperKey) : k = poolKey := by
-  unfold bank at h
-  split at h
-  · assumption
-  · split at h
-    · exact absurd (show LpSteps.tokenProgram = wrapperKey from h) (by decide)
-    · exact absurd h (by decide)
+  by_cases p : k = poolKey
+  · exact p
+  by_cases q : k = tillKey
+  · subst q
+    rw [(till_is balance).1.owner] at h
+    exact absurd h (by decide)
+  · unfold bank at h
+    rw [ite_eq_right p, ite_eq_right q] at h
+    exact absurd h (by decide)
 
 theorem bank_unmarked (balance : UInt64) (k : Pubkey) : ¬ Marked wrapperKey (bank balance k) := fun m => by
   obtain rfl := owned_is m.1
-  exact absurd (show poolMagic = lotMagic ∨ poolMagic = epochEndMagic from m.2) (by decide)
+  exact (pool_is balance).unmarked m
 
-/-- The premises of the theorems about histories hold together: a fresh pool, and a history of one step in which its
-    escrow gets 5. -/
+/-- The premises of the theorems about histories hold together, for accounts read from bytes: a fresh pool, and a history of one
+    step in which its escrow gets 5. The step is one of another program; none of the three instructions runs in it. -/
 theorem history_met : wrapperKey ≠ LpSteps.tokenProgram ∧ Fresh wrapperKey poolKey tillKey (bank 0) ∧
     Leaves wrapperKey poolKey tillKey (fun _ _ => False) ∧
     History wrapperKey poolKey tillKey (fun _ _ => False) (bank 0) (bank 5) ∧
     amount (bank 5 tillKey) = 5 := by
-  refine ⟨by decide, ⟨⟨by decide, by decide, by decide, by decide⟩, by decide, by decide, by decide, ⟨by decide, by decide⟩,
+  have same : bank 5 poolKey = bank 0 poolKey := pool_same 5 0
+  refine ⟨by decide, ⟨pool_is 0, pool_zero (by decide) (by decide) (by decide +kernel) (by decide),
+    pool_zero (by decide) (by decide) (by decide +kernel) (by decide),
+    pool_zero (by decide) (by decide) (by decide +kernel) (by decide), (till_is 0).1,
     fun k l => bank_unmarked 0 k l.marked, fun n k _ r => bank_unmarked 0 k r.marked⟩, fun _ _ _ _ h => h.elim,
-    .step (.refl _) (.foreign ⟨fun k h => ?_, fun k n h => absurd ?_ n, ⟨by decide, by decide⟩, by decide⟩), by decide⟩
-  · obtain rfl := owned_is h; rfl
-  · obtain rfl := owned_is h; rfl
+    .step (.refl _) (.foreign ⟨fun k h => ?_, fun k n h => absurd ?_ n, (till_is 5).1, ?_⟩), (till_is 5).2⟩
+  · obtain rfl := owned_is h; exact same
+  · obtain rfl := owned_is h; exact (pool_is 0).owner
+  · rw [(till_is 0).2, (till_is 5).2]; decide
 
 end PerpUpG0004.LpHistoryChecks
