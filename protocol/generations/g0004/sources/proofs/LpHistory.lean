@@ -802,8 +802,8 @@ theorem lot_covered (ne : W ≠ tokenProgram) (o : Leaves W P E Other) (start : 
   exact ⟨r, s, Nat.le_trans (by simpa using c.1) c.2⟩
 
 /-- **The premise of the instructions is met**: whenever a state after such a history holds images of the pool, at `x`, and of its
-    release escrow, at `y`, that match the stored accounts, the recorded unpaid amount is covered by the escrow's balance. An
-    instruction that is not given the release escrow, such as a redemption, has no such image. This is the premise `Covered` of
+    release escrow, at `y`, that match the stored accounts, the recorded unpaid amount is covered by the escrow's balance. A
+    redemption is not given the release escrow, so its account list alone does not establish this. This is the premise `Covered` of
     `collect_keeps_covered`, `settling_keeps_covered` and `settled_covered`. -/
 theorem entry_covered (ne : W ≠ tokenProgram) (o : Leaves W P E Other) (start : Fresh W P E A) (h : History W P E Other A B)
     {s : SvmState} {x y : UInt64} (pool : image s x = B P) (escrow : image s y = B E) : Covered s x y := by
