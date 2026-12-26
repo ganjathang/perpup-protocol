@@ -419,19 +419,20 @@ theorem keys_behind {s : SvmState} {arr : UInt64} {n : Nat} (i : Input s arr n) 
     exact a
   exact ⟨key (by decide) (small rfl) kp, key (by decide) (small rfl) km, key (by decide) (small rfl) kf⟩
 
-/-- An account that belongs to the Token program after a stretch did so before, unless its key is one of those that the stretch may
-    write. -/
+/-- An account that belongs to the Token program after a stretch did so before, with the same authority, unless its key is one of
+    those that the stretch may write. -/
 theorem owned_before {k n : Nat} {room : UInt64 → Nat} {s z : SvmState} {arr p x : UInt64} {js : List UInt64} (i : Input s arr n)
     (spaced : Spaced room s arr n) (lx : x.toNat < n) (g : Goes k room (Slots s arr n) (Opens s arr p js) (role s arr p) s z)
-    (np : nameOf s arr x ≠ nameOf s arr p) (own : readPubkey z (role s arr x + 40) = tokenProgram) :
-    readPubkey s (role s arr x + 40) = tokenProgram ∨ ∃ j ∈ js, nameOf s arr x = nameOf s arr j := by
+    {o : Pubkey} (np : nameOf s arr x ≠ nameOf s arr p) (own : Purse z (role s arr x) o) :
+    Purse s (role s arr x) o ∨ ∃ j ∈ js, nameOf s arr x = nameOf s arr j := by
   by_cases w : ∃ j ∈ js, nameOf s arr x = nameOf s arr j
   · exact .inr w
   have keep : Same (role s arr x) s z := g.lets.spares _ (i.acc x lx) (fun y ⟨j, lj, e⟩ => e ▸ spaced j x lj lx) fun _ y m => by
     rcases m with rfl | ⟨j, m, rfl⟩
     · exact np
     · exact fun e => w ⟨j, m, e⟩
-  exact .inl ((keep.key (i.acc x lx) (o := 40) (by decide)).symm.trans own)
+  exact .inl ⟨(keep.key (i.acc x lx) (o := 40) (by decide)).symm.trans own.1,
+    (LpCollected.name_at keep (i.acc x lx) (by decide)).symm.trans own.2⟩
 
 theorem block_behind {s : SvmState} {arr : UInt64} (i : Input s arr 16) : Block s (arr + 8) := block_of (behind i (by decide)).1
 
@@ -439,7 +440,7 @@ theorem block_behind {s : SvmState} {arr : UInt64} (i : Input s arr 16) : Block 
 theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s arr 16)
     (run : checkRedeemer arr data program s = .ok p t) (stack : 4096 ≤ s.stackSp.toNat) :
     p = role s arr 1 + 88 ∧ Uses 368 s t ∧ settingOf t = settingOf s ∧ IsPool s (role s arr 1) program ∧
-      readPubkey t (role s arr 14 + 40) = tokenProgram ∧
+      Purse t (role s arr 14) (nameOf s arr 0) ∧
       ∃ status, knownMarket (role s arr 3) (role s arr 1 + 88) t = .ok status t ∧ status ≥ 2 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -465,11 +466,15 @@ theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s 
   have u2 := (bindings_ok bb (block_behind (i.keep u1.ran)) (by omega)).1
   have u := u1.trans u2
   have at_ (j : UInt64) (l : j.toNat < 16) : z2.readU64 (arr + 8 * j) = role s arr j := i.same u.ran j l
+  have named : readPubkey z2 (z2.readU64 (arr + 8 * 0) + 8) = nameOf s arr 0 := by
+    rw [at_ 0 (by decide)]; exact u.name (near (i.acc 0 (by decide)) top).1 (by decide)
   have b3 := past_acc b2
   rw [at_ 14 (by decide)] at b3
   have b4 := past_acc b3
   obtain ⟨_, _, ka, b5⟩ := bind_ok.mp b4
-  obtain rfl := (reads ka).symm
+  steps [keyAt, acc_ok] at ka
+  obtain ⟨rfl, ek⟩ := ka
+  rw [ek] at b5
   obtain ⟨own', _, tk, b6⟩ := bind_ok.mp b5
   obtain ⟨rfl, k⟩ := tokens_ok tk
   obtain ⟨yes, b7⟩ := past_require b6
@@ -484,7 +489,8 @@ theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s 
   have c5 := past_load c4
   have c6 := (past_require c5).2
   obtain ⟨rfl, rfl⟩ := pure_ok.mp c6
-  exact ⟨rfl, u, (setting_ok bb).trans (setting_ok pl), isPool, (k yes).1, status, km, of_decide_eq_true late⟩
+  exact ⟨rfl, u, (setting_ok bb).trans (setting_ok pl), isPool, ⟨(k yes).1, (k yes).2.2.2.trans named⟩, status, km,
+    of_decide_eq_true late⟩
 
 /-- **`RedeemResolved`** writes share mint, market, portfolio, fee escrow, vault, the holder's shares (14) and the destination
     (15), and counters of the pool. It requires that no share is locked. -/
@@ -492,8 +498,8 @@ theorem terminal_pass {arr data program : UInt64} {s t : SvmState} {room : UInt6
     (stack : 8192 ≤ s.stackSp.toNat) (run : redeemResolved arr data program s = .ok () t) (spaced : Spaced room s arr 16)
     (lens : Lengths room s arr 16) (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 14, 15]) (km : KeyApart s arr 3 [4, 7, 9])
     (kf : KeyApart s arr 4 [3, 7, 9]) :
-    IsPool s (role s arr 1) program ∧ readPubkey s (role s arr 14 + 40) = tokenProgram ∧
-      (readPubkey s (role s arr 15 + 40) = tokenProgram ∨ ∃ j ∈ [(3 : UInt64), 4, 7, 9], nameOf s arr 15 = nameOf s arr j) ∧
+    IsPool s (role s arr 1) program ∧ Purse s (role s arr 14) (nameOf s arr 0) ∧
+      (Purse s (role s arr 15) (nameOf s arr 0) ∨ ∃ j ∈ [(3 : UInt64), 4, 7, 9], nameOf s arr 15 = nameOf s arr j) ∧
           Passes s t arr 16 1 [] [2, 3, 4, 7, 9, 14, 15] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -601,7 +607,8 @@ theorem terminal_pass {arr data program : UInt64} {s t : SvmState} {room : UInt6
   rw [e0] at g7
   have n14 := near (i.acc 14 (by decide)) top
   rw [e0] at g5
-  exact ⟨isPool, (u.name n14.1 (by decide)).symm.trans tok, owned_before i spaced (by decide) g5 (kp 15 (by simp)).symm (ok yes).1,
+  exact ⟨isPool, tok.back u n14, owned_before i spaced (by decide) g5 (kp 15 (by simp)).symm
+    ⟨(ok yes).1, (ok yes).2.2.2.1.trans (g5.lets.names _ (sl 0 (by decide)))⟩,
     g7.passes i spaced⟩
 
 end PerpUpG0004.LpTerminal

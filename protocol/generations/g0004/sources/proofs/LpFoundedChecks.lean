@@ -252,10 +252,6 @@ theorem quick_is (arr data program : UInt64) : quick arr data program = graduate
 
 /-! ### What the runs are asked -/
 
-def sameKey (s : SvmState) (x y : UInt64) : Bool :=
-  s.readU64 (x + 8) == s.readU64 (y + 8) && s.readU64 (x + 16) == s.readU64 (y + 16) && s.readU64 (x + 24) == s.readU64 (y + 24) &&
-    s.readU64 (x + 32) == s.readU64 (y + 32)
-
 /-- Owner, length and data of the account at `x` are the same in both states. -/
 def kept (s t : SvmState) (x : UInt64) : Bool :=
   (List.range (88 + (s.readU64 (x + 80)).toNat)).all fun i => i < 40 || (72 ≤ i && i < 80) ||
@@ -272,7 +268,8 @@ def founds (r : SvmStep Unit) (s : SvmState) (n : Nat) (own bound js created : L
   (all.all fun i => role s arr i == base i && decide ((s.readU64 (base i + 80)).toNat ≤ 10240) &&
     s.callerSlotOrigDataLens (base i) == some (s.readU64 (base i + 80))) &&
   (all.all fun i => all.all fun j => i == j || !sameKey s (base i) (base j)) &&
-  isTill (s, till) && nameIs s till escrowKey && namesTill s pool escrowKey && ownedBy programId (s, pool) &&
+  isTill (s, till) pool && nameIs s till escrowKey && namesTill s pool escrowKey && namesOthers s pool escrowKey &&
+    mute s n pool escrowKey && distinct s pool escrowKey && ownedBy programId (s, pool) &&
     s.readU64 (pool + 80) == poolSize && s.readU64 (pool + 88) == poolMagic &&
     books (s, pool) == (100, 7, 500) && held s till == 600 &&
   (bound.all fun j => !sameKey s pool (base j) && !sameKey s till (base j) && !marked (s, base j)) &&
@@ -304,7 +301,8 @@ def final : SvmState := exit graduated graduating
     escrow that it names, that belongs to the Token program and that is empty. The receiver of the reserve is closed. -/
 def begins (t : SvmState) : Bool :=
   ownedBy programId (t, base 1) && t.readU64 (base 1 + 80) == poolSize && t.readU64 (base 1 + 88) == poolMagic &&
-    books (t, base 1) == (0, 0, 0) && isTill (t, base 17) && held t (base 17) == 0 &&
+    books (t, base 1) == (0, 0, 0) && isTill (t, base 17) (base 1) &&
+    (recorded.all fun o => !sameKey t (base 1 + 88 + o - 8) (base 17)) && held t (base 17) == 0 &&
     sameKey t (base 1 + 88 + Pool.releaseEscrow - 8) (base 17) && t.readU64 (base 8 + 80) == 0
 
 /- One line for all, so that the run is made once. Of the nine accounts that are created, all without data at the entry, the
@@ -327,7 +325,7 @@ def words : List (UInt64 × UInt64) :=
     shown here; the `#guard` lines above have accepted runs from other states. -/
 theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 ≤ s.stackSp.toNat ∧ Spaced (roomOf s) s arr 30 ∧
     Lengths (roomOf s) s arr 30 ∧ readPubkey s prog = wrapperKey ∧ PoolOf wrapperKey tillKey (bank 0 poolKey) ∧
-    Till (bank 0 tillKey) ∧ Loaded (bank 0) s arr 30 ∧
+    Till poolKey (bank 0 tillKey) ∧ Distinct poolKey tillKey ∧ Mute poolKey tillKey s arr prog 30 ∧ Loaded (bank 0) s arr 30 ∧
     (∀ i j : UInt64, i.toNat < 30 → j.toNat < 30 → nameOf s arr i = nameOf s arr j → i = j) ∧
     ∀ j : UInt64, j.toNat < 30 → poolKey ≠ nameOf s arr j ∧ tillKey ≠ nameOf s arr j ∧
       ¬ Marked wrapperKey (image s (role s arr j)) := by
@@ -403,11 +401,16 @@ theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 �
   refine ⟨s, ⟨⟨input, distinct⟩, by rw [sp]; decide, by rw [sp]; decide⟩,
     ⟨⟨input.low, by decide, fun i l => input.acc i (ten l), fun i j l l' => input.apart i j (ten l) (ten l')⟩,
       fun i j l l' => distinct i j (ten l) (ten l'), by rw [sp]; decide, by rw [sp]; decide⟩, by rw [sp]; decide,
-    fun i j li lj => ?_, fun i li => ?_, id, pool_is 0, (till_is 0).1, fun i li => ?_, fun i j li lj q => ?_, fun i li => ?_⟩
+    fun i j li lj => ?_, fun i li => ?_, id, pool_is 0, (till_is 0).1, distinct_is,
+    fun i li => ⟨fun _ => ⟨(other i li).1.symm, (other i li).2.symm⟩, fun q _ => ?_⟩, fun i li => ?_,
+    fun i j li lj q => ?_, fun i li => ?_⟩
   · rw [at_ i li, at_ j lj]
     exact row_beside li lj (by unfold roomOf; rw [size i li]; decide)
   · rw [at_ i li]
     exact ⟨0, lens _, by rw [size i li]; decide, by unfold roomOf; rw [size i li]; decide⟩
+  · have o : readPubkey s (role s arr i + 40) = ⟨0, 0, 0, 0⟩ := congrArg Stored.owner (none_ i li)
+    rw [o, id] at q
+    exact absurd q (by decide)
   · rw [none_ i li]
     unfold bank
     rw [ite_eq_right (other i li).1.symm, ite_eq_right (other i li).2.symm]

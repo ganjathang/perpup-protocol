@@ -5,10 +5,10 @@
   `ExecuteLpRequest` for a request to deposit passes by the locked shares. An accepted run ends in one of two ways. Either it gives
   the amount back, because the market is not open, the request is too old or the amount buys no share; or it settles the fees, moves
   the cost of the shares into the capital of the pool and mints the shares. What an account of the owner cannot take stays owed, and
-  the request becomes a receipt; otherwise it is closed. No branch writes the count of locked shares, the epoch or the unpaid amount,
-  and none orders a change to a lot, a record or the release escrow, which are not among the accounts by their roles; that none of
-  the nine accounts that an order may write has the key of the release escrow is a premise of the history
-  (`LpHistory.Passing.apart`). So the ledger needs no step of its own for this instruction.
+  the request becomes a receipt; otherwise it is closed. No branch writes the count of locked shares, the epoch or the unpaid
+  amount, and none orders a change to a lot, a record or the release escrow, which are not among the accounts by their roles. That
+  none of the nine accounts that an order may write has the key of the release escrow is derived in the history
+  (`LpHistory.passing_quiet`). So the ledger needs no step of its own for this instruction.
 -/
 import PerpUpG0004.LpTerminal
 import PerpUpG0004.LpExecuted
@@ -27,10 +27,10 @@ open PerpUpG0004.LpExecuted (valued priced_split)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots)
 
-/-- An account of the owner that the run may write: it belongs to the Token program at the entry, or its key is that of market,
-    portfolio, fee escrow or vault. -/
+/-- An account of the owner that the run may write: at the entry it belongs to the Token program and its authority is the owner, or
+    its key is that of market, portfolio, fee escrow or vault. -/
 def Payable (s : SvmState) (arr j : UInt64) : Prop :=
-  readPubkey s (role s arr j + 40) = tokenProgram ∨ ∃ k ∈ [(3 : UInt64), 4, 7, 9], nameOf s arr j = nameOf s arr k
+  Purse s (role s arr j) (nameOf s arr 15) ∨ ∃ k ∈ [(3 : UInt64), 4, 7, 9], nameOf s arr j = nameOf s arr k
 
 instance (s : SvmState) (arr j : UInt64) : Decidable (Payable s arr j) := by unfold Payable; infer_instance
 
@@ -122,7 +122,7 @@ theorem Front.kind (f : Front k room s arr way [3, 4, 7, 9] z) (a : Asked room s
 
 /-- An account of the owner that is usable at `z` was `Payable` at the entry. -/
 theorem Front.payable (f : Front k room s arr way [3, 4, 7, 9] z) (a : Asked room s arr) {j : UInt64} (m : j = 16 ∨ j = 17)
-    (own : readPubkey z (role s arr j + 40) = tokenProgram) : Payable s arr j :=
+    (own : Purse z (role s arr j) (nameOf s arr 15)) : Payable s arr j :=
   owned_before a.input a.spaced (by rcases m with rfl | rfl <;> decide) f.goes
     (a.pool j (by rcases m with rfl | rfl <;> simp)).symm own
 
@@ -327,6 +327,10 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   rw [at' 18 (by decide), at' 17 (by decide), at' 19 (by decide), at' 2 (by decide), at' 16 (by decide), at' 10 (by decide)] at c7
   clear b1 b2 b3 b4 b5 b6 c1 c2 c3 c4 c5 c6 run
   generalize z.readU64 (role s arr 14 + 88 + Req.amount) - cost = rest at c7
+  have ours {x : UInt64} {m : Pubkey} (q : Usable z x m (readPubkey z (AccountView.keyPtr (z.readU64 (way + Way.owner))))) :
+      Purse z x (nameOf s arr 15) := by
+    rw [f.words.owner_] at q
+    exact ⟨q.1, q.2.2.2.1.trans (f.goes.lets.names _ (slot 15 (by decide)))⟩
   obtain ⟨owedRest, _, o1, d1⟩ := bind_ok.mp c7
   obtain ⟨q1, -, good1⟩ := owed_ok o1
   rw [q1] at d1
@@ -365,7 +369,7 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   have target : ∃ j, j ∈ written s arr ∧ (if (owedShares == 0) = true then role s arr 17 else role s arr 19) = role s arr j := by
     split
     · rename_i n
-      exact ⟨17, written_to (.inr rfl) (f.payable a (.inr rfl) (good2 fun q => some'' (q ▸ eq_of_beq n)).1), rfl⟩
+      exact ⟨17, written_to (.inr rfl) (f.payable a (.inr rfl) (ours (good2 fun q => some'' (q ▸ eq_of_beq n)))), rfl⟩
     · exact ⟨19, fixed (by simp), rfl⟩
   obtain ⟨j, mj, ej⟩ := target
   rw [ej] at mt
@@ -385,7 +389,7 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   refine a.ends (paid_passes i a.spaced (by decide) (x := 14) (o := 15) (l := 20) (e := 18) (d := 16) (m := 10) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) written_small l3.goes l3.words l3.mark e1 (by omega) a.two
     (fun n => absurd a.alone n) (fun j m => a.pool j ?_) (fun j m => a.request j ?_) fun n =>
-      ⟨fixed (by simp), written_to (.inl rfl) (f.payable a (.inl rfl) (good1 fun q => n (by rw [q, UInt64.sub_self])).1)⟩) <;>
+      ⟨fixed (by simp), written_to (.inl rfl) (f.payable a (.inl rfl) (ours (good1 fun q => n (by rw [q, UInt64.sub_self]))))⟩) <;>
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl <;> simp
 end

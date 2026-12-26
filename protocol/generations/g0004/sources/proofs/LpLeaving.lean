@@ -8,8 +8,7 @@
   at most a request and a lot without shares, and changes besides the pool and these only the accounts that its orders name as
   writable. The history takes all nine as one kind of step.
 -/
-import PerpUpG0004.LpDeposited
-import PerpUpG0004.LpAsked
+import PerpUpG0004.LpKeys
 
 set_option autoImplicit false
 
@@ -21,8 +20,9 @@ open PerpUpG0004.LpCollected (role)
 open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Spaced Lengths)
-open PerpUpG0004.LpPassing (Passes Shut Receipt sentTo sent_among)
+open PerpUpG0004.LpPassing (Passes Shut Receipt Purse sentTo sent_among)
 open PerpUpG0004.LpAsked (Unused Lotless Zeroes)
+open PerpUpG0004.LpKeys (Bound Person)
 
 /-- An account of the Wrapper that is no record and no lot with shares: a request, or a lot that is empty. -/
 def Idle (s : SvmState) (x program : UInt64) : Prop := readPubkey s (x + 40) = readPubkey s program ∧
@@ -75,6 +75,11 @@ inductive Accepted (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt6
       KeyApart s arr 3 [4, 7, 9] → KeyApart s arr 4 [3, 7, 9] → KeyApart s arr 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19] →
       Accepted room s t arr program 21 1 [14] [2, 3, 4, 7, 9, 18, 19] [2, 3, 4, 7, 9, 16, 17, 18, 19]
 
+/-- One of the accounts `bound`, by its key, or an account of the Token program whose authority is the treasury, a signer or the
+    user of a request. -/
+def Written (s : SvmState) (arr program : UInt64) (n : Nat) (bound : List UInt64) (j : UInt64) : Prop :=
+  (∃ k ∈ bound, k.toNat < n ∧ nameOf s arr j = nameOf s arr k) ∨ ∃ o, Person s arr program n o ∧ Purse s (role s arr j) o
+
 /-- What the history needs to know of such a run. -/
 structure Leaving (s t : SvmState) (arr program : UInt64) (n : Nat) (p : UInt64) (own bound js : List UInt64) : Prop where
   place : p.toNat < n
@@ -83,25 +88,26 @@ structure Leaving (s t : SvmState) (arr program : UInt64) (n : Nat) (p : UInt64)
       without shares. -/
   idle : ∀ j ∈ own, j.toNat < n ∧ (Idle s (role s arr j) program ∨ Unused s (role s arr j)) ∧
     (Shut t (role s arr j) ∨ Receipt t (role s arr j) ∨ Reserved t (role s arr j))
-  /-- What an order may write is one of the accounts `bound`, by its key, or an account of the Token program. -/
-  named : ∀ j ∈ js, j.toNat < n ∧
-    ((∃ k ∈ bound, k.toNat < n ∧ nameOf s arr j = nameOf s arr k) ∨ readPubkey s (role s arr j + 40) = tokenProgram)
+  /-- The key of each of the accounts `bound` is one that the pool records, that of the vault, or that of a signer. -/
+  known : ∀ j ∈ bound, Bound s arr p j
+  /-- What an order may write is one of the accounts `bound`, by its key, or an account of the Token program whose authority is the
+      treasury, a signer or the user of a request. -/
+  named : ∀ j ∈ js, j.toNat < n ∧ Written s arr program n bound j
   passes : Passes s t arr n p own js
 
 /-- The positions `bound` are written themselves. -/
-theorem named_bound {s : SvmState} {arr : UInt64} {n : Nat} {bound : List UInt64} (l : ∀ j ∈ bound, j.toNat < n) {j : UInt64}
-    (m : j ∈ bound) : j.toNat < n ∧ ((∃ k ∈ bound, k.toNat < n ∧ nameOf s arr j = nameOf s arr k) ∨
-      readPubkey s (role s arr j + 40) = tokenProgram) := ⟨l j m, .inl ⟨j, m, l j m, rfl⟩⟩
+theorem named_bound {s : SvmState} {arr program : UInt64} {n : Nat} {bound : List UInt64} (l : ∀ j ∈ bound, j.toNat < n)
+    {j : UInt64} (m : j ∈ bound) : j.toNat < n ∧ Written s arr program n bound j := ⟨l j m, .inl ⟨j, m, l j m, rfl⟩⟩
 
-/-- What a request may write besides: the user and the escrow, and an account of the Token program. -/
-theorem asked {s : SvmState} {arr : UInt64} (d : readPubkey s (role s arr 5 + 40) = tokenProgram) (j : UInt64)
-    (m : j ∈ [(0 : UInt64), 3, 5]) : j.toNat < 11 ∧ ((∃ k ∈ [(0 : UInt64), 3], k.toNat < 11 ∧ nameOf s arr j = nameOf s arr k) ∨
-      readPubkey s (role s arr j + 40) = tokenProgram) := by
+/-- What a request may write besides: the user, who signs, the escrow, and a token account of the user. -/
+theorem asked {s : SvmState} {arr program : UInt64} (g : s.readU8 (role s arr 0 + 1) ≠ 0)
+    (d : Purse s (role s arr 5) (nameOf s arr 0)) (j : UInt64) (m : j ∈ [(0 : UInt64), 3, 5]) :
+    j.toNat < 11 ∧ Written s arr program 11 [0, 3] j := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl
   · exact ⟨by decide, .inl ⟨0, by simp, by decide, rfl⟩⟩
   · exact ⟨by decide, .inl ⟨3, by simp, by decide, rfl⟩⟩
-  · exact ⟨by decide, .inr d⟩
+  · exact ⟨by decide, .inr ⟨_, .signs (j := 0) (by decide) g, d⟩⟩
 
 /-- **Each of these instructions writes to the pool, to what it creates or closes and to accounts that its orders name, and to
     nothing else.** A cancellation and the execution of a deposit write only some of the accounts `js`: what they may write is among
@@ -117,24 +123,27 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
   cases h with
   | fees run km kf =>
     obtain ⟨a, b⟩ := LpPassing.fees_pass i mine less run spaced lens kp km kf
-    exact ⟨_, fun _ m => m, by decide, a, none, fun j m => named_bound (small rfl) m, b⟩
+    exact ⟨_, fun _ m => m, by decide, a, none, LpKeys.fees_bound i less run, fun j m => named_bound (small rfl) m, b⟩
   | claim run =>
     obtain ⟨a, d, b⟩ := LpPassing.claim_pass i mine less run spaced lens kp
-    refine ⟨_, fun _ m => m, by decide, a, none, fun j m => ?_, b⟩
+    refine ⟨_, fun _ m => m, by decide, a, none, LpKeys.claim_bound i less run, fun j m => ?_, b⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl
     · exact named_bound (small rfl) (.head _)
-    · exact ⟨by decide, .inr d⟩
+    · exact ⟨by decide, .inr ⟨_, .inl rfl, d⟩⟩
   | collect run =>
     obtain ⟨a, r, c, d, b⟩ := LpPassing.collect_pass i mine less run spaced lens kp
-    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, fun j m => ?_, b⟩
+    obtain ⟨g, known⟩ := LpKeys.collect_bound i less run
+    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, fun j m => ?_, b⟩
     · obtain rfl := List.mem_singleton.mp m
       exact ⟨by decide, .inl ⟨r.owner, .inl r.mark⟩, .inl fun y l => c y (l.imp id fun l => ⟨l.1, by omega⟩)⟩
-    · exact (d j m).elim (fun m => named_bound (small rfl) m) fun e => ⟨sent_among m, .inr e⟩
+    · exact (d j m).elim (fun m => named_bound (small rfl) m) fun e =>
+        ⟨sent_among m, .inr ⟨_, .signs (j := 0) (by decide) g, e⟩⟩
   | cancel run alone kr =>
     obtain ⟨a, r, c, l, js, d, b⟩ := LpCancelled.cancel_pass i mine less run spaced lens alone kp kr
     have request : Idle s (role s arr 5) program := ⟨r.owner, .inl r.mark⟩
-    refine ⟨js, fun j m => ?_, by decide, a, fun j m => ?_, fun j m => ?_, b⟩
+    obtain ⟨user, known⟩ := LpKeys.cancel_bound i less run
+    refine ⟨js, fun j m => ?_, by decide, a, fun j m => ?_, known, fun j m => ?_, b⟩
     · rcases d j m with rfl | ⟨rfl, -⟩ <;> simp
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl
@@ -144,11 +153,14 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
         · exact ⟨by decide, .inl ⟨q.owner, .inr ⟨q.size, q.mark, q.empty⟩⟩, .inl z⟩
     · rcases d j m with rfl | ⟨rfl, e⟩
       · exact named_bound (small rfl) (.head _)
-      · exact ⟨by decide, .inr e⟩
+      · exact ⟨by decide, .inr ⟨_, .inr ⟨5, by decide, .inr ⟨r.owner, r.mark, user⟩⟩, e⟩⟩
   | terminal run km kf =>
     obtain ⟨a, d, e, b⟩ := LpTerminal.terminal_pass i stack run spaced lens kp km kf
-    have five {j : UInt64} (m : j ∈ [(2 : UInt64), 3, 4, 7, 9]) := named_bound (s := s) (arr := arr) (n := 16) (small rfl) m
-    refine ⟨_, fun _ m => m, by decide, a, none, fun j m => ?_, b⟩
+    have five {j : UInt64} (m : j ∈ [(2 : UInt64), 3, 4, 7, 9]) :=
+      named_bound (s := s) (arr := arr) (program := program) (n := 16) (small rfl) m
+    obtain ⟨g, known⟩ := LpKeys.terminal_bound i less run
+    have holder : Person s arr program 16 (nameOf s arr 0) := .signs (j := 0) (by decide) g
+    refine ⟨_, fun _ m => m, by decide, a, none, known, fun j m => ?_, b⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact five (by simp)
@@ -156,21 +168,23 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
     · exact five (by simp)
     · exact five (by simp)
     · exact five (by simp)
-    · exact ⟨by decide, .inr d⟩
-    · refine ⟨by decide, e.symm.imp (fun ⟨k, m, q⟩ => ?_) id⟩
+    · exact ⟨by decide, .inr ⟨_, holder, d⟩⟩
+    · refine ⟨by decide, e.symm.imp (fun ⟨k, m, q⟩ => ?_) fun q => ⟨_, holder, q⟩⟩
       simp only [List.mem_cons, List.not_mem_nil, or_false] at m
       refine ⟨k, ?_, ?_, q⟩ <;> rcases m with rfl | rfl | rfl | rfl <;> simp
   | orphan run km kf =>
     obtain ⟨a, b⟩ := LpTerminal.orphan_pass i mine stack run spaced lens kp km kf
-    exact ⟨_, fun _ m => m, by decide, a, none, fun j m => named_bound (small rfl) m, b⟩
+    exact ⟨_, fun _ m => m, by decide, a, none, LpKeys.orphan_bound i less run, fun j m => named_bound (small rfl) m, b⟩
   | deposit run kq =>
     obtain ⟨a, d, free, mark, b⟩ := LpAsked.deposit_asked i mine less run spaced lens kp kq
-    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, asked d, b⟩
+    obtain ⟨g, known⟩ := LpKeys.deposit_bound i less run
+    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, asked g d, b⟩
     obtain rfl := List.mem_singleton.mp m
     exact ⟨by decide, .inr free, .inr (.inl mark)⟩
   | redeem run kq alone lot =>
     obtain ⟨a, d, free, mark, made, b⟩ := LpAsked.redeem_asked i mine less run spaced lens kp kq alone lot
-    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, asked d, b⟩
+    obtain ⟨g, known⟩ := LpKeys.redeem_bound i less run
+    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, asked g d, b⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl
     · exact ⟨by decide, .inr free, .inr (.inl mark)⟩
@@ -179,12 +193,14 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
       · exact ⟨by decide, .inr q, .inr (.inr z)⟩
   | execute run kind alone km kf kr =>
     obtain ⟨a, r, c, b⟩ := LpDeposited.deposit_passes i mine stack run kind spaced lens alone kp km kf kr
-    refine ⟨LpDeposited.written s arr, fun j m => LpDeposited.written_among m, by decide, a, fun j m => ?_, fun j m => ?_, b⟩
+    obtain ⟨owner, known⟩ := LpKeys.execute_bound i less mine run
+    refine ⟨LpDeposited.written s arr, fun j m => LpDeposited.written_among m, by decide, a, fun j m => ?_, known,
+      fun j m => ?_, b⟩
     · obtain rfl := List.mem_singleton.mp m
       exact ⟨by decide, .inl ⟨r.owner, .inl r.mark⟩, c.imp id .inl⟩
     · rcases LpDeposited.written_of m with m | ⟨q, e | ⟨k, m, e⟩⟩
       · exact named_bound (small rfl) m
-      · exact ⟨by rcases q with rfl | rfl <;> decide, .inr e⟩
+      · exact ⟨by rcases q with rfl | rfl <;> decide, .inr ⟨_, owner, e⟩⟩
       · refine ⟨by rcases q with rfl | rfl <;> decide, .inl ⟨k, ?_, ?_, e⟩⟩ <;>
         · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
           rcases m with rfl | rfl | rfl | rfl <;> simp

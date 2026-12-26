@@ -267,8 +267,8 @@ module_of Wrapper/LpTable
 for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks LpCreated LpCohortCalls LpCohortStages LpCohortSettled LpCohortChecks \
   LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns \
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
-  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpDeposited LpAsked LpLeaving LpFounded LpHistory LpHistoryChecks \
-  LpLeavingChecks LpAskedChecks LpFoundedChecks; do prove "$module"; done
+  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpDeposited LpAsked LpKeys LpLeaving LpFounded LpHistory \
+  LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are

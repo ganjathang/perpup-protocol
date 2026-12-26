@@ -335,8 +335,8 @@ theorem paid_passes (i : Input s arr n) (spaced : Spaced room s arr n) (p1 : (1 
   exact ended_passes i spaced p1 lx lo' ll (g.trans more (ended_slots p1 lx lj)) (w.ran more.ran) (mark3.trans mark) ends two lot
 
 /-- **`giveAssetBack`** ends the request: it sends the asset out of the escrow at `e` to the account at `d`, or records that it is
-    owed. `pays` puts these two on the list `js` if the account at `d` belongs to the Token program when the run looks at it; if
-    not, nothing is sent. -/
+    owed. `pays` puts these two on the list `js` if the account at `d` belongs to the Token program and the owner at `o` controls
+    it when the run looks at it; if not, nothing is sent. -/
 theorem back_passes (i : Input s arr n) (spaced : Spaced room s arr n) (p1 : (1 : UInt64).toNat < n) (lx : x.toNat < n)
     (lo' : o.toNat < n) (ll : l.toNat < n) (le : e.toNat < n) (ld : d.toNat < n) (lm : m.toNat < n)
     (lj : ∀ j ∈ js, j.toNat < n)
@@ -346,7 +346,7 @@ theorem back_passes (i : Input s arr n) (spaced : Spaced room s arr n) (p1 : (1 
     (run : giveAssetBack way (role s arr e) (role s arr d) (role s arr m) z = .ok () t) (stack : 528 ≤ z.stackSp.toNat)
     (two : role s arr x ≠ role s arr 1) (lot : role s arr l ≠ role s arr x → role s arr l ≠ role s arr 1)
     (kp : KeyApart s arr 1 [e, d]) (kr : KeyApart s arr x [e, d])
-    (pays : readPubkey z (role s arr d + 40) = tokenProgram → e ∈ js ∧ d ∈ js) :
+    (pays : Purse z (role s arr d) (nameOf s arr o) → e ∈ js ∧ d ∈ js) :
     (Shut t (role s arr x) ∨ Receipt t (role s arr x)) ∧ (role s arr l ≠ role s arr x → Shut t (role s arr l)) ∧
       Passes s t arr n 1 [x, l] js := by
   have sub := ended_slots (s := s) (arr := arr) p1 lx lj
@@ -372,7 +372,10 @@ theorem back_passes (i : Input s arr n) (spaced : Spaced room s arr n) (p1 : (1 
     (.inl rfl) (.inr ⟨x, .head _, rfl⟩) two sub
   have q1 := r1.ran.room
   exact paid_passes i spaced p1 lx lo' ll le ld lm lj (g.trans r1 sub) (w.ran r1.ran) (mark1.trans mark) g9 (by omega) two lot kp kr
-    fun c => pays (good fun q => c (by rw [q, UInt64.sub_self])).1
+    fun c => pays (by
+      have q := Purse.of (good fun q => c (by rw [q, UInt64.sub_self]))
+      rw [w.owner_] at q
+      exact ⟨q.1, q.2.trans (g.lets.names _ ⟨o, lo', rfl⟩)⟩)
 end
 
 /-! ### The checks, up to the end of the request -/
@@ -510,7 +513,7 @@ theorem cancel_pass {arr program count : UInt64} {s t : SvmState} {room : UInt64
       (Shut t (role s arr 5) ∨ Receipt t (role s arr 5)) ∧
       (role s arr 11 = role s arr 5 ∨ IsReserved s (role s arr 11) (role s arr 1) (role s arr 5 + 88) program ∧
         Shut t (role s arr 11)) ∧
-      ∃ js, (∀ j ∈ js, j = 7 ∨ j = 8 ∧ readPubkey s (role s arr 8 + 40) = tokenProgram) ∧ Passes s t arr 12 1 [5, 11] js := by
+      ∃ js, (∀ j ∈ js, j = 7 ∨ j = 8 ∧ Purse s (role s arr 8) (nameOf s arr 6)) ∧ Passes s t arr 12 1 [5, 11] js := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
@@ -536,9 +539,9 @@ theorem cancel_pass {arr program count : UInt64} {s t : SvmState} {room : UInt64
       rwa [re 7 (by decide)] at k5
     · have k5 := past_acc (past_key (past_byte g2))
       rwa [re 7 (by decide)] at k5
-  let js : List UInt64 := if readPubkey s (role s arr 8 + 40) = tokenProgram then [7, 8] else []
-  have inside (j : UInt64) (m : j ∈ js) : (j = 7 ∨ j = 8) ∧ readPubkey s (role s arr 8 + 40) = tokenProgram := by
-    by_cases z : readPubkey s (role s arr 8 + 40) = tokenProgram
+  let js : List UInt64 := if Purse s (role s arr 8) (nameOf s arr 6) then [7, 8] else []
+  have inside (j : UInt64) (m : j ∈ js) : (j = 7 ∨ j = 8) ∧ Purse s (role s arr 8) (nameOf s arr 6) := by
+    by_cases z : Purse s (role s arr 8) (nameOf s arr 6)
     · rw [show js = [7, 8] from ite_eq_left z] at m
       exact ⟨by simpa using m, z⟩
     · rw [show js = [] from ite_eq_right z] at m; exact absurd m List.not_mem_nil
@@ -562,8 +565,7 @@ theorem cancel_pass {arr program count : UInt64} {s t : SvmState} {room : UInt64
       · have x := r.size
         rw [q, c.pool.2.1] at x
         exact absurd x (by decide)) kp kr fun t => by
-      rw [c.uses.name (near (i.acc 8 (by decide)) top).1 (by decide)] at t
-      rw [show js = [7, 8] from ite_eq_left t]; simp
+      rw [show js = [7, 8] from ite_eq_left (t.back c.uses (near (i.acc 8 (by decide)) top))]; simp
   exact ⟨c.pool, c.request, r1, lotted.imp id fun ⟨n, r⟩ => ⟨r, r2 n⟩, js,
     fun j m => (inside j m).1.imp id fun q => ⟨q, (inside j m).2⟩, r3⟩
 

@@ -88,16 +88,24 @@ theorem same_ok {a b e : UInt64} {u : Unit} {s t : SvmState} (h : requireSame a 
   steps [requireSame] at h
   exact ⟨of_decide_eq_true h.1, h.2⟩
 
-/-- The release escrow that the pool record names is the account at position 12 of the graduation. -/
+/-- The accounts that the pool record names: the release escrow is the account at position 12 of the graduation, the share mint is
+    the one of the data, and the others are at the positions 5, 6, 10, 11 and 13. -/
 theorem keys_ok {arr l data : UInt64} {u : Unit} {s t : SvmState} (h : checkPoolKeys arr l data s = .ok u t) :
-    readPubkey s (l + Wrapper.Pool.releaseEscrow) = readPubkey s (s.readU64 (arr + 8 * 12) + 8) := by
+    readPubkey s (l + Wrapper.Pool.releaseEscrow) = readPubkey s (s.readU64 (arr + 8 * 12) + 8) ∧
+      readPubkey s (l + Wrapper.Pool.shareMint) = readPubkey s (data + Dat.shareMint) ∧
+      readPubkey s (l + Wrapper.Pool.market) = readPubkey s (s.readU64 (arr + 8 * 5) + 8) ∧
+      readPubkey s (l + Wrapper.Pool.portfolio) = readPubkey s (s.readU64 (arr + 8 * 6) + 8) ∧
+      readPubkey s (l + Wrapper.Pool.feeEscrow) = readPubkey s (s.readU64 (arr + 8 * 13) + 8) ∧
+      readPubkey s (l + Wrapper.Pool.depositEscrow) = readPubkey s (s.readU64 (arr + 8 * 10) + 8) ∧
+      readPubkey s (l + Wrapper.Pool.shareEscrow) = readPubkey s (s.readU64 (arr + 8 * 11) + 8) := by
   steps [checkPoolKeys, keyAt, acc] at h
-  obtain ⟨_, _, h1, _, _, h2, _, _, h3, _, _, h4, _, _, h5, _, _, h6, _, _, h7, _, _, h8, _, _, h9, _, _, h10, _, _, h11, -⟩ :=
-    h
+  obtain ⟨_, _, h1, _, _, h2, _, _, h3, _, _, h4, _, _, h5, _, _, h6, _, _, h7, _, _, h8, _, _, h9, _, _, h10, _, _, h11, _, _, h12,
+    _, _, h13, -⟩ := h
   obtain rfl := (same_ok h1).2; obtain rfl := (same_ok h2).2; obtain rfl := (same_ok h3).2; obtain rfl := (same_ok h4).2
   obtain rfl := (same_ok h5).2; obtain rfl := (same_ok h6).2; obtain rfl := (same_ok h7).2; obtain rfl := (same_ok h8).2
   obtain rfl := (same_ok h9).2; obtain rfl := (same_ok h10).2
-  exact (same_ok h11).1
+  obtain rfl := (same_ok h11).2; obtain rfl := (same_ok h12).2
+  exact ⟨(same_ok h11).1, (same_ok h3).1, (same_ok h4).1, (same_ok h5).1, (same_ok h10).1, (same_ok h12).1, (same_ok h13).1⟩
 
 theorem key_is {p a b c d : UInt64} {r : Bool} {s t : SvmState} (h : keyIs p a b c d s = .ok r t) :
     r = decide (readPubkey s p = ⟨a, b, c, d⟩) ∧ t = s := by

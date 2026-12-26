@@ -116,18 +116,28 @@ structure Record (W : Pubkey) (n : UInt64) (a : Stored) : Prop where
   mark : a.word 0 = epochEndMagic
   epoch : a.word End.epoch = n
 
-/-- A pool whose release escrow is `E`. -/
+/-- The places of the pool record that hold the keys of its accounts other than the release escrow that an order may write. -/
+def recorded : List UInt64 :=
+  [Pool.shareMint, Pool.market, Pool.portfolio, Pool.feeEscrow, Pool.depositEscrow, Pool.shareEscrow]
+
+theorem recorded_low {o : UInt64} (m : o ∈ recorded) : o.toNat ≤ 400 := by
+  simp only [recorded, List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+/-- A pool whose release escrow is `E`, and which records `E` for none of its other accounts. -/
 structure PoolOf (W E : Pubkey) (a : Stored) : Prop where
   owner : a.owner = W
   size : a.size = poolSize
   mark : a.word 0 = poolMagic
   escrow : a.name Pool.releaseEscrow = E
+  others : ∀ o ∈ recorded, a.name o ≠ E
 
-/-- An account that the Token program owns, with the length of a token account. Nothing more is said: not that it is initialised,
-    nor its mint, its authority, a delegate or a close authority. -/
-structure Till (a : Stored) : Prop where
+/-- An account that the Token program owns, with the length of a token account and the authority `P`. Nothing more is said: not
+    that it is initialised, nor its mint, a delegate or a close authority. -/
+structure Till (P : Pubkey) (a : Stored) : Prop where
   owner : a.owner = tokenProgram
   size : a.size = tokenSize
+  authority : a.name Tok.owner = P
 
 def amount (a : Stored) : UInt64 := a.word tokenAmount
 
@@ -161,7 +171,7 @@ structure Follows (W P E : Pubkey) (B : Bank) (L : Ledger) : Prop where
   /-- The lots that hold shares are those that the ledger lists. -/
   listed : ∀ k, Live W P (B k) → entryOf k (B k) ∈ L.opened
   held : ∀ e ∈ L.opened, Live W P (B e.key) ∧ entryOf e.key (B e.key) = e
-  till : Till (B E)
+  till : Till P (B E)
   covered : L.unpaid ≤ (amount (B E)).toNat
 
 /-- From `B` to `C`, an account with a mark stays, and none gets one, except those in `X`. -/
@@ -190,7 +200,7 @@ theorem Follows.records {M : Ledger} (f : Follows W P E B L) (m : Moved W X B C)
 
 /-- What every step that is not one of the three must keep of the accounts of a pool: the pool's three words and its escrow's
     key, every record of the pool, every lot of the pool that holds shares, and that there are no others; and the release
-    escrow keeps Token ownership and length (`Till`) and its balance does not fall. -/
+    escrow keeps Token ownership, length and authority (`Till`) and its balance does not fall. -/
 structure Quiet (W P E : Pubkey) (B C : Bank) : Prop where
   pool : PoolOf W E (C P)
   locked : (C P).word Pool.lockedShares = (B P).word Pool.lockedShares
@@ -201,7 +211,7 @@ structure Quiet (W P E : Pubkey) (B C : Bank) : Prop where
   unsettled : ∀ n k, Place W P n k → Record W n (C k) → Record W n (B k)
   lots : ∀ k, Live W P (B k) → Live W P (C k) ∧ entryOf k (C k) = entryOf k (B k)
   unlocked : ∀ k, Live W P (C k) → Live W P (B k)
-  till : Till (C E)
+  till : Till P (C E)
   least : amount (B E) ≤ amount (C E)
 
 /-- **A quiet step leaves the ledger.** -/
@@ -227,17 +237,17 @@ theorem quiet_follows (f : Follows W P E B L) (q : Quiet W P E B C) : Follows W 
 /-- **What other programs do.** Between two instructions of the Wrapper, and seen from `B` to `C`:
     an account that the Wrapper owns keeps its owner and its data, because the runtime lets only the owner change either;
     an account that comes to the Wrapper from another program holds zeros, because the runtime lets an account be given away
-    only with zeroed data; and the release escrow keeps Token ownership and length (`Till`) and its balance does not fall,
-    because the Token program debits, closes or hands it over only with the signature of its authority, its close authority or
-    a delegate. The Verifier checks that the authority is the pool and that there is neither of the others. The pool is an
-    address of the Wrapper, for which only the Wrapper can sign. A payment into the escrow is allowed. -/
-structure Foreign (W E : Pubkey) (B C : Bank) : Prop where
+    only with zeroed data; and the release escrow keeps Token ownership, length and authority (`Till`) and its balance does not
+    fall, because the Token program debits, closes or hands it over only with the signature of its authority, its close
+    authority or a delegate. The Verifier checks that the authority is the pool and that there is neither of the others. The
+    pool is an address of the Wrapper, for which only the Wrapper can sign. A payment into the escrow is allowed. -/
+structure Foreign (W P E : Pubkey) (B C : Bank) : Prop where
   kept : ∀ k, (B k).owner = W → C k = B k
   gained : ∀ k, (B k).owner ≠ W → (C k).owner = W → ∀ o, (C k).word o = 0
-  till : Till (C E)
+  till : Till P (C E)
   least : amount (B E) ≤ amount (C E)
 
-theorem Foreign.moved (h : Foreign W E B C) : Moved W (fun _ => False) B C := fun k _ => by
+theorem Foreign.moved (h : Foreign W P E B C) : Moved W (fun _ => False) B C := fun k _ => by
   refine ⟨fun m => h.kept k m.1, fun no m => ?_⟩
   by_cases o : (B k).owner = W
   · exact no (h.kept k o ▸ m)
@@ -247,7 +257,7 @@ theorem Foreign.moved (h : Foreign W E B C) : Moved W (fun _ => False) B C := fu
 theorem Moved.quiet (m : Moved W X B C) (pool : PoolOf W E (C P))
     (locked : (C P).word Pool.lockedShares = (B P).word Pool.lockedShares)
     (epoch : (C P).word Pool.lockEpoch = (B P).word Pool.lockEpoch)
-    (unpaid : (C P).word Pool.settledUnpaid = (B P).word Pool.settledUnpaid) (till : Till (C E))
+    (unpaid : (C P).word Pool.settledUnpaid = (B P).word Pool.settledUnpaid) (till : Till P (C E))
     (least : amount (B E) ≤ amount (C E))
     (x : ∀ k, X k → (∀ n, ¬ Record W n (B k) ∧ ¬ Record W n (C k)) ∧ ¬ Live W P (B k) ∧ ¬ Live W P (C k)) :
     Quiet W P E B C where
@@ -267,7 +277,7 @@ theorem Moved.quiet (m : Moved W X B C) (pool : PoolOf W E (C P))
   least := least
 
 /-- **What other programs do is quiet.** -/
-theorem foreign_quiet (f : PoolOf W E (B P)) (h : Foreign W E B C) : Quiet W P E B C := by
+theorem foreign_quiet (f : PoolOf W E (B P)) (h : Foreign W P E B C) : Quiet W P E B C := by
   have p := h.kept P f.owner
   exact h.moved.quiet (by rw [p]; exact f) (by rw [p]) (by rw [p]) (by rw [p]) h.till h.least fun _ no => no.elim
 
@@ -279,7 +289,7 @@ theorem settle_follows {n paid : UInt64} {R : Pubkey} (f : Follows W P E B L) (m
     (unpaid : ((C P).word Pool.settledUnpaid).toNat = ((B P).word Pool.settledUnpaid).toNat + paid.toNat)
     (made : Record W n (C R)) (shares : (C R).word End.shares = (B P).word Pool.lockedShares)
     (payment : (C R).word End.payment = paid)
-    (till : Till (C E)) (covered : ((C P).word Pool.settledUnpaid).toNat ≤ (amount (C E)).toNat) :
+    (till : Till P (C E)) (covered : ((C P).word Pool.settledUnpaid).toNat ≤ (amount (C E)).toNat) :
     Follows W P E C (L.settle paid.toNat) := by
   have now : n.toNat = L.epoch := by rw [at_]; exact f.epoch
   have fresh (k : Pubkey) (h : k = P ∨ k = R) : (∀ i, ¬ Record W i (B k)) ∧ ¬ Live W P (B k) := by
@@ -341,7 +351,7 @@ theorem collect_follows {K R : Pubkey} (v : Inv L) (f : Follows W P E B L) (m : 
     (gone : ¬ Marked W (C K)) (pool : PoolOf W E (C P)) (locked : (C P).word Pool.lockedShares = (B P).word Pool.lockedShares)
     (epoch : (C P).word Pool.lockEpoch = (B P).word Pool.lockEpoch)
     (unpaid : ((C P).word Pool.settledUnpaid).toNat + partOf (B K) (B R) = ((B P).word Pool.settledUnpaid).toNat)
-    (till : Till (C E)) (covered : ((C P).word Pool.settledUnpaid).toNat ≤ (amount (C E)).toNat) :
+    (till : Till P (C E)) (covered : ((C P).word Pool.settledUnpaid).toNat ≤ (amount (C E)).toNat) :
     ∃ M, Move L M ∧ Follows W P E C M := by
   have member := f.listed K lot
   obtain ⟨before, after, split⟩ := List.append_of_mem member
@@ -392,7 +402,7 @@ theorem lock_follows {K : Pubkey} {len : UInt64} (f : Follows W P E B L) (m : Mo
     (locked : ((C P).word Pool.lockedShares).toNat = ((B P).word Pool.lockedShares).toNat + len.toNat)
     (epoch : (C P).word Pool.lockEpoch = (B P).word Pool.lockEpoch)
     (unpaid : (C P).word Pool.settledUnpaid = (B P).word Pool.settledUnpaid)
-    (till : Till (C E)) (least : amount (B E) ≤ amount (C E)) :
+    (till : Till P (C E)) (least : amount (B E) ≤ amount (C E)) :
     Move L (L.lock K len.toNat) ∧ Follows W P E C (L.lock K len.toNat) := by
   have positive : 0 < len.toNat := Nat.pos_of_ne_zero fun z => some' (UInt64.toNat_inj.mp z)
   have free : ∀ e ∈ L.opened, e.key ≠ K := fun e me q => (x K own.2).2.1 (q ▸ (f.held e me).1)

@@ -451,11 +451,28 @@ theorem fees_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat
 
 /-! ### ClaimFees -/
 
+/-- `x` is an account of the Token program whose authority is `o`. -/
+def Purse (s : SvmState) (x : UInt64) (o : Pubkey) : Prop :=
+  readPubkey s (x + 40) = tokenProgram ∧ readPubkey s (x + 88 + Tok.owner) = o
+
+instance (s : SvmState) (x : UInt64) (o : Pubkey) : Decidable (Purse s x o) := by unfold Purse; infer_instance
+
+theorem Purse.of {s : SvmState} {x : UInt64} {m o : Pubkey} (h : Usable s x m o) : Purse s x o := ⟨h.1, h.2.2.2.1⟩
+
+theorem Purse.back {k : Nat} {s t : SvmState} {x : UInt64} {o : Pubkey} (h : Purse t x o) (u : Uses k s t)
+    (n : Near s x ∧ Near s (x + 88)) : Purse s x o :=
+  ⟨(u.name n.1 (by decide)).symm.trans h.1, (u.name n.2 (by decide)).symm.trans h.2⟩
+
+/-- The owner of the treasury's accounts, as the policy fixes it. -/
+def treasury : Pubkey := ⟨Policy.LP_TREASURY_OWNER_0, Policy.LP_TREASURY_OWNER_1, Policy.LP_TREASURY_OWNER_2,
+  Policy.LP_TREASURY_OWNER_3⟩
+
 instance (d q : UInt64) : Silent (requireTreasury d q) := by silent [requireTreasury]
 
-/-- The treasury's quote account belongs to the Token program. -/
+/-- The treasury's quote account belongs to the Token program, and its authority is the treasury. -/
 theorem treasury_ok {dest quote : UInt64} {u : Unit} {s t : SvmState} (h : requireTreasury dest quote s = .ok u t)
-    (room : 32 ≤ s.stackSp.toNat) (n : Near s dest) : Uses 32 s t ∧ readPubkey s (dest + 40) = tokenProgram := by
+    (room : 32 ≤ s.stackSp.toNat) (n : Near s dest ∧ Near s (dest + 88)) :
+    Uses 32 s t ∧ Purse s dest treasury := by
   unfold requireTreasury at h
   obtain ⟨o, s0, al, h1⟩ := bind_ok.mp h
   obtain ⟨_, s1, w1, h2⟩ := bind_ok.mp h1
@@ -475,13 +492,37 @@ theorem treasury_ok {dest quote : UInt64} {u : Unit} {s t : SvmState} (h : requi
   have k4 : Wrote o.toNat 32 s3 s4 := by rw [store64_ok.mp w4]; exact in64 (by decide) fit
   have uses : Uses 32 s s4 := us.wrote (((k1.also k2).also k3).also k4) (by omega)
   rw [e6, e5]
-  exact ⟨uses, (uses.name n (by decide)).symm.trans (good yes).1⟩
+  have named : readPubkey s4 o = treasury := by
+    have at' (q : UInt64) (l : q.toNat ≤ 24) : (o + q).toNat = o.toNat + q.toNat := plus (by omega)
+    have o8 := at' 8 (by decide); have o16 := at' 16 (by decide); have o24 := at' 24 (by decide)
+    have n8 : (8 : UInt64).toNat = 8 := rfl
+    have n16 : (16 : UInt64).toNat = 16 := rfl
+    have n24 : (24 : UInt64).toNat = 24 := rfl
+    have x1 := store64_ok.mp w1; rw [UInt64.add_zero] at x1
+    have x2 := store64_ok.mp w2; have x3 := store64_ok.mp w3; have x4 := store64_ok.mp w4
+    have p2 := wrote64 s1 (p := o + 8) (v := Policy.LP_TREASURY_OWNER_1) (by omega)
+    have p3 := wrote64 s2 (p := o + 16) (v := Policy.LP_TREASURY_OWNER_2) (by omega)
+    have p4 := wrote64 s3 (p := o + 24) (v := Policy.LP_TREASURY_OWNER_3) (by omega)
+    rw [← x2] at p2; rw [← x3] at p3; rw [← x4] at p4
+    have v1 : s4.readU64 o = Policy.LP_TREASURY_OWNER_0 := by
+      rw [p4.r64 (by omega) (by omega), p3.r64 (by omega) (by omega), p2.r64 (by omega) (by omega), x1]
+      exact SvmState.readU64_writeU64_same ..
+    have v2 : s4.readU64 (o + 8) = Policy.LP_TREASURY_OWNER_1 := by
+      rw [p4.r64 (by omega) (by omega), p3.r64 (by omega) (by omega), x2]; exact SvmState.readU64_writeU64_same ..
+    have v3 : s4.readU64 (o + 16) = Policy.LP_TREASURY_OWNER_2 := by
+      rw [p4.r64 (by omega) (by omega), x3]; exact SvmState.readU64_writeU64_same ..
+    have v4 : s4.readU64 (o + 24) = Policy.LP_TREASURY_OWNER_3 := by rw [x4]; exact SvmState.readU64_writeU64_same ..
+    unfold readPubkey treasury
+    rw [v1, v2, v3, v4]
+  have paid := Purse.of (good yes)
+  rw [named] at paid
+  exact ⟨uses, paid.back uses n⟩
 
 /-- **`ClaimFees`** writes two words of the pool, and only the fee escrow and the treasury's quote account besides. -/
 theorem claim_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 5) (own : Near s program)
     (stack : 4096 ≤ s.stackSp.toNat) (run : claimFees arr program s = .ok () t) (spaced : Spaced room s arr 5)
     (lens : Lengths room s arr 5) (kp : KeyApart s arr 0 [1, 3]) :
-    IsPool s (role s arr 0) program ∧ readPubkey s (role s arr 3 + 40) = tokenProgram ∧ Passes s t arr 5 0 [] [1, 3] := by
+    IsPool s (role s arr 0) program ∧ Purse s (role s arr 3) treasury ∧ Passes s t arr 5 0 [] [1, 3] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
@@ -500,9 +541,9 @@ theorem claim_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Na
   have q1 := u1.room; have q1' := u1.low
   have go2 := past_token <| past_quote <| past_key go1
   obtain ⟨_, z2, tr, go3⟩ := bind_ok.mp go2
-  have n3 := (near (a 3 (by decide)) top).1
+  have n3 := near (a 3 (by decide)) top
   obtain ⟨u2, paid⟩ := treasury_ok tr (by omega)
-    (show Near z1 (role s arr 3) from ⟨Nat.le_trans q1' n3.1, n3.2⟩)
+    ⟨⟨Nat.le_trans q1' n3.1.1, n3.1.2⟩, ⟨Nat.le_trans q1' n3.2.1, n3.2.2⟩⟩
   have u := u1.trans u2
   have q2 := u.room; have q2' := u.low
   have held' := past_balance go3
@@ -565,7 +606,7 @@ theorem claim_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Na
     · rw [nm 0 (by decide), nm 3 (by decide)]; exact kp 3 (by simp)
     · exact absurd rfl w
   rw [e8]
-  exact ⟨pool_back isPool (Uses.refl s) (near p0 top) own, (u1.name n3 (by decide)).symm.trans paid,
+  exact ⟨pool_back isPool (Uses.refl s) (near p0 top) own, paid.back u1 n3,
       (g5.trans g6 sub).passes i spaced⟩
 
 /-! ### CollectLpRequest -/
@@ -589,10 +630,10 @@ theorem collecting_same {arr p : UInt64} {u : Unit} {s t : SvmState} (h : collec
   steps [collectAccounts, acc_ok, key_ok, quote_ok, token_ok] at h
   exact h.2.2.2.2.2
 
-/-- A component that is owed goes to an account of the Token program. -/
+/-- A component that is owed goes to an account of the Token program that the owner controls. -/
 theorem component_ok {dest mint owner owed : UInt64} {u : Unit} {s t : SvmState}
     (h : checkComponent dest mint owner owed s = .ok u t) :
-    t = s ∧ (owed ≠ 0 → readPubkey s (dest + 40) = tokenProgram) := by
+    t = s ∧ (owed ≠ 0 → Purse s dest (readPubkey s owner)) := by
   unfold checkComponent at h
   split at h
   · obtain ⟨z, rfl⟩ := require_ok.mp h
@@ -604,7 +645,7 @@ theorem component_ok {dest mint owner owed : UInt64} {u : Unit} {s t : SvmState}
   · obtain ⟨_, _, k, h1⟩ := bind_ok.mp h
     obtain ⟨yes, e⟩ := require_ok.mp h1
     obtain ⟨e', good⟩ := usable_ok k
-    exact ⟨e.trans e', fun _ => (good yes).1⟩
+    exact ⟨e.trans e', fun _ => .of (good yes)⟩
 
 /-- A payment out of an escrow, prepared in the two words at `args`: at most one transfer, none for zero. -/
 theorem escrow_goes {room : UInt64 → Nat} {K V : UInt64 → Prop} {token escrow dest mint amount pool args : UInt64} {s t : SvmState}
@@ -711,7 +752,7 @@ theorem collect_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → 
     (lens : Lengths room s arr 10) (kp : KeyApart s arr 1 (sentTo s arr)) :
     IsPool s (role s arr 1) program ∧ LpRequestSteps.IsRequest s (role s arr 2) (role s arr 1) program ∧
       LpRedeemSteps.ClosedRequest t (role s arr 2) ∧
-      (∀ j ∈ sentTo s arr, j ∈ [(3 : UInt64), 4] ∨ readPubkey s (role s arr j + 40) = tokenProgram) ∧
+      (∀ j ∈ sentTo s arr, j ∈ [(3 : UInt64), 4] ∨ Purse s (role s arr j) (nameOf s arr 0)) ∧
       Passes s t arr 10 1 [2] (sentTo s arr) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -831,6 +872,8 @@ theorem collect_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → 
       · change (role s arr 0).toNat + 10328 ≤ (role s arr j).toNat at e; omega
       · change (role s arr j).toNat + 10328 ≤ (role s arr 0).toNat at e; omega
   have asksS := asks.same u1 n2 n1.1 own
+  have owner : readPubkey z2 (AccountView.keyPtr (role s arr 0)) = nameOf s arr 0 :=
+    u.name (near (a 0 (by decide)) top).1 (o := 8) (by decide)
   have two : role s arr 1 ≠ role s arr 2 := fun e => by
     have x : s.readU64 (role s arr 2 + 80) = requestSize := asksS.size
     rw [← e, isPool.2.1] at x
@@ -842,9 +885,9 @@ theorem collect_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → 
       (stays j l fun e => y 2 (by simp) (by unfold nameOf; rw [e]))⟩
   rcases sent_from m with ⟨n, rfl | rfl⟩ | ⟨n, rfl | rfl⟩
   · exact .inl (by simp)
-  · exact .inr ((u.name n5.1 (by decide)).symm.trans (good1 n))
+  · exact .inr (owner ▸ (good1 n).back u n5)
   · exact .inl (by simp)
-  · exact .inr ((u.name n6.1 (by decide)).symm.trans (good2 n))
+  · exact .inr (owner ▸ (good2 n).back u n6)
 
 /-! ### An account that an instruction closes -/
 

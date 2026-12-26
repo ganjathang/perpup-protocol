@@ -23,10 +23,6 @@ open PerpUpG0004.CurveChecks (Words arr prog base putKey putWords holding quoteM
 
 /-! ### What each run is asked -/
 
-def sameKey (s : SvmState) (x y : UInt64) : Bool :=
-  s.readU64 (x + 8) == s.readU64 (y + 8) && s.readU64 (x + 16) == s.readU64 (y + 16) && s.readU64 (x + 24) == s.readU64 (y + 24) &&
-    s.readU64 (x + 32) == s.readU64 (y + 32)
-
 /-- The key at position `x` is none of those at `js`. -/
 def apart (s : SvmState) (x : UInt64) (js : List UInt64) : Bool := js.all fun j => !sameKey s (role s arr x) (role s arr j)
 
@@ -46,11 +42,11 @@ def idle (p : Place) : Bool := !marked p || (image p.1 p.2).word 0 == lotMagic &
 
 /-- The premises of `Passing` and its conclusions, for a run of `n` accounts with the pool at `p`: every account is at one of the
     places `base i`, which are 32,768 bytes apart, with its length recorded and small enough; two positions with one key hold one
-    account; the pool records the key of the release escrow, before and after; pool and release escrow are none of the accounts
-    `js`; those at `bound` have no mark before, those at `js`
-    none after; the three words of the pool stay, and so does every account that is none of the listed ones; and what
-    the run creates, closes or leaves as a receipt, `own`, was the Wrapper's or unused and is no epoch record and no lot with
-    shares, before and after. -/
+    account; the pool records the key of the release escrow, before and after, and for none of its other accounts; the pool is none
+    of the accounts `js`; `Mute` and `Distinct`; and, which now follows, the release escrow is none of the accounts `js`; those at
+    `bound` have no mark before, those at `js` none after; the three words of the pool stay, and so does every account that is none
+    of the listed ones; and what the run creates, closes or leaves as a receipt, `own`, was the Wrapper's or unused and is no epoch
+    record and no lot with shares, before and after. -/
 def passes (r : SvmStep Unit) (s : SvmState) (n : Nat) (p : UInt64) (own bound js : List UInt64) : Bool :=
   let t := exit r s
   let all := (List.range n).map UInt64.ofNat
@@ -60,6 +56,7 @@ def passes (r : SvmStep Unit) (s : SvmState) (n : Nat) (p : UInt64) (own bound j
     s.callerSlotOrigDataLens (role s arr i) == some (s.readU64 (role s arr i + 80))) &&
   (all.all fun i => all.all fun j => role s arr i == role s arr j || !sameKey s (role s arr i) (role s arr j)) &&
   apart s p js && namesTill s (role s arr p) escrowKey && namesTill t (role s arr p) escrowKey &&
+    namesOthers s (role s arr p) escrowKey && mute s n (role s arr p) escrowKey && distinct s (role s arr p) escrowKey &&
     (js.all fun j => !nameIs s (role s arr j) escrowKey) &&
   (bound.all fun j => !marked (at' s j)) && (js.all fun j => !marked (at' t j)) &&
   books (at' t p) == books (at' s p) &&
@@ -74,9 +71,12 @@ def start : SvmState := putKey (LpRequestChecks.asking 1) (base 1 + 88 + Pool.re
 /-- The accounts at these places, in this order. -/
 def list (s : SvmState) (l : List UInt64) : SvmState := putKey (lay (l.map fun i => (s, base i)) s) prog programId
 
+/-- The same with the pool in front, which does not sign; `lay` lets the first account sign. -/
+def unsigned (s : SvmState) (l : List UInt64) : SvmState := (list s l).writeU8 (base 0 + 1) 0
+
 /-! ### SettleFees and ClaimFees -/
 
-def fees : SvmState := list start [1, 3, 4, 6, 7, 8, 9, 10, 11, 12]
+def fees : SvmState := unsigned start [1, 3, 4, 6, 7, 8, 9, 10, 11, 12]
 def afterFees := settleFeesAlone arr prog fees
 
 /- The market's reward of 1,003 arrives, and the capital grows by the pool's part of it. -/
@@ -88,7 +88,7 @@ def afterFees := settleFeesAlone arr prog fees
 def treasury : SvmState :=
   holding start 22 (0x2222, 9, 9, 9) quoteMint
     (Policy.LP_TREASURY_OWNER_0, Policy.LP_TREASURY_OWNER_1, Policy.LP_TREASURY_OWNER_2, Policy.LP_TREASURY_OWNER_3) 3
-def claim : SvmState := list treasury [1, 7, 10, 22, 11]
+def claim : SvmState := unsigned treasury [1, 7, 10, 22, 11]
 def afterClaim := claimFees arr prog claim
 
 /- The 50 that are held for the treasury. -/
@@ -140,7 +140,7 @@ def afterTerminal := redeemResolved arr data prog terminal
 def ownerless : SvmState :=
   putWords resolved [(base 2 + 88 + mintSupply, 0), (base 1 + 88 + Pool.pendingDepositQuote, 0),
     (base 1 + 88 + Pool.pendingRedeemShares, 0), (base 1 + 88 + Pool.owedQuote, 0), (base 1 + 88 + Pool.owedShares, 0)]
-def orphan : SvmState := list ownerless [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+def orphan : SvmState := unsigned ownerless [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
 def afterOrphan := recoverOrphan arr prog orphan
 
 #guard passes afterOrphan orphan 13 0 [] [2, 3, 6, 8] [2, 3, 6, 8] && apart orphan 2 [3, 6, 8] && apart orphan 3 [2, 6, 8] &&

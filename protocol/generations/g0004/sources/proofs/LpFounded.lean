@@ -105,6 +105,99 @@ theorem reserve_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : 
     rw [q, names i li, (low x ax).key ax (by decide), (low _ (a.input.acc i li)).key (a.input.acc i li) (by decide)]
     exact keys i mi
 
+/-! ### The keys that the two compare -/
+
+/-- The DEX of Core, a constant of the program. -/
+def dex : Pubkey := ⟨DEX_0, DEX_1, DEX_2, DEX_3⟩
+
+section
+variable {k n : Nat} {s v : SvmState} {arr j : UInt64} {w0 w1 w2 w3 : UInt64}
+
+/-- A signer flag that a run reads before anything but stack was written is that of the entry. -/
+theorem signs_back (i : Input s arr n) (us : Uses k s v) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (l : j.toNat < n)
+    (h : (v.readU8 (v.readU64 (arr + 8 * j) + 1) != 0) = true) : s.readU8 (role s arr j + 1) ≠ 0 := by
+  rw [i.same us.ran j l, us.byte (near (i.acc j l) top).1 (by decide)] at h
+  simpa using h
+
+/-- So is a key. -/
+theorem key_back (i : Input s arr n) (us : Uses k s v) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (l : j.toNat < n)
+    (h : decide (readPubkey v (AccountView.keyPtr (v.readU64 (arr + 8 * j))) = ⟨w0, w1, w2, w3⟩) = true) :
+    nameOf s arr j = ⟨w0, w1, w2, w3⟩ := by
+  rw [i.same us.ran j l] at h
+  exact (us.name (near (i.acc j l) top).1 (o := 8) (by decide)).symm.trans (of_decide_eq_true h)
+end
+
+/-- An accepted `graduate` has found that the payer signs and that account 11 is the vault. -/
+theorem graduate_known {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
+    (e : Laid s arr) : s.readU8 (role s arr 0 + 1) ≠ 0 ∧ nameOf s arr 11 = LpKeys.vault := by
+  obtain ⟨ctx, values, clock, c, a, run⟩ := graduation_run h
+  have h := run.before
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have top := e.top; have room := e.room
+  rw [handover_split] at h
+  take_step r m first at h
+  clear h
+  unfold toChecked at first
+  have n64 : Ctx.block.toNat = 64 := rfl
+  have n56 : Val.block.toNat = 56 := rfl
+  have n40 : (40 : UInt64).toNat = 40 := rfl
+  take_step ctx' v1 al1 at first
+  take_step values' v2 al2 at first
+  take_step clock' v3 al3 at first
+  obtain ⟨p1, sp1, u1⟩ := alloc_ok al1 (by decide) (by omega)
+  have z1 : v1.stackSp.toNat = ctx'.toNat := by rw [sp1]
+  obtain ⟨p2, sp2, u2⟩ := alloc_ok al2 (by decide) (by omega)
+  have z2 : v2.stackSp.toNat = values'.toNat := by rw [sp2]
+  obtain ⟨p3, sp3, u3⟩ := alloc_ok al3 (by decide) (by omega)
+  rw [z1] at p2
+  rw [z2] at p3
+  rw [n64] at p1 u1; rw [n56] at p2 u2; rw [n40] at p3 u3
+  take_step rc v4 ck at first
+  have clocked := clock_wrote ck (by omega)
+  past first
+  take_step _x v5 d1 at first
+  take_step _x v6 d2 at first
+  take_step _x v7 d3 at first
+  have o0 : (ctx' + Ctx.list).toNat = ctx'.toNat := by rw [show ctx' + Ctx.list = ctx' from UInt64.add_zero _]
+  have o8 : (ctx' + Ctx.data).toNat = ctx'.toNat + 8 := plus (show ctx'.toNat + 8 < _ by omega)
+  have o16 : (ctx' + Ctx.program).toNat = ctx'.toNat + 16 := plus (show ctx'.toNat + 16 < _ by omega)
+  have us : Uses 160 s v7 := (((((u1.trans u2).trans u3).wrote clocked (by omega)).wrote (stored64 d1 (by omega))
+    (by omega)).wrote (stored64 d2 (by omega)) (by omega)).wrote (stored64 d3 (by omega)) (by omega)
+  take_step _x v8 fixed at first
+  clear first
+  have i := e.accounts.input
+  steps [checkFixed, GraduationProofs.acc_ok, keyAt, signer_ok, LpSteps.is_ok] at fixed
+  obtain ⟨payer, _, _, w, _, _, key, -, -, -, -, -, -, -, safe, -⟩ := fixed
+  obtain rfl := (LpSteps.writes_ok w).symm
+  obtain rfl := (reads key).symm
+  exact ⟨signs_back i us top (by decide) payer, key_back i us top (by decide) safe⟩
+
+/-- An accepted `reserveMarket` has found that the payer signs and that account 2 is the DEX. -/
+theorem reserve_known {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : reserveMarket arr data program s = .ok u t)
+    (a : Ten s arr) : s.readU8 (role s arr 0 + 1) ≠ 0 ∧ nameOf s arr 2 = dex := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have top := a.top; have room := a.room
+  obtain ⟨keys, c, ceiling, buf, seeds, m, n, x, run⟩ := reservation_run h
+  have h := run.prefix_
+  unfold toCreate at h
+  have n184 : Keys.block.toNat = 184 := rfl
+  have n136 : Keys.number.toNat = 136 := rfl
+  take_step k v0 al at h
+  obtain ⟨e, sp0, u0⟩ := alloc_ok al (by decide) (by omega)
+  rw [n184] at e u0
+  past h
+  take_step _x v1 d1 at h
+  have o : (k + Keys.number).toNat = k.toNat + 136 := plus (show k.toNat + 136 < _ by omega)
+  have us : Uses 184 s v1 := u0.wrote (stored64 d1 (by omega)) (by omega)
+  take_step _x v2 fixed at h
+  clear h
+  steps [checkReserveFixed, GraduationProofs.acc_ok, keyAt, signer_ok, LpSteps.is_ok] at fixed
+  obtain ⟨payer, _, _, w0, _, _, w1, _, _, w2, named, -⟩ := fixed
+  obtain rfl := (LpSteps.writes_ok w0).symm
+  obtain rfl := (LpSteps.writes_ok w1).symm
+  obtain rfl := (LpSteps.writes_ok w2).symm
+  exact ⟨signs_back a.input us top (by decide) payer, key_back a.input us top (by decide) named⟩
+
 /-! ### The two as one -/
 
 /-- An accepted run of one of the two, with the premises about the entry state. `n` is the count of its accounts. The lists are the
@@ -127,13 +220,20 @@ def Blank (s : SvmState) (x : UInt64) : Prop :=
 theorem Blank.empty {s : SvmState} {x : UInt64} (h : s.readU64 (x + 80) = 0) : Blank s x :=
   ⟨by rw [h]; decide, by rw [h]; decide, .inl h⟩
 
+/-- The positions in the list of `Graduate` of the share mint, which is compared with the curve record, and of the curve's two
+    escrows, which `Graduate` leaves to the Curve to check. The list of `ReserveMarket` has none of them among `bound`. -/
+def loose : List UInt64 := [9, 25, 26]
+
 /-- What the history needs to know of such a run. -/
 structure Founds (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (n : Nat) (own bound js : List UInt64) : Prop where
   input : Input s arr n
   small : ∀ j ∈ own ++ js, j.toNat < n
+  low : ∀ j ∈ bound, j.toNat < n
   spares : ∀ i : UInt64, i.toNat < n → (∀ j ∈ own ++ js, nameOf s arr i ≠ nameOf s arr j) → Same (role s arr i) s t
   /-- What may be written and is not one of the accounts `bound` is none of the accounts that count. -/
   blank : ∀ j ∈ own ++ js, j ∈ bound ∨ Blank s (role s arr j)
+  /-- Of the accounts `bound` all but those at the positions `loose` sign or have the key of the vault or of the DEX. -/
+  known : ∀ j ∈ bound, j ∈ loose ∨ s.readU8 (role s arr j + 1) ≠ 0 ∨ nameOf s arr j = LpKeys.vault ∨ nameOf s arr j = dex
   /-- What the Wrapper itself writes is a pool. -/
   born : ∀ j ∈ own, t.readU64 (role s arr j + 88) = poolMagic
 
@@ -156,7 +256,8 @@ theorem accepted_founds {room : UInt64 → Nat} {s t : SvmState} {arr program : 
   cases h with
   | graduate run e =>
     obtain ⟨spares, unborn_, market, curve, mark⟩ := graduate_spares run e space lens
-    refine ⟨e.accounts.input, thirty (by decide), fun i li keys => ?_, fun j m => ?_, fun j m => ?_⟩
+    refine ⟨e.accounts.input, thirty (by decide), thirty (by decide), fun i li keys => ?_, fun j m => ?_, fun j m => ?_,
+      fun j m => ?_⟩
     · exact spares _ (e.accounts.input.acc i li) (fun k lk => space k i lk li) fun j m => keys j
         (among (l := written) (by decide) j m)
     · have twelve : Blank s (role s arr 12) := by
@@ -171,10 +272,19 @@ theorem accepted_founds {room : UInt64 → Nat} {s t : SvmState} {arr program : 
           | exact .inr twelve
           | exact .inr last
           | exact .inr (.empty (unborn_ _ (by decide)))
+    · obtain ⟨payer, safe⟩ := graduate_known run e
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+      rcases m with rfl | rfl | rfl | rfl | rfl
+      · exact .inr (.inl payer)
+      · exact .inl (by decide)
+      · exact .inr (.inr (.inl safe))
+      · exact .inl (by decide)
+      · exact .inl (by decide)
     · rw [List.mem_singleton.mp m]; exact mark
   | reserve run a deep =>
     obtain ⟨spares, none_⟩ := reserve_spares run a deep space lens
-    refine ⟨a.input, fun j m => ?_, fun i li keys => ?_, fun j m => ?_, fun j m => absurd m List.not_mem_nil⟩
+    refine ⟨a.input, fun j m => ?_, LpTerminal.small rfl, fun i li keys => ?_, fun j m => ?_, fun j m => ?_,
+      fun j m => absurd m List.not_mem_nil⟩
     · simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl | rfl <;> decide
     · exact spares _ (a.input.acc i li) (fun k lk => space k i lk li) keys
@@ -183,6 +293,11 @@ theorem accepted_founds {room : UInt64 → Nat} {s t : SvmState} {arr program : 
       · exact .inl (by decide)
       · exact .inr (.empty none_)
       · exact .inl (by decide)
+    · obtain ⟨payer, named⟩ := reserve_known run a
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+      rcases m with rfl | rfl
+      · exact .inr (.inl payer)
+      · exact .inr (.inr (.inr named))
 
 /-! ### `Identity` -/
 

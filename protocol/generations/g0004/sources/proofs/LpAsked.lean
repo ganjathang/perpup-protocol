@@ -352,14 +352,19 @@ theorem absent_is {a e : UInt64} {o : Bool} {u : Unit} {s t v : SvmState} (h1 : 
   exact ⟨rfl, eq_of_beq yes.1, of_decide_eq_true yes.2⟩
 
 theorem deposit_checked {arr data p : UInt64} {u : Unit} {s t : SvmState} (h : checkDeposit arr data p s = .ok u t) :
-    t = s ∧ readPubkey s (role s arr 10 + 8) = ⟨0, 0, 0, 0⟩ ∧ readPubkey s (role s arr 5 + 40) = tokenProgram := by
+    t = s ∧ readPubkey s (role s arr 10 + 8) = ⟨0, 0, 0, 0⟩ ∧ Purse s (role s arr 5) (nameOf s arr 0) ∧
+      nameOf s arr 3 = readPubkey s (p + Pool.depositEscrow) := by
   have e := reads h
   unfold checkDeposit at h
   have a1 := past_acc h
-  obtain ⟨_, _, k, a2⟩ := bind_ok.mp a1
-  obtain rfl := (reads k).symm
-  have a3 := past_key a2
-  have a4 := past_key (past_acc a3)
+  obtain ⟨user, _, k, a2⟩ := bind_ok.mp a1
+  steps [keyAt, acc_ok] at k
+  obtain ⟨named, ek⟩ := k
+  rw [ek] at a2
+  have a3 := past_acc (past_key a2)
+  obtain ⟨_, _, k3, a4⟩ := bind_ok.mp a3
+  obtain ⟨third, ek⟩ := key_ok.mp k3
+  rw [ek] at a4
   have a5 := past_key (past_acc a4)
   have a6 := past_quote (past_acc a5)
   have a7 := past_token (past_acc a6)
@@ -374,17 +379,24 @@ theorem deposit_checked {arr data p : UInt64} {u : Unit} {s t : SvmState} (h : c
   obtain ⟨_, _, tk, b5⟩ := bind_ok.mp b4
   obtain ⟨rfl, own⟩ := tokens_ok tk
   obtain ⟨yes, -⟩ := past_require b5
-  exact ⟨e, z, (own yes).1⟩
+  have q := own yes
+  rw [named] at q
+  exact ⟨e, z, ⟨q.1, q.2.2.2⟩, third⟩
 
 theorem redeem_checked {arr data p : UInt64} {u : Unit} {s t : SvmState} (h : checkRedeem arr data p s = .ok u t) :
-    t = s ∧ readPubkey s (role s arr 9 + 8) = ⟨0, 0, 0, 0⟩ ∧ readPubkey s (role s arr 5 + 40) = tokenProgram := by
+    t = s ∧ readPubkey s (role s arr 9 + 8) = ⟨0, 0, 0, 0⟩ ∧ Purse s (role s arr 5) (nameOf s arr 0) ∧
+      nameOf s arr 3 = readPubkey s (p + Pool.shareEscrow) := by
   have e := reads h
   unfold checkRedeem at h
   have a1 := past_acc h
-  obtain ⟨_, _, k, a2⟩ := bind_ok.mp a1
-  obtain rfl := (reads k).symm
-  have a3 := past_key a2
-  have a4 := past_key (past_acc a3)
+  obtain ⟨user, _, k, a2⟩ := bind_ok.mp a1
+  steps [keyAt, acc_ok] at k
+  obtain ⟨named, ek⟩ := k
+  rw [ek] at a2
+  have a3 := past_acc (past_key a2)
+  obtain ⟨_, _, k3, a4⟩ := bind_ok.mp a3
+  obtain ⟨third, ek⟩ := key_ok.mp k3
+  rw [ek] at a4
   have a5 := past_key (past_acc a4)
   have a7 := past_token (past_acc a5)
   obtain ⟨_, _, sy, a8⟩ := bind_ok.mp (past_acc a7)
@@ -398,7 +410,9 @@ theorem redeem_checked {arr data p : UInt64} {u : Unit} {s t : SvmState} (h : ch
   obtain ⟨_, _, tk, b5⟩ := bind_ok.mp b4
   obtain ⟨rfl, own⟩ := tokens_ok tk
   obtain ⟨yes, -⟩ := past_require b5
-  exact ⟨e, z, (own yes).1⟩
+  have q := own yes
+  rw [named] at q
+  exact ⟨e, z, ⟨q.1, q.2.2.2⟩, third⟩
 
 /-! ### The block, up to the creation -/
 
@@ -895,7 +909,7 @@ theorem deposit_noted {arr data program b : UInt64} {s z t : SvmState} {k : Nat}
 /-- **`RequestDeposit` up to its first write to an account.** The checks, and the block with what the request is made of. -/
 theorem deposit_prepared {arr data program : UInt64} {s t : SvmState} (i : Input s arr 11)
     (stack : 4096 ≤ s.stackSp.toNat) (run : requestDeposit arr data program s = .ok () t) :
-    IsPool s (role s arr 1) program ∧ readPubkey s (role s arr 5 + 40) = tokenProgram ∧ Unused s (role s arr 4) ∧
+    IsPool s (role s arr 1) program ∧ Purse s (role s arr 5) (nameOf s arr 0) ∧ Unused s (role s arr 4) ∧
       ∃ b y, Fill s (asks s arr 10 program) b 600 y [Ask.system, Ask.program, Ask.request, Ask.pool, Ask.user] ∧
         depositEnd arr data (role s arr 1 + 88) b y = .ok () t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -908,9 +922,12 @@ theorem deposit_prepared {arr data program : UInt64} {s t : SvmState} (i : Input
   obtain ⟨p, z, c2, run⟩ := bind_ok.mp (past_acc run)
   obtain ⟨rfl, us, isPool⟩ := pool_ok c2 (by omega)
   obtain ⟨_, _, c3, run⟩ := bind_ok.mp run
-  obtain ⟨e3, -, c5⟩ := deposit_checked c3
+  obtain ⟨e3, -, c5, -⟩ := deposit_checked c3
   obtain rfl := e3.symm
-  rw [show role z arr 5 = role s arr 5 from i.same us.ran 5 (by decide), us.name (ne 5 (by decide)).1 (by decide)] at c5
+  rw [show role z arr 5 = role s arr 5 from i.same us.ran 5 (by decide),
+    show nameOf z arr 0 = nameOf s arr 0 from (congrArg (fun x => readPubkey z (x + 8)) (i.same us.ran 0 (by decide))).trans
+      (us.name (ne 0 (by decide)).1 (by decide))] at c5
+  have c5 := c5.back us (ne 5 (by decide))
   obtain ⟨b, y0, al, run⟩ := bind_ok.mp run
   have g0 := block_begun (f := asks s arr 10 program) us (setting_ok c2) al (by omega) top
   have r0 := g0.uses.room
@@ -930,7 +947,7 @@ theorem deposit_prepared {arr data program : UInt64} {s t : SvmState} (i : Input
 theorem deposit_asked {arr data program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 11) (own : Near s program)
     (stack : 4096 ≤ s.stackSp.toNat) (run : requestDeposit arr data program s = .ok () t) (spaced : Spaced room s arr 11)
     (lens : Lengths room s arr 11) (kp : KeyApart s arr 1 [0, 3, 5]) (kq : KeyApart s arr 1 [4]) :
-    IsPool s (role s arr 1) program ∧ readPubkey s (role s arr 5 + 40) = tokenProgram ∧ Unused s (role s arr 4) ∧
+    IsPool s (role s arr 1) program ∧ Purse s (role s arr 5) (nameOf s arr 0) ∧ Unused s (role s arr 4) ∧
       Receipt t (role s arr 4) ∧ Passes s t arr 11 1 [4] [0, 3, 5] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -1138,7 +1155,7 @@ def Lotless (s : SvmState) (data : UInt64) : Prop := (!((s.readU8 (data + 17)).t
 theorem redeem_prepared {arr data program : UInt64} {s t : SvmState} (i : Input s arr 11)
     (stack : 4096 ≤ s.stackSp.toNat) (run : requestRedeem arr data program s = .ok () t) :
     IsPool s (role s arr 1) program ∧ readPubkey s (role s arr 9 + 8) = ⟨0, 0, 0, 0⟩ ∧
-      readPubkey s (role s arr 5 + 40) = tokenProgram ∧ Unused s (role s arr 4) ∧
+      Purse s (role s arr 5) (nameOf s arr 0) ∧ Unused s (role s arr 4) ∧
       ∃ b y w, Fill s (asks s arr 9 program) b 600 y [Ask.system, Ask.program, Ask.request, Ask.pool, Ask.user] ∧
         redeemOpen arr data (role s arr 1 + 88) b (!((s.readU8 (data + 17)).toUInt64 &&& flagNoLock == 0)) y = .ok () w ∧
         redeemEnd arr data b w = .ok () t := by
@@ -1157,10 +1174,13 @@ theorem redeem_prepared {arr data program : UInt64} {s t : SvmState} (i : Input 
   obtain ⟨p, z, c2, run⟩ := bind_ok.mp (past_acc run)
   obtain ⟨rfl, us, isPool⟩ := pool_ok c2 (by omega)
   obtain ⟨_, _, c3, run⟩ := bind_ok.mp run
-  obtain ⟨e3, c4, c5⟩ := redeem_checked c3
+  obtain ⟨e3, c4, c5, -⟩ := redeem_checked c3
   obtain rfl := e3.symm
   rw [show role z arr 9 = role s arr 9 from i.same us.ran 9 (by decide), us.name (ne 9 (by decide)).1 (by decide)] at c4
-  rw [show role z arr 5 = role s arr 5 from i.same us.ran 5 (by decide), us.name (ne 5 (by decide)).1 (by decide)] at c5
+  rw [show role z arr 5 = role s arr 5 from i.same us.ran 5 (by decide),
+    show nameOf z arr 0 = nameOf s arr 0 from (congrArg (fun x => readPubkey z (x + 8)) (i.same us.ran 0 (by decide))).trans
+      (us.name (ne 0 (by decide)).1 (by decide))] at c5
+  have c5 := c5.back us (ne 5 (by decide))
   obtain ⟨b, y0, al, run⟩ := bind_ok.mp run
   have g0 := block_begun (f := asks s arr 9 program) us (setting_ok c2) al (by omega) top
   have r0 := g0.uses.room
@@ -1321,7 +1341,7 @@ theorem redeem_asked {arr data program : UInt64} {s t : SvmState} {room : UInt64
     (lens : Lengths room s arr 11) (kp : KeyApart s arr 1 [0, 3, 5]) (kq : KeyApart s arr 1 [4, 10])
     (alone : Lotless s data → role s arr 10 = role s arr 4)
     (lot : ¬ Lotless s data → KeyApart s arr 10 [0, 3, 4, 5] ∧ Zeroes room s arr program 11 9 10) :
-    IsPool s (role s arr 1) program ∧ readPubkey s (role s arr 5 + 40) = tokenProgram ∧ Unused s (role s arr 4) ∧
+    IsPool s (role s arr 1) program ∧ Purse s (role s arr 5) (nameOf s arr 0) ∧ Unused s (role s arr 4) ∧
       Receipt t (role s arr 4) ∧
       (role s arr 10 = role s arr 4 ∨ Unused s (role s arr 10) ∧ t.readU64 (role s arr 10 + 88) = lotMagic ∧
         t.readU64 (role s arr 10 + 88 + Lot.lock) = 0) ∧
