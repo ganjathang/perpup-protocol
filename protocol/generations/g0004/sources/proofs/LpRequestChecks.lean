@@ -103,12 +103,24 @@ theorem asking_kind (leg : UInt8) : (asking leg).readU8 (base 14 + 88 + Req.kind
     generalize records leg = x
     simp [SvmState.writeU8]
 
+/-- The list of the state names the accounts of the checks. -/
+theorem asking_lists (leg : UInt8) : ∀ i ∈ all21, role (asking leg) arr i = base i := by
+  obtain ⟨-, -, mem'⟩ := asking_is leg
+  generalize asking leg = s at mem' ⊢
+  have small : ∀ w ∈ lasts, w.1.toNat + 8 < 2 ^ 64 := by decide +kernel
+  intro i m
+  simp only [all21, List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl <;>
+    exact (read64_same (by decide) fun y _ _ => mem' y).trans (GraduationProofs.word (by decide +kernel) (by decide) small)
+
 /-- The premises of `request_orders` and of what follows from it (`LpRequested.Accepted`, except that the run succeeds, which a
     `#guard` above evaluates) hold together in a concrete state. -/
 theorem request_met (leg : UInt8) : Entry room (asking leg) arr prog 21 ∧ Payees (asking leg) arr := by
   obtain ⟨sp', record, mem'⟩ := asking_is leg
   have kind := asking_kind leg
-  generalize asking leg = s at sp' record mem' kind ⊢
+  have slots := asking_lists leg
+  generalize asking leg = s at sp' record mem' kind slots ⊢
   have small : ∀ w ∈ lasts, w.1.toNat + 8 < 2 ^ 64 := by decide +kernel
   have at' {q x : UInt64} (e : GraduationProofs.seen q lasts none = some x) (fits : q.toNat + 8 ≤ 2 ^ 64) : s.readU64 q = x :=
     (read64_same fits fun y _ _ => mem' y).trans (GraduationProofs.word e fits small)
@@ -117,12 +129,6 @@ theorem request_met (leg : UInt8) : Entry room (asking leg) arr prog 21 ∧ Paye
     have all : ∀ k < 21, UInt64.ofNat k ∈ all21 := by decide
     have m := all i.toNat l
     rwa [UInt64.ofNat_toNat] at m
-  have slots : ∀ i ∈ all21, role s arr i = base i := by
-    intro i m
-    simp only [all21, List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl <;>
-      exact at' (by decide +kernel) (by decide)
   have names : ∀ i ∈ named, s.readU64 (base i + 8) = head i := by
     intro i m
     simp only [named, compared, List.mem_cons, List.not_mem_nil, or_false] at m

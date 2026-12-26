@@ -19,7 +19,7 @@ open PerpUpG0004.LpLeavingChecks PerpUpG0004.LpPayees
 open PerpUpG0004.LpCollected (role held)
 open PerpUpG0004.LpSteps (Usable)
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Spaced Lengths)
+open PerpUpG0004.CallFrame (Beside Spaced Lengths)
 open PerpUpG0004.CurveChecks (Words arr prog base putKey putWords)
 
 /-- The account at position `x` is a usable token account of the mint at `m` for this person. -/
@@ -41,8 +41,8 @@ def afterBoth := collectRequest arr prog both
 #guard accepted afterBoth && decide (nameOf both arr 0 = userOf both 2) && payable both 5 7 (userOf both 2) &&
   payable both 6 8 (userOf both 2) && gained afterBoth both 5 == 60 && gained afterBoth both 6 == 5
 
-/- With somebody else as the user on the receipt the run is refused. -/
-#guard !accepted (collectRequest arr prog (both.writeU8 (base 2 + 88 + Req.user) 0xee))
+/- With another key of the signer, and the receipt as it was, the run is refused because the signer is not the owner. -/
+#guard (match collectRequest arr prog (both.writeU8 (base 0 + 8) 0xee) with | .err code _ => code == errNotOwner | .ok _ _ => false)
 
 /-! ### CancelLpRequest -/
 
@@ -88,15 +88,19 @@ def afterFrozen := cancelLpRequest arr prog 12 frozen
 theorem payees_met : PerpUpG0003.Payment.Input listed arr 10 ∧ PerpUpG0003.Payment.Input listed arr 12 ∧
     PerpUpG0003.Payment.Input listed arr 16 ∧ PerpUpG0003.Steps.Near listed prog ∧ 8192 ≤ listed.stackSp.toNat ∧
     Spaced CurveChecks.room listed arr 16 ∧ Lengths CurveChecks.room listed arr 16 ∧ KeyApart listed arr 1 [3, 4, 7, 9] ∧
-    KeyApart listed arr 3 [4, 7, 9] ∧ KeyApart listed arr 4 [3, 7, 9] := by
+    KeyApart listed arr 3 [4, 7, 9] ∧ KeyApart listed arr 4 [3, 7, 9] ∧
+    PerpUpG0003.Payment.Account data ∧
+    ∀ j : UInt64, j.toNat < 16 → Beside CurveChecks.room (role listed arr j) data ∧ data ≠ role listed arr j := by
+  have lists := LpRequestChecks.asking_lists 0
+  change ∀ i ∈ _, role listed arr i = base i at lists
   have m : LpRequested.Entry CurveChecks.room listed arr prog 21 := (LpRequestChecks.request_met 0).1
-  generalize listed = s at m ⊢
+  generalize listed = s at m lists ⊢
   have fewer {n : Nat} (l : n ≤ 21) : PerpUpG0003.Payment.Input s arr n :=
     ⟨m.input.low, by have := m.input.high; omega, fun j k => m.input.acc j (by omega),
       fun j k lj lk => m.input.apart j k (by omega) (by omega)⟩
   refine ⟨fewer (by decide), fewer (by decide), fewer (by decide), m.own, by have := m.stack; omega,
     fun j k lj lk => m.spaced j k (by omega) (by omega), fun j l => m.lens j (by omega), fun j n => m.keys.pool j ?_,
-    m.keys.market, fun j n => ?_⟩
+    m.keys.market, fun j n => ?_, ⟨by decide, by decide⟩, fun j l => ?_⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at n ⊢
     rcases n with rfl | rfl | rfl | rfl <;> simp
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at n
@@ -104,5 +108,14 @@ theorem payees_met : PerpUpG0003.Payment.Input listed arr 10 ∧ PerpUpG0003.Pay
     · exact (m.keys.market 4 (by simp)).symm
     · exact m.keys.portfolio 7 (by simp)
     · exact m.keys.portfolio 9 (by simp)
+  · have all : ∀ k < 16, UInt64.ofNat k ∈ LpRedeemChecks.all21 := by decide
+    have k := all j.toNat l
+    rw [UInt64.ofNat_toNat] at k
+    rw [lists j k]
+    refine ⟨LpRedeemChecks.apart j 28 (by omega) (by decide), fun e => ?_⟩
+    have := congrArg UInt64.toNat e
+    rw [show data = base 28 from rfl, LpRedeemChecks.base_at 28 (by decide), LpRedeemChecks.base_at j (by omega)] at this
+    have : (28 : UInt64).toNat = 28 := rfl
+    omega
 
 end PerpUpG0004.LpPayeesChecks

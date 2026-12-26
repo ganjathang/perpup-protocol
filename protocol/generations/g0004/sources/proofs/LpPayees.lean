@@ -6,10 +6,11 @@
   `CollectLpRequest`, `CancelLpRequest` and `RedeemResolved`. Each theorem gives the orders of the instruction in their sequence,
   with exact amounts, and says of the account that is paid whom it belongs to: it is a token account of the right mint, it is not
   frozen, and its recorded authority is the user of the request, or the signer whose shares are burned. What cannot be paid stays
-  owed to the same user, as a receipt.
+  owed to the same user, as a receipt. The execution of a deposit is not among them: whom it pays or owes is stated nowhere yet.
 
   The statements are about the orders of the Wrapper. That an accepted order moves the ordered amount, and that only the recorded
-  authority disposes of a token account, is the part of the Token program and, for `RedeemResolved`, of Core as well.
+  authority disposes of a token account, is the part of the Token program and, for `RedeemResolved`, of Core as well. A token
+  account can also have a delegate or an authority to close it: no statement here excludes them.
 -/
 import PerpUpG0004.LpTerminal
 import PerpUpG0004.LpCohortSettled
@@ -499,30 +500,39 @@ def sweeping (arr data program : UInt64) : SolanaM Unit := do
   settleFees (arr + 8) p
   SolanaM.require (← marketSwept (← acc arr 3) p) errNotSwept
 
-/-- What the orders of one run are made of: `status` and `place` choose the first order, and `later` to `buffer` are those of
-    the fee settlement; no statement below ties these six to the accounts. `values` is the state whose values the payment is
-    computed from, `at_` the place of the values and `read` the state behind their reading; `Tied` says what ties `shares`, `pay`
-    and `positioned` to them. -/
+/-- The claim of the pool's leg at `place` in the resolved market; a pool without a leg in it needs none. The refresh, which
+    `opening` has for an open market, is not among the orders of this instruction. -/
+def claiming (P : UInt64 → UInt64) (place : UInt64) : List Calls := if legCount ≤ place then [] else [claims P place]
+
+theorem opening_claims {status : UInt64} (late : status ≠ 0) (P : UInt64 → UInt64) (place : UInt64) :
+    ∃ q, opening P status place = claiming P q := by
+  unfold opening claiming
+  by_cases full : legCount ≤ place
+  · exact ⟨place, by rw [ite_eq_left full, ite_eq_left full]⟩
+  · by_cases two : status = 2
+    · exact ⟨place, by rw [ite_eq_right full, ite_eq_right late, ite_eq_left two, ite_eq_right full]⟩
+    · exact ⟨legCount, by rw [ite_eq_right full, ite_eq_right late, ite_eq_right two, ite_eq_left (UInt64.le_refl _)]⟩
+
+/-- What the orders of one run are made of: `place` chooses the claim, and `later` to `buffer` are those of the fee settlement; no
+    statement below ties these five to the accounts. `values` is the state whose values the payment is computed from, `at_` the
+    place of the values and `read` the state behind their reading; `Tied` says what ties `pay` and `positioned` to them. -/
 structure Plan where
-  status : UInt64
   place : UInt64
   later : UInt64
   reward : UInt64
   lp : UInt64
   buffer : UInt64
-  shares : UInt64
   pay : UInt64
   positioned : UInt64
   at_ : UInt64
   values : SvmState
   read : SvmState
 
-/-- The run from `s` reaches the plan's values: the steps before lead from `s` to `g.values`, the burned shares are the word of
-    the instruction's data as it stands then, and the payment is what `terminalPayment` returns for the values and this data. -/
+/-- The run from `s` reaches the plan's values: the steps before lead from `s` to `g.values`, and the payment is what
+    `terminalPayment` returns for the values and the instruction's data. -/
 structure Tied (s : SvmState) (arr data program : UInt64) (g : Plan) : Prop where
   reached : sweeping arr data program s = .ok () g.values
   read_ : valuing (arr + 8) g.values = .ok g.at_ g.read
-  shares_ : g.shares = g.read.readU64 (data + 1)
   pay_ : terminalPayment data g.at_ g.read = .ok g.pay g.read
   positioned_ : g.positioned = g.read.readU64 (g.at_ + PoolVal.positioned)
 
@@ -532,11 +542,11 @@ def BurnsFor (s : SvmState) (arr shares : UInt64) : Calls := fun m j =>
   Placed (LpTerminal.burns (role s arr 11) (role s arr 14) (role s arr 2) (role s arr 0) shares) m j ∧
     Usable { s with mem := m } (role s arr 15) quoteMint (nameOf s arr 0)
 
-/-- The orders of the instruction: the claim, the fee settlement, the burn, and the payment out of the pool's capital into
-    account 15. A payment of zero is no order. -/
-def redeeming (s : SvmState) (arr : UInt64) (g : Plan) : List Calls :=
-  opening (acct s (arr + 8)) g.status g.place ++ (fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer ++
-    ([BurnsFor s arr g.shares] ++
+/-- The orders of the instruction: the claim, the fee settlement, the burn of the shares that the instruction's data names at the
+    entry, and the payment out of the pool's capital into account 15. A payment of zero is no order. -/
+def redeeming (s : SvmState) (arr data : UInt64) (g : Plan) : List Calls :=
+  claiming (acct s (arr + 8)) g.place ++ (fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer ++
+    ([BurnsFor s arr (s.readU64 (data + 1))] ++
       if g.pay = 0 then [] else [Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 15) g.pay)]))
 
 /-- What an accepted run has checked: account 0 signed, and it is the authority of account 14, a token account, whose shares are
@@ -564,17 +574,19 @@ theorem opens_slots {n : Nat} {p : UInt64} {js : List UInt64} {s : SvmState} {ar
 
 /-- **The redemption in a resolved market.** Whether it fails or not, it makes the orders of `redeeming` in this sequence and no
     other; a run that fails may stop early. The only payment to a person goes to account 15. When the burn is ordered, which is
-    the order before it, this is an unfrozen token account of the quote mint with the signer as its authority. That the amounts
-    are those of `Tied` is said of accepted runs only. The premises are those of `terminal_pass` that concern the claim and the
-    fee settlement. Nothing is assumed about what Core and the Token program do. -/
+    the order before it, this is an unfrozen token account of the quote mint with the signer as its authority. That the payment is
+    that of `Tied` is said of accepted runs only. The premises are those of `terminal_pass` that concern the claim and the fee
+    settlement, and `apart`: the instruction's data lies beside every account and is none of them, so that no called program can
+    write there. Nothing is assumed about what Core and the Token program do. -/
 theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt64 → Nat} (i : Input s arr 16)
     (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 16) (lens : Lengths room s arr 16)
-    (kp : KeyApart s arr 1 [3, 4, 7, 9]) (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9]) :
-    ∃ g, Runs (redeeming s arr g) (fun _ => Redeemed s arr data program g) (redeemResolved arr data program) s := by
+    (kp : KeyApart s arr 1 [3, 4, 7, 9]) (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
+    (apart : Account data ∧ ∀ j : UInt64, j.toNat < 16 → CallFrame.Beside room (role s arr j) data ∧ data ≠ role s arr j) :
+    ∃ g, Runs (redeeming s arr data g) (fun _ => Redeemed s arr data program g) (redeemResolved arr data program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  haveI : Nonempty Plan := ⟨⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, s, s⟩⟩
+  haveI : Nonempty Plan := ⟨⟨0, 0, 0, 0, 0, 0, 0, 0, s, s⟩⟩
   have ac (j : UInt64) (l : j.toNat < 16) : Account (role s arr j) := i.acc j l
   have bs := block_behind i
   have eb := (behind i (by decide)).2
@@ -596,15 +608,16 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
     obtain ⟨rfl, -⟩ := pure_ok.mp k
     exact h
   obtain ⟨place, first⟩ := claimPool_runs b1 (by omega) readable (fun e => absurd late (by rw [e]; decide))
-  rw [opening_same slot1] at first
-  suffices ∃ g : Plan, Runs (opening (acct s (arr + 8)) status place ++ (fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer ++
-      ([BurnsFor s arr g.shares] ++
+  obtain ⟨place, claim⟩ := opening_claims (status := status) (fun e => absurd late (by rw [e]; decide)) (acct s (arr + 8)) place
+  rw [opening_same slot1, claim] at first
+  suffices ∃ g : Plan, Runs (claiming (acct s (arr + 8)) place ++ (fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer ++
+      ([BurnsFor s arr (s.readU64 (data + 1))] ++
         if g.pay = 0 then [] else [Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 15) g.pay)])))
       (fun _ => Redeemed s arr data program g) _ z1 by
     obtain ⟨g, k⟩ := this
-    exact ⟨{ g with status := status, place := place }, k.1, fun a t e => by
+    exact ⟨{ g with place := place }, k.1, fun a t e => by
       obtain ⟨r1, r2, r3, r4⟩ := k.2 a t e
-      exact ⟨r1, r2, r3, r4.1, r4.2, r4.3, r4.4, r4.5⟩⟩
+      exact ⟨r1, r2, r3, r4.1, r4.2, r4.3, r4.4⟩⟩
   refine Runs.pick first.1 fun _ z2 cl => ?_
   have open2 := first.2 _ _ cl
   have r2 := u.ran.trans open2.ran
@@ -613,13 +626,13 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
   obtain ⟨later, reward, lp, buffer, second⟩ := fees_runs (bs.keep r2) (by omega)
   have pool2 : acct z2 (arr + 8) Blk.pool = role s arr 1 := (slot2 _ (by decide)).trans (eb 0 (by decide))
   rw [fees_same slot2, pool2, ← ep] at second
-  suffices ∃ g : Plan, Runs (fees (acct s (arr + 8)) later reward lp buffer ++ ([BurnsFor s arr g.shares] ++
+  suffices ∃ g : Plan, Runs (fees (acct s (arr + 8)) later reward lp buffer ++ ([BurnsFor s arr (s.readU64 (data + 1))] ++
         if g.pay = 0 then [] else [Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 15) g.pay)]))
       (fun _ => Redeemed s arr data program g) _ z2 by
     obtain ⟨g, k⟩ := this
     exact ⟨{ g with later := later, reward := reward, lp := lp, buffer := buffer }, k.1, fun a t e => by
       obtain ⟨r1, r2, r3, r4⟩ := k.2 a t e
-      exact ⟨r1, r2, r3, r4.1, r4.2, r4.3, r4.4, r4.5⟩⟩
+      exact ⟨r1, r2, r3, r4.1, r4.2, r4.3, r4.4⟩⟩
   refine Runs.pick second.1 fun _ z3 sf => ?_
   have g3 := swept_goes i stack ck cl sf spaced lens kp km kf
   have q3 := g3.ran.room; have q3' := g3.ran.low
@@ -667,9 +680,16 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
   refine Runs.pass fun shares _ ld => ?_
   obtain ⟨e6, e7⟩ := load64_ok.mp ld
   rw [e7]
+  have same : z5.readU64 (data + 1) = s.readU64 (data + 1) := by
+    have k : Same data s z5 := g5.lets.spares data apart.1 (by rintro _ ⟨j, l, rfl⟩; exact (apart.2 j l).1) (by
+      rintro ⟨j, l, e⟩; exact absurd e (apart.2 j l).2)
+    have big := apart.1.2
+    have e1 : (data + 1).toNat = data.toNat + 1 := plus (by simp; omega)
+    exact read64_same (by omega) fun b l r => k b ⟨by omega, by omega, by omega⟩
+  rw [← same, ← e6]
   refine pass_acc <| pass_acc ?_
   rw [at5 11 (by decide), at5 14 (by decide)]
-  refine ⟨⟨0, 0, 0, 0, 0, 0, shares, pay, z5.readU64 (v + PoolVal.positioned), v, z3, z5⟩, ?_⟩
+  refine ⟨⟨0, 0, 0, 0, 0, pay, z5.readU64 (v + PoolVal.positioned), v, z3, z5⟩, ?_⟩
   have burn := burned_runs (token := role s arr 11) (account := role s arr 14) (mint := role s arr 2) (holder := role s arr 0)
     (amount := shares) (c := BurnsFor s arr shares) (s := z5) (by omega) (by omega) (ac 14 (by decide)) (ac 2 (by decide))
     (ac 0 (by decide)) fun m j k p => ⟨p, usable_moved mine (fun b l => k b (by
@@ -689,6 +709,6 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
     have : PoolVal.positioned.toNat ≤ 64 := by decide
     omega)] at pay'
   exact ⟨pay'.1, fun _ _ _ => ⟨signed, isPool, tok.back u (near (ac 14 (by decide)) top), swept,
-    bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, rv, rfl⟩⟩, e6, tp, rfl⟩⟩
+    bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, rv, rfl⟩⟩, tp, rfl⟩⟩
 
 end PerpUpG0004.LpPayees

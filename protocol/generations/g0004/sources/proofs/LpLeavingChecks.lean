@@ -126,7 +126,7 @@ def resolved : SvmState :=
   (putKey s (base 1 + 88 + Pool.releaseEscrow) escrowKey).writeU8 (base 3 + 88 + Mkt.status) 2
 
 /-- The instruction asks for 300 shares and at least 1. -/
-def data : UInt64 := 0x2ffffd000
+def data : UInt64 := base 28
 def terminal : SvmState :=
   putWords (list resolved [15, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17, 16]) [(data + 1, 300), (data + 9, 1)]
 def afterTerminal := redeemResolved arr data prog terminal
