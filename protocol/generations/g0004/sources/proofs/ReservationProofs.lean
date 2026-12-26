@@ -454,7 +454,8 @@ theorem create_call {arr keys maxOi buf seeds : UInt64} {s x : SvmState} (a : Te
       x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
       (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 →
         x.readU64 (buf + 328 + 177 + k) = s.readU64 (s.readU64 (arr + 8 * 0) + 8 + k)) ∧
-      ∀ t : SvmState, send (buf, seeds) x = .ok () t → Frame (At s arr [2, 1, 3, 4]) 736 s t := by
+      ∀ t : SvmState, send (buf, seeds) x = .ok () t →
+        Guard (At s arr [2, 1, 3, 4]) (At s arr [2, 1]) 736 s t := by
   unfold toInvoke at h
   simp only [keyAt, Wrapper.acc, storeKey, bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
@@ -594,17 +595,20 @@ theorem create_call {arr keys maxOi buf seeds : UInt64} {s x : SvmState} (a : Te
     have lk : k.toNat ≤ 24 := by rcases hk with rfl | rfl | rfl | rfl <;> decide
     have at_k : (buf + 328 + 177 + k).toNat = buf.toNat + 505 + k.toNat := by rw [plus (by omega), c177]
     exact kept64 (kept64 (rent k hk) hw (by omega) (by omega)) late (by omega) (by omega)
+  have head := head_behind head late (by omega) (by omega)
   obtain ⟨q, rfl⟩ := pure_ok.mp h
   injection q with q1 q2
   subst q1 q2
   refine ⟨by rw [program, core], op, cap, age, rent_late, fun t run => ?_⟩
-  refine send_frame (b := buf) (i := 104) (cnt := 4) (n := 328) us e top f4 r hh rfl (by simp) run fun p m => ?_
+  refine send_guard (b := buf) (i := 104) (cnt := 4) (n := 328) us e top f4 r hh rfl (by simp) run head
+    (fun y m => m.mono (by simp))
+    fun p m => ?_
   simp only [List.nil_append, List.cons_append, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl
-  · exact ⟨at_mem (by simp), a.input.acc 2 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 1 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 3 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 4 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 2 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 1 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 3 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 4 (by decide)⟩
 
 /-! ### The reservation as a whole -/
 
@@ -786,12 +790,11 @@ theorem ReserveRun.rest {arr data program keys c ceiling buf seeds : UInt64} {s 
   rw [call_split]
   exact bind_ok.mpr ⟨(), n, run.created, bind_ok.mpr ⟨(buf, seeds), x, run.filled, run.called⟩⟩
 
-/-- What the calls of a reservation leave alone. -/
-theorem reserve_keeps {room : UInt64 → Nat} {arr data keys ceiling y : UInt64} {m t : SvmState}
-    (run : fromCreate arr data keys ceiling m = .ok () t) (a : Ten m arr) (deep : 20000 ≤ m.stackSp.toNat)
-        (rule : Housed room (At m arr [0, 1, 2, 3, 4]) m)
-    (ay : Account y) (apart : ∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → m.readU64 (arr + 8 * i) ≠ y ∧ Beside room (m.readU64 (arr + 8 * i)) y) :
-    Same y m t := by
+/-- **What the calls of a reservation can touch:** they are given the payer, the market, the DEX, the quote mint and the
+    price-key address, and may write the first three. -/
+theorem reserve_guard {arr data keys ceiling : UInt64} {m t : SvmState}
+    (run : fromCreate arr data keys ceiling m = .ok () t) (a : Ten m arr) (deep : 20000 ≤ m.stackSp.toNat) :
+    Guard (At m arr [0, 1, 2, 3, 4]) (At m arr [0, 1, 2]) 1736 m t := by
   unfold fromCreate at run
   rw [call_split] at run
   obtain ⟨_, n, created, rest⟩ := bind_ok.mp run
@@ -809,23 +812,21 @@ theorem reserve_keeps {room : UInt64 → Nat} {arr data keys ceiling y : UInt64}
       room := by omega
       top := Nat.lt_of_le_of_lt first.low a.top }
   obtain ⟨-, -, -, -, -, framed⟩ := create_call an filled
-  have second := framed t called
-  have small : ∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → i.toNat < 10 := by
-    intro i mi
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at mi
-    rcases mi with rfl | rfl | rfl | rfl | rfl <;> decide
-  have keep : ∀ z, At m arr [0, 1, 2, 3, 4] z → z ≠ y ∧ Beside room z y := by
-    rintro z ⟨i, mi, rfl⟩
-    exact apart i mi
-  have one := first.mono (L := At m arr [0, 1, 2, 3, 4]) fun z ⟨i, mi, e⟩ => ⟨i, by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at mi ⊢
-    rcases mi with rfl | rfl <;> simp, e⟩
-  have two := second.mono (L := At m arr [0, 1, 2, 3, 4]) fun z ⟨i, mi, e⟩ => by
-    have inside : i ∈ [0, 1, 2, 3, 4] := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at mi ⊢
-      rcases mi with rfl | rfl | rfl | rfl <;> simp
-    exact ⟨i, inside, e.trans (names i (small i inside))⟩
-  exact (one.trans two).keeps y ay keep rule
+  have wide {l k : List UInt64} (sub : l.all (fun i => k.contains i) = true)
+    (small : l.all (fun i => decide (i.toNat < 10)) = true) :
+      ∀ z, At n arr l z → At m arr k z := fun z ⟨i, mi, e⟩ =>
+    ⟨i, among sub i mi, e.trans (names i (of_decide_eq_true (List.all_eq_true.mp small i mi)))⟩
+  have within : ∀ z, At m arr [0, 1, 2] z → At m arr [0, 1, 2, 3, 4] z := fun z q => q.mono (among (by decide))
+  exact ((Guard.all first).mono (fun z q => q.mono (among (by decide))) (fun z q => q.mono (among (by decide))) within).trans
+    ((framed t called).mono (wide (by decide) (by decide)) (wide (by decide) (by decide)) within)
+
+/-- What the calls of a reservation leave alone. -/
+theorem reserve_keeps {room : UInt64 → Nat} {arr data keys ceiling y : UInt64} {m t : SvmState}
+    (run : fromCreate arr data keys ceiling m = .ok () t) (a : Ten m arr) (deep : 20000 ≤ m.stackSp.toNat)
+        (rule : Housed room (At m arr [0, 1, 2, 3, 4]) m)
+    (ay : Account y) (apart : ∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → m.readU64 (arr + 8 * i) ≠ y ∧ Beside room (m.readU64 (arr + 8 * i)) y) :
+    Same y m t :=
+  (reserve_guard run a deep).frame.keeps y ay (fun _ ⟨i, mi, e⟩ => by rw [e]; exact apart i mi) rule
 
 /-- **What a reservation leaves alone, and what its call block says.** From the state in which
     the market is created to the end of an accepted `ReserveMarket`, if the ten accounts are on the stack as the program

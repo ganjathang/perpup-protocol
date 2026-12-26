@@ -211,11 +211,23 @@ theorem At.mono {s : SvmState} {arr y : UInt64} {l k : List UInt64} (h : At s ar
   obtain ⟨i, m, e⟩ := h
   exact ⟨i, sub i m, e⟩
 
+/-- The positions of `l` are among those of `k`. -/
+theorem among {l k : List UInt64} (h : l.all (fun i => k.contains i) = true) : ∀ i ∈ l, i ∈ k := fun i m =>
+  List.contains_iff_mem.mp (List.all_eq_true.mp h i m)
+
 /-- One framed stretch after another; the second is given accounts at positions that the first names already. -/
 theorem frame_next {arr : UInt64} {K l : List UInt64} {j k : Nat} {s t u : SvmState} (acc : Accounts s arr)
     (a : Frame (At s arr K) j s t) (b : Frame (At t arr l) k t u) (sub : ∀ i ∈ l, i ∈ K) (small : ∀ i ∈ K, i.toNat < 30) :
     Frame (At s arr K) (j + k) s u :=
   a.trans (b.mono fun _ ⟨i, m, e⟩ => ⟨i, sub i m, e.trans (acc.same a i (small i (sub i m)))⟩)
+
+/-- The same with the accounts that the stretches may write. -/
+theorem guard_next {arr : UInt64} {K W l w : List UInt64} {j k : Nat} {s t u : SvmState} (acc : Accounts s arr)
+    (a : Guard (At s arr K) (At s arr W) j s t) (b : Guard (At t arr l) (At t arr w) k t u) (sub : ∀ i ∈ l, i ∈ K)
+    (sub' : ∀ i ∈ w, i ∈ W) (small : ∀ i ∈ K, i.toNat < 30) (all : ∀ i ∈ W, i ∈ K) :
+    Guard (At s arr K) (At s arr W) (j + k) s u :=
+  a.trans (b.mono (fun _ ⟨i, m, e⟩ => ⟨i, sub i m, e.trans (acc.same a.frame i (small i (sub i m)))⟩)
+    (fun _ ⟨i, m, e⟩ => ⟨i, sub' i m, e.trans (acc.same a.frame i (small i (all i (sub' i m))))⟩) a.sub)
 
 /-- A word of the stack in use, or above it, is still there after a block was written. -/
 theorem old_word {s s0 u : SvmState} {b i p : UInt64} {n size : Nat} {l : List Seat} (us : Uses size s s0) (f : Filled s0 u b i n l)
@@ -248,10 +260,11 @@ macro "seat " m:ident i:ident u:ident v:ident " at " h:ident hh:ident : tactic =
 
 /-! ### The calls after the handover -/
 
-theorem deposit_frame {ctx arr target source amount j k : UInt64} {op : UInt8} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr)
+theorem deposit_guard {ctx arr target source amount j k : UInt64} {op : UInt8} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr)
     (a : Accounts s arr) (room : 744 ≤ s.stackSp.toNat) (lj : j.toNat < 30) (lk : k.toNat < 30)
     (tg : target = s.readU64 (arr + 8 * j)) (so : source = s.readU64 (arr + 8 * k))
-    (h : callDeposit ctx target source op amount s = .ok u t) : Frame (At s arr [j, k, 1, 3, 7, 10, 11]) 744 s t := by
+    (h : callDeposit ctx target source op amount s = .ok u t) :
+    Guard (At s arr [j, k, 1, 3, 7, 10, 11]) (At s arr [j, k, 11]) 744 s t := by
   unfold callDeposit at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
@@ -309,22 +322,26 @@ theorem deposit_frame {ctx arr target source amount j k : UInt64} {op : UInt8} {
   obtain ⟨-, rfl⟩ := load64_ok.mp g4
   nx _x v23 hd at h hh
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
+  have head := (head_ok hd (by omega)).1
   nx seeds v24 sg at h hh
   have q' : (buf + 560).toNat = buf.toNat + 560 := plus (by simp; omega)
   have r := r.wrote (pool_signer_wrote sg (by omega)) (by omega)
-  refine send_frame (b := buf) (i := 152) (cnt := 7) (n := 544) us e top f7 r hh rfl (by simp) h fun p m => ?_
+  have head := head_behind head (pool_signer_wrote sg (by omega)) (by omega) (by omega)
+  refine send_guard (b := buf) (i := 152) (cnt := 7) (n := 544) us e top f7 r hh rfl (by simp) h head
+    (fun y m => m.mono (by simp)) fun p m => ?_
   simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact ⟨at_mem (by simp), a.input.acc 10 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc j lj⟩
-  · exact ⟨at_mem (by simp), a.input.acc 1 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc k lk⟩
-  · exact ⟨at_mem (by simp), a.input.acc 7 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 11 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 3 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 10 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc j lj⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 1 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc k lk⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 7 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 11 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 3 (by decide)⟩
 
-theorem init_portfolio_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
-    (room : 744 ≤ s.stackSp.toNat) (h : callInitPortfolio ctx arr s = .ok u t) : Frame (At s arr [10, 15, 1]) 744 s t := by
+theorem init_portfolio_guard {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
+    (room : 744 ≤ s.stackSp.toNat) (h : callInitPortfolio ctx arr s = .ok u t) :
+    Guard (At s arr [10, 15, 1]) (At s arr [15]) 744 s t := by
   unfold callInitPortfolio at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
@@ -360,12 +377,15 @@ theorem init_portfolio_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b :
   obtain ⟨-, rfl⟩ := load64_ok.mp g4
   nx _x v12 hd at h hh
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
+  have head := (head_ok hd (by omega)).1
   nx pool v13 sg at h hh
   have q1 : (buf + 264).toNat = buf.toNat + 264 := plus (by simp; omega)
   have r := r.wrote (pool_signer_wrote sg (by omega)) (by omega)
+  have head := head_behind head (pool_signer_wrote sg (by omega)) (by omega) (by omega)
   nx port v14 og at h hh
   have q2 : (buf + 448).toNat = buf.toNat + 448 := plus (by simp; omega)
   have r := r.wrote (owned_signer_wrote og (by omega)) (by omega)
+  have head := head_behind head (owned_signer_wrote og (by omega)) (by omega) (by omega)
   have q3 : (buf + 640).toNat = buf.toNat + 640 := plus (by simp; omega)
   have o0 : (0 : UInt64).toNat = 0 := rfl
   have o8 : (8 : UInt64).toNat = 8 := rfl
@@ -378,30 +398,36 @@ theorem init_portfolio_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b :
   nx _x v16 d5 at h hh
   obtain rfl := store64_ok.mp d5
   have r := r.wrote (i64 _ 0 x0 (by omega)) (by omega)
+  have head := head_behind head (i64 _ 0 x0 (by omega)) (by omega) (by omega)
   nx x1 v17 g6 at h hh
   obtain rfl := load64_same g6
   nx _x v18 d6 at h hh
   obtain rfl := store64_ok.mp d6
   have r := r.wrote (i64 _ 8 x1 (by omega)) (by omega)
+  have head := head_behind head (i64 _ 8 x1 (by omega)) (by omega) (by omega)
   nx x2 v19 g7 at h hh
   obtain rfl := load64_same g7
   nx _x v20 d7 at h hh
   obtain rfl := store64_ok.mp d7
   have r := r.wrote (i64 _ 16 x2 (by omega)) (by omega)
+  have head := head_behind head (i64 _ 16 x2 (by omega)) (by omega) (by omega)
   nx x3 v21 g8 at h hh
   obtain rfl := load64_same g8
   nx _x v22 d8 at h hh
   obtain rfl := store64_ok.mp d8
   have r := r.wrote (i64 _ 24 x3 (by omega)) (by omega)
-  refine send_frame (b := buf) (i := 88) (cnt := 3) (n := 256) us e top f3 r hh rfl (by simp) h fun p m => ?_
+  have head := head_behind head (i64 _ 24 x3 (by omega)) (by omega) (by omega)
+  refine send_guard (b := buf) (i := 88) (cnt := 3) (n := 256) us e top f3 r hh rfl (by simp) h head (fun y m => m.mono (by simp))
+    fun p m => ?_
   simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl
-  · exact ⟨at_mem (by simp), a.input.acc 10 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 15 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 1 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 10 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 15 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 1 (by decide)⟩
 
-theorem bind_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
-    (room : 448 ≤ s.stackSp.toNat) (h : callBindMatcher ctx arr s = .ok u t) : Frame (At s arr [15, 1, 16]) 448 s t := by
+theorem bind_guard {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
+    (room : 448 ≤ s.stackSp.toNat) (h : callBindMatcher ctx arr s = .ok u t) :
+    Guard (At s arr [15, 1, 16]) (At s arr [15]) 448 s t := by
   unfold callBindMatcher at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
@@ -437,18 +463,22 @@ theorem bind_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s 
   obtain ⟨-, rfl⟩ := load64_ok.mp g4
   nx _x v12 hd at h hh
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
+  have head := (head_ok hd (by omega)).1
   nx pool v13 sg at h hh
   have q1 : (buf + 264).toNat = buf.toNat + 264 := plus (by simp; omega)
   have r := r.wrote (pool_signer_wrote sg (by omega)) (by omega)
-  refine send_frame (b := buf) (i := 88) (cnt := 3) (n := 256) us e top f3 r hh rfl (by simp) h fun p m => ?_
+  have head := head_behind head (pool_signer_wrote sg (by omega)) (by omega) (by omega)
+  refine send_guard (b := buf) (i := 88) (cnt := 3) (n := 256) us e top f3 r hh rfl (by simp) h head (fun y m => m.mono (by simp))
+    fun p m => ?_
   simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl
-  · exact ⟨at_mem (by simp), a.input.acc 15 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 1 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 16 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 15 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 1 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 16 (by decide)⟩
 
-theorem close_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
-    (room : 448 ≤ s.stackSp.toNat) (h : closeReceiver ctx arr s = .ok u t) : Frame (At s arr [8, 0, 1]) 448 s t := by
+theorem close_guard {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
+    (room : 448 ≤ s.stackSp.toNat) (h : closeReceiver ctx arr s = .ok u t) :
+    Guard (At s arr [8, 0, 1]) (At s arr [8, 0]) 448 s t := by
   unfold closeReceiver at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
@@ -484,18 +514,22 @@ theorem close_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s
   obtain ⟨-, rfl⟩ := load64_ok.mp g4
   nx _x v12 hd at h hh
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
+  have head := (head_ok hd (by omega)).1
   nx pool v13 sg at h hh
   have q1 : (buf + 264).toNat = buf.toNat + 264 := plus (by simp; omega)
   have r := r.wrote (pool_signer_wrote sg (by omega)) (by omega)
-  refine send_frame (b := buf) (i := 88) (cnt := 3) (n := 256) us e top f3 r hh rfl (by simp) h fun p m => ?_
+  have head := head_behind head (pool_signer_wrote sg (by omega)) (by omega) (by omega)
+  refine send_guard (b := buf) (i := 88) (cnt := 3) (n := 256) us e top f3 r hh rfl (by simp) h head (fun y m => m.mono (by simp))
+    fun p m => ?_
   simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl
-  · exact ⟨at_mem (by simp), a.input.acc 8 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 0 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 1 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 8 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 0 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 1 (by decide)⟩
 
-theorem init_matcher_frame {ctx arr values : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
-    (room : 640 ≤ s.stackSp.toNat) (h : callInitMatcher ctx arr values s = .ok u t) : Frame (At s arr [16]) 640 s t := by
+theorem init_matcher_guard {ctx arr values : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
+    (room : 640 ≤ s.stackSp.toNat) (h : callInitMatcher ctx arr values s = .ok u t) :
+    Guard (At s arr [16]) (At s arr [16]) 640 s t := by
   unfold callInitMatcher at h
   simp only [entry, keyAt, dataAt, Wrapper.acc, bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
@@ -569,15 +603,19 @@ theorem init_matcher_frame {ctx arr values : UInt64} {u : Unit} {s t : SvmState}
   obtain ⟨-, rfl⟩ := load64_ok.mp g8
   nx _x v20 hd at h hh
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
+  have head := (head_ok hd (by omega)).1
   nx _x v21 ms at h hh
   have q1 : (buf + 320).toNat = buf.toNat + 320 := plus (by simp; omega)
   have r := r.wrote (matcher_seeds_wrote ms (by omega)) (by omega)
+  have head := head_behind head (matcher_seeds_wrote ms (by omega)) (by omega) (by omega)
   nx seeds v22 sg at h hh
   have r := r.wrote (signer_for_wrote sg (by decide) (by omega)).1 (by omega)
-  refine send_frame (b := buf) (i := 72) (cnt := 1) (n := 128) us e top f1 (r.lower (by omega)) hh rfl (by simp) h fun p m => ?_
+  have head := head_behind head (signer_for_wrote sg (by decide) (by omega)).1 (by omega) (by omega)
+  refine send_guard (b := buf) (i := 72) (cnt := 1) (n := 128) us e top f1 (r.lower (by omega)) hh rfl (by simp) h head
+    (fun y m => m.mono (by simp)) fun p m => ?_
   simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
   subst m
-  exact ⟨at_mem (by simp), a.input.acc 16 (by decide)⟩
+  exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 16 (by decide)⟩
 
 /-! ### The pool record -/
 
@@ -603,17 +641,24 @@ macro "rd " h:ident : tactic =>
        | (rw [(load16_ok.mp e).2] at $h:ident)
      clear e))
 
+/-- A key written into the record behind its first word. -/
+theorem copy_behind {p o src : UInt64} {u : Unit} {s t : SvmState} (h : pubkeyCopy (p + o) src s = .ok u t)
+    (l : 8 ≤ o.toNat ∧ o.toNat + 32 ≤ 640) (w : p.toNat + 640 < 2 ^ 64) : Wrote (p.toNat + 8) 632 s t := by
+  have e : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
+  rw [← UInt64.add_zero (p + o)] at h
+  exact (copy_wrote h (n := 32) (by decide) (by omega)).wide (by omega) (by omega)
+
 /-- A key copied into the record. -/
 macro "cp " h:ident w:ident : tactic =>
   `(tactic|
     (have next := bind_ok.mp $h
      clear $h
      obtain ⟨_, _, e, $h:ident⟩ := next
-     refine (copy_wrote e (by decide) $w).also ?_
+     refine (copy_behind e (by decide) $w).also ?_
      clear e))
 
 theorem pool_keys_wrote {arr p : UInt64} {u : Unit} {s t : SvmState} (h : poolKeys arr p s = .ok u t) (w : p.toNat + 640 < 2 ^ 64) :
-    Wrote p.toNat 640 s t := by
+    Wrote (p.toNat + 8) 632 s t := by
   unfold poolKeys keyAt Wrapper.acc at h
   simp only [bind_assoc, pure_bind] at h
   rd h
@@ -641,17 +686,27 @@ theorem pool_keys_wrote {arr p : UInt64} {u : Unit} {s t : SvmState} (h : poolKe
   rd h
   cp h w
   rd h
-  exact copy_wrote h (by decide) w
+  exact copy_behind h (by decide) w
 
-/-- A word written into the record. -/
-theorem put_word {p o v : UInt64} {u : Unit} {s t : SvmState} (h : storeU64 p o v s = .ok u t) (l : o.toNat + 8 ≤ 640)
-    (w : p.toNat + 640 < 2 ^ 64) : Wrote p.toNat 640 s t := store64_ok.mp h ▸ in64 l w
+/-- A word written into the record behind its first one. -/
+theorem put_word {p o v : UInt64} {u : Unit} {s t : SvmState} (h : storeU64 p o v s = .ok u t) (l : 8 ≤ o.toNat ∧ o.toNat + 8 ≤ 640)
+    (w : p.toNat + 640 < 2 ^ 64) : Wrote (p.toNat + 8) 632 s t := by
+  have e : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
+  exact store64_ok.mp h ▸ (wrote64 s (by omega)).wide (by omega) (by omega)
 
-theorem put_byte {p o : UInt64} {v : UInt8} {u : Unit} {s t : SvmState} (h : storeU8 p o v s = .ok u t) (l : o.toNat + 1 ≤ 640)
-    (w : p.toNat + 640 < 2 ^ 64) : Wrote p.toNat 640 s t := store8_ok.mp h ▸ in8 l w
+theorem put_byte {p o : UInt64} {v : UInt8} {u : Unit} {s t : SvmState} (h : storeU8 p o v s = .ok u t)
+    (l : 8 ≤ o.toNat ∧ o.toNat + 1 ≤ 640)
+    (w : p.toNat + 640 < 2 ^ 64) : Wrote (p.toNat + 8) 632 s t := by
+  have e : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
+  exact store8_ok.mp h ▸ (wrote8 s).wide (by omega) (by omega)
 
-theorem put_half {p o : UInt64} {v : UInt16} {u : Unit} {s t : SvmState} (h : storeU16 p o v s = .ok u t) (l : o.toNat + 2 ≤ 640)
-    (w : p.toNat + 640 < 2 ^ 64) : Wrote p.toNat 640 s t := store16_ok.mp h ▸ in16 l w
+theorem put_half {p o : UInt64} {v : UInt16} {u : Unit} {s t : SvmState} (h : storeU16 p o v s = .ok u t)
+    (l : 8 ≤ o.toNat ∧ o.toNat + 2 ≤ 640)
+    (w : p.toNat + 640 < 2 ^ 64) : Wrote (p.toNat + 8) 632 s t := by
+  have e : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
+  have q := in16 (p := p + o) (o := 0) (v := v) (n := 2) (s := s) (by decide) (by omega)
+  rw [UInt64.add_zero] at q
+  exact store16_ok.mp h ▸ q.wide (by omega) (by omega)
 
 macro "wr " f:ident h:ident w:ident : tactic =>
   `(tactic|
@@ -661,9 +716,10 @@ macro "wr " f:ident h:ident w:ident : tactic =>
      refine ($f e (by decide) $w).also ?_
      clear e))
 
-/-- `writePool` writes to the data of account 1 only. -/
+/-- `writePool` writes to the data of account 1 only, and its first word is the mark of a pool record. -/
 theorem write_pool_wrote {ctx arr values clock : UInt64} {u : Unit} {s t : SvmState} (h : writePool ctx arr values clock s = .ok u t)
-    (w : (s.readU64 (arr + 8 * 1) + 88).toNat + 640 < 2 ^ 64) : Wrote (s.readU64 (arr + 8 * 1) + 88).toNat 640 s t := by
+    (w : (s.readU64 (arr + 8 * 1) + 88).toNat + 640 < 2 ^ 64) : Wrote (s.readU64 (arr + 8 * 1) + 88).toNat 640 s t ∧
+      t.readU64 (s.readU64 (arr + 8 * 1) + 88) = poolMagic := by
   unfold writePool dataAt Wrapper.acc at h
   simp only [bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
@@ -675,7 +731,14 @@ theorem write_pool_wrote {ctx arr values clock : UInt64} {u : Unit} {s t : SvmSt
   generalize s.readU64 (arr + 8 * 1) + 88 = p at h w ⊢
   rd h
   rd h
-  wr put_word h w
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨_, x, e, h⟩ := next
+  obtain rfl := store64_ok.mp e
+  rw [UInt64.add_zero] at h
+  suffices late : Wrote (p.toNat + 8) 632 (s.writeU64 p poolMagic) t from
+    ⟨((wrote64 s (by omega)).wide (Nat.le_refl _) (by omega)).also (late.wide (by omega) (by omega)),
+      (late.r64 (by omega) (by omega)).trans (SvmState.readU64_writeU64_same _ _ _)⟩
   rd h
   wr put_byte h w
   rd h
@@ -713,7 +776,7 @@ theorem write_pool_frame {ctx arr values clock : UInt64} {u : Unit} {s t : SvmSt
   have one := a.input.acc 1 (by decide)
   have a1 := one.1; have a2 := one.2
   have e : (s.readU64 (arr + 8 * 1) + 88).toNat = (s.readU64 (arr + 8 * 1)).toNat + 88 := plus (by have : (88 : UInt64).toNat = 88 := rfl; omega)
-  have w := write_pool_wrote h (by rw [e]; omega)
+  have w := (write_pool_wrote h (by rw [e]; omega)).1
   have handled : settingOf t = settingOf s := setting_ok h
   have top := b.top
   refine ⟨fun x _ k => w.mem x (by omega), by rw [w.sp]; exact Nat.le_refl _, by rw [w.sp]; exact Nat.le_refl _, handled,
@@ -754,6 +817,9 @@ structure Entered (a : SvmState) (ctx arr values c : UInt64) : Prop where
 /-- The positions of the accounts that the calls after the handover are given, and of the pool record. -/
 def moved : List UInt64 := [0, 1, 3, 7, 8, 10, 11, 12, 15, 16, 19]
 
+/-- Those of them that a call may write, and the pool record. -/
+def altered : List UInt64 := [0, 1, 8, 11, 12, 15, 16, 19]
+
 theorem moved_small : ∀ i ∈ moved, i.toNat < 30 := by
   intro i m
   simp only [moved, List.mem_cons, List.not_mem_nil, or_false] at m
@@ -772,20 +838,27 @@ theorem at_slots {s : SvmState} {arr : UInt64} {n : Nat} {l : List UInt64} (smal
 theorem few (l : List UInt64) (h : l.all (fun i => moved.contains i) = true) : ∀ i ∈ l, i.toNat < 30 := fun i m =>
   moved_small i (within l h i m)
 
-theorem deposits_frame {ctx arr values : UInt64} {w z : SvmState} (b : Blocks w ctx arr) (a : Accounts w arr)
-    (room : 100000 ≤ w.stackSp.toNat) (h : Deposits ctx arr values w z) : Frame (At w arr moved) 3320 w z := by
+theorem deposits_guard {ctx arr values : UInt64} {w z : SvmState} (b : Blocks w ctx arr) (a : Accounts w arr)
+    (room : 100000 ≤ w.stackSp.toNat) (h : Deposits ctx arr values w z) :
+    Guard (At w arr moved) (At w arr altered) 3320 w z := by
   obtain ⟨d1, d2, d3, d4, buffer, reserve, c1, c2, c3, c4, c5⟩ := h
-  have f1 := (deposit_frame (j := 12) (k := 19) b a (by omega) (by decide) (by decide) rfl rfl c1).mono
-    fun y m => m.mono (within [12, 19, 1, 3, 7, 10, 11] (by decide))
-  have r1 := f1.room
-  have f2 := frame_next a f1 (init_portfolio_frame (b.keep f1) (a.keep f1) (by omega) c2) (within [10, 15, 1] (by decide)) moved_small
-  have r2 := f2.room
-  have f3 := frame_next a f2 (deposit_frame (j := 15) (k := 8) (b.keep f2) (a.keep f2) (by omega) (by decide) (by decide) rfl rfl c3)
-    (within [15, 8, 1, 3, 7, 10, 11] (by decide)) moved_small
-  have r3 := f3.room
-  have f4 := frame_next a f3 (init_matcher_frame (b.keep f3) (a.keep f3) (by omega) c4) (within [16] (by decide)) moved_small
-  have r4 := f4.room
-  have f5 := frame_next a f4 (bind_frame (b.keep f4) (a.keep f4) (by omega) c5) (within [15, 1, 16] (by decide)) moved_small
+  have f1 := (deposit_guard (j := 12) (k := 19) b a (by omega) (by decide) (by decide) rfl rfl c1).mono
+    (L := At w arr moved) (V := At w arr altered)
+    (fun y m => m.mono (within [12, 19, 1, 3, 7, 10, 11] (by decide))) (fun y m => m.mono (among (by decide))) fun y m => m.mono
+      (among (by decide))
+  have r1 := f1.frame.room
+  have f2 := guard_next a f1 (init_portfolio_guard (b.keep f1.frame) (a.keep f1.frame) (by omega) c2)
+    (within [10, 15, 1] (by decide)) (among (by decide)) moved_small (among (by decide))
+  have r2 := f2.frame.room
+  have f3 := guard_next a f2 (deposit_guard (j := 15) (k := 8) (b.keep f2.frame) (a.keep f2.frame) (by omega) (by decide)
+    (by decide) rfl rfl c3)
+    (within [15, 8, 1, 3, 7, 10, 11] (by decide)) (among (by decide)) moved_small (among (by decide))
+  have r3 := f3.frame.room
+  have f4 := guard_next a f3 (init_matcher_guard (b.keep f3.frame) (a.keep f3.frame) (by omega) c4) (within [16] (by decide))
+    (among (by decide)) moved_small (among (by decide))
+  have r4 := f4.frame.room
+  have f5 := guard_next a f4 (bind_guard (b.keep f4.frame) (a.keep f4.frame) (by omega) c5) (within [15, 1, 16] (by decide))
+    (among (by decide)) moved_small (among (by decide))
   exact f5.more (by omega)
 
 /-- The word at `o` of the data of the account that the state `a` names at position `i`, read in the state `t`. -/
@@ -877,7 +950,9 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
       later a t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) ∧
       t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
-      ∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Beside room (a.readU64 (arr + 8 * i)) x) → Same x a t := by
+      (∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Beside room (a.readU64 (arr + 8 * i)) x) →
+        Same x a t) ∧
+      Spared (At a arr moved) (At a arr altered) a t ∧ later a t arr 1 0 = poolMagic := by
   have h := run
   unfold afterHandover dataAt balance at h
   simp only [bind_assoc, pure_bind] at h
@@ -975,7 +1050,8 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
         rw [z0] at l ⊢
         rw [old ctx (Or.inr s2) (by omega)]; exact l }
   have room_w : 100000 ≤ w.stackSp.toNat := by rw [stored.sp]; exact e.room
-  have run := deposits_frame blocks accounts room_w calls
+  have guarded := deposits_guard blocks accounts room_w calls
+  have run := guarded.frame
   have keep (x : UInt64) (ax : Account x) (apart : ∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Beside room (a.readU64 (arr + 8 * i)) x) :
       ∀ y, At w arr moved y → y ≠ x ∧ Beside room y x := by
     rintro y ⟨i, mi, rfl⟩
@@ -1041,7 +1117,8 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
   have accounts_z := accounts.keep run
   have blocks_z := blocks.keep run
   have room_z : 90000 ≤ z1.stackSp.toNat := by have := run.room; omega
-  have close := close_frame blocks_z accounts_z (by omega) closed
+  have closes := close_guard blocks_z accounts_z (by omega) closed
+  have close := closes.frame
   have write := write_pool_frame (blocks_z.keep close) (accounts_z.keep close) written
   have tail : Frame (At z1 arr [8, 0, 1]) 448 z1 t :=
     frame_next accounts_z close write (fun i m => by
@@ -1061,7 +1138,10 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
     unfold later held
     rw [← name]
     exact kept.word ai lo_
-  refine ⟨r8, r19, ?_, ?_, ?_, ?_, ?_, ?_, fun x ax apart => ?_⟩
+  have writing : Guard (At z2 arr [1]) (At z2 arr [1]) 0 z2 t := .all write
+  have ending := guard_next accounts (guard_next accounts guarded closes (within [8, 0, 1] (by decide)) (among (by decide))
+    moved_small (among (by decide))) writing (within [1] (by decide)) (among (by decide)) moved_small (among (by decide))
+  refine ⟨r8, r19, ?_, ?_, ?_, ?_, ?_, ?_, fun x ax apart => ?_, fun space x ax beside rule others => ?_, ?_⟩
   · rw [at_end 19 tokenAmount (by decide) (by decide) (by decide)]; exact empty
   · rw [at_end 11 tokenAmount (by decide) (by decide) (by decide), all, vault_before]
   · rw [at_end 12 Mkt.buffer (by decide) (by decide) (by decide), pots, before]
@@ -1075,6 +1155,25 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
     rw [listed i (moved_small i mi)]
     exact e.accounts.outside space moved 24 (by decide) (by decide) moved_small _ (at_mem mi)
   · exact (same_w x ax).trans (whole.keeps x ax (keep x ax apart) rule_w)
+  · have key (y : UInt64) (ay : Account y) : readPubkey w (y + 8) = readPubkey a (y + 8) := (same_w y ay).key ay (by decide)
+    have rule' : Housed space (At w arr moved) w := (rule.low handled fun y l => stored.mem y (by omega)).sub <| by
+      rintro _ ⟨i, mi, rfl⟩
+      exact ⟨i, mi, listed i (moved_small i mi)⟩
+    refine (same_w x ax).trans (ending.spares space x ax (fun y ⟨i, mi, q⟩ => ?_) rule' fun y ⟨i, mi, q⟩ => ?_)
+    · rw [q, listed i (moved_small i mi)]; exact beside _ (at_mem mi)
+    · have li : i.toNat < 30 := few altered (by decide) i mi
+      rw [q, listed i li, key x ax, key _ (e.accounts.input.acc i li)]
+      exact others _ (at_mem mi)
+  · have name : z2.readU64 (arr + 8 * 1) = a.readU64 (arr + 8 * 1) :=
+      (accounts_z.same close 1 (by decide)).trans ((accounts.same run 1 (by decide)).trans (listed 1 (by decide)))
+    have one := e.accounts.input.acc 1 (by decide)
+    have o1 := one.1; have o2 := one.2
+    have at88 : (a.readU64 (arr + 8 * 1) + 88).toNat = (a.readU64 (arr + 8 * 1)).toNat + 88 :=
+      plus (by have : (88 : UInt64).toNat = 88 := rfl; omega)
+    have mark := (write_pool_wrote written (by rw [name]; omega)).2
+    unfold later
+    rw [UInt64.add_zero, ← name]
+    exact mark
 
 /-- **The money of the market start, from the handover to the end of an accepted `Graduate`.** Let `a` be the state of the real run (`GraduationRun`) that
     the handover leaves, `buffer` the market's buffer and `vault` the balance of Core's vault in it. If the program still
@@ -1102,7 +1201,7 @@ theorem graduate_money {room : UInt64 → Nat} {arr data program ctx values cloc
       t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
       ∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Beside room (a.readU64 (arr + 8 * i)) x) → Same x a t := by
-  obtain ⟨r8, r19, empty, all, pots, capital, reserve, paid, rest⟩ := graduate_words run.after e space lens
+  obtain ⟨r8, r19, empty, all, pots, capital, reserve, paid, rest, -, -⟩ := graduate_words run.after e space lens
   have sum : (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)).toNat =
       (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat := plus (by omega)
   refine ⟨congrArg UInt64.toNat r8, congrArg UInt64.toNat r19, empty, ?_, ?_, congrArg UInt64.toNat capital, reserve, paid, rest⟩

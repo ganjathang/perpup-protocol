@@ -229,7 +229,7 @@ theorem pool_seeds_wrote {p ctx : UInt64} {u : Unit} {s t : SvmState} (h : poolS
   exact (seed_start_wrote h1 w).also (part_wrote h2 (by decide) w)
 
 theorem pool_uses {ctx target : UInt64} {u : Unit} {s t : SvmState} (h : checkPool ctx target s = .ok u t)
-    (room : 184 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) : Uses 184 s t := by
+    (room : 184 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) : Uses 184 s t ∧ t.readU64 (target + 80) = 0 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold checkPool at h
   take_step p a al at h
@@ -239,12 +239,12 @@ theorem pool_uses {ctx target : UInt64} {u : Unit} {s t : SvmState} (h : checkPo
   past h
   take_step _x c h2 at h
   past h
-  past h
-  rw [reads h]
-  exact (us.wrote (pool_seeds_wrote h1 (by omega)) (by omega)).wrote (seeds_diff_wrote h2 (by decide) (by omega)) (by omega)
+  obtain ⟨o, d, h3, h4⟩ := bind_ok.mp h
+  obtain ⟨z, rfl⟩ := absent_ok h3 h4
+  exact ⟨(us.wrote (pool_seeds_wrote h1 (by omega)) (by omega)).wrote (seeds_diff_wrote h2 (by decide) (by omega)) (by omega), z⟩
 
 theorem matcher_uses {ctx target : UInt64} {u : Unit} {s t : SvmState} (h : checkMatcher ctx target s = .ok u t)
-    (room : 184 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) : Uses 184 s t := by
+    (room : 184 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) : Uses 184 s t ∧ t.readU64 (target + 80) = 0 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold checkMatcher at h
   take_step p a al at h
@@ -254,9 +254,9 @@ theorem matcher_uses {ctx target : UInt64} {u : Unit} {s t : SvmState} (h : chec
   past h
   take_step _x c h2 at h
   past h
-  past h
-  rw [reads h]
-  exact (us.wrote (matcher_seeds_wrote h1 (by omega)) (by omega)).wrote (seeds_diff_wrote h2 (by decide) (by omega)) (by omega)
+  obtain ⟨o, d, h3, h4⟩ := bind_ok.mp h
+  obtain ⟨z, rfl⟩ := absent_ok h3 h4
+  exact ⟨(us.wrote (matcher_seeds_wrote h1 (by omega)) (by omega)).wrote (seeds_diff_wrote h2 (by decide) (by omega)) (by omega), z⟩
 
 /-- The bytes of the program's block for the reward address. -/
 abbrev Reward (ctx : UInt64) (x : Nat) : Prop := ctx.toNat + 32 ≤ x ∧ x < ctx.toNat + 64
@@ -282,11 +282,18 @@ theorem reward_writes {ctx : UInt64} {u : Unit} {s t : SvmState} (h : deriveRewa
   have w := copy_wrote h (n := 32) (by decide) (by omega)
   exact (Writes.of_uses all).wrote w fun x l r => Or.inr ⟨by omega, by omega⟩
 
-/-- The checks of the addresses write to new stack and to the program's word for the reward address, and have found the two
-    receivers unused. -/
+/-- The positions of the nine accounts that `Graduate` creates. -/
+def unborn : List UInt64 := [1, 8, 14, 15, 16, 17, 19, 21, 22]
+
+theorem unborn_small : ∀ i ∈ unborn, i.toNat < 30 := fun i m => by
+  simp only [unborn, List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+
+/-- The checks of the addresses write to new stack and to the program's word for the reward address, and have found the nine
+    accounts that are to be created without data. -/
 theorem addresses_writes {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
     (above : ctx.toNat + 64 ≤ arr.toNat) (room : 3000 ≤ s.stackSp.toNat) (h : checkAddresses ctx s = .ok u t) :
-    Writes (Reward ctx) 2392 s t ∧ s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧ s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 := by
+    Writes (Reward ctx) 2392 s t ∧ ∀ i ∈ unborn, s.readU64 (s.readU64 (arr + 8 * i) + 80) = 0 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := b.top
   have high := b.high
@@ -304,20 +311,29 @@ theorem addresses_writes {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blo
     exact w.r64 (by omega) (fun x l _ z => by have := z.2; omega) (by omega)
   have grow {k : Nat} {v x : SvmState} (w : Writes (Reward ctx) k s v) (n : Uses 184 v x) : Writes (Reward ctx) (k + 184) s x :=
     w.trans (.of_uses n)
+  have none_ {j k : Nat} {v x : SvmState} {y i : UInt64} (w : Writes (Reward ctx) j s v) (w' : Writes (Reward ctx) k s x)
+      (e : y = v.readU64 (arr + 8 * i)) (li : i.toNat < 30) (z : x.readU64 (y + 80) = 0) :
+      s.readU64 (s.readU64 (arr + 8 * i) + 80) = 0 := by
+    rwa [e, word w i li, size w' i li] at z
   unfold checkAddresses at h
   take_step list v0 q at h
   obtain ⟨el, rfl⟩ := load64_ok.mp q
   rw [b.list] at el
   subst el
-  past h
+  have w0 : Writes (Reward ctx) 0 v0 v0 := .refl _ _
+  take_step a1 v q at h
+  obtain ⟨e1, rfl⟩ := acc_ok.mp q
   take_step _x v1 h1 at h
-  have w1 := grow (.refl _ _) (pool_uses h1 (by omega) top)
+  obtain ⟨u1, z1⟩ := pool_uses h1 (by omega) top
+  have w1 := grow w0 u1
+  have z1 := none_ w0 w1 e1 (by decide) z1
   have r1 := w1.room; have l1 := w1.low
   take_step a8 v q at h
   obtain ⟨e8, rfl⟩ := acc_ok.mp q
   take_step _x v2 h2 at h
   obtain ⟨u2, z8⟩ := owned_uses h2 (by omega)
   have w2 := grow w1 u2
+  have z8 := none_ w1 w2 e8 (by decide) z8
   have r2 := w2.room; have l2 := w2.low
   past h
   take_step _x v3 h3 at h
@@ -329,9 +345,13 @@ theorem addresses_writes {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blo
   have w4 := grow w3 (numbered_uses h4 (by omega) (by omega))
   have r4 := w4.room; have l4 := w4.low
   past h
-  past h
-  past h
-  past h
+  take_step a14 v q at h
+  obtain ⟨e14, rfl⟩ := acc_ok.mp q
+  take_step o14 v q at h
+  take_step _x v' q' at h
+  obtain ⟨z14, rfl⟩ := absent_ok q q'
+  obtain rfl := reads q
+  have z14 := none_ w4 w4 e14 (by decide) z14
   past h
   past h
   past h
@@ -344,33 +364,49 @@ theorem addresses_writes {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blo
   take_step _x v6 h6 at h
   have w6 := w5.trans (reward_writes h6 (by omega) (by omega) high)
   have r6 := w6.room; have l6 := w6.low
-  past h
+  take_step a15 v q at h
+  obtain ⟨e15, rfl⟩ := acc_ok.mp q
   take_step _x v7 h7 at h
-  have w7 := grow w6 (owned_uses h7 (by omega)).1
+  obtain ⟨u7, z15⟩ := owned_uses h7 (by omega)
+  have w7 := grow w6 u7
+  have z15 := none_ w6 w7 e15 (by decide) z15
   have r7 := w7.room; have l7 := w7.low
-  past h
+  take_step a16 v q at h
+  obtain ⟨e16, rfl⟩ := acc_ok.mp q
   take_step _x v8 h8 at h
-  have w8 := grow w7 (matcher_uses h8 (by omega) (by omega))
+  obtain ⟨u8, z16⟩ := matcher_uses h8 (by omega) (by omega)
+  have w8 := grow w7 u8
+  have z16 := none_ w7 w8 e16 (by decide) z16
   have r8 := w8.room; have l8 := w8.low
-  past h
+  take_step a21 v q at h
+  obtain ⟨e21, rfl⟩ := acc_ok.mp q
   take_step _x v9 h9 at h
-  have w9 := grow w8 (owned_uses h9 (by omega)).1
+  obtain ⟨u9, z21⟩ := owned_uses h9 (by omega)
+  have w9 := grow w8 u9
+  have z21 := none_ w8 w9 e21 (by decide) z21
   have r9 := w9.room; have l9 := w9.low
-  past h
+  take_step a22 v q at h
+  obtain ⟨e22, rfl⟩ := acc_ok.mp q
   take_step _x v10 h10 at h
-  have w10 := grow w9 (owned_uses h10 (by omega)).1
+  obtain ⟨u10, z22⟩ := owned_uses h10 (by omega)
+  have w10 := grow w9 u10
+  have z22 := none_ w9 w10 e22 (by decide) z22
   have r10 := w10.room; have l10 := w10.low
-  past h
+  take_step a17 v q at h
+  obtain ⟨e17, rfl⟩ := acc_ok.mp q
   take_step _x v11 h11 at h
-  have w11 := grow w10 (owned_uses h11 (by omega)).1
+  obtain ⟨u11, z17⟩ := owned_uses h11 (by omega)
+  have w11 := grow w10 u11
+  have z17 := none_ w10 w11 e17 (by decide) z17
   have r11 := w11.room; have l11 := w11.low
   take_step a19 v q at h
   obtain ⟨e19, rfl⟩ := acc_ok.mp q
   obtain ⟨u12, z19⟩ := owned_uses h (by omega)
   have w12 := grow w11 u12
-  rw [e8, word w1 8 (by decide), size w2 8 (by decide)] at z8
-  rw [e19, word w11 19 (by decide), size w12 19 (by decide)] at z19
-  exact ⟨w12.more (by omega), z8, z19⟩
+  have z19 := none_ w11 w12 e19 (by decide) z19
+  refine ⟨w12.more (by omega), fun i m => ?_⟩
+  simp only [unborn, List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
 
 /-- The bytes of the block `values`. -/
 abbrev Values (values : UInt64) (x : Nat) : Prop := values.toNat ≤ x ∧ x < values.toNat + 56
@@ -395,13 +431,29 @@ theorem capacity_writes {arr c values : UInt64} {u : Unit} {s t : SvmState} (h :
   obtain rfl := store64_ok.mp h3
   exact ((in64 (o := Val.risk) (by decide) w).also (in64 (o := Val.base) (by decide) w)).also (in64 (o := Val.maxOi) (by decide) w)
 
-theorem curve_record_ok {arr c : UInt64} {s t : SvmState} (h : curveRecord arr s = .ok c t) : c = s.readU64 (arr + 8 * 24) + 88 ∧ t = s := by
+theorem curve_record_ok {arr c : UInt64} {s t : SvmState} (h : curveRecord arr s = .ok c t) :
+    (c = s.readU64 (arr + 8 * 24) + 88 ∧ s.readU64 (s.readU64 (arr + 8 * 24) + 80) = curveSize ∧
+      s.readU64 (s.readU64 (arr + 8 * 24) + 88) = curveMagic) ∧ t = s := by
   unfold curveRecord at h
   take_step curve v q at h
   obtain ⟨e, rfl⟩ := acc_ok.mp q
+  past h
+  past h
+  past h
+  take_step len v q at h
+  obtain ⟨el, rfl⟩ := len_ok.mp q
+  take_step _x v q at h
+  obtain ⟨sized, rfl⟩ := require_ok.mp q
+  take_step mark v q at h
+  obtain ⟨em, rfl⟩ := load64_ok.mp q
+  take_step _x v q at h
+  obtain ⟨marked, rfl⟩ := require_ok.mp q
   repeat past h
   obtain ⟨rfl, rfl⟩ := pure_ok.mp h
-  exact ⟨by rw [e]; rfl, rfl⟩
+  subst e
+  refine ⟨⟨rfl, el ▸ eq_of_beq sized, ?_⟩, rfl⟩
+  have k := em.symm.trans (eq_of_beq marked)
+  rwa [UInt64.add_zero] at k
 
 /-- `graduate` as far as the last check before the first account is created: its statements up to there, unchanged. -/
 def toChecked (arr data program : UInt64) : SolanaM (UInt64 × UInt64 × UInt64 × UInt64) := do
@@ -441,14 +493,18 @@ theorem handover_split (arr data program : UInt64) : toHandover arr data program
 
 instance (arr data program : UInt64) : Silent (toChecked arr data program) := by mere_silent [toChecked]
 
+/-- The list of the thirty accounts lies at `arr` on the stack in use, each account named once and apart from the others, and
+    the stack has room. -/
+structure Laid (s : SvmState) (arr : UInt64) : Prop where
+  accounts : Accounts s arr
+  top : s.stackSp.toNat < ACC_MEM_LO.toNat
+  room : 120000 ≤ s.stackSp.toNat
+
 /-- **What the caller of `graduate` has to have laid out:** in the state `s` in which the function starts, the list of the
     thirty accounts lies at `arr` on the stack in use, each account named once and apart from the others, with room for the
     length of its data in `s` and 10240 bytes more before the next one begins, and the stack has room. -/
-structure Start (s : SvmState) (arr : UInt64) : Prop where
-  accounts : Accounts s arr
+structure Start (s : SvmState) (arr : UInt64) : Prop extends Laid s arr where
   spaced : Spaced (roomOf s) s arr 30
-  top : s.stackSp.toNat < ACC_MEM_LO.toNat
-  room : 120000 ≤ s.stackSp.toNat
 
 /-- The program's blocks when every check has passed, and what the checks have found in the entry state `s`. -/
 structure Checked (s m : SvmState) (arr ctx values c : UInt64) : Prop where
@@ -460,10 +516,11 @@ structure Checked (s m : SvmState) (arr ctx values c : UInt64) : Prop where
   list : m.readU64 ctx = arr
   curve : m.readU64 (ctx + Ctx.curve) = c
   record : c = s.readU64 (arr + 8 * 24) + 88
-  noReserve : s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0
-  noBuffer : s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0
+  unborn : ∀ i ∈ unborn, s.readU64 (s.readU64 (arr + 8 * i) + 80) = 0
+  curveMark : s.readU64 (s.readU64 (arr + 8 * 24) + 80) = curveSize ∧ s.readU64 (s.readU64 (arr + 8 * 24) + 88) = curveMagic
+  marketMark : s.readU64 (s.readU64 (arr + 8 * 12) + 80) = marketSize ∧ s.readU32 (s.readU64 (arr + 8 * 12) + 88) = marketMagic
 
-theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : SvmState} (e : Start s arr)
+theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : SvmState} (e : Laid s arr)
     (h : toChecked arr data program s = .ok (ctx, values, clock, c) m) : Checked s m arr ctx values c := by
   have handled := setting_ok h
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -505,10 +562,18 @@ theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : Svm
   have w3 := stored64 d3 (by omega)
   have w4 := stored64 d4 (by omega)
   have before : Uses 160 s v7 := (((fresh.wrote clocked (by omega)).wrote w1 (by omega)).wrote w2 (by omega)).wrote w3 (by omega)
-  obtain ⟨ec, same8⟩ := curve_record_ok cr
+  obtain ⟨⟨ec, curve80, curve88⟩, same8⟩ := curve_record_ok cr
   subst same8
   have at24 := slot e.accounts.input 24 (by decide)
-  rw [before.r64 at24.1 (by omega)] at ec
+  have a24 := e.accounts.input.acc 24 (by decide)
+  have q1 := a24.1; have q2 := a24.2
+  have c80 : (s.readU64 (arr + 8 * 24) + 80).toNat = (s.readU64 (arr + 8 * 24)).toNat + 80 := plus
+    (by have : (80 : UInt64).toNat = 80 := rfl; omega)
+  have c88 : (s.readU64 (arr + 8 * 24) + 88).toNat = (s.readU64 (arr + 8 * 24)).toNat + 88 := plus
+    (by have : (88 : UInt64).toNat = 88 := rfl; omega)
+  have named24 := before.r64 at24.1 (by omega)
+  rw [named24] at ec curve80 curve88
+  rw [before.r64 (by omega) (by omega)] at curve80 curve88
   have use9 : Uses 160 s v9 := before.wrote w4 (by omega)
   have list9 : v9.readU64 (ctx' + Ctx.list) = arr := by
     rw [w4.r64 (by omega) (by omega), w3.r64 (by omega) (by omega), w2.r64 (by omega) (by omega), store64_ok.mp d1,
@@ -527,10 +592,10 @@ theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : Svm
           apart := fun i j li lj => by rw [names i li, names j lj]; exact e.accounts.input.apart i j li lj }
       distinct := fun i j li lj q => e.accounts.distinct i j li lj (by rwa [names i li, names j lj] at q) }
   take_step _x v10 ad at h
-  obtain ⟨w5, z8, z19⟩ := addresses_writes b9 acc9 (by omega) (by omega) ad
+  obtain ⟨w5, none_⟩ := addresses_writes b9 acc9 (by omega) (by omega) ad
   have use10 : Uses 2552 s v10 := ((Writes.of_uses use9).trans w5).uses fun x z => by have := z.2; omega
   take_step _x v11 rs at h
-  have q := (reservation_checked rs).2
+  obtain ⟨market, q⟩ := reservation_checked rs
   subst q
   take_step _x v12 ev at h
   have w6 := evidence_writes ev (by omega)
@@ -564,14 +629,22 @@ theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : Svm
         rwa [show ctx + Ctx.list = ctx from UInt64.add_zero _] at list9
       curve := by rw [kept _ (by omega) (by omega)]; exact curve9
       record := ec
-      noReserve := by rw [← size 8 (by decide)]; exact z8
-      noBuffer := by rw [← size 19 (by decide)]; exact z19 }
+      unborn := fun i m => by rw [← size i (unborn_small i m)]; exact none_ i m
+      curveMark := ⟨curve80, curve88⟩
+      marketMark := by
+        have ai := e.accounts.input.acc 12 (by decide)
+        have a1 := ai.1; have a2 := ai.2
+        have at12 := slot e.accounts.input 12 (by decide)
+        have m80 : (s.readU64 (arr + 8 * 12) + 80).toNat = (s.readU64 (arr + 8 * 12)).toNat + 80 := plus
+          (by have : (80 : UInt64).toNat = 80 := rfl; omega)
+        have m88 : (s.readU64 (arr + 8 * 12) + 88).toNat = (s.readU64 (arr + 8 * 12)).toNat + 88 := plus
+          (by have : (88 : UInt64).toNat = 88 := rfl; omega)
+        have size := market.size; have magic := market.magic
+        rw [use10.r64 (p := arr + 8 * 12) at12.1 (by omega)] at size magic
+        rw [use10.r64 (by omega) (by omega)] at size
+        exact ⟨size, (read32_same (by omega) fun x l _ => use10.mem x (by omega)).symm.trans magic⟩ }
 
 /-! ### The accounts that are created -/
-
-/-- The positions of `l` are among those of `k`. -/
-theorem among {l k : List UInt64} (h : l.all (fun i => k.contains i) = true) : ∀ i ∈ l, i ∈ k := fun i m =>
-  List.contains_iff_mem.mp (List.all_eq_true.mp h i m)
 
 /-- Every position of `l` is one of the thirty. -/
 theorem thirty {l : List UInt64} (h : l.all (fun i => decide (i.toNat < 30)) = true) : ∀ i ∈ l, i.toNat < 30 := fun i m =>
@@ -684,9 +757,10 @@ theorem create_matcher_frame {ctx arr target j : UInt64} {u : Unit} {s t : SvmSt
     ((signer_for_wrote sg (by decide) (by omega)).1.wide (Nat.le_refl _) (by omega))) hh h
 
 /-- `InitializeAccount3` of the Token program: it is given the account and its mint. -/
-theorem init_account_frame {token target mint owner : UInt64} {u : Unit} {s t : SvmState} (room : 224 ≤ s.stackSp.toNat)
+theorem init_account_guard {token target mint owner : UInt64} {u : Unit} {s t : SvmState} (room : 224 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account target) (a2 : Account mint)
-    (h : tokenInitializeAccount3 token target mint owner s = .ok u t) : Frame (fun y => y ∈ [target, mint]) 224 s t := by
+    (h : tokenInitializeAccount3 token target mint owner s = .ok u t) :
+    Guard (fun y => y ∈ [target, mint]) (fun y => y ∈ [target]) 224 s t := by
   unfold tokenInitializeAccount3 at h
   have next := bind_ok.mp h
   clear h
@@ -710,6 +784,7 @@ theorem init_account_frame {token target mint owner : UInt64} {u : Unit} {s t : 
   nx _x v7 hd at h hh
   have r : Rest buf 184 224 v6 v6 := .refl
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
+  have head := (head_ok hd (by omega)).1
   have p40 : (buf + 40).toNat = buf.toNat + 40 := plus (n := 40) (by simp; omega)
   have p56 : (buf + 40 + 16).toNat = buf.toNat + 56 := by rw [UInt64.add_assoc]; exact plus (n := 56) (by simp; omega)
   have p72 : (buf + 72).toNat = buf.toNat + 72 := plus (n := 72) (by simp; omega)
@@ -726,16 +801,19 @@ theorem init_account_frame {token target mint owner : UInt64} {u : Unit} {s t : 
       ⟨(E2.keep t3 (by omega) (fun x h => by omega)).keep t4 (by omega) (fun x h => by omega), I2⟩, trivial⟩,
       ⟨fun x h => ?_, W4.sp.trans (W3.sp.trans (W2.sp.trans W1.sp)), W4.calls.trans (W3.calls.trans (W2.calls.trans W1.calls))⟩⟩
     exact (W4.mem x (by omega)).trans ((W3.mem x (by omega)).trans ((W2.mem x (by omega)).trans (W1.mem x (by omega))))
-  refine send_frame (b := buf) (i := 72) (cnt := 2) (n := 184) us2 e top f r hh rfl (by simp) h fun p m => ?_
+  refine send_guard (b := buf) (i := 72) (cnt := 2) (n := 184) us2 e top f r hh rfl (by simp) h head
+    (fun y m => by simp at m ⊢; exact .inl m)
+    fun p m => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl
-  · exact ⟨by simp, a1⟩
-  · exact ⟨by simp, a2⟩
+  · exact ⟨⟨by simp, fun _ => by simp⟩, a1⟩
+  · exact ⟨⟨by simp, fun z => absurd rfl z⟩, a2⟩
 
-theorem create_token_frame {ctx arr target mint j k bump : UInt64} {tag : UInt32} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr)
+theorem create_token_guard {ctx arr target mint j k bump : UInt64} {tag : UInt32} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr)
     (a : Accounts s arr) (room : 888 ≤ s.stackSp.toNat) (lj : j.toNat < 30) (lk : k.toNat < 30)
     (tg : target = s.readU64 (arr + 8 * j)) (mt : mint = s.readU64 (arr + 8 * k))
-    (h : createToken ctx target mint tag bump s = .ok u t) : Frame (At s arr [0, j, k]) 888 s t := by
+    (h : createToken ctx target mint tag bump s = .ok u t) :
+    Guard (At s arr [0, j, k]) (At s arr [0, j]) 888 s t := by
   unfold createToken at h
   take_step block v0 al at h
   have hh := setting_ok al
@@ -744,23 +822,32 @@ theorem create_token_frame {ctx arr target mint j k bump : UInt64} {tag : UInt32
   nx seeds v1 sg at h hh
   take_step _x v2 made at h
   past h
-  have f1 := (seeded_frame b a (by omega) lj tg al (fun w => (owned_signer_wrote sg (by omega)).wide (Nat.le_refl _) (by omega)) hh made).mono
-    (L := At s arr [0, j, k]) fun y m => m.mono (by simp)
-  have r1 := f1.room; have l1 := f1.low
+  have f1 := (Guard.all (seeded_frame b a (by omega) lj tg al
+    (fun w => (owned_signer_wrote sg (by omega)).wide (Nat.le_refl _) (by omega)) hh made)).mono
+    (L := At s arr [0, j, k]) (V := At s arr [0, j]) (fun y m => m.mono (by simp)) (fun _ m => m) fun y m => m.mono (by simp)
+  have r1 := f1.frame.room; have l1 := f1.frame.low
   have top := b.top
-  have f2 := (init_account_frame (by omega) (by omega) (tg ▸ a.input.acc j lj) (mt ▸ a.input.acc k lk) h).mono (L := At s arr [0, j, k])
-    fun y m => by
+  have f2 := (init_account_guard (by omega) (by omega) (tg ▸ a.input.acc j lj) (mt ▸ a.input.acc k lk) h).mono
+    (L := At s arr [0, j, k]) (V := At s arr [0, j])
+    (fun y m => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl
       · rw [tg]; exact at_mem (by simp)
-      · rw [mt]; exact at_mem (by simp)
+      · rw [mt]; exact at_mem (by simp))
+    (fun y m => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+      rw [m, tg]; exact at_mem (by simp)) f1.sub
   exact f1.trans f2
+
+/-- The positions of the payer and the nine accounts that are created. -/
+def fresh : List UInt64 := [0, 1, 8, 14, 15, 16, 17, 19, 21, 22]
 
 /-- The positions of the payer, the nine accounts that are created and the two mints. -/
 def made : List UInt64 := [0, 1, 7, 8, 9, 14, 15, 16, 17, 19, 21, 22]
 
-theorem create_accounts_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
-    (room : 10000 ≤ s.stackSp.toNat) (h : createAccounts ctx s = .ok u t) : Frame (At s arr made) 7096 s t := by
+theorem create_accounts_guard {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
+    (room : 10000 ≤ s.stackSp.toNat) (h : createAccounts ctx s = .ok u t) :
+    Guard (At s arr made) (At s arr fresh) 7096 s t := by
   have small : ∀ i ∈ made, i.toNat < 30 := thirty (by decide)
   unfold createAccounts at h
   take_step list v0 q at h
@@ -771,50 +858,55 @@ theorem create_accounts_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b 
   take_step quote v0 q at h
   obtain ⟨eq, same⟩ := acc_ok.mp q
   subst same
-  have f0 : Frame (At v0 list made) 0 v0 v0 := .refl _ _
-
+  have f0 : Guard (At v0 list made) (At v0 list fresh) 0 v0 v0 :=
+    (Guard.all (.refl _ _)).mono (fun _ m => m.mono (among (by decide))) (fun _ m => m) fun _ m => m.mono (among (by decide))
   take_step t1 x1 q at h
   obtain ⟨e1, same⟩ := acc_ok.mp q
   subst same
   take_step _x v1 m1 at h
-  have r1 := f0.room
-  have f1 := frame_next a f0 (create_pool_frame (j := 1) (b.keep f0) (a.keep f0) (by omega) (by decide) e1 m1)
-    (among (by decide)) small
+  have r1 := f0.frame.room
+  have f1 := guard_next a f0 (.all (create_pool_frame (j := 1) (b.keep f0.frame) (a.keep f0.frame) (by omega) (by decide) e1 m1))
+    (among (by decide)) (among (by decide)) small (among (by decide))
   take_step t2 x2 q at h
   obtain ⟨e2, same⟩ := acc_ok.mp q
   subst same
   take_step _x v2 m2 at h
-  have r2 := f1.room
-  have f2 := frame_next a f1 (create_adapter_frame (j := 14) (b.keep f1) (a.keep f1) (by omega) (by decide) e2 m2)
-    (among (by decide)) small
+  have r2 := f1.frame.room
+  have f2 := guard_next a f1 (.all (create_adapter_frame (j := 14) (b.keep f1.frame) (a.keep f1.frame) (by omega) (by decide) e2
+    m2))
+    (among (by decide)) (among (by decide)) small (among (by decide))
   take_step t3 x3 q at h
   obtain ⟨e3, same⟩ := acc_ok.mp q
   subst same
   take_step _x v3 m3 at h
-  have r3 := f2.room
-  have f3 := frame_next a f2 (create_portfolio_frame (j := 15) (b.keep f2) (a.keep f2) (by omega) (by decide) e3 m3)
-    (among (by decide)) small
+  have r3 := f2.frame.room
+  have f3 := guard_next a f2 (.all (create_portfolio_frame (j := 15) (b.keep f2.frame) (a.keep f2.frame) (by omega) (by decide) e3
+    m3))
+    (among (by decide)) (among (by decide)) small (among (by decide))
   take_step t4 x4 q at h
   obtain ⟨e4, same⟩ := acc_ok.mp q
   subst same
   take_step _x v4 m4 at h
-  have r4 := f3.room
-  have f4 := frame_next a f3 (create_matcher_frame (j := 16) (b.keep f3) (a.keep f3) (by omega) (by decide) e4 m4)
-    (among (by decide)) small
+  have r4 := f3.frame.room
+  have f4 := guard_next a f3 (.all (create_matcher_frame (j := 16) (b.keep f3.frame) (a.keep f3.frame) (by omega) (by decide) e4
+    m4))
+    (among (by decide)) (among (by decide)) small (among (by decide))
   take_step t5 x5 q at h
   obtain ⟨e5, same⟩ := acc_ok.mp q
   subst same
   take_step _x v5 m5 at h
-  have r5 := f4.room
-  have f5 := frame_next a f4 (create_token_frame (j := 8) (k := 7) (b.keep f4) (a.keep f4) (by omega) (by decide) (by decide) e5
-    (eq.trans (a.same f4 7 (by decide)).symm) m5) (among (by decide)) small
+  have r5 := f4.frame.room
+  have f5 := guard_next a f4 (create_token_guard (j := 8) (k := 7) (b.keep f4.frame) (a.keep f4.frame) (by omega) (by decide)
+    (by decide) e5
+    (eq.trans (a.same f4.frame 7 (by decide)).symm) m5) (among (by decide)) (among (by decide)) small (among (by decide))
   take_step t6 x6 q at h
   obtain ⟨e6, same⟩ := acc_ok.mp q
   subst same
   take_step _x v6 m6 at h
-  have r6 := f5.room
-  have f6 := frame_next a f5 (create_token_frame (j := 21) (k := 7) (b.keep f5) (a.keep f5) (by omega) (by decide) (by decide) e6
-    (eq.trans (a.same f5 7 (by decide)).symm) m6) (among (by decide)) small
+  have r6 := f5.frame.room
+  have f6 := guard_next a f5 (create_token_guard (j := 21) (k := 7) (b.keep f5.frame) (a.keep f5.frame) (by omega) (by decide)
+    (by decide) e6
+    (eq.trans (a.same f5.frame 7 (by decide)).symm) m6) (among (by decide)) (among (by decide)) small (among (by decide))
   take_step t7 x7 q at h
   obtain ⟨e7, same⟩ := acc_ok.mp q
   subst same
@@ -822,28 +914,32 @@ theorem create_accounts_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b 
   obtain ⟨es, same⟩ := acc_ok.mp q
   subst same
   take_step _x v7 m7 at h
-  have r7 := f6.room
-  have f7 := frame_next a f6 (create_token_frame (j := 22) (k := 9) (b.keep f6) (a.keep f6) (by omega) (by decide) (by decide) e7
-    es m7) (among (by decide)) small
+  have r7 := f6.frame.room
+  have f7 := guard_next a f6 (create_token_guard (j := 22) (k := 9) (b.keep f6.frame) (a.keep f6.frame) (by omega) (by decide)
+    (by decide) e7
+    es m7) (among (by decide)) (among (by decide)) small (among (by decide))
   take_step t8 x8 q at h
   obtain ⟨e8, same⟩ := acc_ok.mp q
   subst same
   take_step _x v8 m8 at h
-  have r8 := f7.room
-  have f8 := frame_next a f7 (create_token_frame (j := 17) (k := 7) (b.keep f7) (a.keep f7) (by omega) (by decide) (by decide) e8
-    (eq.trans (a.same f7 7 (by decide)).symm) m8) (among (by decide)) small
+  have r8 := f7.frame.room
+  have f8 := guard_next a f7 (create_token_guard (j := 17) (k := 7) (b.keep f7.frame) (a.keep f7.frame) (by omega) (by decide)
+    (by decide) e8
+    (eq.trans (a.same f7.frame 7 (by decide)).symm) m8) (among (by decide)) (among (by decide)) small (among (by decide))
   take_step t9 x9 q at h
   obtain ⟨e9, same⟩ := acc_ok.mp q
   subst same
-  have r9 := f8.room
-  have f9 := frame_next a f8 (create_token_frame (j := 19) (k := 7) (b.keep f8) (a.keep f8) (by omega) (by decide) (by decide) e9
-    (eq.trans (a.same f8 7 (by decide)).symm) h) (among (by decide)) small
+  have r9 := f8.frame.room
+  have f9 := guard_next a f8 (create_token_guard (j := 19) (k := 7) (b.keep f8.frame) (a.keep f8.frame) (by omega) (by decide)
+    (by decide) e9
+    (eq.trans (a.same f8.frame 7 (by decide)).symm) h) (among (by decide)) (among (by decide)) small (among (by decide))
   exact f9.more (by omega)
 
 /-! ### The calls before the handover -/
 
-theorem init_adapter_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
-    (room : 800 ≤ s.stackSp.toNat) (h : callInitAdapter ctx arr s = .ok u t) : Frame (At s arr [14, 13, 4, 12, 18]) 800 s t := by
+theorem init_adapter_guard {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
+    (room : 800 ≤ s.stackSp.toNat) (h : callInitAdapter ctx arr s = .ok u t) :
+    Guard (At s arr [14, 13, 4, 12, 18]) (At s arr [14]) 800 s t := by
   unfold callInitAdapter at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   take_step buf s0 al at h
@@ -920,22 +1016,27 @@ theorem init_adapter_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : B
   obtain ⟨-, rfl⟩ := load64_ok.mp g5
   nx _x y3 hd at h hh
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
+  have head := (head_ok hd (by omega)).1
   have q' : (buf + 512).toNat = buf.toNat + 512 := plus (by simp; omega)
   nx _x y4 sd at h hh
   have r := r.wrote (numbered_seeds_wrote sd (by omega)) (by omega)
+  have head := head_behind head (numbered_seeds_wrote sd (by omega)) (by omega) (by omega)
   nx seeds y5 sg at h hh
   have r := r.wrote (signer_for_wrote sg (by decide) (by omega)).1 (by omega)
-  refine send_frame (b := buf) (i := 120) (cnt := 5) (n := 400) us e top f5 r hh rfl (by simp) h fun p m => ?_
+  have head := head_behind head (signer_for_wrote sg (by decide) (by omega)).1 (by omega) (by omega)
+  refine send_guard (b := buf) (i := 120) (cnt := 5) (n := 400) us e top f5 r hh rfl (by simp) h head (fun y m => m.mono (by simp))
+    fun p m => ?_
   simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl | rfl
-  · exact ⟨at_mem (by simp), a.input.acc 14 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 13 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 4 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 12 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 18 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 14 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 13 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 4 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 12 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 18 (by decide)⟩
 
-theorem record_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
-    (room : 256 ≤ s.stackSp.toNat) (h : callRecord arr s = .ok u t) : Frame (At s arr [14, 18]) 256 s t := by
+theorem record_guard {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
+    (room : 256 ≤ s.stackSp.toNat) (h : callRecord arr s = .ok u t) :
+    Guard (At s arr [14, 18]) (At s arr [14]) 256 s t := by
   unfold callRecord at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   take_step buf s0 al at h
@@ -968,14 +1069,17 @@ theorem record_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks 
   obtain ⟨-, rfl⟩ := load64_ok.mp g5
   nx _x y3 hd at h hh
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
-  refine send_frame (b := buf) (i := 72) (cnt := 2) (n := 184) us e top f2 r hh rfl (by simp) h fun p m => ?_
+  have head := (head_ok hd (by omega)).1
+  refine send_guard (b := buf) (i := 72) (cnt := 2) (n := 184) us e top f2 r hh rfl (by simp) h head (fun y m => m.mono (by simp))
+    fun p m => ?_
   simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl
-  · exact ⟨at_mem (by simp), a.input.acc 14 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 18 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 14 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 18 (by decide)⟩
 
-theorem crank_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
-    (room : 512 ≤ s.stackSp.toNat) (h : callCrank arr s = .ok u t) : Frame (At s arr [14, 12, 13, 4]) 512 s t := by
+theorem crank_guard {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
+    (room : 512 ≤ s.stackSp.toNat) (h : callCrank arr s = .ok u t) :
+    Guard (At s arr [14, 12, 13, 4]) (At s arr [12]) 512 s t := by
   unfold callCrank at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   take_step buf s0 al at h
@@ -1015,13 +1119,15 @@ theorem crank_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s
   obtain ⟨-, rfl⟩ := load64_ok.mp g5
   nx _x y3 hd at h hh
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
-  refine send_frame (b := buf) (i := 104) (cnt := 4) (n := 328) us e top f4 r hh rfl (by simp) h fun p m => ?_
+  have head := (head_ok hd (by omega)).1
+  refine send_guard (b := buf) (i := 104) (cnt := 4) (n := 328) us e top f4 r hh rfl (by simp) h head (fun y m => m.mono (by simp))
+    fun p m => ?_
   simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl
-  · exact ⟨at_mem (by simp), a.input.acc 14 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 12 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 13 (by decide)⟩
-  · exact ⟨at_mem (by simp), a.input.acc 4 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 14 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 12 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 13 (by decide)⟩
+  · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 4 (by decide)⟩
 
 /-- The positions of the accounts that the Curve's `handover` is given as writable. -/
 def paying : List UInt64 := [8, 9, 19, 24, 25, 26]
@@ -1095,7 +1201,7 @@ theorem handover_seats {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Block
     keeps the bytes `Inside` it if no writable account has its key and the thirty accounts are `Housed`. -/
 theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
     (room : 1320 ≤ s.stackSp.toNat) (h : callHandover ctx arr s = .ok u t) :
-    Frame (At s arr [24, 20, 27, 1, 25, 26, 9, 8, 19, 7, 3, 28, 11, 18, 10]) 1320 s t ∧
+    Guard (At s arr [24, 20, 27, 1, 25, 26, 9, 8, 19, 7, 3, 28, 11, 18, 10]) (At s arr paying) 1320 s t ∧
       (∀ space : UInt64 → Nat, Housed space (Slots s arr 30) s →
         (∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)) →
         Same (s.readU64 (arr + 8 * 11)) s t) := by
@@ -1131,24 +1237,25 @@ theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks
   have r := r.wrote signed (by omega)
   have head := (head_ok hd (by omega)).1.keep signed.touched (by omega) (fun x h => by omega)
   refine ⟨?_, fun space rule named => ?_⟩
-  · refine send_frame (b := buf) (i := 280) (cnt := 15) (n := 1120) us e top f15 r hh rfl (by simp [handed]) h fun p m => ?_
+  · refine send_guard (b := buf) (i := 280) (cnt := 15) (n := 1120) us e top f15 r hh rfl (by simp [handed]) h head
+      (fun y m => m.mono (among (by decide))) fun p m => ?_
     simp only [handed, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact ⟨at_mem (by simp), a.input.acc 24 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 20 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 27 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 1 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 25 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 26 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 9 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 8 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 19 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 7 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 3 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 28 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 11 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 18 (by decide)⟩
-    · exact ⟨at_mem (by simp), a.input.acc 10 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 24 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 20 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 27 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 1 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 25 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 26 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 9 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 8 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 19 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 7 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 3 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 28 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 11 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 18 (by decide)⟩
+    · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by decide)⟩, a.input.acc 10 (by decide)⟩
   · have spaced (i j : UInt64) (li : i.toNat < 30) (lj : j.toNat < 30) :
         Beside space (s.readU64 (arr + 8 * i)) (s.readU64 (arr + 8 * j)) := rule.beside _ _ ⟨i, li, rfl⟩ ⟨j, lj, rfl⟩
     refine send_reads (b := buf) (i := 280) (cnt := 15) (n := 1120) us e top f15 r hh rfl (by simp [handed])
@@ -1197,45 +1304,55 @@ theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks
 /-- The positions of the accounts that the program's own calls before the handover are given. -/
 def opened : List UInt64 := [0, 1, 4, 7, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22]
 
+/-- Those of them that these calls may write. -/
+def begun : List UInt64 := [0, 1, 8, 12, 14, 15, 16, 17, 19, 21, 22]
+
 /-- The positions of the accounts that the Curve's `handover` is given. -/
 def given : List UInt64 := [24, 20, 27, 1, 25, 26, 9, 8, 19, 7, 3, 28, 11, 18, 10]
 
 /-- The positions of the accounts that some call of `graduate` is given, or that it writes itself. -/
 def named : List UInt64 := opened ++ given ++ moved
 
-theorem to_call_frame {arr ctx c : UInt64} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
+theorem to_call_guard {arr ctx c : UInt64} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
     (room : 20000 ≤ s.stackSp.toNat) (h : toCall arr ctx s = .ok c t) :
-    Frame (At s arr opened) 8664 s t ∧ c = s.readU64 (ctx + Ctx.curve) := by
+    Guard (At s arr opened) (At s arr begun) 8664 s t ∧ c = s.readU64 (ctx + Ctx.curve) := by
   have small : ∀ i ∈ opened, i.toNat < 30 := thirty (by decide)
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have high := b.high
   have low := b.low
   unfold toCall at h
   take_step _x v1 m1 at h
-  have f1 := (create_accounts_frame b a (by omega) m1).mono (L := At s arr opened) fun y m => m.mono (among (by decide))
-  have r1 := f1.room
+  have f1 := (create_accounts_guard b a (by omega) m1).mono (L := At s arr opened) (V := At s arr begun)
+    (fun y m => m.mono (among (by decide))) (fun y m => m.mono (among (by decide))) fun y m => m.mono (among (by decide))
+  have r1 := f1.frame.room
   take_step c' v2 q at h
   obtain ⟨ec, same⟩ := load64_ok.mp q
   subst same
   have e24 : (ctx + Ctx.curve).toNat = ctx.toNat + 24 := plus (show ctx.toNat + 24 < _ by omega)
   take_step _x v3 m2 at h
-  have f2 := frame_next a f1 (init_adapter_frame (b.keep f1) (a.keep f1) (by omega) m2) (among (by decide)) small
-  have r2 := f2.room
+  have f2 := guard_next a f1 (init_adapter_guard (b.keep f1.frame) (a.keep f1.frame) (by omega) m2) (among (by decide))
+    (among (by decide)) small
+    (among (by decide))
+  have r2 := f2.frame.room
   take_step _x v4 m3 at h
-  have f3 := frame_next a f2 (record_frame (b.keep f2) (a.keep f2) (by omega) m3) (among (by decide)) small
-  have r3 := f3.room
+  have f3 := guard_next a f2 (record_guard (b.keep f2.frame) (a.keep f2.frame) (by omega) m3) (among (by decide))
+    (among (by decide)) small
+    (among (by decide))
+  have r3 := f3.frame.room
   take_step _x v5 m4 at h
-  have f4 := frame_next a f3 (crank_frame (b.keep f3) (a.keep f3) (by omega) m4) (among (by decide)) small
+  have f4 := guard_next a f3 (crank_guard (b.keep f3.frame) (a.keep f3.frame) (by omega) m4) (among (by decide))
+    (among (by decide)) small
+    (among (by decide))
   obtain ⟨er, same⟩ := pure_ok.mp h
   subst same
-  exact ⟨f4, by rw [er, ec]; exact f1.word (by omega) (by omega)⟩
+  exact ⟨f4, by rw [er, ec]; exact f1.frame.word (by omega) (by omega)⟩
 
 /-- What the run of `graduate` up to the return of the handover looks like from the entry state `s`: `m` is the state after
     the checks, `n` the one in which the handover is called, `a` the one it leaves. -/
 structure Reached (s m n a : SvmState) (arr ctx values c : UInt64) : Prop where
   checked : Checked s m arr ctx values c
-  opening : Frame (At s arr opened) 11664 s n
-  handing : Frame (At n arr given) 1320 n a
+  opening : Guard (At s arr opened) (At s arr begun) 11664 s n
+  handing : Guard (At n arr given) (At n arr paying) 1320 n a
   vault : ∀ space : UInt64 → Nat, Housed space (Slots n arr 30) n →
     (∀ j ∈ paying, readPubkey n (n.readU64 (arr + 8 * 11) + 8) ≠ readPubkey n (n.readU64 (arr + 8 * j) + 8)) →
     Same (n.readU64 (arr + 8 * 11)) n a
@@ -1245,7 +1362,7 @@ structure Reached (s m n a : SvmState) (arr ctx values c : UInt64) : Prop where
     with the thirty accounts on the stack in use (`Start`) ends with the program's blocks as `Entered` says. Nothing
     has to be assumed about the called programs for this: a call changes no memory outside the accounts it is given, and
     these lie above the stack. -/
-theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} (e : Start s arr)
+theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} (e : Laid s arr)
     (h : toHandover arr data program s = .ok (ctx, values, clock, c) a) : ∃ m n, Reached s m n a arr ctx values c := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := e.top; have room := e.room
@@ -1266,17 +1383,19 @@ theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} 
   have k := checked_layout e first
   have k1 := k.block; have k2 := k.under; have k3 := k.below; have k4 := k.uses.room; have k5 := k.uses.low
   have fm (K : UInt64 → Prop) : Frame K 3000 s m := Frame.of_uses k.uses k.setting top
-  have am := e.accounts.keep (fm (At s arr opened))
+  have um := Guard.mono (Guard.all (fm (At s arr begun))) (L := At s arr opened) (V := At s arr begun)
+    (fun _ q => q.mono (among (by decide))) (fun _ q => q) fun _ q => q.mono (among (by decide))
+  have am := e.accounts.keep um.frame
   have bm : Blocks m ctx arr := ⟨by omega, by omega, by omega, by
     rw [show ctx + Ctx.list = ctx from UInt64.add_zero _]; exact k.list⟩
-  obtain ⟨f1, ec⟩ := to_call_frame bm am (by omega) calls
-  have r1 := f1.room
-  have f0 := frame_next e.accounts (fm (At s arr opened)) f1 (fun _ q => q) (thirty (by decide))
-  have an := am.keep f1
-  have bn := bm.keep f1
+  obtain ⟨f1, ec⟩ := to_call_guard bm am (by omega) calls
+  have r1 := f1.frame.room
+  have f0 := guard_next e.accounts um f1 (fun _ q => q) (fun _ q => q) (thirty (by decide)) (among (by decide))
+  have an := am.keep f1.frame
+  have bn := bm.keep f1.frame
   obtain ⟨f2, vault⟩ := handover_call bn an (by omega) hand
-  have r2 := f2.room
-  have low1 := f1.low; have low2 := f2.low
+  have r2 := f2.frame.room
+  have low1 := f1.frame.low; have low2 := f2.frame.low
   have e24 : (ctx + Ctx.curve).toNat = ctx.toNat + 24 := plus (show ctx.toNat + 24 < _ by omega)
   rw [k.curve] at ec
   subst ec
@@ -1286,10 +1405,10 @@ theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} 
       handing := f2
       vault := vault
       entered :=
-        { accounts := an.keep f2
-          blocks := bn.keep f2
-          curve := by rw [f2.word (by omega) (by omega), f1.word (by omega) (by omega)]; exact k.curve
-          record := by rw [an.same f2 24 (by decide), e.accounts.same f0 24 (by decide)]; exact k.record
+        { accounts := an.keep f2.frame
+          blocks := bn.keep f2.frame
+          curve := by rw [f2.frame.word (by omega) (by omega), f1.frame.word (by omega) (by omega)]; exact k.curve
+          record := by rw [an.same f2.frame 24 (by decide), e.accounts.same f0.frame 24 (by decide)]; exact k.record
           stack := by omega
           below := by omega
           above := by omega
@@ -1300,18 +1419,18 @@ theorem entered_of_entry {arr data program ctx values clock c : UInt64} {s a : S
     (h : toHandover arr data program s = .ok (ctx, values, clock, c) a) :
     Entered a ctx arr values c ∧ settingOf a = settingOf s ∧
       ∀ i : UInt64, i.toNat < 30 → a.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
-  obtain ⟨m, n, r⟩ := reached e h
-  exact ⟨r.entered, r.handing.setting.trans r.opening.setting, fun i li =>
-    ((e.accounts.keep r.opening).same r.handing i li).trans (e.accounts.same r.opening i li)⟩
+  obtain ⟨m, n, r⟩ := reached e.toLaid h
+  exact ⟨r.entered, r.handing.frame.setting.trans r.opening.frame.setting, fun i li =>
+    ((e.accounts.keep r.opening.frame).same r.handing.frame i li).trans (e.accounts.same r.opening.frame i li)⟩
 
 /-- The thirty accounts stay `Housed` until the handover is called, and until it returns. -/
 theorem Reached.housed {room : UInt64 → Nat} {arr ctx values c : UInt64} {s m n a : SvmState} (r : Reached s m n a arr ctx values c)
-    (e : Start s arr) (h : Housed room (Slots s arr 30) s) : Housed room (Slots s arr 30) n ∧ Housed room (Slots s arr 30) a := by
-  have hn := r.opening.housed (at_slots (thirty (by decide))) h
-  refine ⟨hn, r.handing.housed (fun y m => ?_) hn⟩
+    (e : Laid s arr) (h : Housed room (Slots s arr 30) s) : Housed room (Slots s arr 30) n ∧ Housed room (Slots s arr 30) a := by
+  have hn := r.opening.frame.housed (at_slots (thirty (by decide))) h
+  refine ⟨hn, r.handing.frame.housed (fun y m => ?_) hn⟩
   obtain ⟨i, mi, rfl⟩ := m
   have li := thirty (l := given) (by decide) i mi
-  exact ⟨i, li, e.accounts.same r.opening i li⟩
+  exact ⟨i, li, e.accounts.same r.opening.frame i li⟩
 
 /-- **The money of the market start, with premises about the entry state only.** Let `s` be the state in which an accepted
     `graduate` starts and `a` the state of that run that the Curve's `handover` leaves (`GraduationRun`). If the accounts are
@@ -1337,27 +1456,28 @@ theorem graduate_money_from_entry {arr data program ctx values clock c : UInt64}
       t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
       ∀ x : UInt64, Account x → (∀ i ∈ named, s.readU64 (arr + 8 * i) ≠ x ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) x) → Same x s t := by
-  obtain ⟨m, n, r⟩ := reached e run.before
-  have an := e.accounts.keep r.opening
+  obtain ⟨m, n, r⟩ := reached e.toLaid run.before
+  have an := e.accounts.keep r.opening.frame
   have names (i : UInt64) (li : i.toNat < 30) : a.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) :=
-    (an.same r.handing i li).trans (e.accounts.same r.opening i li)
+    (an.same r.handing.frame i li).trans (e.accounts.same r.opening.frame i li)
   have rule := housed_slots e.accounts.input e.spaced lens.lengths
-  obtain ⟨rule_n, rule_a⟩ := r.housed e rule
+  obtain ⟨rule_n, rule_a⟩ := r.housed e.toLaid rule
   have words := graduate_words run.after r.entered (e.spaced.of names) fun i li => by
     rw [names i li]; exact rule_a.sized _ ⟨i, li, rfl⟩
   unfold later held at words
   rw [names 8 (by decide), names 19 (by decide), names 11 (by decide), names 12 (by decide), names 15 (by decide)] at words
-  obtain ⟨w1, w2, w3, w4, w5, w6, w7, w8, rest⟩ := words
-  refine ⟨r.checked.record, r.checked.noReserve, r.checked.noBuffer, w1, w2, w3, w4, w5, w6, w7, w8, fun x ax apart => ?_⟩
+  obtain ⟨w1, w2, w3, w4, w5, w6, w7, w8, rest, -, -⟩ := words
+  refine ⟨r.checked.record, r.checked.unborn 8 (by decide), r.checked.unborn 19 (by decide), w1, w2, w3, w4, w5, w6, w7, w8,
+    fun x ax apart => ?_⟩
   have in1 : ∀ i ∈ opened, i ∈ named := fun i q => List.mem_append_left _ (List.mem_append_left _ q)
   have in2 : ∀ i ∈ given, i ∈ named := fun i q => List.mem_append_left _ (List.mem_append_right _ q)
   have in3 : ∀ i ∈ moved, i ∈ named := fun i q => List.mem_append_right _ q
-  have one : Same x s n := r.opening.keeps x ax (fun y ⟨i, mi, q⟩ => by rw [q]; exact apart i (in1 i mi))
+  have one : Same x s n := r.opening.frame.keeps x ax (fun y ⟨i, mi, q⟩ => by rw [q]; exact apart i (in1 i mi))
     (rule.sub (at_slots (thirty (by decide))))
-  have two : Same x n a := r.handing.keeps x ax (fun y ⟨i, mi, q⟩ => by
-    rw [q, e.accounts.same r.opening i (thirty (l := given) (by decide) i mi)]; exact apart i (in2 i mi))
+  have two : Same x n a := r.handing.frame.keeps x ax (fun y ⟨i, mi, q⟩ => by
+    rw [q, e.accounts.same r.opening.frame i (thirty (l := given) (by decide) i mi)]; exact apart i (in2 i mi))
         (rule_n.sub fun y ⟨i, mi, q⟩ =>
-      ⟨i, thirty (l := given) (by decide) i mi, q.trans (e.accounts.same r.opening i (thirty (l := given) (by decide) i mi))⟩)
+      ⟨i, thirty (l := given) (by decide) i mi, q.trans (e.accounts.same r.opening.frame i (thirty (l := given) (by decide) i mi))⟩)
   exact (one.trans two).trans (rest x ax fun i mi => by rw [names i (moved_small i mi)]; exact apart i (in3 i mi))
 
 /-- Until the `handover` returns, the vault of Core keeps the bytes `Inside` it, if none of the accounts that the Curve's
@@ -1366,19 +1486,19 @@ theorem vault_kept {arr data program ctx values clock c : UInt64} {s a : SvmStat
     (h : toHandover arr data program s = .ok (ctx, values, clock, c) a) (lens : Recorded s arr 30)
     (other : ∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)) :
     Same (s.readU64 (arr + 8 * 11)) s a := by
-  obtain ⟨m, n, r⟩ := reached e h
+  obtain ⟨m, n, r⟩ := reached e.toLaid h
   have small : ∀ i ∈ opened, i.toNat < 30 := thirty (by decide)
   have a11 := e.accounts.input.acc 11 (by decide)
-  have name (i : UInt64) (li : i.toNat < 30) := e.accounts.same r.opening i li
+  have name (i : UInt64) (li : i.toNat < 30) := e.accounts.same r.opening.frame i li
   have rule := housed_slots e.accounts.input e.spaced lens.lengths
   have within_ := rule.sub (at_slots (l := opened) small)
   have one : Same (s.readU64 (arr + 8 * 11)) s n :=
-    r.opening.keeps _ a11 (e.accounts.outside e.spaced opened 11 (by decide) (by decide) small) within_
+    r.opening.frame.keeps _ a11 (e.accounts.outside e.spaced opened 11 (by decide) (by decide) small) within_
   have key (i : UInt64) (li : i.toNat < 30) :
       readPubkey n (s.readU64 (arr + 8 * i) + 8) = readPubkey s (s.readU64 (arr + 8 * i) + 8) :=
-    r.opening.key (e.accounts.input.acc i li) (fun y ⟨j, mj, q⟩ => by rw [q]; exact e.spaced j i (small j mj) li) within_
+    r.opening.frame.key (e.accounts.input.acc i li) (fun y ⟨j, mj, q⟩ => by rw [q]; exact e.spaced j i (small j mj) li) within_
   refine one.trans ?_
-  have v := r.vault _ ((r.housed e rule).1.sub fun y ⟨i, li, q⟩ => ⟨i, li, q.trans (name i li)⟩)
+  have v := r.vault _ ((r.housed e.toLaid rule).1.sub fun y ⟨i, li, q⟩ => ⟨i, li, q.trans (name i li)⟩)
   rw [name 11 (by decide)] at v
   refine v fun j mj => ?_
   have lj : j.toNat < 30 := thirty (l := paying) (by decide) j mj
@@ -1574,9 +1694,12 @@ theorem store_key_wrote {p a b c d : UInt64} {u : Unit} {s t : SvmState} (h : st
   obtain rfl := store64_ok.mp h
   exact (((in64 (o := 0) (by decide) w).also (in64 (o := 8) (by decide) w)).also (in64 (o := 16) (by decide) w)).also (in64 (o := 24) (by decide) w)
 
-/-- Everything `ReserveMarket` writes before the first account is created lies below the stack in use. -/
-theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling) m) : Uses 784 s m := by
+/-- Everything `ReserveMarket` writes before the first account is created lies below the stack in use, and it has found the
+    account of the market without data. -/
+theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr)
+    (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
+    Uses 784 s m ∧ s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 := by
+  have room := a.room; have top := a.top
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold toCreate at h
   take_step k v0 al at h
@@ -1623,13 +1746,25 @@ theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmStat
   unfold checkReserveAddresses at h3
   take_step _x v6 q3 at h3
   have w4 := grow w3 (by decide) (find_numbered_writes q3 (by omega) (by omega) (by omega))
-  past h3
+  take_step y v q at h3
+  obtain ⟨ey, rfl⟩ := acc_ok.mp q
   past h3
   take_step _x v7 q4 at h3
   have w5 := w4.wrote (stored8 q4) fun x l r => Or.inr ⟨by omega, by omega⟩
   have r5 := w5.room; have l5 := w5.low
-  past h3
-  past h3
+  take_step o v q at h3
+  take_step _x v' q' at h3
+  obtain ⟨z, rfl⟩ := absent_ok q q'
+  obtain rfl := reads q
+  have empty_ : s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 := by
+    have at1 := ten_slot a (i := 1) (by decide)
+    have ai := a.input.acc 1 (by decide)
+    have a1 := ai.1; have a2 := ai.2
+    have e80 : (s.readU64 (arr + 8 * 1) + 80).toNat = (s.readU64 (arr + 8 * 1)).toNat + 80 := plus
+      (by have : (80 : UInt64).toNat = 80 := rfl; omega)
+    rw [ey, w4.r64 at1.1 (fun x l r z => by have := z.2; omega) (by omega),
+      w5.r64 (by omega) (fun x l r z => by have := z.2; omega) (by omega)] at z
+    exact z
   take_step _x v8 q5 at h3
   have w6 := grow w5 (by decide) (find_numbered_writes q5 (by omega) (by omega) (by omega))
   take_step _x v9 q6 at h3
@@ -1639,14 +1774,14 @@ theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmStat
   have w8 := grow w7 (by decide) (find_pair_writes q7 (by omega) (by omega) (by omega))
   past h3
   rw [reads h3]
-  exact w8.uses fun x z => by have := z.2; omega
+  exact ⟨w8.uses fun x z => (by have := z.2; omega), empty_⟩
 
 /-- **`Ten` from the entry.** A successful run of `reserveMarket` up to the creation of the accounts leaves the list of the
     ten accounts as it was in the entry state. It calls nobody. -/
 theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
     (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
     Ten m arr ∧ 20000 ≤ m.stackSp.toNat ∧ Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := by
-  have f : Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := Frame.of_uses (to_create_uses (by omega) a.top h) (setting_ok h) a.top
+  have f : Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := Frame.of_uses (to_create_uses a h).1 (setting_ok h) a.top
   have r := f.room
   have names (i : UInt64) (li : i.toNat < 10) : m.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := a.same f li
   refine ⟨?_, by omega, f⟩
@@ -1684,10 +1819,10 @@ theorem reserve_money_from_entry {arr data program keys c ceiling buf seeds : UI
     rcases mi with rfl | rfl | rfl | rfl | rfl <;> decide
   obtain ⟨kept, program_, op, cap, age, rent⟩ := reserve_money run am rm (spaced.of names) fun i li => by
     rw [names i li]
-    exact ((housed_slots a.input spaced lens.lengths).uses (to_create_uses (by omega) a.top run.prefix_) f.setting a.top).sized _
+    exact ((housed_slots a.input spaced lens.lengths).uses (to_create_uses a run.prefix_).1 f.setting a.top).sized _
         ⟨i, li, rfl⟩
   refine ⟨fun y ay apart => ?_, by rw [program_, names 8 (by decide)], op, cap, age, fun k hk => by rw [rent k hk, names 0 (by decide)]⟩
-  have first : Same y s m := fun b hb => (to_create_uses (by omega) a.top run.prefix_).mem b (by
+  have first : Same y s m := fun b hb => (to_create_uses a run.prefix_).1.mem b (by
     have := ay.1; have := hb.1; have := a.top; omega)
   exact first.trans (kept y ay fun i mi => by rw [names i (small i mi)]; exact apart i mi)
 

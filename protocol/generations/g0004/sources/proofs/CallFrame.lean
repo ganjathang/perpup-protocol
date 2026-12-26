@@ -846,6 +846,48 @@ theorem send_spares {K W : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt se
     (rule.sub fun y m => by obtain ⟨p, m1, rfl⟩ := List.mem_map.mp m; exact (high p m1).1)
     fun a m z => others _ (writes a m z)
 
+/-- **`Frame` and `Spared` in one:** the calls from `s` to `t` are given accounts of `K` only and may write those of `W` only. -/
+structure Guard (K W : UInt64 → Prop) (k : Nat) (s t : SvmState) : Prop where
+  frame : Frame K k s t
+  spares : Spared K W s t
+  sub : ∀ y, W y → K y
+
+/-- Where every account that the calls are given is one they may write. -/
+theorem Guard.all {K : UInt64 → Prop} {k : Nat} {s t : SvmState} (f : Frame K k s t) : Guard K K k s t :=
+  ⟨f, fun _ x ax beside rule others => f.keeps x ax (fun y m => ⟨fun e => others y m (by rw [e]), beside y m⟩) rule, fun _ m => m⟩
+
+theorem Guard.mono {K L W V : UInt64 → Prop} {k : Nat} {s t : SvmState} (a : Guard K W k s t) (h : ∀ y, K y → L y)
+    (h' : ∀ y, W y → V y) (sub : ∀ y, V y → L y) : Guard L V k s t :=
+  ⟨a.frame.mono h, fun room x ax beside rule others => a.spares room x ax (fun y m => beside y (h y m)) (rule.sub h) fun y m =>
+    others y (h' y m), sub⟩
+
+theorem Guard.more {K W : UInt64 → Prop} {j k : Nat} {s t : SvmState} (a : Guard K W j s t) (h : j ≤ k) : Guard K W k s t :=
+  ⟨a.frame.more h, a.spares, a.sub⟩
+
+theorem Guard.trans {K W : UInt64 → Prop} {j k : Nat} {s t u : SvmState} (a : Guard K W j s t) (b : Guard K W k t u) :
+    Guard K W (j + k) s u := by
+  refine ⟨a.frame.trans b.frame, fun room x ax beside rule others => ?_, a.sub⟩
+  have key (y : UInt64) (m : W y) := a.frame.key (rule.accounts y (a.sub y m)) (fun z n => rule.beside z y n (a.sub y m)) rule
+  exact (a.spares room x ax beside rule others).trans (b.spares room x ax beside (a.frame.housed (fun _ m => m) rule) fun y m => by
+    rw [a.frame.key ax beside rule, key y m]; exact others y m)
+
+/-- One call that goes out of a block on the stack, by the accounts laid into the block: `send_frame` and `send_spares`. -/
+theorem send_guard {K W : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds q P d len : UInt64} {n size : Nat} {l : List Seat}
+    {v : Unit} (us : Uses size s s0) (e : b.toNat + size = s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (f : Filled s0 s1 b i n l)
+    (w : Touched (fun x => b.toNat ≤ x ∧ x < b.toNat + 40 ∨ b.toNat + n ≤ x ∧ x < b.toNat + size) s1 u)
+    (same : settingOf u = settingOf s)
+    (hn : cnt.toNat = l.length) (c : 40 + 16 * l.length ≤ i.toNat ∧ i.toNat + 56 * l.length ≤ n ∧ n ≤ size)
+    (run : (sysInvokeSignedC b (b + i) cnt seeds q >>= fun rc => SolanaM.require (rc == 0) rc) u = .ok v t)
+    (head : Head u b P (b + 40) cnt d len) (sub : ∀ y, W y → K y)
+    (high : ∀ a ∈ l, (K a.1 ∧ (a.2.1 ≠ 0 → W a.1)) ∧ Account a.1) : Guard K W size s t :=
+  ⟨send_frame us e top f w same hn c run fun a m => ⟨(high a m).1.1, (high a m).2⟩,
+    send_spares us e top f w same hn c run head (fun a m => ⟨(high a m).1.1, (high a m).2⟩) fun a m => (high a m).1.2, sub⟩
+
+/-- Writes behind the first 40 bytes of a block leave the head of the call. -/
+theorem head_behind {s t : SvmState} {b P m n d len : UInt64} {a k : Nat} (h : Head s b P m n d len) (w : Wrote a k s t)
+    (l : b.toNat + 40 ≤ a) (z : b.toNat + 40 < 2 ^ 64) : Head t b P m n d len := h.keep w.touched z (fun x h => by omega)
+
 /-! ### Writing into a block -/
 
 /-- A stored word, as a write into its eight bytes. -/

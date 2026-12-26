@@ -9,13 +9,18 @@
   What the runtime and the called programs guarantee is written into the steps, one field each, with its source. Nothing is
   assumed about the books of the pool. Three instructions move the ledger: the settlement, the collection and the execution of a
   redemption. Nine pass it by, which is proved too: `SettleFees`, `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`,
-  `RedeemResolved`, `RecoverOrphan`, `RequestDeposit`, `RequestRedeem` and the execution of a request to deposit. That the rest
-  leaves locked shares and release escrow alone is an open obligation, `Leaves`, which names it.
+  `RedeemResolved`, `RecoverOrphan`, `RequestDeposit`, `RequestRedeem` and the execution of a request to deposit. So do `Graduate`,
+  which creates another pool, `ReserveMarket`, which creates a market for any curve, and `Identity`, which has no account. That the
+  instructions on another pool leave locked shares and release escrow alone is an open obligation, `Leaves`.
+
+  The history of a pool begins behind its own `Graduate`, with the state that the Verifier accepts (`Graduated`, `Fresh`). That
+  `Graduate` is no step of it: a `Graduate` in the history finds the pool there and creates another one.
 -/
 import PerpUpG0004.LpBank
 import PerpUpG0004.LpStart
 import PerpUpG0004.LpRequested
 import PerpUpG0004.LpLeaving
+import PerpUpG0004.LpFounded
 
 set_option autoImplicit false
 
@@ -144,15 +149,22 @@ theorem word_kept {x o : UInt64} (a : Account x) (l : o.toNat ≤ 4096)
   rw [back] at q
   exact q
 
-/-- An account that begins with the mark of a request has neither of the two marks. -/
-theorem request_unmarked {x : UInt64} (h : s.readU64 (x + 88) = requestMagic) : ¬ Marked W (image s x) := fun m => by
-  have e : (image s x).word 0 = requestMagic ∨ (image s x).word 0 = 0 := by
+/-- An account whose data begins with another word has neither of the two marks. -/
+theorem first_unmarked {x : UInt64} (a : s.readU64 (x + 88) ≠ lotMagic) (b : s.readU64 (x + 88) ≠ epochEndMagic) :
+    ¬ Marked W (image s x) := fun m => by
+  have e : (image s x).word 0 = s.readU64 (x + 88) ∨ (image s x).word 0 = 0 := by
     unfold image
     dsimp only
     split
-    · left; rw [UInt64.add_zero]; exact h
+    · left; rw [UInt64.add_zero]
     · exact .inr rfl
-  rcases m.2 with q | q <;> rcases e with e | e <;> rw [q] at e <;> exact absurd e (by decide)
+  rcases e with e | e
+  · exact m.2.elim (fun q => a (e.symm.trans q)) fun q => b (e.symm.trans q)
+  · rcases m.2 with q | q <;> rw [q] at e <;> exact absurd e (by decide)
+
+/-- An account that begins with the mark of a request has neither of the two marks. -/
+theorem request_unmarked {x : UInt64} (h : s.readU64 (x + 88) = requestMagic) : ¬ Marked W (image s x) :=
+  first_unmarked (by rw [h]; decide) (by rw [h]; decide)
 
 /-- Two positions with one key hold one stored account. -/
 theorem names_differ (l : Loaded B s arr n) {i j : UInt64} (li : i.toNat < n) (lj : j.toNat < n)
@@ -245,6 +257,33 @@ structure Passing (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : S
       who signs. This is assumed and not derived from the checks of the programs. -/
   apart : ∀ j ∈ js, E ≠ nameOf s arr j
 
+/-- An accepted run of `Graduate` or `ReserveMarket` (`LpFounded.Accepted`) while the pool `P` is there. That none of the accounts
+    that it creates is the pool, its release escrow, a lot or a record follows from the checks of the program. -/
+structure Founding (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt64) (n : Nat)
+    (own bound js : List UInt64) : Prop where
+  run : LpFounded.Accepted s t arr program n own bound js
+  spaced : Spaced room s arr n
+  lens : Lengths room s arr n
+  id : readPubkey s program = W
+  loaded : Loaded B s arr n
+  stores : Stores B s t arr n C
+  /-- The pool is none of the accounts that are there already and may be written, apart from the reserved market and the curve: it
+      belongs to the Wrapper, and they belong to the Token program or to Core, or sign as the one who pays. -/
+  keys : ∀ j ∈ bound, P ≠ nameOf s arr j
+  /-- Those accounts are no lot and no epoch record, for the same reason: for an address of either no one but the Wrapper can
+      sign. -/
+  clear : Unmarked W s s arr bound
+  still : Still W s t arr js
+  /-- None of them is the release escrow of the pool `P`: its authority is that pool, and the authority of the curve's escrows and
+      of Core's vault is not, nor is a user who signs. This is assumed and not derived from the checks of the programs. -/
+  apart : ∀ j ∈ bound, E ≠ nameOf s arr j
+
+/-- An accepted run of `Identity`. The entry of the program writes the count of the accounts that it is given to `input`; the
+    accounts at `arr` are as many. -/
+structure Answering (B C : Bank) (s t : SvmState) (arr input : UInt64) : Prop where
+  run : runIdentity input s = .ok () t
+  stores : Stores B s t arr (s.readU64 input).toNat C
+
 /-- One step of the pool `P` with the release escrow `E`, from the stored accounts `B` to `C`. `Other` stands for the
     instructions of the Wrapper whose effect on the locked shares is not proved; `Leaves` names them. -/
 inductive Step (W P E : Pubkey) (Other : Bank → Bank → Prop) (B C : Bank) : Prop where
@@ -257,6 +296,9 @@ inductive Step (W P E : Pubkey) (Other : Bank → Bank → Prop) (B C : Bank) : 
       Redeeming W P E B C room s t arr program count → Step W P E Other B C
   | passed {room : UInt64 → Nat} {s t : SvmState} {arr program p : UInt64} {n : Nat} {own bound js : List UInt64} :
       Passing W P E B C room s t arr program n p own bound js → Step W P E Other B C
+  | founded {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} {n : Nat} {own bound js : List UInt64} :
+      Founding W P E B C room s t arr program n own bound js → Step W P E Other B C
+  | answered {s t : SvmState} {arr input : UInt64} : Answering B C s t arr input → Step W P E Other B C
   | other : Other B C → Step W P E Other B C
 
 /-- Any number of steps, in any order; each begins with the accounts that the one before left. -/
@@ -788,6 +830,42 @@ theorem passing_quiet {n : Nat} {p : UInt64} {own bound js : List UInt64} (ne : 
       · exact out (request_unmarked mark)
       · exact reserved_image lot
     exact ⟨fun n => ⟨x.1 n, y.1 n⟩, x.2, y.2⟩
+
+/-- **A `Graduate` and a `ReserveMarket` beside an existing pool are quiet.** What they create had no data, so it is neither the
+    pool nor its release escrow, no lot and no record. The reserved market and the curve are told apart by their length and mark,
+    and the record that `Graduate` writes begins with the mark of a pool. -/
+theorem founding_quiet {n : Nat} {own bound js : List UInt64} (mine : PoolOf W E (B P)) (till : Till (B E))
+    (h : Founding W P E B C room s t arr program n own bound js) : Quiet W P E B C := by
+  have f := LpFounded.accepted_founds h.run h.spaced h.lens
+  have pass (i : UInt64) (li : i.toNat < n) (_ : ∀ j ∈ ([] : List UInt64), nameOf s arr i ≠ nameOf s arr j)
+      (y : ∀ j ∈ own ++ js, nameOf s arr i ≠ nameOf s arr j) : image t (role s arr i) = image s (role s arr i) :=
+    image_same (f.spares i li y) (f.input.acc i li)
+  have clear : Unmarked W s s arr (own ++ js) := fun j m => by
+    rcases f.blank j m with b | ⟨-, -, empty | ⟨a, b⟩⟩
+    · exact h.clear j b
+    · exact empty_unmarked (image_empty empty).2
+    · exact first_unmarked a b
+  have still : Still W s t arr (own ++ js) := fun j m => by
+    rcases List.mem_append.mp m with m | m
+    · exact fun _ => first_unmarked (by rw [f.born j m]; decide) (by rw [f.born j m]; decide)
+    · exact h.still j m
+  have away {k : Pubkey} (bound_ : ∀ j ∈ bound, k ≠ nameOf s arr j) (size : (B k).size = poolSize ∨ (B k).size = tokenSize) :
+      ∀ j ∈ own ++ js, k ≠ nameOf s arr j := fun j m => by
+    rcases f.blank j m with b | ⟨a, b, -⟩
+    · exact bound_ j b
+    · intro e
+      rw [e, ← h.loaded j (f.small j m)] at size
+      exact size.elim a b
+  have none_ (k : Pubkey) : ∀ j ∈ ([] : List UInt64), k ≠ nameOf s arr j := fun _ m => absurd m List.not_mem_nil
+  have pool : C P = B P := kept_of h.loaded h.stores pass (none_ P) (away h.keys (.inl mine.size))
+  have held : C E = B E := kept_of h.loaded h.stores pass (none_ E) (away h.apart (.inr till.size))
+  exact (moved_of h.loaded h.stores f.small pass clear still).quiet (by rw [pool]; exact mine) (by rw [pool]) (by rw [pool])
+    (by rw [pool]) (by rw [held]; exact till) (by rw [held]; exact UInt64.le_refl _) fun _ ⟨_, m, _⟩ => absurd m List.not_mem_nil
+
+/-- **`Identity` leaves every account as it is**, because an accepted one is given none. -/
+theorem answering_same {input : UInt64} (h : Answering B C s t arr input) : C = B := by
+  have none_ := (LpFounded.identity_ok h.run).1
+  exact funext fun k => h.stores.rest k fun i li => absurd li (by rw [none_]; exact Nat.not_lt_zero _)
 end
 
 /-! ### The beginning -/
@@ -861,8 +939,8 @@ theorem fresh_follows {W P E : Pubkey} {B : Bank} (h : Fresh W P E B) : Follows 
 /-! ### After any history -/
 
 /-- The open obligation: a run that `Other` stands for leaves the shares of the pool as they are and takes nothing from its
-    release escrow. These are `Graduate` and `ReserveMarket`, which create accounts, `Identity`, and every instruction on another
-    pool. -/
+    release escrow. These are the instructions on another pool: every instruction of the Wrapper but `Identity`, `Graduate` and
+    `ReserveMarket`, given another pool than `P`. -/
 def Leaves (W P E : Pubkey) (Other : Bank → Bank → Prop) : Prop :=
   ∀ B C, PoolOf W E (B P) → Till (B E) → Other B C → Quiet W P E B C
 
@@ -877,6 +955,8 @@ theorem step_follows {L : Ledger} (ne : W ≠ tokenProgram) (o : Leaves W P E Ot
   | collected x => exact collecting_follows ne v f x
   | redeemed x => exact redeeming_follows ne f x
   | passed x => exact ⟨L, .same L, quiet_follows f (passing_quiet ne f.pool f.till x)⟩
+  | founded x => exact ⟨L, .same L, quiet_follows f (founding_quiet f.pool f.till x)⟩
+  | answered x => exact ⟨L, .same L, by rw [answering_same x]; exact f⟩
   | other x => exact ⟨L, .same L, quiet_follows f (o B C f.pool f.till x)⟩
 
 /-- **After any history of a fresh pool its accounts follow a ledger** that the model reaches from the empty one. -/
