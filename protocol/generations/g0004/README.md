@@ -237,9 +237,10 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
 functions of the program. `LpCollected.lean` is about the collection of a settled lot, `LpFeesSettled.lean` about a whole fee
 settlement, from the single calls in `LpFeeCalls.lean`; `LpCreated.lean` is about the creation of a record and
 `LpCohortSettled.lean` about the settlement of an epoch's locked shares; `LpRedeemed.lean`, `LpReturned.lean`, `LpExecuted.lean`,
-`LpRedeemValue.lean` and `LpRequested.lean` are about the redemption of shares; `LpHistory.lean` is about any number of these
-instructions on one pool, with the stored accounts in `LpBank.lean`, the ledger they follow in `LpLedger.lean`, the address of an
-epoch record in `LpAddress.lean` and the new pool in `LpStart.lean`; `LpEmptied.lean` and
+`LpRedeemValue.lean` and `LpRequested.lean` are about the redemption of shares; `LpPassing.lean`, `LpCancelled.lean`,
+`LpTerminal.lean` and `LpLeaving.lean` are about six instructions that leave the locked shares alone; `LpHistory.lean` is about
+any number of these instructions on one pool, with the stored accounts in `LpBank.lean`, the ledger they follow in
+`LpLedger.lean`, the address of an epoch record in `LpAddress.lean` and the new pool in `LpStart.lean`; `LpEmptied.lean` and
 `MintProofs.lean` are about a pool without a share, below. Each statement holds under its conditions only:
 
 | Statement | About | Conditions |
@@ -289,11 +290,12 @@ epoch record in `LpAddress.lean` and the new pool in `LpStart.lean`; `LpEmptied.
 | `cohort_met` | program, `settleLocked` | none: the premises of the statements about `settleLocked` hold in a concrete state, with a stand-in for Core and the System program. That the run from it is accepted is evaluated by `#guard`, not proved |
 | `settled_place`, `collect_place` | program, `settleLocked` and `collectLocked` | accepted run, with the premises of `settling_books` and of `collect_orders`: account 15 of the settlement and account 3 of the collection stand at the address that the search finds first under the program's id for the mark of an epoch record, the pool's key and the epoch, which is the pool's epoch at the entry or the lot's. A pool and an epoch have at most one such address (`Place.one`) |
 | `graduated_fresh` | program, four checks of the Verifier | accepted runs of `poolRecord`, `checkPoolKeys`, `checkPoolZeros` and `checkEscrow` on the same stored pool and release escrow, and the pool has no lot with shares and no epoch record yet: no share is locked, the epoch is zero, nothing is unpaid, and the escrow that the pool names belongs to the Token program and has the length of a token account (`Fresh`, `Till`). `Till` says no more: not that the account is initialised, nor its mint, authority, delegate or close authority. That one graduation contains the four runs on unchanged accounts is read off `assertGraduation`, not proved |
-| `history_follows` | program, `settleLocked`, `collectLocked`, `executeLpRequest` for redemptions | any number of steps from a fresh pool, in any order, under the premises about steps below: the accounts follow a ledger that began empty. Its locked shares, epoch and unpaid amount are the pool's words. Every settled epoch has its record at its address, with the ledger's shares and payment. The lots of the pool that hold shares are exactly the ledger's open entries. The release escrow's balance covers the unpaid amount |
+| `accepted_leaves` | program, `settleFeesAlone`, `claimFees`, `collectRequest`, `cancelLpRequest`, `redeemResolved`, `recoverOrphan` | accepted run under the premises below (`Accepted`): the pool keeps its header but for the lamports, and its locked shares, epoch, unpaid amount and the key of its release escrow. A request that the run ends is closed or keeps the mark of a request, and a reserved lot that it ends had no shares and is closed. Every other account of the instruction keeps owner, length and data, unless it has the key of one of the listed accounts that an order may write |
+| `history_follows` | program, `settleLocked`, `collectLocked`, `executeLpRequest` for redemptions, and the six of the row before | any number of steps from a fresh pool, in any order, under the premises about steps below: the accounts follow a ledger that began empty. Its locked shares, epoch and unpaid amount are the pool's words. Every settled epoch has its record at its address, with the ledger's shares and payment. The lots of the pool that hold shares are exactly the ledger's open entries. The release escrow's balance covers the unpaid amount |
 | `history_covered` | program, the same | after any such history: for any lots of settled epochs, each counted once, the parts that their records give them add up to at most the recorded unpaid amount, and that is at most the balance of the release escrow. Both are inequalities: the lots may be only some of those that can still collect, and anyone may pay into the escrow |
 | `lot_covered` | program, the same | after any such history: every lot with shares whose epoch is below the pool's has its record, and the balance of the release escrow is at least its part |
 | `entry_covered`, `collection_paid` | program, the same | the entry coverage that `collect_keeps_covered`, `settling_keeps_covered` and `settled_covered` ask for holds whenever, after such a history, the run contains matching images of the pool and its release escrow, that is, both accounts as they are stored. A collection, which is given both, lowers the escrow's balance by exactly the lot's part, as natural numbers |
-| `history_met` | program, the same | none: a fresh pool and a history of one step, a payment into its escrow, exist, with accounts read from bytes in memory. A history of a redemption that locks shares, a change by Core to its own accounts, the settlement, such a payment and the collection, each from the bytes that the one before left, is evaluated by `#guard` with stand-ins for the called programs, not proved |
+| `history_met` | program, the same | none: a fresh pool and a history of one step, a payment into its escrow, exist, with accounts read from bytes in memory. A history of a redemption that locks shares, a change by Core to its own accounts, the settlement, such a payment and the collection, each from the bytes that the one before left, is evaluated by `#guard` with stand-ins for the called programs, not proved. So is one accepted run, from bytes, of each of the six instructions that pass by the locked shares, with the premises of its step about marks, keys and the release escrow. `leaving_met` proves for `RecoverOrphan` that the premises of `accepted_leaves` hold together in a state of bytes, except that the run is accepted |
 
 The statements about the program establish the listed checks and consequences under their premises, whatever the called
 programs do. An accepted run is a condition where the table says so; `collected_ok` and `deposited_ok` also ask that the
@@ -353,6 +355,12 @@ amount is not zero. Those about `collectLocked` have further premises, about the
 - That the balance covers the unpaid amount at the entry is a premise of `collect_keeps_covered`, `settling_keeps_covered` and
   `settled_covered`. `entry_covered` gives it after a history from a fresh pool, under the next premises, whenever the
   run contains matching images of the pool and its release escrow. A redemption is not given the release escrow.
+- For `accepted_leaves` (`Accepted`): the accounts lie above the stack, are the same account or do not overlap (`Input`), lie beside
+  each other (`Spaced`), and the state records their lengths (`Lengths`). The program id lies above the stack too, and the stack
+  pointer is at least 8,192. The key of the pool differs from those of the accounts that an order may write. In `SettleFees`,
+  `RedeemResolved` and `RecoverOrphan` the keys of market and portfolio differ from each other and from those of fee escrow and
+  vault, and in `CancelLpRequest` the key of the request differs from those of escrow and destination. A cancellation without a
+  lot has the request in the place of the lot as well, as the dispatch lists it. The functions do not check these themselves.
 - For a history (`Step`), each with its source. The Wrapper's id is not the Token program's.
   - From the runtime: an instruction begins with the accounts as they are stored (`Loaded`), and afterwards they are stored as the
     run left them and every other account is as it was (`Stores`). Between the instructions an account of the Wrapper keeps owner
@@ -366,22 +374,22 @@ amount is not zero. Those about `collectLocked` have further premises, about the
   - From the System program: the new record belongs to the Wrapper and has the ordered length.
   - From how the accounts were made: payer, share mint, market, portfolio, vault and the pool's other token accounts have no mark
     of a lot or epoch record, and in a redemption none of the share mint, market, portfolio, token accounts of pool and owner is the
-    release escrow, which the instruction is not given.
+    release escrow, which the instruction is not given. The same is asked of the accounts that the orders of the six
+    instructions of `accepted_leaves` may write (`Passing`): the authority of the release escrow is the pool, not a user and
+    not the treasury.
   - The premises of the single run, as above. Nothing is assumed about the pool's words, its lots, its records or the coverage.
-  - For every other instruction of the Wrapper, and for any instruction on another pool, as an open obligation (`Leaves`): it
-    leaves the pool's locked shares, epoch, unpaid amount and escrow key, its records and its lots with shares, adds none, and takes
-    nothing from the release escrow. Without such instructions in the history the obligation is empty.
+  - For `Identity`, `Graduate`, `ReserveMarket`, `RequestDeposit`, `RequestRedeem`, `executeLpRequest` for a deposit, and
+    every instruction on another pool, as an open obligation (`Leaves`): it leaves the pool's locked shares, epoch, unpaid
+    amount and escrow key, its records and its lots with shares, adds none, and takes nothing from the release escrow. Without such instructions in the history the obligation is empty.
 
 They leave open:
 
 - that the holder's account receives what `collectLocked` orders. The Wrapper looks at the escrow's balance only, so
   this rests on the Token program. The lamports of the closed lot are not part of the statements either.
-- in a history: the obligation above for all other instructions of the Wrapper: `Identity`, `Graduate`, `ReserveMarket`,
-  `RequestDeposit`, `RequestRedeem`, `CancelLpRequest`, `CollectLpRequest`, `ClaimFees`, `RedeemResolved`, `RecoverOrphan`,
-  `executeLpRequest` for a deposit, `SettleFees`, of which only the inner function has statements above, and every
-  instruction on another pool. `Identity` takes no account, `Graduate` creates a new pool and `ReserveMarket` a market for a
-  curve; that these three leave an existing pool alone is read off the program, not proved. Also that a collection is
-  accepted. The history says that the money is there, not that the instruction runs.
+- in a history: the obligation above, for `Identity`, `Graduate`, `ReserveMarket`, `RequestDeposit`, `RequestRedeem`,
+  `executeLpRequest` for a deposit, and every instruction on another pool. `Identity` takes no account, `Graduate` creates a
+  new pool and `ReserveMarket` a market for a curve; that these three leave an existing pool alone is read off the program, not
+  proved. Also that a collection is accepted. The history says that the money is there, not that the instruction runs.
 - what Core's Refresh changes in the accounts. Upstream proves that its own handler books the results; that the call
   from the Wrapper leaves the accounts as that handler does is not connected.
 - the accounts between the start of the instruction and the pricing, for a deposit. `executeLpRequest_current` speaks about them as
