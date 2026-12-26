@@ -641,10 +641,10 @@ theorem collecting_same {arr p : UInt64} {u : Unit} {s t : SvmState} (h : collec
   steps [collectAccounts, acc_ok, key_ok, quote_ok, token_ok] at h
   exact h.2.2.2.2.2
 
-/-- A component that is owed goes to an account of the Token program that the owner controls. -/
-theorem component_ok {dest mint owner owed : UInt64} {u : Unit} {s t : SvmState}
+/-- A component that is owed goes to a token account of the mint that the owner controls and that is not frozen. -/
+theorem component_usable {dest mint owner owed : UInt64} {u : Unit} {s t : SvmState}
     (h : checkComponent dest mint owner owed s = .ok u t) :
-    t = s ∧ (owed ≠ 0 → Purse s dest (readPubkey s owner)) := by
+    t = s ∧ (owed ≠ 0 → Usable s dest (readPubkey s (mint + 8)) (readPubkey s owner)) := by
   unfold checkComponent at h
   split at h
   · obtain ⟨z, rfl⟩ := require_ok.mp h
@@ -656,7 +656,12 @@ theorem component_ok {dest mint owner owed : UInt64} {u : Unit} {s t : SvmState}
   · obtain ⟨_, _, k, h1⟩ := bind_ok.mp h
     obtain ⟨yes, e⟩ := require_ok.mp h1
     obtain ⟨e', good⟩ := usable_ok k
-    exact ⟨e.trans e', fun _ => .of (good yes)⟩
+    exact ⟨e.trans e', fun _ => good yes⟩
+
+theorem component_ok {dest mint owner owed : UInt64} {u : Unit} {s t : SvmState}
+    (h : checkComponent dest mint owner owed s = .ok u t) :
+    t = s ∧ (owed ≠ 0 → Purse s dest (readPubkey s owner)) :=
+  (component_usable h).imp id fun k n => .of (k n)
 
 /-- A payment out of an escrow, prepared in the two words at `args`: at most one transfer, none for zero. -/
 theorem escrow_goes {room : UInt64 → Nat} {K V : UInt64 → Prop} {token escrow dest mint amount pool args : UInt64} {s t : SvmState}

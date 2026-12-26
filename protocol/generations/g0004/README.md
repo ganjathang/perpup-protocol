@@ -239,7 +239,8 @@ settlement, from the single calls in `LpFeeCalls.lean`; `LpCreated.lean` is abou
 `LpCohortSettled.lean` about the settlement of an epoch's locked shares; `LpRedeemed.lean`, `LpReturned.lean`, `LpExecuted.lean`,
 `LpRedeemValue.lean` and `LpRequested.lean` are about the redemption of shares; `LpPassing.lean`, `LpCancelled.lean`,
 `LpTerminal.lean`, `LpDeposited.lean`, `LpAsked.lean` and `LpLeaving.lean` are about nine instructions that leave the locked
-shares alone, one of them the execution of a request to deposit; `LpKeys.lean` is about the keys that the instructions on a
+shares alone, one of them the execution of a request to deposit; `LpPayees.lean` is about whose accounts three
+of these instructions pay; `LpKeys.lean` is about the keys that the instructions on a
 pool compare; `LpFounded.lean` is about `Graduate` and `ReserveMarket` beside
 a pool that is there already, and `Identity`;
 `LpHistory.lean` is about any number of these instructions in the history of one pool, with the stored accounts in
@@ -298,6 +299,10 @@ conditions only:
 | `fees_bound`, `claim_bound`, `collect_bound`, `cancel_bound`, `terminal_bound`, `orphan_bound`, `deposit_bound`, `redeem_bound`, `execute_bound` | program, the nine instructions, and `executeLpRequest` for a redemption too | accepted run, whose accounts lie above the stack and are the same account or do not overlap (`Input`), and 4,096 bytes of stack; `execute_bound` also needs the program id above the stack: the accounts of the pool, of Core and of a paying user that an order may write have a key that the pool records (share mint, market, portfolio, fee escrow, deposit escrow, share escrow) or that of the vault, or they sign (`Bound`). That the recorded keys differ from the release escrow is a fact of the new pool (`PoolOf.others`), which every step keeps; that the vault and the signers do is a premise about steps below |
 | `collect_pass`, `cancel_pass`, `deposit_asked`, `redeem_asked` | program, the single instructions | accepted run under the premises of `accepted_leaves`. `collectRequest` closes the request. `cancelLpRequest` closes it or leaves the mark of a request, and closes the reserved lot, if there is one other than the request, which had no shares. `requestDeposit` and `requestRedeem` create the request: its address had no data and belonged to the System program, and afterwards it has the mark of a request. The same holds for the lot of `requestRedeem`, if there is one: afterwards it has the mark of a lot and no share. That it has no share rests on the premise about the System program below |
 | `deposit_passes` | program, `executeLpRequest` for a deposit | accepted run under the premises of `accepted_leaves`, from the start of the function, whether the request is priced or not and whether shares are minted or the amount goes back: the request was a request of this pool, and it is closed or has the mark of a request. The accounts that an order may write are share mint, market, portfolio, fee escrow, vault, the two escrows, and each of the owner's two token accounts if at the entry it belongs to the Token program and its authority is the owner, or if it has the key of market, portfolio, fee escrow or vault. What the pool and every account with another key keep is as in the row of `accepted_leaves`. The locked shares, the epoch and the unpaid amount are among it, so the ledger of the history has no step of its own for a deposit. How many shares are minted and what they cost is not part of the statement |
+| `receipt_orders` | program, `collectRequest` | any run: it orders at most two transfers, first the owed quote amount that the receipt records from account 3 to account 5, then the owed shares from account 4 to account 6, naming the pool as signer; an amount of zero is no order. At the entry an account that is paid is a token account of the mint that the order names, not frozen, whose authority is the user that the receipt records. Accepted run: this user signed, accounts 3 and 4 are the escrows that the pool records and the mints are the quote mint and the share mint, by their keys, and the request is closed |
+| `cancel_orders` | program, `cancelLpRequest` | any run, whoever signs: it orders at most one transfer, of the whole amount of the request from account 7 to account 8, naming the pool as signer. At the entry account 8 is a token account of the mint that the order names, not frozen, whose authority is the user that the request records. Accepted run: account 7 is the escrow that the pool records for the asset, account 9 its mint, and either nothing stays owed, or no transfer was ordered and the request is a receipt over the whole amount for the same user |
+| `resolved_orders` | program, `redeemResolved` | any run: it orders at most Core's claim, the calls of `settle_orders`, the burn of shares out of account 14 with account 0 as signer, and Core's withdrawal of the payment into account 15; a payment of zero is no withdrawal. When the burn is ordered, account 15 is a token account of the quote mint, not frozen, whose authority is account 0 by key. Accepted run: account 0 signed and was the authority of account 14 at the entry, the burned shares are those of the instruction data, and the payment is the one that the program computes from the values that this run read (`Tied`) |
+| `payees_met` | program, the three instructions | none: the premises of these three statements hold together in a state of bytes. That runs are accepted, one of them a cancellation by somebody else that leaves a receipt, is evaluated by `#guard` in other states, not proved |
 | `zeroes_met` | program, `createRecord` | none: the premise about the System program that `requestRedeem` needs (`Zeroes`) holds in the state in which the redemption with a lot begins that `#guard` evaluates, with a stand-in for the System and the Token program that refuses while the word of the new lot's shares is not zero and never writes it. With a stand-in that writes the number 7 there, the run is accepted and the lot has 7 shares, which is evaluated by `#guard` too |
 | `graduate_spares` | program, `graduate` | accepted run under the premises below: the nine accounts that it creates had no data at the entry. Every account that lies beside the thirty keeps its header except lamports and its first 4,104 data bytes, unless it has the key of the payer, of the share mint, vault, reserved market, curve or one of the curve's two escrows, or of one of the nine; if it is one of the thirty, it counts as beside itself. At the entry the reserved market has the length and mark of a market and the curve those of a curve; at the end the first word of the new pool is the mark of a pool |
 | `reserve_spares` | program, `reserveMarket` | the same for the ten accounts: the market had no data, and only the payer, the market and the DEX, by key, may change |
@@ -368,6 +373,11 @@ amount is not zero. Those about `collectLocked` have further premises, about the
 - That the balance covers the unpaid amount at the entry is a premise of `collect_keeps_covered`, `settling_keeps_covered` and
   `settled_covered`. `entry_covered` gives it after a history from a fresh pool, under the next premises, whenever the
   run contains matching images of the pool and its release escrow. A redemption is not given the release escrow.
+- For `receipt_orders`, `cancel_orders` and `resolved_orders`: 10, 12 and 16 accounts that lie above the stack and are the same
+  account or do not overlap (`Input`), and a stack pointer of at least 4,096, for `resolved_orders` 8,192. For the first two the
+  program id lies above the stack too. For the third the accounts lie beside each other (`Spaced`), the state records their
+  lengths (`Lengths`), the key of the pool differs from those of market, portfolio, fee escrow and vault, and the keys of market
+  and portfolio differ from each other and from those of fee escrow and vault. The function does not check these keys itself.
 - For `accepted_leaves` (`Accepted`): the accounts lie above the stack, are the same account or do not overlap (`Input`), lie beside
   each other (`Spaced`), and the state records their lengths (`Lengths`). The program id lies above the stack too, and the stack
   pointer is at least 8,192. The key of the pool differs from those of the accounts that an order may write. In `SettleFees`,
@@ -465,6 +475,15 @@ They leave open:
 
 - that the holder's account receives what `collectLocked` orders. The Wrapper looks at the escrow's balance only, so
   this rests on the Token program. The lamports of the closed lot are not part of the statements either.
+- in one statement for all payouts: that a user is paid or stays owed. `collect_orders` says it of a lot's holder,
+  `Accepted.at_price` and `Accepted.unpriced` of an executed or returned redemption, and `receipt_orders`, `cancel_orders` and
+  `resolved_orders` of the other three. Each is about the orders of the Wrapper and the authority that the paid account records.
+  That an accepted transfer moves the ordered amount, and that only this authority disposes of the account, rests on the Token
+  program, and for the payment of `redeem` and `redeemResolved` on Core too. Whom the execution of a deposit pays is not stated.
+  `claimFees`, `recoverOrphan` and `settleLocked` pay no user: their payments go to the treasury, the fee escrow and the release escrow.
+- in `resolved_orders`: which order of Core's comes first, and the amounts of the fee settlement in it. In a run that fails the burned
+  shares and the payment are not tied to the data either. That account 15 is still the signer's when Core pays, after the burn,
+  rests on the Token program.
 - that the asset of a request arrives in the escrow. `RequestDeposit` and `RequestRedeem` order the transfer with the user as
   the signer; the statements say which accounts it may change, not what it orders or the balances afterwards, and the program
   does not compare them. This rests on the Token program.
@@ -494,7 +513,8 @@ They leave open:
   for is not derived, for any instruction. One example is that it gives `executeLpRequest` 21 accounts as `Entry` and, for a
   deposit, `accepted_leaves` ask for them. That every opcode of the dispatch has its step is read off the program.
 - that shares which go back arrive in the owner's account, and the balance of the share escrow after a burn, which the program does
-  not check. Nor do the statements say that a payment stays owed only when the owner's account cannot take it.
+  not check. Nor do the statements say that a payment, or what a cancelled request held, stays owed only when the owner's account
+  cannot take it.
 - the same for a redemption, and that Core leaves the margin alone in the withdrawal.
 - that Core accepts every payment the pool offers it, and the settlement of locked shares and the redemption after
   the resolution. These are covered by the harness runs and the comparison of the client with the program.

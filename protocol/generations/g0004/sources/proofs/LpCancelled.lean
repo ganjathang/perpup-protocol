@@ -380,12 +380,52 @@ end
 
 /-! ### The checks, up to the end of the request -/
 
+/-- `Wrapper.cancelLpRequest` up to the end of its checks. It returns the place of the five words, the data of the request, and
+    whether the first account is its user. -/
+def cancelling (arr program count : UInt64) : SolanaM (UInt64 × UInt64 × Bool) := do
+  let p ← checkCancelAccounts arr program count
+  let pool ← acc arr 1
+  let request ← acc arr 5
+  let r ← lpRequest request pool program
+  SolanaM.require ((← loadU8 r Req.state).toUInt64 == statePending) errNotPending
+  let lotted ← hasLot r
+  SolanaM.require (count == (if lotted then 12 else 11)) errAccounts
+  requireKey (← acc arr 6) (r + Req.user) errRequest
+  checkCancelAsset arr p r
+  let way ← stackAlloc Way.block
+  storeU64 way Way.token (← acc arr 10)
+  storeU64 way Way.pool pool
+  storeU64 way Way.owner (← acc arr 6)
+  storeU64 way Way.request request
+  storeU64 way Way.lot (← acc arr 11)
+  if lotted then reservedLot (← acc arr 11) pool r program
+  let byOwner ← pubkeyEq (← keyAt arr 0) (r + Req.user)
+  checkCancellation arr r byOwner
+  return (way, r, byOwner)
+
+theorem either_bind {α β : Type} {c : Prop} [Decidable c] {a b : SolanaM α} {f : α → SolanaM β} :
+    (if c then a else b) >>= f = if c then a >>= f else b >>= f := by split <;> rfl
+
+/-- What follows the checks in the program is `returnCancelled`. -/
+theorem cancel_split (arr program count : UInt64) : cancelLpRequest arr program count =
+    cancelling arr program count >>= fun x => returnCancelled arr x.1 x.2.1 x.2.2 := by
+  unfold cancelLpRequest cancelling
+  simp only [bind_assoc, pure_bind, either_bind]
+
 /-- What the checks have found, in the state `e` in which the asset goes back. The five words at `way` name the accounts. -/
 structure Checked (s e : SvmState) (arr program count way : UInt64) : Prop where
   uses : Uses 1024 s e
   setting : settingOf e = settingOf s
   pool : IsPool s (role s arr 1) program
   request : IsRequest s (role s arr 5) (role s arr 1) program
+  pending : s.readU8 (role s arr 5 + 88 + Req.state) = 0
+  /-- Account 6 has the key of the request's user. -/
+  user : nameOf s arr 6 = readPubkey s (role s arr 5 + 88 + Req.user)
+  /-- Account 7 has the key of the pool's escrow for the asset, and account 9 that of the mint. -/
+  asset : if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then
+      nameOf s arr 7 = readPubkey s (role s arr 1 + 88 + Pool.depositEscrow) ∧ nameOf s arr 9 = quoteMint
+    else nameOf s arr 7 = readPubkey s (role s arr 1 + 88 + Pool.shareEscrow) ∧
+      nameOf s arr 9 = readPubkey s (role s arr 1 + 88 + Pool.shareMint)
   /-- With twelve accounts the last is a lot that is reserved for the request; it holds no share. -/
   lot : count = 12 → IsReserved s (role s arr 11) (role s arr 1) (role s arr 5 + 88) program
   low : e.stackSp.toNat ≤ way.toNat
@@ -396,14 +436,37 @@ structure Checked (s e : SvmState) (arr program count way : UInt64) : Prop where
   request_ : e.readU64 (way + Way.request) = role s arr 5
   lot_ : e.readU64 (way + Way.lot) = role s arr 11
 
-theorem cancel_checked {arr program count : UInt64} {s t : SvmState} (h : cancelLpRequest arr program count s = .ok () t)
-    (i : Input s arr 12) (own : Near s program) (room : 4096 ≤ s.stackSp.toNat) :
-    ∃ way e b, Checked s e arr program count way ∧ returnCancelled arr way (role s arr 5 + 88) b e = .ok () t := by
+theorem asset_ok {arr p r : UInt64} {u : Unit} {s t : SvmState} (h : checkCancelAsset arr p r s = .ok u t) :
+    if s.readU8 (r + Req.kind) = 0 then readPubkey s (s.readU64 (arr + 8 * 7) + 8) = readPubkey s (p + Pool.depositEscrow) ∧
+      readPubkey s (s.readU64 (arr + 8 * 9) + 8) = quoteMint
+    else readPubkey s (s.readU64 (arr + 8 * 7) + 8) = readPubkey s (p + Pool.shareEscrow) ∧
+      readPubkey s (s.readU64 (arr + 8 * 9) + 8) = readPubkey s (p + Pool.shareMint) := by
+  unfold checkCancelAsset at h
+  have k := past_byte h
+  by_cases z : s.readU8 (r + Req.kind) = 0
+  · rw [ite_eq_left (by simpa using z)] at k
+    rw [ite_eq_left z]
+    obtain ⟨_, _, k1, k2⟩ := bind_ok.mp (past_acc k)
+    obtain ⟨k1, e⟩ := key_ok.mp k1
+    rw [e] at k2
+    exact ⟨k1, (quote_ok.mp (past_acc k2)).1⟩
+  · rw [ite_eq_right (by simpa using z)] at k
+    rw [ite_eq_right z]
+    obtain ⟨_, _, k1, k2⟩ := bind_ok.mp (past_acc k)
+    obtain ⟨k1, e⟩ := key_ok.mp k1
+    rw [e] at k2
+    have k3 := past_acc k2
+    obtain ⟨k3, -⟩ := key_ok.mp k3
+    exact ⟨k1, k3⟩
+
+theorem cancel_opened {arr program count : UInt64} {x : UInt64 × UInt64 × Bool} {s e : SvmState}
+    (h : cancelling arr program count s = .ok x e) (i : Input s arr 12) (own : Near s program) (room : 4096 ≤ s.stackSp.toNat) :
+    x.2.1 = role s arr 5 + 88 ∧ Checked s e arr program count x.1 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
   have in' (k : UInt64) (l : k.toNat < 12) : Near s (role s arr k) ∧ Near s (role s arr k + 88) := near (i.acc k l) top
-  unfold cancelLpRequest at h
+  unfold cancelling at h
   obtain ⟨_, z1, ac, a1⟩ := bind_ok.mp h
   obtain ⟨rfl, u1, isPool⟩ := accounts_ok ac (by omega)
   have q1 := u1.room; have q1' := u1.low
@@ -417,13 +480,30 @@ theorem cancel_checked {arr program count : UInt64} {s t : SvmState} (h : cancel
   have u := u1.trans u2
   have q2 := u.room; have q2' := u.low
   have r2 (j : UInt64) (l : j.toNat < 12) : z2.readU64 (arr + 8 * j) = role s arr j := i.same u.ran j l
-  have a5 := (past_require (past_byte a4)).2
+  obtain ⟨pend, a5⟩ := past_require (past_byte a4)
+  have n5 := (in' 5 (by decide)).2
+  have n1 := (in' 1 (by decide)).2
+  have pending : s.readU8 (role s arr 5 + 88 + Req.state) = 0 := by
+    have k := eq_of_beq pend
+    rw [u.byte n5 (by decide)] at k
+    exact UInt8.toNat_inj.mp (by simpa [statePending] using congrArg UInt64.toNat k)
   obtain ⟨lotted, _, lt, a6⟩ := bind_ok.mp a5
-  obtain ⟨rfl, -⟩ := lot_asked lt
+  rw [(lot_asked lt).1] at a6
   obtain ⟨cnt, a7⟩ := past_require a6
-  have a8 := past_key (past_acc a7)
+  have a7' := past_acc a7
+  rw [r2 6 (by decide)] at a7'
+  obtain ⟨_, _, uk, a8⟩ := bind_ok.mp a7'
+  obtain ⟨uk, uk'⟩ := key_ok.mp uk
+  rw [uk'] at a8
+  have called (j : UInt64) (l : j.toNat < 12) : readPubkey z2 (role s arr j + 8) = nameOf s arr j :=
+    u.name (in' j l).1 (by decide)
+  have user : nameOf s arr 6 = readPubkey s (role s arr 5 + 88 + Req.user) :=
+    (called 6 (by decide)).symm.trans (uk.trans (u.name n5 (by decide)))
   obtain ⟨_, _, ast, a9⟩ := bind_ok.mp a8
-  obtain rfl := (reads ast).symm
+  have asset := asset_ok ast
+  rw [reads ast] at a9
+  rw [r2 7 (by decide), r2 9 (by decide), called 7 (by decide), called 9 (by decide), u.byte n5 (by decide),
+    u.name n1 (by decide), u.name n1 (by decide), u.name n1 (by decide)] at asset
   obtain ⟨way, z3, al, b1⟩ := bind_ok.mp a9
   obtain ⟨ew, sw, us⟩ := alloc_ok al (by decide) (by change 40 ≤ _; omega)
   have n40 : Way.block.toNat = 40 := rfl
@@ -467,13 +547,14 @@ theorem cancel_checked {arr program count : UInt64} {s t : SvmState} (h : cancel
       (role s arr 1) (role s arr 5 + 88) program) (g : (do
         let byOwner ← pubkeyEq (← keyAt arr 0) (role s arr 5 + 88 + Req.user)
         checkCancellation arr (role s arr 5 + 88) byOwner
-        returnCancelled arr way (role s arr 5 + 88) byOwner) z = .ok () t) :
-      ∃ way e b, Checked s e arr program count way ∧ returnCancelled arr way (role s arr 5 + 88) b e = .ok () t := by
+        return (way, role s arr 5 + 88, byOwner)) z = .ok x e) :
+      x.2.1 = role s arr 5 + 88 ∧ Checked s e arr program count x.1 := by
     obtain ⟨_, _, k1, g1⟩ := bind_ok.mp g
     obtain rfl := (reads k1).symm
     obtain ⟨b, _, k2, g2⟩ := bind_ok.mp g1
     obtain rfl := (reads k2).symm
     obtain ⟨_, e, k3, g3⟩ := bind_ok.mp g2
+    obtain ⟨rfl, rfl⟩ := pure_ok.mp g3
     have qz := uz.room; have qz' := uz.low
     have ue := cancellation_uses k3 (by omega)
     have v := uz.trans ue
@@ -486,10 +567,12 @@ theorem cancel_checked {arr program count : UInt64} {s t : SvmState} (h : cancel
     have sp' := congrArg UInt64.toNat sp
     have back {q : UInt64} (g : way.toNat ≤ q.toNat) (g' : q.toNat + 8 ≤ way.toNat + 40) : e.readU64 q = z4.readU64 q :=
       v.r64 (by omega) (by omega)
-    exact ⟨way, e, b, ⟨(u4.trans v).more (by decide), (setting_ok k3).trans (hz.trans hs), isPool, asks.same u1 (in' 5 (by decide))
-      (in' 1 (by decide)).1 own, lot, by omega, by omega, (back (by omega) (by omega)).trans m1,
+    refine ⟨rfl, ?_⟩
+    show Checked s e arr program count way
+    exact ⟨(u4.trans v).more (by decide), (setting_ok k3).trans (hz.trans hs), isPool, asks.same u1 (in' 5 (by decide))
+      (in' 1 (by decide)).1 own, pending, user, asset, lot, by omega, by omega, (back (by omega) (by omega)).trans m1,
           (back (by omega) (by omega)).trans m2,
-      (back (by omega) (by omega)).trans m3, (back (by omega) (by omega)).trans m4, (back (by omega) (by omega)).trans m5⟩, g3⟩
+      (back (by omega) (by omega)).trans m3, (back (by omega) (by omega)).trans m4, (back (by omega) (by omega)).trans m5⟩
   split at b9
   · have c1 := past_acc b9
     rw [i.same u4.ran 11 (by decide)] at c1
@@ -500,6 +583,14 @@ theorem cancel_checked {arr program count : UInt64} {s t : SvmState} (h : cancel
     refine last ((Uses.refl z4).more (by decide)) rfl (fun e => ?_) b9
     rw [ite_eq_right plain, e] at cnt
     exact absurd cnt (by decide)
+
+theorem cancel_checked {arr program count : UInt64} {s t : SvmState} (h : cancelLpRequest arr program count s = .ok () t)
+    (i : Input s arr 12) (own : Near s program) (room : 4096 ≤ s.stackSp.toNat) :
+    ∃ way e b, Checked s e arr program count way ∧ returnCancelled arr way (role s arr 5 + 88) b e = .ok () t := by
+  rw [cancel_split] at h
+  obtain ⟨x, e, op, go⟩ := bind_ok.mp h
+  obtain ⟨r, c⟩ := cancel_opened op i own room
+  exact ⟨x.1, e, x.2.2, c, r ▸ go⟩
 
 /-! ### The end of the request -/
 

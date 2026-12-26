@@ -314,7 +314,7 @@ theorem three_seats {b x y z program data len : UInt64} {w1 g1 w2 g2 w3 g3 : UIn
     (m3 : writeMeta (b + 40 + 32) z w3 g3 s4 = .ok o3 s5) (i1 : writeAccountInfo (b + 88) x s5 = .ok o4 s6)
     (i2 : writeAccountInfo (b + 88 + 56) y s6 = .ok o5 s7) (i3 : writeAccountInfo (b + 88 + 112) z s7 = .ok o6 s8)
     (hd : writeInstruction b (program + 8) (b + 40) 3 data len s8 = .ok o7 u) :
-    Rows u (b + 40) (b + 88) [(x, w1, g1), (y, w2, g2), (z, w3, g3)] ∧ Wrote b.toNat 272 s u ∧
+    Rows u (b + 40) (b + 88) [(x, w1, g1), (y, w2, g2), (z, w3, g3)] ∧ Wrote b.toNat 256 s u ∧
       Head u b (program + 8) (b + 40) 3 data len := by
   have ad (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n ≤ 271) : (b + o).toNat = b.toNat + n := by rw [← e]; exact plus (by omega)
   have n1 := ad 40 40 rfl (by decide); have n2 := ad 56 56 rfl (by decide); have n3 := ad 72 72 rfl (by decide)
@@ -335,8 +335,8 @@ theorem three_seats {b x y z program data len : UInt64} {w1 g1 w2 g2 w3 g3 : UIn
   have k1 := entry_ok m1 (by omega); have k2 := entry_ok m2 (by omega); have k3 := entry_ok m3 (by omega)
   have k4 := info_ok i1 (by omega); have k5 := info_ok i2 (by omega); have k6 := info_ok i3 (by omega)
   obtain ⟨head, w9⟩ := head_ok hd (by omega)
-  have wide {a n : Nat} {v w : SvmState} (h : Wrote a n v w) (l : b.toNat ≤ a) (r : a + n ≤ b.toNat + 272) :
-      Wrote b.toNat 272 v w := h.wide l r
+  have wide {a n : Nat} {v w : SvmState} (h : Wrote a n v w) (l : b.toNat ≤ a) (r : a + n ≤ b.toNat + 256) :
+      Wrote b.toNat 256 v w := h.wide l r
   have t6 := k6.2.touched.trans w9.touched
   have t5 := k5.2.touched.trans t6
   have t4 := k4.2.touched.trans t5
@@ -351,23 +351,16 @@ theorem three_seats {b x y z program data len : UInt64} {w1 g1 w2 g2 w3 g3 : UIn
   · rw [j2, j4]; exact k3.1.keep t4 (by omega) fun x h => by omega
   · rw [j5, j7]; exact w9.touched.word k6.1 (by omega) fun x h => by omega
 
-/-- An accepted burn is one call that keeps what `Sent` says. -/
-theorem burn_sent {token account mint holder amount : UInt64} {s t : SvmState}
-    (h : tokenBurn token account mint holder amount s = .ok () t) (room : 272 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account account) (a2 : Account mint) (a3 : Account holder) :
-    Sent 272 (burns token account mint holder amount) s t := by
+/-- **The burn of a holder's shares** is one order to the Token program, for exactly this amount out of this token account. `c`
+    is what holds of the order and of the memory in which it goes out. -/
+theorem burned_runs {token account mint holder amount : UInt64} {c : Calls} {s : SvmState} (room : 272 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account account) (a2 : Account mint) (a3 : Account holder)
+    (seen : ∀ m j, Unwritten s m → Placed (burns token account mint holder amount) m j → c m j) :
+    Runs [c] (Sent 272 (burns token account mint holder amount) s) (tokenBurn token account mint holder amount) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  unfold tokenBurn at h
-  obtain ⟨b, s0, al, h⟩ := bind_ok.mp h
-  obtain ⟨_, s1, d1, h⟩ := bind_ok.mp h
-  obtain ⟨_, s2, d2, h⟩ := bind_ok.mp h
-  obtain ⟨_, s3, m1, h⟩ := bind_ok.mp h
-  obtain ⟨_, s4, m2, h⟩ := bind_ok.mp h
-  obtain ⟨_, s5, m3, h⟩ := bind_ok.mp h
-  obtain ⟨_, s6, i1, h⟩ := bind_ok.mp h
-  obtain ⟨_, s7, i2, h⟩ := bind_ok.mp h
-  obtain ⟨_, s8, i3, h⟩ := bind_ok.mp h
-  obtain ⟨_, u, hd, h⟩ := bind_ok.mp h
+  unfold tokenBurn
+  refine .next fun b s0 al => .next fun _ s1 d1 => .next fun _ s2 d2 => .next fun _ s3 m1 => .next fun _ s4 m2 =>
+    .next fun _ s5 m3 => .next fun _ s6 i1 => .next fun _ s7 i2 => .next fun _ s8 i3 => .next fun _ u hd => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
   have n : (272 : UInt64).toNat = 272 := rfl
   have set : settingOf u = settingOf s := (setting_ok hd).trans <| (setting_ok i3).trans <| (setting_ok i2).trans <|
@@ -375,19 +368,32 @@ theorem burn_sent {token account mint holder amount : UInt64} {s t : SvmState}
     (setting_ok d2).trans <| (setting_ok d1).trans (setting_ok al)
   have n7 : (b + 256).toNat = b.toNat + 256 := plus (n := 256) (by simp; omega)
   have n8 : (b + 256 + 1).toNat = b.toNat + 257 := by rw [UInt64.add_assoc]; exact plus (n := 257) (by simp; omega)
-  have w1 : Wrote b.toNat 272 s0 s1 := by
-    have x := store8_ok.mp d1
-    rw [UInt64.add_zero] at x
-    rw [x]; exact (wrote8 _).wide (by omega) (by omega)
-  have w2 : Wrote b.toNat 272 s1 s2 := by
-    have x := store64_ok.mp d2
-    rw [x]; exact (wrote64 _ (by omega)).wide (by omega) (by omega)
+  have x1 := store8_ok.mp d1
+  rw [UInt64.add_zero] at x1
+  have x2 := store64_ok.mp d2
+  have w1 : Wrote b.toNat 272 s0 s1 := by rw [x1]; exact (wrote8 _).wide (by omega) (by omega)
+  have w2' := wrote64 s1 (p := b + 256 + 1) (v := amount) (by omega)
+  rw [← x2] at w2'
   obtain ⟨rows, w3, head⟩ := three_seats (by omega) m1 m2 m3 i1 i2 i3 hd
-  have use : Uses 272 s u := us.wrote ((w1.also w2).also w3) (by omega)
-  exact (LpCreated.raw_runs (o := burns token account mint holder amount)
-      (data := fun _ _ => True) use set e top rows head rfl trivial
-    (by simp [burns]) (by
-    simp only [burns, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]; exact ⟨a1, a2, a3⟩)).2 _ _ h
+  have use : Uses 272 s u := us.wrote ((w1.also (w2'.wide (by omega) (by omega))).also (w3.wide (by omega) (by omega))) (by omega)
+  have high : ∀ a ∈ (burns token account mint holder amount).accounts, Account a.1 := by
+    simp only [burns, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]; exact ⟨a1, a2, a3⟩
+  have op : u.mem (b + 256) = 8 := by
+    rw [w3.mem _ (by omega), w2'.mem _ (by omega), x1]
+    simp [SvmState.writeU8]
+  have am : u.readU64 (b + 256 + 1) = amount := by
+    rw [w3.r64 (by omega) (by omega), x2]
+    exact SvmState.readU64_writeU64_same ..
+  exact ⟨(sent_as (o := burns token account mint holder amount) use e top rows head rfl op ⟨rfl, am⟩ (by simp [burns]) high
+      seen).1, (LpCreated.raw_runs (o := burns token account mint holder amount) (data := fun _ _ => True) use set e top rows
+      head rfl trivial (by simp [burns]) high).2⟩
+
+/-- An accepted burn is one call that keeps what `Sent` says. -/
+theorem burn_sent {token account mint holder amount : UInt64} {s t : SvmState}
+    (h : tokenBurn token account mint holder amount s = .ok () t) (room : 272 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account account) (a2 : Account mint) (a3 : Account holder) :
+    Sent 272 (burns token account mint holder amount) s t :=
+  (burned_runs (c := fun _ _ => True) room top a1 a2 a3 fun _ _ _ _ => trivial).2 _ _ h
 
 /-- The pool block begins at the second account. -/
 theorem behind {s : SvmState} {arr : UInt64} {n : Nat} (i : Input s arr n) (more : 14 ≤ n) : Input s (arr + 8) 13 ∧
@@ -440,6 +446,7 @@ theorem block_behind {s : SvmState} {arr : UInt64} (i : Input s arr 16) : Block 
 theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s arr 16)
     (run : checkRedeemer arr data program s = .ok p t) (stack : 4096 ≤ s.stackSp.toNat) :
     p = role s arr 1 + 88 ∧ Uses 368 s t ∧ settingOf t = settingOf s ∧ IsPool s (role s arr 1) program ∧
+      (s.readU8 (role s arr 0 + 1) ≠ 0 ∧ nameOf s arr 10 = quoteMint) ∧
       Purse t (role s arr 14) (nameOf s arr 0) ∧
       ∃ status, knownMarket (role s arr 3) (role s arr 1 + 88) t = .ok status t ∧ status ≥ 2 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -449,7 +456,8 @@ theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s 
   unfold checkRedeemer at run
   have a0 := past_acc run
   obtain ⟨_, _, sg, a1⟩ := bind_ok.mp a0
-  rw [(signed_ok.mp sg).2] at a1
+  obtain ⟨signed, same⟩ := signed_ok.mp sg
+  rw [same] at a1
   have a2 := past_acc a1
   have a3 := past_writable a2
   obtain ⟨_, _, bw, a4⟩ := bind_ok.mp a3
@@ -463,8 +471,11 @@ theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s 
   obtain ⟨rfl, u1, isPool⟩ := pool_ok pl (by omega)
   have q1 := u1.room; have q1' := u1.low
   obtain ⟨_, z2, bb, b2⟩ := bind_ok.mp b1
-  have u2 := (bindings_ok bb (block_behind (i.keep u1.ran)) (by omega)).1
+  obtain ⟨u2, -, quote, -⟩ := bindings_ok bb (block_behind (i.keep u1.ran)) (by omega)
   have u := u1.trans u2
+  have nine : acct z1 (arr + 8) Blk.quote = role s arr 10 :=
+    ((behind (i.keep u1.ran) (by decide)).2 9 (by decide)).trans (i.same u1.ran 10 (by decide))
+  rw [nine, u1.name (near (i.acc 10 (by decide)) top).1 (by decide)] at quote
   have at_ (j : UInt64) (l : j.toNat < 16) : z2.readU64 (arr + 8 * j) = role s arr j := i.same u.ran j l
   have named : readPubkey z2 (z2.readU64 (arr + 8 * 0) + 8) = nameOf s arr 0 := by
     rw [at_ 0 (by decide)]; exact u.name (near (i.acc 0 (by decide)) top).1 (by decide)
@@ -489,8 +500,45 @@ theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s 
   have c5 := past_load c4
   have c6 := (past_require c5).2
   obtain ⟨rfl, rfl⟩ := pure_ok.mp c6
-  exact ⟨rfl, u, (setting_ok bb).trans (setting_ok pl), isPool, ⟨(k yes).1, (k yes).2.2.2.trans named⟩, status, km,
+  exact ⟨rfl, u, (setting_ok bb).trans (setting_ok pl), isPool, ⟨signed, quote⟩, ⟨(k yes).1, (k yes).2.2.2.trans named⟩, status, km,
     of_decide_eq_true late⟩
+
+/-- After the checks, the claim and the fee settlement, market, portfolio, fee escrow and vault may have been written, and
+    counters of the pool. -/
+theorem swept_goes {arr data program p : UInt64} {s z1 z2 z3 : SvmState} {room : UInt64 → Nat} (i : Input s arr 16)
+    (stack : 8192 ≤ s.stackSp.toNat) (ck : checkRedeemer arr data program s = .ok p z1) (cl : claimPool (arr + 8) z1 = .ok () z2)
+    (sf : settleFees (arr + 8) p z2 = .ok () z3) (spaced : Spaced room s arr 16)
+    (lens : Lengths room s arr 16) (kp : KeyApart s arr 1 [3, 4, 7, 9]) (km : KeyApart s arr 3 [4, 7, 9])
+    (kf : KeyApart s arr 4 [3, 7, 9]) :
+    Goes (368 + 3504) room (Slots s arr 16) (Opens s arr 1 [3, 4, 7, 9]) (role s (arr + 8) 0) s z3 := by
+  have h1 := i.low; have h2 := i.high
+  have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
+  obtain ⟨ib, eb⟩ := behind i (by decide)
+  have e0 : role s (arr + 8) 0 = role s arr 1 := eb 0 (by decide)
+  have sl (j : UInt64) (l : j.toNat < 16) : Slots s arr 16 (role s arr j) := ⟨j, l, rfl⟩
+  have slots (j : UInt64) (l : j.toNat < 13) : Slots s arr 16 (role s (arr + 8) j) := by
+    rw [eb j l]; exact sl _ (by rw [show (j + 1).toNat = j.toNat + 1 from plus (n := 1) (by simp; omega)]; omega)
+  have sub : ∀ y, Opens s arr 1 [3, 4, 7, 9] y → Slots s arr 16 y := by
+    rintro y (rfl | ⟨j, m, rfl⟩)
+    · exact sl 1 (by decide)
+    · exact sl j ((small rfl : ∀ j ∈ [(3 : UInt64), 4, 7, 9], j.toNat < 16) j m)
+  have wr (j : UInt64) (m : j ∈ [(3 : UInt64), 4, 7, 9]) : Opens s arr 1 [3, 4, 7, 9] (role s arr j) := .inr ⟨j, m, rfl⟩
+  obtain ⟨kp', km', kf'⟩ := keys_behind i (by decide) kp km kf
+  obtain ⟨rfl, u, set, -, -, -, status, known, late⟩ := redeemer_ok i ck (by omega)
+  have q1 := u.room
+  have g1 : Goes 368 room (Slots s arr 16) (Opens s arr 1 [3, 4, 7, 9]) (role s (arr + 8) 0) s z1 :=
+    .uses u set (housed_slots i spaced lens) top (by rw [e0]; exact i.acc 1 (by decide))
+  rw [← e0] at known sf
+  have known3 : knownMarket (role s (arr + 8) 2) (role s (arr + 8) 0 + 88) z1 = .ok status z1 := by
+    rw [eb 2 (by decide)]; exact known
+  exact claimed_from ib g1 slots (fun j m => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl
+    · rw [e0]; exact .inl rfl
+    · rw [eb 2 (by decide)]; exact wr 3 (by simp)
+    · rw [eb 3 (by decide)]; exact wr 4 (by simp)
+    · rw [eb 6 (by decide)]; exact wr 7 (by simp)
+    · rw [eb 8 (by decide)]; exact wr 9 (by simp)) sub cl sf known3 late (by omega) kp' km' kf'
 
 /-- **`RedeemResolved`** writes share mint, market, portfolio, fee escrow, vault, the holder's shares (14) and the destination
     (15), and counters of the pool. It requires that no share is locked. -/
@@ -514,31 +562,17 @@ theorem terminal_pass {arr data program : UInt64} {s t : SvmState} {room : UInt6
     · exact sl 1 (by decide)
     · exact sl j (l j m)
   have wr (j : UInt64) (m : j ∈ [(3 : UInt64), 4, 7, 9]) : Opens s arr 1 [3, 4, 7, 9] (role s arr j) := .inr ⟨j, m, rfl⟩
-  obtain ⟨kp', km', kf'⟩ := keys_behind i (by decide) (fun j m => kp j (by
+  obtain ⟨kp', -, -⟩ := keys_behind i (by decide) (fun j m => kp j (by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
     rcases m with rfl | rfl | rfl | rfl <;> simp)) km kf
   unfold redeemResolved at run
   obtain ⟨p, z1, ck, a1⟩ := bind_ok.mp run
-  obtain ⟨rfl, u, set, isPool, tok, status, known, late⟩ := redeemer_ok i ck (by omega)
-  have q1 := u.room
-  have r1 : 3600 ≤ z1.stackSp.toNat := by omega
-  rw [← e0] at known
   obtain ⟨_, z2, cl, a2⟩ := bind_ok.mp a1
   obtain ⟨_, z3, sf, a3⟩ := bind_ok.mp a2
-  have g1 : Goes 368 room (Slots s arr 16) (Opens s arr 1 [3, 4, 7, 9]) (role s (arr + 8) 0) s z1 :=
-    .uses u set (housed_slots i spaced lens) top (by rw [e0]; exact i.acc 1 (by decide))
-  have known3 : knownMarket (role s (arr + 8) 2) (role s (arr + 8) 0 + 88) z1 = .ok status z1 := by
-    rw [eb 2 (by decide)]; exact known
-  rw [← e0] at sf
-  have g3 := claimed_from ib g1 slots (fun j m => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl | rfl | rfl | rfl
-    · rw [e0]; exact .inl rfl
-    · rw [eb 2 (by decide)]; exact wr 3 (by simp)
-    · rw [eb 3 (by decide)]; exact wr 4 (by simp)
-    · rw [eb 6 (by decide)]; exact wr 7 (by simp)
-    · rw [eb 8 (by decide)]; exact wr 9 (by simp)) (sub (small rfl)) cl sf known3 late r1 kp' km' kf'
-  clear g1
+  have g3 := swept_goes i stack ck cl sf spaced lens (fun j m => kp j (by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
+    rcases m with rfl | rfl | rfl | rfl <;> simp)) km kf
+  obtain ⟨rfl, u, -, isPool, -, tok, -⟩ := redeemer_ok i ck (by omega)
   have a4 := past_acc a3
   obtain ⟨_, _, ms, a5⟩ := bind_ok.mp a4
   obtain rfl := (reads ms).symm
