@@ -2,8 +2,9 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Checks on the step of the history for the instructions that pass by the locked shares (LpLeaving.lean, `Step.passed`). Each of
-  the six is executed in a state built from bytes, with a pool that has locked shares or an unpaid amount, or both. The `#guard`
+  Checks on the step of the history for the instructions that pass by the locked shares (LpLeaving.lean, `Step.passed`). The six
+  that create nothing are executed here, and the two requests in LpAskedChecks.lean. Each run
+  begins in a state built from bytes, with a pool that has locked shares or an unpaid amount, or both. The `#guard`
   lines evaluate that the run is accepted, the premises of the step about marks, keys and the release escrow, and what the step
   concludes: tests by evaluation, not proofs. That the premises about the accounts hold together is proved for `RecoverOrphan`
   (`leaving_met`). The stand-ins for the called programs are those of the checks of the redemption and
@@ -35,12 +36,22 @@ def kept (s t : SvmState) (x : UInt64) : Bool :=
   let n := 80 + (s.readU64 (x + 80)).toNat + 8
   (List.range n).all fun i => i < 40 || (72 ≤ i && i < 80) || s.mem (x + UInt64.ofNat i) == t.mem (x + UInt64.ofNat i)
 
+/-- The account has no data and belongs to the System program. -/
+def unused (p : Place) : Bool := p.1.readU64 (p.2 + 80) == 0 && ownedBy (0, 0, 0, 0) p
+
+/-- The word of a lot's shares. -/
+def lockOf (p : Place) : UInt64 := (image p.1 p.2).word Lot.lock
+
+/-- No epoch record, and no lot with shares. -/
+def idle (p : Place) : Bool := !marked p || (image p.1 p.2).word 0 == lotMagic && lockOf p == 0
+
 /-- The premises of `Passing` and its conclusions, for a run of `n` accounts with the pool at `p`: every account is at one of the
     places `base i`, which are 32,768 bytes apart, with its length recorded and small enough; two positions with one key hold one
     account; the pool records the key of the release escrow, before and after; pool and release escrow are none of the accounts
     `js`; those at `bound` have no mark before, those at `js`
     none after; the three words of the pool stay, and so does every account that is none of the listed ones; and what
-    the run closes or leaves as a receipt, `own`, has no mark of a lot or an epoch record afterwards. -/
+    the run creates, closes or leaves as a receipt, `own`, was the Wrapper's or unused and is no epoch record and no lot with
+    shares, before and after. -/
 def passes (r : SvmStep Unit) (s : SvmState) (n : Nat) (p : UInt64) (own bound js : List UInt64) : Bool :=
   let t := exit r s
   let all := (List.range n).map UInt64.ofNat
@@ -53,7 +64,7 @@ def passes (r : SvmStep Unit) (s : SvmState) (n : Nat) (p : UInt64) (own bound j
     (js.all fun j => !nameIs s (role s arr j) escrowKey) &&
   (bound.all fun j => !marked (at' s j)) && (js.all fun j => !marked (at' t j)) &&
   books (at' t p) == books (at' s p) && (all.all fun i => i == p || own.contains i || js.contains i || kept s t (role s arr i)) &&
-  own.all fun j => ownedBy programId (at' s j) && !marked (at' t j)
+  own.all fun j => (ownedBy programId (at' s j) || unused (at' s j)) && idle (at' s j) && idle (at' t j)
 
 /-! ### The states. The accounts are those of the checks of the redemption, by their place there. -/
 

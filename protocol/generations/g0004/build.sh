@@ -163,6 +163,7 @@ measured() {
     LpRequestRuns) echo '1600 65' ;;
     LpHistoryChecks) echo '2100 50' ;;
     LpLeavingChecks) echo '2100 90' ;;
+    LpAskedChecks) echo '2100 40' ;;
     CurveChecks) echo '1600 55' ;;
     *.so) echo '3000 30' ;; # the other certifications and the faulty Wrappers
     *) echo '1600 5' ;;
@@ -265,8 +266,8 @@ module_of Wrapper/LpTable
 for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks LpCreated LpCohortCalls LpCohortStages LpCohortSettled LpCohortChecks \
   LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns \
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
-  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpLeaving LpHistory LpHistoryChecks \
-  LpLeavingChecks; do prove "$module"; done
+  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpAsked LpLeaving LpHistory LpHistoryChecks \
+  LpLeavingChecks LpAskedChecks; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are

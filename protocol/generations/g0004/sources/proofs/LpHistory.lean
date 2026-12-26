@@ -8,9 +8,9 @@
 
   What the runtime and the called programs guarantee is written into the steps, one field each, with its source. Nothing is
   assumed about the books of the pool. Three instructions move the ledger: the settlement, the collection and the execution of a
-  redemption. Six pass it by, which is proved too: `SettleFees`, `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`,
-  `RedeemResolved` and `RecoverOrphan`. That the rest leaves locked shares and release escrow alone is an open obligation,
-  `Leaves`, which names it.
+  redemption. Eight pass it by, which is proved too: `SettleFees`, `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`,
+  `RedeemResolved`, `RecoverOrphan`, `RequestDeposit` and `RequestRedeem`. That the rest leaves locked shares and release escrow
+  alone is an open obligation, `Leaves`, which names it.
 -/
 import PerpUpG0004.LpBank
 import PerpUpG0004.LpStart
@@ -217,7 +217,7 @@ structure Redeeming (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t :
   apart : ∀ j ∈ [(2 : UInt64), 3, 4, 7, 9, 16, 17, 18, 19], E ≠ nameOf s arr j
 
 /-- An accepted run on the pool `P` of one of the instructions that pass by the locked shares (`LpLeaving.Accepted`): `SettleFees`,
-    `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`, `RedeemResolved` or `RecoverOrphan`. -/
+    `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`, `RedeemResolved`, `RecoverOrphan`, `RequestDeposit` or `RequestRedeem`. -/
 structure Passing (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt64) (n : Nat) (p : UInt64)
     (own bound js : List UInt64) : Prop where
   run : LpLeaving.Accepted room s t arr program n p own bound js
@@ -226,20 +226,22 @@ structure Passing (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : S
   stack : 8192 ≤ s.stackSp.toNat
   spaced : Spaced room s arr n
   lens : Lengths room s arr n
-  /-- The pool is none of the accounts that an order may write: it belongs to the Wrapper, and they belong to the Token program
-      or to Core. The other keys that must differ are premises of `run`. -/
+  /-- The pool is none of the accounts `js`: it belongs to the Wrapper, and they belong to the Token program or to Core, or sign
+      as the user who pays. The other keys that must differ are premises of `run`. -/
   keys : KeyApart s arr p js
   id : readPubkey s program = W
   pool : nameOf s arr p = P
   loaded : Loaded B s arr n
   stores : Stores B s t arr n C
   /-- Share mint, market, portfolio, vault and the pool's escrows, as far as the instruction takes them, are no lot and no epoch
-      record: they belong to Core and to the Token program. An account of a user or of the treasury that is written is one of these
-      or belongs to the Token program at the entry, which follows from the checks of the instruction. -/
+      record: they belong to Core and to the Token program. Nor is the user who pays for a request: the user signs, and no one but
+      the Wrapper can sign for an address of a lot or of an epoch record. A token account of a user or of the treasury that is
+      written is one of these or belongs to the Token program at the entry, which follows from the checks of the instruction. -/
   clear : Unmarked W s s arr bound
   still : Still W s t arr js
-  /-- None of the accounts that an order may write is the release escrow, which these instructions are not given: the pool's
-      accounts are different ones, and the authority of the release escrow is the pool, not a user and not the treasury. -/
+  /-- None of the accounts `js` is the release escrow, which these instructions are not given: the pool's accounts are different
+      ones, the authority of the release escrow is the pool, not a user and not the treasury, and it is not the account of a user
+      who signs. This is assumed and not derived from the checks of the programs. -/
   apart : ∀ j ∈ js, E ≠ nameOf s arr j
 
 /-- One step of the pool `P` with the release escrow `E`, from the stored accounts `B` to `C`. `Other` stands for the
@@ -713,6 +715,15 @@ theorem redeeming_follows (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h :
       · rw [nowK, word (by decide), n1, ← atP, wordOf mine (by decide)]; rfl
       · rw [nowK, word (by decide), n3]
 
+/-- An unused address is no record and no lot. -/
+theorem unused_image {x : UInt64} (h : LpAsked.Unused s x) : (∀ n, ¬ Record W n (image s x)) ∧ ¬ Live W P (image s x) :=
+  ⟨fun _ r => absurd (h.1.symm.trans r.size) (by decide), fun l => absurd (h.1.symm.trans l.size) (by decide)⟩
+
+/-- Neither is a reserved lot: it has the mark of a lot, and it holds no share. -/
+theorem reserved_image {x : UInt64} (h : LpLeaving.Reserved t x) : (∀ n, ¬ Record W n (image t x)) ∧ ¬ Live W P (image t x) :=
+  ⟨fun _ r => absurd (((image_mark r.size (by decide)).trans h.1).symm.trans r.mark) (by decide),
+    fun l => l.holds ((image_word l.size (by decide) (by decide)).trans h.2)⟩
+
 /-- An idle account of the Wrapper has neither the marks of a record nor a lot's shares. -/
 theorem idle_image {x : UInt64} (h : LpLeaving.Idle s x program) :
     (∀ n, ¬ Record W n (image s x)) ∧ ¬ Live W P (image s x) := by
@@ -724,7 +735,7 @@ theorem idle_image {x : UInt64} (h : LpLeaving.Idle s x program) :
     exact absurd e (by decide)
 
 /-- **The instructions that pass by are quiet.** One proof serves all of them: what they write is the pool's other words, accounts
-    that they close and that are no record and no lot with shares, and accounts of other programs that are not the release
+    that they create or close and that are no record and no lot with shares, and accounts of other programs that are not the release
     escrow. -/
 theorem passing_quiet {n : Nat} {p : UInt64} {own bound js : List UInt64} (ne : W ≠ tokenProgram) (mine : PoolOf W E (B P))
     (till : Till (B E)) (h : Passing W P E B C room s t arr program n p own bound js) : Quiet W P E B C := by
@@ -740,10 +751,12 @@ theorem passing_quiet {n : Nat} {p : UInt64} {own bound js : List UInt64} (ne : 
     rcases List.mem_cons.mp m with rfl | m
     · exact l.place
     · exact (l.idle j m).1
-  have owned (j : UInt64) (m : j ∈ p :: own) : (image s (role s arr j)).owner = W := by
+  have foreign (j : UInt64) (m : j ∈ p :: own) : (image s (role s arr j)).owner ≠ tokenProgram := by
     rcases List.mem_cons.mp m with rfl | m
-    · exact mine.owner
-    · exact (l.idle j m).2.1.1.trans h.id
+    · rw [mine.owner]; exact ne
+    · rcases (l.idle j m).2.1 with q | q
+      · exact fun e => ne ((q.1.trans h.id).symm.trans e)
+      · exact fun e => absurd (q.2.symm.trans e) (by decide)
   have pass (i : UInt64) (li : i.toNat < n) (x : ∀ j ∈ p :: own, nameOf s arr i ≠ nameOf s arr j)
       (y : ∀ j ∈ js', nameOf s arr i ≠ nameOf s arr j) : image t (role s arr i) = image s (role s arr i) :=
     image_same (l.passes.spares i li (x p (.head _)) (fun j m => x j (.tail _ m)) y) (ac i li)
@@ -752,8 +765,8 @@ theorem passing_quiet {n : Nat} {p : UInt64} {own bound js : List UInt64} (ne : 
     · rw [h.loaded j (l.named j m).1, e, ← h.loaded k lk]; exact h.clear k b
     · exact token_unmarked ne e
   have moved := moved_of h.loaded h.stores (fun j m => (l.named j m).1) pass clear fun j m => h.still j (sub j m)
-  have held : C E = B E := kept_of h.loaded h.stores pass (fun j m e => ne (by
-    rw [← owned j m, h.loaded j (small j m), ← e]; exact till.owner)) fun j m => h.apart j (sub j m)
+  have held : C E = B E := kept_of h.loaded h.stores pass (fun j m e => foreign j m (by
+    rw [h.loaded j (small j m), ← e]; exact till.owner)) fun j m => h.apart j (sub j m)
   have w {o : UInt64} (q : o.toNat + 8 ≤ 640) (k : LpPassing.Kept o) : (C P).word o = (B P).word o := by
     rw [nowP, ← atP, pool_word pool q, pool_word mine q]; exact l.passes.words o k
   refine moved.quiet (nowP ▸ pool) (w (by decide) (by unfold LpPassing.Kept; decide))
@@ -765,10 +778,15 @@ theorem passing_quiet {n : Nat} {p : UInt64} {own bound js : List UInt64} (ne : 
   · exact ⟨fun n => ⟨fun r => mine.unmarked r.marked, fun r => pool.unmarked r.marked⟩, fun q => mine.unmarked q.marked,
       fun q => pool.unmarked q.marked⟩
   · obtain ⟨lj, idle, shut⟩ := l.idle j m
-    have x := idle_image (W := W) (P := P) idle
-    have gone : ¬ Marked W (image t (role s arr j)) := shut.elim
-      (fun shut => empty_unmarked (image_empty (shut_size (ac j lj) fun y q => shut y (.inr ⟨q.1, by omega⟩))).2) request_unmarked
-    exact ⟨fun n => ⟨x.1 n, fun r => gone r.marked⟩, x.2, fun q => gone q.marked⟩
+    have x := idle.elim (idle_image (W := W) (P := P)) (unused_image (W := W) (P := P))
+    have out {a : Stored} (gone : ¬ Marked W a) : (∀ n, ¬ Record W n a) ∧ ¬ Live W P a :=
+      ⟨fun _ r => gone r.marked, fun q => gone q.marked⟩
+    have y : (∀ n, ¬ Record W n (image t (role s arr j))) ∧ ¬ Live W P (image t (role s arr j)) := by
+      rcases shut with shut | mark | lot
+      · exact out (empty_unmarked (image_empty (shut_size (ac j lj) fun y q => shut y (.inr ⟨q.1, by omega⟩))).2)
+      · exact out (request_unmarked mark)
+      · exact reserved_image lot
+    exact ⟨fun n => ⟨x.1 n, y.1 n⟩, x.2, y.2⟩
 end
 
 /-! ### The beginning -/
@@ -842,8 +860,8 @@ theorem fresh_follows {W P E : Pubkey} {B : Bank} (h : Fresh W P E B) : Follows 
 /-! ### After any history -/
 
 /-- The open obligation: a run that `Other` stands for leaves the shares of the pool as they are and takes nothing from its
-    release escrow. These are the instructions that create accounts, `Graduate`, `ReserveMarket`, `RequestDeposit` and
-    `RequestRedeem`, the execution of a request to deposit, `Identity`, and every instruction on another pool. -/
+    release escrow. These are `Graduate` and `ReserveMarket`, which create accounts, the execution of a request to
+    deposit, `Identity`, and every instruction on another pool. -/
 def Leaves (W P E : Pubkey) (Other : Bank → Bank → Prop) : Prop :=
   ∀ B C, PoolOf W E (B P) → Till (B E) → Other B C → Quiet W P E B C
 
