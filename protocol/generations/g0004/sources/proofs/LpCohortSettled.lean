@@ -4,8 +4,9 @@
 
   The settlement of the locked shares of an epoch, `Wrapper.settleLocked`, from its first check to its last write: the
   orders in their sequence, what an accepted run has checked, the words of the pool and of the epoch's record afterwards,
-  the release escrow, and what stays as it was. Nothing is assumed about what Core or the System program write, except
-  where a statement names `Within` or `RunFits`: there the calls write data only within the room of an account.
+  the release escrow, and what stays as it was. Nothing is assumed about what Core or the System
+  program write. Where a statement says what stays, its premises are about the entry: the lengths that the state records
+  (`Lengths`), and the layout and the keys of the accounts (`Layout`).
 -/
 import PerpUpG0004.LpCohortStages
 
@@ -17,8 +18,8 @@ namespace PerpUpG0004.LpCohortSettled
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls
 open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
 open PerpUpG0004.LpCollected (role held unpaid Covered write_same)
-open PerpUpG0004.CallRules (KeyApart address_same makes_other input_guard)
-open PerpUpG0004.CallFrame (Within within_guarded RunFits Fitting Same Spaced)
+open PerpUpG0004.CallRules (KeyApart address_same)
+open PerpUpG0004.CallFrame (Housed Lengths housed_slots Same Spaced)
 
 /-! ### The orders -/
 
@@ -105,7 +106,7 @@ structure Layout (room : UInt64 → Nat) (s : SvmState) (arr data program : UInt
   escrow : KeyApart s arr 14 [0, 3, 4, 7, 9, 15]
   record : KeyApart s arr 15 [4, 9, 14]
 
-/-- What holds besides, if the calls write data only within `room` and the accounts have the `Layout`. -/
+/-- What holds besides, if the state records the lengths of the accounts (`Lengths`) and they have the `Layout`. -/
 structure Settled (room : UInt64 → Nat) (s t : SvmState) (arr data program : UInt64) (g : Plan) : Prop where
   /-- Every account beside the 17 ends as `settledAs` has it: the pool with its words, any other as it was. If the instruction
       names it, its key must be none of the seven that an order names as writable. -/
@@ -132,9 +133,6 @@ def Among (s : SvmState) (arr : UInt64) (js : List UInt64) (y : UInt64) : Prop :
 section
 variable {room : UInt64 → Nat} {s : SvmState} {arr : UInt64}
 
-theorem mutual_roles (i : Input s arr 17) (h : Spaced room s arr 17) : Mutual room (Roles s arr) :=
-  ⟨by rintro y ⟨j, l, rfl⟩; exact i.acc j l, by rintro _ _ ⟨j, l, rfl⟩ ⟨k, m, rfl⟩; exact h j k l m⟩
-
 /-- The words of the pool that `booked` leaves. -/
 def Calm (q : UInt64) : Prop := q.toNat ≤ 4096 ∧ (q.toNat + 8 ≤ 496 ∨ 504 ≤ q.toNat) ∧ (q.toNat + 8 ≤ 536 ∨ 544 ≤ q.toNat) ∧ (q.toNat + 8 ≤ 624 ∨ 632 ≤ q.toNat)
 
@@ -158,19 +156,22 @@ theorem next_small {j : UInt64} (l : j.toNat < 13) : (j + 1).toNat < 17 ∧ (j +
   omega
 
 /-- The fee settlement from `r` to `m`, behind a stage that left the pool. -/
-theorem keeps_fees {r m : SvmState} {W : UInt64 → Prop} {g : Plan} (i : Input s arr 17) (lay : Spaced room s arr 17) (within : Within room s)
+theorem keeps_fees {r m : SvmState} {W : UInt64 → Prop} {g : Plan} (i : Input s arr 17) (lay : Spaced room s arr 17)
     (h : Keeps room (Roles s arr) W s s r) (same : ∀ j : UInt64, j.toNat < 13 → acct r (arr + 8) j = role s arr (j + 1)) (pool : Same (role s arr 1) s r)
     (kp : KeyApart s arr 1 [3, 4, 7, 9]) (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
     (sub : ∀ j ∈ [(3 : UInt64), 4, 7, 9], W (role s arr j)) (f : Fees (arr + 8) r m g.later g.reward g.lp g.buffer) :
     Keeps room (Roles s arr) W s (afterFees s (role s arr 1) g) m := by
   unfold afterFees
-  rcases f with ⟨gone, rfl⟩ | ⟨here, -, handler, -, k⟩
+  rcases f with ⟨gone, rfl⟩ | ⟨here, -, setting, c, k⟩
   · rw [ite_eq_left gone]; exact h
   rw [ite_eq_right here]
   have p1 : Account (role s arr 1) := i.acc 1 (by decide)
   have nm (j : UInt64) (l : j.toNat < 13) : readPubkey r (acct r (arr + 8) j + 8) = readPubkey s (role s arr (j + 1) + 8) := by
     rw [same j l]; exact h.names _ ⟨j + 1, (next_small l).1, rfl⟩
-  have b := k room (within.of h.handler) ⟨fun j mj k' mk => by
+  have mine (j : UInt64) (mj : j ∈ used) : Roles s arr (acct r (arr + 8) j) :=
+      ⟨j + 1, (next_small (used_small j mj)).1, same j (used_small j mj)⟩
+  obtain ⟨there, still⟩ := c.steady (Roles s arr) mine room h.housed
+  have b := k room (fun j mj => h.housed.sized _ (mine j mj)) ⟨fun j mj k' mk => by
       have l1 := used_small j mj; have l2 := used_small k' mk
       rw [same j l1, same k' l2]; exact lay _ _ (next_small l1).1 (next_small l2).1, ?_, ?_, ?_⟩
   · have eq0 : acct r (arr + 8) Blk.pool = role s arr 1 := same _ (by decide)
@@ -183,16 +184,8 @@ theorem keeps_fees {r m : SvmState} {W : UInt64 → Prop} {g : Plan} (i : Input 
     have usedRole {y : UInt64} (my : y ∈ used.map (acct r (arr + 8))) : ∃ j ∈ used, y = role s arr (j + 1) := by
       obtain ⟨j, mj, rfl⟩ := List.mem_map.mp my
       exact ⟨j, mj, same j (used_small j mj)⟩
-    refine ⟨handler.trans h.handler, fun y my => ?_, fun x ax bx keys => ?_⟩
-    · refine Eq.trans ?_ (h.names y my)
-      by_cases mem : y ∈ used.map (acct r (arr + 8))
-      · obtain ⟨j, mj, rfl⟩ := List.mem_map.mp mem
-        exact b.names j mj
-      · obtain ⟨j, lj, rfl⟩ := my
-        have ay : Account (role s arr j) := i.acc j lj
-        have z := (b.spares _ ay (fun k' mk => by rw [same k' (used_small k' mk)]; exact lay _ _ (next_small (used_small k' mk)).1 lj) fun m' => absurd m' mem).key (o := 8) ay (by decide)
-        rw [words] at z
-        exact z.trans (address_same ay fun a' r' => booked_far r p1 (address_far (lay 1 j (by decide) lj).1 r'))
+    refine ⟨setting.trans h.setting, fun y my => ?_, fun x ax bx keys => ?_, there⟩
+    · exact (address_same (h.housed.accounts y my) (still y my (h.housed.accounts y my))).trans (h.names y my)
     · have z := b.spares x ax (fun j mj => by rw [same j (used_small j mj)]; exact bx _ ⟨j + 1, (next_small (used_small j mj)).1, rfl⟩) fun m' j mj => by
         obtain ⟨j', mj', e⟩ := usedRole m'
         have kx : Roles s arr x := ⟨j' + 1, (next_small (used_small j' mj')).1, e⟩
@@ -215,9 +208,9 @@ end
 /-- The states of an accepted run: `p` after the checks, `g.values` after the fee settlement, `z` with the values on the
     stack, `u`, `c` and `w` around the creation of the record, `x` after the withdrawal. -/
 structure Passed (s t : SvmState) (arr data program : UInt64) (g : Plan) (p z u c w x : SvmState) : Prop where
-  first : Uses 600 s p ∧ p.cpiHandler = s.cpiHandler
+  first : Uses 600 s p ∧ settingOf p = settingOf s
   prep : Prepared (arr + 8) p g.values g.later g.reward g.lp g.buffer
-  read : Uses 72 g.values z ∧ z.cpiHandler = g.values.cpiHandler
+  read : Uses 72 g.values z ∧ settingOf z = settingOf g.values
   recorded : Recorded (role s arr) program g.pay g.owner (z.writeU64 (role s arr 1 + 88 + Pool.settledUnpaid) (z.readU64 (role s arr 1 + 88 + Pool.settledUnpaid) + g.pay)) u c w
   fund : g.fund = (z.writeU64 (role s arr 1 + 88 + Pool.settledUnpaid) (z.readU64 (role s arr 1 + 88 + Pool.settledUnpaid) + g.pay)).readU64 (data + 1)
   paid : g.pay = 0 ∧ x = w ∨ g.pay ≠ 0 ∧ Withdrawn (acct w (arr + 8)) g.positioned (role s arr 14) (capitalOf g.values (role s arr 4)) g.pay w x
@@ -245,51 +238,57 @@ theorem keeps_outside {b v : SvmState} {W : UInt64 → Prop} (h : Keeps room (Ro
     obtain ⟨k', l', e⟩ := m; exact absurd e (k k' l').2
 
 /-- To the state in which the values are read. -/
-theorem to_values (i : Input s arr 17) (h : Passed s t arr data program g p z u c w x) (within : Within room s) (lay : Layout room s arr data program)
+theorem to_values (i : Input s arr 17) (h : Passed s t arr data program g p z u c w x) (housed : Housed room (Roles s arr) s)
+    (lay : Layout room s arr data program)
     {js : List UInt64} (sub : ∀ j ∈ [(3 : UInt64), 4, 7, 9], j ∈ js) :
     Keeps room (Roles s arr) (Among s arr js) s (afterFees s (role s arr 1) g) g.values := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have all := mutual_roles i lay.spaced
   obtain ⟨q, r, us, hq, o, f⟩ := h.prep
   have us2 := h.first.1.trans us
-  have hq2 : q.cpiHandler = s.cpiHandler := hq.trans h.first.2
+  have hq2 : settingOf q = settingOf s := hq.trans h.first.2
   have slotq (j : UInt64) (l : j.toNat < 13) : acct q (arr + 8) j = role s arr (j + 1) := (acct_role q arr j).trans (i.same us2.ran _ (next_small l).1)
   have rr := us2.ran.trans o.ran
   have slotr (j : UInt64) (l : j.toNat < 13) : acct r (arr + 8) j = role s arr (j + 1) := (acct_role r arr j).trans (i.same rr _ (next_small l).1)
   have first {ks : List UInt64} (sk : ∀ j ∈ [(3 : UInt64), 4], j ∈ ks) : Keeps room (Roles s arr) (Among s arr ks) s s r := by
-    refine Keeps.lets (Keeps.start (V := fun _ => False) (Lets.uses all.1 us2 hq2 top) (fun _ no => no.elim) fun _ no => no.elim)
-      (o.lets room (Roles s arr) (within.of hq2) all fun j mj => ⟨j + 1, (next_small (used_small j mj)).1, slotq j (used_small j mj)⟩) ?_ ?_
+    have low : Lets room (Roles s arr) (fun _ => False) s q := Lets.uses housed us2 hq2 top
+    refine Keeps.lets (Keeps.start low fun _ no => no.elim) (o.lets room (Roles s arr) low.housed fun j mj =>
+        ⟨j + 1, (next_small (used_small j mj)).1, slotq j (used_small j mj)⟩) ?_ ?_
     · rintro y (rfl | rfl) <;> rw [slotq _ (by decide)]
       · exact Among.of sk _ (by decide)
       · exact Among.of sk _ (by decide)
     · rintro y (rfl | rfl) <;> rw [slotq _ (by decide)] <;> exact ⟨_, by decide, rfl⟩
   have narrow {j : UInt64} {ks ls : List UInt64} (k : KeyApart s arr j ks) (l : ∀ j ∈ ls, j ∈ ks) : KeyApart s arr j ls := fun a b => k a (l a b)
   have pool := keeps_named (first (ks := [3, 4]) fun _ h => h) i lay.spaced (j := 1) (by decide) (narrow lay.pool (by simp))
-  exact keeps_fees i lay.spaced within (first (ks := js) fun j mj => sub j ((by simp : ∀ j ∈ [(3 : UInt64), 4], j ∈ [(3 : UInt64), 4, 7, 9]) j mj)) slotr pool (narrow lay.pool (by simp)) lay.market (narrow lay.portfolio (by simp)) (Among.of sub) f
+  exact keeps_fees i lay.spaced (first (ks := js) fun j mj =>
+      sub j ((by simp : ∀ j ∈ [(3 : UInt64), 4], j ∈ [(3 : UInt64), 4, 7, 9]) j mj)) slotr pool (narrow lay.pool (by simp))
+      lay.market (narrow lay.portfolio (by simp)) (Among.of sub) f
 
 /-- From the values to the record: the program's word for the unpaid amount, the account of the record, and the record. -/
-theorem to_record (i : Input s arr 17) (h : Passed s t arr data program g p z u c w x) (lay : Layout room s arr data program) {s0 b : SvmState} {W : UInt64 → Prop}
-    (within : Within room s0) (k : Keeps room (Roles s arr) W s0 b g.values) (w0 : W (role s arr 0)) (w15 : W (role s arr 15)) :
+theorem to_record (i : Input s arr 17) (h : Passed s t arr data program g p z u c w x) {s0 b : SvmState} {W : UInt64 → Prop}
+    (k : Keeps room (Roles s arr) W s0 b g.values) (w0 : W (role s arr 0)) (w15 : W (role s arr 15)) :
     Keeps room (Roles s arr) W s0 (b.writeU64 (role s arr 1 + 88 + Pool.settledUnpaid) (z.readU64 (role s arr 1 + 88 + Pool.settledUnpaid) + g.pay))
         (z.writeU64 (role s arr 1 + 88 + Pool.settledUnpaid) (z.readU64 (role s arr 1 + 88 + Pool.settledUnpaid) + g.pay)) ∧
       Keeps room (Roles s arr) W s0 (b.writeU64 (role s arr 1 + 88 + Pool.settledUnpaid) (z.readU64 (role s arr 1 + 88 + Pool.settledUnpaid) + g.pay)) c ∧
       Keeps room (Roles s arr) W s0 (b.writeU64 (role s arr 1 + 88 + Pool.settledUnpaid) (z.readU64 (role s arr 1 + 88 + Pool.settledUnpaid) + g.pay)) w := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
-  have all := mutual_roles i lay.spaced
   have top : g.values.stackSp.toNat < ACC_MEM_LO.toNat := by have := h.prep.ran.low; have := h.first.1.low; omega
   have top' : z.stackSp.toNat < ACC_MEM_LO.toNat := by have := h.read.1.low; omega
   have r (j : UInt64) (l : j.toNat < 17) : Roles s arr (role s arr j) := ⟨j, l, rfl⟩
-  have kz := k.lets (V := fun _ => False) (Lets.uses all.1 h.read.1 h.read.2 top) (fun _ no => no.elim) fun _ no => no.elim
-  have kq := kz.put all (p := role s arr 1) (o := Pool.settledUnpaid) (v := z.readU64 (role s arr 1 + 88 + Pool.settledUnpaid) + g.pay) (r 1 (by decide)) (by decide)
+  have kz := k.lets (V := fun _ => False) (Lets.uses k.housed h.read.1 h.read.2 top) (fun _ no => no.elim) fun _ no => no.elim
+  have kq := kz.put (p := role s arr 1) (o := Pool.settledUnpaid) (v := z.readU64 (role s arr 1 + 88 + Pool.settledUnpaid) + g.pay)
+      (r 1 (by decide)) (by decide)
   have rec' := h.recorded
-  have ku := kq.lets (V := fun _ => False) (Lets.uses all.1 rec'.before rec'.handled top') (fun _ no => no.elim) fun _ no => no.elim
+  have ku := kq.lets (V := fun _ => False) (Lets.uses kq.housed rec'.before rec'.handled top') (fun _ no => no.elim) fun _ no =>
+      no.elim
   have sub {P : UInt64 → Prop} (p0 : P (role s arr 0)) (p15 : P (role s arr 15)) : ∀ y, y = role s arr 0 ∨ y = role s arr 15 → P y := by
     rintro y (rfl | rfl) <;> assumption
-  have kc := ku.lets (rec'.made.lets room (Roles s arr) (within.of ku.handler) all (r 0 (by decide)) (r 15 (by decide))) (sub w0 w15) (sub (r 0 (by decide)) (r 15 (by decide)))
-  refine ⟨kq, kc, kc.lets (V := fun y => y = role s arr 15) (Lets.data all (r 15 (by decide)) rfl rec'.handler fun a far => rec'.wrote.mem a (by omega)) ?_ ?_⟩
+  have kc := ku.lets (rec'.made.lets room (Roles s arr) ku.housed (r 0 (by decide)) (r 15 (by decide))) (sub w0 w15)
+      (sub (r 0 (by decide)) (r 15 (by decide)))
+  refine ⟨kq, kc, kc.lets (V := fun y => y = role s arr 15) (Lets.data kc.housed (r 15 (by decide)) rfl rec'.setting fun a far =>
+      rec'.wrote.mem a (by omega)) ?_ ?_⟩
   · rintro y rfl; exact w15
   · rintro y rfl; exact r 15 (by decide)
 
@@ -301,10 +300,10 @@ theorem seven {js : List UInt64} (h : ∀ j ∈ js, j ∈ [(0 : UInt64), 3, 4, 7
 
 /-- **From the stages to the result.** -/
 theorem settled_of (i : Input s arr 17) (h : Passed s t arr data program g p z u c w x)
-    (within : Within room s) (lay : Layout room s arr data program) : Settled room s t arr data program g := by
+    (lens : Lengths room s arr 17) (lay : Layout room s arr data program) : Settled room s t arr data program g := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
-  have all := mutual_roles i lay.spaced
+  have housed : Housed room (Roles s arr) s := housed_slots i lay.spaced lens
   have a (j : UInt64) (l : j.toNat < 17) : Account (role s arr j) := i.acc j l
   have p1 := a 1 (by decide); have a14 := a 14 (by decide); have a15 := a 15 (by decide); have a4 := a 4 (by decide)
   have rn := h.first.1.ran.trans h.prep.ran
@@ -314,7 +313,7 @@ theorem settled_of (i : Input s arr 17) (h : Passed s t arr data program g p z u
       y.toNat < (role s arr k).toNat + 88 ∨ (role s arr k).toNat + 10328 ≤ y.toNat := inside_far (i.apart k j lk lj) (fun e => ne (congrArg (fun v => readPubkey s (v + 8)) e)) my
   have n1 (k : UInt64) (m' : k ∈ [(0 : UInt64), 3, 4, 7, 9, 14, 15]) := lay.pool k m'
   -- the words of the pool where the values are read
-  have kv := to_values (js := [0, 3, 4, 7, 9, 14, 15]) i h within lay (by simp)
+  have kv := to_values (js := [0, 3, 4, 7, 9, 14, 15]) i h housed lay (by simp)
   have poolV := keeps_named kv i lay.spaced (j := 1) (by decide) lay.pool
   have word {q : UInt64} (cq : Calm q) : g.values.readU64 (role s arr 1 + 88 + q) = s.readU64 (role s arr 1 + 88 + q) := (poolV.word p1 cq.1).trans (afterFees_word s g p1 cq)
   have cl : Calm Pool.lockedShares := by unfold Calm; decide
@@ -326,7 +325,7 @@ theorem settled_of (i : Input s arr 17) (h : Passed s t arr data program g p z u
       s.readU64 (role s arr 1 + 88 + Pool.lockEpoch) :=
     (other_word z p1 (by decide) (by decide) (by decide)).trans ((h.read.1.word np (by decide)).trans (word ce))
   -- to the record, and through the withdrawal
-  obtain ⟨kq, kc, kw⟩ := to_record i h lay within kv ⟨0, by simp, rfl⟩ ⟨15, by simp, rfl⟩
+  obtain ⟨kq, kc, kw⟩ := to_record i h kv ⟨0, by simp, rfl⟩ ⟨15, by simp, rfl⟩
   have stay : Ran 0 z (z.writeU64 (role s arr 1 + 88 + Pool.settledUnpaid) (z.readU64 (role s arr 1 + 88 + Pool.settledUnpaid) + g.pay)) :=
     ⟨fun y _ l' => write_far z p1 (by decide) (.inl (by have := p1.1; omega)), Nat.le_refl _, Nat.le_refl _⟩
   have rw' := stay.trans (h.recorded.ran a15)
@@ -334,8 +333,8 @@ theorem settled_of (i : Input s arr 17) (h : Passed s t arr data program g p z u
     (acct_role w arr j).trans (i.same ((rn.trans h.read.1.ran).trans rw') _ (next_small l).1)
   have paid : Lets room (Roles s arr) (Among s arr [4, 14, 9]) w x := by
     rcases h.paid with ⟨-, rfl⟩ | ⟨-, k⟩
-    · exact Lets.low all.1 rfl fun _ _ => rfl
-    · refine Lets.sent k.sent (within.of kw.handler) all (fun y my => ?_) fun y my => ?_
+    · exact Lets.low kw.housed rfl fun _ _ => rfl
+    · refine Lets.sent k.sent kw.housed (fun y my => ?_) fun y my => ?_
       all_goals
         simp only [withdrawals, deposits, slotw Blk.dex (by decide), slotw Blk.portfolio (by decide), slotw Blk.pool (by decide), slotw Blk.quote (by decide), slotw Blk.vault (by decide),
           slotw Blk.token (by decide), slotw Blk.market (by decide)] at my
@@ -352,7 +351,8 @@ theorem settled_of (i : Input s arr 17) (h : Passed s t arr data program g p z u
         · cases my
         · rw [List.mem_singleton] at my; subst my; intro no; exact absurd rfl no
   have kx := kw.lets paid (Among.widen (by simp)) (seven (by simp))
-  have kt := (kx.put all (p := role s arr 1) (o := Pool.lockedShares) (v := 0) ⟨1, by decide, rfl⟩ (by decide)).put all (p := role s arr 1) (o := Pool.lockEpoch)
+  have kt := (kx.put (p := role s arr 1) (o := Pool.lockedShares) (v := 0) ⟨1, by decide, rfl⟩ (by decide)).put (p := role s arr 1)
+      (o := Pool.lockEpoch)
     (v := s.readU64 (role s arr 1 + 88 + Pool.lockEpoch) + 1) ⟨1, by decide, rfl⟩ (by decide)
   have last := h.last
   rw [ze] at last
@@ -376,7 +376,7 @@ theorem settled_of (i : Input s arr 17) (h : Passed s t arr data program g p z u
     rw [afterFees_word s g p1 cu, afterFees_word s g p1 ce]
     exact k
   · -- the share mint: its supply is a word that the fee settlement does not book, wherever it lies
-    have k := keeps_named (to_values (js := [3, 4, 7, 9]) i h within lay fun _ m' => m') i lay.spaced (j := 2) (by decide) lay.mint
+    have k := keeps_named (to_values (js := [3, 4, 7, 9]) i h housed lay fun _ m' => m') i lay.spaced (j := 2) (by decide) lay.mint
     refine (k.word (a 2 (by decide)) (o := mintSupply) (by decide)).trans ?_
     by_cases e : role s arr 2 = role s arr 1
     · show (afterFees s (role s arr 1) g).readU64 (role s arr 2 + 88 + mintSupply) = s.readU64 (role s arr 2 + 88 + mintSupply)
@@ -384,10 +384,10 @@ theorem settled_of (i : Input s arr 17) (h : Passed s t arr data program g p z u
       exact afterFees_word s g p1 (by unfold Calm; decide)
     · exact Same.word (s := s) (fun y my => afterFees_far s g p1 (inside_far (i.apart 1 2 (by decide) (by decide)) e my)) (a 2 (by decide)) (by decide)
   · -- the capital: from the values to the withdrawal nothing but the record's creation writes
-    have hv : g.values.cpiHandler = s.cpiHandler := kv.handler
     have nv (j : UInt64) (l : j.toNat < 17) : readPubkey g.values (role s arr j + 8) = readPubkey s (role s arr j + 8) := kv.names _ ⟨j, l, rfl⟩
-    have k0 : Keeps room (Roles s arr) (Among s arr [0, 15]) g.values g.values g.values := ⟨rfl, fun _ _ => rfl, fun y _ _ _ => Same.refl y _⟩
-    have k := (to_record i h lay (within.of hv) k0 ⟨0, by simp, rfl⟩ ⟨15, by simp, rfl⟩).2.2
+    have k0 : Keeps room (Roles s arr) (Among s arr [0, 15]) g.values g.values g.values :=
+        ⟨rfl, fun _ _ => rfl, fun y _ _ _ => Same.refl y _, kv.housed⟩
+    have k := (to_record i h k0 ⟨0, by simp, rfl⟩ ⟨15, by simp, rfl⟩).2.2
     have same : Same (role s arr 4) g.values w := fun y my => (k.spares _ a4 (by rintro _ ⟨k', l', rfl⟩; exact lay.spaced k' 4 l' (by decide)) (fun _ y' my' => by
       obtain ⟨k', mk, rfl⟩ := my'
       rw [nv 4 (by decide), nv k' (by simp only [List.mem_cons, List.not_mem_nil, or_false] at mk; rcases mk with rfl | rfl <;> decide)]
@@ -404,7 +404,8 @@ theorem settled_of (i : Input s arr 17) (h : Passed s t arr data program g p z u
       rw [show capitalOf x (role s arr 4) = capitalOf g.values (role s arr 4) - g.pay from cap, UInt64.toNat_sub_of_le _ _ k.least]
       omega
   · -- the release escrow
-    have k := (to_record i h lay within (to_values (js := [0, 3, 4, 7, 9, 15]) i h within lay (by simp)) ⟨0, by simp, rfl⟩ ⟨15, by simp, rfl⟩).2.2
+    have k := (to_record i h (to_values (js := [0, 3, 4, 7, 9, 15]) i h housed lay (by simp)) ⟨0, by simp, rfl⟩
+        ⟨15, by simp, rfl⟩).2.2
     have ew : held w (role s arr 14) = held s (role s arr 14) :=
       ((baseFar (by decide) e14.symm).trans (keeps_named k i lay.spaced (j := 14) (by decide) lay.escrow)).word a14 (o := tokenAmount) (by decide)
     have et : held t (role s arr 14) = held x (role s arr 14) := (tail (by decide) e14.symm).word a14 (o := tokenAmount) (by decide)
@@ -430,7 +431,9 @@ theorem settled_of (i : Input s arr 17) (h : Passed s t arr data program g p z u
       exact lay.record k' (by simp only [List.mem_cons, List.not_mem_nil, or_false] at mk ⊢; rcases mk with rfl | rfl | rfl <;> simp)
     exact r.same (k.trans (tail (by decide) e15.symm)) a15
   · -- the program id
-    have own := h.recorded.owner_ room (Roles s arr) (within.of (h.recorded.handled.trans kq.handler)) all ⟨0, by decide, rfl⟩ ⟨15, by decide, rfl⟩ lay.program.1
+    have topz : z.stackSp.toNat < ACC_MEM_LO.toNat := by have := h.read.1.low; omega
+    have own := h.recorded.owner_ room (Roles s arr) (kq.housed.uses h.recorded.before h.recorded.handled topz) ⟨0, by decide, rfl⟩
+        ⟨15, by decide, rfl⟩ lay.program.1
       (by rintro _ ⟨k', l', rfl⟩; exact (lay.program.2 k' l').1) (by rintro ⟨k', l', e⟩; exact (lay.program.2 k' l').2 e)
     have k := (outer lay.program.1 lay.program.2).trans (keeps_outside kq lay.program.1 lay.program.2)
     have e := k.key (o := 0) lay.program.1 (by decide)
@@ -480,7 +483,7 @@ theorem cohort_runs {arr data program : UInt64} {s : SvmState} (i : Input s arr 
   obtain ⟨locked, e'⟩ := require_ok.mp some'
   obtain rfl := e'.symm
   have us : Uses 600 s s2 := us1.trans us2
-  have hs : s2.cpiHandler = s.cpiHandler := (handler_ok c2).trans (handler_ok c1)
+  have hs : settingOf s2 = settingOf s := (setting_ok c2).trans (setting_ok c1)
   have ib := i.keep us.ran
   have q2 := us.room
   have slot (j : UInt64) (l : j.toNat < 13) : acct s2 (arr + 8) j = acct s (arr + 8) j := (block_of i (by decide)).same us.ran l
@@ -542,7 +545,7 @@ theorem cohort_runs {arr data program : UInt64} {s : SvmState} (i : Input s arr 
   rw [vl, vt] at zero
   rw [va] at least
   have uz : Uses 72 m z := by have k := uv.wrote wv (by omega); rwa [n72] at k
-  have hz : z.cpiHandler = m.cpiHandler := (handler_ok rv).trans (handler_ok al)
+  have hz : settingOf z = settingOf m := (setting_ok rv).trans (setting_ok al)
   steps [raise] at rs
   obtain ⟨good, rfl⟩ := rs
   rw [LpModel.held_exact] at good
@@ -601,62 +604,29 @@ theorem cohort_runs {arr data program : UInt64} {s : SvmState} (i : Input s arr 
     rw [e] at last
     simpa [epochOf] using last
 
-/-! These statements read only memory, so they say the same of a state whose called programs are guarded. -/
-
-/-- `g` with the called programs of `s` in the state of its values. -/
-def Plan.like (g : Plan) (s : SvmState) : Plan := { g with values := { g.values with cpiHandler := s.cpiHandler } }
-
-theorem Cohort.plain {Q : Calls} {s : SvmState} {arr program : UInt64} {g : Plan} (c : Cohort (guarded Q s) arr program g) : Cohort s arr program (g.like s) := by
-  have k := c.settler
-  refine ⟨⟨k.signed, k.pool, k.shareMint, k.market, k.portfolio, k.quote, k.token, k.core, k.escrow, k.system⟩, ?_, c.absent_, c.some_, c.equityFits, c.totalFits, c.pay, c.profit, c.least,
-    c.unpaidFits, c.epochFits⟩
-  rcases c.fees with e | ⟨r, e, f⟩
-  · exact .inl e
-  · exact .inr ⟨r, e, ⟨⟨f.ran.mem, f.ran.low, f.ran.room⟩, f.known, f.recipient, f.escrow, f.fits, f.resolved, f.balance⟩⟩
-
-theorem settledAs_plain {b b' : SvmState} (m : b'.mem = b.mem) (pool pay : UInt64) : (settledAs b' pool pay).mem = (settledAs b pool pay).mem := by
-  have r (a : UInt64) : b'.readU64 a = b.readU64 a := by simp only [SvmState.readU64, SvmState.readU32, m]
-  funext y
-  unfold settledAs
-  simp only [r]
-  exact write_same (write_same (write_same (congrFun m y)))
-
-theorem afterFees_plain (Q : Calls) (s : SvmState) (pool : UInt64) (g : Plan) : (afterFees (guarded Q s) pool g).mem = (afterFees s pool g).mem := by
-  unfold afterFees
-  split
-  · rfl
-  · exact funext fun y => booked_same (fun _ => rfl) (fun _ => rfl) ..
-
-theorem Settled.plain {Q : Calls} {room : UInt64 → Nat} {s t : SvmState} {arr data program : UInt64} {g : Plan} (h : Settled room (guarded Q s) (guarded Q t) arr data program g) :
-    Settled room s t arr data program (g.like s) := by
-  obtain ⟨spares, shares, counters, capital, gain, record, owner, fund⟩ := h
-  exact ⟨fun x ax bx keys y m => (spares x ax bx keys y m).trans (congrFun (settledAs_plain (afterFees_plain Q s (role s arr 1) g) (role s arr 1) g.pay) y), shares, counters, capital, gain, ⟨record.magic, record.epoch_, record.shares_, record.payment_⟩, owner, fund⟩
-
 /-- **The settlement of an epoch's locked shares.** Whether it fails or not, it makes the orders of `cohort` in this sequence and
     no other; a run that fails may stop early. An accepted run has checked what `Cohort` says, whatever the called programs
-    did. If its calls also write data only within the room of the accounts (`RunFits`) and the accounts have the `Layout`,
-    `Settled` holds too. That the orders move money is Core's part: the Wrapper compares balances. -/
+    did. If the state also records the lengths of the accounts at the entry (`Lengths`) and they have the `Layout`, `Settled`
+    holds too. That the orders move money is Core's part: the Wrapper compares balances. -/
 theorem settle_cohort_orders {arr data program : UInt64} {s : SvmState} (room : UInt64 → Nat) (i : Input s arr 17) (stack : 8192 ≤ s.stackSp.toNat) (own : Near s program) :
     ∃ g, Runs (cohort (acct s (arr + 8)) (role s arr) g) (fun t => Cohort s arr program g ∧
-      (RunFits room (settleLocked arr data program) s → Layout room s arr data program → Settled room s t arr data program g)) (settleLocked arr data program) s := by
-  by_cases good : RunFits room (settleLocked arr data program) s ∧ ∃ u t, settleLocked arr data program s = .ok u t
-  · obtain ⟨fits, u, t, run⟩ := good
-    obtain ⟨g, makes, after⟩ := cohort_runs (s := guarded (Fitting room s) s) (data := data) (program := program) (input_guard i _) stack own
-    refine ⟨g.like s, makes_other makes s rfl fits u t run, fun u' t' run' => ?_⟩
-    obtain ⟨c, _, _, _, _, _, _, k⟩ := after u' (guarded (Fitting room s) t') (fits.run run')
-    exact ⟨c.plain, fun _ lay => (settled_of (input_guard i _) k (within_guarded room s) ⟨lay.spaced, lay.data, lay.program, lay.pool, lay.mint, lay.market, lay.portfolio, lay.escrow, lay.record⟩).plain⟩
-  · obtain ⟨g, h⟩ := cohort_runs (data := data) (program := program) i stack own
-    exact ⟨g, h.1, fun u t run => ⟨(h.2 u t run).1, fun fits => absurd ⟨fits, u, t, run⟩ good⟩⟩
+      (Lengths room s arr 17 → Layout room s arr data program → Settled room s t arr data program g))
+          (settleLocked arr data program) s := by
+  obtain ⟨g, h⟩ := cohort_runs (data := data) (program := program) i stack own
+  refine ⟨g, h.1, fun u t run => ?_⟩
+  obtain ⟨c, _, _, _, _, _, _, k⟩ := h.2 u t run
+  exact ⟨c, settled_of i k⟩
 
 /-! ### What follows for an accepted settlement -/
 
-/-- The premises that the statements below share: an accepted run whose calls write data only within `room`, with the `Layout`. -/
+/-- The premises that the statements below share: an accepted run, a state that records the lengths of the
+    accounts at the entry, and the `Layout`. -/
 structure Accepted (room : UInt64 → Nat) (s t : SvmState) (arr data program : UInt64) : Prop where
   input : Input s arr 17
   stack : 8192 ≤ s.stackSp.toNat
   own : Near s program
   run : settleLocked arr data program s = .ok () t
-  fits : RunFits room (settleLocked arr data program) s
+  lens : Lengths room s arr 17
   layout : Layout room s arr data program
 
 /-- The payment that the record of the epoch, account 15, holds after the run. -/
@@ -668,7 +638,7 @@ variable {room : UInt64 → Nat} {s t : SvmState} {arr data program : UInt64}
 theorem Accepted.outcome (h : Accepted room s t arr data program) : ∃ g, g.pay = setAside t (role s arr) ∧ Cohort s arr program g ∧ Settled room s t arr data program g := by
   obtain ⟨g, -, after⟩ := settle_cohort_orders room h.input h.stack h.own
   obtain ⟨c, k⟩ := after () t h.run
-  have k := k h.fits h.layout
+  have k := k h.lens h.layout
   exact ⟨g, k.record.payment_.symm, c, k⟩
 
 /-- **The record and the pool's words.** The record holds the epoch and the locked shares of the entry and the payment. In the

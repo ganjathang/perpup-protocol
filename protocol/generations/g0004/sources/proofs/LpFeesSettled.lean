@@ -3,8 +3,9 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   A whole fee settlement, `Wrapper.settleFees`: the orders to Core in their sequence and with their amounts, what an accepted
-  run has checked, what it books in the pool, and what stays as it was. Nothing is assumed about what Core writes, except
-  where a statement names `Within` or `RunFits`: there the calls write data only within the room of an account.
+  run has checked, what it books in the pool, and what stays as it was. Nothing is assumed about what Core writes.
+  Where a statement says what stays, its premises are about the entry: the lengths that the state records, and the layout and
+  the keys of the accounts.
 -/
 import PerpUpG0004.LpFeeCalls
 import PerpUpG0004.LpRuns
@@ -15,8 +16,8 @@ namespace PerpUpG0004.LpFeesSettled
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps
 open PerpUpG0004.LpFeeCalls PerpUpG0004.LpCollected
-open PerpUpG0004.CallRules (KeyApart AddressOf Fenced address_same makes_other)
-open PerpUpG0004.CallFrame (Within within_guarded RunFits Fitting Beside Same)
+open PerpUpG0004.CallRules (KeyApart AddressOf Steady steady_data address_same)
+open PerpUpG0004.CallFrame (Housed Sized Beside Same)
 
 instance (a : UInt64) : Silent (ownedByCore a) := by silent [ownedByCore]
 instance (a p : UInt64) : Silent (marketStatus a p) := by silent [marketStatus]
@@ -37,12 +38,6 @@ def statusOf (market p : UInt64) (s : SvmState) : UInt64 :=
   match knownMarket market p s with
   | .ok v _ => v
   | .err _ _ => marketMalformed
-
-theorem status_guard (market p : UInt64) (Q : Calls) (s : SvmState) : statusOf market p (guarded Q s) = statusOf market p s := by
-  have e : knownMarket market p (guarded Q s) = _ := (quiet (knownMarket market p) s).1 _
-  unfold statusOf
-  rw [e]
-  cases knownMarket market p s <;> rfl
 
 /-- The deposit of the pool's part `lp` of `reward`: `lpFee` with the carry that the pool records at the call. -/
 def LpOrder (P : UInt64 → UInt64) (p reward lp : UInt64) : Calls := fun m i =>
@@ -299,8 +294,10 @@ structure Checked (s t : SvmState) (P : UInt64 → UInt64) (status reward lp buf
   /-- If pool and fee escrow are two accounts, the balance of the fee escrow is the one before plus `reward` less `lp`,
       modulo 2^64. -/
   balance : P Blk.feeEscrow ≠ P Blk.pool → held t (P Blk.feeEscrow) = held s (P Blk.feeEscrow) + reward - lp
+  /-- Accounts that are `Housed`, those of the block among them, are so afterwards, and at the same addresses. -/
+  steady : ∀ K : UInt64 → Prop, (∀ i ∈ used, K (P i)) → Steady K s t
 
-/-- What holds besides, if the calls write data only within `room` and the accounts are `Distinct`. -/
+/-- What holds besides, if the state records the lengths of the block's accounts (`Sized`) and these are `Distinct`. -/
 structure Booked (room : UInt64 → Nat) (s t : SvmState) (P : UInt64 → UInt64) (status reward lp buffer : UInt64) : Prop where
   /-- The pool's part is computed with the carry that the pool had at the entry. -/
   part : lp = lpFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry))
@@ -317,10 +314,13 @@ structure Booked (room : UInt64 → Nat) (s t : SvmState) (P : UInt64 → UInt64
   /-- Without a reward the amount due from the buffer is `bufferDue` of the status and the buffer at the entry. -/
   bufferRead : reward = 0 → buffer = bufferDue status (s.readU64 (P Blk.market + 88 + Mkt.buffer))
 
-/-- The called programs and the addresses are still those of `s`. -/
+/-- `y` is one of the accounts at the used positions. -/
+def Member (P : UInt64 → UInt64) (y : UInt64) : Prop := ∃ i ∈ used, y = P i
+
+/-- The called programs and the recorded lengths are still those of `s`, and what `Steady` says holds from `s` to `q`. -/
 structure Track (s : SvmState) (P : UInt64 → UInt64) (q : SvmState) : Prop where
-  handler : q.cpiHandler = s.cpiHandler
-  names : ∀ i ∈ used, readPubkey q (P i + 8) = readPubkey s (P i + 8)
+  setting : settingOf q = settingOf s
+  steady : ∀ K : UInt64 → Prop, (∀ i ∈ used, K (P i)) → Steady K s q
 
 theorem deposit_from {P : UInt64 → UInt64} {amount : UInt64} : ∀ a ∈ (deposits P (P Blk.feeEscrow) amount).accounts, ∃ i ∈ used, a.1 = P i := by
   intro a m
@@ -386,18 +386,32 @@ theorem four_used : ∀ j ∈ [Blk.market, Blk.portfolio, Blk.feeEscrow, Blk.vau
 section
 variable {s q t : SvmState} {P : UInt64 → UInt64} {room : UInt64 → Nat} {o : Order}
 
-theorem Track.sent (k : Track s P q) (h : Sent 776 o q t) (sub : ∀ a ∈ o.accounts, ∃ i ∈ used, a.1 = P i) (within : Within room s)
-    (acc : ∀ i ∈ used, Account (P i)) (beside : ∀ i ∈ used, ∀ j ∈ used, Beside room (P i) (P j)) : Track s P t := by
-  have fence : Fenced (fun y => ∃ i ∈ used, y = P i) q :=
-    ⟨room, by rintro _ _ ⟨i, hi, rfl⟩ ⟨j, hj, rfl⟩; exact beside i hi j hj, within.of k.handler⟩
-  obtain ⟨-, same⟩ := h.steady _ sub fence
-  exact ⟨h.handler.trans k.handler, fun i m => (address_same (acc i m) (same _ ⟨i, m, rfl⟩ (acc i m))).trans (k.names i m)⟩
+theorem Track.sent (k : Track s P q) (h : Sent 776 o q t) (sub : ∀ a ∈ o.accounts, ∃ i ∈ used, a.1 = P i) : Track s P t :=
+  ⟨h.setting.trans k.setting, fun K all => (k.steady K all).trans (h.steady K
+      fun a m => by obtain ⟨i, hi, e⟩ := sub a m; rw [e]; exact all i hi)⟩
+
+/-- A write of the program itself into the pool. -/
+theorem Track.wrote (k : Track s P q) (e : settingOf t = settingOf q)
+    (far : ∀ a : UInt64, a.toNat < (P Blk.pool).toNat + 88 ∨ (P Blk.pool).toNat + 10328 ≤ a.toNat → t.mem a = q.mem a) : Track s P
+        t :=
+  ⟨e.trans k.setting, fun K all => (k.steady K all).trans (steady_data (all _ (by decide)) e far)⟩
+
+theorem Track.housed (k : Track s P q) (h : Housed room (Member P) s) : Housed room (Member P) q :=
+  (k.steady _ (fun i m => ⟨i, m, rfl⟩) room h).1
+
+theorem Track.names (k : Track s P q) (h : Housed room (Member P) s) (i : UInt64) (m : i ∈ used) : readPubkey q (P i + 8)
+    = readPubkey s (P i + 8) :=
+  have mine : Member P (P i) := ⟨i, m, rfl⟩
+  address_same (h.accounts _ mine) ((k.steady _ (fun i m => ⟨i, m, rfl⟩) room h).2 _ mine (h.accounts _ mine))
 
 /-- One order leaves the account at `x` alone. The keys are compared as they were at the entry of the settlement. -/
 theorem Track.spared (k : Track s P q) (h : Sent 776 o q t) (sub : ∀ a ∈ o.accounts, ∃ i ∈ used, a.1 = P i) (js : List UInt64) (small : ∀ j ∈ js, j ∈ used)
-    (writes : ∀ y, Written o y → ∃ j ∈ js, y = P j) (within : Within room s) {x : UInt64} (ax : Account x) (beside : ∀ i ∈ used, Beside room (P i) x)
+    (writes : ∀ y, Written o y → ∃ j ∈ js, y = P j) (housed : Housed room (Member P) s) {x : UInt64} (ax : Account x)
+        (beside : ∀ i ∈ used, Beside room (P i) x)
     (keys : x ∈ used.map P → ∀ j ∈ js, readPubkey s (x + 8) ≠ readPubkey s (P j + 8)) : Same x q t := by
-  refine h.frames room x (within.of k.handler) ax (fun y m => ?_) fun m y w => ?_
+  refine h.frames room x (fun y m => ?_) ax (fun y m => ?_) fun m y w => ?_
+  · obtain ⟨a, m1, rfl⟩ := List.mem_map.mp m
+    exact (k.housed housed).sized _ (sub a m1)
   · obtain ⟨a, m1, rfl⟩ := List.mem_map.mp m
     obtain ⟨i, hi, e⟩ := sub a m1
     rw [e]; exact beside i hi
@@ -405,7 +419,7 @@ theorem Track.spared (k : Track s P q) (h : Sent 776 o q t) (sub : ∀ a ∈ o.a
     obtain ⟨i, hi, e'⟩ := sub a m1
     obtain ⟨j, hj, rfl⟩ := writes y w
     have ex : x = P i := e.symm.trans e'
-    rw [k.names j (small j hj), ex, k.names i hi, ← ex]
+    rw [k.names housed j (small j hj), ex, k.names housed i hi, ← ex]
     exact keys (List.mem_map.mpr ⟨i, hi, ex.symm⟩) j hj
 end
 
@@ -452,38 +466,57 @@ theorem steps_balance {P : UInt64 → UInt64} {status reward lp buffer : UInt64}
   · exact word fun y m => write_far v ap (by decide) m
   · rw [went c2.gave, came c1.gain, through]; exact word fun y m => write_far v ap (by decide) m
 
+/-- From the entry to each of the states. -/
+theorem steps_track {P : UInt64 → UInt64} {status reward lp buffer : UInt64} {s u v t : SvmState}
+    (h : Stages P status reward lp buffer s u v t)
+    (ap : Account (P Blk.pool)) :
+    Track s P (credited s (P Blk.pool) (treasuryFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) ∧ Track s P u ∧
+      Track s P (v.writeU64 (P Blk.pool + 88 + Pool.feeCarry) (nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) ∧
+          Track s P t := by
+  have ka : Track s P (credited s (P Blk.pool) (treasuryFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) :=
+    Track.wrote ⟨rfl, fun K _ => Steady.refl K s⟩ rfl fun _ m => credited_far s ap m
+  have ku : Track s P u := by
+    rcases h.claimed with ⟨-, rfl⟩ | ⟨-, c⟩
+    · exact ka
+    · exact ka.sent c.sent (payout_from (by decide))
+  have kv : Track s P v := by
+    rcases h.deposited with ⟨-, rfl⟩ | c
+    · exact ku
+    · exact ku.sent c.sent deposit_from
+  have kw : Track s P (v.writeU64 (P Blk.pool + 88 + Pool.feeCarry)
+      (nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) :=
+    kv.wrote rfl fun _ m => write_far v ap (by decide) m
+  refine ⟨ka, ku, kw, ?_⟩
+  rcases h.taken with ⟨-, rfl⟩ | ⟨-, -, x, c1, c2⟩
+  · exact kw
+  · exact (kw.sent c1.sent (payout_from (by decide))).sent c2.sent deposit_from
+
 theorem steps_booked {P : UInt64 → UInt64} {status reward lp buffer : UInt64} {s u v t : SvmState} {room : UInt64 → Nat}
     (h : Stages P status reward lp buffer s u v t) (hr : s.readU64 (P Blk.market + 88 + Mkt.rewardAccrued) = reward)
-    (acc : ∀ i ∈ used, Account (P i)) (within : Within room s) (beside : ∀ i ∈ used, ∀ j ∈ used, Beside room (P i) (P j))
+    (housed : Housed room (Member P) s)
     (kp : ∀ j ∈ [Blk.market, Blk.portfolio, Blk.feeEscrow, Blk.vault], readPubkey s (P Blk.pool + 8) ≠ readPubkey s (P j + 8))
     (km : ∀ j ∈ [Blk.portfolio, Blk.feeEscrow, Blk.vault], readPubkey s (P Blk.market + 8) ≠ readPubkey s (P j + 8))
     (kf : ∀ j ∈ [Blk.market, Blk.feeEscrow, Blk.vault], readPubkey s (P Blk.portfolio + 8) ≠ readPubkey s (P j + 8)) :
     Booked room s t P status reward lp buffer := by
+  have acc (i : UInt64) (m : i ∈ used) : Account (P i) := housed.accounts _ ⟨i, m, rfl⟩
+  have beside (i : UInt64) (m : i ∈ used) (j : UInt64) (l : j ∈ used) : Beside room (P i) (P j) := housed.beside _ _ ⟨i, m, rfl⟩
+      ⟨j, l, rfl⟩
   have ap := acc Blk.pool (by decide); have am := acc Blk.market (by decide); have af := acc Blk.portfolio (by decide)
+  obtain ⟨ka, ku, kw, kt⟩ := steps_track h ap
   obtain ⟨claimed, hlp, deposited, due, taken⟩ := h
-  generalize ea : credited s (P Blk.pool) (treasuryFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry))) = a at claimed
-  generalize ew : v.writeU64 (P Blk.pool + 88 + Pool.feeCarry) (nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry))) = w at due taken
+  generalize ea : credited s (P Blk.pool) (treasuryFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry))) = a at claimed ka
+  generalize ew : v.writeU64 (P Blk.pool + 88 + Pool.feeCarry) (nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry)))
+      = w at due taken kw
   have farA {y : UInt64} (m : y.toNat < (P Blk.pool).toNat + 88 ∨ (P Blk.pool).toNat + 10328 ≤ y.toNat) : a.mem y = s.mem y := by rw [← ea]; exact credited_far s ap m
   have farW {y : UInt64} (m : y.toNat < (P Blk.pool).toNat + 88 ∨ (P Blk.pool).toNat + 10328 ≤ y.toNat) : w.mem y = v.mem y := by rw [← ew]; exact write_far v ap (by decide) m
-  have named {q r : SvmState} (e : ∀ {y : UInt64}, y.toNat < (P Blk.pool).toNat + 88 ∨ (P Blk.pool).toNat + 10328 ≤ y.toNat → r.mem y = q.mem y) (i : UInt64) (m : i ∈ used) :
-      readPubkey r (P i + 8) = readPubkey q (P i + 8) := address_same (acc i m) fun y l => e (address_far (beside _ (by decide) i m).1 l)
-  have ka : Track s P a := ⟨by rw [← ea]; rfl, named farA⟩
-  have ku : Track s P u := by
-    rcases claimed with ⟨-, rfl⟩ | ⟨-, c⟩
-    · exact ka
-    · exact ka.sent c.sent (payout_from (by decide)) within acc beside
-  have kv : Track s P v := by
-    rcases deposited with ⟨-, rfl⟩ | c
-    · exact ku
-    · exact ku.sent c.sent deposit_from within acc beside
-  have kw : Track s P w := ⟨by rw [← ew]; exact kv.handler, fun i m => (named farW i m).trans (kv.names i m)⟩
   -- an account through the two halves
   have pays {q r : SvmState} {k amount : UInt64} {op : UInt8} (hk : k ∈ used) (tr : Track s P q) (c : Sent 776 (payouts P (P k) op amount) q r) {x : UInt64} (ax : Account x)
       (bx : ∀ i ∈ used, Beside room (P i) x) (keys : x ∈ used.map P → ∀ j ∈ [Blk.market, Blk.feeEscrow, Blk.vault], readPubkey s (x + 8) ≠ readPubkey s (P j + 8)) :
-      Same x q r := tr.spared c (payout_from hk) _ (fun j m => four_used j (pay_four j m)) (fun _ => payout_written) within ax bx keys
+      Same x q r := tr.spared c (payout_from hk) _ (fun j m => four_used j (pay_four j m)) (fun _ => payout_written)
+          housed ax bx keys
   have puts {q r : SvmState} {amount : UInt64} (tr : Track s P q) (c : Sent 776 (deposits P (P Blk.feeEscrow) amount) q r) {x : UInt64} (ax : Account x)
       (bx : ∀ i ∈ used, Beside room (P i) x) (keys : x ∈ used.map P → ∀ j ∈ [Blk.portfolio, Blk.feeEscrow, Blk.vault], readPubkey s (x + 8) ≠ readPubkey s (P j + 8)) :
-      Same x q r := tr.spared c deposit_from _ (fun j m => four_used j (put_four j m)) (fun _ => deposit_written) within ax bx keys
+      Same x q r := tr.spared c deposit_from _ (fun j m => four_used j (put_four j m)) (fun _ => deposit_written) housed ax bx keys
   have first {x : UInt64} (ax : Account x) (bx : ∀ i ∈ used, Beside room (P i) x)
       (keys : x ∈ used.map P → ∀ j ∈ [Blk.market, Blk.feeEscrow, Blk.vault], readPubkey s (x + 8) ≠ readPubkey s (P j + 8)) : Same x a u := by
     rcases claimed with ⟨-, rfl⟩ | ⟨-, c⟩
@@ -509,16 +542,14 @@ theorem steps_booked {P : UInt64 → UInt64} {status reward lp buffer : UInt64} 
     have half : Same x w t := by
       rcases taken with ⟨-, rfl⟩ | ⟨-, -, r, c1, c2⟩
       · exact Same.refl x _
-      · exact (pays (by decide) kw c1.sent ax bx k1).trans (puts (kw.sent c1.sent (payout_from (by decide)) within acc beside) c2.sent ax bx k2)
+      · exact (pays (by decide) kw c1.sent ax bx k1).trans (puts (kw.sent c1.sent (payout_from (by decide))) c2.sent ax bx k2)
     intro y m
     refine (half y m).trans ?_
     rw [← ew, carry]
     unfold booked
     refine write_same (((second ax bx k2) y m).trans (((first ax bx k1) y m).trans ?_))
     rw [← ea]; rfl
-  · rcases taken with ⟨-, rfl⟩ | ⟨-, -, r, c1, c2⟩
-    · exact kw.names
-    · exact ((kw.sent c1.sent (payout_from (by decide)) within acc beside).sent c2.sent deposit_from within acc beside).names
+  · exact kt.names housed
   · have e1 : capitalOf u (P Blk.portfolio) = capitalOf s (P Blk.portfolio) :=
       ((first af (pb _ (by decide)) fun _ => kf).word af (by decide)).trans (apart (x := 0) _ (by decide) nf (by decide)).1
     have e2 : capitalOf v (P Blk.portfolio) = capitalOf u (P Blk.portfolio) + lp := by
@@ -539,7 +570,8 @@ theorem steps_booked {P : UInt64 → UInt64} {status reward lp buffer : UInt64} 
     · exact absurd z no
   · rcases taken with ⟨z, rfl⟩ | ⟨-, -, r, c1, c2⟩
     · rw [z, two] at due; simpa [bufferDue] using due
-    · exact ((puts (kw.sent c1.sent (payout_from (by decide)) within acc beside) c2.sent am (pb _ (by decide)) fun _ => km).word am (by decide)).trans c1.empty
+    · exact ((puts (kw.sent c1.sent (payout_from (by decide))) c2.sent am (pb _ (by decide)) fun _ => km).word am (by decide)).trans
+          c1.empty
   · rcases claimed with ⟨-, rfl⟩ | ⟨no, -⟩
     · rw [← due, (apart (x := 0) _ (by decide) nm (by decide)).2, (second am (pb _ (by decide)) fun _ => km).word am (by decide), (apart (x := 0) _ (by decide) nm (by decide)).1]
     · exact absurd z no
@@ -581,18 +613,25 @@ theorem settle_gone {block p : UInt64} {s : SvmState} (gone : statusOf (acct s b
   rw [ite_eq_left (show (status == marketGone) = true by simpa using gone)]
   exact .done fun _ _ h => (pure_ok.mp h).2
 
-/-- The settlement under called programs of which `Within` may be assumed of every call. For the proofs about the
-    instructions that settle fees on their way. -/
-theorem settle_within {block p status reward : UInt64} {s : SvmState} (b : Block s block) (hp : p = acct s block Blk.pool + 88) (room : 3104 ≤ s.stackSp.toNat)
+/-- **A fee settlement of a market that is not gone.** Whether it fails or not, it makes the orders of `settlement` in this
+    sequence and no other; a run that fails may stop early. The first amount is the reward that the market records at the
+    entry; the others stand in the orders themselves (`LpOrder`, `BufferOrder`), read when each order goes out. An accepted
+    run has checked what `Checked` says, whatever Core did. If the state also records the lengths of the block's accounts at
+    the entry (`Sized`) and these are `Distinct`, `Booked` holds too, with the accounts and bytes that `Booked.spares` keeps.
+    That the orders move money is Core's part: the Wrapper compares balances, it does not see where money comes from. -/
+theorem settle_orders {block p status reward : UInt64} {s : SvmState} (b : Block s block) (hp : p = acct s block Blk.pool + 88)
+    (room : 3104 ≤ s.stackSp.toNat)
     (hs : statusOf (acct s block Blk.market) p s = status) (here : status ≠ marketGone) (hr : s.readU64 (acct s block Blk.market + 88 + Mkt.rewardAccrued) = reward) :
     ∃ lp buffer, Runs (settlement (acct s block) p status reward lp buffer) (fun t => Checked s t (acct s block) status reward lp buffer ∧
-      ∀ big, Within big s → Distinct big s block → Booked big s t (acct s block) status reward lp buffer) (settleFees block p) s := by
+      ∀ big, (∀ i ∈ used, Sized big s (acct s block i)) → Distinct big s block → Booked big s t (acct s block)
+          status reward lp buffer) (settleFees block p) s := by
   subst hp
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := b.low; have h2 := b.high
   have ap := b.acc Blk.pool (by decide)
   suffices ∃ g : UInt64 × UInt64, Runs (settlement (acct s block) (acct s block Blk.pool + 88) status reward g.1 g.2) (fun t => Checked s t (acct s block) status reward g.1 g.2 ∧
-      ∀ big, Within big s → Distinct big s block → Booked big s t (acct s block) status reward g.1 g.2) (settleFees block (acct s block Blk.pool + 88)) s by
+      ∀ big, (∀ i ∈ used, Sized big s (acct s block i)) → Distinct big s block → Booked big s t (acct s block)
+          status reward g.1 g.2) (settleFees block (acct s block Blk.pool + 88)) s by
     obtain ⟨⟨lp, buffer⟩, h⟩ := this
     exact ⟨lp, buffer, h⟩
   unfold settleFees
@@ -656,7 +695,8 @@ theorem settle_within {block p status reward : UInt64} {s : SvmState} (b : Block
         [LpOrder (acct s block) (acct s block Blk.pool + 88) reward (lpFee reward (u.readU64 (acct s block Blk.pool + 88 + Pool.feeCarry)))]) ++
         (if buffer = 0 then [] else [BufferOrder (acct s block) status' buffer, Placed (deposits (acct s block) (acct s block Blk.feeEscrow) buffer)]))
       (fun t => Checked s t (acct s block) status' reward (lpFee reward (u.readU64 (acct s block Blk.pool + 88 + Pool.feeCarry))) buffer ∧
-        ∀ big, Within big s → Distinct big s block → Booked big s t (acct s block) status' reward (lpFee reward (u.readU64 (acct s block Blk.pool + 88 + Pool.feeCarry))) buffer)
+        ∀ big, (∀ i ∈ used, Sized big s (acct s block i)) → Distinct big s block → Booked big s t (acct s block)
+            status' reward (lpFee reward (u.readU64 (acct s block Blk.pool + 88 + Pool.feeCarry))) buffer)
       (splitReward block (acct s block Blk.pool + 88) reward >>= fun _ => takeBuffer block status') u by
     obtain ⟨buffer, h⟩ := this
     exact ⟨(_, buffer), h⟩
@@ -670,8 +710,13 @@ theorem settle_within {block p status reward : UInt64} {s : SvmState} (b : Block
   have qw := rw'.room
   refine ⟨_, Runs.imp (take_runs (P := acct s block) (status := status') (b.keep rw') (by omega) (fun i l => b.same rw' l) rfl) fun t k => ?_⟩
   have st : Stages (acct s block) status' reward _ _ s u v t := ⟨by rw [← ea]; exact c, rfl, d, by rw [← ew], by rw [← ew]; exact k⟩
-  refine ⟨⟨?_, fine, recipient, escrow, fits, fun no => ?_, steps_balance st b.acc (b.apart _ (by decide) _ (by decide))⟩, fun big within d =>
-    steps_booked st hr b.acc within d.beside d.pool d.market d.portfolio⟩
+  refine ⟨⟨?_, fine, recipient, escrow, fits, fun no => ?_, steps_balance st b.acc (b.apart _ (by decide) _ (by decide)),
+      (steps_track st ap).2.2.2.steady⟩, fun big lens d => ?_⟩
+  rotate_right
+  · have housed : Housed big (Member (acct s block)) s :=
+      ⟨by rintro _ ⟨i, m, rfl⟩; exact b.acc i m, by rintro _ _ ⟨i, m, rfl⟩ ⟨j, l, rfl⟩; exact d.beside i m j l,
+        by rintro _ ⟨i, m, rfl⟩; exact lens i m⟩
+    exact steps_booked st hr housed d.pool d.market d.portfolio
   · rcases k with ⟨-, rfl⟩ | ⟨-, -, x, c1, c2⟩
     · exact Ran.wide rw' (by decide)
     · exact Ran.wide ((rw'.trans c1.sent.ran).trans c2.sent.ran) (by decide)
@@ -679,56 +724,16 @@ theorem settle_within {block p status reward : UInt64} {s : SvmState} (b : Block
     · exact absurd z no
     · exact two
 
-/-! These statements read only memory, so they say the same of a state whose called programs are guarded. -/
-
-theorem Checked.plain {Q : Calls} {s t : SvmState} {P : UInt64 → UInt64} {status reward lp buffer : UInt64}
-    (c : Checked (guarded Q s) (guarded Q t) P status reward lp buffer) : Checked s t P status reward lp buffer :=
-  ⟨⟨c.ran.mem, c.ran.low, c.ran.room⟩, c.known, c.recipient, c.escrow, c.fits, c.resolved, c.balance⟩
-
-theorem booked_same {s s' : SvmState} (r : ∀ a, s'.readU64 a = s.readU64 a) (m : ∀ a, s'.mem a = s.mem a) (pool reward y : UInt64) :
-    (booked s' pool reward).mem y = (booked s pool reward).mem y := by
-  unfold booked
-  simp only [r]
-  exact write_same (write_same (write_same (m y)))
-
-theorem Booked.plain {Q : Calls} {big : UInt64 → Nat} {s t : SvmState} {P : UInt64 → UInt64} {status reward lp buffer : UInt64}
-    (z : Booked big (guarded Q s) (guarded Q t) P status reward lp buffer) : Booked big s t P status reward lp buffer :=
-  ⟨z.part, fun x ax bx keys y m => (z.spares x ax bx keys y m).trans (booked_same (fun _ => rfl) (fun _ => rfl) ..),
-    z.names, z.capital, z.rewardGone, z.bufferGone, z.bufferRead⟩
-
-/-- **A fee settlement of a market that is not gone.** Whether it fails or not, it makes the orders of `settlement` in this
-    sequence and no other; a run that fails may stop early. The first amount is the reward that the market records at the
-    entry; the others stand in the orders themselves (`LpOrder`, `BufferOrder`), read when each order goes out. An accepted run has checked what `Checked`
-    says, whatever Core did. If its calls also write data only within the room of the accounts (`RunFits`) and the accounts
-    are `Distinct`, `Booked` holds too, with the accounts and bytes that `Booked.spares` keeps. That the orders move money is Core's part:
-    the Wrapper compares balances, it does not see where money comes from. -/
-theorem settle_orders {block p status reward : UInt64} {s : SvmState} (big : UInt64 → Nat) (b : Block s block) (hp : p = acct s block Blk.pool + 88)
-    (room : 3104 ≤ s.stackSp.toNat) (hs : statusOf (acct s block Blk.market) p s = status) (here : status ≠ marketGone)
-    (hr : s.readU64 (acct s block Blk.market + 88 + Mkt.rewardAccrued) = reward) :
-    ∃ lp buffer, Runs (settlement (acct s block) p status reward lp buffer) (fun t => Checked s t (acct s block) status reward lp buffer ∧
-      (RunFits big (settleFees block p) s → Distinct big s block → Booked big s t (acct s block) status reward lp buffer)) (settleFees block p) s := by
-  by_cases good : RunFits big (settleFees block p) s ∧ ∃ u t, settleFees block p s = .ok u t
-  · obtain ⟨fits, u, t, run⟩ := good
-    have names : acct (guarded (Fitting big s) s) block = acct s block := rfl
-    obtain ⟨lp, buffer, makes, after⟩ := settle_within (s := guarded (Fitting big s) s) ⟨b.low, b.high, b.acc, b.apart⟩ hp room
-      ((status_guard ..).trans hs) here hr
-    refine ⟨lp, buffer, makes_other makes s rfl fits u t run, fun u' t' run' => ?_⟩
-    have k := after u' (guarded (Fitting big s) t') (fits.run run')
-    rw [names] at k
-    exact ⟨k.1.plain, fun _ d => (k.2 big (within_guarded big s) ⟨d.beside, d.pool, d.market, d.portfolio⟩).plain⟩
-  · obtain ⟨lp, buffer, h⟩ := settle_within b hp room hs here hr
-    exact ⟨lp, buffer, h.1, fun u t run => ⟨(h.2 u t run).1, fun fits => absurd ⟨fits, u, t, run⟩ good⟩⟩
-
 /-! ### What follows for an accepted settlement -/
 
-/-- The premises that the statements below share: an accepted run of a settlement whose market is not gone, with its layout, whose calls
-    write data only within `big`, and whose accounts are `Distinct`. -/
+/-- The premises that the statements below share: an accepted run of a settlement whose market is not gone, with its layout, a
+    state that records the lengths of the block's accounts at the entry, and accounts that are `Distinct`. -/
 structure Accepted (big : UInt64 → Nat) (s t : SvmState) (block : UInt64) : Prop where
   layout : Block s block
   stack : 3104 ≤ s.stackSp.toNat
   here : statusOf (acct s block Blk.market) (acct s block Blk.pool + 88) s ≠ marketGone
   run : settleFees block (acct s block Blk.pool + 88) s = .ok () t
-  fits : RunFits big (settleFees block (acct s block Blk.pool + 88)) s
+  lens : ∀ i ∈ used, Sized big s (acct s block i)
   distinct : Distinct big s block
 
 section
@@ -743,9 +748,9 @@ def poolPart (s : SvmState) (block : UInt64) : UInt64 := lpFee (rewardOf s block
 theorem Accepted.outcome (h : Accepted big s t block) : ∃ buffer,
     Checked s t (acct s block) (statusOf (acct s block Blk.market) (acct s block Blk.pool + 88) s) (rewardOf s block) (poolPart s block) buffer ∧
       Booked big s t (acct s block) (statusOf (acct s block Blk.market) (acct s block Blk.pool + 88) s) (rewardOf s block) (poolPart s block) buffer := by
-  obtain ⟨lp, buffer, -, after⟩ := settle_orders big h.layout rfl h.stack rfl h.here rfl
+  obtain ⟨lp, buffer, -, after⟩ := settle_orders h.layout rfl h.stack rfl h.here rfl
   obtain ⟨c, k⟩ := after () t h.run
-  have k := k h.fits h.distinct
+  have k := k big h.lens h.distinct
   obtain rfl : lp = poolPart s block := k.part
   exact ⟨buffer, c, k⟩
 

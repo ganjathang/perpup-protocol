@@ -384,10 +384,13 @@ theorem escrow_runs {token source dest pool args : UInt64} {s : SvmState} {c : C
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
   have n : (512 : UInt64).toNat = 512 := rfl
   have args8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
-  have same : u.cpiHandler = s.cpiHandler :=
-    (handler_ok last).trans <| (handler_ok p2).trans <| (handler_ok p1).trans <| (handler_ok l3).trans <| (handler_ok hd).trans <| (handler_ok d3).trans <|
-      (handler_ok d2).trans <| (handler_ok d1).trans <| (handler_ok i4).trans <| (handler_ok m4).trans <| (handler_ok i3).trans <| (handler_ok m3).trans <|
-      (handler_ok i2).trans <| (handler_ok m2).trans <| (handler_ok i1).trans <| (handler_ok m1).trans <| (handler_ok l2).trans <| (handler_ok l1).trans (handler_ok al)
+  have same : settingOf u = settingOf s :=
+    (setting_ok last).trans <| (setting_ok p2).trans <| (setting_ok p1).trans <| (setting_ok l3).trans <| (setting_ok hd).trans <|
+        (setting_ok d3).trans <|
+      (setting_ok d2).trans <| (setting_ok d1).trans <| (setting_ok i4).trans <| (setting_ok m4).trans <| (setting_ok i3).trans <|
+          (setting_ok m3).trans <|
+      (setting_ok i2).trans <| (setting_ok m2).trans <| (setting_ok i1).trans <| (setting_ok m1).trans <| (setting_ok l2).trans <|
+          (setting_ok l1).trans (setting_ok al)
   obtain ⟨rfl, rfl⟩ := load64_ok.mp l1
   obtain ⟨rfl, rfl⟩ := load64_ok.mp l2
   obtain ⟨-, rfl⟩ := load8_ok.mp l3

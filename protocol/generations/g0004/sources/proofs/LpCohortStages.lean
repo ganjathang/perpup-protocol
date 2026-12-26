@@ -15,7 +15,7 @@ open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders Per
 open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpCohortCalls
 open PerpUpG0004.LpCollected (role held write_same)
 open PerpUpG0004.CallRules (address_same)
-open PerpUpG0004.CallFrame (Within Same)
+open PerpUpG0004.CallFrame (Housed Sized Same)
 
 abbrev Beside := PerpUpG0004.CallFrame.Beside
 
@@ -23,27 +23,32 @@ abbrev Beside := PerpUpG0004.CallFrame.Beside
 
 /-- From `s` to `t` the called programs and the keys of the accounts of `K` are the same, and every account beside those of
     `K` ends with the bytes `Inside` it that `b` has: `s` with the words that the program itself wrote. If the account is one
-    of `K`, this needs that its key is none of those of `W`. -/
+    of `K`, this needs that its key is none of those of `W`. In `t` the accounts of `K` are `Housed`. -/
 structure Keeps (room : UInt64 → Nat) (K W : UInt64 → Prop) (s b t : SvmState) : Prop where
-  handler : t.cpiHandler = s.cpiHandler
+  setting : settingOf t = settingOf s
   names : ∀ y, K y → readPubkey t (y + 8) = readPubkey s (y + 8)
   spares : ∀ x, Account x → (∀ y, K y → Beside room y x) → (K x → ∀ y, W y → readPubkey s (x + 8) ≠ readPubkey s (y + 8)) → Same x b t
+  housed : Housed room K t
 
 section
 variable {room : UInt64 → Nat} {K W V : UInt64 → Prop} {s b t u : SvmState}
 
 theorem Keeps.lets (h : Keeps room K W s b t) (l : Lets room K V t u) (sub : ∀ y, V y → W y) (mine : ∀ y, V y → K y) : Keeps room K W s b u :=
-  ⟨l.handler.trans h.handler, fun y m => (l.names y m).trans (h.names y m), fun x ax bx keys =>
-    (h.spares x ax bx keys).trans (l.spares x ax bx fun m y v => by rw [h.names x m, h.names y (mine y v)]; exact keys m y (sub y v))⟩
+  ⟨l.setting.trans h.setting, fun y m => (l.names y m).trans (h.names y m), fun x ax bx keys =>
+    (h.spares x ax bx keys).trans
+      (l.spares x ax bx fun m y v => by rw [h.names x m, h.names y (mine y v)]; exact keys m y (sub y v)), l.housed⟩
 
-theorem Keeps.start (l : Lets room K V s t) (sub : ∀ y, V y → W y) (mine : ∀ y, V y → K y) : Keeps room K W s s t :=
-  Keeps.lets ⟨rfl, fun _ _ => rfl, fun x _ _ _ => Same.refl x s⟩ l sub mine
+theorem Keeps.start (l : Lets room K V s t) (sub : ∀ y, V y → W y) : Keeps room K W s s t :=
+  ⟨l.setting, l.names, fun x ax bx keys => l.spares x ax bx fun m y v => keys m y (sub y v), l.housed⟩
 
 /-- A word that the program writes into an account of `K`. -/
-theorem Keeps.put (h : Keeps room K W s b t) (all : Mutual room K) {p o v : UInt64} (kp : K p) (l : o.toNat ≤ 4096) :
+theorem Keeps.put (h : Keeps room K W s b t) {p o v : UInt64} (kp : K p) (l : o.toNat ≤ 4096) :
     Keeps room K W s (b.writeU64 (p + 88 + o) v) (t.writeU64 (p + 88 + o) v) :=
-  ⟨h.handler, fun y m => (address_same (all.1 y m) fun _ r => write_far t (all.1 p kp) l (address_far (all.2 p y kp m).1 r)).trans (h.names y m),
-    fun x ax bx keys a r => write_same (h.spares x ax bx keys a r)⟩
+  have far (a : UInt64) (m : a.toNat < p.toNat + 88 ∨ p.toNat + 10328 ≤ a.toNat) := write_far t (v := v) (h.housed.accounts p kp)
+      l m
+  ⟨h.setting, fun y m => (address_same (h.housed.accounts y m) fun _ r => far _ (address_far (h.housed.beside p y kp m).1 r)).trans
+      (h.names y m),
+    fun x ax bx keys a r => write_same (h.spares x ax bx keys a r), h.housed.data kp rfl far⟩
 end
 
 theorem wide_trans {j k : Nat} {s t u : SvmState} (a : Ran j s t) (b : Ran k t u) {n : Nat} (h : j + k ≤ n) : Ran n s u := Ran.wide (a.trans b) h
@@ -57,19 +62,20 @@ instance (a : UInt64) : Silent (readClock a) := by silent [readClock]
 def opening (P : UInt64 → UInt64) (status place : UInt64) : List Calls :=
   if legCount ≤ place then [] else if status = 0 then [Placed (refreshes P)] else if status = 2 then [claims P place] else []
 
-/-- `Opened` records the stack, handler and conditional preservation properties of the opening stage. -/
+/-- `Opened` records the stack, the setting and the conditional preservation properties of the opening stage. -/
 structure Opened (block : UInt64) (s r : SvmState) : Prop where
   ran : Ran 400 s r
-  handler : r.cpiHandler = s.cpiHandler
-  lets : ∀ (room : UInt64 → Nat) (K : UInt64 → Prop), Within room s → Mutual room K → (∀ i ∈ used, K (acct s block i)) →
+  setting : settingOf r = settingOf s
+  lets : ∀ (room : UInt64 → Nat) (K : UInt64 → Prop), Housed room K s → (∀ i ∈ used, K (acct s block i)) →
     Lets room K (fun y => y = acct s block Blk.market ∨ y = acct s block Blk.portfolio) s r
 
 theorem Opened.none (block : UInt64) (s : SvmState) : Opened block s s :=
-  ⟨Ran.wide (Uses.refl s).ran (by decide), rfl, fun _ _ _ all _ => Lets.low all.1 rfl fun _ _ => rfl⟩
+  ⟨Ran.wide (Uses.refl s).ran (by decide), rfl, fun _ _ housed _ => Lets.low housed rfl fun _ _ => rfl⟩
 
 theorem Opened.sent {block : UInt64} {size : Nat} {o : Order} {s r : SvmState} (h : Sent size o s r) (l : size ≤ 400) (from' : ∀ a ∈ o.accounts, ∃ i ∈ used, a.1 = acct s block i)
     (writes : ∀ a ∈ o.accounts, a.2.1 ≠ 0 → a.1 = acct s block Blk.market ∨ a.1 = acct s block Blk.portfolio) : Opened block s r :=
-  ⟨Ran.wide h.ran l, h.handler, fun _ _ within all slots => Lets.sent h within all (fun a m => by obtain ⟨i, mi, e⟩ := from' a m; rw [e]; exact slots i mi) writes⟩
+  ⟨Ran.wide h.ran l, h.setting, fun _ _ housed slots => Lets.sent h housed
+      (fun a m => by obtain ⟨i, mi, e⟩ := from' a m; rw [e]; exact slots i mi) writes⟩
 
 section
 variable {block : UInt64} {s : SvmState}
@@ -134,8 +140,10 @@ def fees (P : UInt64 → UInt64) (status reward lp buffer : UInt64) : List Calls
 
 /-- What the fee settlement from `r` to `m` has done: nothing for a market that is gone, otherwise what LpFeesSettled.lean says. -/
 def Fees (block : UInt64) (r m : SvmState) (status reward lp buffer : UInt64) : Prop :=
-  status = marketGone ∧ m = r ∨ status ≠ marketGone ∧ reward = r.readU64 (acct r block Blk.market + 88 + Mkt.rewardAccrued) ∧ m.cpiHandler = r.cpiHandler ∧ Checked r m (acct r block) status reward lp buffer ∧
-    ∀ room, Within room r → Distinct room r block → Booked room r m (acct r block) status reward lp buffer
+  status = marketGone ∧ m = r ∨ status ≠ marketGone ∧ reward = r.readU64 (acct r block Blk.market + 88 + Mkt.rewardAccrued) ∧
+      settingOf m = settingOf r ∧ Checked r m (acct r block) status reward lp buffer ∧
+    ∀ room, (∀ i ∈ used, Sized room r (acct r block i)) → Distinct room r block → Booked room r m (acct r block)
+        status reward lp buffer
 
 theorem fees_runs {block : UInt64} {r : SvmState} (b : Block r block) (room : 3104 ≤ r.stackSp.toNat) :
     ∃ status reward lp buffer, Runs (fees (acct r block) status reward lp buffer) (fun m => Fees block r m status reward lp buffer) (settleFees block (acct r block Blk.pool + 88)) r := by
@@ -144,11 +152,11 @@ theorem fees_runs {block : UInt64} {r : SvmState} (b : Block r block) (room : 31
     unfold fees
     rw [ite_eq_left rfl]
     exact Runs.imp (settle_gone gone) fun m e => .inl ⟨rfl, e⟩
-  · obtain ⟨lp, buffer, h⟩ := settle_within b rfl room rfl gone rfl
+  · obtain ⟨lp, buffer, h⟩ := settle_orders b rfl room rfl gone rfl
     refine ⟨statusOf (acct r block Blk.market) (acct r block Blk.pool + 88) r, r.readU64 (acct r block Blk.market + 88 + Mkt.rewardAccrued), lp, buffer, ?_⟩
     unfold fees
     rw [ite_eq_right gone]
-    exact ⟨h.1, fun x m run => .inr ⟨gone, rfl, h.1.handler run, (h.2 x m run).1, (h.2 x m run).2⟩⟩
+    exact ⟨h.1, fun x m run => .inr ⟨gone, rfl, h.1.setting run, (h.2 x m run).1, (h.2 x m run).2⟩⟩
 
 theorem settlement_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (p status reward lp buffer : UInt64) :
     settlement P p status reward lp buffer = settlement Q p status reward lp buffer := by
@@ -166,7 +174,7 @@ theorem opening_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13
 
 /-- The two parts together, with the state `r` between them. -/
 def Prepared (block : UInt64) (s m : SvmState) (status reward lp buffer : UInt64) : Prop :=
-  ∃ q r, Uses 40 s q ∧ q.cpiHandler = s.cpiHandler ∧ Opened block q r ∧ Fees block r m status reward lp buffer
+  ∃ q r, Uses 40 s q ∧ settingOf q = settingOf s ∧ Opened block q r ∧ Fees block r m status reward lp buffer
 
 theorem Prepared.ran {block : UInt64} {s m : SvmState} {status reward lp buffer : UInt64} (h : Prepared block s m status reward lp buffer) : Ran 3544 s m := by
   obtain ⟨q, r, us, -, o, f⟩ := h
@@ -182,7 +190,8 @@ theorem prepare_runs {block : UInt64} {s : SvmState} (b : Block s block) (room :
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := b.low; have h2 := b.high
   -- the fee settlement, from the state `r` that the first order leaves, with a quiet rest `f`
-  have rest {q r : SvmState} (us : Uses 40 s q) (hq : q.cpiHandler = s.cpiHandler) (o : Opened block q r) {f : Unit → SolanaM Unit} [∀ x, Silent (f x)]
+  have rest {q r : SvmState} (us : Uses 40 s q) (hq : settingOf q = settingOf s) (o : Opened block q r)
+      {f : Unit → SolanaM Unit} [∀ x, Silent (f x)]
       (still : ∀ {x a} {t u : SvmState}, f x t = .ok a u → u = t) :
       ∃ g : UInt64 × UInt64 × UInt64 × UInt64, Runs (fees (acct s block) g.1 g.2.1 g.2.2.1 g.2.2.2) (fun m => Prepared block s m g.1 g.2.1 g.2.2.1 g.2.2.2)
         (settleFees block (acct s block Blk.pool + 88) >>= f) r := by
@@ -230,7 +239,7 @@ theorem prepare_runs {block : UInt64} {s : SvmState} (b : Block s block) (room :
     obtain rfl := (reads cv).symm
     obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by simp; omega)
     have n : (40 : UInt64).toNat = 40 := rfl
-    have hs : s1.cpiHandler = s.cpiHandler := (handler_ok c1).trans (handler_ok al)
+    have hs : settingOf s1 = settingOf s := (setting_ok c1).trans (setting_ok al)
     have w : Wrote clock.toNat 40 s0 s1 := by
       steps [readClock] at c1
       obtain ⟨_, _, ck, -, -, rfl⟩ := c1
@@ -254,11 +263,11 @@ theorem prepare_runs {block : UInt64} {s : SvmState} (b : Block s block) (room :
 /-- `Recorded` describes the states around creation, `u` and `c`, and the subsequent record writes, from `c` to `w`. -/
 structure Recorded (a : UInt64 → UInt64) (program pay : UInt64) (owner : Pubkey) (t u c w : SvmState) : Prop where
   before : Uses 232 t u
-  handled : u.cpiHandler = t.cpiHandler
+  handled : settingOf u = settingOf t
   made : Made (a 0) (a 15) u c
-  owner_ : ∀ (room : UInt64 → Nat) (K : UInt64 → Prop), Within room u → Mutual room K → K (a 0) → K (a 15) → Account program →
+  owner_ : ∀ (room : UInt64 → Nat) (K : UInt64 → Prop), Housed room K u → K (a 0) → K (a 15) → Account program →
     (∀ y, K y → Beside room y program) → ¬ K program → owner = readPubkey t program
-  handler : w.cpiHandler = c.cpiHandler
+  setting : settingOf w = settingOf c
   wrote : Wrote ((a 15).toNat + 88) 32 c w
   record : EndWritten w (a 15) (t.readU64 (a 1 + 88 + Pool.lockEpoch)) (c.readU64 (a 1 + 88 + Pool.lockedShares)) pay
 
@@ -304,8 +313,8 @@ theorem recorded_runs {arr program fund pay : UInt64} {bump : UInt8} {t : SvmSta
   have use : Uses 232 t ((v9.writeU64 (b + 160) (b + 32)).writeU64 (b + 168) (3 + 1)) := by
     have z := us.wrote w11 (by omega)
     rwa [n232] at z
-  have hs : ((v9.writeU64 (b + 160) (b + 32)).writeU64 (b + 168) (3 + 1)).cpiHandler = t.cpiHandler :=
-    (handler_ok h9).trans <| (handler_ok h7).trans <| (handler_ok h6).trans (show v4.cpiHandler = t.cpiHandler from handler_ok al')
+  have hs : settingOf ((v9.writeU64 (b + 160) (b + 32)).writeU64 (b + 168) (3 + 1)) = settingOf t :=
+    (setting_ok h9).trans <| (setting_ok h7).trans <| (setting_ok h6).trans (show settingOf v4 = settingOf t from setting_ok al')
   generalize (v9.writeU64 (b + 160) (b + 32)).writeU64 (b + 168) (3 + 1) = v at use h12 h13 hs ⊢
   obtain ⟨c12, rfl⟩ := acc_ok.mp h12
   obtain ⟨c13, rfl⟩ := acc_ok.mp h13
@@ -329,7 +338,9 @@ theorem recorded_runs {arr program fund pay : UInt64} {bump : UInt8} {t : SvmSta
     rcases i.apart 15 1 (by decide) (by decide) with z | z
     · exact absurd z apart
     · exact z)
-  exact ⟨v13, c, use, hs, made, fun room K within all k0 k15 ap bp no => (own' room K within all k0 k15 ap bp no).trans (use.key own.1 (by have := own.2; omega)),
-    handler_ok (m := endTail (role t arr 1 + 88) (role t arr 15 + 88) (t.readU64 (role t arr 1 + 88 + Pool.lockEpoch)) pay) ew, wr, rec'⟩
+  exact ⟨v13, c, use, hs, made, fun room K housed k0 k15 ap bp no => (own' room K housed k0 k15 ap bp no).trans
+      (use.key own.1 (by have := own.2; omega)),
+    setting_ok (m := endTail (role t arr 1 + 88) (role t arr 15 + 88) (t.readU64 (role t arr 1 + 88 + Pool.lockEpoch)) pay) ew, wr,
+        rec'⟩
 
 end PerpUpG0004.LpCohortStages

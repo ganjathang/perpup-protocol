@@ -6,7 +6,7 @@
   `ReservationProofs` ask for in a state inside the run (`Entered`, `Ten`) is derived here from the layout at the entry.
 
   Called programs are not modelled. What their calls leave alone follows from the runtime (`CallFrame.call_outside`), if
-  the runtime's windows for the data they write end in the room that the loader gave it (`RunFits`, `CallsFit`).
+  the accounts lie beside each other (`Spaced`) and the entry state records their lengths as the loader does (`Recorded`).
 -/
 import PerpUpG0004.ReservationProofs
 
@@ -53,7 +53,8 @@ instance (a k e : UInt64) : Silent (requireKey a k e) := by mere_silent [require
 instance (a : UInt64) : Silent (Wrapper.requireWritable a) := by mere_silent [Wrapper.requireWritable]
 instance (a : UInt64) : Silent (absent a) := by mere_silent [absent]
 instance (a b d : UInt64) : Silent (mulDiv64 a b d) :=
-  ⟨fun _ _ => by rw [mulDiv64_eval, mulDiv64_eval]; split <;> rfl, fun _ _ _ h => by rw [(mul_ok h).2]⟩
+  ⟨fun _ _ => by rw [mulDiv64_eval, mulDiv64_eval]; split <;> rfl, fun _ _ _ h => by rw [(mul_ok h).2],
+    fun _ _ _ h => by rw [(mul_ok h).2]⟩
 instance (p d : UInt64) : Silent (Policy.marketCeiling p d) := by mere_silent [Policy.marketCeiling]
 instance (a b n : UInt64) : Silent (fundTarget a b n) := by mere_silent [fundTarget]
 instance (d a n : UInt64) : Silent (checkFunding d a n) := by mere_silent [checkFunding]
@@ -452,7 +453,7 @@ structure Start (s : SvmState) (arr : UInt64) : Prop where
 /-- The program's blocks when every check has passed, and what the checks have found in the entry state `s`. -/
 structure Checked (s m : SvmState) (arr ctx values c : UInt64) : Prop where
   uses : Uses 3000 s m
-  handler : m.cpiHandler = s.cpiHandler
+  setting : settingOf m = settingOf s
   block : ctx.toNat + 64 = s.stackSp.toNat
   under : values.toNat + 56 = ctx.toNat
   below : m.stackSp.toNat ≤ values.toNat
@@ -464,7 +465,7 @@ structure Checked (s m : SvmState) (arr ctx values c : UInt64) : Prop where
 
 theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : SvmState} (e : Start s arr)
     (h : toChecked arr data program s = .ok (ctx, values, clock, c) m) : Checked s m arr ctx values c := by
-  have handled := handler_ok h
+  have handled := setting_ok h
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := e.top; have room := e.room
   have alow := e.accounts.input.low
@@ -554,7 +555,7 @@ theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : Svm
     exact use9.r64 (by omega) (by omega)
   exact
     { uses := ((use10.wrote w6 (by omega)).wrote w7 (by omega)).more (by omega)
-      handler := handled
+      setting := handled
       block := p1
       under := p2
       below := by rw [w7.sp, w6.sp]; omega
@@ -619,7 +620,7 @@ theorem create_signed_frame {ctx arr target j size owner seeds : UInt64} {u : Un
 theorem seeded_frame {ctx arr target j size owner seeds block : UInt64} {u : Unit} {s v0 v t : SvmState} (b : Blocks s ctx arr)
     (a : Accounts s arr) (room : 664 ≤ s.stackSp.toNat) (lj : j.toNat < 30) (tg : target = s.readU64 (arr + 8 * j))
     (al : stackAlloc seedBlock s = .ok block v0) (w : block.toNat + 184 < 2 ^ 64 → Wrote block.toNat 184 v0 v)
-    (hh : v.cpiHandler = s.cpiHandler) (h : createSigned ctx target size owner seeds v = .ok u t) :
+    (hh : settingOf v = settingOf s) (h : createSigned ctx target size owner seeds v = .ok u t) :
     Frame (At s arr [0, j]) 664 s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := b.top
@@ -640,7 +641,7 @@ theorem create_pool_frame {ctx arr target j : UInt64} {u : Unit} {s t : SvmState
     (h : createPool ctx target s = .ok u t) : Frame (At s arr [0, j]) 664 s t := by
   unfold createPool at h
   take_step block v0 al at h
-  have hh := handler_ok al
+  have hh := setting_ok al
   past h
   nx seeds v1 sg at h hh
   exact seeded_frame b a room lj tg al (fun w => (pool_signer_wrote sg (by omega)).wide (Nat.le_refl _) (by omega)) hh h
@@ -650,7 +651,7 @@ theorem create_adapter_frame {ctx arr target j : UInt64} {u : Unit} {s t : SvmSt
     (h : createAdapter ctx target s = .ok u t) : Frame (At s arr [0, j]) 664 s t := by
   unfold createAdapter at h
   take_step block v0 al at h
-  have hh := handler_ok al
+  have hh := setting_ok al
   past h
   past h
   nx _x v1 sd at h hh
@@ -663,7 +664,7 @@ theorem create_portfolio_frame {ctx arr target j : UInt64} {u : Unit} {s t : Svm
     (h : createPortfolio ctx target s = .ok u t) : Frame (At s arr [0, j]) 664 s t := by
   unfold createPortfolio at h
   take_step block v0 al at h
-  have hh := handler_ok al
+  have hh := setting_ok al
   past h
   past h
   nx seeds v1 sg at h hh
@@ -674,7 +675,7 @@ theorem create_matcher_frame {ctx arr target j : UInt64} {u : Unit} {s t : SvmSt
     (h : createMatcher ctx target s = .ok u t) : Frame (At s arr [0, j]) 664 s t := by
   unfold createMatcher at h
   take_step block v0 al at h
-  have hh := handler_ok al
+  have hh := setting_ok al
   past h
   past h
   nx _x v1 sd at h hh
@@ -690,7 +691,7 @@ theorem init_account_frame {token target mint owner : UInt64} {u : Unit} {s t : 
   have next := bind_ok.mp h
   clear h
   obtain ⟨buf, s0, al, h⟩ := next
-  have hh := handler_ok al
+  have hh := setting_ok al
   obtain ⟨e, -, us⟩ := alloc_ok al (by decide) (show (224 : UInt64).toNat ≤ s.stackSp.toNat from room)
   have n : (224 : UInt64).toNat = 224 := rfl
   rw [n] at e us
@@ -737,7 +738,7 @@ theorem create_token_frame {ctx arr target mint j k bump : UInt64} {tag : UInt32
     (h : createToken ctx target mint tag bump s = .ok u t) : Frame (At s arr [0, j, k]) 888 s t := by
   unfold createToken at h
   take_step block v0 al at h
-  have hh := handler_ok al
+  have hh := setting_ok al
   past h
   past h
   nx seeds v1 sg at h hh
@@ -846,7 +847,7 @@ theorem init_adapter_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : B
   unfold callInitAdapter at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   take_step buf s0 al at h
-  have hh := handler_ok al
+  have hh := setting_ok al
   obtain ⟨e, -, us⟩ := alloc_ok al (by decide) (show (800 : UInt64).toNat ≤ s.stackSp.toNat from room)
   have n : (800 : UInt64).toNat = 800 := rfl
   rw [n] at e us
@@ -938,7 +939,7 @@ theorem record_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks 
   unfold callRecord at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   take_step buf s0 al at h
-  have hh := handler_ok al
+  have hh := setting_ok al
   obtain ⟨e, -, us⟩ := alloc_ok al (by decide) (show (256 : UInt64).toNat ≤ s.stackSp.toNat from room)
   have n : (256 : UInt64).toNat = 256 := rfl
   rw [n] at e us
@@ -978,7 +979,7 @@ theorem crank_frame {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s
   unfold callCrank at h
   simp only [entry, keyAt, Wrapper.acc, bind_assoc, pure_bind] at h
   take_step buf s0 al at h
-  have hh := handler_ok al
+  have hh := setting_ok al
   obtain ⟨e, -, us⟩ := alloc_ok al (by decide) (show (512 : UInt64).toNat ≤ s.stackSp.toNat from room)
   have n : (512 : UInt64).toNat = 512 := rfl
   rw [n] at e us
@@ -1028,10 +1029,10 @@ def paying : List UInt64 := [8, 9, 19, 24, 25, 26]
 /-- One account of a call: it is read from the list and written behind the accounts before it. -/
 theorem next_seat {arr b i m k j : UInt64} {n size c : Nat} {l : List Seat} {x y : UInt8} {f : SolanaM Unit} {u : Unit} {s s0 v t : SvmState}
     (inp : Input s arr 30) (us : Uses size s s0) (e : b.toNat + size = s.stackSp.toNat) (le : n ≤ size) (z : b.toNat + n < 2 ^ 64)
-    (g : Filled s0 v b i n l) (hh : v.cpiHandler = s.cpiHandler) (lj : j.toNat < 30) (len : l.length = c)
+    (g : Filled s0 v b i n l) (hh : settingOf v = settingOf s) (lj : j.toNat < 30) (len : l.length = c)
     (at_ : m.toNat = 40 + 16 * c ∧ k.toNat = i.toNat + 56 * c ∧ 40 + 16 * (c + 1) ≤ i.toNat ∧ i.toNat + 56 * (c + 1) ≤ n)
     (h : (Wrapper.acc arr j >>= fun a => entry (b + m) (b + k) a x y >>= fun _ => f) v = .ok u t) :
-    ∃ w, Filled s0 w b i n (l ++ [(s.readU64 (arr + 8 * j), x, y)]) ∧ w.cpiHandler = s.cpiHandler ∧ f w = .ok u t := by
+    ∃ w, Filled s0 w b i n (l ++ [(s.readU64 (arr + 8 * j), x, y)]) ∧ settingOf w = settingOf s ∧ f w = .ok u t := by
   unfold entry Wrapper.acc at h
   simp only [bind_assoc] at h
   nx a v1 q at h hh
@@ -1061,11 +1062,11 @@ def handoverRest (ctx arr buf : UInt64) : SolanaM Unit := do
 
 theorem handover_seats {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
     (room : 1320 ≤ s.stackSp.toNat) (h : callHandover ctx arr s = .ok u t) : ∃ buf s0 v, buf.toNat + 1320 = s.stackSp.toNat ∧
-      Uses 1320 s s0 ∧ Filled s0 v buf 280 1120 (handed s arr) ∧ v.cpiHandler = s.cpiHandler ∧
+      Uses 1320 s s0 ∧ Filled s0 v buf 280 1120 (handed s arr) ∧ settingOf v = settingOf s ∧
       handoverRest ctx arr buf v = .ok u t := by
   unfold callHandover at h
   take_step buf s0 al at h
-  have hh := handler_ok al
+  have hh := setting_ok al
   obtain ⟨e, -, us⟩ := alloc_ok al (by decide) (show (1320 : UInt64).toNat ≤ s.stackSp.toNat from room)
   have n : (1320 : UInt64).toNat = 1320 := rfl
   rw [n] at e us
@@ -1091,11 +1092,11 @@ theorem handover_seats {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Block
   exact ⟨buf, s0, v15, e, us, f15, hh, h⟩
 
 /-- The call of the Curve's `handover`, by the accounts it is given. The vault of Core, account 11, is given as read only: it
-    keeps the bytes `Inside` it if no writable account has its key and the called programs are `Within` their room. -/
+    keeps the bytes `Inside` it if no writable account has its key and the thirty accounts are `Housed`. -/
 theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
     (room : 1320 ≤ s.stackSp.toNat) (h : callHandover ctx arr s = .ok u t) :
     Frame (At s arr [24, 20, 27, 1, 25, 26, 9, 8, 19, 7, 3, 28, 11, 18, 10]) 1320 s t ∧
-      (∀ space : UInt64 → Nat, Spaced space s arr 30 → Within space s →
+      (∀ space : UInt64 → Nat, Housed space (Slots s arr 30) s →
         (∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)) →
         Same (s.readU64 (arr + 8 * 11)) s t) := by
   obtain ⟨buf, s0, v, e, us, f15, hh, h⟩ := handover_seats b a room h
@@ -1129,7 +1130,7 @@ theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks
   have signed := pool_signer_wrote sg (by omega)
   have r := r.wrote signed (by omega)
   have head := (head_ok hd (by omega)).1.keep signed.touched (by omega) (fun x h => by omega)
-  refine ⟨?_, fun space spaced rule named => ?_⟩
+  refine ⟨?_, fun space rule named => ?_⟩
   · refine send_frame (b := buf) (i := 280) (cnt := 15) (n := 1120) us e top f15 r hh rfl (by simp [handed]) h fun p m => ?_
     simp only [handed, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -1148,8 +1149,11 @@ theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks
     · exact ⟨at_mem (by simp), a.input.acc 11 (by decide)⟩
     · exact ⟨at_mem (by simp), a.input.acc 18 (by decide)⟩
     · exact ⟨at_mem (by simp), a.input.acc 10 (by decide)⟩
-  · refine send_reads (b := buf) (i := 280) (cnt := 15) (n := 1120) us e top f15 r hh rfl (by simp [handed]) h head (a.input.acc 11 (by decide))
-      (fun p m => ?_) rule fun p m writable => ?_
+  · have spaced (i j : UInt64) (li : i.toNat < 30) (lj : j.toNat < 30) :
+        Beside space (s.readU64 (arr + 8 * i)) (s.readU64 (arr + 8 * j)) := rule.beside _ _ ⟨i, li, rfl⟩ ⟨j, lj, rfl⟩
+    refine send_reads (b := buf) (i := 280) (cnt := 15) (n := 1120) us e top f15 r hh rfl (by simp [handed])
+        h head (a.input.acc 11 (by decide))
+      (fun p m => ?_) (rule.sub fun y m => ?_) fun p m writable => ?_
     · simp only [handed, List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact ⟨spaced 24 11 (by decide) (by decide), a.input.acc 24 (by decide)⟩
@@ -1167,6 +1171,9 @@ theorem handover_call {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks
       · exact ⟨spaced 11 11 (by decide) (by decide), a.input.acc 11 (by decide)⟩
       · exact ⟨spaced 18 11 (by decide) (by decide), a.input.acc 18 (by decide)⟩
       · exact ⟨spaced 10 11 (by decide) (by decide), a.input.acc 10 (by decide)⟩
+    · simp only [handed, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at m
+      rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        exact ⟨_, by decide, rfl⟩
     · simp only [handed, List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       · exact named 24 (by decide)
@@ -1229,7 +1236,7 @@ structure Reached (s m n a : SvmState) (arr ctx values c : UInt64) : Prop where
   checked : Checked s m arr ctx values c
   opening : Frame (At s arr opened) 11664 s n
   handing : Frame (At n arr given) 1320 n a
-  vault : ∀ space : UInt64 → Nat, Spaced space n arr 30 → Within space n →
+  vault : ∀ space : UInt64 → Nat, Housed space (Slots n arr 30) n →
     (∀ j ∈ paying, readPubkey n (n.readU64 (arr + 8 * 11) + 8) ≠ readPubkey n (n.readU64 (arr + 8 * j) + 8)) →
     Same (n.readU64 (arr + 8 * 11)) n a
   entered : Entered a ctx arr values c
@@ -1258,7 +1265,7 @@ theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} 
   subst q1 q2 q3 q4
   have k := checked_layout e first
   have k1 := k.block; have k2 := k.under; have k3 := k.below; have k4 := k.uses.room; have k5 := k.uses.low
-  have fm (K : UInt64 → Prop) : Frame K 3000 s m := Frame.of_uses k.uses k.handler top
+  have fm (K : UInt64 → Prop) : Frame K 3000 s m := Frame.of_uses k.uses k.setting top
   have am := e.accounts.keep (fm (At s arr opened))
   have bm : Blocks m ctx arr := ⟨by omega, by omega, by omega, by
     rw [show ctx + Ctx.list = ctx from UInt64.add_zero _]; exact k.list⟩
@@ -1291,38 +1298,32 @@ theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} 
 /-- `Entered` and the called programs of the state after the handover, from the entry state alone. -/
 theorem entered_of_entry {arr data program ctx values clock c : UInt64} {s a : SvmState} (e : Start s arr)
     (h : toHandover arr data program s = .ok (ctx, values, clock, c) a) :
-    Entered a ctx arr values c ∧ a.cpiHandler = s.cpiHandler ∧
+    Entered a ctx arr values c ∧ settingOf a = settingOf s ∧
       ∀ i : UInt64, i.toNat < 30 → a.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
   obtain ⟨m, n, r⟩ := reached e h
-  exact ⟨r.entered, r.handing.handler.trans r.opening.handler, fun i li =>
+  exact ⟨r.entered, r.handing.setting.trans r.opening.setting, fun i li =>
     ((e.accounts.keep r.opening).same r.handing i li).trans (e.accounts.same r.opening i li)⟩
 
-/-- `Start` speaks of memory and stack only: it holds with any called programs. -/
-theorem Start.with {s : SvmState} {arr : UInt64} (e : Start s arr)
-    (h : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8)) : Start { s with cpiHandler := h } arr :=
-  ⟨⟨⟨e.accounts.input.low, e.accounts.input.high, e.accounts.input.acc, e.accounts.input.apart⟩, e.accounts.distinct⟩, e.spaced,
-    e.top, e.room⟩
+/-- The thirty accounts stay `Housed` until the handover is called, and until it returns. -/
+theorem Reached.housed {room : UInt64 → Nat} {arr ctx values c : UInt64} {s m n a : SvmState} (r : Reached s m n a arr ctx values c)
+    (e : Start s arr) (h : Housed room (Slots s arr 30) s) : Housed room (Slots s arr 30) n ∧ Housed room (Slots s arr 30) a := by
+  have hn := r.opening.housed (at_slots (thirty (by decide))) h
+  refine ⟨hn, r.handing.housed (fun y m => ?_) hn⟩
+  obtain ⟨i, mi, rfl⟩ := m
+  have li := thirty (l := given) (by decide) i mi
+  exact ⟨i, li, e.accounts.same r.opening i li⟩
 
-/-- `RunFits` for both parts of the run: `graduate` from `s` until the handover returns, and from `a` on. Each has the same
-    outcome if the called programs also refuse the calls that do not fit. -/
-structure CallsFit (room : UInt64 → Nat) (arr data program ctx values clock c : UInt64) (s a : SvmState) : Prop where
-  before : RunFits room (toHandover arr data program) s
-  after : RunFits room (afterHandover arr ctx values clock c) a
-
-/-- The same run with called programs that are `Within` everywhere. -/
-theorem CallsFit.run {room : UInt64 → Nat} {arr data program ctx values clock c : UInt64} {s a t : SvmState}
-    (calls : CallsFit room arr data program ctx values clock c s a) (run : GraduationRun arr data program ctx values clock c s a t)
-    (e : Start s arr) :
-    GraduationRun arr data program ctx values clock c (guarded (Fitting room s) s) (guarded (Fitting room s) a) (guarded (Fitting room s) t) := by
-  have same : Fitting room a = Fitting room s := by
-    unfold Fitting
-    rw [(entered_of_entry e run.before).2.1]
-  exact ⟨calls.before.run run.before, by rw [← same]; exact calls.after.run run.after⟩
-
-/-- `graduate_money_from_entry` for called programs that are `Within` everywhere. -/
-theorem graduate_money_within {arr data program ctx values clock c : UInt64} {s a t : SvmState}
+/-- **The money of the market start, with premises about the entry state only.** Let `s` be the state in which an accepted
+    `graduate` starts and `a` the state of that run that the Curve's `handover` leaves (`GraduationRun`). If the accounts are
+    laid out as `Start` says and `s` records the length of each as it stands in its header (`Recorded`), then, with every
+    account the one the list named in `s` and sums in 64-bit arithmetic:  the curve record is the data of account 24; both
+    receivers had no data in `s`; in `a` they hold exactly the reserve and the buffer that the curve record names in `a`; from
+    `a` to the end the buffer receiver is emptied, Core's vault gets both, the market's buffer gets the buffer, the
+    portfolio's capital is the reserve and the curve's two words stay; and from `s` to the end every account at none of the
+    positions `named` that lies beside those keeps its header except lamports and its first 4,104 data bytes. -/
+theorem graduate_money_from_entry {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Start s arr)
-    (rule : Within (roomOf s) s) :
+    (lens : Recorded s arr 30) :
     c = s.readU64 (arr + 8 * 24) + 88 ∧
       s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧
       s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 ∧
@@ -1337,12 +1338,13 @@ theorem graduate_money_within {arr data program ctx values clock c : UInt64} {s 
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
       ∀ x : UInt64, Account x → (∀ i ∈ named, s.readU64 (arr + 8 * i) ≠ x ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) x) → Same x s t := by
   obtain ⟨m, n, r⟩ := reached e run.before
-  have hn := r.opening.handler
-  have ha := r.handing.handler.trans hn
   have an := e.accounts.keep r.opening
   have names (i : UInt64) (li : i.toNat < 30) : a.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) :=
     (an.same r.handing i li).trans (e.accounts.same r.opening i li)
-  have words := graduate_words run.after r.entered (e.spaced.of names) (rule.of ha)
+  have rule := housed_slots e.accounts.input e.spaced lens.lengths
+  obtain ⟨rule_n, rule_a⟩ := r.housed e rule
+  have words := graduate_words run.after r.entered (e.spaced.of names) fun i li => by
+    rw [names i li]; exact rule_a.sized _ ⟨i, li, rfl⟩
   unfold later held at words
   rw [names 8 (by decide), names 19 (by decide), names 11 (by decide), names 12 (by decide), names 15 (by decide)] at words
   obtain ⟨w1, w2, w3, w4, w5, w6, w7, w8, rest⟩ := words
@@ -1350,57 +1352,33 @@ theorem graduate_money_within {arr data program ctx values clock c : UInt64} {s 
   have in1 : ∀ i ∈ opened, i ∈ named := fun i q => List.mem_append_left _ (List.mem_append_left _ q)
   have in2 : ∀ i ∈ given, i ∈ named := fun i q => List.mem_append_left _ (List.mem_append_right _ q)
   have in3 : ∀ i ∈ moved, i ∈ named := fun i q => List.mem_append_right _ q
-  have one : Same x s n := r.opening.keeps x ax (fun y ⟨i, mi, q⟩ => by rw [q]; exact apart i (in1 i mi)) rule
+  have one : Same x s n := r.opening.keeps x ax (fun y ⟨i, mi, q⟩ => by rw [q]; exact apart i (in1 i mi))
+    (rule.sub (at_slots (thirty (by decide))))
   have two : Same x n a := r.handing.keeps x ax (fun y ⟨i, mi, q⟩ => by
-    rw [q, e.accounts.same r.opening i (thirty (l := given) (by decide) i mi)]; exact apart i (in2 i mi)) (rule.of hn)
+    rw [q, e.accounts.same r.opening i (thirty (l := given) (by decide) i mi)]; exact apart i (in2 i mi))
+        (rule_n.sub fun y ⟨i, mi, q⟩ =>
+      ⟨i, thirty (l := given) (by decide) i mi, q.trans (e.accounts.same r.opening i (thirty (l := given) (by decide) i mi))⟩)
   exact (one.trans two).trans (rest x ax fun i mi => by rw [names i (moved_small i mi)]; exact apart i (in3 i mi))
 
-/-- **The money of the market start, with premises about the entry state and the calls of the run only.** Let `s` be the state in which an accepted
-    `graduate` starts and `a` the state of that run that the Curve's `handover` leaves (`GraduationRun`). If the accounts are laid
-    out as `Start` says and the calls of the run write data only within the room that the loader gave its account
-    (`CallsFit`), then, with every account the one the list named in `s` and sums in 64-bit arithmetic:
-
-    the curve record is the data of account 24; both receivers had no data in `s`; in `a` they hold exactly the reserve
-    and the buffer that the curve record names in `a`; from `a` to the end the buffer receiver is emptied, Core's vault
-    gets both, the market's buffer gets the buffer, the portfolio's capital is the reserve and the curve's two words stay;
-    and from `s` to the end every account at none of the positions `named` that lies beside those keeps its
-    header except lamports and its first 4,104 data bytes. -/
-theorem graduate_money_from_entry {arr data program ctx values clock c : UInt64} {s a t : SvmState}
-    (run : GraduationRun arr data program ctx values clock c s a t) (e : Start s arr)
-    (calls : CallsFit (roomOf s) arr data program ctx values clock c s a) :
-    c = s.readU64 (arr + 8 * 24) + 88 ∧
-      s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧
-      s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 ∧
-      later s a arr 8 tokenAmount = a.readU64 (c + Crv.reserve) ∧
-      later s a arr 19 tokenAmount = a.readU64 (c + Crv.bufferPaid) ∧
-      later s t arr 19 tokenAmount = 0 ∧
-      later s t arr 11 tokenAmount =
-        later s a arr 11 tokenAmount + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
-      later s t arr 12 Mkt.buffer = later s a arr 12 Mkt.buffer + a.readU64 (c + Crv.bufferPaid) ∧
-      later s t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) ∧
-      t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
-      t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
-      ∀ x : UInt64, Account x → (∀ i ∈ named, s.readU64 (arr + 8 * i) ≠ x ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) x) → Same x s t := by
-  have all := graduate_money_within (calls.run run e) (e.with _) (within_guarded (roomOf s) s)
-  exact all
-
-/-- Until the `handover` returns, the vault of Core keeps the bytes `Inside` it, for called programs that are `Within`
-    everywhere, if none of the accounts that the Curve's `handover` may write (`paying`) has its key. -/
+/-- Until the `handover` returns, the vault of Core keeps the bytes `Inside` it, if none of the accounts that the Curve's
+    `handover` may write (`paying`) has its key. -/
 theorem vault_kept {arr data program ctx values clock c : UInt64} {s a : SvmState} (e : Start s arr)
-    (h : toHandover arr data program s = .ok (ctx, values, clock, c) a) (rule : Within (roomOf s) s)
+    (h : toHandover arr data program s = .ok (ctx, values, clock, c) a) (lens : Recorded s arr 30)
     (other : ∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)) :
     Same (s.readU64 (arr + 8 * 11)) s a := by
   obtain ⟨m, n, r⟩ := reached e h
   have small : ∀ i ∈ opened, i.toNat < 30 := thirty (by decide)
   have a11 := e.accounts.input.acc 11 (by decide)
   have name (i : UInt64) (li : i.toNat < 30) := e.accounts.same r.opening i li
+  have rule := housed_slots e.accounts.input e.spaced lens.lengths
+  have within_ := rule.sub (at_slots (l := opened) small)
   have one : Same (s.readU64 (arr + 8 * 11)) s n :=
-    r.opening.keeps _ a11 (e.accounts.outside e.spaced opened 11 (by decide) (by decide) small) rule
+    r.opening.keeps _ a11 (e.accounts.outside e.spaced opened 11 (by decide) (by decide) small) within_
   have key (i : UInt64) (li : i.toNat < 30) :
       readPubkey n (s.readU64 (arr + 8 * i) + 8) = readPubkey s (s.readU64 (arr + 8 * i) + 8) :=
-    r.opening.key (e.accounts.input.acc i li) (fun y ⟨j, mj, q⟩ => by rw [q]; exact e.spaced j i (small j mj) li) rule
+    r.opening.key (e.accounts.input.acc i li) (fun y ⟨j, mj, q⟩ => by rw [q]; exact e.spaced j i (small j mj) li) within_
   refine one.trans ?_
-  have v := r.vault _ (e.spaced.of name) (rule.of r.opening.handler)
+  have v := r.vault _ ((r.housed e rule).1.sub fun y ⟨i, li, q⟩ => ⟨i, li, q.trans (name i li)⟩)
   rw [name 11 (by decide)] at v
   refine v fun j mj => ?_
   have lj : j.toNat < 30 := thirty (l := paying) (by decide) j mj
@@ -1418,7 +1396,7 @@ theorem vault_kept {arr data program ctx values clock c : UInt64} {s a : SvmStat
     before the `handover` is given the market as writable. -/
 theorem graduate_vault_delta {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Start s arr)
-    (calls : CallsFit (roomOf s) arr data program ctx values clock c s a)
+    (lens : Recorded s arr 30)
     (other : ∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)) :
     s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧
       s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 ∧
@@ -1430,8 +1408,8 @@ theorem graduate_vault_delta {arr data program ctx values clock c : UInt64} {s a
         held s arr 11 tokenAmount + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
       later s t arr 12 Mkt.buffer = later s a arr 12 Mkt.buffer + a.readU64 (c + Crv.bufferPaid) ∧
       later s t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) := by
-  obtain ⟨-, z1, z2, w1, w2, w3, w4, w5, w6, -, -, -⟩ := graduate_money_from_entry run e calls
-  have kept := vault_kept (e.with _) (calls.before.run run.before) (within_guarded (roomOf s) s) other
+  obtain ⟨-, z1, z2, w1, w2, w3, w4, w5, w6, -, -, -⟩ := graduate_money_from_entry run e lens
+  have kept := vault_kept e run.before lens other
   have before : later s a arr 11 tokenAmount = held s arr 11 tokenAmount :=
     kept.word (e.accounts.input.acc 11 (by decide)) (by decide)
   exact ⟨z1, z2, w1, w2, before, w3, by rw [w4, before], w5, w6⟩
@@ -1444,12 +1422,11 @@ theorem listed_row {base : SvmState} {l : List (UInt64 × UInt64)}
   have := listed ⟨i.toNat, li⟩
   simpa using this
 
-/-- **The premises of `graduate_money_from_entry` and `graduate_vault_delta` hold together** in one memory with
-    a called program that changes nothing, so they do not contradict each other. `CallsFit` holds there for every state with
-    the same called programs. That the program accepts a run from such a state is not shown here. -/
+/-- **The premises of `graduate_money_from_entry` and `graduate_vault_delta` hold together** in one memory with a called
+    program that changes nothing, so they do not contradict each other. That the program accepts a run from such a state is
+    not shown here. -/
 theorem start_premises_met (base : SvmState) : ∃ (s : SvmState) (arr : UInt64), Start s arr ∧
-    (∀ (data program ctx values clock c : UInt64) (a : SvmState), a.cpiHandler = s.cpiHandler →
-      CallsFit (roomOf s) arr data program ctx values clock c s a) ∧
+    Recorded s arr 30 ∧
     ∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8) := by
   let l : List (UInt64 × UInt64) := rows 30 ++ (empty 30 ++ [(0x4000B0008, 1), (0x400080008, 2), (0x400090008, 2), (0x400130008, 2),
     (0x400180008, 2), (0x400190008, 2), (0x4001A0008, 2)])
@@ -1464,8 +1441,7 @@ theorem start_premises_met (base : SvmState) : ∃ (s : SvmState) (arr : UInt64)
     simp only [UInt64.ofNat_toNat] at this
     rw [this]
     rfl
-  have fits : Within (roomOf (still base l)) (still base l) := still_within base l fun y => Nat.le_add_left _ _
-  refine ⟨still base l, 0x300000000, ?_, fun _ _ _ _ _ _ a same => ⟨fits.run_fits _, (fits.of same).run_fits _⟩, fun j mj => ?_⟩
+  refine ⟨still base l, 0x300000000, ?_, fun i li => ?_, fun j mj => ?_⟩
   · exact
       { accounts :=
           { input :=
@@ -1489,6 +1465,8 @@ theorem start_premises_met (base : SvmState) : ∃ (s : SvmState) (arr : UInt64)
           exact row_beside li lj (by rw [lengths i li]; decide)
         top := by rw [sp]; decide
         room := by rw [sp]; decide }
+  · rw [at_ i li, show (still base l).readU64 (0x400000000 + 0x10000 * i + 80) = 0 by simpa using none ⟨i.toNat, li⟩]
+    exact still_record base l _
   · have one : (still base l).readU64 (0x400000000 + 0x10000 * 11 + 8) = 1 := word (by decide)
     have two : (still base l).readU64 (0x400000000 + 0x10000 * j + 8) = 2 := by
       simp only [paying, List.mem_cons, List.not_mem_nil, or_false] at mj
@@ -1668,7 +1646,7 @@ theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmStat
 theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
     (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
     Ten m arr ∧ 20000 ≤ m.stackSp.toNat ∧ Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := by
-  have f : Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := Frame.of_uses (to_create_uses (by omega) a.top h) (handler_ok h) a.top
+  have f : Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := Frame.of_uses (to_create_uses (by omega) a.top h) (setting_ok h) a.top
   have r := f.room
   have names (i : UInt64) (li : i.toNat < 10) : m.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := a.same f li
   refine ⟨?_, by omega, f⟩
@@ -1683,14 +1661,15 @@ theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState}
       top := Nat.lt_of_le_of_lt f.low a.top }
 
 /-- **What a reservation leaves alone, and what its call block says, from the entry state.** It is `reserve_money` for the
-    entry state `s` of an accepted `reserveMarket`, which calls nobody before `m`; the calls from `m` on write data
-    only within the room that the loader gave its account (`RunFits`). From `s` to the end every account other than the
-    payer, the market, the DEX, the quote mint and the price-key address that lies beside these keeps its header except
-    lamports and its first 4,104 data bytes. The accounts named in the block are those the list named in `s`; the payer's
-    key is the one read in `n`, after the accounts were created. The list of accounts in the block is not part of this. -/
+    entry state `s` of an accepted `reserveMarket`, which calls nobody before `m`, if the ten accounts lie beside each other
+    (`Spaced`) and `s` records the length of each as it stands in its header (`Recorded`). From `s` to the end every account
+    other than the payer, the market, the DEX, the quote mint and the price-key address that lies beside these keeps its
+    header except lamports and its first 4,104 data bytes. The accounts named in the block are those the list named in `s`;
+    the payer's key is the one read in `n`, after the accounts were created. The list of accounts in the block is not part of
+    this. -/
 theorem reserve_money_from_entry {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
     (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten s arr)
-    (room : 21000 ≤ s.stackSp.toNat) (calls : RunFits (roomOf s) (fromCreate arr data keys ceiling) m) :
+    (room : 21000 ≤ s.stackSp.toNat) (spaced : Spaced (roomOf s) s arr 10) (lens : Recorded s arr 10) :
     (∀ y : UInt64, Account y → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → s.readU64 (arr + 8 * i) ≠ y ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) y) →
         Same y s t) ∧
       x.readU64 buf = s.readU64 (arr + 8 * 8) + 8 ∧ x.mem (buf + 328) = 2 ∧ x.readU64 (buf + 328 + 41) = ceiling ∧
@@ -1703,7 +1682,10 @@ theorem reserve_money_from_entry {arr data program keys c ceiling buf seeds : UI
     intro i mi
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mi
     rcases mi with rfl | rfl | rfl | rfl | rfl <;> decide
-  obtain ⟨kept, program_, op, cap, age, rent⟩ := reserve_money run am rm calls
+  obtain ⟨kept, program_, op, cap, age, rent⟩ := reserve_money run am rm (spaced.of names) fun i li => by
+    rw [names i li]
+    exact ((housed_slots a.input spaced lens.lengths).uses (to_create_uses (by omega) a.top run.prefix_) f.setting a.top).sized _
+        ⟨i, li, rfl⟩
   refine ⟨fun y ay apart => ?_, by rw [program_, names 8 (by decide)], op, cap, age, fun k hk => by rw [rent k hk, names 0 (by decide)]⟩
   have first : Same y s m := fun b hb => (to_create_uses (by omega) a.top run.prefix_).mem b (by
     have := ay.1; have := hb.1; have := a.top; omega)
@@ -1712,18 +1694,27 @@ theorem reserve_money_from_entry {arr data program keys c ceiling buf seeds : UI
 /-- **The premises of `reserve_money_from_entry` about the entry state hold together** in one memory with a called program
     that changes nothing. That the program accepts a run from such a state is not shown here. -/
 theorem reserve_start_premises_met (base : SvmState) : ∃ (s : SvmState) (arr : UInt64), Ten s arr ∧ 21000 ≤ s.stackSp.toNat ∧
-    ∀ (data keys ceiling : UInt64) (m : SvmState), m.cpiHandler = s.cpiHandler →
-      RunFits (roomOf s) (fromCreate arr data keys ceiling) m := by
-  have listed : ∀ k : Fin 10, (still base (rows 10)).readU64 (0x300000000 + 8 * UInt64.ofNat k.val) =
+    Spaced (roomOf s) s arr 10 ∧ Recorded s arr 10 := by
+  have listed : ∀ k : Fin 10, (still base (rows 10 ++ empty 10)).readU64 (0x300000000 + 8 * UInt64.ofNat k.val) =
       0x400000000 + 0x10000 * UInt64.ofNat k.val :=
     fun k => word (by revert k; decide) (by revert k; decide) (by decide)
   have at_ (i : UInt64) (li : i.toNat < 10) :
-      (still base (rows 10)).readU64 (0x300000000 + 8 * i) = 0x400000000 + 0x10000 * i := by
+      (still base (rows 10 ++ empty 10)).readU64 (0x300000000 + 8 * i) = 0x400000000 + 0x10000 * i := by
     have := listed ⟨i.toNat, li⟩
     simpa using this
-  have sp := (still_keeps base (rows 10)).1
-  refine ⟨still base (rows 10), 0x300000000, ?_, by rw [sp]; decide, fun _ _ _ m same =>
-    ((still_within base _ fun y => Nat.le_add_left _ _).of same).run_fits _⟩
+  have bare : ∀ k : Fin 10, (still base (rows 10 ++ empty 10)).readU64 (0x400000000 + 0x10000 * UInt64.ofNat k.val + 80) = 0 :=
+    fun k => word (by revert k; decide) (by revert k; decide) (by decide)
+  have sp := (still_keeps base (rows 10 ++ empty 10)).1
+  refine ⟨still base (rows 10 ++ empty 10), 0x300000000, ?_, by rw [sp]; decide, fun i j li lj => ?_, fun i li => ?_⟩
+  rotate_left
+  · rw [at_ i li, at_ j lj]
+    refine row_beside (by omega) (by omega) ?_
+    unfold roomOf
+    rw [show (still base (rows 10 ++ empty 10)).readU64 (0x400000000 + 0x10000 * i + 80) = 0 by simpa using bare ⟨i.toNat, li⟩]
+    decide
+  · rw [at_ i li, show (still base (rows 10 ++ empty 10)).readU64 (0x400000000 + 0x10000 * i + 80)
+        = 0 by simpa using bare ⟨i.toNat, li⟩]
+    exact still_record base _ _
   exact
     { input :=
         { low := by rw [sp]; decide

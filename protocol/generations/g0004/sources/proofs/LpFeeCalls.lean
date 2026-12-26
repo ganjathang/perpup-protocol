@@ -15,7 +15,7 @@ namespace PerpUpG0004.LpFeeCalls
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps
 open PerpUpG0004.CallRules (Frames frames_call Steady steady_called placed_writes)
-open PerpUpG0004.CallFrame (Within RunFits within_guarded Same)
+open PerpUpG0004.CallFrame (Sized Same)
 
 instance (e i a : UInt64) (w g : UInt8) : Silent (entry e i a w g) := by silent [entry]
 instance (a i : UInt64) : Silent (keyAt a i) := by silent [keyAt]
@@ -93,23 +93,25 @@ def refreshes (P : UInt64 → UInt64) : Order where
 def Named (o : Order) (y : UInt64) : Prop := y ∈ o.accounts.map Prod.fst
 def Written (o : Order) (y : UInt64) : Prop := ∃ a ∈ o.accounts, a.2.1 ≠ 0 ∧ a.1 = y
 
-/-- What holds between `s` and `t` after a successful call of the order `o`; by itself it does not say that a call went out. Used stack and called programs are as they were, and
-    so are the accounts that the order does not name as writable, as `Frames` says, and all addresses, as `Steady` says. -/
+/-- What holds between `s` and `t` after a successful call of the order `o`; by itself it does not say that a call went out.
+    Used stack, called programs and recorded lengths are as they were, and so are the accounts that the order does not name
+    as writable, as `Frames` says, and all addresses, as `Steady` says. -/
 structure Sent (size : Nat) (o : Order) (s t : SvmState) : Prop where
   ran : Ran size s t
-  handler : t.cpiHandler = s.cpiHandler
+  setting : settingOf t = settingOf s
   frames : Frames (Named o) (Written o) s t
   steady : ∀ K : UInt64 → Prop, (∀ a ∈ o.accounts, K a.1) → Steady K s t
 
 theorem sends {α : Type} {size : Nat} {o : Order} {c : Calls} {f : SolanaM α} {s u : SvmState} (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
-    (same : u.cpiHandler = s.cpiHandler) (high : ∀ a ∈ o.accounts, Account a.1)
+    (same : settingOf u = settingOf s) (high : ∀ a ∈ o.accounts, Account a.1)
     (h : Runs [c] (fun t => Ran size s t ∧ Spares o s t ∧ Called o size s t) f u) : Runs [c] (Sent size o s) f u := by
   refine ⟨h.1, fun a t run => ?_⟩
   obtain ⟨ran, -, called⟩ := h.2 a t run
-  have handled := (h.1.handler run).trans same
+  have handled := (h.1.setting run).trans same
   refine ⟨ran, handled, ?_, fun K sub => steady_called called handled top sub⟩
   obtain ⟨v, ix, infos, n, seeds, q, us, placed, listing, call⟩ := called
-  refine frames_call us ((call_handler call).symm.trans handled) top call listing (placed_writes placed fun a m w => ⟨a, m, w, rfl⟩) ?_
+  refine frames_call us ((call_setting call).symm.trans handled) top call listing (placed_writes placed fun a m w => ⟨a, m, w, rfl⟩)
+      ?_
   rintro _ ⟨a, m, -, rfl⟩
   exact high a m
 
@@ -127,7 +129,7 @@ theorem beyond {s m : SvmState} {buf i p : UInt64} {l : List Seat} {op : UInt8} 
 
 /-- An order of seven accounts with its amount: from the filled block to the end of the call. -/
 theorem goes_out {block buf amount sg : UInt64} {op : UInt8} {l : List Seat} {v : Unit} {c : Calls} {s s0 m s2 u : SvmState} (b : Block s block)
-    (us : Uses 776 s s0) (e : buf.toNat + 776 = s.stackSp.toNat) (same : u.cpiHandler = s.cpiHandler) (f : Filled s0 m buf 168 616 l)
+    (us : Uses 776 s s0) (e : buf.toNat + 776 = s.stackSp.toNat) (same : settingOf u = settingOf s) (f : Filled s0 m buf 168 616 l)
     (k : writeInstruction buf (acct s block Blk.core + 8) (buf + 40) 7 (buf + 616) 9 ((m.writeU8 (buf + 616) op).writeU64 (buf + 617) amount) = .ok v s2)
     (w : Wrote (buf + 632).toNat 144 s2 u) (len : l.length = 7) (high : ∀ a ∈ l, Account a.1)
     (seen : ∀ m i, Unwritten s m → Placed ⟨acct s block Blk.core, l, op, some amount⟩ m i → c m i) :
@@ -212,8 +214,9 @@ theorem deposit_runs {block tokens amount : UInt64} {s : SvmState} {c : Calls} (
   refine .next fun buf s0 al => .next fun _ s1 k1 => .next fun _ _ k2 => .next fun _ s2 k3 => .next fun _ _ k4 => .next fun sg u k5 => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
   have n : (776 : UInt64).toNat = 776 := rfl
-  have handled : u.cpiHandler = s.cpiHandler := (handler_ok k5).trans <| (handler_ok k4).trans <| (handler_ok k3).trans <| (handler_ok k2).trans <|
-    (handler_ok k1).trans (handler_ok al)
+  have handled : settingOf u = settingOf s := (setting_ok k5).trans <| (setting_ok k4).trans <| (setting_ok k3).trans <|
+      (setting_ok k2).trans <|
+    (setting_ok k1).trans (setting_ok al)
   obtain ⟨m, f, rfl⟩ := collateral_ok k1 (by omega) h2
   steps [keyAt, acc_ok] at k2
   obtain ⟨rfl, rfl⟩ := k2
@@ -237,8 +240,9 @@ theorem claim_runs {block amount : UInt64} {s : SvmState} (b : Block s block) (r
     .next fun _ s3 k6 => .next fun sg u k7 => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
   have n : (776 : UInt64).toNat = 776 := rfl
-  have handled : u.cpiHandler = s.cpiHandler := (handler_ok k7).trans <| (handler_ok k6).trans <| (handler_ok k5).trans <| (handler_ok k4).trans <|
-    (handler_ok k3).trans <| (handler_ok k2).trans <| (handler_ok k1).trans <| (handler_ok k0).trans (handler_ok al)
+  have handled : settingOf u = settingOf s := (setting_ok k7).trans <| (setting_ok k6).trans <| (setting_ok k5).trans <|
+      (setting_ok k4).trans <|
+    (setting_ok k3).trans <| (setting_ok k2).trans <| (setting_ok k1).trans <| (setting_ok k0).trans (setting_ok al)
   obtain ⟨rfl, q⟩ := acc_ok.mp k0
   obtain rfl := q.symm
   obtain ⟨m, f, rfl⟩ := payout_ok k1 (by omega) h2
@@ -268,8 +272,9 @@ theorem withdraw_runs {block amount : UInt64} {s : SvmState} {c : Calls} (b : Bl
   refine .next fun buf s0 al => .next fun _ _ k0 => .next fun _ s1 k1 => .next fun _ _ k2 => .next fun _ s2 k3 => .next fun _ _ k4 => .next fun sg u k5 => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
   have n : (776 : UInt64).toNat = 776 := rfl
-  have handled : u.cpiHandler = s.cpiHandler := (handler_ok k5).trans <| (handler_ok k4).trans <| (handler_ok k3).trans <| (handler_ok k2).trans <|
-    (handler_ok k1).trans <| (handler_ok k0).trans (handler_ok al)
+  have handled : settingOf u = settingOf s := (setting_ok k5).trans <| (setting_ok k4).trans <| (setting_ok k3).trans <|
+      (setting_ok k2).trans <|
+    (setting_ok k1).trans <| (setting_ok k0).trans (setting_ok al)
   obtain ⟨rfl, q⟩ := acc_ok.mp k0
   obtain rfl := q.symm
   obtain ⟨m, f, rfl⟩ := payout_ok k1 (by omega) h2
@@ -293,8 +298,10 @@ theorem refresh_runs {block : UInt64} {s : SvmState} (b : Block s block) (room :
     .next fun _ _ d1 => .next fun _ _ k4 => .next fun _ u k5 => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
   have n : (400 : UInt64).toNat = 400 := rfl
-  have handled : u.cpiHandler = s.cpiHandler := (handler_ok k5).trans <| (handler_ok k4).trans <| (handler_ok d1).trans <| (handler_ok k3).trans <|
-    (handler_ok a3).trans <| (handler_ok k2).trans <| (handler_ok a2).trans <| (handler_ok k1).trans <| (handler_ok a1).trans (handler_ok al)
+  have handled : settingOf u = settingOf s := (setting_ok k5).trans <| (setting_ok k4).trans <| (setting_ok d1).trans <|
+      (setting_ok k3).trans <|
+    (setting_ok a3).trans <| (setting_ok k2).trans <| (setting_ok a2).trans <| (setting_ok k1).trans <|
+        (setting_ok a1).trans (setting_ok al)
   obtain ⟨rfl, q1⟩ := acc_ok.mp a1
   obtain rfl := q1.symm
   obtain ⟨rfl, q2⟩ := acc_ok.mp a2
@@ -337,18 +344,19 @@ theorem refresh_runs {block : UInt64} {s : SvmState} (b : Block s block) (room :
     (rows_keep t (refreshes (acct s block)).accounts f3.rows (by omega) (by omega) (fun x h => by omega) (fun x h => by omega))
     hd rfl ((w2.mem _ (by omega)).trans (by simp [SvmState.writeU8, refreshes])) rfl (by rw [len]; decide) high)
 
-/-- **What a refresh leaves alone**, without a word about what it does to portfolio and market. In an accepted run whose call
-    fits the room of the accounts (`RunFits`), every account at `x` that lies beside DEX, portfolio and market keeps its
+/-- **What a refresh leaves alone**, without a word about what it does to portfolio and market. In an accepted run, if the
+    state records the lengths of DEX, portfolio and market (`Sized`), every account at `x` that lies beside them keeps its
     header, except the lamports, and the first 4,104 bytes of its data. If the order names it, this needs that its key is
     not that of the portfolio or of the market. So the whole pool record stays, and every escrow, request, lot and epoch record. -/
 theorem refresh_keeps {block x : UInt64} {s t : SvmState} {u : Unit} {big : UInt64 → Nat} (b : Block s block) (room : 400 ≤ s.stackSp.toNat)
-    (run : callRefresh block s = .ok u t) (fits : RunFits big (callRefresh block) s) (ax : Account x)
+    (run : callRefresh block s = .ok u t) (lens : ∀ i ∈ [Blk.dex, Blk.portfolio, Blk.market], Sized big s (acct s block i))
+        (ax : Account x)
     (beside : ∀ i ∈ [Blk.dex, Blk.portfolio, Blk.market], CallFrame.Beside big (acct s block i) x)
     (keys : x ∈ [Blk.dex, Blk.portfolio, Blk.market].map (acct s block) → ∀ i ∈ [Blk.portfolio, Blk.market], readPubkey s (x + 8) ≠ readPubkey s (acct s block i + 8)) :
     Same x s t := by
-  have b' : Block (guarded (CallFrame.Fitting big s) s) block := ⟨b.low, b.high, b.acc, b.apart⟩
-  have h := ((refresh_runs b' room).2 u _ (fits.run run)).frames big x (within_guarded big s) ax (fun y m => ?_) (fun m y w => ?_)
-  · exact h
+  refine ((refresh_runs b room).2 u _ run).frames big x (fun y m => ?_) ax (fun y m => ?_) fun m y w => ?_
+  · simp only [Named, refreshes, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl <;> exact lens _ (by decide)
   · simp only [Named, refreshes, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl <;> exact beside _ (by decide)
   · obtain ⟨a, m1, m2, rfl⟩ := w

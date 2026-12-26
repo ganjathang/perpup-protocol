@@ -106,19 +106,20 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `conserved_premises_met` | The premises of `conserved` hold together in a memory with these figures: they exclude no run by contradicting each other |
 | `reserved_ceiling`, `reserve_runs`, `reservation_fits` | The ceiling that `reserveMarket` hands to the call of Core is three quarters, rounded up, of the price account's `M`, and fits the graduation's bounds at that price and depth |
 | `graduation_run`, `graduate_money` | An accepted `graduate` is cut where the Wrapper's successful call of the Curve's `handover` ends (`GraduationRun`, the only such cut of the run). From that state `a` to the end, under the conditions below: the receivers held in `a` exactly the curve's reserve and buffer; at the end Core's vault has both more, the market's buffer the buffer more, the portfolio's capital is the reserve, the buffer receiver is empty and the curve record's two amounts are unchanged. Accounts outside positions 0, 1, 3, 7, 8, 10, 11, 12, 15, 16 and 19 keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
-| `entered_of_entry`, `graduate_money_from_entry` | `graduate_money` with premises about the entry and the calls of the run: an accepted `graduate` that starts with the accounts laid out as below reaches `a` with the layout `graduate_money` asks for. Both receivers had no data at the entry; the statements about `a` and the end hold for the accounts the list named at the entry, with sums in 64-bit arithmetic, so without the condition that they fit; and from the entry to the end accounts outside the positions in `named` (all but 2, 5, 6, 23 and 29) keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
+| `entered_of_entry`, `graduate_money_from_entry` | `graduate_money` with premises about the entry only: an accepted `graduate` that starts with the accounts laid out as below reaches `a` with the layout `graduate_money` asks for. Both receivers had no data at the entry; the statements about `a` and the end hold for the accounts the list named at the entry, with sums in 64-bit arithmetic, so without the condition that they fit; and from the entry to the end accounts outside the positions in `named` (all but 2, 5, 6, 23 and 29) keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
 | `graduate_vault_delta` | From the entry of an accepted `graduate` to its end, under the further condition below: Core's vault ends with its balance **at the entry** and the reserve and buffer; the receivers, without data at the entry, held exactly these in `a` and the buffer receiver ends empty; the market's buffer has the buffer more than in `a` and the portfolio's capital is the reserve. Reserve and buffer are the curve record's two words in `a`, not at the entry. Sums are in 64-bit arithmetic. It does not say what left the escrows, nor that the reserve receiver ends empty |
-| `call_outside`, `distance_is_not_enough` | A successful call changes a byte of the accounts only between the owner field and the end of the room reserved for the data of an account that the call names as writable; derived from the runtime's `sysInvokeSignedC_preserves_non_writable`, if the runtime's write window of this call ends within that room. The end of the data afterwards is no such boundary: a call that shortens an account may still write behind its new end. A concrete successful call shows that 10,328 bytes between two addresses do not protect the second: its writable account has 10,256 bytes of data. The room excludes it |
-| `window_of`, `proposed_lengths_must_agree`, `proposed_is_not_committed`, `growth_counts_from_start`, `window_is_not_length`, `run_fits_ignored` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Concrete calls show what the runtime model checks beyond that: it refuses a call that hands back two different lengths of an account, and one that lengthens an account to more than 10,240 bytes above its length at the start of the instruction, if the state records that length. Two more show what the premise about the calls does not say: a length that a called program proposes need not be committed, and without the record a linked program can leave a length in the header that is larger than the window. A step that ignores how its call ended meets the premise about the calls with any call |
+| `call_outside`, `distance_is_not_enough` | A successful call changes a byte of the accounts only between the owner field and the end of the room reserved for the data of an account that the call names as writable; derived from the runtime's `sysInvokeSignedC_preserves_non_writable`, if the runtime's write window of this call ends within that room, which `sized_fits` shows from the recorded lengths. The end of the data afterwards is no such boundary: a call that shortens an account may still write behind its new end. A concrete successful call shows that 10,328 bytes between two addresses do not protect the second: its writable account has 10,256 bytes of data. The room excludes it |
+| `sized_fits`, `call_housed`, `loaded_sized` | If the state records the lengths of the accounts (`Sized`, below), the write window of every accepted call ends within the room of its account, whatever the called program does. Accounts that lie beside each other are so recorded after the call too (`Housed`), so this is asked of the state in which a run begins only. In the state that the runtime model's loader makes of a transaction (`serializeTx`), every account that is given for the first time meets it |
+| `window_of`, `proposed_lengths_must_agree`, `proposed_is_not_committed`, `growth_counts_from_start`, `window_is_not_length` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Concrete calls show what the runtime model checks beyond that: it refuses a call that hands back two different lengths of an account, and one that lengthens an account to more than 10,240 bytes above its length at the start of the instruction, if the state records that length. A length that a called program proposes need not be committed. Without the record a linked program can leave a length in the header that is larger than the window, which is why the record is a condition |
 | `handover_conserves` | From the entry to the exit of an accepted Curve `handover`, under the conditions below: the reserve receiver ends with exactly the reserve the curve record named at the entry and the escrow with that much less; the buffer receiver ends with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; the share mint's supply at the exit is what it was at the entry. The product wraps for a target of 2^64 / 80 or more; that `Open` refuses such a target is not part of the statement |
 | `sell_pays`, `buy_pays` | A `sell` or `buy` of the Curve makes the listed calls in this order and no others; a run that fails may stop early. A sale orders the burn of the shares and the payment of amount and fee out of the pool's reserve escrow; a purchase orders the payment of price and fee into the escrows and the mint of the shares. What the Token program then does with the balances is not part of it. An accepted run passed the checks named in the theorem: signature, phase, pool accounts, minimum, fee. If the run also meets the premises below, every account still has its entry address at each call, and the recorded reserve falls by exactly the amount or grows by exactly the price |
 | `reset_pays` | The same for `recoveryReset`: it orders at most one payment, the recorded reserve into the pool's own fee escrow, only with a share supply of zero, and the record ends at zero |
 | `sweep_pays` | An accepted `sweep` of a curve that has not graduated, under the premises below, orders at most two payments, both to the given account of the treasury, of what the reserve escrow holds above the record and the fee escrow above the kept fees. Every account has its entry address at each call, and the recorded reserve is unchanged. It says nothing about a sweep that fails or of a graduated curve |
-| `selling_met`, `buying_met`, `resetting_met`, `sweeping_met` | The premises of these four hold in concrete states, with a stand-in for the Token program that refuses a call that does not fit. That the runs from these states are accepted is evaluated by `#guard`, not proved |
+| `selling_met`, `buying_met`, `resetting_met`, `sweeping_met` | The premises of these four hold in concrete states, with a stand-in for the Token program. That the runs from these states are accepted is evaluated by `#guard`, not proved |
 | `checks_unstarted`, `record_marks` | Successful checks of a handover read the phase open or frozen; the successful record write leaves the handover phase |
 | `reservation_run`, `reserve_money` | An accepted `ReserveMarket` is cut before its accounts are created (`m`), after that (`n`) and at its call of the program in position 8 (`x`) (`ReserveRun`). Under the conditions below, from `m` to the end: accounts outside positions 0 to 4 that lie beside those keep their header except lamports and their first 4,104 data bytes. At the call, the words of the instruction block name account 8's key as the program, op 2, the ceiling that `reservedCeiling` returned (three quarters of `M`, rounded up), the policy's staleness bound and, as the one who gets the rent back, the payer's key as read after the accounts were created. The account list of the block is not covered |
-| `ten_of_entry`, `reserve_money_from_entry` | `reserve_money` with premises about the entry and the calls: the checks before the creation call nobody and leave the list of the ten accounts as it was, so the statement holds from the entry to the end. The payer's key in the block is still the one read after the accounts were created |
-| `entered_premises_met`, `handover_premises_met`, `ten_premises_met` | For each of the three money theorems, its premises about one state (layout, room, keys and, for `graduate_money`, the sums) and about the calls hold together in a concrete memory with a called program that changes nothing. They do not show that an accepted run reaches such a state |
+| `ten_of_entry`, `reserve_money_from_entry` | `reserve_money` with premises about the entry only: the checks before the creation call nobody and leave the list of the ten accounts as it was, so the statement holds from the entry to the end. The payer's key in the block is still the one read after the accounts were created |
+| `entered_premises_met`, `handover_premises_met`, `ten_premises_met` | For each of the three money theorems, its premises about one state (layout, room, lengths, keys and, for `graduate_money`, the sums) hold together in a concrete memory. They do not show that an accepted run reaches such a state |
 | `start_premises_met`, `reserve_start_premises_met` | The same for the premises about the entry state of the statements from the entry. They do not show that the program accepts a run from such a state |
 | `sources/proofs/LayoutProof.lean` | The offsets used for Core's and the Adapter's records are upstream's |
 
@@ -136,25 +137,23 @@ About the functions of the programs, not the compiled binary, and about one acce
   that a call is not given keeps its header except lamports and its first 4,104 data bytes, and so does one whose key is
   none of the keys that the call names as writable. An account that is given keeps its key.
 - This needs the accounts to lie beside each other: apart by at least 10,328 bytes, and each with room for its data before the
-  next one begins (`Beside`, `Spaced`). The statements from the entry of `graduate` take as room the length of the data at
-  the entry and 10,240 bytes (`roomOf`), which is what the loader leaves (`Start`).
-- One premise about called programs stays, for the calls of the run (`RunFits`, `CallsFit`): the window in which the
-  runtime commits data of a writable account (`cpiWriteWindowOf`) ends within the account's room. Exactly, the run has the same
-  outcome if the called programs also refuse every call that does not fit. The window of the runtime's linked mode counts for
-  every program; for one that is not linked this asks more than its own window. The theorems do not
-  derive the premise. The runtime model bounds a window by the account's length at the call and 10,240 bytes. It also
-  refuses a call that lengthens an account to more than 10,240 bytes above its length at the start of the instruction,
-  whoever owns the account, but only if the state records that length; a call that keeps or shortens the current length
-  passes that check. That the state records them, and that the program's
-  own steps keep the record and the lengths, is neither a premise nor proved here.
+  next one begins (`Beside`, `Spaced`). The statements from the entry of `graduate` and `reserveMarket` take as room the
+  length of the data at the entry and 10,240 bytes (`roomOf`), which is what the loader leaves.
+- The state records for each account the length of data with which it was serialized, the length in its header is at most
+  10,240 bytes more, and so many fit its room (`Sized`, `Lengths`). The statements from the entry of `graduate` and
+  `reserveMarket` ask that the recorded length is the one in the header (`Recorded`). The runtime model's loader records it
+  so for every account that it serializes for the first time (`loaded_sized`); that a run of a function begins in such a
+  state is not derived. From there on it is proved, not assumed: the runtime refuses a call that lengthens an account
+  further, and the program's own steps keep the record and the lengths.
+- So no premise is about what a called program does or writes.
 - `handover_conserves` also assumes that the curve record's key is none of the keys of the five accounts that its calls may
   write. The calls name the record as read only.
 - For the Curve's trades, reset and sweep, too, nothing is assumed about what a called program leaves alone. Their
   premises are: the accounts lie above the stack and do not overlap (`Input`), 2,048 bytes of stack for a trade, 1,024 for
   a reset and 4,096 for a sweep, and instruction data that lies above the stack and, for a purchase, does not overlap the
-  curve account. The statements about addresses at the calls also need the accounts to lie beside each other (`Spaced`) and
-  an accepted run that meets `RunFits`. Those about the recorded reserve after a trade or a sweep need, further, that the
-  curve account's key is none of the keys of the accounts that the calls may write (`KeyApart`): five for a trade, three
+  curve account. The statements about addresses at the calls also need the accounts to lie beside each other (`Spaced`),
+  with their lengths recorded (`Lengths`), and an accepted run. Those about the recorded reserve after a trade or a sweep
+  need, further, that the curve account's key is none of the keys of the accounts that the calls may write (`KeyApart`): five for a trade, three
   for a sweep. The theorems do not derive this from the checks of the program, nor the layout from the entry point.
 - `graduate_money` assumes that the vault and the market's buffer do not overflow a word with what is added. The
   statements from the entry do not assume it and state the sums modulo 2^64.
@@ -275,12 +274,12 @@ settlement, from the single calls in `LpFeeCalls.lean`; `LpCreated.lean` is abou
 
 The statements about the program establish the listed checks and consequences under their premises, whatever the called
 programs do. An accepted run is a condition where the table says so; `collected_ok` and `deposited_ok` also ask that the
-amount is not zero. Those about `collectLocked` have further premises, about the layout and the calls:
+amount is not zero. Those about `collectLocked` have further premises, about the entry:
 
 - For all of them: the eight accounts lie above the stack and do not overlap (`Input`), the program's id lies above
   the stack too, and 2,048 bytes of stack are free.
-- For `collect_keeps_covered`, `collect_keeps_other` and `collect_keeps_record` also: the accounts lie beside each other,
-  and the calls of the run meet `RunFits`, both as described [above](#proved).
+- For `collect_keeps_covered`, `collect_keeps_other` and `collect_keeps_record` also: the accounts lie beside each other
+  and the state records their lengths (`Lengths`), both as described [above](#proved).
 - The pool's key, for the unpaid amount, and the epoch record's, for the record, is neither the escrow's nor the
   destination's; for `collect_keeps_other` the same of any other account that the transfer names. For the balance of the
   escrow, lot and escrow are two accounts. The function does not check this itself. The dispatch refuses an account that is
@@ -289,17 +288,17 @@ amount is not zero. Those about `collectLocked` have further premises, about the
   they use are the same account or do not overlap (`Block`), and 3,104 bytes of stack are free, 400 for `callRefresh`. The pool record that
   `settleFees` is given is the data of the block's pool.
 - For what an accepted settlement books and keeps also (`Accepted`): the market is not gone, the accounts lie beside each
-  other and the calls meet `RunFits`, as above. The keys of pool, market and portfolio are none of the keys of market, portfolio, fee escrow and
+  other and the state records their lengths, as above. The keys of pool, market and portfolio are none of the keys of market, portfolio, fee escrow and
   vault, other than their own (`Distinct`). An account that is to stay lies beside those of the block, and if the block names
-  it, its key is none of those four either. `callRefresh` asks the same with portfolio and market only. The
+  it, its key is none of those four either. `callRefresh` asks the same with portfolio and market only,
+  and the recorded lengths of these two and the DEX account. The
   functions do not check this themselves.
 - For `createRecord`: payer and new account lie above the stack, the program id does too, and the stack pointer is at least 480.
-  `create_keeps` also asks for `RunFits` and that payer, new account and the account that is to stay lie beside each other. For the
-  owner, `create_within` asks that every call writes data only within the room of an account (`Within`) and that the two accounts and the program id
-  lie beside each other.
+  `create_keeps` also asks that the state records the lengths of payer and new account and that these two and the account
+  that is to stay lie beside each other. For the owner, `create_within` asks the same with the program id as that account.
 - For `settleLocked`: the 17 accounts lie above the stack and are the same account or do not overlap (`Input`), the program
-  id lies above the stack too, and the stack pointer is at least 8,192. For `settling_books` and the rows after it also (`Accepted`): the calls
-  meet `RunFits`, the accounts lie beside each other (`Spaced`), and the instruction data and the program id each lie beside and differ
+  id lies above the stack too, and the stack pointer is at least 8,192. For `settling_books` and the rows after it also (`Accepted`): the state
+  records the lengths of the accounts (`Lengths`), they lie beside each other (`Spaced`), and the instruction data and the program id each lie beside and differ
   from every account. `Layout` requires the listed key inequalities for each role: pool, share mint, market, portfolio, release
   escrow and epoch record. An account that is to stay and that the instruction names has none of the seven potentially writable
   keys either. The function does not check this itself. `settling_keeps_covered` also assumes entry coverage.
@@ -375,7 +374,7 @@ Wrapper still returns and pays them. The old market is not read and not written,
 before. `client/reopen.mjs` says whether a coin can get a new curve and which instruction anyone can send next.
 
 The released Register's and Curve's theorems are checked for these sources, those about the Curve's trades, reset and
-sweep with other premises about called programs (above), TH-8 now with the third way to a finished
+sweep without a premise about what called programs do (above), TH-8 now with the third way to a finished
 market. New:
 
 | Theorem | Statement |

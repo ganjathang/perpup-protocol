@@ -3,8 +3,8 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   The collection of a settled lot, `Wrapper.collectLocked`, from its entry to its exit: the one payment it can order, what an
-  accepted run has checked, and what stays as it was. Nothing is assumed about what the called program writes, except where a
-  statement names `RunFits`: there the calls of this run write data only within the room of an account.
+  accepted run has checked, and what stays as it was. Nothing is assumed about what the called program writes. Where a
+  statement says what stays, its premise is about the entry: the state records the lengths of the accounts (`Lengths`).
 -/
 import PerpUpG0004.LpSteps
 import PerpUpG0004.LpModel
@@ -14,8 +14,8 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpCollected
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps
-open PerpUpG0004.CallRules (Frames KeyApart input_guard address_same AddressOf)
-open PerpUpG0004.CallFrame (Within within_guarded RunFits Fitting Beside Spaced Same)
+open PerpUpG0004.CallRules (Frames KeyApart address_same AddressOf)
+open PerpUpG0004.CallFrame (Beside Spaced Same Sized Lengths)
 
 /-- The accounts of the instruction: 0 holder, 1 pool, 2 lot, 3 epoch record, 4 release escrow, 5 the holder's quote account,
     6 quote mint, 7 Token program. -/
@@ -121,11 +121,22 @@ theorem lowered_name (s : SvmState) {pool x due : UInt64} (a : Account pool) (d 
     · omega
     · omega)
 
-/-- The run under called programs of which `Within` may be assumed of every call. -/
-theorem collect_within {arr program : UInt64} {s : SvmState} (i : Input s arr 8) (own : Near s program) (room : 2048 ≤ s.stackSp.toNat) :
+/-- The recorded length and the length in the header stay when the pool's word is lowered. -/
+theorem lowered_sized {room : UInt64 → Nat} {s : SvmState} {pool y due : UInt64} (h : Sized room s y) (a : Account pool)
+    (d : Aside pool y)
+    (ay : Account y) : Sized room (lowered s pool due) y :=
+  h.data ay d rfl fun b far => (lowered_wrote s a).mem b (by omega)
+
+/-- **The collection of a settled lot.** It makes at most one call, also when it fails: the order `Ordered`, for the amount that
+    the program computes for the lot. An amount of zero is no order. An accepted run has checked and done what `Collected` says,
+    whatever the called program did, and if the state records the lengths of the accounts (`Lengths`), it `Spares` everything
+    else. -/
+theorem collect_orders {arr program : UInt64} {s : SvmState} (i : Input s arr 8) (own : Near s program)
+    (room : 2048 ≤ s.stackSp.toNat) :
     let a := role s arr
     let due := dueOf s (a 2) (a 3)
-    Runs (if due = 0 then [] else [Ordered s a due]) (fun t => Collected s t a program due ∧ ∀ room, Within room s → Spares room s t a due)
+    Runs (if due = 0 then [] else [Ordered s a due]) (fun t => Collected s t a program due ∧ ∀ room, Lengths room s arr 8 →
+        Spares room s t a due)
       (collectLocked arr program) s := by
   intro a due
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -150,7 +161,7 @@ theorem collect_within {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
   refine .next fun _ t4 en => ?_
   obtain ⟨rfl, u3, isEnd⟩ := end_ok en (by have := u12.room; omega)
   have u := u12.trans u3
-  have e4s : t4.cpiHandler = s.cpiHandler := (handler_ok en).trans ((handler_ok us).trans ((handler_ok lt).trans (handler_ok pl)))
+  have e4s : settingOf t4 = settingOf s := (setting_ok en).trans ((setting_ok us).trans ((setting_ok lt).trans (setting_ok pl)))
   refine .next fun due' t4' dk => ?_
   obtain ⟨insideB, hdue, ht⟩ := due_checked dk
   obtain rfl := ht.symm
@@ -160,7 +171,7 @@ theorem collect_within {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
   subst dd
   clear hdue
   refine .next fun _ t5 l5 => next_balance <| .next fun args s0 al => .next fun _ s1 st1 => .next fun _ t6 st2 => ?_
-  have e5s : t5.cpiHandler = s.cpiHandler := (handler_ok l5).trans e4s
+  have e5s : settingOf t5 = settingOf s := (setting_ok l5).trans e4s
   obtain ⟨least, l5⟩ := lower_ok l5
   rw [u.word n1.2 (by decide)] at least l5
   have r5 : Ran 648 s t5 := by rw [l5]; exact ran_field u.ran (in' 1 (by decide)) (by decide)
@@ -171,7 +182,7 @@ theorem collect_within {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
   have r6 := r5.trans us'.ran
   refine next_acc ?_
   rw [i.same r6 7 (by decide)]
-  have e6s : ((s0.writeU64 (args + 0) (a 6)).writeU64 (args + 8) due).cpiHandler = s.cpiHandler := (handler_ok al).trans e5s
+  have e6s : settingOf ((s0.writeU64 (args + 0) (a 6)).writeU64 (args + 8) due) = settingOf s := (setting_ok al).trans e5s
   generalize s6e : (s0.writeU64 (args + 0) (a 6)).writeU64 (args + 8) due = s6 at us' sp m1 m2 r6 e6s ⊢
   -- the accounts when the payment is ordered
   have high5 (b : UInt64) (l : ACC_MEM_LO.toNat ≤ b.toNat) : t5.mem b = (lowered s (a 1) due).mem b := by
@@ -223,7 +234,7 @@ theorem collect_within {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
     have e := plus (p := x + 88) (n := tokenAmount) (by rw [e1]; change _ + 64 < _; omega)
     rw [e, e1]; rfl
   refine ⟨⟨c1, isPool, ?_, q, (u1.name n7.1 (by decide)).symm.trans e7, lotS, ?_, mine, isEnd.same u n3 own, insideB, least, fun apart => ?_, shut⟩,
-    fun big within x ax beside other keys => ?_⟩
+    fun big lens x ax beside other keys => ?_⟩
   · exact (u1.name n4.1 (by decide)).symm.trans (e4.trans (u1.name n1.2 (by decide)))
   · exact (u12.byte n2.2 (by decide)).symm.trans (eq_of_beq fresh)
   · have a4 := in' 4 (by decide)
@@ -247,7 +258,15 @@ theorem collect_within {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
     exact eq_of_beq bal
   · have key (y : UInt64) (ay : Account y) (d : Aside (a 1) y) : readPubkey s6 (y + 8) = readPubkey s (y + 8) :=
       (address_same ay fun b h => high b (by have := ay.1; have := h.1; omega)).trans (lowered_name s p1 d ay)
-    have called : Same x s6 t7 := framed big x (within.of e6s) ax (fun y m => by
+    have sized (k : UInt64) (l : k.toNat < 8) : Sized big s6 (a k) :=
+      (lowered_sized (lens k l) p1 (i.apart 1 k (by decide) l) (in' k l)).low (in' k l) e6s high
+    have called : Same x s6 t7 := framed big x (fun y m => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+        rcases m with rfl | rfl | rfl | rfl
+        · exact sized 4 (by decide)
+        · exact sized 6 (by decide)
+        · exact sized 5 (by decide)
+        · exact sized 1 (by decide)) ax (fun y m => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at m
         rcases m with rfl | rfl | rfl | rfl
         · exact beside 4 (by decide)
@@ -273,23 +292,6 @@ theorem collect_within {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
       · omega
       · omega
 
-theorem spares_guard {big : UInt64 → Nat} {Q : Calls} {s t : SvmState} {a : UInt64 → UInt64} {due : UInt64}
-    (h : Spares big (guarded Q s) (guarded Q t) a due) : Spares big s t a due := h
-
-/-- **The collection of a settled lot.** It makes at most one call, also when it fails: the order `Ordered`, for the amount that
-    the program computes for the lot. An amount of zero is no order. An accepted run has checked and done what `Collected` says,
-    whatever the called program did, and if its calls fit the room of the accounts (`RunFits`), it `Spares` everything else. -/
-theorem collect_orders {arr program : UInt64} {s : SvmState} (i : Input s arr 8) (own : Near s program) (room : 2048 ≤ s.stackSp.toNat) :
-    let a := role s arr
-    let due := dueOf s (a 2) (a 3)
-    Runs (if due = 0 then [] else [Ordered s a due])
-      (fun t => Collected s t a program due ∧ ∀ room, RunFits room (collectLocked arr program) s → Spares room s t a due) (collectLocked arr program) s := by
-  intro a due
-  have plain := collect_within i own room
-  refine ⟨plain.1, fun x t run => ⟨(plain.2 x t run).1, fun big fits => ?_⟩⟩
-  obtain ⟨-, all⟩ := (collect_within (program := program) (s := guarded (Fitting big s) s) (input_guard i _) own room).2 x _ (fits.run run)
-  exact spares_guard (all big (within_guarded big s))
-
 /-- The amount as natural numbers: the lot's part of what its epoch was paid, the difference of two rounded down shares. -/
 theorem due_exact {s t : SvmState} {a : UInt64 → UInt64} {program due : UInt64} (h : Collected s t a program due) (e : due = dueOf s (a 2) (a 3)) :
     due.toNat = LpModel.lotDue (s.readU64 (a 2 + 88 + Lot.start)).toNat (s.readU64 (a 2 + 88 + Lot.lock)).toNat
@@ -307,13 +309,13 @@ theorem due_exact {s t : SvmState} {a : UInt64 → UInt64} {program due : UInt64
 /-- The recorded unpaid amount of `pool` is covered by the balance of `escrow`. -/
 def Covered (s : SvmState) (pool escrow : UInt64) : Prop := (unpaid s pool).toNat ≤ (held s escrow).toNat
 
-/-- **The books after a collection.** In an accepted run whose calls fit, with accounts beside each other and a pool whose
-    key is not that of the escrow or the destination, the recorded unpaid amount falls by exactly the amount due, as natural
-    numbers. If it was `Covered` by the release escrow at the entry, the balance of the escrow falls by the same amount,
-    without a wrap, and it is `Covered` at the exit. -/
+/-- **The books after a collection.** In an accepted run with accounts beside each other, whose lengths the state records, and
+    a pool whose key is not that of the escrow or the destination, the recorded unpaid amount falls by exactly the amount due,
+    as natural numbers. If it was `Covered` by the release escrow at the entry, the balance of the escrow falls by the same
+    amount, without a wrap, and it is `Covered` at the exit. -/
 theorem collect_keeps_covered {arr program : UInt64} {s t : SvmState} {u : Unit} {big : UInt64 → Nat} (i : Input s arr 8) (own : Near s program)
     (room : 2048 ≤ s.stackSp.toNat) (run : collectLocked arr program s = .ok u t) (spaced : Spaced big s arr 8)
-    (fits : RunFits big (collectLocked arr program) s) (keys : KeyApart s arr 1 [4, 5]) (other : role s arr 2 ≠ role s arr 4) :
+    (lens : Lengths big s arr 8) (keys : KeyApart s arr 1 [4, 5]) (other : role s arr 2 ≠ role s arr 4) :
     let due := dueOf s (role s arr 2) (role s arr 3)
     (unpaid t (role s arr 1)).toNat + due.toNat = (unpaid s (role s arr 1)).toNat ∧
       (Covered s (role s arr 1) (role s arr 4) →
@@ -325,7 +327,7 @@ theorem collect_keeps_covered {arr program : UInt64} {s t : SvmState} {u : Unit}
     rw [← same, c.pool.2.1] at x
     exact absurd x (by decide)
   have p1 : Account (role s arr 1) := i.acc 1 (by decide)
-  have same := spares big fits (role s arr 1) p1 (fun j l => spaced j 1 l (by decide)) two (fun _ y m => by
+  have same := spares big lens (role s arr 1) p1 (fun j l => spaced j 1 l (by decide)) two (fun _ y m => by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl
     · exact keys 4 (by decide)
@@ -343,26 +345,27 @@ theorem collect_keeps_covered {arr program : UInt64} {s t : SvmState} {u : Unit}
   unfold Covered at covered ⊢
   omega
 
-/-- **Every other account stays.** In an accepted run whose calls fit: an account at `x` that is neither the pool nor the lot and lies
-    beside the accounts of the instruction keeps its header, except the lamports, and the first 4,104 bytes of its data. If
-    the transfer names it, this needs that its key is not that of the escrow or of the destination. So another pool and its
-    escrow, which the instruction is not given, stay `Covered`. -/
+/-- **Every other account stays.** In an accepted run, if the state records the lengths of the accounts: an account at `x`
+    that is neither the pool nor the lot and lies beside the accounts of the instruction keeps its header, except the
+    lamports, and the first 4,104 bytes of its data. If the transfer names it, this needs that its key is not that of the
+    escrow or of the destination. So another pool and its escrow, which the instruction is not given, stay `Covered`. -/
 theorem collect_keeps_other {arr program x : UInt64} {s t : SvmState} {u : Unit} {big : UInt64 → Nat} (i : Input s arr 8) (own : Near s program)
-    (room : 2048 ≤ s.stackSp.toNat) (run : collectLocked arr program s = .ok u t) (fits : RunFits big (collectLocked arr program) s)
+    (room : 2048 ≤ s.stackSp.toNat) (run : collectLocked arr program s = .ok u t) (lens : Lengths big s arr 8)
     (ax : Account x) (beside : ∀ j : UInt64, j.toNat < 8 → Beside big (role s arr j) x) (pool : x ≠ role s arr 1) (lot : x ≠ role s arr 2)
     (keys : x ∈ [role s arr 4, role s arr 6, role s arr 5, role s arr 1] → ∀ y ∈ [role s arr 4, role s arr 5], readPubkey s (x + 8) ≠ readPubkey s (y + 8)) :
     Same x s t :=
   (lowered_same s (i.acc 1 (by decide)) (beside 1 (by decide)).1 pool).trans
-    (((collect_orders i own room).2 u t run).2 big fits x ax beside lot keys)
+    (((collect_orders i own room).2 u t run).2 big lens x ax beside lot keys)
 
 /-- **The epoch record stays**, if its key is not that of the escrow or of the destination. That it is neither the pool nor
     the lot follows from what the program checks. -/
 theorem collect_keeps_record {arr program : UInt64} {s t : SvmState} {u : Unit} {big : UInt64 → Nat} (i : Input s arr 8) (own : Near s program)
     (room : 2048 ≤ s.stackSp.toNat) (run : collectLocked arr program s = .ok u t) (spaced : Spaced big s arr 8)
-    (fits : RunFits big (collectLocked arr program) s) (keys : KeyApart s arr 3 [4, 5]) : Same (role s arr 3) s t := by
+    (lens : Lengths big s arr 8) (keys : KeyApart s arr 3 [4, 5]) : Same (role s arr 3) s t := by
   obtain ⟨c, -⟩ := (collect_orders i own room).2 u t run
   have size := c.record.2.1
-  refine collect_keeps_other i own room run fits (i.acc 3 (by decide)) (fun j l => spaced j 3 l (by decide)) (fun same => ?_) (fun same => ?_) fun _ y m => ?_
+  refine collect_keeps_other i own room run lens (i.acc 3 (by decide)) (fun j l => spaced j 3 l (by decide)) (fun same => ?_)
+      (fun same => ?_) fun _ y m => ?_
   · rw [same, c.pool.2.1] at size
     exact absurd size (by decide)
   · rw [same, c.lot.2.1] at size

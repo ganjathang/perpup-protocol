@@ -188,6 +188,12 @@ theorem writeBytes_rest (bs : List UInt8) : ∀ (s : SvmState) (p : UInt64),
   | nil => intro s p; exact ⟨rfl, rfl⟩
   | cons b bs ih => intro s p; exact ih (s.writeU8 p b) (p + 1)
 
+theorem writeBytes_record (bs : List UInt8) : ∀ (s : SvmState) (p : UInt64),
+    (s.writeBytes p bs).callerSlotOrigDataLens = s.callerSlotOrigDataLens := by
+  induction bs with
+  | nil => intro s p; rfl
+  | cons b bs ih => intro s p; exact ih (s.writeU8 p b) (p + 1)
+
 theorem sha_wrote {v n o rc : UInt64} {s t : SvmState} (h : sysSha256 v n o s = .ok rc t) (w : o.toNat + 32 ≤ 2 ^ 64) : Wrote o.toNat 32 s t := by
   unfold sysSha256 at h
   split at h
@@ -486,16 +492,21 @@ def outcome {α : Type} (g : SvmState → SvmState) : SvmStep α → SvmStep α
 
 def Only {α : Type} (Q : Calls) (f : SolanaM α) (s : SvmState) : Prop := f (guarded Q s) = outcome (guarded Q) (f s)
 
-/-- A step that calls nobody: it does not depend on how other programs behave. -/
+/-- A step that calls nobody: it does not depend on how other programs behave, and it leaves the lengths that the state
+    records for the accounts of the instruction. -/
 class Silent {α : Type} (f : SolanaM α) : Prop where
   blind : ∀ (s : SvmState) (h), f { s with cpiHandler := h } = outcome (fun t => { t with cpiHandler := h }) (f s)
   still : ∀ (s : SvmState) (a : α) (t : SvmState), f s = .ok a t → t.cpiTrace = s.cpiTrace := by intro _ _ _ h; cases h; rfl
+  record : ∀ (s : SvmState) (a : α) (t : SvmState), f s = .ok a t → t.callerSlotOrigDataLens = s.callerSlotOrigDataLens := by
+    intro _ _ _ h; cases h; rfl
 
 /-- `f`, started in `s`, calls nobody. -/
 def Quiet {α : Type} (f : SolanaM α) (s : SvmState) : Prop :=
-  (∀ h, f { s with cpiHandler := h } = outcome (fun t => { t with cpiHandler := h }) (f s)) ∧ ∀ a t, f s = .ok a t → t.cpiTrace = s.cpiTrace
+  (∀ h, f { s with cpiHandler := h } = outcome (fun t => { t with cpiHandler := h }) (f s)) ∧
+      (∀ a t, f s = .ok a t → t.cpiTrace = s.cpiTrace) ∧
+    ∀ a t, f s = .ok a t → t.callerSlotOrigDataLens = s.callerSlotOrigDataLens
 
-theorem quiet {α : Type} (f : SolanaM α) (s : SvmState) [i : Silent f] : Quiet f s := ⟨i.blind s, i.still s⟩
+theorem quiet {α : Type} (f : SolanaM α) (s : SvmState) [i : Silent f] : Quiet f s := ⟨i.blind s, i.still s, i.record s⟩
 
 theorem Quiet.only {α : Type} {f : SolanaM α} {s : SvmState} (i : Quiet f s) (Q : Calls) : Only Q f s := by
   have b := i.1
@@ -536,11 +547,15 @@ instance silent_bind {α β : Type} (m : SolanaM α) (f : α → SolanaM β) [i 
   | ok x t => exact (j x).blind t h
   | err e t => rfl, fun s a t h => by
   obtain ⟨x, u, h1, h2⟩ := bind_ok.mp h
-  exact ((j x).still u a t h2).trans (i.still s x u h1)⟩
+  exact ((j x).still u a t h2).trans (i.still s x u h1), fun s a t h => by
+  obtain ⟨x, u, h1, h2⟩ := bind_ok.mp h
+  exact ((j x).record u a t h2).trans (i.record s x u h1)⟩
 instance {α : Type} (a : α) : Silent (pure a) := { blind := fun _ _ => rfl }
 instance {α : Type} (c : Prop) [Decidable c] (f g : SolanaM α) [i : Silent f] [j : Silent g] : Silent (if c then f else g) := by
   split <;> assumption
-instance (c : Bool) (e : UInt64) : Silent (SolanaM.require c e) := ⟨fun _ _ => by cases c <;> rfl, by intro _ _ _ h; rw [(require_ok.mp h).2]⟩
+instance (c : Bool) (e : UInt64) : Silent (SolanaM.require c e) :=
+    ⟨fun _ _ => by cases c <;> rfl, by intro _ _ _ h; rw [(require_ok.mp h).2],
+  by intro _ _ _ h; rw [(require_ok.mp h).2]⟩
 instance (p o : UInt64) : Silent (loadU8 p o) := { blind := fun _ _ => rfl }
 instance (p o : UInt64) : Silent (loadU16 p o) := { blind := fun _ _ => rfl }
 instance (p o : UInt64) : Silent (loadU32 p o) := { blind := fun _ _ => rfl }
@@ -581,7 +596,12 @@ instance (v n o : UInt64) : Silent (sysSha256 v n o) := ⟨fun s h => by
   split at h
   · cases h
   · simp only [SvmStep.ok.injEq] at h
-    rw [← h.2]; exact (writeBytes_rest _ s o).2⟩
+    rw [← h.2]; exact (writeBytes_rest _ s o).2, fun s a t h => by
+  unfold sysSha256 at h
+  split at h
+  · cases h
+  · simp only [SvmStep.ok.injEq] at h
+    rw [← h.2]; exact writeBytes_record _ s o⟩
 theorem result_handler (h) {a b : UInt64} (s : SvmState) (r : Option (List UInt8 × UInt8)) :
     applyPdaResult a b { s with cpiHandler := h } r = outcome (fun t => { t with cpiHandler := h }) (applyPdaResult a b s r) := by
   unfold applyPdaResult
@@ -602,6 +622,17 @@ theorem result_still {a b rc : UInt64} {s t : SvmState} {r : Option (List UInt8 
     · cases h
     · simp only [SvmStep.ok.injEq] at h
       rw [← h.2]; exact (writeBytes_rest _ _ _).2
+theorem result_record {a b rc : UInt64} {s t : SvmState} {r : Option (List UInt8 × UInt8)} (h : applyPdaResult a b s r = .ok rc t) :
+    t.callerSlotOrigDataLens = s.callerSlotOrigDataLens := by
+  unfold applyPdaResult at h
+  cases r with
+  | none => simp only [SvmStep.ok.injEq] at h; rw [h.2]
+  | some r =>
+    dsimp only at h
+    split at h
+    · cases h
+    · simp only [SvmStep.ok.injEq] at h
+      rw [← h.2]; exact writeBytes_record _ _ _
 instance (v n g p b : UInt64) : Silent (sysTryFindProgramAddress v n g p b) := ⟨fun s h => by
   unfold sysTryFindProgramAddress tryFindPdaDecoded
   generalize decodeSignerSeedGroup s.mem v n.toNat = d
@@ -614,7 +645,15 @@ instance (v n g p b : UInt64) : Silent (sysTryFindProgramAddress v n g p b) := �
   · cases h
   split at h
   · simp only [SvmStep.ok.injEq] at h; rw [h.2]
-  · exact result_still h⟩
+  · exact result_still h, fun s a t h => by
+  unfold sysTryFindProgramAddress tryFindPdaDecoded at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · simp only [SvmStep.ok.injEq] at h; rw [h.2]
+  · exact result_record h⟩
 instance (p : UInt64) : Silent (sysGetClock p) := ⟨fun s h => by
   unfold sysGetClock
   split
@@ -622,6 +661,12 @@ instance (p : UInt64) : Silent (sysGetClock p) := ⟨fun s h => by
   split
   · rfl
   · simp only [SvmState.writeU64, SvmState.writeU32, SvmState.writeU16, SvmState.writeU8, outcome], fun s a t h => by
+  unfold sysGetClock at h
+  split at h
+  · cases h; rfl
+  split at h
+  · cases h
+  · cases h; rfl, fun s a t h => by
   unfold sysGetClock at h
   split at h
   · cases h; rfl
@@ -692,11 +737,11 @@ theorem Makes.only {α : Type} {l : List Calls} {f : SolanaM α} {s : SvmState} 
 theorem Makes.count {α : Type} {l : List Calls} {f : SolanaM α} {s : SvmState} (h : Makes l f s) :
     ∀ {a : α} {t : SvmState}, f s = .ok a t → t.cpiTrace.length = s.cpiTrace.length + l.length := by
   induction h with
-  | quiet h => intro a t e; rw [h.2 a t e]; rfl
+  | quiet h => intro a t e; rw [h.2.1 a t e]; rfl
   | next q _ ih =>
     intro a t e
     obtain ⟨x, u, e1, e2⟩ := bind_ok.mp e
-    rw [ih x u e1 e2, q.2 x u e1]
+    rw [ih x u e1 e2, q.2.1 x u e1]
   | call c z _ ih =>
     intro a t e
     obtain ⟨rc, u, e1, e2⟩ := bind_ok.mp e
@@ -730,9 +775,10 @@ theorem Makes.append {α β : Type} {k l : List Calls} {m : SolanaM β} {f : β 
     rw [bind_next]
     refine .call a (fun rc t e n => ?_) fun rc t e n => ih rc t e n fun y u e' => b y u ((bind_err e).trans e')
     obtain ⟨q, x, u, e'⟩ := z rc t e n
-    refine ⟨⟨fun h => ?_, fun a v w => ?_⟩, x, u, err_bind e'⟩
+    refine ⟨⟨fun h => ?_, fun a v w => ?_, fun a v w => ?_⟩, x, u, err_bind e'⟩
     · have := q.1 h; rw [e'] at this
       rw [err_bind e']; exact err_bind this
+    · rw [err_bind e'] at w; cases w
     · rw [err_bind e'] at w; cases w
 
 /-- `f`, started in `s`, makes the calls `l`, and `P` holds for the state in which it succeeds. -/
@@ -1388,6 +1434,47 @@ theorem Makes.handler {α : Type} {l : List Calls} {f : SolanaM α} {s : SvmStat
     obtain ⟨rc, u, e1, e2⟩ := bind_ok.mp e
     by_cases n : rc = 0
     · exact (ih rc u e1 n e2).trans (call_handler e1)
+    · obtain ⟨-, x, v, w⟩ := z rc u e1 n; rw [w] at e2; cases e2
+
+/-- What a run of the program does not change: the called programs, and the lengths with which the runtime serialized the
+    accounts of the instruction. -/
+def settingOf (s : SvmState) : ((UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8)) × (UInt64 → Option UInt64) :=
+  (s.cpiHandler, s.callerSlotOrigDataLens)
+
+theorem setting_mk {s t : SvmState} (h : t.cpiHandler = s.cpiHandler) (r : t.callerSlotOrigDataLens = s.callerSlotOrigDataLens) :
+    settingOf t = settingOf s := by unfold settingOf; rw [h, r]
+theorem setting_handler {s t : SvmState} (h : settingOf t = settingOf s) : t.cpiHandler = s.cpiHandler := congrArg Prod.fst h
+theorem setting_record {s t : SvmState} (h : settingOf t = settingOf s) : t.callerSlotOrigDataLens = s.callerSlotOrigDataLens :=
+  congrArg Prod.snd h
+
+theorem Quiet.setting {α : Type} {f : SolanaM α} {s t : SvmState} {a : α} (q : Quiet f s)
+    (e : f s = .ok a t) : settingOf t = settingOf s :=
+  setting_mk (q.handler e) (q.2.2 a t e)
+
+theorem setting_ok {α : Type} {m : SolanaM α} [Silent m] {s t : SvmState} {a : α} (e : m s = .ok a t) : settingOf t = settingOf s :=
+  (quiet m s).setting e
+
+theorem call_setting {ix infos n seeds k rc : UInt64} {s t : SvmState} (h : sysInvokeSignedC ix infos n seeds k s = .ok rc t) :
+    settingOf t = settingOf s := by
+  refine setting_mk (call_handler h) ?_
+  unfold sysInvokeSignedC at h
+  dsimp only at h
+  repeat' split at h
+  all_goals cases h; try rfl
+
+theorem Makes.setting {α : Type} {l : List Calls} {f : SolanaM α} {s : SvmState} (h : Makes l f s) :
+    ∀ {a : α} {t : SvmState}, f s = .ok a t → settingOf t = settingOf s := by
+  induction h with
+  | quiet h => intro a t e; exact h.setting e
+  | next q _ ih =>
+    intro a t e
+    obtain ⟨x, u, e1, e2⟩ := bind_ok.mp e
+    exact (ih x u e1 e2).trans (q.setting e1)
+  | call c z _ ih =>
+    intro a t e
+    obtain ⟨rc, u, e1, e2⟩ := bind_ok.mp e
+    by_cases n : rc = 0
+    · exact (ih rc u e1 n e2).trans (call_setting e1)
     · obtain ⟨-, x, v, w⟩ := z rc u e1 n; rw [w] at e2; cases e2
 
 theorem Shields.of {s t : SvmState} {key : Pubkey} {x : UInt64} (h : Shields s key x) (e : t.cpiHandler = s.cpiHandler) : Shields t key x := by

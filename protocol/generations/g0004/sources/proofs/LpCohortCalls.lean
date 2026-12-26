@@ -207,8 +207,9 @@ theorem claimed_runs {block place : UInt64} {s : SvmState} (b : Block s block) (
     .next fun _ _ k4 => .next fun _ u k5 => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
   have n : (272 : UInt64).toNat = 272 := rfl
-  have handled : u.cpiHandler = s.cpiHandler := (handler_ok k5).trans <| (handler_ok k4).trans <| (handler_ok d2).trans <| (handler_ok d1).trans <|
-    (handler_ok k2).trans <| (handler_ok a2).trans <| (handler_ok k1).trans <| (handler_ok a1).trans (handler_ok al)
+  have handled : settingOf u = settingOf s := (setting_ok k5).trans <| (setting_ok k4).trans <| (setting_ok d2).trans <|
+      (setting_ok d1).trans <|
+    (setting_ok k2).trans <| (setting_ok a2).trans <| (setting_ok k1).trans <| (setting_ok a1).trans (setting_ok al)
   obtain ⟨rfl, q1⟩ := acc_ok.mp a1
   obtain rfl := q1.symm
   obtain ⟨rfl, q2⟩ := acc_ok.mp a2
@@ -314,8 +315,9 @@ theorem withdrawn_runs {block tokens positioned amount : UInt64} {s : SvmState} 
     unfold moveCollateral
     refine .next fun buf s0 al => .next fun _ s1 k1 => .next fun _ _ k2 => .next fun _ s2 k3 => .next fun _ _ k4 => .next fun sg u k5 => ?_
     obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
-    have handled : u.cpiHandler = s.cpiHandler := (handler_ok k5).trans <| (handler_ok k4).trans <| (handler_ok k3).trans <| (handler_ok k2).trans <|
-      (handler_ok k1).trans (handler_ok al)
+    have handled : settingOf u = settingOf s := (setting_ok k5).trans <| (setting_ok k4).trans <| (setting_ok k3).trans <|
+        (setting_ok k2).trans <|
+      (setting_ok k1).trans (setting_ok al)
     obtain ⟨m, f, rfl⟩ := collateral_ok k1 (by omega) h2
     steps [keyAt, acc_ok] at k2
     obtain ⟨rfl, rfl⟩ := k2
@@ -330,8 +332,9 @@ theorem withdrawn_runs {block tokens positioned amount : UInt64} {s : SvmState} 
     unfold withdrawPositioned
     refine .next fun buf s0 al => .next fun _ s1 k1 => .next fun _ _ k2 => .next fun _ s1' k0 => .next fun _ _ k2' => .next fun _ s2 k3 => .next fun _ _ k4 => .next fun sg u k5 => ?_
     obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
-    have handled : u.cpiHandler = s.cpiHandler := (handler_ok k5).trans <| (handler_ok k4).trans <| (handler_ok k3).trans <| (handler_ok k2').trans <| (handler_ok k0).trans <|
-      (handler_ok k2).trans <| (handler_ok k1).trans (handler_ok al)
+    have handled : settingOf u = settingOf s := (setting_ok k5).trans <| (setting_ok k4).trans <| (setting_ok k3).trans <|
+        (setting_ok k2').trans <| (setting_ok k0).trans <|
+      (setting_ok k2).trans <| (setting_ok k1).trans (setting_ok al)
     have at' (i : UInt64) (l : i.toNat < 13) := b.same us.ran l
     obtain ⟨m, f, rfl⟩ := collateral_ok k1 (by omega) h2
     steps [entry] at k0

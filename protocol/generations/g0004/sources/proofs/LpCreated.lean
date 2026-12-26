@@ -18,45 +18,47 @@ namespace PerpUpG0004.LpCreated
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls
 open PerpUpG0004.CallRules (frames_call steady_call address_same Writes)
-open PerpUpG0004.CallFrame (Within RunFits within_guarded Fitting Beside Same)
+open PerpUpG0004.CallFrame (Housed Sized Beside Same)
 
 /-! ### A stretch of the program, seen from outside -/
 
-/-- The accounts of `K` lie beside each other. -/
-def Mutual (room : UInt64 → Nat) (K : UInt64 → Prop) : Prop := (∀ y, K y → Account y) ∧ ∀ y x, K y → K x → Beside room y x
-
 /-- From `s` to `t` the called programs and the keys of the accounts of `K` are the same, and every account at `x` beside
     those of `K` keeps the bytes `Inside` it. If `x` is one of `K`, this needs that its key is none of the keys of `W`,
-    which are the accounts that the stretch may write. -/
+    which are the accounts that the stretch may write. In `t` the accounts of `K` are `Housed`. -/
 structure Lets (room : UInt64 → Nat) (K W : UInt64 → Prop) (s t : SvmState) : Prop where
-  handler : t.cpiHandler = s.cpiHandler
+  setting : settingOf t = settingOf s
   names : ∀ y, K y → readPubkey t (y + 8) = readPubkey s (y + 8)
   spares : ∀ x, Account x → (∀ y, K y → Beside room y x) → (K x → ∀ y, W y → readPubkey s (x + 8) ≠ readPubkey s (y + 8)) → Same x s t
+  housed : Housed room K t
 
 section
 variable {room : UInt64 → Nat} {K W V : UInt64 → Prop} {s t u : SvmState}
 
 theorem Lets.trans (a : Lets room K W s t) (b : Lets room K W t u) (sub : ∀ y, W y → K y) : Lets room K W s u :=
-  ⟨b.handler.trans a.handler, fun y m => (b.names y m).trans (a.names y m), fun x ax bx keys =>
-    (a.spares x ax bx keys).trans (b.spares x ax bx fun m y w => by rw [a.names x m, a.names y (sub y w)]; exact keys m y w)⟩
+  ⟨b.setting.trans a.setting, fun y m => (b.names y m).trans (a.names y m), fun x ax bx keys =>
+    (a.spares x ax bx keys).trans (b.spares x ax bx fun m y w => by rw [a.names x m, a.names y (sub y w)]; exact keys m y w),
+        b.housed⟩
 
 theorem Lets.more (a : Lets room K W s t) (h : ∀ y, W y → V y) : Lets room K V s t :=
-  ⟨a.handler, a.names, fun x ax bx keys => a.spares x ax bx fun m y w => keys m y (h y w)⟩
+  ⟨a.setting, a.names, fun x ax bx keys => a.spares x ax bx fun m y w => keys m y (h y w), a.housed⟩
 
 /-- Steps that leave all accounts as they are. -/
-theorem Lets.low (acc : ∀ y, K y → Account y) (e : t.cpiHandler = s.cpiHandler) (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a) : Lets room K W s t :=
-  ⟨e, fun y m => address_same (acc y m) fun a r => mem a (by have := (acc y m).1; have := r.1; omega),
-    fun x ax _ _ a r => mem a (by have := ax.1; have := r.1; omega)⟩
+theorem Lets.low (housed : Housed room K s) (e : settingOf t = settingOf s)
+    (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a) : Lets room K W s t :=
+  ⟨e, fun y m => address_same (housed.accounts y m) fun a r => mem a (by have := (housed.accounts y m).1; have := r.1; omega),
+    fun x ax _ _ a r => mem a (by have := ax.1; have := r.1; omega), housed.low e mem⟩
 
-theorem Lets.uses {k : Nat} (acc : ∀ y, K y → Account y) (us : Uses k s t) (e : t.cpiHandler = s.cpiHandler) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
-    Lets room K W s t := Lets.low acc e fun a l => us.mem a (by omega)
+theorem Lets.uses {k : Nat} (housed : Housed room K s) (us : Uses k s t) (e : settingOf t = settingOf s)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
+    Lets room K W s t := Lets.low housed e fun a l => us.mem a (by omega)
 
 /-- Writes of the program itself into the data of the account at `p`. -/
-theorem Lets.data {p : UInt64} (all : Mutual room K) (kp : K p) (wp : W p) (e : t.cpiHandler = s.cpiHandler)
+theorem Lets.data {p : UInt64} (housed : Housed room K s) (kp : K p) (wp : W p) (e : settingOf t = settingOf s)
     (far : ∀ a : UInt64, a.toNat < p.toNat + 88 ∨ p.toNat + 10328 ≤ a.toNat → t.mem a = s.mem a) : Lets room K W s t := by
-  refine ⟨e, fun y m => address_same (all.1 y m) fun a r => far a ?_, fun x ax bx keys a r => far a ?_⟩
+  refine ⟨e, fun y m => address_same (housed.accounts y m) fun a r => far a ?_, fun x ax bx keys a r => far a ?_,
+      housed.data kp e far⟩
   · have r1 := r.1; have r2 := r.2
-    rcases (all.2 p y kp m).1 with e | d | d
+    rcases (housed.beside p y kp m).1 with e | d | d
     · subst e; omega
     · omega
     · omega
@@ -67,11 +69,13 @@ theorem Lets.data {p : UInt64} (all : Mutual room K) (kp : K p) (wp : W p) (e : 
     · omega
 
 /-- One order that went out. -/
-theorem Lets.sent {size : Nat} {o : Order} (h : Sent size o s t) (within : Within room s) (all : Mutual room K) (sub : ∀ a ∈ o.accounts, K a.1)
+theorem Lets.sent {size : Nat} {o : Order} (h : Sent size o s t) (housed : Housed room K s) (sub : ∀ a ∈ o.accounts, K a.1)
     (writes : ∀ a ∈ o.accounts, a.2.1 ≠ 0 → W a.1) : Lets room K W s t := by
-  obtain ⟨-, same⟩ := h.steady K sub ⟨room, all.2, within⟩
-  refine ⟨h.handler, fun y m => address_same (all.1 y m) (same y m (all.1 y m)), fun x ax bx keys => ?_⟩
-  refine h.frames room x within ax (fun y m => ?_) fun m y w => ?_
+  obtain ⟨there, same⟩ := h.steady K sub room housed
+  refine ⟨h.setting, fun y m => address_same (housed.accounts y m) (same y m (housed.accounts y m)), fun x ax bx keys => ?_, there⟩
+  refine h.frames room x (fun y m => ?_) ax (fun y m => ?_) fun m y w => ?_
+  · obtain ⟨a, m1, rfl⟩ := List.mem_map.mp m
+    exact housed.sized _ (sub a m1)
   · obtain ⟨a, m1, rfl⟩ := List.mem_map.mp m
     exact bx _ (sub a m1)
   · obtain ⟨a, m1, w1, rfl⟩ := w
@@ -89,7 +93,7 @@ def Raw (program : UInt64) (accounts : List Seat) (len : UInt64) (data : (UInt64
 
 /-- **An order with any data goes out as it stands in the block**, once. -/
 theorem raw_runs {s u : SvmState} {b i d n len seeds q : UInt64} {size : Nat} {o : Order} {data : (UInt64 → UInt8) → UInt64 → Prop} (us : Uses size s u)
-    (same : u.cpiHandler = s.cpiHandler) (e : b.toNat + size = s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (same : settingOf u = settingOf s) (e : b.toNat + size = s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
     (rows : Rows u (b + 40) (b + i) o.accounts) (hd : Head u b (o.program + 8) (b + 40) n (b + d) len) (hn : n.toNat = o.accounts.length)
     (dat : data u.mem (b + d)) (room : i.toNat + 56 * o.accounts.length ≤ size) (high : ∀ a ∈ o.accounts, Account a.1) :
     Runs [Raw o.program o.accounts len data] (Sent size o s) (sysInvokeSignedC b (b + i) n seeds q >>= fun rc => SolanaM.require (rc == 0) rc) u := by
@@ -109,7 +113,8 @@ theorem raw_runs {s u : SvmState} {b i d n len seeds q : UInt64} {size : Nat} {o
   obtain ⟨z, rfl⟩ := require_ok.mp z0
   obtain ⟨-, sp⟩ := call_recorded call (eq_of_beq z)
   have listing := rows_listing (q := q) (seeds := seeds) rows hn (by omega) high
-  refine ⟨⟨fun x k l => (call_keeps call l fun info m => ?_).trans (us.mem x k), by rw [sp]; exact us.low, by rw [sp]; exact us.room⟩, (call_handler call).trans same,
+  refine ⟨⟨fun x k l => (call_keeps call l fun info m => ?_).trans (us.mem x
+      k), by rw [sp]; exact us.low, by rw [sp]; exact us.room⟩, (call_setting call).trans same,
     frames_call us same top call listing (fun w mine writable => ?_) ?_, fun K sub => steady_call us same top call (listing.mono fun y m => ?_)⟩
   · change info ∈ decodeCpiInfos u.mem (b + i) n.toNat at m
     rw [hn] at m
@@ -161,7 +166,7 @@ theorem twelve {s : SvmState} {p p4 v : UInt64} {op : UInt32} (e : p4.toNat = p.
 theorem laid_runs {s s0 s1 s2 u : SvmState} {b i d len cnt seeds q : UInt64} {size : Nat} {o : Order} {v : Unit} {data : (UInt64 → UInt8) → UInt64 → Prop}
     (us : Uses size s s0) (e : b.toNat + size = s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (f : Filled s0 s1 b i d.toNat o.accounts)
     (w : Wrote (b.toNat + d.toNat) len.toNat s1 s2) (hd : writeInstruction b (o.program + 8) (b + 40) cnt (b + d) len s2 = .ok v u)
-    (same : u.cpiHandler = s.cpiHandler) (hn : cnt.toNat = o.accounts.length)
+    (same : settingOf u = settingOf s) (hn : cnt.toNat = o.accounts.length)
     (c : 40 + 16 * o.accounts.length ≤ i.toNat ∧ i.toNat + 56 * o.accounts.length ≤ d.toNat ∧ d.toNat + len.toNat ≤ size)
     (dat : ∀ m : UInt64 → UInt8, (∀ x : UInt64, b.toNat + 40 ≤ x.toNat → m x = s2.mem x) → data m (b + d)) (high : ∀ a ∈ o.accounts, Account a.1) :
     Runs [Raw o.program o.accounts len data] (Sent size o s) (sysInvokeSignedC b (b + i) cnt seeds q >>= fun rc => SolanaM.require (rc == 0) rc) u := by
@@ -184,8 +189,9 @@ theorem transfer_runs {system payer target amount : UInt64} {s : SvmState} (room
   refine .next fun b s0 al => .next fun _ s1 d1 => .next fun _ s2 d2 => .next fun _ s3 m1 => .next fun _ s4 m2 => .next fun _ s5 i1 => .next fun _ s6 i2 => .next fun _ u hd => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by simp; omega)
   have n : (200 : UInt64).toNat = 200 := rfl
-  have handled : u.cpiHandler = s.cpiHandler := (handler_ok hd).trans <| (handler_ok i2).trans <| (handler_ok i1).trans <| (handler_ok m2).trans <| (handler_ok m1).trans <|
-    (handler_ok d2).trans <| (handler_ok d1).trans (handler_ok al)
+  have handled : settingOf u = settingOf s := (setting_ok hd).trans <| (setting_ok i2).trans <| (setting_ok i1).trans <|
+      (setting_ok m2).trans <| (setting_ok m1).trans <|
+    (setting_ok d2).trans <| (setting_ok d1).trans (setting_ok al)
   have ad (o : UInt64) (l : o.toNat ≤ 199) : (b + o).toNat = b.toNat + o.toNat := plus (by omega)
   have b40 : (b + 40).toNat = b.toNat + 40 := ad 40 (by decide)
   have b56 : (b + 56).toNat = b.toNat + 56 := ad 56 (by decide)
@@ -235,8 +241,9 @@ theorem allocate_runs {system target size seeds : UInt64} {s : SvmState} (room :
   refine .next fun b s0 al => .next fun _ s1 m1 => .next fun _ s2 i1 => .next fun _ s3 d1 => .next fun _ s4 d2 => .next fun _ u hd => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by simp; omega)
   have n : (128 : UInt64).toNat = 128 := rfl
-  have handled : u.cpiHandler = s.cpiHandler := (handler_ok hd).trans <| (handler_ok d2).trans <| (handler_ok d1).trans <| (handler_ok i1).trans <|
-    (handler_ok m1).trans (handler_ok al)
+  have handled : settingOf u = settingOf s := (setting_ok hd).trans <| (setting_ok d2).trans <| (setting_ok d1).trans <|
+      (setting_ok i1).trans <|
+    (setting_ok m1).trans (setting_ok al)
   have b112 : (b + 112).toNat = b.toNat + 112 := plus (n := 112) (by simp; omega)
   have b116 : (b + 116).toNat = b.toNat + 116 := plus (n := 116) (by simp; omega)
   have q4 : b + 112 + 4 = b + 116 := by rw [UInt64.add_assoc]; rfl
@@ -263,8 +270,9 @@ theorem assign_runs {system target program seeds : UInt64} {s : SvmState} (room 
   refine .next fun b s0 al => .next fun _ s1 m1 => .next fun _ s2 i1 => .next fun _ s3 d1 => .next fun _ s4 d2 => .next fun _ u hd => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by simp; omega)
   have n : (152 : UInt64).toNat = 152 := rfl
-  have handled : u.cpiHandler = s.cpiHandler := (handler_ok hd).trans <| (handler_ok d2).trans <| (handler_ok d1).trans <| (handler_ok i1).trans <|
-    (handler_ok m1).trans (handler_ok al)
+  have handled : settingOf u = settingOf s := (setting_ok hd).trans <| (setting_ok d2).trans <| (setting_ok d1).trans <|
+      (setting_ok i1).trans <|
+    (setting_ok m1).trans (setting_ok al)
   have b112 : (b + 112).toNat = b.toNat + 112 := plus (n := 112) (by simp; omega)
   have b116 : (b + 116).toNat = b.toNat + 116 := plus (n := 116) (by simp; omega)
   obtain rfl := store32_ok.mp d1
@@ -295,27 +303,30 @@ theorem assign_runs {system target program seeds : UInt64} {s : SvmState} (room 
 
 /-! ### A record account -/
 
-/-- What `createRecord` leaves: used stack and called programs. Under `Within` and the spacing and key conditions of
-    `Made.lets`, other accounts retain the bytes specified by `Same`. -/
+/-- What `createRecord` leaves: used stack, called programs and recorded lengths. If the accounts of `K` are `Housed`,
+    payer and target among them, `Lets` says which accounts keep their bytes. -/
 structure Made (payer target : UInt64) (s t : SvmState) : Prop where
   ran : Ran 480 s t
-  handler : t.cpiHandler = s.cpiHandler
-  lets : ∀ (room : UInt64 → Nat) (K : UInt64 → Prop), Within room s → Mutual room K → K payer → K target → Lets room K (fun y => y = payer ∨ y = target) s t
+  setting : settingOf t = settingOf s
+  lets : ∀ (room : UInt64 → Nat) (K : UInt64 → Prop), Housed room K s → K payer → K target →
+      Lets room K (fun y => y = payer ∨ y = target) s t
 
 theorem Made.sent {size : Nat} {payer target : UInt64} {o : Order} {s t : SvmState} (h : Sent size o s t) (l : size ≤ 480)
     (of : ∀ a ∈ o.accounts, a.1 = payer ∨ a.1 = target) : Made payer target s t :=
-  ⟨⟨h.ran.mem, h.ran.low, Nat.le_trans h.ran.room (by omega)⟩, h.handler, fun room K within all k1 k2 => Lets.sent h within all (fun a m => by
+  ⟨⟨h.ran.mem, h.ran.low, Nat.le_trans h.ran.room (by omega)⟩, h.setting, fun room K housed k1 k2 =>
+      Lets.sent h housed (fun a m => by
     rcases of a m with e | e <;> rw [e] <;> assumption) fun a m _ => of a m⟩
 
 /-- **Creating a record account.** Whether it fails or not, it makes at most these calls to the program at `system`, in
     this sequence: the transfer of the lamports that are missing to `fund`, the allocation of `size` bytes and the assignment
-    to the id `owner`. If it succeeds, all of them succeeded. Under `Within` and the spacing and key conditions of
-    `Made.lets`, other accounts retain the bytes specified by `Same`. The id is what stands at `program` when the assignment goes out; it is that of the entry if `program` lies beside the accounts
-    and the calls write data only within `room`. The function checks nothing about the account itself. -/
+    to the id `owner`. If it succeeds, all of them succeeded, and `Made` says what they left. The id is what stands at
+    `program` when the assignment goes out; it is that of the entry if `program` lies beside accounts that are `Housed` at
+    the entry, payer and target among them, and is none of them. The function checks nothing about the account itself. -/
 theorem create_within {payer system target program fund size seeds : UInt64} {s : SvmState} (room : 480 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
     (a1 : Account payer) (a2 : Account target) (own : Near s program) :
     ∃ owner, Runs (creation system payer target (s.readU64 (target + 72)) fund size owner)
-      (fun t => Made payer target s t ∧ ∀ (big : UInt64 → Nat) (K : UInt64 → Prop), Within big s → Mutual big K → K payer → K target → Account program →
+      (fun t => Made payer target s t ∧ ∀ (big : UInt64 → Nat) (K : UInt64 → Prop), Housed big K s → K payer → K target →
+          Account program →
         (∀ y, K y → Beside big y program) → ¬ K program → owner = readPubkey s program)
       (createRecord payer system target program fund size seeds) s := by
   have funded : Runs (if s.readU64 (target + 72) < fund then [fundOrder system payer target (fund - s.readU64 (target + 72))] else [])
@@ -333,48 +344,52 @@ theorem create_within {payer system target program fund size seeds : UInt64} {s 
   have sub {K : UInt64 → Prop} (k1 : K payer) (k2 : K target) : ∀ y, y = payer ∨ y = target → K y := by rintro y (rfl | rfl) <;> assumption
   unfold createRecord creation
   refine LpFeesSettled.Runs.pick funded.1 fun _ t e => ?_
-  have first : Ran 200 s t ∧ t.cpiHandler = s.cpiHandler := by
+  have first : Ran 200 s t ∧ settingOf t = settingOf s := by
     rcases funded.2 _ _ e with rfl | h
     · exact ⟨⟨fun _ _ _ => rfl, Nat.le_refl _, by omega⟩, rfl⟩
-    · exact ⟨h.ran, h.handler⟩
-  have one (big : UInt64 → Nat) (K : UInt64 → Prop) (within : Within big s) (all : Mutual big K) (k1 : K payer) (k2 : K target) :
+    · exact ⟨h.ran, h.setting⟩
+  have one (big : UInt64 → Nat) (K : UInt64 → Prop) (housed : Housed big K s) (k1 : K payer) (k2 : K target) :
       Lets big K (fun y => y = payer ∨ y = target) s t := by
     rcases funded.2 _ _ e with rfl | h
-    · exact Lets.low all.1 rfl fun _ _ => rfl
-    · exact (Made.sent (payer := payer) (target := target) h (by decide) (by simp)).lets big K within all k1 k2
+    · exact Lets.low housed rfl fun _ _ => rfl
+    · exact (Made.sent (payer := payer) (target := target) h (by decide) (by simp)).lets big K housed k1 k2
   have q1 := first.1.room; have q2 := first.1.low
   have two := allocate_runs (system := system) (size := size) (seeds := seeds) (s := t) (by omega) (by omega) a2
   refine LpFeesSettled.Runs.pick (k := [allocateOrder system target size]) (F := fun owner => [assignOrder system target owner]) two.1 fun _ u e' => ?_
   have h2 := two.2 _ _ e'
   have q3 := h2.ran.room; have q4 := h2.ran.low
-  have half (big : UInt64 → Nat) (K : UInt64 → Prop) (within : Within big s) (all : Mutual big K) (k1 : K payer) (k2 : K target) :
+  have half (big : UInt64 → Nat) (K : UInt64 → Prop) (housed : Housed big K s) (k1 : K payer) (k2 : K target) :
       Lets big K (fun y => y = payer ∨ y = target) s u :=
-    (one big K within all k1 k2).trans ((Made.sent (payer := payer) (target := target) h2 (by decide) (by simp)).lets big K (within.of first.2) all k1 k2) (sub k1 k2)
+    (one big K housed k1 k2).trans ((Made.sent (payer := payer) (target := target) h2 (by decide) (by simp)).lets big K
+        (one big K housed k1 k2).housed k1 k2) (sub k1 k2)
   have three := assign_runs (system := system) (program := program) (seeds := seeds) (s := u) (by omega) (by omega) a2 ⟨by have := own.1; omega, own.2⟩
   refine ⟨readPubkey u program, three.1, fun _ v e'' => ?_⟩
   have h3 := three.2 _ _ e''
   have r := (first.1.trans h2.ran).trans h3.ran
-  refine ⟨⟨r, h3.handler.trans (h2.handler.trans first.2), fun big K within all k1 k2 => ?_⟩, fun big K within all k1 k2 ap bp no => ?_⟩
-  · exact (half big K within all k1 k2).trans
-      ((Made.sent (payer := payer) (target := target) h3 (by decide) (by simp)).lets big K (within.of (h2.handler.trans first.2)) all k1 k2) (sub k1 k2)
-  · have k := ((half big K within all k1 k2).spares program ap bp fun m => absurd m no).key (o := 0) ap (by decide)
+  refine ⟨⟨r, h3.setting.trans (h2.setting.trans first.2), fun big K housed k1 k2 => ?_⟩, fun big K housed k1 k2 ap bp no => ?_⟩
+  · exact (half big K housed k1 k2).trans
+      ((Made.sent (payer := payer) (target := target) h3 (by decide) (by simp)).lets big K (half big K housed k1 k2).housed k1 k2)
+          (sub k1 k2)
+  · have k := ((half big K housed k1 k2).spares program ap bp fun m => absurd m no).key (o := 0) ap (by decide)
     rwa [UInt64.add_zero] at k
 
-/-- **What creating a record account keeps.** In an accepted run whose calls write data only within the room of the
-    accounts (`RunFits`), with payer and target beside each other: every account at `x` that is neither of the two and lies
+/-- **What creating a record account keeps.** In an accepted run, with payer and target beside each other and
+    their lengths recorded in the state (`Sized`): every account at `x` that is neither of the two and lies
     beside both keeps its header, except the lamports, and the first 4,104 bytes of its data. -/
 theorem create_keeps {payer system target program fund size seeds x : UInt64} {s t : SvmState} {u : Unit} {big : UInt64 → Nat} (room : 480 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account payer) (a2 : Account target) (own : Near s program)
-    (run : createRecord payer system target program fund size seeds s = .ok u t) (fits : RunFits big (createRecord payer system target program fund size seeds) s)
+    (run : createRecord payer system target program fund size seeds s = .ok u t) (z1 : Sized big s payer) (z2 : Sized big s target)
     (two : Beside big payer target ∧ Beside big target payer) (ax : Account x) (b1 : Beside big payer x) (b2 : Beside big target x) (n1 : x ≠ payer) (n2 : x ≠ target) :
     Same x s t := by
-  obtain ⟨owner, h⟩ := create_within (payer := payer) (system := system) (target := target) (program := program) (fund := fund) (size := size) (seeds := seeds)
-    (s := guarded (Fitting big s) s) room top a1 a2 own
-  have made := (h.2 u _ (fits.run run)).1
+  obtain ⟨owner, h⟩ := create_within (payer := payer) (system := system) (target := target) (program := program)
+      (fund := fund) (size := size) (seeds := seeds) room top a1 a2 own
+  have made := (h.2 u _ run).1
   have self (y : UInt64) : Beside big y y := ⟨Or.inl rfl, fun h => absurd h (Nat.lt_irrefl _)⟩
-  have all : Mutual big fun y => y = payer ∨ y = target :=
-    ⟨by rintro y (rfl | rfl) <;> assumption, by rintro y x (rfl | rfl) (rfl | rfl) <;> first | exact self _ | exact two.1 | exact two.2⟩
-  exact (made.lets big _ (within_guarded big s) all (.inl rfl) (.inr rfl)).spares x ax (by rintro y (rfl | rfl) <;> assumption) fun m => by
+  have housed : Housed big (fun y => y = payer ∨ y = target) s :=
+    ⟨by rintro y (rfl | rfl) <;> assumption,
+      by rintro y x (rfl | rfl) (rfl | rfl) <;> first | exact self _ | exact two.1 | exact two.2,
+      by rintro y (rfl | rfl) <;> assumption⟩
+  exact (made.lets big _ housed (.inl rfl) (.inr rfl)).spares x ax (by rintro y (rfl | rfl) <;> assumption) fun m => by
     rcases m with e | e
     · exact absurd e n1
     · exact absurd e n2

@@ -20,11 +20,11 @@ open PerpUpG0004.LpCollected (role held Covered unpaid)
 open PerpUpG0004.LpFeeCalls (acct)
 open PerpUpG0004.LpCohortCalls (acct_role)
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (RunFits Beside Spaced)
+open PerpUpG0004.CallFrame (Sized Lengths Beside Spaced)
 open PerpUpG0004.CurveChecks (Words arr prog base putKey account holding tokenProgram quoteMint programId programBytes escrowKey feeKey mintKey payerKey derived word
-  room after refused)
+  room sized_all recorded_as after refused)
 open PerpUpG0004.LpCollectChecks (bump poolAddress hashed recordAddress poolWord)
-open PerpUpG0004.LpFeeChecks (moves fitting fitting_within coreProgram dexKey coreBytes)
+open PerpUpG0004.LpFeeChecks (moves adding coreProgram dexKey coreBytes)
 
 /-! ### A stand-in for Core and the System program -/
 
@@ -43,7 +43,7 @@ def acts (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt64) 
   else if op == 7 then [(at' 1 + 88 + Pfl.capital, 0 - amount), (at' 3 + 88 + tokenAmount, amount), (at' 5 + 88 + tokenAmount, 0 - amount)]
   else moves m inv
 
-def programs : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8) := fitting acts
+def programs : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8) := adding acts
 
 /-! ### The state. Account `i` of the instruction is `base i`; the program id lies at `base 17`, the instruction data at `base 18`. -/
 
@@ -100,10 +100,17 @@ def first (i : UInt64) : UInt64 :=
   if i = 0 then 0x5678 else if i = 1 then poolWord else if i = 2 then 0x7777 else if i = 3 then 0x2222 else if i = 4 then 0x3333 else if i = 7 then 0xffff
   else if i = 9 then VAULT_0 else if i = 14 then 0xdddd else recordWord
 
-/-- Written last, so that the theorem below reads them without unfolding the whole state: the list of the accounts, the keys
-    that must differ, and the amounts. -/
+/-- The data length of every account at the entry. The address of the record holds no data yet. -/
+def sizes : List (UInt64 × UInt64) :=
+  [(0, 0), (1, poolSize), (2, 82), (3, marketSize), (4, portfolioSize), (5, 0), (6, 0), (7, tokenSize), (8, 0), (9, tokenSize),
+      (10, 82), (11, 0), (12, 0),
+   (13, 0), (14, tokenSize), (15, 0), (16, 0)]
+
+/-- Written last, so that the theorem below reads them without unfolding the whole state: the list of the accounts, their data
+    lengths, the keys that must differ, and the amounts. -/
 def finals : List (UInt64 × UInt64) :=
   all17.map (fun i => (arr + 8 * i, base i)) ++
+  sizes.map (fun w => (base w.1 + 80, w.2)) ++
   compared.map (fun i => (base i + 8, first i)) ++
   [(base 3 + 88 + Mkt.marketId, 7), (base 1 + 88 + Pool.marketId, 7),
    (base 3 + 88 + Mkt.dex, DEX_0), (base 3 + 88 + Mkt.dex + 8, DEX_1), (base 3 + 88 + Mkt.dex + 16, DEX_2), (base 3 + 88 + Mkt.dex + 24, DEX_3),
@@ -115,21 +122,27 @@ def finals : List (UInt64 × UInt64) :=
 def patched (status leg : UInt8) : SvmState :=
   ((built.writeU32 (base 3 + 88) marketMagic).writeU8 (base 3 + 88 + Mkt.status) status).writeU8 (base 4 + 88 + Pfl.legs + Leg.active) leg
 
-/-- A market with this status; without a leg, the pool has no position in it. -/
+/-- A market with this status; without a leg, the pool has no position in it. The state records for every
+    account the length in its header. -/
 def world (status leg : UInt8) : SvmState :=
-  { GraduationProofs.put (patched status leg) finals with
-    callerProgramId := programBytes, stackSp := 0x200004000, cpiHandler := programs, linkedCalleeProgs := [coreBytes] }
+  let s := GraduationProofs.put (patched status leg) finals
+  { s with
+    callerProgramId := programBytes, stackSp := 0x200004000, cpiHandler := programs, linkedCalleeProgs := [coreBytes],
+    callerSlotOrigDataLens := fun y => some (s.readU64 (y + 80)) }
 
 /-- The market is resolved and the pool has a position in it. -/
 def cohortWorld : SvmState := world 2 1
 
 #guard built.readU64 (base 1 + 8) == poolWord && built.readU64 (base 15 + 8) == recordWord
+#guard sizes.all fun w => built.readU64 (base w.1 + 80) == w.2
 
 /-! ### The premises can be met -/
 
-theorem world_is : cohortWorld.stackSp = 0x200004000 ∧ cohortWorld.cpiHandler = programs ∧ ∀ a, cohortWorld.mem a = (GraduationProofs.put (patched 2 1) finals).mem a := by
+theorem world_is : cohortWorld.stackSp = 0x200004000 ∧ (∀ y, cohortWorld.callerSlotOrigDataLens y = some
+    (cohortWorld.readU64 (y + 80))) ∧
+    ∀ a, cohortWorld.mem a = (GraduationProofs.put (patched 2 1) finals).mem a := by
   unfold cohortWorld world
-  exact ⟨rfl, rfl, fun _ => rfl⟩
+  exact ⟨rfl, recorded_as (GraduationProofs.put (patched 2 1) finals) _ _ _ _, fun _ => rfl⟩
 
 theorem base_at (i : UInt64) (l : i.toNat < 32) : (base i).toNat = 0x400000000 + 0x8000 * i.toNat := by
   unfold base
@@ -145,9 +158,9 @@ theorem apart (i j : UInt64) (li : i.toNat < 32) (lj : j.toNat < 32) : Beside ro
 
 /-- What the theorem below reads in the state. -/
 theorem world_reads : (∀ i ∈ all17, role cohortWorld arr i = base i) ∧ (∀ i ∈ compared, cohortWorld.readU64 (base i + 8) = first i) ∧
-    unpaid cohortWorld (base 1) = 500 ∧ held cohortWorld (base 14) = 600 := by
-  obtain ⟨-, -, mem⟩ := world_is
-  generalize cohortWorld = s at mem ⊢
+    (unpaid cohortWorld (base 1) = 500 ∧ held cohortWorld (base 14) = 600) ∧ ∀ i ∈ all17, Sized room cohortWorld (base i) := by
+  obtain ⟨-, record, mem⟩ := world_is
+  generalize cohortWorld = s at record mem ⊢
   have at' {q x : UInt64} (e : GraduationProofs.seen q finals none = some x) (fits : q.toNat + 8 ≤ 2 ^ 64) : s.readU64 q = x :=
     (read64_same fits fun y _ _ => mem y).trans (GraduationProofs.word e fits (by decide +kernel))
   have slots : ∀ i ∈ all17, role s arr i = base i := by
@@ -158,23 +171,25 @@ theorem world_reads : (∀ i ∈ all17, role cohortWorld arr i = base i) ∧ (�
     intro i m
     simp only [compared, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact at' (by decide) (by decide)
-  exact ⟨slots, names, at' (by decide) (by decide), at' (by decide) (by decide)⟩
+  refine ⟨slots, names, ⟨at' (by decide) (by decide), at' (by decide) (by decide)⟩, fun i m => ?_⟩
+  have all : ∀ i ∈ all17, i ∈ sizes.map Prod.fst := by simp [all17, sizes]
+  obtain ⟨w, mw, rfl⟩ := List.mem_map.mp (all i m)
+  exact sized_all (l := finals) (sizes := sizes) record at' (by decide +kernel) w mw
 
 /-- The premises of `settle_cohort_orders` and of what follows from it (`Accepted`, except that the run succeeds, which a
     `#guard` below evaluates) hold together in `cohortWorld`, and so do those about the release escrow. -/
 theorem cohort_met : Input cohortWorld arr 17 ∧ 8192 ≤ cohortWorld.stackSp.toNat ∧ Near cohortWorld program ∧
-    RunFits room (settleLocked arr data program) cohortWorld ∧ Layout room cohortWorld arr data program ∧
+    Lengths room cohortWorld arr 17 ∧ Layout room cohortWorld arr data program ∧
     Covered cohortWorld (role cohortWorld arr 1) (role cohortWorld arr 14) ∧ held cohortWorld (role cohortWorld arr 14) = 600 := by
-  obtain ⟨sp', handled, -⟩ := world_is
-  obtain ⟨slots, names, words⟩ := world_reads
-  generalize cohortWorld = s at sp' handled slots names words ⊢
+  obtain ⟨sp', -, -⟩ := world_is
+  obtain ⟨slots, names, words, sized⟩ := world_reads
+  generalize cohortWorld = s at sp' slots names words sized ⊢
   have sp : s.stackSp.toNat = 0x200004000 := by rw [sp']; rfl
-  have slot (i : UInt64) (l : i.toNat < 17) : role s arr i = base i := by
+  have mem (i : UInt64) (l : i.toNat < 17) : i ∈ all17 := by
     have all : ∀ k < 17, UInt64.ofNat k ∈ all17 := by decide
     have m := all i.toNat l
-    rw [UInt64.ofNat_toNat] at m
-    exact slots i m
-  have fits : CallFrame.Within room s := fitting_within (f := acts) handled
+    rwa [UInt64.ofNat_toNat] at m
+  have slot (i : UInt64) (l : i.toNat < 17) : role s arr i = base i := slots i (mem i l)
   have acc (i : UInt64) (l : i.toNat < 32) : Account (base i) := by
     have e := base_at i l
     have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -193,7 +208,8 @@ theorem cohort_met : Input cohortWorld arr 17 ∧ 8192 ≤ cohortWorld.stackSp.t
     rw [show s.readU64 _ = _ from slot x lx, show s.readU64 _ = _ from slot j lj] at same
     exact ne ((names x mx).symm.trans ((congrArg (·.w0) same).trans (names j mj)))
   refine ⟨⟨by rw [sp]; decide, by decide, fun i l => by rw [show s.readU64 _ = _ from slot i l]; exact acc i (by omega), fun i j li lj => (spaced i j li lj).1⟩,
-    by rw [sp]; decide, ⟨by rw [sp]; decide, by decide⟩, fits.run_fits _,
+    by rw [sp]; decide, ⟨by rw [sp]; decide, by decide⟩,
+    fun i l => by rw [show s.readU64 _ = _ from slot i l]; exact sized i (mem i l),
     ⟨spaced, ⟨acc 18 (by decide), out 18 (by decide)⟩, ⟨acc 17 (by decide), out 17 (by decide)⟩,
       key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide),
       key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide),

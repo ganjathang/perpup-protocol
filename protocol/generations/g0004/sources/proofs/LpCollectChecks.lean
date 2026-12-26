@@ -11,14 +11,15 @@ import PerpUpG0004.CurveChecks
 import PerpUpG0004.LpCollected
 
 set_option autoImplicit false
+set_option maxRecDepth 4000
 
 namespace PerpUpG0004.LpCollectChecks
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpCollected
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (RunFits Spaced)
+open PerpUpG0004.CallFrame (Lengths Spaced)
 open PerpUpG0004.CurveChecks (Words arr prog base putKey putWords account holding tokenProgram quoteMint programId programBytes userKey escrowKey payoutKey mintKey
-  derived token token_within room place slot_at put_mem laid_out after refused)
+  derived token room sized_all recorded_as place slot_at put_mem laid_out after refused)
 
 /-- The accounts in the order of the instruction, by their place in the world: 0 holder, 1 pool, 2 lot, 3 epoch record, 5 release
     escrow, 6 the holder's quote account, 4 quote mint, 8 Token program. -/
@@ -91,36 +92,48 @@ def built : SvmState :=
 def poolWord : UInt64 := 10004732527894595278
 def recordWord : UInt64 := 10349586788228385458
 
-/-- Written last, so that the theorem below reads them without unfolding the whole state: two computed words, which a `#guard`
-    compares, the keys of the two accounts that the transfer may write, the unpaid amount and the balance of the escrow. -/
+/-- The data length of every account, by its place in the world. -/
+def sizes : List (UInt64 × UInt64) := [(0, 0), (1, poolSize), (2, lotSize), (3, epochEndSize), (4, 82), (5, tokenSize),
+    (6, tokenSize), (8, 0)]
+
+/-- Written last, so that the theorem below reads them without unfolding the whole state: the data lengths and two computed
+    words, which `#guard`s compare, the keys of the two accounts that the transfer may write, the unpaid amount and the balance of
+    the escrow. -/
 def finals (balance : UInt64) : List (UInt64 × UInt64) :=
+  sizes.map (fun w => (base w.1 + 80, w.2)) ++
   [(base 1 + 8, poolWord), (base 3 + 8, recordWord), (base 5 + 8, 0xdddd), (base 6 + 8, 0xeeee), (base 1 + 88 + Pool.settledUnpaid, 500),
    (base 5 + 88 + tokenAmount, balance)]
 
+/-- The state records for every account the length in its header. -/
 def world (balance : UInt64) : SvmState :=
-  { GraduationProofs.put (place built 0 roles) (finals balance) with callerProgramId := programBytes, stackSp := 0x200001000, cpiHandler := token }
+  let s := GraduationProofs.put (place built 0 roles) (finals balance)
+  { s with
+    callerProgramId := programBytes, stackSp := 0x200001000, cpiHandler := token, callerSlotOrigDataLens := fun y =>
+        some (s.readU64 (y + 80)) }
 
 def collecting : SvmState := world 600
 
 #guard built.readU64 (base 1 + 8) == poolWord && built.readU64 (base 3 + 8) == recordWord
+#guard sizes.all fun w => built.readU64 (base w.1 + 80) == w.2
 
 /-! ### The premises can be met -/
 
-theorem world_is (balance : UInt64) : (world balance).stackSp = 0x200001000 ∧ (world balance).cpiHandler = token ∧
+theorem world_is (balance : UInt64) : (world balance).stackSp = 0x200001000 ∧
+    (∀ y, (world balance).callerSlotOrigDataLens y = some ((world balance).readU64 (y + 80))) ∧
     ∀ a, (world balance).mem a = (GraduationProofs.put (place built 0 roles) (finals balance)).mem a := by
   unfold world
-  exact ⟨rfl, rfl, fun _ => rfl⟩
+  exact ⟨rfl, recorded_as (GraduationProofs.put (place built 0 roles) (finals balance)) _ _ _ _, fun _ => rfl⟩
 
 /-- The premises of `collect_orders`, `collect_keeps_covered` and `collect_keeps_record` hold together in `collecting`, except
     that the run succeeds, which a `#guard` below evaluates. -/
 theorem collecting_met : Input collecting arr 8 ∧ Near collecting prog ∧ 2048 ≤ collecting.stackSp.toNat ∧ Spaced room collecting arr 8 ∧
-    RunFits room (collectLocked arr prog) collecting ∧ KeyApart collecting arr 1 [4, 5] ∧ KeyApart collecting arr 3 [4, 5] ∧
+    Lengths room collecting arr 8 ∧ KeyApart collecting arr 1 [4, 5] ∧ KeyApart collecting arr 3 [4, 5] ∧
     role collecting arr 2 ≠ role collecting arr 4 ∧ Covered collecting (role collecting arr 1) (role collecting arr 4) := by
-  obtain ⟨sp', handled, mem⟩ := world_is 600
+  obtain ⟨sp', record, mem⟩ := world_is 600
   change collecting.stackSp = _ at sp'
-  change collecting.cpiHandler = _ at handled
+  change ∀ y, collecting.callerSlotOrigDataLens y = some (collecting.readU64 (y + 80)) at record
   change ∀ a, collecting.mem a = _ at mem
-  generalize collecting = s at sp' handled mem ⊢
+  generalize collecting = s at sp' record mem ⊢
   have sp : s.stackSp.toNat = 0x200001000 := by rw [sp']; rfl
   obtain ⟨-, -, inside⟩ := slot_at built 0 roles (by decide)
   have slot (i : UInt64) (l : i.toNat < roles.length) : s.readU64 (arr + 8 * i) = base roles[i.toNat] := by
@@ -132,12 +145,16 @@ theorem collecting_met : Input collecting arr 8 ∧ Near collecting prog ∧ 204
     have e : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by
       rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
     refine read64_same (by omega) fun y _ m => (mem y).trans (put_mem (finals 600) y (fun w k => ?_) _)
-    simp only [finals, List.mem_cons, List.not_mem_nil, or_false] at k
+    have all : ∀ w ∈ finals 600, w.1.toNat + 8 < 2 ^ 64 ∧ 0x400000000 ≤ w.1.toNat := by decide
     have low : y.toNat < 0x400000000 := by omega
-    rcases k with rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨by decide, Or.inl (Nat.lt_of_lt_of_le low (by decide))⟩
+    exact ⟨(all w k).1, Or.inl (Nat.lt_of_lt_of_le low (all w k).2)⟩
   have at' {q x : UInt64} (e : GraduationProofs.seen q (finals 600) none = some x) (fits : q.toNat + 8 ≤ 2 ^ 64) : s.readU64 q = x :=
     (read64_same fits fun y _ _ => mem y).trans (GraduationProofs.word (s := place built 0 roles) e fits (by decide))
   obtain ⟨inp, spaced⟩ := laid_out sp (by decide) (by simp [roles]) slot
+  have sized : ∀ r ∈ roles, CallFrame.Sized room s (base r) := fun r m => by
+    have all : ∀ r ∈ roles, r ∈ sizes.map Prod.fst := by simp [roles, sizes]
+    obtain ⟨w, mw, rfl⟩ := List.mem_map.mp (all r m)
+    exact sized_all (l := finals 600) (sizes := sizes) record at' (by decide +kernel) w mw
   have s1 : role s arr 1 = base 1 := slot 1 (by decide)
   have s2 : role s arr 2 = base 2 := slot 2 (by decide)
   have s3 : role s arr 3 = base 3 := slot 3 (by decide)
@@ -159,7 +176,8 @@ theorem collecting_met : Input collecting arr 8 ∧ Near collecting prog ∧ 204
     rcases m with rfl | rfl
     · rw [show s.readU64 (arr + 8 * i) = x from r, show s.readU64 (arr + 8 * 4) = base 5 from s4]; exact two.1
     · rw [show s.readU64 (arr + 8 * i) = x from r, show s.readU64 (arr + 8 * 5) = base 6 from s5]; exact two.2
-  refine ⟨inp, ⟨by rw [sp]; decide, by decide⟩, by rw [sp]; decide, spaced, (token_within handled).run_fits _, keyed s1 k1 (by decide), keyed s3 k3 (by decide),
+  refine ⟨inp, ⟨by rw [sp]; decide, by decide⟩, by rw [sp]; decide, spaced,
+    fun i l => by rw [slot i l]; exact sized _ (List.getElem_mem l), keyed s1 k1 (by decide), keyed s3 k3 (by decide),
     by rw [s2, s4]; decide, ?_⟩
   unfold Covered unpaid held
   rw [s1, s4, at' (q := base 1 + 88 + Pool.settledUnpaid) (x := 500) (by decide) (by decide), at' (q := base 5 + 88 + tokenAmount) (x := 600) (by decide) (by decide)]
