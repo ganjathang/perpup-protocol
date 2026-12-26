@@ -20,7 +20,8 @@ stage_proofs() {
 # Every Lean file in a folder named proofs is planned: <sources> <folder of the staged proofs>. The matcher's are
 # compiled where they are; the others are staged and their copy is checked.
 check_inventory() {
-  local file planned count=0
+  local file files planned count=0
+  files="$(find "$1" -path '*/proofs/*.lean')" || return 1
   while IFS= read -r file; do
     case "$file" in
       */matcher/proofs/*) [[ $'\n'"$compiled" == *$'\n'"$file"$'\n'* ]] && planned=1 || planned=0 ;;
@@ -31,7 +32,7 @@ check_inventory() {
       return 1
     fi
     count=$((count + 1))
-  done < <(find "$1" -path '*/proofs/*.lean' | LC_ALL=C sort)
+  done < <(printf '%s' "${files:+$files$'\n'}" | LC_ALL=C sort)
   if (( ! count )); then
     echo "no proofs found in $1" >&2
     return 1
@@ -73,14 +74,18 @@ publish() {
 
 # Run a command that stops what it started when told to: <command...>. Bash hands INT, TERM and HUP on to it and waits.
 scheduled() {
-  local child code=0 stopped=0
+  local child code=0 stopped=0 again
   "$@" &
   child=$!
   trap 'stopped=130; kill -TERM "$child" 2>/dev/null || :' INT
   trap 'stopped=143; kill -TERM "$child" 2>/dev/null || :' TERM
   trap 'stopped=129; kill -TERM "$child" 2>/dev/null || :' HUP
   wait "$child" || code=$?
-  while kill -0 "$child" 2>/dev/null; do wait "$child" || :; done
+  while kill -0 "$child" 2>/dev/null; do
+    again=0
+    wait "$child" || again=$?
+    (( again != 127 )) || break # no child of this shell any more
+  done
   trap - INT TERM HUP
   if (( stopped )); then exit "$stopped"; fi
   return "$code"
