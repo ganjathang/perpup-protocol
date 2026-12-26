@@ -219,10 +219,10 @@ theorem lot_is (flags lot : UInt64) (h : (UInt64 → UInt8) → CpiInvocation �
   exact all (ready flags) (arr + 8 * 10)
 
 /-- In the state in which the redemption with a lot begins, the premise `Zeroes` holds. -/
-theorem zeroes_met : Zeroes CurveChecks.room reserving arr 11 9 10 := by
-  intro _ program fund seeds u v same _ _ _ run
+theorem zeroes_met : Zeroes CurveChecks.room reserving arr prog 11 9 10 := by
+  intro _ _ fund seeds u v c run
   have lot : role reserving arr 10 = base 10 := lot_is 0 (base 10) programs
-  have e : u.cpiHandler = programs := setting_handler same
+  have e : u.cpiHandler = programs := setting_handler c.setting
   rw [lot] at run ⊢
   unfold createRecord at run
   obtain ⟨_, _, e1, run⟩ := bind_ok.mp run

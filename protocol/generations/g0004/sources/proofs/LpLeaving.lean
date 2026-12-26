@@ -64,7 +64,7 @@ inductive Accepted (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt6
       the word of the lot's shares is zero because the System program creates it so (`Zeroes`). -/
   | redeem {data : UInt64} : requestRedeem arr data program s = .ok () t → KeyApart s arr 1 [4, 10] →
       (Lotless s data → role s arr 10 = role s arr 4) →
-      (¬ Lotless s data → KeyApart s arr 10 [0, 3, 4, 5] ∧ Zeroes room s arr 11 9 10) →
+      (¬ Lotless s data → KeyApart s arr 10 [0, 3, 4, 5] ∧ Zeroes room s arr program 11 9 10) →
       Accepted room s t arr program 11 1 [4, 10] [0, 3] [0, 3, 5]
 
 /-- What the history needs to know of such a run. -/
@@ -97,7 +97,9 @@ theorem asked {s : SvmState} {arr : UInt64} (d : readPubkey s (role s arr 5 + 40
 
 /-- **Each of these instructions writes to the pool, to what it creates or closes and to accounts that its orders name, and to
     nothing
-    else.** Which of the accounts `js` a cancellation writes depends on the run: `js'` are those. -/
+    else.** Which of the accounts `js` a cancellation writes depends on the run: `js'` are those. Which account is
+    created, closed or left as a receipt is not kept apart here: `LpAsked.deposit_asked`, `LpAsked.redeem_asked`,
+    `LpPassing.collect_pass` and `LpCancelled.cancel_pass` say it for each. -/
 theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} {n : Nat} {p : UInt64}
     {own bound js : List UInt64} (h : Accepted room s t arr program n p own bound js) (i : Input s arr n) (mine : Near s program)
     (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr n) (lens : Lengths room s arr n) (kp : KeyApart s arr p js) :

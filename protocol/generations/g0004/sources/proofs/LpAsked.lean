@@ -162,7 +162,8 @@ theorem data_laid {b amount : UInt64} {n d : UInt8} {o1 o2 o3 : Unit} {s s1 s2 t
   exact (v1.also ((stored64 d2 (by omega)).wide (by omega) (by omega))).also v3
 
 /-- An accepted transfer is one call that keeps what `Sent` says. The order names `authority` as signer, and no address of the
-    Wrapper signs with it. -/
+    Wrapper signs with it. `Sent` bounds what the call may change; it does not say what data the call has, nor the balances
+    afterwards. -/
 theorem checked_sent {token source mint dest authority amount : UInt64} {decimals : UInt8} {s t : SvmState}
     (h : tokenTransferChecked token source mint dest authority amount decimals s = .ok () t) (room : 376 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account source) (a2 : Account mint) (a3 : Account dest)
@@ -600,7 +601,8 @@ theorem marked_first {v : UInt64} {y : SvmState} (h : storeU64 d 0 v s = .ok u y
     (k.r64 (by omega) (by omega)).trans (SvmState.readU64_writeU64_same ..)⟩
 end
 
-/-- **The request is written**: its mark first, and 208 bytes of its data in all. -/
+/-- **The request is written**: its mark first, and then only within the 208 bytes of its data. State, reserved bytes and owed
+    amounts are not written. -/
 theorem request_written {f : UInt64 → UInt64} {b : UInt64} {u : Unit} {z t : SvmState} {m : List UInt64}
     (h : writeRequest b z = .ok u t) (n : Note f b z m) (m2 : Ask.request ∈ m) (a : Account (f Ask.request)) :
     PerpUpG0003.Steps.Wrote (f Ask.request + 88).toNat 208 z t ∧ t.readU64 (f Ask.request + 88) = requestMagic := by
@@ -989,16 +991,29 @@ theorem deposit_asked {arr data program : UInt64} {s t : SvmState} {room : UInt6
 
 /-! ### RequestRedeem -/
 
-/-- **What the history takes from the System program.** If the address of the new lot has no data and belongs to the System
-    program, then the word of the lot's shares is zero after an accepted `createRecord`. In the state `u` of the creation the called
-    programs are those of `s`, and the accounts of the instruction have their keys. The System program allocates only at an
-    address without data that belongs to it, and the runtime fills the new bytes with zeros. -/
-def Zeroes (room : UInt64 → Nat) (s : SvmState) (arr : UInt64) (n : Nat) (sys lot : UInt64) : Prop :=
-  readPubkey s (role s arr sys + 8) = ⟨0, 0, 0, 0⟩ → ∀ (program fund seeds : UInt64) (u v : SvmState), settingOf u = settingOf s →
-    Housed room (Slots s arr n) u → (∀ y, Slots s arr n y → readPubkey u (y + 8) = readPubkey s (y + 8)) →
-    Unused u (role s arr lot) →
-    createRecord (role s arr 0) (role s arr sys) (role s arr lot) program fund lotSize seeds u = .ok () v →
-    v.readU64 (role s arr lot + 88 + Lot.lock) = 0
+/-- A state `u` in which the run that began in `s` may create the account `lot`: the stack has the room that `createRecord` needs
+    and ends below the accounts, the program id lies above it, the called programs are those of `s`, the accounts of the
+    instruction lie as they should and have their keys, and the account `lot` has the header, except the lamports, and the
+    first 4,104 bytes of data that it had in `s`. -/
+structure Creating (room : UInt64 → Nat) (s : SvmState) (arr program : UInt64) (n : Nat) (lot : UInt64) (u : SvmState) : Prop where
+  stack : 480 ≤ u.stackSp.toNat
+  top : u.stackSp.toNat < ACC_MEM_LO.toNat
+  own : Near u program
+  setting : settingOf u = settingOf s
+  housed : Housed room (Slots s arr n) u
+  names : ∀ y, Slots s arr n y → readPubkey u (y + 8) = readPubkey s (y + 8)
+  still : Same (role s arr lot) s u
+
+/-- **What the history takes from the System program.** If the address of the new lot has no data at the entry and belongs to the
+    System program, then the word of the lot's shares is zero after every accepted `createRecord` for the lot, with the program id
+    of the instruction, that begins in a state as `Creating` describes it. The amount of the funding and the place of the
+    seeds are any; that such a state is reached by the run is not asked. The System program allocates only at an address without
+    data that belongs to it, and the runtime fills the new bytes with zeros. -/
+def Zeroes (room : UInt64 → Nat) (s : SvmState) (arr program : UInt64) (n : Nat) (sys lot : UInt64) : Prop :=
+  readPubkey s (role s arr sys + 8) = ⟨0, 0, 0, 0⟩ → Unused s (role s arr lot) →
+    ∀ (fund seeds : UInt64) (u v : SvmState), Creating room s arr program n lot u →
+      createRecord (role s arr 0) (role s arr sys) (role s arr lot) program fund lotSize seeds u = .ok () v →
+      v.readU64 (role s arr lot + 88 + Lot.lock) = 0
 
 /-- The run so far, from the entry `s` to `z`, with the block. -/
 structure Stage (s : SvmState) (f : UInt64 → UInt64) (b : UInt64) (room : UInt64 → Nat) (K V : UInt64 → Prop) (p : UInt64) (k : Nat)
@@ -1257,7 +1272,7 @@ theorem lotted_opened {s z t : SvmState} {arr data program b : UInt64} {room : U
     (start : Uses k s z) (i : Input s arr 11) (spaced : Spaced room s arr 11) (own : Near s program)
     (stack : k + 1656 ≤ s.stackSp.toNat) (k0 : nameOf s arr 1 ≠ nameOf s arr 0) (k4 : nameOf s arr 1 ≠ nameOf s arr 4)
     (kl : nameOf s arr 1 ≠ nameOf s arr 10) (ks : KeyApart s arr 10 [0, 4]) (sys : readPubkey s (role s arr 9 + 8) = ⟨0, 0, 0, 0⟩)
-    (zero : Zeroes room s arr 11 9 10) (h : openWithLot b (role s arr 1 + 88) data (role s arr 10) z = .ok u t) :
+    (zero : Zeroes room s arr program 11 9 10) (h : openWithLot b (role s arr 1 + 88) data (role s arr 10) z = .ok u t) :
     Unused s (role s arr 10) ∧
       Stage s (asks s arr 9 program) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) (k + 1656) t noted ∧
       t.readU64 (role s arr 10 + 88) = lotMagic ∧ t.readU64 (role s arr 10 + 88 + Lot.lock) = 0 := by
@@ -1278,8 +1293,9 @@ theorem lotted_opened {s z t : SvmState} {arr data program b : UInt64} {room : U
       rcases m with rfl | ⟨j, m, rfl⟩
       · exact kl.symm
       · exact ks j m
-  have empty := zero sys program fund seeds x v g1.goes.lets.setting g1.goes.lets.housed g1.goes.lets.names
-    ⟨(LpCollected.length_at still a10).trans free.1, (still.key a10 (by decide)).trans free.2⟩ run
+  have x1 := us.room; have x2 := us.low
+  have empty := zero sys free fund seeds x v ⟨by omega, by omega, ⟨by have := own.1; omega, own.2⟩, g1.goes.lets.setting,
+    g1.goes.lets.housed, g1.goes.lets.names, still⟩ run
   have nm (j : UInt64) (l : j.toNat < 11) : readPubkey x (role s arr j + 8) = nameOf s arr j := g1.goes.lets.names _ (sl j l)
   have wide : Stage s (asks s arr 9 program) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) _ x noted :=
     ⟨goes_more g1.goes fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
@@ -1304,7 +1320,7 @@ theorem redeem_asked {arr data program : UInt64} {s t : SvmState} {room : UInt64
     (stack : 4096 ≤ s.stackSp.toNat) (run : requestRedeem arr data program s = .ok () t) (spaced : Spaced room s arr 11)
     (lens : Lengths room s arr 11) (kp : KeyApart s arr 1 [0, 3, 5]) (kq : KeyApart s arr 1 [4, 10])
     (alone : Lotless s data → role s arr 10 = role s arr 4)
-    (lot : ¬ Lotless s data → KeyApart s arr 10 [0, 3, 4, 5] ∧ Zeroes room s arr 11 9 10) :
+    (lot : ¬ Lotless s data → KeyApart s arr 10 [0, 3, 4, 5] ∧ Zeroes room s arr program 11 9 10) :
     IsPool s (role s arr 1) program ∧ readPubkey s (role s arr 5 + 40) = tokenProgram ∧ Unused s (role s arr 4) ∧
       Receipt t (role s arr 4) ∧
       (role s arr 10 = role s arr 4 ∨ Unused s (role s arr 10) ∧ t.readU64 (role s arr 10 + 88) = lotMagic ∧
