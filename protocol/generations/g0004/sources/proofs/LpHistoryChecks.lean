@@ -70,6 +70,9 @@ def unmarked (s : SvmState) (js : List UInt64) : Bool := js.all fun j => !marked
 def nameIs (s : SvmState) (x : UInt64) (k : Words) : Bool :=
   s.readU64 (x + 8) == k.1 && s.readU64 (x + 16) == k.2.1 && s.readU64 (x + 24) == k.2.2.1 && s.readU64 (x + 32) == k.2.2.2
 
+/-- The key that the pool at `x` records for its release escrow is `k`. -/
+def namesTill (s : SvmState) (x : UInt64) (k : Words) : Bool := nameIs s (x + 88 + Pool.releaseEscrow - 8) k
+
 /-- The pool's three words, the unpaid amount last. -/
 def books (p : Place) : UInt64 × UInt64 × UInt64 :=
   let a := image p.1 p.2
@@ -92,7 +95,8 @@ def t1 : SvmState := exit one first
 /-- 178 shares stay behind, in the lot at `base 20`. The second line: `clear`, `still` and `apart` of `Redeeming`. -/
 def locks : Bool :=
   let lot := image t1 (base 20)
-  books (first, base 1) == (0, 0, 0) && isTill (first, base 21) && nameIs first (base 21) escrowKey && accepted one &&
+  books (first, base 1) == (0, 0, 0) && isTill (first, base 21) && nameIs first (base 21) escrowKey &&
+    namesTill first (base 1) escrowKey && accepted one &&
   unmarked first [2, 3, 4, 7, 9, 18, 19] && unmarked t1 [2, 3, 4, 7, 9, 16, 17, 18, 19] &&
     ([2, 3, 4, 7, 9, 16, 17, 18, 19].all fun j => !nameIs first (base j) escrowKey) &&
   books (t1, base 1) == (178, 0, 0) && marked (t1, base 20) && lot.word Lot.epoch == 0 && lot.word Lot.start == 0 &&

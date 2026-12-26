@@ -322,8 +322,7 @@ theorem cancel_checked {arr program count : UInt64} {s t : SvmState} (h : cancel
 /-! ### The end of the request -/
 
 /-- **`CancelLpRequest`** changes counters of the pool, closes the request at position 5 or leaves it as a receipt, closes the
-    lot at
-    position 11 if there is one, and writes escrow and destination only if the asset goes out. -/
+    lot at position 11 if there is one, and writes escrow and destination only if the asset goes out. -/
 theorem cancel_pass {arr program count : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 12) (own : Near s program)
     (stack : 4096 ≤ s.stackSp.toNat) (run : cancelLpRequest arr program count s = .ok () t) (spaced : Spaced room s arr 12)
     (lens : Lengths room s arr 12) (alone : count ≠ 12 → role s arr 11 = role s arr 5) (kp : KeyApart s arr 1 [7, 8])

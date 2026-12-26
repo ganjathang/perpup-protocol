@@ -37,7 +37,8 @@ def kept (s t : SvmState) (x : UInt64) : Bool :=
 
 /-- The premises of `Passing` and its conclusions, for a run of `n` accounts with the pool at `p`: every account is at one of the
     places `base i`, which are 32,768 bytes apart, with its length recorded and small enough; two positions with one key hold one
-    account; pool and release escrow are none of the accounts `js`; those at `bound` have no mark before, those at `js`
+    account; the pool records the key of the release escrow, before and after; pool and release escrow are none of the accounts
+    `js`; those at `bound` have no mark before, those at `js`
     none after; the three words of the pool stay, and so does every account that is none of the listed ones; and what
     the run closes or leaves as a receipt, `own`, has no mark of a lot or an epoch record afterwards. -/
 def passes (r : SvmStep Unit) (s : SvmState) (n : Nat) (p : UInt64) (own bound js : List UInt64) : Bool :=
@@ -48,15 +49,16 @@ def passes (r : SvmStep Unit) (s : SvmState) (n : Nat) (p : UInt64) (own bound j
   (all.all fun i => (all.any fun j => role s arr i == base j) && decide ((s.readU64 (role s arr i + 80)).toNat ≤ 10240) &&
     s.callerSlotOrigDataLens (role s arr i) == some (s.readU64 (role s arr i + 80))) &&
   (all.all fun i => all.all fun j => role s arr i == role s arr j || !sameKey s (role s arr i) (role s arr j)) &&
-  apart s p js && (js.all fun j => !nameIs s (role s arr j) escrowKey) &&
+  apart s p js && namesTill s (role s arr p) escrowKey && namesTill t (role s arr p) escrowKey &&
+    (js.all fun j => !nameIs s (role s arr j) escrowKey) &&
   (bound.all fun j => !marked (at' s j)) && (js.all fun j => !marked (at' t j)) &&
   books (at' t p) == books (at' s p) && (all.all fun i => i == p || own.contains i || js.contains i || kept s t (role s arr i)) &&
   own.all fun j => ownedBy programId (at' s j) && !marked (at' t j)
 
 /-! ### The states. The accounts are those of the checks of the redemption, by their place there. -/
 
-/-- 100 shares are locked in the epoch 7, and 500 are unpaid. -/
-def start : SvmState := LpRequestChecks.asking 1
+/-- 100 shares are locked in the epoch 7, and 500 are unpaid. The pool records the key of its release escrow. -/
+def start : SvmState := putKey (LpRequestChecks.asking 1) (base 1 + 88 + Pool.releaseEscrow) escrowKey
 
 /-- The accounts at these places, in this order. -/
 def list (s : SvmState) (l : List UInt64) : SvmState := putKey (lay (l.map fun i => (s, base i)) s) prog programId
@@ -109,7 +111,7 @@ def afterCancel := cancelLpRequest arr prog 12 cancel
 /-- The market is resolved and no share is locked. The 500 of an earlier epoch are still unpaid. -/
 def resolved : SvmState :=
   let s := putWords (LpRequestChecks.asking 0) [(base 1 + 88 + Pool.lockedShares, 0), (base 17 + 88 + tokenAmount, 300)]
-  s.writeU8 (base 3 + 88 + Mkt.status) 2
+  (putKey s (base 1 + 88 + Pool.releaseEscrow) escrowKey).writeU8 (base 3 + 88 + Mkt.status) 2
 
 /-- The instruction asks for 300 shares and at least 1. -/
 def data : UInt64 := 0x2ffffd000

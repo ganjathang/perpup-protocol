@@ -64,7 +64,7 @@ def built : SvmState :=
   let s := account s 0 1 payerKey (0, 0, 0, 0) 0
   let s := account s 1 0 (0, 0, 0, 0) programId poolSize
   let s := ((s.writeU64 p poolMagic).writeU8 (p + Pool.bump) bump).writeU8 (p + Pool.rewardBump) bump
-  let s := putKey s (p + Pool.mint) mintKey
+  let s := putKey (putKey s (p + Pool.mint) mintKey) (p + Pool.releaseEscrow) escrowKey
   let pool := derived (poolAddress p) s
   let s := putKey s (base 1 + 8) pool
   let reward := derived rewardAddress s
@@ -152,6 +152,8 @@ def world (leg : UInt8) : SvmState :=
 def redeemWorld : SvmState := world 1
 
 #guard built.readU64 (base 1 + 8) == poolWord
+#guard (let q := base 1 + 88 + Pool.releaseEscrow
+  (built.readU64 q, built.readU64 (q + 8), built.readU64 (q + 16), built.readU64 (q + 24)) == escrowKey) -- the pool names it
 #guard sizes.all fun w => built.readU64 (base w.1 + 80) == w.2
 #guard compared.all fun i => built.readU64 (base i + 8) == first i
 
