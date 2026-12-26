@@ -37,6 +37,15 @@ node --test protocol/generations/g0004/client/*.test.mjs
 `build.sh` fetches upstream at the pin, compiles Core, OracleAdapter, the matcher, the Register, the Curve, the Wrapper and the Verifier with certification, checks the Lean files with their proofs, builds the faulty Wrappers that the harness expects to be refused, and
 fails when `client/fixtures/lean.json` is not what Lean writes now. The programs go to `protocol/.build/generations/g0004/components/`.
 
+What imports nothing unfinished runs at the same time, in the order of the `import` lines (`schedule.mjs`): by default on
+half the processors and in half the memory, set with `PERPUP_JOBS` and `PERPUP_MEMORY_MB`. A step's output is printed
+when it ends; the first failure names it, stops the others and fails the build.
+
+While working on the Lean files, `build.sh --dev ../g0004-build` does not repeat a step whose source, imports,
+toolchain and pins are unchanged since an earlier `--dev` run. **It is not the release check**: that is the run without
+`--dev`, which starts from clean outputs and is what CI runs. The scheduler's tests need no Lean:
+`node --test protocol/generations/g0004/schedule.test.mjs`.
+
 ## Graduation in two steps
 
 Upstream's Core creates a market without a price, and takes its first price in a later slot. A graduation therefore has two

@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
-# Usage: build.sh [--dry-run] <work directory outside the repository>
+# Usage: build.sh [--dry-run] [--dev] <work directory outside the repository>
 # Builds the pinned Core and OracleAdapter and our matcher, Register, Curve, Wrapper and Verifier with certification, checks the Lean interface and all proofs
 # and compares the tables it writes with the ones the client and the harness use. Core and OracleAdapter must have the
 # hashes of harness/pinned.json.
+# What imports nothing unfinished runs at the same time (schedule.mjs); PERPUP_JOBS and PERPUP_MEMORY_MB limit it,
+# by default to half the processors and half the memory. --dev does not repeat a step whose inputs are unchanged since
+# an earlier --dev run. It is not the release check: that is a run without it, which starts from clean outputs.
 # Writes outside this folder: the upstream checkout, a Lean toolchain if none is on PATH and the build files in the
 # work directory, and the programs with their certification logs in protocol/.build/generations/g0004/components/.
 set -euo pipefail
 
-dry=0
+dry=0 dev=0
 if [[ "${1:-}" == --dry-run ]]; then dry=1; shift; fi
-if [[ $# != 1 || -z "$1" ]]; then
-  echo 'usage: build.sh [--dry-run] <work directory outside the repository>' >&2
+if [[ "${1:-}" == --dev ]]; then dev=1; shift; fi
+if [[ $# != 1 || -z "$1" || "$1" == -* ]]; then
+  echo 'usage: build.sh [--dry-run] [--dev] <work directory outside the repository>' >&2
   exit 2
 fi
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -136,29 +140,56 @@ if (( ! dry )); then
 fi
 run mkdir -p "$stage/components" "$stage/interface/PerpUpG0004" "$stage/matcher/PerpUpG0004/Matcher"
 lean_path="$upstream/.lake/build/lib/lean:$svm/.lake/build/lib/lean"
+# Each step below that compiles or checks Lean is a job; schedule.mjs runs them after the last one is named.
+plan="$stage/plan"
+# Peak megabytes of private memory and seconds of a step, rounded up from a measured run (`/usr/bin/time -l`, "peak
+# memory footprint"; a certification also starts a second Lean). They only limit and order the jobs.
+measured() {
+  case "$1" in
+    percolator.so) echo '2000 600' ;;
+    MatcherQuote) echo '8500 110' ;;
+    MatcherProps) echo '5500 25' ;;
+    LpFeeChecks) echo '1600 170' ;;
+    LpCohortChecks) echo '1600 150' ;;
+    CurveChecks) echo '1600 55' ;;
+    *.so) echo '3000 30' ;; # the other certifications and the faulty Wrappers
+    *) echo '1600 5' ;;
+  esac
+}
+# job <name in measured> <LEAN_PATH> <output files> <source> <needed modules> <further inputs> <command...>
+job() {
+  local cost path="$2" outputs="$3" source="$4" needs="$5" inputs="$6" command
+  cost="$(measured "$1")"
+  shift 6
+  if (( dry )); then run "$@"; return; fi
+  printf -v command ' %q' "$@"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$cost" "$path" "$outputs" "$source" "$needs" "$inputs" "${command# }" >>"$plan"
+}
+# A module: <LEAN_PATH> <root of the source> <folder of the output> <file without .lean>
+module_job() {
+  job "${4##*/}" "$1" "$3/$4.olean" "$2/$4.lean" '' '' \
+    env LEAN_PATH="$1" lean -DwarningAsError=true -R "$2" -o "$3/$4.olean" "$2/$4.lean"
+}
 compile() (
   cd "$upstream"
-  export LEAN_PATH="$lean_path"
+  export LEAN_PATH="$4"
   "$svm/.lake/build/bin/lean-svm" build "$1" "$2" -o "$stage/components/$3" --certify 2>&1 | tee "$stage/components/${3%.so}.log"
   grep -q 'refinement   : CERTIFIED' "$stage/components/${3%.so}.log"
 )
-run compile Percolator.Core.Program Percolator.Core.program percolator.so
-run compile Percolator.OracleAdapter Percolator.Oracle.Adapter.entrypoint oracle_adapter.so
+# A program with certification: <LEAN_PATH> <module> <entry> <file>
+program_job() {
+  job "$4" "$1" "$stage/components/$4"$'\x1f'"$stage/components/${4%.so}.log" '' "$2" '' compile "$2" "$3" "$4" "$1"
+}
+program_job "$lean_path" Percolator.Core.Program Percolator.Core.program percolator.so
+program_job "$lean_path" Percolator.OracleAdapter Percolator.Oracle.Adapter.entrypoint oracle_adapter.so
 
-# The matcher, each module after those it imports.
 matcher_path="$stage/matcher:$lean_path"
 for module in Policy Layout Program; do
-  run env LEAN_PATH="$matcher_path" lean -DwarningAsError=true -R "$matcher" \
-    -o "$stage/matcher/PerpUpG0004/Matcher/$module.olean" "$matcher/PerpUpG0004/Matcher/$module.lean"
+  module_job "$matcher_path" "$matcher" "$stage/matcher" "PerpUpG0004/Matcher/$module"
 done
-compile_matcher() (
-  lean_path="$matcher_path"
-  compile PerpUpG0004.Matcher.Program PerpUpG0004.Matcher.entry matcher.so
-)
-run compile_matcher
+program_job "$matcher_path" PerpUpG0004.Matcher.Program PerpUpG0004.Matcher.entry matcher.so
 for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps; do
-  run env LEAN_PATH="$matcher_path" lean -DwarningAsError=true -R "$matcher/proofs" \
-    -o "$stage/matcher/$module.olean" "$matcher/proofs/$module.lean"
+  module_job "$matcher_path" "$matcher/proofs" "$stage/matcher" "$module"
 done
 
 # The Register, the Curve, the Wrapper and the Verifier with the draft identities and one copy of both policies, and the proofs about them.
@@ -173,27 +204,29 @@ run cp "$here/sources/register/PerpUpG0004/Register/"*.lean "$programs/PerpUpG00
 run cp "$here/sources/curve/PerpUpG0004/Curve/"*.lean "$programs/PerpUpG0004/Curve/"
 run cp "$proofs/"*.lean "$programs/PerpUpG0004/"
 module_of() {
-  run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
-    -o "$programs/PerpUpG0004/$1.olean" "$programs/PerpUpG0004/$1.lean"
+  module_job "$programs_path" "$programs" "$programs" "PerpUpG0004/$1"
 }
+program_modules=() program_imports=''
 for module in Matcher/Policy Policy Register/{Layout,Ids,Support,Governance,Release,Market,Program} \
   Curve/{Layout,Ids,Support,Token,Open,Trade,Reset,Sweep,Handover,Finalize,Program} Wrapper/{Layout,Ids,Support,Reserve,Create,Calls,Graduate} \
   Wrapper/{LpLayout,LpMath,LpRules,LpSupport,LpRecords,LpCalls,LpMarket,LpFees,LpRequest,LpExecute,LpSettle,LpCollect,LpDispatch,Program} \
   Verifier/{Layout,Ids,Support,Release,Evidence,Market,Components,Pool,Graduation,Operating,Program}; do
   module_of "$module"
+  program_modules+=("$module")
+  program_imports+=" PerpUpG0004.${module//\//.}"
 done
-compile_program() (
-  lean_path="$programs_path"
-  compile "PerpUpG0004.$1.Program" "PerpUpG0004.$1.entrypoint" "$2"
-)
-run compile_program Register register.so
-run compile_program Curve curve.so
-run compile_program Wrapper wrapper.so
-run compile_program Verifier verifier.so
-# Every theorem with its axioms: the released checker reads the file, so it runs on the staged copy.
+program_job "$programs_path" PerpUpG0004.Register.Program PerpUpG0004.Register.entrypoint register.so
+program_job "$programs_path" PerpUpG0004.Curve.Program PerpUpG0004.Curve.entrypoint curve.so
+program_job "$programs_path" PerpUpG0004.Wrapper.Program PerpUpG0004.Wrapper.entrypoint wrapper.so
+program_job "$programs_path" PerpUpG0004.Verifier.Program PerpUpG0004.Verifier.entrypoint verifier.so
+# Every theorem with its axioms: the released checker reads the file, so it runs on the staged copy. It compiles the file
+# on its own and so does not wait for the module.
+proved=' '
 prove() {
+  proved+="$1 "
   module_of "$1"
-  run env LEAN_PATH="$programs_path" python3 -B "$check_proofs" "$programs/PerpUpG0004/$1.lean"
+  job "$1" "$programs_path" '' "$programs/PerpUpG0004/$1.lean" '' "$check_proofs" \
+    env LEAN_PATH="$programs_path" python3 -B "$check_proofs" "$programs/PerpUpG0004/$1.lean"
 }
 for module in Steps GraduationSpec VerifierProofs LayoutProof EmptiedProofs; do prove "$module"; done
 
@@ -202,8 +235,7 @@ for module in Steps GraduationSpec VerifierProofs LayoutProof EmptiedProofs; do 
 run mkdir -p "$programs/PerpUpG0003"
 run cp "$steps" "$here/../g0003/sources/tools/proofs/"{Payment,Orders}.lean "$programs/PerpUpG0003/"
 for module in Steps Payment Orders; do
-  run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
-    -o "$programs/PerpUpG0003/$module.olean" "$programs/PerpUpG0003/$module.lean"
+  module_job "$programs_path" "$programs" "$programs" "PerpUpG0003/$module"
 done
 # What the calls of a graduation and of a reservation leave untouched: these use the same reasoning.
 for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationProofs EntryProofs; do prove "$module"; done
@@ -216,17 +248,24 @@ lp_table() { node "$proofs/table.mjs" >"$programs/PerpUpG0004/Wrapper/LpTable.le
 run lp_table
 run mkdir -p "$programs/PerpUpG0003/Feed"
 run cp "$here/../g0003/sources/feed/PerpUpG0003/Feed/Math.lean" "$programs/PerpUpG0003/Feed/"
-run env LEAN_PATH="$programs_path" lean -DwarningAsError=true -R "$programs" \
-  -o "$programs/PerpUpG0003/Feed/Math.olean" "$programs/PerpUpG0003/Feed/Math.lean"
+module_job "$programs_path" "$programs" "$programs" PerpUpG0003/Feed/Math
 module_of Wrapper/LpTable
 for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks LpCreated LpCohortCalls LpCohortStages LpCohortSettled LpCohortChecks; do prove "$module"; done
 prove MintProofs
+# A proof file that no line above names would never be checked.
+for file in "$proofs/"*.lean "$here"/sources/{register,curve}/proofs/*.lean; do
+  module="$(basename "$file" .lean)"
+  [[ "$proved" == *" $module "* ]] || { echo "build.sh does not check $file" >&2; exit 1; }
+done
 
-# Wrappers with one line changed, which the harness expects to be refused.
+# Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are
+# complete by then, and compiles the changed ones again.
 fault_build() (
   directory="$stage/faults/$1"
-  mkdir -p "$directory/PerpUpG0004"
-  cp -R "$programs/PerpUpG0004/." "$directory/PerpUpG0004/"
+  mkdir -p "$directory/PerpUpG0004/"{Matcher,Register,Curve,Wrapper,Verifier}
+  for module in $program_list; do
+    cp "$programs/PerpUpG0004/$module.lean" "$programs/PerpUpG0004/$module.olean" "$(dirname "$directory/PerpUpG0004/$module")/"
+  done
   modules="$(node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004/Wrapper")"
   export LEAN_PATH="$directory:$lean_path"
   for module in $modules; do
@@ -234,17 +273,17 @@ fault_build() (
   done
   cd "$upstream"
   "$svm/.lake/build/bin/lean-svm" build PerpUpG0004.Wrapper.Program PerpUpG0004.Wrapper.entrypoint \
-    -o "$stage/components/faults/fault_$1.so" >"$directory/build.log"
+    -o "$stage/components/faults/fault_$1.so" >"$directory/build.log" || { cat "$directory/build.log"; exit 1; }
 )
+program_list="${program_modules[*]}"
 run mkdir -p "$stage/components/faults"
 for fault in $(node "$here/sources/testing/faults.mjs"); do
-  run fault_build "$fault"
+  job "fault_$fault.so" "$programs_path" "$stage/components/faults/fault_$fault.so" '' "${program_imports# }" \
+    "$here/sources/testing/faults.mjs" fault_build "$fault"
 done
 
-# Each module after those it imports.
 for module in Meta Core OracleAdapter Token Bytes EmitTables CoreProofs OracleAdapterProofs; do
-  run env LEAN_PATH="$stage/interface:$lean_path" lean -DwarningAsError=true -R "$interface" \
-    -o "$stage/interface/PerpUpG0004/$module.olean" "$interface/PerpUpG0004/$module.lean"
+  module_job "$stage/interface:$lean_path" "$interface" "$stage/interface" "PerpUpG0004/$module"
 done
 # `Emit.lean` writes the tables and calls; `Decode.lean` reads the recorded accounts with upstream's decoders.
 written() {
@@ -257,8 +296,28 @@ written() {
     exit 1
   fi
 }
-run written Emit.lean lean.json
-run written Decode.lean decoded.json
+written_job() {
+  job "$2" "$stage/interface:$lean_path" "$stage/$2" "$interface/$1" '' \
+    "$fixtures/keys.json"$'\x1f'"$fixtures/accounts.json"$'\x1f'"$fixtures/$2" written "$1" "$2"
+}
+written_job Emit.lean lean.json
+written_job Decode.lean decoded.json
+
+if (( ! dry )); then
+  export -f compile fault_build written
+  export here interface fixtures programs stage upstream svm work lean_path program_list
+  export PERPUP_STAGE="$stage" PERPUP_BASH="$BASH"
+  PERPUP_LEAN_LIB="$(lean --print-libdir)"
+  export PERPUP_LEAN_LIB
+  unset PERPUP_CACHE PERPUP_CACHE_SALT
+  if (( dev )); then
+    echo 'DEVELOPMENT MODE: steps with unchanged inputs are not run again. This is not the release check.'
+    export PERPUP_CACHE="$work/dev-cache"
+    PERPUP_CACHE_SALT="$(lean --version; echo "$percolator_pin $svm_pin"; cat "$protocol/upstream-pins.json" "$here/build.sh" "$here/schedule.mjs")"
+    export PERPUP_CACHE_SALT
+  fi
+  node "$here/schedule.mjs" "$plan" "$stage/logs"
+fi
 
 # The pin names the programs that it gives.
 pinned() {
@@ -293,4 +352,7 @@ if (( dry )); then
 else
   run cp "$stage/components/"*.so "$stage/components/"*.log "$out/"
   run cp "$stage/components/faults/"*.so "$out/faults/"
+fi
+if (( dev && ! dry )); then
+  echo 'DEVELOPMENT MODE: done. This was not the release check; run build.sh without --dev for that.'
 fi

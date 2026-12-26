@@ -110,7 +110,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - run: node --test protocol/generations/g0004/client/*.test.mjs
+      - run: node --test protocol/generations/g0004/client/*.test.mjs protocol/generations/g0004/schedule.test.mjs
 
   harness:
     name: Generation 4 harness (${{ matrix.profile }})
