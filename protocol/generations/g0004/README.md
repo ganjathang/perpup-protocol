@@ -119,6 +119,10 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `checks_unstarted`, `record_marks` | Successful checks of a handover read the phase open or frozen; the successful record write leaves the handover phase |
 | `reservation_run`, `reserve_money` | An accepted `ReserveMarket` is cut before its accounts are created (`m`), after that (`n`) and at its call of the program in position 8 (`x`) (`ReserveRun`). Under the conditions below, from `m` to the end: accounts outside positions 0 to 4 that lie beside those keep their header except lamports and their first 4,104 data bytes. At the call, the words of the instruction block name account 8's key as the program, op 2, the ceiling that `reservedCeiling` returned (three quarters of `M`, rounded up), the policy's staleness bound and, as the one who gets the rent back, the payer's key as read after the accounts were created. The account list of the block is not covered |
 | `ten_of_entry`, `reserve_money_from_entry` | `reserve_money` with premises about the entry only: the checks before the creation call nobody and leave the list of the ten accounts as it was, so the statement holds from the entry to the end. The payer's key in the block is still the one read after the accounts were created |
+| `reserved_for`, `graduated_for` | An accepted `reserveMarket` had as account 5 an account of the Curve program with the length and mark of a curve record, and as account 1 the address of the market of the given number of the pool of that record's coin and epoch. An accepted `graduate` had such a record as account 24, that pool's address as account 1 and, as account 12, the address of the market of that pool with the number in its data. An address here is the digest of the seeds, a bump and the program; that the bump is the canonical one is not part of it |
+| `serves_own_curve` | A reserved market serves only its own coin and curve: if the account that an accepted `reserveMarket` reserved is account 12 of an accepted `graduate` of the same program, both were given curve records of the same coin and epoch, and the same number. Under the assumption about addresses below |
+| `pool_starts_once`, `market_starts_once` | After any history of a pool (the steps of the pool history further down), an accepted `graduate` that begins with the accounts as they are stored does not create that pool again, and does not start again the market that the pool's own `graduate` started, also if that market was closed and its address reserved anew. The second statement is under the assumption about addresses below |
+| `use_met` | The premises of the last two about the state, the pool and its history hold together in a concrete memory. The accepted runs are evaluated by `#guard`, not proved: the reservation and the start of one market, the refusal of the same start with the pool there, and of a start that names another number |
 | `entered_premises_met`, `handover_premises_met`, `ten_premises_met` | For each of the three money theorems, its premises about one state (layout, room, lengths, keys and, for `graduate_money`, the sums) hold together in a concrete memory. They do not show that an accepted run reaches such a state |
 | `start_premises_met`, `reserve_start_premises_met` | The same for the premises about the entry state of the statements from the entry. They do not show that the program accepts a run from such a state |
 | `sources/proofs/LayoutProof.lean` | The offsets used for Core's and the Adapter's records are upstream's |
@@ -158,6 +162,14 @@ About the functions of the programs, not the compiled binary, and about one acce
   for a sweep. The theorems do not derive this from the checks of the program, nor the layout from the entry point.
 - `graduate_money` assumes that the vault and the market's buffer do not overflow a word with what is added. The
   statements from the entry do not assume it and state the sums modulo 2^64.
+- `serves_own_curve` and `market_starts_once` assume that two different lists of seeds have no common address (`Apart`), for
+  the lists of the two runs only: those of the two markets and, for the first, those of the two pools. `ReserveMarket` is
+  not given the pool as an account, so there the list of its market is taken with every address, one per bump, that the
+  pool's seeds have. Addresses are SHA-256 digests, so the assumption is not proved. For two numbers of one pool it is
+  evaluated over all 256 bumps. Both theorems need the layout at the entry (`Ten`, `Laid`) and the instruction data and the
+  program's id above the stack, as the loader leaves them.
+- `pool_starts_once` and `market_starts_once` take the premises of the pool history: it begins with a pool as the Verifier
+  accepts it (`Fresh`), and each instruction begins with the accounts as they are stored (`Loaded`).
 - `graduate_vault_delta` also assumes that the vault's key is none of the keys of the six accounts that the Curve's `handover`
   gets as writable.
 
@@ -182,17 +194,22 @@ About the functions of the programs, not the compiled binary, and about one acce
 
 Still open about the reservation:
 
-- That a reserved market serves only its coin and its curve. It needs the hash of the pool's address seeds through
-  `graduate`; `../g0003/proofs` states this for the released pool address.
+- That a coin and an epoch have one curve record. The Curve checks the address of its record when it opens a curve and in the
+  `handover`; the Wrapper checks owner, length and mark. The Wrapper also accepts any bump for the pool, and the Verifier only
+  the canonical one. Neither is joined with `serves_own_curve`.
 - That only the Wrapper creates the market, that it starts without a price and that no token moves. The tests look at
   these; no theorem here states them.
-- That it is used once. Successful checks read phase open or frozen and a successful record write leaves the handover
-  phase. That this persists through the calls that follow and through later transactions is open, as are the write of
-  the graduated phase by `FinalizeHandover` and Core's refusal of a second initialisation.
-- That an unused one can be closed again. `reserve_money` shows what the block for Core holds, not the instruction's data
-  pointer, its length, its account list or that the program is Core. Closing needs more than the staleness bound to have
-  passed, then resolution and a successful close; funded pots can prevent it
-  (`harness/tests/graduation/limits.rs`, `an_unused_reservation_returns_its_rent`).
+- That a curve hands its reserve over once. That a pool and its market start once is proved, by the Wrapper's own check.
+  Successful checks of the Curve read phase open or frozen and a successful record write leaves the handover phase. That this
+  persists through the calls that follow and through later transactions is open, as is the write of the graduated phase by
+  `FinalizeHandover`.
+- That a reservation can be closed if it is unused and its pots are empty. `reserve_money` shows what the block for Core
+  holds, not the instruction's data pointer, its length, its account list or that the program is Core. Closing needs more
+  than the staleness bound to have passed, then resolution and a successful close. **Exception:** Core lets anybody pay into
+  the market's buffer and insurance, and does not close a market with money in either. One atom from a stranger is enough
+  (`harness/tests/graduation/limits.rs`, `an_unused_reservation_returns_its_rent`). What stays there is the
+  reservation's rent, the rent of one market account, and what the stranger paid, and the number stays taken. No money of a
+  curve or a pool is in it, and the pool can start with another number.
 
 What Core, the Adapter and the matcher do with the calls is upstream's and the matcher's matter. The two theorems about
 leaving a curve before its market runs are about the released Curve's source, which is unchanged; `../g0003/proofs`
