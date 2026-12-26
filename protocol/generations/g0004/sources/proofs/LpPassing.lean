@@ -469,10 +469,9 @@ def treasury : Pubkey := ⟨Policy.LP_TREASURY_OWNER_0, Policy.LP_TREASURY_OWNER
 
 instance (d q : UInt64) : Silent (requireTreasury d q) := by silent [requireTreasury]
 
-/-- The treasury's quote account belongs to the Token program, and its authority is the treasury. -/
-theorem treasury_ok {dest quote : UInt64} {u : Unit} {s t : SvmState} (h : requireTreasury dest quote s = .ok u t)
-    (room : 32 ≤ s.stackSp.toNat) (n : Near s dest ∧ Near s (dest + 88)) :
-    Uses 32 s t ∧ Purse s dest treasury := by
+/-- Behind the check the treasury's quote account belongs to the Token program, and its authority is the treasury. -/
+theorem treasury_read {dest quote : UInt64} {u : Unit} {s t : SvmState} (h : requireTreasury dest quote s = .ok u t)
+    (room : 32 ≤ s.stackSp.toNat) : Uses 32 s t ∧ Purse t dest treasury := by
   unfold requireTreasury at h
   obtain ⟨o, s0, al, h1⟩ := bind_ok.mp h
   obtain ⟨_, s1, w1, h2⟩ := bind_ok.mp h1
@@ -516,7 +515,19 @@ theorem treasury_ok {dest quote : UInt64} {u : Unit} {s t : SvmState} (h : requi
     rw [v1, v2, v3, v4]
   have paid := Purse.of (good yes)
   rw [named] at paid
-  exact ⟨uses, paid.back uses n⟩
+  exact ⟨uses, paid⟩
+
+/-- The account belonged to the Token program before the check too. -/
+theorem treasury_ok {dest quote : UInt64} {u : Unit} {s t : SvmState} (h : requireTreasury dest quote s = .ok u t)
+    (room : 32 ≤ s.stackSp.toNat) (n : Near s dest) : Uses 32 s t ∧ readPubkey s (dest + 40) = tokenProgram :=
+  have ⟨uses, paid⟩ := treasury_read h room
+  ⟨uses, (uses.name n (by decide)).symm.trans paid.1⟩
+
+/-- And its authority was the treasury, if its data lie above the stack as well. -/
+theorem treasury_purse {dest quote : UInt64} {u : Unit} {s t : SvmState} (h : requireTreasury dest quote s = .ok u t)
+    (room : 32 ≤ s.stackSp.toNat) (n : Near s dest ∧ Near s (dest + 88)) : Uses 32 s t ∧ Purse s dest treasury :=
+  have ⟨uses, paid⟩ := treasury_read h room
+  ⟨uses, paid.back uses n⟩
 
 /-- **`ClaimFees`** writes two words of the pool, and only the fee escrow and the treasury's quote account besides. -/
 theorem claim_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 5) (own : Near s program)
@@ -542,7 +553,7 @@ theorem claim_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Na
   have go2 := past_token <| past_quote <| past_key go1
   obtain ⟨_, z2, tr, go3⟩ := bind_ok.mp go2
   have n3 := near (a 3 (by decide)) top
-  obtain ⟨u2, paid⟩ := treasury_ok tr (by omega)
+  obtain ⟨u2, paid⟩ := treasury_purse tr (by omega)
     ⟨⟨Nat.le_trans q1' n3.1.1, n3.1.2⟩, ⟨Nat.le_trans q1' n3.2.1, n3.2.2⟩⟩
   have u := u1.trans u2
   have q2 := u.room; have q2' := u.low

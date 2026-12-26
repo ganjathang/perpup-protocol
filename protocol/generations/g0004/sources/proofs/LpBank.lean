@@ -198,9 +198,10 @@ theorem Follows.records {M : Ledger} (f : Follows W P E B L) (m : Moved W X B C)
   · have same := m.back (fun q => (x k q n).2 h) h.marked
     exact f.future n k l p (by rw [← same]; exact h)
 
-/-- What every step that is not one of the three must keep of the accounts of a pool: the pool's three words and its escrow's
-    key, every record of the pool, every lot of the pool that holds shares, and that there are no others; and the release
-    escrow keeps Token ownership, length and authority (`Till`) and its balance does not fall. -/
+/-- What every step that is not one of the three must keep of the accounts of a pool: that the pool is one, with the key of its
+    escrow, which it names for none of its other recorded accounts (`PoolOf`); its three words; every record of the pool, every
+    lot of the pool that holds shares, and that there are no others; and the release escrow keeps Token ownership, length and
+    authority (`Till`) and its balance does not fall. -/
 structure Quiet (W P E : Pubkey) (B C : Bank) : Prop where
   pool : PoolOf W E (C P)
   locked : (C P).word Pool.lockedShares = (B P).word Pool.lockedShares

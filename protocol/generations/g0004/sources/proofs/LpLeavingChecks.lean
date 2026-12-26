@@ -42,7 +42,7 @@ def idle (p : Place) : Bool := !marked p || (image p.1 p.2).word 0 == lotMagic &
 
 /-- The premises of `Passing` and its conclusions, for a run of `n` accounts with the pool at `p`: every account is at one of the
     places `base i`, which are 32,768 bytes apart, with its length recorded and small enough; two positions with one key hold one
-    account; the pool records the key of the release escrow, before and after, and for none of its other accounts; the pool is none
+    account; the pool records the key of the release escrow, and for none of its other accounts, before and after; the pool is none
     of the accounts `js`; `Mute` and `Distinct`; and, which now follows, the release escrow is none of the accounts `js`; those at
     `bound` have no mark before, those at `js` none after; the three words of the pool stay, and so does every account that is none
     of the listed ones; and what the run creates, closes or leaves as a receipt, `own`, was the Wrapper's or unused and is no epoch
@@ -56,7 +56,8 @@ def passes (r : SvmStep Unit) (s : SvmState) (n : Nat) (p : UInt64) (own bound j
     s.callerSlotOrigDataLens (role s arr i) == some (s.readU64 (role s arr i + 80))) &&
   (all.all fun i => all.all fun j => role s arr i == role s arr j || !sameKey s (role s arr i) (role s arr j)) &&
   apart s p js && namesTill s (role s arr p) escrowKey && namesTill t (role s arr p) escrowKey &&
-    namesOthers s (role s arr p) escrowKey && mute s n (role s arr p) escrowKey && distinct s (role s arr p) escrowKey &&
+    namesOthers s (role s arr p) escrowKey && namesOthers t (role s arr p) escrowKey &&
+    mute s n (role s arr p) escrowKey && distinct s (role s arr p) escrowKey &&
     (js.all fun j => !nameIs s (role s arr j) escrowKey) &&
   (bound.all fun j => !marked (at' s j)) && (js.all fun j => !marked (at' t j)) &&
   books (at' t p) == books (at' s p) &&

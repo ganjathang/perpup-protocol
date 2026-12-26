@@ -15,7 +15,7 @@
   is proved too: `SettleFees`, `ClaimFees`, `CollectLpRequest`, `CancelLpRequest`, `RedeemResolved`, `RecoverOrphan`,
   `RequestDeposit`, `RequestRedeem` and the execution of a request to deposit. So do `Graduate`, which creates another pool,
   `ReserveMarket`, which creates a market for any curve, and `Identity`, which has no account. That the instructions on another
-  pool leave locked shares and release escrow alone is an open obligation, `Leaves`.
+  pool leave the pool's record, its locked shares and its release escrow alone is an open obligation, `Leaves`.
 
   The history of a pool begins behind its own `Graduate`, with the state that the Verifier accepts (`Graduated`, `Fresh`). That
   `Graduate` is no step of it: a `Graduate` in the history finds the pool there and creates another one.
@@ -108,6 +108,16 @@ theorem drop_last {xs : List UInt64} {x y : UInt64} (m : x ∈ xs ++ [y]) (ne : 
 theorem token_unmarked {a : Stored} (h : W ≠ tokenProgram) (e : a.owner = tokenProgram) : ¬ Marked W a := fun m =>
   h (m.1.symm.trans e)
 
+/-- Owner, length and mark of a pool, and the key `E` of its release escrow: `PoolOf` without the statement about its other
+    accounts. -/
+def PoolHead (W E : Pubkey) (a : Stored) : Prop :=
+  a.owner = W ∧ a.size = poolSize ∧ a.word 0 = poolMagic ∧ a.name Pool.releaseEscrow = E
+
+/-- What the check of a pool says of the stored account, whatever other keys the pool records. -/
+theorem pool_image {x program : UInt64} (h : LpSteps.IsPool s x program) (e : readPubkey s program = W) :
+    PoolHead W (readPubkey s (x + 88 + Pool.releaseEscrow)) (image s x) :=
+  ⟨h.1.trans e, h.2.1, (image_mark h.2.1 (by decide)).trans h.2.2, image_name h.2.1 (by decide) (by decide)⟩
+
 /-- The release escrow of a pool, as the Wrapper reads its key. -/
 theorem pool_escrow {E : Pubkey} {x : UInt64} (h : PoolOf W E (image s x)) :
     readPubkey s (x + 88 + Pool.releaseEscrow) = E :=
@@ -127,11 +137,23 @@ theorem heading_kept {x : UInt64} (a : Account x) (hd : Heading x s t) :
   exact ⟨key_same (by omega) fun b l r => hd b (by omega) (by omega) (by omega),
     read64_same (by omega) fun b l r => hd b (by omega) (by omega) (by omega)⟩
 
-/-- A pool that kept its header and its first words is still that pool. -/
+/-- A pool that kept its header and its first 368 data bytes, up to the key of its release escrow, keeps its head. -/
+theorem head_kept {E : Pubkey} {x : UInt64} (h : PoolHead W E (image s x)) (a : Account x) (hd : Heading x s t)
+    (words : ∀ o : UInt64, o.toNat + 8 ≤ 368 → t.readU64 (x + 88 + o) = s.readU64 (x + 88 + o)) : PoolHead W E (image t x) := by
+  obtain ⟨own, size⟩ := heading_kept a hd
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  have z := size.trans h2
+  have word {o : UInt64} (l : o.toNat + 8 ≤ 368) : (image t x).word o = (image s x).word o := by
+    have p : poolSize.toNat = 640 := rfl
+    rw [image_word z (by omega) (by omega), image_word h2 (by omega) (by omega)]; exact words o l
+  refine ⟨own.trans h1, z, (word (by decide)).trans h3, ?_⟩
+  unfold Stored.name at h4 ⊢
+  rwa [word (by decide), word (by decide), word (by decide), word (by decide)]
+
+/-- A pool that kept its header and its first 432 data bytes, which hold all its recorded keys, is still that pool. -/
 theorem pool_kept {E : Pubkey} {x : UInt64} (h : PoolOf W E (image s x)) (a : Account x) (hd : Heading x s t)
     (words : ∀ o : UInt64, o.toNat + 8 ≤ 432 → t.readU64 (x + 88 + o) = s.readU64 (x + 88 + o)) : PoolOf W E (image t x) := by
-  obtain ⟨own, size⟩ := heading_kept a hd
-  have z := size.trans h.size
+  obtain ⟨own, z, mark, escrow⟩ := head_kept ⟨h.owner, h.size, h.mark, h.escrow⟩ a hd fun o l => words o (by omega)
   have word {o : UInt64} (l : o.toNat + 8 ≤ 432) : (image t x).word o = (image s x).word o := by
     have p : poolSize.toNat = 640 := rfl
     rw [image_word z (by omega) (by omega), image_word h.size (by omega) (by omega)]; exact words o l
@@ -143,8 +165,7 @@ theorem pool_kept {E : Pubkey} {x : UInt64} (h : PoolOf W E (image s x)) (a : Ac
     have n3 : (24 : UInt64).toNat = 24 := rfl
     unfold Stored.name
     rw [word (by omega), word (by omega), word (by omega), word (by omega)]
-  exact ⟨own.trans h.owner, z, (word (by decide)).trans h.mark, (name (by decide)).trans h.escrow,
-    fun o m => by rw [name (recorded_low m)]; exact h.others o m⟩
+  exact ⟨own, z, mark, escrow, fun o m => by rw [name (recorded_low m)]; exact h.others o m⟩
 
 /-- Eight bytes of the data that stay are a word that stays. -/
 theorem word_kept {x o : UInt64} (a : Account x) (l : o.toNat ≤ 4096)
@@ -201,8 +222,8 @@ structure Distinct (P E : Pubkey) : Prop where
 /-- No account that signs the instruction is the pool `P` or its release escrow `E`, and no request that it is given names `P` as
     its user. Both are program addresses of the Wrapper: they have no private key, so only a call that the Wrapper makes can carry
     their signature. The Wrapper never calls itself, and the runtime refuses that a called program calls it back. A request names
-    the account that signed for it: no instruction but `RequestDeposit` and `RequestRedeem` writes that word, and both write the
-    key of their signer. That is read off the program. -/
+    the account that signed for it: only `RequestDeposit` and `RequestRedeem` give an account the mark of a request, and both
+    write the key of their signer as its user. Closing a request clears the mark and the user. That is read off the program. -/
 def Mute (P E : Pubkey) (s : SvmState) (arr program : UInt64) (n : Nat) : Prop :=
   ∀ k : UInt64, k.toNat < n → (s.readU8 (role s arr k + 1) ≠ 0 → nameOf s arr k ≠ P ∧ nameOf s arr k ≠ E) ∧
     (readPubkey s (role s arr k + 40) = readPubkey s program → s.readU64 (role s arr k + 88) = requestMagic →
@@ -1072,9 +1093,11 @@ theorem fresh_follows {W P E : Pubkey} {B : Bank} (h : Fresh W P E B) : Follows 
 
 /-! ### After any history -/
 
-/-- The open obligation: a run that `Other` stands for leaves the shares of the pool as they are and takes nothing from its
-    release escrow. These are the instructions on another pool: every instruction of the Wrapper but `Identity`, `Graduate` and
-    `ReserveMarket`, given another pool than `P`. -/
+/-- The open obligation: a run that `Other` stands for is quiet for the pool `P` (`Quiet`). It leaves the pool's record a pool that
+    names `E` as its release escrow and for none of its other accounts (`PoolOf`), and leaves its three words, its epoch records
+    and its lots with shares as they are, and adds none. The release escrow stays an account of the Token program with the length
+    of a token account and the authority `P` (`Till`), and its balance does not fall. These are the instructions on another
+    pool: every instruction of the Wrapper but `Identity`, `Graduate` and `ReserveMarket`, given another pool than `P`. -/
 def Leaves (W P E : Pubkey) (Other : Bank → Bank → Prop) : Prop :=
   ∀ B C, PoolOf W E (B P) → Till P (B E) → Other B C → Quiet W P E B C
 

@@ -114,14 +114,17 @@ def first : SvmState :=
 def one := LpRequestChecks.ask 21 first
 def t1 : SvmState := exit one first
 
-/-- 178 shares stay behind, in the lot at `base 20`. The second line: `clear`, `still` and `mute` of `Redeeming`, and
-    `Distinct`. -/
+/-- 178 shares stay behind, in the lot at `base 20`. Then `clear`, `still` and `mute` of `Redeeming`,
+    and `Distinct`; and, which now follows, the release escrow is none of the nine accounts that the orders may write, and the
+    pool still names it for none of its other accounts. -/
 def locks : Bool :=
   let lot := image t1 (base 20)
   books (first, base 1) == (0, 0, 0) && isTill (first, base 21) (base 1) && nameIs first (base 21) escrowKey &&
     namesTill first (base 1) escrowKey && namesOthers first (base 1) escrowKey && accepted one &&
   unmarked first [2, 3, 4, 7, 9, 18, 19] && unmarked t1 [2, 3, 4, 7, 9, 16, 17, 18, 19] &&
     mute first 21 (base 1) escrowKey && distinct first (base 1) escrowKey &&
+    ([2, 3, 4, 7, 9, 16, 17, 18, 19].all fun j => !nameIs first (base j) escrowKey) &&
+    namesTill t1 (base 1) escrowKey && namesOthers t1 (base 1) escrowKey &&
   books (t1, base 1) == (178, 0, 0) && marked (t1, base 20) && lot.word Lot.epoch == 0 && lot.word Lot.start == 0 &&
     lot.word Lot.lock == 178 && !marked (t1, base 14)
 
