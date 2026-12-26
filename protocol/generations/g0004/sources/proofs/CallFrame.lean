@@ -52,9 +52,10 @@ def Fits (room : UInt64 → Nat) (m : UInt64 → UInt8) (inv : CpiInvocation) (a
 /-- Every call for which the called program returns success `Fits`, whoever makes it and in whatever memory, also if the
     runtime then refuses its writes. A PREMISE about called programs: `window_of` bounds the window by the length that the
     account has at the call and 10240 bytes, and this speaks of any memory, so also of one where the account is longer than
-    it can become. In a run the runtime model refuses a call that leaves an account more than 10240 bytes longer than at the
-    start of the instruction, as Solana's does, but only if the state records that length (`growth_counts_from_start`). The
-    theorems here neither ask for that record nor use it. -/
+    it can become. In a run the runtime model refuses a call that lengthens a writable account to more than 10240 bytes above
+    its length at the start of the instruction, but only if the state records that length (`growth_counts_from_start`). A
+    call that keeps or shortens the current length passes that check, however long the account is. The theorems here neither
+    ask for the record nor use it. -/
 def Within (room : UInt64 → Nat) (s : SvmState) : Prop :=
   ∀ (m : UInt64 → UInt8) (inv : CpiInvocation), (s.cpiHandler m inv).1 = 0 → Fits room m inv (s.cpiHandler m inv).2
 
@@ -316,8 +317,8 @@ theorem left_long {s : SvmState} {v : UInt64} (h : (match sysInvokeSignedC 0x200
     exact ⟨t, by rw [run, h.1], h.2⟩
   · cases h
 
-/-- **The two lengths of an account must agree.** A called program that changes only the one in the call's account list, or
-    only the one in the account's header, is refused, linked or not, also for an account of another owner. -/
+/-- **Two lengths that disagree are refused**, shown for one writable account of another owner: a called program that hands
+    back 20497 only in the call's account list, or only in the account's header, is refused, linked or not. -/
 theorem proposed_lengths_must_agree (p : UInt64) (place : p = 0x200000410 ∨ p = 0x400000058) :
     (∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign [] none [(p, 20497)]) = .err 1 t) ∧
     (∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign linkedOne none [(p, 20497)]) = .err 1 t) := by
