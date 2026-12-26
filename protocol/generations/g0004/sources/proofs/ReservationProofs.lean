@@ -197,13 +197,66 @@ theorem copy_words {d a : UInt64} {u : Unit} {s t : SvmState} (h : pubkeyCopy d 
   · rw [SvmState.readU64_writeU64_same, other _ (d + 16) (a + 24) _ (by omega) (by omega) (by omega),
       other _ (d + 8) (a + 24) _ (by omega) (by omega) (by omega), other _ d (a + 24) _ (by omega) (by omega) (by omega)]
 
+/-- The same as one key. -/
+theorem copy_key {d a : UInt64} {u : Unit} {s t : SvmState} (h : pubkeyCopy d a s = .ok u t) (w : d.toNat + 32 < 2 ^ 64)
+    (wa : a.toNat + 32 < 2 ^ 64) (apart : d.toNat + 32 ≤ a.toNat ∨ a.toNat + 32 ≤ d.toNat) : readPubkey t d = readPubkey s a := by
+  obtain ⟨w0, w1, w2, w3, -⟩ := copy_words h w wa apart
+  unfold readPubkey; rw [w0, w1, w2, w3]
+
 /-- One more write after a word that is to be kept: the word is read through it. -/
 theorem kept64 {a n : Nat} {s t : SvmState} {p v : UInt64} (e : s.readU64 p = v) (w : Wrote a n s t)
     (h : p.toNat + 8 ≤ a ∨ a + n ≤ p.toNat) (k : p.toNat + 8 ≤ 2 ^ 64) : t.readU64 p = v := (w.r64 h k).trans e
 
+/-- The words `l` stand one after the other from the address `b` on. -/
+def Words (s : SvmState) (b : Nat) (l : List UInt64) : Prop :=
+  ∀ (i : Nat) (h : i < l.length), s.readU64 (UInt64.ofNat (b + 8 * i)) = l[i]
+
+theorem Words.kept {s t : SvmState} {b a n : Nat} {l : List UInt64} (h : Words s b l) (w : Wrote a n s t)
+    (o : b + 8 * l.length ≤ a ∨ a + n ≤ b) (z : b + 8 * l.length < 2 ^ 64) : Words t b l := fun i li => by
+  have e : (UInt64.ofNat (b + 8 * i)).toNat = b + 8 * i := UInt64.toNat_ofNat_of_lt' (by simp [UInt64.size]; omega)
+  exact kept64 (h i li) w (by omega) (by omega)
+
+/-- One more word behind them. -/
+theorem Words.snoc {s t : SvmState} {b a : Nat} {l : List UInt64} {p v : UInt64} (h : Words s b l) (w : Wrote a 8 s t)
+    (e : a = b + 8 * l.length) (ep : p.toNat = a) (r : t.readU64 p = v) (z : a + 8 < 2 ^ 64) : Words t b (l ++ [v]) :=
+  fun i li => by
+  simp only [List.length_append, List.length_cons, List.length_nil] at li
+  by_cases q : i < l.length
+  · rw [List.getElem_append_left q]; exact h.kept w (by omega) (by omega) i q
+  · obtain rfl : i = l.length := by omega
+    rw [List.getElem_concat_length rfl, ← e, ← ep, UInt64.ofNat_toNat]; exact r
+
+/-- One more key behind them, as its four words. -/
+theorem Words.key {s t : SvmState} {b : Nat} {l : List UInt64} {p : UInt64} {k : Pubkey} (h : Words s b l)
+    (w : Wrote p.toNat 32 s t)
+    (e : p.toNat = b + 8 * l.length) (r : readPubkey t p = k) (z : p.toNat + 32 < 2 ^ 64) :
+    Words t b (l ++ [k.w0, k.w1, k.w2, k.w3]) := fun i li => by
+  subst r
+  simp only [List.length_append, List.length_cons, List.length_nil] at li
+  by_cases q : i < l.length
+  · rw [List.getElem_append_left q]; exact h.kept w (by omega) (by omega) i q
+  · rw [List.getElem_append_right (by omega)]
+    have at_ (o : UInt64) (l : o.toNat ≤ 24) : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
+    have low (n : Nat) (o : UInt64) (lo : o.toNat ≤ 24) (en : n = p.toNat + o.toNat) : UInt64.ofNat n = p + o := by
+      rw [en, ← at_ o lo, UInt64.ofNat_toNat]
+    have four : i = l.length ∨ i = l.length + 1 ∨ i = l.length + 2 ∨ i = l.length + 3 := by omega
+    rcases four with rfl | rfl | rfl | rfl
+    · rw [low _ 0 (by decide) (by rw [show (0 : UInt64).toNat = 0 from rfl]; omega), UInt64.add_zero]; simp [readPubkey]
+    · rw [low _ 8 (by decide) (by rw [show (8 : UInt64).toNat = 8 from rfl]; omega)]; simp [readPubkey]
+    · rw [low _ 16 (by decide) (by rw [show (16 : UInt64).toNat = 16 from rfl]; omega)]; simp [readPubkey]
+    · rw [low _ 24 (by decide) (by rw [show (24 : UInt64).toNat = 24 from rfl]; omega)]; simp [readPubkey]
+
+/-- The 26 words behind the op of the call to Core: the policy's terms with the ceiling, then the reward recipient, nobody for the
+    insurance, the pool for the buffer, and who gets the rent back. -/
+def terms (maxOi : UInt64) (reward pool rent : Pubkey) : List UInt64 :=
+  [Policy.MARKET_IM_BPS, Policy.MARKET_MM_BPS, Policy.MARKET_LIQ_FEE_BPS, Policy.MARKET_TRADE_FEE_BPS, Policy.MARKET_MAX_MOVE_BPS,
+    maxOi, Policy.MARKET_MAX_STALENESS_SLOTS, Policy.MARKET_MIN_MM, Policy.MARKET_FUNDING_CFG, Policy.MARKET_MAX_FRONT_BPS,
+    reward.w0, reward.w1, reward.w2, reward.w3, 0, 0, 0, 0, pool.w0, pool.w1, pool.w2, pool.w3, rent.w0, rent.w1, rent.w2, rent.w3]
+
 /-- **The data of the call to Core, as written.** The writes of the block's data, run from `s0` with a continuation `K`,
     hand `K` a state that differs from `s0` only in the block and holds: a new market (op 2), the ceiling `maxOi`, the
-    policy's staleness bound and the payer's key as the one who gets the rent back. -/
+    policy's staleness bound and the payer's key as the one who gets the rent back. If `keys` lies above the block, all 26 words
+    behind the op are `terms`. -/
 theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {arr buf keys maxOi payer : UInt64}
     (w : buf.toNat + 736 < 2 ^ 64) (low : buf.toNat + 736 ≤ payer.toNat) (acc0 : Account payer)
     (slot : buf.toNat + 736 ≤ (arr + 8 * 0).toNat) (slot' : (arr + 8 * 0).toNat + 8 ≤ 2 ^ 64)
@@ -230,7 +283,9 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
       pubkeyCopy (buf + 328 + 177) (AccountView.keyPtr a) >>= fun _ => K) s0 = .ok u t) :
     ∃ x : SvmState, K x = .ok u t ∧ Rest buf 328 736 s0 x ∧ settingOf x = settingOf s0 ∧ x.mem (buf + 328) = 2 ∧
       x.readU64 (buf + 328 + 41) = maxOi ∧ x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
-      (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 → x.readU64 (buf + 328 + 177 + k) = s0.readU64 (payer + 8 + k)) := by
+      (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 → x.readU64 (buf + 328 + 177 + k) = s0.readU64 (payer + 8 + k)) ∧
+      (buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64 → Words x (buf.toNat + 329)
+        (terms maxOi (readPubkey s0 (keys + Keys.reward)) (readPubkey s0 (keys + Keys.pool)) (readPubkey s0 (payer + 8)))) := by
   have hh : settingOf s0 = settingOf s0 := rfl
   have at_ (k : UInt64) (lk : k.toNat ≤ 216) : (buf + 328 + k).toNat = buf.toNat + 328 + k.toNat := by
     have q : (buf + 328).toNat = buf.toNat + 328 := plus (by simp; omega)
@@ -261,6 +316,8 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
     subst lk
     rw [← at_ k (by omega)]
     exact stored64 d (by rw [at_ k (by omega)]; omega)
+  have val {x y : SvmState} {p k v : UInt64} {u : Unit} (d : storeU64 p k v x = .ok u y) : y.readU64 (p + k) = v := by
+    rw [store64_ok.mp d]; exact SvmState.readU64_writeU64_same _ _ _
   nx _x v17 d0 at h hh
   obtain rfl := store8_ok.mp d0
   rw [UInt64.add_zero] at h
@@ -270,26 +327,33 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
   nx _x v18 d1 at h hh
   rw [UInt64.add_zero] at d1
   have s1 := w64 d1 1 rfl (by decide)
+  have none_ : Words (s0.writeU8 (buf + 328) 2) (buf.toNat + 329) [] := fun i li => absurd li (Nat.not_lt_zero _)
+  have ws := none_.snoc s1 (by simp) (at_ 1 (by decide)) (val d1) (by omega)
   have r := r.wrote s1 (by omega)
   have op := (s1.mem (buf + 328) (by omega)).trans op
   nx _x v19 d2 at h hh
   have s9 := w64 d2 9 rfl (by decide)
+  have ws := ws.snoc s9 (by simp) (at_ 9 (by decide)) (val d2) (by omega)
   have r := r.wrote s9 (by omega)
   have op := (s9.mem (buf + 328) (by omega)).trans op
   nx _x v20 d3 at h hh
   have s17 := w64 d3 17 rfl (by decide)
+  have ws := ws.snoc s17 (by simp) (at_ 17 (by decide)) (val d3) (by omega)
   have r := r.wrote s17 (by omega)
   have op := (s17.mem (buf + 328) (by omega)).trans op
   nx _x v21 d4 at h hh
   have s25 := w64 d4 25 rfl (by decide)
+  have ws := ws.snoc s25 (by simp) (at_ 25 (by decide)) (val d4) (by omega)
   have r := r.wrote s25 (by omega)
   have op := (s25.mem (buf + 328) (by omega)).trans op
   nx _x v22 d5 at h hh
   have s33 := w64 d5 33 rfl (by decide)
+  have ws := ws.snoc s33 (by simp) (at_ 33 (by decide)) (val d5) (by omega)
   have r := r.wrote s33 (by omega)
   have op := (s33.mem (buf + 328) (by omega)).trans op
   nx _x v23 d6 at h hh
   have s41 := w64 d6 41 rfl (by decide)
+  have ws := ws.snoc s41 (by simp) (at_ 41 (by decide)) (val d6) (by omega)
   have r := r.wrote s41 (by omega)
   have op := (s41.mem (buf + 328) (by omega)).trans op
   have cap : v23.readU64 (buf + 328 + 41) = maxOi := by
@@ -297,6 +361,7 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
   have c41 := at_ 41 (by decide)
   nx _x v24 d7 at h hh
   have s49 := w64 d7 49 rfl (by decide)
+  have ws := ws.snoc s49 (by simp) (at_ 49 (by decide)) (val d7) (by omega)
   have r := r.wrote s49 (by omega)
   have op := (s49.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap s49 (by omega) (by omega)
@@ -305,26 +370,40 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
   have c49 := at_ 49 (by decide)
   nx _x v25 d8 at h hh
   have s57 := w64 d8 57 rfl (by decide)
+  have ws := ws.snoc s57 (by simp) (at_ 57 (by decide)) (val d8) (by omega)
   have r := r.wrote s57 (by omega)
   have op := (s57.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap s57 (by omega) (by omega)
   have age := kept64 age s57 (by omega) (by omega)
   nx _x v26 d9 at h hh
   have s65 := w64 d9 65 rfl (by decide)
+  have ws := ws.snoc s65 (by simp) (at_ 65 (by decide)) (val d9) (by omega)
   have r := r.wrote s65 (by omega)
   have op := (s65.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap s65 (by omega) (by omega)
   have age := kept64 age s65 (by omega) (by omega)
   nx _x v27 d10 at h hh
   have s73 := w64 d10 73 rfl (by decide)
+  have ws := ws.snoc s73 (by simp) (at_ 73 (by decide)) (val d10) (by omega)
   have r := r.wrote s73 (by omega)
   have op := (s73.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap s73 (by omega) (by omega)
   have age := kept64 age s73 (by omega) (by omega)
   have c81 := at_ 81 (by decide)
+  have same_ : keys + Keys.pool = keys := UInt64.add_zero keys
   nx _x v28 k1 at h hh
+  have k1' := k1
   rw [← UInt64.add_zero (buf + 328 + 81)] at k1
   have s81 := copy_wrote k1 (n := 32) (by decide) (by omega)
+  have high {y : SvmState} (r : Rest buf 328 736 s0 y) (own : buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64) (o : UInt64)
+      (l : o.toNat ≤ 32) : buf.toNat + 736 ≤ (keys + o).toNat ∧ (keys + o).toNat + 32 < 2 ^ 64 ∧
+        readPubkey y (keys + o) = readPubkey s0 (keys + o) := by
+    have e : (keys + o).toNat = keys.toNat + o.toNat := plus (by omega)
+    exact ⟨by omega, by omega, key_same (by omega) fun x _ _ => r.mem x (by omega)⟩
+  have ws := fun (own : buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64) => by
+    obtain ⟨l1, l2, same⟩ := high r own Keys.reward (by decide)
+    exact ws.key s81 (by simp; omega)
+      ((copy_key (a := keys + Keys.reward) k1' (by omega) l2 (.inl (by omega))).trans same) (by omega)
   have r := r.wrote s81 (by omega)
   have op := (s81.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap s81 (by omega) (by omega)
@@ -336,34 +415,52 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
     subst lk
     have : (buf + 328 + 113 + k).toNat = buf.toNat + 441 + k.toNat := by rw [plus (by omega), c113, o113]
     exact (stored64 d (by omega)).wide (by omega) (by omega)
+  have low (k : UInt64) (l : k.toNat ≤ 24) : (buf + 328 + 113 + k).toNat = buf.toNat + 441 + k.toNat := by
+    rw [plus (by omega), c113, o113]
   nx _x v29 z0 at h hh
   have t0 := z z0 0 rfl (by decide)
+  have ws := fun (own : buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64) => (ws own)
+    |>.snoc (stored64 z0 (by rw [low 0 (by decide)]; simp <;> omega)) (by rw [low 0 (by decide)]; simp <;> omega) rfl
+    (val z0) (by rw [low 0 (by decide)]; simp <;> omega)
   have r := r.wrote t0 (by omega)
   have op := (t0.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap t0 (by omega) (by omega)
   have age := kept64 age t0 (by omega) (by omega)
   nx _x v30 z1 at h hh
   have t1 := z z1 8 rfl (by decide)
+  have ws := fun (own : buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64) => (ws own)
+    |>.snoc (stored64 z1 (by rw [low 8 (by decide)]; simp <;> omega)) (by rw [low 8 (by decide)]; simp <;> omega) rfl
+    (val z1) (by rw [low 8 (by decide)]; simp <;> omega)
   have r := r.wrote t1 (by omega)
   have op := (t1.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap t1 (by omega) (by omega)
   have age := kept64 age t1 (by omega) (by omega)
   nx _x v31 z2 at h hh
   have t2 := z z2 16 rfl (by decide)
+  have ws := fun (own : buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64) => (ws own)
+    |>.snoc (stored64 z2 (by rw [low 16 (by decide)]; simp <;> omega)) (by rw [low 16 (by decide)]; simp <;> omega) rfl
+    (val z2) (by rw [low 16 (by decide)]; simp <;> omega)
   have r := r.wrote t2 (by omega)
   have op := (t2.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap t2 (by omega) (by omega)
   have age := kept64 age t2 (by omega) (by omega)
   nx _x v32 z3 at h hh
   have t3 := z z3 24 rfl (by decide)
+  have ws := fun (own : buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64) => (ws own)
+    |>.snoc (stored64 z3 (by rw [low 24 (by decide)]; simp <;> omega)) (by rw [low 24 (by decide)]; simp <;> omega) rfl
+    (val z3) (by rw [low 24 (by decide)]; simp <;> omega)
   have r := r.wrote t3 (by omega)
   have op := (t3.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap t3 (by omega) (by omega)
   have age := kept64 age t3 (by omega) (by omega)
   have c145 := at_ 145 (by decide)
   nx _x v33 k2 at h hh
+  have k2' := k2
   rw [← UInt64.add_zero (buf + 328 + 145)] at k2
   have s145 := copy_wrote k2 (n := 32) (by decide) (by omega)
+  have ws := fun (own : buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64) =>
+    (ws own).key s145 (by simp; omega) ((copy_key k2' (by omega) (by omega) (.inl (by omega))).trans
+      (key_same (by omega) fun x _ _ => r.mem x (by omega))) (by omega)
   have r := r.wrote s145 (by omega)
   have op := (s145.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap s145 (by omega) (by omega)
@@ -384,11 +481,14 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
   have p8 : (AccountView.keyPtr payer).toNat = payer.toNat + 8 :=
     plus (n := 8) (by have : (8 : UInt64).toNat = 8 := rfl; omega)
   obtain ⟨y0, y8, y16, y24, s177⟩ := copy_words k3 (by omega) (by omega) (Or.inl (by omega))
+  have ws := fun (own : buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64) => (ws own)
+    |>.key s177 (by simp; omega) ((copy_key k3 (by omega) (by omega) (.inl (by omega))).trans
+    (key_same (by omega) fun y _ _ => r.mem y (by omega))) (by omega)
   have r := r.wrote s177 (by omega)
   have op := (s177.mem (buf + 328) (by omega)).trans op
   have cap := kept64 cap s177 (by omega) (by omega)
   have age := kept64 age s177 (by omega) (by omega)
-  refine ⟨v35, h, r, hh, op, cap, age, fun k hk => ?_⟩
+  refine ⟨v35, h, r, hh, op, cap, age, fun k hk => ?_, fun own => by rw [same_]; simpa [terms, AccountView.keyPtr] using ws own⟩
   have lk : k.toNat ≤ 24 := by rcases hk with rfl | rfl | rfl | rfl <;> decide
   have val : v35.readU64 (buf + 328 + 177 + k) = v33.readU64 (payer + 8 + k) := by
     have src : AccountView.keyPtr payer = payer + 8 := rfl
@@ -445,17 +545,28 @@ theorem call_split (arr keys : Ptr) (maxOi : UInt64) :
   unfold callCreateMarket toInvoke send
   simp only [bind_assoc, pure_bind]
 
+/-- The instruction that the block at `buf` in `x` holds, as a called program reads it: the program named by account 8, the DEX
+    writable, the market writable and signing, the quote mint and the price-key address read only, and 209 bytes of data. -/
+structure Block (s x : SvmState) (arr buf : UInt64) : Prop where
+  head : Head x buf (s.readU64 (arr + 8 * 8) + 8) (buf + 40) 4 (buf + 328) 209
+  list : decodeCpiMetas x.mem (buf + 40) 4 = ([(s.readU64 (arr + 8 * 2), 1, 0), (s.readU64 (arr + 8 * 1), 1, 1),
+    (s.readU64 (arr + 8 * 3), 0, 0), (s.readU64 (arr + 8 * 4), 0, 0)] : List Seat).map PerpUpG0003.Orders.seen
+
 /-- **The call a reservation makes to Core.** It goes out of the block at `buf` with the accounts 2, 1, 3 and 4 and touches
     nothing else. At that moment its data at `buf + 328` asks for a new market (op 2) with the ceiling `maxOi`, the
-    policy's staleness bound, the payer as the one who gets the rent back, and the program named by account 8. -/
+    policy's staleness bound, the payer as the one who gets the rent back, and the program named by account 8. `Block` says the
+    rest of the instruction; if `keys` lies above the stack in use, all 26 words of the data behind the op are `terms`. -/
 theorem create_call {arr keys maxOi buf seeds : UInt64} {s x : SvmState} (a : Ten s arr)
     (h : toInvoke arr keys maxOi s = .ok (buf, seeds) x) :
     x.readU64 buf = s.readU64 (arr + 8 * 8) + 8 ∧ x.mem (buf + 328) = 2 ∧ x.readU64 (buf + 328 + 41) = maxOi ∧
       x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
       (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 →
         x.readU64 (buf + 328 + 177 + k) = s.readU64 (s.readU64 (arr + 8 * 0) + 8 + k)) ∧
-      ∀ t : SvmState, send (buf, seeds) x = .ok () t →
-        Guard (At s arr [2, 1, 3, 4]) (At s arr [2, 1]) 736 s t := by
+      (∀ t : SvmState, send (buf, seeds) x = .ok () t →
+        Guard (At s arr [2, 1, 3, 4]) (At s arr [2, 1]) 736 s t) ∧ Block s x arr buf ∧
+      (s.stackSp.toNat ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64 → Words x (buf.toNat + 329) (terms maxOi
+        (readPubkey s (keys + Keys.reward)) (readPubkey s (keys + Keys.pool)) (readPubkey s (s.readU64 (arr + 8 * 0) + 8)))) ∧
+      Uses 736 s x ∧ buf.toNat + 736 = s.stackSp.toNat := by
   unfold toInvoke at h
   simp only [keyAt, Wrapper.acc, storeKey, bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
@@ -546,7 +657,7 @@ theorem create_call {arr keys maxOi buf seeds : UInt64} {s x : SvmState} (a : Te
     have src : (s.readU64 (arr + 8 * 0) + 8 + k).toNat = (s.readU64 (arr + 8 * 0)).toNat + 8 + k.toNat := by
       rw [plus (by omega), p8]
     exact read64_same (by omega) fun y _ _ => (f4.only.mem y (by omega)).trans (us.mem y (by omega))
-  obtain ⟨x, h, r, hx, op, cap, age, words⟩ := data_written (arr := arr) (buf := buf) (keys := keys) (maxOi := maxOi)
+  obtain ⟨x, h, r, hx, op, cap, age, words, all⟩ := data_written (arr := arr) (buf := buf) (keys := keys) (maxOi := maxOi)
     (payer := s.readU64 (arr + 8 * 0)) w (by omega) acc0 (by omega) (by omega) (old f4 (k := 0) 0 (by decide)) h
   replace hh := hx.trans hh
   have listed (i : UInt64) (li : i.toNat < 10) : x.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
@@ -599,7 +710,28 @@ theorem create_call {arr keys maxOi buf seeds : UInt64} {s x : SvmState} (a : Te
   obtain ⟨q, rfl⟩ := pure_ok.mp h
   injection q with q1 q2
   subst q1 q2
-  refine ⟨by rw [program, core], op, cap, age, rent_late, fun t run => ?_⟩
+  refine ⟨by rw [program, core], op, cap, age, rent_late, fun t run => ?_, ⟨core ▸ head, ?_⟩, fun own => ?_, ?_⟩
+  rotate_left
+  · have q40 : (buf + 40).toNat = buf.toNat + 40 := plus (n := 40) (by simp; omega)
+    have q104 : (buf + 104).toNat = buf.toNat + 104 := plus (n := 104) (by simp; omega)
+    exact rows_metas _ (rows_keep r _ f4.rows (by simp; omega) (by simp; omega) (fun x h => by simp; omega)
+      (fun x h => by simp; omega))
+  rotate_left
+  · exact ⟨⟨fun y l => ((r.mem y (by omega)).trans (f4.only.mem y (by omega))).trans (us.mem y l),
+      by rw [r.sp, f4.only.sp]; exact us.low,
+      by rw [r.sp, f4.only.sp]; exact us.room, (r.calls.trans f4.only.calls).trans us.calls⟩, e⟩
+  rotate_left
+  · have on (o : UInt64) (l : o.toNat ≤ 32) : readPubkey v16 (keys + o) = readPubkey s (keys + o) := by
+      have e : (keys + o).toNat = keys.toNat + o.toNat := plus (by omega)
+      exact key_same (by omega) fun x _ _ => (f4.only.mem x (by omega)).trans (us.mem x (by omega))
+    have p8 : (s.readU64 (arr + 8 * 0) + 8).toNat = (s.readU64 (arr + 8 * 0)).toNat + 8 :=
+      plus (n := 8) (by have : (8 : UInt64).toNat = 8 := rfl; omega)
+    have payer : readPubkey v16 (s.readU64 (arr + 8 * 0) + 8) = readPubkey s (s.readU64 (arr + 8 * 0) + 8) :=
+      key_same (by omega) fun x _ _ => (f4.only.mem x (by omega)).trans (us.mem x (by omega))
+    have ws := all ⟨by omega, own.2⟩
+    rw [on _ (by decide), on _ (by decide), payer] at ws
+    have len {a b c d} : (terms a b c d).length = 26 := rfl
+    exact (ws.kept hw (.inr (by omega)) (by rw [len]; omega)).kept late (.inl (by rw [len]; omega)) (by rw [len]; omega)
   refine send_guard (b := buf) (i := 104) (cnt := 4) (n := 328) us e top f4 r hh rfl (by simp) run head
     (fun y m => m.mono (by simp))
     fun p m => ?_
@@ -811,7 +943,7 @@ theorem reserve_guard {arr data keys ceiling : UInt64} {m t : SvmState}
       distinct := fun i j li lj q => a.distinct i j li lj (by rwa [names i li, names j lj] at q)
       room := by omega
       top := Nat.lt_of_le_of_lt first.low a.top }
-  obtain ⟨-, -, -, -, -, framed⟩ := create_call an filled
+  obtain ⟨-, -, -, -, -, framed, -⟩ := create_call an filled
   have wide {l k : List UInt64} (sub : l.all (fun i => k.contains i) = true)
     (small : l.all (fun i => decide (i.toNat < 10)) = true) :
       ∀ z, At n arr l z → At m arr k z := fun z ⟨i, mi, e⟩ =>

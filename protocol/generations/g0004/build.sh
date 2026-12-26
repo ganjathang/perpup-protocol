@@ -272,8 +272,9 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
   LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited \
   LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpKeys LpLeaving LpFounded \
-  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse \
-  LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks; do prove "$module"; done
+  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing \
+  LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
+  MarketClosingChecks; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are

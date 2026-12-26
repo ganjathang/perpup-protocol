@@ -238,7 +238,8 @@ fn the_first_failing_check_answers() {
     refused(&none, &[ix], &[], "Wrapper", RELEASE);
 }
 
-/// The rent of an unused reservation returns to its payer when Core closes it, unless somebody paid into its pots.
+/// The rent of an unused reservation returns to its payer when Core closes it, unless somebody paid into its pots. What is in the
+/// insurance becomes a reward at the resolution, and a reward keeps the market open, too.
 #[test]
 fn an_unused_reservation_returns_its_rent() {
     let mut world = World::reserved();
@@ -248,11 +249,18 @@ fn an_unused_reservation_returns_its_rent() {
     world.clock(slot + 9_001, now + 3_600);
     let core_ix = |data: u8, accounts: Vec<AccountMeta>| Instruction { program_id: core(), accounts, data: vec![data] };
     let close = [core_ix(14, vec![w(market)]), core_ix(16, vec![w(market)]), core_ix(26, vec![w(market), w(keeper().pubkey())])];
-    let mut paid = world.clone();
-    let deposit = Instruction { program_id: core(), data: [&[24][..], &1u64.to_le_bytes()].concat(),
-        accounts: vec![r(dex()), w(market), rs(wallet("bob").pubkey()), w(quote_of("bob")), r(quote()), w(vault()), r(TOKEN)] };
-    paid.must(&[deposit], &[&wallet("bob")]);
-    refused(&paid, &close, &[], "Core", 119);
+    // Buffer and insurance: op, place in the market and place after the resolution.
+    for (op, pot, resolved) in [(24, 392, 392), (8, 368, 400)] {
+        let mut paid = world.clone();
+        let deposit = Instruction { program_id: core(), data: [&[op][..], &1u64.to_le_bytes()].concat(),
+            accounts: vec![r(dex()), w(market), rs(wallet("bob").pubkey()), w(quote_of("bob")), r(quote()), w(vault()), r(TOKEN)] };
+        paid.must(&[deposit], &[&wallet("bob")]);
+        assert_eq!(paid.word(market, pot), 1);
+        refused(&paid, &close, &[], "Core", 119);
+        paid.must(&close[..2], &[]);
+        assert_eq!(paid.word(market, resolved), 1);
+        refused(&paid, &close[2..], &[], "Core", 119);
+    }
     let before = world.lamports(keeper().pubkey());
     accepted(&mut world, &close, &[]);
     assert!(!world.exists(market));

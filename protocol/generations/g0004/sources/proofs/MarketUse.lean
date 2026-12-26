@@ -364,16 +364,53 @@ structure Serves (W coin : Pubkey) (epoch : List UInt8) (number : UInt64) (P K :
   pool : At W (seeds poolTag coin epoch) P
   market : At W (seeds marketTag P (u64ToLeBytes number)) K
 
-/-- **What an accepted `reserveMarket` has checked of the market**: account 1 has the address of the market of this number of the
-    pool of the coin and epoch of account 5, a record of the Curve program. -/
-theorem reserved_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : reserveMarket arr data program s = .ok u t)
+/-- What `checkReserveAddresses` writes lies behind the pool and the reward address in the block `keys`. -/
+theorem check_addresses_writes {arr program keys : UInt64} {u : Unit} {s t : SvmState}
+    (h : checkReserveAddresses arr program keys s = .ok u t) (room : 1000 ≤ s.stackSp.toNat) (above : s.stackSp.toNat ≤ keys.toNat)
+    (fit : keys.toNat + 184 ≤ ACC_MEM_LO.toNat) : Writes (Span (keys + Keys.adapter) 120) 360 s t := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have at_ (o : UInt64) (l : o.toNat ≤ 184) : (keys + o).toNat = keys.toNat + o.toNat := plus (by omega)
+  have o64 : (keys + Keys.adapter).toNat = keys.toNat + 64 := at_ 64 (by decide)
+  have o96 : (keys + Keys.program).toNat = keys.toNat + 96 := at_ 96 (by decide)
+  have o128 : (keys + Keys.bump).toNat = keys.toNat + 128 := at_ 128 (by decide)
+  have o144 : (keys + Keys.found).toNat = keys.toNat + 144 := at_ 144 (by decide)
+  have wide {j : Nat} {out : UInt64} {x y : SvmState} (b : Writes (Span out 32) j x y)
+      (l : keys.toNat + 64 ≤ out.toNat ∧ out.toNat ≤ keys.toNat + 152) : Writes (Span (keys + Keys.adapter) 120) j x y :=
+    b.mono fun x z => by have z1 := z.1; have z2 := z.2; exact ⟨by omega, by omega⟩
+  unfold checkReserveAddresses at h
+  take_step _x v1 q1 at h
+  have w1 := wide (find_numbered_writes q1 (by omega) (by omega) (by omega)) (by omega)
+  have r1 := w1.room; have l1 := w1.low
+  past h
+  past h
+  take_step _x v2 q2 at h
+  have w2 := w1.wrote (CallFrame.stored8 q2) fun x l r => Or.inr ⟨by omega, by omega⟩
+  have r2 := w2.room; have l2 := w2.low
+  past h
+  past h
+  take_step _x v3 q3 at h
+  have w3 := w2.trans (wide (find_numbered_writes q3 (by omega) (by omega) (by omega)) (by omega))
+  have r3 := w3.room; have l3 := w3.low
+  take_step _x v4 q4 at h
+  have w4 := w3.wrote (store_key_wrote q4 (by omega)) fun x l r => Or.inr ⟨by omega, by omega⟩
+  have r4 := w4.room; have l4 := w4.low
+  take_step _x v5 q5 at h
+  have w5 := w4.trans (wide (find_pair_writes q5 (by omega) (by omega) (by omega)) (by omega))
+  past h
+  rw [reads h]
+  exact w5
+
+/-- The same for a run cut into its parts: the pool is the first address in the block `keys` when the market is created. The block
+    lies above the stack in use then. -/
+theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m n x t : SvmState}
+    (run : ReservationProofs.ReserveRun arr data program keys c ceiling buf seeds' s m n x t)
     (a : ReservationProofs.Ten s arr) (nd : Near s data) (ng : Near s program) :
-    IsCurve s (role s arr 5) ∧ ∃ P, Serves (readPubkey s program) (coinOf s (role s arr 5)) (epochOf s (role s arr 5))
-      (s.readU64 (data + 1)) P (nameOf s arr 1) := by
+    IsCurve s (role s arr 5) ∧ Serves (readPubkey s program) (coinOf s (role s arr 5)) (epochOf s (role s arr 5))
+      (s.readU64 (data + 1)) (readPubkey m (keys + Keys.pool)) (nameOf s arr 1) ∧
+      m.stackSp.toNat ≤ keys.toNat ∧ keys.toNat + 184 = s.stackSp.toNat := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := a.top; have room := a.room
   have d1 := nd.1; have d2 := nd.2; have g1 := ng.1; have g2 := ng.2
-  obtain ⟨keys, c, ceiling, buf, seeds', m, n, x, run⟩ := ReservationProofs.reservation_run h
   have h := run.prefix_
   clear run
   unfold ReservationProofs.toCreate at h
@@ -414,7 +451,11 @@ theorem reserved_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h 
   past h
   take_step _x v2 h2 at h
   take_step _x v3 h3 at h
-  clear h
+  obtain ⟨z, zm⟩ := pure_ok.mp h
+  injection z with z1 z2
+  clear h z2
+  replace z1 := z1.symm; replace zm := zm.symm
+  subst z1 zm
   refine ⟨curve, ?_⟩
   subst ec
   unfold derivePool at h2
@@ -427,6 +468,7 @@ theorem reserved_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h 
   have r1 := a1.room; have l1 := a1.low
   have a2 := find_pair_writes q2 (by omega) (by omega) (by omega)
   have r2 := a2.room; have l2 := a2.low
+  have rest := check_addresses_writes h3 (by omega) (by omega) (by omega)
   unfold checkReserveAddresses at h3
   take_step _x w3 q3 at h3
   have second := find_numbered_at q3 (by omega) (by omega) ⟨by rw [o0]; omega, by rw [o0]; omega⟩ ⟨by omega, by omega⟩
@@ -450,7 +492,11 @@ theorem reserved_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h 
     plus (by simp [Crv.epoch]; omega)
   have m16 : Crv.mint.toNat ≤ 100 := by decide
   have m12 : Crv.epoch.toNat ≤ 100 := by decide
-  refine ⟨readPubkey w1 (k + Keys.pool), ⟨?_, ?_⟩⟩
+  have o64 : (k + Keys.adapter).toNat = k.toNat + 64 := on 64 (by decide)
+  have last : readPubkey v3 (k + Keys.pool) = readPubkey w1 (k + Keys.pool) :=
+    (writes_key rest (by rw [o0]; omega) (fun x l r z => by have := z.1; rw [o0] at r; omega) (by rw [o0]; omega)).trans pool
+  rw [last]
+  refine ⟨⟨?_, ?_⟩, by have := rest.low; omega, e⟩
   · rwa [u1.key (p := program) (by omega) (by omega), u1.key (p := role s arr 5 + 88 + Crv.mint) (by omega) (by omega),
       uses_bytes u1 (p := role s arr 5 + 88 + Crv.epoch) (by omega) (by omega)] at first
   · have id : readPubkey v2 program = readPubkey s program := key_same (by omega) fun x l _ => high2 x (by omega)
@@ -462,6 +508,16 @@ theorem reserved_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h 
     have name : readPubkey w3 (role s arr 1 + 8) = nameOf s arr 1 := key_same (by omega) fun x l _ => high3 x (by omega)
     rw [slot1, name] at same
     rwa [id, pool, kept, ← same] at second
+
+/-- **What an accepted `reserveMarket` has checked of the market**: account 1 has the address of the market of this number of the
+    pool of the coin and epoch of account 5, a record of the Curve program. -/
+theorem reserved_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : reserveMarket arr data program s = .ok u t)
+    (a : ReservationProofs.Ten s arr) (nd : Near s data) (ng : Near s program) :
+    IsCurve s (role s arr 5) ∧ ∃ P, Serves (readPubkey s program) (coinOf s (role s arr 5)) (epochOf s (role s arr 5))
+      (s.readU64 (data + 1)) P (nameOf s arr 1) := by
+  obtain ⟨keys, c, ceiling, buf, seeds', m, n, x, run⟩ := ReservationProofs.reservation_run h
+  obtain ⟨curve, serves, -⟩ := reserved_run run a nd ng
+  exact ⟨curve, _, serves⟩
 
 /-- The words of the program's block that the address checks read. -/
 structure Asks (s : SvmState) (ctx data program c : UInt64) : Prop where
