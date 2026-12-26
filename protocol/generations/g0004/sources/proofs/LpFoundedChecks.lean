@@ -273,6 +273,7 @@ def founds (r : SvmStep Unit) (s : SvmState) (n : Nat) (own bound js created : L
     s.callerSlotOrigDataLens (base i) == some (s.readU64 (base i + 80))) &&
   (all.all fun i => all.all fun j => i == j || !sameKey s (base i) (base j)) &&
   isTill (s, till) && nameIs s till escrowKey && namesTill s pool escrowKey && ownedBy programId (s, pool) &&
+    s.readU64 (pool + 80) == poolSize && s.readU64 (pool + 88) == poolMagic &&
     books (s, pool) == (100, 7, 500) && held s till == 600 &&
   (bound.all fun j => !sameKey s pool (base j) && !sameKey s till (base j) && !marked (s, base j)) &&
   (js.all fun j => !marked (t, base j)) &&
@@ -306,9 +307,10 @@ def begins (t : SvmState) : Bool :=
     books (t, base 1) == (0, 0, 0) && isTill (t, base 17) && held t (base 17) == 0 &&
     sameKey t (base 1 + 88 + Pool.releaseEscrow - 8) (base 17) && t.readU64 (base 8 + 80) == 0
 
-/- One line for all, so that the run is made once. Of the nine accounts that are created the receiver, 8, is closed again. -/
+/- One line for all, so that the run is made once. Of the nine accounts that are created, all without data at the entry, the
+   receiver, 8, is closed again, so `founds` is asked about the other eight. -/
 #guard founds graduated graduating 30 [1] [0, 9, 11, 25, 26] [0, 8, 9, 11, 12, 14, 15, 16, 17, 19, 21, 22, 24, 25, 26]
-  (unborn.erase 8) && begins final
+  (unborn.erase 8) && graduating.readU64 (base 8 + 80) == 0 && begins final
 
 /-! ### The premises can be met (proved) -/
 
@@ -418,19 +420,21 @@ theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 �
     rw [none_ i li] at this
     exact absurd this (by decide)
 
-/-- A state in which `Identity` is asked with the right commitment. -/
+/-- A state in which `Identity`, opcode 1, is asked with the right commitment. -/
 def asking : SvmState :=
-  GraduationProofs.put blank [(data, 0), (data + 16, data + 63), (data + 24, 33), (data + 64, COMMITMENT_0),
+  GraduationProofs.put blank [(data, 0), (data + 16, data + 63), (data + 24, 33), (data + 63, 1), (data + 64, COMMITMENT_0),
     (data + 72, COMMITMENT_1),
     (data + 80, COMMITMENT_2), (data + 88, COMMITMENT_3)]
 
-/-- The premises of `Answering` hold together, the accepted run included. -/
-theorem answering_met (B : Bank) : Answering B B asking asking arr data := by
-  have w (p v : UInt64) (h : GraduationProofs.seen p [(data, 0), (data + 16, data + 63), (data + 24, 33), (data + 64, COMMITMENT_0),
+/-- The premises of `Answering` hold together, the accepted run included. The instruction's data begins with the opcode. -/
+theorem answering_met (B : Bank) : Answering B B asking asking arr data ∧ asking.readU8 (asking.readU64 (data + 16)) = 1 := by
+  have w (p v : UInt64) (h : GraduationProofs.seen p [(data, 0), (data + 16, data + 63), (data + 24, 33), (data + 63, 1),
+      (data + 64, COMMITMENT_0),
       (data + 72, COMMITMENT_1), (data + 80, COMMITMENT_2), (data + 88, COMMITMENT_3)] none = some v) (l : p.toNat + 8 < 2 ^ 64) :
       asking.readU64 p = v := GraduationProofs.word h (by omega) (by decide +kernel)
   have count : asking.readU64 data = 0 := w _ _ (by decide +kernel) (by decide)
-  refine ⟨?_, ?_⟩
+  have start : asking.readU64 (data + 16) = data + 63 := w _ _ (by decide +kernel) (by decide)
+  refine ⟨⟨?_, ?_⟩, by rw [start]; decide +kernel⟩
   · have load {p o v : UInt64} (h : asking.readU64 (p + o) = v) : loadU64 p o asking = .ok v asking := load64_ok.mpr ⟨h.symm, rfl⟩
     have key : keyIs (data + 63 + 1) COMMITMENT_0 COMMITMENT_1 COMMITMENT_2 COMMITMENT_3 asking = .ok true asking := by
       unfold keyIs

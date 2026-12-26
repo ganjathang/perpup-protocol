@@ -688,19 +688,30 @@ theorem pool_keys_wrote {arr p : UInt64} {u : Unit} {s t : SvmState} (h : poolKe
   rd h
   exact copy_behind h (by decide) w
 
+/-- A word written into the record. -/
+theorem put_word {p o v : UInt64} {u : Unit} {s t : SvmState} (h : storeU64 p o v s = .ok u t) (l : o.toNat + 8 ≤ 640)
+    (w : p.toNat + 640 < 2 ^ 64) : Wrote p.toNat 640 s t := store64_ok.mp h ▸ in64 l w
+
+theorem put_byte {p o : UInt64} {v : UInt8} {u : Unit} {s t : SvmState} (h : storeU8 p o v s = .ok u t) (l : o.toNat + 1 ≤ 640)
+    (w : p.toNat + 640 < 2 ^ 64) : Wrote p.toNat 640 s t := store8_ok.mp h ▸ in8 l w
+
+theorem put_half {p o : UInt64} {v : UInt16} {u : Unit} {s t : SvmState} (h : storeU16 p o v s = .ok u t) (l : o.toNat + 2 ≤ 640)
+    (w : p.toNat + 640 < 2 ^ 64) : Wrote p.toNat 640 s t := store16_ok.mp h ▸ in16 l w
+
 /-- A word written into the record behind its first one. -/
-theorem put_word {p o v : UInt64} {u : Unit} {s t : SvmState} (h : storeU64 p o v s = .ok u t) (l : 8 ≤ o.toNat ∧ o.toNat + 8 ≤ 640)
+theorem put_word_behind {p o v : UInt64} {u : Unit} {s t : SvmState} (h : storeU64 p o v s = .ok u t)
+    (l : 8 ≤ o.toNat ∧ o.toNat + 8 ≤ 640)
     (w : p.toNat + 640 < 2 ^ 64) : Wrote (p.toNat + 8) 632 s t := by
   have e : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
   exact store64_ok.mp h ▸ (wrote64 s (by omega)).wide (by omega) (by omega)
 
-theorem put_byte {p o : UInt64} {v : UInt8} {u : Unit} {s t : SvmState} (h : storeU8 p o v s = .ok u t)
+theorem put_byte_behind {p o : UInt64} {v : UInt8} {u : Unit} {s t : SvmState} (h : storeU8 p o v s = .ok u t)
     (l : 8 ≤ o.toNat ∧ o.toNat + 1 ≤ 640)
     (w : p.toNat + 640 < 2 ^ 64) : Wrote (p.toNat + 8) 632 s t := by
   have e : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
   exact store8_ok.mp h ▸ (wrote8 s).wide (by omega) (by omega)
 
-theorem put_half {p o : UInt64} {v : UInt16} {u : Unit} {s t : SvmState} (h : storeU16 p o v s = .ok u t)
+theorem put_half_behind {p o : UInt64} {v : UInt16} {u : Unit} {s t : SvmState} (h : storeU16 p o v s = .ok u t)
     (l : 8 ≤ o.toNat ∧ o.toNat + 2 ≤ 640)
     (w : p.toNat + 640 < 2 ^ 64) : Wrote (p.toNat + 8) 632 s t := by
   have e : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
@@ -740,14 +751,14 @@ theorem write_pool_wrote {ctx arr values clock : UInt64} {u : Unit} {s t : SvmSt
     ⟨((wrote64 s (by omega)).wide (Nat.le_refl _) (by omega)).also (late.wide (by omega) (by omega)),
       (late.r64 (by omega) (by omega)).trans (SvmState.readU64_writeU64_same _ _ _)⟩
   rd h
-  wr put_byte h w
+  wr put_byte_behind h w
   rd h
-  wr put_byte h w
+  wr put_byte_behind h w
   rd h
   rd h
-  wr put_byte h w
+  wr put_byte_behind h w
   rd h
-  wr put_half h w
+  wr put_half_behind h w
   cp h w
   have next := bind_ok.mp h
   clear h
@@ -756,19 +767,19 @@ theorem write_pool_wrote {ctx arr values clock : UInt64} {u : Unit} {s t : SvmSt
   clear keys
   rd h
   rd h
-  wr put_word h w
+  wr put_word_behind h w
   rd h
-  wr put_word h w
+  wr put_word_behind h w
   rd h
-  wr put_word h w
+  wr put_word_behind h w
   rd h
-  wr put_word h w
+  wr put_word_behind h w
   rd h
-  wr put_word h w
+  wr put_word_behind h w
   rd h
-  wr put_word h w
+  wr put_word_behind h w
   rd h
-  exact put_word h (by decide) w
+  exact put_word_behind h (by decide) w
 
 theorem write_pool_frame {ctx arr values clock : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
     (h : writePool ctx arr values clock s = .ok u t) : Frame (At s arr [1]) 0 s t := by

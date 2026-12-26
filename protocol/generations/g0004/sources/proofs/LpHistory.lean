@@ -831,11 +831,14 @@ theorem passing_quiet {n : Nat} {p : UInt64} {own bound js : List UInt64} (ne : 
       · exact reserved_image lot
     exact ⟨fun n => ⟨x.1 n, y.1 n⟩, x.2, y.2⟩
 
-/-- **A `Graduate` and a `ReserveMarket` beside an existing pool are quiet.** What they create had no data, so it is neither the
-    pool nor its release escrow, no lot and no record. The reserved market and the curve are told apart by their length and mark,
-    and the record that `Graduate` writes begins with the mark of a pool. -/
-theorem founding_quiet {n : Nat} {own bound js : List UInt64} (mine : PoolOf W E (B P)) (till : Till (B E))
-    (h : Founding W P E B C room s t arr program n own bound js) : Quiet W P E B C := by
+/-- **A `Graduate` and a `ReserveMarket` leave an existing pool and its release escrow as they are**: owner, length and data. Every
+    lot and every record stays too, and none is added (`Moved`, for no account of its own). At the entry what they create has no
+    data, so it is neither the pool nor its release escrow, no lot and no record, and the reserved market and the curve are told
+    apart by their length and mark. At the exit the record that `Graduate` writes begins with the mark of a pool; that the other
+    accounts that a call may write have no mark of a lot or record then is the premise `still`. -/
+theorem founding_kept {n : Nat} {own bound js : List UInt64} (mine : PoolOf W E (B P)) (till : Till (B E))
+    (h : Founding W P E B C room s t arr program n own bound js) :
+    C P = B P ∧ C E = B E ∧ Moved W (fun _ => False) B C := by
   have f := LpFounded.accepted_founds h.run h.spaced h.lens
   have pass (i : UInt64) (li : i.toNat < n) (_ : ∀ j ∈ ([] : List UInt64), nameOf s arr i ≠ nameOf s arr j)
       (y : ∀ j ∈ own ++ js, nameOf s arr i ≠ nameOf s arr j) : image t (role s arr i) = image s (role s arr i) :=
@@ -859,8 +862,14 @@ theorem founding_quiet {n : Nat} {own bound js : List UInt64} (mine : PoolOf W E
   have none_ (k : Pubkey) : ∀ j ∈ ([] : List UInt64), k ≠ nameOf s arr j := fun _ m => absurd m List.not_mem_nil
   have pool : C P = B P := kept_of h.loaded h.stores pass (none_ P) (away h.keys (.inl mine.size))
   have held : C E = B E := kept_of h.loaded h.stores pass (none_ E) (away h.apart (.inr till.size))
-  exact (moved_of h.loaded h.stores f.small pass clear still).quiet (by rw [pool]; exact mine) (by rw [pool]) (by rw [pool])
-    (by rw [pool]) (by rw [held]; exact till) (by rw [held]; exact UInt64.le_refl _) fun _ ⟨_, m, _⟩ => absurd m List.not_mem_nil
+  exact ⟨pool, held, fun k _ => moved_of h.loaded h.stores f.small pass clear still k fun ⟨_, m, _⟩ => absurd m List.not_mem_nil⟩
+
+/-- So both are quiet steps. -/
+theorem founding_quiet {n : Nat} {own bound js : List UInt64} (mine : PoolOf W E (B P)) (till : Till (B E))
+    (h : Founding W P E B C room s t arr program n own bound js) : Quiet W P E B C := by
+  obtain ⟨pool, held, moved⟩ := founding_kept mine till h
+  exact moved.quiet (by rw [pool]; exact mine) (by rw [pool]) (by rw [pool]) (by rw [pool]) (by rw [held]; exact till)
+    (by rw [held]; exact UInt64.le_refl _) fun _ no => no.elim
 
 /-- **`Identity` leaves every account as it is**, because an accepted one is given none. -/
 theorem answering_same {input : UInt64} (h : Answering B C s t arr input) : C = B := by

@@ -84,7 +84,8 @@ theorem reserve_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : 
         (∀ i ∈ [(0 : UInt64), 1, 2], readPubkey s (x + 8) ≠ nameOf s arr i) → Same x s t) ∧
       s.readU64 (role s arr 1 + 80) = 0 := by
   obtain ⟨keys, c, ceiling, buf, seeds, m, n, x, run⟩ := reservation_run h
-  obtain ⟨us, none_⟩ := to_create_uses a run.prefix_
+  have us := to_create_uses (by omega) a.top run.prefix_
+  have none_ := to_create_unused a run.prefix_
   obtain ⟨am, rm, f⟩ := ten_of_entry a deep run.prefix_
   have names (i : UInt64) (li : i.toNat < 10) : m.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := a.same f li
   have small {l : List UInt64} (h : l.all (fun i => decide (i.toNat < 10)) = true) : ∀ i ∈ l, i.toNat < 10 := fun i q =>

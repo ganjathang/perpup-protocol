@@ -1694,12 +1694,10 @@ theorem store_key_wrote {p a b c d : UInt64} {u : Unit} {s t : SvmState} (h : st
   obtain rfl := store64_ok.mp h
   exact (((in64 (o := 0) (by decide) w).also (in64 (o := 8) (by decide) w)).also (in64 (o := 16) (by decide) w)).also (in64 (o := 24) (by decide) w)
 
-/-- Everything `ReserveMarket` writes before the first account is created lies below the stack in use, and it has found the
-    account of the market without data. -/
-theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr)
-    (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
-    Uses 784 s m ∧ s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 := by
-  have room := a.room; have top := a.top
+/-- What the two theorems below say, from one walk through the steps. -/
+theorem to_create_walk {arr data program keys c ceiling : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
+    Uses 784 s m ∧ (Ten s arr → s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold toCreate at h
   take_step k v0 al at h
@@ -1756,7 +1754,7 @@ theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmStat
   take_step _x v' q' at h3
   obtain ⟨z, rfl⟩ := absent_ok q q'
   obtain rfl := reads q
-  have empty_ : s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 := by
+  have empty_ : Ten s arr → s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 := fun a => by
     have at1 := ten_slot a (i := 1) (by decide)
     have ai := a.input.acc 1 (by decide)
     have a1 := ai.1; have a2 := ai.2
@@ -1776,12 +1774,22 @@ theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmStat
   rw [reads h3]
   exact ⟨w8.uses fun x z => (by have := z.2; omega), empty_⟩
 
+/-- Everything `ReserveMarket` writes before the first account is created lies below the stack in use. -/
+theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling) m) : Uses 784 s m :=
+  (to_create_walk room top h).1
+
+/-- By then it has found the account of the market without data. -/
+theorem to_create_unused {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr)
+    (h : toCreate arr data program s = .ok (keys, c, ceiling) m) : s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 :=
+  (to_create_walk (by have := a.room; omega) a.top h).2 a
+
 /-- **`Ten` from the entry.** A successful run of `reserveMarket` up to the creation of the accounts leaves the list of the
     ten accounts as it was in the entry state. It calls nobody. -/
 theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
     (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
     Ten m arr ∧ 20000 ≤ m.stackSp.toNat ∧ Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := by
-  have f : Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := Frame.of_uses (to_create_uses a h).1 (setting_ok h) a.top
+  have f : Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := Frame.of_uses (to_create_uses (by omega) a.top h) (setting_ok h) a.top
   have r := f.room
   have names (i : UInt64) (li : i.toNat < 10) : m.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := a.same f li
   refine ⟨?_, by omega, f⟩
@@ -1819,10 +1827,10 @@ theorem reserve_money_from_entry {arr data program keys c ceiling buf seeds : UI
     rcases mi with rfl | rfl | rfl | rfl | rfl <;> decide
   obtain ⟨kept, program_, op, cap, age, rent⟩ := reserve_money run am rm (spaced.of names) fun i li => by
     rw [names i li]
-    exact ((housed_slots a.input spaced lens.lengths).uses (to_create_uses a run.prefix_).1 f.setting a.top).sized _
+    exact ((housed_slots a.input spaced lens.lengths).uses (to_create_uses (by omega) a.top run.prefix_) f.setting a.top).sized _
         ⟨i, li, rfl⟩
   refine ⟨fun y ay apart => ?_, by rw [program_, names 8 (by decide)], op, cap, age, fun k hk => by rw [rent k hk, names 0 (by decide)]⟩
-  have first : Same y s m := fun b hb => (to_create_uses a run.prefix_).1.mem b (by
+  have first : Same y s m := fun b hb => (to_create_uses (by omega) a.top run.prefix_).mem b (by
     have := ay.1; have := hb.1; have := a.top; omega)
   exact first.trans (kept y ay fun i mi => by rw [names i (small i mi)]; exact apart i mi)
 
