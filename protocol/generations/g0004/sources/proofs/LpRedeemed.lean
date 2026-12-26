@@ -301,6 +301,16 @@ structure Layout (room : UInt64 → Nat) (s : SvmState) (arr d : UInt64) : Prop 
   lot : KeyApart s arr 20 [2, 4, 9, 19, d]
   paid : KeyApart s arr d [19]
 
+/-- The header of the account at `x` except the lamports: flags, key, owner and length are in `t` as in `s`. -/
+def Heading (x : UInt64) (s t : SvmState) : Prop := ∀ b : UInt64, x.toNat ≤ b.toNat → b.toNat < x.toNat + 88 →
+  ¬ (x.toNat + 72 ≤ b.toNat ∧ b.toNat < x.toNat + 80) → t.mem b = s.mem b
+
+theorem heading_of {x : UInt64} {s t : SvmState} (h : Same x s t) : Heading x s t :=
+  fun b l r n => h b ⟨l, by omega, by omega⟩
+
+theorem Heading.trans {x : UInt64} {s t u : SvmState} (h : Heading x s t) (k : Heading x t u) : Heading x s u :=
+  fun b l r n => (k b l r n).trans (h b l r n)
+
 /-- What holds besides in an accepted run, if the state records the lengths of the accounts (`Lengths`) and they have the
     `Layout`. The words at `v` are supplied: that they are the supply and the capital of the accounts is not said here, it follows
     where `readValues` has written them (`LpExecuted`). -/
@@ -340,6 +350,8 @@ structure Redeemed (room : UInt64 → Nat) (s t : SvmState) (arr v pay lock owed
   spares : ∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 21 → Beside room (role s arr i) x) →
     ((∃ i : UInt64, i.toNat < 21 ∧ x = role s arr i) → ∀ j ∈ [1, 2, 4, 9, 14, 19, 20, paidTo owed pay], readPubkey s
       (x + 8) ≠ readPubkey s (role s arr j + 8)) → Same x s t
+  /-- The pool keeps its owner and its length, and so does the lot into which shares go. -/
+  heads : Heading (role s arr 1) s t ∧ (lock ≠ 0 → Heading (role s arr 20) s t)
 
 def Roles (s : SvmState) (arr y : UInt64) : Prop := ∃ i : UInt64, i.toNat < 21 ∧ y = role s arr i
 def Among (s : SvmState) (arr : UInt64) (js : List UInt64) (y : UInt64) : Prop := ∃ j ∈ js, y = role s arr j
@@ -471,7 +483,7 @@ theorem redeemed_of (e : Entry s arr way v lock) (h : Stages s t arr way v pay l
   refine ⟨?_, fun z => ?_, fun z => ?_, ?_, (pool.word p1 (by decide)).trans h.noted.locked,
     (pool.word p1 (by decide)).trans h.noted.pending, (pool.word p1 (by decide)).trans h.noted.owes, fun q l g1 g2 => ?_, fun z =>
       ?_, fun z => ?_,
-    fun z q => ?_, fun z => ?_, fun z az bz kz => ?_⟩
+    fun z q => ?_, fun z => ?_, fun z az bz kz => ?_, ?_, fun z => ?_⟩
   · exact (mint.word p2 (o := mintSupply) (by decide)).trans (less_of h.burned)
   · refine (pf.word p4 (o := Pfl.capital) (by decide)).trans ?_
     rcases h.paid with ⟨zero, -⟩ | ⟨-, k⟩
@@ -525,6 +537,10 @@ theorem redeemed_of (e : Entry s arr way v lock) (h : Stages s t arr way v pay l
       simp))).trans
       (b1 az bz fun m k mk => kz m k (by revert k; simp))).trans (b2 az bz fun m k mk => kz m k (by revert k; simp))).trans
       (shut d (fun _ _ => off 20 (by decide) (by simp)) fun _ => off 14 (by decide) (by simp))
+  · exact fun b l r n => (heading_of pool b l r n).trans (noted_header e h.noted p1 (asideOf 1 (by decide)) b l r)
+  · have k : Same (role s arr 20) u t := ((k1 (by decide) lay.lot (by simp)).trans (k2 (by decide) lay.lot (by simp))).trans
+      (shut (asideOf 20 (by decide)) (fun q => absurd q z) fun _ => e.reserved z)
+    exact fun b l r n => (heading_of k b l r n).trans (noted_header e h.noted p20 (asideOf 20 (by decide)) b l r)
 end
 
 /-- **The redemption of shares.** Whether it fails or not, it makes the orders of `redemption` in this sequence and no other; a

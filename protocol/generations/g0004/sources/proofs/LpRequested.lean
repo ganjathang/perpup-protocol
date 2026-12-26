@@ -24,7 +24,7 @@ open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Lengths Spaced Beside Same Sized Housed housed_slots)
 open PerpUpG0004.LpFeeCalls (acct)
 open PerpUpG0004.LpRedeemSteps
-open PerpUpG0004.LpRedeemed (paidTo Roles)
+open PerpUpG0004.LpRedeemed (paidTo Roles Heading)
 open PerpUpG0004.LpExecuteSteps PerpUpG0004.LpReturned PerpUpG0004.LpExecuted PerpUpG0004.LpRequestSteps
 
 /-- The key inequalities that the function does not check. The last says that pool, request and lot, if two of them have one key,
@@ -172,6 +172,10 @@ theorem Entry.start (h : Entry room s arr program count) (run : opened arr progr
 theorem same_back (u : Uses k s e) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) {x : UInt64} (a : Account x) (h : Same x e t) :
     Same x s t := fun b m => (h b m).trans (u.mem b (by have := a.1; have := m.1; omega))
 
+theorem head_back (i : Input s arr 21) (u : Uses k s e) {j : UInt64} (l : j.toNat < 21) (h : Heading (role s arr j) e t) :
+    Heading (role s arr j) s t := fun b g m n =>
+  (h b g m n).trans (u.mem b (Nat.le_trans (entry_near i j l).1.1 g))
+
 /-- What a return leaves, said of the entry. -/
 theorem returned_back {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64} (small : ∀ j ∈ js, j.toNat < 21)
     (near' : ∀ q, calm q → q.toNat ≤ 4096) (i : Input s arr 21) (u : Uses k s e) (h : Returned room e t arr owed calm js) :
@@ -194,13 +198,13 @@ theorem returned_back {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64
     rw [UInt64.add_zero] at y
     rw [u.name n0.1 (by decide), u.word n0.1 (by decide), y, u.name n0.2 (by decide), u.byte n0.2 (by decide)]
     exact id
-  obtain ⟨a, b, c, d, f, g, m, o, q⟩ := h
+  obtain ⟨a, b, c, d, f, g, m, o, q, hd⟩ := h
   rw [r14, w14 _ (by decide)] at a b c q
   rw [r1, w1 _ (by decide)] at c d
   rw [r17, r2, r15, z2, z15] at b
   rw [r14] at g m o
   rw [r20] at q
-  refine ⟨a, fun x => use (b x), c, d, fun y cy h3 h4 => ?_, g, fun x => ?_, ?_, fun x ax bx x1 x2 x3 h3 h4 => ?_⟩
+  refine ⟨a, fun x => use (b x), c, d, fun y cy h3 h4 => ?_, g, fun x => ?_, ?_, fun x ax bx x1 x2 x3 h3 h4 => ?_, ?_⟩
   · have := f y cy h3 h4
     rwa [r1, w1 y (near' y cy)] at this
   · obtain ⟨m1, m2, m3, m4⟩ := m x
@@ -216,6 +220,8 @@ theorem returned_back {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64
       exact z ⟨y, ly, qy.trans (ra y ly)⟩ j mj
     exact same_back u top ax (q x ax (fun j l => by rw [ra j l]; exact bx j l) (r1 ▸ x1) x2 x3 (back js small h3) fun y =>
       back [17, 19] (slots_small (by decide)) (h4 y))
+  · rw [r1] at hd
+    exact head_back i u (by decide) hd
 
 /-- The orders of an execution name accounts of the instruction alone. -/
 theorem execution_same {P Q a b : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (h' : ∀ i : UInt64, i.toNat < 21 →
@@ -266,7 +272,7 @@ theorem executed_back {g : Plan} (i : Input s arr 21) (u : Uses k s e) (h : Exec
   have e7 : lockedOf t (role e arr) = lockedOf t (role s arr) := by unfold lockedOf; rw [r1]
   have e8 : held e (role s arr (paidTo g.out.owed g.out.pay)) = held s (role s arr (paidTo g.out.owed g.out.pay)) := by
     unfold held; exact w _ _ lp (by decide)
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6⟩ := h
   rw [e6, e1, e4] at a1
   rw [r4] at a2
   rw [rp, e8] at a4
@@ -276,7 +282,8 @@ theorem executed_back {g : Plan} (i : Input s arr 21) (u : Uses k s e) (h : Exec
   rw [r14] at a9 b1
   rw [e5, r20, r14] at b2
   rw [e5, r20, e3, e2] at b3
-  refine ⟨a1, a2, fun x => ?_, a4, a5, a6, a7, fun q c l1 l2 => ?_, a9, fun x => ?_, b2, fun x => ?_, fun x ax bx h3 => ?_⟩
+  refine ⟨a1, a2, fun x => ?_, a4, a5, a6, a7, fun q c l1 l2 => ?_, a9, fun x => ?_, b2, fun x => ?_, fun x ax bx h3 => ?_,
+    head_back i u (by decide) (r1 ▸ b5), fun x => head_back i u (by decide) (r20 ▸ b6 (e5.symm ▸ x))⟩
   · have n0 := entry_near i 16 (by decide)
     have y := u.name (o := 0) n0.2 (by decide)
     rw [UInt64.add_zero] at y

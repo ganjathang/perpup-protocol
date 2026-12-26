@@ -188,6 +188,8 @@ structure Executed (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (g : 
     ((∃ i : UInt64, i.toNat < 21 ∧ x = role s arr i) → ∀ j ∈ [1, 2, 3, 4, 7, 9, 14, 19, 20, paidTo g.out.owed g.out.pay],
       readPubkey s (x + 8) ≠ readPubkey s (role s arr j + 8)) →
     Same x s t
+  /-- The pool keeps its owner and its length, and so does the lot into which shares go. -/
+  heads : Heading (role s arr 1) s t ∧ (lockOf s arr g ≠ 0 → Heading (role s arr 20) s t)
 
 /-! ### The refresh and the fee settlement -/
 
@@ -368,7 +370,7 @@ theorem executed_of (e : Start room s arr way) (k : Kept room s (afterFees s (ro
   rw [r1, r14, amount] at counts
   rw [word (by unfold Calm; decide), word (by unfold Calm; decide), word (by unfold Calm; decide)] at counts
   refine ⟨?_, ?_, fun n => ?_, ?_, counts.1, counts.2.1, counts.2.2, fun q cq g1 g2 => ?_, fun n => ?_, fun n => ?_, fun n n' => ?_,
-    fun n => ?_, fun x ax bx keys => ?_⟩
+    fun n => ?_, fun x ax bx keys => ?_, ?_, fun n => ?_⟩
   · have q := R.supply
     rw [r2, r14, amount, ord, show supplyOf g.values (role s arr) = supplyOf z (role s arr) from (acc64 (j := 2) (by decide) (by
       decide)).symm, sup] at q
@@ -421,6 +423,15 @@ theorem executed_of (e : Start room s arr way) (k : Kept room s (afterFees s (ro
     refine keys ⟨i, l, q⟩ j ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mj ⊢
     rcases mj with h | h | h | h | h | h | h | h <;> simp [h]
+  · have q := R.heads.1
+    rw [r1] at q
+    refine Heading.trans (fun b l r _ => ?_) ((heading_of
+      (k.spares _ p1 (fun i l => f.spaced i 1 l (by decide)) fun _ j mj => f.pool j (by
+      revert j; simp))).trans q)
+    exact afterFees_far s _ p1 (.inl (by omega))
+  · have q := R.heads.2 n
+    rw [r20] at q
+    exact (heading_of lot).trans q
 end
 
 section
@@ -475,7 +486,7 @@ theorem reverted_of (e : Start room s arr way) (k : Kept room s (afterFees s (ro
   rw [r1, word (by unfold Calm; decide)] at p o
   rw [r14] at c g lt
   rw [r20] at lt
-  refine ⟨w, fun n => ?_, p, o, fun o co g1 g2 => ?_, c, fun n => ?_, lt, fun x ax bx x1 x14 x20 ks keys => ?_⟩
+  refine ⟨w, fun n => ?_, p, o, fun o co g1 g2 => ?_, c, fun n => ?_, lt, fun x ax bx x1 x14 x20 ks keys => ?_, ?_⟩
   · have v := u n
     rw [slots 17 (by decide), slots 2 (by decide), slots 15 (by decide), nm 2 (by decide), nm 15 (by decide)] at v
     have t17 := taker n
@@ -494,6 +505,12 @@ theorem reverted_of (e : Start room s arr way) (k : Kept room s (afterFees s (ro
       simp only [List.mem_cons, List.not_mem_nil, or_false] at mj; rcases mj with rfl | rfl <;> decide
     rw [slots j lj, nm j lj, k.names x m']
     exact keys (by rw [r14, amount] at n; exact n) m' j mj
+  · have v := R.head
+    rw [r1] at v
+    refine Heading.trans (fun b l r _ => ?_) ((heading_of
+      (k.spares _ p1 (fun i l => q.spaced i 1 l (by decide)) fun _ j mj => q.pool j (by
+      revert j; simp))).trans v)
+    exact afterFees_far s _ p1 (.inl (by omega))
 end
 
 /-! ### The run -/

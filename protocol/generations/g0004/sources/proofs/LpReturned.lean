@@ -51,6 +51,8 @@ structure Returned (room : UInt64 → Nat) (s t : SvmState) (arr owed : UInt64) 
     (Roles s arr x → ∀ j ∈ js, readPubkey s (x + 8) ≠ readPubkey s (role s arr j + 8)) →
     (owed ≠ s.readU64 (role s arr 14 + 88 + Req.amount) → Roles s arr x → ∀ j ∈ [(17 : UInt64), 19],
       readPubkey s (x + 8) ≠ readPubkey s (role s arr j + 8)) → Same x s t
+  /-- The pool keeps its owner and its length. -/
+  head : Heading (role s arr 1) s t
 
 /-! ### The words that the program writes -/
 
@@ -190,7 +192,7 @@ theorem returned_of (i : Input s arr 21) (h : Returning s t arr owed d y) (house
   have word (q : UInt64) (l : q.toNat ≤ 4096) := pool.word p1 (o := q) l
   have waits := UInt64.le_iff_toNat_le.mp h.waits
   refine ⟨h.whole, h.usable, ?_, ?_, fun q l g1 g2 => (word q l).trans (r.words q l g1 g2), fun z => h.closed.request_ ?_,
-    fun z => ?_, h.closed.lot, fun x ax bx x1 x14 x20 _ keys => ?_⟩
+    fun z => ?_, h.closed.lot, fun x ax bx x1 x14 x20 _ keys => ?_, fun b l g n => (heading_of pool b l g n).trans (r.far b ?_ ?_)⟩
   · rw [word _ (by decide), r.pending, UInt64.toNat_sub_of_le _ _ h.waits]; omega
   · rw [word _ (by decide), r.owes, UInt64.toNat_add, Nat.mod_eq_of_lt h.owedFits]
   · rw [LpCollected.byte_at req p14 (by decide), r.kept z _ (by decide)]; exact wait
@@ -201,6 +203,11 @@ theorem returned_of (i : Input s arr 21) (h : Returning s t arr owed d y) (house
       (back.word p14 (by decide)).trans e3, fun q l n m => (LpCollected.byte_at back p14 l).trans (e4 q l n m)⟩
   · have k0 : Same x s u := fun b mb => r.far b (inside_far (bx 1 (by decide)).1 x1 mb) (inside_far (bx 14 (by decide)).1 x14 mb)
     exact ((k0.trans (sameD ax)).trans (move ax bx keys)).trans (shut bx (fun _ => x20) fun _ => x14)
+  · omega
+  · rcases (besideOf 1 (by decide) 14 (by decide)).1 with q | q | q
+    · exact absurd q n1
+    · omega
+    · omega
 end
 
 end PerpUpG0004.LpReturned
