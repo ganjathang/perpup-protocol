@@ -56,10 +56,11 @@ def lotAddress (d : UInt64) : SolanaM Words := do
   storeU8 s 4 bump
   hashed s 4
 
+/-- The address of an epoch's record. It fails if the search does, so that `derived` then gives no address but zeros. -/
 def recordAddress (pool epoch : UInt64) : SolanaM Words := do
   let s ← stackAlloc recordBlock
   epochEndSeeds s (pool + 8) epoch
-  let _ ← sysTryFindProgramAddress (s + 32) 3 prog (s + 176) (s + 224)
+  SolanaM.require ((← sysTryFindProgramAddress (s + 32) 3 prog (s + 176) (s + 224)) == 0) 1
   read (s + 176)
 
 /-! ### The state -/

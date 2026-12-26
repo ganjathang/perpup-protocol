@@ -101,6 +101,12 @@ def keyOf (s : SvmState) (x : UInt64) : Words := (s.readU64 (x + 8), s.readU64 (
 def mute (s : SvmState) (n : Nat) (x : UInt64) (k : Words) : Bool := muteOf s n (keyOf s x) k
 def distinct (s : SvmState) (x : UInt64) (k : Words) : Bool := distinctOf (keyOf s x) k
 
+/-- The search for the address succeeds. -/
+def found (m : SolanaM Words) (s : SvmState) : Bool :=
+  match m s with
+  | .ok _ _ => true
+  | .err _ _ => false
+
 /-- Another pool than that of the runs, and its release escrow. No run is given an account of these keys. -/
 def besideKey : Words := (0x5101, 1, 2, 3)
 def besideTill : Words := (0x5102, 1, 2, 3)
@@ -161,12 +167,13 @@ def t2 : SvmState := exit two second
 
 /-- The 178 shares, of 878, are paid 1,000 of the equity of 4,936. The second line: the step before was Core's alone; `clear`,
     `still`, `till`, `made` and `fits` of `Settling`. The first lines are the premises of `Another.settled`: the record of the
-    epoch 0 stands at the address of this pool, and the other pool has another address for the same epoch. -/
+    epoch 0 stands at the address of this pool, and the other pool has another address for the same epoch. Both searches succeed. -/
 def settles : Bool :=
   let record := image t2 (base 15)
   accepted two && elsewhere second 17 (base 1) && ownedBy tokenProgram (second, base 14) && namesTill second (base 1)
     (keyOf second (base 14)) && books (second, base 1) == (178, 0, 0) &&
-    derived (recordAddress (base 1) 0) second == keyOf second (base 15) &&
+    found (recordAddress (base 1) 0) second && derived (recordAddress (base 1) 0) second == keyOf second (base 15) &&
+    found (recordAddress (base 1) 0) (putKey second (base 1 + 8) besideKey) &&
     derived (recordAddress (base 1) 0) (putKey second (base 1 + 8) besideKey) != keyOf second (base 15) &&
   !ownedBy programId (t1, base 3) && !ownedBy programId (t1, base 4) && unmarked second [0, 3, 4, 7, 9] &&
     unmarked t2 [0, 3, 4, 7, 9, 14] && isTill (t2, base 14) (base 1) && ownedBy programId (t2, base 15) &&

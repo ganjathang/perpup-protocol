@@ -57,13 +57,20 @@ structure Stores (B : Bank) (s t : SvmState) (arr : UInt64) (n : Nat) (C : Bank)
   given : ∀ i : UInt64, i.toNat < n → C (nameOf s arr i) = image t (role s arr i)
   rest : ∀ k, (∀ i : UInt64, i.toNat < n → k ≠ nameOf s arr i) → C k = B k
 
-/-- The accounts at the positions `js` have in `u` no mark of a lot or of an epoch record. -/
+/-- The accounts at the positions `js` have in `u` no mark of a lot or of an epoch record. The steps assume it at the entry for
+    accounts of other programs that the program does not check for it. For the market the reason has three cases. As long as it is
+    there, it belongs to Core. Once Core has closed it, its address has no data. And what may be created there again is a
+    market. That no lot and no record is created at this address rests on the tags: the seeds of a market, a lot and a record
+    begin with different ones, so two of them are one address only if two derived addresses coincide. -/
 def Unmarked (W : Pubkey) (s u : SvmState) (arr : UInt64) (js : List UInt64) : Prop :=
   ∀ j ∈ js, ¬ Marked W (image u (role s arr j))
 
-/-- An account at one of the positions `js` that has no such mark at the entry has none at the exit. The runtime guarantees it
-    for what the called programs do: they cannot write to an account of the Wrapper, and an account is given to the Wrapper only
-    with zeroed data. That the Wrapper itself writes marks to other positions only is read off the program. -/
+/-- An account at one of the positions `js` that has no such mark at the entry has none at the exit. Each step assumes it for the
+    positions that it lists, not for every account that a call may write: the address of a new epoch record, request, lot or pool
+    is given to the System program as writable too, gets its mark from the Wrapper in the same run, and is not in the list. For
+    the listed ones the runtime guarantees it as far as the called programs go: they cannot write to an account of the Wrapper,
+    and an account is given to the Wrapper only with zeroed data. That the Wrapper itself writes no such mark there is read off
+    the program. -/
 def Still (W : Pubkey) (s t : SvmState) (arr : UInt64) (js : List UInt64) : Prop :=
   ∀ j ∈ js, ¬ Marked W (image s (role s arr j)) → ¬ Marked W (image t (role s arr j))
 
@@ -283,8 +290,8 @@ structure Settling (W P : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : Sv
   loaded : Loaded B s arr 17
   stores : Stores B s t arr 17 C
   /-- The payer, the market, the portfolio, the fee escrow and the vault are no lot and no epoch record. Those stand at derived
-      addresses of the Wrapper, and the payer signs; market and portfolio belong to Core, fee escrow and vault to the Token
-      program. -/
+      addresses of the Wrapper, and the payer signs; the portfolio belongs to Core, fee escrow and vault to the Token program. For
+      the market see `Unmarked`. -/
   clear : Unmarked W s s arr [0, 3, 4, 7, 9]
   still : Still W s t arr [0, 3, 4, 7, 9, 14]
   /-- The Token program does not give away or close the release escrow in a withdrawal into it, nor change its authority. -/
@@ -319,7 +326,7 @@ structure Redeeming (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t :
   loaded : Loaded B s arr 21
   stores : Stores B s t arr 21 C
   /-- Share mint, market, portfolio, fee escrow, vault, deposit escrow and share escrow are no lot and no epoch record: they
-      belong to the Token program and to Core. -/
+      belong to the Token program and to Core. For a market that Core has closed see `Unmarked`. -/
   clear : Unmarked W s s arr [2, 3, 4, 7, 9, 18, 19]
   still : Still W s t arr [2, 3, 4, 7, 9, 16, 17, 18, 19]
   mute : Mute P E s arr program 21
@@ -343,9 +350,10 @@ structure Passing (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : S
   loaded : Loaded B s arr n
   stores : Stores B s t arr n C
   /-- Share mint, market, portfolio, vault and the pool's escrows, as far as the instruction takes them, are no lot and no epoch
-      record: they belong to Core and to the Token program. Nor is the user who pays for a request: the user signs, and no one but
-      the Wrapper can sign for an address of a lot or of an epoch record. A token account of a user or of the treasury that is
-      written is one of these or belongs to the Token program at the entry, which follows from the checks of the instruction. -/
+      record: they belong to Core and to the Token program. For a market that Core has closed see `Unmarked`. Nor is the user who
+      pays for a request: the user signs, and no one but the Wrapper can sign for an address of a lot or of an epoch record. A
+      token account of a user or of the treasury that is written is one of these or belongs to the Token program at the entry,
+      which follows from the checks of the instruction. -/
   clear : Unmarked W s s arr bound
   still : Still W s t arr js
   mute : Mute P E s arr program n
@@ -776,9 +784,19 @@ theorem Touches.apart (ne : W ≠ tokenProgram) (h : Redeeming W P E B C room s 
 
 /-- What a redemption says of the pool, whichever branch it took: the accounts at 1, 14 and 20 before and after it, when no lot
     gets shares. -/
-theorem redeeming_quiet (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Follows W P E B L)
-    (h : Redeeming W P E B C room s t arr program count) (c : LpRequestSteps.Checked s arr program count) {js : List UInt64}
-    (x : Touches room s t arr js) :
+theorem redeeming_quiet (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : Redeeming W P E B C room s t arr program count)
+    (c : LpRequestSteps.Checked s arr program count) {js : List UInt64}
+    (inside : ∀ j ∈ js, j ∈ [(2 : UInt64), 3, 4, 7, 9, 16, 17, 18, 19]) (clear : Unmarked W s s arr js)
+    (apart : ∀ j ∈ js, E ≠ nameOf s arr j)
+    (hd : Heading (role s arr 1) s t)
+    (words : ∀ q : UInt64, LpCohortSettled.Calm q → (q.toNat + 8 ≤ 504 ∨ 512 ≤ q.toNat) →
+      (q.toNat + 8 ≤ 568 ∨ 592 ≤ q.toNat) → t.readU64 (role s arr 1 + 88 + q) = s.readU64 (role s arr 1 + 88 + q))
+    (request : LpRedeemSteps.ClosedRequest t (role s arr 14) ∨
+      ∀ q : UInt64, q.toNat < 8 → t.readU8 (role s arr 14 + 88 + q) = s.readU8 (role s arr 14 + 88 + q))
+    (same : ∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 21 → Beside room (role s arr i) x) →
+      (∃ i : UInt64, i.toNat < 21 ∧ x = role s arr i) →
+      (∀ j ∈ [(1 : UInt64), 14, 20], readPubkey s (x + 8) ≠ nameOf s arr j) →
+      (∀ j ∈ js, readPubkey s (x + 8) ≠ nameOf s arr j) → Same x s t) :
     image s (role s arr 1) = B P ∧ C P = image t (role s arr 1) ∧ PoolOf W E (image s (role s arr 1)) ∧
       PoolOf W E (image t (role s arr 1)) ∧ Moved W (fun k => ∃ j ∈ [(1 : UInt64), 14, 20], k = nameOf s arr j) B C ∧
       C E = B E ∧ (role s arr 20 = role s arr 14 ∨
@@ -788,17 +806,20 @@ theorem redeeming_quiet (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Foll
   have i := h.run.entry.input
   have ac (j : UInt64) (l : j.toNat < 21) : Account (role s arr j) := i.acc j l
   have p1 := ac 1 (by decide)
-  obtain ⟨inside, clear, pass⟩ := x.apart ne h
-  obtain ⟨other, owners⟩ := redeeming_other far f h
-  have small : ∀ j ∈ js, j.toNat < 21 := fun j m => LpTerminal.small rfl j (inside j m)
-  have apart : ∀ j ∈ js, E ≠ nameOf s arr j := fun j m => (x.payees j m).elim (other j) fun ⟨_, m', u⟩ => owners j m' (small j m) u
+  have small : ∀ j ∈ js, j.toNat < 21 := fun j m => by
+    have := inside j m
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at this
+    rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have atP : image s (role s arr 1) = B P := by rw [← h.pool]; exact h.loaded 1 (by decide)
   have nowP : C P = image t (role s arr 1) := by rw [← h.pool]; exact h.stores.given 1 (by decide)
   have mine := f.pool
   rw [← atP] at mine
   have pool : PoolOf W E (image t (role s arr 1)) :=
-    pool_kept mine p1 x.head fun o l => x.words o ⟨by omega, by omega, by omega, by omega⟩ (by omega) (by omega)
+    pool_kept mine p1 hd fun o l => words o ⟨by omega, by omega, by omega, by omega⟩ (by omega) (by omega)
   have still : Still W s t arr js := fun j m => h.still j (inside j m)
+  have pass (j : UInt64) (lj : j.toNat < 21) (a : ∀ i ∈ [(1 : UInt64), 14, 20], nameOf s arr j ≠ nameOf s arr i)
+      (b : ∀ i ∈ js, nameOf s arr j ≠ nameOf s arr i) : image t (role s arr j) = image s (role s arr j) :=
+    image_same (same _ (ac j lj) (fun i' l' => h.run.entry.spaced i' j l' lj) ⟨j, lj, rfl⟩ a b) (ac j lj)
   have lotted : role s arr 20 = role s arr 14 ∨
       LpRequestSteps.IsReserved s (role s arr 20) (role s arr 1) (role s arr 14 + 88) program := by
     by_cases q : s.readU8 (role s arr 14 + 88 + Req.kind) = 1 ∧ (s.readU8 (role s arr 14 + 88 + Req.flags)).toUInt64 &&& 4 = 0
@@ -806,7 +827,7 @@ theorem redeeming_quiet (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Foll
     · exact .inl (h.run.entry.alone (by rw [c.plain q]; decide))
   have asks : ¬ Marked W (image s (role s arr 14)) := request_unmarked c.request.mark
   have asked : ¬ Marked W (image t (role s arr 14)) := by
-    rcases x.request with z | z
+    rcases request with z | z
     · exact empty_unmarked (image_empty (shut_size (ac 14 (by decide)) fun y l => z y (.inr ⟨l.1, by omega⟩))).2
     · refine request_unmarked ?_
       have w := word_kept (o := 0) (ac 14 (by decide)) (by decide) fun q _ l => z q (by simpa using l)
@@ -844,6 +865,22 @@ theorem redeeming_quiet (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Foll
           · exact absurd rfl q
           · rw [q]; exact asked
 
+/-- The same for what an ending `Touches`: the accounts that its orders name are not the release escrow (`redeeming_other`), and
+    none of them has a mark. -/
+theorem touched_quiet (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Follows W P E B L)
+    (h : Redeeming W P E B C room s t arr program count) (c : LpRequestSteps.Checked s arr program count) {js : List UInt64}
+    (x : Touches room s t arr js) :
+    image s (role s arr 1) = B P ∧ C P = image t (role s arr 1) ∧ PoolOf W E (image s (role s arr 1)) ∧
+      PoolOf W E (image t (role s arr 1)) ∧ Moved W (fun k => ∃ j ∈ [(1 : UInt64), 14, 20], k = nameOf s arr j) B C ∧
+      C E = B E ∧ (role s arr 20 = role s arr 14 ∨
+        LpRequestSteps.IsReserved s (role s arr 20) (role s arr 1) (role s arr 14 + 88) program) ∧
+      ∀ k, (∃ j ∈ [(1 : UInt64), 14, 20], k = nameOf s arr j) → (∀ n, ¬ Record W n (B k)) ∧ ¬ Live W P (B k) ∧
+        (k ≠ nameOf s arr 20 ∨ role s arr 20 = role s arr 14 → ¬ Marked W (C k)) := by
+  obtain ⟨inside, clear, -⟩ := x.apart ne h
+  obtain ⟨other, owners⟩ := redeeming_other far f h
+  exact redeeming_quiet ne f h c inside clear (fun j m => (x.payees j m).elim (other j) fun ⟨_, m', u⟩ =>
+    owners j m' (LpTerminal.small rfl j (inside j m)) u) x.head x.words x.request x.same
+
 /-- **A redemption moves the ledger by a lock**, or leaves it: if shares stay behind, they are locked in the lot at position 20
     from the pool's count on, for the pool's epoch; in every other outcome no lot gets shares. -/
 theorem redeeming_follows (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Follows W P E B L)
@@ -855,7 +892,7 @@ theorem redeeming_follows (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Fo
   have back {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64} (c : LpRequestSteps.Checked s arr program count)
       (most : ∀ q, LpCohortSettled.Calm q → calm q) (few : ∀ j ∈ js, j ∈ [(3 : UInt64), 4, 7, 9])
       (r : LpReturned.Returned room s t arr owed calm js) : ∃ M, Move L M ∧ Follows W P E C M := by
-    obtain ⟨atP, nowP, mine, pool, mv, till, lotted, x⟩ := redeeming_quiet ne far f h c (returned_touches most few r)
+    obtain ⟨atP, nowP, mine, pool, mv, till, lotted, x⟩ := touched_quiet ne far f h c (returned_touches most few r)
     have w {o : UInt64} (a : LpCohortSettled.Calm o) (l : o.toNat + 8 ≤ 640) (z : o.toNat + 8 ≤ 568 ∨ 592 ≤ o.toNat) :
         (C P).word o = (B P).word o := by
       rw [nowP, ← atP, wordOf pool l, wordOf mine l]; exact r.words o (most o a) (by omega) (by omega)
@@ -883,7 +920,7 @@ theorem redeeming_follows (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Fo
     obtain ⟨c, g, _, _, _, _, _, -, -, -, -, ⟨-, -, r⟩ | ⟨-, -, worth, x⟩⟩ :=
       h.run.at_price ⟨way, r, clock, e, opened⟩
     · exact back c (fun q a => a) (fun j m => m) r
-    obtain ⟨atP, nowP, mine, pool, mv, till, lotted, own⟩ := redeeming_quiet ne far f h c (executed_touches x)
+    obtain ⟨atP, nowP, mine, pool, mv, till, lotted, own⟩ := touched_quiet ne far f h c (executed_touches x)
     have w {o : UInt64} (a : LpCohortSettled.Calm o) (l : o.toNat + 8 ≤ 640) (y : o.toNat + 8 ≤ 504 ∨ 512 ≤ o.toNat)
         (z : o.toNat + 8 ≤ 568 ∨ 592 ≤ o.toNat) : (C P).word o = (B P).word o := by
       rw [nowP, ← atP, wordOf pool l, wordOf mine l]; exact x.words o a y (by omega)
@@ -1380,8 +1417,11 @@ structure Fresh (W P E : Pubkey) (B : Bank) : Prop where
 
 /-- What the Verifier has accepted of a new pool, by the four checks of its graduation that say something of the shares. `a`, `b`,
     `c` and `d` are the states in which they ran, one after the other in one instruction; each shows the pool, account 2, or the
-    release escrow, account 12, as it is stored. `none` and `blank` are not checked by the Verifier: the Wrapper writes a lot or a
-    record only for a pool that exists, and there was none before. That is read off the program. -/
+    release escrow, account 12, as it is stored. `none` and `blank` are not checked by the Verifier. The Wrapper writes a lot or a
+    record only for a pool that exists, and there was none before, so there is no lot that names this one. That is read off the
+    program. A record names no pool, so for `blank` this is not enough: a record of an older pool could stand at an address of the
+    new one. That it does not is assumed as in `Another.settled`: the seeds of the two addresses differ in the key of the pool, so
+    they are one address only if two derived addresses coincide. -/
 structure Graduated (W P E : Pubkey) (B : Bank) (a b c d : SvmState) (arr data wrapper mint authority errors : UInt64) : Prop where
   record : ∃ t, Verifier.poolRecord (role a arr 2) wrapper a = .ok (role a arr 2 + 88) t
   id : readPubkey a wrapper = W
