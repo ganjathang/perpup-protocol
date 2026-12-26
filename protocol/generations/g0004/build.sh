@@ -165,6 +165,7 @@ measured() {
     LpLeavingChecks) echo '2100 220' ;;
     LpAskedChecks) echo '2100 40' ;;
     LpFoundedChecks) echo '2100 120' ;;
+    HandoverJoinedChecks) echo '2100 125' ;;
     LpPayeesChecks) echo '2100 45' ;;
     LpDepositChecks) echo '2100 330' ;;
     MarketUseChecks) echo '2100 120' ;;
@@ -258,7 +259,7 @@ done
 for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationProofs EntryProofs; do prove "$module"; done
 stage_proofs "$programs/PerpUpG0004" "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean
 for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
-prove HandoverMoney
+for module in HandoverMoney HandoverJoined; do prove "$module"; done
 
 # The pool accounting. Its model compares with the released Feed's rule and with the decision table.
 lp_table() { node "$proofs/table.mjs" >"$programs/PerpUpG0004/Wrapper/LpTable.lean"; }
@@ -274,7 +275,7 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpKeys LpLeaving LpFounded \
   LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing \
   LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
-  MarketClosingChecks; do prove "$module"; done
+  MarketClosingChecks HandoverJoinedChecks; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are

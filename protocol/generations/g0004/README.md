@@ -107,11 +107,14 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `reserved_ceiling`, `reserve_runs`, `reservation_fits` | The ceiling that `reserveMarket` hands to the call of Core is three quarters, rounded up, of the price account's `M`, and fits the graduation's bounds at that price and depth |
 | `graduation_run`, `graduate_money` | An accepted `graduate` is cut where the Wrapper's successful call of the Curve's `handover` ends (`GraduationRun`, the only such cut of the run). From that state `a` to the end, under the conditions below: the receivers held in `a` exactly the curve's reserve and buffer; at the end Core's vault has both more, the market's buffer the buffer more, the portfolio's capital is the reserve, the buffer receiver is empty and the curve record's two amounts are unchanged. Accounts outside positions 0, 1, 3, 7, 8, 10, 11, 12, 15, 16 and 19 keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
 | `entered_of_entry`, `graduate_money_from_entry` | `graduate_money` with premises about the entry only: an accepted `graduate` that starts with the accounts laid out as below reaches `a` with the layout `graduate_money` asks for. Both receivers had no data at the entry; the statements about `a` and the end hold for the accounts the list named at the entry, with sums in 64-bit arithmetic, so without the condition that they fit; and from the entry to the end accounts outside the positions in `named` (all but 2, 5, 6, 23 and 29) keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
-| `graduate_vault_delta` | From the entry of an accepted `graduate` to its end, under the further condition below: Core's vault ends with its balance **at the entry** and the reserve and buffer; the receivers, without data at the entry, held exactly these in `a` and the buffer receiver ends empty; the market's buffer has the buffer more than in `a` and the portfolio's capital is the reserve. Reserve and buffer are the curve record's two words in `a`, not at the entry. Sums are in 64-bit arithmetic. It does not say what left the escrows, nor that the reserve receiver ends empty |
+| `graduate_vault_delta` | From the entry of an accepted `graduate` to its end, under the further condition below: Core's vault ends with its balance **at the entry** and the reserve and buffer; the receivers, without data at the entry, held exactly these in `a` and the buffer receiver ends empty; the market's buffer has the buffer more than in `a` and the portfolio's capital is the reserve. Reserve and buffer are the curve record's two words in `a`, not at the entry. Sums are in 64-bit arithmetic. It does not say what left the escrows (`graduate_joined` does), nor that the reserve receiver ends empty |
 | `call_outside`, `distance_is_not_enough` | A successful call changes a byte of the accounts only between the owner field and the end of the room reserved for the data of an account that the call names as writable; derived from the runtime's `sysInvokeSignedC_preserves_non_writable`, if the runtime's write window of this call ends within that room, which `sized_fits` shows from the recorded lengths. The end of the data afterwards is no such boundary: a call that shortens an account may still write behind its new end. A concrete successful call shows that 10,328 bytes between two addresses do not protect the second: its writable account has 10,256 bytes of data. The room excludes it |
 | `sized_fits`, `call_housed`, `loaded_sized` | If the state records the lengths of the accounts (`Sized`, below), the write window of every accepted call ends within the room of its account, whatever the called program does. The caller's list of accounts must lie below them and name each at its own place (`Listing`); the statements about the programs derive that from how the calls are built. Accounts that lie beside each other are so recorded after the call too (`Housed`), so this is asked of the state in which a run begins only. In the state that the runtime model's loader makes of a transaction (`serializeTx`), every account that is given for the first time meets it |
 | `window_of`, `proposed_lengths_must_agree`, `proposed_is_not_committed`, `growth_counts_from_start`, `window_is_not_length` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Concrete calls show what the runtime model checks beyond that: it refuses a call that hands back two different lengths of an account, and one that lengthens an account to more than 10,240 bytes above its length at the start of the instruction, if the state records that length. A length that a called program proposes need not be committed. Without the record a linked program can leave a length in the header that is larger than the window, which is why the record is a condition |
 | `handover_conserves` | From the entry to the exit of an accepted Curve `handover`, under the conditions below: the reserve receiver ends with exactly the reserve the curve record named at the entry and the escrow with that much less; the buffer receiver ends with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; the share mint's supply at the exit is what it was at the entry. The product wraps for a target of 2^64 / 80 or more; that `Open` refuses such a target is not part of the statement |
+| `graduate_joined` | The money of a market start in one statement, from the entry of an accepted `graduate` to its end, under the premises of `graduate_vault_delta`, those of `Parties` and the premise that the Curve's `handover` ran for the call (`Ran`, below). With reserve and target as the curve record names them **at the entry**, and the buffer `target * 80 / 10000` in 64-bit arithmetic: the reserve escrow ends with exactly the reserve less and the fee escrow with exactly the buffer less; the share mint's supply is what it was; the receivers, without data at the entry, held exactly these two amounts when the call returned, and the buffer receiver ends empty; Core's vault ends with its balance at the entry and both; the pool's capital in Core is the reserve; the market's buffer has the buffer more than when the call returned. The sums of the vault and of the market's buffer are in 64-bit arithmetic. It does not say that the reserve receiver ends empty |
+| `receivers_sized` | An accepted Curve `handover` found both receivers with the length of a token account |
+| HandoverJoinedChecks.lean | An accepted `graduate` in which the Curve's own `handover` answers the call, with every premise of `graduate_joined`, `Ran` included, and its conclusions. Evaluated by `#guard`, not proved; the Token program, Core, the Adapter and the others are stand-ins |
 | `sell_pays`, `buy_pays` | A `sell` or `buy` of the Curve makes the listed calls in this order and no others; a run that fails may stop early. A sale orders the burn of the shares and the payment of amount and fee out of the pool's reserve escrow; a purchase orders the payment of price and fee into the escrows and the mint of the shares. What the Token program then does with the balances is not part of it. An accepted run passed the checks named in the theorem: signature, phase, pool accounts, minimum, fee. Under the premises below every account still has its entry address at each call, also in a run that fails later, and after an accepted run the recorded reserve has fallen by exactly the amount or grown by exactly the price |
 | `reset_pays` | The same for `recoveryReset`: it orders at most one payment, the recorded reserve into the pool's own fee escrow, only with a share supply of zero, and the record ends at zero |
 | `sweep_pays` | An accepted `sweep` of a curve that has not graduated, under the premises below, orders at most two payments, both to the given account of the treasury, of what the reserve escrow holds above the record and the fee escrow above the kept fees. Every account has its entry address at each call, and the recorded reserve is unchanged. It says nothing about a sweep that fails or of a graduated curve |
@@ -155,7 +158,7 @@ About the functions of the programs, not the compiled binary, and about one acce
   state is not derived. From there on it is proved, not assumed: nothing in a run changes the record, and the length in a
   header may change but stays within that bound. The runtime refuses a call that lengthens an account further, and the
   program's own steps leave the length as it is or, where a lot is closed, set it to zero.
-- So no premise is about what a called program does or writes.
+- So no premise of these statements is about what a called program does or writes. `graduate_joined` has one, `Ran`.
 - `handover_conserves` also assumes that the curve record's key is none of the keys of the five accounts that its calls may
   write. The calls name the record as read only.
 - For the Curve's trades, reset and sweep, too, nothing is assumed about what a called program leaves alone. Their
@@ -190,6 +193,18 @@ About the functions of the programs, not the compiled binary, and about one acce
   accepts it (`Fresh`), and each instruction begins with the accounts as they are stored (`Loaded`).
 - `graduate_vault_delta` also assumes that the vault's key is none of the keys of the six accounts that the Curve's `handover`
   gets as writable.
+- `graduate_joined` assumes that the Curve's `handover` ran for the Wrapper's call (`Ran`). The states right before and after the
+  call are those of the run (`Cut`). Between them the Curve's function was accepted; the program that ran is account 23, whose
+  key `graduate` checks; it got the ten bytes that the Wrapper sends and the fifteen accounts with key, owner, length and
+  data as they stood in the Wrapper's memory, laid out as `handover_conserves` needs them; the Wrapper got back the six
+  writable ones as the function left them; and the Token program left the lengths of the five that it may write. The last is
+  a property of the Token program, the rest of the runtime, the loader and the Curve's entry point. `Ran` states no
+  amount that is moved. It is part of what is open about calls below.
+- `graduate_joined` also assumes of the accounts at the entry (`Parties`) that the vault's key is none of those of the six
+  accounts named above, the curve record's none of those of the other five of them, and the share mint's none of those of the
+  accounts that may be written before the call; and that the two escrows are at least as long as a token account and the
+  share mint as a mint. The loader gives one key one place, and the Curve makes the escrows and the mint with these lengths;
+  `graduate` does not check it.
 
 **Not proved.**
 
@@ -200,13 +215,13 @@ About the functions of the programs, not the compiled binary, and about one acce
   and upstream derives it (`presents_of_tables`) for callers written as its handlers, from a memory that is the
   transaction's input outside the stack and the data the caller wrote. These programs marshal their calls by hand. Of
   serialization the premises above only fix the recorded lengths.
-- So `graduate_vault_delta` does not say what left the curve's escrows, and there is no statement about the share supply
-  across `graduate`. The amounts in the receivers and the vault rest on the checks of the balances the calls left, not on the
-  Curve's `handover` having run or on upstream's statements about Core.
-- That the curve record's two words in `a` are those at the entry: the `handover` gets the record as writable.
-  `handover_conserves` relates the amounts to the record for the Curve's own function; the two are not joined.
-- That the market's buffer in `a` is the one at the entry: the Adapter's `Crank` before the `handover` gets the market as
-  writable.
+- So `graduate_joined`, which says what left the curve's escrows and that the share supply is unchanged across `graduate`, has
+  `Ran` as a premise. Without it, in `graduate_vault_delta`, the amounts in the receivers and the vault rest on
+  the checks of the balances the calls left, not on the Curve's `handover` having run or on upstream's statements about Core.
+- That the market's buffer in `a`, when the `handover` has returned, is the one at the entry, or zero. `graduate_joined` too
+  compares it from there on only. The Adapter's `Crank` before the `handover` gets the market as writable, and what it leaves
+  is not derived. That the buffer of a market just reserved is zero (`created`) does not carry over: anybody may pay
+  into it before the start, and `graduate` does not ask for an empty one.
 - That a failed graduation leaves nothing behind, and that strangers cannot block one: the runtime's atomicity and account
   rules. The harness tests them.
 

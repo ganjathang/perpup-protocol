@@ -1358,28 +1358,14 @@ structure Reached (s m n a : SvmState) (arr ctx values c : UInt64) : Prop where
     Same (n.readU64 (arr + 8 * 11)) n a
   entered : Entered a ctx arr values c
 
-/-- **`Entered` from the entry.** A successful run of `graduate` up to the return of the Curve's `handover` that starts
-    with the thirty accounts on the stack in use (`Start`) ends with the program's blocks as `Entered` says. Nothing
-    has to be assumed about the called programs for this: a call changes no memory outside the accounts it is given, and
-    these lie above the stack. -/
-theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} (e : Laid s arr)
-    (h : toHandover arr data program s = .ok (ctx, values, clock, c) a) : ∃ m n, Reached s m n a arr ctx values c := by
+/-- `reached` for a run that is given in its parts: the checks, what precedes the call, and the call. -/
+theorem reached_at {arr data program ctx values clock c c' : UInt64} {u : Unit} {s m n a : SvmState} (e : Laid s arr)
+    (first : toChecked arr data program s = .ok (ctx, values, clock, c') m) (calls : toCall arr ctx m = .ok c n)
+    (hand : callHandover ctx arr n = .ok u a) : Reached s m n a arr ctx values c := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := e.top; have room := e.room
   have alow := e.accounts.input.low
   have ahigh := e.accounts.input.high
-  rw [handover_split] at h
-  take_step r m first at h
-  obtain ⟨ctx', values', clock', c'⟩ := r
-  dsimp only at h
-  take_step c'' n calls at h
-  take_step _x a' hand at h
-  obtain ⟨eq, same⟩ := pure_ok.mp h
-  subst same
-  injection eq with q1 eq
-  injection eq with q2 eq
-  injection eq with q3 q4
-  subst q1 q2 q3 q4
   have k := checked_layout e first
   have k1 := k.block; have k2 := k.under; have k3 := k.below; have k4 := k.uses.room; have k5 := k.uses.low
   have fm (K : UInt64 → Prop) : Frame K 3000 s m := Frame.of_uses k.uses k.setting top
@@ -1399,7 +1385,7 @@ theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} 
   have e24 : (ctx + Ctx.curve).toNat = ctx.toNat + 24 := plus (show ctx.toNat + 24 < _ by omega)
   rw [k.curve] at ec
   subst ec
-  exact ⟨m, n,
+  exact
     { checked := k
       opening := f0
       handing := f2
@@ -1412,7 +1398,27 @@ theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} 
           stack := by omega
           below := by omega
           above := by omega
-          room := by omega } }⟩
+          room := by omega } }
+
+/-- **`Entered` from the entry.** A successful run of `graduate` up to the return of the Curve's `handover` that starts
+    with the thirty accounts on the stack in use (`Start`) ends with the program's blocks as `Entered` says. Nothing
+    has to be assumed about the called programs for this: a call changes no memory outside the accounts it is given, and
+    these lie above the stack. -/
+theorem reached {arr data program ctx values clock c : UInt64} {s a : SvmState} (e : Laid s arr)
+    (h : toHandover arr data program s = .ok (ctx, values, clock, c) a) : ∃ m n, Reached s m n a arr ctx values c := by
+  rw [handover_split] at h
+  take_step r m first at h
+  obtain ⟨ctx', values', clock', c'⟩ := r
+  dsimp only at h
+  take_step c'' n calls at h
+  take_step _x a' hand at h
+  obtain ⟨eq, same⟩ := pure_ok.mp h
+  subst same
+  injection eq with q1 eq
+  injection eq with q2 eq
+  injection eq with q3 q4
+  subst q1 q2 q3 q4
+  exact ⟨m, n, reached_at e first calls hand⟩
 
 /-- `Entered` and the called programs of the state after the handover, from the entry state alone. -/
 theorem entered_of_entry {arr data program ctx values clock c : UInt64} {s a : SvmState} (e : Start s arr)
@@ -1511,9 +1517,10 @@ theorem vault_kept {arr data program ctx values clock c : UInt64} {s a : SvmStat
     the reserve and buffer, in 64-bit arithmetic: the sum may wrap.
 
     The reserve and the buffer are the two words of the curve record in `a`, where the `handover` has returned. That they are
-    what left the curve's escrows is not stated: it would need that the call ran the Curve program. Nor is it stated that the
-    reserve receiver is empty at the end. The market's buffer is compared with its value in `a`, since the Adapter's `Crank`
-    before the `handover` is given the market as writable. -/
+    what left the curve's escrows is not stated here: it needs that the call ran the Curve program, the premise of
+    `graduate_joined` in HandoverJoined.lean. Nor is it stated that the reserve receiver is empty at the
+    end. The market's buffer is compared with its value in `a`, since the Adapter's `Crank` before the `handover` is given the
+    market as writable. -/
 theorem graduate_vault_delta {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Start s arr)
     (lens : Recorded s arr 30)

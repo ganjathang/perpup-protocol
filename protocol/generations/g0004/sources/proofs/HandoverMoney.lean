@@ -1260,6 +1260,104 @@ theorem handover_conserves {space : UInt64 → Nat} {arr data program : UInt64} 
     have e2 := off (p := nth s arr 6 + 88) (o := Mint.supply) (n := 36) rfl (by omega)
     omega
 
+/-! ### The receivers -/
+
+instance (p : UInt64) : Reads (tokenKey p) := by unfold tokenKey; infer_instance
+
+/-- A receiver that passes has the length of a token account. -/
+theorem receiver_ok {r quote pool err : UInt64} {u : Unit} {s t : SvmState} (h : emptyReceiver r quote pool err s = .ok u t) :
+    s.readU64 (r + 80) = tokenSize := by
+  unfold emptyReceiver plainAccount tokenAccount isTokenAccount AccountView.dataLen at h
+  simp only [bind_assoc, pure_bind] at h
+  bx x1 e1 at h
+  rw [reads e1] at h
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨len, x2, e2, h⟩ := next
+  bx x3 e3 at h
+  have q := (require_ok.mp e3).1
+  rw [Bool.and_eq_true] at q
+  rw [← eq_of_beq q.2]
+  exact (raw64_ok.mp e2).1.symm
+
+/-- An accepted `handover` found both receivers with the length of a token account. -/
+theorem receivers_sized {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : handover arr data program s = .ok u t)
+    (p : Paying s arr) (room : 101000 ≤ s.stackSp.toNat) :
+    s.readU64 (nth s arr 7 + 80) = tokenSize ∧ s.readU64 (nth s arr 8 + 80) = tokenSize := by
+  have top := p.top
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  -- both are read in a state in which only new stack has been written
+  have back {k : Nat} {v : SvmState} (us : Uses k s v) (i : UInt64) (li : i.toNat < 15) {q o e : UInt64} {w : SvmState}
+      (r : emptyReceiver (v.readU64 (arr + 8 * i)) q o e v = .ok () w) : s.readU64 (nth s arr i + 80) = tokenSize := by
+    have at_ := list_word_at p.input li
+    have ai := p.input.acc i li
+    have a1 : ACC_MEM_LO.toNat ≤ (nth s arr i).toNat := ai.1
+    have a2 : (nth s arr i).toNat < 2 ^ 62 := ai.2
+    have e80 : (nth s arr i + 80).toNat = (nth s arr i).toNat + 80 := off rfl (by omega)
+    have same : v.readU64 (arr + 8 * i) = nth s arr i := read64_same (by omega) fun z b1 _ => us.mem z (by omega)
+    rw [← receiver_ok r, same]
+    exact (read64_same (by omega) fun z b1 _ => us.mem z (by omega)).symm
+  unfold handover at h
+  simp only [Curve.acc, keyAt, bind_assoc, pure_bind] at h
+  bx x1 q1 at h
+  rw [reads q1] at h
+  bx x2 q2 at h
+  rw [reads q2] at h
+  bx x3 q3 at h
+  obtain ⟨-, us1, -⟩ := curve_ok q3 (by omega)
+  have r1 := us1.room
+  bx x4 q4 at h
+  rw [reads q4] at h
+  bx x5 q5 at h
+  rw [reads q5] at h
+  bx x6 q6 at h
+  rw [reads q6] at h
+  bx x7 q7 at h
+  rw [reads q7] at h
+  bx x8 q8 at h
+  rw [reads q8] at h
+  bx x9 q9 at h
+  rw [reads q9] at h
+  bx s2 g at h
+  clear h
+  unfold handoverChecks at g
+  simp only [Curve.acc] at g
+  bx a1 q1 at g
+  rw [reads q1] at g
+  bx a2 q2 at g
+  rw [reads q2] at g
+  bx a3 q3 at g
+  rw [reads q3] at g
+  bx a4 q4 at g
+  rw [reads q4] at g
+  bx a5 q5 at g
+  have u1 := release_uses q5 (by omega)
+  have r2 := u1.room
+  bx a6 q6 at g
+  rw [reads q6] at g
+  bx a7 q7 at g
+  rw [reads q7] at g
+  bx a8 q8 at g
+  have us := (us1.trans u1).trans (pool_uses q8 (by omega))
+  bx b1 p1 at g
+  rw [reads p1] at g
+  have next := bind_ok.mp g
+  clear g
+  obtain ⟨r7, b2, p2, g⟩ := next
+  obtain ⟨e7, same⟩ := load64_ok.mp p2
+  rw [same] at g
+  bx b3 p3 at g
+  rw [reads p3] at g
+  have next := bind_ok.mp g
+  clear g
+  obtain ⟨r8, b4, p4, g⟩ := next
+  obtain ⟨e8, same⟩ := load64_ok.mp p4
+  rw [same] at g
+  bx b5 p5 at g
+  rw [e7] at p3
+  rw [e8] at p5
+  exact ⟨back us 7 (by decide) p3, back us 8 (by decide) p5⟩
+
 /-- Fifteen accounts `0x10000` apart, listed at `0x300000000`, the curve's with another key than those that the calls
     write. -/
 def paying : List (UInt64 × UInt64) :=
