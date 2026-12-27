@@ -5,10 +5,10 @@ import Percolator.Core.Proofs.PotPayout
 import Percolator.Core.Proofs.WithdrawCollateral
 
 /-!
-Six statements of upstream about accepted calls of Core's program, which the reading of the pool's share statements relies
-on (README, "What is assumed"). Each is written out here and proved by upstream's theorem of the same name, so a theorem
-that is gone, or one that says less, stops the build. What is taken from a pot and what a pot or portfolio holds afterwards
-is spelled out, not read from upstream's definitions. Nothing here says that the Wrapper makes such calls.
+Six statements about accepted calls of Core's program on which the reading of the pool's share statements relies (README,
+"What is assumed"). Each is proved from upstream's corresponding theorem. The amounts and changes to decoded records are
+written out here. The calls, readers and other predicates retain upstream's definitions. Nothing here shows that such calls
+succeed or that the Wrapper makes them.
 -/
 set_option autoImplicit false
 
