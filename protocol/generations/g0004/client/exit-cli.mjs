@@ -13,7 +13,7 @@ import {CLOCK_SYSVAR} from '../../g0003/client/addresses.mjs';
 import {pack} from './bytes.mjs';
 import {COMMANDS, OPTIONS, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
-import {explainNode} from './node-errors.mjs';
+import {explainNode, withRole} from './node-errors.mjs';
 import {abandon, follow, sendJournaled, withJournal} from './sending.mjs';
 
 const SITE = ['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint', 'tokenProgram', 'mint'];
@@ -114,7 +114,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   const signer = values.keypair ? Keypair.fromFile(values.keypair) : null;
   if (values.send && !signer) throw new Error('--send needs --keypair.');
   const wallet = signer?.publicKey ?? values.wallet;
-  const connection = connectionOf(values.rpc);
+  const connection = withRole(connectionOf(values.rpc), '--rpc');
   const node = nodeOf(connection);
   const text = value => JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
   if (command === 'status') {
@@ -139,7 +139,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
     return simulation.code === null ? 0 : 1;
   }
   const identity = {genesis: await connection.getGenesisHash(), signer: wallet, register: site.register};
-  const check = values['check-rpc'] && connectionOf(values['check-rpc']);
+  const check = values['check-rpc'] && withRole(connectionOf(values['check-rpc']), '--check-rpc');
   if (check && await check.getGenesisHash() !== identity.genesis) throw new Error('--check-rpc is a node of another cluster');
   const named = [identity.genesis, identity.signer, identity.register].map(part => part.slice(0, 8)).join('-');
   return withJournal(values.journal ?? `${values.config}.${named}.journal`, identity, async journal => {

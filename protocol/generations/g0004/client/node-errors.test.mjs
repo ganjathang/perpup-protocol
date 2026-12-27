@@ -54,10 +54,10 @@ for (const [name, refusal] of [['does not index the key', NOT_INDEXED], ['forbid
   ['does not know the method', rpcError(-32601, 'Method not found')]]) {
   test(`a node that ${name} is told, and nothing is reported as held or not held`, async t => {
     const message = await status(t, node('getProgramAccounts', refusal));
-    assert.match(message, /^getProgramAccounts: /);
+    assert.match(message, /^getProgramAccounts at --rpc: (error -\d+|HTTP 403)\n/);
     assert.match(message, /did not list accounts/);
     assert.match(message, UNKNOWN);
-    assert.match(message, /--rpc and a node that answers getProgramAccounts/);
+    assert.match(message, /Give --rpc a node that answers getProgramAccounts/);
   });
 }
 
@@ -72,6 +72,56 @@ for (const method of ['getMultipleAccounts', 'getProgramAccounts']) {
 
 test('any other refusal of the node says that nothing is known', async t => {
   const message = await status(t, node('getAccountInfo', reply(503, {})));
-  assert.match(message, /^getAccountInfo: HTTP 503\nThe node did not answer/);
+  assert.match(message, /^getAccountInfo at --rpc: HTTP 503\nCheck the address given with --rpc/);
   assert.match(message, UNKNOWN);
+});
+
+const SECRET_URL = 'https://node.example/v2/KEY123?api-key=KEY123';
+
+async function failure(t, {url = SECRET_URL, extra = [], fetchImpl, connectionOf = at => new Connection(at, {fetchImpl}), command = ['status']}) {
+  const dir = mkdtempSync(join(tmpdir(), 'node-errors-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  writeFileSync(join(dir, 'site.json'), JSON.stringify(SITE));
+  const printed = [];
+  const error = await run([...command, '--wallet', WALLET, '--rpc', url, '--config', join(dir, 'site.json'), ...extra],
+    {connectionOf, print: line => printed.push(line)}).then(() => assert.fail(`answered ${printed}`), found => found);
+  assert.deepEqual(printed, []);
+  assert.equal(error.cause, undefined);
+  return error.message;
+}
+
+test('neither the words of the node nor its address are repeated', async t => {
+  const refusals = [async () => rpcError(-32005, `invalid api key for ${SECRET_URL}`), async url => { throw new TypeError(`failed: ${url}`); },
+    async () => ({ok: true, status: 200, json: async () => { throw new SyntaxError(`Unexpected token in "${SECRET_URL}"`); }})];
+  for (const fetchImpl of refusals) {
+    const message = await failure(t, {fetchImpl});
+    assert.match(message, /^getMultipleAccounts at --rpc: (error -32005|no readable answer)\n/);
+    assert.doesNotMatch(message, /KEY123|node\.example/);
+  }
+  assert.doesNotMatch(await failure(t, {url: 'http//KEY123', fetchImpl: undefined}), /KEY123/);
+});
+
+test('a refused access is told as such', async t => {
+  assert.match(await failure(t, {fetchImpl: async () => reply(401, {})}), /^getMultipleAccounts at --rpc: HTTP 401\nThe node refuses access/);
+});
+
+test('a failure of the second node names the option that named it', async t => {
+  const main = node('none', null);
+  const connectionOf = at => new Connection(at, {fetchImpl: at === 'http://second' ? async () => LIMIT
+    : async (url, options) => (JSON.parse(options.body).method === 'getGenesisHash' ? result(address(70)) : main(url, options))});
+  const message = await failure(t, {url: 'http://node', connectionOf, command: ['abandon', 'x'], extra: ['--check-rpc', 'http://second']});
+  assert.match(message, /^getGenesisHash at --check-rpc: HTTP 429\n.*name another node with --check-rpc/);
+});
+
+test('a simulation without an explicit result is not an accepted dry run', async t => {
+  const answers = node('simulateTransaction', result({context: {slot: 1}, value: {logs: []}}));
+  const fetchImpl = async (url, options) => {
+    const {method} = JSON.parse(options.body);
+    if (method === 'getLatestBlockhash') return result({context: {slot: 1}, value: {blockhash: address(80), lastValidBlockHeight: 9}});
+    if (method === 'getMinimumBalanceForRentExemption') return result(890880);
+    if (method === 'getProgramAccounts') return result([]);
+    return answers(url, options);
+  };
+  const message = await failure(t, {url: 'http://node', fetchImpl, command: ['reopen']});
+  assert.match(message, /^simulateTransaction at --rpc: no readable answer\n/);
 });
