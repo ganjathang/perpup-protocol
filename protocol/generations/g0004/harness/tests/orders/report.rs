@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// What a run did, the check of it, and the file it is written to.
+// What a run did, the checks of it, and the file it is written to.
 
 /// The programs a run is made with, by the name each has in the report.
 const PROGRAMS: [&str; 8] = ["REGISTER", "CURVE", "FEED", "WRAPPER", "VERIFIER", "CORE", "ADAPTER", "MATCHER"];
@@ -13,6 +13,9 @@ struct Shares { holder: &'static str, free: u64, asked: u64, locked: u64 }
 #[derive(Clone, serde::Serialize)]
 struct Report {
     run: &'static str,
+    /// `failed` for a run that stopped at an assertion; the rest then holds what there was up to that point.
+    status: &'static str,
+    failure: Option<String>,
     commit: String,
     programs: std::collections::BTreeMap<String, String>,
     /// The steps in the order they were sent, refused ones included.
@@ -22,10 +25,13 @@ struct Report {
 }
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() }
+/// The commit of the checkout, marked when a tracked file differs from it.
 fn commit() -> String {
+    let git = |args: &[&str]| std::process::Command::new("git").args(args).current_dir(env!("CARGO_MANIFEST_DIR")).output().ok().filter(|o| o.status.success());
     std::env::var("GITHUB_SHA").unwrap_or_else(|_| {
-        let out = std::process::Command::new("git").args(["rev-parse", "HEAD"]).current_dir(env!("CARGO_MANIFEST_DIR")).output();
-        out.ok().filter(|o| o.status.success()).map_or_else(|| "unknown".into(), |o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        let Some(head) = git(&["rev-parse", "HEAD"]) else { return "unknown".into() };
+        let changed = git(&["diff", "--quiet", "HEAD"]).is_none();
+        String::from_utf8_lossy(&head.stdout).trim().to_string() + if changed { "-dirty" } else { "" }
     })
 }
 fn shares_left(start: &Start, world: &World) -> Vec<Shares> {
@@ -34,47 +40,100 @@ fn shares_left(start: &Start, world: &World) -> Vec<Shares> {
         let lot = p.lot(at(holder), LOT);
         let unsettled = world.exists(lot) && !world.exists(p.epoch_end(world.u(lot, 16)));
         let request = p.request(at(holder), NONCE);
-        // A request that owes a payout was executed.
-        let waits = world.exists(request) && world.data(request)[req::KIND] != 0 && world.u(request, 184) == 0;
+        let waits = world.exists(request) && world.data(request)[req::KIND] == REDEMPTION && world.u(request, 184) == 0;
         let asked = if waits { world.u(request, 144) } else { 0 };
         Shares { holder, free: world.held(&p, holder), asked, locked: if unsettled { world.u(lot, 96) } else { 0 } }
     }).collect()
 }
 
-/// The report's amounts are those of the accounts, every token is accounted for, and the refusals are the ones the
-/// order meets.
-fn check_report(start: &Start, world: &World, report: &Report, refusals: &[(&str, &str, u32)]) -> Result<(), String> {
-    check_accounting(start, world, &report.collateral)?;
-    let met: Vec<(&str, &str, u32)> = report.order.iter().filter_map(|e| e.refused.as_ref().map(|r| (e.by, e.does, r.code))).collect();
-    if met != refusals { return Err(format!("the refusals are {met:?}, expected {refusals:?}")); }
-    if report.shares != shares_left(start, world) { return Err("the shares that are left differ".into()); }
+/// Each participant's amounts are the ones the run worked out step by step, not merely the right total.
+fn check_claims(run: &Run, report: &Report) -> Result<(), String> {
+    let (book, p, world) = (&run.book, run.p, &run.world);
+    let mut due = std::collections::BTreeMap::<(String, String), u64>::new();
+    let mut claim = |account: &str, part: String, amount: u64| {
+        if amount > 0 { *due.entry((account.to_string(), part)).or_default() += amount; }
+    };
+    let (m, total) = (world.money(&p), world.total(&p));
+    let all: u64 = book.lots.iter().map(|l| l.1).sum();
+    let cohort = if all > 0 { part(all, m.equity(), total) } else { 0 };
+    let mut from = 0;
+    for (user, shares) in &book.lots {
+        claim("pool A", format!("locked shares of {user}"), part(cohort, from + shares, all) - part(cohort, from, all));
+        from += shares;
+    }
+    for (user, shares) in &book.shares {
+        if *shares > 0 { claim("pool A", format!("free shares of {user}"), part(*shares, m.equity(), total)); }
+    }
+    for (user, amount) in &book.settled { claim("release escrow A", format!("lot of {user}"), *amount); }
+    for (user, amount) in &book.owed { claim("deposit escrow A", format!("owed payout of {user}"), *amount); }
+    claim("fee escrow A", "held fees".into(), book.treasury);
+    for l in report.collateral.held.iter().chain(&report.collateral.vault) {
+        if HOLDERS.contains(&l.whose.as_str()) || l.whose == "treasury" {
+            let expected = due.remove(&(l.account.clone(), l.part.clone())).unwrap_or(0);
+            if l.amount != expected { return Err(format!("the claim in {}, {} is {expected}, reported {}", l.account, l.part, l.amount)); }
+        }
+    }
+    if !due.is_empty() { return Err(format!("claims without their amount: {due:?}")); }
+    for (user, money) in &book.money {
+        let left: u64 = report.collateral.vault.iter().filter(|l| l.whose == *user).map(|l| l.amount).sum();
+        if left != *money { return Err(format!("the claim of {user} on Core is {money}, reported {left}")); }
+    }
+    for (name, _) in wallets() {
+        let paid = book.paid.get(name.as_str()).copied().unwrap_or(0);
+        let changed = report.collateral.changed.iter().find(|c| c.0 == name).map_or(0, |c| c.1);
+        if changed != i128::from(paid) { return Err(format!("{name} was due {paid}, reported {changed}")); }
+    }
     Ok(())
+}
+
+/// The refusals are the ones the order meets, and each gives the reason that was observed when it was sent.
+fn check_refusals(run: &Run, report: &Report, refusals: &[Met]) -> Result<(), String> {
+    let met: Vec<Met> = report.order.iter().filter_map(|e| e.refused.as_ref().map(|r| (e.by, e.does, r.code, r.instruction))).collect();
+    if met != refusals { return Err(format!("the refusals are {met:?}, expected {refusals:?}")); }
+    for (reported, seen) in report.order.iter().filter_map(|e| e.refused.as_ref()).zip(&run.seen) {
+        let known = REFUSALS.iter().find(|r| r.code == reported.code).ok_or("an unknown refusal")?;
+        if reported != seen || (reported.program, reported.waits_for) != (known.program, known.waits_for) {
+            return Err(format!("the reason of {} is {:?}, observed {:?}", reported.code, (reported.waits_for, &reported.observed), (known.waits_for, &seen.observed)));
+        }
+    }
+    Ok(())
+}
+
+/// The report's amounts are those of the accounts, every token is accounted for, every participant's claim is the one
+/// worked out, and the refusals and their reasons are the ones the order meets.
+fn check_report(start: &Start, run: &Run, report: &Report, refusals: &[Met]) -> Result<(), String> {
+    check_accounting(start, &run.world, &report.collateral)?;
+    check_claims(run, report)?;
+    check_refusals(run, report, refusals)?;
+    if report.shares != shares_left(start, &run.world) { return Err("the shares that are left differ".into()); }
+    Ok(())
+}
+
+impl Report {
+    fn new(name: &'static str) -> Report {
+        Report { run: name, status: "passed", failure: None, commit: commit(),
+            programs: PROGRAMS.into_iter().map(|role| (role.to_lowercase(), hex(&Sha256::digest(program_bytes(role))))).collect(),
+            order: vec![], shares: vec![], collateral: Accounting::default() }
+    }
+    fn write(&self, folder: &std::path::Path) {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join(format!("{}.json", self.run)), serde_json::to_string_pretty(self).unwrap() + "\n").unwrap();
+    }
+    fn print(&self) {
+        println!("[result] {}", self.run);
+        for e in &self.order {
+            let what = e.refused.as_ref().map_or_else(|| format!("{} (cost {}, gain left {}, buffer left {})", e.amount, e.cost, e.gain_left, e.buffer_left),
+                |r| format!("refused {} {} at instruction {}: {}; {}", r.program, r.code, r.instruction, r.waits_for, r.observed));
+            println!("[result]   {} {}: {what}", e.by, e.does);
+        }
+        for (who, change) in &self.collateral.changed { println!("[result]   {who} {change:+}"); }
+        for l in self.collateral.held.iter().chain(&self.collateral.vault) { println!("[result]   left in {}, {}: {} ({})", l.account, l.part, l.amount, l.whose); }
+        for s in &self.shares { if s.free + s.asked + s.locked > 0 { println!("[result]   {} keeps {} free, {} asked and {} locked shares", s.holder, s.free, s.asked, s.locked); } }
+    }
 }
 
 impl Run {
     fn report(&self, start: &Start, name: &'static str) -> Report {
-        Report { run: name, commit: commit(),
-            programs: PROGRAMS.into_iter().map(|role| (role.to_lowercase(), hex(&Sha256::digest(program_bytes(role))))).collect(),
-            order: self.rows.clone(), shares: shares_left(start, &self.world), collateral: accounting(start, &self.world) }
-    }
-    /// Checks the run and writes its report to the folder that `HARNESS_RESULTS` names, if it names one.
-    #[track_caller]
-    fn finish(&self, start: &Start, name: &'static str, refusals: &[(&str, &str, u32)]) -> Report {
-        let report = self.report(start, name);
-        check_report(start, &self.world, &report, refusals).unwrap_or_else(|e| panic!("{name}: {e}"));
-        if let Ok(folder) = std::env::var("HARNESS_RESULTS") {
-            std::fs::create_dir_all(&folder).unwrap();
-            let text = serde_json::to_string_pretty(&report).unwrap() + "\n";
-            std::fs::write(std::path::Path::new(&folder).join(format!("{name}.json")), text).unwrap();
-        }
-        println!("[result] {name}");
-        for e in &report.order {
-            let what = e.refused.as_ref().map_or_else(|| format!("{} (gave up {})", e.amount, e.gave_up), |r| format!("refused {} {}: {}", r.program, r.code, r.waits_for));
-            println!("[result]   {} {}: {what}", e.by, e.does);
-        }
-        for (who, change) in &report.collateral.changed { println!("[result]   {who} {change:+}"); }
-        for l in report.collateral.held.iter().chain(&report.collateral.vault) { println!("[result]   left in {}, {}: {} ({})", l.account, l.part, l.amount, l.whose); }
-        for s in &report.shares { if s.free + s.asked + s.locked > 0 { println!("[result]   {} keeps {} free, {} asked and {} locked shares", s.holder, s.free, s.asked, s.locked); } }
-        report
+        Report { order: self.rows.clone(), shares: shares_left(start, &self.world), collateral: accounting(start, &self.world), ..Report::new(name) }
     }
 }

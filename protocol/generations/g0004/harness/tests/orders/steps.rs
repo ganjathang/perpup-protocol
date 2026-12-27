@@ -4,10 +4,16 @@
 // One run from the start, step by step. Whoever a step is for signs it and pays its fee; no other key is used. What a
 // payment must be is worked out from the accounts before the step.
 
-/// One step and what came of it. `amount` is collateral, but for a close, where it is the contracts that were filled.
+/// One step and what came of it. `amount` is collateral, but for a close or a liquidation, where it is the contracts
+/// that were filled. `cost` is what a trader loses with them. `gain_left` and `buffer_left` are what shares or a claim
+/// give up of an unpaid gain and of the market's buffer.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+struct Entry { by: &'static str, does: &'static str, amount: u64, cost: u64, gain_left: u64, buffer_left: u64, refused: Option<Refused> }
+/// A refusal: the failing instruction's program and number, its error, what the step waits for, and what the harness
+/// read in the accounts that says so.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-struct Entry { by: &'static str, does: &'static str, amount: u64, gave_up: u64, refused: Option<Refusal> }
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+struct Refused { program: &'static str, code: u32, instruction: u8, waits_for: &'static str, observed: String }
+#[derive(Clone, Copy)]
 struct Refusal { program: &'static str, code: u32, waits_for: &'static str }
 
 /// The refusals a run can meet, and what each waits for.
@@ -24,10 +30,48 @@ const PRICES_STILL: Refusal = Refusal { program: "Core", code: 105, waits_for: "
 const BAD_DESTINATION: Refusal = Refusal { program: "Wrapper", code: 1428, waits_for: "a usable account of the owner" };
 const ISSUER_FROZE: Refusal = Refusal { program: "Token", code: 17, waits_for: "the issuer of the collateral to thaw the account" };
 
-struct Run { world: World, p: Pool, other: Pool, prices: bool, rows: Vec<Entry> }
+const REFUSALS: [Refusal; 12] = [LIQUIDATION, LOSER, UNPAID_GAIN, NO_FREE_MONEY, NO_ROUND, TOO_EARLY, NOT_ENDED, OLD_PRICE, WIND_DOWN,
+    PRICES_STILL, BAD_DESTINATION, ISSUER_FROZE];
+
+/// What the run itself works out that each participant is due, step by step, from the values before the step.
+#[derive(Clone, Default)]
+struct Book {
+    /// Paid into the participant's account.
+    paid: std::collections::BTreeMap<&'static str, u64>,
+    /// A trader's money that is still in Core.
+    money: std::collections::BTreeMap<&'static str, u64>,
+    /// A holder's shares that are neither redeemed nor locked.
+    shares: std::collections::BTreeMap<&'static str, u64>,
+    /// The locked shares that wait, in the order of their lots.
+    lots: Vec<(&'static str, u64)>,
+    /// Settled lots and payouts that wait in an escrow.
+    settled: std::collections::BTreeMap<&'static str, u64>,
+    owed: std::collections::BTreeMap<&'static str, u64>,
+    /// The treasury's part of the fees in the escrow.
+    treasury: u64,
+}
+
+struct Run { origin: Start, world: World, p: Pool, other: Pool, prices: bool, rows: Vec<Entry>, book: Book, seen: Vec<Refused> }
 
 impl Run {
-    fn new(start: &Start) -> Self { Run { world: start.world.clone(), p: start.p, other: start.other, prices: true, rows: vec![] } }
+    fn new(start: &Start) -> Self {
+        let (world, p) = (start.world.clone(), start.p);
+        let mut run = Run { origin: start.clone(), world, p, other: start.other, prices: true, rows: vec![], book: Book::default(), seen: vec![] };
+        for user in HOLDERS {
+            let request = p.request(at(user), NONCE);
+            let asked = if run.world.exists(request) && run.world.data(request)[req::KIND] == REDEMPTION { run.world.u(request, 144) } else { 0 };
+            run.book.shares.insert(user, run.world.held(&p, user) + asked);
+            let lot = p.lot(at(user), LOT);
+            // A lot that a pending request only reserves holds nothing yet.
+            if run.world.exists(lot) && run.world.u(lot, 96) > 0 { run.book.lots.push((user, run.world.u(lot, 96))); }
+        }
+        // Sue's gain is booked; Vera's loss in the pool's market is not yet, and Tom's is more than he has.
+        let fallen = |user| part(run.world.position(&p, portfolio_of(user)).map_or(0, |l| l.raw), ENTRY - FALLEN, POS);
+        let (sue, vera) = (run.worth("sue"), run.worth("vera") - fallen("vera"));
+        run.book.money = [("tom", 0), ("sue", sue), ("vera", vera)].into();
+        run.book.treasury = run.world.tokens(p.fee_escrow);
+        run
+    }
     fn markets(&self) -> [Pool; 2] { [self.p, self.other] }
     /// Time passes and no price is published.
     fn later(&mut self, slots: u64) {
@@ -50,25 +94,91 @@ impl Run {
         let out = self.send(by, ixs);
         assert!(out.accepted, "{by}: {} from {}", out.error, out.program);
     }
-    fn note(&mut self, by: &'static str, does: &'static str, amount: u64, gave_up: u64) {
-        self.rows.push(Entry { by, does, amount, gave_up, refused: None });
+    fn note(&mut self, by: &'static str, does: &'static str, amount: u64, cost: u64) {
+        self.rows.push(Entry { by, does, amount, cost, ..Entry::default() });
     }
-    /// The step is refused as `why` says, and moves no collateral.
+    /// An instruction of the step is refused as `why` says, the accounts show what it waits for, and no collateral moves.
+    /// Which instruction it is, a run states with its refusals.
     #[track_caller]
     fn refused(&mut self, by: &'static str, does: &'static str, ixs: &[Instruction], why: Refusal) {
+        let observed = self.observe(by, why);
         let before = self.world.quotes();
         let out = self.send(by, ixs);
         assert!(out.matches(&Expect::Code(why.program, why.code)), "{by} {does}: expected {} {}, got {} from {}", why.program, why.code, out.error, out.program);
         assert_eq!(self.world.quotes(), before, "{by} {does}");
-        self.rows.push(Entry { by, does, amount: 0, gave_up: 0, refused: Some(why) });
+        // The compute limit is in front of the step's instructions.
+        let instruction = ixs[usize::try_from(out.index).unwrap() - 1].data[0];
+        let refused = Refused { program: why.program, code: why.code, instruction, waits_for: why.waits_for, observed };
+        self.seen.push(refused.clone());
+        self.rows.push(Entry { by, does, refused: Some(refused), ..Entry::default() });
+    }
+    /// What the accounts show of the reason, before the step is sent.
+    #[track_caller]
+    fn observe(&mut self, by: &'static str, why: Refusal) -> String {
+        let p = self.p;
+        let slot = self.world.now().0;
+        let price_age = slot - self.world.u(p.market, mkt::LAST_ORACLE);
+        let request = p.request(at(by), NONCE);
+        let (holds, seen) = match why.code {
+            107 => {
+                let loss = part(self.world.position(&p, portfolio_of(by)).unwrap().raw, ENTRY - self.world.mark(&p), POS);
+                (loss > self.worth(by), format!("the loss is {loss}, the portfolio holds {}", self.worth(by)))
+            }
+            108 => {
+                let gain: u64 = self.markets().iter().filter_map(|m| self.world.position(m, portfolio_of(by))).map(|l| l.profit).sum();
+                let (paid, booked) = (self.world.u(p.market, REALIZED), self.world.u(p.market, mkt::TOTAL_PROFIT));
+                (gain > 0 && paid < booked, format!("the gain is {gain}; losers have paid {paid} of {booked} booked gains"))
+            }
+            1442 => {
+                let (owed, paid, booked) = (self.world.money(&p).profit, self.world.u(p.market, REALIZED), self.world.u(p.market, mkt::TOTAL_PROFIT));
+                (owed > 0 && paid < booked, format!("the pool is owed {owed}; losers have paid {paid} of {booked} booked gains"))
+            }
+            1443 => {
+                // What the losers have paid covers every booked gain, the pool's included.
+                let (m, held) = (self.world.money(&p), self.contracts_of(&p, p.portfolio));
+                let (paid, booked) = (self.world.u(p.market, REALIZED), self.world.u(p.market, mkt::TOTAL_PROFIT));
+                let due = part(self.world.u(p.key, pol::LOCKED), m.equity(), self.world.total(&p));
+                (held > 0 && paid >= booked && m.available() < due, format!("the pool holds {held} contracts; {} is free and {due} is due", m.available()))
+            }
+            1432 => {
+                let (priced, asked) = (self.world.u(p.market, mkt::LAST_ORACLE), self.world.u(request, REQUEST_SLOT));
+                (priced <= asked, format!("the last price is of slot {priced}, the request of slot {asked}"))
+            }
+            1434 => {
+                let age = slot - self.world.u(request, REQUEST_SLOT);
+                (age < CANCEL_MIN_SLOTS, format!("the request is {age} slots old"))
+            }
+            1407 => (self.world.status(&p) != 2, format!("the market's status is {}", self.world.status(&p))),
+            1471 => (price_age > SETTLE_MAX_AGE_SLOTS && price_age < STALE_SLOTS, format!("the last price is {price_age} slots old")),
+            105 => (price_age < STALE_SLOTS, format!("the last price is {price_age} slots old")),
+            1413 => (price_age >= STALE_SLOTS && self.world.status(&p) != 2, format!("the last price is {price_age} slots old")),
+            1428 => {
+                let state = self.world.data(quote_of(by))[STATE];
+                (state == FROZEN_STATE, format!("the holder's account has state {state}"))
+            }
+            17 => {
+                let state = self.world.data(vault())[STATE];
+                (state == FROZEN_STATE, format!("the vault has state {state}"))
+            }
+            code => panic!("no observation for {code}"),
+        };
+        assert!(holds, "{by}: {} is not what the accounts show: {seen}", why.waits_for);
+        seen
+    }
+    /// The collateral's issuer freezes or thaws an account.
+    fn issuer(&mut self, account: Address, state: u8) {
+        self.world.patch(account, |a| a.data[STATE] = state);
+        self.note("issuer", if state == THAWED { "thaw the account" } else { "freeze the account" }, 0, 0);
     }
     /// The step pays `to` exactly `amount`.
     #[track_caller]
-    fn pays(&mut self, by: &'static str, does: &'static str, ixs: &[Instruction], to: Address, amount: u64, gave_up: u64) {
+    fn pays(&mut self, by: &'static str, does: &'static str, ixs: &[Instruction], to: Address, amount: u64) {
         let before = self.world.tokens(to);
         self.must(by, ixs);
         assert_eq!(self.world.tokens(to) - before, amount, "{by} {does}");
-        self.note(by, does, amount, gave_up);
+        let owner = HOLDERS.into_iter().chain(TRADERS).find(|u| quote_of(u) == to).or_else(|| (to == treasury()).then_some("treasury"));
+        if let Some(owner) = owner { *self.book.paid.entry(owner).or_default() += amount; }
+        self.note(by, does, amount, 0);
     }
     /// `ix` behind the refresh of the pool's portfolio, where it has a position.
     fn settled(&self, m: &Pool, ix: Instruction) -> Vec<Instruction> {
@@ -157,6 +267,7 @@ impl Run {
         let ixs = self.ix_close(&m, user);
         self.must(user, &ixs);
         assert_eq!((before - self.contracts(&m, user), worth - self.worth(user)), (quantity, cost), "{user}");
+        *self.book.money.get_mut(user).unwrap() -= cost;
         self.note(user, "close", quantity, cost);
     }
     #[track_caller]
@@ -197,7 +308,8 @@ impl Run {
         let amount = self.free(user);
         assert!(amount > 0, "{user} has no free money");
         let ix = self.ix_withdraw(user, amount);
-        self.pays(user, "withdraw", &[ix], quote_of(user), amount, 0);
+        self.pays(user, "withdraw", &[ix], quote_of(user), amount);
+        *self.book.money.get_mut(user).unwrap() -= amount;
     }
     #[track_caller]
     fn cannot_withdraw(&mut self, user: &'static str, why: Refusal) {

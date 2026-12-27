@@ -57,5 +57,6 @@ include!("orders/steps.rs");
 include!("orders/holders.rs");
 include!("orders/ledger.rs");
 include!("orders/report.rs");
+include!("orders/cases.rs");
 include!("orders/runs.rs");
 include!("orders/teeth.rs");

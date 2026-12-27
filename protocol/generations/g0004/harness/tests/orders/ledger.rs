@@ -8,7 +8,7 @@
 #[derive(Clone, Debug, serde::Serialize)]
 struct Line { account: String, part: String, whose: String, amount: u64 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, Default, serde::Serialize)]
 struct Accounting {
     /// What each wallet and the treasury gained or lost since the start.
     changed: Vec<(String, i128)>,
@@ -56,6 +56,14 @@ fn record_name(start: &Start, k: Address) -> String {
     format!("portfolio of {user}")
 }
 
+/// The holder's shares of the pool that are neither redeemed nor locked: held, or asked back and not yet executed.
+fn unlocked_shares(p: &Pool, world: &World, user: &str) -> u64 {
+    let request = p.request(at(user), NONCE);
+    // A request that owes a payout was executed.
+    let waits = world.exists(request) && world.data(request)[req::KIND] == REDEMPTION && world.u(request, 184) == 0;
+    world.held(p, user) + if waits { world.u(request, 144) } else { 0 }
+}
+
 fn line(account: impl Into<String>, part: impl Into<String>, whose: impl Into<String>, amount: u64) -> Line {
     Line { account: account.into(), part: part.into(), whose: whose.into(), amount }
 }
@@ -83,6 +91,7 @@ fn accounting(start: &Start, world: &World) -> Accounting {
             }
         }
     }
+    let mine: Vec<(&str, u64)> = HOLDERS.into_iter().map(|user| (user, unlocked_shares(&start.p, world, user))).collect();
     // The lots: settled ones are in the release escrow, the others are part of the pool's money.
     let p = start.p;
     let mut locked = vec![];
@@ -103,9 +112,11 @@ fn accounting(start: &Start, world: &World) -> Accounting {
         if owed_by(&data).is_none() { continue; }
         let name = record_name(start, k);
         if data.len() == 456 {
-            for (part, offset, whose) in [("realized pool", 360, "backs booked gains"), ("insurance", mkt::INSURANCE, "the market"),
-                ("fees", mkt::REWARD, "four fifths the pool, one fifth the treasury"),
-                ("buffer", mkt::BUFFER, "the market, and after its resolution the pool's holders")] {
+            // Without a share nobody is left to receive the buffer, and the treasury gets it after the resolution.
+            let pool = pools(start).into_iter().find(|(_, q)| q.market == k).unwrap().1;
+            let buffer = if world.total(&pool) == 0 { "the treasury, after the resolution" } else { "the pool's holders, after the resolution" };
+            for (part, offset, whose) in [("realized pool", REALIZED, "backs booked gains"), ("insurance", mkt::INSURANCE, "the market"),
+                ("fees", mkt::REWARD, "four fifths the pool, one fifth the treasury"), ("buffer", mkt::BUFFER, buffer)] {
                 vault.push(line(name.clone(), part, whose, u64_at(&data, offset)));
             }
             continue;
@@ -126,7 +137,13 @@ fn accounting(start: &Start, world: &World) -> Accounting {
             split += amount;
             vault.push(line(name.clone(), format!("locked shares of {user}"), *user, amount));
         }
-        vault.push(line(name, "free shares", "the holders of its shares", equity - split));
+        for (user, shares) in mine.iter().filter(|_| m == "A") {
+            let amount = part(*shares, equity, total);
+            split += amount;
+            vault.push(line(name.clone(), format!("free shares of {user}"), *user, amount));
+        }
+        let rest = if m == "A" { "free shares, rounding" } else { "free shares" };
+        vault.push(line(name, rest, "the holders of its shares", equity - split));
     }
     vault.retain(|l| l.amount > 0);
     for lines in [&mut held, &mut vault] { lines.sort_by(|a, b| (&a.account, &a.part).cmp(&(&b.account, &b.part))); }

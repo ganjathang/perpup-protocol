@@ -13,6 +13,20 @@ const LOT: u32 = 7;
 /// The mark at graduation and the one the pool's market falls to.
 const ENTRY: u64 = 50_000_000;
 const FALLEN: u64 = 30_000_000;
+/// The kind of a request that asks for collateral back, and Core's sides of a position.
+const REDEMPTION: u8 = 1;
+const LONG: u8 = 1;
+const SHORT: u8 = 2;
+/// Where a request records the slot it was made in.
+const REQUEST_SLOT: usize = 160;
+/// The age from which an owner may cancel a request, and up to which a price serves a settlement (`Policy.lean`).
+const CANCEL_MIN_SLOTS: u64 = 286;
+const SETTLE_MAX_AGE_SLOTS: u64 = 286;
+/// Core's booked gains that losers have paid, and the state byte of a token account that is frozen or not.
+const REALIZED: usize = 360;
+const STATE: usize = 108;
+const THAWED: u8 = 1;
+const FROZEN_STATE: u8 = 2;
 /// Core's scale of a position.
 const POS: u64 = 1_000_000;
 /// The matcher's depth, half-spread and slope in its account (`client/matcher.mjs`), and its divisor of the money.
@@ -57,14 +71,20 @@ fn start() -> Start {
     assert!(world.position(&p, p.portfolio).is_some_and(|l| l.side != 0 && l.profit > 0), "an open position of the pool");
     assert!(world.u(p.key, pol::LOCKED) > 0 && world.u(p.lot(at("alice"), LOT), 96) > 0, "locked shares");
     assert!(world.held(&p, "carol") > 0 && world.held(&p, "alice") == 0, "free shares");
-    assert!(world.exists(p.request(at("bob"), NONCE)), "a pending request");
+    let request = p.request(at("bob"), NONCE);
+    let asked = world.u(request, 144);
+    assert_eq!(world.data(request)[req::KIND], REDEMPTION, "a pending redemption");
+    assert!(asked > 0 && world.tokens(p.share_escrow) == asked && world.held(&p, "bob") == 0, "its shares are in escrow");
     let tom = portfolio_of("tom");
     let leg = world.position(&p, tom).unwrap();
     let loss = part(leg.raw, ENTRY - FALLEN, POS);
     let margin = world.u(tom, pfl::LEGS + usize::from(leg.place) * pfl::LEG + LEG_IM);
     assert!(loss > margin, "a loss above the position's margin: {loss} and {margin}");
     assert!(loss > world.u(tom, pfl::CAPITAL) + world.u(tom, pfl::LOCKED), "and above all he has");
+    let exposed = |m: &Pool, k: Address, side: u8| world.position(m, k).is_some_and(|l| l.side == side && l.raw > 0);
+    assert!(exposed(&p, tom, LONG) && exposed(&p, portfolio_of("sue"), SHORT), "traders on both sides");
+    assert!(exposed(&p, portfolio_of("vera"), LONG) && exposed(&other, portfolio_of("vera"), LONG), "two markets");
+    assert!(exposed(&p, p.portfolio, SHORT), "a pool with an open position");
     assert!(world.position(&p, portfolio_of("sue")).is_some_and(|l| l.profit > 0), "an unpaid gain");
-    assert!(world.position(&p, portfolio_of("vera")).is_some() && world.position(&other, portfolio_of("vera")).is_some(), "two markets");
     Start { world, p, other }
 }

@@ -19,6 +19,8 @@ impl Run {
         let due = u128::from(self.world.u(p.market, mkt::REWARD)) * 8_000 + u128::from(self.world.u(p.key, pol::FEE_CARRY));
         u64::try_from(due / 10_000).unwrap()
     }
+    /// The treasury's part of the fees that wait, which whoever settles them sends to the escrow.
+    fn treasury_fees(&self) -> u64 { self.world.u(self.p.market, mkt::REWARD) - self.pool_fees(&self.p) }
     /// All shares of the holder.
     fn ask(&mut self, user: &'static str) {
         self.round();
@@ -48,14 +50,23 @@ impl Run {
         // The execution settles the market's fees first.
         m.free += self.pool_fees(&p);
         let (pay, lock) = redeemed(m, total, self.world.pool_supply(&p), shares);
-        // What these shares are part of, the unpaid gain and the buffer included.
-        let gave_up = part(shares - lock, m.equity() + m.profit + m.buffer, total) - pay;
+        // What the redeemed shares are part of, with the unpaid gain, and with the buffer too.
+        let with_gain = part(shares - lock, m.equity() + m.profit, total);
+        let (gain_left, buffer_left) = (with_gain - pay, part(shares - lock, m.equity() + m.profit + m.buffer, total) - with_gain);
+        let (fees, escrow) = (self.treasury_fees(), self.world.tokens(p.fee_escrow));
         let ix = Self::paid_by(user, self.world.ix_execute(&p, request));
         // To a frozen account nothing moves: what is due waits in the deposit escrow.
         let frozen = self.world.data(quote_of(user))[108] == 2;
         let to = if frozen { p.deposit_escrow } else { quote_of(user) };
-        self.pays(user, if frozen { "execute, to the escrow" } else { "execute" }, &[ix], to, pay, gave_up);
+        self.pays(user, if frozen { "execute, to the escrow" } else { "execute" }, &[ix], to, pay);
+        let row = self.rows.last_mut().unwrap();
+        (row.gain_left, row.buffer_left) = (gain_left, buffer_left);
         assert_eq!(self.world.u(p.key, pol::LOCKED) - locked, lock, "{user}");
+        assert_eq!(self.world.tokens(p.fee_escrow) - escrow, fees, "{user}");
+        self.book.treasury += fees;
+        self.book.shares.insert(user, 0);
+        if lock > 0 { self.book.lots.push((user, lock)); }
+        if frozen { self.book.owed.insert(user, pay); }
     }
     #[track_caller]
     fn cannot_execute(&mut self, user: &'static str, why: Refusal) {
@@ -89,10 +100,11 @@ impl Run {
         self.round();
         let p = self.p;
         let ixs = self.settled(&p, self.world.ix_settle_fees(&p));
-        let treasury_part = self.world.u(p.market, mkt::REWARD) - self.pool_fees(&p);
+        let treasury_part = self.treasury_fees();
         let escrow = self.world.tokens(p.fee_escrow);
         self.must(by, &ixs);
         assert_eq!(self.world.tokens(p.fee_escrow) - escrow, treasury_part, "{by}");
+        self.book.treasury += treasury_part;
         self.note(by, "settle fees", 0, 0);
     }
     fn ix_settlement(&self, by: &str) -> Vec<Instruction> {
@@ -108,9 +120,18 @@ impl Run {
             let refresh = self.world.ix_refresh(&p, p.portfolio);
             self.must(by, &[refresh]);
         }
-        let due = part(self.world.u(p.key, pol::LOCKED), self.world.money(&p).equity(), self.world.total(&p));
+        let (m, all, total) = (self.world.money(&p), self.book.lots.iter().map(|l| l.1).sum::<u64>(), self.world.total(&p));
+        assert_eq!(all, self.world.u(p.key, pol::LOCKED), "the lots of the run are the locked shares");
+        let due = part(all, m.equity(), total);
+        let buffer_left = part(all, m.equity() + m.buffer, total) - due;
         let ix = Self::paid_by(by, self.world.ix_settle_locked(&p));
-        self.pays(by, "settle the locked shares", &[ix], p.release_escrow, due, 0);
+        self.pays(by, "settle the locked shares", &[ix], p.release_escrow, due);
+        self.rows.last_mut().unwrap().buffer_left = buffer_left;
+        let mut from = 0;
+        for (user, shares) in std::mem::take(&mut self.book.lots) {
+            *self.book.settled.entry(user).or_default() += part(due, from + shares, all) - part(due, from, all);
+            from += shares;
+        }
     }
     #[track_caller]
     fn cannot_settle(&mut self, by: &'static str, why: Refusal) {
@@ -118,26 +139,24 @@ impl Run {
         let ixs = self.ix_settlement(by);
         self.refused(by, "settle the locked shares", &ixs, why);
     }
-    /// What the holder's lot is due out of its settled epoch.
-    fn lot_due(&self, user: &str) -> (u64, u64) {
-        let lot = self.p.lot(at(user), LOT);
-        let epoch = self.world.u(lot, 16);
-        let end = self.p.epoch_end(epoch);
-        let (start, lock) = (self.world.u(lot, 88), self.world.u(lot, 96));
-        let (shares, payment) = (self.world.u(end, 16), self.world.u(end, 24));
-        (epoch, part(payment, start + lock, shares) - part(payment, start, shares))
-    }
+    /// The epoch the holder's lot is in.
+    fn epoch_of(&self, user: &str) -> u64 { self.world.u(self.p.lot(at(user), LOT), 16) }
     #[track_caller]
     fn collect(&mut self, user: &'static str) {
-        let (epoch, due) = self.lot_due(user);
-        let ix = self.world.ix_collect_locked(&self.p, user, epoch, LOT);
-        self.pays(user, "collect the lot", &[ix], quote_of(user), due, 0);
+        let due = self.book.settled.remove(user).unwrap_or_else(|| panic!("{user} has no settled lot"));
+        let ix = self.world.ix_collect_locked(&self.p, user, self.epoch_of(user), LOT);
+        self.pays(user, "collect the lot", &[ix], quote_of(user), due);
     }
     #[track_caller]
     fn cannot_collect(&mut self, user: &'static str, why: Refusal) {
-        let (epoch, _) = self.lot_due(user);
-        let ix = self.world.ix_collect_locked(&self.p, user, epoch, LOT);
+        let ix = self.world.ix_collect_locked(&self.p, user, self.epoch_of(user), LOT);
         self.refused(user, "collect the lot", &[ix], why);
+    }
+    #[track_caller]
+    fn collect_request(&mut self, user: &'static str) {
+        let due = self.book.owed.remove(user).unwrap_or_else(|| panic!("{user} is owed nothing"));
+        let ix = self.world.ix_collect_request(&self.p, user, self.p.request(at(user), NONCE));
+        self.pays(user, "collect what is owed", &[ix], quote_of(user), due);
     }
     #[track_caller]
     fn cannot_collect_request(&mut self, user: &'static str, why: Refusal) {
@@ -145,9 +164,9 @@ impl Run {
         self.refused(user, "collect what is owed", &[ix], why);
     }
     fn claim_fees(&mut self, by: &'static str) {
-        let due = self.world.u(self.p.key, pol::HELD);
+        let due = std::mem::take(&mut self.book.treasury);
         let ix = self.world.ix_claim_fees(&self.p);
-        self.pays(by, "claim the treasury's fees", &[ix], treasury(), due, 0);
+        self.pays(by, "claim the treasury's fees", &[ix], treasury(), due);
     }
 
     // The end of a market
@@ -174,13 +193,14 @@ impl Run {
     }
     /// Core Claim (17): an open gain is paid at the market's ratio; the rest is given up.
     fn claim(&mut self, by: &'static str, m: Pool, portfolio: Address) {
-        let Some(l) = self.world.position(&m, portfolio) else { return };
+        let l = self.world.position(&m, portfolio).expect("a gain to claim");
         let (num, den) = (self.world.u(m.market, mkt::RES_NUM), self.world.u(m.market, mkt::RES_DEN));
         let paid = part(l.profit, num, den);
         let capital = self.world.u(portfolio, pfl::CAPITAL);
         self.must(by, &[core_ix(vec![17, l.place], vec![w(m.market), w(portfolio)])]);
         assert_eq!(self.world.u(portfolio, pfl::CAPITAL) - capital, paid);
-        self.note(by, "claim the gain", paid, l.profit - paid);
+        self.note(by, "claim the gain", paid, 0);
+        self.rows.last_mut().unwrap().gain_left = l.profit - paid;
     }
     /// All shares of the holder in the resolved market: their part of the capital, the buffer and the pool's fees.
     #[track_caller]
@@ -189,8 +209,12 @@ impl Run {
         let shares = self.world.held(&p, user);
         let worth = self.world.capital(&p) + self.world.u(p.market, mkt::BUFFER) + self.pool_fees(&p);
         let due = part(shares, worth, self.world.total(&p));
+        let (fees, escrow) = (self.treasury_fees(), self.world.tokens(p.fee_escrow));
         let ix = self.world.ix_redeem_resolved(&p, user, shares);
-        self.pays(user, "redeem", &[ix], quote_of(user), due, 0);
+        self.pays(user, "redeem", &[ix], quote_of(user), due);
+        assert_eq!(self.world.tokens(p.fee_escrow) - escrow, fees, "{user}");
+        self.book.treasury += fees;
+        self.book.shares.insert(user, 0);
     }
     #[track_caller]
     fn cannot_redeem(&mut self, user: &'static str, why: Refusal) {
