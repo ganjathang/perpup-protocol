@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 //! One market state, copied: the same trade with the pool sent by a plain key and by a wallet that is a program. The
 //! wallet's address owns the trading account and signs by its seeds through CPI; the plain key's copy differs only in
-//! the owner that the trading account records.
+//! the owner that the trading account records. Both get the same in every row, to the byte of the records.
 //!
 //! Every row's result comes from the rule and Core's money as this file and `wallet/model.rs` compute them.
 
@@ -18,12 +18,7 @@ use crate::model::{difference, fee, Line};
 use crate::program::{self, ProgramWallet};
 use crate::world::{put, Ask, Owner, Settings, World, CORE, MARK, MATCHER, MINT, ONE, TOKEN, WORKING};
 
-/// **The switch.** `false` records today's matcher: behind a wallet program a close gets the room and the price of an
-/// opening. `true` asks for the same result as from the plain key in every row. A change that needs instructions beside
-/// the wallet's own adds them in `State::transaction`.
-const EQUAL_CLOSE: bool = false;
-
-const WALLET_ID: u8 = 1;
+pub const WALLET_ID: u8 = 1;
 const TRADE_FEE_BPS: u64 = 10;
 /// Core's band, the initial margin less the maintenance margin of the harness's market.
 const BAND_BPS: u64 = 1_667;
@@ -44,10 +39,8 @@ enum Pool {
     Room,
     /// Openings have filled it until one is refused.
     Full,
-    /// Full, and half a capacity more handed over by a close.
-    Between,
-    /// Full, and closes until one is refused.
-    Twice,
+    /// Full, and then two thirds of its money withdrawn: it holds more than its capacity.
+    Above,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -115,7 +108,7 @@ fn refused(w: &World, error: &str, index: usize, code: &str, label: &str) {
 }
 
 /// `ix` with the wallet's address where the holder's plain key stands, sent by the wallet.
-fn through_wallet(mut ix: Instruction, holder: &Owner) -> Instruction {
+pub fn through_wallet(mut ix: Instruction, holder: &Owner) -> Instruction {
     for meta in &mut ix.accounts {
         if meta.pubkey == holder.key.pubkey() {
             meta.pubkey = program::vault(WALLET_ID).0;
@@ -192,22 +185,9 @@ impl State {
         if pool == Pool::Full {
             return;
         }
-        let (a, b) = (w.owner(rich), w.owner(rich));
-        let units = if pool == Pool::Between { capacity / 2 } else { 3 * capacity };
-        let pair = if buys { w.trade_ix(&b, &a, units) } else { w.trade_ix(&a, &b, units) };
-        w.send(&[pair], &[&a.key, &b.key]).unwrap();
-        loop {
-            let index = after(w, &a);
-            match w.fill(&a, asks(buys, units).closing()) {
-                Ok(_) if pool == Pool::Between => return,
-                Ok(_) => {}
-                Err(error) => {
-                    assert_eq!(pool, Pool::Twice, "{error}");
-                    refused(w, &error, index, "Custom(114)", "closing into the pool");
-                    return;
-                }
-            }
-        }
+        let owner = Owner { key: w.pool.key.insecure_clone(), ..w.pool };
+        w.refresh(owner.portfolio);
+        w.withdraw(&owner, w.money(owner.portfolio) / 3 * 2);
     }
 
     fn held(&self) -> Vec<Instruction> {
@@ -267,28 +247,23 @@ type Filled = Result<(u64, u64), &'static str>;
 #[derive(Clone, Copy)]
 struct Seen { line: Line, money: u64, held: u64, position: i64 }
 
-/// The rule of the matcher and then Core's two checks of a quote: "only reduce" and the price limit.
-fn expected(seen: Seen, terms: Terms, ask: Ask, closes: bool, limit: u64) -> Filled {
+/// The rule of the matcher, which does not ask who trades or whether they close, and then Core's two checks of a quote:
+/// "only reduce" and the price limit.
+fn expected(seen: Seen, terms: Terms, ask: Ask, limit: u64) -> Filled {
     let Seen { line, money, held, position } = seen;
     let mark = terms.mark;
     let capacity = line.capacity(money, mark);
-    let open = capacity.min(line.max_oi);
-    let most = if closes { open + open.min(line.max_oi - open) } else { open };
+    let most = capacity.min(line.max_oi);
     if held >= most {
         return Err("Custom(114)");
     }
     let size = ask.units.min(most - held);
     let band = u64::try_from(u128::from(mark) * u128::from(BAND_BPS) / 10_000).unwrap();
     let room = if ask.buys { MAX_PRICE - mark } else { mark - 1 };
-    let whole = line.distance(mark, capacity, held, size);
-    let distance = if closes {
-        if band.min(room) == 0 { 0 } else { whole }
-    } else {
-        if band == 0 || whole > room {
-            return Err("Custom(130)");
-        }
-        whole
-    };
+    let distance = line.distance(mark, capacity, held, size);
+    if band == 0 || distance > room {
+        return Err("Custom(130)");
+    }
     assert!(distance <= band, "the rows stay inside the band");
     let price = if ask.buys { mark + distance } else { mark - distance };
     let reducible = if ask.buys { (-position).max(0) } else { position.max(0) } as u64;
@@ -306,8 +281,9 @@ fn order(name: &'static str, units: u64, only_reduces: bool) -> Order {
     Order { name, units, only_reduces, limit: Limit::Any }
 }
 
-/// Runs one order from one state as both, checks each against `expected`, and returns the two results.
-fn row(state: &mut State, label: &str, order: Order) -> [Filled; 2] {
+/// Runs one order from one state as both. Each gets what `expected` says, and both leave the same records.
+#[track_caller]
+fn row(state: &mut State, label: &str, order: Order) -> Filled {
     let saved = state.w.svm.clone();
     for ix in state.held() {
         state.w.send(&[ix], &[]).unwrap();
@@ -323,7 +299,7 @@ fn row(state: &mut State, label: &str, order: Order) -> [Filled; 2] {
     let money = state.w.money(state.holder.portfolio);
     let ask = Ask { buys: state.buys, units: order.units, only_reduces: order.only_reduces };
     let unlimited = if ask.buys { MAX_PRICE } else { 1 };
-    let direct_price = expected(seen, state.terms, ask, ask.only_reduces, unlimited).map(|(price, _)| price);
+    let direct_price = expected(seen, state.terms, ask, unlimited).map(|(price, _)| price);
     let limit = match (order.limit, direct_price) {
         (Limit::Any, _) => unlimited,
         (Limit::Direct, Ok(price)) => price,
@@ -331,14 +307,13 @@ fn row(state: &mut State, label: &str, order: Order) -> [Filled; 2] {
         (_, Err(error)) => panic!("{label}: no price to limit at, {error}"),
     };
 
+    let want = expected(seen, state.terms, ask, limit);
     let results = [Kind::Key, Kind::Program].map(|kind| {
         state.w.svm = saved.clone();
         if kind == Kind::Key {
             state.hand_to_key();
         }
         let before = state.records();
-        let closes = ask.only_reduces && (kind == Kind::Key || EQUAL_CLOSE);
-        let want = expected(seen, state.terms, ask, closes, limit);
         let (index, got) = state.transaction(kind, ask, limit);
         match (&got, want) {
             (Ok(_), Ok((price, qty))) => {
@@ -358,28 +333,25 @@ fn row(state: &mut State, label: &str, order: Order) -> [Filled; 2] {
             }
             _ => panic!("{label}, {kind:?}: {got:?}, expected {want:?}\n{}", state.w.logs.join("\n")),
         }
-        (want, state.records(), got.ok())
+        (state.records(), got.ok())
     });
     state.w.svm = saved;
-    let [(key, key_records, key_units), (wallet, wallet_records, wallet_units)] = results;
-    if key == wallet {
-        assert!(key_records == wallet_records, "{label}: the two end with other records");
-    }
-    let shown = |r: Filled, units: Option<u64>| match r {
-        Ok((price, qty)) => format!("{qty} at {price} ({} CU)", units.unwrap()),
+    let [(key_records, key_units), (wallet_records, wallet_units)] = results;
+    assert!(key_records == wallet_records, "{label}: the two end with other records");
+    let shown = match want {
+        Ok((price, qty)) => format!("{qty} at {price}, {} CU by the key, {} by the wallet", key_units.unwrap(), wallet_units.unwrap()),
         Err(error) => error.to_string(),
     };
-    println!("[close] {label} | {} | key: {} | wallet: {}{}", order.name, shown(key, key_units), shown(wallet, wallet_units),
-        if key == wallet { "" } else { " | DIFFERS" });
-    [key, wallet]
+    println!("[close] {label} | {} | {shown}", order.name);
+    want
 }
 
-fn profile() -> String {
+pub fn profile() -> String {
     std::env::var("HARNESS_PROFILE").unwrap_or_else(|_| "baseline".into())
 }
 
-/// Closes: a full pool and a pool between one and two capacities, both directions, a part, the whole and more than the
-/// whole, and price limits at and one tick inside the direct price.
+/// Closes: a pool with room, one at its capacity and one above it, both directions, a part, the whole and more than the
+/// whole, and price limits at and one tick inside the price. An order that does not say "only reduce" gets the same.
 #[test]
 fn closes_by_a_program_wallet_and_by_a_plain_key() {
     let size = USUAL.size;
@@ -387,73 +359,76 @@ fn closes_by_a_program_wallet_and_by_a_plain_key() {
         order("close a fifth", size / 5, true),
         order("close all", size, true),
         order("close twice the position", 2 * size, true),
-        Order { name: "close all at the direct price", units: size, only_reduces: true, limit: Limit::Direct },
+        Order { name: "close all at the price", units: size, only_reduces: true, limit: Limit::Direct },
         Order { name: "close all one tick inside it", units: size, only_reduces: true, limit: Limit::Tighter },
     ];
-    let (mut rows, mut differ) = (0, 0);
+    let mut rows = 0;
     for buys in [false, true] {
-        for pool in [Pool::Flat, Pool::Room, Pool::Full, Pool::Between, Pool::Twice] {
+        for pool in [Pool::Flat, Pool::Room, Pool::Full, Pool::Above] {
             let mut state = State::new(&profile(), USUAL, buys, Holds::Against, pool);
             let held = state.w.position(state.w.pool.portfolio).unsigned_abs();
             let label = format!("{} a {}, pool {pool:?} {held}", if buys { "buy" } else { "sell" },
                 if buys { "short" } else { "long" });
+            let full = matches!(pool, Pool::Full | Pool::Above);
             for o in orders {
-                // above twice the capacity the plain key has no price either
-                if pool == Pool::Twice && o.limit != Limit::Any {
+                // a full pool has no price to limit at
+                if full && o.limit != Limit::Any {
                     continue;
                 }
-                let [key, wallet] = row(&mut state, &label, o);
+                let got = row(&mut state, &label, o);
                 rows += 1;
-                differ += u32::from(key != wallet);
+                if full {
+                    assert_eq!(got, Err("Custom(114)"), "{label}");
+                } else if o.units <= size && o.limit != Limit::Tighter {
+                    assert!(got.is_ok_and(|(_, qty)| qty == o.units || pool == Pool::Room), "{label}: {got:?}");
+                }
+                if o.units <= size && o.limit == Limit::Any {
+                    assert_eq!(row(&mut state, &label, Order { only_reduces: false, ..o }), got, "{label}: without the word");
+                    rows += 1;
+                }
             }
         }
     }
-    println!("[close] {rows} rows, {differ} differ");
-    assert_eq!(differ == 0, EQUAL_CLOSE, "{differ} of {rows} rows differ");
+    println!("[close] {rows} rows, the same from both");
+    assert_eq!(rows, 48);
 }
 
-/// Marks at which the line's price does not fit: a close keeps the cut-off price, an opening is refused. At a mark of 6
-/// the band is one tick and both fit.
+/// Marks at which the line's price does not fit: a close is refused as an opening is. At a mark of 6 the band is one tick
+/// and both directions fit.
 #[test]
 fn closes_where_the_price_is_cut_off() {
-    let mut differ = vec![];
     for (mark, capacity) in [(5, 1_000 * ONE), (6, 1_000 * ONE), (MAX_PRICE, ONE)] {
         let terms = Terms { mark, capacity, size: capacity / 10 };
         for buys in [false, true] {
             let mut state = State::new(&profile(), terms, buys, Holds::Against, Pool::Flat);
             let label = format!("{} at a mark of {mark}, pool flat", if buys { "buy" } else { "sell" });
+            let fits = mark == 6 || (mark == MAX_PRICE && !buys);
             for o in [order("close a fifth", terms.size / 5, true), order("close all", terms.size, true)] {
-                let [key, wallet] = row(&mut state, &label, o);
-                if key != wallet {
-                    differ.push((mark, buys));
-                }
+                let got = row(&mut state, &label, o);
+                if fits { assert_eq!(got.unwrap().1, o.units, "{label}") } else { assert_eq!(got, Err("Custom(130)"), "{label}") }
             }
         }
     }
-    let today = vec![(5, false), (5, false), (5, true), (5, true), (MAX_PRICE, true), (MAX_PRICE, true)];
-    assert_eq!(differ, if EQUAL_CLOSE { vec![] } else { today });
 }
 
-/// Openings and increases through the wallet get the room of an opening, as from a plain key, and a claim of "only
-/// reduce" that is not true fills nothing. These rows hold whatever the switch says.
+/// Openings and increases end at the capacity from both, and a claim of "only reduce" that is not true fills nothing.
 #[test]
-fn an_opening_or_an_increase_never_gets_the_room_of_a_close() {
+fn an_opening_or_an_increase_is_the_same_from_both() {
     let size = USUAL.size;
     for buys in [false, true] {
         for holds in [Holds::Nothing, Holds::Along] {
-            for pool in [Pool::Room, Pool::Full, Pool::Between] {
+            for pool in [Pool::Room, Pool::Full, Pool::Above] {
                 let mut state = State::new(&profile(), USUAL, buys, holds, pool);
                 let held = state.w.position(state.w.pool.portfolio).unsigned_abs();
                 let label = format!("{} holding {holds:?}, pool {pool:?} {held}", if buys { "buy" } else { "sell" });
-                let [key, wallet] = row(&mut state, &label, order("open or add", size, false));
-                assert_eq!(key, wallet, "{label}");
+                let got = row(&mut state, &label, order("open or add", size, false));
                 if pool == Pool::Room {
-                    assert!(matches!(wallet, Ok((_, qty)) if qty < size), "{label}: {wallet:?}");
+                    assert!(matches!(got, Ok((_, qty)) if qty < size), "{label}: {got:?}");
                 } else {
-                    assert_eq!(wallet, Err("Custom(114)"), "{label}");
+                    assert_eq!(got, Err("Custom(114)"), "{label}");
                 }
-                let [key, wallet] = row(&mut state, &label, order("claim to reduce", size, true));
-                assert!(key.is_err() && wallet.is_err(), "{label}: {key:?} {wallet:?}");
+                let got = row(&mut state, &label, order("claim to reduce", size, true));
+                assert_eq!(got, Err(if pool == Pool::Room { "InvalidArgument" } else { "Custom(114)" }), "{label}");
             }
         }
     }

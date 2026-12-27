@@ -22,6 +22,8 @@ mod limits;
 mod model;
 #[path = "wallet/program.rs"]
 mod program;
+#[path = "matcher/settlement.rs"]
+mod settlement;
 #[path = "matcher/splits.rs"]
 mod splits;
 #[path = "matcher/wallet.rs"]
