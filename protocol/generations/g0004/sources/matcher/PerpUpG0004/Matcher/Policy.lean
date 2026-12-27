@@ -69,9 +69,11 @@ contracts. -/
 structure Reach where
   (limit knee : UInt64)
 
-/-- **The limit and the knee, for every fill that adds**: the capacity, the limit not beyond `maxOi`. -/
+/-- **The limit and the knee, for every fill that adds**: `min(maxOi, 2 cap)` and `min(cap, maxOi / 2)`. The knee is half
+the limit, so the upper half of the room is the steep one also where money or a lower mark has raised the capacity above
+`maxOi / 2`. `cap` is at most `MAX_OI`, so its double fits. -/
 @[inline] def reach (cap maxOi : UInt64) : Reach :=
-  ⟨Math.select64 (cap <= maxOi) cap maxOi, cap⟩
+  ⟨Math.select64 (cap + cap <= maxOi) (cap + cap) maxOi, Math.select64 (cap <= maxOi / 2) cap (maxOi / 2)⟩
 
 /-- The most that the mark can be moved against the taker and stay a price in `1 .. MAX_PRICE`. -/
 @[inline] def priceRoom (mark takerBuys : UInt64) : UInt64 :=

@@ -34,26 +34,34 @@ def capN (p : Pool) (a : Ask) : Nat :=
   min (min p.money.toNat p.depth.toNat * 1000000 / (15 * a.mark.toNat)) 10000000000000
 
 /-- How far a fill that adds may take the pool. -/
-def limitN (p : Pool) (a : Ask) : Nat := min (capN p a) p.maxOi.toNat
+def limitN (p : Pool) (a : Ask) : Nat := min (2 * capN p a) p.maxOi.toNat
 
 /-- Where the price line gets steeper. -/
-def kneeN (p : Pool) (a : Ask) : Nat := capN p a
+def kneeN (p : Pool) (a : Ask) : Nat := min (capN p a) (p.maxOi.toNat / 2)
 
 theorem limit_le_maxOi (p : Pool) (a : Ask) : limitN p a ≤ p.maxOi.toNat := Nat.min_le_right _ _
 
-theorem limit_le_capacity (p : Pool) (a : Ask) : limitN p a ≤ capN p a := Nat.min_le_left _ _
+theorem limit_le_capacity (p : Pool) (a : Ask) : limitN p a ≤ 2 * capN p a := Nat.min_le_left _ _
 
-theorem knee_le (p : Pool) (a : Ask) : kneeN p a ≤ 10000000000000 := Nat.min_le_right _ _
+theorem knee_le (p : Pool) (a : Ask) : kneeN p a ≤ 10000000000000 := by
+  unfold kneeN capN; omega
 
-/-- The program's limit and knee are these. The other proofs use only this and the four lines above. -/
+/-- **The gentle part of the line is half of the room**, up to the odd atom of `maxOi`, whatever the pool's money and the
+mark have become. -/
+theorem knee_halves_limit (p : Pool) (a : Ask) : 2 * kneeN p a ≤ limitN p a ∧ limitN p a ≤ 2 * kneeN p a + 1 := by
+  unfold kneeN limitN; omega
+
+/-- The program's limit and knee are these. The other proofs use only this and the lines above. -/
 theorem reach_ok (p : Pool) (a : Ask) {cap : UInt64} (h : cap.toNat = capN p a) :
     (reach cap p.maxOi).limit.toNat = limitN p a ∧ (reach cap p.maxOi).knee.toNat = kneeN p a := by
-  refine ⟨?_, h⟩
-  unfold reach limitN
+  have small : cap.toNat ≤ 10000000000000 := by rw [h]; exact Nat.min_le_right _ _
+  have double : (cap + cap).toNat = 2 * cap.toNat := by rw [UInt64.toNat_add]; omega
+  have half : (p.maxOi / 2).toNat = p.maxOi.toNat / 2 := by rw [UInt64.toNat_div]; rfl
+  unfold reach limitN kneeN
   dsimp only
-  rw [Math.select64_eq, ← h]
-  simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le]
-  split <;> omega
+  rw [Math.select64_eq, Math.select64_eq, ← h]
+  simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, double, half]
+  constructor <;> split <;> omega
 
 def roomN (p : Pool) (a : Ask) : Nat :=
   if Reduces a then a.makerContracts.toNat else limitN p a - a.makerContracts.toNat

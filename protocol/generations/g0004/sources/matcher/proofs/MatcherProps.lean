@@ -108,12 +108,12 @@ theorem mark_or_better (p : Pool) (a : Ask) (f : SettingsFit p) (r : Answer)
     split <;> omega
 
 /-- **The size of one quote**: a fill that reduces the pool is not larger than what the pool holds. Any other fill,
-whoever asks, ends at `limitN` or before, which is within the capacity and `maxOi`. This bounds what one quote offers from
+whoever asks, ends at `limitN` or before, which is within twice the capacity and `maxOi`. This bounds what one quote offers from
 the position in the request, not the pool's position over time. -/
 theorem quote_size_bound (p : Pool) (a : Ask) (f : SettingsFit p) (r : Answer) (ok : (quote p a).eval = .ok r) :
     (Reduces a → r.qty.toNat ≤ a.makerContracts.toNat) ∧
       (¬ Reduces a → a.makerContracts.toNat + r.qty.toNat ≤ limitN p a) ∧
-      limitN p a ≤ p.maxOi.toNat ∧ limitN p a ≤ capN p a := by
+      limitN p a ≤ p.maxOi.toNat ∧ limitN p a ≤ 2 * capN p a := by
   have v := quote_valid p a r ok
   obtain ⟨_, room, _, q, _⟩ := quote_answer p a f v r ok
   have within : r.qty.toNat ≤ roomN p a := by rw [q]; exact Nat.min_le_right _ _
@@ -135,16 +135,15 @@ theorem notional_of_capacities (p : Pool) (a : Ask) {times held : Nat} (within :
   exact Nat.mul_le_mul_left times capacity
 
 /-- **The notional one quote can leave the pool with**: a fill that adds to the pool is quoted only up to a position
-whose notional at the quoted mark is a fifteenth of the pool's money or of the depth risk, whichever is less, at any
+whose notional at the quoted mark is two fifteenths of the pool's money or of the depth risk, whichever is less, at any
 mark. It is a bound for each quote and not an invariant: a position that exists grows with the price, and money can
 leave the pool. -/
 theorem added_notional_bound (p : Pool) (a : Ask) (f : SettingsFit p) (r : Answer)
     (ok : (quote p a).eval = .ok r) (adds : ¬ Reduces a) :
-    (a.makerContracts.toNat + r.qty.toNat) * a.mark.toNat * 15 ≤ min p.money.toNat p.depth.toNat * 1000000 := by
+    (a.makerContracts.toNat + r.qty.toNat) * a.mark.toNat * 15 ≤
+      2 * min p.money.toNat p.depth.toNat * 1000000 := by
   have ⟨_, bound, _, inside⟩ := quote_size_bound p a f r ok
-  have := notional_of_capacities p a (times := 1) (held := a.makerContracts.toNat + r.qty.toNat)
-    (by rw [Nat.one_mul]; exact Nat.le_trans (bound adds) inside)
-  rwa [Nat.one_mul] at this
+  exact notional_of_capacities p a (Nat.le_trans (bound adds) inside)
 
 /-- **A fill that reduces the pool is always quoted**: at any price age, at any capacity and any `maxOi`, for the asked
 quantity up to what the pool holds, at most the half-spread from the mark (rounded up to a tick). That it is quoted
