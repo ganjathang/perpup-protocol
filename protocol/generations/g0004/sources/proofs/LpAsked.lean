@@ -599,12 +599,59 @@ theorem lot_seeded {q pool user : UInt64} {number : UInt32} {u : Unit} {z t : Sv
   obtain ⟨_, _, h1, _, _, h2, h3⟩ := h
   exact ((in32 (by decide) w).also (start_wrote h1 (by decide) w)).also ((part_in h2 (by decide) w).also (part_in h3 (by decide) w))
 
+/-- From `s` to `t` every call that went out names the account at `x` as its program: the trace of the machine has grown by such
+    calls only. -/
+def Toward (x : UInt64) (s t : SvmState) : Prop :=
+  ∃ l, t.cpiTrace = s.cpiTrace ++ l ∧ ∀ inv ∈ l, inv.progKeyPtr = x + 8
+
+theorem Toward.none {x : UInt64} {s t : SvmState} (h : t.cpiTrace = s.cpiTrace) : Toward x s t :=
+  ⟨[], by rw [h, List.append_nil], nofun⟩
+
+theorem Toward.trans {x : UInt64} {s t u : SvmState} (a : Toward x s t) (b : Toward x t u) : Toward x s u := by
+  obtain ⟨l, e, h⟩ := a
+  obtain ⟨r, e', h'⟩ := b
+  exact ⟨l ++ r, by rw [e', e, List.append_assoc], fun inv m => (List.mem_append.mp m).elim (h inv) (h' inv)⟩
+
+/-- A run to the end that makes calls to one program only leaves a trace of such calls. -/
+theorem makes_toward {α : Type} {x : UInt64} {l : List Calls} {f : SolanaM α} {s : SvmState} (h : Makes l f s) :
+    (∀ c ∈ l, ∀ m inv, c m inv → inv.progKeyPtr = x + 8) → ∀ {a : α} {t : SvmState}, f s = .ok a t → Toward x s t := by
+  induction h with
+  | quiet h => intro _ a t e; exact .none (h.2.1 a t e)
+  | next q _ ih =>
+    intro all a t e
+    obtain ⟨y, u, e1, e2⟩ := bind_ok.mp e
+    exact (Toward.none (q.2.1 y u e1)).trans (ih y u e1 all e2)
+  | call c z _ ih =>
+    intro all a t e
+    obtain ⟨rc, u, e1, e2⟩ := bind_ok.mp e
+    by_cases n : rc = 0
+    · exact Toward.trans ⟨_, (call_recorded e1 n).1, fun inv m => by
+        rw [List.mem_singleton.mp m]; exact all _ (List.mem_cons_self ..) _ _ c⟩
+        (ih rc u e1 n (fun c m => all c (List.mem_cons_of_mem _ m)) e2)
+    · obtain ⟨-, y, v, w⟩ := z rc u e1 n; rw [w] at e2; cases e2
+
+/-- The creation of a record calls the System program only. -/
+theorem created_toward {payer system target program fund size seeds : UInt64} {o : Unit} {s t : SvmState}
+    (run : createRecord payer system target program fund size seeds s = .ok o t) (room : 480 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account payer) (a2 : Account target) (own : Near s program) :
+    Toward system s t := by
+  obtain ⟨_, k⟩ := create_within (system := system) (fund := fund) (size := size) (seeds := seeds) room top a1 a2 own
+  refine makes_toward k.1 (fun c m => ?_) run
+  unfold LpCreated.creation at m
+  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with m | rfl | rfl
+  · split at m
+    · rw [List.mem_singleton.mp m]; exact fun _ _ h => h.1
+    · cases m
+  · exact fun _ _ h => h.1
+  · exact fun _ _ h => h.1
+
 /-- Before the request is created, only new stack is written. -/
 theorem request_prepared {f : UInt64 → UInt64} {b : UInt64} {u : Unit} {z t : SvmState} {m : List UInt64}
     (h : createRequest b z = .ok u t) (n : Note f b z m) (m1 : Ask.user ∈ m) (m2 : Ask.request ∈ m) (m3 : Ask.program ∈ m)
-    (room : 232 ≤ z.stackSp.toNat) (top : z.stackSp.toNat < ACC_MEM_LO.toNat) :
-    ∃ y system fund seeds, Uses 232 z y ∧ settingOf y = settingOf z ∧
-      createRecord (f Ask.user) system (f Ask.request) (f Ask.program) fund requestSize seeds y = .ok u t := by
+    (m4 : Ask.system ∈ m) (room : 232 ≤ z.stackSp.toNat) (top : z.stackSp.toNat < ACC_MEM_LO.toNat) :
+    ∃ y fund seeds, Uses 232 z y ∧ settingOf y = settingOf z ∧
+      createRecord (f Ask.user) (f Ask.system) (f Ask.request) (f Ask.program) fund requestSize seeds y = .ok u t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have n232 : recordBlock.toNat = 232 := rfl
   unfold createRequest at h
@@ -619,6 +666,7 @@ theorem request_prepared {f : UInt64 → UInt64} {b : UInt64} {u : Unit} {z t : 
   rw [(n0.words _ m2).2] at h3
   clear h1 h2
   have h3 := past_load h3
+  rw [(n0.words _ m4).2] at h3
   have h4 := past_load h3
   obtain ⟨_, zz, l, h5⟩ := bind_ok.mp h4
   obtain rfl : zz = z0 := (load32_ok.mp l).2
@@ -633,20 +681,21 @@ theorem request_prepared {f : UInt64 → UInt64} {b : UInt64} {u : Unit} {z t : 
   rw [(ny.words _ m3).2] at h9
   have h10 := past_load h9
   rw [n232] at us
-  exact ⟨y, _, _, seeds, us, (setting_ok sg).trans ((setting_ok sd).trans (setting_ok al)), h10⟩
+  exact ⟨y, _, seeds, us, (setting_ok sg).trans ((setting_ok sd).trans (setting_ok al)), h10⟩
 
 /-- The request is created from the words of the block: new stack, then `createRecord` for the user and the request. -/
 theorem request_made {f : UInt64 → UInt64} {b : UInt64} {u : Unit} {z t : SvmState} {m : List UInt64}
     (h : createRequest b z = .ok u t) (n : Note f b z m) (m1 : Ask.user ∈ m) (m2 : Ask.request ∈ m) (m3 : Ask.program ∈ m)
-    (room : 712 ≤ z.stackSp.toNat) (top : z.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account (f Ask.user))
+    (m4 : Ask.system ∈ m) (room : 712 ≤ z.stackSp.toNat) (top : z.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account (f Ask.user))
     (a2 : Account (f Ask.request)) (own : Near z (f Ask.program)) :
-    ∃ y, Uses 232 z y ∧ settingOf y = settingOf z ∧ LpCreated.Made (f Ask.user) (f Ask.request) y t := by
-  obtain ⟨y, system, fund, seeds, us, set, run⟩ := request_prepared h n m1 m2 m3 (by omega) top
+    ∃ y, Uses 232 z y ∧ settingOf y = settingOf z ∧ LpCreated.Made (f Ask.user) (f Ask.request) y t ∧
+      Toward (f Ask.system) y t := by
+  obtain ⟨y, fund, seeds, us, set, run⟩ := request_prepared h n m1 m2 m3 m4 (by omega) top
   have r := us.room; have r' := us.low
-  obtain ⟨_, k⟩ := create_within (system := system) (fund := fund) (size := requestSize) (seeds := seeds) (s := y) (by omega)
+  obtain ⟨_, k⟩ := create_within (system := f Ask.system) (fund := fund) (size := requestSize) (seeds := seeds) (s := y) (by omega)
       (by omega)
     a1 a2 (program := f Ask.program) ⟨Nat.le_trans us.low own.1, own.2⟩
-  exact ⟨y, us, set, (k.2 _ _ run).1⟩
+  exact ⟨y, us, set, (k.2 _ _ run).1, created_toward run (by omega) (by omega) a1 a2 ⟨Nat.le_trans us.low own.1, own.2⟩⟩
 
 /-- Writes of the program into the data at `d`, up to its byte `n`, that leave the first word alone. -/
 def Beyond (d : UInt64) (n : Nat) (s t : SvmState) : Prop := PerpUpG0003.Steps.Wrote (d.toNat + 8) (n - 8) s t
@@ -1040,15 +1089,16 @@ theorem raised {room : UInt64 → Nat} {K V : UInt64 → Prop} {p o n : UInt64} 
 /-- The request is created: the user and the request may be written. -/
 theorem request_opened {f : UInt64 → UInt64} {b p : UInt64} {room : UInt64 → Nat} {K V : UInt64 → Prop} {u : Unit} {z t : SvmState}
     {m : List UInt64} (h : createRequest b z = .ok u t) (n : Note f b z m) (m1 : Ask.user ∈ m) (m2 : Ask.request ∈ m)
-    (m3 : Ask.program ∈ m) (stack : 712 ≤ z.stackSp.toNat) (top : z.stackSp.toNat < ACC_MEM_LO.toNat) (own : Near z (f Ask.program))
+    (m3 : Ask.program ∈ m) (m4 : Ask.system ∈ m) (stack : 712 ≤ z.stackSp.toNat) (top : z.stackSp.toNat < ACC_MEM_LO.toNat) (own : Near z (f Ask.program))
     (housed : Housed room K z) (k1 : K (f Ask.user)) (k2 : K (f Ask.request)) (v1 : V (f Ask.user)) (v2 : V (f Ask.request))
     (kp : K p) (sub : ∀ y, V y → K y) (n1 : readPubkey z (p + 8) ≠ readPubkey z (f Ask.user + 8))
-    (n2 : readPubkey z (p + 8) ≠ readPubkey z (f Ask.request + 8)) : Goes 712 room K V p z t := by
-  obtain ⟨y, us, set, made⟩ := request_made h n m1 m2 m3 stack top (housed.accounts _ k1) (housed.accounts _ k2) own
+    (n2 : readPubkey z (p + 8) ≠ readPubkey z (f Ask.request + 8)) :
+    Goes 712 room K V p z t ∧ Toward (f Ask.system) z t := by
+  obtain ⟨y, us, set, made, calls⟩ := request_made h n m1 m2 m3 m4 stack top (housed.accounts _ k1) (housed.accounts _ k2) own
   have g : Goes 232 room K V p z y := .uses us set housed top (housed.accounts p kp)
   have nm := g.lets.names
-  exact g.trans (made_goes made g.lets.housed k1 k2 v1 v2 kp (by rw [nm _ kp, nm _ k1]; exact n1)
-    (by rw [nm _ kp, nm _ k2]; exact n2)) sub
+  exact ⟨g.trans (made_goes made g.lets.housed k1 k2 v1 v2 kp (by rw [nm _ kp, nm _ k1]; exact n1)
+    (by rw [nm _ kp, nm _ k2]; exact n2)) sub, (Toward.none us.calls).trans calls⟩
 
 /-- **The end of both runs**: the asset goes into the escrow, and the request is written, with the keys that the accounts have. -/
 theorem request_ended {f : UInt64 → UInt64} {b token source mint escrow user amount p : UInt64} {room : UInt64 → Nat}
@@ -1162,12 +1212,23 @@ theorem deposit_noted {arr data program b : UInt64} {s z t : SvmState} {k : Nat}
   have g := g.say s8 rfl rfl fun _ => rfl
   exact g.put (past_load h) rfl rfl
 
+/-- `requestDeposit` up to its first write to an account. It returns the pool's data and the block. -/
+def depositHead (arr data program : UInt64) : SolanaM (UInt64 × UInt64) := do
+  checkAsker arr
+  let p ← lpPool (← acc arr 1) program
+  checkDeposit arr data p
+  let b ← stackAlloc Ask.block
+  startAsk b arr data program
+  depositNotes arr data b
+  checkNewRequest b
+  pure (p, b)
+
 /-- **`RequestDeposit` up to its first write to an account.** The checks, and the block with what the request is made of. -/
 theorem deposit_prepared {arr data program : UInt64} {s t : SvmState} (i : Input s arr 11)
     (stack : 4096 ≤ s.stackSp.toNat) (run : requestDeposit arr data program s = .ok () t) :
     IsPool s (role s arr 1) program ∧ Purse s (role s arr 5) (nameOf s arr 0) ∧ Unused s (role s arr 4) ∧
       ∃ said b y, (Near s data → said = depositSays s data) ∧ Fill s (asks s arr 10 5 6 program said) b 600 y noted ∧
-        depositEnd arr data (role s arr 1 + 88) b y = .ok () t := by
+        depositHead arr data program s = .ok (role s arr 1 + 88, b) y ∧ depositEnd arr data (role s arr 1 + 88) b y = .ok () t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
@@ -1194,7 +1255,8 @@ theorem deposit_prepared {arr data program : UInt64} {s t : SvmState} (i : Input
   obtain ⟨_, y3, c6, run⟩ := bind_ok.mp run
   have r2 := g2.uses.room
   obtain ⟨g3, free⟩ := request_free c6 g2 (by simp) rfl (ne 4 (by decide)).1 (by omega)
-  exact ⟨isPool, c5, free, said, b, y3, told, g3, run⟩
+  exact ⟨isPool, c5, free, said, b, y3, told, g3, bind_ok.mpr ⟨_, _, c1, bind_ok.mpr ⟨_, _, acc_ok.mpr ⟨rfl, rfl⟩, bind_ok.mpr ⟨_, _, c2,
+    bind_ok.mpr ⟨_, _, c3, bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, st, bind_ok.mpr ⟨_, _, nt, bind_ok.mpr ⟨_, _, c6, rfl⟩⟩⟩⟩⟩⟩⟩⟩, run⟩
 
 /-! ### RequestDeposit -/
 
@@ -1212,7 +1274,7 @@ theorem deposit_asked {arr data program : UInt64} {s t : SvmState} {room : UInt6
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  obtain ⟨isPool, token, free, said, b, y, told, g, go⟩ := deposit_prepared i stack run
+  obtain ⟨isPool, token, free, said, b, y, told, g, -, go⟩ := deposit_prepared i stack run
   have sl (j : UInt64) (l : j.toNat < 11) : Slots s arr 11 (role s arr j) := ⟨j, l, rfl⟩
   let V := Opens s arr 1 [0, 3, 4, 5]
   have v (j : UInt64) (m : j ∈ [(0 : UInt64), 3, 4, 5]) : V (role s arr j) := .inr ⟨j, m, rfl⟩
@@ -1238,7 +1300,7 @@ theorem deposit_asked {arr data program : UInt64} {s t : SvmState} {room : UInt6
   obtain ⟨_, y2, cr, go⟩ := bind_ok.mp go
   have r1 := p1.ran.room; have r1' := p1.ran.low
   have nm1 (j : UInt64) (l : j.toNat < 11) : readPubkey y1 (role s arr j + 8) = nameOf s arr j := p1.lets.names _ (sl j l)
-  have g2 := request_opened (p := role s arr 1) (V := V) cr note1 (by simp) (by simp) (by simp) (by omega) (by omega)
+  obtain ⟨g2, -⟩ := request_opened (p := role s arr 1) (V := V) cr note1 (by simp) (by simp) (by simp) (by simp) (by omega) (by omega)
     ⟨Nat.le_trans r1' own.1, own.2⟩ p1.lets.housed (sl 0 (by decide)) (sl 4 (by decide)) (v 0 (by simp)) (v 4 (by simp))
     (sl 1 (by decide)) sub (by
       rw [nm1 1 (by decide), ← asks_user, nm1 0 (by decide)]; exact kp 0 (by simp)) (by
@@ -1303,6 +1365,7 @@ def Zeroes (room : UInt64 → Nat) (s : SvmState) (arr program : UInt64) (n : Na
 structure Stage (s : SvmState) (f : UInt64 → UInt64) (b : UInt64) (room : UInt64 → Nat) (K V : UInt64 → Prop) (p : UInt64) (k : Nat)
     (z : SvmState) (m : List UInt64) : Prop where
   goes : Goes k room K V p s z
+  calls : Toward (f Ask.system) s z
   note : Note f b z m
   top : b.toNat + 144 ≤ s.stackSp.toNat
 
@@ -1310,8 +1373,8 @@ section
 variable {f : UInt64 → UInt64} {b p : UInt64} {room : UInt64 → Nat} {K V : UInt64 → Prop} {k j : Nat} {s z t : SvmState}
   {m : List UInt64}
 
-theorem Stage.step (h : Stage s f b room K V p k z m) (g : Goes j room K V p z t) (sub : ∀ y, V y → K y) :
-    Stage s f b room K V p (k + j) t m := ⟨h.goes.trans g sub, h.note.ran g.ran, h.top⟩
+theorem Stage.step (h : Stage s f b room K V p k z m) (g : Goes j room K V p z t) (sub : ∀ y, V y → K y)
+    (c : Toward (f Ask.system) z t) : Stage s f b room K V p (k + j) t m := ⟨h.goes.trans g sub, h.calls.trans c, h.note.ran g.ran, h.top⟩
 
 /-- A word of the block that is not noted. -/
 theorem Stage.put (h : Stage s f b room K V p k z m) {o v : UInt64} {u : Unit} (run : storeU64 b o v z = .ok u t)
@@ -1328,7 +1391,7 @@ theorem Stage.put (h : Stage s f b room K V p k z m) {o v : UInt64} {u : Unit} (
   refine ⟨⟨⟨fun y l l' => (w.mem y (.inr (by omega))).trans (g.ran.mem y l l'), by rw [w.sp]; exact g.ran.low,
       by rw [w.sp]; exact g.ran.room⟩,
     g.lets.trans (Lets.low g.lets.housed (setting_ok run) fun y l => w.mem y (.inr (by omega))) sub, g.head.trans (heading_of pool),
-    fun q h => (pool.word a h.small).trans (g.words q h)⟩, ⟨by rw [w.sp]; exact h1, h2, fun x i => ?_⟩, h3⟩
+    fun q h => (pool.word a h.small).trans (g.words q h)⟩, h.calls.trans (.none w.calls), ⟨by rw [w.sp]; exact h1, h2, fun x i => ?_⟩, h3⟩
   obtain ⟨l, e⟩ := h.note.words x i
   have ex := ad x l
   have q := d.2 x i
@@ -1426,12 +1489,26 @@ theorem redeem_noted {arr data flags program b : UInt64} {s z t : SvmState} {k :
 /-- The flag in the data of the instruction that excludes a lot. -/
 def Lotless (s : SvmState) (data : UInt64) : Prop := (!((s.readU8 (data + 17)).toUInt64 &&& flagNoLock == 0)) = true
 
+/-- `requestRedeem` up to its first write to an account. It returns the pool's data, the block and the flags. -/
+def redeemHead (arr data program : UInt64) : SolanaM (UInt64 × UInt64 × UInt64) := do
+  let x ← loadU8 data 17
+  checkAsker arr
+  lotWritable arr (x.toUInt64 &&& flagNoLock == 0)
+  let p ← lpPool (← acc arr 1) program
+  checkRedeem arr data p
+  let b ← stackAlloc Ask.block
+  startAsk b arr data program
+  redeemNotes arr data x.toUInt64 b
+  checkNewRequest b
+  pure (p, b, x.toUInt64)
+
 /-- **`RequestRedeem` up to its first write to an account.** The checks, and the block with what the request is made of. -/
 theorem redeem_prepared {arr data program : UInt64} {s t : SvmState} (i : Input s arr 11)
     (stack : 4096 ≤ s.stackSp.toNat) (run : requestRedeem arr data program s = .ok () t) :
     IsPool s (role s arr 1) program ∧ readPubkey s (role s arr 9 + 8) = ⟨0, 0, 0, 0⟩ ∧
       Purse s (role s arr 5) (nameOf s arr 0) ∧ Unused s (role s arr 4) ∧
       ∃ said b y w, (Near s data → said = redeemSays s data) ∧ Fill s (asks s arr 9 6 5 program said) b 600 y noted ∧
+        redeemHead arr data program s = .ok (role s arr 1 + 88, b, (s.readU8 (data + 17)).toUInt64) y ∧
         redeemOpen arr data (role s arr 1 + 88) b (!((s.readU8 (data + 17)).toUInt64 &&& flagNoLock == 0)) y = .ok () w ∧
         redeemEnd arr data b w = .ok () t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -1446,6 +1523,7 @@ theorem redeem_prepared {arr data program : UInt64} {s t : SvmState} (i : Input 
   obtain rfl := (asker_ok c1).symm
   obtain ⟨_, _, c2, run⟩ := bind_ok.mp run
   obtain rfl := (asker_lot c2).symm
+  have w1 := c2
   unfold redeemRest at run
   obtain ⟨p, z, c2, run⟩ := bind_ok.mp (past_acc run)
   obtain ⟨rfl, us, isPool⟩ := pool_ok c2 (by omega)
@@ -1468,7 +1546,9 @@ theorem redeem_prepared {arr data program : UInt64} {s t : SvmState} (i : Input 
   have r2 := g2.uses.room
   obtain ⟨g3, free⟩ := request_free c6 g2 (by simp) rfl (ne 4 (by decide)).1 (by omega)
   obtain ⟨_, w, op, run⟩ := bind_ok.mp run
-  exact ⟨isPool, c4, c5, free, said, b, y3, w, told, g3, op, run⟩
+  exact ⟨isPool, c4, c5, free, said, b, y3, w, told, g3, bind_ok.mpr ⟨_, _, load8_ok.mpr ⟨rfl, rfl⟩, bind_ok.mpr ⟨_, _, c1,
+    bind_ok.mpr ⟨_, _, ef ▸ w1, bind_ok.mpr ⟨_, _, acc_ok.mpr ⟨rfl, rfl⟩, bind_ok.mpr ⟨_, _, c2, bind_ok.mpr ⟨_, _, c3,
+    bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, st, bind_ok.mpr ⟨_, _, ef ▸ nt, bind_ok.mpr ⟨_, _, c6, by rw [ef]; rfl⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩, op, run⟩
 
 theorem opens_slots {s : SvmState} {arr : UInt64} {n : Nat} {js : List UInt64} (big : 1 < n) (l : js.all (fun j => decide
     (j.toNat < n)) = true) :
@@ -1485,6 +1565,7 @@ theorem shares_pending {s z t : SvmState} {arr b n : UInt64} {f : UInt64 → UIn
     Stage s f b room (Slots s arr 11) (Opens s arr 1 js) (role s arr 1) k t m :=
   g.step (raised h g.goes.lets.housed ⟨1, by decide, rfl⟩ (.inl rfl) (by decide) fun q h => by
     unfold LpPassing.Kept at h; rw [show Pool.pendingRedeemShares.toNat = 568 from rfl]; omega) (opens_slots (by decide) l)
+    (.none ((quiet _ _).2.1 _ _ h))
 
 /-- The creation of the request in a run of `RequestRedeem`. -/
 theorem redeem_created {s z t : SvmState} {arr program b : UInt64} {room : UInt64 → Nat} {js : List UInt64} {k : Nat} {u : Unit}
@@ -1499,10 +1580,11 @@ theorem redeem_created {s z t : SvmState} {arr program b : UInt64} {room : UInt6
   have sl (j : UInt64) (l : j.toNat < 11) : Slots s arr 11 (role s arr j) := ⟨j, l, rfl⟩
   have sub := opens_slots (s := s) (arr := arr) (n := 11) (by decide) l
   have nm (j : UInt64) (l : j.toNat < 11) : readPubkey z (role s arr j + 8) = nameOf s arr j := g.goes.lets.names _ (sl j l)
-  exact g.step (request_opened (p := role s arr 1) h g.note (by simp) (by simp) (by simp) (by omega) (by omega)
+  obtain ⟨go, calls⟩ := request_opened (p := role s arr 1) h g.note (by simp) (by simp) (by simp) (by simp) (by omega) (by omega)
     ⟨Nat.le_trans r' own.1, own.2⟩ g.goes.lets.housed (sl 0 (by decide)) (sl 4 (by decide)) (.inr ⟨0, z0, rfl⟩) (.inr ⟨4, z4, rfl⟩)
     (sl 1 (by decide)) sub (by rw [nm 1 (by decide), ← asks_user, nm 0 (by decide)]; exact k0)
-    (by rw [nm 1 (by decide), ← asks_request, nm 4 (by decide)]; exact k4)) sub
+    (by rw [nm 1 (by decide), ← asks_request, nm 4 (by decide)]; exact k4)
+  exact g.step go sub calls
 
 /-- Without a lot. -/
 theorem unlotted_opened {s z t : SvmState} {arr data program b : UInt64} {room : UInt64 → Nat} {k : Nat} {u : Unit}
@@ -1540,7 +1622,7 @@ theorem lotted_prepared {s z t : SvmState} {arr data program b : UInt64} {room :
   unfold openWithLot at h
   obtain ⟨bump, _, nl, h⟩ := bind_ok.mp h
   obtain ⟨us, free⟩ := lot_free nl ⟨Nat.le_trans r' nr.1, nr.2⟩ (by omega)
-  have g := g.step (.uses us (setting_ok nl) g.goes.lets.housed (by omega) (i.acc 1 (by decide))) sub
+  have g := g.step (.uses us (setting_ok nl) g.goes.lets.housed (by omega) (i.acc 1 (by decide))) sub (.none us.calls)
   have h := past_load h
   obtain ⟨_, _, rs, h⟩ := bind_ok.mp h
   have g := shares_pending g rfl rs
@@ -1580,7 +1662,7 @@ theorem lotted_opened {s z t : SvmState} {arr data program b : UInt64} {room : U
   obtain ⟨x, v, us, set, made, ⟨seeds, run⟩, set', wr, mark⟩ := lot_made h g.note (by simp) (by simp) (by simp) (by omega)
       (by omega)
     (i.acc 0 (by decide)) a10 ⟨Nat.le_trans r' own.1, own.2⟩
-  have g1 := g.step (.uses us set g.goes.lets.housed (by omega) (i.acc 1 (by decide))) sub
+  have g1 := g.step (.uses us set g.goes.lets.housed (by omega) (i.acc 1 (by decide))) sub (.none us.calls)
   have still : Same (role s arr 10) s x := g1.goes.lets.spares _ a10 (fun y ⟨j, l, e⟩ => e ▸ spaced j 10 l (by decide))
     fun _ y m => by
       rcases m with rfl | ⟨j, m, rfl⟩
@@ -1593,17 +1675,18 @@ theorem lotted_opened {s z t : SvmState} {arr data program b : UInt64} {room : U
   have wide : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) _ x noted :=
     ⟨goes_more g1.goes fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-      exact m.elim .inl fun m => .inr (.inl m), e⟩, g1.note, g1.top⟩
+      exact m.elim .inl fun m => .inr (.inl m), e⟩, g1.calls, g1.note, g1.top⟩
   have g2 := wide.step (made_goes made g1.goes.lets.housed (sl 0 (by decide)) (sl 10 (by decide)) (.inr ⟨0, by simp, rfl⟩)
     (.inr ⟨10, by simp, rfl⟩) (sl 1 (by decide)) (by rw [← asks_user, nm 1 (by decide), nm 0 (by decide)]; exact k0)
     (by rw [nm 1 (by decide), nm 10 (by decide)]; exact kl)) sub'
+    (created_toward run (by omega) (by omega) (i.acc 0 (by decide)) a10 ⟨Nat.le_trans x2 (Nat.le_trans r' own.1), own.2⟩)
   have g3 := g2.step (data_goes g2.goes.lets.housed (sl 10 (by decide)) (.inr ⟨10, by simp, rfl⟩) (sl 1 (by decide))
-    (fun q => kl (congrArg (fun x => readPubkey s (x + 8)) q.symm)) set' wr (by decide)) sub'
+    (fun q => kl (congrArg (fun x => readPubkey s (x + 8)) q.symm)) set' wr (by decide)) sub' (.none wr.calls)
   have e88 : (role s arr 10 + 88).toNat = (role s arr 10).toNat + 88 := plus (n := 88) (by have := a10.2; simp; omega)
   have e96 := field_at a10 (o := Lot.lock) (by decide)
   have n96 : Lot.lock.toNat = 96 := rfl
   have big := a10.2
-  exact ⟨free, ⟨g3.goes.wide (by omega), g3.note, g3.top⟩, mark, (wr.r64 (by omega) (by omega)).trans empty⟩
+  exact ⟨free, ⟨g3.goes.wide (by omega), g3.calls, g3.note, g3.top⟩, mark, (wr.r64 (by omega) (by omega)).trans empty⟩
 
 /-- **`RequestRedeem`** writes a counter of the pool, the user, the share escrow, the user's share account, the new request and the
     new lot. Nothing occupied the addresses of the two. The request has its mark afterwards, and if the instruction's data lie
@@ -1627,9 +1710,9 @@ theorem redeem_asked {arr data program : UInt64} {s t : SvmState} {room : UInt64
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
   have sl (j : UInt64) (l : j.toNat < 11) : Slots s arr 11 (role s arr j) := ⟨j, l, rfl⟩
-  obtain ⟨isPool, sys, token, free, said, b, y, w, told, g, op, go⟩ := redeem_prepared i stack run
+  obtain ⟨isPool, sys, token, free, said, b, y, w, told, g, -, op, go⟩ := redeem_prepared i stack run
   have g0 : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4]) (role s arr 1) 600 y noted :=
-    ⟨.uses g.uses g.setting (housed_slots i spaced lens) top (i.acc 1 (by decide)), g.note, g.top⟩
+    ⟨.uses g.uses g.setting (housed_slots i spaced lens) top (i.acc 1 (by decide)), .none g.uses.calls, g.note, g.top⟩
   have k0 : nameOf s arr 1 ≠ nameOf s arr 0 := kp 0 (by simp)
   have k4 : nameOf s arr 1 ≠ nameOf s arr 4 := kq 4 (by simp)
   have opened : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) 2256 w
@@ -1642,7 +1725,7 @@ theorem redeem_asked {arr data program : UInt64} {s t : SvmState} {room : UInt64
       have g1 := unlotted_opened g0 i own (by omega) k0 k4 op
       exact ⟨⟨goes_more (g1.goes.wide (by decide)) fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-        exact m.elim .inl fun m => .inr (.inl m), e⟩, g1.note, g1.top⟩, .inl (alone c)⟩
+        exact m.elim .inl fun m => .inr (.inl m), e⟩, g1.calls, g1.note, g1.top⟩, .inl (alone c)⟩
     · rw [ite_eq_right c] at op
       have op := past_acc op
       rw [show y.readU64 (arr + 8 * 10) = role s arr 10 from i.same g.uses.ran 10 (by decide)] at op

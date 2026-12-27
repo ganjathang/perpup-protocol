@@ -24,7 +24,8 @@ variable {x : Instr} {t : SvmState}
     byte 1 of the instruction's data (`Taken`). -/
 theorem deposit_takes_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 12) : ∃ s arr, Placed x s arr 11 ∧ requestDeposit arr x.dataAt x.programAt s = .ok () t ∧
-      LpTaken.Taken s t arr 9 8 (byteArrayReadU64 x.data 1) := by
+      LpTaken.Taken (requestDeposit arr x.dataAt x.programAt) (LpTaken.depositFirst arr x.dataAt x.programAt) s t arr 9 8 10
+        (byteArrayReadU64 x.data 1) := by
   cases accepted_ready b h with
   | @passing s arr p n own bound js o all run a l keys =>
     rw [functionOf, op] at run
@@ -48,7 +49,8 @@ theorem deposit_takes_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.sta
 theorem redeem_takes_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 16) : ∃ s arr, Placed x s arr 11 ∧ requestRedeem arr x.dataAt x.programAt s = .ok () t ∧
       ((x.metas.length = 11 → Zeroes (roomOf s) s arr x.programAt 11 9 10) →
-        LpTaken.Taken s t arr 8 7 (byteArrayReadU64 x.data 1)) := by
+        LpTaken.Taken (requestRedeem arr x.dataAt x.programAt) (LpTaken.redeemFirst arr x.dataAt x.programAt) s t arr 8 7 9
+          (byteArrayReadU64 x.data 1)) := by
   cases accepted_ready b h with
   | @redeeming s arr o run a l keys =>
     have size : x.data.size = 50 := o.elim (·.2.1.bytes) (·.2.bytes)
