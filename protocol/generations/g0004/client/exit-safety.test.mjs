@@ -45,8 +45,9 @@ test('the packet is on disk before it is sent, and the summary is shown before',
   const {code, printed} = await send(work, node);
   assert.equal(code, 0);
   assert.equal(onDisk[0].wire, node.calls.sent[0].toString('base64'));
-  assert.equal(lines(work).at(-1).status, 'landed');
-  assert.equal(printed[0].summary.receives, `7 USDC base units from the portfolio ${PORTFOLIO}`);
+  assert.deepEqual(lines(work).slice(-2).map(line => line.status ?? line.kind), ['landed', 'shown']);
+  const {usdcBaseUnits, from} = printed[0].summary.at(-1);
+  assert.deepEqual([usdcBaseUnits, from], ['7', PORTFOLIO]);
   assert.equal(printed[0].feeLamports, '5000');
   assert.equal(statSync(work.journal).mode & 0o777, 0o600);
 });
@@ -166,4 +167,45 @@ test('a journal that cannot take the outcome tells the signature', async t => {
     await sendJournaled(node, full, [], signer, {command: 'withdraw', pollMs: 0, polls: 1});
   }), new RegExp('the transaction \\w+ landed, but the journal .* could not be written \\(ENOSPC\\)'));
   assert.equal(packets(work).length, 1);
+});
+
+test('an outcome that was recorded but never shown is told first, and nothing is sent with it', async t => {
+  const work = workspace(t);
+  const node = connection(work.accounts, {status: () => LANDED});
+  const argv = ['withdraw', '--send', '--keypair', join(work.dir, 'key.json'), '--portfolio', PORTFOLIO, '--rpc', 'http://node',
+    '--config', join(work.dir, 'site.json'), '--journal', work.journal];
+  // The process dies between recording the outcome and printing it.
+  const dies = line => { if (JSON.parse(line).outcome) throw new Error('killed'); };
+  await assert.rejects(run(argv, {connectionOf: () => node, print: dies, pollMs: 0, polls: 3}), /killed/);
+  const [{signature}] = packets(work);
+
+  const again = connection(work.accounts, {status: () => LANDED});
+  const {code, printed} = await send(work, again);
+  assert.deepEqual([code, printed.length, printed[0].signature, printed[0].outcome, again.calls.blockhash], [5, 1, signature, 'landed', 0]);
+  assert.equal(printed[0].summary.at(-1).usdcBaseUnits, '7');
+  // Told once: the holder's next run is a new decision.
+  assert.equal((await send(work, connection(work.accounts, {status: () => LANDED}))).code, 0);
+  assert.equal(packets(work).length, 2);
+});
+
+test('a node that dropped the slots of a packet cannot call it expired', async t => {
+  const work = workspace(t);
+  await send(work, connection(work.accounts, {submit: lost}));
+  const pruned = connection(work.accounts, {height: 11, slot: 9_000, oldest: 5_000});
+  const {code, printed} = await send(work, pruned);
+  assert.deepEqual([code, printed.at(-1).outcome, pruned.calls.blockhash], [3, 'pending', 0]);
+  assert.match(printed.at(-1).note, /solana confirm/);
+  assert.equal((await send(work, connection(work.accounts, {height: 11, slot: 9_000, oldest: 100}))).code, 4);
+});
+
+test('an option that the command does not use is refused before the node is asked', async t => {
+  const work = workspace(t);
+  const asked = () => { throw new Error('the node was asked'); };
+  const refuses = (command, option, why) => assert.rejects(run([command, option, '1', '--keypair', join(work.dir, 'key.json'), '--rpc', 'http://node',
+    '--config', join(work.dir, 'site.json')], {connectionOf: () => new Proxy({}, {get: () => asked})}), why);
+  await refuses('request-redeem', '--amount', /does not take --amount.*--shares/);
+  await refuses('redeem', '--amount', /--shares/);
+  await refuses('request-deposit', '--shares', /--amount/);
+  await refuses('withdraw', '--min', /does not take --min/);
+  await refuses('status', '--nonce', /does not take --nonce/);
 });

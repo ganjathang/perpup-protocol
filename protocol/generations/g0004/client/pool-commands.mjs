@@ -6,11 +6,11 @@
 import {readPortfolio} from './core-accounts.mjs';
 import * as lp from './instructions/lp.mjs';
 import {freeLot} from './lots.mjs';
-import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, lotAddress, readRecord, requestAddress} from './pool-accounts.mjs';
+import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, lotAddress, readRecord} from './pool-accounts.mjs';
 import {REDEEM_FLAGS, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
 import {need, portfolioOf, refreshed} from './refreshed.mjs';
-import {encodedRent, rentTerms} from './rent.mjs';
-import {chooseRequest, collectSummary, refuseOther, requestSummary} from './requests.mjs';
+import {encodedRent} from './rent.mjs';
+import {chooseRequest, refuseOther} from './requests.mjs';
 import {tokenAccountOf, usable} from './site.mjs';
 
 const U64 = (1n << 64n) - 1n;
@@ -51,11 +51,9 @@ async function requestOf(site, node, wallet, pool, state, nonce) {
   return chooseRequest(await recordsOf(site, node, 'request', pool.pool, wallet), state, nonce);
 }
 
-/** An instruction list with what `exit-cli.mjs` shows before signing and the accounts whose rent it has the wallet fund. */
-export const described = (instructions, summary, accounts = []) => Object.assign(instructions, {summary, accounts});
-
+/** `rent` is the node's terms, read once for the transaction. */
 export const POOL_COMMANDS = {
-  'request-redeem': async (site, node, wallet, {shares, held, minOut, maxForfeit, lot, nonce, flags, userQuote, userShares}, pool) => {
+  'request-redeem': async (site, node, wallet, {shares, held, minOut, maxForfeit, lot, nonce, flags, rent, userQuote, userShares}, pool) => {
     const amount = shares ?? held;
     const chosen = flags ?? REDEEM_FLAGS.noLock;
     if (minOut === undefined || maxForfeit === undefined) {
@@ -65,29 +63,17 @@ export const POOL_COMMANDS = {
     const locks = !(chosen & REDEEM_FLAGS.noLock);
     const number = lot ?? (locks ? freeLot({lots: await recordsOf(site, node, 'lot', pool.pool, wallet),
       requests: await recordsOf(site, node, 'request', pool.pool, wallet)}) : 0);
-    const terms = await rentTerms(node);
-    const free = nonce ?? await freeNonce(site, node, pool, wallet);
-    const built = [lp.requestRedeem(pool, {user: wallet, userQuote, userShares, shares: amount, minOut, flags: chosen, lot: number,
-      nonce: free, maxForfeit, rentBase: terms.base, rentPerByte: terms.perByte})];
-    return described(built, {gives: `${amount} shares from ${userShares}`, leastReceived: `${minOut} USDC base units`,
-      mostUnpaidGainGivenUp: maxForfeit, flags: chosen, paidTo: userQuote, sharesReturnedTo: userShares, nonce: free,
-      request: requestAddress(site.wrapper, pool.pool, wallet, free),
-      ...(locks && {lot: number, lotAccount: lotAddress(site.wrapper, pool.pool, wallet, number)})},
-    [{for: 'request', size: RECORD_SIZE.request}, ...(locks ? [{for: 'lot', size: RECORD_SIZE.lot}] : [])]);
+    return [lp.requestRedeem(pool, {user: wallet, userQuote, userShares, shares: amount, minOut, flags: chosen, lot: number,
+      nonce: nonce ?? await freeNonce(site, node, pool, wallet), maxForfeit, rentBase: rent.base, rentPerByte: rent.perByte})];
   },
   /** The way into the pool of a newer release: run `request-redeem` with that release's site left, then this one. */
-  'request-deposit': async (site, node, wallet, {amount, minOut, nonce, userQuote, userShares}, pool) => {
-    const fund = encodedRent(await rentTerms(node), RECORD_SIZE.request);
-    const free = nonce ?? await freeNonce(site, node, pool, wallet);
-    const built = [lp.requestDeposit(pool, {user: wallet, userQuote, userShares, amount: need(amount, 'a deposit needs an amount'),
-      minOut: need(minOut, 'a deposit needs a least number of shares'), nonce: free, fund})];
-    return described(built, {gives: `${amount} USDC base units from ${userQuote}`, leastReceived: `${minOut} shares`, sharesTo: userShares,
-      nonce: free, request: requestAddress(site.wrapper, pool.pool, wallet, free)}, [{for: 'request', size: RECORD_SIZE.request}]);
-  },
+  'request-deposit': async (site, node, wallet, {amount, minOut, nonce, rent, userQuote, userShares}, pool) => [lp.requestDeposit(pool,
+    {user: wallet, userQuote, userShares, amount: need(amount, 'a deposit needs an amount'), minOut: need(minOut, 'a deposit needs a least number of shares'),
+      nonce: nonce ?? await freeNonce(site, node, pool, wallet), fund: encodedRent(rent, RECORD_SIZE.request)})],
   execute: async (site, node, wallet, {nonce, named}, pool) => {
     const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.pending, nonce);
     refuseOther('execute', named, record);
-    return described([lp.executeRequest(pool, {payer: wallet, request: record.address, record})], requestSummary(record));
+    return [lp.executeRequest(pool, {payer: wallet, request: record.address, record})];
   },
   /** The owner gets the asset back on the account named, else on the recorded one, else on the usual one. */
   cancel: async (site, node, wallet, {nonce, named}, pool) => {
@@ -98,26 +84,19 @@ export const POOL_COMMANDS = {
     let destination = deposit ? named.userQuote : named.userShares;
     const usual = tokenAccountOf(wallet, mint);
     if (destination === undefined && recorded !== usual && !usable((await node.load([recorded]))[0], wallet, mint)) destination = usual;
-    return described([lp.cancelRequest(pool, {caller: wallet, request: record.address, record, destination})],
-      {returns: `${record.amount} ${deposit ? 'USDC base units' : 'shares'}`, to: destination ?? recorded, nonce: record.nonce,
-        request: record.address});
+    return [lp.cancelRequest(pool, {caller: wallet, request: record.address, record, destination})];
   },
   collect: async (site, node, wallet, {nonce, userQuote, userShares}, pool) => {
     const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.collectible, nonce);
-    return described([lp.collectRequest(pool, {owner: wallet, request: record.address, quoteAccount: userQuote, shareAccount: userShares})],
-      collectSummary(record, userQuote, userShares));
+    return [lp.collectRequest(pool, {owner: wallet, request: record.address, quoteAccount: userQuote, shareAccount: userShares})];
   },
-  'settle-fees': async (site, node, wallet, args, pool) => described([lp.settleFees(pool)], {gives: 'nothing of yours'}),
-  'settle-locked': async (site, node, wallet, args, pool) => {
-    const fund = encodedRent(await rentTerms(node), RECORD_SIZE.epochEnd);
-    return described([lp.settleLocked(pool, {payer: wallet, lockEpoch: pool.record.lockEpoch, fund})], {gives: 'nothing of yours but the rent'},
-      [{for: 'record of the settlement, which stays', size: RECORD_SIZE.epochEnd}]);
-  },
+  'settle-fees': async (site, node, wallet, args, pool) => [lp.settleFees(pool)],
+  'settle-locked': async (site, node, wallet, {rent}, pool) => [lp.settleLocked(pool,
+    {payer: wallet, lockEpoch: pool.record.lockEpoch, fund: encodedRent(rent, RECORD_SIZE.epochEnd)})],
   'collect-locked': async (site, node, wallet, {lot, userQuote}, pool) => {
     const number = lot ?? 0;
-    const {epoch, lock} = await recordOf(site, node, 'lot', lotAddress(site.wrapper, pool.pool, wallet, number));
-    return described([lp.collectLocked(pool, {holder: wallet, holderQuote: userQuote, epoch, lot: number})],
-      {collects: `the payment for ${lock} locked shares of lot ${number}`, paidTo: userQuote});
+    const {epoch} = await recordOf(site, node, 'lot', lotAddress(site.wrapper, pool.pool, wallet, number));
+    return [lp.collectLocked(pool, {holder: wallet, holderQuote: userQuote, epoch, lot: number})];
   },
   redeem: async (site, node, wallet, {shares, held, minOut, flags, userQuote, userShares}, pool) => {
     const amount = shares ?? held;
@@ -127,7 +106,6 @@ export const POOL_COMMANDS = {
       const figure = found.waits ? found.waits.reason : `now ${amount} shares pay ${found.pay}`;
       throw new Error(`name the least you take (--min): ${figure}`);
     }
-    return described([lp.redeemResolved(pool, {holder: wallet, holderShares: userShares, holderQuote: userQuote, shares: amount, minOut, flags: chosen})],
-      {gives: `${amount} shares from ${userShares}`, leastReceived: `${minOut} USDC base units`, paidTo: userQuote, flags: chosen});
+    return [lp.redeemResolved(pool, {holder: wallet, holderShares: userShares, holderQuote: userQuote, shares: amount, minOut, flags: chosen})];
   },
 };

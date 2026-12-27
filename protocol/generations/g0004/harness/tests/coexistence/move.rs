@@ -41,3 +41,10 @@ fn a_deposit_that_fails_leaves_the_usdc_with_the_holder() {
     assert_eq!(released.cash("alice"), before + paid);
     assert_eq!(released.kept("alice"), kept);
 }
+
+/// The released market ends, and what its shares are worth leaves with the key: every step is the one status names.
+#[test]
+fn a_holder_leaves_a_released_market_after_its_end() {
+    let (mut released, _) = two_pools();
+    released.ends("alice");
+}

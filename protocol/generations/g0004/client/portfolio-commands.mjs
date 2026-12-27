@@ -8,7 +8,6 @@ import * as core from './instructions/core.mjs';
 import * as lp from './instructions/lp.mjs';
 import {AROUND_TRADE, afterFill, holding} from './portfolio-assert.mjs';
 import {liquidation, need, portfolioOf, refresh, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
-import {described} from './pool-commands.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 const marketOf = found => need(found.pool, 'the coin has no market').market;
@@ -45,12 +44,8 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
     throw new Error(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`);
   }
   const assert = (mask, values) => lp.assertPortfolio({wrapper: pool.wrapper, market}, {portfolio, mask, ...values});
-  return described([...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})],
-    {gives: `${quantity} contracts of the position in ${portfolio}`, worstPrice: limit, proceeds: 'stay in the portfolio until withdrawn'});
+  return [...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
 }
-
-/** A command that anyone may send: it takes nothing of the sender. */
-const open = (instructions, market) => described(instructions, {gives: 'nothing of yours', actsOn: market});
 
 export const PORTFOLIO_COMMANDS = {
   async withdraw(site, node, wallet, {portfolio, amount, destination}) {
@@ -61,26 +56,24 @@ export const PORTFOLIO_COMMANDS = {
       if (now.code !== null) throw new Error(unrefreshed(now.code));
       out = withdrawable(readPortfolio(now.accounts[0], site.core));
     }
-    const to = destination ?? tokenAccountOf(wallet, site.quoteMint);
-    return described([...refresh(site, found), core.withdrawCollateral({core: site.core, dex: site.dex, portfolio, owner: wallet,
-      destination: to, mint: site.quoteMint, vault: site.vault, amount: out, markets: found.legs.map(leg => leg.market)})],
-    {receives: `${out} USDC base units from the portfolio ${portfolio}`, paidTo: to});
+    return [...refresh(site, found), core.withdrawCollateral({core: site.core, dex: site.dex, portfolio, owner: wallet,
+      destination: destination ?? tokenAccountOf(wallet, site.quoteMint), mint: site.quoteMint, vault: site.vault, amount: out,
+      markets: found.legs.map(leg => leg.market)})];
   },
   close,
   async clear(site, node, wallet, {portfolio}, found) {
     const market = marketOf(found);
-    return open([...refresh(site, await portfolioOf(site, node, portfolio)), core.clearPosition({core: site.core, market, portfolio})], portfolio);
+    return [...refresh(site, await portfolioOf(site, node, portfolio)), core.clearPosition({core: site.core, market, portfolio})];
   },
   async liquidate(site, node, wallet, {portfolio}) {
-    return described([liquidation(site, await portfolioOf(site, node, portfolio))],
-      {actsOn: portfolio, effect: 'closes its positions that cannot bear their loss; Core takes its liquidation fee from that portfolio'});
+    return [liquidation(site, await portfolioOf(site, node, portfolio))];
   },
   async claim(site, node, wallet, {portfolio}, found) {
     const market = marketOf(found);
     const {legs} = await portfolioOf(site, node, portfolio);
     const leg = need(legs.find(l => l.market === market), 'there is nothing to claim in this market');
-    return open([core.claimResolved({core: site.core, market, portfolio, place: leg.place})], portfolio);
+    return [core.claimResolved({core: site.core, market, portfolio, place: leg.place})];
   },
-  'wind-down': async (site, node, wallet, args, found) => open([core.startWindDown({core: site.core, market: marketOf(found)})], marketOf(found)),
-  resolve: async (site, node, wallet, args, found) => open([core.resolveMarket({core: site.core, market: marketOf(found)})], marketOf(found)),
+  'wind-down': async (site, node, wallet, args, found) => [core.startWindDown({core: site.core, market: marketOf(found)})],
+  resolve: async (site, node, wallet, args, found) => [core.resolveMarket({core: site.core, market: marketOf(found)})],
 };

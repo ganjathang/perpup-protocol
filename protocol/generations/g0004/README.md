@@ -704,8 +704,8 @@ They leave open:
 
 ## Getting out with a key and a public node
 
-`client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and any public Solana node. It reads no
-service of ours. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
+`client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
+It reads no service of ours. The node has to answer `getProgramAccounts`, which some public nodes restrict. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
 Solana CLI key file (a JSON array of 64 numbers) with a little SOL for fees and rent. Run everything from
 `protocol/generations/g0004/client`.
 
@@ -766,10 +766,12 @@ position: the worst price you accept.
 - A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. The pool
   can take less than asked: the client says how much, and `--amount` chooses it.
 
-Before anything is signed the client prints what is given, the least received, the accounts paid, the request number and
-address, the lamports of rent for every account that is created (your token accounts included) and the fee. Rent is
-computed as the programs will count it and refused if the node's figures do not add up. Above 2,575 lamports a byte it
-needs `--max-rent LAMPORTS`; the message names the figure.
+Before anything is signed the client prints one `summary` entry for each instruction, read out of the instructions
+themselves (amounts, limits, accounts, request numbers; for `execute`, `cancel` and `collect` also out of the request's
+record), the lamports of rent for every account that is created (your token accounts included) and the fee. The rent
+terms are read once; a packet whose rent differs from what the node says for that size is not signed. `--max-rent
+LAMPORTS` bounds the rent in all, and above 2,575 lamports a byte it has to be named; the message names the figure. An
+option that a command does not use is refused.
 
 With one request open, `execute`, `cancel` and `collect` take it. With several, name one with `--nonce` (from `status`).
 `execute` pays the accounts that the request recorded and refuses an option that names others.
@@ -782,14 +784,22 @@ With one request open, `execute`, `cancel` and `collect` take it. With several, 
 | 1 | refused, failed on the chain, or not sent; the message says which |
 | 3 | sent or recorded, not yet decided: run the same command again |
 | 4 | expired: it can no longer happen; run again to sign anew |
-| 5 | a transaction of an earlier run has landed; the command of this run was not sent |
+| 5 | a transaction of an earlier run has landed and was told now; the command of this run was not sent |
 
 With `--send` the signed transaction is written to a journal before it is sent: a file beside the configuration, named
 for the cluster, your address and the register (`--journal FILE` chooses another; it serves only that cluster, key and
-register). While one is undecided, a run only follows it, sending the same bytes again, and signs nothing new. Keep the
-file, and keep one configuration file per coin.
+register). While one is undecided, a run only follows it, sending the same bytes again, and signs nothing new. An
+outcome that was recorded but not printed, because the run died in between, is printed by the next `--send`, which sends
+nothing else: repeat the command if you still mean it. Keep the file, and keep one configuration file per coin.
+
+An earlier version of this client named the journal `site.json.journal`. It is not read any more: if you have one with
+`"kind":"packet"` lines, check each `signature` that has no later `landed`, `failed` or `expired` line with `solana
+confirm -v SIGNATURE --url URL` before you send the same thing again.
 
 - **The run was killed or the connection lost:** run the same command again.
+- **`this node no longer holds the ledger back to the signing`:** the node cannot tell whether the transaction landed,
+  so nothing is called expired. Check the signature with `solana confirm -v SIGNATURE --url URL` at a node that keeps
+  history, and run the command again with `--rpc` of that node.
 - **`another sender holds the journal`:** another run is at work. After a crash the message names the lock file, its
   process and its age; if no such process runs, delete that file yourself. The client never takes a lock over.
 - **The disk was full:** if the message says nothing was sent, free space and repeat. If it names a signature, the
@@ -802,7 +812,7 @@ file, and keep one configuration file per coin.
 | Curve shares, curve open | sells to the curve | `sell --min` | nothing; shares that would be paid nothing need `--flags 1` | `curve_shares_leave_without_a_market`, `curve_dust_is_sold_only_when_the_holder_accepts_nothing` |
 | Shares of a full curve, market not started | reopens, then sells | `reopen`, `sell --min` | 600 s after the curve filled | `curve_shares_leave_without_a_market` |
 | Free trading money | withdraws what a refresh leaves free | `withdraw --portfolio` | nothing; what open positions need as initial margin waits until they are closed | `the_money_of_a_withdrawal_is_that_after_the_refresh` |
-| Position, market running | closes against the pool | `close --portfolio --limit` | what the pool cannot take, and a refused close, wait for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_that_the_pool_cannot_take_is_named_and_cut_to_size`, `a_position_on_a_cut_side_is_closed_in_full` |
+| Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool | `close --portfolio --limit` | what the pool cannot take, and a refused close, wait for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_that_the_pool_cannot_take_is_named_and_cut_to_size`, `a_position_on_a_cut_side_is_closed_in_full` |
 | Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
 | Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
 | Positions in several markets | closes each | `close` per coin | as above | `every_holding_leaves_after_the_price_stopped` |
@@ -826,24 +836,29 @@ until anyone publishes a round again or winds it down (`a_third_party_prices_a_q
 
 ### The released generation, and moving to a newer one
 
-With the configuration of the released generation this client sells and reopens curve shares, and, once the market has
-started, does `request-redeem`, `execute`, `cancel` and `collect`; `status` shows the pool shares and every open request
-with its number. It does not read or move positions, free trading money or locked shares of that generation.
+With the configuration of the released generation this client sells and reopens curve shares. Once the market has
+started it moves the pool shares: `request-redeem`, `execute`, `cancel` and `collect` while the market runs; after its
+price stopped `wind-down`, `clear`, `resolve`, `claim`, `settle-locked`, `settle-fees` and `redeem`, each named by
+`status` when it is its turn (`a_holder_leaves_a_released_market_after_its_end`). It does not read or move positions,
+free trading money, or the payment for your own locked shares of that generation.
 
 A move to a newer release is two separate transactions, each signed by you. The newer release's addresses come from its
 own file in `protocol/devnet/releases` (put them in `new.json`); none is published yet.
 
-1. `status --config old.json`: note your pool shares and any open request.
-2. Note your USDC balance: `spl-token balance QUOTE_MINT --owner YOUR_ADDRESS --url URL`.
-3. `request-redeem --config old.json` without `--min` shows the figures. Then `request-redeem --config old.json
-   --min USDC --max-forfeit USDC --keypair key.json --send`; note the `nonce` it prints.
-4. Wait until `status` says `execute` for that number, then `execute --config old.json --nonce N --keypair key.json
-   --send`. A request that the pool cannot pay in full comes back as shares; if no usable price comes, `cancel
-   --nonce N` once `status` says so.
+`C="--rpc URL --config old.json"` and `K="--keypair key.json --send"` below; write them out in your shell or set them.
+
+1. `node exit-cli.mjs status $C --wallet YOUR_ADDRESS`: note your pool shares and any open request.
+2. `spl-token balance QUOTE_MINT --owner YOUR_ADDRESS --url URL`: note your USDC.
+3. `node exit-cli.mjs request-redeem $C --keypair key.json` shows the figures. Then `node exit-cli.mjs request-redeem $C
+   --min USDC --max-forfeit USDC $K`; note the `nonce` it prints.
+4. When `status` says `execute` for that number: `node exit-cli.mjs execute $C --nonce N $K`. A request that the pool
+   cannot pay in full comes back as shares; if no usable price comes, `node exit-cli.mjs cancel $C --nonce N $K` once
+   `status` says so.
 5. Check the balance again, and that `status` no longer shows the shares. **Continue only if the USDC arrived**, and
    deposit at most the difference: the deposit would otherwise spend USDC that you already had.
-6. `request-deposit --config new.json --amount DIFFERENCE --min SHARES --keypair key.json --send`, note its `nonce`, then
-   `execute --config new.json --nonce M` when `status` says so. If the deposit fails, the USDC stays yours.
+6. `node exit-cli.mjs request-deposit --rpc URL --config new.json --amount DIFFERENCE --min SHARES $K`, note its
+   `nonce`, then `node exit-cli.mjs execute --rpc URL --config new.json --nonce M $K` when `status` says so. If the
+   deposit fails, the USDC stays yours.
 
 ## A new curve after an emptied pool
 

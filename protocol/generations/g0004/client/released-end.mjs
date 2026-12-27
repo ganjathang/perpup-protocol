@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+// How the released line's market ends and its pool's shares are redeemed: wind-down, the positions cleared, resolved,
+// the gains claimed, the locked shares settled, then `RedeemResolved`. Each step that status names has been simulated.
+import {isOpen, portfoliosOf, readPortfolio} from '../../g0003/client/core-accounts.mjs';
+import * as core from '../../g0003/client/instructions/liquidation.mjs';
+import * as lp from '../../g0003/client/instructions/lp.mjs';
+import {REDEEM_FLAGS} from './pool-values.mjs';
+import {encodedRent} from './rent.mjs';
+import {balance, createTokenAccount} from './site.mjs';
+import {RECORD_SIZE} from './pool-accounts.mjs';
+
+/** What still stands between the market and its end among all portfolios of the DEX, with the command for each. */
+export async function endBlockers(site, node, c, market) {
+  if (market.state !== 'windDown' && market.state !== 'resolved') return [];
+  const {size, holds: [, [offset]]} = portfoliosOf(c.dex);
+  const addresses = await node.list(c.core, size, offset, c.dex);
+  const accounts = await node.load(addresses);
+  return addresses.flatMap((portfolio, i) => {
+    const leg = readPortfolio(accounts[i], c.core)?.legs.find(found => found.market === c.market);
+    if (market.state === 'windDown') return leg && isOpen(leg) ? [{portfolio, command: 'clear'}] : [];
+    // The pool claims its own gain in the instruction that pays out.
+    return leg?.profit > 0n && portfolio !== c.portfolio ? [{portfolio, command: 'claim'}] : [];
+  });
+}
+
+/** The simulated payment of a redemption, or the refusal. */
+async function redemption(node, wallet, c, shares, userShares, userQuote) {
+  const [before] = await node.load([userQuote]);
+  const pays = lp.redeemResolved(c, {holder: wallet, holderShares: userShares, holderQuote: userQuote, shares, minOut: 0n, flags: REDEEM_FLAGS.acceptZero});
+  const {code, accounts} = await node.simulate([...(before ? [] : [createTokenAccount(wallet, c.quoteMint)]), pays], wallet, [userQuote]);
+  return code === null ? {code, pay: balance({data: accounts[0]}) - balance(before)} : {code};
+}
+
+export async function endInstructions(site, node, wallet, command, args, c) {
+  const {portfolio, shares, held, minOut, flags, userQuote, userShares, rent} = args;
+  if (command === 'wind-down') return [core.startWindDown(c, wallet)];
+  if (command === 'resolve') return [core.resolveMarket(c)];
+  if (command === 'clear' || command === 'claim') {
+    if (!portfolio) throw new Error(`${command} needs a portfolio (--portfolio): status names them`);
+    if (command === 'claim') return [core.claimResolved(c, portfolio)];
+    const [account] = await node.load([portfolio]);
+    const found = readPortfolio(account, c.core);
+    if (!found) throw new Error('the portfolio is not one of this program');
+    return [core.clearPosition(c, {owner: portfolio, others: found.legs.map(leg => leg.market).filter(market => market !== c.market)})];
+  }
+  if (command === 'settle-locked') return [lp.settleLocked(c, {payer: wallet, fund: encodedRent(rent, RECORD_SIZE.epochEnd)})];
+  if (command === 'settle-fees') return [lp.settleFees(c)];
+  const amount = shares ?? held;
+  const chosen = flags ?? 0;
+  if (minOut === undefined) {
+    const {code, pay} = await redemption(node, wallet, c, amount, userShares, userQuote);
+    throw new Error(`name the least you take (--min): ${code === null ? `now ${amount} shares pay ${pay}` : `redeem is refused now (${code})`}`);
+  }
+  return [lp.redeemResolved(c, {holder: wallet, holderShares: userShares, holderQuote: userQuote, shares: amount, minOut, flags: chosen})];
+}
+
+/** The next step of an ended or abandoned market towards the holder's redemption: `{send, portfolio?, waits?}`. */
+export async function endStep(site, node, wallet, c, market, args) {
+  if (!['active', 'windDown', 'resolved'].includes(market.state)) return {send: null, waits: {reason: 'the market account cannot be read'}};
+  const [first] = await endBlockers(site, node, c, market);
+  const send = first?.command ?? (market.state === 'active' ? 'wind-down' : market.state === 'windDown' ? 'resolve'
+    : c.record.lockedShares > 0n ? 'settle-locked' : 'redeem');
+  let code;
+  if (send === 'redeem') ({code} = await redemption(node, wallet, c, args.shares, args.userShares, args.userQuote));
+  else {
+    const ixs = await endInstructions(site, node, wallet, send, {...args, portfolio: first?.portfolio}, c);
+    ({code} = await node.simulate(ixs, wallet, [c.market]));
+  }
+  if (code !== null) return {send: null, waits: {reason: `${send} is refused now (${code})`, code}};
+  return {send, ...(first && {portfolio: first.portfolio})};
+}

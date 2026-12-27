@@ -32,11 +32,12 @@ fn a_holder_gets_out_with_the_key_and_the_node_alone() {
 
     assert_eq!(world.told(coin, "alice"), ["pool shares: request-redeem waits 1407"]);
     let shown = world.alone(coin, "alice", "request-redeem", serde_json::json!({ "minOut": "1", "maxForfeit": MAX.to_string() }));
-    assert_eq!(shown["paidTo"], usdc("alice").to_string());
+    let asked = shown.as_array().unwrap().iter().find(|step| step["does"] == "asks to redeem").unwrap_or_else(|| panic!("{shown}"));
+    assert_eq!(asked["paidTo"], usdc("alice").to_string());
     world.pass(1);
     world.priced_round(&p);
     let request = world.row(coin, "alice", "redemption request");
-    assert_eq!((request["send"].as_str(), request["nonce"].as_u64()), (Some("execute"), shown["nonce"].as_u64()));
+    assert_eq!((request["send"].as_str(), request["nonce"].as_u64()), (Some("execute"), asked["nonce"].as_u64()));
     world.alone(coin, "alice", "execute", serde_json::json!({ "nonce": request["nonce"] }));
     assert!(world.tokens(usdc("alice")) > 0);
 }

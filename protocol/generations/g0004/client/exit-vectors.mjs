@@ -22,6 +22,7 @@ const load = async addresses => {
   if (need.length) throw new Missing({need});
   return addresses.map(address => account(accounts[address]));
 };
+let asks = 0;
 const node = {
   load,
   list: async (program, size, offset, key) => {
@@ -30,7 +31,11 @@ const node = {
     const wanted = decodeBase58(key, 32);
     return lists[program].filter((_, i) => found[i]?.data.length === size && found[i].data.subarray(offset, offset + 32).equals(wanted));
   },
-  rent: async size => BigInt(rent.base) + BigInt(rent.perByte) * BigInt(size),
+  // `later` answers every question after the first two at another rate, as a node may.
+  rent: async size => {
+    const whole = BigInt(rent.base) + BigInt(rent.perByte) * BigInt(size);
+    return rent.later && asks++ >= 2 ? whole / BigInt(rent.later) : whole;
+  },
   clock: async () => ({slot: BigInt(clock.slot), now: BigInt(clock.now)}),
   simulate: async (instructions, payer, addresses) => {
     const asked = {instructions: instructions.map(hex), payer, addresses};

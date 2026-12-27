@@ -11,7 +11,7 @@ import {parseArgs} from 'node:util';
 import {Connection, Keypair, decodeBase58, encodeBase58, simulate} from '../../../../client/lib/solana.mjs';
 import {CLOCK_SYSVAR} from '../../g0003/client/addresses.mjs';
 import {pack} from './bytes.mjs';
-import {COMMANDS, transaction} from './exits.mjs';
+import {COMMANDS, OPTIONS, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {follow, sendJournaled, withJournal} from './sending.mjs';
 
@@ -24,6 +24,20 @@ const EXIT = {landed: 0, failed: 1, pending: 3, expired: 4, earlier: 5};
 /** The base fee of the one signature; no priority fee is added. */
 const FEE_LAMPORTS = 5_000n;
 const SMALL = ['nonce', 'lot', 'flags'];
+/** What every command takes, `status` only the first four. */
+const COMMON = ['rpc', 'config', 'keypair', 'wallet', 'journal', 'send', 'max-rent'];
+/** The option that a holder who named the other one meant. */
+const MEANT = {amount: 'shares', shares: 'amount'};
+
+/** Nothing is prepared while an option is named that the command would not use. */
+function refuseUnused(command, values) {
+  const common = command === 'status' ? COMMON.slice(0, 4) : COMMON;
+  const unused = Object.keys(values).find(name => !common.includes(name) && !OPTIONS[command].includes(name));
+  if (!unused) return;
+  const instead = OPTIONS[command].includes(MEANT[unused]) ? `use --${MEANT[unused]}`
+    : OPTIONS[command].length ? `it takes --${OPTIONS[command].join(', --')}` : 'it takes no such option';
+  throw new Error(`${command} does not take --${unused}: ${instead}`);
+}
 const USAGE = `Usage: node exit-cli.mjs status|${COMMANDS.join('|')} --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
   [--send] [--journal FILE] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--limit PRICE] [--nonce N] [--lot N]
   [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
@@ -77,6 +91,7 @@ export async function run(argv, {connectionOf = url => new Connection(url), prin
   if (!values.rpc || !values.config || !(values.keypair || values.wallet) || (command !== 'status' && !COMMANDS.includes(command))) {
     throw new Error(USAGE);
   }
+  refuseUnused(command, values);
   const site = parseSite(readFileSync(values.config, 'utf8'));
   const signer = values.keypair ? Keypair.fromFile(values.keypair) : null;
   if (values.send && !signer) throw new Error('--send needs --keypair.');
@@ -97,7 +112,7 @@ export async function run(argv, {connectionOf = url => new Connection(url), prin
     const all = [computeLimit(UNITS), ...instructions];
     const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet});
     const simulation = {code, unitsConsumed, logs: code === null ? [] : logs.slice(-8)};
-    return {instructions: all, simulation, shown: {command, wallet, summary, funding, feeLamports: FEE_LAMPORTS}};
+    return {instructions: all, simulation, summary, shown: {command, wallet, summary, funding, feeLamports: FEE_LAMPORTS}};
   };
   if (!values.send) {
     const {simulation, shown} = await prepare();
@@ -108,24 +123,32 @@ export async function run(argv, {connectionOf = url => new Connection(url), prin
   const named = [identity.genesis, identity.signer, identity.register].map(part => part.slice(0, 8)).join('-');
   return withJournal(values.journal ?? `${values.config}.${named}.journal`, identity, async journal => {
     const waiting = {pollMs, polls};
+    // An outcome counts as told once it is printed, and until then nothing new is signed.
+    const told = result => {
+      print(text(result));
+      if (result.outcome !== 'pending') journal.shown(result.signature);
+    };
+    const unshown = journal.unshown();
     const undecided = journal.unresolved();
-    if (undecided.length) {
+    if (unshown.length || undecided.length) {
       let code = EXIT.earlier;
-      for (const packet of undecided) {
-        const result = await follow(connection, journal, packet, waiting);
-        print(text({command: packet.command, earlier: true, ...result}));
+      const earlier = async (packet, result) => {
+        told({command: packet.command, earlier: true, summary: packet.summary, ...result});
         if (result.outcome !== 'landed') code = EXIT[result.outcome];
-      }
+      };
+      for (const packet of unshown) await earlier(packet, {signature: packet.signature, outcome: packet.status});
+      for (const packet of undecided) await earlier(packet, await follow(connection, journal, packet, waiting));
       return code;
     }
-    const {instructions, simulation, shown} = await prepare();
+    const {instructions, simulation, summary, shown} = await prepare();
     if (simulation.code !== null) {
       print(text({...shown, simulation, sent: false}));
       return 1;
     }
     print(text(shown));
-    const result = await sendJournaled(connection, journal, instructions, signer, {command, ...waiting});
-    print(text({command, sent: true, ...result}));
+    const result = await sendJournaled(connection, journal, instructions, signer,
+      {command, summary: JSON.parse(text(summary)), ...waiting});
+    told({command, sent: true, ...result});
     return EXIT[result.outcome];
   });
 }

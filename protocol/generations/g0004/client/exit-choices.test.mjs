@@ -11,25 +11,29 @@ import {PORTFOLIO, SITE, address, coin, connection, portfolio, rentAt} from './e
 import {LAYOUTS} from './core-accounts.mjs';
 import {exitInstructions, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
-import {fundingOf} from './rent.mjs';
+import {fundingOf, rentTerms} from './rent.mjs';
 import {chooseRequest, refuseOther} from './requests.mjs';
 
 const WALLET = address(40);
 const rent = rate => ({rent: async size => BigInt(await rentAt(rate)(size))});
+const funded = async (node, accounts, maxRent) => fundingOf(node, await rentTerms(node), accounts, maxRent);
 
 test('the funding that the packet encodes is the one that the node names, at the usual rate', async () => {
   const accounts = [{for: 'request', size: 208}, {for: 'lot', size: 104}];
-  assert.deepEqual((await fundingOf(rent(2_575n), accounts)).map(f => f.lamports), [865_200n, 597_400n]);
+  assert.deepEqual((await funded(rent(2_575n), accounts)).map(f => f.lamports), [865_200n, 597_400n]);
   // One rate for the first byte and another for the rest: the slope would fund many times what is named.
   const bent = {rent: async size => (size === 1 ? 129n * 5_080n : (128n + BigInt(size)) * 2_575n)};
-  await assert.rejects(fundingOf(bent, accounts), /does not add up/);
+  await assert.rejects(funded(bent, accounts), /does not add up/);
+  // A packet that names more than the node does, whatever the terms were.
+  await assert.rejects(funded(rent(2_575n), [{for: 'request', size: 208, lamports: 2_338_560n}]), /does not add up/);
 });
 
-test('a rate above the usual one is accepted only by naming the amount', async () => {
+test('a rate above the usual one is accepted only by naming the amount, which holds at any rate', async () => {
   const accounts = [{for: 'request', size: 208}];
-  await assert.rejects(fundingOf(rent(6_960n), accounts), /--max-rent 2338560/);
-  await assert.rejects(fundingOf(rent(6_960n), accounts, 2_338_559n), /--max-rent/);
-  assert.equal((await fundingOf(rent(6_960n), accounts, 2_338_560n))[0].lamports, 2_338_560n);
+  await assert.rejects(funded(rent(6_960n), accounts), /--max-rent 2338560/);
+  await assert.rejects(funded(rent(6_960n), accounts, 2_338_559n), /--max-rent/);
+  assert.equal((await funded(rent(6_960n), accounts, 2_338_560n))[0].lamports, 2_338_560n);
+  await assert.rejects(funded(rent(2_575n), accounts, 1n), /--max-rent 865200/);
 });
 
 test('a token account that the command has to create is part of the funding', async () => {

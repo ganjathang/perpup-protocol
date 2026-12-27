@@ -1,25 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The way out of the released line's pool towards this line's: a redemption there, built with that line's client,
-// before `request-deposit` here. Its records and accounts differ from this line's, so they are read with its layouts.
+// The shares of the released line's pool: redeemed by request while its market runs, to move to a newer pool with
+// `request-deposit`, and directly once it has ended. Built and read with that line's client, whose layouts differ.
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {lotAddress, lpRequestAddress} from '../../g0003/client/addresses.mjs';
 import {readMarket, readPortfolio} from '../../g0003/client/core-accounts.mjs';
+import {endBlockers, endInstructions, endStep} from './released-end.mjs';
 import * as lp from '../../g0003/client/instructions/lp.mjs';
 import {refreshPortfolio} from '../../g0003/client/instructions/market.mjs';
 import {poolValues} from '../../g0003/client/pool-values.mjs';
 import {freeLot} from './lots.mjs';
 import {RECORD_OWNER, RECORD_SIZE} from './pool-accounts.mjs';
 import {REDEEM_FLAGS} from './pool-values.mjs';
-import {described} from './pool-commands.mjs';
 import {REQUEST_STATE} from './pool-accounts.mjs';
-import {encodedRent, rentTerms} from './rent.mjs';
-import {chooseRequest, collectSummary, refuseOther, requestRows, requestSummary} from './requests.mjs';
-import {tokenAccounts} from './site.mjs';
+import {chooseRequest, refuseOther, requestRows} from './requests.mjs';
+import {heldBack, tokenAccountOf, tokenAccounts} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
-export const RELEASED_COMMANDS = ['request-redeem', 'execute', 'cancel', 'collect'];
+/** The steps of an ended market; all but the last need no request and anyone may send them. */
+const END_COMMANDS = ['wind-down', 'clear', 'claim', 'resolve', 'settle-locked', 'settle-fees', 'redeem'];
+export const RELEASED_COMMANDS = ['request-redeem', 'execute', 'cancel', 'collect', ...END_COMMANDS];
 
 /** What the redemption would give at the pool's refreshed state, by the released Wrapper's arithmetic. */
 async function figures(node, wallet, c, shares, flags) {
@@ -56,28 +57,45 @@ function execution(site, c, key, wallet, record) {
   return lp.executeLpRequest(c, {payer: wallet, request: record.address, record, lot});
 }
 
+/** The row of one share account: the next step towards its money, which depends on how the market stands. */
+async function shareRow(site, node, wallet, c, market, clock, rent, {address, amount}) {
+  const row = {holding: 'pool shares', amount, state: `pool shares of the released line, market ${market.state}`, send: null, waits: null, account: address};
+  const [account, quote] = await node.load([address, tokenAccountOf(wallet, c.quoteMint)]);
+  const held = heldBack(account) ?? (quote ? heldBack(quote) : null);
+  if (held) return {...row, waits: {reason: held}};
+  if (market.state === 'active' && clock.slot - market.lastOracleSlot <= market.maxStaleness) return {...row, send: 'request-redeem'};
+  return {...row, ...await endStep(site, node, wallet, c, market, {shares: amount, held: amount, userShares: address,
+    userQuote: tokenAccountOf(wallet, c.quoteMint), rent})};
+}
+
 /**
  * The shares and requests of the released pool, which this client can move. What else the wallet holds there is told by
  * that line's own client, and the last row says so.
  */
-export async function releasedHoldings(site, node, wallet, {record, key, context}, clock) {
+export async function releasedHoldings(site, node, wallet, {record, key, context}, clock, rent) {
   const c = {...context, record};
-  const found = (await tokenAccounts(node, wallet, record.shareMint)).map(({address, amount}) => (
-    {holding: 'pool shares', amount, state: 'pool shares of the released line', send: 'request-redeem', waits: null, account: address}));
-  const [price, mintRef, market] = await node.load([c.price, c.mintRef, c.market]);
+  const [price, mintRef, account] = await node.load([c.price, c.mintRef, c.market]);
+  const market = readMarket(account, c.core);
+  const found = [];
+  for (const shares of await tokenAccounts(node, wallet, record.shareMint)) {
+    found.push(await shareRow(site, node, wallet, c, market, clock, rent, shares));
+  }
   for (const request of await mine(site, node, wallet, key, 'request')) {
     const trial = async () => (await node.simulate([execution(site, c, key, wallet, request)], wallet, [request.address])).code;
-    found.push(...await requestRows({price, mintRef}, readMarket(market, c.core).state, request.address, request, clock, trial));
+    found.push(...await requestRows({price, mintRef}, market.state, request.address, request, clock, trial));
   }
-  return [...found, {holding: 'everything else in the released line', amount: null, state: 'not read', send: null,
-    waits: {reason: 'positions, free trading money and locked shares of the released line are told and moved by its own client'}}];
+  const blockers = found.some(row => row.holding === 'pool shares') ? await endBlockers(site, node, c, market) : [];
+  return [...(blockers.length ? found.map(row => (row.holding === 'pool shares' ? {...row, blockers} : row)) : found),
+    {holding: 'everything else in the released line', amount: null, state: 'not read', send: null,
+      waits: {reason: 'positions, free trading money and locked shares of the released line are not read or moved by this client'}}];
 }
 
 export async function releasedInstructions(site, node, wallet, command, args, {record, key, context}) {
   if (!RELEASED_COMMANDS.includes(command)) throw new Error(`a pool of the released line is left with ${RELEASED_COMMANDS.join(', ')}; `
-    + 'everything else is that line\'s client');
+    + `this client does not do ${command} there`);
   const c = {...context, record};
-  const {userQuote, userShares, held, named} = args;
+  const {userQuote, userShares, held, named, rent} = args;
+  if (END_COMMANDS.includes(command)) return endInstructions(site, node, wallet, command, args, c);
   if (command === 'request-redeem') {
     const shares = args.shares ?? held;
     const flags = args.flags ?? REDEEM_FLAGS.noLock;
@@ -90,27 +108,16 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
     while (args.nonce === undefined && requests.some(request => request.nonce === nonce)) nonce += 1;
     const locks = !(flags & REDEEM_FLAGS.noLock);
     const lot = args.lot ?? (locks ? freeLot({lots: await mine(site, node, wallet, key, 'lot'), requests}) : 0);
-    const terms = await rentTerms(node);
-    const built = [lp.requestRedeem(c, {user: wallet, userQuote, userShares, shares, minOut: args.minOut, flags, lot, nonce,
-      maxForfeit: args.maxForfeit, rentBase: terms.base, rentPerByte: terms.perByte})];
-    return described(built, {gives: `${shares} shares from ${userShares}`, leastReceived: `${args.minOut} USDC base units`,
-      mostUnpaidGainGivenUp: args.maxForfeit, flags, paidTo: userQuote, sharesReturnedTo: userShares, nonce,
-      request: lpRequestAddress(site.wrapper, key, wallet, nonce), ...(locks && {lot, lotAccount: lotAddress(site.wrapper, key, wallet, lot)})},
-    [{for: 'request', size: RECORD_SIZE.request}, ...(locks ? [{for: 'lot', size: RECORD_SIZE.lot}] : [])]);
+    return [lp.requestRedeem(c, {user: wallet, userQuote, userShares, shares, minOut: args.minOut, flags, lot, nonce,
+      maxForfeit: args.maxForfeit, rentBase: rent.base, rentPerByte: rent.perByte})];
   }
   const state = command === 'collect' ? REQUEST_STATE.collectible : REQUEST_STATE.pending;
   const found = chooseRequest(await mine(site, node, wallet, key, 'request'), state, args.nonce);
   const request = found.address;
-  if (command === 'collect') {
-    return described([lp.collectRequest(c, {owner: wallet, request, quoteAccount: userQuote, shareAccount: userShares})],
-      collectSummary(found, userQuote, userShares));
-  }
+  if (command === 'collect') return [lp.collectRequest(c, {owner: wallet, request, quoteAccount: userQuote, shareAccount: userShares})];
   const deposit = found.kind === 0;
   refuseOther(command, named, found, command === 'cancel' ? (deposit ? 'userQuote' : 'userShares') : undefined);
-  if (command === 'execute') return described([execution(site, c, key, wallet, found)], requestSummary(found));
+  if (command === 'execute') return [execution(site, c, key, wallet, found)];
   const lot = lp.reservesLot(found) ? lotAddress(site.wrapper, key, found.user, found.lot) : null;
-  const destination = deposit ? named.userQuote : named.userShares;
-  return described([lp.cancelLpRequest(c, {caller: wallet, request, record: found, lot, destination})],
-    {returns: `${found.amount} ${deposit ? 'USDC base units' : 'shares'}`, to: destination ?? (deposit ? found.quoteAccount : found.shareAccount),
-      nonce: found.nonce, request});
+  return [lp.cancelLpRequest(c, {caller: wallet, request, record: found, lot, destination: deposit ? named.userQuote : named.userShares})];
 }

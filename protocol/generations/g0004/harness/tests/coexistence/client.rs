@@ -48,7 +48,7 @@ pub fn ask(sim: &Sim, node: Node, site: &serde_json::Value, signer: &Keypair, co
     for _ in 0..32 {
         let input = serde_json::json!({ "site": site, "wallet": signer.pubkey().to_string(), "command": command, "args": args,
             "accounts": accounts, "lists": lists, "simulated": simulated,
-            "clock": { "slot": node.slot.to_string(), "now": node.now.to_string() }, "rent": { "base": node.rent_base, "perByte": node.rent_per_byte } });
+            "clock": { "slot": node.slot.to_string(), "now": node.now.to_string() }, "rent": { "base": node.rent_base, "perByte": node.rent_per_byte, "later": args["rentLater"] } });
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../client/exit-vectors.mjs");
         let out = std::process::Command::new("node").arg(script).arg(input.to_string()).output().expect("node");
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

@@ -9,18 +9,41 @@
 // with the data of the accounts behind the instructions.
 import {reopen, sell} from '../../g0003/client/instructions/curve.mjs';
 import {sale} from './curve-sale.mjs';
-import {POOL_COMMANDS, described} from './pool-commands.mjs';
+import {POOL_COMMANDS} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {need} from './refreshed.mjs';
 import {releasedInstructions} from './released.mjs';
-import {fundingOf} from './rent.mjs';
-import {TOKEN_ACCOUNT_SIZE, balance, createTokenAccount, readSite, tokenAccountOf} from './site.mjs';
+import {describe} from './summary.mjs';
+import {fundingOf, rentTerms} from './rent.mjs';
+import {balance, createTokenAccount, readSite, tokenAccountOf} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 export {createTokenAccount, readSite, tokenAccountOf} from './site.mjs';
 export {withdrawable} from './refreshed.mjs';
 
-export const COMMANDS = ['sell', 'reopen', ...Object.keys(PORTFOLIO_COMMANDS), ...Object.keys(POOL_COMMANDS)];
+/** Every command with the options that it takes; `status` takes none. */
+export const OPTIONS = {
+  status: [],
+  sell: ['shares', 'min', 'flags', 'quote-account', 'share-account'],
+  reopen: [],
+  withdraw: ['portfolio', 'amount', 'quote-account'],
+  close: ['portfolio', 'amount', 'limit'],
+  clear: ['portfolio'],
+  liquidate: ['portfolio'],
+  claim: ['portfolio'],
+  'wind-down': [],
+  resolve: [],
+  'request-redeem': ['shares', 'min', 'max-forfeit', 'flags', 'lot', 'nonce', 'quote-account', 'share-account'],
+  'request-deposit': ['amount', 'min', 'nonce', 'quote-account', 'share-account'],
+  execute: ['nonce', 'quote-account', 'share-account'],
+  cancel: ['nonce', 'quote-account', 'share-account'],
+  collect: ['nonce', 'quote-account', 'share-account'],
+  'settle-fees': [],
+  'settle-locked': [],
+  'collect-locked': ['lot', 'quote-account'],
+  redeem: ['shares', 'min', 'flags', 'quote-account', 'share-account'],
+};
+export const COMMANDS = Object.keys(OPTIONS).filter(command => command !== 'status');
 
 /** A sale on the curve, with the least payment named; nothing for something only with flags 1. */
 async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, userQuote, userShares}, curve) {
@@ -31,24 +54,26 @@ async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, use
   const pays = sale(curve, supply, amount);
   if (minOut === undefined) throw new Error(`name the least you take (--min): now ${amount} shares are paid ${pays}`);
   if (pays === 0n && flags !== 1) throw new Error(`${amount} shares are paid nothing and would be burned; name --flags 1 to accept that`);
-  return described([sell({curve: site.curve, quoteMint: site.quoteMint, tokenProgram: site.tokenProgram}, {mint: site.mint, epoch: site.epoch},
-    {user: wallet, userShares, userQuote, shares: amount, minOut, acceptZero: flags === 1})],
-  {gives: `${amount} shares from ${userShares}`, leastReceived: `${minOut} USDC base units`, paidTo: userQuote});
+  return [sell({curve: site.curve, quoteMint: site.quoteMint, tokenProgram: site.tokenProgram}, {mint: site.mint, epoch: site.epoch},
+    {user: wallet, userShares, userQuote, shares: amount, minOut, acceptZero: flags === 1})];
 }
 
 /**
  * The instructions of `command`, to be signed by `wallet` alone. `args` holds what the command takes: `portfolio`,
  * `shares` (all of the named account when absent), `amount`, `minOut`, `maxForfeit`, `limit`, `nonce`, `lot`,
- * `flags`, and the token accounts `userQuote` and `userShares` where they are not the associated ones. `summary` of the
- * result says what is given and received, and `accounts` which new accounts the wallet funds.
+ * `flags`, and the token accounts `userQuote` and `userShares` where they are not the associated ones. `rent` is the
+ * node's terms where the caller has read them.
  */
 export async function exitInstructions(site, node, wallet, command, args = {}) {
   if (!COMMANDS.includes(command)) throw new Error(`there is no command ${command}`);
   const found = await readSite(site, node);
+  args = {...args, rent: args.rent ?? await rentTerms(node)};
   const userQuote = args.userQuote ?? tokenAccountOf(wallet, site.quoteMint);
-  if (PORTFOLIO_COMMANDS[command]) return PORTFOLIO_COMMANDS[command](site, node, wallet, {destination: userQuote, ...args}, found);
+  if (PORTFOLIO_COMMANDS[command] && !found.released) {
+    return PORTFOLIO_COMMANDS[command](site, node, wallet, {destination: userQuote, ...args}, found);
+  }
   const curve = need(found.curve, 'the coin has no curve');
-  if (command === 'reopen') return described([reopen({curve: site.curve}, {mint: site.mint, epoch: site.epoch})], {gives: 'nothing of yours'});
+  if (command === 'reopen') return [reopen({curve: site.curve}, {mint: site.mint, epoch: site.epoch})];
   const userShares = args.userShares ?? tokenAccountOf(wallet, curve.shareMint);
   const held = balance((await node.load([userShares]))[0]);
   const all = {...args, held, userQuote, userShares, named: {userQuote: args.userQuote, userShares: args.userShares}};
@@ -59,16 +84,17 @@ export async function exitInstructions(site, node, wallet, command, args = {}) {
 
 /**
  * The whole transaction of a command: the wallet's own token accounts that it names and the chain does not have yet are
- * created first. `funding` is the rent of every new account; `args.maxRent` accepts a rate above the usual one.
+ * created first. The rent is read once; `summary` and `funding` are read out of the instructions themselves, and
+ * `args.maxRent` is the most rent in all.
  */
 export async function transaction(site, node, wallet, command, args = {}) {
-  const built = await exitInstructions(site, node, wallet, command, args);
-  const {curve} = await readSite(site, node);
+  const rent = await rentTerms(node);
+  const built = await exitInstructions(site, node, wallet, command, {...args, rent});
+  const {curve, released} = await readSite(site, node);
   const named = new Set(built.flatMap(instruction => instruction.keys.map(({pubkey}) => pubkey)));
   const mints = [site.quoteMint, ...(curve ? [curve.shareMint] : [])].filter(mint => named.has(tokenAccountOf(wallet, mint)));
   const existing = await node.load(mints.map(mint => tokenAccountOf(wallet, mint)));
-  const missing = mints.filter((_, i) => !existing[i]);
-  const accounts = [...missing.map(mint => ({for: `token account ${tokenAccountOf(wallet, mint)}`, size: TOKEN_ACCOUNT_SIZE})), ...built.accounts];
-  return {instructions: [...missing.map(mint => createTokenAccount(wallet, mint)), ...built], summary: built.summary,
-    funding: await fundingOf(node, accounts, args.maxRent)};
+  const instructions = [...mints.filter((_, i) => !existing[i]).map(mint => createTokenAccount(wallet, mint)), ...built];
+  const {summary, accounts} = await describe(site, node, instructions, {released: Boolean(released)});
+  return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent)};
 }

@@ -211,6 +211,36 @@ impl Released {
         assert!(paid >= least && self.world.tokens(self.world.shares(&p, user)) == 0, "{paid} {least}");
         paid
     }
+    fn told(&self, user: &str) -> Vec<serde_json::Value> {
+        let (slot, now) = self.world.now();
+        let (rent_base, rent_per_byte) = self.world.rent_terms();
+        let node = client::Node { slot, now, rent_base, rent_per_byte };
+        let told = client::ask(&self.world.sim, node, &self.site(), &wallet(user), None, &serde_json::json!({}));
+        told["holdings"].as_array().unwrap_or_else(|| panic!("{told}")).clone()
+    }
+    /// The released market is left without a price; the user does what status says of the pool shares until none are left.
+    pub fn ends(&mut self, user: &str) {
+        let (slot, now) = self.world.now();
+        self.world.clock(slot + 9_001, now + 4_000);
+        let cash = self.cash(user);
+        let mut done = vec![];
+        for _ in 0..12 {
+            let rows = self.told(user);
+            let Some(row) = rows.iter().find(|h| h["holding"] == "pool shares") else { break };
+            let command = row["send"].as_str().unwrap_or_else(|| panic!("stuck after {done:?}: {row}")).to_string();
+            let args = match command.as_str() {
+                "clear" | "claim" => serde_json::json!({ "portfolio": row["portfolio"] }),
+                "redeem" => serde_json::json!({ "minOut": "1" }),
+                _ => serde_json::json!({}),
+            };
+            self.sends(user, &command, args);
+            done.push(command);
+        }
+        assert_eq!(done.first().map(String::as_str), Some("wind-down"), "{done:?}");
+        assert_eq!(done.last().map(String::as_str), Some("redeem"), "{done:?}");
+        assert!(done.contains(&"settle-locked".to_string()), "{done:?}");
+        assert!(self.cash(user) > cash);
+    }
     pub fn sim(&self) -> Sim { self.world.sim.clone() }
     pub fn takes_over(&mut self, sim: Sim) { self.world.sim = sim; }
 }

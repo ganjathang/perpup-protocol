@@ -39,6 +39,13 @@ export function usable(account, owner, mint) {
   return Boolean(found) && found.owner === owner && found.mint === mint && found.state === INITIALIZED;
 }
 
+/** Why the Wrapper would not take shares out of this account, or null: it takes none that another may move or close. */
+export function heldBack(account) {
+  if (account.data[108] !== INITIALIZED) return 'the token account is frozen';
+  if (account.data.readUInt32LE(72) !== 0) return 'the token account has a delegate: revoke it first (spl-token revoke)';
+  return account.data.readUInt32LE(129) !== 0 ? 'the token account has a close authority: remove it first' : null;
+}
+
 /** The wallet's token accounts of one mint that hold something, its associated one or not. */
 export async function tokenAccounts(node, owner, mint) {
   const addresses = await node.list(TOKEN_PROGRAM, TOKEN_ACCOUNT_SIZE, 32, owner);

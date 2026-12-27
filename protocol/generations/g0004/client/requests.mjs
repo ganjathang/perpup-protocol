@@ -68,14 +68,6 @@ export function refuseOther(command, named, record, chosen) {
   }
 }
 
-export const requestSummary = record => ({nonce: record.nonce, request: record.address,
-  gives: `${record.amount} ${record.kind === REQUEST_KIND.deposit ? 'USDC base units' : 'shares'}, held by the pool since the request`,
-  leastReceived: `${record.minOut} ${record.kind === REQUEST_KIND.deposit ? 'shares' : 'USDC base units'}`,
-  usdcTo: record.quoteAccount, sharesTo: record.shareAccount, ...(record.lot !== undefined && {lot: record.lot})});
-
-export const collectSummary = (record, userQuote, userShares) => ({nonce: record.nonce, request: record.address,
-  receives: `${record.owedQuote} USDC base units and ${record.owedShares} shares`, usdcTo: userQuote, sharesTo: userShares});
-
 /**
  * The next step of a pending request: `execute` only when the published price can be used now and `trial`, the
  * execution simulated, is accepted.

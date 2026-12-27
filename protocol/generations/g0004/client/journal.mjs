@@ -67,6 +67,7 @@ function readJournal(path, header) {
     if (entry.kind === 'packet' && typeof entry.signature === 'string' && typeof entry.wire === 'string'
       && Number.isSafeInteger(entry.lastValidBlockHeight)) packets.set(entry.signature, {...entry, status: 'journaled'});
     else if (entry.kind === 'status' && packets.has(entry.signature)) packets.get(entry.signature).status = entry.status;
+    else if (entry.kind === 'shown' && packets.has(entry.signature)) packets.get(entry.signature).shown = true;
     else throw foreign();
   }
   return {packets, length: Buffer.byteLength(text.slice(0, end)), empty: entries.length === 0};
@@ -90,6 +91,12 @@ export async function withJournal(path, identity, work, {write = writeSync} = {}
     return await work({
       path,
       unresolved: () => [...packets.values()].filter(packet => !TERMINAL.has(packet.status)),
+      /** Decided, but the holder has not been told: the outcome is recorded before it is printed. */
+      unshown: () => [...packets.values()].filter(packet => TERMINAL.has(packet.status) && !packet.shown),
+      shown(signature) {
+        append(fd, {kind: 'shown', signature}, write);
+        packets.get(signature).shown = true;
+      },
       packet(packet) {
         append(fd, {kind: 'packet', ...packet}, write);
         packets.set(packet.signature, {...packet, status: 'journaled'});

@@ -42,6 +42,9 @@ fn a_redemption_is_signed_only_with_a_least_payment_and_a_bound() {
     }
     let greedy = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "rentTimes": 100, "maxRent": "1000000" });
     world.declines(coin, "alice", "request-redeem", greedy, "--max-rent");
+    // A node that names one rate to build with and another to check with is found out: what is shown is what is signed.
+    let turns = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "rentLater": 2 });
+    world.declines(coin, "alice", "request-redeem", turns, "does not add up");
     // All or nothing unless the holder asks for something else; an explicit 0 stays 0.
     let bounds = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "nonce": 1 });
     let flags = |world: &World, args: &serde_json::Value| data_byte(&world.command(coin, "alice", "request-redeem", args.clone()), wrapper(), 16, 17);
@@ -166,4 +169,19 @@ fn curve_dust_is_sold_only_when_the_holder_accepts_nothing() {
     let held = world.tokens(shares);
     assert_eq!(world.does(coin, "alice", "sell", accepted), 0);
     assert_eq!(world.tokens(shares), held - 1);
+}
+
+/// A holder of shares alone, in a running market whose pool cannot pay its loss.
+#[test]
+fn a_pool_that_cannot_pay_is_liquidated_by_its_holder() {
+    let (mut world, p) = traded(&[("tom", 1_000 * USDC)]);
+    let coin = Coin { pool: p };
+    let size = world.capacity(&p);
+    world.opens(&p, "tom", true, size);
+    // The loss of the pool's money is written into the account, as in `lp/differential.rs`.
+    world.patch_u64(p.portfolio, pfl::CAPITAL, USDC);
+    world.mark_to(&p, world.mark(&p) * 14 / 10);
+    let row = world.row(coin, "alice", "pool shares");
+    assert_eq!((row["send"].as_str(), row["portfolio"].as_str()), (Some("liquidate"), Some(p.portfolio.to_string().as_str())), "{row}");
+    world.does(coin, "alice", "liquidate", serde_json::json!({ "portfolio": row["portfolio"] }));
 }
