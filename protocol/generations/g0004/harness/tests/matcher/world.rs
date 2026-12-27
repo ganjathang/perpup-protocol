@@ -26,9 +26,9 @@ pub const MATCHER: Address = Address::new_from_array([0x3A; 32]);
 /// Another program that passes a request on to the matcher.
 pub const FORWARD: Address = Address::new_from_array([0xF0; 32]);
 const SYSTEM: Address = Address::from_str_const("11111111111111111111111111111111");
-const TOKEN: Address = Address::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+pub const TOKEN: Address = Address::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 pub const INSTRUCTIONS: Address = Address::from_str_const("Sysvar1nstructions1111111111111111111111111");
-const MINT: Address = Address::new_from_array([0x30; 32]);
+pub const MINT: Address = Address::new_from_array([0x30; 32]);
 
 // Accounts: the matcher, the request, the matcher's context, the maker's portfolio, the instructions sysvar.
 solana_program_runtime::declare_process_instruction!(Forward, 100, |invoke_context| {
@@ -126,7 +126,7 @@ pub struct World {
     pub svm: LiteSVM,
     pub payer: Keypair,
     admin: Keypair,
-    dex: Address,
+    pub dex: Address,
     vault: Address,
     pub markets: Vec<Address>,
     pub context: Address,
@@ -156,7 +156,12 @@ impl World {
 
     /// The same, with `mark` as the market's first price.
     pub fn at(mark: u64, money: u64, settings: Settings) -> Self {
-        let mut svm = simulator("baseline");
+        Self::under("baseline", mark, money, settings)
+    }
+
+    /// The same under a runtime profile.
+    pub fn under(profile: &str, mark: u64, money: u64, settings: Settings) -> Self {
+        let mut svm = simulator(profile);
         let payer = Keypair::new();
         let admin = Keypair::new();
         svm.airdrop(&payer.pubkey(), 1_000_000_000_000).unwrap();
@@ -327,7 +332,7 @@ impl World {
         owner
     }
 
-    fn token_accounts(&self, owner: &Owner) -> Vec<AccountMeta> {
+    pub fn token_accounts(&self, owner: &Owner) -> Vec<AccountMeta> {
         vec![
             AccountMeta::new_readonly(self.dex, false), AccountMeta::new(owner.portfolio, false),
             AccountMeta::new_readonly(owner.key.pubkey(), true), AccountMeta::new(owner.token, false),

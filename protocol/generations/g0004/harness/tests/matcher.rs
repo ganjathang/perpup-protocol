@@ -16,7 +16,15 @@ mod exits;
 mod funding;
 #[path = "matcher/limits.rs"]
 mod limits;
+// The comparison reads only a part of each.
+#[allow(dead_code)]
+#[path = "wallet/model.rs"]
+mod model;
+#[path = "wallet/program.rs"]
+mod program;
 #[path = "matcher/splits.rs"]
 mod splits;
+#[path = "matcher/wallet.rs"]
+mod wallet;
 #[path = "matcher/world.rs"]
 mod world;

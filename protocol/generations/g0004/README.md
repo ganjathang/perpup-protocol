@@ -810,8 +810,28 @@ runs with a plain key in the same place, and the two end with the same records.
 | Unfunded request, owner address with data | refused by the System program (`InvalidArgument`) | 3 |
 | Redemption after the market ended | accepted | 4 |
 
-A built-in program does not show the limits or the compute of a compiled wallet's own calls. The closes of a program
-wallet are compared in the matcher suite.
+A built-in program does not show the limits or the compute of a compiled wallet's own calls.
+
+#### Closes compared with a plain key
+
+`harness/tests/matcher/wallet.rs` builds one market state, copies it, and sends the same trade from the copy as a plain
+key and from the program wallet; the copies differ only in the owner that the trading account records. Quote, positions
+and the holder's money are compared with values computed in the test. **Today the two are not equal**, which has to
+change before a deployment. `EQUAL_CLOSE` in that file selects the expectation: `false` records the difference, `true`
+asks for the same result in every row.
+
+| Close that adds to the pool | Plain key | Program wallet |
+| --- | --- | --- |
+| Pool flat, or with room for the whole close | filled | the same |
+| Room for a part only | the whole close | cut to the room of an opening |
+| Room for a part only, limit one tick inside the plain key's price | refused (`InvalidArgument`) | the cut part is filled |
+| Room for a part only, "only reduce" for twice the position | refused (`InvalidArgument`) | the cut part is filled |
+| Pool at its capacity, or between one and two capacities | filled | refused (114) |
+| Pool at twice its capacity | refused (114) | the same |
+| Mark of 5, both directions; buy at the highest mark | filled at the cut-off price | refused (130), with room too |
+
+Openings and increases get the same result from both, and "only reduce" that is not true fills nothing for either; where
+the pool is full, the plain key is refused by Core and the wallet by the matcher.
 
 ## Getting out with a key and a public node
 
