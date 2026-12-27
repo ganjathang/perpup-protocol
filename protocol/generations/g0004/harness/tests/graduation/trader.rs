@@ -27,7 +27,9 @@ impl World {
 impl Trader {
     /// TradeWithMatcher at any price.
     fn fill(&self, buys: bool, only_reduces: bool, quantity: u64) -> [Instruction; 2] {
-        let limit = if buys { 1_000_000_000_000u64 } else { 1 };
+        self.fill_within(buys, only_reduces, quantity, if buys { 1_000_000_000_000 } else { 1 })
+    }
+    fn fill_within(&self, buys: bool, only_reduces: bool, quantity: u64, limit: u64) -> [Instruction; 2] {
         let data = [&[23, only_reduces as u8, buys as u8][..], &quantity.to_le_bytes(), &limit.to_le_bytes()].concat();
         let p = self.pool;
         [compute_limit(1_400_000), Instruction { program_id: core(), data, accounts: vec![

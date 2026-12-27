@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The edges of a reservation and of the pool's opening capacity. Depths are totals of both venues; the price account
+// The edges of a reservation and of the pool's room for openings. Depths are totals of both venues; the price account
 // shows ten times the price of a round.
 
 /// 15% of it is 450,000,750, less than the pool's cash: the depth limits the capacity.
@@ -45,29 +45,37 @@ impl World {
     /// What the client's `openingRoom` says from the accounts as they are, for a taker on this side against a pool
     /// that holds `held` contracts on `maker` (the matcher's numbers: 0 flat, 1 long, 2 short).
     fn room(&self, p: &Pool, buys: bool, maker: u64, held: u64) -> (u64, u64) {
+        let fills = self.orders(p, buys, maker, held, None);
+        (fills.first().map_or(0, |f| f.0), fills.iter().map(|f| f.0).sum())
+    }
+    /// The orders, quantity and price, that it says Core takes one after the other, at this price limit.
+    fn orders(&self, p: &Pool, buys: bool, maker: u64, held: u64, limit: Option<u64>) -> Vec<(u64, u64)> {
         let hex = |key| self.data(key).iter().map(|b| format!("{b:02x}")).collect::<String>();
         let script = r#"
-            const [client, core, market, portfolio, context, buys, maker, held] = process.argv.slice(1);
+            const [client, core, market, portfolio, context, buys, maker, held, limit] = process.argv.slice(1);
             const from = name => import(`${client}/${name}.mjs`);
             const {readMarket, readPortfolio} = await from('core-accounts');
             const {money, readContext} = await from('matcher');
             const {openingRoom} = await from('graduation');
             const account = text => ({owner: core, data: Buffer.from(text, 'hex')});
-            const {maxOi: ceiling, markPrice: mark, oiLong, oiShort} = readMarket(account(market), core);
-            const {depth, maxOi} = readContext(Buffer.from(context, 'hex'));
-            const room = openingRoom({money: money(readPortfolio(account(portfolio), core)), depth, maxOi, mark},
-              {takerBuys: buys === 'true', makerSide: BigInt(maker), held: BigInt(held), ceiling,
-                open: oiLong > oiShort ? oiLong : oiShort});
-            console.log(`${room.next} ${room.total}`);
+            const {maxOi: ceiling, markPrice: mark, imBps, mmBps, oiLong, oiShort} = readMarket(account(market), core);
+            const {depth, halfSpread, skew, slope, maxOi, baseCapacity} = readContext(Buffer.from(context, 'hex'));
+            const pool = {money: money(readPortfolio(account(portfolio), core)), depth, halfSpread, skew, slope, maxOi, baseCapacity};
+            const {fills} = openingRoom(pool, {takerBuys: buys === 'true', makerSide: BigInt(maker), held: BigInt(held),
+              mark, bandBps: imBps - mmBps, ceiling, open: oiLong > oiShort ? oiLong : oiShort,
+              ...(limit ? {limit: BigInt(limit)} : {})});
+            for (const {qty, price} of fills) console.log(`${qty} ${price}`);
         "#;
         let out = std::process::Command::new("node").args(["--input-type=module", "-e", script])
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../client")).arg(core().to_string())
             .args([hex(p.market), hex(p.portfolio), hex(p.matcher)])
-            .args([buys.to_string(), maker.to_string(), held.to_string()]).output().expect("node");
+            .args([buys.to_string(), maker.to_string(), held.to_string(), limit.map_or(String::new(), |l| l.to_string())]).output().expect("node");
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let text = String::from_utf8(out.stdout).unwrap();
-        let (next, total) = text.trim().split_once(' ').unwrap();
-        (next.parse().unwrap(), total.parse().unwrap())
+        text.lines().map(|line| {
+            let (quantity, price) = line.split_once(' ').unwrap();
+            (quantity.parse().unwrap(), price.parse().unwrap())
+        }).collect()
     }
     /// The reserved ceiling, the base capacity and the matcher's ceiling.
     fn limits(&self, p: &Pool) -> (u64, u64, u64) { (self.word(p.market, 248), self.word(p.matcher, 224), self.word(p.matcher, 216)) }
@@ -132,18 +140,61 @@ fn the_policy_bounds_of_the_price_hold_in_both_steps() {
     }
 }
 
+/// With enough depth behind the market its ceiling leaves the pool's whole room, twice the base capacity.
 #[test]
-fn a_taker_can_open_the_whole_base_capacity() {
-    let mut world = World::reserved();
-    let g = world.graduation();
-    world.graduates(&g, 2 * DEPTH);
-    let p = g.pool;
-    let (reserved, base, _) = world.limits(&p);
-    assert!(base < reserved);
+fn a_taker_can_open_twice_the_base_capacity() {
+    let mut world = World::ready_at(PRICE, 8_000_000_000);
+    world.reserves();
+    let p = world.graduates_at(PRICE, 8_000_000_000);
+    let (ceiling, base, most) = world.limits(&p);
+    assert!(most == 2 * base && most < ceiling, "{base}, {most}, {ceiling}");
     let alice = world.trader("alice", p, 100_000_000);
-    // The matcher quotes no more than its capacity, whatever is asked for.
-    alice.trades(&mut world, true, false, base + 1_000);
-    assert_eq!(world.contracts(&p), (base, base));
+    assert_eq!(world.room(&p, true, 0, 0), (most, most));
+    // The matcher quotes no more than its limit, whatever is asked for.
+    alice.trades(&mut world, true, false, most + 1_000);
+    assert_eq!(world.contracts(&p), (most, most));
+}
+
+/// The market's ceiling lies between one and two base capacities, and Core takes a quote whole or not at all. An order
+/// above the ceiling, or above what a tight price limit allows, is refused whole; what the client sizes goes through, and
+/// one contract more does not.
+#[test]
+fn an_oversized_opening_is_refused_whole_and_the_sized_one_is_filled() {
+    let mut world = World::ready_at(PRICE, 5_000_000_000);
+    world.reserves();
+    let p = world.graduates_at(PRICE, 5_000_000_000);
+    let (ceiling, base, most) = world.limits(&p);
+    assert!(base < ceiling && ceiling < most, "{base}, {ceiling}, {most}");
+    let mark = world.word(p.market, 280);
+    let alice = world.trader("alice", p, 100_000_000);
+    let key = [&wallet("alice")];
+    for buys in [true, false] {
+        alice.refused(&world, buys, most);
+        alice.refused(&world, buys, ceiling + 1);
+        let limit = if buys { mark + mark * 25 / 10_000 } else { mark - mark * 25 / 10_000 };
+        let too_dear = |quantity: u64| {
+            let out = send(&mut world.clone(), &key, &alice.fill_within(buys, false, quantity, limit));
+            assert!(!out.accepted && out.program == "Core" && out.error.contains("InvalidArgument"), "{} from {}", out.error, out.program);
+            assert!(out.changed.is_empty(), "a refusal changes nothing");
+        };
+        too_dear(most);
+        too_dear(ceiling);
+
+        let sized = |limit: Option<u64>| {
+            let orders = world.orders(&p, buys, 0, 0, limit);
+            assert_eq!(orders.len(), 1);
+            let (quantity, price) = orders[0];
+            let mut after = world.clone();
+            accepted(&mut after, &alice.fill_within(buys, false, quantity, price), &key);
+            assert_eq!(after.contracts(&p), (quantity, quantity));
+            assert_eq!((after.word(p.matcher, 16), after.word(p.matcher, 24)), (price, quantity), "the price that the client shows");
+            quantity
+        };
+        assert_eq!(sized(None), ceiling);
+        let within = sized(Some(limit));
+        assert!(base < within && within < ceiling, "{base}, {within}, {ceiling}");
+        too_dear(within + 1);
+    }
 }
 
 /// After a fall of the price the base capacity is above the market's ceiling. Core then ends openings first, and no
