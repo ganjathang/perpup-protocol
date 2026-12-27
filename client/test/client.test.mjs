@@ -504,6 +504,24 @@ test('a simulation returns the compute units it consumed, and a dry run prints t
   assert.match((await printed(() => COMMANDS.reopen(silent.cx, [MINT]))).join('\n'), /reopen: simulation ok \(not sent/);
 });
 
+test('a simulation succeeds only on an explicit err null, with every account that was asked for', async () => {
+  const {simulate, Connection: Conn} = await import('../lib/solana.mjs');
+  const payer = Keypair.generate();
+  const rpc = value => new Conn('http://rpc.invalid', {fetchImpl: async (_url, init) => {
+    const body = JSON.parse(init.body);
+    const result = body.method === 'getLatestBlockhash' ? {value: {blockhash: Keypair.generate().publicKey, lastValidBlockHeight: 1}} : {context: {slot: 5}, ...value};
+    return {ok: true, json: async () => ({jsonrpc: '2.0', id: body.id, result})};
+  }});
+  const addresses = [payer.publicKey, Keypair.generate().publicKey];
+  for (const [value, asked] of [[{}, {}], [{value: {logs: []}}, {}], [{value: {err: null, accounts: null}}, {addresses}],
+    [{value: {err: null, accounts: [null]}}, {addresses}]]) {
+    await assert.rejects(simulate(rpc(value), [oneIx()], payer, [], asked), /simulateTransaction: incomplete answer/);
+  }
+  assert.equal((await simulate(rpc({value: {err: null, accounts: [null, null]}}), [oneIx()], payer, [], {addresses})).code, null);
+  // A refused simulation returns no accounts; its code is what counts.
+  assert.equal((await simulate(rpc({value: {err: {InstructionError: [0, {Custom: 7}]}, accounts: null}}), [oneIx()], payer, [], {addresses})).code, 7);
+});
+
 test('the preview says which steps are attempts: ClaimResolved is not sent for a leg ClearDeadLeg removed', async () => {
   const {COMMANDS} = await import('../perpup.mjs');
   const {resolveMarketFlow} = await import('../lib/exits.mjs');

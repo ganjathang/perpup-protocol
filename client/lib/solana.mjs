@@ -257,7 +257,11 @@ export class Connection {
   async simulate(wire, {addresses} = {}) {
     const cfg = {encoding: 'base64', commitment: this.commitment, sigVerify: false, replaceRecentBlockhash: false};
     if (addresses) cfg.accounts = {encoding: 'base64', addresses};
-    const r = (await this.call('simulateTransaction', [wire.toString('base64'), cfg])).value;
+    const r = (await this.call('simulateTransaction', [wire.toString('base64'), cfg]))?.value;
+    // Only an explicit `err: null` is a success, and a success has every account that was asked for.
+    if (!r || !('err' in r) || (r.err === null && addresses && r.accounts?.length !== addresses.length)) {
+      throw new RpcError('simulateTransaction', {message: 'incomplete answer'});
+    }
     return {...r, accounts: r.accounts?.map(a => (a ? Buffer.from(a.data[0], 'base64') : null)) ?? null};
   }
   /** The `Custom(n)` code of a transaction error, the raw error otherwise, or null. */
