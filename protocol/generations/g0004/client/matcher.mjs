@@ -56,25 +56,28 @@ function under(gap, slope, width, y) {
   return [2n * width * gap * y - slope * y * y, 2n * width];
 }
 
+/** How far fills that add may take the pool, and up to where the price line rises gently. */
+export const reach = (cap, maxOi) => ({limit: min(cap, maxOi), knee: cap});
+
 const plus = ([a, b], [c, d]) => [a * d + c * b, b * d];
 const minus = (x, [c, d]) => plus(x, [-c, d]);
 
 /** The distance from the mark, in ticks, of a fill from `held` to `held + size` contracts that adds to the pool. */
-function lineDistance(mark, cap, {halfSpread, skew, slope, baseCapacity}, ceiling, held, size) {
-  const width = max(cap, baseCapacity);
-  const below = x => under(ceiling - halfSpread, skew, cap, min(x, cap));
-  const above = x => under(ceiling - halfSpread - skew, slope, width, max(x - cap, 0n));
+export function lineDistance(mark, knee, {halfSpread, skew, slope, baseCapacity}, ceiling, held, size) {
+  const width = max(knee, baseCapacity);
+  const below = x => under(ceiling - halfSpread, skew, knee, min(x, knee));
+  const above = x => under(ceiling - halfSpread - skew, slope, width, max(x - knee, 0n));
   const [num, den] = plus(minus(below(held + size), below(held)), minus(above(held + size), above(held)));
   return ceil(mark * (ceiling * size * den - num), size * den * BPS);
 }
 
 /**
- * `money` is booked capital plus locked margin, `ask` one row of Core's request, `closes` whether Core enforces that
- * the fill only reduces the taker's position. Returns `{price, qty}` or `{error}`.
+ * `money` is booked capital plus locked margin, `ask` one row of Core's request. Nothing about the taker or their
+ * transaction is asked. Returns `{price, qty}` or `{error}`.
  *
  * A quote is not a promise: see `poolCanFund`.
  */
-export function quote({money, depth, ...settings}, ask, closes) {
+export function quote({money, depth, ...settings}, ask) {
   const {takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts: held} = ask;
   if (!(unsigned(money) && unsigned(depth) && settingsFit(settings)
     && unsigned(takerBuys, 1n) && unsigned(oldPrice, 1n) && unsigned(makerSide, SIDE.short) && unsigned(held)
@@ -84,25 +87,22 @@ export function quote({money, depth, ...settings}, ask, closes) {
   const buys = takerBuys !== 0n;
   const reduces = isReducing(ask);
   if (!reduces && oldPrice !== 0n) return {error: ERROR.oracleStale};
-  const cap = capacity(money, depth, mark);
-  const limit = closes ? min(2n * cap, settings.maxOi) : min(cap, settings.maxOi);
+  const {limit, knee} = reach(capacity(money, depth, mark), settings.maxOi);
   const room = reduces ? held : held <= limit ? limit - held : 0n;
   if (room === 0n) return {error: ERROR.oiLimitExceeded};
   const size = min(qty, room);
-  // A fill that opens: the pool takes on more, and Core does not hold the taker to reducing.
-  const opens = !reduces && !closes;
-  // Core's band, and, unless the fill opens, no price outside 1 .. MAX_PRICE; then as whole basis points of the mark.
+  // Core's band, and, for a fill that reduces the pool, no price outside 1 .. MAX_PRICE; then as whole basis points of the mark.
   const priceRoom = buys ? MAX_PRICE - mark : mark - 1n;
   const band = mark * bandBps / BPS;
-  const ticks = opens ? band : min(band, priceRoom);
+  const ticks = reduces ? min(band, priceRoom) : band;
   const ceiling = ticks * BPS / mark;
   let distance = 0n;
   if (oldPrice === 0n) {
     distance = reduces ? ceil(mark * min(settings.halfSpread, ceiling), BPS)
-      : lineDistance(mark, cap, settings, ceiling, held, size);
+      : lineDistance(mark, knee, settings, ceiling, held, size);
   }
-  // An opening carries the line's full distance, at least the half-spread, or it is not quoted.
-  if (opens && (settings.halfSpread > ceiling || distance > priceRoom)) return {error: ERROR.execPriceClamp};
+  // A fill that adds carries the line's full distance, at least the half-spread, or it is not quoted.
+  if (!reduces && (settings.halfSpread > ceiling || distance > priceRoom)) return {error: ERROR.execPriceClamp};
   return {price: buys ? mark + distance : mark - distance, qty: size};
 }
 

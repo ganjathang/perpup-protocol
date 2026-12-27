@@ -55,7 +55,6 @@ function randomCase(r) {
   return {
     capital, totalLockedMm, depth, halfSpread, skew, slope, maxOi, baseCapacity,
     takerBuys: r.below(2n), oldPrice: r.chance(12) ? 1n : 0n, makerSide, qty, mark, bandBps, makerContracts,
-    closes: r.chance(55),
   };
 }
 
@@ -65,42 +64,38 @@ function edgeCases() {
   const add = over => cases.push({
     capital: 1_500n * POS_SCALE, totalLockedMm: 0n, depth: U64_MAX, halfSpread: 20n, skew: 3n, slope: 200n,
     maxOi: 200n * POS_SCALE, baseCapacity: 100n * POS_SCALE, takerBuys: 1n, oldPrice: 0n, makerSide: 2n, qty: 1n, mark: POS_SCALE, bandBps: 1_667n,
-    makerContracts: 0n, closes: false, ...over,
+    makerContracts: 0n, ...over,
   });
   const working = workingSettings({money: 1_500n * POS_SCALE, depth: U64_MAX, mark: POS_SCALE});
   for (const takerBuys of [0n, 1n]) {
     const makerSide = takerBuys === 1n ? 2n : 1n; // the fill adds to the pool
     for (const mark of [1n, 5n, 6n, 10_000n, POS_SCALE, MAX_PRICE]) {
       for (const [capital, maxOi] of [[0n, MAX_OI], [1n, MAX_OI], [U64_MAX, MAX_OI], [U64_MAX, 0n]]) {
-        for (const closes of [false, true]) {
-          add({takerBuys, makerSide, mark, capital, maxOi, closes, qty: U64_MAX});
-          add({takerBuys, makerSide, mark, capital, maxOi, closes, qty: U64_MAX, halfSpread: 10_000n, skew: 10_000n, slope: 10_000n, bandBps: 10_000n});
-          add({takerBuys, makerSide, mark, capital, maxOi, closes, qty: 1n, makerContracts: maxOi > 0n ? maxOi - 1n : 0n});
-        }
+        add({takerBuys, makerSide, mark, capital, maxOi, qty: U64_MAX});
+        add({takerBuys, makerSide, mark, capital, maxOi, qty: U64_MAX, halfSpread: 10_000n, skew: 10_000n, slope: 10_000n, bandBps: 10_000n});
+        add({takerBuys, makerSide, mark, capital, maxOi, qty: 1n, makerContracts: maxOi > 0n ? maxOi - 1n : 0n});
       }
     }
-    // the capacity 0 by the depth risk, closes only
-    add({takerBuys, makerSide, depth: 0n, closes: true, qty: 40n * POS_SCALE, maxOi: working.maxOi});
-    // across the capacity, the end of the line and the largest position
+    // the capacity 0 by the depth risk
+    add({takerBuys, makerSide, depth: 0n, qty: 40n * POS_SCALE, maxOi: working.maxOi});
+    // across the capacity and from beyond it
     for (const makerContracts of [0n, 90n, 100n, 101n, 199n].map(n => n * POS_SCALE)) {
-      for (const closes of [false, true]) add({takerBuys, makerSide, makerContracts, closes, qty: 110n * POS_SCALE});
+      add({takerBuys, makerSide, makerContracts, qty: 110n * POS_SCALE});
     }
-    add({takerBuys, makerSide, closes: true, qty: MAX_OI, maxOi: MAX_OI, capital: 15n});
-    // the line meets the ceiling inside a contract, above the capacity and below it
-    add({takerBuys, makerSide, closes: true, qty: 1n, makerContracts: 9n, capital: 15n, baseCapacity: 1n, slope: 200n, maxOi: 1_000n});
+    add({takerBuys, makerSide, qty: MAX_OI, maxOi: MAX_OI, capital: 15n});
+    // beyond the capacity, and below it a line that meets the ceiling inside a contract
+    add({takerBuys, makerSide, qty: 1n, makerContracts: 9n, capital: 15n, baseCapacity: 1n, slope: 200n, maxOi: 1_000n});
     add({takerBuys, makerSide, qty: 3n, makerContracts: 4n, capital: 150n, skew: 7n, slope: 200n, bandBps: 24n, maxOi: 1_000n});
     for (const [capital, baseCapacity] of [[15n * POS_SCALE, 100n * POS_SCALE], [15n, MAX_OI], [1_500n * POS_SCALE, 7n]]) {
-      add({takerBuys, makerSide, closes: true, qty: 40n * POS_SCALE, capital, baseCapacity});
+      add({takerBuys, makerSide, qty: 40n * POS_SCALE, capital, baseCapacity});
     }
   }
-  // the last mark at which an opening is quoted and one above it: a buy of 100 atoms of a capacity of 1,000 pays 20.15 bps
+  // the last mark at which a fill that adds is quoted and one above it: a buy of 100 atoms of a capacity of 1,000 pays 20.15 bps
   const last = MAX_PRICE * 1_000_000n / 1_002_015n;
   for (const mark of [last, last + 1n]) {
     for (const takerBuys of [0n, 1n]) {
-      for (const closes of [false, true]) {
-        add({takerBuys, makerSide: takerBuys === 1n ? 2n : 1n, mark, closes, qty: 100n, slope: 800n,
-          capital: (15n * mark * 1_000n + 999_999n) / 1_000_000n, baseCapacity: 1_000n, maxOi: 2_000n});
-      }
+      add({takerBuys, makerSide: takerBuys === 1n ? 2n : 1n, mark, qty: 100n, slope: 800n,
+        capital: (15n * mark * 1_000n + 999_999n) / 1_000_000n, baseCapacity: 1_000n, maxOi: 2_000n});
     }
   }
   return cases;
@@ -112,7 +107,7 @@ export function cases(count = 2_000, seed = 1n) {
   return all.map(c => {
     const pool = {money: money(c), depth: c.depth, halfSpread: c.halfSpread, skew: c.skew, slope: c.slope, maxOi: c.maxOi,
       baseCapacity: c.baseCapacity};
-    return {...c, closes: c.closes, expect: quote(pool, c, c.closes)};
+    return {...c, expect: quote(pool, c)};
   });
 }
 

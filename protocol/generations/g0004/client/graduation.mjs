@@ -7,7 +7,7 @@ import {findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 import {SIZE, readMarket} from './core-accounts.mjs';
 import {SYSTEM_PROGRAM} from './addresses.mjs';
-import {SIDE, capacity} from './matcher.mjs';
+import {SIDE, capacity, reach} from './matcher.mjs';
 import {pack} from './bytes.mjs';
 import {fields} from './records.mjs';
 
@@ -88,7 +88,7 @@ export const reservedCeiling = (price, depth) =>
  * and the pool's money, and with it the matcher's limit, moves with the first fill.
  */
 export function openingRoom({money, depth, maxOi, mark}, {takerBuys, makerSide, held, open, ceiling}) {
-  const limit = min(capacity(money, depth, mark), maxOi);
+  const {limit} = reach(capacity(money, depth, mark), maxOi);
   const reduces = held !== 0n && makerSide === (takerBuys ? SIDE.long : SIDE.short);
   const [pool, core] = [limit - (reduces ? 0n : held), ceiling - open];
   const adds = pool > 0n && core > 0n ? min(pool, core) : 0n;
