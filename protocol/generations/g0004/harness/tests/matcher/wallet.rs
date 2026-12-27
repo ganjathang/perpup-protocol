@@ -16,7 +16,7 @@ use solana_signer::Signer;
 use crate::lean;
 use crate::model::{difference, fee, Line};
 use crate::program::{self, ProgramWallet};
-use crate::world::{put, Ask, Owner, Settings, World, CORE, MARK, MINT, ONE, TOKEN, WORKING};
+use crate::world::{put, Ask, Owner, Settings, World, CORE, MARK, MATCHER, MINT, ONE, TOKEN, WORKING};
 
 /// **The switch.** `false` records today's matcher: behind a wallet program a close gets the room and the price of an
 /// opening. `true` asks for the same result as from the plain key in every row. A change that needs instructions beside
@@ -85,6 +85,19 @@ fn asks(buys: bool, units: u64) -> Ask {
     Ask { buys, units, only_reduces: false }
 }
 
+/// A refusal: the instruction that failed, the program in which it began and the error.
+#[track_caller]
+fn refused(w: &World, error: &str, index: usize, code: &str, label: &str) {
+    assert_eq!(error, format!("InstructionError({index}, {code})"), "{label}");
+    // the matcher's own errors, and Core's two checks of its quote
+    let program = if code.starts_with("Custom(") { MATCHER } else { CORE };
+    let first = w.logs.iter().find_map(|l| {
+        let (id, tail) = l.strip_prefix("Program ")?.split_once(' ')?;
+        tail.starts_with("failed").then_some(id)
+    });
+    assert_eq!(first, Some(program.to_string().as_str()), "{label}: {}", w.logs.join("\n"));
+}
+
 /// `ix` with the wallet's address where the holder's plain key stands, sent by the wallet.
 fn through_wallet(mut ix: Instruction, holder: &Owner) -> Instruction {
     for meta in &mut ix.accounts {
@@ -145,13 +158,18 @@ impl State {
             return;
         }
         let trader = w.owner(rich);
+        // a fill comes after the refreshes of the portfolios that hold a position
+        let after = |w: &World, taker: &Owner| {
+            [taker.portfolio, w.pool.portfolio].into_iter().filter(|p| !w.held(*p).is_empty()).count()
+        };
         if pool == Pool::Room {
             w.fill(&trader, asks(buys, capacity - capacity / 10)).unwrap();
             return;
         }
         loop {
+            let index = after(w, &trader);
             if let Err(error) = w.fill(&trader, asks(buys, 10 * capacity)) {
-                assert!(error.contains("Custom(114)"), "{error}");
+                refused(w, &error, index, "Custom(114)", "filling the pool");
                 break;
             }
         }
@@ -163,11 +181,13 @@ impl State {
         let pair = if buys { w.trade_ix(&b, &a, units) } else { w.trade_ix(&a, &b, units) };
         w.send(&[pair], &[&a.key, &b.key]).unwrap();
         loop {
+            let index = after(w, &a);
             match w.fill(&a, asks(buys, units).closing()) {
                 Ok(_) if pool == Pool::Between => return,
                 Ok(_) => {}
                 Err(error) => {
-                    assert!(pool == Pool::Twice && error.contains("Custom(114)"), "{error}");
+                    assert_eq!(pool, Pool::Twice, "{error}");
+                    refused(w, &error, index, "Custom(114)", "closing into the pool");
                     return;
                 }
             }
@@ -180,12 +200,13 @@ impl State {
     }
 
     /// The trade as `kind` sends it, with both portfolios settled before.
-    fn transaction(&mut self, kind: Kind, ask: Ask, limit: u64) -> Result<u64, String> {
+    fn transaction(&mut self, kind: Kind, ask: Ask, limit: u64) -> (usize, Result<u64, String>) {
         let mut instructions = self.held();
+        let index = instructions.len();
         let mut fill = self.w.fill_ix(&self.holder, ask);
         assert_eq!(fill.data.len(), 19, "one order: op, flags, quantity, limit");
         fill.data[11..].copy_from_slice(&limit.to_le_bytes());
-        match kind {
+        let sent = match kind {
             Kind::Key => {
                 instructions.push(fill);
                 let key = self.holder.key.insecure_clone();
@@ -195,16 +216,21 @@ impl State {
                 instructions.push(through_wallet(fill, &self.holder));
                 self.w.send(&instructions, &[])
             }
-        }
+        };
+        (index, sent)
     }
 
     /// The trading account records the plain key in the place of the wallet's address.
     fn hand_to_key(&mut self) {
         let at = lean::offset("portfolio", "owner");
-        let Account { mut data, .. } = self.w.svm.get_account(&self.holder.portfolio).unwrap();
-        assert_eq!(data[at..at + 32], *program::vault(WALLET_ID).0.as_ref());
-        data[at..at + 32].copy_from_slice(self.holder.key.pubkey().as_ref());
-        put(&mut self.w.svm, self.holder.portfolio, CORE, data);
+        let mut account: Account = self.w.svm.get_account(&self.holder.portfolio).unwrap();
+        let mut wanted = account.clone();
+        assert_eq!(account.data[at..at + 32], *program::vault(WALLET_ID).0.as_ref());
+        account.data[at..at + 32].copy_from_slice(self.holder.key.pubkey().as_ref());
+        self.w.svm.set_account(self.holder.portfolio, account).unwrap();
+        // nothing but the recorded owner differs, the account's lamports, program and rent epoch included
+        wanted.data[at..at + 32].copy_from_slice(self.holder.key.pubkey().as_ref());
+        assert_eq!(self.w.svm.get_account(&self.holder.portfolio), Some(wanted));
     }
 
     fn records(&self) -> Records {
@@ -297,7 +323,7 @@ fn row(state: &mut State, label: &str, order: Order) -> [Filled; 2] {
         let before = state.records();
         let closes = ask.only_reduces && (kind == Kind::Key || EQUAL_CLOSE);
         let want = expected(seen, state.terms, ask, closes, limit);
-        let got = state.transaction(kind, ask, limit);
+        let (index, got) = state.transaction(kind, ask, limit);
         match (&got, want) {
             (Ok(_), Ok((price, qty))) => {
                 let answer = state.w.answer();
@@ -311,7 +337,7 @@ fn row(state: &mut State, label: &str, order: Order) -> [Filled; 2] {
                 assert_eq!(money - state.w.money(state.holder.portfolio), paid, "{label}, {kind:?}: money");
             }
             (Err(error), Err(code)) => {
-                assert!(error.contains(code), "{label}, {kind:?}: {error}, not {code}");
+                refused(&state.w, error, index, code, &format!("{label}, {kind:?}"));
                 assert_eq!(state.records(), before, "{label}, {kind:?}: a refusal changes nothing");
             }
             _ => panic!("{label}, {kind:?}: {got:?}, expected {want:?}\n{}", state.w.logs.join("\n")),

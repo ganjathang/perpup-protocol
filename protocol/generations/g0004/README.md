@@ -799,8 +799,11 @@ signature, so no run sets them.
 ### A wallet that is a program
 
 `harness/tests/wallet.rs` runs released paths with an owner that is an address of a test program, which signs by its own
-seeds through CPI (`wallet/program.rs`, built into the simulator), while another key pays the network fee. Each path also
-runs with a plain key in the same place, and the two end with the same records.
+seeds through CPI (`wallet/program.rs`, built into the simulator), while another key pays the network fee. The account,
+funded request and redemption rows also run with a plain key in the same place, and the two end with the same records;
+the two unfunded rows run with the program's address only. Before the trade, the withdrawal and each funded request, the
+same instruction with the fee payer's signature in the owner's place is refused. The redemption's payment is computed from
+the fixture and the pool's formulas.
 
 | Path | Result | Depth |
 | --- | --- | --- |
