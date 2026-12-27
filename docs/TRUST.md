@@ -33,7 +33,7 @@ What the Generation 3 programs do not cover, and whom you rely on. Devnet with t
 | Price publisher | One key signs both price reports on Devnet. FEED checks signature, age and agreement. It cannot know whether the publisher read the market correctly. |
 | Trades and the age of a price | Priced requests and market openings accept timestamps from 60 seconds behind to 30 seconds ahead. Trades can use older prices. |
 | Trading costs | The trading charge and the price spread are set in the programs. No theorem bounds them. |
-| Register operator | The operator sets new curve terms, proposes, cancels and activates releases after notice, recommends markets and nominates a successor. |
+| Register operator | The operator sets new curve terms, proposes, cancels and activates releases after the stored notice, which is zero seconds on Devnet, recommends markets and nominates a successor. |
 | Quote token | Circle can freeze accounts of Devnet USDC. A transfer from or to a frozen account fails. |
 | Proofs | They cover Lean functions and models. The compiler, the Solana runtime and the Token program are assumed to work as specified. |
 | Review | AI-assisted review, no external audit. |
