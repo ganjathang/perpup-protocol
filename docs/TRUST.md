@@ -6,25 +6,116 @@ What the programs guarantee on their own, what they depend on, and what happens 
 
 ## Next version, not deployed
 
-[Its source](../protocol/generations/g0004/README.md) is in this repository. Limits of it:
+[Its source](../protocol/generations/g0004/README.md) is in this repository. It is in development and under review. It must not be released yet: there is no release build and no keeper ([Not here yet](../protocol/generations/g0004/README.md#not-here-yet)).
 
-**Locked shares have no date.** In the client a redemption is all or nothing by default. If the pool cannot pay all of it, nothing is locked. Whoever allows shares to be locked has no date for those shares. A settlement can take only free capital and must leave five times the initial margin in the pool. While the pool holds a position, this can keep the locked shares waiting.
+### What the next version relies on
 
-The theorem `locked_shares_wait` ([The pool's shares](../protocol/generations/g0004/README.md#the-pools-shares)) shows how long the wait can last. It starts from a state satisfying `Waiting`. Core's books are in order, the vault covers what they owe and holds fewer than 2^64 − 1 atoms, the market is active with a nonzero price and no funding, and the pool holds one position with locked margin. A refresh would change nothing. For every positive interval between price updates and every number of slots, provided the present slot, that number and one interval add up to less than 2^64, there is a run lasting at least that many slots. Only Core's price updates run, each repeating the same price. The trader keeps the position, nobody deposits and nobody takes over the pool's side. At the end a refresh succeeds and changes nothing. Every settlement satisfying the entry conditions of `Asked`, including that no ordinary share is left, is refused if the Wrapper reads the locked margin that Core's refresh leaves (`Reads`). That it reads this margin is a premise. The theorem gives such a run. It does not say that locked shares always wait.
+| On | For |
+| --- | --- |
+| Its Register, Curve, Wrapper, Verifier and matcher | Custody and accounting ([sources](../protocol/generations/g0004/README.md)) |
+| Upstream Core and OracleAdapter at the pinned commit | Margin, liquidation, wind-down, resolution and the market's mark ([build](../protocol/generations/g0004/README.md#build-and-test)) |
+| The released FEED, unchanged | Prices ([FEED](../protocol/generations/g0004/../g0003/sources/feed/README.md#can-an-old-price-be-used-against-me); [the publisher's key](#generation-3)) |
+| The quote token and its issuer | Token balances; the issuer can freeze accounts ([frozen accounts](../protocol/generations/g0004/README.md#suites-for-the-wait-the-freeze-and-the-deposit)) |
+| A Solana node, your own or public | Leaving without a PerpUp service ([exits](../protocol/generations/g0004/README.md#getting-out-with-a-key-and-a-public-node)) |
 
-Four things end the wait in the harness suite [`lp/wait.rs`](../protocol/generations/g0004/harness/tests/lp/wait.rs), which tests them and does not prove them:
+### What is proved for it
 
-- the trader closes the position;
-- another trader takes the pool's side, while the first keeps the position;
-- a deposit that is large enough;
-- nobody updates the price until the market can be wound down and is resolved.
+The theorems are about Lean source and models, under a model of the Solana runtime. None is about the compiled programs. Each holds under the premises stated with it.
 
-**Runtime assumptions and other limits.** The proofs are about the Lean source of the programs and a model of the Solana runtime. They rely on these points or do not cover them:
+About the programs (accepted runs, or what a run may order):
 
-- **Addresses do not collide.** Where a theorem needs it, it assumes that different seed bytes under the same program never give the same address, across the bump values considered. The theorems name those bytes.
-- **The validator keeps its rules.** Only the program that currently owns an account can change its data directly. Only the program that an address is derived for can first sign for it, and a program it calls can pass that signature on. A failed transaction changes nothing in the protocol's accounts. Its fee is still paid, and a durable nonce can still advance.
-- **An unused reservation can lose its rent.** Until its market is resolved, anybody can pay into the market's buffer or insurance. One atom there is enough: Core then refuses to close the market under the conditions of `closes_iff_empty`. That the rent and what was paid in stay there for good is read from the programs, not proved. No money of a curve or a pool is in it, and the pool can start with another number.
-- **The freeze authority of the quote token can freeze accounts.** A frozen account can neither send nor receive. Some instructions then fail. Others go through and the payment stays owed. Where the destination can be chosen, another usable account can receive it. A frozen vault stops a full curve from starting its market and every payment through that vault.
+- A market start takes the recorded reserve out of the curve's escrow into the pool's capital and the buffer into the market's buffer, if the Curve's handover runs as called: `graduate_joined` ([Proved](../protocol/generations/g0004/README.md#proved)).
+- In a history of accepted Curve instructions, a curve hands its reserve over at most once: `hands_over_once` ([Proved](../protocol/generations/g0004/README.md#proved)).
+- A reserved market serves only its own coin and curve: `serves_own_curve` ([Proved](../protocol/generations/g0004/README.md#proved)).
+- An unused reservation can be closed after the market's staleness bound if buffer and insurance are empty: `closes_iff_empty`, `reserved_closes` ([Proved](../protocol/generations/g0004/README.md#proved)).
+- Shares minted for a deposit are worth at most their cost, and a redemption does not lower what each remaining share had: `deposited_fair`, `no_dilution` ([The pool's shares](../protocol/generations/g0004/README.md#the-pools-shares)).
+- A request orders exactly the amount it names: `deposit_takes`, `redeem_takes` ([The pool's shares](../protocol/generations/g0004/README.md#the-pools-shares)).
+- A payout to a holder or user is ordered only to an account of the person entitled to it, under the premises per instruction: `paid_or_owed` ([The pool's shares](../protocol/generations/g0004/README.md#the-pools-shares)).
+- After a history of the listed pool instructions, the release escrow covers what settled lots are due: `history_covered` ([The pool's shares](../protocol/generations/g0004/README.md#the-pools-shares)).
+- An accepted portfolio assertion means that the selected conditions hold: `accepted_holds` ([A trade bound to a portfolio](../protocol/generations/g0004/README.md#a-trade-bound-to-a-portfolio)).
+- The Verifier calls a pool empty only with no share in circulation, locked, waiting or owed: `emptied_on_chain` ([A new curve](../protocol/generations/g0004/README.md#a-new-curve-after-an-emptied-pool)).
+- For every instruction of Wrapper, Verifier, Register and Curve, the accepted run is that of its function, from the state the model's loader makes ([From the loader](../protocol/generations/g0004/README.md#from-the-loader-to-a-function)).
+
+About models and rules:
+
+- Register: a release waits its notice, and a market record's bindings never change: `th10_notice`, `th6_bindings_never_change` ([model](../protocol/generations/g0004/sources/register/proofs/RegisterModel.lean)).
+- Matcher: a fill that reduces the pool is always quoted, and no quote is better for the taker than the mark: `reduce_always_quoted`, `mark_or_better`. These are about the quoting rule ([matcher proofs](../protocol/generations/g0004/sources/matcher/README.md#proofs-proofs)).
+
+### What is assumed for it
+
+- A called program runs as its Lean source says, on the accounts it was given ([What is assumed](../protocol/generations/g0004/README.md#what-is-assumed)).
+- Core's calls in the fee settlement, a deposit of a cost and a payment leave the pool's margin, position and unpaid gain as they were ([What is assumed](../protocol/generations/g0004/README.md#what-is-assumed)).
+- The validator's loader makes the state of the model, and the input is within its size limit ([What is assumed](../protocol/generations/g0004/README.md#what-is-assumed)).
+- The Token program keeps account lengths and moves and mints the ordered amounts (`Exact`); the System program creates a new lot as `Zeroes` states ([premises](../protocol/generations/g0004/README.md#the-pools-shares)).
+- Different seed bytes under one program do not give the same address, across the bumps considered ([Conditions](../protocol/generations/g0004/README.md#proved)).
+- The validator keeps its rules: only the owning program changes an account's data directly; only the program an address is derived for can first sign for it, and a program it calls can pass that signature on; a failed transaction changes nothing in the protocol's accounts, though its fee is paid and a durable nonce can advance.
+- The lean-svm compiler translates the source faithfully. `--certify` is not a proof about a given binary ([Proofs and compiler](#proofs-and-compiler)).
+
+### What is only tested
+
+Harness runs with the built programs; they show the run states and nothing else ([What is checked](../protocol/generations/g0004/README.md#what-is-checked-and-how)).
+
+- What ends the wait of locked shares: the trader closes, another trader takes the pool's side, a large enough deposit, or nobody updates the price until the market is resolved ([`lp/wait.rs`](../protocol/generations/g0004/harness/tests/lp/wait.rs)).
+- What a frozen account blocks ([`frozen.rs`](../protocol/generations/g0004/harness/tests/frozen.rs)).
+- Leaving one market in different orders ([`orders.rs`](../protocol/generations/g0004/harness/tests/orders.rs)).
+- Exits with a key and a node ([`exits`](../protocol/generations/g0004/harness/tests/exits.rs)); part of them against the public Devnet node ([run](../protocol/generations/g0004/README.md#run-against-the-public-devnet-node)).
+- That a failed graduation leaves nothing behind, and that strangers cannot block one ([Not proved](../protocol/generations/g0004/README.md#proved), [`graduation`](../protocol/generations/g0004/harness/tests/graduation.rs)).
+
+**Not run:** an adapter without a quote feed; the custom, Chainlink and Switchboard formats; against a real node, the command line of the exits with `--send`, and its commands for the holdings that no listing showed ([run](../protocol/generations/g0004/README.md#run-against-the-public-devnet-node)).
+
+### Its limits
+
+**Pool shares**
+
+- A deposit is at risk as a whole. The pool is the other side of its traders, and nothing limits what many price moves add up to short of the pool's money. The money held back against margin protects the order of withdrawals, not their amount ([reserve](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpMath.lean)).
+- The buffer is not a promised amount. Before the resolution Core takes from it what a losing trader cannot pay ([pool values](../protocol/generations/g0004/README.md#the-pools-shares)).
+- Locked shares have no date. In the client a redemption is all or nothing by default. If you allow locking, settlement can take only free capital and must leave five times the initial margin in the pool. A trader who keeps a position, with no deposit and nobody taking over the pool's side, can hold them for any number of slots while prices arrive: `locked_shares_wait`, under its premises and within the 64-bit clock. It does not say that locked shares always wait ([theorem](../protocol/generations/g0004/README.md#the-pools-shares)).
+  The theorem starts from `Waiting`: Core's books are in order, the vault covers what they owe and holds fewer than 2^64 − 1 atoms, the market is active with a nonzero price and no funding, the pool holds one position with locked margin, and a refresh would change nothing. That the Wrapper reads the locked margin which Core's refresh leaves is a premise (`Reads`).
+- A position of the pool can grow in value until it ties up all free money. Redemptions then lock, and their settlement waits until the position is smaller, a large enough deposit brings free money or the market ends ([matcher limits](../protocol/generations/g0004/sources/matcher/README.md#limits), [pool shares](../protocol/generations/g0004/README.md#the-pools-shares)).
+- While the mark is still moving to a new price, a pool with a position values nothing. The client says roughly how many price steps that takes. A recommendation does not require the mark to equal the price ([Verifier](../protocol/generations/g0004/sources/verifier/PerpUpG0004/Verifier/Operating.lean)).
+- A redemption in a running market gives up the leaver's part of the pool's unpaid gain, which the holder can bound, and of the market's buffer, which the pool gets only at the resolution. The client shows the two apart ([pool values](../protocol/generations/g0004/client/pool-values.mjs)).
+- Whoever redeems every share of a running market, or settles the last locked shares, gives up the whole buffer. After the resolution it goes to the treasury. A small rest of shares avoids that; `lastShares` suggests one and blocks nothing ([pool values](../protocol/generations/g0004/client/pool-values.mjs)). While the rest exists the pool takes joiners, at a price that includes the buffer.
+- `RecoverOrphan`, sent by anyone once the market is resolved or gone and no share or request exists, moves all free money of the pool to the treasury, including unpaid gain that leavers gave up and the pool's four fifths of unsettled fees ([source](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpSettle.lean)).
+- A share that nobody redeems, also one sent to the share escrow as a gift, keeps the pool from being empty, so the coin gets no new curve until the market is resolved or a later release supersedes it ([A new curve](../protocol/generations/g0004/README.md#a-new-curve-after-an-emptied-pool)).
+- If the share supply of an open curve is zero, for example after holders burned their shares, anyone can move the recorded reserve into the curve's fee escrow: `reset_pays` ([Proved](../protocol/generations/g0004/README.md#proved), [no signature](../protocol/generations/g0004/sources/curve/PerpUpG0004/Curve/Reset.lean)). A sweep pays it to the treasury ([source](../protocol/generations/g0004/sources/curve/PerpUpG0004/Curve/Sweep.lean)).
+
+**Trading**
+
+- The last mark stays in use until it is older than 9,000 slots. After a pause of price updates a trader can open on it, while no redemption can be priced ([matcher limits](../protocol/generations/g0004/sources/matcher/README.md#limits)).
+- A price known before the mark reaches it can be traded on against the pool ([matcher limits](../protocol/generations/g0004/sources/matcher/README.md#limits)).
+- A close that would add to the pool goes up to twice the pool's capacity, and can be refused, above all after a strong price rise ([matcher limits](../protocol/generations/g0004/sources/matcher/README.md#limits)).
+- The matcher's other limits: its bounds hold per quote and not for the position over time; the "only reduce" exemption can be used to get in; its working values are not calibrated ([matcher](../protocol/generations/g0004/sources/matcher/README.md#limits)).
+- Two accounts that trade against each other can fill Core's market ceiling and, with no funding, hold it for the price of their margin and one fee each. Every fill that would add contracts to the market is then refused. No principal moves, but the pool earns nothing from it ([graduation](../protocol/generations/g0004/README.md#graduation-in-two-steps)).
+- One portfolio assertion does not bind the filled quantity; two around a trade bind it except where Core's rounding hides a difference on a cut side. They do not state the fill price or that Core changes nothing else ([assertions](../protocol/generations/g0004/README.md#a-trade-bound-to-a-portfolio)).
+
+**Market start**
+
+- A stranger's payment into a market's insurance pot, which has no key, keeps the market from being closed, and with it the rent of its reservation ([`closes_iff_empty`](../protocol/generations/g0004/README.md#proved)).
+- An unused reservation can lose its rent. Until its market is resolved, anybody can pay into its buffer or insurance, and one atom is enough for Core to refuse the close. That the rent, the market's number and the money then stay for good is read from the sources, not proved. No money of a curve or a pool is in it, and the pool can start with another number ([Still open](../protocol/generations/g0004/README.md#proved), `closes_iff_empty`).
+
+**Frozen accounts**
+
+- A frozen account can neither send nor receive. A frozen vault stops the graduation, every payment into or out of Core and every instruction that has to settle fees or take the buffer. A frozen treasury account blocks claims and sweeps into that account only. Where you can name the destination, another usable account serves; a delivery that cannot reach its account stays owed ([what `frozen.rs` finds](../protocol/generations/g0004/README.md#suites-for-the-wait-the-freeze-and-the-deposit)).
+
+**Client**
+
+- A node can restrict listing accounts, or leave accounts out without saying so ([exits](../protocol/generations/g0004/README.md#getting-out-with-a-key-and-a-public-node)).
+- For a pool that cannot pay its loss, the client reads the pool's portfolio only and does not see whether a trader's portfolio needs liquidation ([pool shares](../protocol/generations/g0004/README.md#the-pools-shares)).
+
+### Who keeps which rights
+
+No program of this version is deployed, so no program or upgrade authority exists to check.
+
+| Who | Right |
+| --- | --- |
+| Register operator | Sets the target and fee of curves opened later, proposes, cancels and activates releases after the stored notice, recommends markets and names a successor ([governance](../protocol/generations/g0004/sources/register/PerpUpG0004/Register/Governance.lean), [releases](../protocol/generations/g0004/sources/register/PerpUpG0004/Register/Release.lean), [markets](../protocol/generations/g0004/sources/register/PerpUpG0004/Register/Market.lean)). A curve keeps the terms it was opened with ([`Open`](../protocol/generations/g0004/sources/curve/PerpUpG0004/Curve/Open.lean)) |
+| Bootstrap key | Initializes the Register once and names the first operator ([source](../protocol/generations/g0004/sources/register/PerpUpG0004/Register/Governance.lean)) |
+| Price publisher | Signs the prices the FEED accepts ([FEED](../protocol/generations/g0004/../g0003/sources/feed/README.md)) |
+| Quote token issuer | Freezes accounts, if the token has a freeze authority ([`frozen.rs`](../protocol/generations/g0004/harness/tests/frozen.rs)) |
+| Treasury owner, compiled in | Receives a fifth of the reward pot, what a sweep or `RecoverOrphan` moves, and the buffer that no holder is left to receive. The Wrapper asks no signature of it ([fees](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpFees.lean), [sweep](../protocol/generations/g0004/sources/curve/PerpUpG0004/Curve/Sweep.lean)) |
+| Nobody | The matcher has no owner, update or pause ([matcher](../protocol/generations/g0004/sources/matcher/README.md#instructions)); the pool has no pause ([pool shares](../protocol/generations/g0004/README.md#the-pools-shares)) |
+
+The Register accepts a release only if its Wrapper, Verifier, FEED and listed components have no upgrade authority. This check does not cover the Register and the Curve themselves ([source](../protocol/generations/g0004/sources/register/PerpUpG0004/Register/Release.lean)).
 
 ## Generation 3
 

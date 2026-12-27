@@ -7,7 +7,8 @@ constant and instruction of the new Core and OracleAdapter that this project rea
 built from that pin, the [pool's matcher](sources/matcher/README.md), graduation in two steps with its Wrapper and
 Verifier, the [pool's shares](#the-pools-shares): deposits, redemptions, fees and the way out, and its own Register and
 Curve with [a new curve for an emptied pool](#a-new-curve-after-an-emptied-pool). It is under review
-and **must not be released** yet; see [Not here yet](#not-here-yet).
+and **must not be released** yet; see [Not here yet](#not-here-yet). What holders and traders rely on, the
+assumptions and the limits are in [TRUST.md](../../../docs/TRUST.md#next-version-not-deployed).
 
 The pin is the `next` line of [`upstream-pins.json`](../../upstream-pins.json): Percolator Lean `be0d1cf1` with lean-svm `08d64ff0`.
 Generation 3 keeps its own tree and pin and does not change.
@@ -72,9 +73,8 @@ The matcher's ceiling is twice `C0`, and Core's market ceiling can be the tighte
 price fell. Core then refuses a fill that adds contracts to the market (error 114, the whole fill, no smaller one), so
 openings end first; a close that hands a position to the pool adds none and is not refused. `openingRoom` in
 `client/graduation.mjs` says for one direction what the next fill takes (against the pool's own position: what it holds,
-which the ceiling does not bind) and what that and one adding fill take together. Two accounts that trade against each
-other can fill Core's ceiling and, with no funding, hold it for the price of their margin and one fee each. Every fill
-that would add contracts to the market is then refused; no principal moves, but the pool earns nothing from it.
+which the ceiling does not bind) and what that and one adding fill take together. What accounts that fill the
+ceiling on purpose can do is under [limits](../../../docs/TRUST.md#its-limits).
 
 The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
 none of them; the Verifier derives all three again and compares them with the matcher's account.
@@ -263,11 +263,10 @@ Still open about the reservation:
 - That nothing else changes the market between the reservation and its end. Core lets anybody wind down a market with an old
   price, and resolve it; the closing can then go on from there. The order of the three calls with others between them is not
   part of the theorems.
-- **Exception:** a reservation can be closed if it is unused and its pots are empty. Core lets anybody pay into the market's
-  buffer and insurance, and does not close a market with money in it. At the resolution the insurance of a reservation, for
-  which nobody holds the key, becomes a reward, and a reward keeps the market open just as the buffer does. One atom from a
-  stranger is enough: that the close is refused while money is there is proved (`closes_iff_empty`, `funded_met`), and
-  `harness/tests/graduation/limits.rs`, `an_unused_reservation_returns_its_rent`, makes both deposits.
+- An unused reservation with money in its buffer or insurance cannot be closed ([limits](../../../docs/TRUST.md#its-limits);
+  `harness/tests/graduation/limits.rs`, `an_unused_reservation_returns_its_rent`, makes both deposits). At the
+  resolution the insurance, for which nobody holds the key, becomes a reward, and a reward keeps the market open as the
+  buffer does.
 - That the money then stays for good, and with it the reservation's rent, the rent of one market account, and its number. This is
   read from the sources, not proved. Core pays a buffer out only with the signature of the market's buffer key
   (`Core/Impl/PotPayout.lean`) and a reward only with that of the recipient (`Core/Impl/ClaimReward.lean`). The first is the
@@ -704,33 +703,7 @@ They leave open:
 - that Core accepts every payment the pool offers it, and the settlement of locked shares and the redemption after
   the resolution. These are covered by the harness runs and the comparison of the client with the program.
 
-### Limits
-
-- A deposit is at risk as a whole. The pool is the other side of its traders: each price move costs it its position
-  times the move, and nothing limits what many moves add up to short of the pool's money. The free money that is held
-  back against the margin protects the order of withdrawals, not their amount.
-- The buffer is not a promised amount. Before the resolution Core takes from it what a losing trader cannot pay.
-- A close that would add to the pool goes up to twice the pool's capacity at the current mark. After a strong price rise
-  it can be refused (`sources/matcher/README.md`).
-- A position that the pool already holds can grow in value until it ties up all free money. Redemptions then lock, and
-  their settlement waits until the position is smaller, a large enough deposit brings free money or the market ends. There is no deadline: as long as the trader keeps the
-  position, nobody deposits and nobody takes over the pool's side, the wait can last for any number of slots while prices keep
-  arriving (`locked_shares_wait`, under its premises and within the 64-bit clock).
-- The last mark stays in use until it is older than 9,000 slots. After a pause of the price updates a trader can open on
-  it, while no redemption can be priced.
-- While the mark is still moving to a new price, a pool with a position values nothing; the client says roughly how many
-  price steps that takes. A recommendation does not require the two to be equal.
-- `RecoverOrphan` is sent by anyone, once the market is resolved or gone and no share or request exists. It moves all
-  the free money of the pool to the treasury, including the unpaid gain that leavers gave up and the pool's four fifths
-  of the fees that were not yet settled.
-- A stranger's payment into the market's insurance pot, which has no key, keeps the market from being closed, and with
-  it the rent of its reservation.
-- A redemption in a running market gives up two things, which the client shows apart: the leaver's part of the pool's gain
-  that is not paid yet, which the holder can bound, and of the market's buffer, which the pool only gets at the resolution.
-- Whoever redeems every share of a running market gives up the whole buffer: nobody is left to receive it, and after the
-  resolution it goes to the treasury. The same holds for the settlement of the last locked shares. Keeping a small rest of
-  shares avoids that; `lastShares` of `client/pool-values.mjs` suggests one and blocks nothing.
-- While such a rest exists the pool is not empty: it takes joiners, at a price that includes the buffer.
+The limits of the pool's shares are in [TRUST.md](../../../docs/TRUST.md#its-limits).
 
 ### Suites for the wait, the freeze and the deposit
 
@@ -1014,9 +987,8 @@ clears. It clears the slot's recommendation only if that names this market, and 
 again. It fits into one transaction with `Curve.Open`.
 
 The Verifier accepts a pool only with no share at all: the share mint's supply, the locked shares, the shares of pending
-redemptions and the owed shares are all zero. One share in any of them holds the coin. So a share that nobody redeems,
-also one sent to the share escrow as a gift, keeps the coin's pool from being empty for as long as it exists, until the
-market is resolved or a later release supersedes it. Once all are gone, a deposit into such a pool is returned whole
+redemptions and the owed shares are all zero. One share in any of them holds the coin. What that means for the coin
+is under [limits](../../../docs/TRUST.md#its-limits). Once all are gone, a deposit into such a pool is returned whole
 (what is proved of this is below). Waiting deposits and owed quote do not count: the
 Wrapper still returns and pays them. The old market is not read and not written, so its traders close and withdraw as
 before. `client/reopen.mjs` says whether a coin can get a new curve and which instruction anyone can send next.
@@ -1145,9 +1117,8 @@ the statements, in the sections above.
   set or all empty here, so that one read at the place of another would go unnoticed.
 
 Covered runs: an adapter with two Pyth feeds, trades with and without a named price and "only reduce", a matcher fill, a takeover and a
-liquidation in one market. **Not run:** an adapter without a quote feed, the custom, Chainlink and Switchboard formats; against a
-real node, the command line of the exits with `--send`, and its commands for the holdings that no listing showed (see "Run
-against the public Devnet node"). The suite `exits` runs a takeover across several markets and a close of the first market;
+liquidation in one market. What is not run is listed in [TRUST.md](../../../docs/TRUST.md#what-is-only-tested).
+The suite `exits` runs a takeover across several markets and a close of the first market;
 `coexistence` moves pool shares from the released pool into this line's and checks the shares minted, a failed deposit, and that
 locked shares and a receipt in the released pool stay byte for byte. Op 0, 1 and 2 of the OracleAdapter are literals in upstream's dispatch, and the
 decimals of a mint have no upstream accessor: only the harness checks these. The matcher fill of these runs is answered by the harness's
