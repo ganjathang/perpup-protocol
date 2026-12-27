@@ -105,7 +105,10 @@ pub struct Released { world: World, pool: Pool }
 const RECEIPT: u32 = 101;
 const LOCK_LOT: u32 = 7;
 
-pub fn locks_and_returns(sim: Sim) -> Released {
+pub fn locks_and_returns(sim: Sim) -> Released { locks(sim, true) }
+
+/// The same, with Tom's position left open where `flat` is false: the locked shares cannot be paid yet.
+fn locks(sim: Sim, flat: bool) -> Released {
     let mut world = World { sim };
     let p = Pool::new(site_a(), 1);
     world.trader("tom", 1_000 * USDC);
@@ -131,7 +134,7 @@ pub fn locks_and_returns(sim: Sim) -> Released {
     world.executes(&p, request);
     world.sim.set_account(token, kept);
     assert!(world.u(p.request(at("alice"), RECEIPT).0, 184) > 0, "no receipt");
-    world.trade(&p, "tom", false, quantity);
+    if flat { world.trade(&p, "tom", false, quantity); }
     Released { world, pool: p }
 }
 

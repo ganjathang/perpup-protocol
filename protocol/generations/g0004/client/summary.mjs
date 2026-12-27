@@ -3,7 +3,9 @@
 
 // What a transaction does, read out of the instructions that are about to be signed and, where they only name a record,
 // out of that record. An instruction that cannot be read here is not signed.
+import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {TOKEN_PROGRAM} from './addresses.mjs';
+import {lotPayment} from './pool-values.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
@@ -92,17 +94,35 @@ const CORE = {
 };
 /** Core's instructions of the released line that its commands send. */
 const RELEASED_CORE = {
+  7: CORE[7],
+  10: ({key}) => step('refreshes a position', {portfolio: key(2), market: key(1)}),
+  23: ({data, key}) => {
+    // A closing fill: the side byte names the side that is closed.
+    const order = {side: u8(data, 3) ? 'sells' : 'buys', contracts: u64(data, 4), worstPrice: u64(data, 12)};
+    return step('closes against the pool', {portfolio: key(1), market: key(6), orders: [order]});
+  },
   13: ({key}) => step('clears a position', {portfolio: key(2), market: key(1)}),
   14: ({key}) => step('winds the market down', {market: key(0)}),
   16: ({key}) => step('resolves the market', {market: key(1)}),
   17: ({key}) => step('claims the gain of a portfolio', {portfolio: key(2), market: key(1)}),
 };
 
+/** What the released Wrapper's records say beyond its instruction. */
+const RELEASED_WRAPPER = {
+  14: async ({site, node, key}) => {
+    const lot = await recordAt(site, node, 'lot', key(2));
+    const [end] = await node.load([key(3)]);
+    if (!end) throw new Error('the settlement of this lot cannot be read, so no payment is told');
+    return step('collects the payment for locked shares', {lot: lot.number, lockedShares: lot.lock,
+      usdcBaseUnits: lotPayment(lot, decodeAccount('epochEnd', end.data)), paidTo: key(5)});
+  },
+};
+
 /** `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. */
 export async function describe(site, node, instructions, {released = false} = {}) {
   const summary = [];
   const accounts = [];
-  const tables = new Map([[site.curve, CURVE], [site.wrapper, WRAPPER], [site.core, released ? RELEASED_CORE : CORE]]);
+  const tables = new Map([[site.curve, CURVE], [site.wrapper, released ? {...WRAPPER, ...RELEASED_WRAPPER} : WRAPPER], [site.core, released ? RELEASED_CORE : CORE]]);
   for (const {programId, data, keys} of instructions) {
     const key = i => keys[i].pubkey;
     if (programId === ATA_PROGRAM && data.length === 1 && data[0] === 1 && keys.length === 6 && keys[5].pubkey === TOKEN_PROGRAM) {

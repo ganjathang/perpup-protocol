@@ -38,7 +38,7 @@ async function redemptionFigures(site, node, wallet, pool, shares, flags) {
   const portfolio = await portfolioOf(site, node, pool.portfolio);
   const now = await refreshed(site, node, wallet, [portfolio], [pool.portfolio]);
   if (now.code !== null) return `the figures cannot be told: the refresh of the pool could not be simulated (${now.code})`;
-  const values = poolValues({...pool.inputs, portfolio: portfolioAfter(now.accounts[0], site.core)});
+  const values = poolValues({...pool.inputs, portfolio: portfolioAfter(site, now.accounts[0])});
   if (!values || values.waits) return 'the figures cannot be told in this state of the pool';
   const {pay, givenUp, lock} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
   const locked = lock === 0n ? '' : ` and ${lock} shares would stay${flags & REDEEM_FLAGS.noLock ? ', so all or nothing returns everything' : ' locked'}`;

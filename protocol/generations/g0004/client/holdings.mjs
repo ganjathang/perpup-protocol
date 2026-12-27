@@ -3,7 +3,7 @@
 
 // Every holding of a wallet in one coin, with the command that takes it out next or what it waits for. `site` and
 // `node` are those of `exits.mjs`.
-import {readMarket, readPortfolio} from './core-accounts.mjs';
+import {RELEASED, lineOf} from './lines.mjs';
 import {blockers} from './blockers.mjs';
 import {sale} from './curve-sale.mjs';
 import {resolvedRedemption, settlement} from './pool-values.mjs';
@@ -14,6 +14,7 @@ import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioOf, refreshed, unre
 import {answer, requestRows, waits} from './requests.mjs';
 import * as lp from './instructions/lp.mjs';
 import {releasedHoldings} from './released.mjs';
+import {releasedRows} from './released-portfolio.mjs';
 import {heldBack, readSite, tokenAccountOf, tokenAccounts} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
@@ -87,15 +88,16 @@ async function addressed(site, node, wallet, pool, standing, row) {
 
 /** The wallet's portfolios of this DEX: free money and positions, as a refresh leaves them. */
 async function inCore(site, node, wallet, clock) {
+  const {list: [size, ownerAt], readPortfolio, readMarket} = lineOf(site);
   const found = [];
-  for (const address of await node.list(site.core, 904, 40, wallet)) {
+  for (const address of await node.list(site.core, size, ownerAt, wallet)) {
     const [account] = await node.load([address]);
     if (readPortfolio(account, site.core)?.dex !== site.dex) continue;
     const portfolio = await portfolioOf(site, node, address);
     const now = await refreshed(site, node, wallet, [portfolio], [address]);
     const liquidatable = now.code === CORE_INSOLVENT && await liquidates(site, node, wallet, portfolio);
     // Without a refresh the stored capital is not what a command would find, so no figure is told.
-    const fresh = now.code === null ? portfolioAfter(now.accounts[0], site.core) : null;
+    const fresh = now.code === null ? portfolioAfter(site, now.accounts[0]) : null;
     if (!fresh && portfolio.capital > 0n) {
       found.push({...answer('free trading money', null, 'in Core', null, waits(unrefreshed(now.code), null, now.code)), portfolio: address});
     } else if (fresh?.capital > 0n) {
@@ -119,7 +121,11 @@ async function inCore(site, node, wallet, clock) {
 export async function holdings(site, node, wallet) {
   const {curve, pool, released} = await readSite(site, node);
   const clock = await node.clock();
-  if (released) return releasedHoldings(site, node, wallet, released, clock, await rentTerms(node));
+  if (released) {
+    const older = {...site, line: RELEASED};
+    return [...await releasedHoldings(older, node, wallet, released, clock, await rentTerms(node)),
+      ...await releasedRows(older, node, wallet, released, await inCore(older, node, wallet, clock))];
+  }
   const found = [];
   if (curve) {
     const usual = tokenAccountOf(wallet, curve.shareMint);

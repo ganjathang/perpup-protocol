@@ -3,17 +3,17 @@
 
 // Commands on a portfolio. `clear`, `claim`, `liquidate`, `wind-down` and `resolve` need no owner: anyone may send
 // them, and whoever waits for the end of a market does.
-import {readMarket} from './core-accounts.mjs';
 import * as core from './instructions/core.mjs';
-import * as lp from './instructions/lp.mjs';
-import {AROUND_TRADE, afterFill, holding} from './portfolio-assert.mjs';
-import {liquidation, need, portfolioAfter, portfolioOf, refresh, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {lineOf} from './lines.mjs';
+import {AROUND_TRADE} from './portfolio-assert.mjs';
+import {liquidation, need, portfolioAfter, portfolioOf, refresh, refusal, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 const marketOf = found => need(found.pool, 'the coin has no market').market;
 
 /** The close that the pool takes in full, bound by an assertion before the trade and one behind it. */
 async function close(site, node, wallet, {portfolio, limit, amount}, found) {
+  const line = lineOf(site);
   const market = marketOf(found);
   const {pool} = found;
   const taker = await portfolioOf(site, node, portfolio, wallet);
@@ -21,31 +21,31 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
   const maker = await portfolioOf(site, node, pool.portfolio);
   const addresses = [portfolio, pool.portfolio, market];
   const now = await refreshed(site, node, wallet, [maker, taker], addresses);
-  if (now.code !== null) throw new Error(unrefreshed(now.code));
-  const [mine, theirs] = [0, 1].map(i => portfolioAfter(now.accounts[i], site.core));
-  const state = readMarket(now.accounts[2], site.core);
-  const before = need(holding(mine, state, market, site.dex), 'the position is not of this market');
-  if (before.effective === 0n) throw new Error('the position is worth no contract: it cannot be sold, clear it');
-  need(limit, 'a close needs a price limit (--limit): the fill includes the spread of the pool, and only the limit bounds it');
+  if (now.code !== null) throw refusal(unrefreshed(now.code));
+  const [mine, theirs] = [0, 1].map(i => portfolioAfter(site, now.accounts[i]));
+  const state = line.readMarket(now.accounts[2], site.core);
+  const before = need(line.holding(mine, state, market, site.dex), 'the position is not of this market');
+  if (before.effective === 0n) throw refusal('the position is worth no contract: it cannot be sold, clear it');
+  // A limit of 0 is none.
+  if (!limit) throw new Error('a close needs a price limit (--limit): the fill includes the spread of the pool, and only the limit bounds it');
   const quantity = amount ?? before.effective;
   if (quantity <= 0n || quantity > before.effective) throw new Error(`the position is worth ${before.effective} contracts`);
   const buys = leg.side === 2;
-  const expected = need(afterFill(state, before, holding(theirs, state, market, site.dex), {buys, quantity}), 'Core cannot count this fill');
-  const orders = taker.legs.map(({market: passed}) => ({market: passed, onlyReduces: passed === market, takerBuys: passed === market && buys,
-    quantity: passed === market ? quantity : 0n, limit: passed === market ? limit : 0n}));
-  const trade = core.tradeWithMatcher({core: site.core, dex: site.dex, taker: portfolio, takerOwner: wallet, maker: pool.portfolio,
-    matcher: site.matcherProgram, context: pool.matcherContext, orders});
+  const expected = line.expected(state, before, line.holding(theirs, state, market, site.dex), {buys, quantity});
+  const trade = line.trade(site, pool, {taker, wallet, market, buys, quantity, limit});
   const fresh = [...refresh(site, maker), ...refresh(site, taker)];
   const tried = await node.simulate([...fresh, trade], wallet, [portfolio]);
-  if (tried.code !== null) throw new Error(`the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`);
-  const after = holding(portfolioAfter({owner: site.core, data: need(tried.accounts[0], 'the simulated trade shows no portfolio')}, site.core),
-    state, market, site.dex);
-  if (after.side !== expected.side || after.quantity !== expected.quantity) {
-    const takes = before.effective - after.effective;
-    throw new Error(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`);
-  }
-  const assert = (mask, values) => lp.assertPortfolio({wrapper: pool.wrapper, market}, {portfolio, mask, ...values});
-  return [...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
+  if (tried.code !== null) throw refusal(line.declines(tried.code)
+    ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`);
+  const simulated = need(tried.accounts[0], 'the simulated trade shows no portfolio');
+  const after = line.holding(portfolioAfter(site, {owner: site.core, data: simulated}), state, market, site.dex);
+  const takes = before.effective - after.effective;
+  const full = expected ? after.side === expected.side && after.quantity === expected.quantity
+    : quantity === before.effective ? after.side === 0 : takes >= quantity;
+  if (!full) throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});
+  const left = expected ?? {...after, pendingProfit: 0n, backing: 0n};
+  const assert = (mask, values) => line.assert(pool, portfolio, mask, values);
+  return [...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...left, freeCapital: 0n})];
 }
 
 export const PORTFOLIO_COMMANDS = {
@@ -54,12 +54,11 @@ export const PORTFOLIO_COMMANDS = {
     let out = amount;
     if (out === undefined) {
       const now = await refreshed(site, node, wallet, [found], [portfolio]);
-      if (now.code !== null) throw new Error(unrefreshed(now.code));
-      out = withdrawable(portfolioAfter(now.accounts[0], site.core));
+      if (now.code !== null) throw refusal(unrefreshed(now.code));
+      out = withdrawable(portfolioAfter(site, now.accounts[0]));
     }
-    return [...refresh(site, found), core.withdrawCollateral({core: site.core, dex: site.dex, portfolio, owner: wallet,
-      destination: destination ?? tokenAccountOf(wallet, site.quoteMint), mint: site.quoteMint, vault: site.vault, amount: out,
-      markets: found.legs.map(leg => leg.market)})];
+    return [...refresh(site, found), lineOf(site).withdraw(site, {portfolio, owner: wallet,
+      destination: destination ?? tokenAccountOf(wallet, site.quoteMint), amount: out, markets: found.legs.map(leg => leg.market)})];
   },
   close,
   async clear(site, node, wallet, {portfolio}, found) {

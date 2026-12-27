@@ -14,13 +14,17 @@ import {freeLot} from './lots.mjs';
 import {RECORD_OWNER, RECORD_SIZE} from './pool-accounts.mjs';
 import {REDEEM_FLAGS} from './pool-values.mjs';
 import {REQUEST_STATE} from './pool-accounts.mjs';
+import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
+import {lotRow} from './released-portfolio.mjs';
 import {chooseRequest, refuseOther, requestRows} from './requests.mjs';
 import {heldBack, tokenAccountOf, tokenAccounts} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 /** The steps of an ended market; all but the last need no request and anyone may send them. */
 const END_COMMANDS = ['wind-down', 'clear', 'claim', 'resolve', 'settle-locked', 'settle-fees', 'redeem'];
-export const RELEASED_COMMANDS = ['request-redeem', 'execute', 'cancel', 'collect', ...END_COMMANDS];
+/** Those of a portfolio, which are this line's with the released layouts and instructions. */
+const PORTFOLIO = ['close', 'withdraw'];
+export const RELEASED_COMMANDS = ['request-redeem', 'execute', 'cancel', 'collect', 'collect-locked', ...PORTFOLIO, ...END_COMMANDS];
 
 /** What the redemption would give at the pool's refreshed state, by the released Wrapper's arithmetic. */
 async function figures(node, wallet, c, shares, flags) {
@@ -71,10 +75,7 @@ async function shareRow(site, node, wallet, c, market, clock, rent, {address, am
     userQuote: tokenAccountOf(wallet, c.quoteMint), rent})};
 }
 
-/**
- * The shares and requests of the released pool, which this client can move. What else the wallet holds there is told by
- * that line's own client, and the last row says so.
- */
+/** The shares, requests and locked shares of the released pool. */
 export async function releasedHoldings(site, node, wallet, {record, key, context}, clock, rent) {
   const c = {...context, record};
   const [price, mintRef, account] = await node.load([c.price, c.mintRef, c.market]);
@@ -88,9 +89,10 @@ export async function releasedHoldings(site, node, wallet, {record, key, context
     found.push(...await requestRows({price, mintRef}, market.state, request.address, request, clock, trial));
   }
   const blockers = found.some(row => row.holding === 'pool shares') ? await endBlockers(site, node, c, market) : [];
-  return [...(blockers.length ? found.map(row => (row.holding === 'pool shares' ? {...row, blockers} : row)) : found),
-    {holding: 'everything else in the released line', amount: null, state: 'not read', send: null,
-      waits: {reason: 'positions, free trading money and locked shares of the released line are not read or moved by this client'}}];
+  for (const lot of await mine(site, node, wallet, key, 'lot')) {
+    if (lot.lock > 0n && !lot.used) found.push(await lotRow(site, node, wallet, c, market, clock, rent, lot));
+  }
+  return blockers.length ? found.map(row => (row.holding === 'pool shares' ? {...row, blockers} : row)) : found;
 }
 
 export async function releasedInstructions(site, node, wallet, command, args, {record, key, context}) {
@@ -99,6 +101,16 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
   const c = {...context, record};
   const {userQuote, userShares, held, named, rent} = args;
   if (END_COMMANDS.includes(command)) return endInstructions(site, node, wallet, command, args, c);
+  if (PORTFOLIO.includes(command)) return PORTFOLIO_COMMANDS[command](site, node, wallet, {destination: userQuote, ...args}, {pool: c});
+  if (command === 'collect-locked') {
+    const settled = (await mine(site, node, wallet, key, 'lot'))
+      .filter(lot => lot.lock > 0n && !lot.used && lot.epoch < record.lockEpoch && (args.lot === undefined || lot.number === args.lot));
+    if (settled.length !== 1) {
+      throw new Error(settled.length ? `several lots are settled: name one with --lot (${settled.map(lot => lot.number).join(', ')})`
+        : 'there is no settled lot to collect: status names what it waits for');
+    }
+    return [lp.collectLocked(c, {holder: wallet, holderQuote: userQuote, epoch: settled[0].epoch, lot: settled[0].number})];
+  }
   if (command === 'request-redeem') {
     const shares = args.shares ?? held;
     const flags = args.flags ?? REDEEM_FLAGS.noLock;

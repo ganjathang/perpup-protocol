@@ -12,6 +12,7 @@ import {sale} from './curve-sale.mjs';
 import {POOL_COMMANDS} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {need} from './refreshed.mjs';
+import {RELEASED} from './lines.mjs';
 import {releasedInstructions} from './released.mjs';
 import {describe} from './summary.mjs';
 import {fundingOf, rentTerms} from './rent.mjs';
@@ -67,6 +68,7 @@ async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, use
 export async function exitInstructions(site, node, wallet, command, args = {}) {
   if (!COMMANDS.includes(command)) throw new Error(`there is no command ${command}`);
   const found = await readSite(site, node);
+  if (found.released) site = {...site, line: RELEASED};
   args = {...args, rent: args.rent ?? await rentTerms(node)};
   const userQuote = args.userQuote ?? tokenAccountOf(wallet, site.quoteMint);
   if (PORTFOLIO_COMMANDS[command] && !found.released) {

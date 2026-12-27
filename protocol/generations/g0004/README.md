@@ -867,11 +867,24 @@ until anyone publishes a round again or winds it down (`a_third_party_prices_a_q
 ### The released generation, and moving to a newer one
 
 With the configuration of the released generation this client sells and reopens curve shares. Once the market has
-started it moves the pool shares: `request-redeem`, `execute`, `cancel` and `collect` while the market runs; after its
-price stopped `wind-down`, `clear`, `resolve`, `claim`, `settle-locked` and `redeem`, each named by `status` when it is
-its turn, also after Core has closed the market (`a_holder_leaves_a_released_market_after_its_end`). `settle-fees` is
-there to be sent but never named: the Wrapper does it within the settlement and the redemption. It does not read or move positions,
-free trading money, or the payment for your own locked shares of that generation.
+started it also closes your position, withdraws your free trading money, collects your locked shares and moves your pool
+shares, with no keeper and no service of ours. `status` lists each holding with its amount, names the command when it is
+its turn and says otherwise what it waits for. The released programs set these terms:
+
+| Holding | Command | What it needs | Test |
+|---|---|---|---|
+| Position | `close --portfolio --limit` | a price published in the last minute: the released pool takes no order at an older one. `--amount` closes a part, when the pool cannot take all of it | `a_released_position_and_its_money_leave_with_the_key`, `a_released_position_that_the_pool_cannot_take_in_full_leaves_in_parts` |
+| Position, no new price | `wind-down`, `clear`, `claim`, `resolve`, as `status` names them, then `withdraw` | the market's last price is more than 9000 slots old; the other portfolios of the market are cleared too, by anyone | `a_position_in_a_released_market_that_wound_down_leaves` |
+| Free trading money | `withdraw --portfolio` | nothing, also at an old price; what open positions need as initial margin waits until they are closed | `a_released_position_and_its_money_leave_with_the_key` |
+| Locked shares | `settle-locked`, then `collect-locked --lot` | to settle: a price at most 286 slots old and a pool that can pay, or the market resolved. A settled lot is collected at any time | `released_locked_shares_are_collected_once_they_can_be_paid` |
+
+This client does not liquidate in the released line: a position that cannot bear its loss is named and left to a
+liquidation or to the end of the market.
+
+For the pool shares, `request-redeem`, `execute`, `cancel` and `collect` work while the market runs; after its price
+stopped `wind-down`, `clear`, `resolve`, `claim`, `settle-locked` and `redeem`, also after Core has closed the market
+(`a_holder_leaves_a_released_market_after_its_end`). `settle-fees` is there to be sent but never named: the Wrapper does
+it within the settlement and the redemption.
 
 A move to a newer release is two separate transactions, each signed by you. The newer release's addresses come from its
 own file in `protocol/devnet/releases` (put them in `new.json`); none is published yet.
