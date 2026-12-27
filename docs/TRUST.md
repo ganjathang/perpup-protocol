@@ -6,7 +6,7 @@ What the programs guarantee on their own, what they depend on, and what happens 
 
 ## Next version, not deployed
 
-[Its source](../protocol/generations/g0004/README.md) is in this repository. One limit of it:
+[Its source](../protocol/generations/g0004/README.md) is in this repository. Limits of it:
 
 **Locked shares have no date.** In the client a redemption is all or nothing by default. If the pool cannot pay all of it, nothing is locked. Whoever allows shares to be locked has no date for those shares. A settlement can take only free capital and must leave five times the initial margin in the pool. While the pool holds a position, this can keep the locked shares waiting.
 
@@ -18,6 +18,13 @@ Four things end the wait in the harness suite [`lp/wait.rs`](../protocol/generat
 - another trader takes the pool's side, while the first keeps the position;
 - a deposit that is large enough;
 - nobody updates the price until the market can be wound down and is resolved.
+
+**What no theorem about it can show.** The proofs are about the Lean source of the programs and a model of the Solana runtime. These points lie outside both:
+
+- **Addresses do not collide.** Program addresses are SHA-256 digests. That two different lists of seeds never give the same address is assumed, as everywhere on Solana. The theorems name the lists for which they need it.
+- **The validator keeps its rules.** Only the program that owns an account writes its data, only that program signs for its derived addresses, and a failed transaction leaves nothing behind. The proofs take these rules from the model or as premises.
+- **An unused reservation can lose its rent.** Core lets anybody pay into the buffer of a market. One atom in the market of an unused reservation keeps it from being closed, and its rent stays there. No money of a curve or a pool is in it, and the pool can start with another number.
+- **The issuer of the quote token can freeze an account.** A payout from or to a frozen account fails until it is unfrozen.
 
 ## Generation 3
 
