@@ -72,8 +72,9 @@ bound; anyone can then reserve again under the next number.
 The matcher's ceiling is twice `C0`, and Core's market ceiling can be the tighter of the two, also below `C0` after the
 price fell. Core then refuses a fill that adds contracts to the market (error 114, the whole fill, no smaller one), so
 openings end first; a close that hands a position to the pool adds none and is not refused for it. `openingRoom` in
-`client/graduation.mjs` says for one direction what the next fill takes (against the pool's own position: what it holds,
-which the ceiling does not bind) and what that and one adding fill take together. What accounts that fill the
+`client/graduation.mjs` says for one direction what the next fill takes and at which price (against the pool's own
+position: what it holds, which the ceiling does not bind), and what one adding fill takes after it, on request within a
+price limit. What accounts that fill the
 ceiling on purpose can do is under [limits](../../../docs/TRUST.md#its-limits).
 
 The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
@@ -827,13 +828,13 @@ with the same bytes, the recorded owner aside.
 
 | Close that adds to the pool | Plain key and program wallet |
 | --- | --- |
-| Pool flat, or with room for the whole close | filled |
+| Pool flat, or with room for the whole close, below, across and above the capacity | filled |
 | Room for a part only | filled for that part, as an opening is |
 | Limit one tick inside the price | refused (`InvalidArgument`) |
-| Pool at its capacity or above it | refused (114) |
+| Pool full, or above its limit | refused (114) |
 | Mark of 5, both directions; buy at the highest mark | refused (130), with room too |
 
-Openings and increases get the same from both, and "only reduce" that is not true fills nothing for either.
+Closes without the "only reduce" flag, openings and increases, also above the capacity, get the same from both, and "only reduce" that is not true fills nothing for either.
 `harness/tests/matcher/settlement.rs` compares both in further states: a side that a liquidation cut or reset, a position
 worth no contract, a market that a debt ended, an old price, a wind-down, and a close of one position among 1 to 8.
 
