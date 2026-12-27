@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import LeanSVM.Verify.HandlerMeets
+import LeanSVM.Verify.HandlerReads
 import LeanSVM.Verify.DslEvent
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TypedRecord
@@ -12,7 +13,7 @@ import MatcherQuote
 set_option autoImplicit false
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
-open LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslIxSysvar Percolator Percolator.Declared
+open LeanSVM.Verify.HandlerContract Percolator Percolator.Declared
 open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 open LeanSVM.Verify.DslPubkeyQuery
 
@@ -46,37 +47,6 @@ theorem quote_safe : quoteHandler.toUpdateN.Safe := by
 
 /-! ### The read stays inside the accounts -/
 
-theorem orderCloses_bounded (e : IxSysvarEntry) (buys qty i : UInt64) (x : Inputs (Fin 3)) :
-    (orderCloses e buys qty i).bounded x := by
-  unfold orderCloses
-  dsimp only
-  show (if _ then _ else _ : Prop)
-  split
-  · refine bind_bounded _ _ x (queryIxSysvarDataByte_bounded _ _ _ _ _) fun _ _ => ?_
-    refine bind_bounded _ _ x (queryIxSysvarDataByte_bounded _ _ _ _ _) fun _ _ => ?_
-    exact bind_bounded _ _ x (queryIxSysvarDataWord_bounded _ _ _ _ _) fun _ _ => trivial
-  · trivial
-
-theorem anyOrderCloses_bounded (e : IxSysvarEntry) (buys qty : UInt64) (x : Inputs (Fin 3)) :
-    (anyOrderCloses e buys qty).bounded x := by
-  unfold anyOrderCloses
-  iterate 16 refine bind_bounded _ _ x (orderCloses_bounded _ _ _ _ _) fun _ _ => ?_
-  trivial
-
-theorem takerCloses_bounded (buys qty : UInt64) (x : Inputs (Fin 3))
-    (program : ∀ idx e, (queryIxSysvarCurrentEntry (l := 64) (2 : Fin 3) Err.invalidAccountData).eval x = .ok (idx, e) →
-      (Key.field (2 : Fin 3) e.progOff).fits x ∧ (Key.owner (1 : Fin 3)).fits x) :
-    (takerCloses buys qty).bounded x := by
-  unfold takerCloses
-  refine bind_bounded _ _ x (queryIxSysvarCurrentEntry_bounded _ _ _) fun v read => ?_
-  obtain ⟨idx, e⟩ := v
-  refine bind_bounded _ _ x (program idx e read) fun core _ => ?_
-  show (if _ then _ else _ : Prop)
-  split
-  · refine bind_bounded _ _ x (queryIxSysvarDataByte_bounded _ _ _ _ _) fun _ _ => ?_
-    exact bind_bounded _ _ x (anyOrderCloses_bounded _ _ _ _) fun _ _ => trivial
-  · trivial
-
 /-- What the read takes from the request. -/
 def askOf (ix : ByteArray) : Policy.Ask :=
   ⟨byteArrayReadU64 ix 16 &&& 0xFF, (byteArrayReadU64 ix 16 >>> 8) &&& 0xFF, (byteArrayReadU64 ix 16 >>> 16) &&& 0xFF,
@@ -87,43 +57,27 @@ def settingsOf (data : ByteArray) : Policy.Pool :=
   let c := Context.readBytes data
   ⟨0, c.depth, c.halfSpread, c.skew, c.slope, c.maxOi, c.baseCapacity⟩
 
+/-- The pool's money as the portfolio `data` holds it: capital plus locked margin, at most the largest 64-bit number. -/
+def moneyOf (data : ByteArray) : UInt64 :=
+  let capital := byteArrayReadU64 data Rec.Portfolio.capitalOff.toNat
+  let locked := byteArrayReadU64 data Rec.Portfolio.totalLockedMmOff.toNat
+  if capital.toNat + locked.toNat < 2 ^ 64 then capital + locked else 0xFFFFFFFFFFFFFFFF
+
+/-- The pool as the rule sees it. -/
+def poolOf (context portfolio : ByteArray) : Policy.Pool :=
+  { settingsOf context with money := moneyOf portfolio }
+
 theorem quote_read (x : Inputs (Fin 3)) (v : Seen) (read : quoteHandler.read.eval x = .ok v) :
     v.number = byteArrayReadU64 x.ix 8 ∧ v.ask = askOf x.ix ∧
-      v.pool = { settingsOf (x.acct 0).data with money := v.pool.money } := by
+      v.pool = poolOf (x.acct 0).data (x.acct 1).data := by
   unfold quoteHandler at read
   dsimp only at read
   query_ok [Query.arg, Context.q.marketId, Context.q.depth, Context.q.halfSpread, Context.q.skew, Context.q.slope,
     Context.q.maxOi, Context.q.baseCapacity] at read
-  obtain ⟨_, _, _, _, _, money, _, _, closes, _, rfl⟩ := read
-  exact ⟨rfl, rfl, rfl⟩
-
-/-- The program's account field in the running instruction can be read. -/
-theorem program_fits (x : Inputs (Fin 3)) (idx : UInt16) (e : IxSysvarEntry)
-    (read : (queryIxSysvarCurrentEntry (l := 64) (2 : Fin 3) Err.invalidAccountData).eval x = .ok (idx, e)) :
-    (Key.field (2 : Fin 3) e.progOff).fits x ∧ (Key.owner (1 : Fin 3)).fits x := by
-  refine ⟨?_, trivial⟩
-  unfold queryIxSysvarCurrentEntry at read
-  simp only [Query.query_bind, Query.query_pure] at read
-  obtain ⟨cur, _, entry, get, same⟩ := read
-  cases same
-  obtain ⟨fits, rfl⟩ := (queryIxSysvarEntry_eval_ok_iff _ _ _ _ _).mp get
-  have off := (ixSysvarEntryOffset (x.acct 2).data idx.toNat).toNat_lt
-  have accounts := (DslIxSysvar.byteArrayReadU16 (x.acct 2).data
-    (ixSysvarEntryOffset (x.acct 2).data idx.toNat).toNat).toNat_lt
-  obtain ⟨_, _, _, _, room, _⟩ := fits
-  have wide : (ixSysvarEntryOffset (x.acct 2).data idx.toNat).toUInt64.toNat
-      = (ixSysvarEntryOffset (x.acct 2).data idx.toNat).toNat := UInt16.toNat_toUInt64 _
-  have at_ : (decodeIxSysvarEntry (x.acct 2).data idx.toNat).progOff.toNat
-      = (ixSysvarEntryOffset (x.acct 2).data idx.toNat).toNat + 2
-        + (DslIxSysvar.byteArrayReadU16 (x.acct 2).data (ixSysvarEntryOffset (x.acct 2).data idx.toNat).toNat).toNat * 33 := by
-    have two : (2 : UInt64).toNat = 2 := by decide
-    have each : (33 : UInt64).toNat = 33 := by decide
-    have count : ∀ v : UInt16, v.toUInt64.toNat = v.toNat := fun v => UInt16.toNat_toUInt64 v
-    simp only [decodeIxSysvarEntry, UInt64.toNat_add, UInt64.toNat_mul, wide, two, each, count]
-    omega
-  show AccountRegion.fits _ _ _
-  unfold AccountRegion.fits
-  omega
+  obtain ⟨_, _, _, _, _, money, sum, rfl⟩ := read
+  change (Scalar.satAdd _ _).eval = _ at sum
+  rw [Scalar.eval_satAdd] at sum
+  exact ⟨rfl, rfl, congrArg (fun m => { settingsOf (x.acct 0).data with money := m }) (Except.ok.inj sum).symm⟩
 
 theorem quote_bounded : quoteHandler.toUpdateN.Bounded := by
   refine quoteHandler.bounded (fun p listed => ?_) (fun x long sat _ => ?_)
@@ -169,8 +123,6 @@ theorem quote_bounded : quoteHandler.toUpdateN.Bounded := by
     refine bind_bounded _ _ x (word _ (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x (word _ (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x trivial fun _ _ => ?_
-    refine bind_bounded _ _ x (requireIxSysvar_bounded _ _ _) fun _ _ => ?_
-    refine bind_bounded _ _ x (takerCloses_bounded _ _ x (program_fits x)) fun _ _ => ?_
     refine bind_bounded _ _ x (Context.fits_q.depth size (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x (Context.fits_q.halfSpread size (by decide)) fun _ _ => ?_
     refine bind_bounded _ _ x (Context.fits_q.skew size (by decide)) fun _ _ => ?_
@@ -182,17 +134,89 @@ theorem quote_bounded : quoteHandler.toUpdateN.Bounded := by
 
 theorem quote_computed (v : Seen) (slot : UInt64) (r : Quoted)
     (h : (quoteHandler.compute v slot).eval = .ok r) :
-    ∃ a, (Policy.quote v.pool v.ask (v.closes != 0)).eval = .ok a ∧ r = ⟨v.number, a.price, a.qty⟩ := by
-  change (Policy.quote v.pool v.ask (v.closes != 0) >>= fun a =>
+    ∃ a, (Policy.quote v.pool v.ask).eval = .ok a ∧ r = ⟨v.number, a.price, a.qty⟩ := by
+  change (Policy.quote v.pool v.ask >>= fun a =>
     (Pure.pure ⟨v.number, a.price, a.qty⟩ : Scalar Quoted)).eval = .ok r at h
   obtain ⟨a, q, p⟩ := Scalar.eval_ok_bind.mp h
   exact ⟨a, q, (Scalar.eval_ok_pure.mp p).symm⟩
 
+/-! ### The caller is no input
+
+`Handler.decision` is what the program's checks and calculation make of the accounts and data that it was given: an error,
+or the answer. `quote_runs_as_decided` says that a run, once its accounts are parsed, ends with just that. -/
+
+theorem guarded (x : Inputs (Fin 3)) (v : Seen) (read : quoteHandler.toUpdateN.read.eval x = .ok v) :
+    quoteHandler.read.eval x = .ok v := by
+  change (guardedRead _ _ _ _).eval x = .ok v at read
+  unfold guardedRead at read
+  simp only [Query.query_bind, Query.exists_unit] at read
+  exact read.2.2
+
+/-- The price and the quantity, or the error. -/
+def answered (x : Inputs (Fin 3)) (slot : UInt64) : Except UInt64 (UInt64 × UInt64) :=
+  (quoteHandler.decision x slot).map fun found => (found.2.price, found.2.qty)
+
+theorem quote_runs_as_decided : quoteHandler.IgnoresBehind := quoteHandler.behind_ignored quote_bounded
+
+/-- The request has the form of Core's, and the accounts are the pool's: the program's checks before the rule pass. -/
+def Taken (x : Inputs (Fin 3)) : Prop := ∃ v, quoteHandler.toUpdateN.read.eval x = .ok v
+
+theorem taken_long {x : Inputs (Fin 3)} (taken : Taken x) : 64 ≤ x.ix.size := by
+  obtain ⟨v, read⟩ := taken
+  have read := (guarded x v read)
+  unfold quoteHandler at read
+  dsimp only at read
+  query_ok [Query.arg] at read
+  have size := congrArg UInt64.toNat read.1
+  rw [UInt64.toNat_ofNat'] at size
+  have : (quoteLen : UInt64).toNat = 64 := by decide
+  have := Nat.mod_le x.ix.size (2 ^ 64)
+  omega
+
+/-- **The answer is the rule's**, of the row, the pool's money and the settings: price and quantity, or its error. -/
+theorem answer_is_the_rule (x : Inputs (Fin 3)) (slot : UInt64) (taken : Taken x) :
+    answered x slot = (Policy.quote (poolOf (x.acct 0).data (x.acct 1).data) (askOf x.ix)).eval.map
+      fun a => (a.price, a.qty) := by
+  have long := taken_long taken
+  obtain ⟨v, read⟩ := taken
+  obtain ⟨_, asked, pool⟩ := quote_read x v (guarded x v read)
+  have short : ¬ x.ix.size < (64 : UInt64).toNat := Nat.not_lt.mpr long
+  unfold answered Handler.decision
+  rw [ite_eq_right short, read, ← asked, ← pool]
+  change ((do let new ← (Policy.quote v.pool v.ask >>= fun a =>
+    (Pure.pure ⟨v.number, a.price, a.qty⟩ : Scalar Quoted)).eval; return (v, new) : Except _ _).map _) = _
+  rw [Scalar.eval_bind]
+  cases (Policy.quote v.pool v.ask).eval <;> rfl
+
+/-- **The answer or the error depends only on the row, the pool's money and the settings.** Two requests that are taken
+and agree in these get the same, whoever sends them, in whatever transaction, at whatever slot, under whatever number and
+with whatever else in the accounts. -/
+theorem answer_depends_only_on_row_money_settings (x y : Inputs (Fin 3)) (slot slot' : UInt64) (hx : Taken x)
+    (hy : Taken y) (row : askOf x.ix = askOf y.ix) (settings : settingsOf (x.acct 0).data = settingsOf (y.acct 0).data)
+    (money : moneyOf (x.acct 1).data = moneyOf (y.acct 1).data) : answered x slot = answered y slot' := by
+  rw [answer_is_the_rule x slot hx, answer_is_the_rule y slot' hy, row]
+  unfold poolOf
+  rw [settings, money]
+
+/-- **The caller is no input**, for every refusal too, also those before the rule: with the same request to the same two
+accounts of the pool the program decides the same, whoever signs, whatever stands in the third account and behind it, and
+at any slot. -/
+theorem caller_is_no_input (x y : Inputs (Fin 3)) (slot slot' : UInt64) (request : x.ix = y.ix) (program : x.pid = y.pid)
+    (context : x.acct 0 = y.acct 0) (writable : x.writable 0 = y.writable 0) (portfolio : x.key 1 = y.key 1)
+    (maker : x.acct 1 = y.acct 1) : quoteHandler.decision x slot = quoteHandler.decision y slot' := by
+  let seen (z : Inputs (Fin 3)) : Inputs (Fin 3) :=
+    { key := fun _ => z.key 1, acct := fun i => if i = 0 then z.acct 0 else z.acct 1, writable := fun _ => z.writable 0,
+      signer := fun _ => false, ix := z.ix, pid := z.pid }
+  have only (z : Inputs (Fin 3)) (t : UInt64) : quoteHandler.decision z t = quoteHandler.decision (seen z) 0 := rfl
+  have same : seen x = seen y := by
+    simp only [seen, request, program, context, writable, portfolio, maker]
+  rw [only x, only y, same]
+
 /-- What an accepted quote did, for all the theorems below: the answer of the rule stands in the first 32 bytes of the
 context, nothing else changed, and no program was called. -/
 theorem quote_accepted (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
-    ∃ money closes a,
-      (Policy.quote { settingsOf (d.c.acctOrEmpty (d.key 0)).data with money := money } (askOf d.ix) closes).eval = .ok a ∧
+    ∃ a, (Policy.quote (poolOf (d.c.acctOrEmpty (d.key 0)).data (d.c.acctOrEmpty (d.key 1)).data) (askOf d.ix)).eval =
+        .ok a ∧
       (d.account 0 (R := ByteArray) id).new.data = applyWordsBytes (d.c.acctOrEmpty (d.key 0)).data
         (Context.set [.header 0, .seq (byteArrayReadU64 d.ix 8), .price a.price, .qty a.qty]).words ∧
       (d.account 0 (R := ByteArray) id).OnlyDataChanges ∧ d.OnlyChanges [d.key 0] ∧ d.calls = [] ∧
@@ -223,11 +247,11 @@ theorem quote_accepted (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
     refine d.onlyChanges wrote (fun p member => ?_) (fun _ m => nomatch m)
     obtain ⟨i, rfl⟩ := List.mem_ofFn.mp member
     exact List.mem_singleton.mpr rfl
-  have pool' : v'.pool = { settingsOf (d.c.acctOrEmpty (d.key 0)).data with money := v'.pool.money } := pool
+  have pool' : v'.pool = poolOf (d.c.acctOrEmpty (d.key 0)).data (d.c.acctOrEmpty (d.key 1)).data := pool
   have asked' : v'.ask = askOf d.ix := asked
   have number' : v'.number = byteArrayReadU64 d.ix 8 := number
   rw [pool', asked'] at quoted
-  refine ⟨v'.pool.money, v'.closes != 0, a, quoted, ?_, only, others, silent, record.2⟩
+  refine ⟨a, quoted, ?_, only, others, silent, record.2⟩
   have bytes := (congrArg ChainAcct.data data).trans (afterWrites_data _ _)
   rw [← number']
   exact bytes

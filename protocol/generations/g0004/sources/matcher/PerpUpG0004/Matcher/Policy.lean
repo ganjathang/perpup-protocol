@@ -64,16 +64,25 @@ most `MAX_OI`. -/
   let per := INVENTORY_DEN * mark
   Scalar.ite (MAX_OI / POS_SCALE <= funds / per) (Scalar.pure MAX_OI) (Scalar.mulDiv funds POS_SCALE per)
 
+/-- How far fills that add may take the pool, and up to where the price line rises gently. Both are positions in
+contracts. -/
+structure Reach where
+  (limit knee : UInt64)
+
+/-- **The limit and the knee, for every fill that adds**: the capacity, the limit not beyond `maxOi`. -/
+@[inline] def reach (cap maxOi : UInt64) : Reach :=
+  ⟨Math.select64 (cap <= maxOi) cap maxOi, cap⟩
+
 /-- The most that the mark can be moved against the taker and stay a price in `1 .. MAX_PRICE`. -/
 @[inline] def priceRoom (mark takerBuys : UInt64) : UInt64 :=
   Math.select64 (takerBuys != 0) (MAX_PRICE - mark) (mark - 1)
 
 /-- The most that a price may differ from the mark: Core's band, and no price outside `1 .. MAX_PRICE`. For a fill that
-`opens`, the band alone: the line is not cut at a price limit, the fill is refused where it does not fit below it. -/
-@[inline] def ceilingTicks (mark bandBps takerBuys : UInt64) (opens : Bool) : Scalar UInt64 := do
+`adds` to the pool, the band alone: the line is not cut at a price limit, the fill is refused where it does not fit. -/
+@[inline] def ceilingTicks (mark bandBps takerBuys : UInt64) (adds : Bool) : Scalar UInt64 := do
   let inBand ← Scalar.mulDiv mark bandBps BPS_DEN
   let room := priceRoom mark takerBuys
-  return Math.select64 opens inBand (Math.select64 (inBand <= room) inBand room)
+  return Math.select64 adds inBand (Math.select64 (inBand <= room) inBand room)
 
 /-- `mark * bps / BPS_DEN`, rounded up. -/
 @[inline] def ticksUp (mark bps : UInt64) : Scalar UInt64 := do
@@ -107,16 +116,16 @@ ends there, at a fraction of a contract. `a * b / den` covers all three cases, w
 
 /-- The distance, in price ticks, of a fill that takes the pool from `held` to `held + size` contracts.
 
-The distance at position `x` is `halfSpread + skew * x / cap` up to the capacity, then `halfSpread + skew` plus `slope`
-per `max cap base` contracts, and nowhere more than `ceiling`. The fill pays the average over its contracts, rounded up
-to a tick once. At one mark and capacity, cutting a fill therefore saves less than a tick per contract; it can also
+The distance at position `x` is `halfSpread + skew * x / knee` up to the knee, then `halfSpread + skew` plus `slope`
+per `max knee base` contracts, and nowhere more than `ceiling`. The fill pays the average over its contracts, rounded up
+to a tick once. At one mark and knee, cutting a fill therefore saves less than a tick per contract; it can also
 cost more, as each piece is rounded up. -/
-@[inline] def curve (mark cap base halfSpread skew slope ceiling held size : UInt64) : Scalar UInt64 := do
-  let width := Math.select64 (base <= cap) cap base
-  let from_ := Math.select64 (held <= cap) held cap
-  let to := Math.select64 (held + size <= cap) (held + size) cap
-  -- what stays under the ceiling, up to the capacity and above it
-  let low ← area (Math.select64 (halfSpread <= ceiling) (ceiling - halfSpread) 0) skew cap from_ to
+@[inline] def curve (mark knee base halfSpread skew slope ceiling held size : UInt64) : Scalar UInt64 := do
+  let width := Math.select64 (base <= knee) knee base
+  let from_ := Math.select64 (held <= knee) held knee
+  let to := Math.select64 (held + size <= knee) (held + size) knee
+  -- what stays under the ceiling, up to the knee and above it
+  let low ← area (Math.select64 (halfSpread <= ceiling) (ceiling - halfSpread) 0) skew knee from_ to
   let high ← area (Math.select64 (halfSpread + skew <= ceiling) (ceiling - halfSpread - skew) 0) slope width
     (held - from_) (held + size - to)
   -- `mark * area / size`, rounded down: the two fractions add up to at most one more
@@ -137,37 +146,31 @@ cost more, as each piece is rounded up. -/
     ((a.makerSide == SIDE_LONG.toUInt64 && a.takerBuys != 0) ||
       (a.makerSide == SIDE_SHORT.toUInt64 && a.takerBuys == 0))
 
-/-- **The rule.** `takerCloses` says that Core itself enforces that the fill only reduces the taker's position.
+/-- **The rule**, for whoever asks.
 
-* A fill that reduces the pool: up to what the pool holds, the half-spread from the mark.
-* Any other fill: on the price line, up to the capacity, and for a closing taker up to twice the capacity; neither
-  beyond `maxOi`.
+* A fill that reduces the pool: up to what the pool holds, the half-spread from the mark, or the last price that fits.
+* Any other fill: on the price line, up to the limit of `reach`, and only where the line's full distance, at least the
+  half-spread, is a price in `1 .. MAX_PRICE`.
 * An old price: only fills that reduce the pool, at the mark.
-* A fill that opens, adding to the pool without a closing taker: only where the line's full distance, at least the
-  half-spread, is a price in `1 .. MAX_PRICE`. Fills that leave a position are quoted at the cut-off price instead.
 
 No fill takes the pool through flat. -/
-@[inline] def quote (p : Pool) (a : Ask) (takerCloses : Bool) : Scalar Answer := do
+@[inline] def quote (p : Pool) (a : Ask) : Scalar Answer := do
   Scalar.require (0 < a.mark && a.mark <= MAX_PRICE && a.bandBps <= BPS_DEN && 0 < a.qty) PErr.invalidParams
   let less := reduces a
   Scalar.require (less || a.oldPrice == 0) PErr.oracleStale
   let cap ← capacity p.money p.depth a.mark
-  let openTo := Math.select64 (cap <= p.maxOi) cap p.maxOi
-  -- the lesser of `maxOi` and twice the capacity, without a product that could overflow
-  let more := Math.select64 (openTo <= p.maxOi - openTo) openTo (p.maxOi - openTo)
-  let limit := Math.select64 takerCloses (openTo + more) openTo
+  let to := reach cap p.maxOi
   let held := a.makerContracts
-  let room := Math.select64 less held (Math.select64 (held <= limit) (limit - held) 0)
+  let room := Math.select64 less held (Math.select64 (held <= to.limit) (to.limit - held) 0)
   Scalar.require (0 < room) PErr.oiLimitExceeded
   let size := Math.select64 (a.qty <= room) a.qty room
-  let opens : Bool := !less && !takerCloses
-  let ticks ← ceilingTicks a.mark a.bandBps a.takerBuys opens
+  let ticks ← ceilingTicks a.mark a.bandBps a.takerBuys !less
   let ceiling ← Scalar.mulDiv ticks BPS_DEN a.mark
   let flat := Math.select64 (p.halfSpread <= ceiling) p.halfSpread ceiling
   let distance ← Scalar.ite (a.oldPrice != 0) (Scalar.pure 0)
     (Scalar.ite less (ticksUp a.mark flat)
-      (curve a.mark cap p.baseCapacity p.halfSpread p.skew p.slope ceiling held size))
-  Scalar.require (!opens || (p.halfSpread <= ceiling && distance <= priceRoom a.mark a.takerBuys)) PErr.execPriceClamp
+      (curve a.mark to.knee p.baseCapacity p.halfSpread p.skew p.slope ceiling held size))
+  Scalar.require (less || (p.halfSpread <= ceiling && distance <= priceRoom a.mark a.takerBuys)) PErr.execPriceClamp
   return ⟨Math.select64 (a.takerBuys != 0) (a.mark + distance) (a.mark - distance), size⟩
 
 end PerpUpG0004.Matcher.Policy

@@ -2,7 +2,6 @@
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DslIxSysvar
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.StepHandler
@@ -18,16 +17,16 @@ Two instructions.
 
 `Init` (op 0), account `context` (writable, signer, fresh): writes the settings, once. No instruction changes them.
 
-`Quote` (op 2, what Core sends a matcher), accounts `context` (writable), the maker's portfolio, the instructions
-sysvar: answers one row by `Policy.quote`. Nobody signs, so anybody can call it; such a call writes only the answer,
-and Core accepts an answer only under the number that it asked with.
+`Quote` (op 2, what Core sends a matcher), accounts `context` (writable), the maker's portfolio, and a third one that
+Core passes and nothing here reads: answers one row by `Policy.quote`. Nobody signs, so anybody can call it; such a call
+writes only the answer, and Core accepts an answer only under the number that it asked with.
 -/
 set_option autoImplicit false
 
 namespace PerpUpG0004.Matcher
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
-open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslIxSysvar Percolator
+open LeanSVM.Verify.DslPubkeyQuery Percolator
 
 /-! ### Op 0 `Init`
 
@@ -69,59 +68,10 @@ def initEntry (input : Ptr) : SolanaM Unit :=
 /-- The data of a request with one row. -/
 abbrev quoteLen : UInt64 := MatcherHead.size + MatcherAt.size
 
-/-- The longest instruction of Core that can carry this trade: 16 passed markets. -/
-abbrev ORDER_SIZE : UInt64 := 18
-
-/-- 1 if the taker's order `i` in the data of `e` is the asked one and says "only reduce". -/
-@[inline] def orderCloses (e : IxSysvarEntry) (buys qty i : UInt64) : Query (Fin 3) 64 UInt64 :=
-  let at_ := 1 + ORDER_SIZE * i
-  Query.branch (at_ + ORDER_SIZE <= e.dataLen.toUInt64)
-    (do
-      let onlyReduce ← queryIxSysvarDataByte 2 e at_
-      let takerBuys ← queryIxSysvarDataByte 2 e (at_ + 1)
-      let asked ← queryIxSysvarDataWord 2 e (at_ + 2)
-      return Math.select64 (onlyReduce != 0 && (takerBuys != 0) == (buys != 0) && asked == qty) 1 0)
-    (Query.pure 0)
-
-/-- Not 0 if one of the up to 16 orders is. Exactly one order of a one-row request asks for a quantity. -/
-@[inline] def anyOrderCloses (e : IxSysvarEntry) (buys qty : UInt64) : Query (Fin 3) 64 UInt64 := do
-  let o0 ← orderCloses e buys qty 0
-  let o1 ← orderCloses e buys qty 1
-  let o2 ← orderCloses e buys qty 2
-  let o3 ← orderCloses e buys qty 3
-  let o4 ← orderCloses e buys qty 4
-  let o5 ← orderCloses e buys qty 5
-  let o6 ← orderCloses e buys qty 6
-  let o7 ← orderCloses e buys qty 7
-  let o8 ← orderCloses e buys qty 8
-  let o9 ← orderCloses e buys qty 9
-  let o10 ← orderCloses e buys qty 10
-  let o11 ← orderCloses e buys qty 11
-  let o12 ← orderCloses e buys qty 12
-  let o13 ← orderCloses e buys qty 13
-  let o14 ← orderCloses e buys qty 14
-  let o15 ← orderCloses e buys qty 15
-  return o0 ||| o1 ||| o2 ||| o3 ||| o4 ||| o5 ||| o6 ||| o7 ||| o8 ||| o9 ||| o10 ||| o11 ||| o12 ||| o13 ||| o14 |||
-    o15
-
-/-- Not 0 if Core enforces that the fill only reduces the taker's position: the running top-level instruction is a
-trade with a matcher of the program that owns the maker's portfolio, and its order says "only reduce". Behind another
-program nothing can be read, and the answer is 0. -/
-@[inline] def takerCloses (buys qty : UInt64) : Query (Fin 3) 64 UInt64 := do
-  let (_, e) ← queryIxSysvarCurrentEntry 2
-  let core ← Query.same (.field 2 e.progOff) (.owner 1)
-  Query.branch core
-    (do
-      let op ← queryIxSysvarDataByte 2 e 0
-      let found ← anyOrderCloses e buys qty
-      return Math.select64 (op == IxOp.tradeWithMatcher) found 0)
-    (Query.pure 0)
-
 structure Seen where
   (number : UInt64)
   pool : Policy.Pool
   ask : Policy.Ask
-  (closes : UInt64)
 
 structure Quoted where
   (number price qty : UInt64)
@@ -153,14 +103,12 @@ structure Quoted where
     let capital ← Query.word 1 Rec.Portfolio.capitalOff
     let locked ← Query.word 1 Rec.Portfolio.totalLockedMmOff
     let money ← Query.satAdd capital locked
-    requireIxSysvar 2
-    let closes ← takerCloses takerBuys qty
     let pool : Policy.Pool :=
       ⟨money, ← Context.q.depth 0, ← Context.q.halfSpread 0, ← Context.q.skew 0, ← Context.q.slope 0,
         ← Context.q.maxOi 0, ← Context.q.baseCapacity 0⟩
-    return ⟨number, pool, ⟨takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts⟩, closes⟩
+    return ⟨number, pool, ⟨takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts⟩⟩
   compute := fun r _ => do
-    let a ← Policy.quote r.pool r.ask (r.closes != 0)
+    let a ← Policy.quote r.pool r.ask
     return ⟨r.number, a.price, a.qty⟩
   fields := fun _ _ _ r => Context.set [.header 0, .seq r.number, .price r.price, .qty r.qty]
   event := fun _ now _ => ⟨2, now, 0, 0, 0⟩
