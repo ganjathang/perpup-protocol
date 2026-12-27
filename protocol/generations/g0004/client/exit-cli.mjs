@@ -13,6 +13,7 @@ import {CLOCK_SYSVAR} from '../../g0003/client/addresses.mjs';
 import {pack} from './bytes.mjs';
 import {COMMANDS, OPTIONS, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
+import {explainNode} from './node-errors.mjs';
 import {abandon, follow, sendJournaled, withJournal} from './sending.mjs';
 
 const SITE = ['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint', 'tokenProgram', 'mint'];
@@ -96,7 +97,11 @@ export function nodeOf(connection) {
   };
 }
 
-export async function run(argv, {connectionOf = url => new Connection(url), print = console.log, pollMs, polls} = {}) {
+export async function run(argv, options) {
+  try { return await runCommand(argv, options); } catch (error) { throw explainNode(error); }
+}
+
+async function runCommand(argv, {connectionOf = url => new Connection(url), print = console.log, pollMs, polls} = {}) {
   const {values, positionals: [command, subject]} = parseArgs({args: argv, allowPositionals: true, options: Object.fromEntries(
     ['rpc', 'config', 'keypair', 'wallet', 'portfolio', 'journal', 'check-rpc', ...Object.keys(NUMBERS), ...Object.keys(ACCOUNTS), ...SMALL]
       .map(name => [name, {type: 'string'}]).concat([['send', {type: 'boolean'}], ['again', {type: 'string'}]]))});
