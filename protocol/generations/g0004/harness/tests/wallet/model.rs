@@ -27,9 +27,15 @@ impl Line {
         u64::try_from(u128::from(money.min(self.depth)) * UNIT / (15 * u128::from(mark))).unwrap()
     }
 
+    /// How far fills that add may take the pool that has `money`.
+    pub fn limit(&self, money: u64, mark: u64) -> u64 { (2 * self.capacity(money, mark)).min(self.max_oi) }
+
+    /// Up to where its price line rises gently.
+    pub fn knee(&self, money: u64, mark: u64) -> u64 { self.capacity(money, mark).min(self.max_oi / 2) }
+
     /// The distance from the mark of a fill that takes the pool from `held` to `held + size`, rounded up once.
-    pub fn distance(&self, mark: u64, cap: u64, held: u64, size: u64) -> u64 {
-        let [c, w, h, n] = [cap, cap.max(self.base), held, size].map(u128::from);
+    pub fn distance(&self, mark: u64, knee: u64, held: u64, size: u64) -> u64 {
+        let [c, w, h, n] = [knee, knee.max(self.base), held, size].map(u128::from);
         let [spread, skew, slope] = [self.half_spread, self.skew, self.slope].map(u128::from);
         let (from, to) = (h.min(c), (h + n).min(c));
         let (above0, above1) = (h - from, h + n - to);

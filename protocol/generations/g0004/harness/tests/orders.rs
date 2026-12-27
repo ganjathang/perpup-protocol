@@ -39,6 +39,10 @@ const SCHEMA: u64 = 2;
 const OI_LONG: usize = 320;
 const RAW_LONG: usize = 336;
 
+#[path = "wallet/model.rs"]
+mod model;
+use model::Line as PriceLine;
+
 include!("../../../g0003/harness/tests/register/model.rs");
 include!("../../../g0003/harness/tests/curve/model.rs");
 include!("../../../g0003/harness/tests/shared/platform.rs");

@@ -29,11 +29,6 @@ const THAWED: u8 = 1;
 const FROZEN_STATE: u8 = 2;
 /// Core's scale of a position.
 const POS: u64 = 1_000_000;
-/// The matcher's depth, half-spread and slope in its account (`client/matcher.mjs`), and its divisor of the money.
-const DEPTH_AT: usize = 184;
-const HALF_SPREAD_AT: usize = 192;
-const SKEW_AT: usize = 200;
-const INVENTORY_DEN: u64 = 15;
 /// Where Core stores the margin of one position.
 const LEG_IM: usize = 80;
 

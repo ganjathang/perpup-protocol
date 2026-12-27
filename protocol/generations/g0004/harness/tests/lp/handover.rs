@@ -79,14 +79,14 @@ impl World {
     }
 }
 
-/// The room of a close is the capacity at the mark, and at most `maxOi`: after a rise as after a
+/// The room of a close is twice the capacity at the mark, and at most `maxOi`: after a rise as after a
 /// fall, part of the free money stays free.
 #[test]
 fn a_handover_leaves_free_money_at_every_price() {
     // 99_990_000 is the top of the FEED's band.
     for price in [GRADUATION, 2 * GRADUATION, 9 * GRADUATION / 2, 15 * GRADUATION / 2, 99_990_000] {
         let (mut world, p, asked, capacity) = World::handed_over(price);
-        let room = capacity.min(2 * world.capacity(&p));
+        let room = (2 * capacity).min(2 * world.capacity(&p));
         println!("price {price}: asked {asked}, capacity {capacity}, taken {}", world.pool_holds(&p));
         assert_eq!(world.pool_holds(&p), asked.min(room), "price {price}");
         world.pays_a_redemption(&p);
@@ -109,11 +109,11 @@ fn above_the_ceiling_a_close_is_refused_and_a_reducing_fill_works() {
     assert_eq!(world.pool_holds(&p), held - held / 2);
 }
 
-/// After a deep price fall the capacity is above `maxOi`, which then binds a close.
+/// After a price fall the capacity is larger than at graduation, and `maxOi` binds a close.
 #[test]
 fn after_a_fall_a_handover_ends_at_max_oi() {
     let (mut world, p) = World::graduated();
-    world.moves_to(&p, 20_000_000);
+    world.moves_to(&p, 25_000_000);
     let asked = world.crossed(&p, "ann", "ben", 4 * world.capacity(&p));
     world.trade(&p, "ann", false, true, asked);
     assert_eq!(world.pool_holds(&p), asked.min(2 * world.capacity(&p)));

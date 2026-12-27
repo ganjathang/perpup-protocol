@@ -126,8 +126,8 @@ fn never_acts(run: &mut Run) {
     run.claim_fees("bob");
 }
 const NEVER_ACTS: Case = Case { name: "holder-never-acts", steps: never_acts, refusals: &[],
-    end: End { positions: &[], resolved: false, shares: [(0, 0, 0), (0, 0, 0), (96_876_707_632, 0, 0)], vault: 1_002_613_875,
-        waiting: &[("release escrow A", "lot of alice", 1_037_000), ("pool A", "free shares of carol", 496_031_283)] } };
+    end: End { positions: &[], resolved: false, shares: [(0, 0, 0), (0, 0, 0), (96_876_707_632, 0, 0)], vault: 1_002_613_881,
+        waiting: &[("release escrow A", "lot of alice", 1_037_000), ("pool A", "free shares of carol", 496_031_289)] } };
 
 /// Vera keeps her position in the pool's market. Prices keep arriving.
 fn vera_stays(run: &mut Run) {
@@ -184,8 +184,8 @@ fn vault_frozen(run: &mut Run) {
 }
 const VAULT_FROZEN_WAITS: End = End { positions: &[], resolved: false,
     shares: [(0, 0, 202_530_051), (0, 1_040_013_287, 0), (0, 96_876_707_632, 0)], vault: 1_210_577_202,
-    waiting: &[("pool A", "free shares of bob", 5_325_105), ("pool A", "free shares of carol", 496_030_841),
-        ("pool A", "locked shares of alice", 1_037_000), ("portfolio of sue", "free money", 103_307_196),
+    waiting: &[("pool A", "free shares of bob", 5_325_105), ("pool A", "free shares of carol", 496_030_848),
+        ("pool A", "locked shares of alice", 1_037_000), ("portfolio of sue", "free money", 103_307_189),
         ("portfolio of vera", "free money", 98_293_911)] };
 const VAULT_FROZEN: Case = Case { name: "vault-frozen", steps: vault_frozen,
     refusals: &[("sue", "withdraw", 17, 7), ("vera", "withdraw", 17, 7), ("bob", "execute", 17, 21), ("carol", "execute", 17, 21), ("alice", "settle fees", 17, 9),
@@ -263,22 +263,22 @@ fn the_order_changes_what_each_holder_gets() {
     let (traders, holders) = (outcome(&TRADERS_FIRST), outcome(&HOLDERS_FIRST));
     let (turns, stopped) = (outcome(&IN_TURNS), outcome(&PRICES_STOPPED));
     let paid = [
-        [1_037_001, 5_325_109, 496_031_282, 103_307_196, 98_293_911],
+        [1_037_001, 5_325_110, 496_031_288, 103_307_189, 98_293_911],
         [1_418_202, 5_321_062, 495_654_258, 103_307_066, 98_293_911],
-        [1_037_258, 5_210_801, 496_154_239, 103_297_401, 98_293_911],
+        [1_037_285, 5_210_940, 496_167_109, 103_284_365, 98_293_911],
         [1_042_284, 5_352_240, 498_558_424, 103_308_319, 98_295_022],
     ];
     assert_eq!([traders.0, holders.0, turns.0, stopped.0], paid);
     let from_traders_first = |other: [u64; 5]| std::array::from_fn::<i64, 5, _>(|i| other[i] as i64 - traders.0[i] as i64);
-    assert_eq!(from_traders_first(holders.0), [381_201, -4_047, -377_024, -130, 0], "holders first");
-    assert_eq!(from_traders_first(turns.0), [257, -114_308, 122_957, -9_795, 0], "in turns");
-    assert_eq!(from_traders_first(stopped.0), [5_283, 27_131, 2_527_142, 1_123, 1_111], "after the prices stopped");
+    assert_eq!(from_traders_first(holders.0), [381_201, -4_048, -377_030, -123, 0], "holders first");
+    assert_eq!(from_traders_first(turns.0), [284, -114_170, 135_821, -22_824, 0], "in turns");
+    assert_eq!(from_traders_first(stopped.0), [5_283, 27_130, 2_527_136, 1_130, 1_111], "after the prices stopped");
     // The sender of a step, and what its shares were not paid of the gain and of the buffer as they stood then. Both
     // stay where they are, so a later step is quoted on them again. Alice's step settles the locked shares of all.
     assert_eq!([traders.1, holders.1, turns.1, stopped.1], [
-        vec![("bob", 0, 27_153), ("carol", 0, 2_556_334), ("alice", 0, 2_561_679)],
+        vec![("bob", 0, 27_152), ("carol", 0, 2_556_334), ("alice", 0, 2_561_679)],
         vec![("bob", 116_550, 39_960), ("carol", 10_966_099, 3_759_808), ("alice", 0, 2_561_679)],
-        vec![("bob", 114_445, 39_239), ("carol", 0, 2_554_295), ("alice", 0, 2_561_679)],
+        vec![("bob", 114_445, 39_239), ("carol", 0, 2_554_296), ("alice", 0, 2_561_679)],
         vec![],
     ]);
 }

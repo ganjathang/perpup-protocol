@@ -226,22 +226,19 @@ impl Run {
         ixs
     }
     /// What one close fills and costs, by the matcher's rule: a fill that reduces the pool costs the half-spread and
-    /// stops at flat; one that adds to it costs the line, below the capacity. The taker pays no trading fee.
+    /// stops at flat; one that adds to it costs the line. The taker pays no trading fee.
     fn close_terms(&self, m: &Pool, user: &str) -> (u64, u64) {
         let (mine, held, mark) = (self.contracts(m, user), self.contracts_of(m, m.portfolio), self.world.mark(m));
         let side = |k| self.world.position(m, k).map_or(0, |l| l.side);
         let reduces = held > 0 && side(m.portfolio) != side(portfolio_of(user));
         let quantity = if reduces { mine.min(held) } else { mine };
-        let half = self.world.u(m.matcher, HALF_SPREAD_AT);
+        let line = PriceLine::read(&self.world.data(m.matcher));
         let distance = if reduces {
-            part(mark, half, 1).div_ceil(10_000)
+            part(mark, line.half_spread, 1).div_ceil(10_000)
         } else {
-            let money = self.world.money(m).equity().min(self.world.u(m.matcher, DEPTH_AT));
-            let capacity = u128::from(part(money, POS, INVENTORY_DEN * mark));
-            assert!(u128::from(held + quantity) <= capacity, "above the capacity the line is another");
-            let slope = u128::from(self.world.u(m.matcher, SKEW_AT));
-            let line = 2 * capacity * u128::from(half) + slope * u128::from(2 * held + quantity);
-            u64::try_from((u128::from(mark) * line).div_ceil(2 * capacity * 10_000)).unwrap()
+            let money = self.world.money(m).equity();
+            assert!(held + quantity <= line.limit(money, mark), "the pool takes the whole position");
+            line.distance(mark, line.knee(money, mark), held, quantity)
         };
         (quantity, u64::try_from((u128::from(quantity) * u128::from(distance)).div_ceil(u128::from(POS))).unwrap())
     }
