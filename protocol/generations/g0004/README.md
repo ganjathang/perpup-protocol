@@ -759,16 +759,17 @@ the amounts, and for a run that stops at an assertion what there was up to then.
 
 ### Signed limits
 
-`harness/tests/signed.rs` runs every limit that a user signs, met exactly and missed by one step. The expected amounts
-come from the formulas of this document and from the client's quote rule, not from the programs. A refusal changes
-nothing but the network fee.
+`harness/tests/signed.rs` runs the limits in the table below, each met exactly and missed by one step. The expected
+amounts come from the formulas of this document and from the client's quote rule, not from the programs. A refusal
+changes nothing but the network fee. The most unpaid gain that a redemption gives up is signed too; the suite
+`lp/exits.rs` runs it.
 
 | Limit | Missed by one step |
 | --- | --- |
 | Curve: least shares of a buy | one share atom more: refused (1174) |
 | Curve: most USDC of a buy, for a purchase in the middle and for the one that fills the curve | one atom less, with the same least shares: refused (1174); without a minimum it takes no more than the maximum |
 | Curve: least payment of a sale | one atom more: refused (1178) |
-| Pool: least shares of a deposit, least payment of a redemption | a request is executed by anyone and has no error for this: the whole deposit or all shares go back |
+| Pool: least shares of a deposit, least payment of a redemption | a request is executed by anyone and has no error for this: the whole deposit or all shares are returned, and where the recorded account cannot receive them they stay in escrow to be collected |
 | Pool: least payment of a redemption out of an ended market | one atom more: refused (1430) |
 | Price limit of a trade through Core and the pool's matcher: opening and closing a part, long and short | one price tick tighter: refused by Core (`InvalidArgument`) |
 
