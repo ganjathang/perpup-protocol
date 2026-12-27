@@ -11,7 +11,7 @@ import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
 import {recordsOf, settlement as settled} from './pool-commands.mjs';
 import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioFrom, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
-import {Incomplete, present, readable} from './reads.mjs';
+import {again, present, readable} from './reads.mjs';
 import {answer, requestRows, waits} from './requests.mjs';
 import {settlementCause} from './settlement-causes.mjs';
 import * as lp from './instructions/lp.mjs';
@@ -155,17 +155,7 @@ async function inCore(site, node, wallet, clock) {
  * market is told too; `close` it with that coin's site. A holding that waits for the end of the market names in
  * `blockers` what anyone can send to bring it about.
  */
-export async function holdings(site, node, wallet) {
-  try {
-    return await readHoldings(site, node, wallet);
-  } catch (error) {
-    if (!(error instanceof Incomplete)) throw error;
-    // An account that was closed between two answers is gone from both now. What stays incomplete is told.
-    const found = await readHoldings(site, node, wallet);
-    node.note?.('the answers of the node did not fit together the first time, so everything was read again');
-    return found;
-  }
-}
+export const holdings = (site, node, wallet) => again(node, () => readHoldings(site, node, wallet));
 
 async function readHoldings(site, node, wallet) {
   const {curve, pool, released, older: releasedCore} = await readSite(site, node);

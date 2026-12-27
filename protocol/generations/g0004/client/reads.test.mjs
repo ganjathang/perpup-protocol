@@ -78,16 +78,21 @@ test('a listing that is not what was asked for is an error', async () => {
   }
 });
 
-test('an empty listing is told as what this node listed, by its host and nothing more of its address', async t => {
+test('status prints JSON, and says once on stderr whose list it is, by the host and nothing more of its address', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'reads-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
   writeFileSync(join(dir, 'site.json'), JSON.stringify(SITE));
-  const {fake} = listed((fake, accounts) => accounts.delete(PORTFOLIO));
-  const printed = [];
-  const code = await run(['status', '--wallet', WALLET, '--config', join(dir, 'site.json'), '--rpc', 'https://node.example:8899/v2/KEY?api-key=SECRET'],
-    {connectionOf: () => fake, print: line => printed.push(line)});
-  assert.equal(code, 0);
-  assert.equal(printed.length, 1);
-  assert.match(printed[0], /The node at node\.example:8899 listed nothing.*another one with --rpc/);
-  assert.doesNotMatch(printed[0], /KEY|SECRET/);
+  for (const [change, rows] of [[(fake, accounts) => accounts.delete(PORTFOLIO), 0], [() => {}, 1]]) {
+    const {fake} = listed(change);
+    const printed = [];
+    const notes = [];
+    const code = await run(['status', '--wallet', WALLET, '--config', join(dir, 'site.json'), '--rpc', 'https://node.example:8899/v2/KEY?api-key=SECRET'],
+      {connectionOf: () => fake, print: line => printed.push(line), note: line => notes.push(line)});
+    assert.equal(code, 0);
+    assert.equal(printed.length, 1);
+    assert.equal(JSON.parse(printed[0]).length, rows);
+    assert.equal(notes.length, 1);
+    assert.match(notes[0], /^as listed by node\.example:8899; a node can leave accounts out/);
+    assert.doesNotMatch(notes[0], /KEY|SECRET/);
+  }
 });

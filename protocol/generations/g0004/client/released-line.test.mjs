@@ -15,6 +15,7 @@ import {MAGIC} from './core-accounts.mjs';
 import {RELEASED_DEX_SIZE} from './deployments.mjs';
 
 const WALLET = address(40);
+const RELEASED_SITE = {...SITE, layout: 'g0003'};
 
 /** The coin of the fixtures with the DEX and a portfolio of the released line, behind a node that lists by filter. */
 function releasedNode() {
@@ -38,13 +39,13 @@ function releasedNode() {
 }
 
 test('free money on the released DEX is told while the coin has no market', async () => {
-  const rows = await holdings(SITE, releasedNode(), WALLET);
+  const rows = await holdings(RELEASED_SITE, releasedNode(), WALLET);
   assert.deepEqual(rows.map(({holding, amount, send, portfolio}) => ({holding, amount, send, portfolio})),
     [{holding: 'free trading money', amount: 7n, send: 'withdraw', portfolio: PORTFOLIO}]);
 });
 
 test('and is withdrawn with the released instruction', async () => {
-  const {instructions, summary} = await transaction(SITE, releasedNode(), WALLET, 'withdraw', {portfolio: PORTFOLIO});
+  const {instructions, summary} = await transaction(RELEASED_SITE, releasedNode(), WALLET, 'withdraw', {portfolio: PORTFOLIO});
   assert.equal(instructions.at(-1).programId, SITE.core);
   assert.deepEqual(summary.filter(step => step.does === 'withdraws').map(step => [step.usdcBaseUnits, step.from]), [[7n, PORTFOLIO]]);
 });

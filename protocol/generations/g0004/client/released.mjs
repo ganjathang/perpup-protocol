@@ -17,7 +17,8 @@ import {REQUEST_STATE} from './pool-accounts.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {lotRow} from './released-portfolio.mjs';
 import {chooseRequest, refuseOther, requestRows} from './requests.mjs';
-import {heldBack, tokenAccountOf, tokenAccounts} from './site.mjs';
+import {newest, readable} from './reads.mjs';
+import {heldBack, readReleasedPool, tokenAccountOf, tokenAccounts} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 /** The steps of an ended market; all but the last need no request and anyone may send them. */
@@ -52,7 +53,7 @@ async function figures(node, wallet, c, shares, flags) {
 
 /** The wallet's records of one kind in the released pool, each with its address. */
 async function mine(site, node, wallet, key, kind) {
-  return (await node.list(site.wrapper, RECORD_SIZE[kind], RECORD_OWNER[kind], wallet))
+  return (await newest(node, await node.list(site.wrapper, RECORD_SIZE[kind], RECORD_OWNER[kind], wallet)))
     .map(account => ({address: account.address, ...decodeAccount(kind === 'lot' ? 'lot' : 'lpRequest', account.data)}))
     .filter(found => found.pool === key);
 }
@@ -102,8 +103,12 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
   if (END_COMMANDS.includes(command)) return endInstructions(site, node, wallet, command, args, c);
   if (PORTFOLIO.includes(command)) return PORTFOLIO_COMMANDS[command](site, node, wallet, {destination: userQuote, ...args}, {pool: c});
   if (command === 'collect-locked') {
-    const settled = (await mine(site, node, wallet, key, 'lot'))
-      .filter(lot => lot.lock > 0n && !lot.used && lot.epoch < record.lockEpoch && (args.lot === undefined || lot.number === args.lot));
+    const lots = await mine(site, node, wallet, key, 'lot');
+    // A lot is settled by the pool's lock epoch as it is now, not as it was before the lots were read.
+    const [pool] = await node.load([key]);
+    const {lockEpoch} = readable(readReleasedPool(pool, site.wrapper), 'a pool');
+    const settled = lots
+      .filter(lot => lot.lock > 0n && !lot.used && lot.epoch < lockEpoch && (args.lot === undefined || lot.number === args.lot));
     if (settled.length !== 1) {
       throw new Error(settled.length ? `several lots are settled: name one with --lot (${settled.map(lot => lot.number).join(', ')})`
         : 'there is no settled lot to collect: status names what it waits for');

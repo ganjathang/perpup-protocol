@@ -789,8 +789,8 @@ the amounts, and for a run that stops at an assertion what there was up to then.
 `client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
 It reads no service of ours. The node has to answer `getProgramAccounts`, which some public nodes restrict: where a node
 limits requests, does not list accounts or answers only in part, the client says so, says what to do and lists no
-holdings. A node can also leave accounts out without saying so; where `status` has nothing to show it therefore says what
-the node listed, not that nothing is held. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
+holdings. A node can also leave accounts out without saying so: `status` prints its rows as JSON, `[]` included, and says
+on stderr which node listed them. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
 Solana CLI key file (a JSON array of 64 numbers) with a little SOL for fees and rent. Run everything from
 `protocol/generations/g0004/client`.
 
@@ -835,9 +835,10 @@ One file per coin. This one is the released generation (the third, on Devnet) wi
 The release file also names the cluster (`genesisHash`). Which programs to trust is your choice: the client only checks
 that the file fits together with what the chain records.
 
-The client works with the releases that it knows from `protocol/devnet/releases`, today the third generation: every
-program, the DEX, its vault and the quote mint have to be those of the record. Other programs are refused before anything
-is listed or built, and a newer release has to be added first (`client/deployments.mjs`).
+The client knows the account layout of the released Core. For any other Core the configuration names it in one more field,
+`"layout": "g0003"` or `"layout": "g0004"`, the generation whose accounts the deployment has; without it the client names
+the field and stops. A command that names the DEX reads it first: `core` owns it, it has that layout, and its quote mint
+and vault are those of the file. `sell` and `reopen` read the curve alone and need neither.
 
 To find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
 

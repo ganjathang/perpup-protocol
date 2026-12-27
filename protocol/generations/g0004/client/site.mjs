@@ -97,7 +97,8 @@ const NO_KEY = '11111111111111111111111111111111';
  * The DEX of the site, which the chain has and Core owns, with the site's quote mint and vault; the answer is its line.
  * Both lines keep those two at the same places.
  */
-async function checkDex(deployment, site, node) {
+async function checkDex(site, node) {
+  const deployment = deploymentOf(site);
   const [account] = await node.load([site.dex]);
   agree('the owner of the DEX', need(account, 'account at the dex address').owner, site.core);
   const line = lineOfDex(deployment, account);
@@ -107,22 +108,36 @@ async function checkDex(deployment, site, node) {
   return line;
 }
 
-/**
- * The coin's curve and, once its market has started, its pool with every account an instruction on it names. `older`
- * says whether the deployment is of the released line, also while the coin has no pool.
- */
-export async function readSite(site, node) {
-  const deployment = deploymentOf(site);
-  const curveKey = curveAddresses(site.curve, site.mint, site.epoch).curve;
-  const poolKey = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, 0n).pool;
-  const [curveAccount, poolAccount] = await node.load([curveKey, poolKey]);
-  need(curveAccount?.owner === site.curve, 'curve of this mint and epoch under the curve program (wrong cluster, mint or epoch?)');
-  const curve = {key: curveKey, ...decodeAccount('curve', curveAccount.data)};
+const curveKeyOf = site => curveAddresses(site.curve, site.mint, site.epoch).curve;
+function curveOf(site, key, account) {
+  need(account?.owner === site.curve, 'curve of this mint and epoch under the curve program (wrong cluster, mint or epoch?)');
+  const curve = {key, ...decodeAccount('curve', account.data)};
   agree('mint', curve.mint, site.mint);
   agree('epoch', curve.epoch, site.epoch);
+  return curve;
+}
+
+/** The coin's curve alone, for the instructions that name nothing else of the deployment. */
+export async function readCurve(site, node) {
+  const key = curveKeyOf(site);
+  const [account] = await node.load([key]);
+  return curveOf(site, key, account);
+}
+
+/**
+ * The coin's curve and, once its market has started, its pool with every account an instruction on it names. `older`
+ * says whether the deployment is of the released line, also while the coin has no pool. `takesDex(line)` says whether
+ * the instruction to be built names the DEX, `line` being that of the pool, or null while there is none: only then is
+ * the DEX read and checked.
+ */
+export async function readSite(site, node, takesDex = () => true) {
+  const curveKey = curveKeyOf(site);
+  const poolKey = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, 0n).pool;
+  const [curveAccount, poolAccount] = await node.load([curveKey, poolKey]);
+  const curve = curveOf(site, curveKey, curveAccount);
   const older = readReleasedPool(poolAccount, site.wrapper);
   if (older) {
-    if (await checkDex(deployment, site, node) !== 'released') throw new Error('the pool is of the released line and the DEX is not');
+    if (takesDex('released') && await checkDex(site, node) !== 'released') throw new Error('the pool is of the released line and the DEX is not');
     checkCurve(site, curve, poolKey, older);
     const release = await releaseOf(site, node, older.release);
     return {curve, pool: null, older: true, released: {record: older, key: poolKey, context: poolContext(release, poolKey, older)}};
@@ -130,12 +145,12 @@ export async function readSite(site, node) {
   const pool = readShares(poolAccount, site.wrapper);
   if (!pool) {
     need(curve.phase < PHASE_GRADUATED, 'pool under the wrapper, although the market of this coin has started');
-    const line = await checkDex(deployment, site, node);
+    const line = takesDex(null) ? await checkDex(site, node) : null;
     // A full curve names the release that its market would start with.
     if (curve.release !== NO_KEY) await releaseOf(site, node, curve.release);
     return {curve, pool: null, older: line === 'released'};
   }
-  if (await checkDex(deployment, site, node) !== 'current') throw new Error('the pool is of this line and the DEX is not');
+  if (takesDex('current') && await checkDex(site, node) !== 'current') throw new Error('the pool is of this line and the DEX is not');
   checkCurve(site, curve, poolKey, pool);
   const release = await releaseOf(site, node, pool.release);
   const at = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, pool.number);

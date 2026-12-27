@@ -27,12 +27,24 @@ export async function portfolioOf(site, node, address, wallet) {
   return portfolioFrom(site, node, address, need(account, `there is no account at ${address}: check --portfolio`), wallet);
 }
 
+/** A portfolio of the configuration's DEX, as its account alone tells it. */
+function portfolioHeader(site, address, account) {
+  const portfolio = need(lineOf(site).readPortfolio(account, site.core), 'the portfolio is not one of this program');
+  // Its money and positions are its DEX's: no instruction of another DEX is built for it.
+  if (portfolio.dex !== site.dex) throw new Error(`the portfolio ${address} belongs to another DEX (${portfolio.dex}) than the configuration`);
+  return portfolio;
+}
+
+/** The same, read from the node, for an instruction that names no market of the portfolio's other positions. */
+export async function ownPortfolio(site, node, address) {
+  const [account] = await node.load([need(address, 'this command needs a portfolio')]);
+  return portfolioHeader(site, address, need(account, `there is no account at ${address}: check --portfolio`));
+}
+
 /** The portfolio of an account that is read already, with its positions' markets. */
 export async function portfolioFrom(site, node, address, account, wallet) {
   const line = lineOf(site);
-  const portfolio = need(line.readPortfolio(account, site.core), 'the portfolio is not one of this program');
-  // Its money and positions are its DEX's: no instruction of another DEX is built for it.
-  if (portfolio.dex !== site.dex) throw new Error(`the portfolio ${address} belongs to another DEX (${portfolio.dex}) than the configuration`);
+  const portfolio = portfolioHeader(site, address, account);
   const accounts = await node.load(portfolio.legs.map(leg => leg.market));
   const markets = new Map();
   const legs = portfolio.legs.map((leg, i) => {

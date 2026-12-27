@@ -7,7 +7,7 @@ import {withRefreshes} from './attempt.mjs';
 import * as core from './instructions/core.mjs';
 import {lineOf} from './lines.mjs';
 import {AROUND_TRADE} from './portfolio-assert.mjs';
-import {liquidation, need, portfolioAfter, portfolioOf, refresh, refusal, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {liquidation, need, ownPortfolio, portfolioAfter, portfolioOf, refresh, refusal, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 const marketOf = found => need(found.pool, 'the coin has no market').market;
@@ -85,7 +85,7 @@ export const PORTFOLIO_COMMANDS = {
   },
   async claim(site, node, wallet, {portfolio}, found) {
     const market = marketOf(found);
-    const {legs} = await portfolioOf(site, node, portfolio);
+    const {legs} = await ownPortfolio(site, node, portfolio);
     const leg = need(legs.find(l => l.market === market), 'there is nothing to claim in this market');
     return [core.claimResolved({core: site.core, market, portfolio, place: leg.place})];
   },

@@ -36,15 +36,14 @@ async function cli(t, argv, connection) {
   writeFileSync(config, JSON.stringify(SITE));
   const printed = [];
   const code = await run([...argv, '--rpc', 'http://node', '--config', config], {connectionOf: () => connection, print: line => printed.push(line)});
-  return {code, printed: printed.map(line => (line.startsWith('{') || line.startsWith('[') ? JSON.parse(line) : line))};
+  return {code, printed: printed.map(line => JSON.parse(line))};
 }
 
 test('status asks a node for the portfolios of the wallet and nothing of a service', async t => {
   const connection = fakeConnection();
   const {code, printed} = await cli(t, ['status', '--wallet', WALLET], connection);
   assert.equal(code, 0);
-  assert.equal(printed.length, 1);
-  assert.match(printed[0], /^The node at node listed nothing that this wallet holds.*another one with --rpc/);
+  assert.deepEqual(printed, [[]]);
   const owned = (program, size, offset) => ({program, filters: [{dataSize: size}, {memcmp: {offset, bytes: WALLET}}]});
   assert.deepEqual(connection.calls, [owned('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 165, 32), owned(SITE.core, 904, 40)]);
 });

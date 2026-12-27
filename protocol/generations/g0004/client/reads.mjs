@@ -32,3 +32,25 @@ export function checkListed(found, program, size, offset, key) {
   }
   return found;
 }
+
+/**
+ * `read`, and once more where the node's answers did not fit together: an account that was closed between two of them is
+ * gone from both then. What stays incomplete is thrown.
+ */
+export async function again(node, read) {
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof Incomplete)) throw error;
+    const found = await read();
+    node.note?.('the answers of the node did not fit together the first time, so everything was read again');
+    return found;
+  }
+}
+
+/** The accounts of a listing as they are now: what is decided on an account is decided on its newest read. */
+export async function newest(node, listed) {
+  if (!listed.length) return [];
+  const now = await node.load(listed.map(({address}) => address));
+  return listed.map(({address}, i) => ({address, ...present(now[i], `the account ${address}`)}));
+}

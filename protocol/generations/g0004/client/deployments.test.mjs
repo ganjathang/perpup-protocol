@@ -9,7 +9,7 @@ import {test} from 'node:test';
 import {LAYOUTS, PORTFOLIO_SIZE} from '../../g0003/client/core-accounts.mjs';
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {MAGIC} from './core-accounts.mjs';
-import {nodeOf} from './exit-cli.mjs';
+import {nodeOf, parseSite} from './exit-cli.mjs';
 import {PORTFOLIO, SITE, address, coin, connection, portfolio} from './exit-fixtures.mjs';
 import {exitInstructions} from './exits.mjs';
 import {holdings} from './holdings.mjs';
@@ -43,29 +43,54 @@ async function refused(site, accounts, why) {
   assert.equal(fake.listings, 0);
 }
 
-test('programs of no known release are refused before anything is listed', async () => {
-  const site = {...SITE, core: address(90)};
-  await refused(site, new Map([...coin(WALLET), [SITE.dex, dexOf(136, {core: site.core})]]), /does not know the programs/);
+const unnamed = ({layout, ...site}) => site;
+const ADD_FIELD = /add "layout": "g0003" or "g0004" to the configuration/;
+
+test('a Core of no release record needs the layout named, before anything is listed', async () => {
+  const site = unnamed({...SITE, core: address(90)});
+  await refused(site, new Map([...coin(WALLET), [SITE.dex, dexOf(136, {core: site.core})]]), ADD_FIELD);
 });
 
-test('an earlier release with the same head of a DEX is not read as the released line', async () => {
+test('an earlier release with the same head of a DEX is not taken for the released line', async () => {
   const {identities, quoteMint} = manifest('2026-12-19-g0001-devnet.json');
-  const site = {...SITE, core: identities.CORE_PROGRAM, dex: identities.DEX, quoteMint};
-  await refused(site, new Map([...coin(WALLET), [site.dex, dexOf(136, {core: site.core, quoteMint})]]), /does not know the programs/);
+  const site = unnamed({...SITE, core: identities.CORE_PROGRAM, dex: identities.DEX, quoteMint});
+  await refused(site, new Map([...coin(WALLET), [site.dex, dexOf(136, {core: site.core, quoteMint})]]), ADD_FIELD);
 });
 
-test('a configuration that differs from the record of its release is refused', async () => {
+test('any DEX of the recorded Core is read, whatever else the record names', async () => {
   const {programs} = manifest('2026-12-24-g0003-devnet.json');
-  await refused({...SITE, core: programs.core}, coin(WALLET), /does not match the recorded release g0003/);
+  const site = unnamed({...SITE, core: programs.core});
+  const accounts = new Map([...coin(WALLET), [SITE.dex, dexOf(136, {core: site.core})]]);
+  assert.deepEqual(await holdings(site, nodeOf(counting(accounts)), WALLET), []);
+});
+
+test('the named layout is the one the DEX has to have', async () => {
+  const site = {...SITE, core: address(90), layout: 'g0003'};
+  const accounts = new Map([...coin(WALLET), [SITE.dex, dexOf(136, {core: site.core})]]);
+  assert.deepEqual(await holdings(site, nodeOf(counting(accounts)), WALLET), []);
+  await refused({...site, layout: 'g0004'}, accounts, /cannot read the DEX/);
+  assert.equal(parseSite(JSON.stringify(site)).layout, 'g0003');
+  assert.throws(() => parseSite(JSON.stringify({...site, layout: 'g0005'})), /"g0003" or "g0004"/);
+});
+
+test('sell and reopen read no DEX and need no layout', async () => {
+  const site = unnamed({...SITE, core: address(90)});
+  const accounts = coin(WALLET);
+  accounts.delete(SITE.dex);
+  const node = nodeOf(counting(accounts));
+  const [reopen] = await exitInstructions(site, node, WALLET, 'reopen');
+  assert.equal(reopen.programId, SITE.curve);
+  // The sale gets as far as the coin's share mint, which these accounts do not have.
+  await assert.rejects(exitInstructions(site, node, WALLET, 'sell', {minOut: 1n}), /no share mint/);
 });
 
 test('the DEX must name the quote mint and the vault of the configuration, and a layout that is known', async () => {
   const withDex = dex => new Map([...coin(WALLET), [SITE.dex, dex]]);
   for (const size of [80, 136]) {
-    await refused(SITE, withDex(dexOf(size, {quoteMint: address(91)})), /disagrees with the chain: quoteMint/);
-    await refused(SITE, withDex(dexOf(size, {vault: address(92)})), /disagrees with the chain: vault/);
+    await refused({...SITE, layout: size === 136 ? 'g0003' : 'g0004'}, withDex(dexOf(size, {quoteMint: address(91)})), /disagrees with the chain: quoteMint/);
+    await refused({...SITE, layout: size === 136 ? 'g0003' : 'g0004'}, withDex(dexOf(size, {vault: address(92)})), /disagrees with the chain: vault/);
   }
-  await refused(SITE, withDex(dexOf(104)), /does not know the layout of the DEX/);
+  await refused(SITE, withDex(dexOf(104)), /cannot read the DEX/);
 });
 
 function releasedPortfolio(dex) {

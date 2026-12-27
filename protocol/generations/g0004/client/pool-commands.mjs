@@ -11,7 +11,7 @@ import * as lp from './instructions/lp.mjs';
 import {freeLot} from './lots.mjs';
 import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, lotAddress, readRecord} from './pool-accounts.mjs';
 import {REDEEM_FLAGS, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
-import {readable} from './reads.mjs';
+import {newest, readable} from './reads.mjs';
 import {need, portfolioAfter, portfolioOf, refreshed} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
 import {chooseRequest, refuseOther} from './requests.mjs';
@@ -25,7 +25,7 @@ async function recordOf(site, node, kind, address) {
 }
 /** The wallet's records of one kind in this pool. */
 export async function recordsOf(site, node, kind, poolKey, wallet) {
-  return (await node.list(site.wrapper, RECORD_SIZE[kind], RECORD_OWNER[kind], wallet))
+  return (await newest(node, await node.list(site.wrapper, RECORD_SIZE[kind], RECORD_OWNER[kind], wallet)))
     .map(account => ({address: account.address, ...readable(readRecord(kind, account, site.wrapper), 'a record')}))
     .filter(record => record.pool === poolKey);
 }

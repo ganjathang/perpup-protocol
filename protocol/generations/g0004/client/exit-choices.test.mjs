@@ -121,7 +121,7 @@ test('a missing curve, DEX or pool stops the run and says what is missing', asyn
   const stops = async (change, why) => {
     const accounts = coin(WALLET);
     change(accounts);
-    await assert.rejects(exitInstructions(SITE, nodeOf(connection(accounts)), WALLET, 'reopen'), why);
+    await assert.rejects(exitInstructions(SITE, nodeOf(connection(accounts)), WALLET, 'execute'), why);
   };
   await stops(accounts => accounts.clear(), /no curve of this mint and epoch/);
   await stops(accounts => accounts.delete(SITE.dex), /no account at the dex address/);

@@ -16,7 +16,8 @@ import {RELEASED} from './lines.mjs';
 import {releasedInstructions} from './released.mjs';
 import {describe} from './summary.mjs';
 import {fundingOf, rentTerms} from './rent.mjs';
-import {balance, createTokenAccount, readSite, tokenAccountOf} from './site.mjs';
+import {again} from './reads.mjs';
+import {balance, createTokenAccount, readCurve, readSite, tokenAccountOf} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 export {createTokenAccount, readSite, tokenAccountOf} from './site.mjs';
@@ -46,6 +47,15 @@ export const OPTIONS = {
 };
 export const COMMANDS = Object.keys(OPTIONS).filter(command => command !== 'status');
 
+/** The commands whose instructions name the curve alone. */
+const CURVE_ONLY = ['sell', 'reopen'];
+/** Those whose instructions name no DEX, in both lines and in this line alone. */
+const NO_DEX = ['request-redeem', 'request-deposit', 'cancel', 'collect', 'collect-locked', 'wind-down'];
+const NO_DEX_CURRENT = ['clear', 'claim', 'resolve'];
+const takesDex = command => line => !(NO_DEX.includes(command) || (line === 'current' && NO_DEX_CURRENT.includes(command)));
+const readFor = async (command, site, node) => (CURVE_ONLY.includes(command)
+  ? {curve: await readCurve(site, node)} : readSite(site, node, takesDex(command)));
+
 /** A sale on the curve, with the least payment named; nothing for something only with flags 1. */
 async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, userQuote, userShares}, curve) {
   const amount = shares ?? held;
@@ -67,7 +77,7 @@ async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, use
  */
 export async function exitInstructions(site, node, wallet, command, args = {}) {
   if (!COMMANDS.includes(command)) throw new Error(`there is no command ${command}`);
-  const found = await readSite(site, node);
+  const found = await readFor(command, site, node);
   if (found.released || found.older) site = {...site, line: RELEASED};
   args = {...args, rent: args.rent ?? await rentTerms(node)};
   const userQuote = args.userQuote ?? tokenAccountOf(wallet, site.quoteMint);
@@ -89,10 +99,13 @@ export async function exitInstructions(site, node, wallet, command, args = {}) {
  * created first. The rent is read once; `summary` and `funding` are read out of the instructions themselves, and
  * `args.maxRent` is the most rent in all.
  */
-export async function transaction(site, node, wallet, command, args = {}) {
+export const transaction = (site, node, wallet, command, args = {}) =>
+  again(node, () => build(site, node, wallet, command, args));
+
+async function build(site, node, wallet, command, args) {
   const rent = await rentTerms(node);
   const built = await exitInstructions(site, node, wallet, command, {...args, rent});
-  const {curve, released, older} = await readSite(site, node);
+  const {curve, released, older} = await readFor(command, site, node);
   const named = new Set(built.flatMap(instruction => instruction.keys.map(({pubkey}) => pubkey)));
   const mints = [site.quoteMint, ...(curve ? [curve.shareMint] : [])].filter(mint => named.has(tokenAccountOf(wallet, mint)));
   const existing = await node.load(mints.map(mint => tokenAccountOf(wallet, mint)));

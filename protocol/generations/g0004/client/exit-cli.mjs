@@ -11,6 +11,7 @@ import {parseArgs} from 'node:util';
 import {Connection, Keypair, decodeBase58, encodeBase58, simulate} from '../../../../client/lib/solana.mjs';
 import {CLOCK_SYSVAR} from '../../g0003/client/addresses.mjs';
 import {pack} from './bytes.mjs';
+import {LAYOUT_LINES} from './deployments.mjs';
 import {COMMANDS, OPTIONS, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {explainNode, withRole} from './node-errors.mjs';
@@ -60,7 +61,11 @@ export function parseSite(text) {
     decodeBase58(source[field], 32);
   }
   if (!Number.isInteger(source.epoch)) throw new Error('Expected the epoch of the coin as a number.');
-  return Object.fromEntries([...SITE, 'epoch'].map(field => [field, source[field]]));
+  const {layout} = source;
+  if (layout !== undefined && !Object.hasOwn(LAYOUT_LINES, layout)) {
+    throw new Error(`Expected "layout" to be "${Object.keys(LAYOUT_LINES).join('" or "')}".`);
+  }
+  return Object.fromEntries([...SITE, 'epoch', ...(layout === undefined ? [] : ['layout'])].map(field => [field, source[field]]));
 }
 
 /** What the command does, by what was named for it: two runs that agree here are the same economic action. */
@@ -111,7 +116,7 @@ export async function run(argv, options) {
   try { return await runCommand(argv, options); } catch (error) { throw explainNode(error); }
 }
 
-async function runCommand(argv, {connectionOf = url => new Connection(url), print = console.log, pollMs, polls} = {}) {
+async function runCommand(argv, {connectionOf = url => new Connection(url), print = console.log, note = console.error, pollMs, polls} = {}) {
   const {values, positionals: [command, subject]} = parseArgs({args: argv, allowPositionals: true, options: Object.fromEntries(
     ['rpc', 'config', 'keypair', 'wallet', 'portfolio', 'journal', 'check-rpc', ...Object.keys(NUMBERS), ...Object.keys(ACCOUNTS), ...SMALL]
       .map(name => [name, {type: 'string'}]).concat([['send', {type: 'boolean'}], ['again', {type: 'string'}]]))});
@@ -125,13 +130,13 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   if (values.send && !signer) throw new Error('--send needs --keypair.');
   const wallet = signer?.publicKey ?? values.wallet;
   const connection = withRole(connectionOf(values.rpc), '--rpc');
-  const node = nodeOf(connection);
+  const node = nodeOf(connection, {note});
   const text = value => JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
   if (command === 'status') {
     const rows = await holdings(site, node, wallet);
-    // A node can leave accounts out of a list and say nothing: an empty answer is only what this node listed.
-    print(rows.length ? text(rows) : `The node at ${hostOf(values.rpc)} listed nothing that this wallet holds in this coin. A node can `
-      + 'leave accounts out without saying so: ask another one with --rpc.');
+    print(text(rows));
+    // A node can leave accounts out of a list and say nothing: every answer is only what this node listed.
+    note(`as listed by ${hostOf(values.rpc)}; a node can leave accounts out without saying so (--rpc asks another one)`);
     return 0;
   }
   const args = {portfolio: values.portfolio};

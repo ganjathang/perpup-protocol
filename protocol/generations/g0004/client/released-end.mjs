@@ -10,7 +10,7 @@ import {refreshMarket} from '../../g0003/client/instructions/market.mjs';
 import {withRefreshes} from './attempt.mjs';
 import {RELEASED} from './lines.mjs';
 import {readable} from './reads.mjs';
-import {portfolioOf} from './refreshed.mjs';
+import {ownPortfolio, portfolioOf} from './refreshed.mjs';
 import {REDEEM_FLAGS} from './pool-values.mjs';
 import {encodedRent} from './rent.mjs';
 import {balance, createTokenAccount} from './site.mjs';
@@ -54,7 +54,8 @@ export async function endInstructions(site, node, wallet, command, args, c) {
   if (command === 'clear' || command === 'claim') {
     if (!portfolio) throw new Error(`${command} needs a portfolio (--portfolio): status names them`);
     if (command === 'claim') {
-      await portfolioOf(site, node, portfolio);
+      // The claim names the DEX, the market and the portfolio: no other market has to be read for it.
+      await ownPortfolio(site, node, portfolio);
       return [core.claimResolved(c, portfolio)];
     }
     const [account] = await node.load([portfolio]);

@@ -6,14 +6,12 @@
 // `{simulate}` a transaction.
 // Usage: node exit-vectors.mjs <json>
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
-import {acceptLocal} from './deployments.mjs';
+import {RELEASED_DEX_SIZE} from './deployments.mjs';
 import {transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 
 const input = JSON.parse(process.argv[2]);
 const {site, wallet, command, args = {}, accounts, lists, simulated, clock, rent} = input;
-// The simulator's programs are in no release record.
-acceptLocal(site.core);
 const account = found => found && {owner: found.owner, data: Buffer.from(found.data, 'hex')};
 const hex = built => ({program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])});
 
@@ -54,6 +52,11 @@ for (const big of command ? ['amount', 'minOut', 'limit', 'shares', 'maxForfeit'
 
 const text = value => JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
 try {
+  // The simulator's programs are in no release record, so the layout of its DEX is named from its account.
+  if (!site.layout) {
+    const [dex] = await node.load([site.dex]);
+    site.layout = dex?.data.length === RELEASED_DEX_SIZE ? 'g0003' : 'g0004';
+  }
   if (command) {
     const {instructions, funding, summary} = await transaction(site, node, wallet, command, args);
     console.log(text({built: instructions.map(hex), funding, summary}));
