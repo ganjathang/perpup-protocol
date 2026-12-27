@@ -31,7 +31,7 @@ def sharesOf (s : SvmState) (arr : UInt64) : UInt64 := s.readU64 (role s arr 2 +
     from the entry on. The pool's capital in Core is what the fee settlement left (`g.values`) less exactly the payment, which was at
     most that capital. The differences are those of 64-bit words; the first says nothing about a supply below the shares.
 
-    The premises are those of `terminal_pass`, that the instruction's data lies beside every account, and that the share mint and the
+    The premises are those of `terminal_pass`, that the plan `g` is the one of this run (`Tied`), and that the share mint and the
     portfolio have other keys than the accounts that the calls may write besides them. -/
 theorem resolved_ends {arr data program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 16)
     (stack : 8192 ≤ s.stackSp.toNat) (run : redeemResolved arr data program s = .ok () t) (spaced : Spaced room s arr 16)
