@@ -1006,7 +1006,11 @@ the statements, in the sections above.
   - `Proofs.Withdraw.yourFreeMoneyPays` and `Proofs.Withdraw.nothingElseChanges`: a withdrawal lowers the capital by the amount,
     changes no other field and no position, and no account but the portfolio, the paid account and the vault.
 
-  That the Wrapper's calls are such calls is what is assumed. `build.sh` does not check these six theorems.
+  That the Wrapper's calls are such calls is what is assumed. `sources/proofs/CoreCalls.lean` writes these six statements out
+  and proves each by upstream's theorem at the pinned commit, so `build.sh` stops if one is gone, does not compile, no longer
+  gives what is written there or rests on an axiom other than `propext`, `Classical.choice` and `Quot.sound`. What a pot, a
+  portfolio and a market hold afterwards is written out there; which calls the statements speak of, and what `OnlyChanges`,
+  `PaysIn` and `PaysOut` say, is upstream's definition.
 
   For every call but the first two the statements say what the caller asks for and what it checks afterwards, not that the called
   program did it. Where they need more of the Token program or the System program, their premises name it (`Exact`, `Till`,
