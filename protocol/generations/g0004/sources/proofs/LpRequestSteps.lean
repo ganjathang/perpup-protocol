@@ -80,7 +80,7 @@ theorem reserved_ok {lot pool r program : UInt64} {u : Unit} {s t : SvmState} (h
 /-- What is stated of the keys that `checkExecution` checks: share mint, market, portfolio, deposit escrow and share escrow, which
     the pool records, and those of fixed programs and the quote mint. The program also checks the price feed, the fee escrow and
     the mint reference, which are not part of it. -/
-structure Executor (s : SvmState) (program : UInt64) (a : UInt64 → UInt64) : Prop where
+structure ExecutionAccounts (s : SvmState) (program : UInt64) (a : UInt64 → UInt64) : Prop where
   signed : s.readU8 (a 0 + 1) ≠ 0
   pool : IsPool s (a 1) program
   share : readPubkey s (a 2 + 8) = readPubkey s (a 1 + 88 + Pool.shareMint)
@@ -93,7 +93,7 @@ structure Executor (s : SvmState) (program : UInt64) (a : UInt64 → UInt64) : P
   shares : readPubkey s (a 19 + 8) = readPubkey s (a 1 + 88 + Pool.shareEscrow)
 
 theorem executor_ok {arr program count : UInt64} {u : Unit} {s t : SvmState} (h : checkExecution arr program count s = .ok u t)
-    (i : Input s arr 21) (room : 4096 ≤ s.stackSp.toNat) : Uses 368 s t ∧ Executor s program (role s arr) := by
+    (i : Input s arr 21) (room : 4096 ≤ s.stackSp.toNat) : Uses 368 s t ∧ ExecutionAccounts s program (role s arr) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
@@ -103,7 +103,7 @@ theorem executor_ok {arr program count : UInt64} {u : Unit} {s t : SvmState} (h 
       blockBindings (arr + 8) p program
       requireKey (← acc arr 18) (p + Pool.depositEscrow) errPosition
       requireKey (← acc arr 19) (p + Pool.shareEscrow) errPosition) s = .ok u t) (i : Input s arr 21)
-      (room : 4096 ≤ s.stackSp.toNat) (signed : s.readU8 (role s arr 0 + 1) ≠ 0) : Uses 368 s t ∧ Executor s program (role s arr) :=
+      (room : 4096 ≤ s.stackSp.toNat) (signed : s.readU8 (role s arr 0 + 1) ≠ 0) : Uses 368 s t ∧ ExecutionAccounts s program (role s arr) :=
         by
     have h1 := i.low; have h2 := i.high
     have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
@@ -223,7 +223,7 @@ theorem request_split (arr program count : UInt64) : executeLpRequest arr progra
     this pool, its owner and the owner's two token accounts by the keys that the request records, and the reserved lot if there
     is one. `count` is the number of accounts that the instruction has. -/
 structure Checked (s : SvmState) (arr program count : UInt64) : Prop where
-  accounts : Executor s program (role s arr)
+  accounts : ExecutionAccounts s program (role s arr)
   request : IsRequest s (role s arr 14) (role s arr 1) program
   pending : s.readU8 (role s arr 14 + 88 + Req.state) = 0
   owner : readPubkey s (role s arr 15 + 8) = readPubkey s (role s arr 14 + 88 + Req.user)
