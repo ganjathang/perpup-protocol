@@ -390,8 +390,8 @@ structure Asked (room : UInt64 → Nat) (s : SvmState) (arr data program : UInt6
   layout : Layout room s arr data program
   none : supplyOf s (role s arr) = 0
 
-/-- **Locked shares can wait for any number of slots.** From every state as in `Waiting`, for every number `slots` that Core's clock of 64
-    bits can still count and every distance `gap` of the prices, there is a run in which a price arrives every `gap` slots, at least
+/-- **Locked shares can wait for any number of slots.** From every state as in `Waiting`, for every distance `gap ≠ 0` of the prices and
+    every number `slots` with the present slot, `slots` and `gap` together below `2 ^ 64`, there is a run in which a price arrives every `gap` slots, at least
     `slots` slots pass, and only the market changes, in its last price's slot and two remainders: so the trader keeps the position, nobody
     deposits, and nobody takes over the pool's side. Afterwards the last price is of that very slot, a refresh of the pool is accepted and changes nothing, and each
     settlement that reads the pool's locked margin from there is refused if all shares are locked. -/
