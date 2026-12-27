@@ -108,7 +108,8 @@ rounding of a side that was cut, additional margin and the pool's other position
 ## Proofs (`proofs/`)
 
 No `sorry`, no own axioms. "Rule" statements are about `Policy.quote` for every setting that `Init` accepts; "call"
-statements about accepted calls of the program's entry point, whose compiled binary `lean-svm --certify` relates to it.
+statements about accepted calls of the program's entry point in Lean. The build requires `lean-svm --certify` to pass.
+Neither that check nor these theorems prove the compiled binary.
 
 | Theorem | About | Statement |
 | --- | --- | --- |
