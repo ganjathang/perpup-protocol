@@ -6,6 +6,7 @@
 
 /// The number of the lots that the states here use.
 const LOT: u32 = 7;
+const MAX_RENT: u64 = 100_000_000;
 
 fn number(v: &serde_json::Value) -> u64 { v.as_str().unwrap().parse().unwrap() }
 
@@ -30,6 +31,9 @@ impl World {
         let node = client::Node { slot, now, rent_base, rent_per_byte: per_byte * args["rentTimes"].as_u64().unwrap_or(1) };
         let mut site = coin.site();
         for (name, value) in args["site"].as_object().into_iter().flatten() { site[name] = value.clone(); }
+        // The simulator's rent is above the usual rate, so the holder accepts it.
+        let mut args = args;
+        if args["maxRent"].is_null() { args["maxRent"] = MAX_RENT.to_string().into(); }
         client::ask(&self.sim, node, &site, &wallet(user), command, &args)
     }
     fn holdings(&self, coin: Coin, user: &str) -> Vec<serde_json::Value> {

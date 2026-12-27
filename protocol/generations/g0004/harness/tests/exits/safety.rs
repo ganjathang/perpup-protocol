@@ -40,8 +40,8 @@ fn a_redemption_is_signed_only_with_a_least_payment_and_a_bound() {
         serde_json::json!({ "shares": shares, "maxForfeit": "1" })] {
         world.declines(coin, "alice", "request-redeem", args, "pay");
     }
-    let greedy = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "rentTimes": 100 });
-    world.declines(coin, "alice", "request-redeem", greedy, "rent");
+    let greedy = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "rentTimes": 100, "maxRent": "1000000" });
+    world.declines(coin, "alice", "request-redeem", greedy, "--max-rent");
     // All or nothing unless the holder asks for something else; an explicit 0 stays 0.
     let bounds = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "nonce": 1 });
     let flags = |world: &World, args: &serde_json::Value| data_byte(&world.command(coin, "alice", "request-redeem", args.clone()), wrapper(), 16, 17);

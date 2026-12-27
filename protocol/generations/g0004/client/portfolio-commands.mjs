@@ -7,7 +7,8 @@ import {readMarket, readPortfolio} from './core-accounts.mjs';
 import * as core from './instructions/core.mjs';
 import * as lp from './instructions/lp.mjs';
 import {AROUND_TRADE, afterFill, holding} from './portfolio-assert.mjs';
-import {liquidation, need, portfolioOf, refresh, refreshed, withdrawable} from './refreshed.mjs';
+import {liquidation, need, portfolioOf, refresh, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {described} from './pool-commands.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 const marketOf = found => need(found.pool, 'the coin has no market').market;
@@ -21,7 +22,7 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
   const maker = await portfolioOf(site, node, pool.portfolio);
   const addresses = [portfolio, pool.portfolio, market];
   const now = await refreshed(site, node, wallet, [maker, taker], addresses);
-  if (now.code !== null) throw new Error(`Core refuses the refresh (${now.code}): a position that cannot bear its loss is left with liquidate`);
+  if (now.code !== null) throw new Error(unrefreshed(now.code));
   const [mine, theirs] = [0, 1].map(i => readPortfolio(now.accounts[i], site.core));
   const state = readMarket(now.accounts[2], site.core);
   const before = need(holding(mine, state, market, site.dex), 'the position is not of this market');
@@ -44,8 +45,12 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
     throw new Error(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`);
   }
   const assert = (mask, values) => lp.assertPortfolio({wrapper: pool.wrapper, market}, {portfolio, mask, ...values});
-  return [...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
+  return described([...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})],
+    {gives: `${quantity} contracts of the position in ${portfolio}`, worstPrice: limit, proceeds: 'stay in the portfolio until withdrawn'});
 }
+
+/** A command that anyone may send: it takes nothing of the sender. */
+const open = (instructions, market) => described(instructions, {gives: 'nothing of yours', actsOn: market});
 
 export const PORTFOLIO_COMMANDS = {
   async withdraw(site, node, wallet, {portfolio, amount, destination}) {
@@ -53,27 +58,29 @@ export const PORTFOLIO_COMMANDS = {
     let out = amount;
     if (out === undefined) {
       const now = await refreshed(site, node, wallet, [found], [portfolio]);
-      if (now.code !== null) throw new Error(`Core refuses the refresh (${now.code}): see status`);
+      if (now.code !== null) throw new Error(unrefreshed(now.code));
       out = withdrawable(readPortfolio(now.accounts[0], site.core));
     }
-    return [...refresh(site, found), core.withdrawCollateral({core: site.core, dex: site.dex, portfolio, owner: wallet,
-      destination: destination ?? tokenAccountOf(wallet, site.quoteMint), mint: site.quoteMint, vault: site.vault, amount: out,
-      markets: found.legs.map(leg => leg.market)})];
+    const to = destination ?? tokenAccountOf(wallet, site.quoteMint);
+    return described([...refresh(site, found), core.withdrawCollateral({core: site.core, dex: site.dex, portfolio, owner: wallet,
+      destination: to, mint: site.quoteMint, vault: site.vault, amount: out, markets: found.legs.map(leg => leg.market)})],
+    {receives: `${out} USDC base units from the portfolio ${portfolio}`, paidTo: to});
   },
   close,
   async clear(site, node, wallet, {portfolio}, found) {
     const market = marketOf(found);
-    return [...refresh(site, await portfolioOf(site, node, portfolio)), core.clearPosition({core: site.core, market, portfolio})];
+    return open([...refresh(site, await portfolioOf(site, node, portfolio)), core.clearPosition({core: site.core, market, portfolio})], portfolio);
   },
   async liquidate(site, node, wallet, {portfolio}) {
-    return [liquidation(site, await portfolioOf(site, node, portfolio))];
+    return described([liquidation(site, await portfolioOf(site, node, portfolio))],
+      {actsOn: portfolio, effect: 'closes its positions that cannot bear their loss; Core takes its liquidation fee from that portfolio'});
   },
   async claim(site, node, wallet, {portfolio}, found) {
     const market = marketOf(found);
     const {legs} = await portfolioOf(site, node, portfolio);
     const leg = need(legs.find(l => l.market === market), 'there is nothing to claim in this market');
-    return [core.claimResolved({core: site.core, market, portfolio, place: leg.place})];
+    return open([core.claimResolved({core: site.core, market, portfolio, place: leg.place})], portfolio);
   },
-  'wind-down': async (site, node, wallet, args, found) => [core.startWindDown({core: site.core, market: marketOf(found)})],
-  resolve: async (site, node, wallet, args, found) => [core.resolveMarket({core: site.core, market: marketOf(found)})],
+  'wind-down': async (site, node, wallet, args, found) => open([core.startWindDown({core: site.core, market: marketOf(found)})], marketOf(found)),
+  resolve: async (site, node, wallet, args, found) => open([core.resolveMarket({core: site.core, market: marketOf(found)})], marketOf(found)),
 };

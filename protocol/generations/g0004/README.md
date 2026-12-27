@@ -704,34 +704,98 @@ They leave open:
 
 ## Getting out with a key and a public node
 
-`client/exits.mjs` builds the way out of every holding in one coin, `client/holdings.mjs` says what comes next or what
-is waited for, and `client/exit-cli.mjs` sends it. All of it reads a public node and no service.
+`client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and any public Solana node. It reads no
+service of ours. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
+Solana CLI key file (a JSON array of 64 numbers) with a little SOL for fees and rent. Run everything from
+`protocol/generations/g0004/client`.
 
-    node exit-cli.mjs status --rpc URL --config site.json --wallet ADDRESS
-    node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json [--send] [--journal FILE]
+    node exit-cli.mjs status --rpc URL --config site.json --wallet YOUR_ADDRESS
+    node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json          # shows, signs nothing
+    node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json --send   # signs and sends
 
-`site.json` names `register`, `curve`, `wrapper`, `core`, `adapterProgram`, `matcherProgram`, `dex`, `vault`,
-`quoteMint`, `tokenProgram`, `mint` and `epoch`. They are checked against the records on the chain (pool, curve,
-release, DEX) and a file that disagrees is refused; which register and programs to trust is the holder's choice.
-Without `--send` a command is only simulated. Positions are told across markets; `close`, `clear`, `claim`,
-`liquidate`, `resolve` and `wind-down` take the configuration of the coin whose market they act on.
+`URL` is a node of the cluster, for Devnet `https://api.devnet.solana.com`. Public nodes limit requests: after
+`HTTP 429`, wait a minute and repeat.
 
-What the client will not do without the holder's word:
+### The configuration
 
-- `sell`, `redeem` and `request-redeem` name the least payment (`--min`), and `request-redeem` also the most unpaid
-  gain given up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
-- A redemption request is all or nothing (`--flags 4`). `--flags 0` allows a part to stay locked, `1` accepts a
-  payment of nothing. A sale or redemption that pays nothing needs `--flags 1`.
-- A close is filled against the pool at the pool's price, which includes its spread; `--limit` is the only bound on it.
-  The pool can take less than asked: the client then says how much and `--amount` chooses it. Two assertions in the
-  same transaction bind the position before and behind the trade.
-- The rent that a command has the wallet fund is printed and is taken only up to the cluster's rate.
-- `--send` writes the signed transaction to a journal (beside `site.json` unless `--journal` names another) before it
-  is sent. A later run that finds one undecided only follows its signature, until it is found or has expired.
+One file per coin. This one is the released generation (the third, on Devnet) with the JUP coin:
 
-Shares in any token account of the wallet are told; `--share-account` and `--quote-account` choose the accounts. A
-holding that waits for the end of a market lists under `blockers` what still stands in the way, found among all
-portfolios, with the command for each; `clear`, `liquidate` and `claim --portfolio` need no signature of its owner.
+```json
+{
+  "register": "9PQ11TUAEJoPyfbqzMWq4PCWcRHncaQm3BQGLMy8SsC9",
+  "curve": "3vr7e4dosDtbgv5cVcjXxpRahiVz9NCeqmnYNZaJJuP5",
+  "wrapper": "24uNuMySbzzCcGYgvggMA9GB7MUnYKVdVF6CH4yJbhhb",
+  "core": "5K8nJxdXfWCfa7rz5QnwkaZKJv6qzLfDgGp9127M5W18",
+  "adapterProgram": "3cu8J1AfYqSwYuLhtZtZaQjZtDVSGhzmKBdWGBAjvbnb",
+  "matcherProgram": "BF8KE3S1ZgnLy6L2XuQPZR2WKiYb8KFoXeCNREAfChFs",
+  "dex": "HuSs1vKJ9qZG8akSEzydRQTkujNw886ct7c4xH3Qb2Rj",
+  "vault": "Gxc77La8pq36TYvaopZvB5UgXoF7UFvruNiUMTTwp6pm",
+  "quoteMint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+  "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "mint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+  "epoch": 0
+}
+```
+
+| Value | Where it is published | How to check it on the chain |
+|---|---|---|
+| `register`, `curve`, `wrapper`, `core`, `adapterProgram`, `matcherProgram` | `protocol/devnet/releases/2026-12-24-g0003-devnet.json`, `programs` (there `adapter`, `matcher`) | `solana program show ADDRESS --url URL` shows `Authority: none`: the program cannot be changed. For a started market the client also compares `wrapper`, `core`, `adapterProgram` and `matcherProgram` with the release record that `register` owns. |
+| `dex`, `vault` | `protocol/devnet/releases/2026-12-24-g0003-bringup.json`, `accounts.dex` and `accounts.dexVault` | `solana account ADDRESS --url URL`: the DEX is owned by `core`, the vault by the token program. The client compares both with the release record. |
+| `quoteMint` | the release file, `quoteMint` (Devnet USDC) | `spl-token display ADDRESS --url URL` shows 6 decimals. |
+| `tokenProgram` | the SPL Token program | the same on every cluster |
+| `mint`, `epoch` | your coin, see below | the client refuses a mint and epoch that have no curve |
+
+The release file also names the cluster (`genesisHash`). Which programs to trust is your choice: the client only checks
+that the file fits together with what the chain records.
+
+To find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
+
+    node -e "import('../../../../client/lib/solana.mjs').then(async s => { for (const {account: {data}} of await new s.Connection('https://api.devnet.solana.com').getProgramAccounts('3vr7e4dosDtbgv5cVcjXxpRahiVz9NCeqmnYNZaJJuP5', [{dataSize: 576}, {memcmp: {offset: 48, bytes: 'SHARE_MINT'}}])) console.log('mint', s.encodeBase58(data.subarray(16, 48)), 'epoch', data.readUInt16LE(12)); })"
+
+### Amounts and consent
+
+All amounts are whole numbers of the smallest unit. USDC, shares and contracts have 6 decimals: `--min 2500000` is 2.5
+USDC, `--shares 1000000` is one share. `--limit` is a price in the units of `markPrice`, which `status` shows with each
+position: the worst price you accept.
+
+- `sell`, `redeem` and `request-redeem` need the least payment (`--min`), and `request-redeem` also the most unpaid gain
+  you give up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
+- `--flags` of a redemption request: `4` (the default) is all or nothing. `0` lets the part that cannot be paid stay
+  locked. `1` lets it stay locked and also accepts a payment of nothing. `5` accepts nothing and locks nothing. A sale
+  or `redeem` that pays nothing needs `--flags 1`.
+- A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. The pool
+  can take less than asked: the client says how much, and `--amount` chooses it.
+
+Before anything is signed the client prints what is given, the least received, the accounts paid, the request number and
+address, the lamports of rent for every account that is created (your token accounts included) and the fee. Rent is
+computed as the programs will count it and refused if the node's figures do not add up. Above 2,575 lamports a byte it
+needs `--max-rent LAMPORTS`; the message names the figure.
+
+With one request open, `execute`, `cancel` and `collect` take it. With several, name one with `--nonce` (from `status`).
+`execute` pays the accounts that the request recorded and refuses an option that names others.
+
+### Exit codes and recovery
+
+| Code | Meaning |
+|---|---|
+| 0 | done, or (without `--send`) the simulation passed |
+| 1 | refused, failed on the chain, or not sent; the message says which |
+| 3 | sent or recorded, not yet decided: run the same command again |
+| 4 | expired: it can no longer happen; run again to sign anew |
+| 5 | a transaction of an earlier run has landed; the command of this run was not sent |
+
+With `--send` the signed transaction is written to a journal before it is sent: a file beside the configuration, named
+for the cluster, your address and the register (`--journal FILE` chooses another; it serves only that cluster, key and
+register). While one is undecided, a run only follows it, sending the same bytes again, and signs nothing new. Keep the
+file, and keep one configuration file per coin.
+
+- **The run was killed or the connection lost:** run the same command again.
+- **`another sender holds the journal`:** another run is at work. After a crash the message names the lock file, its
+  process and its age; if no such process runs, delete that file yourself. The client never takes a lock over.
+- **The disk was full:** if the message says nothing was sent, free space and repeat. If it names a signature, the
+  transaction was sent; free space and run again, and it is looked up by that signature.
+
+### What leaves how
 
 | State | What the wallet does | Command | What it waits for, if not at once | Test |
 |---|---|---|---|---|
@@ -742,23 +806,44 @@ portfolios, with the command for each; `clear`, `liquidate` and `claim --portfol
 | Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
 | Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
 | Positions in several markets | closes each | `close` per coin | as above | `every_holding_leaves_after_the_price_stopped` |
-| Pending request | executes with a price published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; 3429 while a movement limit is armed; with a price for the request only after an interruption of 3429 slots or after 411429 slots | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request`, `guidance_while_a_movement_limit_is_armed` |
+| Pending request | executes once a usable price was published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; 3429 while a movement limit is armed; with a price for the request only after an interruption of 3429 slots or after 411429 slots | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request`, `guidance_while_a_movement_limit_is_armed` |
 | Returned deposit, owed payout or shares | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
 | Pool shares | asks to redeem | `request-redeem`, then `execute` | a price published after the request | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
 | Locked shares | settles, then collects | `settle-locked`, `collect-locked --lot` | a price at most 286 slots old, or the market resolved | `every_holding_leaves_after_the_price_stopped` |
 | Shares of an ended market | redeems | `settle-fees`, `redeem --min` | the market resolved, which anyone brings about with `wind-down`, the listed blockers and `resolve`; locked shares are settled first | `every_holding_leaves_after_the_price_stopped` |
 | Position in an ended market | clears, claims, withdraws | `wind-down`, `clear`, `resolve`, `claim`, `withdraw` | the market resolved | `every_holding_leaves_after_the_price_stopped` |
 
+`status` shows a holding, its next command or what it waits for. When a portfolio's refresh cannot be simulated, it
+shows no amount of money and suggests nothing that depends on it. `close`, `clear`, `claim`, `liquidate`, `resolve`
+and `wind-down` take the configuration of the coin whose market they act on. A holding that waits for the end of a market
+lists under `blockers` what still stands in the way, with the command for each; `clear`, `liquidate` and
+`claim --portfolio` need no signature of the portfolio's owner. Shares in any token account of the wallet are told;
+`--share-account` and `--quote-account` choose the accounts.
+
 The waits are the programs' rules (see "The pool's shares"). How long locked shares can
 wait in a running market is not bounded here. A market without a price for longer than Core's bound refuses trades
 until anyone publishes a round again or winds it down (`a_third_party_prices_a_quiet_market_and_trades`).
 
-### Moving pool shares to a newer release
+### The released generation, and moving to a newer one
 
-Two steps, each signed by the holder: `request-redeem --min USDC --max-forfeit USDC` with the site of the released pool
-(all or nothing: a request the pool cannot pay in full comes back), then `request-deposit --amount USDC --min SHARES`
-with the site of the newer pool; each request is followed by `execute`. If the deposit fails the USDC stays with the
-holder. Of a released pool this client only does `request-redeem`, `execute`, `cancel` and `collect`.
+With the configuration of the released generation this client sells and reopens curve shares, and, once the market has
+started, does `request-redeem`, `execute`, `cancel` and `collect`; `status` shows the pool shares and every open request
+with its number. It does not read or move positions, free trading money or locked shares of that generation.
+
+A move to a newer release is two separate transactions, each signed by you. The newer release's addresses come from its
+own file in `protocol/devnet/releases` (put them in `new.json`); none is published yet.
+
+1. `status --config old.json`: note your pool shares and any open request.
+2. Note your USDC balance: `spl-token balance QUOTE_MINT --owner YOUR_ADDRESS --url URL`.
+3. `request-redeem --config old.json` without `--min` shows the figures. Then `request-redeem --config old.json
+   --min USDC --max-forfeit USDC --keypair key.json --send`; note the `nonce` it prints.
+4. Wait until `status` says `execute` for that number, then `execute --config old.json --nonce N --keypair key.json
+   --send`. A request that the pool cannot pay in full comes back as shares; if no usable price comes, `cancel
+   --nonce N` once `status` says so.
+5. Check the balance again, and that `status` no longer shows the shares. **Continue only if the USDC arrived**, and
+   deposit at most the difference: the deposit would otherwise spend USDC that you already had.
+6. `request-deposit --config new.json --amount DIFFERENCE --min SHARES --keypair key.json --send`, note its `nonce`, then
+   `execute --config new.json --nonce M` when `status` says so. If the deposit fails, the USDC stays yours.
 
 ## A new curve after an emptied pool
 

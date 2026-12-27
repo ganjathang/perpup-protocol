@@ -6,6 +6,14 @@
 import {readMarket, readPortfolio} from './core-accounts.mjs';
 import * as core from './instructions/core.mjs';
 
+/** Core's refusal of a portfolio that cannot bear its loss. Every other refusal says nothing about the portfolio. */
+export const CORE_INSOLVENT = 107;
+
+/** Why a refresh that was refused forbids what a command would do. */
+export const unrefreshed = code => (code === CORE_INSOLVENT
+  ? 'Core refuses the refresh (107): the position cannot bear its loss'
+  : `the refresh could not be simulated (${code}): nothing about the amounts is known, ask again`);
+
 export const need = (value, message) => {
   if (value === null || value === undefined) throw new Error(message);
   return value;
@@ -34,6 +42,10 @@ export const liquidation = (site, portfolio) =>
   core.liquidate({core: site.core, dex: site.dex, portfolio: portfolio.address, markets: openMarkets(portfolio.legs)});
 
 /** The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it. */
+/** Whether Core would liquidate the portfolio now. */
+export const liquidates = async (site, node, wallet, portfolio) =>
+  (await node.simulate([liquidation(site, portfolio)], wallet, [portfolio.address])).code === null;
+
 export async function refreshed(site, node, wallet, portfolios, addresses) {
   const instructions = portfolios.flatMap(portfolio => refresh(site, portfolio));
   if (!instructions.length) return {code: null, accounts: await node.load(addresses)};

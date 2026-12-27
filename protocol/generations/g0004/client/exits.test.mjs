@@ -7,28 +7,23 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {decodeBase58, encodeBase58} from '../../../../client/lib/solana.mjs';
-import {MAGIC, SIZE} from './core-accounts.mjs';
 import {parseSite, run} from './exit-cli.mjs';
+import {PORTFOLIO, SITE, address, coin, connection} from './exit-fixtures.mjs';
 import {COMMANDS, exitInstructions, withdrawable} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 
-const address = n => encodeBase58(Buffer.alloc(32, n));
-const SITE = Object.fromEntries(['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint', 'tokenProgram',
-  'mint'].map((name, i) => [name, address(i + 1)]).concat([['epoch', 0]]));
 const WALLET = address(40);
-const empty = {load: async addresses => addresses.map(() => null), list: async () => [], rent: async () => 0n, clock: async () => ({slot: 1n, now: 1n})};
+const ACCOUNTS = coin(WALLET);
+/** A node that knows the coin's curve and DEX and no holding of anybody. */
+const empty = {load: async addresses => addresses.map(k => (k === PORTFOLIO ? null : ACCOUNTS.get(k) ?? null)), list: async () => [],
+  rent: async () => 0n, clock: async () => ({slot: 1n, now: 1n})};
 
-/** A node that knows the clock and nothing else, and answers a simulation with `err`. */
-function fakeConnection(err = null) {
+/** A node that knows the coin and nothing of the wallet, and answers a simulation with `err`. */
+function fakeConnection(err = null, accounts = coin(WALLET)) {
   const calls = [];
-  const clock = Buffer.alloc(40);
-  return {calls,
-    getMultipleAccounts: async keys => ({value: keys.map(() => null)}),
+  const node = connection(new Map([...accounts].filter(([k]) => k !== PORTFOLIO)));
+  return {...node, calls,
     getProgramAccounts: async (program, filters) => { calls.push({program, filters}); return []; },
-    getMinimumBalanceForRentExemption: async size => size,
-    getAccountInfo: async () => ({data: clock}),
-    getLatestBlockhash: async () => ({blockhash: address(9), lastValidBlockHeight: 10}),
     simulate: async () => { calls.push('simulate'); return {err, logs: ['a log'], unitsConsumed: 5}; },
     sendRawTransaction: async () => { throw new Error('nothing may be sent'); },
   };
@@ -49,24 +44,17 @@ test('status asks a node for the portfolios of the wallet and nothing of a servi
   const {code, printed} = await cli(t, ['status', '--wallet', WALLET], connection);
   assert.equal(code, 0);
   assert.deepEqual(printed, [[]]);
-  assert.deepEqual(connection.calls, [{program: SITE.core, filters: [{dataSize: 904}, {memcmp: {offset: 40, bytes: WALLET}}]}]);
+  const owned = (program, size, offset) => ({program, filters: [{dataSize: size}, {memcmp: {offset, bytes: WALLET}}]});
+  assert.deepEqual(connection.calls, [owned('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 165, 32), owned(SITE.core, 904, 40)]);
 });
-
-/** A portfolio of the wallet with free money and no position. */
-function portfolio(capital) {
-  const data = Buffer.alloc(SIZE.portfolio);
-  data.writeUInt32LE(MAGIC.portfolio, 0);
-  for (const [offset, key] of [[8, SITE.dex], [40, WALLET]]) decodeBase58(key, 32).copy(data, offset);
-  data.writeBigUInt64LE(capital, 104);
-  return {owner: SITE.core, data};
-}
 
 test('a command without --send is only simulated and tells the refusal', async t => {
   const connection = fakeConnection({InstructionError: [3, {Custom: 107}]});
-  connection.getMultipleAccounts = async keys => ({value: keys.map(k => (k === address(41) ? portfolio(7n) : null))});
-  const {code, printed} = await cli(t, ['withdraw', '--wallet', WALLET, '--portfolio', address(41)], connection);
+  connection.getMultipleAccounts = async keys => ({value: keys.map(k => coin(WALLET).get(k) ?? null)});
+  const {code, printed} = await cli(t, ['withdraw', '--wallet', WALLET, '--portfolio', PORTFOLIO], connection);
   assert.equal(code, 1);
-  assert.deepEqual(printed, [{command: 'withdraw', simulation: {code: 107, unitsConsumed: 5, logs: ['a log']}, sent: false}]);
+  assert.equal(printed.length, 1);
+  assert.deepEqual([printed[0].simulation, printed[0].sent], [{code: 107, unitsConsumed: 5, logs: ['a log']}, false]);
   assert.ok(connection.calls.includes('simulate'));
 });
 

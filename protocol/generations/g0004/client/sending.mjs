@@ -1,81 +1,60 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// Sending with a journal on disk (the publisher's, locked here): a signed packet is written and synced before it
-// leaves, is followed by its signature until it is found or has expired, and nothing is signed while one is undecided.
-import {closeSync, fsyncSync, openSync, readFileSync, unlinkSync, writeFileSync} from 'node:fs';
-import {dirname, resolve} from 'node:path';
+// Sending with the journal of `journal.mjs`: a signed packet is on disk before it leaves, is followed by its signature
+// until it is found or has expired, and nothing is signed while one is undecided.
 import {Connection, compileLegacy, signTransaction} from '../../../../client/lib/solana.mjs';
-import {openJournal, reconcileDecision} from '../../curve-first-1/publisher/src/journal.mjs';
+
+export {withJournal} from './journal.mjs';
 
 const PREFLIGHT_REFUSED = -32002;
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
-const alive = pid => {
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
-};
-
-function lock(path) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try { return writeFileSync(path, String(process.pid), {flag: 'wx', mode: 0o600}); } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-    }
-    const holder = Number(readFileSync(path, 'utf8'));
-    if (!holder || alive(holder)) break;
-    unlinkSync(path);
+/**
+ * What the chain says of a packet: an outcome, `again` to send the same bytes, or nothing yet. It has expired only when
+ * the finalized block height is past its last valid one and the status was answered at a slot no older than that
+ * height's.
+ */
+async function ask(connection, {signature, lastValidBlockHeight}) {
+  const bank = await connection.call('getEpochInfo', [{commitment: 'finalized'}]);
+  const reply = await connection.call('getSignatureStatuses', [[signature], {searchTransactionHistory: true}]);
+  if (!Number.isSafeInteger(bank?.absoluteSlot) || !Number.isSafeInteger(bank.blockHeight) || reply?.value?.length !== 1) return {};
+  const [status] = reply.value;
+  if (status) {
+    if (status.confirmationStatus !== 'finalized') return {};
+    return status.err ? {outcome: 'failed', error: status.err} : {outcome: 'landed'};
   }
-  throw new Error(`another sender holds the journal (${path}); remove the file only if no sender runs`);
-}
-
-/** Runs `work` with the journal at `path`, held by this process alone. */
-export async function withJournal(path, work) {
-  const held = `${path}.lock`;
-  lock(held);
-  let journal;
-  try {
-    journal = openJournal(path);
-    const directory = openSync(dirname(resolve(path)), 'r');
-    try { fsyncSync(directory); } finally { closeSync(directory); }
-    return await work(journal);
-  } finally {
-    journal?.close();
-    unlinkSync(held);
-  }
+  if (bank.blockHeight <= lastValidBlockHeight) return {again: true};
+  return reply.context?.slot >= bank.absoluteSlot ? {outcome: 'expired'} : {};
 }
 
 /** Follows a journaled packet by its signature; the same bytes are sent again while they can still land. */
 export async function follow(connection, journal, packet, {pollMs = 1_000, polls = 180} = {}) {
-  const {id, signature, wire} = packet;
-  const lookup = async () => (await connection.getSignatureStatuses([signature], {searchTransactionHistory: true}))[0] ?? null;
+  const {signature, wire} = packet;
   for (let poll = 0; poll < polls; poll++) {
-    try {
-      const height = await connection.getBlockHeight('finalized');
-      let status = await lookup();
-      let decision = reconcileDecision(packet, status, height);
-      // Absence is taken only from two lookups after the height passed.
-      if (decision === 'expired') {
-        status = await lookup();
-        decision = reconcileDecision(packet, status, height);
+    // An unanswered question decides nothing.
+    const {outcome, error, again} = await ask(connection, packet).catch(() => ({}));
+    if (outcome) {
+      try { journal.status(signature, outcome); } catch (failure) {
+        throw new Error(`the transaction ${signature} ${outcome}, but the journal ${journal.path} could not be written `
+          + `(${failure.message}); the next run follows that signature again`);
       }
-      if (decision !== 'pending' && decision !== 'rebroadcast') {
-        journal.recordStatus(id, decision, status?.err ?? undefined);
-        return {signature, outcome: decision, ...(status?.err && {error: status.err})};
-      }
-      if (decision === 'rebroadcast') await connection.sendRawTransaction(Buffer.from(wire, 'base64'), {skipPreflight: true});
-    } catch {
-      // An unanswered question decides nothing.
+      return {signature, outcome, ...(error && {error})};
     }
+    if (again) await connection.sendRawTransaction(Buffer.from(wire, 'base64'), {skipPreflight: true}).catch(() => {});
     await sleep(pollMs);
   }
   return {signature, outcome: 'pending'};
 }
 
 /** Signs, journals, sends once and follows. */
-export async function sendJournaled(connection, journal, instructions, signer, {mint, command, ...waiting}) {
+export async function sendJournaled(connection, journal, instructions, signer, {command, ...waiting}) {
   const {blockhash, lastValidBlockHeight} = await connection.getLatestBlockhash();
   const {wire, signature} = signTransaction(compileLegacy(instructions, signer.publicKey, blockhash), [signer]);
-  const packet = {id: signature, mint, command, signature, wire: wire.toString('base64'), lastValidBlockHeight};
-  journal.recordPacket(packet);
+  const packet = {command, signature, wire: wire.toString('base64'), lastValidBlockHeight};
+  try { journal.packet(packet); } catch (failure) {
+    throw new Error(`the journal ${journal.path} could not be written, so nothing was sent: ${failure.message}`);
+  }
   try {
     await connection.sendRawTransaction(wire);
   } catch (error) {

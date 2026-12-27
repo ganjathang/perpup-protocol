@@ -64,3 +64,4 @@ include!("exits/markets.rs");
 include!("exits/safety.rs");
 include!("exits/requests.rs");
 include!("exits/cuts.rs");
+include!("exits/keyonly.rs");

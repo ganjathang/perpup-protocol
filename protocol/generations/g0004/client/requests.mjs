@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// What a pending request waits for, by the Wrapper's rules on cancellation and execution (`Wrapper/LpRules.lean`).
+// Which request a command acts on, and what a pending request waits for, by the Wrapper's rules on cancellation and execution (`Wrapper/LpRules.lean`).
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
+import {REQUEST_KIND, REQUEST_STATE, readPrice, readReference} from './pool-accounts.mjs';
+import {isEvidenceUsable} from './pool-values.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
 /** How far a reference price may be shown in a pool unit that is larger than its own, by the difference. */
@@ -44,4 +46,64 @@ export function requestStep({price, mintRef}, record, {slot, now}) {
   }
   return {send: 'execute', code, reason: 'execution needs a price published after the request; without one the owner cancels from slot '
     + `${record.requestSlot + POLICY.LP_CANCEL_MIN_SLOTS}`};
+}
+
+/** The request with that number, or the only one in that state; never a guess among several. */
+export function chooseRequest(records, state, nonce) {
+  const open = records.filter(record => record.state === state);
+  const found = nonce === undefined ? (open.length === 1 ? open[0] : undefined) : open.find(record => record.nonce === nonce);
+  if (found) return found;
+  const numbers = open.map(record => record.nonce).sort((a, b) => a - b).join(', ');
+  if (!open.length) throw new Error('there is no such request');
+  throw new Error(nonce === undefined ? `${open.length} requests are open: name one with --nonce (${numbers})`
+    : `there is no such request: --nonce is one of ${numbers}`);
+}
+
+/** Execution and cancellation pay the accounts of the request; an option naming another is not silently dropped. */
+export function refuseOther(command, named, record, chosen) {
+  for (const [name, option, recorded] of [['userQuote', '--quote-account', record.quoteAccount], ['userShares', '--share-account', record.shareAccount]]) {
+    if (name !== chosen && named[name] !== undefined && named[name] !== recorded) {
+      throw new Error(`${command} uses the account that the request recorded (${recorded}): ${option} ${named[name]} would not be used`);
+    }
+  }
+}
+
+export const requestSummary = record => ({nonce: record.nonce, request: record.address,
+  gives: `${record.amount} ${record.kind === REQUEST_KIND.deposit ? 'USDC base units' : 'shares'}, held by the pool since the request`,
+  leastReceived: `${record.minOut} ${record.kind === REQUEST_KIND.deposit ? 'shares' : 'USDC base units'}`,
+  usdcTo: record.quoteAccount, sharesTo: record.shareAccount, ...(record.lot !== undefined && {lot: record.lot})});
+
+export const collectSummary = (record, userQuote, userShares) => ({nonce: record.nonce, request: record.address,
+  receives: `${record.owedQuote} USDC base units and ${record.owedShares} shares`, usdcTo: userQuote, sharesTo: userShares});
+
+/**
+ * The next step of a pending request: `execute` only when the published price can be used now and `trial`, the
+ * execution simulated, is accepted.
+ */
+export async function nextStep(raw, record, clock, trial) {
+  const step = requestStep(raw, record, clock);
+  if (step.send !== 'execute') return step;
+  if (step.code) return {...step, send: null};
+  if (!isEvidenceUsable({price: readPrice(raw.price), mintRef: readReference(raw.mintRef)}, clock)) {
+    return {send: null, reason: 'the published price is too old or a movement limit is armed: execute once anyone has published a current one'};
+  }
+  const code = await trial();
+  return code === null ? step : {send: null, reason: `the execution is refused now (${code})`};
+}
+
+/** One row of `holdings`. */
+export const answer = (holding, amount, state, send, wait = null) => ({holding, amount, state, send, waits: wait});
+export const waits = (reason, needs, code) => ({reason, ...(needs && {needs}), ...(code && {code})});
+
+/** A request, or one row for each asset it still owes. `trial` simulates its execution. */
+export async function requestRows(raw, marketState, address, record, clock, trial) {
+  const holding = record.kind === REQUEST_KIND.deposit ? 'deposit request' : 'redemption request';
+  const out = (amount, state, send, wait) => ({...answer(holding, amount, state, send, wait), nonce: record.nonce, request: address});
+  if (record.state === REQUEST_STATE.collectible) {
+    return [['USDC', record.owedQuote], ['shares', record.owedShares]].filter(([, owed]) => owed > 0n)
+      .map(([asset, owed]) => ({...out(owed, `owed ${asset}`, 'collect'), asset}));
+  }
+  if (marketState !== 'active') return [out(record.amount, 'pending request', 'cancel')];
+  const step = await nextStep(raw, record, clock, trial);
+  return [out(record.amount, 'pending request', step.send, step.reason ? waits(step.reason, null, step.code) : null)];
 }

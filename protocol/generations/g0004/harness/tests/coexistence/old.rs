@@ -168,6 +168,16 @@ impl Released {
         let out = send_by(&mut self.world, &wallet(user), &[], &ixs);
         assert!(out.accepted, "released {user} {command}: {} from {}", out.error, out.program);
     }
+    /// The next step and number that the client's status tells of the user's pending redemption.
+    fn request_told(&self, user: &str) -> String {
+        let (slot, now) = self.world.now();
+        let (rent_base, rent_per_byte) = self.world.rent_terms();
+        let node = client::Node { slot, now, rent_base, rent_per_byte };
+        let told = client::ask(&self.world.sim, node, &self.site(), &wallet(user), None, &serde_json::json!({}));
+        let row = told["holdings"].as_array().and_then(|rows| rows.iter().find(|h| h["holding"] == "redemption request" && h["state"] == "pending request"));
+        let row = row.unwrap_or_else(|| panic!("{told}"));
+        format!("{} {}", row["send"].as_str().unwrap_or("-"), row["nonce"])
+    }
     pub fn cash(&self, user: &str) -> u64 { self.world.tokens(quote_of(user)) }
     /// The user's locked shares and the receipt, byte for byte.
     pub fn kept(&self, user: &str) -> (u64, Vec<u8>, Vec<u8>) {
@@ -191,8 +201,12 @@ impl Released {
         assert!(told["error"].as_str().is_some_and(|e| e.contains("would pay")), "{told}");
         // No lock: what the pool cannot pay in full comes back whole.
         self.sends(user, "request-redeem", serde_json::json!({ "minOut": least.to_string(), "maxForfeit": u64::MAX.to_string(), "nonce": 1 }));
+        // Status of the released line names the request, and recommends executing it only once it can happen.
+        assert_eq!(self.request_told(user), "- 1");
         self.world.priced(&p);
-        self.sends(user, "execute", serde_json::json!({ "nonce": 1 }));
+        assert_eq!(self.request_told(user), "execute 1");
+        // The one request that is pending needs no number.
+        self.sends(user, "execute", serde_json::json!({}));
         let paid = self.cash(user) - cash;
         assert!(paid >= least && self.world.tokens(self.world.shares(&p, user)) == 0, "{paid} {least}");
         paid

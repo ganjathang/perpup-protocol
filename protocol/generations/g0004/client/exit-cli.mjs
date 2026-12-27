@@ -11,22 +11,25 @@ import {parseArgs} from 'node:util';
 import {Connection, Keypair, decodeBase58, encodeBase58, simulate} from '../../../../client/lib/solana.mjs';
 import {CLOCK_SYSVAR} from '../../g0003/client/addresses.mjs';
 import {pack} from './bytes.mjs';
-import {COMMANDS, createTokenAccount, exitInstructions, readSite} from './exits.mjs';
+import {COMMANDS, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {follow, sendJournaled, withJournal} from './sending.mjs';
 
 const SITE = ['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint', 'tokenProgram', 'mint'];
 const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111';
-const NUMBERS = {shares: 'shares', amount: 'amount', min: 'minOut', limit: 'limit', 'max-forfeit': 'maxForfeit'};
+const NUMBERS = {shares: 'shares', amount: 'amount', min: 'minOut', limit: 'limit', 'max-forfeit': 'maxForfeit', 'max-rent': 'maxRent'};
 const ACCOUNTS = {'quote-account': 'userQuote', 'share-account': 'userShares'};
-/** The commands that pay the wallet or take from its two accounts. */
-const TOUCHES_TOKENS = ['sell', 'withdraw', 'cancel', 'collect', 'collect-locked', 'redeem', 'request-redeem', 'request-deposit', 'execute'];
-const EXIT = {landed: 0, failed: 1, pending: 3, expired: 4};
+/** `earlier`: a packet of an earlier run has landed, and the command of this run was not sent. */
+const EXIT = {landed: 0, failed: 1, pending: 3, expired: 4, earlier: 5};
+/** The base fee of the one signature; no priority fee is added. */
+const FEE_LAMPORTS = 5_000n;
 const SMALL = ['nonce', 'lot', 'flags'];
 const USAGE = `Usage: node exit-cli.mjs status|${COMMANDS.join('|')} --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
   [--send] [--journal FILE] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--limit PRICE] [--nonce N] [--lot N]
-  [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS]
-A redemption needs --min and --max-forfeit and is all or nothing (--flags 4); --flags 0 allows locking, 1 accepts nothing.`;
+  [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
+A redemption needs --min and --max-forfeit and is all or nothing (--flags 4); --flags 0 allows locking, 1 allows locking
+and accepts a payment of nothing, 5 accepts nothing without locking. Amounts are in base units (6 decimals).
+Exit codes: 0 done, 1 refused or not sent, 3 undecided, 4 expired, 5 an earlier transaction landed and this command was not sent.`;
 
 /** The public addresses of the programs and of one coin, with its epoch. */
 export function parseSite(text) {
@@ -41,12 +44,20 @@ export function parseSite(text) {
 
 const computeLimit = units => ({programId: COMPUTE_BUDGET, keys: [], data: pack(['u8', 2], ['u32', units])});
 const UNITS = 1_400_000;
+/** The most accounts that a node answers in one read. */
+const READ_LIMIT = 100;
 
 /** A node as `exits.mjs` reads it. */
 export function nodeOf(connection) {
   const data = account => account && {owner: account.owner, data: account.data};
   return {
-    load: async addresses => (await connection.getMultipleAccounts(addresses)).value.map(data),
+    load: async addresses => {
+      const found = [];
+      for (let at = 0; at < addresses.length; at += READ_LIMIT) {
+        found.push(...(await connection.getMultipleAccounts(addresses.slice(at, at + READ_LIMIT))).value.map(data));
+      }
+      return found;
+    },
     list: async (program, size, offset, key) => (await connection.getProgramAccounts(program,
       [{dataSize: size}, {memcmp: {offset, bytes: encodeBase58(pack(['key', key]))}}])).map(found => found.pubkey),
     rent: async size => BigInt(await connection.getMinimumBalanceForRentExemption(size)),
@@ -82,39 +93,38 @@ export async function run(argv, {connectionOf = url => new Connection(url), prin
   for (const [option, name] of Object.entries(ACCOUNTS)) if (values[option] !== undefined) args[name] = values[option];
   for (const name of SMALL) if (values[name] !== undefined) args[name] = Number(values[name]);
   const prepare = async () => {
-    const built = await exitInstructions(site, node, wallet, command, args);
-    const {curve} = await readSite(site, node);
-    // The wallet's own two accounts, so that a payment has somewhere to go.
-    const mints = TOUCHES_TOKENS.includes(command) ? [site.quoteMint, ...(curve ? [curve.shareMint] : [])] : [];
-    const instructions = [computeLimit(UNITS), ...mints.map(mint => createTokenAccount(wallet, mint)), ...built];
-    const {code, logs, unitsConsumed} = await simulate(connection, instructions, signer ?? {publicKey: wallet});
+    const {instructions, summary, funding} = await transaction(site, node, wallet, command, args);
+    const all = [computeLimit(UNITS), ...instructions];
+    const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet});
     const simulation = {code, unitsConsumed, logs: code === null ? [] : logs.slice(-8)};
-    return {instructions, simulation, ...(built.funding && {funding: built.funding})};
+    return {instructions: all, simulation, shown: {command, wallet, summary, funding, feeLamports: FEE_LAMPORTS}};
   };
   if (!values.send) {
-    const {simulation, funding} = await prepare();
-    print(text({command, simulation, ...(funding && {funding}), sent: false}));
+    const {simulation, shown} = await prepare();
+    print(text({...shown, simulation, sent: false}));
     return simulation.code === null ? 0 : 1;
   }
-  return withJournal(values.journal ?? `${values.config}.journal`, async journal => {
+  const identity = {genesis: await connection.getGenesisHash(), signer: wallet, register: site.register};
+  const named = [identity.genesis, identity.signer, identity.register].map(part => part.slice(0, 8)).join('-');
+  return withJournal(values.journal ?? `${values.config}.${named}.journal`, identity, async journal => {
     const waiting = {pollMs, polls};
     const undecided = journal.unresolved();
     if (undecided.length) {
-      let code = 0;
+      let code = EXIT.earlier;
       for (const packet of undecided) {
         const result = await follow(connection, journal, packet, waiting);
         print(text({command: packet.command, earlier: true, ...result}));
-        code = Math.max(code, EXIT[result.outcome]);
+        if (result.outcome !== 'landed') code = EXIT[result.outcome];
       }
       return code;
     }
-    const {instructions, simulation, funding} = await prepare();
+    const {instructions, simulation, shown} = await prepare();
     if (simulation.code !== null) {
-      print(text({command, simulation, sent: false}));
+      print(text({...shown, simulation, sent: false}));
       return 1;
     }
-    if (funding) print(text({command, funding}));
-    const result = await sendJournaled(connection, journal, instructions, signer, {mint: site.mint, command, ...waiting});
+    print(text(shown));
+    const result = await sendJournaled(connection, journal, instructions, signer, {command, ...waiting});
     print(text({command, sent: true, ...result}));
     return EXIT[result.outcome];
   });

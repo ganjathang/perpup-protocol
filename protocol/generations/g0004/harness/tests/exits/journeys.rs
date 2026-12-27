@@ -104,7 +104,7 @@ fn every_holding_leaves_after_the_price_stopped() {
     let shares = world.held(&p, "bob");
     assert!(world.told(coin, "bob").contains(&"pool shares: request-redeem waits 1407".to_string()));
     world.does(coin, "bob", "request-redeem", serde_json::json!({ "nonce": 1, "lot": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() }));
-    assert_eq!(world.told(coin, "bob"), ["redemption request: execute waits 1434"]);
+    assert_eq!(world.told(coin, "bob"), ["redemption request: - waits 1434"]);
     let execute = world.command(coin, "bob", "execute", serde_json::json!({ "nonce": 1 }));
     let out = send_by(&mut world.clone(), &wallet("bob"), &[], &[vec![compute_limit(1_400_000)], execute].concat());
     assert!(!out.accepted && out.error.contains("Custom(1432)"), "{}", out.error);

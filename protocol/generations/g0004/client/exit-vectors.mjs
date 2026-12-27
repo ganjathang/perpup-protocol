@@ -6,7 +6,7 @@
 // `{simulate}` a transaction.
 // Usage: node exit-vectors.mjs <json>
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
-import {exitInstructions} from './exits.mjs';
+import {transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 
 const input = JSON.parse(process.argv[2]);
@@ -41,13 +41,13 @@ const node = {
   },
 };
 
-for (const big of command ? ['amount', 'minOut', 'limit', 'shares', 'maxForfeit'] : []) if (args[big] !== undefined) args[big] = BigInt(args[big]);
+for (const big of command ? ['amount', 'minOut', 'limit', 'shares', 'maxForfeit', 'maxRent'] : []) if (args[big] !== undefined) args[big] = BigInt(args[big]);
 
 const text = value => JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
 try {
   if (command) {
-    const built = await exitInstructions(site, node, wallet, command, args);
-    console.log(text({built: built.map(hex), funding: built.funding}));
+    const {instructions, funding, summary} = await transaction(site, node, wallet, command, args);
+    console.log(text({built: instructions.map(hex), funding, summary}));
   } else console.log(text({holdings: await holdings(site, node, wallet)}));
 } catch (error) {
   console.log(text(error instanceof Missing ? error.what : {error: error.message}));

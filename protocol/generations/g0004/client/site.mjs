@@ -75,13 +75,19 @@ function checkCurve(site, curve, poolKey, pool) {
   }
 }
 
-/** The DEX of this line's site, where the chain has it, with its quote mint and vault. */
-async function checkDex(site, node) {
+const PHASE_GRADUATED = 2;
+const NO_KEY = '11111111111111111111111111111111';
+
+/** The DEX of the site, which the chain has and Core owns; `layout` also reads its quote mint and vault. */
+async function checkDex(site, node, layout) {
   const [account] = await node.load([site.dex]);
-  if (!account) return;
-  const dex = need(readDex(account, site.core), 'DEX of this core at the dex address');
-  agree('quoteMint', dex.quoteMint, site.quoteMint);
-  agree('vault', dex.vaultPda, site.vault);
+  agree('the owner of the DEX', need(account, 'account at the dex address').owner, site.core);
+  const dex = readDex(account, site.core);
+  if (layout) need(dex, 'DEX of this core at the dex address');
+  if (dex && layout !== false) {
+    agree('quoteMint', dex.quoteMint, site.quoteMint);
+    agree('vault', dex.vaultPda, site.vault);
+  }
 }
 
 /** The coin's curve and, once its market has started, its pool with every account an instruction on it names. */
@@ -89,17 +95,27 @@ export async function readSite(site, node) {
   const curveKey = curveAddresses(site.curve, site.mint, site.epoch).curve;
   const poolKey = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, 0n).pool;
   const [curveAccount, poolAccount] = await node.load([curveKey, poolKey]);
-  const curve = curveAccount?.owner === site.curve ? {key: curveKey, ...decodeAccount('curve', curveAccount.data)} : null;
+  need(curveAccount?.owner === site.curve, 'curve of this mint and epoch under the curve program (wrong cluster, mint or epoch?)');
+  const curve = {key: curveKey, ...decodeAccount('curve', curveAccount.data)};
+  agree('mint', curve.mint, site.mint);
+  agree('epoch', curve.epoch, site.epoch);
   const older = readReleasedPool(poolAccount, site.wrapper);
   if (older) {
-    checkCurve(site, need(curve, 'curve of the pool'), poolKey, older);
+    await checkDex(site, node, false);
+    checkCurve(site, curve, poolKey, older);
     const release = await releaseOf(site, node, older.release);
     return {curve, pool: null, released: {record: older, key: poolKey, context: poolContext(release, poolKey, older)}};
   }
-  await checkDex(site, node);
   const pool = readShares(poolAccount, site.wrapper);
-  if (!pool) return {curve, pool: null};
-  checkCurve(site, need(curve, 'curve of the pool'), poolKey, pool);
+  if (!pool) {
+    need(curve.phase < PHASE_GRADUATED, 'pool under the wrapper, although the market of this coin has started');
+    await checkDex(site, node);
+    // A full curve names the release that its market would start with.
+    if (curve.release !== NO_KEY) await releaseOf(site, node, curve.release);
+    return {curve, pool: null};
+  }
+  await checkDex(site, node, true);
+  checkCurve(site, curve, poolKey, pool);
   const release = await releaseOf(site, node, pool.release);
   const at = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, pool.number);
   const accounts = await node.load([pool.market, pool.portfolio, pool.shareMint, pool.price, pool.mintRef]);
