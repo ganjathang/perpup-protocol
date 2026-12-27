@@ -71,7 +71,7 @@ bound; anyone can then reserve again under the next number.
 
 The matcher's ceiling is twice `C0`, and Core's market ceiling can be the tighter of the two, also below `C0` after the
 price fell. Core then refuses a fill that adds contracts to the market (error 114, the whole fill, no smaller one), so
-openings end first; a close that hands a position to the pool adds none and is not refused. `openingRoom` in
+openings end first; a close that hands a position to the pool adds none and is not refused for it. `openingRoom` in
 `client/graduation.mjs` says for one direction what the next fill takes (against the pool's own position: what it holds,
 which the ceiling does not bind) and what that and one adding fill take together. What accounts that fill the
 ceiling on purpose can do is under [limits](../../../docs/TRUST.md#its-limits).
@@ -822,22 +822,20 @@ A built-in program does not show the limits or the compute of a compiled wallet'
 key and from the program wallet; the copies differ only in the owner that the trading account records. Quote, positions
 and the holder's money are compared with values computed in the test. A refusal names its instruction, program and error;
 the matcher is called in that instruction, and it succeeds before every refusal of Core. No row is refused by Core before
-the quote. **Today the two are not equal**, which has to
-change before a deployment. `EQUAL_CLOSE` in that file selects the expectation: `false` records the difference, `true`
-asks for the same result in every row.
+the quote. **Both get the same in every row**, and the market, the pool, the matcher's account and the trading account end
+with the same bytes, the recorded owner aside.
 
-| Close that adds to the pool | Plain key | Program wallet |
-| --- | --- | --- |
-| Pool flat, or with room for the whole close | filled | the same |
-| Room for a part only | the whole close | cut to the room of an opening |
-| Room for a part only, limit one tick inside the plain key's price | refused (`InvalidArgument`) | the cut part is filled |
-| Room for a part only, "only reduce" for twice the position | refused (`InvalidArgument`) | the cut part is filled |
-| Pool at its capacity, or between one and two capacities | filled | refused (114) |
-| Pool at twice its capacity | refused (114) | the same |
-| Mark of 5, both directions; buy at the highest mark | filled at the cut-off price | refused (130), with room too |
+| Close that adds to the pool | Plain key and program wallet |
+| --- | --- |
+| Pool flat, or with room for the whole close | filled |
+| Room for a part only | filled for that part, as an opening is |
+| Limit one tick inside the price | refused (`InvalidArgument`) |
+| Pool at its capacity or above it | refused (114) |
+| Mark of 5, both directions; buy at the highest mark | refused (130), with room too |
 
-Openings and increases get the same result from both, and "only reduce" that is not true fills nothing for either; where
-the pool is full, the plain key is refused by Core and the wallet by the matcher.
+Openings and increases get the same from both, and "only reduce" that is not true fills nothing for either.
+`harness/tests/matcher/settlement.rs` compares both in further states: a side that a liquidation cut or reset, a position
+worth no contract, a market that a debt ended, an old price, a wind-down, and a close of one position among 1 to 8.
 
 ## Getting out with a key and a public node
 
