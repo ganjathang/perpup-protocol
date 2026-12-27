@@ -254,7 +254,8 @@ theorem open_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok 
     their curve. A step is one accepted instruction from the loader's state, with `key` at the curve's position; it finds the
     byte that the step before left.
 
-    What the steps leave out is a premise: between two of them nothing changes the length and the phase byte of the account. The
+    What the steps leave out is a premise: the next instruction finds an account with data and with the phase byte that the step
+    before left. That transactions on a chain give such a history, also if the account is removed and made again, is not shown. The
     runtime lets only the program itself change the data of its account, and `openCurve` writes one byte, the mark `overtaken`,
     into a curve that stands at another position (`markOvertaken`); that byte is not the phase. -/
 inductive Lived (program key : Pubkey) (p : Option UInt8) : Option UInt8 → Nat → Nat → Prop
@@ -323,7 +324,7 @@ theorem hands_over_once {program key : Pubkey} {p q : Option UInt8} {h f : Nat} 
 
 /-! ### One record for a coin and an epoch, from the loader's state -/
 
-/-- **The record in use stands at the place of its coin and epoch.** `x` is an accepted `openCurve` and `y` an accepted instruction of
+/-- **The record in use names the coin and epoch that it was opened for, and stands at their place.** `x` is an accepted `openCurve` and `y` an accepted instruction of
     another kind on the same account of the same program. The two lists of seeds have no common address unless they are the same
     (`Apart`). -/
 theorem record_in_place {x y : Instr} {t t' : SvmState} (b : x.Small) (opened : entrypoint ACC_MEM_LO x.state = .ok () t)
@@ -333,8 +334,10 @@ theorem record_in_place {x y : Instr} {t t' : SvmState} (b : x.Small) (opened : 
       (seeds curveTag (byteArrayReadPubkey (curveOf y).data Crv.mint.toNat)
         [byteArrayRead (curveOf y).data 12, byteArrayRead (curveOf y).data 13])
       (seeds curveTag (byteArrayReadPubkey x.data 1) [byteArrayRead x.data 33, byteArrayRead x.data 34])) :
-    CurvePlace.Place x.program (byteArrayReadPubkey (curveOf y).data Crv.mint.toNat)
-      [byteArrayRead (curveOf y).data 12, byteArrayRead (curveOf y).data 13] (x.key 1) := by
+    byteArrayReadPubkey (curveOf y).data Crv.mint.toNat = byteArrayReadPubkey x.data 1 ∧
+      [byteArrayRead (curveOf y).data 12, byteArrayRead (curveOf y).data 13] = [byteArrayRead x.data 33, byteArrayRead x.data 34] ∧
+      CurvePlace.Place x.program (byteArrayReadPubkey (curveOf y).data Crv.mint.toNat)
+        [byteArrayRead (curveOf y).data 12, byteArrayRead (curveOf y).data 13] (x.key 1) := by
   have place := (accepted_in_use b' used later).place
   rw [one, same] at place
   exact CurvePlace.in_place (open_from_loader b opened op).2 place apart

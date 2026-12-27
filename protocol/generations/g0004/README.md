@@ -122,9 +122,9 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `checks_unstarted`, `record_marks` | Successful checks of a handover read the phase open or frozen; the successful record write leaves the handover phase |
 | `handover_whole`, `finalize_ends`, `sweep_phase` | An accepted `handover` found the curve open or frozen and leaves it in the handover phase, at the end of the instruction and after all its calls. An accepted `finalize` found the handover phase and leaves the graduated phase and a recorded reserve of zero. An accepted `sweep` found another phase than the handover and leaves the phase as it was, if the curve's key is none of the keys of the four accounts that its calls may write |
 | `accepted_turn` | **The phase of a curve, for every accepted instruction of the Curve**, from the loader's state on. `openCurve` found an account without data; a purchase, a sale and a reset found the curve open, a reopening found it frozen and leaves it open; `sweep`, `handover` and `finalize` as in the row above. Which phase an opening, a purchase, a sale and a reset leave is not part of it |
-| `hands_over_once` | **A curve hands its reserve over at most once and is finalized at most once.** For any number of accepted instructions of the Curve with one account as the curve, in any order and beginning with any phase: at most one is a `handover` and at most one a `finalize`; behind the `handover` the phase is handover or graduated, and behind the `finalize` graduated. The premise is that between two of them the phase byte, or that the account has none, stays as it was |
-| `open_place`, `opens_once`, `open_from_loader` | An accepted `openCurve` found account 1 without data and at the canonical address of the coin and the epoch that its data names. Two accepted ones of the same program for the same coin and epoch were given the same account, and the second found it without data, too. So a coin and an epoch have one place for a curve record |
-| `accepted_in_use`, `record_in_place` | Every other accepted instruction of the Curve was given an account of that program with the length and mark of a record, whose key is an address of the coin and epoch that the record names. If that account is the one that an accepted `openCurve` opened, these are the coin and epoch that it was opened for and the address is the canonical one, under the assumption about addresses below |
+| `hands_over_once` | **A curve hands its reserve over at most once and is finalized at most once.** For any number of accepted instructions of the Curve with one account as the curve, in any order and beginning with any phase: at most one is a `handover` and at most one a `finalize`; behind the `handover` the phase is handover or graduated, and behind the `finalize` graduated. The premise is the history `Lived`: each instruction finds the phase byte that the one before left |
+| `open_place`, `opens_once`, `open_from_loader` | An accepted `openCurve` found account 1 without data and at the canonical address of the coin and the epoch that its data names. Two accepted ones of the same program for the same coin and epoch were given the same account, and the second found it without data, too. So a coin and an epoch have one place for a curve record. That the record stays there between instructions is not part of it |
+| `accepted_in_use`, `record_in_place` | Every other accepted instruction of the Curve was given an account of that program with the length and mark of a record, whose key is an address of the coin and epoch that the record names. If an accepted `openCurve` of the same program was given an account with this key, the record names the coin and epoch of that opening and the key is their canonical address (`record_in_place`), under the assumption about addresses below |
 | `serves_one_account` | `serves_own_curve` with one account: if the records that `reserveMarket` and `graduate` were given stand each at the canonical address of its coin and epoch, the two are the same account |
 | `reservation_run`, `reserve_money` | An accepted `ReserveMarket` is cut before its accounts are created (`m`), after that (`n`) and at its call of the program in position 8 (`x`) (`ReserveRun`). Under the conditions below, from `m` to the end: accounts outside positions 0 to 4 that lie beside those keep their header except lamports and their first 4,104 data bytes. At the call, the words of the instruction block name account 8's key as the program, op 2, the ceiling that `reservedCeiling` returned (three quarters of `M`, rounded up), the policy's staleness bound and, as the one who gets the rent back, the payer's key as read after the accounts were created. The whole call is in `reserve_call` below |
 | `ten_of_entry`, `reserve_money_from_entry` | `reserve_money` with premises about the entry only: the checks before the creation call nobody and leave the list of the ten accounts as it was, so the statement holds from the entry to the end. The payer's key in the block is still the one read after the accounts were created |
@@ -184,9 +184,13 @@ About the functions of the programs, not the compiled binary, and about one acce
   evaluated over all 256 bumps. Both theorems need the layout at the entry (`Ten`, `Laid`) and the instruction data and the
   program's id above the stack, as the loader leaves them.
 - `record_in_place` makes the same assumption (`Apart`) for the two lists of seeds of the curve record: with the coin and epoch
-  that it names, and with those that it was opened for. `serves_one_account` has the premises of `serves_own_curve`.
-- `hands_over_once` is about the Curve's own instructions. That nothing else changes the phase between them is its premise: only the
-  program that owns an account may write its data, which is a rule of the runtime.
+  that it names, and with those that it was opened for. `serves_one_account` has the premises of
+  `serves_own_curve`, and both records that it is given have to stand at the canonical address of their coin and epoch.
+- `hands_over_once` assumes a history `Lived`: accepted instructions of one Curve program with one key as the curve, each with a
+  `Small` input, and each finds the phase that the one before left. That the transactions of a chain give such a history, also if
+  the account is removed and made again, is not proved. Two things speak for it: only the program that owns an account may write
+  its data, which is a rule of the runtime, and the one write of the Curve into another curve's record, the mark `overtaken`, is
+  another byte.
 - `reserve_call` has the premises of `reserve_money_from_entry`, and the instruction data and the program's id lie above the stack.
 - `terms_asked` and `handed_closes` assume that Core receives the bytes that stand in the Wrapper's memory at the call
   (`Handed`), and `handed_closes` also that Core accepted that call.
@@ -253,8 +257,9 @@ Still open about the reservation:
   pool that an accepted `AssertGraduationV1` names, the beginning of its history is proved (`graduated_on_chain`), with three
   premises that the Verifier does not check: the pool has no lot with shares yet, no epoch record stands at an address of the pool,
   and the share mint is not the release escrow.
-- That the calls behind the write of the graduated phase in `FinalizeHandover`, and transactions in between, leave the Curve's record
-  alone rests on the runtime's rule that only the owner writes the data of an account.
+- That the transactions of a chain keep a curve's phase between its uses, so that they are a history `Lived`. Within one
+  `FinalizeHandover` nothing is open: it calls the Verifier and the Register before it writes the graduated phase, and
+  `finalize_ends` states phase and reserve at its end.
 - That nothing else changes the market between the reservation and its end. Core lets anybody wind down a market with an old
   price, and resolve it; the closing can then go on from there. The order of the three calls with others between them is not
   part of the theorems.

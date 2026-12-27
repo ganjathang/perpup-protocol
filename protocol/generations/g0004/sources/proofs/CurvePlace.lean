@@ -490,16 +490,18 @@ theorem Place.at {program coin key : Pubkey} {epoch : List UInt8} (p : Place pro
 
 /-- **The record in use is the one of its coin and epoch.** An accepted `openCurve` made the account `key` for a coin and an epoch, and
     an accepted `curveRecord` later found a coin and an epoch in the record there. If the two lists of seeds have no common address
-    unless they are the same (`Apart`), then the account stands at the canonical address of what its record names. -/
+    unless they are the same (`Apart`), then the record names the coin and epoch that it was opened for, and the
+    account stands at their canonical address. -/
 theorem in_place {program coin coin' key : Pubkey} {epoch epoch' : List UInt8} (opened : Place program coin' epoch' key)
     (used : MarketUse.At program (seeds curveTag coin epoch) key)
-    (apart : MarketUse.Apart program (seeds curveTag coin epoch) (seeds curveTag coin' epoch')) : Place program coin epoch key := by
+    (apart : MarketUse.Apart program (seeds curveTag coin epoch) (seeds curveTag coin' epoch')) :
+    coin = coin' ∧ epoch = epoch' ∧ Place program coin epoch key := by
   obtain ⟨rfl, rfl⟩ := MarketUse.seeds_same (apart key used opened.at)
-  exact opened
+  exact ⟨rfl, rfl, opened⟩
 
 /-- **A coin and an epoch have one curve record**, stated for two accepted runs of `openCurve`: if both name the same program, the
-    same coin and the same epoch, both were given the same account. The second one found no data there, so it cannot follow the
-    first while the record stays. -/
+    same coin and the same epoch, both were given the same account. The second one found no data there either. Whether the
+    record stays in between is not said. -/
 theorem opens_once {arr data program arr' data' program' : UInt64} {n n' : Nat} {u u' : Unit} {s t s' t' : SvmState}
     (first : openCurve arr data program s = .ok u t) (i : Input s arr n) (big : 11 < n) (room : 1000 ≤ s.stackSp.toNat)
     (nd : Near s data) (ng : Near s program) (second : openCurve arr' data' program' s' = .ok u' t') (i' : Input s' arr' n')
