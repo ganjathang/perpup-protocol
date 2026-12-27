@@ -57,7 +57,7 @@ for (const [name, refusal] of [['does not index the key', NOT_INDEXED], ['forbid
     assert.match(message, /^getProgramAccounts at --rpc: (error -\d+|HTTP 403)\n/);
     assert.match(message, /did not list accounts/);
     assert.match(message, UNKNOWN);
-    assert.match(message, /Give --rpc a node that answers getProgramAccounts/);
+    assert.match(message, /[Gg]ive --rpc a node that answers getProgramAccounts/);
   });
 }
 
@@ -124,4 +124,10 @@ test('a simulation without an explicit result is not an accepted dry run', async
   };
   const message = await failure(t, {url: 'http://node', fetchImpl, command: ['reopen']});
   assert.match(message, /^simulateTransaction at --rpc: no readable answer\n/);
+});
+
+test('a 403 on the listing names both causes and both ways out', async t => {
+  const message = await failure(t, {url: 'http://node', fetchImpl: node('getProgramAccounts', reply(403, {}))});
+  assert.match(message, /may not offer the listing, or not allow this access/);
+  assert.match(message, /Check the access in the address given with --rpc, or give --rpc a node that answers getProgramAccounts/);
 });

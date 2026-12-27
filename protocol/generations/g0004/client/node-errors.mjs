@@ -32,7 +32,10 @@ export function explainNode(error) {
   let advice;
   if (status === 429 || code === 429) advice = `The node limits requests. Wait a minute and run the same command again, or ${elsewhere}.`;
   else if (status === 401) advice = `The node refuses access. Check the address given with ${option}, or ${elsewhere}.`;
-  else if (method === 'getProgramAccounts') {
+  else if (method === 'getProgramAccounts' && status === 403) {
+    advice = `The node did not list accounts: it may not offer the listing, or not allow this access. Check the access in the address `
+      + `given with ${option}, or give ${option} a node that answers getProgramAccounts.`;
+  } else if (method === 'getProgramAccounts') {
     advice = `The node did not list accounts, which the client needs to find holdings. Give ${option} a node that answers `
       + 'getProgramAccounts, another public one or your own.';
   } else if (status === 403) advice = `The node refuses access. Check the address given with ${option}, or ${elsewhere}.`;
