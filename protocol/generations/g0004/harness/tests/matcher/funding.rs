@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
-//! What a close leaves the pool with is at most two fifteenths of its money as notional, so the margin of a quoted
-//! fill is funded. The client's quote and `poolCanFund` say the same from the same numbers.
+//! What a fill that adds leaves the pool with is at most a fifteenth of its money as notional, so the margin of a
+//! quoted fill is funded. The client's quote and `poolCanFund` say the same from the same numbers.
 
 use std::process::Command;
 
@@ -19,7 +19,7 @@ fn client(money: u64, units: u64) -> Value {
          const ask = {{takerBuys: 0n, oldPrice: 0n, makerSide: 0n, qty: {units}n, mark: {MARK}n, bandBps: 1667n,
            makerContracts: 0n}};
          const market = {{imBps: 3334n, mmBps: 1667n, feeBps: 10n, minMargin: 1n}};
-         const got = quote({{money: {money}n, ...settings}}, ask, true);
+         const got = quote({{money: {money}n, ...settings}}, ask);
          console.log(JSON.stringify(got.error ? {{error: Number(got.error)}} : {{price: String(got.price), qty: String(got.qty),
            ok: poolCanFund({{capital: {money}n, totalLockedMm: 0n}}, ask, got, market)}}));"
     );
@@ -61,7 +61,7 @@ fn a_quoted_handover_is_funded() {
     }
 }
 
-/// A pool that holds more than twice its capacity, with nothing beyond its margin: more is refused, less is filled.
+/// A pool that holds more than its capacity, with nothing beyond its margin: more is refused, less is filled.
 #[test]
 fn a_pool_above_its_ceiling_can_only_reduce() {
     let mut w = World::new(1_500 * ONE, WORKING);

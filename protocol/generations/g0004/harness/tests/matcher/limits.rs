@@ -206,7 +206,7 @@ fn compute_of_a_trade() {
     };
     measure(&mut w, "open a flat pool", buy(40 * ONE));
     measure(&mut w, "add up to the capacity", buy(60 * ONE));
-    measure(&mut w, "a close above the capacity", sell(60 * ONE));
+    measure(&mut w, "a close of a part", sell(60 * ONE));
     for _ in 0..7 {
         let market = w.market();
         let ix = w.trade_in(market, &ann, &other, ONE);
@@ -235,7 +235,7 @@ fn opening(mark: u64, base: u64, buys: bool) -> Result<Quote, String> {
 }
 
 fn refused(got: Result<Quote, String>) {
-    let error = got.expect_err("the opening must be refused");
+    let error = got.expect_err("the fill must be refused");
     assert!(error.contains("Custom(130)"), "{error}");
 }
 
@@ -255,10 +255,10 @@ fn the_last_marks_at_which_an_opening_is_quoted() {
     }
 }
 
-/// A taker who only reduces stays quoted at the cut-off price. At the highest mark that is the mark for a buy, and the
-/// pool takes the position for nothing: it loses its trading fee, 10 bps here, 1,000 of money per contract.
+/// A close that adds to the pool is refused as an opening is where the price does not fit, so the pool never takes a
+/// position on for less than the half-spread.
 #[test]
-fn a_close_at_the_cut_off_price_costs_the_pool_its_fee() {
+fn a_close_that_adds_has_no_cut_off_price() {
     let settings = Settings { base_capacity: ONE, max_oi: 2 * ONE, ..WORKING };
     let money = 15 * MAX_PRICE;
     let mut w = World::at(MAX_PRICE, money, settings);
@@ -266,6 +266,6 @@ fn a_close_at_the_cut_off_price_costs_the_pool_its_fee() {
     let pair = w.trade_ix(&bob, &ann, ONE);
     w.send(&[pair], &[&bob.key, &ann.key]).unwrap();
     let before = w.money(w.pool.portfolio);
-    assert_eq!(w.fill(&ann, buy(ONE).closing()).unwrap(), Quote { price: MAX_PRICE, qty: ONE });
-    assert_eq!(before - w.money(w.pool.portfolio), 1_000 * ONE);
+    refused(w.fill(&ann, buy(ONE).closing()));
+    assert_eq!(before, w.money(w.pool.portfolio));
 }

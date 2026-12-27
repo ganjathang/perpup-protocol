@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
-//! The compiled matcher and `client/matcher.mjs` on the same inputs. A case whose fill Core holds to "only reduce"
-//! runs below `FORWARD`, which stands for Core: it owns the maker's portfolio and its own data is the trade.
+//! The compiled matcher and `client/matcher.mjs` on the same inputs. Every case is asked twice: directly, and by
+//! `FORWARD`, which owns the maker's portfolio and whose own data is a trade that says "only reduce". The answer is
+//! the same.
 
 use std::process::Command;
 
@@ -44,7 +45,6 @@ fn run(profile: &str) {
     let mut answered = 0;
     let all = cases();
     for (i, case) in all.iter().enumerate() {
-        let closes = case["closes"].as_bool().unwrap();
         let settings = Settings {
             depth: number(case, "depth"), half_spread: number(case, "halfSpread"), skew: number(case, "skew"),
             slope: number(case, "slope"), max_oi: number(case, "maxOi"),
@@ -54,43 +54,45 @@ fn run(profile: &str) {
         let mut maker = vec![0; 904];
         maker[104..112].copy_from_slice(&number(case, "capital").to_le_bytes());
         maker[112..120].copy_from_slice(&number(case, "totalLockedMm").to_le_bytes());
-        put(&mut w.svm, portfolio, if closes { FORWARD } else { CORE }, maker);
         let data = request(case, 41 + i as u64, 7);
         let quote_accounts = vec![
             AccountMeta::new(context, false), AccountMeta::new_readonly(portfolio, false),
             AccountMeta::new_readonly(INSTRUCTIONS, false),
         ];
-        let instruction = if closes {
-            put(&mut w.svm, scratch, CORE, data);
-            let mut order = vec![23, 1, number(case, "takerBuys") as u8];
-            order.extend_from_slice(&number(case, "qty").to_le_bytes());
-            order.extend_from_slice(&1u64.to_le_bytes());
-            let mut accounts = vec![AccountMeta::new_readonly(MATCHER, false), AccountMeta::new_readonly(scratch, false)];
-            accounts.extend(quote_accounts);
-            Instruction { program_id: FORWARD, accounts, data: order }
-        } else {
-            Instruction { program_id: MATCHER, accounts: quote_accounts, data }
-        };
-        let got = w.send(&[instruction], &[]);
-        let expect = &case["expect"];
-        match expect.get("error") {
-            Some(code) => {
-                let code = code.as_u64().unwrap();
-                let error = got.expect_err(&format!("case {i} must be refused with {code}: {case}"));
-                assert!(error.contains(&format!("Custom({code})")), "case {i}: {error}, not {code}: {case}");
-            }
-            None => {
-                got.unwrap_or_else(|e| panic!("case {i}: {e}: {case}\n{}", w.logs.join("\n")));
-                let data = w.data(context);
-                let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
-                assert_eq!(&data[..8], b"MRET\0\0\0\0", "case {i}");
-                assert_eq!((word(8), word(16), word(24)),
-                    (41 + i as u64, number(expect, "price"), number(expect, "qty")), "case {i}: {case}");
-                answered += 1;
+        put(&mut w.svm, scratch, CORE, data.clone());
+        let mut order = vec![23, 1, number(case, "takerBuys") as u8];
+        order.extend_from_slice(&number(case, "qty").to_le_bytes());
+        order.extend_from_slice(&1u64.to_le_bytes());
+        let mut accounts = vec![AccountMeta::new_readonly(MATCHER, false), AccountMeta::new_readonly(scratch, false)];
+        accounts.extend(quote_accounts.clone());
+        let start = w.svm.clone();
+        for (owner, instruction) in [
+            (CORE, Instruction { program_id: MATCHER, accounts: quote_accounts, data }),
+            (FORWARD, Instruction { program_id: FORWARD, accounts, data: order }),
+        ] {
+            w.svm = start.clone();
+            put(&mut w.svm, portfolio, owner, maker.clone());
+            let got = w.send(&[instruction], &[]);
+            let expect = &case["expect"];
+            match expect.get("error") {
+                Some(code) => {
+                    let code = code.as_u64().unwrap();
+                    let error = got.expect_err(&format!("case {i} must be refused with {code}: {case}"));
+                    assert!(error.contains(&format!("Custom({code})")), "case {i}: {error}, not {code}: {case}");
+                }
+                None => {
+                    got.unwrap_or_else(|e| panic!("case {i}: {e}: {case}\n{}", w.logs.join("\n")));
+                    let data = w.data(context);
+                    let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+                    assert_eq!(&data[..8], b"MRET\0\0\0\0", "case {i}");
+                    assert_eq!((word(8), word(16), word(24)),
+                        (41 + i as u64, number(expect, "price"), number(expect, "qty")), "case {i}: {case}");
+                    answered += 1;
+                }
             }
         }
     }
-    println!("{profile}: {} cases, {answered} quoted, {} refused", all.len(), all.len() - answered);
+    println!("{profile}: {} cases asked twice, {answered} times quoted, {} times refused", all.len(), 2 * all.len() - answered);
 }
 
 #[test]

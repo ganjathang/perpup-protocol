@@ -26,7 +26,7 @@ fn leg_of(world: &World, portfolio: Address, market: Address) -> Option<Vec<u8>>
 }
 
 /// The price of the pool's matcher for `quantity`, by the client's rule, from the accounts as they are.
-fn client_price(world: &World, p: &Pool, buys: bool, closes: bool, quantity: u64) -> u64 {
+fn client_price(world: &World, p: &Pool, buys: bool, quantity: u64) -> u64 {
     let market = |at| world.u(p.market, at);
     let context = |at| world.u(p.matcher, at);
     let leg = leg_of(world, p.portfolio, p.market);
@@ -34,13 +34,13 @@ fn client_price(world: &World, p: &Pool, buys: bool, closes: bool, quantity: u64
     let held = leg.as_ref().map_or(0, |leg| u64_at(leg, 48));
     let money = world.u(p.portfolio, core_at::CAPITAL) + world.u(p.portfolio, core_at::LOCKED);
     let script = r#"
-        const [client, money, depth, halfSpread, skew, slope, maxOi, baseCapacity, buys, side, held, qty, mark, band, closes] =
+        const [client, money, depth, halfSpread, skew, slope, maxOi, baseCapacity, buys, side, held, qty, mark, band] =
           process.argv.slice(1);
         const {quote} = await import(`${client}/matcher.mjs`);
         const answer = quote({money: BigInt(money), depth: BigInt(depth), halfSpread: BigInt(halfSpread), skew: BigInt(skew),
             slope: BigInt(slope), maxOi: BigInt(maxOi), baseCapacity: BigInt(baseCapacity)},
           {takerBuys: BigInt(buys), oldPrice: 0n, makerSide: BigInt(side), qty: BigInt(qty), mark: BigInt(mark), bandBps: BigInt(band),
-            makerContracts: BigInt(held)}, closes === 'true');
+            makerContracts: BigInt(held)});
         if (answer.error !== undefined || answer.qty !== BigInt(qty)) process.exit(1);
         console.log(`${answer.price}`);
     "#;
@@ -48,7 +48,7 @@ fn client_price(world: &World, p: &Pool, buys: bool, closes: bool, quantity: u64
         quantity, market(core_at::MARK), market(core_at::IM_BPS) - market(core_at::MM_BPS)];
     let out = std::process::Command::new("node").args(["--input-type=module", "-e", script])
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../client"))
-        .args(numbers.map(|n| n.to_string())).arg(closes.to_string()).output().expect("node");
+        .args(numbers.map(|n| n.to_string())).output().expect("node");
     assert!(out.status.success(), "no quote for {quantity}: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8(out.stdout).unwrap().trim().parse().unwrap()
 }
@@ -91,7 +91,7 @@ fn venue() -> Venue {
 fn fill_at_the_limit(v: &mut Venue, label: &str, buys: bool, closes: bool, quantity: u64, held: u64) {
     let (p, tom) = (v.p, portfolio_of("tom"));
     v.world.refresh(&p, p.portfolio);
-    let price = client_price(&v.world, &p, buys, closes, quantity);
+    let price = client_price(&v.world, &p, buys, quantity);
     let mark = v.world.u(p.market, core_at::MARK);
     assert!(if buys { price > mark } else { price < mark }, "{label}: the price is away from the mark: {price} and {mark}");
     let second = leg_of(&v.world, tom, v.other.market).expect("the second position");

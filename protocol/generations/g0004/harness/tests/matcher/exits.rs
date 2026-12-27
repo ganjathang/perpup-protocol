@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
-//! Leaving: fills that reduce the pool, closes of a taker above the capacity, and claims that are not true.
+//! Leaving: fills that reduce the pool, closes that add to it, and claims that are not true.
 
 use solana_instruction::{AccountMeta, Instruction};
 
@@ -41,10 +41,9 @@ fn reducing_fills_are_always_quoted() {
 }
 
 /// Two accounts of one person open against each other with `[11]`, and one of them hands its side to the pool with a
-/// close that Core enforces. The pool takes up to `maxOi`, at the price of the line with the steeper slope above the
-/// capacity: 222.25 basis points on average for two capacities, against 21.5 for an opening up to the capacity.
+/// close that Core enforces. The pool takes what an opening gets, at the price of an opening, and then nothing.
 #[test]
-fn the_two_account_attack_has_its_price() {
+fn a_handover_gets_the_room_and_the_price_of_an_opening() {
     let mut open = World::new(1_500 * ONE, WORKING);
     let ann = open.owner(5_000 * ONE);
     let direct = open.fill(&ann, sell(1_000 * ONE)).unwrap();
@@ -54,34 +53,37 @@ fn the_two_account_attack_has_its_price() {
     let (a, b) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     let pair = w.trade_ix(&a, &b, 200 * ONE);
     w.send(&[pair], &[&a.key, &b.key]).unwrap();
-    let handed = w.fill(&a, sell(200 * ONE).closing()).unwrap();
-    assert_eq!((handed.qty, handed.price), (200 * ONE, MARK - 22_225));
-    assert_eq!(w.position(w.pool.portfolio), 200 * ONE as i64);
-    let c = w.owner(5_000 * ONE);
-    let pair = w.trade_ix(&c, &a, ONE);
-    w.send(&[pair], &[&c.key, &a.key]).unwrap();
-    let error = w.fill(&c, sell(ONE).closing()).unwrap_err();
-    assert!(error.contains("Custom(114)"), "nothing past maxOi: {error}");
-    println!("pair: 200 contracts into a flat pool at {} below the mark, cost {} of 200 notional",
-        MARK - handed.price, 200 * (MARK - handed.price));
+    assert_eq!(w.fill(&a, sell(200 * ONE).closing()).unwrap(), direct);
+    assert_eq!(w.position(w.pool.portfolio), 100 * ONE as i64);
+    // the spread that the pool was paid raises its capacity by a little; behind that there is nothing
+    let error = loop {
+        if let Err(error) = w.fill(&a, sell(100 * ONE).closing()) { break error }
+        assert!(w.position(w.pool.portfolio) < 101 * ONE as i64);
+    };
+    assert!(error.contains("Custom(114)"), "nothing past the capacity: {error}");
 }
 
-/// What closing into a pool at its capacity costs somebody who does hold the other side.
+/// Somebody who holds the other side leaves through a pool at its capacity only as far as there is room, at the price of
+/// an opening there. Room comes back when others take the position off the pool.
 #[test]
 fn an_honest_close_at_the_capacity() {
     let mut w = World::new(1_500 * ONE, WORKING);
-    let (a, b) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
-    w.fill(&a, sell(100 * ONE)).unwrap();
+    let (a, b, c) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE), w.owner(5_000 * ONE));
+    while w.fill(&a, sell(100 * ONE)).is_ok() {}
     let pair = w.trade_ix(&b, &a, 10 * ONE);
     w.send(&[pair], &[&b.key, &a.key]).unwrap();
-    // `b` is long 10 and leaves through the pool, which is long 100
+    // `b` is long 10 and the pool is long as much as it takes
+    for ask in [sell(10 * ONE).closing(), sell(10 * ONE)] {
+        let error = w.fill(&b, ask).unwrap_err();
+        assert!(error.contains("Custom(114)"), "{error}");
+    }
+    w.fill(&c, buy(20 * ONE)).unwrap();
     let left = w.fill(&b, sell(10 * ONE).closing()).unwrap();
-    println!("honest close of a tenth at the capacity: {} below the mark", MARK - left.price);
-    // 63 bps at a capacity of exactly 100; the spread of the first fill has raised it by a little
-    assert!(left.qty == 10 * ONE && (5_000..=6_300).contains(&(MARK - left.price)), "{left:?}");
+    // the line between 80 and 90 percent of the capacity
+    assert!(left.qty == 10 * ONE && (2_240..=2_270).contains(&(MARK - left.price)), "{left:?}");
 }
 
-/// With capacity 0 (here: no depth risk left) nothing opens and nothing is added by a verified close either.
+/// With capacity 0 (here: no depth risk left) nothing opens and nothing is added by a close either.
 #[test]
 fn capacity_zero_adds_nothing() {
     let mut w = World::new(1_500 * ONE, Settings { depth: 0, ..WORKING });
@@ -94,10 +96,10 @@ fn capacity_zero_adds_nothing() {
     }
 }
 
-/// At twenty times the price of `Init` a handover of two capacities of that time takes only twice the capacity
-/// of today: two fifteenths of the pool's money as notional.
+/// At twenty times the price of `Init` a handover of two capacities of that time takes only the capacity of today: a
+/// fifteenth of the pool's money as notional.
 #[test]
-fn a_handover_after_a_rise_takes_twice_the_capacity() {
+fn a_handover_after_a_rise_takes_the_capacity_of_today() {
     let mut w = World::new(1_500 * ONE, WORKING);
     let (a, b) = (w.owner(50_000 * ONE), w.owner(50_000 * ONE));
     w.wait(1);
@@ -105,31 +107,33 @@ fn a_handover_after_a_rise_takes_twice_the_capacity() {
     let pair = w.trade_ix(&a, &b, 200 * ONE);
     w.send(&[pair], &[&a.key, &b.key]).unwrap();
     let handed = w.fill(&a, sell(200 * ONE).closing()).unwrap();
-    assert_eq!(handed.qty, 10 * ONE);
-    assert_eq!(w.position(w.pool.portfolio), 10 * ONE as i64);
+    assert_eq!(handed.qty, 5 * ONE);
+    assert_eq!(w.position(w.pool.portfolio), 5 * ONE as i64);
 }
 
-/// Saying "only reduce" without a position to reduce: the matcher answers for a close, and Core refuses the fill.
+/// Saying "only reduce" without a position to reduce: the matcher answers as for any fill, and Core refuses it.
 #[test]
 fn a_false_claim_is_refused_by_core() {
     let mut w = World::new(1_500 * ONE, WORKING);
     let ann = w.owner(5_000 * ONE);
     let error = w.fill(&ann, buy(150 * ONE).closing()).unwrap_err();
-    // the matcher answered for the 150 it was asked; the refusal is Core's
+    // the matcher answered; the refusal is Core's
     assert_eq!(w.matcher_units().len(), 1);
     assert!(w.logs.iter().any(|l| l == &format!("Program {} success", crate::world::MATCHER)), "{:?}", w.logs);
     assert!(error.contains("InvalidArgument"), "{error}");
     assert_eq!(w.position(w.pool.portfolio), 0);
 }
 
-/// Through another program nothing of the claim can be read, so the capacity applies, whatever that program's own
-/// data says.
+/// Through another program the fill is the same as from Core's own instruction.
 #[test]
-fn a_call_through_another_program_stays_inside_the_capacity() {
+fn a_call_through_another_program_is_quoted_the_same() {
     let mut w = World::new(1_500 * ONE, WORKING);
     let (a, b) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     let pair = w.trade_ix(&a, &b, 200 * ONE);
     w.send(&[pair], &[&a.key, &b.key]).unwrap();
+    let start = w.svm.clone();
+    let direct = w.fill(&a, sell(200 * ONE).closing()).unwrap();
+    w.svm = start;
     let inner = w.fill_ix(&a, sell(200 * ONE).closing());
     let holder = solana_address::Address::new_unique();
     crate::world::put(&mut w.svm, holder, CORE, inner.data.clone());
@@ -137,7 +141,9 @@ fn a_call_through_another_program_stays_inside_the_capacity() {
     accounts.extend(inner.accounts.clone());
     // the forwarder's own data is the very same trade
     let through = Instruction { program_id: FORWARD, accounts, data: inner.data };
-    w.send(&[through], &[&a.key]).unwrap();
-    assert_eq!(w.answer().qty, 100 * ONE);
+    let settle = w.refresh_ix(a.portfolio);
+    w.send(&[settle, through], &[&a.key]).unwrap();
+    assert_eq!(w.answer(), direct);
+    assert_eq!(direct.qty, 100 * ONE);
     assert_eq!(w.position(w.pool.portfolio), 100 * ONE as i64);
 }
