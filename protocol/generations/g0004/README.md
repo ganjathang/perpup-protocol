@@ -758,25 +758,29 @@ What `frozen.rs` finds:
 ### Everybody leaves one market, in different orders
 
 `harness/tests/orders.rs` starts from one state: a pool with an open position; holders with free shares, with locked shares
-and with a pending request; a trader who owes more than the margin of the position, traders with unpaid gains, and one
-portfolio with positions in two markets. Each run sends its steps one after another, signed and paid by whoever the step is
-for, names every refusal with what it waits for, and accounts for every token to the smallest unit. The vault is compared
-with the sum of what Core's market and portfolio records count. The runs show these states and these orders, and nothing
-about any other.
+and with a pending redemption; traders long and short, one of whom owes more than the margin of the position and one of
+whom has an unpaid gain, as the pool has; and one portfolio with positions in two markets. Each run sends its steps one
+after another, signed and paid by whoever the step is for, and states its refusals and the state it ends in. A refusal
+names what it waits for and what the accounts show of it. Every token is accounted for to the smallest unit, each
+participant's amount is compared with the one the run worked out from the values before each step, and the vault is
+compared with the sum of what Core's market and portfolio records count. The runs show these states and these orders, and
+nothing about any other.
 
 | What is run | Test |
 |---|---|
 | The starting state | `the_state_every_run_starts_from_is_accounted_for` |
 | Prices arrive: traders first, holders first, in turns | `traders_leave_first`, `holders_leave_first`, `traders_and_holders_leave_in_turns` |
+| What the order changes, and who gets the buffer that is left | `the_order_changes_what_each_holder_gets`, `the_buffer_without_holders_is_the_treasurys` |
 | Who cannot be paid, and what each waits for | `holders_leave_first`, `a_trader_who_stays_holds_the_locked_shares_back` |
 | The prices have stopped, and only participants send | `everybody_leaves_after_the_prices_stopped` |
 | A holder never acts; a trader keeps a position open | `a_holder_who_never_acts_keeps_the_claim`, `a_trader_who_stays_holds_the_locked_shares_back` |
-| The vault is frozen; a payout account is frozen | `with_the_vault_frozen_nothing_leaves_it`, `what_a_frozen_account_cannot_take_waits_for_its_owner` |
-| A changed report fails the check | `one_unit_in_a_balance_fails_the_check`, `a_left_out_portfolio_fails_the_check`, `a_lot_counted_twice_fails_the_check`, `a_left_out_refusal_fails_the_check` |
+| The vault or a payout account is frozen, then thawed | `with_the_vault_frozen_nothing_leaves_it`, `what_a_frozen_account_cannot_take_waits_for_its_owner` |
+| A changed report fails the check | `one_unit_in_a_balance_fails_the_check`, `one_unit_moved_from_one_holder_to_another_fails_the_check`, `a_changed_reason_fails_the_check`, `a_left_out_portfolio_fails_the_check`, `a_lot_counted_twice_fails_the_check`, `a_left_out_refusal_fails_the_check` |
+| A run that fails still writes its file | `a_failing_run_still_writes_its_result` |
 
 The order changes what a participant gets: a holder who redeems while a gain of the pool is unpaid gives up their part of it.
 With `HARNESS_RESULTS` set to a folder, each run writes a file there with the commit, the program fingerprints, the order and
-the amounts; CI keeps these files with the run.
+the amounts, and for a run that stops at an assertion what there was up to then. CI keeps these files, also of a failed run.
 
 ## Getting out with a key and a public node
 
