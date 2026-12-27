@@ -33,17 +33,6 @@ impl World {
     }
 }
 
-/// A long in the other market, beside the one the user has in the pool's.
-fn also_long(world: &mut World, p: &Pool, other: &Pool, user: &str, quantity: u64) {
-    let order = |quantity: u64| [&[0, 1][..], &quantity.to_le_bytes(), &1_000_000_000_000u64.to_le_bytes()].concat();
-    let data = [vec![23], order(0), order(quantity)].concat();
-    let ix = core_ix(data, vec![r(dex()), w(portfolio_of(user)), rs(at(user)), w(other.portfolio), r(matcher_program()), w(other.matcher),
-        r(INSTRUCTIONS), w(p.market), w(other.market)]);
-    let refresh = core_ix(vec![10], vec![r(dex()), w(portfolio_of(user)), w(p.market)]);
-    world.refresh(other, other.portfolio);
-    world.must(&[compute_limit(1_400_000), refresh, ix], &[&wallet(user)]);
-}
-
 #[test]
 fn every_holding_leaves_after_the_price_stopped() {
     let stopped = Stopped::new();

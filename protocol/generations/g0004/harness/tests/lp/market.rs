@@ -25,13 +25,6 @@ impl World {
         world.must(&[world.ix_settle_fees(&p)], &[]);
         (world, p)
     }
-    /// What a redemption of `shares` must give, from the values as they stand: cash paid and shares locked.
-    fn redeems_for(&self, p: &Pool, shares: u64) -> (u64, u64) {
-        let (m, total, ordinary) = (self.money(p), self.total(p), self.pool_supply(p));
-        let cover = u128::from(shares) * u128::from(m.available()) * u128::from(total) / (u128::from(ordinary) * u128::from(m.equity()));
-        let paid = u64::try_from(cover.min(u128::from(shares))).unwrap();
-        (part(paid, m.equity(), total), shares - paid)
-    }
     /// Tom closes; the pool and Tom are settled.
     fn closes(&mut self, p: &Pool) {
         self.priced_round(p);

@@ -70,6 +70,13 @@ impl Money {
     }
 }
 
+/// `redeems_for` of a pool with the money `m`, `total` shares of which `ordinary` are not locked.
+fn redeemed(m: Money, total: u64, ordinary: u64, shares: u64) -> (u64, u64) {
+    let cover = u128::from(shares) * u128::from(m.available()) * u128::from(total) / (u128::from(ordinary) * u128::from(m.equity()));
+    let paid = u64::try_from(cover.min(u128::from(shares))).unwrap();
+    (part(paid, m.equity(), total), shares - paid)
+}
+
 impl World {
     /// A pool that this line's graduation made, its market open.
     fn graduated() -> (Self, Pool) { Self::graduated_with(&[]) }
@@ -102,6 +109,9 @@ impl World {
                 .then(|| Position { place: i, side: d[o + 1], raw: u64_at(&d, o + 48), profit: u64_at(&d, o + 64) })
         })
     }
+
+    /// What a redemption of `shares` must give, from the values as they stand: cash paid and shares locked.
+    fn redeems_for(&self, p: &Pool, shares: u64) -> (u64, u64) { redeemed(self.money(p), self.total(p), self.pool_supply(p), shares) }
 
     // Instructions of the Wrapper
 
