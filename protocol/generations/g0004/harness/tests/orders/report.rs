@@ -10,6 +10,10 @@ const PROGRAMS: [&str; 8] = ["REGISTER", "CURVE", "FEED", "WRAPPER", "VERIFIER",
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 struct Shares { holder: &'static str, free: u64, asked: u64, locked: u64 }
 
+/// The buffer of the pool's market at the end of a run, and whom it goes to.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+struct Buffer { amount: u64, whose: String }
+
 #[derive(Clone, serde::Serialize)]
 struct Report {
     run: &'static str,
@@ -21,6 +25,7 @@ struct Report {
     /// The steps in the order they were sent, refused ones included.
     order: Vec<Entry>,
     shares: Vec<Shares>,
+    buffer_at_end: Buffer,
     collateral: Accounting,
 }
 
@@ -49,28 +54,28 @@ fn shares_left(start: &Start, world: &World) -> Vec<Shares> {
 /// Each participant's amounts are the ones the run worked out step by step, not merely the right total.
 fn check_claims(run: &Run, report: &Report) -> Result<(), String> {
     let (book, p, world) = (&run.book, run.p, &run.world);
-    let mut due = std::collections::BTreeMap::<(String, String), u64>::new();
-    let mut claim = |account: &str, part: String, amount: u64| {
-        if amount > 0 { *due.entry((account.to_string(), part)).or_default() += amount; }
+    let mut due = std::collections::BTreeMap::<(String, String, String), u64>::new();
+    let mut claim = |account: &str, part: String, whose: &str, amount: u64| {
+        if amount > 0 { *due.entry((account.to_string(), part, whose.to_string())).or_default() += amount; }
     };
     let (m, total) = (world.money(&p), world.total(&p));
     let all: u64 = book.lots.iter().map(|l| l.1).sum();
     let cohort = if all > 0 { part(all, m.equity(), total) } else { 0 };
     let mut from = 0;
     for (user, shares) in &book.lots {
-        claim("pool A", format!("locked shares of {user}"), part(cohort, from + shares, all) - part(cohort, from, all));
+        claim("pool A", format!("locked shares of {user}"), user, part(cohort, from + shares, all) - part(cohort, from, all));
         from += shares;
     }
     for (user, shares) in &book.shares {
-        if *shares > 0 { claim("pool A", format!("free shares of {user}"), part(*shares, m.equity(), total)); }
+        if *shares > 0 { claim("pool A", format!("free shares of {user}"), user, part(*shares, m.equity(), total)); }
     }
-    for (user, amount) in &book.settled { claim("release escrow A", format!("lot of {user}"), *amount); }
-    for (user, amount) in &book.owed { claim("deposit escrow A", format!("owed payout of {user}"), *amount); }
-    claim("fee escrow A", "held fees".into(), book.treasury);
+    for (user, amount) in &book.settled { claim("release escrow A", format!("lot of {user}"), user, *amount); }
+    for (user, amount) in &book.owed { claim("deposit escrow A", format!("owed payout of {user}"), user, *amount); }
+    claim("fee escrow A", "held fees".into(), "treasury", book.treasury);
     for l in report.collateral.held.iter().chain(&report.collateral.vault) {
         if HOLDERS.contains(&l.whose.as_str()) || l.whose == "treasury" {
-            let expected = due.remove(&(l.account.clone(), l.part.clone())).unwrap_or(0);
-            if l.amount != expected { return Err(format!("the claim in {}, {} is {expected}, reported {}", l.account, l.part, l.amount)); }
+            let expected = due.remove(&(l.account.clone(), l.part.clone(), l.whose.clone())).unwrap_or(0);
+            if l.amount != expected { return Err(format!("the claim of {} in {}, {} is {expected}, reported {}", l.whose, l.account, l.part, l.amount)); }
         }
     }
     if !due.is_empty() { return Err(format!("claims without their amount: {due:?}")); }
@@ -99,21 +104,35 @@ fn check_refusals(run: &Run, report: &Report, refusals: &[Met]) -> Result<(), St
     Ok(())
 }
 
+/// The first field in which `file` differs from `record`, by its path.
+fn difference(record: &serde_json::Value, file: &serde_json::Value, path: &str) -> Option<String> {
+    use serde_json::Value::{Array, Object};
+    match (record, file) {
+        (Object(a), Object(b)) if a.keys().eq(b.keys()) => a.iter().find_map(|(k, v)| difference(v, &b[k], &format!("{path}/{k}"))),
+        (Array(a), Array(b)) if a.len() == b.len() => a.iter().zip(b).enumerate().find_map(|(i, (x, y))| difference(x, y, &format!("{path}/{i}"))),
+        _ => (record != file).then(|| format!("{path} is {file}, the run has {record}")),
+    }
+}
+
+/// Every field of a result file is the one of the run's own record.
+fn check_file(record: &serde_json::Value, file: &serde_json::Value) -> Result<(), String> {
+    difference(record, file, "").map_or(Ok(()), Err)
+}
+
 /// The report's amounts are those of the accounts, every token is accounted for, every participant's claim is the one
-/// worked out, and the refusals and their reasons are the ones the order meets.
-fn check_report(start: &Start, run: &Run, report: &Report, refusals: &[Met]) -> Result<(), String> {
+/// worked out, the refusals and their reasons are the ones the order meets, and no field differs from the run's record.
+fn check_report(start: &Start, run: &Run, report: &Report, case: &Case) -> Result<(), String> {
     check_accounting(start, &run.world, &report.collateral)?;
     check_claims(run, report)?;
-    check_refusals(run, report, refusals)?;
-    if report.shares != shares_left(start, &run.world) { return Err("the shares that are left differ".into()); }
-    Ok(())
+    check_refusals(run, report, case.refusals)?;
+    check_file(&serde_json::to_value(run.report(start, case.name)).unwrap(), &serde_json::to_value(report).unwrap())
 }
 
 impl Report {
     fn new(name: &'static str) -> Report {
         Report { run: name, status: "passed", failure: None, commit: commit(),
             programs: PROGRAMS.into_iter().map(|role| (role.to_lowercase(), hex(&Sha256::digest(program_bytes(role))))).collect(),
-            order: vec![], shares: vec![], collateral: Accounting::default() }
+            order: vec![], shares: vec![], buffer_at_end: Buffer::default(), collateral: Accounting::default() }
     }
     fn write(&self, folder: &std::path::Path) {
         std::fs::create_dir_all(folder).unwrap();
@@ -122,18 +141,23 @@ impl Report {
     fn print(&self) {
         println!("[result] {}", self.run);
         for e in &self.order {
-            let what = e.refused.as_ref().map_or_else(|| format!("{} (cost {}, gain left {}, buffer left {})", e.amount, e.cost, e.gain_left, e.buffer_left),
+            let what = e.refused.as_ref().map_or_else(|| format!("{} (cost {}, gain share not paid {}, buffer share not paid {})", e.amount, e.cost, e.gain_share_not_paid, e.buffer_share_not_paid),
                 |r| format!("refused {} {} at instruction {}: {}; {}", r.program, r.code, r.instruction, r.waits_for, r.observed));
             println!("[result]   {} {}: {what}", e.by, e.does);
         }
         for (who, change) in &self.collateral.changed { println!("[result]   {who} {change:+}"); }
         for l in self.collateral.held.iter().chain(&self.collateral.vault) { println!("[result]   left in {}, {}: {} ({})", l.account, l.part, l.amount, l.whose); }
+        println!("[result]   buffer at the end: {} ({})", self.buffer_at_end.amount, self.buffer_at_end.whose);
         for s in &self.shares { if s.free + s.asked + s.locked > 0 { println!("[result]   {} keeps {} free, {} asked and {} locked shares", s.holder, s.free, s.asked, s.locked); } }
     }
 }
 
 impl Run {
     fn report(&self, start: &Start, name: &'static str) -> Report {
-        Report { order: self.rows.clone(), shares: shares_left(start, &self.world), collateral: accounting(start, &self.world), ..Report::new(name) }
+        let collateral = accounting(start, &self.world);
+        let line = collateral.vault.iter().find(|l| l.account == "market A" && l.part == "buffer");
+        let buffer_at_end = line.map_or_else(|| Buffer { amount: 0, whose: "nobody, nothing is left".into() },
+            |l| Buffer { amount: l.amount, whose: l.whose.clone() });
+        Report { order: self.rows.clone(), shares: shares_left(start, &self.world), buffer_at_end, collateral, ..Report::new(name) }
     }
 }

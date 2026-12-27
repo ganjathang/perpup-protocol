@@ -6,10 +6,10 @@
 /// The report passes as it is, and fails with each change.
 #[track_caller]
 fn fails_when_changed(start: &Start, case: &Case, run: &Run, what: &str, change: impl Fn(&mut Report), why: &str) {
-    let mut report = run.report(start, "changed");
-    assert_eq!(check_report(start, run, &report, case.refusals), Ok(()), "{what}: unchanged");
+    let mut report = run.report(start, case.name);
+    assert_eq!(check_report(start, run, &report, case), Ok(()), "{what}: unchanged");
     change(&mut report);
-    let error = check_report(start, run, &report, case.refusals).expect_err(what);
+    let error = check_report(start, run, &report, case).expect_err(what);
     assert!(error.contains(why), "{what}: {error}");
 }
 
@@ -17,7 +17,7 @@ fn fails_when_changed(start: &Start, case: &Case, run: &Run, what: &str, change:
 fn one_unit_in_a_balance_fails_the_check() {
     let start = start();
     let run = VERA_STAYS.run(&start);
-    let report = run.report(&start, "changed");
+    let report = run.report(&start, VERA_STAYS.name);
     for i in 0..report.collateral.vault.len() {
         let line = |r: &mut Report| r.collateral.vault[i].amount += 1;
         fails_when_changed(&start, &VERA_STAYS, &run, &report.collateral.vault[i].part, line, "records");
@@ -30,7 +30,7 @@ fn one_unit_in_a_balance_fails_the_check() {
     let mut changed = VERA_STAYS.run(&start);
     let amount = changed.world.tokens(vault()) + 1;
     changed.world.patch(vault(), |a| a.data[64..72].copy_from_slice(&amount.to_le_bytes()));
-    let error = check_report(&start, &changed, &report, VERA_STAYS.refusals).expect_err("a unit more in the vault");
+    let error = check_report(&start, &changed, &report, &VERA_STAYS).expect_err("a unit more in the vault");
     assert!(error.contains("the vault holds"), "{error}");
 }
 
@@ -46,7 +46,71 @@ fn one_unit_moved_from_one_holder_to_another_fails_the_check() {
             line.amount = line.amount.checked_add_signed(by).unwrap();
         }
     };
-    fails_when_changed(&start, &VERA_STAYS, &run, "one unit moved", moved, "the claim in pool A");
+    fails_when_changed(&start, &VERA_STAYS, &run, "one unit moved", moved, "the claim of alice in pool A");
+}
+
+#[test]
+fn swapped_beneficiaries_fail_the_check() {
+    let start = start();
+    let run = VERA_STAYS.run(&start);
+    let swapped = |r: &mut Report| {
+        for l in &mut r.collateral.vault {
+            match l.whose.as_str() { "alice" => l.whose = "bob".into(), "bob" => l.whose = "alice".into(), _ => {} }
+        }
+    };
+    fails_when_changed(&start, &VERA_STAYS, &run, "swapped names", swapped, "the claim of bob in pool A, locked shares of alice");
+}
+
+#[test]
+fn a_changed_payout_of_a_step_fails_the_check() {
+    let start = start();
+    let run = VERA_STAYS.run(&start);
+    let payout = |r: &mut Report| r.order.iter_mut().find(|e| e.does == "execute").expect("an execution").amount += 1;
+    fails_when_changed(&start, &VERA_STAYS, &run, "a step's payout", payout, "/amount is");
+}
+
+#[test]
+fn a_changed_buffer_share_of_a_step_fails_the_check() {
+    let start = start();
+    let run = VERA_STAYS.run(&start);
+    let share = |r: &mut Report| r.order.iter_mut().find(|e| e.does == "execute").expect("an execution").buffer_share_not_paid += 1;
+    fails_when_changed(&start, &VERA_STAYS, &run, "a step's buffer share", share, "/buffer_share_not_paid is");
+}
+
+/// The paths of every value in a file that is not itself a list or an object.
+fn fields(value: &serde_json::Value, path: String, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(o) => o.iter().for_each(|(k, v)| fields(v, format!("{path}/{k}"), out)),
+        serde_json::Value::Array(a) => a.iter().enumerate().for_each(|(i, v)| fields(v, format!("{path}/{i}"), out)),
+        _ => out.push(path),
+    }
+}
+
+/// Every number and every name of the files of all runs, changed one at a time.
+#[test]
+fn every_changed_field_of_a_result_file_fails_the_check() {
+    use serde_json::{json, Value};
+    let start = start();
+    let cases = [TRADERS_FIRST, HOLDERS_FIRST, IN_TURNS, PRICES_STOPPED, NEVER_ACTS, VERA_STAYS, VAULT_FROZEN, PAYOUT_FROZEN];
+    for case in cases {
+        let record = serde_json::to_value(case.run(&start).report(&start, case.name)).unwrap();
+        assert_eq!(check_file(&record, &record), Ok(()));
+        let mut paths = vec![];
+        fields(&record, String::new(), &mut paths);
+        assert!(paths.len() > 100, "{}: {} fields", case.name, paths.len());
+        for path in paths {
+            let mut file = record.clone();
+            let field = file.pointer_mut(&path).unwrap();
+            *field = match field {
+                Value::Number(n) => json!(n.as_i64().unwrap() + 1),
+                Value::String(s) => json!(format!("{s}x")),
+                Value::Null => json!("x"),
+                other => panic!("{}: {path} is {other}", case.name),
+            };
+            let error = check_file(&record, &file).expect_err(&path);
+            assert!(error.starts_with(&path), "{}: {error}", case.name);
+        }
+    }
 }
 
 #[test]

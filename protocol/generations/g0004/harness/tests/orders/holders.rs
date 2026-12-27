@@ -34,7 +34,7 @@ impl Run {
         let p = self.p;
         self.settled(&p, Self::paid_by(user, self.world.ix_execute(&p, p.request(at(user), NONCE))))
     }
-    /// The holder executes the own request. What is paid, locked and given up follows from the pool as it stands after
+    /// The holder executes the own request. What is paid, locked and not paid follows from the pool as it stands after
     /// its refresh.
     #[track_caller]
     fn execute(&mut self, user: &'static str) {
@@ -52,7 +52,7 @@ impl Run {
         let (pay, lock) = redeemed(m, total, self.world.pool_supply(&p), shares);
         // What the redeemed shares are part of, with the unpaid gain, and with the buffer too.
         let with_gain = part(shares - lock, m.equity() + m.profit, total);
-        let (gain_left, buffer_left) = (with_gain - pay, part(shares - lock, m.equity() + m.profit + m.buffer, total) - with_gain);
+        let (gain_share_not_paid, buffer_share_not_paid) = (with_gain - pay, part(shares - lock, m.equity() + m.profit + m.buffer, total) - with_gain);
         let (fees, escrow) = (self.treasury_fees(), self.world.tokens(p.fee_escrow));
         let ix = Self::paid_by(user, self.world.ix_execute(&p, request));
         // To a frozen account nothing moves: what is due waits in the deposit escrow.
@@ -60,7 +60,7 @@ impl Run {
         let to = if frozen { p.deposit_escrow } else { quote_of(user) };
         self.pays(user, if frozen { "execute, to the escrow" } else { "execute" }, &[ix], to, pay);
         let row = self.rows.last_mut().unwrap();
-        (row.gain_left, row.buffer_left) = (gain_left, buffer_left);
+        (row.gain_share_not_paid, row.buffer_share_not_paid) = (gain_share_not_paid, buffer_share_not_paid);
         assert_eq!(self.world.u(p.key, pol::LOCKED) - locked, lock, "{user}");
         assert_eq!(self.world.tokens(p.fee_escrow) - escrow, fees, "{user}");
         self.book.treasury += fees;
@@ -123,10 +123,10 @@ impl Run {
         let (m, all, total) = (self.world.money(&p), self.book.lots.iter().map(|l| l.1).sum::<u64>(), self.world.total(&p));
         assert_eq!(all, self.world.u(p.key, pol::LOCKED), "the lots of the run are the locked shares");
         let due = part(all, m.equity(), total);
-        let buffer_left = part(all, m.equity() + m.buffer, total) - due;
+        let buffer_share_not_paid = part(all, m.equity() + m.buffer, total) - due;
         let ix = Self::paid_by(by, self.world.ix_settle_locked(&p));
         self.pays(by, "settle the locked shares", &[ix], p.release_escrow, due);
-        self.rows.last_mut().unwrap().buffer_left = buffer_left;
+        self.rows.last_mut().unwrap().buffer_share_not_paid = buffer_share_not_paid;
         let mut from = 0;
         for (user, shares) in std::mem::take(&mut self.book.lots) {
             *self.book.settled.entry(user).or_default() += part(due, from + shares, all) - part(due, from, all);
@@ -191,7 +191,7 @@ impl Run {
         assert_eq!(self.world.status(&m), 2);
         self.note(by, "clear the positions and resolve", 0, 0);
     }
-    /// Core Claim (17): an open gain is paid at the market's ratio; the rest is given up.
+    /// Core Claim (17): an open gain is paid at the market's ratio; the rest is not paid.
     fn claim(&mut self, by: &'static str, m: Pool, portfolio: Address) {
         let l = self.world.position(&m, portfolio).expect("a gain to claim");
         let (num, den) = (self.world.u(m.market, mkt::RES_NUM), self.world.u(m.market, mkt::RES_DEN));
@@ -200,7 +200,7 @@ impl Run {
         self.must(by, &[core_ix(vec![17, l.place], vec![w(m.market), w(portfolio)])]);
         assert_eq!(self.world.u(portfolio, pfl::CAPITAL) - capital, paid);
         self.note(by, "claim the gain", paid, 0);
-        self.rows.last_mut().unwrap().gain_left = l.profit - paid;
+        self.rows.last_mut().unwrap().gain_share_not_paid = l.profit - paid;
     }
     /// All shares of the holder in the resolved market: their part of the capital, the buffer and the pool's fees.
     #[track_caller]

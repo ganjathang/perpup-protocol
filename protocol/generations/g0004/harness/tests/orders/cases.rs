@@ -66,7 +66,7 @@ impl Case {
         let checked = catch_unwind(AssertUnwindSafe(|| {
             (self.steps)(&mut run);
             let report = run.report(start, self.name);
-            check_report(start, &run, &report, self.refusals).unwrap_or_else(|e| panic!("{}: {e}", self.name));
+            check_report(start, &run, &report, self).unwrap_or_else(|e| panic!("{}: {e}", self.name));
             run.must_be(start, &self.end);
             report
         }));
@@ -76,12 +76,18 @@ impl Case {
                 status: "failed", failure: Some(failure_text(payload.as_ref())), order: run.rows.clone(),
                 shares: catch_unwind(AssertUnwindSafe(|| shares_left(start, &run.world))).unwrap_or_default(),
                 collateral: catch_unwind(AssertUnwindSafe(|| accounting(start, &run.world))).unwrap_or_default(),
+                buffer_at_end: catch_unwind(AssertUnwindSafe(|| run.report(start, self.name).buffer_at_end)).unwrap_or_default(),
                 ..Report::new(self.name)
             },
         };
         if let Some(folder) = folder { report.write(folder); }
         report.print();
         if let Err(payload) = checked { resume_unwind(payload); }
+        // The file as it was written is the run's record.
+        if let Some(folder) = folder {
+            let file = serde_json::from_slice(&std::fs::read(folder.join(format!("{}.json", self.name))).unwrap()).unwrap();
+            check_file(&serde_json::to_value(run.report(start, self.name)).unwrap(), &file).unwrap_or_else(|e| panic!("{}: {e}", self.name));
+        }
         run
     }
     /// The case from a fresh start, written to the folder that `HARNESS_RESULTS` names, if it names one.

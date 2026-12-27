@@ -5,10 +5,11 @@
 // payment must be is worked out from the accounts before the step.
 
 /// One step and what came of it. `amount` is collateral, but for a close or a liquidation, where it is the contracts
-/// that were filled. `cost` is what a trader loses with them. `gain_left` and `buffer_left` are what shares or a claim
-/// give up of an unpaid gain and of the market's buffer.
+/// that were filled. `cost` is what a trader loses with them. `gain_share_not_paid` and `buffer_share_not_paid` are what the shares of
+/// this step, or its claim, would have had of an unpaid gain and of the buffer as they stand then. Both stay where they
+/// are, so a later step is quoted on them again: the amounts of several steps do not add up.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
-struct Entry { by: &'static str, does: &'static str, amount: u64, cost: u64, gain_left: u64, buffer_left: u64, refused: Option<Refused> }
+struct Entry { by: &'static str, does: &'static str, amount: u64, cost: u64, gain_share_not_paid: u64, buffer_share_not_paid: u64, refused: Option<Refused> }
 /// A refusal: the failing instruction's program and number, its error, what the step waits for, and what the harness
 /// read in the accounts that says so.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]

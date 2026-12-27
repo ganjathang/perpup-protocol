@@ -104,7 +104,7 @@ fn prices_stopped(run: &mut Run) {
     run.redeem("carol");
     run.redeem("bob");
     run.claim_fees("carol");
-    assert!(run.rows.iter().any(|e| (e.by, e.does) == ("sue", "claim the gain") && e.amount > 0 && e.gain_left == 0), "Sue's claim is paid in full");
+    assert!(run.rows.iter().any(|e| (e.by, e.does) == ("sue", "claim the gain") && e.amount > 0 && e.gain_share_not_paid == 0), "Sue's claim is paid in full");
     assert_eq!(run.world.u(run.p.market, mkt::BUFFER) + run.world.u(run.p.market, mkt::REWARD) + run.world.total(&run.p), 0, "nothing is left of the market");
 }
 const PRICES_STOPPED: Case = Case { name: "prices-stopped", steps: prices_stopped,
@@ -247,8 +247,8 @@ fn with_the_vault_frozen_nothing_leaves_it() { VAULT_FROZEN.check(); }
 #[test]
 fn what_a_frozen_account_cannot_take_waits_for_its_owner() { PAYOUT_FROZEN.check(); }
 
-/// What each participant is paid in the orders in which every holder leaves, and what the holders' shares give up of
-/// the pool's unpaid gain and of the buffer. Tom is paid nothing in any of them.
+/// What each participant is paid in the orders in which every holder leaves, and what each step of the holders' shares
+/// is not paid of the pool's unpaid gain and of the buffer. Tom is paid nothing in any of them.
 #[test]
 fn the_order_changes_what_each_holder_gets() {
     const PARTICIPANTS: [&str; 5] = ["alice", "bob", "carol", "sue", "vera"];
@@ -256,8 +256,9 @@ fn the_order_changes_what_each_holder_gets() {
     let outcome = |case: &Case| {
         let run = case.run(&start);
         let paid = PARTICIPANTS.map(|user| run.book.paid[user]);
-        let shares = run.rows.iter().fold((0, 0), |(gain, buffer), e| (gain + e.gain_left, buffer + e.buffer_left));
-        (paid, shares)
+        let steps: Vec<(&str, u64, u64)> = run.rows.iter().filter(|e| e.gain_share_not_paid + e.buffer_share_not_paid > 0)
+            .map(|e| (e.by, e.gain_share_not_paid, e.buffer_share_not_paid)).collect();
+        (paid, steps)
     };
     let (traders, holders) = (outcome(&TRADERS_FIRST), outcome(&HOLDERS_FIRST));
     let (turns, stopped) = (outcome(&IN_TURNS), outcome(&PRICES_STOPPED));
@@ -272,8 +273,14 @@ fn the_order_changes_what_each_holder_gets() {
     assert_eq!(from_traders_first(holders.0), [381_201, -4_047, -377_024, -130, 0], "holders first");
     assert_eq!(from_traders_first(turns.0), [257, -114_308, 122_957, -9_795, 0], "in turns");
     assert_eq!(from_traders_first(stopped.0), [5_283, 27_131, 2_527_142, 1_123, 1_111], "after the prices stopped");
-    // Unpaid gain and buffer that the redeemed and settled shares gave up, in the same four orders.
-    assert_eq!([traders.1, holders.1, turns.1, stopped.1], [(0, 5_145_166), (11_082_649, 6_361_447), (114_445, 5_155_213), (0, 0)]);
+    // The sender of a step, and what its shares were not paid of the gain and of the buffer as they stood then. Both
+    // stay where they are, so a later step is quoted on them again. Alice's step settles the locked shares of all.
+    assert_eq!([traders.1, holders.1, turns.1, stopped.1], [
+        vec![("bob", 0, 27_153), ("carol", 0, 2_556_334), ("alice", 0, 2_561_679)],
+        vec![("bob", 116_550, 39_960), ("carol", 10_966_099, 3_759_808), ("alice", 0, 2_561_679)],
+        vec![("bob", 114_445, 39_239), ("carol", 0, 2_554_295), ("alice", 0, 2_561_679)],
+        vec![],
+    ]);
 }
 
 /// The buffer of an unresolved market has no holder left to go to once every share is redeemed or settled.
@@ -282,11 +289,12 @@ fn the_buffer_without_holders_is_the_treasurys() {
     let start = start();
     let buffer = |case: &Case| {
         let run = case.run(&start);
-        accounting(&start, &run.world).vault.into_iter().find(|l| l.account == "market A" && l.part == "buffer").map(|l| (l.whose, l.amount))
+        let left = run.report(&start, case.name).buffer_at_end;
+        (left.whose, left.amount)
     };
-    let treasury = Some(("the treasury, after the resolution".to_string(), 2_561_679));
+    let treasury = ("the treasury, after the resolution".to_string(), 2_561_679);
     for case in [&TRADERS_FIRST, &HOLDERS_FIRST, &IN_TURNS] { assert_eq!(buffer(case), treasury, "{}", case.name); }
-    assert_eq!(buffer(&VERA_STAYS), Some(("the pool's holders, after the resolution".to_string(), 2_561_679)));
+    assert_eq!(buffer(&VERA_STAYS), ("the pool's holders, after the resolution".to_string(), 2_561_679));
     // After the resolution the holders who redeemed took it with their shares.
-    assert_eq!(buffer(&PRICES_STOPPED), None);
+    assert_eq!(buffer(&PRICES_STOPPED), ("nobody, nothing is left".to_string(), 0));
 }
