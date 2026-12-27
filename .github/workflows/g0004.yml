@@ -169,6 +169,7 @@ jobs:
           --skip faulty_wrappers_cannot_graduate --skip faulty_share_accounting_is_caught
       # One file for each run of `harness/tests/orders.rs`: commit, program fingerprints, order and amounts.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }} # also after a failed run, whose file says how far it got
         with:
           name: g0004-exit-orders-${{ matrix.profile }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/exit-orders/*.json
