@@ -27,9 +27,9 @@ theorem twice (a b : UInt64) : a - (a - b) = b := UInt64.toNat_inj.mp (by
 /-- The supply that the share mint, account 2, records. -/
 def sharesOf (s : SvmState) (arr : UInt64) : UInt64 := s.readU64 (role s arr 2 + 88 + mintSupply)
 
-/-- **The end of `RedeemResolved`.** The supply of the share mint is lower by exactly the shares that the instruction's data names,
-    from the entry on. The pool's capital in Core is what the fee settlement left (`g.values`) less exactly the payment, which was at
-    most that capital. The differences are those of 64-bit words; the first says nothing about a supply below the shares.
+/-- **The end of `RedeemResolved`.** The supply of the share mint is that of the entry minus the shares that the instruction's data names,
+    modulo 2^64. The pool's capital in Core is what the fee settlement left (`g.values`) less exactly the payment, which was at
+    most that capital. The differences are those of 64-bit words; so the supply is lower as a number only if it was at least the shares.
 
     The premises are those of `terminal_pass`, that the plan `g` is the one of this run (`Tied`), and that the share mint and the
     portfolio have other keys than the accounts that the calls may write besides them. -/

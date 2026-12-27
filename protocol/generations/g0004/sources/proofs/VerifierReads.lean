@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   The Verifier's graduation writes to its own stack only, also between its checks. So all its checks read the accounts as they
-  stood when `assertGraduation` began.
+  stood when `assertGraduation` began, if these lie above the stack, as the loader puts them.
 -/
 import PerpUpG0004.LpStart
 import PerpUpG0004.EmptiedProofs
@@ -225,7 +225,7 @@ structure Checked (arr data program : UInt64) (s a b c d : SvmState) : Prop wher
     releaseEscrowErrors d = .ok () d
 
 /-- **An accepted `assertGraduation` ran these checks**, and nothing that it wrote before one of them lies at or above the stack
-    pointer that it was given. -/
+    pointer that it was given. Where the accounts, the list and the data lie is not said here; the loader puts them above it. -/
 theorem graduation_checks {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : assertGraduation arr data program s = .ok u t)
     (deep : 3000 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < 2 ^ 63) : ∃ a b c d, Checked arr data program s a b c d := by
   unfold assertGraduation at h
