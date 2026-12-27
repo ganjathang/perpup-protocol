@@ -788,7 +788,9 @@ the amounts, and for a run that stops at an assertion what there was up to then.
 
 `client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
 It reads no service of ours. The node has to answer `getProgramAccounts`, which some public nodes restrict: where a node
-limits requests or does not list accounts, the client says so, says what to do and lists no holdings. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
+limits requests, does not list accounts or answers only in part, the client says so, says what to do and lists no
+holdings. A node can also leave accounts out without saying so; where `status` has nothing to show it therefore says what
+the node listed, not that nothing is held. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
 Solana CLI key file (a JSON array of 64 numbers) with a little SOL for fees and rent. Run everything from
 `protocol/generations/g0004/client`.
 
@@ -832,6 +834,10 @@ One file per coin. This one is the released generation (the third, on Devnet) wi
 
 The release file also names the cluster (`genesisHash`). Which programs to trust is your choice: the client only checks
 that the file fits together with what the chain records.
+
+The client works with the releases that it knows from `protocol/devnet/releases`, today the third generation: every
+program, the DEX, its vault and the quote mint have to be those of the record. Other programs are refused before anything
+is listed or built, and a newer release has to be added first (`client/deployments.mjs`).
 
 To find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
 
@@ -917,7 +923,8 @@ lists under `blockers` what still stands in the way, with the command for each; 
 ### Run against the public Devnet node
 
 `https://api.devnet.solana.com`, 27 December 2026, released generation (g0003), client at commit `79bae2b`, `--wallet`
-without a key: nothing was signed or sent. The wallets were found on the chain by what they hold. A request is one JSON-RPC
+without a key: nothing was signed or sent. The wallets are the holders found on 27 December by listing, at this node, the curves of the Curve program, the portfolios
+of the released DEX, the Wrapper's request and locked-share records and the token accounts of each curve's share mint. A request is one JSON-RPC
 call, one at a time. A dry run is accepted when the node's simulation passes; it verifies no signature.
 
 | Market | Holding | Command | Slot | Requests | Result |
@@ -935,20 +942,7 @@ call, one at a time. A dry run is accepted when the node's simulation passes; it
 | Fartcoin, curve open | curve shares, second wallet | `status` | 537732840 | 8 | listed, next `sell` |
 | | | `sell --min` | 537733355 | 13 | accepted |
 
-Without `--min`, `sell` and `request-redeem` printed the present payment and stopped before a simulation, as they say
-they do. `status` of the five holdings (two of curve shares in Fartcoin, one each of the others), run three times from
-slot 537729669 on, listed the same amounts each time. Money in a portfolio belongs to the DEX, not to a coin: the
-configuration of a coin without a market lists it too, because the client reads the layout from the DEX
-(`client/released-line.test.mjs`).
-
-The node answered every request: it refused no listing and no simulation, limited nothing, and no program refused a
-command. So the messages for a node's refusal are tested against answers in the form of its server, not recorded from
-it (`client/node-errors.test.mjs`).
-
-No holding of these kinds existed on Devnet, so no exit of them ran against the node: shares of a full curve whose market
-has not started, a position in a running or ended market, a gain that waits, a pending or collectible request, locked
-shares, and shares of an ended market. That leaves `reopen`, `close`, `refresh`, `clear`, `liquidate`, `claim`,
-`wind-down`, `resolve`, `execute`, `cancel`, `collect`, `settle-fees`, `settle-locked`, `collect-locked` and `redeem`.
+@@AFTER@@
 
 The waits are the programs' rules (see "The pool's shares"). How long locked shares can
 wait in a running market is not bounded here. A market without a price for longer than Core's bound refuses trades
