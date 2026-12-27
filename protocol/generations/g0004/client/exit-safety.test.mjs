@@ -31,7 +31,7 @@ function workspace(t) {
 async function send(work, node, {key = 'key.json', named = true, again, amount, command, check, print} = {}) {
   const printed = [];
   const argv = [...(command ?? ['withdraw', '--send', '--portfolio', PORTFOLIO]), '--keypair', join(work.dir, key), '--rpc', 'http://node',
-    '--config', join(work.dir, 'site.json'), ...(named ? ['--journal', work.journal] : []), ...(again ? ['--again'] : []),
+    '--config', join(work.dir, 'site.json'), ...(named ? ['--journal', work.journal] : []), ...(again ? ['--again', again] : []),
     ...(amount ? ['--amount', amount] : []), ...(check ? ['--check-rpc', 'http://second'] : [])];
   const code = await run(argv, {connectionOf: url => (url === 'http://second' ? check : node),
     print: line => { print?.(line); printed.push(JSON.parse(line)); }, pollMs: 0, polls: 3});
@@ -88,11 +88,36 @@ test('an identical command after one that landed is refused unless --again', asy
   await assert.rejects(send(work, node(), {print: broken}), /EPIPE/);
   const [{signature}] = packets(work);
   const retry = node();
-  await assert.rejects(send(work, retry), new RegExp(`${signature} landed.*--again`, 's'));
+  await assert.rejects(send(work, retry), new RegExp(`${signature} landed.*--again ${signature}`, 's'));
   assert.equal(retry.calls.blockhash, 0);
   assert.equal((await send(work, node(), {amount: '3'})).code, 0);
-  assert.equal((await send(work, node(), {again: true})).code, 0);
+  assert.equal((await send(work, node(), {again: signature})).code, 0);
   assert.equal(packets(work).length, 3);
+});
+
+test('a repeated --again line does not pay a third time', async t => {
+  // The deliberate repeat ends without its answer in both ways: the output is lost, or the chain has not decided yet.
+  for (const [ends, how] of [[{print: line => { if (JSON.parse(line).outcome) throw new Error('EPIPE'); }}, {status: () => LANDED}],
+    [{}, {submit: lost}]]) {
+    const work = workspace(t);
+    await send(work, connection(work.accounts, {status: () => LANDED}));
+    const [{signature: first}] = packets(work);
+    const repeat = send(work, connection(work.accounts, how), {again: first, ...ends});
+    if (ends.print) await assert.rejects(repeat, /EPIPE/);
+    else assert.equal((await repeat).code, 3);
+
+    const retry = connection(work.accounts, {status: () => LANDED});
+    const [, {signature: second}] = packets(work);
+    await assert.rejects(send(work, retry, {again: first}), new RegExp(`${second} landed.*--again ${second}`, 's'));
+    assert.deepEqual([packets(work).length, retry.calls.blockhash], [2, 0]);
+  }
+});
+
+test('--again names a landing of the identical command, or nothing is sent', async t => {
+  const work = workspace(t);
+  const node = connection(work.accounts, {status: () => LANDED});
+  await assert.rejects(send(work, node, {again: address(1)}), /nothing of this command has landed/);
+  assert.equal(node.calls.blockhash, 0);
 });
 
 test('a signature that is not found is never ended by the tool, only by abandon', async t => {

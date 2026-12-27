@@ -787,12 +787,9 @@ With one request open, `execute`, `cancel` and `collect` take it. With several, 
 With `--send` the signed transaction is written to a journal before it is sent: a file beside the configuration, named
 for the cluster, your address and the register (`--journal FILE` chooses another; it serves only that cluster, key and
 register). While one is undecided, a run first follows it, sending the same bytes again, and signs nothing new. A
-command that has landed is not sent again with the same arguments: the run names the earlier signature and stops. Add
-`--again` if you mean to do it a second time. Keep the file, and keep one configuration file per coin.
-
-An earlier version of this client named the journal `site.json.journal`. It is not read any more: if you have one with
-`"kind":"packet"` lines, check each `signature` that has no later `landed`, `failed` or `expired` line with `solana
-confirm -v SIGNATURE --url URL` before you send the same thing again.
+command that has landed is not sent again with the same arguments: the run names the earlier signature and stops. If you
+mean to do it once more, add `--again SIGNATURE` with that signature. It holds only for the latest landing of that
+command, so the same line run twice does not pay twice. Keep the file, and keep one configuration file per coin.
 
 - **The run was killed, the connection lost or the output never arrived:** run the same command again. If it had landed,
   you are told so and nothing is sent.

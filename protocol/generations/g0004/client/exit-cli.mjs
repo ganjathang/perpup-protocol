@@ -4,7 +4,7 @@
 
 // The ways out of one coin with a key file and any public node. Without --send a command is simulated and nothing is
 // signed for the chain. With --send the signed packet is journaled (--journal, else beside the configuration); nothing
-// new is signed while one there is undecided, nor the same command again after it has landed, unless --again.
+// new is signed while one there is undecided, nor the same command again after it has landed, unless --again names it.
 import {readFileSync, realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
@@ -42,11 +42,11 @@ function refuseUnused(command, values) {
 }
 const USAGE = `Usage: node exit-cli.mjs status|${COMMANDS.join('|')} --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
        node exit-cli.mjs abandon SIGNATURE --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
-  [--send] [--again] [--journal FILE] [--check-rpc URL] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--limit PRICE] [--nonce N] [--lot N]
+  [--send] [--again SIGNATURE] [--journal FILE] [--check-rpc URL] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--limit PRICE] [--nonce N] [--lot N]
   [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
 A redemption needs --min and --max-forfeit and is all or nothing (--flags 4); --flags 0 allows locking, 1 allows locking
 and accepts a payment of nothing, 5 accepts nothing without locking. Amounts are in base units (6 decimals).
-A command that has landed is not sent again without --again. A signature that is not found is ended only by abandon.
+A command that has landed is sent again only with --again and the signature of its latest landing. A signature that is not found is ended only by abandon.
 --check-rpc is a second node that is asked for a signature the first does not find.
 Exit codes: 0 done, 1 refused, failed or not sent, 3 undecided.`;
 
@@ -99,7 +99,7 @@ export function nodeOf(connection) {
 export async function run(argv, {connectionOf = url => new Connection(url), print = console.log, pollMs, polls} = {}) {
   const {values, positionals: [command, subject]} = parseArgs({args: argv, allowPositionals: true, options: Object.fromEntries(
     ['rpc', 'config', 'keypair', 'wallet', 'portfolio', 'journal', 'check-rpc', ...Object.keys(NUMBERS), ...Object.keys(ACCOUNTS), ...SMALL]
-      .map(name => [name, {type: 'string'}]).concat([['send', {type: 'boolean'}], ['again', {type: 'boolean'}]]))});
+      .map(name => [name, {type: 'string'}]).concat([['send', {type: 'boolean'}], ['again', {type: 'string'}]]))});
   const known = ['status', 'abandon', ...COMMANDS].includes(command) && (command !== 'abandon' || subject);
   if (!values.rpc || !values.config || !(values.keypair || values.wallet) || !known) {
     throw new Error(USAGE);
@@ -151,10 +151,12 @@ export async function run(argv, {connectionOf = url => new Connection(url), prin
     if (journal.unresolved().length) return EXIT.pending;
     const action = actionOf(command, site, values);
     const done = journal.landed(command, action);
-    if (done && !values.again) {
+    // --again names the landing that is repeated, so that the same line run twice does not pay twice.
+    if (done && values.again !== done.signature) {
       throw new Error(`this ${command} with these arguments has been sent before: ${done.signature} landed. `
-        + 'Nothing was sent. If you mean to do it a second time, add --again');
+        + `Nothing was sent. If you mean to do it once more, add --again ${done.signature}`);
     }
+    if (!done && values.again) throw new Error('nothing of this command has landed yet: nothing was sent, leave --again out');
     const {instructions, simulation, summary, shown} = await prepare();
     if (simulation.code !== null) {
       print(text({...shown, simulation, sent: false}));
