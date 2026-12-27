@@ -787,13 +787,16 @@ the amounts, and for a run that stops at an assertion what there was up to then.
 ## Getting out with a key and a public node
 
 `client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
-It reads no service of ours. The node has to answer `getProgramAccounts`, which some public nodes restrict. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
+It reads no service of ours. The node has to answer `getProgramAccounts`, which some public nodes restrict: where a node
+limits requests or does not list accounts, the client says so, says what to do and lists no holdings. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
 Solana CLI key file (a JSON array of 64 numbers) with a little SOL for fees and rent. Run everything from
 `protocol/generations/g0004/client`.
 
     node exit-cli.mjs status --rpc URL --config site.json --wallet YOUR_ADDRESS
     node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json          # shows, signs nothing
     node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json --send   # signs and sends
+
+A dry run also takes `--wallet YOUR_ADDRESS` in place of the key file.
 
 `URL` is a node of the cluster, for Devnet `https://api.devnet.solana.com`. Public nodes limit requests: after
 `HTTP 429`, wait a minute and repeat.
@@ -910,6 +913,42 @@ and `wind-down` take the configuration of the coin whose market they act on. A h
 lists under `blockers` what still stands in the way, with the command for each; `clear`, `liquidate` and
 `claim --portfolio` need no signature of the portfolio's owner. Shares in any token account of the wallet are told;
 `--share-account` and `--quote-account` choose the accounts.
+
+### Run against the public Devnet node
+
+`https://api.devnet.solana.com`, 27 December 2026, released generation (g0003), client at commit `79bae2b`, `--wallet`
+without a key: nothing was signed or sent. The wallets were found on the chain by what they hold. A request is one JSON-RPC
+call, one at a time. A dry run is accepted when the node's simulation passes; it verifies no signature.
+
+| Market | Holding | Command | Slot | Requests | Result |
+|---|---|---|---|---|---|
+| JUP, started | pool shares | `status` | 537732413 | 17 | listed, next `request-redeem` |
+| | | `request-redeem --min --max-forfeit` | 537732927 | 14 | accepted |
+| JUP, started | free trading money | `status` | 537732499 | 21 | listed, next `withdraw` |
+| | | `withdraw --portfolio` | 537733012 | 14 | accepted |
+| SOL, curve open | the same money, this coin's configuration | `status` | 537732585 | 15 | listed, next `withdraw` |
+| | | `withdraw --portfolio` | 537733097 | 13 | accepted |
+| SOL, curve open | curve shares | `status` | 537732669 | 8 | listed, next `sell` |
+| | | `sell --min` | 537733183 | 13 | accepted |
+| Fartcoin, curve open | curve shares, first wallet | `status` | 537732755 | 8 | listed, next `sell` |
+| | | `sell --min` | 537733268 | 13 | accepted |
+| Fartcoin, curve open | curve shares, second wallet | `status` | 537732840 | 8 | listed, next `sell` |
+| | | `sell --min` | 537733355 | 13 | accepted |
+
+Without `--min`, `sell` and `request-redeem` printed the present payment and stopped before a simulation, as they say
+they do. `status` of the five holdings (two of curve shares in Fartcoin, one each of the others), run three times from
+slot 537729669 on, listed the same amounts each time. Money in a portfolio belongs to the DEX, not to a coin: the
+configuration of a coin without a market lists it too, because the client reads the layout from the DEX
+(`client/released-line.test.mjs`).
+
+The node answered every request: it refused no listing and no simulation, limited nothing, and no program refused a
+command. So the messages for a node's refusal are tested against answers in the form of its server, not recorded from
+it (`client/node-errors.test.mjs`).
+
+No holding of these kinds existed on Devnet, so no exit of them ran against the node: shares of a full curve whose market
+has not started, a position in a running or ended market, a gain that waits, a pending or collectible request, locked
+shares, and shares of an ended market. That leaves `reopen`, `close`, `refresh`, `clear`, `liquidate`, `claim`,
+`wind-down`, `resolve`, `execute`, `cancel`, `collect`, `settle-fees`, `settle-locked`, `collect-locked` and `redeem`.
 
 The waits are the programs' rules (see "The pool's shares"). How long locked shares can
 wait in a running market is not bounded here. A market without a price for longer than Core's bound refuses trades
@@ -1096,8 +1135,9 @@ the statements, in the sections above.
   set or all empty here, so that one read at the place of another would go unnoticed.
 
 Covered runs: an adapter with two Pyth feeds, trades with and without a named price and "only reduce", a matcher fill, a takeover and a
-liquidation in one market. **Not run:** an adapter without a quote feed, the custom, Chainlink and Switchboard formats, and the command
-line of the exits against a real node. The suite `exits` runs a takeover across several markets and a close of the first market;
+liquidation in one market. **Not run:** an adapter without a quote feed, the custom, Chainlink and Switchboard formats; against a
+real node, the command line of the exits with `--send`, and its commands for the holdings that Devnet does not have (see "Run
+against the public Devnet node"). The suite `exits` runs a takeover across several markets and a close of the first market;
 `coexistence` moves pool shares from the released pool into this line's and checks the shares minted, a failed deposit, and that
 locked shares and a receipt in the released pool stay byte for byte. Op 0, 1 and 2 of the OracleAdapter are literals in upstream's dispatch, and the
 decimals of a mint have no upstream accessor: only the harness checks these. The matcher fill of these runs is answered by the harness's
