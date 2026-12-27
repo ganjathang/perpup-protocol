@@ -77,6 +77,15 @@ const WRAPPER = {
   },
 };
 
+/** The orders of a trade with a matcher that ask for something. Core reads one for each of the `markets` passed. */
+const ORDER_SIZE = 18;
+const TRADE_ACCOUNTS = 7;
+function ordersOf(data, markets) {
+  if (data.length !== 1 + ORDER_SIZE * markets) throw new Error('a trade whose data are not one order for each market is not signed');
+  return Array.from({length: markets}, (_, i) => 1 + i * ORDER_SIZE).filter(at => u64(data, at + 2) > 0n)
+    .map(at => ({side: u8(data, at + 1) ? 'buys' : 'sells', contracts: u64(data, at + 2), worstPrice: u64(data, at + 10)}));
+}
+
 /** Core's instructions of this line. */
 const CORE = {
   7: ({data, key}) => step('withdraws', {usdcBaseUnits: u64(data, 1), from: key(1), paidTo: key(3)}),
@@ -86,11 +95,7 @@ const CORE = {
   14: ({key}) => step('winds the market down', {market: key(0)}),
   16: ({key}) => step('resolves the market', {market: key(0)}),
   17: ({key}) => step('claims the gain of a portfolio', {portfolio: key(1), market: key(0)}),
-  23: ({data, key}) => {
-    const orders = Array.from({length: (data.length - 1) / 18}, (_, i) => 1 + i * 18).filter(at => u64(data, at + 2) > 0n)
-      .map(at => ({side: u8(data, at + 1) ? 'buys' : 'sells', contracts: u64(data, at + 2), worstPrice: u64(data, at + 10)}));
-    return step('trades against the pool', {portfolio: key(1), orders});
-  },
+  23: ({data, key, keys}) => step('trades against the pool', {portfolio: key(1), orders: ordersOf(data, keys - TRADE_ACCOUNTS)}),
 };
 /** Core's instructions of the released line that its commands send. */
 const RELEASED_CORE = {
