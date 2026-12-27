@@ -29,28 +29,28 @@ theorem Given.apart (g : Given x s arr n size noAlias) (b : x.Small) {i : UInt64
   g.handed.apart b g.permitted.different l h
 
 /-- **An accepted run of the Curve with the premises of the statements about it.** Each case names the first byte of the
-    instruction data. `t` is the state at the end. About `openCurve` and `finalize` no theorem of this version speaks; the layout
-    holds for them as well. -/
+    instruction data, the count of accounts and the length of the data (`Sent`). `t` is the state at the end. About `openCurve`
+    and `finalize` no theorem of this version speaks; the layout holds for them as well. -/
 inductive Ready (x : Instr) (t : SvmState) : Prop
-  | opening {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 0 → openCurve arr x.dataAt x.programAt s = .ok () t →
+  | opening {s : SvmState} {arr : UInt64} : Sent x 0 13 59 → openCurve arr x.dataAt x.programAt s = .ok () t →
       Laid x s arr 13 → Permitted x aliasNoLastMarket 13 → Ready x t
   /-- `buy`, with the premises of `buy_pays`: the data lie beside the curve account, and its key is none of those that the calls
       may write. -/
-  | buying {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 1 → buy arr x.dataAt x.programAt s = .ok () t →
+  | buying {s : SvmState} {arr : UInt64} : Sent x 1 10 37 → buy arr x.dataAt x.programAt s = .ok () t →
       Laid x s arr 10 → (s.readU64 (arr + 8 * 1)).toNat + extent ≤ x.dataAt.toNat → KeyApart s arr 1 tradeWrites → Ready x t
-  | selling {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 3 → sell arr x.dataAt x.programAt s = .ok () t →
+  | selling {s : SvmState} {arr : UInt64} : Sent x 3 9 18 → sell arr x.dataAt x.programAt s = .ok () t →
       Laid x s arr 9 → KeyApart s arr 1 tradeWrites → Ready x t
-  | reopening {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 5 → reopen arr x.programAt s = .ok () t →
+  | reopening {s : SvmState} {arr : UInt64} : Sent x 5 1 1 → reopen arr x.programAt s = .ok () t →
       Laid x s arr 1 → Ready x t
-  | sweeping {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 12 → sweep arr x.programAt s = .ok () t →
+  | sweeping {s : SvmState} {arr : UInt64} : Sent x 12 7 1 → sweep arr x.programAt s = .ok () t →
       Laid x s arr 7 → KeyApart s arr 0 sweepWrites → Ready x t
-  | resetting {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 13 → recoveryReset arr x.programAt s = .ok () t →
+  | resetting {s : SvmState} {arr : UInt64} : Sent x 13 6 1 → recoveryReset arr x.programAt s = .ok () t →
       Laid x s arr 6 → Ready x t
   /-- `handover`, with the premises of `handover_conserves`. -/
-  | handing {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 30 → handover arr x.dataAt x.programAt s = .ok () t →
+  | handing {s : SvmState} {arr : UInt64} : Sent x 30 15 10 → handover arr x.dataAt x.programAt s = .ok () t →
       Laid x s arr 15 → HandoverMoney.Paying s arr → KeyApart s arr 0 HandoverMoney.written → Ready x t
   /-- `finalize`, with 19 to 33 accounts and the second list (`Tailed`). -/
-  | finalizing {s : SvmState} {arr count : UInt64} : byteArrayRead x.data 0 = 31 →
+  | finalizing {s : SvmState} {arr count : UInt64} : Sent x 31 count.toNat (18 + (byteArrayRead x.data 17).toNat) →
       finalize arr x.dataAt x.programAt count s = .ok () t → Tailed x s arr count.toNat → Laid x s arr count.toNat → Ready x t
 
 /-- **The Curve's accepted instructions, from the loader's state.** If the entry point accepts an instruction whose input is
@@ -60,53 +60,128 @@ theorem accepted_ready (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x
   · exact absurd h (r () t)
   generalize entrypoint ACC_MEM_LO x.state = run at h r
   cases r with
-  | openCurve op g => exact .opening op h (g.laid b) g.permitted
+  | openCurve op g => exact .opening ⟨op, g.all, g.size⟩ h (g.laid b) g.permitted
   | @buy s arr op g =>
-    refine .buying op h (g.laid b) ?_ (g.apart b (by decide) (by decide))
+    refine .buying ⟨op, g.all, g.size⟩ h (g.laid b) ?_ (g.apart b (by decide) (by decide))
     have q := g.handed.before_data b 1 (by decide)
     have big : 10240 ≤ roomOf s (s.readU64 (arr + 8 * 1)) := Nat.le_add_left _ _
     have e : extent = 10328 := rfl
     omega
-  | sell op g => exact .selling op h (g.laid b) (g.apart b (by decide) (by decide))
-  | reopen op g => exact .reopening op h (g.laid b)
-  | sweep op g => exact .sweeping op h (g.laid b) (g.apart b (by decide) (by decide))
-  | recoveryReset op g => exact .resetting op h (g.laid b)
+  | sell op g => exact .selling ⟨op, g.all, g.size⟩ h (g.laid b) (g.apart b (by decide) (by decide))
+  | reopen op g => exact .reopening ⟨op, g.all, g.size⟩ h (g.laid b)
+  | sweep op g => exact .sweeping ⟨op, g.all, g.size⟩ h (g.laid b) (g.apart b (by decide) (by decide))
+  | recoveryReset op g => exact .resetting ⟨op, g.all, g.size⟩ h (g.laid b)
   | handover op g =>
     have p := g.laid b
     have room := p.room
-    exact .handing op h p ⟨p.input, fun i j li lj e => Classical.byContradiction fun ne =>
+    exact .handing ⟨op, g.all, g.size⟩ h p ⟨p.input, fun i j li lj e => Classical.byContradiction fun ne =>
       g.handed.different_words b g.permitted.different i j li lj ne e, by omega, p.top⟩ (g.apart b (by decide) (by decide))
-  | finalize op g => exact .finalizing op h g (g.handed.laid b (by decide) g.all)
+  | finalize op g => exact .finalizing ⟨op, g.all, g.size⟩ h g (g.handed.laid b (by decide) g.all)
 
-/-! ### Two of the statements, from the loader's state -/
+/-! ### The statements about the functions, from the loader's state
+
+One for each case that a theorem speaks of. Numbers that the instruction names are read from its own data. -/
 
 /-- **An accepted purchase, from the loader's state.** The run was the one of `buy` with ten different accounts, the buyer signed,
-    the shares reach the minimum in the data, and the recorded reserve of the curve account rose by the price. -/
+    the shares reach the minimum that the instruction names at byte 9 of its data, and the recorded reserve of the curve account
+    rose by the price. The amount that the price is computed from stands at byte 1. -/
 theorem buy_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 1) : ∃ s arr, Laid x s arr 10 ∧ buy arr x.dataAt x.programAt s = .ok () t ∧
       let c := s.readU64 (arr + 8 * 1) + 88
       let bps := s.readU64 (c + Crv.feeBps)
-      let net := min (UInt64.ofNat ((s.readU64 (x.dataAt + 1)).toNat * BPS.toNat / (BPS + bps).toNat))
+      let net := min (UInt64.ofNat ((byteArrayReadU64 x.data 1).toNat * BPS.toNat / (BPS + bps).toNat))
         (s.readU64 (c + Crv.target) - s.readU64 (c + Crv.reserve))
       s.readU8 (s.readU64 (arr + 8 * 0) + 1) ≠ 0 ∧ s.readU8 (c + Crv.phase) = phaseOpen ∧
-        s.readU64 (x.dataAt + 9) ≤ UInt64.ofNat
+        byteArrayReadU64 x.data 9 ≤ UInt64.ofNat
           (net.toNat * (s.readU64 (c + Crv.virtualShares)).toNat / (s.readU64 (c + Crv.virtualQuote) + net).toNat) ∧
         (t.readU64 (c + Crv.reserve)).toNat = (s.readU64 (c + Crv.reserve)).toNat + net.toNat := by
   cases accepted_ready b h with
-  | @buying s arr _ run p beside keys =>
+  | @buying s arr o run p beside keys =>
     have room := p.room
     have r := (CurveHandlers.buy_pays (program := x.programAt) p.input p.data (by omega) p.top (.inr beside)).2 () t run
+    have spend : s.readU64 (x.dataAt + 1) = byteArrayReadU64 x.data 1 := p.keeps.data_word b (by rw [o.bytes]; decide)
+    have least : s.readU64 (x.dataAt + 9) = byteArrayReadU64 x.data 9 := p.keeps.data_word b (by rw [o.bytes]; decide)
+    rw [spend, least] at r
     exact ⟨s, arr, p, run, r.1, r.2.2.2.1, r.2.2.2.2.1, r.2.2.2.2.2.2.2.2 _ p.spaced p.lengths keys⟩
-  | opening o | selling o | reopening o | sweeping o | resetting o | handing o | finalizing o =>
-    rw [op] at o; exact absurd o (by decide)
+  | opening o | selling o | reopening o | sweeping o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
 
-/-- **An accepted handover, from the loader's state.** The run was the one of `handover` with fifteen different accounts, and it
-    has moved exactly the recorded reserve and the buffer, as `handover_conserves` says. -/
+/-- **An accepted sale, from the loader's state.** The run was the one of `sell` with nine different accounts, the seller signed,
+    what the seller is paid reaches the minimum that the instruction names at byte 9 of its data, and the recorded reserve of the
+    curve account fell by the payment and the fee. The shares stand at byte 1. -/
+theorem sell_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
+    (op : byteArrayRead x.data 0 = 3) : ∃ s arr, Laid x s arr 9 ∧ sell arr x.dataAt x.programAt s = .ok () t ∧
+      let c := s.readU64 (arr + 8 * 1) + 88
+      let out := CurveHandlers.saleOut (byteArrayReadU64 x.data 1) (s.readU64 (s.readU64 (arr + 8 * 2) + 88 + Mint.supply))
+        (s.readU64 (c + Crv.reserve)) (s.readU64 (c + Crv.virtualQuote)) (s.readU64 (c + Crv.virtualShares))
+      let fee := CurveHandlers.saleFee out (s.readU64 (c + Crv.feeBps))
+      s.readU8 (s.readU64 (arr + 8 * 0) + 1) ≠ 0 ∧ s.readU8 (c + Crv.phase) = phaseOpen ∧
+        (out - fee = 0 → byteArrayRead x.data 17 = ACCEPT_ZERO) ∧ byteArrayReadU64 x.data 9 ≤ out - fee ∧
+        (out - fee).toNat + fee.toNat = out.toNat ∧
+        (t.readU64 (c + Crv.reserve)).toNat + out.toNat = (s.readU64 (c + Crv.reserve)).toNat := by
+  cases accepted_ready b h with
+  | @selling s arr o run p keys =>
+    have room := p.room
+    have r := (CurveHandlers.sell_pays (program := x.programAt) p.input p.data (by omega) p.top).2 () t run
+    have shares : s.readU64 (x.dataAt + 1) = byteArrayReadU64 x.data 1 := p.keeps.data_word b (by rw [o.bytes]; decide)
+    have least : s.readU64 (x.dataAt + 9) = byteArrayReadU64 x.data 9 := p.keeps.data_word b (by rw [o.bytes]; decide)
+    have zero : s.readU8 (x.dataAt + 17) = byteArrayRead x.data 17 := p.keeps.data_byte b (o := 17) (by rw [o.bytes]; decide)
+    rw [shares, least, zero] at r
+    obtain ⟨g0, -, -, gz, g1, -, g3, -, -, -, g7, last⟩ := r
+    exact ⟨s, arr, p, run, g0, g3, gz, g1, g7, last _ p.spaced p.lengths keys⟩
+  | opening o | buying o | reopening o | sweeping o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
+
+/-- **An accepted reopening, from the loader's state.** The run was the one of `reopen`, the curve was frozen, it is open now, and
+    its recorded reserve is what it was. -/
+theorem reopen_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
+    (op : byteArrayRead x.data 0 = 5) : ∃ s arr, Laid x s arr 1 ∧ reopen arr x.programAt s = .ok () t ∧
+      let c := s.readU64 (arr + 8 * 0) + 88
+      s.readU8 (c + Crv.phase) = phaseFrozen ∧ t.readU8 (c + Crv.phase) = phaseOpen ∧
+        t.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.reserve) := by
+  cases accepted_ready b h with
+  | @reopening s arr o run p =>
+    have room := p.room
+    obtain ⟨a, -, -, c, d⟩ := (CurveHandlers.reopen_runs (program := x.programAt) p.input (by omega) p.top).2 () t run
+    exact ⟨s, arr, p, run, a, c, d⟩
+  | opening o | buying o | selling o | sweeping o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
+
+/-- **An accepted sweep, from the loader's state.** The run was the one of `sweep`. If the curve had not graduated, the account paid
+    is one of the treasury, and the recorded reserve is what it was. -/
+theorem sweep_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
+    (op : byteArrayRead x.data 0 = 12) : ∃ s arr, Laid x s arr 7 ∧ sweep arr x.programAt s = .ok () t ∧
+      let c := s.readU64 (arr + 8 * 0) + 88
+      (s.readU8 (c + Crv.phase) ≠ phaseGraduated → CurveHandlers.Treasury s (s.readU64 (arr + 8 * 4)) ∧
+        t.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.reserve)) := by
+  cases accepted_ready b h with
+  | @sweeping s arr o run p keys =>
+    have room := p.room
+    refine ⟨s, arr, p, run, fun phase => ?_⟩
+    obtain ⟨-, -, -, a, -, -, -, c⟩ := CurveHandlers.sweep_pays p.input (by omega) p.top phase p.spaced p.lengths keys run
+    exact ⟨a, c⟩
+  | opening o | buying o | selling o | reopening o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
+
+/-- **An accepted recovery reset, from the loader's state.** The run was the one of `recoveryReset`, the curve was open, no share
+    existed, and the recorded reserve is zero. -/
+theorem reset_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
+    (op : byteArrayRead x.data 0 = 13) : ∃ s arr, Laid x s arr 6 ∧ recoveryReset arr x.programAt s = .ok () t ∧
+      let c := s.readU64 (arr + 8 * 0) + 88
+      s.readU8 (c + Crv.phase) = phaseOpen ∧ s.readU64 (s.readU64 (arr + 8 * 1) + 88 + Mint.supply) = 0 ∧
+        t.readU64 (c + Crv.reserve) = 0 := by
+  cases accepted_ready b h with
+  | @resetting s arr o run p =>
+    have room := p.room
+    obtain ⟨a, c, -, -, -, -, -, d⟩ := (CurveHandlers.reset_pays (program := x.programAt) p.input (by omega) p.top).2 () t run
+    exact ⟨s, arr, p, run, a, c, d⟩
+  | opening o | buying o | selling o | reopening o | sweeping o | handing o | finalizing o => exact (o.other op (by decide)).elim
+
+/-- **An accepted handover, from the loader's state.** The run was the one of `handover` with fifteen different accounts, the
+    recorded reserve was the target, and the run has moved exactly the recorded reserve and the buffer, as `handover_conserves`
+    says. -/
 theorem handover_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 30) : ∃ s arr, Laid x s arr 15 ∧ handover arr x.dataAt x.programAt s = .ok () t ∧
       let c := HandoverMoney.nth s arr 0 + 88
       let due := s.readU64 (c + Crv.target) * BUFFER_SEED_BPS / BPS
-      held t (HandoverMoney.nth s arr 7) = s.readU64 (c + Crv.reserve) ∧
+      s.readU64 (c + Crv.reserve) = s.readU64 (c + Crv.target) ∧
+        held t (HandoverMoney.nth s arr 7) = s.readU64 (c + Crv.reserve) ∧
         (held t (HandoverMoney.nth s arr 4)).toNat + (s.readU64 (c + Crv.reserve)).toNat =
           (held s (HandoverMoney.nth s arr 4)).toNat ∧
         held t (HandoverMoney.nth s arr 8) = due ∧
@@ -115,8 +190,7 @@ theorem handover_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_ME
   | @handing s arr _ run p pay keys =>
     have room := p.room
     obtain ⟨a, b, c, d, -⟩ := HandoverMoney.handover_conserves run pay (by omega) p.spaced p.lengths keys
-    exact ⟨s, arr, p, run, a, b, c, d⟩
-  | opening o | buying o | selling o | reopening o | sweeping o | resetting o | finalizing o =>
-    rw [op] at o; exact absurd o (by decide)
+    exact ⟨s, arr, p, run, CurveHandlers.handover_full p.input (by omega) p.top run, a, b, c, d⟩
+  | opening o | buying o | selling o | reopening o | sweeping o | resetting o | finalizing o => exact (o.other op (by decide)).elim
 
 end PerpUpG0004.Loader.Curve

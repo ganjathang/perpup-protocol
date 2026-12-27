@@ -206,13 +206,25 @@ theorem pair_listed (b : x.Small) {loop : UInt64 → UInt64 → SolanaM Unit} {a
   obtain ⟨w', r⟩ := pair_loop b text h low (Nat.le_refl _) one before_one few room H1 fun q l => .inl (different_one q l)
   exact ⟨(w.wide (Nat.le_refl _) (Nat.add_le_add_left (Nat.mul_le_mul_left 8 one) _)).trans w' (Nat.le_refl _) (Nat.le_refl _), r⟩
 
+/-- The instruction has this first byte of data, so many accounts, and so many bytes of data. -/
+structure Sent (x : Instr) (op : UInt8) (accounts bytes : Nat) : Prop where
+  op : byteArrayRead x.data 0 = op
+  accounts : x.metas.length = accounts
+  bytes : x.data.size = bytes
+
+theorem Sent.other {op op' : UInt8} {accounts bytes : Nat} (h : Sent x op accounts bytes) (e : byteArrayRead x.data 0 = op')
+    (ne : op' ≠ op) : False := ne (e.symm.trans h.op)
+
 /-! ### The layout of the list -/
 
 /-- **What an entry point hands over, as the statements about functions ask for it:** `n` accounts at `arr`, laid out by the
     loader (`Input`, `Spaced` with the loader's room, `Recorded` lengths), the data and the program's id above the stack, a stack
-    pointer of at least 120,000, and at each position that the instruction names the account of that key as the chain stores it,
-    with the marks for signing and writing as the instruction asks (`Shows`). -/
+    pointer of at least 120,000, nothing changed outside the stack in use since the loader (`Keeps`: by `Keeps.data_byte`,
+    `data_half`, `data_word` and `data_key` the data in memory are those of the instruction), and at each position that the
+    instruction names the account of that key as the chain stores it, with the marks for signing and writing as the instruction
+    asks (`Shows`). -/
 structure Laid (x : Instr) (s : SvmState) (arr : UInt64) (n : Nat) : Prop where
+  keeps : Keeps x s
   input : Input s arr n
   spaced : Spaced (roomOf s) s arr n
   recorded : Recorded s arr n
@@ -238,6 +250,7 @@ theorem Handed.laid {s : SvmState} {arr : UInt64} {n used : Nat} (H : Handed x s
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   obtain ⟨d1, d2, d3⟩ := data_place b
   exact {
+    keeps := H.keeps
     input := H.input b
     spaced := H.spaced b
     recorded := H.recorded b

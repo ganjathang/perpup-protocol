@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   A successful run of `markEmptied` has asked the Verifier about the accounts the market record names, and the flag is
-  written only after that call succeeded. `mark_asks` gives the call and its accounts.
+  written only after that call succeeded. `mark_asks` gives the call, its accounts and the flag at the end.
 -/
 import PerpUpG0004.RegisterHandlers
 
@@ -273,9 +273,37 @@ theorem release_of_market {m release verifier program : UInt64} {u : Unit} {s t 
   rw [e5] at z6
   exact ⟨moved, of_decide_eq_true z2, e3.symm.trans (eq_of_beq z4), of_decide_eq_true z6⟩
 
+/-- What `markEmptied` does behind the flag: at most it clears the recommended market of the slot at `a`. -/
+theorem recommendation_only {a k : UInt64} {u : Unit} {s t : SvmState} (w : a.toNat + 232 < 2 ^ 64)
+    (h : (do if (← pubkeyEq (a + 200) k) then clearKey (a + 200)) s = .ok u t) :
+    ∀ p : UInt64, p.toNat < a.toNat + 200 ∨ a.toNat + 232 ≤ p.toNat → t.mem p = s.mem p := by
+  intro p out
+  obtain ⟨c, x, h1, h⟩ := bind_ok.mp h
+  obtain ⟨-, q⟩ := (pubkeyEq_ok_iff ..).mp h1
+  rw [q] at h
+  split at h
+  · have at_ (o : UInt64) (l : o.toNat ≤ 24) : (a + 200 + o).toNat = a.toNat + 200 + o.toNat := by
+      have b : (a + 200).toNat = a.toNat + 200 := plus (by simp; omega)
+      rw [plus (by omega), b]
+    have e0 := at_ 0 (by decide)
+    have e8 := at_ 8 (by decide)
+    have e16 := at_ 16 (by decide)
+    have e24 := at_ 24 (by decide)
+    simp only [show (0 : UInt64).toNat = 0 from rfl, show (8 : UInt64).toNat = 8 from rfl,
+      show (16 : UInt64).toNat = 16 from rfl, show (24 : UInt64).toNat = 24 from rfl] at e0 e8 e16 e24
+    unfold clearKey at h
+    obtain ⟨_, s1, h1, h⟩ := bind_ok.mp h
+    obtain ⟨_, s2, h2, h⟩ := bind_ok.mp h
+    obtain ⟨_, s3, h3, h⟩ := bind_ok.mp h
+    rw [store64_ok.mp h, (wrote64 s3 (by omega)).mem p (by omega), store64_ok.mp h3, (wrote64 s2 (by omega)).mem p (by omega),
+      store64_ok.mp h2, (wrote64 s1 (by omega)).mem p (by omega), store64_ok.mp h1, (wrote64 s (by omega)).mem p (by omega)]
+  · rw [(pure_ok.mp h).2]
+
 /-- **A successful `markEmptied` asked the program that the market's release names as its Verifier, about that release,
     that market, its pool and its share mint: the accounts at positions 3 to 6 carry the keys that the record at
-    position 1 names, and the call hands on exactly these accounts.** The flag is written after the call succeeded. -/
+    position 1 names, and the call hands on exactly these accounts.** At the call every byte from the stack pointer of the entry on
+    is still that of the entry. The flag is written after the call succeeded, behind it at most the recommendation in the
+    account at position 0 is cleared, and at the end the flag is 1. -/
 theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEmptied arr program s = .ok u t)
     (i : Input s arr 7) (room : 2048 ≤ s.stackSp.toNat) :
     (readPubkey s (Acc s arr 3 + 8) = readPubkey s (Acc s arr 1 + 88 + Mkt.release) ∧
@@ -284,9 +312,12 @@ theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEm
       readPubkey s (Acc s arr 4 + 8) = readPubkey s (Acc s arr 1 + 88 + Mkt.market) ∧
       readPubkey s (Acc s arr 5 + 8) = readPubkey s (Acc s arr 1 + 88 + Mkt.pool) ∧
       readPubkey s (Acc s arr 6 + 8) = readPubkey s (Acc s arr 1 + 88 + Mkt.shareMint)) ∧
-    ∃ buf v w x, sysInvokeSignedC buf (buf + 184) 4 0 0 v = .ok 0 w ∧
+    ∃ buf v w x, (∀ p : UInt64, s.stackSp.toNat ≤ p.toNat → v.mem p = s.mem p) ∧
+      sysInvokeSignedC buf (buf + 184) 4 0 0 v = .ok 0 w ∧
       Asked v buf (Acc s arr 2) (Acc s arr 3) (Acc s arr 4) (Acc s arr 5) (Acc s arr 6) ∧
-      storeU8 (Acc s arr 1 + 88) Mkt.emptied 1 w = .ok () x := by
+      storeU8 (Acc s arr 1 + 88) Mkt.emptied 1 w = .ok () x ∧
+      (∀ p : UInt64, p.toNat < (Acc s arr 0).toNat + 200 ∨ (Acc s arr 0).toNat + 232 ≤ p.toNat → t.mem p = x.mem p) ∧
+      t.readU8 (Acc s arr 1 + 88 + Mkt.emptied) = 1 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have low := i.low
   have high := i.high
@@ -304,10 +335,10 @@ theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEm
   obtain ⟨_, x4, l4, h⟩ := bind_ok.mp h
   rw [writable_same l4] at h
   obtain ⟨_, x5, l5, h⟩ := bind_ok.mp h
-  obtain ⟨-, q5⟩ := load64_ok.mp l5
+  obtain ⟨v0, q5⟩ := load64_ok.mp l5
   rw [q5] at h
   obtain ⟨d, x6, l6, h⟩ := bind_ok.mp h
-  obtain ⟨-, -, m1⟩ := slot_ok (top := s.stackSp.toNat) l6 (by omega) (Nat.le_refl _) (by omega)
+  obtain ⟨ed, -, m1⟩ := slot_ok (top := s.stackSp.toNat) l6 (by omega) (Nat.le_refl _) (by omega)
   obtain ⟨m, x7, l7, h⟩ := bind_ok.mp h
   obtain ⟨q7, em⟩ := market_same l7
   rw [q7] at h
@@ -361,12 +392,12 @@ theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEm
   rw [q18] at h
   -- the assertion, then the flag
   obtain ⟨_, w, asked, h⟩ := bind_ok.mp h
-  obtain ⟨_, x, written, _⟩ := bind_ok.mp h
+  obtain ⟨_, x, written, h⟩ := bind_ok.mp h
   have r3 := both.room
   have r4 := both.low
   have stays (j : UInt64) (l : j.toNat < 7) : x12.readU64 (arr + 8 * j) = Acc s arr j := listed both j l
   have w0 := word 2 (by decide)
-  obtain ⟨buf, v, -, -, call, list⟩ := assert_names asked (by have : (7 : Nat) * 8 = 56 := rfl; omega) (by omega) (by omega) (by omega)
+  obtain ⟨buf, v, -, still, call, list⟩ := assert_names asked (by have : (7 : Nat) * 8 = 56 := rfl; omega) (by omega) (by omega) (by omega)
   have at' (j : UInt64) (l : j.toNat < 7) : Acc x12 arr j = Acc s arr j := stays j l
   rw [at' 2 (by decide), at' 3 (by decide), at' 4 (by decide), at' 5 (by decide), at' 6 (by decide)] at list
   -- a key in an account is the same before the run and at the checks
@@ -399,6 +430,23 @@ theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEm
   rw [key 5 8 (by decide) (by decide), inner 1 88 Mkt.pool (by decide) (by decide)] at pool5
   rw [key 6 8 (by decide) (by decide), inner 1 88 Mkt.shareMint (by decide) (by decide)] at mint6
   rw [market1] at written
-  exact ⟨⟨rel, status, ver, market4, pool5, mint6⟩, buf, v, w, x, call, list, written⟩
+  have a0 := i.acc 0 (by decide)
+  have a1 := i.acc 1 (by decide)
+  have slot : d + Slot.recommended = Acc s arr 0 + 200 := by
+    rw [ed, v0, UInt64.add_assoc]; rfl
+  have rest := recommendation_only (a := Acc s arr 0) (by unfold RegisterHandlers.Acc; have := a0.2; omega) (slot ▸ h)
+  refine ⟨⟨rel, status, ver, market4, pool5, mint6⟩, buf, v, w, x,
+    fun p l => (still p (Nat.le_trans both.low l)).trans (both.mem p l fun z => z), call, list, written, rest, ?_⟩
+  have e : (Acc s arr 1 + 88 + Mkt.emptied).toNat = (Acc s arr 1).toNat + 100 := by
+    rw [UInt64.add_assoc]; exact plus (by unfold RegisterHandlers.Acc; have := a1.2; change _ + 100 < _; omega)
+  have far : (Acc s arr 1 + 88 + Mkt.emptied).toNat < (Acc s arr 0).toNat + 200 ∨
+      (Acc s arr 0).toNat + 232 ≤ (Acc s arr 1 + 88 + Mkt.emptied).toNat := by
+    rcases i.apart 0 1 (by decide) (by decide) with same | q | q
+    · left; rw [e]; unfold RegisterHandlers.Acc; rw [same]; omega
+    · right; rw [e]; unfold RegisterHandlers.Acc; unfold extent at q; omega
+    · left; rw [e]; unfold RegisterHandlers.Acc; unfold extent at q; omega
+  change t.mem _ = 1
+  rw [rest _ far, store8_ok.mp written]
+  simp [SvmState.writeU8]
 
 end PerpUpG0004.RegisterEmptied

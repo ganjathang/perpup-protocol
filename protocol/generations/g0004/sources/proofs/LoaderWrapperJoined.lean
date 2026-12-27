@@ -102,6 +102,15 @@ theorem Twinned.placed {aliases : UInt64} (g : Twinned x s arr n size aliases) (
   ⟨g.handed.laid b (by decide) g.all, fun i l => image_stored (g.handed.shows b i l),
     fun i j li lj _ c => g.keys b (g.all ▸ li) (g.all ▸ lj) (c _ op)⟩
 
+/-- An instruction that permits no pair gives different keys at one position and any others. -/
+theorem Placed.apart (p : Placed x s arr n) (all : x.metas.length = n) (none : pairsOf (byteArrayRead x.data 0) = none)
+    {i : UInt64} {js : List UInt64} (l : i.toNat < n) (h : js.all (fun j => decide (j.toNat < n) && j != i) = true) :
+    KeyApart s arr i js := fun j m => by
+  have q := List.all_eq_true.mp h j m
+  rw [Bool.and_eq_true] at q
+  exact p.keys i j (all ▸ l) (all ▸ of_decide_eq_true q.1) (fun e => bne_iff_ne.mp q.2 e.symm) fun a z => by
+    rw [none] at z; exact absurd z nofun
+
 /-- A word that repeats an earlier one keeps the layout. -/
 theorem Lent.placed {k : UInt64} (g : Lent s arr n k) (all : x.metas.length = n) (p : Placed x s arr n) (b : x.Small)
     (lk : k.toNat < n) : Placed x s arr (n + 1) := by
@@ -219,49 +228,57 @@ def functionOf (x : Instr) (arr : UInt64) : SolanaM Unit :=
   | _ => SolanaM.fail 0
 
 /-- **An accepted run of the Wrapper with the premises of the statements about it.** Each case names the first byte of the
-    instruction data. `t` is the state at the end. -/
+    instruction data, the count of accounts and the length of the data (`Sent`), and keeps the run of the function. `t` is the
+    state at the end. -/
 inductive Ready (x : Instr) (t : SvmState) : Prop
-  /-- `Identity` is given no account, and its data name the commitment. -/
-  | identity : byteArrayRead x.data 0 = 1 → x.metas.length = 0 →
-      byteArrayReadPubkey x.data 1 = ⟨COMMITMENT_0, COMMITMENT_1, COMMITMENT_2, COMMITMENT_3⟩ → Ready x t
+  /-- `Identity` is given no account, and its 33 bytes of data name the commitment. The function reads the count of the accounts
+      and the place of the data at `input` (`Block`). -/
+  | identity {s : SvmState} {input : UInt64} : Sent x 1 0 33 →
+      byteArrayReadPubkey x.data 1 = ⟨COMMITMENT_0, COMMITMENT_1, COMMITMENT_2, COMMITMENT_3⟩ →
+      Block x s input 40 → runIdentity input s = .ok () t → Ready x t
   /-- `Graduate` and `ReserveMarket`, with `Laid` and `Ten`. -/
   | founding {s : SvmState} {arr : UInt64} {n : Nat} {own bound js : List UInt64} :
-      (byteArrayRead x.data 0 = 6 ∧ n = 30 ∨ byteArrayRead x.data 0 = 24 ∧ n = 10) →
+      (Sent x 6 30 45 ∧ n = 30 ∨ Sent x 24 10 25 ∧ n = 10) →
       functionOf x arr s = .ok () t → LpFounded.Accepted s t arr x.programAt n own bound js → Placed x s arr n → Ready x t
   /-- `RedeemResolved`, `SettleFees`, `ClaimFees`, `RequestDeposit`, `RecoverOrphan`, `CancelLpRequest` and
       `CollectLpRequest`, with all keys apart that the statements ask for. `p` is the position of the pool. The list has `n`
-      accounts: for a cancellation without a lot, the function's list repeats the request at the end. The four values in the list
-      below fix which case of `LpLeaving.Accepted` it is. -/
+      accounts, as many as the instruction, but for a cancellation without a lot: there the function's list repeats the request
+      at the end. The five values in the list below are the first byte, `n`, the length of the data, and what fixes which case of
+      `LpLeaving.Accepted` it is. -/
   | passing {s : SvmState} {arr p : UInt64} {n : Nat} {own bound js : List UInt64} :
-      (byteArrayRead x.data 0, n, p, own) ∈ [((7 : UInt8), 16, 1, []), (9, 10, 0, []), (10, 5, 0, []), (12, 11, 1, [4]),
-        (15, 13, 0, []), (22, 12, 1, [5, 11]), (23, 10, 1, [2])] → functionOf x arr s = .ok () t →
+      (byteArrayRead x.data 0, n, x.data.size, p, own) ∈ [((7 : UInt8), 16, 18, 1, []), (9, 10, 1, 0, []), (10, 5, 1, 0, []),
+        (12, 11, 29, 1, [4]), (15, 13, 1, 0, []), (22, 12, 1, 1, [5, 11]), (23, 10, 1, 1, [2])] →
+      (x.metas.length = n ∨ byteArrayRead x.data 0 = 22 ∧ x.metas.length = 11) → functionOf x arr s = .ok () t →
       LpLeaving.Accepted (roomOf s) s t arr x.programAt n p own bound js → Placed x s arr n → KeyApart s arr p js → Ready x t
-  /-- `RequestRedeem`. With a lot, one premise is left: the System program fills the new lot with zeros (`Zeroes`). -/
-  | redeeming {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 16 → requestRedeem arr x.dataAt x.programAt s = .ok () t →
+  /-- `RequestRedeem`. The byte of the data that excludes a lot decides which of the two it is: without a lot the instruction has
+      ten accounts, and the function's list repeats the request in the place of the lot; with one it has eleven. With a lot, one
+      premise is left: the System program fills the new lot with zeros (`Zeroes`). -/
+  | redeeming {s : SvmState} {arr : UInt64} : (Lotless s x.dataAt ∧ Sent x 16 10 50 ∧ role s arr 10 = role s arr 4 ∨
+        ¬ Lotless s x.dataAt ∧ Sent x 16 11 50) → requestRedeem arr x.dataAt x.programAt s = .ok () t →
       ((¬ Lotless s x.dataAt → Zeroes (roomOf s) s arr x.programAt 11 9 10) →
         LpLeaving.Accepted (roomOf s) s t arr x.programAt 11 1 [4, 10] [0, 3] [0, 3, 5]) →
       Placed x s arr 11 → KeyApart s arr 1 [0, 3, 5] → Ready x t
   /-- `SettleLocked`, with its `Layout`. -/
-  | settling {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 13 →
+  | settling {s : SvmState} {arr : UInt64} : Sent x 13 17 9 →
       LpCohortSettled.Accepted (roomOf s) s t arr x.dataAt x.programAt → Placed x s arr 17 → Ready x t
   /-- `CollectLocked`. -/
-  | collecting {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 14 → collectLocked arr x.programAt s = .ok () t →
+  | collecting {s : SvmState} {arr : UInt64} : Sent x 14 8 1 → collectLocked arr x.programAt s = .ok () t →
       Placed x s arr 8 → Ready x t
   /-- `AssertPortfolio`: portfolio and market are the accounts 0 and 1. -/
-  | asserting {s : SvmState} {arr : UInt64} : byteArrayRead x.data 0 = 17 →
+  | asserting {s : SvmState} {arr : UInt64} : Sent x 17 2 51 →
       assertPortfolio (role s arr 0) (role s arr 1) x.dataAt s = .ok () t → Placed x s arr 2 → Ready x t
-  /-- `ExecuteLpRequest` for a request to deposit, with its `Entry`. `count` is the number of accounts of the instruction. With
-      20 the function's list repeats the request in the place of the lot. -/
-  | depositing {s : SvmState} {arr count : UInt64} : byteArrayRead x.data 0 = 21 → x.metas.length = count.toNat →
-      LpDepositValue.Entry (roomOf s) s arr x.programAt count →
+  /-- `ExecuteLpRequest` for a request to deposit, with its `Entry`. `count` is the number of accounts of the instruction, which
+      the function is given. With 20 the function's list repeats the request in the place of the lot. -/
+  | depositing {s : SvmState} {arr count : UInt64} : Sent x 21 count.toNat 1 → count = 20 ∨ count = 21 →
+      executeLpRequest arr x.programAt count s = .ok () t → LpDepositValue.Entry (roomOf s) s arr x.programAt count →
       LpLeaving.Accepted (roomOf s) s t arr x.programAt 21 1 [14] [2, 3, 4, 7, 9, 18, 19] [2, 3, 4, 7, 9, 16, 17, 18, 19] →
       Placed x s arr 21 → KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19] → Ready x t
-  /-- `ExecuteLpRequest` for a request to redeem, with its `Entry` and the keys of the accounts that are paid. -/
-  | returning {s : SvmState} {arr count : UInt64} : byteArrayRead x.data 0 = 21 → x.metas.length = count.toNat →
+  /-- `ExecuteLpRequest` for a request to redeem, with its `Entry`, the keys of the accounts that are paid and the run. -/
+  | returning {s : SvmState} {arr count : UInt64} : Sent x 21 count.toNat 1 → count = 20 ∨ count = 21 →
       LpRequested.Accepted (roomOf s) s t arr x.programAt count → Placed x s arr 21 → Ready x t
 
 /-- An accepted `ExecuteLpRequest`: which of the two statements holds, the stored kind of the request decides. -/
-theorem executing_ready {t : SvmState} {count : UInt64} (op : byteArrayRead x.data 0 = 21) (all : x.metas.length = count.toNat)
+theorem executing_ready {t : SvmState} {count : UInt64} (sent : Sent x 21 count.toNat 1) (two : count = 20 ∨ count = 21)
     (h : executeLpRequest arr x.programAt count s = .ok () t) (p : Placed x s arr 21) (a : LpRequested.Apart s arr)
     (alone : count ≠ 21 → role s arr 20 = role s arr 14) : Ready x t := by
   have room := p.room
@@ -275,10 +292,10 @@ theorem executing_ready {t : SvmState} {count : UInt64} (op : byteArrayRead x.da
     rcases a i j l (of_decide_eq_true q1) (fun z => bne_iff_ne.mp q2 z.symm) e with (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) |
       ⟨⟨rfl, rfl⟩ | ⟨rfl, rfl⟩, -⟩ <;> exact absurd q3 (by decide)
   by_cases k : s.readU8 (role s arr 14 + 88 + Req.kind) = 0
-  · exact .depositing op all ⟨p.input, p.lengths, p.spaced, by omega, p.program, k, alone, a⟩
+  · exact .depositing sent two h ⟨p.input, p.lengths, p.spaced, by omega, p.program, k, alone, a⟩
       (.execute h k alone (apart (by decide) (by decide)) (apart (by decide) (by decide)) (apart (by decide) (by decide))) p
       (apart (by decide) (by decide))
-  · exact .returning op all ⟨⟨p.input, p.lengths, p.spaced, by omega, p.program, k, alone, keys⟩, payees, h⟩ p
+  · exact .returning sent two ⟨⟨p.input, p.lengths, p.spaced, by omega, p.program, k, alone, keys⟩, payees, h⟩ p
 
 theorem identity_reads (b : x.Small) {input : UInt64} {used : Nat} {u : Unit} {t : SvmState} (B : Block x s input used)
     (size : x.data.size = 33) (h : runIdentity input s = .ok u t) :
@@ -304,44 +321,47 @@ theorem accepted_ready (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x
   · exact absurd h (r () t)
   generalize entrypoint ACC_MEM_LO x.state = run at h r
   cases r with
-  | identity op none size B => exact .identity op none (identity_reads b B size h)
+  | identity op none size B => exact .identity ⟨op, none, size⟩ (identity_reads b B size h) B h
   | graduate op g =>
     have p := g.placed b
-    exact .founding (.inl ⟨op, rfl⟩) (by rw [functionOf, op]; exact h) (.graduate h ⟨⟨p.input, g.distinct b⟩, p.top, p.room⟩) p
+    exact .founding (.inl ⟨⟨op, g.all, g.size⟩, rfl⟩) (by rw [functionOf, op]; exact h)
+      (.graduate h ⟨⟨p.input, g.distinct b⟩, p.top, p.room⟩) p
   | reserveMarket op g =>
     have p := g.placed b
     have room := p.room
-    exact .founding (.inr ⟨op, rfl⟩) (by rw [functionOf, op]; exact h)
+    exact .founding (.inr ⟨⟨op, g.all, g.size⟩, rfl⟩) (by rw [functionOf, op]; exact h)
       (.reserve h ⟨p.input, g.distinct b, by omega, p.top⟩ (by omega)) p
   | redeemResolved op _ g =>
-    exact .passing (by rw [op]; simp) (by rw [functionOf, op]; exact h)
+    exact .passing (by rw [op, g.size]; simp) (.inl g.all) (by rw [functionOf, op]; exact h)
       (.terminal h (g.apart b (by decide) (by decide)) (g.apart b (by decide) (by decide)))
       (g.placed b) (g.apart b (by decide) (by decide))
   | settleFees op g =>
-    exact .passing (by rw [op]; simp) (by rw [functionOf, op]; exact h)
+    exact .passing (by rw [op, g.size]; simp) (.inl g.all) (by rw [functionOf, op]; exact h)
       (.fees h (g.apart b (by decide) (by decide)) (g.apart b (by decide) (by decide)))
       (g.placed b) (g.apart b (by decide) (by decide))
   | claimFees op g =>
-    exact .passing (by rw [op]; simp) (by rw [functionOf, op]; exact h)
+    exact .passing (by rw [op, g.size]; simp) (.inl g.all) (by rw [functionOf, op]; exact h)
       (.claim h) (g.placed b) (g.apart b (by decide) (by decide))
   | requestDeposit op g =>
-    exact .passing (by rw [op]; simp) (by rw [functionOf, op]; exact h)
+    exact .passing (by rw [op, g.size]; simp) (.inl g.all) (by rw [functionOf, op]; exact h)
       (.deposit h (g.apart b (by decide) (by decide))) (g.placed b)
       (g.apart b (by decide) (by decide))
   | recoverOrphan op g =>
-    exact .passing (by rw [op]; simp) (by rw [functionOf, op]; exact h)
+    exact .passing (by rw [op, g.size]; simp) (.inl g.all) (by rw [functionOf, op]; exact h)
       (.orphan h (g.apart b (by decide) (by decide)) (g.apart b (by decide) (by decide)))
       (g.placed b) (g.apart b (by decide) (by decide))
   | @requestRedeem s arr op lot g =>
     have with_lot : ¬ Lotless s x.dataAt := fun q => by
       rw [(lotless_iff g b (by rw [g.size]; decide)).mp q] at lot; exact absurd lot (by decide)
-    exact .redeeming op h (fun zero => .redeem h (g.apart b (by decide) (by decide)) (fun q => absurd q with_lot)
+    exact .redeeming (.inr ⟨with_lot, op, g.all, g.size⟩) h (fun zero =>
+      .redeem h (g.apart b (by decide) (by decide)) (fun q => absurd q with_lot)
       fun _ => ⟨g.apart b (by decide) (by decide), zero with_lot⟩) (g.placed b) (g.apart b (by decide) (by decide))
   | @requestRedeemLotless s arr op lot g l =>
     have without : Lotless s x.dataAt := (lotless_iff g b (by rw [g.size]; decide)).mpr lot
     have copy : role s arr 10 = role s arr 4 := l.copy
     have pool : KeyApart s arr 1 [4] := g.apart b (by decide) (by decide)
-    refine .redeeming op h (fun _ => .redeem h (fun j m => ?_) (fun _ => copy) fun q => absurd without q)
+    refine .redeeming (.inl ⟨without, ⟨op, g.all, g.size⟩, copy⟩) h (fun _ =>
+      .redeem h (fun j m => ?_) (fun _ => copy) fun q => absurd without q)
       (l.placed g.all (g.placed b) b (by decide)) (g.apart b (by decide) (by decide))
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl
@@ -351,7 +371,7 @@ theorem accepted_ready (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x
     have p := g.placed b
     have room := p.room
     obtain ⟨-, d2, d3⟩ := data_place b
-    exact .settling op ⟨p.input, by omega, p.program, h, p.lengths, {
+    exact .settling ⟨op, g.all, g.size⟩ ⟨p.input, by omega, p.program, h, p.lengths, {
       spaced := p.spaced
       data := p.outside _ (Nat.le_refl _) (by omega)
       program := p.outside _ (by omega) (by omega)
@@ -361,24 +381,26 @@ theorem accepted_ready (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x
       portfolio := g.apart b (by decide) (by decide)
       escrow := g.apart b (by decide) (by decide)
       record := g.apart b (by decide) (by decide) }⟩ p
-  | collectLocked op g => exact .collecting op h (g.placed b)
-  | assertPortfolio op g => exact .asserting op h (g.placed b)
+  | collectLocked op g => exact .collecting ⟨op, g.all, g.size⟩ h (g.placed b)
+  | assertPortfolio op g => exact .asserting ⟨op, g.all, g.size⟩ h (g.placed b)
   | executeLpRequest op g =>
-    exact executing_ready (count := 21) op g.all h (g.placed b (by rw [op]; rfl)) (execute_apart g b) fun q => absurd rfl q
+    exact executing_ready (count := 21) ⟨op, g.all, g.size⟩ (.inr rfl) h
+      (g.placed b (by rw [op]; rfl)) (execute_apart g b) fun q => absurd rfl q
   | executeLpRequestLotless op g l =>
-    exact executing_ready (count := 20) op g.all h (l.placed g.all (g.placed b (by rw [op]; rfl)) b (by decide))
+    exact executing_ready (count := 20) ⟨op, g.all, g.size⟩ (.inl rfl) h
+      (l.placed g.all (g.placed b (by rw [op]; rfl)) b (by decide))
       (execute_apart_lotless g l b) fun _ => l.copy
   | cancelLpRequest op g =>
-    exact .passing (by rw [op]; simp) (by rw [functionOf, op, g.all]; exact h)
+    exact .passing (by rw [op, g.size]; simp) (.inl g.all) (by rw [functionOf, op, g.all]; exact h)
       (.cancel h (fun q => absurd rfl q) (g.apart b (by decide) (by decide)))
       (g.placed b (by rw [op]; rfl))
       (g.apart b (by decide) (by decide))
   | cancelLpRequestLotless op g l =>
-    exact .passing (by rw [op]; simp) (by rw [functionOf, op, g.all]; exact h)
+    exact .passing (by rw [op, g.size]; simp) (.inr ⟨op, g.all⟩) (by rw [functionOf, op, g.all]; exact h)
       (.cancel h (fun _ => l.copy) (g.apart b (by decide) (by decide)))
       (l.placed g.all (g.placed b (by rw [op]; rfl)) b (by decide)) (g.apart b (by decide) (by decide))
   | @collectRequest s arr op g =>
-    refine .passing (by rw [op]; simp) (by rw [functionOf, op]; exact h)
+    refine .passing (by rw [op, g.size]; simp) (.inl g.all) (by rw [functionOf, op]; exact h)
       (.collect h) (g.placed b (by rw [op]; rfl)) fun j m => ?_
     have q : KeyApart s arr 1 [3, 4, 5, 6] := g.apart b (by decide) (by decide)
     refine q j ?_
