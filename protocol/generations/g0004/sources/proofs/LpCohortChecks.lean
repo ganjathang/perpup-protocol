@@ -175,14 +175,10 @@ theorem world_reads : (∀ i ∈ all17, role cohortWorld arr i = base i) ∧ (�
   obtain ⟨w, mw, rfl⟩ := List.mem_map.mp (all i m)
   exact sized_all (l := finals) (sizes := sizes) record at' (by decide +kernel) w mw
 
-/-- The premises of `settle_cohort_orders` and of what follows from it (`Accepted`, except that the run succeeds, which a
-    `#guard` below evaluates) hold together in `cohortWorld`, and so do those about the release escrow. -/
-theorem cohort_met : Input cohortWorld arr 17 ∧ 8192 ≤ cohortWorld.stackSp.toNat ∧ Near cohortWorld program ∧
-    Lengths room cohortWorld arr 17 ∧ Layout room cohortWorld arr data program ∧
-    Covered cohortWorld (role cohortWorld arr 1) (role cohortWorld arr 14) ∧ held cohortWorld (role cohortWorld arr 14) = 600 := by
-  obtain ⟨sp', -, -⟩ := world_is
-  obtain ⟨slots, names, words, sized⟩ := world_reads
-  generalize cohortWorld = s at sp' slots names words sized ⊢
+/-- What `world_reads` finds in a state is enough for the premises. -/
+theorem premises_of {s : SvmState} (sp' : s.stackSp = 0x200004000) (slots : ∀ i ∈ all17, role s arr i = base i)
+    (names : ∀ i ∈ compared, s.readU64 (base i + 8) = first i) (sized : ∀ i ∈ all17, Sized room s (base i)) :
+    Input s arr 17 ∧ 8192 ≤ s.stackSp.toNat ∧ Near s program ∧ Lengths room s arr 17 ∧ Layout room s arr data program := by
   have sp : s.stackSp.toNat = 0x200004000 := by rw [sp']; rfl
   have mem (i : UInt64) (l : i.toNat < 17) : i ∈ all17 := by
     have all : ∀ k < 17, UInt64.ofNat k ∈ all17 := by decide
@@ -212,11 +208,20 @@ theorem cohort_met : Input cohortWorld arr 17 ∧ 8192 ≤ cohortWorld.stackSp.t
     ⟨spaced, ⟨acc 18 (by decide), out 18 (by decide)⟩, ⟨acc 17 (by decide), out 17 (by decide)⟩,
       key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide),
       key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide),
-      key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide)⟩, ?_, ?_⟩
+      key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide)⟩⟩
+
+/-- The premises of `settle_cohort_orders` and of what follows from it (`Accepted`, except that the run succeeds, which a
+    `#guard` below evaluates) hold together in `cohortWorld`, and so do those about the release escrow. -/
+theorem cohort_met : Input cohortWorld arr 17 ∧ 8192 ≤ cohortWorld.stackSp.toNat ∧ Near cohortWorld program ∧
+    Lengths room cohortWorld arr 17 ∧ Layout room cohortWorld arr data program ∧
+    Covered cohortWorld (role cohortWorld arr 1) (role cohortWorld arr 14) ∧ held cohortWorld (role cohortWorld arr 14) = 600 := by
+  obtain ⟨slots, names, words, sized⟩ := world_reads
+  obtain ⟨a, b, c, d, e⟩ := premises_of world_is.1 slots names sized
+  refine ⟨a, b, c, d, e, ?_, ?_⟩
   · unfold Covered
-    rw [slot 1 (by decide), slot 14 (by decide), words.1, words.2]
+    rw [slots 1 (by decide), slots 14 (by decide), words.1, words.2]
     decide
-  · rw [slot 14 (by decide)]; exact words.2
+  · rw [slots 14 (by decide)]; exact words.2
 
 /-! ### The settlement is accepted, and broken ones contradict the conclusions -/
 

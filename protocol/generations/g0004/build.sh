@@ -166,6 +166,7 @@ measured() {
     LpAskedChecks) echo '2100 40' ;;
     LpFoundedChecks) echo '2100 120' ;;
     LpAssertedChecks) echo '1600 20' ;;
+    LpWaitingChecks) echo '1600 40' ;;
     HandoverJoinedChecks) echo '2100 125' ;;
     LpPayeesChecks) echo '2100 45' ;;
     LpDepositChecks) echo '2100 330' ;;
@@ -277,9 +278,9 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
   LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited \
   LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpKeys LpLeaving LpFounded \
-  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted \
+  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted LpWaiting \
   LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
-  MarketClosingChecks LpAssertedChecks HandoverJoinedChecks LoaderWrapperJoined LoaderWrapperUses; do prove "$module"; done
+  MarketClosingChecks LpAssertedChecks LpWaitingChecks HandoverJoinedChecks LoaderWrapperJoined LoaderWrapperUses; do prove "$module"; done
 prove MintProofs
 
 # Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are
