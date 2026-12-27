@@ -163,9 +163,16 @@ jobs:
       - name: Run the harness
         env:
           HARNESS_PROFILE: ${{ matrix.profile }}
+          HARNESS_RESULTS: ${{ runner.temp }}/exit-orders
         run: >
           protocol/generations/g0004/harness/run.sh --
           --skip faulty_wrappers_cannot_graduate --skip faulty_share_accounting_is_caught
+      # One file for each run of `harness/tests/orders.rs`: commit, program fingerprints, order and amounts.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: g0004-exit-orders-${{ matrix.profile }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/exit-orders/*.json
+          if-no-files-found: error
 
   faults:
     name: Generation 4 faulty Wrappers (${{ matrix.profile }})
