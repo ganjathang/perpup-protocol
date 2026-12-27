@@ -10,7 +10,8 @@ import {resolvedRedemption, settlement} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
 import {recordsOf, settlement as settled} from './pool-commands.mjs';
-import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioFrom, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {Incomplete, present, readable} from './reads.mjs';
 import {answer, requestRows, waits} from './requests.mjs';
 import {settlementCause} from './settlement-causes.mjs';
 import * as lp from './instructions/lp.mjs';
@@ -100,11 +101,10 @@ async function behind(site, node, wallet, address) {
 async function unpaidGain(site, node, wallet, address, leg) {
   const {list: [size], dexAt, readPortfolio} = lineOf(site);
   const row = {...answer('unpaid gain', leg.posPnl, 'position closed, the gain waits', null), portfolio: address, market: leg.market};
-  const others = await node.list(site.core, size, dexAt, site.dex);
-  const accounts = await node.load(others);
   const losers = [];
-  for (const [i, other] of others.entries()) {
-    const found = readPortfolio(accounts[i], site.core);
+  for (const account of await node.list(site.core, size, dexAt, site.dex)) {
+    const other = account.address;
+    const found = readable(readPortfolio(account, site.core), 'a portfolio');
     if (other === address || !found?.legs.some(held => held.market === leg.market && held.side !== 0)) continue;
     const then = await behind(site, node, wallet, other);
     if (then && then.capital < found.capital) losers.push(other);
@@ -120,10 +120,10 @@ async function unpaidGain(site, node, wallet, address, leg) {
 async function inCore(site, node, wallet, clock) {
   const {list: [size, ownerAt], readPortfolio, readMarket} = lineOf(site);
   const found = [];
-  for (const address of await node.list(site.core, size, ownerAt, wallet)) {
-    const [account] = await node.load([address]);
-    if (readPortfolio(account, site.core)?.dex !== site.dex) continue;
-    const portfolio = await portfolioOf(site, node, address);
+  for (const account of await node.list(site.core, size, ownerAt, wallet)) {
+    const {address} = account;
+    if (readable(readPortfolio(account, site.core), 'a portfolio').dex !== site.dex) continue;
+    const portfolio = await portfolioFrom(site, node, address, account);
     const now = await refreshed(site, node, wallet, [portfolio], [address]);
     const liquidatable = now.code === CORE_INSOLVENT && await liquidates(site, node, wallet, portfolio);
     // Without a refresh the stored capital is not what a command would find, so no figure is told.
@@ -140,7 +140,7 @@ async function inCore(site, node, wallet, clock) {
     const legs = fresh?.legs ?? portfolio.legs;
     const markets = await node.load(legs.map(leg => leg.market));
     for (const [i, leg] of legs.entries()) {
-      const market = readMarket(markets[i], site.core);
+      const market = readMarket(present(markets[i], `the market ${leg.market}`), site.core);
       found.push(leg.side === 0 && leg.posPnl > 0n && market.state === 'active' && !overdue(market, clock)
         ? await unpaidGain(site, node, wallet, address, leg)
         : position(address, leg, market, clock, now.code, liquidatable));
@@ -156,6 +156,18 @@ async function inCore(site, node, wallet, clock) {
  * `blockers` what anyone can send to bring it about.
  */
 export async function holdings(site, node, wallet) {
+  try {
+    return await readHoldings(site, node, wallet);
+  } catch (error) {
+    if (!(error instanceof Incomplete)) throw error;
+    // An account that was closed between two answers is gone from both now. What stays incomplete is told.
+    const found = await readHoldings(site, node, wallet);
+    node.note?.('the answers of the node did not fit together the first time, so everything was read again');
+    return found;
+  }
+}
+
+async function readHoldings(site, node, wallet) {
   const {curve, pool, released, older: releasedCore} = await readSite(site, node);
   // Portfolios belong to the DEX, not to the coin: their layout is the DEX's, also while the coin has no market.
   if (releasedCore) site = {...site, line: RELEASED};
@@ -168,11 +180,11 @@ export async function holdings(site, node, wallet) {
   const found = [];
   if (curve) {
     const usual = tokenAccountOf(wallet, curve.shareMint);
-    for (const {address, amount} of await tokenAccounts(node, wallet, curve.shareMint)) {
+    for (const {address, amount, account} of await tokenAccounts(node, wallet, curve.shareMint)) {
       const [mint] = pool ? [null] : await node.load([curve.shareMint]);
-      let row = pool ? poolShares(pool, amount, clock) : curveShares(curve, amount, readMint(mint).supply, clock);
+      let row = pool ? poolShares(pool, amount, clock) : curveShares(curve, amount, readMint(present(mint, 'the share mint')).supply, clock);
       if (pool && ['request-redeem', 'redeem'].includes(row.send)) {
-        const held = heldBack((await node.load([address]))[0]);
+        const held = heldBack(account);
         if (held) row = {...row, send: null, waits: waits(held)};
       }
       found.push(address === usual ? row : {...row, account: address});

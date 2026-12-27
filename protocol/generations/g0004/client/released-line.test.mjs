@@ -12,7 +12,7 @@ import {PORTFOLIO, SITE, address, coin, connection} from './exit-fixtures.mjs';
 import {transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {MAGIC} from './core-accounts.mjs';
-import {RELEASED_DEX_SIZE} from './site.mjs';
+import {RELEASED_DEX_SIZE} from './deployments.mjs';
 
 const WALLET = address(40);
 
@@ -21,6 +21,8 @@ function releasedNode() {
   const accounts = coin(WALLET);
   const dex = Buffer.alloc(RELEASED_DEX_SIZE);
   dex.writeUInt32LE(MAGIC.dex, 0);
+  decodeBase58(SITE.quoteMint, 32).copy(dex, 8);
+  decodeBase58(SITE.vault, 32).copy(dex, 40);
   accounts.set(SITE.dex, {owner: SITE.core, data: dex});
   const data = Buffer.alloc(PORTFOLIO_SIZE);
   data.writeUInt32LE(MAGIC.portfolio, 0);

@@ -52,10 +52,9 @@ async function figures(node, wallet, c, shares, flags) {
 
 /** The wallet's records of one kind in the released pool, each with its address. */
 async function mine(site, node, wallet, key, kind) {
-  const addresses = await node.list(site.wrapper, RECORD_SIZE[kind], RECORD_OWNER[kind], wallet);
-  const accounts = await node.load(addresses);
-  return addresses.map((address, i) => accounts[i]?.owner === site.wrapper
-    && {address, ...decodeAccount(kind === 'lot' ? 'lot' : 'lpRequest', accounts[i].data)}).filter(found => found && found.pool === key);
+  return (await node.list(site.wrapper, RECORD_SIZE[kind], RECORD_OWNER[kind], wallet))
+    .map(account => ({address: account.address, ...decodeAccount(kind === 'lot' ? 'lot' : 'lpRequest', account.data)}))
+    .filter(found => found.pool === key);
 }
 
 /** The instruction that executes a request of the released pool. */
@@ -65,9 +64,9 @@ function execution(site, c, key, wallet, record) {
 }
 
 /** The row of one share account: the next step towards its money, which depends on how the market stands. */
-async function shareRow(site, node, wallet, c, market, clock, rent, {address, amount}) {
+async function shareRow(site, node, wallet, c, market, clock, rent, {address, amount, account}) {
   const row = {holding: 'pool shares', amount, state: `pool shares of the released line, market ${market.state}`, send: null, waits: null, account: address};
-  const [account, quote] = await node.load([address, tokenAccountOf(wallet, c.quoteMint)]);
+  const [quote] = await node.load([tokenAccountOf(wallet, c.quoteMint)]);
   const held = heldBack(account) ?? (quote ? heldBack(quote) : null);
   if (held) return {...row, waits: {reason: held}};
   if (market.state === 'active' && clock.slot - market.lastOracleSlot <= market.maxStaleness) return {...row, send: 'request-redeem'};

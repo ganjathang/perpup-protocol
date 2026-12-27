@@ -5,7 +5,7 @@
 // says for each holding which command is next or what it waits for; `exitInstructions` builds that command. Nothing
 // here signs, sends or asks a service. `site` is that of `site.mjs`. `node` is {load(addresses), list(program, size,
 // offset, key), rent(size), clock(), simulate(instructions, payer, addresses)}: accounts as {owner, data} or null, the
-// addresses of a program's accounts of that size with `key` at `offset`, lamports, {slot, now}, and {code, accounts}
+// accounts of a program of that size with `key` at `offset` as {address, owner, data}, lamports, {slot, now}, and {code, accounts}
 // with the data of the accounts behind the instructions.
 import {reopen, sell} from '../../g0003/client/instructions/curve.mjs';
 import {sale} from './curve-sale.mjs';

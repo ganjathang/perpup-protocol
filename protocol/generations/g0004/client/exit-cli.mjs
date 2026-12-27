@@ -14,6 +14,7 @@ import {pack} from './bytes.mjs';
 import {COMMANDS, OPTIONS, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {explainNode, withRole} from './node-errors.mjs';
+import {Incomplete, checkListed, present} from './reads.mjs';
 import {abandon, follow, sendJournaled, withJournal} from './sending.mjs';
 
 const SITE = ['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint', 'tokenProgram', 'mint'];
@@ -74,22 +75,31 @@ const UNITS = 1_400_000;
 /** The most accounts that a node answers in one read. */
 const READ_LIMIT = 100;
 
+/** The host of an address, which is all of it that is printed: a path or a query can carry a key. */
+const hostOf = url => (URL.canParse(url) ? new URL(url).host : 'the address given with --rpc');
+
 /** A node as `exits.mjs` reads it. */
-export function nodeOf(connection) {
+export function nodeOf(connection, {note = console.error} = {}) {
   const data = account => account && {owner: account.owner, data: account.data};
   return {
+    note,
     load: async addresses => {
       const found = [];
       for (let at = 0; at < addresses.length; at += READ_LIMIT) {
-        found.push(...(await connection.getMultipleAccounts(addresses.slice(at, at + READ_LIMIT))).value.map(data));
+        const asked = addresses.slice(at, at + READ_LIMIT);
+        const {value} = await connection.getMultipleAccounts(asked);
+        if (value?.length !== asked.length) throw new Incomplete(`the node answered ${value?.length ?? 0} of ${asked.length} accounts`);
+        found.push(...value.map(data));
       }
       return found;
     },
-    list: async (program, size, offset, key) => (await connection.getProgramAccounts(program,
-      [{dataSize: size}, {memcmp: {offset, bytes: encodeBase58(pack(['key', key]))}}])).map(found => found.pubkey),
+    list: async (program, size, offset, key) => {
+      const listed = await connection.getProgramAccounts(program, [{dataSize: size}, {memcmp: {offset, bytes: encodeBase58(pack(['key', key]))}}]);
+      return checkListed(listed.map(({pubkey, account}) => ({address: pubkey, ...data(account)})), program, size, offset, key);
+    },
     rent: async size => BigInt(await connection.getMinimumBalanceForRentExemption(size)),
     clock: async () => {
-      const {data: bytes} = await connection.getAccountInfo(CLOCK_SYSVAR);
+      const {data: bytes} = present(await connection.getAccountInfo(CLOCK_SYSVAR), 'the clock of the cluster');
       return {slot: bytes.readBigUInt64LE(0), now: bytes.readBigInt64LE(32)};
     },
     simulate: async (instructions, payer, addresses) =>
@@ -118,7 +128,10 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   const node = nodeOf(connection);
   const text = value => JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
   if (command === 'status') {
-    print(text(await holdings(site, node, wallet)));
+    const rows = await holdings(site, node, wallet);
+    // A node can leave accounts out of a list and say nothing: an empty answer is only what this node listed.
+    print(rows.length ? text(rows) : `The node at ${hostOf(values.rpc)} listed nothing that this wallet holds in this coin. A node can `
+      + 'leave accounts out without saying so: ask another one with --rpc.');
     return 0;
   }
   const args = {portfolio: values.portfolio};

@@ -9,6 +9,7 @@ import * as lp from '../../g0003/client/instructions/lp.mjs';
 import {refreshMarket} from '../../g0003/client/instructions/market.mjs';
 import {withRefreshes} from './attempt.mjs';
 import {RELEASED} from './lines.mjs';
+import {readable} from './reads.mjs';
 import {portfolioOf} from './refreshed.mjs';
 import {REDEEM_FLAGS} from './pool-values.mjs';
 import {encodedRent} from './rent.mjs';
@@ -19,10 +20,9 @@ import {RECORD_SIZE} from './pool-accounts.mjs';
 export async function endBlockers(site, node, c, market) {
   if (market.state !== 'windDown' && market.state !== 'resolved') return [];
   const {size, holds: [, [offset]]} = portfoliosOf(c.dex);
-  const addresses = await node.list(c.core, size, offset, c.dex);
-  const accounts = await node.load(addresses);
-  return addresses.flatMap((portfolio, i) => {
-    const leg = readPortfolio(accounts[i], c.core)?.legs.find(found => found.market === c.market);
+  return (await node.list(c.core, size, offset, c.dex)).flatMap(account => {
+    const portfolio = account.address;
+    const leg = readable(readPortfolio(account, c.core), 'a portfolio').legs.find(found => found.market === c.market);
     if (market.state === 'windDown') return leg && isOpen(leg) ? [{portfolio, command: 'clear'}] : [];
     // The pool claims its own gain in the instruction that pays out.
     return leg?.profit > 0n && portfolio !== c.portfolio ? [{portfolio, command: 'claim'}] : [];
@@ -53,7 +53,10 @@ export async function endInstructions(site, node, wallet, command, args, c) {
   if (command === 'resolve') return [core.resolveMarket(c)];
   if (command === 'clear' || command === 'claim') {
     if (!portfolio) throw new Error(`${command} needs a portfolio (--portfolio): status names them`);
-    if (command === 'claim') return [core.claimResolved(c, portfolio)];
+    if (command === 'claim') {
+      await portfolioOf(site, node, portfolio);
+      return [core.claimResolved(c, portfolio)];
+    }
     const [account] = await node.load([portfolio]);
     const found = readPortfolio(account, c.core);
     if (!found) throw new Error('the portfolio is not one of this program');

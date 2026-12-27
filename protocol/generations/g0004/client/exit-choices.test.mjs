@@ -80,7 +80,7 @@ for (const [what, refusal, command] of [['a fee error', 'InsufficientFundsForFee
     accounts.set(PORTFOLIO, long(WALLET, 50));
     accounts.set(address(50), activeMarket());
     const fake = connection(accounts, {simulate: () => refusal});
-    fake.getProgramAccounts = async program => (program === SITE.core ? [{pubkey: PORTFOLIO}] : []);
+    fake.getProgramAccounts = async program => (program === SITE.core ? [{pubkey: PORTFOLIO, account: accounts.get(PORTFOLIO)}] : []);
     const rows = await holdings(SITE, nodeOf(fake), WALLET);
     assert.deepEqual(rows.map(row => [row.holding, row.amount === null || row.holding === 'position', row.send]),
       [['free trading money', true, null], ['position', true, null]]);
@@ -95,7 +95,7 @@ test('liquidate is named only when its simulation passes', async () => {
   for (const [second, send] of [[null, 'liquidate'], [{InstructionError: [1, {Custom: 116}]}, null]]) {
     let asked = 0;
     const fake = connection(accounts, {simulate: () => (asked++ ? second : {InstructionError: [1, {Custom: 107}]})});
-    fake.getProgramAccounts = async program => (program === SITE.core ? [{pubkey: PORTFOLIO}] : []);
+    fake.getProgramAccounts = async program => (program === SITE.core ? [{pubkey: PORTFOLIO, account: accounts.get(PORTFOLIO)}] : []);
     const rows = await holdings(SITE, nodeOf(fake), WALLET);
     assert.equal(rows.find(row => row.holding === 'position').send, send);
   }
@@ -104,7 +104,7 @@ test('liquidate is named only when its simulation passes', async () => {
 test('a DEX with more portfolios than one read takes is searched whole, by market address and number', async () => {
   const accounts = new Map();
   const listed = Array.from({length: 101}, (_, i) => ({pubkey: address(100 + i)}));
-  listed.forEach(({pubkey}, i) => accounts.set(pubkey, long(WALLET, 50, i === 100 ? 1n : 2n)));
+  listed.forEach((entry, i) => accounts.set(entry.pubkey, entry.account = long(WALLET, 50, i === 100 ? 1n : 2n)));
   accounts.set(address(50), activeMarket());
   const fake = connection(accounts);
   const read = fake.getMultipleAccounts;

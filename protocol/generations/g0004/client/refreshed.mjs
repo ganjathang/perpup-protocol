@@ -4,6 +4,7 @@
 // A portfolio with its positions, and what Core's refresh makes of it: the node is asked to simulate, so that an amount
 // is that of the state after the refresh, and a refusal is known before anything is signed.
 import {lineOf} from './lines.mjs';
+import {present} from './reads.mjs';
 
 /** Core's refusal of a portfolio that cannot bear its loss. Every other refusal says nothing about the portfolio. */
 export const CORE_INSOLVENT = 107;
@@ -22,13 +23,20 @@ export const need = (value, message) => {
 };
 
 export async function portfolioOf(site, node, address, wallet) {
-  const line = lineOf(site);
   const [account] = await node.load([need(address, 'this command needs a portfolio')]);
+  return portfolioFrom(site, node, address, need(account, `there is no account at ${address}: check --portfolio`), wallet);
+}
+
+/** The portfolio of an account that is read already, with its positions' markets. */
+export async function portfolioFrom(site, node, address, account, wallet) {
+  const line = lineOf(site);
   const portfolio = need(line.readPortfolio(account, site.core), 'the portfolio is not one of this program');
+  // Its money and positions are its DEX's: no instruction of another DEX is built for it.
+  if (portfolio.dex !== site.dex) throw new Error(`the portfolio ${address} belongs to another DEX (${portfolio.dex}) than the configuration`);
   const accounts = await node.load(portfolio.legs.map(leg => leg.market));
   const markets = new Map();
   const legs = portfolio.legs.map((leg, i) => {
-    const market = line.readMarket(accounts[i], site.core);
+    const market = line.readMarket(present(accounts[i], `the market ${leg.market}`), site.core);
     markets.set(leg.market, market);
     return {...leg, number: market.marketId, state: market.state};
   });
@@ -47,12 +55,17 @@ export const liquidates = async (site, node, wallet, portfolio) => Boolean(lineO
 /** The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it. */
 export async function refreshed(site, node, wallet, portfolios, addresses) {
   const instructions = portfolios.flatMap(portfolio => refresh(site, portfolio));
-  if (!instructions.length) return {code: null, accounts: await node.load(addresses)};
+  if (!instructions.length) {
+    const accounts = await node.load(addresses);
+    addresses.forEach((address, i) => present(accounts[i], `the account ${address}`));
+    return {code: null, accounts};
+  }
   const {code, accounts} = await node.simulate(instructions, wallet, addresses);
   if (code !== null) return {code, accounts: await node.load(addresses)};
   // A simulation returns the data alone; the owner of an account is not changed by it.
   const before = await node.load(addresses);
-  if (!addresses.every((_, i) => accounts[i] && before[i])) throw new Error('the simulated state cannot be read, so no amount is told');
+  addresses.forEach((address, i) => present(before[i], `the account ${address}`));
+  if (!addresses.every((_, i) => accounts[i])) throw new Error('the simulated state cannot be read, so no amount is told');
   return {code, accounts: accounts.map((data, i) => ({owner: before[i].owner, data}))};
 }
 

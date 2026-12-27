@@ -6,11 +6,14 @@
 // `{simulate}` a transaction.
 // Usage: node exit-vectors.mjs <json>
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
+import {acceptLocal} from './deployments.mjs';
 import {transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 
 const input = JSON.parse(process.argv[2]);
 const {site, wallet, command, args = {}, accounts, lists, simulated, clock, rent} = input;
+// The simulator's programs are in no release record.
+acceptLocal(site.core);
 const account = found => found && {owner: found.owner, data: Buffer.from(found.data, 'hex')};
 const hex = built => ({program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])});
 
@@ -29,7 +32,8 @@ const node = {
     if (!(program in lists)) throw new Missing({list: program});
     const found = await load(lists[program]);
     const wanted = decodeBase58(key, 32);
-    return lists[program].filter((_, i) => found[i]?.data.length === size && found[i].data.subarray(offset, offset + 32).equals(wanted));
+    return lists[program].flatMap((address, i) => (found[i]?.data.length === size && found[i].data.subarray(offset, offset + 32).equals(wanted)
+      ? [{address, ...found[i]}] : []));
   },
   // `later` answers every question after the first two at another rate, as a node may.
   rent: async size => {

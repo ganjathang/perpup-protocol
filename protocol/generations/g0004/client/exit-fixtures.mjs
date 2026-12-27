@@ -7,11 +7,14 @@ import {curveAddresses} from '../../g0003/client/addresses.mjs';
 import {decodeBase58, encodeBase58} from '../../../../client/lib/solana.mjs';
 
 import {MAGIC, SIZE} from './core-accounts.mjs';
+import {acceptLocal} from './deployments.mjs';
 
 export const address = n => encodeBase58(Buffer.alloc(32, n));
 export const SITE = Object.fromEntries(['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint',
   'tokenProgram', 'mint'].map((name, i) => [name, address(i + 1)]).concat([['epoch', 0]]));
 export const PORTFOLIO = address(41);
+// The made-up programs of these tests are in no release record.
+acceptLocal(SITE.core);
 
 const put = (data, offset, key) => decodeBase58(key, 32).copy(data, offset);
 
