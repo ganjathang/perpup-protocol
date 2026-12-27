@@ -801,8 +801,9 @@ signature, so no run sets them.
 `harness/tests/wallet.rs` runs released paths with an owner that is an address of a test program, which signs by its own
 seeds through CPI (`wallet/program.rs`, built into the simulator), while another key pays the network fee. The account,
 funded request and redemption rows also run with a plain key in the same place, and the two end with the same records;
-the two unfunded rows run with the program's address only. Before the trade, the withdrawal and each funded request, the
-same instruction with the fee payer's signature in the owner's place is refused. The redemption's payment is computed from
+the two unfunded rows run with the program's address only. Before the trade and the withdrawal, the same instruction with
+the fee payer's signature in the owner's place is refused. Before each funded request, a request by the fee payer at its
+own prefunded request address over the owner's token accounts is refused. The redemption's payment is computed from
 the fixture and the pool's formulas.
 
 | Path | Result | Depth |
@@ -819,7 +820,9 @@ A built-in program does not show the limits or the compute of a compiled wallet'
 
 `harness/tests/matcher/wallet.rs` builds one market state, copies it, and sends the same trade from the copy as a plain
 key and from the program wallet; the copies differ only in the owner that the trading account records. Quote, positions
-and the holder's money are compared with values computed in the test. **Today the two are not equal**, which has to
+and the holder's money are compared with values computed in the test. A refusal names its instruction, program and error;
+the matcher is called in that instruction, and it succeeds before every refusal of Core. No row is refused by Core before
+the quote. **Today the two are not equal**, which has to
 change before a deployment. `EQUAL_CLOSE` in that file selects the expectation: `false` records the difference, `true`
 asks for the same result in every row.
 

@@ -96,6 +96,22 @@ fn refused(w: &World, error: &str, index: usize, code: &str, label: &str) {
         tail.starts_with("failed").then_some(id)
     });
     assert_eq!(first, Some(program.to_string().as_str()), "{label}: {}", w.logs.join("\n"));
+    // Core's checks come behind the quote: in the failed instruction the matcher was called, and it returned
+    // successfully exactly if the refusal is not its own
+    let mut instructions: Vec<Vec<&str>> = vec![];
+    for line in &w.logs {
+        if line.ends_with(" invoke [1]") {
+            instructions.push(vec![]);
+        }
+        instructions.last_mut().expect("an invocation comes first").push(line);
+    }
+    assert_eq!(instructions.len(), index + 1, "{label}: the failed instruction is the last one");
+    let outcome = if program == MATCHER { format!("Program {MATCHER} failed") } else { format!("Program {MATCHER} success") };
+    let prefix = format!("Program {MATCHER} ");
+    let calls: Vec<&&str> = instructions[index].iter()
+        .filter(|l| l.starts_with(&prefix) && !l.starts_with(&format!("{prefix}consumed"))).collect();
+    assert!(calls.len() == 2 && calls[0].contains(" invoke [") && calls[1].starts_with(&outcome),
+        "{label}: {}", w.logs.join("\n"));
 }
 
 /// `ix` with the wallet's address where the holder's plain key stands, sent by the wallet.

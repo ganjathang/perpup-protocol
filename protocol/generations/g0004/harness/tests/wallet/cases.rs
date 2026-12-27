@@ -11,6 +11,12 @@ const TRADE_FEE_BPS: u64 = 10;
 /// The pool's four fifths of the reward pot, and the market's buffer in basis points of the curve's target.
 const POOL_SHARE_BPS: u64 = 8_000;
 const TARGET_BUFFER_BPS: u64 = 80;
+/// The curve's virtual reserves when it opens and its fee.
+const VIRTUAL_QUOTE: u64 = 9_500_000_000;
+const VIRTUAL_SHARES: u64 = 2_000_000_000_000;
+const CURVE_FEE_BPS: u64 = 95;
+/// What the three buyers of the fixture spend at most, the last one more than the curve takes.
+const SPENDS: [u64; 3] = [10_000_000, 5_000_003, 2 * TARGET];
 /// The mark at graduation.
 const GRADUATION_MARK: u64 = 50_000_000;
 /// Errors of the runtime, as `Outcome` shows them.
@@ -257,12 +263,26 @@ fn an_unfunded_request_needs_a_wallet_address_without_data() {
     assert_eq!((world.lamports(request), world.lamports(holder.address())), (world.rent(208), lamports - world.rent(208)));
 }
 
+/// The shares that the fixture's purchases mint: each takes the spend without its fee, at most what is left to the
+/// target, for `net * virtualShares / (virtualQuote + net)` shares.
+fn founding_supply() -> u64 {
+    let (mut quote, mut shares, mut minted) = (VIRTUAL_QUOTE, VIRTUAL_SHARES, 0);
+    for spend in SPENDS {
+        let net = part(spend, 10_000, 10_000 + CURVE_FEE_BPS).min(TARGET - (quote - VIRTUAL_QUOTE));
+        let out = part(net, shares, quote + net);
+        (quote, shares, minted) = (quote + net, shares - out, minted + out);
+    }
+    assert_eq!(quote - VIRTUAL_QUOTE, TARGET, "the purchases fill the curve");
+    minted
+}
+
 /// What the redemption pays follows from the fixture: a curve of `TARGET`, the mark at graduation, the working
-/// settings of the matcher, the holder's deposit and the founding shares, which are read before anything happens.
+/// settings of the matcher, the holder's deposit and the founding shares of the curve's purchases.
 #[test]
 fn a_program_wallet_redeems_after_the_market_ended() {
     let (mut base, p) = World::graduated();
-    let (founding, mark) = (base.total(&p), base.mark(&p));
+    let (founding, mark) = (founding_supply(), base.mark(&p));
+    assert_eq!((base.total(&p), base.pool_supply(&p)), (founding, founding), "the shares of the curve's purchases");
     let buffer = TARGET * TARGET_BUFFER_BPS / 10_000;
     assert_eq!((mark, base.capital(&p), base.u(p.market, mkt::BUFFER)), (GRADUATION_MARK, TARGET, buffer));
 
