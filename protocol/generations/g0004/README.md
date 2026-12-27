@@ -757,6 +757,25 @@ amounts of several steps do not add up. Each file states the buffer left at the 
 With `HARNESS_RESULTS` set to a folder, each run writes a file there with the commit, the program fingerprints, the order and
 the amounts, and for a run that stops at an assertion what there was up to then. CI keeps these files, also of a failed run.
 
+### Signed limits
+
+`harness/tests/signed.rs` runs every limit that a user signs, met exactly and missed by one step. The expected amounts
+come from the formulas of this document and from the client's quote rule, not from the programs. A refusal changes
+nothing but the network fee.
+
+| Limit | Missed by one step |
+| --- | --- |
+| Curve: least shares of a buy | one share atom more: refused (1174) |
+| Curve: most USDC of a buy, for a purchase in the middle and for the one that fills the curve | one atom less, with the same least shares: refused (1174); without a minimum it takes no more than the maximum |
+| Curve: least payment of a sale | one atom more: refused (1178) |
+| Pool: least shares of a deposit, least payment of a redemption | a request is executed by anyone and has no error for this: the whole deposit or all shares go back |
+| Pool: least payment of a redemption out of an ended market | one atom more: refused (1430) |
+| Price limit of a trade through Core and the pool's matcher: opening and closing a part, long and short | one price tick tighter: refused by Core (`InvalidArgument`) |
+
+In the trades the two portfolios and the market are compared with a fill worked out in the test, and the trader has a
+position in a second market that the packet names; it stays as it was, also after a refusal. Of the market, the words
+that funding keeps are not compared.
+
 ## Getting out with a key and a public node
 
 `client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
