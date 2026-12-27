@@ -15,10 +15,14 @@ fn graduated(money: u64) -> Settings {
     Settings { base_capacity: base, max_oi: 2 * base, ..WORKING }
 }
 
-/// What the fills of `parts` pay together, in price times contracts, after another trader has brought the pool to hold
-/// `held`. With `closing`, the taker may only reduce what it holds.
-fn paid_in(money: u64, held: u64, parts: &[u64], closing: bool) -> u128 {
+/// What the fills of `parts` pay together, in price times contracts, after the pool has taken `out` of its money away and
+/// another trader has brought it to hold `held`. With `closing`, the taker may only reduce what it holds.
+fn paid_in(money: u64, out: u64, held: u64, parts: &[u64], closing: bool) -> u128 {
     let mut w = World::new(money, graduated(money));
+    if out > 0 {
+        let pool = Owner { key: w.pool.key.insecure_clone(), ..w.pool };
+        w.withdraw(&pool, out);
+    }
     let (ann, bob, carl) = (w.owner(10 * money), w.owner(10 * money), w.owner(10 * money));
     if held > 0 {
         w.fill(&carl, sell(held)).unwrap();
@@ -38,28 +42,30 @@ fn paid_in(money: u64, held: u64, parts: &[u64], closing: bool) -> u128 {
 }
 
 fn paid(pieces: u64, units: u64, closing: bool) -> u128 {
-    paid_in(1_500 * ONE, 0, &vec![units / pieces; pieces as usize], closing)
+    paid_in(1_500 * ONE, 0, 0, &vec![units / pieces; pieces as usize], closing)
 }
 
 /// What a splitter may save against one fill, when all pieces are of one kind, no price is cut off, no side was cut and
 /// only the splitter's spread changes the pool's money.
 ///
-/// The spread of earlier pieces is money of the pool, so it raises the capacity by at most `paid / (15 * mark)`. Per
-/// contract of capacity, the prices of all positions up to the capacity, where every fill that adds ends, fall together
-/// by at most `k / 2`. What is saved is therefore at most `k / 300000` of what the splitter paid. Rounding adds: a price tick per
+/// The spread of earlier pieces is money of the pool, so it raises the capacity by at most `paid / (15 * mark)`. The knee
+/// follows the capacity only while that is below `maxOi / 2`. Per contract of the knee, the prices of all positions up to
+/// twice the capacity, where every fill that adds ends, fall together by at most `s + k / 2`. What is saved is therefore
+/// at most `(2 s + k) / 300000` of what the splitter paid. Rounding adds: a price tick per
 /// contract of the one fill, one atom of capacity, which is `15 * mark` millionths of money, and one millionth of money
 /// that Core's booking of a piece can add to the pool.
 fn within_the_share(label: &str, one: u128, split: u128, pieces: u128, units: u128) {
-    let (share, of) = (u128::from(WORKING.skew), 300_000);
+    let (share, of) = (u128::from(2 * WORKING.slope + WORKING.skew), 300_000);
     let rounded_money = (pieces + 15) * u128::from(MARK);
     let saved = one.saturating_sub(split);
     assert!(saved * of <= share * (split + rounded_money) + of * units, "{label}: saves {saved} of {split}");
 }
 
-/// Cutting a fill saves at most a thousandth of a percent of what was paid and the rounding, with the working values.
+/// Cutting a fill saves at most about half a percent of what was paid and the rounding, with the working values.
 #[test]
 fn splitting_returns_a_small_share_of_what_was_paid() {
-    for (label, units, closing) in [("open 100", 100 * ONE, false), ("close 100", 100 * ONE, true)] {
+    for (label, units, closing) in [("open 100", 100 * ONE, false), ("open 200 across the capacity", 200 * ONE, false),
+        ("close 200 across the capacity", 200 * ONE, true)] {
         let one = paid(1, units, closing);
         for pieces in [2, 100] {
             let split = paid(pieces, units, closing);
@@ -67,13 +73,14 @@ fn splitting_returns_a_small_share_of_what_was_paid() {
         }
     }
     let (one, split) = (at_a_small_capacity(1), at_a_small_capacity(100));
-    within_the_share("close at a small capacity", one, split, 100, u128::from(5 * ONE));
+    within_the_share("close at a small capacity", one, split, 100, u128::from(10 * ONE));
     let (one, split) = (round_trips(1), round_trips(100));
     let million = u128::from(ONE);
-    within_the_share("100 round trips", one * million, split * million, 10_000, u128::from(100 * 200 * ONE));
+    within_the_share("100 round trips", one * million, split * million, 10_000, u128::from(100 * 400 * ONE));
 }
 
-/// The same for sizes, starting positions and cuts drawn at random, for pools from 500 to 50,000 of money.
+/// The same for sizes, starting positions and cuts drawn at random, for pools from 500 to 50,000 of money, with all of it
+/// and with half of it left, where the knee moves.
 #[test]
 fn random_splits_return_a_small_share_of_what_was_paid() {
     let mut state = 0x5eed_u64;
@@ -87,10 +94,11 @@ fn random_splits_return_a_small_share_of_what_was_paid() {
     let mut most = 0;
     for case in 0..60 {
         let money = [500, 1_500, 50_000][case % 3] * ONE;
-        let base = money / 15;
+        let out = if case % 4 < 2 { 0 } else { money / 2 };
+        let base = (money - out) / 15;
         let closing = case % 2 == 0;
         let held = if closing { below(base / 2) } else { 0 };
-        let room = base - held;
+        let room = 2 * base - held;
         let mut left = room / 4 + below(room - room / 4);
         let units = left;
         let pieces = 2 + below(30);
@@ -101,53 +109,53 @@ fn random_splits_return_a_small_share_of_what_was_paid() {
             left -= part;
         }
         parts.push(left);
-        let one = paid_in(money, held, &[units], closing);
-        let split = paid_in(money, held, &parts, closing);
+        let one = paid_in(money, out, held, &[units], closing);
+        let split = paid_in(money, out, held, &parts, closing);
         within_the_share(&format!("case {case}"), one, split, pieces.into(), units.into());
         most = most.max(one.saturating_sub(split) * 1_000_000 / split);
     }
     println!("the largest saving is {most} millionths of what was paid");
 }
 
-/// What a close of the whole capacity pays in pieces, to the atom of price times contracts: the pieces are rounded up
-/// one by one and cost a little more.
+/// What a close through the whole room pays in pieces, to the atom of price times contracts: with the capacity of `Init`
+/// or more the line stays where it is, and pieces pay what one fill pays.
 #[test]
-fn a_close_up_to_the_capacity_in_pieces() {
-    let close = |pieces| paid(pieces, 100 * ONE, true);
-    assert_eq!([close(1), close(2), close(100)], [215_000_000_000, 215_000_000_000, 215_050_000_000]);
+fn a_close_above_the_capacity_in_pieces() {
+    let close = |pieces| paid(pieces, 200 * ONE, true);
+    assert_eq!([close(1), close(2), close(100)], [4_445_000_000_000; 3]);
 }
 
 /// The pool has money for a capacity of 5, a twentieth of that at `Init`, and a taker who only reduces sells it
-/// that.
+/// twice that.
 fn at_a_small_capacity(pieces: u64) -> u128 {
     let mut w = World::new(1_500 * ONE, WORKING);
     let (ann, bob) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     let pool = Owner { key: w.pool.key.insecure_clone(), ..w.pool };
     w.withdraw(&pool, 1_425 * ONE);
-    let pair = w.trade_ix(&ann, &bob, 5 * ONE);
+    let pair = w.trade_ix(&ann, &bob, 10 * ONE);
     w.send(&[pair], &[&ann.key, &bob.key]).unwrap();
-    (0..pieces).map(|_| cost(w.fill(&ann, sell(5 * ONE / pieces).closing()).unwrap())).sum()
+    (0..pieces).map(|_| cost(w.fill(&ann, sell(10 * ONE / pieces).closing()).unwrap())).sum()
 }
 
 #[test]
 fn a_close_at_a_small_capacity_in_pieces() {
     let (one, split) = (at_a_small_capacity(1), at_a_small_capacity(100));
-    assert_eq!([one, split], [10_750_000_000, 10_752_500_000]);
+    assert_eq!([one, split], [32_250_000_000, 32_249_300_000]);
 }
 
-/// A taker closes 100 contracts into the pool in `pieces` and takes them back in one fill, 100 times at one mark.
+/// A taker closes 200 contracts into the pool in `pieces` and takes them back in one fill, 100 times at one mark.
 /// Returns what the taker paid beyond the mark, in money.
 fn round_trips(pieces: u64) -> u128 {
     let mut w = World::new(1_500 * ONE, WORKING);
     let (ann, bob) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
-    let pair = w.trade_ix(&ann, &bob, 100 * ONE);
+    let pair = w.trade_ix(&ann, &bob, 200 * ONE);
     w.send(&[pair], &[&ann.key, &bob.key]).unwrap();
     let mut sum = 0;
     for _ in 0..100 {
         for _ in 0..pieces {
-            sum += cost(w.fill(&ann, sell(100 * ONE / pieces).closing()).unwrap());
+            sum += cost(w.fill(&ann, sell(200 * ONE / pieces).closing()).unwrap());
         }
-        sum += cost(w.fill(&ann, buy(100 * ONE)).unwrap());
+        sum += cost(w.fill(&ann, buy(200 * ONE)).unwrap());
     }
     sum / u128::from(ONE)
 }
@@ -155,7 +163,7 @@ fn round_trips(pieces: u64) -> u128 {
 #[test]
 fn round_trips_in_pieces_at_one_mark() {
     let (one, split) = (round_trips(1), round_trips(100));
-    assert_eq!([one, split], [41_489_500, 41_489_819]);
+    assert_eq!([one, split], [484_500_000, 484_500_000]);
 }
 
 /// A trader who knows that the mark goes up by `steps` largest steps buys the capacity, lets it step and sells back.
@@ -203,9 +211,10 @@ fn a_known_price_gains_at_most_the_move_less_the_spread() {
 /// Core's highest price.
 const MAX_PRICE: u64 = 1_000_000_000_000;
 
-/// A pool with a capacity of `base` position atoms at `mark` takes on atom by atom up to the capacity: openings by a
-/// taker who buys or sells, or closes of a taker who only reduces. Its booked money must not fall
-/// through any of them. A fill without room for its spread below the highest price is refused.
+/// A pool with a capacity of `base` position atoms at `mark` takes on atom by atom up to twice the capacity: openings
+/// by a taker who buys or sells, or closes of a taker who only reduces. Its booked money must not fall through any of
+/// them. A buy without room for its distance below the highest price is refused: at that price the first one, and with 30
+/// basis points of room the first one on the steep part of the line.
 fn atom_by_atom(mark: u64, base: u64, buys: bool, closing: bool) {
     let settings = Settings { base_capacity: base, max_oi: 2 * base, ..WORKING };
     let money = (15 * u128::from(base) * u128::from(mark)).div_ceil(u128::from(ONE)) as u64;
@@ -214,16 +223,16 @@ fn atom_by_atom(mark: u64, base: u64, buys: bool, closing: bool) {
     let pool = w.pool.portfolio;
     if closing {
         let (buyer, seller) = if buys { (&bob, &ann) } else { (&ann, &bob) };
-        let pair = w.trade_ix(buyer, seller, base);
+        let pair = w.trade_ix(buyer, seller, 2 * base);
         w.send(&[pair], &[&ann.key, &bob.key]).unwrap();
     }
     let paid_in = w.worth(ann.portfolio);
     let way = format!("mark {mark}, capacity {base}, buys {buys}, closing {closing}");
-    for piece in 0..base {
+    for piece in 0..2 * base {
         let before = w.money(pool);
         let ask = if buys { buy(1) } else { sell(1) };
         let got = w.fill(&ann, if closing { ask.closing() } else { ask });
-        if buys && mark == MAX_PRICE {
+        if buys && piece == if mark == MAX_PRICE { 0 } else { base } {
             assert!(got.expect_err(&way).contains("Custom(130)"), "{way}");
             assert_eq!(w.money(pool), before, "{way}");
             return;

@@ -9,18 +9,18 @@ use crate::world::{buy, sell, Owner, Settings, World, CORE, FORWARD, MARK, ONE, 
 /// 20 basis points of a mark of 1.
 const SPREAD: u64 = 2_000;
 
-/// Young price, old price and wind-down, with the pool above its capacity: what reduces the pool is filled.
+/// Young price, old price and wind-down, with the pool above its limit: what reduces the pool is filled.
 #[test]
 fn reducing_fills_are_always_quoted() {
     let mut w = World::new(1_500 * ONE, WORKING);
     let ann = w.owner(5_000 * ONE);
     let bob = w.owner(5_000 * ONE);
     w.fill(&ann, buy(100 * ONE)).unwrap();
-    // the pool takes money out and now holds more than its capacity
+    // the pool takes money out and now holds more than twice its capacity
     let pool = Owner { key: w.pool.key.insecure_clone(), ..w.pool };
     w.refresh(pool.portfolio);
     w.withdraw(&pool, 1_000 * ONE);
-    assert!(w.money(pool.portfolio) / 15 < 100 * ONE);
+    assert!(2 * w.money(pool.portfolio) / 15 < 100 * ONE);
 
     let error = w.fill(&bob, buy(ONE)).unwrap_err();
     assert!(error.contains("Custom(114)"), "{error}");
@@ -41,46 +41,54 @@ fn reducing_fills_are_always_quoted() {
 }
 
 /// Two accounts of one person open against each other with `[11]`, and one of them hands its side to the pool with a
-/// close that Core enforces. The pool takes what an opening gets, at the price of an opening, and then nothing.
+/// close that Core enforces. The pool takes what an opening gets, at the price of an opening, and then nothing: two
+/// capacities at 222.25 basis points on average, against 21.5 for the first of them.
 #[test]
 fn a_handover_gets_the_room_and_the_price_of_an_opening() {
     let mut open = World::new(1_500 * ONE, WORKING);
     let ann = open.owner(5_000 * ONE);
     let direct = open.fill(&ann, sell(1_000 * ONE)).unwrap();
-    assert_eq!((direct.qty, direct.price), (100 * ONE, MARK - 2_150));
+    assert_eq!((direct.qty, direct.price), (200 * ONE, MARK - 22_225));
 
     let mut w = World::new(1_500 * ONE, WORKING);
     let (a, b) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     let pair = w.trade_ix(&a, &b, 200 * ONE);
     w.send(&[pair], &[&a.key, &b.key]).unwrap();
     assert_eq!(w.fill(&a, sell(200 * ONE).closing()).unwrap(), direct);
-    assert_eq!(w.position(w.pool.portfolio), 100 * ONE as i64);
-    // the spread that the pool was paid raises its capacity by a little; behind that there is nothing
-    let error = loop {
-        if let Err(error) = w.fill(&a, sell(100 * ONE).closing()) { break error }
-        assert!(w.position(w.pool.portfolio) < 101 * ONE as i64);
-    };
-    assert!(error.contains("Custom(114)"), "nothing past the capacity: {error}");
+    assert_eq!(w.position(w.pool.portfolio), 200 * ONE as i64);
+    let c = w.owner(5_000 * ONE);
+    let pair = w.trade_ix(&c, &a, ONE);
+    w.send(&[pair], &[&c.key, &a.key]).unwrap();
+    for ask in [sell(ONE).closing(), sell(ONE)] {
+        let error = w.fill(&c, ask).unwrap_err();
+        assert!(error.contains("Custom(114)"), "nothing past maxOi: {error}");
+    }
 }
 
-/// Somebody who holds the other side leaves through a pool at its capacity only as far as there is room, at the price of
-/// an opening there. Room comes back when others take the position off the pool.
+/// Somebody who holds the other side leaves through a pool at its capacity on the steep part of the line, and through a
+/// full pool not at all. Room comes back when others take the position off the pool.
 #[test]
 fn an_honest_close_at_the_capacity() {
     let mut w = World::new(1_500 * ONE, WORKING);
     let (a, b, c) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE), w.owner(5_000 * ONE));
-    while w.fill(&a, sell(100 * ONE)).is_ok() {}
+    w.fill(&a, sell(100 * ONE)).unwrap();
     let pair = w.trade_ix(&b, &a, 10 * ONE);
     w.send(&[pair], &[&b.key, &a.key]).unwrap();
-    // `b` is long 10 and the pool is long as much as it takes
+    let start = w.svm.clone();
+    // `b` is long 10 and the pool is long 100: 20 + 3 + 800 / 20 basis points
+    let left = w.fill(&b, sell(10 * ONE).closing()).unwrap();
+    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 6_300));
+
+    w.svm = start;
+    w.fill(&a, sell(100 * ONE)).unwrap();
     for ask in [sell(10 * ONE).closing(), sell(10 * ONE)] {
         let error = w.fill(&b, ask).unwrap_err();
         assert!(error.contains("Custom(114)"), "{error}");
     }
     w.fill(&c, buy(20 * ONE)).unwrap();
     let left = w.fill(&b, sell(10 * ONE).closing()).unwrap();
-    // the line between 80 and 90 percent of the capacity
-    assert!(left.qty == 10 * ONE && (2_240..=2_270).contains(&(MARK - left.price)), "{left:?}");
+    // the line between 180 and 190: 20 + 3 + 800 * 0.85
+    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 70_300));
 }
 
 /// With capacity 0 (here: no depth risk left) nothing opens and nothing is added by a close either.
@@ -96,10 +104,10 @@ fn capacity_zero_adds_nothing() {
     }
 }
 
-/// At twenty times the price of `Init` a handover of two capacities of that time takes only the capacity of today: a
-/// fifteenth of the pool's money as notional.
+/// At twenty times the price of `Init` a handover of two capacities of that time takes only twice the capacity of
+/// today: two fifteenths of the pool's money as notional.
 #[test]
-fn a_handover_after_a_rise_takes_the_capacity_of_today() {
+fn a_handover_after_a_rise_takes_twice_the_capacity() {
     let mut w = World::new(1_500 * ONE, WORKING);
     let (a, b) = (w.owner(50_000 * ONE), w.owner(50_000 * ONE));
     w.wait(1);
@@ -107,8 +115,8 @@ fn a_handover_after_a_rise_takes_the_capacity_of_today() {
     let pair = w.trade_ix(&a, &b, 200 * ONE);
     w.send(&[pair], &[&a.key, &b.key]).unwrap();
     let handed = w.fill(&a, sell(200 * ONE).closing()).unwrap();
-    assert_eq!(handed.qty, 5 * ONE);
-    assert_eq!(w.position(w.pool.portfolio), 5 * ONE as i64);
+    assert_eq!(handed.qty, 10 * ONE);
+    assert_eq!(w.position(w.pool.portfolio), 10 * ONE as i64);
 }
 
 /// Saying "only reduce" without a position to reduce: the matcher answers as for any fill, and Core refuses it.
@@ -144,6 +152,6 @@ fn a_call_through_another_program_is_quoted_the_same() {
     let settle = w.refresh_ix(a.portfolio);
     w.send(&[settle, through], &[&a.key]).unwrap();
     assert_eq!(w.answer(), direct);
-    assert_eq!(direct.qty, 100 * ONE);
-    assert_eq!(w.position(w.pool.portfolio), 100 * ONE as i64);
+    assert_eq!(direct.qty, 200 * ONE);
+    assert_eq!(w.position(w.pool.portfolio), 200 * ONE as i64);
 }

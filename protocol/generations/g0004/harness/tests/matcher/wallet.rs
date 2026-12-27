@@ -35,11 +35,13 @@ enum Holds { Against, Nothing, Along }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Pool {
     Flat,
-    /// A tenth of the capacity at `Init` is left.
+    /// Nine tenths of the capacity at `Init`: a fill crosses from the gentle to the steep part of the line.
+    Knee,
+    /// A tenth of the whole room is left.
     Room,
     /// Openings have filled it until one is refused.
     Full,
-    /// Full, and then two thirds of its money withdrawn: it holds more than its capacity.
+    /// Full, and then two thirds of its money withdrawn: it holds more than it would take on.
     Above,
 }
 
@@ -171,8 +173,9 @@ impl State {
         let after = |w: &World, taker: &Owner| {
             [taker.portfolio, w.pool.portfolio].into_iter().filter(|p| !w.held(*p).is_empty()).count()
         };
-        if pool == Pool::Room {
-            w.fill(&trader, asks(buys, capacity - capacity / 10)).unwrap();
+        if matches!(pool, Pool::Knee | Pool::Room) {
+            let room = if pool == Pool::Knee { capacity } else { 2 * capacity };
+            w.fill(&trader, asks(buys, room - room / 10)).unwrap();
             return;
         }
         loop {
@@ -252,15 +255,14 @@ struct Seen { line: Line, money: u64, held: u64, position: i64 }
 fn expected(seen: Seen, terms: Terms, ask: Ask, limit: u64) -> Filled {
     let Seen { line, money, held, position } = seen;
     let mark = terms.mark;
-    let capacity = line.capacity(money, mark);
-    let most = capacity.min(line.max_oi);
+    let most = line.limit(money, mark);
     if held >= most {
         return Err("Custom(114)");
     }
     let size = ask.units.min(most - held);
     let band = u64::try_from(u128::from(mark) * u128::from(BAND_BPS) / 10_000).unwrap();
     let room = if ask.buys { MAX_PRICE - mark } else { mark - 1 };
-    let distance = line.distance(mark, capacity, held, size);
+    let distance = line.distance(mark, line.knee(money, mark), held, size);
     if band == 0 || distance > room {
         return Err("Custom(130)");
     }
@@ -350,7 +352,7 @@ pub fn profile() -> String {
     std::env::var("HARNESS_PROFILE").unwrap_or_else(|_| "baseline".into())
 }
 
-/// Closes: a pool with room, one at its capacity and one above it, both directions, a part, the whole and more than the
+/// Closes: a pool with room, below, across and above its capacity, a full one and one above its limit, both directions, a part, the whole and more than the
 /// whole, and price limits at and one tick inside the price. An order that does not say "only reduce" gets the same.
 #[test]
 fn closes_by_a_program_wallet_and_by_a_plain_key() {
@@ -364,7 +366,7 @@ fn closes_by_a_program_wallet_and_by_a_plain_key() {
     ];
     let mut rows = 0;
     for buys in [false, true] {
-        for pool in [Pool::Flat, Pool::Room, Pool::Full, Pool::Above] {
+        for pool in [Pool::Flat, Pool::Knee, Pool::Room, Pool::Full, Pool::Above] {
             let mut state = State::new(&profile(), USUAL, buys, Holds::Against, pool);
             let held = state.w.position(state.w.pool.portfolio).unsigned_abs();
             let label = format!("{} a {}, pool {pool:?} {held}", if buys { "buy" } else { "sell" },
@@ -390,7 +392,7 @@ fn closes_by_a_program_wallet_and_by_a_plain_key() {
         }
     }
     println!("[close] {rows} rows, the same from both");
-    assert_eq!(rows, 48);
+    assert_eq!(rows, 62);
 }
 
 /// Marks at which the line's price does not fit: a close is refused as an opening is. At a mark of 6 the band is one tick
@@ -411,24 +413,26 @@ fn closes_where_the_price_is_cut_off() {
     }
 }
 
-/// Openings and increases end at the capacity from both, and a claim of "only reduce" that is not true fills nothing.
+/// Openings and increases go above the capacity and end at the limit from both, and a claim of "only reduce" that is not true fills nothing.
 #[test]
 fn an_opening_or_an_increase_is_the_same_from_both() {
     let size = USUAL.size;
     for buys in [false, true] {
         for holds in [Holds::Nothing, Holds::Along] {
-            for pool in [Pool::Room, Pool::Full, Pool::Above] {
+            for pool in [Pool::Knee, Pool::Room, Pool::Full, Pool::Above] {
                 let mut state = State::new(&profile(), USUAL, buys, holds, pool);
                 let held = state.w.position(state.w.pool.portfolio).unsigned_abs();
                 let label = format!("{} holding {holds:?}, pool {pool:?} {held}", if buys { "buy" } else { "sell" });
                 let got = row(&mut state, &label, order("open or add", size, false));
-                if pool == Pool::Room {
-                    assert!(matches!(got, Ok((_, qty)) if qty < size), "{label}: {got:?}");
-                } else {
-                    assert_eq!(got, Err("Custom(114)"), "{label}");
+                let full = matches!(pool, Pool::Full | Pool::Above);
+                match pool {
+                    Pool::Room => assert!(matches!(got, Ok((_, qty)) if qty < size), "{label}: {got:?}"),
+                    Pool::Knee => assert!(matches!(got, Ok((_, qty)) if qty == size), "{label}: {got:?}"),
+                    _ => assert_eq!(got, Err("Custom(114)"), "{label}"),
                 }
+                if !full { assert!(held + size > USUAL.capacity, "{label}: above the capacity") }
                 let got = row(&mut state, &label, order("claim to reduce", size, true));
-                assert_eq!(got, Err(if pool == Pool::Room { "InvalidArgument" } else { "Custom(114)" }), "{label}");
+                assert_eq!(got, Err(if full { "Custom(114)" } else { "InvalidArgument" }), "{label}");
             }
         }
     }

@@ -269,7 +269,7 @@ fn a_close_at_an_old_price_and_in_a_wind_down() {
 }
 
 /// A holder with a position in each of 1 to 8 markets closes the one in the pool's market, at each place that it can
-/// have among them: filled while the pool has room, refused by the matcher once it is at its capacity.
+/// have among them: filled while the pool has room, refused by the matcher once it is full.
 #[test]
 fn closes_with_positions_in_other_markets() {
     for (count, place) in (1..=8).flat_map(|count| (0..count).map(move |place| (count, place))) {
@@ -324,6 +324,6 @@ fn closes_with_positions_in_other_markets() {
         while load(&mut w, 200 * ONE).is_ok() {}
         let (answer, _) = by_both(&mut w, &label, &a, pool.portfolio, context, &close);
         let place = refreshes(&w, [a.portfolio, pool.portfolio]).len();
-        assert_eq!(answer, Err((format!("InstructionError({place}, Custom(114))"), MATCHER)), "{label}: at the capacity");
+        assert_eq!(answer, Err((format!("InstructionError({place}, Custom(114))"), MATCHER)), "{label}: full");
     }
 }
