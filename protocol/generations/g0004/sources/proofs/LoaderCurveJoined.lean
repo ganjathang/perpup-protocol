@@ -8,7 +8,7 @@
 -/
 import PerpUpG0004.LoaderCurve
 import PerpUpG0004.CurveHandlers
-import PerpUpG0004.HandoverMoney
+import PerpUpG0004.CurvePhase
 
 set_option autoImplicit false
 
@@ -17,7 +17,7 @@ namespace PerpUpG0004.Loader.Curve
 open LeanSVM LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Loader PerpUpG0004.Curve
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Spaced Lengths roomOf)
-open PerpUpG0004.CurveHandlers (tradeWrites sweepWrites)
+open PerpUpG0004.CurveHandlers (tradeWrites)
 open PerpUpG0004.HandoverMoney (held)
 
 variable {x : Instr} {s : SvmState} {arr alias : UInt64} {n size : Nat}
@@ -29,8 +29,8 @@ theorem Given.apart (g : Given x s arr n size noAlias) (b : x.Small) {i : UInt64
   g.handed.apart b g.permitted.different l h
 
 /-- **An accepted run of the Curve with the premises of the statements about it.** Each case names the first byte of the
-    instruction data, the count of accounts and the length of the data (`Sent`). `t` is the state at the end. About `openCurve`
-    and `finalize` no theorem of this version speaks; the layout holds for them as well. -/
+    instruction data, the count of accounts and the length of the data (`Sent`). `t` is the state at the end. The statements about
+    `openCurve` and `finalize` are in `CurvePlace` and `CurvePhase`, and `CurveOnce` joins them. -/
 inductive Ready (x : Instr) (t : SvmState) : Prop
   | opening {s : SvmState} {arr : UInt64} : Sent x 0 13 59 → openCurve arr x.dataAt x.programAt s = .ok () t →
       Laid x s arr 13 → Permitted x aliasNoLastMarket 13 → Ready x t
@@ -43,7 +43,7 @@ inductive Ready (x : Instr) (t : SvmState) : Prop
   | reopening {s : SvmState} {arr : UInt64} : Sent x 5 1 1 → reopen arr x.programAt s = .ok () t →
       Laid x s arr 1 → Ready x t
   | sweeping {s : SvmState} {arr : UInt64} : Sent x 12 7 1 → sweep arr x.programAt s = .ok () t →
-      Laid x s arr 7 → KeyApart s arr 0 sweepWrites → Ready x t
+      Laid x s arr 7 → KeyApart s arr 0 CurvePhase.swept → Ready x t
   | resetting {s : SvmState} {arr : UInt64} : Sent x 13 6 1 → recoveryReset arr x.programAt s = .ok () t →
       Laid x s arr 6 → Ready x t
   /-- `handover`, with the premises of `handover_conserves`. -/
@@ -155,7 +155,8 @@ theorem sweep_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_L
   | @sweeping s arr o run p keys =>
     have room := p.room
     refine ⟨s, arr, p, run, fun phase => ?_⟩
-    obtain ⟨-, -, -, a, -, -, -, c⟩ := CurveHandlers.sweep_pays p.input (by omega) p.top phase p.spaced p.lengths keys run
+    obtain ⟨-, -, -, a, -, -, -, c⟩ := CurveHandlers.sweep_pays p.input (by omega) p.top phase p.spaced p.lengths
+      (fun j m => keys j (CurvePhase.sweep_writes m)) run
     exact ⟨a, c⟩
   | opening o | buying o | selling o | reopening o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
 

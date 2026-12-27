@@ -1058,15 +1058,45 @@ theorem record_writes {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : hand
       w4.r64 (by omega) (by omega), sup2, value]
   · rw [w7.r64 (by omega) (by omega)]; exact paid
 
+/-! ### One handover per curve -/
+
+/-- **The Curve hands over only a curve that is open or frozen**: the checks of an accepted handover read the phase
+    before anything else and refuse a record that says handover or graduated. -/
+theorem checks_unstarted {arr data c program : UInt64} {u : Unit} {s t : SvmState} (h : handoverChecks arr data c program s = .ok u t) :
+    s.readU8 (c + Crv.phase) ≤ phaseFrozen := by
+  unfold handoverChecks at h
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨ph, _, l, h⟩ := next
+  obtain ⟨e, rfl⟩ := load8_ok.mp l
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨_, _, l2, h⟩ := next
+  obtain ⟨-, rfl⟩ := load64_ok.mp l2
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨_, _, l3, h⟩ := next
+  obtain ⟨-, rfl⟩ := load64_ok.mp l3
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨_, _, r, -⟩ := next
+  have q := (require_ok.mp r).1
+  rw [Bool.and_eq_true] at q
+  exact e ▸ of_decide_eq_true q.1
+
+/-- **The record write of a handover leaves the curve in the handover phase**, which `checks_unstarted` refuses. -/
+theorem record_marks {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : handoverRecord arr c due s = .ok u t) :
+    t.readU8 (c + Crv.phase) = phaseHandover := by
+  unfold handoverRecord at h
+  simp only [Curve.acc, keyAt, bind_assoc, pure_bind] at h
+  repeat (have next := bind_ok.mp h; clear h; obtain ⟨_, _, _, h⟩ := next)
+  rw [store8_ok.mp h]
+  simp
+
 /-! ### The handover from its entry to its exit -/
 
-/-- **An accepted `handover` pays out exactly the two amounts, and leaves the share supply as it was.** From the entry state
-    `s`: with the fifteen accounts on the stack, each named once (`Paying`) and beside the others (`Spaced`), if `s` records
-    their lengths (`Lengths`) and the curve's key is none of the keys of the accounts that the calls may write (`written`):
-    the reserve receiver ends with exactly the curve's reserve and the escrow with that much less; the buffer receiver ends
-    with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; and the share
-    mint's supply at the exit is what it was at the entry. -/
-theorem handover_conserves {space : UInt64 → Nat} {arr data program : UInt64} {u : Unit} {s t : SvmState}
+/-- `handover_conserves` below, with the phase of the curve before and after the run. -/
+theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : handover arr data program s = .ok u t)
     (p : Paying s arr) (room : 101000 ≤ s.stackSp.toNat) (spaced : Spaced space s arr 15) (lens : Lengths space s arr 15)
     (others : ∀ j ∈ written, readPubkey s (nth s arr 0 + 8) ≠ readPubkey s (nth s arr j + 8)) :
@@ -1075,7 +1105,8 @@ theorem handover_conserves {space : UInt64 → Nat} {arr data program : UInt64} 
     held t (nth s arr 7) = s.readU64 (c + Crv.reserve) ∧
       (held t (nth s arr 4)).toNat + (s.readU64 (c + Crv.reserve)).toNat = (held s (nth s arr 4)).toNat ∧
       held t (nth s arr 8) = due ∧ (held t (nth s arr 5)).toNat + due.toNat = (held s (nth s arr 5)).toNat ∧
-      supplyAt t (nth s arr 6) = supplyAt s (nth s arr 6) := by
+      supplyAt t (nth s arr 6) = supplyAt s (nth s arr 6) ∧
+      s.readU8 (c + Crv.phase) ≤ phaseFrozen ∧ t.readU8 (c + Crv.phase) = phaseHandover := by
   intro c due
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := p.top
@@ -1237,7 +1268,6 @@ theorem handover_conserves {space : UInt64 → Nat} {arr data program : UInt64} 
   rw [held_entry 4 (by decide) (by decide)] at left4
   rw [held_entry 5 (by decide) (by decide)] at left5
   rw [due_is] at got8 left5
-  refine ⟨got7, left4, got8, left5, supply_end.trans ?_⟩
   have record := kept fun j mj => by
     have lj := written_small j mj
     rw [names_y 0 (by decide), names_y j lj, header 8 (by decide)]
@@ -1246,6 +1276,14 @@ theorem handover_conserves {space : UInt64 → Nat} {arr data program : UInt64} 
     · rw [(same_other j lj z).key (p.input.acc j lj) (by decide)]
       exact others j mj
   rw [names_y 0 (by decide)] at record
+  have entry : s.readU8 (nth s arr 0 + 88 + Crv.phase) ≤ phaseFrozen := by
+    have r : (nth s arr 0 + 88 + Crv.phase).toNat = (nth s arr 0 + 88).toNat + 8 := off rfl (by omega)
+    rw [← us1.r8 (p := nth s arr 0 + 88 + Crv.phase) (by omega)]
+    exact checks_unstarted q10
+  have mark : t.readU8 (nth s arr 0 + 88 + Crv.phase) = phaseHandover := by
+    have r : (nth s arr 0 + 88 + Crv.phase).toNat = (nth s arr 0 + 88).toNat + 8 := off rfl (by omega)
+    exact (record (nth s arr 0 + 88 + Crv.phase) (by unfold Inside; omega)).trans (record_marks q12)
+  refine ⟨got7, left4, got8, left5, supply_end.trans ?_, entry, mark⟩
   have word : t.readU64 (nth s arr 0 + 88 + Crv.supply) = y.readU64 (nth s arr 0 + 88 + Crv.supply) :=
     record.word c0 (by decide)
   rw [word, supply_word, names2 6 (by decide)]
@@ -1259,6 +1297,25 @@ theorem handover_conserves {space : UInt64 → Nat} {arr data program : UInt64} 
     have e1 := off (p := nth s arr 6) (o := 88) (n := 88) rfl (by omega)
     have e2 := off (p := nth s arr 6 + 88) (o := Mint.supply) (n := 36) rfl (by omega)
     omega
+
+/-- **An accepted `handover` pays out exactly the two amounts, and leaves the share supply as it was.** From the entry state
+    `s`: with the fifteen accounts on the stack, each named once (`Paying`) and beside the others (`Spaced`), if `s` records
+    their lengths (`Lengths`) and the curve's key is none of the keys of the accounts that the calls may write (`written`):
+    the reserve receiver ends with exactly the curve's reserve and the escrow with that much less; the buffer receiver ends
+    with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; and the share
+    mint's supply at the exit is what it was at the entry. -/
+theorem handover_conserves {space : UInt64 → Nat} {arr data program : UInt64} {u : Unit} {s t : SvmState}
+    (h : handover arr data program s = .ok u t)
+    (p : Paying s arr) (room : 101000 ≤ s.stackSp.toNat) (spaced : Spaced space s arr 15) (lens : Lengths space s arr 15)
+    (others : ∀ j ∈ written, readPubkey s (nth s arr 0 + 8) ≠ readPubkey s (nth s arr j + 8)) :
+    let c := nth s arr 0 + 88
+    let due := s.readU64 (c + Crv.target) * BUFFER_SEED_BPS / BPS
+    held t (nth s arr 7) = s.readU64 (c + Crv.reserve) ∧
+      (held t (nth s arr 4)).toNat + (s.readU64 (c + Crv.reserve)).toNat = (held s (nth s arr 4)).toNat ∧
+      held t (nth s arr 8) = due ∧ (held t (nth s arr 5)).toNat + due.toNat = (held s (nth s arr 5)).toNat ∧
+      supplyAt t (nth s arr 6) = supplyAt s (nth s arr 6) :=
+  let w := handover_whole h p room spaced lens others
+  ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, w.2.2.2.2.1⟩
 
 /-! ### The receivers -/
 
@@ -1413,40 +1470,5 @@ theorem handover_premises_met (base : SvmState) : ∃ (space : UInt64 → Nat) (
     simp only [readPubkey] at first
     rw [one, two] at first
     exact absurd first (by decide)
-
-/-! ### One handover per curve -/
-
-/-- **The Curve hands over only a curve that is open or frozen**: the checks of an accepted handover read the phase
-    before anything else and refuse a record that says handover or graduated. -/
-theorem checks_unstarted {arr data c program : UInt64} {u : Unit} {s t : SvmState} (h : handoverChecks arr data c program s = .ok u t) :
-    s.readU8 (c + Crv.phase) ≤ phaseFrozen := by
-  unfold handoverChecks at h
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨ph, _, l, h⟩ := next
-  obtain ⟨e, rfl⟩ := load8_ok.mp l
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, _, l2, h⟩ := next
-  obtain ⟨-, rfl⟩ := load64_ok.mp l2
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, _, l3, h⟩ := next
-  obtain ⟨-, rfl⟩ := load64_ok.mp l3
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, _, r, -⟩ := next
-  have q := (require_ok.mp r).1
-  rw [Bool.and_eq_true] at q
-  exact e ▸ of_decide_eq_true q.1
-
-/-- **The record write of a handover leaves the curve in the handover phase**, which `checks_unstarted` refuses. -/
-theorem record_marks {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : handoverRecord arr c due s = .ok u t) :
-    t.readU8 (c + Crv.phase) = phaseHandover := by
-  unfold handoverRecord at h
-  simp only [Curve.acc, keyAt, bind_assoc, pure_bind] at h
-  repeat (have next := bind_ok.mp h; clear h; obtain ⟨_, _, _, h⟩ := next)
-  rw [store8_ok.mp h]
-  simp
 
 end PerpUpG0004.HandoverMoney

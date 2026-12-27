@@ -122,6 +122,7 @@ theorem Lent.placed {k : UInt64} (g : Lent s arr n k) (all : x.metas.length = n)
       have e : i = UInt64.ofNat n := UInt64.toNat_inj.mp (by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega)
       rw [e]; exact g.copy
   exact { p with
+    first := fun _ => p.first (by omega)
     input := {
       low := p.input.low
       high := Nat.le_trans g.high (by decide)

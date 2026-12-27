@@ -264,7 +264,7 @@ for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationPr
 for module in Loader{Input,Entry,Wrapper,Verifier,Emptied,Listed,Register,Curve,WrapperServed,Checks,WalkChecks}; do prove "$module"; done
 stage_proofs "$programs/PerpUpG0004" "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean
 for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
-for module in HandoverMoney HandoverJoined LoaderRegisterJoined LoaderCurveJoined; do prove "$module"; done
+for module in HandoverMoney HandoverJoined LoaderRegisterJoined CurvePhase LoaderCurveJoined; do prove "$module"; done
 
 # The pool accounting. Its model compares with the released Feed's rule and with the decision table.
 lp_table() { node "$proofs/table.mjs" >"$programs/PerpUpG0004/Wrapper/LpTable.lean"; }
@@ -280,7 +280,8 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpKeys LpLeaving LpFounded \
   LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted LpWaiting \
   LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
-  MarketClosingChecks LpAssertedChecks LpWaitingChecks HandoverJoinedChecks LoaderWrapperJoined LoaderWrapperUses; do prove "$module"; done
+  MarketClosingChecks LpAssertedChecks LpWaitingChecks HandoverJoinedChecks LoaderWrapperJoined LoaderWrapperUses \
+  CurvePlace CurveOnce; do prove "$module"; done
 prove MintProofs
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
