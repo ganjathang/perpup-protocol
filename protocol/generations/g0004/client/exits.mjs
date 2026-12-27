@@ -68,7 +68,7 @@ async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, use
 export async function exitInstructions(site, node, wallet, command, args = {}) {
   if (!COMMANDS.includes(command)) throw new Error(`there is no command ${command}`);
   const found = await readSite(site, node);
-  if (found.released) site = {...site, line: RELEASED};
+  if (found.released || found.older) site = {...site, line: RELEASED};
   args = {...args, rent: args.rent ?? await rentTerms(node)};
   const userQuote = args.userQuote ?? tokenAccountOf(wallet, site.quoteMint);
   if (PORTFOLIO_COMMANDS[command] && !found.released) {
@@ -92,11 +92,11 @@ export async function exitInstructions(site, node, wallet, command, args = {}) {
 export async function transaction(site, node, wallet, command, args = {}) {
   const rent = await rentTerms(node);
   const built = await exitInstructions(site, node, wallet, command, {...args, rent});
-  const {curve, released} = await readSite(site, node);
+  const {curve, released, older} = await readSite(site, node);
   const named = new Set(built.flatMap(instruction => instruction.keys.map(({pubkey}) => pubkey)));
   const mints = [site.quoteMint, ...(curve ? [curve.shareMint] : [])].filter(mint => named.has(tokenAccountOf(wallet, mint)));
   const existing = await node.load(mints.map(mint => tokenAccountOf(wallet, mint)));
   const instructions = [...mints.filter((_, i) => !existing[i]).map(mint => createTokenAccount(wallet, mint)), ...built];
-  const {summary, accounts} = await describe(site, node, instructions, {released: Boolean(released)});
+  const {summary, accounts} = await describe(site, node, instructions, {released: Boolean(released || older)});
   return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent)};
 }

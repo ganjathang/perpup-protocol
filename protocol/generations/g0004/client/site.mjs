@@ -11,7 +11,7 @@ import {poolContext} from '../../g0003/client/pool-context.mjs';
 import {findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {readDex, readMarket, readPortfolio} from './core-accounts.mjs';
+import {MAGIC, readDex, readMarket, readPortfolio} from './core-accounts.mjs';
 import {poolAddresses} from './graduation.mjs';
 import {readPrice, readReference, readShares} from './pool-accounts.mjs';
 import {asFound} from './pool-values.mjs';
@@ -93,6 +93,10 @@ function checkCurve(site, curve, poolKey, pool) {
 const PHASE_GRADUATED = 2;
 const NO_KEY = '11111111111111111111111111111111';
 
+/** The size of the released line's DEX account, which starts with the same bytes as this line's. */
+export const RELEASED_DEX_SIZE = 136;
+const releasedDex = account => account.data.length === RELEASED_DEX_SIZE && account.data.readUInt32LE(0) === MAGIC.dex;
+
 /** The DEX of the site, which the chain has and Core owns; `layout` also reads its quote mint and vault. */
 async function checkDex(site, node, layout) {
   const [account] = await node.load([site.dex]);
@@ -103,9 +107,13 @@ async function checkDex(site, node, layout) {
     agree('quoteMint', dex.quoteMint, site.quoteMint);
     agree('vault', dex.vaultPda, site.vault);
   }
+  return account;
 }
 
-/** The coin's curve and, once its market has started, its pool with every account an instruction on it names. */
+/**
+ * The coin's curve and, once its market has started, its pool with every account an instruction on it names. Where the
+ * market has not started there is no pool to tell the line by, so `older` says whether the DEX is the released one.
+ */
 export async function readSite(site, node) {
   const curveKey = curveAddresses(site.curve, site.mint, site.epoch).curve;
   const poolKey = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, 0n).pool;
@@ -124,10 +132,10 @@ export async function readSite(site, node) {
   const pool = readShares(poolAccount, site.wrapper);
   if (!pool) {
     need(curve.phase < PHASE_GRADUATED, 'pool under the wrapper, although the market of this coin has started');
-    await checkDex(site, node);
+    const dex = await checkDex(site, node);
     // A full curve names the release that its market would start with.
     if (curve.release !== NO_KEY) await releaseOf(site, node, curve.release);
-    return {curve, pool: null};
+    return {curve, pool: null, older: releasedDex(dex)};
   }
   await checkDex(site, node, true);
   checkCurve(site, curve, poolKey, pool);

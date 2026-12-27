@@ -156,7 +156,9 @@ async function inCore(site, node, wallet, clock) {
  * `blockers` what anyone can send to bring it about.
  */
 export async function holdings(site, node, wallet) {
-  const {curve, pool, released} = await readSite(site, node);
+  const {curve, pool, released, older: releasedCore} = await readSite(site, node);
+  // Portfolios belong to the DEX, not to the coin: their layout is the DEX's, also while the coin has no market.
+  if (releasedCore) site = {...site, line: RELEASED};
   const clock = await node.clock();
   if (released) {
     const older = {...site, line: RELEASED};
@@ -176,7 +178,8 @@ export async function holdings(site, node, wallet) {
       found.push(address === usual ? row : {...row, account: address});
     }
   }
-  found.push(...await inCore(site, node, wallet, clock));
+  const portfolios = await inCore(site, node, wallet, clock);
+  found.push(...(releasedCore ? await releasedRows(site, node, wallet, null, portfolios) : portfolios));
   if (!pool) return found;
   for (const record of await recordsOf(site, node, 'request', pool.pool, wallet)) {
     const trial = async () => (await node.simulate([lp.executeRequest(pool, {payer: wallet, request: record.address, record})], wallet,

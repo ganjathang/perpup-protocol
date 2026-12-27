@@ -57,12 +57,15 @@ async function tried(site, node, wallet, c, row) {
   return endInstructions(site, node, wallet, row.send, args, c);
 }
 
-/** The rows of the wallet's portfolios, each with a command only where it passes now. */
-export async function releasedRows(site, node, wallet, {record, context}, rows) {
-  const c = {...context, record};
-  const [account] = await node.load([c.market]);
+/**
+ * The rows of the wallet's portfolios, each with a command only where it passes now. `released` is the coin's pool, or
+ * null while its market has not started: then every position is another coin's.
+ */
+export async function releasedRows(site, node, wallet, released, rows) {
+  const c = released ? {...released.context, record: released.record} : {quoteMint: site.quoteMint};
+  const [account] = released ? await node.load([c.market]) : [];
   // In a market that ends, the other portfolios have to leave too: anyone can send what names them.
-  const blockers = await endBlockers(site, node, c, readMarket(account, c.core));
+  const blockers = released ? await endBlockers(site, node, c, readMarket(account, c.core)) : [];
   const found = [];
   for (const own of rows) {
     const others = blockers.filter(blocker => blocker.portfolio !== own.portfolio);
