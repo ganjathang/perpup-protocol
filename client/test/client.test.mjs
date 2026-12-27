@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import {createPublicKey, verify} from 'node:crypto';
 import {test} from 'node:test';
 import {findProgramAddress as publisherPda} from '../../protocol/generations/curve-first-1/publisher/src/message.mjs';
-import {Keypair, compactU16, compileLegacy, compileV0, decodeBase58, encodeBase58, findProgramAddress, signTransaction} from '../lib/solana.mjs';
+import {Connection, Keypair, compactU16, compileLegacy, compileV0, decodeBase58, encodeBase58, findProgramAddress, signTransaction} from '../lib/solana.mjs';
 import {associatedTokenAddress, build, curveFor, decodeCurveAccount, devnetDeployment, dexVaultOf, migrationFor, tableKeys} from '../lib/perpup.mjs';
 import {parseArgs} from '../perpup.mjs';
-import {MINT, commandContext, curveImage, decodeMessage, mintImage, printed} from './helpers.mjs';
+import {MINT, commandContext, curveImage, decodeMessage, mintImage, portfolioImage, printed} from './helpers.mjs';
 
 const k = () => Keypair.generate().publicKey;
 const sample = () => {
@@ -518,6 +518,10 @@ test('a simulation succeeds only on an explicit err null, with every account tha
     await assert.rejects(simulate(rpc(value), [oneIx()], payer, [], asked), /simulateTransaction: incomplete answer/);
   }
   assert.equal((await simulate(rpc({value: {err: null, accounts: [null, null]}}), [oneIx()], payer, [], {addresses})).code, null);
+  // Accounts that only a preview shows do not stop the run; a missing err still does.
+  const preview = {addresses, preview: true};
+  assert.equal((await simulate(rpc({value: {err: null, accounts: null}}), [oneIx()], payer, [], preview)).code, null);
+  await assert.rejects(simulate(rpc({value: {accounts: null}}), [oneIx()], payer, [], preview), /incomplete answer/);
   // A refused simulation returns no accounts; its code is what counts.
   assert.equal((await simulate(rpc({value: {err: {InstructionError: [0, {Custom: 7}]}, accounts: null}}), [oneIx()], payer, [], {addresses})).code, 7);
 });
@@ -583,4 +587,21 @@ test('resolve-market --send simulates every step and broadcasts only those the s
   assert.deepEqual(broadcast, [13, 16], 'the refused ClaimResolved is not broadcast');
   assert.ok(out.includes(`ClaimResolved ${pfl}: refused 125`));
   assert.match(out, /already settled \(125\), final/);
+});
+
+test('a claim dry run whose node shows no post-state goes on without the preview', async () => {
+  const {COMMANDS} = await import('../perpup.mjs');
+  const t = await commandContext({simulation: {err: null, logs: [], accounts: null}});
+  const c = curveFor(t.ids, MINT);
+  const m = migrationFor(t.ids, c);
+  t.accounts[c.curve] = {owner: t.ids.launch, data: curveImage({phase: 2})};
+  t.accounts[m.portfolio] = {owner: t.ids.core, data: portfolioImage()};
+  t.cx.opts['min-quote'] = '0';
+  // The node's answer passes through the client's own reading of it.
+  const node = new Connection('http://rpc.invalid', {fetchImpl: async (_url, init) => ({ok: true, json: async () => ({jsonrpc: '2.0',
+    id: JSON.parse(init.body).id, result: {context: {slot: 1}, value: {err: null, logs: [], accounts: null}}})})});
+  t.cx.conn.simulate = (wire, options) => node.simulate(wire, options);
+  t.cx.ids = {...t.ids, globalTable: undefined};
+  const out = await printed(() => COMMANDS.claim(t.cx, [MINT, '5']));
+  assert.match(out.join('\n'), /claim: simulation ok/);
 });

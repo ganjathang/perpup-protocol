@@ -102,7 +102,7 @@ async function readCurve(cx, mint, {required = true} = {}) {
 
 /** Simulates, and with --send submits, one transaction. Prints the outcome. */
 async function run(cx, label, instructions, payer, signers = [], {tables = null, watch = null, explain = null} = {}) {
-  const sim = await simulate(cx.conn, instructions, payer, signers, {tables, addresses: watch ? [watch] : undefined});
+  const sim = await simulate(cx.conn, instructions, payer, signers, {tables, addresses: watch ? [watch] : undefined, preview: true});
   if (watch && sim.code === null && sim.accounts?.[0]) {
     const before = await balance(cx.conn, watch);
     console.log(`${label}: the simulation pays ${tokenAmount(sim.accounts[0]) - before} quote atoms into ${watch}`);

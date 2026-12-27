@@ -253,13 +253,16 @@ export class Connection {
   sendRawTransaction(wire, {skipPreflight = false, preflightCommitment = this.commitment} = {}) {
     return this.call('sendTransaction', [wire.toString('base64'), {encoding: 'base64', skipPreflight, preflightCommitment}]);
   }
-  /** Simulates signed wire bytes; `addresses` returns those accounts' post-states (Buffer or null). */
-  async simulate(wire, {addresses} = {}) {
+  /**
+   * Simulates signed wire bytes; `addresses` returns those accounts' post-states (Buffer or null). With `preview` they
+   * are only shown, so a success without them is still one.
+   */
+  async simulate(wire, {addresses, preview = false} = {}) {
     const cfg = {encoding: 'base64', commitment: this.commitment, sigVerify: false, replaceRecentBlockhash: false};
     if (addresses) cfg.accounts = {encoding: 'base64', addresses};
     const r = (await this.call('simulateTransaction', [wire.toString('base64'), cfg]))?.value;
     // Only an explicit `err: null` is a success, and a success has every account that was asked for.
-    if (!r || !('err' in r) || (r.err === null && addresses && r.accounts?.length !== addresses.length)) {
+    if (!r || !('err' in r) || (r.err === null && addresses && !preview && r.accounts?.length !== addresses.length)) {
       throw new RpcError('simulateTransaction', {message: 'incomplete answer'});
     }
     return {...r, accounts: r.accounts?.map(a => (a ? Buffer.from(a.data[0], 'base64') : null)) ?? null};
@@ -363,10 +366,10 @@ export async function sendAndConfirm(conn, instructions, payer, signers, {tables
  * public key is used. Returns `{code, logs, accounts, unitsConsumed}` (code null on success; `unitsConsumed` are the
  * compute units the node reports, null when it reports none). No state changes.
  */
-export async function simulate(conn, instructions, payer, _signers = [], {tables = null, addresses} = {}) {
+export async function simulate(conn, instructions, payer, _signers = [], {tables = null, addresses, preview} = {}) {
   const {blockhash} = await conn.getLatestBlockhash();
   const compiled = tables ? compileV0(instructions, payer.publicKey, blockhash, tables) : compileLegacy(instructions, payer.publicKey, blockhash);
   const wire = Buffer.concat([compactU16(compiled.signers.length), Buffer.alloc(64 * compiled.signers.length), compiled.message]);
-  const r = await conn.simulate(wire, {addresses});
+  const r = await conn.simulate(wire, {addresses, preview});
   return {code: Connection.customCode(r.err), logs: r.logs ?? [], accounts: r.accounts, unitsConsumed: r.unitsConsumed ?? null};
 }
