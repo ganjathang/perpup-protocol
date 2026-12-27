@@ -153,7 +153,7 @@ impl Platform {
     #[track_caller]
     fn sends(&mut self, user: &str, command: &str, mut args: serde_json::Value) {
         let world = &self.0;
-        let site = serde_json::json!({ "curve": curve_program().to_string(), "wrapper": wrapper().to_string(), "core": core().to_string(),
+        let site = serde_json::json!({ "register": register().to_string(), "curve": curve_program().to_string(), "wrapper": wrapper().to_string(), "core": core().to_string(),
             "adapterProgram": adapter_program().to_string(), "matcherProgram": matcher_program().to_string(), "dex": dex().to_string(),
             "vault": vault().to_string(), "quoteMint": quote().to_string(), "tokenProgram": TOKEN.to_string(), "mint": site_a().mint.to_string(),
             "epoch": site_a().epoch });
@@ -163,7 +163,7 @@ impl Platform {
         let (slot, now) = world.now();
         let (rent_base, rent_per_byte) = world.rent_terms();
         let node = client::Node { slot, now, rent_base, rent_per_byte };
-        let built = client::command(&world.sim, node, &site, wallet(user).pubkey(), command, &args);
+        let built = client::command(&world.sim, node, &site, &wallet(user), command, &args);
         let out = send_by(&mut self.0, &wallet(user), &[], &[vec![compute_limit(1_400_000)], built].concat());
         assert!(out.accepted, "newer {user} {command}: {} from {}", out.error, out.program);
     }

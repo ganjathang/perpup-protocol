@@ -54,6 +54,13 @@ include!("graduation/build.rs");
 include!("lp/world.rs");
 include!("old_price/new.rs");
 include!("old_price/cases.rs");
+mod client {
+    use super::*;
+    include!("coexistence/client.rs");
+}
 include!("exits/client.rs");
 include!("exits/journeys.rs");
 include!("exits/markets.rs");
+include!("exits/safety.rs");
+include!("exits/requests.rs");
+include!("exits/cuts.rs");

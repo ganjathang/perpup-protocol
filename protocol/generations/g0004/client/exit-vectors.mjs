@@ -1,44 +1,54 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// For the harness: what `holdings.mjs` tells and builds from the accounts it dumped, as if a node had answered. While an
-// account is missing the answer is `{need}`, the addresses to dump as well.
+// For the harness: what `holdings.mjs` tells and `exits.mjs` builds from the accounts it dumped, as if a node had
+// answered. While something is missing the answer says what: `{need}` accounts, `{list}` of a program's accounts, or
+// `{simulate}` a transaction.
 // Usage: node exit-vectors.mjs <json>
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {exitInstructions} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 
 const input = JSON.parse(process.argv[2]);
-const {site, wallet, command, args = {}, accounts, listed, clock, rent} = input;
+const {site, wallet, command, args = {}, accounts, lists, simulated, clock, rent} = input;
 const account = found => found && {owner: found.owner, data: Buffer.from(found.data, 'hex')};
+const hex = built => ({program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])});
 
 class Missing extends Error {
-  constructor(need) { super('missing accounts'); this.need = need; }
+  constructor(what) { super('missing'); this.what = what; }
 }
 const load = async addresses => {
   const need = addresses.filter(address => !(address in accounts));
-  if (need.length) throw new Missing(need);
+  if (need.length) throw new Missing({need});
   return addresses.map(address => account(accounts[address]));
 };
 const node = {
   load,
   list: async (program, size, offset, key) => {
-    const found = await load(listed);
+    if (!(program in lists)) throw new Missing({list: program});
+    const found = await load(lists[program]);
     const wanted = decodeBase58(key, 32);
-    return listed.filter((_, i) => found[i]?.owner === program && found[i].data.length === size && found[i].data.subarray(offset, offset + 32).equals(wanted));
+    return lists[program].filter((_, i) => found[i]?.data.length === size && found[i].data.subarray(offset, offset + 32).equals(wanted));
   },
   rent: async size => BigInt(rent.base) + BigInt(rent.perByte) * BigInt(size),
   clock: async () => ({slot: BigInt(clock.slot), now: BigInt(clock.now)}),
+  simulate: async (instructions, payer, addresses) => {
+    const asked = {instructions: instructions.map(hex), payer, addresses};
+    const key = JSON.stringify(asked);
+    if (!(key in simulated)) throw new Missing({simulate: asked, key});
+    const {code, post} = simulated[key];
+    return {code, accounts: post.map(data => data && Buffer.from(data, 'hex'))};
+  },
 };
 
-const hex = built => ({program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])});
-for (const big of ['amount', 'minOut', 'limit', 'shares', 'maxForfeit']) if (args[big] !== undefined) args[big] = BigInt(args[big]);
+for (const big of command ? ['amount', 'minOut', 'limit', 'shares', 'maxForfeit'] : []) if (args[big] !== undefined) args[big] = BigInt(args[big]);
 
+const text = value => JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
 try {
-  const answer = command ? {built: (await exitInstructions(site, node, wallet, command, args)).map(hex)}
-    : {holdings: await holdings(site, node, wallet, args)};
-  console.log(JSON.stringify(answer, (_, value) => (typeof value === 'bigint' ? value.toString() : value)));
+  if (command) {
+    const built = await exitInstructions(site, node, wallet, command, args);
+    console.log(text({built: built.map(hex), funding: built.funding}));
+  } else console.log(text({holdings: await holdings(site, node, wallet)}));
 } catch (error) {
-  if (!(error instanceof Missing)) throw error;
-  console.log(JSON.stringify({need: error.need}));
+  console.log(text(error instanceof Missing ? error.what : {error: error.message}));
 }

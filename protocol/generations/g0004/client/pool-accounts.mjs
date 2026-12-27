@@ -27,6 +27,9 @@ export const readPrice = account => fields(PRICE, account.data);
 export const readReference = account => fields(REFERENCE, account.data);
 
 export const LAYOUTS = {words: WORDS, ...Object.fromEntries(Object.entries(RECORDS).map(([name, {fields: list}]) => [name, list]))};
+/** Size and, for a record that a wallet has, the offset of its address. */
+export const RECORD_SIZE = Object.fromEntries(Object.entries(RECORDS).map(([name, {size}]) => [name, size]));
+export const RECORD_OWNER = {request: RECORDS.request.fields.user[1], lot: RECORDS.lot.fields.holder[1]};
 export const REQUEST_KIND = {deposit: 0, redemption: 1};
 export const REQUEST_STATE = {pending: 0, collectible: 3};
 

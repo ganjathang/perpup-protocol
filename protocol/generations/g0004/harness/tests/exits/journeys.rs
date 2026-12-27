@@ -61,7 +61,12 @@ fn every_holding_leaves_after_the_price_stopped() {
     // Bob: a returned deposit, an owed payout and four requests that no price will execute.
     let told = world.told(coin, "bob");
     assert_eq!(told.iter().filter(|h| *h == "deposit request: collect" || *h == "redemption request: collect").count(), 2, "{told:?}");
-    assert_eq!(told.iter().filter(|h| h.ends_with("request: cancel waits")).count(), 4, "{told:?}");
+    assert_eq!(told.iter().filter(|h| h.ends_with("request: cancel")).count(), 4, "{told:?}");
+    for (holding, owed) in [("deposit request", IN), ("redemption request", world.u(p.request(at("bob"), 12), 184))] {
+        let rows = world.holdings(coin, "bob");
+        let row = rows.iter().find(|h| h["holding"] == holding && h["send"] == "collect").unwrap();
+        assert_eq!((row["asset"].as_str(), number(&row["amount"])), (Some("USDC"), owed), "{holding}");
+    }
     for nonce in [11, 12] {
         let owed = world.u(p.request(at("bob"), nonce), 184);
         world.takes(coin, "bob", "collect", serde_json::json!({ "nonce": nonce }), pol::OWED_QUOTE, owed);
@@ -98,7 +103,7 @@ fn every_holding_leaves_after_the_price_stopped() {
     // Bob's shares: a request is not paid without a later price, and comes back.
     let shares = world.held(&p, "bob");
     assert!(world.told(coin, "bob").contains(&"pool shares: request-redeem waits 1407".to_string()));
-    world.does(coin, "bob", "request-redeem", serde_json::json!({ "nonce": 1, "lot": 1 }));
+    world.does(coin, "bob", "request-redeem", serde_json::json!({ "nonce": 1, "lot": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() }));
     assert_eq!(world.told(coin, "bob"), ["redemption request: execute waits 1434"]);
     let execute = world.command(coin, "bob", "execute", serde_json::json!({ "nonce": 1 }));
     let out = send_by(&mut world.clone(), &wallet("bob"), &[], &[vec![compute_limit(1_400_000)], execute].concat());
@@ -116,7 +121,7 @@ fn every_holding_leaves_after_the_price_stopped() {
     world.ends(coin, "bob");
     let una = portfolio_of("una");
     world.does(second, "una", "wind-down", serde_json::json!({}));
-    assert!(world.told(second, "una").contains(&"position: clear".to_string()));
+    assert!(world.told(second, "una").contains(&"position: clear".to_string()), "{:?}", world.holdings(second, "una"));
     for k in [una, other.portfolio] {
         if world.open_position(&other, k).is_some() { world.does(second, "una", "clear", serde_json::json!({ "portfolio": k.to_string() })); }
     }
@@ -144,7 +149,7 @@ fn every_holding_leaves_after_the_price_stopped() {
     for user in holders {
         assert!(world.told(coin, user).contains(&"pool shares: redeem".to_string()), "{user}");
         let (capital, held, total) = (world.capital(&p), world.held(&p, user), world.total(&p));
-        let got = world.does(coin, user, "redeem", serde_json::json!({}));
+        let got = world.does(coin, user, "redeem", serde_json::json!({ "minOut": "1" }));
         assert_eq!((got, world.held(&p, user)), (capital - world.capital(&p), 0), "{user}");
         assert_eq!(got, part(held, capital, total), "{user}");
     }
@@ -160,16 +165,19 @@ fn every_holding_leaves_after_the_price_stopped() {
 const CANCEL_AFTER: u64 = 286;
 
 impl World {
-    /// Anyone winds the market down, clears what is held in it and resolves it, with the client's commands.
+    /// Anyone winds the market down, sends what the client names as blocking its end, and resolves it.
+    #[track_caller]
     fn ends(&mut self, coin: Coin, by: &str) {
-        let p = coin.pool;
         self.does(coin, by, "wind-down", serde_json::json!({}));
-        for k in HOLDERS.map(portfolio_of).into_iter().chain([p.portfolio]) {
-            if self.exists(k) && self.position(&p, k).is_some_and(|l| l.side != 0) {
-                self.does(coin, by, "clear", serde_json::json!({ "portfolio": k.to_string() }));
-            }
+        for _ in 0..32 {
+            let blockers: Vec<serde_json::Value> = self.holdings(coin, by).iter().filter_map(|h| h["blockers"].as_array().cloned()).flatten().collect();
+            let Some(first) = blockers.first() else {
+                self.does(coin, by, "resolve", serde_json::json!({}));
+                return;
+            };
+            self.does(coin, by, first["command"].as_str().unwrap(), serde_json::json!({ "portfolio": first["portfolio"] }));
         }
-        self.does(coin, by, "resolve", serde_json::json!({}));
+        panic!("the market keeps being blocked");
     }
 }
 
@@ -192,7 +200,7 @@ fn curve_shares_leave_without_a_market() {
         let site = site_a();
         let shares = shares_of("alice", world.curve(&site).key(crv::SHARES));
         let (reserve, fees) = (world.curve(&site).u(crv::RESERVE), world.tokens(site.fee_escrow()));
-        let got = world.does(coin, "alice", "sell", serde_json::json!({}));
+        let got = world.does(coin, "alice", "sell", serde_json::json!({ "minOut": "1" }));
         let paid = reserve - world.curve(&site).u(crv::RESERVE);
         assert_eq!((got, world.tokens(shares)), (paid - (world.tokens(site.fee_escrow()) - fees), 0), "{state}");
         assert!(got > 0 && world.told(coin, "alice").is_empty());

@@ -9,6 +9,7 @@ on:
       - '.github/workflows/g0004.yml'
       - 'protocol/generations/g0004/**'
       - 'protocol/generations/g0003/**'
+      - 'protocol/generations/curve-first-1/publisher/src/journal.mjs'
       - 'protocol/generations/rust-toolchain.toml'
       - 'protocol/generations/verify-checkout.sh'
       - 'protocol/read-pin.mjs'

@@ -35,7 +35,7 @@ fn positions_in_two_markets_are_taken_over_and_the_first_market_closes() {
     assert!(world.u(p.market, mkt::ID) < world.u(other.market, mkt::ID));
     // A request made while prices still come is executed by the holder, too.
     let shares = world.held(&p, "alice") / 4;
-    world.does(coin, "alice", "request-redeem", serde_json::json!({ "shares": shares.to_string(), "nonce": 1, "lot": 1 }));
+    world.does(coin, "alice", "request-redeem", serde_json::json!({ "shares": shares.to_string(), "nonce": 1, "lot": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() }));
     world.priced(&p);
     let owed = world.u(p.key, pol::PENDING_REDEEM);
     let paid = world.does(coin, "alice", "execute", serde_json::json!({ "nonce": 1 }));
@@ -71,7 +71,7 @@ fn positions_in_two_markets_are_taken_over_and_the_first_market_closes() {
 
     // The first market ends: the client's commands, with no price published any more.
     world.later(STALE_SLOTS);
-    world.ends(coin, "sue");
+    world.ends(coin, "bob");
     for k in [sue, p.portfolio] {
         if world.position(&p, k).is_some() {
             let user = if k == sue { "sue" } else { "bob" };
@@ -81,7 +81,7 @@ fn positions_in_two_markets_are_taken_over_and_the_first_market_closes() {
     world.does(coin, "bob", "settle-fees", serde_json::json!({}));
     for user in ["alice", "bob", "carol"] {
         let (capital, held, total) = (world.capital(&p), world.held(&p, user), world.total(&p));
-        let got = world.does(coin, user, "redeem", serde_json::json!({}));
+        let got = world.does(coin, user, "redeem", serde_json::json!({ "minOut": "1" }));
         assert_eq!((got, capital - world.capital(&p)), (part(held, capital, total), got), "{user}");
     }
     assert_eq!(world.total(&p), 0);

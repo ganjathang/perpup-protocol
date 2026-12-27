@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+// The coin of a configuration, read from the chain. `site` names the programs and the coin: {register, curve, wrapper,
+// core, adapterProgram, matcherProgram, dex, vault, quoteMint, tokenProgram, mint, epoch}. Nothing is built for a site
+// that disagrees with the records: a pool names its release, the release its programs and accounts, and the curve its
+// pool.
+import {decodeAccount} from '../../g0003/client/accounts.mjs';
+import {curveAddresses} from '../../g0003/client/addresses.mjs';
+import {poolContext} from '../../g0003/client/pool-context.mjs';
+import {findProgramAddress} from '../../../../client/lib/solana.mjs';
+import {TOKEN_PROGRAM} from './addresses.mjs';
+import {pack} from './bytes.mjs';
+import {readDex, readMarket, readPortfolio} from './core-accounts.mjs';
+import {poolAddresses} from './graduation.mjs';
+import {readPrice, readReference, readShares} from './pool-accounts.mjs';
+import {asFound} from './pool-values.mjs';
+import {readMint, readTokenAccount} from './token-accounts.mjs';
+
+const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
+const SYSTEM_PROGRAM = '11111111111111111111111111111111';
+export const TOKEN_ACCOUNT_SIZE = 165;
+const INITIALIZED = 1;
+
+export const tokenAccountOf = (owner, mint) =>
+  findProgramAddress([owner, TOKEN_PROGRAM, mint].map(key => pack(['key', key])), ATA_PROGRAM).address;
+
+/** Creates the owner's associated token account where it is missing. */
+export function createTokenAccount(owner, mint) {
+  const meta = (pubkey, isSigner, isWritable) => ({pubkey, isSigner, isWritable});
+  return {programId: ATA_PROGRAM, data: Buffer.from([1]), keys: [meta(owner, true, true), meta(tokenAccountOf(owner, mint), false, true),
+    meta(owner, false, false), meta(mint, false, false), meta(SYSTEM_PROGRAM, false, false), meta(TOKEN_PROGRAM, false, false)]};
+}
+
+export const balance = account => (account ? readTokenAccount(account)?.amount ?? 0n : 0n);
+/** Whether tokens of `mint` can be paid to the account for `owner`. */
+export function usable(account, owner, mint) {
+  const found = account && readTokenAccount(account);
+  return Boolean(found) && found.owner === owner && found.mint === mint && found.state === INITIALIZED;
+}
+
+/** The wallet's token accounts of one mint that hold something, its associated one or not. */
+export async function tokenAccounts(node, owner, mint) {
+  const addresses = await node.list(TOKEN_PROGRAM, TOKEN_ACCOUNT_SIZE, 32, owner);
+  const accounts = await node.load(addresses);
+  return addresses.map((address, i) => ({address, found: accounts[i] && readTokenAccount(accounts[i])}))
+    .filter(({found}) => found?.mint === mint && found.amount > 0n).map(({address, found}) => ({address, amount: found.amount}));
+}
+
+function agree(what, chain, config) {
+  if (chain !== config) throw new Error(`the configuration disagrees with the chain: ${what} is ${chain}, not ${config}`);
+}
+const need = (value, what) => {
+  if (!value) throw new Error(`the configuration disagrees with the chain: there is no ${what}`);
+  return value;
+};
+
+/** The release of a pool, checked against the site. */
+async function releaseOf(site, node, address) {
+  const [account] = await node.load([address]);
+  agree('the owner of the release', need(account, 'release').owner, site.register);
+  const release = decodeAccount('release', account.data);
+  for (const [what, chain, config] of [['wrapper', release.wrapper, site.wrapper], ['core', release.component0, site.core],
+    ['adapterProgram', release.component1, site.adapterProgram], ['matcherProgram', release.component2, site.matcherProgram],
+    ['quoteMint', release.quoteMint, site.quoteMint], ['tokenProgram', release.tokenProgram, site.tokenProgram],
+    ['vault', release.vault, site.vault], ['dex', release.preState, site.dex]]) agree(what, chain, config);
+  return release;
+}
+
+function checkCurve(site, curve, poolKey, pool) {
+  for (const [what, chain, config] of [['mint', curve.mint, site.mint], ['epoch', curve.epoch, site.epoch], ['the curve\'s pool', curve.pool, poolKey],
+    ['the curve\'s share mint', curve.shareMint, pool.shareMint], ['the curve\'s release', curve.release, pool.release],
+    ['the curve\'s market', curve.market, pool.market], ['the pool\'s mint', pool.mint, site.mint], ['the pool\'s epoch', pool.epoch, site.epoch]]) {
+    agree(what, chain, config);
+  }
+}
+
+/** The DEX of this line's site, where the chain has it, with its quote mint and vault. */
+async function checkDex(site, node) {
+  const [account] = await node.load([site.dex]);
+  if (!account) return;
+  const dex = need(readDex(account, site.core), 'DEX of this core at the dex address');
+  agree('quoteMint', dex.quoteMint, site.quoteMint);
+  agree('vault', dex.vaultPda, site.vault);
+}
+
+/** The coin's curve and, once its market has started, its pool with every account an instruction on it names. */
+export async function readSite(site, node) {
+  const curveKey = curveAddresses(site.curve, site.mint, site.epoch).curve;
+  const poolKey = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, 0n).pool;
+  const [curveAccount, poolAccount] = await node.load([curveKey, poolKey]);
+  const curve = curveAccount?.owner === site.curve ? {key: curveKey, ...decodeAccount('curve', curveAccount.data)} : null;
+  const older = readReleasedPool(poolAccount, site.wrapper);
+  if (older) {
+    checkCurve(site, need(curve, 'curve of the pool'), poolKey, older);
+    const release = await releaseOf(site, node, older.release);
+    return {curve, pool: null, released: {record: older, key: poolKey, context: poolContext(release, poolKey, older)}};
+  }
+  await checkDex(site, node);
+  const pool = readShares(poolAccount, site.wrapper);
+  if (!pool) return {curve, pool: null};
+  checkCurve(site, need(curve, 'curve of the pool'), poolKey, pool);
+  const release = await releaseOf(site, node, pool.release);
+  const at = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, pool.number);
+  const accounts = await node.load([pool.market, pool.portfolio, pool.shareMint, pool.price, pool.mintRef]);
+  const [marketAccount, portfolio, shareMint, price, mintRef] = accounts;
+  const c = {wrapper: release.wrapper, pool: poolKey, shareMint: pool.shareMint, market: pool.market, portfolio: pool.portfolio, price: pool.price,
+    mintRef: pool.mintRef, rewardRecipient: at.rewardRecipient, feeEscrow: pool.feeEscrow, releaseEscrow: pool.releaseEscrow,
+    depositEscrow: pool.depositEscrow, shareEscrow: pool.shareEscrow, matcherContext: pool.matcherContext, dex: release.preState, vault: release.vault,
+    quoteMint: release.quoteMint, tokenProgram: release.tokenProgram, core: release.component0};
+  const inputs = {pool, dex: c.dex, shareSupply: need(shareMint && readMint(shareMint), 'share mint').supply,
+    market: readMarket(marketAccount, c.core), portfolio: readPortfolio(portfolio, c.core), price: price && readPrice(price),
+    mintRef: mintRef && readReference(mintRef)};
+  return {curve, pool: {...c, record: pool, inputs, found: asFound(inputs, inputs.market), raw: {price, mintRef}}};
+}
+
+/** The pool record of the released line, or null when the account is none. */
+export function readReleasedPool(account, wrapper) {
+  if (account?.owner !== wrapper || account.data.subarray(0, 8).toString('latin1') !== 'PUPOOL02') return null;
+  return decodeAccount('pool', account.data);
+}

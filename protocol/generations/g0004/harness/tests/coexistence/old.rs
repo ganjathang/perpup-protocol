@@ -149,7 +149,7 @@ impl World {
 
 impl Released {
     fn site(&self) -> serde_json::Value {
-        serde_json::json!({ "curve": curve_program().to_string(), "wrapper": wrapper().to_string(), "core": core().to_string(),
+        serde_json::json!({ "register": register().to_string(), "curve": curve_program().to_string(), "wrapper": wrapper().to_string(), "core": core().to_string(),
             "adapterProgram": adapter_program().to_string(), "matcherProgram": matcher_program().to_string(), "dex": dex().to_string(),
             "vault": vault().to_string(), "quoteMint": quote().to_string(), "tokenProgram": TOKEN.to_string(), "mint": site_a().mint.to_string(),
             "epoch": site_a().epoch })
@@ -160,7 +160,7 @@ impl Released {
         args["userQuote"] = quote_of(user).to_string().into();
         args["userShares"] = self.world.shares(&self.pool, user).to_string().into();
         let node = client::Node { slot, now, rent_base, rent_per_byte };
-        client::command(&self.world.sim, node, &self.site(), at(user), command, &args)
+        client::command(&self.world.sim, node, &self.site(), &wallet(user), command, &args)
     }
     #[track_caller]
     fn sends(&mut self, user: &str, command: &str, args: serde_json::Value) {
@@ -182,8 +182,15 @@ impl Released {
         let least = part(shares, self.world.u(p.portfolio, pfl::CAPITAL), total);
         assert!(least > 0);
         let cash = self.cash(user);
+        // The released line's figures are told to a holder who names no bound.
+        let args = serde_json::json!({ "userQuote": quote_of(user).to_string(), "userShares": self.world.shares(&p, user).to_string() });
+        let (slot, now) = self.world.now();
+        let (rent_base, rent_per_byte) = self.world.rent_terms();
+        let node = client::Node { slot, now, rent_base, rent_per_byte };
+        let told = client::ask(&self.world.sim, node, &self.site(), &wallet(user), Some("request-redeem"), &args);
+        assert!(told["error"].as_str().is_some_and(|e| e.contains("would pay")), "{told}");
         // No lock: what the pool cannot pay in full comes back whole.
-        self.sends(user, "request-redeem", serde_json::json!({ "minOut": least.to_string(), "flags": 5, "nonce": 1 }));
+        self.sends(user, "request-redeem", serde_json::json!({ "minOut": least.to_string(), "maxForfeit": u64::MAX.to_string(), "nonce": 1 }));
         self.world.priced(&p);
         self.sends(user, "execute", serde_json::json!({ "nonce": 1 }));
         let paid = self.cash(user) - cash;

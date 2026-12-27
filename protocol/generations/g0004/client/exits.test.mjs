@@ -14,7 +14,7 @@ import {COMMANDS, exitInstructions, withdrawable} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 
 const address = n => encodeBase58(Buffer.alloc(32, n));
-const SITE = Object.fromEntries(['curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint', 'tokenProgram',
+const SITE = Object.fromEntries(['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint', 'tokenProgram',
   'mint'].map((name, i) => [name, address(i + 1)]).concat([['epoch', 0]]));
 const WALLET = address(40);
 const empty = {load: async addresses => addresses.map(() => null), list: async () => [], rent: async () => 0n, clock: async () => ({slot: 1n, now: 1n})};
@@ -71,7 +71,7 @@ test('a command without --send is only simulated and tells the refusal', async t
 });
 
 test('arguments are checked before anything is read', async t => {
-  await assert.rejects(cli(t, ['liquidate', '--wallet', WALLET], fakeConnection()), /Usage/);
+  await assert.rejects(cli(t, ['take-everything', '--wallet', WALLET], fakeConnection()), /Usage/);
   await assert.rejects(cli(t, ['status'], fakeConnection()), /Usage/);
   await assert.rejects(cli(t, ['sell', '--wallet', WALLET, '--send'], fakeConnection()), /--send needs --keypair/);
   assert.throws(() => parseSite(JSON.stringify({...SITE, epoch: '0'})), /epoch/);

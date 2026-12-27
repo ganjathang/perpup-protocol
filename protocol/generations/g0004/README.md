@@ -708,34 +708,55 @@ They leave open:
 is waited for, and `client/exit-cli.mjs` sends it. All of it reads a public node and no service.
 
     node exit-cli.mjs status --rpc URL --config site.json --wallet ADDRESS
-    node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json [--send]
+    node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json [--send] [--journal FILE]
 
-`site.json` names `curve`, `wrapper`, `core`, `adapterProgram`, `matcherProgram`, `dex`, `vault`, `quoteMint`,
-`tokenProgram`, `mint` and `epoch`. Without `--send` a command is only simulated. Positions are told across markets;
-`close`, `clear`, `claim`, `resolve` and `wind-down` take the configuration of the coin whose market they act on.
+`site.json` names `register`, `curve`, `wrapper`, `core`, `adapterProgram`, `matcherProgram`, `dex`, `vault`,
+`quoteMint`, `tokenProgram`, `mint` and `epoch`. They are checked against the records on the chain (pool, curve,
+release, DEX) and a file that disagrees is refused; which register and programs to trust is the holder's choice.
+Without `--send` a command is only simulated. Positions are told across markets; `close`, `clear`, `claim`,
+`liquidate`, `resolve` and `wind-down` take the configuration of the coin whose market they act on.
+
+What the client will not do without the holder's word:
+
+- `sell`, `redeem` and `request-redeem` name the least payment (`--min`), and `request-redeem` also the most unpaid
+  gain given up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
+- A redemption request is all or nothing (`--flags 4`). `--flags 0` allows a part to stay locked, `1` accepts a
+  payment of nothing. A sale or redemption that pays nothing needs `--flags 1`.
+- A close is filled against the pool at the pool's price, which includes its spread; `--limit` is the only bound on it.
+  The pool can take less than asked: the client then says how much and `--amount` chooses it. Two assertions in the
+  same transaction bind the position before and behind the trade.
+- The rent that a command has the wallet fund is printed and is taken only up to the cluster's rate.
+- `--send` writes the signed transaction to a journal (beside `site.json` unless `--journal` names another) before it
+  is sent. A later run that finds one undecided only follows its signature, until it is found or has expired.
+
+Shares in any token account of the wallet are told; `--share-account` and `--quote-account` choose the accounts. A
+holding that waits for the end of a market lists under `blockers` what still stands in the way, found among all
+portfolios, with the command for each; `clear`, `liquidate` and `claim --portfolio` need no signature of its owner.
 
 | State | What the wallet does | Command | What it waits for, if not at once | Test |
 |---|---|---|---|---|
-| Curve shares, curve open | sells to the curve | `sell` | nothing | `curve_shares_leave_without_a_market` |
-| Shares of a full curve, market not started | reopens, then sells | `reopen`, `sell` | 600 s after the curve filled | `curve_shares_leave_without_a_market` |
-| Free trading money | withdraws | `withdraw --portfolio` | nothing; what open positions need as initial margin waits until they are closed | `every_holding_leaves_after_the_price_stopped`, `positions_in_two_markets_are_taken_over_and_the_first_market_closes` |
-| Position, market running | closes against the pool at the last price | `close --portfolio --limit` | if the close is refused: the end of the market, which anyone starts 9001 slots after the last price | `every_holding_leaves_after_the_price_stopped` |
+| Curve shares, curve open | sells to the curve | `sell --min` | nothing; shares that would be paid nothing need `--flags 1` | `curve_shares_leave_without_a_market`, `curve_dust_is_sold_only_when_the_holder_accepts_nothing` |
+| Shares of a full curve, market not started | reopens, then sells | `reopen`, `sell --min` | 600 s after the curve filled | `curve_shares_leave_without_a_market` |
+| Free trading money | withdraws what a refresh leaves free | `withdraw --portfolio` | nothing; what open positions need as initial margin waits until they are closed | `the_money_of_a_withdrawal_is_that_after_the_refresh` |
+| Position, market running | closes against the pool | `close --portfolio --limit` | what the pool cannot take, and a refused close, wait for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_that_the_pool_cannot_take_is_named_and_cut_to_size`, `a_position_on_a_cut_side_is_closed_in_full` |
+| Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
+| Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
 | Positions in several markets | closes each | `close` per coin | as above | `every_holding_leaves_after_the_price_stopped` |
-| Pending request | cancels, or executes with a price published after it | `cancel --nonce`, `execute --nonce` | cancel: 286 slots; longer if a price was published after it | `every_holding_leaves_after_the_price_stopped` (cancel), `positions_in_two_markets_…` (execute) |
-| Returned deposit | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
-| Owed payout | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
-| Pool shares | asks to redeem | `request-redeem`, then `execute` | a price published after the request | `every_holding_leaves_after_the_price_stopped` (the request comes back), `positions_in_two_markets_…` (paid) |
+| Pending request | executes with a price published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; 3429 while a movement limit is armed; with a price for the request only after an interruption of 3429 slots or after 411429 slots | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request`, `guidance_while_a_movement_limit_is_armed` |
+| Returned deposit, owed payout or shares | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
+| Pool shares | asks to redeem | `request-redeem`, then `execute` | a price published after the request | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
 | Locked shares | settles, then collects | `settle-locked`, `collect-locked --lot` | a price at most 286 slots old, or the market resolved | `every_holding_leaves_after_the_price_stopped` |
-| Shares of an ended market | redeems | `settle-fees`, `redeem` | the market resolved, which anyone does (`wind-down`, `clear`, `resolve`); locked shares are settled first | `every_holding_leaves_after_the_price_stopped` |
+| Shares of an ended market | redeems | `settle-fees`, `redeem --min` | the market resolved, which anyone brings about with `wind-down`, the listed blockers and `resolve`; locked shares are settled first | `every_holding_leaves_after_the_price_stopped` |
 | Position in an ended market | clears, claims, withdraws | `wind-down`, `clear`, `resolve`, `claim`, `withdraw` | the market resolved | `every_holding_leaves_after_the_price_stopped` |
 
 The waits are the programs' rules (see "The pool's shares"). How long locked shares can
-wait in a running market is not bounded here.
+wait in a running market is not bounded here. A market without a price for longer than Core's bound refuses trades
+until anyone publishes a round again or winds it down (`a_third_party_prices_a_quiet_market_and_trades`).
 
 ### Moving pool shares to a newer release
 
-Two steps, each signed by the holder: `request-redeem --min USDC --flags 5` with the site of the released pool (flags 5:
-nothing is locked, a request the pool cannot pay in full comes back), then `request-deposit --amount USDC --min SHARES`
+Two steps, each signed by the holder: `request-redeem --min USDC --max-forfeit USDC` with the site of the released pool
+(all or nothing: a request the pool cannot pay in full comes back), then `request-deposit --amount USDC --min SHARES`
 with the site of the newer pool; each request is followed by `execute`. If the deposit fails the USDC stays with the
 holder. Of a released pool this client only does `request-redeem`, `execute`, `cancel` and `collect`.
 
