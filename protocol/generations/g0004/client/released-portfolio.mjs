@@ -5,11 +5,11 @@
 // the chain's or that of a simulation, and a command is named only after it passed one.
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {epochEndAddress} from '../../g0003/client/addresses.mjs';
-import {LP_SETTLE_MAX_AGE_SLOTS} from '../../g0003/client/limits.mjs';
 import * as lp from '../../g0003/client/instructions/lp.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {lotPayment} from './pool-values.mjs';
 import {RECORD_SIZE} from './pool-accounts.mjs';
+import {settlementCause} from './settlement-causes.mjs';
 import {endBlockers, endInstructions, endStep, settlement} from './released-end.mjs';
 import {readMarket} from '../../g0003/client/core-accounts.mjs';
 import {encodedRent} from './rent.mjs';
@@ -40,13 +40,7 @@ export async function lotRow(site, node, wallet, c, market, clock, rent, lot) {
   // A market that Core has closed has no price to be old.
   if (market.state === 'active' && clock.slot - market.lastOracleSlot <= market.maxStaleness) {
     const {code, accounts} = await settlement(site, node, wallet, c, rent, [address]);
-    if (code !== null) {
-      const reason = code === 1471
-        ? `the price is older than a settlement takes (${LP_SETTLE_MAX_AGE_SLOTS} slots) and no published round renews it: a new price, `
-          + 'or the end of the market'
-        : `the locked shares cannot be paid now (${code}): the pool's position has to shrink, or the market to end`;
-      return {...row, waits: waits(reason, 'a settlement', code)};
-    }
+    if (code !== null) return {...row, waits: waits(settlementCause(code), 'a settlement', code)};
     return {...row, pays: lotPayment(lot, epochEnd(c, accounts[0])), send: 'settle-locked'};
   }
   return {...row, ...await endStep(site, node, wallet, c, market, {userQuote: quote, rent})};

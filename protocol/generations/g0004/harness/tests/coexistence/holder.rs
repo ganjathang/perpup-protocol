@@ -153,7 +153,7 @@ fn released_locked_shares_are_collected_once_they_can_be_paid() {
     released.later(1_000);
     let old = released.row("alice", "locked shares").expect("the lot");
     assert_eq!((old["send"].as_str(), old["waits"]["code"].as_u64()), (None, Some(1471)), "{old}");
-    assert!(old["waits"]["reason"].as_str().is_some_and(|why| why.contains("older than a settlement takes")), "{old}");
+    assert!(old["waits"]["reason"].as_str().is_some_and(|why| why.contains("newer published price")), "{old}");
     released.world.next_round(&pool, released.world.shown(&pool));
     released.world.crank(&pool);
     released.later(200);

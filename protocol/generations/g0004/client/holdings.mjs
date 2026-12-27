@@ -12,6 +12,7 @@ import {rentTerms} from './rent.mjs';
 import {recordsOf, settlement as settled} from './pool-commands.mjs';
 import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {answer, requestRows, waits} from './requests.mjs';
+import {settlementCause} from './settlement-causes.mjs';
 import * as lp from './instructions/lp.mjs';
 import {releasedHoldings} from './released.mjs';
 import {releasedRows} from './released-portfolio.mjs';
@@ -86,31 +87,33 @@ async function addressed(site, node, wallet, pool, standing, row) {
   return first ? {...row, portfolio: first.portfolio} : {...row, send: null};
 }
 
-/** What the portfolio at `address` would be behind `refreshes` of its own and others, or null when they are refused. */
-async function behind(site, node, wallet, address, portfolios) {
-  const held = await Promise.all(portfolios.map(found => portfolioOf(site, node, found)));
-  const now = await refreshed(site, node, wallet, held, [address]);
+/** What the portfolio at `address` would be behind a refresh, or null when it is refused. */
+async function behind(site, node, wallet, address) {
+  const now = await refreshed(site, node, wallet, [await portfolioOf(site, node, address)], [address]);
   return now.code === null ? portfolioAfter(site, now.accounts[0]) : null;
 }
 
 /**
- * The gain of a closed position. Core pays it at a refresh as far as losers have settled their losses in the market, so
- * the portfolios that still hold a position there are tried one by one: whose refresh lets one's own pay.
+ * The gain of a closed position. Core pays it at a refresh once enough losers have settled their losses in the market, so
+ * the next portfolio whose refresh takes a loss is named, also where one refresh is not enough.
  */
 async function unpaidGain(site, node, wallet, address, leg) {
   const {list: [size], dexAt, readPortfolio} = lineOf(site);
   const row = {...answer('unpaid gain', leg.posPnl, 'position closed, the gain waits', null), portfolio: address, market: leg.market};
-  const owed = portfolio => portfolio?.legs.find(found => found.market === leg.market)?.posPnl ?? 0n;
-  const alone = await behind(site, node, wallet, address, [address]);
   const others = await node.list(site.core, size, dexAt, site.dex);
   const accounts = await node.load(others);
+  const losers = [];
   for (const [i, other] of others.entries()) {
-    const open = readPortfolio(accounts[i], site.core)?.legs.some(found => found.market === leg.market && found.side !== 0);
-    if (!open || other === address) continue;
-    const both = await behind(site, node, wallet, address, [other, address]);
-    if (both && owed(both) < owed(alone ?? {legs: [leg]})) return {...row, send: 'refresh', portfolio: other, yours: address};
+    const found = readPortfolio(accounts[i], site.core);
+    if (other === address || !found?.legs.some(held => held.market === leg.market && held.side !== 0)) continue;
+    const then = await behind(site, node, wallet, other);
+    if (then && then.capital < found.capital) losers.push(other);
   }
-  return {...row, waits: waits('no refresh of a portfolio in this market pays it now: a loser has to settle, or the market to end')};
+  if (!losers.length) {
+    return {...row, waits: waits('no refresh of a portfolio in this market pays it now: a loser has to settle, or the market to end')};
+  }
+  const more = losers.length > 1 ? `; ${losers.length - 1} more after this refresh` : '';
+  return {...row, state: `${row.state}${more}`, send: 'refresh', portfolio: losers[0], yours: address};
 }
 
 /** The wallet's portfolios of this DEX: free money and positions, as a refresh leaves them. */
@@ -187,6 +190,7 @@ export async function holdings(site, node, wallet) {
     if (!row.send && row.state === 'locked') {
       const {code} = await settled(site, node, wallet, await rentTerms(node), pool);
       if (code === null) row = {...row, send: 'settle-locked', waits: null};
+      else if (pool.found.state === 'active') row = {...row, waits: waits(settlementCause(code), row.waits?.needs ?? null, code)};
     }
     found.push(row);
   }

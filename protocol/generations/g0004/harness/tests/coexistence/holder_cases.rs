@@ -193,3 +193,50 @@ fn a_released_gain_that_waits_for_the_loser_is_told_and_paid() {
     assert_eq!(released.cash("tom") - cash, free);
     assert!(free > owed, "the gain is in it: {free} {owed}");
 }
+
+/// Two winners and two losers: the gain waits until both losses are settled, so status names one loser after the other.
+#[test]
+fn a_released_gain_behind_two_losers_is_paid_one_refresh_after_the_other() {
+    let (sim, _) = graduated();
+    let mut released = Released { world: World { sim }, pool: Pool::new(site_a(), 1) };
+    let pool = released.pool;
+    for user in ["vera", "walt", "tom", "uma"] { released.world.trader(user, 20 * USDC); }
+    released.world.pass(1);
+    released.world.next_round(&pool, released.world.shown(&pool));
+    released.world.crank(&pool);
+    for (user, buys) in [("vera", true), ("walt", false), ("tom", true), ("uma", false)] { released.world.trade(&pool, user, buys, 100_000); }
+    released.world.market_at(&pool, released.world.shown(&pool) * 110 / 100);
+    released.world.refresh(&pool, portfolio_of("vera"));
+    released.closes("tom", None);
+    let owed = figure(&released.row("tom", "unpaid gain").expect("the gain")["amount"]);
+    let (capital, cash) = (released.capital("tom"), released.cash("tom"));
+    let mut named = vec![];
+    while let Some(row) = released.row("tom", "unpaid gain") {
+        assert_eq!(row["send"], "refresh", "{row}");
+        assert!(!named.contains(&row["portfolio"]) && named.len() < 3, "{row} after {named:?}");
+        assert_eq!(row["state"].as_str().unwrap().contains("1 more"), named.is_empty(), "{row}");
+        named.push(row["portfolio"].clone());
+        released.sends("tom", "refresh", serde_json::json!({ "portfolio": row["portfolio"] }));
+    }
+    assert_eq!(named.len(), 2);
+    released.withdraws("tom");
+    assert_eq!(released.cash("tom") - cash, capital + owed);
+}
+
+/// The refusal of a settlement names its own cause: a price that is too old asks for a price, not for a smaller position.
+#[test]
+fn a_released_settlement_refused_for_its_price_asks_for_a_price() {
+    let (sim, _) = graduated();
+    let mut released = locks(sim, false);
+    let pool = released.pool;
+    let held = released.raw("tom");
+    released.closes("tom", Some(held - 1));
+    released.later(200);
+    let row = released.row("alice", "locked shares").expect("the lot");
+    assert_eq!(row["waits"]["code"], 1433, "{row}");
+    let reason = row["waits"]["reason"].as_str().unwrap();
+    assert!(reason.contains("newer published price") && !reason.contains("smaller"), "{row}");
+    released.world.next_round(&pool, released.world.shown(&pool));
+    released.world.crank(&pool);
+    assert_eq!(released.row("alice", "locked shares").expect("the lot")["send"], "settle-locked");
+}
