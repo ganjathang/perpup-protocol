@@ -21,10 +21,10 @@ Four things end the wait in the harness suite [`lp/wait.rs`](../protocol/generat
 
 **Runtime assumptions and other limits.** The proofs are about the Lean source of the programs and a model of the Solana runtime. They rely on these points or do not cover them:
 
-- **Addresses do not collide.** Program addresses are SHA-256 digests. That two different lists of seeds never give the same address is assumed, as everywhere on Solana. The theorems name the lists for which they need it.
-- **The validator keeps its rules.** Only the program that owns an account can change its data. Only the program that an address is derived for can sign for it, or let a program it calls use that signature. A failed transaction changes nothing in the protocol's accounts; its fee is still paid.
-- **An unused reservation can lose its rent.** Anybody can pay into the buffer or the insurance of its market. One atom there is enough: Core then refuses to close the market. That this rent stays there for good is read from the programs, not proved. No money of a curve or a pool is in it, and the pool can start with another number.
-- **The issuer of the quote token can freeze accounts.** A frozen account can neither send nor receive. Some instructions then fail. Others go through and the payment stays owed, and the owner can collect it into another account of theirs. A frozen vault stops the start of new markets and every payment out of it.
+- **Addresses do not collide.** Where a theorem needs it, it assumes that different seed bytes under the same program never give the same address, across the bump values considered. The theorems name those bytes.
+- **The validator keeps its rules.** Only the program that currently owns an account can change its data directly. Only the program that an address is derived for can first sign for it, and a program it calls can pass that signature on. A failed transaction changes nothing in the protocol's accounts. Its fee is still paid, and a durable nonce can still advance.
+- **An unused reservation can lose its rent.** Until its market is resolved, anybody can pay into the market's buffer or insurance. One atom there is enough: Core then refuses to close the market under the conditions of `closes_iff_empty`. That the rent and what was paid in stay there for good is read from the programs, not proved. No money of a curve or a pool is in it, and the pool can start with another number.
+- **The freeze authority of the quote token can freeze accounts.** A frozen account can neither send nor receive. Some instructions then fail. Others go through and the payment stays owed. Where the destination can be chosen, another usable account can receive it. A frozen vault stops a full curve from starting its market and every payment through that vault.
 
 ## Generation 3
 

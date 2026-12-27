@@ -124,9 +124,9 @@ theorem leaving_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .
   | identity o | settling o | collecting o | asserting o | depositing o | returning o =>
     rw [o.op] at op; exact absurd op (by decide)
 
-/-- **An accepted `RedeemResolved`** made the orders of `redeeming` and has checked what `Redeemed` says. The shares are the word at
-    byte 1 of the instruction's data. The supply of the share mint ends lower by exactly these, and the pool's capital in Core is what
-    the fee settlement left less exactly the payment. -/
+/-- **An accepted `RedeemResolved`** made the orders of `redeeming` and has checked what `Redeemed` says. The supply of the
+    share mint ends as the one of the entry minus the word at byte 1 of the instruction's data, modulo 2^64. The pool's capital in
+    Core is what the fee settlement left less exactly the payment, which was at most that. -/
 theorem redeem_resolved_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 7) : ∃ s arr g, Placed x s arr 16 ∧ redeemResolved arr x.dataAt x.programAt s = .ok () t ∧
       s.readU64 (x.dataAt + 1) = byteArrayReadU64 x.data 1 ∧

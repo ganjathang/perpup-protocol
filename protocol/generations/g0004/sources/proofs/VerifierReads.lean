@@ -224,8 +224,8 @@ structure Checked (arr data program : UInt64) (s a b c d : SvmState) : Prop wher
   escrow : checkEscrow (d.readU64 (arr + 8 * 12)) (a.readU64 (arr + 8 * 0) + 88 + Rel.quoteMint) (d.readU64 (arr + 8 * 2) + 8)
     releaseEscrowErrors d = .ok () d
 
-/-- **An accepted `assertGraduation` ran these checks**, and nothing that it wrote before one of them lies at or above the stack
-    pointer that it was given. Where the accounts, the list and the data lie is not said here; the loader puts them above it. -/
+/-- **An accepted `assertGraduation` ran these checks.** At the state of each, memory at and above the stack pointer of the entry
+    is as at the entry. The loader puts the accounts, their list and the instruction data there. -/
 theorem graduation_checks {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : assertGraduation arr data program s = .ok u t)
     (deep : 3000 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < 2 ^ 63) : ∃ a b c d, Checked arr data program s a b c d := by
   unfold assertGraduation at h
