@@ -5,9 +5,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {LAYOUTS as RELEASED_LAYOUTS, PORTFOLIO_SIZE} from '../../g0003/client/core-accounts.mjs';
+import * as releasedLp from '../../g0003/client/instructions/lp.mjs';
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {MAGIC, SIZE} from './core-accounts.mjs';
 import {PORTFOLIO, SITE, address, portfolio} from './exit-fixtures.mjs';
+import * as lp from './instructions/lp.mjs';
 import {RELEASED} from './lines.mjs';
 import {requestAddress} from './pool-accounts.mjs';
 import {POOL_COMMANDS} from './pool-commands.mjs';
@@ -45,21 +47,47 @@ test('collect takes the request as it is now, not as the listing showed it', asy
 const unlisted = state => ({list: async () => [], load: async keys => keys.map(key =>
   (key === requestAddress(SITE.wrapper, POOL, WALLET, 3) ? request(state) : null))});
 
+const LINES = {
+  'this line': (node, command, args) => POOL_COMMANDS[command](SITE, node, WALLET, args, {...POOL_ACCOUNTS, price: address(69),
+    mintRef: address(70), record: {}}),
+  'the released line': (node, command, args) => releasedInstructions(SITE, node, WALLET, command, args,
+    {record: {}, key: POOL, context: POOL_ACCOUNTS}),
+};
+
 test('a request named by its number is read at its address, also where the node lists nothing', async () => {
-  const lines = {
-    'this line': (node, command, args) => POOL_COMMANDS[command](SITE, node, WALLET, args, {...POOL_ACCOUNTS, price: address(69),
-      mintRef: address(70), record: {}}),
-    'the released line': (node, command, args) => releasedInstructions(SITE, node, WALLET, command, args,
-      {record: {}, key: POOL, context: POOL_ACCOUNTS}),
-  };
   const at = requestAddress(SITE.wrapper, POOL, WALLET, 3);
-  for (const [name, run] of Object.entries(lines)) {
+  for (const [name, run] of Object.entries(LINES)) {
     for (const [command, state] of [['execute', 0], ['cancel', 0], ['collect', 3]]) {
       const [instruction] = await run(unlisted(state), command, {...ARGS, nonce: 3});
       assert.ok(instruction.keys.some(({pubkey}) => pubkey === at), `${name}: ${command}`);
       await assert.rejects(run(unlisted(state), command, {...ARGS, nonce: 4}), /there is no such request/, `${name}: ${command} of another number`);
     }
     await assert.rejects(run(unlisted(3), 'execute', {...ARGS, nonce: 3}), /there is no such request/, `${name}: not pending`);
+  }
+});
+
+test('a request returned for another pool or requester is refused', async () => {
+  const at = requestAddress(SITE.wrapper, POOL, WALLET, 3);
+  for (const [name, run] of Object.entries(LINES)) {
+    for (const [command, state] of [['execute', 0], ['cancel', 0], ['collect', 3]]) {
+      for (const [field, offset] of [['pool', 16], ['requester', 48]]) {
+        const account = request(state);
+        put(account.data, offset, OTHER);
+        const node = {list: async () => [], load: async keys => keys.map(key => (key === at ? account : null))};
+        await assert.rejects(run(node, command, {...ARGS, nonce: 3}), /of another pool or wallet/, `${name}: ${command}, another ${field}`);
+      }
+    }
+  }
+});
+
+test('anyone can still execute the request of another wallet', () => {
+  const record = {pool: POOL, user: WALLET, quoteAccount: ARGS.userQuote, shareAccount: ARGS.userShares, kind: 0, flags: 0, lot: 0, nonce: 3};
+  for (const instruction of [
+    lp.executeRequest({...POOL_ACCOUNTS, price: address(69), mintRef: address(70), record: {}}, {payer: OTHER, request: REQUEST, record}),
+    releasedLp.executeLpRequest(POOL_ACCOUNTS, {payer: OTHER, request: REQUEST, record, lot: null}),
+  ]) {
+    assert.deepEqual(instruction.keys.filter(({isSigner}) => isSigner).map(({pubkey}) => pubkey), [OTHER]);
+    assert.ok(instruction.keys.some(({pubkey}) => pubkey === REQUEST));
   }
 });
 

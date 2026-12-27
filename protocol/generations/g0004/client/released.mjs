@@ -14,6 +14,7 @@ import {freeLot} from './lots.mjs';
 import {RECORD_OWNER, RECORD_SIZE, readRecord} from './pool-accounts.mjs';
 import {REDEEM_FLAGS} from './pool-values.mjs';
 import {REQUEST_STATE} from './pool-accounts.mjs';
+import {ownRequest} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {lotRow} from './released-portfolio.mjs';
 import {chooseRequest, refuseOther, requestRows} from './requests.mjs';
@@ -62,7 +63,8 @@ async function mine(site, node, wallet, key, kind) {
 async function numbered(site, node, wallet, key, nonce) {
   const address = lpRequestAddress(site.wrapper, key, wallet, nonce);
   const [account] = await node.load([address]);
-  return readRecord('request', account, site.wrapper) ? [{address, ...decodeAccount('lpRequest', account.data)}] : [];
+  return readRecord('request', account, site.wrapper)
+    ? [ownRequest({address, ...decodeAccount('lpRequest', account.data)}, key, wallet)] : [];
 }
 
 /** The instruction that executes a request of the released pool. */
