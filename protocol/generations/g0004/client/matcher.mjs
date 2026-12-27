@@ -56,8 +56,8 @@ function under(gap, slope, width, y) {
   return [2n * width * gap * y - slope * y * y, 2n * width];
 }
 
-/** How far fills that add may take the pool, and up to where the price line rises gently. */
-export const reach = (cap, maxOi) => ({limit: min(cap, maxOi), knee: cap});
+/** How far fills that add may take the pool, and up to where the price line rises gently: half of that. */
+export const reach = (cap, maxOi) => ({limit: min(2n * cap, maxOi), knee: min(cap, maxOi / 2n)});
 
 const plus = ([a, b], [c, d]) => [a * d + c * b, b * d];
 const minus = (x, [c, d]) => plus(x, [-c, d]);
@@ -104,6 +104,30 @@ export function quote({money, depth, ...settings}, ask) {
   // A fill that adds carries the line's full distance, at least the half-spread, or it is not quoted.
   if (!reduces && (settings.halfSpread > ceiling || distance > priceRoom)) return {error: ERROR.execPriceClamp};
   return {price: buys ? mark + distance : mark - distance, qty: size};
+}
+
+/**
+ * The largest fill of up to `ask.qty` contracts that Core takes at this quote, as `{price, qty}`, or null where not even one
+ * contract goes. Core takes a quote whole or refuses the order whole, so an order is sized before it is sent: `limit` is the
+ * order's price limit, `ceilingRoom` what the market's ceiling still lets a fill add. The price never improves with the
+ * size, so the largest size is found by halving. Margin is not looked at: see `poolCanFund`.
+ */
+export function largestFill(pool, ask, {limit, ceilingRoom} = {}) {
+  const at = qty => {
+    const answer = quote(pool, {...ask, qty});
+    if (answer.error || limit === undefined) return answer.error ? null : answer;
+    return (ask.takerBuys !== 0n ? answer.price <= limit : answer.price >= limit) ? answer : null;
+  };
+  const most = ceilingRoom === undefined || isReducing(ask) ? ask.qty : min(ask.qty, ceilingRoom);
+  if (most <= 0n) return null;
+  const whole = at(most);
+  if (whole) return whole;
+  let [fits, fails] = [0n, most];
+  while (fails - fits > 1n) {
+    const middle = (fits + fails) / 2n;
+    if (at(middle)) fits = middle; else fails = middle;
+  }
+  return fits > 0n ? at(fits) : null;
 }
 
 /** A fill reduces the pool's position if the taker is on the side that the pool holds. */

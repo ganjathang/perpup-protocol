@@ -7,7 +7,7 @@ import {findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 import {SIZE, readMarket} from './core-accounts.mjs';
 import {SYSTEM_PROGRAM} from './addresses.mjs';
-import {SIDE, capacity, reach} from './matcher.mjs';
+import {SIDE, largestFill} from './matcher.mjs';
 import {pack} from './bytes.mjs';
 import {fields} from './records.mjs';
 
@@ -77,22 +77,26 @@ export const reservedCeiling = (price, depth) =>
   (marketCeiling(price, depth) * POLICY.RESERVATION_NUM + POLICY.RESERVATION_DEN - 1n) / POLICY.RESERVATION_DEN;
 
 /**
- * The contracts a new position on one side can open against the pool. `money` is the pool's capital and locked margin.
- * `takerBuys` is the trade's direction, `makerSide` and `held` the pool's position in this market as the matcher names
- * it, `open` the market's larger side.
+ * What a new position on one side can open against the pool now, and at which price. `pool` is what `quote` takes: `money`
+ * is the pool's capital and locked margin, the rest its matcher's settings. `takerBuys` is the trade's direction, `mark`,
+ * `bandBps`, `ceiling` and `open` (the larger side) are the market's, `makerSide` and `held` the pool's position in it as
+ * the matcher names it. `limit` is the worst price that the taker accepts, if there is one.
  *
- * Returns `{next, total}`. `next` is the most that one fill takes now: a fill never takes the pool through zero, so
- * while the pool holds the other side this is what it holds, which Core's market ceiling does not bind. `total` is
- * `next` and, after it, one more fill that adds to the pool: the smaller of the matcher's limit and what the ceiling
- * leaves. A fill above that second part is refused whole. Both are quantities only; price and margin checks still apply,
- * and the pool's money, and with it the matcher's limit, moves with the first fill.
+ * Returns `{fills, next, total}`. `fills` are up to two orders of `{price, qty}`, each the largest that Core takes: a fill
+ * never takes the pool through zero, so while the pool holds the other side the first is what it holds, which the market's
+ * ceiling does not bind, and the second adds. `next` is the size of the first and `total` of both; an order above such a
+ * size may be refused whole. Margin checks still apply, and the pool's money, and with it the second fill, moves with the
+ * first.
  */
-export function openingRoom({money, depth, maxOi, mark}, {takerBuys, makerSide, held, open, ceiling}) {
-  const {limit} = reach(capacity(money, depth, mark), maxOi);
+export function openingRoom(pool, {takerBuys, mark, bandBps, makerSide, held, open, ceiling, limit}) {
+  const row = {takerBuys: takerBuys ? 1n : 0n, oldPrice: 0n, mark, bandBps, qty: POLICY.OI_QUANTITY_MAX};
+  const within = {ceilingRoom: ceiling - open, ...(limit === undefined ? {} : {limit})};
   const reduces = held !== 0n && makerSide === (takerBuys ? SIDE.long : SIDE.short);
-  const [pool, core] = [limit - (reduces ? 0n : held), ceiling - open];
-  const adds = pool > 0n && core > 0n ? min(pool, core) : 0n;
-  return reduces ? {next: held, total: held + adds} : {next: adds, total: adds};
+  const first = largestFill(pool, {...row, makerSide, makerContracts: held}, within);
+  const second = reduces && first?.qty === held
+    ? largestFill(pool, {...row, makerSide: SIDE.flat, makerContracts: 0n}, within) : null;
+  const fills = [first, second].filter(Boolean);
+  return {fills, next: first?.qty ?? 0n, total: fills.reduce((sum, {qty}) => sum + qty, 0n)};
 }
 
 /**
