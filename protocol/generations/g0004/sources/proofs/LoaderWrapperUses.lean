@@ -10,6 +10,7 @@ import PerpUpG0004.LoaderWrapperJoined
 import PerpUpG0004.LpAsked
 import PerpUpG0004.LpAsserted
 import PerpUpG0004.LpPayees
+import PerpUpG0004.LpResolved
 
 set_option autoImplicit false
 
@@ -124,12 +125,16 @@ theorem leaving_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .
     rw [o.op] at op; exact absurd op (by decide)
 
 /-- **An accepted `RedeemResolved`** made the orders of `redeeming` and has checked what `Redeemed` says. The shares are the word at
-    byte 1 of the instruction's data. -/
+    byte 1 of the instruction's data. The supply of the share mint ends lower by exactly these, and the pool's capital in Core is what
+    the fee settlement left less exactly the payment. -/
 theorem redeem_resolved_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 7) : ∃ s arr g, Placed x s arr 16 ∧ redeemResolved arr x.dataAt x.programAt s = .ok () t ∧
       s.readU64 (x.dataAt + 1) = byteArrayReadU64 x.data 1 ∧
       Makes (LpPayees.redeeming s arr x.dataAt g) (redeemResolved arr x.dataAt x.programAt) s ∧
-      LpPayees.Redeemed s arr x.dataAt x.programAt g := by
+      LpPayees.Redeemed s arr x.dataAt x.programAt g ∧
+      LpResolved.sharesOf t arr = LpResolved.sharesOf s arr - byteArrayReadU64 x.data 1 ∧
+      g.pay ≤ LpFeesSettled.capitalOf g.values (role s arr 4) ∧
+      LpFeesSettled.capitalOf t (role s arr 4) = LpFeesSettled.capitalOf g.values (role s arr 4) - g.pay := by
   cases accepted_ready b h with
   | @passing s arr p n own bound js o all run a l keys =>
     rw [functionOf, op] at run
@@ -143,7 +148,12 @@ theorem redeem_resolved_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.s
     obtain ⟨g, r⟩ := LpPayees.resolved_orders (data := x.dataAt) (program := x.programAt) l.input (by omega) l.spaced l.lengths
       (l.apart all none (by decide) (by decide)) (l.apart all none (by decide) (by decide))
       (l.apart all none (by decide) (by decide)) (l.outside _ (Nat.le_refl _) (by omega))
-    exact ⟨s, arr, g, l, run, l.keeps.data_word b (by rw [size]; decide), r.1, r.2 () t run⟩
+    have red := r.2 () t run
+    have word : s.readU64 (x.dataAt + 1) = byteArrayReadU64 x.data 1 := l.keeps.data_word b (by rw [size]; decide)
+    obtain ⟨-, e1, e2, e3⟩ := LpResolved.resolved_ends l.input (by omega) run l.spaced l.lengths (l.apart all none (by decide) (by decide))
+      (l.apart all none (by decide) (by decide)) (l.apart all none (by decide) (by decide)) (l.apart all none (by decide) (by decide))
+      (l.apart all none (by decide) (by decide)) red.tied
+    exact ⟨s, arr, g, l, run, word, r.1, red, by rw [e1, word], e2, e3⟩
   | founding o => exact (not_founding o op (by decide) (by decide)).elim
   | redeeming o => exact (not_redeeming o op (by decide)).elim
   | identity o | settling o | collecting o | asserting o | depositing o | returning o => exact (o.other op (by decide)).elim
