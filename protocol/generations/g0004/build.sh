@@ -281,7 +281,7 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted LpWaiting \
   LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
   MarketClosingChecks LpAssertedChecks LpWaitingChecks HandoverJoinedChecks LoaderWrapperJoined LoaderWrapperUses \
-  CurvePlace CurveOnce; do prove "$module"; done
+  CurvePlace CurveOnce VerifierReads LoaderGraduated; do prove "$module"; done
 prove MintProofs
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
