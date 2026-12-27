@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+// Every case runs twice: with a plain key and with a wallet program's address in its place. Both use the same trading
+// account and token accounts, so that the records can be compared.
+
+use model::{difference, fee, Line};
+use solana_program_runtime::solana_sbpf::program::BuiltinFunctionDefinition;
+
+const TRADE_FEE_BPS: u64 = 10;
+/// Errors of the runtime, as `Outcome` shows them.
+const DATA_CARRIER: &str = "InstructionError(1, InvalidArgument)";
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind { Key, Program }
+
+#[derive(Clone, Copy)]
+struct Holder { kind: Kind }
+
+/// The wallet of the cases and its trading account and token accounts, by name.
+const NAME: &str = "casey";
+const WALLET_ID: u8 = 1;
+
+impl Holder {
+    fn address(self) -> Address {
+        match self.kind { Kind::Key => wallet(NAME).pubkey(), Kind::Program => program::vault(WALLET_ID).0 }
+    }
+    fn portfolio(self) -> Address { portfolio_of(NAME) }
+    fn quote(self) -> Address { quote_of(NAME) }
+    fn shares(self, world: &World, p: &Pool) -> Address { associated(self.address(), world.share_mint(p)) }
+    /// The instruction as this holder sends it.
+    fn sends(self, ix: Instruction) -> Instruction {
+        match self.kind { Kind::Key => ix, Kind::Program => program::wrap(WALLET_ID, ix) }
+    }
+    fn signers(self) -> Vec<Keypair> {
+        match self.kind { Kind::Key => vec![wallet(NAME)], Kind::Program => vec![] }
+    }
+}
+
+impl World {
+    /// The holder's quote account, and the test wallet deployed.
+    fn holder(&mut self, p: Option<&Pool>, kind: Kind) -> Holder {
+        let holder = Holder { kind };
+        self.sim.add_builtin(program::WALLET, |svm, id| svm.add_builtin(id, program::ProgramWallet::register));
+        self.seed(holder.quote(), token_bytes(quote(), holder.address(), WALLET_QUOTE));
+        if let Some(p) = p {
+            let shares = holder.shares(self, p);
+            self.seed(shares, token_bytes(self.share_mint(p), holder.address(), 0));
+        }
+        holder
+    }
+
+    /// `before` and then `ix` as the holder sends it, in one transaction.
+    fn attempt(&mut self, holder: Holder, before: &[Instruction], ix: Instruction, also: &[Keypair]) -> Outcome {
+        let mut ixs = vec![compute_limit(1_400_000)];
+        ixs.extend_from_slice(before);
+        ixs.push(holder.sends(ix));
+        let mut signers = holder.signers();
+        signers.extend(also.iter().map(Keypair::insecure_clone));
+        send(self, &signers.iter().collect::<Vec<_>>(), &ixs)
+    }
+
+    #[track_caller]
+    fn does(&mut self, label: &str, holder: Holder, before: &[Instruction], ix: Instruction, also: &[Keypair]) -> Outcome {
+        let out = self.attempt(holder, before, ix, also);
+        assert!(out.accepted, "{:?} {label}: {} from {}", holder.kind, out.error, out.program);
+        println!("[measure] {:?} {label}: {} CU, {} bytes, depth {}", holder.kind, out.cu, out.bytes, out.max_invoke_depth);
+        assert!(out.bytes <= 1_232, "{label}: {} bytes", out.bytes);
+        out
+    }
+
+    /// The trading account: the payer creates it, and the holder initializes it with the new account's signature.
+    fn opens_account(&mut self, holder: Holder) {
+        let create = self.create_account(holder.portfolio(), 904, core());
+        let init = core_ix(vec![5], vec![r(dex()), ws(holder.portfolio()), rs(holder.address())]);
+        self.does("open a trading account", holder, &[create], init, &[trading(NAME)]);
+        let account = self.sim.get_account(&holder.portfolio()).expect("trading account");
+        assert_eq!((account.owner, account.data.len()), (core(), 904));
+        assert!(account.data.windows(32).any(|w| w == holder.address().as_ref()), "the holder owns it");
+    }
+
+    fn collateral_accounts(&self, holder: Holder) -> Vec<AccountMeta> {
+        vec![r(dex()), w(holder.portfolio()), rs(holder.address()), w(holder.quote()), r(quote()), w(vault()), r(TOKEN)]
+    }
+
+    /// Capital and locked margin of the holder's trading account.
+    fn booked(&self, holder: Holder) -> u64 {
+        self.u(holder.portfolio(), pfl::CAPITAL) + self.u(holder.portfolio(), pfl::LOCKED)
+    }
+
+    fn request_deposit(&self, p: &Pool, holder: Holder, amount: u64, nonce: u32) -> (Address, Instruction) {
+        let user = holder.address();
+        let request = p.request(user, nonce);
+        let mut data = vec![12u8];
+        for v in [amount, 0] { data.extend(v.to_le_bytes()); }
+        data.extend(nonce.to_le_bytes());
+        data.extend(self.rent(208).to_le_bytes());
+        let ix = wrapper_ix(data, vec![ws(user), w(p.key), r(p.market), w(p.deposit_escrow), w(request), w(holder.quote()),
+            r(holder.shares(self, p)), r(self.share_mint(p)), r(quote()), r(TOKEN), r(SYSTEM)]);
+        (request, ix)
+    }
+
+    /// The payer's transfer that funds a request's address before the holder asks.
+    fn funds(&self, request: Address) -> Instruction {
+        let data = [&2u32.to_le_bytes()[..], &self.rent(208).to_le_bytes()].concat();
+        Instruction { program_id: SYSTEM, accounts: vec![ws(keeper().pubkey()), w(request)], data }
+    }
+
+    /// A funded request, a later round and its execution. Returns the shares, checked against the pool's figures.
+    fn joins(&mut self, p: &Pool, holder: Holder, amount: u64) -> u64 {
+        let (request, ix) = self.request_deposit(p, holder, amount, 101);
+        let lamports = self.lamports(holder.address());
+        let (cash, escrow) = (self.tokens(holder.quote()), self.tokens(p.deposit_escrow));
+        let before = [self.funds(request)];
+        self.does("request a pool deposit, funded by the payer", holder, &before, ix, &[]);
+        assert_eq!((self.lamports(request), self.lamports(holder.address())), (self.rent(208), lamports), "nothing left the holder");
+        let d = self.data(request);
+        assert_eq!((key_at(&d, req::USER), key_at(&d, req::QUOTE), key_at(&d, req::SHARE)), (holder.address(), holder.quote(), holder.shares(self, p)));
+        assert_eq!((self.tokens(holder.quote()), self.tokens(p.deposit_escrow)), (cash - amount, escrow + amount));
+        assert_eq!(self.u(p.key, pol::PENDING_DEPOSIT), amount);
+
+        self.priced_round(p);
+        self.refresh(p, p.portfolio);
+        // the execution books waiting fees first, which changes what a share costs
+        if self.u(p.market, mkt::REWARD) > 0 { self.must(&[self.ix_settle_fees(p)], &[]); }
+        let (m, total, capital, shares) = (self.money(p), self.total(p), self.capital(p), self.tokens(holder.shares(self, p)));
+        let base = m.equity() + m.profit + m.buffer;
+        let minted = part(amount, total, base);
+        let cost = u64::try_from((u128::from(minted) * u128::from(base)).div_ceil(u128::from(total))).unwrap();
+        assert!(minted > 0);
+        self.executes(p, request);
+        assert_eq!(self.tokens(holder.shares(self, p)) - shares, minted);
+        assert_eq!(self.tokens(holder.quote()), cash - cost, "what the shares do not cost goes back");
+        assert_eq!(self.capital(p), capital + cost);
+        assert_eq!((self.lamports(holder.address()), self.exists(request)), (lamports + self.rent(208), false), "the rent goes to the holder");
+        assert_eq!((self.u(p.key, pol::PENDING_DEPOSIT), self.tokens(p.deposit_escrow)), (0, escrow));
+        minted
+    }
+}
+
+#[test]
+fn a_program_wallet_opens_an_account_pays_in_trades_and_withdraws() {
+    let (base, p) = World::graduated();
+    let records = [Kind::Key, Kind::Program].map(|kind| {
+        let mut world = base.clone();
+        let holder = world.holder(None, kind);
+        world.opens_account(holder);
+
+        let paid = 1_000 * USDC;
+        let vaulted = world.tokens(vault());
+        let ix = core_ix([&[6][..], &paid.to_le_bytes()].concat(), world.collateral_accounts(holder));
+        world.does("pay in collateral", holder, &[], ix, &[]);
+        assert_eq!((world.booked(holder), world.tokens(holder.quote()), world.tokens(vault())), (paid, WALLET_QUOTE - paid, vaulted + paid));
+
+        let (line, mark) = (Line::read(&world.data(p.matcher)), world.mark(&p));
+        world.refresh(&p, p.portfolio);
+        let cap = line.capacity(world.money(&p).equity(), mark);
+        let quantity = cap / 2;
+        let price = mark + line.distance(mark, cap, 0, quantity);
+        let trade = core_ix([&[23, 0, 1][..], &quantity.to_le_bytes(), &price.to_le_bytes()].concat(),
+            vec![r(dex()), w(holder.portfolio()), rs(holder.address()), w(p.portfolio), r(matcher_program()), w(p.matcher), r(INSTRUCTIONS), w(p.market)]);
+        world.does("open against the pool", holder, &[], trade, &[]);
+        assert_eq!((world.u(p.matcher, 16), world.u(p.matcher, 24)), (price, quantity), "the quote");
+        let (mine, pools) = (world.position(&p, holder.portfolio()).unwrap(), world.position(&p, p.portfolio).unwrap());
+        assert_eq!((mine.raw, pools.raw), (quantity, quantity));
+        assert_ne!(mine.side, pools.side);
+        let costs = difference(quantity, price, mark) + fee(quantity, mark, TRADE_FEE_BPS);
+        assert_eq!(world.booked(holder), paid - costs);
+
+        let out = 100 * USDC;
+        let mut accounts = world.collateral_accounts(holder);
+        accounts.push(r(p.market));
+        let (cash, vaulted) = (world.tokens(holder.quote()), world.tokens(vault()));
+        let ix = core_ix([&[7][..], &out.to_le_bytes()].concat(), accounts);
+        world.does("withdraw with the position open", holder, &[], ix, &[]);
+        assert_eq!((world.booked(holder), world.tokens(holder.quote()), world.tokens(vault())), (paid - costs - out, cash + out, vaulted - out));
+        (quantity, price, world.booked(holder), world.tokens(holder.quote()), mine.side)
+    });
+    assert_eq!(records[0], records[1], "the plain key and the program wallet end the same");
+}
+
+#[test]
+fn a_program_wallet_joins_the_pool_with_a_funded_request() {
+    let (base, p) = World::graduated();
+    let records = [Kind::Key, Kind::Program].map(|kind| {
+        let mut world = base.clone();
+        let holder = world.holder(Some(&p), kind);
+        let shares = world.joins(&p, holder, 100 * USDC);
+        (shares, world.tokens(holder.quote()), world.capital(&p), world.lamports(holder.address()))
+    });
+    assert_eq!(records[0], records[1]);
+}
+
+/// Without the payer's transfer the Wrapper takes the rent from the holder with a System transfer, which refuses an
+/// account that carries data. An address without data pays through the same call.
+#[test]
+fn an_unfunded_request_needs_a_wallet_address_without_data() {
+    let (base, p) = World::graduated();
+    let lamports = 1_000_000_000;
+    let with = |data: Vec<u8>| {
+        let mut world = base.clone();
+        let holder = world.holder(Some(&p), Kind::Program);
+        let owner = if data.is_empty() { SYSTEM } else { program::WALLET };
+        world.sim.set_account(holder.address(), Account { lamports, data, owner, executable: false, rent_epoch: 0 });
+        (world, holder)
+    };
+
+    let (mut world, holder) = with(vec![7; 8]);
+    let (request, ix) = world.request_deposit(&p, holder, 100 * USDC, 101);
+    let out = world.attempt(holder, &[], ix, &[]);
+    println!("[measure] unfunded request of an owner with data: {} from {}, depth {}", out.error, out.program, out.max_invoke_depth);
+    assert_eq!((out.accepted, out.error.as_str(), out.program.as_str()), (false, DATA_CARRIER, "System"));
+    assert!(out.changed.is_empty() && !world.exists(request), "{:?}", out.changed);
+    // the same owner with its data joins when the payer funds the request's address
+    world.joins(&p, holder, 100 * USDC);
+
+    let (mut world, holder) = with(vec![]);
+    let (request, ix) = world.request_deposit(&p, holder, 100 * USDC, 101);
+    let out = world.does("request a pool deposit, paid by the wallet's address", holder, &[], ix, &[]);
+    assert_eq!(out.max_invoke_depth, 3, "wallet, Wrapper, System");
+    assert_eq!((world.lamports(request), world.lamports(holder.address())), (world.rent(208), lamports - world.rent(208)));
+}
+
+#[test]
+fn a_program_wallet_redeems_after_the_market_ended() {
+    // a market with a trader long one largest opening against the pool
+    let (mut base, p) = World::graduated();
+    base.trader("tom", 1_000 * USDC);
+    base.trade(&p, "tom", true, false, base.capacity(&p));
+    let records = [Kind::Key, Kind::Program].map(|kind| {
+        let mut world = base.clone();
+        let holder = world.holder(Some(&p), kind);
+        let shares = world.joins(&p, holder, 100 * USDC);
+        world.wind_down(&p);
+        world.resolve(&p, &["tom"]);
+        world.claim(&p, portfolio_of("tom"));
+
+        // what anyone's claim of the pool and fee settlement leave, on a copy: the redemption does both itself, and
+        // the settlement of a resolved market brings the pool its part of the buffer
+        let mut settled = world.clone();
+        settled.claim(&p, p.portfolio);
+        settled.must(&[settled.ix_settle_fees(&p)], &[]);
+        assert_eq!(settled.u(p.market, mkt::BUFFER), 0);
+        let (equity, total) = (settled.money(&p).equity(), settled.total(&p));
+        let pay = part(shares, equity, total);
+        assert!(pay > 0 && world.status(&p) >= 2);
+
+        let user = holder.address();
+        let mut accounts = vec![ws(user)];
+        accounts.extend(world.block(&p));
+        accounts.extend([w(holder.shares(&world, &p)), w(holder.quote())]);
+        let ix = wrapper_ix([&[7][..], &shares.to_le_bytes(), &pay.to_le_bytes(), &[ACCEPT_ZERO]].concat(), accounts);
+        let (cash, supply) = (world.tokens(holder.quote()), world.pool_supply(&p));
+        let out = world.does("redeem after the market ended", holder, &[], ix, &[]);
+        assert_eq!(out.max_invoke_depth, if kind == Kind::Program { 4 } else { 3 }, "Wrapper, Core, Token");
+        assert_eq!(world.tokens(holder.quote()), cash + pay);
+        assert_eq!((world.tokens(holder.shares(&world, &p)), world.pool_supply(&p)), (0, supply - shares));
+        assert_eq!(world.capital(&p), equity - pay);
+        (shares, pay, world.tokens(holder.quote()), world.capital(&p))
+    });
+    assert_eq!(records[0], records[1]);
+}

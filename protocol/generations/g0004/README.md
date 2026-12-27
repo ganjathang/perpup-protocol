@@ -796,6 +796,23 @@ collateral nor a share.
 The Curve's handover also reads the two tags of the receivers. The Wrapper creates those accounts and the call needs its
 signature, so no run sets them.
 
+### A wallet that is a program
+
+`harness/tests/wallet.rs` runs released paths with an owner that is an address of a test program, which signs by its own
+seeds through CPI (`wallet/program.rs`, built into the simulator), while another key pays the network fee. Each path also
+runs with a plain key in the same place, and the two end with the same records.
+
+| Path | Result | Depth |
+| --- | --- | --- |
+| Trading account with the new account's signature passed on, collateral in, a fill against the pool, withdrawal | accepted | 3 |
+| Pool deposit request whose address the payer funded first, and its execution | accepted; the request's rent goes to the owner | 3 |
+| Unfunded request, owner address without data | accepted; the owner's address pays the rent | 3 |
+| Unfunded request, owner address with data | refused by the System program (`InvalidArgument`) | 3 |
+| Redemption after the market ended | accepted | 4 |
+
+A built-in program does not show the limits or the compute of a compiled wallet's own calls. The closes of a program
+wallet are compared in the matcher suite.
+
 ## Getting out with a key and a public node
 
 `client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
