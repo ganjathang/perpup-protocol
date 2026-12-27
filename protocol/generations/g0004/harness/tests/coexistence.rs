@@ -52,6 +52,7 @@ mod old {
     include!("../../../g0003/harness/tests/lp/reference.rs");
     include!("coexistence/old.rs");
     include!("coexistence/holder.rs");
+    include!("coexistence/holder_cases.rs");
 }
 
 /// This line's release.

@@ -3,6 +3,7 @@
 
 // Commands on a portfolio. `clear`, `claim`, `liquidate`, `wind-down` and `resolve` need no owner: anyone may send
 // them, and whoever waits for the end of a market does.
+import {withRefreshes} from './attempt.mjs';
 import * as core from './instructions/core.mjs';
 import {lineOf} from './lines.mjs';
 import {AROUND_TRADE} from './portfolio-assert.mjs';
@@ -31,21 +32,28 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
   const quantity = amount ?? before.effective;
   if (quantity <= 0n || quantity > before.effective) throw new Error(`the position is worth ${before.effective} contracts`);
   const buys = leg.side === 2;
-  const expected = line.expected(state, before, line.holding(theirs, state, market, site.dex), {buys, quantity});
-  const trade = line.trade(site, pool, {taker, wallet, market, buys, quantity, limit});
+  const theirHolding = line.holding(theirs, state, market, site.dex);
+  const {expected, most, mode} = await line.plan(node, pool, {state, before, theirs: theirHolding, order: {buys, quantity}});
+  if (most !== null && quantity > most) {
+    if (most === 0n) throw refusal('the pool takes nothing of this position now: wait, or let the market end');
+    // The smaller amount is named only if it passes all of this itself.
+    await close(site, node, wallet, {portfolio, limit, amount: most}, found);
+    throw refusal(`the pool takes ${most} of these ${quantity} contracts now: name --amount ${most}, or wait`, {takes: most});
+  }
+  const trade = line.trade(site, pool, {taker, wallet, market, buys, quantity, limit, mode});
   const fresh = [...refresh(site, maker), ...refresh(site, taker)];
   const tried = await node.simulate([...fresh, trade], wallet, [portfolio]);
-  if (tried.code !== null) throw refusal(line.declines(tried.code)
-    ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`);
+  if (tried.code !== null) {
+    throw refusal(line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`);
+  }
   const simulated = need(tried.accounts[0], 'the simulated trade shows no portfolio');
   const after = line.holding(portfolioAfter(site, {owner: site.core, data: simulated}), state, market, site.dex);
-  const takes = before.effective - after.effective;
-  const full = expected ? after.side === expected.side && after.quantity === expected.quantity
-    : quantity === before.effective ? after.side === 0 : takes >= quantity;
-  if (!full) throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});
-  const left = expected ?? {...after, pendingProfit: 0n, backing: 0n};
+  if (after.side !== expected.side || after.quantity !== expected.quantity) {
+    const takes = before.effective - after.effective;
+    throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});
+  }
   const assert = (mask, values) => line.assert(pool, portfolio, mask, values);
-  return [...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...left, freeCapital: 0n})];
+  return [...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
 }
 
 export const PORTFOLIO_COMMANDS = {
@@ -63,7 +71,14 @@ export const PORTFOLIO_COMMANDS = {
   close,
   async clear(site, node, wallet, {portfolio}, found) {
     const market = marketOf(found);
-    return [...refresh(site, await portfolioOf(site, node, portfolio)), core.clearPosition({core: site.core, market, portfolio})];
+    const held = await portfolioOf(site, node, portfolio);
+    const others = {...held, legs: held.legs.filter(leg => leg.market !== market)};
+    return (await withRefreshes(node, wallet, [...refresh(site, others), ...refresh(site, held)],
+      [core.clearPosition({core: site.core, market, portfolio})])).instructions;
+  },
+  /** Anyone may refresh a portfolio: its loss is what a winner's unpaid gain waits for. */
+  async refresh(site, node, wallet, {portfolio}) {
+    return refresh(site, await portfolioOf(site, node, portfolio));
   },
   async liquidate(site, node, wallet, {portfolio}) {
     return [liquidation(site, await portfolioOf(site, node, portfolio))];

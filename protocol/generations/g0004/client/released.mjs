@@ -23,7 +23,7 @@ import {readMint} from './token-accounts.mjs';
 /** The steps of an ended market; all but the last need no request and anyone may send them. */
 const END_COMMANDS = ['wind-down', 'clear', 'claim', 'resolve', 'settle-locked', 'settle-fees', 'redeem'];
 /** Those of a portfolio, which are this line's with the released layouts and instructions. */
-const PORTFOLIO = ['close', 'withdraw'];
+const PORTFOLIO = ['close', 'withdraw', 'refresh'];
 export const RELEASED_COMMANDS = ['request-redeem', 'execute', 'cancel', 'collect', 'collect-locked', ...PORTFOLIO, ...END_COMMANDS];
 
 /** What the redemption would give at the pool's refreshed state, by the released Wrapper's arithmetic. */

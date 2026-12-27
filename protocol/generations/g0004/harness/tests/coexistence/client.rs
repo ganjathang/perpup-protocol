@@ -37,7 +37,10 @@ fn simulates(sim: &Sim, signer: &Keypair, asked: &serde_json::Value) -> serde_js
     };
     let post: Vec<serde_json::Value> = asked["addresses"].as_array().unwrap().iter().map(|k| {
         let k: Address = k.as_str().unwrap().parse().unwrap();
-        post.iter().find(|(a, _)| *a == k).map_or(serde_json::Value::Null, |(_, a)| hex(solana_account::ReadableAccount::data(a)).into())
+        // A node answers every address asked for, also one that the transaction does not write.
+        post.iter().find(|(a, _)| *a == k).map(|(_, a)| hex(solana_account::ReadableAccount::data(a)))
+            .or_else(|| code.is_null().then(|| sim.get_account(&k).map(|a| hex(&a.data))).flatten())
+            .map_or(serde_json::Value::Null, Into::into)
     }).collect();
     serde_json::json!({ "code": code, "post": post })
 }

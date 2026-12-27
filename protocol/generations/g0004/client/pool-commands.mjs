@@ -3,6 +3,10 @@
 
 // Commands on a pool. Nothing that gives something up is signed without the holder's figures: a redemption names its
 // least payment and the most unpaid gain it gives up, and is all or nothing unless `flags` says otherwise.
+import {oracleAuthorityAddress} from './addresses.mjs';
+import {withRefreshes} from './attempt.mjs';
+import {FEED} from './adapter-accounts.mjs';
+import {recordPrice, refreshMarket} from './instructions/adapter.mjs';
 import * as lp from './instructions/lp.mjs';
 import {freeLot} from './lots.mjs';
 import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, lotAddress, readRecord} from './pool-accounts.mjs';
@@ -50,6 +54,15 @@ async function requestOf(site, node, wallet, pool, state, nonce) {
   return chooseRequest(await recordsOf(site, node, 'request', pool.pool, wallet), state, nonce);
 }
 
+/** The settlement with the recorded price brought to the market in front, where that passes. */
+export function settlement(site, node, wallet, rent, pool) {
+  const adapter = {adapterProgram: site.adapterProgram, adapter: pool.record.adapterState};
+  const price = [recordPrice({...adapter, feed: pool.price, format: FEED.pythV2}), refreshMarket({...adapter, market: pool.market, core: site.core,
+    authority: oracleAuthorityAddress(site.adapterProgram, pool.record.adapterState)})];
+  return withRefreshes(node, wallet, pool.found.state === 'active' ? price : [],
+    [lp.settleLocked(pool, {payer: wallet, lockEpoch: pool.record.lockEpoch, fund: encodedRent(rent, RECORD_SIZE.epochEnd)})]);
+}
+
 /** `rent` is the node's terms, read once for the transaction. */
 export const POOL_COMMANDS = {
   'request-redeem': async (site, node, wallet, {shares, held, minOut, maxForfeit, lot, nonce, flags, rent, userQuote, userShares}, pool) => {
@@ -90,8 +103,7 @@ export const POOL_COMMANDS = {
     return [lp.collectRequest(pool, {owner: wallet, request: record.address, quoteAccount: userQuote, shareAccount: userShares})];
   },
   'settle-fees': async (site, node, wallet, args, pool) => [lp.settleFees(pool)],
-  'settle-locked': async (site, node, wallet, {rent}, pool) => [lp.settleLocked(pool,
-    {payer: wallet, lockEpoch: pool.record.lockEpoch, fund: encodedRent(rent, RECORD_SIZE.epochEnd)})],
+  'settle-locked': async (site, node, wallet, {rent}, pool) => (await settlement(site, node, wallet, rent, pool)).instructions,
   'collect-locked': async (site, node, wallet, {lot, userQuote}, pool) => {
     const number = lot ?? 0;
     const {epoch} = await recordOf(site, node, 'lot', lotAddress(site.wrapper, pool.pool, wallet, number));

@@ -10,7 +10,7 @@ import * as lp from '../../g0003/client/instructions/lp.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {lotPayment} from './pool-values.mjs';
 import {RECORD_SIZE} from './pool-accounts.mjs';
-import {endBlockers, endInstructions, endStep} from './released-end.mjs';
+import {endBlockers, endInstructions, endStep, settlement} from './released-end.mjs';
 import {readMarket} from '../../g0003/client/core-accounts.mjs';
 import {encodedRent} from './rent.mjs';
 import {answer, waits} from './requests.mjs';
@@ -37,20 +37,17 @@ export async function lotRow(site, node, wallet, c, market, clock, rent, lot) {
     return code === null ? {...row, pays, send: 'collect-locked'}
       : {...row, pays, waits: waits(`collect-locked is refused now (${code})`, null, code)};
   }
-  const age = clock.slot - market.lastOracleSlot;
-  if (market.state === 'active' && age > LP_SETTLE_MAX_AGE_SLOTS && age <= market.maxStaleness) {
-    return {...row, waits: waits(`the price is older than a settlement takes (${LP_SETTLE_MAX_AGE_SLOTS} slots): `
-      + 'a new price, or the end of the market', 'a new price', 1471)};
-  }
-  if (market.state === 'active' && age <= market.maxStaleness) {
-    const settle = lp.settleLocked(c, {payer: wallet, fund: encodedRent(rent, RECORD_SIZE.epochEnd)});
-    const {code, accounts} = await node.simulate([settle], wallet, [address]);
+  // A market that Core has closed has no price to be old.
+  if (market.state === 'active' && clock.slot - market.lastOracleSlot <= market.maxStaleness) {
+    const {code, accounts} = await settlement(site, node, wallet, c, rent, [address]);
     if (code !== null) {
-      return {...row, waits: waits(`the locked shares cannot be paid now (${code}): the pool's position has to shrink, or the market to end`,
-        'a settlement', code)};
+      const reason = code === 1471
+        ? `the price is older than a settlement takes (${LP_SETTLE_MAX_AGE_SLOTS} slots) and no published round renews it: a new price, `
+          + 'or the end of the market'
+        : `the locked shares cannot be paid now (${code}): the pool's position has to shrink, or the market to end`;
+      return {...row, waits: waits(reason, 'a settlement', code)};
     }
-    const end = epochEnd(c, accounts[0]);
-    return {...row, pays: lotPayment(lot, end), send: 'settle-locked'};
+    return {...row, pays: lotPayment(lot, epochEnd(c, accounts[0])), send: 'settle-locked'};
   }
   return {...row, ...await endStep(site, node, wallet, c, market, {userQuote: quote, rent})};
 }
@@ -62,7 +59,7 @@ async function tried(site, node, wallet, c, row) {
     args.limit = row.side === 'short' ? U64 : 1n;
     return PORTFOLIO_COMMANDS.close(site, node, wallet, args, {pool: c});
   }
-  if (row.send === 'withdraw') return PORTFOLIO_COMMANDS.withdraw(site, node, wallet, args, {pool: c});
+  if (row.send === 'withdraw' || row.send === 'refresh') return PORTFOLIO_COMMANDS[row.send](site, node, wallet, args, {pool: c});
   return endInstructions(site, node, wallet, row.send, args, c);
 }
 
@@ -75,12 +72,14 @@ export async function releasedRows(site, node, wallet, {record, context}, rows) 
   const found = [];
   for (const own of rows) {
     const others = blockers.filter(blocker => blocker.portfolio !== own.portfolio);
-    const row = own.holding === 'position' && own.market === c.market && others.length ? {...own, blockers: others} : own;
+    let row = own.holding === 'position' && own.market === c.market && others.length ? {...own, blockers: others} : own;
+    // In a market that winds down a position is cleared wherever that passes, also one whose loss no refresh takes.
+    if (row.holding === 'position' && row.side && row.market === c.market && readMarket(account, c.core).state === 'windDown') {
+      row = {...row, send: 'clear', waits: null};
+    }
     const refused = reason => ({...row, send: null, waits: waits(reason)});
     if (row.market && row.market !== c.market) {
       found.push(refused('a position in another coin\'s market: run status and the command with that coin\'s configuration'));
-    } else if (row.send === 'liquidate') {
-      found.push(refused('the position cannot bear its loss: only a liquidation ends it, which this client does not send here'));
     } else if (!row.send) {
       found.push(row);
     } else {

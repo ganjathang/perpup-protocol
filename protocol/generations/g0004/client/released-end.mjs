@@ -3,9 +3,13 @@
 
 // How the released line's market ends and its pool's shares are redeemed: wind-down, the positions cleared, resolved,
 // the gains claimed, the locked shares settled, then `RedeemResolved`. Each step that status names has been simulated.
-import {isOpen, portfoliosOf, readPortfolio} from '../../g0003/client/core-accounts.mjs';
+import {isOpen, portfoliosOf, readMarket, readPortfolio} from '../../g0003/client/core-accounts.mjs';
 import * as core from '../../g0003/client/instructions/liquidation.mjs';
 import * as lp from '../../g0003/client/instructions/lp.mjs';
+import {refreshMarket} from '../../g0003/client/instructions/market.mjs';
+import {withRefreshes} from './attempt.mjs';
+import {RELEASED} from './lines.mjs';
+import {portfolioOf} from './refreshed.mjs';
 import {REDEEM_FLAGS} from './pool-values.mjs';
 import {encodedRent} from './rent.mjs';
 import {balance, createTokenAccount} from './site.mjs';
@@ -35,6 +39,14 @@ async function redemption(node, wallet, c, shares, userShares, userQuote) {
   return {code, pay: balance({owner: c.tokenProgram, data: accounts[0]}) - balance(before)};
 }
 
+/** The settlement of the locked shares with the price update and the refresh of the pool in front, as far as they pass. */
+export async function settlement(site, node, wallet, c, rent, addresses = []) {
+  const [account] = await node.load([c.market]);
+  const refreshes = readMarket(account, c.core).state === 'active'
+    ? [refreshMarket(c), ...RELEASED.refresh(site, await portfolioOf(site, node, c.portfolio))] : [];
+  return withRefreshes(node, wallet, refreshes, [lp.settleLocked(c, {payer: wallet, fund: encodedRent(rent, RECORD_SIZE.epochEnd)})], addresses);
+}
+
 export async function endInstructions(site, node, wallet, command, args, c) {
   const {portfolio, shares, held, minOut, flags, userQuote, userShares, rent} = args;
   if (command === 'wind-down') return [core.startWindDown(c, wallet)];
@@ -45,9 +57,12 @@ export async function endInstructions(site, node, wallet, command, args, c) {
     const [account] = await node.load([portfolio]);
     const found = readPortfolio(account, c.core);
     if (!found) throw new Error('the portfolio is not one of this program');
-    return [core.clearPosition(c, {owner: portfolio, others: found.legs.map(leg => leg.market).filter(market => market !== c.market)})];
+    const others = found.legs.map(leg => leg.market).filter(market => market !== c.market);
+    const held = await portfolioOf(site, node, portfolio);
+    const rest = RELEASED.refresh(site, {...held, legs: held.legs.filter(leg => leg.market !== c.market)});
+    return (await withRefreshes(node, wallet, rest, [core.clearPosition(c, {owner: portfolio, others})])).instructions;
   }
-  if (command === 'settle-locked') return [lp.settleLocked(c, {payer: wallet, fund: encodedRent(rent, RECORD_SIZE.epochEnd)})];
+  if (command === 'settle-locked') return (await settlement(site, node, wallet, c, rent)).instructions;
   if (command === 'settle-fees') return [lp.settleFees(c)];
   const amount = shares ?? held;
   const chosen = flags ?? 0;

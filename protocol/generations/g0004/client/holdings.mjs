@@ -9,7 +9,7 @@ import {sale} from './curve-sale.mjs';
 import {resolvedRedemption, settlement} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
-import {recordsOf} from './pool-commands.mjs';
+import {recordsOf, settlement as settled} from './pool-commands.mjs';
 import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {answer, requestRows, waits} from './requests.mjs';
 import * as lp from './instructions/lp.mjs';
@@ -61,7 +61,7 @@ function position(address, leg, market, clock, refused, liquidatable) {
   }
   if (market.state !== 'active') return out(null, waits('the market account is not one of this program', null));
   if (overdue(market, clock)) return out('wind-down');
-  if (leg.side === 0) return out(null, waits('the gain of a closed position is paid when the market has ended', 'the end of the market'));
+  if (leg.side === 0) return out(null, waits('this position is closed and nothing is owed for it', null));
   if (insolvent) return out('liquidate', waits('the position cannot bear its loss: only a liquidation ends it', null, refused));
   if (refused !== null) return unknown();
   if (contracts === 0n) return out('clear', waits('the position is worth no contract: it is cleared, not sold', null));
@@ -86,6 +86,33 @@ async function addressed(site, node, wallet, pool, standing, row) {
   return first ? {...row, portfolio: first.portfolio} : {...row, send: null};
 }
 
+/** What the portfolio at `address` would be behind `refreshes` of its own and others, or null when they are refused. */
+async function behind(site, node, wallet, address, portfolios) {
+  const held = await Promise.all(portfolios.map(found => portfolioOf(site, node, found)));
+  const now = await refreshed(site, node, wallet, held, [address]);
+  return now.code === null ? portfolioAfter(site, now.accounts[0]) : null;
+}
+
+/**
+ * The gain of a closed position. Core pays it at a refresh as far as losers have settled their losses in the market, so
+ * the portfolios that still hold a position there are tried one by one: whose refresh lets one's own pay.
+ */
+async function unpaidGain(site, node, wallet, address, leg) {
+  const {list: [size], dexAt, readPortfolio} = lineOf(site);
+  const row = {...answer('unpaid gain', leg.posPnl, 'position closed, the gain waits', null), portfolio: address, market: leg.market};
+  const owed = portfolio => portfolio?.legs.find(found => found.market === leg.market)?.posPnl ?? 0n;
+  const alone = await behind(site, node, wallet, address, [address]);
+  const others = await node.list(site.core, size, dexAt, site.dex);
+  const accounts = await node.load(others);
+  for (const [i, other] of others.entries()) {
+    const open = readPortfolio(accounts[i], site.core)?.legs.some(found => found.market === leg.market && found.side !== 0);
+    if (!open || other === address) continue;
+    const both = await behind(site, node, wallet, address, [other, address]);
+    if (both && owed(both) < owed(alone ?? {legs: [leg]})) return {...row, send: 'refresh', portfolio: other, yours: address};
+  }
+  return {...row, waits: waits('no refresh of a portfolio in this market pays it now: a loser has to settle, or the market to end')};
+}
+
 /** The wallet's portfolios of this DEX: free money and positions, as a refresh leaves them. */
 async function inCore(site, node, wallet, clock) {
   const {list: [size, ownerAt], readPortfolio, readMarket} = lineOf(site);
@@ -106,8 +133,15 @@ async function inCore(site, node, wallet, clock) {
         : answer('free trading money', fresh.capital, 'in Core, margin of open positions', null,
           waits('the initial margin of the open positions needs it: close them first', 'closed positions', 107))), portfolio: address});
     }
-    const markets = await node.load(portfolio.legs.map(leg => leg.market));
-    portfolio.legs.forEach((leg, i) => found.push(position(address, leg, readMarket(markets[i], site.core), clock, now.code, liquidatable)));
+    // The legs as the refresh leaves them: a gain that it pays takes its leg with it.
+    const legs = fresh?.legs ?? portfolio.legs;
+    const markets = await node.load(legs.map(leg => leg.market));
+    for (const [i, leg] of legs.entries()) {
+      const market = readMarket(markets[i], site.core);
+      found.push(leg.side === 0 && leg.posPnl > 0n && market.state === 'active' && !overdue(market, clock)
+        ? await unpaidGain(site, node, wallet, address, leg)
+        : position(address, leg, market, clock, now.code, liquidatable));
+    }
   }
   return found;
 }
@@ -147,7 +181,14 @@ export async function holdings(site, node, wallet) {
     found.push(...await requestRows(pool.raw, pool.found.state, record.address, record, clock, trial));
   }
   for (const record of await recordsOf(site, node, 'lot', pool.pool, wallet)) {
-    if (record.lock > 0n) found.push(lot(pool, record.address, record, clock));
+    if (record.lock === 0n) continue;
+    let row = lot(pool, record.address, record, clock);
+    // A wait is told only when the settlement with the price update in front of it was refused.
+    if (!row.send && row.state === 'locked') {
+      const {code} = await settled(site, node, wallet, await rentTerms(node), pool);
+      if (code === null) row = {...row, send: 'settle-locked', waits: null};
+    }
+    found.push(row);
   }
   const standing = await blockers(site, node, wallet, pool);
   const waitsForTheMarket = row => row.market === pool.market || ['pool shares', 'locked shares'].includes(row.holding);

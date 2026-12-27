@@ -844,12 +844,13 @@ command, so the same line run twice does not pay twice. Keep the file, and keep 
 | Free trading money | withdraws what a refresh leaves free | `withdraw --portfolio` | nothing; what open positions need as initial margin waits until they are closed | `the_money_of_a_withdrawal_is_that_after_the_refresh` |
 | Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool | `close --portfolio --limit` | what the pool cannot take, and a refused close, wait for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_that_the_pool_cannot_take_is_named_and_cut_to_size`, `a_position_on_a_cut_side_is_closed_in_full` |
 | Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
+| Gain of a closed position | refreshes a losing portfolio, then withdraws | `refresh --portfolio`, `withdraw` | a loser's settled loss; `status` names the portfolio whose refresh pays | `a_gain_that_waits_for_the_loser_is_told_and_paid` |
 | Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
 | Positions in several markets | closes each | `close` per coin | as above | `every_holding_leaves_after_the_price_stopped` |
 | Pending request | executes once a usable price was published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; 3429 while a movement limit is armed; with a price for the request only after an interruption of 3429 slots or after 411429 slots | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request`, `guidance_while_a_movement_limit_is_armed` |
 | Returned deposit, owed payout or shares | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
 | Pool shares | asks to redeem | `request-redeem`, then `execute` | a price published after the request | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
-| Locked shares | settles, then collects | `settle-locked`, `collect-locked --lot` | a price at most 286 slots old, or the market resolved | `every_holding_leaves_after_the_price_stopped` |
+| Locked shares | settles, then collects | `settle-locked`, `collect-locked --lot` | a published price that the market can still take, which the command brings to it, or the market resolved | `locked_shares_are_settled_with_the_price_update_in_front`, `every_holding_leaves_after_the_price_stopped` |
 | Shares of an ended market | redeems | `settle-fees`, `redeem --min` | the market resolved, which anyone brings about with `wind-down`, the listed blockers and `resolve`; locked shares are settled first | `every_holding_leaves_after_the_price_stopped` |
 | Position in an ended market | clears, claims, withdraws | `wind-down`, `clear`, `resolve`, `claim`, `withdraw` | the market resolved | `every_holding_leaves_after_the_price_stopped` |
 
@@ -873,13 +874,14 @@ its turn and says otherwise what it waits for. The released programs set these t
 
 | Holding | Command | What it needs | Test |
 |---|---|---|---|
-| Position | `close --portfolio --limit` | a price published in the last minute: the released pool takes no order at an older one. `--amount` closes a part, when the pool cannot take all of it | `a_released_position_and_its_money_leave_with_the_key`, `a_released_position_that_the_pool_cannot_take_in_full_leaves_in_parts` |
-| Position, no new price | `wind-down`, `clear`, `claim`, `resolve`, as `status` names them, then `withdraw` | the market's last price is more than 9000 slots old; the other portfolios of the market are cleared too, by anyone | `a_position_in_a_released_market_that_wound_down_leaves` |
+| Position | `close --portfolio --limit` | a price published in the last minute: the released pool takes no order at an older one. The command takes the fill that the pool's side allows; `--amount` closes a part, and `status` names how much the pool takes | `a_released_position_and_its_money_leave_with_the_key`, `a_released_close_takes_the_way_that_the_pool_side_allows`, `a_released_close_into_a_flat_pool_has_its_own_size_limit` |
+| Position, no new price or a loss above your money | `wind-down`, `clear`, `claim`, `resolve`, as `status` names them, then `withdraw` | the market's last price is more than 9000 slots old; the other portfolios of the market are cleared too, by anyone. `clear` refreshes your positions in other markets in the same transaction | `a_position_in_a_released_market_that_wound_down_leaves`, `a_released_position_under_water_is_named_and_cleared_after_the_end`, `a_released_loss_in_one_of_two_markets_is_cleared_with_the_other_refreshed` |
 | Free trading money | `withdraw --portfolio` | nothing, also at an old price; what open positions need as initial margin waits until they are closed | `a_released_position_and_its_money_leave_with_the_key` |
-| Locked shares | `settle-locked`, then `collect-locked --lot` | to settle: a price at most 286 slots old and a pool that can pay, or the market resolved. A settled lot is collected at any time | `released_locked_shares_are_collected_once_they_can_be_paid` |
+| Gain of a closed position | `refresh --portfolio`, then `withdraw` | a loser's settled loss: anyone may refresh a losing portfolio, and `status` names the one that pays | `a_released_gain_that_waits_for_the_loser_is_told_and_paid` |
+| Locked shares | `settle-locked`, then `collect-locked --lot` | to settle: a pool that can pay and a published price that the market can still take (the command brings it there and refreshes the pool), or the market resolved. A settled lot is collected at any time, also after Core closed the market | `released_locked_shares_are_settled_with_the_refreshes_in_front`, `released_locked_shares_are_told_after_core_has_closed_the_market` |
 
-This client does not liquidate in the released line: a position that cannot bear its loss is named and left to a
-liquidation or to the end of the market.
+A position that cannot bear its loss cannot be sold: the released programs refuse the sale. It is liquidated, which this
+client does not send in the released line, or cleared once the market has ended.
 
 For the pool shares, `request-redeem`, `execute`, `cancel` and `collect` work while the market runs; after its price
 stopped `wind-down`, `clear`, `resolve`, `claim`, `settle-locked` and `redeem`, also after Core has closed the market

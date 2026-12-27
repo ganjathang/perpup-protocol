@@ -97,8 +97,9 @@ const RELEASED_CORE = {
   7: CORE[7],
   10: ({key}) => step('refreshes a position', {portfolio: key(2), market: key(1)}),
   23: ({data, key}) => {
-    // A closing fill: the side byte names the side that is closed.
-    const order = {side: u8(data, 3) ? 'sells' : 'buys', contracts: u64(data, 4), worstPrice: u64(data, 12)};
+    // The side byte names the holder's side in a closing fill (mode 1), and in a hand-over whether the holder buys.
+    const sells = u8(data, 2) === 1 ? u8(data, 3) === 1 : u8(data, 3) === 0;
+    const order = {side: sells ? 'sells' : 'buys', contracts: u64(data, 4), worstPrice: u64(data, 12)};
     return step('closes against the pool', {portfolio: key(1), market: key(6), orders: [order]});
   },
   13: ({key}) => step('clears a position', {portfolio: key(2), market: key(1)}),
@@ -118,11 +119,15 @@ const RELEASED_WRAPPER = {
   },
 };
 
+const ADAPTER = {1: ({key}) => step('brings the recorded price to the market', {market: key(1)}),
+  2: ({key}) => step('records the published price', {from: key(1)})};
+
 /** `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. */
 export async function describe(site, node, instructions, {released = false} = {}) {
   const summary = [];
   const accounts = [];
-  const tables = new Map([[site.curve, CURVE], [site.wrapper, released ? {...WRAPPER, ...RELEASED_WRAPPER} : WRAPPER], [site.core, released ? RELEASED_CORE : CORE]]);
+  const tables = new Map([[site.curve, CURVE], [site.wrapper, released ? {...WRAPPER, ...RELEASED_WRAPPER} : WRAPPER], [site.core, released ? RELEASED_CORE : CORE],
+    [site.adapterProgram, ADAPTER]]);
   for (const {programId, data, keys} of instructions) {
     const key = i => keys[i].pubkey;
     if (programId === ATA_PROGRAM && data.length === 1 && data[0] === 1 && keys.length === 6 && keys[5].pubkey === TOKEN_PROGRAM) {

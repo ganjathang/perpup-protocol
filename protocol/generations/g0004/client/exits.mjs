@@ -28,7 +28,7 @@ export const OPTIONS = {
   sell: ['shares', 'min', 'flags', 'quote-account', 'share-account'],
   reopen: [],
   withdraw: ['portfolio', 'amount', 'quote-account'],
-  close: ['portfolio', 'amount', 'limit'],
+  refresh: ['portfolio'], close: ['portfolio', 'amount', 'limit'],
   clear: ['portfolio'],
   liquidate: ['portfolio'],
   claim: ['portfolio'],
