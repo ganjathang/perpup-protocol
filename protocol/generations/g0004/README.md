@@ -776,6 +776,25 @@ In the trades the two portfolios and the market are compared with a fill worked 
 position in a second market that the packet names; it stays as it was, also after a refusal. Of the market, the words
 that funding keeps are not compared.
 
+### One option tag of a token account at a time
+
+`harness/tests/tags.rs` sets the delegate, the close authority or the native tag alone, to 1 and to a value that only a
+read of all four bytes sees. A tag is set when its four bytes are not all zero, as upstream's decoder judges it. The tags
+are written into the accounts: the Token program sets the native one only for its native mint, which is neither the
+collateral nor a share.
+
+| Account | Delegate, close authority | Native |
+| --- | --- | --- |
+| Curve: share account that a buy mints into | refused (1175) | not read by the Curve; the Token program refuses the mint |
+| Curve: account that a sale pays into | refused (1175) | accepted |
+| Curve: share account that a sale burns from | accepted: the holder signs | refused by the Token program |
+| Wrapper: share account of a deposit or redemption request | refused (1424) | not read; the request is accepted |
+| Verifier: the pool's four escrows at a graduation | refused, each with the escrow's own error | refused |
+| Verifier: Core's vault at a graduation and at a release | refused (1527, 1528) | not read |
+
+The Curve's handover also reads the two tags of the receivers. The Wrapper creates those accounts and the call needs its
+signature, so no run sets them.
+
 ## Getting out with a key and a public node
 
 `client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
@@ -1133,7 +1152,8 @@ the statements, in the sections above.
   (`fixtures/decoded.json`). The tables of the client and of Lean must read the same, and a test shows that swapping any two neighbouring
   fields of equal width is noticed. Token accounts and the mint, which the Token program made, are compared with what was sent. Not
   covered by these values: the option tags of a token account (`delegateTag`, `nativeTag`, `closeAuthorityTag`), which are only all
-  set or all empty here, so that one read at the place of another would go unnoticed.
+  set or all empty here, so that one read at the place of another would go unnoticed. `harness/tests/tags.rs` sets one at
+  a time against the programs.
 
 Covered runs: an adapter with two Pyth feeds, trades with and without a named price and "only reduce", a matcher fill, a takeover and a
 liquidation in one market. What is not run is listed in [TRUST.md](../../../docs/TRUST.md#what-is-only-tested).
