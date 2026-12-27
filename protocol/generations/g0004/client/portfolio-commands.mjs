@@ -3,11 +3,11 @@
 
 // Commands on a portfolio. `clear`, `claim`, `liquidate`, `wind-down` and `resolve` need no owner: anyone may send
 // them, and whoever waits for the end of a market does.
-import {readMarket, readPortfolio} from './core-accounts.mjs';
+import {readMarket} from './core-accounts.mjs';
 import * as core from './instructions/core.mjs';
 import * as lp from './instructions/lp.mjs';
 import {AROUND_TRADE, afterFill, holding} from './portfolio-assert.mjs';
-import {liquidation, need, portfolioOf, refresh, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {liquidation, need, portfolioAfter, portfolioOf, refresh, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 const marketOf = found => need(found.pool, 'the coin has no market').market;
@@ -22,7 +22,7 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
   const addresses = [portfolio, pool.portfolio, market];
   const now = await refreshed(site, node, wallet, [maker, taker], addresses);
   if (now.code !== null) throw new Error(unrefreshed(now.code));
-  const [mine, theirs] = [0, 1].map(i => readPortfolio(now.accounts[i], site.core));
+  const [mine, theirs] = [0, 1].map(i => portfolioAfter(now.accounts[i], site.core));
   const state = readMarket(now.accounts[2], site.core);
   const before = need(holding(mine, state, market, site.dex), 'the position is not of this market');
   if (before.effective === 0n) throw new Error('the position is worth no contract: it cannot be sold, clear it');
@@ -38,7 +38,8 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
   const fresh = [...refresh(site, maker), ...refresh(site, taker)];
   const tried = await node.simulate([...fresh, trade], wallet, [portfolio]);
   if (tried.code !== null) throw new Error(`the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`);
-  const after = holding(readPortfolio({owner: site.core, data: tried.accounts[0]}, site.core), state, market, site.dex);
+  const after = holding(portfolioAfter({owner: site.core, data: need(tried.accounts[0], 'the simulated trade shows no portfolio')}, site.core),
+    state, market, site.dex);
   if (after.side !== expected.side || after.quantity !== expected.quantity) {
     const takes = before.effective - after.effective;
     throw new Error(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`);
@@ -54,7 +55,7 @@ export const PORTFOLIO_COMMANDS = {
     if (out === undefined) {
       const now = await refreshed(site, node, wallet, [found], [portfolio]);
       if (now.code !== null) throw new Error(unrefreshed(now.code));
-      out = withdrawable(readPortfolio(now.accounts[0], site.core));
+      out = withdrawable(portfolioAfter(now.accounts[0], site.core));
     }
     return [...refresh(site, found), core.withdrawCollateral({core: site.core, dex: site.dex, portfolio, owner: wallet,
       destination: destination ?? tokenAccountOf(wallet, site.quoteMint), mint: site.quoteMint, vault: site.vault, amount: out,

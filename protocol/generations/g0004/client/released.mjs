@@ -28,12 +28,15 @@ async function figures(node, wallet, c, shares, flags) {
   const state = readMarket(market, c.core);
   const [portfolio] = await node.load([c.portfolio]);
   let pool = portfolio;
-  if (state.state === 'active' && readPortfolio(portfolio, c.core).legs.length) {
+  if (state.state === 'active' && readPortfolio(portfolio, c.core)?.legs.length) {
     const {code, accounts} = await node.simulate([refreshPortfolio(c, c.portfolio)], wallet, [c.portfolio]);
     if (code !== null) return `the figures cannot be told: the refresh of the pool could not be simulated (${code})`;
+    if (!accounts[0]) return 'the figures cannot be told: the simulation shows no portfolio';
     pool = {owner: c.core, data: accounts[0]};
   }
-  const values = poolValues({pool: c.record, shareSupply: readMint(mint).supply, market: state, portfolio: readPortfolio(pool, c.core)});
+  const held = readPortfolio(pool, c.core);
+  if (!held) return 'the figures cannot be told: the portfolio of the pool cannot be read';
+  const values = poolValues({pool: c.record, shareSupply: readMint(mint).supply, market: state, portfolio: held});
   if (!values) return 'the figures cannot be told in this state of the pool';
   const {ordinary, total, equity, available, pendingProfit} = values;
   const paid = equity === 0n || ordinary * equity <= available * total ? shares

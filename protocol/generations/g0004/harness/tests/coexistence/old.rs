@@ -224,22 +224,48 @@ impl Released {
         self.world.clock(slot + 9_001, now + 4_000);
         let cash = self.cash(user);
         let mut done = vec![];
+        let mut closed = false;
         for _ in 0..12 {
             let rows = self.told(user);
             let Some(row) = rows.iter().find(|h| h["holding"] == "pool shares") else { break };
             let command = row["send"].as_str().unwrap_or_else(|| panic!("stuck after {done:?}: {row}")).to_string();
-            let args = match command.as_str() {
-                "clear" | "claim" => serde_json::json!({ "portfolio": row["portfolio"] }),
-                "redeem" => serde_json::json!({ "minOut": "1" }),
-                _ => serde_json::json!({}),
-            };
-            self.sends(user, &command, args);
+            // Core closes the market before the holder redeems: the next status has to lead on all the same.
+            if command == "redeem" && !closed {
+                self.closes_market(user);
+                closed = true;
+                continue;
+            }
+            if command == "redeem" {
+                assert!(row["state"].as_str().is_some_and(|state| state.ends_with("gone")), "{row}");
+                let pays = self.preview(user);
+                let before = self.cash(user);
+                self.sends(user, &command, serde_json::json!({ "minOut": pays.to_string() }));
+                assert_eq!(self.cash(user) - before, pays, "the figure told and the money paid");
+            } else {
+                let portfolio = if matches!(command.as_str(), "clear" | "claim") { row["portfolio"].clone() } else { serde_json::Value::Null };
+                self.sends(user, &command, if portfolio.is_null() { serde_json::json!({}) } else { serde_json::json!({ "portfolio": portfolio }) });
+            }
             done.push(command);
         }
         assert_eq!(done.first().map(String::as_str), Some("wind-down"), "{done:?}");
         assert_eq!(done.last().map(String::as_str), Some("redeem"), "{done:?}");
         assert!(done.contains(&"settle-locked".to_string()), "{done:?}");
         assert!(self.cash(user) > cash);
+    }
+    fn closes_market(&mut self, by: &str) {
+        let mut ix = self.world.ix_close_market(&self.pool, wallet(by).pubkey());
+        ix.accounts[1].pubkey = wallet(by).pubkey();
+        let out = send_by(&mut self.world, &wallet(by), &[], &[ix]);
+        assert!(out.accepted, "Core does not close the released market: {} from {}", out.error, out.program);
+    }
+    /// What the client says a redemption pays, asked without a least payment.
+    fn preview(&self, user: &str) -> u64 {
+        let (slot, now) = self.world.now();
+        let (rent_base, rent_per_byte) = self.world.rent_terms();
+        let node = client::Node { slot, now, rent_base, rent_per_byte };
+        let told = client::ask(&self.world.sim, node, &self.site(), &wallet(user), Some("redeem"), &serde_json::json!({}));
+        let figure = told["error"].as_str().and_then(|error| error.split(" pay ").nth(1)).unwrap_or_else(|| panic!("{told}"));
+        figure.parse().unwrap_or_else(|_| panic!("{told}"))
     }
     pub fn sim(&self) -> Sim { self.world.sim.clone() }
     pub fn takes_over(&mut self, sim: Sim) { self.world.sim = sim; }

@@ -32,7 +32,13 @@ export function createTokenAccount(owner, mint) {
     meta(owner, false, false), meta(mint, false, false), meta(SYSTEM_PROGRAM, false, false), meta(TOKEN_PROGRAM, false, false)]};
 }
 
-export const balance = account => (account ? readTokenAccount(account)?.amount ?? 0n : 0n);
+/** An account that is not there holds nothing; one that is there and cannot be read holds no figure at all. */
+export function balance(account) {
+  if (!account) return 0n;
+  const found = readTokenAccount(account);
+  if (!found) throw new Error('a token account cannot be read, so no figure is told of it');
+  return found.amount;
+}
 /** Whether tokens of `mint` can be paid to the account for `owner`. */
 export function usable(account, owner, mint) {
   const found = account && readTokenAccount(account);
@@ -50,8 +56,10 @@ export function heldBack(account) {
 export async function tokenAccounts(node, owner, mint) {
   const addresses = await node.list(TOKEN_PROGRAM, TOKEN_ACCOUNT_SIZE, 32, owner);
   const accounts = await node.load(addresses);
-  return addresses.map((address, i) => ({address, found: accounts[i] && readTokenAccount(accounts[i])}))
-    .filter(({found}) => found?.mint === mint && found.amount > 0n).map(({address, found}) => ({address, amount: found.amount}));
+  return addresses.flatMap((address, i) => {
+    const amount = balance(accounts[i]);
+    return amount > 0n && readTokenAccount(accounts[i]).mint === mint ? [{address, amount}] : [];
+  });
 }
 
 function agree(what, chain, config) {

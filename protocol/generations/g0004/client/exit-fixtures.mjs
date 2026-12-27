@@ -45,13 +45,15 @@ export function dex() {
 export const coin = owner => new Map([[curveAddresses(SITE.curve, SITE.mint, SITE.epoch).curve, openCurve()], [SITE.dex, dex()],
   [PORTFOLIO, portfolio(owner)]]);
 
+/** Every blockhash that a node hands out is another one. */
+let blockhashes = 100;
 export const rentAt = rate => async size => Number((128n + BigInt(size)) * rate);
 
 /**
  * A connection over `accounts`. `status` answers a signature, `submit` takes a sent transaction, `height` and `slot`
- * are the finalized bank's, `seen` the slot at which a status is answered and `oldest` the first the node still holds.
+ * are the finalized bank's, `seen` the slot at which a status is answered.
  */
-export function connection(accounts, {status = () => null, submit = () => {}, height = 1, slot = 100, seen = slot, oldest = 0, genesis = address(70),
+export function connection(accounts, {status = () => null, submit = () => {}, height = 1, slot = 100, seen = slot, genesis = address(70),
   simulate = () => null} = {}) {
   const calls = {blockhash: 0, sent: []};
   const clock = Buffer.alloc(40);
@@ -61,9 +63,8 @@ export function connection(accounts, {status = () => null, submit = () => {}, he
     getMinimumBalanceForRentExemption: rentAt(2_000n),
     getAccountInfo: async () => ({data: clock}),
     getGenesisHash: async () => genesis,
-    getLatestBlockhash: async () => { calls.blockhash += 1; return {blockhash: address(9), lastValidBlockHeight: 10}; },
-    getSlot: async () => slot,
-    call: async (method, params) => ({getEpochInfo: () => ({absoluteSlot: slot, blockHeight: height}), minimumLedgerSlot: () => oldest,
+    getLatestBlockhash: async () => { calls.blockhash += 1; return {blockhash: address(blockhashes++), lastValidBlockHeight: 10}; },
+    call: async (method, params) => ({getEpochInfo: () => ({absoluteSlot: slot, blockHeight: height}),
       getSignatureStatuses: () => ({context: {slot: seen}, value: [status(params[0][0])]})})[method](),
     simulate: async (wire, {addresses = []} = {}) => ({err: simulate(), logs: [], unitsConsumed: 1,
       accounts: addresses.map(k => accounts.get(k)?.data ?? null)}),

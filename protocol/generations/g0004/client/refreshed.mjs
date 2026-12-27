@@ -41,11 +41,11 @@ export function refresh(site, portfolio) {
 export const liquidation = (site, portfolio) =>
   core.liquidate({core: site.core, dex: site.dex, portfolio: portfolio.address, markets: openMarkets(portfolio.legs)});
 
-/** The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it. */
 /** Whether Core would liquidate the portfolio now. */
 export const liquidates = async (site, node, wallet, portfolio) =>
   (await node.simulate([liquidation(site, portfolio)], wallet, [portfolio.address])).code === null;
 
+/** The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it. */
 export async function refreshed(site, node, wallet, portfolios, addresses) {
   const instructions = portfolios.flatMap(portfolio => refresh(site, portfolio));
   if (!instructions.length) return {code: null, accounts: await node.load(addresses)};
@@ -53,8 +53,12 @@ export async function refreshed(site, node, wallet, portfolios, addresses) {
   if (code !== null) return {code, accounts: await node.load(addresses)};
   // A simulation returns the data alone; the owner of an account is not changed by it.
   const before = await node.load(addresses);
-  return {code, accounts: accounts.map((data, i) => data && {owner: before[i].owner, data})};
+  if (!addresses.every((_, i) => accounts[i] && before[i])) throw new Error('the simulated state cannot be read, so no amount is told');
+  return {code, accounts: accounts.map((data, i) => ({owner: before[i].owner, data}))};
 }
+
+/** A portfolio of the state behind a simulation: one that cannot be read is an error, never an empty one. */
+export const portfolioAfter = (account, core) => need(readPortfolio(account, core), 'the simulated portfolio cannot be read, so no amount is told');
 
 /** What Core pays out: the free money, less what the locks leave of the initial margin of the open positions. */
 export function withdrawable({capital, totalLockedMm, totalIm}) {

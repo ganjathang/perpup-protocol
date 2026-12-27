@@ -7,7 +7,8 @@ import {randomBytes} from 'node:crypto';
 import {closeSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync, writeSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 
-const TERMINAL = new Set(['landed', 'failed', 'expired']);
+/** `abandoned`: given up by the holder, never by the client on its own. */
+const TERMINAL = new Set(['landed', 'failed', 'abandoned']);
 const IDENTITY = ['genesis', 'signer', 'register'];
 
 /** Takes the lock or says who has it. It is never taken over; what comes back removes it, if it is still this one. */
@@ -67,7 +68,6 @@ function readJournal(path, header) {
     if (entry.kind === 'packet' && typeof entry.signature === 'string' && typeof entry.wire === 'string'
       && Number.isSafeInteger(entry.lastValidBlockHeight)) packets.set(entry.signature, {...entry, status: 'journaled'});
     else if (entry.kind === 'status' && packets.has(entry.signature)) packets.get(entry.signature).status = entry.status;
-    else if (entry.kind === 'shown' && packets.has(entry.signature)) packets.get(entry.signature).shown = true;
     else throw foreign();
   }
   return {packets, length: Buffer.byteLength(text.slice(0, end)), empty: entries.length === 0};
@@ -91,12 +91,10 @@ export async function withJournal(path, identity, work, {write = writeSync} = {}
     return await work({
       path,
       unresolved: () => [...packets.values()].filter(packet => !TERMINAL.has(packet.status)),
-      /** Decided, but the holder has not been told: the outcome is recorded before it is printed. */
-      unshown: () => [...packets.values()].filter(packet => TERMINAL.has(packet.status) && !packet.shown),
-      shown(signature) {
-        append(fd, {kind: 'shown', signature}, write);
-        packets.get(signature).shown = true;
-      },
+      has: signature => packets.has(signature),
+      /** The packet of the same command with the same arguments that has landed, if there is one. */
+      landed: (command, args) => [...packets.values()].find(packet => packet.status === 'landed' && packet.command === command
+        && JSON.stringify(packet.args) === JSON.stringify(args)),
       packet(packet) {
         append(fd, {kind: 'packet', ...packet}, write);
         packets.set(packet.signature, {...packet, status: 'journaled'});

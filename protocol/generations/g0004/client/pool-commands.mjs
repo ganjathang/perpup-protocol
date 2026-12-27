@@ -3,12 +3,11 @@
 
 // Commands on a pool. Nothing that gives something up is signed without the holder's figures: a redemption names its
 // least payment and the most unpaid gain it gives up, and is all or nothing unless `flags` says otherwise.
-import {readPortfolio} from './core-accounts.mjs';
 import * as lp from './instructions/lp.mjs';
 import {freeLot} from './lots.mjs';
 import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, lotAddress, readRecord} from './pool-accounts.mjs';
 import {REDEEM_FLAGS, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
-import {need, portfolioOf, refreshed} from './refreshed.mjs';
+import {need, portfolioAfter, portfolioOf, refreshed} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
 import {chooseRequest, refuseOther} from './requests.mjs';
 import {tokenAccountOf, usable} from './site.mjs';
@@ -39,7 +38,7 @@ async function redemptionFigures(site, node, wallet, pool, shares, flags) {
   const portfolio = await portfolioOf(site, node, pool.portfolio);
   const now = await refreshed(site, node, wallet, [portfolio], [pool.portfolio]);
   if (now.code !== null) return `the figures cannot be told: the refresh of the pool could not be simulated (${now.code})`;
-  const values = poolValues({...pool.inputs, portfolio: readPortfolio(now.accounts[0], site.core)});
+  const values = poolValues({...pool.inputs, portfolio: portfolioAfter(now.accounts[0], site.core)});
   if (!values || values.waits) return 'the figures cannot be told in this state of the pool';
   const {pay, givenUp, lock} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
   const locked = lock === 0n ? '' : ` and ${lock} shares would stay${flags & REDEEM_FLAGS.noLock ? ', so all or nothing returns everything' : ' locked'}`;

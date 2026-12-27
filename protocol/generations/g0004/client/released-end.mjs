@@ -30,7 +30,9 @@ async function redemption(node, wallet, c, shares, userShares, userQuote) {
   const [before] = await node.load([userQuote]);
   const pays = lp.redeemResolved(c, {holder: wallet, holderShares: userShares, holderQuote: userQuote, shares, minOut: 0n, flags: REDEEM_FLAGS.acceptZero});
   const {code, accounts} = await node.simulate([...(before ? [] : [createTokenAccount(wallet, c.quoteMint)]), pays], wallet, [userQuote]);
-  return code === null ? {code, pay: balance({data: accounts[0]}) - balance(before)} : {code};
+  if (code !== null) return {code};
+  if (!accounts[0]) throw new Error('the simulated state of your USDC account cannot be read, so no payment is told');
+  return {code, pay: balance({owner: c.tokenProgram, data: accounts[0]}) - balance(before)};
 }
 
 export async function endInstructions(site, node, wallet, command, args, c) {
@@ -58,7 +60,7 @@ export async function endInstructions(site, node, wallet, command, args, c) {
 
 /** The next step of an ended or abandoned market towards the holder's redemption: `{send, portfolio?, waits?}`. */
 export async function endStep(site, node, wallet, c, market, args) {
-  if (!['active', 'windDown', 'resolved'].includes(market.state)) return {send: null, waits: {reason: 'the market account cannot be read'}};
+  if (market.state === 'malformed') return {send: null, waits: {reason: 'the market account cannot be read'}};
   const [first] = await endBlockers(site, node, c, market);
   const send = first?.command ?? (market.state === 'active' ? 'wind-down' : market.state === 'windDown' ? 'resolve'
     : c.record.lockedShares > 0n ? 'settle-locked' : 'redeem');

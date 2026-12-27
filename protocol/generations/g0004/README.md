@@ -783,23 +783,24 @@ With one request open, `execute`, `cancel` and `collect` take it. With several, 
 | 0 | done, or (without `--send`) the simulation passed |
 | 1 | refused, failed on the chain, or not sent; the message says which |
 | 3 | sent or recorded, not yet decided: run the same command again |
-| 4 | expired: it can no longer happen; run again to sign anew |
-| 5 | a transaction of an earlier run has landed and was told now; the command of this run was not sent |
 
 With `--send` the signed transaction is written to a journal before it is sent: a file beside the configuration, named
 for the cluster, your address and the register (`--journal FILE` chooses another; it serves only that cluster, key and
-register). While one is undecided, a run only follows it, sending the same bytes again, and signs nothing new. An
-outcome that was recorded but not printed, because the run died in between, is printed by the next `--send`, which sends
-nothing else: repeat the command if you still mean it. Keep the file, and keep one configuration file per coin.
+register). While one is undecided, a run first follows it, sending the same bytes again, and signs nothing new. A
+command that has landed is not sent again with the same arguments: the run names the earlier signature and stops. Add
+`--again` if you mean to do it a second time. Keep the file, and keep one configuration file per coin.
 
 An earlier version of this client named the journal `site.json.journal`. It is not read any more: if you have one with
 `"kind":"packet"` lines, check each `signature` that has no later `landed`, `failed` or `expired` line with `solana
 confirm -v SIGNATURE --url URL` before you send the same thing again.
 
-- **The run was killed or the connection lost:** run the same command again.
-- **`this node no longer holds the ledger back to the signing`:** the node cannot tell whether the transaction landed,
-  so nothing is called expired. Check the signature with `solana confirm -v SIGNATURE --url URL` at a node that keeps
-  history, and run the command again with `--rpc` of that node.
+- **The run was killed, the connection lost or the output never arrived:** run the same command again. If it had landed,
+  you are told so and nothing is sent.
+- **`not found, and its last valid block height has passed`:** the client never calls this expired on its own, because a
+  node without the history answers the same for a transaction that has landed. Look the signature up at a second node
+  (`--check-rpc URL`, only read) or in an explorer of the cluster. If it is nowhere, `node exit-cli.mjs abandon
+  SIGNATURE --rpc URL --config site.json --keypair key.json` asks both conditions once more and ends it; it refuses
+  while the transaction could still land.
 - **`another sender holds the journal`:** another run is at work. After a crash the message names the lock file, its
   process and its age; if no such process runs, delete that file yourself. The client never takes a lock over.
 - **The disk was full:** if the message says nothing was sent, free space and repeat. If it names a signature, the
@@ -838,8 +839,9 @@ until anyone publishes a round again or winds it down (`a_third_party_prices_a_q
 
 With the configuration of the released generation this client sells and reopens curve shares. Once the market has
 started it moves the pool shares: `request-redeem`, `execute`, `cancel` and `collect` while the market runs; after its
-price stopped `wind-down`, `clear`, `resolve`, `claim`, `settle-locked`, `settle-fees` and `redeem`, each named by
-`status` when it is its turn (`a_holder_leaves_a_released_market_after_its_end`). It does not read or move positions,
+price stopped `wind-down`, `clear`, `resolve`, `claim`, `settle-locked` and `redeem`, each named by `status` when it is
+its turn, also after Core has closed the market (`a_holder_leaves_a_released_market_after_its_end`). `settle-fees` is
+there to be sent but never named: the Wrapper does it within the settlement and the redemption. It does not read or move positions,
 free trading money, or the payment for your own locked shares of that generation.
 
 A move to a newer release is two separate transactions, each signed by you. The newer release's addresses come from its

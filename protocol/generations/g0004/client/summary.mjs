@@ -105,7 +105,7 @@ export async function describe(site, node, instructions, {released = false} = {}
   const tables = new Map([[site.curve, CURVE], [site.wrapper, WRAPPER], [site.core, released ? RELEASED_CORE : CORE]]);
   for (const {programId, data, keys} of instructions) {
     const key = i => keys[i].pubkey;
-    if (programId === ATA_PROGRAM && keys[5]?.pubkey === TOKEN_PROGRAM) {
+    if (programId === ATA_PROGRAM && data.length === 1 && data[0] === 1 && keys.length === 6 && keys[5].pubkey === TOKEN_PROGRAM) {
       summary.push(step('creates your token account', {account: key(1), mint: key(3)}));
       accounts.push(funds(`token account ${key(1)}`, TOKEN_ACCOUNT_SIZE));
       continue;
