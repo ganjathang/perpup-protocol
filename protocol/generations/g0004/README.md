@@ -922,27 +922,42 @@ lists under `blockers` what still stands in the way, with the command for each; 
 
 ### Run against the public Devnet node
 
-`https://api.devnet.solana.com`, 27 December 2026, released generation (g0003), client at commit `79bae2b`, `--wallet`
+`https://api.devnet.solana.com`, 27 December 2026, released generation (g0003), client at commit `8824262`, `--wallet`
 without a key: nothing was signed or sent. The wallets are the holders found on 27 December by listing, at this node, the curves of the Curve program, the portfolios
 of the released DEX, the Wrapper's request and locked-share records and the token accounts of each curve's share mint. A request is one JSON-RPC
 call, one at a time. A dry run is accepted when the node's simulation passes; it verifies no signature.
 
 | Market | Holding | Command | Slot | Requests | Result |
 |---|---|---|---|---|---|
-| JUP, started | pool shares | `status` | 537732413 | 17 | listed, next `request-redeem` |
-| | | `request-redeem --min --max-forfeit` | 537732927 | 14 | accepted |
-| JUP, started | free trading money | `status` | 537732499 | 21 | listed, next `withdraw` |
-| | | `withdraw --portfolio` | 537733012 | 14 | accepted |
-| SOL, curve open | the same money, this coin's configuration | `status` | 537732585 | 15 | listed, next `withdraw` |
-| | | `withdraw --portfolio` | 537733097 | 13 | accepted |
-| SOL, curve open | curve shares | `status` | 537732669 | 8 | listed, next `sell` |
-| | | `sell --min` | 537733183 | 13 | accepted |
-| Fartcoin, curve open | curve shares, first wallet | `status` | 537732755 | 8 | listed, next `sell` |
-| | | `sell --min` | 537733268 | 13 | accepted |
-| Fartcoin, curve open | curve shares, second wallet | `status` | 537732840 | 8 | listed, next `sell` |
-| | | `sell --min` | 537733355 | 13 | accepted |
+| JUP, started | pool shares | `status` | 537737255 | 14 | listed, next `request-redeem` |
+| | | `request-redeem --min --max-forfeit` | 537737769 | 14 | accepted |
+| JUP, started | free trading money | `status` | 537737339 | 18 | listed, next `withdraw` |
+| | | `withdraw --portfolio` | 537737855 | 14 | accepted |
+| SOL, curve open | the same money, this coin's configuration | `status` | 537737423 | 12 | listed, next `withdraw` |
+| | | `withdraw --portfolio` | 537737940 | 13 | accepted |
+| SOL, curve open | curve shares | `status` | 537737509 | 7 | listed, next `sell` |
+| | | `sell --min` | 537738025 | 13 | accepted |
+| Fartcoin, curve open | curve shares, first wallet | `status` | 537737595 | 7 | listed, next `sell` |
+| | | `sell --min` | 537738111 | 13 | accepted |
+| Fartcoin, curve open | curve shares, second wallet | `status` | 537737682 | 7 | listed, next `sell` |
+| | | `sell --min` | 537738199 | 13 | accepted |
 
-@@AFTER@@
+Without `--min`, `request-redeem` and, for the SOL curve shares, `sell` printed the present payment and stopped before
+simulating the redemption or the sale itself. `status` of the five holdings (two of curve shares in Fartcoin, one each of
+the others) listed the same amounts in every run from slot 537729669 on. Money in a portfolio belongs to the DEX, not to
+a coin: the configuration of a coin without a market lists it too, because the client reads the line from the DEX
+(`client/released-line.test.mjs`).
+
+The node answered every request: it refused no listing and no simulation, limited nothing, and no program refused a
+command. So the messages for a node's refusal are tested against answers in the form of its server, not recorded from
+it (`client/node-errors.test.mjs`).
+
+The listings above gave three curves (SOL and Fartcoin open, JUP with its market running), three portfolios of the DEX
+(one with money, one empty, the pool's own, none with a position or a gain), no request record, no locked-share record,
+and the holders of the table. So for this release, as far as the node's lists are complete, which the client cannot check,
+there was no full curve without a market, no ended market, no position, no gain that waits, no request and no locked
+shares, and these commands did not run against the node: `reopen`, `close`, `refresh`, `clear`, `liquidate`, `claim`,
+`wind-down`, `resolve`, `execute`, `cancel`, `collect`, `settle-fees`, `settle-locked`, `collect-locked` and `redeem`.
 
 The waits are the programs' rules (see "The pool's shares"). How long locked shares can
 wait in a running market is not bounded here. A market without a price for longer than Core's bound refuses trades
@@ -1130,7 +1145,7 @@ the statements, in the sections above.
 
 Covered runs: an adapter with two Pyth feeds, trades with and without a named price and "only reduce", a matcher fill, a takeover and a
 liquidation in one market. **Not run:** an adapter without a quote feed, the custom, Chainlink and Switchboard formats; against a
-real node, the command line of the exits with `--send`, and its commands for the holdings that Devnet does not have (see "Run
+real node, the command line of the exits with `--send`, and its commands for the holdings that no listing showed (see "Run
 against the public Devnet node"). The suite `exits` runs a takeover across several markets and a close of the first market;
 `coexistence` moves pool shares from the released pool into this line's and checks the shares minted, a failed deposit, and that
 locked shares and a receipt in the released pool stay byte for byte. Op 0, 1 and 2 of the OracleAdapter are literals in upstream's dispatch, and the
