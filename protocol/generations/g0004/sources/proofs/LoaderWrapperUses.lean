@@ -19,7 +19,7 @@ open LeanSVM LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Lo
 open PerpUpG0004.LpCollected (role held unpaid Covered)
 open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.CallFrame (roomOf)
-open PerpUpG0004.LpAsked (Zeroes)
+open PerpUpG0004.LpAsked (Zeroes Filed)
 
 variable {x : Instr} {t : SvmState}
 
@@ -93,16 +93,31 @@ theorem reserve_market_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.st
   | redeeming o => exact (not_redeeming o op (by decide)).elim
   | identity o | settling o | collecting o | asserting o | depositing o | returning o => exact (o.other op (by decide)).elim
 
+/-- What the first byte of the data fixes for the seven instructions of `LpLeaving`: the number of accounts in the function's list,
+    the length of the data, the position of the pool, the positions of what the run creates, closes or leaves as a receipt, those
+    of the accounts whose key is known (`Leaving.known`), and all others that an order may write. -/
+def layouts (s : SvmState) (arr : UInt64) : List (UInt8 × Nat × Nat × UInt64 × List UInt64 × List UInt64 × List UInt64) :=
+  [(7, 16, 18, 1, [], [2, 3, 4, 7, 9], [2, 3, 4, 7, 9, 14, 15]), (9, 10, 1, 0, [], [1, 2, 4, 6], [1, 2, 4, 6]),
+    (10, 5, 1, 0, [], [1], [1, 3]), (12, 11, 29, 1, [4], [0, 3], [0, 3, 5]), (15, 13, 1, 0, [], [2, 3, 6, 8], [2, 3, 6, 8]),
+    (22, 12, 1, 1, [5, 11], [7], [7, 8]), (23, 10, 1, 1, [2], [3, 4], LpPassing.sentTo s arr)]
+
 /-- **The seven instructions of `LpLeaving`**: an accepted one leaves what `Leaving` says, about the pool at position `p`, from the
-    run of its own function (`functionOf`). -/
+    run of its own function (`functionOf`). Its first byte fixes the positions (`layouts`), and what its orders write, `js'`, is
+    among the positions `js` given there. The list has the accounts of the instruction, but for a cancellation of eleven accounts,
+    which has the request a second time. -/
 theorem leaving_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
-    (op : byteArrayRead x.data 0 ∈ [7, 9, 10, 12, 15, 22, 23]) : ∃ s arr n p own bound js, Placed x s arr n ∧
-      functionOf x arr s = .ok () t ∧ LpLeaving.Leaving s t arr x.programAt n p own bound js := by
+    (op : byteArrayRead x.data 0 ∈ [7, 9, 10, 12, 15, 22, 23]) : ∃ s arr n p own bound js js',
+      (byteArrayRead x.data 0, n, x.data.size, p, own, bound, js) ∈ layouts s arr ∧
+      (x.metas.length = n ∨ byteArrayRead x.data 0 = 22 ∧ x.metas.length = 11) ∧ Placed x s arr n ∧
+      functionOf x arr s = .ok () t ∧ (∀ j ∈ js', j ∈ js) ∧ LpLeaving.Leaving s t arr x.programAt n p own bound js' := by
   cases accepted_ready b h with
-  | @passing s arr p n own bound js _ _ run a l keys =>
+  | @passing s arr p n own bound js o all run a l keys =>
     have room := l.room
-    obtain ⟨js', -, q⟩ := LpLeaving.accepted_leaves a l.input l.program (by omega) l.spaced l.lengths keys
-    exact ⟨s, arr, n, p, own, bound, js', l, run, q⟩
+    have place : (byteArrayRead x.data 0, n, x.data.size, p, own, bound, js) ∈ layouts s arr := by
+      clear l keys all
+      cases a <;> simp at o <;> simp [layouts, o]
+    obtain ⟨js', sub, q⟩ := LpLeaving.accepted_leaves a l.input l.program (by omega) l.spaced l.lengths keys
+    exact ⟨s, arr, n, p, own, bound, js, js', place, all, l, run, sub, q⟩
   | founding o => rcases o with ⟨o, -⟩ | ⟨o, -⟩ <;> · rw [o.op] at op; exact absurd op (by decide)
   | redeeming o => rcases o with ⟨-, o, -⟩ | ⟨-, o⟩ <;> · rw [o.op] at op; exact absurd op (by decide)
   | identity o | settling o | collecting o | asserting o | depositing o | returning o =>
@@ -133,11 +148,14 @@ theorem redeem_resolved_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.s
   | redeeming o => exact (not_redeeming o op (by decide)).elim
   | identity o | settling o | collecting o | asserting o | depositing o | returning o => exact (o.other op (by decide)).elim
 
-/-- **An accepted `RequestDeposit`**: account 1 is a pool, account 4 was unused and is a request now, and nothing else is
-    written but by the orders (`Passes`). -/
+/-- **An accepted `RequestDeposit`**: account 1 is a pool, account 4 was unused and is a request now, whose record holds what
+    the instruction says (`Filed`): kind, no flags, the nonce, no lot, the keys of pool, user and the user's two token accounts,
+    the amount and the minimum. Nothing else is written but by the orders (`Passes`). -/
 theorem request_deposit_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 12) : ∃ s arr, Placed x s arr 11 ∧ requestDeposit arr x.dataAt x.programAt s = .ok () t ∧
-      LpSteps.IsPool s (role s arr 1) x.programAt ∧ LpAsked.Unused s (role s arr 4) ∧ LpPassing.Receipt t (role s arr 4) ∧
+      LpSteps.IsPool s (role s arr 1) x.programAt ∧ LpAsked.Unused s (role s arr 4) ∧
+      Filed t (role s arr 4) kindDeposit.toUInt8 0 (byteArrayReadU32 x.data 17) 0 (x.key 1) (x.key 0) (x.key 5) (x.key 6)
+        (byteArrayReadU64 x.data 1) (byteArrayReadU64 x.data 9) 0 ∧
       LpPassing.Passes s t arr 11 1 [4] [0, 3, 5] := by
   cases accepted_ready b h with
   | @passing s arr p n own bound js o all run a l keys =>
@@ -148,8 +166,12 @@ theorem request_deposit_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.s
     replace all : x.metas.length = 11 := all.resolve_right fun q => absurd q.1 (by decide)
     have none : pairsOf (byteArrayRead x.data 0) = none := by rw [op]; rfl
     have room := l.room
-    obtain ⟨a1, -, a3, a4, a5⟩ := LpAsked.deposit_asked l.input l.program (by omega) run l.spaced l.lengths
+    obtain ⟨a1, -, a3, -, a4, a5⟩ := LpAsked.deposit_asked l.input l.program (by omega) run l.spaced l.lengths
       (l.apart all none (by decide) (by decide)) (l.apart all none (by decide) (by decide))
+    have a4 := a4 l.data
+    have key (j : UInt64) (lj : j.toNat < 11) : nameOf s arr j = x.key j.toNat := (l.shows j (by rw [all]; exact lj)).key
+    rw [l.keeps.data_quad b (by rw [size]; decide), l.keeps.data_word b (by rw [size]; decide),
+      l.keeps.data_word b (by rw [size]; decide), key 1 (by decide), key 0 (by decide), key 5 (by decide), key 6 (by decide)] at a4
     exact ⟨s, arr, l, run, a1, a3, a4, a5⟩
   | founding o => exact (not_founding o op (by decide) (by decide)).elim
   | redeeming o => exact (not_redeeming o op (by decide)).elim
@@ -204,12 +226,20 @@ theorem collect_request_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.s
 
 /-- **An accepted `RequestRedeem`.** Byte 17 of the instruction's data decides whether it has ten accounts or eleven. If the System
     program fills a new lot with zeros (`Zeroes`, needed only with a lot), account 1 is a pool, account 4 was unused and is a
-    request now, and nothing else is written but the lot and by the orders. -/
+    request now, whose record holds what the instruction says (`Filed`): kind, flags, the nonce, the number of the lot, the keys of
+    pool, user and the user's two token accounts, the shares, the minimum and the most that is forfeited. With ten accounts there
+    is no lot, and the list repeats the request in its place. With eleven, account 10 was unused and is a lot without shares now.
+    Nothing else is written but by the orders. -/
 theorem request_redeem_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 16) : ∃ s arr, Placed x s arr 11 ∧ requestRedeem arr x.dataAt x.programAt s = .ok () t ∧
       x.metas.length = (if redeemFlags x &&& flagNoLock == 0 then 11 else 10) ∧
       ((x.metas.length = 11 → Zeroes (roomOf s) s arr x.programAt 11 9 10) →
-        LpSteps.IsPool s (role s arr 1) x.programAt ∧ LpAsked.Unused s (role s arr 4) ∧ LpPassing.Receipt t (role s arr 4) ∧
+        LpSteps.IsPool s (role s arr 1) x.programAt ∧ LpAsked.Unused s (role s arr 4) ∧
+          Filed t (role s arr 4) kindRedemption.toUInt8 (byteArrayRead x.data 17) (byteArrayReadU32 x.data 22)
+            (byteArrayReadU32 x.data 18) (x.key 1) (x.key 0) (x.key 6) (x.key 5) (byteArrayReadU64 x.data 1)
+            (byteArrayReadU64 x.data 9) (byteArrayReadU64 x.data 26) ∧
+          (x.metas.length = 10 ∧ role s arr 10 = role s arr 4 ∨ x.metas.length = 11 ∧ LpAsked.Unused s (role s arr 10) ∧
+            t.readU64 (role s arr 10 + 88) = lotMagic ∧ t.readU64 (role s arr 10 + 88 + Lot.lock) = 0) ∧
           LpPassing.Passes s t arr 11 1 [4, 10] [0, 3, 5]) := by
   cases accepted_ready b h with
   | @redeeming s arr o run a l keys =>
@@ -227,9 +257,26 @@ theorem request_redeem_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.st
         simpa using q
     · have a := a fun q => zero (o.elim (fun z => absurd z.1 q) (·.2.accounts))
       cases a with
-      | redeem run kq alone lot =>
-        obtain ⟨a1, -, a3, a4, -, a5⟩ := LpAsked.redeem_asked l.input l.program (by omega) run l.spaced l.lengths keys kq alone lot
-        exact ⟨a1, a3, a4, a5⟩
+      | redeem _ kq =>
+        have none : pairsOf (byteArrayRead x.data 0) = none := by rw [op]; rfl
+        have lot (q : ¬ LpAsked.Lotless s x.dataAt) : CallRules.KeyApart s arr 10 [0, 3, 4, 5] ∧
+            Zeroes (roomOf s) s arr x.programAt 11 9 10 :=
+          have all := o.elim (fun z => absurd z.1 q) (·.2.accounts)
+          ⟨l.apart all none (by decide) (by decide), zero all⟩
+        obtain ⟨a1, -, a3, -, a4, a5, a6⟩ := LpAsked.redeem_asked l.input l.program (by omega) run l.spaced l.lengths keys kq
+          (fun q => o.elim (·.2.2) fun z => absurd q z.1) lot
+        have a4 := a4 l.data
+        have many : 10 ≤ x.metas.length := o.elim (fun q => Nat.le_of_eq q.2.1.accounts.symm) fun q => by rw [q.2.accounts]; decide
+        have key (j : UInt64) (lj : j.toNat < 10) : nameOf s arr j = x.key j.toNat := (l.shows j (by omega)).key
+        rw [byte, l.keeps.data_quad b (by rw [size]; decide), l.keeps.data_quad b (by rw [size]; decide),
+          l.keeps.data_word b (by rw [size]; decide), l.keeps.data_word b (by rw [size]; decide),
+          l.keeps.data_word b (by rw [size]; decide), key 1 (by decide), key 0 (by decide), key 6 (by decide),
+          key 5 (by decide)] at a4
+        refine ⟨a1, a3, a4, ?_, a6⟩
+        rcases o with ⟨-, o, e⟩ | ⟨q, o⟩
+        · exact .inl ⟨o.accounts, e⟩
+        · exact .inr ⟨o.accounts, a5.resolve_left fun e =>
+            (lot q).1 4 (by simp) (congrArg (fun y => readPubkey s (y + 8)) e)⟩
   | founding o => exact (not_founding o op (by decide) (by decide)).elim
   | passing o => exact (not_passing o op (by decide)).elim
   | identity o | settling o | collecting o | asserting o | depositing o | returning o => exact (o.other op (by decide)).elim

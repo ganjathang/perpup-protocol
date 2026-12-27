@@ -374,6 +374,8 @@ theorem Keeps.data_byte (k : Keeps x s) (b : x.Small) {o : Nat} (l : o < x.data.
 
 theorem Keeps.data_half (k : Keeps x s) (b : x.Small) {o : UInt64} (l : o.toNat + 2 ≤ x.data.size) :
     s.readU16 (x.dataAt + o) = byteArrayReadU16 x.data o.toNat := MemBytes.readU16_byteArray_at_of_mem l fun _ h => k.data_byte b h
+theorem Keeps.data_quad (k : Keeps x s) (b : x.Small) {o : UInt64} (l : o.toNat + 4 ≤ x.data.size) :
+    s.readU32 (x.dataAt + o) = byteArrayReadU32 x.data o.toNat := MemBytes.readU32_byteArray_at_of_mem l fun _ h => k.data_byte b h
 theorem Keeps.data_word (k : Keeps x s) (b : x.Small) {o : UInt64} (l : o.toNat + 8 ≤ x.data.size) :
     s.readU64 (x.dataAt + o) = byteArrayReadU64 x.data o.toNat := MemBytes.readU64_byteArray_at_of_mem l fun _ h => k.data_byte b h
 theorem Keeps.data_key (k : Keeps x s) (b : x.Small) {o : UInt64} (l : o.toNat + 32 ≤ x.data.size) :

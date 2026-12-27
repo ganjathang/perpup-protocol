@@ -176,13 +176,13 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
     obtain ⟨a, b⟩ := LpTerminal.orphan_pass i mine stack run spaced lens kp km kf
     exact ⟨_, fun _ m => m, by decide, a, none, LpKeys.orphan_bound i less run, fun j m => named_bound (small rfl) m, b⟩
   | deposit run kq =>
-    obtain ⟨a, d, free, mark, b⟩ := LpAsked.deposit_asked i mine less run spaced lens kp kq
+    obtain ⟨a, d, free, mark, -, b⟩ := LpAsked.deposit_asked i mine less run spaced lens kp kq
     obtain ⟨g, known⟩ := LpKeys.deposit_bound i less run
     refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, asked g d, b⟩
     obtain rfl := List.mem_singleton.mp m
     exact ⟨by decide, .inr free, .inr (.inl mark)⟩
   | redeem run kq alone lot =>
-    obtain ⟨a, d, free, mark, made, b⟩ := LpAsked.redeem_asked i mine less run spaced lens kp kq alone lot
+    obtain ⟨a, d, free, mark, -, made, b⟩ := LpAsked.redeem_asked i mine less run spaced lens kp kq alone lot
     obtain ⟨g, known⟩ := LpKeys.redeem_bound i less run
     refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, asked g d, b⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m

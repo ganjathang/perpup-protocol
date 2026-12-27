@@ -276,11 +276,12 @@ theorem release_of_market {m release verifier program : UInt64} {u : Unit} {s t 
 /-- What `markEmptied` does behind the flag: at most it clears the recommended market of the slot at `a`. -/
 theorem recommendation_only {a k : UInt64} {u : Unit} {s t : SvmState} (w : a.toNat + 232 < 2 ^ 64)
     (h : (do if (← pubkeyEq (a + 200) k) then clearKey (a + 200)) s = .ok u t) :
-    ∀ p : UInt64, p.toNat < a.toNat + 200 ∨ a.toNat + 232 ≤ p.toNat → t.mem p = s.mem p := by
-  intro p out
+    (∀ p : UInt64, p.toNat < a.toNat + 200 ∨ a.toNat + 232 ≤ p.toNat → t.mem p = s.mem p) ∧
+      readPubkey t (a + 200) = if readPubkey s (a + 200) = readPubkey s k then Pubkey.zero else readPubkey s (a + 200) := by
   obtain ⟨c, x, h1, h⟩ := bind_ok.mp h
-  obtain ⟨-, q⟩ := (pubkeyEq_ok_iff ..).mp h1
-  rw [q] at h
+  obtain ⟨same, q⟩ := (pubkeyEq_ok_iff ..).mp h1
+  rw [q, same] at h
+  simp only [decide_eq_true_eq] at h
   split at h
   · have at_ (o : UInt64) (l : o.toNat ≤ 24) : (a + 200 + o).toNat = a.toNat + 200 + o.toNat := by
       have b : (a + 200).toNat = a.toNat + 200 := plus (by simp; omega)
@@ -295,15 +296,30 @@ theorem recommendation_only {a k : UInt64} {u : Unit} {s t : SvmState} (w : a.to
     obtain ⟨_, s1, h1, h⟩ := bind_ok.mp h
     obtain ⟨_, s2, h2, h⟩ := bind_ok.mp h
     obtain ⟨_, s3, h3, h⟩ := bind_ok.mp h
-    rw [store64_ok.mp h, (wrote64 s3 (by omega)).mem p (by omega), store64_ok.mp h3, (wrote64 s2 (by omega)).mem p (by omega),
-      store64_ok.mp h2, (wrote64 s1 (by omega)).mem p (by omega), store64_ok.mp h1, (wrote64 s (by omega)).mem p (by omega)]
-  · rw [(pure_ok.mp h).2]
+    have w1 := store64_ok.mp h1 ▸ wrote64 s (p := a + 200 + 0) (v := 0) (by omega)
+    have w2 := store64_ok.mp h2 ▸ wrote64 s1 (p := a + 200 + 8) (v := 0) (by omega)
+    have w3 := store64_ok.mp h3 ▸ wrote64 s2 (p := a + 200 + 16) (v := 0) (by omega)
+    have w4 := store64_ok.mp h ▸ wrote64 s3 (p := a + 200 + 24) (v := 0) (by omega)
+    have r1 : s1.readU64 (a + 200 + 0) = 0 := by rw [store64_ok.mp h1]; exact SvmState.readU64_writeU64_same ..
+    have r2 : s2.readU64 (a + 200 + 8) = 0 := by rw [store64_ok.mp h2]; exact SvmState.readU64_writeU64_same ..
+    have r3 : s3.readU64 (a + 200 + 16) = 0 := by rw [store64_ok.mp h3]; exact SvmState.readU64_writeU64_same ..
+    have r4 : t.readU64 (a + 200 + 24) = 0 := by rw [store64_ok.mp h]; exact SvmState.readU64_writeU64_same ..
+    refine ⟨fun p out => ?_, ?_⟩
+    · rw [w4.mem p (by omega), w3.mem p (by omega), w2.mem p (by omega), w1.mem p (by omega)]
+    · rw [ite_eq_left (by assumption)]
+      rw [← w2.r64 (by omega) (by omega), ← w3.r64 (by omega) (by omega), ← w4.r64 (by omega) (by omega), UInt64.add_zero] at r1
+      rw [← w3.r64 (by omega) (by omega), ← w4.r64 (by omega) (by omega)] at r2
+      rw [← w4.r64 (by omega) (by omega)] at r3
+      unfold readPubkey
+      rw [r1, r2, r3, r4]; rfl
+  · rw [(pure_ok.mp h).2]; exact ⟨fun _ _ => rfl, (ite_eq_right (by assumption)).symm⟩
 
 /-- **A successful `markEmptied` asked the program that the market's release names as its Verifier, about that release,
     that market, its pool and its share mint: the accounts at positions 3 to 6 carry the keys that the record at
     position 1 names, and the call hands on exactly these accounts.** At the call every byte from the stack pointer of the entry on
-    is still that of the entry. The flag is written after the call succeeded, behind it at most the recommendation in the
-    account at position 0 is cleared, and at the end the flag is 1. -/
+    is still that of the entry. The flag is written after the call succeeded. Behind it the recommendation in the account at
+    position 0 becomes zero if it is the key of the market in the state `x` with the flag, and stays if not. Nothing else is
+    written after the flag, and at the end the flag is 1. -/
 theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEmptied arr program s = .ok u t)
     (i : Input s arr 7) (room : 2048 ≤ s.stackSp.toNat) :
     (readPubkey s (Acc s arr 3 + 8) = readPubkey s (Acc s arr 1 + 88 + Mkt.release) ∧
@@ -317,6 +333,8 @@ theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEm
       Asked v buf (Acc s arr 2) (Acc s arr 3) (Acc s arr 4) (Acc s arr 5) (Acc s arr 6) ∧
       storeU8 (Acc s arr 1 + 88) Mkt.emptied 1 w = .ok () x ∧
       (∀ p : UInt64, p.toNat < (Acc s arr 0).toNat + 200 ∨ (Acc s arr 0).toNat + 232 ≤ p.toNat → t.mem p = x.mem p) ∧
+      (readPubkey t (Acc s arr 0 + 200) = if readPubkey x (Acc s arr 0 + 200) = readPubkey x (Acc s arr 1 + 8) then Pubkey.zero
+        else readPubkey x (Acc s arr 0 + 200)) ∧
       t.readU8 (Acc s arr 1 + 88 + Mkt.emptied) = 1 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have low := i.low
@@ -434,9 +452,10 @@ theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEm
   have a1 := i.acc 1 (by decide)
   have slot : d + Slot.recommended = Acc s arr 0 + 200 := by
     rw [ed, v0, UInt64.add_assoc]; rfl
-  have rest := recommendation_only (a := Acc s arr 0) (by unfold RegisterHandlers.Acc; have := a0.2; omega) (slot ▸ h)
+  rw [show AccountView.keyPtr market = Acc s arr 1 + 8 from congrArg (· + 8) v1] at h
+  obtain ⟨rest, now⟩ := recommendation_only (a := Acc s arr 0) (by unfold RegisterHandlers.Acc; have := a0.2; omega) (slot ▸ h)
   refine ⟨⟨rel, status, ver, market4, pool5, mint6⟩, buf, v, w, x,
-    fun p l => (still p (Nat.le_trans both.low l)).trans (both.mem p l fun z => z), call, list, written, rest, ?_⟩
+    fun p l => (still p (Nat.le_trans both.low l)).trans (both.mem p l fun z => z), call, list, written, rest, now, ?_⟩
   have e : (Acc s arr 1 + 88 + Mkt.emptied).toNat = (Acc s arr 1).toNat + 100 := by
     rw [UInt64.add_assoc]; exact plus (by unfold RegisterHandlers.Acc; have := a1.2; change _ + 100 < _; omega)
   have far : (Acc s arr 1 + 88 + Mkt.emptied).toNat < (Acc s arr 0).toNat + 200 ∨
