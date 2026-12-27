@@ -56,6 +56,8 @@ include!("lp/register.rs");
 include!("lp/client.rs");
 include!("lp/rights.rs");
 include!("lp/exits.rs");
+include!("lp/wait.rs");
+include!("lp/early_deposit.rs");
 include!("lp/faults.rs");
 include!("lp/differential.rs");
 include!("lp/identity.rs");

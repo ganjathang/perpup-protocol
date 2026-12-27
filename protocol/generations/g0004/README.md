@@ -702,6 +702,29 @@ They leave open:
   shares avoids that; `lastShares` of `client/pool-values.mjs` suggests one and blocks nothing.
 - While such a rest exists the pool is not empty: it takes joiners, at a price that includes the buffer.
 
+### Suites for the wait, the freeze and the deposit
+
+| Suite in `harness/tests/` | What it runs |
+| --- | --- |
+| `lp/wait.rs` | Locked shares while a trader keeps the position, the whole of it or one unit: 24 settlements over more than 213,600 slots are refused (1443). From that state each of four things ends the wait, and the cohort and its lots are paid to the atom: the trader closes, another trader takes the pool's side, a deposit, or nobody updates the price until the market is resolved |
+| `lp/early_deposit.rs` | A deposit executed while fees wait and one executed after `SettleFees` leave the same shares, returned amount, capital and fee counters, also where the fee carry adds an atom to the pool's part |
+| `frozen.rs` | Core's vault, the treasury's account or a holder's account frozen by the collateral's issuer, one at a time, for the instructions of the Curve, the Wrapper and Core that move collateral |
+
+What `frozen.rs` finds:
+
+- A frozen **vault** refuses, with the Token program's error 17, the graduation, every payment into or out of Core, and every instruction that has to settle
+  fees or take the buffer. The Curve's trades, sweep and recovery, requests, cancellations, the return of a request while
+  no fee waits, the collection of what is already in an escrow, and trades in Core go on. A full curve that cannot
+  graduate can be reopened after ten minutes and sold.
+- A frozen **treasury account** refuses `ClaimFees` (1455) and `SweepV1` (1164) into that account, and nothing else. Both take any other
+  usable account of the treasury's owner, which anyone can create. Until one is named, the rent of a graduated curve's two
+  escrows also waits, which goes to whoever paid it.
+- A frozen **holder account** takes and gives nothing: a purchase, deposit or payment into Core out of it (Token 17), a
+  sale into it (1175), a cancellation, collection, resolved redemption (1428) or withdrawal (Token 17) into it is
+  refused. Where the holder names the destination, another account of theirs serves (the Curve's `SellV1` takes any
+  usable account of the collateral). An execution that cannot deliver to it goes through, and the amount stays owed in
+  the deposit escrow.
+
 ## Getting out with a key and a public node
 
 `client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
