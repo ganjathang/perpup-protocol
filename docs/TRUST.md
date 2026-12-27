@@ -19,12 +19,12 @@ Four things end the wait in the harness suite [`lp/wait.rs`](../protocol/generat
 - a deposit that is large enough;
 - nobody updates the price until the market can be wound down and is resolved.
 
-**What no theorem about it can show.** The proofs are about the Lean source of the programs and a model of the Solana runtime. These points lie outside both:
+**Runtime assumptions and other limits.** The proofs are about the Lean source of the programs and a model of the Solana runtime. They rely on these points or do not cover them:
 
 - **Addresses do not collide.** Program addresses are SHA-256 digests. That two different lists of seeds never give the same address is assumed, as everywhere on Solana. The theorems name the lists for which they need it.
-- **The validator keeps its rules.** Only the program that owns an account writes its data, only that program signs for its derived addresses, and a failed transaction leaves nothing behind. The proofs take these rules from the model or as premises.
-- **An unused reservation can lose its rent.** Core lets anybody pay into the buffer of a market. One atom in the market of an unused reservation keeps it from being closed, and its rent stays there. No money of a curve or a pool is in it, and the pool can start with another number.
-- **The issuer of the quote token can freeze an account.** A payout from or to a frozen account fails until it is unfrozen.
+- **The validator keeps its rules.** Only the program that owns an account can change its data. Only the program that an address is derived for can sign for it, or let a program it calls use that signature. A failed transaction changes nothing in the protocol's accounts; its fee is still paid.
+- **An unused reservation can lose its rent.** Anybody can pay into the buffer or the insurance of its market. One atom there is enough: Core then refuses to close the market. That this rent stays there for good is read from the programs, not proved. No money of a curve or a pool is in it, and the pool can start with another number.
+- **The issuer of the quote token can freeze accounts.** A frozen account can neither send nor receive. Some instructions then fail. Others go through and the payment stays owed, and the owner can collect it into another account of theirs. A frozen vault stops the start of new markets and every payment out of it.
 
 ## Generation 3
 
