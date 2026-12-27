@@ -11,7 +11,7 @@ import * as lp from '../../g0003/client/instructions/lp.mjs';
 import {refreshPortfolio} from '../../g0003/client/instructions/market.mjs';
 import {poolValues} from '../../g0003/client/pool-values.mjs';
 import {freeLot} from './lots.mjs';
-import {RECORD_OWNER, RECORD_SIZE} from './pool-accounts.mjs';
+import {RECORD_OWNER, RECORD_SIZE, readRecord} from './pool-accounts.mjs';
 import {REDEEM_FLAGS} from './pool-values.mjs';
 import {REQUEST_STATE} from './pool-accounts.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
@@ -56,6 +56,13 @@ async function mine(site, node, wallet, key, kind) {
   return (await newest(node, await node.list(site.wrapper, RECORD_SIZE[kind], RECORD_OWNER[kind], wallet)))
     .map(account => ({address: account.address, ...decodeAccount(kind === 'lot' ? 'lot' : 'lpRequest', account.data)}))
     .filter(found => found.pool === key);
+}
+
+/** The request of this number, read at its address so that no listing is needed; empty where there is none. */
+async function numbered(site, node, wallet, key, nonce) {
+  const address = lpRequestAddress(site.wrapper, key, wallet, nonce);
+  const [account] = await node.load([address]);
+  return readRecord('request', account, site.wrapper) ? [{address, ...decodeAccount('lpRequest', account.data)}] : [];
 }
 
 /** The instruction that executes a request of the released pool. */
@@ -131,7 +138,8 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
       maxForfeit: args.maxForfeit, rentBase: rent.base, rentPerByte: rent.perByte})];
   }
   const state = command === 'collect' ? REQUEST_STATE.collectible : REQUEST_STATE.pending;
-  const found = chooseRequest(await mine(site, node, wallet, key, 'request'), state, args.nonce);
+  const records = args.nonce === undefined ? await mine(site, node, wallet, key, 'request') : await numbered(site, node, wallet, key, args.nonce);
+  const found = chooseRequest(records, state, args.nonce);
   const request = found.address;
   if (command === 'collect') return [lp.collectRequest(c, {owner: wallet, request, quoteAccount: userQuote, shareAccount: userShares})];
   const deposit = found.kind === 0;

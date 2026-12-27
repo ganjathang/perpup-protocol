@@ -9,7 +9,7 @@ import {FEED} from './adapter-accounts.mjs';
 import {recordPrice, refreshMarket} from './instructions/adapter.mjs';
 import * as lp from './instructions/lp.mjs';
 import {freeLot} from './lots.mjs';
-import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, lotAddress, readRecord} from './pool-accounts.mjs';
+import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, lotAddress, readRecord, requestAddress} from './pool-accounts.mjs';
 import {REDEEM_FLAGS, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
 import {newest, readable} from './reads.mjs';
 import {need, portfolioAfter, portfolioOf, refreshed} from './refreshed.mjs';
@@ -50,9 +50,16 @@ async function redemptionFigures(site, node, wallet, pool, shares, flags) {
   return `now ${shares} shares would pay ${pay}, giving up ${givenUp.unpaidProfit} of unpaid gain and ${givenUp.buffer} of the buffer${locked}`;
 }
 
-/** The request that `command` acts on: the one named, or the only one in that state. */
+/**
+ * The request that `command` acts on: the one named, read at its address so that no listing is needed, or the only one
+ * in that state among those listed.
+ */
 async function requestOf(site, node, wallet, pool, state, nonce) {
-  return chooseRequest(await recordsOf(site, node, 'request', pool.pool, wallet), state, nonce);
+  if (nonce === undefined) return chooseRequest(await recordsOf(site, node, 'request', pool.pool, wallet), state, nonce);
+  const address = requestAddress(site.wrapper, pool.pool, wallet, nonce);
+  const [account] = await node.load([address]);
+  const record = readRecord('request', account, site.wrapper);
+  return chooseRequest(record ? [{address, ...record}] : [], state, nonce);
 }
 
 /** The settlement with the recorded price brought to the market in front, where that passes. */

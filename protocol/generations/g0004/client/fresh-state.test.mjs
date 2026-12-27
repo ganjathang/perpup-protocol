@@ -9,6 +9,7 @@ import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {MAGIC, SIZE} from './core-accounts.mjs';
 import {PORTFOLIO, SITE, address, portfolio} from './exit-fixtures.mjs';
 import {RELEASED} from './lines.mjs';
+import {requestAddress} from './pool-accounts.mjs';
 import {POOL_COMMANDS} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {endInstructions} from './released-end.mjs';
@@ -38,6 +39,28 @@ test('collect takes the request as it is now, not as the listing showed it', asy
   assert.equal(instruction.keys[2].pubkey, REQUEST);
   const [released] = await releasedInstructions(SITE, movedOn, WALLET, 'collect', ARGS, {record: {}, key: POOL, context: POOL_ACCOUNTS});
   assert.equal(released.keys[2].pubkey, REQUEST);
+});
+
+/** A node that lists nothing and has the request, in `state`, at the address its number gives. */
+const unlisted = state => ({list: async () => [], load: async keys => keys.map(key =>
+  (key === requestAddress(SITE.wrapper, POOL, WALLET, 3) ? request(state) : null))});
+
+test('a request named by its number is read at its address, also where the node lists nothing', async () => {
+  const lines = {
+    'this line': (node, command, args) => POOL_COMMANDS[command](SITE, node, WALLET, args, {...POOL_ACCOUNTS, price: address(69),
+      mintRef: address(70), record: {}}),
+    'the released line': (node, command, args) => releasedInstructions(SITE, node, WALLET, command, args,
+      {record: {}, key: POOL, context: POOL_ACCOUNTS}),
+  };
+  const at = requestAddress(SITE.wrapper, POOL, WALLET, 3);
+  for (const [name, run] of Object.entries(lines)) {
+    for (const [command, state] of [['execute', 0], ['cancel', 0], ['collect', 3]]) {
+      const [instruction] = await run(unlisted(state), command, {...ARGS, nonce: 3});
+      assert.ok(instruction.keys.some(({pubkey}) => pubkey === at), `${name}: ${command}`);
+      await assert.rejects(run(unlisted(state), command, {...ARGS, nonce: 4}), /there is no such request/, `${name}: ${command} of another number`);
+    }
+    await assert.rejects(run(unlisted(3), 'execute', {...ARGS, nonce: 3}), /there is no such request/, `${name}: not pending`);
+  }
 });
 
 /** A node that has this portfolio and no market at all. */

@@ -877,6 +877,7 @@ LAMPORTS` bounds the rent in all, and above 2,575 lamports a byte it has to be n
 option that a command does not use is refused.
 
 With one request open, `execute`, `cancel` and `collect` take it. With several, name one with `--nonce` (from `status`).
+With `--nonce` they read the request at its address, so this also works where the node lists no accounts.
 `execute` pays the accounts that the request recorded and refuses an option that names others.
 
 ### Exit codes and recovery
