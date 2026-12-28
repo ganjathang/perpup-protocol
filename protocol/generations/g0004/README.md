@@ -52,6 +52,10 @@ toolchain and pins are unchanged since an earlier `--dev` run. **It is not the r
 at any time. The tests of the build's own steps need no Lean:
 `node --test protocol/generations/g0004/schedule.test.mjs`.
 
+`sources/testing/faults.mjs` lists the faulty Wrappers, each with the tests that have to refuse or catch it.
+`node protocol/generations/g0004/harness/faults.mjs` runs exactly these tests and fails if one of them does not run, or does
+not load every fault that names it.
+
 ## Graduation in two steps
 
 Upstream's Core creates a market without a price, and takes its first price in a later slot. A graduation therefore has two

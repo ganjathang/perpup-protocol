@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { problemOf, testsOf } from './harness/faults.mjs';
+import { FAULTS, FIXTURES } from './sources/testing/faults.mjs';
 
 const scheduler = fileURLToPath(new URL('schedule.mjs', import.meta.url));
 const library = fileURLToPath(new URL('build-lib.sh', import.meta.url));
@@ -286,6 +288,29 @@ test('a fault list that fails or is empty stops the build', () => {
     assert.equal(result.status, 1);
     assert.doesNotMatch(result.stdout, /went-on/);
   }
+});
+
+test('every fault names the tests that run it, and a fixture is no fault', () => {
+  const tests = testsOf(FAULTS);
+  assert.deepEqual([...new Set([...tests.values()].flat())].sort(), Object.keys(FAULTS).sort());
+  for (const name of Object.keys(FIXTURES)) assert.ok(!(name in FAULTS), name);
+  for (const test of tests.keys()) {
+    const [suite, name] = test.split(':');
+    const folder = new URL(`harness/tests/${suite}/`, import.meta.url);
+    const found = readdirSync(folder).filter(file => readFileSync(new URL(file, folder), 'utf8').includes(`#[test]\nfn ${name}() {`));
+    assert.equal(found.length, 1, test);
+  }
+  for (const without of [{}, { a: {} }, { a: { tests: [] } }, { a: { tests: ['no_suite'] } }]) assert.throws(() => testsOf(without));
+});
+
+test('a fault that its test does not load, or loads without being named, is reported', () => {
+  const passed = '[changed build] a\n[changed build] extra_capital\ntest x ... [changed build] b\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured';
+  const none = 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured';
+  assert.equal(problemOf('s:x', ['a', 'b'], passed, 0), null);
+  assert.match(problemOf('s:x', ['a', 'b', 'c'], passed, 0), /does not run c/);
+  assert.match(problemOf('s:x', ['a'], passed, 0), /runs b, which/);
+  assert.match(problemOf('s:x', ['a', 'b'], passed, 101), /did not run and pass/);
+  assert.match(problemOf('s:x', [], none, 0), /did not run and pass/);
 });
 
 // The four folders of proofs as build.sh stages and plans them.

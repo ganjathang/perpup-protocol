@@ -45,7 +45,9 @@ fn bytes_with(replaced: &[(&str, &str)], role: &str) -> Vec<u8> {
     replaced.iter().find(|(r, _)| *r == role).map_or_else(|| program_bytes(role), |(_, path)| std::fs::read(path).unwrap())
 }
 /// The build `name` of `sources/testing/faults.mjs`; HARNESS_FAULTS is the directory that the build wrote.
+/// `harness/faults.mjs` reads from the line printed here which faults a test runs.
 fn changed_build(name: &str) -> String {
+    println!("[changed build] {name}");
     format!("{}/fault_{name}.so", std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory"))
 }
 

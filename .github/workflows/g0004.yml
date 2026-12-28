@@ -159,14 +159,14 @@ jobs:
         run: &fetch-crates |
           rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' ../../rust-toolchain.toml)" --profile minimal
           cargo fetch --locked
-      # The two tests of the faulty Wrappers are the `faults` job.
+      # The tests of the faulty Wrappers are the `faults` job.
       - name: Run the harness
         env:
           HARNESS_PROFILE: ${{ matrix.profile }}
           HARNESS_RESULTS: ${{ runner.temp }}/exit-orders
-        run: >
-          protocol/generations/g0004/harness/run.sh --
-          --skip faulty_wrappers_cannot_graduate --skip faulty_share_accounting_is_caught
+        run: |
+          skips="$(node protocol/generations/g0004/harness/faults.mjs --skip)"
+          protocol/generations/g0004/harness/run.sh -- $skips
       # One file for each run of `harness/tests/orders.rs`: commit, program fingerprints, order and amounts.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }} # also after a failed run, whose file says how far it got
@@ -199,27 +199,14 @@ jobs:
         with:
           name: g0004-programs-${{ needs.programs.outputs.artifact-attempt }}
           path: protocol/.build/generations/g0004/components
-      - name: Check that a test names every fault
-        run: |
-          tests=protocol/generations/g0004/harness/tests
-          faults="$(node protocol/generations/g0004/sources/testing/faults.mjs)"
-          [[ -n "$faults" ]]
-          for fault in $faults; do
-            grep -rqE "\"$fault\"|fault_$fault\.so" "$tests" ||
-              { echo "no test runs the faulty Wrapper $fault" >&2; exit 1; }
-          done
       - name: Check the released programs
         run: *check-released
       - name: Fetch locked Rust dependencies for offline tests
         working-directory: *harness-directory
         run: *fetch-crates
-      # Each test fails unless its faulty Wrappers are refused or caught. A name that matches no test is a failure too.
+      # `sources/testing/faults.mjs` names the tests of each fault. They run here and nowhere else, and each has to load every
+      # fault that names it.
       - name: Run the faulty Wrappers
         env:
           HARNESS_PROFILE: ${{ matrix.profile }}
-        run: |
-          log="$RUNNER_TEMP/faults.log"
-          for case in graduation:faulty_wrappers_cannot_graduate lp:faulty_share_accounting_is_caught; do
-            protocol/generations/g0004/harness/run.sh --test "${case%%:*}" -- --exact "${case#*:}" 2>&1 | tee "$log"
-            grep -q '^test result: ok\. 1 passed' "$log"
-          done
+        run: node protocol/generations/g0004/harness/faults.mjs
