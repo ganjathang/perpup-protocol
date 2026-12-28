@@ -3,7 +3,7 @@
 //! One dex of the pinned Core with one market, a pool whose matcher is the program under test, and traders.
 //! Money and contracts are in millionths; a mark of 1.000000 makes a basis point 100 price ticks.
 
-use generation_4_harness::{pinned_elf, runtime};
+use generation_4_harness::{pinned_elf, runtime, TRADING_FEE_BPS};
 use litesvm::LiteSVM;
 use solana_account::Account;
 use solana_address::Address;
@@ -182,7 +182,7 @@ pub fn word(data: &[u8], at: usize) -> u64 {
 }
 
 impl World {
-    /// A market at a mark of 1 with a trading fee of 10 bps, and a pool of `money` with these settings.
+    /// A market at a mark of 1 with the trading fee `TRADING_FEE_BPS`, and a pool of `money` with these settings.
     pub fn new(money: u64, settings: Settings) -> Self {
         Self::at(MARK, money, settings)
     }
@@ -298,7 +298,7 @@ impl World {
         let mut data = vec![2u8];
         // initial and maintenance margin, liquidation and trade fee, largest step and position, age limit,
         // smallest margin, funding, front limit
-        for number in [3_334, 1_667, 50, 10, MAX_MOVE_BPS, 10_000_000 * ONE, STALENESS, 1, 0, 5_000u64] {
+        for number in [3_334, 1_667, 50, TRADING_FEE_BPS, MAX_MOVE_BPS, 10_000_000 * ONE, STALENESS, 1, 0, 5_000u64] {
             data.extend_from_slice(&number.to_le_bytes());
         }
         let admin = self.admin.pubkey();

@@ -7,6 +7,7 @@
 //!
 //! Every row's result comes from the rule and Core's money as this file and `wallet/model.rs` compute them.
 
+use generation_4_harness::TRADING_FEE_BPS;
 use solana_account::Account;
 use solana_address::Address;
 use solana_instruction::{AccountMeta, Instruction};
@@ -18,7 +19,6 @@ use crate::model::{difference, fee, Line};
 use crate::compiled;
 use crate::world::{beside, put, Ask, Cost, Owner, Settings, World, CORE, MARK, MATCHER, MINT, ONE, TOKEN, WORKING};
 
-const TRADE_FEE_BPS: u64 = 10;
 /// Core's band, the initial margin less the maintenance margin of the harness's market.
 const BAND_BPS: u64 = 1_667;
 const MAX_PRICE: u64 = 1_000_000_000_000;
@@ -325,7 +325,7 @@ fn row(state: &mut State, label: &str, order: Order) -> Filled {
                 assert_eq!(state.w.position(pool), pool_position - signed, "{label}, {kind:?}: the pool");
                 let reduces = if ask.buys { seen.position < 0 } else { seen.position > 0 };
                 let paid = difference(qty, price, state.terms.mark)
-                    + if reduces { 0 } else { fee(qty, state.terms.mark, TRADE_FEE_BPS) };
+                    + if reduces { 0 } else { fee(qty, state.terms.mark, TRADING_FEE_BPS) };
                 assert_eq!(money - state.w.money(state.holder.portfolio), paid, "{label}, {kind:?}: money");
             }
             (Err(error), Err(code)) => {

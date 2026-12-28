@@ -5,6 +5,7 @@
 
 use std::process::Command;
 
+use generation_4_harness::TRADING_FEE_BPS;
 use serde_json::Value;
 
 use crate::world::{sell, Owner, World, MARK, ONE, WORKING};
@@ -18,7 +19,7 @@ fn client(money: u64, units: u64) -> Value {
            baseCapacity: 100000000n}};
          const ask = {{takerBuys: 0n, oldPrice: 0n, makerSide: 0n, qty: {units}n, mark: {MARK}n, bandBps: 1667n,
            makerContracts: 0n}};
-         const market = {{imBps: 3334n, mmBps: 1667n, feeBps: 10n, minMargin: 1n}};
+         const market = {{imBps: 3334n, mmBps: 1667n, feeBps: {TRADING_FEE_BPS}n, minMargin: 1n}};
          const got = quote({{money: {money}n, ...settings}}, ask);
          console.log(JSON.stringify(got.error ? {{error: Number(got.error)}} : {{price: String(got.price), qty: String(got.qty),
            ok: poolCanFund({{capital: {money}n, totalLockedMm: 0n}}, ask, got, market)}}));"

@@ -4,10 +4,10 @@
 // Every case runs twice: with a plain key and with a wallet program's address in its place. Both use the same trading
 // account and token accounts, so that the records can be compared.
 
+use generation_4_harness::TRADING_FEE_BPS;
 use model::{difference, fee, Line};
 use solana_program_runtime::solana_sbpf::program::BuiltinFunctionDefinition;
 
-const TRADE_FEE_BPS: u64 = 10;
 /// The pool's four fifths of the reward pot, and the market's buffer in basis points of the curve's target.
 const POOL_SHARE_BPS: u64 = 8_000;
 const TARGET_BUFFER_BPS: u64 = 80;
@@ -204,7 +204,7 @@ fn a_program_wallet_opens_an_account_pays_in_trades_and_withdraws() {
         let (mine, pools) = (world.position(&p, holder.portfolio()).unwrap(), world.position(&p, p.portfolio).unwrap());
         assert_eq!((mine.raw, pools.raw), (quantity, quantity));
         assert_ne!(mine.side, pools.side);
-        let costs = difference(quantity, price, mark) + fee(quantity, mark, TRADE_FEE_BPS);
+        let costs = difference(quantity, price, mark) + fee(quantity, mark, TRADING_FEE_BPS);
         assert_eq!(world.booked(holder), paid - costs);
 
         let out = 100 * USDC;
@@ -294,7 +294,7 @@ fn a_program_wallet_redeems_after_the_market_ended() {
     base.trade(&p, "tom", true, false, largest);
     let price = mark + line.distance(mark, largest, 0, largest);
     // the pool gets the price difference and pays its own fee; both fees go to the reward pot, four fifths of it back
-    let own_fee = fee(largest, mark, TRADE_FEE_BPS);
+    let own_fee = fee(largest, mark, TRADING_FEE_BPS);
     let reward = 2 * own_fee;
     let capital = TARGET + difference(largest, price, mark) - own_fee + part(reward, POOL_SHARE_BPS, 10_000);
 

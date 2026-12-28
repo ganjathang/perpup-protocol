@@ -10,6 +10,9 @@ use sha2::{Digest, Sha256};
 const PINNED: &str = include_str!("../pinned.json");
 const PINS: &str = include_str!("../../../../upstream-pins.json");
 
+/// The trading fee of the markets that the suites create and compute with, in basis points.
+pub const TRADING_FEE_BPS: u64 = 10;
+
 /// The upstream programs, by the variable that names each.
 const UPSTREAM: [(&str, &str); 2] = [("PERPUP_CORE_ELF", "percolator.so"), ("PERPUP_ADAPTER_ELF", "oracle_adapter.so")];
 
