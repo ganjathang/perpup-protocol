@@ -235,7 +235,7 @@ structure Laid (x : Instr) (s : SvmState) (arr : UInt64) (n : Nat) : Prop where
   id : readPubkey s x.programAt = x.program
   shows : ∀ i : UInt64, i.toNat < x.metas.length → Shows x s (s.readU64 (arr + 8 * i)) i.toNat
   /-- Every position holds the loader's entry for the first position that names the same key. -/
-  place : ∀ i : UInt64, i.toNat < n → ∃ j ≤ i.toNat, s.readU64 (arr + 8 * i) = x.slot j ∧ x.First j ∧ x.key j = x.key i.toNat
+  place : ∀ i : UInt64, i.toNat < x.metas.length → ∃ j ≤ i.toNat, s.readU64 (arr + 8 * i) = x.slot j ∧ x.First j ∧ x.key j = x.key i.toNat
   /-- Position 0 holds the loader's first entry. -/
   first : 0 < n → s.readU64 (arr + 8 * 0) = x.slot 0
   /-- The data and the program's id lie beside every account, and are none of them. -/
@@ -264,7 +264,7 @@ theorem Handed.laid {s : SvmState} {arr : UInt64} {n used : Nat} (H : Handed x s
     top := by omega
     id := H.keeps.program_key b
     shows := fun i l => H.shows b i (all ▸ l)
-    place := H.list
+    place := fun i l => H.list i (all ▸ l)
     first := fun l => by
       obtain ⟨j, lj, e, -⟩ := H.list 0 l
       rwa [Nat.le_zero.mp lj] at e

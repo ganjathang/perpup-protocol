@@ -1106,7 +1106,7 @@ theorem opened_with_signed {x : Instr} {t : SvmState} (b : x.Small) (sizes : Sys
       · have : Curve.aliasNoLastMarket.toNat = 12 * 256 + 7 := rfl
         omega
     have place (i : UInt64) (l : i.toNat < 12) : s.readU64 (arr + 8 * i) = x.slot i.toNat := by
-      obtain ⟨j, -, e, fj, k⟩ := p.place i (by omega)
+      obtain ⟨j, -, e, fj, k⟩ := p.place i (by rw [o.accounts]; exact Nat.lt_succ_of_lt l)
       rw [e, first_same fj (first _ l) k]
     have shows (i : UInt64) (l : i.toNat < 13) := p.shows i (by rw [o.accounts]; exact l)
     have keys : CallRules.KeyApart s arr 1 [0, 2, 3, 4, 9] := by
