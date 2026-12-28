@@ -109,16 +109,18 @@ export function quote({money, depth, ...settings}, ask) {
 /**
  * The largest fill of up to `ask.qty` contracts that Core takes at this quote, as `{price, qty}`, or null where not even one
  * contract goes. Core takes a quote whole or refuses the order whole, so an order is sized before it is sent: `limit` is the
- * order's price limit, `ceilingRoom` what the market's ceiling still lets a fill add. The price never improves with the
- * size, so the largest size is found by halving. Margin is not looked at: see `poolCanFund`.
+ * order's price limit, `ceilingRoom` what the market's ceiling still lets a fill add. A fill adds contracts to the market
+ * only beyond what one of the two sides hands over: the pool, or the taker, who holds `takerHeld` contracts on the other
+ * side of the trade. The price never improves with the size, so the largest size is found by halving. Margin is not looked
+ * at: see `poolCanFund`.
  */
-export function largestFill(pool, ask, {limit, ceilingRoom} = {}) {
+export function largestFill(pool, ask, {limit, ceilingRoom, takerHeld = 0n} = {}) {
   const at = qty => {
     const answer = quote(pool, {...ask, qty});
     if (answer.error || limit === undefined) return answer.error ? null : answer;
     return (ask.takerBuys !== 0n ? answer.price <= limit : answer.price >= limit) ? answer : null;
   };
-  const most = ceilingRoom === undefined || isReducing(ask) ? ask.qty : min(ask.qty, ceilingRoom);
+  const most = ceilingRoom === undefined || isReducing(ask) ? ask.qty : min(ask.qty, takerHeld + max(ceilingRoom, 0n));
   if (most <= 0n) return null;
   const whole = at(most);
   if (whole) return whole;

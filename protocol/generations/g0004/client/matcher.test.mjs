@@ -77,6 +77,11 @@ test('an order is sized to its price limit and to the market\'s ceiling', () => 
     // under the half-spread nothing fits, and with both bounds the tighter one holds
     assert.equal(largestFill(working, all, {limit: away(1_999n)}), null);
     assert.equal(largestFill(working, all, {limit: away(2_500n), ceilingRoom: contracts(5)}).qty, contracts(5));
+    // what the taker hands over adds nothing to the market, so only the rest is bound by the ceiling
+    const holds = {takerHeld: contracts(60)};
+    assert.deepEqual(largestFill(working, all, {...holds, ceilingRoom: 0n}), quote(working, {...all, qty: contracts(60)}));
+    assert.equal(largestFill(working, all, {...holds, ceilingRoom: contracts(7)}).qty, contracts(67));
+    assert.equal(largestFill(working, {...all, qty: contracts(9)}, {...holds, ceilingRoom: 0n}).qty, contracts(9));
     // a fill that reduces the pool is not bound by the ceiling
     const reducing = {...all, makerSide: takerBuys === 1n ? SIDE.long : SIDE.short, makerContracts: contracts(70)};
     assert.deepEqual(largestFill(working, reducing, {ceilingRoom: 0n, limit: away(2_000n)}), {price: away(2_000n), qty: contracts(70)});

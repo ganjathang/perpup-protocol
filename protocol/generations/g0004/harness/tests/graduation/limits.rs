@@ -256,6 +256,31 @@ fn the_client_room_is_what_the_pool_fills() {
     }
 }
 
+/// The market's ceiling binds only what a fill adds to the market, as `largestFill` counts it: an order takes what the
+/// taker hands over to the pool and, beyond that, what the ceiling leaves.
+#[test]
+fn an_order_takes_what_the_taker_hands_over_and_what_the_ceiling_leaves() {
+    let mut world = World::ready_at(PRICE, SHALLOW);
+    world.reserves();
+    let p = world.graduates_at(40_000_000, SHALLOW);
+    let (ceiling, _, _) = world.limits(&p);
+    let alice = world.trader("alice", p, 100_000_000);
+    let bob = world.trader("bob", p, 100_000_000);
+    for buys in [true, false] {
+        for held in [ceiling, 200_000] {
+            let mut world = world.clone();
+            // Alice's position stands against Bob's, and the pool is flat.
+            alice.trades(&mut world, buys, false, held);
+            bob.trades(&mut world, !buys, false, held);
+            assert_eq!(world.contracts(&p), (held, held));
+            let most = held + (ceiling - held);
+            alice.refused(&world, !buys, most + 1);
+            alice.trades(&mut world, !buys, false, most);
+            assert_eq!(world.contracts(&p), (ceiling, ceiling));
+        }
+    }
+}
+
 /// At an old price, and in a market that winds down, the client says that there is no room, whether the pool is flat or
 /// holds the other side. The programs refuse every order, but for one: in wind-down the pool's own position can still be
 /// taken over, at the mark. The client does not offer that as an opening.
