@@ -321,43 +321,49 @@ theorem initPyth_binds (d : Attempt entry 4 2) (ok : d.ok) : ∃ b,
 
 /-! ### Over any history -/
 
-/-- What one instruction makes of the data of an account of this program: nothing, a new pool or Pyth account out of
+/-- What one instruction in `slot` makes of the data of an account of this program: nothing, a new pool or Pyth account out of
 one that begins with four zero bytes, a look at a pool account, or a new price of a Pyth account. -/
-inductive Became (old : ByteArray) : ByteArray → Prop
-  | same : Became old old
-  | opened (slot time : UInt64) (b : Bound) : old.size = 304 → byteArrayReadU32 old 0 = 0 →
+inductive Became (slot : UInt64) (old : ByteArray) : ByteArray → Prop
+  | same : Became slot old old
+  | opened (time : UInt64) (b : Bound) : old.size = 304 → byteArrayReadU32 old 0 = 0 →
       (b.kind = 0 ∨ b.kind = 1) → (b.flags = 0 ∨ b.flags = 1 ∨ b.flags = 2 ∨ b.flags = 3) →
       exponentFits b.dec (biasedWord b.unitByte) = true → paramsFit b.params = true → priceFits b.look.spot = true →
-      Became old (applyWordsBytes old (initWrites slot time b).words)
+      Became slot old (applyWordsBytes old (initWrites slot time b).words)
   | openedPyth (b : PythBound) : old.size = 304 → byteArrayReadU32 old 0 = 0 →
       unitFits (biasedWord b.unitByte) = true → b.maxAge ≤ 86400 → b.confLimit ≤ 10000 →
       Names (applyWordsBytes old (initPythHandler.fields 0 b 0 b).words) kindPyth 0 0 b.unitByte
         ⟨b.maxAge, b.confLimit⟩ b.mint b.account b.feed →
-      Became old (applyWordsBytes old (initPythHandler.fields 0 b 0 b).words)
-  | looked (x : Looked) (slot time : UInt64) (r : Price.Step) (most low high : UInt64) : old.size = 304 →
+      Became slot old (applyWordsBytes old (initPythHandler.fields 0 b 0 b).words)
+  | looked (x : Looked) (time : UInt64) (r : Price.Step) (most low high : UInt64) : old.size = 304 →
       byteArrayReadU64 old 0 = priceDiscriminator → (byteArrayRead old 8 = 0 ∨ byteArrayRead old 8 = 1) →
-      Looks (stateOf old) x slot time r most low high → Became old (applyWordsBytes old (stepWrites r).words)
-  | priced (s : PythSeen) (slot time : UInt64) (r : PythStep) : old.size = 304 →
+      Looks (stateOf old) x slot time r most low high → Became slot old (applyWordsBytes old (stepWrites r).words)
+  | priced (s : PythSeen) (time : UInt64) (r : PythStep) : old.size = 304 →
       byteArrayReadU64 old 0 = priceDiscriminator → byteArrayRead old 8 = 2 →
-      (pythStep s slot time).eval = .ok r → Became old (applyWordsBytes old (pythWords r))
+      (pythStep s slot time).eval = .ok r → Became slot old (applyWordsBytes old (pythWords r))
 
-/-- What a call leaves of every account: its owner and its lamports, and `Became` says what happened to the data. -/
+/-- What a call leaves: the slot, and of every account its owner and its lamports. `Became` says what happened to the
+data. -/
 def Leaves (c c' : Chain) (k : Pubkey) : Prop :=
-  c'.acctOrEmpty k = { c.acctOrEmpty k with data := (c'.acctOrEmpty k).data } ∧
-    Became (c.acctOrEmpty k).data (c'.acctOrEmpty k).data
+  c'.slot = c.slot ∧ c'.acctOrEmpty k = { c.acctOrEmpty k with data := (c'.acctOrEmpty k).data } ∧
+    Became c.slot (c.acctOrEmpty k).data (c'.acctOrEmpty k).data
+
+theorem slot_kept {op : UInt8} {n : Nat} (d : Attempt entry op n) : d.committed.slot = d.c.slot := by
+  unfold Attempt.committed
+  split
+  all_goals rfl
 
 theorem leaves {op : UInt8} {n : Nat} {len : UInt64} {α β : Type} {d : Attempt entry op (n + 1)}
     {H : Handler 1 (Fin (n + 1)) len α β} {v : α} {new : β} (a : Accepted d H v new)
-    (became : Became (dataOf d 0) (newData d 0)) (k : Pubkey) : Leaves d.c d.committed k := by
+    (became : Became d.c.slot (dataOf d 0) (newData d 0)) (k : Pubkey) : Leaves d.c d.committed k := by
   by_cases here : k = d.key 0
   · subst here
     unfold newData dataOf at became
     rw [a.after] at became
-    exact ⟨by rw [a.data], became⟩
+    exact ⟨slot_kept d, by rw [a.data], became⟩
   · have kept := a.only k (fun member => here (List.mem_singleton.mp member))
     unfold Leaves
     rw [kept]
-    exact ⟨rfl, .same⟩
+    exact ⟨slot_kept d, rfl, .same⟩
 
 theorem refresh_fields (time : UInt64) (v : State × PoolSeen) (now : UInt64) (r : Price.Step) :
     (refreshHandler time).fields 0 v now r = stepWrites r := rfl
@@ -394,22 +400,22 @@ theorem call_leaves {op : UInt8} (known : op ≤ 5) (d : Attempt entry op (other
     obtain ⟨b, p, x, fresh, kind, pool, _, fits, data, _⟩ := init_binds d ok
     refine leaves a ?_ k
     rw [data]
-    exact .opened _ _ _ a.size fresh.2 (.inl kind) (pool.sides.elim (fun h => .inl h.1) fun h => .inr (.inl h.1))
+    exact .opened _ _ a.size fresh.2 (.inl kind) (pool.sides.elim (fun h => .inl h.1) fun h => .inr (.inl h.1))
       pool.exponent pool.asked.fit fits
   · obtain ⟨_, _, a⟩ := initHop_accepted d ok
     obtain ⟨b, p, q, x, first, hop, fresh, kind, pool, _, hopSides, flags, _, _, _, fits, data, _⟩ := initHop_binds d ok
     refine leaves a ?_ k
     rw [data]
-    exact .opened _ _ _ a.size fresh.2 (.inr kind) (hop_flags pool.sides hopSides flags) pool.exponent pool.asked.fit
+    exact .opened _ _ a.size fresh.2 (.inr kind) (hop_flags pool.sides hopSides flags) pool.exponent pool.asked.fit
       fits
   · obtain ⟨p, x, r, most, low, high, h⟩ := refresh_did d ok
     refine leaves h.changes ?_ k
     rw [refresh_new h]
-    exact .looked x _ _ r most low high h.changes.size h.marker (.inl h.kind) h.step
+    exact .looked x _ r most low high h.changes.size h.marker (.inl h.kind) h.step
   · obtain ⟨p, q, x, r, most, low, high, h⟩ := refreshHop_did d ok
     refine leaves h.changes ?_ k
     rw [refreshHop_new h]
-    exact .looked x _ _ r most low high h.changes.size h.marker (.inr h.kind) h.step
+    exact .looked x _ r most low high h.changes.size h.marker (.inr h.kind) h.step
   · obtain ⟨_, _, a⟩ := initPyth_accepted d ok
     obtain ⟨b, fresh, asked, data, names⟩ := initPyth_binds d ok
     refine leaves a ?_ k
@@ -418,7 +424,7 @@ theorem call_leaves {op : UInt8} (known : op ≤ 5) (d : Attempt entry op (other
   · obtain ⟨s, r, h⟩ := refreshPyth_did d ok
     refine leaves h.changes ?_ k
     rw [refreshPyth_new h]
-    exact .priced s _ _ r h.changes.size h.marker h.kind h.step
+    exact .priced s _ r h.changes.size h.marker h.kind h.step
 
 /-- The same for every instruction of a history. -/
 theorem step_leaves {dep : Deployment} (is : dep.entrypoint = entry) {c c' : Chain} {ms : List TxAccMeta}
@@ -439,13 +445,13 @@ theorem not_fresh {data : ByteArray} (marker : byteArrayReadU64 data 0 = priceDi
   decide
 
 /-- An opened price account keeps the fixed places through every instruction of the program. -/
-theorem became_same {old new : ByteArray} (opened : Opened old) (b : Became old new) : SameFixed old new := by
+theorem became_same {slot : UInt64} {old new : ByteArray} (opened : Opened old) (b : Became slot old new) : SameFixed old new := by
   cases b with
   | same => exact ⟨rfl, fun _ _ => rfl⟩
-  | opened _ _ _ _ zero => exact absurd zero (not_fresh opened.2)
+  | opened _ _ _ zero => exact absurd zero (not_fresh opened.2)
   | openedPyth _ _ zero => exact absurd zero (not_fresh opened.2)
-  | looked _ _ _ _ _ _ _ size _ _ looks => exact look_keeps size looks
-  | priced _ _ _ r => exact pyth_keeps r
+  | looked _ _ _ _ _ _ size _ _ looks => exact look_keeps size looks
+  | priced _ _ r => exact pyth_keeps r
 
 /-- An opened price account stays: the program never closes one, and never changes a fixed place of it, whatever
 instructions of this program and of others run in between. -/
@@ -454,7 +460,7 @@ theorem fixed_stays (dep : Deployment) {c c' : Chain} {es : List TxEntry} (reach
   refine stays_of_history entry Opened SameFixed (fun _ => ⟨rfl, fun _ _ => rfl⟩)
     (fun _ _ _ h k => ⟨k.1.trans h.1, fun j f => (k.2 j f).trans (h.2 j f)⟩) ?_ dep reached path
   intro dep c c' ms sg ix calls reached step k a get own lamports opened
-  obtain ⟨whole, became⟩ := step_leaves reached.1 step k
+  obtain ⟨-, whole, became⟩ := step_leaves reached.1 step k
   have here : c.acctOrEmpty k = a := by simp only [Chain.acctOrEmpty, get]
   rw [here] at whole became
   have same := became_same opened became
