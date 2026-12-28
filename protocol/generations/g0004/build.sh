@@ -136,7 +136,7 @@ run verify_lake_packages "$upstream"
 
 # The modules of upstream and lean-svm that our Lean files import.
 imports="$(sed -nE 's/^import ((Percolator|LeanSVM)\..*)/\1/p' "$interface"/PerpUpG0004/*.lean "$matcher"/PerpUpG0004/Matcher/*.lean \
-  "$price"/PerpUpG0004/Price/*.lean "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier,register,curve}/PerpUpG0004/*/*.lean "$here"/sources/{register,curve}/proofs/*.lean \
+  "$price"/PerpUpG0004/Price/*.lean "$price"/proofs/*.lean "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier,register,curve}/PerpUpG0004/*/*.lean "$here"/sources/{register,curve}/proofs/*.lean \
   "$proofs"/*.lean "$here"/../g0003/sources/tools/proofs/*.lean "$interface"/*.lean | sort -u | tr '\n' ' ')"
 # shellcheck disable=SC2086
 run lake_upstream build lean-svm:lean-svm LeanSVM $imports
@@ -216,14 +216,6 @@ for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps;
   module_job "$matcher_path" "$matcher/proofs" "$stage/matcher" "$module"
 done
 
-# The pool price program. Its keys are Mainnet's and no identity of it is frozen; it has no proofs yet.
-price_path="$stage/price:$lean_path"
-run mkdir -p "$stage/price/PerpUpG0004/Price"
-for module in Ids Constants Layout Math Program; do
-  module_job "$price_path" "$price" "$stage/price" "PerpUpG0004/Price/$module"
-done
-program_job "$price_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so
-
 # The wallet that is a program: test code of the harness, never deployed.
 testing="$here/sources/testing"
 run mkdir -p "$stage/testing/PerpUpG0004/Testing"
@@ -300,6 +292,14 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   MarketClosingChecks LpAssertedChecks LpWaitingChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses \
   CurvePlace CurveOnce CurveTerms CurveTermsChecks VerifierReads LoaderGraduated LoaderBefore LoaderWrapperTaken; do prove "$module"; done
 prove LpNoShare
+# The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.
+run mkdir -p "$programs/PerpUpG0004/Price"
+run cp "$price/PerpUpG0004/Price/"*.lean "$programs/PerpUpG0004/Price/"
+for module in Ids Constants Layout Math Program; do module_of "Price/$module"; done
+program_job "$programs_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so
+stage_proofs "$programs/PerpUpG0004" "$price/proofs/"*.lean
+for module in Price{Runs,Step,Fields}; do prove "$module"; done
+
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
 
