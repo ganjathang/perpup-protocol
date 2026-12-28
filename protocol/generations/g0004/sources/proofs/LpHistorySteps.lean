@@ -23,7 +23,7 @@ open PerpUpG0004.LpCollected (role held)
 open PerpUpG0004.LpAddress (Place)
 open PerpUpG0004.LpBank
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Spaced Lengths)
+open PerpUpG0004.CallFrame (Spaced Lengths Slots Fair Plain LockMark)
 open PerpUpG0004.LpRedeemed (Heading)
 open PerpUpG0004.LpPassing (Purse treasury)
 open PerpUpG0004.LpKeys (Bound Person)
@@ -49,17 +49,34 @@ structure Stores (B : Bank) (s t : SvmState) (arr : UInt64) (n : Nat) (C : Bank)
 def Unmarked (W : Pubkey) (s u : SvmState) (arr : UInt64) (js : List UInt64) : Prop :=
   ∀ j ∈ js, ¬ Marked W (image u (role s arr j))
 
-/-- An account at one of the positions `js` that has no such mark at the entry has none at the exit. Each step assumes it for the
-    positions that it lists, not for every account that a call may write: the address of a new epoch record, request, lot or pool
-    is given to the System program as writable too, gets its mark from the Wrapper in the same run, and is not in the list. For
-    the listed ones the runtime guarantees it as far as the called programs go: they cannot write to an account of the Wrapper,
-    and an account is given to the Wrapper only with zeroed data. That the Wrapper itself writes no such mark there is read off
-    the program. -/
+/-- An account at one of the positions `js` that has no such mark at the entry has none at the exit. It is proved for the
+    positions that each step lists (`Settling.still`, `Collecting.still`, `Touches.still`, `passing_still`, `Founding.still`), under
+    the premise `Fair` about the called programs. It does not hold for every account that a call may write: the address of a new
+    epoch record, request, lot or pool is given to the System program as writable too, gets its mark from the Wrapper in the same
+    run, and is not in the list. -/
 def Still (W : Pubkey) (s t : SvmState) (arr : UInt64) (js : List UInt64) : Prop :=
   ∀ j ∈ js, ¬ Marked W (image s (role s arr j)) → ¬ Marked W (image t (role s arr j))
 
 section
 variable {W : Pubkey} {B C : Bank} {s t : SvmState} {arr : UInt64} {n : Nat}
+
+/-- In a run and as stored, no mark of a lot or of an epoch record is the same. -/
+theorem plain_unmarked {x : UInt64} : Plain W s x ↔ ¬ Marked W (image s x) := by
+  have first : (image s x).word 0 = if 8 ≤ (s.readU64 (x + 80)).toNat then s.readU64 (x + 88) else 0 := by
+    unfold image
+    dsimp only
+    rw [UInt64.add_zero]
+    simp
+  unfold Plain Marked LockMark
+  rw [first]
+  constructor
+  · rintro h ⟨a, b⟩
+    split at b
+    · rename_i l; exact h a l b
+    · exact absurd b (by decide)
+  · intro h a l b
+    rw [ite_eq_left l] at h
+    exact h ⟨a, b⟩
 
 /-- An instruction that leaves every account but those at `own` and `js`, and puts no mark on those at `js`. -/
 theorem moved_of (l : Loaded B s arr n) (st : Stores B s t arr n C) {own js : List UInt64} (small : ∀ j ∈ js, j.toNat < n)
@@ -277,7 +294,12 @@ structure Settling (W P : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : Sv
       addresses of the Wrapper, and the payer signs; the portfolio belongs to Core, fee escrow and vault to the Token program. For
       the market see `Unmarked`. -/
   clear : Unmarked W s s arr [0, 3, 4, 7, 9]
-  still : Still W s t arr [0, 3, 4, 7, 9, 14]
+  /-- The called programs make none of the accounts that the orders may write a lot or an epoch record (`Fair`). That the
+      instruction itself makes none of them one is proved (`Settling.still`). -/
+  fair : ∀ j ∈ [(0 : UInt64), 3, 4, 7, 9, 14], Fair W (Slots s arr 17) s (role s arr j)
+  /-- The new record is not listed again as the payer, the market or the fee escrow: the payer signs, and the other two hold data
+      of other programs. That it is none of the other accounts of the orders is a premise of `run`. -/
+  apart : ∀ j ∈ [(0 : UInt64), 3, 7], role s arr j ≠ role s arr 15
   /-- The Token program does not give away or close the release escrow in a withdrawal into it, nor change its authority. -/
   till : Till P (image t (role s arr 14))
   /-- The System program allocates the record and assigns it to the Wrapper as ordered; the runtime accepts what the Wrapper
@@ -298,7 +320,9 @@ structure Collecting (W P : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : 
   pool : nameOf s arr 1 = P
   loaded : Loaded B s arr 8
   stores : Stores B s t arr 8 C
-  still : Still W s t arr [4, 5]
+  /-- The called programs make none of the accounts that the orders may write a lot or an epoch record (`Fair`). That the
+      instruction itself makes none of them one is proved (`Collecting.still`). -/
+  fair : ∀ j ∈ [(4 : UInt64), 5], Fair W (Slots s arr 8) s (role s arr j)
   /-- The Token program does not give away or close the release escrow in a transfer out of it, nor change its authority. -/
   till : Till P (image t (role s arr 4))
 
@@ -312,7 +336,9 @@ structure Redeeming (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t :
   /-- Share mint, market, portfolio, fee escrow, vault, deposit escrow and share escrow are no lot and no epoch record: they
       belong to the Token program and to Core. For a market that Core has closed see `Unmarked`. -/
   clear : Unmarked W s s arr [2, 3, 4, 7, 9, 18, 19]
-  still : Still W s t arr [2, 3, 4, 7, 9, 16, 17, 18, 19]
+  /-- The called programs make none of the accounts that the orders may write a lot or an epoch record (`Fair`). That the
+      instruction itself makes none of them one is proved (`Touches.still`). -/
+  fair : ∀ j ∈ [(2 : UInt64), 3, 4, 7, 9, 16, 17, 18, 19], Fair W (Slots s arr 21) s (role s arr j)
   mute : Mute P E s arr program 21
 
 /-- An accepted run on the pool `P` of one of the instructions that pass by the locked shares (`LpLeaving.Accepted`): `SettleFees`,
@@ -339,7 +365,9 @@ structure Passing (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : S
       token account of a user or of the treasury that is written is one of these or belongs to the Token program at the entry,
       which follows from the checks of the instruction. -/
   clear : Unmarked W s s arr bound
-  still : Still W s t arr js
+  /-- The called programs make none of the accounts that the orders may write a lot or an epoch record (`Fair`). That the
+      instruction itself makes none of them one is proved (`passing_still`). -/
+  fair : ∀ j ∈ js, Fair W (Slots s arr n) s (role s arr j)
   mute : Mute P E s arr program n
 
 /-- An accepted run of `Graduate` or `ReserveMarket` (`LpFounded.Accepted`) while the pool `P` is there. That none of the accounts
@@ -358,12 +386,49 @@ structure Founding (W P E : Pubkey) (B C : Bank) (room : UInt64 → Nat) (s t : 
   /-- Those accounts are no lot and no epoch record, for the same reason: for an address of either no one but the Wrapper can
       sign. -/
   clear : Unmarked W s s arr bound
-  still : Still W s t arr js
+  /-- The called programs make none of the accounts that the orders may write a lot or an epoch record (`Fair`). That the
+      instruction itself makes none of them one is proved (`Founding.still`). -/
+  fair : ∀ j ∈ js, Fair W (Slots s arr n) s (role s arr j)
   mute : Mute P E s arr program n
   /-- The share mint and the curve's two escrows, which only `Graduate` is given, are not the release escrow of the pool `P`: they
       are the Curve's, a mint and two token accounts whose authority is not that pool. `Graduate` does not check that itself, so it
       is assumed. -/
   apart : ∀ j ∈ bound, j ∈ LpFounded.loose → E ≠ nameOf s arr j
+
+/-! ### None of the steps itself makes a listed account a lot or a record -/
+
+section
+variable {W P E : Pubkey} {B C : Bank} {room : UInt64 → Nat} {s t : SvmState} {arr data program : UInt64} {n : Nat} {p : UInt64}
+  {own bound js : List UInt64}
+
+theorem Settling.still (h : Settling W P B C room s t arr data program) : Still W s t arr [0, 3, 4, 7, 9, 14] := fun j m x => by
+  obtain ⟨g, -, -, -, k⟩ := h.run.outcome
+  refine plain_unmarked.mp (k.plain W j (LpTerminal.small rfl j m) (fun e => ?_) (h.fair j m) (plain_unmarked.mpr x))
+  have key {j : UInt64} (m : j ∈ [(4 : UInt64), 9, 14]) (e : role s arr j = role s arr 15) : False :=
+    h.run.layout.record j m (congrArg (fun a => readPubkey s (a + 8)) e).symm
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl
+  · exact h.apart 0 (by simp) e
+  · exact h.apart 3 (by simp) e
+  · exact key (by simp) e
+  · exact h.apart 7 (by simp) e
+  · exact key (by simp) e
+  · exact key (by simp) e
+
+theorem Collecting.still (h : Collecting W P B C room s t arr program) : Still W s t arr [4, 5] := fun j m x =>
+  plain_unmarked.mp (((LpCollected.collect_orders h.input h.own h.stack).2 () t h.run).2.2 room h.lens h.spaced W j
+    (LpTerminal.small rfl j m) (h.fair j m) (plain_unmarked.mpr x))
+
+/-- For the instructions that pass by the locked shares, for what the run may write (`LpLeaving.accepted_leaves`). -/
+theorem passing_still {js' : List UInt64} (h : Passing W P E B C room s t arr program n p own bound js) (sub : ∀ j ∈ js', j ∈ js)
+    (l : LpLeaving.Leaving s t arr program n p own bound js') : Still W s t arr js' := fun j m x =>
+  plain_unmarked.mp (l.plain m (h.fair j (sub j m)) (plain_unmarked.mpr x))
+
+theorem Founding.still (h : Founding W P E B C room s t arr program n own bound js) : Still W s t arr js := fun j m x => by
+  have f := LpFounded.accepted_founds h.run h.spaced h.lens
+  exact plain_unmarked.mp (f.plain W _ ⟨j, f.small j (List.mem_append_right _ m), rfl⟩ (h.fair j m) (plain_unmarked.mpr x))
+
+end
 
 /-- An accepted run of `Identity`. The entry of the program writes the count of the accounts that it is given to `input`; the
     accounts at `arr` are as many. -/

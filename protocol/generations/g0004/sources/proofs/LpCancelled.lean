@@ -19,7 +19,7 @@ open PerpUpG0004.LpCreated (Lets)
 open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.LpRedeemed (Heading heading_of)
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots)
+open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots Plain)
 
 instance (a : UInt64) : Reads (requireSigned a) := ⟨fun _ _ _ h => (signed_ok.mp h).2⟩
 instance (a i : UInt64) : Reads (Wrapper.keyAt a i) := by only_reads [Wrapper.keyAt]
@@ -121,11 +121,12 @@ theorem cancellation_uses {arr r : UInt64} {b : Bool} {u : Unit} {s t : SvmState
 section
 variable {k : Nat} {room : UInt64 → Nat} {K V : UInt64 → Prop} {p x : UInt64} {s t u : SvmState}
 
-/-- The program writes into the data of an account that is not the pool. -/
+/-- The program writes into the data of an account that is not the pool, behind the first word. -/
 theorem goes_data (housed : Housed room K s) (kp : K p) (kx : K x) (vx : V x) (n : x ≠ p) (ran : Ran 0 s t)
-    (e : settingOf t = settingOf s) (far : ∀ a : UInt64, a.toNat < x.toNat + 88 ∨ x.toNat + 10328 ≤ a.toNat → t.mem a = s.mem a) :
+    (e : settingOf t = settingOf s) (far : ∀ a : UInt64, a.toNat < x.toNat + 88 ∨ x.toNat + 10328 ≤ a.toNat → t.mem a = s.mem a)
+    (first : t.readU64 (x + 88) = s.readU64 (x + 88)) :
     Goes 0 room K V p s t :=
-  .same ran (Lets.data housed kx vx e far) (fun a h => far a (inside_far (housed.beside x p kx kp).1 n.symm h))
+  .same ran (Lets.data housed kx vx e far (.inl (.inl first))) (fun a h => far a (inside_far (housed.beside x p kx kp).1 n.symm h))
     (housed.accounts p kp)
 
 /-- **`recordEnd`** writes counters of the pool, and into the request, whose mark stays. -/
@@ -147,9 +148,10 @@ theorem record_goes {way q m : UInt64} (h : recordEnd way q m s = .ok () t) (hp 
       (l : 8 ≤ o.toNat ∧ o.toNat ≤ 4096) : Goes 0 room K V p s (z.writeU64 (x + 88 + o) v) ∧
         (z.writeU64 (x + 88 + o) v).readU64 (x + 88) = s.readU64 (x + 88) := by
     have f := field_at ax l.2
-    refine ⟨g.1.trans (goes_data g.1.lets.housed kp kx vx n (((Uses.refl z).ran).wrote (wrote64 z (by omega)) (by omega)) rfl
-      fun a h => write_far z ax l.2 h) sub, ?_⟩
-    rw [zero, other_word z ax l.2 (by decide) (.inl (by simpa using l.1)), ← zero]; exact g.2
+    have first : (z.writeU64 (x + 88 + o) v).readU64 (x + 88) = z.readU64 (x + 88) := by
+      rw [zero, other_word z ax l.2 (by decide) (.inl (by simpa using l.1)), ← zero]
+    exact ⟨g.1.trans (goes_data g.1.lets.housed kp kx vx n (((Uses.refl z).ran).wrote (wrote64 z (by omega)) (by omega)) rfl
+      (fun a h => write_far z ax l.2 h) first) sub, first.trans g.2⟩
   have mark {z : SvmState} (g : Goes 0 room K V p s z ∧ z.readU64 (x + 88) = s.readU64 (x + 88)) (v : UInt8) :
       Goes 0 room K V p s (z.writeU8 (x + 88 + Req.state) v) ∧
         (z.writeU8 (x + 88 + Req.state) v).readU64 (x + 88) = s.readU64 (x + 88) := by
@@ -159,7 +161,7 @@ theorem record_goes {way q m : UInt64} (h : recordEnd way q m s = .ok () t) (hp 
     rw [UInt64.add_zero, show (0 : UInt64).toNat = 0 from rfl] at e88
     have w := wrote8 z (p := x + 88 + Req.state) (v := v)
     exact ⟨g.1.trans (goes_data g.1.lets.housed kp kx vx n (((Uses.refl z).ran).wrote w (by omega)) rfl
-      fun a h => w.mem a (by omega)) sub, (w.r64 (by omega) (by omega)).trans g.2⟩
+      (fun a h => w.mem a (by omega)) (w.r64 (by omega) (by omega))) sub, (w.r64 (by omega) (by omega)).trans g.2⟩
   have start : Goes 0 room K V p s s ∧ s.readU64 (x + 88) = s.readU64 (x + 88) :=
     ⟨.same (Uses.refl s).ran (Lets.low housed rfl fun _ _ => rfl) (Same.refl _ _) ap, rfl⟩
   unfold recordEnd at h
@@ -278,7 +280,7 @@ theorem ended_passes (i : Input s arr n) (spaced : Spaced room s arr n) (p1 : (1
     f.same (i.apart l j ll lj) (i.apart x j lx lj) (i.apart o j lo' lj) n1 fun _ => n2
   have pool := still 1 p1 (fun q => (lot q).symm) two.symm
   refine ⟨?_, fun q y m => f.lot q y (m.imp id fun m => ⟨m.1, by omega⟩), ⟨g.head.trans (heading_of pool),
-    fun q h => (pool.word (a 1 p1) h.small).trans (g.words q h), fun j lj x' y u => ?_⟩⟩
+    fun q h => (pool.word (a 1 p1) h.small).trans (g.words q h), fun j lj x' y u => ?_, fun U j lj _ fair q => ?_⟩⟩
   · by_cases c : z.readU8 (role s arr x + 88 + Req.state) = 0
     · exact .inl fun y m => f.request_ c y (m.imp id fun m => ⟨m.1, by omega⟩)
     · right
@@ -295,6 +297,19 @@ theorem ended_passes (i : Input s arr n) (spaced : Spaced room s arr n) (p1 : (1
     · rcases List.mem_cons.mp m with rfl | m
       · exact y _ (by simp)
       · exact u j' m
+  · by_cases e2 : role s arr j = role s arr x
+    · rw [e2]
+      by_cases c : z.readU8 (role s arr x + 88 + Req.state) = 0
+      · exact Plain.closed (a x lx) fun y m => f.request_ c y (.inr ⟨m.1, by omega⟩)
+      · have same : Same (role s arr x) z t := f.same (i.apart l x ll lx) (i.apart x x lx lx) (i.apart o x lo' lx)
+          (fun q => q.symm) fun q => absurd q c
+        have r := same.word (a x lx) (o := 0) (by decide)
+        rw [UInt64.add_zero] at r
+        exact .first (by rw [r, mark]; decide)
+    by_cases e1 : role s arr j = role s arr l
+    · rw [e1]
+      exact Plain.closed (a l ll) fun y m => f.lot (fun e => e2 (e1.trans e)) y (.inr ⟨m.1, by omega⟩)
+    · exact (g.lets.plain U _ ⟨j, lj, rfl⟩ id fair q).same (a j lj) (still j lj (fun _ => e1) e2)
 
 theorem ended_slots (p1 : (1 : UInt64).toNat < n) (lx : x.toNat < n) (lj : ∀ j ∈ js, j.toNat < n) :
     ∀ y, Opens s arr 1 (x :: js) y → Slots s arr n y := by

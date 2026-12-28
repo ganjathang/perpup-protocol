@@ -22,7 +22,7 @@ open PerpUpG0004.LpCollected (role held unpaid Covered)
 open PerpUpG0004.LpCohortSettled
   (lockedOf supplyOf marginOf initialOf epochOf Pending Figures Calm afterFees afterFees_word afterFees_far)
 open PerpUpG0004.CallRules (KeyApart address_same)
-open PerpUpG0004.CallFrame (Housed Lengths Sized housed_slots Same Spaced)
+open PerpUpG0004.CallFrame (Housed Lengths Sized housed_slots Same Spaced Slots Fair Plain)
 
 /-! ### The premises -/
 
@@ -190,6 +190,10 @@ structure Executed (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (g : 
     Same x s t
   /-- The pool keeps its owner and its length, and so does the lot into which shares go. -/
   heads : Heading (role s arr 1) s t ∧ (lockOf s arr g ≠ 0 → Heading (role s arr 20) s t)
+  /-- The program itself makes no account but the request and the lot a lot or an epoch record: if no call does (`Fair`), an
+      account that is none in `s` is none in `t`. -/
+  plain : ∀ (U : Pubkey) (x : UInt64), Slots s arr 21 x → x ≠ role s arr 14 → x ≠ role s arr 20 → Fair U (Slots s arr 21) s x →
+    Plain U s x → Plain U t x
 
 /-! ### The refresh and the fee settlement -/
 
@@ -206,6 +210,7 @@ structure Kept (room : UInt64 → Nat) (s b m : SvmState) (arr : UInt64) : Prop 
   names : ∀ x, Roles s arr x → readPubkey m (x + 8) = readPubkey s (x + 8)
   spares : ∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 21 → Beside room (role s arr i) x) →
     (Roles s arr x → ∀ j ∈ [(3 : UInt64), 4, 7, 9], readPubkey s (x + 8) ≠ readPubkey s (role s arr j + 8)) → Same x b m
+  plain : ∀ (U : Pubkey) (x : UInt64), Roles s arr x → Fair U (Roles s arr) s x → Plain U s x → Plain U m x
 
 theorem kept_fees {k : Nat} (i : Input s arr 21) (f : Front room s arr) (us : Uses k s a) (hs : settingOf a = settingOf s) (o :
     Opened (arr + 8) a r)
@@ -250,7 +255,7 @@ theorem kept_fees {k : Nat} (i : Input s arr 21) (f : Front room s arr) (us : Us
     · rw [e]; omega
     · omega
     · omega
-  refine ⟨k.setting, ⟨housed21.accounts, housed21.beside, fun x hx => ?_⟩, fun x hx => ?_, fun x ax bx keys => ?_⟩
+  refine ⟨k.setting, ⟨housed21.accounts, housed21.beside, fun x hx => ?_⟩, fun x hx => ?_, fun x ax bx keys => ?_, fun U x m fair p => ?_⟩
   · by_cases h : LpCohortSettled.Roles s arr x
     · exact k.housed.sized x h
     · refine (housed21.sized x hx).moved k.setting ?_
@@ -264,13 +269,22 @@ theorem kept_fees {k : Nat} (i : Input s arr 21) (f : Front room s arr) (us : Us
   · refine k.spares x ax (by rintro _ ⟨j, l, rfl⟩; exact bx j (by omega)) ?_
     rintro ⟨j, l, e⟩ _ ⟨j', m', rfl⟩
     exact keys ⟨j, by omega, e⟩ j' m'
+  · have named {j : UInt64} (mj : j ∈ used) : Roles s arr (role s arr (j + 1)) := ⟨j + 1, by have := (next (used_small j mj)).1; omega, rfl⟩
+    have low : Lets room (Roles s arr) (fun _ => False) s a := Lets.uses housed21 us hs top
+    have opens := o.lets room (Roles s arr) low.housed fun j mj => by rw [slota j (used_small j mj)]; exact named mj
+    have q := opens.plain U x m id (fair.of low.setting) (low.plain U x m id fair p)
+    rcases fe with ⟨-, rfl⟩ | ⟨-, -, -, c, -⟩
+    · exact q
+    · exact (c.steady (Roles s arr) (fun j mj => by rw [slotr j (used_small j mj)]; exact named mj) room opens.housed).2.2.2 U x m
+        (fair.of (opens.setting.trans low.setting)) q
 
 /-- Steps that write below the accounts only. -/
 theorem Kept.low {b : SvmState} (h : Kept room s b m arr) (e : settingOf z = settingOf m) (mem : ∀ y : UInt64, ACC_MEM_LO.toNat ≤
     y.toNat → z.mem y = m.mem y) : Kept room s b z arr :=
   ⟨e.trans h.setting, h.housed.low e mem, fun x hx => (address_same (h.housed.accounts x hx) fun y ry =>
     mem y (by have := (h.housed.accounts x hx).1; have := ry.1; omega)).trans (h.names x hx),
-    fun x ax bx keys y my => (mem y (by have := ax.1; have := my.1; omega)).trans (h.spares x ax bx keys y my)⟩
+    fun x ax bx keys y my => (mem y (by have := ax.1; have := my.1; omega)).trans (h.spares x ax bx keys y my),
+    fun U x m f p => (h.plain U x m f p).low (h.housed.accounts x m) mem⟩
 
 theorem ordinary_ok {block v : UInt64} {u : Unit} {s t : SvmState} (h : readValues block v s = .ok u t) (low : v.toNat + 72 ≤
     ACC_MEM_LO.toNat) :
@@ -370,7 +384,7 @@ theorem executed_of (e : Start room s arr way) (k : Kept room s (afterFees s (ro
   rw [r1, r14, amount] at counts
   rw [word (by unfold Calm; decide), word (by unfold Calm; decide), word (by unfold Calm; decide)] at counts
   refine ⟨?_, ?_, fun n => ?_, ?_, counts.1, counts.2.1, counts.2.2, fun q cq g1 g2 => ?_, fun n => ?_, fun n => ?_, fun n n' => ?_,
-    fun n => ?_, fun x ax bx keys => ?_, ?_, fun n => ?_⟩
+    fun n => ?_, fun x ax bx keys => ?_, ⟨?_, fun n => ?_⟩, fun U x m x14 x20 fair p => ?_⟩
   · have q := R.supply
     rw [r2, r14, amount, ord, show supplyOf g.values (role s arr) = supplyOf z (role s arr) from (acc64 (j := 2) (by decide) (by
       decide)).symm, sup] at q
@@ -432,6 +446,10 @@ theorem executed_of (e : Start room s arr way) (k : Kept room s (afterFees s (ro
   · have q := R.heads.2 n
     rw [r20] at q
     exact (heading_of lot).trans q
+  · have all : Slots z arr 21 = Slots s arr 21 := funext fun x => propext (by
+      constructor <;> rintro ⟨i, l, m⟩ <;> exact ⟨i, l, by first | exact m.trans (slots i l) | exact m.trans (slots i l).symm⟩)
+    exact R.plain U x (all ▸ m) (by rw [r14]; exact x14) (by rw [r20]; exact x20) (by rw [all]; exact fair.of k.setting)
+      (k.plain U x m fair p)
 end
 
 section
@@ -486,7 +504,9 @@ theorem reverted_of (e : Start room s arr way) (k : Kept room s (afterFees s (ro
   rw [r1, word (by unfold Calm; decide)] at p o
   rw [r14] at c g lt
   rw [r20] at lt
-  refine ⟨w, fun n => ?_, p, o, fun o co g1 g2 => ?_, c, fun n => ?_, lt, fun x ax bx x1 x14 x20 ks keys => ?_, ?_⟩
+  refine ⟨w, fun n => ?_, p, o, fun o co g1 g2 => ?_, c, fun n => ?_, lt, fun x ax bx x1 x14 x20 ks keys => ?_, ?_,
+    fun U x m x14 x20 fair p => R.plain U x ((roles x).mpr m) (by rw [r14]; exact x14) (by rw [r20]; exact x20)
+      (by rw [same]; exact fair.of k.setting) (k.plain U x m fair p)⟩
   · have v := u n
     rw [slots 17 (by decide), slots 2 (by decide), slots 15 (by decide), nm 2 (by decide), nm 15 (by decide)] at v
     have t17 := taker n

@@ -82,7 +82,7 @@ theorem passing_quiet {n : Nat} {p : UInt64} {own bound js : List UInt64} (ne : 
     obtain ⟨lj, ⟨k, b, lk, e⟩ | ⟨_, o, q⟩⟩ := l.named j m
     · rw [e]; exact bound_other far h.mute mine lk (l.known k b)
     · exact purse_other h.loaded till lj q (person_other far h.mute o)
-  have moved := moved_of h.loaded h.stores (fun j m => (l.named j m).1) pass clear fun j m => h.still j (sub j m)
+  have moved := moved_of h.loaded h.stores (fun j m => (l.named j m).1) pass clear (passing_still h sub l)
   have held : C E = B E := kept_of h.loaded h.stores pass (fun j m e => foreign j m (by
     rw [h.loaded j (small j m), ← e]; exact till.owner)) apart
   have w {o : UInt64} (q : o.toNat + 8 ≤ 640) (k : LpPassing.Kept o) : (C P).word o = (B P).word o := by
@@ -110,7 +110,7 @@ theorem passing_quiet {n : Nat} {p : UInt64} {own bound js : List UInt64} (ne : 
     lot and every record stays too, and none is added (`Moved`, for no account of its own). At the entry what they create has no
     data, so it is neither the pool nor its release escrow, no lot and no record, and the reserved market and the curve are told
     apart by their length and mark. At the exit the record that `Graduate` writes begins with the mark of a pool; that the other
-    accounts that a call may write have no mark of a lot or record then is the premise `still`. -/
+    accounts that a call may write have no mark of a lot or record then is `Founding.still`. -/
 theorem founding_kept {n : Nat} {own bound js : List UInt64} (far : Distinct P E) (mine : PoolOf W E (B P)) (till : Till P (B E))
     (h : Founding W P E B C room s t arr program n own bound js) :
     C P = B P ∧ C E = B E ∧ Moved W (fun _ => False) B C := by
@@ -354,7 +354,7 @@ theorem redeeming_beside {F : Pubkey} (ne : W ≠ tokenProgram) (far : Distinct 
   have request : (14 : UInt64).toNat < 21 ∧ Off P E s arr 14 ∧ _ := ⟨by decide, off_of ne mine till h.loaded (by decide)
     (by rw [show (image s (role s arr 14)).size = requestSize from c.request.size]; decide) (.inl (c.request.owner.trans h.id)),
     none_marked (P := P) (k := nameOf s arr 14) asks asked⟩
-  refine beside_quiet (own := [1, 14, 20]) mine till h.loaded h.stores small pass clear (fun j m => h.still j (inside j m))
+  refine beside_quiet (own := [1, 14, 20]) mine till h.loaded h.stores small pass clear (x.still ne h c)
     (fun j m => ?_) fun j m => ?_
   · rcases x.payees j m with k | ⟨-, _, u⟩
     · exact e.off_bound far h.loaded (by decide) h.pool q.2.1 (small j m) (known j k)
@@ -406,7 +406,7 @@ theorem passing_beside {F : Pubkey} {p : UInt64} {own bound js : List UInt64} (n
   have q' := head_kept q (ac p l.place) l.passes.head fun o r => l.passes.words o (.inl (by omega))
   refine beside_quiet (own := p :: own) (js := js') mine till h.loaded h.stores (fun j m => (l.named j m).1)
     (fun i li x y => image_same (l.passes.spares i li (x p (.head _)) (fun j m => x j (.tail _ m)) y) (ac i li))
-    (fun j m => ?_) (fun j m => h.still j (sub j m)) (fun j m => ?_) fun j m => ?_
+    (fun j m => ?_) (passing_still h sub l) (fun j m => ?_) fun j m => ?_
   · rcases (l.named j m).2 with ⟨k, b, lk, z⟩ | ⟨_, -, z⟩
     · rw [h.loaded j (l.named j m).1, z, ← h.loaded k lk]; exact h.clear k b
     · exact token_unmarked ne z.1

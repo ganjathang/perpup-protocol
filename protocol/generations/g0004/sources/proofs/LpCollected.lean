@@ -15,7 +15,7 @@ namespace PerpUpG0004.LpCollected
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps
 open PerpUpG0004.CallRules (Frames KeyApart address_same AddressOf)
-open PerpUpG0004.CallFrame (Beside Spaced Same Sized Lengths)
+open PerpUpG0004.CallFrame (Beside Spaced Same Sized Lengths Slots Housed housed_slots Fair Plain)
 
 /-- The accounts of the instruction: 0 holder, 1 pool, 2 lot, 3 epoch record, 4 release escrow, 5 the holder's quote account,
     6 quote mint, 7 Token program. -/
@@ -135,8 +135,9 @@ theorem collect_orders {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
     (room : 2048 ≤ s.stackSp.toNat) :
     let a := role s arr
     let due := dueOf s (a 2) (a 3)
-    Runs (if due = 0 then [] else [Ordered s a due]) (fun t => Collected s t a program due ∧ ∀ room, Lengths room s arr 8 →
-        Spares room s t a due)
+    Runs (if due = 0 then [] else [Ordered s a due]) (fun t => Collected s t a program due ∧ (∀ room, Lengths room s arr 8 →
+        Spares room s t a due) ∧ ∀ room, Lengths room s arr 8 → Spaced room s arr 8 → ∀ (U : Pubkey) (j : UInt64), j.toNat < 8 →
+          Fair U (Slots s arr 8) s (a j) → Plain U s (a j) → Plain U t (a j))
       (collectLocked arr program) s := by
   intro a due
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -224,7 +225,7 @@ theorem collect_orders {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
   rw [m2] at pay
   rw [← List.append_nil (if due = 0 then [] else [Ordered s a due])]
   refine .part pay.1 fun _ t7 e7' => next_balance <| next_require fun bal => .done fun _ t e' => ?_
-  obtain ⟨-, framed⟩ := pay.2 _ _ e7'
+  obtain ⟨-, framed, steady⟩ := pay.2 _ _ e7'
   obtain ⟨shut, rest⟩ := lot_closed e' (in' 2 (by decide)) (in' 0 (by decide)) (i.apart 2 0 (by decide) (by decide))
   replace rest : ∀ y : UInt64, (y.toNat < (a 2).toNat ∨ (a 2).toNat + 192 ≤ y.toNat) → (y.toNat < (a 0).toNat + 72 ∨ (a 0).toNat + 80 ≤ y.toNat) →
       t.mem y = t7.mem y := rest
@@ -234,7 +235,7 @@ theorem collect_orders {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
     have e := plus (p := x + 88) (n := tokenAmount) (by rw [e1]; change _ + 64 < _; omega)
     rw [e, e1]; rfl
   refine ⟨⟨c1, isPool, ?_, q, (u1.name n7.1 (by decide)).symm.trans e7, lotS, ?_, mine, isEnd.same u n3 own, insideB, least, fun apart => ?_, shut⟩,
-    fun big lens x ax beside other keys => ?_⟩
+    fun big lens x ax beside other keys => ?_, fun big lens spaced U j lj fair p => ?_⟩
   · exact (u1.name n4.1 (by decide)).symm.trans (e4.trans (u1.name n1.2 (by decide)))
   · exact (u12.byte n2.2 (by decide)).symm.trans (eq_of_beq fresh)
   · have a4 := in' 4 (by decide)
@@ -291,6 +292,40 @@ theorem collect_orders {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
       · rw [e]; omega
       · omega
       · omega
+  · have ax := in' j lj
+    by_cases e : a j = a 2
+    · rw [e]; exact .closed (in' 2 (by decide)) fun y m => shut y (.inr ⟨m.1, by
+      have m2 : y.toNat < (a 2).toNat + 88 := m.2
+      have m1 : (a 2).toNat + 80 ≤ y.toNat := m.1
+      change y.toNat < (a 2).toNat + 192
+      omega⟩)
+    have housed := housed_slots i spaced lens
+    have far : ∀ b : UInt64, b.toNat < (a 1).toNat + 88 ∨ (a 1).toNat + 10328 ≤ b.toNat →
+        (lowered s (a 1) due).mem b = s.mem b := fun b l => (lowered_wrote s p1).mem b (by omega)
+    have first : (lowered s (a 1) due).readU64 (a 1 + 88) = s.readU64 (a 1 + 88) := by
+      have big := p1.2
+      have e88 : (a 1 + 88).toNat = (a 1).toNat + 88 := plus (by simp; omega)
+      exact (lowered_wrote s p1).r64 (by omega) (by omega)
+    have h0 : Housed big (Slots s arr 8) (lowered s (a 1) due) := housed.data ⟨1, by decide, rfl⟩ rfl far
+    have q0 : Plain U (lowered s (a 1) due) (a j) := p.data ax (i.apart 1 j (by decide) lj) far (.inl first)
+    have q7 := (steady (Slots s arr 8) (fun y m => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+        rcases m with rfl | rfl | rfl | rfl <;> exact ⟨_, by decide, rfl⟩) big (h0.low e6s high)).2.2.2 U _ ⟨j, lj, rfl⟩
+      (fair.of e6s) (q0.low ax high)
+    refine q7.same ax fun b h => rest b ?_ ?_
+    · have r1 : (a j).toNat ≤ b.toNat := h.1
+      have r2 : b.toNat < (a j).toNat + 4192 := h.2.1
+      rcases i.apart 2 j (by decide) lj with q | d | d
+      · exact absurd q.symm e
+      · change (a 2).toNat + 10328 ≤ (a j).toNat at d; omega
+      · change (a j).toNat + 10328 ≤ (a 2).toNat at d; omega
+    · have r1 : (a j).toNat ≤ b.toNat := h.1
+      have r2 : b.toNat < (a j).toNat + 4192 := h.2.1
+      have r3 : ¬ ((a j).toNat + 72 ≤ b.toNat ∧ b.toNat < (a j).toNat + 80) := h.2.2
+      rcases i.apart 0 j (by decide) lj with q | d | d
+      · change a 0 = a j at q; rw [q]; omega
+      · change (a 0).toNat + 10328 ≤ (a j).toNat at d; omega
+      · change (a j).toNat + 10328 ≤ (a 0).toNat at d; omega
 
 /-- The amount as natural numbers: the lot's part of what its epoch was paid, the difference of two rounded down shares. -/
 theorem due_exact {s t : SvmState} {a : UInt64 → UInt64} {program due : UInt64} (h : Collected s t a program due) (e : due = dueOf s (a 2) (a 3)) :
@@ -321,7 +356,7 @@ theorem collect_keeps_covered {arr program : UInt64} {s t : SvmState} {u : Unit}
       (Covered s (role s arr 1) (role s arr 4) →
         (held t (role s arr 4)).toNat + due.toNat = (held s (role s arr 4)).toNat ∧ Covered t (role s arr 1) (role s arr 4)) := by
   intro due
-  obtain ⟨c, spares⟩ := (collect_orders i own room).2 u t run
+  obtain ⟨c, spares, -⟩ := (collect_orders i own room).2 u t run
   have two : role s arr 1 ≠ role s arr 2 := fun same => by
     have x := c.lot.2.1
     rw [← same, c.pool.2.1] at x
@@ -355,7 +390,7 @@ theorem collect_keeps_other {arr program x : UInt64} {s t : SvmState} {u : Unit}
     (keys : x ∈ [role s arr 4, role s arr 6, role s arr 5, role s arr 1] → ∀ y ∈ [role s arr 4, role s arr 5], readPubkey s (x + 8) ≠ readPubkey s (y + 8)) :
     Same x s t :=
   (lowered_same s (i.acc 1 (by decide)) (beside 1 (by decide)).1 pool).trans
-    (((collect_orders i own room).2 u t run).2 big lens x ax beside lot keys)
+    (((collect_orders i own room).2 u t run).2.1 big lens x ax beside lot keys)
 
 /-- **The epoch record stays**, if its key is not that of the escrow or of the destination. That it is neither the pool nor
     the lot follows from what the program checks. -/

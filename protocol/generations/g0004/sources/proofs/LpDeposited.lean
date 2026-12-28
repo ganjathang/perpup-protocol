@@ -99,7 +99,12 @@ theorem Asked.ends (a : Asked room s arr) (h : (Shut t (role s arr 14) ∨ Recei
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl
     · exact y _ (.head _)
-    · unfold nameOf; rw [a.alone]; exact y 14 (.head _)⟩
+    · unfold nameOf; rw [a.alone]; exact y 14 (.head _),
+    fun U j l x => h.2.2.plain U j l fun k m => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+      rcases m with rfl | rfl
+      · exact x _ (.head _)
+      · rw [a.alone]; exact x 14 (.head _)⟩
 
 theorem Front.wide (f : Front k room s arr way [] z) : Front k room s arr way [3, 4, 7, 9] z :=
   ⟨⟨f.goes.ran, f.goes.lets.more fun _ => Or.imp id fun ⟨_, m, _⟩ => absurd m List.not_mem_nil, f.goes.head, f.goes.words⟩,

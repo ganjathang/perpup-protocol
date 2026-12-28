@@ -214,8 +214,8 @@ def Taken (whole : SolanaM Unit) (first : SolanaM (UInt64 × UInt64)) (s t : Svm
 /-- The end of both runs, from the state `z` behind the creation of the request. -/
 theorem taken {whole : SolanaM Unit} {first : SolanaM (UInt64 × UInt64)} {k : Nat} {s z t : SvmState}
     {arr token mint sys amount b : UInt64} {f : UInt64 → UInt64} {js : List UInt64}
-    {room : UInt64 → Nat} (i : Input s arr 11) (spaced : Spaced room s arr 11)
-    (g : Goes k room (Slots s arr 11) (Opens s arr 1 js) (role s arr 1) s z) (stack : k + 376 ≤ s.stackSp.toNat)
+    {room : UInt64 → Nat} {D : UInt64 → Prop} (i : Input s arr 11) (spaced : Spaced room s arr 11)
+    (g : Goes k room (Slots s arr 11) (Opens s arr 1 js) (role s arr 1) s z D) (stack : k + 376 ≤ s.stackSp.toNat)
     (n : Note f b z noted) (fr : f Ask.request = role s arr 4)
     (fs : ∀ o ∈ [Ask.pool, Ask.user, Ask.quoteAcc, Ask.shareAcc], Slots s arr 11 (f o))
     (parts : InParts whole first arr token mint) (begun : first s = .ok (b, amount) z) (calls : Toward (role s arr sys) s z)
@@ -428,15 +428,15 @@ theorem redeem_takes {arr data program : UInt64} {s t : SvmState} {room : UInt64
   have k0 : nameOf s arr 1 ≠ nameOf s arr 0 := kp 0 (by simp)
   have k4 : nameOf s arr 1 ≠ nameOf s arr 4 := kp 4 (by simp)
   have g1 : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) 2256 w
-      noted := by
+      noted (fun y => y = role s arr 10) := by
     have op := op
     unfold redeemOpen at op
     by_cases c : (!((s.readU8 (data + 17)).toUInt64 &&& flagNoLock == 0)) = true
     · rw [ite_eq_left c] at op
       have g1 := unlotted_opened g0 i own (by omega) k0 k4 op
-      exact ⟨goes_more (g1.goes.wide (by decide)) fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
+      exact ⟨(goes_more (g1.goes.wide (by decide)) fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-        exact m.elim .inl fun m => .inr (.inl m), e⟩, g1.calls, g1.note, g1.top⟩
+        exact m.elim .inl fun m => .inr (.inl m), e⟩).allow fun _ no => no.elim, g1.calls, g1.note, g1.top⟩
     · rw [ite_eq_right c] at op
       have op := past_acc op
       rw [show y.readU64 (arr + 8 * 10) = role s arr 10 from i.same g.uses.ran 10 (by decide)] at op

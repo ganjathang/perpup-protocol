@@ -1877,7 +1877,7 @@ theorem buy_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr
     ⟨signed, quoted, tokened, opened, atLeast, pool, exact_, fun small => exact_ ▸ buy_cost small capped⟩
   have handled : settingOf t9 = settingOf s := (setting_ok e9).trans ((setting_ok e7).trans (setting_ok e3))
   have beyond (x y a : UInt64) (q : x = y ∨ x.toNat + extent ≤ y.toNat ∨ y.toNat + extent ≤ x.toNat) (lo' : x.toNat + 8 ≤ a.toNat)
-      (hi : a.toNat < x.toNat + 88) : a.toNat < y.toNat + 464 ∨ y.toNat + 592 ≤ a.toNat := by
+      (hi : a.toNat < x.toNat + 96) : a.toNat < y.toNat + 464 ∨ y.toNat + 592 ≤ a.toNat := by
     have z : extent = 10328 := rfl
     rcases q with q | q | q
     · subst q; omega
@@ -1892,16 +1892,26 @@ theorem buy_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr
     have : ACC_MEM_LO.toNat ≤ (s.readU64 (arr + 8 * i)).toNat := acc.1
     have := us.low; have := top
     omega
-  have before_t9 : Steady (Slots s arr 10) s t9 := steady_ran handled before_t9_mem fun y hy acc => by
+  have before_t9_head : ∀ y, Slots s arr 10 y → Account y → ∀ a : UInt64, y.toNat + 8 ≤ a.toNat → a.toNat < y.toNat + 96 →
+      t9.mem a = s.mem a := fun y hy acc a l h => by
     obtain ⟨i, li, rfl⟩ := hy
-    have y1 := acc.1; have y2 := acc.2
-    have e80 : (s.readU64 (arr + 8 * i) + 80).toNat = (s.readU64 (arr + 8 * i)).toNat + 80 := plus (by simp; omega)
-    refine read64_same (by omega) fun a l h => ?_
-    have apart := beyond _ (P 1) a (inp.apart i 1 li (by decide)) (by omega) (by omega)
+    have y1 := acc.1
+    have apart := beyond _ (P 1) a (inp.apart i 1 li (by decide)) l h
     have c88 : c.toNat = (P 1).toNat + 88 := plus (p := P 1) (n := 88) (by have : (P 1).toNat < 2 ^ 62 := acc1.2; simp; omega)
     refine (w.mem a (by omega)).trans (both.mem a ?_)
     have := us.low; have := top
     omega
+  have before_t9 : Steady (Slots s arr 10) s t9 := steady_ran handled before_t9_mem
+    (fun y hy acc => by
+      have y2 := acc.2
+      have e80 : (y + 80).toNat = y.toNat + 80 := plus (by simp; omega)
+      exact read64_same (by omega) fun a l h => before_t9_head y hy acc a (by omega) (by omega))
+    fun y hy acc => by
+      have y2 := acc.2
+      have e40 : (y + 40).toNat = y.toNat + 40 := plus (by simp; omega)
+      have e88 : (y + 88).toNat = y.toNat + 88 := plus (by simp; omega)
+      exact ⟨key_same (by omega) fun a l h => before_t9_head y hy acc a (by omega) (by omega),
+        read64_same (by omega) fun a l h => before_t9_head y hy acc a (by omega) (by omega)⟩
   have h := buy_settle (K := Slots s arr 10) (W := At s arr tradeWrites) (net := net) (fee := fee) (minted := minted) (arr := arr) (s := t9)
     ⟨i9.low, by have := i9.high; omega, fun i l => i9.acc i (by omega), fun i j li lj => i9.apart i j (by omega) (by omega)⟩
     (by have := r9.room; omega) (by have := r9.low; omega)

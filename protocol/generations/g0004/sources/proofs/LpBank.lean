@@ -83,17 +83,7 @@ theorem image_empty (h : s.readU64 (x + 80) = 0) : (image s x).size = 0 ∧ (ima
   exact absurd l.1 (by decide)
 
 theorem shut_size (a : Account x) (h : ∀ y : UInt64, x.toNat + 80 ≤ y.toNat ∧ y.toNat < x.toNat + 88 → s.mem y = 0) :
-    s.readU64 (x + 80) = 0 := by
-  have big := a.2
-  have e (k : UInt64) (q : k.toNat < 88) : (x + k).toNat = x.toNat + k.toNat := plus (by omega)
-  have z (k : UInt64) (q : 80 ≤ k.toNat ∧ k.toNat < 88) : s.mem (x + k) = 0 := h _ (by rw [e k q.2]; omega)
-  have z0 := z 80 (by decide); have z1 := z 81 (by decide); have z2 := z 82 (by decide); have z3 := z 83 (by decide)
-  have z4 := z 84 (by decide); have z5 := z 85 (by decide); have z6 := z 86 (by decide); have z7 := z 87 (by decide)
-  simp only [SvmState.readU64, SvmState.readU32, UInt64.add_assoc]
-  simp only [show (80 : UInt64) + 4 = 84 from rfl, show (80 : UInt64) + 1 = 81 from rfl, show (80 : UInt64) + 2 = 82 from rfl,
-    show (80 : UInt64) + 3 = 83 from rfl, show (80 : UInt64) + (4 + 1) = 85 from rfl,
-    show (80 : UInt64) + (4 + 2) = 86 from rfl, show (80 : UInt64) + (4 + 3) = 87 from rfl, z0, z1, z2, z3, z4, z5, z6, z7]
-  rfl
+    s.readU64 (x + 80) = 0 := CallFrame.zero_size a h
 end
 
 /-! ### Which accounts count -/

@@ -21,7 +21,7 @@ open PerpUpG0004.LpSteps (Usable)
 open PerpUpG0004.LpCollected (role held)
 open PerpUpG0004.LpCohortSettled (Calm supplyOf lockedOf epochOf Pending)
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Lengths Spaced Beside Same Sized Housed housed_slots)
+open PerpUpG0004.CallFrame (Lengths Spaced Beside Same Sized Housed housed_slots Slots Fair Plain)
 open PerpUpG0004.LpFeeCalls (acct)
 open PerpUpG0004.LpRedeemSteps
 open PerpUpG0004.LpRedeemed (paidTo Roles Heading)
@@ -176,9 +176,23 @@ theorem head_back (i : Input s arr 21) (u : Uses k s e) {j : UInt64} (l : j.toNa
     Heading (role s arr j) s t := fun b g m n =>
   (h b g m n).trans (u.mem b (Nat.le_trans (entry_near i j l).1.1 g))
 
+theorem slots_back (i : Input s arr 21) (u : Uses k s e) : Slots e arr 21 = Slots s arr 21 := funext fun x => propext (by
+  constructor <;> rintro ⟨j, l, m⟩ <;>
+    exact ⟨j, l, by first | exact m.trans (i.same u.ran j l) | exact m.trans (i.same u.ran j l).symm⟩)
+
+/-- The kind of an account in a state behind the checks. -/
+theorem plain_back (i : Input s arr 21) (u : Uses k s e) (hs : settingOf e = settingOf s) {U : Pubkey} {x : UInt64}
+    (m : Slots s arr 21 x) (fair : Fair U (Slots s arr 21) s x) (p : Plain U s x) :
+    Slots e arr 21 x ∧ Fair U (Slots e arr 21) e x ∧ Plain U e x := by
+  have h1 := i.low; have h2 := i.high
+  rw [slots_back i u]
+  obtain ⟨j, l, rfl⟩ := m
+  exact ⟨⟨j, l, rfl⟩, fair.of hs, p.low (i.acc j l) fun a b => u.mem a (by omega)⟩
+
 /-- What a return leaves, said of the entry. -/
 theorem returned_back {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64} (small : ∀ j ∈ js, j.toNat < 21)
-    (near' : ∀ q, calm q → q.toNat ≤ 4096) (i : Input s arr 21) (u : Uses k s e) (h : Returned room e t arr owed calm js) :
+    (near' : ∀ q, calm q → q.toNat ≤ 4096) (i : Input s arr 21) (u : Uses k s e) (hs : settingOf e = settingOf s)
+    (h : Returned room e t arr owed calm js) :
     Returned room s t arr owed calm js := by
   have h1 := i.low; have h2 := i.high
   have ra (j : UInt64) (l : j.toNat < 21) : role e arr j = role s arr j := i.same u.ran j l
@@ -198,13 +212,14 @@ theorem returned_back {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64
     rw [UInt64.add_zero] at y
     rw [u.name n0.1 (by decide), u.word n0.1 (by decide), y, u.name n0.2 (by decide), u.byte n0.2 (by decide)]
     exact id
-  obtain ⟨a, b, c, d, f, g, m, o, q, hd⟩ := h
+  obtain ⟨a, b, c, d, f, g, m, o, q, hd, pl⟩ := h
   rw [r14, w14 _ (by decide)] at a b c q
   rw [r1, w1 _ (by decide)] at c d
   rw [r17, r2, r15, z2, z15] at b
   rw [r14] at g m o
   rw [r20] at q
-  refine ⟨a, fun x => use (b x), c, d, fun y cy h3 h4 => ?_, g, fun x => ?_, ?_, fun x ax bx x1 x2 x3 h3 h4 => ?_, ?_⟩
+  refine ⟨a, fun x => use (b x), c, d, fun y cy h3 h4 => ?_, g, fun x => ?_, ?_, fun x ax bx x1 x2 x3 h3 h4 => ?_, ?_,
+    fun U x m x14 x20 fair p => ?_⟩
   · have := f y cy h3 h4
     rwa [r1, w1 y (near' y cy)] at this
   · obtain ⟨m1, m2, m3, m4⟩ := m x
@@ -222,6 +237,8 @@ theorem returned_back {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64
       back [17, 19] (slots_small (by decide)) (h4 y))
   · rw [r1] at hd
     exact head_back i u (by decide) hd
+  · obtain ⟨m', fair', p'⟩ := plain_back i u hs m fair p
+    exact pl U x m' (r14 ▸ x14) (r20 ▸ x20) fair' p'
 
 /-- The orders of an execution name accounts of the instruction alone. -/
 theorem execution_same {P Q a b : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (h' : ∀ i : UInt64, i.toNat < 21 →
@@ -254,7 +271,8 @@ theorem worth_back {g : Plan} {profit : UInt64} (i : Input s arr 21) (u : Uses k
     w 14 _ (by decide) (show Req.maxForfeit.toNat ≤ 4096 by decide), b14] at c d f q v y
   exact ⟨⟨r, m, fun j l => (a j l).trans (block_back i u j l), p⟩, c, d, f, q, v, x, y⟩
 
-theorem executed_back {g : Plan} (i : Input s arr 21) (u : Uses k s e) (h : Executed room e t arr g) : Executed room s t arr g := by
+theorem executed_back {g : Plan} (i : Input s arr 21) (u : Uses k s e) (hs : settingOf e = settingOf s)
+    (h : Executed room e t arr g) : Executed room s t arr g := by
   have h1 := i.low; have h2 := i.high
   have ra (j : UInt64) (l : j.toNat < 21) : role e arr j = role s arr j := i.same u.ran j l
   have w (j o : UInt64) (l : j.toNat < 21) (l' : o.toNat ≤ 4096) := u.word (entry_near i j l).2 l'
@@ -272,7 +290,7 @@ theorem executed_back {g : Plan} (i : Input s arr 21) (u : Uses k s e) (h : Exec
   have e7 : lockedOf t (role e arr) = lockedOf t (role s arr) := by unfold lockedOf; rw [r1]
   have e8 : held e (role s arr (paidTo g.out.owed g.out.pay)) = held s (role s arr (paidTo g.out.owed g.out.pay)) := by
     unfold held; exact w _ _ lp (by decide)
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, ⟨b5, b6⟩, b7⟩ := h
   rw [e6, e1, e4] at a1
   rw [r4] at a2
   rw [rp, e8] at a4
@@ -283,7 +301,8 @@ theorem executed_back {g : Plan} (i : Input s arr 21) (u : Uses k s e) (h : Exec
   rw [e5, r20, r14] at b2
   rw [e5, r20, e3, e2] at b3
   refine ⟨a1, a2, fun x => ?_, a4, a5, a6, a7, fun q c l1 l2 => ?_, a9, fun x => ?_, b2, fun x => ?_, fun x ax bx h3 => ?_,
-    head_back i u (by decide) (r1 ▸ b5), fun x => head_back i u (by decide) (r20 ▸ b6 (e5.symm ▸ x))⟩
+    ⟨head_back i u (by decide) (r1 ▸ b5), fun x => head_back i u (by decide) (r20 ▸ b6 (e5.symm ▸ x))⟩,
+    fun U x m x14 x20 fair p => ?_⟩
   · have n0 := entry_near i 16 (by decide)
     have y := u.name (o := 0) n0.2 (by decide)
     rw [UInt64.add_zero] at y
@@ -305,8 +324,11 @@ theorem executed_back {g : Plan} (i : Input s arr 21) (u : Uses k s e) (h : Exec
       rcases mj with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> first | exact lp | decide
     rw [ra j lj, key j lj, u.name (near ax top).1 (by decide)]
     exact h3 ⟨y, ly, qy.trans (ra y ly)⟩ j mj
+  · obtain ⟨m', fair', p'⟩ := plain_back i u hs m fair p
+    exact b7 U x m' (r14.symm ▸ x14) (r20.symm ▸ x20) fair' p'
 
-theorem result_back {g : Plan} {profit : UInt64} (i : Input s arr 21) (u : Uses k s e) (h : Result room e t arr g profit) :
+theorem result_back {g : Plan} {profit : UInt64} (i : Input s arr 21) (u : Uses k s e) (hs : settingOf e = settingOf s)
+    (h : Result room e t arr g profit) :
     Result room s t arr g profit := by
   have e4 : sharesOf e arr = sharesOf s arr := by
     unfold sharesOf
@@ -314,9 +336,9 @@ theorem result_back {g : Plan} {profit : UInt64} (i : Input s arr 21) (u : Uses 
     exact u.word (entry_near i 14 (by decide)).2 (by decide)
   rcases h with ⟨a, b, c⟩ | ⟨a, b, c⟩
   · rw [e4] at b c
-    exact .inl ⟨a, b, fun q => returned_back (slots_small (by decide)) (fun _ z => z.1) i u (c fun z => apart_keep i u (q z) (by
+    exact .inl ⟨a, b, fun q => returned_back (slots_small (by decide)) (fun _ z => z.1) i u hs (c fun z => apart_keep i u (q z) (by
       decide) (by decide))⟩
-  · refine .inr ⟨a, worth_back i u b, fun q => executed_back i u (c ?_)⟩
+  · refine .inr ⟨a, worth_back i u b, fun q => executed_back i u hs (c ?_)⟩
     exact apart_keep i u q (by unfold paidTo; split <;> decide) (by decide)
 
 /-! ### The function -/
@@ -362,7 +384,7 @@ theorem request_orders (h : Entry room s arr program count) :
     obtain ⟨g, k⟩ := execution_orders (clock := clock) st
     rw [ra 14 (by decide), e4, execution_same (block_back i u) ra] at k
     exact ⟨.priced g, LpFeesSettled.Runs.imp k fun t ⟨v, z, tr, res⟩ => ⟨c, e, way, clock, true, run, u, rfl, v, z, tr,
-      result_back i u res⟩⟩
+      result_back i u hs res⟩⟩
   | false =>
     simp only [Bool.false_eq_true, ite_false]
     obtain ⟨n1, n2, -⟩ := h.three c
@@ -381,7 +403,7 @@ theorem request_orders (h : Entry room s arr program count) :
         rcases m with rfl | rfl
         · exact fun z => h.keys.pool 19 (by decide) z.symm
         · exact fun z => h.keys.request 19 (by decide) z.symm
-      refine returned_back (fun _ m => absurd m List.not_mem_nil) (fun _ z => z) i u (returned_of st.input ret
+      refine returned_back (fun _ m => absurd m List.not_mem_nil) (fun _ z => z) i u hs (returned_of st.input ret
         (housed_slots st.input
         st.front.spaced st.front.lens) st.pending ?_ ?_ (fun z => apart_keep i u (q (e4 ▸ z)) (by decide) (by decide))
         (apart_keep i u k19 (by decide) (by decide)))

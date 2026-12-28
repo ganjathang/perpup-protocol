@@ -390,11 +390,11 @@ theorem Track.sent (k : Track s P q) (h : Sent 776 o q t) (sub : ∀ a ∈ o.acc
   ⟨h.setting.trans k.setting, fun K all => (k.steady K all).trans (h.steady K
       fun a m => by obtain ⟨i, hi, e⟩ := sub a m; rw [e]; exact all i hi)⟩
 
-/-- A write of the program itself into the pool. -/
+/-- A write of the program itself into the pool, which leaves its first word. -/
 theorem Track.wrote (k : Track s P q) (e : settingOf t = settingOf q)
-    (far : ∀ a : UInt64, a.toNat < (P Blk.pool).toNat + 88 ∨ (P Blk.pool).toNat + 10328 ≤ a.toNat → t.mem a = q.mem a) : Track s P
-        t :=
-  ⟨e.trans k.setting, fun K all => (k.steady K all).trans (steady_data (all _ (by decide)) e far)⟩
+    (far : ∀ a : UInt64, a.toNat < (P Blk.pool).toNat + 88 ∨ (P Blk.pool).toNat + 10328 ≤ a.toNat → t.mem a = q.mem a)
+    (first : t.readU64 (P Blk.pool + 88) = q.readU64 (P Blk.pool + 88)) : Track s P t :=
+  ⟨e.trans k.setting, fun K all => (k.steady K all).trans (steady_data (all _ (by decide)) e far (.inl first))⟩
 
 theorem Track.housed (k : Track s P q) (h : Housed room (Member P) s) : Housed room (Member P) q :=
   (k.steady _ (fun i m => ⟨i, m, rfl⟩) room h).1
@@ -402,7 +402,7 @@ theorem Track.housed (k : Track s P q) (h : Housed room (Member P) s) : Housed r
 theorem Track.names (k : Track s P q) (h : Housed room (Member P) s) (i : UInt64) (m : i ∈ used) : readPubkey q (P i + 8)
     = readPubkey s (P i + 8) :=
   have mine : Member P (P i) := ⟨i, m, rfl⟩
-  address_same (h.accounts _ mine) ((k.steady _ (fun i m => ⟨i, m, rfl⟩) room h).2 _ mine (h.accounts _ mine))
+  address_same (h.accounts _ mine) ((k.steady _ (fun i m => ⟨i, m, rfl⟩) room h).2.1 _ mine (h.accounts _ mine))
 
 /-- One order leaves the account at `x` alone. The keys are compared as they were at the entry of the settlement. -/
 theorem Track.spared (k : Track s P q) (h : Sent 776 o q t) (sub : ∀ a ∈ o.accounts, ∃ i ∈ used, a.1 = P i) (js : List UInt64) (small : ∀ j ∈ js, j ∈ used)
@@ -474,7 +474,10 @@ theorem steps_track {P : UInt64 → UInt64} {status reward lp buffer : UInt64} {
       Track s P (v.writeU64 (P Blk.pool + 88 + Pool.feeCarry) (nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) ∧
           Track s P t := by
   have ka : Track s P (credited s (P Blk.pool) (treasuryFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) :=
-    Track.wrote ⟨rfl, fun K _ => Steady.refl K s⟩ rfl fun _ m => credited_far s ap m
+    Track.wrote ⟨rfl, fun K _ => Steady.refl K s⟩ rfl (fun _ m => credited_far s ap m) (by
+      have w := credited_word s (part := treasuryFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry))) (q := 0) ap (by decide)
+        (by decide)
+      rwa [UInt64.add_zero] at w)
   have ku : Track s P u := by
     rcases h.claimed with ⟨-, rfl⟩ | ⟨-, c⟩
     · exact ka
@@ -485,7 +488,10 @@ theorem steps_track {P : UInt64 → UInt64} {status reward lp buffer : UInt64} {
     · exact ku.sent c.sent deposit_from
   have kw : Track s P (v.writeU64 (P Blk.pool + 88 + Pool.feeCarry)
       (nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) :=
-    kv.wrote rfl fun _ m => write_far v ap (by decide) m
+    kv.wrote rfl (fun _ m => write_far v ap (by decide) m) (by
+      have w := other_word v (o := Pool.feeCarry) (q := 0)
+        (v := nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry))) ap (by decide) (by decide) (.inl (by decide))
+      rwa [UInt64.add_zero] at w)
   refine ⟨ka, ku, kw, ?_⟩
   rcases h.taken with ⟨-, rfl⟩ | ⟨-, -, x, c1, c2⟩
   · exact kw

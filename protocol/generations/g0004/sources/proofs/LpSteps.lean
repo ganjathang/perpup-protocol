@@ -15,7 +15,7 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpSteps
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper
-open PerpUpG0004.CallRules (Frames frames_call asks_writes)
+open PerpUpG0004.CallRules (Frames frames_call asks_writes Steady steady_call)
 
 /-! ### Checks that change nothing -/
 
@@ -368,7 +368,8 @@ theorem escrow_runs {token source dest pool args : UInt64} {s : SvmState} {c : C
     (a1 : Account source) (a2 : Account (s.readU64 args)) (a3 : Account dest) (a4 : Account pool)
     (k : ∀ y ∈ [source, s.readU64 args, dest, pool], K y) (w1 : W source) (w2 : W dest) (aw : ∀ y, W y → Account y)
     (seen : ∀ m i, Unwritten s m → Asks ⟨token, source, s.readU64 args, dest, pool, s.readU64 (args + 8)⟩ m i → c m i) :
-    Runs (if s.readU64 (args + 8) = 0 then [] else [c]) (fun t => Ran 512 s t ∧ Frames K W s t) (payFromEscrow token source dest pool args) s := by
+    Runs (if s.readU64 (args + 8) = 0 then [] else [c]) (fun t => Ran 512 s t ∧ Frames K W s t ∧
+      ∀ L : UInt64 → Prop, (∀ y, K y → L y) → Steady L s t) (payFromEscrow token source dest pool args) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold payFromEscrow
   refine next_load64 ?_
@@ -376,7 +377,7 @@ theorem escrow_runs {token source dest pool args : UInt64} {s : SvmState} {c : C
   · simp only [h, ite_true, bne_self_eq_false, Bool.false_eq_true, ite_false]
     exact .done fun u t e => by
       obtain ⟨-, rfl⟩ := pure_ok.mp e
-      exact ⟨((Uses.refl _).more (Nat.zero_le _)).ran, fun _ _ _ _ _ _ _ _ => rfl⟩
+      exact ⟨((Uses.refl _).more (Nat.zero_le _)).ran, fun _ _ _ _ _ _ _ _ => rfl, fun L _ => Steady.refl L _⟩
   simp only [h, ite_false, bne_iff_ne, ne_eq, not_false_eq_true, ite_true]
   unfold transferSigned
   repeat (refine .next fun _ _ _ => ?_)
@@ -408,7 +409,8 @@ theorem escrow_runs {token source dest pool args : UInt64} {s : SvmState} {c : C
     obtain ⟨z, rfl⟩ := require_ok.mp z0
     obtain ⟨-, sp'⟩ := call_recorded call (eq_of_beq z)
     exact ⟨⟨fun x k l => (far _ _ x call (by omega) l).trans (use.mem x k), by rw [sp']; exact use.low, by rw [sp']; exact use.room⟩,
-      frames_call use same top call (listed.mono k) (asks_writes ask w1 w2) aw⟩
+      frames_call use same top call (listed.mono k) (asks_writes ask w1 w2) aw,
+      fun L sub => steady_call use same top call (listed.mono fun y m => sub y (k y m))⟩
 
 /-! ### Closing a lot -/
 

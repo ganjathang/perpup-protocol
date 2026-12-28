@@ -137,9 +137,9 @@ def first : SvmState :=
 def one := LpRequestChecks.ask 21 first
 def t1 : SvmState := exit one first
 
-/-- 178 shares stay behind, in the lot at `base 20`. Then `clear`, `still` and `mute` of `Redeeming`,
-    and `Distinct`; and, which now follows, the release escrow is none of the nine accounts that the orders may write, and the
-    pool still names it for none of its other accounts. Also the premises that the run has as a step of another pool's history. -/
+/-- 178 shares stay behind, in the lot at `base 20`. Then `clear` and `mute` of `Redeeming`, `Distinct`, and `Still`, which now
+    follows; and, which also follows, the release escrow is none of the nine accounts that the orders may write, and the pool
+    still names it for none of its other accounts. Also the premises that the run has as a step of another pool's history. -/
 def locks : Bool :=
   let lot := image t1 (base 20)
   books (first, base 1) == (0, 0, 0) && isTill (first, base 21) (base 1) && nameIs first (base 21) escrowKey &&
@@ -166,8 +166,9 @@ def two := LpCohortChecks.settle second
 def t2 : SvmState := exit two second
 
 /-- The 178 shares, of 878, are paid 1,000 of the equity of 4,936. The second line: the step before was Core's alone; `clear`,
-    `still`, `till`, `made` and `fits` of `Settling`. The first lines are the premises of `Another.settled`: the record of the
-    epoch 0 stands at the address of this pool, and the other pool has another address for the same epoch. Both searches succeed. -/
+    `till`, `made` and `fits` of `Settling`, and `Still`, which follows. The accounts stand at different places (`apart`). The
+    first lines are the premises of `Another.settled`: the record of the epoch 0 stands at the address of this pool, and the
+    other pool has another address for the same epoch. Both searches succeed. -/
 def settles : Bool :=
   let record := image t2 (base 15)
   accepted two && elsewhere second 17 (base 1) && ownedBy tokenProgram (second, base 14) && namesTill second (base 1)
@@ -192,9 +193,9 @@ def third : SvmState :=
 def three := collectLocked arr prog third
 def t3 : SvmState := exit three third
 
-/-- The premises of `Another.collected` are among it. Before the collection the lot's part, the unpaid amount and the balance are
-    1,000, 1,000 and 1,005 (`history_covered`), and afterwards nothing is unpaid and the 5 are left. The last line: `still` and
-    `till` of `Collecting`, and the lot is closed. -/
+/-- The premises of `Another.collected` are among it. Before the collection the lot's part, the unpaid amount and the balance
+    are 1,000, 1,000 and 1,005 (`history_covered`), and afterwards nothing is unpaid and the 5 are left. The last line: `till`
+    of `Collecting`, `Still`, which follows, and the lot is closed. -/
 def collects : Bool :=
   partOf (image third (base 2)) (image third (base 3)) == 1000 && books (third, base 1) == (0, 1, 1000) &&
     held third (base 4) == 1005 &&

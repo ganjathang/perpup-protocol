@@ -787,11 +787,13 @@ theorem write_pool_frame {ctx arr values clock : UInt64} {u : Unit} {s t : SvmSt
   have one := a.input.acc 1 (by decide)
   have a1 := one.1; have a2 := one.2
   have e : (s.readU64 (arr + 8 * 1) + 88).toNat = (s.readU64 (arr + 8 * 1)).toNat + 88 := plus (by have : (88 : UInt64).toNat = 88 := rfl; omega)
-  have w := (write_pool_wrote h (by rw [e]; omega)).1
+  have ⟨w, mark⟩ := write_pool_wrote h (by rw [e]; omega)
   have handled : settingOf t = settingOf s := setting_ok h
   have top := b.top
   refine ⟨fun x _ k => w.mem x (by omega), by rw [w.sp]; exact Nat.le_refl _, by rw [w.sp]; exact Nat.le_refl _, handled,
-    fun sub h => h.moved handled fun x m => ?_, fun x _ apart _ y hy => w.mem y ?_, fun x _ aside _ y l h => w.mem y ?_⟩
+    fun sub h => h.moved handled fun x m => ?_, fun x _ apart _ y hy => w.mem y ?_, fun x _ aside _ y l h => w.mem y ?_,
+    fun sub r m _ p => p.data (r.accounts _ m) (r.beside _ _ (sub _ (at_mem (s := s) (arr := arr) (i := 1) (l := [1]) (by simp))) m).1
+      (fun y l => w.mem y (by rw [e]; omega)) (.inr (by rw [mark]; decide))⟩
   · have ax := h.accounts x m
     have x1 := ax.1; have x2 := ax.2
     have e80 : (x + 80).toNat = x.toNat + 80 := plus (by simp; omega)
@@ -963,7 +965,8 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
       (∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Beside room (a.readU64 (arr + 8 * i)) x) →
         Same x a t) ∧
-      Spared (At a arr moved) (At a arr altered) a t ∧ later a t arr 1 0 = poolMagic := by
+      Spared (At a arr moved) (At a arr altered) a t ∧ later a t arr 1 0 = poolMagic ∧
+      ∀ (U : Pubkey) (x : UInt64), Slots a arr 30 x → Fair U (Slots a arr 30) a x → Plain U a x → Plain U t x := by
   have h := run
   unfold afterHandover dataAt balance at h
   simp only [bind_assoc, pure_bind] at h
@@ -1152,7 +1155,8 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
   have writing : Guard (At z2 arr [1]) (At z2 arr [1]) 0 z2 t := .all write
   have ending := guard_next accounts (guard_next accounts guarded closes (within [8, 0, 1] (by decide)) (among (by decide))
     moved_small (among (by decide))) writing (within [1] (by decide)) (among (by decide)) moved_small (among (by decide))
-  refine ⟨r8, r19, ?_, ?_, ?_, ?_, ?_, ?_, fun x ax apart => ?_, fun space x ax beside rule others => ?_, ?_⟩
+  refine ⟨r8, r19, ?_, ?_, ?_, ?_, ?_, ?_, fun x ax apart => ?_, fun space x ax beside rule others => ?_, ?_,
+    fun U x m fair p => ?_⟩
   · rw [at_end 19 tokenAmount (by decide) (by decide) (by decide)]; exact empty
   · rw [at_end 11 tokenAmount (by decide) (by decide) (by decide), all, vault_before]
   · rw [at_end 12 Mkt.buffer (by decide) (by decide) (by decide), pots, before]
@@ -1185,6 +1189,9 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
     unfold later
     rw [UInt64.add_zero, ← name]
     exact mark
+  · have all := housed_slots e.accounts.input space lens
+    exact ending.frame.plain (fun y ⟨i, mi, q⟩ => ⟨i, moved_small i mi, q.trans (listed i (moved_small i mi))⟩)
+      (all.low handled fun y l => stored.mem y (by omega)) m (fair.of handled) (p.same (all.accounts x m) (same_w x (all.accounts x m)))
 
 /-- **The money of the market start, from the handover to the end of an accepted `Graduate`.** Let `a` be the state of the real run (`GraduationRun`) that
     the handover leaves, `buffer` the market's buffer and `vault` the balance of Core's vault in it. If the program still
@@ -1251,6 +1258,17 @@ theorem still_keeps (base : SvmState) (l : List (UInt64 × UInt64)) :
 theorem still_record (base : SvmState) (l : List (UInt64 × UInt64)) (y : UInt64) : (still base l).callerSlotOrigDataLens y = some
     0 :=
   congrFun (congrArg Prod.snd (still_keeps base l).2) y
+
+/-- The premise about the called programs (`Fair`) can be met: these make no account a lot or an epoch record. -/
+theorem gentle_fair {W : Pubkey} {K : UInt64 → Prop} {s : SvmState} {x : UInt64} (h : s.cpiHandler = gentle) : Fair W K s x :=
+  fun u t ix infos n seeds q rc e _ _ run p => by
+  have g : u.cpiHandler = gentle := (congrArg Prod.fst e).trans h
+  have m : t.mem = u.mem := by
+    have z := (call_checked run).2
+    rw [g] at z
+    exact z.trans (funext fun a => ite_self _)
+  have word (y : UInt64) : t.readU64 y = u.readU64 y := by unfold SvmState.readU64 SvmState.readU32; rw [m]
+  exact p.words (by unfold readPubkey; rw [word, word, word, word]) (word _) (word _)
 
 /-- An account without data is `Sized` there, if 10240 bytes fit its room. -/
 theorem still_sized {room : UInt64 → Nat} {base : SvmState} {l : List (UInt64 × UInt64)} {y : UInt64} (large : 10240 ≤ room y)

@@ -22,7 +22,7 @@ open PerpUpG0004.LpCreated (Lets create_within)
 open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.LpRedeemed (Heading heading_of)
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots stored64 stored32 copy_wrote)
+open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots LockMark stored64 stored32 copy_wrote)
 
 /-! ### A transfer that a user signs -/
 
@@ -1039,15 +1039,17 @@ theorem lot_free {b lot : UInt64} {bump : UInt8} {z t : SvmState} (h : checkNewL
 section
 variable {k : Nat} {room : UInt64 → Nat} {K V : UInt64 → Prop} {p x : UInt64} {z t : SvmState}
 
-/-- The program writes into the data of an account that is not the pool. -/
-theorem data_goes {n : Nat} (housed : Housed room K z) (kx : K x) (vx : V x) (kp : K p) (ne : x ≠ p) (e : settingOf t = settingOf z)
-    (w : PerpUpG0003.Steps.Wrote (x + 88).toNat n z t) (l : n ≤ 10240) : Goes 0 room K V p z t := by
+/-- The program writes into the data of an account that is not the pool. If this puts the mark of a lot or of an epoch record
+    there, the account is one of `D`. -/
+theorem data_goes {D : UInt64 → Prop} {n : Nat} (housed : Housed room K z) (kx : K x) (vx : V x) (kp : K p) (ne : x ≠ p) (e : settingOf t = settingOf z)
+    (w : PerpUpG0003.Steps.Wrote (x + 88).toNat n z t) (l : n ≤ 10240)
+    (mark : (t.readU64 (x + 88) = z.readU64 (x + 88) ∨ ¬ LockMark (t.readU64 (x + 88))) ∨ D x) : Goes 0 room K V p z t D := by
   have a := housed.accounts x kx
   have a1 := a.1; have a2 := a.2
   have x88 : (x + 88).toNat = x.toNat + 88 := plus (n := 88) (by simp; omega)
-  refine .same ((Uses.refl z).ran.wrote w (by omega)) (Lets.data housed kx vx e fun y h => w.mem y (by omega)) (fun y r =>
-      w.mem y ?_)
-    (housed.accounts p kp)
+  have same : Same p z t := fun y r => w.mem y ?_
+  · exact ⟨(Uses.refl z).ran.wrote w (by omega), Lets.data housed kx vx e (fun y h => w.mem y (by omega)) mark, heading_of same,
+      fun _ m => same.word (housed.accounts p kp) m.small⟩
   have r1 := r.1; have r2 := r.2.1
   rcases (housed.beside x p kx kp).1 with e | d | d
   · exact absurd e ne
@@ -1066,15 +1068,19 @@ theorem made_goes {user target : UInt64} (h : LpCreated.Made user target z t) (h
   · rcases m with rfl | rfl <;> assumption
 
 /-- What such a stretch leaves alone, with the closed or created accounts and the others in two lists. -/
-theorem goes_apart {n : Nat} {s : SvmState} {arr pos : UInt64} {all own js : List UInt64} (h : Goes k room (Slots s arr n)
-    (Opens s arr pos all) (role s arr pos) s t) (i : Input s arr n) (spaced : Spaced room s arr n)
-    (sub : ∀ j ∈ all, j ∈ own ∨ j ∈ js) : Passes s t arr n pos own js :=
+theorem goes_apart {D : UInt64 → Prop} {n : Nat} {s : SvmState} {arr pos : UInt64} {all own js : List UInt64} (h : Goes k room (Slots s arr n)
+    (Opens s arr pos all) (role s arr pos) s t D) (i : Input s arr n) (spaced : Spaced room s arr n)
+    (sub : ∀ j ∈ all, j ∈ own ∨ j ∈ js) (marks : ∀ y, D y → ∃ j ∈ own, y = role s arr j ∧ t.readU64 (role s arr j + 88) = lotMagic) :
+    Passes s t arr n pos own js :=
   ⟨h.head, h.words, fun x l a b c => h.lets.spares _ (i.acc x l) (fun y ⟨j, lj, e⟩ => e ▸ spaced j x lj l) fun _ y m => by
     rcases m with rfl | ⟨j, mj, rfl⟩
     · exact a
-    · exact (sub j mj).elim (b j) (c j)⟩
+    · exact (sub j mj).elim (b j) (c j),
+    fun U x l a => h.lets.plain U _ ⟨x, l, rfl⟩ fun d => by
+      obtain ⟨j, m, e, q⟩ := marks _ d
+      exact a j m q e⟩
 
-theorem goes_more {W : UInt64 → Prop} (g : Goes k room K V p z t) (h : ∀ y, V y → W y) : Goes k room K W p z t :=
+theorem goes_more {W D : UInt64 → Prop} (g : Goes k room K V p z t D) (h : ∀ y, V y → W y) : Goes k room K W p z t D :=
   ⟨g.ran, g.lets.more h, g.head, g.words⟩
 end
 
@@ -1130,7 +1136,7 @@ theorem request_ended {f : UInt64 → UInt64} {b token source mint escrow user a
   have nm (o : UInt64) (m : o ∈ [Ask.pool, Ask.user, Ask.quoteAcc, Ask.shareAcc]) := g1.lets.names _ (ks o m)
   have g2 := g1.trans (data_goes (V := fun y => y = source ∨ y = escrow ∨ y = f Ask.request) g1.lets.housed k5 (.inr
       (.inr rfl)) kp ne
-    (setting_ok w) w1 (by decide)) fun y q => by rcases q with rfl | rfl | rfl <;> assumption
+    (setting_ok w) w1 (by decide) (.inl (.inr (by rw [w2.mark]; decide)))) fun y q => by rcases q with rfl | rfl | rfl <;> assumption
   exact ⟨g2, { w2 with
     pool := w2.pool.trans (nm _ (by simp)), user := w2.user.trans (nm _ (by simp))
     quote := w2.quote.trans (nm _ (by simp)), share := w2.share.trans (nm _ (by simp)) }⟩
@@ -1326,9 +1332,9 @@ theorem deposit_asked {arr data program : UInt64} {s t : SvmState} {room : UInt6
     · exact v 5 (by simp)
     · exact v 3 (by simp)
     · exact v 4 (by simp)) sub
-  refine ⟨isPool, token, free, mark.mark, fun q => ?_, goes_apart p3 i spaced (own := [4]) (js := [0, 3, 5]) fun j m => by
+  refine ⟨isPool, token, free, mark.mark, fun q => ?_, goes_apart p3 i spaced (own := [4]) (js := [0, 3, 5]) (fun j m => by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-    rcases m with rfl | rfl | rfl | rfl <;> simp⟩
+    rcases m with rfl | rfl | rfl | rfl <;> simp) fun _ no => no.elim⟩
   obtain rfl := told q
   exact { mark with
     nonce := mark.nonce.trans (UInt32.toUInt32_toUInt64 _)
@@ -1361,10 +1367,10 @@ def Zeroes (room : UInt64 → Nat) (s : SvmState) (arr program : UInt64) (n : Na
       createRecord (role s arr 0) (role s arr sys) (role s arr lot) program fund lotSize seeds u = .ok () v →
       v.readU64 (role s arr lot + 88 + Lot.lock) = 0
 
-/-- The run so far, from the entry `s` to `z`, with the block. -/
+/-- The run so far, from the entry `s` to `z`, with the block. It has made at most accounts of `D` a lot or an epoch record. -/
 structure Stage (s : SvmState) (f : UInt64 → UInt64) (b : UInt64) (room : UInt64 → Nat) (K V : UInt64 → Prop) (p : UInt64) (k : Nat)
-    (z : SvmState) (m : List UInt64) : Prop where
-  goes : Goes k room K V p s z
+    (z : SvmState) (m : List UInt64) (D : UInt64 → Prop := fun _ => False) : Prop where
+  goes : Goes k room K V p s z D
   calls : Toward (f Ask.system) s z
   note : Note f b z m
   top : b.toNat + 144 ≤ s.stackSp.toNat
@@ -1373,8 +1379,8 @@ section
 variable {f : UInt64 → UInt64} {b p : UInt64} {room : UInt64 → Nat} {K V : UInt64 → Prop} {k j : Nat} {s z t : SvmState}
   {m : List UInt64}
 
-theorem Stage.step (h : Stage s f b room K V p k z m) (g : Goes j room K V p z t) (sub : ∀ y, V y → K y)
-    (c : Toward (f Ask.system) z t) : Stage s f b room K V p (k + j) t m := ⟨h.goes.trans g sub, h.calls.trans c, h.note.ran g.ran, h.top⟩
+theorem Stage.step {D : UInt64 → Prop} (h : Stage s f b room K V p k z m D) (g : Goes j room K V p z t D) (sub : ∀ y, V y → K y)
+    (c : Toward (f Ask.system) z t) : Stage s f b room K V p (k + j) t m D := ⟨h.goes.trans g sub, h.calls.trans c, h.note.ran g.ran, h.top⟩
 
 /-- A word of the block that is not noted. -/
 theorem Stage.put (h : Stage s f b room K V p k z m) {o v : UInt64} {u : Unit} (run : storeU64 b o v z = .ok u t)
@@ -1649,7 +1655,8 @@ theorem lotted_opened {s z t : SvmState} {arr data program b : UInt64} {room : U
     (kl : nameOf s arr 1 ≠ nameOf s arr 10) (ks : KeyApart s arr 10 [0, 4]) (sys : readPubkey s (role s arr 9 + 8) = ⟨0, 0, 0, 0⟩)
     (zero : Zeroes room s arr program 11 9 10) (h : openWithLot b (role s arr 1 + 88) data (role s arr 10) z = .ok u t) :
     Unused s (role s arr 10) ∧
-      Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) (k + 1656) t noted ∧
+      Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) (k + 1656) t noted
+        (fun y => y = role s arr 10) ∧
       t.readU64 (role s arr 10 + 88) = lotMagic ∧ t.readU64 (role s arr 10 + 88 + Lot.lock) = 0 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -1672,16 +1679,17 @@ theorem lotted_opened {s z t : SvmState} {arr data program b : UInt64} {room : U
   have empty := zero sys free fund seeds x v ⟨by omega, by omega, ⟨by have := own.1; omega, own.2⟩, g1.goes.lets.setting,
     g1.goes.lets.housed, g1.goes.lets.names, still⟩ run
   have nm (j : UInt64) (l : j.toNat < 11) : readPubkey x (role s arr j + 8) = nameOf s arr j := g1.goes.lets.names _ (sl j l)
-  have wide : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) _ x noted :=
-    ⟨goes_more g1.goes fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
+  have wide : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) _ x noted
+      (fun y => y = role s arr 10) :=
+    ⟨(goes_more g1.goes fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-      exact m.elim .inl fun m => .inr (.inl m), e⟩, g1.calls, g1.note, g1.top⟩
-  have g2 := wide.step (made_goes made g1.goes.lets.housed (sl 0 (by decide)) (sl 10 (by decide)) (.inr ⟨0, by simp, rfl⟩)
+      exact m.elim .inl fun m => .inr (.inl m), e⟩).allow fun _ no => no.elim, g1.calls, g1.note, g1.top⟩
+  have g2 := wide.step ((made_goes made g1.goes.lets.housed (sl 0 (by decide)) (sl 10 (by decide)) (.inr ⟨0, by simp, rfl⟩)
     (.inr ⟨10, by simp, rfl⟩) (sl 1 (by decide)) (by rw [← asks_user, nm 1 (by decide), nm 0 (by decide)]; exact k0)
-    (by rw [nm 1 (by decide), nm 10 (by decide)]; exact kl)) sub'
+    (by rw [nm 1 (by decide), nm 10 (by decide)]; exact kl)).allow fun _ no => no.elim) sub'
     (created_toward run (by omega) (by omega) (i.acc 0 (by decide)) a10 ⟨Nat.le_trans x2 (Nat.le_trans r' own.1), own.2⟩)
   have g3 := g2.step (data_goes g2.goes.lets.housed (sl 10 (by decide)) (.inr ⟨10, by simp, rfl⟩) (sl 1 (by decide))
-    (fun q => kl (congrArg (fun x => readPubkey s (x + 8)) q.symm)) set' wr (by decide)) sub' (.none wr.calls)
+    (fun q => kl (congrArg (fun x => readPubkey s (x + 8)) q.symm)) set' wr (by decide) (.inr rfl)) sub' (.none wr.calls)
   have e88 : (role s arr 10 + 88).toNat = (role s arr 10).toNat + 88 := plus (n := 88) (by have := a10.2; simp; omega)
   have e96 := field_at a10 (o := Lot.lock) (by decide)
   have n96 : Lot.lock.toNat = 96 := rfl
@@ -1716,16 +1724,16 @@ theorem redeem_asked {arr data program : UInt64} {s t : SvmState} {room : UInt64
   have k0 : nameOf s arr 1 ≠ nameOf s arr 0 := kp 0 (by simp)
   have k4 : nameOf s arr 1 ≠ nameOf s arr 4 := kq 4 (by simp)
   have opened : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) 2256 w
-        noted ∧
+        noted (fun y => y = role s arr 10 ∧ role s arr 10 ≠ role s arr 4) ∧
       (role s arr 10 = role s arr 4 ∨ KeyApart s arr 10 [0, 3, 4, 5] ∧ Unused s (role s arr 10) ∧
         w.readU64 (role s arr 10 + 88) = lotMagic ∧ w.readU64 (role s arr 10 + 88 + Lot.lock) = 0) := by
     unfold redeemOpen at op
     by_cases c : (!((s.readU8 (data + 17)).toUInt64 &&& flagNoLock == 0)) = true
     · rw [ite_eq_left c] at op
       have g1 := unlotted_opened g0 i own (by omega) k0 k4 op
-      exact ⟨⟨goes_more (g1.goes.wide (by decide)) fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
+      exact ⟨⟨(goes_more (g1.goes.wide (by decide)) fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-        exact m.elim .inl fun m => .inr (.inl m), e⟩, g1.calls, g1.note, g1.top⟩, .inl (alone c)⟩
+        exact m.elim .inl fun m => .inr (.inl m), e⟩).allow fun _ no => no.elim, g1.calls, g1.note, g1.top⟩, .inl (alone c)⟩
     · rw [ite_eq_right c] at op
       have op := past_acc op
       rw [show y.readU64 (arr + 8 * 10) = role s arr 10 from i.same g.uses.ran 10 (by decide)] at op
@@ -1733,7 +1741,8 @@ theorem redeem_asked {arr data program : UInt64} {s t : SvmState} {room : UInt64
       obtain ⟨a, g1, d⟩ := lotted_opened g0 g.uses i spaced own (by omega) k0 k4 (kq 10 (by simp))
         (fun j m => apart j (by simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢; rcases m with rfl | rfl <;> simp))
         sys zero op
-      exact ⟨g1, .inr ⟨apart, a, d⟩⟩
+      have other : role s arr 10 ≠ role s arr 4 := fun q => apart 4 (by simp) (congrArg (fun x => readPubkey s (x + 8)) q)
+      exact ⟨⟨g1.goes.allow fun _ e => ⟨e, other⟩, g1.calls, g1.note, g1.top⟩, .inr ⟨apart, a, d⟩⟩
   obtain ⟨g1, made⟩ := opened
   have r := g1.goes.ran.room; have r' := g1.goes.ran.low
   have to (j : UInt64) (l : j.toNat < 11) : w.readU64 (arr + 8 * j) = role s arr j := i.same g1.goes.ran j l
@@ -1753,13 +1762,27 @@ theorem redeem_asked {arr data program : UInt64} {s t : SvmState} {room : UInt64
         exact ⟨sl 1 (by decide), sl 0 (by decide), sl 6 (by decide), sl 5 (by decide)⟩)
     (by rw [nm 1 (by decide), nm 5 (by decide)]; exact kp 5 (by simp))
     (by rw [nm 1 (by decide), nm 3 (by decide)]; exact kp 3 (by simp))
-  refine ⟨isPool, token, free, mark.mark, fun q => ?_, ?_, ?_⟩
-  · obtain rfl := told q
-    exact { mark with
-      flags := mark.flags.trans (UInt8.toUInt8_toUInt64 _)
-      nonce := mark.nonce.trans (UInt32.toUInt32_toUInt64 _), lot := mark.lot.trans (UInt32.toUInt32_toUInt64 _)
-      pool := mark.pool.trans (nm 1 (by decide)), user := mark.user.trans (nm 0 (by decide))
-      quote := mark.quote.trans (nm 6 (by decide)), share := mark.share.trans (nm 5 (by decide)) }
+  have lots : role s arr 10 = role s arr 4 ∨ Unused s (role s arr 10) ∧ t.readU64 (role s arr 10 + 88) = lotMagic ∧
+      t.readU64 (role s arr 10 + 88 + Lot.lock) = 0 := ?_
+  · refine ⟨isPool, token, free, mark.mark, fun q => ?_, lots, ?_⟩
+    · obtain rfl := told q
+      exact { mark with
+        flags := mark.flags.trans (UInt8.toUInt8_toUInt64 _)
+        nonce := mark.nonce.trans (UInt32.toUInt32_toUInt64 _), lot := mark.lot.trans (UInt32.toUInt32_toUInt64 _)
+        pool := mark.pool.trans (nm 1 (by decide)), user := mark.user.trans (nm 0 (by decide))
+        quote := mark.quote.trans (nm 6 (by decide)), share := mark.share.trans (nm 5 (by decide)) }
+    · let all : List UInt64 := [0, 3, 4, 5, 10]
+      have g3 := (goes_more (W := Opens s arr 1 all) g1.goes fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+        rcases m with rfl | rfl | rfl <;> simp [all], e⟩).trans ((goes_more (W := Opens s arr 1 all) g2 fun x q => by
+          rcases q with rfl | rfl | rfl
+          · exact .inr ⟨5, by simp [all], rfl⟩
+          · exact .inr ⟨3, by simp [all], rfl⟩
+          · exact .inr ⟨4, by simp [all], rfl⟩).allow fun _ no => no.elim) (opens_slots (by decide) rfl)
+      exact goes_apart (all := all) g3 i spaced (fun j m => by
+        simp only [all, List.mem_cons, List.not_mem_nil, or_false] at m ⊢
+        rcases m with rfl | rfl | rfl | rfl | rfl <;> simp) fun _ ⟨e, other⟩ =>
+          ⟨10, by simp, e, (lots.resolve_left other).2.1⟩
   · refine made.imp id fun h => ?_
     obtain ⟨apart, a, d, e⟩ := h
     have a10 := i.acc 10 (by decide)
@@ -1772,16 +1795,5 @@ theorem redeem_asked {arr data program : UInt64} {s t : SvmState} {room : UInt64
     have first := still.word a10 (o := 0) (by decide)
     rw [UInt64.add_zero] at first
     exact ⟨a, first.trans d, (still.word a10 (by decide)).trans e⟩
-  · let all : List UInt64 := [0, 3, 4, 5, 10]
-    have g3 := (goes_more (W := Opens s arr 1 all) g1.goes fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-      rcases m with rfl | rfl | rfl <;> simp [all], e⟩).trans (goes_more (W := Opens s arr 1 all) g2 fun x q => by
-        rcases q with rfl | rfl | rfl
-        · exact .inr ⟨5, by simp [all], rfl⟩
-        · exact .inr ⟨3, by simp [all], rfl⟩
-        · exact .inr ⟨4, by simp [all], rfl⟩) (opens_slots (by decide) rfl)
-    exact goes_apart (all := all) g3 i spaced fun j m => by
-      simp only [all, List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-      rcases m with rfl | rfl | rfl | rfl | rfl <;> simp
 
 end PerpUpG0004.LpAsked

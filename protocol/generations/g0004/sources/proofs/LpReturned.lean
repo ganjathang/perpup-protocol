@@ -19,7 +19,7 @@ open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpCohortCalls P
 open PerpUpG0004.LpRedeemSteps PerpUpG0004.LpRedeemed PerpUpG0004.LpExecuteSteps
 open PerpUpG0004.LpCollected (role)
 open PerpUpG0004.CallRules (KeyApart address_same)
-open PerpUpG0004.CallFrame (Housed Same)
+open PerpUpG0004.CallFrame (Housed Same Fair Plain)
 
 /-- What an accepted return leaves, from `s` to `t`, with `owed` of the shares still owed. The words of the pool are kept at the
     offsets that satisfy `calm`, and `js` are the positions that an earlier part of the run may have written. -/
@@ -53,6 +53,10 @@ structure Returned (room : UInt64 → Nat) (s t : SvmState) (arr owed : UInt64) 
       readPubkey s (x + 8) ≠ readPubkey s (role s arr j + 8)) → Same x s t
   /-- The pool keeps its owner and its length. -/
   head : Heading (role s arr 1) s t
+  /-- The program itself makes no account but the request and the lot a lot or an epoch record: if no call does (`Fair`), an
+      account that is none in `s` is none in `t`. -/
+  plain : ∀ (U : Pubkey) (x : UInt64), Roles s arr x → x ≠ role s arr 14 → x ≠ role s arr 20 → Fair U (Roles s arr) s x →
+    Plain U s x → Plain U t x
 
 /-! ### The words that the program writes -/
 
@@ -192,7 +196,8 @@ theorem returned_of (i : Input s arr 21) (h : Returning s t arr owed d y) (house
   have word (q : UInt64) (l : q.toNat ≤ 4096) := pool.word p1 (o := q) l
   have waits := UInt64.le_iff_toNat_le.mp h.waits
   refine ⟨h.whole, h.usable, ?_, ?_, fun q l g1 g2 => (word q l).trans (r.words q l g1 g2), fun z => h.closed.request_ ?_,
-    fun z => ?_, h.closed.lot, fun x ax bx x1 x14 x20 _ keys => ?_, fun b l g n => (heading_of pool b l g n).trans (r.far b ?_ ?_)⟩
+    fun z => ?_, h.closed.lot, fun x ax bx x1 x14 x20 _ keys => ?_, fun b l g n => (heading_of pool b l g n).trans (r.far b ?_ ?_),
+    fun U x m x14 x20 fair p => ?_⟩
   · rw [word _ (by decide), r.pending, UInt64.toNat_sub_of_le _ _ h.waits]; omega
   · rw [word _ (by decide), r.owes, UInt64.toNat_add, Nat.mod_eq_of_lt h.owedFits]
   · rw [LpCollected.byte_at req p14 (by decide), r.kept z _ (by decide)]; exact wait
@@ -208,6 +213,27 @@ theorem returned_of (i : Input s arr 21) (h : Returning s t arr owed d y) (house
     · exact absurd q n1
     · omega
     · omega
+  · have ax := housed.accounts x m
+    have p0 : Plain U u x := by
+      by_cases e : x = role s arr 1
+      · subst e
+        have w := r.words 0 (by decide) (.inl (by decide)) (.inl (by decide))
+        rw [UInt64.add_zero] at w
+        have off (b : UInt64) (g : b.toNat < (role s arr 1).toNat + 88) (l : (role s arr 1).toNat ≤ b.toNat) :
+            u.mem b = s.mem b := r.far b (.inl g) (by
+          rcases (besideOf 1 (by decide) 14 (by decide)).1 with q | q | q
+          · exact absurd q n1
+          · omega
+          · omega)
+        have big := p1.2
+        have e40 : (role s arr 1 + 40).toNat = (role s arr 1).toNat + 40 := plus (by simp; omega)
+        have e80 : (role s arr 1 + 80).toNat = (role s arr 1).toNat + 80 := plus (by simp; omega)
+        exact p.words (key_same (by omega) fun b l g => off b (by omega) (by omega))
+          (read64_same (by omega) fun b l g => off b (by omega) (by omega)) w
+      · exact p.same ax fun b mb => r.far b (inside_far (housed.beside _ x ⟨1, by decide, rfl⟩ m).1 e mb)
+          (inside_far (housed.beside _ x ⟨14, by decide, rfl⟩ m).1 x14 mb)
+    exact ((h.steady _ (fun _ m => sub m) room housedD).2.2.2 U x m (fair.of h.setting) (p0.same ax (sameD ax))).same ax
+      (shut (fun j l => housed.beside _ x ⟨j, l, rfl⟩ m) (fun _ => x20) fun _ => x14)
 end
 
 end PerpUpG0004.LpReturned

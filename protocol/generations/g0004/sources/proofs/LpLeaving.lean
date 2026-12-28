@@ -19,7 +19,7 @@ open PerpUpG0004.LpSteps (IsPool tokenProgram)
 open PerpUpG0004.LpCollected (role)
 open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Spaced Lengths)
+open PerpUpG0004.CallFrame (Spaced Lengths Slots Fair Plain)
 open PerpUpG0004.LpPassing (Passes Shut Receipt Purse sentTo sent_among)
 open PerpUpG0004.LpAsked (Unused Lotless Zeroes)
 open PerpUpG0004.LpKeys (Bound Person)
@@ -94,6 +94,30 @@ structure Leaving (s t : SvmState) (arr program : UInt64) (n : Nat) (p : UInt64)
       treasury, a signer or the user of a request. -/
   named : ∀ j ∈ js, j.toNat < n ∧ Written s arr program n bound j
   passes : Passes s t arr n p own js
+  /-- A lot that the run creates is none of the accounts that an order may write. -/
+  marks : ∀ k ∈ own, t.readU64 (role s arr k + 88) = lotMagic → ∀ j ∈ js, role s arr j ≠ role s arr k
+
+/-- An account that is closed has no first word. -/
+theorem shut_first {t : SvmState} {x : UInt64} (a : Account x) (h : Shut t x) : t.readU64 (x + 88) ≠ lotMagic := fun e => by
+  have big := a.2
+  have e88 : (x + 88).toNat = x.toNat + 88 := plus (by simp; omega)
+  have z : t.readU64 (x + 88) = 0 := (read64_same (s := { t with mem := fun _ => 0 }) (by omega) fun y l r =>
+    h y (.inr ⟨by omega, by omega⟩)).trans (by simp [SvmState.readU64, SvmState.readU32])
+  rw [z] at e
+  exact absurd e (by decide)
+
+/-- Nor is one that is closed or left as a receipt a lot. -/
+theorem gone_first {t : SvmState} {x : UInt64} (a : Account x) (h : Shut t x ∨ Receipt t x) : t.readU64 (x + 88) ≠ lotMagic := by
+  rcases h with h | h
+  · exact shut_first a h
+  · rw [show t.readU64 (x + 88) = requestMagic from h]; decide
+
+/-- **The run itself makes none of the accounts that an order may write a lot or an epoch record.** One that is none at the entry is
+    none at the exit, if no call makes it one (`Fair`). -/
+theorem Leaving.plain {s t : SvmState} {arr program : UInt64} {n : Nat} {p : UInt64} {own bound js : List UInt64}
+    (l : Leaving s t arr program n p own bound js) {U : Pubkey} {j : UInt64} (m : j ∈ js)
+    (fair : Fair U (Slots s arr n) s (role s arr j)) (h : Plain U s (role s arr j)) : Plain U t (role s arr j) :=
+  l.passes.plain U j (l.named j m).1 (fun k mk e => l.marks k mk e j m) fair h
 
 /-- The positions `bound` are written themselves. -/
 theorem named_bound {s : SvmState} {arr program : UInt64} {n : Nat} {bound : List UInt64} (l : ∀ j ∈ bound, j.toNat < n)
@@ -119,14 +143,18 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
     ∃ js', (∀ j ∈ js', j ∈ js) ∧ Leaving s t arr program n p own bound js' := by
   have small {n : Nat} {js : List UInt64} (h : js.all (fun j => decide (j.toNat < n)) = true) := LpTerminal.small h
   have none {Q : UInt64 → Prop} : ∀ j ∈ ([] : List UInt64), Q j := fun _ m => absurd m List.not_mem_nil
+  have one {j : UInt64} {js : List UInt64} (l : j.toNat < n) (h : Shut t (role s arr j) ∨ Receipt t (role s arr j)) :
+      ∀ k ∈ [j], t.readU64 (role s arr k + 88) = lotMagic → ∀ i ∈ js, role s arr i ≠ role s arr k := fun k m e => by
+    obtain rfl := List.mem_singleton.mp m
+    exact absurd e (gone_first (i.acc k l) h)
   have less : 4096 ≤ s.stackSp.toNat := by omega
   cases h with
   | fees run km kf =>
     obtain ⟨a, b⟩ := LpPassing.fees_pass i mine less run spaced lens kp km kf
-    exact ⟨_, fun _ m => m, by decide, a, none, LpKeys.fees_bound i less run, fun j m => named_bound (small rfl) m, b⟩
+    exact ⟨_, fun _ m => m, by decide, a, none, LpKeys.fees_bound i less run, fun j m => named_bound (small rfl) m, b, none⟩
   | claim run =>
     obtain ⟨a, d, b⟩ := LpPassing.claim_pass i mine less run spaced lens kp
-    refine ⟨_, fun _ m => m, by decide, a, none, LpKeys.claim_bound i less run, fun j m => ?_, b⟩
+    refine ⟨_, fun _ m => m, by decide, a, none, LpKeys.claim_bound i less run, fun j m => ?_, b, none⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl
     · exact named_bound (small rfl) (.head _)
@@ -134,7 +162,8 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
   | collect run =>
     obtain ⟨a, r, c, d, b⟩ := LpPassing.collect_pass i mine less run spaced lens kp
     obtain ⟨g, known⟩ := LpKeys.collect_bound i less run
-    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, fun j m => ?_, b⟩
+    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, fun j m => ?_, b,
+      one (by decide) (.inl fun y l => c y (l.imp id fun l => ⟨l.1, by omega⟩))⟩
     · obtain rfl := List.mem_singleton.mp m
       exact ⟨by decide, .inl ⟨r.owner, .inl r.mark⟩, .inl fun y l => c y (l.imp id fun l => ⟨l.1, by omega⟩)⟩
     · exact (d j m).elim (fun m => named_bound (small rfl) m) fun e =>
@@ -143,7 +172,7 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
     obtain ⟨a, r, c, l, js, d, b⟩ := LpCancelled.cancel_pass i mine less run spaced lens alone kp kr
     have request : Idle s (role s arr 5) program := ⟨r.owner, .inl r.mark⟩
     obtain ⟨user, known⟩ := LpKeys.cancel_bound i less run
-    refine ⟨js, fun j m => ?_, by decide, a, fun j m => ?_, known, fun j m => ?_, b⟩
+    refine ⟨js, fun j m => ?_, by decide, a, fun j m => ?_, known, fun j m => ?_, b, fun k m e => ?_⟩
     · rcases d j m with rfl | ⟨rfl, -⟩ <;> simp
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl
@@ -154,13 +183,20 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
     · rcases d j m with rfl | ⟨rfl, e⟩
       · exact named_bound (small rfl) (.head _)
       · exact ⟨by decide, .inr ⟨_, .inr ⟨5, by decide, .inr ⟨r.owner, r.mark, user⟩⟩, e⟩⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+      rcases m with rfl | rfl
+      · exact absurd e (gone_first (i.acc 5 (by decide)) c)
+      · refine absurd e ?_
+        rcases l with q | ⟨-, z⟩
+        · rw [q]; exact gone_first (i.acc 5 (by decide)) c
+        · exact shut_first (i.acc 11 (by decide)) z
   | terminal run km kf =>
     obtain ⟨a, d, e, b⟩ := LpTerminal.terminal_pass i stack run spaced lens kp km kf
     have five {j : UInt64} (m : j ∈ [(2 : UInt64), 3, 4, 7, 9]) :=
       named_bound (s := s) (arr := arr) (program := program) (n := 16) (small rfl) m
     obtain ⟨g, known⟩ := LpKeys.terminal_bound i less run
     have holder : Person s arr program 16 (nameOf s arr 0) := .signs (j := 0) (by decide) g
-    refine ⟨_, fun _ m => m, by decide, a, none, known, fun j m => ?_, b⟩
+    refine ⟨_, fun _ m => m, by decide, a, none, known, fun j m => ?_, b, none⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact five (by simp)
@@ -174,28 +210,36 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
       refine ⟨k, ?_, ?_, q⟩ <;> rcases m with rfl | rfl | rfl | rfl <;> simp
   | orphan run km kf =>
     obtain ⟨a, b⟩ := LpTerminal.orphan_pass i mine stack run spaced lens kp km kf
-    exact ⟨_, fun _ m => m, by decide, a, none, LpKeys.orphan_bound i less run, fun j m => named_bound (small rfl) m, b⟩
+    exact ⟨_, fun _ m => m, by decide, a, none, LpKeys.orphan_bound i less run, fun j m => named_bound (small rfl) m, b, none⟩
   | deposit run kq =>
     obtain ⟨a, d, free, mark, -, b⟩ := LpAsked.deposit_asked i mine less run spaced lens kp kq
     obtain ⟨g, known⟩ := LpKeys.deposit_bound i less run
-    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, asked g d, b⟩
+    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, asked g d, b, one (by decide) (.inr mark)⟩
     obtain rfl := List.mem_singleton.mp m
     exact ⟨by decide, .inr free, .inr (.inl mark)⟩
-  | redeem run kq alone lot =>
+  | @redeem data run kq alone lot =>
     obtain ⟨a, d, free, mark, -, made, b⟩ := LpAsked.redeem_asked i mine less run spaced lens kp kq alone lot
     obtain ⟨g, known⟩ := LpKeys.redeem_bound i less run
-    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, asked g d, b⟩
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl
-    · exact ⟨by decide, .inr free, .inr (.inl mark)⟩
-    · rcases made with e | ⟨q, z⟩
-      · rw [e]; exact ⟨by decide, .inr free, .inr (.inl mark)⟩
-      · exact ⟨by decide, .inr q, .inr (.inr z)⟩
+    refine ⟨_, fun _ m => m, by decide, a, fun j m => ?_, known, asked g d, b, fun k m e j mj => ?_⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+      rcases m with rfl | rfl
+      · exact ⟨by decide, .inr free, .inr (.inl mark)⟩
+      · rcases made with e | ⟨q, z⟩
+        · rw [e]; exact ⟨by decide, .inr free, .inr (.inl mark)⟩
+        · exact ⟨by decide, .inr q, .inr (.inr z)⟩
+    · have request : t.readU64 (role s arr 4 + 88) ≠ lotMagic := gone_first (i.acc 4 (by decide)) (.inr mark)
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at m mj
+      rcases m with rfl | rfl
+      · exact absurd e request
+      · by_cases no : Lotless s data
+        · rw [alone no] at e; exact absurd e request
+        · refine fun z => (lot no).1 j ?_ (congrArg (fun a => readPubkey s (a + 8)) z).symm
+          rcases mj with rfl | rfl | rfl <;> simp
   | execute run kind alone km kf kr =>
     obtain ⟨a, r, c, b⟩ := LpDeposited.deposit_passes i mine stack run kind spaced lens alone kp km kf kr
     obtain ⟨owner, known⟩ := LpKeys.execute_bound i less mine run
     refine ⟨LpDeposited.written s arr, fun j m => LpDeposited.written_among m, by decide, a, fun j m => ?_, known,
-      fun j m => ?_, b⟩
+      fun j m => ?_, b, one (by decide) c⟩
     · obtain rfl := List.mem_singleton.mp m
       exact ⟨by decide, .inl ⟨r.owner, .inl r.mark⟩, c.imp id .inl⟩
     · rcases LpDeposited.written_of m with m | ⟨q, e | ⟨k, m, e⟩⟩

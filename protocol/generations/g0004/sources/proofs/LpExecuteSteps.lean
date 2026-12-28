@@ -18,7 +18,7 @@ open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls
 open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
 open PerpUpG0004.LpRedeemSteps PerpUpG0004.LpRedeemed
 open PerpUpG0004.LpCollected (role held unpaid Covered)
-open PerpUpG0004.CallRules (Frames KeyApart address_same)
+open PerpUpG0004.CallRules (Frames KeyApart address_same Steady)
 open PerpUpG0004.CallFrame (Housed Lengths Sized housed_slots Same Spaced)
 
 /-! ### The shares that are paid -/
@@ -247,6 +247,7 @@ structure Returning (s t : SvmState) (arr owed : UInt64) (d y : SvmState) : Prop
     (role s arr 14 + 88 + Req.amount))).mem b
   still : owed = s.readU64 (role s arr 14 + 88 + Req.amount) → y = d
   frames : Frames (Handed s arr) (Moved s arr) d y
+  steady : ∀ K : UInt64 → Prop, (∀ x, Handed s arr x → K x) → Steady K d y
   closed : Closing y t (role s arr 20) (role s arr 14) (role s arr 15)
 
 /-- **The return of the shares** of a request to redeem: at most one order, to the Token program. -/
@@ -335,7 +336,7 @@ theorem returned_runs {s : SvmState} {arr way : UInt64} (i : Input s arr 21) (p 
       (fun _ _ _ h => by rw [m0, m8] at h; exact h)
   rw [m8] at go
   rw [← List.append_nil (giving _ _)]
-  refine .part go.1 fun _ y ey => .done fun _ t et => ⟨d, y, whole, good, fits, waits, hd, fun g l => ?_, fun z => ?_, ?_, ?_⟩
+  refine .part go.1 fun _ y ey => .done fun _ t et => ⟨d, y, whole, good, fits, waits, hd, fun g l => ?_, fun z => ?_, ?_, (go.2 _ _ ey).2.2, ?_⟩
   · rw [us'.mem g (by omega), eb]
   · unfold payFromEscrow at ey
     obtain ⟨_, _, l, ey⟩ := bind_ok.mp ey
@@ -343,7 +344,7 @@ theorem returned_runs {s : SvmState} {arr way : UInt64} (i : Input s arr 21) (p 
     obtain rfl := q.symm
     rw [m8, z, UInt64.sub_self, ite_eq_right (by decide)] at ey
     exact (pure_ok.mp ey).2
-  · exact (go.2 _ _ ey).2
+  · exact (go.2 _ _ ey).2.1
   · have ry := rc.trans (go.2 _ _ ey).1
     have back {q : UInt64} (g1 : way.toNat ≤ q.toNat) (g2 : q.toNat + 8 ≤ way.toNat + 40) : y.readU64 q = s.readU64 q :=
       ry.r64 (by omega) (by omega)

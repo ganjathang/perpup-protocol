@@ -17,7 +17,7 @@ open PerpUpG0004.LpCollected (role unpaid Covered)
 open PerpUpG0004.LpLedger (Ledger Inv Move)
 open PerpUpG0004.LpBank
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Same Beside)
+open PerpUpG0004.CallFrame (Same Beside Slots Fair Plain)
 open PerpUpG0004.LpRedeemed (Heading heading_of)
 open PerpUpG0004.LpFeesSettled (write_far field_at)
 
@@ -161,7 +161,7 @@ theorem collecting_passes (h : Collecting W P B C room s t arr program) (keys : 
   have i := h.input
   have ac (j : UInt64) (l : j.toNat < 8) : Account (role s arr j) := i.acc j l
   have p1 := ac 1 (by decide)
-  obtain ⟨c, spares⟩ := (LpCollected.collect_orders i h.own h.stack).2 () t h.run
+  obtain ⟨c, spares, -⟩ := (LpCollected.collect_orders i h.own h.stack).2 () t h.run
   have hp := spares room h.lens _ p1 (fun j l => h.spaced j 1 l (by decide)) (fun e => by
     have x := c.lot.2.1
     rw [← e, c.pool.2.1] at x
@@ -277,6 +277,9 @@ structure Touches (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (js : 
     (∃ i : UInt64, i.toNat < 21 ∧ x = role s arr i) →
     (∀ j ∈ [(1 : UInt64), 14, 20], readPubkey s (x + 8) ≠ nameOf s arr j) →
     (∀ j ∈ js, readPubkey s (x + 8) ≠ nameOf s arr j) → Same x s t
+  /-- The program itself makes no account but the request and the lot a lot or an epoch record. -/
+  plain : ∀ (U : Pubkey) (x : UInt64), Slots s arr 21 x → x ≠ role s arr 14 → x ≠ role s arr 20 → Fair U (Slots s arr 21) s x →
+    Plain U s x → Plain U t x
 
 /-- The ending in which nothing is redeemed. -/
 theorem returned_touches {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64}
@@ -314,6 +317,7 @@ theorem returned_touches {owed : UInt64} {calm : UInt64 → Prop} {js : List UIn
       · exact m
       · exact List.mem_append_left _ m
     · rw [ite_eq_right sent]; exact List.mem_append_right _ m
+  plain := r.plain
 
 /-- The ending in which shares are redeemed. -/
 theorem executed_touches {g : LpExecuted.Plan} (x : LpExecuted.Executed room s t arr g) :
@@ -355,6 +359,7 @@ theorem executed_touches {g : LpExecuted.Plan} (x : LpExecuted.Executed room s t
     · exact others 19 (by simp)
     · exact own 20 (by simp)
     · exact others _ (by simp)
+  plain := x.plain
 
 /-- What the orders name is among the nine positions of the instruction's premises, none of it has a mark at the entry, and an
     account with none of the listed keys is as it was. This is for any pool. -/
@@ -374,12 +379,39 @@ theorem Touches.apart (ne : W ≠ tokenProgram) (h : Redeeming W P E B C room s 
   · have a' := h.run.entry.input.acc i li
     exact image_same (x.same _ a' (fun i' l' => h.run.entry.spaced i' i l' li) ⟨i, li, rfl⟩ a b) a'
 
+/-- The request ends closed or as a receipt, so it is no lot and no epoch record. -/
+theorem Touches.asked {js : List UInt64} (x : Touches room s t arr js) (h : Redeeming W P E B C room s t arr program count)
+    (c : LpRequestSteps.Checked s arr program count) : ¬ Marked W (image t (role s arr 14)) := by
+  have a : Account (role s arr 14) := h.run.entry.input.acc 14 (by decide)
+  rcases x.request with z | z
+  · exact empty_unmarked (image_empty (shut_size a fun y l => z y (.inr ⟨l.1, by omega⟩))).2
+  · refine request_unmarked ?_
+    have w := word_kept (o := 0) a (by decide) fun q _ l => z q (by simpa using l)
+    rw [UInt64.add_zero] at w
+    exact w.trans c.request.mark
+
+/-- **An execution makes none of the accounts that its orders name a lot or an epoch record.** The request is none at the end, a
+    reserved lot is one at the entry already, and for the others it is `Touches.plain`. -/
+theorem Touches.still (ne : W ≠ tokenProgram) (h : Redeeming W P E B C room s t arr program count)
+    (c : LpRequestSteps.Checked s arr program count) {js : List UInt64} (x : Touches room s t arr js) : Still W s t arr js :=
+  fun j m no => by
+  obtain ⟨inside, clear, -⟩ := x.apart ne h
+  by_cases a : role s arr j = role s arr 14
+  · rw [a]; exact x.asked h c
+  by_cases b : role s arr j = role s arr 20
+  · by_cases q : s.readU8 (role s arr 14 + 88 + Req.kind) = 1 ∧ (s.readU8 (role s arr 14 + 88 + Req.flags)).toUInt64 &&& 4 = 0
+    · have r := (c.lotted q.1 q.2).2
+      exact absurd ⟨r.owner.trans h.id, .inl ((image_mark r.size (by decide)).trans r.mark)⟩ (b ▸ no)
+    · exact absurd (b.trans (h.run.entry.alone (by rw [c.plain q]; decide))) a
+  · exact plain_unmarked.mp (x.plain W _ ⟨j, LpTerminal.small rfl j (inside j m), rfl⟩ a b (h.fair j (inside j m))
+      (plain_unmarked.mpr no))
+
 /-- What a redemption says of the pool, whichever branch it took: the accounts at 1, 14 and 20 before and after it, when no lot
     gets shares. -/
 theorem redeeming_quiet (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : Redeeming W P E B C room s t arr program count)
     (c : LpRequestSteps.Checked s arr program count) {js : List UInt64}
     (inside : ∀ j ∈ js, j ∈ [(2 : UInt64), 3, 4, 7, 9, 16, 17, 18, 19]) (clear : Unmarked W s s arr js)
-    (apart : ∀ j ∈ js, E ≠ nameOf s arr j)
+    (still : Still W s t arr js) (apart : ∀ j ∈ js, E ≠ nameOf s arr j)
     (hd : Heading (role s arr 1) s t)
     (words : ∀ q : UInt64, LpCohortSettled.Calm q → (q.toNat + 8 ≤ 504 ∨ 512 ≤ q.toNat) →
       (q.toNat + 8 ≤ 568 ∨ 592 ≤ q.toNat) → t.readU64 (role s arr 1 + 88 + q) = s.readU64 (role s arr 1 + 88 + q))
@@ -408,7 +440,6 @@ theorem redeeming_quiet (ne : W ≠ tokenProgram) (f : Follows W P E B L) (h : R
   rw [← atP] at mine
   have pool : PoolOf W E (image t (role s arr 1)) :=
     pool_kept mine p1 hd fun o l => words o ⟨by omega, by omega, by omega, by omega⟩ (by omega) (by omega)
-  have still : Still W s t arr js := fun j m => h.still j (inside j m)
   have pass (j : UInt64) (lj : j.toNat < 21) (a : ∀ i ∈ [(1 : UInt64), 14, 20], nameOf s arr j ≠ nameOf s arr i)
       (b : ∀ i ∈ js, nameOf s arr j ≠ nameOf s arr i) : image t (role s arr j) = image s (role s arr j) :=
     image_same (same _ (ac j lj) (fun i' l' => h.run.entry.spaced i' j l' lj) ⟨j, lj, rfl⟩ a b) (ac j lj)
@@ -470,7 +501,7 @@ theorem touched_quiet (ne : W ≠ tokenProgram) (far : Distinct P E) (f : Follow
         (k ≠ nameOf s arr 20 ∨ role s arr 20 = role s arr 14 → ¬ Marked W (C k)) := by
   obtain ⟨inside, clear, -⟩ := x.apart ne h
   obtain ⟨other, owners⟩ := redeeming_other far f h
-  exact redeeming_quiet ne f h c inside clear (fun j m => (x.payees j m).elim (other j) fun ⟨_, m', u⟩ =>
+  exact redeeming_quiet ne f h c inside clear (x.still ne h c) (fun j m => (x.payees j m).elim (other j) fun ⟨_, m', u⟩ =>
     owners j m' (LpTerminal.small rfl j (inside j m)) u) x.head x.words x.request x.same
 
 /-- **A redemption moves the ledger by a lock**, or leaves it: if shares stay behind, they are locked in the lot at position 20

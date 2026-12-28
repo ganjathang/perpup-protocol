@@ -812,7 +812,8 @@ theorem deposit_orders (h : Entry room s arr program count) : ∃ g : Plan (amou
         (LpExecuted.feePlan marketGone 0 0 0 s)) s arr := by
       unfold LpCohortSettled.afterFees LpExecuted.feePlan
       rw [ite_eq_left rfl]
-      exact ⟨rfl, CallFrame.housed_slots i h.spaced h.lens, fun _ _ => rfl, fun _ _ _ _ => Same.refl _ _⟩
+      exact ⟨rfl, CallFrame.housed_slots i h.spaced h.lens, fun _ _ => rfl, fun _ _ _ _ => Same.refl _ _,
+        fun _ _ _ _ p => p⟩
     obtain ⟨w, tok⟩ := words (Uses.refl e).ran
     have b := begun_of h kn (kept0.low hs low) us.ran w tok
     obtain ⟨⟨o, m0⟩, run⟩ := refund_runs kn b (by omega)

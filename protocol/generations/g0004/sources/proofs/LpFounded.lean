@@ -30,7 +30,8 @@ def written : List UInt64 := [0, 1, 8, 9, 11, 12, 14, 15, 16, 17, 19, 21, 22, 24
 /-- **What an accepted `graduate` leaves alone, and what it found.** Every account beside the thirty whose key is none of those at
     the positions `written` keeps the bytes `Inside` it, also if it is one of the thirty. At the entry the nine accounts that it
     creates have no data; the reserved market, account 12, and the curve, account 24, have their length and mark. At the end the
-    first word of the pool record is the mark of a pool. -/
+    first word of the pool record is the mark of a pool. The program itself makes none of the thirty a lot or an epoch record: one
+    that is none at the entry is none at the end, if no call makes it one (`Fair`). -/
 theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : graduate arr data program s = .ok u t) (e : Laid s arr) (space : Spaced room s arr 30) (lens : Lengths room s arr 30) :
     (∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 30 → Beside room (role s arr i) x) →
@@ -38,7 +39,8 @@ theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u :
       (∀ i ∈ unborn, s.readU64 (role s arr i + 80) = 0) ∧
       (s.readU64 (role s arr 12 + 80) = marketSize ∧ s.readU32 (role s arr 12 + 88) = marketMagic) ∧
       (s.readU64 (role s arr 24 + 80) = curveSize ∧ s.readU64 (role s arr 24 + 88) = curveMagic) ∧
-      t.readU64 (role s arr 1 + 88) = poolMagic := by
+      t.readU64 (role s arr 1 + 88) = poolMagic ∧
+      ∀ (U : Pubkey) (x : UInt64), Slots s arr 30 x → Fair U (Slots s arr 30) s x → Plain U s x → Plain U t x := by
   obtain ⟨ctx, values, clock, c, a, run⟩ := graduation_run h
   obtain ⟨m, n, r⟩ := reached e run.before
   have an := e.accounts.keep r.opening.frame
@@ -46,7 +48,7 @@ theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u :
     (an.same r.handing.frame i li).trans (e.accounts.same r.opening.frame i li)
   have rule := housed_slots e.accounts.input space lens
   obtain ⟨rule_n, rule_a⟩ := r.housed e rule
-  obtain ⟨-, -, -, -, -, -, -, -, -, late, mark⟩ := graduate_words run.after r.entered (space.of names) fun i li => by
+  obtain ⟨-, -, -, -, -, -, -, -, -, late, mark, marks⟩ := graduate_words run.after r.entered (space.of names) fun i li => by
     rw [names i li]; exact rule_a.sized _ ⟨i, li, rfl⟩
   have first : Guard (Slots s arr 30) (At s arr written) 11664 s n :=
     r.opening.mono (at_slots (thirty (by decide))) (fun _ q => q.mono (among (by decide))) (at_slots (thirty (by decide)))
@@ -57,7 +59,7 @@ theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u :
     · exact ⟨i, among (l := paying) (by decide) i mi,
         q.trans (e.accounts.same r.opening.frame i (thirty (l := paying) (by decide) i mi))⟩
   have both := first.trans second
-  refine ⟨fun x ax beside keys => ?_, r.checked.unborn, r.checked.marketMark, r.checked.curveMark, ?_⟩
+  refine ⟨fun x ax beside keys => ?_, r.checked.unborn, r.checked.marketMark, r.checked.curveMark, ?_, fun U x m fair p => ?_⟩
   · have near : ∀ y, Slots s arr 30 y → Beside room y x := fun y ⟨i, li, q⟩ => by rw [q]; exact beside i li
     have apart : ∀ y, At s arr written y → readPubkey s (x + 8) ≠ readPubkey s (y + 8) := fun y ⟨i, mi, q⟩ => by
       rw [q]; exact keys i mi
@@ -74,15 +76,21 @@ theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u :
   · unfold later at mark
     rw [names 1 (by decide), UInt64.add_zero] at mark
     exact mark
+  · have slots : Slots a arr 30 = Slots s arr 30 := funext fun y => propext (by
+      constructor <;> rintro ⟨i, l, q⟩ <;> exact ⟨i, l, by first | exact q.trans (names i l) | exact q.trans (names i l).symm⟩)
+    refine marks U x (slots ▸ m) ?_ (both.frame.plain (fun _ k => k) rule m fair p)
+    rw [slots]; exact fair.of both.frame.setting
 
 /-- **What an accepted `reserveMarket` leaves alone, and what it found.** Every account beside the ten whose key is none of those of
-    the payer, the market and the DEX keeps the bytes `Inside` it. At the entry the account of the market has no data. -/
+    the payer, the market and the DEX keeps the bytes `Inside` it. At the entry the account of the market has no data. The
+    program itself makes none of the ten a lot or an epoch record (`Fair`). -/
 theorem reserve_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : reserveMarket arr data program s = .ok u t) (a : Ten s arr) (deep : 21000 ≤ s.stackSp.toNat)
     (space : Spaced room s arr 10) (lens : Lengths room s arr 10) :
     (∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 10 → Beside room (role s arr i) x) →
         (∀ i ∈ [(0 : UInt64), 1, 2], readPubkey s (x + 8) ≠ nameOf s arr i) → Same x s t) ∧
-      s.readU64 (role s arr 1 + 80) = 0 := by
+      s.readU64 (role s arr 1 + 80) = 0 ∧
+      ∀ (U : Pubkey) (x : UInt64), Slots s arr 10 x → Fair U (Slots s arr 10) s x → Plain U s x → Plain U t x := by
   obtain ⟨keys, c, ceiling, buf, seeds, m, n, x, run⟩ := reservation_run h
   have us := to_create_uses (by omega) a.top run.prefix_
   have none_ := to_create_unused a run.prefix_
@@ -92,7 +100,12 @@ theorem reserve_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : 
     of_decide_eq_true (List.all_eq_true.mp h i q)
   have rule := housed_slots a.input space lens
   have g := reserve_guard run.rest am rm
-  refine ⟨fun x ax beside keys => ?_, none_⟩
+  refine ⟨fun x ax beside keys => ?_, none_, fun U x h fair p => ?_⟩
+  rotate_left
+  · refine g.frame.plain (L := Slots s arr 10) (fun y ⟨i, mi, q⟩ => ?_) (rule.uses us f.setting a.top) h (fair.of f.setting)
+      (p.low (rule.accounts x h) fun y l => us.mem y (by have := a.top; omega))
+    have li := small (l := [0, 1, 2, 3, 4]) (by decide) i mi
+    exact ⟨i, li, q.trans (names i li)⟩
   have low (y : UInt64) (ay : Account y) : Same y s m := fun b hb => us.mem b (by have := ay.1; have := hb.1; have := a.top; omega)
   refine (low x ax).trans (g.spares room x ax (fun y ⟨i, mi, q⟩ => ?_) ((rule.uses us f.setting a.top).sub ?_) fun y ⟨i, mi, q⟩ =>
     ?_)
@@ -236,6 +249,9 @@ structure Founds (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (n : Na
   known : ∀ j ∈ bound, j ∈ loose ∨ s.readU8 (role s arr j + 1) ≠ 0 ∨ nameOf s arr j = LpKeys.vault ∨ nameOf s arr j = dex
   /-- What the Wrapper itself writes is a pool. -/
   born : ∀ j ∈ own, t.readU64 (role s arr j + 88) = poolMagic
+  /-- The Wrapper itself makes none of its accounts a lot or an epoch record: one that is none at the entry is none at the exit, if
+      no call makes it one (`Fair`). -/
+  plain : ∀ (U : Pubkey) (x : UInt64), Slots s arr n x → Fair U (Slots s arr n) s x → Plain U s x → Plain U t x
 
 /-- The first half of a word. -/
 theorem half_word {s : SvmState} {p v : UInt64} (h : s.readU64 p = v) : s.readU32 p = v.toUInt32 := by
@@ -255,9 +271,9 @@ theorem accepted_founds {room : UInt64 → Nat} {s t : SvmState} {arr program : 
     Founds room s t arr n own bound js := by
   cases h with
   | graduate run e =>
-    obtain ⟨spares, unborn_, market, curve, mark⟩ := graduate_spares run e space lens
+    obtain ⟨spares, unborn_, market, curve, mark, marks⟩ := graduate_spares run e space lens
     refine ⟨e.accounts.input, thirty (by decide), thirty (by decide), fun i li keys => ?_, fun j m => ?_, fun j m => ?_,
-      fun j m => ?_⟩
+      fun j m => ?_, marks⟩
     · exact spares _ (e.accounts.input.acc i li) (fun k lk => space k i lk li) fun j m => keys j
         (among (l := written) (by decide) j m)
     · have twelve : Blank s (role s arr 12) := by
@@ -282,9 +298,9 @@ theorem accepted_founds {room : UInt64 → Nat} {s t : SvmState} {arr program : 
       · exact .inl (by decide)
     · rw [List.mem_singleton.mp m]; exact mark
   | reserve run a deep =>
-    obtain ⟨spares, none_⟩ := reserve_spares run a deep space lens
+    obtain ⟨spares, none_, marks⟩ := reserve_spares run a deep space lens
     refine ⟨a.input, fun j m => ?_, LpTerminal.small rfl, fun i li keys => ?_, fun j m => ?_, fun j m => ?_,
-      fun j m => absurd m List.not_mem_nil⟩
+      fun j m => absurd m List.not_mem_nil, marks⟩
     · simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl | rfl <;> decide
     · exact spares _ (a.input.acc i li) (fun k lk => space k i lk li) keys

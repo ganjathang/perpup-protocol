@@ -88,7 +88,7 @@ theorem reserve_market_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.st
     · rw [functionOf, op] at run
       cases a with
       | reserve _ ten deep =>
-        obtain ⟨spares, none⟩ := LpFounded.reserve_spares run ten deep p.spaced p.lengths
+        obtain ⟨spares, none, -⟩ := LpFounded.reserve_spares run ten deep p.spaced p.lengths
         exact ⟨s, arr, p, run, none, fun i l keys => spares _ (p.input.acc i l) (fun k lk => p.spaced k i lk l) keys⟩
   | passing o => exact (not_passing o op (by decide)).elim
   | redeeming o => exact (not_redeeming o op (by decide)).elim

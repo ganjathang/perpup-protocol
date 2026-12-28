@@ -15,7 +15,7 @@ open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders Per
 open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpCohortCalls
 open PerpUpG0004.LpCollected (role held write_same)
 open PerpUpG0004.CallRules (address_same)
-open PerpUpG0004.CallFrame (Housed Sized Same)
+open PerpUpG0004.CallFrame (Housed Sized Same Plain Fair)
 
 abbrev Beside := PerpUpG0004.CallFrame.Beside
 
@@ -23,32 +23,42 @@ abbrev Beside := PerpUpG0004.CallFrame.Beside
 
 /-- From `s` to `t` the called programs and the keys of the accounts of `K` are the same, and every account beside those of
     `K` ends with the bytes `Inside` it that `b` has: `s` with the words that the program itself wrote. If the account is one
-    of `K`, this needs that its key is none of those of `W`. In `t` the accounts of `K` are `Housed`. -/
-structure Keeps (room : UInt64 → Nat) (K W : UInt64 → Prop) (s b t : SvmState) : Prop where
+    of `K`, this needs that its key is none of those of `W`. In `t` the accounts of `K` are `Housed`. As in `Lets`, the stretch
+    itself makes none of them a lot or an epoch record, but those of `D`. -/
+structure Keeps (room : UInt64 → Nat) (K W : UInt64 → Prop) (s b t : SvmState) (D : UInt64 → Prop := fun _ => False) : Prop where
   setting : settingOf t = settingOf s
   names : ∀ y, K y → readPubkey t (y + 8) = readPubkey s (y + 8)
   spares : ∀ x, Account x → (∀ y, K y → Beside room y x) → (K x → ∀ y, W y → readPubkey s (x + 8) ≠ readPubkey s (y + 8)) → Same x b t
   housed : Housed room K t
+  plain : ∀ (U : Pubkey) (x : UInt64), K x → ¬ D x → Fair U K s x → Plain U s x → Plain U t x
 
 section
-variable {room : UInt64 → Nat} {K W V : UInt64 → Prop} {s b t u : SvmState}
+variable {room : UInt64 → Nat} {K W V D E : UInt64 → Prop} {s b t u : SvmState}
 
-theorem Keeps.lets (h : Keeps room K W s b t) (l : Lets room K V t u) (sub : ∀ y, V y → W y) (mine : ∀ y, V y → K y) : Keeps room K W s b u :=
+theorem Keeps.lets (h : Keeps room K W s b t D) (l : Lets room K V t u D) (sub : ∀ y, V y → W y) (mine : ∀ y, V y → K y) :
+    Keeps room K W s b u D :=
   ⟨l.setting.trans h.setting, fun y m => (l.names y m).trans (h.names y m), fun x ax bx keys =>
     (h.spares x ax bx keys).trans
-      (l.spares x ax bx fun m y v => by rw [h.names x m, h.names y (mine y v)]; exact keys m y (sub y v)), l.housed⟩
+      (l.spares x ax bx fun m y v => by rw [h.names x m, h.names y (mine y v)]; exact keys m y (sub y v)), l.housed,
+    fun U x m d f p => l.plain U x m d (f.of h.setting) (h.plain U x m d f p)⟩
 
-theorem Keeps.start (l : Lets room K V s t) (sub : ∀ y, V y → W y) : Keeps room K W s s t :=
-  ⟨l.setting, l.names, fun x ax bx keys => l.spares x ax bx fun m y v => keys m y (sub y v), l.housed⟩
+theorem Keeps.allow (h : Keeps room K W s b t D) (more : ∀ y, D y → E y) : Keeps room K W s b t E :=
+  ⟨h.setting, h.names, h.spares, h.housed, fun U x m d => h.plain U x m fun q => d (more x q)⟩
 
-/-- A word that the program writes into an account of `K`. -/
-theorem Keeps.put (h : Keeps room K W s b t) {p o v : UInt64} (kp : K p) (l : o.toNat ≤ 4096) :
-    Keeps room K W s (b.writeU64 (p + 88 + o) v) (t.writeU64 (p + 88 + o) v) :=
+theorem Keeps.start (l : Lets room K V s t D) (sub : ∀ y, V y → W y) : Keeps room K W s s t D :=
+  ⟨l.setting, l.names, fun x ax bx keys => l.spares x ax bx fun m y v => keys m y (sub y v), l.housed, l.plain⟩
+
+/-- A word behind the first one that the program writes into the data of an account of `K`. -/
+theorem Keeps.put (h : Keeps room K W s b t D) {p o v : UInt64} (kp : K p) (l : o.toNat ≤ 4096) (l8 : 8 ≤ o.toNat := by decide) :
+    Keeps room K W s (b.writeU64 (p + 88 + o) v) (t.writeU64 (p + 88 + o) v) D :=
   have far (a : UInt64) (m : a.toNat < p.toNat + 88 ∨ p.toNat + 10328 ≤ a.toNat) := write_far t (v := v) (h.housed.accounts p kp)
       l m
   ⟨h.setting, fun y m => (address_same (h.housed.accounts y m) fun _ r => far _ (address_far (h.housed.beside p y kp m).1 r)).trans
       (h.names y m),
-    fun x ax bx keys a r => write_same (h.spares x ax bx keys a r), h.housed.data kp rfl far⟩
+    fun x ax bx keys a r => write_same (h.spares x ax bx keys a r), h.housed.data kp rfl far,
+    fun U x m d f q => (h.plain U x m d f q).data (h.housed.accounts x m) (h.housed.beside p x kp m).1 far (.inl (by
+      have w := other_word t (o := o) (q := 0) (v := v) (h.housed.accounts p kp) l (by decide) (.inl (by simpa using l8))
+      rwa [UInt64.add_zero] at w))⟩
 end
 
 theorem wide_trans {j k : Nat} {s t u : SvmState} (a : Ran j s t) (b : Ran k t u) {n : Nat} (h : j + k ≤ n) : Ran n s u := Ran.wide (a.trans b) h

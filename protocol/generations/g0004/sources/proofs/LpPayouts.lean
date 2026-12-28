@@ -325,8 +325,9 @@ theorem paid_or_owed (p : Paying) (h : p.Premises room s arr data program count)
           ⟨fun q => ⟨q.1.1, q.2, q.1.2⟩, fun q => ⟨⟨q.1, q.2.2⟩, q.2.1⟩⟩)
     rw [e]
     exact LpFeesSettled.Runs.imp k fun t d =>
-      ⟨d, fun _ => { paid := fun x m z => by obtain rfl := List.mem_singleton.mp m; cases z
-                     owed := fun n => absurd ⟨rfl, rfl⟩ n }⟩
+      ⟨⟨d.1, d.2.1⟩, fun _ => {
+        paid := fun x m z => by obtain rfl := List.mem_singleton.mp m; cases z
+        owed := fun n => absurd ⟨rfl, rfl⟩ n }⟩
   | collectRequest =>
     obtain ⟨i, own, stack⟩ := h
     refine ⟨(), ?_⟩
