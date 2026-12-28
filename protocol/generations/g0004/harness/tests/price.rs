@@ -9,6 +9,7 @@ mod price {
     mod lean;
     pub mod world;
     mod arithmetic;
+    mod history;
     mod init;
     mod market;
     mod pyth;
