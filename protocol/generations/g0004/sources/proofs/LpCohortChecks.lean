@@ -64,7 +64,8 @@ def built : SvmState :=
   let s := account s 0 1 payerKey (0, 0, 0, 0) 0
   let s := account s 1 0 (0, 0, 0, 0) programId poolSize
   let s := ((s.writeU64 p poolMagic).writeU8 (p + Pool.bump) bump).writeU8 (p + Pool.rewardBump) bump
-  let s := putKey s (p + Pool.mint) mintKey
+  -- the key of the coin stands in for that of the curve
+  let s := putKey (putKey s (p + Pool.mint) mintKey) (p + Pool.curve) mintKey
   let pool := derived (poolAddress p) s
   let s := putKey s (base 1 + 8) pool
   let reward := derived rewardAddress s

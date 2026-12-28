@@ -10,12 +10,12 @@ impl World {
     fn client_on(&self, p: &Pool) -> serde_json::Value {
         let (rent_base, rent_per_byte) = self.rent_terms();
         let text = |k: Address| k.to_string();
-        let slot = self.data(slot_key(p.site.mint));
+        let slot = self.data(slot_key(p.site.offer));
         let holder = key_at(&slot, 48);
         let record = key_at(&slot, 80);
         let input = serde_json::json!({
             "platform": { "curve": text(curve_program()), "register": text(register()), "quoteMint": text(quote()), "tokenProgram": text(TOKEN) },
-            "verifier": text(verifier()), "mint": text(p.site.mint), "payer": text(wallet("stranger").pubkey()),
+            "verifier": text(verifier()), "mint": text(p.site.mint), "terms": p.site.terms.named(), "payer": text(wallet("stranger").pubkey()),
             "rentBase": rent_base.to_string(), "rentPerByte": rent_per_byte.to_string(), "slotFund": self.rent(160).to_string(),
             "config": hex(&self.data(config_key())), "slot": hex(&slot), "record": hex(&self.data(record)),
             "holder": if holder == ZERO { None } else { Some(hex(&self.data(holder))) },
@@ -159,7 +159,7 @@ fn every_condition_of_the_mark_holds_by_one_atom() {
     let later = world.release(wrapper());
     let copy = world.copy_of(p.key);
     for (at, key, code, label) in [
-        (0, slot_key(site_b().mint), 1260, "another coin's slot"),
+        (0, slot_key(site_b().offer), 1260, "another coin's slot"),
         (1, other.site.record().0, 1260, "another coin's market record"),
         (2, named("another verifier"), 1247, "another Verifier"),
         (3, later, 1247, "another release"),
@@ -194,7 +194,7 @@ fn every_condition_of_the_mark_holds_by_one_atom() {
 fn the_reserved_bytes_of_the_slot_stay_zero_and_a_mark_leaves_the_slot_alone() {
     let (mut world, p) = World::graduated();
     let slot = |world: &World| {
-        let data = world.data(slot_key(p.site.mint));
+        let data = world.data(slot_key(p.site.offer));
         assert_eq!((data.len(), &data[RESERVED]), (160, &[0u8; 32][..]));
         data
     };
@@ -224,7 +224,7 @@ fn the_reserved_bytes_of_the_slot_stay_zero_and_a_mark_leaves_the_slot_alone() {
 fn the_retired_instructions_are_refused_like_unknown_ones() {
     let (world, p) = World::graduated();
     let asked = [r(p.market), r(p.portfolio), r(p.matcher), r(p.adapter), r(p.price()), r(p.reference()), r(p.key)];
-    let head = [rs(operator().pubkey()), r(config_key()), w(slot_key(p.site.mint))];
+    let head = [rs(operator().pubkey()), r(config_key()), w(slot_key(p.site.offer))];
     let release = r(world.head());
     let recommend = [&head[..], &[r(p.site.record().0), r(verifier()), release.clone()], &asked].concat();
     for (program, name, op, accounts) in [(register(), "Register", 11, recommend), (register(), "Register", 12, head.to_vec()),
@@ -309,7 +309,7 @@ fn a_third_curve_follows_one_that_a_later_release_overtook() {
     without.accounts[12] = r(p.site.record().0);
     world.refused("the last market in the holder's place", without, &[&stranger], "Register", 1217);
     world.ok("Open", open, &[&stranger]);
-    assert_eq!(key_at(&world.data(slot_key(p.site.mint)), 48), third.key);
+    assert_eq!(key_at(&world.data(slot_key(p.site.offer)), 48), third.key);
     world.client_says(&p, None, Some("curveOpen"));
 }
 

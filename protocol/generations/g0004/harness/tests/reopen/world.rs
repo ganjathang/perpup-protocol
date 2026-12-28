@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The mark of an emptied market, how a pool gets there and the coin's next curve and market.
+// The mark of an emptied market, how a pool gets there and the offer's next curve and market.
 
 /// The market record.
 mod rec { pub const RESOLVED: usize = 9; pub const EMPTIED: usize = 12; pub const RELEASE: usize = 48; }
-/// 32 bytes of the coin's slot that no program uses.
+/// 32 bytes of the offer's slot that no program uses.
 const RESERVED: std::ops::Range<usize> = 112..144;
 const HOLDERS: [&str; 3] = ["alice", "bob", "carol"];
 
@@ -26,7 +26,7 @@ impl World {
         let record = p.site.record().0;
         let release = key_at(&self.data(record), rec::RELEASE);
         Instruction { program_id: register(), data: vec![13], accounts: vec![
-            w(slot_key(p.site.mint)), w(record), r(verifier()), r(release), r(p.market), r(p.key), r(self.share_mint(p)),
+            w(slot_key(p.site.offer)), w(record), r(verifier()), r(release), r(p.market), r(p.key), r(self.share_mint(p)),
         ] }
     }
     fn mark_of(&self, p: &Pool) -> u8 { self.data(p.site.record().0)[rec::EMPTIED] }

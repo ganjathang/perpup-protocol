@@ -21,7 +21,7 @@ abbrev aliasOperatorPays : UInt64 := 256
 abbrev aliasNoLastMarket : UInt64 := 5 * 256 + 4
 
 @[noinline] def runInitialize (input arr : UInt64) : SolanaM Unit := do
-  shape input 3 65
+  shape input 3 49
   collect (← loadU64 input 8) arr 3 noAlias
   initializeConfig arr (← loadU64 input 16) (← loadU64 input 32)
 
@@ -76,10 +76,7 @@ abbrev aliasNoLastMarket : UInt64 := 5 * 256 + 4
 @[noinline] def runGovernance (input arr : UInt64) (op : UInt8) : SolanaM Unit := do
   let data ← loadU64 input 16
   let program ← loadU64 input 32
-  if op == 1 then
-    runTwoAccounts input arr 25
-    setParams arr data program
-  else if op == 2 then
+  if op == 2 then
     runTwoAccounts input arr 41
     proposeOperator arr data program
   else if op == 3 then
@@ -95,7 +92,7 @@ abbrev aliasNoLastMarket : UInt64 := 5 * 256 + 4
     runThreeAccounts input arr
     cancelRelease arr program
 
-/-- Opcodes 11 and 12 are retired: refused like an unknown one, and not used again. -/
+/-- Opcodes 1, 11 and 12 are retired: refused like an unknown one, and not used again. -/
 def entrypoint (raw : Ptr) : SolanaM Unit := do
   let (n, a0, ix, program) ← Input.parseIxOnly raw
   SolanaM.require (ix.len >= 1) errMalformed
@@ -110,7 +107,7 @@ def entrypoint (raw : Ptr) : SolanaM Unit := do
   if op == 0 then runInitialize input arr
   else if op == 5 then runProposeRelease input arr
   else if op >= 8 && op <= 10 then runMarket input arr op
-  else if op <= 7 then runGovernance input arr op
+  else if op >= 2 && op <= 7 then runGovernance input arr op
   else if op == 13 then runEmptied input arr
   else SolanaM.fail Err.invalidInstructionData
 

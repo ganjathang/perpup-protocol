@@ -8,18 +8,17 @@ import {test} from 'node:test';
 import {LAYOUTS, PORTFOLIO_SIZE} from '../../g0003/client/core-accounts.mjs';
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {nodeOf} from './exit-cli.mjs';
-import {PORTFOLIO, SITE, address, coin, connection} from './exit-fixtures.mjs';
+import {PORTFOLIO, RELEASED_SITE, SITE, address, coin, connection} from './exit-fixtures.mjs';
 import {transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {MAGIC} from './core-accounts.mjs';
 import {RELEASED_DEX_SIZE} from './deployments.mjs';
 
 const WALLET = address(40);
-const RELEASED_SITE = {...SITE, layout: 'g0003'};
 
 /** The coin of the fixtures with the DEX and a portfolio of the released line, behind a node that lists by filter. */
 function releasedNode() {
-  const accounts = coin(WALLET);
+  const accounts = coin(WALLET, RELEASED_SITE);
   const dex = Buffer.alloc(RELEASED_DEX_SIZE);
   dex.writeUInt32LE(MAGIC.dex, 0);
   decodeBase58(SITE.quoteMint, 32).copy(dex, 8);

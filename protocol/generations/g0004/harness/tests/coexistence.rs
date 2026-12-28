@@ -72,14 +72,13 @@ mod new {
     const PROGRAM: &str = "Wrapper";
     const SCHEMA: u64 = 2;
     include!("../../../g0003/harness/tests/register/model.rs");
-    include!("../../../g0003/harness/tests/curve/model.rs");
-    include!("../../../g0003/harness/tests/shared/platform.rs");
-    include!("../../../g0003/harness/tests/curve/instructions.rs");
-    include!("curve/opening.rs");
+    include!("curve/model.rs");
+    include!("shared/platform.rs");
+    include!("curve/instructions.rs");
     include!("../../../g0003/harness/tests/shared/slots.rs");
     include!("../../../g0003/harness/tests/shared/runner.rs");
     include!("../../../g0003/harness/tests/shared/steps.rs");
-    include!("../../../g0003/harness/tests/curve/steps.rs");
+    include!("curve/steps.rs");
     include!("../../../g0003/harness/tests/graduation/publisher.rs");
     include!("graduation/world.rs");
     include!("graduation/build.rs");

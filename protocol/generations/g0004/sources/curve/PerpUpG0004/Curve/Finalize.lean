@@ -63,7 +63,7 @@ decreasing_by exact loop_step h
 
 @[noinline] def finalizeMoney (arr c : Ptr) : SolanaM Unit := do
   SolanaM.require ((← balance (← acc arr 5)) == (← loadU64 c Crv.escrowAfter)) errFinalEscrow
-  let moved ← add (← loadU64 c Crv.reserve) (← loadU64 c Crv.bufferPaid)
+  let moved ← add (← loadU64 c Crv.capitalPaid) (← loadU64 c Crv.bufferPaid)
   let expected ← add (← loadU64 c Crv.vaultBefore) moved
   SolanaM.require ((← balance (← acc arr 6)) == expected) errVaultGrowth
   SolanaM.require ((← AccountView.lamports (← acc arr 7)) == 0) errReceiverOpen
@@ -132,14 +132,14 @@ decreasing_by exact loop_step h
 @[noinline] def graduationData (arr data out : Ptr) : SolanaM Unit := do
   let c := AccountView.dataPtr (← acc arr 0)
   storeU8 out 0 0
-  storeU64 out 1 (← loadU64 c Crv.reserve)
+  storeU64 out 1 (← loadU64 c Crv.capitalPaid)
   storeU64 out 9 (← loadU64 c Crv.bufferPaid)
   storeU64 out 17 (← loadU64 c Crv.supply)
   pubkeyCopy (out + 25) (c + Crv.mint)
   pubkeyCopy (out + 57) (← keyAt arr 0)
   pubkeyCopy (out + 89) (c + Crv.shareMint)
   storeU16 out 121 (← loadU16 c Crv.epoch)
-  storeU16 out 123 (← loadU16 c Crv.resetNonce)
+  storeU16 out 123 (← loadU16 c Crv.tradingFeeBps)
   pubkeyCopy (out + 125) (c + Crv.reserveReceiver)
   pubkeyCopy (out + 157) (c + Crv.bufferReceiver)
   pubkeyCopy (out + 189) (c + Crv.preState)
@@ -338,7 +338,7 @@ decreasing_by exact loop_step h
 @[noinline] def commitData (arr data out : Ptr) : SolanaM Unit := do
   let c := AccountView.dataPtr (← acc arr 0)
   storeU8 out 0 9
-  pubkeyCopy (out + 1) (c + Crv.mint)
+  pubkeyCopy (out + 1) (c + Crv.offer)
   storeU16 out 33 (← loadU16 c Crv.epoch)
   storeU8 out 35 (← loadU8 c Crv.bump)
   storeU64 out 36 (← loadU64 c Crv.headVersion)

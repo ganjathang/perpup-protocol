@@ -785,7 +785,8 @@ theorem reserve_runs {arr data program : UInt64} {u : Unit} {s t : SvmState} (h 
   obtain ⟨ceiling, s2, found, h_6⟩ := bind_ok.mp h_5
   obtain ⟨_, _, _, h_7⟩ := bind_ok.mp h_6
   obtain ⟨_, s3, _, h_8⟩ := bind_ok.mp h_7
+  obtain ⟨_, _, _, h_8⟩ := bind_ok.mp h_8
   obtain ⟨_, s4, created, asked⟩ := bind_ok.mp h_8
-  exact ⟨keys, c, ceiling, _, s2, s3, s4, found, created, asked⟩
+  exact ⟨keys, c, ceiling, _, s2, _, s4, found, created, asked⟩
 
 end PerpUpG0004.GraduationProofs

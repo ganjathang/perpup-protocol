@@ -6,7 +6,8 @@
 constant and instruction of the new Core and OracleAdapter that this project reads or sends, checked against the programs
 built from that pin, the [pool's matcher](sources/matcher/README.md), graduation in two steps with its Wrapper and
 Verifier, the [pool's shares](#the-pools-shares): deposits, redemptions, fees and the way out, and its own Register and
-Curve with [a new curve for an emptied pool](#a-new-curve-after-an-emptied-pool). It is under review
+Curve with [several offers for a coin](#an-offer-a-coin-with-its-terms) and
+[a new curve for an emptied pool](#a-new-curve-after-an-emptied-pool). It is under review
 and **must not be released** yet; see [Not here yet](#not-here-yet). What holders and traders rely on, the
 assumptions and the limits are in [TRUST.md](../../../docs/TRUST.md#next-version-not-deployed).
 
@@ -19,7 +20,7 @@ Generation 3 keeps its own tree and pin and does not change.
 | `sources/matcher/` | Lean: the pool's matcher, its rule and its proofs |
 | `sources/policy/` | The terms of a new market, the evidence bounds and the graduation's quantities, with their commitment |
 | `sources/wrapper/`, `sources/verifier/` | Lean: the two steps of a graduation, and the checks that the Curve and the Register ask for |
-| `sources/register/`, `sources/curve/` | Lean: the released Register and Curve with this line's identities, the Register's mark of an emptied market, and their proofs |
+| `sources/register/`, `sources/curve/` | Lean: the Register and Curve of this line, built on the released ones: offers with their own terms, slots and curves, the mark of an emptied market, and their proofs |
 | `sources/proofs/` | Proofs about the graduation, the layouts, the pool accounting and the emptied pool |
 | `client/` | Account decoders, instruction builders and the matcher's quote; `fixtures/lean.json` is written by Lean, `fixtures/accounts.json` by the harness |
 | `harness/` | Runs the built programs in a local simulator (LiteSVM) |
@@ -114,6 +115,7 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `window_of`, `proposed_lengths_must_agree`, `proposed_is_not_committed`, `growth_counts_from_start`, `window_is_not_length` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Concrete calls show what the runtime model checks beyond that: it refuses a call that hands back two different lengths of an account, and one that lengthens an account to more than 10,240 bytes above its length at the start of the instruction, if the state records that length. A length that a called program proposes need not be committed. Without the record a linked program can leave a length in the header that is larger than the window, which is why the record is a condition |
 | `handover_conserves` | From the entry to the exit of an accepted Curve `handover`, under the conditions below: the reserve receiver ends with exactly the reserve the curve record named at the entry and the escrow with that much less; the buffer receiver ends with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; the share mint's supply at the exit is what it was at the entry. The product wraps for a target of 2^64 / 80 or more; that `Open` refuses such a target is not part of the statement |
 | `graduate_joined` | The money of a market start in one statement, from the entry of an accepted `graduate` to its end, under the premises of `graduate_vault_delta`, those of `Parties` and the premise that the Curve's `handover` ran for the call (`Ran`, below). With reserve and target as the curve record names them **at the entry**, and the buffer `target * 80 / 10000` in 64-bit arithmetic: the reserve escrow ends with exactly the reserve less and the fee escrow with exactly the buffer less; the share mint's supply is what it was; the receivers, without data at the entry, held exactly these two amounts when the call returned, and the buffer receiver ends empty; Core's vault ends with its balance at the entry and both; the pool's capital in Core is the reserve; the market's buffer has the buffer more than when the call returned. The sums of the vault and of the market's buffer are in 64-bit arithmetic. It does not say that the reserve receiver ends empty. What it says about the end is about the words in memory where these fields lie, as in `graduate_vault_delta`; whether the accounts are still long enough for them is open (below) |
+| `record_capital` | The successful record write of a Curve `handover` (`handoverRecord`) leaves the paid capital equal to the reserve that the record names behind it |
 | `receivers_sized` | An accepted Curve `handover` found both receivers with the length of a token account |
 | HandoverJoinedChecks.lean | An accepted `graduate` in which the Curve's own `handover` answers the call, with every premise of `graduate_joined`, `Ran` included, and its conclusions. Evaluated by `#guard`, not proved; the Token program, Core, the Adapter and the others are stand-ins |
 | `sell_pays`, `buy_pays` | A `sell` or `buy` of the Curve makes the listed calls in this order and no others; a run that fails may stop early. A sale orders the burn of the shares and the payment of amount and fee out of the pool's reserve escrow; a purchase orders the payment of price and fee into the escrows and the mint of the shares. What the Token program then does with the balances is not part of it. An accepted run passed the checks named in the theorem: signature, phase, pool accounts, minimum, fee. Under the premises below every account still has its entry address at each call, also in a run that fails later, and after an accepted run the recorded reserve has fallen by exactly the amount or grown by exactly the price |
@@ -124,14 +126,13 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `handover_whole`, `finalize_ends`, `sweep_phase` | An accepted `handover` found the curve open or frozen and leaves it in the handover phase, at the end of the instruction and after all its calls. An accepted `finalize` found the handover phase and leaves the graduated phase and a recorded reserve of zero. An accepted `sweep` found another phase than the handover and leaves the phase as it was, if the curve's key is none of the keys of the four accounts that its calls may write |
 | `accepted_turn` | **The phase of a curve, for every accepted instruction of the Curve**, from the loader's state on. `openCurve` found an account without data; a purchase, a sale and a reset found the curve open, a reopening found it frozen and leaves it open; `sweep`, `handover` and `finalize` as in the row above. Which phase an opening, a purchase, a sale and a reset leave is not part of it |
 | `hands_over_once` | **A curve hands its reserve over at most once and is finalized at most once.** For any number of accepted instructions of the Curve with one account as the curve, in any order and beginning with any phase: at most one is a `handover` and at most one a `finalize`; behind the `handover` the phase is handover or graduated, and behind the `finalize` graduated. The premise is the history `Lived`: each instruction finds the phase byte that the one before left |
-| `open_place`, `opens_once`, `open_from_loader` | An accepted `openCurve` found account 1 without data and at the canonical address of the coin and the epoch that its data names. Two accepted ones of the same program for the same coin and epoch were given the same account, and the second found it without data, too. So a coin and an epoch have one place for a curve record. That the record stays there between instructions is not part of it |
-| `open_stores`, `opened_with_signed` | **A curve opens with the target and the fee that its opener signed, or not at all**, from the loader's state to the accounts as they are written back. After an accepted `openCurve` the data of account 1 is 576 bytes long and holds as target the word at byte 59 of the instruction's data and as fee the word at byte 67. That the two words stand in the run's memory at the end is proved for any called programs. That they lie within the account's data needs one premise about the System program, `SystemSizes`: `createCurve`, begun with the accounts as they are at the start of the instruction, leaves the account with the 576 bytes that its `Allocate` orders. With the runtime model's own System program that is so, and with one that accepts and does nothing the account stays empty: `CurveTermsChecks.lean` executes both, which is a test, not a proof; that the state is one the premise speaks of is proved (`creating_met`). It speaks of the end of the instruction (`commitIx`); an account without lamports is removed at the end of the transaction. It says nothing about who signed, nor about the other words of the record |
-| `accepted_in_use`, `record_in_place` | Every other accepted instruction of the Curve was given an account of that program with the length and mark of a record, whose key is an address of the coin and epoch that the record names. If an accepted `openCurve` of the same program was given an account with this key, the record names the coin and epoch of that opening and the key is their canonical address (`record_in_place`), under the assumption about addresses below |
-| `serves_one_account` | `serves_own_curve` with one account: if the records that `reserveMarket` and `graduate` were given stand each at the canonical address of its coin and epoch, the two are the same account |
+| `open_place`, `opens_once`, `open_from_loader` | An accepted `openCurve` found account 1 without data and at the canonical address of an offer and the epoch that its data names. The offer is the SHA-256 digest of the mark `PUOFFER1` and of the coin, the target, the curve fee and the trading fee that the data name (`Offered`), computed in the run; no account and no byte of the data gives it. Two accepted ones of the same program for the same coin, terms and epoch were given the same account, and the second found it without data, too. So an offer and an epoch have one place for a curve record. That the record stays there between instructions is not part of it |
+| `open_stores`, `opened_with_signed` | **A curve opens with the terms that its opener signed and its address was made from, or not at all**, from the loader's state to the accounts as they are written back. After an accepted `openCurve` the data of account 1 is 648 bytes long and holds the coin (byte 1 of the instruction's data), the target (byte 59), the curve fee (67), the trading fee (69) and the offer, which is the digest of these four; the account's key is the canonical address of that offer and the epoch. That these words stand in the run's memory at the end is proved for any called programs. That they lie within the account's data needs one premise about the System program, `SystemSizes`: `createCurve`, begun with the accounts as they are at the start of the instruction, leaves the account with the 648 bytes that its `Allocate` orders. With the runtime model's own System program that is so, and with one that accepts and does nothing the account stays empty: `CurveTermsChecks.lean` executes both, which is a test, not a proof; that the state is one the premise speaks of is proved (`creating_met`). It speaks of the end of the instruction (`commitIx`); an account without lamports is removed at the end of the transaction. It says nothing about who signed, nor about the other words of the record |
+| `accepted_in_use`, `record_in_place` | Every other accepted instruction of the Curve was given an account of that program with the length and mark of a record, whose key is an address of the offer and epoch that the record names. If an accepted `openCurve` of the same program was given an account with this key, the record names the offer and epoch of that opening, so its offer is the digest of the coin and terms that were signed then, and the key is their canonical address (`record_in_place`), under the assumption about addresses below |
 | `reservation_run`, `reserve_money` | An accepted `ReserveMarket` is cut before its accounts are created (`m`), after that (`n`) and at its call of the program in position 8 (`x`) (`ReserveRun`). Under the conditions below, from `m` to the end: accounts outside positions 0 to 4 that lie beside those keep their header except lamports and their first 4,104 data bytes. At the call, the words of the instruction block name account 8's key as the program, op 2, the ceiling that `reservedCeiling` returned (three quarters of `M`, rounded up), the policy's staleness bound and, as the one who gets the rent back, the payer's key as read after the accounts were created. The whole call is in `reserve_call` below |
 | `ten_of_entry`, `reserve_money_from_entry` | `reserve_money` with premises about the entry only: the checks before the creation call nobody and leave the list of the ten accounts as it was, so the statement holds from the entry to the end. The payer's key in the block is still the one read after the accounts were created |
-| `reserved_for`, `graduated_for` | An accepted `reserveMarket` had as account 5 an account of the Curve program with the length and mark of a curve record, and as account 1 the address of the market of the given number of the pool of that record's coin and epoch. An accepted `graduate` had such a record as account 24, that pool's address as account 1 and, as account 12, the address of the market of that pool with the number in its data. An address here is the digest of the seeds, a bump and the program; that the bump is the canonical one is not part of it |
-| `serves_own_curve` | A reserved market serves only its own coin and curve: if the account that an accepted `reserveMarket` reserved is account 12 of an accepted `graduate` of the same program, both were given curve records of the same coin and epoch, and the same number. Under the assumption about addresses below |
+| `reserved_for`, `graduated_for` | An accepted `reserveMarket` had as account 5 an account of the Curve program with the length and mark of a curve record, and as account 1 the address of the market of the given number of the pool of that account's key and of the epoch in its record. An accepted `graduate` had such a record as account 24, that pool's address as account 1 and, as account 12, the address of the market of that pool with the number in its data. An address here is the digest of the seeds, a bump and the program; that the bump is the canonical one is not part of it |
+| `serves_own_curve` | A reserved market serves only its own curve: if the account that an accepted `reserveMarket` reserved is account 12 of an accepted `graduate` of the same program, both were given the same curve account, with the same epoch in its record, and the same number. Two offers of one coin have two curve accounts, so neither starts the other's market. Under the assumption about addresses below |
 | `pool_starts_once`, `market_starts_once` | After any history of a pool (the steps of the pool history further down), an accepted `graduate` that begins with the accounts as they are stored does not create that pool again, and does not start again the market that the pool's own `graduate` started, also if that market was closed and its address reserved anew. The second statement is under the assumption about addresses below |
 | `use_met` | The premises of the last two about the state, the pool and its history hold together in a concrete memory. Its instruction accounts are blank, the pool is one that exists already, apart from those accounts, its history has no step, and the assumption about addresses is taken for one list of seeds with itself. The accepted runs are not in it. They are evaluated by `#guard` in other memories, not proved: the reservation and the start of one market, the refusal of the same start with the pool there, and of a start that names another number. No example has two accepted graduations of different pools in one history |
 | `reserve_call` | The whole call of an accepted `ReserveMarket` to account 8, at the moment of the call: that program is Core, by its key; the list names accounts 2 and 1 as writable, account 1 also as signer, and accounts 3 and 4; the data are 209 bytes, op 2 and Core's terms. In the terms are the policy's numbers and the ceiling that `reservedCeiling` returned, nobody for the insurance key, the pool of `reserved_for` for the buffer key and account 0, with its key at the entry, as the one who gets the rent back. The reward address is the one that the program derived before; how it is derived is not part of it |
@@ -185,9 +186,11 @@ About the functions of the programs, not the compiled binary, and about one acce
   pool's seeds have. Addresses are SHA-256 digests, so the assumption is not proved. For two numbers of one pool it is
   evaluated over all 256 bumps. Both theorems need the layout at the entry (`Ten`, `Laid`) and the instruction data and the
   program's id above the stack, as the loader leaves them.
-- `record_in_place` makes the same assumption (`Apart`) for the two lists of seeds of the curve record: with the coin and epoch
-  that it names, and with those that it was opened for. `serves_one_account` has the premises of
-  `serves_own_curve`, and both records that it is given have to stand at the canonical address of their coin and epoch.
+- `record_in_place` makes the same assumption (`Apart`) for the two lists of seeds of the curve record: with the offer and epoch
+  that it names, and with those that it was opened for.
+- An offer is a SHA-256 digest. The model computes it as the runtime's hash call does (`sysSha256`): that the validator's
+  call returns the same is assumed. That two different sets of terms have different digests is assumed too, and no theorem
+  above uses it: each speaks of the offer of the terms that were given.
 - `hands_over_once` assumes a history `Lived`: accepted instructions of one Curve program with one key as the curve, each with a
   `Small` input, and each finds the phase that the one before left. That the transactions of a chain give such a history, also if
   the account is removed and made again, is not proved. Two things speak for it: only the program that owns an account may write
@@ -249,8 +252,8 @@ About the functions of the programs, not the compiled binary, and about one acce
 
 Still open about the reservation:
 
-- That the curve records given to `reserveMarket` and `graduate` stand at their canonical address. `serves_one_account` takes it
-  as a premise. The Wrapper checks owner, length and mark. The Curve checks the address when it opens a curve (`open_place`), and that
+- That the curve records given to `reserveMarket` and `graduate` stand at the canonical address of their offer and epoch.
+  The Wrapper checks owner, length and mark, and derives the pool from the account's key. The Curve checks the address when it opens a curve (`open_place`), and that
   nobody but the Curve writes such a record is a rule of the runtime. The Wrapper also accepts any bump for the pool, and the
   Verifier only the canonical one.
 - That only the Wrapper creates the market, that it starts without a price and that no token moves. The tests look at
@@ -286,13 +289,13 @@ The harness compares balances and the share supply on its runs.
 
 ## Compute
 
-A transaction may use at most 1,400,000 compute units. Measured in the harness: `ReserveMarket` 26,584, with the filling
-purchase 32,758; publication, `Graduate` and `FinalizeHandover` together 141,526; a first trade 10,429.
+A transaction may use at most 1,400,000 compute units. Measured in the harness: `ReserveMarket` 20,582, with the filling
+purchase 26,753; publication, `Graduate` and `FinalizeHandover` together 143,036; a first trade 10,015.
 
 These depend on the pool's addresses. Every program address is searched by trying bumps from 255 downwards, and each
 further try costs 1,500 units, so another pool or other program identities measure differently. There is no fixed upper
 bound below the limit: a search may take up to 255 tries. `ReserveMarket` makes five searches and a graduation
-thirteen, and each try succeeds with a chance of about one half. The graduation above has 16 further tries and room for about 850 more, so
+thirteen, and each try succeeds with a chance of about one half. The graduation above has 17 further tries and room for about 830 more, so
 it exceeds the limit only if one of its searches takes more than 65: a chance below 1 in 10^18 for a pool. A client has to request the limit.
 
 ## A trade bound to a portfolio
@@ -801,7 +804,7 @@ changes nothing but the network fee. The most unpaid gain that a redemption give
 
 | Limit | Missed by one step |
 | --- | --- |
-| Curve: target and fee of an opening | another target, another fee, or the two swapped: refused (1199) before an account is created, also when the config changed after signing |
+| Curve: the terms of an opening | another target, curve fee, trading fee, coin or epoch than those of the given address: refused (1191) before an account is created. Each end of each range opens, one step beyond it is refused (1165) |
 | Curve: least shares of a buy | one share atom more: refused (1174) |
 | Curve: most USDC of a buy, for a purchase in the middle and for the one that fills the curve | one atom less, with the same least shares: refused (1174); without a minimum it takes no more than the maximum |
 | Curve: least payment of a sale | one atom more: refused (1178) |
@@ -945,6 +948,7 @@ One file per coin. This one is the released generation (the third, on Devnet) wi
 | `quoteMint` | the release file, `quoteMint` (Devnet USDC) | `spl-token display ADDRESS --url URL` shows 6 decimals. |
 | `tokenProgram` | the SPL Token program | the same on every cluster |
 | `mint`, `epoch` | your coin, see below | the client refuses a mint and epoch that have no curve |
+| `terms` | only for a market of this line: see below | the client refuses terms that have no curve |
 
 The release file also names the cluster (`genesisHash`). Which programs to trust is your choice: the client only checks
 that the file fits together with what the chain records.
@@ -954,7 +958,17 @@ The client knows the account layout of the released Core. For any other Core the
 the field and stops. A command that names the DEX reads it first: `core` owns it, it has that layout, and its quote mint
 and vault are those of the file. `sell` and `reopen` read the curve alone and need neither.
 
-To find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
+A coin of this line can have several markets. Its terms name the one that is meant, with the target in base units:
+
+```json
+  "terms": {"target": "500000000", "curveFee": 95, "tradingFee": 25}
+```
+
+`curvesOf` of `client/curve-accounts.mjs` lists all curves of a coin with their terms. It asks a node for the records of the
+Curve with 648 bytes and the coin at byte 16, and refuses a record that does not stand at the address of its terms. A
+configuration of the released generation has no `terms`: there a coin has one curve for an epoch.
+
+For the released generation, to find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
 
     node -e "import('../../../../client/lib/solana.mjs').then(async s => { for (const {account: {data}} of await new s.Connection('https://api.devnet.solana.com').getProgramAccounts('3vr7e4dosDtbgv5cVcjXxpRahiVz9NCeqmnYNZaJJuP5', [{dataSize: 576}, {memcmp: {offset: 48, bytes: 'SHARE_MINT'}}])) console.log('mint', s.encodeBase58(data.subarray(16, 48)), 'epoch', data.readUInt16LE(12)); })"
 
@@ -1120,19 +1134,81 @@ own file in `protocol/devnet/releases` (put them in `new.json`); none is publish
    `nonce`, then `node exit-cli.mjs execute --rpc URL --config new.json --nonce M $K` when `status` says so. If the
    deposit fails, the USDC stays yours.
 
+## An offer: a coin with its terms
+
+Whoever opens a curve chooses three terms, once: the target, the curve fee and the trading fee. Together with the coin they
+are the **offer**, and the offer is part of every address of the curve. So a coin can have several markets beside each other,
+one for each set of terms, and nobody's key sets or changes terms: the Register has no instruction for them any more.
+
+| Term | Range |
+| --- | --- |
+| target | 1 to 1,000,000 USDC, whole USDC (in base units a multiple of 1,000,000) |
+| curve fee | 80 to 9,999 basis points |
+| trading fee | 10 to 1,000 basis points |
+
+    offer = SHA-256("PUOFFER1" | coin, 32 bytes | target, u64 | curve fee, u16 | trading fee, u16)     52 bytes, little-endian
+
+| Address | Program | Seeds |
+| --- | --- | --- |
+| curve | Curve | `"curv"`, offer, epoch as `u16` |
+| share mint, escrow, fee escrow | Curve | `"shar"`, curve, `0` as `u16`; `"escr"`, curve; `"fesc"`, curve |
+| slot of the offer | Register | `"mnts"`, offer |
+| market record | Register | `"mkti"`, offer, epoch as `u16` |
+| pool | Wrapper | `"curv"`, curve, epoch as `u16` |
+
+The Curve computes the offer from the terms in the instruction with the runtime's SHA-256 call and derives the address from
+it. It takes no digest from outside; an account that is not at that address is refused. Slot, epochs, the curve that a newer
+release overtakes and the mark of an emptied market belong to the offer: what happens to one offer of a coin leaves the
+others alone. The price and its reference belong to the coin and serve all its markets.
+
+The trading fee is stored and part of the address. **It does not take effect yet:** every market still has the fee of the
+policy, 10 basis points. The curve's fee income is still shared as in Generation 3. See [Not here yet](#not-here-yet).
+
+### The curve record
+
+648 bytes with the mark `PUCURVE8`; every number is a little-endian `u64` unless it says otherwise. The offsets are final for
+this line, so that a listing can filter by the coin at byte 16.
+
+| Bytes | Field |
+| --- | --- |
+| 8 to 11 | phase, bump, reopened, overtaken (one byte each) |
+| 12, 14 | epoch, reset number (`u16` each) |
+| 16, 48, 80, 112, 144 | coin, share mint, escrow, fee escrow, payer of the opening (keys) |
+| 176, 208, 216 | **target, curve fee, trading fee** as signed at the opening |
+| 184, 192, 200 | virtual quote, virtual shares, reserve |
+| 224, 232, 240 | time of the opening, of the freeze, of the graduation (`i64`) |
+| 248, 256 | fee income and money without an owner, over the curve's life (modulo 2^64) |
+| 264 | **buffer**: held for the market's start. Until the fee rules are built it holds the whole fee income |
+| 272 | **ownerless**: held, without an owner |
+| 280, 288, 296, 304 | paid out: fees, money without an owner, gifts, buffer |
+| 312, 344, 376 | reserve receiver, pool, release (keys) |
+| 408, 440 | commitments to the evidence and to the state before the start (32 bytes each) |
+| 472, 480, 488, 496 | vault before, share supply, escrow after, version of the head |
+| 504 | market (key) |
+| 536 | reserved, zero |
+| 544, 576 | buffer receiver (key), **offer** (32 bytes) |
+| 608, 616, 624, 632 | **pot, pool part, protocol, carry**: zero until the fee rules are built |
+| 640 | **paid capital**: what the reserve receiver was paid at the handover |
+
+The fee escrow owes `buffer + pot + pool part + protocol + ownerless`; the carry is a remainder and no money.
+
+`FinalizeHandover` hands the Verifier's `AssertGraduationV1` the data of the start. Three fields of it are new in their place:
+the paid capital at byte 1, taken from byte 640 of the record, the key of the curve at byte 57, from which with the epoch
+at byte 121 the pool's address follows, and the trading fee at byte 123 as `u16`. The Verifier does not compare the trading fee yet.
+
 ## A new curve after an emptied pool
 
-The Register gives a coin its next curve when its last market is resolved, superseded by a later release, or emptied.
+The Register gives an offer its next curve when its last market is resolved, superseded by a later release, or emptied.
 `MarkEmptied`, opcode 13 of the Register, is sent by anyone. It binds release, market, pool and share mint to the market
 record, asks the release's Verifier (`AssertEmptiedV1`, opcode 4, read-only) and sets a flag in the record that nothing
-clears. It leaves the coin's slot as it is. It fits into one transaction with `Curve.Open`.
+clears. It leaves the offer's slot as it is. It fits into one transaction with `Curve.Open`.
 
 The Verifier accepts a pool only with no share at all: the share mint's supply, the locked shares, the shares of pending
-redemptions and the owed shares are all zero. One share in any of them holds the coin. What that means for the coin
+redemptions and the owed shares are all zero. One share in any of them holds the offer; other offers of the coin are free. What that means
 is under [limits](../../../docs/TRUST.md#its-limits). Once all are gone, a deposit into such a pool is returned whole
 (what is proved of this is below). Waiting deposits and owed quote do not count: the
 Wrapper still returns and pays them. The old market is not read and not written, so its traders close and withdraw as
-before. `client/reopen.mjs` says whether a coin can get a new curve and which instruction anyone can send next.
+before. `client/reopen.mjs` says whether an offer can get a new curve and which instruction anyone can send next.
 
 The released Register's and Curve's theorems are checked for these sources, those about the Curve's trades, reset and
 sweep without a premise about what called programs do (above), TH-8 now with the third way to a finished
@@ -1171,8 +1247,7 @@ market. New:
 
 ### What an opening signs
 
-`Curve.Open`, opcode 0, carries the target and the fee that its sender expects. The Register's operator can change both
-in the config; the opening is then refused, instead of starting a curve on terms that its sender did not see.
+`Curve.Open`, opcode 0, carries the three terms that its sender chose.
 
 | Bytes | Value |
 | --- | --- |
@@ -1181,22 +1256,24 @@ in the config; the opening is then refused, instead of starting a curve on terms
 | 33 to 34 | epoch, `u16` |
 | 35 to 42 | rent base, `u64` |
 | 43 to 50 | rent per byte, `u64` |
-| 51 to 58 | funding of the coin's slot, `u64` |
+| 51 to 58 | funding of the offer's slot, `u64` |
 | 59 to 66 | target in USDC base units, `u64` |
-| 67 to 74 | fee in basis points, `u64` |
+| 67 to 68 | curve fee in basis points, `u16` |
+| 69 to 70 | trading fee in basis points, `u16` |
 
-Numbers are little-endian. The data have exactly 75 bytes, any other length is refused (1152), also the 59 bytes of
-Generation 3. The thirteen accounts are the same. The Curve first checks the range of the config's values (1165), then
-that both equal the signed ones (1199, `OpeningChanged`), and only then creates accounts. `newCurve` of
-`client/reopen.mjs` returns the values that it read as `terms`; show these, and pass the same ones to `open`, which
-never reads them again. For the review before signing, `client/summary.mjs` reads them out of the built packet, also
-when `MarkEmptied` or `MarkResolved` stands in front of the opening in the same transaction.
+Numbers are little-endian. The data have exactly 71 bytes, any other length is refused (1152). The thirteen accounts are
+those of Generation 3; the slot is that of the offer. The Curve checks the ranges (1165), computes the offer and compares
+the curve's address with it (1191), and only then creates accounts. `open` of `client/instructions/curve.mjs` takes the coin
+and the terms and derives every address from them. For the review before signing, `client/summary.mjs` reads the terms out
+of the built packet and derives the addresses again: it refuses a packet whose curve, slot or coin is not that of its terms,
+and, if the caller names the chosen terms, one with others. It does so also when `MarkEmptied` or `MarkResolved` stands in
+front of the opening in the same transaction.
 
 No other instruction of the Curve takes a value of the config on behalf of a signer:
 
 | Instruction | Why nothing changes |
 | --- | --- |
-| `BuyV1` | names epoch, reset nonce, terms version and head version; target and fee come from the curve's record |
+| `BuyV1` | names epoch, reset number and head version, 29 bytes of data; target and fee come from the curve's record |
 | `SellV1` | reads no config; the fee comes from the curve's record and the least payment is signed |
 | `Reopen`, `RecoveryReset`, the restart after the last sale | read no config; the curve keeps the target and fee of its opening |
 | `Sweep` | reads no config; the treasury is compiled in |
@@ -1204,17 +1281,22 @@ No other instruction of the Curve takes a value of the config on behalf of a sig
 
 ### Retired numbers
 
-The Register of this line names no market of a coin as recommended. Anyone can rank markets off chain. These numbers had a
-meaning in Generation 3, or in this line before its release (1279). They are not used and are not given to anything else:
+The Register of this line names no market of a coin as recommended and sets no terms of curves. Anyone can rank markets off
+chain. These numbers had a meaning in Generation 3, or in this line before its release (1199, 1279). They are not used and are not given to anything else:
 
 | Program | Opcodes | Error codes |
 | --- | --- | --- |
-| Register | 11, 12 | 1253, 1279 |
+| Register | 1, 11, 12 | 1223, 1227, 1253, 1264, 1274, 1279 |
+| Curve | none | 1158, 1170, 1199 |
 | Verifier | 2 | 1343, 1345, 1395 |
 
-A retired opcode is refused like an unknown one (`InvalidInstructionData`). The coin's slot keeps its 160 bytes. The 32
+A retired opcode is refused like an unknown one (`InvalidInstructionData`). The offer's slot keeps its 160 bytes. The 32
 bytes at offset 112, which named the recommended market, are reserved: zero from the creation of the slot on, and no
-instruction reads or writes them.
+instruction reads or writes them. The same holds for the bytes 168 to 191 of the config, which held the terms version, the
+target and the fee of new curves.
+
+`Initialize`, opcode 0 of the Register, has 49 bytes of data: the operator at byte 1, the notice at 33 and the funding of the
+config at 41. The notice between the proposal and the activation of a release is 0 to 86,400 seconds (1263 beyond that).
 
 ## From the loader to a function
 
@@ -1236,8 +1318,8 @@ below 2^62.
 | `Wrapper.from_loader` | **The Wrapper whole.** A run of its entry point is refused, or it is the run of the function of one of the fifteen instructions, with exactly the accounts and the length of data of that instruction, the list as above, and the instruction's data and the program's id at the places given to the function. No account is repeated, but for the pairs that three instructions permit: the owner may be the payer in `ExecuteLpRequest` and the caller in `CancelLpRequest`, and in `CollectLpRequest` account 7 may be account 5 and account 8 account 6. Without a reserved lot the function's list repeats the request in its place |
 | `Wrapper.accepted_ready` | For an accepted instruction of the Wrapper, whichever of the fifteen, the premises of the statements about its function that concern the accounts, the data and the stack (`Ready`): `Input`, `Spaced`, `Lengths`, a stack pointer of at least 120,000, data and program id beside every account, the accounts as they are stored (`Loaded`), and every two keys different that the instruction does not permit to be one. `Identity` is given no account, and its data name the commitment. Each case keeps the successful run, the counts of accounts and bytes, and that the data in memory are the instruction's (`Keeps`). For a new lot of `RequestRedeem` the premise about the System program (`Zeroes`) stays |
 | `identity_from_loader`, `graduate_from_loader`, `reserve_market_from_loader`, `leaving_from_loader`, `redeem_resolved_from_loader`, `request_deposit_from_loader`, `request_redeem_from_loader`, `cancel_from_loader`, `collect_request_from_loader`, `settle_from_loader`, `collect_from_loader`, `assert_from_loader`, `execute_from_loader` | For an accepted instruction of each of the fifteen from the loader's state on a part of what the statements in the sections above say of its function; `SettleFees`, `ClaimFees` and `RecoverOrphan` have `leaving_from_loader`, which holds for seven instructions and ties the first byte to the positions of the accounts (`layouts`), among which are all that an order may write. For `RequestDeposit` and `RequestRedeem` the new request holds what the instruction's own data and keys say (`Filed`), but its bump, slot and time are not named. A lot that `RequestRedeem` creates was unused and has no share. For `RequestRedeem` with a lot `Zeroes` stays a premise. `Covered` in `CollectLocked` is a premise on the state |
-| `Register.from_loader`, `Register.accepted_given` | **The Register whole**, in the same way, for its twelve operations. Account 1 of `ProposeRelease` may be account 0, and account 5 of `ReserveCurve` account 4. An accepted instruction is the successful run of the function of its first byte (`functionOf`), with the accounts and bytes of that operation (`operations`), and meets the premises that the statements about the functions share (`Given`) |
-| `reserve_from_loader`, `commit_from_loader` | What an accepted `ReserveCurve` and `CommitGraduation` have checked and written, as the Register's statements say it, from the loader's state on, with the mint, the epoch and, for the commit, the other values that the instruction's own data name. The premise about the System program (`SystemLeaves`) stays, for `ReserveCurve` only when the slot address is System-owned and has zero data length |
+| `Register.from_loader`, `Register.accepted_given` | **The Register whole**, in the same way, for its eleven operations. Account 1 of `ProposeRelease` may be account 0, and account 5 of `ReserveCurve` account 4. An accepted instruction is the successful run of the function of its first byte (`functionOf`), with the accounts and bytes of that operation (`operations`), and meets the premises that the statements about the functions share (`Given`) |
+| `reserve_from_loader`, `commit_from_loader` | What an accepted `ReserveCurve` and `CommitGraduation` have checked and written, as the Register's statements say it, from the loader's state on, with the offer, the epoch and, for the commit, the other values that the instruction's own data name. The premise about the System program (`SystemLeaves`) stays, for `ReserveCurve` only when the slot address is System-owned and has zero data length |
 | `emptied_from_loader` | In an accepted `MarkEmptied` the market record names release, market, pool and share mint by the keys of the instruction, and account 2 has the key that the release names as its Verifier. The call of that program succeeded, and in the state of the call the accounts that it names carry the keys of the instruction. The flag was written behind it, nothing else was written after the call, and in the final state the flag is 1. That the keys in that state are still those before the call is not stated. The call in the statement is not tied to the call that the runtime records |
 | `Curve.from_loader` | **The Curve whole**, for its eight operations. Account 12 of `openCurve` may be account 7. A finalization has 19 to 33 accounts, and 18 bytes of data and as many more as byte 17 says. Its first seventeen accounts are different, those behind may repeat any earlier one, and a second list has account 0 in the place of each repeated one |
 | `Curve.accepted_ready`, `buy_from_loader`, `sell_from_loader`, `reopen_from_loader`, `sweep_from_loader`, `reset_from_loader`, `handover_from_loader` | For an accepted instruction of the Curve the premises of the statements about its function, as for the Wrapper. For the six functions that a statement speaks of also what it says of the recorded reserve, and for a handover of the amounts, from the loader's state on. The amount and the minimum of a purchase and of a sale are the words of the instruction's own data. For a sweep the premise is that the curve has not graduated. What `openCurve` and `finalize` do is in `open_from_loader` and `accepted_turn` ([above](#proved)) |
@@ -1328,6 +1410,8 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 
 ## Not here yet
 
+- The trading fee of an offer in its market, and the rules for sharing a curve's fee income: the records have their places,
+  the programs still apply the fee of the policy and the rules of Generation 3.
 - The released line's capacity refresh has no counterpart: the matcher reads the market itself.
 - The statements listed above as left open.
 - A release build.

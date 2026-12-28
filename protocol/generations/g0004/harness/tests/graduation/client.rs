@@ -29,7 +29,7 @@ impl World {
                     "sequence": u64_at(&self.data(release), 8),
                 },
             },
-            "curve": { "mint": text(site.mint), "epoch": site.epoch, "unit": 1, "shareMint": text(self.curve(&site).key(crv::SHARES)), "number": "7" },
+            "curve": { "mint": text(site.mint), "terms": site.terms.named(), "epoch": site.epoch, "unit": 1, "shareMint": text(self.curve(&site).key(crv::SHARES)), "number": "7" },
             "terms": {
                 "payer": text(keeper().pubkey()), "rentBase": rent_base.to_string(), "rentPerByte": rent_per_byte.to_string(), "version": version.to_string(),
                 "instanceFund": self.rent(320).to_string(), "price": PRICE.to_string(), "depth": (2 * DEPTH).to_string(), "cash": RESERVE.to_string(),

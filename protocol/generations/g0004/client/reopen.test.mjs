@@ -4,15 +4,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
-import {marketInstanceAddress, mintSlotAddress} from '../../g0003/client/addresses.mjs';
+import {curveAddresses, marketRecordAddress, slotAddress} from './addresses.mjs';
+import {offerKey} from './offer.mjs';
 import {decodeMarketRecord, decodeMintSlot, hasNoShares, markEmptied, markResolved, newCurve, open as opening, sharesOfPool} from './reopen.mjs';
 import {SITE} from './exit-fixtures.mjs';
 import {describe} from './summary.mjs';
 
 const NOBODY = '11111111111111111111111111111111';
 const HELD = 'So11111111111111111111111111111111111111112';
-const config = {head: HELD, headVersion: 2n, curveTarget: 500_000_000n, curveFeeBps: 95n};
-const terms = {target: 500_000_000n, feeBps: 95n};
+const config = {head: HELD, headVersion: 2n};
+const {terms} = SITE;
+const OFFER = offerKey({coin: SITE.mint, ...terms});
 const slot = (extra = {}) => ({lastEpoch: 0, fundingCurve: NOBODY, lastReleaseSeq: 2n, ...extra});
 const open = {resolved: 0, emptied: 0};
 const none = {supply: 0n, locked: 0n, pendingRedeem: 0n, owed: 0n};
@@ -20,15 +22,15 @@ const some = {...none, supply: 1n};
 const state = extra => ({config, slot: slot(), record: open, shares: some, terminal: false, holder: null, ...extra});
 
 test('the coin of an emptied or finished market gets its next epoch', () => {
-  assert.deepEqual(newCurve(state({slot: null})), {possible: true, next: 'open', epoch: 0, terms});
+  assert.deepEqual(newCurve(state({slot: null})), {possible: true, next: 'open', epoch: 0});
   for (const record of [{resolved: 1, emptied: 0}, {resolved: 0, emptied: 1}]) {
-    assert.deepEqual(newCurve(state({record})), {possible: true, next: 'open', epoch: 1, terms});
+    assert.deepEqual(newCurve(state({record})), {possible: true, next: 'open', epoch: 1});
   }
   assert.equal(newCurve(state({config: {...config, headVersion: 3n}})).next, 'open');
 });
 
 test('a pool without a share asks for the mark, and one share in any field blocks', () => {
-  assert.deepEqual(newCurve(state({shares: none})), {possible: true, next: 'markEmptied', epoch: 1, terms});
+  assert.deepEqual(newCurve(state({shares: none})), {possible: true, next: 'markEmptied', epoch: 1});
   for (const field of Object.keys(none)) {
     const shares = {...none, [field]: 1n};
     assert.equal(hasNoShares(shares), false);
@@ -40,7 +42,7 @@ test('a pool without a share asks for the mark, and one share in any field block
 test('a curve in the slot blocks unless a later release overtook it', () => {
   const held = version => state({slot: slot({fundingCurve: HELD}), holder: {headVersion: version}, record: null, shares: null});
   for (const version of [0n, 2n]) assert.equal(newCurve(held(version)).reason, 'curveOpen');
-  assert.deepEqual(newCurve(held(1n)), {possible: true, next: 'open', epoch: 1, terms});
+  assert.deepEqual(newCurve(held(1n)), {possible: true, next: 'open', epoch: 1});
   assert.equal(newCurve(state({config: {head: NOBODY, headVersion: 0n}})).reason, 'noRelease');
   assert.equal(newCurve(state({slot: slot({lastEpoch: 65535})})).reason, 'lastEpoch');
 });
@@ -81,68 +83,84 @@ test('the slot of a coin names no market in its reserved bytes', () => {
 });
 
 test('MarkEmptied names seven accounts and no signer', () => {
-  const ix = markEmptied(HELD, {mint: HELD, epoch: 3, verifier: NOBODY, release: HELD, market: HELD, pool: HELD, shareMint: HELD});
+  const ix = markEmptied(HELD, {offer: OFFER, epoch: 3, verifier: NOBODY, release: HELD, market: HELD, pool: HELD, shareMint: HELD});
   assert.deepEqual(ix.keys.map(k => [k.isSigner, k.isWritable]), [[false, true], [false, true], [false, false], [false, false],
     [false, false], [false, false], [false, false]]);
-  assert.equal(ix.keys[0].pubkey, mintSlotAddress(HELD, HELD));
-  assert.equal(ix.keys[1].pubkey, marketInstanceAddress(HELD, HELD, 3));
+  assert.equal(ix.keys[0].pubkey, slotAddress(HELD, OFFER));
+  assert.equal(ix.keys[1].pubkey, marketRecordAddress(HELD, OFFER, 3));
   assert.deepEqual([...ix.data], [13]);
 });
 
 const PLATFORM = {curve: SITE.curve, register: SITE.register, quoteMint: SITE.quoteMint, tokenProgram: SITE.tokenProgram};
-const opened = {mint: SITE.mint, epoch: 0, payer: HELD, rentBase: 890_880n, rentPerByte: 6_960n, slotFund: 2_004_480n, lastInstance: null};
+const opened = {coin: SITE.mint, epoch: 0, payer: HELD, rentBase: 890_880n, rentPerByte: 6_960n, slotFund: 2_004_480n, lastInstance: null};
 
 /** The packet read by the layout of the Curve, without the client's own helpers. */
 function readOpening(data) {
   const view = new DataView(Uint8Array.from(data).buffer);
   return {size: view.byteLength, opcode: view.getUint8(0), mint: Buffer.from(data.subarray(1, 33)).toString('hex'), epoch: view.getUint16(33, true),
     rentBase: view.getBigUint64(35, true), rentPerByte: view.getBigUint64(43, true), slotFund: view.getBigUint64(51, true),
-    target: view.getBigUint64(59, true), feeBps: view.getBigUint64(67, true)};
+    target: view.getBigUint64(59, true), curveFee: view.getUint16(67, true),
+    tradingFee: view.getUint16(69, true)};
 }
 
-test('the packet of an opening carries the target and the fee that the opener saw', async () => {
-  const seen = newCurve(state({slot: null})).terms;
-  const ix = opening(PLATFORM, {...opened, ...seen});
-  assert.deepEqual(readOpening(ix.data), {size: 75, opcode: 0, mint: decodeBase58(SITE.mint, 32).toString('hex'), epoch: 0, rentBase: 890_880n,
-    rentPerByte: 6_960n, slotFund: 2_004_480n, target: 500_000_000n, feeBps: 95n});
-  assert.equal(ix.keys.length, 13);
-  // What is shown before signing is read out of that packet.
-  const {summary, accounts} = await describe(SITE, {}, [ix]);
-  assert.deepEqual(summary, [{does: 'opens a curve', curve: ix.keys[1].pubkey, coin: SITE.mint, epoch: 0, targetUsdcBaseUnits: 500_000_000n, feeBps: 95n}]);
-  assert.deepEqual(accounts.map(({size, lamports}) => [size, lamports]),
-    [...[576, 82, 165, 165].map(size => [size, 890_880n + 6_960n * BigInt(size)]), [160, 2_004_480n]]);
-});
+const told = (ix, epoch) => ({does: 'opens a curve', curve: ix.keys[1].pubkey, coin: SITE.mint, epoch, targetUsdcBaseUnits: 500_000_000n, curveFeeBps: 95n,
+  tradingFeeBps: 25n});
 
-test('a later config changes neither the terms that were read nor a packet built from them', () => {
-  const held = {...config};
-  const {terms: seen} = newCurve(state({slot: null, config: held}));
-  Object.assign(held, {curveTarget: 1n, curveFeeBps: 80n});
-  assert.deepEqual(seen, terms);
-  const {target, feeBps} = readOpening(opening(PLATFORM, {...opened, ...seen}).data);
-  assert.deepEqual({target, feeBps}, terms);
-});
-
-test('an opening without its target or fee is not built, and one with the released length is not told', async () => {
-  for (const missing of ['target', 'feeBps']) assert.throws(() => opening(PLATFORM, {...opened, ...terms, [missing]: undefined}), RangeError);
+test('the packet of an opening carries the three terms, and its accounts are those of the terms', async () => {
   const ix = opening(PLATFORM, {...opened, ...terms});
-  for (const data of [ix.data.subarray(0, 59), Buffer.concat([ix.data, Buffer.alloc(1)])]) {
-    await assert.rejects(describe(SITE, {}, [{...ix, data}]), /does not name its target and fee/);
+  assert.deepEqual(readOpening(ix.data), {size: 71, opcode: 0, mint: decodeBase58(SITE.mint, 32).toString('hex'), epoch: 0, rentBase: 890_880n,
+    rentPerByte: 6_960n, slotFund: 2_004_480n, target: 500_000_000n, curveFee: 95, tradingFee: 25});
+  assert.equal(ix.keys.length, 13);
+  assert.deepEqual([1, 9, 11].map(i => ix.keys[i].pubkey), [curveAddresses(SITE.curve, OFFER, 0).curve, slotAddress(SITE.register, OFFER), SITE.mint]);
+  // What is shown before signing is read out of that packet.
+  const {summary, accounts} = await describe(SITE, {}, [ix], {terms});
+  assert.deepEqual(summary, [told(ix, 0)]);
+  assert.deepEqual(accounts.map(({size, lamports}) => [size, lamports]),
+    [...[648, 82, 165, 165].map(size => [size, 890_880n + 6_960n * BigInt(size)]), [160, 2_004_480n]]);
+});
+
+test('an opening whose accounts belong to other terms, another coin or another epoch is not told', async () => {
+  const ix = opening(PLATFORM, {...opened, ...terms});
+  const others = [{target: terms.target + 1_000_000n}, {curveFee: 96n}, {tradingFee: 24n}].map(other => opening(PLATFORM, {...opened, ...terms, ...other}));
+  others.push(opening(PLATFORM, {...opened, ...terms, coin: HELD}), opening(PLATFORM, {...opened, ...terms, epoch: 1}));
+  for (const other of others) {
+    assert.notEqual(other.keys[1].pubkey, ix.keys[1].pubkey);
+    await assert.rejects(describe(SITE, {}, [{...ix, data: other.data}]), /accounts are not those of its terms/);
+    await assert.rejects(describe(SITE, {}, [{...other, data: ix.data}]), /accounts are not those of its terms/);
+  }
+  for (const i of [1, 9, 11]) {
+    await assert.rejects(describe(SITE, {}, [{...ix, keys: ix.keys.with(i, {...ix.keys[i], pubkey: HELD})}]), /accounts are not those of its terms/);
   }
 });
 
-const ENDED = {mint: SITE.mint, epoch: 0, verifier: NOBODY, release: HELD, market: HELD, pool: HELD, shareMint: HELD};
-const MARKS = [[markEmptied, 'marks the pool of a coin as emptied, so that the coin can get a new curve'],
-  [markResolved, 'marks the market of a coin as ended, so that the coin can get a new curve']];
+test('an opening with other terms than the chosen ones is not told', async () => {
+  const ix = opening(PLATFORM, {...opened, ...terms, tradingFee: 24n});
+  assert.equal((await describe(SITE, {}, [ix])).summary[0].tradingFeeBps, 24n);
+  await assert.rejects(describe(SITE, {}, [ix], {terms}), /other terms than those chosen/);
+});
+
+test('an opening without one of its terms or with one out of range is not built, and one of another length is not told', async () => {
+  for (const missing of Object.keys(terms)) assert.throws(() => opening(PLATFORM, {...opened, ...terms, [missing]: undefined}), RangeError);
+  for (const wrong of [{target: 1n}, {curveFee: 79n}, {tradingFee: 1_001n}]) assert.throws(() => opening(PLATFORM, {...opened, ...terms, ...wrong}), RangeError);
+  const ix = opening(PLATFORM, {...opened, ...terms});
+  for (const data of [ix.data.subarray(0, 59), Buffer.concat([ix.data, Buffer.alloc(1)])]) {
+    await assert.rejects(describe(SITE, {}, [{...ix, data}]), /does not name its three terms/);
+  }
+});
+
+const ENDED = {offer: OFFER, epoch: 0, verifier: NOBODY, release: HELD, market: HELD, pool: HELD, shareMint: HELD};
+const MARKS = [[markEmptied, 'marks the pool as emptied, so that its offer can get a new curve'],
+  [markResolved, 'marks the market as ended, so that its offer can get a new curve']];
 
 test('the mark in front of an opening is told, and with it the signed terms', async () => {
   for (const [mark, does] of MARKS) {
-    const ix = opening(PLATFORM, {...opened, ...terms, epoch: 1, lastInstance: marketInstanceAddress(SITE.register, SITE.mint, 0)});
+    const ix = opening(PLATFORM, {...opened, ...terms, epoch: 1, lastInstance: marketRecordAddress(SITE.register, OFFER, 0)});
     const {summary, accounts} = await describe(SITE, {}, [mark(SITE.register, ENDED), ix]);
     assert.deepEqual(summary, [
-      {does, record: marketInstanceAddress(SITE.register, SITE.mint, 0), market: HELD, pool: HELD},
-      {does: 'opens a curve', curve: ix.keys[1].pubkey, coin: SITE.mint, epoch: 1, targetUsdcBaseUnits: 500_000_000n, feeBps: 95n},
+      {does, record: marketRecordAddress(SITE.register, OFFER, 0), market: HELD, pool: HELD},
+      told(ix, 1),
     ]);
-    assert.deepEqual(accounts.map(({size}) => size), [576, 82, 165, 165]);
+    assert.deepEqual(accounts.map(({size}) => size), [648, 82, 165, 165]);
   }
 });
 

@@ -7,7 +7,8 @@
 // offset, key), rent(size), clock(), simulate(instructions, payer, addresses)}: accounts as {owner, data} or null, the
 // accounts of a program of that size with `key` at `offset` as {address, owner, data}, lamports, {slot, now}, and {code, accounts}
 // with the data of the accounts behind the instructions.
-import {reopen, sell} from '../../g0003/client/instructions/curve.mjs';
+import * as releasedCurve from '../../g0003/client/instructions/curve.mjs';
+import * as currentCurve from './instructions/curve.mjs';
 import {sale} from './curve-sale.mjs';
 import {POOL_COMMANDS} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
@@ -17,7 +18,7 @@ import {releasedInstructions} from './released.mjs';
 import {describe} from './summary.mjs';
 import {fundingOf, rentTerms} from './rent.mjs';
 import {again} from './reads.mjs';
-import {balance, createTokenAccount, readCurve, readSite, tokenAccountOf} from './site.mjs';
+import {balance, createTokenAccount, offerOfSite, readCurve, readSite, tokenAccountOf} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 export {createTokenAccount, readSite, tokenAccountOf} from './site.mjs';
@@ -56,6 +57,10 @@ const takesDex = command => line => !(NO_DEX.includes(command) || (line === 'cur
 const readFor = async (command, site, node) => (CURVE_ONLY.includes(command)
   ? {curve: await readCurve(site, node)} : readSite(site, node, takesDex(command)));
 
+/** The builders of the site's line and the curve as they name it. */
+const curveOf = site => (site.terms ? [currentCurve, {offer: offerOfSite(site), epoch: site.epoch}]
+  : [releasedCurve, {mint: site.mint, epoch: site.epoch}]);
+
 /** A sale on the curve, with the least payment named; nothing for something only with flags 1. */
 async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, userQuote, userShares}, curve) {
   const amount = shares ?? held;
@@ -65,7 +70,8 @@ async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, use
   const pays = sale(curve, supply, amount);
   if (minOut === undefined) throw new Error(`name the least you take (--min): now ${amount} shares are paid ${pays}`);
   if (pays === 0n && flags !== 1) throw new Error(`${amount} shares are paid nothing and would be burned; name --flags 1 to accept that`);
-  return [sell({curve: site.curve, quoteMint: site.quoteMint, tokenProgram: site.tokenProgram}, {mint: site.mint, epoch: site.epoch},
+  const [{sell}, named] = curveOf(site);
+  return [sell({curve: site.curve, quoteMint: site.quoteMint, tokenProgram: site.tokenProgram}, named,
     {user: wallet, userShares, userQuote, shares: amount, minOut, acceptZero: flags === 1})];
 }
 
@@ -85,7 +91,10 @@ export async function exitInstructions(site, node, wallet, command, args = {}) {
     return PORTFOLIO_COMMANDS[command](site, node, wallet, {destination: userQuote, ...args}, found);
   }
   const curve = need(found.curve, 'the coin has no curve');
-  if (command === 'reopen') return [reopen({curve: site.curve}, {mint: site.mint, epoch: site.epoch})];
+  if (command === 'reopen') {
+    const [{reopen}, named] = curveOf(site);
+    return [reopen({curve: site.curve}, named)];
+  }
   const userShares = args.userShares ?? tokenAccountOf(wallet, curve.shareMint);
   const held = balance((await node.load([userShares]))[0]);
   const all = {...args, held, userQuote, userShares, named: {userQuote: args.userQuote, userShares: args.userShares}};

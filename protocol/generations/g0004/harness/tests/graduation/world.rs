@@ -100,7 +100,7 @@ impl World {
     /// Release 1 is the head and has its lookup table; no curve yet.
     fn with_head(replaced: &[(&str, &str)]) -> Self {
         let mut world = Self::programs(replaced);
-        world.must(&[ix_initialize(&world, TARGET, FEE_BPS)], &[&bootstrap()]);
+        world.must(&[ix_initialize(&world)], &[&bootstrap()]);
         world.release(wrapper());
         world.lookup_table();
         world

@@ -34,9 +34,7 @@ abbrev errNotSlotHolder : UInt64 := 1219
 abbrev errNotActivated : UInt64 := 1220
 abbrev errMarketAddress : UInt64 := 1221
 abbrev errMarketExists : UInt64 := 1222
-abbrev errFeeRange : UInt64 := 1223
 abbrev errEpochOverflow : UInt64 := 1226
-abbrev errStaleParams : UInt64 := 1227
 abbrev errTokenProgram : UInt64 := 1229
 abbrev errVault : UInt64 := 1230
 abbrev errNotBootstrap : UInt64 := 1232
@@ -54,7 +52,6 @@ abbrev errReleasePending : UInt64 := 1258
 abbrev errMarketRecord : UInt64 := 1260
 abbrev errAlreadyResolved : UInt64 := 1261
 abbrev errNoticeRange : UInt64 := 1263
-abbrev errTargetRange : UInt64 := 1264
 abbrev errExpiryRange : UInt64 := 1265
 abbrev errComponentCount : UInt64 := 1266
 abbrev errSameOperator : UInt64 := 1268
@@ -62,20 +59,16 @@ abbrev errEvidenceOffsets : UInt64 := 1269
 abbrev errLastMarketAccount : UInt64 := 1270
 abbrev errReservedEpoch : UInt64 := 1271
 abbrev errMarketBinding : UInt64 := 1272
-abbrev errParamsOverflow : UInt64 := 1274
 abbrev errTimeOverflow : UInt64 := 1275
 abbrev errReleaseRecord : UInt64 := 1276
 abbrev errUnfunded : UInt64 := 1277
 abbrev errAlreadyEmptied : UInt64 := 1278
-/-! 1253 and 1279 belonged to the retired opcodes 11 and 12 and are not used again. -/
+/-! 1223, 1227, 1264 and 1274 belonged to the terms that the operator set until opcode 1 was retired, 1253 and 1279 to
+    the retired opcodes 11 and 12. None is used again. -/
 
 /-! ### Compiled bounds (2.1) -/
 -- NOTICE_MIN_SECONDS depends on the cluster: generate.mjs writes it to Ids.lean.
-abbrev NOTICE_MAX_SECONDS : UInt64 := 2592000
-abbrev CURVE_FEE_MIN_BPS : UInt64 := 80
-abbrev CURVE_FEE_MAX_BPS : UInt64 := 110
-abbrev TARGET_MIN : UInt64 := 1000000
-abbrev TARGET_MAX : UInt64 := 1000000000000
+abbrev NOTICE_MAX_SECONDS : UInt64 := 86400
 abbrev OPERATOR_PROPOSAL_MAX_SECONDS : UInt64 := 604800
 abbrev MAX_COMPONENTS : UInt64 := 4
 abbrev IFACE_V1 : UInt16 := 1
@@ -104,9 +97,7 @@ namespace Cfg
   abbrev headVersion     : UInt64 := 120
   abbrev nextSequence    : UInt64 := 128
   abbrev pendingRelease  : UInt64 := 136
-  abbrev paramsVersion   : UInt64 := 168
-  abbrev curveTarget     : UInt64 := 176
-  abbrev curveFeeBps     : UInt64 := 184
+  -- 168 to 191 are reserved: zero when the config is created, never read or written.
   abbrev noticeSeconds   : UInt64 := 192
 end Cfg
 
@@ -141,7 +132,8 @@ namespace Rel
   abbrev activatedSlot   : UInt64 := 536
 end Rel
 
-/-! ### MintSlotV1 -/
+/-! ### The slot and the market record belong to an offer: the digest of the coin and the terms of its curve, which the
+    signing curve hands in. The field that held the coin holds the offer and keeps its name in the proofs. -/
 abbrev slotMagic : UInt64 := 0x33544f4c534d5550 -- "PUMSLOT3"
 abbrev slotSize : UInt64 := 160
 namespace Slot
@@ -157,8 +149,8 @@ namespace Slot
 end Slot
 
 /-! ### CurveV1 of the Curve: what a succession reads -/
-abbrev curveMagic : UInt64 := 0x3745565255435550 -- "PUCURVE7"
-abbrev curveSize : UInt64 := 576
+abbrev curveMagic : UInt64 := 0x3845565255435550 -- "PUCURVE8"
+abbrev curveSize : UInt64 := 648
 namespace Crv
   abbrev boundVersion : UInt64 := 496
 end Crv

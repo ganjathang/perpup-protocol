@@ -47,7 +47,7 @@ end Plan
 
 @[noinline] def planFees (escrow : AccountView) (c plan : Ptr) : SolanaM Unit := do
   let held ← balance escrow
-  let feeHeld ← loadU64 c Crv.feeHeld
+  let feeHeld ← loadU64 c Crv.buffer
   let owed ← add feeHeld (← loadU64 c Crv.ownerlessHeld)
   SolanaM.require (held >= owed) errLedger
   let due ← bufferDue c
@@ -61,9 +61,9 @@ end Plan
   let kept ← loadU64 plan Plan.feeHeld
   count (c + Crv.paidDonations) ((← loadU64 plan Plan.reserveOut) + (← loadU64 plan Plan.feeSurplus))
   count (c + Crv.paidOwnerless) (← loadU64 c Crv.ownerlessHeld)
-  count (c + Crv.paidFees) ((← loadU64 c Crv.feeHeld) - kept)
+  count (c + Crv.paidFees) ((← loadU64 c Crv.buffer) - kept)
   storeU64 c Crv.ownerlessHeld 0
-  storeU64 c Crv.feeHeld kept
+  storeU64 c Crv.buffer kept
 
 /-- A closed escrow is skipped. Only a graduated curve has one. -/
 @[noinline] def escrowLives (a : AccountView) (c : Ptr) : SolanaM Bool := do

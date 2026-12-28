@@ -32,11 +32,11 @@ theorem Given.apart (g : Given x s arr n size noAlias) (b : x.Small) {i : UInt64
     instruction data, the count of accounts and the length of the data (`Sent`). `t` is the state at the end. The statements about
     `openCurve` and `finalize` are in `CurvePlace` and `CurvePhase`, and `CurveOnce` joins them. -/
 inductive Ready (x : Instr) (t : SvmState) : Prop
-  | opening {s : SvmState} {arr : UInt64} : Sent x 0 13 75 → openCurve arr x.dataAt x.programAt s = .ok () t →
+  | opening {s : SvmState} {arr : UInt64} : Sent x 0 13 71 → openCurve arr x.dataAt x.programAt s = .ok () t →
       Laid x s arr 13 → Permitted x aliasNoLastMarket 13 → Ready x t
   /-- `buy`, with the premises of `buy_pays`: the data lie beside the curve account, and its key is none of those that the calls
       may write. -/
-  | buying {s : SvmState} {arr : UInt64} : Sent x 1 10 37 → buy arr x.dataAt x.programAt s = .ok () t →
+  | buying {s : SvmState} {arr : UInt64} : Sent x 1 10 29 → buy arr x.dataAt x.programAt s = .ok () t →
       Laid x s arr 10 → (s.readU64 (arr + 8 * 1)).toNat + extent ≤ x.dataAt.toNat → KeyApart s arr 1 tradeWrites → Ready x t
   | selling {s : SvmState} {arr : UInt64} : Sent x 3 9 18 → sell arr x.dataAt x.programAt s = .ok () t →
       Laid x s arr 9 → KeyApart s arr 1 tradeWrites → Ready x t

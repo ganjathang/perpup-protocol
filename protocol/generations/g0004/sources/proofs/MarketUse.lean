@@ -2,15 +2,15 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Whom a reserved market serves, and how often. Both answers rest on addresses. `ReserveMarket` derives the pool from the coin and
-  the epoch of a curve record and the market from that pool and a number, and accepts no other account. `Graduate` checks the
-  accounts it is given against the same two derivations. So one market belongs to one coin, one epoch and one number
+  Whom a reserved market serves, and how often. Both answers rest on addresses. `ReserveMarket` derives the pool from the address
+  and the epoch of a curve and the market from that pool and a number, and accepts no other account. `Graduate` checks the
+  accounts it is given against the same two derivations. So one market belongs to one curve account and one number
   (`serves_own_curve`). `Graduate` also refuses a pool that is there, and a pool stays: a pool starts once (`pool_starts_once`), and
   with it each market of it (`market_starts_once`).
 
   The Wrapper makes all these checks. Two things are not in its hands. An address is a digest, so that two different lists of seeds
-  have no common address is an assumption (`Apart`), stated for the lists of the two runs only. And that a coin and an epoch have
-  one curve record is the Curve's check of its own address, not a statement of this file.
+  have no common address is an assumption (`Apart`), stated for the lists of the two runs only. And that an offer and an epoch
+  have one curve account is the Curve's check of its own address, not a statement of this file.
 -/
 import PerpUpG0004.LpHistory
 
@@ -321,15 +321,14 @@ theorem find_numbered_at {tag : UInt32} {key program number out v : UInt64} {s t
   have r := found_at (len := 8) e us f c top nk nn ng no
   rwa [show (8 : UInt64).toNat = 8 from rfl, number_bytes] at r
 
-theorem find_pool_at {c program out : UInt64} {u : Unit} {s t : SvmState} (h : findPool c program out s = .ok u t)
-    (room : 120 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (nc : Near s c)
+theorem find_pool_at {curve program out : UInt64} {u : Unit} {s t : SvmState} (h : findPool curve program out s = .ok u t)
+    (room : 120 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (nk : Near s curve) (nc : Near s (curve + 88))
     (ng : s.stackSp.toNat ≤ program.toNat ∧ program.toNat + 32 ≤ 2 ^ 64)
     (no : s.stackSp.toNat ≤ out.toNat ∧ out.toNat + 32 < 2 ^ 64) :
-    At (readPubkey s program) (seeds poolTag (readPubkey s (c + Crv.mint)) (s.readBytes (c + Crv.epoch) 2)) (readPubkey t out) := by
-  have c1 := nc.1; have c2 := nc.2
-  have em : (c + Crv.mint).toNat = c.toNat + Crv.mint.toNat := plus (by simp [Crv.mint]; omega)
-  have ee : (c + Crv.epoch).toNat = c.toNat + Crv.epoch.toNat := plus (by simp [Crv.epoch]; omega)
-  have m : Crv.mint.toNat ≤ 100 := by decide
+    At (readPubkey s program) (seeds poolTag (readPubkey s (curve + 8)) (s.readBytes (curve + 88 + Crv.epoch) 2)) (readPubkey t out) := by
+  have c1 := nc.1; have c2 := nc.2; have k1 := nk.1; have k2 := nk.2
+  have em : (curve + 8).toNat = curve.toNat + 8 := plus (by simp; omega)
+  have ee : (curve + 88 + Crv.epoch).toNat = (curve + 88).toNat + Crv.epoch.toNat := plus (by simp [Crv.epoch]; omega)
   have m' : Crv.epoch.toNat ≤ 100 := by decide
   unfold findPool at h
   take_step p a al at h
@@ -340,15 +339,13 @@ theorem find_pool_at {c program out : UInt64} {u : Unit} {s t : SvmState} (h : f
   obtain ⟨rc, w, f, z, x⟩ := h
   simp only [UInt64.reduceMul, UInt64.add_assoc p, UInt64.reduceAdd] at f
   rw [eq_of_beq z] at f
-  exact found_at (len := 2) e us f x top (by omega) (by rw [show (2 : UInt64).toNat = 2 from rfl]; omega) ng no
+  exact found_at (len := 2) (key := curve + 8) (num := curve + 88 + Crv.epoch) e us f x top (by omega)
+    (by rw [show (2 : UInt64).toNat = 2 from rfl]; omega) ng no
 
 /-! ### Whom a market serves -/
 
 /-- The epoch of a curve record, as its two bytes. -/
 def epochOf (s : SvmState) (curve : UInt64) : List UInt8 := s.readBytes (curve + 88 + Crv.epoch) 2
-
-/-- The coin of a curve record. -/
-def coinOf (s : SvmState) (curve : UInt64) : Pubkey := readPubkey s (curve + 88 + Crv.mint)
 
 def curveProgram : Pubkey := ⟨CURVE_PROGRAM_0, CURVE_PROGRAM_1, CURVE_PROGRAM_2, CURVE_PROGRAM_3⟩
 
@@ -358,10 +355,10 @@ structure IsCurve (s : SvmState) (x : UInt64) : Prop where
   size : s.readU64 (x + 80) = curveSize
   mark : s.readU64 (x + 88) = curveMagic
 
-/-- `K` is the address, under the program `W`, of market number `number` of the pool `P`, and `P` that of the pool of the coin and
-    the epoch. -/
-structure Serves (W coin : Pubkey) (epoch : List UInt8) (number : UInt64) (P K : Pubkey) : Prop where
-  pool : At W (seeds poolTag coin epoch) P
+/-- `K` is the address, under the program `W`, of market number `number` of the pool `P`, and `P` that of the pool of the
+    curve account `C` and the epoch. -/
+structure Serves (W C : Pubkey) (epoch : List UInt8) (number : UInt64) (P K : Pubkey) : Prop where
+  pool : At W (seeds poolTag C epoch) P
   market : At W (seeds marketTag P (u64ToLeBytes number)) K
 
 /-- What `checkReserveAddresses` writes lies behind the pool and the reward address in the block `keys`. -/
@@ -405,7 +402,7 @@ theorem check_addresses_writes {arr program keys : UInt64} {u : Unit} {s t : Svm
 theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m n x t : SvmState}
     (run : ReservationProofs.ReserveRun arr data program keys c ceiling buf seeds' s m n x t)
     (a : ReservationProofs.Ten s arr) (nd : Near s data) (ng : Near s program) :
-    IsCurve s (role s arr 5) ∧ Serves (readPubkey s program) (coinOf s (role s arr 5)) (epochOf s (role s arr 5))
+    IsCurve s (role s arr 5) ∧ Serves (readPubkey s program) (nameOf s arr 5) (epochOf s (role s arr 5))
       (s.readU64 (data + 1)) (readPubkey m (keys + Keys.pool)) (nameOf s arr 1) ∧
       m.stackSp.toNat ≤ keys.toNat ∧ keys.toNat + 184 = s.stackSp.toNat := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -424,6 +421,9 @@ theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m 
   take_step _x v1 h1 at h
   past h
   take_step c' v q at h
+  have o8' : (role s arr 5 + 8).toNat = (role s arr 5).toNat + 8 := by
+    have low5 : (role s arr 5).toNat < 2 ^ 63 := (near (a.input.acc 5 (by decide)) top).1.2
+    exact plus (by simp; omega)
   have on (o : UInt64) (l : o.toNat ≤ 184) : (k + o).toNat = k.toNat + o.toNat := plus (by omega)
   have o32 : (k + Keys.reward).toNat = k.toNat + 32 := on 32 (by decide)
   have o128 : (k + Keys.bump).toNat = k.toNat + 128 := on 128 (by decide)
@@ -449,6 +449,12 @@ theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m 
     · exact (u1.word n5.1 (o := 88) (by decide)).symm.trans (eq_of_beq mark)
   subst same
   past h
+  take_step a5 v5 q5 at h
+  obtain ⟨e5, same⟩ := GraduationProofs.acc_ok.mp q5
+  rw [same] at h
+  rw [slot5] at e5
+  rw [e5] at h
+  clear q5 same e5
   take_step _x v2 h2 at h
   take_step _x v3 h3 at h
   obtain ⟨z, zm⟩ := pure_ok.mp h
@@ -463,7 +469,7 @@ theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m 
   take_step _x w2 q2 at h2
   obtain ⟨-, rfl⟩ := pure_ok.mp h2
   have nk : v.stackSp.toNat = k.toNat := by rw [sp1]
-  have first := find_pool_at q1 (by omega) (by omega) ⟨by omega, n54⟩ ⟨by omega, by omega⟩ ⟨by rw [o0]; omega, by rw [o0]; omega⟩
+  have first := find_pool_at q1 (by omega) (by omega) ⟨by omega, n52⟩ ⟨by omega, n54⟩ ⟨by omega, by omega⟩ ⟨by rw [o0]; omega, by rw [o0]; omega⟩
   have a1 := find_pool_writes q1 (by omega) (by omega) (by rw [o0]; omega)
   have r1 := a1.room; have l1 := a1.low
   have a2 := find_pair_writes q2 (by omega) (by omega) (by omega)
@@ -487,17 +493,15 @@ theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m 
     rw [o0]; exact writes_key a2 (by omega) (by omega) (by omega)
   have kept : v2.readU64 (k + Keys.number) = s.readU64 (data + 1) := by
     rw [a2.r64 (by omega) (by omega) (by omega), a1.r64 (by omega) (by rw [o0]; omega) (by omega), held]
-  have em : (role s arr 5 + 88 + Crv.mint).toNat = (role s arr 5 + 88).toNat + Crv.mint.toNat := plus (by simp [Crv.mint]; omega)
   have ee : (role s arr 5 + 88 + Crv.epoch).toNat = (role s arr 5 + 88).toNat + Crv.epoch.toNat :=
     plus (by simp [Crv.epoch]; omega)
-  have m16 : Crv.mint.toNat ≤ 100 := by decide
   have m12 : Crv.epoch.toNat ≤ 100 := by decide
   have o64 : (k + Keys.adapter).toNat = k.toNat + 64 := on 64 (by decide)
   have last : readPubkey v3 (k + Keys.pool) = readPubkey w1 (k + Keys.pool) :=
     (writes_key rest (by rw [o0]; omega) (fun x l r z => by have := z.1; rw [o0] at r; omega) (by rw [o0]; omega)).trans pool
   rw [last]
   refine ⟨⟨?_, ?_⟩, by have := rest.low; omega, e⟩
-  · rwa [u1.key (p := program) (by omega) (by omega), u1.key (p := role s arr 5 + 88 + Crv.mint) (by omega) (by omega),
+  · rwa [u1.key (p := program) (by omega) (by omega), u1.key (p := role s arr 5 + 8) (by omega) (by omega),
       uses_bytes u1 (p := role s arr 5 + 88 + Crv.epoch) (by omega) (by omega)] at first
   · have id : readPubkey v2 program = readPubkey s program := key_same (by omega) fun x l _ => high2 x (by omega)
     have at1 := ReservationProofs.ten_slot a (i := 1) (by decide)
@@ -510,10 +514,10 @@ theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m 
     rwa [id, pool, kept, ← same] at second
 
 /-- **What an accepted `reserveMarket` has checked of the market**: account 1 has the address of the market of this number of the
-    pool of the coin and epoch of account 5, a record of the Curve program. -/
+    pool of account 5, a record of the Curve program, and its epoch. -/
 theorem reserved_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : reserveMarket arr data program s = .ok u t)
     (a : ReservationProofs.Ten s arr) (nd : Near s data) (ng : Near s program) :
-    IsCurve s (role s arr 5) ∧ ∃ P, Serves (readPubkey s program) (coinOf s (role s arr 5)) (epochOf s (role s arr 5))
+    IsCurve s (role s arr 5) ∧ ∃ P, Serves (readPubkey s program) (nameOf s arr 5) (epochOf s (role s arr 5))
       (s.readU64 (data + 1)) P (nameOf s arr 1) := by
   obtain ⟨keys, c, ceiling, buf, seeds', m, n, x, run⟩ := ReservationProofs.reservation_run h
   obtain ⟨curve, serves, -⟩ := reserved_run run a nd ng
@@ -537,20 +541,21 @@ theorem Asks.kept {s t : SvmState} {ctx data program c : UInt64} {k : Nat} (a : 
   exact ⟨Nat.le_trans u.low l, h, (w _ (by decide)).trans a.data, (w _ (by decide)).trans a.program,
     (w _ (by decide)).trans a.curve⟩
 
-/-- **What `checkPool` accepts**: the key of the account is the address of the pool of the curve's coin and epoch. -/
-theorem pool_at {ctx data program c pool : UInt64} {u : Unit} {s t : SvmState} (h : checkPool ctx pool s = .ok u t)
-    (k : Asks s ctx data program c) (room : 184 ≤ s.stackSp.toNat) (np : Near s pool) (nc : Near s c) (ng : Near s program) :
-    At (readPubkey s program) (seeds poolTag (readPubkey s (c + Crv.mint)) (s.readBytes (c + Crv.epoch) 2))
+/-- **What `checkPool` accepts**: the key of the account is the address of the pool of the curve account in position 24
+    and the epoch of its record. -/
+theorem pool_at {ctx arr data program curve pool : UInt64} {u : Unit} {s t : SvmState} (h : checkPool ctx pool s = .ok u t)
+    (k : Asks s ctx data program (curve + 88)) (list : s.readU64 (ctx + Ctx.list) = arr)
+    (last : s.readU64 (arr + 8 * 24) = curve) (na : s.stackSp.toNat ≤ (arr + 8 * 24).toNat ∧ (arr + 8 * 24).toNat + 8 ≤ 2 ^ 64) (room : 184 ≤ s.stackSp.toNat) (np : Near s pool) (nk : Near s curve) (nc : Near s (curve + 88)) (ng : Near s program) :
+    At (readPubkey s program) (seeds poolTag (readPubkey s (curve + 8)) (s.readBytes (curve + 88 + Crv.epoch) 2))
       (readPubkey s (pool + 8)) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have p1 := np.1; have p2 := np.2; have c1 := nc.1; have c2 := nc.2; have g1 := ng.1; have g2 := ng.2
-  have em : (c + Crv.mint).toNat = c.toNat + Crv.mint.toNat := plus (by simp [Crv.mint]; omega)
-  have ee : (c + Crv.epoch).toNat = c.toNat + Crv.epoch.toNat := plus (by simp [Crv.epoch]; omega)
-  have m : Crv.mint.toNat ≤ 100 := by decide
+  have p1 := np.1; have p2 := np.2; have c1 := nc.1; have c2 := nc.2; have k1 := nk.1; have k2 := nk.2; have g1 := ng.1; have g2 := ng.2
+  have em : (curve + 8).toNat = curve.toNat + 8 := plus (by simp; omega)
+  have ee : (curve + 88 + Crv.epoch).toNat = (curve + 88).toNat + Crv.epoch.toNat := plus (by simp [Crv.epoch]; omega)
   have m' : Crv.epoch.toNat ≤ 100 := by decide
   have e8 : (pool + 8).toNat = pool.toNat + 8 := plus (by simp; omega)
   have two : (2 : UInt64).toNat = 2 := rfl
-  steps [checkPool, poolSeeds, seedStart, part] at h
+  steps [checkPool, poolSeeds, keyAt, GraduationProofs.acc_ok, seedStart, part] at h
   obtain ⟨a, w, al, rc, w', diff, zero, -⟩ := h
   obtain ⟨e, -, us⟩ := alloc_ok al (by decide) room
   have n : seedBlock.toNat = 184 := rfl
@@ -558,14 +563,17 @@ theorem pool_at {ctx data program c pool : UInt64} {u : Unit} {s t : SvmState} (
   have kw := k.kept us
   have l := k.low; have hi := k.high
   have e16 : (ctx + Ctx.program).toNat = ctx.toNat + 16 := plus (show ctx.toNat + 16 < _ by omega)
+  have e0 : ctx + Ctx.list = ctx := UInt64.add_zero _
+  have listed : w.readU64 ctx = arr := (us.r64 (by omega) (by omega)).trans (by rw [← e0]; exact list)
+  have named24 : w.readU64 (arr + 192) = curve := (us.r64 (p := arr + 8 * 24) na.1 na.2).trans last
   simp only [UInt64.reduceMul, UInt64.add_assoc a, UInt64.reduceAdd] at diff
-  rw [kw.curve, eq_of_beq zero] at diff
-  change seedsDiff a 3 ((named w a poolTag (w.readU8 _) (c + Crv.mint) (c + Crv.epoch) 2).readU64 (ctx + Ctx.program)) (pool + 8)
-    (named w a poolTag (w.readU8 _) (c + Crv.mint) (c + Crv.epoch) 2) = _ at diff
+  rw [listed, named24, kw.curve, eq_of_beq zero] at diff
+  change seedsDiff a 3 ((named w a poolTag (w.readU8 _) (curve + 8) (curve + 88 + Crv.epoch) 2).readU64 (ctx + Ctx.program)) (pool + 8)
+    (named w a poolTag (w.readU8 _) (curve + 8) (curve + 88 + Crv.epoch) 2) = _ at diff
   rw [(named_wrote w a _ _ _ _ _ (by omega)).r64 (.inr (by omega)) (by omega), kw.program] at diff
   have r := same_address diff (by omega) (by omega) (by omega) (by omega) (by omega)
-  rwa [us.key (p := program) (by omega) (by omega), us.key (p := c + Crv.mint) (by omega) (by omega),
-    uses_bytes us (p := c + Crv.epoch) (by omega) (by omega), us.key (p := pool + 8) (by omega) (by omega), two] at r
+  rwa [us.key (p := program) (by omega) (by omega), us.key (p := curve + 8) (by omega) (by omega),
+    uses_bytes us (p := curve + 88 + Crv.epoch) (by omega) (by omega), us.key (p := pool + 8) (by omega) (by omega), two] at r
 
 /-- **What `numberedDiff` finds equal**: the key of the account is the address of this tag and number of the pool in account 1. -/
 theorem numbered_at {ctx arr data program c pool target bump : UInt64} {tag : UInt32} {s t : SvmState}
@@ -604,10 +612,10 @@ theorem numbered_at {ctx arr data program c pool target bump : UInt64} {tag : UI
     number_bytes] at r
 
 /-- The checks of the addresses in `graduate`, from the state in which they begin. -/
-theorem addresses_at {ctx arr data program c : UInt64} {u : Unit} {s t : SvmState} (h : checkAddresses ctx s = .ok u t)
-    (b : Blocks s ctx arr) (a : Accounts s arr) (k : Asks s ctx data program c) (room : 3000 ≤ s.stackSp.toNat) (nc : Near s c)
+theorem addresses_at {ctx arr data program : UInt64} {u : Unit} {s t : SvmState} (h : checkAddresses ctx s = .ok u t)
+    (b : Blocks s ctx arr) (a : Accounts s arr) (k : Asks s ctx data program (role s arr 24 + 88)) (room : 3000 ≤ s.stackSp.toNat)
     (nd : Near s data) (ng : Near s program) :
-    Serves (readPubkey s program) (readPubkey s (c + Crv.mint)) (s.readBytes (c + Crv.epoch) 2)
+    Serves (readPubkey s program) (nameOf s arr 24) (epochOf s (role s arr 24))
       (s.readU64 (data + reservationAt)) (nameOf s arr 1) (nameOf s arr 12) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := b.top
@@ -625,7 +633,9 @@ theorem addresses_at {ctx arr data program c : UInt64} {u : Unit} {s t : SvmStat
   have same := same.symm
   subst same
   take_step _x v1 h1 at h
-  have pool := pool_at h1 k (by omega) (by rw [e1]; exact near_ 1 (by decide)) nc ng
+  have at24 := slot a.input 24 (by decide)
+  have pool := pool_at h1 k b.list rfl ⟨at24.1, by have := at24.2; omega⟩ (by omega) (by rw [e1]; exact near_ 1 (by decide))
+    (near_ 24 (by decide)) (near (a.input.acc 24 (by decide)) top).2 ng
   obtain ⟨u1, -⟩ := pool_uses h1 (by omega) top
   have r1 := u1.room; have l1 := u1.low
   take_step a8 v q at h
@@ -661,12 +671,12 @@ theorem addresses_at {ctx arr data program c : UInt64} {u : Unit} {s t : SvmStat
   rw [pr, us.name (near_ 1 (by decide)) (by decide), us.word nd (by decide), us.name (near_ 12 (by decide)) (by decide)] at market
   exact ⟨by rw [e1] at pool; exact pool, market⟩
 
-/-- **What an accepted `graduate` has checked of the pool and the market**: account 1 has the address of the pool of the coin and
-    epoch of account 24, a record of the Curve program, and account 12 that of the market of that pool with the number in the
+/-- **What an accepted `graduate` has checked of the pool and the market**: account 1 has the address of the pool of account 24,
+    a record of the Curve program, and its epoch, and account 12 that of the market of that pool with the number in the
     data. -/
 theorem graduated_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
     (e : Laid s arr) (nd : Near s data) (ng : Near s program) :
-    IsCurve s (role s arr 24) ∧ Serves (readPubkey s program) (coinOf s (role s arr 24)) (epochOf s (role s arr 24))
+    IsCurve s (role s arr 24) ∧ Serves (readPubkey s program) (nameOf s arr 24) (epochOf s (role s arr 24))
       (s.readU64 (data + reservationAt)) (nameOf s arr 1) (nameOf s arr 12) := by
   obtain ⟨ctx, values, clock, c, a, run⟩ := graduation_run h
   have h := run.before
@@ -750,7 +760,8 @@ theorem graduated_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h
       program := by rw [w4.r64 (by omega) (by omega), store64_ok.mp d3, SvmState.readU64_writeU64_same]
       curve := by rw [store64_ok.mp d4, SvmState.readU64_writeU64_same] }
   have r := addresses_at ad blocks ⟨i.keep u9.ran, fun x y lx ly q => e.accounts.distinct x y lx ly (by
-    rwa [i.same u9.ran x lx, i.same u9.ran y ly] at q)⟩ asks (by omega) (low n24.2) (low nd) (low ng)
+    rwa [i.same u9.ran x lx, i.same u9.ran y ly] at q)⟩ (by
+    rw [show role v10 arr 24 = role s arr 24 from i.same u9.ran 24 (by decide)]; exact asks) (by omega) (low nd) (low ng)
   have nm (j : UInt64) (lj : j.toNat < 30) : nameOf v10 arr j = nameOf s arr j := by
     unfold nameOf role
     rw [i.same u9.ran j lj]
@@ -761,7 +772,9 @@ theorem graduated_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h
   have m12 : Crv.epoch.toNat ≤ 100 := by decide
   have ee : (role s arr 24 + 88 + Crv.epoch).toNat = (role s arr 24 + 88).toNat + Crv.epoch.toNat :=
     plus (by omega)
-  rwa [pr, u9.name n24.2 (by decide), uses_bytes u9 (by omega) (by omega), u9.word nd (by decide), nm 1 (by decide),
+  rwa [pr, nm 24 (by decide), show epochOf v10 (role v10 arr 24) = epochOf s (role s arr 24) by
+      rw [show role v10 arr 24 = role s arr 24 from i.same u9.ran 24 (by decide)]
+      exact uses_bytes u9 (by omega) (by omega), u9.word nd (by decide), nm 1 (by decide),
     nm 12 (by decide)] at r
 
 /-- The two lists of seeds have no address in common under the program `W`, unless they are the same list. For two lists that
@@ -779,7 +792,7 @@ theorem number_same {n m : UInt64} (h : u64ToLeBytes n = u64ToLeBytes m) : n = m
   have q : pubkeyToBytes ⟨n, 0, 0, 0⟩ = pubkeyToBytes ⟨m, 0, 0, 0⟩ := by simp only [pubkeyToBytes, h]
   exact congrArg Pubkey.w0 (pubkeyToBytes_injective q)
 
-/-- One market address, one pool and number, and one coin and epoch. -/
+/-- One market address, one pool and number, and one curve and epoch. -/
 theorem Serves.same {W c c' P P' K : Pubkey} {e e' : List UInt8} {n n' : UInt64} (a : Serves W c e n P K)
     (b : Serves W c' e' n' P' K) (market : Apart W (seeds marketTag P (u64ToLeBytes n)) (seeds marketTag P' (u64ToLeBytes n')))
     (pool : Apart W (seeds poolTag c e) (seeds poolTag c' e')) : P = P' ∧ n = n' ∧ c = c' ∧ e = e' := by
@@ -787,19 +800,19 @@ theorem Serves.same {W c c' P P' K : Pubkey} {e e' : List UInt8} {n n' : UInt64}
   obtain ⟨rfl, rfl⟩ := seeds_same (pool P a.pool b.pool)
   exact ⟨rfl, number_same q, rfl, rfl⟩
 
-/-- **A reserved market serves only its own coin and curve.** If an accepted `reserveMarket` made the market and an accepted
-    `graduate` starts it, then both were given curve records of the same coin and the same epoch, and the same number. The two runs
+/-- **A reserved market serves only its own curve.** If an accepted `reserveMarket` made the market and an accepted
+    `graduate` starts it, then both were given the same curve account, with the same epoch in its record, and the same number. The two runs
     are of one program, and the lists of seeds have no common address unless they are the same (`Apart`). -/
 theorem serves_own_curve {arr data program arr' data' program' : UInt64} {u u' : Unit} {s t s' t' : SvmState}
     (reserved : reserveMarket arr data program s = .ok u t) (a : ReservationProofs.Ten s arr) (nd : Near s data)
     (ng : Near s program) (started : graduate arr' data' program' s' = .ok u' t') (e : Laid s' arr') (nd' : Near s' data')
     (ng' : Near s' program') (one : readPubkey s' program' = readPubkey s program) (market : nameOf s' arr' 12 = nameOf s arr 1)
-    (pools : Apart (readPubkey s program) (seeds poolTag (coinOf s (role s arr 5)) (epochOf s (role s arr 5)))
-      (seeds poolTag (coinOf s' (role s' arr' 24)) (epochOf s' (role s' arr' 24))))
-    (markets : ∀ P, At (readPubkey s program) (seeds poolTag (coinOf s (role s arr 5)) (epochOf s (role s arr 5))) P →
+    (pools : Apart (readPubkey s program) (seeds poolTag (nameOf s arr 5) (epochOf s (role s arr 5)))
+      (seeds poolTag (nameOf s' arr' 24) (epochOf s' (role s' arr' 24))))
+    (markets : ∀ P, At (readPubkey s program) (seeds poolTag (nameOf s arr 5) (epochOf s (role s arr 5))) P →
       Apart (readPubkey s program) (seeds marketTag P (u64ToLeBytes (s.readU64 (data + 1))))
         (seeds marketTag (nameOf s' arr' 1) (u64ToLeBytes (s'.readU64 (data' + reservationAt))))) :
-    coinOf s' (role s' arr' 24) = coinOf s (role s arr 5) ∧ epochOf s' (role s' arr' 24) = epochOf s (role s arr 5) ∧
+    nameOf s' arr' 24 = nameOf s arr 5 ∧ epochOf s' (role s' arr' 24) = epochOf s (role s arr 5) ∧
       s'.readU64 (data' + reservationAt) = s.readU64 (data + 1) ∧ IsCurve s (role s arr 5) ∧ IsCurve s' (role s' arr' 24) := by
   obtain ⟨curve, P, x⟩ := reserved_for reserved a nd ng
   obtain ⟨curve', y⟩ := graduated_for started e nd' ng'

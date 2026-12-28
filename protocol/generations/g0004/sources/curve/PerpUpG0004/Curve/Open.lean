@@ -12,8 +12,9 @@ namespace PerpUpG0004.Curve
 
 /-! Accounts: [0 payer S W, 1 curve W, 2 shareMint W, 3 escrow W, 4 feeEscrow W, 5 quote mint,
     6 token program, 7 system, 8 config, 9 mintSlot W, 10 Register program, 11 mint, 12 last
-    market record, overtaken funding curve W or system]. Data 75: mint @1, epoch @33, rentBase @35, rentPerByte @43,
-    slotFund @51, and the terms the opener signed: target @59, fee in basis points @67. -/
+    market record, overtaken funding curve W or system]. Data 71: coin @1, epoch @33, rentBase @35, rentPerByte @43,
+    slotFund @51, and the terms that the opener chose and signed: target @59, curve fee @67 and trading fee @69 in basis
+    points, as they stand in the message of the offer. -/
 
 @[noinline] def openAccounts (arr data : Ptr) : SolanaM Unit := do
   requireToken (← acc arr 6)
@@ -37,28 +38,37 @@ namespace PerpUpG0004.Curve
   SolanaM.require (!(← keyIs key
     SOURCE_QUOTE_MINT_0 SOURCE_QUOTE_MINT_1 SOURCE_QUOTE_MINT_2 SOURCE_QUOTE_MINT_3)) errForbiddenMint
 
-/-- The config with target and fee inside the ranges compiled here and equal to the signed ones. -/
-@[noinline] def openingTerms (config : AccountView) (data : Ptr) : SolanaM Ptr := do
-  let g ← configRecord config errConfig
-  let target ← loadU64 g Cfg.curveTarget
-  let fee ← loadU64 g Cfg.curveFeeBps
-  SolanaM.require (target >= TARGET_MIN && target <= TARGET_MAX) errOpeningTerms
+/-- The three terms inside the ranges compiled here. -/
+@[noinline] def openingTerms (data : Ptr) : SolanaM Unit := do
+  let target ← loadU64 data 59
+  let fee ← loadU16 data 67
+  let trading ← loadU16 data 69
+  SolanaM.require (target >= TARGET_MIN && target <= TARGET_MAX && target % QUOTE_UNIT == 0) errOpeningTerms
   SolanaM.require (fee >= CURVE_FEE_MIN_BPS && fee <= CURVE_FEE_MAX_BPS) errOpeningTerms
-  SolanaM.require (target == (← loadU64 data 59) && fee == (← loadU64 data 67)) errOpeningChanged
-  return g
+  SolanaM.require (trading >= TRADING_FEE_MIN_BPS && trading <= TRADING_FEE_MAX_BPS) errOpeningTerms
 
-/-- What the four creations need. The seed key is first the mint, then the curve. -/
+/-- The offer, `sha256("PUOFFER1" || coin || target || curve fee || trading fee)`, 52 bytes, from the data of the
+    instruction into `out`. Nobody hands a digest in. -/
+@[noinline] def offerOf (data out : Ptr) : SolanaM Unit := do
+  let s ← stackAlloc 56
+  storeU64 s 0 offerDomain
+  part (s + 8) 0 s 8
+  part (s + 8) 1 (data + 1) 32
+  part (s + 8) 2 (data + 59) 12
+  let rc ← sysSha256 (s + 8) 3 out
+  SolanaM.require (rc == 0) rc
+
+/-- What the four creations need. The curve is derived from the offer, the others from the curve. -/
 @[noinline] def openPrepare (arr data program new : Ptr) : SolanaM Unit := do
   let curve ← acc arr 1
   storeU64 new New.payer (← acc arr 0)
   storeU64 new New.system (← acc arr 7)
   storeU64 new New.program program
-  storeU64 new New.key (data + 1)
   storeU64 new New.rentBase (← loadU64 data 35)
   storeU64 new New.rentPerByte (← loadU64 data 43)
-  storeU8 new New.bumps (← checkIndexed new curve (packIndex curveTag (← loadU16 data 33)) errCurve)
+  storeU8 new New.bumps (← checkIndexed new (new + New.offer) curve (packIndex curveTag (← loadU16 data 33)) errCurve)
   storeU64 new New.key (AccountView.keyPtr curve)
-  storeU8 new (New.bumps + 1) (← checkIndexed new (← acc arr 2) (packIndex shareTag 0) errCurve)
+  storeU8 new (New.bumps + 1) (← checkIndexed new (AccountView.keyPtr curve) (← acc arr 2) (packIndex shareTag 0) errCurve)
   storeU8 new (New.bumps + 2) (← checkEscrow new (← acc arr 3) escrowTag errCurve)
   storeU8 new (New.bumps + 3) (← checkEscrow new (← acc arr 4) feeEscrowTag errCurve)
   checkFunding new curve curveSize
@@ -73,7 +83,6 @@ namespace PerpUpG0004.Curve
   let quote ← acc arr 5
   let curveKey := AccountView.keyPtr curve
   storeU64 new New.owner program
-  storeU64 new New.key (data + 1)
   createCurve new curve (packIndex curveTag (← loadU16 data 33)) (← loadU8 new New.bumps)
   storeU64 new New.owner (AccountView.keyPtr token)
   storeU64 new New.key curveKey
@@ -100,24 +109,25 @@ namespace PerpUpG0004.Curve
   clearKey (c + Crv.release)
   storeU64 c Crv.headVersion 0
 
-@[noinline] def writeCurve (arr data g : Ptr) (bump : UInt8) : SolanaM Unit := do
+@[noinline] def writeCurve (arr data new : Ptr) : SolanaM Unit := do
   let c := AccountView.dataPtr (← acc arr 1)
   storeU64 c 0 curveMagic
-  storeU8 c Crv.bump bump
+  storeU8 c Crv.bump (← loadU8 new New.bumps)
   storeU16 c Crv.epoch (← loadU16 data 33)
   pubkeyCopy (c + Crv.mint) (data + 1)
   pubkeyCopy (c + Crv.shareMint) (← keyAt arr 2)
   pubkeyCopy (c + Crv.escrow) (← keyAt arr 3)
   pubkeyCopy (c + Crv.feeEscrow) (← keyAt arr 4)
   pubkeyCopy (c + Crv.payer) (← keyAt arr 0)
+  pubkeyCopy (c + Crv.offer) (new + New.offer)
   storeU64 c Crv.target (← loadU64 data 59)
-  storeU64 c Crv.feeBps (← loadU64 data 67)
-  storeU64 c Crv.termsVersion (← loadU64 g Cfg.paramsVersion)
+  storeU64 c Crv.feeBps (← loadU16 data 67).toUInt64
+  storeU64 c Crv.tradingFeeBps (← loadU16 data 69).toUInt64
   storeU64 c Crv.openedAt (← currentTime)
   startCurve c
 
 /-- Register.ReserveCurve: [curve S, payer S W, config, mintSlot W, system, account 12];
-    data [8, mint, epoch, curve bump, slotFund]. -/
+    data [8, offer, epoch, curve bump, slotFund]. -/
 @[noinline] def reserveSlot (arr data : Ptr) : SolanaM Unit := do
   let buf ← stackAlloc 712
   let curve ← acc arr 1
@@ -140,7 +150,7 @@ namespace PerpUpG0004.Curve
   writeAccountInfo (buf + 416) last
   let c := AccountView.dataPtr curve
   storeU8 buf 472 8
-  pubkeyCopy (buf + 473) (data + 1)
+  pubkeyCopy (buf + 473) (c + Crv.offer)
   storeU16 buf 505 (← loadU16 data 33)
   storeU8 buf 507 (← loadU8 c Crv.bump)
   storeU64 buf 508 (← loadU64 data 51)
@@ -159,11 +169,12 @@ namespace PerpUpG0004.Curve
 @[noinline] def openCurve (arr data program : Ptr) : SolanaM Unit := do
   openAccounts arr data
   openMint (← acc arr 11)
-  let g ← openingTerms (← acc arr 8) data
+  openingTerms data
   let new ← stackAlloc New.block
+  offerOf data (new + New.offer)
   openPrepare arr data program new
   openCreate arr data program new
-  writeCurve arr data g (← loadU8 new New.bumps)
+  writeCurve arr data new
   reserveSlot arr data
   markOvertaken (← acc arr 12) program
 

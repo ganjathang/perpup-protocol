@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {Keypair} from '../../../../client/lib/solana.mjs';
 import {run} from './exit-cli.mjs';
-import {PORTFOLIO, SITE, address, coin, connection} from './exit-fixtures.mjs';
+import {CONFIG, PORTFOLIO, SITE, address, coin, connection} from './exit-fixtures.mjs';
 import {withJournal} from './sending.mjs';
 
 const LANDED = {confirmationStatus: 'finalized', err: null};
@@ -23,7 +23,7 @@ function workspace(t) {
   const key = (name, pair) => writeFileSync(join(dir, name), JSON.stringify([...pair.secretKey]), {mode: 0o600});
   key('key.json', signer);
   key('other.json', Keypair.generate());
-  writeFileSync(join(dir, 'site.json'), JSON.stringify(SITE));
+  writeFileSync(join(dir, 'site.json'), JSON.stringify(CONFIG));
   return {dir, signer, accounts: coin(signer.publicKey), journal: join(dir, 'journal')};
 }
 
@@ -215,7 +215,7 @@ test('an unfinished last line was never sent and is cut; a file of another kind 
   await withJournal(work.journal, identity, async journal => assert.equal(journal.unresolved().length, 1));
   assert.equal(readFileSync(work.journal, 'utf8'), whole);
 
-  for (const foreign of [readFileSync(join(work.dir, 'key.json'), 'utf8'), `${JSON.stringify(SITE)}\n`]) {
+  for (const foreign of [readFileSync(join(work.dir, 'key.json'), 'utf8'), `${JSON.stringify(CONFIG)}\n`]) {
     writeFileSync(work.journal, foreign);
     await assert.rejects(withJournal(work.journal, identity, async () => {}), /not a journal/);
     assert.equal(readFileSync(work.journal, 'utf8'), foreign);

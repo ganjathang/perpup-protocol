@@ -86,13 +86,9 @@ def ready : SvmState :=
   let g := base 20 + 88
   let r := base 27 + 88
   let version : UInt64 := 6
-  let s := putWords s [(data + 1, version), (c + Curve.Crv.target, 1000000000), (c + Curve.Crv.feeHeld, 60000000),
+  let s := putWords s [(data + 1, version), (c + Curve.Crv.target, 1000000000), (c + Curve.Crv.buffer, 60000000),
     (c + Curve.Crv.bufferPaid, 0), (c + Curve.Crv.headVersion, version)]
   let s := putKey (putKey s (c + Curve.Crv.escrow) (named 25)) (c + Curve.Crv.feeEscrow) (named 26)
-  let (curve, bump) := match find Curve.curveTag (c + Crv.mint) (c + Crv.epoch) 2 (base 23 + 8) s with
-    | .ok a _ => a
-    | .err _ _ => ((0, 0, 0, 0), 0)
-  let s := putKey (s.writeU8 (c + Curve.Crv.bump) bump) (base 24 + 8) curve
   let s := account s 20 0 (0, 0, 0, 0) register Curve.configSize
   let s := (s.writeU64 g Curve.configMagic).writeU8 (g + Curve.Cfg.bump) CurveChecks.configBump
   let s := putKey s (base 20 + 8) (derived (configAddress (base 20 + 40)) s)
@@ -103,7 +99,7 @@ def ready : SvmState :=
   let s := putKey (putKey s (r + Curve.Rel.feedProgram) feedProgram) (r + Curve.Rel.quoteMint) quoteMint
   let s := putKey (putKey s (r + Curve.Rel.vault) vaultKey) (r + Curve.Rel.preState) dexKey
   let s := putWords s [(base 18 + 88 + Price.publishTime, now), (base 9 + 88 + Curve.Mint.supply, 5000)]
-  let all := instructions curve
+  let all := instructions (derived (LpCollectChecks.read (base 24 + 8)) s)
   let s := account s 28 0
     (Curve.INSTRUCTIONS_SYSVAR_0, Curve.INSTRUCTIONS_SYSVAR_1, Curve.INSTRUCTIONS_SYSVAR_2, Curve.INSTRUCTIONS_SYSVAR_3)
     (0, 0, 0, 0) (UInt64.ofNat all.length)

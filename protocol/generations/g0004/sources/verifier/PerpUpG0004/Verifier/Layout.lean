@@ -193,14 +193,17 @@ abbrev priceTag : UInt32 := 0x6465666d         -- "mfed"
 abbrev referenceTag : UInt32 := 0x7869666d     -- "mfix"
 
 /-! ### Data of AssertGraduationV1 (9.1) -/
+/-! `capital` is what the pool deposited as capital, `tradingFeeBps` the trading fee of the curve's terms. Until the
+    market takes its fee from there, the fee is not compared: `Policy` sets the market's. -/
 namespace Dat
-  abbrev reserve         : UInt64 := 1
+  abbrev capital         : UInt64 := 1
   abbrev buffer          : UInt64 := 9
   abbrev supply          : UInt64 := 17
   abbrev mint            : UInt64 := 25
   abbrev curve           : UInt64 := 57
   abbrev shareMint       : UInt64 := 89
   abbrev epoch           : UInt64 := 121
+  abbrev tradingFeeBps   : UInt64 := 123
   abbrev reserveReceiver : UInt64 := 125
   abbrev bufferReceiver  : UInt64 := 157
   abbrev preState        : UInt64 := 189

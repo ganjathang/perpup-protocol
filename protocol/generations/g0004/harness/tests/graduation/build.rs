@@ -60,7 +60,7 @@ impl World {
         data.extend(&p.bumps[2..]);
         let finalize = curve_ix(data, vec![
             w(site.key), r(config_key()), r(release), r(price), r(shares), r(site.escrow()), r(vault()), r(p.reserve_receiver), r(INSTRUCTIONS), r(verifier()), r(register()),
-            w(slot_key(site.mint)), w(site.record().0), ws(keeper().pubkey()), r(SYSTEM), r(p.key), r(dex()),
+            w(slot_key(site.offer)), w(site.record().0), ws(keeper().pubkey()), r(SYSTEM), r(p.key), r(dex()),
             r(p.market), r(p.portfolio), r(p.matcher), r(p.adapter), r(reference), r(p.deposit_escrow), r(p.share_escrow), r(p.release_escrow), r(p.fee_escrow),
         ]);
         Graduation { pool: p, publish: true, graduate, finalize }

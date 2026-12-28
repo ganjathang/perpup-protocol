@@ -83,15 +83,19 @@ theorem signer_for_wrote {p k v : UInt64} {s t : SvmState} (h : signerFor p k s 
 
 theorem pool_signer_wrote {p ctx v : UInt64} {s t : SvmState} (h : poolSigner p ctx s = .ok v t) (w : p.toNat + 144 < 2 ^ 64) :
     Wrote p.toNat 144 s t := by
-  unfold poolSigner poolSeeds at h
-  simp only [bind_assoc] at h
+  unfold poolSigner poolSeeds keyAt Wrapper.acc at h
+  simp only [bind_assoc, pure_bind] at h
   obtain ⟨_, _, h1, k1⟩ := bind_ok.mp h
   obtain rfl := load64_same h1
   obtain ⟨_, _, h2, k2⟩ := bind_ok.mp k1
   obtain rfl := load64_same h2
   obtain ⟨_, _, h3, k3⟩ := bind_ok.mp k2
   obtain rfl := load8_same h3
-  obtain ⟨_, _, h4, k4⟩ := bind_ok.mp k3
+  obtain ⟨_, _, a4, l4⟩ := bind_ok.mp k3
+  obtain rfl := load64_same a4
+  obtain ⟨_, _, a5, l5⟩ := bind_ok.mp l4
+  obtain rfl := load64_same a5
+  obtain ⟨_, _, h4, k4⟩ := bind_ok.mp l5
   obtain ⟨_, _, h5, h6⟩ := bind_ok.mp k4
   exact (seed_start_wrote h4 w).also ((part_wrote h5 (by decide) w).also (signer_for_wrote h6 (by decide) w).1)
 

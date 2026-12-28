@@ -54,7 +54,6 @@ abbrev errPoolDiffers : UInt64 := 1151
 abbrev errMalformed : UInt64 := 1152
 abbrev errEvidenceChanged : UInt64 := 1154
 abbrev errBuyRelease : UInt64 := 1157
-abbrev errBuyTerms : UInt64 := 1158
 abbrev errBuyEpoch : UInt64 := 1160
 abbrev errBuyNonce : UInt64 := 1161
 abbrev errSweepHandover : UInt64 := 1162
@@ -64,7 +63,6 @@ abbrev errOpeningTerms : UInt64 := 1165
 abbrev errReceiverDiffers : UInt64 := 1166
 abbrev errBuyConfig : UInt64 := 1167
 abbrev errCurveToken : UInt64 := 1168
-/- 1170 is retired and not used again. -/
 abbrev errNoHolders : UInt64 := 1171
 abbrev errBuyPhase : UInt64 := 1172
 abbrev errBuyZero : UInt64 := 1173
@@ -85,12 +83,16 @@ abbrev errResetSupply : UInt64 := 1193
 abbrev errForbiddenMint : UInt64 := 1194
 abbrev errUnfunded : UInt64 := 1197
 abbrev errOvertaken : UInt64 := 1198
-abbrev errOpeningChanged : UInt64 := 1199
+/-! 1158, 1170 and 1199 are retired and not used again. -/
 
 /-! ### Compiled constants (2.1) -/
 abbrev BPS : UInt64 := 10000
-abbrev CURVE_FEE_MIN_BPS : UInt64 := 80
-abbrev CURVE_FEE_MAX_BPS : UInt64 := 110
+abbrev CURVE_FEE_MIN_BPS : UInt16 := 80
+abbrev CURVE_FEE_MAX_BPS : UInt16 := 9999
+abbrev TRADING_FEE_MIN_BPS : UInt16 := 10
+abbrev TRADING_FEE_MAX_BPS : UInt16 := 1000
+/-- One whole unit of the quote token. A target is a whole number of them. -/
+abbrev QUOTE_UNIT : UInt64 := 1000000
 abbrev TARGET_MIN : UInt64 := 1000000
 abbrev TARGET_MAX : UInt64 := 1000000000000
 abbrev BUFFER_SEED_BPS : UInt64 := 80
@@ -113,11 +115,18 @@ abbrev shareTag : UInt32 := 0x72616873        -- "shar"
 abbrev escrowTag : UInt32 := 0x72637365       -- "escr"
 abbrev feeEscrowTag : UInt32 := 0x63736566    -- "fesc"
 
+/-- The first eight bytes of what an offer is the digest of. -/
+abbrev offerDomain : UInt64 := 0x31524546464f5550 -- "PUOFFER1"
 abbrev evidenceDomain : UInt64 := 0x3230305645475550 -- "PUGEV002"
 
-/-! ### CurveV1 -/
-abbrev curveMagic : UInt64 := 0x3745565255435550 -- "PUCURVE7"
-abbrev curveSize : UInt64 := 576
+/-! ### The curve record. `offer` is the digest of the coin and the three terms, which stand here in clear, and with `epoch`
+    it gives the address.
+
+    The fee escrow owes `buffer + pot + poolPart + protocol + ownerlessHeld`; `carry` is a remainder and no money. Until the
+    rules for sharing the fees are built, the whole fee income stands in `buffer`, and `pot`, `poolPart`, `protocol` and
+    `carry` are zero. `capitalPaid` is what the reserve receiver was paid at the handover. -/
+abbrev curveMagic : UInt64 := 0x3845565255435550 -- "PUCURVE8"
+abbrev curveSize : UInt64 := 648
 abbrev phaseOpen : UInt8 := 0
 abbrev phaseFrozen : UInt8 := 1
 abbrev phaseGraduated : UInt8 := 2
@@ -139,13 +148,13 @@ namespace Crv
   abbrev virtualShares     : UInt64 := 192
   abbrev reserve           : UInt64 := 200
   abbrev feeBps            : UInt64 := 208
-  abbrev termsVersion      : UInt64 := 216
+  abbrev tradingFeeBps     : UInt64 := 216
   abbrev openedAt          : UInt64 := 224
   abbrev frozenAt          : UInt64 := 232
   abbrev graduatedAt       : UInt64 := 240
   abbrev feeAccrued        : UInt64 := 248
   abbrev ownerlessAccrued  : UInt64 := 256
-  abbrev feeHeld           : UInt64 := 264
+  abbrev buffer            : UInt64 := 264
   abbrev ownerlessHeld     : UInt64 := 272
   abbrev paidFees          : UInt64 := 280
   abbrev paidOwnerless     : UInt64 := 288
@@ -162,6 +171,12 @@ namespace Crv
   abbrev headVersion       : UInt64 := 496
   abbrev market            : UInt64 := 504
   abbrev bufferReceiver    : UInt64 := 544
+  abbrev offer             : UInt64 := 576
+  abbrev pot               : UInt64 := 608
+  abbrev poolPart          : UInt64 := 616
+  abbrev protocol          : UInt64 := 624
+  abbrev carry             : UInt64 := 632
+  abbrev capitalPaid       : UInt64 := 640
 end Crv
 
 /-! ### Register records the Curve reads (5.1) -/
@@ -171,9 +186,6 @@ namespace Cfg
   abbrev bump          : UInt64 := 8
   abbrev head          : UInt64 := 88
   abbrev headVersion   : UInt64 := 120
-  abbrev paramsVersion : UInt64 := 168
-  abbrev curveTarget   : UInt64 := 176
-  abbrev curveFeeBps   : UInt64 := 184
 end Cfg
 
 abbrev releaseMagic : UInt64 := 0x3430304c45525550 -- "PUREL004"

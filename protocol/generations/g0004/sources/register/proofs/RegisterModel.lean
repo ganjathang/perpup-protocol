@@ -27,10 +27,8 @@
 
   Conditions of the program that the model leaves out. Every instruction also checks its data length,
   account list, privileges and the config account; every creation also needs funding.
-  * Initialize: bootstrap key, ranges of target, fee and notice, operator not zero. `start` takes
+  * Initialize: bootstrap key, range of the notice, operator not zero. `start` takes
     any operator and any notice. `ValidStart` states the two bounds the model can express.
-  * SetParams: the whole instruction, with its version arithmetic. It changes two settings that no
-    other instruction of the Register reads.
   * ProposeOperator: the key is not zero; now + 604,800 fits a signed 64-bit time (1275). Time is
     unbounded here. `ValidClock` states the bound.
   * AcceptOperator: which account stands for the pending release, and its record check.
@@ -49,6 +47,8 @@
 namespace PerpUpG0004.RegisterModel
 
 abbrev Key := Nat
+/-- What a slot belongs to: an offer, the digest of a coin and the terms of its curve. The Register reads 32 bytes there and
+    asks nothing about their origin, so every statement about a `Mint` holds for each offer of a coin on its own. -/
 abbrev Mint := Nat
 abbrev CurveId := Nat × Nat
 
@@ -128,7 +128,7 @@ def start (now : Int) (operator : Key) (notice : Nat) : State where
   opened := fun _ _ => false
 
 /-- The bounds of `Initialize` that the model can express. -/
-def ValidStart (operator : Key) (notice : Nat) : Prop := operator ≠ 0 ∧ notice ≤ 2592000
+def ValidStart (operator : Key) (notice : Nat) : Prop := operator ≠ 0 ∧ notice ≤ 86400
 
 /-- Times at which neither the operator's expiry bound nor the end of a notice leaves i64. -/
 def ValidClock (s : State) : Prop :=
@@ -177,8 +177,7 @@ def reserved (s : State) (m : Mint) (e : Nat) (sl : Slot) : State :=
 def newSlot : Slot :=
   { lastEpoch := 0, funding := none, lastInstance := none, lastReleaseSeq := 0, committed := 0 }
 
-/-- One instruction; `none` is a refusal. `SetParams` is left out: it changes two settings that no
-    other instruction of the Register reads. -/
+/-- One instruction; `none` is a refusal. -/
 def step (s : State) : Instr → Option State
   | .wait seconds => some { s with now := s.now + seconds }
   | .proposeOperator signer new expiry =>

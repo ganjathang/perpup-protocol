@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {nodeOf, run} from './exit-cli.mjs';
-import {PORTFOLIO, SITE, address, coin, connection, portfolio} from './exit-fixtures.mjs';
+import {CONFIG, PORTFOLIO, SITE, address, coin, connection, portfolio} from './exit-fixtures.mjs';
 import {holdings} from './holdings.mjs';
 
 const WALLET = address(40);
@@ -81,7 +81,7 @@ test('a listing that is not what was asked for is an error', async () => {
 test('status prints JSON, and says once on stderr whose list it is, by the host and nothing more of its address', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'reads-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
-  writeFileSync(join(dir, 'site.json'), JSON.stringify(SITE));
+  writeFileSync(join(dir, 'site.json'), JSON.stringify(CONFIG));
   for (const [change, rows] of [[(fake, accounts) => accounts.delete(PORTFOLIO), 0], [() => {}, 1]]) {
     const {fake} = listed(change);
     const printed = [];

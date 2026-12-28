@@ -47,13 +47,13 @@ abbrev searchBlock : UInt64 := 120
   pubkeyCopy out (s + 80)
   return (← loadU8 s 112).toUInt64
 
-/-- The canonical address of the curve's pool `["curv", mint, epoch]` into `out`. -/
-@[noinline] def findPool (c program out : Ptr) : SolanaM Unit := do
+/-- The canonical address of the curve's pool `["curv", curve, epoch]` into `out`. -/
+@[noinline] def findPool (curve : AccountView) (program out : Ptr) : SolanaM Unit := do
   let s ← stackAlloc searchBlock
   storeU32 s 0 poolTag
   part (s + 16) 0 s 4
-  part (s + 16) 1 (c + Crv.mint) 32
-  part (s + 16) 2 (c + Crv.epoch) 2
+  part (s + 16) 1 (AccountView.keyPtr curve) 32
+  part (s + 16) 2 (AccountView.dataPtr curve + Crv.epoch) 2
   let rc ← sysTryFindProgramAddress (s + 16) 3 program (s + 80) (s + 112)
   SolanaM.require (rc == 0) errAddress
   pubkeyCopy out (s + 80)
@@ -119,8 +119,8 @@ namespace Keys
 end Keys
 
 /-- The pool of the curve and its reward address. -/
-@[noinline] def derivePool (c program keys : Ptr) : SolanaM Unit := do
-  findPool c program (keys + Keys.pool)
+@[noinline] def derivePool (curve : AccountView) (program keys : Ptr) : SolanaM Unit := do
+  findPool curve program (keys + Keys.pool)
   let _ ← findPair rewardTag (keys + Keys.pool) program (keys + Keys.reward)
 
 /-- The market passed is the pool's address of this number and still unused, and the price-key address
@@ -191,7 +191,7 @@ end Keys
   checkReserveFixed arr
   let c ← checkReserveCurve arr program
   let ceiling ← reservedCeiling arr c
-  derivePool c program keys
+  derivePool (← acc arr 5) program keys
   checkReserveAddresses arr program keys
   createReserved arr data keys
   callCreateMarket arr keys ceiling

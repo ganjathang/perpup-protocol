@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 //
-// What the client reads and builds for the state of one coin, for the harness to compare with what the
+// What the client reads and builds for the state of one offer, for the harness to compare with what the
 // programs do. Usage: node reopen-vectors.mjs <inputs as JSON>
-import {decodeAccount} from '../../g0003/client/accounts.mjs';
+import {decodeConfig, decodeCurve} from './curve-accounts.mjs';
 import {decodeMarketRecord, decodeMintSlot, markEmptied, newCurve, open, sharesOfPool} from './reopen.mjs';
 
 const input = JSON.parse(process.argv[2]);
 const bytes = hex => (hex ? Buffer.from(hex, 'hex') : null);
-const read = (kind, hex) => (hex ? decodeAccount(kind, bytes(hex)) : null);
 const record = input.record ? decodeMarketRecord(bytes(input.record)) : null;
 const slot = input.slot ? decodeMintSlot(bytes(input.slot)) : null;
 const state = {
-  config: read('config', input.config), slot, record,
-  holder: read('curve', input.holder),
+  config: decodeConfig(bytes(input.config)), slot, record,
+  holder: input.holder ? decodeCurve(bytes(input.holder)) : null,
   shares: input.pool ? sharesOfPool(bytes(input.pool), bytes(input.shareMint)) : null,
   terminal: input.terminal,
 };
@@ -25,10 +24,10 @@ process.stdout.write(JSON.stringify({
   possible: answer.possible, next: answer.next, reason: answer.reason ?? null, epoch: answer.epoch ?? null,
   emptied: record?.emptied ?? null,
   markEmptied: record && built(markEmptied(platform.register,
-    {mint: record.mint, epoch: record.epoch, verifier: input.verifier, release: record.release, market: record.market, pool: record.pool, shareMint: record.shareMint})),
+    {offer: record.offer, epoch: record.epoch, verifier: input.verifier, release: record.release, market: record.market, pool: record.pool, shareMint: record.shareMint})),
   open: built(open(platform, {
-    mint: input.mint, epoch: answer.epoch ?? 0, payer: input.payer, rentBase: BigInt(input.rentBase), rentPerByte: BigInt(input.rentPerByte),
-    ...(answer.terms ?? {target: 0n, feeBps: 0n}), slotFund: BigInt(input.slotFund), lastInstance: slot ? slot.lastInstance : null,
+    coin: input.mint, epoch: answer.epoch ?? 0, payer: input.payer, rentBase: BigInt(input.rentBase), rentPerByte: BigInt(input.rentPerByte),
+    ...Object.fromEntries(Object.entries(input.terms).map(([name, value]) => [name, BigInt(value)])), slotFund: BigInt(input.slotFund), lastInstance: slot ? slot.lastInstance : null,
     // A curve in the slot can only be passed by its own address: the opening takes the slot from it.
     holder: slot && slot.fundingCurve !== '11111111111111111111111111111111' ? slot.fundingCurve : null,
   })),

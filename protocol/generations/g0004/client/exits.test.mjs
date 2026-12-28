@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {parseSite, run} from './exit-cli.mjs';
-import {PORTFOLIO, SITE, address, coin, connection} from './exit-fixtures.mjs';
+import {CONFIG, PORTFOLIO, SITE, address, coin, connection} from './exit-fixtures.mjs';
 import {COMMANDS, exitInstructions, withdrawable} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 
@@ -33,7 +33,7 @@ async function cli(t, argv, connection) {
   const dir = mkdtempSync(join(tmpdir(), 'exits-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
   const config = join(dir, 'site.json');
-  writeFileSync(config, JSON.stringify(SITE));
+  writeFileSync(config, JSON.stringify(CONFIG));
   const printed = [];
   const code = await run([...argv, '--rpc', 'http://node', '--config', config], {connectionOf: () => connection, print: line => printed.push(line)});
   return {code, printed: printed.map(line => JSON.parse(line))};
@@ -62,8 +62,15 @@ test('arguments are checked before anything is read', async t => {
   await assert.rejects(cli(t, ['take-everything', '--wallet', WALLET], fakeConnection()), /Usage/);
   await assert.rejects(cli(t, ['status'], fakeConnection()), /Usage/);
   await assert.rejects(cli(t, ['sell', '--wallet', WALLET, '--send'], fakeConnection()), /--send needs --keypair/);
-  assert.throws(() => parseSite(JSON.stringify({...SITE, epoch: '0'})), /epoch/);
-  assert.throws(() => parseSite(JSON.stringify({...SITE, core: undefined})), /core/);
+  assert.throws(() => parseSite(JSON.stringify({...CONFIG, epoch: '0'})), /epoch/);
+  assert.throws(() => parseSite(JSON.stringify({...CONFIG, core: undefined})), /core/);
+  assert.throws(() => parseSite(JSON.stringify({...CONFIG, terms: undefined})), /Expected "terms"/);
+  assert.throws(() => parseSite(JSON.stringify({...CONFIG, layout: 'g0003'})), /released line has no "terms"/);
+  assert.throws(() => parseSite(JSON.stringify({...CONFIG, terms: {...CONFIG.terms, price: 1}})), /Expected "terms" with target, curveFee, tradingFee/);
+  for (const wrong of [79, 10_000, '95.0', -95, null]) {
+    assert.throws(() => parseSite(JSON.stringify({...CONFIG, terms: {...CONFIG.terms, curveFee: wrong}})), /curveFee/);
+  }
+  assert.deepEqual(parseSite(JSON.stringify(CONFIG)), SITE);
 });
 
 test('every command is refused by name where the coin has nothing for it', async () => {

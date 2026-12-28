@@ -189,7 +189,7 @@ abbrev signBit : UInt64 := 0x8000000000000000
 @[noinline] def curveRecord (a : AccountView) (program : Ptr) : SolanaM Ptr := do
   let c ← record a program curveSize curveMagic errCurve
   let packed := packTag curveTag (← loadU8 c Crv.bump)
-  SolanaM.require ((← indexedDiff packed (c + Crv.mint) (← loadU16 c Crv.epoch) program (AccountView.keyPtr a)) == 0) errCurve
+  SolanaM.require ((← indexedDiff packed (c + Crv.offer) (← loadU16 c Crv.epoch) program (AccountView.keyPtr a)) == 0) errCurve
   return c
 
 @[noinline] def configRecord (a : AccountView) (err : UInt64) : SolanaM Ptr := do
@@ -264,7 +264,7 @@ abbrev seedBlock : UInt64 := 184
 
 /-- Signer vector of the curve with record `c`. -/
 @[inline] def curveSigner (s c : Ptr) : SolanaM Ptr := do
-  seedKey s curveTag (c + Crv.mint)
+  seedKey s curveTag (c + Crv.offer)
   part (s + 16) 2 (c + Crv.epoch) 2
   signerFor s 3 (← loadU8 c Crv.bump)
 
@@ -294,7 +294,8 @@ abbrev seedBlock : UInt64 := 184
   SolanaM.require (rc == 0) rc
 
 /-! What a creation needs, as words: payer @0, system program @8, new owner @16, program @24,
-    seed key @32, `rentBase` @40, `rentPerByte` @48; and one bump per account from @56 on.
+    seed key of what belongs to the curve @32, `rentBase` @40, `rentPerByte` @48; one bump per account from @56 on; and the offer, the
+    seed key of the curve itself, @64. The compiler follows an address into the block, not one stored in it.
     An instruction first checks every address, then every funding, and only then creates. -/
 namespace New
   abbrev payer       : UInt64 := 0
@@ -305,7 +306,8 @@ namespace New
   abbrev rentBase    : UInt64 := 40
   abbrev rentPerByte : UInt64 := 48
   abbrev bumps       : UInt64 := 56
-  abbrev block       : UInt64 := 64
+  abbrev offer       : UInt64 := 64
+  abbrev block       : UInt64 := 96
 end New
 
 /-- `target` is unused and is the canonical address of the first `n` seeds; returns the bump. -/
@@ -326,10 +328,10 @@ end New
   SolanaM.require (← absent target) err
   return bump
 
-/-- The same for `[tag, key, index]`, `packed` as in `packIndex`. -/
-@[noinline] def checkIndexed (new : Ptr) (target : AccountView) (packed err : UInt64) : SolanaM UInt8 := do
+/-- The same for `[tag, key, index]` with a key of its own, `packed` as in `packIndex`. -/
+@[noinline] def checkIndexed (new key : Ptr) (target : AccountView) (packed err : UInt64) : SolanaM UInt8 := do
   let s ← stackAlloc seedBlock
-  seedKey s packed.toUInt32 (← loadU64 new New.key)
+  seedKey s packed.toUInt32 key
   seedIndex s (packed >>> 32).toUInt16
   let bump ← findSeeds s 3 (← loadU64 new New.program) target err
   SolanaM.require (← absent target) err
@@ -363,17 +365,17 @@ end New
 /-! Accounts at `[tag, key, index]`, one function per size: the certified creation needs a
     literal. `bump` as returned by `checkIndexed`. -/
 
-@[inline] def createIndexed (new : Ptr) (target : AccountView) (packed : UInt64) (bump : UInt8) (size : UInt64) :
+@[inline] def createIndexed (new key : Ptr) (target : AccountView) (packed : UInt64) (bump : UInt8) (size : UInt64) :
     SolanaM Unit := do
   let s ← stackAlloc seedBlock
-  seedKey s packed.toUInt32 (← loadU64 new New.key)
+  seedKey s packed.toUInt32 key
   seedIndex s (packed >>> 32).toUInt16
   createSigned new target size (← signerFor s 3 bump)
 
 @[noinline] def createCurve (new : Ptr) (target : AccountView) (packed : UInt64) (bump : UInt8) : SolanaM Unit :=
-  createIndexed new target packed bump curveSize
+  createIndexed new (new + New.offer) target packed bump curveSize
 
-@[noinline] def createMint (new : Ptr) (target : AccountView) (packed : UInt64) (bump : UInt8) : SolanaM Unit :=
-  createIndexed new target packed bump mintSize
+@[noinline] def createMint (new : Ptr) (target : AccountView) (packed : UInt64) (bump : UInt8) : SolanaM Unit := do
+  createIndexed new (← loadU64 new New.key) target packed bump mintSize
 
 end PerpUpG0004.Curve

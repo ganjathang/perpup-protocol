@@ -4,32 +4,45 @@
 // What a transaction does, read out of the instructions that are about to be signed and, where they only name a record,
 // out of that record. An instruction that cannot be read here is not signed.
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
-import {TOKEN_PROGRAM} from './addresses.mjs';
+import {TOKEN_PROGRAM, curveAddresses, slotAddress} from './addresses.mjs';
+import {CURVE_SIZE} from './curve-accounts.mjs';
+import {offerKey, termsOf} from './offer.mjs';
+import {unpack} from './bytes.mjs';
 import {lotPayment} from './pool-values.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
 const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 
+const key32 = (data, at) => unpack('key', data, at);
 const u8 = (data, at) => data.readUInt8(at);
+const u16 = (data, at) => data.readUInt16LE(at);
 const u32 = (data, at) => data.readUInt32LE(at);
 const u64 = (data, at) => data.readBigUInt64LE(at);
 const step = (does, fields = {}) => ({does, ...fields});
 const funds = (what, size, lamports) => ({for: what, size, lamports});
 
-/** Sizes of the accounts that every opening creates, and of the coin's slot, which its first one creates. */
-const OPENING_SIZE = {curve: 576, 'share mint': 82, 'reserve escrow': TOKEN_ACCOUNT_SIZE, 'fee escrow': TOKEN_ACCOUNT_SIZE};
+/** Sizes of the accounts that every opening creates, and of the offer's slot, which its first one creates. */
+const OPENING_SIZE = {curve: CURVE_SIZE, 'share mint': 82, 'reserve escrow': TOKEN_ACCOUNT_SIZE, 'fee escrow': TOKEN_ACCOUNT_SIZE};
 const SLOT_SIZE = 160;
-const OPENING_BYTES = 75;
+const OPENING_BYTES = 71;
 
 const CURVE = {
-  0: ({data, key, fund}) => {
-    if (data.length !== OPENING_BYTES) throw new Error('an opening that does not name its target and fee is not signed');
+  0: ({site, data, key, fund, terms}) => {
+    if (data.length !== OPENING_BYTES) throw new Error('an opening that does not name its three terms is not signed');
+    const signed = termsOf({target: u64(data, 59), curveFee: BigInt(u16(data, 67)), tradingFee: BigInt(u16(data, 69))});
+    if (terms && Object.entries(signed).some(([name, value]) => terms[name] !== value)) throw new Error('an opening with other terms than those chosen is not signed');
+    const coin = key32(data, 1);
+    const offer = offerKey({coin, ...signed});
     const [base, perByte] = [u64(data, 35), u64(data, 43)];
     for (const [what, size] of Object.entries(OPENING_SIZE)) fund(funds(what, size, base + perByte * BigInt(size)));
-    const epoch = data.readUInt16LE(33);
-    if (epoch === 0) fund(funds("coin's slot", SLOT_SIZE, u64(data, 51)));
-    return step('opens a curve', {curve: key(1), coin: key(11), epoch, targetUsdcBaseUnits: u64(data, 59), feeBps: u64(data, 67)});
+    const epoch = u16(data, 33);
+    if (key(1) !== curveAddresses(site.curve, offer, epoch).curve || key(9) !== slotAddress(site.register, offer) || key(11) !== coin) {
+      throw new Error('an opening whose accounts are not those of its terms is not signed');
+    }
+    if (epoch === 0) fund(funds("offer's slot", SLOT_SIZE, u64(data, 51)));
+    return step('opens a curve', {curve: key(1), coin, epoch, targetUsdcBaseUnits: signed.target, curveFeeBps: signed.curveFee,
+      tradingFeeBps: signed.tradingFee});
   },
   3: ({data, key}) => step('sells shares to the curve', {shares: u64(data, 1), from: key(3), leastUsdcBaseUnits: u64(data, 9), paidTo: key(6),
     acceptsNothing: u8(data, 17) === 1}),
@@ -42,8 +55,8 @@ const marks = (does, count) => ({data, key, keys}) => {
   return step(does, {record: key(1), market: key(4), pool: key(5)});
 };
 const REGISTER = {
-  10: marks('marks the market of a coin as ended, so that the coin can get a new curve', 6),
-  13: marks('marks the pool of a coin as emptied, so that the coin can get a new curve', 7),
+  10: marks('marks the market as ended, so that its offer can get a new curve', 6),
+  13: marks('marks the pool as emptied, so that its offer can get a new curve', 7),
 };
 
 /** What a request holds and is owed, as its record on the chain says. */
@@ -150,8 +163,11 @@ const RELEASED_WRAPPER = {
 const ADAPTER = {1: ({key}) => step('brings the recorded price to the market', {market: key(1)}),
   2: ({key}) => step('records the published price', {from: key(1)})};
 
-/** `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. */
-export async function describe(site, node, instructions, {released = false} = {}) {
+/**
+ * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
+ * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
+ */
+export async function describe(site, node, instructions, {released = false, terms = null} = {}) {
   const summary = [];
   const accounts = [];
   const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
@@ -166,7 +182,7 @@ export async function describe(site, node, instructions, {released = false} = {}
     }
     const read = tables.get(programId)?.[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
-    summary.push(await read({site, node, data, key, keys: keys.length, fund: account => accounts.push(account)}));
+    summary.push(await read({site, node, data, key, terms, keys: keys.length, fund: account => accounts.push(account)}));
   }
   return {summary, accounts};
 }

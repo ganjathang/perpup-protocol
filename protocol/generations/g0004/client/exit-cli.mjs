@@ -14,6 +14,8 @@ import {pack} from './bytes.mjs';
 import {LAYOUT_LINES} from './deployments.mjs';
 import {COMMANDS, OPTIONS, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
+import {offerOfSite} from './site.mjs';
+import {TERM_RANGES, checkTerm} from './offer.mjs';
 import {explainNode, withRole} from './node-errors.mjs';
 import {Incomplete, checkListed, present} from './reads.mjs';
 import {abandon, follow, sendJournaled, withJournal} from './sending.mjs';
@@ -53,7 +55,19 @@ A command that has landed is sent again only with --again and the signature of i
 --check-rpc is a second node that is asked for a signature the first does not find.
 Exit codes: 0 done, 1 refused, failed or not sent, 3 undecided.`;
 
-/** The public addresses of the programs and of one coin, with its epoch. */
+/** The terms of a market of this line: digits, as text or as a number. */
+function parseTerms(terms) {
+  const names = Object.keys(TERM_RANGES);
+  if (terms === null || typeof terms !== 'object' || Object.keys(terms).some(name => !names.includes(name))) {
+    throw new Error(`Expected "terms" with ${names.join(', ')}.`);
+  }
+  return Object.fromEntries(names.map(name => {
+    if (!/^[1-9]\d*$/.test(String(terms[name]))) throw new Error(`Expected the number ${name} in "terms".`);
+    return [name, checkTerm(name, BigInt(terms[name]))];
+  }));
+}
+
+/** The public addresses of the programs and of one coin, with its epoch and, in this line, the terms of the market. */
 export function parseSite(text) {
   const source = JSON.parse(text);
   for (const field of SITE) {
@@ -65,13 +79,16 @@ export function parseSite(text) {
   if (layout !== undefined && !Object.hasOwn(LAYOUT_LINES, layout)) {
     throw new Error(`Expected "layout" to be "${Object.keys(LAYOUT_LINES).join('" or "')}".`);
   }
-  return Object.fromEntries([...SITE, 'epoch', ...(layout === undefined ? [] : ['layout'])].map(field => [field, source[field]]));
+  if (layout === 'g0004' && source.terms === undefined) throw new Error('Expected "terms": a coin can have several markets, and its terms name the one meant.');
+  if (layout === 'g0003' && source.terms !== undefined) throw new Error('A market of the released line has no "terms".');
+  return {...Object.fromEntries([...SITE, 'epoch', ...(layout === undefined ? [] : ['layout'])].map(field => [field, source[field]])),
+    ...(source.terms !== undefined && {terms: parseTerms(source.terms)})};
 }
 
 /** What the command does, by what was named for it: two runs that agree here are the same economic action. */
 function actionOf(command, site, values) {
   const same = name => (NUMBERS[name] || SMALL.includes(name) ? String(BigInt(values[name])) : values[name]);
-  return Object.fromEntries([['mint', site.mint], ['epoch', site.epoch],
+  return Object.fromEntries([['mint', site.mint], ...(site.terms ? [['offer', offerOfSite(site)]] : []), ['epoch', site.epoch],
     ...OPTIONS[command].filter(name => values[name] !== undefined).map(name => [name, same(name)])]);
 }
 

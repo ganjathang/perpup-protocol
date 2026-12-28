@@ -225,6 +225,8 @@ theorem pool_seeds_wrote {p ctx : UInt64} {u : Unit} {s t : SvmState} (h : poolS
   past h
   past h
   past h
+  past h
+  past h
   obtain ⟨_, _, h1, h2⟩ := bind_ok.mp h
   exact (seed_start_wrote h1 w).also (part_wrote h2 (by decide) w)
 
@@ -1713,6 +1715,7 @@ theorem to_create_walk {arr data program keys c ceiling : UInt64} {s m : SvmStat
   rw [n184] at e us
   past h
   take_step _x v1 h1 at h
+  past h
   past h
   past h
   past h

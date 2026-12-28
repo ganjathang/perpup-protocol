@@ -2,7 +2,7 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  The Register from the loader's state, whole: for each of its twelve operations, a run of the entry point is refused or it is
+  The Register from the loader's state, whole: for each of its eleven operations, a run of the entry point is refused or it is
   the run of the operation's function, with the instruction's accounts, data and program id in the places that the function
   reads them from.
 -/
@@ -24,7 +24,7 @@ def dispatch (input arr : UInt64) (op : UInt8) : SolanaM Unit :=
   if op == 0 then runInitialize input arr
   else if op == 5 then runProposeRelease input arr
   else if op >= 8 && op <= 10 then runMarket input arr op
-  else if op <= 7 then runGovernance input arr op
+  else if op >= 2 && op <= 7 then runGovernance input arr op
   else if op == 13 then runEmptied input arr
   else SolanaM.fail Err.invalidInstructionData
 
@@ -58,7 +58,7 @@ theorem collected (b : x.Small) {arr count alias : UInt64} {used : Nat} {u : Uni
   show collectLoop cur arr i count alias = _
   rw [collectLoop]
 
-/-! ### The functions of the twelve operations -/
+/-! ### The functions of the eleven operations -/
 
 /-- What every function of the Register gets: the `n` accounts of the instruction, listed at `arr`, no account repeated but the
     pair of `alias`, and `size` bytes of data. At most 224 bytes of the stack are in use. -/
@@ -68,13 +68,12 @@ structure Given (x : Instr) (s : SvmState) (arr : UInt64) (n size : Nat) (alias 
   size : x.data.size = size
   permitted : Permitted x alias n
 
-/-- **The twelve operations.** `Served x r`: `r` is the run of the function that belongs to the first byte of the instruction
+/-- **The eleven operations.** `Served x r`: `r` is the run of the function that belongs to the first byte of the instruction
     data, with the list of accounts, the place of the data and the place of the program's id as arguments. Two of them permit one
     repeated account: account 1 of `ProposeRelease` may be account 0, and account 5 of `ReserveCurve` may be account 4. -/
 inductive Served (x : Instr) : SvmStep Unit → Prop
-  | initializeConfig {s arr} : byteArrayRead x.data 0 = 0 → Given x s arr 3 65 noAlias →
+  | initializeConfig {s arr} : byteArrayRead x.data 0 = 0 → Given x s arr 3 49 noAlias →
       Served x (initializeConfig arr x.dataAt x.programAt s)
-  | setParams {s arr} : byteArrayRead x.data 0 = 1 → Given x s arr 2 25 noAlias → Served x (setParams arr x.dataAt x.programAt s)
   | proposeOperator {s arr} : byteArrayRead x.data 0 = 2 → Given x s arr 2 41 noAlias →
       Served x (proposeOperator arr x.dataAt x.programAt s)
   | acceptOperator {s arr} : byteArrayRead x.data 0 = 3 → Given x s arr 3 1 noAlias → Served x (acceptOperator arr x.programAt s)
@@ -149,7 +148,7 @@ theorem listed (b : x.Small) {input arr count len alias : UInt64} (o : Opened x 
 theorem starting (b : x.Small) {input arr : UInt64} (o : Opened x s input arr) (op : byteArrayRead x.data 0 = 0) :
     Refused (runInitialize input arr s) ∨ Served x (runInitialize input arr s) := by
   unfold runInitialize
-  rcases refused_or (shape input 3 65) _ s with r | ⟨_, _, h, e⟩
+  rcases refused_or (shape input 3 49) _ s with r | ⟨_, _, h, e⟩
   · exact .inl r
   obtain ⟨e1, all, size⟩ := shaped b o.block h
   rw [e, e1, load_then, o.block.first]
@@ -217,17 +216,12 @@ theorem three (b : x.Small) {input arr : UInt64} (o : Opened x s input arr) (res
   · exact .inr ⟨t, (taken b o h (by decide) (by decide) (by decide)).1, e⟩
 
 theorem governance (b : x.Small) {input arr : UInt64} {op : UInt8} (o : Opened x s input arr) (e0 : op = byteArrayRead x.data 0)
-    (last : op ≠ 1 → op ≠ 2 → op ≠ 3 → op ≠ 4 → op ≠ 6 → op = 7) :
+    (last : op ≠ 2 → op ≠ 3 → op ≠ 4 → op ≠ 6 → op = 7) :
     Refused (runGovernance input arr op s) ∨ Served x (runGovernance input arr op s) := by
   unfold runGovernance
   rw [load_then, load_then, o.block.data, o.block.program]
   have is (k : UInt8) (c : (op == k) = true) : byteArrayRead x.data 0 = k := e0.symm.trans (eq_of_beq c)
   have no (k : UInt8) (c : ¬ (op == k) = true) : op ≠ k := fun q => c (beq_iff_eq.mpr q)
-  split
-  · rename_i c
-    rcases two b (len := 25) o (setParams arr x.dataAt x.programAt) with r | ⟨t, G, e⟩
-    · exact .inl r
-    · rw [e]; exact .inr (.setParams (is _ c) G)
   split
   · rename_i c
     rcases two b (len := 41) o (proposeOperator arr x.dataAt x.programAt) with r | ⟨t, G, e⟩
@@ -248,11 +242,11 @@ theorem governance (b : x.Small) {input arr : UInt64} {op : UInt8} (o : Opened x
     rcases three b o (activateRelease arr x.programAt) with r | ⟨t, G, e⟩
     · exact .inl r
     · rw [e]; exact .inr (.activateRelease (is _ c) G)
-  · rename_i c1 c2 c3 c4 c6
+  · rename_i c2 c3 c4 c6
     rcases three b o (cancelRelease arr x.programAt) with r | ⟨t, G, e⟩
     · exact .inl r
     · rw [e]
-      exact .inr (.cancelRelease (e0.symm.trans (last (no _ c1) (no _ c2) (no _ c3) (no _ c4) (no _ c6))) G)
+      exact .inr (.cancelRelease (e0.symm.trans (last (no _ c2) (no _ c3) (no _ c4) (no _ c6))) G)
 
 /-- One path of `ProposeRelease`: `accounts` accounts for `c` components. -/
 theorem propose_with (b : x.Small) {input arr accounts c : UInt64} (o : Opened x s input arr) (op : byteArrayRead x.data 0 = 5)
@@ -314,7 +308,7 @@ theorem propose (b : x.Small) {input arr : UInt64} (o : Opened x s input arr) (o
     omega
 
 /-- **The Register from the loader's state.** Take the state that the runtime model's loader makes of any instruction whose
-    input is `Small`. The run of the entry point is refused, or it is the run of one of the twelve functions (`Served`): the
+    input is `Small`. The run of the entry point is refused, or it is the run of one of the eleven functions (`Served`): the
     instruction has exactly the accounts and the data length of that operation, no account is repeated but the one pair that two
     of them permit, and the function finds each account as the chain stores it (`Handed.shows`). -/
 theorem from_loader (b : x.Small) : Refused (entrypoint ACC_MEM_LO x.state) ∨ Served x (entrypoint ACC_MEM_LO x.state) := by
@@ -333,16 +327,18 @@ theorem from_loader (b : x.Small) : Refused (entrypoint ACC_MEM_LO x.state) ∨ 
     rw [Bool.and_eq_true] at c
     exact market b o op_.symm (UInt8.le_iff_toNat_le.mp (of_decide_eq_true c.1)) (UInt8.le_iff_toNat_le.mp (of_decide_eq_true c.2))
   split
-  · rename_i c0 c5 c8 c
-    refine governance b o op_.symm fun n1 n2 n3 n4 n6 => UInt8.toNat_inj.mp ?_
-    have a0 := no _ c0; have a5 := no _ c5
-    have le := UInt8.le_iff_toNat_le.mp c
+  · rename_i c5 c8 c
+    refine governance b o op_.symm fun n2 n3 n4 n6 => UInt8.toNat_inj.mp ?_
+    have a5 := no _ c5
+    rw [Bool.and_eq_true] at c
+    have ge := UInt8.le_iff_toNat_le.mp (of_decide_eq_true c.1)
+    have le := UInt8.le_iff_toNat_le.mp (of_decide_eq_true c.2)
     have out : ¬ (8 ≤ op.toNat ∧ op.toNat ≤ 10) := fun q => c8 (by
       rw [Bool.and_eq_true]
       exact ⟨decide_eq_true (UInt8.le_iff_toNat_le.mpr q.1), decide_eq_true (UInt8.le_iff_toNat_le.mpr q.2)⟩)
     have f {k : UInt8} (h : op ≠ k) : op.toNat ≠ k.toNat := fun q => h (UInt8.toNat_inj.mp q)
-    have a1 := f n1; have a2 := f n2; have a3 := f n3; have a4 := f n4; have a6 := f n6
-    simp at a0 a1 a2 a3 a4 a5 a6 le ⊢
+    have a2 := f n2; have a3 := f n3; have a4 := f n4; have a6 := f n6
+    simp at a2 a3 a4 a5 a6 ge le ⊢
     omega
   split
   · rename_i c; exact emptied b o (op_.trans (eq_of_beq c))

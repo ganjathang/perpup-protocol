@@ -53,7 +53,7 @@ decreasing_by exact loop_step h
   let p := AccountView.dataPtr pool
   SolanaM.require ((← loadU64 p 0) == poolMagic) errPool
   let s ← stackAlloc seedBlock
-  seedStart s poolTag (← loadU8 p Pool.bump) (p + Pool.mint)
+  seedStart s poolTag (← loadU8 p Pool.bump) (p + Pool.curve)
   part (s + 32) 2 (p + Pool.epoch) 2
   SolanaM.require ((← seedsDiff s 3 program (AccountView.keyPtr pool)) == 0) errPool
   return p
@@ -172,7 +172,7 @@ decreasing_by exact loop_step h
   storeU8 buf 337 6
   writeInstruction buf (AccountView.keyPtr token) (buf + 40) 4 (buf + 328) 10
   let s := buf + 344 -- the first 144 bytes of a seed block: no address is hashed here
-  seedStart s poolTag (← loadU8 p Pool.bump) (p + Pool.mint)
+  seedStart s poolTag (← loadU8 p Pool.bump) (p + Pool.curve)
   part (s + 32) 2 (p + Pool.epoch) 2
   let seeds ← signerFor s 3
   let rc ← sysInvokeSignedC buf (buf + 104) 4 seeds 1

@@ -883,7 +883,7 @@ def toCreate (arr data program : Ptr) : SolanaM (Ptr × Ptr × UInt64) := do
   checkReserveFixed arr
   let c ← checkReserveCurve arr program
   let ceiling ← reservedCeiling arr c
-  derivePool c program keys
+  derivePool (← acc arr 5) program keys
   checkReserveAddresses arr program keys
   pure (keys, c, ceiling)
 

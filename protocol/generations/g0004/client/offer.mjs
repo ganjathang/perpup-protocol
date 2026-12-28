@@ -3,6 +3,7 @@
 
 // An offer is a coin with the terms its opener chose. Its hash names every account of the offer.
 import {createHash} from 'node:crypto';
+import {encodeBase58} from '../../../../client/lib/solana.mjs';
 import {pack} from './bytes.mjs';
 
 export const USDC = 1_000_000n;
@@ -17,6 +18,9 @@ export function checkTerm(name, value) {
   return value;
 }
 
+/** The three terms of `source`, each inside its range, and nothing else of it. */
+export const termsOf = source => Object.fromEntries(Object.keys(TERM_RANGES).map(name => [name, checkTerm(name, source?.[name])]));
+
 export function offerId({coin, target, curveFee, tradingFee}) {
   checkTerm('target', target);
   checkTerm('curveFee', curveFee);
@@ -24,6 +28,9 @@ export function offerId({coin, target, curveFee, tradingFee}) {
   return createHash('sha256').update('PUOFFER1')
     .update(pack(['key', coin], ['u64', target], ['u16', curveFee], ['u16', tradingFee])).digest();
 }
+
+/** The offer as the records and the addresses of `addresses.mjs` name it. */
+export const offerKey = offer => encodeBase58(offerId(offer));
 
 const seeds = (tag, ...rest) => [Buffer.from(tag), ...rest];
 const index = epoch => pack(['u16', epoch]);

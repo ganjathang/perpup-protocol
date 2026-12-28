@@ -19,10 +19,10 @@ namespace PerpUpG0004.Verifier
     context, 8 adapter state, 9 mint reference, 10 deposit escrow, 11 share escrow, 12 release
     escrow, 13 fee escrow. The data is that of the Curve (`Dat`). -/
 
-/-- `["curv", mint, epoch]` under the Wrapper. -/
+/-- `["curv", curve, epoch]` under the Wrapper. -/
 @[noinline] def poolBump (r data target : Ptr) : SolanaM UInt64 := do
   let s ← stackAlloc seedBlock
-  seedStart s poolTag (data + Dat.mint)
+  seedStart s poolTag (data + Dat.curve)
   part (s + 16) 2 (data + Dat.epoch) 2
   search s 3 (r + Rel.wrapper) errPoolAddress
   requireSame (s + 80) target errPoolAddress
@@ -99,12 +99,12 @@ namespace PerpUpG0004.Verifier
   requireSame (buf + 16) (data + Dat.preState) errDexPreState
   checkVault (← acc arr 4) (r + Rel.quoteMint)
   -- Anyone can send tokens to the vault, so it may hold more than this graduation deposited.
-  let paid := (← loadU64 data Dat.reserve) + (← loadU64 data Dat.buffer)
+  let paid := (← loadU64 data Dat.capital) + (← loadU64 data Dat.buffer)
   SolanaM.require ((← loadU64 (← dataAt arr 4) Tok.amount) >= paid) errVaultShort
 
 /-- With equal precision of share and quote, at most one quote atom per share atom. -/
 @[noinline] def checkSupply (data : Ptr) : SolanaM Unit := do
-  let reserve ← loadU64 data Dat.reserve
+  let reserve ← loadU64 data Dat.capital
   SolanaM.require (reserve != 0) errReserveZero
   SolanaM.require ((← loadU64 data Dat.supply) >= reserve) errSupply
 
@@ -126,7 +126,7 @@ namespace PerpUpG0004.Verifier
   requireSame (m + Mkt.bufferAuth) (← keyAt arr 2) errBufferAuthority
   checkCeiling m (← loadU64 q Qty.ceiling)
   checkFirstPrice m price slot (← loadU64 data Dat.buffer)
-  checkPortfolio arr r (← loadU64 data Dat.reserve)
+  checkPortfolio arr r (← loadU64 data Dat.capital)
   let marketId ← loadU64 m Mkt.marketId
   checkMatcherTerms arr r marketId
   checkMatcherQuantities (← dataAt arr 7) q
@@ -153,7 +153,7 @@ namespace PerpUpG0004.Verifier
   readClock clock
   storeU64 values 0 (← loadU64 clock 0)
   let e ← checkEvidence arr r data clock (values + 8)
-  deriveQuantities (← loadU64 e Price.price) (← loadU64 values 8) (← loadU64 data Dat.reserve) q
+  deriveQuantities (← loadU64 e Price.price) (← loadU64 values 8) (← loadU64 data Dat.capital) q
   checkMarketSide arr r data values q
   checkOracleSide arr r data found values
   checkDex arr r data

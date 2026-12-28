@@ -30,18 +30,18 @@ namespace PerpUpG0004.Curve
   requireKey (← acc arr 5) (c + Crv.escrow) errCurveToken
   requireKey (← acc arr 7) (c + Crv.feeEscrow) errCurveToken
 
-/-- The terms the buyer signed: epoch @17, reset nonce @19, terms version @21. -/
+/-- The terms the buyer signed: epoch @17, reset number @19. The other terms are those
+    of the address. -/
 @[noinline] def buyTerms (config : AccountView) (c data : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU16 c Crv.epoch) == (← loadU16 data 17)) errBuyEpoch
   SolanaM.require ((← loadU16 c Crv.resetNonce) == (← loadU16 data 19)) errBuyNonce
-  SolanaM.require ((← loadU64 c Crv.termsVersion) == (← loadU64 data 21)) errBuyTerms
   let _ ← configRecord config errBuyConfig
 
-/-- The release the money can graduate into, whose version the buyer signed @29. The first
+/-- The release the money can graduate into, whose version the buyer signed @21. The first
     purchase of an empty curve binds it to the head, unless a later epoch took its place; a curve
     with holders keeps its release. -/
 @[noinline] def buyRelease (config shares : AccountView) (c data : Ptr) : SolanaM Unit := do
-  let signed ← loadU64 data 29
+  let signed ← loadU64 data 21
   if (← supply shares) == 0 then
     SolanaM.require ((← loadU8 c Crv.overtaken) == 0) errOvertaken
     let g := AccountView.dataPtr config
@@ -76,7 +76,7 @@ namespace PerpUpG0004.Curve
 /-- Records the purchase and freezes a curve that is full for the first time. -/
 @[noinline] def buyRecord (c : Ptr) (net fee minted : UInt64) : SolanaM Unit := do
   count (c + Crv.feeAccrued) fee
-  credit (c + Crv.feeHeld) fee
+  credit (c + Crv.buffer) fee
   let reserve := (← loadU64 c Crv.reserve) + net
   storeU64 c Crv.reserve reserve
   storeU64 c Crv.virtualQuote ((← loadU64 c Crv.virtualQuote) + net)
@@ -85,7 +85,7 @@ namespace PerpUpG0004.Curve
     storeU8 c Crv.phase phaseFrozen
     storeU64 c Crv.frozenAt (← currentTime)
 
-/-- Data 37: maximumSpend @1, minimumShares @9, then the terms. -/
+/-- Data 29: maximumSpend @1, minimumShares @9, then the terms. -/
 @[noinline] def buy (arr data program : Ptr) : SolanaM Unit := do
   tradeAccounts arr
   let curve ← acc arr 1
@@ -145,7 +145,7 @@ namespace PerpUpG0004.Curve
 
 @[noinline] def sellRecord (c : Ptr) (shares out fee : UInt64) : SolanaM Unit := do
   count (c + Crv.feeAccrued) fee
-  credit (c + Crv.feeHeld) fee
+  credit (c + Crv.buffer) fee
   storeU64 c Crv.reserve ((← loadU64 c Crv.reserve) - out)
   storeU64 c Crv.virtualQuote ((← loadU64 c Crv.virtualQuote) - out)
   storeU64 c Crv.virtualShares (← add (← loadU64 c Crv.virtualShares) shares)

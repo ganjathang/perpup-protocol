@@ -151,10 +151,11 @@ namespace Bump
   abbrev feeEscrow     : UInt64 := 44
 end Bump
 
-/-- Seeds `["curv", mint, epoch]` of the pool. -/
+/-- Seeds `["curv", curve, epoch]` of the pool. -/
 @[inline] def poolSeeds (s ctx : Ptr) : SolanaM Unit := do
   let c ← loadU64 ctx Ctx.curve
-  seedStart s poolTag (← loadU8 (← loadU64 ctx Ctx.data) Bump.pool) (c + Crv.mint)
+  seedStart s poolTag (← loadU8 (← loadU64 ctx Ctx.data) Bump.pool)
+    (← keyAt (← loadU64 ctx Ctx.list) 24)
   part (s + 32) 2 (c + Crv.epoch) 2
 
 @[inline] def poolSigner (s ctx : Ptr) : SolanaM Ptr := do

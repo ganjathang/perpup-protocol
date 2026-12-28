@@ -2,14 +2,18 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // The coin of a configuration, read from the chain. `site` names the programs and the coin: {register, curve, wrapper,
-// core, adapterProgram, matcherProgram, dex, vault, quoteMint, tokenProgram, mint, epoch}. Nothing is built for a site
+// core, adapterProgram, matcherProgram, dex, vault, quoteMint, tokenProgram, mint, epoch, terms}; `terms` are {target, curveFee,
+// tradingFee}, by which a market of this line is found, and a site of the released line has none. Nothing is built for a site
 // that disagrees with the records: a pool names its release, the release its programs and accounts, and the curve its
 // pool.
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {poolContext} from '../../g0003/client/pool-context.mjs';
-import {ATA_PROGRAM, SYSTEM_PROGRAM, TOKEN_PROGRAM, curveAddresses, poolAddresses, tokenAccountOf} from './addresses.mjs';
+import {ATA_PROGRAM, SYSTEM_PROGRAM, TOKEN_PROGRAM, curveAddresses, poolAddresses, releasedCurveAddresses, releasedPoolAddresses,
+  tokenAccountOf} from './addresses.mjs';
 import {readMarket, readPortfolio} from './core-accounts.mjs';
+import {decodeCurve} from './curve-accounts.mjs';
 import {deploymentOf, lineOfDex} from './deployments.mjs';
+import {offerKey, termsOf} from './offer.mjs';
 import {fields} from './records.mjs';
 import {readPrice, readReference, readShares} from './pool-accounts.mjs';
 import {asFound} from './pool-values.mjs';
@@ -101,10 +105,17 @@ async function checkDex(site, node) {
   return line;
 }
 
-const curveKeyOf = site => curveAddresses(site.curve, site.mint, site.epoch).curve;
+/** The offer of a site of this line, or null for one of the released line, whose curves belong to the coin alone. */
+export const offerOfSite = site => (site.terms ? offerKey({coin: site.mint, ...termsOf(site.terms)}) : null);
+const curveKeyOf = site => (site.terms ? curveAddresses(site.curve, offerOfSite(site), site.epoch)
+  : releasedCurveAddresses(site.curve, site.mint, site.epoch)).curve;
+const poolKeyOf = (site, curveKey) => (site.terms ? poolAddresses(site.wrapper, site.adapterProgram, curveKey, site.epoch, 0n)
+  : releasedPoolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch)).pool;
 function curveOf(site, key, account) {
-  need(account?.owner === site.curve, 'curve of this mint and epoch under the curve program (wrong cluster, mint or epoch?)');
-  const curve = {key, ...decodeAccount('curve', account.data)};
+  need(account?.owner === site.curve, site.terms
+    ? 'curve of this mint, these terms and this epoch under the curve program (wrong cluster, mint, terms or epoch?)'
+    : 'curve of this mint and epoch under the curve program (wrong cluster, mint or epoch? a market of this line needs its terms)');
+  const curve = {key, ...(site.terms ? decodeCurve(account.data) : decodeAccount('curve', account.data))};
   agree('mint', curve.mint, site.mint);
   agree('epoch', curve.epoch, site.epoch);
   return curve;
@@ -125,7 +136,7 @@ export async function readCurve(site, node) {
  */
 export async function readSite(site, node, takesDex = () => true) {
   const curveKey = curveKeyOf(site);
-  const poolKey = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, 0n).pool;
+  const poolKey = poolKeyOf(site, curveKey);
   const [curveAccount, poolAccount] = await node.load([curveKey, poolKey]);
   const curve = curveOf(site, curveKey, curveAccount);
   const older = readReleasedPool(poolAccount, site.wrapper);
@@ -146,7 +157,7 @@ export async function readSite(site, node, takesDex = () => true) {
   if (takesDex('current') && await checkDex(site, node) !== 'current') throw new Error('the pool is of this line and the DEX is not');
   checkCurve(site, curve, poolKey, pool);
   const release = await releaseOf(site, node, pool.release);
-  const at = poolAddresses(site.wrapper, site.adapterProgram, site.mint, site.epoch, pool.number);
+  const at = poolAddresses(site.wrapper, site.adapterProgram, curveKey, site.epoch, pool.number);
   const accounts = await node.load([pool.market, pool.portfolio, pool.shareMint, pool.price, pool.mintRef]);
   const [marketAccount, portfolio, shareMint, price, mintRef] = accounts;
   const c = {wrapper: release.wrapper, pool: poolKey, shareMint: pool.shareMint, market: pool.market, portfolio: pool.portfolio, price: pool.price,

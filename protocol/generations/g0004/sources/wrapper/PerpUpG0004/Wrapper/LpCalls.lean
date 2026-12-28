@@ -34,7 +34,7 @@ end Blk
 /-- Signer vector of the pool from its stored bump, in the first 144 bytes of a seed block. -/
 @[inline] def poolSigns (s : Ptr) (pool : AccountView) : SolanaM Ptr := do
   let p := AccountView.dataPtr pool
-  seedStart s poolTag (← loadU8 p Pool.bump) (p + Pool.mint)
+  seedStart s poolTag (← loadU8 p Pool.bump) (p + Pool.curve)
   part (s + 32) 2 (p + Pool.epoch) 2
   signerFor s 3
 

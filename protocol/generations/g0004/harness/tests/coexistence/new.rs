@@ -12,7 +12,7 @@ pub fn joined(sim: Sim) -> Platform {
     for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE")] {
         world.sim.add_program(id, &program_bytes(role));
     }
-    let initialize = ix_initialize(&world, TARGET, FEE_BPS);
+    let initialize = ix_initialize(&world);
     world.must(&[initialize], &[&bootstrap()]);
     world.deploy(&[]);
     world.open_dex();
@@ -56,9 +56,9 @@ pub fn asserts(platform: &Platform, record: Address) -> (bool, String, String) {
     let release = key_at(&world.data(p.key), 432);
     let accounts = [release, price_key(p.site.mint, p.unit), record, dex(), vault(), p.market, p.portfolio, p.matcher, p.adapter, ref_key(p.site.mint),
         p.deposit_escrow, p.share_escrow, p.release_escrow, p.fee_escrow];
-    // The Curve's mint and epoch, from which the pool's address follows, and the length of the bumps.
+    // The curve's address and epoch, from which the pool's address follows, and the length of the bumps.
     let mut data = vec![0u8; 240];
-    put(&mut data, 25, site_b().mint.as_ref());
+    put(&mut data, 57, site_b().key.as_ref());
     put(&mut data, 121, &site_b().epoch.to_le_bytes());
     data[229] = 10;
     let out = send(&mut world.clone(), &[], &[Instruction { program_id: verifier(), accounts: accounts.map(r).to_vec(), data }]);
@@ -74,13 +74,13 @@ pub fn refuses(platform: &Platform, slot: Address, curve: Address) -> [(bool, St
 }
 
 /// The mint slot and the curve of mint A in this line's Register and Curve.
-pub fn records() -> (Address, Address) { (slot_key(site_a().mint), site_a().key) }
+pub fn records() -> (Address, Address) { (slot_key(site_a().offer), site_a().key) }
 
 /// The first opening of another coin, which creates its slot, and a purchase on the funding curve of `own_site` are taken;
 /// the same two with `slot` and `curve` in the places of the slot and the curve are returned.
 fn refusals(world: &World, own_site: &Site, slot: Address, curve: Address) -> [(bool, String, String); 2] {
     let open = ix_open(world, &Site::new("mint C", 0));
-    let at_slot = open.accounts.iter().position(|a| a.pubkey == slot_key(Site::new("mint C", 0).mint)).unwrap();
+    let at_slot = open.accounts.iter().position(|a| a.pubkey == slot_key(Site::new("mint C", 0).offer)).unwrap();
     let mut funded = world.clone();
     funded.share_account("alice", world.curve(own_site).key(crv::SHARES));
     let world = &funded;
@@ -157,7 +157,7 @@ impl Platform {
         let site = serde_json::json!({ "register": register().to_string(), "curve": curve_program().to_string(), "wrapper": wrapper().to_string(), "core": core().to_string(),
             "adapterProgram": adapter_program().to_string(), "matcherProgram": matcher_program().to_string(), "dex": dex().to_string(),
             "vault": vault().to_string(), "quoteMint": quote().to_string(), "tokenProgram": TOKEN.to_string(), "mint": site_a().mint.to_string(),
-            "epoch": site_a().epoch });
+            "epoch": site_a().epoch, "terms": OFFER.named() });
         let p = Pool::new(site_a(), 0);
         args["userQuote"] = quote_of(user).to_string().into();
         args["userShares"] = shares_of(user, key_at(&world.data(p.key), 80)).to_string().into();

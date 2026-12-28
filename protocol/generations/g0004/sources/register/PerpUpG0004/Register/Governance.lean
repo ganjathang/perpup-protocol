@@ -2,7 +2,7 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Opcodes 0 to 4: initialisation, settings and operator replacement (INTERFACE.md section 6).
+  Opcodes 0 and 2 to 4: initialisation and operator replacement (INTERFACE.md section 6).
 -/
 import PerpUpG0004.Register.Support
 
@@ -10,19 +10,13 @@ open LeanSVM
 
 namespace PerpUpG0004.Register
 
-@[inline] def checkTarget (target : UInt64) : SolanaM Unit :=
-  SolanaM.require (target >= TARGET_MIN && target <= TARGET_MAX) errTargetRange
-
-@[inline] def checkFee (fee : UInt64) : SolanaM Unit :=
-  SolanaM.require (fee >= CURVE_FEE_MIN_BPS && fee <= CURVE_FEE_MAX_BPS) errFeeRange
-
 /-- The lower bound is part of the comparison so that a build with a positive minimum needs no
     code change: `notice - MIN` wraps above the span for every smaller value. -/
 @[inline] def checkNotice (notice : UInt64) : SolanaM Unit :=
   SolanaM.require (notice - NOTICE_MIN_SECONDS <= NOTICE_MAX_SECONDS - NOTICE_MIN_SECONDS) errNoticeRange
 
 /-! ### 0 Initialize: [0 bootstrap S W, 1 config W, 2 system];
-    data 65: operator @1, curveTarget @33, curveFeeBps @41, noticeSeconds @49, fund @57. -/
+    data 49: operator @1, noticeSeconds @33, fund @41. -/
 
 @[noinline] def createConfig (arr program fund : UInt64) : SolanaM Ptr := do
   let s ← stackAlloc seedBlock
@@ -52,36 +46,15 @@ namespace PerpUpG0004.Register
   SolanaM.require (← keyIs (AccountView.keyPtr bootstrap)
     BOOTSTRAP_KEY_0 BOOTSTRAP_KEY_1 BOOTSTRAP_KEY_2 BOOTSTRAP_KEY_3) errNotBootstrap
   SolanaM.require (!(← zeroKey (data + 1))) errZeroOperator
-  let target ← loadU64 data 33
-  let fee ← loadU64 data 41
-  let notice ← loadU64 data 49
-  checkTarget target
-  checkFee fee
+  let notice ← loadU64 data 33
   checkNotice notice
-  let d ← createConfig arr program (← loadU64 data 57)
+  let d ← createConfig arr program (← loadU64 data 41)
   storeU64 d 0 configMagic
   pubkeyCopy (d + Cfg.operator) (data + 1)
   storeU64 d Cfg.nextSequence 1
-  storeU64 d Cfg.paramsVersion 1
-  storeU64 d Cfg.curveTarget target
-  storeU64 d Cfg.curveFeeBps fee
   storeU64 d Cfg.noticeSeconds notice
 
-/-! ### 1 SetParams: [0 operator S, 1 config W];
-    data 25: expectedParamsVersion @1, curveTarget @9, curveFeeBps @17. -/
-@[noinline] def setParams (arr data program : Ptr) : SolanaM Unit := do
-  requireWritable (← acc arr 1)
-  let d ← operatorConfig (← acc arr 0) (← acc arr 1) program
-  let version ← loadU64 d Cfg.paramsVersion
-  SolanaM.require ((← loadU64 data 1) == version) errStaleParams
-  let target ← loadU64 data 9
-  let fee ← loadU64 data 17
-  checkTarget target
-  checkFee fee
-  SolanaM.require (version != 0xffffffffffffffff) errParamsOverflow
-  storeU64 d Cfg.curveTarget target
-  storeU64 d Cfg.curveFeeBps fee
-  storeU64 d Cfg.paramsVersion (version + 1)
+/-! Opcode 1 set the terms of new curves. It is retired: whoever opens a curve chooses them. -/
 
 /-! ### 2 ProposeOperator: [0 operator S, 1 config W]; data 41: newOperator @1, expiry @33. -/
 @[noinline] def proposeOperator (arr data program : Ptr) : SolanaM Unit := do

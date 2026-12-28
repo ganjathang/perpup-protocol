@@ -4,22 +4,25 @@
 // The two instructions of the Wrapper. The graduation transaction ends with the released Curve's
 // `FinalizeHandover`, which `finalizeHandover` of the released client builds from the same addresses.
 import {finalizeHandover as releasedFinalize} from '../../../g0003/client/instructions/graduation.mjs';
-import {INSTRUCTIONS_SYSVAR, SYSTEM_PROGRAM, configAddress, curveAddresses, marketInstanceAddress, mintRefAddress, mintSlotAddress,
-  poolAddresses, priceAddress, releaseAddress} from '../addresses.mjs';
+import {INSTRUCTIONS_SYSVAR, SYSTEM_PROGRAM, configAddress, curveAddresses, marketRecordAddress, mintRefAddress, poolAddresses,
+  priceAddress, releaseAddress, slotAddress} from '../addresses.mjs';
 import {pack} from '../bytes.mjs';
+import {offerKey, termsOf} from '../offer.mjs';
 import {payer as paying, readonly, writable} from './metas.mjs';
 
 export const OP = {identity: 1, graduate: 6, reserveMarket: 24};
 export const finalizeHandover = releasedFinalize;
 
-/** Every address of the graduation of `{mint, epoch}` in `unit` with the reservation `number`. */
-export function graduationAddresses({platform, release}, {mint, epoch, unit, shareMint, number}) {
+/** Every address of the graduation of the coin `mint` with its terms and epoch, in `unit`, with the reservation `number`. */
+export function graduationAddresses({platform, release}, {mint, terms, epoch, unit, shareMint, number}) {
   const [core, adapterProgram, matcherProgram] = release.components;
+  const offer = offerKey({coin: mint, ...termsOf(terms)});
+  const curve = curveAddresses(platform.curve, offer, epoch);
   return {
-    core, adapterProgram, matcherProgram, shareMint, curve: curveAddresses(platform.curve, mint, epoch),
-    pool: poolAddresses(release.wrapper, adapterProgram, mint, epoch, number),
-    config: configAddress(platform.register), release: releaseAddress(platform.register, BigInt(release.sequence)), mintSlot: mintSlotAddress(platform.register, mint),
-    instance: marketInstanceAddress(platform.register, mint, epoch), price: priceAddress(release.feedProgram, mint, unit), mintRef: mintRefAddress(release.feedProgram, mint),
+    core, adapterProgram, matcherProgram, shareMint, curve,
+    pool: poolAddresses(release.wrapper, adapterProgram, curve.curve, epoch, number),
+    config: configAddress(platform.register), release: releaseAddress(platform.register, BigInt(release.sequence)), mintSlot: slotAddress(platform.register, offer),
+    instance: marketRecordAddress(platform.register, offer, epoch), price: priceAddress(release.feedProgram, mint, unit), mintRef: mintRefAddress(release.feedProgram, mint),
   };
 }
 

@@ -11,8 +11,8 @@ open LeanSVM LeanSVM.CPI
 
 namespace PerpUpG0004.Register
 
-/-- The signing curve `["curv", mint, epoch, bump]` of the compiled Curve program; `data` holds
-    mint @1, epoch @33 and bump @35 in both instructions. -/
+/-- The signing curve `["curv", offer, epoch, bump]` of the compiled Curve program; `data` holds
+    offer @1, epoch @33 and bump @35 in both instructions. -/
 @[noinline] def curveSigner (curve : AccountView) (data : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isSigner curve) errCurveSigner
   let owner ← stackAlloc 32
@@ -28,7 +28,7 @@ namespace PerpUpG0004.Register
   return cfg
 
 /-! ### 8 ReserveCurve: [0 curve S, 1 payer S W, 2 config, 3 mintSlot W, 4 system, 5 last market
-    record, overtaken funding curve or system]; data 44: mint @1, epoch @33, curveBump @35, fund @36. -/
+    record, overtaken funding curve or system]; data 44: offer @1, epoch @33, curveBump @35, fund @36. -/
 
 @[noinline] def newSlot (arr data program : Ptr) : SolanaM Unit := do
   let s ← stackAlloc seedBlock
@@ -83,7 +83,7 @@ namespace PerpUpG0004.Register
   SolanaM.require ((← loadU16 data 33) == last + 1) errEpoch
   if ← zeroKey (d + Slot.fundingCurve) then finishedMarket arr program cfg d
 
-/-- Writes the canonical bump of the market record `["mkti", mint, epoch]` to `out`. -/
+/-- Writes the canonical bump of the market record `["mkti", offer, epoch]` to `out`. -/
 @[noinline] def marketBump (data program out : Ptr) : SolanaM Unit := do
   let s ← stackAlloc seedBlock
   seedTag s marketTag
@@ -112,7 +112,7 @@ namespace PerpUpG0004.Register
   recordReservation arr data program
 
 /-! ### 9 CommitGraduation: [0 curve S, 1 payer S W, 2 config, 3 release, 4 mintSlot W,
-    5 instance W, 6 system]; data 220: mint @1, epoch @33, curveBump @35, headVersion @36,
+    5 instance W, 6 system]; data 220: offer @1, epoch @33, curveBump @35, headVersion @36,
     unitId @44, market @52, aux @84, pool @116, shareMint @148, evidence @180, fund @212. -/
 
 /-- The signing curve holds the slot, or it is of an earlier epoch. Such a curve without a market was

@@ -113,8 +113,14 @@ def given : SvmState :=
   let s := putWords s [(c, curveMagic), (c + Crv.reserve, 1000000000), (c + Crv.bufferPaid, 50000000), (p, priceMagic),
     (p + Price.price, 50000000), (p + Price.signedSlot, 990), (p + Price.depthA, 1000000000000), (p + Price.depthB, 1000000000000),
     (data + 9, 5000), (data + 17, 10), (data + 25, 3)]
+  -- the address of the curve, from its offer
+  let s := putKey s (c + Curve.Crv.offer) mintKey
+  let (curve, bump) := match find Curve.curveTag (c + Curve.Crv.offer) (c + Crv.epoch) 2 (base 23 + 8) s with
+    | .ok a _ => a
+    | .err _ _ => ((0, 0, 0, 0), 0)
+  let s := putKey (s.writeU8 (c + Curve.Crv.bump) bump) (base 24 + 8) curve
   -- the addresses of the pool and of what belongs to it
-  let s := addressed s 1 33 (find poolTag (c + Crv.mint) (c + Crv.epoch) 2 prog)
+  let s := addressed s 1 33 (find poolTag (base 24 + 8) (c + Crv.epoch) 2 prog)
   let own (s : SvmState) (i bump : UInt64) (tag : UInt32) := addressed s i bump (find tag (base 1 + 8) 0 0 prog)
   let s := own s 8 34 reserveTag
   let s := addressed s 12 35 (find marketTag (base 1 + 8) (data + 25) 8 prog)

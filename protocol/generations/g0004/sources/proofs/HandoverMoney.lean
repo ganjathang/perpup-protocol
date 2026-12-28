@@ -832,6 +832,8 @@ theorem checks_uses {arr data c program : UInt64} {u : Unit} {s t : SvmState} (h
   rw [reads q6] at h
   bx a7 q7 at h
   rw [reads q7] at h
+  bx a7' q7' at h
+  rw [reads q7'] at h
   bx a8 q8 at h
   have u2 := pool_uses q8 (by have := u1.room; omega)
   bx b1 p1 at h
@@ -868,10 +870,10 @@ theorem checks_uses {arr data c program : UInt64} {u : Unit} {s t : SvmState} (h
 /-! ### The record a handover writes -/
 
 /-- From `s` to `t` the stack in use keeps its bytes, and so does everything but the phase of the record at `c` and its
-    bytes from `feeHeld` on. -/
+    bytes from `buffer` on. -/
 structure Into (c : UInt64) (k : Nat) (s t : SvmState) : Prop where
   mem : ∀ a : UInt64, s.stackSp.toNat ≤ a.toNat → ¬ (c.toNat + 8 ≤ a.toNat ∧ a.toNat < c.toNat + 9) →
-    ¬ (c.toNat + 264 ≤ a.toNat ∧ a.toNat < c.toNat + 576) → t.mem a = s.mem a
+    ¬ (c.toNat + 264 ≤ a.toNat ∧ a.toNat < c.toNat + 648) → t.mem a = s.mem a
   low : t.stackSp.toNat ≤ s.stackSp.toNat
   room : s.stackSp.toNat ≤ t.stackSp.toNat + k
 
@@ -883,14 +885,14 @@ theorem Into.of_uses {c : UInt64} {k : Nat} {s t : SvmState} (u : Uses k s t) : 
   ⟨fun a h _ _ => u.mem a h, u.low, u.room⟩
 
 theorem Into.of_wrote {c : UInt64} {a n : Nat} {s t : SvmState} (w : Wrote a n s t)
-    (h : c.toNat + 264 ≤ a ∧ a + n ≤ c.toNat + 576 ∨ c.toNat + 8 ≤ a ∧ a + n ≤ c.toNat + 9) : Into c 0 s t :=
+    (h : c.toNat + 264 ≤ a ∧ a + n ≤ c.toNat + 648 ∨ c.toNat + 8 ≤ a ∧ a + n ≤ c.toNat + 9) : Into c 0 s t :=
   ⟨fun x _ y z => w.mem x (by omega), by rw [w.sp]; exact Nat.le_refl _, by rw [w.sp]; exact Nat.le_refl _⟩
 
 theorem evidence_into {acc c : UInt64} {u : Unit} {s t : SvmState} (q8 : evidenceCommitment acc (c + Crv.evidence) s = .ok u t)
-    (room : 56 ≤ s.stackSp.toNat) (top : s.stackSp.toNat ≤ ACC_MEM_LO.toNat) (w : c.toNat + 576 < 2 ^ 64) :
+    (room : 56 ≤ s.stackSp.toNat) (top : s.stackSp.toNat ≤ ACC_MEM_LO.toNat) (w : c.toNat + 648 < 2 ^ 64) :
     Into c 56 s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have into (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n < 576) : (c + o).toNat = c.toNat + n := off e (by omega)
+  have into (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n < 648) : (c + o).toNat = c.toNat + n := off e (by omega)
   unfold evidenceCommitment at q8
   bx x al at q8
   obtain ⟨e, -, us⟩ := alloc_ok al (by decide) (show (56 : UInt64).toNat ≤ s.stackSp.toNat from room)
@@ -917,10 +919,10 @@ theorem evidence_into {acc c : UInt64} {u : Unit} {s t : SvmState} (q8 : evidenc
   exact (Into.of_uses us).trans out
 
 theorem data_into {acc c : UInt64} {u : Unit} {s t : SvmState} (p2 : dataCommitment acc (c + Crv.preState) s = .ok u t)
-    (room : 16 ≤ s.stackSp.toNat) (top : s.stackSp.toNat ≤ ACC_MEM_LO.toNat) (w : c.toNat + 576 < 2 ^ 64) :
+    (room : 16 ≤ s.stackSp.toNat) (top : s.stackSp.toNat ≤ ACC_MEM_LO.toNat) (w : c.toNat + 648 < 2 ^ 64) :
     Into c 16 s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have into (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n < 576) : (c + o).toNat = c.toNat + n := off e (by omega)
+  have into (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n < 648) : (c + o).toNat = c.toNat + n := off e (by omega)
   have z0 (x : UInt64) : x + 0 = x := UInt64.add_zero x
   unfold dataCommitment at p2
   bx x al at p2
@@ -953,10 +955,10 @@ theorem record_writes {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : hand
   have big : (nth s arr 0).toNat < 2 ^ 62 := c0.2
   have small : ACC_MEM_LO.toNat ≤ (nth s arr 0).toNat := c0.1
   have cn : c.toNat = (nth s arr 0).toNat + 88 := by rw [curve]; exact off rfl (by omega)
-  have w : c.toNat + 576 < 2 ^ 64 := by omega
-  have into (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n < 576) : (c + o).toNat = c.toNat + n := off e (by omega)
+  have w : c.toNat + 648 < 2 ^ 64 := by omega
+  have into (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n < 648) : (c + o).toNat = c.toNat + n := off e (by omega)
   have z0 (x : UInt64) : x + 0 = x := UInt64.add_zero x
-  have copy {o src : UInt64} {n : Nat} {x y : SvmState} {v : Unit} (e : o.toNat = n) (l : 264 ≤ n ∧ n + 32 ≤ 576)
+  have copy {o src : UInt64} {n : Nat} {x y : SvmState} {v : Unit} (e : o.toNat = n) (l : 264 ≤ n ∧ n + 32 ≤ 648)
       (d : pubkeyCopy (c + o) src x = .ok v y) : Into c 0 x y := by
     have at_ := into o n e (by omega)
     rw [← z0 (c + o)] at d
@@ -1040,23 +1042,29 @@ theorem record_writes {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : hand
   bx c8 s5 at h
   rw [reads s5] at h
   bx v4 s6 at h
-  have at264 := into Crv.feeHeld 264 rfl (by omega)
+  have at264 := into Crv.buffer 264 rfl (by omega)
   have w5 := stored64 s6 (by omega)
   bx v5 s7 at h
   have at304 := into Crv.bufferPaid 304 rfl (by omega)
   have w6 := stored64 s7 (by omega)
   have paid : v5.readU64 (c + Crv.bufferPaid) = due := by
     rw [store64_ok.mp s7]; exact SvmState.readU64_writeU64_same _ _ _
+  bx c9 s8 at h
+  rw [reads s8] at h
+  bx v6 s9 at h
+  have at640 := into Crv.capitalPaid 640 rfl (by omega)
+  have w8 := stored64 s9 (by omega)
   have at8 := into Crv.phase 8 rfl (by omega)
   have w7 := stored8 h
   have i8 := ((i7.trans (Into.of_wrote (c := c) w4 (Or.inl (by omega)))).trans
     (Into.of_wrote (c := c) w5 (Or.inl (by omega)))).trans (Into.of_wrote (c := c) w6 (Or.inl (by omega)))
+  have i8 := i8.trans (Into.of_wrote (c := c) w8 (Or.inl (by omega)))
   have i9 := i8.trans (Into.of_wrote (c := c) w7 (Or.inr (by omega)))
   have at480' := into Crv.supply 480 rfl (by omega)
   refine ⟨i9, ?_, ?_⟩
-  · rw [w7.r64 (by omega) (by omega), w6.r64 (by omega) (by omega), w5.r64 (by omega) (by omega),
+  · rw [w7.r64 (by omega) (by omega), w8.r64 (by omega) (by omega), w6.r64 (by omega) (by omega), w5.r64 (by omega) (by omega),
       w4.r64 (by omega) (by omega), sup2, value]
-  · rw [w7.r64 (by omega) (by omega)]; exact paid
+  · rw [w7.r64 (by omega) (by omega), w8.r64 (by omega) (by omega)]; exact paid
 
 /-! ### One handover per curve -/
 
@@ -1092,6 +1100,24 @@ theorem record_marks {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : hando
   repeat (have next := bind_ok.mp h; clear h; obtain ⟨_, _, _, h⟩ := next)
   rw [store8_ok.mp h]
   simp
+
+/-- **The record write of a handover sets the paid capital to the recorded reserve**, which `finalize` hands to the Verifier and
+    compares with the vault. -/
+theorem record_capital {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : handoverRecord arr c due s = .ok u t)
+    (w : c.toNat + 648 < 2 ^ 64) : t.readU64 (c + Crv.capitalPaid) = t.readU64 (c + Crv.reserve) := by
+  have at8 : (c + Crv.phase).toNat = c.toNat + 8 := off rfl (by omega)
+  have at200 : (c + Crv.reserve).toNat = c.toNat + 200 := off rfl (by omega)
+  have at640 : (c + Crv.capitalPaid).toNat = c.toNat + 640 := off rfl (by omega)
+  unfold handoverRecord at h
+  simp only [Curve.acc, keyAt, bind_assoc, pure_bind] at h
+  repeat (have next := bind_ok.mp h; clear h; obtain ⟨_, _, last, h⟩ := next)
+  rename_i before _ _
+  obtain ⟨e, same⟩ := load64_ok.mp before
+  have w7 := stored8 h
+  have w8 := stored64 last (by omega)
+  have e' := store64_ok.mp last
+  rw [w7.r64 (by omega) (by omega), w7.r64 (by omega) (by omega), w8.r64 (p := c + Crv.reserve) (by omega) (by omega),
+    e', SvmState.readU64_writeU64_same, e, same]
 
 /-! ### The handover from its entry to its exit -/
 
@@ -1394,6 +1420,8 @@ theorem receivers_sized {arr data program : UInt64} {u : Unit} {s t : SvmState} 
   rw [reads q6] at g
   bx a7 q7 at g
   rw [reads q7] at g
+  bx a7' q7' at g
+  rw [reads q7'] at g
   bx a8 q8 at g
   have us := (us1.trans u1).trans (pool_uses q8 (by omega))
   bx b1 p1 at g

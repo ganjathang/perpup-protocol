@@ -4,7 +4,7 @@
 
   Checks on the premise about the System program in CurveTerms.lean (`Sizes`). The creation of the curve account is executed in
   states built from bytes, as `Creating` describes them: with the runtime model's own System program the run is accepted and the
-  account has the 576 bytes, and with one that accepts and does nothing the run is accepted too and the account stays empty. The
+  account has the 648 bytes, and with one that accepts and does nothing the run is accepted too and the account stays empty. The
   `#guard` lines are tests by evaluation, not proofs. That the state is one of those that the premise speaks of is proved
   (`creating_met`).
 -/
@@ -23,13 +23,13 @@ def new : UInt64 := scratch
 /-- A payer, a free curve address that holds `held` lamports, and the System program as account 7. -/
 def creating (held : UInt64) : SvmState :=
   let s : SvmState := { mem := fun _ => 0, stackSp := 0x200001000, callerProgramId := programBytes }
-  let s := putKey (putKey s prog programId) data mintKey
+  let s := putKey (putKey s prog programId) (new + New.offer) offerKey
   let s := account s 0 1 userKey (0, 0, 0, 0) 0
-  let s := (account s 1 0 (derived (curveAddress data) s) (0, 0, 0, 0) 0).writeU64 (base 1 + 72) held
+  let s := (account s 1 0 (derived (curveAddress (new + New.offer)) s) (0, 0, 0, 0) 0).writeU64 (base 1 + 72) held
   let s := account s 7 0 (0, 0, 0, 0) (0, 0, 0, 0) 0
   let s := { s with callerSlotOrigDataLens := fun y => some (s.readU64 (y + 80)) }
   putWords s [(new + New.payer, base 0), (new + New.system, base 7), (new + New.owner, prog), (new + New.program, prog),
-    (new + New.key, data), (new + New.rentBase, 1000000), (new + New.rentPerByte, 1000)]
+    (new + New.rentBase, 1000000), (new + New.rentPerByte, 1000)]
 
 /-- The length of the curve account after an accepted creation. -/
 def created (s : SvmState) : Option UInt64 :=

@@ -62,6 +62,7 @@ def feeKey : Words := (0xffff, 1, 2, 3)
 def treasuryKey : Words := (0x1234, 1, 2, 3)
 def payerKey : Words := (0x5678, 1, 2, 3)
 def mintKey : Words := (0x9999, 1, 2, 3)
+def offerKey : Words := (0x9a9b, 4, 5, 6)
 
 /-- A token account of `mint` held by `owner` with `amount`. -/
 def holding (s : SvmState) (i : UInt64) (key mint owner : Words) (amount : UInt64) : SvmState :=
@@ -86,12 +87,12 @@ def curveBump : UInt8 := 254
 def configBump : UInt8 := 254
 
 /-- The address the program derives for the pool, computed as `indexedDiff` computes it. -/
-def curveAddress (mint : UInt64) : SolanaM Words := do
+def curveAddress (offer : UInt64) : SolanaM Words := do
   let s ← stackAlloc 168
   addressTail s curveTag curveBump
   storeU16 s 8 0
   part (s + 40) 0 s 4
-  part (s + 40) 1 mint 32
+  part (s + 40) 1 offer 32
   part (s + 40) 2 (s + 8) 2
   part (s + 40) 3 (s + 4) 1
   part (s + 40) 4 prog 32
@@ -156,12 +157,12 @@ def pool (n : Numbers) : SvmState :=
   let s := account s 1 0 (0, 0, 0, 0) programId curveSize
   let s := putWords s [(c, curveMagic), (c + Crv.target, target), (c + Crv.virtualQuote, 19 * target + n.reserve),
     (c + Crv.virtualShares, 4000 * target - n.supply), (c + Crv.reserve, n.reserve), (c + Crv.feeBps, 100),
-    (c + Crv.feeHeld, n.feeHeld), (c + Crv.frozenAt, n.frozenAt)]
+    (c + Crv.buffer, n.feeHeld), (c + Crv.frozenAt, n.frozenAt)]
   let s := (s.writeU8 (c + Crv.phase) n.phase).writeU8 (c + Crv.bump) curveBump
   let s := putKey (putKey (putKey s (c + Crv.mint) mintKey) (c + Crv.shareMint) sharesKey) (c + Crv.escrow) escrowKey
-  let s := putKey (putKey s (c + Crv.feeEscrow) feeKey) (c + Crv.payer) payerKey
-  let s := putKey s (base 1 + 8) (derived (curveAddress (c + Crv.mint)) s)
-  let curve := derived (curveAddress (c + Crv.mint)) s
+  let s := putKey (putKey (putKey s (c + Crv.feeEscrow) feeKey) (c + Crv.payer) payerKey) (c + Crv.offer) offerKey
+  let s := putKey s (base 1 + 8) (derived (curveAddress (c + Crv.offer)) s)
+  let curve := derived (curveAddress (c + Crv.offer)) s
   let s := (account s 2 0 sharesKey tokenProgram mintSize).writeU64 (base 2 + 88 + Mint.supply) n.supply
   let s := holding s 3 holdingKey sharesKey userKey n.supply
   let s := account s 4 0 quoteMint tokenProgram mintSize
@@ -185,7 +186,7 @@ def place (s : SvmState) : Nat → List UInt64 → SvmState
 def programBytes : List UInt8 := [programId.1, programId.2.1, programId.2.2.1, programId.2.2.2].flatMap leBytes
 
 /-- The first word of the address of the pool, as `curveAddress` computes it. -/
-def curveWord : UInt64 := 10004732527894595278
+def curveWord : UInt64 := 12868596507123725047
 
 /-- The data length of the account of every role. -/
 def sizes : List (UInt64 × UInt64) :=
@@ -490,15 +491,15 @@ def sellNet (arr data program : UInt64) : SolanaM Unit := do
 
 /-! #### A purchase -/
 
-def buying : SvmState := withData (world {} trade) 1 [(data + 1, 10000000), (data + 9, 0), (data + 21, 0), (data + 29, 0)]
+def buying : SvmState := withData (world {} trade) 1 [(data + 1, 10000000), (data + 9, 0), (data + 21, 0)]
 def boughtNet : UInt64 := 9900990
 def boughtFee : UInt64 := 99010
 
 /-- The premises of `buy_pays` hold in `buying`. -/
 theorem buying_met : Input buying arr 10 ∧ Near buying data ∧ 2048 ≤ buying.stackSp.toNat ∧ buying.stackSp.toNat < ACC_MEM_LO.toNat ∧
-    data.toNat + 37 ≤ (buying.readU64 (arr + 8 * 1)).toNat ∧ Spaced room buying arr 10 ∧ Lengths room buying arr 10 ∧
+    data.toNat + 29 ≤ (buying.readU64 (arr + 8 * 1)).toNat ∧ Spaced room buying arr 10 ∧ Lengths room buying arr 10 ∧
     KeyApart buying arr 1 tradeWrites := by
-  have h := hypotheses_met (data_starts (n := {}) (roles := trade) 1 [(data + 1, 10000000), (data + 9, 0), (data + 21, 0), (data + 29, 0)] (by decide)) (by decide) (by simp [trade])
+  have h := hypotheses_met (data_starts (n := {}) (roles := trade) 1 [(data + 1, 10000000), (data + 9, 0), (data + 21, 0)] (by decide)) (by decide) (by simp [trade])
   obtain ⟨inp, d, deep, top, spaced, lens, keys, slot⟩ := h
   have deep2 := Nat.le_trans (show 2048 ≤ 4096 by decide) deep
   change ∀ (i : UInt64) (l : i.toNat < 10), _ at slot

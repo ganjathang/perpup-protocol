@@ -3,27 +3,43 @@
 
 // Accounts of one coin for the client's tests: a curve that is open, its DEX and a wallet's portfolio, and a node that
 // answers from them as a public one would.
-import {curveAddresses} from './addresses.mjs';
+import {curveAddresses, releasedCurveAddresses} from './addresses.mjs';
+import {offerId, offerKey} from './offer.mjs';
 import {decodeBase58, encodeBase58} from '../../../../client/lib/solana.mjs';
 
 import {MAGIC, SIZE} from './core-accounts.mjs';
 
 export const address = n => encodeBase58(Buffer.alloc(32, n));
 export const SITE = Object.fromEntries(['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint',
-  'tokenProgram', 'mint'].map((name, i) => [name, address(i + 1)]).concat([['epoch', 0], ['layout', 'g0004']]));
+  'tokenProgram', 'mint'].map((name, i) => [name, address(i + 1)]).concat([['epoch', 0], ['layout', 'g0004'],
+  ['terms', {target: 500_000_000n, curveFee: 95n, tradingFee: 25n}]]));
+/** The same as a configuration file has it. */
+export const CONFIG = {...SITE, terms: {target: '500000000', curveFee: 95, tradingFee: 25}};
 export const PORTFOLIO = address(41);
 
 
 const put = (data, offset, key) => decodeBase58(key, 32).copy(data, offset);
 
-/** An open curve of the coin: the fields that the client reads, at their places behind the magic. */
-function openCurve() {
-  const data = Buffer.alloc(576);
-  data.write('PUCURVE7', 'latin1');
+/** The same coin as the released line has it: its curve belongs to the coin alone, so the site names no terms. */
+const {terms: _, ...unnamed} = SITE;
+export const RELEASED_SITE = {...unnamed, layout: 'g0003'};
+
+/** An open curve of the coin in the line of `site`: the fields that the client reads, at their places behind the magic. */
+function openCurve({terms}) {
+  const data = Buffer.alloc(terms ? 648 : 576);
+  data.write(terms ? 'PUCURVE8' : 'PUCURVE7', 'latin1');
   put(data, 16, SITE.mint);
   put(data, 48, address(30));
+  if (terms) {
+    data.writeBigUInt64LE(terms.target, 176);
+    data.writeBigUInt64LE(terms.curveFee, 208);
+    data.writeBigUInt64LE(terms.tradingFee, 216);
+    offerId({coin: SITE.mint, ...terms}).copy(data, 576);
+  }
   return {owner: SITE.curve, data};
 }
+const curveAt = ({terms}) => (terms ? curveAddresses(SITE.curve, offerKey({coin: SITE.mint, ...terms}), SITE.epoch)
+  : releasedCurveAddresses(SITE.curve, SITE.mint, SITE.epoch)).curve;
 
 export function portfolio(owner, capital = 7n) {
   const data = Buffer.alloc(SIZE.portfolio);
@@ -42,8 +58,8 @@ export function dex() {
   return {owner: SITE.core, data};
 }
 
-/** The accounts of the coin by address. */
-export const coin = owner => new Map([[curveAddresses(SITE.curve, SITE.mint, SITE.epoch).curve, openCurve()], [SITE.dex, dex()],
+/** The accounts of the coin by address, in the line of `site`. */
+export const coin = (owner, site = SITE) => new Map([[curveAt(site), openCurve(site)], [SITE.dex, dex()],
   [PORTFOLIO, portfolio(owner)]]);
 
 /** Every blockhash that a node hands out is another one. */

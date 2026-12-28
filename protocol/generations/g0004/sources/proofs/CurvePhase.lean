@@ -402,7 +402,7 @@ theorem committed_phase {x plan : UInt64} {u : Unit} {s t : SvmState} (a : Accou
     t.mem (x + 88 + Crv.phase) = s.mem (x + 88 + Crv.phase) := by
   steps [commitSweep, Curve.count] at h
   obtain rfl := h
-  rw [counted (o := Crv.feeHeld) a (by decide) (by decide), counted (o := Crv.ownerlessHeld) a (by decide) (by decide),
+  rw [counted (o := Crv.buffer) a (by decide) (by decide), counted (o := Crv.ownerlessHeld) a (by decide) (by decide),
     counted (o := Crv.paidFees) a (by decide) (by decide), counted (o := Crv.paidOwnerless) a (by decide) (by decide),
     counted (o := Crv.paidDonations) a (by decide) (by decide)]
 

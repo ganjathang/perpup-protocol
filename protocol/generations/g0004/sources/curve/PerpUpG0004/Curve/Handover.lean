@@ -38,9 +38,10 @@ namespace PerpUpG0004.Curve
   SolanaM.require (← quoteKey (r + Rel.quoteMint)) errReleaseQuote
   return r
 
-/-- The pool is this mint's and epoch's address under the bound release's Wrapper, and it signed. -/
-@[noinline] def signingPool (pool : AccountView) (c r : Ptr) (bump : UInt8) : SolanaM Unit := do
-  let diff ← indexedDiff (packTag curveTag bump) (c + Crv.mint) (← loadU16 c Crv.epoch) (r + Rel.wrapper)
+/-- The pool is this curve's address under the bound release's Wrapper, and it signed. -/
+@[noinline] def signingPool (pool curve : AccountView) (r : Ptr) (bump : UInt8) : SolanaM Unit := do
+  let diff ← indexedDiff (packTag curveTag bump) (AccountView.keyPtr curve)
+    (← loadU16 (AccountView.dataPtr curve) Crv.epoch) (r + Rel.wrapper)
     (AccountView.keyPtr pool)
   SolanaM.require (diff == 0) errNotPool
   SolanaM.require (← AccountView.isSigner pool) errPoolUnsigned
@@ -155,7 +156,7 @@ namespace PerpUpG0004.Curve
   SolanaM.require (phase <= phaseFrozen && (← loadU64 c Crv.reserve) == (← loadU64 c Crv.target)) errNotFull
   let r ← boundRelease arr data c
   let pool ← acc arr 3
-  signingPool pool c r (← loadU8 data 9)
+  signingPool pool (← acc arr 0) r (← loadU8 data 9)
   let quote ← acc arr 9
   emptyReceiver (← acc arr 7) quote pool errReserveReceiver
   emptyReceiver (← acc arr 8) quote pool errBufferReceiver
@@ -164,7 +165,7 @@ namespace PerpUpG0004.Curve
   requireKey (← acc arr 14) (r + Rel.preState) errPreState
   freshEvidence (← acc arr 13) r
   SolanaM.require ((← balance (← acc arr 4)) >= (← loadU64 c Crv.reserve)) errReserveShort
-  SolanaM.require ((← loadU64 c Crv.feeHeld) >= (← bufferDue c)) errFeesShort
+  SolanaM.require ((← loadU64 c Crv.buffer) >= (← bufferDue c)) errFeesShort
 
 @[noinline] def handoverRecord (arr c : Ptr) (due : UInt64) : SolanaM Unit := do
   pubkeyCopy (c + Crv.pool) (← keyAt arr 3)
@@ -175,8 +176,9 @@ namespace PerpUpG0004.Curve
   storeU64 c Crv.vaultBefore (← balance (← acc arr 12))
   storeU64 c Crv.supply (← supply (← acc arr 6))
   storeU64 c Crv.escrowAfter ((← balance (← acc arr 4)) - (← loadU64 c Crv.reserve))
-  storeU64 c Crv.feeHeld ((← loadU64 c Crv.feeHeld) - due)
+  storeU64 c Crv.buffer ((← loadU64 c Crv.buffer) - due)
   storeU64 c Crv.bufferPaid due
+  storeU64 c Crv.capitalPaid (← loadU64 c Crv.reserve)
   storeU8 c Crv.phase phaseHandover
 
 /-- Sends `args` = [quote mint account, amount] to an empty receiver and reads both sides back. -/

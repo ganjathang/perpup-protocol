@@ -30,7 +30,7 @@ def isAt (s : SvmState) (x : List UInt8) (bump i : UInt64) : Bool :=
   digest x (graduating.readU8 (data + bump)) == s.readBytes (role s arr i + 8) 32
 
 def poolList (s : SvmState) (curve : UInt64) : List UInt8 :=
-  seeds poolTag (coinOf s (role s arr curve)) (epochOf s (role s arr curve))
+  seeds poolTag (nameOf s arr curve) (epochOf s (role s arr curve))
 def marketList (number : UInt64) : List UInt8 := seeds marketTag (nameOf graduating arr 1) (u64ToLeBytes number)
 
 /- What the theorems say of the two accepted runs: the reserved market is account 1 of the one and account 12 of the other, and

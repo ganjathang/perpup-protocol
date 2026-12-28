@@ -10,7 +10,7 @@ import {LAYOUTS, PORTFOLIO_SIZE} from '../../g0003/client/core-accounts.mjs';
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {MAGIC} from './core-accounts.mjs';
 import {nodeOf, parseSite} from './exit-cli.mjs';
-import {PORTFOLIO, SITE, address, coin, connection, portfolio} from './exit-fixtures.mjs';
+import {PORTFOLIO, RELEASED_SITE, SITE, address, coin, connection, portfolio} from './exit-fixtures.mjs';
 import {exitInstructions} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {RELEASED} from './lines.mjs';
@@ -59,16 +59,16 @@ test('an earlier release with the same head of a DEX is not taken for the releas
 
 test('any DEX of the recorded Core is read, whatever else the record names', async () => {
   const {programs} = manifest('2026-12-24-g0003-devnet.json');
-  const site = unnamed({...SITE, core: programs.core});
-  const accounts = new Map([...coin(WALLET), [SITE.dex, dexOf(136, {core: site.core})]]);
+  const site = unnamed({...RELEASED_SITE, core: programs.core});
+  const accounts = new Map([...coin(WALLET, site), [SITE.dex, dexOf(136, {core: site.core})]]);
   assert.deepEqual(await holdings(site, nodeOf(counting(accounts)), WALLET), []);
 });
 
 test('the named layout is the one the DEX has to have', async () => {
-  const site = {...SITE, core: address(90), layout: 'g0003'};
-  const accounts = new Map([...coin(WALLET), [SITE.dex, dexOf(136, {core: site.core})]]);
+  const site = {...RELEASED_SITE, core: address(90)};
+  const accounts = new Map([...coin(WALLET, site), ...coin(WALLET), [SITE.dex, dexOf(136, {core: site.core})]]);
   assert.deepEqual(await holdings(site, nodeOf(counting(accounts)), WALLET), []);
-  await refused({...site, layout: 'g0004'}, accounts, /cannot read the DEX/);
+  await refused({...SITE, core: site.core}, accounts, /cannot read the DEX/);
   assert.equal(parseSite(JSON.stringify(site)).layout, 'g0003');
   assert.throws(() => parseSite(JSON.stringify({...site, layout: 'g0005'})), /"g0003" or "g0004"/);
 });
@@ -85,10 +85,10 @@ test('sell and reopen read no DEX and need no layout', async () => {
 });
 
 test('the DEX must name the quote mint and the vault of the configuration, and a layout that is known', async () => {
-  const withDex = dex => new Map([...coin(WALLET), [SITE.dex, dex]]);
-  for (const size of [80, 136]) {
-    await refused({...SITE, layout: size === 136 ? 'g0003' : 'g0004'}, withDex(dexOf(size, {quoteMint: address(91)})), /disagrees with the chain: quoteMint/);
-    await refused({...SITE, layout: size === 136 ? 'g0003' : 'g0004'}, withDex(dexOf(size, {vault: address(92)})), /disagrees with the chain: vault/);
+  const withDex = (dex, site = SITE) => new Map([...coin(WALLET, site), [SITE.dex, dex]]);
+  for (const [size, site] of [[80, SITE], [136, RELEASED_SITE]]) {
+    await refused(site, withDex(dexOf(size, {quoteMint: address(91)}), site), /disagrees with the chain: quoteMint/);
+    await refused(site, withDex(dexOf(size, {vault: address(92)}), site), /disagrees with the chain: vault/);
   }
   await refused(SITE, withDex(dexOf(104)), /cannot read the DEX/);
 });

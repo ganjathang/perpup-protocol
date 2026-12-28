@@ -46,7 +46,6 @@ def components (x : Instr) : UInt64 := (byteArrayRead x.data Prop5.count.toNat).
 def functionOf (x : Instr) (arr : UInt64) : SolanaM Unit :=
   match byteArrayRead x.data 0 with
   | 0 => initializeConfig arr x.dataAt x.programAt
-  | 1 => setParams arr x.dataAt x.programAt
   | 2 => proposeOperator arr x.dataAt x.programAt
   | 3 => acceptOperator arr x.programAt
   | 4 => cancelOperator arr x.programAt
@@ -61,7 +60,7 @@ def functionOf (x : Instr) (arr : UInt64) : SolanaM Unit :=
 
 /-- The first byte, the count of accounts, the length of the data and the permitted pair of each operation. -/
 def operations (x : Instr) : List (UInt8 × Nat × Nat × UInt64) :=
-  [(0, 3, 65, noAlias), (1, 2, 25, noAlias), (2, 2, 41, noAlias), (3, 3, 1, noAlias), (4, 2, 1, noAlias),
+  [(0, 3, 49, noAlias), (2, 2, 41, noAlias), (3, 3, 1, noAlias), (4, 2, 1, noAlias),
     (5, 15 + 2 * (components x).toNat, Prop5.length.toNat, aliasOperatorPays), (6, 3, 1, noAlias), (7, 3, 1, noAlias),
     (8, 6, 44, aliasNoLastMarket), (9, 7, 220, noAlias), (10, 6, 1, noAlias),
     (13, 7, 1, noAlias)]
@@ -88,7 +87,7 @@ theorem accepted_given (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x
 /-- **An accepted `ReserveCurve`, from the loader's state.** The run was the one of `reserveCurve`, with the six accounts that the
     instruction names; its premises hold, but for the rule about the System program, which is needed if the slot address is
     System-owned and has zero data length (`Absent`); and with this rule the run has checked and written what `Reserved` says.
-    The mint and the epoch that `Reserved` reads from the data are those of the instruction. -/
+    The offer and the epoch that `Reserved` reads from the data are those of the instruction. -/
 theorem reserve_from_loader (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok u t)
     (op : byteArrayRead x.data 0 = 8) : ∃ s arr, Given x s arr 6 44 aliasNoLastMarket ∧
       reserveCurve arr x.dataAt x.programAt s = .ok u t ∧ Acc s arr 0 ≠ Acc s arr 3 ∧
@@ -111,7 +110,7 @@ theorem reserve_from_loader (b : x.Small) {u : Unit} {t : SvmState} (h : entrypo
 
 /-- **An accepted `CommitGraduation`, from the loader's state**, in the same way: the run was the one of `commitGraduation`, with
     seven different accounts, and with the rule about the System program it has checked and written what `Committed` says.
-    What `Committed` reads from the data is what the instruction names there: the mint, the epoch, the sequence of the release, the
+    What `Committed` reads from the data is what the instruction names there: the offer, the epoch, the sequence of the release, the
     unit and the five keys from byte 52 on. -/
 theorem commit_from_loader (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok u t)
     (op : byteArrayRead x.data 0 = 9) : ∃ s arr, Given x s arr 7 220 noAlias ∧

@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import {Connection} from '../../../../client/lib/solana.mjs';
 import {run} from './exit-cli.mjs';
-import {SITE, address, coin} from './exit-fixtures.mjs';
+import {CONFIG, SITE, address, coin} from './exit-fixtures.mjs';
 
 const WALLET = address(40);
 
@@ -39,7 +39,7 @@ async function status(t, fetchImpl) {
   const dir = mkdtempSync(join(tmpdir(), 'node-errors-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
   const config = join(dir, 'site.json');
-  writeFileSync(config, JSON.stringify(SITE));
+  writeFileSync(config, JSON.stringify(CONFIG));
   const printed = [];
   const done = run(['status', '--wallet', WALLET, '--rpc', 'http://node', '--config', config],
     {connectionOf: url => new Connection(url, {fetchImpl}), print: line => printed.push(line)});
@@ -81,7 +81,7 @@ const SECRET_URL = 'https://node.example/v2/KEY123?api-key=KEY123';
 async function failure(t, {url = SECRET_URL, extra = [], fetchImpl, connectionOf = at => new Connection(at, {fetchImpl}), command = ['status']}) {
   const dir = mkdtempSync(join(tmpdir(), 'node-errors-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
-  writeFileSync(join(dir, 'site.json'), JSON.stringify(SITE));
+  writeFileSync(join(dir, 'site.json'), JSON.stringify(CONFIG));
   const printed = [];
   const error = await run([...command, '--wallet', WALLET, '--rpc', url, '--config', join(dir, 'site.json'), ...extra],
     {connectionOf, print: line => printed.push(line)}).then(() => assert.fail(`answered ${printed}`), found => found);

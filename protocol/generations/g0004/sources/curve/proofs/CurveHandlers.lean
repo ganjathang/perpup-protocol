@@ -464,7 +464,7 @@ theorem sold_reserve {x shares out fee : UInt64} {u : Unit} {s t : SvmState} (a 
   obtain ⟨_, _, rfl, _, rfl, _, _, _, rfl, rfl⟩ := h
   have r : (x + 88 + Crv.reserve).toNat = x.toNat + 88 + 200 := record_at a (by decide)
   rw [reserve_word (o := Crv.virtualShares) a (by decide) (by decide), reserve_word (o := Crv.virtualQuote) a (by decide) (by decide),
-    SvmState.readU64_writeU64_same, reserve_word (o := Crv.feeHeld) a (by decide) (by decide),
+    SvmState.readU64_writeU64_same, reserve_word (o := Crv.buffer) a (by decide) (by decide),
     reserve_word (o := Crv.feeAccrued) a (by decide) (by decide)]
 
 /-- A restart of the price path leaves no recorded reserve. -/
@@ -1212,8 +1212,8 @@ theorem bought_reserve {x net fee minted : UInt64} {u : Unit} {s t : SvmState} (
   steps [buyRecord, Curve.count, Curve.credit, Curve.add] at h
   obtain ⟨-, h⟩ := h
   have earlier (v : SvmState) (p q : UInt64) :
-      ((v.writeU64 (x + 88 + Crv.feeAccrued) p).writeU64 (x + 88 + Crv.feeHeld) q).readU64 (x + 88 + Crv.reserve) = v.readU64 (x + 88 + Crv.reserve) := by
-    rw [reserve_word (o := Crv.feeHeld) a (by decide) (by decide), reserve_word (o := Crv.feeAccrued) a (by decide) (by decide)]
+      ((v.writeU64 (x + 88 + Crv.feeAccrued) p).writeU64 (x + 88 + Crv.buffer) q).readU64 (x + 88 + Crv.reserve) = v.readU64 (x + 88 + Crv.reserve) := by
+    rw [reserve_word (o := Crv.buffer) a (by decide) (by decide), reserve_word (o := Crv.feeAccrued) a (by decide) (by decide)]
   have later (v : SvmState) (p q r : UInt64) :
       (((v.writeU64 (x + 88 + Crv.reserve) p).writeU64 (x + 88 + Crv.virtualQuote) q).writeU64 (x + 88 + Crv.virtualShares) r).readU64
         (x + 88 + Crv.reserve) = p := by
@@ -1712,7 +1712,7 @@ theorem buy_settle {K W : UInt64 → Prop} {arr net fee minted : UInt64} {s : Sv
 /-- `buy_pays` below, with the premise about the accounts as `Fenced`. -/
 theorem buy_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr 10) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
-    (beside : data.toNat + 37 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
+    (beside : data.toNat + 29 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let c := P 1 + 88
     let bps := s.readU64 (c + Crv.feeBps)
@@ -2154,7 +2154,7 @@ instance (c p : UInt64) : Silent (commitSweep c p) := by silent [commitSweep]
 def held (s : SvmState) (a : UInt64) : UInt64 := s.readU64 (a + 88 + Tok.amount)
 
 /-- The part of the fee escrow that stays in an open curve: the fees up to the contribution to the insurance buffer. -/
-def keptFees (s : SvmState) (c : UInt64) : UInt64 := min (s.readU64 (c + Crv.feeHeld)) (s.readU64 (c + Crv.target) * BUFFER_SEED_BPS / BPS)
+def keptFees (s : SvmState) (c : UInt64) : UInt64 := min (s.readU64 (c + Crv.buffer)) (s.readU64 (c + Crv.target) * BUFFER_SEED_BPS / BPS)
 
 /-- The account at `a` is a token account whose owner is the treasury. -/
 def Treasury (s : SvmState) (a : UInt64) : Prop :=
@@ -2380,7 +2380,7 @@ theorem committed_reserve {x plan : UInt64} {u : Unit} {s t : SvmState} (a : Acc
     t.readU64 (x + 88 + Crv.reserve) = s.readU64 (x + 88 + Crv.reserve) := by
   steps [commitSweep, Curve.count] at h
   obtain rfl := h
-  rw [reserve_word (o := Crv.feeHeld) a (by decide) (by decide), reserve_word (o := Crv.ownerlessHeld) a (by decide) (by decide),
+  rw [reserve_word (o := Crv.buffer) a (by decide) (by decide), reserve_word (o := Crv.ownerlessHeld) a (by decide) (by decide),
     reserve_word (o := Crv.paidFees) a (by decide) (by decide), reserve_word (o := Crv.paidOwnerless) a (by decide) (by decide),
     reserve_word (o := Crv.paidDonations) a (by decide) (by decide)]
 
@@ -2535,7 +2535,7 @@ theorem sweep_within {arr program : UInt64} {s : SvmState} (inp : Input s arr 7)
     have n2 : Near s (P 2) := (near (inp.acc 2 (by decide)) top).1
     have e2 : P 2 + 88 + Tok.amount = P 2 + 152 := by rw [UInt64.add_assoc]; rfl
     unfold held keptFees
-    rw [e2, up.word n2 (show (152 : UInt64).toNat ≤ 4096 by decide), up.word nc (show Crv.feeHeld.toNat ≤ 4096 by decide),
+    rw [e2, up.word n2 (show (152 : UInt64).toNat ≤ 4096 by decide), up.word nc (show Crv.buffer.toNat ≤ 4096 by decide),
       up.word nc (show Crv.target.toNat ≤ 4096 by decide)]
   rw [fees] at feeOut
   rw [out1] at reserveOut
@@ -2644,7 +2644,7 @@ theorem sell_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 
     the accounts that the calls may write, a successful run raises the recorded reserve by exactly the price. -/
 theorem buy_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 10) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
-    (beside : data.toNat + 37 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
+    (beside : data.toNat + 29 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let c := P 1 + 88
     let bps := s.readU64 (c + Crv.feeBps)

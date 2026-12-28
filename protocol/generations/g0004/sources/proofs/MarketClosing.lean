@@ -29,7 +29,7 @@ open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.LpCollected (role)
 open PerpUpG0004.LpCohortCalls (coreProgram)
 open PerpUpG0004.ReservationProofs
-open PerpUpG0004.MarketUse (Serves coinOf epochOf)
+open PerpUpG0004.MarketUse (Serves epochOf)
 
 /-! ### The call -/
 
@@ -67,7 +67,7 @@ theorem reserve_call {arr data program keys c ceiling buf seeds : UInt64} {s m n
     (nd : Near s data) (ng : Near s program) (spaced : Spaced (roomOf s) s arr 10) (lens : Recorded s arr 10) :
     Block s x arr buf ∧ (∀ i : UInt64, i.toNat < 10 → readPubkey x (role s arr i + 8) = nameOf s arr i) ∧
       nameOf s arr 8 = coreProgram ∧ x.mem (buf + 328) = 2 ∧ buf.toNat + 736 < 2 ^ 64 ∧ ∃ P,
-        Serves (readPubkey s program) (coinOf s (role s arr 5)) (epochOf s (role s arr 5)) (s.readU64 (data + 1)) P
+        Serves (readPubkey s program) (nameOf s arr 5) (epochOf s (role s arr 5)) (s.readU64 (data + 1)) P
           (nameOf s arr 1) ∧
         Words x (buf.toNat + 329) (terms ceiling (readPubkey m (keys + Keys.reward)) P (nameOf s arr 0)) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl

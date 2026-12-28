@@ -1,57 +1,93 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The target and the fee of a new curve: the opener signs both, and the curve opens with these or not at all.
+// The three terms of a new curve: the opener chooses and signs them, the Curve makes the address from them, and the curve
+// opens with these or not at all.
 
+const OPEN_COIN: usize = 1;
 const OPEN_TARGET: usize = 59;
-const OPEN_FEE: usize = 67;
-const OPEN_BYTES: usize = 75;
+const OPEN_CURVE_FEE: usize = 67;
+const OPEN_TRADING_FEE: usize = 69;
+const OPEN_BYTES: usize = 71;
 const ERR_MALFORMED: u32 = 1152;
 const ERR_OPENING_TERMS: u32 = 1165;
-const ERR_OPENING_CHANGED: u32 = 1199;
+const ERR_CURVE: u32 = 1191;
+const USDC_UNIT: u64 = 1_000_000;
+const DAY: u64 = 86_400;
 
-/// The Register's config with other terms for the next curve, set by its operator.
-fn sets_terms(world: &mut World, target: u64, fee: u64) {
-    let ix = ix_set_params(world, target, fee);
-    world.takes("SetParams", &[ix], &[&operator()]);
+/// The instruction with `value` in place of the two bytes of its data at `at`.
+fn signing16(ix: &Instruction, at: usize, value: u16) -> Instruction { edited(ix, |data, _| put(data, at, &value.to_le_bytes())) }
+
+/// The packet read by its offsets alone.
+fn terms_in(data: &[u8]) -> (usize, Offer) {
+    let short = |at: usize| u16::from_le_bytes([data[at], data[at + 1]]);
+    (data.len(), Offer { target: u64_at(data, OPEN_TARGET), curve_fee: short(OPEN_CURVE_FEE), trading_fee: short(OPEN_TRADING_FEE) })
 }
 
-fn config_terms(world: &World) -> (u64, u64) {
-    let config = world.data(config_key());
-    (u64_at(&config, 176), u64_at(&config, 184))
-}
-
-/// The packet read by its offsets alone: `(length, target, fee)`.
-fn terms_in(message: &[u8]) -> (usize, u64, u64) {
-    let word = |at: usize| u64::from_le_bytes(message[at..at + 8].try_into().unwrap());
-    (message.len(), word(59), word(67))
+/// The terms and the offer that a curve record states.
+fn terms_of(curve: &CurveV1) -> (Offer, Address) {
+    let short = |at: usize| u16::try_from(curve.u(at)).unwrap();
+    (Offer { target: curve.u(crv::TARGET), curve_fee: short(crv::FEE_BPS), trading_fee: short(crv::TRADING_FEE) }, curve.key(crv::OFFER))
 }
 
 #[test]
 fn a_curve_opens_with_the_terms_that_were_signed() {
     let world = World::with_head(&[]);
     let site = site_a();
-    let (target, fee) = config_terms(&world);
     let ix = ix_open(&world, &site);
-    assert_eq!(terms_in(&ix.data), (OPEN_BYTES, target, fee));
+    assert_eq!(terms_in(&ix.data), (OPEN_BYTES, OFFER));
     let mut after = world.clone();
     let out = send(&mut after, &[&opener()], &[compute_limit(1_400_000), ix.clone()]);
     assert!(out.accepted, "{} from {}", out.error, out.program);
     println!("[measure] Open: {} CU, {} bytes, depth {}", out.cu, out.bytes, out.max_invoke_depth);
     assert!(out.bytes <= 1_232, "{} bytes", out.bytes);
     let curve = after.curve(&site);
-    assert_eq!((curve.u(crv::TARGET), curve.u(crv::FEE_BPS)), (target, fee));
+    assert_eq!((curve.0.len(), terms_of(&curve)), (648, (OFFER, OFFER.id(site.mint))));
 
+    // Other terms than those of the address, each inside its range.
     let opener = opener();
     for (label, bad) in [
-        ("another target", signing(&ix, OPEN_TARGET, target + 1)),
-        ("a lower target", signing(&ix, OPEN_TARGET, target - 1)),
-        ("another fee", signing(&ix, OPEN_FEE, fee + 1)),
-        ("a lower fee", signing(&ix, OPEN_FEE, fee - 1)),
-        ("both exchanged", signing(&signing(&ix, OPEN_TARGET, fee), OPEN_FEE, target)),
-        ("no terms", signing(&signing(&ix, OPEN_TARGET, 0), OPEN_FEE, 0)),
+        ("another target", signing(&ix, OPEN_TARGET, TARGET + USDC_UNIT)),
+        ("a lower target", signing(&ix, OPEN_TARGET, TARGET - USDC_UNIT)),
+        ("another curve fee", signing16(&ix, OPEN_CURVE_FEE, OFFER.curve_fee + 1)),
+        ("a lower curve fee", signing16(&ix, OPEN_CURVE_FEE, OFFER.curve_fee - 1)),
+        ("another trading fee", signing16(&ix, OPEN_TRADING_FEE, OFFER.trading_fee + 1)),
+        ("another epoch", signing16(&ix, 33, 1)),
     ] {
-        world.refused_untouched(label, &[bad], &[&opener], Expect::Code("Curve", ERR_OPENING_CHANGED));
+        world.refused_untouched(label, &[bad], &[&opener], Expect::Code("Curve", ERR_CURVE));
+    }
+    let coin = edited(&ix, |data, _| put(data, OPEN_COIN, site_b().mint.as_ref()));
+    world.refused_untouched("another coin in the data", &[coin.clone()], &[&opener], Expect::Code("Curve", ERR_MALFORMED));
+    let coin = edited(&coin, |_, accounts| accounts[11] = r(site_b().mint));
+    world.refused_untouched("another coin", &[coin], &[&opener], Expect::Code("Curve", ERR_CURVE));
+}
+
+/// The offer is computed from the terms: an address or a digest that the caller brings along is no substitute.
+#[test]
+fn an_address_that_does_not_follow_from_the_terms_is_refused() {
+    let world = World::with_head(&[]);
+    let (site, opener) = (site_a(), opener());
+    let ix = ix_open(&world, &site);
+    let other = Site::with(site.mint, Offer { trading_fee: 1_000, ..OFFER }, 0);
+    let by_coin = pda(curve_program(), &[b"curv", site.mint.as_ref(), &0u16.to_le_bytes()]).0;
+    for (label, key) in [("the curve of another offer", other.key), ("the curve of the next epoch", Site::at(site.mint, 1).key),
+        ("an address from the coin alone", by_coin), ("any address", named("any address"))] {
+        let bad = edited(&ix, |_, accounts| accounts[1].pubkey = key);
+        world.refused_untouched(label, &[bad], &[&opener], Expect::Code("Curve", ERR_CURVE));
+    }
+    for (at, key, label) in [(2, other.shares(0), "share mint"), (3, other.escrow(), "reserve escrow"), (4, other.fee_escrow(), "fee escrow")] {
+        let bad = edited(&ix, |_, accounts| accounts[at].pubkey = key);
+        world.refused_untouched(label, &[bad], &[&opener], Expect::Code("Curve", ERR_CURVE));
+    }
+    // The offer itself, or 32 other bytes, behind the terms: the data have one length.
+    for hash in [site.offer, other.offer] {
+        let bad = edited(&ix, |data, _| data.extend(hash.as_ref()));
+        world.refused_untouched("a digest in the data", &[bad], &[&opener], Expect::Code("Curve", ERR_MALFORMED));
+    }
+    // The Register derives the slot from the offer that the curve record states.
+    for (label, key) in [("the slot of another offer", slot_key(other.offer)), ("a slot of the coin alone", slot_key(site.mint))] {
+        let bad = edited(&ix, |_, accounts| accounts[9].pubkey = key);
+        world.refused_untouched(label, &[bad], &[&opener], Expect::Code("Register", 1252));
     }
 }
 
@@ -60,52 +96,63 @@ fn an_opening_of_another_length_is_refused() {
     let world = World::with_head(&[]);
     let ix = ix_open(&world, &site_a());
     let opener = opener();
-    let released = ix_open_with(&world, &site_a(), &[]);
-    assert_eq!(released.data.len(), 59);
-    world.refused_untouched("the released length", &[released], &[&opener], Expect::Code("Curve", ERR_MALFORMED));
-    for length in [OPEN_FEE, OPEN_BYTES - 1, OPEN_BYTES + 1, OPEN_BYTES + 8] {
-        let mut other = ix.clone();
-        other.data.resize(length, 0);
+    for length in [OPEN_TARGET, OPEN_CURVE_FEE, OPEN_TRADING_FEE, OPEN_BYTES - 1, OPEN_BYTES + 1, 75] {
+        let other = edited(&ix, |data, _| data.resize(length, 0));
         world.refused_untouched(&format!("{length} bytes"), &[other], &[&opener], Expect::Code("Curve", ERR_MALFORMED));
     }
 }
 
-/// The config changes between the signature and the execution: the opening is refused, and one signed for the new terms opens.
+/// Each end of each range opens a curve, and one step beyond it opens nothing, under the address of these very terms.
 #[test]
-fn a_change_of_the_config_does_not_reach_an_opening_already_signed() {
+fn the_ranges_hold_at_both_ends() {
     let world = World::with_head(&[]);
-    let (target, fee) = config_terms(&world);
-    let site = site_a();
-    let ix = ix_open(&world, &site);
     let opener = opener();
-    for (label, terms) in [("target", (target * 2, fee)), ("fee", (target, fee - 1)), ("both", (target * 2, fee - 1))] {
-        let mut changed = world.clone();
-        sets_terms(&mut changed, terms.0, terms.1);
-        changed.refused_untouched(label, &[ix.clone()], &[&opener], Expect::Code("Curve", ERR_OPENING_CHANGED));
-        let next = ix_open(&changed, &site);
-        changed.takes(label, &[next], &[&opener]);
-        let curve = changed.curve(&site);
-        assert_eq!((curve.u(crv::TARGET), curve.u(crv::FEE_BPS)), terms, "{label}");
+    for terms in [
+        Offer { target: USDC_UNIT, ..OFFER }, Offer { target: 1_000_000 * USDC_UNIT, ..OFFER }, Offer { curve_fee: 80, ..OFFER },
+        Offer { curve_fee: 9_999, ..OFFER }, Offer { trading_fee: 10, ..OFFER }, Offer { trading_fee: 1_000, ..OFFER },
+    ] {
+        let site = Site::with(named("mint A"), terms, 0);
+        let mut world = world.clone();
+        world.takes(&format!("{terms:?}"), &[compute_limit(1_400_000), ix_open(&world, &site)], &[&opener]);
+        assert_eq!(terms_of(&world.curve(&site)), (terms, site.offer));
     }
-    // Set back to the signed values, the packet is as good as before.
-    let mut back = world.clone();
-    sets_terms(&mut back, target * 2, fee);
-    sets_terms(&mut back, target, fee);
-    back.takes("set back", &[ix], &[&opener]);
+    for terms in [
+        Offer { target: 0, ..OFFER }, Offer { target: USDC_UNIT - 1, ..OFFER }, Offer { target: USDC_UNIT + 1, ..OFFER },
+        Offer { target: 1_000_000 * USDC_UNIT + 1, ..OFFER }, Offer { target: 1_000_001 * USDC_UNIT, ..OFFER }, Offer { target: u64::MAX, ..OFFER },
+        Offer { curve_fee: 0, ..OFFER }, Offer { curve_fee: 79, ..OFFER }, Offer { curve_fee: 10_000, ..OFFER }, Offer { curve_fee: u16::MAX, ..OFFER },
+        Offer { trading_fee: 0, ..OFFER }, Offer { trading_fee: 9, ..OFFER }, Offer { trading_fee: 1_001, ..OFFER }, Offer { trading_fee: u16::MAX, ..OFFER },
+    ] {
+        let ix = ix_open(&world, &Site::with(named("mint A"), terms, 0));
+        assert_eq!(terms_in(&ix.data), (OPEN_BYTES, terms));
+        world.refused_untouched(&format!("{terms:?}"), &[ix], &[&opener], Expect::Code("Curve", ERR_OPENING_TERMS));
+    }
 }
 
-/// The ranges compiled into the Curve hold for a signed value too: terms outside them open nothing.
+/// No key of ours has a say in the terms: the operator's instruction for them is gone, and the config has zeros in their place.
 #[test]
-fn the_signature_does_not_widen_the_ranges() {
+fn the_config_holds_no_terms() {
     let world = World::with_head(&[]);
-    let (target, fee) = config_terms(&world);
-    let opener = opener();
-    for (label, at, value) in [("target", 176, 1), ("target", 176, u64::MAX), ("fee", 184, 0), ("fee", 184, 10_000)] {
-        let mut outside = world.clone();
-        outside.patch_u64(config_key(), at, value);
-        let ix = ix_open(&outside, &site_a());
-        let expected = if at == 176 { (OPEN_BYTES, value, fee) } else { (OPEN_BYTES, target, value) };
-        assert_eq!(terms_in(&ix.data), expected);
-        outside.refused_untouched(label, &[ix], &[&opener], Expect::Code("Curve", ERR_OPENING_TERMS));
+    let config = world.data(config_key());
+    assert_eq!((config.len(), &config[168..192]), (256, &[0u8; 24][..]));
+    for size in [1, 25] {
+        let mut data = vec![0u8; size];
+        data[0] = 1;
+        let ix = Instruction { program_id: register(), accounts: vec![rs(operator().pubkey()), w(config_key())], data };
+        world.refused_untouched("the retired opcode 1", &[ix], &[&operator()], Expect::Runtime("Register", "InvalidInstructionData"));
+    }
+}
+
+/// A platform can announce its releases by up to one day.
+#[test]
+fn the_notice_is_at_most_one_day() {
+    let world = World::programs(&[]);
+    let bootstrap = bootstrap();
+    for notice in [0, 1, DAY] {
+        let mut world = world.clone();
+        world.takes(&format!("a notice of {notice}"), &[ix_initialize_with(&world, notice)], &[&bootstrap]);
+        assert_eq!(u64_at(&world.data(config_key()), 192), notice);
+    }
+    for notice in [DAY + 1, u64::MAX] {
+        world.refused_untouched("a longer notice", &[ix_initialize_with(&world, notice)], &[&bootstrap], Expect::Code("Register", 1263));
     }
 }
