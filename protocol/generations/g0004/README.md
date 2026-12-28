@@ -295,8 +295,8 @@ The harness compares balances and the share supply on its runs.
 
 ## Compute
 
-A transaction may use at most 1,400,000 compute units. Measured in the harness: `ReserveMarket` 20,582, with the filling
-purchase 27,099; publication, `Graduate` and `FinalizeHandover` together 143,036; a first trade 10,015.
+A transaction may use at most 1,400,000 compute units. Measured in the harness: `ReserveMarket` 20,590, with the filling
+purchase 27,104; publication, `Graduate` and `FinalizeHandover` together 144,481; a first trade 10,015.
 
 These depend on the pool's addresses. Every program address is searched by trying bumps from 255 downwards, and each
 further try costs 1,500 units, so another pool or other program identities measure differently. There is no fixed upper
