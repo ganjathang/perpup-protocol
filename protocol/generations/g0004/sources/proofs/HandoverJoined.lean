@@ -23,7 +23,7 @@ open LeanSVM LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Ca
   PerpUpG0004.EntryProofs
 open PerpUpG0004.GraduationProofs (held)
 open PerpUpG0004.HandoverMoney (nth written Paying supplyAt)
-open PerpUpG0004.Curve (handover Tok.amount Mint.supply tokenSize mintSize Crv.target Crv.reserve BUFFER_SEED_BPS BPS)
+open PerpUpG0004.Curve (handover Tok.amount Mint.supply tokenSize mintSize Crv.target Crv.reserve Crv.pot Crv.poolPart curveSize)
 open PerpUpG0004.Wrapper (callHandover tokenAmount Mkt.buffer Pfl.capital)
 
 /-! ### The run, with the state before the call -/
@@ -127,14 +127,17 @@ theorem seats : ∀ j : UInt64, j.toNat < 15 → (seat j).toNat < 30 := by
   exact all ⟨j.toNat, l⟩
 
 /-- **The money of a market start, from the curve's escrows to the pool.** An accepted `graduate` runs from `s` to `t`. The curve
-    record, account 24, names at the entry a reserve `R` and a target, and `B` is the buffer, `target * 80 / 10000`, in 64-bit
-    arithmetic. The Curve's `handover` ran for the Wrapper's call (`Ran`). Then, with every account the one that the list named in
-    `s`:
-    * the curve's reserve escrow ends with exactly `R` less and its fee escrow with exactly `B` less than at the entry, and the
+    record, account 24, names at the entry a reserve `R`, and its buffer, pot and part of the pool are together `K`. `X` is what
+    pot and part of the pool add to the capital: both, but no more than the supply above the target. The Curve's `handover` ran for
+    the Wrapper's call (`Ran`). Then, with every account the one that the list named in `s`:
+    * the supply was at least the target;
+    * the curve's reserve escrow ends with exactly `R` less and its fee escrow with exactly `K` less than at the entry, and the
       supply of the share mint is what it was;
-    * both receivers had no data at the entry, held exactly `R` and `B` when the call returned, and the buffer receiver ends empty;
-    * Core's vault ends with its balance at the entry and `R + B`, the sums in 64-bit arithmetic;
-    * the pool's capital in Core is `R`, and the market's buffer is `B` more than when the call returned.
+    * both receivers had no data at the entry, held exactly `R + X` and `K - X` when the call returned, and the buffer receiver
+      ends empty;
+    * Core's vault ends with its balance at the entry and what the two receivers held, the sums in 64-bit arithmetic;
+    * the pool's capital in Core is what the reserve receiver held, and the market's buffer is more than when the call returned by
+      what the buffer receiver held.
     The market's buffer is not compared with the entry: before the `handover` the Adapter's `Crank` gets the market as writable, and
     anybody may have paid into the buffer of a reserved market. Nor is it said that the reserve receiver ends empty. What is
     said about `t` is about the words in memory where these fields lie. That the vault, the portfolio, the market and the
@@ -142,16 +145,22 @@ theorem seats : ∀ j : UInt64, j.toNat < 15 → (seat j).toNat < 30 := by
 theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64} {space : UInt64 → Nat} {s n a t x y : SvmState}
     (r : Cut arr data program ctx values clock c s n a t) (e : Start s arr) (lens : Recorded s arr 30) (who : Parties s arr)
     (ran : Ran arr data n a arr' ix id space x y) :
-    let R := s.readU64 (s.readU64 (arr + 8 * 24) + 88 + Crv.reserve)
-    let B := s.readU64 (s.readU64 (arr + 8 * 24) + 88 + Crv.target) * BUFFER_SEED_BPS / BPS
-    (later s t arr 25 tokenAmount).toNat + R.toNat = (held s arr 25 tokenAmount).toNat ∧
-      (later s t arr 26 tokenAmount).toNat + B.toNat = (held s arr 26 tokenAmount).toNat ∧
+    let crv := s.readU64 (arr + 8 * 24)
+    let R := s.readU64 (crv + 88 + Crv.reserve)
+    let K := CurveRecord.kept s crv
+    let X := min (CurveRecord.at_ s crv Crv.pot + CurveRecord.at_ s crv Crv.poolPart)
+      ((held s arr 9 Mint.supply).toNat - (s.readU64 (crv + 88 + Crv.target)).toNat)
+    (s.readU64 (crv + 88 + Crv.target)).toNat ≤ (held s arr 9 Mint.supply).toNat ∧
+      (later s t arr 25 tokenAmount).toNat + R.toNat = (held s arr 25 tokenAmount).toNat ∧
+      (later s t arr 26 tokenAmount).toNat + K = (held s arr 26 tokenAmount).toNat ∧
       later s t arr 9 Mint.supply = held s arr 9 Mint.supply ∧
       s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧ s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 ∧
-      later s a arr 8 tokenAmount = R ∧ later s a arr 19 tokenAmount = B ∧ later s t arr 19 tokenAmount = 0 ∧
-      later s t arr 11 tokenAmount = held s arr 11 tokenAmount + (R + B) ∧
-      later s t arr 15 Pfl.capital = R ∧ later s t arr 12 Mkt.buffer = later s a arr 12 Mkt.buffer + B := by
-  intro R B
+      (later s a arr 8 tokenAmount).toNat = R.toNat + X ∧ (later s a arr 19 tokenAmount).toNat + X = K ∧
+      later s t arr 19 tokenAmount = 0 ∧
+      later s t arr 11 tokenAmount = held s arr 11 tokenAmount + (later s a arr 8 tokenAmount + later s a arr 19 tokenAmount) ∧
+      later s t arr 15 Pfl.capital = later s a arr 8 tokenAmount ∧
+      later s t arr 12 Mkt.buffer = later s a arr 12 Mkt.buffer + later s a arr 19 tokenAmount := by
+  intro crv R K X
   obtain ⟨m, c', first, calls⟩ := r.before
   have g := reached_at e.toLaid first calls r.call
   obtain ⟨z1, z2, w1, w2, -, w3, w4, w5, w6⟩ := graduate_vault_delta r.run e lens who.vault
@@ -207,7 +216,7 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
     · rw [f0.key, f6.key, key 24 (by decide), key 9 (by decide)]; exact who.curve 9 (by decide)
     · rw [f0.key, f7.key, key 24 (by decide), key 8 (by decide)]; exact who.curve 8 (by decide)
     · rw [f0.key, f8.key, key 24 (by decide), key 19 (by decide)]; exact who.curve 19 (by decide)
-  obtain ⟨p7, p4, p8, p5, p6⟩ := HandoverMoney.handover_conserves ran.run ran.laid ran.room ran.spaced ran.lengths others
+  obtain ⟨px, above, p7, p4, p8, p5, p6, -⟩ := HandoverMoney.handover_conserves ran.run ran.laid ran.room ran.spaced ran.lengths others
   obtain ⟨l7, l8⟩ := HandoverMoney.receivers_sized ran.run ran.laid ran.room
   -- lengths
   have n165 : tokenSize.toNat = 165 := rfl
@@ -227,8 +236,13 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
   -- the words that the Curve read
   have reserve : x.readU64 (nth x arr' 0 + 88 + Crv.reserve) = R :=
     (f0.word (by rw [q24]; decide)).trans (n24.word (acc_ 24 (by decide)) (by decide))
-  have target : x.readU64 (nth x arr' 0 + 88 + Crv.target) = s.readU64 (s.readU64 (arr + 8 * 24) + 88 + Crv.target) :=
-    (f0.word (by rw [q24]; decide)).trans (n24.word (acc_ 24 (by decide)) (by decide))
+  have counter (o : UInt64) (l : o.toNat + 8 ≤ 648) : x.readU64 (nth x arr' 0 + 88 + o) = s.readU64 (crv + 88 + o) :=
+    (f0.word (by rw [q24, show curveSize.toNat = 648 from rfl]; exact l)).trans (n24.word (acc_ 24 (by decide)) (by omega))
+  have counted (o : UInt64) (l : o.toNat + 8 ≤ 648) : CurveRecord.at_ x (nth x arr' 0) o = CurveRecord.at_ s crv o :=
+    congrArg UInt64.toNat (counter o l)
+  have whole : CurveRecord.kept x (nth x arr' 0) = K := by
+    unfold CurveRecord.kept
+    rw [counted _ (by decide), counted _ (by decide), counted _ (by decide)]; rfl
   have o64 : Tok.amount.toNat = 64 := rfl
   have w64 : tokenAmount.toNat = 64 := rfl
   have o36 : Mint.supply.toNat = 36 := rfl
@@ -259,13 +273,16 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
     unfold HandoverMoney.held
     exact (back 8 19 (by decide) (by decide) (by decide)).word (by rw [s8]; decide)
   rw [reserve] at p7 p4
-  rw [target] at p8 p5
-  have eR := w1.symm.trans (a7.trans p7)
-  have eB := w2.symm.trans (a8.trans p8)
-  rw [eR, eB] at w4
-  rw [eB] at w5
-  rw [eR] at w6
-  exact ⟨by rw [t4, ← h4]; exact p4, by rw [t5, ← h5]; exact p5, t6.trans (p6.trans h6), z1, z2, a7.trans p7, a8.trans p8, w3, w4,
-    w6, w5⟩
+  rw [h6, counter _ (by decide)] at above
+  rw [h6, counted _ (by decide), counted _ (by decide), counter _ (by decide)] at px
+  rw [whole] at p8 p5
+  rw [px] at p7 p8
+  have e7 := w1.symm
+  have e8 := w2.symm
+  rw [e7, e8] at w4
+  rw [e8] at w5
+  rw [e7] at w6
+  exact ⟨above, by rw [t4, ← h4]; exact p4, by rw [t5, ← h5]; exact p5, t6.trans (p6.trans h6), z1, z2, by rw [a7]; exact p7,
+    by rw [a8]; exact p8, w3, w4, w6, w5⟩
 
 end PerpUpG0004.HandoverJoined

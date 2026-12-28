@@ -80,7 +80,7 @@ theorem finalize_record {count : UInt64} (h : finalize arr data program count s 
 /-! ### What an accepted instruction does to the phase -/
 
 /-- The position of the curve account in the list of the instruction with this first byte. -/
-def curveAt (op : UInt8) : Nat := if op = 0 ∨ op = 1 ∨ op = 3 then 1 else 0
+def curveAt (op : UInt8) : Nat := if op = 0 ∨ op = 2 ∨ op = 3 then 1 else 0
 
 /-- The phase byte that an account stores, or nothing where the account has no data. -/
 def phaseOf (d : ByteArray) : Option UInt8 := if d.size = 0 then none else some (byteArrayRead d Crv.phase.toNat)
@@ -93,7 +93,7 @@ def phaseLeft (x : Instr) (t : SvmState) : UInt8 := t.readU8 (x.slot (curveAt (b
     that open a curve or trade on it `q` is not named. -/
 inductive Turn : UInt8 → Option UInt8 → UInt8 → Prop
   | opened (q : UInt8) : Turn 0 none q
-  | bought (q : UInt8) : Turn 1 (some phaseOpen) q
+  | bought (q : UInt8) : Turn 2 (some phaseOpen) q
   | sold (q : UInt8) : Turn 3 (some phaseOpen) q
   | reopened : Turn 5 (some phaseFrozen) phaseOpen
   | swept (p : UInt8) : p ≠ phaseHandover → Turn 12 (some p) p
@@ -163,7 +163,7 @@ theorem accepted_turn (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () 
     have room := p.room
     have r := (CurveHandlers.buy_pays (program := x.programAt) p.input p.data (by omega) p.top (.inr beside)).2 () t run
     have q := stored_phase p (Nat.le_of_eq o.accounts.symm) (by decide) (buy_record run)
-    rw [o.op, show curveAt 1 = 1 from rfl]
+    rw [o.op, show curveAt 2 = 1 from rfl]
     rw [r.2.2.2.1] at q
     exact q ▸ .bought _
   | @selling s arr o run p keys =>
@@ -186,7 +186,7 @@ theorem accepted_turn (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () 
     have q := stored_phase p (Nat.le_of_eq o.accounts.symm) (by decide) (sweep_record run)
     rw [o.op, show curveAt 12 = 0 from rfl, ← p.first (by decide), c]
     exact q ▸ .swept _ a
-  | @resetting s arr o run p =>
+  | @resetting s arr o run p _ =>
     have room := p.room
     have r := (CurveHandlers.reset_pays (program := x.programAt) p.input (by omega) p.top).2 () t run
     have q := stored_phase p (Nat.le_of_eq o.accounts.symm) (by decide) (reset_record run)
@@ -195,7 +195,7 @@ theorem accepted_turn (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () 
     exact q ▸ .reset _
   | @handing s arr o run p pay keys =>
     have room := p.room
-    obtain ⟨a, c⟩ := (HandoverMoney.handover_whole run pay (by omega) p.spaced p.lengths keys).2.2.2.2.2
+    obtain ⟨a, c⟩ := (HandoverMoney.handover_whole run pay (by omega) p.spaced p.lengths keys).2.2.2.2.2.2.2.2
     have q := stored_phase p (Nat.le_of_eq o.accounts.symm) (by decide) (handover_record run)
     rw [HandoverMoney.nth] at a c
     rw [o.op, show curveAt 30 = 0 from rfl, ← p.first (by decide), c]

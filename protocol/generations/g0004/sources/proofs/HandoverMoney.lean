@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   What an accepted `Curve.handover` moves, from its entry to its exit: exactly the reserve out of the curve's escrow and
-  exactly the buffer out of its fee escrow, each into its receiver, with the share mint's supply as it was, whatever the
+  exactly buffer, pot and part of the pool out of its fee escrow, into the two receivers, with the share mint's supply as it was, whatever the
   Token program does with the calls, if the accounts lie beside each other and the entry state records their lengths.
 -/
 import PerpUpG0004.CurveHandlers
@@ -237,7 +237,7 @@ theorem small4 {a b c d : UInt64} (ha : a.toNat < 15) (hb : b.toNat < 15) (hc : 
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl <;> assumption
 
-/-- The positions of the accounts that the three calls of a handover may write: both escrows, the share mint and both
+/-- The positions of the accounts that the calls of a handover may write: both escrows, the share mint and both
     receivers. -/
 def written : List UInt64 := [4, 5, 6, 7, 8]
 
@@ -246,152 +246,204 @@ theorem written_small : ∀ j ∈ written, j.toNat < 15 := by
   simp only [written, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl | rfl <;> decide
 
-/-- From the state in which the quote mint's address and the amount are on the stack. -/
-theorem payments {space : UInt64 → Nat} {arr args err1 err2 due : UInt64} {u v : Unit} {w m1 m2 n : SvmState} (p : Input w arr 15)
-    (distinct : ∀ i j : UInt64, i.toNat < 15 → j.toNat < 15 → nth w arr i = nth w arr j → i = j)
-    (room : 90000 ≤ w.stackSp.toNat) (top : w.stackSp.toNat < ACC_MEM_LO.toNat)
-    (arg : w.stackSp.toNat ≤ args.toNat ∧ args.toNat + 16 ≤ ACC_MEM_LO.toNat) (below : args.toNat + 16 ≤ arr.toNat) (quote : w.readU64 args = nth w arr 9)
-    (spaced : Spaced space w arr 15) (rule : Housed space (Slots w arr 15) w)
-    (first : handOut arr args (nth w arr 4) (nth w arr 7) err1 w = .ok u m1) (store : storeU64 args 8 due m1 = .ok () m2)
-    (second : handOut arr args (nth w arr 5) (nth w arr 8) err2 m2 = .ok v n) :
-    held n (nth w arr 7) = w.readU64 (args + 8) ∧
-      (held n (nth w arr 4)).toNat + (w.readU64 (args + 8)).toNat = (held w (nth w arr 4)).toNat ∧
-      held n (nth w arr 8) = due ∧ (held n (nth w arr 5)).toNat + due.toNat = (held w (nth w arr 5)).toNat ∧
-      Same (nth w arr 6) w n ∧ Same (nth w arr 10) w n ∧ n.stackSp.toNat ≤ w.stackSp.toNat ∧ w.stackSp.toNat ≤ n.stackSp.toNat + 1056 ∧
-      Housed space (Slots w arr 15) n ∧ (∀ i : UInt64, i.toNat < 15 → nth n arr i = nth w arr i) ∧
-      ((∀ j ∈ written, readPubkey w (nth w arr 0 + 8) ≠ readPubkey w (nth w arr j + 8)) → Same (nth w arr 0) w n) := by
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have acc (i : UInt64) (li : i.toNat < 15) : Account (nth w arr i) := p.acc i li
-  have apart (l : List UInt64) (i : UInt64) (li : i.toNat < 15) (no : i ∉ l) (small : ∀ j ∈ l, j.toNat < 15) :
-      ∀ y, y ∈ l.map (nth w arr) → y ≠ nth w arr i ∧ Beside space y (nth w arr i) := by
-    intro y my
-    obtain ⟨j, mj, rfl⟩ := List.mem_map.mp my
-    exact ⟨fun q => no (distinct j i (small j mj) li q ▸ mj), spaced j i (small j mj) li⟩
-  have among (l : List UInt64) (small : ∀ j ∈ l, j.toNat < 15) : ∀ y, y ∈ l.map (nth w arr) → Slots w arr 15 y := by
-    intro y my
-    obtain ⟨j, mj, rfl⟩ := List.mem_map.mp my
-    exact ⟨j, small j mj, rfl⟩
-  have among1 := among [4, 9, 7, 0] (small4 (by decide) (by decide) (by decide) (by decide))
-  have among2 := among [5, 9, 8, 0] (small4 (by decide) (by decide) (by decide) (by decide))
-  have h9 : Account (w.readU64 args) := by rw [quote]; exact acc 9 (by decide)
-  obtain ⟨f1, k1, got1, le1, left1⟩ := hand_out (by omega) top arg p (acc 4 (by decide)) h9 (acc 7 (by decide)) first
-  rw [quote] at f1
-  have names1 (i : UInt64) (li : i.toNat < 15) : nth m1 arr i = nth w arr i :=
-    f1.word (list_word_at p li).1 (list_word_at p li).2
-  have wrote : Wrote (args.toNat + 8) 8 m1 m2 := by
-    obtain rfl := store64_ok.mp store
-    have e8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
-    rw [← e8]; exact wrote64 m1 (by omega)
-  have handled2 : settingOf m2 = settingOf m1 := setting_ok store
-  have low1 := f1.low
-  have room1 := f1.room
-  have keeps2 (x : UInt64) (ax : Account x) : Same x m1 m2 := fun a ha =>
-    wrote.mem a (by have := ax.1; have := ha.1; omega)
-  have names2 (i : UInt64) (li : i.toNat < 15) : nth m2 arr i = nth w arr i := by
-    have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
-    have e2 : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by
-      have := p.high
-      rw [plus (by omega), e1]
-    have := (list_word_at p li).2
-    exact (wrote.r64 (Or.inr (by omega)) (by omega)).trans (names1 i li)
-  have inp2 : Input m2 arr 15 :=
-    { low := by rw [wrote.sp]; exact Nat.le_trans low1 p.low
-      high := p.high
-      acc := fun i li => by
-        show Account (nth m2 arr i)
-        rw [names2 i li]; exact acc i li
-      apart := fun i j li lj => by
-        show Aside (nth m2 arr i) (nth m2 arr j)
-        rw [names2 i li, names2 j lj]; exact p.apart i j li lj }
-  have quote2 : m2.readU64 args = nth w arr 9 := by
-    rw [wrote.r64 (p := args) (Or.inl (by omega)) (by omega), f1.word arg.1 (by omega)]
-    exact quote
-  have due2 : m2.readU64 (args + 8) = due := by
-    obtain rfl := store64_ok.mp store
-    exact SvmState.readU64_writeU64_same _ _ _
-  have h9' : Account (m2.readU64 args) := by rw [quote2]; exact acc 9 (by decide)
-  obtain ⟨f2, k2, got2, le2, left2⟩ := hand_out (s := m2) (by rw [wrote.sp]; omega) (by rw [wrote.sp]; omega)
-    (by rw [wrote.sp]; exact ⟨Nat.le_trans low1 arg.1, arg.2⟩) inp2 (acc 5 (by decide)) h9' (acc 8 (by decide)) second
-  have zero2 : m2.readU64 (arr + 8 * 0) = nth w arr 0 := names2 0 (by decide)
-  rw [quote2, zero2] at f2
-  rw [due2] at got2 le2 left2
-  have rule1 : Housed space (Slots w arr 15) m2 := (f1.housed among1 rule).low handled2 fun a l => wrote.mem a (by omega)
-  have kept1 (i : UInt64) (li : i.toNat < 15) (no : i ∉ [4, 9, 7, 0]) : Same (nth w arr i) w m1 :=
-    f1.keeps _ (acc i li) (apart [4, 9, 7, 0] i li no (small4 (by decide) (by decide) (by decide) (by decide))) (rule.sub among1)
-  have kept2 (i : UInt64) (li : i.toNat < 15) (no : i ∉ [5, 9, 8, 0]) : Same (nth w arr i) m2 n :=
-    f2.keeps _ (acc i li) (apart [5, 9, 8, 0] i li no (small4 (by decide) (by decide) (by decide) (by decide))) (rule1.sub among2)
-  have fee : held m2 (nth w arr 5) = held w (nth w arr 5) :=
-    held_same ((kept1 5 (by decide) (by decide)).trans (keeps2 _ (acc 5 (by decide)))) (acc 5 (by decide))
-  have receiver : held n (nth w arr 7) = held m1 (nth w arr 7) :=
-    held_same ((keeps2 _ (acc 7 (by decide))).trans (kept2 7 (by decide) (by decide))) (acc 7 (by decide))
-  have escrow : held n (nth w arr 4) = held m1 (nth w arr 4) :=
-    held_same ((keeps2 _ (acc 4 (by decide))).trans (kept2 4 (by decide) (by decide))) (acc 4 (by decide))
-  rw [fee] at le2 left2
-  have low2 := f2.low
-  have room2 := f2.room
-  have curve_kept (others : ∀ j ∈ written, readPubkey w (nth w arr 0 + 8) ≠ readPubkey w (nth w arr j + 8)) : Same (nth w arr 0) w n := by
-    have c0 := acc 0 (by decide)
-    have first_kept : Same (nth w arr 0) w m1 := by
-      refine k1 space _ c0 (fun y my => ?_) (rule.sub fun y my => among1 y (by rw [quote] at my; exact my)) fun y my => ?_
-      · rw [quote] at my
-        have : y ∈ [4, 9, 7, 0].map (nth w arr) := my
-        obtain ⟨j, mj, rfl⟩ := List.mem_map.mp this
-        exact spaced j 0 (small4 (by decide) (by decide) (by decide) (by decide) j mj) (by decide)
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at my
-        rcases my with rfl | rfl
-        · exact others 4 (by decide)
-        · exact others 7 (by decide)
-    have both : Same (nth w arr 0) w m2 := first_kept.trans (keeps2 _ c0)
-    refine both.trans (k2 space _ c0 (fun y my => ?_) (rule1.sub fun y my => among2 y (by rw [quote2, zero2] at my; exact my))
-        fun y my => ?_)
-    · rw [quote2, zero2] at my
-      have : y ∈ [5, 9, 8, 0].map (nth w arr) := my
-      obtain ⟨j, mj, rfl⟩ := List.mem_map.mp this
-      exact spaced j 0 (small4 (by decide) (by decide) (by decide) (by decide) j mj) (by decide)
-    · rw [both.key c0 (by decide)]
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at my
-      rcases my with rfl | rfl
-      · rw [((kept1 5 (by decide) (by decide)).trans (keeps2 _ (acc 5 (by decide)))).key (acc 5 (by decide)) (by decide)]
-        exact others 5 (by decide)
-      · rw [((kept1 8 (by decide) (by decide)).trans (keeps2 _ (acc 8 (by decide)))).key (acc 8 (by decide)) (by decide)]
-        exact others 8 (by decide)
-  refine ⟨receiver.trans got1, by rw [escrow]; omega, got2, by omega,
-    ((kept1 6 (by decide) (by decide)).trans (keeps2 _ (acc 6 (by decide)))).trans (kept2 6 (by decide) (by decide)),
-    ((kept1 10 (by decide) (by decide)).trans (keeps2 _ (acc 10 (by decide)))).trans (kept2 10 (by decide) (by decide)),
-    by rw [wrote.sp] at low2; omega, by rw [wrote.sp] at room2; omega, f2.housed among2 rule1,
-    fun i li => ?_, curve_kept⟩
-  exact (f2.word (by rw [wrote.sp]; exact Nat.le_trans low1 (list_word_at p li).1) (list_word_at p li).2).trans (names2 i li)
+/-- **A `moveExactly` that succeeds moved exactly the amount:** the receiver has that much more, and the escrow that much
+    less, than when the payment began. -/
+theorem moved_exactly {token source dest curve args : UInt64} {u : Unit} {s t : SvmState} (room : 528 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (arg : s.stackSp.toNat ≤ args.toNat ∧ args.toNat + 16 ≤ ACC_MEM_LO.toNat)
+    (a1 : Account source) (a2 : Account (s.readU64 args)) (a3 : Account dest) (a4 : Account curve)
+    (h : moveExactly token source dest curve args s = .ok u t) :
+    Frame (fun y => y ∈ [source, s.readU64 args, dest, curve]) 528 s t ∧
+      Spared (fun y => y ∈ [source, s.readU64 args, dest, curve]) (fun y => y ∈ [source, dest]) s t ∧
+      (held t dest).toNat = (held s dest).toNat + (s.readU64 (args + 8)).toNat ∧
+      (held t source).toNat + (s.readU64 (args + 8)).toNat = (held s source).toNat := by
+  unfold moveExactly at h
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨amount, s1, e1, h⟩ := next
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp e1
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨before, s2, e2, h⟩ := next
+  obtain ⟨rfl, rfl⟩ := balance_ok e2
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨_, s3, e3, h⟩ := next
+  obtain ⟨enough, rfl⟩ := require_ok.mp e3
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨had, s4, e4, h⟩ := next
+  obtain ⟨rfl, rfl⟩ := balance_ok e4
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨after, s5, e5, h⟩ := next
+  have sum : after.toNat = (held s5 dest).toNat + (s5.readU64 (args + 8)).toNat ∧ s4 = s5 := by
+    have q := e5
+    steps [Curve.add] at q
+    obtain ⟨g, rfl, rfl⟩ := q
+    exact ⟨CurveRecord.sum_ok g, rfl⟩
+  obtain ⟨sum, rfl⟩ := sum
+  have enough := UInt64.le_iff_toNat_le.mp (of_decide_eq_true enough)
+  have tail {m : SvmState} (h : (balance source >>= fun x => SolanaM.require (x == held s4 source - s4.readU64 (args + 8)) errLedger >>= fun _ =>
+      balance dest >>= fun x => SolanaM.require (x == after) errLedger) m = .ok u t) : t = m ∧
+      (held t dest).toNat = (held s4 dest).toNat + (s4.readU64 (args + 8)).toNat ∧
+      (held t source).toNat + (s4.readU64 (args + 8)).toNat = (held s4 source).toNat := by
+    obtain ⟨_, _, e5, h⟩ := bind_ok.mp h
+    obtain ⟨rfl, q⟩ := balance_ok e5
+    obtain rfl := q.symm
+    obtain ⟨_, _, e6, h⟩ := bind_ok.mp h
+    obtain ⟨q1, q⟩ := require_ok.mp e6
+    obtain rfl := q.symm
+    obtain ⟨_, _, e7, h⟩ := bind_ok.mp h
+    obtain ⟨rfl, q⟩ := balance_ok e7
+    obtain rfl := q.symm
+    obtain ⟨q2, q⟩ := require_ok.mp h
+    obtain rfl := q.symm
+    refine ⟨rfl, by rw [eq_of_beq q2]; exact sum, ?_⟩
+    rw [eq_of_beq q1, CurveRecord.sub_ok enough]
+    omega
+  dsimp only at h
+  split at h
+  · have next := bind_ok.mp h
+    clear h
+    obtain ⟨_, m, pay, h⟩ := next
+    have both := transfer_frame room top arg a1 a2 a3 a4 pay
+    obtain ⟨rfl, got, left⟩ := tail h
+    exact ⟨both.1, both.2, got, left⟩
+  · obtain ⟨rfl, got, left⟩ := tail h
+    exact ⟨(Frame.refl _ _).more (Nat.zero_le _), fun _ _ _ _ _ _ => Same.refl _ _, got, left⟩
 
-/-- What `handover` does after the curve record is written. -/
-def payOut (arr c : Ptr) (due : UInt64) : SolanaM Unit := do
+/-- Where the payments of a handover stand, seen from the state `y` in which they begin: the accounts have their places, the
+    list of the accounts and the address of the quote mint are on the stack, and the curve account is as it was. -/
+structure Stage (space : UInt64 → Nat) (arr args : UInt64) (k : Nat) (y w : SvmState) : Prop where
+  names : ∀ i : UInt64, i.toNat < 15 → nth w arr i = nth y arr i
+  low : w.stackSp.toNat ≤ args.toNat
+  room : y.stackSp.toNat ≤ w.stackSp.toNat + k
+  quote : w.readU64 args = nth y arr 9
+  rule : Housed space (Slots y arr 15) w
+  keys : ∀ i : UInt64, i.toNat < 15 → readPubkey w (nth y arr i + 8) = readPubkey y (nth y arr i + 8)
+  curve : Same (nth y arr 0) y w
+
+section
+variable {space : UInt64 → Nat} {arr args : UInt64} {k : Nat} {y w t : SvmState}
+
+theorem Stage.input (g : Stage space arr args k y w) (p : Paying y arr) (below : args.toNat + 16 ≤ arr.toNat) : Input w arr 15 where
+  low := by have := g.low; omega
+  high := p.input.high
+  acc i li := by
+    show Account (nth w arr i)
+    rw [g.names i li]; exact p.input.acc i li
+  apart i j li lj := by
+    show Aside (nth w arr i) (nth w arr j)
+    rw [g.names i li, g.names j lj]; exact p.input.apart i j li lj
+
+/-- The next amount goes into the block. -/
+theorem Stage.stored (g : Stage space arr args k y w) (p : Paying y arr) (below : args.toNat + 16 ≤ arr.toNat) {v : UInt64} {u : Unit}
+    (h : storeU64 args 8 v w = .ok u t) :
+    Stage space arr args k y t ∧ t.readU64 (args + 8) = v ∧ ∀ x, Account x → Same x w t := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have high := p.input.high
+  have e8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
+  have set := setting_ok h
+  obtain rfl := store64_ok.mp h
+  have wr := wrote64 w (p := args + 8) (v := v) (by omega)
+  have same (x : UInt64) (ax : Account x) : Same x w (w.writeU64 (args + 8) v) := fun a ha =>
+    wr.mem a (by have := ax.1; have := ha.1; omega)
+  refine ⟨⟨fun i li => ?_, by rw [wr.sp]; exact g.low, by rw [wr.sp]; exact g.room, ?_, g.rule.low set fun a l => wr.mem a (by omega),
+    fun i li => ?_, g.curve.trans (same _ (p.input.acc 0 (by decide)))⟩, SvmState.readU64_writeU64_same .., same⟩
+  · have at_ := list_word_at p.input li
+    have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
+    have e2 : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by rw [plus (by omega), e1]
+    exact (wr.r64 (by omega) (by omega)).trans (g.names i li)
+  · exact (wr.r64 (by omega) (by omega)).trans g.quote
+  · exact ((same _ (p.input.acc i li)).key (p.input.acc i li) (by decide)).trans (g.keys i li)
+
+/-- One payment, from the account at position `i` to that at position `j`. Every other account keeps its bytes. -/
+theorem Stage.paid (g : Stage space arr args k y w) (p : Paying y arr) (spaced : Spaced space y arr 15)
+    (below : args.toNat + 16 ≤ arr.toNat)
+    (others : ∀ j ∈ written, readPubkey y (nth y arr 0 + 8) ≠ readPubkey y (nth y arr j + 8)) {i j : UInt64}
+    (wi : i ∈ written) (wj : j ∈ written)
+    (f : Frame (fun z => z ∈ [nth y arr i, w.readU64 args, nth y arr j, nth y arr 0]) 528 w t)
+    (q : Spared (fun z => z ∈ [nth y arr i, w.readU64 args, nth y arr j, nth y arr 0]) (fun z => z ∈ [nth y arr i, nth y arr j]) w t) :
+    Stage space arr args (k + 528) y t ∧ ∀ x : UInt64, x.toNat < 15 → x ∉ [i, 9, j, 0] → Same (nth y arr x) w t := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have li := written_small i wi
+  have lj := written_small j wj
+  have low := g.low; have room := g.room
+  have fl := f.low; have fr := f.room
+  have high := p.input.high
+  rw [g.quote] at f q
+  have small := small4 li (show (9 : UInt64).toNat < 15 by decide) lj (show (0 : UInt64).toNat < 15 by decide)
+  have among : ∀ z, z ∈ [nth y arr i, nth y arr 9, nth y arr j, nth y arr 0] → Slots y arr 15 z := by
+    intro z m
+    have : z ∈ [i, 9, j, 0].map (nth y arr) := m
+    obtain ⟨n, mn, rfl⟩ := List.mem_map.mp this
+    exact ⟨n, small n mn, rfl⟩
+  have beside (x : UInt64) (lx : x.toNat < 15) : ∀ z, z ∈ [nth y arr i, nth y arr 9, nth y arr j, nth y arr 0] → Beside space z (nth y arr x) := by
+    intro z m
+    obtain ⟨n, ln, rfl⟩ := among z m
+    exact spaced n x ln lx
+  have key (x : UInt64) (lx : x.toNat < 15) : readPubkey t (nth y arr x + 8) = readPubkey w (nth y arr x + 8) :=
+    f.key (p.input.acc x lx) (beside x lx) (g.rule.sub among)
+  have curve : Same (nth y arr 0) w t := q space _ (p.input.acc 0 (by decide)) (beside 0 (by decide)) (g.rule.sub among) fun z m => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl
+    · rw [g.keys 0 (by decide), g.keys i li]; exact others i wi
+    · rw [g.keys 0 (by decide), g.keys j lj]; exact others j wj
+  refine ⟨⟨fun x lx => ?_, by omega, by omega, ?_, f.housed among g.rule, fun x lx => (key x lx).trans (g.keys x lx), g.curve.trans curve⟩,
+    fun x lx no => f.keeps _ (p.input.acc x lx) (fun z m => ⟨fun e => ?_, beside x lx z m⟩) (g.rule.sub among)⟩
+  · have at_ := list_word_at p.input lx
+    have e1 : (8 * x).toNat = 8 * x.toNat := by rw [UInt64.toNat_mul]; simp; omega
+    have e2 : (arr + 8 * x).toNat = arr.toNat + 8 * x.toNat := by rw [plus (by omega), e1]
+    exact (f.word (by omega) at_.2).trans (g.names x lx)
+  · exact (f.word low (by omega)).trans g.quote
+  · have : z ∈ [i, 9, j, 0].map (nth y arr) := m
+    obtain ⟨n, mn, en⟩ := List.mem_map.mp this
+    exact no (p.distinct n x (small n mn) lx (en.trans e) ▸ mn)
+
+end
+
+/-- What `handover` does after the curve record is written: the reserve, what the pot and the part of the pool add to it, and
+    the rest of the counted fees. -/
+def payOut (arr c : Ptr) (extra : UInt64) : SolanaM Unit := do
   let args ← stackAlloc 16
   storeU64 args 0 (← Curve.acc arr 9)
   storeU64 args 8 (← loadU64 c Crv.reserve)
   handOut arr args (← Curve.acc arr 4) (← Curve.acc arr 7) errReserveMoved
-  storeU64 args 8 due
+  storeU64 args 8 extra
+  moveExactly (← Curve.acc arr 10) (← Curve.acc arr 5) (← Curve.acc arr 7) (← Curve.acc arr 0) args
+  storeU64 args 8 (← loadU64 c Crv.bufferPaid)
   handOut arr args (← Curve.acc arr 5) (← Curve.acc arr 8) errBufferMoved
   let mint ← Curve.acc arr 6
   giveMintByCurve (← Curve.acc arr 10) mint (← Curve.acc arr 0) (← keyAt arr 3)
   requireMintAuthority mint (← Curve.acc arr 3) errHandoverAuthority
   SolanaM.require ((← supply mint) == (← loadU64 c Crv.supply)) errHandoverSupply
 
+/-- One step of a program, and one that reads a word. -/
+macro "bx " x:ident e:ident " at " h:ident : tactic =>
+  `(tactic| (have next := bind_ok.mp $h; clear $h; obtain ⟨_, $x, $e, $h⟩ := next))
+macro "lx " v:ident e:ident " at " h:ident : tactic =>
+  `(tactic| (have next := bind_ok.mp $h; clear $h; obtain ⟨$v, _, q, $h⟩ := next; have $e := (load64_ok.mp q).1; rw [(load64_ok.mp q).2] at $h:ident; clear q))
+
 /-- The payments of a handover, from the state `y` in which they begin. -/
-theorem paid_out {space : UInt64 → Nat} {arr c due : UInt64} {u : Unit} {y t : SvmState} (run : payOut arr c due y = .ok u t) (p : Paying y arr)
-    (curve : c = nth y arr 0 + 88) (spaced : Spaced space y arr 15) (rule : Housed space (Slots y arr 15) y) :
-    held t (nth y arr 7) = y.readU64 (c + Crv.reserve) ∧
+theorem paid_out {space : UInt64 → Nat} {arr c extra : UInt64} {u : Unit} {y t : SvmState} (run : payOut arr c extra y = .ok u t) (p : Paying y arr)
+    (curve : c = nth y arr 0 + 88) (spaced : Spaced space y arr 15) (rule : Housed space (Slots y arr 15) y)
+    (others : ∀ j ∈ written, readPubkey y (nth y arr 0 + 8) ≠ readPubkey y (nth y arr j + 8)) :
+    (held t (nth y arr 7)).toNat = (y.readU64 (c + Crv.reserve)).toNat + extra.toNat ∧
       (held t (nth y arr 4)).toNat + (y.readU64 (c + Crv.reserve)).toNat = (held y (nth y arr 4)).toNat ∧
-      held t (nth y arr 8) = due ∧ (held t (nth y arr 5)).toNat + due.toNat = (held y (nth y arr 5)).toNat ∧
-      supplyAt t (nth y arr 6) = t.readU64 (c + Crv.supply) ∧
-      ((∀ j ∈ written, readPubkey y (nth y arr 0 + 8) ≠ readPubkey y (nth y arr j + 8)) → Same (nth y arr 0) y t) := by
+      held t (nth y arr 8) = y.readU64 (c + Crv.bufferPaid) ∧
+      (held t (nth y arr 5)).toNat + (y.readU64 (c + Crv.bufferPaid)).toNat + extra.toNat = (held y (nth y arr 5)).toNat ∧
+      supplyAt t (nth y arr 6) = t.readU64 (c + Crv.supply) ∧ Same (nth y arr 0) y t := by
   have h := run
   unfold payOut at h
   simp only [Curve.acc, keyAt, bind_assoc, pure_bind] at h
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := p.top
   have room := p.room
+  have acc (i : UInt64) (li : i.toNat < 15) : Account (nth y arr i) := p.input.acc i li
+  have a0 := acc 0 (by decide)
   have next := bind_ok.mp h
   clear h
-  obtain ⟨args, a0, al, h⟩ := next
+  obtain ⟨args, x0, al, h⟩ := next
   have handled0 := setting_ok al
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (show (16 : UInt64).toNat ≤ y.stackSp.toNat by
     show 16 ≤ y.stackSp.toNat
@@ -400,170 +452,93 @@ theorem paid_out {space : UInt64 → Nat} {arr c due : UInt64} {u : Unit} {y t :
   rw [n16] at e us
   have low := p.input.low
   have high := p.input.high
-  have args8 : (args + 8).toNat = args.toNat + 8 := plus (by simp; omega)
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨quote, a1, q9, h⟩ := next
-  obtain ⟨rfl, same0⟩ := load64_ok.mp q9
-  subst a0
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, a2, store0, h⟩ := next
+  have below : args.toNat + 16 ≤ arr.toNat := by omega
+  lx quote eq at h
+  bx x1 store0 at h
+  have set1 := setting_ok store0
   have est0 := store64_ok.mp store0
   rw [UInt64.add_zero] at est0
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨reserve, a3, l1, h⟩ := next
-  obtain ⟨rfl, same1⟩ := load64_ok.mp l1
-  subst a3
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, w, store8, h⟩ := next
-  have est8 := store64_ok.mp store8
-  have handled : settingOf w = settingOf y := (setting_ok store8).trans ((setting_ok store0).trans handled0)
-  have block : Wrote args.toNat 16 a1 w := by
-    have first : Wrote args.toNat 8 a1 a2 := by rw [est0]; exact wrote64 a1 (by omega)
-    have second : Wrote (args.toNat + 8) 8 a2 w := by rw [est8, ← args8]; exact wrote64 a2 (by omega)
-    exact (first.wide (Nat.le_refl _) (by omega)).also (second.wide (by omega) (by omega))
-  have spn : a1.stackSp.toNat = args.toNat := by rw [sp]
-  have wsp : w.stackSp.toNat + 16 = y.stackSp.toNat := by rw [block.sp]; omega
-  have wsp_args : w.stackSp.toNat ≤ args.toNat := by rw [block.sp]; omega
-  have old (z : UInt64) (above : y.stackSp.toNat ≤ z.toNat) (fit : z.toNat + 8 ≤ 2 ^ 64) : w.readU64 z = y.readU64 z :=
-    (block.r64 (Or.inr (by omega)) fit).trans (us.r64 above fit)
-  have same (z : UInt64) (az : Account z) : Same z y w := fun b hb => by
-    have := az.1; have := hb.1
-    exact (block.mem b (Or.inr (by omega))).trans (us.mem b (by omega))
-  have names (i : UInt64) (li : i.toNat < 15) : nth w arr i = nth y arr i := by
-    have at_ := list_word_at p.input li
-    exact old _ at_.1 (by omega)
-  have inp : Input w arr 15 :=
-    { low := by omega
-      high := high
-      acc := fun i li => by
-        show Account (nth w arr i)
-        rw [names i li]; exact p.input.acc i li
-      apart := fun i j li lj => by
-        show Aside (nth w arr i) (nth w arr j)
-        rw [names i li, names j lj]; exact p.input.apart i j li lj }
-  have distinct (i j : UInt64) (li : i.toNat < 15) (lj : j.toNat < 15) (q : nth w arr i = nth w arr j) : i = j :=
-    p.distinct i j li lj (by rwa [names i li, names j lj] at q)
-  have quoted : w.readU64 args = nth w arr 9 := by
-    have zero : w.readU64 args = a2.readU64 args := by
-      rw [est8]
-      exact (wrote64 a2 (by omega)).r64 (Or.inl (by omega)) (by omega)
-    have at_ := list_word_at p.input (i := 9) (by decide)
-    rw [zero, names 9 (by decide), est0, SvmState.readU64_writeU64_same]
-    exact us.r64 at_.1 (by omega)
-  have amount : w.readU64 (args + 8) = y.readU64 (c + Crv.reserve) := by
-    rw [est8, SvmState.readU64_writeU64_same]
-    have a0' := p.input.acc 0 (by decide)
-    have big := a0'.2; have small := a0'.1
-    have zero : (nth y arr 0).toNat = (y.readU64 (arr + 8 * 0)).toNat := rfl
-    have e1 : c.toNat = (nth y arr 0).toNat + 88 := by rw [curve]; exact plus (by have : (88 : UInt64).toNat = 88 := rfl; have : (nth y arr 0).toNat < 2 ^ 62 := a0'.2; omega)
-    have r200 : Crv.reserve.toNat = 200 := rfl
-    have e2 : (c + Crv.reserve).toNat = (nth y arr 0).toNat + 288 := by rw [plus (by omega), e1, r200]
-    have : Wrote args.toNat 8 a1 a2 := by rw [est0]; exact wrote64 a1 (by omega)
-    rw [this.r64 (Or.inr (by omega)) (by omega)]
-    exact us.r64 (by omega) (by omega)
-  have rule_w : Housed space (Slots w arr 15) w :=
-    (rule.low handled fun b l => (block.mem b (Or.inr (by omega))).trans (us.mem b (by omega))).sub <| by
-      rintro _ ⟨i, li, rfl⟩
-      exact ⟨i, li, names i li⟩
-  have spaced_w : Spaced space w arr 15 := spaced.of names
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨v4, b0, l4, h⟩ := next
-  obtain ⟨rfl, q⟩ := load64_ok.mp l4
-  subst b0
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨v7, b1, l7, h⟩ := next
-  obtain ⟨rfl, q⟩ := load64_ok.mp l7
-  subst b1
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, m1, first, h⟩ := next
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, m2, store, h⟩ := next
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨v5, b2, l5, h⟩ := next
-  obtain ⟨e5, q⟩ := load64_ok.mp l5
-  subst b2
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨v8, b3, l8, h⟩ := next
-  obtain ⟨e8, q⟩ := load64_ok.mp l8
-  subst b3
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, n, second, h⟩ := next
-  have first' : handOut arr args (nth w arr 4) (nth w arr 7) errReserveMoved w = .ok () m1 := first
-  have m1_names (i : UInt64) (li : i.toNat < 15) : m2.readU64 (arr + 8 * i) = nth w arr i := by
-    have h9 : Account (w.readU64 args) := by rw [quoted]; exact inp.acc 9 (by decide)
-    have f1 := (hand_out (by omega) (by omega) ⟨wsp_args, by omega⟩ inp (inp.acc 4 (by decide)) h9 (inp.acc 7 (by decide)) first').1
-    have at_ := list_word_at inp li
-    have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
-    have e2' : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by rw [plus (by omega), e1]
-    have : Wrote (args.toNat + 8) 8 m1 m2 := by
-      rw [store64_ok.mp store, ← args8]; exact wrote64 m1 (by omega)
-    exact (this.r64 (Or.inr (by omega)) (by omega)).trans (f1.word at_.1 at_.2)
-  rw [show v5 = nth w arr 5 from e5.trans (m1_names 5 (by decide)),
-    show v8 = nth w arr 8 from e8.trans (m1_names 8 (by decide))] at second
-  obtain ⟨r7, r4, r8, r5, mint, -, low_n, room_n, housed_n, names_n, curve_n⟩ := payments inp distinct (by omega) (by omega)
-    ⟨wsp_args, by omega⟩ (by omega) quoted spaced_w rule_w first' store second
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨v6, c0, l6, h⟩ := next
-  obtain ⟨e6, q⟩ := load64_ok.mp l6
-  subst c0
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨v10, c1, l10, h⟩ := next
-  obtain ⟨e10, q⟩ := load64_ok.mp l10
-  subst c1
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨v0, c2, l0, h⟩ := next
-  obtain ⟨e0, q⟩ := load64_ok.mp l0
-  subst c2
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨v3, c3, l3, h⟩ := next
-  obtain ⟨-, q⟩ := load64_ok.mp l3
-  subst c3
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, g, give, h⟩ := next
-  have e6' : v6 = nth w arr 6 := e6.trans (names_n 6 (by decide))
-  have e0' : v0 = nth w arr 0 := e0.trans (names_n 0 (by decide))
-  have e10' : v10 = nth w arr 10 := e10.trans (names_n 10 (by decide))
-  rw [e6', e0', e10'] at give
-  rw [e6'] at h
-  have both := give_frame (by omega) (by omega) (inp.acc 6 (by decide)) (inp.acc 0 (by decide)) give
-  have f3 := both.1
-  have rule_n : Housed space (fun y => y ∈ [nth w arr 6, nth w arr 0]) n := housed_n.sub fun y my => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at my
-    rcases my with rfl | rfl
+  have wr : Wrote args.toNat 8 x0 x1 := by rw [est0]; exact wrote64 x0 (by omega)
+  have mem1 (b : UInt64) (l : y.stackSp.toNat ≤ b.toNat) : x1.mem b = y.mem b := (wr.mem b (by omega)).trans (us.mem b l)
+  have same1 (x : UInt64) (ax : Account x) : Same x y x1 := fun b hb => mem1 b (by have := ax.1; have := hb.1; omega)
+  have g1 : Stage space arr args 16 y x1 := by
+    refine ⟨fun i li => ?_, by rw [wr.sp, sp]; omega, by rw [wr.sp, sp]; omega, ?_, ?_, fun i li => (same1 _ (acc i li)).key (acc i li) (by decide), same1 _ a0⟩
+    · have at_ := list_word_at p.input li
+      exact read64_same (by omega) fun b l _ => mem1 b (by omega)
+    · have at_ := list_word_at p.input (i := 9) (by decide)
+      rw [est0, SvmState.readU64_writeU64_same, eq]
+      exact us.r64 at_.1 (by omega)
+    · exact rule.low (set1.trans handled0) fun b l => mem1 b (by omega)
+  lx reserve er at h
+  bx x2 store1 at h
+  obtain ⟨g2, amt1, same2⟩ := g1.stored p below store1
+  lx a4 e4 at h
+  lx a7 e7 at h
+  bx x3 pay1 at h
+  rw [show a4 = nth y arr 4 from e4.trans (g2.names 4 (by decide)), show a7 = nth y arr 7 from e7.trans (g2.names 7 (by decide))] at pay1
+  have rs : reserve = y.readU64 (c + Crv.reserve) := by rw [er, curve]; exact (same1 _ a0).word a0 (by decide)
+  have quoted {k : Nat} {w : SvmState} (g : Stage space arr args k y w) : Account (w.readU64 args) := by rw [g.quote]; exact acc 9 (by decide)
+  have l2 := g2.low; have r2 := g2.room
+  obtain ⟨f1, q1, got1, le1, left1⟩ := hand_out (by omega) (by omega) ⟨l2, by omega⟩ (g2.input p below) (acc 4 (by decide)) (quoted g2) (acc 7 (by decide)) pay1
+  rw [show x2.readU64 (arr + 8 * 0) = nth y arr 0 from g2.names 0 (by decide)] at f1 q1
+  obtain ⟨g3, kept3⟩ := g2.paid p spaced below others (i := 4) (j := 7) (by decide) (by decide) f1 q1
+  bx x4 store2 at h
+  obtain ⟨g4, amt2, same4⟩ := g3.stored p below store2
+  lx b10 _e10 at h
+  lx b5 e5 at h
+  lx b7 e7' at h
+  lx b0 e0 at h
+  bx x5 pay2 at h
+  rw [show b5 = nth y arr 5 from e5.trans (g4.names 5 (by decide)), show b7 = nth y arr 7 from e7'.trans (g4.names 7 (by decide)),
+    show b0 = nth y arr 0 from e0.trans (g4.names 0 (by decide))] at pay2
+  have l4 := g4.low; have r4 := g4.room
+  obtain ⟨f2, q2, got2, left2⟩ := moved_exactly (by omega) (by omega) ⟨l4, by omega⟩ (acc 5 (by decide)) (quoted g4) (acc 7 (by decide)) a0 pay2
+  obtain ⟨g5, kept5⟩ := g4.paid p spaced below others (i := 5) (j := 7) (by decide) (by decide) f2 q2
+  lx due ed at h
+  bx x6 store3 at h
+  obtain ⟨g6, amt3, same6⟩ := g5.stored p below store3
+  have ds : due = y.readU64 (c + Crv.bufferPaid) := by rw [ed, curve]; exact g5.curve.word a0 (by decide)
+  lx c5 e5' at h
+  lx c8 e8 at h
+  bx n pay3 at h
+  rw [show c5 = nth y arr 5 from e5'.trans (g6.names 5 (by decide)), show c8 = nth y arr 8 from e8.trans (g6.names 8 (by decide))] at pay3
+  have l6 := g6.low; have r6 := g6.room
+  obtain ⟨f3, q3, got3, le3, left3⟩ := hand_out (by omega) (by omega) ⟨l6, by omega⟩ (g6.input p below) (acc 5 (by decide)) (quoted g6) (acc 8 (by decide)) pay3
+  rw [show x6.readU64 (arr + 8 * 0) = nth y arr 0 from g6.names 0 (by decide)] at f3 q3
+  obtain ⟨g7, kept7⟩ := g6.paid p spaced below others (i := 5) (j := 8) (by decide) (by decide) f3 q3
+  lx d6 e6 at h
+  lx d10 _e10' at h
+  lx d0 e0' at h
+  lx d3 _e3 at h
+  bx g give at h
+  rw [show d6 = nth y arr 6 from e6.trans (g7.names 6 (by decide)), show d0 = nth y arr 0 from e0'.trans (g7.names 0 (by decide))] at give
+  rw [show d6 = nth y arr 6 from e6.trans (g7.names 6 (by decide))] at h
+  have l7 := g7.low; have r7 := g7.room
+  have both := give_frame (by omega) (by omega) (acc 6 (by decide)) a0 give
+  have inner : ∀ z, z ∈ [nth y arr 6, nth y arr 0] → Slots y arr 15 z := fun z m => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl
     · exact ⟨6, by decide, rfl⟩
     · exact ⟨0, by decide, rfl⟩
-  have kept (i : UInt64) (li : i.toNat < 15) (no : i ∉ [6, 0]) : Same (nth w arr i) n g := by
-    refine f3.keeps _ (inp.acc i li) (fun y my => ?_) rule_n
-    have : y ∈ [6, 0].map (nth w arr) := my
+  have kept (i : UInt64) (li : i.toNat < 15) (no : i ∉ [6, 0]) : Same (nth y arr i) n g := by
+    refine both.1.keeps _ (acc i li) (fun z m => ?_) (g7.rule.sub inner)
+    have : z ∈ [6, 0].map (nth y arr) := m
     obtain ⟨j, mj, rfl⟩ := List.mem_map.mp this
     have lj : j.toNat < 15 := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at mj
       rcases mj with rfl | rfl <;> decide
-    exact ⟨fun q => no (distinct j i lj li q ▸ mj), spaced_w j i lj li⟩
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨v3', d0, l3', h⟩ := next
-  obtain ⟨-, rfl⟩ := load64_ok.mp l3'
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨_, d1, authority, h⟩ := next
-  have auth : d1 = d0 := by
+    exact ⟨fun q => no (p.distinct j i lj li q ▸ mj), spaced j i lj li⟩
+  have last : Same (nth y arr 0) n g := by
+    refine both.2 space _ a0 (fun z m => ?_) (g7.rule.sub inner) fun z m => ?_
+    · obtain ⟨j, lj, rfl⟩ := inner z m
+      exact spaced j 0 lj (by decide)
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+      subst m
+      rw [g7.keys 0 (by decide), g7.keys 6 (by decide)]
+      exact others 6 (by decide)
+  lx d3' _e3' at h
+  bx d1 authority at h
+  have auth : d1 = g := by
     unfold requireMintAuthority at authority
     have next := bind_ok.mp authority
     clear authority
@@ -580,59 +555,39 @@ theorem paid_out {space : UInt64 → Nat} {arr c due : UInt64} {u : Unit} {y t :
     exact (require_ok.mp authority).2
   rw [auth] at h
   unfold supply at h
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨s6, d2, q4, h⟩ := next
-  obtain ⟨e4, q⟩ := load64_ok.mp q4
-  subst d2
-  have next := bind_ok.mp h
-  clear h
-  obtain ⟨sc, d3, q5, h⟩ := next
-  obtain ⟨e7, q⟩ := load64_ok.mp q5
-  subst d3
-  obtain ⟨q6, last⟩ := require_ok.mp h
-  subst last
-  have final (i : UInt64) (li : i.toNat < 15) (no : i ∉ [6, 0]) : held t (nth w arr i) = held n (nth w arr i) :=
-    held_same (kept i li no) (inp.acc i li)
-  have c0 := inp.acc 0 (by decide)
-  have curve_end (others : ∀ j ∈ written, readPubkey y (nth y arr 0 + 8) ≠ readPubkey y (nth y arr j + 8)) : Same (nth y arr 0) y t := by
-    have y0 := p.input.acc 0 (by decide)
-    have others_w : ∀ j ∈ written, readPubkey w (nth w arr 0 + 8) ≠ readPubkey w (nth w arr j + 8) := fun j mj => by
-      have lj := written_small j mj
-      rw [names 0 (by decide), names j lj, (same _ y0).key y0 (by decide), (same _ (p.input.acc j lj)).key (p.input.acc j lj) (by decide)]
-      exact others j mj
-    have upto := curve_n others_w
-    have last : Same (nth w arr 0) n t := by
-      refine both.2 space _ c0 (fun z mz => ?_) rule_n fun z mz => ?_
-      · have : z ∈ [6, 0].map (nth w arr) := mz
-        obtain ⟨j, mj, rfl⟩ := List.mem_map.mp this
-        have lj : j.toNat < 15 := by
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at mj
-          rcases mj with rfl | rfl <;> decide
-        exact spaced_w j 0 lj (by decide)
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at mz
-        subst mz
-        rw [upto.key c0 (by decide), mint.key (inp.acc 6 (by decide)) (by decide)]
-        exact others_w 6 (by decide)
-    have all := (upto.trans last)
-    rw [names 0 (by decide)] at all
-    exact (same _ y0).trans all
-  rw [← names 4 (by decide), ← names 5 (by decide), ← names 6 (by decide), ← names 7 (by decide), ← names 8 (by decide)]
-  refine ⟨?_, ?_, ?_, ?_, ?_, curve_end⟩
-  · rw [final 7 (by decide) (by decide), r7]; exact amount
-  · rw [final 4 (by decide) (by decide), ← amount, r4]
-    exact congrArg UInt64.toNat (held_same (same _ (p.input.acc 4 (by decide))) (p.input.acc 4 (by decide))
-      |> fun q => by rw [names 4 (by decide)]; exact q)
-  · rw [final 8 (by decide) (by decide)]; exact r8
-  · rw [final 5 (by decide) (by decide), r5]
-    exact congrArg UInt64.toNat (by rw [names 5 (by decide)]; exact held_same (same _ (p.input.acc 5 (by decide))) (p.input.acc 5 (by decide)))
-  · unfold supplyAt
-    exact e4.symm.trans ((eq_of_beq q6).trans e7)
+  lx s6 e6' at h
+  lx sc ec at h
+  obtain ⟨q6, last_⟩ := require_ok.mp h
+  subst last_
+  have still (i : UInt64) (li : i.toNat < 15) {a b : SvmState} (m : Same (nth y arr i) a b) : held b (nth y arr i) = held a (nth y arr i) :=
+    held_same m (acc i li)
+  have st (i : UInt64) (li : i.toNat < 15) {a b : SvmState} (m : ∀ x, Account x → Same x a b) := still i li (m _ (acc i li))
+  -- the four balances, from the entry to the exit
+  have h7 : held t (nth y arr 7) = held x5 (nth y arr 7) := by
+    rw [still 7 (by decide) (kept 7 (by decide) (by decide)), still 7 (by decide) (kept7 7 (by decide) (by decide)), st 7 (by decide) same6]
+  have h4 : held t (nth y arr 4) = held x3 (nth y arr 4) := by
+    rw [still 4 (by decide) (kept 4 (by decide) (by decide)), still 4 (by decide) (kept7 4 (by decide) (by decide)), st 4 (by decide) same6,
+      still 4 (by decide) (kept5 4 (by decide) (by decide)), st 4 (by decide) same4]
+  have h8 : held t (nth y arr 8) = held n (nth y arr 8) := still 8 (by decide) (kept 8 (by decide) (by decide))
+  have h5 : held t (nth y arr 5) = held n (nth y arr 5) := still 5 (by decide) (kept 5 (by decide) (by decide))
+  have m5 : held x4 (nth y arr 5) = held y (nth y arr 5) := by
+    rw [st 5 (by decide) same4, still 5 (by decide) (kept3 5 (by decide) (by decide)), st 5 (by decide) same2, still 5 (by decide) (same1 _ (acc 5 (by decide)))]
+  have m5' : held x6 (nth y arr 5) = held x5 (nth y arr 5) := st 5 (by decide) same6
+  have m4 : held x2 (nth y arr 4) = held y (nth y arr 4) := by
+    rw [st 4 (by decide) same2, still 4 (by decide) (same1 _ (acc 4 (by decide)))]
+  have m7 : held x4 (nth y arr 7) = held x3 (nth y arr 7) := st 7 (by decide) same4
+  rw [amt1, rs] at got1 le1 left1
+  rw [amt2] at got2 left2
+  rw [amt3, ds] at got3 le3 left3
+  rw [m4] at le1 left1
+  rw [m5] at left2
+  rw [m5'] at le3 left3
+  rw [m7, got1] at got2
+  refine ⟨by rw [h7]; exact got2, by rw [h4]; omega, h8.trans got3, by rw [h5]; omega, ?_, g7.curve.trans last⟩
+  unfold supplyAt
+  exact e6'.symm.trans ((eq_of_beq q6).trans ec)
 
 /-! ### From the entry to the payments: nothing is called -/
-
-macro "bx " x:ident e:ident " at " h:ident : tactic =>
-  `(tactic| (have next := bind_ok.mp $h; clear $h; obtain ⟨_, $x, $e, $h⟩ := next))
 
 /-- One more write, into the block that was just allocated. -/
 theorem grow {k a n : Nat} {s t u : SvmState} (us : Uses k s t) (w : Wrote a n t u) (h : a + n ≤ s.stackSp.toNat) : Uses k s u :=
@@ -826,6 +781,14 @@ theorem checks_uses {arr data c program : UInt64} {u : Unit} {s t : SvmState} (h
   rw [reads q3] at h
   bx a4 q4 at h
   rw [reads q4] at h
+  bx m1 n1 at h
+  rw [reads n1] at h
+  bx m2 n2 at h
+  rw [reads n2] at h
+  bx m3 n3 at h
+  rw [reads n3] at h
+  bx m4 n4 at h
+  rw [reads n4] at h
   bx a5 q5 at h
   have u1 := release_uses q5 (by omega)
   bx a6 q6 at h
@@ -870,27 +833,30 @@ theorem checks_uses {arr data c program : UInt64} {u : Unit} {s t : SvmState} (h
 /-! ### The record a handover writes -/
 
 /-- From `s` to `t` the stack in use keeps its bytes, and so does everything but the phase of the record at `c` and its
-    bytes from `buffer` on. -/
-structure Into (c : UInt64) (k : Nat) (s t : SvmState) : Prop where
+    bytes from `lo` to `hi`. -/
+structure Into (c : UInt64) (lo hi k : Nat) (s t : SvmState) : Prop where
   mem : ∀ a : UInt64, s.stackSp.toNat ≤ a.toNat → ¬ (c.toNat + 8 ≤ a.toNat ∧ a.toNat < c.toNat + 9) →
-    ¬ (c.toNat + 264 ≤ a.toNat ∧ a.toNat < c.toNat + 648) → t.mem a = s.mem a
+    ¬ (c.toNat + lo ≤ a.toNat ∧ a.toNat < c.toNat + hi) → t.mem a = s.mem a
   low : t.stackSp.toNat ≤ s.stackSp.toNat
   room : s.stackSp.toNat ≤ t.stackSp.toNat + k
 
-theorem Into.trans {c : UInt64} {j k : Nat} {s t u : SvmState} (a : Into c j s t) (b : Into c k t u) : Into c (j + k) s u :=
+theorem Into.trans {c : UInt64} {lo hi j k : Nat} {s t u : SvmState} (a : Into c lo hi j s t) (b : Into c lo hi k t u) : Into c lo hi (j + k) s u :=
   ⟨fun x h y z => (b.mem x (Nat.le_trans a.low h) y z).trans (a.mem x h y z), Nat.le_trans b.low a.low,
     by have := a.room; have := b.room; omega⟩
 
-theorem Into.of_uses {c : UInt64} {k : Nat} {s t : SvmState} (u : Uses k s t) : Into c k s t :=
+theorem Into.wide {c : UInt64} {lo hi lo' hi' k : Nat} {s t : SvmState} (a : Into c lo hi k s t) (h : lo' ≤ lo ∧ hi ≤ hi') : Into c lo' hi' k s t :=
+  ⟨fun x l y z => a.mem x l y (by omega), a.low, a.room⟩
+
+theorem Into.of_uses {c : UInt64} {lo hi k : Nat} {s t : SvmState} (u : Uses k s t) : Into c lo hi k s t :=
   ⟨fun a h _ _ => u.mem a h, u.low, u.room⟩
 
-theorem Into.of_wrote {c : UInt64} {a n : Nat} {s t : SvmState} (w : Wrote a n s t)
-    (h : c.toNat + 264 ≤ a ∧ a + n ≤ c.toNat + 648 ∨ c.toNat + 8 ≤ a ∧ a + n ≤ c.toNat + 9) : Into c 0 s t :=
+theorem Into.of_wrote {c : UInt64} {a n lo hi : Nat} {s t : SvmState} (w : Wrote a n s t)
+    (h : c.toNat + lo ≤ a ∧ a + n ≤ c.toNat + hi ∨ c.toNat + 8 ≤ a ∧ a + n ≤ c.toNat + 9) : Into c lo hi 0 s t :=
   ⟨fun x _ y z => w.mem x (by omega), by rw [w.sp]; exact Nat.le_refl _, by rw [w.sp]; exact Nat.le_refl _⟩
 
 theorem evidence_into {acc c : UInt64} {u : Unit} {s t : SvmState} (q8 : evidenceCommitment acc (c + Crv.evidence) s = .ok u t)
     (room : 56 ≤ s.stackSp.toNat) (top : s.stackSp.toNat ≤ ACC_MEM_LO.toNat) (w : c.toNat + 648 < 2 ^ 64) :
-    Into c 56 s t := by
+    Into c 312 576 56 s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have into (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n < 648) : (c + o).toNat = c.toNat + n := off e (by omega)
   unfold evidenceCommitment at q8
@@ -914,13 +880,13 @@ theorem evidence_into {acc c : UInt64} {u : Unit} {s t : SvmState} (q8 : evidenc
   have us := grow us (curve_part (n := 56) d5 (by decide) wb) (by omega)
   bx y6 sha at q8
   have at_ := into Crv.evidence 408 rfl (by omega)
-  have out := Into.of_wrote (c := c) (sha_wrote sha (by omega)) (Or.inl (by omega))
+  have out := Into.of_wrote (c := c) (lo := 312) (hi := 576) (sha_wrote sha (by omega)) (Or.inl (by omega))
   rw [reads q8]
   exact (Into.of_uses us).trans out
 
 theorem data_into {acc c : UInt64} {u : Unit} {s t : SvmState} (p2 : dataCommitment acc (c + Crv.preState) s = .ok u t)
     (room : 16 ≤ s.stackSp.toNat) (top : s.stackSp.toNat ≤ ACC_MEM_LO.toNat) (w : c.toNat + 648 < 2 ^ 64) :
-    Into c 16 s t := by
+    Into c 312 576 16 s t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have into (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n < 648) : (c + o).toNat = c.toNat + n := off e (by omega)
   have z0 (x : UInt64) : x + 0 = x := UInt64.add_zero x
@@ -938,15 +904,38 @@ theorem data_into {acc c : UInt64} {u : Unit} {s t : SvmState} (p2 : dataCommitm
   have us := grow us (curve_part (n := 16) d2 (by decide) wb) (by omega)
   bx y3 sha at p2
   have at_ := into Crv.preState 440 rfl (by omega)
-  have out := Into.of_wrote (c := c) (sha_wrote sha (by omega)) (Or.inl (by omega))
+  have out := Into.of_wrote (c := c) (lo := 312) (hi := 576) (sha_wrote sha (by omega)) (Or.inl (by omega))
   rw [reads p2]
   exact (Into.of_uses us).trans out
 
-/-- What the record write leaves: every byte but its own, the reserve and target, the supply of the mint and the buffer
-    that is due. -/
-theorem record_writes {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : handoverRecord arr c due s = .ok u t)
-    (p : Paying s arr) (curve : c = nth s arr 0 + 88) :
-    Into c 72 s t ∧ t.readU64 (c + Crv.supply) = supplyAt s (nth s arr 6) ∧ t.readU64 (c + Crv.bufferPaid) = due := by
+/-- What the counters say after a handover: the capital paid is the reserve and `extra`, the buffer paid is the rest of
+    buffer, pot and part of the pool, none of the three is left, and the protocol's part and the ownerless money stay for the
+    next sweep. -/
+structure Paid (s t : SvmState) (x extra : UInt64) : Prop where
+  capital : CurveRecord.at_ t x Crv.capitalPaid = CurveRecord.at_ s x Crv.reserve + extra.toNat
+  whole : CurveRecord.at_ t x Crv.capitalPaid + CurveRecord.at_ t x Crv.bufferPaid = CurveRecord.at_ s x Crv.reserve + CurveRecord.kept s x
+  none : CurveRecord.kept t x = 0
+  protocol : CurveRecord.at_ t x Crv.protocol = CurveRecord.at_ s x Crv.protocol
+  ownerless : CurveRecord.at_ t x Crv.ownerlessHeld = CurveRecord.at_ s x Crv.ownerlessHeld
+
+/-- `recordPaid` writes the five words of the money and nothing else. -/
+theorem paid_into {x extra : UInt64} {u : Unit} {s t : SvmState} (a : Account x) (h : recordPaid (x + 88) extra s = .ok u t) :
+    Into (x + 88) 264 648 0 s t ∧ t.readU64 (x + 88 + Crv.supply) = s.readU64 (x + 88 + Crv.supply) := by
+  have big := a.2
+  have cn : (x + 88).toNat = x.toNat + 88 := off rfl (by omega)
+  have each (s : SvmState) {o v : UInt64} (l : 264 ≤ o.toNat ∧ o.toNat + 8 ≤ 648) : Into (x + 88) 264 648 0 s (s.writeU64 (x + 88 + o) v) := by
+    have e := CurveRecord.field_at a (o := o) (by omega)
+    exact Into.of_wrote (wrote64 s (p := x + 88 + o) (v := v) (by omega)) (.inl (by omega))
+  steps [recordPaid, feesKept, Curve.add] at h
+  obtain ⟨-, -, -, rfl⟩ := h
+  refine ⟨((((each _ (by decide)).trans (each _ (by decide))).trans (each _ (by decide))).trans (each _ (by decide))).trans (each _ (by decide)), ?_⟩
+  simp (discharger := decide) only [CurveRecord.other_word a]
+
+/-- What the record write leaves: every byte but its own, the reserve and target, the supply of the mint, and the counters
+    as `Paid` says. -/
+theorem record_writes {arr c extra : UInt64} {u : Unit} {s t : SvmState} (h : handoverRecord arr c extra s = .ok u t)
+    (p : Paying s arr) (curve : c = nth s arr 0 + 88) (le : extra.toNat ≤ CurveRecord.kept s (nth s arr 0)) :
+    Into c 264 648 72 s t ∧ t.readU64 (c + Crv.supply) = supplyAt s (nth s arr 6) ∧ Paid s t (nth s arr 0) extra := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := p.top
   have room := p.room
@@ -958,8 +947,8 @@ theorem record_writes {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : hand
   have w : c.toNat + 648 < 2 ^ 64 := by omega
   have into (o : UInt64) (n : Nat) (e : o.toNat = n) (l : n < 648) : (c + o).toNat = c.toNat + n := off e (by omega)
   have z0 (x : UInt64) : x + 0 = x := UInt64.add_zero x
-  have copy {o src : UInt64} {n : Nat} {x y : SvmState} {v : Unit} (e : o.toNat = n) (l : 264 ≤ n ∧ n + 32 ≤ 648)
-      (d : pubkeyCopy (c + o) src x = .ok v y) : Into c 0 x y := by
+  have copy {o src : UInt64} {n : Nat} {x y : SvmState} {v : Unit} (e : o.toNat = n) (l : 312 ≤ n ∧ n + 32 ≤ 576)
+      (d : pubkeyCopy (c + o) src x = .ok v y) : Into c 312 576 0 x y := by
     have at_ := into o n e (by omega)
     rw [← z0 (c + o)] at d
     exact Into.of_wrote (copy_wrote d (n := 32) (by decide) (by omega)) (Or.inl (by omega))
@@ -980,13 +969,13 @@ theorem record_writes {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : hand
   bx a7 q7 at h
   rw [reads q7] at h
   bx ev q8 at h
-  have i4 : Into c 56 s ev := i3.trans (evidence_into q8 (by have := i3.room; omega) (by have := i3.low; omega) w)
+  have i4 : Into c 312 576 56 s ev := i3.trans (evidence_into q8 (by have := i3.room; omega) (by have := i3.low; omega) w)
   bx b1 p1 at h
   rw [reads p1] at h
   bx pre p2 at h
-  have i5 : Into c 72 s pre := i4.trans (data_into p2 (by have := i4.room; omega) (by have := i4.low; omega) w)
+  have i5 : Into c 312 576 72 s pre := i4.trans (data_into p2 (by have := i4.room; omega) (by have := i4.low; omega) w)
   have keeps (x o : UInt64) (ax : Account x) (l : o.toNat ≤ 4096) (ne : Aside x (nth s arr 0)) (nz : x ≠ nth s arr 0)
-      {k : Nat} {z : SvmState} (i : Into c k s z) : z.readU64 (x + 88 + o) = s.readU64 (x + 88 + o) := by
+      {k : Nat} {z : SvmState} (i : Into c 312 576 k s z) : z.readU64 (x + 88 + o) = s.readU64 (x + 88 + o) := by
     have xb := ax.2; have xs := ax.1
     have e88 : (x + 88).toNat = x.toNat + 88 := off rfl (by omega)
     have e : (x + 88 + o).toNat = x.toNat + 88 + o.toNat := by rw [plus (by omega), e88]
@@ -1039,32 +1028,39 @@ theorem record_writes {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : hand
   bx v3 s4 at h
   have at488 := into Crv.escrowAfter 488 rfl (by omega)
   have w4 := stored64 s4 (by omega)
-  bx c8 s5 at h
-  rw [reads s5] at h
-  bx v4 s6 at h
-  have at264 := into Crv.buffer 264 rfl (by omega)
-  have w5 := stored64 s6 (by omega)
-  bx v5 s7 at h
-  have at304 := into Crv.bufferPaid 304 rfl (by omega)
-  have w6 := stored64 s7 (by omega)
-  have paid : v5.readU64 (c + Crv.bufferPaid) = due := by
-    rw [store64_ok.mp s7]; exact SvmState.readU64_writeU64_same _ _ _
-  bx c9 s8 at h
-  rw [reads s8] at h
-  bx v6 s9 at h
-  have at640 := into Crv.capitalPaid 640 rfl (by omega)
-  have w8 := stored64 s9 (by omega)
+  have i8 := i7.trans (Into.of_wrote (c := c) (lo := 312) (hi := 576) w4 (Or.inl (by omega)))
+  have sup3 : v3.readU64 (c + Crv.supply) = c4 := by rw [w4.r64 (by omega) (by omega), sup2]
+  bx v4 s5 at h
   have at8 := into Crv.phase 8 rfl (by omega)
   have w7 := stored8 h
-  have i8 := ((i7.trans (Into.of_wrote (c := c) w4 (Or.inl (by omega)))).trans
-    (Into.of_wrote (c := c) w5 (Or.inl (by omega)))).trans (Into.of_wrote (c := c) w6 (Or.inl (by omega)))
-  have i8 := i8.trans (Into.of_wrote (c := c) w8 (Or.inl (by omega)))
-  have i9 := i8.trans (Into.of_wrote (c := c) w7 (Or.inr (by omega)))
-  have at480' := into Crv.supply 480 rfl (by omega)
-  refine ⟨i9, ?_, ?_⟩
-  · rw [w7.r64 (by omega) (by omega), w8.r64 (by omega) (by omega), w6.r64 (by omega) (by omega), w5.r64 (by omega) (by omega),
-      w4.r64 (by omega) (by omega), sup2, value]
-  · rw [w7.r64 (by omega) (by omega), w8.r64 (by omega) (by omega)]; exact paid
+  have c0' : Account (nth s arr 0) := c0
+  rw [curve] at s5
+  obtain ⟨i9, sup4⟩ := paid_into c0' s5
+  -- the counters are as they were until `recordPaid`
+  have word (o : UInt64) (l : o.toNat + 8 ≤ 312 ∧ 9 ≤ o.toNat ∨ 576 ≤ o.toNat ∧ o.toNat + 8 ≤ 648) :
+      v3.readU64 (nth s arr 0 + 88 + o) = s.readU64 (nth s arr 0 + 88 + o) := by
+    have e := CurveRecord.field_at c0' (o := o) (by omega)
+    exact read64_same (by omega) fun y l1 l2 => i8.mem y (by omega) (by omega) (by omega)
+  have kept3 : CurveRecord.kept v3 (nth s arr 0) = CurveRecord.kept s (nth s arr 0) := by
+    unfold CurveRecord.kept CurveRecord.at_
+    rw [word _ (by decide), word _ (by decide), word _ (by decide)]
+  obtain ⟨p1, p2, p3, p4, p5, -⟩ := CurveRecord.paid_recorded c0' (by rw [kept3]; exact le) s5
+  have after (o : UInt64) (l : 9 ≤ o.toNat ∧ o.toNat ≤ 640) : t.readU64 (nth s arr 0 + 88 + o) = v4.readU64 (nth s arr 0 + 88 + o) := by
+    have e := CurveRecord.field_at c0' (o := o) l.2
+    exact w7.r64 (by omega) (by omega)
+  have to3 (o : UInt64) (l : o.toNat + 8 ≤ 312 ∧ 9 ≤ o.toNat ∨ 576 ≤ o.toNat ∧ o.toNat + 8 ≤ 648) :
+      CurveRecord.at_ v3 (nth s arr 0) o = CurveRecord.at_ s (nth s arr 0) o := congrArg UInt64.toNat (word o l)
+  have tot (o : UInt64) (l : 9 ≤ o.toNat ∧ o.toNat ≤ 640) : CurveRecord.at_ t (nth s arr 0) o = CurveRecord.at_ v4 (nth s arr 0) o :=
+    congrArg UInt64.toNat (after o l)
+  rw [← curve] at i9
+  refine ⟨((i8.wide (by omega)).trans i9).trans (Into.of_wrote w7 (Or.inr (by omega))), ?_, ⟨?_, ?_, ?_, ?_, ?_⟩⟩
+  · rw [curve, after Crv.supply (by decide), sup4, ← curve, sup3, value]
+  · rw [tot _ (by decide), p1, to3 _ (by decide)]
+  · rw [tot _ (by decide), tot _ (by decide), p2, to3 _ (by decide), kept3]
+  · unfold CurveRecord.kept at p3 ⊢
+    rw [tot _ (by decide), tot _ (by decide), tot _ (by decide)]; exact p3
+  · rw [tot _ (by decide), p4, to3 _ (by decide)]
+  · rw [tot _ (by decide), p5, to3 _ (by decide)]
 
 /-! ### One handover per curve -/
 
@@ -1101,23 +1097,59 @@ theorem record_marks {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : hando
   rw [store8_ok.mp h]
   simp
 
-/-- **The record write of a handover sets the paid capital to the recorded reserve**, which `finalize` hands to the Verifier and
-    compares with the vault. -/
-theorem record_capital {arr c due : UInt64} {u : Unit} {s t : SvmState} (h : handoverRecord arr c due s = .ok u t)
-    (w : c.toNat + 648 < 2 ^ 64) : t.readU64 (c + Crv.capitalPaid) = t.readU64 (c + Crv.reserve) := by
-  have at8 : (c + Crv.phase).toNat = c.toNat + 8 := off rfl (by omega)
-  have at200 : (c + Crv.reserve).toNat = c.toNat + 200 := off rfl (by omega)
-  have at640 : (c + Crv.capitalPaid).toNat = c.toNat + 640 := off rfl (by omega)
-  unfold handoverRecord at h
-  simp only [Curve.acc, keyAt, bind_assoc, pure_bind] at h
-  repeat (have next := bind_ok.mp h; clear h; obtain ⟨_, _, last, h⟩ := next)
-  rename_i before _ _
-  obtain ⟨e, same⟩ := load64_ok.mp before
-  have w7 := stored8 h
-  have w8 := stored64 last (by omega)
-  have e' := store64_ok.mp last
-  rw [w7.r64 (by omega) (by omega), w7.r64 (by omega) (by omega), w8.r64 (p := c + Crv.reserve) (by omega) (by omega),
-    e', SvmState.readU64_writeU64_same, e, same]
+/-- What an accepted handover asks of the supply, and what `extraCapital` computes. -/
+theorem checks_supply {arr data c program : UInt64} {u : Unit} {s t : SvmState} (h : handoverChecks arr data c program s = .ok u t) :
+    (s.readU64 (c + Crv.target)).toNat ≤ (supplyAt s (nth s arr 6)).toNat := by
+  unfold handoverChecks at h
+  simp only [Curve.acc, supply] at h
+  bx a1 q1 at h
+  rw [reads q1] at h
+  bx a2 q2 at h
+  rw [reads q2] at h
+  bx a3 q3 at h
+  rw [reads q3] at h
+  bx a4 q4 at h
+  rw [reads q4] at h
+  lx m e at h
+  lx have_ e1 at h
+  lx target e2 at h
+  bx a5 q5 at h
+  have q := UInt64.le_iff_toNat_le.mp (of_decide_eq_true (require_ok.mp q5).1)
+  rw [e1, e2, e] at q
+  exact q
+
+/-- What pot and part of the pool add to the capital: all of it, up to the shares above the target. -/
+def extraOf (s : SvmState) (arr : UInt64) : UInt64 :=
+  min (s.readU64 (nth s arr 0 + 88 + Crv.pot) + s.readU64 (nth s arr 0 + 88 + Crv.poolPart))
+    (supplyAt s (nth s arr 6) - s.readU64 (nth s arr 0 + 88 + Crv.target))
+
+theorem min_nat (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
+  unfold min instMinUInt64 minOfLe instMinNat minOfLe
+  simp only [UInt64.le_iff_toNat_le]
+  split <;> rfl
+
+theorem extra_ok {arr v : UInt64} {s t : SvmState} (h : extraCapital arr (nth s arr 0 + 88) s = .ok v t) :
+    t = s ∧ v = extraOf s arr ∧ v.toNat = min (CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart)
+      (supplyAt s (nth s arr 6) - s.readU64 (nth s arr 0 + 88 + Crv.target)).toNat := by
+  unfold extraCapital at h
+  simp only [Curve.acc, supply] at h
+  lx pot e1 at h
+  lx part e2 at h
+  have next := bind_ok.mp h
+  clear h
+  obtain ⟨sum, x, q, h⟩ := next
+  have both : sum = pot + part ∧ sum.toNat = pot.toNat + part.toNat ∧ x = s := by
+    steps [Curve.add] at q
+    obtain ⟨g, rfl, rfl⟩ := q
+    exact ⟨rfl, CurveRecord.sum_ok g, rfl⟩
+  obtain ⟨sw, sn, rfl⟩ := both
+  lx m e3 at h
+  lx have_ e4 at h
+  lx target e5 at h
+  obtain ⟨rfl, rfl⟩ := pure_ok.mp h
+  have v : have_ = supplyAt t (nth t arr 6) := by rw [e4, e3]; rfl
+  refine ⟨rfl, by rw [sw, e1, e2, v, e5]; rfl, ?_⟩
+  rw [min_nat, sn, e1, e2, v, e5]; rfl
 
 /-! ### The handover from its entry to its exit -/
 
@@ -1127,13 +1159,17 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
     (p : Paying s arr) (room : 101000 ≤ s.stackSp.toNat) (spaced : Spaced space s arr 15) (lens : Lengths space s arr 15)
     (others : ∀ j ∈ written, readPubkey s (nth s arr 0 + 8) ≠ readPubkey s (nth s arr j + 8)) :
     let c := nth s arr 0 + 88
-    let due := s.readU64 (c + Crv.target) * BUFFER_SEED_BPS / BPS
-    held t (nth s arr 7) = s.readU64 (c + Crv.reserve) ∧
+    let extra := extraOf s arr
+    extra.toNat = min (CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart)
+        ((supplyAt s (nth s arr 6)).toNat - (s.readU64 (c + Crv.target)).toNat) ∧
+      (s.readU64 (c + Crv.target)).toNat ≤ (supplyAt s (nth s arr 6)).toNat ∧
+      (held t (nth s arr 7)).toNat = (s.readU64 (c + Crv.reserve)).toNat + extra.toNat ∧
       (held t (nth s arr 4)).toNat + (s.readU64 (c + Crv.reserve)).toNat = (held s (nth s arr 4)).toNat ∧
-      held t (nth s arr 8) = due ∧ (held t (nth s arr 5)).toNat + due.toNat = (held s (nth s arr 5)).toNat ∧
-      supplyAt t (nth s arr 6) = supplyAt s (nth s arr 6) ∧
+      (held t (nth s arr 8)).toNat + extra.toNat = CurveRecord.kept s (nth s arr 0) ∧
+      (held t (nth s arr 5)).toNat + CurveRecord.kept s (nth s arr 0) = (held s (nth s arr 5)).toNat ∧
+      supplyAt t (nth s arr 6) = supplyAt s (nth s arr 6) ∧ Paid s t (nth s arr 0) extra ∧
       s.readU8 (c + Crv.phase) ≤ phaseFrozen ∧ t.readU8 (c + Crv.phase) = phaseHandover := by
-  intro c due
+  intro c extra
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := p.top
   have c0 := p.input.acc 0 (by decide)
@@ -1168,26 +1204,22 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
   rw [reads q9] at h
   bx s2 q10 at h
   have us2 := checks_uses q10 (by have := us1.room; omega)
+  have both := us1.trans us2
+  have names2 (i : UInt64) (li : i.toNat < 15) : nth s2 arr i = nth s arr i :=
+    read64_same (by have := list_word_at p.input li; omega) fun z a1 _ => both.mem z (by have := list_word_at p.input li; omega)
   have h10 := setting_ok q10
   have next := bind_ok.mp h
   clear h
   obtain ⟨x11, s3, q11, h⟩ := next
-  have owed : x11 = s2.readU64 (nth s arr 0 + 88 + Crv.target) * BUFFER_SEED_BPS / BPS ∧ s3 = s2 := by
+  have same_state : s3 = s2 := by
     have q := q11
-    unfold bufferDue at q
-    have next := bind_ok.mp q
-    clear q
-    obtain ⟨v, s4, l, q⟩ := next
-    obtain ⟨ev, es⟩ := load64_ok.mp l
-    have r := pure_ok.mp q
-    exact ⟨r.1.trans (by rw [ev]), r.2.trans es⟩
-  obtain ⟨owed, same_state⟩ := owed
+    rw [← names2 0 (by decide)] at q
+    exact (extra_ok q).1
   rw [same_state] at h
   bx y q12 at h
   have h12 := setting_ok q12
-  have both := us1.trans us2
   have to_y : settingOf y = settingOf s := h12.trans (h10.trans h3)
-  have st2 : Into (nth s arr 0 + 88) 544 s s2 := Into.of_uses both
+  have st2 : Into (nth s arr 0 + 88) 264 648 544 s s2 := Into.of_uses both
   have r2 := both.room
   have l2 := both.low
   have p2 : Paying s2 arr := by
@@ -1208,9 +1240,52 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
           rwa [names i li, names j lj] at q)
         room := by omega
         top := by omega }
-  have names2 (i : UInt64) (li : i.toNat < 15) : nth s2 arr i = nth s arr i :=
-    read64_same (by have := list_word_at p.input li; omega) fun z a1 _ => both.mem z (by have := list_word_at p.input li; omega)
-  obtain ⟨into, supply_word, paid_word⟩ := record_writes q12 p2 (by rw [names2 0 (by decide)])
+  -- what the checks and the counters read is as at the entry
+  have entry_word (o : UInt64) (l : o.toNat ≤ 640) : s2.readU64 (nth s arr 0 + 88 + o) = s.readU64 (nth s arr 0 + 88 + o) := by
+    have e := CurveRecord.field_at c0 (o := o) l
+    have e : (nth s arr 0 + 88 + o).toNat = (nth s arr 0).toNat + 88 + o.toNat := e
+    exact read64_same (by omega) fun a a1 _ => both.mem a (by omega)
+  have entry_supply : supplyAt s2 (nth s arr 6) = supplyAt s (nth s arr 6) := by
+    have a6 : (nth s arr 6).toNat < 2 ^ 62 := (p.input.acc 6 (by decide)).2
+    have a6s : ACC_MEM_LO.toNat ≤ (nth s arr 6).toNat := (p.input.acc 6 (by decide)).1
+    have e1 := off (p := nth s arr 6) (o := 88) (n := 88) rfl (by omega)
+    have e2 := off (p := nth s arr 6 + 88) (o := Mint.supply) (n := 36) rfl (by omega)
+    exact read64_same (by omega) fun a a1 _ => both.mem a (by omega)
+  have entry_at (o : UInt64) (l : o.toNat ≤ 640) : CurveRecord.at_ s2 (nth s arr 0) o = CurveRecord.at_ s (nth s arr 0) o :=
+    congrArg UInt64.toNat (entry_word o l)
+  have entry_kept : CurveRecord.kept s2 (nth s arr 0) = CurveRecord.kept s (nth s arr 0) := by
+    unfold CurveRecord.kept
+    rw [entry_at _ (by decide), entry_at _ (by decide), entry_at _ (by decide)]
+  rw [← names2 0 (by decide)] at q11
+  obtain ⟨-, extra_word, extra_nat⟩ := extra_ok q11
+  rw [names2 0 (by decide), names2 6 (by decide), entry_at _ (by decide), entry_at _ (by decide), entry_supply, entry_word _ (by decide)] at extra_nat
+  have extra_is : x11 = extra := by
+    rw [extra_word]
+    show _ = extraOf s arr
+    unfold extraOf
+    rw [names2 0 (by decide), names2 6 (by decide), entry_word _ (by decide), entry_word _ (by decide), entry_word _ (by decide), entry_supply]
+  have above : (s.readU64 (nth s arr 0 + 88 + Crv.target)).toNat ≤ (supplyAt s (nth s arr 6)).toNat := by
+    have q := checks_supply q10
+    have e := CurveRecord.field_at c0 (o := Crv.target) (by decide)
+    have e : (nth s arr 0 + 88 + Crv.target).toNat = (nth s arr 0).toNat + 88 + Crv.target.toNat := e
+    have t176 : Crv.target.toNat = 176 := rfl
+    have at6 := list_word_at p.input (i := 6) (by decide)
+    have a6 : (nth s arr 6).toNat < 2 ^ 62 := (p.input.acc 6 (by decide)).2
+    have a6s : ACC_MEM_LO.toNat ≤ (nth s arr 6).toNat := (p.input.acc 6 (by decide)).1
+    have e1 := off (p := nth s arr 6) (o := 88) (n := 88) rfl (by omega)
+    have e2 := off (p := nth s arr 6 + 88) (o := Mint.supply) (n := 36) rfl (by omega)
+    have n6 : nth x3 arr 6 = nth s arr 6 := us1.r64 at6.1 (by omega)
+    rw [n6] at q
+    unfold supplyAt at q ⊢
+    rwa [us1.r64 (p := nth s arr 0 + 88 + Crv.target) (by omega) (by omega), us1.r64 (p := nth s arr 6 + 88 + Mint.supply) (by omega) (by omega)] at q
+  rw [CurveRecord.sub_ok above, extra_is] at extra_nat
+  have within : extra.toNat ≤ CurveRecord.kept s (nth s arr 0) := by
+    rw [extra_nat]
+    unfold CurveRecord.kept
+    exact Nat.le_trans (Nat.min_le_left _ _) (by omega)
+  obtain ⟨into, supply_word, paid2⟩ := record_writes q12 p2 (by rw [names2 0 (by decide)]) (by
+    rw [names2 0 (by decide), entry_kept, extra_is]; exact within)
+  rw [names2 0 (by decide), extra_is] at paid2
   have all := st2.trans into
   have r3 := all.room
   have l3 := all.low
@@ -1233,7 +1308,8 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
         rwa [names_y i li, names_y j lj] at q)
       room := by omega
       top := by omega }
-  have tail : payOut arr (nth s arr 0 + 88) x11 y = .ok u t := by
+  rw [extra_is] at h
+  have tail : payOut arr (nth s arr 0 + 88) extra y = .ok u t := by
     unfold payOut
     simp only [Curve.acc, keyAt, bind_assoc, pure_bind]
     exact h
@@ -1253,7 +1329,6 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
     · exact all.mem a (by omega) (by omega) (by omega))).sub <| by
       rintro _ ⟨i, li, rfl⟩
       exact ⟨i, li, names_y i li⟩
-  obtain ⟨got7, left4, got8, left5, supply_end, kept⟩ := paid_out tail py (by rw [names_y 0 (by decide)]) (spaced.of names_y) rule_y
   -- the accounts other than the curve's are as at the entry, and so is the curve's header
   have same_other (i : UInt64) (li : i.toNat < 15) (no : i ≠ 0) : Same (nth s arr i) s y := by
     intro a ha
@@ -1271,20 +1346,20 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
   have header (o : UInt64) (l : o.toNat + 32 ≤ 72) : readPubkey y (nth s arr 0 + o) = readPubkey s (nth s arr 0 + o) := by
     have e := off (p := nth s arr 0) (o := o) (n := o.toNat) rfl (by omega)
     exact key_same (by omega) fun a a1 a2 => all.mem a (by omega) (by omega) (by omega)
-  have due_is : x11 = due := by
-    rw [owed]
-    have r1000 : Crv.target.toNat = 176 := rfl
-    have e := off (p := nth s arr 0 + 88) (o := Crv.target) (n := 176) rfl (by omega)
-    have : s2.readU64 (nth s arr 0 + 88 + Crv.target) = s.readU64 (nth s arr 0 + 88 + Crv.target) :=
-      read64_same (by omega) fun a a1 _ => both.mem a (by omega)
-    show _ = s.readU64 (nth s arr 0 + 88 + Crv.target) * BUFFER_SEED_BPS / BPS
-    rw [this]
   have reserve_is : y.readU64 (nth s arr 0 + 88 + Crv.reserve) = s.readU64 (nth s arr 0 + 88 + Crv.reserve) := by
     have r : Crv.reserve.toNat = 200 := rfl
     have e := off (p := nth s arr 0 + 88) (o := Crv.reserve) (n := 200) rfl (by omega)
     exact read64_same (by omega) fun a a1 a2 => all.mem a (by omega) (by omega) (by omega)
   have held_entry (i : UInt64) (li : i.toNat < 15) (no : i ≠ 0) : held y (nth s arr i) = held s (nth s arr i) :=
     held_same (same_other i li no) (p.input.acc i li)
+  have others_y : ∀ j ∈ written, readPubkey y (nth y arr 0 + 8) ≠ readPubkey y (nth y arr j + 8) := fun j mj => by
+    have lj := written_small j mj
+    rw [names_y 0 (by decide), names_y j lj, header 8 (by decide)]
+    by_cases z : j = 0
+    · subst z; exact absurd mj (by decide)
+    · rw [(same_other j lj z).key (p.input.acc j lj) (by decide)]
+      exact others j mj
+  obtain ⟨got7, left4, got8, left5, supply_end, record⟩ := paid_out tail py (by rw [names_y 0 (by decide)]) (spaced.of names_y) rule_y others_y
   rw [names_y 7 (by decide)] at got7
   rw [names_y 4 (by decide)] at left4
   rw [names_y 8 (by decide)] at got8
@@ -1293,14 +1368,6 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
   rw [reserve_is] at got7 left4
   rw [held_entry 4 (by decide) (by decide)] at left4
   rw [held_entry 5 (by decide) (by decide)] at left5
-  rw [due_is] at got8 left5
-  have record := kept fun j mj => by
-    have lj := written_small j mj
-    rw [names_y 0 (by decide), names_y j lj, header 8 (by decide)]
-    by_cases z : j = 0
-    · subst z; exact absurd mj (by decide)
-    · rw [(same_other j lj z).key (p.input.acc j lj) (by decide)]
-      exact others j mj
   rw [names_y 0 (by decide)] at record
   have entry : s.readU8 (nth s arr 0 + 88 + Crv.phase) ≤ phaseFrozen := by
     have r : (nth s arr 0 + 88 + Crv.phase).toNat = (nth s arr 0 + 88).toNat + 8 := off rfl (by omega)
@@ -1309,7 +1376,23 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
   have mark : t.readU8 (nth s arr 0 + 88 + Crv.phase) = phaseHandover := by
     have r : (nth s arr 0 + 88 + Crv.phase).toNat = (nth s arr 0 + 88).toNat + 8 := off rfl (by omega)
     exact (record (nth s arr 0 + 88 + Crv.phase) (by unfold Inside; omega)).trans (record_marks q12)
-  refine ⟨got7, left4, got8, left5, supply_end.trans ?_, entry, mark⟩
+  have to_t (o : UInt64) (l : o.toNat ≤ 640) : CurveRecord.at_ t (nth s arr 0) o = CurveRecord.at_ y (nth s arr 0) o :=
+    congrArg UInt64.toNat (record.word c0 (by omega))
+  have paid : Paid s t (nth s arr 0) extra := by
+    obtain ⟨p1, p2, p3, p4, p5⟩ := paid2
+    rw [entry_at _ (by decide)] at p1 p2 p4 p5
+    rw [entry_kept] at p2
+    refine ⟨by rw [to_t _ (by decide)]; exact p1, by rw [to_t _ (by decide), to_t _ (by decide)]; exact p2, ?_, by rw [to_t _ (by decide)]; exact p4,
+      by rw [to_t _ (by decide)]; exact p5⟩
+    unfold CurveRecord.kept at p3 ⊢
+    rw [to_t _ (by decide), to_t _ (by decide), to_t _ (by decide)]; exact p3
+  have paid_buffer : (y.readU64 (nth s arr 0 + 88 + Crv.bufferPaid)).toNat + extra.toNat = CurveRecord.kept s (nth s arr 0) := by
+    have p1 := paid2.capital; have p2 := paid2.whole
+    rw [entry_at _ (by decide)] at p1 p2
+    rw [entry_kept] at p2
+    have b : CurveRecord.at_ y (nth s arr 0) Crv.bufferPaid = (y.readU64 (nth s arr 0 + 88 + Crv.bufferPaid)).toNat := rfl
+    omega
+  refine ⟨extra_nat, above, got7, left4, by rw [got8]; exact paid_buffer, by omega, supply_end.trans ?_, paid, entry, mark⟩
   have word : t.readU64 (nth s arr 0 + 88 + Crv.supply) = y.readU64 (nth s arr 0 + 88 + Crv.supply) :=
     record.word c0 (by decide)
   rw [word, supply_word, names2 6 (by decide)]
@@ -1324,24 +1407,29 @@ theorem handover_whole {space : UInt64 → Nat} {arr data program : UInt64} {u :
     have e2 := off (p := nth s arr 6 + 88) (o := Mint.supply) (n := 36) rfl (by omega)
     omega
 
-/-- **An accepted `handover` pays out exactly the two amounts, and leaves the share supply as it was.** From the entry state
-    `s`: with the fifteen accounts on the stack, each named once (`Paying`) and beside the others (`Spaced`), if `s` records
-    their lengths (`Lengths`) and the curve's key is none of the keys of the accounts that the calls may write (`written`):
-    the reserve receiver ends with exactly the curve's reserve and the escrow with that much less; the buffer receiver ends
-    with exactly the buffer, `target * 80 / 10000` in 64-bit arithmetic, and the fee escrow with that much less; and the share
-    mint's supply at the exit is what it was at the entry. -/
+/-- **An accepted `handover` pays out exactly the reserve and the counted fees, and leaves the share supply as it was.** From
+    the entry state `s`: with the fifteen accounts on the stack, each named once (`Paying`) and beside the others (`Spaced`), if
+    `s` records their lengths (`Lengths`) and the curve's key is none of the keys of the accounts that the calls may write
+    (`written`): the supply is at least the target; the reserve receiver ends with exactly the reserve and `extra`, which is
+    pot and part of the pool, but no more than the supply above the target; the buffer receiver ends with exactly the rest of
+    buffer, pot and part of the pool; the escrow has the reserve less and the fee escrow the three counters; the share mint's
+    supply at the exit is what it was at the entry; and the record says the same (`Paid`). -/
 theorem handover_conserves {space : UInt64 → Nat} {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : handover arr data program s = .ok u t)
     (p : Paying s arr) (room : 101000 ≤ s.stackSp.toNat) (spaced : Spaced space s arr 15) (lens : Lengths space s arr 15)
     (others : ∀ j ∈ written, readPubkey s (nth s arr 0 + 8) ≠ readPubkey s (nth s arr j + 8)) :
     let c := nth s arr 0 + 88
-    let due := s.readU64 (c + Crv.target) * BUFFER_SEED_BPS / BPS
-    held t (nth s arr 7) = s.readU64 (c + Crv.reserve) ∧
+    let extra := extraOf s arr
+    extra.toNat = min (CurveRecord.at_ s (nth s arr 0) Crv.pot + CurveRecord.at_ s (nth s arr 0) Crv.poolPart)
+        ((supplyAt s (nth s arr 6)).toNat - (s.readU64 (c + Crv.target)).toNat) ∧
+      (s.readU64 (c + Crv.target)).toNat ≤ (supplyAt s (nth s arr 6)).toNat ∧
+      (held t (nth s arr 7)).toNat = (s.readU64 (c + Crv.reserve)).toNat + extra.toNat ∧
       (held t (nth s arr 4)).toNat + (s.readU64 (c + Crv.reserve)).toNat = (held s (nth s arr 4)).toNat ∧
-      held t (nth s arr 8) = due ∧ (held t (nth s arr 5)).toNat + due.toNat = (held s (nth s arr 5)).toNat ∧
-      supplyAt t (nth s arr 6) = supplyAt s (nth s arr 6) :=
+      (held t (nth s arr 8)).toNat + extra.toNat = CurveRecord.kept s (nth s arr 0) ∧
+      (held t (nth s arr 5)).toNat + CurveRecord.kept s (nth s arr 0) = (held s (nth s arr 5)).toNat ∧
+      supplyAt t (nth s arr 6) = supplyAt s (nth s arr 6) ∧ Paid s t (nth s arr 0) extra :=
   let w := handover_whole h p room spaced lens others
-  ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, w.2.2.2.2.1⟩
+  ⟨w.1, w.2.1, w.2.2.1, w.2.2.2.1, w.2.2.2.2.1, w.2.2.2.2.2.1, w.2.2.2.2.2.2.1, w.2.2.2.2.2.2.2.1⟩
 
 /-! ### The receivers -/
 
@@ -1413,6 +1501,14 @@ theorem receivers_sized {arr data program : UInt64} {u : Unit} {s t : SvmState} 
   rw [reads q3] at g
   bx a4 q4 at g
   rw [reads q4] at g
+  bx m1 n1 at g
+  rw [reads n1] at g
+  bx m2 n2 at g
+  rw [reads n2] at g
+  bx m3 n3 at g
+  rw [reads n3] at g
+  bx m4 n4 at g
+  rw [reads n4] at g
   bx a5 q5 at g
   have u1 := release_uses q5 (by omega)
   have r2 := u1.room

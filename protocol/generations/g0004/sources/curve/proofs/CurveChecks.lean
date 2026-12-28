@@ -77,7 +77,12 @@ structure Numbers where
   supply : UInt64 := 100000000000
   escrow : UInt64 := 100000000
   fees : UInt64 := 0
-  feeHeld : UInt64 := 0
+  buffer : UInt64 := 0
+  pot : UInt64 := 0
+  poolPart : UInt64 := 0
+  protocol : UInt64 := 0
+  ownerless : UInt64 := 0
+  overtaken : UInt8 := 0
   frozenAt : UInt64 := 0
   now : UInt64 := 2000
 
@@ -157,8 +162,9 @@ def pool (n : Numbers) : SvmState :=
   let s := account s 1 0 (0, 0, 0, 0) programId curveSize
   let s := putWords s [(c, curveMagic), (c + Crv.target, target), (c + Crv.virtualQuote, 19 * target + n.reserve),
     (c + Crv.virtualShares, 4000 * target - n.supply), (c + Crv.reserve, n.reserve), (c + Crv.feeBps, 100),
-    (c + Crv.buffer, n.feeHeld), (c + Crv.frozenAt, n.frozenAt)]
-  let s := (s.writeU8 (c + Crv.phase) n.phase).writeU8 (c + Crv.bump) curveBump
+    (c + Crv.buffer, n.buffer), (c + Crv.frozenAt, n.frozenAt),
+    (c + Crv.pot, n.pot), (c + Crv.poolPart, n.poolPart), (c + Crv.protocol, n.protocol), (c + Crv.ownerlessHeld, n.ownerless)]
+  let s := ((s.writeU8 (c + Crv.phase) n.phase).writeU8 (c + Crv.overtaken) n.overtaken).writeU8 (c + Crv.bump) curveBump
   let s := putKey (putKey (putKey s (c + Crv.mint) mintKey) (c + Crv.shareMint) sharesKey) (c + Crv.escrow) escrowKey
   let s := putKey (putKey (putKey s (c + Crv.feeEscrow) feeKey) (c + Crv.payer) payerKey) (c + Crv.offer) offerKey
   let s := putKey s (base 1 + 8) (derived (curveAddress (c + Crv.offer)) s)
@@ -437,18 +443,21 @@ theorem data_starts {n : Numbers} {roles : List UInt64} (op : UInt8) (l : List (
 
 def trade : List UInt64 := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 def sold : UInt64 := 10000000000
-def selling : SvmState := withData (world {} trade) 3 [(data + 1, sold), (data + 9, 0)]
+/-- The fee escrow of the pool that is traded on: a buffer that is not yet full, a pot, and what waits for the next sweep. -/
+def filled : Numbers := { fees := 900000, buffer := 300000, pot := 500000, poolPart := 60000, protocol := 40000 }
+def selling : SvmState := withData (world filled trade) 3 [(data + 1, sold), (data + 9, 0)]
 def saleTakes : UInt64 :=
   saleOut sold (selling.readU64 (base 2 + 88 + Mint.supply)) (selling.readU64 (c + Crv.reserve))
     (selling.readU64 (c + Crv.virtualQuote)) (selling.readU64 (c + Crv.virtualShares))
 def saleCharge : UInt64 := saleFee saleTakes 100
+def salePart : UInt64 :=
+  CurveRecord.partAmount (CurveRecord.potAfter selling (base 1) saleCharge) sold filled.supply (CurveRecord.issuedOf selling (base 1))
 
 /-- The premises of `sell_pays` hold in `selling`. -/
-theorem selling_met : Input selling arr 9 ∧ Near selling data ∧ 2048 ≤ selling.stackSp.toNat ∧ selling.stackSp.toNat < ACC_MEM_LO.toNat ∧
+theorem selling_met : Input selling arr 9 ∧ Near selling data ∧ 4096 ≤ selling.stackSp.toNat ∧ selling.stackSp.toNat < ACC_MEM_LO.toNat ∧
     Spaced room selling arr 9 ∧ Lengths room selling arr 9 ∧ KeyApart selling arr 1 tradeWrites := by
-  have h := hypotheses_met (data_starts (n := {}) (roles := trade) 3 [(data + 1, sold), (data + 9, 0)] (by decide)) (by decide) (by simp [trade])
+  have h := hypotheses_met (data_starts (n := filled) (roles := trade) 3 [(data + 1, sold), (data + 9, 0)] (by decide)) (by decide) (by simp [trade])
   obtain ⟨inp, d, deep, top, spaced, lens, keys, slot⟩ := h
-  have deep2 := Nat.le_trans (show 2048 ≤ 4096 by decide) deep
   change ∀ (i : UInt64) (l : i.toNat < 10), _ at slot
   have keyed : KeyApart selling arr 1 tradeWrites := by
     intro j m
@@ -461,45 +470,56 @@ theorem selling_met : Input selling arr 9 ∧ Near selling data ∧ 2048 ≤ sel
     · rw [show selling.readU64 (arr + 8 * 6) = base 6 from slot 6 (by decide)]; exact keys 6 (by decide)
     · rw [show selling.readU64 (arr + 8 * 7) = base 7 from slot 7 (by decide)]; exact keys 7 (by decide)
   exact ⟨⟨inp.low, by decide, fun i l => inp.acc i (Nat.lt_succ_of_lt l), fun i j a b => inp.apart i j (Nat.lt_succ_of_lt a) (Nat.lt_succ_of_lt b)⟩,
-    d, deep2, top,
+    d, deep, top,
     fun i j a b => spaced i j (Nat.lt_succ_of_lt a) (Nat.lt_succ_of_lt b), fun i l => lens i (Nat.lt_succ_of_lt l), keyed⟩
+
+def owes (s : SvmState) : Nat := CurveRecord.owed s (base 1)
 
 /-- What `sell_pays` says about the record, and the balances after the stand-in's transfers. -/
 def saleHolds (t : SvmState) : Bool :=
   (t.readU64 (c + Crv.reserve)).toNat + saleTakes.toNat == (selling.readU64 (c + Crv.reserve)).toNat &&
-  amount t 5 == amount selling 5 - saleTakes && amount t 6 == amount selling 6 + (saleTakes - saleCharge) &&
-  amount t 7 == amount selling 7 + saleCharge
+  owes t + salePart.toNat == owes selling + saleCharge.toNat && t.readU64 (c + Crv.buffer) == filled.buffer &&
+  amount t 5 == amount selling 5 - saleTakes && amount t 6 == amount selling 6 + (saleTakes - saleCharge) + salePart &&
+  amount t 7 == amount selling 7 + saleCharge - salePart
 
-#guard saleTakes > 0 && saleCharge > 0
+#guard saleTakes > 0 && saleCharge > 0 && salePart > 0
 #guard after (sell arr data prog selling) saleHolds
 
-/-- Broken: the record takes only the net amount from the reserve. -/
-def sellNet (arr data program : UInt64) : SolanaM Unit := do
-  tradeAccounts arr
+/-- The middle of a sale, with the amount that the record takes from the reserve and the part that leaves the pot. -/
+def sellWith (recorded : UInt64 → UInt64 → UInt64) (paid : UInt64 → UInt64) (arr data program : UInt64) : SolanaM Unit := do
   let curve ← Curve.acc arr 1
   let c ← curveRecord curve program
   let shares ← loadU64 data 1
   let outstanding ← Curve.supply (← Curve.acc arr 2)
-  let reserve ← loadU64 c Crv.reserve
   let out ← mulDiv64 shares (← loadU64 c Crv.virtualQuote) (← add (← loadU64 c Crv.virtualShares) shares)
   let fee := saleFee out (← loadU64 c Crv.feeBps)
+  shareFee c fee
+  let part ← takePart c shares outstanding
   sellSettle arr shares (out - fee) fee
-  sellRecord c shares (out - fee) fee
-  if shares == outstanding && reserve == 0 then startCurve c
+  payPart arr (paid part)
+  sellRecord c shares (recorded out fee) fee
+  capPot c
 
-#guard after (sellNet arr data prog selling) fun t => !saleHolds t
+#guard after (sellWith (fun out _ => out) id arr data prog selling) saleHolds
+-- Broken: the record takes only the net amount from the reserve.
+#guard after (sellWith (fun out fee => out - fee) id arr data prog selling) fun t => !saleHolds t
+-- Broken: the seller's part leaves the counters but not the escrow.
+#guard after (sellWith (fun out _ => out) (fun _ => 0) arr data prog selling) fun t => !saleHolds t
 
 /-! #### A purchase -/
 
-def buying : SvmState := withData (world {} trade) 1 [(data + 1, 10000000), (data + 9, 0), (data + 21, 0)]
-def boughtNet : UInt64 := 9900990
-def boughtFee : UInt64 := 99010
+def buying : SvmState := withData (world filled trade) 2 [(data + 1, 10000000), (data + 9, 10200000), (data + 17, 1), (data + 25, 0), (data + 29, 0)]
+def boughtNet : UInt64 := 10000000
+def boughtFee : UInt64 := 100000
+def bought : UInt64 := UInt64.ofNat (boughtNet.toNat * (4000 * target - filled.supply).toNat / (19 * target + filled.reserve + boughtNet).toNat)
+def boughtEntry : UInt64 := CurveRecord.entryAmount buying (base 1) bought
 
 /-- The premises of `buy_pays` hold in `buying`. -/
 theorem buying_met : Input buying arr 10 ∧ Near buying data ∧ 2048 ≤ buying.stackSp.toNat ∧ buying.stackSp.toNat < ACC_MEM_LO.toNat ∧
-    data.toNat + 29 ≤ (buying.readU64 (arr + 8 * 1)).toNat ∧ Spaced room buying arr 10 ∧ Lengths room buying arr 10 ∧
+    data.toNat + 37 ≤ (buying.readU64 (arr + 8 * 1)).toNat ∧ Spaced room buying arr 10 ∧ Lengths room buying arr 10 ∧
     KeyApart buying arr 1 tradeWrites := by
-  have h := hypotheses_met (data_starts (n := {}) (roles := trade) 1 [(data + 1, 10000000), (data + 9, 0), (data + 21, 0)] (by decide)) (by decide) (by simp [trade])
+  have h := hypotheses_met (data_starts (n := filled) (roles := trade) 2
+    [(data + 1, 10000000), (data + 9, 10200000), (data + 17, 1), (data + 25, 0), (data + 29, 0)] (by decide)) (by decide) (by simp [trade])
   obtain ⟨inp, d, deep, top, spaced, lens, keys, slot⟩ := h
   have deep2 := Nat.le_trans (show 2048 ≤ 4096 by decide) deep
   change ∀ (i : UInt64) (l : i.toNat < 10), _ at slot
@@ -517,12 +537,31 @@ theorem buying_met : Input buying arr 10 ∧ Near buying data ∧ 2048 ≤ buyin
   exact ⟨inp, d, deep2, top,
     by rw [one]; decide, spaced, lens, keyed⟩
 
-/-- What `buy_pays` says about the record, and the balances after the stand-in's transfers: the reserve grows by the net amount, and the fee goes to the fee escrow. -/
+/-- What `buy_pays` says about the record, and the balances after the stand-in's transfers: the reserve grows by the net amount, the
+    fee escrow and what it owes by fee and entry, and the buffer takes the whole fee while it is not full. -/
 def buyHolds (t : SvmState) : Bool :=
   t.readU64 (c + Crv.reserve) == buying.readU64 (c + Crv.reserve) + boughtNet &&
-  amount t 5 == amount buying 5 + boughtNet && amount t 7 == amount buying 7 + boughtFee
+  owes t == owes buying + boughtEntry.toNat + boughtFee.toNat && t.readU64 (c + Crv.buffer) == filled.buffer + boughtFee &&
+  amount t 3 == amount buying 3 + bought &&
+  amount t 5 == amount buying 5 + boughtNet && amount t 7 == amount buying 7 + (boughtFee + boughtEntry)
 
+#guard boughtEntry.toNat == (filled.pot.toNat * bought.toNat + filled.supply.toNat - 1) / filled.supply.toNat && boughtEntry > 0
 #guard after (buy arr data prog buying) buyHolds
+-- one atom less than price, fee and entry, or another epoch, number of the reset or release: refused
+#guard after (buy arr data prog (buying.writeU64 (data + 9) (boughtNet + boughtFee + boughtEntry))) buyHolds
+#guard refused (buy arr data prog (buying.writeU64 (data + 9) (boughtNet + boughtFee + boughtEntry - 1)))
+#guard refused (buy arr data prog (buying.writeU16 (data + 25) 1))
+#guard refused (buy arr data prog (buying.writeU16 (data + 27) 1))
+#guard refused (buy arr data prog (buying.writeU64 (data + 29) 1))
+
+/-- Broken: the buyer does not pay the entry that the record adds to the pot. -/
+def buyWithoutEntry (arr program : UInt64) : SolanaM Unit := do
+  let c ← curveRecord (← Curve.acc arr 1) program
+  buySettle arr boughtNet boughtFee bought
+  buyRecord c boughtNet bought
+  buyFee c boughtEntry boughtFee
+
+#guard after (buyWithoutEntry arr prog buying) fun t => !buyHolds t
 
 /-- Broken: the fee is recorded as part of the reserve. -/
 def buyKeepsFee (arr data program : UInt64) : SolanaM Unit := do
@@ -555,25 +594,38 @@ def reopenAtOnce (arr program : UInt64) : SolanaM Unit := do
 
 /-! #### The recovery reset -/
 
-def resetting (supply : UInt64) : SvmState := world { supply := supply } [1, 2, 5, 7, 4, 8]
+def left (supply : UInt64) (overtaken : UInt8 := 0) : Numbers := { filled with supply := supply, overtaken := overtaken }
+def resetting (supply : UInt64) : SvmState := world (left supply) [1, 2, 5, 7, 4, 8]
 
 /-- The premises of `reset_pays` hold in `resetting`, and so do those under which its `Stable` says
     that the accounts keep their addresses. They hold for every supply, also for one with which the run is refused. -/
 theorem resetting_met (supply : UInt64) : Input (resetting supply) arr 6 ∧ 1024 ≤ (resetting supply).stackSp.toNat ∧
     (resetting supply).stackSp.toNat < ACC_MEM_LO.toNat ∧ Spaced room (resetting supply) arr 6 ∧
-    Lengths room (resetting supply) arr 6 := by
-  obtain ⟨inp, -, deep, top, spaced, lens, -, -⟩ := hypotheses_met (starts { supply := supply } [1, 2, 5, 7, 4, 8]) (by decide)
+    Lengths room (resetting supply) arr 6 ∧ KeyApart (resetting supply) arr 0 resetWrites := by
+  obtain ⟨inp, -, deep, top, spaced, lens, keys, slot⟩ := hypotheses_met (starts (left supply) [1, 2, 5, 7, 4, 8]) (by decide)
       (by simp)
+  change ∀ (i : UInt64) (l : i.toNat < 6), _ at slot
   have deep1 := Nat.le_trans (show 1024 ≤ 4096 by decide) deep
-  exact ⟨inp, deep1, top, spaced, lens⟩
+  refine ⟨inp, deep1, top, spaced, lens, ?_⟩
+  intro j m
+  rw [show (resetting supply).readU64 (arr + 8 * 0) = base 1 from slot 0 (by decide)]
+  simp only [resetWrites, List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl
+  · rw [show (resetting supply).readU64 (arr + 8 * 2) = base 5 from slot 2 (by decide)]; exact keys 5 (by decide)
+  · rw [show (resetting supply).readU64 (arr + 8 * 3) = base 7 from slot 3 (by decide)]; exact keys 7 (by decide)
 
 /-- What `reset_pays` says about the record, and the balances after the stand-in's transfers. -/
 def resetHolds (s t : SvmState) : Bool :=
-  s.readU64 (base 2 + 88 + Mint.supply) == 0 && t.readU64 (c + Crv.reserve) == 0 &&
+  s.readU64 (base 2 + 88 + Mint.supply) == 0 && t.readU64 (c + Crv.reserve) == 0 && t.readU64 (c + Crv.pot) == 0 &&
+  owes t == owes s + (s.readU64 (c + Crv.reserve)).toNat &&
+  (s.readU8 (c + Crv.overtaken) != 0 || t.readU64 (c + Crv.buffer) == s.readU64 (c + Crv.buffer)) &&
   amount t 5 == amount s 5 - s.readU64 (c + Crv.reserve) && amount t 7 == amount s 7 + s.readU64 (c + Crv.reserve)
 
 #guard after (recoveryReset arr prog (resetting 0)) (resetHolds (resetting 0))
 #guard refused (recoveryReset arr prog (resetting 5))
+-- an overtaken curve never starts again: its buffer and its part of the pool are ownerless
+#guard after (recoveryReset arr prog (world (left 0 1) [1, 2, 5, 7, 4, 8])) fun t =>
+  resetHolds (world (left 0 1) [1, 2, 5, 7, 4, 8]) t && CurveRecord.kept t (base 1) == 0
 
 /-- Broken: no look at the supply of shares. -/
 def resetWithHolders (arr program : UInt64) : SolanaM Unit := do
@@ -584,19 +636,30 @@ def resetWithHolders (arr program : UInt64) : SolanaM Unit := do
   storeU64 args 0 (← Curve.acc arr 4)
   storeU64 args 8 reserve
   moveExactly (← Curve.acc arr 5) (← Curve.acc arr 2) (← Curve.acc arr 3) curve args
-  startCurve c
+  resetRecord c reserve
 
 #guard after (resetWithHolders arr prog (resetting 5)) fun t => !resetHolds (resetting 5) t
 
+/-- Broken: the reserve moves into the fee escrow, and nobody counts it. -/
+def resetUncounted (arr program : UInt64) : SolanaM Unit := do
+  let c ← curveRecord (← Curve.acc arr 0) program
+  let reserve ← loadU64 c Crv.reserve
+  recoveryReset arr program
+  storeU64 c Crv.ownerlessHeld ((← loadU64 c Crv.ownerlessHeld) - reserve)
+
+#guard after (resetUncounted arr prog (resetting 0)) fun t => !resetHolds (resetting 0) t
+
 /-! #### A sweep -/
 
-def sweeping : SvmState := world { escrow := 100000005, fees := 12000000, feeHeld := 10000000 } [1, 5, 7, 4, 10, 8, 11]
+def swept : Numbers :=
+  { escrow := 100000005, fees := 12000000, buffer := 800000, pot := 5000000, poolPart := 1000000, protocol := 3000000, ownerless := 200000 }
+def sweeping : SvmState := world swept [1, 5, 7, 4, 10, 8, 11]
 
 /-- The premises of `sweep_pays` hold in `sweeping`, except that the run succeeds, which a `#guard` below evaluates. -/
 theorem sweeping_met : Input sweeping arr 7 ∧ 4096 ≤ sweeping.stackSp.toNat ∧ sweeping.stackSp.toNat < ACC_MEM_LO.toNat ∧
     sweeping.readU8 (sweeping.readU64 (arr + 8 * 0) + 88 + Crv.phase) ≠ phaseGraduated ∧ Spaced room sweeping arr 7 ∧
     KeyApart sweeping arr 0 sweepWrites ∧ Lengths room sweeping arr 7 := by
-  have start := starts { escrow := 100000005, fees := 12000000, feeHeld := 10000000 } [1, 5, 7, 4, 10, 8, 11]
+  have start := starts swept [1, 5, 7, 4, 10, 8, 11]
   obtain ⟨inp, -, deep, top, spaced, lens, keys, slot⟩ := hypotheses_met start (by decide) (by simp)
   change ∀ (i : UInt64) (l : i.toNat < 7), _ at slot
   have none_ : sweeping.readU64 (arr + 8 * 0) = base 1 := slot 0 (by decide)
@@ -610,10 +673,13 @@ theorem sweeping_met : Input sweeping arr 7 ∧ 4096 ≤ sweeping.stackSp.toNat 
     · rw [show sweeping.readU64 (arr + 8 * 2) = base 7 from slot 2 (by decide)]; exact keys 7 (by decide)
     · rw [show sweeping.readU64 (arr + 8 * 4) = base 10 from slot 4 (by decide)]; exact keys 10 (by decide)
 
-/-- What `sweep_pays` says about the record, and the balances after the stand-in's transfers: only the surplus leaves the escrow, the fees up to the buffer contribution stay. -/
+/-- What `sweep_pays` says about the record, and the balances after the stand-in's transfers: the surplus leaves the escrow, and all but
+    buffer, pot and part of the pool the fee escrow. -/
 def sweepHolds (s t : SvmState) : Bool :=
   t.readU64 (c + Crv.reserve) == s.readU64 (c + Crv.reserve) && amount t 5 == s.readU64 (c + Crv.reserve) &&
-  amount t 7 == 8000000 && amount t 10 == amount s 10 + 5 + 4000000
+  t.readU64 (c + Crv.buffer) == 800000 && t.readU64 (c + Crv.pot) == 5000000 && t.readU64 (c + Crv.poolPart) == 1000000 &&
+  t.readU64 (c + Crv.protocol) == 0 && t.readU64 (c + Crv.ownerlessHeld) == 0 &&
+  amount t 7 == 6800000 && amount t 10 == amount s 10 + 5 + 5200000
 
 #guard after (sweep arr prog sweeping) (sweepHolds sweeping)
 
@@ -623,5 +689,16 @@ def sweepAll (arr program : UInt64) : SolanaM Unit := do
   sweepEscrow arr c (← Curve.acc arr 1) (← Curve.balance (← Curve.acc arr 1))
 
 #guard after (sweepAll arr prog sweeping) fun t => !sweepHolds sweeping t
+
+/-- Broken: a sweep that leaves only the buffer. -/
+def sweepPot (arr program : UInt64) : SolanaM Unit := do
+  let c ← curveRecord (← Curve.acc arr 0) program
+  sweep arr program
+  sweepEscrow arr c (← Curve.acc arr 2) (← loadU64 c Crv.pot)
+
+#guard after (sweepPot arr prog sweeping) fun t => !sweepHolds sweeping t
+-- an escrow that holds less than the record counts is not swept
+#guard refused (sweep arr prog (world { swept with fees := 9999999 } [1, 5, 7, 4, 10, 8, 11]))
+#guard after (sweep arr prog (world { swept with fees := 10000000 } [1, 5, 7, 4, 10, 8, 11])) fun t => amount t 7 == 6800000
 
 end PerpUpG0004.CurveChecks

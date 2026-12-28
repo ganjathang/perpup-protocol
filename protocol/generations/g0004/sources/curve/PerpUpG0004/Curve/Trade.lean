@@ -2,14 +2,58 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Opcodes 1, 3 and 5: BuyV1, SellV1, Reopen (INTERFACE.md sections 7.2 to 7.4). The sale of
-  the last shares restores the opening price path; target and fee come from the curve account.
+  Opcodes 2, 3 and 5: Buy, Sell, Reopen, and how a fee is shared. The sale of the last shares restores the opening
+  price path; target and fee come from the curve account. Opcode 1 is retired.
 -/
 import PerpUpG0004.Curve.Open
 
 open LeanSVM LeanSVM.Math LeanSVM.CPI
 
 namespace PerpUpG0004.Curve
+
+/-! ### Sharing a fee
+
+    A purchase first fills the buffer up to 80 bps of the reserve. A fifth of the rest is the protocol's, and what the
+    division leaves over is carried to the next fee. The remainder joins the pot of the holders. -/
+
+/-- The shares that the curve has issued and not taken back. The supply of the mint can be smaller, because everybody can
+    burn tokens. -/
+@[noinline] def issued (c : Ptr) : SolanaM UInt64 := do
+  return VIRTUAL_SHARES_MULT * (← loadU64 c Crv.target) - (← loadU64 c Crv.virtualShares)
+
+@[noinline] def shareFee (c : Ptr) (amount : UInt64) : SolanaM Unit := do
+  let sum ← add (← loadU64 c Crv.carry) amount
+  storeU64 c Crv.carry (sum % PROTOCOL_PARTS)
+  credit (c + Crv.protocol) (sum / PROTOCOL_PARTS)
+  credit (c + Crv.pot) (amount - sum / PROTOCOL_PARTS)
+
+/-- What the pot holds above its cap goes to the part of the pool. -/
+@[noinline] def capPot (c : Ptr) : SolanaM Unit := do
+  let cap ← mulDiv64 (← issued c) (VIRTUAL_QUOTE_MULT * POT_CAP_BPS) (VIRTUAL_SHARES_MULT * BPS)
+  let pot ← loadU64 c Crv.pot
+  if pot > cap then
+    storeU64 c Crv.pot cap
+    credit (c + Crv.poolPart) (pot - cap)
+
+/-- An overtaken curve without holders never starts again: what waited for the next holders is ownerless. -/
+@[noinline] def retire (c : Ptr) : SolanaM Unit := do
+  if (← loadU8 c Crv.overtaken) != 0 then
+    let left ← add (← loadU64 c Crv.buffer) (← loadU64 c Crv.poolPart)
+    count (c + Crv.ownerlessAccrued) left
+    credit (c + Crv.ownerlessHeld) left
+    storeU64 c Crv.buffer 0
+    storeU64 c Crv.poolPart 0
+
+/-- Moves exactly `amount` out of an escrow of `curve` and reads both balances back. `args` holds
+    the quote mint account @0 and receives the amount @8. -/
+@[noinline] def moveExactly (token source dest curve : AccountView) (args : Ptr) : SolanaM Unit := do
+  let amount ← loadU64 args 8
+  let before ← balance source
+  SolanaM.require (before >= amount) errLedger
+  let after ← add (← balance dest) amount
+  if amount > 0 then transferByCurve token source dest curve args
+  SolanaM.require ((← balance source) == before - amount) errLedger
+  SolanaM.require ((← balance dest) == after) errLedger
 
 /-! Both trades: [0 user S, 1 curve W, 2 shareMint W, 3 user's shares W, 4 quote mint, 5 escrow W,
     6 user's quote W, 7 feeEscrow W, 8 token program]; a purchase adds 9 config. -/
@@ -30,18 +74,18 @@ namespace PerpUpG0004.Curve
   requireKey (← acc arr 5) (c + Crv.escrow) errCurveToken
   requireKey (← acc arr 7) (c + Crv.feeEscrow) errCurveToken
 
-/-- The terms the buyer signed: epoch @17, reset number @19. The other terms are those
+/-- The terms the buyer signed: epoch @25, reset number @27. The other terms are those
     of the address. -/
 @[noinline] def buyTerms (config : AccountView) (c data : Ptr) : SolanaM Unit := do
-  SolanaM.require ((← loadU16 c Crv.epoch) == (← loadU16 data 17)) errBuyEpoch
-  SolanaM.require ((← loadU16 c Crv.resetNonce) == (← loadU16 data 19)) errBuyNonce
+  SolanaM.require ((← loadU16 c Crv.epoch) == (← loadU16 data 25)) errBuyEpoch
+  SolanaM.require ((← loadU16 c Crv.resetNonce) == (← loadU16 data 27)) errBuyNonce
   let _ ← configRecord config errBuyConfig
 
-/-- The release the money can graduate into, whose version the buyer signed @21. The first
+/-- The release the money can graduate into, whose version the buyer signed @29. The first
     purchase of an empty curve binds it to the head, unless a later epoch took its place; a curve
     with holders keeps its release. -/
 @[noinline] def buyRelease (config shares : AccountView) (c data : Ptr) : SolanaM Unit := do
-  let signed ← loadU64 data 21
+  let signed ← loadU64 data 29
   if (← supply shares) == 0 then
     SolanaM.require ((← loadU8 c Crv.overtaken) == 0) errOvertaken
     let g := AccountView.dataPtr config
@@ -51,32 +95,52 @@ namespace PerpUpG0004.Curve
   else
     SolanaM.require ((← loadU64 c Crv.headVersion) == signed) errBuyRelease
 
-@[noinline] def buyTransfers (arr : Ptr) (net fee minted : UInt64) : SolanaM Unit := do
+/-- `fees` is the fee together with the entry. -/
+@[noinline] def buyTransfers (arr : Ptr) (net fees minted : UInt64) : SolanaM Unit := do
   let buyer ← acc arr 0
   let token ← acc arr 8
   let source ← acc arr 6
   let quote ← acc arr 4
   tokenTransferChecked token source quote (← acc arr 5) buyer net TOKEN_DECIMALS
-  tokenTransferChecked token source quote (← acc arr 7) buyer fee TOKEN_DECIMALS
+  tokenTransferChecked token source quote (← acc arr 7) buyer fees TOKEN_DECIMALS
   mintByCurve token (← acc arr 2) (← acc arr 3) (← acc arr 1) minted
 
 /-- Moves the money and reads both escrows and the supply back. -/
-@[noinline] def buySettle (arr : Ptr) (net fee minted : UInt64) : SolanaM Unit := do
+@[noinline] def buySettle (arr : Ptr) (net fees minted : UInt64) : SolanaM Unit := do
   let escrow ← acc arr 5
   let feeEscrow ← acc arr 7
   let shares ← acc arr 2
   let escrowAfter ← add (← balance escrow) net
-  let feeAfter ← add (← balance feeEscrow) fee
+  let feeAfter ← add (← balance feeEscrow) fees
   let supplyAfter ← add (← supply shares) minted
-  buyTransfers arr net fee minted
+  buyTransfers arr net fees minted
   SolanaM.require ((← balance escrow) == escrowAfter) errLedger
   SolanaM.require ((← balance feeEscrow) == feeAfter) errLedger
   SolanaM.require ((← supply shares) == supplyAfter) errLedger
 
-/-- Records the purchase and freezes a curve that is full for the first time. -/
-@[noinline] def buyRecord (c : Ptr) (net fee minted : UInt64) : SolanaM Unit := do
+/-- What a buyer pays into the pot, so that the new shares do not thin out the part of the others. -/
+@[noinline] def entryOf (c : Ptr) (minted : UInt64) : SolanaM UInt64 := do
+  let shares ← issued c
+  if shares == 0 then return 0
+  mulDiv64Ceil (← loadU64 c Crv.pot) minted shares
+
+/-- The part of a fee that the buffer takes: up to 80 bps of the recorded reserve. -/
+@[noinline] def fillBuffer (c : Ptr) (fee : UInt64) : SolanaM UInt64 := do
+  let due := (← loadU64 c Crv.reserve) * BUFFER_SEED_BPS / BPS
+  let buffer ← loadU64 c Crv.buffer
+  let part := if due > buffer then min fee (due - buffer) else 0
+  storeU64 c Crv.buffer (buffer + part)
+  return part
+
+/-- Shares the fee of a purchase that stands in the record. -/
+@[noinline] def buyFee (c : Ptr) (entry fee : UInt64) : SolanaM Unit := do
   count (c + Crv.feeAccrued) fee
-  credit (c + Crv.buffer) fee
+  credit (c + Crv.pot) entry
+  shareFee c (fee - (← fillBuffer c fee))
+  capPot c
+
+/-- Records the reserve and freezes a curve that is full for the first time. -/
+@[noinline] def buyRecord (c : Ptr) (net minted : UInt64) : SolanaM Unit := do
   let reserve := (← loadU64 c Crv.reserve) + net
   storeU64 c Crv.reserve reserve
   storeU64 c Crv.virtualQuote ((← loadU64 c Crv.virtualQuote) + net)
@@ -85,7 +149,8 @@ namespace PerpUpG0004.Curve
     storeU8 c Crv.phase phaseFrozen
     storeU64 c Crv.frozenAt (← currentTime)
 
-/-- Data 29: maximumSpend @1, minimumShares @9, then the terms. -/
+/-- Data 37: the net amount @1, of which the curve takes what it still needs, the most to pay in total @9, the least
+    shares @17, then the terms. -/
 @[noinline] def buy (arr data program : Ptr) : SolanaM Unit := do
   tradeAccounts arr
   let curve ← acc arr 1
@@ -99,17 +164,21 @@ namespace PerpUpG0004.Curve
   SolanaM.require ((← supply (← acc arr 2)) > 0 || reserve == 0) errNoHolders
   userAccount (← acc arr 3) (c + Crv.shareMint) (AccountView.keyPtr curve) program
   let feeBps ← loadU64 c Crv.feeBps
-  let net := min (← mulDiv64 (← loadU64 data 1) BPS (BPS + feeBps)) (target - reserve)
+  let net := min (← loadU64 data 1) (target - reserve)
   SolanaM.require (net > 0) errBuyZero
   let shares ← loadU64 c Crv.virtualShares
   let minted ← mulDiv64 net shares ((← loadU64 c Crv.virtualQuote) + net)
-  SolanaM.require (minted > 0 && minted < shares && minted >= (← loadU64 data 9)) errBuyShares
+  SolanaM.require (minted > 0 && minted < shares && minted >= (← loadU64 data 17)) errBuyShares
   SolanaM.require ((← balance (← acc arr 5)) >= reserve) errLedger
   let fee ← mulDiv64Ceil net feeBps BPS
-  buySettle arr net fee minted
-  buyRecord c net fee minted
+  let entry ← entryOf c minted
+  let fees ← add fee entry
+  SolanaM.require ((← add net fees) <= (← loadU64 data 9)) errBuySpend
+  buySettle arr net fees minted
+  buyRecord c net minted
+  buyFee c entry fee
 
-/-! ### 3 SellV1. Data 18: shares @1, minimumOut @9, flags @17. -/
+/-! ### 3 Sell. Data 18: shares @1, the least to receive in total @9, flags @17. -/
 
 @[noinline] def burnSource (a : AccountView) : SolanaM Unit := do
   SolanaM.require (← isTokenAccount a) errUserToken
@@ -143,9 +212,22 @@ namespace PerpUpG0004.Curve
   SolanaM.require ((← balance feeEscrow) == feeAfter) errLedger
   SolanaM.require ((← supply mint) == supplyBefore - shares) errLedger
 
+/-- Takes the seller's part out of the recorded pot: all of it for the last shares. -/
+@[noinline] def takePart (c : Ptr) (shares outstanding : UInt64) : SolanaM UInt64 := do
+  let pot ← loadU64 c Crv.pot
+  let part ← if shares == outstanding then pure pot else mulDiv64 pot shares (← issued c)
+  storeU64 c Crv.pot (pot - part)
+  return part
+
+/-- Pays the seller's part of the pot out of the fee escrow. -/
+@[noinline] def payPart (arr : Ptr) (part : UInt64) : SolanaM Unit := do
+  let args ← stackAlloc 16
+  storeU64 args 0 (← acc arr 4)
+  storeU64 args 8 part
+  moveExactly (← acc arr 8) (← acc arr 7) (← acc arr 6) (← acc arr 1) args
+
 @[noinline] def sellRecord (c : Ptr) (shares out fee : UInt64) : SolanaM Unit := do
   count (c + Crv.feeAccrued) fee
-  credit (c + Crv.buffer) fee
   storeU64 c Crv.reserve ((← loadU64 c Crv.reserve) - out)
   storeU64 c Crv.virtualQuote ((← loadU64 c Crv.virtualQuote) - out)
   storeU64 c Crv.virtualShares (← add (← loadU64 c Crv.virtualShares) shares)
@@ -170,14 +252,23 @@ namespace PerpUpG0004.Curve
   let fee ← if out == 0 then pure 0 else
     pure (min (← mulDiv64Ceil out (← loadU64 c Crv.feeBps) BPS) (out - 1))
   let net := out - fee
-  SolanaM.require (net > 0 || flags == ACCEPT_ZERO) errSellZero
-  SolanaM.require (net >= (← loadU64 data 9)) errSellMinimum
+  let least ← loadU64 data 9
+  -- The seller has a part of the own fee too; the cap waits until the shares have left.
+  shareFee c fee
+  let part ← takePart c shares outstanding
+  let total ← add net part
+  SolanaM.require (total > 0 || flags == ACCEPT_ZERO) errSellZero
+  SolanaM.require (total >= least) errSellMinimum
   SolanaM.require (out <= reserve) errLedger
   SolanaM.require ((← balance (← acc arr 5)) >= reserve) errLedger
   sellSettle arr shares net fee
+  payPart arr part
   sellRecord c shares out fee
   -- Shares burned outside the Curve must not keep an empty curve below its opening price path.
-  if shares == outstanding then startCurve c
+  if shares == outstanding then
+    startCurve c
+    retire c
+  else capPot c
 
 /-! ### 5 Reopen: [0 curve W]. -/
 

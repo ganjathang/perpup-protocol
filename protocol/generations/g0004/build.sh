@@ -270,7 +270,7 @@ for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationPr
 # From the state that the loader makes to the premises of the functions.
 for module in Loader{Input,Entry,Wrapper,Verifier,Emptied,Listed,Register,Curve,WrapperServed,Checks,WalkChecks}; do prove "$module"; done
 stage_proofs "$programs/PerpUpG0004" "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean
-for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
+for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Record,Handlers,Checks}; do prove "$module"; done
 for module in HandoverMoney HandoverJoined LoaderRegisterJoined CurvePhase LoaderCurveJoined; do prove "$module"; done
 
 # The pool accounting. Its model compares with the released Feed's rule and with the decision table.
