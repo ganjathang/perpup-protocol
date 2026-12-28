@@ -2,8 +2,8 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  A pool from before it exists: the accounts of a chain on which the Wrapper once owned none (`LpHistory.Before`), an accepted
-  `AssertGraduationV1`, and any history of the pool after it.
+  A pool from before it exists: the accounts of a chain on which there once was no lot of the pool with shares and no record of an
+  epoch at one of its addresses (`LpHistory.Before`), an accepted `AssertGraduationV1`, and any history of the pool after it.
 -/
 import PerpUpG0004.LoaderGraduated
 import PerpUpG0004.LpHistoryBefore
@@ -18,9 +18,10 @@ open PerpUpG0004.LpSteps (tokenProgram)
 
 variable {x : Instr}
 
-/-- **A new pool is a fresh one, without a premise about lots and records.** As `graduated_on_chain`, but that no lot of the pool
-    holds shares and that no record stands at an address of it follows from how the accounts came to be: from accounts of which the
-    Wrapper owns none, by steps on other pools and of other programs, and by the instruction that creates the pool. -/
+/-- **A new pool is a fresh one, if there was no lot and no record of it at some earlier time.** As `graduated_on_chain`, but that no
+    lot of the pool holds shares and that no record stands at an address of it is asked only of the accounts at an earlier time, as
+    early as one likes (`LpHistory.Before`). From there it stays so through steps on other pools and of other programs, and through
+    the instruction that creates the pool. -/
 theorem graduated_from_start (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok u t)
     (op : byteArrayRead x.data 0 = 0) (shares : byteArrayReadPubkey x.data Dat.shareMint.toNat ≠ x.key 12)
     (ne : byteArrayReadPubkey (x.account 0).data Rel.wrapper.toNat ≠ tokenProgram)

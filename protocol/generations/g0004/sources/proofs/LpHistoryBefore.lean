@@ -2,8 +2,8 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  The time before a pool: from accounts of which the Wrapper owns none, through any number of steps on other pools and of other
-  programs, no lot of the pool with shares and no record of an epoch at one of its addresses comes to be (`before_clean`).
+  The time before a pool: from accounts among which is no lot of the pool with shares and no record of an epoch at one of its
+  addresses, through any number of steps on other pools and of other programs, none comes to be (`before_clean`).
 -/
 import PerpUpG0004.LpHistory
 
@@ -65,9 +65,16 @@ inductive Prior (W P : Pubkey) (B C : Bank) : Prop where
   | answered {s t : SvmState} {arr input : UInt64} : Answering B C s t arr input → Prior W P B C
   | asserted {s t : SvmState} {arr data : UInt64} : Asserting B C s t arr data → Prior W P B C
 
-/-- Any number of such steps, in any order, from accounts of which the Wrapper owns none, as when it is deployed. -/
+/-- Where the Wrapper owns no account there is neither. -/
+theorem Clean.unowned {W P : Pubkey} {B : Bank} (none : ∀ k, (B k).owner ≠ W) : Clean W P B :=
+  ⟨fun k l => none k l.owner, fun _ k _ r => none k r.owner⟩
+
+/-- Any number of such steps, in any order, from accounts that are `Clean` for `P`. That they are is a premise about the chain at that
+    time. That the Wrapper owns no account does not follow from its deployment: an account can be assigned to a program id before a
+    program is there. The runtime lets an account change its owner only with zeroed data, which is why such an account is expected to
+    be neither; that is not proved. -/
 inductive Before (W P : Pubkey) : Bank → Prop where
-  | start {B : Bank} : (∀ k, (B k).owner ≠ W) → Before W P B
+  | start {B : Bank} : Clean W P B → Before W P B
   | step {B C : Bank} : Before W P B → Prior W P B C → Before W P C
 
 section
@@ -260,10 +267,10 @@ theorem established_clean {n : Nat} {own bound js : List UInt64} (h : Establishi
       absurd m List.not_mem_nil
 
 /-- **Before the first redemption or settlement on a pool there is no lot of it that holds shares, and no record at an address of it.** The
-    history starts where the Wrapper owns no account; the pool may come to be on the way. -/
+    history starts where there is neither (`Before.start`); the pool may come to be on the way. -/
 theorem before_clean (ne : W ≠ tokenProgram) (h : Before W P B) : Clean W P B := by
   induction h with
-  | start none => exact ⟨fun k l => none k l.owner, fun _ k _ r => none k r.owner⟩
+  | start z => exact z
   | step _ x z =>
     cases x with
     | outside x => exact outside_clean x z
