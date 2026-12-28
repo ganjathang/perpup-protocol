@@ -430,8 +430,8 @@ What `frozen.rs` finds:
 
 ### Everybody leaves one market, in different orders
 
-`harness/tests/orders.rs` starts from one state: a pool with an open position; holders with free shares, with locked
-shares and with a pending redemption; traders long and short, one of whom owes more than the margin of the position and
+`harness/tests/orders.rs` starts from one state: a pool with an open position; holders, one who keeps the
+shares, one who has left in full and one with a pending redemption; traders long and short, one of whom owes more than the margin of the position and
 one of whom has an unpaid gain, as the pool has; and one portfolio with positions in two markets. Each run sends its steps
 one after another, signed and paid by whoever the step is for, and states its refusals and the state it ends in. A refusal
 names what it waits for and what the accounts show of it. Every token is accounted for to the smallest unit, each
@@ -699,9 +699,11 @@ position: the worst price you accept.
 
 - `sell`, `redeem` and `request-redeem` need the least payment (`--min`), and `request-redeem` also the most unpaid gain
   you give up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
-- `--flags` of a redemption request: `4` (the default) is all or nothing. `0` lets the part that cannot be paid stay
-  locked. `1` lets it stay locked and also accepts a payment of nothing. `5` accepts nothing and locks nothing. A sale
-  or `redeem` that pays nothing needs `--flags 1`.
+- `--flags` of a redemption request: `0` (the default) is in full or nothing, `2` takes what is free and returns the
+  other shares, `1` accepts a payment of nothing, `3` both. Nothing is locked. With the configuration of the released
+  generation the flags are its own: `4` (the default) is all or nothing, `0` lets the part that cannot be paid stay
+  locked, `1` also accepts a payment of nothing, `5` accepts nothing and locks nothing. A sale or `redeem` that pays
+  nothing needs `--flags 1`.
 - A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. The pool
   can take less than asked: the client says how much, and `--amount` chooses it.
 
