@@ -61,9 +61,17 @@ function limits() {
   c.buy(500n * USDC, {maxSpend: probe.total - 1n});
   c.buy(500n * USDC, {minShares: probe.minted + 1n});
   c.buy(500n * USDC, {maxSpend: probe.total, minShares: probe.minted});
-  const quoted = STEPS.sale(c.state, {shares: probe.minted, minTotal: 0n});
+  const quoted = STEPS.sale(c.state, {shares: probe.minted, minTotal: 0n, acceptZero: false});
   c.sell(probe.minted, quoted.total + 1n);
   c.sell(probe.minted, quoted.total);
+  return c.case();
+}
+
+/** A purchase of `net` and the sale of everything, asking for exactly what it must pay. */
+function soldOut(name, terms, net, minTotal) {
+  const c = recorder(name, terms);
+  const bought = c.buy(net);
+  c.sell(bought.minted, minTotal ?? STEPS.sale(c.state, {shares: bought.minted, minTotal: 0n, acceptZero: false}).total);
   return c.case();
 }
 
@@ -124,6 +132,8 @@ function curveCases() {
   return [
     ...TARGETS.flatMap(target => FEES.map(fee => life(target, fee))),
     limits(), tinyTrades(), strangersSweep(),
+    soldOut('a sale of everything, smallest amounts', {target: USDC, curveFee: 80n}, 2n, 2n),
+    soldOut('a sale of everything, largest target and fee', {target: TARGETS[2], curveFee: 9_999n}, TARGETS[2] - 1n),
     emptied('last sale', {}),
     emptied('last sale after an outside burn', {burned: true}),
     emptied('reset after all shares were burned', {byReset: true}),
@@ -148,7 +158,8 @@ export function vectors() {
 
 /** Given steps as strings, for a world that the harness built itself. */
 export function replay({terms, steps}) {
-  const big = object => Object.fromEntries(Object.entries(object).map(([k, v]) => [k, typeof v === 'boolean' ? v : BigInt(v)]));
+  // Integers arrive as strings; anything else reaches the model as it is and is refused there.
+  const big = object => Object.fromEntries(Object.entries(object).map(([k, v]) => [k, typeof v === 'string' ? BigInt(v) : v]));
   const c = recorder('replay', big(terms));
   for (const {step, args = {}} of steps) c.step(step, big(args));
   return c.case();

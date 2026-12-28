@@ -16,6 +16,21 @@ const min = (a, b) => (a < b ? a : b);
 const up = (a, b) => (a + b - 1n) / b;
 const refuse = refusal => ({ok: false, refusal});
 const fits = (...values) => values.every(value => typeof value !== 'bigint' || (value >= 0n && value <= U64_MAX));
+const inside = (value, bits) => value >= 0n && value < 1n << BigInt(bits);
+
+/** Why `args` are not exactly these fields, each of its width in bits (0: a flag), or null. */
+function refused(args, widths) {
+  const names = Object.keys(widths);
+  if (Object.keys(args).length !== names.length
+    || !names.every(name => Object.hasOwn(args, name) && typeof args[name] === (widths[name] ? 'bigint' : 'boolean'))) return 'malformed';
+  return names.every(name => !widths[name] || inside(args[name], widths[name])) ? null : 'overflow';
+}
+
+/** A step that looks at nothing before its arguments are the expected ones. */
+const taking = (widths, apply) => (state, args = {}) => {
+  const refusal = refused(args, widths);
+  return refusal ? refuse(refusal) : apply(state, args);
+};
 
 export const virtualQuote = s => QUOTE_MULT * s.target + s.reserve;
 export const issued = s => SHARE_MULT * s.target - s.virtualShares;
@@ -30,6 +45,7 @@ const restart = s => Object.assign(s, {virtualShares: SHARE_MULT * s.target, res
 export function newCurve({target, curveFee, capBps = POT_CAP_BPS, epoch = 0n, head = 1n}) {
   checkTerm('target', target);
   checkTerm('curveFee', curveFee);
+  if (!inside(capBps, 16) || !inside(epoch, 16) || !inside(head, 64)) throw new RangeError('cap, epoch or head is out of range');
   return restart({target, curveFee, capBps, epoch, resetNonce: 0n, head, overtaken: false, supply: 0n,
     buffer: 0n, pot: 0n, pool: 0n, protocol: 0n, carry: 0n, ownerless: 0n, reserveEscrow: 0n, feeEscrow: 0n});
 }
@@ -58,8 +74,9 @@ function retire(s) {
 /** Every value of the new state and of the result fits 64 bits, before anything moves. */
 const done = (state, amounts = {}) => (fits(...Object.values(state), ...Object.values(amounts)) ? {ok: true, state, ...amounts} : refuse('overflow'));
 
-export function purchase(s, {net, maxSpend, minShares, epoch, resetNonce, release}) {
-  if (!fits(net, maxSpend, minShares)) return refuse('overflow');
+const PURCHASE = {net: 64, maxSpend: 64, minShares: 64, epoch: 16, resetNonce: 16, release: 64};
+
+export const purchase = taking(PURCHASE, (s, {net, maxSpend, minShares, epoch, resetNonce, release}) => {
   if (s.phase !== 'open' || s.reserve >= s.target) return refuse('buyPhase');
   if (epoch !== s.epoch) return refuse('buyEpoch');
   if (resetNonce !== s.resetNonce) return refuse('buyNonce');
@@ -85,10 +102,9 @@ export function purchase(s, {net, maxSpend, minShares, epoch, resetNonce, releas
   capPot(next);
   if (next.reserve === next.target && !next.reopened) next.phase = 'frozen';
   return done(next, {net: taken, fee, entry, total, minted});
-}
+});
 
-export function sale(s, {shares, minTotal, acceptZero = false}) {
-  if (!fits(shares, minTotal)) return refuse('overflow');
+export const sale = taking({shares: 64, minTotal: 64, acceptZero: 0}, (s, {shares, minTotal, acceptZero}) => {
   if (s.phase !== 'open') return refuse('sellPhase');
   if (shares === 0n || shares > s.supply) return refuse('sellShares');
   const last = shares === s.supply;
@@ -97,29 +113,29 @@ export function sale(s, {shares, minTotal, acceptZero = false}) {
   const fee = out === 0n ? 0n : min(up(out * s.curveFee, BPS), out - 1n);
   const next = {...s};
   share(next, fee);
-  capPot(next);
   const part = last ? next.pot : next.pot * shares / issued(next);
   const total = out - fee + part;
   if (total === 0n && !acceptZero) return refuse('sellZero');
   if (total < minTotal) return refuse('sellMinimum');
   Object.assign(next, {pot: next.pot - part, reserve: next.reserve - out, virtualShares: next.virtualShares + shares,
     supply: next.supply - shares, reserveEscrow: next.reserveEscrow - out, feeEscrow: next.feeEscrow + fee - part});
+  // The cap applies once the shares have left, to what stays.
   if (last) { restart(next); retire(next); }
   else capPot(next);
   return done(next, {out, fee, part, total});
-}
+});
 
 /** Pays the protocol's part, ownerless money and whatever was sent without a purchase. */
-export function sweep(s) {
+export const sweep = taking({}, s => {
   const reserveSurplus = s.reserveEscrow - s.reserve;
   const feeSurplus = s.feeEscrow - feesOwed(s);
   if (reserveSurplus < 0n || feeSurplus < 0n) return refuse('ledger');
   const next = {...s, protocol: 0n, ownerless: 0n, reserveEscrow: s.reserve, feeEscrow: s.buffer + s.pot + s.pool};
   return done(next, {protocol: s.protocol, ownerless: s.ownerless, donations: reserveSurplus + feeSurplus,
     total: s.protocol + s.ownerless + reserveSurplus + feeSurplus});
-}
+});
 
-export function reset(s) {
+export const reset = taking({}, s => {
   if (s.phase !== 'open') return refuse('resetPhase');
   if (s.supply !== 0n) return refuse('resetSupply');
   const next = {...s, ownerless: s.ownerless + s.reserve + s.pot, feeEscrow: s.feeEscrow + s.reserve,
@@ -127,34 +143,33 @@ export function reset(s) {
   restart(next);
   retire(next);
   return done(next);
-}
+});
 
 /** A later release becomes the head. */
-export const newRelease = s => done({...s, head: s.head + 1n});
+export const newRelease = taking({}, s => done({...s, head: s.head + 1n}));
 
 /** Another opening takes the slot from a curve that is bound to an older release. */
-export function takeover(s) {
+export const takeover = taking({}, s => {
   if (s.overtaken || s.bound === 0n || s.bound >= s.head || s.phase === 'graduated') return refuse('notOvertakable');
   return done({...s, overtaken: true});
-}
+});
 
-export function burn(s, {shares}) {
+export const burn = taking({shares: 64}, (s, {shares}) => {
   if (shares === 0n || shares > s.supply) return refuse('burnShares');
   return done({...s, supply: s.supply - shares});
-}
+});
 
 /** The end of the pause after the first filling; the model has no clock. */
-export function reopen(s) {
+export const reopen = taking({}, s => {
   if (s.phase !== 'frozen') return refuse('notFrozen');
   return done({...s, phase: 'open', reopened: true});
-}
+});
 
-export function donate(s, {reserve = 0n, fees = 0n}) {
-  return done({...s, reserveEscrow: s.reserveEscrow + reserve, feeEscrow: s.feeEscrow + fees});
-}
+export const donate = taking({reserve: 64, fees: 64}, (s, {reserve, fees}) =>
+  done({...s, reserveEscrow: s.reserveEscrow + reserve, feeEscrow: s.feeEscrow + fees}));
 
 /** Handover and its finalisation: the reserve and the LPs' part leave for the two receivers. */
-export function handover(s) {
+export const handover = taking({}, s => {
   if (s.phase === 'graduated' || s.reserve !== s.target) return refuse('notFull');
   if (s.supply < s.target) return refuse('supplyBelowTarget');
   const lps = s.pot + s.pool;
@@ -164,6 +179,6 @@ export function handover(s) {
   const next = {...s, phase: 'graduated', reserve: 0n, buffer: 0n, pot: 0n, pool: 0n,
     reserveEscrow: s.reserveEscrow - s.target, feeEscrow: s.feeEscrow - s.buffer - lps};
   return done(next, {capital, toBuffer: buffer, total: capital + buffer});
-}
+});
 
 export const STEPS = {purchase, sale, sweep, reset, newRelease, takeover, burn, reopen, donate, handover};
