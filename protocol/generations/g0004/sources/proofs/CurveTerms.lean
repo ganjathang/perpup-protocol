@@ -8,6 +8,7 @@
 import PerpUpG0004.LoaderCurveJoined
 import PerpUpG0004.CurvePlace
 import PerpUpG0004.EntryProofs
+import LeanSVM.Verify.TransactionDsl
 
 set_option autoImplicit false
 set_option maxRecDepth 4000
@@ -19,11 +20,13 @@ open PerpUpG0004.CurveHandlers (curve_part signer_wrote time_ok wrote16)
 
 /-! ### What the steps of an opening keep -/
 
-/-- What does not change while the four accounts are created. `new` is the block that names the payer `a`, `K` are the accounts of the
-    instruction, `data` its data, and `s` is the state at the start. -/
-structure Held (room : UInt64 → Nat) (K : UInt64 → Prop) (new a data : UInt64) (s t : SvmState) : Prop where
+/-- What does not change while the four accounts are created. `new` is the block that names the payer `a` and the System
+    program `y7`, `K` are the accounts of the instruction, `data` its data, and `s` is the state at the start. -/
+structure Held (room : UInt64 → Nat) (K : UInt64 → Prop) (new a y7 data : UInt64) (s t : SvmState) : Prop where
   upper : ∀ x : UInt64, s.stackSp.toNat ≤ x.toNat → x.toNat < ACC_MEM_LO.toNat → t.mem x = s.mem x
   payer : t.readU64 (new + New.payer) = a
+  system : t.readU64 (new + New.system) = y7
+  setting : settingOf t = settingOf s
   low : t.stackSp.toNat ≤ new.toNat
   housed : Housed room K t
   names : Names K s t
@@ -38,59 +41,76 @@ structure Placed (room : UInt64 → Nat) (K : UInt64 → Prop) (new data : UInt6
   beside : ∀ y, K y → y ≠ data + 8 ∧ Beside room y (data + 8)
 
 section
-variable {room : UInt64 → Nat} {K : UInt64 → Prop} {new a data : UInt64} {s t u : SvmState}
+variable {room : UInt64 → Nat} {K : UInt64 → Prop} {new a y7 data : UInt64} {s t u : SvmState}
 
-theorem Held.frame {k : Nat} (p : Placed room K new data s) (h : Held room K new a data s t) (f : Frame K k t u) :
-    Held room K new a data s u := by
+theorem Held.frame {k : Nat} (p : Placed room K new data s) (h : Held room K new a y7 data s t) (f : Frame K k t u) :
+    Held room K new a y7 data s u := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have b := p.block; have top := p.top; have l := h.low
   have big := p.account.2
   have e0 : (new + New.payer).toNat = new.toNat := by rw [show New.payer = 0 from rfl, UInt64.add_zero]
   have below := p.near
+  have es : (new + New.system).toNat = new.toNat + 8 := plus (n := 8) (by simp; omega)
   have e8 : (data + 8).toNat = data.toNat + 8 := plus (by simp; omega)
   exact ⟨fun x l1 l2 => (f.stack x (by omega) l2).trans (h.upper x l1 l2), (f.word (by omega) (by omega)).trans h.payer,
+    (f.word (by omega) (by omega)).trans h.system, f.setting.trans h.setting,
     Nat.le_trans f.low l, f.housed (fun _ m => m) h.housed, h.names.trans (f.names (fun _ m => m) h.housed),
     fun x l1 l2 => (f.keeps _ p.account p.beside h.housed x ⟨by omega, by omega, by omega⟩).trans (h.signed x l1 l2)⟩
 
-theorem Held.accounts (h : Held room K new a data s t) : ∀ y, K y → Account y := h.housed.accounts
+theorem Held.accounts (h : Held room K new a y7 data s t) : ∀ y, K y → Account y := h.housed.accounts
 
-theorem Held.uses {k : Nat} (p : Placed room K new data s) (h : Held room K new a data s t) (f : Uses k t u)
-    (e : settingOf u = settingOf t) : Held room K new a data s u :=
+theorem Held.uses {k : Nat} (p : Placed room K new data s) (h : Held room K new a y7 data s t) (f : Uses k t u)
+    (e : settingOf u = settingOf t) : Held room K new a y7 data s u :=
   h.frame p (.of_uses f e (by have := p.block; have := p.top; have := h.low; omega))
 
-/-- Writes into the block behind the payer. -/
-theorem Held.wrote {b k : Nat} (p : Placed room K new data s) (h : Held room K new a data s t) (w : Wrote b k t u)
-    (l : new.toNat + 8 ≤ b ∧ b + k ≤ new.toNat + 64) (e : settingOf u = settingOf t) : Held room K new a data s u := by
+/-- Writes into the block behind the payer and the System program. -/
+theorem Held.wrote {b k : Nat} (p : Placed room K new data s) (h : Held room K new a y7 data s t) (w : Wrote b k t u)
+    (l : new.toNat + 16 ≤ b ∧ b + k ≤ new.toNat + 64) (e : settingOf u = settingOf t) : Held room K new a y7 data s u := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have b := p.block; have top := p.top; have big := p.account.1
   have e0 : (new + New.payer).toNat = new.toNat := by rw [show New.payer = 0 from rfl, UInt64.add_zero]
+  have es : (new + New.system).toNat = new.toNat + 8 := plus (n := 8) (by simp; omega)
   have far (x : UInt64) (h : s.stackSp.toNat ≤ x.toNat) : u.mem x = t.mem x := w.mem x (by omega)
   have ed : (data + 8).toNat ≤ data.toNat + 8 := by rw [UInt64.toNat_add]; exact Nat.mod_le _ _
-  exact ⟨fun x l1 l2 => (far x l1).trans (h.upper x l1 l2), (w.r64 (by omega) (by omega)).trans h.payer, by rw [w.sp]; exact h.low,
+  exact ⟨fun x l1 l2 => (far x l1).trans (h.upper x l1 l2), (w.r64 (by omega) (by omega)).trans h.payer,
+    (w.r64 (by omega) (by omega)).trans h.system, e.trans h.setting, by rw [w.sp]; exact h.low,
     h.housed.low e fun x l => far x (by omega),
     h.names.trans (names_of_bytes h.housed.accounts fun y m x l _ => far x (by have := (h.housed.accounts y m).1; omega)),
     fun x l1 l2 => (far x (by omega)).trans (h.signed x l1 l2)⟩
 
-/-- A word of the block other than the payer. -/
-theorem Held.put {o v : UInt64} {x : Unit} (p : Placed room K new data s) (h : Held room K new a data s t)
-    (e : storeU64 new o v t = .ok x u) (l : 8 ≤ o.toNat ∧ o.toNat + 8 ≤ 64) : Held room K new a data s u := by
+/-- A word of the block other than the payer and the System program. -/
+theorem Held.put {o v : UInt64} {x : Unit} (p : Placed room K new data s) (h : Held room K new a y7 data s t)
+    (e : storeU64 new o v t = .ok x u) (l : 16 ≤ o.toNat ∧ o.toNat + 8 ≤ 64) : Held room K new a y7 data s u := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have b := p.block; have top := p.top
   have eo : (new + o).toNat = new.toNat + o.toNat := plus (by omega)
   exact h.wrote p (stored64 e (by omega)) (by omega) (setting_ok e)
 
-/-- A byte of the block behind the payer. -/
-theorem Held.put8 {o : UInt64} {v : UInt8} {x : Unit} (p : Placed room K new data s) (h : Held room K new a data s t)
-    (e : storeU8 new o v t = .ok x u) (l : 8 ≤ o.toNat ∧ o.toNat + 1 ≤ 64) : Held room K new a data s u := by
+/-- A byte of the block behind the two. -/
+theorem Held.put8 {o : UInt64} {v : UInt8} {x : Unit} (p : Placed room K new data s) (h : Held room K new a y7 data s t)
+    (e : storeU8 new o v t = .ok x u) (l : 16 ≤ o.toNat ∧ o.toNat + 1 ≤ 64) : Held room K new a y7 data s u := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have b := p.block; have top := p.top
   have eo : (new + o).toNat = new.toNat + o.toNat := plus (by omega)
   exact h.wrote p (stored8 e) (by omega) (setting_ok e)
 end
 
+/-- A write into the block at `p` leaves the accounts as they are. -/
+theorem put_far {p o v : UInt64} {x : Unit} {t u : SvmState} (e : storeU64 p o v t = .ok x u) (l : o.toNat + 8 ≤ 64)
+    (low : p.toNat + 64 ≤ ACC_MEM_LO.toNat) : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → u.mem a = t.mem a := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have eo : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
+  exact fun a h => (stored64 e (by omega)).mem a (by omega)
+
+theorem put_far8 {p o : UInt64} {v : UInt8} {x : Unit} {t u : SvmState} (e : storeU8 p o v t = .ok x u) (l : o.toNat + 1 ≤ 64)
+    (low : p.toNat + 64 ≤ ACC_MEM_LO.toNat) : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → u.mem a = t.mem a := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have eo : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
+  exact fun a h => (stored8 e).mem a (by omega)
+
 /-- The word at a position of the list. -/
-theorem Held.slot {room : UInt64 → Nat} {K : UInt64 → Prop} {new a data arr : UInt64} {n : Nat} {s t : SvmState}
-    (h : Held room K new a data s t) (inp : Input s arr n) (i : UInt64) (l : i.toNat < n) :
+theorem Held.slot {room : UInt64 → Nat} {K : UInt64 → Prop} {new a y7 data arr : UInt64} {n : Nat} {s t : SvmState}
+    (h : Held room K new a y7 data s t) (inp : Input s arr n) (i : UInt64) (l : i.toNat < n) :
     t.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have b := inp.low; have c := inp.high
@@ -202,6 +222,40 @@ theorem create_escrow {new target : UInt64} {tag : UInt32} {bump : UInt8} {u : U
   nx seeds v2 k2 at h hh
   exact seeded room top nw a0 a1 al (fun w => (seed_key_wrote k1 w).also (signer_for_wrote k2 (by decide) w)) hh h
 
+/-! ### The length of the new record -/
+
+/-- A state `u` in which the opening that began in `s` may create the curve account: the accounts are those of `s`, byte for byte,
+    the called programs are those of `s`, the stack has the room that `createCurve` needs, and the block at `new` lies above it and
+    names the payer and the System program. -/
+structure Creating (s : SvmState) (payer system new : UInt64) (u : SvmState) : Prop where
+  stack : 664 ≤ u.stackSp.toNat
+  top : u.stackSp.toNat < ACC_MEM_LO.toNat
+  above : u.stackSp.toNat ≤ new.toNat ∧ new.toNat + 64 ≤ ACC_MEM_LO.toNat
+  setting : settingOf u = settingOf s
+  accounts : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → u.mem a = s.mem a
+  payer : u.readU64 (new + New.payer) = payer
+  system : u.readU64 (new + New.system) = system
+
+/-- **What an opening takes from the System program.** Every accepted `createCurve`, which orders at most a Transfer to the address,
+    an Allocate of the 576 bytes and an Assign, leaves the account at `target` with that length, if it begins in a state as
+    `Creating` describes it. That the run reaches such a state is proved, not asked. The reason is that Allocate gives the address
+    the ordered length and the other two leave it. It is a hypothesis of the theorem that uses it, never an axiom. -/
+def Sizes (s : SvmState) (payer system target : UInt64) : Prop :=
+  readPubkey s (system + 8) = Pubkey.zero →
+    ∀ (new packed : UInt64) (bump : UInt8) (u v : SvmState), Creating s payer system new u →
+      createCurve new target packed bump u = .ok () v → v.readU64 (target + 80) = curveSize
+
+/-- The length of an account that no call may write is as it was. -/
+theorem Held.length {room : UInt64 → Nat} {K L W : UInt64 → Prop} {new a y7 data c : UInt64} {k : Nat} {s t u : SvmState}
+    (h : Held room K new a y7 data s t) (g : Guard L W k t u) (sub : ∀ y, L y → K y) (mine : K c)
+    (apart : ∀ y, W y → readPubkey s (c + 8) ≠ readPubkey s (y + 8)) : u.readU64 (c + 80) = t.readU64 (c + 80) := by
+  have ac := h.accounts c mine
+  have c1 := ac.1; have c2 := ac.2
+  have e80 : (c + 80).toNat = c.toNat + 80 := plus (by simp; omega)
+  have same := g.spares room c ac (fun y m => h.housed.beside y c (sub y m) mine) (h.housed.sub sub) fun y m => by
+    rw [h.names _ mine, h.names _ (sub y (g.sub y m))]; exact apart y m
+  exact read64_same (by omega) fun x l1 l2 => same x ⟨by omega, by omega, by omega⟩
+
 /-- `InitializeMint2` of the Token program: it is given the mint only. -/
 theorem init_mint {token mint authority : UInt64} {u : Unit} {s t : SvmState} (room : 152 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account mint) (h : initMint token mint authority s = .ok u t) :
@@ -288,10 +342,11 @@ theorem check_indexed_uses {n a p e : UInt64} {b : UInt8} {s t : SvmState} (h : 
 
 /-- **What `openPrepare` leaves:** the block names the payer of the list, and nothing outside new stack has changed. -/
 theorem prepared {room : UInt64 → Nat} {K : UInt64 → Prop} {arr data program new : UInt64} {n : Nat} {u : Unit} {s v t : SvmState}
-    (p : Placed room K new data s) (inp : Input s arr n) (big : 5 ≤ n) (housed : Housed room K s) (us : Uses 200 s v)
+    (p : Placed room K new data s) (inp : Input s arr n) (big : 8 ≤ n) (housed : Housed room K s) (us : Uses 200 s v)
     (sp : v.stackSp = new) (space : 1000 ≤ v.stackSp.toNat) (hs : settingOf v = settingOf s)
     (h : openPrepare arr data program new v = .ok u t) :
-    Held room K new (s.readU64 (arr + 8 * 0)) data s t ∧ v.stackSp.toNat ≤ t.stackSp.toNat + 736 := by
+    Held room K new (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 7)) data s t ∧ v.stackSp.toNat ≤ t.stackSp.toNat + 736 ∧
+      ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have b := p.block; have top := p.top; have q1 := p.account.1
   have l0 := inp.low
@@ -306,67 +361,90 @@ theorem prepared {room : UInt64 → Nat} {K : UInt64 → Prop} {arr data program
   subst ep
   take_step _x v2 k1 at h
   have e0 : (new + New.payer).toNat = new.toNat := by rw [show New.payer = 0 from rfl, UInt64.add_zero]
+  have es : (new + New.system).toNat = new.toNat + 8 := plus (n := 8) (by simp; omega)
   have w := stored64 k1 (by omega)
   have use := us.wrote w (by omega)
-  have start : Held room K new (s.readU64 (arr + 8 * 0)) data s v2 := by
-    have hh := (setting_ok k1).trans hs
-    exact ⟨fun x l1 _ => use.mem x l1, by rw [store64_ok.mp k1]; exact SvmState.readU64_writeU64_same _ _ _,
-      by rw [w.sp, sp]; exact Nat.le_refl _, housed.uses use hh p.top,
+  take_step y7 _v k at h
+  obtain ⟨ey, same⟩ := LpSteps.acc_ok.mp k
+  obtain rfl := same.symm
+  rw [inp.same use.ran 7 (by change 7 < n; omega)] at ey
+  subst ey
+  clear k
+  take_step _x v3 k2 at h
+  have w' := stored64 k2 (by omega)
+  have use := use.wrote w' (by have := congrArg UInt64.toNat w.sp; omega)
+  have start : Held room K new (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 7)) data s v3 := by
+    have hh := (setting_ok k2).trans ((setting_ok k1).trans hs)
+    exact ⟨fun x l1 _ => use.mem x l1, by
+        rw [w'.r64 (by omega) (by omega), store64_ok.mp k1]; exact SvmState.readU64_writeU64_same _ _ _,
+      by rw [store64_ok.mp k2]; exact SvmState.readU64_writeU64_same _ _ _, hh,
+      by rw [w'.sp, w.sp, sp]; exact Nat.le_refl _, housed.uses use hh p.top,
       names_of_bytes housed.accounts fun y m x l _ => use.mem x (by have := (housed.accounts y m).1; omega),
       fun x l1 _ => use.mem x (by omega)⟩
   have sp2 : v2.stackSp.toNat = v.stackSp.toNat := congrArg UInt64.toNat w.sp
-  clear w use us k1
-  past h
-  take_step _x v3 k at h
-  have start := start.put p k (by decide); have sp3 := store_sp k
-  clear k
+  have sp3 : v3.stackSp.toNat = v2.stackSp.toNat := congrArg UInt64.toNat w'.sp
+  have still : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → v3.mem a = s.mem a := fun a l => use.mem a (by omega)
+  clear w w' use us k1 k2
   take_step _x v4 k at h
+  have still := fun a l => (put_far k (by decide) (by omega) a l).trans (still a l)
   have start := start.put p k (by decide); have sp4 := store_sp k
   clear k
   take_step _x v5 k at h
+  have still := fun a l => (put_far k (by decide) (by omega) a l).trans (still a l)
   have start := start.put p k (by decide); have sp5 := store_sp k
   clear k
   past h
   take_step _x v6 k at h
+  have still := fun a l => (put_far k (by decide) (by omega) a l).trans (still a l)
   have start := start.put p k (by decide); have sp6 := store_sp k
   clear k
   past h
   take_step _x v7 k at h
+  have still := fun a l => (put_far k (by decide) (by omega) a l).trans (still a l)
   have start := start.put p k (by decide); have sp7 := store_sp k
   clear k
   past h
   take_step _b w1 c at h
   have c1 := check_indexed_uses c (by omega) (by omega)
+  have still := fun a l => (c1.mem a (by omega)).trans (still a l)
   have start := start.uses p c1 (setting_ok c)
   have r1 := c1.room; have l1 := c1.low
   take_step _x w2 k at h
+  have still := fun a l => (put_far8 k (by decide) (by omega) a l).trans (still a l)
   have start := start.put8 p k (by decide); have z1 := congrArg UInt64.toNat (stored8 k).sp
   clear k c c1
   take_step _x w3 k at h
+  have still := fun a l => (put_far k (by decide) (by omega) a l).trans (still a l)
   have start := start.put p k (by decide); have z2 := store_sp k
   clear k
   past h
   take_step _b w4 c at h
   have c1 := check_indexed_uses c (by omega) (by omega)
+  have still := fun a l => (c1.mem a (by omega)).trans (still a l)
   have start := start.uses p c1 (setting_ok c)
   have r2 := c1.room; have l2 := c1.low
   take_step _x w5 k at h
+  have still := fun a l => (put_far8 k (by decide) (by omega) a l).trans (still a l)
   have start := start.put8 p k (by decide); have z3 := congrArg UInt64.toNat (stored8 k).sp
   clear k c c1
   past h
   take_step _b w6 c at h
   have c1 := check_escrow_uses c (by omega) (by omega)
+  have still := fun a l => (c1.mem a (by omega)).trans (still a l)
   have start := start.uses p c1 (setting_ok c)
   have r3 := c1.room; have l3 := c1.low
   take_step _x w7 k at h
+  have still := fun a l => (put_far8 k (by decide) (by omega) a l).trans (still a l)
   have start := start.put8 p k (by decide); have z4 := congrArg UInt64.toNat (stored8 k).sp
   clear k c c1
   past h
   take_step _b w8 c at h
   have c1 := check_escrow_uses c (by omega) (by omega)
+  have still := fun a l => (c1.mem a (by omega)).trans (still a l)
   have start := start.uses p c1 (setting_ok c)
   have r4 := c1.room; have l4 := c1.low
   take_step _x w9 k at h
+  have still := fun a l => (put_far8 k (by decide) (by omega) a l).trans (still a l)
   have start := start.put8 p k (by decide); have z5 := congrArg UInt64.toNat (stored8 k).sp
   clear k c c1
   past h
@@ -376,20 +454,27 @@ theorem prepared {room : UInt64 → Nat} {K : UInt64 → Prop} {arr data program
   past h
   past h
   rw [reads h]
-  exact ⟨start, by omega⟩
+  exact ⟨start, by omega, still⟩
 
 /-! ### The four creations -/
 
 theorem created {room : UInt64 → Nat} {arr data program new : UInt64} {n : Nat} {u : Unit} {s v t : SvmState}
-    (inp : Input s arr n) (big : 6 ≤ n) (p : Placed room (Slots s arr n) new data s) (space : 4000 ≤ v.stackSp.toNat)
-    (H : Held room (Slots s arr n) new (s.readU64 (arr + 8 * 0)) data s v) (h : openCreate arr data program new v = .ok u t) :
-    Held room (Slots s arr n) new (s.readU64 (arr + 8 * 0)) data s t ∧ v.stackSp.toNat ≤ t.stackSp.toNat + 3256 := by
+    (inp : Input s arr n) (big : 8 ≤ n) (p : Placed room (Slots s arr n) new data s) (space : 4000 ≤ v.stackSp.toNat)
+    (H : Held room (Slots s arr n) new (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 7)) data s v)
+    (still : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → v.mem a = s.mem a)
+    (apart : CallRules.KeyApart s arr 1 [0, 2, 3, 4])
+    (zero : readPubkey s (s.readU64 (arr + 8 * 7) + 8) = Pubkey.zero) (h : openCreate arr data program new v = .ok u t) :
+    Held room (Slots s arr n) new (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 7)) data s t ∧ v.stackSp.toNat ≤ t.stackSp.toNat + 3256 ∧
+      (Sizes s (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 7)) (s.readU64 (arr + 8 * 1)) →
+        t.readU64 (s.readU64 (arr + 8 * 1) + 80) = curveSize) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have b := p.block; have top := p.top
   have mem (i : UInt64) (l : i.toNat < n) : Slots s arr n (s.readU64 (arr + 8 * i)) := ⟨i, l, rfl⟩
   have m0 := mem 0 (by change 0 < n; omega); have m1 := mem 1 (by change 1 < n; omega)
   have m2 := mem 2 (by change 2 < n; omega); have m3 := mem 3 (by change 3 < n; omega)
   have m4 := mem 4 (by change 4 < n; omega); have m5 := mem 5 (by change 5 < n; omega)
+  have m7 := mem 7 (by change 7 < n; omega)
+  have k0 := apart 0 (by simp); have k2 := apart 2 (by simp); have k3 := apart 3 (by simp); have k4 := apart 4 (by simp)
   have acc (y : UInt64) (m : Slots s arr n y) : Account y := H.accounts y m
   have two {y z : UInt64} (my : Slots s arr n y) (mz : Slots s arr n z) : ∀ x, x ∈ [y, z] → Slots s arr n x := by
     intro x m
@@ -401,8 +486,24 @@ theorem created {room : UInt64 → Nat} {arr data program new : UInt64} {n : Nat
     intro x m
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     subst m; exact my
-  have slot {y : SvmState} (h : Held room (Slots s arr n) new (s.readU64 (arr + 8 * 0)) data s y) (i : UInt64) (l : i.toNat < n) :=
+  have slot {y : SvmState} (h : Held room (Slots s arr n) new (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 7)) data s y) (i : UInt64)
+      (l : i.toNat < n) :=
     h.slot inp i l
+  have a1 := acc _ m1
+  have b1 := a1.1; have b2 := a1.2
+  have e80 : (s.readU64 (arr + 8 * 1) + 80).toNat = (s.readU64 (arr + 8 * 1)).toNat + 80 := plus (n := 80) (by change _ + 80 < _; omega)
+  have pair {y : UInt64} (ne : readPubkey s (s.readU64 (arr + 8 * 1) + 8) ≠ readPubkey s (y + 8)) :
+      ∀ x, x ∈ [s.readU64 (arr + 8 * 0), y] → readPubkey s (s.readU64 (arr + 8 * 1) + 8) ≠ readPubkey s (x + 8) := by
+    intro x m
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl
+    · exact k0
+    · exact ne
+  have single {y : UInt64} (ne : readPubkey s (s.readU64 (arr + 8 * 1) + 8) ≠ readPubkey s (y + 8)) :
+      ∀ x, x ∈ [y] → readPubkey s (s.readU64 (arr + 8 * 1) + 8) ≠ readPubkey s (x + 8) := by
+    intro x m
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    subst m; exact ne
   unfold openCreate at h
   take_step curve _v k at h
   obtain ⟨ec, same⟩ := LpSteps.acc_ok.mp k
@@ -414,21 +515,28 @@ theorem created {room : UInt64 → Nat} {arr data program new : UInt64} {n : Nat
   obtain rfl := same.symm
   rw [slot H 5 (by change 5 < n; omega)] at eq
   take_step _x v1 k at h
+  have still := fun a l => (put_far k (by decide) (by omega) a l).trans (still a l)
   have z1 := store_sp k; have H := H.put p k (by decide)
   take_step _x v2 k at h
+  have still := fun a l => (put_far k (by decide) (by omega) a l).trans (still a l)
   have z2 := store_sp k; have H := H.put p k (by decide)
   past h
   past h
   take_step _x v3 c at h
   have l := H.low
+  have Z : Sizes s (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 7)) (s.readU64 (arr + 8 * 1)) →
+      v3.readU64 (s.readU64 (arr + 8 * 1) + 80) = curveSize := fun z =>
+    z zero _ _ _ _ _ ⟨by omega, by omega, ⟨l, by omega⟩, H.setting, still, H.payer, H.system⟩ (ec ▸ c)
   have f := create_indexed (by omega) (by omega) ⟨l, by omega⟩ (by rw [H.payer]; exact acc _ m0) (ec ▸ acc _ m1) c
   rw [H.payer] at f
   have H := H.frame p (f.mono (two m0 (ec ▸ m1)))
   have r3 := f.room
   clear f c l
   take_step _x v4 k at h
+  have Z := fun z => (read64_same (by omega) fun a l _ => put_far k (by decide) (by omega) a (by omega)).trans (Z z)
   have z4 := store_sp k; have H := H.put p k (by decide)
   take_step _x v5 k at h
+  have Z := fun z => (read64_same (by omega) fun a l _ => put_far k (by decide) (by omega) a (by omega)).trans (Z z)
   have z5 := store_sp k; have H := H.put p k (by decide)
   take_step shares _v k at h
   obtain ⟨es, same⟩ := LpSteps.acc_ok.mp k
@@ -439,12 +547,14 @@ theorem created {room : UInt64 → Nat} {arr data program new : UInt64} {n : Nat
   have l := H.low
   have f := create_indexed (by omega) (by omega) ⟨l, by omega⟩ (by rw [H.payer]; exact acc _ m0) (es ▸ acc _ m2) c
   rw [H.payer] at f
+  have Z := fun z => (H.length (.all f) (two m0 (es ▸ m2)) m1 (pair (es ▸ k2))).trans (Z z)
   have H := H.frame p (f.mono (two m0 (es ▸ m2)))
   have r6 := f.room
   clear f c l
   take_step _x v7 c at h
   have l := H.low
   have f := init_mint (by omega) (by omega) (es ▸ acc _ m2) c
+  have Z := fun z => (H.length (.all f) (one (es ▸ m2)) m1 (single (es ▸ k2))).trans (Z z)
   have H := H.frame p (f.mono (one (es ▸ m2)))
   have r7 := f.room
   clear f c l
@@ -457,12 +567,15 @@ theorem created {room : UInt64 → Nat} {arr data program new : UInt64} {n : Nat
   have l := H.low
   have f := create_escrow (by omega) (by omega) ⟨l, by omega⟩ (by rw [H.payer]; exact acc _ m0) (ee ▸ acc _ m3) c
   rw [H.payer] at f
+  have Z := fun z => (H.length (.all f) (two m0 (ee ▸ m3)) m1 (pair (ee ▸ k3))).trans (Z z)
   have H := H.frame p (f.mono (two m0 (ee ▸ m3)))
   have r8 := f.room
   clear f c l
   take_step _x v9 c at h
   have l := H.low
-  have f := (EntryProofs.init_account_guard (by omega) (by omega) (ee ▸ acc _ m3) (eq ▸ acc _ m5) c).frame
+  have g := EntryProofs.init_account_guard (by omega) (by omega) (ee ▸ acc _ m3) (eq ▸ acc _ m5) c
+  have Z := fun z => (H.length g (two (ee ▸ m3) (eq ▸ m5)) m1 (single (ee ▸ k3))).trans (Z z)
+  have f := g.frame
   have H := H.frame p (f.mono (two (ee ▸ m3) (eq ▸ m5)))
   have r9 := f.room
   clear f c l
@@ -475,14 +588,17 @@ theorem created {room : UInt64 → Nat} {arr data program new : UInt64} {n : Nat
   have l := H.low
   have f := create_escrow (by omega) (by omega) ⟨l, by omega⟩ (by rw [H.payer]; exact acc _ m0) (ef ▸ acc _ m4) c
   rw [H.payer] at f
+  have Z := fun z => (H.length (.all f) (two m0 (ef ▸ m4)) m1 (pair (ef ▸ k4))).trans (Z z)
   have H := H.frame p (f.mono (two m0 (ef ▸ m4)))
   have r10 := f.room
   clear f c l
   have l := H.low
-  have f := (EntryProofs.init_account_guard (by omega) (by omega) (ef ▸ acc _ m4) (eq ▸ acc _ m5) h).frame
+  have g := EntryProofs.init_account_guard (by omega) (by omega) (ef ▸ acc _ m4) (eq ▸ acc _ m5) h
+  have Z := fun z => (H.length g (two (ef ▸ m4) (eq ▸ m5)) m1 (single (ef ▸ k4))).trans (Z z)
+  have f := g.frame
   have H := H.frame p (f.mono (two (ef ▸ m4) (eq ▸ m5)))
   have r11 := f.room
-  exact ⟨H, by omega⟩
+  exact ⟨H, by omega, Z⟩
 
 /-! ### Writing the record -/
 
@@ -792,6 +908,57 @@ theorem marked {x y program target fee : UInt64} {u : Unit} {s t : SvmState} (h 
     · exact g.kept w (by omega) (by omega) (by omega)
   · rw [reads h]; exact g
 
+/-- Nor is it the length of any account. -/
+theorem marked_length {x y program : UInt64} {u : Unit} {s t : SvmState} (h : markOvertaken y program s = .ok u t) (ax : Account x)
+    (ay : Account y) (aside : Aside y x) : t.readU64 (x + 80) = s.readU64 (x + 80) := by
+  unfold markOvertaken at h
+  past h
+  split at h
+  · past h
+    have a1 := ax.1; have a2 := ax.2; have b1 := ay.1; have b2 := ay.2
+    have ex : (x + 80).toNat = x.toNat + 80 := plus (by simp; omega)
+    have ey : (y + 88 + 11).toNat = y.toNat + 99 := by rw [UInt64.add_assoc]; exact plus (n := 99) (by simp; omega)
+    have w : Wrote (y + 88 + 11).toNat 1 s t := stored8 h
+    rcases aside with rfl | c | c
+    · exact w.r64 (by omega) (by omega)
+    · exact w.r64 (by omega) (by omega)
+    · exact w.r64 (by omega) (by omega)
+  · rw [reads h]
+
+/-- What `openAccounts` has checked of the curve account and of the System program. -/
+theorem accounts_checked {arr data : UInt64} {u : Unit} {s t : SvmState} (h : openAccounts arr data s = .ok u t) :
+    readPubkey s (s.readU64 (arr + 8 * 7) + 8) = Pubkey.zero ∧ s.readU8 (s.readU64 (arr + 8 * 1) + 2) ≠ 0 := by
+  unfold openAccounts at h
+  past h
+  past h
+  take_step y7 _v k at h
+  obtain ⟨e7, same⟩ := LpSteps.acc_ok.mp k
+  obtain rfl := same.symm
+  take_step _x v c at h
+  obtain rfl := (reads c).symm
+  iterate 7 past h
+  take_step y1 _v k at h
+  obtain ⟨e1, same⟩ := LpSteps.acc_ok.mp k
+  obtain rfl := same.symm
+  take_step _x v w at h
+  subst e7 e1
+  steps [Curve.requireSystem, systemKey, LpSteps.is_ok] at c
+  steps [Curve.requireWritable] at w
+  obtain ⟨_, _, words, rfl, -⟩ := c
+  obtain ⟨_, _, flag, rfl, -⟩ := w
+  refine ⟨?_, ?_⟩
+  · obtain ⟨z0, z1, z2, z3⟩ := (CurveHandlers.key_words words).2 rfl
+    simp only [UInt64.add_zero] at z0
+    change s.readU64 (s.readU64 (arr + 8 * 7) + 8) = 0 at z0
+    change s.readU64 (s.readU64 (arr + 8 * 7) + 8 + 8) = 0 at z1
+    change s.readU64 (s.readU64 (arr + 8 * 7) + 8 + 16) = 0 at z2
+    change s.readU64 (s.readU64 (arr + 8 * 7) + 8 + 24) = 0 at z3
+    unfold readPubkey
+    rw [z0, z1, z2, z3]
+    rfl
+  · have := (writable_ok.mp flag).1
+    simpa using this.symm
+
 /-! ### The whole opening -/
 
 /-- **An opening that succeeds stored exactly the target and the fee in its data.** At the end the record of the curve, account 1,
@@ -802,8 +969,10 @@ theorem open_stores {arr data program : UInt64} {n : Nat} {room : UInt64 → Nat
     (h : openCurve arr data program s = .ok u t) (inp : Input s arr n) (big : 13 ≤ n) (space : 20000 ≤ s.stackSp.toNat)
     (nd : Near s data) (spaced : Spaced room s arr n) (lens : Lengths room s arr n) (ad : Account (data + 8))
     (beside : ∀ i : UInt64, i.toNat < n → s.readU64 (arr + 8 * i) ≠ data + 8 ∧ Beside room (s.readU64 (arr + 8 * i)) (data + 8))
-    (keys : CallRules.KeyApart s arr 1 [0, 9]) :
-    Terms (s.readU64 (arr + 8 * 1) + 88) (s.readU64 (data + 59)) (s.readU64 (data + 67)) t := by
+    (keys : CallRules.KeyApart s arr 1 [0, 2, 3, 4, 9]) :
+    Terms (s.readU64 (arr + 8 * 1) + 88) (s.readU64 (data + 59)) (s.readU64 (data + 67)) t ∧ s.readU8 (s.readU64 (arr + 8 * 1) + 2) ≠ 0 ∧
+      (Sizes s (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 7)) (s.readU64 (arr + 8 * 1)) →
+        t.readU64 (s.readU64 (arr + 8 * 1) + 80) = curveSize) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have l0 := inp.low; have h0 := inp.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
@@ -815,7 +984,10 @@ theorem open_stores {arr data program : UInt64} {n : Nat} {room : UInt64 → Nat
   have d59 : (data + 59).toNat = data.toNat + 59 := plus (by simp; omega)
   have d67 : (data + 67).toNat = data.toNat + 67 := plus (by simp; omega)
   unfold openCurve at h
-  past h
+  take_step _x _v k at h
+  obtain rfl := (reads k).symm
+  obtain ⟨zero, writable⟩ := accounts_checked k
+  clear k
   past h
   past h
   past h
@@ -833,9 +1005,10 @@ theorem open_stores {arr data program : UInt64} {n : Nat} {room : UInt64 → Nat
     ⟨by omega, top, n2, ad, by rintro _ ⟨i, li, rfl⟩; exact beside i li⟩
   have r2 := us.room; have b2 := us.low
   take_step _x s3 pr at h
-  obtain ⟨H, r3⟩ := prepared placed inp (by omega) housed us sp2 (by omega) hh pr
+  obtain ⟨H, r3, still⟩ := prepared placed inp (by omega) housed us sp2 (by omega) hh pr
   take_step _x s4 cr at h
-  obtain ⟨H, r4⟩ := created inp (by omega) placed (by omega) H cr
+  obtain ⟨H, r4, Z⟩ := created inp (by omega) placed (by omega) H still (fun j m => keys j (by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢; rcases m with h | h | h | h <;> simp [h])) zero cr
   clear pr cr al q u1 u2 us
   past h
   take_step _x s5 wr at h
@@ -898,37 +1071,99 @@ theorem open_stores {arr data program : UInt64} {n : Nat} {room : UInt64 → Nat
   have a12 : (arr + 8 * 12).toNat = arr.toNat + 96 := plus (n := 96) (by simp; omega)
   rw [guard.frame.word (by omega) (by omega), slot5 12 (by decide)] at el
   subst el
-  exact marked h a1 (inp.acc 12 (small 12 (by decide))) (housed.beside _ _ (mem 12 (by decide)) (mem 1 (by decide))).1 g6
+  have a12 := inp.acc 12 (small 12 (by decide))
+  have aside := (housed.beside _ _ (mem 12 (by decide)) (mem 1 (by decide))).1
+  have e80 : (s.readU64 (arr + 8 * 1) + 80).toNat = (s.readU64 (arr + 8 * 1)).toNat + 80 := plus (n := 80) (by change _ + 80 < _; omega)
+  refine ⟨marked h a1 a12 aside g6, writable, fun z => ?_⟩
+  rw [marked_length h a1 a12 aside, read64_same (s := s5) (by omega) fun x l1 l2 => same x ⟨by omega, by omega, by omega⟩,
+    read64_same (s := s4) (by omega) fun x l1 l2 => far x (by omega) (by omega)]
+  exact Z z
 
 open PerpUpG0004.Loader in
-/-- **A curve opens with the target and the fee that the opener signed, or not at all**, from the loader's state. In every accepted
-    `Open` (opcode 0) the run was the one of `openCurve`, and at its end the record of account 1 holds as target the word at
-    byte 59 of the instruction's data and as fee the word at byte 67. That the config holds other values at that time is no
-    exception: the instruction is then refused. -/
-theorem opened_with_signed {x : Instr} {t : SvmState} (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
-    (op : byteArrayRead x.data 0 = 0) : ∃ s arr, Loader.Laid x s arr 13 ∧ openCurve arr x.dataAt x.programAt s = .ok () t ∧
-      Terms (s.readU64 (arr + 8 * 1) + 88) (byteArrayReadU64 x.data 59) (byteArrayReadU64 x.data 67) t := by
+/-- `Sizes` for the instruction `x`: of the curve account, position 1, from the state in which the entry point starts. -/
+def SystemSizes (x : Instr) : Prop := Sizes x.state (x.slot 0) (x.slot 7) (x.slot 1)
+
+open PerpUpG0004.Loader in
+/-- **A curve opens with the target and the fee that the opener signed, or not at all**, from the loader's state to the accounts as
+    they are written back. After every accepted `Open` (opcode 0) the account at position 1 holds 576 bytes of data, and in them as
+    target the word at byte 59 of the instruction's data and as fee the word at byte 67. That the config holds other values at
+    that time is no exception: the instruction is then refused.
+
+    One thing is a premise: the System program gives the account the length that the program orders (`SystemSizes`). `commitIx` is
+    the write-back at the end of the instruction; an account without lamports is removed at the end of the transaction. -/
+theorem opened_with_signed {x : Instr} {t : SvmState} (b : x.Small) (sizes : SystemSizes x)
+    (h : entrypoint ACC_MEM_LO x.state = .ok () t) (op : byteArrayRead x.data 0 = 0) :
+    let curve := ((commitIx x.chain x.metas x.signers t).acctOrEmpty (x.key 1)).data
+    curve.size = curveSize.toNat ∧ byteArrayReadU64 curve Crv.target.toNat = byteArrayReadU64 x.data 59 ∧
+      byteArrayReadU64 curve Crv.feeBps.toNat = byteArrayReadU64 x.data 67 := by
   cases Loader.Curve.accepted_ready b h with
   | @opening s arr o run p perm =>
     have room := p.room
     have n1 := p.data.1; have n2 := p.data.2
-    have key (i : UInt64) (l : i.toNat < 13) := (p.shows i (by rw [o.accounts]; exact l)).key
-    have keys : CallRules.KeyApart s arr 1 [0, 9] := by
-      intro j m
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-      rcases m with rfl | rfl
-      · rw [key 1 (by decide), key 0 (by decide)]; exact perm.keys (by decide) (by decide) (by decide) (by decide)
-      · rw [key 1 (by decide), key 9 (by decide)]
-        exact (perm.keys (i := 9) (j := 1) (by decide) (by decide) (by decide) (by decide)).symm
+    have first (i : Nat) (l : i < 12) : x.First i := by
+      rcases perm i (by omega) with f | ⟨j, lj, e, -⟩
+      · exact f
+      · have : Curve.aliasNoLastMarket.toNat = 12 * 256 + 7 := rfl
+        omega
+    have place (i : UInt64) (l : i.toNat < 12) : s.readU64 (arr + 8 * i) = x.slot i.toNat := by
+      obtain ⟨j, -, e, fj, k⟩ := p.place i (by omega)
+      rw [e, first_same fj (first _ l) k]
+    have shows (i : UInt64) (l : i.toNat < 13) := p.shows i (by rw [o.accounts]; exact l)
+    have keys : CallRules.KeyApart s arr 1 [0, 2, 3, 4, 9] := by
+      intro j m e
+      have lj : j.toNat < 12 ∧ j.toNat ≠ 1 := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+        rcases m with rfl | rfl | rfl | rfl | rfl <;> decide
+      rw [(shows 1 (by decide)).key, (shows j (by omega)).key] at e
+      exact lj.2 (first_same (first _ lj.1) (first 1 (by decide)) e.symm)
     have small := (Loader.data_place b)
     have e8 : (x.dataAt + 8).toNat = x.dataAt.toNat + 8 := plus (by simp; omega)
     obtain ⟨ad, beside⟩ := p.outside (x.dataAt + 8) (by omega) (by omega)
-    have r := open_stores run p.input (by decide) (by omega) p.data p.spaced p.lengths ad
+    obtain ⟨r, writable, long⟩ := open_stores run p.input (by decide) (by omega) p.data p.spaced p.lengths ad
       (fun i l => ⟨(beside i l).2.symm, (beside i l).1⟩) keys
     have target : s.readU64 (x.dataAt + 59) = byteArrayReadU64 x.data 59 := p.keeps.data_word b (by rw [o.bytes]; decide)
     have fee : s.readU64 (x.dataAt + 67) = byteArrayReadU64 x.data 67 := p.keeps.data_word b (by rw [o.bytes]; decide)
     rw [target, fee] at r
-    exact ⟨s, arr, p, run, r⟩
+    have setting : settingOf s = settingOf x.state := by rw [p.keeps.rest]; rfl
+    have above (a : UInt64) (l : ACC_MEM_LO.toNat ≤ a.toNat) : s.mem a = x.state.mem a := p.keeps.above a l
+    have a7 := p.input.acc 7 (by decide)
+    have long := long fun zero new packed bump u v c run => by
+      rw [place 0 (by decide), place 7 (by decide)] at c
+      rw [place 1 (by decide)] at run ⊢
+      rw [place 7 (by decide)] at zero a7
+      refine sizes ?_ new packed bump u v ⟨c.stack, c.top, c.above, c.setting.trans setting,
+        fun a l => (c.accounts a l).trans (above a l), c.payer, c.system⟩ run
+      have q1 := a7.1; have q2 := a7.2
+      have e : (x.slot (UInt64.toNat 7) + 8).toNat = (x.slot (UInt64.toNat 7)).toNat + 8 := plus (n := 8) (by change _ + 8 < _; omega)
+      change (x.slot 7 + 8).toNat = (x.slot 7).toNat + 8 at e
+      change ACC_MEM_LO.toNat ≤ (x.slot 7).toNat at q1
+      change (x.slot 7).toNat < 2 ^ 62 at q2
+      exact (key_same (by omega) fun y l1 l2 => (above y (by omega)).symm).trans zero
+    have sh := shows 1 (by decide)
+    have stored : (commitIx x.chain x.metas x.signers t).accts (x.key 1) = some (readChainAcctFromSlot t (x.key 1) (x.slot 1)
+        (x.chain.acctOrEmpty (x.key 1)).executable) := by
+      refine commitIx_slot t _ (sh.writable.mp writable) _ fun j hj key nodup => ?_
+      have hs : j < x.specs.length := by rw [specs_length]; exact hj
+      have q : j = 1 := first_same ((first_iff hj hs).mp nodup) (first 1 (by decide)) ((key_eq hj).trans key)
+      subst q; rfl
+    have a1 := p.input.acc 1 (by decide)
+    rw [place 1 (by decide)] at r long a1
+    have q1 := a1.1; have q2 := a1.2
+    have e88 : (x.slot (UInt64.toNat 1) + 88).toNat = (x.slot (UInt64.toNat 1)).toNat + 88 := plus (n := 88) (by change _ + 88 < _; omega)
+    have data : ((commitIx x.chain x.metas x.signers t).acctOrEmpty (x.key 1)).data =
+        readByteArray t (x.slot 1 + 88) curveSize.toNat := by
+      unfold Chain.acctOrEmpty
+      rw [stored]
+      exact congrArg (fun n => readByteArray t (x.slot 1 + 88) (UInt64.toNat n)) long
+    have within (n : Nat) (l : n < 1000) : (x.slot 1 + 88).toNat + n + 8 ≤ 2 ^ 64 := by
+      change (x.slot 1 + 88).toNat = (x.slot 1).toNat + 88 at e88
+      change (x.slot 1).toNat < 2 ^ 62 at q2
+      omega
+    dsimp only
+    rw [data]
+    exact ⟨readByteArray_size _ _ _,
+      (byteArrayReadU64_readByteArray t _ _ _ (by decide) (within 176 (by decide))).trans r.1,
+      (byteArrayReadU64_readByteArray t _ _ _ (by decide) (within 208 (by decide))).trans r.2⟩
   | buying o | selling o | reopening o | sweeping o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
 
 end PerpUpG0004.CurveTerms
