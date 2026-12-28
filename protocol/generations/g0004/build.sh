@@ -298,7 +298,7 @@ run cp "$price/PerpUpG0004/Price/"*.lean "$programs/PerpUpG0004/Price/"
 for module in Ids Constants Layout Math Program; do module_of "Price/$module"; done
 program_job "$programs_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so
 stage_proofs "$programs/PerpUpG0004" "$price/proofs/"*.lean
-for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish}; do prove "$module"; done
+for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,Round}; do prove "$module"; done
 
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
