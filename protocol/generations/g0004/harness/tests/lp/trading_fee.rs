@@ -37,11 +37,6 @@ impl World {
     }
 }
 
-/// Core's fee on contracts that are opened, both roundings up.
-fn fee_on(quantity: u64, mark: u64, bps: u16) -> u64 {
-    u64::try_from((u128::from(quantity) * u128::from(mark)).div_ceil(1_000_000)).unwrap().checked_mul(bps.into()).unwrap().div_ceil(10_000)
-}
-
 #[test]
 fn a_pool_with_more_capital_lives_and_everybody_gets_out() {
     for fee in FEES {
@@ -101,7 +96,7 @@ fn no_round_of_trades_takes_the_fee_out_of_the_pool() {
         let (mut world, p) = World::graduated_at(fee, 0);
         for user in ["tom", "uma"] { world.trader(user, 1_000 * USDC); }
         let quantity = world.capacity(&p) / 2;
-        let one = fee_on(quantity, world.mark(&p), fee);
+        let one = model::fee(quantity, world.mark(&p), fee.into());
         let start = world.pool_worth(&p);
         let traders = |world: &mut World| ["tom", "uma"].map(|u| world.worth_of(&p, portfolio_of(u))).iter().sum::<u64>();
         let theirs = traders(&mut world);
@@ -151,7 +146,7 @@ fn the_fee_is_paid_on_top_of_the_margin() {
         let (mut low, mut high) = (0, 1_000 * USDC);
         while high - low > 1 { let mid = low + (high - low) / 2; if opens(&world, mid).0.accepted { high = mid; } else { low = mid; } }
         assert!(opens(&world, low).0.matches(&Expect::Code("Core", NO_MONEY)));
-        let one = fee_on(quantity, mark, fee);
+        let one = model::fee(quantity, mark, fee.into());
         let value = part(quantity, mark, 1_000_000);
         let margin = part(value, 3_334, 10_000);
         println!("[measure] {fee} basis points: the least money for a value of {value} is {high}, margin {margin}, fee {one}");

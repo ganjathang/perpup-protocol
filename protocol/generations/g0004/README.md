@@ -821,7 +821,11 @@ tested as well, the build makes a second Curve for the harness only, `extra_capi
 | `a_market_starts_and_trades_at_the_fee_of_its_curve`, `a_market_with_another_fee_does_not_start` | five fees from 10 to 1,000 basis points; every other fee in the market, or in the Verifier's data, is refused (1386) |
 | `a_market_starts_with_the_capital_that_was_paid`, `a_market_does_not_start_with_another_capital` | up to three times the reserve on top, at both ends of the fee; one atom more or less than the record says, or quantities from the reserve, is refused (1401, 1410, 1581) |
 | `a_pool_with_more_capital_lives_and_everybody_gets_out` | deposit, trade, redemption, wind-down and the last share out, at both ends of the fee; nothing is left in the pool |
-| `no_round_of_trades_takes_the_fee_out_of_the_pool` | the pool pays the fee too when it takes over what somebody closes, and gets four fifths of it back: at 1,000 basis points such a step costs it about 1.8 percent of the value taken over, less than it got when the position was opened. After each full round it has more than before, and the traders less |
+| `no_round_of_trades_takes_the_fee_out_of_the_pool` | three fixed rounds of two traders at one price, with the fees settled after every step. The pool pays the fee too when it takes over what somebody closes, and gets four fifths of it back: at 1,000 basis points such a step costs it about 1.8 percent of the value taken over, less than it got when the position was opened. After each of the three rounds it has more than before, and the traders less |
+| `the_time_of_the_settlement_changes_no_account_of_the_fees` | eight trades with SettleFees after each, once on the way or only at the end: each moves the same distance and the same fees, and all fees are split as one sum |
+| `waiting_fees_are_not_yet_room_for_positions` | until the fees are settled the pool has room only for the money it has: at 1,000 basis points about 1.3 percent less after a full opening |
+| `shares_are_paid_with_the_fees_that_wait`, `fees_that_nobody_settles_are_paid_at_the_end` | redemption, locked shares and the last shares of an ended market pay the same whether the fees were settled before or not |
+| `a_liquidation_leaves_the_fees_that_wait` | the trader, the buffer and both sides end as with settled fees, at every price on the way |
 | `the_fee_is_paid_on_top_of_the_margin` | the least money for a position is margin, distance and fee; the position then closes without a fee, and is taken over at the same price at both ends of the fee |
 
 ### Two offers of one coin
