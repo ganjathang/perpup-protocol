@@ -8,6 +8,7 @@ import {TOKEN_PROGRAM, curveAddresses, slotAddress} from './addresses.mjs';
 import {CURVE_SIZE} from './curve-accounts.mjs';
 import {offerKey, termsOf} from './offer.mjs';
 import {unpack} from './bytes.mjs';
+import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './pool-values.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
@@ -43,6 +44,18 @@ const CURVE = {
     if (epoch === 0) fund(funds("offer's slot", SLOT_SIZE, u64(data, 51)));
     return step('opens a curve', {curve: key(1), coin, epoch, targetUsdcBaseUnits: signed.target, curveFeeBps: signed.curveFee,
       tradingFeeBps: signed.tradingFee});
+  },
+  2: ({site, data, key, terms}) => {
+    // A purchase names only the curve. Its terms are told if they give that address, and nothing is signed otherwise.
+    const {net, maxSpend, minShares, epoch} = readPurchase(data);
+    const chosen = terms ?? site.terms;
+    if (!chosen) throw new Error('a purchase without the terms of its curve is not signed');
+    const {target, curveFee, tradingFee} = termsOf(chosen);
+    if (key(1) !== curveAddresses(site.curve, offerKey({coin: site.mint, target, curveFee, tradingFee}), epoch).curve) {
+      throw new Error('a purchase on a curve that is not the one of the chosen terms is not signed');
+    }
+    return step('buys shares of the curve', {curve: key(1), coin: site.mint, epoch, usdcBaseUnits: net, mostUsdcBaseUnits: maxSpend, leastShares: minShares,
+      paidFrom: key(6), sharesTo: key(3), targetUsdcBaseUnits: target, curveFeeBps: curveFee, tradingFeeBps: tradingFee});
   },
   3: ({data, key}) => step('sells shares to the curve', {shares: u64(data, 1), from: key(3), leastUsdcBaseUnits: u64(data, 9), paidTo: key(6),
     acceptsNothing: u8(data, 17) === 1}),

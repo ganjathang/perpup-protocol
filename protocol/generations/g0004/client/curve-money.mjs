@@ -7,7 +7,7 @@ import {checkTerm} from './offer.mjs';
 
 const BPS = 10_000n;
 export const BUFFER_BPS = 80n;
-/** Most of the curve's opening price that the pot may hold per issued share. Working value. */
+/** Most of the curve's opening price that the pot may hold per issued share. It bounds what an entry adds to a purchase. */
 export const POT_CAP_BPS = 2_000n;
 export const U64_MAX = (1n << 64n) - 1n;
 const QUOTE_MULT = 19n, SHARE_MULT = 4_000n;

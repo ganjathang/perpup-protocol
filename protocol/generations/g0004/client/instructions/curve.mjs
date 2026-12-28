@@ -5,6 +5,7 @@
 import * as released from '../../../g0003/client/instructions/curve.mjs';
 import {pack} from '../bytes.mjs';
 import {offerKey, termsOf} from '../offer.mjs';
+import {purchaseData} from '../purchase.mjs';
 import {readonly} from './metas.mjs';
 
 const COIN = 11;
@@ -20,6 +21,17 @@ export function open(platform, {coin, epoch, payer, rentBase, rentPerByte, slotF
   const ix = released.open(platform, {mint: offer, epoch, payer, rentBase, rentPerByte, slotFund, lastInstance, holder});
   return {...ix, keys: ix.keys.with(COIN, readonly(coin)), data: pack(['u8', 0], ['key', coin], ['u16', epoch], ['u64', rentBase],
     ['u64', rentPerByte], ['u64', slotFund], ['u64', terms.target], ['u16', terms.curveFee], ['u16', terms.tradingFee])};
+}
+
+/**
+ * A purchase of `net`, of which the curve takes what it still needs, for at most `maxSpend` in all and at least `minShares`.
+ * `resetNonce` and `release` are the state that the buyer saw, as `quotePurchase` names it.
+ */
+export function buy(platform, {offer, epoch}, {user, userShares, userQuote, net, maxSpend, minShares, resetNonce, release}) {
+  // The accounts are those of the released purchase; its data are replaced.
+  const {programId, keys} = released.buy(platform, seat({offer, epoch}), {user, userShares, userQuote, maxSpend: 0n, minShares: 0n, termsVersion: 0n,
+    headVersion: 0n});
+  return {programId, keys, data: purchaseData({net, maxSpend, minShares, epoch, resetNonce, release})};
 }
 
 /** `curve` is `{offer, epoch}` in all of these. */

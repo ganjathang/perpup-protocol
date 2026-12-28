@@ -18,6 +18,7 @@ export const OP = {markEmptied: 13};
  * line returns. */
 export const ERRORS = {
   register: {1278: 'AlreadyEmptied'},
+  curve: {1122: 'SupplyBelowTarget', 1169: 'AboveTheMaximum'},
   verifier: {1530: 'ShareMint', 1531: 'ShareSupply', 1532: 'LockedShares', 1533: 'PendingShares', 1534: 'OwedShares'},
 };
 
