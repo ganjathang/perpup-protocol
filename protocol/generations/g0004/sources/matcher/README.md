@@ -31,8 +31,9 @@ Core's band (`imBps - mmBps`). The limit and the knee stand in one definition, `
 `min(maxOi, 2C)` and the knee is `K = min(C, maxOi / 2)`, so the lower half of the room has the normal price and the upper
 half the steep one. More money or a lower mark raise `C`, but not `K` above `maxOi / 2`: with `maxOi = 2 C0` a grown pool
 still offers `C0` at the normal price and as much again at the steep one. With the working values the lower half costs
-21.5 basis points on average, the upper half 423 and the whole room 222.25. With `C = 0` nothing is added. One fill never
-takes the pool through flat.
+21.5 basis points on average, and at `K = C0` the upper half 423 and the whole room 222.25, before rounding to a tick. At
+a smaller `K` the upper half is shorter, no steeper per contract, and so costs less: 43 at a twentieth of `C0`. With
+`C = 0` nothing is added. One fill never takes the pool through flat.
 
 **Nobody is asked who they are.** Price, quantity and refusal depend on the row, the pool's money and the settings. An
 opening, a close, a plain key, a wallet that is a program and a call through another program get the same answer to the
@@ -106,7 +107,7 @@ in `PerpUpG0004/Matcher/`.
 | M1 Same request, same answer | A key, a program, an opening and a close get the same price, quantity or refusal for the same row at the same pool. Core alone holds "only reduce". | A1, A2, A3, A5 | `quoteHandler`, `Policy.quote` | `caller_is_no_input`, `answer_is_the_rule`, `answer_depends_only_on_row_money_settings`, `accepted_quotes_agree` (call); `wallet.rs`, `settlement.rs`, `cases.rs` | That whole trades end the same is tested, not proved |
 | M2 Exit | A fill that reduces the pool is quoted at any price age and any capacity, at most the half-spread from the mark, rounded up to a tick. | A3, A4 | `Policy.quote` | `reduce_always_quoted` (rule); `exits.rs::reducing_fills_are_always_quoted` | For accepted calls tested, not proved |
 | M3 Price | No quote is better for the taker than the mark or outside Core's band, and one that adds to the pool pays at least the half-spread. | A3, A4 | `Policy.curve`, `Policy.quote` | `mark_or_better`, `adding_carries_half_spread`, `quote_cases` (rule); `cases.rs`, `limits.rs::the_last_marks_at_which_an_opening_is_quoted` | The working values are not calibrated |
-| M4 Size | One quote that adds leaves the pool within twice its capacity and `maxOi`, and the upper half of that room is the dear one, whatever its money and the mark have become. | A3, A4 | `Policy.reach` | `quote_size_bound`, `added_notional_bound`, `knee_halves_limit` (rule); `limits.rs::openings_add_up_to_the_limit_only`, `the_upper_half_of_the_room_stays_the_dear_one` | Per quote, not over a history of trades |
+| M4 Size | One quote that adds leaves the pool within twice its capacity and `maxOi`, and the upper half of that room is the dear one, whatever its money and the mark have become; how dear depends on `K`. | A3, A4 | `Policy.reach` | `quote_size_bound`, `added_notional_bound`, `knee_halves_limit` (rule); `limits.rs::openings_add_up_to_the_limit_only`, `the_upper_half_of_the_room_stays_the_dear_one` | Per quote, not over a history of trades |
 | M5 Reach of the price | At every price that FEED can publish, from its lowest, the whole room is quoted, up to where a buyer's price would pass Core's highest. | A3 | `Policy.ceilingTicks`, `Policy.quote` | `limits.rs::the_whole_room_is_quoted_at_the_lowest_published_price`, `the_last_marks_at_which_an_opening_is_quoted` | Tested at the edges with the working values and the harness's band, not proved |
 | M6 Custody | The matcher holds no money and moves none: a call changes only the data of its own account and calls no program. | A5 | `quoteHandler` | `direct_call_writes_only_context` (call) | None known |
 | M7 No owner | Nobody can change a pool's settings, pause it or replace the rule after `Init`. | A5, A6 | `initHandler`, `rows` | `init_accepted`, `settings_stay` (call); `limits.rs::init_writes_once` | Stated per call, not over a history |
