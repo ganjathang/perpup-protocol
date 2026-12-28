@@ -121,9 +121,14 @@ pub struct Seen {
     pub conf: u64,
     pub publish_time: u64,
     pub posted_slot: u64,
-    pub depth: u64,
+    pub gap: u64,
+    pub span: u64,
+    pub reserve: u64,
+    pub hop_reserve: u64,
     pub burned: u16,
     pub burned_hop: u16,
+    pub calm: u64,
+    pub settled: u64,
 }
 
 pub fn seen(d: &[u8]) -> Seen {
@@ -138,9 +143,14 @@ pub fn seen(d: &[u8]) -> Seen {
         conf: word(d, 81),
         publish_time: word(d, 93),
         posted_slot: word(d, 125),
-        depth: word(d, 216),
-        burned: u16::from_le_bytes(d[234..236].try_into().unwrap()),
-        burned_hop: u16::from_le_bytes(d[236..238].try_into().unwrap()),
+        gap: word(d, 240),
+        span: word(d, 248),
+        reserve: word(d, 256),
+        hop_reserve: word(d, 264),
+        burned: u16::from_le_bytes(d[272..274].try_into().unwrap()),
+        burned_hop: u16::from_le_bytes(d[274..276].try_into().unwrap()),
+        calm: word(d, 280),
+        settled: word(d, 296),
     }
 }
 

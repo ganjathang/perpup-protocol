@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 //! The compiled program against `sources/price/model.py`, which computes over unbounded integers: random and extreme
-//! reserves, states and looks, written into the accounts directly. `fixtures/price_vectors.json` is its output for
+//! reserves, states and looks. Looks start from states written into the account; `Init` runs on the same reserves and
+//! is held to exact fractions instead of the model's rounding. `fixtures/price_vectors.json` is the model's output for
 //! 900 pool cases and 300 Pyth cases with seed 1; `PERPUP_PRICE_VECTORS` names another file.
 
 use serde_json::Value;
@@ -39,6 +40,9 @@ fn state(case: &Value, kind: u8, pool: &Pool, hop: Option<&Pool>) -> Vec<u8> {
     d[12..16].copy_from_slice(&(n(&s["run"]) as u32).to_le_bytes());
     for (at, name) in [(16, "mark"), (24, "pending"), (32, "pendingSlot"), (101, "pendingTime"), (73, "price"),
         (81, "conf"), (93, "publishTime"), (125, "postedSlot")] {
+        set(&mut d, at, n(&s[name]));
+    }
+    for (at, name) in [(240, "gap"), (248, "span"), (280, "calm"), (296, "settled")] {
         set(&mut d, at, n(&s[name]));
     }
     for (i, p) in s["params"].as_array().unwrap().iter().enumerate() {
@@ -82,8 +86,10 @@ fn pool_looks_match_the_model() {
             seeded: expect["seeded"].as_bool().unwrap(), run: n(&expect["run"]) as u32, mark: n(&expect["mark"]),
             pending: n(&expect["pending"]), pending_slot: n(&expect["pendingSlot"]),
             pending_time: n(&expect["pendingTime"]), price: n(&expect["price"]), conf: n(&expect["conf"]),
-            publish_time: n(&expect["publishTime"]), posted_slot: n(&expect["postedSlot"]), depth: n(&expect["depth"]),
-            burned: n(&expect["burned"]) as u16, burned_hop: n(&expect["burnedHop"]) as u16,
+            publish_time: n(&expect["publishTime"]), posted_slot: n(&expect["postedSlot"]), gap: n(&expect["gap"]),
+            span: n(&expect["span"]), reserve: n(&expect["reserve"]), hop_reserve: n(&expect["hopReserve"]),
+            burned: n(&expect["burned"]) as u16, burned_hop: n(&expect["burnedHop"]) as u16, calm: n(&expect["calm"]),
+            settled: n(&expect["settled"]),
         };
         assert_eq!(got, want, "case {i}: {case}");
         published += (got.publish_time == n(&case["time"])) as u32;
@@ -119,8 +125,8 @@ fn pyth_conversions_match_the_model() {
         data[136..168].copy_from_slice(account.as_ref());
         data[168..200].copy_from_slice(&feed);
         data[232] = s["unit"].as_i64().unwrap() as i8 as u8;
-        set(&mut data, 240, n(&s["maxAge"]));
-        set(&mut data, 248, n(&s["confLimit"]));
+        set(&mut data, 109, n(&s["maxAge"]));
+        set(&mut data, 117, n(&s["confLimit"]));
         set(&mut data, 93, n(&s["storedTime"]));
         w.put(price, PRICE, data.clone());
         w.clock(n(&case["slot"]), n(&case["time"]) as i64);
@@ -143,4 +149,43 @@ fn pyth_conversions_match_the_model() {
     }
     println!("[price] Pyth conversions against the model: {accepted} run, {refused} refused");
     assert!(accepted > 50 && refused > 100);
+}
+
+#[test]
+fn init_on_random_reserves_is_within_the_exact_value() {
+    let mut w = World::new();
+    let all = vectors();
+    let (mut accepted, mut refused) = (0, 0);
+    for (i, case) in all["init"].as_array().unwrap().iter().enumerate() {
+        let (flags, dec) = (n(&case["flags"]), n(&case["dec"]) as u8);
+        let hop = !case["hop"].is_null();
+        let (base, quote) = ((Address::new_unique(), dec), if hop { (WSOL, 9) } else { (USDC, 6) });
+        // the model's reserves are stated coin and pc; the flags say which of them is the base or the wSOL side
+        let side = |r: Reserves, a: (Address, u8), b: (Address, u8), swapped: bool, w: &mut World| {
+            let (coin, pc) = if swapped { (b, a) } else { (a, b) };
+            w.pool(coin, pc, r)
+        };
+        let pool = side(reserves(&case["pool"]), base, quote, flags & 1 != 0, &mut w);
+        let second = hop.then(|| side(reserves(&case["hop"]), (WSOL, 9), (USDC, 6), flags & 2 != 0, &mut w));
+        let unit = case["unit"].as_i64().unwrap() as i8;
+        let result = match &second {
+            Some(second) => w.init_hop(&pool, second, unit, WORKING),
+            None => w.init(&pool, unit, WORKING),
+        };
+        let expect = &case["expect"];
+        let Ok(price) = result else {
+            assert!(expect.is_null() || !expect["sure"].as_bool().unwrap(), "case {i} was refused: {case}");
+            refused += 1;
+            continue;
+        };
+        assert!(!expect.is_null(), "case {i} must be refused: {case}");
+        let s = w.seen(price);
+        assert!(n(&expect["low"]) <= s.mark && s.mark <= n(&expect["high"]), "case {i}: {s:?} {case}");
+        assert_eq!((s.reserve, s.hop_reserve, s.burned as u64, s.burned_hop as u64),
+            (n(&expect["reserve"]), n(&expect["hopReserve"]), n(&expect["burned"]), n(&expect["burnedHop"])), "case {i}");
+        assert_eq!((s.pending, s.price, s.settled, s.run), (s.mark, 0, 0, 0), "case {i}");
+        accepted += 1;
+    }
+    println!("[price] Init on random reserves: {accepted} run, {refused} refused");
+    assert!(accepted > 300 && refused > 100);
 }

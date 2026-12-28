@@ -25,7 +25,9 @@ fn a_real_sol_usdc_pool() {
     assert_eq!(s.mark, ((pc - owed.1) as u128 * 1_000_000_000 / (coin - owed.0) as u128) as u64);
     assert!((s.mark as f64 / ratio(pc, coin, 9) - 1.0).abs() < 0.01);
     assert_eq!((s.price, s.publish_time, s.run, s.seeded), (0, 0, 0, false));
-    assert_eq!((s.pending, s.pending_slot, s.depth), (s.mark, w.slot, pc - owed.1));
+    assert_eq!((s.pending, s.pending_slot, s.reserve, s.hop_reserve), (s.mark, w.slot, pc - owed.1, 0));
+    // the FEED's two depths stay empty, and nothing is settled yet
+    assert_eq!((word(&d, 216), word(&d, 224), s.settled, s.gap), (0, 0, 0, 0));
     // about 0.01% of the LP count is burned
     assert_eq!(s.burned, 1);
     assert_eq!(&d[41..73], WSOL.as_ref());
@@ -56,9 +58,9 @@ fn a_real_hop_through_wsol() {
         let (in_sol, base) = if pool.coin_mint == WSOL { (coin, pc) } else { (pc, coin) };
         let per_sol = in_sol as u128 * 10u128.pow(d[10] as u32) / base as u128;
         assert_eq!(s.mark as u128, per_sol * usdc as u128 / sol as u128, "{name}");
-        assert_eq!(s.depth, ((in_sol as u128 * usdc as u128 / sol as u128) as u64).min(usdc), "{name}");
-        println!("[price] {name}/SOL/USDC ${:.6}, net quote reserve ${:.0}, burned {} and {} bps",
-            s.mark as f64 / 1e6, s.depth as f64 / 1e6, s.burned, s.burned_hop);
+        assert_eq!((s.reserve, s.hop_reserve), ((in_sol as u128 * usdc as u128 / sol as u128) as u64, usdc), "{name}");
+        println!("[price] {name}/SOL/USDC ${:.6}, net quote reserves ${:.0} and ${:.0}, burned {} and {} bps",
+            s.mark as f64 / 1e6, s.reserve as f64 / 1e6, s.hop_reserve as f64 / 1e6, s.burned, s.burned_hop);
         // the burned share is one per pool: the Fartcoin pool's LP is nearly all burned, RAY's not, SOL/USDC's not
         match name {
             "fart" => assert!(s.burned > 9_900 && s.burned_hop == 1, "{s:?}"),
@@ -89,6 +91,7 @@ fn what_init_refuses() {
     let cases: Vec<(&str, Break)> = vec![
         ("pool of another program", at(|p| p.pool, |a| a.owner = Address::new_unique())),
         ("pool not initialized", at(|p| p.pool, |a| a.data[0] = 0)),
+        ("pool that may keep orders", at(|p| p.pool, |a| a.data[0] = 1)),
         ("pool disabled", at(|p| p.pool, |a| a.data[0] = 2)),
         ("pool waiting, not open", at(|p| p.pool, |a| { a.data[0] = 7; set(&mut a.data, 224, u64::MAX) })),
         ("pool of 753 bytes", at(|p| p.pool, |a| a.data.push(0))),
@@ -224,7 +227,7 @@ fn either_side_may_be_usdc_or_wsol() {
     // base 5 decimals against USDC on the coin side: 4 tokens per dollar
     let p = w.pool((USDC, 6), (base, 5), Reserves::of(1_000_000_000, 400_000_000));
     let price = w.create_and(WORKING.data(0, 0), World::init_accounts(&p, base)).unwrap();
-    assert_eq!((w.seen(price).mark, w.seen(price).depth, w.data(price)[9]), (250_000, 1_000_000_000, 1));
+    assert_eq!((w.seen(price).mark, w.seen(price).reserve, w.data(price)[9]), (250_000, 1_000_000_000, 1));
     // base against wSOL on the coin side, wSOL / USDC with USDC on the coin side: 0.001 SOL at $100
     let first = w.pool((WSOL, 9), (base, 5), Reserves::of(1_000_000_000_000, 100_000_000_000));
     let sol = w.pool((USDC, 6), (WSOL, 9), Reserves::of(1_000_000_000_000, 10_000_000_000_000));
@@ -234,12 +237,32 @@ fn either_side_may_be_usdc_or_wsol() {
         rest
     }).unwrap();
     let s = w.seen(price);
-    assert_eq!((s.mark, s.depth, w.data(price)[9]), (100_000, 100_000_000_000, 3));
+    assert_eq!((s.mark, s.reserve, s.hop_reserve, w.data(price)[9]), (100_000, 100_000_000_000, 1_000_000_000_000, 3));
     // a base of USDC or wSOL through the hop is refused
     for base in [USDC, WSOL] {
         let first = w.pool((WSOL, 9), (base, 6), Reserves::of(1 << 40, 1 << 40));
         let mut rest = World::init_accounts(&first, base);
         rest.extend(sol.metas());
         assert!(w.create_and(WORKING.data(1, 0), rest).is_err(), "{base}");
+    }
+}
+
+/// The pools of the fixtures swap with status 6, and their open orders accounts hold nothing.
+#[test]
+fn the_real_pools_hold_nothing_in_open_orders() {
+    let all = fixture("price_accounts.json");
+    let bytes = |name: &str| {
+        let text = all[name]["data"].as_str().unwrap();
+        (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect::<Vec<u8>>()
+    };
+    for name in ["solusdc", "fart", "unburned"] {
+        let pool = bytes(&format!("pool.{name}"));
+        assert_eq!(word(&pool, 0), 6, "{name}");
+        let orders = bytes(&format!("{name}.openOrders"));
+        assert_eq!(&orders[..5], b"serum", "{name}");
+        // the pool names this account, and the base and quote totals of it are zero
+        let at: Address = all[format!("{name}.openOrders")]["address"].as_str().unwrap().parse().unwrap();
+        assert_eq!(&pool[496..528], at.as_ref(), "{name}");
+        assert_eq!((word(&orders, 85), word(&orders, 101)), (0, 0), "{name}");
     }
 }

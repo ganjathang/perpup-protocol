@@ -25,4 +25,17 @@ def WSOL : Pubkey := ⟨0x8481abfe57889b06, 0x35c01846637f68fb, 0x553beb1adc39c4
 /-- The Pyth receiver that owns the push accounts, `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`. -/
 def PYTH_RECEIVER : Pubkey := ⟨0x48a6f752bbfab70c, 0x908b019a7d315bbb, 0x01fefa744702cb57, 0x815838cc98dfc4e6⟩
 
+/-! ### The Pyth sources: mint, feed id and push account belong together, and only these are served -/
+
+/-- `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`. -/
+def JUP : Pubkey := ⟨0xde3510ccc7d97904, 0xd7098cb49ef91172, 0x562e9edf5bdf2b0b, 0x2733eaa2b5fba1b8⟩
+/-- Feed SOL/USD, `ef0d8b6f…280b56d`. -/
+def SOL_FEED : Pubkey := ⟨0xa4eb2cda6f8b0def, 0x39dad195405da11d, 0xbcc7c6d08e2f0d2a, 0x6db580c2c8fa4c0f⟩
+/-- `7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE`, the push account of SOL/USD, shard 0. -/
+def SOL_ACCOUNT : Pubkey := ⟨0xdfed0d3404473160, 0x248f147224d41f37, 0xacb25e1a6d1a9d8e, 0x43b2d6d57f8bcd3a⟩
+/-- Feed JUP/USD, `0a0408d6…830996`. -/
+def JUP_FEED : Pubkey := ⟨0x0a38e919d608040a, 0x392019f96050d3ba, 0x1d30826ffa4250ed, 0x960983be52bb480e⟩
+/-- `7dbob1psH1iZBS7qPsm3Kwbf5DzSXK8Jyg31CTgTnxH5`, the push account of JUP/USD, shard 0. -/
+def JUP_ACCOUNT : Pubkey := ⟨0x516d4a84ff618662, 0xf98b2b9502aa1134, 0xf9392628feb2e302, 0x6864d8529e396dc9⟩
+
 end PerpUpG0004.Price.Ids

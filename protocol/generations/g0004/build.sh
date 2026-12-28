@@ -219,7 +219,7 @@ done
 # The pool price program. Its keys are Mainnet's and no identity of it is frozen; it has no proofs yet.
 price_path="$stage/price:$lean_path"
 run mkdir -p "$stage/price/PerpUpG0004/Price"
-for module in Ids Layout Math Program; do
+for module in Ids Constants Layout Math Program; do
   module_job "$price_path" "$price" "$stage/price" "PerpUpG0004/Price/$module"
 done
 program_job "$price_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so

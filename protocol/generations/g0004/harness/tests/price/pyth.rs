@@ -7,9 +7,15 @@ use solana_instruction::AccountMeta;
 
 use super::world::*;
 
-fn init_data(unit: i8, feed: &[u8], mint: Address, max_age: u64, conf_bps: u64) -> Vec<u8> {
+const JUP: Address = Address::from_str_const("JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN");
+const PUSH_ORACLE: Address = Address::from_str_const("pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT");
+
+fn mint_of(name: &str) -> Address {
+    if name == "SOL" { WSOL } else { JUP }
+}
+
+fn init_data(unit: i8, mint: Address, max_age: u64, conf_bps: u64) -> Vec<u8> {
     let mut data = vec![4, unit as u8, 0, 0, 0, 0, 0, 0];
-    data.extend_from_slice(feed);
     data.extend_from_slice(mint.as_ref());
     data.extend_from_slice(&max_age.to_le_bytes());
     data.extend_from_slice(&conf_bps.to_le_bytes());
@@ -24,7 +30,6 @@ fn refresh(w: &mut World, price: Address, account: Address) -> Result<(), String
 struct Real {
     w: World,
     account: Address,
-    feed: Vec<u8>,
     price: Address,
 }
 
@@ -34,11 +39,12 @@ fn real(name: &str, unit: i8) -> Real {
     let all = fixture("price_accounts.json");
     let account: Address = all[format!("pyth.{name}")]["address"].as_str().unwrap().parse().unwrap();
     let data = w.data(account);
-    let feed = data[41..73].to_vec();
+    // the compiled account is the push oracle's address of this feed, shard 0
+    assert_eq!(Address::find_program_address(&[&0u16.to_le_bytes(), &data[41..73]], &PUSH_ORACLE).0, account);
     w.clock(word(&data, 125) + 10, word(&data, 93) as i64 + 5);
     let rest = vec![AccountMeta::new_readonly(account, false)];
-    let price = w.create_and(init_data(unit, &feed, WSOL, 120, 200), rest).unwrap();
-    Real { w, account, feed, price }
+    let price = w.create_and(init_data(unit, mint_of(name), 120, 200), rest).unwrap();
+    Real { w, account, price }
 }
 
 #[test]
@@ -52,7 +58,8 @@ fn the_real_sol_and_jup_updates_go_straight_through() {
         let (out, out_conf) = if scale == 0 { (price * 10, conf * 10) } else { (price / scale, conf.div_ceil(scale)) };
         assert_eq!((word(&d, 73), word(&d, 81)), (out, out_conf), "{name}");
         assert_eq!((word(&d, 93), word(&d, 125), word(&d, 208)), (word(&source, 93), word(&source, 125), word(&source, 125)));
-        assert_eq!((word(&d, 216), word(&d, 224), &d[41..73]), (0, 0, WSOL.as_ref()));
+        assert_eq!((word(&d, 216), word(&d, 224), &d[41..73]), (0, 0, mint_of(name).as_ref()));
+        assert_eq!((word(&d, 296), word(&d, 240)), (1, 0), "{name}");
         println!("[price] Pyth {name} unit {unit}: {} ± {}, {} CU, {} bytes", word(&d, 73), word(&d, 81), r.w.units, r.w.bytes);
     }
 }
@@ -95,17 +102,41 @@ fn what_pyth_refuses() {
     assert!(refresh(&mut r.w, r.price, other).is_err(), "another account");
     r.w.clock(r.w.slot + 500, published as i64 + 121);
     assert!(refresh(&mut r.w, r.price, r.account).is_err(), "too old");
-    // Init refuses a partly verified account, another feed and limits out of range
+    // Init refuses a partly verified account, another mint and limits out of range
     let rest = vec![AccountMeta::new_readonly(r.account, false)];
     for (name, data) in [
-        ("another feed", init_data(0, &[1; 32], WSOL, 120, 200)),
-        ("no age", init_data(0, &r.feed, WSOL, 0, 200)),
-        ("age above a day", init_data(0, &r.feed, WSOL, 86_401, 200)),
-        ("confidence limit above 100 percent", init_data(0, &r.feed, WSOL, 120, 10_001)),
-        ("unit", init_data(19, &r.feed, WSOL, 120, 200)),
+        ("a mint without a source", init_data(0, USDC, 120, 200)),
+        ("JUP with SOL's account", init_data(0, JUP, 120, 200)),
+        ("no age", init_data(0, WSOL, 0, 200)),
+        ("age above a day", init_data(0, WSOL, 86_401, 200)),
+        ("confidence limit above 100 percent", init_data(0, WSOL, 120, 10_001)),
+        ("unit", init_data(19, WSOL, 120, 200)),
     ] {
         assert!(r.w.create_and(data, rest.clone()).is_err(), "{name}");
     }
     r.w.change(r.account, |a| a.data[40] = 0);
-    assert!(r.w.create_and(init_data(0, &r.feed, WSOL, 120, 200), rest).is_err(), "partly verified at Init");
+    assert!(r.w.create_and(init_data(0, WSOL, 120, 200), rest).is_err(), "partly verified at Init");
+}
+
+#[test]
+fn a_mint_is_bound_to_its_feed_and_account() {
+    let mut w = World::new();
+    w.load(&["pyth."]);
+    let all = fixture("price_accounts.json");
+    let at = |name: &str| -> Address { all[format!("pyth.{name}")]["address"].as_str().unwrap().parse().unwrap() };
+    let (sol, jup) = (at("SOL"), at("JUP"));
+    let init = |w: &mut World, mint: Address, account: Address| {
+        w.create_and(init_data(0, mint, 120, 200), vec![AccountMeta::new_readonly(account, false)])
+    };
+    assert!(init(&mut w, WSOL, jup).is_err(), "wSOL with JUP's account");
+    assert!(init(&mut w, JUP, sol).is_err(), "JUP with SOL's account");
+    // a full update of the right feed in another account
+    let copy = Address::new_unique();
+    let account = w.svm.get_account(&sol).unwrap();
+    w.svm.set_account(copy, account).unwrap();
+    assert!(init(&mut w, WSOL, copy).is_err(), "another account of the feed");
+    // the right account holding another feed
+    let other = w.data(jup)[41..73].to_vec();
+    w.change(sol, |a| a.data[41..73].copy_from_slice(&other));
+    assert!(init(&mut w, WSOL, sol).is_err(), "another feed in the account");
 }

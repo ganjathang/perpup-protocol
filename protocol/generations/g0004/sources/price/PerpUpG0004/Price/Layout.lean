@@ -26,21 +26,24 @@ that none of them reads hold the state and the parameters. Fields marked (A) are
 | 89 | 4 | exponent, -6 (A) |
 | 93 | 8 | publish time (A) |
 | 101 | 8 | unix time of the pending look |
-| 109 | 2+2+2+2 | `restSlots`, `restSeconds`, `gapSlots`, `capBps` |
-| 117 | 2+2+2+2 | `nMin`, `nInit`, `confFloorBps`, `confCapBps` |
+| 109 | 2+2+2+2 | pool: `restSlots`, `restSeconds`, `gapSlots`, `capBps`. Pyth: age limit in seconds (8) |
+| 117 | 2+2+2+2 | pool: `nMin`, `nInit`, `confFloorBps`, `confCapBps`. Pyth: confidence limit in basis points (8) |
 | 125 | 8 | posted slot (A) |
 | 136 | 32 | first pool, or the Pyth price account |
 | 168 | 32 | hop pool, or the Pyth feed id |
 | 200 | 8 | observed slot |
 | 208 | 8 | signed slot |
-| 216 | 8 | net quote reserve in USDC millionths, the weaker hop (FEED's `depthA`) |
-| 224 | 8 | 0 (FEED's `depthB`) |
+| 216 | 16 | 0: the FEED's two depths, so that a reader of those finds none |
 | 232 | 1 | unit, a signed byte |
-| 234 | 2 | burned share of the first pool's LP count in basis points |
-| 236 | 2 | the same of the hop pool; 0 with one pool |
-| 240 | 8 | Pyth: age limit in seconds |
-| 248 | 8 | Pyth: confidence limit in basis points |
+| 240 | 8 | gap: the last sample's distance from `M`, not capped, in units of the price |
+| 248 | 8 | the slots that the `run` samples cover |
+| 256 | 8 | net quote reserve of the first pool in USDC millionths |
+| 264 | 8 | net quote reserve of the hop pool in USDC millionths; 0 with one pool |
+| 272 | 2 | burned share of the first pool's LP count in basis points |
+| 274 | 2 | the same of the hop pool; 0 with one pool |
+| 280 | 8 | samples in a row since the flag was lost |
 | 288 | 2 | layout version, 3 |
+| 296 | 8 | settled: 1 or 0 |
 -/
 set_option autoImplicit false
 
@@ -76,11 +79,17 @@ namespace Off
   abbrev sourceB     : UInt64 := 168
   abbrev obsSlot     : UInt64 := 200
   abbrev signedSlot  : UInt64 := 208
-  abbrev depth       : UInt64 := 216
   abbrev unit        : UInt64 := 232
-  abbrev maxAge      : UInt64 := 240
-  abbrev confLimit   : UInt64 := 248
+  abbrev maxAge      : UInt64 := 109
+  abbrev confLimit   : UInt64 := 117
+  abbrev gap         : UInt64 := 240
+  abbrev span        : UInt64 := 248
+  abbrev reserve     : UInt64 := 256
+  abbrev hopReserve  : UInt64 := 264
+  abbrev burned      : UInt64 := 272
+  abbrev calm        : UInt64 := 280
   abbrev layout      : UInt64 := 288
+  abbrev settled     : UInt64 := 296
 end Off
 
 /-! ### Fields of a Raydium AMM v4 pool (`AmmInfo`, 752 bytes) -/

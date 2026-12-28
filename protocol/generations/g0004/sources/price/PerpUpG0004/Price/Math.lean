@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import LeanSVM
+import PerpUpG0004.Price.Constants
 
 /-!
 # The arithmetic and the sampling rule
@@ -49,6 +50,12 @@ abbrev UNIT_HIGHEST : UInt64 := 146 -- 18
   else if distance look mark < distance pending mark then look
   else pending
 
+/-- The pending value after another look within the interval: the one nearer to `M`, and of two at the same distance
+    the lower one. It does not depend on the order of the looks. -/
+@[noinline] def nearest (pending look mark : UInt64) : UInt64 :=
+  if distance look mark < distance pending mark || (distance look mark == distance pending mark && look < pending)
+  then look else pending
+
 /-- `v` held within `step` of `mark`. `step <= mark`, and `mark + step` fits a word. -/
 @[noinline] def clamp (v mark step : UInt64) : UInt64 :=
   if v < mark - step then mark - step else if v > mark + step then mark + step else v
@@ -77,5 +84,25 @@ abbrev UNIT_HIGHEST : UInt64 := 146 -- 18
 
 @[noinline] def publishes (sample seeded run nMin : UInt64) : UInt64 :=
   if sample != 0 && seeded != 0 && run >= nMin then 1 else 0
+
+/-! "Settled": a flag for consumers that let positions grow. Nothing in this program depends on it. -/
+
+/-- The record loses the flag: the run ended, too long without a sample, or the gap above `limit`. -/
+@[noinline] def unsettles (stale elapsed gap limit : UInt64) : UInt64 :=
+  if stale != 0 || elapsed > SETTLE_SILENCE_SLOTS || gap > limit then 1 else 0
+
+/-- Spaced samples in a row without losing the flag. -/
+@[noinline] def nextCalm (unsettle sample calm : UInt64) : UInt64 :=
+  if unsettle != 0 then 0 else if sample != 0 && calm < RUN_MAX then calm + 1 else calm
+
+/-- The flag returns with the `SETTLE_SAMPLES`-th such sample of a seeded account. -/
+@[noinline] def nextSettled (unsettle sample seeded calm settled : UInt64) : UInt64 :=
+  if unsettle != 0 then 0
+  else if sample != 0 && seeded != 0 && calm >= SETTLE_SAMPLES then 1
+  else settled
+
+/-- The slots that the samples of the run cover: 0 again whenever the run is. -/
+@[noinline] def nextSpan (run span elapsed sample : UInt64) : UInt64 :=
+  if run == 0 then 0 else if sample != 0 then span + elapsed else span
 
 end PerpUpG0004.Price
