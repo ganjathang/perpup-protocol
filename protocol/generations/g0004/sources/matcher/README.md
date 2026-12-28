@@ -43,6 +43,9 @@ same row. "Only reduce" is held by Core alone, behind the quote.
 quote passes the market's ceiling (114) or the order's price limit (`InvalidArgument`). `largestFill` in the client
 sizes an order to both, and `openingRoom` shows room and price for a direction.
 
+**The limit is the taker's own bound.** A fill that lands first moves the price, up to the end of the steep half, for an
+opening as for a close. Take the limit from the price you were shown, plus what you accept, and give it to `largestFill` too.
+
 **Where the price does not fit.** A fill that adds to the pool is quoted only if the line's whole distance, at least `h`,
 is a price from 1 to Core's highest and inside the band. It is never quoted at a cut-off price: the matcher refuses it
 (`execPriceClamp`). That happens at marks near the highest price for a buying taker, and where the band is less than `h`
