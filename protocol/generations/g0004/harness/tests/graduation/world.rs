@@ -50,7 +50,7 @@ fn changed_build(name: &str) -> String {
     println!("[changed build] {name}");
     format!("{}/fault_{name}.so", std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory"))
 }
-/// The fault did what it has to do and was noticed. Only the two functions below say so, after their assertion.
+/// The fault did what it has to do and was noticed. Only the `caught_by_` functions say so, after their assertion.
 fn caught(name: &str) { println!("[caught] {name}"); }
 /// The faulty build is refused with this error, and changes nothing.
 #[track_caller]
