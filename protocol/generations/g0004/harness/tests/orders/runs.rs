@@ -2,6 +2,9 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // The runs. Each states its order, the refusals it meets and the state it ends in.
+//
+// The amounts here are regression values: they were taken from a run and show that a change moves money. What an amount has to
+// be is checked independently of them, by the accounting of `ledger.rs` over every run.
 
 /// Nothing of anybody's waits: no position, no claim, no share of the pool's market.
 const NOBODY_HAS_SHARES: [(u64, u64, u64); 3] = [(0, 0, 0); 3];

@@ -31,7 +31,7 @@ abbrev aliasNoLastMarket : UInt64 := 12 * 256 + 7
     withAccounts input arr 13 71 aliasNoLastMarket
     openCurve arr data program
   else if op == 2 then
-    withAccounts input arr 10 37 noAlias
+    withAccounts input arr 10 35 noAlias
     buy arr data program
   else if op == 3 then
     withAccounts input arr 9 18 noAlias

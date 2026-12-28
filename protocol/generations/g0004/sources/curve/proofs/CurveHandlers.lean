@@ -1833,7 +1833,7 @@ theorem buy_settle {K W : UInt64 → Prop} {arr net fee minted : UInt64} {s : Sv
 /-- `buy_pays` below, with the premise about the accounts as `Fenced`. -/
 theorem buy_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr 10) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
-    (beside : data.toNat + 37 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
+    (beside : data.toNat + 35 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let c := P 1 + 88
     let bps := s.readU64 (c + Crv.feeBps)
@@ -1923,7 +1923,7 @@ theorem buy_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr
   obtain rfl := q.symm
   have nd : (data + 1).toNat = data.toNat + 1 := plus (by have := d.2; simp; omega)
   have nd9 : (data + 9).toNat = data.toNat + 9 := plus (by have := d.2; simp; omega)
-  have data_kept (o : UInt64) (l : o.toNat ≤ 4096) (small : o.toNat + 8 ≤ 37) : t9.readU64 (data + o) = s.readU64 (data + o) := by
+  have data_kept (o : UInt64) (l : o.toNat ≤ 4096) (small : o.toNat + 8 ≤ 35) : t9.readU64 (data + o) = s.readU64 (data + o) := by
     have dv : (data + o).toNat = data.toNat + o.toNat := plus (by have := d.2; omega)
     have h1 : (s.readU64 (arr + 8 * 1)).toNat < 2 ^ 62 := acc1.2
     have ex : extent = 10328 := rfl
@@ -2700,7 +2700,7 @@ theorem sell_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 
     of the fee escrow by exactly fee and entry (`BuyBooks`). -/
 theorem buy_pays {arr data program : UInt64} {s : SvmState} (inp : Input s arr 10) (d : Near s data) (room : 2048 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat)
-    (beside : data.toNat + 37 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
+    (beside : data.toNat + 35 ≤ (s.readU64 (arr + 8 * 1)).toNat ∨ (s.readU64 (arr + 8 * 1)).toNat + extent ≤ data.toNat) :
     let P := fun i : UInt64 => s.readU64 (arr + 8 * i)
     let c := P 1 + 88
     let bps := s.readU64 (c + Crv.feeBps)

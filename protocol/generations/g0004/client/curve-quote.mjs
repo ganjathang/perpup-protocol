@@ -11,7 +11,7 @@ const PHASES = ['open', 'frozen', 'graduated'];
 function moneyOf(curve, supply, head = curve.headVersion) {
   const phase = PHASES[curve.phase];
   if (!phase) throw new Error(`the curve is in phase ${curve.phase}, which exists only inside a transaction`);
-  const money = {target: curve.target, curveFee: curve.feeBps, capBps: POT_CAP_BPS, epoch: BigInt(curve.epoch), resetNonce: BigInt(curve.resetNonce),
+  const money = {target: curve.target, curveFee: curve.feeBps, capBps: POT_CAP_BPS, epoch: BigInt(curve.epoch),
     head, bound: curve.headVersion, overtaken: curve.overtaken === 1, reopened: curve.reopened === 1, phase, supply,
     virtualShares: curve.virtualShares, reserve: curve.reserve, buffer: curve.buffer, pot: curve.pot, pool: curve.poolPart,
     protocol: curve.protocol, carry: curve.carry, ownerless: curve.ownerlessHeld};
@@ -25,7 +25,7 @@ function moneyOf(curve, supply, head = curve.headVersion) {
  */
 export function quotePurchase(curve, {supply, head}, net) {
   const state = moneyOf(curve, supply, head);
-  const bound = {epoch: state.epoch, resetNonce: state.resetNonce, release: supply === 0n ? head : state.bound};
+  const bound = {epoch: state.epoch, release: supply === 0n ? head : state.bound};
   const {state: _, ...quoted} = purchase(state, {net, maxSpend: U64_MAX, minShares: 0n, ...bound});
   return quoted.ok ? {...quoted, bound} : quoted;
 }

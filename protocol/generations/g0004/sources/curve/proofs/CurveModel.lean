@@ -66,7 +66,6 @@ structure State where
   virtualQuote : Nat
   virtualShares : Nat
   reserve : Nat
-  nonce : Nat
   shareMint : Nat
   openedAt : Int
   frozenAt : Int
@@ -331,7 +330,6 @@ def start (now : Int) (target feeBps : Nat) : State where
   virtualQuote := quoteMult * target
   virtualShares := sharesMult * target
   reserve := 0
-  nonce := 0
   shareMint := 0
   openedAt := now
   frozenAt := 0
@@ -468,7 +466,7 @@ structure Inv (target feeBps : Nat) (s : State) : Prop where
   frozen : s.phase = .frozen → s.reserve = s.target
   thawed : s.phase = .opened → s.frozenAt = 0
   balanced : Balanced s
-  mint : s.nonce = 0 ∧ s.shareMint = 0
+  mint : s.shareMint = 0
 
 theorem potShare_le (s : State) (a : Nat) (h : s.carry < protocolParts) : protocolShare s a + potShare s a = a := by
   unfold potShare protocolShare protocolParts at *
@@ -722,7 +720,7 @@ theorem restart_issued (s : State) : issued (restart s) = 0 := by simp [issued, 
 theorem inv_start (now : Int) (target feeBps : Nat) (h : ValidTerms target feeBps) :
     Inv target feeBps (start now target feeBps) := by
   refine ⟨rfl, rfl, ?_, fun _ => price_start now target feeBps (by have := h.target; omega), fun _ => by simp [start, bufferFor],
-    fun _ => Nat.zero_le _, by simp [start], fun _ => rfl, balanced_start now target feeBps, rfl, rfl⟩
+    fun _ => Nat.zero_le _, by simp [start], fun _ => rfl, balanced_start now target feeBps, rfl⟩
   exact ⟨rfl, rfl, Nat.zero_lt_succ 4, Nat.le_refl _, fun _ => ⟨Nat.le_refl _, rfl, rfl⟩, by simp [start], by simp [start], by simp [start]⟩
 
 theorem inv_step {target feeBps : Nat} (hv : ValidTerms target feeBps) {s t : State} (h : Inv target feeBps s)
@@ -1079,7 +1077,8 @@ theorem entry_covers (p m i e x : Nat) (h : p * m ≤ e * i) : (p + e + x) * m /
     _ ≤ e * i + e * m + x * (i + m) := by omega
     _ = (i + m) * (e + x) := by rw [← Nat.mul_add, Nat.mul_comm (i + m), Nat.add_mul]
 
-/-- **Selling at once what a purchase minted never returns more than the purchase cost**, the part of the pot included. -/
+/-- **Selling exactly what a purchase minted, with no step in between, never returns more than the purchase cost**, the part
+    of the pot included. -/
 theorem th27_round_trip {s : State} (w : Price s) (hc : s.carry < protocolParts) (hp : s.pot ≤ potCap (issued s)) (payer who n : Nat)
     (hs : 0 < s.supply ∨ s.reserve = 0) (hv : buyShares s n < s.virtualShares) :
     saleTotal (bought s payer who n) (buyShares s n) ≤ buyCost s n := by
@@ -1385,9 +1384,9 @@ theorem th7_price_path_bounds {target feeBps : Nat} (hv : ValidTerms target feeB
 
 /-! ### TH-30: holders are never put out of a curve -/
 
-/-- Share mint and nonce are those of the opening, before and after a graduation. -/
+/-- The share mint is that of the opening, before and after a graduation, whatever resets there were. -/
 theorem th30_one_share_mint {target feeBps : Nat} (hv : ValidTerms target feeBps) {s : State}
-    (h : Reachable target feeBps s) : s.nonce = 0 ∧ s.shareMint = 0 := (inv_reachable hv h).mint
+    (h : Reachable target feeBps s) : s.shareMint = 0 := (inv_reachable hv h).mint
 
 /-- Only a sale, or something outside the Curve, lowers the balance of a share account, and the Token
     program accepts the signer of that sale for the amount sold. -/

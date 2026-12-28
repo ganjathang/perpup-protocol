@@ -10,7 +10,7 @@ const BUFFER_BPS: u128 = 80;
 /// Field offsets of the curve record.
 #[rustfmt::skip]
 mod crv {
-    pub const PHASE: usize = 8; pub const BUMP: usize = 9; pub const REOPENED: usize = 10; pub const OVERTAKEN: usize = 11; pub const EPOCH: usize = 12; pub const NONCE: usize = 14;
+    pub const PHASE: usize = 8; pub const BUMP: usize = 9; pub const REOPENED: usize = 10; pub const OVERTAKEN: usize = 11; pub const EPOCH: usize = 12;
     pub const MINT: usize = 16; pub const SHARES: usize = 48; pub const ESCROW: usize = 80; pub const FEE_ESCROW: usize = 112; pub const PAYER: usize = 144;
     pub const TARGET: usize = 176; pub const VQ: usize = 184; pub const VS: usize = 192; pub const RESERVE: usize = 200; pub const FEE_BPS: usize = 208;
     pub const TRADING_FEE: usize = 216; pub const OPENED: usize = 224; pub const FROZEN: usize = 232; pub const GRADUATED: usize = 240;
@@ -56,7 +56,6 @@ impl CurveV1 {
     fn sub(&mut self, at: usize, v: u64) { self.set(at, self.u(at) - v); }
     fn key(&self, at: usize) -> Address { key_at(&self.0, at) }
     fn phase(&self) -> u8 { self.0[crv::PHASE] }
-    fn nonce(&self) -> u16 { u16::from_le_bytes([self.0[crv::NONCE], self.0[crv::NONCE + 1]]) }
 
     fn opened(site: &Site, payer: Address, now: i64) -> Self {
         let mut c = Self(vec![0; 648]);

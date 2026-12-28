@@ -25,13 +25,13 @@ export function open(platform, {coin, epoch, payer, rentBase, rentPerByte, slotF
 
 /**
  * A purchase of `net`, of which the curve takes what it still needs, for at most `maxSpend` in all and at least `minShares`.
- * `resetNonce` and `release` are the state that the buyer saw, as `quotePurchase` names it.
+ * `release` is the version that the buyer saw, as `quotePurchase` names it.
  */
-export function buy(platform, {offer, epoch}, {user, userShares, userQuote, net, maxSpend, minShares, resetNonce, release}) {
+export function buy(platform, {offer, epoch}, {user, userShares, userQuote, net, maxSpend, minShares, release}) {
   // The accounts are those of the released purchase; its data are replaced.
   const {programId, keys} = released.buy(platform, seat({offer, epoch}), {user, userShares, userQuote, maxSpend: 0n, minShares: 0n, termsVersion: 0n,
     headVersion: 0n});
-  return {programId, keys, data: purchaseData({net, maxSpend, minShares, epoch, resetNonce, release})};
+  return {programId, keys, data: purchaseData({net, maxSpend, minShares, epoch, release})};
 }
 
 /** `curve` is `{offer, epoch}` in all of these. */

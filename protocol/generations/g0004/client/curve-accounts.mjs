@@ -12,9 +12,9 @@ import {fields} from './records.mjs';
 export const CURVE_SIZE = 648;
 export const CURVE_MAGIC = 'PUCURVE8';
 const COIN_AT = 16;
-const RESERVED = [536, 544];
+const RESERVED = [[14, 16], [536, 544]];
 
-export const CURVE_LAYOUT = {phase: ['u8', 8], bump: ['u8', 9], reopened: ['u8', 10], overtaken: ['u8', 11], epoch: ['u16', 12], resetNonce: ['u16', 14],
+export const CURVE_LAYOUT = {phase: ['u8', 8], bump: ['u8', 9], reopened: ['u8', 10], overtaken: ['u8', 11], epoch: ['u16', 12],
   mint: ['key', COIN_AT], shareMint: ['key', 48], escrow: ['key', 80], feeEscrow: ['key', 112], payer: ['key', 144], target: ['u64', 176],
   virtualQuote: ['u64', 184], virtualShares: ['u64', 192], reserve: ['u64', 200], feeBps: ['u64', 208], tradingFeeBps: ['u64', 216],
   openedAt: ['i64', 224], frozenAt: ['i64', 232], graduatedAt: ['i64', 240], feeAccrued: ['u64', 248], ownerlessAccrued: ['u64', 256],
@@ -31,7 +31,7 @@ export const offerOf = ({mint, target, feeBps, tradingFeeBps}) => ({coin: mint, 
 export function decodeCurve(data) {
   if (data.length !== CURVE_SIZE) throw new AccountError('size', `curve: ${data.length} bytes instead of ${CURVE_SIZE}`);
   if (data.subarray(0, 8).toString('latin1') !== CURVE_MAGIC) throw new AccountError('magic', 'curve: wrong magic');
-  if (data.subarray(...RESERVED).some(byte => byte !== 0)) throw new AccountError('reserved', 'curve: reserved bytes are not zero');
+  if (RESERVED.some(([from, to]) => data.subarray(from, to).some(byte => byte !== 0))) throw new AccountError('reserved', 'curve: reserved bytes are not zero');
   const curve = fields(CURVE_LAYOUT, data);
   if (offerKey(offerOf(curve)) !== curve.offer) throw new Error('curve: the offer is not that of the recorded terms');
   return curve;

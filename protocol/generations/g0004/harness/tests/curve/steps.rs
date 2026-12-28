@@ -139,5 +139,5 @@ fn check_ledger(steps: &mut Steps, world: &World, site: &Site, at: &str) {
     let c = world.curve(site);
     let wrong = c.violations(world.tokens(site.escrow()), world.tokens(site.fee_escrow()));
     steps.check(wrong.is_empty(), format!("{at}: the ledger rules hold {}", wrong.join(", ")).trim_end());
-    steps.check(c.nonce() == 0 && c.key(crv::SHARES) == site.shares(0), &format!("{at}: share mint and nonce are those of the opening"));
+    steps.check(c.key(crv::SHARES) == site.shares(0), &format!("{at}: the share mint is that of the opening"));
 }

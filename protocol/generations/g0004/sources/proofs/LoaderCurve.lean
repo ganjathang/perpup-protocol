@@ -202,7 +202,7 @@ structure Tailed (x : Instr) (s : SvmState) (arr : UInt64) (n : Nat) : Prop wher
 inductive Served (x : Instr) : SvmStep Unit → Prop
   | openCurve {s arr} : byteArrayRead x.data 0 = 0 → Given x s arr 13 71 aliasNoLastMarket →
       Served x (openCurve arr x.dataAt x.programAt s)
-  | buy {s arr} : byteArrayRead x.data 0 = 2 → Given x s arr 10 37 noAlias → Served x (buy arr x.dataAt x.programAt s)
+  | buy {s arr} : byteArrayRead x.data 0 = 2 → Given x s arr 10 35 noAlias → Served x (buy arr x.dataAt x.programAt s)
   | sell {s arr} : byteArrayRead x.data 0 = 3 → Given x s arr 9 18 noAlias → Served x (sell arr x.dataAt x.programAt s)
   | reopen {s arr} : byteArrayRead x.data 0 = 5 → Given x s arr 1 1 noAlias → Served x (reopen arr x.programAt s)
   | sweep {s arr} : byteArrayRead x.data 0 = 12 → Given x s arr 7 1 noAlias → Served x (sweep arr x.programAt s)
@@ -261,7 +261,7 @@ theorem trading (b : x.Small) {input arr : UInt64} {op : UInt8} (o : Opened x s 
     · rw [e]; exact .inr (.openCurve (e0.symm.trans (eq_of_beq c)) G)
   split
   · rename_i c
-    rcases listed b (count := 10) (len := 37) (alias := noAlias) o (by decide) (by decide) (by decide)
+    rcases listed b (count := 10) (len := 35) (alias := noAlias) o (by decide) (by decide) (by decide)
       (buy arr x.dataAt x.programAt) with r | ⟨t, G, -, e⟩
     · exact .inl r
     · rw [e]; exact .inr (.buy (e0.symm.trans (eq_of_beq c)) G)

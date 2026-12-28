@@ -805,7 +805,7 @@ code of the model's reason and change nothing.
 | --- | --- |
 | `the_curve_moves_money_as_its_model_does` | limits met and missed by one, one-unit trades, a stranger's sweep after gifts, sales of everything, an outside burn, a reset, an overtaken curve emptied by a sale and by a reset |
 | `a_curve_hands_over_what_its_model_does` | targets of 1, 10,000 and 1,000,000 USDC with curve fees of 80, 81, 100, 1,000 and 9,999 basis points from the first purchase over a reopening to the market and the last sweep; the capital at its limit, and a supply below the target |
-| `the_client_and_the_harness_write_the_same_purchase` | the 37 bytes, written by both |
+| `the_client_and_the_harness_write_the_same_purchase` | the 35 bytes, written by both |
 
 ### Two offers of one coin
 
@@ -1209,7 +1209,7 @@ Curve do not change it, so a burned share's part of the pot stays with the rest.
   rounded up. The entry is `pot * shares / S`, rounded up, and zero without holders: new shares do not thin out the part of
   the others. The buyer pays net amount, fee and entry, at most the signed maximum. The fee joins the counters after the
   shares are issued, so the buyer has a part in what the own fee leaves for the pot. Because of the cap an entry is at most
-  a fifth of the net amount, rounded up (`th27_entry_bound`).
+  `ceil(net / 5)` (`th27_entry_bound`): rounded up, so a purchase of one base unit can pay one more as its entry.
 - **Sale**, opcode 3. The seller gets the amount less the fee from the reserve, and `pot * shares / S` from the pot with the
   own fee in it. The least payment covers both. The cap applies afterwards to what stays. The last shares in circulation take the
   whole reserve and the whole pot, also after burns outside.
@@ -1224,7 +1224,7 @@ Curve do not change it, so a burned share's part of the pot stays with the rest.
   market's buffer gets the rest.
 
 Rounding favours the curve. `client/curve-money.mjs` is the reference model of these rules, `client/curve-quote.mjs` applies
-it to a record of the chain, and a purchase has this data of exactly 37 bytes (1152 otherwise):
+it to a record of the chain, and a purchase has this data of exactly 35 bytes (1152 otherwise):
 
 | Bytes | Value |
 | --- | --- |
@@ -1233,15 +1233,17 @@ it to a record of the chain, and a purchase has this data of exactly 37 bytes (1
 | 9 to 16 | the most to pay in all, `u64` |
 | 17 to 24 | the least shares, `u64` |
 | 25 to 26 | epoch, `u16` |
-| 27 to 28 | reset number, `u16` |
-| 29 to 36 | version of the release: that of the curve, or of the head without holders, `u64` |
+| 27 to 34 | version of the release: that of the curve, or of the head without holders, `u64` |
 
 `quotePurchase` of `client/curve-quote.mjs` gives amount, most and least, `buy` of `client/instructions/curve.mjs` builds the
 instruction, and `client/summary.mjs` names coin, amount, most, least and the market's terms from the built packet. It
 refuses a purchase whose curve is not that of the given terms.
 
-The Curve checks a purchase in this order: phase (1172), epoch (1160), reset number (1161), an overtaken curve without holders (1198),
+The Curve checks a purchase in this order: phase (1172), epoch (1160), an overtaken curve without holders (1198),
 release (1157), a reserve without holders (1171), an amount of zero (1173), shares (1174), maximum (1169).
+
+A purchase does not name how often the curve was reset, because epoch, release, maximum and least shares already bound what the
+buyer gets: one that was signed before a reset lands after it only within the same limits.
 
 The model of the proofs, `sources/curve/proofs/CurveModel.lean`, has these rules as steps. For every reachable state and every
 order of steps it shows, among others:
@@ -1249,8 +1251,8 @@ order of steps it shows, among others:
 | Theorem | Statement |
 | --- | --- |
 | `th33_fee_escrow_covers_the_counters`, `th33_no_step_makes_or_loses_money` | The fee escrow holds at least its five counters. A purchase, sale, reopening, reset and handover change escrow and counters by the same amount |
-| `th33_pot_is_capped`, `th27_entry_bound` | The cap of the pot, and what an entry can add to a purchase |
-| `th27_round_trip` | Shares that are bought and sold at once return at most what they cost |
+| `th33_pot_is_capped`, `th27_entry_bound` | The cap of the pot, and the entry of a purchase of `net` base units: at most `ceil(net / 5)` |
+| `th27_round_trip` | A sale of exactly the shares that a purchase has just minted, with no step in between, returns at most what that purchase cost |
 | `th13_buffer_follows_the_reserve`, `th13_buffer_leaves_only_at_an_end` | The buffer is at least 80 basis points of the reserve while the curve trades. It leaves by the handover, and for an overtaken curve by the last sale or the reset |
 | `th11_sweep_pays_only_what_nobody_waits_for`, `th33_handover_amounts` | What a sweep and a handover pay, as above |
 
@@ -1265,7 +1267,8 @@ this line, so that a listing can filter by the coin at byte 16.
 | Bytes | Field |
 | --- | --- |
 | 8 to 11 | phase, bump, reopened, overtaken (one byte each) |
-| 12, 14 | epoch, reset number (`u16` each) |
+| 12 | epoch (`u16`) |
+| 14, 15 | reserved, zero |
 | 16, 48, 80, 112, 144 | coin, share mint, escrow, fee escrow, payer of the opening (keys) |
 | 176, 208, 216 | **target, curve fee, trading fee** as signed at the opening |
 | 184, 192, 200 | virtual quote, virtual shares, reserve |
@@ -1367,7 +1370,7 @@ No other instruction of the Curve takes a value of the config on behalf of a sig
 
 | Instruction | Why nothing changes |
 | --- | --- |
-| `Buy` | names epoch, reset number and head version; target and fee come from the curve's record |
+| `Buy` | names epoch and head version; target and fee come from the curve's record |
 | `SellV1` | reads no config; the fee comes from the curve's record and the least payment is signed |
 | `Reopen`, `RecoveryReset`, the restart after the last sale | read no config; the curve keeps the target and fee of its opening |
 | `Sweep` | reads no config; the treasury is compiled in |
@@ -1381,7 +1384,7 @@ chain. These numbers had a meaning in Generation 3, or in this line before its r
 | Program | Opcodes | Error codes |
 | --- | --- | --- |
 | Register | 1, 11, 12 | 1223, 1227, 1253, 1264, 1274, 1279 |
-| Curve | 1 | 1158, 1170, 1199 |
+| Curve | 1 | 1158, 1161, 1170, 1199 |
 | Verifier | 2 | 1343, 1345, 1395 |
 
 A retired opcode is refused like an unknown one (`InvalidInstructionData`), so a purchase signed for the layout of Generation 3

@@ -23,7 +23,7 @@ fn vectors() -> Value {
 /// The Curve's error for a reason of the model.
 fn code(refusal: &str) -> u32 {
     match refusal {
-        "supplyBelowTarget" => 1122, "buyRelease" => 1157, "buyEpoch" => 1160, "buyNonce" => 1161, "maxSpend" => 1169, "noHolders" => 1171,
+        "supplyBelowTarget" => 1122, "buyRelease" => 1157, "buyEpoch" => 1160, "maxSpend" => 1169, "noHolders" => 1171,
         "buyPhase" => 1172, "buyZero" => 1173, "buyShares" => 1174, "sellPhase" => 1176, "sellShares" => 1177, "sellMinimum" => 1178,
         "sellZero" => 1179, "notFrozen" => 1180, "resetPhase" => 1182, "ledger" => 1189, "resetSupply" => 1193, "overtaken" => 1198,
         other => panic!("a refusal without a code: {other}"),
@@ -46,7 +46,7 @@ impl World {
         let text = |v: u64| v.to_string();
         let own = |at: usize| text(c.u(at));
         json!({
-            "target": own(crv::TARGET), "curveFee": own(crv::FEE_BPS), "capBps": "2000", "epoch": text(site.epoch.into()), "resetNonce": text(c.nonce().into()),
+            "target": own(crv::TARGET), "curveFee": own(crv::FEE_BPS), "capBps": "2000", "epoch": text(site.epoch.into()),
             "head": text(self.head_version()), "overtaken": c.0[crv::OVERTAKEN] == 1, "supply": text(self.supply(site.shares(0))),
             "buffer": own(crv::BUFFER), "pot": own(crv::POT), "pool": own(crv::POOL_PART), "protocol": own(crv::PROTOCOL), "carry": own(crv::CARRY),
             "ownerless": own(crv::OWNERLESS_HELD), "reserveEscrow": text(self.tokens(site.escrow())), "feeEscrow": text(self.tokens(site.fee_escrow())),
@@ -71,7 +71,7 @@ impl World {
         let (holder, donor) = (wallet(HOLDER), wallet(DONOR));
         match step {
             "purchase" => {
-                let buy = Buy { net: of("net"), most: of("maxSpend"), least: of("minShares"), epoch: of("epoch") as u16, nonce: of("resetNonce") as u16, release: of("release") };
+                let buy = Buy { net: of("net"), most: of("maxSpend"), least: of("minShares"), epoch: of("epoch") as u16, release: of("release") };
                 let ix = ix_buy_as(self, site, HOLDER, &buy);
                 send(self, &[&holder], &[ix])
             }
@@ -168,7 +168,7 @@ fn the_curve_moves_money_as_its_model_does() {
     for case in cases(false) { replay(&base, &case, &mut seen); }
     println!("[measure] steps on the curve: {seen:?}");
     for step in ["purchase taken", "sale taken", "sweep taken", "reset taken", "takeover taken", "burn taken", "donate taken", "purchase overtaken",
-        "purchase noHolders", "purchase maxSpend", "purchase buyShares", "sale sellMinimum"] {
+        "purchase noHolders", "purchase maxSpend", "purchase buyShares", "purchase buyEpoch", "purchase buyRelease", "sale sellMinimum"] {
         assert!(seen.contains_key(step), "no case has {step}");
     }
 }
@@ -187,7 +187,7 @@ fn a_curve_hands_over_what_its_model_does() {
 fn the_client_and_the_harness_write_the_same_purchase() {
     let vectors = vectors();
     let (p, of) = (&vectors["purchase"], |name: &str| amount(&vectors["purchase"][name]));
-    let buy = Buy { net: of("net"), most: of("maxSpend"), least: of("minShares"), epoch: of("epoch") as u16, nonce: of("resetNonce") as u16, release: of("release") };
+    let buy = Buy { net: of("net"), most: of("maxSpend"), least: of("minShares"), epoch: of("epoch") as u16, release: of("release") };
     let hex: String = buy.data().iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(p["data"].as_str(), Some(hex.as_str()));
 }

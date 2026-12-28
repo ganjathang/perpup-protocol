@@ -73,15 +73,15 @@ fn ix_open(world: &World, site: &Site) -> Instruction {
 }
 /// What a buyer signs: the amount, the two limits, and the state of the curve that they saw.
 #[derive(Clone, Copy)]
-struct Buy { net: u64, most: u64, least: u64, epoch: u16, nonce: u16, release: u64 }
+struct Buy { net: u64, most: u64, least: u64, epoch: u16, release: u64 }
 impl Buy {
     /// A purchase without limits, bound to the state of now.
     fn now(world: &World, site: &Site, net: u64) -> Self {
-        Self { net, most: u64::MAX, least: 0, epoch: site.epoch, nonce: world.curve(site).nonce(), release: world.destination(site).1 }
+        Self { net, most: u64::MAX, least: 0, epoch: site.epoch, release: world.destination(site).1 }
     }
     fn data(&self) -> Vec<u8> {
         let amounts = [self.net, self.most, self.least].map(u64::to_le_bytes).concat();
-        [&[2][..], &amounts, &self.epoch.to_le_bytes(), &self.nonce.to_le_bytes(), &self.release.to_le_bytes()].concat()
+        [&[2][..], &amounts, &self.epoch.to_le_bytes(), &self.release.to_le_bytes()].concat()
     }
 }
 /// A purchase of `net` at any price and for any number of shares.

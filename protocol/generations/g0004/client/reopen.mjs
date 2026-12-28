@@ -22,7 +22,7 @@ export const ERRORS = {
   verifier: {1530: 'ShareMint', 1531: 'ShareSupply', 1532: 'LockedShares', 1533: 'PendingShares', 1534: 'OwedShares'},
 };
 
-export const RETIRED = {register: [1223, 1227, 1253, 1264, 1274], curve: [1158, 1170, 1199], verifier: [1343, 1345, 1395]};
+export const RETIRED = {register: [1223, 1227, 1253, 1264, 1274], curve: [1158, 1161, 1170, 1199], verifier: [1343, 1345, 1395]};
 
 const EMPTIED_AT = 12;
 const MAX_EPOCH = 65535;

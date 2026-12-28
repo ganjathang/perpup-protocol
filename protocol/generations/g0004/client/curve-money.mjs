@@ -46,7 +46,7 @@ export function newCurve({target, curveFee, capBps = POT_CAP_BPS, epoch = 0n, he
   checkTerm('target', target);
   checkTerm('curveFee', curveFee);
   if (!inside(capBps, 16) || !inside(epoch, 16) || !inside(head, 64)) throw new RangeError('cap, epoch or head is out of range');
-  return restart({target, curveFee, capBps, epoch, resetNonce: 0n, head, overtaken: false, supply: 0n,
+  return restart({target, curveFee, capBps, epoch, head, overtaken: false, supply: 0n,
     buffer: 0n, pot: 0n, pool: 0n, protocol: 0n, carry: 0n, ownerless: 0n, reserveEscrow: 0n, feeEscrow: 0n});
 }
 
@@ -74,12 +74,11 @@ function retire(s) {
 /** Every value of the new state and of the result fits 64 bits, before anything moves. */
 const done = (state, amounts = {}) => (fits(...Object.values(state), ...Object.values(amounts)) ? {ok: true, state, ...amounts} : refuse('overflow'));
 
-const PURCHASE = {net: 64, maxSpend: 64, minShares: 64, epoch: 16, resetNonce: 16, release: 64};
+const PURCHASE = {net: 64, maxSpend: 64, minShares: 64, epoch: 16, release: 64};
 
-export const purchase = taking(PURCHASE, (s, {net, maxSpend, minShares, epoch, resetNonce, release}) => {
+export const purchase = taking(PURCHASE, (s, {net, maxSpend, minShares, epoch, release}) => {
   if (s.phase !== 'open' || s.reserve >= s.target) return refuse('buyPhase');
   if (epoch !== s.epoch) return refuse('buyEpoch');
-  if (resetNonce !== s.resetNonce) return refuse('buyNonce');
   if (s.supply === 0n && s.overtaken) return refuse('overtaken');
   if (release !== (s.supply === 0n ? s.head : s.bound)) return refuse('buyRelease');
   if (s.supply === 0n && s.reserve !== 0n) return refuse('noHolders');

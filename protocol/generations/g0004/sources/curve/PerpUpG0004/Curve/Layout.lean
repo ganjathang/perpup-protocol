@@ -56,7 +56,6 @@ abbrev errMalformed : UInt64 := 1152
 abbrev errEvidenceChanged : UInt64 := 1154
 abbrev errBuyRelease : UInt64 := 1157
 abbrev errBuyEpoch : UInt64 := 1160
-abbrev errBuyNonce : UInt64 := 1161
 abbrev errSweepHandover : UInt64 := 1162
 abbrev errRentPayer : UInt64 := 1163
 abbrev errTreasury : UInt64 := 1164
@@ -143,7 +142,6 @@ namespace Crv
   abbrev reopened          : UInt64 := 10
   abbrev overtaken         : UInt64 := 11
   abbrev epoch             : UInt64 := 12
-  abbrev resetNonce        : UInt64 := 14
   abbrev mint              : UInt64 := 16
   abbrev shareMint         : UInt64 := 48
   abbrev escrow            : UInt64 := 80

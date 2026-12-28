@@ -17,7 +17,7 @@ import {describe} from './summary.mjs';
 
 const PHASE = {open: 0, frozen: 1, graduated: 2};
 /** The fields of the record that stand for a state of the model. */
-const recordOf = s => ({offer: 'an offer', target: s.target, feeBps: s.curveFee, epoch: Number(s.epoch), resetNonce: Number(s.resetNonce), headVersion: s.bound,
+const recordOf = s => ({offer: 'an offer', target: s.target, feeBps: s.curveFee, epoch: Number(s.epoch), headVersion: s.bound,
   overtaken: Number(s.overtaken), reopened: Number(s.reopened), phase: PHASE[s.phase], virtualQuote: virtualQuote(s), virtualShares: s.virtualShares,
   reserve: s.reserve, buffer: s.buffer, pot: s.pot, poolPart: s.pool, protocol: s.protocol, carry: s.carry, ownerlessHeld: s.ownerless});
 
@@ -33,7 +33,7 @@ test('a quote from the record is what the next step of every vector does', () =>
       if (step === 'purchase') {
         const {bound, ...quoted} = quotePurchase(curve, {supply: state.supply, head: state.head}, args.net);
         assert.deepEqual(quoted, result, name);
-        assert.deepEqual(bound, {epoch: args.epoch, resetNonce: args.resetNonce, release: args.release}, name);
+        assert.deepEqual(bound, {epoch: args.epoch, release: args.release}, name);
       } else {
         assert.deepEqual(quoteSale(curve, state.supply, args.shares), result, name);
         assert.equal(sale(curve, state.supply, args.shares), result.total, name);
@@ -54,20 +54,20 @@ test('what the curve refuses has no quote', () => {
 const OFFER = {offer: offerKey({coin: SITE.mint, ...SITE.terms}), epoch: 2};
 const ACCOUNTS = {user: address(51), userShares: address(52), userQuote: address(53)};
 const LIMITS = {net: 5_000_000n, maxSpend: 5_060_000n, minShares: 990_000n};
-const packet = (curve = OFFER) => buy(SITE, curve, {...ACCOUNTS, ...LIMITS, resetNonce: 0n, release: 3n});
+const packet = (curve = OFFER) => buy(SITE, curve, {...ACCOUNTS, ...LIMITS, release: 3n});
 
-test('a purchase carries the six fields, and data in another layout are refused', () => {
+test('a purchase carries the five fields, and data in another layout are refused', () => {
   const {data, keys} = packet();
-  assert.deepEqual(readPurchase(data), {...LIMITS, epoch: 2, resetNonce: 0, release: 3n});
+  assert.deepEqual(readPurchase(data), {...LIMITS, epoch: 2, release: 3n});
   assert.equal(keys.length, 10);
   assert.deepEqual([keys[0].pubkey, keys[3].pubkey, keys[6].pubkey], Object.values(ACCOUNTS));
   for (const bad of [Buffer.concat([data, Buffer.alloc(1)]), data.subarray(0, -1), Buffer.from(data).fill(1, 0, 1)]) assert.throws(() => readPurchase(bad), /another layout/);
-  assert.throws(() => purchaseData({...LIMITS, epoch: 2, resetNonce: 0, release: undefined}), /missing \[release\]/);
+  assert.throws(() => purchaseData({...LIMITS, epoch: 2, release: undefined}), /missing \[release\]/);
 });
 
 test('the summary of a purchase tells the amount, the most, the least and the terms of its curve', async () => {
   const {summary, accounts} = await describe(SITE, {}, [packet()]);
-  assert.deepEqual(summary, [{does: 'buys shares of the curve', curve: curveAddresses(SITE.curve, OFFER.offer, 2).curve, coin: SITE.mint, epoch: 2,
+  assert.deepEqual(summary, [{does: 'buys shares of the curve', curve: curveAddresses(SITE.curve, OFFER.offer, 2).curve, coin: SITE.mint, epoch: 2, releaseVersion: 3n,
     usdcBaseUnits: LIMITS.net, mostUsdcBaseUnits: LIMITS.maxSpend, leastShares: LIMITS.minShares, paidFrom: ACCOUNTS.userQuote, sharesTo: ACCOUNTS.userShares,
     targetUsdcBaseUnits: SITE.terms.target, curveFeeBps: SITE.terms.curveFee, tradingFeeBps: SITE.terms.tradingFee}]);
   assert.deepEqual(accounts, []);

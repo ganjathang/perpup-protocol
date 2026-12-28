@@ -508,7 +508,7 @@ def sellWith (recorded : UInt64 → UInt64 → UInt64) (paid : UInt64 → UInt64
 
 /-! #### A purchase -/
 
-def buying : SvmState := withData (world filled trade) 2 [(data + 1, 10000000), (data + 9, 10200000), (data + 17, 1), (data + 25, 0), (data + 29, 0)]
+def buying : SvmState := withData (world filled trade) 2 [(data + 1, 10000000), (data + 9, 10200000), (data + 17, 1), (data + 25, 0), (data + 27, 0)]
 def boughtNet : UInt64 := 10000000
 def boughtFee : UInt64 := 100000
 def bought : UInt64 := UInt64.ofNat (boughtNet.toNat * (4000 * target - filled.supply).toNat / (19 * target + filled.reserve + boughtNet).toNat)
@@ -516,10 +516,10 @@ def boughtEntry : UInt64 := CurveRecord.entryAmount buying (base 1) bought
 
 /-- The premises of `buy_pays` hold in `buying`. -/
 theorem buying_met : Input buying arr 10 ∧ Near buying data ∧ 2048 ≤ buying.stackSp.toNat ∧ buying.stackSp.toNat < ACC_MEM_LO.toNat ∧
-    data.toNat + 37 ≤ (buying.readU64 (arr + 8 * 1)).toNat ∧ Spaced room buying arr 10 ∧ Lengths room buying arr 10 ∧
+    data.toNat + 35 ≤ (buying.readU64 (arr + 8 * 1)).toNat ∧ Spaced room buying arr 10 ∧ Lengths room buying arr 10 ∧
     KeyApart buying arr 1 tradeWrites := by
   have h := hypotheses_met (data_starts (n := filled) (roles := trade) 2
-    [(data + 1, 10000000), (data + 9, 10200000), (data + 17, 1), (data + 25, 0), (data + 29, 0)] (by decide)) (by decide) (by simp [trade])
+    [(data + 1, 10000000), (data + 9, 10200000), (data + 17, 1), (data + 25, 0), (data + 27, 0)] (by decide)) (by decide) (by simp [trade])
   obtain ⟨inp, d, deep, top, spaced, lens, keys, slot⟩ := h
   have deep2 := Nat.le_trans (show 2048 ≤ 4096 by decide) deep
   change ∀ (i : UInt64) (l : i.toNat < 10), _ at slot
@@ -547,12 +547,11 @@ def buyHolds (t : SvmState) : Bool :=
 
 #guard boughtEntry.toNat == (filled.pot.toNat * bought.toNat + filled.supply.toNat - 1) / filled.supply.toNat && boughtEntry > 0
 #guard after (buy arr data prog buying) buyHolds
--- one atom less than price, fee and entry, or another epoch, number of the reset or release: refused
+-- one atom less than price, fee and entry, or another epoch or release: refused
 #guard after (buy arr data prog (buying.writeU64 (data + 9) (boughtNet + boughtFee + boughtEntry))) buyHolds
 #guard refused (buy arr data prog (buying.writeU64 (data + 9) (boughtNet + boughtFee + boughtEntry - 1)))
 #guard refused (buy arr data prog (buying.writeU16 (data + 25) 1))
-#guard refused (buy arr data prog (buying.writeU16 (data + 27) 1))
-#guard refused (buy arr data prog (buying.writeU64 (data + 29) 1))
+#guard refused (buy arr data prog (buying.writeU64 (data + 27) 1))
 
 /-- Broken: the buyer does not pay the entry that the record adds to the pot. -/
 def buyWithoutEntry (arr program : UInt64) : SolanaM Unit := do

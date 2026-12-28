@@ -74,18 +74,16 @@ namespace PerpUpG0004.Curve
   requireKey (← acc arr 5) (c + Crv.escrow) errCurveToken
   requireKey (← acc arr 7) (c + Crv.feeEscrow) errCurveToken
 
-/-- The terms the buyer signed: epoch @25, reset number @27. The other terms are those
-    of the address. -/
+/-- The epoch that the buyer signed @25. The other terms are those of the address. -/
 @[noinline] def buyTerms (config : AccountView) (c data : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU16 c Crv.epoch) == (← loadU16 data 25)) errBuyEpoch
-  SolanaM.require ((← loadU16 c Crv.resetNonce) == (← loadU16 data 27)) errBuyNonce
   let _ ← configRecord config errBuyConfig
 
-/-- The release the money can graduate into, whose version the buyer signed @29. The first
+/-- The release the money can graduate into, whose version the buyer signed @27. The first
     purchase of an empty curve binds it to the head, unless a later epoch took its place; a curve
     with holders keeps its release. -/
 @[noinline] def buyRelease (config shares : AccountView) (c data : Ptr) : SolanaM Unit := do
-  let signed ← loadU64 data 29
+  let signed ← loadU64 data 27
   if (← supply shares) == 0 then
     SolanaM.require ((← loadU8 c Crv.overtaken) == 0) errOvertaken
     let g := AccountView.dataPtr config
@@ -149,7 +147,7 @@ namespace PerpUpG0004.Curve
     storeU8 c Crv.phase phaseFrozen
     storeU64 c Crv.frozenAt (← currentTime)
 
-/-- Data 37: the net amount @1, of which the curve takes what it still needs, the most to pay in total @9, the least
+/-- Data 35: the net amount @1, of which the curve takes what it still needs, the most to pay in total @9, the least
     shares @17, then the terms. -/
 @[noinline] def buy (arr data program : Ptr) : SolanaM Unit := do
   tradeAccounts arr
