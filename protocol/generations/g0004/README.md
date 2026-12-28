@@ -795,6 +795,20 @@ amounts of several steps do not add up. Each file states the buffer left at the 
 With `HARNESS_RESULTS` set to a folder, each run writes a file there with the commit, the program fingerprints, the order and
 the amounts, and for a run that stops at an assertion what there was up to then. CI keeps these files, also of a failed run.
 
+### Two offers of one coin
+
+`harness/tests/offers.rs` runs two offers of a coin through the programs. Every step on a curve is compared byte for byte with
+a model, and what belongs to the other offer has to stay as it was.
+
+| Test | What it runs |
+| --- | --- |
+| `two_offers_of_a_coin_go_all_the_way_side_by_side` | opening, purchases, a sale, the filling, the start of both markets, a trade opened and closed, a redemption; shares and pool of one offer are refused in the place of the other's |
+| `a_newer_release_overtakes_one_offer_and_the_other_stays` | after a new release one offer gets its next curve; the other keeps its slot, takes a purchase under the release it is bound to, and the overtaken curve pays its holder |
+| `epochs_count_for_each_offer` | no offer begins above epoch 0 or skips one, whatever other offers of the coin did; a third offer differs by one basis point |
+
+An opening under an address, a slot or a digest that is not that of its terms is refused, and so is each term one step outside
+its range: `harness/tests/signed/opening.rs`.
+
 ### Signed limits
 
 `harness/tests/signed.rs` runs the limits in the table below, each met exactly and missed by one step. The expected
