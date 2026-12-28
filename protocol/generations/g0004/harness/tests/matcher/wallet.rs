@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
-//! One market state, copied: the same trade with the pool sent by a plain key and by a wallet that is a program. The
-//! wallet's address owns the trading account and signs by its seeds through CPI; the plain key's copy differs only in
-//! the owner that the trading account records. Both get the same in every row, to the byte of the records.
+//! One market state, copied: the same trade with the pool sent by a plain key and by a wallet that is a compiled
+//! program. The wallet's address owns the trading account and signs by its seeds through CPI, on the signature of the
+//! plain key, which is its authority; the plain key's copy differs only in the owner that the trading account records.
+//! Both get the same in every row, to the byte of the records.
 //!
 //! Every row's result comes from the rule and Core's money as this file and `wallet/model.rs` compute them.
 
@@ -10,15 +11,13 @@ use solana_account::Account;
 use solana_address::Address;
 use solana_instruction::{AccountMeta, Instruction};
 use solana_keypair::Keypair;
-use solana_program_runtime::solana_sbpf::program::BuiltinFunctionDefinition;
 use solana_signer::Signer;
 
 use crate::lean;
 use crate::model::{difference, fee, Line};
-use crate::program::{self, ProgramWallet};
-use crate::world::{put, Ask, Owner, Settings, World, CORE, MARK, MATCHER, MINT, ONE, TOKEN, WORKING};
+use crate::compiled;
+use crate::world::{beside, put, Ask, Cost, Owner, Settings, World, CORE, MARK, MATCHER, MINT, ONE, TOKEN, WORKING};
 
-pub const WALLET_ID: u8 = 1;
 const TRADE_FEE_BPS: u64 = 10;
 /// Core's band, the initial margin less the maintenance margin of the harness's market.
 const BAND_BPS: u64 = 1_667;
@@ -111,12 +110,13 @@ fn refused(w: &World, error: &str, index: usize, code: &str, label: &str) {
 
 /// `ix` with the wallet's address where the holder's plain key stands, sent by the wallet.
 pub fn through_wallet(mut ix: Instruction, holder: &Owner) -> Instruction {
+    let authority = holder.key.pubkey();
     for meta in &mut ix.accounts {
-        if meta.pubkey == holder.key.pubkey() {
-            meta.pubkey = program::vault(WALLET_ID).0;
+        if meta.pubkey == authority {
+            meta.pubkey = compiled::vault(&authority).0;
         }
     }
-    program::wrap(WALLET_ID, ix)
+    compiled::wrap(authority, ix)
 }
 
 impl State {
@@ -124,12 +124,10 @@ impl State {
     fn new(profile: &str, terms: Terms, buys: bool, holds: Holds, pool: Pool) -> Self {
         let settings = Settings { base_capacity: terms.capacity, max_oi: 2 * terms.capacity, ..WORKING };
         let mut w = World::under(profile, terms.mark, money_for(terms), settings);
-        w.svm.add_builtin(program::WALLET, ProgramWallet::register);
         let rich = 10 * money_for(terms);
-        let vault = program::vault(WALLET_ID).0;
-
         let portfolio = Keypair::new();
         let holder = Owner { key: Keypair::new(), portfolio: portfolio.pubkey(), token: Address::new_unique() };
+        let vault = compiled::vault(&holder.key.pubkey()).0;
         let mut data = vec![0; lean::size("tokenAccount")];
         data[lean::offset("tokenAccount", "mint")..][..32].copy_from_slice(MINT.as_ref());
         data[lean::offset("tokenAccount", "owner")..][..32].copy_from_slice(vault.as_ref());
@@ -141,9 +139,9 @@ impl State {
             AccountMeta::new_readonly(w.dex, false), AccountMeta::new(portfolio.pubkey(), true),
             AccountMeta::new_readonly(holder.key.pubkey(), true),
         ]);
-        w.send(&[create, through_wallet(init, &holder)], &[&portfolio]).unwrap();
+        w.send(&[create, through_wallet(init, &holder)], &[&portfolio, &holder.key]).unwrap();
         let deposit = w.core([&[6u8][..], &rich.to_le_bytes()].concat(), w.token_accounts(&holder));
-        w.send(&[through_wallet(deposit, &holder)], &[]).unwrap();
+        w.send(&[through_wallet(deposit, &holder)], &[&holder.key]).unwrap();
 
         if holds != Holds::Nothing {
             let other = w.owner(rich);
@@ -154,7 +152,7 @@ impl State {
             } else {
                 w.trade_ix(&other, &holder, terms.size)
             };
-            w.send(&[through_wallet(ix, &holder)], &[&other.key]).unwrap();
+            w.send(&[through_wallet(ix, &holder)], &[&other.key, &holder.key]).unwrap();
         }
         let mut state = State { w, holder, terms, buys };
         state.load(pool, rich);
@@ -213,7 +211,8 @@ impl State {
             }
             Kind::Program => {
                 instructions.push(through_wallet(fill, &self.holder));
-                self.w.send(&instructions, &[])
+                let authority = self.holder.key.insecure_clone();
+                self.w.send(&instructions, &[&authority])
             }
         };
         (index, sent)
@@ -224,7 +223,7 @@ impl State {
         let at = lean::offset("portfolio", "owner");
         let mut account: Account = self.w.svm.get_account(&self.holder.portfolio).unwrap();
         let mut wanted = account.clone();
-        assert_eq!(account.data[at..at + 32], *program::vault(WALLET_ID).0.as_ref());
+        assert_eq!(account.data[at..at + 32], *compiled::vault(&self.holder.key.pubkey()).0.as_ref());
         account.data[at..at + 32].copy_from_slice(self.holder.key.pubkey().as_ref());
         self.w.svm.set_account(self.holder.portfolio, account).unwrap();
         // nothing but the recorded owner differs, the account's lamports, program and rent epoch included
@@ -335,13 +334,18 @@ fn row(state: &mut State, label: &str, order: Order) -> Filled {
             }
             _ => panic!("{label}, {kind:?}: {got:?}, expected {want:?}\n{}", state.w.logs.join("\n")),
         }
-        (state.records(), got.ok())
+        let cost = got.ok().map(|units| state.w.cost(units));
+        (state.records(), cost)
     });
     state.w.svm = saved;
-    let [(key_records, key_units), (wallet_records, wallet_units)] = results;
+    let [(key_records, key_cost), (wallet_records, wallet_cost)] = results;
     assert!(key_records == wallet_records, "{label}: the two end with other records");
     let shown = match want {
-        Ok((price, qty)) => format!("{qty} at {price}, {} CU by the key, {} by the wallet", key_units.unwrap(), wallet_units.unwrap()),
+        Ok((price, qty)) => {
+            let both: (Cost, Cost) = (key_cost.unwrap(), wallet_cost.unwrap());
+            beside(&format!("{label}, {}", order.name), both.0, both.1);
+            format!("{qty} at {price}")
+        }
         Err(error) => error.to_string(),
     };
     println!("[close] {label} | {} | {shown}", order.name);
@@ -436,4 +440,32 @@ fn an_opening_or_an_increase_is_the_same_from_both() {
             }
         }
     }
+}
+
+/// The wallet sends nothing without its authority's signature, and no other key is an authority for its address.
+#[test]
+fn the_wallet_signs_only_for_its_authority() {
+    let mut state = State::new(&profile(), USUAL, false, Holds::Against, Pool::Flat);
+    let mut all = state.held();
+    let at = all.len();
+    let close = state.w.fill_ix(&state.holder, asks(false, USUAL.size).closing());
+    let mut wrapped = through_wallet(close, &state.holder);
+    let before = state.records();
+
+    wrapped.accounts[0].is_signer = false;
+    all.push(wrapped.clone());
+    let error = state.w.send(&all, &[]).unwrap_err();
+    assert_eq!(error, format!("InstructionError({at}, Custom(3))"), "without the signature");
+
+    // another key whose seeds, with this bump, give an address at all
+    let (authority, bump) = (state.holder.key.pubkey(), compiled::vault(&state.holder.key.pubkey()).1);
+    let other = std::iter::repeat_with(Keypair::new)
+        .find(|key| Address::create_program_address(&[b"vault", key.pubkey().as_ref(), &[bump]], &compiled::WALLET).is_ok())
+        .unwrap();
+    assert_ne!(other.pubkey(), authority);
+    wrapped.accounts[0] = AccountMeta::new_readonly(other.pubkey(), true);
+    all[at] = wrapped;
+    let error = state.w.send(&all, &[&other]).unwrap_err();
+    assert_eq!(error, format!("InstructionError({at}, PrivilegeEscalation)"), "another key");
+    assert_eq!(state.records(), before);
 }

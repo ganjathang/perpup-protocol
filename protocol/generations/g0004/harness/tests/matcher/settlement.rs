@@ -6,13 +6,12 @@
 
 use solana_address::Address;
 use solana_instruction::{AccountMeta, Instruction};
-use solana_program_runtime::solana_sbpf::program::BuiltinFunctionDefinition;
 use solana_signer::Signer;
 
 use crate::lean;
-use crate::program::{self, ProgramWallet};
-use crate::wallet::{profile, through_wallet, WALLET_ID};
-use crate::world::{buy, put, sell, word, Ask, Owner, Quote, World, CORE, MARK, MATCHER, ONE, STALENESS, WORKING};
+use crate::compiled;
+use crate::wallet::{profile, through_wallet};
+use crate::world::{beside, buy, put, sell, word, Ask, Owner, Quote, World, CORE, MARK, MATCHER, ONE, STALENESS, WORKING};
 
 const COMPUTE_BUDGET: Address = Address::from_str_const("ComputeBudget111111111111111111111111111111");
 const MONEY: u64 = 1_500 * ONE;
@@ -26,16 +25,14 @@ const WINDS_DOWN: u64 = 1;
 type Answer = Result<Quote, (String, Address)>;
 
 fn world() -> World {
-    let mut w = World::under(&profile(), MARK, MONEY, WORKING);
-    w.svm.add_builtin(program::WALLET, ProgramWallet::register);
-    w
+    World::under(&profile(), MARK, MONEY, WORKING)
 }
 
 /// The wallet's address owns the trading account from now on.
-fn hand_to_wallet(w: &mut World, portfolio: Address) {
-    let mut data = w.data(portfolio);
-    data[lean::offset("portfolio", "owner")..][..32].copy_from_slice(program::vault(WALLET_ID).0.as_ref());
-    put(&mut w.svm, portfolio, CORE, data);
+fn hand_to_wallet(w: &mut World, holder: &Owner) {
+    let mut data = w.data(holder.portfolio);
+    data[lean::offset("portfolio", "owner")..][..32].copy_from_slice(compiled::vault(&holder.key.pubkey()).0.as_ref());
+    put(&mut w.svm, holder.portfolio, CORE, data);
 }
 
 /// The largest compute limit, and a refresh of each portfolio that holds something.
@@ -70,16 +67,16 @@ fn by_both(w: &mut World, label: &str, holder: &Owner, pool: Address, context: A
     let [key, wallet] = [false, true].map(|by_wallet| {
         w.svm = start.clone();
         let mut all = refreshes(w, [holder.portfolio, pool]);
-        let mut signers = vec![&holder.key];
         if by_wallet {
-            hand_to_wallet(w, holder.portfolio);
+            hand_to_wallet(w, holder);
             all.push(through_wallet(trade.clone(), holder));
-            signers.clear();
         } else {
             all.push(trade.clone());
         }
         let before = records(w, holder.portfolio, pool, context);
-        let sent = w.send(&all, &signers);
+        // the holder's key signs both: as the owner, or as the wallet's authority
+        let sent = w.send(&all, &[&holder.key]);
+        let cost = sent.as_ref().ok().map(|units| w.cost(*units));
         let after = records(w, holder.portfolio, pool, context);
         let answer = match sent {
             Ok(_) => { let data = w.data(context); Ok(Quote { price: word(&data, 16), qty: word(&data, 24) }) }
@@ -89,9 +86,13 @@ fn by_both(w: &mut World, label: &str, holder: &Owner, pool: Address, context: A
                 Err((error, refused_by(w)))
             }
         };
-        (answer, after)
+        ((answer, after), cost)
     });
     w.svm = start;
+    let ((key, key_cost), (wallet, wallet_cost)) = (key, wallet);
+    if let (Some(a), Some(b)) = (key_cost, wallet_cost) {
+        beside(label, a, b);
+    }
     assert!(key == wallet, "{label}: the key {:?}, the wallet {:?}", key.0, wallet.0);
     key
 }

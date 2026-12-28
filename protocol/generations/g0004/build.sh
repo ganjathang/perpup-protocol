@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
 # Usage: build.sh [--dry-run] [--dev] <work directory outside the repository>
-# Builds the pinned Core and OracleAdapter and our matcher, Register, Curve, Wrapper and Verifier with certification, checks the Lean interface and all proofs
+# Builds the pinned Core and OracleAdapter, our matcher, Register, Curve, Wrapper and Verifier and the harness's test
+# wallet with certification, checks the Lean interface and all proofs
 # and compares the tables it writes with the ones the client and the harness use. Core and OracleAdapter must have the
 # hashes of harness/pinned.json.
 # What imports nothing unfinished runs at the same time (schedule.mjs); PERPUP_JOBS and PERPUP_MEMORY_MB limit it,
@@ -214,6 +215,12 @@ for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps;
   module_job "$matcher_path" "$matcher/proofs" "$stage/matcher" "$module"
 done
 
+# The wallet that is a program: test code of the harness, never deployed.
+testing="$here/sources/testing"
+run mkdir -p "$stage/testing/PerpUpG0004/Testing"
+module_job "$stage/testing:$lean_path" "$testing" "$stage/testing" PerpUpG0004/Testing/Wallet
+program_job "$stage/testing:$lean_path" PerpUpG0004.Testing.Wallet PerpUpG0004.Testing.Wallet.entrypoint wallet.so
+
 # The Register, the Curve, the Wrapper and the Verifier with the draft identities and one copy of both policies, and the proofs about them.
 programs="$stage/programs"
 programs_path="$programs:$lean_path"
@@ -378,7 +385,7 @@ run verify_checkout "$upstream" "$percolator_pin" percolator-lean
 run verify_checkout "$svm" "$svm_pin" lean-svm
 run verify_lake_packages "$upstream"
 built=()
-for program in percolator oracle_adapter matcher register curve wrapper verifier; do
+for program in percolator oracle_adapter matcher register curve wrapper verifier wallet; do
   built+=("$program.so" "$program.log")
 done
 for fault in $faults; do built+=("faults/fault_$fault.so"); done

@@ -815,12 +815,15 @@ the fixture and the pool's formulas.
 | Unfunded request, owner address with data | refused by the System program (`InvalidArgument`) | 3 |
 | Redemption after the market ended | accepted | 4 |
 
-A built-in program does not show the limits or the compute of a compiled wallet's own calls.
+These paths do not show the compute or the depth of a compiled wallet. The comparison below runs a compiled one.
 
 #### Closes compared with a plain key
 
 `harness/tests/matcher/wallet.rs` builds one market state, copies it, and sends the same trade from the copy as a plain
-key and from the program wallet; the copies differ only in the owner that the trading account records. Quote, positions
+key and from a program wallet that is compiled for Solana; the copies differ only in the owner that the trading account
+records. The wallet is test code (`sources/testing/PerpUpG0004/Testing/Wallet.lean`), compiled by `build.sh` and never
+deployed: on its authority's signature it passes one instruction on through `sol_invoke_signed_c`, signed by the address
+derived from that authority. The plain key is the authority. Quote, positions
 and the holder's money are compared with values computed in the test. A refusal names its instruction, program and error;
 the matcher is called in that instruction, and it succeeds before every refusal of Core. No row is refused by Core before
 the quote. **Both get the same in every row**, and the market, the pool, the matcher's account and the trading account end
@@ -837,6 +840,28 @@ with the same bytes, the recorded owner aside.
 Closes without the "only reduce" flag, openings and increases, also above the capacity, get the same from both, and "only reduce" that is not true fills nothing for either.
 `harness/tests/matcher/settlement.rs` compares both in further states: a side that a liquidation cut or reset, a position
 worth no contract, a market that a debt ended, an old price, a wind-down, and a close of one position among 1 to 8.
+
+#### What the program wallet costs
+
+The 108 compared trades that are filled, in this file and in `settlement.rs`, with the same numbers in both runtime
+profiles. Compute is that of the whole transaction, with the refreshes before the trade. The wallet's own share is what
+it consumed less what Core consumed under it, the call included. Bytes are the serialized transaction, of at most 1232.
+
+| Filled trade | Rows | Compute, plain key | Compute, wallet | Wallet's own | Call depth, key / wallet | Bytes, plain key / wallet |
+| --- | --- | --- | --- | --- | --- | --- |
+| Closes and openings, one market | 72 | 12,137 to 14,801 | 14,174 to 16,837 | 2,036 | 2 / 3 | 523 to 570 / 591 to 638 |
+| Close, holder in 1 market | 1 | 14,739 | 16,775 | 2,036 | 2 / 3 | 570 / 638 |
+| Close, holder in 2 markets | 2 | 17,603 to 17,644 | 19,665 to 19,706 | 2,061 | 2 / 3 | 622 / 690 |
+| Close, holder in 3 markets | 3 | 20,529 to 20,610 | 22,615 to 22,696 | 2,086 | 2 / 3 | 674 / 742 |
+| Close, holder in 4 markets | 4 | 23,514 to 23,635 | 25,624 to 25,745 | 2,110 | 2 / 3 | 726 / 794 |
+| Close, holder in 5 markets | 5 | 26,559 to 26,720 | 28,695 to 28,856 | 2,135 | 2 / 3 | 778 / 846 |
+| Close, holder in 6 markets | 6 | 29,665 to 29,866 | 31,825 to 32,026 | 2,160 | 2 / 3 | 830 / 898 |
+| Close, holder in 7 markets | 7 | 32,830 to 33,071 | 35,014 to 35,255 | 2,184 | 2 / 3 | 882 / 951 |
+| Close, holder in 8 markets | 8 | 36,055 to 36,336 | 38,266 to 38,547 | 2,210 | 2 / 3 | 935 / 1,003 |
+
+No lookup table is needed. The test holds each row to one more level of calls, at most 70 more bytes, at most 2,500 more
+compute, and 1232 bytes. The numbers are this small wallet's: one with members, limits or a queue of its own uses more
+compute, accounts and bytes. The refused trades have the same result from both; their cost is not recorded.
 
 ## Getting out with a key and a public node
 

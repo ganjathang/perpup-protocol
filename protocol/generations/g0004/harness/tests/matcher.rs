@@ -20,8 +20,8 @@ mod limits;
 #[allow(dead_code)]
 #[path = "wallet/model.rs"]
 mod model;
-#[path = "wallet/program.rs"]
-mod program;
+#[path = "matcher/compiled.rs"]
+mod compiled;
 #[path = "matcher/settlement.rs"]
 mod settlement;
 #[path = "matcher/splits.rs"]

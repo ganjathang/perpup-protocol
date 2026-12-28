@@ -15,6 +15,7 @@ use solana_program_runtime::solana_sbpf::program::BuiltinFunctionDefinition;
 use solana_signer::Signer;
 use solana_transaction::Transaction;
 
+use crate::compiled;
 use crate::lean;
 use crate::wallet::profile;
 
@@ -56,6 +57,8 @@ pub fn simulator(profile: &str) -> LiteSVM {
     svm.add_program(CORE, &pinned_elf("PERPUP_CORE_ELF")).unwrap();
     let path = std::env::var("PERPUP_MATCHER_ELF").unwrap_or_else(|_| panic!("PERPUP_MATCHER_ELF names no program"));
     svm.add_program(MATCHER, &std::fs::read(path).unwrap()).unwrap();
+    let wallet = std::env::var("PERPUP_WALLET_ELF").unwrap_or_else(|_| panic!("PERPUP_WALLET_ELF names no program"));
+    svm.add_program(compiled::WALLET, &std::fs::read(wallet).unwrap()).unwrap();
     svm.add_builtin(FORWARD, Forward::register);
     svm
 }
@@ -135,7 +138,36 @@ pub struct World {
     pub slot: u64,
     /// The log of the last transaction.
     pub logs: Vec<String>,
+    /// The serialized bytes of the last transaction.
+    pub size: usize,
     first_price: u64,
+}
+
+/// Compute, call depth and serialized bytes of one transaction, and the wallet program's own compute if it was in it.
+#[derive(Debug, Clone, Copy)]
+pub struct Cost {
+    pub units: u64,
+    pub depth: u32,
+    pub size: usize,
+    pub own: Option<u64>,
+}
+
+/// Upper bounds of what the wallet adds: bytes, its own compute and the whole transaction's.
+const MOST_BYTES: usize = 70;
+const MOST_OWN_UNITS: u64 = 2_500;
+const MOST_UNITS: u64 = 2_500;
+
+/// The same trade by a plain key and by the compiled wallet: one level more of calls, and both within a packet. Prints
+/// the numbers and holds them to upper bounds.
+#[track_caller]
+pub fn beside(label: &str, key: Cost, wallet: Cost) {
+    let own = wallet.own.expect("the wallet's share");
+    println!("[cost] {label} | CU {} and {} (+{}, wallet's own {own}) | depth {} and {} | bytes {} and {} (+{})",
+        key.units, wallet.units, wallet.units as i64 - key.units as i64, key.depth, wallet.depth, key.size, wallet.size,
+        wallet.size as i64 - key.size as i64);
+    assert_eq!((wallet.depth, key.own), (key.depth + 1, None), "{label}: depth");
+    assert!(wallet.size <= compiled::PACKET && wallet.size <= key.size + MOST_BYTES, "{label}: {} bytes", wallet.size);
+    assert!(own <= MOST_OWN_UNITS && wallet.units <= key.units + MOST_UNITS, "{label}: compute");
 }
 
 /// The price and quantity of a quote.
@@ -179,7 +211,7 @@ impl World {
         let pool = Owner { key: Keypair::new(), portfolio: Address::default(), token: Address::default() };
         let mut w = World {
             svm, payer, admin, dex: dex.pubkey(), vault, markets: vec![], context: Address::default(), pool, slot: 0,
-            logs: vec![],
+            logs: vec![], size: 0,
             first_price: mark,
         };
         w.wait(100);
@@ -230,6 +262,7 @@ impl World {
         all.extend_from_slice(signers);
         let message = Message::new(instructions, Some(&self.payer.pubkey()));
         let transaction = Transaction::new(&all, message, self.svm.latest_blockhash());
+        self.size = wincode::serialize(&transaction).unwrap().len();
         match self.svm.send_transaction(transaction) {
             Ok(meta) => {
                 self.logs = meta.logs;
@@ -240,6 +273,18 @@ impl World {
                 Err(format!("{:?}", e.err))
             }
         }
+    }
+
+    /// What the last transaction, which used `units` of compute, cost.
+    pub fn cost(&self, units: u64) -> Cost {
+        let depth = self.logs.iter().filter_map(|l| l.split_once(" invoke [")?.1.strip_suffix(']')?.parse().ok()).max();
+        let consumed = |id: Address| {
+            let name = format!("Program {id} consumed ");
+            self.logs.iter().rev().find_map(|l| l.strip_prefix(&name)?.split(' ').next()?.parse::<u64>().ok())
+        };
+        // what the wallet used without the program that it called
+        let own = consumed(compiled::WALLET).map(|all| all - consumed(CORE).expect("the wallet calls Core"));
+        Cost { units, depth: depth.expect("an invocation"), size: self.size, own }
     }
 
     pub fn wait(&mut self, slots: u64) {
