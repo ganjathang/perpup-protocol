@@ -14,8 +14,8 @@ For Pyth the base mint names the source: mint, feed id and push account (shard 0
 and no other combination is served.
 `PerpUpG0004/Price/Program.lean` lists accounts and data, `Layout.lean` the 304 bytes of the price account.
 
-**State.** Draft: compiled with certification and tested in the simulator, not reviewed, not proved, no identity
-frozen, nothing deployed. The FEED is unchanged. `Ids.lean` holds Mainnet's keys; a build for Devnet needs
+**State.** Draft: compiled with certification, tested in the simulator, statements proved in Lean ([Proved](#proved)),
+no identity frozen, nothing deployed. The FEED is unchanged. `Ids.lean` holds Mainnet's keys; a build for Devnet needs
 other keys for Raydium and USDC.
 
 ## The sampling rule of a pool source
@@ -111,6 +111,38 @@ From the public source (`raydium-io/raydium-amm`) and Mainnet accounts (`harness
 `history.rs` replays one **recorded** hour of Fartcoin / SOL and SOL / USDC reserves (25 December, every 4 s) step by
 step against the model. It was a quiet hour: spot moved about 2 %.
 
+## Proved
+
+In Lean, about `entry` in `PerpUpG0004/Price/Program.lean`, files in `proofs/`. "Accepted" is a call that the program ends
+with success, with any accounts and data within Solana's limits. "Reached" is a chain that any history of instructions,
+of this program and of others, leads to from one in which the program owned no account. A "look" is an accepted `Refresh`
+or `RefreshHop` in a reached chain.
+
+| Statement | Premises | What it says |
+| --- | --- | --- |
+| `changes_one_account` | accepted, any of the six | Only the data of account 0 changes, by the words that `Written` lists for the instruction. No lamports, no owner, no length, no other account, no call of another program |
+| `init_binds`, `initHop_binds`, `initPyth_binds` | accepted | The new account signed and names the pools or the push account that were passed, the base mint, unit and parameters. A pool is one of the base mint and USDC, or base mint and wSOL with wSOL and USDC. Anybody may choose pool, unit and parameters within the limits: that a pool is deep or its price fair is not said |
+| `fixed_stays`, `names_stay` | reached chain, any later chain | An opened account is never closed, and its kind, sides, decimals, unit, parameters, mint and sources never change |
+| `refresh_did`, `refreshHop_did`, `refreshPyth_did` | accepted | The pool or push account is the one that `Init` bound, owned by Raydium or the Pyth receiver. A pool is in status 6, or 7 from its open time, and vaults and LP mint are those that the pool names, of the Token program. The keys are those of `Ids.lean`; that Raydium's program keeps its accounts as described [here](#raydium-amm-v4-as-read-here) is not part of it |
+| `reached_sound` | reached | Every account of the program is all zero or opened, and a pool's state is `Sound`: `M` and pending value within 10,000 to 10^12, parameters within the limits, no pending slot ahead of the chain's, nothing published before the seeding |
+| `mark_capped`, `mark_toward` | look | `M` moves by at most `capBps` of itself, rounded down, toward the sample's value and never past it, and only with a sample. `M` and a published price stay within 10,000 to 10^12. The cap is per sample: how far `M` goes over many samples is not limited by it |
+| `look_is` | look | A look starts the run again (more than `gapSlots`), or is a sample (`restSlots` and `restSeconds` rested), or waits, and then `M`, run and the pending look's slot and time stay. `restSeconds` may be 0, `restSlots` not (`interval_is_there`). The time is the cluster's clock |
+| `waiting_looks`, `waiting_order` | the function `nearest`, any list of values | Of all looks of an interval the nearest to `M` stays pending, of two as near the lower, in whatever order they came. The look that completes a sample is not one of them |
+| `value_is` | the function `closer` | The sample's value is `M` if pending value and look lie on opposite sides, and never further from `M` than either |
+| `publication` | look | A look publishes exactly if it is a sample, the account is seeded after it and the run has `nMin` samples: price `M`, the clock's time and slot. Every other look leaves the six published fields as they were |
+| `published_means`, `reached_lived` | an account after `Init` and any looks (`Lived`), which every pool's account in a reached chain is | Seeded: at some time `nInit` samples came in a row without a silence and without a cut by the cap. A run of `nMin`: at least so many samples since the last silence. A seeding outlasts a silence. Who sent the looks is not said |
+| `reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt, exactly. The burned share is rounded down and at most 10,000 |
+| `look_pool_is`, `look_hop_is` | the result of the function; the exponent, at most 19 (`exponent_of_state`) | Price and reserve as formulas, rounded down. With two pools the price is rounded down twice and lies less than `1 + usdc / sol` millionths below the exact quotient |
+| `pyth_is` | the result of `pythStep` | Price rounded down, confidence up, by the power of ten of `unit + 6 - places`. Publish time and slot are Pyth's, no older than the one stored and `maxAge`, at most 30 seconds ahead of the clock. An unchanged update is accepted again |
+| `confidence_is` | look | The confidence that `publication` names: this look's distance from the new `M`, raised to `confFloorBps`, then lowered to `confCapBps`, both of the new `M` and rounded down. A gap above the cap does not show in it |
+| `gap_is`, `gap_zero` | look | The gap: after a silence the look's distance from `M`; after a sample the distance of the sample's value from the new `M`, 0 unless the cap cut it, even if the look itself is far away; otherwise unchanged. Not capped |
+| `settled_apart` | the function `step`, any state | Two states that differ only in "settled" and its counter give the same result in every other field, or are refused alike |
+
+Axioms: at most `propext`, `Classical.choice` and `Quot.sound`. `PriceChecks.lean` runs `entry` from serialized accounts:
+all six instructions are accepted, from 304 zero bytes to a publication. That is evaluated by `#guard`, not proved, and
+the step in which the System program creates the account is not part of it. That a state can be `Sound` is proved
+(`sound_met`). The statements hold for the Lean program; the compiler's certification covers the step to the bytes.
+
 ## Open
 
 - **`CheckMark`** is not in this program. The seam: after `Record`, the market's base price is `M` of this account;
@@ -118,15 +150,6 @@ step against the model. It was a quiet hour: spot moved about 2 %.
 - The Wrapper compiles in the FEED's identity, and the Wrapper's LP rules and the Verifier also check the FEED's mint
   reference, digest and address, and the Verifier a second depth that is not 0. Using this program there is a change
   of those.
-- Proofs. None of the following is proved:
-  1. Only the price account changes, and only in the fields listed.
-  2. `Refresh` succeeds only with the pool, vaults, LP mint or Pyth account that `Init` bound.
-  3. One sample moves `M` by at most `capBps` of it.
-  4. Two samples are at least `restSlots` slots and `restSeconds` seconds apart.
-  5. A look between two samples moves the pending value only towards `M`.
-  6. A publication needs a seeded account and a run of at least `nMin`.
-  7. The confidence is within its floor and cap; a published price is `M` and lies between 10,000 and 10^12.
-  8. Settled implies a gap within the limit and 8 samples since the last loss; price and publication do not depend on
-     the flag.
-  9. A Pyth account serves only the compiled mint, feed and push account.
-  10. After `Record`, the Adapter's base price is the published price.
+- Not proved: the rule that sets "settled" (a gap within the limit and 8 samples since the last loss), because it may
+  still change; the slots that `span` (248) covers; and that the Adapter's base price after `Record` is the published
+  price.

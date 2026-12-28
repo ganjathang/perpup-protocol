@@ -18,7 +18,7 @@ Generation 3 keeps its own tree and pin and does not change.
 | --- | --- |
 | `sources/interface/` | Lean: one file per upstream program (`Core`, `OracleAdapter`, `Token`), proofs that upstream's decoders read our instruction data, and `Emit.lean` |
 | `sources/matcher/` | Lean: the pool's matcher, its rule and its proofs |
-| `sources/price/` | Lean: [the pool price program](sources/price/README.md), a draft without proofs, and its big-integer model |
+| `sources/price/` | Lean: [the pool price program](sources/price/README.md), a draft, with the proofs about it, and its big-integer model |
 | `sources/policy/` | The terms of a new market, the evidence bounds and the graduation's quantities, with their commitment |
 | `sources/wrapper/`, `sources/verifier/` | Lean: the two steps of a graduation, and the checks that the Curve and the Register ask for |
 | `sources/register/`, `sources/curve/` | Lean: the Register and Curve of this line, built on the released ones: offers with their own terms, slots and curves, the mark of an emptied market, and their proofs |
