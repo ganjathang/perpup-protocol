@@ -598,8 +598,9 @@ amount is not zero. Those about `collectLocked` have further premises, about the
   - Of the called programs, in a run: no accepted call to the System program, the Token program, Core, the price adapter, the
     matcher or the Curve gives an account at one of the positions that the step lists the mark of a lot or epoch record of the
     Wrapper (`Fair`). The runtime sees to that: such a program cannot write to an account of the Wrapper, and it can give one to
-    the Wrapper only with zeros. The premise says nothing about a call to any other program, the Wrapper included, which does
-    write these marks. The lists hold accounts of Core and the Token program and the one who pays. They leave out the address of
+    the Wrapper only with zeros. This reason needs the Wrapper's id to differ from the ids of all six, which no theorem states:
+    it has to hold for the ids of the release. Then the premise says nothing about a call to the Wrapper itself, which does
+    write these marks, nor about any other program. The lists hold accounts of Core and the Token program and the one who pays. They leave out the address of
     a new record, request, lot or pool, which a called program may write too and which gets its mark from the Wrapper in the same
     run.
   - That an accepted step calls no other program is proved for every kind of step (`LpTargets.lean`, `LpFair.lean`). Every call
@@ -1144,7 +1145,7 @@ market. New:
 | `empty_stays_empty`, `empty_runs_empty` | Of the pool model: from a total of zero no step and no accepted run creates a share |
 | `no_share_outside_execution`, `no_share_by_the_others`, `no_share_by_return` | Of the program, for any accounts: fees, claims, collecting, requests, cancelling, `Identity`, `Graduate`, `ReserveMarket`, `AssertPortfolio` and the return path of an execution make no call that mints |
 | `no_share_by_settlement`, `no_share_by_resolved_redemption`, `no_share_by_recovery` | Of the program, with the accounts laid out as the loader makes them: the settlement of locked shares, the redemption after the resolution and the recovery make none either. They withdraw from Core with data that begin with 7, the byte of `MintTo`; the program has checked that the called account has Core's key, and it still has it at the call |
-| `no_share_by_deposit`, `no_share_by_priced_redemption` | Of the program: an execution of a deposit that reads a total of zero makes no such call. Nor does a priced execution of a redemption, in the layout of its premises |
+| `no_share_by_deposit`, `no_share_by_priced_redemption` | Of the program: an execution of a deposit that reads a total of zero makes no such call. Nor does a priced execution of a redemption, in the layout of its premises and if the account named as Core has Core's key; the whole of `executeLpRequest`, in the next row, checks that key itself |
 | `no_share_by_whole_deposit`, `no_share_by_whole_redemption` | Of the program, the whole of `executeLpRequest`: for a redemption it makes no call that mints. Nor does it for a deposit if at its entry the share mint counts no share and the pool has none locked. The refresh and the fee settlement, which come before the total is read, change neither |
 | `no_share_from_loader` | **Of every accepted instruction of the Wrapper, from the loader's state:** the function that the entry point calls, in the state in which it is called, makes no call that mints. For `ExecuteLpRequest` the premise is that the chain stores the pool and the share mint that it is given with their lengths, a supply of zero and no locked share (`Shareless`); for the other instructions there is none |
 | `no_share_after_assertion` | The two programs joined: if the Verifier accepted `AssertEmptiedV1`, and the chain stores that pool and share mint as it did then, no accepted instruction of the Wrapper makes a call that mints, in the same sense. An `ExecuteLpRequest` must name that pool. That it then names that share mint too follows from its checks (`execution_names`) |
