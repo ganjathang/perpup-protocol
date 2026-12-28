@@ -19,20 +19,30 @@ impl Draw {
 }
 
 /// What everybody has, in `PARTS`: the traders together, the pool with its part of the waiting fees.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Standing { traders: i128, pool: i128, fees: u64 }
 
 /// What a run came to, all of it at one price: new prices are left out.
 #[derive(Clone, Copy, Debug)]
-struct Found { seed: u64, steps: u64, refused: u64, flat: u64, liquidations: u64, takeovers: u64, crossed: u64, ended: bool, marks: (u64, u64), wound_down: bool,
+struct Found { seed: u64, steps: u64, refused: u64, flat: u64, moved: u64, liquidations: u64, takeovers: u64, crossed: u64, ended: bool, marks: (u64, u64), wound_down: bool,
     /// The most that one step gave the traders, and the least that one gave the pool.
     best_step: i128, worst_step: i128,
-    /// The least that the pool had gained at any time, and whenever nobody had a position; the most that the traders had.
-    pool_low: i128, pool_flat: i128, traders_high: i128,
+    /// The least that the pool had gained at any time; the most that the traders had.
+    pool_low: i128, traders_high: i128,
+    /// The least that the pool gained from one time without positions to the next, with one price all the way and with others,
+    /// and the least that those who only have shares gained, with one price.
+    pool_flat: i128, pool_moved: i128, others_flat: i128,
+    /// Steps with shares, and what came of them; runs that ended with every share paid out.
+    share_steps: u64, deposits: u64, redemptions: u64, settled: u64, left: u64,
     /// The same at the end of the run, when everybody has closed.
     pool_end: i128, traders_end: i128 }
 
-struct Searcher<'a> { world: World, p: Pool, draw: Draw, people: &'a [&'static str], found: Found, pool: i128, traders: i128, opened: bool, bps: u16 }
+struct Searcher<'a> { world: World, p: Pool, draw: Draw, people: &'a [&'static str], shares: Shares, found: Found, pool: i128, traders: i128, since: Interval, bps: u16 }
+
+/// The time since nobody had a position: what the pool had gained by then and what the others' shares were worth, whether a
+/// fee was paid since, whether the mark moved while somebody had a position, and the steps with shares.
+#[derive(Clone, Copy, Default)]
+struct Interval { pool: i128, others: i128, opened: bool, moved: bool, share_steps: i128 }
 
 impl Searcher<'_> {
     fn standing(&self) -> Standing {
@@ -50,36 +60,56 @@ impl Searcher<'_> {
         let all = std::iter::once(self.p.portfolio).chain(users.iter().map(|u| portfolio_of(u)));
         all.filter(|k| self.world.position(&self.p, *k).is_some()).map(|k| self.world.ix_refresh(&self.p, k)).collect()
     }
-    /// Sends a step at one price and counts what it changed. A refused one changes nothing.
-    fn step(&mut self, what: &str, signers: &[&str], ixs: &[Instruction]) -> bool {
-        let before = self.standing();
-        let keys: Vec<Keypair> = signers.iter().map(|u| wallet(u)).collect();
+    fn at(&self, what: &str) -> String { format!("seed {}, {} basis points, step {}, {what}", self.found.seed, self.bps, self.found.steps) }
+    /// Sends a step. A refused one changes nothing.
+    fn sends(&mut self, what: &str, signers: &[&str], ixs: &[Instruction]) -> bool {
+        let keys: Vec<Keypair> = signers.iter().map(|u| if *u == "opener" { opener() } else { wallet(u) }).collect();
         let out = send(&mut self.world, &keys.iter().collect::<Vec<_>>(), &[&[compute_limit(1_400_000)][..], ixs].concat());
         self.found.steps += 1;
-        if !out.accepted {
-            assert!(out.error.starts_with("InstructionError") && out.program != "ComputeBudget", "seed {}: {what}: {}", self.found.seed, out.error);
-            self.found.refused += 1;
-            return false;
-        }
+        if out.accepted { return true; }
+        assert!(out.error.starts_with("InstructionError") && out.program != "ComputeBudget", "{}: {}", self.at(what), out.error);
+        self.found.refused += 1;
+        false
+    }
+    /// A step of trades at one price, and what it changed.
+    fn step(&mut self, what: &str, signers: &[&str], ixs: &[Instruction]) -> bool {
+        let (before, own) = (self.standing(), self.wealth());
+        if !self.sends(what, signers, ixs) { return false; }
         let after = self.standing();
         let (traders, pool) = (after.traders - before.traders, after.pool - before.pool);
         self.traders += traders;
         self.pool += pool;
-        let at = format!("seed {}, {} basis points, step {}, {what}", self.found.seed, self.bps, self.found.steps);
+        let at = self.at(what);
         assert!(traders <= 0, "{at}: the traders have {traders} parts more at one price");
+        // Also with what their shares gain by it.
+        assert!(self.wealth() - own <= 1, "{at}: the traders have {} parts more, with their shares", self.wealth() - own);
         // The pool pays the fee for what it takes over and has four fifths of it back.
         let fees = after.fees.saturating_sub(before.fees);
         assert!(pool >= -2_000 * i128::from(fees), "{at}: the pool has {} parts less, {fees} of fees", -pool);
         let f = &mut self.found;
         (f.best_step, f.worst_step) = (f.best_step.max(traders), f.worst_step.min(pool));
         (f.pool_low, f.traders_high) = (f.pool_low.min(self.pool), f.traders_high.max(self.traders));
-        self.opened |= fees > 0;
-        if self.opened && self.flat() {
-            self.found.flat += 1;
-            self.found.pool_flat = self.found.pool_flat.min(self.pool);
-            assert!(self.pool >= 0, "{at}: all positions are closed and the pool has {} parts less", -self.pool);
-        }
+        self.since.opened |= fees > 0;
+        if self.since.opened && self.flat() { self.closes_the_interval(&at); }
         true
+    }
+    /// Nobody has a position: the pool must not have lost since the last time, whatever it gained before, and neither must
+    /// those who only have shares. Each step with shares can cost them less than an atom of rounding.
+    fn closes_the_interval(&mut self, at: &str) {
+        let (gained, others) = (self.pool - self.since.pool, self.others());
+        let theirs = others - self.since.others;
+        if self.since.moved {
+            self.found.moved += 1;
+            self.found.pool_moved = self.found.pool_moved.min(gained);
+        } else {
+            self.found.flat += 1;
+            self.found.pool_flat = self.found.pool_flat.min(gained);
+            assert!(gained >= 0, "{at}: all positions are closed and the pool has {} parts less than the last time", -gained);
+            self.found.others_flat = self.found.others_flat.min(theirs);
+            assert!(theirs >= -PARTS * (1 + self.since.share_steps), "{at}: all positions are closed and the others' shares are worth {} parts less", -theirs);
+        }
+        assert!(self.pool >= 0, "{at}: all positions are closed and the pool has {} parts less than at first", -self.pool);
+        self.since = Interval { pool: self.pool, others, ..Interval::default() };
     }
     fn quantity(&mut self, whole: u64) -> u64 {
         let base = self.world.capacity(&self.p);
@@ -121,17 +151,26 @@ impl Searcher<'_> {
         ixs.push(pair);
         if self.step(&format!("{a} buys {quantity} of {b} at {price} percent"), &[a, b], &ixs) { self.found.crossed += 1; }
     }
+    /// A round with `price`, as far as the FEED takes it from the one that is `shown`. While the mark stays, nobody's money
+    /// changes.
+    fn new_price(&mut self, price: u64, shown: u64) {
+        let (mark, before) = (self.world.mark(&self.p), self.standing());
+        self.world.next_round(&self.p, price.clamp(shown - shown / 5, shown + shown / 5) / 10 * 10);
+        self.world.crank(&self.p);
+        if self.world.mark(&self.p) != mark { self.since.moved |= !self.flat(); } else {
+            assert_eq!(self.standing(), before, "{}", self.at("a round at the mark"));
+        }
+        self.found.marks = (self.found.marks.0.min(self.world.mark(&self.p)), self.found.marks.1.max(self.world.mark(&self.p)));
+    }
     /// New prices, most of a run's in one direction. The mark follows each as far as Core lets it, 75 basis points.
     fn moves(&mut self) {
         let up = (self.draw.below(6) == 0) != (self.found.seed % 4 == 0);
         for _ in 0..self.draw.of(&[1, 1, 4, 16, 50]) {
             let shown = self.world.u(self.p.price(), 73);
             let by = shown * self.draw.of(&[1, 10, 75, 500]) / 10_000;
-            let price = (if up { shown + by } else { shown - by }).clamp(*PRICES.start(), *PRICES.end()) / 10 * 10;
-            self.world.next_round(&self.p, price);
-            self.world.crank(&self.p);
+            let price = (if up { shown + by } else { shown - by }).clamp(*PRICES.start(), *PRICES.end());
+            self.new_price(price, shown);
         }
-        self.found.marks = (self.found.marks.0.min(self.world.mark(&self.p)), self.found.marks.1.max(self.world.mark(&self.p)));
     }
     fn liquidates(&mut self) {
         for user in self.people {
@@ -156,9 +195,18 @@ impl Searcher<'_> {
 
     fn run(mut self, steps: u64) -> Found {
         // No new price in every other run; the fees are settled after each step, now and then, or not before the end.
-        let (prices, settles) = (self.found.seed % 2 == 0, self.draw.below(3));
+        // In two of three the traders also deposit and redeem.
+        let (prices, settles, shares) = (self.found.seed % 2 == 0, self.draw.below(3), self.draw.below(3) > 0);
         for _ in 0..steps {
             if !self.active() { break; }
+            if shares && self.draw.below(4) == 0 {
+                match self.draw.below(8) {
+                    0..=3 => { self.requests(); if self.draw.below(2) == 0 { self.executes(); } }
+                    4..=6 => self.executes(),
+                    _ => self.unlocks(),
+                }
+                continue;
+            }
             let user = self.draw.of(self.people);
             match self.draw.below(16) {
                 0..=5 => self.trades(user, false),
@@ -188,6 +236,7 @@ impl Searcher<'_> {
         self.found.ended = self.flat();
         self.found.wound_down = !self.active();
         (self.found.pool_end, self.found.traders_end) = (self.pool, self.traders);
+        self.everybody_leaves();
         assert!(self.world.sim.conserves(quote()));
         self.found
     }
@@ -197,10 +246,12 @@ fn searcher(start: &World, p: Pool, bps: u16, seed: u64) -> Searcher<'static> {
     let mut world = start.clone();
     let mut draw = Draw((seed << 16 | u64::from(bps)).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     let people = &PEOPLE[..2 + draw.below(2) as usize];
-    for user in people { let money = draw.of(&[5, 14, 40, 1_000, 100_000]); world.trader(user, money * USDC); }
-    let found = Found { seed, steps: 0, refused: 0, flat: 0, liquidations: 0, takeovers: 0, crossed: 0, ended: false, marks: (u64::MAX, 0), wound_down: false, best_step: i128::MIN, worst_step: 0,
-        pool_low: 0, pool_flat: i128::MAX, traders_high: 0, pool_end: 0, traders_end: 0 };
-    Searcher { world, p, draw, people, found, pool: 0, traders: 0, opened: false, bps }
+    for user in people { let money = draw.of(&[5, 14, 40, 1_000, 100_000]); world.trader(user, money * USDC); world.share_account(user, world.share_mint(&p)); }
+    let found = Found { seed, steps: 0, refused: 0, flat: 0, moved: 0, liquidations: 0, takeovers: 0, crossed: 0, ended: false, marks: (u64::MAX, 0), wound_down: false, best_step: i128::MIN, worst_step: 0,
+        pool_low: 0, pool_flat: i128::MAX, pool_moved: i128::MAX, others_flat: i128::MAX, share_steps: 0, deposits: 0, redemptions: 0, settled: 0, left: 0, traders_high: 0, pool_end: 0, traders_end: 0 };
+    let mut search = Searcher { world, p, draw, people, shares: Shares::default(), found, pool: 0, traders: 0, since: Interval::default(), bps };
+    search.since.others = search.others();
+    search
 }
 
 /// The search sees one unit that a step gives a trader.
@@ -213,8 +264,19 @@ fn a_unit_for_a_trader_stops_the_search() {
     search.step("a unit for Tom", &["bob"], &[gift]);
 }
 
+/// What the pool gained before does not hide a loss since.
+#[test]
+#[should_panic(expected = "the pool has 1 parts less than the last time")]
+fn an_earlier_gain_hides_no_loss() {
+    let (world, p) = World::graduated_at(1_000, 0);
+    let mut search = searcher(&world, p, 1_000, 1);
+    (search.pool, search.since.pool) = (999_999, 1_000_000);
+    search.closes_the_interval("a loss of one part");
+}
+
 /// At one price no step gives the traders anything, whoever they are. A step costs the pool at most the fifth of its own
-/// fee that goes to the treasury, and whenever all positions are closed the pool has not lost.
+/// fee that goes to the treasury, and from one time without positions to the next it has not lost. No step with shares
+/// makes the other shares worth less, and at the end every share is paid out.
 #[test]
 fn no_order_of_trades_pays_the_traders_at_one_price() {
     let named = std::env::var("HARNESS_SEARCH").ok();
@@ -233,18 +295,21 @@ fn no_order_of_trades_pays_the_traders_at_one_price() {
             workers.into_iter().flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
         });
         let count = |of: fn(&Found) -> u64| found.iter().map(of).sum::<u64>();
-        println!("[search] {bps} basis points, seeds {first} to {}: {} steps, {} refused, {} times all closed, {} liquidations, {} takeovers, {} trades without the pool, {} runs closed at the end",
-            first + seeds - 1, count(|f| f.steps), count(|f| f.refused), count(|f| f.flat), count(|f| f.liquidations), count(|f| f.takeovers),
+        println!("[search] {bps} basis points, seeds {first} to {}: {} steps, {} refused, {} times all closed at one price and {} at several, {} liquidations, {} takeovers, {} trades without the pool, {} runs closed at the end",
+            first + seeds - 1, count(|f| f.steps), count(|f| f.refused), count(|f| f.flat), count(|f| f.moved), count(|f| f.liquidations), count(|f| f.takeovers),
             count(|f| f.crossed), count(|f| f.ended.into()));
         println!("[search]   marks from {} to {}, {} markets wound down", found.iter().map(|f| f.marks.0).min().unwrap(), found.iter().map(|f| f.marks.1).max().unwrap(),
             count(|f| f.wound_down.into()));
+        println!("[search]   {} steps with shares: {} deposits, {} redemptions, {} settlements of locked shares; {} runs with every share paid out",
+            count(|f| f.share_steps), count(|f| f.deposits), count(|f| f.redemptions), count(|f| f.settled), count(|f| f.left));
         let units = |n: i128| n as f64 / PARTS as f64;
         let least = |of: fn(&Found) -> i128| found.iter().map(|f| (of(f), f.seed)).min().unwrap();
         for (what, (n, seed)) in [("the pool's worst step", least(|f| f.worst_step)), ("the pool's lowest gain at any time", least(|f| f.pool_low)),
-            ("the pool's lowest gain with all closed", least(|f| f.pool_flat)), ("the pool's lowest gain at the end", least(|f| if f.ended { f.pool_end } else { i128::MAX })),
+            ("the pool's lowest gain between two times without positions, at one price", least(|f| f.pool_flat)),
+            ("the same of all who only have shares", least(|f| f.others_flat)), ("the pool's with new prices between", least(|f| f.pool_moved)), ("the pool's lowest gain at the end", least(|f| if f.ended { f.pool_end } else { i128::MAX })),
             ("the traders' smallest loss in a step", least(|f| -f.best_step)), ("the traders' smallest loss at the end", least(|f| -f.traders_end))] {
             println!("[search]   {what}: {:.4} (seed {seed})", units(n));
         }
-        assert!(count(|f| f.steps) - count(|f| f.refused) > seeds * steps / 4 && count(|f| f.flat) > 0, "the runs do too little");
+        assert!(count(|f| f.steps) - count(|f| f.refused) > seeds * steps / 4 && count(|f| f.flat) > 0 && count(|f| f.deposits) > 0 && count(|f| f.redemptions) > 0 && count(|f| f.left) == seeds, "the runs do too little");
     }
 }

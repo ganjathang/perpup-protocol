@@ -334,13 +334,12 @@ fn faulty_wrappers_cannot_graduate() {
         let path = changed_build(fault);
         let world = World::reserved_with(&[("WRAPPER", &path)]);
         let out = send(&mut world.clone(), &[], &world.graduation().ixs());
-        assert!(out.matches(&Expect::Code(program, code)), "{fault}: expected {program} {code}, got {} from {}", out.error, out.program);
-        assert!(out.changed.is_empty(), "{fault}: a refusal changes nothing");
+        caught_by_refusal(fault, &out, program, code);
     }
     // The Wrapper's ceiling check widened: the Verifier's own bound still holds.
     let path = changed_build("ceiling");
     let mut world = World::reserved_with(&[("WRAPPER", &path)]);
     world.pass(1);
     world.round_at(&site_a(), 5_000_000, DEPTH / 4 * 3 - 1_000_000_000);
-    refused(&world, &world.graduation().ixs(), &[], "Verifier", 1360);
+    caught_by_refusal("ceiling", &send(&mut world.clone(), &[], &world.graduation().ixs()), "Verifier", 1360);
 }

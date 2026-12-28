@@ -28,9 +28,10 @@ const GRADUATION = 'graduation:faulty_wrappers_cannot_graduate';
 const FEE = 'graduation:a_market_with_another_fee_does_not_start';
 const CAPITAL = 'graduation:a_market_does_not_start_with_another_capital';
 const SHARES = 'lp:faulty_share_accounting_is_caught';
+const SEARCH = 'lp:the_search_sees_a_deposit_that_costs_the_others';
 
 /** Every fault with the tests that run it and the line it changes, in `Graduate` of the Wrapper if it names no other program or module.
-    CI runs exactly these tests, and fails if one of them does not load each fault that names it. */
+    CI runs exactly these tests, and fails if one of them does not load and catch each fault that names it. */
 export const FAULTS = {
   risk_high: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk + 1)'] },
   risk_low: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk - 1)'] },
@@ -52,10 +53,10 @@ export const FAULTS = {
   trading_fee: { tests: [FEE], module: 'Reserve', change: ['storeU64 d 25 fee', 'storeU64 d 25 (fee - 1)'] },
   // The pool's shares: a deposit that does not pay for the buffer, a buffer paid out before the
   // resolution, a deposit priced without Core's refresh, a cost rounded in the joiner's favour.
-  lp_buffer: { tests: [SHARES], module: 'LpMarket', change: ['loadU64 (AccountView.dataPtr market) Mkt.buffer', 'pure 0'] },
+  lp_buffer: { tests: [SHARES, SEARCH], module: 'LpMarket', change: ['loadU64 (AccountView.dataPtr market) Mkt.buffer', 'pure 0'] },
   lp_early_buffer: { tests: [SHARES], module: 'LpFees', change: ['if status == 2 then buffer else 0', 'if status <= 2 then buffer else 0'] },
   lp_no_refresh: { tests: [SHARES], module: 'LpExecute', change: ['  refreshPool block 0\n  settleFees', '  settleFees'] },
-  lp_rounding: { tests: [SHARES], module: 'LpMath', change: ['quotientUp minted base total', 'quotient minted base total'] },
+  lp_rounding: { tests: [SHARES, SEARCH], module: 'LpMath', change: ['quotientUp minted base total', 'quotient minted base total'] },
 };
 
 export const fileOf = name => FAULTS[name].module ?? 'Graduate';
