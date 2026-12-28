@@ -46,6 +46,13 @@ export function readMarket(account, core) {
   const state = isRecord(account, core, SIZE.market, MAGIC.market) ? STATES[data[MARKET.status[1]]] : undefined;
   return state ? {state, ...fields(MARKET, data)} : {state: 'malformed'};
 }
+/**
+ * Whether a position can be opened in the market in `slot`: it is active and its price is young. Otherwise Core tells a
+ * matcher that the price is old.
+ */
+export const takesOpenings = ({state, markPrice, lastOracleSlot, maxStaleness}, slot) =>
+  state === 'active' && markPrice !== 0n && slot - lastOracleSlot <= maxStaleness;
+
 /** Whether nobody holds anything in the market. */
 export const isEmpty = ({oiLong, oiShort, rawBasisLong, rawBasisShort, activeLegs}) =>
   (oiLong | oiShort | rawBasisLong | rawBasisShort | activeLegs) === 0n;

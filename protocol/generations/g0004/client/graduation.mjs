@@ -5,7 +5,7 @@
 // choice of a reservation. All numbers are BigInt.
 import {findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
-import {SIZE, readMarket} from './core-accounts.mjs';
+import {SIZE, readMarket, takesOpenings} from './core-accounts.mjs';
 import {SYSTEM_PROGRAM} from './addresses.mjs';
 import {SIDE, largestFill} from './matcher.mjs';
 import {pack} from './bytes.mjs';
@@ -77,20 +77,23 @@ export const reservedCeiling = (price, depth) =>
   (marketCeiling(price, depth) * POLICY.RESERVATION_NUM + POLICY.RESERVATION_DEN - 1n) / POLICY.RESERVATION_DEN;
 
 /**
- * What a new position on one side can open against the pool now, and at which price. `pool` is what `quote` takes: `money`
- * is the pool's capital and locked margin, the rest its matcher's settings. `takerBuys` is the trade's direction, `mark`,
- * `bandBps`, `ceiling` and `open` (the larger side) are the market's, `makerSide` and `held` the pool's position in it as
- * the matcher names it. `limit` is the worst price that the taker accepts, if there is one.
+ * What a new position on one side can open against the pool in `slot`, and at which price. `pool` is what `quote` takes:
+ * `money` is the pool's capital and locked margin, the rest its matcher's settings. `takerBuys` is the trade's direction,
+ * `market` what `readMarket` gives, `makerSide` and `held` the pool's position in it as the matcher names it. `limit` is
+ * the worst price that the taker accepts, if there is one.
  *
  * Returns `{fills, next, total}`. `fills` are up to two orders of `{price, qty}`, each the largest that Core takes: a fill
  * never takes the pool through zero, so while the pool holds the other side the first is what it holds, which the market's
  * ceiling does not bind, and the second adds. `next` is the size of the first and `total` of both; an order above such a
  * size may be refused whole. Margin checks still apply, and the pool's money, and with it the second fill, moves with the
- * first.
+ * first. At an old price, and in a market that is not active, no room is given; in wind-down the pool's own position can
+ * still be taken over, at the mark, which is no opening.
  */
-export function openingRoom(pool, {takerBuys, mark, bandBps, makerSide, held, open, ceiling, limit}) {
-  const row = {takerBuys: takerBuys ? 1n : 0n, oldPrice: 0n, mark, bandBps, qty: POLICY.OI_QUANTITY_MAX};
-  const within = {ceilingRoom: ceiling - open, ...(limit === undefined ? {} : {limit})};
+export function openingRoom(pool, {takerBuys, market, slot, makerSide, held, limit}) {
+  if (!takesOpenings(market, slot)) return {fills: [], next: 0n, total: 0n};
+  const {markPrice: mark, imBps, mmBps, maxOi, oiLong, oiShort} = market;
+  const row = {takerBuys: takerBuys ? 1n : 0n, oldPrice: 0n, mark, bandBps: imBps - mmBps, qty: POLICY.OI_QUANTITY_MAX};
+  const within = {ceilingRoom: maxOi - (oiLong > oiShort ? oiLong : oiShort), limit};
   const reduces = held !== 0n && makerSide === (takerBuys ? SIDE.long : SIDE.short);
   const first = largestFill(pool, {...row, makerSide, makerContracts: held}, within);
   const second = reduces && first?.qty === held

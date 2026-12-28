@@ -52,24 +52,22 @@ impl World {
     fn orders(&self, p: &Pool, buys: bool, maker: u64, held: u64, limit: Option<u64>) -> Vec<(u64, u64)> {
         let hex = |key| self.data(key).iter().map(|b| format!("{b:02x}")).collect::<String>();
         let script = r#"
-            const [client, core, market, portfolio, context, buys, maker, held, limit] = process.argv.slice(1);
+            const [client, core, market, portfolio, context, slot, buys, maker, held, limit] = process.argv.slice(1);
             const from = name => import(`${client}/${name}.mjs`);
             const {readMarket, readPortfolio} = await from('core-accounts');
             const {money, readContext} = await from('matcher');
             const {openingRoom} = await from('graduation');
             const account = text => ({owner: core, data: Buffer.from(text, 'hex')});
-            const {maxOi: ceiling, markPrice: mark, imBps, mmBps, oiLong, oiShort} = readMarket(account(market), core);
             const {depth, halfSpread, skew, slope, maxOi, baseCapacity} = readContext(Buffer.from(context, 'hex'));
             const pool = {money: money(readPortfolio(account(portfolio), core)), depth, halfSpread, skew, slope, maxOi, baseCapacity};
             const {fills} = openingRoom(pool, {takerBuys: buys === 'true', makerSide: BigInt(maker), held: BigInt(held),
-              mark, bandBps: imBps - mmBps, ceiling, open: oiLong > oiShort ? oiLong : oiShort,
-              ...(limit ? {limit: BigInt(limit)} : {})});
+              market: readMarket(account(market), core), slot: BigInt(slot), ...(limit ? {limit: BigInt(limit)} : {})});
             for (const {qty, price} of fills) console.log(`${qty} ${price}`);
         "#;
         let out = std::process::Command::new("node").args(["--input-type=module", "-e", script])
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../client")).arg(core().to_string())
             .args([hex(p.market), hex(p.portfolio), hex(p.matcher)])
-            .args([buys.to_string(), maker.to_string(), held.to_string(), limit.map_or(String::new(), |l| l.to_string())]).output().expect("node");
+            .args([self.now().0.to_string(), buys.to_string(), maker.to_string(), held.to_string(), limit.map_or(String::new(), |l| l.to_string())]).output().expect("node");
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let text = String::from_utf8(out.stdout).unwrap();
         text.lines().map(|line| {
@@ -254,6 +252,44 @@ fn the_client_room_is_what_the_pool_fills() {
                 bob.trades(&mut world, !first, false, rest);
                 assert_eq!(world.contracts(&p), (ceiling, ceiling));
             }
+        }
+    }
+}
+
+/// At an old price, and in a market that winds down, the client says that there is no room, whether the pool is flat or
+/// holds the other side. The programs refuse every order, but for one: in wind-down the pool's own position can still be
+/// taken over, at the mark. The client does not offer that as an opening.
+#[test]
+fn there_is_no_room_at_an_old_price_or_in_wind_down() {
+    const OLD_PRICE: u32 = 106;
+    let mut world = World::ready_at(PRICE, SHALLOW);
+    world.reserves();
+    let p = world.graduates_at(PRICE, SHALLOW);
+    let alice = world.trader("alice", p, 100_000_000);
+    let bob = world.trader("bob", p, 100_000_000);
+    let mut held = world.clone();
+    alice.trades(&mut held, true, false, 1_000);
+    let stale = world.word(p.market, 288) + world.word(p.market, 264);
+    for (world, buys, maker, holds) in [(&world, true, 0, 0), (&world, false, 0, 0), (&held, true, 2, 1_000), (&held, false, 2, 1_000)] {
+        let mut world = world.clone();
+        let (_, time) = world.now();
+        world.clock(stale, time + 60);
+        assert_ne!(world.room(&p, buys, maker, holds), (0, 0));
+        bob.trades(&mut world.clone(), buys, false, 1_000);
+        world.clock(stale + 1, time + 61);
+        assert_eq!(world.room(&p, buys, maker, holds), (0, 0));
+        let takes_over = maker == 2 && !buys;
+        let order = bob.fill(buys, false, 1_000);
+        refused(&world, &order, &[&wallet("bob")], if takes_over { "Core" } else { "Matcher" }, OLD_PRICE);
+        // the wind-down that anyone may start once the price is old for long enough
+        world.clock(stale + 100_000, time + 40_000);
+        accepted(&mut world, &[Instruction { program_id: core(), accounts: vec![w(p.market)], data: vec![14] }], &[]);
+        assert_eq!(world.room(&p, buys, maker, holds), (0, 0));
+        if takes_over {
+            accepted(&mut world, &order, &[&wallet("bob")]);
+            assert_eq!((world.word(p.matcher, 16), world.contracts(&p)), (world.word(p.market, 280), (1_000, 1_000)));
+        } else {
+            refused(&world, &order, &[&wallet("bob")], "Matcher", OLD_PRICE);
         }
     }
 }

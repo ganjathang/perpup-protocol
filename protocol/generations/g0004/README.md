@@ -74,7 +74,7 @@ price fell. Core then refuses a fill that adds contracts to the market (error 11
 openings end first; a close that hands a position to the pool adds none and is not refused for it. `openingRoom` in
 `client/graduation.mjs` says for one direction what the next fill takes and at which price (against the pool's own
 position: what it holds, which the ceiling does not bind), and what one adding fill takes after it, on request within a
-price limit. What accounts that fill the
+price limit. At an old price and in wind-down it gives no room. What accounts that fill the
 ceiling on purpose can do is under [limits](../../../docs/TRUST.md#its-limits).
 
 The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets

@@ -7,7 +7,7 @@ import test from 'node:test';
 import {harnessIds} from '../sources/generate.mjs';
 import {SYSTEM_PROGRAM} from './addresses.mjs';
 import {SIZE, MAGIC, LAYOUTS as CORE} from './core-accounts.mjs';
-import {SIDE, quote} from './matcher.mjs';
+import {ERROR, SIDE, quote} from './matcher.mjs';
 import {PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, openingRoom, readPool, reservationRent, reservedCeiling,
   reservedMarketAddress} from './graduation.mjs';
 
@@ -18,6 +18,10 @@ const POOL = 'ComputeBudget111111111111111111111111111111';
 // A pool whose capacity is 750,001 at this mark, with room for twice that.
 const POOL_NOW = {money: 500_000_000n, depth: 450_000_750n, halfSpread: 20n, skew: 3n, slope: 800n, maxOi: 1_500_002n, baseCapacity: 750_001n};
 const MARKET = {mark: 40_000_000n, bandBps: 1_667n};
+/** `openingRoom` in a market with `open` contracts on its larger side, whose price is `age` slots old and may be 50. */
+const roomFor = (pool, {mark, bandBps, open, ceiling, state = 'active', age = 0n, ...ask}) => openingRoom(pool, {...ask, slot: 1_000n + age,
+  market: {state, markPrice: mark, imBps: bandBps + 1_667n, mmBps: 1_667n, maxOi: ceiling, oiLong: open, oiShort: 0n,
+    lastOracleSlot: 1_000n, maxStaleness: 50n}});
 
 function market({maxOi, slot, status = 0, mark = 0n}) {
   const data = Buffer.alloc(SIZE.market);
@@ -81,7 +85,7 @@ test('a reservation asks for three quarters of the ceiling, rounded up, which lo
 
 test('the opening room adds to the pool up to the smaller of the matcher limit and what the ceiling leaves', () => {
   const flat = {...MARKET, takerBuys: true, makerSide: SIDE.flat, held: 0n, open: 0n, ceiling: 600_001n};
-  const sizes = (pool, state) => { const {next, total} = openingRoom(pool, state); return {next, total}; };
+  const sizes = (pool, state) => { const {next, total} = roomFor(pool, state); return {next, total}; };
   const both = n => ({next: n, total: n});
   assert.deepEqual(sizes(POOL_NOW, flat), both(600_001n));
   assert.deepEqual(sizes(POOL_NOW, {...flat, ceiling: 2_000_000n}), both(1_500_002n));
@@ -92,16 +96,16 @@ test('the opening room adds to the pool up to the smaller of the matcher limit a
 
 test('the opening room says the price, and ends where the taker\'s price limit does', () => {
   const flat = {...MARKET, takerBuys: true, makerSide: SIDE.flat, held: 0n, open: 0n, ceiling: 2_000_000n};
-  const {fills: [whole]} = openingRoom(POOL_NOW, flat);
+  const {fills: [whole]} = roomFor(POOL_NOW, flat);
   assert.deepEqual(whole, quote(POOL_NOW, {takerBuys: 1n, oldPrice: 0n, makerSide: SIDE.flat, makerContracts: 0n, qty: 1_500_002n, ...MARKET}));
   // 25 bps from the mark: more than half of the room, and one contract more would cost more
   const limit = MARKET.mark + MARKET.mark * 25n / 10_000n;
-  const {fills: [fill], next} = openingRoom(POOL_NOW, {...flat, limit});
+  const {fills: [fill], next} = roomFor(POOL_NOW, {...flat, limit});
   assert.ok(next > 750_001n && next < 1_500_002n && fill.price <= limit);
   assert.ok(quote(POOL_NOW, {takerBuys: 1n, oldPrice: 0n, makerSide: SIDE.flat, makerContracts: 0n, qty: next + 1n, ...MARKET}).price > limit);
-  assert.deepEqual(openingRoom(POOL_NOW, {...flat, limit: MARKET.mark}), {fills: [], next: 0n, total: 0n});
+  assert.deepEqual(roomFor(POOL_NOW, {...flat, limit: MARKET.mark}), {fills: [], next: 0n, total: 0n});
   // against the pool's own position: what it holds at the half-spread, then an opening
-  const {fills} = openingRoom(POOL_NOW, {...flat, makerSide: SIDE.long, held: 200_000n, open: 200_000n});
+  const {fills} = roomFor(POOL_NOW, {...flat, makerSide: SIDE.long, held: 200_000n, open: 200_000n});
   assert.deepEqual(fills.map(({qty}) => qty), [200_000n, 1_500_002n]);
   assert.equal(fills[0].price, MARKET.mark + MARKET.mark * 20n / 10_000n);
 });
@@ -109,12 +113,26 @@ test('the opening room says the price, and ends where the taker\'s price limit d
 test('against the pool\'s own position one fill takes what it holds, and a second may add', () => {
   for (const [takerBuys, makerSide] of [[false, SIDE.short], [true, SIDE.long]]) {
     const at = held => {
-      const {next, total} = openingRoom(POOL_NOW, {...MARKET, takerBuys, makerSide, held, open: held, ceiling: 600_001n});
+      const {next, total} = roomFor(POOL_NOW, {...MARKET, takerBuys, makerSide, held, open: held, ceiling: 600_001n});
       return {next, total};
     };
     assert.deepEqual(at(600_001n), {next: 600_001n, total: 600_001n});
     assert.deepEqual(at(200_000n), {next: 200_000n, total: 600_001n});
   }
+});
+
+test('there is room only in an active market with a young price, as Core tells the matcher', () => {
+  const none = {fills: [], next: 0n, total: 0n};
+  const flat = {...MARKET, takerBuys: false, makerSide: SIDE.flat, held: 0n, open: 0n, ceiling: 300_000n};
+  const against = {...flat, makerSide: SIDE.short, held: 200_000n, open: 200_000n};
+  for (const state of [flat, against]) {
+    assert.equal(roomFor(POOL_NOW, {...state, age: 50n}).total, 300_000n);
+    assert.deepEqual(roomFor(POOL_NOW, {...state, age: 51n}), none);
+    assert.deepEqual(roomFor(POOL_NOW, {...state, state: 'windDown'}), none);
+    assert.deepEqual(roomFor(POOL_NOW, {...state, mark: 0n}), none);
+  }
+  const old = {takerBuys: 0n, oldPrice: 1n, makerSide: SIDE.flat, makerContracts: 0n, qty: 1n, ...MARKET};
+  assert.equal(quote(POOL_NOW, old).error, ERROR.oracleStale);
 });
 
 test('an account that is no pool record is none', () => {
