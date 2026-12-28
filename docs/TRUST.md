@@ -35,7 +35,7 @@ About the programs. Each holds for accepted runs or for what a run may order, un
 - From a fresh pool, after any history of the listed steps, the release escrow covers the recorded unpaid amount, and that covers the settled lots, each counted once: `history_covered`. That a new pool is a fresh one is proved from accounts of which the Wrapper owned none: `graduated_from_start`.
 - An accepted portfolio assertion checked the selected conditions on the given portfolio and market: `accepted_holds` ([A trade bound to a portfolio](../protocol/generations/g0004/README.md#a-trade-bound-to-a-portfolio)).
 - An accepted `AssertEmptiedV1` found no share in circulation and none locked, waiting or owed: `emptied_on_chain` ([A new curve](../protocol/generations/g0004/README.md#a-new-curve-after-an-emptied-pool)).
-- While that pool and its share mint are stored as then, no accepted instruction of the Wrapper on it mints a share: `no_share_after_assertion`.
+- While that pool and its share mint are stored as then, no accepted instruction of the Wrapper on it makes a call that mints: `no_share_after_assertion`. That is any call to the Token program whose data begin with 7, 14 or 255, whatever the number of accounts; that its other orders raise no supply is assumed.
 - For every instruction of Wrapper, Verifier, Register and Curve, an accepted run from the state of the model's loader is the run of its function ([From the loader](../protocol/generations/g0004/README.md#from-the-loader-to-a-function)).
 
 About models and rules:

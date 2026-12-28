@@ -374,7 +374,7 @@ is about `Graduate` and `ReserveMarket` beside a pool that is there already, and
 `LpHistory.lean` is about any number of these instructions in the history of one pool, with the steps in `LpHistorySteps.lean`,
 its beginning from the loader's state in `LoaderGraduated.lean` with `VerifierReads.lean`, the time before it in `LpHistoryBefore.lean` and `LoaderBefore.lean`, those that move the ledger in
 `LpHistoryMoves.lean`, those that leave it alone in `LpHistoryQuiet.lean`, the stored accounts in `LpBank.lean`, the ledger they follow in `LpLedger.lean`, the address of an epoch record in `LpAddress.lean` and the new pool in
-`LpStart.lean`; `LpEmptied.lean`, `MintProofs.lean` and `LpNoShare.lean` are about a pool without a share, below. Each statement holds under its
+`LpStart.lean`; `LpEmptied.lean`, `MintProofs.lean`, `LpWithdrawals.lean` and `LpNoShare.lean` are about a pool without a share, below; `CallSends.lean` is about the program and the first data byte of each call. Each statement holds under its
 conditions only:
 
 | Statement | About | Conditions |
@@ -1129,8 +1129,9 @@ market. New:
 | `mark_after_assertion`, `assert_names`, `mark_asks` | A successful `markEmptied` called the Verifier of the market's release with success, with the release, market, pool and share mint that the record names, and set the flag after it. Behind the flag the slot's recommendation becomes zero if in the state with the flag it equals the key of the market's account, stays if not, and nothing else is written. At the end the flag is 1 |
 | `emptied_only_by_assertion`, `emptied_is_permanent`, `emptied_keeps_market`, `emptied_is_never_recommended` | Of the Register's transition model: the flag is set only by `MarkEmptied` and only if the Verifier asserts the pool of the record empty, is never cleared, changes nothing else of the market, and ends recommendation |
 | `empty_stays_empty`, `empty_runs_empty` | Of the pool model: from a total of zero no step and no accepted run creates a share |
-| `no_share_outside_execution`, `no_share_by_redemption` | Of the program: requests, cancelling, collecting, the settlement of locked shares, the redemption after the resolution, recovery, the fees, and the return and redemption paths of an execution make no call that mints |
-| `no_share_by_deposit`, `no_share_by_priced_redemption` | Of the program: an execution of a deposit that reads a total of zero makes no such call, nor does a priced execution of a redemption |
+| `no_share_outside_execution`, `no_share_by_the_others`, `no_share_by_return` | Of the program, for any accounts: fees, claims, collecting, requests, cancelling, `Identity`, `Graduate`, `ReserveMarket`, `AssertPortfolio` and the return path of an execution make no call that mints |
+| `no_share_by_settlement`, `no_share_by_resolved_redemption`, `no_share_by_recovery` | Of the program, with the accounts laid out as the loader makes them: the settlement of locked shares, the redemption after the resolution and the recovery make none either. They withdraw from Core with data that begin with 7, the byte of `MintTo`; the program has checked that the called account has Core's key, and it still has it at the call |
+| `no_share_by_deposit`, `no_share_by_priced_redemption` | Of the program: an execution of a deposit that reads a total of zero makes no such call. Nor does a priced execution of a redemption, in the layout of its premises |
 | `no_share_by_whole_deposit`, `no_share_by_whole_redemption` | Of the program, the whole of `executeLpRequest`: for a redemption it makes no call that mints. Nor does it for a deposit if at its entry the share mint counts no share and the pool has none locked. The refresh and the fee settlement, which come before the total is read, change neither |
 | `no_share_from_loader` | **Of every accepted instruction of the Wrapper, from the loader's state:** the function that the entry point calls, in the state in which it is called, makes no call that mints. For `ExecuteLpRequest` the premise is that the chain stores the pool and the share mint that it is given with their lengths, a supply of zero and no locked share (`Shareless`); for the other instructions there is none |
 | `no_share_after_assertion` | The two programs joined: if the Verifier accepted `AssertEmptiedV1`, and the chain stores that pool and share mint as it did then, no accepted instruction of the Wrapper makes a call that mints, in the same sense. An `ExecuteLpRequest` must name that pool. That it then names that share mint too follows from its checks (`execution_names`) |
@@ -1144,8 +1145,10 @@ market. New:
   That only the Wrapper can sign for the authority of the share mint is a rule of the runtime.
 - That the entry point's own steps before the function make no call. They read the accounts and the data; that is read off
   the program.
-- A minting call here means one with three accounts whose data starts with 7 or 14, the two orders of the Token program to
-  mint.
+- That no other order of the Token program raises a supply. A minting call here is any call to the Token program whose data
+  begin with 7 or 14, its two orders to mint, or with 255, under which later versions of it take several orders in one call,
+  whatever the number of accounts (`NotMint`). That its other orders raise none is a fact about that program and is assumed.
+  The statements speak of the calls that the Wrapper makes, not of those that a called program makes in turn.
 - What the Verifier's assertion means in the Register's model: it takes the answer as given. No refinement connects
   the model's `MarkEmptied` to the handler, whose call `mark_asks` states.
 

@@ -2,207 +2,30 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  No instruction of the Wrapper, as a whole, creates a share in an emptied pool. Fourteen of the fifteen instructions make no call
-  that mints, whatever the accounts hold. The fifteenth, `ExecuteLpRequest`, makes none unless it executes a deposit, and then
-  none if the share mint counts no share and the pool has none locked at the entry: the refresh and the fee settlement before the
-  values are read write neither of the two. Joined with the entry point and with the Verifier's assertion, the statement speaks of
-  the accounts as the chain stores them.
+  No instruction of the Wrapper, as a whole, creates a share in an emptied pool. A call that mints is any call to the Token program
+  whose data begin with 7, 14 or 255, however many accounts it names (`NotMint`). Eleven of the fifteen instructions make no call
+  with such data, whatever the accounts hold. `SettleLocked`, `RedeemResolved`, `RecoverOrphan` and the redemption of
+  `ExecuteLpRequest` withdraw from Core with data that begin with 7; they make none to the Token program (`LpWithdrawals`), for
+  accounts laid out as the entry point hands them over. The deposit of `ExecuteLpRequest` makes none if the share mint counts no
+  share and the pool has none locked at the entry: the refresh and the fee settlement before the values are read write neither of
+  the two. Joined with the entry point and with the Verifier's assertion, the statement speaks of the accounts as the chain stores
+  them.
 -/
 import PerpUpG0004.LoaderEmptied
 import PerpUpG0004.LoaderWrapperUses
-import PerpUpG0004.MintProofs
+import PerpUpG0004.LpWithdrawals
 
 set_option autoImplicit false
 
 namespace PerpUpG0004.LpNoShare
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.MintProofs
+open PerpUpG0004.LpWithdrawals
 open PerpUpG0004.LpCollected (role)
 open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.LpCohortSettled (supplyOf lockedOf)
 
 /-! ### The calls of a graduation and of a reservation -/
-
-/-- The signer seeds of the pool are written behind `p + o`. -/
-theorem signer_words {lo : Nat} {p o ctx v : UInt64} {s t : SvmState} (h : poolSigner (p + o) ctx s = .ok v t) (l : lo ≤ o.toNat)
-    (w : o.toNat ≤ 4000) : Kept p lo s t := by
-  have e32 : (o + 32).toNat = o.toNat + 32 := by rw [UInt64.toNat_add]; simp; omega
-  unfold poolSigner poolSeeds at h
-  obtain ⟨_, _, h1, h5⟩ := bind_ok.mp h
-  obtain ⟨_, _, l1, h1⟩ := bind_ok.mp h1
-  obtain rfl := (load64_ok.mp l1).2.symm
-  obtain ⟨_, _, l2, h1⟩ := bind_ok.mp h1
-  obtain rfl := (load64_ok.mp l2).2.symm
-  obtain ⟨_, _, l3, h1⟩ := bind_ok.mp h1
-  obtain rfl := (load8_ok.mp l3).2.symm
-  obtain ⟨_, _, h3, h4⟩ := bind_ok.mp h1
-  rw [UInt64.add_assoc p o 32] at h4
-  refine (start_kept h3 l (by omega)).trans ((part_kept h4 ?_ ?_ ?_ ?_).trans (signer_kept h5 l (by omega) (by decide)))
-  all_goals simp [UInt64.toNat_add]
-  all_goals omega
-
-theorem owned_words {lo : Nat} {p o ctx v bump : UInt64} {tag : UInt32} {s t : SvmState}
-    (h : ownedSigner (p + o) ctx tag bump s = .ok v t) (l : lo ≤ o.toNat) (w : o.toNat ≤ 4000) : Kept p lo s t := by
-  unfold ownedSigner at h
-  obtain ⟨_, _, l1, h⟩ := bind_ok.mp h
-  obtain rfl := (load64_ok.mp l1).2.symm
-  obtain ⟨_, _, l2, h⟩ := bind_ok.mp h
-  obtain rfl := (load8_ok.mp l2).2.symm
-  obtain ⟨_, _, l3, h⟩ := bind_ok.mp h
-  obtain rfl := (load64_ok.mp l3).2.symm
-  obtain ⟨_, _, l4, h⟩ := bind_ok.mp h
-  obtain rfl := (key_same_state l4).symm
-  obtain ⟨_, _, h3, h5⟩ := bind_ok.mp h
-  exact (start_kept h3 l (by omega)).trans (signer_kept h5 l (by omega) (by decide))
-
-theorem numbered_words {lo : Nat} {p o ctx bump : UInt64} {tag : UInt32} {u : Unit} {s t : SvmState}
-    (h : numberedSeeds (p + o) ctx tag bump s = .ok u t) (l : lo ≤ o.toNat) (w : o.toNat ≤ 4000) : Kept p lo s t := by
-  have e32 : (o + 32).toNat = o.toNat + 32 := by rw [UInt64.toNat_add]; simp; omega
-  unfold numberedSeeds at h
-  obtain ⟨_, _, l1, h⟩ := bind_ok.mp h
-  obtain rfl := (load64_ok.mp l1).2.symm
-  obtain ⟨_, _, l2, h⟩ := bind_ok.mp h
-  obtain rfl := (load8_ok.mp l2).2.symm
-  obtain ⟨_, _, l3, h⟩ := bind_ok.mp h
-  obtain rfl := (load64_ok.mp l3).2.symm
-  obtain ⟨_, _, l4, h⟩ := bind_ok.mp h
-  obtain rfl := (key_same_state l4).symm
-  obtain ⟨_, _, h3, h4⟩ := bind_ok.mp h
-  rw [UInt64.add_assoc p o 32] at h4
-  refine (start_kept h3 l (by omega)).trans (part_kept h4 ?_ ?_ ?_ ?_)
-  all_goals simp [UInt64.toNat_add]
-  all_goals omega
-
-theorem matcher_words {lo : Nat} {p o ctx : UInt64} {u : Unit} {s t : SvmState}
-    (h : matcherSeeds (p + o) ctx s = .ok u t) (l : lo ≤ o.toNat) (w : o.toNat ≤ 4000) : Kept p lo s t := by
-  have e32 : (o + 32).toNat = o.toNat + 32 := by rw [UInt64.toNat_add]; simp; omega
-  unfold matcherSeeds at h
-  obtain ⟨_, _, h0, h⟩ := bind_ok.mp h
-  obtain ⟨_, _, l1, h⟩ := bind_ok.mp h
-  obtain rfl := (load64_ok.mp l1).2.symm
-  obtain ⟨_, _, l2, h⟩ := bind_ok.mp h
-  obtain rfl := (load8_ok.mp l2).2.symm
-  obtain ⟨_, _, l3, h⟩ := bind_ok.mp h
-  obtain rfl := (load64_ok.mp l3).2.symm
-  obtain ⟨_, _, l4, h⟩ := bind_ok.mp h
-  obtain rfl := (key_same_state l4).symm
-  obtain ⟨_, _, h3, h4⟩ := bind_ok.mp h
-  rw [UInt64.add_assoc p o 32] at h4
-  refine (store32_kept h0 ?_ ?_).trans ((start_kept h3 l (by omega)).trans (part_kept h4 ?_ ?_ ?_ ?_))
-  all_goals simp [UInt64.toNat_add]
-  all_goals omega
-
-/-- An instruction for another number of accounts than three, signer seeds behind it, and the call. -/
-theorem count_tail {buf program list data len count infos n k : UInt64} {S : SolanaM Ptr} [NoMint S] (c : count ≠ 3)
-    (keeps : ∀ s v t, S s = .ok v t → Kept buf 40 s t) (s : SvmState) :
-    Only NotMint (CPI.writeInstruction buf program list count data len >>= fun _ => S >>= fun seeds =>
-      sysInvokeSignedC buf infos n seeds k >>= fun rc => SolanaM.require (rc == 0) rc) s :=
-  only_bind (NoMint.none _) fun _ _ h1 => only_bind (NoMint.none _) fun _ _ h2 =>
-    only_bind (other_count ((read_kept (keeps _ _ _ h2) (by decide) (by decide)).trans (instruction_words h1).1) c)
-      fun _ _ _ => NoMint.none _
-
-/-- A call with three accounts whose data are the one byte `b`, signed by the pool. -/
-theorem byte_tail {buf arr j ctx : UInt64} {b : UInt8} (b7 : b ≠ 7) (b14 : b ≠ 14) (s : SvmState) :
-    Only NotMint (storeU8 buf 256 b >>= fun _ => keyAt arr j >>= fun key =>
-      CPI.writeInstruction buf key (buf + 40) 3 (buf + 256) 1 >>= fun _ => poolSigner (buf + 264) ctx >>= fun seeds =>
-      sysInvokeSignedC buf (buf + 88) 3 seeds 1 >>= fun rc => SolanaM.require (rc == 0) rc) s := by
-  refine only_bind (NoMint.none _) fun _ t h1 => only_bind (NoMint.none _) fun _ u h2 => only_bind (NoMint.none _) fun _ v h3 =>
-    only_bind (NoMint.none _) fun _ w h4 => only_bind (other_data (data := buf + 256) (b := b) ?_ ?_ b7 b14) fun _ _ _ =>
-    NoMint.none _
-  all_goals rw [key_same_state h2] at h3
-  · exact (read_kept (signer_words (lo := 40) h4 (by decide) (by decide)) (by decide) (by decide)).trans (instruction_words h3).2.1
-  · rw [signer_words (lo := 257) h4 (by decide) (by decide) 256 (by decide), (instruction_words h3).2.2.2 256 (by decide),
-      store8_ok.mp h1]
-    simp [SvmState.writeU8]
-
-instance (ctx arr : Ptr) : NoMint (callHandover ctx arr) := ⟨fun s => by
-  unfold callHandover
-  iterate 38 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  exact count_tail (by decide) (fun _ _ _ h => signer_words h (by decide) (by decide)) _⟩
-
-instance (ctx arr : Ptr) : NoMint (callInitAdapter ctx arr) := ⟨fun s => by
-  unfold callInitAdapter
-  iterate 27 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  refine only_bind (NoMint.none _) fun _ _ h1 => only_bind (NoMint.none _) fun _ _ h2 => only_bind (NoMint.none _) fun _ _ h3 =>
-    only_bind (other_count (count := 5) ?_ (by decide)) fun _ _ _ => NoMint.none _
-  exact (read_kept ((numbered_words (lo := 40) h2 (by decide) (by decide)).trans (signer_kept h3 (by decide) (by decide)
-    (by decide))) (by decide) (by decide)).trans (instruction_words h1).1⟩
-
-instance (arr : Ptr) : NoMint (callRecord arr) := ⟨fun s => by
-  unfold callRecord
-  iterate 8 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  exact only_bind (NoMint.none _) fun _ _ h1 => only_bind (other_count (count := 2) (instruction_words h1).1 (by decide))
-    fun _ _ _ => NoMint.none _⟩
-
-instance (arr : Ptr) : NoMint (callCrank arr) := ⟨fun s => by
-  unfold callCrank
-  iterate 11 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  exact only_bind (NoMint.none _) fun _ _ h1 => only_bind (other_count (count := 4) (instruction_words h1).1 (by decide))
-    fun _ _ _ => NoMint.none _⟩
-
-instance (ctx : Ptr) (target source : AccountView) (op : UInt8) (amount : UInt64) :
-    NoMint (callDeposit ctx target source op amount) := ⟨fun s => by
-  unfold callDeposit
-  iterate 17 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  exact count_tail (by decide) (fun _ _ _ h => signer_words h (by decide) (by decide)) _⟩
-
-instance (ctx arr : Ptr) : NoMint (callInitPortfolio ctx arr) := ⟨fun s => by
-  unfold callInitPortfolio
-  refine only_bind (NoMint.none _) fun buf _ _ => ?_
-  iterate 6 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  refine only_bind (NoMint.none _) fun _ _ h1 => only_bind (NoMint.none _) fun _ _ h2 => only_bind (NoMint.none _) fun _ _ h3 =>
-    only_bind (NoMint.none _) fun _ _ h4 => only_bind (NoMint.none _) fun _ _ h5 => ?_
-  refine only_bind (NoMint.none _) fun _ _ l1 => only_bind (NoMint.none _) fun _ _ s1 => only_bind (NoMint.none _) fun _ _ l2 =>
-    only_bind (NoMint.none _) fun _ _ s2 => only_bind (NoMint.none _) fun _ _ l3 => only_bind (NoMint.none _) fun _ _ s3 =>
-    only_bind (NoMint.none _) fun _ _ l4 => only_bind (NoMint.none _) fun _ _ s4 =>
-    only_bind (other_data (data := buf + 256) (b := 5) ?_ ?_ (by decide) (by decide)) fun _ _ _ => NoMint.none _
-  all_goals
-    obtain rfl := key_same_state h2
-    obtain rfl := (load64_ok.mp l1).2
-    obtain rfl := (load64_ok.mp l2).2
-    obtain rfl := (load64_ok.mp l3).2
-    obtain rfl := (load64_ok.mp l4).2
-    have keeps := (signer_words (lo := 257) h4 (by decide) (by decide)).trans ((owned_words h5 (by decide) (by decide)).trans
-      ((store64_kept s1 (by decide) (by decide)).trans ((store64_kept s2 (by decide) (by decide)).trans
-        ((store64_kept s3 (by decide) (by decide)).trans (store64_kept s4 (by decide) (by decide))))))
-  · exact (read_kept keeps (by decide) (by decide)).trans (instruction_words h3).2.1
-  · rw [keeps 256 (by decide), (instruction_words h3).2.2.2 256 (by decide), store8_ok.mp h1]
-    simp [SvmState.writeU8]⟩
-
-instance (ctx arr : Ptr) : NoMint (callBindMatcher ctx arr) := ⟨fun s => by
-  unfold callBindMatcher
-  iterate 7 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  exact byte_tail (by decide) (by decide) _⟩
-
-instance (ctx arr : Ptr) : NoMint (closeReceiver ctx arr) := ⟨fun s => by
-  unfold closeReceiver
-  iterate 7 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  exact byte_tail (by decide) (by decide) _⟩
-
-instance (ctx arr values : Ptr) : NoMint (callInitMatcher ctx arr values) := ⟨fun s => by
-  unfold callInitMatcher
-  iterate 19 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  refine only_bind (NoMint.none _) fun _ _ h1 => only_bind (NoMint.none _) fun _ _ h2 => only_bind (NoMint.none _) fun _ _ h3 =>
-    only_bind (other_count (count := 1) ?_ (by decide)) fun _ _ _ => NoMint.none _
-  exact (read_kept ((matcher_words (lo := 40) h2 (by decide) (by decide)).trans (signer_kept h3 (by decide) (by decide)
-    (by decide))) (by decide) (by decide)).trans (instruction_words h1).1⟩
-
-instance (token account mint : AccountView) (owner : Ptr) : NoMint (tokenInitializeAccount3 token account mint owner) := ⟨fun s => by
-  unfold tokenInitializeAccount3
-  iterate 7 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  exact only_bind (NoMint.none _) fun _ _ h1 => only_bind (other_count (count := 2) (instruction_words h1).1 (by decide))
-    fun _ _ _ => NoMint.none _⟩
-
-instance (arr keys : Ptr) (maxOi : UInt64) : NoMint (callCreateMarket arr keys maxOi) := ⟨fun s => by
-  unfold callCreateMarket
-  iterate 34 refine only_bind (NoMint.none _) fun _ _ _ => ?_
-  refine only_bind (NoMint.none _) fun _ _ h1 => only_bind (NoMint.none _) fun _ _ l1 => ?_
-  obtain rfl := (load8_ok.mp l1).2
-  refine only_bind (NoMint.none _) fun _ _ h2 => only_bind (NoMint.none _) fun _ _ h3 => only_bind (NoMint.none _) fun _ _ h4 =>
-    only_bind (other_count (count := 4) ?_ (by decide)) fun _ _ _ => NoMint.none _
-  rw [UInt64.add_assoc _ 544 32] at h3
-  exact (read_kept ((start_kept (lo := 40) h2 (by decide) (by decide)).trans ((part_kept h3 (by decide) (by decide) (by decide)
-    (by decide)).trans (signer_kept h4 (by decide) (by decide) (by decide)))) (by decide) (by decide)).trans (instruction_words h1).1⟩
 
 instance (ctx : Ptr) (target : AccountView) (size owner seeds : UInt64) : NoMint (createSigned ctx target size owner seeds) := by
   no_mint [createSigned]
@@ -230,7 +53,7 @@ instance (data p profit effective : UInt64) : NoMint (checkMoney data p profit e
 instance (portfolio market : AccountView) (data : Ptr) : NoMint (assertPortfolio portfolio market data) := by no_mint [assertPortfolio]
 
 /-- **`Identity`, `Graduate`, `ReserveMarket` and `AssertPortfolio` make no call that mints**, whatever the accounts hold. With
-    `no_share_outside_execution` these are all instructions but `ExecuteLpRequest`. -/
+    `no_share_outside_execution` these are all instructions but those that withdraw from Core. -/
 theorem no_share_by_the_others (arr data program input : UInt64) (portfolio market : AccountView) (s : SvmState) :
     Only NotMint (runIdentity input) s ∧ Only NotMint (graduate arr data program) s ∧
     Only NotMint (reserveMarket arr data program) s ∧ Only NotMint (assertPortfolio portfolio market data) s :=
@@ -242,21 +65,6 @@ instance (arr r clock : UInt64) : NoMint (LpExecuted.valued arr r clock) := by n
 
 section
 variable {room : UInt64 → Nat} {s : SvmState} {arr program count : UInt64}
-
-/-- **`ExecuteLpRequest` for a redemption** makes no call that mints. -/
-theorem no_share_by_whole_redemption (i : Input s arr 21) (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat)
-    (redeems : s.readU8 (role s arr 14 + 88 + Req.kind) ≠ 0) : Only NotMint (executeLpRequest arr program count) s := by
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have h1 := i.low; have h2 := i.high
-  rw [LpRequestSteps.request_split]
-  refine only_bind ((quiet _ _).only _) fun ⟨way, r, clock, priced⟩ e op => ?_
-  obtain ⟨rfl, us, -, -⟩ := LpRequestSteps.opened_ok op i (by omega) own
-  dsimp only
-  split
-  · refine no_share_by_priced_redemption ?_
-    rw [us.byte (near (i.acc 14 (by decide)) (by omega)).2 (by decide)]
-    exact redeems
-  · exact NoMint.none _
 
 /-- **`ExecuteLpRequest` for a deposit into a pool without shares** makes no call that mints. The premise is about the entry: the
     share mint counts no share and the pool has none locked. The refresh and the fee settlement come before the values are read;
@@ -330,10 +138,16 @@ variable {x : Instr}
 instance {α : Type} (e : UInt64) : Silent (SolanaM.fail e : SolanaM α)  :=
   ⟨fun _ _ => rfl, (by intro _ _ _ h; cases h), (by intro _ _ _ h; cases h)⟩
 
-/-- The functions that `functionOf` names make no call that mints. -/
-theorem no_share_by_function (arr : UInt64) (s : SvmState) : Only NotMint (functionOf x arr) s := by
+/-- The functions that `functionOf` names make no call that mints. For the two that withdraw from Core, `RedeemResolved` (7) and
+    `RecoverOrphan` (15), the list has their count of accounts. -/
+theorem no_share_by_function {arr : UInt64} {s : SvmState} {n : Nat} (p : Placed x s arr n) (redeems : byteArrayRead x.data 0 = 7 → n = 16)
+    (recovers : byteArrayRead x.data 0 = 15 → n = 13) : Only NotMint (functionOf x arr) s := by
+  have room := p.room
   unfold functionOf
-  split <;> exact NoMint.none s
+  split
+  case h_2 o => obtain rfl := redeems o; exact no_share_by_resolved_redemption p.input (by omega) p.spaced p.lengths
+  case h_6 o => obtain rfl := recovers o; exact no_share_by_recovery p.input (by omega) p.spaced p.lengths
+  all_goals exact NoMint.none s
 
 /-- The counts read at the entry of the function are those of the chain. -/
 theorem counts_of {s : SvmState} {arr : UInt64} (p : Placed x s arr 21) (few : 3 ≤ x.metas.length)
@@ -361,20 +175,27 @@ theorem no_share_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_ME
   | identity o _ B run => exact .inl ⟨o.op, _, _, B, run, NoMint.none _⟩
   | @founding s arr _ _ _ _ o run _ p =>
     have e := named s arr (by rcases o with ⟨o, -⟩ | ⟨o, -⟩ <;> rw [o.op] <;> decide)
-    exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact no_share_by_function _ _⟩
+    have no (z : UInt8) (n6 : z ≠ 6) (n24 : z ≠ 24) : byteArrayRead x.data 0 ≠ z := fun q => by
+      rcases o with ⟨o, -⟩ | ⟨o, -⟩ <;> rw [o.op] at q
+      · exact n6 q.symm
+      · exact n24 q.symm
+    exact .inr ⟨_, _, _, p, by rw [e]; exact run, by
+      rw [e]; exact no_share_by_function p (fun q => (no 7 (by decide) (by decide) q).elim) fun q => (no 15 (by decide) (by decide) q).elim⟩
   | @passing s arr _ _ _ _ _ o _ run _ p =>
     have e := named s arr (by
       have q := List.mem_map_of_mem (f := fun z : UInt8 × Nat × Nat × UInt64 × List UInt64 => z.1) o
       simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at q ⊢
       rcases q with q | q | q | q | q | q | q <;> simp [q])
-    exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact no_share_by_function _ _⟩
+    exact .inr ⟨_, _, _, p, by rw [e]; exact run, by
+      rw [e]; exact no_share_by_function p (fun q => by rw [q] at o; simp at o; exact o.1) fun q => by rw [q] at o; simp at o; exact o.1⟩
   | @redeeming s arr o run _ p _ =>
     have q : byteArrayRead x.data 0 = 16 := by rcases o with ⟨-, o, -⟩ | ⟨-, o⟩ <;> exact o.op
     have e : handler x s arr = requestRedeem arr x.dataAt x.programAt := by unfold handler; rw [q]; rfl
     exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact NoMint.none _⟩
   | @settling s arr o a p =>
     have e : handler x s arr = settleLocked arr x.dataAt x.programAt := by unfold handler; rw [o.op]; rfl
-    exact .inr ⟨_, _, _, p, by rw [e]; exact a.run, by rw [e]; exact NoMint.none _⟩
+    exact .inr ⟨_, _, _, p, by rw [e]; exact a.run, by
+      rw [e]; exact no_share_by_settlement p.input p.program (by have := p.room; omega) p.spaced p.lengths⟩
   | @collecting s arr o run p =>
     have e : handler x s arr = collectLocked arr x.programAt := by unfold handler; rw [o.op]; rfl
     exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact NoMint.none _⟩
@@ -391,7 +212,7 @@ theorem no_share_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_ME
       unfold handler; rw [o.op, o.accounts, UInt64.ofNat_toNat]; rfl
     exact .inr ⟨_, _, _, p, by rw [e]; exact a.run, by
       rw [e]
-      exact no_share_by_whole_redemption a.entry.input a.entry.own (by have := a.entry.stack; omega) a.entry.redeems⟩
+      exact no_share_by_whole_redemption a.entry⟩
 
 /-- The share mint of an accepted `ExecuteLpRequest` is the one that its pool records. -/
 theorem execution_names (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
