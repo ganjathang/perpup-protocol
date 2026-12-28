@@ -11,7 +11,7 @@ import {MAGIC, SIZE} from './core-accounts.mjs';
 import {PORTFOLIO, SITE, address, portfolio} from './exit-fixtures.mjs';
 import * as lp from './instructions/lp.mjs';
 import {RELEASED} from './lines.mjs';
-import {requestAddress} from './pool-accounts.mjs';
+import {requestAddress} from './addresses.mjs';
 import {POOL_COMMANDS} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {endInstructions} from './released-end.mjs';

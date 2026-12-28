@@ -1,16 +1,46 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// Addresses that the pinned Core and Adapter search themselves.
+// Every address that this version's client names. Those with the seeds of the released line come from its module.
 import {findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {pack} from './bytes.mjs';
 
 export const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const INSTRUCTIONS_SYSVAR = 'Sysvar1nstructions1111111111111111111111111';
+export const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 
-const derive = (program, tag, key) => findProgramAddress([Buffer.from(tag), pack(['key', key])], program);
+export {CLOCK_SYSVAR, configAddress, curveAddresses, marketInstanceAddress, mintRefAddress, mintSlotAddress, priceAddress,
+  releaseAddress} from '../../g0003/client/addresses.mjs';
 
-export const vaultAddress = (core, dex) => derive(core, 'dvlt', dex).address;
+const derive = (program, tag, ...seeds) => findProgramAddress([Buffer.from(tag), ...seeds], program);
+const key = value => pack(['key', value]);
+
+export const vaultAddress = (core, dex) => derive(core, 'dvlt', key(dex)).address;
 /** The key that a market names as its price key, for the Adapter whose account is `adapter`. */
-export const oracleAuthorityAddress = (adapterProgram, adapter) => derive(adapterProgram, 'orac', adapter).address;
+export const oracleAuthorityAddress = (adapterProgram, adapter) => derive(adapterProgram, 'orac', key(adapter)).address;
+
+export const reservedMarketAddress = (wrapper, pool, number) => derive(wrapper, 'mrkt', key(pool), pack(['u64', number])).address;
+
+/** Every address of the pool of `{mint, epoch}` and of its reservation `number`, with the bumps in the Wrapper's order. */
+export function poolAddresses(wrapper, adapterProgram, mint, epoch, number) {
+  const pool = derive(wrapper, 'curv', key(mint), pack(['u16', epoch]));
+  const own = tag => derive(wrapper, tag, key(pool.address));
+  const numbered = tag => derive(wrapper, tag, key(pool.address), pack(['u64', number]));
+  const reserveReceiver = own('escr');
+  const market = numbered('mrkt');
+  const adapterState = numbered('adpt');
+  const found = {
+    pool, reserveReceiver, market, adapterState, oracleAuthority: derive(adapterProgram, 'orac', key(adapterState.address)),
+    rewardRecipient: own('rwrd'), portfolio: own('pfl_'), matcherContext: derive(wrapper, 'mctx', key(pool.address), pack(['u32', 0])),
+    depositEscrow: own('desc'), shareEscrow: own('sesc'), releaseEscrow: own('resc'), feeEscrow: own('fesc'),
+  };
+  return {...Object.fromEntries(Object.entries(found).map(([name, {address}]) => [name, address])), number, bumps: Object.values(found).map(({bump}) => bump)};
+}
+
+export const requestAddress = (wrapper, pool, user, nonce) => derive(wrapper, 'lprq', key(pool), key(user), pack(['u32', nonce])).address;
+export const lotAddress = (wrapper, pool, holder, number) => derive(wrapper, 'lot_', key(pool), key(holder), pack(['u32', number])).address;
+export const epochEndAddress = (wrapper, pool, epoch) => derive(wrapper, 'lend', key(pool), pack(['u64', epoch])).address;
+
+export const tokenAccountOf = (owner, mint) =>
+  findProgramAddress([owner, TOKEN_PROGRAM, mint].map(key), ATA_PROGRAM).address;

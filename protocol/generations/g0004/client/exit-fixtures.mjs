@@ -3,7 +3,7 @@
 
 // Accounts of one coin for the client's tests: a curve that is open, its DEX and a wallet's portfolio, and a node that
 // answers from them as a public one would.
-import {curveAddresses} from '../../g0003/client/addresses.mjs';
+import {curveAddresses} from './addresses.mjs';
 import {decodeBase58, encodeBase58} from '../../../../client/lib/solana.mjs';
 
 import {MAGIC, SIZE} from './core-accounts.mjs';

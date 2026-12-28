@@ -5,11 +5,10 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {harnessIds} from '../sources/generate.mjs';
-import {SYSTEM_PROGRAM} from './addresses.mjs';
+import {SYSTEM_PROGRAM, reservedMarketAddress} from './addresses.mjs';
 import {SIZE, MAGIC, LAYOUTS as CORE} from './core-accounts.mjs';
 import {ERROR, SIDE, quote} from './matcher.mjs';
-import {PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, openingRoom, readPool, reservationRent, reservedCeiling,
-  reservedMarketAddress} from './graduation.mjs';
+import {PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, openingRoom, readPool, reservationRent, reservedCeiling} from './graduation.mjs';
 
 const WRAPPER = 'Sysvar1nstructions1111111111111111111111111';
 const CORE_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';

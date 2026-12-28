@@ -9,7 +9,7 @@ import {readFileSync, realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {Connection, Keypair, decodeBase58, encodeBase58, simulate} from '../../../../client/lib/solana.mjs';
-import {CLOCK_SYSVAR} from '../../g0003/client/addresses.mjs';
+import {CLOCK_SYSVAR} from './addresses.mjs';
 import {pack} from './bytes.mjs';
 import {LAYOUT_LINES} from './deployments.mjs';
 import {COMMANDS, OPTIONS, transaction} from './exits.mjs';

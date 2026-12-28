@@ -3,11 +3,10 @@
 
 // The two instructions of the Wrapper. The graduation transaction ends with the released Curve's
 // `FinalizeHandover`, which `finalizeHandover` of the released client builds from the same addresses.
-import {configAddress, curveAddresses, marketInstanceAddress, mintRefAddress, mintSlotAddress, priceAddress, releaseAddress} from '../../../g0003/client/addresses.mjs';
 import {finalizeHandover as releasedFinalize} from '../../../g0003/client/instructions/graduation.mjs';
-import {INSTRUCTIONS_SYSVAR, SYSTEM_PROGRAM} from '../addresses.mjs';
+import {INSTRUCTIONS_SYSVAR, SYSTEM_PROGRAM, configAddress, curveAddresses, marketInstanceAddress, mintRefAddress, mintSlotAddress,
+  poolAddresses, priceAddress, releaseAddress} from '../addresses.mjs';
 import {pack} from '../bytes.mjs';
-import {poolAddresses} from '../graduation.mjs';
 import {payer as paying, readonly, writable} from './metas.mjs';
 
 export const OP = {identity: 1, graduate: 6, reserveMarket: 24};

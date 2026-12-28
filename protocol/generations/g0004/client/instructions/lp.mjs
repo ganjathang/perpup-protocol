@@ -5,10 +5,10 @@
 // what every instruction on a pool shares: wrapper, pool, shareMint, market, portfolio, price, mintRef,
 // rewardRecipient, feeEscrow, releaseEscrow, depositEscrow, shareEscrow, dex, vault, quoteMint, tokenProgram,
 // core. A lot is named only where the request has one.
-import {SYSTEM_PROGRAM} from '../addresses.mjs';
+import {SYSTEM_PROGRAM, epochEndAddress, lotAddress, requestAddress} from '../addresses.mjs';
 import {pack} from '../bytes.mjs';
 import {CONDITION} from '../portfolio-assert.mjs';
-import {REQUEST_KIND, epochEndAddress, lotAddress, requestAddress} from '../pool-accounts.mjs';
+import {REQUEST_KIND} from '../pool-accounts.mjs';
 import {REDEEM_FLAGS} from '../pool-values.mjs';
 import {payer as paying, readonly, signer, writable} from './metas.mjs';
 

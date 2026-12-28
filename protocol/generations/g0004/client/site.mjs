@@ -6,26 +6,19 @@
 // that disagrees with the records: a pool names its release, the release its programs and accounts, and the curve its
 // pool.
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
-import {curveAddresses} from '../../g0003/client/addresses.mjs';
 import {poolContext} from '../../g0003/client/pool-context.mjs';
-import {findProgramAddress} from '../../../../client/lib/solana.mjs';
-import {TOKEN_PROGRAM} from './addresses.mjs';
-import {pack} from './bytes.mjs';
+import {ATA_PROGRAM, SYSTEM_PROGRAM, TOKEN_PROGRAM, curveAddresses, poolAddresses, tokenAccountOf} from './addresses.mjs';
 import {readMarket, readPortfolio} from './core-accounts.mjs';
 import {deploymentOf, lineOfDex} from './deployments.mjs';
 import {fields} from './records.mjs';
-import {poolAddresses} from './graduation.mjs';
 import {readPrice, readReference, readShares} from './pool-accounts.mjs';
 import {asFound} from './pool-values.mjs';
 import {readMint, readTokenAccount} from './token-accounts.mjs';
 
-const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
-const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 export const TOKEN_ACCOUNT_SIZE = 165;
 const INITIALIZED = 1;
 
-export const tokenAccountOf = (owner, mint) =>
-  findProgramAddress([owner, TOKEN_PROGRAM, mint].map(key => pack(['key', key])), ATA_PROGRAM).address;
+export {tokenAccountOf};
 
 /** Creates the owner's associated token account where it is missing. */
 export function createTokenAccount(owner, mint) {

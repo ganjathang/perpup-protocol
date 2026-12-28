@@ -3,13 +3,13 @@
 
 // Commands on a pool. Nothing that gives something up is signed without the holder's figures: a redemption names its
 // least payment and the most unpaid gain it gives up, and is all or nothing unless `flags` says otherwise.
-import {oracleAuthorityAddress} from './addresses.mjs';
+import {lotAddress, oracleAuthorityAddress, requestAddress} from './addresses.mjs';
 import {withRefreshes} from './attempt.mjs';
 import {FEED} from './adapter-accounts.mjs';
 import {recordPrice, refreshMarket} from './instructions/adapter.mjs';
 import * as lp from './instructions/lp.mjs';
 import {freeLot} from './lots.mjs';
-import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, lotAddress, readRecord, requestAddress} from './pool-accounts.mjs';
+import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readRecord} from './pool-accounts.mjs';
 import {REDEEM_FLAGS, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
 import {need, portfolioAfter, portfolioOf, refreshed} from './refreshed.mjs';

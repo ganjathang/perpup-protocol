@@ -3,12 +3,10 @@
 
 // Graduation in two steps: the pool's addresses and record, the quantities the Wrapper derives, and the
 // choice of a reservation. All numbers are BigInt.
-import {findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 import {SIZE, readMarket, takesOpenings} from './core-accounts.mjs';
-import {SYSTEM_PROGRAM} from './addresses.mjs';
+import {SYSTEM_PROGRAM, reservedMarketAddress} from './addresses.mjs';
 import {SIDE, largestFill} from './matcher.mjs';
-import {pack} from './bytes.mjs';
 import {fields} from './records.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
@@ -21,26 +19,7 @@ export const REUSE_SLOTS = POLICY.MARKET_MAX_STALENESS_SLOTS / 2n;
 /** How many numbers are read at once when a reservation is searched. */
 export const PAGE = 16;
 
-const derive = (program, tag, ...seeds) => findProgramAddress([Buffer.from(tag), ...seeds], program);
-const key = value => pack(['key', value]);
 
-export const reservedMarketAddress = (wrapper, pool, number) => derive(wrapper, 'mrkt', key(pool), pack(['u64', number])).address;
-
-/** Every address of the pool of `{mint, epoch}` and of its reservation `number`, with the bumps in the Wrapper's order. */
-export function poolAddresses(wrapper, adapterProgram, mint, epoch, number) {
-  const pool = derive(wrapper, 'curv', key(mint), pack(['u16', epoch]));
-  const own = tag => derive(wrapper, tag, key(pool.address));
-  const numbered = tag => derive(wrapper, tag, key(pool.address), pack(['u64', number]));
-  const reserveReceiver = own('escr');
-  const market = numbered('mrkt');
-  const adapterState = numbered('adpt');
-  const found = {
-    pool, reserveReceiver, market, adapterState, oracleAuthority: derive(adapterProgram, 'orac', key(adapterState.address)),
-    rewardRecipient: own('rwrd'), portfolio: own('pfl_'), matcherContext: derive(wrapper, 'mctx', key(pool.address), pack(['u32', 0])),
-    depositEscrow: own('desc'), shareEscrow: own('sesc'), releaseEscrow: own('resc'), feeEscrow: own('fesc'),
-  };
-  return {...Object.fromEntries(Object.entries(found).map(([name, {address}]) => [name, address])), number, bumps: Object.values(found).map(({bump}) => bump)};
-}
 
 const POOL = {bump: ['u8', 8], rewardBump: ['u8', 9], unit: ['i8', 10], epoch: ['u16', 12], mint: ['key', 16], curve: ['key', 48], shareMint: ['key', 80],
   market: ['key', 112], portfolio: ['key', 144], matcherContext: ['key', 176], adapterState: ['key', 208], price: ['key', 240], mintRef: ['key', 272],

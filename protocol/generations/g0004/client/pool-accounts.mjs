@@ -3,8 +3,6 @@
 
 // The records of a pool's share accounting: the pool words that graduation leaves at zero, requests, lots
 // and epoch ends, and their addresses. All 64-bit values are BigInt.
-import {findProgramAddress} from '../../../../client/lib/solana.mjs';
-import {pack} from './bytes.mjs';
 import {fields} from './records.mjs';
 import {readPool} from './graduation.mjs';
 
@@ -46,9 +44,3 @@ export function readRecord(kind, account, wrapper) {
   return fields(list, account.data);
 }
 
-const derive = (wrapper, tag, ...seeds) => findProgramAddress([Buffer.from(tag), ...seeds], wrapper).address;
-const key = value => pack(['key', value]);
-
-export const requestAddress = (wrapper, pool, user, nonce) => derive(wrapper, 'lprq', key(pool), key(user), pack(['u32', nonce]));
-export const lotAddress = (wrapper, pool, holder, number) => derive(wrapper, 'lot_', key(pool), key(holder), pack(['u32', number]));
-export const epochEndAddress = (wrapper, pool, epoch) => derive(wrapper, 'lend', key(pool), pack(['u64', epoch]));
