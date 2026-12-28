@@ -366,10 +366,11 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
   none on a request that goes back.
 - A request is **in full or nothing** unless its flags say otherwise: `2` takes what is free, `1` accepts a payment of
   nothing, `3` both. With no share to burn everything goes back, whatever the flags.
-- `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion:
-  `pay * asked >= minOut * burned`.
+- `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion. The least
+  payment is `ceil(minOut * burned / asked)`, and the most unpaid gain given up is `floor(maxForfeit * burned / asked)`.
 - A pool with `E = 0` burns the shares of a request that accepts nothing.
-- A request is priced within 1,500 slots of being made. After that it goes back.
+- A request is priced within 1,500 slots of being made. At age 1,500 slots anyone can execute it to return the escrowed
+  asset to the holder without pricing, even if a movement limit is armed.
 - What is free goes to whoever executes first. **There is no date for the rest**: it becomes free when the pool's
   position gets smaller, when others deposit, when the pool gains, or when the market is resolved.
 
@@ -736,8 +737,11 @@ Before signing, the client prints one `summary` entry for each instruction. The 
 curve or pool for a market command, or the portfolio and DEX for a portfolio-wide command. Amounts, limits, accounts
 and request numbers come from the instructions and, for `execute`, `cancel` and `collect`, from the request's record.
 For a g0004 redemption request or execution, the summary gives the coin, pool and market, shares requested, maximum
-shares burned, the least payment for all requested shares, and the exit fee rate. `atCurrentMark` estimates the shares
-burned and kept, the payment and the fee using the signed limits. It gives the reason when a quote is unavailable.
+shares burned, execution mode, limits for all requested shares, and the exit fee rate. `atCurrentMark` estimates the shares
+burned and kept, payment, fee, unpaid gain and buffer given up. It shows the limits for the estimated burn, so a request
+for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. If the estimate burns the last shares
+and leaves a buffer, the summary warns that it can go to the treasury and suggests how many shares to keep.
+It gives the reason when a quote is unavailable.
 Execution uses the pool and price at execution time, and an expired or ended request returns all its shares. A direct
 redemption of an ended market charges no exit fee.
 The preview includes the fee and the rent in lamports for every account it creates, including your token accounts. The rent

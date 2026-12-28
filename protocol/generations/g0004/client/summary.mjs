@@ -11,7 +11,7 @@ import {unpack} from './bytes.mjs';
 import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
-import {REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS} from './pool-values.mjs';
+import {REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
 const key32 = (data, at) => unpack('key', data, at);
@@ -87,9 +87,7 @@ async function recordAt(site, node, kind, address) {
   if (!record) throw new Error(`there is no such ${kind} at ${address}`);
   return record;
 }
-const requested = record => (record.kind === REQUEST_KIND.deposit
-  ? {holds: `${record.amount} USDC base units`, leastReceived: `${record.minOut} shares`}
-  : {holds: `${record.amount} shares`, leastReceived: `${record.minOut} USDC base units`});
+const heldByRequest = record => `${record.amount} ${record.kind === REQUEST_KIND.deposit ? 'USDC base units' : 'shares'}`;
 
 async function requestAt(site, node, address, pool) {
   const record = await recordAt(site, node, 'request', address);
@@ -99,9 +97,19 @@ async function requestAt(site, node, address, pool) {
 
 async function redemptionFields(limits, quote, record) {
   const {shares, minOut, maxForfeit, flags} = limits;
-  return {shares, burnedAtMostShares: shares, leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUp: maxForfeit, flags,
-    redemptionMode: flags & REDEEM_FLAGS.takeFree ? 'take what is free' : 'in full or nothing',
-    exitFeeBps: REDEEM_EXIT_FEE_BPS, ...(quote && {atCurrentMark: await quote(limits, record)})};
+  const partial = (flags & REDEEM_FLAGS.takeFree) !== 0;
+  const signed = {shares, burnedAtMostShares: shares, flags, redemptionMode: partial ? 'take what is free' : 'in full or nothing',
+    acceptsNothing: (flags & REDEEM_FLAGS.acceptZero) !== 0,
+    forAllRequestedShares: {leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit},
+    exitFeeBps: REDEEM_EXIT_FEE_BPS};
+  if (partial) signed.partialFillRule = 'Multiply each signed limit by shares burned / shares requested. '
+    + 'Round the least payment up and the largest unpaid gain given up down.';
+  if (quote) {
+    const preview = await quote(limits, record);
+    signed.atCurrentMark = preview.sharesBurned > 0n
+      ? {...preview, limitsForSharesBurned: redemptionLimitsForBurn(limits, preview.sharesBurned)} : preview;
+  }
+  return signed;
 }
 
 /** The Wrapper's instructions. Those that the released line's table does not replace name the same accounts in the same places there. */
@@ -129,14 +137,15 @@ const WRAPPER = {
   21: async ({site, node, key, released, quoteRedemption}) => {
     const record = await requestAt(site, node, key(14), key(1));
     const redemption = !released && record.kind === REQUEST_KIND.redemption
-      ? await redemptionFields({...record, shares: record.amount}, quoteRedemption, record) : {};
+      ? await redemptionFields({...record, shares: record.amount}, quoteRedemption, record)
+      : {leastReceived: `${record.minOut} ${record.kind === REQUEST_KIND.deposit ? 'shares' : 'USDC base units'}`};
     return step('executes a request', {coin: site.mint, pool: key(1), market: key(3), nonce: record.nonce,
-      request: key(14), ...requested(record), ...redemption, usdcTo: key(16), sharesTo: key(17)});
+      request: key(14), holds: heldByRequest(record), ...redemption, usdcTo: key(16), sharesTo: key(17)});
   },
   22: async ({site, node, key}) => {
     const record = await requestAt(site, node, key(5), key(1));
     return step('cancels a request', {coin: site.mint, pool: key(1), market: key(2), nonce: record.nonce,
-      request: key(5), returns: requested(record).holds, to: key(8)});
+      request: key(5), returns: heldByRequest(record), to: key(8)});
   },
   23: async ({site, node, key}) => {
     const record = await requestAt(site, node, key(2), key(1));

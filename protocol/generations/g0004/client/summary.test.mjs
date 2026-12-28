@@ -46,8 +46,10 @@ test('a g0004 redemption request is read back with ten accounts and no lot', asy
   const site = {...SITE, wrapper: c.wrapper};
   const {summary, accounts} = await describe(site, null, [built]);
   assert.deepEqual(summary, [{does: 'asks to redeem', coin: SITE.mint, pool: c.pool, market: c.market, shares: 1_000n,
-    burnedAtMostShares: 1_000n, from: address(9), leastUsdcBaseUnits: 990n, mostUnpaidGainGivenUp: 5n,
-    flags: 2, redemptionMode: 'take what is free', exitFeeBps: 20n,
+    burnedAtMostShares: 1_000n, from: address(9), flags: 2, redemptionMode: 'take what is free', acceptsNothing: false,
+    forAllRequestedShares: {leastUsdcBaseUnits: 990n, mostUnpaidGainGivenUpUsdcBaseUnits: 5n},
+    partialFillRule: 'Multiply each signed limit by shares burned / shares requested. Round the least payment up and the largest unpaid gain given up down.',
+    exitFeeBps: 20n,
     paidTo: address(8), sharesReturnedTo: address(9), nonce: 3, request: built.keys[4].pubkey}]);
   assert.deepEqual(accounts, [{for: 'request', size: 208, lamports: 2_300n}]);
   for (const data of [[13], [14]]) {

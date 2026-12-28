@@ -10,6 +10,19 @@ impl World {
     fn agrees(&self, coin: Coin, label: &str) -> (String, Option<u64>) {
         let row = self.row(coin, "carol", "deposit request");
         let (send, code) = (row["send"].as_str().unwrap_or("-").to_string(), row["waits"]["code"].as_u64());
+        if row["state"] == "pricing window expired, anyone can return this request" {
+            assert_eq!(send, "execute", "{label}");
+            assert!(row["waits"].is_null(), "{label}");
+            let mut execute = self.command(coin, "carol", "execute", serde_json::json!({ "nonce": 101 }));
+            let instruction = execute.iter_mut().find(|ix| ix.program_id == wrapper() && ix.data == [21]).unwrap();
+            instruction.accounts[0].pubkey = at("alice");
+            let mut world = self.clone();
+            let before = world.tokens(quote_of("carol"));
+            let done = world.sends("alice", &execute);
+            assert!(done.accepted, "{label}: told anyone can return it, got {}", done.error);
+            assert_eq!(world.tokens(quote_of("carol")) - before, 25 * USDC, "{label}");
+            return (send, code);
+        }
         let ixs = self.command(coin, "carol", "cancel", serde_json::json!({ "nonce": 101 }));
         let out = self.clone().sends("carol", &ixs);
         match (send.as_str(), code) {
@@ -61,7 +74,7 @@ fn guidance_with_a_price_for_the_request() {
     let window = posted.0 - made.0;
     assert!(window < 1_499, "{window}");
     assert_eq!(world.at_age(made, 1_499, 600).agrees(coin, "the last slot of the window"), told("-", None));
-    assert_eq!(world.at_age(made, 1_500, 601).agrees(coin, "after the window"), told("cancel", None));
+    assert_eq!(world.at_age(made, 1_500, 601).agrees(coin, "after the window"), told("execute", None));
 }
 
 #[test]
@@ -75,7 +88,9 @@ fn guidance_while_a_movement_limit_is_armed() {
     let armed = world.now().1 - made.1;
     assert_eq!(world.at_age(made, 286, 115).agrees(coin, "armed"), told("-", Some(1438)));
     assert_eq!(world.at_age(made, 300, armed + 1_199).agrees(coin, "still armed"), told("-", Some(1438)));
-    assert_eq!(world.at_age(made, 3_000, armed + 1_200).agrees(coin, "lapsed"), told("cancel", None));
-    assert_eq!(world.at_age(made, 3_428, armed + 100).agrees(coin, "armed before the return"), told("-", Some(1438)));
-    assert_eq!(world.at_age(made, 3_429, armed + 100).agrees(coin, "return"), told("cancel", None));
+    assert_eq!(world.at_age(made, 300, armed + 1_200).agrees(coin, "lapsed"), told("cancel", None));
+    assert_eq!(world.at_age(made, 1_499, armed + 100).agrees(coin, "armed inside the pricing window"), told("-", Some(1438)));
+    assert_eq!(world.at_age(made, 1_500, armed + 100).agrees(coin, "armed after the pricing window"), told("execute", None));
+    assert_eq!(world.at_age(made, 3_428, armed + 100).agrees(coin, "armed before anyone can cancel"), told("execute", None));
+    assert_eq!(world.at_age(made, 3_429, armed + 100).agrees(coin, "anyone can cancel or execute"), told("execute", None));
 }

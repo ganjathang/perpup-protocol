@@ -205,6 +205,11 @@ export function lastShares(values, extinguished, held) {
   return {buffer, keep: smaller(held, rest), capped: rest > held};
 }
 
+/** The signed limits for a positive burn, rounded towards the holder's bounds. */
+export function redemptionLimitsForBurn({shares, minOut, maxForfeit}, burned) {
+  return {leastUsdcBaseUnits: up(minOut * burned, shares), mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit * burned / shares};
+}
+
 /**
  * What an execution does with a redemption request of `shares`: `burned` shares end and `kept` go back to the
  * holder. `pay` is what arrives, `gross - fee`; the fee stays in the pool, and is nothing when the last share ends.

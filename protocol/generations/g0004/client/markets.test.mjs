@@ -326,8 +326,8 @@ test('current request bytes bind both redemption modes and their limits to each 
       wireFlags(request, [0], [0, 1, 3, 4, 5, 6]);
       const shown = summary.at(-1);
       assert.deepEqual([shown.coin, shown.curve, shown.pool, shown.market, shown.request], [SITE.mint, curve, pool, market, requestKey]);
-      assert.deepEqual([shown.shares, shown.burnedAtMostShares, shown.leastUsdcBaseUnits, shown.mostUnpaidGainGivenUp, shown.flags],
-        [shares, shares, minOut, maxForfeit, flags ?? 0]);
+      assert.deepEqual([shown.shares, shown.burnedAtMostShares, shown.flags], [shares, shares, flags ?? 0]);
+      assert.deepEqual(shown.forAllRequestedShares, {leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit});
       assert.equal(shown.redemptionMode, flags === 2 ? 'take what is free' : 'in full or nothing');
       assert.equal(shown.exitFeeBps, 20n);
       const {sharesBurned, sharesKept, paymentUsdcBaseUnits, exitFeeUsdcBaseUnits} = shown.atCurrentMark;
@@ -348,26 +348,113 @@ test('current request bytes bind both redemption modes and their limits to each 
   }
 });
 
-test('execution shows the redemption in the selected pool and returns all shares when it expires', async () => {
+test('execution shows the signed limits for the shares burned and returns all shares when it expires', async () => {
   const {accounts, markets: [other, selected], node} = world({graduated: true});
   const {pool, market, userShares} = selected;
-  fundPosition(accounts, selected, 200n);
+  fundPosition(accounts, selected, 60n);
+  const maker = accounts.get(selected.maker).data;
+  maker.writeBigUInt64LE(1_000n, 104);
+  maker.writeBigUInt64LE(0n, 112);
+  maker.writeBigUInt64LE(3n, 200);
+  accounts.get(market).data.writeBigUInt64LE(17n, 392);
   const nonce = 8;
   const request = pda(SITE.wrapper, 'lprq', keyBytes(pool), keyBytes(WALLET), le(nonce, 4));
-  accounts.set(request, record(SITE.wrapper, 208, 'PULPRQ02', [[16, pool], [48, WALLET], [80, ata(SITE.quoteMint)], [112, userShares]],
-    [[9, 1, 1], [10, 2, 1], [12, nonce, 4], [144, 600n], [152, 1_000n], [160, 90n], [200, 27n]]));
+  const pending = record(SITE.wrapper, 208, 'PULPRQ02', [[16, pool], [48, WALLET], [80, ata(SITE.quoteMint)], [112, userShares]],
+    [[9, 1, 1], [10, 2, 1], [12, nonce, 4], [144, 1_000n], [152, 998n], [160, 90n], [200, 3n]]);
+  accounts.set(request, pending);
   await assert.rejects(transaction(COIN, node, WALLET, 'execute', {market: other.pool, nonce}), /no such request/);
   const args = {market, nonce};
   const {summary} = await transaction(COIN, node, WALLET, 'execute', args);
   const step = summary.at(-1);
   assert.deepEqual([step.coin, step.curve, step.pool, step.market, step.request], [SITE.mint, selected.curve, pool, market, request]);
-  assert.deepEqual([step.shares, step.burnedAtMostShares, step.leastUsdcBaseUnits, step.mostUnpaidGainGivenUp], [600n, 600n, 1_000n, 27n]);
-  assert.deepEqual(step.atCurrentMark, {sharesBurned: 334n, sharesKept: 266n, paymentUsdcBaseUnits: 833n, exitFeeUsdcBaseUnits: 2n});
+  assert.deepEqual(step.forAllRequestedShares, {leastUsdcBaseUnits: 998n, mostUnpaidGainGivenUpUsdcBaseUnits: 3n});
+  assert.equal(step.leastReceived, undefined);
+  assert.equal(step.redemptionMode, 'take what is free');
+  assert.deepEqual(step.atCurrentMark, {sharesBurned: 500n, sharesKept: 500n, paymentUsdcBaseUnits: 499n, exitFeeUsdcBaseUnits: 1n,
+    unpaidGainGivenUpUsdcBaseUnits: 1n, bufferGivenUpUsdcBaseUnits: 9n,
+    limitsForSharesBurned: {leastUsdcBaseUnits: 499n, mostUnpaidGainGivenUpUsdcBaseUnits: 1n}});
+
+  const returned = {sharesBurned: 0n, sharesKept: 1_000n, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
+    unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n};
+  pending.data.writeBigUInt64LE(999n, 152);
+  const roundsUp = await transaction(COIN, node, WALLET, 'execute', args);
+  assert.deepEqual(roundsUp.summary.at(-1).atCurrentMark, returned);
+  pending.data.writeBigUInt64LE(998n, 152);
+  pending.data[10] = 0;
+  const fullOnly = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
+  assert.equal(fullOnly.redemptionMode, 'in full or nothing');
+  assert.deepEqual(fullOnly.atCurrentMark, returned);
+  pending.data[10] = 2;
   node.clock = async () => ({slot: 1_590n, now: 0n});
   const expired = await transaction(COIN, node, WALLET, 'execute', args);
-  assert.deepEqual(expired.summary.at(-1).atCurrentMark, {
-    sharesBurned: 0n, sharesKept: 600n, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
-  });
+  assert.deepEqual(expired.summary.at(-1).atCurrentMark, returned);
+});
+
+test('redemption signing previews warn when the last shares would leave the buffer without a holder', async t => {
+  const {accounts, markets: [selected], node, rpc} = world({graduated: true});
+  const {pool, market, userShares, maker} = selected;
+  accounts.get(maker).data.writeBigUInt64LE(1_000n, 104);
+  accounts.get(market).data.writeBigUInt64LE(17n, 392);
+  const nonce = 8;
+  const args = {market, nonce, shares: 1_000n, minOut: 1_000n, maxForfeit: 0n};
+  const ask = await transaction(COIN, node, WALLET, 'request-redeem', args);
+  const request = ask.summary.at(-1).request;
+  accounts.set(request, record(SITE.wrapper, 208, 'PULPRQ02', [[16, pool], [48, WALLET], [80, ata(SITE.quoteMint)], [112, userShares]],
+    [[9, 1, 1], [12, nonce, 4], [144, args.shares], [152, args.minOut], [160, 90n]]));
+  const execute = await transaction(COIN, node, WALLET, 'execute', {market, nonce});
+  for (const {summary} of [ask, execute]) {
+    const preview = summary.at(-1).atCurrentMark;
+    assert.deepEqual([preview.sharesBurned, preview.bufferGivenUpUsdcBaseUnits, preview.exitFeeUsdcBaseUnits], [1_000n, 17n, 0n]);
+    assert.match(preview.lastShareWarning.message, /last shares.*buffer.*treasury/);
+    assert.equal(preview.lastShareWarning.suggestedSharesToKeep, 17n);
+  }
+  const kept = await transaction(COIN, node, WALLET, 'request-redeem', {...args, shares: 999n, minOut: 0n});
+  assert.equal(kept.summary.at(-1).atCurrentMark.lastShareWarning, undefined);
+
+  const dir = mkdtempSync(join(tmpdir(), 'perpup-redeem-preview-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const configFile = join(dir, 'site.json');
+  writeFileSync(configFile, JSON.stringify(CONFIG));
+  const printed = [];
+  assert.equal(await run(['request-redeem', '--market', market, '--wallet', WALLET, '--shares', '1000', '--min', '1000',
+    '--max-forfeit', '0', '--nonce', '8', '--config', configFile, '--rpc', 'https://node.invalid'],
+  {connectionOf: () => rpc, print: value => printed.push(JSON.parse(value)), note: () => {}}), 0);
+  const preview = printed[0].summary.at(-1).atCurrentMark;
+  assert.equal(preview.lastShareWarning.suggestedSharesToKeep, '17');
+  assert.equal(preview.bufferGivenUpUsdcBaseUnits, '17');
+});
+
+test('status offers immediate execution of an expired request with an armed movement limit', async () => {
+  const {accounts, markets: [selected], node} = world({graduated: true});
+  const {pool, market, price, userShares} = selected;
+  const shown = record(FEED, 304, 0);
+  createHash('sha256').update('account:PriceUpdateV2').digest().copy(shown.data, 0, 0, 8);
+  accounts.set(price, shown);
+  accounts.get(mintRef).data[13] = 1;
+  accounts.get(mintRef).data.writeBigInt64LE(25n, 136);
+  const nonce = 8;
+  const request = pda(SITE.wrapper, 'lprq', keyBytes(pool), keyBytes(WALLET), le(nonce, 4));
+  accounts.set(request, record(SITE.wrapper, 208, 'PULPRQ02', [[16, pool], [48, WALLET], [80, ata(SITE.quoteMint)], [112, userShares]],
+    [[12, nonce, 4], [144, 125n], [160, 90n]]));
+  const row = async () => (await holdings(COIN, node, WALLET)).find(row => row.request === request);
+  node.clock = async () => ({slot: 1_589n, now: 125n});
+  const armed = (await row()).waits;
+  assert.equal(armed.code, 1438);
+  assert.match(armed.reason, /execute from slot 1590/);
+
+  const simulate = node.simulate;
+  node.simulate = (instructions, ...rest) => {
+    assert.ok(!instructions.some(ix => ix.programId === SITE.wrapper && ix.data[0] === 21), 'an expired request needs no execution trial');
+    return simulate(instructions, ...rest);
+  };
+  for (const slot of [1_590n, 3_518n]) {
+    node.clock = async () => ({slot, now: 125n});
+    const expired = await row();
+    assert.deepEqual([expired.market, expired.send, expired.waits], [market, 'execute', null]);
+    assert.match(expired.state, /anyone can return/);
+  }
+  accounts.delete(price);
+  assert.equal((await row()).send, 'execute');
 });
 
 test('a refused pool refresh leaves status and the signed limits visible without quoting money', async () => {
@@ -381,7 +468,7 @@ test('a refused pool refresh leaves status and the signed limits visible without
   assert.deepEqual(row.liquidity, {unavailable: 'the refresh of the pool could not be simulated (107)'});
   const {summary} = await transaction(site, node, WALLET, 'request-redeem',
     {shares: 600n, minOut: 1_000n, maxForfeit: 27n, nonce: 8, flags: 2});
-  assert.equal(summary.at(-1).leastUsdcBaseUnits, 1_000n);
+  assert.equal(summary.at(-1).forAllRequestedShares.leastUsdcBaseUnits, 1_000n);
   assert.deepEqual(summary.at(-1).atCurrentMark, row.liquidity);
 });
 
