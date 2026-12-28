@@ -49,8 +49,11 @@ const USAGE = `Usage: node exit-cli.mjs status|${COMMANDS.join('|')} --rpc URL -
        node exit-cli.mjs abandon SIGNATURE --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
   [--send] [--again SIGNATURE] [--journal FILE] [--check-rpc URL] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--limit PRICE] [--nonce N] [--lot N]
   [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
-A redemption needs --min and --max-forfeit and is all or nothing (--flags 4); --flags 0 allows locking, 1 allows locking
-and accepts a payment of nothing, 5 accepts nothing without locking. Amounts are in base units (6 decimals).
+A redemption needs --min and --max-forfeit, both for all the shares named, and is paid in full or not at all. --flags 2 takes
+what is free and returns the other shares, 1 accepts a payment of nothing, 3 is both. A priced redemption leaves an exit fee in
+the pool; a redemption in an ended market pays none. In a pool of the released line --flags is 4 (all or nothing, the default),
+0 (allows locking), 1 or 5 instead, and only there are --lot, settle-locked and collect-locked used.
+Amounts are in base units (6 decimals).
 A command that has landed is sent again only with --again and the signature of its latest landing. A signature that is not found is ended only by abandon.
 --check-rpc is a second node that is asked for a signature the first does not find.
 Exit codes: 0 done, 1 refused, failed or not sent, 3 undecided.`;

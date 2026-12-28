@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {SITE, address} from './exit-fixtures.mjs';
 import {CURRENT} from './lines.mjs';
 import {describe} from './summary.mjs';
+import * as lp from './instructions/lp.mjs';
 
 const ORDER = 18;
 const [WALLET, TAKER, MAKER, CONTEXT] = [51, 52, 53, 54].map(address);
@@ -31,5 +32,21 @@ test('a trade whose data are not one order for each market is not told, so not s
   const row = built.data.subarray(1 + ORDER, 1 + 2 * ORDER);
   for (const data of [Buffer.concat([built.data, row]), Buffer.concat([built.data, Buffer.alloc(1)]), built.data.subarray(0, -ORDER)]) {
     await assert.rejects(describe(SITE, {}, [{...built, data}]), /one order for each market/);
+  }
+});
+
+test('a redemption request is read back as built, with nine accounts and no lot, and the released line keeps its own', async () => {
+  const c = {wrapper: address(1), pool: address(2), market: address(3), shareEscrow: address(4), shareMint: address(5), tokenProgram: address(6)};
+  const user = address(7);
+  const built = lp.requestRedeem(c, {user, userQuote: address(8), userShares: address(9), shares: 1_000n, minOut: 990n, flags: 2, nonce: 3,
+    maxForfeit: 5n, fund: 2_300n});
+  assert.equal(built.keys.length, 10);
+  assert.equal(built.data.length, 38);
+  const {summary, accounts} = await describe({wrapper: c.wrapper}, null, [built]);
+  assert.deepEqual(summary, [{does: 'asks to redeem', shares: 1_000n, from: address(9), leastUsdcBaseUnits: 990n, mostUnpaidGainGivenUp: 5n,
+    flags: 2, paidTo: address(8), sharesReturnedTo: address(9), nonce: 3, request: built.keys[4].pubkey}]);
+  assert.deepEqual(accounts, [{for: 'request', size: 208, lamports: 2_300n}]);
+  for (const data of [[13], [14]]) {
+    await assert.rejects(describe({wrapper: c.wrapper}, null, [{programId: c.wrapper, keys: built.keys, data: Buffer.from(data)}]), /cannot be told/);
   }
 });

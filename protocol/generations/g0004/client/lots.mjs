@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The number of a new lot. A lot stands at an address of its pool, its holder and its number, in every lock epoch, so a
+// Lots, which the released line alone has. The number of a new lot: a lot stands at an address of its pool, its holder and its number, in every lock epoch, so a
 // number is taken from the request that reserves it until that lot is closed: by a collection, or by a request that ends
 // without a locked part. Only the chain knows which are taken; a counter kept in a tab does not know the other tab.
 const NUMBERS = 2 ** 32;
@@ -26,3 +26,6 @@ export function freeLot({lots, requests = [], from = anywhere()}) {
   }
   throw new Error('every lot number of this holder is taken');
 }
+
+/** A holder's part of a settled cohort. */
+export const lotPayment = ({start, lock}, {shares, payment}) => payment * (start + lock) / shares - payment * start / shares;

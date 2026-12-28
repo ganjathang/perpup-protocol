@@ -7,7 +7,7 @@ import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {epochEndAddress} from '../../g0003/client/addresses.mjs';
 import * as lp from '../../g0003/client/instructions/lp.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
-import {lotPayment} from './pool-values.mjs';
+import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE} from './pool-accounts.mjs';
 import {settlementCause} from './settlement-causes.mjs';
 import {endBlockers, endInstructions, endStep, settlement} from './released-end.mjs';

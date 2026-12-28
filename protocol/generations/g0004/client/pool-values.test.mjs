@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {ZERO_KEY} from './bytes.mjs';
-import {afterClaim, asFound, givenUp, lastShares, markSteps, resolvedRedemption, settledFees, settlement} from './pool-values.mjs';
+import {REDEEM_FLAGS, afterClaim, asFound, freeQuote, givenUp, lastShares, markSteps, positionValue, redemptionOutcome, resolvedRedemption, settledFees} from './pool-values.mjs';
+import {policyConstants} from '../sources/policy/commitment.mjs';
 
 test('a sum above 64 bits is not told as part of the buffer', () => {
   const values = {total: 1n, equity: (1n << 64n) - 2n, profit: 2n, buffer: 0n};
@@ -63,14 +65,14 @@ test('only an active market has mark steps left', () => {
 // Ten contracts short from 50 with 100 USDC locked for them, and the mark at 70: 200 USDC are lost.
 const K = price => price * 10_000n;
 const short = (state, capital, more = {}) => ({
-  pool: {market: 'M', marketId: 1n, lockedShares: 5n, feeCarry: 0n}, dex: 'D', shareSupply: 100n,
+  pool: {market: 'M', marketId: 1n, feeCarry: 0n}, dex: 'D', shareSupply: 100n,
   market: {state, dex: 'D', marketId: 1n, markPrice: 70_000_000n, kLong: K(70_000_000n), kShort: -K(70_000_000n) + K(100_000_000n),
     lastOracleSlot: 1_000n, maxStaleness: 9_000n, oiLong: 10_000_000n, oiShort: 10_000_000n, rawBasisLong: 10_000_000n,
     rawBasisShort: 10_000_000n, activeLegs: 2n, rewardAccrued: 0n, buffer: 0n, ...more},
   portfolio: {dex: 'D', capital, legs: [{market: 'M', marketId: 1n, side: 2, rawBasis: 10_000_000n, entryK: K(50_000_000n), posPnl: 0n, lockedMm: 100_000_000n}]},
 });
 const clock = {slot: 1_001n, now: 0n};
-const nextSteps = (inputs, at = clock) => [settlement(inputs, at).waits, resolvedRedemption(inputs, at, 1n).waits];
+const nextSteps = (inputs, at = clock) => [resolvedRedemption(inputs, at, 1n).waits];
 
 test('a pool that Core cannot refresh takes Core\'s liquidate next', () => {
   for (const state of ['active', 'windDown']) {
@@ -114,4 +116,28 @@ test('no liquidation is named where Core would not find the position or a price'
   ];
   for (const inputs of others) for (const waits of nextSteps(inputs)) assert.notEqual(waits.send, 'liquidate');
   for (const waits of nextSteps(short('windDown', 0n, {markPrice: 0n}))) assert.equal(waits.send, 'liquidate');
+});
+
+// The arithmetic of a redemption against the reference model and its vectors, at the reserve of the policy.
+test('a redemption is what the reference model says', () => {
+  const [{reserveBps, cases}] = JSON.parse(readFileSync(new URL('../model/redeem-vectors.json', import.meta.url), 'utf8'));
+  assert.equal(BigInt(reserveBps), BigInt(Object.fromEntries(policyConstants()).LP_RESERVE_POSITION_BPS));
+  for (const found of cases) {
+    const [capital, supply, contracts, mark, shares, minOut] = ['capital', 'supply', 'contracts', 'mark', 'shares', 'minOut'].map(name => BigInt(found[name]));
+    const own = {side: 1, rawBasis: contracts};
+    const value = positionValue({state: 'active', rawBasisLong: contracts, oiLong: contracts, markPrice: mark}, contracts ? own : undefined);
+    const available = freeQuote({capital, equity: capital, margin: 0n, value});
+    assert.equal(available, BigInt(found.expected.free), found.name);
+    const outcome = redemptionOutcome({total: supply, equity: capital, profit: 0n, buffer: 0n, available}, {shares, minOut, flags: found.flags, maxForfeit: 0n});
+    for (const name of ['burned', 'kept', 'gross', 'fee', 'pay']) assert.equal(outcome[name], BigInt(found.expected[name]), `${found.name}: ${name}`);
+    assert.equal(outcome.returned, found.expected.returned !== null, found.name);
+  }
+});
+
+test('a position that auto-deleveraging scaled counts with the contracts it is worth', () => {
+  const market = {state: 'active', rawBasisShort: 4n, oiShort: 3n, markPrice: 1_000_000n};
+  assert.equal(positionValue(market, {side: 2, rawBasis: 4n}), 3n);
+  assert.equal(positionValue(market, {side: 2, rawBasis: 1n}), 1n);
+  assert.equal(positionValue({...market, state: 'gone'}, {side: 2, rawBasis: 4n}), 0n);
+  assert.equal(REDEEM_FLAGS.takeFree, 2);
 });
