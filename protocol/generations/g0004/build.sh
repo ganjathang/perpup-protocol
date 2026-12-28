@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
 # Usage: build.sh [--dry-run] [--dev] <work directory outside the repository>
-# Builds the pinned Core and OracleAdapter, our matcher, Register, Curve, Wrapper and Verifier and the harness's test
+# Builds the pinned Core and OracleAdapter, our matcher, the pool price program, Register, Curve, Wrapper and Verifier and the harness's test
 # wallet with certification, checks the Lean interface and all proofs
 # and compares the tables it writes with the ones the client and the harness use. Core and OracleAdapter must have the
 # hashes of harness/pinned.json.
@@ -62,6 +62,7 @@ stage="$work/draft-stage.XXXXXX"
 interface="$here/sources/interface"
 fixtures="$here/client/fixtures"
 matcher="$here/sources/matcher"
+price="$here/sources/price"
 proofs="$here/sources/proofs"
 # The reasoning about single steps: the released line's file, adapted to the runtime of this pin.
 steps="$proofs/Steps.lean"
@@ -135,7 +136,7 @@ run verify_lake_packages "$upstream"
 
 # The modules of upstream and lean-svm that our Lean files import.
 imports="$(sed -nE 's/^import ((Percolator|LeanSVM)\..*)/\1/p' "$interface"/PerpUpG0004/*.lean "$matcher"/PerpUpG0004/Matcher/*.lean \
-  "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier,register,curve}/PerpUpG0004/*/*.lean "$here"/sources/{register,curve}/proofs/*.lean \
+  "$price"/PerpUpG0004/Price/*.lean "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier,register,curve}/PerpUpG0004/*/*.lean "$here"/sources/{register,curve}/proofs/*.lean \
   "$proofs"/*.lean "$here"/../g0003/sources/tools/proofs/*.lean "$interface"/*.lean | sort -u | tr '\n' ' ')"
 # shellcheck disable=SC2086
 run lake_upstream build lean-svm:lean-svm LeanSVM $imports
@@ -214,6 +215,14 @@ program_job "$matcher_path" PerpUpG0004.Matcher.Program PerpUpG0004.Matcher.entr
 for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps; do
   module_job "$matcher_path" "$matcher/proofs" "$stage/matcher" "$module"
 done
+
+# The pool price program. Its keys are Mainnet's and no identity of it is frozen; it has no proofs yet.
+price_path="$stage/price:$lean_path"
+run mkdir -p "$stage/price/PerpUpG0004/Price"
+for module in Ids Layout Math Program; do
+  module_job "$price_path" "$price" "$stage/price" "PerpUpG0004/Price/$module"
+done
+program_job "$price_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so
 
 # The wallet that is a program: test code of the harness, never deployed.
 testing="$here/sources/testing"
@@ -386,7 +395,7 @@ run verify_checkout "$upstream" "$percolator_pin" percolator-lean
 run verify_checkout "$svm" "$svm_pin" lean-svm
 run verify_lake_packages "$upstream"
 built=()
-for program in percolator oracle_adapter matcher register curve wrapper verifier wallet; do
+for program in percolator oracle_adapter matcher price register curve wrapper verifier wallet; do
   built+=("$program.so" "$program.log")
 done
 for fault in $faults; do built+=("faults/fault_$fault.so"); done

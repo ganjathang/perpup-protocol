@@ -11,6 +11,7 @@ components="${PERPUP_COMPONENTS:-$here/../../../.build/generations/g0004/compone
 export PERPUP_CORE_ELF="${PERPUP_CORE_ELF:-$components/percolator.so}"
 export PERPUP_ADAPTER_ELF="${PERPUP_ADAPTER_ELF:-$components/oracle_adapter.so}"
 export PERPUP_MATCHER_ELF="${PERPUP_MATCHER_ELF:-$components/matcher.so}"
+export PERPUP_PRICE_ELF="${PERPUP_PRICE_ELF:-$components/price.so}"
 # Test code: the wallet that is a program, compiled by ../build.sh from ../sources/testing.
 export PERPUP_WALLET_ELF="${PERPUP_WALLET_ELF:-$components/wallet.so}"
 released="$here/../../../.build/generations/g0003"

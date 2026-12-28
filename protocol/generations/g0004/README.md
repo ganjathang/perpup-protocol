@@ -18,6 +18,7 @@ Generation 3 keeps its own tree and pin and does not change.
 | --- | --- |
 | `sources/interface/` | Lean: one file per upstream program (`Core`, `OracleAdapter`, `Token`), proofs that upstream's decoders read our instruction data, and `Emit.lean` |
 | `sources/matcher/` | Lean: the pool's matcher, its rule and its proofs |
+| `sources/price/` | Lean: [the pool price program](sources/price/README.md), a draft without proofs, and its big-integer model |
 | `sources/policy/` | The terms of a new market, the evidence bounds and the graduation's quantities, with their commitment |
 | `sources/wrapper/`, `sources/verifier/` | Lean: the two steps of a graduation, and the checks that the Curve and the Register ask for |
 | `sources/register/`, `sources/curve/` | Lean: the Register and Curve of this line, built on the released ones: offers with their own terms, slots and curves, the mark of an emptied market, and their proofs |
@@ -36,7 +37,7 @@ protocol/generations/g0004/harness/run.sh
 node --test protocol/generations/g0004/client/*.test.mjs
 ```
 
-`build.sh` fetches upstream at the pin, compiles Core, OracleAdapter, the matcher, the Register, the Curve, the Wrapper and the Verifier with certification, checks the Lean files with their proofs, builds the faulty Wrappers that the harness expects to be refused, and
+`build.sh` fetches upstream at the pin, compiles Core, OracleAdapter, the matcher, the pool price program, the Register, the Curve, the Wrapper and the Verifier with certification, checks the Lean files with their proofs, builds the faulty Wrappers that the harness expects to be refused, and
 fails when `client/fixtures/lean.json` is not what Lean writes now. The programs go to `protocol/.build/generations/g0004/components/`.
 
 What imports nothing unfinished runs at the same time, in the order of the `import` lines (`schedule.mjs`): by default on
