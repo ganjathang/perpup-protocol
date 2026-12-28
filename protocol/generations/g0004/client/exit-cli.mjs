@@ -9,10 +9,10 @@ import {readFileSync, realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {Connection, Keypair, decodeBase58, encodeBase58, simulate} from '../../../../client/lib/solana.mjs';
-import {CLOCK_SYSVAR, COMPUTE_BUDGET_PROGRAM} from './addresses.mjs';
+import {CLOCK_SYSVAR, COMPUTE_BUDGET_PROGRAM, curveAddresses} from './addresses.mjs';
 import {isKey, pack} from './bytes.mjs';
 import {LAYOUT_LINES} from './deployments.mjs';
-import {COMMANDS, OPTIONS, siteForCommand, transaction} from './exits.mjs';
+import {COMMANDS, OPTIONS, requireNamedMarket, siteForCommand, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {marketsOf, selectMarket} from './markets.mjs';
 import {offerOfSite} from './site.mjs';
@@ -56,6 +56,7 @@ const USAGE = `Usage: node exit-cli.mjs markets --rpc URL --config FILE
   [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
 A redemption needs --min and --max-forfeit and is all or nothing (--flags 4); --flags 0 allows locking, 1 allows locking
 and accepts a payment of nothing, 5 accepts nothing without locking. Amounts are in base units (6 decimals).
+To send a g0004 market command, name --market or configure terms and epoch.
 A command that has landed is sent again only with --again and the signature of its latest landing. A signature that is not found is ended only by abandon.
 --check-rpc is a second node that is asked for a signature the first does not find.
 Exit codes: 0 done, 1 refused, failed or not sent, 3 undecided.`;
@@ -84,6 +85,9 @@ export function parseSite(text) {
     throw new Error(`Expected "layout" to be "${Object.keys(LAYOUT_LINES).join('" or "')}".`);
   }
   if (layout === 'g0003' && source.terms !== undefined) throw new Error('A market of the released line has no "terms".');
+  if (layout === 'g0004' && source.epoch !== undefined && source.terms === undefined) {
+    throw new Error('A g0004 configuration with "epoch" also needs "terms" with target, curveFee and tradingFee.');
+  }
   if ((layout !== 'g0004' || source.terms !== undefined || source.epoch !== undefined)
       && (!Number.isInteger(source.epoch) || source.epoch < 0 || source.epoch > 65_535)) {
     throw new Error('Expected the epoch of the coin as a number from 0 to 65535.');
@@ -149,6 +153,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   refuseUnused(command, values);
   if (values.market !== undefined && !isKey(values.market)) throw new Error('Expected an address for --market.');
   let site = parseSite(readFileSync(values.config, 'utf8'));
+  if (values.send) requireNamedMarket(site, command, values.market);
   const signer = values.keypair ? Keypair.fromFile(values.keypair) : null;
   if (values.send && !signer) throw new Error('--send needs --keypair.');
   const wallet = signer?.publicKey ?? values.wallet;
@@ -178,9 +183,11 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
     return {instructions: all, simulation, summary: told, shown: {command, wallet, summary: told, funding, feeLamports: FEE_LAMPORTS}};
   };
   if (command !== 'abandon' && !values.send) {
+    const coinOnly = !site.terms && values.market === undefined;
     site = await siteForCommand(site, node, command, values.market);
     const {simulation, shown} = await prepare();
-    print(text({...shown, simulation, sent: false}));
+    const marketFlag = coinOnly && site.terms ? `--market ${curveAddresses(site.curve, offerOfSite(site), site.epoch).curve}` : null;
+    print(text({...shown, ...(marketFlag && {marketFlag}), simulation, sent: false}));
     return simulation.code === null ? 0 : 1;
   }
   const identity = {genesis: await connection.getGenesisHash(), signer: wallet, register: site.register};

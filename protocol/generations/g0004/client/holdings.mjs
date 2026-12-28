@@ -6,7 +6,7 @@
 import {RELEASED, lineOf} from './lines.mjs';
 import {blockers} from './blockers.mjs';
 import {sale} from './curve-sale.mjs';
-import {isCurrent, listedMarkets} from './markets.mjs';
+import {isCurrent, listedMarkets, otherReleaseRow} from './markets.mjs';
 import {resolvedRedemption, settlement} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
@@ -35,8 +35,9 @@ const fromPool = (holding, amount, state, found, otherwise) => (found
 
 function curveShares(curve, amount, supply, {now}) {
   if (curve.phase === 0) {
-    return sale(curve, supply, amount) > 0n ? answer('curve shares', amount, 'curve open', 'sell')
-      : answer('curve shares', amount, 'curve open', 'sell', waits('these shares are paid nothing: a sale burns them, accepted with --flags 1', null, 1179));
+    const state = curve.overtaken === 1 ? 'curve overtaken' : 'curve open';
+    return sale(curve, supply, amount) > 0n ? answer('curve shares', amount, state, 'sell')
+      : answer('curve shares', amount, state, 'sell', waits('these shares are paid nothing: a sale burns them, accepted with --flags 1', null, 1179));
   }
   const due = curve.frozenAt + REOPEN_DELAY_SECONDS;
   return now >= due ? answer('curve shares', amount, 'curve full, market not started', 'reopen')
@@ -159,6 +160,9 @@ async function inCore(site, node, wallet, clock) {
 export const holdings = (site, node, wallet) => again(node, () =>
   isCurrent(site) && !site.terms ? coinHoldings(site, node, wallet) : readHoldings(site, node, wallet));
 
+const releaseHolding = ({coin, curve, pool, market, release, wrapper}) =>
+  ({...answer('market', null, 'other release', null), coin, curve, pool, market, release, wrapper});
+
 async function coinHoldings(site, node, wallet) {
   const markets = await listedMarkets(site, node);
   await checkDex(site, node);
@@ -166,8 +170,13 @@ async function coinHoldings(site, node, wallet) {
   const portfolios = await inCore(site, node, wallet, clock);
   const inCoin = new Set(markets.map(row => row.market).filter(Boolean));
   const rows = portfolios.filter(row => !inCoin.has(row.market));
-  const tokens = markets.length ? await walletTokens(node, wallet) : [];
-  for (const {terms, epoch, curve, market} of markets) {
+  const tokens = markets.some(row => row.marketState !== 'other release') ? await walletTokens(node, wallet) : [];
+  for (const row of markets) {
+    const {terms, epoch, curve, market, marketState} = row;
+    if (marketState === 'other release') {
+      rows.push(releaseHolding(row));
+      continue;
+    }
     const legs = portfolios.filter(row => row.market === market);
     const held = await readHoldings({...site, terms, epoch}, node, wallet, {clock, portfolios: legs, tokens});
     rows.push(...held.map(row => ({...row, curve})));
@@ -176,7 +185,8 @@ async function coinHoldings(site, node, wallet) {
 }
 
 async function readHoldings(site, node, wallet, shared = {}) {
-  const {curve, pool, released, older: releasedCore} = await readSite(site, node);
+  const {curve, pool, released, otherRelease, older: releasedCore} = await readSite(site, node, undefined, {allowOtherRelease: true});
+  if (otherRelease) return [releaseHolding({coin: site.mint, curve: curve.key, ...otherReleaseRow(curve, otherRelease)})];
   // Portfolios belong to the DEX, not to the coin: their layout is the DEX's, also while the coin has no market.
   if (releasedCore) site = {...site, line: RELEASED};
   const clock = shared.clock ?? await node.clock();

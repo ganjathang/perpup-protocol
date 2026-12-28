@@ -56,6 +56,13 @@ export const COMMANDS = Object.keys(OPTIONS).filter(command => command !== 'stat
 /** The commands whose instructions name the curve alone. */
 const CURVE_ONLY = ['buy', 'sell', 'reopen'];
 const PORTFOLIO_WIDE = ['withdraw', 'refresh', 'liquidate'];
+
+/** Signing must never turn a node's inventory into the caller's choice of market. */
+export function requireNamedMarket(site, command, market) {
+  if (isCurrent(site) && !PORTFOLIO_WIDE.includes(command) && !site.terms && market === undefined) {
+    throw new Error('--send requires --market or terms and epoch in the configuration.');
+  }
+}
 /** Those whose instructions name no DEX, in both lines and in this line alone. */
 const NO_DEX = ['request-redeem', 'request-deposit', 'cancel', 'collect', 'collect-locked', 'wind-down'];
 const NO_DEX_CURRENT = ['clear', 'claim', 'resolve'];
@@ -163,11 +170,15 @@ async function build(site, node, wallet, command, args) {
   const found = await readFor(command, site, node);
   const rent = await rentTerms(node);
   const built = await instructionsFor(site, node, wallet, command, {...args, rent}, found);
-  const {curve, released, older} = found;
+  const {curve, pool, released, older} = found;
   const named = new Set(built.flatMap(instruction => instruction.keys.map(({pubkey}) => pubkey)));
   const mints = [site.quoteMint, ...(curve ? [curve.shareMint] : [])].filter(mint => named.has(tokenAccountOf(wallet, mint)));
   const existing = await node.load(mints.map(mint => tokenAccountOf(wallet, mint)));
   const instructions = [...mints.filter((_, i) => !existing[i]).map(mint => createTokenAccount(wallet, mint)), ...built];
-  const {summary, accounts} = await describe(site, node, instructions, {released: Boolean(released || older)});
+  const market = pool ?? released?.context;
+  const scope = {coin: site.mint, ...(curve ? {curve: curve.key} : {dex: site.dex}),
+    ...(market && {pool: market.pool, market: market.market})};
+  const {summary, accounts} = await describe(site, node, instructions,
+    {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1});
   return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent)};
 }

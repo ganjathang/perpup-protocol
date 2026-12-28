@@ -11,24 +11,45 @@ import {POOL_SIZE, readPool} from './graduation.mjs';
 import {POS_SCALE} from './matcher.mjs';
 import {asFound} from './pool-values.mjs';
 import {Incomplete, again, present} from './reads.mjs';
+import {readRelease, releaseMismatch} from './site.mjs';
 
 const COIN_AT = 16;
 const CURVE_PHASE = ['open', 'frozen', 'graduated'];
 
 export const isCurrent = site => site.layout === 'g0004' || Boolean(site.terms);
 
-function poolAt(site, address, account) {
-  const pool = readPool(account, site.wrapper);
-  if (!pool || pool.mint !== site.mint || poolAddress(site.wrapper, pool.curve, pool.epoch) !== address
-      || reservedMarketAddress(site.wrapper, address, pool.number) !== pool.market) {
+function poolAt(coin, wrapper, address, pool) {
+  if (!pool || pool.mint !== coin || poolAddress(wrapper, pool.curve, pool.epoch) !== address
+      || reservedMarketAddress(wrapper, address, pool.number) !== pool.market) {
     throw new Incomplete(`the node returned an invalid pool at ${address}`);
   }
   return {...pool, address};
 }
 
+function checkPool(curve, pool) {
+  if (curve.phase !== 2 || pool.curve !== curve.address || pool.mint !== curve.mint || pool.epoch !== curve.epoch
+      || pool.address !== curve.pool || pool.shareMint !== curve.shareMint || pool.market !== curve.market || pool.release !== curve.release) {
+    throw new Incomplete(`the records of curve ${curve.address} and pool ${pool.address} disagree`);
+  }
+}
+
+function otherRelease(site, curve, release) {
+  if (!release || !releaseMismatch(site, release)) return null;
+  if (curve.phase === 2 && poolAddress(release.wrapper, curve.address, curve.epoch) !== curve.pool) {
+    throw new Incomplete(`the pool address in curve ${curve.address} disagrees with its release`);
+  }
+  return release;
+}
+
+export const otherReleaseRow = (curve, {wrapper}) => ({
+  marketState: 'other release', release: curve.release, wrapper,
+  pool: curve.phase === 2 ? curve.pool : null, market: curve.phase === 2 ? curve.market : null,
+});
+
 async function marketRecords(site, node) {
   const curves = await curvesOf(node, site.curve, site.mint);
-  const pools = (await node.list(site.wrapper, POOL_SIZE, COIN_AT, site.mint)).map(account => poolAt(site, account.address, account));
+  const pools = (await node.list(site.wrapper, POOL_SIZE, COIN_AT, site.mint))
+    .map(account => poolAt(site.mint, site.wrapper, account.address, readPool(account, site.wrapper)));
   const byCurve = new Map(curves.map(curve => [curve.address, curve]));
   const missing = pools.filter(pool => !byCurve.has(pool.curve)).map(pool => pool.curve);
   if (missing.length) {
@@ -37,25 +58,55 @@ async function marketRecords(site, node) {
       byCurve.set(address, listedCurve(site.curve, site.mint, {address, ...present(accounts[i], `the curve ${address}`)}));
     }
   }
+  for (const pool of pools) checkPool(byCurve.get(pool.curve), pool);
   const byPool = new Map(pools.map(pool => [pool.curve, pool]));
-  const unlisted = [...byCurve.values()].filter(curve => curve.phase === 2 && !byPool.has(curve.address));
+  const releases = [...new Set([...byCurve.values()].map(curve => curve.release).filter(address => address !== SYSTEM_PROGRAM))];
+  const releaseAccounts = releases.length ? await node.load(releases) : [];
+  const byRelease = new Map(releases.map((address, i) => [address, readRelease(site, present(releaseAccounts[i], `the release ${address}`))]));
+  const foreign = new Map([...byCurve.values()].map(curve => [curve.address, otherRelease(site, curve, byRelease.get(curve.release))]));
+  const unlisted = [...byCurve.values()].filter(curve => curve.phase === 2 && !foreign.get(curve.address) && !byPool.has(curve.address));
   if (unlisted.length) {
     const accounts = await node.load(unlisted.map(curve => curve.pool));
     for (const [i, curve] of unlisted.entries()) {
-      byPool.set(curve.address, poolAt(site, curve.pool, present(accounts[i], `the pool ${curve.pool}`)));
+      const account = present(accounts[i], `the pool ${curve.pool}`);
+      const pool = poolAt(site.mint, site.wrapper, curve.pool, readPool(account, site.wrapper));
+      checkPool(curve, pool);
+      byPool.set(curve.address, pool);
     }
   }
   return [...byCurve.keys()].sort().map(address => {
     const curve = byCurve.get(address);
     const pool = byPool.get(address);
-    if (pool && (curve.phase !== 2 || pool.curve !== address || pool.mint !== curve.mint || pool.epoch !== curve.epoch
-        || pool.address !== curve.pool || pool.shareMint !== curve.shareMint || pool.market !== curve.market || pool.release !== curve.release)) {
-      throw new Incomplete(`the records of curve ${address} and pool ${pool.address} disagree`);
-    }
+    const release = foreign.get(address);
     const {coin, ...terms} = offerOf(curve);
-    return {coin, terms, offer: curve.offer, epoch: curve.epoch, curve: address, curvePhase: CURVE_PHASE[curve.phase],
-      reserveUsdcBaseUnits: curve.reserve, pool: pool?.address ?? null, market: pool?.market ?? null, poolRecord: pool};
+    const overtaken = curve.overtaken === 1;
+    return {coin, terms, offer: curve.offer, epoch: curve.epoch, curve: address,
+      curvePhase: overtaken && curve.phase === 0 ? 'overtaken' : CURVE_PHASE[curve.phase], overtaken,
+      reserveUsdcBaseUnits: curve.reserve, pool: pool?.address ?? null, market: pool?.market ?? null,
+      ...(release ? otherReleaseRow(curve, release) : {poolRecord: pool})};
   });
+}
+
+async function namedCurve(site, node, address) {
+  const noMatch = () => new Error(`no single market of this coin matches ${address}; use its curve or pool address if the Core account is closed`);
+  const [account] = await node.load([address]);
+  if (!account) throw noMatch();
+  if (account.owner === site.curve) return listedCurve(site.curve, site.mint, {address, ...account});
+  const core = readMarket(account, account.owner);
+  const poolKey = core.bufferAuth ?? address;
+  const poolAccount = poolKey === address ? account : present((await node.load([poolKey]))[0], `the pool ${poolKey}`);
+  const rawPool = readPool(poolAccount, poolAccount.owner);
+  if (!rawPool) throw noMatch();
+  const pool = poolAt(site.mint, poolAccount.owner, poolKey, rawPool);
+  const [curveAccount, releaseAccount] = await node.load([pool.curve, pool.release]);
+  const curve = listedCurve(site.curve, site.mint, {address: pool.curve, ...present(curveAccount, `the curve ${pool.curve}`)});
+  checkPool(curve, pool);
+  const release = readRelease(site, present(releaseAccount, `the release ${pool.release}`));
+  if (poolAccount.owner !== release.wrapper || (core.bufferAuth &&
+      (account.owner !== release.component0 || core.dex !== release.preState || address !== pool.market || core.marketId !== pool.marketId))) {
+    throw new Incomplete(`the accounts at ${address} disagree with the release or pool`);
+  }
+  return curve;
 }
 
 /** The current offer and epoch selected by an address, configured terms, or a coin with only one listed market. */
@@ -65,18 +116,21 @@ export async function selectMarket(site, node, market) {
     return site;
   }
   if (market === undefined && site.terms) return site;
-  if (market !== undefined && !isKey(market)) throw new Error('Expected an address for --market.');
+  if (market !== undefined) {
+    if (!isKey(market)) throw new Error('Expected an address for --market.');
+    const curve = await again(node, () => namedCurve(site, node, market));
+    const {coin, ...terms} = offerOf(curve);
+    return {...site, terms, epoch: curve.epoch};
+  }
   const rows = await again(node, () => marketRecords(site, node));
-  const matches = market === undefined ? rows : rows.filter(row => [row.curve, row.pool, row.market].includes(market));
-  if (matches.length === 1) {
-    const [{terms, epoch}] = matches;
+  if (rows.length === 1) {
+    const [{terms, epoch}] = rows;
     return {...site, terms, epoch};
   }
-  const why = rows.length === 0 ? 'there are no markets for this coin'
-    : market === undefined ? 'this coin has several markets; name one with --market'
-    : `no single market of this coin matches ${market}`;
+  const why = rows.length === 0 ? 'there are no markets for this coin' : 'this coin has several markets; name one with --market';
   const list = rows.map(row => `${row.curve} (epoch ${row.epoch}, target ${row.terms.target}, curve fee ${row.terms.curveFee} bps, `
-    + `trading fee ${row.terms.tradingFee} bps${row.pool ? `, pool ${row.pool}, Core market ${row.market}` : ''})`);
+    + `trading fee ${row.terms.tradingFee} bps${row.overtaken ? ', overtaken' : ''}`
+    + `${row.marketState ? `, ${row.marketState}` : ''}${row.pool ? `, pool ${row.pool}, Core market ${row.market}` : ''})`);
   throw new Error([why, ...list].join('\n'));
 }
 

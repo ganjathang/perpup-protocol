@@ -53,10 +53,11 @@ const CURVE = {
     return step('opens a curve', {...curveTerms({...site, mint: coin}, key(1), epoch, signed, 'opening'), payer: key(0),
       shareMint: key(2), reserveEscrow: key(3), feeEscrow: key(4)});
   },
-  2: ({site, data, key, terms}) => {
+  2: ({site, data, key, terms, overtaken}) => {
     // A purchase names only the curve. Its terms are told if they give that address, and nothing is signed otherwise.
     const {net, maxSpend, minShares, epoch, release} = readPurchase(data);
     return step('buys shares of the curve', {...curveTerms(site, key(1), epoch, terms ?? site.terms, 'purchase'),
+      ...(overtaken && {curvePhase: 'overtaken'}),
       releaseVersion: release, usdcBaseUnits: net, mostUsdcBaseUnits: maxSpend, leastShares: minShares, paidFrom: key(6), sharesTo: key(3)});
   },
   3: ({site, data, key, terms, released}) => {
@@ -89,15 +90,21 @@ const requested = record => (record.kind === REQUEST_KIND.deposit
   ? {holds: `${record.amount} USDC base units`, leastReceived: `${record.minOut} shares`}
   : {holds: `${record.amount} shares`, leastReceived: `${record.minOut} USDC base units`});
 
+async function requestAt(site, node, address, pool) {
+  const record = await recordAt(site, node, 'request', address);
+  if (record.pool !== pool) throw new Error(`the request at ${address} belongs to another pool`);
+  return record;
+}
+
 /** The Wrapper's instructions, of this line and of the released one: they name the same accounts in the same places. */
 const WRAPPER = {
   7: ({data, key, released}) => step('redeems shares of an ended market', {shares: u64(data, 1), from: key(14), leastUsdcBaseUnits: u64(data, 9),
     paidTo: key(15), flags: u8(data, 17), ...(!released && {pool: key(1)})}),
-  9: () => step('settles the fees of the pool'),
-  12: ({data, key, fund}) => {
+  9: ({site, key}) => step('settles the fees of the pool', {coin: site.mint, pool: key(0), market: key(1)}),
+  12: ({site, data, key, fund}) => {
     fund(funds('request', RECORD_SIZE.request, u64(data, 21)));
-    return step('asks to deposit', {usdcBaseUnits: u64(data, 1), from: key(5), leastShares: u64(data, 9), sharesTo: key(6), nonce: u32(data, 17),
-      request: key(4)});
+    return step('asks to deposit', {coin: site.mint, pool: key(1), market: key(2), usdcBaseUnits: u64(data, 1), from: key(5),
+      leastShares: u64(data, 9), sharesTo: key(6), nonce: u32(data, 17), request: key(4)});
   },
   13: ({data, key, fund}) => {
     fund(funds('record of the settlement, which stays', RECORD_SIZE.epochEnd, u64(data, 1)));
@@ -118,17 +125,19 @@ const WRAPPER = {
   },
   17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0)}),
   21: async ({site, node, key}) => {
-    const record = await recordAt(site, node, 'request', key(14));
-    return step('executes a request', {nonce: record.nonce, request: key(14), ...requested(record), usdcTo: key(16), sharesTo: key(17)});
+    const record = await requestAt(site, node, key(14), key(1));
+    return step('executes a request', {coin: site.mint, pool: key(1), market: key(3), nonce: record.nonce,
+      request: key(14), ...requested(record), usdcTo: key(16), sharesTo: key(17)});
   },
   22: async ({site, node, key}) => {
-    const record = await recordAt(site, node, 'request', key(5));
-    return step('cancels a request', {nonce: record.nonce, request: key(5), returns: requested(record).holds, to: key(8)});
+    const record = await requestAt(site, node, key(5), key(1));
+    return step('cancels a request', {coin: site.mint, pool: key(1), market: key(2), nonce: record.nonce,
+      request: key(5), returns: requested(record).holds, to: key(8)});
   },
   23: async ({site, node, key}) => {
-    const record = await recordAt(site, node, 'request', key(2));
-    return step('collects what a request owes', {nonce: record.nonce, request: key(2), usdcBaseUnits: record.owedQuote, shares: record.owedShares,
-      usdcTo: key(5), sharesTo: key(6)});
+    const record = await requestAt(site, node, key(2), key(1));
+    return step('collects what a request owes', {coin: site.mint, pool: key(1), nonce: record.nonce,
+      request: key(2), usdcBaseUnits: record.owedQuote, shares: record.owedShares, usdcTo: key(5), sharesTo: key(6)});
   },
 };
 
@@ -145,9 +154,11 @@ function ordersOf(data, markets, key) {
 
 /** Core's instructions of this line. */
 const CORE = {
-  7: ({data, key}) => step('withdraws', {usdcBaseUnits: u64(data, 1), from: key(1), paidTo: key(3)}),
-  10: ({key}) => step('refreshes a portfolio', {portfolio: key(1)}),
-  12: ({key}) => step('liquidates what cannot bear its loss; Core takes its fee from that portfolio', {portfolio: key(1)}),
+  7: ({data, key, keys, released}) => step('withdraws', {usdcBaseUnits: u64(data, 1), from: key(1), paidTo: key(3),
+    ...(!released && {dex: key(0), markets: Array.from({length: keys - 7}, (_, i) => key(i + 7))})}),
+  10: ({key, keys}) => step('refreshes a portfolio', {portfolio: key(1), dex: key(0), markets: Array.from({length: keys - 2}, (_, i) => key(i + 2))}),
+  12: ({key, keys}) => step('liquidates what cannot bear its loss; Core takes its fee from that portfolio', {portfolio: key(1), dex: key(0),
+    markets: Array.from({length: keys - 2}, (_, i) => key(i + 2))}),
   13: ({key}) => step('clears a position', {portfolio: key(1), market: key(0)}),
   14: ({key}) => step('winds the market down', {market: key(0)}),
   16: ({key}) => step('resolves the market', {market: key(0)}),
@@ -188,7 +199,7 @@ const ADAPTER = {1: ({key}) => step('brings the recorded price to the market', {
  * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
  * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
  */
-export async function describe(site, node, instructions, {released = false, terms = null} = {}) {
+export async function describe(site, node, instructions, {released = false, terms = null, overtaken = false, scope = {}} = {}) {
   const summary = [];
   const accounts = [];
   const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
@@ -197,13 +208,14 @@ export async function describe(site, node, instructions, {released = false, term
   for (const {programId, data, keys} of instructions) {
     const key = i => keys[i].pubkey;
     if (programId === ATA_PROGRAM && data.length === 1 && data[0] === 1 && keys.length === 6 && keys[5].pubkey === TOKEN_PROGRAM) {
-      summary.push(step('creates your token account', {account: key(1), mint: key(3)}));
+      summary.push({...scope, ...step('creates your token account', {account: key(1), mint: key(3)})});
       accounts.push(funds(`token account ${key(1)}`, TOKEN_ACCOUNT_SIZE));
       continue;
     }
     const read = tables.get(programId)?.[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
-    summary.push(await read({site, node, data, key, terms, released, keys: keys.length, fund: account => accounts.push(account)}));
+    const entry = await read({site, node, data, key, terms, overtaken, released, keys: keys.length, fund: account => accounts.push(account)});
+    summary.push({...scope, ...entry});
   }
   return {summary, accounts};
 }

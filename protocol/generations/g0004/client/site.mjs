@@ -69,15 +69,24 @@ const need = (value, what) => {
   return value;
 };
 
+export function readRelease(site, account) {
+  agree('the owner of the release', need(account, 'release').owner, site.register);
+  return decodeAccount('release', account.data);
+}
+
+export function releaseMismatch(site, release) {
+  return [['wrapper', release.wrapper, site.wrapper], ['core', release.component0, site.core],
+    ['adapterProgram', release.component1, site.adapterProgram], ['matcherProgram', release.component2, site.matcherProgram],
+    ['quoteMint', release.quoteMint, site.quoteMint], ['tokenProgram', release.tokenProgram, site.tokenProgram],
+    ['vault', release.vault, site.vault], ['dex', release.preState, site.dex]].find(([, chain, config]) => chain !== config);
+}
+
 /** The release of a pool, checked against the site. */
 async function releaseOf(site, node, address) {
   const [account] = await node.load([address]);
-  agree('the owner of the release', need(account, 'release').owner, site.register);
-  const release = decodeAccount('release', account.data);
-  for (const [what, chain, config] of [['wrapper', release.wrapper, site.wrapper], ['core', release.component0, site.core],
-    ['adapterProgram', release.component1, site.adapterProgram], ['matcherProgram', release.component2, site.matcherProgram],
-    ['quoteMint', release.quoteMint, site.quoteMint], ['tokenProgram', release.tokenProgram, site.tokenProgram],
-    ['vault', release.vault, site.vault], ['dex', release.preState, site.dex]]) agree(what, chain, config);
+  const release = readRelease(site, account);
+  const mismatch = releaseMismatch(site, release);
+  if (mismatch) agree(...mismatch);
   return release;
 }
 
@@ -137,9 +146,9 @@ export async function readCurve(site, node) {
  * The coin's curve and, once its market has started, its pool with every account an instruction on it names. `older`
  * says whether the deployment is of the released line, also while the coin has no pool. `takesDex(line)` says whether
  * the instruction to be built names the DEX, `line` being that of the pool, or null while there is none: only then is
- * the DEX read and checked.
+ * the DEX read and checked. Status can ask for the bound release instead of a pool when its deployment differs.
  */
-export async function readSite(site, node, takesDex = () => true) {
+export async function readSite(site, node, takesDex = () => true, {allowOtherRelease = false} = {}) {
   const curveKey = curveKeyOf(site);
   const poolKey = poolKeyOf(site, curveKey);
   const [curveAccount, poolAccount] = await node.load([curveKey, poolKey]);
@@ -152,16 +161,19 @@ export async function readSite(site, node, takesDex = () => true) {
     return {curve, pool: null, older: true, released: {record: older, key: poolKey, context: poolContext(release, poolKey, older)}};
   }
   const pool = site.terms ? readShares(poolAccount, site.wrapper) : null;
+  const bound = allowOtherRelease && site.terms && curve.release !== SYSTEM_PROGRAM
+    ? readRelease(site, (await node.load([curve.release]))[0]) : null;
+  if (bound && releaseMismatch(site, bound)) return {curve, otherRelease: bound};
   if (!pool) {
     need(curve.phase < PHASE_GRADUATED, 'pool under the wrapper, although the market of this coin has started');
     const line = takesDex(null) ? await checkDex(site, node) : null;
     // A full curve names the release that its market would start with.
-    if (curve.release !== SYSTEM_PROGRAM) await releaseOf(site, node, curve.release);
+    if (!bound && curve.release !== SYSTEM_PROGRAM) await releaseOf(site, node, curve.release);
     return {curve, pool: null, older: line === 'released'};
   }
   if (takesDex('current') && await checkDex(site, node) !== 'current') throw new Error('the pool is of this line and the DEX is not');
   checkCurve(site, curve, poolKey, pool);
-  const release = await releaseOf(site, node, pool.release);
+  const release = bound ?? await releaseOf(site, node, pool.release);
   const at = poolAddresses(site.wrapper, site.adapterProgram, curveKey, site.epoch, pool.number);
   agree("the pool's curve", pool.curve, curveKey);
   agree("the pool's market", pool.market, at.market);

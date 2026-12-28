@@ -971,9 +971,9 @@ compute, accounts and bytes. The refused trades have the same result from both; 
 ## Getting out with a key and a public node
 
 `client/exit-cli.mjs` lists a coin's markets, buys curve shares and moves what a wallet holds, using a public or private Solana node.
-It reads no service of ours. The node has to answer `getProgramAccounts`, which some public nodes restrict: where a node
-limits requests, does not list accounts or answers only in part, the client says so, says what to do and lists no
-holdings. A node can also leave accounts out without saying so: `status` prints its rows as JSON, `[]` included, and says
+It reads no service of ours. Listing accounts uses `getProgramAccounts`, which some public nodes restrict. When a listing
+fails or gives the client inconsistent answers, the client reports the problem and how to retry. A node can also leave
+accounts out without saying so: `status` prints its rows as JSON, `[]` included, and says
 on stderr which node listed them. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
 Solana CLI key file (a JSON array of 64 numbers) with a little SOL for fees and rent. Run everything from
 `protocol/generations/g0004/client`.
@@ -1030,23 +1030,29 @@ and vault are those of the file. `buy`, `sell` and `reopen` act on the curve wit
 A coin of this line can have several markets. Set `"layout": "g0004"` and give the coin's `mint` for a coin-wide
 configuration. `markets` lists the coin's funding curves and graduated pools. Each row gives the curve address,
 epoch, target and both fees, and the pool and Core market addresses once the market has started. The total is the
-sum of active Core market ceilings, each valued at that market's recorded mark and divided by 1,000,000 to give
-USDC base units. The coin's depth beside it is `depthA + depthB` from its latest accepted reference in the head
+sum of active Core market ceilings for the configured deployment, each valued at that market's recorded mark and divided
+by 1,000,000 to give USDC base units. A curve bound to different release programs or a different DEX has one row with
+`marketState: "other release"` and the release and Wrapper addresses. A curve overtaken by a later epoch is marked
+`overtaken`. The coin's depth beside the total is `depthA + depthB` from its latest accepted reference in the head
 release's feed. `depthPostedSlot` identifies that reading. If there is no reference reading, both depth fields are null.
 
-In a coin-wide configuration `status` covers the listed markets and identifies the curve for each holding in them.
-For a market command, pass `--market` with the curve, pool or Core market address from the list. With one market the
-client can resolve it from the coin alone. When there are several it prints the choices and stops.
-The configuration can also select a market with `epoch` and `terms` together, with the target in base units:
+In a coin-wide configuration `status` identifies the curve for each holding and shows one `other release` row for each
+market that needs a different configuration. For a market command, pass `--market` with its curve, pool or Core market
+address. Market selection starts at that account and follows its links using direct reads. If the Core account has
+closed, use the curve or pool address. Commands that look up wallet holdings or unnamed requests still list those accounts.
+
+A dry run for a coin with one listed market includes the exact `--market` flag to add. If there are several, it prints
+the choices and stops. A market command with `--send` requires `--market` or a configuration with both `epoch` and
+`terms`. An explicit `--market` takes precedence. Give the target in base units:
 
 ```json
   "epoch": 0,
   "terms": {"target": "500000000", "curveFee": 95, "tradingFee": 25}
 ```
 
-An explicit `--market` selects the market for that invocation. `marketsOf(site, node)` in `client/markets.mjs` returns the
-same report as the CLI. The Curve listing uses 648-byte records, the Wrapper listing 640-byte records, both with the coin
-at byte 16. A configuration of the released generation uses the coin and epoch to select its curve.
+`marketsOf(site, node)` in `client/markets.mjs` returns the same report as the CLI. The Curve listing uses 648-byte records,
+the Wrapper listing 640-byte records, both with the coin at byte 16. A configuration of the released generation uses the
+coin and epoch to select its curve.
 
 For the released generation, to find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
 
@@ -1060,7 +1066,8 @@ position: the worst price you accept.
 
 - `buy` signs `--net` (the net amount requested), `--max-spend` (the most USDC paid including the fee and entry) and
   `--min-shares` (the least shares received). The preview of an opening, buy or sale shows the coin, curve, epoch,
-  target, curve fee and trading fee.
+  target, curve fee and trading fee. The purchase preview reports when the curve is overtaken. An overtaken open curve
+  still takes purchases while it has holders.
 - `sell`, `redeem` and `request-redeem` need the least payment (`--min`), and `request-redeem` also the most unpaid gain
   you give up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
 - `--flags` of a redemption request: `4` (the default) is all or nothing. `0` lets the part that cannot be paid stay
@@ -1069,9 +1076,10 @@ position: the worst price you accept.
 - A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. The pool
   can take less than asked: the client says how much, and `--amount` chooses it.
 
-Before anything is signed the client prints one `summary` entry for each instruction, read out of the instructions
-themselves (amounts, limits, accounts, request numbers; for `execute`, `cancel` and `collect` also out of the request's
-record), the lamports of rent for every account that is created (your token accounts included) and the fee. The rent
+Before signing, the client prints one `summary` entry for each instruction. The summary identifies the coin and the
+curve or pool for a market command, or the portfolio and DEX for a portfolio-wide command. Amounts, limits, accounts
+and request numbers come from the instructions and, for `execute`, `cancel` and `collect`, from the request's record.
+The preview includes the fee and the rent in lamports for every account it creates, including your token accounts. The rent
 terms are read once; a packet whose rent differs from what the node says for that size is not signed. `--max-rent
 LAMPORTS` bounds the rent in all, and above 2,575 lamports a byte it has to be named; the message names the figure. An
 option that a command does not use is refused.
