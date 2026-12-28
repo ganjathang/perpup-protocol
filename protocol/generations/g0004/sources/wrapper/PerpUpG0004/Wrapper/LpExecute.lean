@@ -11,15 +11,13 @@ open LeanSVM
 
 namespace PerpUpG0004.Wrapper
 
-/-! What the end of a request needs, as words. `lot` is the reserved lot to close; without one it is the
-    request itself, as in the account list. -/
+/-! What the end of a request needs, as words. -/
 namespace Way
   abbrev token   : UInt64 := 0
   abbrev pool    : UInt64 := 8
   abbrev owner   : UInt64 := 16
   abbrev request : UInt64 := 24
-  abbrev lot     : UInt64 := 32
-  abbrev block   : UInt64 := 40
+  abbrev block   : UInt64 := 32
 end Way
 
 @[noinline] def payAsset (way : Ptr) (escrow dest mint : AccountView) (amount : UInt64) : SolanaM Unit := do
@@ -52,14 +50,10 @@ end Way
     storeU64 r Req.owedQuote owedQuote
     storeU64 r Req.owedShares owedShares
 
-/-- Closes the lot whenever the request ends without locking, then the request, unless it is a receipt
-    now. Every lamport goes to the owner that the request records. -/
+/-- Closes the request, unless it is a receipt now. Every lamport goes to the owner that it records. -/
 @[noinline] def closeEnded (way : Ptr) : SolanaM Unit := do
   let request ← loadU64 way Way.request
-  let owner ← loadU64 way Way.owner
-  let lot ← loadU64 way Way.lot
-  if lot != request then closeLot lot owner
-  if (← loadU8 (AccountView.dataPtr request) Req.state).toUInt64 == statePending then closeRequest request owner
+  if (← loadU8 (AccountView.dataPtr request) Req.state).toUInt64 == statePending then closeRequest request (← loadU64 way Way.owner)
 
 /-- The whole asset goes back out of `escrow`: a quote amount for a deposit, shares for a redemption. -/
 @[noinline] def giveAssetBack (way : Ptr) (escrow dest mint : AccountView) : SolanaM Unit := do
@@ -70,13 +64,9 @@ end Way
   payAsset way escrow dest mint (amount - owed)
   closeEnded way
 
-/-- Whether the request reserved a lot, and with it an account more. -/
-@[noinline] def hasLot (r : Ptr) : SolanaM Bool := do
-  return (← loadU8 r Req.kind) == 1 && (← loadU8 r Req.flags).toUInt64 &&& flagNoLock == 0
-
 /-! ### 21 ExecuteLpRequest: [0 payer S W, 1 to 13 pool block, 14 request W, 15 owner W, 16 owner's quote
-    account W, 17 owner's share account W, 18 deposit escrow W, 19 share escrow W, 20 reserved lot W];
-    data 1. Position 15 may be position 0. -/
+    account W, 17 owner's share account W, 18 deposit escrow W, 19 share escrow W]; data 1. Position 15
+    may be position 0. -/
 
 abbrev executeAliases : UInt64 := 15
 
@@ -111,46 +101,42 @@ abbrev executeAliases : UInt64 := 15
     SolanaM.require (held - (← balance escrow) == cost) errAccounting
     SolanaM.require ((← capital (← acc arr 4)) - (← loadU64 v PoolVal.capital) == cost) errAccounting
     changeShares block (if owedShares == 0 then shareAcc else shareEscrow) 7 minted
-    SolanaM.require ((← supply shareMint) - (← loadU64 v PoolVal.ordinary) == minted) errAccounting
+    SolanaM.require ((← supply shareMint) - (← loadU64 v PoolVal.total) == minted) errAccounting
     payAsset way escrow (← acc arr 16) (← acc arr 10) (rest - owedRest)
     closeEnded way
 
-/-- The reserved lot takes `lock` shares into the cohort that is open now, and stays open. -/
-@[noinline] def lockShares (arr way : Ptr) (lock : UInt64) : SolanaM Unit := do
-  let d := AccountView.dataPtr (← loadU64 way Way.lot)
-  let p ← dataAt arr 1
-  let field := p + Pool.lockedShares
-  storeU64 d Lot.epoch (← loadU64 p Pool.lockEpoch)
-  storeU64 d Lot.start (← loadU64 field 0)
-  storeU64 d Lot.lock lock
-  raise field lock
-  storeU64 way Way.lot (← acc arr 14)
-
-/-- The shares burn, the payment leaves the pool, and `lock` shares go into the reserved lot. -/
-@[noinline] def redeem (arr way v : Ptr) (pay lock : UInt64) : SolanaM Unit := do
+/-- `burned` shares end and the payment leaves the pool; the rest of the shares goes back to the holder.
+    What an account cannot take stays owed in its escrow. -/
+@[noinline] def redeem (arr way v : Ptr) (pay burned : UInt64) : SolanaM Unit := do
   let block := arr + 8
   let shares ← loadU64 (← dataAt arr 14) Req.amount
   let quoteAcc ← acc arr 16
+  let shareAcc ← acc arr 17
   let escrow ← acc arr 18
+  let shareEscrow ← acc arr 19
+  let shareMint ← acc arr 2
+  let rest := shares - burned
   let owed ← owedTo way quoteAcc (← acc arr 10) pay
-  if lock != 0 then lockShares arr way lock
-  recordEnd way owed 0
-  changeShares block (← acc arr 19) 8 shares
-  SolanaM.require ((← loadU64 v PoolVal.ordinary) - (← supply (← acc arr 2)) == shares) errAccounting
+  let owedRest ← owedTo way shareAcc shareMint rest
+  recordEnd way owed owedRest
+  changeShares block shareEscrow 8 burned
+  SolanaM.require ((← loadU64 v PoolVal.total) - (← supply shareMint) == burned) errAccounting
+  payAsset way shareEscrow shareAcc shareMint (rest - owedRest)
   withdraw block v (if owed == 0 then quoteAcc else escrow) pay
   closeEnded way
 
+/-- The shares that what is free pays for end, at what a share is worth less the exit fee. -/
 @[noinline] def executeRedemption (arr way r v : Ptr) : SolanaM Unit := do
   let shares ← loadU64 r Req.amount
   let total ← loadU64 v PoolVal.total
   let equity ← loadU64 v PoolVal.equity
-  let paid ← payableShares shares (← loadU64 v PoolVal.ordinary) total equity (← loadU64 v PoolVal.available)
-  let pay := shareOf paid equity total
-  let forfeit := forfeitOf paid equity (← loadU64 v PoolVal.profit) total
-  let lock := shares - paid
+  let burned := burnedShares shares total equity (← loadU64 v PoolVal.available)
+  let gross := shareOf burned equity total
+  let pay := gross - exitFee gross burned total
+  let forfeit := forfeitOf burned equity (← loadU64 v PoolVal.profit) total
   let flags := (← loadU8 r Req.flags).toUInt64
-  if redemptionReturns pay lock forfeit (← loadU64 r Req.minOut) (← loadU64 r Req.maxForfeit) flags then returnAsset arr way r
-  else redeem arr way v pay lock
+  if redemptionReturns shares burned pay forfeit (← loadU64 r Req.minOut) (← loadU64 r Req.maxForfeit) flags then returnAsset arr way r
+  else redeem arr way v pay burned
 
 @[noinline] def executePriced (arr way r clock : Ptr) : SolanaM Unit := do
   let block := arr + 8
@@ -177,7 +163,7 @@ abbrev executeAliases : UInt64 := 15
   if ← pricesRequest arr r clock then executePriced arr way r clock
   else returnAsset arr way r
 
-@[noinline] def checkExecution (arr program count : UInt64) : SolanaM Unit := do
+@[noinline] def checkExecution (arr program : UInt64) : SolanaM Unit := do
   requireSigned (← acc arr 0)
   requireWritable (← acc arr 0)
   blockWritable (arr + 8)
@@ -187,20 +173,17 @@ abbrev executeAliases : UInt64 := 15
   requireWritable (← acc arr 17)
   requireWritable (← acc arr 18)
   requireWritable (← acc arr 19)
-  if count == 21 then requireWritable (← acc arr 20)
   let p ← lpPool (← acc arr 1) program
   blockBindings (arr + 8) p program
   requireKey (← acc arr 18) (p + Pool.depositEscrow) errPosition
   requireKey (← acc arr 19) (p + Pool.shareEscrow) errPosition
 
-@[noinline] def executeLpRequest (arr program count : UInt64) : SolanaM Unit := do
-  checkExecution arr program count
+@[noinline] def executeLpRequest (arr program : UInt64) : SolanaM Unit := do
+  checkExecution arr program
   let pool ← acc arr 1
   let request ← acc arr 14
   let r ← lpRequest request pool program
   SolanaM.require ((← loadU8 r Req.state).toUInt64 == statePending) errNotPending
-  let lotted ← hasLot r
-  SolanaM.require (count == (if lotted then 21 else 20)) errAccounts
   requireKey (← acc arr 15) (r + Req.user) errRequest
   requireKey (← acc arr 16) (r + Req.quoteAcc) errRequest
   requireKey (← acc arr 17) (r + Req.shareAcc) errRequest
@@ -209,13 +192,11 @@ abbrev executeAliases : UInt64 := 15
   storeU64 way Way.pool pool
   storeU64 way Way.owner (← acc arr 15)
   storeU64 way Way.request request
-  storeU64 way Way.lot (← acc arr 20)
-  if lotted then reservedLot (← acc arr 20) pool r program
   priceOrReturn arr way r (← stackAlloc 40)
 
 /-! ### 22 CancelLpRequest: [0 caller S, 1 pool W, 2 market, 3 price account, 4 mint reference, 5 request
     W, 6 owner W, 7 escrow of the request's kind W, 8 destination W, 9 mint of the asset, 10 token
-    program, 11 reserved lot W]; data 1. Position 6 may be position 0. -/
+    program]; data 1. Position 6 may be position 0. -/
 
 abbrev cancelAliases : UInt64 := 6
 
@@ -265,14 +246,13 @@ abbrev cancelAliases : UInt64 := 6
     requireKey (← acc arr 7) (p + Pool.shareEscrow) errPosition
     requireKey (← acc arr 9) (p + Pool.shareMint) errPosition
 
-@[noinline] def checkCancelAccounts (arr program count : UInt64) : SolanaM Ptr := do
+@[noinline] def checkCancelAccounts (arr program : UInt64) : SolanaM Ptr := do
   requireSigned (← acc arr 0)
   requireWritable (← acc arr 1)
   requireWritable (← acc arr 5)
   requireWritable (← acc arr 6)
   requireWritable (← acc arr 7)
   requireWritable (← acc arr 8)
-  if count == 12 then requireWritable (← acc arr 11)
   let p ← lpPool (← acc arr 1) program
   requireKey (← acc arr 2) (p + Pool.market) errPosition
   requireKey (← acc arr 3) (p + Pool.feed) errPosition
@@ -289,14 +269,12 @@ abbrev cancelAliases : UInt64 := 6
   else requireKey dest (r + (if (← loadU8 r Req.kind) == 0 then Req.quoteAcc else Req.shareAcc)) errRequest
   giveAssetBack way (← acc arr 7) dest mint
 
-@[noinline] def cancelLpRequest (arr program count : UInt64) : SolanaM Unit := do
-  let p ← checkCancelAccounts arr program count
+@[noinline] def cancelLpRequest (arr program : UInt64) : SolanaM Unit := do
+  let p ← checkCancelAccounts arr program
   let pool ← acc arr 1
   let request ← acc arr 5
   let r ← lpRequest request pool program
   SolanaM.require ((← loadU8 r Req.state).toUInt64 == statePending) errNotPending
-  let lotted ← hasLot r
-  SolanaM.require (count == (if lotted then 12 else 11)) errAccounts
   requireKey (← acc arr 6) (r + Req.user) errRequest
   checkCancelAsset arr p r
   let way ← stackAlloc Way.block
@@ -304,8 +282,6 @@ abbrev cancelAliases : UInt64 := 6
   storeU64 way Way.pool pool
   storeU64 way Way.owner (← acc arr 6)
   storeU64 way Way.request request
-  storeU64 way Way.lot (← acc arr 11)
-  if lotted then reservedLot (← acc arr 11) pool r program
   let byOwner ← pubkeyEq (← keyAt arr 0) (r + Req.user)
   checkCancellation arr r byOwner
   returnCancelled arr way r byOwner

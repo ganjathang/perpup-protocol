@@ -26,23 +26,14 @@ namespace PerpUpG0004.Wrapper
   collect (← loadU64 input 8) arr 11
   requestDeposit arr (← loadU64 input 16) (← loadU64 input 32)
 
-/-! Without a reserved lot the request stands in its place in the list as well: the certificate needs
-    an account at every position that any path reads. -/
-
-/-- The flags are data, so they come before the account count, which depends on them. -/
+/-- The flags are data, so an unknown one is refused before the accounts are read. -/
 @[noinline] def runRequestRedeem (input : UInt64) : SolanaM Unit := do
-  SolanaM.require ((← loadU64 input 24) == 50) errMalformed
+  SolanaM.require ((← loadU64 input 24) == 38) errMalformed
   let flags := (← loadU8 (← loadU64 input 16) 17).toUInt64
-  SolanaM.require (flags &&& (0xff ^^^ (flagAcceptZero ||| flagNoLock)) == 0) errMalformed
-  let arr ← stackAlloc 88
-  let count ← loadU64 input 0
-  if flags &&& flagNoLock == 0 then
-    SolanaM.require (count == 11) errAccounts
-    collect (← loadU64 input 8) arr 11
-  else
-    SolanaM.require (count == 10) errAccounts
-    collect (← loadU64 input 8) arr 10
-    storeU64 arr 80 (← acc arr 4)
+  SolanaM.require (flags &&& (0xff ^^^ (flagAcceptZero ||| flagTakeFree)) == 0) errMalformed
+  SolanaM.require ((← loadU64 input 0) == 10) errAccounts
+  let arr ← stackAlloc 80
+  collect (← loadU64 input 8) arr 10
   requestRedeem arr (← loadU64 input 16) (← loadU64 input 32)
 
 @[noinline] def runCollectRequest (input : UInt64) : SolanaM Unit := do
@@ -51,41 +42,20 @@ namespace PerpUpG0004.Wrapper
   collectPaired (← loadU64 input 8) arr 10 collectAliases
   collectRequest arr (← loadU64 input 32)
 
-@[noinline] def runCollectLocked (input : UInt64) : SolanaM Unit := do
-  lpShape input 8 1
-  let arr ← stackAlloc 64
-  collect (← loadU64 input 8) arr 8
-  collectLocked arr (← loadU64 input 32)
-
-/-- One account more when a lot is reserved; which count is right is known once the request has been
-    read. The counts are literals so that the compiler can bound the array. -/
 @[noinline] def runExecuteLpRequest (input : UInt64) : SolanaM Unit := do
   SolanaM.require ((← loadU64 input 24) == 1) errMalformed
-  let arr ← stackAlloc 168
-  let count ← loadU64 input 0
-  if count == 21 then collectPaired (← loadU64 input 8) arr 21 executeAliases
-  else
-    SolanaM.require (count == 20) errAccounts
-    collectPaired (← loadU64 input 8) arr 20 executeAliases
-    storeU64 arr 160 (← acc arr 14)
-  executeLpRequest arr (← loadU64 input 32) count
+  SolanaM.require ((← loadU64 input 0) == 20) errAccounts
+  let arr ← stackAlloc 160
+  collectPaired (← loadU64 input 8) arr 20 executeAliases
+  executeLpRequest arr (← loadU64 input 32)
 
 @[noinline] def runCancelLpRequest (input : UInt64) : SolanaM Unit := do
   SolanaM.require ((← loadU64 input 24) == 1) errMalformed
+  SolanaM.require ((← loadU64 input 0) == 11) errAccounts
+  -- `collectPaired` wants room for sixteen words.
   let arr ← stackAlloc 128
-  let count ← loadU64 input 0
-  if count == 12 then collectPaired (← loadU64 input 8) arr 12 cancelAliases
-  else
-    SolanaM.require (count == 11) errAccounts
-    collectPaired (← loadU64 input 8) arr 11 cancelAliases
-    storeU64 arr 88 (← acc arr 5)
-  cancelLpRequest arr (← loadU64 input 32) count
-
-@[noinline] def runSettleLocked (input : UInt64) : SolanaM Unit := do
-  lpShape input 17 9
-  let arr ← stackAlloc 136
-  collect (← loadU64 input 8) arr 17
-  settleLocked arr (← loadU64 input 16) (← loadU64 input 32)
+  collectPaired (← loadU64 input 8) arr 11 cancelAliases
+  cancelLpRequest arr (← loadU64 input 32)
 
 @[noinline] def runRedeemResolved (input : UInt64) : SolanaM Unit := do
   SolanaM.require ((← loadU64 input 24) == 18) errMalformed
@@ -119,14 +89,13 @@ namespace PerpUpG0004.Wrapper
   collect (← loadU64 input 8) arr 2
   assertPortfolio (← acc arr 0) (← acc arr 1) (← loadU64 input 16)
 
-/-- Every other opcode is no instruction of this program. -/
+/-- Every other opcode is no instruction of this program. 13 and 14 were those of locked shares and are
+    not reused. -/
 @[noinline] def runLp (input op : UInt64) : SolanaM Unit := do
   if op == 7 then runRedeemResolved input
   else if op == 9 then runSettleFees input
   else if op == 10 then runClaimFees input
   else if op == 12 then runRequestDeposit input
-  else if op == 13 then runSettleLocked input
-  else if op == 14 then runCollectLocked input
   else if op == 15 then runRecoverOrphan input
   else if op == 16 then runRequestRedeem input
   else if op == 17 then runAssertPortfolio input

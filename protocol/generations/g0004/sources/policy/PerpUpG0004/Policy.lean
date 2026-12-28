@@ -67,10 +67,13 @@ abbrev ADAPTER_EWMA_ALPHA_BPS : UInt64 := 0
 abbrev ADAPTER_EWMA_MAX_DEV_BPS : UInt64 := 0
 
 /-! ### Liquidity providers. The block joins the constants above in this order. -/
-/-- Raised with every change of an LP rule that is a formula: buffer, fee income, carry, lot
-    rounding, redemption quotient. -/
-abbrev LP_FORMULAS : UInt64 := 1
-abbrev LP_RESERVE_MULT : UInt64 := 5
+/-- Raised with every change of an LP rule that is a formula: buffer, fee income, carry, reserve,
+    redemption, exit fee. -/
+abbrev LP_FORMULAS : UInt64 := 2
+/-- What stays in the pool for its open position, as a part of the position's value at the mark. -/
+abbrev LP_RESERVE_POSITION_BPS : UInt64 := 33300
+/-- What a priced redemption leaves in the pool for those who stay, of its payment. -/
+abbrev LP_EXIT_FEE_BPS : UInt64 := 20
 abbrev LP_FEE_SHARE_BPS : UInt64 := 8000
 abbrev LP_CANCEL_MIN_SLOTS : UInt64 := 286
 abbrev LP_RETURN_SLOTS : UInt64 := 3429
@@ -83,10 +86,8 @@ abbrev LP_TREASURY_OWNER_2 : UInt64 := 14156861788270789377
 abbrev LP_TREASURY_OWNER_3 : UInt64 := 12884971490261069732
 /-- Without a price round for this long, the owner may cancel a request that has a qualifying round. -/
 abbrev LP_OUTAGE_SLOTS : UInt64 := 3429
-/-- From this age a request can only be returned. -/
-abbrev LP_EXPIRY_SLOTS : UInt64 := 411429
-/-- In an open market a locked cohort is settled only on a market updated within this many slots. -/
-abbrev LP_SETTLE_MAX_AGE_SLOTS : UInt64 := 286
+/-- A request is priced while it is younger than this. From then on it can only be returned. -/
+abbrev LP_PRICE_WINDOW_SLOTS : UInt64 := 1500
 
 /-! ### Formulas. The depth `D` and the two quantities the matcher is set up with come from the
     graduation's evidence and the pool's cash. -/
