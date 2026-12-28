@@ -2,27 +2,19 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // Commands on a pool. Nothing that gives something up is signed without the holder's figures: a redemption names its
-// least payment and the most unpaid gain it gives up, and is all or nothing unless `flags` says otherwise.
-import {lotAddress, oracleAuthorityAddress, requestAddress} from './addresses.mjs';
-import {withRefreshes} from './attempt.mjs';
-import {FEED} from './adapter-accounts.mjs';
-import {recordPrice, refreshMarket} from './instructions/adapter.mjs';
+// least payment and the most unpaid gain it gives up, and is in full or nothing unless `flags` says otherwise.
+import {requestAddress} from './addresses.mjs';
 import * as lp from './instructions/lp.mjs';
-import {freeLot} from './lots.mjs';
 import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readRecord} from './pool-accounts.mjs';
 import {REDEEM_FLAGS, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
 import {need, portfolioAfter, portfolioOf, refreshed} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
-import {chooseRequest, refuseOther} from './requests.mjs';
+import {chooseRequest, pricesRequest, refuseOther} from './requests.mjs';
 import {tokenAccountOf, usable} from './site.mjs';
 
 const U64 = (1n << 64n) - 1n;
 
-async function recordOf(site, node, kind, address) {
-  const [account] = await node.load([address]);
-  return need(readRecord(kind, account, site.wrapper), `there is no such ${kind}`);
-}
 /** The wallet's records of one kind in this pool. */
 export async function recordsOf(site, node, kind, poolKey, wallet) {
   return (await newest(node, await node.list(site.wrapper, RECORD_SIZE[kind], RECORD_OWNER[kind], wallet)))
@@ -38,16 +30,47 @@ async function freeNonce(site, node, pool, wallet) {
   return nonce;
 }
 
+/** The pool's money at its recorded mark after refreshing its portfolio and accounting for fee settlement. */
+export async function currentPoolValues(site, node, wallet, pool) {
+  let {portfolio} = pool.inputs;
+  const unavailable = reason => ({reason});
+  if (pool.found.state !== 'active' || !portfolio || portfolio.dex !== pool.dex
+      || portfolio.legs.length > 1 || portfolio.legs.some(leg => leg.market !== pool.market)) {
+    return unavailable('the figures cannot be told in this state of the pool');
+  }
+  if (portfolio.legs.length) {
+    const before = await portfolioOf(site, node, pool.portfolio);
+    const now = await refreshed(site, node, wallet, [before], [pool.portfolio]);
+    if (now.code !== null) return unavailable(`the refresh of the pool could not be simulated (${now.code})`);
+    portfolio = portfolioAfter(site, now.accounts[0]);
+  }
+  return {values: poolValues({...pool.inputs, portfolio})};
+}
+
+/** A priced redemption at the recorded mark, with the packet's limits applied. */
+export async function redemptionPreview(site, node, wallet, pool, limits, record) {
+  const {shares} = limits;
+  if (record && !pricesRequest(pool.found.state, record, await node.clock())) {
+    return {sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n};
+  }
+  const {values, reason} = await currentPoolValues(site, node, wallet, pool);
+  if (!values || shares === 0n || shares > values.total) {
+    return {unavailable: reason ?? 'the requested shares are outside the current supply'};
+  }
+  const {burned, kept, pay, fee, returned} = redemptionOutcome(values, limits);
+  return {sharesBurned: returned ? 0n : burned, sharesKept: returned ? shares : kept,
+    paymentUsdcBaseUnits: returned ? 0n : pay, exitFeeUsdcBaseUnits: returned ? 0n : fee};
+}
+
 /** What the redemption would give at the pool's refreshed state, for a holder who has not named the bounds yet. */
 async function redemptionFigures(site, node, wallet, pool, shares, flags) {
-  const portfolio = await portfolioOf(site, node, pool.portfolio);
-  const now = await refreshed(site, node, wallet, [portfolio], [pool.portfolio]);
-  if (now.code !== null) return `the figures cannot be told: the refresh of the pool could not be simulated (${now.code})`;
-  const values = poolValues({...pool.inputs, portfolio: portfolioAfter(site, now.accounts[0])});
-  if (!values || values.waits) return 'the figures cannot be told in this state of the pool';
-  const {pay, givenUp, lock} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
-  const locked = lock === 0n ? '' : ` and ${lock} shares would stay${flags & REDEEM_FLAGS.noLock ? ', so all or nothing returns everything' : ' locked'}`;
-  return `now ${shares} shares would pay ${pay}, giving up ${givenUp.unpaidProfit} of unpaid gain and ${givenUp.buffer} of the buffer${locked}`;
+  const {values, reason} = await currentPoolValues(site, node, wallet, pool);
+  if (!values || shares === 0n || shares > values.total) return reason ?? 'the requested shares are outside the current supply';
+  const {burned, kept, pay, fee, givenUp} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
+  const all = flags & REDEEM_FLAGS.takeFree ? '' : ', so in full or nothing returns everything (--flags 2 takes what is free)';
+  const rest = kept === 0n ? '' : `. Only ${burned} of the shares are free now and ${kept} would stay yours${all}`;
+  return `now ${burned} shares would pay ${pay} after the exit fee of ${fee}, giving up ${givenUp.unpaidProfit} of unpaid gain and `
+    + `${givenUp.buffer} of the buffer${rest}. Name both figures for all ${shares} shares: a part is held to the same rate`;
 }
 
 /** A request read at the address that pool, wallet and number give has to say the same itself. */
@@ -68,29 +91,21 @@ async function requestOf(site, node, wallet, pool, state, nonce) {
   return chooseRequest(record ? [ownRequest({address, ...record}, pool.pool, wallet)] : [], state, nonce);
 }
 
-/** The settlement with the recorded price brought to the market in front, where that passes. */
-export function settlement(site, node, wallet, rent, pool) {
-  const adapter = {adapterProgram: site.adapterProgram, adapter: pool.record.adapterState};
-  const price = [recordPrice({...adapter, feed: pool.price, format: FEED.pythV2}), refreshMarket({...adapter, market: pool.market, core: site.core,
-    authority: oracleAuthorityAddress(site.adapterProgram, pool.record.adapterState)})];
-  return withRefreshes(node, wallet, pool.found.state === 'active' ? price : [],
-    [lp.settleLocked(pool, {payer: wallet, lockEpoch: pool.record.lockEpoch, fund: encodedRent(rent, RECORD_SIZE.epochEnd)})]);
-}
-
 /** `rent` is the node's terms, read once for the transaction. */
 export const POOL_COMMANDS = {
   'request-redeem': async (site, node, wallet, {shares, held, minOut, maxForfeit, lot, nonce, flags, rent, userQuote, userShares}, pool) => {
     const amount = shares ?? held;
-    const chosen = flags ?? REDEEM_FLAGS.noLock;
+    const chosen = flags ?? 0;
+    if (lot !== undefined) throw new Error('this pool has no lots: request-redeem does not take --lot here');
+    if (!Number.isInteger(chosen) || chosen < 0 || chosen > (REDEEM_FLAGS.acceptZero | REDEEM_FLAGS.takeFree)) {
+      throw new Error('--flags is 0 (in full or nothing), 1 (accept a payment of nothing), 2 (take what is free) or 3 (both)');
+    }
     if (minOut === undefined || maxForfeit === undefined) {
       throw new Error(`name the least you take (--min) and the most unpaid gain you give up (--max-forfeit): `
         + `${await redemptionFigures(site, node, wallet, pool, amount, chosen)}`);
     }
-    const locks = !(chosen & REDEEM_FLAGS.noLock);
-    const number = lot ?? (locks ? freeLot({lots: await recordsOf(site, node, 'lot', pool.pool, wallet),
-      requests: await recordsOf(site, node, 'request', pool.pool, wallet)}) : 0);
-    return [lp.requestRedeem(pool, {user: wallet, userQuote, userShares, shares: amount, minOut, flags: chosen, lot: number,
-      nonce: nonce ?? await freeNonce(site, node, pool, wallet), maxForfeit, rentBase: rent.base, rentPerByte: rent.perByte})];
+    return [lp.requestRedeem(pool, {user: wallet, userQuote, userShares, shares: amount, minOut, flags: chosen,
+      nonce: nonce ?? await freeNonce(site, node, pool, wallet), maxForfeit, fund: encodedRent(rent, RECORD_SIZE.request)})];
   },
   /** The way into the pool of a newer release: run `request-redeem` with that release's site left, then this one. */
   'request-deposit': async (site, node, wallet, {amount, minOut, nonce, rent, userQuote, userShares}, pool) => [lp.requestDeposit(pool,
@@ -117,12 +132,6 @@ export const POOL_COMMANDS = {
     return [lp.collectRequest(pool, {owner: wallet, request: record.address, quoteAccount: userQuote, shareAccount: userShares})];
   },
   'settle-fees': async (site, node, wallet, args, pool) => [lp.settleFees(pool)],
-  'settle-locked': async (site, node, wallet, {rent}, pool) => (await settlement(site, node, wallet, rent, pool)).instructions,
-  'collect-locked': async (site, node, wallet, {lot, userQuote}, pool) => {
-    const number = lot ?? 0;
-    const {epoch} = await recordOf(site, node, 'lot', lotAddress(site.wrapper, pool.pool, wallet, number));
-    return [lp.collectLocked(pool, {holder: wallet, holderQuote: userQuote, epoch, lot: number})];
-  },
   redeem: async (site, node, wallet, {shares, held, minOut, flags, userQuote, userShares}, pool) => {
     const amount = shares ?? held;
     const chosen = flags ?? 0;

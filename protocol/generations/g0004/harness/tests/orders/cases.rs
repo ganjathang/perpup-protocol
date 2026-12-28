@@ -15,8 +15,8 @@ struct End {
     resolved: bool,
     /// What participants and the treasury have not been paid, record by record.
     waiting: &'static [Waiting],
-    /// Each holder's shares, in the order of `HOLDERS`: held, asked back and locked.
-    shares: [(u64, u64, u64); 3],
+    /// Each holder's shares, in the order of `HOLDERS`: held and asked back.
+    shares: [(u64, u64); 3],
     /// The balance of Core's vault.
     vault: u64,
 }
@@ -60,7 +60,7 @@ impl Run {
         must_equal(&waiting, &self.books.waiting(HOLDERS, TRADERS), &recorded, "what waits");
         let names = |all: &[(String, String, u64)]| all.iter().map(|(account, part, _)| (account.clone(), part.clone())).collect::<Vec<_>>();
         assert_eq!(names(&waiting), names(&recorded), "who waits, at every fee");
-        let shares: Vec<(u64, u64, u64)> = shares_left(start, &self.world).iter().map(|s| (s.free, s.asked, s.locked)).collect();
+        let shares: Vec<(u64, u64)> = shares_left(start, &self.world).iter().map(|s| (s.free, s.asked)).collect();
         must_equal(&shares, &self.books.shares().to_vec(), &end.shares.to_vec(), "shares that are left");
         must_equal(&self.world.tokens(vault()), &self.books.vault(), &end.vault, "the vault");
     }

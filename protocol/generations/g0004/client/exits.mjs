@@ -14,7 +14,7 @@ import {decodeConfig} from './curve-accounts.mjs';
 import {quotePurchase} from './curve-quote.mjs';
 import {sale} from './curve-sale.mjs';
 import {isCurrent, selectMarket} from './markets.mjs';
-import {POOL_COMMANDS} from './pool-commands.mjs';
+import {POOL_COMMANDS, redemptionPreview} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {need} from './refreshed.mjs';
 import {RELEASED} from './lines.mjs';
@@ -154,6 +154,7 @@ async function instructionsFor(site, node, wallet, command, args, found) {
   const all = {...args, held, userQuote, userShares, named: {userQuote: args.userQuote, userShares: args.userShares}};
   if (command === 'sell') return sellOnCurve(site, node, wallet, all, curve);
   if (found.released) return releasedInstructions(site, node, wallet, command, all, found.released);
+  if (!POOL_COMMANDS[command]) throw new Error(`${command} is a command of the released line: this pool locks no shares`);
   return POOL_COMMANDS[command](site, node, wallet, all, need(found.pool, 'the coin has no market'));
 }
 
@@ -178,7 +179,8 @@ async function build(site, node, wallet, command, args) {
   const market = pool ?? released?.context;
   const scope = {coin: site.mint, ...(curve ? {curve: curve.key} : {dex: site.dex}),
     ...(market && {pool: market.pool, market: market.market})};
+  const quoteRedemption = pool && ((limits, record) => redemptionPreview(site, node, wallet, pool, limits, record));
   const {summary, accounts} = await describe(site, node, instructions,
-    {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1});
+    {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1, quoteRedemption});
   return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent)};
 }

@@ -49,8 +49,9 @@ export async function curvesOf(node, curveProgram, coin) {
   return (await node.list(curveProgram, CURVE_SIZE, COIN_AT, coin)).map(account => listedCurve(curveProgram, coin, account));
 }
 
-export function listedCurve(program, coin, {address, owner, data}) {
+export function listedCurve(program, coin, {address, owner, data}, {named = false} = {}) {
   const curve = decodeCurve(data);
+  if (named && curve.mint !== coin) throw new Error(`--market ${address} is a curve for coin ${curve.mint}; the configuration is for ${coin}`);
   if (owner !== program || curve.mint !== coin) throw new Incomplete(`the node listed a curve at ${address} for another coin or program`);
   if (curveAddresses(program, curve.offer, curve.epoch).curve !== address) {
     throw new Incomplete(`the node listed a curve at ${address}, which is not the address of its terms`);

@@ -13,8 +13,8 @@ namespace PerpUpG0004.Wrapper
 
 /-! What a request is made of, as words. Accounts: user @0, pool @8, request @16, quote account @24,
     share account @32, system program @40. Then program @48, amount @56, minOut @64, nonce @72, kind
-    @80, flags @88, lot number @96, maxForfeit @104, funding target @112, bump @120, slot @128 and time
-    @136 of the request. -/
+    @80, flags @88, maxForfeit @96, funding target @104, bump @112, slot @120 and time @128 of the
+    request. -/
 namespace Ask
   abbrev user       : UInt64 := 0
   abbrev pool       : UInt64 := 8
@@ -28,13 +28,12 @@ namespace Ask
   abbrev nonce      : UInt64 := 72
   abbrev kind       : UInt64 := 80
   abbrev flags      : UInt64 := 88
-  abbrev lot        : UInt64 := 96
-  abbrev maxForfeit : UInt64 := 104
-  abbrev fund       : UInt64 := 112
-  abbrev bump       : UInt64 := 120
-  abbrev slot       : UInt64 := 128
-  abbrev time       : UInt64 := 136
-  abbrev block      : UInt64 := 144
+  abbrev maxForfeit : UInt64 := 96
+  abbrev fund       : UInt64 := 104
+  abbrev bump       : UInt64 := 112
+  abbrev slot       : UInt64 := 120
+  abbrev time       : UInt64 := 128
+  abbrev block      : UInt64 := 136
 end Ask
 
 /-- The request's canonical address (1420), which nothing occupies (1423). -/
@@ -71,7 +70,6 @@ end Ask
   storeU64 r Req.minOut (← loadU64 ask Ask.minOut)
   storeU64 r Req.requestSlot (← loadU64 ask Ask.slot)
   storeU64 r Req.requestTime (← loadU64 ask Ask.time)
-  storeU32 r Req.lockLot (← loadU32 ask Ask.lot)
   storeU64 r Req.maxForfeit (← loadU64 ask Ask.maxForfeit)
 
 @[noinline] def askTime (ask : Ptr) : SolanaM Unit := do
@@ -131,7 +129,6 @@ end Ask
   storeU64 ask Ask.nonce (← loadU32 data 17).toUInt64
   storeU64 ask Ask.kind kindDeposit
   storeU64 ask Ask.flags 0
-  storeU64 ask Ask.lot 0
   storeU64 ask Ask.maxForfeit 0
   storeU64 ask Ask.fund (← loadU64 data 21)
   checkNewRequest ask
@@ -143,9 +140,8 @@ end Ask
   writeRequest ask
 
 /-! ### 16 RequestRedeem: [0 user S W, 1 pool W, 2 market, 3 share escrow W, 4 request W, 5 user's share
-    account W, 6 user's quote account, 7 share mint, 8 token program, 9 system, 10 lot W]; data 50:
-    shares @1, minOut @9, flags @17, lot number @18, nonce @22, maxForfeit @26, rentBase @34,
-    rentPerByte @42. With flag bit 2 there is no position 10. -/
+    account W, 6 user's quote account, 7 share mint, 8 token program, 9 system]; data 38: shares @1,
+    minOut @9, flags @17, nonce @18, maxForfeit @22, fund @30. -/
 
 @[noinline] def checkRedeem (arr data p : Ptr) : SolanaM Unit := do
   let market ← acc arr 2
@@ -161,65 +157,8 @@ end Ask
   SolanaM.require (← undelegated (← acc arr 5)) errDelegated
   SolanaM.require (← quoteAccountOf (← acc arr 6) user) errTokenAccount
 
-/-- The canonical address of the lot of this number, which nothing occupies (1436). -/
-@[noinline] def checkNewLot (ask : Ptr) (lot : AccountView) : SolanaM UInt8 := do
-  let s ← stackAlloc recordBlock
-  lotSeeds s (AccountView.keyPtr (← loadU64 ask Ask.pool)) (AccountView.keyPtr (← loadU64 ask Ask.user)) (← loadU32 ask Ask.lot)
-  let bump ← canonicalBump s 4 (← loadU64 ask Ask.program) lot errLotAddress
-  SolanaM.require (← absent lot) errLotAddress
-  return bump
-
-/-- A lot that is reserved for this request: no shares yet, and the nonce in the place of `start`. -/
-@[noinline] def reserveLot (ask p : Ptr) (lot : AccountView) (fund : UInt64) (bump : UInt8) : SolanaM Unit := do
-  let s ← stackAlloc recordBlock
-  let user ← loadU64 ask Ask.user
-  let system ← loadU64 ask Ask.system
-  let program ← loadU64 ask Ask.program
-  -- Provisional: nothing reads it while `lock` is zero, and `lockShares` writes it again.
-  let epoch ← loadU64 p Pool.lockEpoch
-  let pool := AccountView.keyPtr (← loadU64 ask Ask.pool)
-  lotSeeds s pool (AccountView.keyPtr user) (← loadU32 ask Ask.lot)
-  let seeds ← recordSigner s 4 bump
-  createRecord user system lot program fund lotSize seeds
-  let d := AccountView.dataPtr lot
-  storeU64 d 0 lotMagic
-  storeU8 d Lot.bump bump
-  storeU32 d Lot.number (← loadU32 ask Ask.lot)
-  storeU64 d Lot.epoch epoch
-  pubkeyCopy (d + Lot.pool) pool
-  pubkeyCopy (d + Lot.holder) (AccountView.keyPtr user)
-  storeU64 d Lot.start (← loadU64 ask Ask.nonce)
-
-@[noinline] def redeemFund (data : Ptr) : SolanaM UInt64 := do
-  fundTarget (← loadU64 data 34) (← loadU64 data 42) requestSize
-
-@[noinline] def lotFund (data : Ptr) : SolanaM UInt64 := do
-  fundTarget (← loadU64 data 34) (← loadU64 data 42) lotSize
-
-/-- The lot's address, the counter, then funding targets, then funding, for the request and the lot;
-    then both exist. -/
-@[noinline] def openWithLot (ask p data : Ptr) (lot : AccountView) : SolanaM Unit := do
-  let bump ← checkNewLot ask lot
-  raise (p + Pool.pendingRedeemShares) (← loadU64 ask Ask.amount)
-  let fund ← redeemFund data
-  let lotTarget ← lotFund data
-  requireFunded (← loadU64 ask Ask.request) fund
-  requireFunded lot lotTarget
-  storeU64 ask Ask.fund fund
-  createRequest ask
-  reserveLot ask p lot lotTarget bump
-
-@[noinline] def openWithoutLot (ask p data : Ptr) : SolanaM Unit := do
-  raise (p + Pool.pendingRedeemShares) (← loadU64 ask Ask.amount)
-  let fund ← redeemFund data
-  requireFunded (← loadU64 ask Ask.request) fund
-  storeU64 ask Ask.fund fund
-  createRequest ask
-
 @[noinline] def requestRedeem (arr data program : Ptr) : SolanaM Unit := do
-  let flags := (← loadU8 data 17).toUInt64
   checkAsker arr
-  if flags &&& flagNoLock == 0 then requireWritable (← acc arr 10)
   let p ← lpPool (← acc arr 1) program
   checkRedeem arr data p
   let ask ← stackAlloc Ask.block
@@ -227,15 +166,16 @@ end Ask
   storeU64 ask Ask.quoteAcc (← acc arr 6)
   storeU64 ask Ask.shareAcc (← acc arr 5)
   storeU64 ask Ask.system (← acc arr 9)
-  storeU64 ask Ask.nonce (← loadU32 data 22).toUInt64
+  storeU64 ask Ask.nonce (← loadU32 data 18).toUInt64
   storeU64 ask Ask.kind kindRedemption
-  storeU64 ask Ask.flags flags
-  storeU64 ask Ask.lot (← loadU32 data 18).toUInt64
-  storeU64 ask Ask.maxForfeit (← loadU64 data 26)
+  storeU64 ask Ask.flags (← loadU8 data 17).toUInt64
+  storeU64 ask Ask.maxForfeit (← loadU64 data 22)
+  storeU64 ask Ask.fund (← loadU64 data 30)
   checkNewRequest ask
-  if flags &&& flagNoLock == 0 then openWithLot ask p data (← acc arr 10)
-  else openWithoutLot ask p data
   let shares ← loadU64 data 1
+  raise (p + Pool.pendingRedeemShares) shares
+  requireFunded (← acc arr 4) (← loadU64 data 30)
+  createRequest ask
   tokenTransferChecked (← acc arr 8) (← acc arr 5) (← acc arr 7) (← acc arr 3) (← acc arr 0) shares 6
   writeRequest ask
 

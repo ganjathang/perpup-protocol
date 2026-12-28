@@ -20,9 +20,10 @@ const CORE_INSUFFICIENT_MARGIN = 107;
 const isZeroKey = key => /^1+$/.test(key);
 const smaller = (a, b) => (a < b ? a : b);
 
-export const REDEEM_FLAGS = {acceptZero: 1, noLock: 4};
-/** Below this age of the market's last update a locked cohort can be settled. */
-export const SETTLE_MAX_AGE_SLOTS = POLICY.LP_SETTLE_MAX_AGE_SLOTS;
+/** `acceptZero`: a payment of nothing is taken. `takeFree`: what is free is taken; without it a redemption is
+    in full or nothing. */
+export const REDEEM_FLAGS = {acceptZero: 1, takeFree: 2};
+export const REDEEM_EXIT_FEE_BPS = POLICY.LP_EXIT_FEE_BPS;
 
 /**
  * The market as the pool knows it. Core can close a market and another can be reserved at its address: an
@@ -113,7 +114,7 @@ export function afterClaim({pool, dex, market: found, portfolio}) {
 }
 
 /**
- * Shares, money and pending gain of a pool. `market` is `readMarket`'s answer, `portfolio`
+ * Shares, money, position and pending gain of a pool. `market` is `readMarket`'s answer, `portfolio`
  * `readPortfolio`'s, `dex` the DEX of the pool's release. Null when the market is malformed. Only `{waits}` when the market is resolved and
  * gains of others are still unclaimed.
  */
@@ -124,14 +125,34 @@ export function poolValues({pool, dex, shareSupply, market: found, portfolio}) {
   const capital = portfolio.capital + claimed + settledFees(pool, market, dex).toCapital;
   const equity = capital + portfolio.totalLockedMm;
   const margin = portfolio.totalIm;
+  const value = positionValue(market, own);
   return {
     waits: null,
-    ordinary: shareSupply, locked: pool.lockedShares, total: shareSupply + pool.lockedShares, capital, equity, margin,
+    total: shareSupply, capital, equity, margin,
     profit: own && market.state !== 'gone' ? own.posPnl : 0n,
     buffer: market.state === 'active' ? market.buffer : 0n,
     positioned: Boolean(own && own.side !== 0),
-    available: margin > equity / POLICY.LP_RESERVE_MULT ? 0n : smaller(capital, equity - POLICY.LP_RESERVE_MULT * margin),
+    value, available: freeQuote({capital, equity, margin, value}),
   };
+}
+
+const up = (a, b) => (a + b - 1n) / b;
+
+/** The value of the pool's position at the mark, as the Wrapper counts it: the contracts that its units are worth
+    times the mark, each rounded up. 0 without a position. */
+export function positionValue(market, own) {
+  if (!own || own.side === SIDE.none || market.state === 'gone') return 0n;
+  const [units, contracts] = own.side === SIDE.long ? [market.rawBasisLong, market.oiLong] : [market.rawBasisShort, market.oiShort];
+  const held = units <= contracts ? own.rawBasis : up(own.rawBasis * contracts, units);
+  return up(held * market.markPrice, POLICY.POS_SCALE);
+}
+
+/** `Q`: what a redemption may take. The reserve, a multiple of the position's value, stays, and so does what Core
+    does not let a portfolio withdraw. */
+export function freeQuote({capital, equity, margin, value}) {
+  const reserve = up(value * POLICY.LP_RESERVE_POSITION_BPS, POLICY.BPS);
+  const free = margin > equity ? 0n : smaller(capital, equity - margin);
+  return reserve > equity ? 0n : smaller(free, equity - reserve);
 }
 
 /** The price of a deposit: all that a share is worth, the unpaid gain and the buffer included. */
@@ -168,9 +189,7 @@ export function givenUp({total, equity, profit, buffer}, shares) {
  * nobody would hold the buffer any more, and after the resolution it goes to the treasury. Null otherwise.
  * It refuses nothing: leaving in full stays the holder's choice.
  *
- * `extinguished` is what the step ends for good: `paid` of a redemption that is not returned, or the locked
- * shares of a settlement. Shares that a redemption locks still hold their part, so a redemption that pays a
- * part and locks the rest gives no warning.
+ * `extinguished` is what the step ends for good: `burned` of a redemption that is not returned.
  *
  * `keep` is a rest of shares that avoids it: a hundredth of the shares, rounded up, and at least one share
  * atom for every quote atom that stays without cash behind it (buffer and unpaid gain). A share then costs
@@ -187,20 +206,23 @@ export function lastShares(values, extinguished, held) {
 }
 
 /**
- * Shares paid out and locked, the payment, and what the paid shares give up. `returned` says that all
- * shares come back unchanged; the other numbers then say what was refused. `maxForfeit` bounds the unpaid
- * gain only.
+ * What an execution does with a redemption request of `shares`: `burned` shares end and `kept` go back to the
+ * holder. `pay` is what arrives, `gross - fee`; the fee stays in the pool, and is nothing when the last share ends.
+ * `givenUp` is what the burned shares leave behind. `returned` says that all shares come back unchanged; the other
+ * numbers then say what was refused. `minOut` and `maxForfeit` are meant for all `shares` and hold for a part at
+ * the same rate. `maxForfeit` bounds the unpaid gain only.
  */
 export function redemptionOutcome(values, {shares, minOut, flags, maxForfeit}) {
-  const {ordinary, total, equity, available} = values;
-  const cover = equity === 0n || ordinary * equity <= available * total;
-  const paid = cover ? shares : smaller(shares, shares * available * total / (ordinary * equity));
-  const pay = paid * equity / total;
-  const gone = givenUp(values, paid);
-  const lock = shares - paid;
-  const returned = pay < minOut || (pay === 0n && (flags & REDEEM_FLAGS.acceptZero) === 0) || gone.unpaidProfit > maxForfeit
-    || (lock !== 0n && (flags & REDEEM_FLAGS.noLock) !== 0);
-  return {paid, pay, givenUp: gone, lock, returned};
+  const {total, equity, available} = values;
+  const burned = equity === 0n ? shares : smaller(shares, available * total / equity);
+  const gross = burned * equity / total;
+  const fee = burned === total ? 0n : up(gross * REDEEM_EXIT_FEE_BPS, POLICY.BPS);
+  const pay = gross - fee;
+  const gone = givenUp(values, burned);
+  const kept = shares - burned;
+  const returned = burned === 0n || pay * shares < minOut * burned || (pay === 0n && (flags & REDEEM_FLAGS.acceptZero) === 0)
+    || gone.unpaidProfit * shares > maxForfeit * burned || (kept !== 0n && (flags & REDEEM_FLAGS.takeFree) === 0);
+  return {burned, kept, gross, fee, pay, givenUp: gone, returned};
 }
 
 /**
@@ -220,10 +242,6 @@ export function resolvedRedemption(inputs, clock, shares, {minOut = 0n, flags = 
     return {waits: unhealthy(1407, inputs, market) ?? waiting(1407, 'the market is not resolved', 'requestRedeem')};
   }
   if (market.state === 'windDown') return {waits: windingDown(1407, inputs, market)};
-  if (pool.lockedShares !== 0n) {
-    const first = settlement(inputs, clock).waits;
-    return {waits: waiting(1415, 'locked shares are settled first', first ? first.send : 'settleLocked', first?.needs)};
-  }
   const values = poolValues(inputs);
   if (values.waits) return {waits: values.waits};
   const pay = shares * values.equity / values.total;
@@ -233,14 +251,6 @@ export function resolvedRedemption(inputs, clock, shares, {minOut = 0n, flags = 
   }
   if (pay < minOut) return {waits: waiting(1430, 'the payment is below the signed minimum', null, needs('a signature with a lower minimum', 'the holder'))};
   return {waits: null, pay};
-}
-
-/** The payment of the locked cohort from these values, or the code that refuses it for one of them. */
-export function cohortPayment({locked, total, equity, profit, available}) {
-  if (locked === 0n) return {code: 1441, payment: null};
-  const payment = locked * equity / total;
-  if (locked * profit / total > 0n) return {code: 1442, payment};
-  return {code: payment > available ? 1443 : null, payment};
 }
 
 /** Core lets anyone start the wind-down of this Active market now. */
@@ -309,54 +319,3 @@ function publication(mintRef, {now}) {
   return armed ? needs('the end of the armed movement limit, then a current price publication', 'time, then anyone with a current price update')
     : needs('a current price publication', 'anyone with a current price update');
 }
-
-/**
- * What `SettleLocked` does at `clock` (`slot` and unix time `now`): what it waits for, or its payment and
- * what the cohort gives up of the unpaid gain and the buffer. With an open position `inputs` needs the
- * price account and the mint reference (`readPrice`, `readReference`).
- */
-export function settlement(inputs, clock) {
-  const {pool, portfolio, price, mintRef} = inputs;
-  const market = asFound(inputs, inputs.market);
-  if (pool.lockedShares === 0n) return {waits: waiting(1441, 'no shares are locked', null)};
-  if (market.state === 'malformed') return {waits: waiting(1407, 'the market account cannot be read', null)};
-  if (market.state === 'windDown') return {waits: windingDown(1413, inputs, market)};
-  if (market.state === 'active') {
-    if (isOverdue(market, clock)) return {waits: overdue(1413)};
-    const usable = Boolean(price && mintRef) && isEvidenceUsable({price, mintRef}, clock);
-    // The mark takes a price once in a slot, and only one that can be shown now.
-    const crank = (code, reason, more) => {
-      if (!usable) return waiting(code, reason, null, publication(mintRef, clock));
-      if (clock.slot <= market.lastOracleSlot) return waiting(code, reason, null, needs('the next slot', 'time'));
-      return {...waiting(code, reason, 'crank', needs('the price recorded by the Adapter in the same slot as the crank', 'anyone')), ...more};
-    };
-    // What the Wrapper asks of the market before it has Core refresh the pool.
-    const early = () => {
-      if (max0(clock.slot - market.lastOracleSlot) > SETTLE_MAX_AGE_SLOTS) return crank(1471, 'the price of the market is too old');
-      if (!portfolio.legs.some(leg => leg.market === pool.market && leg.side !== 0)) return null;
-      if (!usable) return waiting(1433, 'the pool holds a position and there is no recent price for it', null, publication(mintRef, clock));
-      if (market.markPrice === price.price) return null;
-      const steps = markSteps(market, price.price);
-      const about = steps === null ? '' : `, about ${steps.least} to ${steps.most ?? 'more'} price steps from here`;
-      return crank(1418, `valuations wait until the mark has reached the price${about}`, {steps});
-    };
-    const waits = early();
-    const stuck = unhealthy(waits ? waits.code : CORE_INSUFFICIENT_MARGIN, inputs, market);
-    if (stuck ?? waits) return {waits: stuck ?? waits};
-  }
-  const values = poolValues(inputs);
-  if (values.waits) return {waits: values.waits};
-  const {code, payment} = cohortPayment(values);
-  if (code === 1442) {
-    return {waits: waiting(code, 'the gain of the locked shares is not paid yet', 'refresh',
-      needs('the losing positions, refreshed so that they pay it', 'anyone'))};
-  }
-  if (code === 1443) {
-    return {waits: waiting(code, 'the free money of the pool does not cover the locked shares', null,
-      needs('a trade that makes the position of the pool smaller', 'a trader'))};
-  }
-  return {waits: null, payment, givenUp: givenUp(values, values.locked)};
-}
-
-/** A holder's part of a settled cohort. */
-export const lotPayment = ({start, lock}, {shares, payment}) => payment * (start + lock) / shares - payment * start / shares;

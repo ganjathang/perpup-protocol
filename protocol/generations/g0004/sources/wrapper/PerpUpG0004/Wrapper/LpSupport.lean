@@ -213,12 +213,4 @@ decreasing_by exact loop_step h
   storeU64 d 200 0
   giveBack a dest
 
-@[noinline] def closeLot (a dest : AccountView) : SolanaM Unit := do
-  let d := AccountView.dataPtr a
-  clearKey d
-  clearKey (d + 32)
-  clearKey (d + 64)
-  storeU64 d 96 0
-  giveBack a dest
-
 end PerpUpG0004.Wrapper

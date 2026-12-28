@@ -7,14 +7,13 @@ import {RELEASED, lineOf} from './lines.mjs';
 import {blockers} from './blockers.mjs';
 import {sale} from './curve-sale.mjs';
 import {isCurrent, listedMarkets, otherReleaseRow} from './markets.mjs';
-import {resolvedRedemption, settlement} from './pool-values.mjs';
+import {resolvedRedemption} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
-import {recordsOf, settlement as settled} from './pool-commands.mjs';
+import {currentPoolValues, recordsOf} from './pool-commands.mjs';
 import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioFrom, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {again, present, readable} from './reads.mjs';
 import {answer, requestRows, waits} from './requests.mjs';
-import {settlementCause} from './settlement-causes.mjs';
 import * as lp from './instructions/lp.mjs';
 import {releasedHoldings} from './released.mjs';
 import {releasedRows} from './released-portfolio.mjs';
@@ -27,7 +26,7 @@ export const REOPEN_DELAY_SECONDS = 600n;
 const overdue = (market, {slot}) => slot - market.lastOracleSlot > market.maxStaleness;
 
 /** The command that the step of a pool's next-step answer is. */
-const COMMAND = {requestRedeem: 'request-redeem', settleLocked: 'settle-locked', settleFees: 'settle-fees', startWindDown: 'wind-down',
+const COMMAND = {requestRedeem: 'request-redeem', settleFees: 'settle-fees', startWindDown: 'wind-down',
   resolve: 'resolve', clearPosition: 'clear', claimResolved: 'claim', liquidate: 'liquidate'};
 const fromPool = (holding, amount, state, found, otherwise) => (found
   ? answer(holding, amount, state, COMMAND[found.send] ?? null, waits(found.reason, found.needs, found.code))
@@ -45,9 +44,15 @@ function curveShares(curve, amount, supply, {now}) {
       waits(`a full curve can be reopened at time ${due}; anyone can start its market before that`, 'time', 1181));
 }
 
-function poolShares(pool, amount, clock) {
+function poolShares(pool, amount, clock, liquidity) {
+  const state = `pool shares, market ${pool.found.state}`;
+  if (!pool.inputs.portfolio) {
+    return {...answer('pool shares', amount, state, null, waits('the pool portfolio cannot be read')),
+      pool: pool.pool, market: pool.market, ...(liquidity && {liquidity})};
+  }
   const found = resolvedRedemption(pool.inputs, clock, amount, {held: amount, flags: 1}).waits;
-  return fromPool('pool shares', amount, `pool shares, market ${pool.found.state}`, found, 'redeem');
+  return {...fromPool('pool shares', amount, state, found, 'redeem'),
+    pool: pool.pool, market: pool.market, ...(liquidity && {liquidity})};
 }
 
 /** A position of the wallet's portfolio in the market of `leg`, as that market stands. */
@@ -71,12 +76,6 @@ function position(address, leg, market, clock, refused, liquidatable) {
   if (contracts === 0n) return out('clear', waits('the position is worth no contract: it is cleared, not sold', null));
   return out('close', waits('a close is filled against the pool at its price, spread included, bounded by your limit; if the matcher or the '
     + `market refuses it, the market ends once it has had no price for ${market.maxStaleness} slots`, 'a price limit'));
-}
-
-function lot(pool, address, record, clock) {
-  if (record.epoch < pool.record.lockEpoch) return {...answer('locked shares', record.lock, 'settled, not collected', 'collect-locked'), lot: record.number};
-  const found = settlement(pool.inputs, clock).waits;
-  return {...fromPool('locked shares', record.lock, 'locked', found, 'settle-locked'), lot: record.number};
 }
 
 /** A step on a portfolio names it, and a liquidation of the pool's is simulated before it is named. */
@@ -186,7 +185,12 @@ async function coinHoldings(site, node, wallet) {
 
 async function readHoldings(site, node, wallet, shared = {}) {
   const {curve, pool, released, otherRelease, older: releasedCore} = await readSite(site, node, undefined, {allowOtherRelease: true});
-  if (otherRelease) return [releaseHolding({coin: site.mint, curve: curve.key, ...otherReleaseRow(curve, otherRelease)})];
+  if (otherRelease) {
+    await checkDex(site, node);
+    const clock = shared.clock ?? await node.clock();
+    return [releaseHolding({coin: site.mint, curve: curve.key, ...otherReleaseRow(curve, otherRelease)}),
+      ...await inCore(site, node, wallet, clock)];
+  }
   // Portfolios belong to the DEX, not to the coin: their layout is the DEX's, also while the coin has no market.
   if (releasedCore) site = {...site, line: RELEASED};
   const clock = shared.clock ?? await node.clock();
@@ -198,9 +202,16 @@ async function readHoldings(site, node, wallet, shared = {}) {
   const found = [];
   if (curve) {
     const usual = tokenAccountOf(wallet, curve.shareMint);
-    for (const {address, amount, account} of await tokenAccounts(node, wallet, curve.shareMint, shared.tokens)) {
+    const shares = await tokenAccounts(node, wallet, curve.shareMint, shared.tokens);
+    let liquidity;
+    if (shares.length && pool?.found.state === 'active') {
+      const {values, reason} = await currentPoolValues(site, node, wallet, pool);
+      liquidity = values ? {freeUsdcBaseUnits: values.available, poolEquityUsdcBaseUnits: values.equity,
+        positionValueUsdcBaseUnits: values.value, markPrice: pool.found.markPrice} : {unavailable: reason};
+    }
+    for (const {address, amount, account} of shares) {
       const [mint] = pool ? [null] : await node.load([curve.shareMint]);
-      let row = pool ? poolShares(pool, amount, clock) : curveShares(curve, amount, readMint(present(mint, 'the share mint')).supply, clock);
+      let row = pool ? poolShares(pool, amount, clock, liquidity) : curveShares(curve, amount, readMint(present(mint, 'the share mint')).supply, clock);
       if (pool && ['request-redeem', 'redeem'].includes(row.send)) {
         const held = heldBack(account);
         if (held) row = {...row, send: null, waits: waits(held)};
@@ -214,21 +225,11 @@ async function readHoldings(site, node, wallet, shared = {}) {
   for (const record of await recordsOf(site, node, 'request', pool.pool, wallet)) {
     const trial = async () => (await node.simulate([lp.executeRequest(pool, {payer: wallet, request: record.address, record})], wallet,
       [record.address])).code;
-    found.push(...await requestRows(pool.raw, pool.found.state, record.address, record, clock, trial));
-  }
-  for (const record of await recordsOf(site, node, 'lot', pool.pool, wallet)) {
-    if (record.lock === 0n) continue;
-    let row = lot(pool, record.address, record, clock);
-    // A wait is told only when the settlement with the price update in front of it was refused.
-    if (!row.send && row.state === 'locked') {
-      const {code} = await settled(site, node, wallet, await rentTerms(node), pool);
-      if (code === null) row = {...row, send: 'settle-locked', waits: null};
-      else if (pool.found.state === 'active') row = {...row, waits: waits(settlementCause(code), row.waits?.needs ?? null, code)};
-    }
-    found.push(row);
+    const rows = await requestRows(pool.raw, pool.found.state, record.address, record, clock, trial);
+    found.push(...rows.map(row => ({...row, pool: pool.pool, market: pool.market})));
   }
   const standing = await blockers(site, node, wallet, pool);
-  const waitsForTheMarket = row => row.market === pool.market || ['pool shares', 'locked shares'].includes(row.holding);
+  const waitsForTheMarket = row => row.market === pool.market || row.holding === 'pool shares';
   const rows = [];
   for (const row of found) {
     const complete = await addressed(site, node, wallet, pool, standing, row);

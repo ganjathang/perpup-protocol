@@ -3,8 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   LP arithmetic of the Wrapper. The program computes with these definitions and `proofs/LpModel.lean` proves its theorems about them.
-  A = ordinary supply, L = locked shares, T = A + L, E = equity, R = pending profit, Q = available
-  quote. Outlined functions keep at most five arguments (lean-svm calling convention).
+  T = share supply, E = equity, R = pending profit, Q = the quote a redemption may take. Outlined functions keep at most five arguments (lean-svm calling convention).
 -/
 import LeanSVM.Math
 import PerpUpG0004.Policy
@@ -40,9 +39,15 @@ namespace PerpUpG0004.Wrapper
 
 /-! ### Pool values -/
 
-/-- `Q`: the quote a payout may take, with a multiple of the initial margin kept back. -/
-@[inline] def availableQuote (capital equity margin : UInt64) : UInt64 :=
-  if margin > equity / Policy.LP_RESERVE_MULT then 0 else min capital (equity - Policy.LP_RESERVE_MULT * margin)
+/-- What stays in the pool for a position of this value, rounded up. -/
+@[inline] def reserveFor (value : UInt64) : UInt64 := quotientUp value Policy.LP_RESERVE_POSITION_BPS Policy.BPS
+
+/-- `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets the pool withdraw: its
+    capital, as long as capital and locked margin together still cover `margin`. -/
+@[noinline] def availableQuote (capital equity margin value : UInt64) : UInt64 :=
+  let reserve := reserveFor value
+  let free := if margin > equity then 0 else min capital (equity - margin)
+  if reserve > equity then 0 else min free (equity - reserve)
 
 /-! ### Deposit -/
 
@@ -72,96 +77,34 @@ abbrev PROFIT_SHARE_DEN : UInt64 := Policy.BPS / Policy.LP_DEPOSIT_PENDING_BPS
 
 /-! ### Redemption -/
 
-/-- Whether `den x trial` is at most the three-word numerator. `terms` holds the denominator (low,
-    high) and the numerator (low, middle, high). -/
-@[inline] def productFits (terms : Ptr) (trial : UInt64) : SolanaM Bool := do
-  let denLow ← loadU64 terms 0
-  let denHigh ← loadU64 terms 8
-  let numLow ← loadU64 terms 16
-  let numMiddle ← loadU64 terms 24
-  let numHigh ← loadU64 terms 32
-  let carry := productHigh denLow trial
-  let middle := denHigh * trial + carry
-  let high := productHigh denHigh trial + (if middle < carry then 1 else 0)
-  return high < numHigh || (high == numHigh && wideLe middle (denLow * trial) numMiddle numLow)
-
-theorem search_up {low high : UInt64} (h : low < high) :
-    high.toNat - (high - (high - low) / 2).toNat < high.toNat - low.toNat := by
-  have hl : low.toNat < high.toNat := h
-  have hg : (high - low).toNat = high.toNat - low.toNat :=
-    UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h)
-  have hd : ((high - low) / 2).toNat = (high.toNat - low.toNat) / 2 := by rw [UInt64.toNat_div, hg]; rfl
-  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hd]
-  omega
-
-theorem search_down {low high : UInt64} (h : low < high) :
-    (high - (high - low) / 2 - 1).toNat - low.toNat < high.toNat - low.toNat := by
-  have hl : low.toNat < high.toNat := h
-  have hg : (high - low).toNat = high.toNat - low.toNat :=
-    UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h)
-  have hd : ((high - low) / 2).toNat = (high.toNat - low.toNat) / 2 := by rw [UInt64.toNat_div, hg]; rfl
-  have ht : (high - (high - low) / 2).toNat = high.toNat - (high.toNat - low.toNat) / 2 := by
-    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hd]
-  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [ht]; change 1 ≤ _; omega)), ht]
-  change _ - 1 - _ < _
-  omega
-
-/-- The largest value in `low..high` that fits, when `low` fits. At most 64 trials. -/
-def searchQuotient (terms : Ptr) (low high : UInt64) : SolanaM UInt64 := do
-  if h : low < high then
-    if ← productFits terms (high - (high - low) / 2) then
-      searchQuotient terms (high - (high - low) / 2) high
-    else searchQuotient terms low (high - (high - low) / 2 - 1)
-  else return low
-termination_by high.toNat - low.toNat
-decreasing_by
-  · exact search_up h
-  · exact search_down h
-
-/-- `min(shares, floor(shares x Q x T / (A x E)))`, and `shares` for a pool without equity. -/
-@[noinline] def payableShares (shares ordinary total equity available : UInt64) : SolanaM UInt64 := do
-  let terms ← stackAlloc 40
-  if equity == 0 then return shares
-  let denLow := ordinary * equity
-  let denHigh := productHigh ordinary equity
-  let ratioLow := available * total
-  let ratioHigh := productHigh available total
-  if wideLe denHigh denLow ratioHigh ratioLow then return shares
-  if denHigh == 0 then return quotient shares ratioLow denLow
-  let carry := productHigh shares ratioLow
-  let middle := shares * ratioHigh + carry
-  storeU64 terms 0 denLow
-  storeU64 terms 8 denHigh
-  storeU64 terms 16 (shares * ratioLow)
-  storeU64 terms 24 middle
-  storeU64 terms 32 (productHigh shares ratioHigh + (if middle < carry then 1 else 0))
-  searchQuotient terms 0 shares
+/-- `min(shares, floor(Q x T / E))`, and `shares` for a pool without equity. `Q <= E`, so the quotient fits. -/
+@[noinline] def burnedShares (shares total equity available : UInt64) : UInt64 :=
+  if equity == 0 then shares else min shares (quotient available total equity)
 
 /-- The part of a pool amount that belongs to `shares` of `total`: payment and forfeited profit of a
-    redemption, payment and pending profit of the locked cohort, terminal redemption. -/
+    redemption, terminal redemption. -/
 @[inline] def shareOf (shares amount total : UInt64) : UInt64 := quotient shares amount total
 
-/-- What a redemption of `paid` shares gives up of the pool's unpaid gain: the rounded payment with
+/-- What stays in the pool of a payment of `gross`, rounded up. Nothing when the last share ends: nobody
+    would hold it. -/
+@[inline] def exitFee (gross burned total : UInt64) : UInt64 :=
+  if burned == total then 0 else quotientUp gross Policy.LP_EXIT_FEE_BPS Policy.BPS
+
+/-- What a redemption of `burned` shares gives up of the pool's unpaid gain: the rounded payment with
     everything collected, less the rounded cash payment. The buffer's share is no part of it. A sum
     above 64 bits counts as the largest one. -/
-@[inline] def forfeitOf (paid equity profit total : UInt64) : UInt64 :=
+@[inline] def forfeitOf (burned equity profit total : UInt64) : UInt64 :=
   let owed := equity + profit
-  shareOf paid (if owed < equity then 0xffffffffffffffff else owed) total - shareOf paid equity total
+  shareOf burned (if owed < equity then 0xffffffffffffffff else owed) total - shareOf burned equity total
 
-/-- Whether all shares go back unchanged. -/
-@[inline] def redemptionReturns (pay lock forfeit minOut maxForfeit flags : UInt64) : Bool :=
-  pay < minOut || (pay == 0 && flags &&& 1 == 0) || forfeit > maxForfeit
-    || (lock != 0 && flags &&& 4 != 0)
-
-/-! ### Locked cohort -/
-
-/-- A lot lies inside its cohort. False would be broken accounting. -/
-@[inline] def lotInside (start shares total : UInt64) : Bool :=
-  shares <= total && start <= total - shares
-
-/-- `floor(quote x (start + shares) / total) - floor(quote x start / total)`. -/
-@[noinline] def lotPayment (start shares total quote : UInt64) : UInt64 :=
-  quotient quote (start + shares) total - quotient quote start total
+/-- Whether all shares go back unchanged. `minOut` and `maxForfeit` were signed for all `shares`; a part
+    is held to the same rate: `pay x shares >= minOut x burned`, with exact 128-bit products. -/
+@[inline] def redemptionReturns (shares burned pay forfeit minOut maxForfeit flags : UInt64) : Bool :=
+  burned == 0
+    || !(wideLe (productHigh minOut burned) (minOut * burned) (productHigh pay shares) (pay * shares))
+    || (pay == 0 && flags &&& 1 == 0)
+    || !(wideLe (productHigh forfeit shares) (forfeit * shares) (productHigh maxForfeit burned) (maxForfeit * burned))
+    || (burned < shares && flags &&& 2 == 0)
 
 /-! ### Fees: four fifths to the liquidity providers, with a carry in ten-thousandths -/
 

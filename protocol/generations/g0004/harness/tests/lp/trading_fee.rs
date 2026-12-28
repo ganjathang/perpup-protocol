@@ -57,28 +57,29 @@ fn a_pool_with_more_capital_lives_and_everybody_gets_out() {
             world.trader("tom", 1_000 * USDC);
             world.trade(&p, "tom", true, false, world.capacity(&p));
             world.must(&[world.ix_settle_fees(&p)], &[]);
-            // Bob redeems while the pool has the position; what its margin holds back waits for the close.
-            let shares = world.held(&p, "bob") / 2;
+            // Bob redeems while the pool has the position and takes what is free of it.
+            let shares = world.total(&p) * 4 / 5;
+            for user in ["alice", "carol"] {
+                let ix = ix_token_transfer(user, world.shares(&p, user), world.shares(&p, "bob"), world.held(&p, user));
+                world.must(&[ix], &[&wallet(user)]);
+            }
+            let shares = shares.min(world.held(&p, "bob"));
             let request = world.requests_redemption(&p, &redemption("bob", shares));
             world.priced_round(&p);
-            let (paid, locked) = world.redeems_for(&p, shares);
-            let cash = world.tokens(quote_of("bob"));
+            let (paid, kept) = world.redeems_for(&p, shares);
+            let (cash, held) = (world.tokens(quote_of("bob")), world.held(&p, "bob"));
             world.executes(&p, request);
-            assert_eq!((world.tokens(quote_of("bob")) - cash, world.u(p.key, pol::LOCKED)), (paid, locked));
-            assert!(paid > 0 && locked > 0);
+            assert_eq!((world.tokens(quote_of("bob")) - cash, world.held(&p, "bob") - held), (paid, kept));
+            assert!(paid > 0 && kept > 0, "{paid} {kept}");
             world.closes(&p);
             world.priced_round(&p);
-            for (label, ix, signer) in [("SettleLocked", world.ix_settle_locked(&p), opener()),
-                ("CollectLocked", world.ix_collect_locked(&p, "bob", 0, 7), wallet("bob"))] {
-                world.ok(label, ix, &[&signer]);
-            }
-            assert_eq!((world.u(p.key, pol::LOCKED), world.tokens(p.release_escrow)), (0, 0));
 
             world.wind_down(&p);
             world.resolve(&p, &["tom"]);
             world.claim(&p, portfolio_of("tom"));
-            for user in ["carol", "alice", "bob"] {
+            for user in ["bob", "alice"] {
                 let mine = world.held(&p, user);
+                if mine == 0 { continue; }
                 let ix = world.ix_redeem_resolved(&p, user, mine);
                 world.ok("RedeemResolved", ix, &[&wallet(user)]);
             }

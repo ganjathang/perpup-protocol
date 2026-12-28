@@ -1,23 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// A wait is told only after the steps that anyone can send were tried: a price update in front of a settlement, and a
-// loser's refresh in front of a winner's gain.
-
-/// A round that nobody has brought to the market: the settlement takes it there itself.
-#[test]
-fn locked_shares_are_settled_with_the_price_update_in_front() {
-    let stopped = Stopped::new();
-    let p = stopped.p;
-    let coin = Coin { pool: p };
-    let mut world = stopped.world.clone();
-    world.later(OLD);
-    assert_eq!(world.told(coin, "alice"), ["locked shares: - waits 1471"]);
-    let mark = world.mark(&p);
-    world.next_round(&p, mark);
-    assert_eq!(world.told(coin, "alice"), ["locked shares: settle-locked"]);
-    world.does(coin, "alice", "settle-locked", serde_json::json!({}));
-}
+// A wait is told only after the steps that anyone can send were tried: a loser's refresh in front of a winner's gain.
 
 /// Vera wins while Walt's loss is not settled: her gain waits for a refresh of his portfolio, which anyone sends.
 #[test]

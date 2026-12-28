@@ -146,16 +146,14 @@ namespace PerpUpG0004.Wrapper
 
 /-! ### Pool values, as words -/
 namespace PoolVal
-  abbrev ordinary   : UInt64 := 0  -- A
-  abbrev locked     : UInt64 := 8  -- L
-  abbrev total      : UInt64 := 16 -- T
-  abbrev capital    : UInt64 := 24 -- F
-  abbrev equity     : UInt64 := 32 -- E
-  abbrev profit     : UInt64 := 40 -- R
-  abbrev available  : UInt64 := 48 -- Q
-  abbrev positioned : UInt64 := 56
-  abbrev buffer     : UInt64 := 64 -- B
-  abbrev block      : UInt64 := 72
+  abbrev total      : UInt64 := 0  -- T
+  abbrev capital    : UInt64 := 8  -- F
+  abbrev equity     : UInt64 := 16 -- E
+  abbrev profit     : UInt64 := 24 -- R
+  abbrev available  : UInt64 := 32 -- Q
+  abbrev positioned : UInt64 := 40
+  abbrev buffer     : UInt64 := 48 -- B
+  abbrev block      : UInt64 := 56
 end PoolVal
 
 @[inline] def supply (mint : AccountView) : SolanaM UInt64 :=
@@ -180,19 +178,30 @@ end PoolVal
   if (← marketStatus market p) != 0 then return 0
   loadU64 (AccountView.dataPtr market) Mkt.buffer
 
+/-- The value of the pool's position at the mark: the contracts that its units are worth, as Core counts
+    them, times the mark, each rounded up. 0 without a position. -/
+@[noinline] def positionValue (block : Ptr) : SolanaM UInt64 := do
+  if (← holdsPosition block) == 0 then return 0
+  let market ← acc block Blk.market
+  if (← marketStatus market (← dataAt block Blk.pool)) >= marketGone then return 0
+  let leg ← legAt block (← poolPlace block)
+  let m := AccountView.dataPtr market
+  let long := (← loadU8 leg Leg.side) == 1
+  let units ← if long then loadU64 m Mkt.rawLong else loadU64 m Mkt.rawShort
+  let contracts ← if long then loadU64 m Mkt.oiLong else loadU64 m Mkt.oiShort
+  let raw ← loadU64 leg Leg.raw
+  let held := if units <= contracts then raw else quotientUp raw contracts units
+  return quotientUp held (← loadU64 m Mkt.markPrice) Policy.POS_SCALE
+
 @[noinline] def readValues (block v : Ptr) : SolanaM Unit := do
   let p := AccountView.dataPtr (← acc block Blk.portfolio)
-  let ordinary ← supply (← acc block Blk.shareMint)
-  let locked ← loadU64 (← dataAt block Blk.pool) Pool.lockedShares
   let free ← loadU64 p Pfl.capital
   let equity ← sum64 free (← loadU64 p Pfl.lockedMm)
-  storeU64 v PoolVal.ordinary ordinary
-  storeU64 v PoolVal.locked locked
-  storeU64 v PoolVal.total (← sum64 ordinary locked)
+  storeU64 v PoolVal.total (← supply (← acc block Blk.shareMint))
   storeU64 v PoolVal.capital free
   storeU64 v PoolVal.equity equity
   storeU64 v PoolVal.profit (← pendingProfit block)
-  storeU64 v PoolVal.available (availableQuote free equity (← loadU64 p Pfl.im))
+  storeU64 v PoolVal.available (availableQuote free equity (← loadU64 p Pfl.im) (← positionValue block))
   storeU64 v PoolVal.positioned (← holdsPosition block)
   storeU64 v PoolVal.buffer (← poolBuffer (← acc block Blk.market) (← dataAt block Blk.pool))
 

@@ -12,7 +12,7 @@ fn a_deposit_pays_the_buffer_and_a_redemption_leaves_it() {
     let full = World::reserved().curve(&site_a());
     let (capital, buffer) = full.pays_out(full.issued() as u64);
     assert_eq!(buffer, 4 * USDC);
-    assert_eq!(before, Money { free: capital, locked: 0, profit: 0, buffer, im: 0 });
+    assert_eq!(before, Money { free: capital, locked: 0, profit: 0, buffer, im: 0, value: 0 });
     let total = world.total(&p);
 
     let request = world.requests_deposit(&p, &deposit("alice", 100 * USDC));
@@ -34,12 +34,13 @@ fn a_deposit_pays_the_buffer_and_a_redemption_leaves_it() {
     world.priced_round(&p);
     let cash = world.tokens(quote_of("alice"));
     world.executes(&p, request);
-    let pay = part(minted, equity, total);
+    let gross = part(minted, equity, total);
+    let pay = gross - (gross * 20).div_ceil(10_000);
     assert_eq!(world.tokens(quote_of("alice")) - cash, pay);
-    assert!(pay < cost, "the buffer share stays behind: {pay} of {cost}");
-    assert_eq!(world.capital(&p), equity - pay);
-    assert_eq!((world.total(&p), world.u(p.key, pol::LOCKED)), (total - minted, 0));
-    assert!(!world.exists(p.lot(at("alice"), 7)), "no lot without a locked part");
+    assert!(gross < cost, "the buffer share stays behind: {gross} of {cost}");
+    assert_eq!(world.capital(&p), equity - pay, "and so does the exit fee");
+    assert_eq!(world.total(&p), total - minted);
+    assert!(!world.exists(request));
 }
 
 #[test]
@@ -80,7 +81,8 @@ fn what_an_account_cannot_take_stays_owed_and_is_collected() {
     let (total, equity) = (world.total(&p), world.money(&p).equity());
     world.patch(quote_of("bob"), |a| a.data[108] = 2);
     world.executes(&p, request);
-    let pay = part(held / 4, equity, total);
+    let gross = part(held / 4, equity, total);
+    let pay = gross - (gross * 20).div_ceil(10_000);
     assert_eq!(world.u(p.key, pol::OWED_QUOTE), pay);
     assert_eq!(world.tokens(p.deposit_escrow), pay);
     world.patch(quote_of("bob"), |a| a.data[108] = 1);
@@ -89,5 +91,33 @@ fn what_an_account_cannot_take_stays_owed_and_is_collected() {
     world.ok("CollectRequest", ix, &[&wallet("bob")]);
     assert_eq!(world.tokens(quote_of("bob")) - cash, pay);
     assert_eq!((world.u(p.key, pol::OWED_QUOTE), world.tokens(p.deposit_escrow)), (0, 0));
+    assert!(!world.exists(request));
+}
+
+/// Neither the payment nor the shares that stay can arrive: the one request holds both until its owner collects them.
+#[test]
+fn the_payment_and_the_unburned_shares_stay_owed_together() {
+    let (mut world, p) = World::positioned(50_000_000);
+    for user in ["alice", "bob"] {
+        let ix = ix_token_transfer(user, world.shares(&p, user), world.shares(&p, "carol"), world.held(&p, user));
+        world.must(&[ix], &[&wallet(user)]);
+    }
+    let shares = world.held(&p, "carol");
+    let request = world.requests_redemption(&p, &redemption("carol", shares));
+    world.priced_round(&p);
+    world.refresh(&p, p.portfolio);
+    let (pay, kept) = world.redeems_for(&p, shares);
+    assert!(pay > 0 && kept > 0);
+    let own = world.shares(&p, "carol");
+    for account in [quote_of("carol"), own] { world.patch(account, |a| a.data[108] = 2); }
+    world.executes(&p, request);
+    assert_eq!((world.u(p.key, pol::OWED_QUOTE), world.u(p.key, pol::OWED_SHARES)), (pay, kept));
+    assert_eq!((world.tokens(p.deposit_escrow), world.tokens(p.share_escrow), world.u(p.key, pol::PENDING_REDEEM)), (pay, kept, 0));
+    for account in [quote_of("carol"), own] { world.patch(account, |a| a.data[108] = 1); }
+    let (cash, held) = (world.tokens(quote_of("carol")), world.held(&p, "carol"));
+    let ix = world.ix_collect_request(&p, "carol", request);
+    world.ok("CollectRequest", ix, &[&wallet("carol")]);
+    assert_eq!((world.tokens(quote_of("carol")) - cash, world.held(&p, "carol") - held), (pay, kept));
+    assert_eq!((world.u(p.key, pol::OWED_QUOTE), world.u(p.key, pol::OWED_SHARES)), (0, 0));
     assert!(!world.exists(request));
 }

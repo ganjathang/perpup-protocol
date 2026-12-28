@@ -108,7 +108,7 @@ fn two_offers_of_a_coin_go_all_the_way_side_by_side() {
         assert!(world.position(&pool, portfolio_of(trader)).is_some() && world.position(&other, portfolio_of(trader)).is_none());
         world.trade(&pool, trader, false, true, quantity);
         let before = world.tokens(quote_of("carol"));
-        world.leaves(&pool, "carol", 0, false);
+        world.leaves(&pool, "carol", 0);
         assert!(world.tokens(quote_of("carol")) > before && world.held(&pool, "carol") == 0);
         let now = world.pool_side(&other);
         assert_eq!(now, still, "the other market is not written");

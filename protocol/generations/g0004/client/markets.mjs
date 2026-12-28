@@ -91,7 +91,7 @@ async function namedCurve(site, node, address) {
   const noMatch = () => new Error(`no single market of this coin matches ${address}; use its curve or pool address if the Core account is closed`);
   const [account] = await node.load([address]);
   if (!account) throw noMatch();
-  if (account.owner === site.curve) return listedCurve(site.curve, site.mint, {address, ...account});
+  if (account.owner === site.curve) return listedCurve(site.curve, site.mint, {address, ...account}, {named: true});
   const core = readMarket(account, account.owner);
   const poolKey = core.bufferAuth ?? address;
   const poolAccount = poolKey === address ? account : present((await node.load([poolKey]))[0], `the pool ${poolKey}`);

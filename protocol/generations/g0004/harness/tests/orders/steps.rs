@@ -20,18 +20,14 @@ struct Refusal { program: &'static str, code: u32, waits_for: &'static str }
 /// The refusals a run can meet, and what each waits for.
 const LIQUIDATION: Refusal = Refusal { program: "Core", code: 107, waits_for: "a liquidation: the position owes more than it holds" };
 const LOSER: Refusal = Refusal { program: "Core", code: 108, waits_for: "a loser that has not paid: the gain is not money yet" };
-const UNPAID_GAIN: Refusal = Refusal { program: "Wrapper", code: 1442, waits_for: "the loser who owes the pool its gain" };
-const NO_FREE_MONEY: Refusal = Refusal { program: "Wrapper", code: 1443, waits_for: "the pool's open position, which holds the money" };
 const NO_ROUND: Refusal = Refusal { program: "Wrapper", code: 1432, waits_for: "a price after the request" };
 const TOO_EARLY: Refusal = Refusal { program: "Wrapper", code: 1434, waits_for: "the age from which the owner may cancel" };
 const NOT_ENDED: Refusal = Refusal { program: "Wrapper", code: 1407, waits_for: "the end of the market" };
-const OLD_PRICE: Refusal = Refusal { program: "Wrapper", code: 1471, waits_for: "a new price of the market" };
-const WIND_DOWN: Refusal = Refusal { program: "Wrapper", code: 1413, waits_for: "the resolution of the market" };
 const PRICES_STILL: Refusal = Refusal { program: "Core", code: 105, waits_for: "the age from which a market may be wound down" };
 const BAD_DESTINATION: Refusal = Refusal { program: "Wrapper", code: 1428, waits_for: "a usable account of the owner" };
 const ISSUER_FROZE: Refusal = Refusal { program: "Token", code: 17, waits_for: "the issuer of the collateral to thaw the account" };
 
-const REFUSALS: [Refusal; 12] = [LIQUIDATION, LOSER, UNPAID_GAIN, NO_FREE_MONEY, NO_ROUND, TOO_EARLY, NOT_ENDED, OLD_PRICE, WIND_DOWN,
+const REFUSALS: [Refusal; 8] = [LIQUIDATION, LOSER, NO_ROUND, TOO_EARLY, NOT_ENDED,
     PRICES_STILL, BAD_DESTINATION, ISSUER_FROZE];
 
 /// What the run itself works out that each participant is due, step by step, from the values before the step.
@@ -41,12 +37,9 @@ struct Book {
     paid: std::collections::BTreeMap<&'static str, u64>,
     /// A trader's money that is still in Core.
     money: std::collections::BTreeMap<&'static str, u64>,
-    /// A holder's shares that are neither redeemed nor locked.
+    /// A holder's shares that are not redeemed.
     shares: std::collections::BTreeMap<&'static str, u64>,
-    /// The locked shares that wait, in the order of their lots.
-    lots: Vec<(&'static str, u64)>,
-    /// Settled lots and payouts that wait in an escrow.
-    settled: std::collections::BTreeMap<&'static str, u64>,
+    /// Payouts that wait in an escrow.
     owed: std::collections::BTreeMap<&'static str, u64>,
     /// The treasury's part of the fees in the escrow.
     treasury: u64,
@@ -63,9 +56,6 @@ impl Run {
             let request = p.request(at(user), NONCE);
             let asked = if run.world.exists(request) && run.world.data(request)[req::KIND] == REDEMPTION { run.world.u(request, 144) } else { 0 };
             run.book.shares.insert(user, run.world.held(&p, user) + asked);
-            let lot = p.lot(at(user), LOT);
-            // A lot that a pending request only reserves holds nothing yet.
-            if run.world.exists(lot) && run.world.u(lot, 96) > 0 { run.book.lots.push((user, run.world.u(lot, 96))); }
         }
         // Sue's gain is booked; Vera's loss in the pool's market is not yet, and Tom's is more than he has.
         let fallen = |user| part(run.world.position(&p, portfolio_of(user)).map_or(0, |l| l.raw), ENTRY - FALLEN, POS);
@@ -137,17 +127,6 @@ impl Run {
                 let (paid, booked) = (self.world.u(p.market, REALIZED), self.world.u(p.market, mkt::TOTAL_PROFIT));
                 (gain > 0 && paid < booked, format!("the gain is {gain}; losers have paid {paid} of {booked} booked gains"))
             }
-            1442 => {
-                let (owed, paid, booked) = (self.world.money(&p).profit, self.world.u(p.market, REALIZED), self.world.u(p.market, mkt::TOTAL_PROFIT));
-                (owed > 0 && paid < booked, format!("the pool is owed {owed}; losers have paid {paid} of {booked} booked gains"))
-            }
-            1443 => {
-                // What the losers have paid covers every booked gain, the pool's included.
-                let (m, held) = (self.world.money(&p), self.contracts_of(&p, p.portfolio));
-                let (paid, booked) = (self.world.u(p.market, REALIZED), self.world.u(p.market, mkt::TOTAL_PROFIT));
-                let due = part(self.world.u(p.key, pol::LOCKED), m.equity(), self.world.total(&p));
-                (held > 0 && paid >= booked && m.available() < due, format!("the pool holds {held} contracts; {} is free and {due} is due", m.available()))
-            }
             1432 => {
                 let (priced, asked) = (self.world.u(p.market, mkt::LAST_ORACLE), self.world.u(request, REQUEST_SLOT));
                 (priced <= asked, format!("the last price is of slot {priced}, the request of slot {asked}"))
@@ -157,9 +136,7 @@ impl Run {
                 (age < CANCEL_MIN_SLOTS, format!("the request is {age} slots old"))
             }
             1407 => (self.world.status(&p) != 2, format!("the market's status is {}", self.world.status(&p))),
-            1471 => (price_age > SETTLE_MAX_AGE_SLOTS && price_age < STALE_SLOTS, format!("the last price is {price_age} slots old")),
             105 => (price_age < STALE_SLOTS, format!("the last price is {price_age} slots old")),
-            1413 => (price_age >= STALE_SLOTS && self.world.status(&p) != 2, format!("the last price is {price_age} slots old")),
             1428 => {
                 let state = self.world.data(quote_of(by))[STATE];
                 (state == FROZEN_STATE, format!("the holder's account has state {state}"))

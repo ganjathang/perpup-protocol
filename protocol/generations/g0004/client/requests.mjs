@@ -15,10 +15,14 @@ const since = (slot, then) => (slot < then ? 0n : slot - then);
 const quiet = (slot, last) => slot >= last && slot - last >= POLICY.LP_OUTAGE_SLOTS;
 const qualifies = (postedSlot, publishTime, record) => postedSlot > record.requestSlot && publishTime > record.requestTime;
 
+/** An execution outside the pricing window or after the market stops returns the escrowed asset. */
+export const pricesRequest = (marketState, record, {slot}) =>
+  marketState === 'active' && since(slot, record.requestSlot) < POLICY.LP_PRICE_WINDOW_SLOTS;
+
 /** The code of a refused cancellation in an active market, or 0. */
-export function cancelCode({priced, interrupted, owner, armed, age}) {
+export function cancelCode({priced, interrupted, owner, armed, age, window = POLICY.LP_PRICE_WINDOW_SLOTS}) {
   if (priced) {
-    if (age >= POLICY.LP_EXPIRY_SLOTS || (interrupted && age >= POLICY.LP_OUTAGE_SLOTS)) return owner ? 0 : 1437;
+    if (age >= window || (interrupted && age >= POLICY.LP_OUTAGE_SLOTS)) return owner ? 0 : 1437;
     return 1435;
   }
   if (age < POLICY.LP_CANCEL_MIN_SLOTS) return 1434;
@@ -27,7 +31,7 @@ export function cancelCode({priced, interrupted, owner, armed, age}) {
 }
 
 /** `price` and `mintRef` are the pool's two accounts; `{send, code, reason}` for the owner of the request. */
-export function requestStep({price, mintRef}, record, {slot, now}) {
+export function requestStep({price, mintRef}, record, {slot, now}, window) {
   const shown = decodeAccount('price', price.data);
   const reference = decodeAccount('mintRef', mintRef.data);
   const unit = Number(shown.unit) - Number(reference.refUnit);
@@ -36,7 +40,7 @@ export function requestStep({price, mintRef}, record, {slot, now}) {
     && unit >= 0 && unit <= 8 && reference.refPrice <= SHOWN_LIMIT[unit];
   const interrupted = reference.hasHistory === 1 && quiet(slot, reference.refPostedSlot) && (reference.armed === 0 || quiet(slot, reference.candPostedSlot));
   const armed = reference.armed === 1 && reference.armedAt <= now && now - reference.armedAt < POLICY.ARMED_SECONDS;
-  const code = cancelCode({priced: current || newer, interrupted, owner: true, armed, age: since(slot, record.requestSlot)});
+  const code = cancelCode({priced: current || newer, interrupted, owner: true, armed, age: since(slot, record.requestSlot), window});
   if (code === 0) return {send: 'cancel'};
   if (current) return {send: 'execute'};
   if (newer) return {send: 'execute', code: 1432, reason: 'a round after the request exists: anyone publishes it to the price account, then execute'};
@@ -72,8 +76,8 @@ export function refuseOther(command, named, record, chosen) {
  * The next step of a pending request: `execute` only when the published price can be used now and `trial`, the
  * execution simulated, is accepted.
  */
-export async function nextStep(raw, record, clock, trial) {
-  const step = requestStep(raw, record, clock);
+export async function nextStep(raw, record, clock, trial, window) {
+  const step = requestStep(raw, record, clock, window);
   if (step.send !== 'execute') return step;
   if (step.code) return {...step, send: null};
   if (!isEvidenceUsable({price: readPrice(raw.price), mintRef: readReference(raw.mintRef)}, clock)) {
@@ -88,7 +92,8 @@ export const answer = (holding, amount, state, send, wait = null) => ({holding, 
 export const waits = (reason, needs, code) => ({reason, ...(needs && {needs}), ...(code && {code})});
 
 /** A request, or one row for each asset it still owes. `trial` simulates its execution. */
-export async function requestRows(raw, marketState, address, record, clock, trial) {
+/** `window` is the pricing window of the request's line, where it is not this one's. */
+export async function requestRows(raw, marketState, address, record, clock, trial, window) {
   const holding = record.kind === REQUEST_KIND.deposit ? 'deposit request' : 'redemption request';
   const out = (amount, state, send, wait) => ({...answer(holding, amount, state, send, wait), nonce: record.nonce, request: address});
   if (record.state === REQUEST_STATE.collectible) {
@@ -96,6 +101,6 @@ export async function requestRows(raw, marketState, address, record, clock, tria
       .map(([asset, owed]) => ({...out(owed, `owed ${asset}`, 'collect'), asset}));
   }
   if (marketState !== 'active') return [out(record.amount, 'pending request', 'cancel')];
-  const step = await nextStep(raw, record, clock, trial);
+  const step = await nextStep(raw, record, clock, trial, window);
   return [out(record.amount, 'pending request', step.send, step.reason ? waits(step.reason, null, step.code) : null)];
 }

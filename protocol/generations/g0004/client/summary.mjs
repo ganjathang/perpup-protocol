@@ -9,8 +9,9 @@ import {CURVE_SIZE} from './curve-accounts.mjs';
 import {offerKey, termsOf} from './offer.mjs';
 import {unpack} from './bytes.mjs';
 import {readPurchase} from './purchase.mjs';
-import {lotPayment} from './pool-values.mjs';
+import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
+import {REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS} from './pool-values.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
 const key32 = (data, at) => unpack('key', data, at);
@@ -96,38 +97,41 @@ async function requestAt(site, node, address, pool) {
   return record;
 }
 
-/** The Wrapper's instructions, of this line and of the released one: they name the same accounts in the same places. */
+async function redemptionFields(limits, quote, record) {
+  const {shares, minOut, maxForfeit, flags} = limits;
+  return {shares, burnedAtMostShares: shares, leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUp: maxForfeit, flags,
+    redemptionMode: flags & REDEEM_FLAGS.takeFree ? 'take what is free' : 'in full or nothing',
+    exitFeeBps: REDEEM_EXIT_FEE_BPS, ...(quote && {atCurrentMark: await quote(limits, record)})};
+}
+
+/** The Wrapper's instructions. Those that the released line's table does not replace name the same accounts in the same places there. */
 const WRAPPER = {
-  7: ({data, key, released}) => step('redeems shares of an ended market', {shares: u64(data, 1), from: key(14), leastUsdcBaseUnits: u64(data, 9),
-    paidTo: key(15), flags: u8(data, 17), ...(!released && {pool: key(1)})}),
+  7: ({site, data, key, released}) => {
+    const shares = u64(data, 1);
+    return step('redeems shares of an ended market', {shares, from: key(14), leastUsdcBaseUnits: u64(data, 9),
+      paidTo: key(15), flags: u8(data, 17), ...(!released && {coin: site.mint, pool: key(1), market: key(3),
+        burnedAtMostShares: shares, exitFeeBps: 0n, sharesKeptOnSuccess: 0n})});
+  },
   9: ({site, key}) => step('settles the fees of the pool', {coin: site.mint, pool: key(0), market: key(1)}),
   12: ({site, data, key, fund}) => {
     fund(funds('request', RECORD_SIZE.request, u64(data, 21)));
     return step('asks to deposit', {coin: site.mint, pool: key(1), market: key(2), usdcBaseUnits: u64(data, 1), from: key(5),
       leastShares: u64(data, 9), sharesTo: key(6), nonce: u32(data, 17), request: key(4)});
   },
-  13: ({data, key, fund}) => {
-    fund(funds('record of the settlement, which stays', RECORD_SIZE.epochEnd, u64(data, 1)));
-    return step('settles the locked shares', {record: key(15)});
-  },
-  14: async ({site, node, key}) => {
-    const {lock, number} = await recordAt(site, node, 'lot', key(2));
-    return step('collects the payment for locked shares', {lot: number, lockedShares: lock, paidTo: key(5)});
-  },
-  16: ({data, key, keys, fund, released}) => {
-    const [base, perByte] = [u64(data, 34), u64(data, 42)];
-    const locks = keys > 10;
-    fund(funds('request', RECORD_SIZE.request, base + perByte * BigInt(RECORD_SIZE.request)));
-    if (locks) fund(funds('lot', RECORD_SIZE.lot, base + perByte * BigInt(RECORD_SIZE.lot)));
-    return step('asks to redeem', {shares: u64(data, 1), from: key(5), leastUsdcBaseUnits: u64(data, 9), mostUnpaidGainGivenUp: u64(data, 26),
-      flags: u8(data, 17), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 22), request: key(4),
-      ...(!released && {pool: key(1)}), ...(locks && {lot: u32(data, 18), lotAccount: key(10)})});
+  16: async ({site, data, key, keys, fund, quoteRedemption}) => {
+    if (data.length !== 38 || keys !== 10 || u8(data, 17) > 3) throw new Error('a redemption request in another layout is not signed');
+    const limits = {shares: u64(data, 1), minOut: u64(data, 9), flags: u8(data, 17), maxForfeit: u64(data, 22)};
+    fund(funds('request', RECORD_SIZE.request, u64(data, 30)));
+    return step('asks to redeem', {coin: site.mint, pool: key(1), market: key(2), ...await redemptionFields(limits, quoteRedemption),
+      from: key(5), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 18), request: key(4)});
   },
   17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0)}),
-  21: async ({site, node, key}) => {
+  21: async ({site, node, key, released, quoteRedemption}) => {
     const record = await requestAt(site, node, key(14), key(1));
+    const redemption = !released && record.kind === REQUEST_KIND.redemption
+      ? await redemptionFields({...record, shares: record.amount}, quoteRedemption, record) : {};
     return step('executes a request', {coin: site.mint, pool: key(1), market: key(3), nonce: record.nonce,
-      request: key(14), ...requested(record), usdcTo: key(16), sharesTo: key(17)});
+      request: key(14), ...requested(record), ...redemption, usdcTo: key(16), sharesTo: key(17)});
   },
   22: async ({site, node, key}) => {
     const record = await requestAt(site, node, key(5), key(1));
@@ -183,6 +187,19 @@ const RELEASED_CORE = {
 
 /** What the released Wrapper's records say beyond its instruction. */
 const RELEASED_WRAPPER = {
+  13: ({data, key, fund}) => {
+    fund(funds('record of the settlement, which stays', RECORD_SIZE.epochEnd, u64(data, 1)));
+    return step('settles the locked shares', {record: key(15)});
+  },
+  16: ({data, key, keys, fund}) => {
+    const [base, perByte] = [u64(data, 34), u64(data, 42)];
+    const locks = keys > 10;
+    fund(funds('request', RECORD_SIZE.request, base + perByte * BigInt(RECORD_SIZE.request)));
+    if (locks) fund(funds('lot', RECORD_SIZE.lot, base + perByte * BigInt(RECORD_SIZE.lot)));
+    return step('asks to redeem', {shares: u64(data, 1), from: key(5), leastUsdcBaseUnits: u64(data, 9), mostUnpaidGainGivenUp: u64(data, 26),
+      flags: u8(data, 17), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 22), request: key(4),
+      ...(locks && {lot: u32(data, 18), lotAccount: key(10)})});
+  },
   14: async ({site, node, key}) => {
     const lot = await recordAt(site, node, 'lot', key(2));
     const [end] = await node.load([key(3)]);
@@ -199,7 +216,7 @@ const ADAPTER = {1: ({key}) => step('brings the recorded price to the market', {
  * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
  * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
  */
-export async function describe(site, node, instructions, {released = false, terms = null, overtaken = false, scope = {}} = {}) {
+export async function describe(site, node, instructions, {released = false, terms = null, overtaken = false, scope = {}, quoteRedemption} = {}) {
   const summary = [];
   const accounts = [];
   const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
@@ -214,7 +231,7 @@ export async function describe(site, node, instructions, {released = false, term
     }
     const read = tables.get(programId)?.[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
-    const entry = await read({site, node, data, key, terms, overtaken, released, keys: keys.length, fund: account => accounts.push(account)});
+    const entry = await read({site, node, data, key, terms, overtaken, released, quoteRedemption, keys: keys.length, fund: account => accounts.push(account)});
     summary.push({...scope, ...entry});
   }
   return {summary, accounts};

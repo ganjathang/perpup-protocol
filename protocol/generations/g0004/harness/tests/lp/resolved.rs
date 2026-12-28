@@ -3,7 +3,7 @@
 
 // The end of a market: the pool's claim, the pots, every holder and what nobody owns.
 
-/// A resolved market with a locked cohort, an unpaid gain of the pool, two outside gains, a buffer and a
+/// A resolved market where a holder has taken what was free, with an unpaid gain of the pool, two outside gains, a buffer and a
 /// reward, left in six different orders. Before every step the client is asked: what it says waits, the
 /// program refuses with that code, and the amounts it names are the amounts paid. Every order pays the
 /// same, up to rounding, and leaves nothing.
@@ -20,8 +20,8 @@ fn every_order_out_of_a_resolved_market_pays_the_same_and_leaves_nothing() {
     let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
     world.priced_round(&p);
     world.executes(&p, request);
-    let locked = world.u(p.key, pol::LOCKED);
-    assert!(locked > 0);
+    let kept = world.held(&p, "carol");
+    assert!(kept > 0, "a part of Carol's shares stayed");
     world.mark_to(&p, DOWN);
     // The winners are booked before the loser pays, so that their gains stay open.
     world.refresh(&p, p.portfolio);
@@ -32,62 +32,46 @@ fn every_order_out_of_a_resolved_market_pays_the_same_and_leaves_nothing() {
     assert!(world.u(p.market, mkt::BUFFER) > 0);
 
     let total = world.total(&p);
-    let shares = [world.held(&p, "alice"), world.held(&p, "bob"), locked];
+    let shares = [world.held(&p, "alice"), world.held(&p, "bob"), kept];
     let orders = [
-        ["uma", "wes", "cohort", "alice", "bob", "fees"], ["wes", "uma", "fees", "cohort", "bob", "alice"],
-        ["fees", "uma", "wes", "cohort", "alice", "bob"], ["uma", "fees", "wes", "cohort", "bob", "alice"],
-        ["wes", "fees", "uma", "cohort", "alice", "bob"], ["fees", "wes", "uma", "cohort", "bob", "alice"],
+        ["uma", "wes", "carol", "alice", "bob", "fees"], ["wes", "uma", "fees", "carol", "bob", "alice"],
+        ["fees", "uma", "wes", "alice", "carol", "bob"], ["uma", "fees", "wes", "bob", "alice", "carol"],
+        ["wes", "fees", "uma", "carol", "alice", "bob"], ["fees", "wes", "uma", "alice", "bob", "carol"],
     ];
     let mut paid: Vec<[u64; 3]> = vec![];
     for order in orders {
         let mut world = world.clone();
         let mut got = [0; 3];
-        let mut waited = [0; 2];
-        for (at_step, step) in order.iter().enumerate() {
+        let mut waited = 0;
+        for step in order {
             let told = |world: &World, ask: serde_json::Value| world.answer(&p, None, serde_json::json!({}), ask);
-            if !order[..at_step].contains(&"cohort") {
-                let answer = told(&world, serde_json::json!({ "clock": world.clock_asked() }))["settlement"].clone();
-                if let Some(code) = answer["waits"]["code"].as_u64() {
-                    world.refused("settlement waits", world.ix_settle_locked(&p), &[&opener()], "Wrapper", code as u32);
-                    waited[0] += 1;
-                }
-                let answer = told(&world, serde_json::json!({ "redeem": { "shares": "1000" }, "clock": world.clock_asked() }))["redemption"].clone();
-                let code = answer["waits"]["code"].as_u64().expect("an open cohort");
-                let ix = world.ix_redeem_resolved(&p, "alice", world.held(&p, "alice"));
-                world.refused("redemption waits", ix, &[&wallet("alice")], "Wrapper", code as u32);
-                waited[1] += 1;
-            }
-            match *step {
+            match step {
                 "uma" | "wes" => world.claim(&p, portfolio_of(step)),
                 "fees" => world.must(&[world.ix_settle_fees(&p)], &[]),
-                "cohort" => {
-                    let answer = told(&world, serde_json::json!({ "clock": world.clock_asked() }))["settlement"].clone();
-                    assert!(answer["waits"].is_null(), "{answer}");
-                    let release = world.tokens(p.release_escrow);
-                    let ix = world.ix_settle_locked(&p);
-                    world.ok("SettleLocked (resolved)", ix, &[&opener()]);
-                    assert_eq!(world.tokens(p.release_escrow) - release, number(&answer["payment"]), "{order:?}");
-                    let cash = world.tokens(quote_of("carol"));
-                    let ix = world.ix_collect_locked(&p, "carol", 0, 7);
-                    world.ok("CollectLocked", ix, &[&wallet("carol")]);
-                    got[2] = world.tokens(quote_of("carol")) - cash;
-                }
                 holder => {
                     let mine = world.held(&p, holder);
-                    let answer = told(&world, serde_json::json!({ "redeem": { "shares": mine.to_string() }, "clock": world.clock_asked() }))["redemption"].clone();
+                    let ask = |world: &World| told(world, serde_json::json!({ "redeem": { "shares": mine.to_string() }, "clock": world.clock_asked() }))["redemption"].clone();
+                    let mut answer = ask(&world);
+                    if let Some(code) = answer["waits"]["code"].as_u64() {
+                        // An outside gain is still open: claimed first, by anyone.
+                        world.refused("redemption waits", world.ix_redeem_resolved(&p, holder, mine), &[&wallet(holder)], "Wrapper", code as u32);
+                        waited += 1;
+                        for user in ["uma", "wes"] { world.claim(&p, portfolio_of(user)); }
+                        answer = ask(&world);
+                    }
                     let cash = world.tokens(quote_of(holder));
                     let ix = world.ix_redeem_resolved(&p, holder, mine);
                     world.ok("RedeemResolved", ix, &[&wallet(holder)]);
                     let pay = world.tokens(quote_of(holder)) - cash;
                     assert_eq!(pay, number(&answer["pay"]), "{order:?} {holder}");
-                    got[usize::from(holder == "bob")] = pay;
+                    got[["alice", "bob", "carol"].iter().position(|u| *u == holder).unwrap()] = pay;
                 }
             }
         }
-        assert!(waited[0] > 0 && waited[1] > 0, "{order:?}");
+        assert!(waited > 0 || order[..2] == ["uma", "wes"] || order[..2] == ["wes", "uma"] || order.iter().position(|s| *s == "uma").max(order.iter().position(|s| *s == "wes")) < Some(3), "{order:?}");
         assert_eq!((world.total(&p), world.capital(&p)), (0, 0), "the last holder takes what is left");
         assert_eq!([world.u(p.market, mkt::BUFFER), world.u(p.market, mkt::TOTAL_PROFIT)], [0, 0]);
-        assert_eq!((world.tokens(p.release_escrow), world.tokens(p.deposit_escrow), world.tokens(p.share_escrow)), (0, 0, 0));
+        assert_eq!((world.tokens(p.deposit_escrow), world.tokens(p.share_escrow)), (0, 0));
         assert_eq!(world.tokens(p.fee_escrow), world.u(p.key, pol::HELD), "the treasury's part only, none of the buffer");
         paid.push(got);
     }
@@ -109,7 +93,7 @@ fn what_nobody_owns_goes_to_the_treasury() {
     let (mut world, p) = World::graduated();
     let holders = ["alice", "bob", "carol"];
     for (i, user) in holders.iter().enumerate() {
-        let q = Redemption { nonce: i as u32, flags: ACCEPT_ZERO | NO_LOCK, ..redemption(user, world.held(&p, user)) };
+        let q = Redemption { nonce: i as u32, flags: ACCEPT_ZERO, ..redemption(user, world.held(&p, user)) };
         let request = world.requests_redemption(&p, &q);
         world.priced_round(&p);
         world.executes(&p, request);
@@ -145,7 +129,7 @@ fn what_nobody_owns_goes_to_the_treasury() {
 fn an_emptied_pool_with_a_position_ends_with_nothing_left_behind() {
     let (mut world, p) = World::graduated();
     for (i, user) in ["alice", "bob", "carol"].into_iter().enumerate() {
-        let q = Redemption { nonce: i as u32, flags: ACCEPT_ZERO | NO_LOCK, ..redemption(user, world.held(&p, user)) };
+        let q = Redemption { nonce: i as u32, flags: ACCEPT_ZERO, ..redemption(user, world.held(&p, user)) };
         let request = world.requests_redemption(&p, &q);
         world.priced_round(&p);
         world.executes(&p, request);
