@@ -30,7 +30,7 @@ const CAPITAL = 'graduation:a_market_does_not_start_with_another_capital';
 const SHARES = 'lp:faulty_share_accounting_is_caught';
 
 /** Every fault with the tests that run it and the line it changes, in `Graduate` of the Wrapper if it names no other module.
-    CI runs exactly these tests, and fails if one of them does not load each fault that names it. */
+    CI runs exactly these tests, and fails if one of them does not load and catch each fault that names it. */
 export const FAULTS = {
   risk_high: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk + 1)'] },
   risk_low: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk - 1)'] },

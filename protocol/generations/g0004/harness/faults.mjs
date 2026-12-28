@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 //
 // Runs the tests that the faults of ../sources/testing/faults.mjs name, and no other. Each has to pass, and to load
-// exactly the faults that name it.
+// and catch exactly the faults that name it.
 // Usage: node faults.mjs          runs them with run.sh
 //        node faults.mjs --skip   lists the arguments that leave them out of a run of all suites
 import { spawnSync } from 'node:child_process';
@@ -23,7 +23,7 @@ export function testsOf(faults) {
   return tests;
 }
 
-/** What is wrong with a run of `test` that printed `output`: null if it passed and loaded exactly `faults`. */
+/** What is wrong with a run of `test` that printed `output`: null if it passed, loaded exactly `faults` and caught each. */
 export function problemOf(test, faults, output, status) {
   if (status !== 0 || !/^test result: ok\. 1 passed; 0 failed; 0 ignored/m.test(output)) return `${test} did not run and pass`;
   // `changed_build` of tests/graduation/world.rs prints this line for every build that it names.
@@ -31,7 +31,11 @@ export function problemOf(test, faults, output, status) {
   const missing = faults.filter(name => !loaded.has(name));
   if (missing.length) return `${test} does not run ${missing.join(', ')}`;
   const unnamed = [...loaded].filter(name => !faults.includes(name));
-  return unnamed.length ? `${test} runs ${unnamed.join(', ')}, which do not name it` : null;
+  if (unnamed.length) return `${test} runs ${unnamed.join(', ')}, which do not name it`;
+  // `caught` prints this one after the expected refusal or amount. A test can load a build for a control case as well.
+  const caught = new Set([...output.matchAll(/\[caught\] (\w+)/g)].map(match => match[1]));
+  const missed = faults.filter(name => !caught.has(name));
+  return missed.length ? `${test} does not catch ${missed.join(', ')}` : null;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

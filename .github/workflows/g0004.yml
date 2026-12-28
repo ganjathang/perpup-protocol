@@ -207,8 +207,8 @@ jobs:
       - name: Fetch locked Rust dependencies for offline tests
         working-directory: *harness-directory
         run: *fetch-crates
-      # `sources/testing/faults.mjs` names the tests of each fault. They run here and nowhere else, and each has to load every
-      # fault that names it.
+      # `sources/testing/faults.mjs` names the tests of each fault. They run here and nowhere else, and each has to load
+      # and catch every fault that names it.
       - name: Run the faulty Wrappers
         env:
           HARNESS_PROFILE: ${{ matrix.profile }}

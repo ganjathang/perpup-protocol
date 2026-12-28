@@ -54,7 +54,8 @@ at any time. The tests of the build's own steps need no Lean:
 
 `sources/testing/faults.mjs` lists the faulty Wrappers, each with the tests that have to refuse or catch it.
 `node protocol/generations/g0004/harness/faults.mjs` runs exactly these tests and fails if one of them does not run, or does
-not load every fault that names it.
+not load and catch every fault that names it. A fault is caught when the test has met the refusal, or the wrong amount, that it
+expects of this fault; a build that is only loaded, as for a control case, does not count.
 
 ## Graduation in two steps
 

@@ -65,7 +65,8 @@ fn a_market_with_another_fee_does_not_start() {
         }
         let faulty = World::reserved_for(&site, &[("WRAPPER", &path)]);
         assert_eq!(faulty.word(g.pool.market, MARKET_FEE), u64::from(fee) - 1);
-        refused(&faulty, &faulty.graduation_of(site, 7).ixs(), &[], "Verifier", MARKET_PARAMETERS);
+        let ixs = faulty.graduation_of(site, 7).ixs();
+        caught_by_refusal("trading_fee", &send(&mut faulty.clone(), &[], &ixs), "Verifier", MARKET_PARAMETERS);
     }
 }
 
@@ -126,9 +127,9 @@ fn a_market_does_not_start_with_another_capital() {
     for (fault, program, code) in [("base_reserve", "Verifier", BASE_CAPACITY), ("capital", "Wrapper", 1410)] {
         let path = changed_build(fault);
         let world = World::reserved_with_capital(&site_a(), &[("WRAPPER", &path)], 40_000_000, 40_000_000);
-        refused(&world, &world.graduation().ixs(), &[], program, code);
+        caught_by_refusal(fault, &send(&mut world.clone(), &[], &world.graduation().ixs()), program, code);
     }
-    // Without more capital both words are the same.
+    // Without more capital both words are the same: the build is loaded and nothing is caught.
     let path = changed_build("base_reserve");
     let mut world = World::reserved_with(&[("WRAPPER", &path)]);
     let g = world.graduation();

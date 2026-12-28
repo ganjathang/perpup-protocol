@@ -303,12 +303,14 @@ test('every fault names the tests that run it, and a fixture is no fault', () =>
   for (const without of [{}, { a: {} }, { a: { tests: [] } }, { a: { tests: ['no_suite'] } }]) assert.throws(() => testsOf(without));
 });
 
-test('a fault that its test does not load, or loads without being named, is reported', () => {
-  const passed = '[changed build] a\n[changed build] extra_capital\ntest x ... [changed build] b\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured';
+test('a fault that its test does not load or catch, or loads without being named, is reported', () => {
+  const passed = '[changed build] a\n[caught] a\n[changed build] extra_capital\ntest x ... [changed build] b\n[caught] b\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured';
   const none = 'test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured';
   assert.equal(problemOf('s:x', ['a', 'b'], passed, 0), null);
   assert.match(problemOf('s:x', ['a', 'b', 'c'], passed, 0), /does not run c/);
   assert.match(problemOf('s:x', ['a'], passed, 0), /runs b, which/);
+  // Loaded, as by a control case, is not caught.
+  assert.match(problemOf('s:x', ['a', 'b'], passed.replace('[caught] b\n', ''), 0), /does not catch b/);
   assert.match(problemOf('s:x', ['a', 'b'], passed, 101), /did not run and pass/);
   assert.match(problemOf('s:x', [], none, 0), /did not run and pass/);
 });
