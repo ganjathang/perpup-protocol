@@ -55,11 +55,11 @@ structure Fresh (W P E : Pubkey) (B : Bank) : Prop where
 
 /-- What the Verifier has accepted of a new pool, by the four checks of its graduation that say something of the shares. `a`, `b`,
     `c` and `d` are the states in which they ran, one after the other in one instruction; each shows the pool, account 2, or the
-    release escrow, account 12, as it is stored. `none` and `blank` are not checked by the Verifier. The Wrapper writes a lot or a
-    record only for a pool that exists, and there was none before, so there is no lot that names this one. That is read off the
-    program. A record names no pool, so for `blank` this is not enough: a record of an older pool could stand at an address of the
-    new one. That it does not is assumed as in `Another.settled`: the seeds of the two addresses differ in the key of the pool, so
-    they are one address only if two derived addresses coincide. -/
+    release escrow, account 12, as it is stored. `none` and `blank` are not checked by the Verifier. Both
+    follow from the time before the pool, if that began with accounts of which the Wrapper owns none (`before_clean`). A record names
+    no pool, so for `blank` that asks of every settlement of another pool what `Another.settled` does: its record is not at an address
+    of the new pool. The seeds of the two addresses differ in the key of the pool, so they are one address only if two derived
+    addresses coincide. -/
 structure Graduated (W P E : Pubkey) (B : Bank) (a b c d : SvmState) (arr data wrapper mint authority errors : UInt64) : Prop where
   record : ∃ t, Verifier.poolRecord (role a arr 2) wrapper a = .ok (role a arr 2 + 88) t
   id : readPubkey a wrapper = W

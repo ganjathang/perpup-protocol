@@ -32,7 +32,7 @@ About the programs. Each holds for accepted runs or for what a run may order, un
 - After a priced redemption each remaining share, ordinary or locked, keeps at least its booked equity after the fee settlement. Core's later margin changes are not covered: `no_dilution`.
 - A deposit or redemption request orders exactly the named amount into its escrow: `deposit_takes`, `redeem_takes`.
 - A payout to a holder or user is ordered only to an account of the entitled person, at the point of the run that the theorem names: `paid_or_owed`.
-- From a fresh pool, after any history of the listed steps, the release escrow covers the recorded unpaid amount, and that covers the settled lots, each counted once: `history_covered`.
+- From a fresh pool, after any history of the listed steps, the release escrow covers the recorded unpaid amount, and that covers the settled lots, each counted once: `history_covered`. That a new pool is a fresh one is proved from accounts of which the Wrapper owned none: `graduated_from_start`.
 - An accepted portfolio assertion checked the selected conditions on the given portfolio and market: `accepted_holds` ([A trade bound to a portfolio](../protocol/generations/g0004/README.md#a-trade-bound-to-a-portfolio)).
 - An accepted `AssertEmptiedV1` found no share in circulation and none locked, waiting or owed: `emptied_on_chain` ([A new curve](../protocol/generations/g0004/README.md#a-new-curve-after-an-emptied-pool)).
 - While that pool and its share mint are stored as then, no accepted instruction of the Wrapper on it mints a share: `no_share_after_assertion`.

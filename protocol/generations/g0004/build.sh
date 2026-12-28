@@ -285,10 +285,10 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
   LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited \
   LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpFeesMet LpKeys LpLeaving LpFounded \
-  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted LpWaiting \
+  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory LpHistoryBefore MarketUse MarketClosing LpAsserted LpWaiting \
   LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
   MarketClosingChecks LpAssertedChecks LpWaitingChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses \
-  CurvePlace CurveOnce VerifierReads LoaderGraduated LpTaken LoaderWrapperTaken; do prove "$module"; done
+  CurvePlace CurveOnce VerifierReads LoaderGraduated LoaderBefore LpTaken LoaderWrapperTaken; do prove "$module"; done
 prove MintProofs
 prove LpNoShare
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
