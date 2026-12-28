@@ -1190,7 +1190,8 @@ Numbers are little-endian. The data have exactly 75 bytes, any other length is r
 Generation 3. The thirteen accounts are the same. The Curve first checks the range of the config's values (1165), then
 that both equal the signed ones (1199, `OpeningChanged`), and only then creates accounts. `newCurve` of
 `client/reopen.mjs` returns the values that it read as `terms`; show these, and pass the same ones to `open`, which
-never reads them again. For the review before signing, `client/summary.mjs` reads them out of the built packet.
+never reads them again. For the review before signing, `client/summary.mjs` reads them out of the built packet, also
+when `MarkEmptied` or `MarkResolved` stands in front of the opening in the same transaction.
 
 No other instruction of the Curve takes a value of the config on behalf of a signer:
 

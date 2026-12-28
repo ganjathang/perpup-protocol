@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {marketInstanceAddress, mintSlotAddress} from '../../g0003/client/addresses.mjs';
-import {decodeMarketRecord, hasNoShares, markEmptied, newCurve, open as opening, sharesOfPool} from './reopen.mjs';
+import {decodeMarketRecord, hasNoShares, markEmptied, markResolved, newCurve, open as opening, sharesOfPool} from './reopen.mjs';
 import {SITE} from './exit-fixtures.mjs';
 import {describe} from './summary.mjs';
 
@@ -114,5 +114,33 @@ test('an opening without its target or fee is not built, and one with the releas
   const ix = opening(PLATFORM, {...opened, ...terms});
   for (const data of [ix.data.subarray(0, 59), Buffer.concat([ix.data, Buffer.alloc(1)])]) {
     await assert.rejects(describe(SITE, {}, [{...ix, data}]), /does not name its target and fee/);
+  }
+});
+
+const ENDED = {mint: SITE.mint, epoch: 0, verifier: NOBODY, release: HELD, market: HELD, pool: HELD, shareMint: HELD};
+const MARKS = [[markEmptied, 'marks the pool of a coin as emptied, so that the coin can get a new curve'],
+  [markResolved, 'marks the market of a coin as ended, so that the coin can get a new curve']];
+
+test('the mark in front of an opening is told, and with it the signed terms', async () => {
+  for (const [mark, does] of MARKS) {
+    const ix = opening(PLATFORM, {...opened, ...terms, epoch: 1, lastInstance: marketInstanceAddress(SITE.register, SITE.mint, 0)});
+    const {summary, accounts} = await describe(SITE, {}, [mark(SITE.register, ENDED), ix]);
+    assert.deepEqual(summary, [
+      {does, record: marketInstanceAddress(SITE.register, SITE.mint, 0), market: HELD, pool: HELD},
+      {does: 'opens a curve', curve: ix.keys[1].pubkey, coin: SITE.mint, epoch: 1, targetUsdcBaseUnits: 500_000_000n, feeBps: 95n},
+    ]);
+    assert.deepEqual(accounts.map(({size}) => size), [576, 82, 165, 165]);
+  }
+});
+
+test('every other instruction of the Register, and a mark in another form, is not told', async () => {
+  const refused = ix => assert.rejects(describe(SITE, {}, [ix]), /cannot be told|not signed/);
+  const known = MARKS.map(([mark]) => mark(SITE.register, ENDED));
+  const opcodes = known.map(({data}) => data[0]);
+  for (let op = 0; op < 256; op++) if (!opcodes.includes(op)) await refused({...known[0], data: Buffer.from([op])});
+  for (const ix of known) {
+    await refused({...ix, data: Buffer.concat([ix.data, Buffer.alloc(1)])});
+    await refused({...ix, keys: ix.keys.slice(1)});
+    await refused({...ix, programId: HELD});
   }
 });

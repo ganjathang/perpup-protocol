@@ -36,6 +36,16 @@ const CURVE = {
   5: ({key}) => step('reopens the curve', {curve: key(0)}),
 };
 
+/** The two marks that anyone may put in front of an opening. The Register refuses them in any other form. */
+const marks = (does, count) => ({data, key, keys}) => {
+  if (data.length !== 1 || keys !== count) throw new Error('a mark of the Register in another form is not signed');
+  return step(does, {record: key(1), market: key(4), pool: key(5)});
+};
+const REGISTER = {
+  10: marks('marks the market of a coin as ended, so that the coin can get a new curve', 6),
+  13: marks('marks the pool of a coin as emptied, so that the coin can get a new curve', 7),
+};
+
 /** What a request holds and is owed, as its record on the chain says. */
 async function recordAt(site, node, kind, address) {
   const [account] = await node.load([address]);
@@ -144,7 +154,8 @@ const ADAPTER = {1: ({key}) => step('brings the recorded price to the market', {
 export async function describe(site, node, instructions, {released = false} = {}) {
   const summary = [];
   const accounts = [];
-  const tables = new Map([[site.curve, CURVE], [site.wrapper, released ? {...WRAPPER, ...RELEASED_WRAPPER} : WRAPPER], [site.core, released ? RELEASED_CORE : CORE],
+  const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
+    [site.wrapper, released ? {...WRAPPER, ...RELEASED_WRAPPER} : WRAPPER], [site.core, released ? RELEASED_CORE : CORE],
     [site.adapterProgram, ADAPTER]]);
   for (const {programId, data, keys} of instructions) {
     const key = i => keys[i].pubkey;
