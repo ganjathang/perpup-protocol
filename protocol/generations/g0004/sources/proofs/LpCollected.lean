@@ -15,7 +15,7 @@ namespace PerpUpG0004.LpCollected
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps
 open PerpUpG0004.CallRules (Frames KeyApart address_same AddressOf)
-open PerpUpG0004.CallFrame (Beside Spaced Same Sized Lengths Slots Housed housed_slots Fair Plain)
+open PerpUpG0004.CallFrame (Beside Spaced Same Sized Lengths Slots Housed housed_slots Harmless Plain)
 
 /-- The accounts of the instruction: 0 holder, 1 pool, 2 lot, 3 epoch record, 4 release escrow, 5 the holder's quote account,
     6 quote mint, 7 Token program. -/
@@ -137,7 +137,7 @@ theorem collect_orders {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
     let due := dueOf s (a 2) (a 3)
     Runs (if due = 0 then [] else [Ordered s a due]) (fun t => Collected s t a program due ∧ (∀ room, Lengths room s arr 8 →
         Spares room s t a due) ∧ ∀ room, Lengths room s arr 8 → Spaced room s arr 8 → ∀ (U : Pubkey) (j : UInt64), j.toNat < 8 →
-          Fair U (Slots s arr 8) s (a j) → Plain U s (a j) → Plain U t (a j))
+          Harmless U (Slots s arr 8) s (a j) → Plain U s (a j) → Plain U t (a j))
       (collectLocked arr program) s := by
   intro a due
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -311,7 +311,12 @@ theorem collect_orders {arr program : UInt64} {s : SvmState} (i : Input s arr 8)
     have q7 := (steady (Slots s arr 8) (fun y m => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at m
         rcases m with rfl | rfl | rfl | rfl <;> exact ⟨_, by decide, rfl⟩) big (h0.low e6s high)).2.2.2 U _ ⟨j, lj, rfl⟩
-      (fair.of e6s) (q0.low ax high)
+      (fair.of e6s (CallFrame.names_of_bytes h0.accounts fun y my b l r => (high b (by have := (h0.accounts y my).1; omega)).trans <| far b (by
+        obtain ⟨k, lk, rfl⟩ := my
+        rcases i.apart 1 k (by decide) lk with q | d | d
+        · have q := congrArg UInt64.toNat q; change (a 1).toNat = (a k).toNat at q; change b.toNat < (a k).toNat + 40 at r; omega
+        · change (a 1).toNat + 10328 ≤ (a k).toNat at d; change (a k).toNat + 8 ≤ b.toNat at l; omega
+        · change (a k).toNat + 10328 ≤ (a 1).toNat at d; change b.toNat < (a k).toNat + 40 at r; omega))) (q0.low ax high)
     refine q7.same ax fun b h => rest b ?_ ?_
     · have r1 : (a j).toNat ≤ b.toNat := h.1
       have r2 : b.toNat < (a j).toNat + 4192 := h.2.1

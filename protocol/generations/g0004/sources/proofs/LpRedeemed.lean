@@ -21,7 +21,7 @@ open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpCohortCalls P
 open PerpUpG0004.LpCollected (role held unpaid Covered)
 open PerpUpG0004.LpCohortSettled (withdrawals_same)
 open PerpUpG0004.CallRules (KeyApart address_same)
-open PerpUpG0004.CallFrame (Housed Lengths housed_slots Same Spaced Slots Fair Plain)
+open PerpUpG0004.CallFrame (Housed Lengths housed_slots Same Spaced Slots Harmless Plain)
 
 /-- What the redemption begins with: the 21 accounts at `arr` (the last one is the lot, or the request again), the words at `way`,
     the values at `v` below them, a pending request to redeem, and records that are not the pool's own. -/
@@ -352,9 +352,9 @@ structure Redeemed (room : UInt64 → Nat) (s t : SvmState) (arr v pay lock owed
       (x + 8) ≠ readPubkey s (role s arr j + 8)) → Same x s t
   /-- The pool keeps its owner and its length, and so does the lot into which shares go. -/
   heads : Heading (role s arr 1) s t ∧ (lock ≠ 0 → Heading (role s arr 20) s t)
-  /-- The program itself makes no account but the request and the lot a lot or an epoch record: if no call does (`Fair`), an
+  /-- The program itself makes no account but the request and the lot a lot or an epoch record: if no call does (`Harmless`), an
       account that is none in `s` is none in `t`. -/
-  plain : ∀ (U : Pubkey) (x : UInt64), Slots s arr 21 x → x ≠ role s arr 14 → x ≠ role s arr 20 → Fair U (Slots s arr 21) s x →
+  plain : ∀ (U : Pubkey) (x : UInt64), Slots s arr 21 x → x ≠ role s arr 14 → x ≠ role s arr 20 → Harmless U (Slots s arr 21) s x →
     Plain U s x → Plain U t x
 
 def Roles (s : SvmState) (arr y : UInt64) : Prop := ∃ i : UInt64, i.toNat < 21 ∧ y = role s arr i
@@ -559,8 +559,8 @@ theorem redeemed_of (e : Entry s arr way v lock) (h : Stages s t arr way v pay l
         exact p.words (key_same (by omega) fun b l g => hd b (by omega) (by omega))
           (read64_same (by omega) fun b l g => hd b (by omega) (by omega)) w
       · exact p.same az (noted_same e h.noted az d e1 z14 z20)
-    have f1 := fair.of h.noted.setting
-    exact (l2.plain U z m id (f1.of l1.setting) (l1.plain U z m id f1 p0)).same az (shut d (fun _ _ => z20) fun _ => z14)
+    have f1 := fair.of h.noted.setting names
+    exact (l2.plain U z m id (f1.of l1.setting l1.names) (l1.plain U z m id f1 p0)).same az (shut d (fun _ _ => z20) fun _ => z14)
 end
 
 /-- **The redemption of shares.** Whether it fails or not, it makes the orders of `redemption` in this sequence and no other; a

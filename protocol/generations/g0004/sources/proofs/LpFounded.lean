@@ -31,7 +31,7 @@ def written : List UInt64 := [0, 1, 8, 9, 11, 12, 14, 15, 16, 17, 19, 21, 22, 24
     the positions `written` keeps the bytes `Inside` it, also if it is one of the thirty. At the entry the nine accounts that it
     creates have no data; the reserved market, account 12, and the curve, account 24, have their length and mark. At the end the
     first word of the pool record is the mark of a pool. The program itself makes none of the thirty a lot or an epoch record: one
-    that is none at the entry is none at the end, if no call makes it one (`Fair`). -/
+    that is none at the entry is none at the end, if no call makes it one (`Harmless`). -/
 theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : graduate arr data program s = .ok u t) (e : Laid s arr) (space : Spaced room s arr 30) (lens : Lengths room s arr 30) :
     (∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 30 → Beside room (role s arr i) x) →
@@ -40,7 +40,7 @@ theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u :
       (s.readU64 (role s arr 12 + 80) = marketSize ∧ s.readU32 (role s arr 12 + 88) = marketMagic) ∧
       (s.readU64 (role s arr 24 + 80) = curveSize ∧ s.readU64 (role s arr 24 + 88) = curveMagic) ∧
       t.readU64 (role s arr 1 + 88) = poolMagic ∧
-      ∀ (U : Pubkey) (x : UInt64), Slots s arr 30 x → Fair U (Slots s arr 30) s x → Plain U s x → Plain U t x := by
+      ∀ (U : Pubkey) (x : UInt64), Slots s arr 30 x → Harmless U (Slots s arr 30) s x → Plain U s x → Plain U t x := by
   obtain ⟨ctx, values, clock, c, a, run⟩ := graduation_run h
   obtain ⟨m, n, r⟩ := reached e run.before
   have an := e.accounts.keep r.opening.frame
@@ -79,18 +79,18 @@ theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u :
   · have slots : Slots a arr 30 = Slots s arr 30 := funext fun y => propext (by
       constructor <;> rintro ⟨i, l, q⟩ <;> exact ⟨i, l, by first | exact q.trans (names i l) | exact q.trans (names i l).symm⟩)
     refine marks U x (slots ▸ m) ?_ (both.frame.plain (fun _ k => k) rule m fair p)
-    rw [slots]; exact fair.of both.frame.setting
+    rw [slots]; exact fair.of both.frame.setting (both.frame.names (fun _ k => k) rule)
 
 /-- **What an accepted `reserveMarket` leaves alone, and what it found.** Every account beside the ten whose key is none of those of
     the payer, the market and the DEX keeps the bytes `Inside` it. At the entry the account of the market has no data. The
-    program itself makes none of the ten a lot or an epoch record (`Fair`). -/
+    program itself makes none of the ten a lot or an epoch record (`Harmless`). -/
 theorem reserve_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : reserveMarket arr data program s = .ok u t) (a : Ten s arr) (deep : 21000 ≤ s.stackSp.toNat)
     (space : Spaced room s arr 10) (lens : Lengths room s arr 10) :
     (∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 10 → Beside room (role s arr i) x) →
         (∀ i ∈ [(0 : UInt64), 1, 2], readPubkey s (x + 8) ≠ nameOf s arr i) → Same x s t) ∧
       s.readU64 (role s arr 1 + 80) = 0 ∧
-      ∀ (U : Pubkey) (x : UInt64), Slots s arr 10 x → Fair U (Slots s arr 10) s x → Plain U s x → Plain U t x := by
+      ∀ (U : Pubkey) (x : UInt64), Slots s arr 10 x → Harmless U (Slots s arr 10) s x → Plain U s x → Plain U t x := by
   obtain ⟨keys, c, ceiling, buf, seeds, m, n, x, run⟩ := reservation_run h
   have us := to_create_uses (by omega) a.top run.prefix_
   have none_ := to_create_unused a run.prefix_
@@ -102,7 +102,8 @@ theorem reserve_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : 
   have g := reserve_guard run.rest am rm
   refine ⟨fun x ax beside keys => ?_, none_, fun U x h fair p => ?_⟩
   rotate_left
-  · refine g.frame.plain (L := Slots s arr 10) (fun y ⟨i, mi, q⟩ => ?_) (rule.uses us f.setting a.top) h (fair.of f.setting)
+  · refine g.frame.plain (L := Slots s arr 10) (fun y ⟨i, mi, q⟩ => ?_) (rule.uses us f.setting a.top) h (fair.of f.setting
+      (CallFrame.names_of_bytes rule.accounts fun y ym b l _ => us.mem b (by have := (rule.accounts y ym).1; have := a.top; omega)))
       (p.low (rule.accounts x h) fun y l => us.mem y (by have := a.top; omega))
     have li := small (l := [0, 1, 2, 3, 4]) (by decide) i mi
     exact ⟨i, li, q.trans (names i li)⟩
@@ -250,8 +251,8 @@ structure Founds (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (n : Na
   /-- What the Wrapper itself writes is a pool. -/
   born : ∀ j ∈ own, t.readU64 (role s arr j + 88) = poolMagic
   /-- The Wrapper itself makes none of its accounts a lot or an epoch record: one that is none at the entry is none at the exit, if
-      no call makes it one (`Fair`). -/
-  plain : ∀ (U : Pubkey) (x : UInt64), Slots s arr n x → Fair U (Slots s arr n) s x → Plain U s x → Plain U t x
+      no call makes it one (`Harmless`). -/
+  plain : ∀ (U : Pubkey) (x : UInt64), Slots s arr n x → Harmless U (Slots s arr n) s x → Plain U s x → Plain U t x
 
 /-- The first half of a word. -/
 theorem half_word {s : SvmState} {p v : UInt64} (h : s.readU64 p = v) : s.readU32 p = v.toUInt32 := by

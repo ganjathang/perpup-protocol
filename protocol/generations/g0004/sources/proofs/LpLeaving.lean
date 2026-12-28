@@ -19,7 +19,7 @@ open PerpUpG0004.LpSteps (IsPool tokenProgram)
 open PerpUpG0004.LpCollected (role)
 open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Spaced Lengths Slots Fair Plain)
+open PerpUpG0004.CallFrame (Spaced Lengths Slots Harmless Plain)
 open PerpUpG0004.LpPassing (Passes Shut Receipt Purse sentTo sent_among)
 open PerpUpG0004.LpAsked (Unused Lotless Zeroes)
 open PerpUpG0004.LpKeys (Bound Person)
@@ -113,10 +113,10 @@ theorem gone_first {t : SvmState} {x : UInt64} (a : Account x) (h : Shut t x ∨
   · rw [show t.readU64 (x + 88) = requestMagic from h]; decide
 
 /-- **The run itself makes none of the accounts that an order may write a lot or an epoch record.** One that is none at the entry is
-    none at the exit, if no call makes it one (`Fair`). -/
+    none at the exit, if no call makes it one (`Harmless`). -/
 theorem Leaving.plain {s t : SvmState} {arr program : UInt64} {n : Nat} {p : UInt64} {own bound js : List UInt64}
     (l : Leaving s t arr program n p own bound js) {U : Pubkey} {j : UInt64} (m : j ∈ js)
-    (fair : Fair U (Slots s arr n) s (role s arr j)) (h : Plain U s (role s arr j)) : Plain U t (role s arr j) :=
+    (fair : Harmless U (Slots s arr n) s (role s arr j)) (h : Plain U s (role s arr j)) : Plain U t (role s arr j) :=
   l.passes.plain U j (l.named j m).1 (fun k mk e => l.marks k mk e j m) fair h
 
 /-- The positions `bound` are written themselves. -/

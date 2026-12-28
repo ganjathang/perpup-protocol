@@ -15,7 +15,7 @@ open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders Per
 open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpCohortCalls
 open PerpUpG0004.LpCollected (role held write_same)
 open PerpUpG0004.CallRules (address_same)
-open PerpUpG0004.CallFrame (Housed Sized Same Plain Fair)
+open PerpUpG0004.CallFrame (Housed Sized Same Plain Harmless)
 
 abbrev Beside := PerpUpG0004.CallFrame.Beside
 
@@ -30,7 +30,7 @@ structure Keeps (room : UInt64 → Nat) (K W : UInt64 → Prop) (s b t : SvmStat
   names : ∀ y, K y → readPubkey t (y + 8) = readPubkey s (y + 8)
   spares : ∀ x, Account x → (∀ y, K y → Beside room y x) → (K x → ∀ y, W y → readPubkey s (x + 8) ≠ readPubkey s (y + 8)) → Same x b t
   housed : Housed room K t
-  plain : ∀ (U : Pubkey) (x : UInt64), K x → ¬ D x → Fair U K s x → Plain U s x → Plain U t x
+  plain : ∀ (U : Pubkey) (x : UInt64), K x → ¬ D x → Harmless U K s x → Plain U s x → Plain U t x
 
 section
 variable {room : UInt64 → Nat} {K W V D E : UInt64 → Prop} {s b t u : SvmState}
@@ -40,7 +40,7 @@ theorem Keeps.lets (h : Keeps room K W s b t D) (l : Lets room K V t u D) (sub :
   ⟨l.setting.trans h.setting, fun y m => (l.names y m).trans (h.names y m), fun x ax bx keys =>
     (h.spares x ax bx keys).trans
       (l.spares x ax bx fun m y v => by rw [h.names x m, h.names y (mine y v)]; exact keys m y (sub y v)), l.housed,
-    fun U x m d f p => l.plain U x m d (f.of h.setting) (h.plain U x m d f p)⟩
+    fun U x m d f p => l.plain U x m d (f.of h.setting h.names) (h.plain U x m d f p)⟩
 
 theorem Keeps.allow (h : Keeps room K W s b t D) (more : ∀ y, D y → E y) : Keeps room K W s b t E :=
   ⟨h.setting, h.names, h.spares, h.housed, fun U x m d => h.plain U x m fun q => d (more x q)⟩

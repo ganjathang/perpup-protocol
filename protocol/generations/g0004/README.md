@@ -374,7 +374,7 @@ is about `Graduate` and `ReserveMarket` beside a pool that is there already, and
 `LpHistory.lean` is about any number of these instructions in the history of one pool, with the steps in `LpHistorySteps.lean`,
 its beginning from the loader's state in `LoaderGraduated.lean` with `VerifierReads.lean`, the time before it in `LpHistoryBefore.lean` and `LoaderBefore.lean`, those that move the ledger in
 `LpHistoryMoves.lean`, those that leave it alone in `LpHistoryQuiet.lean`, the stored accounts in `LpBank.lean`, the ledger they follow in `LpLedger.lean`, the address of an epoch record in `LpAddress.lean` and the new pool in
-`LpStart.lean`; `LpEmptied.lean`, `MintProofs.lean`, `LpWithdrawals.lean` and `LpNoShare.lean` are about a pool without a share, below; `CallSends.lean` is about the program and the first data byte of each call. Each statement holds under its
+`LpStart.lean`; `LpEmptied.lean`, `MintProofs.lean`, `LpWithdrawals.lean` and `LpNoShare.lean` are about a pool without a share, below; `CallSends.lean` is about the program and the first data byte of each call, and `LpTargets.lean` and `LpFair.lean` about the programs that a step calls. Each statement holds under its
 conditions only:
 
 | Statement | About | Conditions |
@@ -590,17 +590,25 @@ amount is not zero. Those about `collectLocked` have further premises, about the
   - From the runtime: an instruction begins with the accounts as they are stored (`Loaded`), and afterwards they are stored as the
     run left them and every other account is as it was (`Stores`). Between the instructions an account of the Wrapper keeps owner
     and data, and an account that comes to the Wrapper holds zeros (`Foreign`).
-  - Of the called programs, in a run: no accepted call gives an account at one of the positions that the step lists the mark
-    of a lot or epoch record of the Wrapper (`Fair`). For another program the runtime sees to that: it cannot write to an
-    account of the Wrapper, and it can give one to the Wrapper only with zeros. The premise speaks of the called programs as
-    one function, so it covers calls to the Wrapper itself too. That these programs make none is read off them. The lists
-    hold accounts of Core and the Token program and the one who pays. They leave out the address of a new record, request,
-    lot or pool, which a called program may write too and which gets its mark from the Wrapper in the same run.
+  - Of the called programs, in a run: no accepted call to the System program, the Token program, Core, the price adapter, the
+    matcher or the Curve gives an account at one of the positions that the step lists the mark of a lot or epoch record of the
+    Wrapper (`Fair`). The runtime sees to that: such a program cannot write to an account of the Wrapper, and it can give one to
+    the Wrapper only with zeros. The premise says nothing about a call to any other program, the Wrapper included, which does
+    write these marks. The lists hold accounts of Core and the Token program and the one who pays. They leave out the address of
+    a new record, request, lot or pool, which a called program may write too and which gets its mark from the Wrapper in the same
+    run.
+  - That an accepted step calls no other program is proved for every kind of step (`LpTargets.lean`, `LpFair.lean`). Every call
+    goes to an account at one of a few positions (`settle_targets`, `collect_targets`, `redemption_targets`, the nine others for
+    the instructions of `accepted_leaves`, `graduate_targets`, `reserve_targets`), and the program has compared the key of each
+    with the name of one of the six (`Checked`, for example `settle_named`). So the step is accepted as well if every other call
+    is refused (`leaving_guarded`, `founding_guarded`, `request_guarded`, `settling_guarded`), and `Fair` is enough
+    (`harmless_of_fair`). It speaks of the calls that the Wrapper makes, not of those that a called program makes in turn: what
+    these do counts as done by the called program. The runtime refuses that one of them calls the Wrapper back.
   - That the Wrapper's own instructions write no such mark to a listed account is proved: under `Fair`, one that has none at
     the entry has none at the exit (`Still`). The statements are `Settling.still`, `Collecting.still`, `Touches.still` for a
     redemption, `passing_still` for the nine of `accepted_leaves`, and `Founding.still`. For a settlement one more thing is
-    a premise (`apart`): the new record is not listed again as payer, market or fee escrow. `gentle_fair` shows that `Fair`
-    can be met.
+    a premise (`apart`): the new record is not listed again as payer, market or fee escrow. `moving_fair` shows that `Fair` can
+    be met by called programs that move token balances (`moving_moves`) and among which the Wrapper itself writes a mark.
   - From the Token program: between the instructions, and in a settlement and a collection, the release escrow keeps its
     owner, the Token program, the length of a token account, and its authority, the pool (`Till`). Its initialisation, mint
     and delegate are not part of the statements. Between the instructions its balance does not fall, because its authority is

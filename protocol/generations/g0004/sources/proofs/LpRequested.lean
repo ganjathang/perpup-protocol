@@ -21,7 +21,7 @@ open PerpUpG0004.LpSteps (Usable)
 open PerpUpG0004.LpCollected (role held)
 open PerpUpG0004.LpCohortSettled (Calm supplyOf lockedOf epochOf Pending)
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Lengths Spaced Beside Same Sized Housed housed_slots Slots Fair Plain)
+open PerpUpG0004.CallFrame (Lengths Spaced Beside Same Sized Housed housed_slots Slots Harmless Plain)
 open PerpUpG0004.LpFeeCalls (acct)
 open PerpUpG0004.LpRedeemSteps
 open PerpUpG0004.LpRedeemed (paidTo Roles Heading)
@@ -182,12 +182,14 @@ theorem slots_back (i : Input s arr 21) (u : Uses k s e) : Slots e arr 21 = Slot
 
 /-- The kind of an account in a state behind the checks. -/
 theorem plain_back (i : Input s arr 21) (u : Uses k s e) (hs : settingOf e = settingOf s) {U : Pubkey} {x : UInt64}
-    (m : Slots s arr 21 x) (fair : Fair U (Slots s arr 21) s x) (p : Plain U s x) :
-    Slots e arr 21 x ∧ Fair U (Slots e arr 21) e x ∧ Plain U e x := by
+    (m : Slots s arr 21 x) (fair : Harmless U (Slots s arr 21) s x) (p : Plain U s x) :
+    Slots e arr 21 x ∧ Harmless U (Slots e arr 21) e x ∧ Plain U e x := by
   have h1 := i.low; have h2 := i.high
   rw [slots_back i u]
   obtain ⟨j, l, rfl⟩ := m
-  exact ⟨⟨j, l, rfl⟩, fair.of hs, p.low (i.acc j l) fun a b => u.mem a (by omega)⟩
+  exact ⟨⟨j, l, rfl⟩, fair.of hs (by
+    rintro _ ⟨k, lk, rfl⟩
+    exact u.name (near (i.acc k lk) (by omega)).1 (by decide)), p.low (i.acc j l) fun a b => u.mem a (by omega)⟩
 
 /-- What a return leaves, said of the entry. -/
 theorem returned_back {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64} (small : ∀ j ∈ js, j.toNat < 21)

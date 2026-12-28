@@ -19,7 +19,7 @@ open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders Per
 open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
 open PerpUpG0004.LpCollected (role held unpaid Covered write_same)
 open PerpUpG0004.CallRules (KeyApart address_same)
-open PerpUpG0004.CallFrame (Housed Lengths housed_slots Same Spaced Slots Plain Fair)
+open PerpUpG0004.CallFrame (Housed Lengths housed_slots Same Spaced Slots Plain Harmless)
 
 /-! ### The orders -/
 
@@ -180,9 +180,9 @@ structure Settled (room : UInt64 → Nat) (s t : SvmState) (arr data program : U
       program id under the stated premises. -/
   owner : g.owner = readPubkey s program
   fund : g.fund = s.readU64 (data + 1)
-  /-- The instruction itself makes no account but the record a lot or an epoch record: if no call does (`Fair`), an account that is
+  /-- The instruction itself makes no account but the record a lot or an epoch record: if no call does (`Harmless`), an account that is
       none at the entry is none at the exit. -/
-  plain : ∀ (U : Pubkey) (i : UInt64), i.toNat < 17 → role s arr i ≠ role s arr 15 → Fair U (Slots s arr 17) s (role s arr i) →
+  plain : ∀ (U : Pubkey) (i : UInt64), i.toNat < 17 → role s arr i ≠ role s arr 15 → Harmless U (Slots s arr 17) s (role s arr i) →
     Plain U s (role s arr i) → Plain U t (role s arr i)
 
 /-! ### Through the stages -/
@@ -245,7 +245,7 @@ theorem keeps_fees {r m : SvmState} {W : UInt64 → Prop} {g : Plan} (i : Input 
       obtain ⟨j, mj, rfl⟩ := List.mem_map.mp my
       exact ⟨j, mj, same j (used_small j mj)⟩
     refine ⟨setting.trans h.setting, fun y my => ?_, fun x ax bx keys => ?_, there,
-      fun U x m d f p => plain U x m (f.of h.setting) (h.plain U x m d f p)⟩
+      fun U x m d f p => plain U x m (f.of h.setting h.names) (h.plain U x m d f p)⟩
     · exact (address_same (h.housed.accounts y my) (still y my (h.housed.accounts y my))).trans (h.names y my)
     · have z := b.spares x ax (fun j mj => by rw [same j (used_small j mj)]; exact bx _ ⟨j + 1, (next_small (used_small j mj)).1, rfl⟩) fun m' j mj => by
         obtain ⟨j', mj', e⟩ := usedRole m'

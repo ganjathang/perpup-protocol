@@ -15,7 +15,7 @@ set_option autoImplicit false
 namespace PerpUpG0004.CallRules
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment
-open PerpUpG0004.CallFrame (Housed Slots Lengths Sized housed_slots sized_fits call_housed Fits Spaced call_outside LockMark Plain Fair)
+open PerpUpG0004.CallFrame (Housed Slots Lengths Sized housed_slots sized_fits call_housed Fits Spaced call_outside LockMark Plain Harmless)
 
 /-! ### What a call leaves alone
 
@@ -205,10 +205,10 @@ def Stable (K : UInt64 → Prop) (s : SvmState) (c : Calls) : Calls := fun m i =
   c m i ∧ (Fenced K s → ∀ y, K y → Account y → ∀ a, AddressOf y a → m a = s.mem a)
 
 /-- If the accounts of `K` are `Housed` in `s`, they are in `t`, and none of them changed its address in between or became a lot
-    or an epoch record, if no call makes it one (`Fair`). The called programs and the recorded lengths are the same. -/
+    or an epoch record, if no call makes it one (`Harmless`). The called programs and the recorded lengths are the same. -/
 def Steady (K : UInt64 → Prop) (s t : SvmState) : Prop :=
   ∀ room : UInt64 → Nat, Housed room K s → Housed room K t ∧ (∀ y, K y → Account y → ∀ a, AddressOf y a → t.mem a = s.mem a) ∧
-    settingOf t = settingOf s ∧ ∀ (W : Pubkey) (x : UInt64), K x → Fair W K s x → Plain W s x → Plain W t x
+    settingOf t = settingOf s ∧ ∀ (W : Pubkey) (x : UInt64), K x → Harmless W K s x → Plain W s x → Plain W t x
 
 theorem Steady.fenced {K : UInt64 → Prop} {s t : SvmState} (h : Steady K s t) (fence : Fenced K s) :
     Fenced K t ∧ ∀ y, K y → Account y → ∀ a, AddressOf y a → t.mem a = s.mem a := by
@@ -220,7 +220,8 @@ theorem Steady.refl (K : UInt64 → Prop) (s : SvmState) : Steady K s s := fun _
 theorem Steady.trans {K : UInt64 → Prop} {s t u : SvmState} (a : Steady K s t) (b : Steady K t u) : Steady K s u := fun room k => by
   obtain ⟨h1, m1, e, p1⟩ := a room k
   obtain ⟨h2, m2, e', p2⟩ := b room h1
-  exact ⟨h2, fun y hy acc a r => (m2 y hy acc a r).trans (m1 y hy acc a r), e'.trans e, fun W x m f p => p2 W x m (f.of e) (p1 W x m f p)⟩
+  exact ⟨h2, fun y hy acc a r => (m2 y hy acc a r).trans (m1 y hy acc a r), e'.trans e, fun W x m f p => p2 W x m (f.of e fun y hy =>
+    address_same (k.accounts y hy) (m1 y hy (k.accounts y hy))) (p1 W x m f p)⟩
 
 theorem steady_low {K : UInt64 → Prop} {s t : SvmState} (e : settingOf t = settingOf s)
     (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a) : Steady K s t := fun _ housed =>

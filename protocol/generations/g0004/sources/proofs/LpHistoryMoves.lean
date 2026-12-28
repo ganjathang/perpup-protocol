@@ -17,7 +17,7 @@ open PerpUpG0004.LpCollected (role unpaid Covered)
 open PerpUpG0004.LpLedger (Ledger Inv Move)
 open PerpUpG0004.LpBank
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Same Beside Slots Fair Plain)
+open PerpUpG0004.CallFrame (Same Beside Slots Harmless Plain)
 open PerpUpG0004.LpRedeemed (Heading heading_of)
 open PerpUpG0004.LpFeesSettled (write_far field_at)
 
@@ -278,7 +278,7 @@ structure Touches (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (js : 
     (∀ j ∈ [(1 : UInt64), 14, 20], readPubkey s (x + 8) ≠ nameOf s arr j) →
     (∀ j ∈ js, readPubkey s (x + 8) ≠ nameOf s arr j) → Same x s t
   /-- The program itself makes no account but the request and the lot a lot or an epoch record. -/
-  plain : ∀ (U : Pubkey) (x : UInt64), Slots s arr 21 x → x ≠ role s arr 14 → x ≠ role s arr 20 → Fair U (Slots s arr 21) s x →
+  plain : ∀ (U : Pubkey) (x : UInt64), Slots s arr 21 x → x ≠ role s arr 14 → x ≠ role s arr 20 → Harmless U (Slots s arr 21) s x →
     Plain U s x → Plain U t x
 
 /-- The ending in which nothing is redeemed. -/
@@ -361,6 +361,21 @@ theorem executed_touches {g : LpExecuted.Plan} (x : LpExecuted.Executed room s t
     · exact others _ (by simp)
   plain := x.plain
 
+/-- Every accepted execution of a redemption ends in one of the two ways. -/
+theorem accepted_touches (h : LpRequested.Accepted room s t arr program count) :
+    LpRequestSteps.Checked s arr program count ∧ ∃ js, Touches room s t arr js := by
+  have go := h.run
+  rw [LpRequestSteps.request_split] at go
+  obtain ⟨⟨way, r, clock, priced⟩, e, opened, -⟩ := bind_ok.mp go
+  cases priced with
+  | false =>
+    obtain ⟨c, owed, -, r⟩ := h.unpriced ⟨way, r, clock, e, opened⟩
+    exact ⟨c, _, returned_touches (fun q a => a.1) (fun j m => absurd m List.not_mem_nil) r⟩
+  | true =>
+    obtain ⟨c, g, _, _, _, _, _, -, -, -, -, ⟨-, -, r⟩ | ⟨-, -, -, x⟩⟩ := h.at_price ⟨way, r, clock, e, opened⟩
+    · exact ⟨c, _, returned_touches (fun q a => a) (fun j m => m) r⟩
+    · exact ⟨c, _, executed_touches x⟩
+
 /-- What the orders name is among the nine positions of the instruction's premises, none of it has a mark at the entry, and an
     account with none of the listed keys is as it was. This is for any pool. -/
 theorem Touches.apart (ne : W ≠ tokenProgram) (h : Redeeming W P E B C room s t arr program count) {js : List UInt64}
@@ -403,8 +418,10 @@ theorem Touches.still (ne : W ≠ tokenProgram) (h : Redeeming W P E B C room s 
     · have r := (c.lotted q.1 q.2).2
       exact absurd ⟨r.owner.trans h.id, .inl ((image_mark r.size (by decide)).trans r.mark)⟩ (b ▸ no)
     · exact absurd (b.trans (h.run.entry.alone (by rw [c.plain q]; decide))) a
-  · exact plain_unmarked.mp (x.plain W _ ⟨j, LpTerminal.small rfl j (inside j m), rfl⟩ a b (h.fair j (inside j m))
-      (plain_unmarked.mpr no))
+  · obtain ⟨_, named, run⟩ := LpFair.request_guarded h.run
+    obtain ⟨-, _, y⟩ := accepted_touches run
+    exact plain_unmarked.mp (y.plain W _ ⟨j, LpTerminal.small rfl j (inside j m), rfl⟩ a b
+      (LpTargets.harmless_of_fair (h.fair j (inside j m)) named) (plain_unmarked.mpr no))
 
 /-- What a redemption says of the pool, whichever branch it took: the accounts at 1, 14 and 20 before and after it, when no lot
     gets shares. -/

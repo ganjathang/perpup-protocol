@@ -24,7 +24,7 @@ open PerpUpG0004.LpCreated (Lets)
 open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.LpRedeemed (Heading heading_of)
 open PerpUpG0004.CallRules (KeyApart address_same frames_call steady_call asks_writes)
-open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots Beside Plain Fair LockMark)
+open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots Beside Plain Harmless LockMark)
 
 /-! ### A stretch of a run, with its pool -/
 
@@ -209,7 +209,7 @@ theorem transfer_sent {token source dest pool args : UInt64} {s t : SvmState} (h
 /-- What an accepted instruction with `n` accounts leaves alone. The pool is at position `p`; `own` are the positions of the
     requests that it closes and `js` those of the accounts that an order names as writable. An account keeps the bytes `Inside`
     it if its key is none of theirs. And the instruction itself makes no account a lot or an epoch record, but one of `own` that
-    is a lot afterwards: any other that is none at the entry is none at the exit, if no call makes it one (`Fair`). -/
+    is a lot afterwards: any other that is none at the entry is none at the exit, if no call makes it one (`Harmless`). -/
 structure Passes (s t : SvmState) (arr : UInt64) (n : Nat) (p : UInt64) (own js : List UInt64) : Prop where
   head : Heading (role s arr p) s t
   words : ∀ q, Kept q → t.readU64 (role s arr p + 88 + q) = s.readU64 (role s arr p + 88 + q)
@@ -217,7 +217,7 @@ structure Passes (s t : SvmState) (arr : UInt64) (n : Nat) (p : UInt64) (own js 
     (∀ j ∈ js, nameOf s arr i ≠ nameOf s arr j) → Same (role s arr i) s t
   plain : ∀ (U : Pubkey) (i : UInt64), i.toNat < n →
     (∀ j ∈ own, t.readU64 (role s arr j + 88) = lotMagic → role s arr i ≠ role s arr j) →
-    Fair U (Slots s arr n) s (role s arr i) → Plain U s (role s arr i) → Plain U t (role s arr i)
+    Harmless U (Slots s arr n) s (role s arr i) → Plain U s (role s arr i) → Plain U t (role s arr i)
 
 /-- The accounts that a stretch of the instruction may write: the pool and those at `js`. -/
 def Opens (s : SvmState) (arr p : UInt64) (js : List UInt64) (y : UInt64) : Prop := y = role s arr p ∨ ∃ j ∈ js, y = role s arr j

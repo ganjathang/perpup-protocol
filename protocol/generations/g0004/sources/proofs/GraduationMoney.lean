@@ -966,7 +966,7 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
       (∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Beside room (a.readU64 (arr + 8 * i)) x) →
         Same x a t) ∧
       Spared (At a arr moved) (At a arr altered) a t ∧ later a t arr 1 0 = poolMagic ∧
-      ∀ (U : Pubkey) (x : UInt64), Slots a arr 30 x → Fair U (Slots a arr 30) a x → Plain U a x → Plain U t x := by
+      ∀ (U : Pubkey) (x : UInt64), Slots a arr 30 x → Harmless U (Slots a arr 30) a x → Plain U a x → Plain U t x := by
   have h := run
   unfold afterHandover dataAt balance at h
   simp only [bind_assoc, pure_bind] at h
@@ -1191,7 +1191,8 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
     exact mark
   · have all := housed_slots e.accounts.input space lens
     exact ending.frame.plain (fun y ⟨i, mi, q⟩ => ⟨i, moved_small i mi, q.trans (listed i (moved_small i mi))⟩)
-      (all.low handled fun y l => stored.mem y (by omega)) m (fair.of handled) (p.same (all.accounts x m) (same_w x (all.accounts x m)))
+      (all.low handled fun y l => stored.mem y (by omega)) m
+      (fair.of handled (names_of_bytes all.accounts fun y my b l _ => stored.mem b (by have := (all.accounts y my).1; omega))) (p.same (all.accounts x m) (same_w x (all.accounts x m)))
 
 /-- **The money of the market start, from the handover to the end of an accepted `Graduate`.** Let `a` be the state of the real run (`GraduationRun`) that
     the handover leaves, `buffer` the market's buffer and `vault` the balance of Core's vault in it. If the program still
@@ -1259,9 +1260,9 @@ theorem still_record (base : SvmState) (l : List (UInt64 × UInt64)) (y : UInt64
     0 :=
   congrFun (congrArg Prod.snd (still_keeps base l).2) y
 
-/-- The premise about the called programs (`Fair`) can be met: these make no account a lot or an epoch record. -/
-theorem gentle_fair {W : Pubkey} {K : UInt64 → Prop} {s : SvmState} {x : UInt64} (h : s.cpiHandler = gentle) : Fair W K s x :=
-  fun u t ix infos n seeds q rc e _ _ run p => by
+/-- The premise about the called programs (`Harmless`) can be met: these make no account a lot or an epoch record. -/
+theorem gentle_fair {W : Pubkey} {K : UInt64 → Prop} {s : SvmState} {x : UInt64} (h : s.cpiHandler = gentle) : Harmless W K s x :=
+  fun u t ix infos n seeds q rc e _ _ _ run p => by
   have g : u.cpiHandler = gentle := (congrArg Prod.fst e).trans h
   have m : t.mem = u.mem := by
     have z := (call_checked run).2

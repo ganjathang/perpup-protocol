@@ -323,19 +323,7 @@ theorem collecting_beside (ne : W ≠ tokenProgram) (far : Distinct P E) (mine :
 theorem redeeming_beside {F : Pubkey} (ne : W ≠ tokenProgram) (far : Distinct P E) (mine : PoolOf W E (B P)) (till : Till P (B E))
     (h : Redeeming W Q F B C room s t arr program count) (e : Elsewhere P E Q B s arr program 21) : Quiet W P E B C := by
   have i := h.run.entry.input
-  have ends : LpRequestSteps.Checked s arr program count ∧ ∃ js, Touches room s t arr js := by
-    have go := h.run.run
-    rw [LpRequestSteps.request_split] at go
-    obtain ⟨⟨way, r, clock, priced⟩, e, opened, -⟩ := bind_ok.mp go
-    cases priced with
-    | false =>
-      obtain ⟨c, owed, -, r⟩ := h.run.unpriced ⟨way, r, clock, e, opened⟩
-      exact ⟨c, _, returned_touches (fun q a => a.1) (fun j m => absurd m List.not_mem_nil) r⟩
-    | true =>
-      obtain ⟨c, g, _, _, _, _, _, -, -, -, -, ⟨-, -, r⟩ | ⟨-, -, -, x⟩⟩ := h.run.at_price ⟨way, r, clock, e, opened⟩
-      · exact ⟨c, _, returned_touches (fun q a => a) (fun j m => m) r⟩
-      · exact ⟨c, _, executed_touches x⟩
-  obtain ⟨c, js, x⟩ := ends
+  obtain ⟨c, js, x⟩ := accepted_touches h.run
   obtain ⟨inside, clear, pass⟩ := x.apart ne h
   have small : ∀ j ∈ js, j.toNat < 21 := fun j m => LpTerminal.small rfl j (inside j m)
   obtain ⟨owner, known⟩ := LpKeys.execute_bound i (by have := h.run.entry.stack; omega) h.run.entry.own h.run.run

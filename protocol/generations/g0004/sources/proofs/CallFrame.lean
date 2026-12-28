@@ -650,20 +650,33 @@ instance (v : UInt64) : Decidable (LockMark v) := by unfold LockMark; infer_inst
 def Plain (W : Pubkey) (s : SvmState) (x : UInt64) : Prop :=
   readPubkey s (x + 40) = W → 8 ≤ (s.readU64 (x + 80)).toNat → ¬ LockMark (s.readU64 (x + 88))
 
-/-- **The premise about the called programs alone:** no call makes the account at `x` a lot or an epoch record of `W`. It speaks
-    of every accepted call, by the called programs of `s`, that is given accounts of `K` only while these are `Housed`. For a
-    program other than `W` the runtime guarantees it: such a program cannot write to an account of `W`, and an account is given to
-    `W` only with zeroed data. The premise speaks of the called programs as one function, so it includes calls to `W`
-    itself. The programs of this folder that write such a mark make none; that is read off them. -/
-def Fair (W : Pubkey) (K : UInt64 → Prop) (s : SvmState) (x : UInt64) : Prop :=
-  ∀ (u t : SvmState) (ix infos n seeds q rc : UInt64), settingOf u = settingOf s → (∃ room, Housed room K u) →
+/-- The accounts of `K` have in `t` the keys that they have in `s`. -/
+def Names (K : UInt64 → Prop) (s t : SvmState) : Prop := ∀ y, K y → readPubkey t (y + 8) = readPubkey s (y + 8)
+
+theorem Names.trans {K : UInt64 → Prop} {s t u : SvmState} (a : Names K s t) (b : Names K t u) : Names K s u :=
+  fun y m => (b y m).trans (a y m)
+
+/-- The keys of accounts, where the bytes of these keys are as they were. -/
+theorem names_of_bytes {K : UInt64 → Prop} {s t : SvmState} (acc : ∀ y, K y → Account y)
+    (same : ∀ y, K y → ∀ a : UInt64, y.toNat + 8 ≤ a.toNat → a.toNat < y.toNat + 40 → t.mem a = s.mem a) : Names K s t :=
+  fun y m => by
+    have big := (acc y m).2
+    have e8 : (y + 8).toNat = y.toNat + 8 := plus (by simp; omega)
+    exact key_same (by omega) fun a l r => same y m a (by omega) (by omega)
+
+/-- What a stretch of the program needs of the calls that it makes: no accepted call makes the account at `x` a lot or an epoch
+    record of `W`. It speaks of every call, whatever program it goes to, by the called programs of `s`, that is given accounts of
+    `K` only while these are `Housed` and have the keys that they have in `s`. It is not assumed of the programs: `Fair` is, and
+    speaks of the programs that the Wrapper calls (`LpTargets.harmless_of_fair`). -/
+def Harmless (W : Pubkey) (K : UInt64 → Prop) (s : SvmState) (x : UInt64) : Prop :=
+  ∀ (u t : SvmState) (ix infos n seeds q rc : UInt64), settingOf u = settingOf s → Names K s u → (∃ room, Housed room K u) →
     Listing K (callOf u ix infos n seeds q) → sysInvokeSignedC ix infos n seeds q u = .ok rc t → Plain W u x → Plain W t x
 
 section
 variable {W : Pubkey} {room : UInt64 → Nat} {K : UInt64 → Prop} {s t : SvmState} {x : UInt64}
 
-theorem Fair.of (h : Fair W K s x) (e : settingOf t = settingOf s) : Fair W K t x :=
-  fun u v ix infos n seeds q rc a => h u v ix infos n seeds q rc (a.trans e)
+theorem Harmless.of (h : Harmless W K s x) (e : settingOf t = settingOf s) (n : Names K s t) : Harmless W K t x :=
+  fun u v ix infos k seeds q rc a m => h u v ix infos k seeds q rc (a.trans e) (n.trans m)
 
 /-- Steps that keep owner, length and first word. -/
 theorem Plain.words (h : Plain W s x) (owner : readPubkey t (x + 40) = readPubkey s (x + 40))
@@ -726,12 +739,13 @@ theorem Plain.data {p : UInt64} (h : Plain W s x) (ax : Account x) (aside : Asid
   · exact h.same ax fun a r => far a (.inl (by have := r.2.1; omega))
 
 /-- One call, made after steps that wrote to new stack only. -/
-theorem Fair.call {L : UInt64 → Prop} {u : SvmState} {ix infos n seeds q rc : UInt64} (h : Fair W L s x)
+theorem Harmless.call {L : UInt64 → Prop} {u : SvmState} {ix infos n seeds q rc : UInt64} (h : Harmless W L s x)
     (rule : Housed room L s) (ax : Account x) (same : settingOf u = settingOf s)
     (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → u.mem a = s.mem a)
     (run : sysInvokeSignedC ix infos n seeds q u = .ok rc t) (listing : Listing K (callOf u ix infos n seeds q))
     (sub : ∀ y, K y → L y) (p : Plain W s x) : Plain W t x :=
-  h u t ix infos n seeds q rc same ⟨room, rule.low same mem⟩ (listing.mono sub) run (p.low ax mem)
+  h u t ix infos n seeds q rc same (names_of_bytes rule.accounts fun y m a l _ => mem a (by have := (rule.accounts y m).1; omega))
+    ⟨room, rule.low same mem⟩ (listing.mono sub) run (p.low ax mem)
 end
 
 /-! ### What a stretch of the program leaves as it was -/
@@ -740,7 +754,7 @@ end
     bytes of stack are taken, and the called programs and the recorded lengths are the same. Accounts that are `Housed`, those
     of `K` among them, are so afterwards. If those of `K` are, then every account beside all of them keeps the bytes `Inside`
     it, and every account that is one of `K` or beside them keeps its key. No account becomes a lot or an epoch record, if no
-    call makes it one (`Fair`). -/
+    call makes it one (`Harmless`). -/
 structure Frame (K : UInt64 → Prop) (k : Nat) (s t : SvmState) : Prop where
   stack : ∀ a : UInt64, s.stackSp.toNat ≤ a.toNat → a.toNat < ACC_MEM_LO.toNat → t.mem a = s.mem a
   low : t.stackSp.toNat ≤ s.stackSp.toNat
@@ -752,11 +766,15 @@ structure Frame (K : UInt64 → Prop) (k : Nat) (s t : SvmState) : Prop where
   keys : ∀ {room : UInt64 → Nat} (x : UInt64), Account x → (∀ y, K y → Beside room y x) → Housed room K s →
     ∀ a : UInt64, x.toNat + 8 ≤ a.toNat → a.toNat < x.toNat + 40 → t.mem a = s.mem a
   plain : ∀ {W : Pubkey} {room : UInt64 → Nat} {L : UInt64 → Prop} {x : UInt64}, (∀ y, K y → L y) → Housed room L s → L x →
-    Fair W L s x → Plain W s x → Plain W t x
+    Harmless W L s x → Plain W s x → Plain W t x
 
 theorem Frame.refl (K : UInt64 → Prop) (s : SvmState) : Frame K 0 s s :=
   ⟨fun _ _ _ => rfl, Nat.le_refl _, Nat.le_refl _, rfl, fun _ h => h, fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl,
     fun _ _ _ _ h => h⟩
+
+theorem Frame.names {K L : UInt64 → Prop} {k : Nat} {room : UInt64 → Nat} {s t : SvmState} (f : Frame K k s t)
+    (sub : ∀ y, K y → L y) (r : Housed room L s) : Names L s t :=
+  names_of_bytes r.accounts fun x m a l h => f.keys x (r.accounts x m) (fun y n => r.beside y x (sub y n) m) (r.sub sub) a l h
 
 theorem Frame.trans {K : UInt64 → Prop} {j k : Nat} {s t u : SvmState} (a : Frame K j s t) (b : Frame K k t u) : Frame K (j + k) s u :=
   ⟨fun x h l => (b.stack x (Nat.le_trans a.low h) l).trans (a.stack x h l), Nat.le_trans b.low a.low,
@@ -764,7 +782,7 @@ theorem Frame.trans {K : UInt64 → Prop} {j k : Nat} {s t u : SvmState} (a : Fr
     b.setting.trans a.setting, fun sub h => b.housed sub (a.housed sub h),
     fun x ax k r y hy => (b.keeps x ax k (a.housed (fun _ m => m) r) y hy).trans (a.keeps x ax k r y hy),
     fun x ax k r y l h => (b.keys x ax k (a.housed (fun _ m => m) r) y l h).trans (a.keys x ax k r y l h),
-    fun sub r m f p => b.plain sub (a.housed sub r) m (f.of a.setting) (a.plain sub r m f p)⟩
+    fun sub r m f p => b.plain sub (a.housed sub r) m (f.of a.setting (a.names sub r)) (a.plain sub r m f p)⟩
 
 theorem Frame.more {K : UInt64 → Prop} {j k : Nat} {s t : SvmState} (a : Frame K j s t) (h : j ≤ k) : Frame K k s t :=
   ⟨a.stack, a.low, Nat.le_trans a.room (by omega), a.setting, a.housed, a.keeps, a.keys, a.plain⟩

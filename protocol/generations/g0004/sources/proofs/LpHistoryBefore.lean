@@ -17,7 +17,8 @@ open PerpUpG0004.LpCollected (role held)
 open PerpUpG0004.LpAddress (Place)
 open PerpUpG0004.LpBank
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Spaced Lengths Fair Slots)
+open PerpUpG0004.CallFrame (Spaced Lengths Slots)
+open PerpUpG0004.LpTargets (Fair)
 
 /-- What `Fresh` says of lots and records: no lot of the pool `P` holds shares, and no record of an epoch stands at an address that
     the epoch has for `P`. -/
@@ -169,18 +170,7 @@ theorem collected_clean {Q : Pubkey} (ne : W ≠ tokenProgram) (h : Collecting W
 theorem redeemed_clean {Q F : Pubkey} (ne : W ≠ tokenProgram) (h : Redeeming W Q F B C room s t arr program count)
     (other : (B P).word 0 = poolMagic → Q ≠ P) (z : Clean W P B) : Clean W P C := by
   have i := h.run.entry.input
-  obtain ⟨c, js, x⟩ : LpRequestSteps.Checked s arr program count ∧ ∃ js, Touches room s t arr js := by
-    have go := h.run.run
-    rw [LpRequestSteps.request_split] at go
-    obtain ⟨⟨way, r, clock, priced⟩, e, opened, -⟩ := bind_ok.mp go
-    cases priced with
-    | false =>
-      obtain ⟨c, owed, -, r⟩ := h.run.unpriced ⟨way, r, clock, e, opened⟩
-      exact ⟨c, _, returned_touches (fun q a => a.1) (fun j m => absurd m List.not_mem_nil) r⟩
-    | true =>
-      obtain ⟨c, g, _, _, _, _, _, -, -, -, -, ⟨-, -, r⟩ | ⟨-, -, -, x⟩⟩ := h.run.at_price ⟨way, r, clock, e, opened⟩
-      · exact ⟨c, _, returned_touches (fun q a => a) (fun j m => m) r⟩
-      · exact ⟨c, _, executed_touches x⟩
+  obtain ⟨c, js, x⟩ := accepted_touches h.run
   obtain ⟨inside, clear, pass⟩ := x.apart ne h
   have small : ∀ j ∈ js, j.toNat < 21 := fun j m => LpTerminal.small rfl j (inside j m)
   have atQ := h.loaded 1 (by decide)
@@ -264,7 +254,7 @@ theorem established_clean {n : Nat} {own bound js : List UInt64} (h : Establishi
   have still : Still W s t arr (own ++ js) := fun j m x => by
     rcases List.mem_append.mp m with m | m
     · exact first_unmarked (by rw [f.born j m]; decide) (by rw [f.born j m]; decide)
-    · exact plain_unmarked.mp (f.plain W _ ⟨j, f.small j (List.mem_append_right _ m), rfl⟩ (h.fair j m) (plain_unmarked.mpr x))
+    · exact founding_still h.run h.spaced h.lens h.fair j m x
   exact moved_clean (moved_of (own := []) h.loaded h.stores f.small
     (fun i li _ y => image_same (f.spares i li y) (f.input.acc i li)) clear still) z fun _ ⟨_, m, _⟩ =>
       absurd m List.not_mem_nil

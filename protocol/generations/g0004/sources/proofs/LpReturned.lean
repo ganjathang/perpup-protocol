@@ -19,7 +19,7 @@ open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpCohortCalls P
 open PerpUpG0004.LpRedeemSteps PerpUpG0004.LpRedeemed PerpUpG0004.LpExecuteSteps
 open PerpUpG0004.LpCollected (role)
 open PerpUpG0004.CallRules (KeyApart address_same)
-open PerpUpG0004.CallFrame (Housed Same Fair Plain)
+open PerpUpG0004.CallFrame (Housed Same Harmless Plain)
 
 /-- What an accepted return leaves, from `s` to `t`, with `owed` of the shares still owed. The words of the pool are kept at the
     offsets that satisfy `calm`, and `js` are the positions that an earlier part of the run may have written. -/
@@ -53,9 +53,9 @@ structure Returned (room : UInt64 → Nat) (s t : SvmState) (arr owed : UInt64) 
       readPubkey s (x + 8) ≠ readPubkey s (role s arr j + 8)) → Same x s t
   /-- The pool keeps its owner and its length. -/
   head : Heading (role s arr 1) s t
-  /-- The program itself makes no account but the request and the lot a lot or an epoch record: if no call does (`Fair`), an
+  /-- The program itself makes no account but the request and the lot a lot or an epoch record: if no call does (`Harmless`), an
       account that is none in `s` is none in `t`. -/
-  plain : ∀ (U : Pubkey) (x : UInt64), Roles s arr x → x ≠ role s arr 14 → x ≠ role s arr 20 → Fair U (Roles s arr) s x →
+  plain : ∀ (U : Pubkey) (x : UInt64), Roles s arr x → x ≠ role s arr 14 → x ≠ role s arr 20 → Harmless U (Roles s arr) s x →
     Plain U s x → Plain U t x
 
 /-! ### The words that the program writes -/
@@ -232,7 +232,22 @@ theorem returned_of (i : Input s arr 21) (h : Returning s t arr owed d y) (house
           (read64_same (by omega) fun b l g => off b (by omega) (by omega)) w
       · exact p.same ax fun b mb => r.far b (inside_far (housed.beside _ x ⟨1, by decide, rfl⟩ m).1 e mb)
           (inside_far (housed.beside _ x ⟨14, by decide, rfl⟩ m).1 x14 mb)
-    exact ((h.steady _ (fun _ m => sub m) room housedD).2.2.2 U x m (fair.of h.setting) (p0.same ax (sameD ax))).same ax
+    have names : CallFrame.Names (Roles s arr) s d := fun y my => by
+      have ay := housed.accounts y my
+      have big := ay.2
+      have a1 := (housed.beside _ y ⟨1, by decide, rfl⟩ my).1
+      have a14 := (housed.beside _ y ⟨14, by decide, rfl⟩ my).1
+      have e8 : (y + 8).toNat = y.toNat + 8 := plus (by simp; omega)
+      refine ((sameD ay).key ay (by decide)).trans (key_same (by omega) fun b l g => r.far b ?_ ?_)
+      · rcases a1 with q | q | q
+        · rw [q]; omega
+        · omega
+        · omega
+      · rcases a14 with q | q | q
+        · rw [q]; omega
+        · omega
+        · omega
+    exact ((h.steady _ (fun _ m => sub m) room housedD).2.2.2 U x m (fair.of h.setting names) (p0.same ax (sameD ax))).same ax
       (shut (fun j l => housed.beside _ x ⟨j, l, rfl⟩ m) (fun _ => x20) fun _ => x14)
 end
 

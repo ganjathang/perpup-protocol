@@ -18,21 +18,21 @@ namespace PerpUpG0004.LpCreated
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls
 open PerpUpG0004.CallRules (frames_call steady_call address_same Writes)
-open PerpUpG0004.CallFrame (Housed Sized Beside Same LockMark Plain Fair)
+open PerpUpG0004.CallFrame (Housed Sized Beside Same LockMark Plain Harmless)
 
 /-! ### A stretch of the program, seen from outside -/
 
 /-- From `s` to `t` the called programs and the keys of the accounts of `K` are the same, and every account at `x` beside
     those of `K` keeps the bytes `Inside` it. If `x` is one of `K`, this needs that its key is none of the keys of `W`,
     which are the accounts that the stretch may write. In `t` the accounts of `K` are `Housed`. The stretch itself makes none of
-    them a lot or an epoch record, but those of `D`: if no call does (`Fair`), an account of `K` that is none at the start is none
+    them a lot or an epoch record, but those of `D`: if no call does (`Harmless`), an account of `K` that is none at the start is none
     at the end. -/
 structure Lets (room : UInt64 → Nat) (K W : UInt64 → Prop) (s t : SvmState) (D : UInt64 → Prop := fun _ => False) : Prop where
   setting : settingOf t = settingOf s
   names : ∀ y, K y → readPubkey t (y + 8) = readPubkey s (y + 8)
   spares : ∀ x, Account x → (∀ y, K y → Beside room y x) → (K x → ∀ y, W y → readPubkey s (x + 8) ≠ readPubkey s (y + 8)) → Same x s t
   housed : Housed room K t
-  plain : ∀ (U : Pubkey) (x : UInt64), K x → ¬ D x → Fair U K s x → Plain U s x → Plain U t x
+  plain : ∀ (U : Pubkey) (x : UInt64), K x → ¬ D x → Harmless U K s x → Plain U s x → Plain U t x
 
 section
 variable {room : UInt64 → Nat} {K W V D E : UInt64 → Prop} {s t u : SvmState}
@@ -40,7 +40,7 @@ variable {room : UInt64 → Nat} {K W V D E : UInt64 → Prop} {s t u : SvmState
 theorem Lets.trans (a : Lets room K W s t D) (b : Lets room K W t u D) (sub : ∀ y, W y → K y) : Lets room K W s u D :=
   ⟨b.setting.trans a.setting, fun y m => (b.names y m).trans (a.names y m), fun x ax bx keys =>
     (a.spares x ax bx keys).trans (b.spares x ax bx fun m y w => by rw [a.names x m, a.names y (sub y w)]; exact keys m y w),
-        b.housed, fun U x m d f p => b.plain U x m d (f.of a.setting) (a.plain U x m d f p)⟩
+        b.housed, fun U x m d f p => b.plain U x m d (f.of a.setting a.names) (a.plain U x m d f p)⟩
 
 theorem Lets.more (a : Lets room K W s t D) (h : ∀ y, W y → V y) : Lets room K V s t D :=
   ⟨a.setting, a.names, fun x ax bx keys => a.spares x ax bx fun m y w => keys m y (h y w), a.housed, a.plain⟩

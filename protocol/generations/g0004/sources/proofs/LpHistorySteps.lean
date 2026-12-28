@@ -12,6 +12,7 @@ import PerpUpG0004.LpStart
 import PerpUpG0004.LpRequested
 import PerpUpG0004.LpLeaving
 import PerpUpG0004.LpFounded
+import PerpUpG0004.LpFair
 
 set_option autoImplicit false
 
@@ -23,7 +24,9 @@ open PerpUpG0004.LpCollected (role held)
 open PerpUpG0004.LpAddress (Place)
 open PerpUpG0004.LpBank
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Spaced Lengths Slots Fair Plain LockMark)
+open PerpUpG0004.CallFrame (Spaced Lengths Slots Plain LockMark)
+open PerpUpG0004.LpTargets (Fair harmless_of_fair guarded_input through)
+open PerpUpG0004.LpFair
 open PerpUpG0004.LpRedeemed (Heading)
 open PerpUpG0004.LpPassing (Purse treasury)
 open PerpUpG0004.LpKeys (Bound Person)
@@ -402,8 +405,9 @@ variable {W P E : Pubkey} {B C : Bank} {room : UInt64 → Nat} {s t : SvmState} 
   {own bound js : List UInt64}
 
 theorem Settling.still (h : Settling W P B C room s t arr data program) : Still W s t arr [0, 3, 4, 7, 9, 14] := fun j m x => by
-  obtain ⟨g, -, -, -, k⟩ := h.run.outcome
-  refine plain_unmarked.mp (k.plain W j (LpTerminal.small rfl j m) (fun e => ?_) (h.fair j m) (plain_unmarked.mpr x))
+  obtain ⟨_, named, run⟩ := settling_guarded h.run
+  obtain ⟨g, -, -, -, k⟩ := run.outcome
+  refine plain_unmarked.mp (k.plain W j (LpTerminal.small rfl j m) (fun e => ?_) (harmless_of_fair (h.fair j m) named) (plain_unmarked.mpr x))
   have key {j : UInt64} (m : j ∈ [(4 : UInt64), 9, 14]) (e : role s arr j = role s arr 15) : False :=
     h.run.layout.record j m (congrArg (fun a => readPubkey s (a + 8)) e).symm
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
@@ -416,17 +420,29 @@ theorem Settling.still (h : Settling W P B C room s t arr data program) : Still 
   · exact key (by simp) e
 
 theorem Collecting.still (h : Collecting W P B C room s t arr program) : Still W s t arr [4, 5] := fun j m x =>
-  plain_unmarked.mp (((LpCollected.collect_orders h.input h.own h.stack).2 () t h.run).2.2 room h.lens h.spaced W j
-    (LpTerminal.small rfl j m) (h.fair j m) (plain_unmarked.mpr x))
+  have named := claimed_named h.input h.own h.stack h.run
+  have run := through (LpTargets.collect_targets h.input h.own h.stack) h.run
+  plain_unmarked.mp (((LpCollected.collect_orders (guarded_input h.input) h.own h.stack).2 () _ run).2.2 room h.lens h.spaced W j
+    (LpTerminal.small rfl j m) (harmless_of_fair (h.fair j m) named) (plain_unmarked.mpr x))
 
 /-- For the instructions that pass by the locked shares, for what the run may write (`LpLeaving.accepted_leaves`). -/
 theorem passing_still {js' : List UInt64} (h : Passing W P E B C room s t arr program n p own bound js) (sub : ∀ j ∈ js', j ∈ js)
-    (l : LpLeaving.Leaving s t arr program n p own bound js') : Still W s t arr js' := fun j m x =>
-  plain_unmarked.mp (l.plain m (h.fair j (sub j m)) (plain_unmarked.mpr x))
+    (l : LpLeaving.Leaving s t arr program n p own bound js') : Still W s t arr js' := fun j m x => by
+  obtain ⟨_, named, run⟩ := leaving_guarded h.run h.input h.near h.stack h.spaced h.lens h.keys
+  obtain ⟨_, -, g⟩ := LpLeaving.accepted_leaves run (guarded_input h.input) h.near h.stack h.spaced h.lens h.keys
+  exact plain_unmarked.mp (g.passes.plain W j (l.named j m).1 (fun k mk e => l.marks k mk e j m)
+    (harmless_of_fair (h.fair j (sub j m)) named) (plain_unmarked.mpr x))
 
-theorem Founding.still (h : Founding W P E B C room s t arr program n own bound js) : Still W s t arr js := fun j m x => by
-  have f := LpFounded.accepted_founds h.run h.spaced h.lens
-  exact plain_unmarked.mp (f.plain W _ ⟨j, f.small j (List.mem_append_right _ m), rfl⟩ (h.fair j m) (plain_unmarked.mpr x))
+/-- For the instructions that create a pool or reserve its market. -/
+theorem founding_still (h : LpFounded.Accepted s t arr program n own bound js) (spaced : Spaced room s arr n) (lens : Lengths room s arr n)
+    (fair : ∀ j ∈ js, Fair W (Slots s arr n) s (role s arr j)) : Still W s t arr js := fun j m x => by
+  obtain ⟨_, named, run⟩ := founding_guarded h
+  have f := LpFounded.accepted_founds run spaced lens
+  exact plain_unmarked.mp (f.plain W _ ⟨j, f.small j (List.mem_append_right _ m), rfl⟩ (harmless_of_fair (fair j m) named)
+    (plain_unmarked.mpr x))
+
+theorem Founding.still (h : Founding W P E B C room s t arr program n own bound js) : Still W s t arr js :=
+  founding_still h.run h.spaced h.lens h.fair
 
 end
 
