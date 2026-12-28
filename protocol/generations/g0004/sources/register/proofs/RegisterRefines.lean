@@ -36,7 +36,7 @@ def mintOf (s : SvmState) (data : UInt64) : RegisterModel.Mint := keyNat (readPu
 def slotOf (n : Names) (s : SvmState) (a : UInt64) : Option RegisterModel.Slot :=
   if s.readU64 (a + 88) = slotMagic then
     some { lastEpoch := (s.readU16 (a + 98)).toNat, funding := entry n.curveOf (readPubkey s (a + 136)),
-           lastInstance := entry n.marketEpoch (readPubkey s (a + 168)), recommended := entry n.marketEpoch (readPubkey s (a + 200)),
+           lastInstance := entry n.marketEpoch (readPubkey s (a + 168)),
            lastReleaseSeq := (s.readU64 (a + 232)).toNat, committed := (s.readU32 (a + 100)).toNat }
   else none
 
@@ -155,13 +155,14 @@ def boundOf (s : SvmState) (arr : UInt64) : Nat :=
   if readPubkey s (Acc s arr 3 + 136) = Pubkey.zero then 0 else (s.readU64 (Acc s arr 5 + 584)).toNat
 
 /-- **A successful `reserveCurve` is the model's `reserveCurve`**, and the slot account afterwards holds the model's
-    slot. -/
+    slot. Its 32 reserved bytes stay as they were. -/
 theorem reserveCurve_refines {n : Names} {σ : RegisterModel.State} {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : reserveCurve arr data program s = .ok u t) (e : Given s arr data program 6 44) (deep : 8192 ≤ s.stackSp.toNat)
     (apart : Acc s arr 0 ≠ Acc s arr 3) (leaves : Absent s (Acc s arr 3) → SystemLeaves s (Acc s arr 1) (Acc s arr 3))
     (reach : RegisterModel.Reachable σ) (g : ReserveAgrees n σ s arr data program) :
     ∃ σ', RegisterModel.step σ (.reserveCurve (mintOf s data, (s.readU16 (data + 33)).toNat) (mintOf s data)
-        (s.readU16 (data + 33)).toNat (boundOf s arr)) = some σ' ∧ σ'.slot (mintOf s data) = slotOf n t (Acc s arr 3) := by
+        (s.readU16 (data + 33)).toNat (boundOf s arr)) = some σ' ∧ σ'.slot (mintOf s data) = slotOf n t (Acc s arr 3) ∧
+      readPubkey t (Acc s arr 3 + 200) = readPubkey s (Acc s arr 3 + 200) := by
   have r := reserveCurve_writes h e deep apart leaves
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have a3 := account_of e 3 (by decide)
@@ -226,17 +227,17 @@ theorem reserveCurve_refines {n : Names} {σ : RegisterModel.State} {arr data pr
         omega)
     have after : slotOf n t (Acc s arr 3) = some { RegisterModel.newSlot with lastEpoch := 0, funding := some (mintOf s data, 0) } := by
       unfold slotOf
-      rw [ite_eq_left magic, epoch, funded, e0, keep.1, keep.2.1, keep.2.2.1, keep.2.2.2,
+      rw [ite_eq_left magic, epoch, funded, e0, keep.1, keep.2.1, keep.2.2.2,
         blank_word32 (o := 100) b a3 (by decide) (by decide) (by decide), blank_key (o := 168) b a3 (by decide) (by decide) (by decide),
-        blank_key (o := 200) b a3 (by decide) (by decide) (by decide), blank_word (o := 232) b a3 (by decide) (by decide) (by decide)]
+        blank_word (o := 232) b a3 (by decide) (by decide) (by decide)]
       rfl
+    refine ⟨?_, keep.2.2.1⟩
     rw [after]
     simp [RegisterModel.reserved, RegisterModel.upd, RegisterModel.newSlot]
   · have magic : s.readU64 (Acc s arr 3 + 88) = slotMagic := succ.record.2.2
     have some_ : σ.slot (mintOf s data) = some
         { lastEpoch := (s.readU16 (Acc s arr 3 + 98)).toNat, funding := entry n.curveOf (readPubkey s (Acc s arr 3 + 136)),
           lastInstance := entry n.marketEpoch (readPubkey s (Acc s arr 3 + 168)),
-          recommended := entry n.marketEpoch (readPubkey s (Acc s arr 3 + 200)),
           lastReleaseSeq := (s.readU64 (Acc s arr 3 + 232)).toNat, committed := (s.readU32 (Acc s arr 3 + 100)).toNat } := by
       rw [g.slot]; exact ite_eq_left magic
     have room : (s.readU16 (Acc s arr 3 + 98)).toNat < 65535 := by simpa [UInt16.lt_iff_toNat_lt] using succ.room
@@ -245,12 +246,10 @@ theorem reserveCurve_refines {n : Names} {σ : RegisterModel.State} {arr data pr
         RegisterModel.lastMarketDone σ (mintOf s data)
           { lastEpoch := (s.readU16 (Acc s arr 3 + 98)).toNat, funding := entry n.curveOf (readPubkey s (Acc s arr 3 + 136)),
             lastInstance := entry n.marketEpoch (readPubkey s (Acc s arr 3 + 168)),
-            recommended := entry n.marketEpoch (readPubkey s (Acc s arr 3 + 200)),
             lastReleaseSeq := (s.readU64 (Acc s arr 3 + 232)).toNat, committed := (s.readU32 (Acc s arr 3 + 100)).toNat } = true) ∨
         RegisterModel.overtaken σ (mintOf s data)
           { lastEpoch := (s.readU16 (Acc s arr 3 + 98)).toNat, funding := entry n.curveOf (readPubkey s (Acc s arr 3 + 136)),
             lastInstance := entry n.marketEpoch (readPubkey s (Acc s arr 3 + 168)),
-            recommended := entry n.marketEpoch (readPubkey s (Acc s arr 3 + 200)),
             lastReleaseSeq := (s.readU64 (Acc s arr 3 + 232)).toNat, committed := (s.readU32 (Acc s arr 3 + 100)).toNat }
           (boundOf s arr) := by
       by_cases z : readPubkey s (Acc s arr 3 + 136) = Pubkey.zero
@@ -296,10 +295,10 @@ theorem reserveCurve_refines {n : Names} {σ : RegisterModel.State} {arr data pr
     have after : slotOf n t (Acc s arr 3) = some
         { lastEpoch := (s.readU16 (data + 33)).toNat, funding := some (mintOf s data, (s.readU16 (data + 33)).toNat),
           lastInstance := entry n.marketEpoch (readPubkey s (Acc s arr 3 + 168)),
-          recommended := entry n.marketEpoch (readPubkey s (Acc s arr 3 + 200)),
           lastReleaseSeq := (s.readU64 (Acc s arr 3 + 232)).toNat, committed := (s.readU32 (Acc s arr 3 + 100)).toNat } := by
       unfold slotOf
-      rw [ite_eq_left magic', epoch, funded, keep.1, keep.2.1, keep.2.2.1, keep.2.2.2]
+      rw [ite_eq_left magic', epoch, funded, keep.1, keep.2.1, keep.2.2.2]
+    refine ⟨?_, keep.2.2.1⟩
     rw [after]
     simp [RegisterModel.reserved, RegisterModel.upd]
 
@@ -320,7 +319,7 @@ structure CommitAgrees (n : Names) (σ : RegisterModel.State) (s : SvmState) (ar
   blank : Absent s (Acc s arr 5) → Blank s (Acc s arr 5) 320
 
 /-- **A successful `commitGraduation` is the model's `commitGraduation`**, and the slot and market accounts afterwards
-    hold the model's slot and record. -/
+    hold the model's slot and record. The 32 reserved bytes of the slot stay as they were. -/
 theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr data program : UInt64} {u : Unit} {s t : SvmState}
     (h : commitGraduation arr data program s = .ok u t) (e : Given s arr data program 7 220) (deep : 8192 ≤ s.stackSp.toNat)
     (leaves : SystemLeaves s (Acc s arr 1) (Acc s arr 5)) (reach : RegisterModel.Reachable σ) (g : CommitAgrees n σ s arr data) :
@@ -328,6 +327,7 @@ theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr dat
         (s.readU16 (data + 33)).toNat (s.readU64 (data + 36)).toNat
         (bindingsAt s (data + 52) (data + 84) (data + 116) (data + 148) (data + 180) (data + 44)) s.slot.toNat) = some σ' ∧
       σ'.slot (mintOf s data) = slotOf n t (Acc s arr 4) ∧
+      readPubkey t (Acc s arr 4 + 200) = readPubkey s (Acc s arr 4 + 200) ∧
       σ'.market (mintOf s data) (s.readU16 (data + 33)).toNat = marketOf n t (Acc s arr 5) := by
   have c := commitGraduation_writes h e deep leaves
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -350,7 +350,6 @@ theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr dat
   have some_ : σ.slot (mintOf s data) = some
       { lastEpoch := (s.readU16 (Acc s arr 4 + 98)).toNat, funding := entry n.curveOf (readPubkey s (Acc s arr 4 + 136)),
         lastInstance := entry n.marketEpoch (readPubkey s (Acc s arr 4 + 168)),
-        recommended := entry n.marketEpoch (readPubkey s (Acc s arr 4 + 200)),
         lastReleaseSeq := (s.readU64 (Acc s arr 4 + 232)).toNat, committed := (s.readU32 (Acc s arr 4 + 100)).toNat } := by
     rw [g.slot]; exact ite_eq_left c.slot.2.2
   have blank := g.blank c.absent
@@ -401,7 +400,7 @@ theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr dat
       unfold entry; rw [held, ite_eq_right g.signerKey, g.signer]
     have le : (s.readU16 (Acc s arr 4 + 98)).toNat = (s.readU16 (data + 33)).toNat := by rw [epoch]
     rw [ite_eq_left fund, ite_eq_left le]
-    refine ⟨_, rfl, ?_, ?_⟩
+    refine ⟨_, rfl, and_assoc.mp ⟨?_, ?_⟩⟩
     · have away : ∀ x, (Acc s arr 4).toNat + 88 ≤ x → x < (Acc s arr 4).toNat + 100 ∨ (Acc s arr 4).toNat + 200 ≤ x →
           x < (Acc s arr 4).toNat + 232 →
           ¬ (HolderSet s (Acc s arr 1) (Acc s arr 5) (Acc s arr 4) x ∨ In (Acc s arr 4) 100 4 x) := by
@@ -413,14 +412,15 @@ theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr dat
         (m.r64 (by omega) (by omega) (fun x p q => away x (by omega) (Or.inl (by omega)) (by omega))).trans c.slot.2.2
       have last' : t.readU16 (Acc s arr 4 + 98) = s.readU16 (Acc s arr 4 + 98) :=
         m.r16 (by omega) (by omega) (fun x p q => away x (by omega) (Or.inl (by omega)) (by omega))
-      have recommended : readPubkey t (Acc s arr 4 + 200) = readPubkey s (Acc s arr 4 + 200) :=
+      have kept : readPubkey t (Acc s arr 4 + 200) = readPubkey s (Acc s arr 4 + 200) :=
         m.key (by omega) (by omega) (fun x p q => away x (by omega) (Or.inr (by omega)) (by omega))
       have freed : entry n.curveOf (readPubkey t (Acc s arr 4 + 136)) = none := by
         unfold entry; exact ite_eq_left cleared
       have named : entry n.marketEpoch (readPubkey t (Acc s arr 4 + 168)) = some (s.readU16 (data + 33)).toNat := by
         unfold entry; rw [last, ite_eq_right g.marketKey, g.marketEpoch]
+      refine ⟨?_, kept⟩
       unfold slotOf
-      rw [ite_eq_left magic, last', freed, named, recommended, seq, c.counted, counter.1]
+      rw [ite_eq_left magic, last', freed, named, seq, c.counted, counter.1]
       simp [RegisterModel.upd]
     · rw [record]
       simp [RegisterModel.upd2]
@@ -435,7 +435,7 @@ theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr dat
     have lt : (s.readU16 (data + 33)).toNat < (s.readU16 (Acc s arr 4 + 98)).toNat := by
       simpa [UInt16.lt_iff_toNat_lt] using earlier
     rw [ite_eq_right fund, ite_eq_left lt]
-    refine ⟨_, rfl, ?_, ?_⟩
+    refine ⟨_, rfl, and_assoc.mp ⟨?_, ?_⟩⟩
     · have away : ∀ x, (Acc s arr 4).toNat + 88 ≤ x → x < (Acc s arr 4).toNat + 100 ∨ (Acc s arr 4).toNat + 104 ≤ x →
           x < (Acc s arr 4).toNat + 240 →
           ¬ (NewMarket s (Acc s arr 1) (Acc s arr 5) x ∨ In (Acc s arr 4) 100 4 x) := by
@@ -452,8 +452,9 @@ theorem commitGraduation_refines {n : Names} {σ : RegisterModel.State} {arr dat
         exact m.key (by omega) (by omega) (fun x p q => away x (by omega) (Or.inr (by omega)) (by omega))
       have seq : t.readU64 (Acc s arr 4 + 232) = s.readU64 (Acc s arr 4 + 232) :=
         m.r64 (by omega) (by omega) (fun x p q => away x (by omega) (Or.inr (by omega)) (by omega))
+      refine ⟨?_, key 200 (by decide) (by decide)⟩
       unfold slotOf
-      rw [ite_eq_left magic, last', key 136 (by decide) (by decide), key 168 (by decide) (by decide), key 200 (by decide) (by decide),
+      rw [ite_eq_left magic, last', key 136 (by decide) (by decide), key 168 (by decide) (by decide),
         seq, c.counted, counter.1]
       simp [RegisterModel.upd]
     · rw [record]
@@ -489,7 +490,7 @@ theorem th123_reserveCurve {n : Names} {σ : RegisterModel.State} {arr data prog
       (∀ e', σ.opened (mintOf s data) e' = true ↔ e' < (s.readU16 (data + 33)).toNat) ∧
       (∀ e', σ'.opened (mintOf s data) e' = true ↔ e' ≤ (s.readU16 (data + 33)).toNat) ∧
       (∀ m e', RegisterModel.Funding σ m e' → RegisterModel.Funding σ' m e') := by
-  obtain ⟨σ', step, slot⟩ := reserveCurve_refines h e deep apart leaves reach g
+  obtain ⟨σ', step, slot, -⟩ := reserveCurve_refines h e deep apart leaves reach g
   have reach' := RegisterModel.Reachable.next _ reach step
   have order := RegisterModel.th2_epochs_in_order reach step
   have names := RegisterModel.th1_slot_names_funding_curve reach' (mintOf s data)
@@ -537,7 +538,7 @@ theorem th13_commitGraduation {n : Names} {σ : RegisterModel.State} {arr data p
         RegisterModel.Funding σ m' e' → RegisterModel.Funding σ' m' e') ∧
       (∀ e', RegisterModel.Funding σ' (mintOf s data) e' ↔ ∃ sl, slotOf n t (Acc s arr 4) = some sl ∧
         (sl.funding = some (mintOf s data, e') ∨ (e' < sl.lastEpoch ∧ σ'.market (mintOf s data) e' = none))) := by
-  obtain ⟨σ', step, slot, market⟩ := commitGraduation_refines h e deep leaves reach g
+  obtain ⟨σ', step, slot, -, market⟩ := commitGraduation_refines h e deep leaves reach g
   have reach' := RegisterModel.Reachable.next _ reach step
   have one := RegisterModel.th3_one_record reach step
   refine ⟨σ', step, reach', slot, one.2.2.1, market, one.1, one.2.1, one.2.2.2, fun m' e' other f => ?_, fun e' => ?_⟩

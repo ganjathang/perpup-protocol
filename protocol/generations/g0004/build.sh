@@ -240,7 +240,7 @@ for module in Matcher/Policy Policy Register/{Layout,Ids,Support,Governance,Rele
   Curve/{Layout,Ids,Support,Token,Open,Trade,Reset,Sweep,Handover,Finalize,Program} Wrapper/{Layout,Ids,Support,Reserve,Create,Calls,Graduate} \
   Wrapper/{LpLayout,LpMath,LpRules,LpSupport,LpRecords,LpCalls,LpMarket,LpFees,LpRequest,LpExecute} \
   Wrapper/{LpSettle,LpCollect,LpAssert,LpDispatch,Program} \
-  Verifier/{Layout,Ids,Support,Release,Evidence,Market,Components,Pool,Graduation,Operating,Program}; do
+  Verifier/{Layout,Ids,Support,Release,Evidence,Market,Components,Pool,Graduation,Ended,Program}; do
   module_of "$module"
   program_modules+=("$module")
   program_imports+=" PerpUpG0004.${module//\//.}"

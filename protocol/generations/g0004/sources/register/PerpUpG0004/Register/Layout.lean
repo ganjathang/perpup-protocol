@@ -46,7 +46,6 @@ abbrev errEmptyExecutable : UInt64 := 1249
 abbrev errCommittedOverflow : UInt64 := 1250
 abbrev errZeroOperator : UInt64 := 1251
 abbrev errSlot : UInt64 := 1252
-abbrev errMarketResolved : UInt64 := 1253
 abbrev errNoOperatorProposal : UInt64 := 1254
 abbrev errNotProposedOperator : UInt64 := 1255
 abbrev errNotPendingRelease : UInt64 := 1256
@@ -68,7 +67,7 @@ abbrev errTimeOverflow : UInt64 := 1275
 abbrev errReleaseRecord : UInt64 := 1276
 abbrev errUnfunded : UInt64 := 1277
 abbrev errAlreadyEmptied : UInt64 := 1278
-abbrev errMarketEmptied : UInt64 := 1279
+/-! 1253 and 1279 belonged to the retired opcodes 11 and 12 and are not used again. -/
 
 /-! ### Compiled bounds (2.1) -/
 -- NOTICE_MIN_SECONDS depends on the cluster: generate.mjs writes it to Ids.lean.
@@ -153,7 +152,7 @@ namespace Slot
   abbrev mint           : UInt64 := 16
   abbrev fundingCurve   : UInt64 := 48
   abbrev lastInstance   : UInt64 := 80
-  abbrev recommended    : UInt64 := 112
+  -- 112 to 143 are reserved: zero when the slot is created, never read or written.
   abbrev lastReleaseSeq : UInt64 := 144
 end Slot
 

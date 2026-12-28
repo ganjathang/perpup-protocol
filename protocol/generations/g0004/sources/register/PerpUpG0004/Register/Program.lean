@@ -63,14 +63,10 @@ abbrev aliasNoLastMarket : UInt64 := 5 * 256 + 4
     shape input 7 220
     collect a0 arr 7 noAlias
     commitGraduation arr data program
-  else if op == 10 then
+  else
     shape input 6 1
     collect a0 arr 6 noAlias
     markResolved arr program
-  else
-    shape input 13 1
-    collect a0 arr 13 noAlias
-    recommendMarket arr program
 
 @[noinline] def runEmptied (input arr : UInt64) : SolanaM Unit := do
   shape input 7 1
@@ -95,13 +91,11 @@ abbrev aliasNoLastMarket : UInt64 := 5 * 256 + 4
   else if op == 6 then
     runThreeAccounts input arr
     activateRelease arr program
-  else if op == 7 then
-    runThreeAccounts input arr
-    cancelRelease arr program
   else
     runThreeAccounts input arr
-    clearRecommendation arr program
+    cancelRelease arr program
 
+/-- Opcodes 11 and 12 are retired: refused like an unknown one, and not used again. -/
 def entrypoint (raw : Ptr) : SolanaM Unit := do
   let (n, a0, ix, program) ← Input.parseIxOnly raw
   SolanaM.require (ix.len >= 1) errMalformed
@@ -115,8 +109,8 @@ def entrypoint (raw : Ptr) : SolanaM Unit := do
   let op ← loadU8 ix.ptr 0
   if op == 0 then runInitialize input arr
   else if op == 5 then runProposeRelease input arr
-  else if op >= 8 && op <= 11 then runMarket input arr op
-  else if op <= 12 then runGovernance input arr op
+  else if op >= 8 && op <= 10 then runMarket input arr op
+  else if op <= 7 then runGovernance input arr op
   else if op == 13 then runEmptied input arr
   else SolanaM.fail Err.invalidInstructionData
 

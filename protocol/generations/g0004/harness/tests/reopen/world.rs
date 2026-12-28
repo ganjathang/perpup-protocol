@@ -5,7 +5,8 @@
 
 /// The market record.
 mod rec { pub const RESOLVED: usize = 9; pub const EMPTIED: usize = 12; pub const RELEASE: usize = 48; }
-const RECOMMENDED: usize = 112;
+/// 32 bytes of the coin's slot that no program uses.
+const RESERVED: std::ops::Range<usize> = 112..144;
 const HOLDERS: [&str; 3] = ["alice", "bob", "carol"];
 
 fn next_site() -> Site { Site::new("mint A", 1) }
@@ -19,12 +20,6 @@ fn built(value: &serde_json::Value) -> Instruction {
     }).collect();
     Instruction { program_id: value["program"].as_str().unwrap().parse().unwrap(), accounts, data }
 }
-fn ix_recommend_pool(world: &World, p: &Pool) -> Instruction {
-    let s = &p.site;
-    Instruction { program_id: register(), data: vec![11], accounts: vec![rs(operator().pubkey()), r(config_key()), w(slot_key(s.mint)), r(s.record().0), r(verifier()), r(world.head()),
-        r(p.market), r(p.portfolio), r(p.matcher), r(p.adapter), r(p.price()), r(p.reference()), r(p.key)] }
-}
-
 impl World {
     /// MarkEmptied: [mint slot, market record, Verifier, release, market, pool, share mint], without a signer.
     fn ix_mark_emptied(&self, p: &Pool) -> Instruction {
@@ -35,7 +30,6 @@ impl World {
         ] }
     }
     fn mark_of(&self, p: &Pool) -> u8 { self.data(p.site.record().0)[rec::EMPTIED] }
-    fn recommended(&self, mint: Address) -> Address { key_at(&self.data(slot_key(mint)), RECOMMENDED) }
 
     /// `user` redeems all but `keep` of their shares; a part that cannot be paid now is locked in lot 7 when `lock`.
     fn leaves(&mut self, p: &Pool, user: &'static str, keep: u64, lock: bool) {

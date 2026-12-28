@@ -6,7 +6,7 @@
   deposit. Every theorem is about the function that the program calls, for every state of the memory.
 -/
 import PerpUpG0003.Steps
-import PerpUpG0004.Verifier.Operating
+import PerpUpG0004.Verifier.Ended
 import PerpUpG0004.Wrapper.LpExecute
 
 set_option autoImplicit false

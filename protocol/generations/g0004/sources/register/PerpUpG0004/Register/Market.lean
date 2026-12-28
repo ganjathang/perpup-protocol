@@ -2,7 +2,7 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Opcodes 8 to 13: reservation, market record, resolution, recommendation and the emptied mark
+  Opcodes 8 to 10 and 13: reservation, market record, resolution and the emptied mark
   (INTERFACE.md of the released line, sections 6, 6.1 and 6.2).
 -/
 import PerpUpG0004.Register.Release
@@ -198,7 +198,7 @@ namespace PerpUpG0004.Register
   if ← pubkeyEq (d + Slot.fundingCurve) (← keyAt arr 0) then commitHolder arr data d program else commitOvertaken arr data program
   storeU32 d Slot.committed (committed + 1)
 
-/-! ### Market records in MarkResolved and RecommendMarket -/
+/-! ### Market records in MarkResolved and MarkEmptied -/
 
 @[noinline] def marketOfSlot (a : AccountView) (slot program : Ptr) : SolanaM Ptr := do
   let m ← record a program marketSize marketMagic errMarketRecord
@@ -240,42 +240,6 @@ namespace PerpUpG0004.Register
   assertResolved arr
   storeU8 m Mkt.resolved 1
   storeU64 m Mkt.resolvedSlot (← currentSlot)
-  if (← pubkeyEq (d + Slot.recommended) (AccountView.keyPtr market)) then
-    clearKey (d + Slot.recommended)
-
-/-! ### 11 RecommendMarket: [0 operator S, 1 config, 2 mintSlot W, 3 instance, 4 verifier program,
-    5 release, 6 market, 7 aux, 8 matcher context, 9 adapter state, 10 evidence, 11 mint
-    reference, 12 pool]; data 1. -/
-
-/-- Verifier.AssertOperatingV1 (9.3): accounts 5 to 12 in that order; data [2]. -/
-@[noinline] def assertOperating (arr : Ptr) : SolanaM Unit := do
-  let buf ← stackAlloc callBuffer
-  readOnlyEntry (buf + 40) (buf + 184) (← acc arr 5)
-  readOnlyEntry (buf + 56) (buf + 240) (← acc arr 6)
-  readOnlyEntry (buf + 72) (buf + 296) (← acc arr 7)
-  readOnlyEntry (buf + 88) (buf + 352) (← acc arr 8)
-  readOnlyEntry (buf + 104) (buf + 408) (← acc arr 9)
-  readOnlyEntry (buf + 120) (buf + 464) (← acc arr 10)
-  readOnlyEntry (buf + 136) (buf + 520) (← acc arr 11)
-  readOnlyEntry (buf + 152) (buf + 576) (← acc arr 12)
-  storeU8 buf 688 2
-  callReadOnly buf (← acc arr 4) 8 1
-
-@[noinline] def recommendMarket (arr program : Ptr) : SolanaM Unit := do
-  let market ← acc arr 3
-  requireWritable (← acc arr 2)
-  let _ ← operatorConfig (← acc arr 0) (← acc arr 1) program
-  let d ← slotRecord (← acc arr 2) program
-  let m ← marketOfSlot market d program
-  SolanaM.require ((← loadU8 m Mkt.resolved) == 0) errMarketResolved
-  SolanaM.require ((← loadU8 m Mkt.emptied) == 0) errMarketEmptied
-  releaseOfMarket m (← acc arr 5) (← acc arr 4) program
-  bound (← acc arr 6) (m + Mkt.market)
-  bound (← acc arr 7) (m + Mkt.aux)
-  bound (← acc arr 10) (m + Mkt.evidence)
-  bound (← acc arr 12) (m + Mkt.pool)
-  assertOperating arr
-  pubkeyCopy (d + Slot.recommended) (AccountView.keyPtr market)
 
 /-! ### 13 MarkEmptied, sent by anyone: [0 mintSlot W, 1 instance W, 2 verifier program, 3 release,
     4 market, 5 pool, 6 share mint]; data 1. The flag is set once and never cleared. -/
@@ -303,14 +267,5 @@ namespace PerpUpG0004.Register
   bound (← acc arr 6) (m + Mkt.shareMint)
   assertEmptied arr
   storeU8 m Mkt.emptied 1
-  if (← pubkeyEq (d + Slot.recommended) (AccountView.keyPtr market)) then
-    clearKey (d + Slot.recommended)
-
-/-! ### 12 ClearRecommendation: [0 operator S, 1 config, 2 mintSlot W]; data 1. -/
-@[noinline] def clearRecommendation (arr program : Ptr) : SolanaM Unit := do
-  requireWritable (← acc arr 2)
-  let _ ← operatorConfig (← acc arr 0) (← acc arr 1) program
-  let d ← slotRecord (← acc arr 2) program
-  clearKey (d + Slot.recommended)
 
 end PerpUpG0004.Register

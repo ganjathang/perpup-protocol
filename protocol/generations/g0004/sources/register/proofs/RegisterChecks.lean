@@ -197,26 +197,25 @@ theorem graduation_hypotheses :
   refine ⟨entry graduating (by decide +kernel) graduating_list 7 220 (by decide +kernel) (by decide +kernel), by decide +kernel, systemLeaves_builtin (s := graduating) (put_handler _ _) _ _, ?_⟩
   obtain ⟨σ, run, head, holder, unmade, active⟩ : ∃ σ,
       RegisterModel.run (RegisterModel.start 0 9 60) (released ++ [.reserveCurve (theMint, 0) theMint 0 0]) = some σ ∧
-        σ.head = 1 ∧ σ.slot theMint = some ⟨0, some (theMint, 0), none, none, 0, 0⟩ ∧ σ.market theMint 0 = none ∧
+        σ.head = 1 ∧ σ.slot theMint = some ⟨0, some (theMint, 0), none, 0, 0⟩ ∧ σ.market theMint 0 = none ∧
         (σ.release 1).map (·.status) = some .activated := ⟨_, rfl, by decide +kernel, rfl, rfl, rfl⟩
   refine ⟨σ, RegisterModel.run_reachable (.start 0 9 60) _ run, ?_⟩
-  have facts : σ.head = 1 ∧ σ.slot theMint = some ⟨0, some (theMint, 0), none, none, 0, 0⟩ ∧ σ.market theMint 0 = none ∧
+  have facts : σ.head = 1 ∧ σ.slot theMint = some ⟨0, some (theMint, 0), none, 0, 0⟩ ∧ σ.market theMint 0 = none ∧
       (σ.release 1).map (·.status) = some .activated := ⟨head, holder, unmade, active⟩
   have m : mintOf graduating data = theMint := by decide +kernel
   have e : (graduating.readU16 (data + 33)).toNat = 0 := by decide +kernel
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [a2, facts.1]; decide +kernel
   · rw [a2]; decide +kernel
-  · have holds : slotOf names graduating (base 4) = some ⟨0, some (theMint, 0), none, none, 0, 0⟩ := by
+  · have holds : slotOf names graduating (base 4) = some ⟨0, some (theMint, 0), none, 0, 0⟩ := by
       have magic : graduating.readU64 (base 4 + 88) = slotMagic := by decide +kernel
       have last : (graduating.readU16 (base 4 + 98)).toNat = 0 := by decide +kernel
       have held : readPubkey graduating (base 4 + 136) ≠ Pubkey.zero := by decide +kernel
       have recorded : readPubkey graduating (base 4 + 168) = Pubkey.zero := by decide +kernel
-      have suggested : readPubkey graduating (base 4 + 200) = Pubkey.zero := by decide +kernel
       have sequence : (graduating.readU64 (base 4 + 232)).toNat = 0 := by decide +kernel
       have count : (graduating.readU32 (base 4 + 100)).toNat = 0 := by decide +kernel
       unfold slotOf RegisterRefines.entry
-      rw [ite_eq_left magic, last, ite_eq_right held, ite_eq_left recorded, ite_eq_left suggested, sequence, count]
+      rw [ite_eq_left magic, last, ite_eq_right held, ite_eq_left recorded, sequence, count]
       rfl
     rw [m, a4, facts.2.1, holds]
   · intro _

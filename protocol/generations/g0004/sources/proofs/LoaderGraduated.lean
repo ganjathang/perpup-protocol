@@ -72,7 +72,6 @@ theorem graduated_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoi
   generalize entrypoint ACC_MEM_LO x.state = run at h r
   cases r with
   | release o _ _ => rw [op] at o; exact absurd o (by decide)
-  | operating o _ => rw [op] at o; exact absurd o (by decide)
   | resolved o _ => rw [op] at o; exact absurd o (by decide)
   | emptied o _ => rw [op] at o; exact absurd o (by decide)
   | @graduation s arr _ g =>

@@ -2,7 +2,7 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  The Verifier from the loader's state, whole: for each of its five operations, a run of the entry point is refused or it is
+  The Verifier from the loader's state, whole: for each of its four operations, a run of the entry point is refused or it is
   the run of the operation's function, with the instruction's accounts, data and program id in the places that the function
   reads them from.
 -/
@@ -23,7 +23,6 @@ variable {x : Instr} {s : SvmState}
 def dispatch (input : UInt64) (op : UInt8) : SolanaM Unit :=
   if op == 0 then runGraduation input
   else if op == 1 then runRelease input
-  else if op == 2 then runOperating input
   else if op == 3 then runResolved input
   else if op == 4 then runEmptied input
   else SolanaM.fail Err.invalidInstructionData
@@ -122,7 +121,7 @@ theorem collected (b : x.Small) {arr count : UInt64} {used : Nat} {u : Unit} {s 
     (ReadOnly.next (i := 0) (fun _ l => absurd l (Nat.not_lt_zero _)) ro)
   exact ⟨(w.wide (Nat.le_refl _) (Nat.add_le_add_left (Nat.mul_le_mul_left 8 one) _)).trans w' (Nat.le_refl _) (Nat.le_refl _), r⟩
 
-/-! ### The functions of the five operations -/
+/-! ### The functions of the four operations -/
 
 /-- What every function of the Verifier gets: the `n` accounts of the instruction, listed at `arr`, all different, none
     writable or signing, and `size` bytes of data. At most 152 bytes of the stack are in use. -/
@@ -133,14 +132,13 @@ structure Given (x : Instr) (s : SvmState) (arr : UInt64) (n size : Nat) : Prop 
   different : Different x n
   readOnly : ReadOnly x n
 
-/-- **The five operations.** `Served x r`: `r` is the run of the function that belongs to the first byte of the instruction
+/-- **The four operations.** `Served x r`: `r` is the run of the function that belongs to the first byte of the instruction
     data, with the list of accounts, the place of the data and the place of the program's id as arguments. -/
 inductive Served (x : Instr) : SvmStep Unit → Prop
   | graduation {s arr} : byteArrayRead x.data 0 = 0 → Given x s arr 14 Dat.size.toNat →
       Served x (assertGraduation arr x.dataAt x.programAt s)
   | release {s arr} : byteArrayRead x.data 0 = 1 → byteArrayRead x.data 11 = COMPONENTS → Given x s arr 8 12 →
       Served x (assertRelease arr x.dataAt s)
-  | operating {s arr} : byteArrayRead x.data 0 = 2 → Given x s arr 8 1 → Served x (assertOperating arr x.programAt s)
   | resolved {s arr} : byteArrayRead x.data 0 = 3 → Given x s arr 3 1 → Served x (assertResolved arr x.programAt s)
   | emptied {s arr} : byteArrayRead x.data 0 = 4 → Given x s arr 4 1 → Served x (assertEmptied arr x.programAt s)
 
@@ -159,7 +157,7 @@ theorem shaped (b : x.Small) {input count len : UInt64} {used : Nat} {u : Unit} 
   have := b.ends
   exact ⟨x3, word_is (by omega) c.1, word_is (by omega) c.2⟩
 
-/-- The part that all five share: room for the list, the place of the first account, the walk, then `rest`. -/
+/-- The part that all four share: room for the list, the place of the first account, the walk, then `rest`. -/
 theorem listed (b : x.Small) {input count bytes : UInt64} {size : Nat} (B : Block x s input 40) (all : x.metas.length = count.toNat)
     (data : x.data.size = size) (whole : (bytes + 7) &&& 0xFFFFFFFFFFFFFFF8 = bytes) (fit : bytes.toNat = 8 * count.toNat)
     (small : bytes.toNat ≤ 112) (one : 1 ≤ count.toNat) (rest : UInt64 → SolanaM Unit) :
@@ -199,20 +197,6 @@ theorem graduation (b : x.Small) {input : UInt64} (B : Block x s input 40) (op :
   · refine .inr ?_
     rw [e, load_then, load_then, B'.data, B'.program]
     exact .graduation op G
-
-theorem operating (b : x.Small) {input : UInt64} (B : Block x s input 40) (op : byteArrayRead x.data 0 = 2) :
-    Refused (runOperating input s) ∨ Served x (runOperating input s) := by
-  unfold runOperating
-  rcases refused_or (shape input 8 1) _ s with r | ⟨_, _, h, e⟩
-  · exact .inl r
-  obtain ⟨e1, all, size⟩ := shaped b B h
-  rw [e, e1]
-  rcases listed b (bytes := 64) B all size (by decide) (by decide) (by decide) (by decide)
-    (fun arr => do assertOperating arr (← loadU64 input 32)) with r | ⟨arr, t, G, B', e⟩
-  · exact .inl r
-  · refine .inr ?_
-    rw [e, load_then, B'.program]
-    exact .operating op G
 
 theorem resolved (b : x.Small) {input : UInt64} (B : Block x s input 40) (op : byteArrayRead x.data 0 = 3) :
     Refused (runResolved input s) ∨ Served x (runResolved input s) := by
@@ -280,7 +264,7 @@ theorem release (b : x.Small) {input : UInt64} (B : Block x s input 40) (op : by
   · rw [e]; exact .inr (.release op parts_ G)
 
 /-- **The Verifier from the loader's state.** Take the state that the runtime model's loader makes of any instruction whose
-    input is `Small`. The run of the entry point is refused, or it is the run of one of the five functions (`Served`): the
+    input is `Small`. The run of the entry point is refused, or it is the run of one of the four functions (`Served`): the
     instruction has exactly the accounts and the data length of that operation, all accounts are different, none is writable or
     signs, and the function finds each account as the chain stores it (`Handed.shows`). -/
 theorem from_loader (b : x.Small) : Refused (entrypoint ACC_MEM_LO x.state) ∨ Served x (entrypoint ACC_MEM_LO x.state) := by
@@ -292,8 +276,6 @@ theorem from_loader (b : x.Small) : Refused (entrypoint ACC_MEM_LO x.state) ∨ 
   · rename_i c; exact graduation b B (eq_of_beq c)
   split
   · rename_i c; exact release b B (eq_of_beq c)
-  split
-  · rename_i c; exact operating b B (eq_of_beq c)
   split
   · rename_i c; exact resolved b B (eq_of_beq c)
   split

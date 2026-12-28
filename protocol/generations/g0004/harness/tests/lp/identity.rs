@@ -37,9 +37,7 @@ fn another_market_at_the_pools_address_counts_as_gone() {
     assert_ne!(world.u(p.key, pol::LOCKED), 0);
 
     let release = world.head();
-    let recommend = ix_recommend_pool(&world, &p);
     let resolved = ix_mark_resolved(&p.site, release, p.market, p.key);
-    world.ok("RecommendMarket", recommend.clone(), &[&operator()]);
     world.wind_down(&p);
     world.resolve(&p, &["tom"]);
     world.claim(&p, portfolio_of("tom"));
@@ -56,7 +54,6 @@ fn another_market_at_the_pools_address_counts_as_gone() {
     let held = world.held(&p, "alice");
     assert_eq!(world.redemption_agrees(&p, "another market", held, 0, ACCEPT_ZERO), 0);
     world.ok("RedeemResolved", world.ix_redeem_resolved(&p, "alice", held), &[&wallet("alice")]);
-    world.refused("the new market is not the pool's", recommend, &[&operator()], "Verifier", 1515);
     world.ok("MarkResolved", resolved, &[]);
     assert_eq!(world.data(p.market), new_market, "the pool leaves the new market alone");
 }

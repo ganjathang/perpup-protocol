@@ -56,8 +56,6 @@ def functionOf (x : Instr) (arr : UInt64) : SolanaM Unit :=
   | 8 => reserveCurve arr x.dataAt x.programAt
   | 9 => commitGraduation arr x.dataAt x.programAt
   | 10 => markResolved arr x.programAt
-  | 11 => recommendMarket arr x.programAt
-  | 12 => clearRecommendation arr x.programAt
   | 13 => markEmptied arr x.programAt
   | _ => SolanaM.fail 0
 
@@ -65,7 +63,7 @@ def functionOf (x : Instr) (arr : UInt64) : SolanaM Unit :=
 def operations (x : Instr) : List (UInt8 × Nat × Nat × UInt64) :=
   [(0, 3, 65, noAlias), (1, 2, 25, noAlias), (2, 2, 41, noAlias), (3, 3, 1, noAlias), (4, 2, 1, noAlias),
     (5, 15 + 2 * (components x).toNat, Prop5.length.toNat, aliasOperatorPays), (6, 3, 1, noAlias), (7, 3, 1, noAlias),
-    (8, 6, 44, aliasNoLastMarket), (9, 7, 220, noAlias), (10, 6, 1, noAlias), (11, 13, 1, noAlias), (12, 3, 1, noAlias),
+    (8, 6, 44, aliasNoLastMarket), (9, 7, 220, noAlias), (10, 6, 1, noAlias),
     (13, 7, 1, noAlias)]
 
 /-- **The Register's accepted instructions, from the loader's state.** If the entry point accepts an instruction whose input is
@@ -139,22 +137,18 @@ theorem commit_from_loader (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoi
 /-- **An accepted `MarkEmptied`, from the loader's state.** The market record, account 1, names release, market, pool and share
     mint by the keys that the instruction gives at the positions 3 to 6, account 2 has the key that the release names as its
     Verifier. The Register's call of this program with exactly these accounts succeeded: in the state `v` of the call the accounts
-    that it names still carry the keys of the instruction. The flag was written behind the call, and at the end it is 1. In the
-    state `z` with the flag the slot, account 0, has a recommendation. It is zero at the end if it was the key that account 1 has
-    in `z`, and stays if not, and nothing else is written after `z`. The statement does not tie this call to the one that the
+    that it names still carry the keys of the instruction. The flag was written behind the call, as the last step of the run,
+    and at the end it is 1. The statement does not tie this call to the one that the
     runtime records. -/
 theorem emptied_from_loader (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok u t)
     (op : byteArrayRead x.data 0 = 13) : ∃ s arr, Given x s arr 7 1 noAlias ∧ markEmptied arr x.programAt s = .ok u t ∧
       (x.key 3 = readPubkey s (Acc s arr 1 + 88 + Mkt.release) ∧ s.readU8 (Acc s arr 3 + 88 + Rel.status) = statusActivated ∧
         x.key 2 = readPubkey s (Acc s arr 3 + 88 + Rel.verifier) ∧ x.key 4 = readPubkey s (Acc s arr 1 + 88 + Mkt.market) ∧
         x.key 5 = readPubkey s (Acc s arr 1 + 88 + Mkt.pool) ∧ x.key 6 = readPubkey s (Acc s arr 1 + 88 + Mkt.shareMint)) ∧
-      (∃ buf v w z, sysInvokeSignedC buf (buf + 184) 4 0 0 v = .ok 0 w ∧
+      (∃ buf v w, sysInvokeSignedC buf (buf + 184) 4 0 0 v = .ok 0 w ∧
         RegisterEmptied.Asked v buf (Acc s arr 2) (Acc s arr 3) (Acc s arr 4) (Acc s arr 5) (Acc s arr 6) ∧
         (∀ i : UInt64, i.toNat < 7 → readPubkey v (Acc s arr i + 8) = x.key i.toNat) ∧
-        storeU8 (Acc s arr 1 + 88) Mkt.emptied 1 w = .ok () z ∧
-        (∀ p : UInt64, p.toNat < (Acc s arr 0).toNat + 200 ∨ (Acc s arr 0).toNat + 232 ≤ p.toNat → t.mem p = z.mem p) ∧
-        readPubkey t (Acc s arr 0 + 200) = if readPubkey z (Acc s arr 0 + 200) = readPubkey z (Acc s arr 1 + 8) then Pubkey.zero
-          else readPubkey z (Acc s arr 0 + 200)) ∧
+        storeU8 (Acc s arr 1 + 88) Mkt.emptied 1 w = .ok () t) ∧
       t.readU8 (Acc s arr 1 + 88 + Mkt.emptied) = 1 := by
   rcases from_loader b with r | r
   · exact absurd h (r u t)
@@ -162,11 +156,11 @@ theorem emptied_from_loader (b : x.Small) {u : Unit} {t : SvmState} (h : entrypo
   cases r with
   | @markEmptied s arr _ g =>
     obtain ⟨e, deep⟩ := premises b g
-    obtain ⟨⟨k3, act, k2, k4, k5, k6⟩, buf, v, w, z, still, call, list, flag, rest, now, one⟩ :=
+    obtain ⟨⟨k3, act, k2, k4, k5, k6⟩, buf, v, w, still, call, list, flag, one⟩ :=
       RegisterEmptied.mark_asks h e.input (by omega)
     have key (i : UInt64) (l : i.toNat < 7) : x.key i.toNat = readPubkey s (Acc s arr i + 8) := (g.handed.shows b i l).key.symm
     refine ⟨s, arr, g, h, ⟨(key 3 (by decide)).trans k3, act, (key 2 (by decide)).trans k2, (key 4 (by decide)).trans k4,
-      (key 5 (by decide)).trans k5, (key 6 (by decide)).trans k6⟩, ⟨buf, v, w, z, call, list, fun i l => ?_, flag, rest, now⟩, one⟩
+      (key 5 (by decide)).trans k5, (key 6 (by decide)).trans k6⟩, ⟨buf, v, w, call, list, fun i l => ?_, flag⟩, one⟩
     have a := e.input.acc i l
     have a1 := a.1
     have a2 := a.2

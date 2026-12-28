@@ -15,14 +15,13 @@ open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment Pe
 /-- The run is its checks, then `assertEmptied`, then the flag. -/
 theorem mark_after_assertion {arr program : UInt64} {u : Unit} {s t : SvmState}
     (h : markEmptied arr program s = .ok u t) :
-    ∃ record v w x, assertEmptied arr v = .ok () w ∧ storeU8 record Mkt.emptied 1 w = .ok () x := by
+    ∃ record v w, assertEmptied arr v = .ok () w ∧ storeU8 record Mkt.emptied 1 w = .ok () t := by
   unfold markEmptied at h
   iterate 6 obtain ⟨_, _, _, h⟩ := bind_ok.mp h
   obtain ⟨m, _, _, h⟩ := bind_ok.mp h
   iterate 11 obtain ⟨_, _, _, h⟩ := bind_ok.mp h
   obtain ⟨_, w, asked, h⟩ := bind_ok.mp h
-  obtain ⟨_, x, written, _⟩ := bind_ok.mp h
-  exact ⟨m, _, w, x, asked, written⟩
+  exact ⟨m, _, w, asked, h⟩
 
 /-! ### The call: its program, its accounts, its data -/
 
@@ -273,53 +272,11 @@ theorem release_of_market {m release verifier program : UInt64} {u : Unit} {s t 
   rw [e5] at z6
   exact ⟨moved, of_decide_eq_true z2, e3.symm.trans (eq_of_beq z4), of_decide_eq_true z6⟩
 
-/-- What `markEmptied` does behind the flag: at most it clears the recommended market of the slot at `a`. -/
-theorem recommendation_only {a k : UInt64} {u : Unit} {s t : SvmState} (w : a.toNat + 232 < 2 ^ 64)
-    (h : (do if (← pubkeyEq (a + 200) k) then clearKey (a + 200)) s = .ok u t) :
-    (∀ p : UInt64, p.toNat < a.toNat + 200 ∨ a.toNat + 232 ≤ p.toNat → t.mem p = s.mem p) ∧
-      readPubkey t (a + 200) = if readPubkey s (a + 200) = readPubkey s k then Pubkey.zero else readPubkey s (a + 200) := by
-  obtain ⟨c, x, h1, h⟩ := bind_ok.mp h
-  obtain ⟨same, q⟩ := (pubkeyEq_ok_iff ..).mp h1
-  rw [q, same] at h
-  simp only [decide_eq_true_eq] at h
-  split at h
-  · have at_ (o : UInt64) (l : o.toNat ≤ 24) : (a + 200 + o).toNat = a.toNat + 200 + o.toNat := by
-      have b : (a + 200).toNat = a.toNat + 200 := plus (by simp; omega)
-      rw [plus (by omega), b]
-    have e0 := at_ 0 (by decide)
-    have e8 := at_ 8 (by decide)
-    have e16 := at_ 16 (by decide)
-    have e24 := at_ 24 (by decide)
-    simp only [show (0 : UInt64).toNat = 0 from rfl, show (8 : UInt64).toNat = 8 from rfl,
-      show (16 : UInt64).toNat = 16 from rfl, show (24 : UInt64).toNat = 24 from rfl] at e0 e8 e16 e24
-    unfold clearKey at h
-    obtain ⟨_, s1, h1, h⟩ := bind_ok.mp h
-    obtain ⟨_, s2, h2, h⟩ := bind_ok.mp h
-    obtain ⟨_, s3, h3, h⟩ := bind_ok.mp h
-    have w1 := store64_ok.mp h1 ▸ wrote64 s (p := a + 200 + 0) (v := 0) (by omega)
-    have w2 := store64_ok.mp h2 ▸ wrote64 s1 (p := a + 200 + 8) (v := 0) (by omega)
-    have w3 := store64_ok.mp h3 ▸ wrote64 s2 (p := a + 200 + 16) (v := 0) (by omega)
-    have w4 := store64_ok.mp h ▸ wrote64 s3 (p := a + 200 + 24) (v := 0) (by omega)
-    have r1 : s1.readU64 (a + 200 + 0) = 0 := by rw [store64_ok.mp h1]; exact SvmState.readU64_writeU64_same ..
-    have r2 : s2.readU64 (a + 200 + 8) = 0 := by rw [store64_ok.mp h2]; exact SvmState.readU64_writeU64_same ..
-    have r3 : s3.readU64 (a + 200 + 16) = 0 := by rw [store64_ok.mp h3]; exact SvmState.readU64_writeU64_same ..
-    have r4 : t.readU64 (a + 200 + 24) = 0 := by rw [store64_ok.mp h]; exact SvmState.readU64_writeU64_same ..
-    refine ⟨fun p out => ?_, ?_⟩
-    · rw [w4.mem p (by omega), w3.mem p (by omega), w2.mem p (by omega), w1.mem p (by omega)]
-    · rw [ite_eq_left (by assumption)]
-      rw [← w2.r64 (by omega) (by omega), ← w3.r64 (by omega) (by omega), ← w4.r64 (by omega) (by omega), UInt64.add_zero] at r1
-      rw [← w3.r64 (by omega) (by omega), ← w4.r64 (by omega) (by omega)] at r2
-      rw [← w4.r64 (by omega) (by omega)] at r3
-      unfold readPubkey
-      rw [r1, r2, r3, r4]; rfl
-  · rw [(pure_ok.mp h).2]; exact ⟨fun _ _ => rfl, (ite_eq_right (by assumption)).symm⟩
-
 /-- **A successful `markEmptied` asked the program that the market's release names as its Verifier, about that release,
     that market, its pool and its share mint: the accounts at positions 3 to 6 carry the keys that the record at
     position 1 names, and the call hands on exactly these accounts.** At the call every byte from the stack pointer of the entry on
-    is still that of the entry. The flag is written after the call succeeded. Behind it the recommendation in the account at
-    position 0 becomes zero if it is the key of the market in the state `x` with the flag, and stays if not. Nothing else is
-    written after the flag, and at the end the flag is 1. -/
+    is still that of the entry. The flag is written after the call succeeded, nothing else is written after the call, and at the
+    end the flag is 1. -/
 theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEmptied arr program s = .ok u t)
     (i : Input s arr 7) (room : 2048 ≤ s.stackSp.toNat) :
     (readPubkey s (Acc s arr 3 + 8) = readPubkey s (Acc s arr 1 + 88 + Mkt.release) ∧
@@ -328,13 +285,10 @@ theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEm
       readPubkey s (Acc s arr 4 + 8) = readPubkey s (Acc s arr 1 + 88 + Mkt.market) ∧
       readPubkey s (Acc s arr 5 + 8) = readPubkey s (Acc s arr 1 + 88 + Mkt.pool) ∧
       readPubkey s (Acc s arr 6 + 8) = readPubkey s (Acc s arr 1 + 88 + Mkt.shareMint)) ∧
-    ∃ buf v w x, (∀ p : UInt64, s.stackSp.toNat ≤ p.toNat → v.mem p = s.mem p) ∧
+    ∃ buf v w, (∀ p : UInt64, s.stackSp.toNat ≤ p.toNat → v.mem p = s.mem p) ∧
       sysInvokeSignedC buf (buf + 184) 4 0 0 v = .ok 0 w ∧
       Asked v buf (Acc s arr 2) (Acc s arr 3) (Acc s arr 4) (Acc s arr 5) (Acc s arr 6) ∧
-      storeU8 (Acc s arr 1 + 88) Mkt.emptied 1 w = .ok () x ∧
-      (∀ p : UInt64, p.toNat < (Acc s arr 0).toNat + 200 ∨ (Acc s arr 0).toNat + 232 ≤ p.toNat → t.mem p = x.mem p) ∧
-      (readPubkey t (Acc s arr 0 + 200) = if readPubkey x (Acc s arr 0 + 200) = readPubkey x (Acc s arr 1 + 8) then Pubkey.zero
-        else readPubkey x (Acc s arr 0 + 200)) ∧
+      storeU8 (Acc s arr 1 + 88) Mkt.emptied 1 w = .ok () t ∧
       t.readU8 (Acc s arr 1 + 88 + Mkt.emptied) = 1 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have low := i.low
@@ -410,7 +364,7 @@ theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEm
   rw [q18] at h
   -- the assertion, then the flag
   obtain ⟨_, w, asked, h⟩ := bind_ok.mp h
-  obtain ⟨_, x, written, h⟩ := bind_ok.mp h
+  have written := h
   have r3 := both.room
   have r4 := both.low
   have stays (j : UInt64) (l : j.toNat < 7) : x12.readU64 (arr + 8 * j) = Acc s arr j := listed both j l
@@ -448,24 +402,10 @@ theorem mark_asks {arr program : UInt64} {u : Unit} {s t : SvmState} (h : markEm
   rw [key 5 8 (by decide) (by decide), inner 1 88 Mkt.pool (by decide) (by decide)] at pool5
   rw [key 6 8 (by decide) (by decide), inner 1 88 Mkt.shareMint (by decide) (by decide)] at mint6
   rw [market1] at written
-  have a0 := i.acc 0 (by decide)
-  have a1 := i.acc 1 (by decide)
-  have slot : d + Slot.recommended = Acc s arr 0 + 200 := by
-    rw [ed, v0, UInt64.add_assoc]; rfl
-  rw [show AccountView.keyPtr market = Acc s arr 1 + 8 from congrArg (· + 8) v1] at h
-  obtain ⟨rest, now⟩ := recommendation_only (a := Acc s arr 0) (by unfold RegisterHandlers.Acc; have := a0.2; omega) (slot ▸ h)
-  refine ⟨⟨rel, status, ver, market4, pool5, mint6⟩, buf, v, w, x,
-    fun p l => (still p (Nat.le_trans both.low l)).trans (both.mem p l fun z => z), call, list, written, rest, now, ?_⟩
-  have e : (Acc s arr 1 + 88 + Mkt.emptied).toNat = (Acc s arr 1).toNat + 100 := by
-    rw [UInt64.add_assoc]; exact plus (by unfold RegisterHandlers.Acc; have := a1.2; change _ + 100 < _; omega)
-  have far : (Acc s arr 1 + 88 + Mkt.emptied).toNat < (Acc s arr 0).toNat + 200 ∨
-      (Acc s arr 0).toNat + 232 ≤ (Acc s arr 1 + 88 + Mkt.emptied).toNat := by
-    rcases i.apart 0 1 (by decide) (by decide) with same | q | q
-    · left; rw [e]; unfold RegisterHandlers.Acc; rw [same]; omega
-    · right; rw [e]; unfold RegisterHandlers.Acc; unfold extent at q; omega
-    · left; rw [e]; unfold RegisterHandlers.Acc; unfold extent at q; omega
+  refine ⟨⟨rel, status, ver, market4, pool5, mint6⟩, buf, v, w,
+    fun p l => (still p (Nat.le_trans both.low l)).trans (both.mem p l fun z => z), call, list, written, ?_⟩
   change t.mem _ = 1
-  rw [rest _ far, store8_ok.mp written]
+  rw [store8_ok.mp written]
   simp [SvmState.writeU8]
 
 end PerpUpG0004.RegisterEmptied

@@ -42,8 +42,6 @@
   * CommitGraduation: creation and address of the market record.
   * MarkResolved: the slot of the resolution is not stored; record, status and Verifier of the
     market's release, and the Verifier's answer.
-  * RecommendMarket: the same release checks, the market's bindings and the Verifier's answer.
-  * ClearRecommendation: nothing further.
   * MarkEmptied: the release checks and the market's bindings; the Verifier's answer is a parameter of the instruction,
     and no theorem connects it with the call the program makes (RegisterEmptied.lean gives that call).
 -/
@@ -71,7 +69,6 @@ structure Slot where
   lastEpoch : Nat
   funding : Option CurveId
   lastInstance : Option Nat
-  recommended : Option Nat
   lastReleaseSeq : Nat
   committed : Nat
 
@@ -148,8 +145,6 @@ inductive Instr
   | reserveCurve (signer : CurveId) (mint : Mint) (epoch bound : Nat)
   | commitGraduation (signer : CurveId) (mint : Mint) (epoch sequence : Nat) (b : Bindings) (slotNow : Nat)
   | markResolved (mint : Mint) (epoch : Nat)
-  | recommendMarket (signer : Key) (mint : Mint) (epoch : Nat)
-  | clearRecommendation (signer : Key) (mint : Mint)
   /-- `answer`: what the Verifier says, of the release and the bindings of the record, to whether the pool has no
       share left. Anyone may send the instruction. -/
   | markEmptied (mint : Mint) (epoch : Nat) (answer : Nat → Bindings → Bool)
@@ -180,7 +175,7 @@ def reserved (s : State) (m : Mint) (e : Nat) (sl : Slot) : State :=
   { s with slot := upd s.slot m (some { sl with lastEpoch := e, funding := some (m, e) }), opened := upd2 s.opened m e true }
 
 def newSlot : Slot :=
-  { lastEpoch := 0, funding := none, lastInstance := none, recommended := none, lastReleaseSeq := 0, committed := 0 }
+  { lastEpoch := 0, funding := none, lastInstance := none, lastReleaseSeq := 0, committed := 0 }
 
 /-- One instruction; `none` is a refusal. `SetParams` is left out: it changes two settings that no
     other instruction of the Register reads. -/
@@ -248,33 +243,19 @@ def step (s : State) : Instr → Option State
     | _, _ => none
   | .markResolved m e =>
     match s.slot m, s.market m e with
-    | some sl, some r =>
+    | some _, some r =>
       if r.resolved = false then
         some { s with
-          market := upd2 s.market m e (some { r with resolved := true }),
-          slot := upd s.slot m (some { sl with recommended := if sl.recommended = some e then none else sl.recommended }) }
+          market := upd2 s.market m e (some { r with resolved := true }) }
       else none
     | _, _ => none
-  | .recommendMarket signer m e =>
-    match s.slot m, s.market m e with
-    | some sl, some r =>
-      if signer = s.operator ∧ r.resolved = false ∧ r.emptied = false then
-        some { s with slot := upd s.slot m (some { sl with recommended := some e }) }
-      else none
-    | _, _ => none
-  | .clearRecommendation signer m =>
-    match s.slot m with
-    | some sl =>
-      if signer = s.operator then some { s with slot := upd s.slot m (some { sl with recommended := none }) } else none
-    | none => none
   -- Sent by anyone, and refused unless the Verifier asserts that the pool has no share.
   | .markEmptied m e answer =>
     match s.slot m, s.market m e with
-    | some sl, some r =>
+    | some _, some r =>
       if r.emptied = false ∧ answer r.releaseSeq r.bindings = true then
         some { s with
-          market := upd2 s.market m e (some { r with emptied := true }),
-          slot := upd s.slot m (some { sl with recommended := if sl.recommended = some e then none else sl.recommended }) }
+          market := upd2 s.market m e (some { r with emptied := true }) }
       else none
     | _, _ => none
 
@@ -342,10 +323,6 @@ theorem upd2_other {α : Type} (f : Nat → Nat → α) {m x : Nat} (e : Nat) (v
 theorem SlotInv.newer_head {m : Mint} {head head' : Nat} {sl : Slot} {mk : Nat → Option Market} {op : Nat → Bool}
     (h : SlotInv m head sl mk op) (hh : head ≤ head') : SlotInv m head' sl mk op :=
   { h with record := fun e r hr => ⟨(h.record e r hr).1, (h.record e r hr).2.1, Nat.le_trans (h.record e r hr).2.2 hh⟩ }
-
-theorem SlotInv.recommend {m : Mint} {head : Nat} {sl : Slot} {mk : Nat → Option Market} {op : Nat → Bool}
-    (h : SlotInv m head sl mk op) (x : Option Nat) : SlotInv m head { sl with recommended := x } mk op :=
-  ⟨h.bound, h.opened, h.holder, h.later, h.held, h.record, h.lastFree, h.lastExists, h.lastSeq⟩
 
 theorem SlotInv.first (m : Mint) (head : Nat) {mk : Nat → Option Market} {op : Nat → Bool}
     (h : ∀ e, op e = false ∧ mk e = none) :
@@ -526,15 +503,15 @@ theorem mint_step {s t : State} (m : Mint) (g : GovInv s) (h : MintInv s m) (i :
       next sl r hsl hr =>
         split at hs
         · cases hs
-          have := ((h.of_slot hsl).resolve hr).recommend (if sl.recommended = some e then none else sl.recommended)
-          simpa [MintInv, upd_same, upd2_same] using this
+          have := (h.of_slot hsl).resolve hr
+          simpa [MintInv, hsl, upd2_same] using this
         · contradiction
       · contradiction
     · simp only [step] at hs
       repeat' split at hs
       all_goals first
         | contradiction
-        | (cases hs; exact mint_frame h (upd_other _ _ hm) (upd2_other _ _ _ hm) rfl hh)
+        | (cases hs; exact mint_frame h rfl (upd2_other _ _ _ hm) rfl hh)
   | markEmptied m' e answer =>
     by_cases hm : m = m'
     · subst hm
@@ -543,47 +520,15 @@ theorem mint_step {s t : State} (m : Mint) (g : GovInv s) (h : MintInv s m) (i :
       next sl r hsl hr =>
         split at hs
         · cases hs
-          have := ((h.of_slot hsl).empty hr).recommend (if sl.recommended = some e then none else sl.recommended)
-          simpa [MintInv, upd_same, upd2_same] using this
+          have := (h.of_slot hsl).empty hr
+          simpa [MintInv, hsl, upd2_same] using this
         · contradiction
       · contradiction
     · simp only [step] at hs
       repeat' split at hs
       all_goals first
         | contradiction
-        | (cases hs; exact mint_frame h (upd_other _ _ hm) (upd2_other _ _ _ hm) rfl hh)
-  | recommendMarket signer m' e =>
-    by_cases hm : m = m'
-    · subst hm
-      simp only [step] at hs
-      split at hs
-      next sl r hsl hr =>
-        split at hs
-        · cases hs
-          simpa [MintInv, upd_same] using (h.of_slot hsl).recommend (some e)
-        · contradiction
-      · contradiction
-    · simp only [step] at hs
-      repeat' split at hs
-      all_goals first
-        | contradiction
-        | (cases hs; exact mint_frame h (upd_other _ _ hm) rfl rfl hh)
-  | clearRecommendation signer m' =>
-    by_cases hm : m = m'
-    · subst hm
-      simp only [step] at hs
-      split at hs
-      next sl hsl =>
-        split at hs
-        · cases hs
-          simpa [MintInv, upd_same] using (h.of_slot hsl).recommend none
-        · contradiction
-      · contradiction
-    · simp only [step] at hs
-      repeat' split at hs
-      all_goals first
-        | contradiction
-        | (cases hs; exact mint_frame h (upd_other _ _ hm) rfl rfl hh)
+        | (cases hs; exact mint_frame h rfl (upd2_other _ _ _ hm) rfl hh)
 
 theorem reachable_inv {s : State} (h : Reachable s) : GovInv s ∧ ∀ m, MintInv s m := by
   induction h with
@@ -802,14 +747,12 @@ theorem emptied_is_permanent {s t : State} (st : Steps s t) {m : Mint} {e : Nat}
     obtain ⟨r1, a1, g1⟩ := ih
     exact emptied_step hs a1 g1
 
-/-- **emptied_keeps_market.** `MarkEmptied` changes the flag of one record and at most takes the recommendation of
-    exactly that market away. Keys, unit, curve, release and the resolved flag stay, as does everything else. -/
+/-- **emptied_keeps_market.** `MarkEmptied` changes the flag of one record and nothing else. -/
 theorem emptied_keeps_market {s t : State} {m : Mint} {e : Nat} {answer : Nat → Bindings → Bool}
     (hs : step s (.markEmptied m e answer) = some t) :
     ∃ sl r, s.slot m = some sl ∧ s.market m e = some r ∧ r.emptied = false ∧
       t = { s with
-        market := upd2 s.market m e (some { r with emptied := true }),
-        slot := upd s.slot m (some { sl with recommended := if sl.recommended = some e then none else sl.recommended }) } := by
+        market := upd2 s.market m e (some { r with emptied := true }) } := by
   simp only [step] at hs
   split at hs
   next sl r hsl hr =>
@@ -845,14 +788,6 @@ theorem emptied_only_by_assertion {s t : State} {i : Instr} (hs : step s i = som
       first
       | contradiction
       | (cases hs; simp only [reserved, upd2_apply] at *; grind)
-
-/-- An emptied market is never recommended. -/
-theorem emptied_is_never_recommended {s : State} {signer : Key} {m : Mint} {e : Nat} {r : Market}
-    (h : s.market m e = some r) (gone : r.emptied = true) : step s (.recommendMarket signer m e) = none := by
-  simp only [step, h]
-  split
-  next heq => cases heq; simp [gone]
-  · rfl
 
 /-! ### TH-8 -/
 

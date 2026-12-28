@@ -52,7 +52,6 @@ theorem emptied_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoint
   cases r with
   | graduation o _ => rw [op] at o; exact absurd o (by decide)
   | release o _ _ => rw [op] at o; exact absurd o (by decide)
-  | operating o _ => rw [op] at o; exact absurd o (by decide)
   | resolved o _ => rw [op] at o; exact absurd o (by decide)
   | @emptied s arr _ g =>
     obtain ⟨-, e⟩ := EmptiedProofs.assert_emptied_reads h

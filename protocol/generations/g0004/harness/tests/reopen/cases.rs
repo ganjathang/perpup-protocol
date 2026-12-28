@@ -189,35 +189,53 @@ fn every_condition_of_the_mark_holds_by_one_atom() {
     assert_eq!(world.mark_of(&other), 0);
 }
 
+/// The released line kept a key in these bytes of the slot. Here they are zero from the first opening on.
 #[test]
-fn the_mark_clears_only_its_own_recommendation_and_ends_recommendation() {
+fn the_reserved_bytes_of_the_slot_stay_zero_and_a_mark_leaves_the_slot_alone() {
     let (mut world, p) = World::graduated();
-    let recommend = ix_recommend_pool(&world, &p);
-    world.ok("RecommendMarket", recommend.clone(), &[&operator()]);
-    assert_eq!(world.recommended(p.site.mint), p.site.record().0);
-    world.everyone_leaves(&p);
-    let mut marked = world.clone();
-    let mark = marked.ix_mark_emptied(&p);
-    marked.ok("MarkEmptied", mark, &[]);
-    assert_eq!(marked.recommended(p.site.mint), ZERO);
-    marked.refused("an emptied market is never recommended", recommend, &[&operator()], "Register", 1279);
+    let slot = |world: &World| {
+        let data = world.data(slot_key(p.site.mint));
+        assert_eq!((data.len(), &data[RESERVED]), (160, &[0u8; 32][..]));
+        data
+    };
+    let before = slot(&world);
+    let mut ended = world.clone();
+    let release = ended.head();
+    ended.wind_down(&p);
+    ended.resolve(&p, &[]);
+    ended.ok("MarkResolved", ix_mark_resolved(&p.site, release, p.market, p.key), &[]);
+    assert_eq!(slot(&ended), before);
 
-    // The same pool emptied, marked only after the coin's next market is recommended.
-    let release = world.head();
-    world.wind_down(&p);
-    world.resolve(&p, &[]);
-    let resolved = ix_mark_resolved(&p.site, release, p.market, p.key);
-    world.ok("MarkResolved", resolved, &[]);
+    world.everyone_leaves(&p);
+    let mark = world.ix_mark_emptied(&p);
+    world.ok("MarkEmptied", mark, &[]);
+    assert_eq!(slot(&world), before);
     let next = next_site();
     let open = world.ix_open_by(&next, &wallet("stranger"));
     world.ok("Open", open, &[&wallet("stranger")]);
+    slot(&world);
     let second = world.fills_and_graduates(next, 0);
-    let ix = ix_recommend_pool(&world, &second);
-    world.ok("RecommendMarket", ix, &[&operator()]);
-    let mark = world.ix_mark_emptied(&p);
-    world.ok("MarkEmptied", mark, &[]);
-    assert_eq!(world.recommended(p.site.mint), second.site.record().0);
+    slot(&world);
     assert_eq!((world.mark_of(&p), world.mark_of(&second)), (1, 0));
+}
+
+/// Opcodes 11 and 12 of the Register and 2 of the Verifier belonged to the released line.
+#[test]
+fn the_retired_instructions_are_refused_like_unknown_ones() {
+    let (world, p) = World::graduated();
+    let asked = [r(p.market), r(p.portfolio), r(p.matcher), r(p.adapter), r(p.price()), r(p.reference()), r(p.key)];
+    let head = [rs(operator().pubkey()), r(config_key()), w(slot_key(p.site.mint))];
+    let release = r(world.head());
+    let recommend = [&head[..], &[r(p.site.record().0), r(verifier()), release.clone()], &asked].concat();
+    for (program, name, op, accounts) in [(register(), "Register", 11, recommend), (register(), "Register", 12, head.to_vec()),
+        (verifier(), "Verifier", 2, [&[release][..], &asked].concat())] {
+        let ix = Instruction { program_id: program, accounts, data: vec![op] };
+        let signer = operator();
+        let signers = if name == "Register" { vec![&signer] } else { vec![] };
+        let out = send(&mut world.clone(), &signers, &[ix]);
+        assert!(out.matches(&Expect::Runtime(name, "InvalidInstructionData")), "{name} {op}: {} from {}", out.error, out.program);
+        assert!(out.changed.is_empty(), "a refusal changes nothing");
+    }
 }
 
 #[test]

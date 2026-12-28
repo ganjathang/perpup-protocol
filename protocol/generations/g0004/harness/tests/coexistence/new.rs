@@ -76,16 +76,17 @@ pub fn refuses(platform: &Platform, slot: Address, curve: Address) -> [(bool, St
 /// The mint slot and the curve of mint A in this line's Register and Curve.
 pub fn records() -> (Address, Address) { (slot_key(site_a().mint), site_a().key) }
 
-/// ClearRecommendation of `own_site`'s slot and a purchase on its funding curve are taken; the same two with `slot`
-/// and `curve` in their places are returned.
+/// The first opening of another coin, which creates its slot, and a purchase on the funding curve of `own_site` are taken;
+/// the same two with `slot` and `curve` in the places of the slot and the curve are returned.
 fn refusals(world: &World, own_site: &Site, slot: Address, curve: Address) -> [(bool, String, String); 2] {
-    let clear = Instruction { program_id: register(), accounts: vec![rs(operator().pubkey()), r(config_key()), w(slot_key(own_site.mint))], data: vec![12] };
+    let open = ix_open(world, &Site::new("mint C", 0));
+    let at_slot = open.accounts.iter().position(|a| a.pubkey == slot_key(Site::new("mint C", 0).mint)).unwrap();
     let mut funded = world.clone();
     funded.share_account("alice", world.curve(own_site).key(crv::SHARES));
     let world = &funded;
     let buy = ix_buy(world, own_site, "alice", 1_000_000);
     let at_curve = buy.accounts.iter().position(|a| a.pubkey == own_site.key).unwrap();
-    [(clear, 2, slot, operator()), (buy, at_curve, curve, wallet("alice"))].map(|(mut ix, at, other, signer)| {
+    [(open, at_slot, slot, opener()), (buy, at_curve, curve, wallet("alice"))].map(|(mut ix, at, other, signer)| {
         let own = send(&mut world.clone(), &[&signer], &[ix.clone()]);
         assert!(own.accepted, "its own record: {} from {}", own.error, own.program);
         ix.accounts[at].pubkey = other;
