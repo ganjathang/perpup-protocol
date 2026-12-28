@@ -54,10 +54,10 @@ that. They are not calibrated. The program does not read them.
 ## A quote is not a fill
 
 Core executes a quoted fill only if the pool can fund what it takes over, and only within the market's ceiling. A fill
-that reduces the pool needs no margin. A fill that adds leaves at most two fifteenths of `min(E, D)` as notional, whose initial
-margin at 3,334 basis points is under 4.5 percent of the pool's money, so funding does not stop it while the pool's money is in this one market.
-`poolCanFund` in the client still estimates it before signing, for a pool refreshed in this market. It leaves out the
-rounding of a side that was cut, additional margin and the pool's other positions.
+that reduces the pool needs no margin. A fill that adds leaves at most two fifteenths of `min(E, D)` as notional, whose
+initial margin at 3,334 basis points is under 4.5 percent of the pool's money, so funding does not stop it while the
+pool's money is in this one market. `poolCanFund` in the client still estimates it before signing, for a pool refreshed
+in this market. It leaves out the rounding of a side that was cut, additional margin and the pool's other positions.
 
 ## Limits
 
