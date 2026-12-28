@@ -424,8 +424,8 @@ theorem cohort_meets (a : Agrees room fees) (h : LpCohortSettled.Accepted room s
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
     rcases m with rfl | rfl | rfl <;> simp
 
-/-- **`ExecuteLpRequest`** calls `settleFees` where its premises hold, for a deposit and for a redemption. A run that returns the
-    request does not call it. -/
+/-- **`ExecuteLpRequest`** calls `settleFees` where its premises hold, for a deposit and for a redemption. A priced run
+    calls it before it decides, also if it then returns the asset; only the return without a price does not. -/
 theorem request_meets (a : Agrees room fees) (i : Input s arr 21) (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat)
     (spaced : Spaced room s arr 21) (lens : Lengths room s arr 21) (kp : KeyApart s arr 1 [3, 4, 7, 9])
     (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9]) (run : executeLpRequest arr program count s = .ok () t) :
