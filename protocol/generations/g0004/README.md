@@ -281,9 +281,9 @@ Still open about the reservation:
   instruction that gets there first requires the market that the pool records (`marketBindings`, `LpMarket.lean`). An unused
   reservation is in no pool's record. No money of a curve or a pool is in it, and the pool can start with another number.
 
-What Core, the Adapter and the matcher do with the calls is upstream's and the matcher's matter. The two theorems about
-leaving a curve before its market runs are about the released Curve's source, which is unchanged; `../g0003/proofs`
-checks them.
+What Core, the Adapter and the matcher do with the calls is upstream's and the matcher's matter. Leaving a curve
+before its market runs, by a sale and by a reopening, is proved for the Curve of this generation: `sell_from_loader` and
+`reopen_from_loader` in `sources/proofs/LoaderCurveJoined.lean`.
 
 The harness compares balances and the share supply on its runs.
 
@@ -297,6 +297,9 @@ further try costs 1,500 units, so another pool or other program identities measu
 bound below the limit: a search may take up to 255 tries. `ReserveMarket` makes five searches and a graduation
 thirteen, and each try succeeds with a chance of about one half. The graduation above has 17 further tries and room for about 830 more, so
 it exceeds the limit only if one of its searches takes more than 65: a chance below 1 in 10^18 for a pool. A client has to request the limit.
+
+Publication, `Graduate` and `FinalizeHandover` with both compute budget instructions need an address lookup table: 1,080
+bytes with the one of the harness, 1,447 without, where a packet holds 1,232.
 
 ## A trade bound to a portfolio
 
@@ -803,7 +806,7 @@ a model, and what belongs to the other offer has to stay as it was.
 | Test | What it runs |
 | --- | --- |
 | `two_offers_of_a_coin_go_all_the_way_side_by_side` | opening, purchases, a sale, the filling, the start of both markets, a trade opened and closed, a redemption; shares and pool of one offer are refused in the place of the other's |
-| `a_newer_release_overtakes_one_offer_and_the_other_stays` | after a new release one offer gets its next curve; the other keeps its slot, takes a purchase under the release it is bound to, and the overtaken curve pays its holder |
+| `a_newer_release_overtakes_one_offer_and_the_other_stays` | after a new release one offer gets its next curve; the other keeps its slot, takes a purchase under the release it is bound to; the overtaken curve does so too while it has holders, pays them, and takes no purchase once it is empty |
 | `epochs_count_for_each_offer` | no offer begins above epoch 0 or skips one, whatever other offers of the coin did; a third offer differs by one basis point |
 
 An opening under an address, a slot or a digest that is not that of its terms is refused, and so is each term one step outside
@@ -1173,7 +1176,8 @@ one for each set of terms, and nobody's key sets or changes terms: the Register 
 The Curve computes the offer from the terms in the instruction with the runtime's SHA-256 call and derives the address from
 it. It takes no digest from outside; an account that is not at that address is refused. Slot, epochs, the curve that a newer
 release overtakes and the mark of an emptied market belong to the offer: what happens to one offer of a coin leaves the
-others alone. The price and its reference belong to the coin and serve all its markets.
+others alone. An overtaken curve has no slot any more. While it has holders it keeps its release and still takes purchases
+and sales; once it is empty it takes none. The price and its reference belong to the coin and serve all its markets.
 
 The trading fee is stored and part of the address. **It does not take effect yet:** every market still has the fee of the
 policy, 10 basis points. The curve's fee income is still shared as in Generation 3. See [Not here yet](#not-here-yet).

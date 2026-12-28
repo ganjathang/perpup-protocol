@@ -41,7 +41,7 @@ About the programs. Each holds for accepted runs or for what a run may order, un
 
 About models and rules:
 
-- Register ([model](../protocol/generations/g0004/sources/register/proofs/RegisterModel.lean)): a proposed release is eligible after the notice (`th10_notice`). The head changes only when the operator activates an eligible pending release (`th10_head_changes_only_by_activation`). A market record's bindings never change (`th6_bindings_never_change`). An offer has at most one curve that collects, whatever other offers of its coin do (`th1_one_curve_holds_the_slot`).
+- Register ([model](../protocol/generations/g0004/sources/register/proofs/RegisterModel.lean)): a proposed release is eligible after the notice (`th10_notice`). The head changes only when the operator activates an eligible pending release (`th10_head_changes_only_by_activation`). A market record's bindings never change (`th6_bindings_never_change`). At most one curve holds the slot of an offer, the one of its last epoch, whatever other offers of its coin do (`th1_one_curve_holds_the_slot`). A curve that a newer release overtook has no slot; while it has holders it still takes purchases under the release it is bound to.
 - Matcher ([proofs](../protocol/generations/g0004/sources/matcher/README.md#proofs-proofs)): with fitting settings and a valid request, a fill that reduces the pool is quoted (`reduce_always_quoted`), and no quote is better for the taker than the mark (`mark_or_better`). This is the quoting rule. Execution still depends on the program's checks and on Core. What the matcher promises, and the lines of Core it rests on, are in one table ([promises](../protocol/generations/g0004/sources/matcher/README.md#promises)).
 
 ### What is assumed for it

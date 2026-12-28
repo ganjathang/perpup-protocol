@@ -146,9 +146,12 @@ fn a_newer_release_overtakes_one_offer_and_the_other_stays() {
     // The offer that stays goes on under the release that its money is bound to, and the overtaken curve pays its holders out.
     world.modelled(|w| step_buy(w, &b, "bob", 5_000_003));
     assert_eq!(world.curve(&b).key(crv::RELEASE), release);
-    let shares = world.tokens(shares_of("alice", a.shares(0)));
-    world.modelled(|w| step_sell(w, &a, "alice", shares, false));
-    world.share_account("bob", a.shares(0));
+    world.modelled(|w| step_buy(w, &a, "bob", 5_000_001));
+    assert_eq!(world.curve(&a).key(crv::RELEASE), release);
+    for owner in ["alice", "bob"] {
+        let shares = world.tokens(shares_of(owner, a.shares(0)));
+        world.modelled(|w| step_sell(w, &a, owner, shares, false));
+    }
     let late = ix_buy(&world, &a, "bob", 5_000_000);
     world.refused_untouched("a purchase on the overtaken curve", &[late], &[&wallet("bob")], Expect::Code("Curve", 1198));
     // Its next epoch is open to it as before.
