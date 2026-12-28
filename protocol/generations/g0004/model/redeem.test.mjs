@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {ACCEPT_ZERO, POLICY, RESERVES, TAKE_FREE, draws, figures, quotable, redemption, rendered, reserve} from './redeem.mjs';
+
+const USDC = 1_000_000n;
+
+test('the written vectors are the model\'s', () => {
+  assert.equal(readFileSync(new URL('redeem-vectors.json', import.meta.url), 'utf8'), rendered());
+});
+
+test('no redemption takes more than Q, breaks the reserve or costs a remaining share', () => {
+  const below = draws(77);
+  let paid = 0;
+  for (let i = 0; i < 200_000; i++) {
+    const policy = {...POLICY, reserveBps: RESERVES[i % RESERVES.length]};
+    const capital = below(3_000n * USDC);
+    const locked = below(2n) ? 0n : below(20n * USDC);
+    const state = {capital, locked, margin: locked + below(2n) * below(50n * USDC), contracts: below(20_000_000n), mark: 1n + below(100_000_000n),
+      profit: below(2n) ? 0n : below(100n * USDC), supply: 1n + below(3_000n * USDC)};
+    const shares = 1n + below(state.supply);
+    const order = {shares, flags: Number(below(4n)), minOut: below(2n) ? 0n : below(capital + 1n), maxForfeit: below(2n) ? undefined : below(10n * USDC)};
+    const result = redemption(state, order, policy);
+    if (result.returned !== null) continue;
+    paid++;
+    const equity = capital + locked;
+    assert.ok(result.pay <= result.gross && result.gross <= result.free, 'within Q');
+    assert.ok(result.pay <= capital && equity - result.pay >= (result.pay ? state.margin : 0n), 'what Core lets leave');
+    assert.ok(result.pay === 0n || equity - result.pay >= reserve(state, policy.reserveBps), 'the reserve stays');
+    assert.ok(result.burned > 0n && result.burned <= shares);
+    const left = state.supply - result.burned;
+    // Equity behind each remaining share does not fall.
+    assert.ok(left === 0n || (equity - result.pay) * state.supply >= equity * left, 'a remaining share keeps its value');
+    assert.ok(left !== 0n || result.fee === 0n, 'no fee without a share that keeps it');
+    assert.ok(result.pay * shares >= order.minOut * result.burned);
+    assert.ok(result.burned === shares || (order.flags & TAKE_FREE) !== 0);
+    assert.ok(result.pay > 0n || (order.flags & ACCEPT_ZERO) !== 0);
+  }
+  assert.ok(paid > 20_000, `${paid} paid`);
+});
+
+test('a smaller Q never burns more', () => {
+  const state = {capital: 1_000n * USDC, supply: 1_000n * USDC, contracts: 0n, mark: 50_000_000n};
+  let last = state.supply + 1n;
+  for (let units = 0n; units <= 8_000_000n; units += 100_000n) {
+    const {burned} = redemption({...state, contracts: units}, {shares: state.supply, flags: TAKE_FREE});
+    assert.ok(burned <= last);
+    last = burned;
+  }
+  assert.equal(last, 0n);
+});
+
+test('a dust position keeps back what Core does, not only the multiple', () => {
+  const state = {capital: 100n * USDC, supply: 100n * USDC, contracts: 2n, mark: 50_000_000n, margin: 10_000n};
+  assert.equal(reserve(state, POLICY.reserveBps), 333n);
+  assert.equal(quotable(state), 100n * USDC - 10_000n);
+});
+
+test('a pool of 1,000 with positions of 33, 66 and 132', () => {
+  const free = reserveBps => [33n, 66n, 132n].map(value => figures(value, reserveBps).free);
+  assert.deepEqual(free(33_300n), [890_110_000n, 780_220_000n, 560_440_000n]);
+  assert.deepEqual(free(30_000n), [901_000_000n, 802_000_000n, 604_000_000n]);
+  assert.deepEqual(free(40_000n), [868_000_000n, 736_000_000n, 472_000_000n]);
+  assert.deepEqual(free(75_000n), [752_500_000n, 505_000_000n, 10_000_000n]);
+});

@@ -1,0 +1,5546 @@
+[
+ {
+  "reserveBps": 33300,
+  "exitFeeBps": 20,
+  "cases": [
+   {
+    "name": "position 0, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1000000000,
+     "burned": 780000000,
+     "kept": 0,
+     "gross": 780000000,
+     "fee": 1560000,
+     "pay": 778440000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 890110000,
+     "burned": 890110000,
+     "kept": 109890000,
+     "gross": 890110000,
+     "fee": 1780220,
+     "pay": 888329780,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 33, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 890110000,
+     "burned": 890110000,
+     "kept": 109890000,
+     "gross": 890110000,
+     "fee": 1780220,
+     "pay": 888329780,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 890110000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 890110000,
+     "burned": 780000000,
+     "kept": 0,
+     "gross": 780000000,
+     "fee": 1560000,
+     "pay": 778440000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 780220000,
+     "burned": 780220000,
+     "kept": 219780000,
+     "gross": 780220000,
+     "fee": 1560440,
+     "pay": 778659560,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 66, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 780220000,
+     "burned": 780220000,
+     "kept": 219780000,
+     "gross": 780220000,
+     "fee": 1560440,
+     "pay": 778659560,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 780220000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 780220000,
+     "burned": 780000000,
+     "kept": 0,
+     "gross": 780000000,
+     "fee": 1560000,
+     "pay": 778440000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 560440000,
+     "burned": 560440000,
+     "kept": 439560000,
+     "gross": 560440000,
+     "fee": 1120880,
+     "pay": 559319120,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 132, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 560440000,
+     "burned": 560440000,
+     "kept": 439560000,
+     "gross": 560440000,
+     "fee": 1120880,
+     "pay": 559319120,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 560440000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 560440000,
+     "burned": 560440000,
+     "kept": 219560000,
+     "gross": 560440000,
+     "fee": 1120880,
+     "pay": 559319120,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment scales with what is burned: passes",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 998000000,
+    "flags": 2,
+    "expected": {
+     "free": 560440000,
+     "burned": 560440000,
+     "kept": 439560000,
+     "gross": 560440000,
+     "fee": 1120880,
+     "pay": 559319120,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment scales with what is burned: one atom more",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 998000001,
+    "flags": 2,
+    "expected": {
+     "free": 560440000,
+     "burned": 560440000,
+     "kept": 439560000,
+     "gross": 560440000,
+     "fee": 1120880,
+     "pay": 559319120,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "the least payment of a full redemption",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 99800000,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment of a full redemption, one atom more",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 99800001,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "nothing is free: everything returns, also with an accepted zero",
+    "capital": 500000000,
+    "supply": 1000000000,
+    "contracts": 6000000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 100000000,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "a share worth more than what is free",
+    "capital": 1000000000,
+    "supply": 3,
+    "contracts": 5000000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 167500000,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "a pool without equity, unaccepted",
+    "capital": 0,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "a pool without equity, accepted",
+    "capital": 0,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "a payment of one atom goes to the fee",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "the same, accepted",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the last share pays no fee",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "one share short of the last pays it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 999999999,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 999999999,
+     "kept": 0,
+     "gross": 999999999,
+     "fee": 2000000,
+     "pay": 997999999,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "a price that does not divide",
+    "capital": 997654321,
+    "supply": 1234567891,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000007,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 777874321,
+     "burned": 962596602,
+     "kept": 37403405,
+     "gross": 777874320,
+     "fee": 1555749,
+     "pay": 776318571,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 0",
+    "capital": 1519135030,
+    "supply": 123842990,
+    "contracts": 1480000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 3,
+    "expected": {
+     "free": 1272715030,
+     "burned": 1,
+     "kept": 0,
+     "gross": 12,
+     "fee": 1,
+     "pay": 11,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 1",
+    "capital": 161739523,
+    "supply": 1048899983,
+    "contracts": 5820000,
+    "mark": 50000000,
+    "shares": 44391,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 44391,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 2",
+    "capital": 1140219417,
+    "supply": 419380598,
+    "contracts": 3420000,
+    "mark": 50000000,
+    "shares": 169650272,
+    "minOut": 410905646,
+    "flags": 2,
+    "expected": {
+     "free": 570789417,
+     "burned": 169650272,
+     "kept": 0,
+     "gross": 461248172,
+     "fee": 922497,
+     "pay": 460325675,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 3",
+    "capital": 810728493,
+    "supply": 1494623764,
+    "contracts": 2060000,
+    "mark": 50000000,
+    "shares": 429912,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 467738493,
+     "burned": 429912,
+     "kept": 0,
+     "gross": 233197,
+     "fee": 467,
+     "pay": 232730,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 4",
+    "capital": 1900687350,
+    "supply": 1862208494,
+    "contracts": 2880000,
+    "mark": 50000000,
+    "shares": 1333970620,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1421167350,
+     "burned": 1333970620,
+     "kept": 0,
+     "gross": 1361534484,
+     "fee": 2723069,
+     "pay": 1358811415,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 5",
+    "capital": 1686494395,
+    "supply": 302731962,
+    "contracts": 4960000,
+    "mark": 50000000,
+    "shares": 1698649,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 860654395,
+     "burned": 1698649,
+     "kept": 0,
+     "gross": 9463031,
+     "fee": 18927,
+     "pay": 9444104,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 6",
+    "capital": 1368459814,
+    "supply": 1145055072,
+    "contracts": 540000,
+    "mark": 50000000,
+    "shares": 146859123,
+    "minOut": 17459911,
+    "flags": 2,
+    "expected": {
+     "free": 1278549814,
+     "burned": 146859123,
+     "kept": 0,
+     "gross": 175511914,
+     "fee": 351024,
+     "pay": 175160890,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 7",
+    "capital": 1994174408,
+    "supply": 881487559,
+    "contracts": 620000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1890944408,
+     "burned": 1,
+     "kept": 0,
+     "gross": 2,
+     "fee": 1,
+     "pay": 1,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 8",
+    "capital": 515603918,
+    "supply": 575692802,
+    "contracts": 4500000,
+    "mark": 50000000,
+    "shares": 136397428,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 136397428,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 9",
+    "capital": 1522229580,
+    "supply": 1918074468,
+    "contracts": 3580000,
+    "mark": 50000000,
+    "shares": 178635,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 926159580,
+     "burned": 178635,
+     "kept": 0,
+     "gross": 141768,
+     "fee": 284,
+     "pay": 141484,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 10",
+    "capital": 646280309,
+    "supply": 197307943,
+    "contracts": 5960000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 11",
+    "capital": 1941874458,
+    "supply": 1337518861,
+    "contracts": 840000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1802014458,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 12",
+    "capital": 1137748231,
+    "supply": 255992495,
+    "contracts": 340000,
+    "mark": 50000000,
+    "shares": 7797,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1081138231,
+     "burned": 7797,
+     "kept": 0,
+     "gross": 34653,
+     "fee": 70,
+     "pay": 34583,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 13",
+    "capital": 614610795,
+    "supply": 1286720408,
+    "contracts": 2120000,
+    "mark": 50000000,
+    "shares": 1149891582,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 261630795,
+     "burned": 547737992,
+     "kept": 602153590,
+     "gross": 261630794,
+     "fee": 523262,
+     "pay": 261107532,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 14",
+    "capital": 1479532057,
+    "supply": 443953151,
+    "contracts": 6300000,
+    "mark": 50000000,
+    "shares": 309707454,
+    "minOut": 199479170,
+    "flags": 0,
+    "expected": {
+     "free": 430582057,
+     "burned": 129201837,
+     "kept": 180505617,
+     "gross": 430582054,
+     "fee": 861165,
+     "pay": 429720889,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 15",
+    "capital": 1706726541,
+    "supply": 1143453099,
+    "contracts": 4620000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 2,
+    "expected": {
+     "free": 937496541,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "drawn 16",
+    "capital": 1215955748,
+    "supply": 568765504,
+    "contracts": 20000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1212625748,
+     "burned": 1,
+     "kept": 0,
+     "gross": 2,
+     "fee": 1,
+     "pay": 1,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 17",
+    "capital": 1046950300,
+    "supply": 1046068799,
+    "contracts": 5280000,
+    "mark": 50000000,
+    "shares": 666217177,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 167830300,
+     "burned": 167688991,
+     "kept": 498528186,
+     "gross": 167830299,
+     "fee": 335661,
+     "pay": 167494638,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 18",
+    "capital": 767210887,
+    "supply": 1625795338,
+    "contracts": 6140000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 19",
+    "capital": 507344058,
+    "supply": 1770296295,
+    "contracts": 6100000,
+    "mark": 50000000,
+    "shares": 1365750,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1365750,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 20",
+    "capital": 60766418,
+    "supply": 1292207996,
+    "contracts": 4540000,
+    "mark": 50000000,
+    "shares": 749525204,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 749525204,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 21",
+    "capital": 1069623790,
+    "supply": 807664366,
+    "contracts": 680000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 956403790,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "drawn 22",
+    "capital": 1879737938,
+    "supply": 1166622382,
+    "contracts": 5280000,
+    "mark": 50000000,
+    "shares": 894615,
+    "minOut": 306682,
+    "flags": 1,
+    "expected": {
+     "free": 1000617938,
+     "burned": 894615,
+     "kept": 0,
+     "gross": 1441461,
+     "fee": 2883,
+     "pay": 1438578,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 23",
+    "capital": 636822141,
+    "supply": 860926136,
+    "contracts": 6520000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 24",
+    "capital": 442583137,
+    "supply": 1252151525,
+    "contracts": 6740000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 25",
+    "capital": 1331904107,
+    "supply": 1641846768,
+    "contracts": 4440000,
+    "mark": 50000000,
+    "shares": 924944832,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 592644107,
+     "burned": 730556206,
+     "kept": 194388626,
+     "gross": 592644106,
+     "fee": 1185289,
+     "pay": 591458817,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 26",
+    "capital": 1912080004,
+    "supply": 1770958940,
+    "contracts": 620000,
+    "mark": 50000000,
+    "shares": 38500,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1808850004,
+     "burned": 38500,
+     "kept": 0,
+     "gross": 41567,
+     "fee": 84,
+     "pay": 41483,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 27",
+    "capital": 480253051,
+    "supply": 599429039,
+    "contracts": 2620000,
+    "mark": 50000000,
+    "shares": 123970803,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 44023051,
+     "burned": 54947480,
+     "kept": 69023323,
+     "gross": 44023050,
+     "fee": 88047,
+     "pay": 43935003,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 28",
+    "capital": 1404376207,
+    "supply": 1367208119,
+    "contracts": 1420000,
+    "mark": 50000000,
+    "shares": 396348235,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1167946207,
+     "burned": 396348235,
+     "kept": 0,
+     "gross": 407123116,
+     "fee": 814247,
+     "pay": 406308869,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 29",
+    "capital": 460077845,
+    "supply": 1518343341,
+    "contracts": 1460000,
+    "mark": 50000000,
+    "shares": 534089837,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 216987845,
+     "burned": 534089837,
+     "kept": 0,
+     "gross": 161836189,
+     "fee": 323673,
+     "pay": 161512516,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 30",
+    "capital": 1523692503,
+    "supply": 1458534190,
+    "contracts": 4020000,
+    "mark": 50000000,
+    "shares": 650622,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 854362503,
+     "burned": 650622,
+     "kept": 0,
+     "gross": 679687,
+     "fee": 1360,
+     "pay": 678327,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 31",
+    "capital": 1886106347,
+    "supply": 1323456409,
+    "contracts": 5980000,
+    "mark": 50000000,
+    "shares": 1215290440,
+    "minOut": 718124716,
+    "flags": 3,
+    "expected": {
+     "free": 890436347,
+     "burned": 624807658,
+     "kept": 590482782,
+     "gross": 890436346,
+     "fee": 1780873,
+     "pay": 888655473,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 32",
+    "capital": 1835305394,
+    "supply": 494000317,
+    "contracts": 3500000,
+    "mark": 50000000,
+    "shares": 307064,
+    "minOut": 963539,
+    "flags": 2,
+    "expected": {
+     "free": 1252555394,
+     "burned": 307064,
+     "kept": 0,
+     "gross": 1140801,
+     "fee": 2282,
+     "pay": 1138519,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 33",
+    "capital": 1606621106,
+    "supply": 1102150076,
+    "contracts": 5520000,
+    "mark": 50000000,
+    "shares": 710854318,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 687541106,
+     "burned": 471656621,
+     "kept": 239197697,
+     "gross": 687541105,
+     "fee": 1375083,
+     "pay": 686166022,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 34",
+    "capital": 1971133745,
+    "supply": 382231052,
+    "contracts": 2500000,
+    "mark": 50000000,
+    "shares": 277242548,
+    "minOut": 881680873,
+    "flags": 3,
+    "expected": {
+     "free": 1554883745,
+     "burned": 277242548,
+     "kept": 0,
+     "gross": 1429716761,
+     "fee": 2859434,
+     "pay": 1426857327,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 35",
+    "capital": 1756298604,
+    "supply": 388733800,
+    "contracts": 20000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1752968604,
+     "burned": 1,
+     "kept": 0,
+     "gross": 4,
+     "fee": 1,
+     "pay": 3,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 36",
+    "capital": 263554791,
+    "supply": 764728456,
+    "contracts": 2400000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 37",
+    "capital": 826003436,
+    "supply": 1231782638,
+    "contracts": 4400000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 93403436,
+     "burned": 1,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 38",
+    "capital": 977136329,
+    "supply": 859085958,
+    "contracts": 3400000,
+    "mark": 50000000,
+    "shares": 577562275,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 411036329,
+     "burned": 361377965,
+     "kept": 216184310,
+     "gross": 411036328,
+     "fee": 822073,
+     "pay": 410214255,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 39",
+    "capital": 1535554969,
+    "supply": 1183379490,
+    "contracts": 6900000,
+    "mark": 50000000,
+    "shares": 413469,
+    "minOut": 50109,
+    "flags": 1,
+    "expected": {
+     "free": 386704969,
+     "burned": 413469,
+     "kept": 0,
+     "gross": 536517,
+     "fee": 1074,
+     "pay": 535443,
+     "forfeit": 0,
+     "returned": null
+    }
+   }
+  ]
+ },
+ {
+  "reserveBps": 30000,
+  "exitFeeBps": 20,
+  "cases": [
+   {
+    "name": "position 0, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1000000000,
+     "burned": 780000000,
+     "kept": 0,
+     "gross": 780000000,
+     "fee": 1560000,
+     "pay": 778440000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 901000000,
+     "burned": 901000000,
+     "kept": 99000000,
+     "gross": 901000000,
+     "fee": 1802000,
+     "pay": 899198000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 33, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 901000000,
+     "burned": 901000000,
+     "kept": 99000000,
+     "gross": 901000000,
+     "fee": 1802000,
+     "pay": 899198000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 901000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 901000000,
+     "burned": 780000000,
+     "kept": 0,
+     "gross": 780000000,
+     "fee": 1560000,
+     "pay": 778440000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 802000000,
+     "burned": 802000000,
+     "kept": 198000000,
+     "gross": 802000000,
+     "fee": 1604000,
+     "pay": 800396000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 66, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 802000000,
+     "burned": 802000000,
+     "kept": 198000000,
+     "gross": 802000000,
+     "fee": 1604000,
+     "pay": 800396000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 802000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 802000000,
+     "burned": 780000000,
+     "kept": 0,
+     "gross": 780000000,
+     "fee": 1560000,
+     "pay": 778440000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 604000000,
+     "burned": 604000000,
+     "kept": 396000000,
+     "gross": 604000000,
+     "fee": 1208000,
+     "pay": 602792000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 132, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 604000000,
+     "burned": 604000000,
+     "kept": 396000000,
+     "gross": 604000000,
+     "fee": 1208000,
+     "pay": 602792000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 604000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 604000000,
+     "burned": 604000000,
+     "kept": 176000000,
+     "gross": 604000000,
+     "fee": 1208000,
+     "pay": 602792000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment scales with what is burned: passes",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 998000000,
+    "flags": 2,
+    "expected": {
+     "free": 604000000,
+     "burned": 604000000,
+     "kept": 396000000,
+     "gross": 604000000,
+     "fee": 1208000,
+     "pay": 602792000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment scales with what is burned: one atom more",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 998000001,
+    "flags": 2,
+    "expected": {
+     "free": 604000000,
+     "burned": 604000000,
+     "kept": 396000000,
+     "gross": 604000000,
+     "fee": 1208000,
+     "pay": 602792000,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "the least payment of a full redemption",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 99800000,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment of a full redemption, one atom more",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 99800001,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "nothing is free: everything returns, also with an accepted zero",
+    "capital": 500000000,
+    "supply": 1000000000,
+    "contracts": 6000000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 100000000,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "a share worth more than what is free",
+    "capital": 1000000000,
+    "supply": 3,
+    "contracts": 5000000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 250000000,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "a pool without equity, unaccepted",
+    "capital": 0,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "a pool without equity, accepted",
+    "capital": 0,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "a payment of one atom goes to the fee",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "the same, accepted",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the last share pays no fee",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "one share short of the last pays it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 999999999,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 999999999,
+     "kept": 0,
+     "gross": 999999999,
+     "fee": 2000000,
+     "pay": 997999999,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "a price that does not divide",
+    "capital": 997654321,
+    "supply": 1234567891,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000007,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 799654321,
+     "burned": 989548712,
+     "kept": 10451295,
+     "gross": 799654320,
+     "fee": 1599309,
+     "pay": 798055011,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 0",
+    "capital": 1519135030,
+    "supply": 123842990,
+    "contracts": 1480000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 3,
+    "expected": {
+     "free": 1297135030,
+     "burned": 1,
+     "kept": 0,
+     "gross": 12,
+     "fee": 1,
+     "pay": 11,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 1",
+    "capital": 161739523,
+    "supply": 1048899983,
+    "contracts": 5820000,
+    "mark": 50000000,
+    "shares": 44391,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 44391,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 2",
+    "capital": 1140219417,
+    "supply": 419380598,
+    "contracts": 3420000,
+    "mark": 50000000,
+    "shares": 169650272,
+    "minOut": 410905646,
+    "flags": 2,
+    "expected": {
+     "free": 627219417,
+     "burned": 169650272,
+     "kept": 0,
+     "gross": 461248172,
+     "fee": 922497,
+     "pay": 460325675,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 3",
+    "capital": 810728493,
+    "supply": 1494623764,
+    "contracts": 2060000,
+    "mark": 50000000,
+    "shares": 429912,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 501728493,
+     "burned": 429912,
+     "kept": 0,
+     "gross": 233197,
+     "fee": 467,
+     "pay": 232730,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 4",
+    "capital": 1900687350,
+    "supply": 1862208494,
+    "contracts": 2880000,
+    "mark": 50000000,
+    "shares": 1333970620,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1468687350,
+     "burned": 1333970620,
+     "kept": 0,
+     "gross": 1361534484,
+     "fee": 2723069,
+     "pay": 1358811415,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 5",
+    "capital": 1686494395,
+    "supply": 302731962,
+    "contracts": 4960000,
+    "mark": 50000000,
+    "shares": 1698649,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 942494395,
+     "burned": 1698649,
+     "kept": 0,
+     "gross": 9463031,
+     "fee": 18927,
+     "pay": 9444104,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 6",
+    "capital": 1368459814,
+    "supply": 1145055072,
+    "contracts": 540000,
+    "mark": 50000000,
+    "shares": 146859123,
+    "minOut": 17459911,
+    "flags": 2,
+    "expected": {
+     "free": 1287459814,
+     "burned": 146859123,
+     "kept": 0,
+     "gross": 175511914,
+     "fee": 351024,
+     "pay": 175160890,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 7",
+    "capital": 1994174408,
+    "supply": 881487559,
+    "contracts": 620000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1901174408,
+     "burned": 1,
+     "kept": 0,
+     "gross": 2,
+     "fee": 1,
+     "pay": 1,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 8",
+    "capital": 515603918,
+    "supply": 575692802,
+    "contracts": 4500000,
+    "mark": 50000000,
+    "shares": 136397428,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 136397428,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 9",
+    "capital": 1522229580,
+    "supply": 1918074468,
+    "contracts": 3580000,
+    "mark": 50000000,
+    "shares": 178635,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 985229580,
+     "burned": 178635,
+     "kept": 0,
+     "gross": 141768,
+     "fee": 284,
+     "pay": 141484,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 10",
+    "capital": 646280309,
+    "supply": 197307943,
+    "contracts": 5960000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 11",
+    "capital": 1941874458,
+    "supply": 1337518861,
+    "contracts": 840000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1815874458,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 12",
+    "capital": 1137748231,
+    "supply": 255992495,
+    "contracts": 340000,
+    "mark": 50000000,
+    "shares": 7797,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1086748231,
+     "burned": 7797,
+     "kept": 0,
+     "gross": 34653,
+     "fee": 70,
+     "pay": 34583,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 13",
+    "capital": 614610795,
+    "supply": 1286720408,
+    "contracts": 2120000,
+    "mark": 50000000,
+    "shares": 1149891582,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 296610795,
+     "burned": 620970484,
+     "kept": 528921098,
+     "gross": 296610794,
+     "fee": 593222,
+     "pay": 296017572,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 14",
+    "capital": 1479532057,
+    "supply": 443953151,
+    "contracts": 6300000,
+    "mark": 50000000,
+    "shares": 309707454,
+    "minOut": 199479170,
+    "flags": 0,
+    "expected": {
+     "free": 534532057,
+     "burned": 160393409,
+     "kept": 149314045,
+     "gross": 534532055,
+     "fee": 1069065,
+     "pay": 533462990,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 15",
+    "capital": 1706726541,
+    "supply": 1143453099,
+    "contracts": 4620000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 2,
+    "expected": {
+     "free": 1013726541,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "drawn 16",
+    "capital": 1215955748,
+    "supply": 568765504,
+    "contracts": 20000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1212955748,
+     "burned": 1,
+     "kept": 0,
+     "gross": 2,
+     "fee": 1,
+     "pay": 1,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 17",
+    "capital": 1046950300,
+    "supply": 1046068799,
+    "contracts": 5280000,
+    "mark": 50000000,
+    "shares": 666217177,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 254950300,
+     "burned": 254735639,
+     "kept": 411481538,
+     "gross": 254950299,
+     "fee": 509901,
+     "pay": 254440398,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 18",
+    "capital": 767210887,
+    "supply": 1625795338,
+    "contracts": 6140000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 19",
+    "capital": 507344058,
+    "supply": 1770296295,
+    "contracts": 6100000,
+    "mark": 50000000,
+    "shares": 1365750,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1365750,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 20",
+    "capital": 60766418,
+    "supply": 1292207996,
+    "contracts": 4540000,
+    "mark": 50000000,
+    "shares": 749525204,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 749525204,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 21",
+    "capital": 1069623790,
+    "supply": 807664366,
+    "contracts": 680000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 967623790,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "drawn 22",
+    "capital": 1879737938,
+    "supply": 1166622382,
+    "contracts": 5280000,
+    "mark": 50000000,
+    "shares": 894615,
+    "minOut": 306682,
+    "flags": 1,
+    "expected": {
+     "free": 1087737938,
+     "burned": 894615,
+     "kept": 0,
+     "gross": 1441461,
+     "fee": 2883,
+     "pay": 1438578,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 23",
+    "capital": 636822141,
+    "supply": 860926136,
+    "contracts": 6520000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 24",
+    "capital": 442583137,
+    "supply": 1252151525,
+    "contracts": 6740000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 25",
+    "capital": 1331904107,
+    "supply": 1641846768,
+    "contracts": 4440000,
+    "mark": 50000000,
+    "shares": 924944832,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 665904107,
+     "burned": 820864280,
+     "kept": 104080552,
+     "gross": 665904106,
+     "fee": 1331809,
+     "pay": 664572297,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 26",
+    "capital": 1912080004,
+    "supply": 1770958940,
+    "contracts": 620000,
+    "mark": 50000000,
+    "shares": 38500,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1819080004,
+     "burned": 38500,
+     "kept": 0,
+     "gross": 41567,
+     "fee": 84,
+     "pay": 41483,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 27",
+    "capital": 480253051,
+    "supply": 599429039,
+    "contracts": 2620000,
+    "mark": 50000000,
+    "shares": 123970803,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 87253051,
+     "burned": 108905112,
+     "kept": 15065691,
+     "gross": 87253050,
+     "fee": 174507,
+     "pay": 87078543,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 28",
+    "capital": 1404376207,
+    "supply": 1367208119,
+    "contracts": 1420000,
+    "mark": 50000000,
+    "shares": 396348235,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1191376207,
+     "burned": 396348235,
+     "kept": 0,
+     "gross": 407123116,
+     "fee": 814247,
+     "pay": 406308869,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 29",
+    "capital": 460077845,
+    "supply": 1518343341,
+    "contracts": 1460000,
+    "mark": 50000000,
+    "shares": 534089837,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 241077845,
+     "burned": 534089837,
+     "kept": 0,
+     "gross": 161836189,
+     "fee": 323673,
+     "pay": 161512516,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 30",
+    "capital": 1523692503,
+    "supply": 1458534190,
+    "contracts": 4020000,
+    "mark": 50000000,
+    "shares": 650622,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 920692503,
+     "burned": 650622,
+     "kept": 0,
+     "gross": 679687,
+     "fee": 1360,
+     "pay": 678327,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 31",
+    "capital": 1886106347,
+    "supply": 1323456409,
+    "contracts": 5980000,
+    "mark": 50000000,
+    "shares": 1215290440,
+    "minOut": 718124716,
+    "flags": 3,
+    "expected": {
+     "free": 989106347,
+     "burned": 694043120,
+     "kept": 521247320,
+     "gross": 989106346,
+     "fee": 1978213,
+     "pay": 987128133,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 32",
+    "capital": 1835305394,
+    "supply": 494000317,
+    "contracts": 3500000,
+    "mark": 50000000,
+    "shares": 307064,
+    "minOut": 963539,
+    "flags": 2,
+    "expected": {
+     "free": 1310305394,
+     "burned": 307064,
+     "kept": 0,
+     "gross": 1140801,
+     "fee": 2282,
+     "pay": 1138519,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 33",
+    "capital": 1606621106,
+    "supply": 1102150076,
+    "contracts": 5520000,
+    "mark": 50000000,
+    "shares": 710854318,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 778621106,
+     "burned": 534137954,
+     "kept": 176716364,
+     "gross": 778621105,
+     "fee": 1557243,
+     "pay": 777063862,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 34",
+    "capital": 1971133745,
+    "supply": 382231052,
+    "contracts": 2500000,
+    "mark": 50000000,
+    "shares": 277242548,
+    "minOut": 881680873,
+    "flags": 3,
+    "expected": {
+     "free": 1596133745,
+     "burned": 277242548,
+     "kept": 0,
+     "gross": 1429716761,
+     "fee": 2859434,
+     "pay": 1426857327,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 35",
+    "capital": 1756298604,
+    "supply": 388733800,
+    "contracts": 20000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1753298604,
+     "burned": 1,
+     "kept": 0,
+     "gross": 4,
+     "fee": 1,
+     "pay": 3,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 36",
+    "capital": 263554791,
+    "supply": 764728456,
+    "contracts": 2400000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 37",
+    "capital": 826003436,
+    "supply": 1231782638,
+    "contracts": 4400000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 166003436,
+     "burned": 1,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 38",
+    "capital": 977136329,
+    "supply": 859085958,
+    "contracts": 3400000,
+    "mark": 50000000,
+    "shares": 577562275,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 467136329,
+     "burned": 410700379,
+     "kept": 166861896,
+     "gross": 467136328,
+     "fee": 934273,
+     "pay": 466202055,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 39",
+    "capital": 1535554969,
+    "supply": 1183379490,
+    "contracts": 6900000,
+    "mark": 50000000,
+    "shares": 413469,
+    "minOut": 50109,
+    "flags": 1,
+    "expected": {
+     "free": 500554969,
+     "burned": 413469,
+     "kept": 0,
+     "gross": 536517,
+     "fee": 1074,
+     "pay": 535443,
+     "forfeit": 0,
+     "returned": null
+    }
+   }
+  ]
+ },
+ {
+  "reserveBps": 40000,
+  "exitFeeBps": 20,
+  "cases": [
+   {
+    "name": "position 0, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1000000000,
+     "burned": 780000000,
+     "kept": 0,
+     "gross": 780000000,
+     "fee": 1560000,
+     "pay": 778440000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 868000000,
+     "burned": 868000000,
+     "kept": 132000000,
+     "gross": 868000000,
+     "fee": 1736000,
+     "pay": 866264000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 33, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 868000000,
+     "burned": 868000000,
+     "kept": 132000000,
+     "gross": 868000000,
+     "fee": 1736000,
+     "pay": 866264000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 868000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 868000000,
+     "burned": 780000000,
+     "kept": 0,
+     "gross": 780000000,
+     "fee": 1560000,
+     "pay": 778440000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 736000000,
+     "burned": 736000000,
+     "kept": 264000000,
+     "gross": 736000000,
+     "fee": 1472000,
+     "pay": 734528000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 66, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 736000000,
+     "burned": 736000000,
+     "kept": 264000000,
+     "gross": 736000000,
+     "fee": 1472000,
+     "pay": 734528000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 736000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 736000000,
+     "burned": 736000000,
+     "kept": 44000000,
+     "gross": 736000000,
+     "fee": 1472000,
+     "pay": 734528000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 472000000,
+     "burned": 472000000,
+     "kept": 528000000,
+     "gross": 472000000,
+     "fee": 944000,
+     "pay": 471056000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 132, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 472000000,
+     "burned": 472000000,
+     "kept": 528000000,
+     "gross": 472000000,
+     "fee": 944000,
+     "pay": 471056000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 472000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 472000000,
+     "burned": 472000000,
+     "kept": 308000000,
+     "gross": 472000000,
+     "fee": 944000,
+     "pay": 471056000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment scales with what is burned: passes",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 998000000,
+    "flags": 2,
+    "expected": {
+     "free": 472000000,
+     "burned": 472000000,
+     "kept": 528000000,
+     "gross": 472000000,
+     "fee": 944000,
+     "pay": 471056000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment scales with what is burned: one atom more",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 998000001,
+    "flags": 2,
+    "expected": {
+     "free": 472000000,
+     "burned": 472000000,
+     "kept": 528000000,
+     "gross": 472000000,
+     "fee": 944000,
+     "pay": 471056000,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "the least payment of a full redemption",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 99800000,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment of a full redemption, one atom more",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 99800001,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "nothing is free: everything returns, also with an accepted zero",
+    "capital": 500000000,
+    "supply": 1000000000,
+    "contracts": 6000000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 100000000,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "a share worth more than what is free",
+    "capital": 1000000000,
+    "supply": 3,
+    "contracts": 5000000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "a pool without equity, unaccepted",
+    "capital": 0,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "a pool without equity, accepted",
+    "capital": 0,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "a payment of one atom goes to the fee",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "the same, accepted",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the last share pays no fee",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "one share short of the last pays it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 999999999,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 999999999,
+     "kept": 0,
+     "gross": 999999999,
+     "fee": 2000000,
+     "pay": 997999999,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "a price that does not divide",
+    "capital": 997654321,
+    "supply": 1234567891,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000007,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 733654321,
+     "burned": 907875652,
+     "kept": 92124355,
+     "gross": 733654320,
+     "fee": 1467309,
+     "pay": 732187011,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 0",
+    "capital": 1519135030,
+    "supply": 123842990,
+    "contracts": 1480000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 3,
+    "expected": {
+     "free": 1223135030,
+     "burned": 1,
+     "kept": 0,
+     "gross": 12,
+     "fee": 1,
+     "pay": 11,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 1",
+    "capital": 161739523,
+    "supply": 1048899983,
+    "contracts": 5820000,
+    "mark": 50000000,
+    "shares": 44391,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 44391,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 2",
+    "capital": 1140219417,
+    "supply": 419380598,
+    "contracts": 3420000,
+    "mark": 50000000,
+    "shares": 169650272,
+    "minOut": 410905646,
+    "flags": 2,
+    "expected": {
+     "free": 456219417,
+     "burned": 167800661,
+     "kept": 1849611,
+     "gross": 456219416,
+     "fee": 912439,
+     "pay": 455306977,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 3",
+    "capital": 810728493,
+    "supply": 1494623764,
+    "contracts": 2060000,
+    "mark": 50000000,
+    "shares": 429912,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 398728493,
+     "burned": 429912,
+     "kept": 0,
+     "gross": 233197,
+     "fee": 467,
+     "pay": 232730,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 4",
+    "capital": 1900687350,
+    "supply": 1862208494,
+    "contracts": 2880000,
+    "mark": 50000000,
+    "shares": 1333970620,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1324687350,
+     "burned": 1297869444,
+     "kept": 36101176,
+     "gross": 1324687349,
+     "fee": 2649375,
+     "pay": 1322037974,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 5",
+    "capital": 1686494395,
+    "supply": 302731962,
+    "contracts": 4960000,
+    "mark": 50000000,
+    "shares": 1698649,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 694494395,
+     "burned": 1698649,
+     "kept": 0,
+     "gross": 9463031,
+     "fee": 18927,
+     "pay": 9444104,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 6",
+    "capital": 1368459814,
+    "supply": 1145055072,
+    "contracts": 540000,
+    "mark": 50000000,
+    "shares": 146859123,
+    "minOut": 17459911,
+    "flags": 2,
+    "expected": {
+     "free": 1260459814,
+     "burned": 146859123,
+     "kept": 0,
+     "gross": 175511914,
+     "fee": 351024,
+     "pay": 175160890,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 7",
+    "capital": 1994174408,
+    "supply": 881487559,
+    "contracts": 620000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1870174408,
+     "burned": 1,
+     "kept": 0,
+     "gross": 2,
+     "fee": 1,
+     "pay": 1,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 8",
+    "capital": 515603918,
+    "supply": 575692802,
+    "contracts": 4500000,
+    "mark": 50000000,
+    "shares": 136397428,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 136397428,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 9",
+    "capital": 1522229580,
+    "supply": 1918074468,
+    "contracts": 3580000,
+    "mark": 50000000,
+    "shares": 178635,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 806229580,
+     "burned": 178635,
+     "kept": 0,
+     "gross": 141768,
+     "fee": 284,
+     "pay": 141484,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 10",
+    "capital": 646280309,
+    "supply": 197307943,
+    "contracts": 5960000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 11",
+    "capital": 1941874458,
+    "supply": 1337518861,
+    "contracts": 840000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1773874458,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 12",
+    "capital": 1137748231,
+    "supply": 255992495,
+    "contracts": 340000,
+    "mark": 50000000,
+    "shares": 7797,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1069748231,
+     "burned": 7797,
+     "kept": 0,
+     "gross": 34653,
+     "fee": 70,
+     "pay": 34583,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 13",
+    "capital": 614610795,
+    "supply": 1286720408,
+    "contracts": 2120000,
+    "mark": 50000000,
+    "shares": 1149891582,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 190610795,
+     "burned": 399053843,
+     "kept": 750837739,
+     "gross": 190610794,
+     "fee": 381222,
+     "pay": 190229572,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 14",
+    "capital": 1479532057,
+    "supply": 443953151,
+    "contracts": 6300000,
+    "mark": 50000000,
+    "shares": 309707454,
+    "minOut": 199479170,
+    "flags": 0,
+    "expected": {
+     "free": 219532057,
+     "burned": 65873495,
+     "kept": 243833959,
+     "gross": 219532054,
+     "fee": 439065,
+     "pay": 219092989,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 15",
+    "capital": 1706726541,
+    "supply": 1143453099,
+    "contracts": 4620000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 2,
+    "expected": {
+     "free": 782726541,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "drawn 16",
+    "capital": 1215955748,
+    "supply": 568765504,
+    "contracts": 20000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1211955748,
+     "burned": 1,
+     "kept": 0,
+     "gross": 2,
+     "fee": 1,
+     "pay": 1,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 17",
+    "capital": 1046950300,
+    "supply": 1046068799,
+    "contracts": 5280000,
+    "mark": 50000000,
+    "shares": 666217177,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 666217177,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 18",
+    "capital": 767210887,
+    "supply": 1625795338,
+    "contracts": 6140000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 19",
+    "capital": 507344058,
+    "supply": 1770296295,
+    "contracts": 6100000,
+    "mark": 50000000,
+    "shares": 1365750,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1365750,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 20",
+    "capital": 60766418,
+    "supply": 1292207996,
+    "contracts": 4540000,
+    "mark": 50000000,
+    "shares": 749525204,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 749525204,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 21",
+    "capital": 1069623790,
+    "supply": 807664366,
+    "contracts": 680000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 933623790,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "drawn 22",
+    "capital": 1879737938,
+    "supply": 1166622382,
+    "contracts": 5280000,
+    "mark": 50000000,
+    "shares": 894615,
+    "minOut": 306682,
+    "flags": 1,
+    "expected": {
+     "free": 823737938,
+     "burned": 894615,
+     "kept": 0,
+     "gross": 1441461,
+     "fee": 2883,
+     "pay": 1438578,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 23",
+    "capital": 636822141,
+    "supply": 860926136,
+    "contracts": 6520000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 24",
+    "capital": 442583137,
+    "supply": 1252151525,
+    "contracts": 6740000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 25",
+    "capital": 1331904107,
+    "supply": 1641846768,
+    "contracts": 4440000,
+    "mark": 50000000,
+    "shares": 924944832,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 443904107,
+     "burned": 547203450,
+     "kept": 377741382,
+     "gross": 443904106,
+     "fee": 887809,
+     "pay": 443016297,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 26",
+    "capital": 1912080004,
+    "supply": 1770958940,
+    "contracts": 620000,
+    "mark": 50000000,
+    "shares": 38500,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1788080004,
+     "burned": 38500,
+     "kept": 0,
+     "gross": 41567,
+     "fee": 84,
+     "pay": 41483,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 27",
+    "capital": 480253051,
+    "supply": 599429039,
+    "contracts": 2620000,
+    "mark": 50000000,
+    "shares": 123970803,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 123970803,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 28",
+    "capital": 1404376207,
+    "supply": 1367208119,
+    "contracts": 1420000,
+    "mark": 50000000,
+    "shares": 396348235,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1120376207,
+     "burned": 396348235,
+     "kept": 0,
+     "gross": 407123116,
+     "fee": 814247,
+     "pay": 406308869,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 29",
+    "capital": 460077845,
+    "supply": 1518343341,
+    "contracts": 1460000,
+    "mark": 50000000,
+    "shares": 534089837,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 168077845,
+     "burned": 534089837,
+     "kept": 0,
+     "gross": 161836189,
+     "fee": 323673,
+     "pay": 161512516,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 30",
+    "capital": 1523692503,
+    "supply": 1458534190,
+    "contracts": 4020000,
+    "mark": 50000000,
+    "shares": 650622,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 719692503,
+     "burned": 650622,
+     "kept": 0,
+     "gross": 679687,
+     "fee": 1360,
+     "pay": 678327,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 31",
+    "capital": 1886106347,
+    "supply": 1323456409,
+    "contracts": 5980000,
+    "mark": 50000000,
+    "shares": 1215290440,
+    "minOut": 718124716,
+    "flags": 3,
+    "expected": {
+     "free": 690106347,
+     "burned": 484238690,
+     "kept": 731051750,
+     "gross": 690106346,
+     "fee": 1380213,
+     "pay": 688726133,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 32",
+    "capital": 1835305394,
+    "supply": 494000317,
+    "contracts": 3500000,
+    "mark": 50000000,
+    "shares": 307064,
+    "minOut": 963539,
+    "flags": 2,
+    "expected": {
+     "free": 1135305394,
+     "burned": 307064,
+     "kept": 0,
+     "gross": 1140801,
+     "fee": 2282,
+     "pay": 1138519,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 33",
+    "capital": 1606621106,
+    "supply": 1102150076,
+    "contracts": 5520000,
+    "mark": 50000000,
+    "shares": 710854318,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 502621106,
+     "burned": 344800580,
+     "kept": 366053738,
+     "gross": 502621105,
+     "fee": 1005243,
+     "pay": 501615862,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 34",
+    "capital": 1971133745,
+    "supply": 382231052,
+    "contracts": 2500000,
+    "mark": 50000000,
+    "shares": 277242548,
+    "minOut": 881680873,
+    "flags": 3,
+    "expected": {
+     "free": 1471133745,
+     "burned": 277242548,
+     "kept": 0,
+     "gross": 1429716761,
+     "fee": 2859434,
+     "pay": 1426857327,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 35",
+    "capital": 1756298604,
+    "supply": 388733800,
+    "contracts": 20000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1752298604,
+     "burned": 1,
+     "kept": 0,
+     "gross": 4,
+     "fee": 1,
+     "pay": 3,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 36",
+    "capital": 263554791,
+    "supply": 764728456,
+    "contracts": 2400000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 37",
+    "capital": 826003436,
+    "supply": 1231782638,
+    "contracts": 4400000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 38",
+    "capital": 977136329,
+    "supply": 859085958,
+    "contracts": 3400000,
+    "mark": 50000000,
+    "shares": 577562275,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 297136329,
+     "burned": 261238519,
+     "kept": 316323756,
+     "gross": 297136328,
+     "fee": 594273,
+     "pay": 296542055,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "drawn 39",
+    "capital": 1535554969,
+    "supply": 1183379490,
+    "contracts": 6900000,
+    "mark": 50000000,
+    "shares": 413469,
+    "minOut": 50109,
+    "flags": 1,
+    "expected": {
+     "free": 155554969,
+     "burned": 413469,
+     "kept": 0,
+     "gross": 536517,
+     "fee": 1074,
+     "pay": 535443,
+     "forfeit": 0,
+     "returned": null
+    }
+   }
+  ]
+ },
+ {
+  "reserveBps": 75000,
+  "exitFeeBps": 20,
+  "cases": [
+   {
+    "name": "position 0, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 0, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 1000000000,
+     "burned": 780000000,
+     "kept": 0,
+     "gross": 780000000,
+     "fee": 1560000,
+     "pay": 778440000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 752500000,
+     "burned": 752500000,
+     "kept": 247500000,
+     "gross": 752500000,
+     "fee": 1505000,
+     "pay": 750995000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 33, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 752500000,
+     "burned": 752500000,
+     "kept": 247500000,
+     "gross": 752500000,
+     "fee": 1505000,
+     "pay": 750995000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 752500000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 33, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 660000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 752500000,
+     "burned": 752500000,
+     "kept": 27500000,
+     "gross": 752500000,
+     "fee": 1505000,
+     "pay": 750995000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 505000000,
+     "burned": 505000000,
+     "kept": 495000000,
+     "gross": 505000000,
+     "fee": 1010000,
+     "pay": 503990000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 66, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 505000000,
+     "burned": 505000000,
+     "kept": 495000000,
+     "gross": 505000000,
+     "fee": 1010000,
+     "pay": 503990000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 505000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 66, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 505000000,
+     "burned": 505000000,
+     "kept": 275000000,
+     "gross": 505000000,
+     "fee": 1010000,
+     "pay": 503990000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, everything asked, in full or nothing",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 10000000,
+     "burned": 10000000,
+     "kept": 990000000,
+     "gross": 10000000,
+     "fee": 20000,
+     "pay": 9980000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 132, everything asked, what is free",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 10000000,
+     "burned": 10000000,
+     "kept": 990000000,
+     "gross": 10000000,
+     "fee": 20000,
+     "pay": 9980000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "position 132, a tenth",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 10000000,
+     "burned": 10000000,
+     "kept": 90000000,
+     "gross": 10000000,
+     "fee": 20000,
+     "pay": 9980000,
+     "forfeit": 0,
+     "returned": "not all of it is free"
+    }
+   },
+   {
+    "name": "position 132, deposit 780 and redeem it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 780000000,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 10000000,
+     "burned": 10000000,
+     "kept": 770000000,
+     "gross": 10000000,
+     "fee": 20000,
+     "pay": 9980000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment scales with what is burned: passes",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 998000000,
+    "flags": 2,
+    "expected": {
+     "free": 10000000,
+     "burned": 10000000,
+     "kept": 990000000,
+     "gross": 10000000,
+     "fee": 20000,
+     "pay": 9980000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment scales with what is burned: one atom more",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 2640000,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 998000001,
+    "flags": 2,
+    "expected": {
+     "free": 10000000,
+     "burned": 10000000,
+     "kept": 990000000,
+     "gross": 10000000,
+     "fee": 20000,
+     "pay": 9980000,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "the least payment of a full redemption",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 99800000,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the least payment of a full redemption, one atom more",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 99800001,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 100000000,
+     "fee": 200000,
+     "pay": 99800000,
+     "forfeit": 0,
+     "returned": "below the least payment"
+    }
+   },
+   {
+    "name": "nothing is free: everything returns, also with an accepted zero",
+    "capital": 500000000,
+    "supply": 1000000000,
+    "contracts": 6000000,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 100000000,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "a share worth more than what is free",
+    "capital": 1000000000,
+    "supply": 3,
+    "contracts": 5000000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "a pool without equity, unaccepted",
+    "capital": 0,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "a pool without equity, accepted",
+    "capital": 0,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 100000000,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 100000000,
+     "kept": 0,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "a payment of one atom goes to the fee",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "the same, accepted",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "the last share pays no fee",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 1000000000,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 1000000000,
+     "kept": 0,
+     "gross": 1000000000,
+     "fee": 0,
+     "pay": 1000000000,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "one share short of the last pays it",
+    "capital": 1000000000,
+    "supply": 1000000000,
+    "contracts": 0,
+    "mark": 50000000,
+    "shares": 999999999,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 1000000000,
+     "burned": 999999999,
+     "kept": 0,
+     "gross": 999999999,
+     "fee": 2000000,
+     "pay": 997999999,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "a price that does not divide",
+    "capital": 997654321,
+    "supply": 1234567891,
+    "contracts": 1320000,
+    "mark": 50000000,
+    "shares": 1000000007,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 502654321,
+     "burned": 622019944,
+     "kept": 377980063,
+     "gross": 502654320,
+     "fee": 1005309,
+     "pay": 501649011,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 0",
+    "capital": 1519135030,
+    "supply": 123842990,
+    "contracts": 1480000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 3,
+    "expected": {
+     "free": 964135030,
+     "burned": 1,
+     "kept": 0,
+     "gross": 12,
+     "fee": 1,
+     "pay": 11,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 1",
+    "capital": 161739523,
+    "supply": 1048899983,
+    "contracts": 5820000,
+    "mark": 50000000,
+    "shares": 44391,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 44391,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 2",
+    "capital": 1140219417,
+    "supply": 419380598,
+    "contracts": 3420000,
+    "mark": 50000000,
+    "shares": 169650272,
+    "minOut": 410905646,
+    "flags": 2,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 169650272,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 3",
+    "capital": 810728493,
+    "supply": 1494623764,
+    "contracts": 2060000,
+    "mark": 50000000,
+    "shares": 429912,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 38228493,
+     "burned": 429912,
+     "kept": 0,
+     "gross": 233197,
+     "fee": 467,
+     "pay": 232730,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 4",
+    "capital": 1900687350,
+    "supply": 1862208494,
+    "contracts": 2880000,
+    "mark": 50000000,
+    "shares": 1333970620,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 820687350,
+     "burned": 804072776,
+     "kept": 529897844,
+     "gross": 820687349,
+     "fee": 1641375,
+     "pay": 819045974,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 5",
+    "capital": 1686494395,
+    "supply": 302731962,
+    "contracts": 4960000,
+    "mark": 50000000,
+    "shares": 1698649,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1698649,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 6",
+    "capital": 1368459814,
+    "supply": 1145055072,
+    "contracts": 540000,
+    "mark": 50000000,
+    "shares": 146859123,
+    "minOut": 17459911,
+    "flags": 2,
+    "expected": {
+     "free": 1165959814,
+     "burned": 146859123,
+     "kept": 0,
+     "gross": 175511914,
+     "fee": 351024,
+     "pay": 175160890,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 7",
+    "capital": 1994174408,
+    "supply": 881487559,
+    "contracts": 620000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1761674408,
+     "burned": 1,
+     "kept": 0,
+     "gross": 2,
+     "fee": 1,
+     "pay": 1,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 8",
+    "capital": 515603918,
+    "supply": 575692802,
+    "contracts": 4500000,
+    "mark": 50000000,
+    "shares": 136397428,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 136397428,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 9",
+    "capital": 1522229580,
+    "supply": 1918074468,
+    "contracts": 3580000,
+    "mark": 50000000,
+    "shares": 178635,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 179729580,
+     "burned": 178635,
+     "kept": 0,
+     "gross": 141768,
+     "fee": 284,
+     "pay": 141484,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 10",
+    "capital": 646280309,
+    "supply": 197307943,
+    "contracts": 5960000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 11",
+    "capital": 1941874458,
+    "supply": 1337518861,
+    "contracts": 840000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1626874458,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 12",
+    "capital": 1137748231,
+    "supply": 255992495,
+    "contracts": 340000,
+    "mark": 50000000,
+    "shares": 7797,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1010248231,
+     "burned": 7797,
+     "kept": 0,
+     "gross": 34653,
+     "fee": 70,
+     "pay": 34583,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 13",
+    "capital": 614610795,
+    "supply": 1286720408,
+    "contracts": 2120000,
+    "mark": 50000000,
+    "shares": 1149891582,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1149891582,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 14",
+    "capital": 1479532057,
+    "supply": 443953151,
+    "contracts": 6300000,
+    "mark": 50000000,
+    "shares": 309707454,
+    "minOut": 199479170,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 309707454,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 15",
+    "capital": 1706726541,
+    "supply": 1143453099,
+    "contracts": 4620000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 2,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 16",
+    "capital": 1215955748,
+    "supply": 568765504,
+    "contracts": 20000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 1208455748,
+     "burned": 1,
+     "kept": 0,
+     "gross": 2,
+     "fee": 1,
+     "pay": 1,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 17",
+    "capital": 1046950300,
+    "supply": 1046068799,
+    "contracts": 5280000,
+    "mark": 50000000,
+    "shares": 666217177,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 666217177,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 18",
+    "capital": 767210887,
+    "supply": 1625795338,
+    "contracts": 6140000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 2,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 19",
+    "capital": 507344058,
+    "supply": 1770296295,
+    "contracts": 6100000,
+    "mark": 50000000,
+    "shares": 1365750,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1365750,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 20",
+    "capital": 60766418,
+    "supply": 1292207996,
+    "contracts": 4540000,
+    "mark": 50000000,
+    "shares": 749525204,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 749525204,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 21",
+    "capital": 1069623790,
+    "supply": 807664366,
+    "contracts": 680000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 814623790,
+     "burned": 1,
+     "kept": 0,
+     "gross": 1,
+     "fee": 1,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is paid"
+    }
+   },
+   {
+    "name": "drawn 22",
+    "capital": 1879737938,
+    "supply": 1166622382,
+    "contracts": 5280000,
+    "mark": 50000000,
+    "shares": 894615,
+    "minOut": 306682,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 894615,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 23",
+    "capital": 636822141,
+    "supply": 860926136,
+    "contracts": 6520000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 1,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 24",
+    "capital": 442583137,
+    "supply": 1252151525,
+    "contracts": 6740000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 25",
+    "capital": 1331904107,
+    "supply": 1641846768,
+    "contracts": 4440000,
+    "mark": 50000000,
+    "shares": 924944832,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 924944832,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 26",
+    "capital": 1912080004,
+    "supply": 1770958940,
+    "contracts": 620000,
+    "mark": 50000000,
+    "shares": 38500,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1679580004,
+     "burned": 38500,
+     "kept": 0,
+     "gross": 41567,
+     "fee": 84,
+     "pay": 41483,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 27",
+    "capital": 480253051,
+    "supply": 599429039,
+    "contracts": 2620000,
+    "mark": 50000000,
+    "shares": 123970803,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 123970803,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 28",
+    "capital": 1404376207,
+    "supply": 1367208119,
+    "contracts": 1420000,
+    "mark": 50000000,
+    "shares": 396348235,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 871876207,
+     "burned": 396348235,
+     "kept": 0,
+     "gross": 407123116,
+     "fee": 814247,
+     "pay": 406308869,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 29",
+    "capital": 460077845,
+    "supply": 1518343341,
+    "contracts": 1460000,
+    "mark": 50000000,
+    "shares": 534089837,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 534089837,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 30",
+    "capital": 1523692503,
+    "supply": 1458534190,
+    "contracts": 4020000,
+    "mark": 50000000,
+    "shares": 650622,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 16192503,
+     "burned": 650622,
+     "kept": 0,
+     "gross": 679687,
+     "fee": 1360,
+     "pay": 678327,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 31",
+    "capital": 1886106347,
+    "supply": 1323456409,
+    "contracts": 5980000,
+    "mark": 50000000,
+    "shares": 1215290440,
+    "minOut": 718124716,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1215290440,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 32",
+    "capital": 1835305394,
+    "supply": 494000317,
+    "contracts": 3500000,
+    "mark": 50000000,
+    "shares": 307064,
+    "minOut": 963539,
+    "flags": 2,
+    "expected": {
+     "free": 522805394,
+     "burned": 307064,
+     "kept": 0,
+     "gross": 1140801,
+     "fee": 2282,
+     "pay": 1138519,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 33",
+    "capital": 1606621106,
+    "supply": 1102150076,
+    "contracts": 5520000,
+    "mark": 50000000,
+    "shares": 710854318,
+    "minOut": 0,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 710854318,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 34",
+    "capital": 1971133745,
+    "supply": 382231052,
+    "contracts": 2500000,
+    "mark": 50000000,
+    "shares": 277242548,
+    "minOut": 881680873,
+    "flags": 3,
+    "expected": {
+     "free": 1033633745,
+     "burned": 200436380,
+     "kept": 76806168,
+     "gross": 1033633741,
+     "fee": 2067268,
+     "pay": 1031566473,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 35",
+    "capital": 1756298604,
+    "supply": 388733800,
+    "contracts": 20000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 1748798604,
+     "burned": 1,
+     "kept": 0,
+     "gross": 4,
+     "fee": 1,
+     "pay": 3,
+     "forfeit": 0,
+     "returned": null
+    }
+   },
+   {
+    "name": "drawn 36",
+    "capital": 263554791,
+    "supply": 764728456,
+    "contracts": 2400000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 37",
+    "capital": 826003436,
+    "supply": 1231782638,
+    "contracts": 4400000,
+    "mark": 50000000,
+    "shares": 1,
+    "minOut": 0,
+    "flags": 3,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 1,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 38",
+    "capital": 977136329,
+    "supply": 859085958,
+    "contracts": 3400000,
+    "mark": 50000000,
+    "shares": 577562275,
+    "minOut": 0,
+    "flags": 0,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 577562275,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   },
+   {
+    "name": "drawn 39",
+    "capital": 1535554969,
+    "supply": 1183379490,
+    "contracts": 6900000,
+    "mark": 50000000,
+    "shares": 413469,
+    "minOut": 50109,
+    "flags": 1,
+    "expected": {
+     "free": 0,
+     "burned": 0,
+     "kept": 413469,
+     "gross": 0,
+     "fee": 0,
+     "pay": 0,
+     "forfeit": 0,
+     "returned": "nothing is free"
+    }
+   }
+  ]
+ }
+]
