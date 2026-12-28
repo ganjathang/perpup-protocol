@@ -13,6 +13,11 @@ fn built(value: &serde_json::Value) -> Instruction {
 }
 
 impl World {
+    /// The capital that a graduation of mint A's curve starts with, or has started with.
+    fn capital_to_come(&self) -> u64 {
+        let c = self.curve(&site_a());
+        if c.phase() == GRADUATED { c.u(crv::CAPITAL_PAID) } else { self.terms(2 * DEPTH).reserve }
+    }
     /// What `client/graduation-vectors.mjs` builds for this world.
     fn from_client(&self, pool: Option<&Pool>) -> serde_json::Value {
         let site = site_a();
@@ -32,7 +37,7 @@ impl World {
             "curve": { "mint": text(site.mint), "terms": site.terms.named(), "epoch": site.epoch, "unit": 1, "shareMint": text(self.curve(&site).key(crv::SHARES)), "number": "7" },
             "terms": {
                 "payer": text(keeper().pubkey()), "rentBase": rent_base.to_string(), "rentPerByte": rent_per_byte.to_string(), "version": version.to_string(),
-                "instanceFund": self.rent(320).to_string(), "price": PRICE.to_string(), "depth": (2 * DEPTH).to_string(), "cash": RESERVE.to_string(),
+                "instanceFund": self.rent(320).to_string(), "price": PRICE.to_string(), "depth": (2 * DEPTH).to_string(), "cash": self.capital_to_come().to_string(),
             },
             "pool": pool.map(|p| self.data(p.key).iter().map(|b| format!("{b:02x}")).collect::<String>()),
         });

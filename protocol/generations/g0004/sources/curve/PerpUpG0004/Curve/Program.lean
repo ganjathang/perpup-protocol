@@ -30,8 +30,8 @@ abbrev aliasNoLastMarket : UInt64 := 12 * 256 + 7
   if op == 0 then
     withAccounts input arr 13 71 aliasNoLastMarket
     openCurve arr data program
-  else if op == 1 then
-    withAccounts input arr 10 29 noAlias
+  else if op == 2 then
+    withAccounts input arr 10 35 noAlias
     buy arr data program
   else if op == 3 then
     withAccounts input arr 9 18 noAlias
@@ -78,7 +78,7 @@ def entrypoint (raw : Ptr) : SolanaM Unit := do
   storeU64 input 24 ix.len
   storeU64 input 32 program
   let op ← loadU8 ix.ptr 0
-  if op == 0 || op == 1 || op == 3 || op == 5 then runTrade input arr op
+  if op == 0 || op == 2 || op == 3 || op == 5 then runTrade input arr op
   else if op == 12 || op == 13 then runReset input arr op
   else if op == 30 then runHandover input arr
   else if op == 31 then runFinalize input

@@ -30,27 +30,20 @@ fn step_open_at(world: &mut World, site: &Site) -> Step {
     step
 }
 
-fn step_buy(world: &mut World, site: &Site, user: &str, spend: u64) -> Step {
+fn step_buy(world: &mut World, site: &Site, user: &str, net: u64) -> Step {
     let mut c = world.curve(site);
     let mint = c.key(crv::SHARES);
     let account = world.share_account(user, mint);
-    let step = Step::new(ix_buy(world, site, user, spend), Some(wallet(user))).named(format!("BuyV1 {user} {spend}"));
+    let step = Step::new(ix_buy(world, site, user, net), Some(wallet(user))).named(format!("Buy {user} {net}"));
     let supply = world.supply(mint);
-    let p = match c.purchase(spend) {
-        Err(1172) => return step.refused(1172),
-        _ if supply == 0 && c.0[crv::OVERTAKEN] == 1 => return step.refused(1198),
-        _ if supply == 0 && c.u(crv::RESERVE) > 0 => return step.refused(1171),
-        Err(code) => return step.refused(code),
-        Ok(p) => p,
-    };
-    assert!(p.net + p.fee <= spend, "the fee is inside the maximum spend");
+    let p = match c.purchase(net, supply) { Err(code) => return step.refused(code), Ok(p) => p };
     c.bind(world.destination(site));
     c.bought(&p, world.now().1);
     let after = |k, delta: i128| world.with_tokens(k, (i128::from(world.tokens(k)) + delta) as u64);
-    let (net, fee, minted) = (i128::from(p.net), i128::from(p.fee), i128::from(p.minted));
+    let (net, fees, minted) = (i128::from(p.net), i128::from(p.fee + p.entry), i128::from(p.minted));
     let wrote = vec![
-        (site.key, c.0, "curve"), (site.escrow(), after(site.escrow(), net), "reserve escrow"), (site.fee_escrow(), after(site.fee_escrow(), fee), "fee escrow"),
-        (quote_of(user), after(quote_of(user), -net - fee), "buyer's quote account"), (account, after(account, minted), "buyer's share account"),
+        (site.key, c.0, "curve"), (site.escrow(), after(site.escrow(), net), "reserve escrow"), (site.fee_escrow(), after(site.fee_escrow(), fees), "fee escrow"),
+        (quote_of(user), after(quote_of(user), -net - fees), "buyer's quote account"), (account, after(account, minted), "buyer's share account"),
         (mint, world.with_supply(mint, supply + p.minted), "share mint"),
     ];
     Step { wrote, ..step }
@@ -65,10 +58,10 @@ fn step_sell(world: &mut World, site: &Site, user: &str, shares: u64, accept_zer
     let s = match c.sale(shares, supply, accept_zero) { Err(code) => return step.refused(code), Ok(s) => s };
     c.sold(shares, supply, &s);
     let after = |k, delta: i128| world.with_tokens(k, (i128::from(world.tokens(k)) + delta) as u64);
-    let (out, fee) = (i128::from(s.out), i128::from(s.fee));
+    let (out, fee, part) = (i128::from(s.out), i128::from(s.fee), i128::from(s.part));
     let wrote = vec![
-        (site.key, c.0, "curve"), (site.escrow(), after(site.escrow(), -out), "reserve escrow"), (site.fee_escrow(), after(site.fee_escrow(), fee), "fee escrow"),
-        (quote_of(user), after(quote_of(user), out - fee), "seller's quote account"), (account, after(account, -i128::from(shares)), "seller's share account"),
+        (site.key, c.0, "curve"), (site.escrow(), after(site.escrow(), -out), "reserve escrow"), (site.fee_escrow(), after(site.fee_escrow(), fee - part), "fee escrow"),
+        (quote_of(user), after(quote_of(user), out - fee + part), "seller's quote account"), (account, after(account, -i128::from(shares)), "seller's share account"),
         (mint, world.with_supply(mint, supply - shares), "share mint"),
     ];
     Step { wrote, ..step }
@@ -90,9 +83,9 @@ fn step_recovery(world: &mut World, site: &Site) -> Step {
     if c.phase() != OPEN { return step.refused(1182); }
     if world.supply(c.key(crv::SHARES)) != 0 { return step.refused(1193); }
     let reserve = c.u(crv::RESERVE);
-    c.restart();
-    c.count(crv::OWNERLESS_ACCRUED, reserve);
-    c.add(crv::OWNERLESS_HELD, reserve);
+    c.ownerless(reserve + c.u(crv::POT));
+    c.set(crv::POT, 0);
+    c.emptied();
     let wrote = vec![
         (site.key, c.0, "curve"), (site.escrow(), world.with_tokens(site.escrow(), world.tokens(site.escrow()) - reserve), "reserve escrow"),
         (site.fee_escrow(), world.with_tokens(site.fee_escrow(), world.tokens(site.fee_escrow()) + reserve), "fee escrow"),
@@ -100,7 +93,7 @@ fn step_recovery(world: &mut World, site: &Site) -> Step {
     Step { wrote, ..step }
 }
 
-/// The four amounts of a sweep from the opening balances and the opening ledger.
+/// The amounts of a sweep from the opening balances and the opening ledger. What holders and pool have there stays.
 fn step_sweep(world: &mut World, site: &Site) -> Step {
     let mut c = world.curve(site);
     let step = Step::new(ix_sweep(site), None);
@@ -117,14 +110,13 @@ fn step_sweep(world: &mut World, site: &Site) -> Step {
         settle(site.escrow(), reserve, "reserve escrow");
     }
     if world.exists(site.fee_escrow()) {
-        let (held, ownerless) = (c.u(crv::BUFFER), c.u(crv::OWNERLESS_HELD));
-        let fees = if graduated { held } else { held.saturating_sub(c.buffer_due()) };
-        c.count(crv::PAID_DONATIONS, world.tokens(site.fee_escrow()) - held - ownerless);
-        c.count(crv::PAID_OWNERLESS, ownerless);
+        let kept = c.fees_kept();
+        c.count(crv::PAID_DONATIONS, world.tokens(site.fee_escrow()) - kept - c.fees_due());
+        c.count(crv::PAID_FEES, c.u(crv::PROTOCOL));
+        c.count(crv::PAID_OWNERLESS, c.u(crv::OWNERLESS_HELD));
+        c.set(crv::PROTOCOL, 0);
         c.set(crv::OWNERLESS_HELD, 0);
-        c.count(crv::PAID_FEES, fees);
-        c.sub(crv::BUFFER, fees);
-        settle(site.fee_escrow(), held - fees, "fee escrow");
+        settle(site.fee_escrow(), kept, "fee escrow");
     }
     wrote.extend([(site.key, c.0, "curve"), (treasury(), world.with_tokens(treasury(), world.tokens(treasury()) + paid), "treasury")]);
     Step { wrote, also: vec![opener().pubkey()], ..step }
@@ -147,5 +139,5 @@ fn check_ledger(steps: &mut Steps, world: &World, site: &Site, at: &str) {
     let c = world.curve(site);
     let wrong = c.violations(world.tokens(site.escrow()), world.tokens(site.fee_escrow()));
     steps.check(wrong.is_empty(), format!("{at}: the ledger rules hold {}", wrong.join(", ")).trim_end());
-    steps.check(c.nonce() == 0 && c.key(crv::SHARES) == site.shares(0), &format!("{at}: share mint and nonce are those of the opening"));
+    steps.check(c.key(crv::SHARES) == site.shares(0), &format!("{at}: the share mint is that of the opening"));
 }

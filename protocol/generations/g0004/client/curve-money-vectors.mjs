@@ -24,7 +24,7 @@ function recorder(name, terms) {
     steps.push({step: kind, args, result, state});
     return {...result, state};
   };
-  const bound = () => ({epoch: state.epoch, resetNonce: state.resetNonce, release: state.supply === 0n ? state.head : state.bound});
+  const bound = () => ({epoch: state.epoch, release: state.supply === 0n ? state.head : state.bound});
   return {
     step,
     get state() { return state; },
@@ -56,7 +56,11 @@ function life(target, curveFee) {
 
 function limits() {
   const c = recorder('limits met exactly and missed by one', {target: 10_000n * USDC, curveFee: 100n});
+  c.buy(USDC, {epoch: 1n});            // another curve of the offer
+  c.buy(USDC, {release: 2n});          // not the newest release
   c.buy(3_000n * USDC);
+  c.buy(USDC, {epoch: 1n});
+  c.buy(USDC, {release: 2n});          // not the one that the curve is bound to
   const probe = STEPS.purchase(c.state, c.buyArgs(500n * USDC));
   c.buy(500n * USDC, {maxSpend: probe.total - 1n});
   c.buy(500n * USDC, {minShares: probe.minted + 1n});
@@ -86,6 +90,15 @@ function tinyTrades() {
   return c.case();
 }
 
+/** The entry is rounded up, so a purchase of one unit can pay one unit of entry: its whole amount again. */
+function smallestEntry() {
+  const c = recorder('a purchase of one unit pays an entry of one unit', {target: USDC, curveFee: 100n});
+  c.buy(500_000n);
+  c.buy(1n, {maxSpend: 2n});
+  c.buy(1n, {maxSpend: 3n, minShares: 199n});
+  return c.case();
+}
+
 function strangersSweep() {
   const c = recorder('a sweep by anyone leaves the part of the holders', {target: 10_000n * USDC, curveFee: 300n});
   const bought = c.buy(4_000n * USDC);
@@ -103,9 +116,13 @@ function emptied(name, {burned = false, overtaken = false, byReset = false}) {
   c.buy(1_000n * USDC);
   if (overtaken) { c.step('newRelease'); c.step('takeover'); }
   if (byReset) {
+    // Signed before the burn, with no room in its limits.
+    const quoted = STEPS.purchase(c.state, c.buyArgs(USDC));
+    const signed = c.buyArgs(USDC, {maxSpend: quoted.total, minShares: quoted.minted});
     c.step('burn', {shares: c.state.supply});
-    c.buy(USDC);                       // no holders
+    c.step('purchase', signed);        // no holders
     c.step('reset');
+    c.step('purchase', signed);        // within the same limits, or refused after an overtaking
   } else {
     if (burned) c.step('burn', {shares: c.state.supply / 3n});
     c.sell(c.state.supply);
@@ -131,7 +148,7 @@ function graduation(name, {limited = false, short = false}) {
 function curveCases() {
   return [
     ...TARGETS.flatMap(target => FEES.map(fee => life(target, fee))),
-    limits(), tinyTrades(), strangersSweep(),
+    limits(), tinyTrades(), smallestEntry(), strangersSweep(),
     soldOut('a sale of everything, smallest amounts', {target: USDC, curveFee: 80n}, 2n, 2n),
     soldOut('a sale of everything, largest target and fee', {target: TARGETS[2], curveFee: 9_999n}, TARGETS[2] - 1n),
     emptied('last sale', {}),
@@ -152,7 +169,7 @@ function offerCases() {
 }
 
 export function vectors() {
-  const purchase = {net: 5n * USDC, maxSpend: 6n * USDC, minShares: 1n, epoch: 2n, resetNonce: 0n, release: 3n};
+  const purchase = {net: 5n * USDC, maxSpend: 6n * USDC, minShares: 1n, epoch: 2n, release: 3n};
   return {offers: offerCases(), purchase: {...purchase, data: purchaseData(purchase).toString('hex')}, curves: curveCases()};
 }
 

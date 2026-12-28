@@ -391,10 +391,11 @@ theorem sweep_escrow_guard {arr c source amount : UInt64} {u : Unit} {s t : SvmS
     exact first.more (by omega)
 
 /-- Writes to the curve's counters leave the phase byte. -/
-theorem counted {u : SvmState} {x o v : UInt64} (a : Account x) (l : o.toNat ≤ 512) (d : 9 ≤ o.toNat) :
+theorem counted {u : SvmState} {x o v : UInt64} (a : Account x) (l : o.toNat ≤ 640) (d : 9 ≤ o.toNat) :
     (u.writeU64 (x + 88 + o) v).mem (x + 88 + Crv.phase) = u.mem (x + 88 + Crv.phase) := by
   have big := a.2
-  have e1 := record_at a l
+  have e1 := CurveRecord.field_at a l
+  have e1 : (x + 88 + o).toNat = x.toNat + 88 + o.toNat := e1
   have e2 : (x + 88 + Crv.phase).toNat = x.toNat + 88 + 8 := record_at a (by decide)
   exact (wrote64 u (by omega)).mem _ (by omega)
 
@@ -402,40 +403,22 @@ theorem committed_phase {x plan : UInt64} {u : Unit} {s t : SvmState} (a : Accou
     t.mem (x + 88 + Crv.phase) = s.mem (x + 88 + Crv.phase) := by
   steps [commitSweep, Curve.count] at h
   obtain rfl := h
-  rw [counted (o := Crv.buffer) a (by decide) (by decide), counted (o := Crv.ownerlessHeld) a (by decide) (by decide),
+  rw [counted (o := Crv.protocol) a (by decide) (by decide), counted (o := Crv.ownerlessHeld) a (by decide) (by decide),
     counted (o := Crv.paidFees) a (by decide) (by decide), counted (o := Crv.paidOwnerless) a (by decide) (by decide),
     counted (o := Crv.paidDonations) a (by decide) (by decide)]
 
 theorem planned_reserve {a c plan : UInt64} {u : Unit} {s t : SvmState} (h : planReserve a c plan s = .ok u t)
-    (w : plan.toNat + 32 < 2 ^ 64) : Wrote plan.toNat 32 s t := by
+    (w : plan.toNat + 24 < 2 ^ 64) : Wrote plan.toNat 24 s t := by
   steps [planReserve, Curve.balance] at h
   obtain ⟨-, rfl⟩ := h
-  have k := in64 (o := 0) (v := s.readU64 (AccountView.dataPtr a + Tok.amount) - s.readU64 (c + Crv.reserve)) (n := 32) (s := s) (by decide) w
+  have k := in64 (o := 0) (v := s.readU64 (AccountView.dataPtr a + Tok.amount) - s.readU64 (c + Crv.reserve)) (n := 24) (s := s) (by decide) w
   rwa [UInt64.add_zero] at k
 
 theorem planned_fees {a c plan : UInt64} {u : Unit} {s t : SvmState} (h : planFees a c plan s = .ok u t)
-    (w : plan.toNat + 32 < 2 ^ 64) : Wrote plan.toNat 32 s t := by
-  unfold planFees at h
-  obtain ⟨_, x1, e1, h1⟩ := bind_ok.mp h
-  obtain rfl := (reads e1).symm
-  obtain ⟨_, x2, e2, h2⟩ := bind_ok.mp h1
-  obtain rfl := (reads e2).symm
-  obtain ⟨_, x3, e3, h3⟩ := bind_ok.mp h2
-  obtain rfl := (reads e3).symm
-  obtain ⟨_, x4, e4, h4⟩ := bind_ok.mp h3
-  obtain rfl := (reads e4).symm
-  obtain ⟨_, x5, e5, h5⟩ := bind_ok.mp h4
-  obtain rfl := (reads e5).symm
-  obtain ⟨_, x6, e6, h6⟩ := bind_ok.mp h5
-  obtain rfl := (reads e6).symm
-  obtain ⟨_, x7, e7, h7⟩ := bind_ok.mp h6
-  obtain rfl := (reads e7).symm
-  obtain ⟨_, x8, e8, h8⟩ := bind_ok.mp h7
-  obtain ⟨_, x9, e9, h9⟩ := bind_ok.mp h8
-  obtain rfl := store64_ok.mp e8
-  obtain rfl := store64_ok.mp e9
-  obtain rfl := store64_ok.mp h9
-  exact ((in64 (o := Plan.feeOut) (by decide) w).also (in64 (o := Plan.feeSurplus) (by decide) w)).also (in64 (o := Plan.feeHeld) (by decide) w)
+    (w : plan.toNat + 24 < 2 ^ 64) : Wrote plan.toNat 24 s t := by
+  steps [planFees, feesKept, Curve.balance, Curve.add] at h
+  obtain ⟨-, -, -, -, -, rfl⟩ := h
+  exact (in64 (o := Plan.feeOut) (by decide) w).also (in64 (o := Plan.feeSurplus) (by decide) w)
 
 /-- A step that runs only if `b` holds, before what follows in both cases. -/
 theorem maybe {b : Bool} {m : SolanaM Unit} {k : Unit → SolanaM Unit} {u : Unit} {s t : SvmState}
@@ -523,35 +506,33 @@ theorem sweep_phase {big : UInt64 → Nat} {arr program : UInt64} {u : Unit} {s 
   obtain ⟨feesLive, x18, q18, h18⟩ := bind_ok.mp h17
   obtain rfl := (reads q18).symm
   obtain ⟨plan, x19, al, h19⟩ := bind_ok.mp h18
-  obtain ⟨e, sp, us'⟩ := alloc_ok al (by decide) (by show 32 ≤ _; omega)
-  change plan.toNat + 32 = _ at e
+  obtain ⟨e, sp, us'⟩ := alloc_ok al (by decide) (by show 24 ≤ _; omega)
+  change plan.toNat + 24 = _ at e
   have set19 : settingOf x19 = settingOf s := (setting_ok al).trans set3
-  have w : plan.toNat + 32 < 2 ^ 64 := by omega
+  have w : plan.toNat + 24 < 2 ^ 64 := by omega
   obtain ⟨_, y1, k1, h20⟩ := bind_ok.mp h19
   obtain ⟨_, y2, k2, h21⟩ := bind_ok.mp h20
-  obtain ⟨_, y3, k3, h22⟩ := bind_ok.mp h21
-  have w1 : Wrote plan.toNat 32 x19 y3 := by
+  have w1 : Wrote plan.toNat 24 x19 y2 := by
     obtain rfl := store64_ok.mp k1
     obtain rfl := store64_ok.mp k2
-    obtain rfl := store64_ok.mp k3
-    exact ((in64 (o := Plan.reserveOut) (by decide) w).also (in64 (o := Plan.feeSurplus) (by decide) w)).also (in64 (o := Plan.feeHeld) (by decide) w)
-  have set22 : settingOf y3 = settingOf s := (setting_ok k3).trans ((setting_ok k2).trans ((setting_ok k1).trans set19))
-  clear h h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21
-  dsimp only at h22
-  obtain ⟨y4, k4, h23⟩ := maybe h22
+    exact (in64 (o := Plan.reserveOut) (by decide) w).also (in64 (o := Plan.feeSurplus) (by decide) w)
+  have set22 : settingOf y2 = settingOf s := (setting_ok k2).trans ((setting_ok k1).trans set19)
+  clear h h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20
+  dsimp only at h21
+  obtain ⟨y4, k4, h23⟩ := maybe h21
   obtain ⟨y5, k5, h24⟩ := maybe h23
   obtain ⟨y6, k6, h25⟩ := maybe_with h24
   obtain ⟨y7, k7, h26⟩ := maybe_with h25
-  have w4 : Wrote plan.toNat 32 y3 y4 ∧ settingOf y4 = settingOf s := by
+  have w4 : Wrote plan.toNat 24 y2 y4 ∧ settingOf y4 = settingOf s := by
     rcases k4 with ⟨_, k⟩ | rfl
     · exact ⟨planned_reserve k w, (setting_ok k).trans set22⟩
     · exact ⟨⟨fun _ _ => rfl, rfl, rfl⟩, set22⟩
-  have w5 : Wrote plan.toNat 32 y4 y5 ∧ settingOf y5 = settingOf s := by
+  have w5 : Wrote plan.toNat 24 y4 y5 ∧ settingOf y5 = settingOf s := by
     rcases k5 with ⟨_, k⟩ | rfl
     · exact ⟨planned_fees k w, (setting_ok k).trans w4.2⟩
     · exact ⟨⟨fun _ _ => rfl, rfl, rfl⟩, w4.2⟩
-  have u5 : Uses 200 s y5 := (us.trans us').wrote ((w1.also w4.1).also w5.1) (by omega)
-  have g5 : Guard (Slots s arr 7) (At s arr swept) 200 s y5 := guard_uses sub u5 w5.2 top
+  have u5 : Uses 192 s y5 := (us.trans us').wrote ((w1.also w4.1).also w5.1) (by omega)
+  have g5 : Guard (Slots s arr 7) (At s arr swept) 192 s y5 := guard_uses sub u5 w5.2 top
   have step {v v' : SvmState} {j a : UInt64} {r : Unit} {n : Nat} (g : Guard (Slots s arr 7) (At s arr swept) n s v) (few : n ≤ 2000)
       (js : j = 1 ∨ j = 2) (k : sweepEscrow arr (s.readU64 (arr + 8 * 0) + 88) (s.readU64 (arr + 8 * j)) a v = .ok r v') :
       Guard (Slots s arr 7) (At s arr swept) (n + 1024) s v' := by
@@ -562,11 +543,11 @@ theorem sweep_phase {big : UInt64 → Nat} {arr program : UInt64} {u : Unit} {s 
     refine g.trans (q.mono ?_ ?_ sub)
     · rintro _ ⟨i, l, rfl⟩; exact ⟨i, l, inp.same ran i l⟩
     · rintro _ ⟨i, m, rfl⟩; exact ⟨i, m, inp.same ran i (small i m)⟩
-  have g6 : Guard (Slots s arr 7) (At s arr swept) 1224 s y6 := by
+  have g6 : Guard (Slots s arr 7) (At s arr swept) 1216 s y6 := by
     rcases k6 with ⟨_, _, k⟩ | rfl
     · exact step g5 (by decide) (.inl rfl) k
     · exact g5.more (by decide)
-  have g7 : Guard (Slots s arr 7) (At s arr swept) 2248 s y7 := by
+  have g7 : Guard (Slots s arr 7) (At s arr swept) 2240 s y7 := by
     rcases k7 with ⟨_, _, k⟩ | rfl
     · exact step g6 (by decide) (.inr rfl) k
     · exact g6.more (by decide)

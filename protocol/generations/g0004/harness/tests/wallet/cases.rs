@@ -15,8 +15,8 @@ const TARGET_BUFFER_BPS: u64 = 80;
 const VIRTUAL_QUOTE: u64 = 9_500_000_000;
 const VIRTUAL_SHARES: u64 = 2_000_000_000_000;
 const CURVE_FEE_BPS: u64 = 95;
-/// What the three buyers of the fixture spend at most, the last one more than the curve takes.
-const SPENDS: [u64; 3] = [10_000_000, 5_000_003, 2 * TARGET];
+/// The net amounts of the three buyers of the fixture, the last one more than the curve takes.
+const PURCHASES: [u64; 3] = [10_000_000, 5_000_003, 2 * TARGET];
 /// The mark at graduation.
 const GRADUATION_MARK: u64 = 50_000_000;
 /// Errors of the runtime, as `Outcome` shows them.
@@ -263,17 +263,26 @@ fn an_unfunded_request_needs_a_wallet_address_without_data() {
     assert_eq!((world.lamports(request), world.lamports(holder.address())), (world.rent(208), lamports - world.rent(208)));
 }
 
-/// The shares that the fixture's purchases mint: each takes the spend without its fee, at most what is left to the
-/// target, for `net * virtualShares / (virtualQuote + net)` shares.
-fn founding_supply() -> u64 {
+/// What the fixture's purchases leave: the shares they mint, and what holders and pool have in the fees beyond the
+/// buffer. Each purchase takes `net` for `net * virtualShares / (virtualQuote + net)` shares. Its fee fills the buffer
+/// up to 80 basis points of the reserve; four fifths of the rest are the holders', to whom a buyer also pays the
+/// entry. No purchase here comes near the cap of the pot.
+fn founding() -> (u64, u64) {
     let (mut quote, mut shares, mut minted) = (VIRTUAL_QUOTE, VIRTUAL_SHARES, 0);
-    for spend in SPENDS {
-        let net = part(spend, 10_000, 10_000 + CURVE_FEE_BPS).min(TARGET - (quote - VIRTUAL_QUOTE));
+    let (mut buffer, mut shared, mut entries) = (0, 0, 0);
+    for wanted in PURCHASES {
+        let net = wanted.min(TARGET - (quote - VIRTUAL_QUOTE));
         let out = part(net, shares, quote + net);
+        let pot = entries + shared - shared / 5;
+        if minted > 0 { entries += u64::try_from((u128::from(pot) * u128::from(out)).div_ceil(u128::from(minted))).unwrap(); }
         (quote, shares, minted) = (quote + net, shares - out, minted + out);
+        let fee = (net * CURVE_FEE_BPS).div_ceil(10_000);
+        let filled = fee.min(part(quote - VIRTUAL_QUOTE, TARGET_BUFFER_BPS, 10_000) - buffer);
+        buffer += filled;
+        shared += fee - filled;
     }
-    assert_eq!(quote - VIRTUAL_QUOTE, TARGET, "the purchases fill the curve");
-    minted
+    assert_eq!((quote - VIRTUAL_QUOTE, buffer), (TARGET, part(TARGET, TARGET_BUFFER_BPS, 10_000)), "the purchases fill the curve");
+    (minted, entries + shared - shared / 5)
 }
 
 /// What the redemption pays follows from the fixture: a curve of `TARGET`, the mark at graduation, the working
@@ -281,13 +290,13 @@ fn founding_supply() -> u64 {
 #[test]
 fn a_program_wallet_redeems_after_the_market_ended() {
     let (mut base, p) = World::graduated();
-    let (founding, mark) = (founding_supply(), base.mark(&p));
+    let ((founding, extra), mark) = (founding(), base.mark(&p));
     assert_eq!((base.total(&p), base.pool_supply(&p)), (founding, founding), "the shares of the curve's purchases");
     let buffer = TARGET * TARGET_BUFFER_BPS / 10_000;
-    assert_eq!((mark, base.capital(&p), base.u(p.market, mkt::BUFFER)), (GRADUATION_MARK, TARGET, buffer));
+    assert_eq!((mark, base.capital(&p), base.u(p.market, mkt::BUFFER)), (GRADUATION_MARK, TARGET + extra, buffer));
 
-    // a trader goes long one largest opening against the pool: a fifteenth of the reserve as notional
-    let largest = u64::try_from(u128::from(TARGET) * 1_000_000 / (15 * u128::from(mark))).unwrap();
+    // a trader goes long one largest opening against the pool: a fifteenth of the capital as notional
+    let largest = u64::try_from(u128::from(TARGET + extra) * 1_000_000 / (15 * u128::from(mark))).unwrap();
     let line = Line { depth: u64::MAX, half_spread: 20, skew: 3, slope: 800, max_oi: 2 * largest, base: largest };
     assert_eq!(base.capacity(&p), largest);
     base.trader("tom", 1_000 * USDC);
@@ -296,7 +305,7 @@ fn a_program_wallet_redeems_after_the_market_ended() {
     // the pool gets the price difference and pays its own fee; both fees go to the reward pot, four fifths of it back
     let own_fee = fee(largest, mark, TRADING_FEE_BPS);
     let reward = 2 * own_fee;
-    let capital = TARGET + difference(largest, price, mark) - own_fee + part(reward, POOL_SHARE_BPS, 10_000);
+    let capital = TARGET + extra + difference(largest, price, mark) - own_fee + part(reward, POOL_SHARE_BPS, 10_000);
 
     // the deposit pays for equity and buffer per share; the market then ends at the unchanged mark, and the buffer is
     // the pool's

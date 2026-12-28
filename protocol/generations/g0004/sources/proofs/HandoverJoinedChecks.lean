@@ -98,7 +98,7 @@ def ready : SvmState :=
   let s := (s.writeU16 (r + Curve.Rel.slotOffset) 208).writeU32 (r + Curve.Rel.evidenceMinSize) 304
   let s := putKey (putKey s (r + Curve.Rel.feedProgram) feedProgram) (r + Curve.Rel.quoteMint) quoteMint
   let s := putKey (putKey s (r + Curve.Rel.vault) vaultKey) (r + Curve.Rel.preState) dexKey
-  let s := putWords s [(base 18 + 88 + Price.publishTime, now), (base 9 + 88 + Curve.Mint.supply, 5000)]
+  let s := putWords s [(base 18 + 88 + Price.publishTime, now), (base 9 + 88 + Curve.Mint.supply, 3000000000)]
   let all := instructions (derived (LpCollectChecks.read (base 24 + 8)) s)
   let s := account s 28 0
     (Curve.INSTRUCTIONS_SYSVAR_0, Curve.INSTRUCTIONS_SYSVAR_1, Curve.INSTRUCTIONS_SYSVAR_2, Curve.INSTRUCTIONS_SYSVAR_3)
@@ -174,21 +174,24 @@ def ran (n a : SvmState) : Bool :=
       (0 :: written).all (fun j => shown (at' j) y (place j) a) && ordered x 15 101000 &&
       written.all fun j => y.readU64 (at' j + 80) == x.readU64 (at' j + 80)
 
-/-- What `graduate_joined` says, for a curve with a reserve of 1,000 and a buffer of 8 units of the quote coin. -/
+/-- What `graduate_joined` says, for a curve with a reserve of 1,000 and a buffer of 60 units of the quote coin. -/
 def told (s a t : SvmState) : Bool :=
   let at' (i : UInt64) := s.readU64 (arr + 8 * i) + 88
-  let reserve := s.readU64 (at' 24 + Curve.Crv.reserve)
-  let buffer := s.readU64 (at' 24 + Curve.Crv.target) * Curve.BUFFER_SEED_BPS / Curve.BPS
+  let nat (o : UInt64) := (s.readU64 (at' 24 + o)).toNat
   let was (i o : UInt64) := s.readU64 (at' i + o)
   let is (z : SvmState) (i o : UInt64) := z.readU64 (at' i + o)
-  reserve == 1000000000 && buffer == 8000000 &&
-    (is t 25 tokenAmount).toNat + reserve.toNat == (was 25 tokenAmount).toNat &&
-    (is t 26 tokenAmount).toNat + buffer.toNat == (was 26 tokenAmount).toNat &&
-    is t 9 Curve.Mint.supply == was 9 Curve.Mint.supply && was 9 Curve.Mint.supply != 0 &&
+  let reserve := nat Curve.Crv.reserve
+  let kept := nat Curve.Crv.buffer + (nat Curve.Crv.pot + nat Curve.Crv.poolPart)
+  let shares := (was 9 Curve.Mint.supply).toNat
+  let extra := min (nat Curve.Crv.pot + nat Curve.Crv.poolPart) (shares - nat Curve.Crv.target)
+  reserve == 1000000000 && kept == 60000000 && nat Curve.Crv.target ≤ shares &&
+    (is t 25 tokenAmount).toNat + reserve == (was 25 tokenAmount).toNat &&
+    (is t 26 tokenAmount).toNat + kept == (was 26 tokenAmount).toNat &&
+    is t 9 Curve.Mint.supply == was 9 Curve.Mint.supply &&
     s.readU64 (at' 8 - 8) == 0 && s.readU64 (at' 19 - 8) == 0 &&
-    is a 8 tokenAmount == reserve && is a 19 tokenAmount == buffer && is t 19 tokenAmount == 0 &&
-    is t 11 tokenAmount == was 11 tokenAmount + (reserve + buffer) &&
-    is t 15 Pfl.capital == reserve && is t 12 Mkt.buffer == is a 12 Mkt.buffer + buffer
+    (is a 8 tokenAmount).toNat == reserve + extra && (is a 19 tokenAmount).toNat + extra == kept && is t 19 tokenAmount == 0 &&
+    is t 11 tokenAmount == was 11 tokenAmount + (is a 8 tokenAmount + is a 19 tokenAmount) &&
+    is t 15 Pfl.capital == is a 8 tokenAmount && is t 12 Mkt.buffer == is a 12 Mkt.buffer + is a 19 tokenAmount
 
 /-- An accepted run through all parts of `Cut`, with the premises and the statement. -/
 def joins (s : SvmState) : Bool :=
