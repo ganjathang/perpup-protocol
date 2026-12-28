@@ -44,11 +44,13 @@ impl World {
     fn settles(&mut self, p: &Pool) { self.must(&[self.ix_settle_fees(p)], &[]); }
 }
 
-/// Whatever is settled when, a trade moves the same money: the distance from the mark to the pool, each fee into the
-/// market. All fees together are split as one sum, so nothing of them depends on the number of settlements.
+/// Whatever is settled when, a trade moves the distance from the mark to the pool and each fee into the market. The fees
+/// are the same, and all together are split as one sum, so nothing of them depends on the time of the settlement. The
+/// distance can: it follows the money that the pool has at the trade, and that is less while fees wait.
 #[test]
-fn the_time_of_the_settlement_changes_no_account_of_the_fees() {
+fn the_time_of_the_settlement_changes_no_fee_and_can_change_the_distance() {
     for fee in FEES {
+        let mut ways = vec![];
         for when in [Settles::Always, Settles::Late, Settles::AtTheEnd] {
             let (mut world, p) = World::graduated_at(fee, 0);
             for user in ["tom", "uma"] { world.trader(user, 1_000 * USDC); }
@@ -58,6 +60,7 @@ fn the_time_of_the_settlement_changes_no_account_of_the_fees() {
                 ("uma", true, false), ("uma", false, true)];
             let (mut all, mut distances, mut paid) = (0, 0, 0);
             let start = world.marked(&p, p.portfolio);
+            let mut moved: Vec<(u64, u64)> = vec![];
             for (i, (user, buys, closes)) in steps.into_iter().enumerate() {
                 let (mark, money, held) = (world.mark(&p), world.pool_equity(&p), world.contracts(&p, p.portfolio));
                 let pools_side = world.position(&p, p.portfolio).map_or(0, |l| l.side);
@@ -73,6 +76,7 @@ fn the_time_of_the_settlement_changes_no_account_of_the_fees() {
                 assert_eq!(world.marked(&p, p.portfolio) - before.0, i128::from(cost) - i128::from(pools), "{fee} {when:?} {i}: the pool");
                 assert_eq!(before.1 - world.marked(&p, portfolio_of(user)), i128::from(cost + takers), "{fee} {when:?} {i}: the trader");
                 assert_eq!(world.u(p.market, mkt::REWARD) - before.2, pools + takers, "{fee} {when:?} {i}: the fees");
+                moved.push((pools + takers, cost));
                 (all, distances, paid) = (all + pools + takers, distances + cost, paid + pools);
                 if when == Settles::Always || (when == Settles::Late && i == 4) { world.settles(&p); }
             }
@@ -81,7 +85,16 @@ fn the_time_of_the_settlement_changes_no_account_of_the_fees() {
             assert_eq!((world.u(p.key, pol::HELD), world.u(p.key, pol::FEE_CARRY)), (all - all * 8_000 / 10_000, all * 8_000 % 10_000), "{fee} {when:?}");
             assert_eq!(world.marked(&p, p.portfolio) - start, i128::from(distances + all * 8_000 / 10_000) - i128::from(paid), "{fee} {when:?}");
             assert!(world.sim.conserves(quote()));
+            println!("[measure] {fee} basis points, {when:?}: fee and distance of each trade {moved:?}");
+            ways.push(moved.into_iter().unzip::<u64, u64, Vec<_>, Vec<_>>());
         }
+        let [always, late, end] = ways.try_into().unwrap();
+        assert!(always.0 == late.0 && always.0 == end.0, "{fee}: the fees");
+        assert!((0..always.1.len()).all(|i| always.1[i] <= late.1[i] && late.1[i] <= end.1[i]), "{fee}: money that waits brings nobody closer to the mark");
+        // The third trade, in atoms.
+        let expected = if fee == 1_000 { [22_662, 22_663, 22_663] } else { [22_662; 3] };
+        assert_eq!([always.1[2], late.1[2], end.1[2]], expected, "{fee}: the distance");
+        assert_eq!(always.1 == end.1, fee == 10, "{fee}: all distances");
     }
 }
 
