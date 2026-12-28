@@ -10,12 +10,13 @@ import {pack, unpack} from './bytes.mjs';
 import {readonly, writable} from './instructions/metas.mjs';
 
 export {open} from './instructions/curve.mjs';
-export {clearRecommendation, markResolved, recommendMarket} from '../../g0003/client/instructions/register.mjs';
+export {markResolved} from '../../g0003/client/instructions/register.mjs';
 
 export const OP = {markEmptied: 13};
-/** The codes that are new here; the others are the released ones. */
+/** The codes that are new here; the others are the released ones, but for 1253 of the Register and 1343, 1345 and 1395 of the
+ * Verifier, which no instruction of this line returns. */
 export const ERRORS = {
-  register: {1278: 'AlreadyEmptied', 1279: 'MarketEmptied'},
+  register: {1278: 'AlreadyEmptied'},
   curve: {1199: 'OpeningChanged'},
   verifier: {1530: 'ShareMint', 1531: 'ShareSupply', 1532: 'LockedShares', 1533: 'PendingShares', 1534: 'OwedShares'},
 };
@@ -41,6 +42,13 @@ export function decodeMarketRecord(data) {
   const released = Buffer.from(data);
   if (released.length > EMPTIED_AT) released[EMPTIED_AT] = 0;
   return {...decodeAccount('marketInstance', released), emptied};
+}
+
+/** A coin's slot. The released layout names a key in 32 bytes that are reserved here and always zero. */
+export function decodeMintSlot(data) {
+  const {recommended, ...slot} = decodeAccount('mintSlot', data);
+  if (recommended !== NOBODY) throw new Error('mintSlot: the reserved bytes are not zero');
+  return slot;
 }
 
 /** What of a pool's shares still exists: the pool record's data and its share mint's. */

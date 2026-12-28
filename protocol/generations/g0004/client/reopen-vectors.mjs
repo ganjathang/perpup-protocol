@@ -4,13 +4,13 @@
 // What the client reads and builds for the state of one coin, for the harness to compare with what the
 // programs do. Usage: node reopen-vectors.mjs <inputs as JSON>
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
-import {decodeMarketRecord, markEmptied, newCurve, open, sharesOfPool} from './reopen.mjs';
+import {decodeMarketRecord, decodeMintSlot, markEmptied, newCurve, open, sharesOfPool} from './reopen.mjs';
 
 const input = JSON.parse(process.argv[2]);
 const bytes = hex => (hex ? Buffer.from(hex, 'hex') : null);
 const read = (kind, hex) => (hex ? decodeAccount(kind, bytes(hex)) : null);
 const record = input.record ? decodeMarketRecord(bytes(input.record)) : null;
-const slot = read('mintSlot', input.slot);
+const slot = input.slot ? decodeMintSlot(bytes(input.slot)) : null;
 const state = {
   config: read('config', input.config), slot, record,
   holder: read('curve', input.holder),

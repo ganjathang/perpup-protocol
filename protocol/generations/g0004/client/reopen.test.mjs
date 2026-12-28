@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {marketInstanceAddress, mintSlotAddress} from '../../g0003/client/addresses.mjs';
-import {decodeMarketRecord, hasNoShares, markEmptied, markResolved, newCurve, open as opening, sharesOfPool} from './reopen.mjs';
+import {decodeMarketRecord, decodeMintSlot, hasNoShares, markEmptied, markResolved, newCurve, open as opening, sharesOfPool} from './reopen.mjs';
 import {SITE} from './exit-fixtures.mjs';
 import {describe} from './summary.mjs';
 
@@ -65,6 +65,19 @@ test('the market record keeps its released layout around the emptied byte', () =
   assert.throws(() => decodeMarketRecord(data), /emptied/);
   data[12] = 1; data[13] = 1;
   assert.throws(() => decodeMarketRecord(data));
+});
+
+test('the slot of a coin names no market in its reserved bytes', () => {
+  const data = Buffer.alloc(160);
+  data.write('PUMSLOT3');
+  data.writeUInt16LE(3, 10);
+  const slot = decodeMintSlot(data);
+  assert.deepEqual([slot.lastEpoch, slot.fundingCurve, slot.lastInstance, 'recommended' in slot], [3, NOBODY, NOBODY, false]);
+  for (const at of [112, 143]) {
+    const other = Buffer.from(data);
+    other[at] = 1;
+    assert.throws(() => decodeMintSlot(other), /reserved bytes/);
+  }
 });
 
 test('MarkEmptied names seven accounts and no signer', () => {
