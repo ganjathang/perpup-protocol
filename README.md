@@ -9,6 +9,8 @@
 
 PerpUp lets anyone start a perpetual futures market for a Solana token. [Try it on Solana Devnet](https://perpup.fun) with test USDC.
 
+This branch holds the released programs. The next version is being built on [`next`](https://github.com/ganjathang/perpup-protocol/tree/next); its [task list](https://github.com/ganjathang/perpup-protocol/issues/26) shows what is done and what is open.
+
 ## How a market opens
 
 Buyers contribute USDC through a bonding curve and receive liquidity provider (LP) shares. When the curve reaches its target and the price checks pass, anyone can open the market. Deposits and withdrawals priced in an active market use a newer price and respect your minimum.
