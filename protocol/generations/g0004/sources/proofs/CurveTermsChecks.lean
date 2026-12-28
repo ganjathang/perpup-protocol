@@ -5,7 +5,8 @@
   Checks on the premise about the System program in CurveTerms.lean (`Sizes`). The creation of the curve account is executed in
   states built from bytes, as `Creating` describes them: with the runtime model's own System program the run is accepted and the
   account has the 576 bytes, and with one that accepts and does nothing the run is accepted too and the account stays empty. The
-  `#guard` lines are tests by evaluation, not proofs.
+  `#guard` lines are tests by evaluation, not proofs. That the state is one of those that the premise speaks of is proved
+  (`creating_met`).
 -/
 import PerpUpG0004.CurveTerms
 import PerpUpG0004.CurveChecks
@@ -35,6 +36,12 @@ def created (s : SvmState) : Option UInt64 :=
   match createCurve new (base 1) (packIndex curveTag 0) curveBump s with
   | .ok () t => some (t.readU64 (base 1 + 80))
   | .err _ _ => none
+
+/-- The state meets what `Sizes` asks of a state: it is as `Creating` describes, and account 7 has the key of the System program. -/
+theorem creating_met : CurveTerms.Creating (creating 5000000) (base 0) (base 7) new (creating 5000000) ∧
+    readPubkey (creating 5000000) (base 7 + 8) = Pubkey.zero :=
+  ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, rfl, fun _ _ => rfl, by decide +kernel, by decide +kernel⟩,
+    by decide +kernel⟩
 
 -- The address has all, some or none of the lamports: without and with a Transfer in front.
 #guard created (creating 5000000) == some curveSize
