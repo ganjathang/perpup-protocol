@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// A market trades at the fee of its curve. The two ends of the range, and what is refused.
+// A market trades at the fee of its curve and starts with the capital that the handover paid. The ends of the range, and
+// what is refused.
 
 /// Where the market keeps its trading fee and the Verifier's data name the capital and the curve's fee.
 const MARKET_FEE: usize = 232;
@@ -10,6 +11,7 @@ const NAMED_FEE: usize = 123;
 const MARKET_PARAMETERS: u32 = 1386;
 const PORTFOLIO_CAPITAL: u32 = 1317;
 const BASE_CAPACITY: u32 = 1581;
+const RECEIVED: u32 = 1401;
 
 /// Mint A's curve with this trading fee.
 fn site_at(trading_fee: u16) -> Site { Site::with(named("mint A"), Offer { trading_fee, ..OFFER }, 0) }
@@ -50,8 +52,7 @@ fn a_market_starts_and_trades_at_the_fee_of_its_curve() {
 /// A market with another fee than its curve does not start, whether the fee was changed behind the Wrapper or by it.
 #[test]
 fn a_market_with_another_fee_does_not_start() {
-    let directory = std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory");
-    let path = format!("{directory}/fault_trading_fee.so");
+    let path = changed_build("trading_fee");
     for fee in [10, 1_000] {
         let site = site_at(fee);
         let world = World::reserved_for(&site, &[]);
@@ -95,4 +96,41 @@ fn the_verifier_compares_the_fee_and_the_capital() {
         world.patch_u64(g.pool.portfolio, 104, other);
         refused(&world, &[ix], &[], "Verifier", BASE_CAPACITY);
     }
+}
+
+/// The capital is the reserve and what the fee escrow adds: portfolio, vault, first capacity and the matcher's ceiling all
+/// have it, at both ends of the fee.
+#[test]
+fn a_market_starts_with_the_capital_that_was_paid() {
+    for fee in [10, 1_000] {
+        for extra in [0, 1, 40_000_001, RESERVE, 3 * RESERVE] {
+            let site = site_at(fee);
+            let mut world = World::reserved_with_capital(&site, &[], extra, extra);
+            let g = world.graduation_of(site, 7);
+            let out = world.graduates_with(&g, 2 * DEPTH, extra);
+            measured(&format!("graduation at {fee} basis points with {extra} more capital"), &out);
+            assert!(out.bytes <= 1_232);
+            trade_and_close(&mut world, &g);
+            assert!(world.sim.conserves(quote()));
+        }
+    }
+}
+
+/// The record and the receiver have to name the same capital, and the first capacity is that of the capital paid.
+#[test]
+fn a_market_does_not_start_with_another_capital() {
+    for (named, paid) in [(0, 1), (1, 0), (40_000_000, 39_999_999), (39_999_999, 40_000_000)] {
+        let world = World::reserved_with_capital(&site_a(), &[], named, paid);
+        refused(&world, &world.graduation().ixs(), &[], "Wrapper", RECEIVED);
+    }
+    for (fault, program, code) in [("base_reserve", "Verifier", BASE_CAPACITY), ("capital", "Wrapper", 1410)] {
+        let path = changed_build(fault);
+        let world = World::reserved_with_capital(&site_a(), &[("WRAPPER", &path)], 40_000_000, 40_000_000);
+        refused(&world, &world.graduation().ixs(), &[], program, code);
+    }
+    // Without more capital both words are the same.
+    let path = changed_build("base_reserve");
+    let mut world = World::reserved_with(&[("WRAPPER", &path)]);
+    let g = world.graduation();
+    world.graduates(&g, 2 * DEPTH);
 }

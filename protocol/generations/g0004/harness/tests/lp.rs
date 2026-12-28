@@ -63,3 +63,4 @@ include!("lp/differential.rs");
 include!("lp/identity.rs");
 include!("lp/handover.rs");
 include!("lp/portfolio.rs");
+include!("lp/trading_fee.rs");

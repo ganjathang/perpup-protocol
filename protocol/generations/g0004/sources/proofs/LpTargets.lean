@@ -1157,9 +1157,8 @@ theorem graduate_targets (e : Laid s arr) :
   have s1 := en.stack; have s2 := en.below; have s3 := en.above
   have v40 : (values + Val.buffer).toNat = values.toNat + 40 := plus (by show values.toNat + 40 < _; omega)
   have v48 : (values + Val.vault).toNat = values.toNat + 48 := plus (by show values.toNat + 48 < _; omega)
-  have put {p o v' : UInt64} {x y : SvmState} {i : Unit} (h : Here s arr ctx 90000 x) (q : (p + o).toNat + 8 ≤ ctx.toNat)
-      (st : storeU64 p o v' x = .ok i y) : Here s arr ctx 90000 y := by
-    have w := stored64 st (by omega)
+  have kept {x y : SvmState} {p k : Nat} (h : Here s arr ctx 90000 x) (w : Wrote p k x y) (q : p + k ≤ ctx.toNat := by omega) :
+      Here s arr ctx 90000 y := by
     have r (j : UInt64) (l : j.toNat < 30) : y.readU64 (arr + 8 * j) = x.readU64 (arr + 8 * j) := by
       have at_ := slot h.accounts.input j l
       have e1 : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega
@@ -1175,9 +1174,13 @@ theorem graduate_targets (e : Laid s arr) :
     have l := b.list
     rw [e0] at l ⊢
     exact (w.r64 (.inr q) (by omega)).trans l
+  have put {p o v' : UInt64} {x y : SvmState} {i : Unit} (h : Here s arr ctx 90000 x) (q : (p + o).toNat + 8 ≤ ctx.toNat)
+      (st : storeU64 p o v' x = .ok i y) : Here s arr ctx 90000 y := kept h (stored64 st (by omega)) q
   unfold afterHandover
   refine only_bind still fun _ _ l1 => ?_
   obtain rfl := (GraduationProofs.received_checked l1).2.2.symm
+  refine only_bind still fun _ a2 l1 => ?_
+  have ha := kept ha (GraduationProofs.capacity_writes l1 (by omega))
   refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => only_bind still fun _ b w1 => ?_
   obtain rfl := (reads l1).symm
   obtain rfl := (reads l2).symm

@@ -41,13 +41,21 @@ fn program_bytes(role: &str) -> Vec<u8> {
     }
 }
 
+fn bytes_with(replaced: &[(&str, &str)], role: &str) -> Vec<u8> {
+    replaced.iter().find(|(r, _)| *r == role).map_or_else(|| program_bytes(role), |(_, path)| std::fs::read(path).unwrap())
+}
+/// The build `name` of `sources/testing/faults.mjs`; HARNESS_FAULTS is the directory that the build wrote.
+fn changed_build(name: &str) -> String {
+    format!("{}/fault_{name}.so", std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory"))
+}
+
 impl World {
     /// The deployed programs, a DEX of Core over the quote mint, funded wallets; no config. A program of
     /// `replaced` is loaded from a faulty build instead.
     fn programs(replaced: &[(&str, &str)]) -> Self {
         let mut sim = Sim::new(&std::env::var("HARNESS_PROFILE").unwrap_or_else(|_| "baseline".into()));
         sim.set_clock(1, 1);
-        for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE"), (feed(), "FEED")] { sim.add_program(id, &program_bytes(role)); }
+        for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE"), (feed(), "FEED")] { sim.add_program(id, &bytes_with(replaced, role)); }
         let mut world = Self { sim };
         world.deploy(replaced);
         for k in [keeper(), opener(), operator(), bootstrap(), wallet("stranger")] { world.sim.airdrop(&k.pubkey(), 100_000_000_000); }
@@ -65,11 +73,7 @@ impl World {
     /// The programs of this line's release.
     fn deploy(&mut self, replaced: &[(&str, &str)]) {
         for (id, role) in [(wrapper(), "WRAPPER"), (verifier(), "VERIFIER"), (core(), "CORE"), (adapter_program(), "ADAPTER"), (matcher_program(), "MATCHER")] {
-            let bytes = match replaced.iter().find(|(r, _)| *r == role) {
-                Some((_, path)) => std::fs::read(path).unwrap(),
-                None => program_bytes(role),
-            };
-            self.sim.add_program(id, &bytes);
+            self.sim.add_program(id, &bytes_with(replaced, role));
         }
     }
     /// The release's DEX of Core over the quote mint.
@@ -148,6 +152,16 @@ impl World {
         let ix = world.ix_reserve(site, 7);
         world.must(&[ix], &[]);
         world.pass(1);
+        world
+    }
+    /// A reservation of a full curve whose handover names `named` more capital than the reserve and pays `paid` more. It
+    /// needs the Curve `extra_capital`, whose fee escrow pays this.
+    fn reserved_with_capital(site: &Site, replaced: &[(&str, &str)], named: u64, paid: u64) -> Self {
+        let curve = changed_build("extra_capital");
+        let replaced: Vec<_> = replaced.iter().copied().chain([("CURVE", curve.as_str())]).collect();
+        let mut world = Self::reserved_for(site, &replaced);
+        world.must(&[ix_token_transfer("bob", quote_of("bob"), site.fee_escrow(), paid)], &[&wallet("bob")]);
+        for (at, value) in [(crv::POT, named), (crv::POOL_PART, paid)] { world.patch_u64(site.key, at, value); }
         world
     }
     fn pass(&mut self, seconds: i64) {

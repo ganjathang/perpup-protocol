@@ -209,25 +209,16 @@ theorem reservation_checked {ctx arr clock : UInt64} {u : Unit} {s t : SvmState}
 
 /-! ### The quantities -/
 
-/-- After `deriveCapacity`: the reserved ceiling `r` is at most the current one and at least half of it rounded up, and the
-    three words for the matcher are those of the specification, with a positive base capacity. -/
-structure Derived (v w : SvmState) (arr c values : UInt64) : Prop where
+/-- What `checkReservedCeiling` accepts: the reserved ceiling is at most the current one and at least half of it rounded up. -/
+structure CeilingKept (v : SvmState) (arr values : UInt64) : Prop where
   atMost : (v.readU64 (v.readU64 (arr + 8 * 12) + 88 + Mkt.maxOi)).toNat ≤
     GraduationSpec.ceiling (v.readU64 values).toNat (v.readU64 (values + Val.depth)).toNat
   atLeast : (GraduationSpec.ceiling (v.readU64 values).toNat (v.readU64 (values + Val.depth)).toNat + 1) / 2 ≤
     (v.readU64 (v.readU64 (arr + 8 * 12) + 88 + Mkt.maxOi)).toNat
-  risk : (w.readU64 (values + Val.risk)).toNat = GraduationSpec.risk (v.readU64 (values + Val.depth)).toNat
-  base : (w.readU64 (values + Val.base)).toNat =
-    GraduationSpec.base (v.readU64 values).toNat (v.readU64 (values + Val.depth)).toNat (v.readU64 (c + Crv.reserve)).toNat
-  maxOi : (w.readU64 (values + Val.maxOi)).toNat =
-    GraduationSpec.maxOi (v.readU64 values).toNat (v.readU64 (values + Val.depth)).toNat (v.readU64 (c + Crv.reserve)).toNat
-  positive : (w.readU64 (values + Val.base)).toNat ≠ 0
 
-/-- What `deriveCapacity` accepts. The price is within the policy's bounds, which `readEvidence` shows. -/
-theorem derived {arr c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveCapacity arr c values s = .ok u t)
-    (bounded : s.readU64 values ≤ Policy.PRICE_MAX) (room : values.toNat + 56 < 2 ^ 64) :
-    Derived s t arr c values := by
-  unfold deriveCapacity dataAt at h
+theorem ceiling_checked {arr values : UInt64} {u : Unit} {s t : SvmState} (h : checkReservedCeiling arr values s = .ok u t) :
+    CeilingKept s arr values ∧ t = s := by
+  unfold checkReservedCeiling dataAt at h
   simp only [bind_assoc, pure_bind] at h
   obtain ⟨price, s1, h1, h_1⟩ := bind_ok.mp h
   obtain ⟨ep, rfl⟩ := load64_ok.mp h1
@@ -241,8 +232,68 @@ theorem derived {arr c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveC
   obtain ⟨er, rfl⟩ := load64_ok.mp h5
   obtain ⟨_, s6, h6, h_6⟩ := bind_ok.mp h_5
   obtain ⟨upper, rfl⟩ := require_ok.mp h6
-  obtain ⟨_, s7, h7, h_7⟩ := bind_ok.mp h_6
-  obtain ⟨lower, rfl⟩ := require_ok.mp h7
+  obtain ⟨lower, rfl⟩ := require_ok.mp h_6
+  have zero : values + 0 = values := UInt64.add_zero values
+  simp only [Val.price, zero] at ep
+  have capNat : cap.toNat ≤ 10000000000000 := by rw [ec]; exact Nat.min_le_left _ _
+  rw [em] at er
+  have up : reserved.toNat ≤ cap.toNat := UInt64.le_iff_toNat_le.mp (of_decide_eq_true upper)
+  have low : (cap.toNat + 1) / 2 ≤ reserved.toNat := by
+    have l := UInt64.le_iff_toNat_le.mp (of_decide_eq_true lower)
+    have half : ((cap * Policy.RESERVATION_MIN_NUM + (Policy.RESERVATION_MIN_DEN - 1)) / Policy.RESERVATION_MIN_DEN).toNat =
+        (cap.toNat + 1) / 2 := by
+      rw [UInt64.toNat_div, UInt64.toNat_add, UInt64.toNat_mul]; show (cap.toNat * 1 % 2 ^ 64 + 1) % 2 ^ 64 / 2 = _; omega
+    omega
+  rw [ec, ep, ed] at up low
+  rw [er] at up low
+  exact ⟨⟨up, low⟩, rfl⟩
+
+/-- After `deriveCapacity`: the three words for the matcher are those of the specification for the price and the depth in
+    `values` and the capital that the curve record says was paid, with a positive base capacity. -/
+structure Derived (v w : SvmState) (c values : UInt64) : Prop where
+  risk : (w.readU64 (values + Val.risk)).toNat = GraduationSpec.risk (v.readU64 (values + Val.depth)).toNat
+  base : (w.readU64 (values + Val.base)).toNat =
+    GraduationSpec.base (v.readU64 values).toNat (v.readU64 (values + Val.depth)).toNat (v.readU64 (c + Crv.capitalPaid)).toNat
+  maxOi : (w.readU64 (values + Val.maxOi)).toNat =
+    GraduationSpec.maxOi (v.readU64 values).toNat (v.readU64 (values + Val.depth)).toNat (v.readU64 (c + Crv.capitalPaid)).toNat
+  positive : (w.readU64 (values + Val.base)).toNat ≠ 0
+
+/-- `deriveCapacity` writes three words of the program's block `values` and nothing else. -/
+theorem capacity_ok {c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveCapacity c values s = .ok u t) :
+    ∃ risk base most, t = ((s.writeU64 (values + Val.risk) risk).writeU64 (values + Val.base) base).writeU64 (values + Val.maxOi) most := by
+  unfold deriveCapacity at h
+  obtain ⟨_, _, h1, h_1⟩ := bind_ok.mp h
+  obtain ⟨_, rfl⟩ := load64_ok.mp h1
+  obtain ⟨_, _, h2, h_2⟩ := bind_ok.mp h_1
+  obtain ⟨_, rfl⟩ := load64_ok.mp h2
+  obtain ⟨_, _, h3, h_3⟩ := bind_ok.mp h_2
+  obtain ⟨_, rfl⟩ := mul_ok h3
+  obtain ⟨_, _, h4, h_4⟩ := bind_ok.mp h_3
+  obtain ⟨_, rfl⟩ := load64_ok.mp h4
+  obtain ⟨_, _, h5, h_5⟩ := bind_ok.mp h_4
+  obtain ⟨_, rfl⟩ := mul_ok h5
+  obtain ⟨_, _, h6, h_6⟩ := bind_ok.mp h_5
+  obtain ⟨_, rfl⟩ := require_ok.mp h6
+  obtain ⟨_, _, h7, h_7⟩ := bind_ok.mp h_6
+  obtain rfl := store64_ok.mp h7
+  obtain ⟨_, _, h8, h_8⟩ := bind_ok.mp h_7
+  obtain rfl := store64_ok.mp h8
+  exact ⟨_, _, _, store64_ok.mp h_8⟩
+
+theorem capacity_writes {c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveCapacity c values s = .ok u t)
+    (w : values.toNat + 56 < 2 ^ 64) : Wrote values.toNat 56 s t := by
+  obtain ⟨_, _, _, rfl⟩ := capacity_ok h
+  exact ((in64 (o := Val.risk) (by decide) w).also (in64 (o := Val.base) (by decide) w)).also (in64 (o := Val.maxOi) (by decide) w)
+
+/-- What `deriveCapacity` accepts. The price is within the policy's bounds, which `readEvidence` shows. -/
+theorem derived {c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveCapacity c values s = .ok u t)
+    (bounded : s.readU64 values ≤ Policy.PRICE_MAX) (room : values.toNat + 56 < 2 ^ 64) :
+    Derived s t c values := by
+  unfold deriveCapacity at h
+  obtain ⟨price, s1, h1, h_1⟩ := bind_ok.mp h
+  obtain ⟨ep, rfl⟩ := load64_ok.mp h1
+  obtain ⟨depth, s2, h2, h_7⟩ := bind_ok.mp h_1
+  obtain ⟨ed, rfl⟩ := load64_ok.mp h2
   obtain ⟨r, s8, h8, h_8⟩ := bind_ok.mp h_7
   obtain ⟨erisk, rfl⟩ := mul_ok h8
   obtain ⟨money, s9, h9, h_9⟩ := bind_ok.mp h_8
@@ -262,7 +313,6 @@ theorem derived {arr c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveC
   have ep' : price = s11.readU64 values := ep
   have priceSmall : price.toNat ≤ 999999999 := by
     rw [ep']; exact UInt64.le_iff_toNat_le.mp bounded
-  have capNat : cap.toNat ≤ 10000000000000 := by rw [ec]; exact Nat.min_le_left _ _
   have rv : r.toNat = GraduationSpec.risk depth.toNat := by rw [erisk]; rfl
   have denom : (Matcher.Policy.INVENTORY_DEN * price).toNat = 15 * price.toNat := by
     rw [UInt64.toNat_mul]; show 15 * price.toNat % 2 ^ 64 = _; omega
@@ -288,19 +338,8 @@ theorem derived {arr c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveC
       (values + Val.base) = min Policy.OI_QUANTITY_MAX q := by
     rw [(wrote64 _ (by omega)).r64 (by omega) (by omega), SvmState.readU64_writeU64_same]
   have dv : depth = s11.readU64 (values + Val.depth) := ed
-  have mv : money = s11.readU64 (c + Crv.reserve) := emoney
-  have rs : reserved = s11.readU64 (s11.readU64 (arr + 8 * 12) + 88 + Mkt.maxOi) := by
-    rw [em] at er; exact er
-  have up : reserved.toNat ≤ cap.toNat := UInt64.le_iff_toNat_le.mp (of_decide_eq_true upper)
-  have low : (cap.toNat + 1) / 2 ≤ reserved.toNat := by
-    have l := UInt64.le_iff_toNat_le.mp (of_decide_eq_true lower)
-    have half : ((cap * Policy.RESERVATION_MIN_NUM + (Policy.RESERVATION_MIN_DEN - 1)) / Policy.RESERVATION_MIN_DEN).toNat =
-        (cap.toNat + 1) / 2 := by
-      rw [UInt64.toNat_div, UInt64.toNat_add, UInt64.toNat_mul]; show (cap.toNat * 1 % 2 ^ 64 + 1) % 2 ^ 64 / 2 = _; omega
-    omega
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [← rs, ← ep', ← dv, ← ec]; exact up
-  · rw [← rs, ← ep', ← dv, ← ec]; exact low
+  have mv : money = s11.readU64 (c + Crv.capitalPaid) := emoney
+  refine ⟨?_, ?_, ?_, ?_⟩
   · rw [readRisk, rv, dv]
   · rw [readBase, baseNat, ep', dv, mv]
   · rw [SvmState.readU64_writeU64_same, maxNat, ep', dv, mv]
@@ -317,16 +356,16 @@ theorem derived {arr c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveC
 structure Deposited (v : SvmState) (ctx arr values : UInt64) : Prop where
   reserveEmpty : v.readU64 (v.readU64 (arr + 8 * 8) + 88 + tokenAmount) = 0
   bufferEmpty : v.readU64 (v.readU64 (arr + 8 * 19) + 88 + tokenAmount) = 0
-  /-- The capital of the portfolio is the curve's reserve. -/
-  capital : v.readU64 (v.readU64 (arr + 8 * 15) + 88 + Pfl.capital) = v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.reserve)
+  /-- The capital of the portfolio is the capital that the curve record says was paid. -/
+  capital : v.readU64 (v.readU64 (arr + 8 * 15) + 88 + Pfl.capital) = v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.capitalPaid)
   owner : readPubkey v (v.readU64 (arr + 8 * 15) + 88 + Pfl.owner) = readPubkey v (v.readU64 (arr + 8 * 1) + 8)
   matcher : readPubkey v (v.readU64 (arr + 8 * 15) + 88 + Pfl.matcher) = readPubkey v (v.readU64 (arr + 8 * 16) + 8)
   /-- The market's buffer less its snapshot word, in 64-bit arithmetic, is the paid buffer. -/
   buffer : v.readU64 (v.readU64 (arr + 8 * 12) + 88 + Mkt.buffer) - v.readU64 (values + Val.buffer) =
     v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.bufferPaid)
-  /-- The vault's balance less its snapshot word is the reserve and the buffer, all in 64-bit arithmetic. -/
+  /-- The vault's balance less its snapshot word is the paid capital and the buffer, all in 64-bit arithmetic. -/
   vault : v.readU64 (v.readU64 (arr + 8 * 11) + 88 + tokenAmount) - v.readU64 (values + Val.vault) =
-    v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.reserve) + v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.bufferPaid)
+    v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.capitalPaid) + v.readU64 (v.readU64 (ctx + Ctx.curve) + Crv.bufferPaid)
   /-- The market's mark is the evidence price. -/
   price : v.readU64 (v.readU64 (arr + 8 * 12) + 88 + Mkt.markPrice) = v.readU64 values
 
@@ -404,14 +443,60 @@ theorem deposited {ctx arr values : UInt64} {u : Unit} {s t : SvmState} (h : che
     rw [eprice] at last
     simpa only [Val.price, zero] using last
 
+/-! ### What the handover paid -/
+
+/-- What the account at position `i` of the list holds in the word at `o` of its data. -/
+def held (v : SvmState) (arr i o : UInt64) : UInt64 := v.readU64 (v.readU64 (arr + 8 * i) + 88 + o)
+
+theorem received_checked {arr c : UInt64} {u : Unit} {s t : SvmState} (h : checkReceived arr c s = .ok u t) :
+    held s arr 8 tokenAmount = s.readU64 (c + Crv.capitalPaid) ∧ held s arr 19 tokenAmount = s.readU64 (c + Crv.bufferPaid) ∧ t = s := by
+  unfold checkReceived balance at h
+  obtain ⟨a8, s1, h1, h_1⟩ := bind_ok.mp h
+  obtain ⟨e8, rfl⟩ := acc_ok.mp h1
+  obtain ⟨b8, s2, h2, h_2⟩ := bind_ok.mp h_1
+  obtain ⟨eb8, rfl⟩ := load64_ok.mp h2
+  obtain ⟨r, s3, h3, h_3⟩ := bind_ok.mp h_2
+  obtain ⟨er, rfl⟩ := load64_ok.mp h3
+  obtain ⟨_, s4, h4, h_4⟩ := bind_ok.mp h_3
+  obtain ⟨q1, rfl⟩ := require_ok.mp h4
+  obtain ⟨a19, s5, h5, h_5⟩ := bind_ok.mp h_4
+  obtain ⟨e19, rfl⟩ := acc_ok.mp h5
+  obtain ⟨b19, s6, h6, h_6⟩ := bind_ok.mp h_5
+  obtain ⟨eb19, rfl⟩ := load64_ok.mp h6
+  obtain ⟨p, s7, h7, h_7⟩ := bind_ok.mp h_6
+  obtain ⟨ep, rfl⟩ := load64_ok.mp h7
+  obtain ⟨q2, rfl⟩ := require_ok.mp h_7
+  simp only [AccountView.dataPtr] at *
+  refine ⟨?_, ?_, trivial⟩
+  · unfold held; rw [← e8, ← eb8, ← er]; exact eq_of_beq q1
+  · unfold held; rw [← e19, ← eb19, ← ep]; exact eq_of_beq q2
+
 /-! ### A successful run -/
 
-/-- Every successful `graduate` passed, in this order, the check of the reservation, the check of the evidence, the
-    derivation of the quantities, the steps that move money and the check of their result. -/
+/-- In every `openMarket` that succeeds the quantities are derived from the curve record right after the check of what the
+    handover paid, with nothing in between. -/
+theorem market_quantities {ctx arr values : UInt64} {u : Unit} {s t : SvmState} (h : openMarket ctx arr values s = .ok u t) :
+    ∃ (c : UInt64) (a b : SvmState), c = s.readU64 (ctx + Ctx.curve) ∧ checkReceived arr c a = .ok () a ∧
+      deriveCapacity c values a = .ok () b := by
+  unfold openMarket at h
+  obtain ⟨c, _, h1, h_1⟩ := bind_ok.mp h
+  obtain ⟨ec, rfl⟩ := load64_ok.mp h1
+  obtain ⟨_, _, _, h_2⟩ := bind_ok.mp h_1
+  obtain ⟨_, _, _, h_3⟩ := bind_ok.mp h_2
+  obtain ⟨_, _, _, h_4⟩ := bind_ok.mp h_3
+  obtain ⟨_, a, _, h_5⟩ := bind_ok.mp h_4
+  obtain ⟨_, a', received, h_6⟩ := bind_ok.mp h_5
+  obtain ⟨_, b, quantities, _⟩ := bind_ok.mp h_6
+  obtain rfl := (received_checked received).2.2
+  exact ⟨c, _, b, ec, received, quantities⟩
+
+/-- Every successful `graduate` passed, in this order, the check of the reservation, the check of the evidence, the check
+    of the reserved ceiling, the steps that move money and the check of their result. The quantities are derived within
+    `openMarket` (`market_quantities`). -/
 theorem graduate_runs {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t) :
     ∃ (ctx values clock c : UInt64) (s1 s2 s3 s4 s5 s6 s7 s8 : SvmState),
       checkReservation ctx arr clock s1 = .ok () s2 ∧ readEvidence arr c clock values s2 = .ok () s3 ∧
-      deriveCapacity arr c values s3 = .ok () s4 ∧ createAccounts ctx s5 = .ok () s6 ∧ openMarket ctx arr values s6 = .ok () s7 ∧
+      checkReservedCeiling arr values s3 = .ok () s4 ∧ createAccounts ctx s5 = .ok () s6 ∧ openMarket ctx arr values s6 = .ok () s7 ∧
       checkDeposited ctx arr values s7 = .ok () s8 := by
   unfold graduate at h
   obtain ⟨ctx, _, _, h_1⟩ := bind_ok.mp h
@@ -449,16 +534,19 @@ theorem blocks_fit {s t u : SvmState} {ctx values : UInt64} (first : stackAlloc 
   omega
 
 /-- What a successful run has passed and what each check means, with the steps that lead from one state to the next:
-    a reserved market of an earlier slot, recent evidence inside the price bounds, matcher quantities of the
-    specification, then the fundings, the new accounts, the market's opening and `Deposited`: the differences to the
+    a reserved market of an earlier slot, recent evidence inside the price bounds, a reserved ceiling
+    within the policy, then the fundings, the new accounts, the market's opening with the matcher quantities of the
+    specification for the paid capital, and `Deposited`: the differences to the
     snapshot words, in 64-bit arithmetic, and the mark at the evidence price. `values` and `ctx` are the program's blocks on its stack. -/
 theorem graduate_means {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : graduate arr data program s = .ok u t)
     (room : 120 ≤ s.stackSp.toNat) :
-    ∃ (ctx values clock c : UInt64) (s1 s2 s3 s4 s5 s6 s7 s8 : SvmState), values.toNat + 56 < 2 ^ 64 ∧
+    ∃ (ctx values clock c : UInt64) (s1 s2 s4 s5 s6 s7 s8 : SvmState), values.toNat + 56 < 2 ^ 64 ∧
       checkReservation ctx arr clock s1 = .ok () s1 ∧ Reserved s1 ctx arr clock ∧
       readEvidence arr c clock values s1 = .ok () s2 ∧ Evidence s1 s2 arr values clock ∧
-      deriveCapacity arr c values s2 = .ok () s3 ∧ Derived s2 s3 arr c values ∧
-      checkFundings arr data s3 = .ok () s4 ∧ createAccounts ctx s4 = .ok () s5 ∧ openMarket ctx arr values s5 = .ok () s6 ∧
+      checkReservedCeiling arr values s2 = .ok () s2 ∧ CeilingKept s2 arr values ∧
+      checkFundings arr data s2 = .ok () s4 ∧ createAccounts ctx s4 = .ok () s5 ∧ openMarket ctx arr values s5 = .ok () s6 ∧
+      (∃ (c' : UInt64) (a b : SvmState), checkReceived arr c' a = .ok () a ∧ deriveCapacity c' values a = .ok () b ∧
+        (a.readU64 values ≤ Policy.PRICE_MAX → Derived a b c' values)) ∧
       checkDeposited ctx arr values s6 = .ok () s7 ∧ Deposited s6 ctx arr values ∧
       closeReceiver ctx arr s7 = .ok () s8 ∧ writePool ctx arr values clock s8 = .ok () t := by
   unfold graduate at h
@@ -487,36 +575,13 @@ theorem graduate_means {arr data program : UInt64} {u : Unit} {s t : SvmState} (
   obtain ⟨reserved, e⟩ := reservation_checked reservation
   subst s2
   have found := evidence_checked evidence fit
-  exact ⟨ctx, values, clock, c, _, _, _, _, _, _, _, _, fit, reservation, reserved, evidence, found, quantities,
-    derived quantities found.top fit, fundings, created, market, checked, (deposited checked).1, closed, written⟩
+  obtain ⟨kept, e⟩ := ceiling_checked quantities
+  subst s4
+  obtain ⟨c', a, b, _, received, capacity⟩ := market_quantities market
+  exact ⟨ctx, values, clock, c, _, _, _, _, _, _, _, fit, reservation, reserved, evidence, found, quantities, kept,
+    fundings, created, market, ⟨c', a, b, received, capacity, fun bounded => derived capacity bounded fit⟩, checked, (deposited checked).1, closed, written⟩
 
 /-! ### Conservation -/
-
-/-- What the account at position `i` of the list holds in the word at `o` of its data. -/
-def held (v : SvmState) (arr i o : UInt64) : UInt64 := v.readU64 (v.readU64 (arr + 8 * i) + 88 + o)
-
-theorem received_checked {arr c : UInt64} {u : Unit} {s t : SvmState} (h : checkReceived arr c s = .ok u t) :
-    held s arr 8 tokenAmount = s.readU64 (c + Crv.reserve) ∧ held s arr 19 tokenAmount = s.readU64 (c + Crv.bufferPaid) ∧ t = s := by
-  unfold checkReceived balance at h
-  obtain ⟨a8, s1, h1, h_1⟩ := bind_ok.mp h
-  obtain ⟨e8, rfl⟩ := acc_ok.mp h1
-  obtain ⟨b8, s2, h2, h_2⟩ := bind_ok.mp h_1
-  obtain ⟨eb8, rfl⟩ := load64_ok.mp h2
-  obtain ⟨r, s3, h3, h_3⟩ := bind_ok.mp h_2
-  obtain ⟨er, rfl⟩ := load64_ok.mp h3
-  obtain ⟨_, s4, h4, h_4⟩ := bind_ok.mp h_3
-  obtain ⟨q1, rfl⟩ := require_ok.mp h4
-  obtain ⟨a19, s5, h5, h_5⟩ := bind_ok.mp h_4
-  obtain ⟨e19, rfl⟩ := acc_ok.mp h5
-  obtain ⟨b19, s6, h6, h_6⟩ := bind_ok.mp h_5
-  obtain ⟨eb19, rfl⟩ := load64_ok.mp h6
-  obtain ⟨p, s7, h7, h_7⟩ := bind_ok.mp h_6
-  obtain ⟨ep, rfl⟩ := load64_ok.mp h7
-  obtain ⟨q2, rfl⟩ := require_ok.mp h_7
-  simp only [AccountView.dataPtr] at *
-  refine ⟨?_, ?_, trivial⟩
-  · unfold held; rw [← e8, ← eb8, ← er]; exact eq_of_beq q1
-  · unfold held; rw [← e19, ← eb19, ← ep]; exact eq_of_beq q2
 
 /-- What `openMarket` calls after the handover, from `w` to `t`: the buffer's deposit, the pool's portfolio, the
     capital's deposit, the matcher and its binding, in this order. -/
@@ -535,7 +600,7 @@ structure Untouched (a w t : SvmState) (ctx arr values c : UInt64) : Prop where
   list : ∀ i : UInt64, i = 8 ∨ i = 11 ∨ i = 12 ∨ i = 15 ∨ i = 19 → t.readU64 (arr + 8 * i) = a.readU64 (arr + 8 * i)
   buffer : t.readU64 (values + Val.buffer) = w.readU64 (values + Val.buffer)
   vault : t.readU64 (values + Val.vault) = w.readU64 (values + Val.vault)
-  reserve : t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve)
+  capital : t.readU64 (c + Crv.capitalPaid) = a.readU64 (c + Crv.capitalPaid)
   paid : t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid)
 
 theorem grown {after before amount : UInt64} (h : after - before = amount) (fits : before.toNat + amount.toNat < 2 ^ 64) :
@@ -546,46 +611,46 @@ theorem grown {after before amount : UInt64} (h : after - before = amount) (fits
   have := before.toNat_lt
   omega
 
-/-- What the state after the deposits says about the state `a` after the handover, word by word: the vault has the reserve
-    and the buffer more, the market's buffer has the buffer more, both in 64-bit arithmetic, the portfolio's capital is the
-    reserve and both receivers are empty. -/
+/-- What the state after the deposits says about the state `a` after the handover, word by word: the vault has the paid
+    capital and the buffer more, the market's buffer has the buffer more, both in 64-bit arithmetic, the portfolio's capital is the
+    paid one and both receivers are empty. -/
 theorem conserved_words {ctx arr values c : UInt64} {a w t : SvmState} {buffer vault : UInt64}
     (received : checkReceived arr c a = .ok () a) (stored : w.readU64 (values + Val.buffer) = buffer ∧ w.readU64 (values + Val.vault) = vault)
     (same : Untouched a w t ctx arr values c) (after : Deposited t ctx arr values) :
-    held a arr 8 tokenAmount = a.readU64 (c + Crv.reserve) ∧
+    held a arr 8 tokenAmount = a.readU64 (c + Crv.capitalPaid) ∧
     held a arr 19 tokenAmount = a.readU64 (c + Crv.bufferPaid) ∧
     held t arr 8 tokenAmount = 0 ∧ held t arr 19 tokenAmount = 0 ∧
-    held t arr 11 tokenAmount = vault + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
+    held t arr 11 tokenAmount = vault + (a.readU64 (c + Crv.capitalPaid) + a.readU64 (c + Crv.bufferPaid)) ∧
     held t arr 12 Mkt.buffer = buffer + a.readU64 (c + Crv.bufferPaid) ∧
-    held t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) := by
+    held t arr 15 Pfl.capital = a.readU64 (c + Crv.capitalPaid) := by
   obtain ⟨r8, r19, _⟩ := received_checked received
   have capital := after.capital
   have pots := after.buffer
   have all := after.vault
-  rw [same.curve, same.reserve] at capital
+  rw [same.curve, same.capital] at capital
   rw [same.curve, same.paid, same.buffer, stored.1] at pots
-  rw [same.curve, same.reserve, same.paid, same.vault, stored.2] at all
+  rw [same.curve, same.capital, same.paid, same.vault, stored.2] at all
   have grew {x y d : UInt64} (h : x - y = d) : x = y + d := by rw [← h, UInt64.add_comm, UInt64.sub_add_cancel]
   exact ⟨r8, r19, after.reserveEmpty, after.bufferEmpty, grew all, grew pots, capital⟩
 
-/-- Conservation over whole numbers, from the state `a` after the handover to the state `t` at the end: the reserve and
-    the buffer that the receivers held are gone from them, the vault has exactly both more, the market's buffer has the
-    buffer more and the pool's portfolio has the reserve as capital. `vault` and `buffer` are what was there before,
+/-- Conservation over whole numbers, from the state `a` after the handover to the state `t` at the end: the capital
+    and the buffer that the receivers held are gone from them, the vault has exactly both more, the market's buffer has the
+    buffer more and the pool's portfolio has the paid capital. `vault` and `buffer` are what was there before,
     which with the deposits has to fit in a word, as the supply of a mint does. -/
 theorem conserved {ctx arr values c : UInt64} {a w t : SvmState} {buffer vault : UInt64}
     (received : checkReceived arr c a = .ok () a) (stored : w.readU64 (values + Val.buffer) = buffer ∧ w.readU64 (values + Val.vault) = vault)
     (same : Untouched a w t ctx arr values c) (after : Deposited t ctx arr values)
-    (fits : vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64)
+    (fits : vault.toNat + (a.readU64 (c + Crv.capitalPaid)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64)
     (pot : buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64) :
-    (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
+    (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.capitalPaid)).toNat ∧
     (held a arr 19 tokenAmount).toNat = (a.readU64 (c + Crv.bufferPaid)).toNat ∧
     held t arr 8 tokenAmount = 0 ∧ held t arr 19 tokenAmount = 0 ∧
-    (held t arr 11 tokenAmount).toNat = vault.toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
+    (held t arr 11 tokenAmount).toNat = vault.toNat + (a.readU64 (c + Crv.capitalPaid)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
     (held t arr 12 Mkt.buffer).toNat = buffer.toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-    (held t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat := by
+    (held t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.capitalPaid)).toNat := by
   obtain ⟨r8, r19, empty8, empty19, all, pots, capital⟩ := conserved_words received stored same after
-  have sum : (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)).toNat =
-      (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat := plus (by omega)
+  have sum : (a.readU64 (c + Crv.capitalPaid) + a.readU64 (c + Crv.bufferPaid)).toNat =
+      (a.readU64 (c + Crv.capitalPaid)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat := plus (by omega)
   refine ⟨congrArg UInt64.toNat r8, congrArg UInt64.toNat r19, empty8, empty19, ?_, ?_, congrArg UInt64.toNat capital⟩
   · rw [all, plus (by omega)]; omega
   · rw [pots, plus (by omega)]
@@ -633,7 +698,7 @@ theorem word {s : SvmState} {l : List (UInt64 × UInt64)} {q x : UInt64} (h : se
     `i`'s record at `0x10000 * i`. -/
 def before : List (UInt64 × UInt64) :=
   [(0x1008, 0x10000), (0x1040, 0x80000), (0x1058, 0xB0000), (0x1060, 0xC0000), (0x1078, 0xF0000), (0x1080, 0x100000),
-   (0x1098, 0x130000), (0x2000 + Ctx.curve, 0x900000), (0x900000 + Crv.reserve, 500000000),
+   (0x1098, 0x130000), (0x2000 + Ctx.curve, 0x900000), (0x900000 + Crv.capitalPaid, 500000000),
    (0x900000 + Crv.bufferPaid, 4000000), (0x80000 + 88 + tokenAmount, 500000000), (0x130000 + 88 + tokenAmount, 4000000),
    (0x3000 + Val.price, 40000000)]
 
@@ -651,7 +716,7 @@ def later : List (UInt64 × UInt64) :=
     (0xC0000 + 88 + Mkt.buffer, 4000007), (0xB0000 + 88 + tokenAmount, 504001000), (0xC0000 + 88 + Mkt.markPrice, 40000000)]
 
 /-- Both receivers holding what the curve record names passes the check. -/
-theorem received_met {arr c : UInt64} {s : SvmState} (reserve : held s arr 8 tokenAmount = s.readU64 (c + Crv.reserve))
+theorem received_met {arr c : UInt64} {s : SvmState} (reserve : held s arr 8 tokenAmount = s.readU64 (c + Crv.capitalPaid))
     (buffer : held s arr 19 tokenAmount = s.readU64 (c + Crv.bufferPaid)) : checkReceived arr c s = .ok () s := by
   unfold checkReceived balance
   refine bind_ok.mpr ⟨_, s, acc_ok.mpr ⟨rfl, rfl⟩, ?_⟩
@@ -668,13 +733,13 @@ theorem received_met {arr c : UInt64} {s : SvmState} (reserve : held s arr 8 tok
 theorem conserved_premises_met (s : SvmState) :
     ∃ (ctx arr values c : UInt64) (a w t : SvmState), checkReceived arr c a = .ok () a ∧
       (w.readU64 (values + Val.buffer) = 7 ∧ w.readU64 (values + Val.vault) = 1000) ∧ Untouched a w t ctx arr values c ∧
-      Deposited t ctx arr values ∧ a.readU64 (c + Crv.reserve) = 500000000 ∧ a.readU64 (c + Crv.bufferPaid) = 4000000 := by
+      Deposited t ctx arr values ∧ a.readU64 (c + Crv.capitalPaid) = 500000000 ∧ a.readU64 (c + Crv.bufferPaid) = 4000000 := by
   let snap : List (UInt64 × UInt64) := [(0x3000 + Val.buffer, 7), (0x3000 + Val.vault, 1000)]
   refine ⟨0x2000, 0x1000, 0x3000, 0x900000, put s before, put s (before ++ snap), put s (before ++ snap ++ later),
     ?_, ?_, ?_, ?_, word (by decide), word (by decide)⟩
   · refine received_met ?_ ?_ <;> unfold held
     · rw [word (q := 0x1000 + 8 * 8) (x := 0x80000) (by decide), word (q := 0x80000 + 88 + tokenAmount) (x := 500000000) (by decide),
-        word (q := 0x900000 + Crv.reserve) (x := 500000000) (by decide)]
+        word (q := 0x900000 + Crv.capitalPaid) (x := 500000000) (by decide)]
     · rw [word (q := 0x1000 + 8 * 19) (x := 0x130000) (by decide), word (q := 0x130000 + 88 + tokenAmount) (x := 4000000) (by decide),
         word (q := 0x900000 + Crv.bufferPaid) (x := 4000000) (by decide)]
   · exact ⟨word (by decide), word (by decide)⟩
@@ -715,7 +780,7 @@ theorem conserved_premises_met (s : SvmState) :
       decide
     · rw [r11, curve]
       rw [word (q := 0xB0000 + 88 + tokenAmount) (x := 504001000) (by decide),
-        word (q := 0x3000 + Val.vault) (x := 1000) (by decide), word (q := 0x900000 + Crv.reserve) (x := 500000000) (by decide),
+        word (q := 0x3000 + Val.vault) (x := 1000) (by decide), word (q := 0x900000 + Crv.capitalPaid) (x := 500000000) (by decide),
         word (q := 0x900000 + Crv.bufferPaid) (x := 4000000) (by decide)]
       decide
     · rw [r12]; exact (word (x := 40000000) (by decide)).trans (word (by decide)).symm

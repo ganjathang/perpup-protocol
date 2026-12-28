@@ -294,7 +294,8 @@ prove LpNoShare
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
 
-# Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are
+# Programs with one place changed: Wrappers that the harness expects to be refused, and a Curve that pays more capital
+# than its reserve. Each copies the program modules, which are
 # complete by then, and compiles the changed ones again.
 fault_build() (
   directory="$stage/faults/$1"
@@ -302,13 +303,15 @@ fault_build() (
   for module in $program_list; do
     cp "$programs/PerpUpG0004/$module.lean" "$programs/PerpUpG0004/$module.olean" "$(dirname "$directory/PerpUpG0004/$module")/"
   done
-  modules="$(node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004/Wrapper")"
+  modules="$(node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004")"
+  program="${modules%% *}"
+  modules="${modules#* }"
   export LEAN_PATH="$directory:$lean_path"
   for module in $modules; do
-    lean -R "$directory" -o "$directory/PerpUpG0004/Wrapper/$module.olean" "$directory/PerpUpG0004/Wrapper/$module.lean"
+    lean -R "$directory" -o "$directory/PerpUpG0004/$program/$module.olean" "$directory/PerpUpG0004/$program/$module.lean"
   done
   cd "$upstream"
-  "$svm/.lake/build/bin/lean-svm" build PerpUpG0004.Wrapper.Program PerpUpG0004.Wrapper.entrypoint \
+  "$svm/.lake/build/bin/lean-svm" build "PerpUpG0004.$program.Program" "PerpUpG0004.$program.entrypoint" \
     -o "$stage/components/faults/fault_$1.so" >"$directory/build.log" || { cat "$directory/build.log"; exit 1; }
 )
 program_list="${program_modules[*]}"

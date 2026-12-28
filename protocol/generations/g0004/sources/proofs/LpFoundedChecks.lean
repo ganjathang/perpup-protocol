@@ -49,7 +49,7 @@ def acts (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt64) 
     else [set (at' 0 + 72) 0, (at' 1 + 72, word m (at' 0 + 72)), set (at' 0 + 80) 0] ++ key (at' 0 + 40) (at' 0 + 88 + 600) ++
       (inv.infos.take 1).map fun i => set (i.infoPtr + 16) 0
   else if program == CURVE_PROGRAM_0 then
-    move 4 7 (word m (at' 0 + 88 + Crv.reserve)) ++ move 5 8 (word m (at' 0 + 88 + Crv.bufferPaid))
+    move 4 7 (word m (at' 0 + 88 + Crv.capitalPaid)) ++ move 5 8 (word m (at' 0 + 88 + Crv.bufferPaid))
   else if program == ADAPTER_PROGRAM_0 then
     if op == 2 then [(at' 0 + 96, word m (at' 1 + 88 + Price.price))]
     else if op == 1 then [set (at' 1 + 88 + Mkt.markPrice) (word m (at' 0 + 96))]
@@ -110,7 +110,7 @@ def given : SvmState :=
   let p := base 18 + 88
   let s := putKey (putKey (putKey s (c + Crv.mint) mintKey) (c + Crv.shareMint) (named 9)) (c + Crv.release) (named 27)
   let s := putKey (putKey s (base 27 + 88 + releaseWrapper) programId) (p + Price.feedId) mintKey
-  let s := putWords s [(c, curveMagic), (c + Crv.reserve, 1000000000), (c + Crv.bufferPaid, 50000000), (p, priceMagic),
+  let s := putWords s [(c, curveMagic), (c + Crv.capitalPaid, 1000000000), (c + Crv.bufferPaid, 50000000), (p, priceMagic),
     (p + Price.price, 50000000), (p + Price.signedSlot, 990), (p + Price.depthA, 1000000000000), (p + Price.depthB, 1000000000000),
     (data + 9, 5000), (data + 17, 10), (data + 25, 3)]
   -- the address of the curve, from its offer
@@ -207,13 +207,14 @@ def quickMarket (ctx arr values : UInt64) : SolanaM Unit := do
   callHandover ctx arr
   rest
   checkReceived arr c
+  deriveCapacity c values
   storeU64 values Val.buffer (← loadU64 (← dataAt arr 12) Mkt.buffer)
   storeU64 values Val.vault (← balance (← acc arr 11))
   callDeposit ctx (← acc arr 12) (← acc arr 19) 24 (← loadU64 c Crv.bufferPaid)
   rest
   callInitPortfolio ctx arr
   rest
-  callDeposit ctx (← acc arr 15) (← acc arr 8) 6 (← loadU64 c Crv.reserve)
+  callDeposit ctx (← acc arr 15) (← acc arr 8) 6 (← loadU64 c Crv.capitalPaid)
   rest
   callInitMatcher ctx arr values
   callBindMatcher ctx arr
@@ -235,7 +236,7 @@ def quick (arr data program : UInt64) : SolanaM Unit := do
   rest
   checkReservation ctx arr clock
   readEvidence arr c clock values
-  deriveCapacity arr c values
+  checkReservedCeiling arr values
   checkFundings arr data
   quickAccounts ctx
   rest

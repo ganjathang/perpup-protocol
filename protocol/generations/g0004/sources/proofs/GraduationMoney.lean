@@ -900,7 +900,7 @@ def toHandover (arr data program : UInt64) : SolanaM (UInt64 × UInt64 × UInt64
   checkAddresses ctx
   checkReservation ctx arr clock
   readEvidence arr c clock values
-  deriveCapacity arr c values
+  checkReservedCeiling arr values
   checkFundings arr data
   createAccounts ctx
   let c ← loadU64 ctx Ctx.curve
@@ -913,11 +913,12 @@ def toHandover (arr data program : UInt64) : SolanaM (UInt64 × UInt64 × UInt64
 /-- What `graduate` does after that. -/
 def afterHandover (arr ctx values clock c : UInt64) : SolanaM Unit := do
   checkReceived arr c
+  deriveCapacity c values
   storeU64 values Val.buffer (← loadU64 (← dataAt arr 12) Mkt.buffer)
   storeU64 values Val.vault (← balance (← Wrapper.acc arr 11))
   callDeposit ctx (← Wrapper.acc arr 12) (← Wrapper.acc arr 19) 24 (← loadU64 c Crv.bufferPaid)
   callInitPortfolio ctx arr
-  callDeposit ctx (← Wrapper.acc arr 15) (← Wrapper.acc arr 8) 6 (← loadU64 c Crv.reserve)
+  callDeposit ctx (← Wrapper.acc arr 15) (← Wrapper.acc arr 8) 6 (← loadU64 c Crv.capitalPaid)
   callInitMatcher ctx arr values
   callBindMatcher ctx arr
   checkDeposited ctx arr values
@@ -959,13 +960,13 @@ theorem GraduationRun.unique {arr data program ctx values clock c ctx' values' c
 theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64} {a t : SvmState}
     (run : afterHandover arr ctx values clock c a = .ok () t) (e : Entered a ctx arr values c)
     (space : Spaced room a arr 30) (lens : Lengths room a arr 30) :
-    held a arr 8 tokenAmount = a.readU64 (c + Crv.reserve) ∧
+    held a arr 8 tokenAmount = a.readU64 (c + Crv.capitalPaid) ∧
       held a arr 19 tokenAmount = a.readU64 (c + Crv.bufferPaid) ∧
       later a t arr 19 tokenAmount = 0 ∧
-      later a t arr 11 tokenAmount = held a arr 11 tokenAmount + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
+      later a t arr 11 tokenAmount = held a arr 11 tokenAmount + (a.readU64 (c + Crv.capitalPaid) + a.readU64 (c + Crv.bufferPaid)) ∧
       later a t arr 12 Mkt.buffer = held a arr 12 Mkt.buffer + a.readU64 (c + Crv.bufferPaid) ∧
-      later a t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) ∧
-      t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
+      later a t arr 15 Pfl.capital = a.readU64 (c + Crv.capitalPaid) ∧
+      t.readU64 (c + Crv.capitalPaid) = a.readU64 (c + Crv.capitalPaid) ∧
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
       (∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Beside room (a.readU64 (arr + 8 * i)) x) →
         Same x a t) ∧
@@ -977,6 +978,7 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
   obtain ⟨_, a', received, h_6⟩ := bind_ok.mp h
   have same := (received_checked received).2.2
   rw [same] at h_6 received
+  obtain ⟨_, a2, capacity, h_6⟩ := bind_ok.mp h_6
   obtain ⟨m, _, h1, h_7⟩ := bind_ok.mp h_6
   obtain ⟨em, es_h1⟩ := acc_ok.mp h1
   rw [es_h1] at h_7
@@ -1023,10 +1025,10 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
   obtain ⟨_, z1, checked, h_24⟩ := bind_ok.mp h_23
   obtain ⟨_, z2, closed, written⟩ := bind_ok.mp h_24
   have after := (deposited checked).1
-  have eb : buffer = held a arr 12 Mkt.buffer := by unfold held; rw [← em]; exact emb
+  have eb2 : buffer = held a2 arr 12 Mkt.buffer := by unfold held; rw [← em]; exact emb
   have ev : vault = held b arr 11 tokenAmount := by unfold held; rw [← ev']; exact evb
-  have ebb : b = a.writeU64 (values + Val.buffer) buffer := eb'
-  have ew : w = (a.writeU64 (values + Val.buffer) buffer).writeU64 (values + Val.vault) vault := by rw [ew', ebb]
+  have ebb : b = a2.writeU64 (values + Val.buffer) buffer := eb'
+  have ew : w = (a2.writeU64 (values + Val.buffer) buffer).writeU64 (values + Val.vault) vault := by rw [ew', ebb]
   rw [ebb] at ev
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := e.blocks.top
@@ -1037,11 +1039,14 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
   have high := e.accounts.input.high
   have v40 : (values + Val.buffer).toNat = values.toNat + 40 := plus (by show values.toNat + 40 < _; omega)
   have v48 : (values + Val.vault).toNat = values.toNat + 48 := plus (by show values.toNat + 48 < _; omega)
-  have stored : Wrote (values.toNat + 40) 16 a w := by
+  have fresh := capacity_writes capacity (by omega)
+  have stored : Wrote values.toNat 56 a w := by
     rw [ew]
-    exact ((wrote64 a (by omega)).wide (by omega) (by omega)).also ((wrote64 _ (by omega)).wide (by omega) (by omega))
-  have handled : settingOf w = settingOf a := by rw [ew]; rfl
-  have old (q : UInt64) (lq : q.toNat + 8 ≤ values.toNat + 40 ∨ values.toNat + 56 ≤ q.toNat) (fit : q.toNat + 8 ≤ 2 ^ 64) :
+    exact (fresh.also ((wrote64 a2 (by omega)).wide (by omega) (by omega))).also ((wrote64 _ (by omega)).wide (by omega) (by omega))
+  have handled : settingOf w = settingOf a := by
+    obtain ⟨_, _, _, e2⟩ := capacity_ok capacity
+    rw [ew, e2]; rfl
+  have old (q : UInt64) (lq : q.toNat + 8 ≤ values.toNat ∨ values.toNat + 56 ≤ q.toNat) (fit : q.toNat + 8 ≤ 2 ^ 64) :
       w.readU64 q = a.readU64 q := stored.r64 (by omega) fit
   have listed (i : UInt64) (li : i.toNat < 30) : w.readU64 (arr + 8 * i) = a.readU64 (arr + 8 * i) := by
     have at_ := slot e.accounts.input i li
@@ -1105,13 +1110,22 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
         rw [accounts.same run i li, listed i li]
       buffer := run.word (by rw [stored.sp]; omega) (by omega)
       vault := run.word (by rw [stored.sp]; omega) (by omega)
-      reserve := in_record Crv.reserve (by decide) z record
+      capital := in_record Crv.capitalPaid (by decide) z record
       paid := in_record Crv.bufferPaid (by decide) z record }
-  have before : buffer = held a arr 12 Mkt.buffer := eb
+  have held2 (i o : UInt64) (li : i.toNat < 30) (lo_ : o.toNat ≤ 4096) : held a2 arr i o = held a arr i o := by
+    have at_ := slot e.accounts.input i li
+    have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
+    have e2 : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by rw [plus (by omega), e1]
+    have ai := e.accounts.input.acc i li
+    have same2 : Same (a.readU64 (arr + 8 * i)) a a2 := fun y hy => fresh.mem y (by have := ai.1; have := hy.1; omega)
+    unfold held
+    rw [fresh.r64 (p := arr + 8 * i) (Or.inr (by omega)) (by omega)]
+    exact same2.word ai lo_
+  have before : buffer = held a arr 12 Mkt.buffer := eb2.trans (held2 12 _ (by decide) (by decide))
   have vault_before : vault = held a arr 11 tokenAmount := by
     have v11 := e.accounts.input.acc 11 (by decide)
-    have one : Wrote (values.toNat + 40) 8 a (a.writeU64 (values + Val.buffer) buffer) := by
-      rw [← v40]; exact wrote64 a (by omega)
+    have one : Wrote (values.toNat + 40) 8 a2 (a2.writeU64 (values + Val.buffer) buffer) := by
+      rw [← v40]; exact wrote64 a2 (by omega)
     have at_ := slot e.accounts.input 11 (by decide)
     have e2 : (arr + 8 * 11).toNat = arr.toNat + 88 := plus (show arr.toNat + 88 < _ by
       have : (8 * 11 : UInt64).toNat = 88 := rfl
@@ -1123,7 +1137,12 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
       rw [plus (by omega), d1, this]
     rw [ev]
     unfold held
-    rw [one.r64 (p := arr + 8 * 11) (by omega) (by omega), one.r64 (by omega) (by omega)]
+    have name : a2.readU64 (arr + 8 * 11) = a.readU64 (arr + 8 * 11) := fresh.r64 (by omega) (by omega)
+    have same2 := held2 11 tokenAmount (by decide) (by decide)
+    unfold held at same2
+    rw [name] at same2
+    rw [one.r64 (p := arr + 8 * 11) (by omega) (by omega), name, one.r64 (by omega) (by omega)]
+    exact same2
   have checked_state : z1 = z := (deposited checked).2
   subst checked_state
   have at40 : (values + Val.buffer).toNat = values.toNat + 40 := v40
@@ -1165,7 +1184,7 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
   · rw [at_end 11 tokenAmount (by decide) (by decide) (by decide), all, vault_before]
   · rw [at_end 12 Mkt.buffer (by decide) (by decide) (by decide), pots, before]
   · rw [at_end 15 Pfl.capital (by decide) (by decide) (by decide)]; exact capital
-  · refine in_record Crv.reserve (by decide) t (whole.keeps _ curve_account (fun y m => ?_) rule_w)
+  · refine in_record Crv.capitalPaid (by decide) t (whole.keeps _ curve_account (fun y m => ?_) rule_w)
     obtain ⟨i, mi, rfl⟩ := m
     rw [listed i (moved_small i mi)]
     exact e.accounts.outside space moved 24 (by decide) (by decide) moved_small _ (at_mem mi)
@@ -1204,29 +1223,29 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
     records their lengths (`Lengths`) and the sums fit in a word, then at the
     end:
 
-    the receivers held exactly the curve's reserve and buffer in `a`; the buffer receiver is empty; Core's vault has
-    exactly both more; the market's buffer has the buffer more; the pool's portfolio has the reserve as capital; the
+    the receivers held exactly the capital and the buffer that the curve's record names in `a`; the buffer receiver is empty; Core's vault has
+    exactly both more; the market's buffer has the buffer more; the pool's portfolio has that capital; the
     curve's two words say what they said; and every account other than the payer, the pool, the token program, the
     quote mint, the reserve receiver, the vault, the market, the portfolio, the matcher's context, the buffer receiver
     and Core's account 10 that lies beside these keeps its header except lamports and its first 4,104 data bytes. -/
 theorem graduate_money {room : UInt64 → Nat} {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Entered a ctx arr values c)
     (space : Spaced room a arr 30) (lens : Lengths room a arr 30)
-    (fits : (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64)
+    (fits : (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.capitalPaid)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64)
     (pot : (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64) :
-    (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
+    (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.capitalPaid)).toNat ∧
       (held a arr 19 tokenAmount).toNat = (a.readU64 (c + Crv.bufferPaid)).toNat ∧
       later a t arr 19 tokenAmount = 0 ∧
-      (later a t arr 11 tokenAmount).toNat = (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat +
+      (later a t arr 11 tokenAmount).toNat = (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.capitalPaid)).toNat +
         (a.readU64 (c + Crv.bufferPaid)).toNat ∧
       (later a t arr 12 Mkt.buffer).toNat = (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat ∧
-      (later a t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.reserve)).toNat ∧
-      t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
+      (later a t arr 15 Pfl.capital).toNat = (a.readU64 (c + Crv.capitalPaid)).toNat ∧
+      t.readU64 (c + Crv.capitalPaid) = a.readU64 (c + Crv.capitalPaid) ∧
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
       ∀ x : UInt64, Account x → (∀ i ∈ moved, a.readU64 (arr + 8 * i) ≠ x ∧ Beside room (a.readU64 (arr + 8 * i)) x) → Same x a t := by
   obtain ⟨r8, r19, empty, all, pots, capital, reserve, paid, rest, -, -⟩ := graduate_words run.after e space lens
-  have sum : (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)).toNat =
-      (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat := plus (by omega)
+  have sum : (a.readU64 (c + Crv.capitalPaid) + a.readU64 (c + Crv.bufferPaid)).toNat =
+      (a.readU64 (c + Crv.capitalPaid)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat := plus (by omega)
   refine ⟨congrArg UInt64.toNat r8, congrArg UInt64.toNat r19, empty, ?_, ?_, congrArg UInt64.toNat capital, reserve, paid, rest⟩
   · rw [all, plus (by omega)]; omega
   · rw [pots, plus (by omega)]
@@ -1322,11 +1341,11 @@ theorem row_account {i : UInt64} (li : i.toNat < 30) : Account (0x400000000 + 0x
     shows. -/
 theorem entered_premises_met (base : SvmState) : ∃ (room : UInt64 → Nat) (a : SvmState) (ctx arr values c : UInt64),
     Entered a ctx arr values c ∧ Spaced room a arr 30 ∧ Lengths room a arr 30 ∧
-    (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.reserve)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 ∧
+    (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.capitalPaid)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 ∧
     (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 := by
   let l : List (UInt64 × UInt64) := rows 30 ++ empty 30 ++
     [(0x200000000, 0x300000000), (0x200000000 + 24, 0x400180058), (0x4000B0000 + 88 + tokenAmount, 3),
-     (0x400180058 + Crv.reserve, 500), (0x400180058 + Crv.bufferPaid, 4), (0x4000C0000 + 88 + Mkt.buffer, 7)]
+     (0x400180058 + Crv.capitalPaid, 500), (0x400180058 + Crv.bufferPaid, 4), (0x4000C0000 + 88 + Mkt.buffer, 7)]
   have listed : ∀ k : Fin 30, (still base l).readU64 (0x300000000 + 8 * UInt64.ofNat k.val) =
       0x400000000 + 0x10000 * UInt64.ofNat k.val :=
     fun k => word (by revert k; decide) (by revert k; decide) (by decide)
@@ -1336,7 +1355,7 @@ theorem entered_premises_met (base : SvmState) : ∃ (room : UInt64 → Nat) (a 
   have bare : ∀ k : Fin 30, (still base l).readU64 (0x400000000 + 0x10000 * UInt64.ofNat k.val + 80) = 0 :=
     fun k => word (by revert k; decide) (by revert k; decide) (by decide)
   have sp := (still_keeps base l).1
-  have reserve : (still base l).readU64 (0x400180058 + Crv.reserve) = 500 := word (by decide)
+  have reserve : (still base l).readU64 (0x400180058 + Crv.capitalPaid) = 500 := word (by decide)
   have paid : (still base l).readU64 (0x400180058 + Crv.bufferPaid) = 4 := word (by decide)
   have vault : held (still base l) 0x300000000 11 tokenAmount = 3 := by
     unfold held

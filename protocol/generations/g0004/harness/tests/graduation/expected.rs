@@ -6,7 +6,7 @@
 
 /// What a graduation is computed from.
 #[derive(Clone, Copy)]
-struct Terms { price: u64, depth: u64, reserve: u64, buffer: u64, slot: u64 }
+struct Terms { price: u64, depth: u64, capital: u64, buffer: u64, slot: u64 }
 
 struct Quantities { risk: u64, ceiling: u64, base: u64, max_oi: u64 }
 
@@ -16,7 +16,7 @@ impl Terms {
         let risk = depth * 15 / 100;
         let notional = (risk * 4 / 45).min(100_000_000_000_000);
         let ceiling = (notional * 1_000_000 / price).min(10_000_000_000_000);
-        let funds = risk.min(u128::from(self.reserve));
+        let funds = risk.min(u128::from(self.capital));
         let base = (funds * 1_000_000 / (15 * price)).min(10_000_000_000_000);
         Quantities { risk: risk as u64, ceiling: ceiling as u64, base: base as u64, max_oi: (2 * base).min(10_000_000_000_000) as u64 }
     }
@@ -67,7 +67,7 @@ impl World {
         let mut d = vec![0; 904];
         put(&mut d, 0, b"PFLO");
         keys(&mut d, &[(8, dex()), (40, p.key), (72, p.matcher)]);
-        words(&mut d, &[(104, t.reserve)]);
+        words(&mut d, &[(104, t.capital)]);
         d
     }
 }
