@@ -69,7 +69,9 @@ fn an_earlier_purchase_packet_is_refused() {
         data.truncate(17);
         data[0] = 1;
         data[9..17].fill(0);
-        data.extend(terms);
+        data.extend(&terms[..2]);
+        data.extend([0; 2]); // the released line's reset number
+        data.extend(&terms[2..]);
     });
     assert_eq!(old.data.len(), 29);
     let mut long = new.clone();
