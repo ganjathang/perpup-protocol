@@ -131,6 +131,7 @@ instance (x m a e : UInt64) : Reads (checkEscrow x m a e) := by only_reads [chec
 instance (d c q v : UInt64) : Reads (dexRecord d c q v) := by only_reads [dexRecord]
 instance (v q : UInt64) : Reads (checkVault v q) := by only_reads [checkVault]
 instance (m : UInt64) : Reads (checkMarketTerms m) := by only_reads [checkMarketTerms]
+instance (m d : UInt64) : Reads (checkTradingFee m d) := by only_reads [checkTradingFee]
 instance (m c : UInt64) : Reads (checkCeiling m c) := by only_reads [checkCeiling]
 instance (m p s b : UInt64) : Reads (checkFirstPrice m p s b) := by only_reads [checkFirstPrice]
 instance (a r v : UInt64) : Reads (checkPortfolio a r v) := by only_reads [checkPortfolio]
@@ -213,7 +214,7 @@ theorem Went.key (w : Went n s t) {p : UInt64} (h : s.stackSp.toNat ≤ p.toNat)
     readPubkey t p = readPubkey s p := key_same l fun x hx _ => w.mem x (Nat.le_trans h hx)
 end
 
-/-- The checks of the graduation that say something of the pool's shares, each in the state in which it ran. `r` is the release's
+/-- The checks of the graduation that say something of the pool's shares or of the market's terms, each in the state in which it ran. `r` is the release's
     data: the account that the release names as the Wrapper must own the pool. -/
 structure Checked (arr data program : UInt64) (s a b c d : SvmState) : Prop where
   before : Went 3000 s a ∧ Went 3000 s b ∧ Went 3000 s c ∧ Went 3000 s d
@@ -223,6 +224,7 @@ structure Checked (arr data program : UInt64) (s a b c d : SvmState) : Prop wher
   zeros : checkPoolZeros (a.readU64 (arr + 8 * 2) + 88) c = .ok () c
   escrow : checkEscrow (d.readU64 (arr + 8 * 12)) (a.readU64 (arr + 8 * 0) + 88 + Rel.quoteMint) (d.readU64 (arr + 8 * 2) + 8)
     releaseEscrowErrors d = .ok () d
+  market : ∃ r values q e, Went 3000 s e ∧ checkMarketSide arr r data values q e = .ok () e
 
 /-- **An accepted `assertGraduation` ran these checks.** At the state of each, memory at and above the stack pointer of the entry
     is as at the entry. The loader puts the accounts, their list and the instruction data there. -/
@@ -271,7 +273,7 @@ theorem graduation_checks {arr data program : UInt64} {u : Unit} {s t : SvmState
   obtain ⟨_, b14, h26, h⟩ := bind_ok.mp h; rw [reads h26] at h
   obtain ⟨_, b15, h27, h⟩ := bind_ok.mp h
   have w27 := w23.next (quantities_below ⟨p6, top⟩) h27 (by omega)
-  obtain ⟨_, b16, h28, h⟩ := bind_ok.mp h; rw [reads h28] at h
+  obtain ⟨_, b16, h28, h⟩ := bind_ok.mp h; rw [reads h28] at h h28
   obtain ⟨_, b17, h29, h⟩ := bind_ok.mp h; rw [reads h29] at h
   obtain ⟨_, b18, h30, h⟩ := bind_ok.mp h
   have w30 := w27.next (dex_below top) h30 (by omega)
@@ -294,6 +296,116 @@ theorem graduation_checks {arr data program : UInt64} {u : Unit} {s t : SvmState
   obtain ⟨_, d8, m8, h32⟩ := bind_ok.mp h32; rw [reads m8] at m8
   have more {n : Nat} {x : SvmState} (w : Went n s x) (l : n ≤ 3000) : Went 3000 s x := ⟨w.low, by have := w.room; omega, w.mem⟩
   subst e7 e8 e11 e12 e2 f2 e7'
-  exact ⟨_, _, _, _, ⟨more w6 (by omega), more w30 (by omega), more w30 (by omega), more w30 (by omega)⟩, ⟨_, h8⟩, h12, k1, h31, m8⟩
+  exact ⟨_, _, _, _, ⟨more w6 (by omega), more w30 (by omega), more w30 (by omega), more w30 (by omega)⟩, ⟨_, h8⟩, h12, k1, h31, m8,
+    ⟨_, _, _, _, more w27 (by omega), h28⟩⟩
+
+theorem data_read {arr i v : UInt64} {s t : SvmState} (h : Verifier.dataAt arr i s = .ok v t) :
+    v = s.readU64 (arr + 8 * i) + 88 ∧ t = s := by
+  obtain ⟨a, _, h1, h⟩ := bind_ok.mp h
+  obtain ⟨e, x⟩ := acc_read h1
+  obtain ⟨f, y⟩ := pure_ok.mp h
+  exact ⟨by rw [f, e]; rfl, y.trans x⟩
+
+theorem same_word {p o v e : UInt64} {u : Unit} {s t : SvmState} (h : requireWord p o v e s = .ok u t) : s.readU64 (p + o) = v := by
+  unfold requireWord at h
+  obtain ⟨_, _, h1, h⟩ := bind_ok.mp h
+  obtain ⟨e1, x1⟩ := load64_ok.mp h1
+  have e := eq_of_beq (require_ok.mp h).1
+  rwa [e1, UInt64.add_zero] at e
+
+/-- **What `checkTradingFee` accepts**: a market whose trading fee is the one in the instruction data, from 10 to 1,000 basis points. -/
+theorem trading_fee {m data : UInt64} {u : Unit} {s t : SvmState} (h : checkTradingFee m data s = .ok u t) :
+    s.readU64 (m + Mkt.tradeFeeBps) = (s.readU16 (data + Dat.tradingFeeBps)).toUInt64 ∧
+      10 ≤ (s.readU16 (data + Dat.tradingFeeBps)).toNat ∧ (s.readU16 (data + Dat.tradingFeeBps)).toNat ≤ 1000 := by
+  unfold checkTradingFee at h
+  obtain ⟨_, _, h1, h⟩ := bind_ok.mp h
+  obtain ⟨e1, x1⟩ := load16_ok.mp h1
+  rw [x1] at h
+  obtain ⟨_, _, h2, h⟩ := bind_ok.mp h
+  obtain ⟨c, x2⟩ := require_ok.mp h2
+  rw [x2, e1] at h
+  rw [e1, Bool.and_eq_true] at c
+  refine ⟨same_word h, ?_, ?_⟩
+  · have := UInt64.le_iff_toNat_le.mp (of_decide_eq_true c.1); rwa [UInt16.toNat_toUInt64] at this
+  · have := UInt64.le_iff_toNat_le.mp (of_decide_eq_true c.2); rwa [UInt16.toNat_toUInt64] at this
+
+/-- **A market starts with the trading fee of the instruction data and the pool with its capital.** If the Verifier accepts a
+    graduation, the market, account 5, has the trading fee that the data name, from 10 to 1,000 basis points, and the free
+    capital of the portfolio, account 6, is the capital that the data name. The premises say that the list, the data and
+    the two accounts lie above the stack in use, where the loader puts them. -/
+theorem graduation_terms {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : assertGraduation arr data program s = .ok u t)
+    (deep : 3000 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < 2 ^ 63)
+    (list : s.stackSp.toNat ≤ arr.toNat ∧ arr.toNat + 112 ≤ 2 ^ 63) (at_ : s.stackSp.toNat ≤ data.toNat ∧ data.toNat + 240 ≤ 2 ^ 63)
+    (market : s.stackSp.toNat ≤ (s.readU64 (arr + 8 * 5)).toNat ∧ (s.readU64 (arr + 8 * 5)).toNat + 1000 ≤ 2 ^ 63)
+    (portfolio : s.stackSp.toNat ≤ (s.readU64 (arr + 8 * 6)).toNat ∧ (s.readU64 (arr + 8 * 6)).toNat + 1000 ≤ 2 ^ 63) :
+    s.readU64 (s.readU64 (arr + 8 * 5) + 88 + Mkt.tradeFeeBps) = (s.readU16 (data + Dat.tradingFeeBps)).toUInt64 ∧
+      10 ≤ (s.readU16 (data + Dat.tradingFeeBps)).toNat ∧ (s.readU16 (data + Dat.tradingFeeBps)).toNat ≤ 1000 ∧
+      s.readU64 (s.readU64 (arr + 8 * 6) + 88 + Pfl.capital) = s.readU64 (data + Dat.capital) := by
+  obtain ⟨_, _, _, _, C⟩ := graduation_checks h deep top
+  obtain ⟨r, values, q, e, w, h⟩ := C.market
+  have slot (i : UInt64) (l : i.toNat < 14) : e.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
+    have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
+    have e2 : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by rw [plus (by omega), e1]
+    exact w.r64 (by omega) (by omega)
+  have word {p o : UInt64} (b : s.stackSp.toNat ≤ p.toNat ∧ p.toNat + 240 ≤ 2 ^ 63) (l : o.toNat ≤ 232) :
+      e.readU64 (p + o) = s.readU64 (p + o) := by
+    have : (p + o).toNat = p.toNat + o.toNat := plus (by omega)
+    exact w.r64 (by omega) (by omega)
+  have half : e.readU16 (data + Dat.tradingFeeBps) = s.readU16 (data + Dat.tradingFeeBps) := by
+    have e1 : (data + Dat.tradingFeeBps).toNat = data.toNat + 123 := plus (show data.toNat + 123 < _ by omega)
+    have e2 : (data + Dat.tradingFeeBps + 1).toNat = data.toNat + 124 :=
+      (plus (show (data + Dat.tradingFeeBps).toNat + 1 < _ by omega)).trans (by rw [e1]; rfl)
+    simp only [SvmState.readU16]
+    rw [w.mem _ (by omega), w.mem _ (by omega)]
+  unfold checkMarketSide at h
+  obtain ⟨_, _, h1, h⟩ := bind_ok.mp h; rw [reads h1] at h
+  obtain ⟨m, _, h2, h⟩ := bind_ok.mp h
+  have e2 := (data_read h2).1
+  rw [reads h2] at h
+  obtain ⟨_, _, h3, h⟩ := bind_ok.mp h; rw [reads h3] at h
+  obtain ⟨_, _, h4, h⟩ := bind_ok.mp h; rw [reads h4] at h
+  obtain ⟨_, _, h5, h⟩ := bind_ok.mp h; rw [reads h5] at h
+  obtain ⟨_, _, h6, h⟩ := bind_ok.mp h; rw [reads h6] at h
+  obtain ⟨_, _, h7, h⟩ := bind_ok.mp h; rw [reads h7] at h
+  obtain ⟨_, _, h8, h⟩ := bind_ok.mp h; rw [reads h8] at h
+  obtain ⟨_, _, h9, h⟩ := bind_ok.mp h; rw [reads h9] at h
+  obtain ⟨_, _, h10, h⟩ := bind_ok.mp h; rw [reads h10] at h
+  obtain ⟨_, _, h11, h⟩ := bind_ok.mp h; rw [reads h11] at h
+  obtain ⟨_, _, h12, h⟩ := bind_ok.mp h; rw [reads h12] at h
+  obtain ⟨_, _, h13, h⟩ := bind_ok.mp h; rw [reads h13] at h
+  obtain ⟨_, _, h14, h⟩ := bind_ok.mp h; rw [reads h14] at h
+  obtain ⟨_, _, h15, h⟩ := bind_ok.mp h; rw [reads h15] at h
+  obtain ⟨capital, _, h17, h⟩ := bind_ok.mp h
+  obtain ⟨e15, x15⟩ := load64_ok.mp h17
+  rw [x15] at h
+  obtain ⟨_, _, h16, h⟩ := bind_ok.mp h
+  clear h
+  obtain ⟨fee, low, high⟩ := trading_fee h6
+  unfold checkPortfolio at h16
+  obtain ⟨_, _, k1, h16⟩ := bind_ok.mp h16; rw [reads k1] at h16
+  obtain ⟨_, _, k2, h16⟩ := bind_ok.mp h16; rw [reads k2] at h16
+  obtain ⟨p, _, k3, h16⟩ := bind_ok.mp h16
+  have e3 := (data_read k3).1
+  rw [reads k3] at h16
+  obtain ⟨_, _, k4, h16⟩ := bind_ok.mp h16; rw [reads k4] at h16
+  obtain ⟨_, _, k5, h16⟩ := bind_ok.mp h16; rw [reads k5] at h16
+  obtain ⟨_, _, k6, h16⟩ := bind_ok.mp h16; rw [reads k6] at h16
+  obtain ⟨_, _, k7, h16⟩ := bind_ok.mp h16; rw [reads k7] at h16
+  obtain ⟨_, _, k8, h16⟩ := bind_ok.mp h16; rw [reads k8] at h16
+  obtain ⟨_, _, k9, h16⟩ := bind_ok.mp h16; rw [reads k9] at h16
+  obtain ⟨_, _, k10, h16⟩ := bind_ok.mp h16; rw [reads k10] at h16
+  obtain ⟨_, _, k11, h16⟩ := bind_ok.mp h16; rw [reads k11] at h16
+  obtain ⟨_, _, k12, h16⟩ := bind_ok.mp h16
+  have cap := same_word k12
+  have o5 : (s.readU64 (arr + 8 * 5) + 88).toNat = (s.readU64 (arr + 8 * 5)).toNat + 88 :=
+    plus (show (s.readU64 (arr + 8 * 5)).toNat + 88 < _ by omega)
+  have o6 : (s.readU64 (arr + 8 * 6) + 88).toNat = (s.readU64 (arr + 8 * 6)).toNat + 88 :=
+    plus (show (s.readU64 (arr + 8 * 6)).toNat + 88 < _ by omega)
+  rw [slot 5 (by decide)] at e2
+  rw [slot 6 (by decide)] at e3
+  rw [e2, half, word ⟨by omega, by omega⟩ (by decide)] at fee
+  rw [half] at low high
+  rw [e3, e15, word ⟨by omega, by omega⟩ (by decide), word at_ (by decide)] at cap
+  exact ⟨fee, low, high, cap⟩
 
 end PerpUpG0004.VerifierReads

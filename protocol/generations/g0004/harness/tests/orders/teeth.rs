@@ -185,3 +185,13 @@ fn a_failing_run_still_writes_its_result() {
     assert_eq!((file["status"].as_str(), file["failure"].as_str()), (Some("failed"), Some("stopped on purpose")));
     assert_eq!((file["order"][0]["does"].as_str(), file["commit"].as_str()), (Some("liquidate"), Some(commit().as_str())));
 }
+
+/// The books of the next trading fee are not those of the accounts.
+#[test]
+fn the_books_of_another_fee_do_not_agree() {
+    let start = start();
+    let pools = [start.p, start.other];
+    let agree = |books: Books| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| same_books(&start.world, &pools, &start.world, &books))).is_ok();
+    assert!(agree(books_at_start(TRADING_FEE_BPS)));
+    assert!(!agree(books_at_start(OTHER_TRADING_FEE_BPS)));
+}

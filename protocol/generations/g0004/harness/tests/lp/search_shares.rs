@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+// The part of the search in which the traders hold shares as well: deposits and redemptions between their trades, some
+// executed at once and some later, locked shares and what is paid for them, and everybody's last share at the end.
+
+/// Who has shares from the curve and never trades.
+const HOLDERS: [&str; 3] = ["alice", "bob", "carol"];
+
+/// A fault that a test plants in a run: a request loses the fraction of an atom that the pool carries over, or a holder's
+/// last payment comes one atom short, which another holder gets.
+#[derive(Clone, Copy, PartialEq)]
+enum Planted { Carry, Payment }
+
+/// What each of `shares` is paid, one after the other, from a pool that has ended: `money` atoms and `parts` ten-thousandths of
+/// fees that nobody settled, rounded down each time.
+fn last_payments(money: u64, parts: u64, shares: &[u64]) -> Vec<u64> {
+    let mut pot = u128::from(money) + u128::from(parts / 10_000);
+    let mut all: u128 = shares.iter().map(|n| u128::from(*n)).sum();
+    shares.iter().map(|n| {
+        let pay = pot * u128::from(*n) / all;
+        (pot, all) = (pot - pay, all - u128::from(*n));
+        u64::try_from(pay).unwrap()
+    }).collect()
+}
+/// The amount in a token account, from its bytes.
+fn amount_in(world: &World, account: Address) -> u64 { u64::from_le_bytes(world.data(account)[64..72].try_into().unwrap()) }
+
+/// Requests that are not executed yet, and lots with locked shares: who, the epoch and the number.
+#[derive(Default)]
+struct Shares { requests: Vec<Address>, lots: Vec<(&'static str, u64, u32)>, made: u32 }
+
+impl Searcher<'_> {
+    /// The quote of the pool behind all shares, in `PARTS`: its money at the mark, the buffer and its part of the fees that
+    /// wait. A deposit is priced at this.
+    fn base(&self) -> i128 { self.standing().pool + i128::from(self.world.u(self.p.market, mkt::BUFFER)) * PARTS }
+    /// What everybody has but those behind the shares, in `PARTS`, read without the pool's money: the traders in Core, debts
+    /// counted, and in their wallets, what the pool keeps for them, and the treasury's part of all fees.
+    fn outside(&self) -> i128 {
+        let (w, p) = (&self.world, &self.p);
+        let core = self.people.iter().map(|u| w.marked(p, portfolio_of(u))).sum::<i128>();
+        let kept = self.people.iter().map(|u| quote_of(u)).chain([p.deposit_escrow, p.release_escrow]).map(|k| w.tokens(k)).sum::<u64>();
+        let treasury = i128::from(w.u(p.market, mkt::REWARD)) * 2_000 - i128::from(w.u(p.key, pol::FEE_CARRY)) + i128::from(w.u(p.key, pol::HELD)) * PARTS;
+        (core + i128::from(kept)) * PARTS + treasury
+    }
+    /// What the traders owe beyond what they have.
+    fn debts(&self) -> i128 { self.people.iter().map(|u| -self.world.marked(&self.p, portfolio_of(u)).min(0)).sum() }
+    /// At one price, whatever somebody else gets is what the pool gives, to the part.
+    fn nothing_goes_astray(&self, at: &str) {
+        let astray = self.all - self.outside() - self.base();
+        assert_eq!(astray, self.astray, "{at}: the pool and what the others did not get differ");
+    }
+    /// A step with shares, at one price. A share may be worth less after it only by the rounding of a deposit. That one mints
+    /// `floor(amount x T / A)` shares for `ceil(minted x A / T)`, where A is the money behind T shares in whole atoms: the cost
+    /// covers A, and the new shares also get a part of the fraction of an atom that the split of the fees carries over, which
+    /// is not in A. Every payment is rounded down and gives nobody else less; a request and a collection round nothing.
+    fn share_step(&mut self, what: &str, signers: &[&str], ix: Instruction) -> bool {
+        let (base, total, own) = (self.base(), self.world.total(&self.p), self.wealth());
+        if !self.sends(what, signers, &[ix]) { return false; }
+        if self.planted == Some(Planted::Carry) && what.contains("asks for") {
+            let (carry, fraction) = (self.world.u(self.p.key, pol::FEE_CARRY), self.base().rem_euclid(PARTS) as u64);
+            self.world.patch_u64(self.p.key, pol::FEE_CARRY, carry - carry.min(fraction));
+        }
+        let (now, left) = (self.base(), self.world.total(&self.p));
+        let at = self.at(what);
+        self.nothing_goes_astray(&at);
+        let (total, left) = (i128::from(total), i128::from(left));
+        // What a share lost, times both numbers of shares, and what the fraction explains of it.
+        let (lost, fraction) = (base * left - now * total, base.rem_euclid(PARTS) * (left - total).max(0));
+        assert!(left == 0 || lost <= fraction, "{at}: {total} shares had {base} parts, {left} have {now}");
+        if fraction > 0 { self.since.rounding += (fraction * self.others() - 1) / (total * left) + 1; }
+        assert!(self.wealth() - own < PARTS, "{at}: the traders have {} parts more, with their shares", self.wealth() - own);
+        self.found.share_steps += 1;
+        true
+    }
+    /// The shares of those who never trade.
+    fn others(&self) -> i128 { HOLDERS.iter().map(|u| i128::from(self.world.held(&self.p, u))).sum() }
+    /// What the traders have in all, in `PARTS`: money in Core and in their wallets, what the pool keeps for them, and
+    /// their shares, locked and asked back ones too, at what a share is worth.
+    fn wealth(&self) -> i128 {
+        let w = &self.world;
+        let wallets: u64 = self.people.iter().map(|u| w.tokens(quote_of(u))).sum();
+        let kept = w.tokens(self.p.deposit_escrow) + w.tokens(self.p.release_escrow);
+        let (total, others) = (w.total(&self.p), HOLDERS.iter().map(|u| w.held(&self.p, u)).sum::<u64>());
+        let shares = if total == 0 { 0 } else { self.base() * i128::from(total - others) / i128::from(total) };
+        self.standing().traders + i128::from(wallets + kept) * PARTS + shares
+    }
+    /// A new round that shows the mark. After a move the mark may still follow the price that is shown.
+    fn shows_the_mark(&mut self) -> bool {
+        for _ in 0..60 {
+            let (mark, shown) = (self.world.mark(&self.p), self.world.u(self.p.price(), 73));
+            self.new_price(mark / 10 * 10, shown);
+            if self.world.mark(&self.p) == self.world.u(self.p.price(), 73) { return true; }
+        }
+        false
+    }
+    fn requests(&mut self) {
+        let user = self.draw.of(self.people);
+        self.shares.made += 1;
+        let nonce = self.shares.made;
+        let held = self.world.held(&self.p, user);
+        let deposits = held == 0 || self.draw.below(2) == 0;
+        let ix = if deposits {
+            // From little to many times the pool.
+            let amount = self.draw.of(&[1, 1_000, USDC, 40 * USDC + 1, 500 * USDC, 20_000 * USDC]);
+            self.world.ix_request_deposit(&self.p, &Deposit { nonce, ..deposit(user, amount) })
+        } else {
+            let shares = self.draw.of(&[held, held, held / 2, held / 10, 1]).max(1);
+            let flags = self.draw.of(&[ACCEPT_ZERO, ACCEPT_ZERO, ACCEPT_ZERO | NO_LOCK]);
+            self.world.ix_request_redeem(&self.p, &Redemption { nonce, lot: nonce, flags, ..redemption(user, shares) })
+        };
+        if self.share_step(&format!("{user} asks for {}", if deposits { "a deposit" } else { "a redemption" }), &[user], ix) {
+            self.shares.requests.push(self.p.request(at(user), nonce));
+        }
+    }
+    /// The oldest request ends, priced or given back.
+    fn executes(&mut self) {
+        if self.shares.requests.is_empty() || self.active() && !self.shows_the_mark() { return; }
+        let request = self.shares.requests[0];
+        let d = self.world.data(request);
+        let user = *self.people.iter().find(|u| at(u) == key_at(&d, req::USER)).unwrap();
+        let number = u32::from_le_bytes(d[req::NONCE..req::NONCE + 4].try_into().unwrap());
+        let (locked, epoch, supply) = (self.world.u(self.p.key, pol::LOCKED), self.world.u(self.p.key, pol::EPOCH), self.world.total(&self.p));
+        let ix = self.world.ix_execute(&self.p, request);
+        if !self.share_step(&format!("the request {number} of {user}"), &[], ix) { return; }
+        self.shares.requests.remove(0);
+        if self.world.u(self.p.key, pol::LOCKED) > locked { self.shares.lots.push((user, epoch, number)); }
+        match self.world.total(&self.p).cmp(&supply) {
+            std::cmp::Ordering::Greater => self.found.deposits += 1,
+            std::cmp::Ordering::Less => self.found.redemptions += 1,
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+    /// The locked shares are paid, and who has a lot collects.
+    fn unlocks(&mut self) {
+        if self.world.u(self.p.key, pol::LOCKED) == 0 || self.active() && !self.shows_the_mark() { return; }
+        let epoch = self.world.u(self.p.key, pol::EPOCH);
+        let ix = self.world.ix_settle_locked(&self.p);
+        if !self.share_step("SettleLocked", &["opener"], ix) { return; }
+        self.found.settled += 1;
+        for (user, of, number) in std::mem::take(&mut self.shares.lots) {
+            assert_eq!(of, epoch);
+            let ix = self.world.ix_collect_locked(&self.p, user, of, number);
+            assert!(self.share_step(&format!("{user} collects {number}"), &[user], ix), "{}", self.at("a lot is not paid"));
+        }
+    }
+    /// The market ends, however the run left it, and everybody takes the last share out.
+    fn everybody_leaves(&mut self) {
+        while self.active() && !self.shares.requests.is_empty() {
+            let left = self.shares.requests.len();
+            self.executes();
+            if self.shares.requests.len() == left { break; }
+        }
+        if self.active() { self.unlocks(); }
+        if self.active() { self.world.wind_down(&self.p); }
+        // Whoever owes more than they have is liquidated, the others are cleared.
+        let all: Vec<Address> = self.people.iter().map(|u| portfolio_of(u)).chain([self.p.portfolio]).collect();
+        for k in &all {
+            if self.world.position(&self.p, *k).is_none_or(|l| l.side == 0) { continue; }
+            if self.world.marked(&self.p, *k) < 0 {
+                self.world.must(&[core_ix(vec![12], vec![r(dex()), w(*k), w(self.p.market)])], &[]);
+                continue;
+            }
+            self.world.must(&[self.world.ix_refresh(&self.p, *k)], &[]);
+            self.world.must(&[core_ix(vec![13], vec![w(self.p.market), w(*k)])], &[]);
+        }
+        self.world.must(&[core_ix(vec![16], vec![w(self.p.market)])], &[]);
+        for k in all { self.world.claim(&self.p, k); }
+        // Every position is paid: what was rounded off is behind the shares again, and a debt without cover is no gain.
+        self.astray = 0;
+        self.nothing_goes_astray(&self.at("the end of the market"));
+        while !self.shares.requests.is_empty() {
+            let left = self.shares.requests.len();
+            self.executes();
+            assert!(self.shares.requests.len() < left, "{}", self.at("a request does not end"));
+        }
+        self.unlocks();
+        self.pays_the_last_shares();
+        let (w, p) = (&self.world, &self.p);
+        let left = [w.total(p), w.capital(p), w.u(p.market, mkt::BUFFER), w.u(p.market, mkt::REWARD), w.tokens(p.deposit_escrow), w.tokens(p.share_escrow), w.tokens(p.release_escrow)];
+        assert_eq!(left, [0; 7], "{}", self.at("shares, capital, buffer, fees and escrows at the end"));
+        self.found.left += 1;
+    }
+    /// Everybody's last shares, the traders' first. Each wallet gets what `last_payments` makes of the money that is there, and
+    /// that is all that the others did not get.
+    fn pays_the_last_shares(&mut self) {
+        let mut leave = vec![];
+        for user in self.people.iter().chain(&HOLDERS) {
+            let shares = amount_in(&self.world, self.world.shares(&self.p, user));
+            if shares > 0 { leave.push((*user, shares)); }
+        }
+        let (pool, market) = (self.world.data(self.p.portfolio), self.world.data(self.p.market));
+        let money = u64_at(&pool, pfl::CAPITAL) + u64_at(&pool, pfl::LOCKED) + u64_at(&market, mkt::BUFFER);
+        let parts = u64_at(&market, mkt::REWARD) * 8_000 + self.world.u(self.p.key, pol::FEE_CARRY);
+        assert_eq!(i128::from(money) * PARTS + i128::from(parts), self.all - self.outside(), "{}", self.at("the money for the last shares"));
+        let due = last_payments(money, parts, &leave.iter().map(|(_, n)| *n).collect::<Vec<_>>());
+        let had: Vec<u64> = leave.iter().map(|(u, _)| amount_in(&self.world, quote_of(u))).collect();
+        for (user, shares) in &leave {
+            let ix = self.world.ix_redeem_resolved(&self.p, user, *shares);
+            if HOLDERS.contains(user) {
+                // The holders' wallets are not among the traders', so this only sends.
+                assert!(self.sends(&format!("{user} leaves"), &[user], &[ix]), "{}", self.at("a share is not paid"));
+            } else {
+                assert!(self.share_step(&format!("{user} leaves"), &[user], ix), "{}", self.at("a share is not paid"));
+            }
+        }
+        if self.planted == Some(Planted::Payment) {
+            self.world.must(&[ix_token_transfer("alice", quote_of("alice"), quote_of("bob"), 1)], &[&wallet("alice")]);
+        }
+        for (((user, shares), due), had) in leave.iter().zip(due).zip(had) {
+            let got = amount_in(&self.world, quote_of(user)) - had;
+            assert_eq!(got, due, "{}: {user} is paid for {shares} shares", self.at("the last shares"));
+            if HOLDERS.contains(user) { if self.found.wound_down { self.found.paid.1 += 1; } else { self.found.paid.0 += 1; } }
+        }
+    }
+}
+
+/// The panic of the search is what its check of the other shares says.
+#[track_caller]
+fn caught_by_search(name: &str, error: &(dyn std::any::Any + Send)) {
+    let text = error.downcast_ref::<String>().expect("a message");
+    assert!(text.contains(" shares had ") && text.contains(" parts, "), "{name}: {text}");
+    caught(name);
+}
+
+#[test]
+fn the_search_sees_a_deposit_that_costs_the_others() {
+    let deposits = |replaced: &[(&str, &str)]| {
+        let (world, p) = World::graduated_with(replaced);
+        let mut search = searcher(&world, p, 10, 1);
+        search.world.share_account("tom", search.world.share_mint(&p));
+        let ix = search.world.ix_request_deposit(&p, &deposit("tom", 100 * USDC));
+        assert!(search.share_step("a deposit", &["tom"], ix));
+        search.shares.requests.push(p.request(at("tom"), 101));
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { search.executes(); search.found.deposits }))
+    };
+    assert_eq!(deposits(&[]).expect("the built Wrapper"), 1);
+    for fault in ["lp_buffer", "lp_rounding"] {
+        let error = deposits(&[("WRAPPER", &changed_build(fault))]).expect_err("the search took it");
+        caught_by_search(fault, error.as_ref());
+    }
+}
+
+/// Runs that stop at the planted fault and at nothing else: with the same seeds the search passes.
+#[test]
+fn a_planted_fault_stops_the_search() {
+    let (world, p) = World::graduated_at(10, 0);
+    let stops = |seed: u64, planted: Option<Planted>| {
+        let mut search = searcher(&world, p, 10, seed);
+        search.planted = planted;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| search.run(60)))
+            .map_err(|e| e.downcast_ref::<String>().expect("a message").clone())
+    };
+    // One run is closed by its traders, the market of the other winds down.
+    for (seed, wound_down) in [(2, false), (28, true)] {
+        assert_eq!(stops(seed, None).expect("no fault is planted").wound_down, wound_down);
+        let error = stops(seed, Some(Planted::Carry)).expect_err("the lost fraction");
+        assert!(error.contains(" asks for ") && error.contains(" shares had "), "{error}");
+        let error = stops(seed, Some(Planted::Payment)).expect_err("the short payment");
+        assert!(error.contains(": alice is paid for "), "{error}");
+    }
+}
+
+/// Two traders open against each other through the pool, and close after the price has risen many times: the fee of the
+/// close is on a value that much higher. Both sides of the price move cancel out. The traders pay everything that
+/// anybody gets: the treasury a fifth of all fees, the pool the rest.
+#[test]
+fn a_rise_between_opening_and_closing_pays_no_trader() {
+    const LOW: u64 = 4_990_000;
+    for rise in [8, 10, 20] {
+        let (mut world, p) = World::graduated_at(1_000, 0);
+        world.mark_to(&p, LOW);
+        let mut search = searcher(&world, p, 1_000, 1);
+        for user in ["tom", "uma"] {
+            let ix = ix_collateral(user, portfolio_of(user), 1_000_000 * USDC);
+            search.world.must(&[ix], &[&wallet(user)]);
+        }
+        search.people = &["tom", "uma"];
+        let quantity = search.world.capacity(&p);
+        // Each trade is counted by itself, so that what the new prices change is left out.
+        let (mut traders, mut pool, mut fees) = (0, 0, 0);
+        let mut trade = |search: &mut Searcher, user: &'static str, buys: bool, closes: bool, quantity: u64| {
+            let before = search.standing();
+            let mut ixs = search.refreshes(&[user]);
+            ixs.push(search.world.ix_trade(&p, user, buys, closes, quantity));
+            assert!(search.sends("a trade", &[user], &ixs), "{rise}");
+            let after = search.standing();
+            assert!(after.traders < before.traders, "{rise}: every trade costs the trader");
+            (traders, pool, fees) = (traders + after.traders - before.traders, pool + after.pool - before.pool, fees + after.fees - before.fees);
+        };
+        trade(&mut search, "tom", true, false, quantity);
+        trade(&mut search, "uma", false, false, quantity);
+        search.world.mark_to(&p, rise * LOW);
+        // The pool has room for less at the higher price, so they close in pieces.
+        while search.world.contracts(&p, portfolio_of("tom")) > 0 {
+            let room = search.world.line(&p).limit(search.world.pool_equity(&p), rise * LOW);
+            let piece = room.min(search.world.contracts(&p, portfolio_of("tom")));
+            trade(&mut search, "tom", false, true, piece);
+            trade(&mut search, "uma", true, true, piece);
+        }
+        assert!(search.flat() && fees > 0);
+        let treasury = i128::from(fees) * 2_000;
+        assert_eq!(traders + pool + treasury, 0, "{rise}: nothing else is paid and nothing is lost");
+        search.world.settles(&p);
+        assert_eq!(i128::from(search.world.u(p.key, pol::HELD)) * PARTS - i128::from(search.world.u(p.key, pol::FEE_CARRY)), treasury, "{rise}");
+        search.everybody_leaves();
+        assert!(search.world.sim.conserves(quote()));
+    }
+}

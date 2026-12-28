@@ -14,13 +14,12 @@ namespace PerpUpG0004.Curve
     program, 6 payer W]; data 1. Every amount is computed from the opening balances and the opening
     ledger before the first transfer. -/
 
-/-! The plan of a sweep: what each escrow pays, the unsolicited part of it, and the fees that stay. -/
+/-! The plan of a sweep: what each escrow pays, and the part of the fee escrow that nobody asked for. -/
 namespace Plan
   abbrev reserveOut : UInt64 := 0
   abbrev feeOut     : UInt64 := 8
   abbrev feeSurplus : UInt64 := 16
-  abbrev feeHeld    : UInt64 := 24
-  abbrev block      : UInt64 := 32
+  abbrev block      : UInt64 := 24
 end Plan
 
 /-- The buffer contribution `floor(target x 80 / 10,000)`. -/
@@ -45,25 +44,26 @@ end Plan
   SolanaM.require (held >= reserve) errLedger
   storeU64 plan Plan.reserveOut (held - reserve)
 
+/-- What stays in the fee escrow: the buffer, the pot of the holders and the part of the pool. A handover pays all three
+    out, so a graduated curve keeps nothing. -/
+@[noinline] def feesKept (c : Ptr) : SolanaM UInt64 := do
+  add (← loadU64 c Crv.buffer) (← add (← loadU64 c Crv.pot) (← loadU64 c Crv.poolPart))
+
 @[noinline] def planFees (escrow : AccountView) (c plan : Ptr) : SolanaM Unit := do
   let held ← balance escrow
-  let feeHeld ← loadU64 c Crv.buffer
-  let owed ← add feeHeld (← loadU64 c Crv.ownerlessHeld)
+  let kept ← feesKept c
+  let owed ← add kept (← add (← loadU64 c Crv.protocol) (← loadU64 c Crv.ownerlessHeld))
   SolanaM.require (held >= owed) errLedger
-  let due ← bufferDue c
-  let kept := if (← loadU8 c Crv.phase) == phaseGraduated then 0 else min feeHeld due
   storeU64 plan Plan.feeOut (held - kept)
   storeU64 plan Plan.feeSurplus (held - owed)
-  storeU64 plan Plan.feeHeld kept
 
-/-- A closed fee escrow has neither fees nor ownerless reserve, so its counters stay. -/
+/-- A closed fee escrow owes nothing, so its counters are zero. -/
 @[noinline] def commitSweep (c plan : Ptr) : SolanaM Unit := do
-  let kept ← loadU64 plan Plan.feeHeld
   count (c + Crv.paidDonations) ((← loadU64 plan Plan.reserveOut) + (← loadU64 plan Plan.feeSurplus))
   count (c + Crv.paidOwnerless) (← loadU64 c Crv.ownerlessHeld)
-  count (c + Crv.paidFees) ((← loadU64 c Crv.buffer) - kept)
+  count (c + Crv.paidFees) (← loadU64 c Crv.protocol)
   storeU64 c Crv.ownerlessHeld 0
-  storeU64 c Crv.buffer kept
+  storeU64 c Crv.protocol 0
 
 /-- A closed escrow is skipped. Only a graduated curve has one. -/
 @[noinline] def escrowLives (a : AccountView) (c : Ptr) : SolanaM Bool := do
@@ -86,7 +86,6 @@ end Plan
   let plan ← stackAlloc Plan.block
   storeU64 plan Plan.reserveOut 0
   storeU64 plan Plan.feeSurplus 0
-  storeU64 plan Plan.feeHeld 0
   if reserveLives then planReserve escrow c plan
   if feesLive then planFees feeEscrow c plan
   if reserveLives then sweepEscrow arr c escrow (← loadU64 plan Plan.reserveOut)

@@ -290,7 +290,7 @@ theorem reserve_named (a : ReservationProofs.Ten s arr) (run : reserveMarket arr
     Checked s arr 10 [8, 9] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := a.top; have room := a.room
-  obtain ⟨keys, c, ceiling, buf, seeds, m, n, x, run⟩ := ReservationProofs.reservation_run run
+  obtain ⟨keys, c, ceiling, fee, buf, seeds, m, n, x, run⟩ := ReservationProofs.reservation_run run
   have h := run.prefix_
   unfold ReservationProofs.toCreate at h
   have n184 : Keys.block.toNat = 184 := rfl

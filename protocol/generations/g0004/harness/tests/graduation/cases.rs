@@ -13,27 +13,33 @@ const CEILING: u32 = 1451;
 const CAPACITY: u32 = 1452;
 
 impl World {
-    /// The terms of a graduation of `site` in the current slot.
-    fn terms(&self, depth: u64) -> Terms { Terms { price: PRICE, depth, reserve: RESERVE, buffer: BUFFER, slot: self.now().0 } }
+    /// The terms of a graduation of mint A in the current slot.
+    fn terms(&self, depth: u64) -> Terms { self.terms_of(&site_a(), depth) }
+    /// The same for `site`: the capital and the buffer are what its curve pays out.
+    fn terms_of(&self, site: &Site, depth: u64) -> Terms {
+        let c = self.curve(site);
+        let (capital, buffer) = c.pays_out(self.supply(c.key(crv::SHARES)));
+        Terms { price: PRICE, depth, capital, buffer, slot: self.now().0 }
+    }
     /// The graduation succeeds and leaves exactly these balances and records.
     #[track_caller]
     fn graduates(&mut self, g: &Graduation, depth: u64) -> Outcome {
         let (p, s) = (g.pool, g.pool.site);
         let (market_id, reserved, buffer_before) = (self.word(p.market, 8), self.word(p.market, 248), self.word(p.market, 392));
         let (escrow, fees, vaulted, dex_before) = (self.tokens(s.escrow()), self.tokens(s.fee_escrow()), self.tokens(vault()), self.data(dex()));
-        let t = self.terms(depth);
+        let t = self.terms_of(&s, depth);
         // The supply of a mint is its second field.
         let shares = self.curve(&s).key(crv::SHARES);
         let supply = self.word(shares, 36);
         let out = accepted(self, &g.ixs(), &[]);
         assert_eq!(self.word(shares, 36), supply, "no share is made or burned");
         assert_eq!(self.tokens(s.escrow()), escrow - RESERVE);
-        assert_eq!(self.tokens(s.fee_escrow()), fees - BUFFER);
-        assert_eq!(self.tokens(vault()), vaulted + RESERVE + BUFFER);
+        assert_eq!(self.tokens(s.fee_escrow()), fees - (t.capital - RESERVE) - t.buffer);
+        assert_eq!(self.tokens(vault()), vaulted + t.capital + t.buffer);
         assert_eq!(self.data(dex()), dex_before, "a graduation does not write the DEX");
         assert_eq!(self.data(p.pool_key()), self.pool_bytes(&p, &t, market_id), "pool record");
         let mut market = self.market_bytes(&p, &t, market_id, reserved);
-        put(&mut market, 392, &(buffer_before + BUFFER).to_le_bytes());
+        put(&mut market, 392, &(buffer_before + t.buffer).to_le_bytes());
         let insurance = self.word(p.market, 368);
         put(&mut market, 368, &insurance.to_le_bytes());
         assert_eq!(self.data(p.market), market, "market");
@@ -319,24 +325,21 @@ fn nobody_graduates_and_a_later_curve_does() {
     world.graduates(&g, 2 * DEPTH);
 }
 
-/// HARNESS_FAULTS is the directory of the faulty Wrappers that the build wrote.
 #[test]
 fn faulty_wrappers_cannot_graduate() {
-    let directory = std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory");
     for (fault, program, code) in [
         ("risk_high", "Verifier", 1580), ("risk_low", "Verifier", 1580), ("base_high", "Verifier", 1581), ("base_low", "Verifier", 1581),
         ("max_high", "Verifier", 1582), ("max_low", "Verifier", 1582), ("capital", "Wrapper", 1410), ("buffer", "Wrapper", 1410),
     ] {
-        let path = format!("{directory}/fault_{fault}.so");
+        let path = changed_build(fault);
         let world = World::reserved_with(&[("WRAPPER", &path)]);
         let out = send(&mut world.clone(), &[], &world.graduation().ixs());
-        assert!(out.matches(&Expect::Code(program, code)), "{fault}: expected {program} {code}, got {} from {}", out.error, out.program);
-        assert!(out.changed.is_empty(), "{fault}: a refusal changes nothing");
+        caught_by_refusal(fault, &out, program, code);
     }
     // The Wrapper's ceiling check widened: the Verifier's own bound still holds.
-    let path = format!("{directory}/fault_ceiling.so");
+    let path = changed_build("ceiling");
     let mut world = World::reserved_with(&[("WRAPPER", &path)]);
     world.pass(1);
     world.round_at(&site_a(), 5_000_000, DEPTH / 4 * 3 - 1_000_000_000);
-    refused(&world, &world.graduation().ixs(), &[], "Verifier", 1360);
+    caught_by_refusal("ceiling", &send(&mut world.clone(), &[], &world.graduation().ixs()), "Verifier", 1360);
 }

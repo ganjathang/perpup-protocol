@@ -37,6 +37,10 @@ const PROGRAM: &str = "Wrapper";
 /// Schema identifier the Verifier of this release implements.
 const SCHEMA: u64 = 2;
 
+#[path = "wallet/model.rs"]
+mod model;
+use model::Line as PriceLine;
+
 include!("../../../g0003/harness/tests/register/model.rs");
 include!("curve/model.rs");
 include!("shared/platform.rs");
@@ -63,3 +67,7 @@ include!("lp/differential.rs");
 include!("lp/identity.rs");
 include!("lp/handover.rs");
 include!("lp/portfolio.rs");
+include!("lp/trading_fee.rs");
+include!("lp/waiting_fees.rs");
+include!("lp/search.rs");
+include!("lp/search_shares.rs");

@@ -42,6 +42,7 @@ instance (p d : UInt64) : Reads (Policy.marketCeiling p d) := ⟨fun _ _ _ h => 
 instance (d a n : UInt64) : Reads (checkFunding d a n) := ⟨fun _ _ _ h => funding_reads h⟩
 instance (arr : UInt64) : Reads (checkFixed arr) := by mere_reads [checkFixed]
 instance (arr c p : UInt64) : Reads (checkRelease arr c p) := by mere_reads [checkRelease]
+instance (a v : UInt64) : Reads (checkReservedCeiling a v) := ⟨fun _ _ _ h => (ceiling_checked h).2⟩
 instance (arr d : UInt64) : Reads (checkFundings arr d) := by mere_reads [checkFundings, checkTokenFunding]
 instance (arr : UInt64) : Reads (checkReserveFixed arr) := by mere_reads [checkReserveFixed]
 instance (arr p : UInt64) : Reads (checkReserveCurve arr p) := by mere_reads [checkReserveCurve]
@@ -72,7 +73,8 @@ instance (c : UInt64) : Silent (deriveReward c) := by mere_silent [deriveReward]
 instance (c : UInt64) : Silent (checkAddresses c) := by mere_silent [checkAddresses]
 instance (c a k : UInt64) : Silent (checkReservation c a k) := by mere_silent [checkReservation]
 instance (a c k v : UInt64) : Silent (readEvidence a c k v) := by mere_silent [readEvidence]
-instance (a c v : UInt64) : Silent (deriveCapacity a c v) := by mere_silent [deriveCapacity]
+instance (a v : UInt64) : Silent (checkReservedCeiling a v) := by mere_silent [checkReservedCeiling]
+instance (c v : UInt64) : Silent (deriveCapacity c v) := by mere_silent [deriveCapacity]
 instance (arr : UInt64) : Silent (checkReserveFixed arr) := by mere_silent [checkReserveFixed]
 instance (arr p : UInt64) : Silent (checkReserveCurve arr p) := by mere_silent [checkReserveCurve]
 instance (arr c : UInt64) : Silent (reservedCeiling arr c) := by mere_silent [reservedCeiling]
@@ -422,17 +424,6 @@ theorem evidence_writes {arr c clock values : UInt64} {u : Unit} {s t : SvmState
   obtain rfl := store64_ok.mp h2
   exact (in64 (o := Val.price) (by decide) w).also (in64 (o := Val.depth) (by decide) w)
 
-theorem capacity_writes {arr c values : UInt64} {u : Unit} {s t : SvmState} (h : deriveCapacity arr c values s = .ok u t)
-    (w : values.toNat + 56 < 2 ^ 64) : Wrote values.toNat 56 s t := by
-  unfold deriveCapacity at h
-  repeat past h
-  take_step _x v h1 at h
-  obtain rfl := store64_ok.mp h1
-  obtain ⟨_, v, h2, h3⟩ := bind_ok.mp h
-  obtain rfl := store64_ok.mp h2
-  obtain rfl := store64_ok.mp h3
-  exact ((in64 (o := Val.risk) (by decide) w).also (in64 (o := Val.base) (by decide) w)).also (in64 (o := Val.maxOi) (by decide) w)
-
 theorem curve_record_ok {arr c : UInt64} {s t : SvmState} (h : curveRecord arr s = .ok c t) :
     (c = s.readU64 (arr + 8 * 24) + 88 ∧ s.readU64 (s.readU64 (arr + 8 * 24) + 80) = curveSize ∧
       s.readU64 (s.readU64 (arr + 8 * 24) + 88) = curveMagic) ∧ t = s := by
@@ -474,7 +465,7 @@ def toChecked (arr data program : UInt64) : SolanaM (UInt64 × UInt64 × UInt64 
   checkAddresses ctx
   checkReservation ctx arr clock
   readEvidence arr c clock values
-  deriveCapacity arr c values
+  checkReservedCeiling arr values
   checkFundings arr data
   pure (ctx, values, clock, c)
 
@@ -521,6 +512,12 @@ structure Checked (s m : SvmState) (arr ctx values c : UInt64) : Prop where
   unborn : ∀ i ∈ unborn, s.readU64 (s.readU64 (arr + 8 * i) + 80) = 0
   curveMark : s.readU64 (s.readU64 (arr + 8 * 24) + 80) = curveSize ∧ s.readU64 (s.readU64 (arr + 8 * 24) + 88) = curveMagic
   marketMark : s.readU64 (s.readU64 (arr + 8 * 12) + 80) = marketSize ∧ s.readU32 (s.readU64 (arr + 8 * 12) + 88) = marketMagic
+  /-- The price in the block `values` is that of the price account, inside the policy's bounds. -/
+  price : m.readU64 values = s.readU64 (s.readU64 (arr + 8 * 18) + 88 + Price.price)
+  bounds : Policy.PRICE_MIN ≤ m.readU64 values ∧ m.readU64 values ≤ Policy.PRICE_MAX
+  /-- The depth in the block is the sum of its two depths. -/
+  depth : m.readU64 (values + Val.depth) = s.readU64 (s.readU64 (arr + 8 * 18) + 88 + Price.depthA) +
+    s.readU64 (s.readU64 (arr + 8 * 18) + 88 + Price.depthB)
 
 theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : SvmState} (e : Laid s arr)
     (h : toChecked arr data program s = .ok (ctx, values, clock, c) m) : Checked s m arr ctx values c := by
@@ -601,8 +598,8 @@ theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : Svm
   subst q
   take_step _x v12 ev at h
   have w6 := evidence_writes ev (by omega)
-  take_step _x v13 dc at h
-  have w7 := capacity_writes dc (by omega)
+  have found := GraduationProofs.evidence_checked ev (by omega)
+  past h
   past h
   obtain ⟨eq, same⟩ := pure_ok.mp h
   subst same
@@ -612,7 +609,7 @@ theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : Svm
   subst q1 q2 q3 q4
   have l5 := w5.low
   have kept (p : UInt64) (l : ctx.toNat ≤ p.toNat) (r : p.toNat + 8 ≤ ctx.toNat + 32) : m.readU64 p = v9.readU64 p := by
-    rw [w7.r64 (by omega) (by omega), w6.r64 (by omega) (by omega)]
+    rw [w6.r64 (by omega) (by omega)]
     exact w5.r64 (by omega) (fun x _ r z => by have := z.1; omega) (by omega)
   have size (i : UInt64) (li : i.toNat < 30) : v9.readU64 (v9.readU64 (arr + 8 * i) + 80) = s.readU64 (s.readU64 (arr + 8 * i) + 80) := by
     have ai := e.accounts.input.acc i li
@@ -620,12 +617,22 @@ theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : Svm
     have ei : (s.readU64 (arr + 8 * i) + 80).toNat = (s.readU64 (arr + 8 * i)).toNat + 80 := plus (by simp; omega)
     rw [names i li]
     exact use9.r64 (by omega) (by omega)
+  have evidence_word (o : UInt64) (lo_ : o.toNat ≤ 4096) :
+      v11.readU64 (v11.readU64 (arr + 8 * 18) + 88 + o) = s.readU64 (s.readU64 (arr + 8 * 18) + 88 + o) := by
+    have at18 := slot e.accounts.input 18 (by decide)
+    have a18 := e.accounts.input.acc 18 (by decide)
+    have q1 := a18.1; have q2 := a18.2
+    have m88 : (s.readU64 (arr + 8 * 18) + 88).toNat = (s.readU64 (arr + 8 * 18)).toNat + 88 := plus
+      (by have : (88 : UInt64).toNat = 88 := rfl; omega)
+    have mo : (s.readU64 (arr + 8 * 18) + 88 + o).toNat = (s.readU64 (arr + 8 * 18)).toNat + 88 + o.toNat := by
+      rw [plus (by omega), m88]
+    rw [use10.r64 (p := arr + 8 * 18) at18.1 (by omega), use10.r64 (by omega) (by omega)]
   exact
-    { uses := ((use10.wrote w6 (by omega)).wrote w7 (by omega)).more (by omega)
+    { uses := (use10.wrote w6 (by omega)).more (by omega)
       setting := handled
       block := p1
       under := p2
-      below := by rw [w7.sp, w6.sp]; omega
+      below := by rw [w6.sp]; omega
       list := by
         rw [kept ctx (Nat.le_refl _) (by omega)]
         rwa [show ctx + Ctx.list = ctx from UInt64.add_zero _] at list9
@@ -644,7 +651,10 @@ theorem checked_layout {arr data program ctx values clock c : UInt64} {s m : Svm
         have size := market.size; have magic := market.magic
         rw [use10.r64 (p := arr + 8 * 12) at12.1 (by omega)] at size magic
         rw [use10.r64 (by omega) (by omega)] at size
-        exact ⟨size, (read32_same (by omega) fun x l _ => use10.mem x (by omega)).symm.trans magic⟩ }
+        exact ⟨size, (read32_same (by omega) fun x l _ => use10.mem x (by omega)).symm.trans magic⟩
+      price := found.price.trans (evidence_word _ (by decide))
+      bounds := ⟨found.floor, found.top⟩
+      depth := by rw [found.depth, evidence_word _ (by decide), evidence_word _ (by decide)] }
 
 /-! ### The accounts that are created -/
 
@@ -1354,6 +1364,7 @@ theorem to_call_guard {arr ctx c : UInt64} {s t : SvmState} (b : Blocks s ctx ar
 structure Reached (s m n a : SvmState) (arr ctx values c : UInt64) : Prop where
   checked : Checked s m arr ctx values c
   opening : Guard (At s arr opened) (At s arr begun) 11664 s n
+  calling : Frame (At m arr opened) 8664 m n
   handing : Guard (At n arr given) (At n arr paying) 1320 n a
   vault : ∀ space : UInt64 → Nat, Housed space (Slots n arr 30) n →
     (∀ j ∈ paying, readPubkey n (n.readU64 (arr + 8 * 11) + 8) ≠ readPubkey n (n.readU64 (arr + 8 * j) + 8)) →
@@ -1390,6 +1401,7 @@ theorem reached_at {arr data program ctx values clock c c' : UInt64} {u : Unit} 
   exact
     { checked := k
       opening := f0
+      calling := f1.frame
       handing := f2
       vault := vault
       entered :=
@@ -1440,13 +1452,57 @@ theorem Reached.housed {room : UInt64 → Nat} {arr ctx values c : UInt64} {s m 
   have li := thirty (l := given) (by decide) i mi
   exact ⟨i, li, e.accounts.same r.opening.frame i li⟩
 
+/-- The words of the block `values` that the check of the evidence wrote stand until the handover returns. -/
+theorem Reached.block_word {arr ctx values c : UInt64} {s m n a : SvmState} (r : Reached s m n a arr ctx values c)
+    (e : Laid s arr) (o : UInt64) (lo_ : o.toNat + 8 ≤ 56) : a.readU64 (values + o) = m.readU64 (values + o) := by
+  have k1 := r.checked.block; have k2 := r.checked.under; have k3 := r.checked.below
+  have top := e.top
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have at_ : (values + o).toNat = values.toNat + o.toNat := plus (by omega)
+  have rn := r.calling.word (p := values + o) (by omega) (by omega)
+  have ra := r.handing.frame.word (p := values + o) (by have := r.calling.low; omega) (by omega)
+  exact ra.trans rn
+
+/-- **The matcher's quantities, from the entry of `graduate`.** The run starts in `s` with the accounts laid out as `Laid`
+    says, and `a` is the state that the handover leaves. What `deriveCapacity` then writes, before the snapshots and the
+    deposits, is the specification's depth risk, base capacity and ceiling for the price and the depth of the price account in
+    `s` and for the capital that the curve record says in `a` was paid. -/
+theorem graduate_quantities {arr data program ctx values clock c : UInt64} {s a t : SvmState}
+    (run : GraduationRun arr data program ctx values clock c s a t) (e : Laid s arr) :
+    let price := s.readU64 (s.readU64 (arr + 8 * 18) + 88 + Price.price)
+    let depth := s.readU64 (s.readU64 (arr + 8 * 18) + 88 + Price.depthA) + s.readU64 (s.readU64 (arr + 8 * 18) + 88 + Price.depthB)
+    let capital := a.readU64 (c + Crv.capitalPaid)
+    ∃ b, deriveCapacity c values a = .ok () b ∧
+      (b.readU64 (values + Val.risk)).toNat = GraduationSpec.risk depth.toNat ∧
+      (b.readU64 (values + Val.base)).toNat = GraduationSpec.base price.toNat depth.toNat capital.toNat ∧
+      (b.readU64 (values + Val.maxOi)).toNat = GraduationSpec.maxOi price.toNat depth.toNat capital.toNat ∧
+      (b.readU64 (values + Val.base)).toNat ≠ 0 := by
+  intro price depth capital
+  obtain ⟨m, n, r⟩ := reached e run.before
+  have after := run.after
+  unfold afterHandover at after
+  obtain ⟨_, a', received, h⟩ := bind_ok.mp after
+  obtain rfl := (GraduationProofs.received_checked received).2.2
+  obtain ⟨_, b, capacity, _⟩ := bind_ok.mp h
+  have zero : values + 0 = values := UInt64.add_zero values
+  have p0 := r.block_word e 0 (by decide)
+  rw [zero] at p0
+  have ep : a'.readU64 values = price := p0.trans r.checked.price
+  have ed : a'.readU64 (values + Val.depth) = depth := (r.block_word e Val.depth (by decide)).trans r.checked.depth
+  have q := GraduationProofs.derived capacity (by rw [p0]; exact r.checked.bounds.2)
+    (by have := r.checked.block; have := r.checked.under; have := e.top; have : ACC_MEM_LO.toNat = 0x400000000 := rfl; omega)
+  refine ⟨b, capacity, ?_, ?_, ?_, q.positive⟩
+  · rw [q.risk, ed]
+  · rw [q.base, ed, ep]
+  · rw [q.maxOi, ed, ep]
+
 /-- **The money of the market start, with premises about the entry state only.** Let `s` be the state in which an accepted
     `graduate` starts and `a` the state of that run that the Curve's `handover` leaves (`GraduationRun`). If the accounts are
     laid out as `Start` says and `s` records the length of each as it stands in its header (`Recorded`), then, with every
     account the one the list named in `s` and sums in 64-bit arithmetic:  the curve record is the data of account 24; both
-    receivers had no data in `s`; in `a` they hold exactly the reserve and the buffer that the curve record names in `a`; from
+    receivers had no data in `s`; in `a` they hold exactly the capital and the buffer that the curve record names in `a`; from
     `a` to the end the buffer receiver is emptied, Core's vault gets both, the market's buffer gets the buffer, the
-    portfolio's capital is the reserve and the curve's two words stay; and from `s` to the end every account at none of the
+    portfolio's capital is that capital and the curve's two words stay; and from `s` to the end every account at none of the
     positions `named` that lies beside those keeps its header except lamports and its first 4,104 data bytes. -/
 theorem graduate_money_from_entry {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Start s arr)
@@ -1454,14 +1510,14 @@ theorem graduate_money_from_entry {arr data program ctx values clock c : UInt64}
     c = s.readU64 (arr + 8 * 24) + 88 ∧
       s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧
       s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 ∧
-      later s a arr 8 tokenAmount = a.readU64 (c + Crv.reserve) ∧
+      later s a arr 8 tokenAmount = a.readU64 (c + Crv.capitalPaid) ∧
       later s a arr 19 tokenAmount = a.readU64 (c + Crv.bufferPaid) ∧
       later s t arr 19 tokenAmount = 0 ∧
       later s t arr 11 tokenAmount =
-        later s a arr 11 tokenAmount + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
+        later s a arr 11 tokenAmount + (a.readU64 (c + Crv.capitalPaid) + a.readU64 (c + Crv.bufferPaid)) ∧
       later s t arr 12 Mkt.buffer = later s a arr 12 Mkt.buffer + a.readU64 (c + Crv.bufferPaid) ∧
-      later s t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) ∧
-      t.readU64 (c + Crv.reserve) = a.readU64 (c + Crv.reserve) ∧
+      later s t arr 15 Pfl.capital = a.readU64 (c + Crv.capitalPaid) ∧
+      t.readU64 (c + Crv.capitalPaid) = a.readU64 (c + Crv.capitalPaid) ∧
       t.readU64 (c + Crv.bufferPaid) = a.readU64 (c + Crv.bufferPaid) ∧
       ∀ x : UInt64, Account x → (∀ i ∈ named, s.readU64 (arr + 8 * i) ≠ x ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) x) → Same x s t := by
   obtain ⟨m, n, r⟩ := reached e.toLaid run.before
@@ -1516,9 +1572,9 @@ theorem vault_kept {arr data program ctx values clock c : UInt64} {s a : SvmStat
 /-- **The vault's change in a market start, from the entry of `graduate` to its end.** To the premises of
     `graduate_money_from_entry` this adds one about the entry state: the vault's key is none of the keys of the accounts that
     the Curve's `handover` may write (`paying`). Then the balance of the vault at the end is its balance **at the entry** and
-    the reserve and buffer, in 64-bit arithmetic: the sum may wrap.
+    the capital and buffer, in 64-bit arithmetic: the sum may wrap.
 
-    The reserve and the buffer are the two words of the curve record in `a`, where the `handover` has returned. That they are
+    The capital and the buffer are the two words of the curve record in `a`, where the `handover` has returned. That they are
     what left the curve's escrows is not stated here: it needs that the call ran the Curve program, the premise of
     `graduate_joined` in HandoverJoined.lean. Nor is it stated that the reserve receiver is empty at the
     end. The market's buffer is compared with its value in `a`, since the Adapter's `Crank` before the `handover` is given the
@@ -1529,14 +1585,14 @@ theorem graduate_vault_delta {arr data program ctx values clock c : UInt64} {s a
     (other : ∀ j ∈ paying, readPubkey s (s.readU64 (arr + 8 * 11) + 8) ≠ readPubkey s (s.readU64 (arr + 8 * j) + 8)) :
     s.readU64 (s.readU64 (arr + 8 * 8) + 80) = 0 ∧
       s.readU64 (s.readU64 (arr + 8 * 19) + 80) = 0 ∧
-      later s a arr 8 tokenAmount = a.readU64 (c + Crv.reserve) ∧
+      later s a arr 8 tokenAmount = a.readU64 (c + Crv.capitalPaid) ∧
       later s a arr 19 tokenAmount = a.readU64 (c + Crv.bufferPaid) ∧
       later s a arr 11 tokenAmount = held s arr 11 tokenAmount ∧
       later s t arr 19 tokenAmount = 0 ∧
       later s t arr 11 tokenAmount =
-        held s arr 11 tokenAmount + (a.readU64 (c + Crv.reserve) + a.readU64 (c + Crv.bufferPaid)) ∧
+        held s arr 11 tokenAmount + (a.readU64 (c + Crv.capitalPaid) + a.readU64 (c + Crv.bufferPaid)) ∧
       later s t arr 12 Mkt.buffer = later s a arr 12 Mkt.buffer + a.readU64 (c + Crv.bufferPaid) ∧
-      later s t arr 15 Pfl.capital = a.readU64 (c + Crv.reserve) := by
+      later s t arr 15 Pfl.capital = a.readU64 (c + Crv.capitalPaid) := by
   obtain ⟨-, z1, z2, w1, w2, w3, w4, w5, w6, -, -, -⟩ := graduate_money_from_entry run e lens
   have kept := vault_kept e run.before lens other
   have before : later s a arr 11 tokenAmount = held s arr 11 tokenAmount :=
@@ -1704,8 +1760,8 @@ theorem store_key_wrote {p a b c d : UInt64} {u : Unit} {s t : SvmState} (h : st
   exact (((in64 (o := 0) (by decide) w).also (in64 (o := 8) (by decide) w)).also (in64 (o := 16) (by decide) w)).also (in64 (o := 24) (by decide) w)
 
 /-- What the two theorems below say, from one walk through the steps. -/
-theorem to_create_walk {arr data program keys c ceiling : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
+theorem to_create_walk {arr data program keys c ceiling fee : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling, fee) m) :
     Uses 784 s m ∧ (Ten s arr → s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold toCreate at h
@@ -1715,6 +1771,7 @@ theorem to_create_walk {arr data program keys c ceiling : UInt64} {s m : SvmStat
   rw [n184] at e us
   past h
   take_step _x v1 h1 at h
+  past h
   past h
   past h
   past h
@@ -1785,19 +1842,19 @@ theorem to_create_walk {arr data program keys c ceiling : UInt64} {s m : SvmStat
   exact ⟨w8.uses fun x z => (by have := z.2; omega), empty_⟩
 
 /-- Everything `ReserveMarket` writes before the first account is created lies below the stack in use. -/
-theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling) m) : Uses 784 s m :=
+theorem to_create_uses {arr data program keys c ceiling fee : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling, fee) m) : Uses 784 s m :=
   (to_create_walk room top h).1
 
 /-- By then it has found the account of the market without data. -/
-theorem to_create_unused {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr)
-    (h : toCreate arr data program s = .ok (keys, c, ceiling) m) : s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 :=
+theorem to_create_unused {arr data program keys c ceiling fee : UInt64} {s m : SvmState} (a : Ten s arr)
+    (h : toCreate arr data program s = .ok (keys, c, ceiling, fee) m) : s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 :=
   (to_create_walk (by have := a.room; omega) a.top h).2 a
 
 /-- **`Ten` from the entry.** A successful run of `reserveMarket` up to the creation of the accounts leaves the list of the
     ten accounts as it was in the entry state. It calls nobody. -/
-theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
-    (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
+theorem ten_of_entry {arr data program keys c ceiling fee : UInt64} {s m : SvmState} (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
+    (h : toCreate arr data program s = .ok (keys, c, ceiling, fee) m) :
     Ten m arr ∧ 20000 ≤ m.stackSp.toNat ∧ Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := by
   have f : Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := Frame.of_uses (to_create_uses (by omega) a.top h) (setting_ok h) a.top
   have r := f.room
@@ -1820,8 +1877,8 @@ theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState}
     header except lamports and its first 4,104 data bytes. The accounts named in the block are those the list named in `s`;
     the payer's key is the one read in `n`, after the accounts were created. The list of accounts in the block is not part of
     this. -/
-theorem reserve_money_from_entry {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
-    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten s arr)
+theorem reserve_money_from_entry {arr data program keys c ceiling fee buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling fee buf seeds s m n x t) (a : Ten s arr)
     (room : 21000 ≤ s.stackSp.toNat) (spaced : Spaced (roomOf s) s arr 10) (lens : Recorded s arr 10) :
     (∀ y : UInt64, Account y → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → s.readU64 (arr + 8 * i) ≠ y ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) y) →
         Same y s t) ∧

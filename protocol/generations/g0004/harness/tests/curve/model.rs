@@ -10,7 +10,7 @@ const BUFFER_BPS: u128 = 80;
 /// Field offsets of the curve record.
 #[rustfmt::skip]
 mod crv {
-    pub const PHASE: usize = 8; pub const BUMP: usize = 9; pub const REOPENED: usize = 10; pub const OVERTAKEN: usize = 11; pub const EPOCH: usize = 12; pub const NONCE: usize = 14;
+    pub const PHASE: usize = 8; pub const BUMP: usize = 9; pub const REOPENED: usize = 10; pub const OVERTAKEN: usize = 11; pub const EPOCH: usize = 12;
     pub const MINT: usize = 16; pub const SHARES: usize = 48; pub const ESCROW: usize = 80; pub const FEE_ESCROW: usize = 112; pub const PAYER: usize = 144;
     pub const TARGET: usize = 176; pub const VQ: usize = 184; pub const VS: usize = 192; pub const RESERVE: usize = 200; pub const FEE_BPS: usize = 208;
     pub const TRADING_FEE: usize = 216; pub const OPENED: usize = 224; pub const FROZEN: usize = 232; pub const GRADUATED: usize = 240;
@@ -33,8 +33,15 @@ const FROZEN: u8 = 1;
 const GRADUATED: u8 = 2;
 const HANDOVER: u8 = 3;
 
-struct Purchase { net: u64, fee: u64, minted: u64 }
-struct Sale { out: u64, fee: u64 }
+struct Purchase { net: u64, fee: u64, entry: u64, minted: u64 }
+impl Purchase {
+    fn total(&self) -> u64 { self.net + self.fee + self.entry }
+}
+/// `out` leaves the reserve; of it the fee goes to the fee escrow, which pays the seller `part` of the pot.
+struct Sale { out: u64, fee: u64, part: u64 }
+impl Sale {
+    fn total(&self) -> u64 { self.out - self.fee + self.part }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 struct CurveV1(Vec<u8>);
@@ -49,8 +56,6 @@ impl CurveV1 {
     fn sub(&mut self, at: usize, v: u64) { self.set(at, self.u(at) - v); }
     fn key(&self, at: usize) -> Address { key_at(&self.0, at) }
     fn phase(&self) -> u8 { self.0[crv::PHASE] }
-    fn nonce(&self) -> u16 { u16::from_le_bytes([self.0[crv::NONCE], self.0[crv::NONCE + 1]]) }
-    fn buffer_due(&self) -> u64 { (self.w(crv::TARGET) * BUFFER_BPS / BPS) as u64 }
 
     fn opened(site: &Site, payer: Address, now: i64) -> Self {
         let mut c = Self(vec![0; 648]);
@@ -80,61 +85,112 @@ impl CurveV1 {
         self.set(crv::HEAD, version);
     }
 
-    /// Section 7.2, or the code of the refusal.
-    fn purchase(&self, spend: u64) -> Result<Purchase, u32> {
+    /// The shares that the curve gave out and did not take back.
+    fn issued(&self) -> u128 { 4_000 * self.w(crv::TARGET) - self.w(crv::VS) }
+    /// A fifth of the opening price for every issued share.
+    fn pot_cap(&self) -> u64 { (self.issued() * 19 * 2_000 / (4_000 * BPS)) as u64 }
+    /// A fifth to the protocol, with the remainder carried, and the rest to the pot.
+    fn share_fee(&mut self, amount: u64) {
+        let sum = self.u(crv::CARRY) + amount;
+        self.set(crv::CARRY, sum % 5);
+        self.add(crv::PROTOCOL, sum / 5);
+        self.add(crv::POT, amount - sum / 5);
+    }
+    fn cap_pot(&mut self) {
+        let excess = self.u(crv::POT).saturating_sub(self.pot_cap());
+        self.sub(crv::POT, excess);
+        self.add(crv::POOL_PART, excess);
+    }
+    fn ownerless(&mut self, amount: u64) {
+        self.count(crv::OWNERLESS_ACCRUED, amount);
+        self.add(crv::OWNERLESS_HELD, amount);
+    }
+    /// The opening price path again. An overtaken curve never sells again, so nobody owns what waited there.
+    fn emptied(&mut self) {
+        self.restart();
+        if self.0[crv::OVERTAKEN] == 0 { return; }
+        self.ownerless(self.u(crv::BUFFER) + self.u(crv::POOL_PART));
+        self.set(crv::BUFFER, 0);
+        self.set(crv::POOL_PART, 0);
+    }
+    /// What the fee escrow holds for holders and pool, and what a sweep pays out of it.
+    fn fees_kept(&self) -> u64 { self.u(crv::BUFFER) + self.u(crv::POT) + self.u(crv::POOL_PART) }
+    fn fees_due(&self) -> u64 { self.u(crv::PROTOCOL) + self.u(crv::OWNERLESS_HELD) }
+
+    /// A purchase of `net`, cut to what the curve still takes, or the code of the refusal. `supply` is the share supply.
+    fn purchase(&self, net: u64, supply: u64) -> Result<Purchase, u32> {
         let room = self.u(crv::TARGET).saturating_sub(self.u(crv::RESERVE));
         if self.phase() != OPEN || room == 0 { return Err(1172); }
-        let net = u128::from(room).min(u128::from(spend) * BPS / (BPS + self.w(crv::FEE_BPS)));
+        if supply == 0 && self.0[crv::OVERTAKEN] == 1 { return Err(1198); }
+        if supply == 0 && self.u(crv::RESERVE) > 0 { return Err(1171); }
+        let net = u128::from(room.min(net));
         if net == 0 { return Err(1173); }
         let minted = net * self.w(crv::VS) / (self.w(crv::VQ) + net);
-        Ok(Purchase { net: net as u64, fee: (net * self.w(crv::FEE_BPS)).div_ceil(BPS) as u64, minted: minted as u64 })
+        if minted == 0 { return Err(1174); }
+        let entry = if self.issued() == 0 { 0 } else { (self.w(crv::POT) * minted).div_ceil(self.issued()) };
+        Ok(Purchase { net: net as u64, fee: (net * self.w(crv::FEE_BPS)).div_ceil(BPS) as u64, entry: entry as u64, minted: minted as u64 })
     }
     fn bought(&mut self, p: &Purchase, now: i64) {
-        self.fee(p.fee);
         self.add(crv::RESERVE, p.net);
         self.add(crv::VQ, p.net);
         self.sub(crv::VS, p.minted);
+        self.count(crv::FEE_ACCRUED, p.fee);
+        self.add(crv::POT, p.entry);
+        // The buffer first, up to 80 basis points of the reserve.
+        let need = ((self.w(crv::RESERVE) * BUFFER_BPS / BPS) as u64).saturating_sub(self.u(crv::BUFFER));
+        self.add(crv::BUFFER, p.fee.min(need));
+        self.share_fee(p.fee - p.fee.min(need));
+        self.cap_pot();
         if self.u(crv::RESERVE) == self.u(crv::TARGET) && self.0[crv::REOPENED] == 0 {
             self.0[crv::PHASE] = FROZEN;
             self.set(crv::FROZEN, now as u64);
         }
     }
-    /// Section 7.3: `supply` is the share supply before the sale.
+    /// `supply` is the share supply before the sale.
     fn sale(&self, shares: u64, supply: u64, accept_zero: bool) -> Result<Sale, u32> {
         if self.phase() != OPEN { return Err(1176); }
         if shares == 0 || shares > supply { return Err(1177); }
         let s = u128::from(shares);
         let out = if shares == supply { self.w(crv::RESERVE) } else { s * self.w(crv::VQ) / (self.w(crv::VS) + s) };
         let fee = if out == 0 { 0 } else { (out * self.w(crv::FEE_BPS)).div_ceil(BPS).min(out - 1) };
-        if out == fee && !accept_zero { return Err(1179); }
+        // The seller's own fee is in the pot already.
+        let mut with_fee = self.clone();
+        with_fee.share_fee(fee as u64);
+        let pot = with_fee.w(crv::POT);
+        let part = if shares == supply { pot } else { pot * s / self.issued() };
+        if out == fee && part == 0 && !accept_zero { return Err(1179); }
         if out > self.w(crv::RESERVE) { return Err(1189); }
-        Ok(Sale { out: out as u64, fee: fee as u64 })
+        Ok(Sale { out: out as u64, fee: fee as u64, part: part as u64 })
     }
     /// `supply` is the share supply before the sale. The last sale restores the opening state.
     fn sold(&mut self, shares: u64, supply: u64, s: &Sale) {
-        self.fee(s.fee);
+        self.count(crv::FEE_ACCRUED, s.fee);
+        self.share_fee(s.fee);
+        self.sub(crv::POT, s.part);
         self.sub(crv::RESERVE, s.out);
         self.sub(crv::VQ, s.out);
         self.add(crv::VS, shares);
-        if shares == supply { self.restart(); }
-    }
-    fn fee(&mut self, fee: u64) {
-        self.count(crv::FEE_ACCRUED, fee);
-        self.add(crv::BUFFER, fee);
+        if shares == supply { self.emptied(); } else { self.cap_pot(); }
     }
 
-    /// The ledger rules for the given escrow balances. All fee income stands in the buffer; the counters of the money
-    /// rules that follow are zero.
+    /// What a handover pays to the two receivers: with the reserve goes what holders and pool have in the fees, as far as
+    /// the capital does not exceed the supply; the buffer gets the rest.
+    fn pays_out(&self, supply: u64) -> (u64, u64) {
+        let extra = (self.u(crv::POT) + self.u(crv::POOL_PART)).min(supply - self.u(crv::TARGET));
+        (self.u(crv::RESERVE) + extra, self.fees_kept() - extra)
+    }
+
+    /// The ledger rules for the given escrow balances.
     fn violations(&self, escrow: u64, fee_escrow: u64) -> Vec<&'static str> {
         let w = |at| self.w(at);
-        let wraps = |total: u128| total % (1 << 64);
         let rules = [
-            (w(crv::FEE_ACCRUED) == wraps(w(crv::BUFFER) + w(crv::PAID_FEES) + w(crv::BUFFER_PAID)), "feeAccrued"),
-            (w(crv::OWNERLESS_ACCRUED) == wraps(w(crv::OWNERLESS_HELD) + w(crv::PAID_OWNERLESS)), "ownerlessAccrued"),
-            (u128::from(fee_escrow) >= w(crv::BUFFER) + w(crv::OWNERLESS_HELD), "fee escrow backing"),
+            (w(crv::OWNERLESS_ACCRUED) == (w(crv::OWNERLESS_HELD) + w(crv::PAID_OWNERLESS)) % (1 << 64), "ownerlessAccrued"),
+            (u128::from(fee_escrow) >= w(crv::BUFFER) + w(crv::POT) + w(crv::POOL_PART) + w(crv::PROTOCOL) + w(crv::OWNERLESS_HELD), "fee escrow backing"),
             (u128::from(escrow) >= w(crv::RESERVE), "reserve backing"),
-            (self.phase() != GRADUATED || w(crv::RESERVE) == 0, "graduated reserve"),
-            ([crv::POT, crv::POOL_PART, crv::PROTOCOL, crv::CARRY].iter().all(|at| self.u(*at) == 0), "unused counters"),
+            (w(crv::BUFFER) <= w(crv::TARGET) * BUFFER_BPS / BPS, "buffer"),
+            (self.phase() == GRADUATED || self.u(crv::POT) <= self.pot_cap(), "pot"),
+            (self.u(crv::CARRY) < 5, "carry"),
+            (self.phase() != GRADUATED || (w(crv::RESERVE) == 0 && self.fees_kept() == 0), "graduated reserve and fees"),
             (self.phase() != HANDOVER, "handover outside its transaction"),
         ];
         rules.into_iter().filter(|(ok, _)| !ok).map(|(_, name)| name).collect()

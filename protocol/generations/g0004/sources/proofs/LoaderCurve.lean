@@ -21,7 +21,7 @@ variable {x : Instr} {s : SvmState}
 
 /-- What the Curve runs for each first byte of the instruction data. -/
 def dispatch (input arr : UInt64) (op : UInt8) : SolanaM Unit :=
-  if op == 0 || op == 1 || op == 3 || op == 5 then runTrade input arr op
+  if op == 0 || op == 2 || op == 3 || op == 5 then runTrade input arr op
   else if op == 12 || op == 13 then runReset input arr op
   else if op == 30 then runHandover input arr
   else if op == 31 then runFinalize input
@@ -202,7 +202,7 @@ structure Tailed (x : Instr) (s : SvmState) (arr : UInt64) (n : Nat) : Prop wher
 inductive Served (x : Instr) : SvmStep Unit → Prop
   | openCurve {s arr} : byteArrayRead x.data 0 = 0 → Given x s arr 13 71 aliasNoLastMarket →
       Served x (openCurve arr x.dataAt x.programAt s)
-  | buy {s arr} : byteArrayRead x.data 0 = 1 → Given x s arr 10 29 noAlias → Served x (buy arr x.dataAt x.programAt s)
+  | buy {s arr} : byteArrayRead x.data 0 = 2 → Given x s arr 10 35 noAlias → Served x (buy arr x.dataAt x.programAt s)
   | sell {s arr} : byteArrayRead x.data 0 = 3 → Given x s arr 9 18 noAlias → Served x (sell arr x.dataAt x.programAt s)
   | reopen {s arr} : byteArrayRead x.data 0 = 5 → Given x s arr 1 1 noAlias → Served x (reopen arr x.programAt s)
   | sweep {s arr} : byteArrayRead x.data 0 = 12 → Given x s arr 7 1 noAlias → Served x (sweep arr x.programAt s)
@@ -249,7 +249,7 @@ theorem listed (b : x.Small) {input arr count len alias : UInt64} (o : Opened x 
   exact ⟨⟨H, all, size, p⟩, o.block.walked w H.keeps (by omega), e⟩
 
 theorem trading (b : x.Small) {input arr : UInt64} {op : UInt8} (o : Opened x s input arr) (e0 : op = byteArrayRead x.data 0)
-    (one : op = 0 ∨ op = 1 ∨ op = 3 ∨ op = 5) :
+    (one : op = 0 ∨ op = 2 ∨ op = 3 ∨ op = 5) :
     Refused (runTrade input arr op s) ∨ Served x (runTrade input arr op s) := by
   unfold runTrade
   rw [load_then, load_then, o.block.data, o.block.program]
@@ -261,7 +261,7 @@ theorem trading (b : x.Small) {input arr : UInt64} {op : UInt8} (o : Opened x s 
     · rw [e]; exact .inr (.openCurve (e0.symm.trans (eq_of_beq c)) G)
   split
   · rename_i c
-    rcases listed b (count := 10) (len := 29) (alias := noAlias) o (by decide) (by decide) (by decide)
+    rcases listed b (count := 10) (len := 35) (alias := noAlias) o (by decide) (by decide) (by decide)
       (buy arr x.dataAt x.programAt) with r | ⟨t, G, -, e⟩
     · exact .inl r
     · rw [e]; exact .inr (.buy (e0.symm.trans (eq_of_beq c)) G)

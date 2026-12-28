@@ -33,6 +33,7 @@ abbrev errNotFull : UInt64 := 1118
 abbrev errPreState : UInt64 := 1119
 abbrev errVault : UInt64 := 1120
 abbrev errEvidence : UInt64 := 1121
+abbrev errSupplyShort : UInt64 := 1122
 abbrev errEvidenceTime : UInt64 := 1126
 abbrev errEvidenceSlot : UInt64 := 1128
 abbrev errReserveShort : UInt64 := 1136
@@ -55,7 +56,6 @@ abbrev errMalformed : UInt64 := 1152
 abbrev errEvidenceChanged : UInt64 := 1154
 abbrev errBuyRelease : UInt64 := 1157
 abbrev errBuyEpoch : UInt64 := 1160
-abbrev errBuyNonce : UInt64 := 1161
 abbrev errSweepHandover : UInt64 := 1162
 abbrev errRentPayer : UInt64 := 1163
 abbrev errTreasury : UInt64 := 1164
@@ -63,6 +63,7 @@ abbrev errOpeningTerms : UInt64 := 1165
 abbrev errReceiverDiffers : UInt64 := 1166
 abbrev errBuyConfig : UInt64 := 1167
 abbrev errCurveToken : UInt64 := 1168
+abbrev errBuySpend : UInt64 := 1169
 abbrev errNoHolders : UInt64 := 1171
 abbrev errBuyPhase : UInt64 := 1172
 abbrev errBuyZero : UInt64 := 1173
@@ -98,6 +99,10 @@ abbrev TARGET_MAX : UInt64 := 1000000000000
 abbrev BUFFER_SEED_BPS : UInt64 := 80
 abbrev VIRTUAL_QUOTE_MULT : UInt64 := 19
 abbrev VIRTUAL_SHARES_MULT : UInt64 := 4000
+/-- The protocol gets one part in this many of a fee that the buffer leaves. -/
+abbrev PROTOCOL_PARTS : UInt64 := 5
+/-- Most of the opening price that the pot may hold per issued share. It bounds what an entry adds to a purchase. -/
+abbrev POT_CAP_BPS : UInt64 := 2000
 abbrev REOPEN_DELAY_SECONDS : UInt64 := 600
 abbrev EVIDENCE_MAX_AGE_SECONDS : UInt64 := 60
 abbrev EVIDENCE_MAX_FUTURE_SECONDS : UInt64 := 30
@@ -122,9 +127,9 @@ abbrev evidenceDomain : UInt64 := 0x3230305645475550 -- "PUGEV002"
 /-! ### The curve record. `offer` is the digest of the coin and the three terms, which stand here in clear, and with `epoch`
     it gives the address.
 
-    The fee escrow owes `buffer + pot + poolPart + protocol + ownerlessHeld`; `carry` is a remainder and no money. Until the
-    rules for sharing the fees are built, the whole fee income stands in `buffer`, and `pot`, `poolPart`, `protocol` and
-    `carry` are zero. `capitalPaid` is what the reserve receiver was paid at the handover. -/
+    The fee escrow owes `buffer + pot + poolPart + protocol + ownerlessHeld`; `carry` counts fifths of a
+    unit and is no money. `feeAccrued` counts the fees charged, without the entries that buyers pay into the pot.
+    `capitalPaid` is what the reserve receiver was paid at the handover, `bufferPaid` what the buffer receiver was paid. -/
 abbrev curveMagic : UInt64 := 0x3845565255435550 -- "PUCURVE8"
 abbrev curveSize : UInt64 := 648
 abbrev phaseOpen : UInt8 := 0
@@ -137,7 +142,6 @@ namespace Crv
   abbrev reopened          : UInt64 := 10
   abbrev overtaken         : UInt64 := 11
   abbrev epoch             : UInt64 := 12
-  abbrev resetNonce        : UInt64 := 14
   abbrev mint              : UInt64 := 16
   abbrev shareMint         : UInt64 := 48
   abbrev escrow            : UInt64 := 80

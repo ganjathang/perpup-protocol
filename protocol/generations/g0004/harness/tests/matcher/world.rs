@@ -77,6 +77,8 @@ pub struct Settings {
     pub slope: u64,
     pub max_oi: u64,
     pub base_capacity: u64,
+    /// Of the market, in basis points; the matcher is not told it.
+    pub trading_fee: u64,
 }
 
 /// The working values of the client, for a pool that starts with a capacity of 100 contracts.
@@ -87,7 +89,13 @@ pub const WORKING: Settings = Settings {
     slope: 800,
     max_oi: 200 * ONE,
     base_capacity: 100 * ONE,
+    trading_fee: TRADING_FEE_BPS,
 };
+
+/// The same in a market with the lowest trading fee. A pool pays the fee on what it opens and gets its part of the fees back
+/// with a settlement, which this world does not have. So a test that names the prices of several fills in a row, for
+/// money that hardly changes between them, uses this fee. What the matcher answers depends on the money and not on the fee.
+pub const LOWEST_FEE: Settings = Settings { trading_fee: 10, ..WORKING };
 
 pub fn init_data(portfolio: Address, market_id: u64, s: Settings) -> Vec<u8> {
     let mut data = vec![0; 8];
@@ -141,6 +149,7 @@ pub struct World {
     /// The serialized bytes of the last transaction.
     pub size: usize,
     first_price: u64,
+    trading_fee: u64,
 }
 
 /// Compute, call depth and serialized bytes of one transaction, and the wallet program's own compute if it was in it.
@@ -182,7 +191,7 @@ pub fn word(data: &[u8], at: usize) -> u64 {
 }
 
 impl World {
-    /// A market at a mark of 1 with the trading fee `TRADING_FEE_BPS`, and a pool of `money` with these settings.
+    /// A market at a mark of 1 with the trading fee of `settings`, and a pool of `money` with these settings.
     pub fn new(money: u64, settings: Settings) -> Self {
         Self::at(MARK, money, settings)
     }
@@ -213,6 +222,7 @@ impl World {
             svm, payer, admin, dex: dex.pubkey(), vault, markets: vec![], context: Address::default(), pool, slot: 0,
             logs: vec![], size: 0,
             first_price: mark,
+            trading_fee: settings.trading_fee,
         };
         w.wait(100);
         let create = w.create(dex.pubkey(), lean::size("dex"), CORE);
@@ -298,7 +308,7 @@ impl World {
         let mut data = vec![2u8];
         // initial and maintenance margin, liquidation and trade fee, largest step and position, age limit,
         // smallest margin, funding, front limit
-        for number in [3_334, 1_667, 50, TRADING_FEE_BPS, MAX_MOVE_BPS, 10_000_000 * ONE, STALENESS, 1, 0, 5_000u64] {
+        for number in [3_334, 1_667, 50, self.trading_fee, MAX_MOVE_BPS, 10_000_000 * ONE, STALENESS, 1, 0, 5_000u64] {
             data.extend_from_slice(&number.to_le_bytes());
         }
         let admin = self.admin.pubkey();

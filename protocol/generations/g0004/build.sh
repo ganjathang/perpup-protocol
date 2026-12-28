@@ -174,7 +174,7 @@ measured() {
     LpDepositChecks) echo '2100 330' ;;
     MarketUseChecks) echo '2100 120' ;;
     CurveChecks) echo '1600 55' ;;
-    *.so) echo '3000 30' ;; # the other certifications and the faulty Wrappers
+    *.so) echo '3000 30' ;; # the other certifications and the faulty programs
     *) echo '1600 5' ;;
   esac
 }
@@ -279,7 +279,7 @@ for module in GraduationProofs CallFrame CallRules GraduationMoney ReservationPr
 # From the state that the loader makes to the premises of the functions.
 for module in Loader{Input,Entry,Wrapper,Verifier,Emptied,Listed,Register,Curve,WrapperServed,Checks,WalkChecks}; do prove "$module"; done
 stage_proofs "$programs/PerpUpG0004" "$here/sources/register/proofs/"*.lean "$here/sources/curve/proofs/"*.lean
-for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Handlers,Checks}; do prove "$module"; done
+for module in Register{Model,Steps,Handlers,Commit,Refines,Checks,Emptied} Curve{Model,Record,Handlers,Checks}; do prove "$module"; done
 for module in HandoverMoney HandoverJoined LoaderRegisterJoined CurvePhase LoaderCurveJoined; do prove "$module"; done
 
 # The pool accounting. Its model compares with the released Feed's rule and with the decision table.
@@ -303,21 +303,23 @@ prove LpNoShare
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
 
-# Wrappers with one line changed, which the harness expects to be refused. Each copies the program modules, which are
-# complete by then, and compiles the changed ones again.
+# Programs with one place changed, Wrappers and Curves, that the harness expects to be refused or caught. Each copies the
+# program modules, which are complete by then, and compiles the changed ones again.
 fault_build() (
   directory="$stage/faults/$1"
   mkdir -p "$directory/PerpUpG0004/"{Matcher,Register,Curve,Wrapper,Verifier}
   for module in $program_list; do
     cp "$programs/PerpUpG0004/$module.lean" "$programs/PerpUpG0004/$module.olean" "$(dirname "$directory/PerpUpG0004/$module")/"
   done
-  modules="$(node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004/Wrapper")"
+  modules="$(node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004")"
+  program="${modules%% *}"
+  modules="${modules#* }"
   export LEAN_PATH="$directory:$lean_path"
   for module in $modules; do
-    lean -R "$directory" -o "$directory/PerpUpG0004/Wrapper/$module.olean" "$directory/PerpUpG0004/Wrapper/$module.lean"
+    lean -R "$directory" -o "$directory/PerpUpG0004/$program/$module.olean" "$directory/PerpUpG0004/$program/$module.lean"
   done
   cd "$upstream"
-  "$svm/.lake/build/bin/lean-svm" build PerpUpG0004.Wrapper.Program PerpUpG0004.Wrapper.entrypoint \
+  "$svm/.lake/build/bin/lean-svm" build "PerpUpG0004.$program.Program" "PerpUpG0004.$program.entrypoint" \
     -o "$stage/components/faults/fault_$1.so" >"$directory/build.log" || { cat "$directory/build.log"; exit 1; }
 )
 program_list="${program_modules[*]}"

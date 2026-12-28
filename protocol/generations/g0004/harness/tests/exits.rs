@@ -12,7 +12,7 @@
 #![allow(dead_code)]
 
 use generation_3_harness::Sim;
-use generation_4_harness::pinned_elf;
+use generation_4_harness::{more_fee, pinned_elf};
 use sha2::{Digest, Sha256};
 use solana_account::Account;
 use solana_address::Address;

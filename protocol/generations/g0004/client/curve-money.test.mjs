@@ -40,8 +40,9 @@ test('a full curve holds its whole buffer, also at the lowest fee and after the 
 });
 
 test('limits are met exactly and missed by one', () => {
-  assert.deepEqual(refusals('limits met exactly and missed by one'), ['purchase:maxSpend', 'purchase:buyShares', 'sale:sellMinimum']);
-  const [, , , met] = steps('limits met exactly and missed by one', 'purchase');
+  assert.deepEqual(refusals('limits met exactly and missed by one'),
+    ['purchase:buyEpoch', 'purchase:buyRelease', 'purchase:buyEpoch', 'purchase:buyRelease', 'purchase:maxSpend', 'purchase:buyShares', 'sale:sellMinimum']);
+  const met = steps('limits met exactly and missed by one', 'purchase').at(-1);
   assert.equal(met.result.total, met.args.maxSpend);
   assert.equal(met.result.minted, met.args.minShares);
 });
@@ -81,10 +82,10 @@ test('the handover gives the LPs\' part to the capital up to the shares above th
 
 test('refusals of the remaining steps', () => {
   const s = newCurve({target: 100n * USDC, curveFee: 100n});
-  const buy = (state, extra) => purchase(state, {net: USDC, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, resetNonce: 0n, release: 1n, ...extra});
+  const buy = (state, extra) => purchase(state, {net: USDC, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, release: 1n, ...extra});
   const held = buy(s).state;
   const cases = [
-    [buy(s, {net: 0n}), 'buyZero'], [buy(s, {epoch: 1n}), 'buyEpoch'], [buy(s, {resetNonce: 1n}), 'buyNonce'], [buy(s, {release: 2n}), 'buyRelease'],
+    [buy(s, {net: 0n}), 'buyZero'], [buy(s, {epoch: 1n}), 'buyEpoch'], [buy(s, {release: 2n}), 'buyRelease'],
     [buy(s, {net: U64_MAX + 1n}), 'overflow'], [buy({...held, pool: U64_MAX, supply: held.supply, curveFee: 9_999n}, {net: 50n * USDC}), 'overflow'],
     [sale(s, {shares: 1n, minTotal: 0n, acceptZero: false}), 'sellShares'], [sale({...held, phase: 'frozen'}, {shares: 1n, minTotal: 0n, acceptZero: false}), 'sellPhase'],
     [STEPS.reset(held), 'resetSupply'], [STEPS.takeover(s), 'notOvertakable'], [STEPS.takeover(held), 'notOvertakable'],
@@ -97,12 +98,38 @@ test('refusals of the remaining steps', () => {
   assert.equal(buy(later, {release: 2n}).refusal, 'buyRelease');
 });
 
+test('the entry is at most a fifth of the amount rounded up, which for one unit is one unit', () => {
+  const s = newCurve({target: USDC, curveFee: 100n});
+  const buy = (state, net) => purchase(state, {net, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, release: 1n});
+  const held = buy(s, 500_000n).state;
+  const {fee, entry, total, minted} = buy(held, 1n);
+  assert.deepEqual({pot: held.pot, fee, entry, total, minted}, {pot: 800n, fee: 1n, entry: 1n, total: 3n, minted: 199n});
+});
+
+test('a sale just before the start can bring more than the same shares have in the capital after it', () => {
+  const s = newCurve({target: 1_000n * USDC, curveFee: 80n});
+  const full = STEPS.reopen(purchase(s, {net: s.target, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, release: 1n}).state).state;
+  const shares = full.supply / 100n;
+  const {out, fee, part, total} = sale(full, {shares, minTotal: 0n, acceptZero: false});
+  assert.deepEqual({out, fee, part, total}, {out: 10_520_778n, fee: 84_167n, part: 673n, total: 10_437_284n});
+  assert.equal(shares * STEPS.handover(full).capital / full.supply, 10_000_000n);
+});
+
+test('a purchase that was signed before a reset lands after it within its limits', () => {
+  const {steps} = curves.find(({name}) => name === 'reset after all shares were burned');
+  const reset = steps.findIndex(({step}) => step === 'reset');
+  const [before, after] = [steps[reset - 1], steps[reset + 1]];
+  assert.deepEqual(after.args, before.args);
+  assert.equal(before.result.refusal, 'noHolders');
+  assert.ok(after.result.ok && after.result.total <= after.args.maxSpend && after.result.minted >= after.args.minShares);
+});
+
 test('a purchase with an old layout cannot be built', () => {
   const {data, ...fields} = packet;
   assert.equal(data.slice(0, 2), '02');
-  assert.equal(data.length, 2 * 37);
-  const {maxSpend, minShares, epoch, resetNonce, release} = fields;
-  assert.throws(() => purchaseData({maxSpend, minShares, epoch, resetNonce, termsVersion: 1n, release}), TypeError);
+  assert.equal(data.length, 2 * 35);
+  const {maxSpend, minShares, epoch, release} = fields;
+  assert.throws(() => purchaseData({maxSpend, minShares, epoch, termsVersion: 1n, release}), TypeError);
   assert.throws(() => purchaseData({...fields, termsVersion: 1n}), TypeError);
 });
 
@@ -119,7 +146,7 @@ function fill(state) {
   let s = state;
   if (s.phase !== 'open' || s.reserve >= s.target || (s.supply === 0n && s.overtaken)) return null;
   if (s.supply === 0n && s.reserve > 0n) s = STEPS.reset(s).state;
-  return purchase(s, {net: s.target - s.reserve, maxSpend: U64_MAX, minShares: 1n, epoch: s.epoch, resetNonce: s.resetNonce,
+  return purchase(s, {net: s.target - s.reserve, maxSpend: U64_MAX, minShares: 1n, epoch: s.epoch,
     release: s.supply === 0n ? s.head : s.bound});
 }
 
@@ -153,7 +180,7 @@ test('random lives keep the invariants after every step', () => {
       if (['donate', 'newRelease', 'takeover', 'burn', 'handover'].includes(kind) && r.below(4n)) continue;
       const args = {
         purchase: () => ({net: r.amount(target), maxSpend: r.below(10n) ? U64_MAX : r.amount(2n * target), minShares: 0n,
-          epoch: s.epoch, resetNonce: s.resetNonce, release: s.supply === 0n ? s.head : s.bound}),
+          epoch: s.epoch, release: s.supply === 0n ? s.head : s.bound}),
         sale: () => ({shares: r.below(3n) ? r.amount(s.supply || 1n) : s.supply, minTotal: 0n, acceptZero: r.below(2n) === 0n}),
         burn: () => ({shares: r.below(2n) ? r.amount(s.supply || 1n) : s.supply}),
         donate: () => ({reserve: r.below(100n), fees: r.below(100n)}),
@@ -195,7 +222,7 @@ test('a sale pays the seller from the whole pot; the cap applies after the share
   assert.equal(sold.result.total, sold.result.out - sold.result.fee + sold.result.part);
   // A partial sale takes its share of that pot, and only what stays is capped.
   const c = newCurve({target: 1_000_000n * USDC, curveFee: 9_999n});
-  const held = purchase(c, {net: c.target / 2n, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, resetNonce: 0n, release: 1n});
+  const held = purchase(c, {net: c.target / 2n, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, release: 1n});
   const half = sale(held.state, {shares: held.minted / 2n, minTotal: 0n, acceptZero: false});
   const pot = held.state.pot + half.fee - (held.state.carry + half.fee) / 5n;
   assert.equal(half.part, pot * (held.minted / 2n) / issued(held.state));
@@ -205,9 +232,9 @@ test('a sale pays the seller from the whole pot; the cap applies after the share
 
 test('a step takes exactly its fields, each unsigned and inside its width, and nothing else', () => {
   const s = newCurve({target: USDC, curveFee: 80n});
-  const buy = {net: 1_000n, maxSpend: 1_008_000n, minShares: 0n, epoch: 0n, resetNonce: 0n, release: 1n};
+  const buy = {net: 1_000n, maxSpend: 1_008_000n, minShares: 0n, epoch: 0n, release: 1n};
   const held = purchase(s, buy).state;
-  const retired = {maxSpend: 1_008_000n, minShares: 0n, epoch: 0n, resetNonce: 0n, termsVersion: 1n, release: 1n};
+  const retired = {maxSpend: 1_008_000n, minShares: 0n, epoch: 0n, termsVersion: 1n, release: 1n};
   assert.deepEqual(purchase(s, retired), {ok: false, refusal: 'malformed'});
   assert.equal(replay({terms: {target: String(USDC), curveFee: '80'}, steps: [{step: 'purchase', args: retired}]}).steps[0].result.refusal, 'malformed');
   const full = {purchase: buy, sale: {shares: 1n, minTotal: 0n, acceptZero: true}, burn: {shares: 1n}, donate: {reserve: 1n, fees: 1n},
@@ -219,7 +246,7 @@ test('a step takes exactly its fields, each unsigned and inside its width, and n
       const {[name]: _, ...without} = args;
       assert.equal(STEPS[kind](held, without).refusal, 'malformed', `${kind} without ${name}`);
       if (typeof value === 'boolean') { assert.equal(STEPS[kind](held, {...args, [name]: 1n}).refusal, 'malformed'); continue; }
-      const width = ['epoch', 'resetNonce'].includes(name) ? 16n : 64n;
+      const width = name === 'epoch' ? 16n : 64n;
       for (const bad of [-1n, 1n << width]) assert.equal(STEPS[kind](held, {...args, [name]: bad}).refusal, 'overflow', `${kind} ${name} ${bad}`);
       assert.equal(STEPS[kind](held, {...args, [name]: Number(value)}).refusal, 'malformed', `${kind} ${name} as a number`);
     }

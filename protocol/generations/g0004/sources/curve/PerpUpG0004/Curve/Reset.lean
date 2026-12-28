@@ -10,19 +10,17 @@ open LeanSVM LeanSVM.Math LeanSVM.CPI
 
 namespace PerpUpG0004.Curve
 
-/-- Moves exactly `amount` out of an escrow of `curve` and reads both balances back. `args` holds
-    the quote mint account @0 and receives the amount @8. -/
-@[noinline] def moveExactly (token source dest curve : AccountView) (args : Ptr) : SolanaM Unit := do
-  let amount ← loadU64 args 8
-  let before ← balance source
-  SolanaM.require (before >= amount) errLedger
-  let after ← add (← balance dest) amount
-  if amount > 0 then transferByCurve token source dest curve args
-  SolanaM.require ((← balance source) == before - amount) errLedger
-  SolanaM.require ((← balance dest) == after) errLedger
-
 /-! ### 13 RecoveryResetV1: [0 curve W, 1 share mint, 2 escrow W, 3 feeEscrow W, 4 quote mint,
     5 token program]; data 1. -/
+
+/-- Without holders the reserve and the pot belong to nobody. -/
+@[noinline] def resetRecord (c : Ptr) (reserve : UInt64) : SolanaM Unit := do
+  let left ← add reserve (← loadU64 c Crv.pot)
+  count (c + Crv.ownerlessAccrued) left
+  credit (c + Crv.ownerlessHeld) left
+  storeU64 c Crv.pot 0
+  startCurve c
+  retire c
 
 @[noinline] def recoveryReset (arr program : Ptr) : SolanaM Unit := do
   let curve ← acc arr 0
@@ -42,9 +40,7 @@ namespace PerpUpG0004.Curve
   storeU64 args 0 (← acc arr 4)
   storeU64 args 8 reserve
   moveExactly (← acc arr 5) (← acc arr 2) (← acc arr 3) curve args
-  count (c + Crv.ownerlessAccrued) reserve
-  credit (c + Crv.ownerlessHeld) reserve
-  startCurve c
+  resetRecord c reserve
 
 /-! ### Checks of the sweep -/
 

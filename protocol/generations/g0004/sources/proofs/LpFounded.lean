@@ -91,7 +91,7 @@ theorem reserve_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : 
         (∀ i ∈ [(0 : UInt64), 1, 2], readPubkey s (x + 8) ≠ nameOf s arr i) → Same x s t) ∧
       s.readU64 (role s arr 1 + 80) = 0 ∧
       ∀ (U : Pubkey) (x : UInt64), Slots s arr 10 x → Harmless U (Slots s arr 10) s x → Plain U s x → Plain U t x := by
-  obtain ⟨keys, c, ceiling, buf, seeds, m, n, x, run⟩ := reservation_run h
+  obtain ⟨keys, c, ceiling, fee, buf, seeds, m, n, x, run⟩ := reservation_run h
   have us := to_create_uses (by omega) a.top run.prefix_
   have none_ := to_create_unused a run.prefix_
   obtain ⟨am, rm, f⟩ := ten_of_entry a deep run.prefix_
@@ -191,7 +191,7 @@ theorem reserve_known {arr data program : UInt64} {u : Unit} {s t : SvmState} (h
     (a : Ten s arr) : s.readU8 (role s arr 0 + 1) ≠ 0 ∧ nameOf s arr 2 = dex := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := a.top; have room := a.room
-  obtain ⟨keys, c, ceiling, buf, seeds, m, n, x, run⟩ := reservation_run h
+  obtain ⟨keys, c, ceiling, fee, buf, seeds, m, n, x, run⟩ := reservation_run h
   have h := run.prefix_
   unfold toCreate at h
   have n184 : Keys.block.toNat = 184 := rfl

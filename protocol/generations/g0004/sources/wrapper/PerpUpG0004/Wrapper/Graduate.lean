@@ -3,8 +3,9 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   Opcode 6, Graduate, the second step: in a later slot than the reservation, and in one transaction
-  with Curve.FinalizeHandover. Everything that can refuse for the market, the evidence or the capacity
-  is checked before anything is created or moved.
+  with Curve.FinalizeHandover. Everything that can refuse for the market or the evidence is checked
+  before anything is created or moved. The capital is known when the handover has returned: the
+  quantities that depend on it are derived then, and a refusal undoes the whole transaction.
 -/
 import PerpUpG0004.Wrapper.Calls
 
@@ -93,18 +94,22 @@ end Val
   storeU64 values Val.price price
   storeU64 values Val.depth depth
 
-/-- The reserved ceiling is at most the current one and at least the policy's share of it. The depth
-    risk `D`, the base capacity `C0` and the matcher's ceiling come from the evidence and the pool's
-    cash, the curve's reserve. -/
-@[noinline] def deriveCapacity (arr c values : Ptr) : SolanaM Unit := do
+/-- The reserved ceiling is at most the current one and at least the policy's share of it. -/
+@[noinline] def checkReservedCeiling (arr values : Ptr) : SolanaM Unit := do
   let price ← loadU64 values Val.price
   let depth ← loadU64 values Val.depth
   let ceiling ← Policy.marketCeiling price depth
   let reserved ← loadU64 (← dataAt arr 12) Mkt.maxOi
   SolanaM.require (reserved <= ceiling) errCeiling
   SolanaM.require (reserved >= (ceiling * Policy.RESERVATION_MIN_NUM + (Policy.RESERVATION_MIN_DEN - 1)) / Policy.RESERVATION_MIN_DEN) errCeiling
+
+/-- The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from the evidence and the
+    pool's cash: the capital that the handover paid, which its record names. -/
+@[noinline] def deriveCapacity (c values : Ptr) : SolanaM Unit := do
+  let price ← loadU64 values Val.price
+  let depth ← loadU64 values Val.depth
   let risk ← mulDiv64 depth Policy.DEPTH_RISK_NUM Policy.DEPTH_RISK_DEN
-  let money ← loadU64 c Crv.reserve
+  let money ← loadU64 c Crv.capitalPaid
   let funds := min money risk
   let base := min Policy.OI_QUANTITY_MAX (← mulDiv64 funds Policy.POS_SCALE (Matcher.Policy.INVENTORY_DEN * price))
   SolanaM.require (base != 0) errCapacity
@@ -112,9 +117,10 @@ end Val
   storeU64 values Val.base base
   storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES))
 
-/-- Both receivers were created in this instruction, so they hold exactly what the Curve paid. -/
+/-- Both receivers were created in this instruction, so they hold exactly what the Curve paid:
+    the capital and the buffer of its record. -/
 @[noinline] def checkReceived (arr c : Ptr) : SolanaM Unit := do
-  SolanaM.require ((← balance (← acc arr 8)) == (← loadU64 c Crv.reserve)) errReceived
+  SolanaM.require ((← balance (← acc arr 8)) == (← loadU64 c Crv.capitalPaid)) errReceived
   SolanaM.require ((← balance (← acc arr 19)) == (← loadU64 c Crv.bufferPaid)) errReceived
 
 /-- The market's buffer and the vault grew by exactly what was deposited; anything that was there
@@ -123,15 +129,15 @@ end Val
   let c ← loadU64 ctx Ctx.curve
   let m ← dataAt arr 12
   let p ← dataAt arr 15
-  let reserve ← loadU64 c Crv.reserve
+  let capital ← loadU64 c Crv.capitalPaid
   let buffer ← loadU64 c Crv.bufferPaid
   SolanaM.require ((← balance (← acc arr 8)) == 0) errCoreResult
   SolanaM.require ((← balance (← acc arr 19)) == 0) errCoreResult
-  SolanaM.require ((← loadU64 p Pfl.capital) == reserve) errCoreResult
+  SolanaM.require ((← loadU64 p Pfl.capital) == capital) errCoreResult
   SolanaM.require (← pubkeyEq (p + Pfl.owner) (← keyAt arr 1)) errCoreResult
   SolanaM.require (← pubkeyEq (p + Pfl.matcher) (← keyAt arr 16)) errCoreResult
   SolanaM.require ((← loadU64 m Mkt.buffer) - (← loadU64 values Val.buffer) == buffer) errCoreResult
-  SolanaM.require ((← balance (← acc arr 11)) - (← loadU64 values Val.vault) == reserve + buffer) errCoreResult
+  SolanaM.require ((← balance (← acc arr 11)) - (← loadU64 values Val.vault) == capital + buffer) errCoreResult
   SolanaM.require ((← loadU64 m Mkt.markPrice) == (← loadU64 values Val.price)) errCoreResult
 
 @[noinline] def poolKeys (arr p : Ptr) : SolanaM Unit := do
@@ -169,7 +175,8 @@ end Val
   storeU64 p Pool.graduatedSlot (← loadU64 clock 0)
   storeU64 p Pool.baseCapacity (← loadU64 values Val.base)
 
-/-- The first price, the handover and the two deposits, then the pool's trading account and matcher. -/
+/-- The first price, the handover, the quantities for the paid capital and the two deposits, then the
+    pool's trading account and matcher. -/
 @[noinline] def openMarket (ctx arr values : Ptr) : SolanaM Unit := do
   let c ← loadU64 ctx Ctx.curve
   callInitAdapter ctx arr
@@ -177,11 +184,12 @@ end Val
   callCrank arr
   callHandover ctx arr
   checkReceived arr c
+  deriveCapacity c values
   storeU64 values Val.buffer (← loadU64 (← dataAt arr 12) Mkt.buffer)
   storeU64 values Val.vault (← balance (← acc arr 11))
   callDeposit ctx (← acc arr 12) (← acc arr 19) 24 (← loadU64 c Crv.bufferPaid)
   callInitPortfolio ctx arr
-  callDeposit ctx (← acc arr 15) (← acc arr 8) 6 (← loadU64 c Crv.reserve)
+  callDeposit ctx (← acc arr 15) (← acc arr 8) 6 (← loadU64 c Crv.capitalPaid)
   callInitMatcher ctx arr values
   callBindMatcher ctx arr
 
@@ -201,7 +209,7 @@ end Val
   checkAddresses ctx
   checkReservation ctx arr clock
   readEvidence arr c clock values
-  deriveCapacity arr c values
+  checkReservedCeiling arr values
   checkFundings arr data
   createAccounts ctx
   openMarket ctx arr values

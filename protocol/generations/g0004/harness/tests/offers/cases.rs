@@ -93,7 +93,9 @@ fn two_offers_of_a_coin_go_all_the_way_side_by_side() {
     for (pool, site) in [(&p, &a), (&q, &b)] {
         assert_eq!((pool.key, key_at(&world.data(pool.key), 48)), (site.pool_under(wrapper()).0, site.key));
         assert_eq!(world.curve(site).phase(), GRADUATED);
-        assert_eq!((world.curve(site).u(crv::CAPITAL_PAID), world.capital(pool)), (site.terms.target, site.terms.target));
+        let paid = world.curve(site).u(crv::CAPITAL_PAID);
+        assert!(paid > site.terms.target, "the holders' part of the fees joins the reserve");
+        assert_eq!((world.capital(pool), world.curve(site).u(crv::BUFFER_PAID)), (paid, site.terms.target * 80 / 10_000));
         assert_eq!(world.curve(site).key(crv::POOL), pool.key);
     }
 
@@ -172,5 +174,5 @@ fn epochs_count_for_each_offer() {
     world.refused("epochs of another offer do not count", ix_open(&world, &Site::with(b.mint, LARGER, 1)), &[&opener], "Register", 1216);
     world.modelled(|w| step_open_at(w, &b));
     // A third offer that differs by one basis point.
-    world.modelled(|w| step_open_at(w, &Site::with(a.mint, Offer { trading_fee: OFFER.trading_fee + 1, ..OFFER }, 0)));
+    world.modelled(|w| step_open_at(w, &Site::with(a.mint, OTHER_FEE, 0)));
 }

@@ -4,7 +4,7 @@
 
 use solana_instruction::{AccountMeta, Instruction};
 
-use crate::world::{buy, sell, Owner, Settings, World, CORE, FORWARD, MARK, ONE, STALENESS, WORKING};
+use crate::world::{buy, sell, LOWEST_FEE, Owner, Settings, World, CORE, FORWARD, MARK, ONE, STALENESS, WORKING};
 
 /// 20 basis points of a mark of 1.
 const SPREAD: u64 = 2_000;
@@ -69,7 +69,7 @@ fn a_handover_gets_the_room_and_the_price_of_an_opening() {
 /// full pool not at all. Room comes back when others take the position off the pool.
 #[test]
 fn an_honest_close_at_the_capacity() {
-    let mut w = World::new(1_500 * ONE, WORKING);
+    let mut w = World::new(1_500 * ONE, LOWEST_FEE);
     let (a, b, c) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     w.fill(&a, sell(100 * ONE)).unwrap();
     let pair = w.trade_ix(&b, &a, 10 * ONE);

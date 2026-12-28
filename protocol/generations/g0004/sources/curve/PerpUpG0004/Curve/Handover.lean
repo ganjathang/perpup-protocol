@@ -154,6 +154,7 @@ namespace PerpUpG0004.Curve
 @[noinline] def handoverChecks (arr data c program : Ptr) : SolanaM Unit := do
   let phase ← loadU8 c Crv.phase
   SolanaM.require (phase <= phaseFrozen && (← loadU64 c Crv.reserve) == (← loadU64 c Crv.target)) errNotFull
+  SolanaM.require ((← supply (← acc arr 6)) >= (← loadU64 c Crv.target)) errSupplyShort
   let r ← boundRelease arr data c
   let pool ← acc arr 3
   signingPool pool (← acc arr 0) r (← loadU8 data 9)
@@ -167,7 +168,20 @@ namespace PerpUpG0004.Curve
   SolanaM.require ((← balance (← acc arr 4)) >= (← loadU64 c Crv.reserve)) errReserveShort
   SolanaM.require ((← loadU64 c Crv.buffer) >= (← bufferDue c)) errFeesShort
 
-@[noinline] def handoverRecord (arr c : Ptr) (due : UInt64) : SolanaM Unit := do
+/-- What the pot and the part of the pool add to the capital of the market, which never exceeds the supply. -/
+@[noinline] def extraCapital (arr c : Ptr) : SolanaM UInt64 := do
+  let fees ← add (← loadU64 c Crv.pot) (← loadU64 c Crv.poolPart)
+  return min fees ((← supply (← acc arr 6)) - (← loadU64 c Crv.target))
+
+/-- The buffer receiver gets the buffer and what the capital has no room for. -/
+@[noinline] def recordPaid (c : Ptr) (extra : UInt64) : SolanaM Unit := do
+  storeU64 c Crv.bufferPaid ((← feesKept c) - extra)
+  storeU64 c Crv.capitalPaid (← add (← loadU64 c Crv.reserve) extra)
+  storeU64 c Crv.buffer 0
+  storeU64 c Crv.pot 0
+  storeU64 c Crv.poolPart 0
+
+@[noinline] def handoverRecord (arr c : Ptr) (extra : UInt64) : SolanaM Unit := do
   pubkeyCopy (c + Crv.pool) (← keyAt arr 3)
   pubkeyCopy (c + Crv.reserveReceiver) (← keyAt arr 7)
   pubkeyCopy (c + Crv.bufferReceiver) (← keyAt arr 8)
@@ -176,9 +190,7 @@ namespace PerpUpG0004.Curve
   storeU64 c Crv.vaultBefore (← balance (← acc arr 12))
   storeU64 c Crv.supply (← supply (← acc arr 6))
   storeU64 c Crv.escrowAfter ((← balance (← acc arr 4)) - (← loadU64 c Crv.reserve))
-  storeU64 c Crv.buffer ((← loadU64 c Crv.buffer) - due)
-  storeU64 c Crv.bufferPaid due
-  storeU64 c Crv.capitalPaid (← loadU64 c Crv.reserve)
+  recordPaid c extra
   storeU8 c Crv.phase phaseHandover
 
 /-- Sends `args` = [quote mint account, amount] to an empty receiver and reads both sides back. -/
@@ -196,13 +208,15 @@ namespace PerpUpG0004.Curve
   requireKey (← acc arr 4) (c + Crv.escrow) errCurveToken
   requireKey (← acc arr 5) (c + Crv.feeEscrow) errCurveToken
   handoverChecks arr data c program
-  let due ← bufferDue c
-  handoverRecord arr c due
+  let extra ← extraCapital arr c
+  handoverRecord arr c extra
   let args ← stackAlloc 16
   storeU64 args 0 (← acc arr 9)
   storeU64 args 8 (← loadU64 c Crv.reserve)
   handOut arr args (← acc arr 4) (← acc arr 7) errReserveMoved
-  storeU64 args 8 due
+  storeU64 args 8 extra
+  moveExactly (← acc arr 10) (← acc arr 5) (← acc arr 7) (← acc arr 0) args
+  storeU64 args 8 (← loadU64 c Crv.bufferPaid)
   handOut arr args (← acc arr 5) (← acc arr 8) errBufferMoved
   let mint ← acc arr 6
   giveMintByCurve (← acc arr 10) mint (← acc arr 0) (← keyAt arr 3)

@@ -34,8 +34,8 @@ open PerpUpG0004.MarketUse (Serves epochOf)
 /-! ### The call -/
 
 /-- `ReserveMarket` accepts only Core as account 8. -/
-theorem reserve_core {arr data program keys c ceiling : UInt64} {s m : SvmState}
-    (h : toCreate arr data program s = .ok (keys, c, ceiling) m) (a : Ten s arr) : nameOf s arr 8 = coreProgram := by
+theorem reserve_core {arr data program keys c ceiling fee : UInt64} {s m : SvmState}
+    (h : toCreate arr data program s = .ok (keys, c, ceiling, fee) m) (a : Ten s arr) : nameOf s arr 8 = coreProgram := by
   have top := a.top; have room := a.room
   unfold toCreate at h
   take_step k v0 al at h
@@ -61,18 +61,20 @@ theorem reserve_core {arr data program keys c ceiling : UInt64} {s m : SvmState}
 /-- **The whole call of a reservation to Core.** At the moment of the call, in `x`: the block names account 8, whose key is
     Core's, the list and the data (`Block`), the data is op 2 and the 26 words `terms`, and the ten accounts have the keys that they
     had at the entry. In the terms the pool is the one whose market the reservation makes (`Serves`), and the payer, account 0,
-    gets the rent back. The reward address is the one that `derivePool` left in the block `keys`; how it is derived is not said. -/
-theorem reserve_call {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
-    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
+    gets the rent back; the trading fee is the one in the curve's record at the entry. The reward address is the one that
+    `derivePool` left in the block `keys`; how it is derived is not said. -/
+theorem reserve_call {arr data program keys c ceiling fee buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling fee buf seeds s m n x t) (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
     (nd : Near s data) (ng : Near s program) (spaced : Spaced (roomOf s) s arr 10) (lens : Recorded s arr 10) :
     Block s x arr buf ∧ (∀ i : UInt64, i.toNat < 10 → readPubkey x (role s arr i + 8) = nameOf s arr i) ∧
       nameOf s arr 8 = coreProgram ∧ x.mem (buf + 328) = 2 ∧ buf.toNat + 736 < 2 ^ 64 ∧ ∃ P,
         Serves (readPubkey s program) (nameOf s arr 5) (epochOf s (role s arr 5)) (s.readU64 (data + 1)) P
           (nameOf s arr 1) ∧
-        Words x (buf.toNat + 329) (terms ceiling (readPubkey m (keys + Keys.reward)) P (nameOf s arr 0)) := by
+        Words x (buf.toNat + 329) (terms ceiling (s.readU64 (role s arr 5 + 88 + Crv.tradingFeeBps))
+          (readPubkey m (keys + Keys.reward)) P (nameOf s arr 0)) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := a.top
-  obtain ⟨-, serves, k1, k2⟩ := MarketUse.reserved_run run a nd ng
+  obtain ⟨-, serves, k1, k2, paid⟩ := MarketUse.reserved_run run a nd ng
   obtain ⟨am, rm, f⟩ := ten_of_entry a room run.prefix_
   have first := create_frame am run.created
   have low := first.room; have low' := first.low; have ftop := am.top
@@ -109,7 +111,7 @@ theorem reserve_call {arr data program keys c ceiling buf seeds : UInt64} {s m n
     have e : (keys + o).toNat = keys.toNat + o.toNat := plus (by omega)
     exact key_same (by omega) fun z _ _ => first.stack z (by omega) (by omega)
   have words := words ⟨by omega, by omega⟩
-  rw [own _ (by decide), own _ (by decide), names' 0 (by decide), key 0 (by decide)] at words
+  rw [own _ (by decide), own _ (by decide), names' 0 (by decide), key 0 (by decide), paid] at words
   refine ⟨⟨?_, ?_⟩, stay, reserve_core run.prefix_ a, op, by omega, _, serves, words⟩
   · have h := block.head
     rwa [names' 8 (by decide)] at h
@@ -140,11 +142,11 @@ theorem Handed.word {ix : ByteArray} {x : SvmState} {p : UInt64} {n i : Nat} (h 
 
 /-- Core's terms of a reservation: nobody holds the key of the insurance, the pool that of the buffer, and `payer` gets the
     lamports of the market back. -/
-def asked (ceiling : UInt64) (reward pool payer : Pubkey) : Percolator.Core.Impl.CreateMarket.Terms where
+def asked (ceiling fee : UInt64) (reward pool payer : Pubkey) : Percolator.Core.Impl.CreateMarket.Terms where
   imBps := Policy.MARKET_IM_BPS
   mmBps := Policy.MARKET_MM_BPS
   liqFeeBps := Policy.MARKET_LIQ_FEE_BPS
-  tradeFeeBps := Policy.MARKET_TRADE_FEE_BPS
+  tradeFeeBps := fee
   maxMoveBps := Policy.MARKET_MAX_MOVE_BPS
   maxOi := ceiling
   maxStaleness := Policy.MARKET_MAX_STALENESS_SLOTS
@@ -157,11 +159,11 @@ def asked (ceiling : UInt64) (reward pool payer : Pubkey) : Percolator.Core.Impl
   rentTo := payer
 
 /-- **What Core reads from the data of `reserve_call`.** -/
-theorem terms_asked {d : CreateMarket.Call} {x : SvmState} {buf ceiling : UInt64} {reward pool payer : Pubkey}
+theorem terms_asked {d : CreateMarket.Call} {x : SvmState} {buf ceiling fee : UInt64} {reward pool payer : Pubkey}
     (fit : buf.toNat + 736 < 2 ^ 64) (h : Handed d.ix x (buf + 328) 209)
-    (w : Words x (buf.toNat + 329) (terms ceiling reward pool payer)) : d.terms = asked ceiling reward pool payer := by
+    (w : Words x (buf.toNat + 329) (terms ceiling fee reward pool payer)) : d.terms = asked ceiling fee reward pool payer := by
   have q : (buf + 328).toNat = buf.toNat + 328 := plus (by simp; omega)
-  have r (i : Nat) (l : i < 26) : byteArrayReadU64 d.ix (1 + 8 * i) = (terms ceiling reward pool payer)[i]'l := by
+  have r (i : Nat) (l : i < 26) : byteArrayReadU64 d.ix (1 + 8 * i) = (terms ceiling fee reward pool payer)[i]'l := by
     rw [h.word (by omega), q, ← w i l]
     exact congrArg (fun p => x.readU64 (UInt64.ofNat p)) (by omega)
   unfold CreateMarket.Call.terms asked byteArrayReadPubkey
@@ -313,8 +315,8 @@ theorem closes_iff_empty (e : Ending old pid payer down over close) (is : Market
 /-- **An unused reservation can be closed.** `d` is the call that made the market, with the terms of `reserve_call`. If the market
     is still as that call left it and more than the staleness bound has passed, the three calls are accepted, the market is closed
     and the payer has its lamports. -/
-theorem reservation_closes {d : CreateMarket.Call} {ceiling : UInt64} {reward pool : Pubkey} (ok : d.ok)
-    (t : d.terms = asked ceiling reward pool payer) (e : Ending d.market.new d.pid payer down over close)
+theorem reservation_closes {d : CreateMarket.Call} {ceiling fee : UInt64} {reward pool : Pubkey} (ok : d.ok)
+    (t : d.terms = asked ceiling fee reward pool payer) (e : Ending d.market.new d.pid payer down over close)
     (late : d.c.slot.toNat + Policy.MARKET_MAX_STALENESS_SLOTS.toNat < down.c.slot.toNat) :
     down.ok ∧ over.ok ∧ close.ok ∧ close.mkt.Closed ∧
       close.dest.new.lamports.toNat = close.dest.old.lamports.toNat + d.market.new.lamports.toNat := by
@@ -328,8 +330,8 @@ theorem reservation_closes {d : CreateMarket.Call} {ceiling : UInt64} {reward po
 /-- **The same from the bytes of the reservation on.** `d` is a call of Core that got the bytes that an accepted `ReserveMarket` had
     in its memory at the call (`Handed`), and that was accepted. Then the lamports of an unused market go to account 0 of the
     reservation. Which program and which market `d` names is not said: `reserved_closes` says it, under `Called`. -/
-theorem handed_closes {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
-    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
+theorem handed_closes {arr data program keys c ceiling fee buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling fee buf seeds s m n x t) (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
     (nd : Near s data) (ng : Near s program) (spaced : Spaced (roomOf s) s arr 10) (lens : Recorded s arr 10)
     {d : CreateMarket.Call} (ok : d.ok) (bytes : Handed d.ix x (buf + 328) 209)
     (e : Ending d.market.new d.pid (nameOf s arr 0) down over close)
@@ -342,8 +344,8 @@ theorem handed_closes {arr data program keys c ceiling buf seeds : UInt64} {s m 
 /-- **The same from the reservation on.** `d` is the call that an accepted `ReserveMarket` made (`Called`), and Core accepted it.
     Then the three calls are calls of Core, the market that they close is account 1 of the reservation, and its lamports go to
     account 0. -/
-theorem reserved_closes {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
-    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
+theorem reserved_closes {arr data program keys c ceiling fee buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling fee buf seeds s m n x t) (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
     (nd : Near s data) (ng : Near s program) (spaced : Spaced (roomOf s) s arr 10) (lens : Recorded s arr 10)
     {d : CreateMarket.Call} (ok : d.ok) (call : Called d s x arr buf)
     (e : Ending d.market.new d.pid (nameOf s arr 0) down over close)

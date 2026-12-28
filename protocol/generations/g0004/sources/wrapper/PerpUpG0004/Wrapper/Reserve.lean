@@ -4,7 +4,7 @@
 
   Opcode 24, ReserveMarket: an empty, unpriced market of Core for a pool that does not exist yet, at
   `["mrkt", pool, number]` under this program. Only this program can create it, with the terms of the
-  policy and the ceiling of the price account of the curve's mint. No token moves and neither the curve
+  policy, the trading fee of the curve and the ceiling of the price account of its mint. No token moves and neither the curve
   nor the pool is written; the payer pays the market's rent and gets it back when the market is closed.
   Every address is searched here, so no caller can reserve a market with a wrong reward address.
 -/
@@ -138,8 +138,8 @@ end Keys
   let _ ← findPair oracleTag (keys + Keys.adapter) (keys + Keys.program) found
   requireKey (← acc arr 4) found errAddress
 
-/-- Core CreateMarket: no insurance key, the pool as the buffer's key, the payer to get the rent back. -/
-@[noinline] def callCreateMarket (arr keys : Ptr) (maxOi : UInt64) : SolanaM Unit := do
+/-- Core CreateMarket with the ceiling and the trading fee given: no insurance key, the pool as the buffer's key, the payer to get the rent back. -/
+@[noinline] def callCreateMarket (arr keys : Ptr) (maxOi fee : UInt64) : SolanaM Unit := do
   let buf ← stackAlloc 736
   let d := buf + 328
   writeMeta (buf + 40) (← acc arr 2) 1 0
@@ -154,7 +154,7 @@ end Keys
   storeU64 d 1 Policy.MARKET_IM_BPS
   storeU64 d 9 Policy.MARKET_MM_BPS
   storeU64 d 17 Policy.MARKET_LIQ_FEE_BPS
-  storeU64 d 25 Policy.MARKET_TRADE_FEE_BPS
+  storeU64 d 25 fee
   storeU64 d 33 Policy.MARKET_MAX_MOVE_BPS
   storeU64 d 41 maxOi
   storeU64 d 49 Policy.MARKET_MAX_STALENESS_SLOTS
@@ -191,9 +191,10 @@ end Keys
   checkReserveFixed arr
   let c ← checkReserveCurve arr program
   let ceiling ← reservedCeiling arr c
+  let fee ← loadU64 c Crv.tradingFeeBps
   derivePool (← acc arr 5) program keys
   checkReserveAddresses arr program keys
   createReserved arr data keys
-  callCreateMarket arr keys ceiling
+  callCreateMarket arr keys ceiling fee
 
 end PerpUpG0004.Wrapper

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 //
-// Faulty Wrappers for the harness: each changes one line of a staged copy.
-// Usage: node faults.mjs                 lists the faults
-//        node faults.mjs <fault> <dir>   applies one in <dir> and lists the modules to compile again, in order
+// Programs for the harness that differ from the built ones: each changes one place of a staged copy.
+// Usage: node faults.mjs                lists all of them
+//        node faults.mjs <name> <dir>   applies one in <dir> and lists its program and the modules to compile again, in order
+// ../../harness/faults.mjs runs the tests that the faults name.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,48 +12,72 @@ import { pathToFileURL } from 'node:url';
 const risk = 'storeU64 values Val.risk risk';
 const base = 'storeU64 values Val.base base';
 const maxOi = 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES))';
-const capital = 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 (← loadU64 c Crv.reserve)';
+const capital = 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 (← loadU64 c Crv.capitalPaid)';
 const buffer = 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 (← loadU64 c Crv.bufferPaid)';
 
-/** The Wrapper's modules of the pool's shares, in the order they are compiled; a changed one and all after it are
-    compiled again. No such module imports `Graduate`, so a fault there compiles it and `Program` alone. */
-const MODULES = ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
-  'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'];
+const named = '(← add (← loadU64 c Crv.reserve) extra)';
 
+/** Modules in the order they are compiled; a changed one and all after it are compiled again. For the Wrapper these are the
+    modules of the pool's shares: none of them imports `Graduate` or `Reserve`, so a fault there compiles it and `Program`
+    alone. */
+const MODULES = { Curve: ['Handover', 'Finalize', 'Program'], Wrapper: ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
+  'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'] };
+
+/** The tests of `harness/tests/<suite>.rs` that have to refuse or catch a fault, as `<suite>:<test>`. */
+const GRADUATION = 'graduation:faulty_wrappers_cannot_graduate';
+const FEE = 'graduation:a_market_with_another_fee_does_not_start';
+const CAPITAL = 'graduation:a_market_does_not_start_with_another_capital';
+const SHARES = 'lp:faulty_share_accounting_is_caught';
+const SEARCH = 'lp:the_search_sees_a_deposit_that_costs_the_others';
+
+/** Every fault with the tests that run it and the line it changes, in `Graduate` of the Wrapper if it names no other program or module.
+    CI runs exactly these tests, and fails if one of them does not load and catch each fault that names it. */
 export const FAULTS = {
-  risk_high: [risk, 'storeU64 values Val.risk (risk + 1)'],
-  risk_low: [risk, 'storeU64 values Val.risk (risk - 1)'],
-  base_high: [base, 'storeU64 values Val.base (base + 1)'],
-  base_low: [base, 'storeU64 values Val.base (base - 1)'],
-  max_high: [maxOi, 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES) + 1)'],
-  max_low: [maxOi, 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES) - 1)'],
-  capital: [capital, 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 ((← loadU64 c Crv.reserve) - 1)'],
-  buffer: [buffer, 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 ((← loadU64 c Crv.bufferPaid) - 1)'],
-  ceiling: ['SolanaM.require (reserved <= ceiling) errCeiling', 'SolanaM.require (reserved <= ceiling * 2) errCeiling'],
+  risk_high: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk + 1)'] },
+  risk_low: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk - 1)'] },
+  base_high: { tests: [GRADUATION], change: [base, 'storeU64 values Val.base (base + 1)'] },
+  base_low: { tests: [GRADUATION], change: [base, 'storeU64 values Val.base (base - 1)'] },
+  max_high: { tests: [GRADUATION],
+    change: [maxOi, 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES) + 1)'] },
+  max_low: { tests: [GRADUATION],
+    change: [maxOi, 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES) - 1)'] },
+  capital: { tests: [GRADUATION, CAPITAL], change: [capital, 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 ((← loadU64 c Crv.capitalPaid) - 1)'] },
+  buffer: { tests: [GRADUATION], change: [buffer, 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 ((← loadU64 c Crv.bufferPaid) - 1)'] },
+  ceiling: { tests: [GRADUATION], change: ['SolanaM.require (reserved <= ceiling) errCeiling', 'SolanaM.require (reserved <= ceiling * 2) errCeiling'] },
+  // The first capacity comes from the curve's reserve instead of the capital that was paid.
+  base_reserve: { tests: [CAPITAL], change: ['let money ← loadU64 c Crv.capitalPaid', 'let money ← loadU64 c Crv.reserve'] },
+  // The curve's record names one atom more or less than the handover pays.
+  curve_names_more: { tests: [CAPITAL], program: 'Curve', module: 'Handover', change: [named, `(${named} + 1)`] },
+  curve_names_less: { tests: [CAPITAL], program: 'Curve', module: 'Handover', change: [named, `(${named} - 1)`] },
+  // The reservation asks Core for another trading fee than the curve's.
+  trading_fee: { tests: [FEE], module: 'Reserve', change: ['storeU64 d 25 fee', 'storeU64 d 25 (fee - 1)'] },
   // The pool's shares: a deposit that does not pay for the buffer, a buffer paid out before the
   // resolution, a deposit priced without Core's refresh, a cost rounded in the joiner's favour.
-  lp_buffer: ['loadU64 (AccountView.dataPtr market) Mkt.buffer', 'pure 0', 'LpMarket'],
-  lp_early_buffer: ['if status == 2 then buffer else 0', 'if status <= 2 then buffer else 0', 'LpFees'],
-  lp_no_refresh: ['  refreshPool block 0\n  settleFees', '  settleFees', 'LpExecute'],
-  lp_rounding: ['quotientUp minted base total', 'quotient minted base total', 'LpMath'],
+  lp_buffer: { tests: [SHARES, SEARCH], module: 'LpMarket', change: ['loadU64 (AccountView.dataPtr market) Mkt.buffer', 'pure 0'] },
+  lp_early_buffer: { tests: [SHARES], module: 'LpFees', change: ['if status == 2 then buffer else 0', 'if status <= 2 then buffer else 0'] },
+  lp_no_refresh: { tests: [SHARES], module: 'LpExecute', change: ['  refreshPool block 0\n  settleFees', '  settleFees'] },
+  lp_rounding: { tests: [SHARES, SEARCH], module: 'LpMath', change: ['quotientUp minted base total', 'quotient minted base total'] },
 };
 
-export const fileOf = fault => FAULTS[fault][2] ?? 'Graduate';
+export const fileOf = name => FAULTS[name].module ?? 'Graduate';
+export const programOf = name => FAULTS[name].program ?? 'Wrapper';
 
-export function apply(source, fault) {
-  if (!FAULTS[fault]) throw new Error(`unknown fault ${fault}`);
-  const [from, to] = FAULTS[fault];
-  if (source.split(from).length !== 2) throw new Error(`${fault}: the line to change is not there exactly once`);
+export function apply(source, name) {
+  if (!FAULTS[name]) throw new Error(`unknown fault ${name}`);
+  const [from, to] = FAULTS[name].change;
+  if (source.split(from).length !== 2) throw new Error(`${name}: the line to change is not there exactly once`);
   return source.replace(from, to);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const [fault, directory] = process.argv.slice(2);
-  if (!fault) process.stdout.write(`${Object.keys(FAULTS).join('\n')}\n`);
+  const [name, directory] = process.argv.slice(2);
+  if (!name) process.stdout.write(`${Object.keys(FAULTS).join('\n')}\n`);
   else {
-    const file = join(directory, `${fileOf(fault)}.lean`);
-    writeFileSync(file, apply(readFileSync(file, 'utf8'), fault));
-    const again = fileOf(fault) === 'Graduate' ? ['Graduate', 'Program'] : MODULES.slice(MODULES.indexOf(fileOf(fault)));
-    process.stdout.write(`${again.join(' ')}\n`);
+    const [program, module] = [programOf(name), fileOf(name)];
+    const file = join(directory, program, `${module}.lean`);
+    writeFileSync(file, apply(readFileSync(file, 'utf8'), name));
+    const all = MODULES[program];
+    const again = all.includes(module) ? all.slice(all.indexOf(module)) : [module, 'Program'];
+    process.stdout.write(`${[program, ...again].join(' ')}\n`);
   }
 }
