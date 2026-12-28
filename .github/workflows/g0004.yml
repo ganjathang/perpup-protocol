@@ -115,7 +115,7 @@ jobs:
       - run: node --test protocol/generations/g0004/client/*.test.mjs protocol/generations/g0004/schedule.test.mjs
 
   harness:
-    name: Generation 4 harness (${{ matrix.profile }})
+    name: Generation 4 harness (${{ matrix.profile }}, ${{ matrix.fee }} basis points)
     needs: [released, programs]
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -123,6 +123,7 @@ jobs:
       fail-fast: false
       matrix:
         profile: [baseline, direct-mapping]
+        fee: [10, 1000]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,6 +165,8 @@ jobs:
         env:
           HARNESS_PROFILE: ${{ matrix.profile }}
           HARNESS_RESULTS: ${{ runner.temp }}/exit-orders
+          # The suites are compiled for one trading fee: both ends of the range.
+          HARNESS_TRADING_FEE_BPS: ${{ matrix.fee }}
         run: |
           skips="$(node protocol/generations/g0004/harness/faults.mjs --skip)"
           protocol/generations/g0004/harness/run.sh -- $skips
@@ -171,7 +174,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }} # also after a failed run, whose file says how far it got
         with:
-          name: g0004-exit-orders-${{ matrix.profile }}-${{ github.run_attempt }}
+          name: g0004-exit-orders-${{ matrix.profile }}-${{ matrix.fee }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/exit-orders/*.json
           if-no-files-found: error
 

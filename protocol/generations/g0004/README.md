@@ -806,8 +806,11 @@ the amounts, and for a run that stops at an assertion what there was up to then.
 The suites take the trading fee of their offer and of their markets from one parameter: `HARNESS_TRADING_FEE_BPS` at the time
 they are compiled, 10 to 1,000, and 10 without it. `harness/tests/graduation/fees.rs` starts markets at 10, 11, 500, 999 and
 1,000 basis points in every run, trades in them, and shows that a market with another fee than its curve does not start.
-Compiled with 1,000, every suite passes but `orders.rs`: its runs take the same steps with the same refusals and their books
-balance, but the amounts that they must end with are written down for 10 basis points.
+CI compiles and runs all suites with 10 and with 1,000. The runs of `orders.rs` have their expected amounts from
+`harness/tests/orders/books.rs`: books that start from what was paid in and from the fee, follow the rules of Core, the matcher
+and the Wrapper, and read no account. After every step the accounts have to be what the books say, to the unit: portfolios,
+positions, both markets, shares, lots, fees and what everybody was paid. The amounts at 10 basis points are written down in the
+runs as well.
 
 The Wrapper takes the capital of a market from the paid capital of the curve's record, for the deposit, the matcher's
 quantities and the checks, and the Verifier compares it. The Curve pays the reserve and no more. So that a larger capital is

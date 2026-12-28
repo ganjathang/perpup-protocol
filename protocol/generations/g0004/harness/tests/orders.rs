@@ -8,7 +8,7 @@
 #![allow(dead_code)]
 
 use generation_3_harness::Sim;
-use generation_4_harness::{more_fee, pinned_elf};
+use generation_4_harness::{more_fee, pinned_elf, OTHER_TRADING_FEE_BPS, TRADING_FEE_BPS};
 use sha2::{Digest, Sha256};
 use solana_account::Account;
 use solana_address::Address;
@@ -42,6 +42,9 @@ const RAW_LONG: usize = 336;
 #[path = "wallet/model.rs"]
 mod model;
 use model::Line as PriceLine;
+#[path = "orders/books.rs"]
+mod books;
+use books::Books;
 
 include!("../../../g0003/harness/tests/register/model.rs");
 include!("curve/model.rs");

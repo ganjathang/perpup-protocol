@@ -52,12 +52,13 @@ struct Book {
     treasury: u64,
 }
 
-struct Run { origin: Start, world: World, p: Pool, other: Pool, prices: bool, rows: Vec<Entry>, book: Book, seen: Vec<Refused> }
+/// `book` has what each step had to pay by the accounts before it, `books` what it has to pay without them.
+struct Run { origin: Start, world: World, p: Pool, other: Pool, prices: bool, rows: Vec<Entry>, book: Book, books: Books, seen: Vec<Refused> }
 
 impl Run {
     fn new(start: &Start) -> Self {
         let (world, p) = (start.world.clone(), start.p);
-        let mut run = Run { origin: start.clone(), world, p, other: start.other, prices: true, rows: vec![], book: Book::default(), seen: vec![] };
+        let mut run = Run { origin: start.clone(), world, p, other: start.other, prices: true, rows: vec![], book: Book::default(), books: start.books.clone(), seen: vec![] };
         for user in HOLDERS {
             let request = p.request(at(user), NONCE);
             let asked = if run.world.exists(request) && run.world.data(request)[req::KIND] == REDEMPTION { run.world.u(request, 144) } else { 0 };
@@ -74,6 +75,11 @@ impl Run {
         run
     }
     fn markets(&self) -> [Pool; 2] { [self.p, self.other] }
+    /// The place of a market in the books.
+    fn place(&self, m: &Pool) -> usize { self.markets().iter().position(|q| q.market == m.market).unwrap() }
+    /// The accounts are what the books say.
+    #[track_caller]
+    fn agrees(&self) { same_books(&self.origin.world, &self.markets(), &self.world, &self.books); }
     /// Time passes and no price is published.
     fn later(&mut self, slots: u64) {
         let (slot, now) = self.world.now();
@@ -111,6 +117,7 @@ impl Run {
         let instruction = ixs[usize::try_from(out.index).unwrap() - 1].data[0];
         let refused = Refused { program: why.program, code: why.code, instruction, waits_for: why.waits_for, observed };
         self.seen.push(refused.clone());
+        self.agrees();
         self.rows.push(Entry { by, does, refused: Some(refused), ..Entry::default() });
     }
     /// What the accounts show of the reason, before the step is sent.
@@ -266,6 +273,8 @@ impl Run {
         self.must(user, &ixs);
         assert_eq!((before - self.contracts(&m, user), worth - self.worth(user)), (quantity, cost), "{user}");
         *self.book.money.get_mut(user).unwrap() -= cost;
+        assert_eq!(self.books.close(trader(user), self.place(&m)), (quantity, cost), "{user}");
+        self.agrees();
         self.note(user, "close", quantity, cost);
     }
     #[track_caller]
@@ -284,6 +293,8 @@ impl Run {
         self.must(user, &[core_ix(vec![12], vec![r(dex()), w(k), w(m.market)])]);
         assert_eq!((self.contracts(&m, user), self.worth(user)), (0, 0));
         assert_eq!(buffer - self.world.u(m.market, mkt::BUFFER), loss - worth, "{user}");
+        self.books.liquidate(trader(user), self.place(&m));
+        self.agrees();
         self.note(user, "liquidate", held, worth);
     }
     fn ix_withdraw(&self, user: &str, amount: u64) -> Instruction {
@@ -296,6 +307,7 @@ impl Run {
         if !self.legs(user).is_empty() && self.legs(user).iter().all(|m| self.world.status(m) != 2) {
             let refresh = self.ix_refresh_all(user);
             self.must(user, &[refresh]);
+            self.books.refresh(trader(user));
         }
         let k = portfolio_of(user);
         self.world.u(k, pfl::CAPITAL) - self.world.u(k, pfl::IM).saturating_sub(self.world.u(k, pfl::LOCKED)).min(self.world.u(k, pfl::CAPITAL))
@@ -307,6 +319,8 @@ impl Run {
         assert!(amount > 0, "{user} has no free money");
         let ix = self.ix_withdraw(user, amount);
         self.pays(user, "withdraw", &[ix], quote_of(user), amount);
+        assert_eq!(self.books.withdraw(trader(user)), amount, "{user}");
+        self.agrees();
         *self.book.money.get_mut(user).unwrap() -= amount;
     }
     #[track_caller]

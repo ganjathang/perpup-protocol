@@ -6,7 +6,8 @@
 /// One amount of a participant that waits: the account, the part of it and the amount.
 type Waiting = (&'static str, &'static str, u64);
 
-/// The state a run must be in at its end, or at a point of it.
+/// The state a run must be in at its end, or at a point of it. The amounts are the ones at `RECORDED_FEE_BPS`. At every fee,
+/// this one included, the accounts must hold what the books of the run say (`books.rs`).
 struct End {
     /// Who still has a position, and in which market.
     positions: &'static [(&'static str, &'static str)],
@@ -18,6 +19,16 @@ struct End {
     shares: [(u64, u64, u64); 3],
     /// The balance of Core's vault.
     vault: u64,
+}
+
+/// The trading fee at which the amounts of the runs are written down, in basis points.
+const RECORDED_FEE_BPS: u64 = 10;
+
+/// `found` is what the books say, and at `RECORDED_FEE_BPS` what is written down.
+#[track_caller]
+fn must_equal<T: PartialEq + std::fmt::Debug>(found: &T, books: &T, recorded: &T, what: &str) {
+    assert_eq!(found, books, "{what}, by the books");
+    if TRADING_FEE_BPS == RECORDED_FEE_BPS { assert_eq!(found, recorded, "{what}, as written down"); }
 }
 
 /// A refused step: who sent it, what it was, the error and the number of the instruction that failed with it.
@@ -44,11 +55,14 @@ impl Run {
         assert_eq!(self.world.status(&self.p) == 2, end.resolved, "the market's state");
         let a = accounting(start, &self.world);
         let of_participant = |l: &&Line| HOLDERS.contains(&l.whose.as_str()) || TRADERS.contains(&l.whose.as_str()) || l.whose == "treasury";
-        let waiting: Vec<(&str, &str, u64)> = a.held.iter().chain(&a.vault).filter(of_participant).map(|l| (l.account.as_str(), l.part.as_str(), l.amount)).collect();
-        assert_eq!(waiting, end.waiting, "what waits");
+        let waiting: Vec<(String, String, u64)> = a.held.iter().chain(&a.vault).filter(of_participant).map(|l| (l.account.clone(), l.part.clone(), l.amount)).collect();
+        let recorded: Vec<(String, String, u64)> = end.waiting.iter().map(|(account, part, amount)| ((*account).into(), (*part).into(), *amount)).collect();
+        must_equal(&waiting, &self.books.waiting(HOLDERS, TRADERS), &recorded, "what waits");
+        let names = |all: &[(String, String, u64)]| all.iter().map(|(account, part, _)| (account.clone(), part.clone())).collect::<Vec<_>>();
+        assert_eq!(names(&waiting), names(&recorded), "who waits, at every fee");
         let shares: Vec<(u64, u64, u64)> = shares_left(start, &self.world).iter().map(|s| (s.free, s.asked, s.locked)).collect();
-        assert_eq!(shares, end.shares, "shares that are left");
-        assert_eq!(self.world.tokens(vault()), end.vault, "the vault");
+        must_equal(&shares, &self.books.shares().to_vec(), &end.shares.to_vec(), "shares that are left");
+        must_equal(&self.world.tokens(vault()), &self.books.vault(), &end.vault, "the vault");
     }
 }
 

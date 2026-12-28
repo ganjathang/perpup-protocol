@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The runs. Each states its order, the refusals it meets and the state it ends in.
+// The runs. Each states its order, the refusals it meets and the state it ends in, with the amounts at a trading fee of
+// 10 basis points.
 
 /// Nothing of anybody's waits: no position, no claim, no share of the pool's market.
 const NOBODY_HAS_SHARES: [(u64, u64, u64); 3] = [(0, 0, 0); 3];
@@ -215,7 +216,7 @@ fn payout_frozen(run: &mut Run) {
     run.issuer(quote_of("bob"), THAWED);
     run.collect("bob");
     run.collect_request("bob");
-    assert_eq!(run.book.paid["bob"], 5_274_104 + 33_400, "Bob has all that waited");
+    must_equal(&run.book.paid["bob"], &run.books.holders[holder("bob")].paid, &(5_274_104 + 33_400), "all that waited for Bob");
 }
 const PAYOUT_FROZEN_WAITS: End = End { positions: &[], resolved: false, shares: NOBODY_HAS_SHARES, vault: LEFT_BEFORE_RESOLUTION,
     waiting: &[("deposit escrow A", "owed payout of bob", 5_274_104), ("release escrow A", "lot of bob", 33_400)] };
@@ -256,12 +257,17 @@ fn the_order_changes_what_each_holder_gets() {
     let outcome = |case: &Case| {
         let run = case.run(&start);
         let paid = PARTICIPANTS.map(|user| run.book.paid[user]);
+        let books: Vec<u64> = run.books.holders.iter().map(|h| h.paid).chain(run.books.withdrawn[1..].iter().copied()).collect();
+        assert_eq!(paid.to_vec(), books, "{}: what each is paid", case.name);
         let steps: Vec<(&str, u64, u64)> = run.rows.iter().filter(|e| e.gain_share_not_paid + e.buffer_share_not_paid > 0)
             .map(|e| (e.by, e.gain_share_not_paid, e.buffer_share_not_paid)).collect();
+        let forgone: Vec<(&str, u64, u64)> = run.books.forgone.iter().filter(|(_, gain, buffer)| gain + buffer > 0).map(|(by, gain, buffer)| (HOLDERS[*by], *gain, *buffer)).collect();
+        assert_eq!(steps, forgone, "{}: what the shares are not paid", case.name);
         (paid, steps)
     };
     let (traders, holders) = (outcome(&TRADERS_FIRST), outcome(&HOLDERS_FIRST));
     let (turns, stopped) = (outcome(&IN_TURNS), outcome(&PRICES_STOPPED));
+    if TRADING_FEE_BPS != RECORDED_FEE_BPS { return; }
     let paid = [
         [1_037_001, 5_325_110, 496_031_288, 103_307_189, 98_293_911],
         [1_418_202, 5_321_062, 495_654_258, 103_307_066, 98_293_911],
@@ -287,14 +293,14 @@ fn the_order_changes_what_each_holder_gets() {
 #[test]
 fn the_buffer_without_holders_is_the_treasurys() {
     let start = start();
-    let buffer = |case: &Case| {
+    let buffer = |case: &Case, whose: &str, recorded: u64| {
         let run = case.run(&start);
         let left = run.report(&start, case.name).buffer_at_end;
-        (left.whose, left.amount)
+        assert_eq!(left.whose, whose, "{}", case.name);
+        must_equal(&left.amount, &run.books.markets[0].buffer, &recorded, case.name);
     };
-    let treasury = ("the treasury, after the resolution".to_string(), 2_561_679);
-    for case in [&TRADERS_FIRST, &HOLDERS_FIRST, &IN_TURNS] { assert_eq!(buffer(case), treasury, "{}", case.name); }
-    assert_eq!(buffer(&VERA_STAYS), ("the pool's holders, after the resolution".to_string(), 2_561_679));
+    for case in [&TRADERS_FIRST, &HOLDERS_FIRST, &IN_TURNS] { buffer(case, "the treasury, after the resolution", 2_561_679); }
+    buffer(&VERA_STAYS, "the pool's holders, after the resolution", 2_561_679);
     // After the resolution the holders who redeemed took it with their shares.
-    assert_eq!(buffer(&PRICES_STOPPED), ("nobody, nothing is left".to_string(), 0));
+    buffer(&PRICES_STOPPED, "nobody, nothing is left", 0);
 }
