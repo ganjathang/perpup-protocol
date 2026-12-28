@@ -71,17 +71,24 @@ fn ix_open(world: &World, site: &Site) -> Instruction {
     curve_ix(d, vec![ws(opener().pubkey()), w(site.key), w(site.shares(0)), w(site.escrow()), w(site.fee_escrow()), r(quote()), r(TOKEN), r(SYSTEM),
         r(config_key()), w(slot_key(site.offer)), r(register()), r(site.mint), last])
 }
-/// A purchase that accepts any number of shares, bound to the state of now.
-fn ix_buy(world: &World, site: &Site, user: &str, spend: u64) -> Instruction {
-    let c = world.curve(site);
-    let mut d = vec![1u8];
-    d.extend(spend.to_le_bytes());
-    d.extend(0u64.to_le_bytes());
-    d.extend(site.epoch.to_le_bytes());
-    d.extend(c.nonce().to_le_bytes());
-    d.extend(world.destination(site).1.to_le_bytes());
-    let shares = c.key(crv::SHARES);
-    curve_ix(d, vec![rs(wallet(user).pubkey()), w(site.key), w(shares), w(shares_of(user, shares)), r(quote()), w(site.escrow()), w(quote_of(user)),
+/// What a buyer signs: the amount, the two limits, and the state of the curve that they saw.
+#[derive(Clone, Copy)]
+struct Buy { net: u64, most: u64, least: u64, epoch: u16, nonce: u16, release: u64 }
+impl Buy {
+    /// A purchase without limits, bound to the state of now.
+    fn now(world: &World, site: &Site, net: u64) -> Self {
+        Self { net, most: u64::MAX, least: 0, epoch: site.epoch, nonce: world.curve(site).nonce(), release: world.destination(site).1 }
+    }
+    fn data(&self) -> Vec<u8> {
+        let amounts = [self.net, self.most, self.least].map(u64::to_le_bytes).concat();
+        [&[2][..], &amounts, &self.epoch.to_le_bytes(), &self.nonce.to_le_bytes(), &self.release.to_le_bytes()].concat()
+    }
+}
+/// A purchase of `net` at any price and for any number of shares.
+fn ix_buy(world: &World, site: &Site, user: &str, net: u64) -> Instruction { ix_buy_as(world, site, user, &Buy::now(world, site, net)) }
+fn ix_buy_as(world: &World, site: &Site, user: &str, buy: &Buy) -> Instruction {
+    let shares = world.curve(site).key(crv::SHARES);
+    curve_ix(buy.data(), vec![rs(wallet(user).pubkey()), w(site.key), w(shares), w(shares_of(user, shares)), r(quote()), w(site.escrow()), w(quote_of(user)),
         w(site.fee_escrow()), r(TOKEN), r(config_key())])
 }
 fn ix_sell(world: &World, site: &Site, user: &str, amount: u64, accept_zero: bool) -> Instruction {

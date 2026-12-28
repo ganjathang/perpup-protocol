@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The curve: the least shares of a buy, the most USDC of a buy, the least payment of a sale.
+// The curve: the least shares of a purchase, the most USDC of a purchase, the least payment of a sale.
 
-const BUY_SPEND: usize = 1;
-const BUY_MINIMUM: usize = 9;
+const BUY_MOST: usize = 9;
+const BUY_LEAST: usize = 17;
 const SELL_MINIMUM: usize = 9;
+const ERR_BUY_SPEND: u32 = 1169;
 const ERR_BUY_SHARES: u32 = 1174;
 const ERR_SELL_MINIMUM: u32 = 1178;
 
@@ -17,54 +18,68 @@ fn open_curve() -> (World, Site) {
     (world, site)
 }
 
-/// What a purchase that costs `net` and its fee takes from the buyer.
-fn cost_of(curve: &CurveV1, net: u64) -> u64 { net + ceil_of(net, curve.u(crv::FEE_BPS), 10_000) }
-
-/// The amounts that a buy moves: what the buyer pays and gets, and what the two escrows get.
+/// The purchase is taken with exactly these limits, and moves exactly the amounts of `p`.
 #[track_caller]
-fn bought(before: &World, after: &World, site: &Site, user: &str, net: u64, fee: u64, minted: u64) {
-    let shares = shares_of(user, site.shares(0));
-    assert_eq!(before.tokens(quote_of(user)) - after.tokens(quote_of(user)), net + fee, "paid");
-    assert_eq!(after.tokens(shares) - before.tokens(shares), minted, "shares");
-    assert_eq!(after.tokens(site.escrow()) - before.tokens(site.escrow()), net, "reserve");
-    assert_eq!(after.tokens(site.fee_escrow()) - before.tokens(site.fee_escrow()), fee, "fee");
-}
-
-#[test]
-fn the_least_shares_of_a_buy() {
-    let (world, site) = open_curve();
-    let spend = 7_777_777;
-    let expected = world.curve(&site).purchase(spend).ok().expect("a purchase");
+fn takes_at_its_limits(world: &World, site: &Site, label: &str, p: &Purchase) {
     let alice = wallet("alice");
-    let ix = signing(&ix_buy(&world, &site, "alice", spend), BUY_MINIMUM, expected.minted);
-    world.refused_untouched("one share more", &[signing(&ix, BUY_MINIMUM, expected.minted + 1)], &[&alice], Expect::Code("Curve", ERR_BUY_SHARES));
+    let ix = signing(&signing(&ix_buy(world, site, "alice", p.net), BUY_LEAST, p.minted), BUY_MOST, p.total());
+    world.refused_untouched(&format!("{label}: one share more"), &[signing(&ix, BUY_LEAST, p.minted + 1)], &[&alice], Expect::Code("Curve", ERR_BUY_SHARES));
+    world.refused_untouched(&format!("{label}: one unit less"), &[signing(&ix, BUY_MOST, p.total() - 1)], &[&alice], Expect::Code("Curve", ERR_BUY_SPEND));
     let mut after = world.clone();
-    after.takes("exactly the shares", &[ix], &[&alice]);
-    bought(&world, &after, &site, "alice", expected.net, expected.fee, expected.minted);
+    after.takes(label, &[ix], &[&alice]);
+    let shares = shares_of("alice", site.shares(0));
+    assert_eq!(world.tokens(quote_of("alice")) - after.tokens(quote_of("alice")), p.total(), "{label}: paid");
+    assert_eq!(after.tokens(shares) - world.tokens(shares), p.minted, "{label}: shares");
+    assert_eq!(after.tokens(site.escrow()) - world.tokens(site.escrow()), p.net, "{label}: reserve");
+    assert_eq!(after.tokens(site.fee_escrow()) - world.tokens(site.fee_escrow()), p.fee + p.entry, "{label}: fee and entry");
 }
 
 #[test]
-fn the_most_usdc_of_a_buy() {
+fn the_two_limits_of_a_purchase() {
     let (world, site) = open_curve();
     let curve = world.curve(&site);
-    let alice = wallet("alice");
     let room = curve.u(crv::TARGET) - curve.u(crv::RESERVE);
-    // One purchase in the middle of the curve and the one that fills it: each costs exactly the signed maximum.
-    for (name, net) in [("a purchase", 5_000_003), ("the filling purchase", room)] {
-        let spend = cost_of(&curve, net);
-        let expected = curve.purchase(spend).ok().expect("a purchase");
-        assert_eq!(expected.net + expected.fee, spend, "{name}");
-        let less = curve.purchase(spend - 1).ok().expect("a purchase");
-        assert!(less.net + less.fee <= spend - 1 && less.minted < expected.minted, "{name}: one atom less buys less");
-        let ix = signing(&ix_buy(&world, &site, "alice", spend), BUY_MINIMUM, expected.minted);
-        world.refused_untouched(&format!("{name}, one atom less"), &[signing(&ix, BUY_SPEND, spend - 1)], &[&alice], Expect::Code("Curve", ERR_BUY_SHARES));
-        let mut after = world.clone();
-        after.takes(name, &[ix], &[&alice]);
-        bought(&world, &after, &site, "alice", expected.net, expected.fee, expected.minted);
-        // Without a minimum the maximum is still the most that is taken.
-        let mut cheaper = world.clone();
-        cheaper.takes(name, &[ix_buy(&world, &site, "alice", spend - 1)], &[&alice]);
-        bought(&world, &cheaper, &site, "alice", less.net, less.fee, less.minted);
+    for (label, net) in [("a purchase", 7_777_777), ("the smallest purchase", 1), ("the filling purchase", room)] {
+        let p = curve.purchase(net, world.supply(site.shares(0))).ok().expect("a purchase");
+        assert!(p.net == net && p.entry > 0, "{label}: the pot has something, so an entry is due");
+        takes_at_its_limits(&world, &site, label, &p);
+    }
+}
+
+/// The curve takes what it still needs, and the buyer pays for that alone.
+#[test]
+fn a_purchase_beyond_the_target_is_cut() {
+    let (world, site) = open_curve();
+    let curve = world.curve(&site);
+    let room = curve.u(crv::TARGET) - curve.u(crv::RESERVE);
+    let p = curve.purchase(room, world.supply(site.shares(0))).ok().expect("a purchase");
+    let mut after = world.clone();
+    after.takes("everything", &[ix_buy(&world, &site, "alice", u64::MAX)], &[&wallet("alice")]);
+    assert_eq!(world.tokens(quote_of("alice")) - after.tokens(quote_of("alice")), p.total());
+    assert_eq!(after.curve(&site).phase(), FROZEN);
+}
+
+/// The layout of the released line, under its opcode, is no purchase here, whatever its amounts.
+#[test]
+fn an_earlier_purchase_packet_is_refused() {
+    let (world, site) = open_curve();
+    let new = ix_buy(&world, &site, "alice", 1_000_000);
+    let old = edited(&new, |data, _| {
+        let terms = data.split_off(25);
+        data.truncate(17);
+        data[0] = 1;
+        data[9..17].fill(0);
+        data.extend(terms);
+    });
+    assert_eq!(old.data.len(), 29);
+    let mut long = new.clone();
+    long.data[0] = 1;
+    let mut short = old.clone();
+    short.data[0] = 2;
+    let unknown = Expect::Runtime("Curve", "InvalidInstructionData");
+    for (label, ix, expect) in [("opcode 1", old, unknown.clone()), ("opcode 1 with the new data", long, unknown),
+        ("the earlier data under opcode 2", short, Expect::Code("Curve", ERR_MALFORMED))] {
+        world.refused_untouched(label, &[ix], &[&wallet("alice")], expect);
     }
 }
 
@@ -74,7 +89,8 @@ fn the_least_payment_of_a_sale() {
     let mint = site.shares(0);
     let shares = world.tokens(shares_of("alice", mint)) / 3;
     let sale = world.curve(&site).sale(shares, world.supply(mint), false).ok().expect("a sale");
-    let payment = sale.out - sale.fee;
+    let payment = sale.total();
+    assert!(sale.part > 0, "the pot pays a part");
     let alice = wallet("alice");
     let ix = signing(&ix_sell(&world, &site, "alice", shares, false), SELL_MINIMUM, payment);
     world.refused_untouched("one atom more", &[signing(&ix, SELL_MINIMUM, payment + 1)], &[&alice], Expect::Code("Curve", ERR_SELL_MINIMUM));
@@ -83,5 +99,5 @@ fn the_least_payment_of_a_sale() {
     assert_eq!(after.tokens(quote_of("alice")) - world.tokens(quote_of("alice")), payment);
     assert_eq!(world.tokens(shares_of("alice", mint)) - after.tokens(shares_of("alice", mint)), shares);
     assert_eq!(world.tokens(site.escrow()) - after.tokens(site.escrow()), sale.out);
-    assert_eq!(after.tokens(site.fee_escrow()) - world.tokens(site.fee_escrow()), sale.fee);
+    assert_eq!(after.tokens(site.fee_escrow()) + sale.part, world.tokens(site.fee_escrow()) + sale.fee);
 }

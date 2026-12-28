@@ -9,7 +9,10 @@ const ERR_NO_ROUND: u32 = 1432;
 fn a_deposit_pays_the_buffer_and_a_redemption_leaves_it() {
     let (mut world, p) = World::graduated();
     let before = world.money(&p);
-    assert_eq!(before, Money { free: 500 * USDC, locked: 0, profit: 0, buffer: 4 * USDC, im: 0 });
+    let full = World::reserved().curve(&site_a());
+    let (capital, buffer) = full.pays_out(full.issued() as u64);
+    assert_eq!(buffer, 4 * USDC);
+    assert_eq!(before, Money { free: capital, locked: 0, profit: 0, buffer, im: 0 });
     let total = world.total(&p);
 
     let request = world.requests_deposit(&p, &deposit("alice", 100 * USDC));

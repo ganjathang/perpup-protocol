@@ -13,27 +13,33 @@ const CEILING: u32 = 1451;
 const CAPACITY: u32 = 1452;
 
 impl World {
-    /// The terms of a graduation of `site` in the current slot.
-    fn terms(&self, depth: u64) -> Terms { Terms { price: PRICE, depth, reserve: RESERVE, buffer: BUFFER, slot: self.now().0 } }
+    /// The terms of a graduation of mint A in the current slot.
+    fn terms(&self, depth: u64) -> Terms { self.terms_of(&site_a(), depth) }
+    fn terms_of(&self, site: &Site, depth: u64) -> Terms {
+        let c = self.curve(site);
+        let (reserve, buffer) = c.pays_out(self.supply(c.key(crv::SHARES)));
+        Terms { price: PRICE, depth, reserve, buffer, slot: self.now().0 }
+    }
     /// The graduation succeeds and leaves exactly these balances and records.
     #[track_caller]
     fn graduates(&mut self, g: &Graduation, depth: u64) -> Outcome {
         let (p, s) = (g.pool, g.pool.site);
         let (market_id, reserved, buffer_before) = (self.word(p.market, 8), self.word(p.market, 248), self.word(p.market, 392));
         let (escrow, fees, vaulted, dex_before) = (self.tokens(s.escrow()), self.tokens(s.fee_escrow()), self.tokens(vault()), self.data(dex()));
-        let t = self.terms(depth);
+        let t = self.terms_of(&s, depth);
+        assert!(t.reserve > RESERVE && t.buffer == BUFFER, "holders' money joins the reserve");
         // The supply of a mint is its second field.
         let shares = self.curve(&s).key(crv::SHARES);
         let supply = self.word(shares, 36);
         let out = accepted(self, &g.ixs(), &[]);
         assert_eq!(self.word(shares, 36), supply, "no share is made or burned");
         assert_eq!(self.tokens(s.escrow()), escrow - RESERVE);
-        assert_eq!(self.tokens(s.fee_escrow()), fees - BUFFER);
-        assert_eq!(self.tokens(vault()), vaulted + RESERVE + BUFFER);
+        assert_eq!(self.tokens(s.fee_escrow()), fees - (t.reserve - RESERVE) - t.buffer);
+        assert_eq!(self.tokens(vault()), vaulted + t.reserve + t.buffer);
         assert_eq!(self.data(dex()), dex_before, "a graduation does not write the DEX");
         assert_eq!(self.data(p.pool_key()), self.pool_bytes(&p, &t, market_id), "pool record");
         let mut market = self.market_bytes(&p, &t, market_id, reserved);
-        put(&mut market, 392, &(buffer_before + BUFFER).to_le_bytes());
+        put(&mut market, 392, &(buffer_before + t.buffer).to_le_bytes());
         let insurance = self.word(p.market, 368);
         put(&mut market, 368, &insurance.to_le_bytes());
         assert_eq!(self.data(p.market), market, "market");
