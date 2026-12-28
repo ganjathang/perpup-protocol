@@ -136,8 +136,8 @@ theorem seats : ∀ j : UInt64, j.toNat < 15 → (seat j).toNat < 30 := by
     * both receivers had no data at the entry, held exactly `R + X` and `K - X` when the call returned, and the buffer receiver
       ends empty;
     * Core's vault ends with its balance at the entry and what the two receivers held, the sums in 64-bit arithmetic;
-    * the pool's capital in Core is what the reserve receiver held, and the market's buffer is more than when the call returned by
-      what the buffer receiver held.
+    * the pool's capital in Core is the paid capital, exactly `R + X`, and the market's buffer is more than when the call returned
+      by what the buffer receiver held.
     The market's buffer is not compared with the entry: before the `handover` the Adapter's `Crank` gets the market as writable, and
     anybody may have paid into the buffer of a reserved market. Nor is it said that the reserve receiver ends empty. What is
     said about `t` is about the words in memory where these fields lie. That the vault, the portfolio, the market and the
@@ -158,7 +158,7 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
       (later s a arr 8 tokenAmount).toNat = R.toNat + X ∧ (later s a arr 19 tokenAmount).toNat + X = K ∧
       later s t arr 19 tokenAmount = 0 ∧
       later s t arr 11 tokenAmount = held s arr 11 tokenAmount + (later s a arr 8 tokenAmount + later s a arr 19 tokenAmount) ∧
-      later s t arr 15 Pfl.capital = later s a arr 8 tokenAmount ∧
+      (later s t arr 15 Pfl.capital).toNat = R.toNat + X ∧
       later s t arr 12 Mkt.buffer = later s a arr 12 Mkt.buffer + later s a arr 19 tokenAmount := by
   intro crv R K X
   obtain ⟨m, c', first, calls⟩ := r.before
@@ -283,6 +283,6 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
   rw [e8] at w5
   rw [e7] at w6
   exact ⟨above, by rw [t4, ← h4]; exact p4, by rw [t5, ← h5]; exact p5, t6.trans (p6.trans h6), z1, z2, by rw [a7]; exact p7,
-    by rw [a8]; exact p8, w3, w4, w6, w5⟩
+    by rw [a8]; exact p8, w3, w4, by rw [w6, a7]; exact p7, w5⟩
 
 end PerpUpG0004.HandoverJoined

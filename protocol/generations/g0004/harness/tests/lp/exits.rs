@@ -158,6 +158,8 @@ fn the_cap_on_the_unpaid_gain_holds_to_the_atom() {
 fn the_fee_carry_holds_over_several_settlements() {
     let (mut world, p) = World::graduated();
     world.trader("tom", 1_000 * USDC);
+    // At a mark of 50 every reward of a high fee is a multiple of ten.
+    world.mark_to(&p, 49_999_990);
     let (mut income, mut pooled, mut odd) = (0, 0, 0);
     for step in 0..6 {
         let quantity = world.capacity(&p) / 17 + 1_000_003 * step;

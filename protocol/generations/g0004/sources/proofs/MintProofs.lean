@@ -67,7 +67,7 @@ instance (ctx arr : Ptr) : NoMint (closeReceiver ctx arr) :=
   ⟨fun _ => close_receiver_sends fun _ _ _ _ _ _ => other (by decide)⟩
 instance (ctx arr values : Ptr) : NoMint (callInitMatcher ctx arr values) :=
   ⟨fun _ => init_matcher_sends fun _ _ _ _ _ _ => other (by decide)⟩
-instance (arr keys : Ptr) (maxOi : UInt64) : NoMint (callCreateMarket arr keys maxOi) :=
+instance (arr keys : Ptr) (maxOi fee : UInt64) : NoMint (callCreateMarket arr keys maxOi fee) :=
   ⟨fun _ => create_market_sends fun _ _ _ _ _ _ => other (by decide)⟩
 instance (ctx : Ptr) (target source : AccountView) (amount : UInt64) : NoMint (callDeposit ctx target source 6 amount) :=
   ⟨fun _ => deposit_sends fun _ _ _ _ _ _ _ _ _ _ => other (by decide)⟩

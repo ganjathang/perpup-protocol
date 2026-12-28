@@ -4,8 +4,8 @@
 
   An accepted run for `graduate_joined`. The Wrapper's `graduate` starts a market from bytes, and its call of the Curve is
   answered by the Curve's own `handover`: the stand-in `answer` lays the fifteen accounts of the call out as the loader would,
-  runs the Lean function on them and hands back the six accounts that it may write. The `#guard` line evaluates that all parts of
-  the run are accepted (`Cut`), every premise of the theorem, `Ran` included, and its conclusions: tests by evaluation, not
+  runs the Lean function on them and hands back the six accounts that it may write. The `#guard` lines evaluate, for a curve
+  without pot and pool part and for one with both, that all parts of the run are accepted (`Cut`), every premise of the theorem, `Ran` included, and its conclusions: tests by evaluation, not
   proofs. The other called programs, among them the Token program that the Curve calls, are simple stand-ins (`acts`, `pays`).
 -/
 import PerpUpG0004.HandoverJoined
@@ -87,7 +87,8 @@ def ready : SvmState :=
   let r := base 27 + 88
   let version : UInt64 := 6
   let s := putWords s [(data + 1, version), (c + Curve.Crv.target, 1000000000), (c + Curve.Crv.buffer, 60000000),
-    (c + Curve.Crv.bufferPaid, 0), (c + Curve.Crv.headVersion, version)]
+    (c + Curve.Crv.bufferPaid, 0), (c + Curve.Crv.reserve, 1000000000), (c + Curve.Crv.capitalPaid, 0),
+    (c + Curve.Crv.headVersion, version)]
   let s := putKey (putKey s (c + Curve.Crv.escrow) (named 25)) (c + Curve.Crv.feeEscrow) (named 26)
   let s := account s 20 0 (0, 0, 0, 0) register Curve.configSize
   let s := (s.writeU64 g Curve.configMagic).writeU8 (g + Curve.Cfg.bump) CurveChecks.configBump
@@ -105,8 +106,14 @@ def ready : SvmState :=
     (0, 0, 0, 0) (UInt64.ofNat all.length)
   all.zipIdx.foldl (fun s (b, i) => s.writeU8 (base 28 + 88 + UInt64.ofNat i) b) s
 
+/-- The same curve with a pot of 30 and a pool part of 25 units of the quote coin, and a supply of only 40 above the target: the
+    capital has room for 40 of the 55, and the market's buffer gets the other 15. -/
+def withPot : SvmState :=
+  putWords ready [(base 24 + 88 + Curve.Crv.pot, 30000000), (base 24 + 88 + Curve.Crv.poolPart, 25000000),
+    (base 26 + 88 + tokenAmount, 115000000), (base 9 + 88 + Curve.Mint.supply, 1040000000)]
+
 /-- The entry of `graduate`. The market, account 12, is the one that the run of `ReserveMarket` in LpFoundedChecks.lean left. -/
-def entry : SvmState :=
+def entry (ready : SvmState) : SvmState :=
   lay ((List.range 30).map fun i => if i == 12 then (LpFoundedChecks.after, base 1) else (ready, base (UInt64.ofNat i)))
     { ready with slot := 1001, unixTimestamp := now, cpiHandler := programs }
 
@@ -174,8 +181,9 @@ def ran (n a : SvmState) : Bool :=
       (0 :: written).all (fun j => shown (at' j) y (place j) a) && ordered x 15 101000 &&
       written.all fun j => y.readU64 (at' j + 80) == x.readU64 (at' j + 80)
 
-/-- What `graduate_joined` says, for a curve with a reserve of 1,000 and a buffer of 60 units of the quote coin. -/
-def told (s a t : SvmState) : Bool :=
+/-- What `graduate_joined` says, for a curve with a reserve of 1,000 units of the quote coin whose buffer, pot and pool part are
+    together `fees`, of which `more` joins the capital. -/
+def told (fees more : Nat) (s a t : SvmState) : Bool :=
   let at' (i : UInt64) := s.readU64 (arr + 8 * i) + 88
   let nat (o : UInt64) := (s.readU64 (at' 24 + o)).toNat
   let was (i o : UInt64) := s.readU64 (at' i + o)
@@ -184,17 +192,17 @@ def told (s a t : SvmState) : Bool :=
   let kept := nat Curve.Crv.buffer + (nat Curve.Crv.pot + nat Curve.Crv.poolPart)
   let shares := (was 9 Curve.Mint.supply).toNat
   let extra := min (nat Curve.Crv.pot + nat Curve.Crv.poolPart) (shares - nat Curve.Crv.target)
-  reserve == 1000000000 && kept == 60000000 && nat Curve.Crv.target ≤ shares &&
+  reserve == 1000000000 && kept == fees && extra == more && nat Curve.Crv.target ≤ shares &&
     (is t 25 tokenAmount).toNat + reserve == (was 25 tokenAmount).toNat &&
     (is t 26 tokenAmount).toNat + kept == (was 26 tokenAmount).toNat &&
     is t 9 Curve.Mint.supply == was 9 Curve.Mint.supply &&
     s.readU64 (at' 8 - 8) == 0 && s.readU64 (at' 19 - 8) == 0 &&
     (is a 8 tokenAmount).toNat == reserve + extra && (is a 19 tokenAmount).toNat + extra == kept && is t 19 tokenAmount == 0 &&
     is t 11 tokenAmount == was 11 tokenAmount + (is a 8 tokenAmount + is a 19 tokenAmount) &&
-    is t 15 Pfl.capital == is a 8 tokenAmount && is t 12 Mkt.buffer == is a 12 Mkt.buffer + is a 19 tokenAmount
+    (is t 15 Pfl.capital).toNat == reserve + extra && is t 12 Mkt.buffer == is a 12 Mkt.buffer + is a 19 tokenAmount
 
 /-- An accepted run through all parts of `Cut`, with the premises and the statement. -/
-def joins (s : SvmState) : Bool :=
+def joins (fees more : Nat) (s : SvmState) : Bool :=
   match toChecked arr data prog s with
   | .err _ _ => false
   | .ok (ctx, values, clock, _) m =>
@@ -208,8 +216,9 @@ def joins (s : SvmState) : Bool :=
   let a := still a
   match afterHandover arr ctx values clock c a with
   | .err _ _ => false
-  | .ok _ t => ordered s 30 120000 && parties s && ran n a && told s a (still t)
+  | .ok _ t => ordered s 30 120000 && parties s && ran n a && told fees more s a (still t)
 
-#guard joins (still entry)
+#guard joins 60000000 0 (still (entry ready))
+#guard joins 115000000 40000000 (still (entry withPot))
 
 end PerpUpG0004.HandoverJoinedChecks

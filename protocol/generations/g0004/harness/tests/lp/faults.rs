@@ -55,14 +55,13 @@ fn books_the_loss_first(replaced: &[(&str, &str)]) -> bool {
 
 #[test]
 fn faulty_share_accounting_is_caught() {
-    let directory = std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory");
     let cases: [(&str, fn(&[(&str, &str)]) -> bool); 4] = [
         ("lp_buffer", pays_for_the_buffer), ("lp_rounding", rounds_against_the_joiner),
         ("lp_early_buffer", keeps_the_buffer_while_running), ("lp_no_refresh", books_the_loss_first),
     ];
     for (fault, holds) in cases {
         assert!(holds(&[]), "{fault}: the scenario on the built Wrapper");
-        let path = format!("{directory}/fault_{fault}.so");
+        let path = changed_build(fault);
         assert!(!holds(&[("WRAPPER", &path)]), "{fault} was not caught");
     }
 }

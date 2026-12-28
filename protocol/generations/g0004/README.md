@@ -36,13 +36,13 @@ protocol/generations/g0004/harness/run.sh
 node --test protocol/generations/g0004/client/*.test.mjs
 ```
 
-`build.sh` fetches upstream at the pin, compiles Core, OracleAdapter, the matcher, the Register, the Curve, the Wrapper and the Verifier with certification, checks the Lean files with their proofs, builds the faulty Wrappers that the harness expects to be refused, and
+`build.sh` fetches upstream at the pin, compiles Core, OracleAdapter, the matcher, the Register, the Curve, the Wrapper and the Verifier with certification, checks the Lean files with their proofs, builds the faulty Wrappers and Curves that the harness expects to be refused, and
 fails when `client/fixtures/lean.json` is not what Lean writes now. The programs go to `protocol/.build/generations/g0004/components/`.
 
 What imports nothing unfinished runs at the same time, in the order of the `import` lines (`schedule.mjs`): by default on
 half the processors and in half the memory, set with `PERPUP_JOBS` and `PERPUP_MEMORY_MB`. A step's output is printed
 when it ends; the first failure names it, stops the others and fails the build. Only a run that ends without one
-replaces `components/`, as a whole and with exactly the seven programs, their logs and the faulty Wrappers.
+replaces `components/`, as a whole and with exactly the seven programs, their logs and the faulty programs.
 
 While working on the Lean files, `build.sh --dev ../g0004-build` does not repeat a step whose source, imports,
 toolchain and pins are unchanged since an earlier `--dev` run. **It is not the release check**: that is the run without
@@ -52,13 +52,17 @@ toolchain and pins are unchanged since an earlier `--dev` run. **It is not the r
 at any time. The tests of the build's own steps need no Lean:
 `node --test protocol/generations/g0004/schedule.test.mjs`.
 
+`sources/testing/faults.mjs` lists the faulty Wrappers and Curves, each with the tests that have to refuse or catch it.
+`node protocol/generations/g0004/harness/faults.mjs` runs exactly these tests and fails if one of them does not run, or does
+not load every fault that names it.
+
 ## Graduation in two steps
 
 Upstream's Core creates a market without a price, and takes its first price in a later slot. A graduation therefore has two
 instructions of the Wrapper.
 
 1. `ReserveMarket(number)`, opcode 24. It creates an empty market of Core at `["mrkt", pool, number]`, with the terms of the
-   policy and the ceiling that the price account gives. No token moves, and neither the curve nor the pool is written. It
+   policy, the trading fee of the curve's offer and the ceiling that the price account gives. No token moves, and neither the curve nor the pool is written. It
    needs a curve that is bound to the release, not a full one, so it fits into the transaction of the filling purchase. The
    payer puts down the market's rent and gets it back when the market is closed.
 2. `Graduate(number)`, opcode 6, in a later slot, in one transaction with `Curve.FinalizeHandover`. It creates the other
@@ -98,25 +102,27 @@ About the functions of the programs, not the compiled binary, and about one acce
 
 | Theorem | Statement |
 | --- | --- |
-| `graduate_runs` | A successful `graduate` passed the reservation check, the evidence check, the derivation, the account creation, the steps that move money and the check of their result, in this order |
+| `graduate_runs`, `market_quantities` | A successful `graduate` passed the reservation check, the evidence check, the check of the reserved ceiling, the account creation, the steps that move money and the check of their result, in this order. The matcher's quantities are derived within the steps that move money, right after the check of what the handover paid |
+| `trading_fee`, `graduation_terms` | An accepted `assertGraduation` found the market with the trading fee that its data names, from 10 to 1,000 basis points, and the pool's portfolio with the capital that they name. Premise: list, data and the two accounts lie above the stack in use, where the loader puts them |
 | `reservation_checked` | The market is Core's, active, unpriced, created before this slot, for this DEX, paying the pool's reward address |
 | `evidence_checked` | Price inside the bounds, signed no more than 286 slots ago |
-| `derived`, `quantities`, `matcher_requires` | Wrapper and Verifier compute the same `D`, `C0` and matcher ceiling, the reserved ceiling is between one half, rounded up, and the whole, and the Verifier accepts a matcher account only with its own three values |
-| `deposited` | The market's buffer and the vault, each less its snapshot word in the program's block, are the curve's amounts as 64-bit differences, capital is the reserve, the mark is the evidence price. That the balances did not wrap and that the words are the balances before the deposits is not part of it |
-| `graduate_means` | With 120 bytes of stack at the entry, a successful run passed the steps in order to its final state, each from the state the one before left, with the reserved market, evidence and quantities above and the 64-bit differences of `deposited` |
-| `conserved` | Over whole numbers, between a state after the handover and a later one: the reserve and buffer that the receivers held are gone from them, the vault has both more, the market's buffer the buffer and the portfolio's capital is the reserve, **if** the named stack, account-list and curve words are the same in both, the later one passes `checkDeposited` and the sums fit in a word |
+| `ceiling_checked`, `derived`, `quantities`, `matcher_requires` | Wrapper and Verifier compute the same `D`, `C0` and matcher ceiling, the Wrapper from the capital that the curve's record says was paid, the reserved ceiling is between one half, rounded up, and the whole, and the Verifier accepts a matcher account only with its own three values |
+| `deposited` | The market's buffer and the vault, each less its snapshot word in the program's block, are the curve's amounts as 64-bit differences, capital is the paid capital of the curve's record, the mark is the evidence price. That the balances did not wrap and that the words are the balances before the deposits is not part of it |
+| `graduate_means` | With 120 bytes of stack at the entry, a successful run passed the steps in order to its final state, each from the state the one before left, with the reserved market, evidence and ceiling above and the 64-bit differences of `deposited`. The quantities hold there if the price in the program's block is within its bounds when they are derived; `graduate_quantities` has no such condition |
+| `conserved` | Over whole numbers, between a state after the handover and a later one: the capital and buffer that the receivers held are gone from them, the vault has both more, the market's buffer the buffer and the portfolio's capital is the paid one, **if** the named stack, account-list and curve words are the same in both, the later one passes `checkDeposited` and the sums fit in a word |
 | `conserved_premises_met` | The premises of `conserved` hold together in a memory with these figures: they exclude no run by contradicting each other |
-| `reserved_ceiling`, `reserve_runs`, `reservation_fits` | The ceiling that `reserveMarket` hands to the call of Core is three quarters, rounded up, of the price account's `M`, and fits the graduation's bounds at that price and depth |
-| `graduation_run`, `graduate_money` | An accepted `graduate` is cut where the Wrapper's successful call of the Curve's `handover` ends (`GraduationRun`, the only such cut of the run). From that state `a` to the end, under the conditions below: the receivers held in `a` exactly the curve's reserve and buffer; at the end Core's vault has both more, the market's buffer the buffer more, the portfolio's capital is the reserve, the buffer receiver is empty and the curve record's two amounts are unchanged. Accounts outside positions 0, 1, 3, 7, 8, 10, 11, 12, 15, 16 and 19 keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
+| `reserved_ceiling`, `reserve_runs`, `reservation_fits` | The ceiling that `reserveMarket` hands to the call of Core is three quarters, rounded up, of the price account's `M`, and fits the graduation's bounds at that price and depth. The trading fee it hands over is the one in the curve's record |
+| `graduation_run`, `graduate_money` | An accepted `graduate` is cut where the Wrapper's successful call of the Curve's `handover` ends (`GraduationRun`, the only such cut of the run). From that state `a` to the end, under the conditions below: the receivers held in `a` exactly the paid capital and the buffer of the curve's record; at the end Core's vault has both more, the market's buffer the buffer more, the portfolio's capital is the paid one, the buffer receiver is empty and the curve record's two amounts are unchanged. Accounts outside positions 0, 1, 3, 7, 8, 10, 11, 12, 15, 16 and 19 keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
 | `entered_of_entry`, `graduate_money_from_entry` | `graduate_money` with premises about the entry only: an accepted `graduate` that starts with the accounts laid out as below reaches `a` with the layout `graduate_money` asks for. Both receivers had no data at the entry; the statements about `a` and the end hold for the accounts the list named at the entry, with sums in 64-bit arithmetic, so without the condition that they fit; and from the entry to the end accounts outside the positions in `named` (all but 2, 5, 6, 23 and 29) keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
-| `graduate_vault_delta` | From the entry of an accepted `graduate` to its end, under the further condition below: Core's vault ends with its balance **at the entry** and the reserve and buffer; the receivers, without data at the entry, held exactly these in `a` and the buffer receiver ends empty; the market's buffer has the buffer more than in `a` and the portfolio's capital is the reserve. Reserve and buffer are the curve record's two words in `a`, not at the entry. Sums are in 64-bit arithmetic. It does not say what left the escrows (`graduate_joined` does), nor that the reserve receiver ends empty |
+| `graduate_quantities` | Under the premises about the entry of `graduate_money_from_entry`, but its record of lengths: the matcher's risk, base capacity and ceiling are those of the specification for the price and the depth that the price account names **at the entry** and the capital that the curve's record in `a` says was paid. The base capacity is above zero |
+| `graduate_vault_delta` | From the entry of an accepted `graduate` to its end, under the further condition below: Core's vault ends with its balance **at the entry** and the paid capital and buffer; the receivers, without data at the entry, held exactly these in `a` and the buffer receiver ends empty; the market's buffer has the buffer more than in `a` and the portfolio's capital is the paid one. Capital and buffer are the curve record's two words in `a`, not at the entry. Sums are in 64-bit arithmetic. It does not say what left the escrows (`graduate_joined` does), nor that the reserve receiver ends empty |
 | `call_outside`, `distance_is_not_enough` | A successful call changes a byte of the accounts only between the owner field and the end of the room reserved for the data of an account that the call names as writable; derived from the runtime's `sysInvokeSignedC_preserves_non_writable`, if the runtime's write window of this call ends within that room, which `sized_fits` shows from the recorded lengths. The end of the data afterwards is no such boundary: a call that shortens an account may still write behind its new end. A concrete successful call shows that 10,328 bytes between two addresses do not protect the second: its writable account has 10,256 bytes of data. The room excludes it |
 | `sized_fits`, `call_housed`, `loaded_sized` | If the state records the lengths of the accounts (`Sized`, below), the write window of every accepted call ends within the room of its account, whatever the called program does. The caller's list of accounts must lie below them and name each at its own place (`Listing`); the statements about the programs derive that from how the calls are built. Accounts that lie beside each other are so recorded after the call too (`Housed`), so this is asked of the state in which a run begins only. In the state that the runtime model's loader makes of a transaction (`serializeTx`), every account that is given for the first time meets it |
 | `window_of`, `proposed_lengths_must_agree`, `proposed_is_not_committed`, `growth_counts_from_start`, `window_is_not_length` | The write window for data is at most the account's length at the call and 10,240 bytes, whatever the called program does. Concrete calls show what the runtime model checks beyond that: it refuses a call that hands back two different lengths of an account, and one that lengthens an account to more than 10,240 bytes above its length at the start of the instruction, if the state records that length. A length that a called program proposes need not be committed. Without the record a linked program can leave a length in the header that is larger than the window, which is why the record is a condition |
 | `handover_conserves` | From the entry to the exit of an accepted Curve `handover`, under the conditions below, with the curve record's words at the entry: the supply is at least the target; with `extra` the smaller of pot and pool part together and of the supply above the target, the reserve receiver ends with exactly the reserve and `extra`, the buffer receiver with exactly buffer, pot and pool part less `extra`; the escrow has the reserve less and the fee escrow the three counters; the share mint's supply at the exit is what it was at the entry. The record says the same (`Paid`): the capital paid and the buffer paid, nothing left in the three counters, and the protocol's and the ownerless part as they were |
-| `graduate_joined` | The money of a market start in one statement, from the entry of an accepted `graduate` to its end, under the premises of `graduate_vault_delta`, those of `Parties` and the premise that the Curve's `handover` ran for the call (`Ran`, below). With reserve, target, buffer, pot and pool part as the curve record names them **at the entry**, and `extra` as in the row above: the supply is at least the target; the reserve escrow ends with exactly the reserve less and the fee escrow with exactly buffer, pot and pool part less; the share mint's supply is what it was; the receivers, without data at the entry, held exactly the reserve and `extra`, and the rest, when the call returned, and the buffer receiver ends empty; Core's vault ends with its balance at the entry and both; the pool's capital in Core is what the reserve receiver held; the market's buffer has what the buffer receiver held more than when the call returned. The sums of the vault and of the market's buffer are in 64-bit arithmetic. It does not say that the reserve receiver ends empty. What it says about the end is about the words in memory where these fields lie, as in `graduate_vault_delta`; whether the accounts are still long enough for them is open (below) |
+| `graduate_joined` | The money of a market start in one statement, from the entry of an accepted `graduate` to its end, under the premises of `graduate_vault_delta`, those of `Parties` and the premise that the Curve's `handover` ran for the call (`Ran`, below). With reserve, target, buffer, pot and pool part as the curve record names them **at the entry**, and `extra` as in the row above: the supply is at least the target; the reserve escrow ends with exactly the reserve less and the fee escrow with exactly buffer, pot and pool part less; the share mint's supply is what it was; the receivers, without data at the entry, held exactly the reserve and `extra`, and the rest, when the call returned, and the buffer receiver ends empty; Core's vault ends with its balance at the entry and both; the pool's capital in Core is the paid capital, exactly the reserve and `extra`; the market's buffer has what the buffer receiver held more than when the call returned. The sums of the vault and of the market's buffer are in 64-bit arithmetic. It does not say that the reserve receiver ends empty. What it says about the end is about the words in memory where these fields lie, as in `graduate_vault_delta`; whether the accounts are still long enough for them is open (below) |
 | `receivers_sized` | An accepted Curve `handover` found both receivers with the length of a token account |
-| HandoverJoinedChecks.lean | An accepted `graduate` in which the Curve's own `handover` answers the call, with every premise of `graduate_joined`, `Ran` included, and its conclusions, for a curve without pot and pool part. Evaluated by `#guard`, not proved; the Token program, Core, the Adapter and the others are stand-ins |
+| HandoverJoinedChecks.lean | An accepted `graduate` in which the Curve's own `handover` answers the call, with every premise of `graduate_joined`, `Ran` included, and its conclusions: for a curve without pot and pool part, and for one with both and a supply that leaves room for only a part of them. Evaluated by `#guard`, not proved; the Token program, Core, the Adapter and the others are stand-ins |
 | `sell_pays`, `buy_pays` | A `sell` or `buy` of the Curve makes the listed calls in this order and no others; a run that fails may stop early. A sale orders the burn of the shares, the payment of the amount less the fee and the fee out of the reserve escrow, and the seller's part of the pot out of the fee escrow; a purchase orders the payment of the price into the reserve escrow, of fee and entry into the fee escrow, and the mint of the shares. What the Token program then does with the balances is not part of it. An accepted run passed the checks named in the theorem: signature, phase, pool accounts, the signed limits on everything that is paid or received, fee and entry. Under the premises below every account still has its entry address at each call, also in a run that fails later, and after an accepted run the recorded reserve has fallen by exactly the amount or grown by exactly the price |
 | `SaleBooks`, `BuyBooks` | The last part of these two. After an accepted run the five counters of the fee escrow together have grown by the fee and fallen by the seller's part, or grown by fee and entry: by exactly what was ordered into and out of that escrow. The pot is within its cap. A purchase raises the buffer by the smaller of the fee and what it lacks to 80 basis points of the recorded reserve; a sale leaves the buffer, but for the last shares of an overtaken curve. Two conditions on the record at the entry are premises: the carry is a remainder of five, and, for a sale, no more shares are in circulation than the curve issued. The model shows both for every reachable state |
 | `reset_pays` | The same for `recoveryReset`: it orders at most one payment, the recorded reserve into the pool's own fee escrow, only with a share supply of zero, and the record ends with a reserve of zero. The five counters together have grown by exactly that reserve |
@@ -810,6 +816,35 @@ code of the model's reason and change nothing.
 | `a_curve_hands_over_what_its_model_does` | targets of 1, 10,000 and 1,000,000 USDC with curve fees of 80, 81, 100, 1,000 and 9,999 basis points from the first purchase over a reopening to the market and the last sweep; the capital at its limit, and a supply below the target |
 | `the_client_and_the_harness_write_the_same_purchase` | the 35 bytes, written by both |
 
+### Every trading fee, and more capital than the reserve
+
+The suites take the trading fee of their offer and of their markets from one parameter: `HARNESS_TRADING_FEE_BPS` at the time
+they are compiled, 10 to 1,000, and 10 without it. `harness/tests/graduation/fees.rs` starts markets at 10, 11, 500, 999 and
+1,000 basis points in every run, trades in them, and shows that a market with another fee than its curve does not start.
+CI compiles and runs all suites with 10 and with 1,000. The runs of `orders.rs` have their expected amounts from
+`harness/tests/orders/books.rs`: books that start from what was paid in and from the fee, follow the rules of the Curve, Core, the
+matcher and the Wrapper, and read no account. After every step the accounts have to be what the books say, to the unit: portfolios,
+positions, both markets, shares, lots, fees and what everybody was paid. The amounts at 10 basis points are written down in the
+runs as well.
+
+The Wrapper takes the capital of a market from the paid capital of the curve's record, for the deposit, the matcher's
+quantities and the checks, and the Verifier compares it. The Curve pays the reserve with pot and pool part. The purchases of
+the harness leave little in these two, so for larger capitals the tests write other amounts into the record of a full curve
+and give its fee escrow the money.
+
+| Test | What it runs |
+| --- | --- |
+| `a_market_starts_and_trades_at_the_fee_of_its_curve`, `a_market_with_another_fee_does_not_start` | five fees from 10 to 1,000 basis points; every other fee in the market, or in the Verifier's data, is refused (1386) |
+| `a_market_starts_with_the_capital_that_was_paid`, `a_market_does_not_start_with_another_capital` | up to three times the reserve on top, at both ends of the fee; a curve whose record names one atom more or less than it pays (1401), one atom less deposited (1410) and quantities from the reserve (1581) are refused |
+| `a_pool_with_more_capital_lives_and_everybody_gets_out` | deposit, trade, redemption, wind-down and the last share out, at both ends of the fee; nothing is left in the pool |
+| `no_round_of_trades_takes_the_fee_out_of_the_pool` | three fixed rounds of two traders at one price, with the fees settled after every step. The pool pays the fee too when it takes over what somebody closes, and gets four fifths of it back: at 1,000 basis points such a step costs it about 1.8 percent of the value taken over, less than it got when the position was opened. After each of the three rounds it has more than before, and the traders less |
+| `the_time_of_the_settlement_changes_no_account_of_the_fees` | eight trades with SettleFees after each, once on the way or only at the end: each moves the same distance and the same fees, and all fees are split as one sum |
+| `waiting_fees_are_not_yet_room_for_positions` | until the fees are settled the pool has room only for the money it has: at 1,000 basis points about 1.3 percent less after a full opening |
+| `shares_are_paid_with_the_fees_that_wait`, `fees_that_nobody_settles_are_paid_at_the_end` | redemption, locked shares and the last shares of an ended market pay the same whether the fees were settled before or not |
+| `a_liquidation_leaves_the_fees_that_wait` | the trader, the buffer and both sides end as with settled fees, at every price on the way |
+| `no_order_of_trades_pays_the_traders_at_one_price` | a search: 100 seeds at each end of the fee, 60 random steps each, in which two or three traders open, turn, close into the pool, trade with each other and take over from each other, fees are settled after each step, now and then or only at the end, and in half of the runs the price moves within a factor of four. What a new price changes is kept apart. No step at one price gave the traders anything, none cost the pool more than a fifth of the fees that it brought, and whenever all positions were closed the pool had not lost. `HARNESS_SEARCH=<first seed>,<seeds>,<steps>,<threads>` searches further |
+| `the_fee_is_paid_on_top_of_the_margin` | the least money for a position is margin, distance and fee; the position then closes without a fee, and is taken over at the same price at both ends of the fee |
+
 ### Two offers of one coin
 
 `harness/tests/offers.rs` runs two offers of a coin through the programs. Every step on a curve is compared byte for byte with
@@ -1191,8 +1226,10 @@ release overtakes and the mark of an emptied market belong to the offer: what ha
 others alone. An overtaken curve has no slot any more. While it has holders it keeps its release and still takes purchases
 and sales; once it is empty it takes none. The price and its reference belong to the coin and serve all its markets.
 
-The trading fee is stored and part of the address. **It does not take effect yet:** every market still has the fee of the
-policy, 10 basis points. See [Not here yet](#not-here-yet).
+A market trades at the trading fee of its curve. The reservation creates it with this fee and the Verifier lets no market
+start with another one. Core takes the fee from both sides on the contracts they open or take over, and none on what they
+close or hand over; a fifth of it goes to the treasury and the rest to the pool, at every fee alike. The matcher's quote does
+not contain it.
 
 ### The curve's money
 
@@ -1295,7 +1332,8 @@ of a base unit and is no money.
 
 `FinalizeHandover` hands the Verifier's `AssertGraduationV1` the data of the start. Three fields of it are new in their place:
 the paid capital at byte 1, taken from byte 640 of the record, the key of the curve at byte 57, from which with the epoch
-at byte 121 the pool's address follows, and the trading fee at byte 123 as `u16`. The Verifier does not compare the trading fee yet.
+at byte 121 the pool's address follows, and the trading fee at byte 123 as `u16`. The Verifier refuses a fee
+outside 10 to 1,000 basis points and a market with another one (1386).
 
 ## A new curve after an emptied pool
 
@@ -1512,9 +1550,6 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 
 ## Not here yet
 
-- The trading fee of an offer in its market: the record has its place, the programs still apply the fee of the policy.
-- The Wrapper's side of a handover that pays more than the reserve. The Curve pays pot and pool part with it and records the
-  sum; the Wrapper still expects the reserve alone and refuses the start of a market from a curve with either.
 - The released line's capacity refresh has no counterpart: the matcher reads the market itself.
 - The statements listed above as left open.
 - A release build.

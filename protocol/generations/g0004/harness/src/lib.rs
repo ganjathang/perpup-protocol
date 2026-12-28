@@ -10,8 +10,21 @@ use sha2::{Digest, Sha256};
 const PINNED: &str = include_str!("../pinned.json");
 const PINS: &str = include_str!("../../../../upstream-pins.json");
 
-/// The trading fee of the markets that the suites create and compute with, in basis points.
-pub const TRADING_FEE_BPS: u64 = 10;
+/// The trading fee, in basis points, of the offer and of the markets that the suites create and compute with. It is 10
+/// unless `HARNESS_TRADING_FEE_BPS` names another one when the suites are compiled.
+pub const TRADING_FEE_BPS: u64 = match option_env!("HARNESS_TRADING_FEE_BPS") {
+    Some(text) => match u64::from_str_radix(text, 10) {
+        Ok(fee) if fee >= 10 && fee <= 1_000 => fee,
+        _ => panic!("HARNESS_TRADING_FEE_BPS is a number from 10 to 1000"),
+    },
+    None => 10,
+};
+/// A trading fee next to it, inside the range as well.
+pub const OTHER_TRADING_FEE_BPS: u64 = if TRADING_FEE_BPS == 1_000 { 999 } else { TRADING_FEE_BPS + 1 };
+
+/// What the fee for opening contracts of this value is above the one at 10 basis points. The suites that give a trader
+/// little money on purpose add it, so that the same money is left after the opening at every fee.
+pub const fn more_fee(value: u64) -> u64 { value * (TRADING_FEE_BPS - 10) / 10_000 }
 
 /// The upstream programs, by the variable that names each.
 const UPSTREAM: [(&str, &str); 2] = [("PERPUP_CORE_ELF", "percolator.so"), ("PERPUP_ADAPTER_ELF", "oracle_adapter.so")];

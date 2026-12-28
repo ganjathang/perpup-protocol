@@ -5,6 +5,9 @@
 // least payment, the records behind the configuration, the fill a pool can take, other token accounts, curve dust,
 // the money after a refresh, free request numbers and a position that only a liquidation ends.
 
+/// The value of the first pool's largest opening: a fifteenth of its capital.
+const FIRST_FILL: u64 = TARGET / 15;
+
 /// The pool's two markets and traders with `money` each, at a current price.
 fn traded(users: &[(&str, u64)]) -> (World, Pool) {
     let (mut world, p, _) = two_markets();
@@ -131,7 +134,7 @@ fn the_money_of_a_withdrawal_is_that_after_the_refresh() {
 
 #[test]
 fn an_insolvent_position_is_left_by_liquidation() {
-    let (mut world, p) = traded(&[("tom", 12 * USDC)]);
+    let (mut world, p) = traded(&[("tom", 12 * USDC + more_fee(FIRST_FILL))]);
     let coin = Coin { pool: p };
     let size = world.capacity(&p);
     world.opens(&p, "tom", true, size);

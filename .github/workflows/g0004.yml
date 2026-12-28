@@ -86,7 +86,7 @@ jobs:
           # A changed build.sh with the same pins starts from the last build of upstream; Lake builds what is missing.
           restore-keys: g0004-deps-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('protocol/upstream-pins.json') }}-
       # Fetches and verifies the `next` pins of upstream-pins.json, certifies every program, checks all proofs and the
-      # client's Lean fixtures, compares Core and OracleAdapter with harness/pinned.json and builds the faulty Wrappers.
+      # client's Lean fixtures, compares Core and OracleAdapter with harness/pinned.json and builds the faulty programs.
       - run: protocol/generations/g0004/build.sh "$RUNNER_TEMP/g0004"
       - id: programs-name
         run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
@@ -115,7 +115,7 @@ jobs:
       - run: node --test protocol/generations/g0004/client/*.test.mjs protocol/generations/g0004/schedule.test.mjs
 
   harness:
-    name: Generation 4 harness (${{ matrix.profile }})
+    name: Generation 4 harness (${{ matrix.profile }}, ${{ matrix.fee }} basis points)
     needs: [released, programs]
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -123,6 +123,7 @@ jobs:
       fail-fast: false
       matrix:
         profile: [baseline, direct-mapping]
+        fee: [10, 1000]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,24 +160,26 @@ jobs:
         run: &fetch-crates |
           rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' ../../rust-toolchain.toml)" --profile minimal
           cargo fetch --locked
-      # The two tests of the faulty Wrappers are the `faults` job.
+      # The tests of the faulty programs are the `faults` job.
       - name: Run the harness
         env:
           HARNESS_PROFILE: ${{ matrix.profile }}
           HARNESS_RESULTS: ${{ runner.temp }}/exit-orders
-        run: >
-          protocol/generations/g0004/harness/run.sh --
-          --skip faulty_wrappers_cannot_graduate --skip faulty_share_accounting_is_caught
+          # The suites are compiled for one trading fee: both ends of the range.
+          HARNESS_TRADING_FEE_BPS: ${{ matrix.fee }}
+        run: |
+          skips="$(node protocol/generations/g0004/harness/faults.mjs --skip)"
+          protocol/generations/g0004/harness/run.sh -- $skips
       # One file for each run of `harness/tests/orders.rs`: commit, program fingerprints, order and amounts.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }} # also after a failed run, whose file says how far it got
         with:
-          name: g0004-exit-orders-${{ matrix.profile }}-${{ github.run_attempt }}
+          name: g0004-exit-orders-${{ matrix.profile }}-${{ matrix.fee }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/exit-orders/*.json
           if-no-files-found: error
 
   faults:
-    name: Generation 4 faulty Wrappers (${{ matrix.profile }})
+    name: Generation 4 faulty programs (${{ matrix.profile }})
     needs: [released, programs]
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -199,27 +202,14 @@ jobs:
         with:
           name: g0004-programs-${{ needs.programs.outputs.artifact-attempt }}
           path: protocol/.build/generations/g0004/components
-      - name: Check that a test names every fault
-        run: |
-          tests=protocol/generations/g0004/harness/tests
-          faults="$(node protocol/generations/g0004/sources/testing/faults.mjs)"
-          [[ -n "$faults" ]]
-          for fault in $faults; do
-            grep -qE "\"$fault\"|fault_$fault\.so" "$tests/graduation/cases.rs" "$tests/lp/faults.rs" ||
-              { echo "no test runs the faulty Wrapper $fault" >&2; exit 1; }
-          done
       - name: Check the released programs
         run: *check-released
       - name: Fetch locked Rust dependencies for offline tests
         working-directory: *harness-directory
         run: *fetch-crates
-      # Each test fails unless its faulty Wrappers are refused or caught. A name that matches no test is a failure too.
-      - name: Run the faulty Wrappers
+      # `sources/testing/faults.mjs` names the tests of each fault. They run here and nowhere else, and each has to load every
+      # fault that names it.
+      - name: Run the faulty programs
         env:
           HARNESS_PROFILE: ${{ matrix.profile }}
-        run: |
-          log="$RUNNER_TEMP/faults.log"
-          for case in graduation:faulty_wrappers_cannot_graduate lp:faulty_share_accounting_is_caught; do
-            protocol/generations/g0004/harness/run.sh --test "${case%%:*}" -- --exact "${case#*:}" 2>&1 | tee "$log"
-            grep -q '^test result: ok\. 1 passed' "$log"
-          done
+        run: node protocol/generations/g0004/harness/faults.mjs

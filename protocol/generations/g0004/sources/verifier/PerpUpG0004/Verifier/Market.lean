@@ -12,7 +12,7 @@ open LeanSVM
 
 namespace PerpUpG0004.Verifier
 
-/-- The terms of the policy. The ceiling is bounded by `checkCeiling`. -/
+/-- The terms of the policy. The ceiling is bounded by `checkCeiling`, the trading fee compared by `checkTradingFee`. -/
 @[noinline] def checkMarketTerms (m : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU8 m Mkt.status) == 0) errMarketStatus
   SolanaM.require ((← loadU8 m Mkt.reserved) == 0) errMarketReserved
@@ -21,10 +21,15 @@ namespace PerpUpG0004.Verifier
   requireWord m Mkt.imBps Policy.MARKET_IM_BPS errMarketParameters
   requireWord m Mkt.mmBps Policy.MARKET_MM_BPS errMarketParameters
   requireWord m Mkt.liqFeeBps Policy.MARKET_LIQ_FEE_BPS errMarketParameters
-  requireWord m Mkt.tradeFeeBps Policy.MARKET_TRADE_FEE_BPS errMarketParameters
   requireWord m Mkt.maxMoveBps Policy.MARKET_MAX_MOVE_BPS errMarketParameters
   requireWord m Mkt.minMm Policy.MARKET_MIN_MM errMarketParameters
   requireWord m Mkt.fundingCfg Policy.MARKET_FUNDING_CFG errMarketParameters
+
+/-- The market has the trading fee of the curve's terms, which the data hold, and it lies in the policy's range. -/
+@[noinline] def checkTradingFee (m data : UInt64) : SolanaM Unit := do
+  let fee := (← loadU16 data Dat.tradingFeeBps).toUInt64
+  SolanaM.require (fee >= Policy.MARKET_TRADE_FEE_MIN_BPS && fee <= Policy.MARKET_TRADE_FEE_MAX_BPS) errMarketParameters
+  requireWord m Mkt.tradeFeeBps fee errMarketParameters
 
 /-- At most the current ceiling and at least the policy's share of it. -/
 @[noinline] def checkCeiling (m ceiling : UInt64) : SolanaM Unit := do

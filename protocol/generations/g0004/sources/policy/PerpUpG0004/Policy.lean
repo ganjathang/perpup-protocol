@@ -51,7 +51,9 @@ abbrev RESERVATION_MIN_DEN : UInt64 := 2
 abbrev MARKET_IM_BPS : UInt64 := 3334
 abbrev MARKET_MM_BPS : UInt64 := 1667
 abbrev MARKET_LIQ_FEE_BPS : UInt64 := 50
-abbrev MARKET_TRADE_FEE_BPS : UInt64 := 10
+/-- A market takes the trading fee of its curve, which lies in this range. The upper end is the most Core takes. -/
+abbrev MARKET_TRADE_FEE_MIN_BPS : UInt64 := 10
+abbrev MARKET_TRADE_FEE_MAX_BPS : UInt64 := 1000
 abbrev MARKET_MAX_MOVE_BPS : UInt64 := 75
 abbrev MARKET_MAX_STALENESS_SLOTS : UInt64 := 9000
 abbrev MARKET_MIN_MM : UInt64 := 10000

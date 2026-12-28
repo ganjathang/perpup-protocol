@@ -7,7 +7,7 @@
 /// Sue and Tom are long, Una short, Ida short by the smallest quantity. Tom's long on little money is liquidated: the
 /// short side is cut to about what Sue holds.
 fn cut_side() -> (World, Pool, u64) {
-    let (mut world, p) = traded(&[("tom", 9 * USDC), ("sue", 1_000 * USDC), ("una", 1_000 * USDC), ("ida", 1_000 * USDC)]);
+    let (mut world, p) = traded(&[("tom", 9 * USDC + more_fee(FIRST_FILL * 3 / 4)), ("sue", 1_000 * USDC), ("una", 1_000 * USDC), ("ida", 1_000 * USDC)]);
     let coin = Coin { pool: p };
     let size = world.capacity(&p);
     world.opens(&p, "sue", true, size / 4);

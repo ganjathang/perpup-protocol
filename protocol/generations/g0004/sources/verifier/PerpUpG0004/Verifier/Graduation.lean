@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   Opcode 0, AssertGraduationV1: the accounts a graduation left behind are exactly those the policy
-  prescribes for the curve's reserve, buffer and evidence.
+  prescribes for the capital and the buffer paid in, the curve's trading fee and the evidence.
 -/
 import PerpUpG0004.Verifier.Release
 import PerpUpG0004.Verifier.Evidence
@@ -121,6 +121,7 @@ namespace PerpUpG0004.Verifier
   let price ← loadU64 e Price.price
   let slot ← loadU64 values 0
   checkMarketTerms m
+  checkTradingFee m data
   requireSame (m + Mkt.dex) (← keyAt arr 3) errMarketDex
   requireZero (m + Mkt.insuranceAuth) 4 errInsuranceAuthority
   requireSame (m + Mkt.bufferAuth) (← keyAt arr 2) errBufferAuthority

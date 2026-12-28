@@ -41,7 +41,7 @@ fn positions_in_two_markets_are_taken_over_and_the_first_market_closes() {
     let paid = world.does(coin, "alice", "execute", serde_json::json!({ "nonce": 1 }));
     assert_eq!((owed, world.u(p.key, pol::PENDING_REDEEM)), (shares, 0));
     assert!(paid > 0);
-    for user in ["tom", "sue"] { world.trader(user, if user == "tom" { 25 * USDC } else { 1_000 * USDC }); }
+    for user in ["tom", "sue"] { world.trader(user, if user == "tom" { 25 * USDC + more_fee(2 * FIRST_FILL) } else { 1_000 * USDC }); }
     world.priced(&p);
     world.priced(&other);
     // The largest opening in each market, on less money than the two together need after a fall.

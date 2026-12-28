@@ -134,7 +134,7 @@ fn step_burn(world: &mut World, user: &str, mint: Address, amount: u64) -> Step 
     Step { wrote, ..Step::new(ix_token_burn(user, mint, amount), Some(wallet(user))) }.named(format!("burn of {amount} shares outside the Curve"))
 }
 
-/// The ledger rules of the curve, and the share mint and nonce every curve keeps.
+/// The ledger rules of the curve, and the share mint every curve keeps.
 fn check_ledger(steps: &mut Steps, world: &World, site: &Site, at: &str) {
     let c = world.curve(site);
     let wrong = c.violations(world.tokens(site.escrow()), world.tokens(site.fee_escrow()));

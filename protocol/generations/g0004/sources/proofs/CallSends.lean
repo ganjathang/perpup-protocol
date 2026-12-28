@@ -407,7 +407,7 @@ theorem init_matcher_sends {ctx arr values : UInt64} (to : Sends Q s 640 arr 6 0
   walk 200
   exact called z
 
-theorem create_market_sends {arr keys maxOi : UInt64} (to : Sends Q s 736 arr 8 2) : Only Q (callCreateMarket arr keys maxOi) s := by
+theorem create_market_sends {arr keys maxOi fee : UInt64} (to : Sends Q s 736 arr 8 2) : Only Q (callCreateMarket arr keys maxOi fee) s := by
   unfold callCreateMarket
   refine taken (by decide) fun b t up => ?_
   walk 328

@@ -174,5 +174,5 @@ fn epochs_count_for_each_offer() {
     world.refused("epochs of another offer do not count", ix_open(&world, &Site::with(b.mint, LARGER, 1)), &[&opener], "Register", 1216);
     world.modelled(|w| step_open_at(w, &b));
     // A third offer that differs by one basis point.
-    world.modelled(|w| step_open_at(w, &Site::with(a.mint, Offer { trading_fee: OFFER.trading_fee + 1, ..OFFER }, 0)));
+    world.modelled(|w| step_open_at(w, &Site::with(a.mint, OTHER_FEE, 0)));
 }

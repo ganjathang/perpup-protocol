@@ -41,13 +41,23 @@ fn program_bytes(role: &str) -> Vec<u8> {
     }
 }
 
+fn bytes_with(replaced: &[(&str, &str)], role: &str) -> Vec<u8> {
+    replaced.iter().find(|(r, _)| *r == role).map_or_else(|| program_bytes(role), |(_, path)| std::fs::read(path).unwrap())
+}
+/// The build `name` of `sources/testing/faults.mjs`; HARNESS_FAULTS is the directory that the build wrote.
+/// `harness/faults.mjs` reads from the line printed here which faults a test runs.
+fn changed_build(name: &str) -> String {
+    println!("[changed build] {name}");
+    format!("{}/fault_{name}.so", std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory"))
+}
+
 impl World {
     /// The deployed programs, a DEX of Core over the quote mint, funded wallets; no config. A program of
     /// `replaced` is loaded from a faulty build instead.
     fn programs(replaced: &[(&str, &str)]) -> Self {
         let mut sim = Sim::new(&std::env::var("HARNESS_PROFILE").unwrap_or_else(|_| "baseline".into()));
         sim.set_clock(1, 1);
-        for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE"), (feed(), "FEED")] { sim.add_program(id, &program_bytes(role)); }
+        for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE"), (feed(), "FEED")] { sim.add_program(id, &bytes_with(replaced, role)); }
         let mut world = Self { sim };
         world.deploy(replaced);
         for k in [keeper(), opener(), operator(), bootstrap(), wallet("stranger")] { world.sim.airdrop(&k.pubkey(), 100_000_000_000); }
@@ -65,11 +75,7 @@ impl World {
     /// The programs of this line's release.
     fn deploy(&mut self, replaced: &[(&str, &str)]) {
         for (id, role) in [(wrapper(), "WRAPPER"), (verifier(), "VERIFIER"), (core(), "CORE"), (adapter_program(), "ADAPTER"), (matcher_program(), "MATCHER")] {
-            let bytes = match replaced.iter().find(|(r, _)| *r == role) {
-                Some((_, path)) => std::fs::read(path).unwrap(),
-                None => program_bytes(role),
-            };
-            self.sim.add_program(id, &bytes);
+            self.sim.add_program(id, &bytes_with(replaced, role));
         }
     }
     /// The release's DEX of Core over the quote mint.
@@ -133,19 +139,30 @@ impl World {
     }
     /// Mint A's curve is full and everything a graduation needs exists; nothing is reserved.
     fn ready() -> Self { Self::ready_with(&[]) }
-    fn ready_with(replaced: &[(&str, &str)]) -> Self {
+    fn ready_with(replaced: &[(&str, &str)]) -> Self { Self::ready_for(&site_a(), replaced) }
+    fn ready_for(site: &Site, replaced: &[(&str, &str)]) -> Self {
         let mut world = Self::with_head(replaced);
-        world.bound(&site_a());
-        world.complete(&site_a());
+        world.bound(site);
+        world.complete(site);
         world
     }
     /// The same with a reservation of number 7, one slot old.
     fn reserved() -> Self { Self::reserved_with(&[]) }
-    fn reserved_with(replaced: &[(&str, &str)]) -> Self {
-        let mut world = Self::ready_with(replaced);
-        let ix = world.ix_reserve(&site_a(), 7);
+    fn reserved_with(replaced: &[(&str, &str)]) -> Self { Self::reserved_for(&site_a(), replaced) }
+    fn reserved_for(site: &Site, replaced: &[(&str, &str)]) -> Self {
+        let mut world = Self::ready_for(site, replaced);
+        let ix = world.ix_reserve(site, 7);
         world.must(&[ix], &[]);
         world.pass(1);
+        world
+    }
+    /// A reservation of a full curve whose pot and pool part are together `extra`, one half each: the handover pays them on
+    /// top of the reserve. No purchases of this curve leave such amounts, so the record is changed and the escrow gets the money;
+    /// what the purchases left there is then in no counter.
+    fn reserved_with_capital(site: &Site, replaced: &[(&str, &str)], extra: u64) -> Self {
+        let mut world = Self::reserved_for(site, replaced);
+        if extra > 0 { world.must(&[ix_token_transfer("bob", quote_of("bob"), site.fee_escrow(), extra)], &[&wallet("bob")]); }
+        for (at, value) in [(crv::POT, extra / 2), (crv::POOL_PART, extra - extra / 2)] { world.patch_u64(site.key, at, value); }
         world
     }
     fn pass(&mut self, seconds: i64) {

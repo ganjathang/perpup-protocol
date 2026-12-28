@@ -7,7 +7,7 @@ use solana_instruction::AccountMeta;
 use solana_keypair::Keypair;
 use solana_signer::Signer;
 
-use crate::world::{buy, sell, Owner, Quote, Settings, World, CORE, MARK, ONE, WORKING};
+use crate::world::{buy, sell, LOWEST_FEE, Owner, Quote, Settings, World, CORE, MARK, ONE, WORKING};
 
 /// The capacity at a mark of 1 for this money.
 fn capacity(money: u64) -> u64 {
@@ -18,7 +18,7 @@ fn capacity(money: u64) -> u64 {
 #[test]
 fn two_fills_in_one_transaction() {
     // `maxOi` far away, so that the money sets the limit
-    let settings = Settings { max_oi: 1_000 * ONE, ..WORKING };
+    let settings = Settings { max_oi: 1_000 * ONE, ..LOWEST_FEE };
     let mut alone = World::new(1_500 * ONE, settings);
     let ann = alone.owner(1_000 * ONE);
     assert_eq!(alone.fill(&ann, buy(120 * ONE)).unwrap().qty, 120 * ONE);
@@ -311,7 +311,7 @@ fn the_whole_room_is_quoted_at_the_lowest_published_price() {
 fn the_upper_half_of_the_room_stays_the_dear_one() {
     for (label, more, mark) in [("as at Init", 0, MARK), ("the money doubled", 1_500 * ONE, MARK), ("the mark halved", 0, MARK / 2),
         ("both", 1_500 * ONE, MARK / 2)] {
-        let mut w = World::new(1_500 * ONE, WORKING);
+        let mut w = World::new(1_500 * ONE, LOWEST_FEE);
         let ann = w.owner(5_000 * ONE);
         let pool = Owner { key: w.pool.key.insecure_clone(), ..w.pool };
         if more > 0 { w.deposit(&pool, more) }

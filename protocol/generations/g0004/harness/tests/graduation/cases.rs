@@ -15,10 +15,11 @@ const CAPACITY: u32 = 1452;
 impl World {
     /// The terms of a graduation of mint A in the current slot.
     fn terms(&self, depth: u64) -> Terms { self.terms_of(&site_a(), depth) }
+    /// The same for `site`: the capital and the buffer are what its curve pays out.
     fn terms_of(&self, site: &Site, depth: u64) -> Terms {
         let c = self.curve(site);
-        let (reserve, buffer) = c.pays_out(self.supply(c.key(crv::SHARES)));
-        Terms { price: PRICE, depth, reserve, buffer, slot: self.now().0 }
+        let (capital, buffer) = c.pays_out(self.supply(c.key(crv::SHARES)));
+        Terms { price: PRICE, depth, capital, buffer, slot: self.now().0 }
     }
     /// The graduation succeeds and leaves exactly these balances and records.
     #[track_caller]
@@ -27,15 +28,14 @@ impl World {
         let (market_id, reserved, buffer_before) = (self.word(p.market, 8), self.word(p.market, 248), self.word(p.market, 392));
         let (escrow, fees, vaulted, dex_before) = (self.tokens(s.escrow()), self.tokens(s.fee_escrow()), self.tokens(vault()), self.data(dex()));
         let t = self.terms_of(&s, depth);
-        assert!(t.reserve > RESERVE && t.buffer == BUFFER, "holders' money joins the reserve");
         // The supply of a mint is its second field.
         let shares = self.curve(&s).key(crv::SHARES);
         let supply = self.word(shares, 36);
         let out = accepted(self, &g.ixs(), &[]);
         assert_eq!(self.word(shares, 36), supply, "no share is made or burned");
         assert_eq!(self.tokens(s.escrow()), escrow - RESERVE);
-        assert_eq!(self.tokens(s.fee_escrow()), fees - (t.reserve - RESERVE) - t.buffer);
-        assert_eq!(self.tokens(vault()), vaulted + t.reserve + t.buffer);
+        assert_eq!(self.tokens(s.fee_escrow()), fees - (t.capital - RESERVE) - t.buffer);
+        assert_eq!(self.tokens(vault()), vaulted + t.capital + t.buffer);
         assert_eq!(self.data(dex()), dex_before, "a graduation does not write the DEX");
         assert_eq!(self.data(p.pool_key()), self.pool_bytes(&p, &t, market_id), "pool record");
         let mut market = self.market_bytes(&p, &t, market_id, reserved);
@@ -325,22 +325,20 @@ fn nobody_graduates_and_a_later_curve_does() {
     world.graduates(&g, 2 * DEPTH);
 }
 
-/// HARNESS_FAULTS is the directory of the faulty Wrappers that the build wrote.
 #[test]
 fn faulty_wrappers_cannot_graduate() {
-    let directory = std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory");
     for (fault, program, code) in [
         ("risk_high", "Verifier", 1580), ("risk_low", "Verifier", 1580), ("base_high", "Verifier", 1581), ("base_low", "Verifier", 1581),
         ("max_high", "Verifier", 1582), ("max_low", "Verifier", 1582), ("capital", "Wrapper", 1410), ("buffer", "Wrapper", 1410),
     ] {
-        let path = format!("{directory}/fault_{fault}.so");
+        let path = changed_build(fault);
         let world = World::reserved_with(&[("WRAPPER", &path)]);
         let out = send(&mut world.clone(), &[], &world.graduation().ixs());
         assert!(out.matches(&Expect::Code(program, code)), "{fault}: expected {program} {code}, got {} from {}", out.error, out.program);
         assert!(out.changed.is_empty(), "{fault}: a refusal changes nothing");
     }
     // The Wrapper's ceiling check widened: the Verifier's own bound still holds.
-    let path = format!("{directory}/fault_ceiling.so");
+    let path = changed_build("ceiling");
     let mut world = World::reserved_with(&[("WRAPPER", &path)]);
     world.pass(1);
     world.round_at(&site_a(), 5_000_000, DEPTH / 4 * 3 - 1_000_000_000);

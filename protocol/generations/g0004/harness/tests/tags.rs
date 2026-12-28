@@ -50,6 +50,7 @@ include!("curve/steps.rs");
 include!("../../../g0003/harness/tests/graduation/publisher.rs");
 include!("graduation/world.rs");
 include!("graduation/build.rs");
+include!("graduation/assertion.rs");
 include!("lp/world.rs");
 include!("signed/common.rs");
 include!("tags/common.rs");

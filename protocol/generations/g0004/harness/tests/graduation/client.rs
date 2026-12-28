@@ -16,7 +16,7 @@ impl World {
     /// The capital that a graduation of mint A's curve starts with, or has started with.
     fn capital_to_come(&self) -> u64 {
         let c = self.curve(&site_a());
-        if c.phase() == GRADUATED { c.u(crv::CAPITAL_PAID) } else { self.terms(2 * DEPTH).reserve }
+        if c.phase() == GRADUATED { c.u(crv::CAPITAL_PAID) } else { self.terms(2 * DEPTH).capital }
     }
     /// What `client/graduation-vectors.mjs` builds for this world.
     fn from_client(&self, pool: Option<&Pool>) -> serde_json::Value {

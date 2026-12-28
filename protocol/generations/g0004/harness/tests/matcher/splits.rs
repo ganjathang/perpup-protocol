@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 //! Cutting a fill into pieces, and trading ahead of a price that is known.
 
-use crate::world::{buy, sell, Owner, Quote, Settings, World, MARK, MAX_MOVE_BPS, ONE, WORKING};
+use crate::world::{buy, sell, LOWEST_FEE, Owner, Quote, Settings, World, MARK, MAX_MOVE_BPS, ONE, WORKING};
 
 /// What a quote asks beyond the mark, in price times contracts.
 fn cost(quote: Quote) -> u128 {
@@ -12,7 +12,7 @@ fn cost(quote: Quote) -> u128 {
 /// A pool of `money` that starts with the capacity this money gives at the mark, and `maxOi` twice that.
 fn graduated(money: u64) -> Settings {
     let base = money / 15;
-    Settings { base_capacity: base, max_oi: 2 * base, ..WORKING }
+    Settings { base_capacity: base, max_oi: 2 * base, ..LOWEST_FEE }
 }
 
 /// What the fills of `parts` pay together, in price times contracts, after the pool has taken `out` of its money away and
@@ -128,7 +128,7 @@ fn a_close_above_the_capacity_in_pieces() {
 /// The pool has money for a capacity of 5, a twentieth of that at `Init`, and a taker who only reduces sells it
 /// twice that.
 fn at_a_small_capacity(pieces: u64) -> u128 {
-    let mut w = World::new(1_500 * ONE, WORKING);
+    let mut w = World::new(1_500 * ONE, LOWEST_FEE);
     let (ann, bob) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     let pool = Owner { key: w.pool.key.insecure_clone(), ..w.pool };
     w.withdraw(&pool, 1_425 * ONE);
@@ -146,7 +146,7 @@ fn a_close_at_a_small_capacity_in_pieces() {
 /// A taker closes 200 contracts into the pool in `pieces` and takes them back in one fill, 100 times at one mark.
 /// Returns what the taker paid beyond the mark, in money.
 fn round_trips(pieces: u64) -> u128 {
-    let mut w = World::new(1_500 * ONE, WORKING);
+    let mut w = World::new(1_500 * ONE, LOWEST_FEE);
     let (ann, bob) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     let pair = w.trade_ix(&ann, &bob, 200 * ONE);
     w.send(&[pair], &[&ann.key, &bob.key]).unwrap();
@@ -216,7 +216,7 @@ const MAX_PRICE: u64 = 1_000_000_000_000;
 /// them. A buy without room for its distance below the highest price is refused: at that price the first one, and with 30
 /// basis points of room the first one on the steep part of the line.
 fn atom_by_atom(mark: u64, base: u64, buys: bool, closing: bool) {
-    let settings = Settings { base_capacity: base, max_oi: 2 * base, ..WORKING };
+    let settings = Settings { base_capacity: base, max_oi: 2 * base, ..LOWEST_FEE };
     let money = (15 * u128::from(base) * u128::from(mark)).div_ceil(u128::from(ONE)) as u64;
     let mut w = World::at(mark, money, settings);
     let (ann, bob) = (w.owner(100 * money), w.owner(100 * money));
