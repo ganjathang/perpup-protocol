@@ -1,0 +1,532 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+import LeanSVM.Verify.DslGenericEntry
+import LeanSVM.Verify.DslPubkeyQuery
+import LeanSVM.Verify.DslWritesExt
+import LeanSVM.Verify.HandlerForm
+import LeanSVM.Verify.DispatchRows
+import LeanSVM.Verify.StepHandler
+import PerpUpG0004.Price.Ids
+import PerpUpG0004.Price.Layout
+import PerpUpG0004.Price.Math
+
+/-!
+# The pool price program
+
+No signer but the new account itself, no admin, no update of anything that `Init` binds. Anybody may call every
+instruction. One price account holds one source: a Raydium AMM v4 pool against USDC, two such pools (coin / wSOL and
+wSOL / USDC), or a Pyth push account.
+
+| Op | Accounts | Data |
+| --- | --- | --- |
+| 0 `Init` | price (w, s), pool, coin vault, pc vault, LP mint, base mint | 24: op, unit, 6 × 0, timing, counts |
+| 1 `InitHop` | as 0, then hop pool, its coin vault, pc vault, LP mint | as 0 |
+| 2 `Refresh` | price (w), pool, coin vault, pc vault, LP mint | 1 |
+| 3 `RefreshHop` | as 2, then hop pool, its coin vault, pc vault, LP mint | 1 |
+| 4 `InitPyth` | price (w, s), Pyth account | 88: op, unit, 6 × 0, feed id, base mint, age limit, confidence limit |
+| 5 `RefreshPyth` | price (w), Pyth account | 1 |
+
+A **look** is a `Refresh`. The rule, with `M` the follower, a pending look (value, slot, time) and `run`:
+
+1. More than `gapSlots` since the pending look: this look becomes pending, `run = 0`, nothing is published.
+2. The pending look has not rested (`restSlots` slots and `restSeconds` seconds): its **value** is replaced if this
+   look is closer to `M`. Its slot and time stay, so the interval ends where it would have ended.
+3. Otherwise a sample: `v` is the closer of the two to `M`, `M` if they lie on opposite sides, and `M` moves to `v`
+   by at most `capBps`. This look becomes pending with its own slot and time.
+4. Published when `run >= nMin`, and before the account is seeded never: it is seeded by `nInit` samples in a row
+   none of which the cap cut.
+-/
+set_option autoImplicit false
+
+namespace PerpUpG0004.Price
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
+open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslWritesExt
+
+variable {n l : Nat}
+
+/-! ### One pool and its vaults -/
+
+/-- The reserves net of what is owed to Raydium, and the LP count against the LP mint's supply. -/
+structure PoolSeen where
+  (coin pc lpCount supply : UInt64)
+
+/-- The accounts of a pool, checked against the pool's own words: status, owner of each account, vault keys, vault
+    mints and state, LP mint. The pool's own key is checked by the caller. -/
+@[inline] def readPool (pool coinVault pcVault lpMint : Fin n) (time : UInt64) : Query (Fin n) l PoolSeen := do
+  Query.check (← keyEqConst (.owner pool) Ids.RAYDIUM) errPool
+  -- as Raydium's swap: initialized, swap only, or waiting and open
+  let status ← Query.word pool Pool.status
+  let openTime ← Query.word pool Pool.openTime
+  Query.check (status == 1 || status == 6 || (status == 7 && time >= openTime)) errStatus
+  Query.check (← Query.same (.account coinVault) (.field pool Pool.coinVault)) errVault
+  Query.check (← Query.same (.account pcVault) (.field pool Pool.pcVault)) errVault
+  Query.check (← keyEqConst (.owner coinVault) Ids.TOKEN) errVault
+  Query.check (← keyEqConst (.owner pcVault) Ids.TOKEN) errVault
+  Query.check ((← Query.byte coinVault Tok.state) == 1) errVault
+  Query.check ((← Query.byte pcVault Tok.state) == 1) errVault
+  Query.check (← Query.same (.field coinVault 0) (.field pool Pool.coinMint)) errVault
+  Query.check (← Query.same (.field pcVault 0) (.field pool Pool.pcMint)) errVault
+  Query.check (← Query.same (.account lpMint) (.field pool Pool.lpMint)) errMint
+  Query.check (← keyEqConst (.owner lpMint) Ids.TOKEN) errMint
+  Query.check ((← Query.byte lpMint Tok.initialized) == 1) errMint
+  let coin ← Query.word coinVault Tok.amount
+  let pc ← Query.word pcVault Tok.amount
+  let owedCoin ← Query.word pool Pool.owedCoin
+  let owedPc ← Query.word pool Pool.owedPc
+  Query.check (coin > owedCoin && pc > owedPc) errEmpty
+  return ⟨coin - owedCoin, pc - owedPc, ← Query.word pool Pool.lpCount, ← Query.word lpMint Tok.supply⟩
+
+/-- The burned share of the LP count in basis points, rounded down. -/
+@[inline] def burned (p : PoolSeen) : Query.Scalar UInt64 :=
+  if p.lpCount == 0 then Query.Scalar.pure 0
+  else Query.Scalar.mulDiv (if p.supply < p.lpCount then p.lpCount - p.supply else 0) BPS p.lpCount
+
+/-- What one look sees: the price of the base per `10^unit` whole tokens in USDC millionths, the net quote reserve
+    in USDC millionths and the burned share of each pool: the first in the low 16 bits, the hop's in the next 16. -/
+structure Looked where
+  (spot depth burnedBps : UInt64)
+
+/-- One pool against USDC. `exp` is the base's decimals plus the unit. -/
+@[inline] def lookPool (p : PoolSeen) (flags exp : UInt64) : Query.Scalar Looked := do
+  let basePc := flags &&& 1 != 0
+  let base := pick basePc p.pc p.coin
+  let quote := pick basePc p.coin p.pc
+  let spot ← Query.Scalar.mulDiv quote (pow10 exp) base
+  let burnt ← burned p
+  return ⟨spot, quote, burnt⟩
+
+/-- Base / wSOL times wSOL / USDC. The depth is the weaker hop's quote side; the burned shares stay one per pool. -/
+@[inline] def lookHop (p q : PoolSeen) (flags exp : UInt64) : Query.Scalar Looked := do
+  let basePc := flags &&& 1 != 0
+  let solPc := flags &&& 2 != 0
+  let base := pick basePc p.pc p.coin
+  let inSol := pick basePc p.coin p.pc
+  let sol := pick solPc q.pc q.coin
+  let usdc := pick solPc q.coin q.pc
+  let perSol ← Query.Scalar.mulDiv inSol (pow10 exp) base
+  let spot ← Query.Scalar.mulDiv perSol usdc sol
+  let first ← Query.Scalar.mulDiv inSol usdc sol
+  let burntFirst ← burned p
+  let burntHop ← burned q
+  return ⟨spot, pick (first < usdc) first usdc, burntFirst ||| (burntHop <<< 16)⟩
+
+/-- The exponent `decimals + unit` of a price, within a power of ten that fits a word. -/
+@[inline] def exponentOf (dec ub : UInt64) : UInt64 := dec + ub - 128
+@[inline] def exponentFits (dec ub : UInt64) : Bool := unitFits ub && dec <= 18 && dec + ub >= 128 && dec + ub <= 128 + MAX_EXP
+
+/-! ### `Init` and `InitHop` -/
+
+/-- The parameters, as the two words of the instruction and of the account. -/
+structure Params where
+  (timing counts : UInt64)
+
+@[inline] def low16 (w : UInt64) : UInt64 := w &&& 0xFFFF
+@[inline] def second16 (w : UInt64) : UInt64 := (w >>> 16) &&& 0xFFFF
+@[inline] def third16 (w : UInt64) : UInt64 := (w >>> 32) &&& 0xFFFF
+@[inline] def top16 (w : UInt64) : UInt64 := w >>> 48
+
+/-- `1 <= restSlots < gapSlots`, `1 <= capBps <= 1000`, `1 <= nMin <= nInit`, `floor <= cap <= 10,000`. -/
+@[inline] def paramsFit (p : Params) : Bool :=
+  1 <= low16 p.timing && low16 p.timing < third16 p.timing && 1 <= top16 p.timing && top16 p.timing <= 1000 &&
+    1 <= low16 p.counts && low16 p.counts <= second16 p.counts &&
+    third16 p.counts <= top16 p.counts && top16 p.counts <= BPS
+
+structure Bound where
+  (unitByte kind flags dec : UInt64)
+  params : Params
+  mint : Pubkey
+  poolA : Pubkey
+  poolB : Pubkey
+  look : Looked
+
+@[inline] def initData : Query (Fin n) 24 (UInt64 × Params) := do
+  Query.check ((← Query.ixLen) == 24) errData
+  let head ← Query.arg 0
+  Query.check (head >>> 16 == 0) errData
+  let params : Params := ⟨← Query.arg 8, ← Query.arg 16⟩
+  Query.check (paramsFit params) errParams
+  return ((head >>> 8) &&& 0xFF, params)
+
+/-- The unit byte as `unit + 128`. -/
+@[inline] def biasedWord (byte : UInt64) : UInt64 := (byte ^^^ 0x80) &&& 0xFF
+
+/-- Accounts 1 to 5: pool, vaults, LP mint, base mint; the other side of the pool is USDC. -/
+@[inline] def readInit (time : UInt64) : Query (Fin 6) 24 (Bound × PoolSeen) := do
+  let (unitByte, params) ← initData
+  let p ← readPool 1 2 3 4 time
+  let isCoin ← Query.same (.account 5) (.field 1 Pool.coinMint)
+  let isPc ← Query.same (.account 5) (.field 1 Pool.pcMint)
+  let coinUsdc ← pubkeyFieldEqConst 1 Pool.coinMint Ids.USDC
+  let pcUsdc ← pubkeyFieldEqConst 1 Pool.pcMint Ids.USDC
+  Query.check ((isCoin && pcUsdc) || (isPc && coinUsdc)) errPair
+  Query.check (← keyEqConst (.owner 5) Ids.TOKEN) errMint
+  Query.check ((← Query.byte 5 Tok.initialized) == 1) errMint
+  let coinDec ← Query.word 1 Pool.coinDec
+  let pcDec ← Query.word 1 Pool.pcDec
+  let dec := pick isPc pcDec coinDec
+  Query.check (pick isPc coinDec pcDec == 6) errMint
+  Query.check ((← Query.byte 5 Tok.decimals).toUInt64 == dec) errMint
+  Query.check (exponentFits dec (biasedWord unitByte)) errParams
+  return (⟨unitByte, kindPool.toUInt64, pick isPc 1 0, dec, params, ← readKey 5, ← readKey 1, ⟨0, 0, 0, 0⟩,
+    ⟨0, 0, 0⟩⟩, p)
+
+/-- Accounts 1 to 9: the first pool against wSOL, the base mint, the wSOL / USDC pool. -/
+@[inline] def readInitHop (time : UInt64) : Query (Fin 10) 24 (Bound × PoolSeen × PoolSeen) := do
+  let (unitByte, params) ← initData
+  let p ← readPool 1 2 3 4 time
+  let q ← readPool 6 7 8 9 time
+  let isCoin ← Query.same (.account 5) (.field 1 Pool.coinMint)
+  let isPc ← Query.same (.account 5) (.field 1 Pool.pcMint)
+  let coinSol ← pubkeyFieldEqConst 1 Pool.coinMint Ids.WSOL
+  let pcSol ← pubkeyFieldEqConst 1 Pool.pcMint Ids.WSOL
+  Query.check ((isCoin && pcSol) || (isPc && coinSol)) errPair
+  Query.check (!(← keyEqConst (.account 5) Ids.USDC) && !(← keyEqConst (.account 5) Ids.WSOL)) errPair
+  -- the hop: wSOL against USDC, in either order
+  let solIsCoin ← pubkeyFieldEqConst 6 Pool.coinMint Ids.WSOL
+  let solIsPc ← pubkeyFieldEqConst 6 Pool.pcMint Ids.WSOL
+  let usdcIsCoin ← pubkeyFieldEqConst 6 Pool.coinMint Ids.USDC
+  let usdcIsPc ← pubkeyFieldEqConst 6 Pool.pcMint Ids.USDC
+  Query.check ((solIsCoin && usdcIsPc) || (solIsPc && usdcIsCoin)) errPair
+  Query.check (← keyEqConst (.owner 5) Ids.TOKEN) errMint
+  Query.check ((← Query.byte 5 Tok.initialized) == 1) errMint
+  let coinDec ← Query.word 1 Pool.coinDec
+  let pcDec ← Query.word 1 Pool.pcDec
+  let dec := pick isPc pcDec coinDec
+  Query.check (pick isPc coinDec pcDec == 9) errMint
+  let hopCoinDec ← Query.word 6 Pool.coinDec
+  let hopPcDec ← Query.word 6 Pool.pcDec
+  Query.check (pick solIsPc hopPcDec hopCoinDec == 9 && pick solIsPc hopCoinDec hopPcDec == 6) errMint
+  Query.check ((← Query.byte 5 Tok.decimals).toUInt64 == dec) errMint
+  Query.check (exponentFits dec (biasedWord unitByte)) errParams
+  let flags := pick isPc 1 0 ||| pick solIsPc 2 0
+  return (⟨unitByte, kindHop.toUInt64, flags, dec, params, ← readKey 5, ← readKey 1, ← readKey 6, ⟨0, 0, 0⟩⟩, p, q)
+
+/-- The words of a new account. The first look is `M` and the pending look; nothing is published. The account was
+    created for this instruction, so every other byte is zero. -/
+@[inline] def initWrites (slot time : UInt64) (b : Bound) : Writes :=
+  Writes.put 0 priceDiscriminator <|
+  Writes.put Off.state (b.kind ||| (b.flags <<< 8) ||| (b.dec <<< 16)) <|
+  Writes.put Off.mark b.look.spot <|
+  Writes.put Off.pending b.look.spot <|
+  Writes.put Off.pendingSlot slot <|
+  Writes.put Off.level 1 <|
+  putPubkey Off.feedId b.mint <|
+  Writes.put Off.exponent EXPONENT_E6 <|
+  Writes.put Off.pendingTime time <|
+  Writes.put Off.timing b.params.timing <|
+  Writes.put Off.counts b.params.counts <|
+  putPubkey Off.sourceA b.poolA <|
+  putPubkey Off.sourceB b.poolB <|
+  Writes.put Off.depth b.look.depth <|
+  Writes.put Off.unit (b.unitByte ||| (b.look.burnedBps <<< 16)) <|
+  Writes.put Off.layout layoutVersion <|
+  Writes.nil
+
+/-- A new price account: this program's, 304 bytes, zero in its first word, signing. -/
+@[inline] def freshSpec : AccountSpec (Fin n) :=
+  { writable := true, signer := true, owner := .program, minSize := priceSize, exactSize := some priceSize,
+    tag := some (0, 0), errTag := Err.accountAlreadyInitialized }
+
+@[inline] def poolSpec : AccountSpec (Fin n) := { minSize := Pool.size, exactSize := some Pool.size, errSize := errPool }
+@[inline] def vaultSpec : AccountSpec (Fin n) :=
+  { minSize := Tok.accountSize, exactSize := some Tok.accountSize, errSize := errVault }
+@[inline] def mintSpec : AccountSpec (Fin n) :=
+  { minSize := Tok.mintSize, exactSize := some Tok.mintSize, errSize := errMint }
+
+@[inline] def initHandler (slot time : UInt64) : Handler 1 (Fin 6) 24 (Bound × PoolSeen) Bound where
+  targets := fun _ => 0
+  specs := [(0, freshSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec), (5, mintSpec)]
+  read := readInit time
+  compute := fun (b, p) _ => do
+    let look ← lookPool p b.flags (exponentOf b.dec (biasedWord b.unitByte))
+    Query.Scalar.require (priceFits look.spot) errPrice
+    return { b with look := look }
+  fields := fun _ _ _ b => initWrites slot time b
+  event := fun _ _ b => ⟨0, b.look.spot, b.look.depth, b.look.burnedBps, 0⟩
+
+@[inline] def initHopHandler (slot time : UInt64) : Handler 1 (Fin 10) 24 (Bound × PoolSeen × PoolSeen) Bound where
+  targets := fun _ => 0
+  specs := [(0, freshSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec), (5, mintSpec),
+    (6, poolSpec), (7, vaultSpec), (8, vaultSpec), (9, mintSpec)]
+  read := readInitHop time
+  compute := fun (b, p, q) _ => do
+    let look ← lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))
+    Query.Scalar.require (priceFits look.spot) errPrice
+    return { b with look := look }
+  fields := fun _ _ _ b => initWrites slot time b
+  event := fun _ _ b => ⟨1, b.look.spot, b.look.depth, b.look.burnedBps, 0⟩
+
+/-! ### `Refresh` and `RefreshHop` -/
+
+/-- The words of a pool's price account that a look reads. -/
+structure State where
+  (state mark pending pendingSlot pendingTime timing counts unitWord : UInt64)
+  (price conf publishTime postedSlot obsSlot signedSlot : UInt64)
+
+@[inline] def readState : Query (Fin n.succ) l State := do
+  return ⟨← Query.word 0 Off.state, ← Query.word 0 Off.mark, ← Query.word 0 Off.pending,
+    ← Query.word 0 Off.pendingSlot, ← Query.word 0 Off.pendingTime, ← Query.word 0 Off.timing,
+    ← Query.word 0 Off.counts, ← Query.word 0 Off.unit, ← Query.word 0 Off.price, ← Query.word 0 Off.conf,
+    ← Query.word 0 Off.publishTime, ← Query.word 0 Off.postedSlot, ← Query.word 0 Off.obsSlot,
+    ← Query.word 0 Off.signedSlot⟩
+
+/-- What a look writes. -/
+structure Step where
+  (state mark pending pendingSlot pendingTime : UInt64)
+  (price conf publishTime postedSlot obsSlot signedSlot depth unit : UInt64)
+
+/-- One look `x` at `slot` and `time`: the four rules. -/
+@[inline] def step (s : State) (x : Looked) (slot time : UInt64) : Query.Scalar Step := do
+  let spot := x.spot
+  Query.Scalar.require (priceFits spot) errPrice
+  let kind := s.state &&& 0xFF
+  let flags := (s.state >>> 8) &&& 0xFF
+  let dec := (s.state >>> 16) &&& 0xFF
+  let seeded := (s.state >>> 24) &&& 0xFF
+  let run := s.state >>> 32
+  let restSlots := low16 s.timing
+  let restSeconds := second16 s.timing
+  let gapSlots := third16 s.timing
+  let capBps := top16 s.timing
+  let nMin := low16 s.counts
+  let nInit := second16 s.counts
+  let stale := lapsed slot s.pendingSlot gapSlots
+  let sample := pick (stale != 0) 0 (rested slot time s.pendingSlot s.pendingTime restSlots restSeconds)
+  let most ← Query.Scalar.mulDiv s.mark capBps BPS
+  let v := closer s.pending spot s.mark
+  let moved := clamp v s.mark most
+  let mark := pick (sample != 0) moved s.mark
+  let nearer := pick (distance spot s.mark < distance s.pending s.mark) spot s.pending
+  let anew := stale ||| sample
+  let pending := pick (anew != 0) spot nearer
+  let pendingSlot := pick (anew != 0) slot s.pendingSlot
+  let pendingTime := pick (anew != 0) time s.pendingTime
+  let sampled := pick (sample != 0) (nextRun run seeded moved v) run
+  let run := pick (stale != 0) 0 sampled
+  let seededNow := nowSeeded seeded sample run nInit
+  let publish := publishes sample seededNow run nMin
+  let low ← Query.Scalar.mulDiv mark (third16 s.counts) BPS
+  let high ← Query.Scalar.mulDiv mark (top16 s.counts) BPS
+  let conf := confidence (distance spot mark) low high
+  let state := kind ||| (flags <<< 8) ||| (dec <<< 16) ||| (seededNow <<< 24) ||| (run <<< 32)
+  return ⟨state, mark, pending, pendingSlot, pendingTime, pick (publish != 0) mark s.price,
+    pick (publish != 0) conf s.conf, pick (publish != 0) time s.publishTime, pick (publish != 0) slot s.postedSlot,
+    pick (publish != 0) slot s.obsSlot, pick (publish != 0) slot s.signedSlot, x.depth,
+    (s.unitWord &&& (0xFF : UInt64)) ||| (x.burnedBps <<< 16)⟩
+
+@[inline] def stepWrites (r : Step) : Writes :=
+  Writes.put Off.state r.state <|
+  Writes.put Off.mark r.mark <|
+  Writes.put Off.pending r.pending <|
+  Writes.put Off.pendingSlot r.pendingSlot <|
+  Writes.put Off.price r.price <|
+  Writes.put Off.conf r.conf <|
+  Writes.put Off.publishTime r.publishTime <|
+  Writes.put Off.pendingTime r.pendingTime <|
+  Writes.put Off.postedSlot r.postedSlot <|
+  Writes.put Off.obsSlot r.obsSlot <|
+  Writes.put Off.signedSlot r.signedSlot <|
+  Writes.put Off.depth r.depth <|
+  Writes.put Off.unit r.unit <|
+  Writes.nil
+
+/-- A price account of this program. -/
+@[inline] def priceSpec : AccountSpec (Fin n) :=
+  { writable := true, owner := .program, minSize := priceSize, exactSize := some priceSize,
+    magic := some (0, priceDiscriminator) }
+
+@[inline] def kindIs (kind : UInt8) : Query (Fin n.succ) l Unit := do
+  Query.check ((← Query.ixLen) == 1) errData
+  Query.check ((← Query.byte 0 Off.state) == kind) errKind
+
+@[inline] def readRefresh (time : UInt64) : Query (Fin 5) 1 (State × PoolSeen) := do
+  kindIs kindPool
+  Query.check (← Query.same (.account 1) (.field 0 Off.sourceA)) errPool
+  let p ← readPool 1 2 3 4 time
+  return (← readState, p)
+
+@[inline] def readRefreshHop (time : UInt64) : Query (Fin 9) 1 (State × PoolSeen × PoolSeen) := do
+  kindIs kindHop
+  Query.check (← Query.same (.account 1) (.field 0 Off.sourceA)) errPool
+  Query.check (← Query.same (.account 5) (.field 0 Off.sourceB)) errPool
+  let p ← readPool 1 2 3 4 time
+  let q ← readPool 5 6 7 8 time
+  return (← readState, p, q)
+
+/-- The exponent of an account that `Init` wrote. -/
+@[inline] def exponentIn (s : State) : UInt64 := exponentOf ((s.state >>> 16) &&& 0xFF) (biasedWord (s.unitWord &&& 0xFF))
+
+@[inline] def refreshHandler (time : UInt64) : Handler 1 (Fin 5) 1 (State × PoolSeen) Step where
+  targets := fun _ => 0
+  specs := [(0, priceSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec)]
+  read := readRefresh time
+  compute := fun (s, p) slot => do
+    let x ← lookPool p ((s.state >>> 8) &&& 0xFF) (exponentIn s)
+    step s x slot time
+  fields := fun _ _ _ r => stepWrites r
+  event := fun _ slot r => ⟨2, r.mark, r.price, r.state, slot⟩
+
+@[inline] def refreshHopHandler (time : UInt64) : Handler 1 (Fin 9) 1 (State × PoolSeen × PoolSeen) Step where
+  targets := fun _ => 0
+  specs := [(0, priceSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec), (5, poolSpec),
+    (6, vaultSpec), (7, vaultSpec), (8, mintSpec)]
+  read := readRefreshHop time
+  compute := fun (s, p, q) slot => do
+    let x ← lookHop p q ((s.state >>> 8) &&& 0xFF) (exponentIn s)
+    step s x slot time
+  fields := fun _ _ _ r => stepWrites r
+  event := fun _ slot r => ⟨3, r.mark, r.price, r.state, slot⟩
+
+/-! ### Pyth -/
+
+@[inline] def pythSpec : AccountSpec (Fin 2) := { minSize := Pyth.size, errSize := errPyth }
+
+/-- The account is the receiver's price update with full verification of the feed `fid`. -/
+@[inline] def checkPyth (fid : Query.Key (Fin 2)) : Query (Fin 2) l Unit := do
+  Query.check (← keyEqConst (.owner 1) Ids.PYTH_RECEIVER) errPyth
+  Query.check ((← Query.word 1 0) == priceDiscriminator) errPyth
+  Query.check ((← Query.byte 1 Pyth.level) == 1) errPyth
+  Query.check (← Query.same (.field 1 Pyth.feedId) fid) errPyth
+
+structure PythBound where
+  (unitByte maxAge confLimit : UInt64)
+  feed : Pubkey
+  mint : Pubkey
+  account : Pubkey
+
+@[inline] def readInitPyth : Query (Fin 2) 88 PythBound := do
+  Query.check ((← Query.ixLen) == 88) errData
+  let head ← Query.arg 0
+  Query.check (head >>> 16 == 0) errData
+  let unitByte := (head >>> 8) &&& 0xFF
+  let feed ← argPubkey 8
+  let mint ← argPubkey 40
+  let maxAge ← Query.arg 72
+  let confLimit ← Query.arg 80
+  Query.check (unitFits (biasedWord unitByte) && 1 <= maxAge && maxAge <= 86400 && confLimit <= BPS) errParams
+  Query.check (← keyEqConst (.owner 1) Ids.PYTH_RECEIVER) errPyth
+  Query.check ((← Query.word 1 0) == priceDiscriminator) errPyth
+  Query.check ((← Query.byte 1 Pyth.level) == 1) errPyth
+  Query.check ((← readFeed) == feed) errPyth
+  return ⟨unitByte, maxAge, confLimit, feed, mint, ← readKey 1⟩
+where
+  readFeed : Query (Fin 2) 88 Pubkey := do
+    return ⟨← Query.word 1 Pyth.feedId, ← Query.word 1 (Pyth.feedId + 8), ← Query.word 1 (Pyth.feedId + 16),
+      ← Query.word 1 (Pyth.feedId + 24)⟩
+
+@[inline] def initPythHandler : Handler 1 (Fin 2) 88 PythBound PythBound where
+  targets := fun _ => 0
+  specs := [(0, freshSpec), (1, pythSpec)]
+  read := readInitPyth
+  compute := fun b _ => Pure.pure b
+  fields := fun _ _ _ b =>
+    Writes.put 0 priceDiscriminator <|
+    Writes.put Off.state kindPyth.toUInt64 <|
+    Writes.put Off.level 1 <|
+    putPubkey Off.feedId b.mint <|
+    Writes.put Off.exponent EXPONENT_E6 <|
+    putPubkey Off.sourceA b.account <|
+    putPubkey Off.sourceB b.feed <|
+    Writes.put Off.unit b.unitByte <|
+    Writes.put Off.maxAge b.maxAge <|
+    Writes.put Off.confLimit b.confLimit <|
+    Writes.put Off.layout layoutVersion <|
+    Writes.nil
+  event := fun _ _ _ => ⟨4, 0, 0, 0, 0⟩
+
+structure PythSeen where
+  (price conf publishTime postedSlot : UInt64)
+  (expo : UInt32)
+  (unit maxAge confLimit storedTime : UInt64)
+
+@[inline] def readRefreshPyth : Query (Fin 2) 1 PythSeen := do
+  kindIs kindPyth
+  Query.check (← Query.same (.account 1) (.field 0 Off.sourceA)) errPyth
+  checkPyth (.field 0 Off.sourceB)
+  return ⟨← Query.word 1 Pyth.price, ← Query.word 1 Pyth.conf, ← Query.word 1 Pyth.publishTime,
+    ← Query.word 1 Pyth.postedSlot, ← Query.tag 1 Pyth.exponent, ← Query.word 0 Off.unit,
+    ← Query.word 0 Off.maxAge, ← Query.word 0 Off.confLimit, ← Query.word 0 Off.publishTime⟩
+
+structure PythStep where
+  (price conf publishTime postedSlot : UInt64)
+
+/-- The published price goes straight through, converted to `10^unit` tokens: the price rounded down, the confidence
+    up. No sampling. -/
+@[inline] def pythStep (s : PythSeen) (slot time : UInt64) : Query.Scalar PythStep := do
+  let price := s.price
+  -- a price of the i64 that is above zero
+  Query.Scalar.require (price != 0 && price >>> 63 == 0) errPrice
+  Query.Scalar.require (s.publishTime >>> 63 == 0 && s.postedSlot <= slot) errStale
+  Query.Scalar.require (s.publishTime <= time + Pyth.maxAhead) errStale
+  Query.Scalar.require (s.publishTime >= time || time - s.publishTime <= s.maxAge) errStale
+  Query.Scalar.require (s.publishTime >= s.storedTime) errNotNewer
+  let allowed ← Query.Scalar.mulDiv price s.confLimit BPS
+  Query.Scalar.require (s.conf <= allowed) errWide
+  -- the exponent is an i32 from -18 to 0
+  let expo := s.expo.toUInt64
+  Query.Scalar.require (expo == 0 || expo >= 0xffffffee) errPyth
+  let places := pick (expo == 0) 0 (0x100000000 - expo)
+  -- 10^(unit + 6 - places)
+  let have_ := biasedWord (s.unit &&& 0xFF)
+  let need := 122 + places
+  let up := have_ >= need
+  let k := pick up (have_ - need) (need - have_)
+  Query.Scalar.require (k <= MAX_EXP) errPrice
+  let scale := pow10 k
+  let mul := pick up scale 1
+  let div := pick up 1 scale
+  let out ← Query.Scalar.mulDiv price mul div
+  Query.Scalar.require (priceFits out) errPrice
+  let down ← Query.Scalar.mulDiv s.conf mul div
+  let back ← Query.Scalar.mulDiv down div mul
+  return ⟨out, pick (back < s.conf) (down + 1) down, s.publishTime, s.postedSlot⟩
+
+@[inline] def refreshPythHandler (time : UInt64) : Handler 1 (Fin 2) 1 PythSeen PythStep where
+  targets := fun _ => 0
+  specs := [(0, priceSpec), (1, pythSpec)]
+  read := readRefreshPyth
+  compute := fun s slot => pythStep s slot time
+  fields := fun _ _ _ r =>
+    Writes.put Off.price r.price <|
+    Writes.put Off.conf r.conf <|
+    Writes.put Off.publishTime r.publishTime <|
+    Writes.put Off.postedSlot r.postedSlot <|
+    Writes.put Off.obsSlot r.postedSlot <|
+    Writes.put Off.signedSlot r.postedSlot <|
+    Writes.nil
+  event := fun _ slot r => ⟨5, r.price, r.conf, r.publishTime, slot⟩
+
+/-! ### Dispatch -/
+
+def initEntry (input : Ptr) : SolanaM Unit := do
+  unroll_entry (Handler.entryTimed (fun now => initHandler now.slot now.unixTime) Handler.getClockNow
+    errAccounts input)
+
+def initHopEntry (input : Ptr) : SolanaM Unit := do
+  unroll_entry (Handler.entryTimed (fun now => initHopHandler now.slot now.unixTime) Handler.getClockNow
+    errAccounts input)
+
+def refreshEntry (input : Ptr) : SolanaM Unit := do
+  unroll_entry (Handler.entryTimed (fun now => refreshHandler now.unixTime) Handler.getClockNow errAccounts input)
+
+def refreshHopEntry (input : Ptr) : SolanaM Unit := do
+  unroll_entry (Handler.entryTimed (fun now => refreshHopHandler now.unixTime) Handler.getClockNow errAccounts input)
+
+def initPythEntry (input : Ptr) : SolanaM Unit := do
+  unroll_entry (Handler.entryTimed (fun _ => initPythHandler) Handler.getClockNow errAccounts input)
+
+def refreshPythEntry (input : Ptr) : SolanaM Unit := do
+  unroll_entry (Handler.entryTimed (fun now => refreshPythHandler now.unixTime) Handler.getClockNow
+    errAccounts input)
+
+def rows : CheckedDispatch.OpcodeRows :=
+  [(0, CheckedDispatch.exactly 6 initEntry), (1, CheckedDispatch.exactly 10 initHopEntry),
+   (2, CheckedDispatch.exactly 5 refreshEntry), (3, CheckedDispatch.exactly 9 refreshHopEntry),
+   (4, CheckedDispatch.exactly 2 initPythEntry), (5, CheckedDispatch.exactly 2 refreshPythEntry)]
+
+def entry (input : Ptr) : SolanaM Unit :=
+  unroll_entry [LeanSVM.Verify.CheckedDispatch.dispatchRows, LeanSVM.Verify.CheckedDispatch.selectOp]
+    (CheckedDispatch.dispatchRows rows errData input)
+
+end PerpUpG0004.Price
