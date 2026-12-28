@@ -38,27 +38,27 @@ fn one_unit_in_a_balance_fails_the_check() {
 #[test]
 fn one_unit_moved_from_one_holder_to_another_fails_the_check() {
     let start = start();
-    let run = VERA_STAYS.run(&start);
+    let run = TWO_HOLDERS_WAIT.run(&start);
     let moved = |r: &mut Report| {
-        for (user, by) in [("alice", -1), ("bob", 1)] {
-            let part = format!("locked shares of {user}");
-            let line = r.collateral.vault.iter_mut().find(|l| l.part == part).expect("a locked lot");
+        for (user, by) in [("carol", -1), ("bob", 1)] {
+            let part = format!("free shares of {user}");
+            let line = r.collateral.vault.iter_mut().find(|l| l.part == part).expect("a claim");
             line.amount = line.amount.checked_add_signed(by).unwrap();
         }
     };
-    fails_when_changed(&start, &VERA_STAYS, &run, "one unit moved", moved, "the claim of alice in pool A");
+    fails_when_changed(&start, &TWO_HOLDERS_WAIT, &run, "one unit moved", moved, "the claim of bob in pool A");
 }
 
 #[test]
 fn swapped_beneficiaries_fail_the_check() {
     let start = start();
-    let run = VERA_STAYS.run(&start);
+    let run = TWO_HOLDERS_WAIT.run(&start);
     let swapped = |r: &mut Report| {
         for l in &mut r.collateral.vault {
-            match l.whose.as_str() { "alice" => l.whose = "bob".into(), "bob" => l.whose = "alice".into(), _ => {} }
+            match l.whose.as_str() { "carol" => l.whose = "bob".into(), "bob" => l.whose = "carol".into(), _ => {} }
         }
     };
-    fails_when_changed(&start, &VERA_STAYS, &run, "swapped names", swapped, "the claim of bob in pool A, locked shares of alice");
+    fails_when_changed(&start, &TWO_HOLDERS_WAIT, &run, "swapped names", swapped, "the claim of carol in pool A, free shares of bob");
 }
 
 #[test]
@@ -118,10 +118,10 @@ fn a_changed_reason_fails_the_check() {
     let start = start();
     let run = VERA_STAYS.run(&start);
     fn first(r: &mut Report) -> &mut Refused { r.order.iter_mut().find_map(|e| e.refused.as_mut()).expect("a refusal") }
-    let waits_for = |r: &mut Report| first(r).waits_for = LOSER.waits_for;
-    fails_when_changed(&start, &VERA_STAYS, &run, "what it waits for", waits_for, "the reason of 1442");
+    let waits_for = |r: &mut Report| first(r).waits_for = NOT_ENDED.waits_for;
+    fails_when_changed(&start, &VERA_STAYS, &run, "what it waits for", waits_for, "the reason of 108");
     let observed = |r: &mut Report| first(r).observed = "the pool is owed 1".into();
-    fails_when_changed(&start, &VERA_STAYS, &run, "what was observed", observed, "the reason of 1442");
+    fails_when_changed(&start, &VERA_STAYS, &run, "what was observed", observed, "the reason of 108");
 }
 
 #[test]
@@ -139,20 +139,14 @@ fn a_left_out_portfolio_fails_the_check() {
 }
 
 #[test]
-fn a_lot_counted_twice_fails_the_check() {
+fn a_claim_counted_twice_fails_the_check() {
     let start = start();
-    let run = NEVER_ACTS.run(&start);
+    let run = TWO_HOLDERS_WAIT.run(&start);
     let twice = |r: &mut Report| {
-        let lot = r.collateral.held.iter().find(|l| l.part == "lot of alice").expect("alice's lot").clone();
-        r.collateral.held.push(lot);
+        let claim = r.collateral.vault.iter().find(|l| l.part == "free shares of carol").expect("carol's claim").clone();
+        r.collateral.vault.push(claim);
     };
-    fails_when_changed(&start, &NEVER_ACTS, &run, "a settled lot", twice, "counted twice");
-    let run = VERA_STAYS.run(&start);
-    let twice = |r: &mut Report| {
-        let lot = r.collateral.vault.iter().find(|l| l.part == "locked shares of alice").expect("alice's lot").clone();
-        r.collateral.vault.push(lot);
-    };
-    fails_when_changed(&start, &VERA_STAYS, &run, "a lot that waits", twice, "counted twice");
+    fails_when_changed(&start, &TWO_HOLDERS_WAIT, &run, "a claim", twice, "counted twice");
 }
 
 #[test]

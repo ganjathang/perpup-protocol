@@ -55,3 +55,33 @@ impl World {
             r(p.price())])
     }
 }
+
+const BACK_FLAGS: u8 = ACCEPT_ZERO | NO_LOCK;
+
+impl World {
+    /// Carol's locked shares are settled and not collected; a part of Alice's stays locked. Returns what Carol collects.
+    fn before_the_requests(&mut self, p: &Pool) -> u64 {
+        self.trades(p, "tom");
+        self.leaves_all(p, "carol");
+        self.reduces(p, "tom", 0);
+        self.priced(p);
+        self.must(&[compute_limit(1_400_000), self.ix_settle_locked(p)], &[&opener()]);
+        let lot = self.u(p.key, pol::UNPAID);
+        assert!(lot > 0);
+        self.trades(p, "tom");
+        self.leaves_all(p, "alice");
+        self.reduces(p, "tom", 8);
+        assert!(self.u(p.key, pol::LOCKED) > 0);
+        lot
+    }
+    fn before_the_last_shares(&mut self, p: &Pool) { self.must(&[compute_limit(1_400_000), self.ix_settle_locked(p)], &[&opener()]); }
+    /// The rows that only this line has.
+    fn line_acts(&self, p: &Pool, lot: u64) -> Vec<Act> {
+        let due = self.position(p, p.portfolio).is_some() && self.status(p) != 2;
+        let settle = due.then(|| self.ix_refresh(p, p.portfolio)).into_iter().chain([self.ix_settle_locked(p)]).collect();
+        vec![
+            Act { name: "collect settled shares", ixs: vec![self.ix_collect_locked(p, "carol", 0, 7)], by: "carol", gets: Some((quote_of("carol"), lot)), fills: None },
+            Act { name: "settle locked shares", ixs: settle, by: "opener", gets: None, fills: None },
+        ]
+    }
+}

@@ -18,7 +18,9 @@ const MM_BPS: u64 = 1_667;
 const LEAST_MARGIN: u64 = 10_000;
 /// The pool's part of every fee, and how often its initial margin has to stay in it.
 const POOL_FEE_BPS: u64 = 8_000;
-const MARGINS_KEPT: u64 = 5;
+/// The reserve in basis points of the position's value, and the exit fee of a redemption (`Policy.lean`).
+const RESERVE_BPS: u64 = 33_300;
+const EXIT_FEE_BPS: u64 = 20;
 /// The buffer that a curve fills first, in basis points of its reserve; the fee of a purchase; its opening ratio of shares to
 /// money; the protocol's part of the fees that the buffer leaves, and the cap of the pot in opening prices: each a fifth.
 const BUFFER_BPS: u64 = 80;
@@ -114,7 +116,7 @@ impl Market {
 
 /// One holder of the first pool.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Holder { pub free: u64, pub asked: u64, pub locked: u64, pub settled: u64, pub owed: u64, pub paid: u64 }
+pub struct Holder { pub free: u64, pub asked: u64, pub owed: u64, pub paid: u64 }
 
 #[derive(Clone)]
 pub struct Books {
@@ -125,8 +127,6 @@ pub struct Books {
     pub withdrawn: [u64; TRADERS],
     /// Alice, Bob and Carol.
     pub holders: [Holder; 3],
-    /// Whose shares are locked, in the order of the lots.
-    lots: Vec<usize>,
     /// The treasury's fees in the escrow of each pool, and what it was paid.
     pub treasury: [u64; 2],
     pub treasury_paid: u64,
@@ -168,8 +168,7 @@ impl Books {
             rewards: 0, carry: 0, ratio: (0, 0), line };
         let purse = |free| Purse { free, legs: [Leg::default(); 2] };
         let [tom, sue, vera] = paid_in.map(purse);
-        Books { bps, markets: [market; 2], purses: [tom, sue, vera, purse(capital), purse(capital)], withdrawn: [0; 3], holders, lots: vec![],
-            treasury: [0; 2], treasury_paid: 0, forgone: vec![] }
+        Books { bps, markets: [market; 2], purses: [tom, sue, vera, purse(capital), purse(capital)], withdrawn: [0; 3], holders,             treasury: [0; 2], treasury_paid: 0, forgone: vec![] }
     }
 
     // Core
@@ -329,8 +328,7 @@ impl Books {
 
     fn pool(&mut self) -> &mut Purse { &mut self.purses[TRADERS] }
     fn equity(&self) -> u64 { self.purses[TRADERS].free + self.purses[TRADERS].locked() }
-    fn total(&self) -> u64 { self.holders.iter().map(|h| h.free + h.asked + h.locked).sum() }
-    fn locked(&self) -> u64 { self.holders.iter().map(|h| h.locked).sum() }
+    fn total(&self) -> u64 { self.holders.iter().map(|h| h.free + h.asked).sum() }
     fn refresh_pool(&mut self) { if self.markets[0].phase != Phase::Resolved { self.refresh(TRADERS); } }
     /// The rewards of a market: four fifths to its pool, with what the last settlement rounded off, the rest to the treasury.
     pub fn settle_fees(&mut self, m: usize) {
@@ -348,44 +346,27 @@ impl Books {
     }
     pub fn ask(&mut self, who: usize) { let h = &mut self.holders[who]; h.asked = std::mem::take(&mut h.free); }
     pub fn cancel(&mut self, who: usize) { let h = &mut self.holders[who]; h.free = std::mem::take(&mut h.asked); }
-    /// The request is paid from the money that five initial margins leave free; the shares it does not cover are locked.
+    /// What is free is the money that Core lets leave, above the reserve for the pool's position. As many of the shares
+    /// asked back as that covers are paid, less the exit fee; the others return to the holder.
     pub fn execute(&mut self, who: usize, frozen: bool) -> u64 {
         self.refresh_pool();
         self.split_fees(0);
         let (pool, equity, total) = (self.purses[TRADERS], self.equity(), self.total());
-        let (shares, ordinary) = (self.holders[who].asked, total - self.locked());
-        let kept = MARGINS_KEPT * pool.im();
-        let available = if equity < kept { 0 } else { pool.free.min(equity - kept) };
-        let cover = u128::from(shares) * u128::from(available) * u128::from(total) / (u128::from(ordinary) * u128::from(equity));
-        let paid = u64::try_from(cover.min(u128::from(shares))).unwrap();
-        let pay = down(paid, equity, total);
-        let gain = down(paid, equity + pool.legs[0].unpaid, total);
-        self.forgone.push((who, gain - pay, down(paid, equity + pool.legs[0].unpaid + self.markets[0].buffer, total) - gain));
+        let value = up(self.contracts(TRADERS, 0), self.markets[0].mark, 1_000_000);
+        let movable = if pool.im() > equity { 0 } else { pool.free.min(equity - pool.im()) };
+        let open = movable.min(equity.saturating_sub(up(value, RESERVE_BPS, BPS)));
+        let shares = self.holders[who].asked;
+        let burned = shares.min(down(open, total, equity));
+        let gross = down(burned, equity, total);
+        let pay = gross - if burned == total { 0 } else { up(gross, EXIT_FEE_BPS, BPS) };
+        let with_gain = down(burned, equity + pool.legs[0].unpaid, total);
+        self.forgone.push((who, with_gain - gross, down(burned, equity + pool.legs[0].unpaid + self.markets[0].buffer, total) - with_gain));
         self.pool().free -= pay;
         let h = &mut self.holders[who];
-        (h.asked, h.locked) = (0, h.locked + shares - paid);
-        if shares > paid { self.lots.push(who); }
+        (h.asked, h.free) = (0, shares - burned);
         if frozen { h.owed += pay; } else { h.paid += pay; }
         pay
     }
-    /// The locked shares get their part of the pool, split in the order of the lots.
-    pub fn settle_locked(&mut self, by: usize) -> u64 {
-        self.settle_fees(0);
-        self.refresh_pool();
-        let (all, equity, total) = (self.locked(), self.equity(), self.total());
-        let due = down(all, equity, total);
-        self.forgone.push((by, 0, down(all, equity + self.markets[0].buffer, total) - due));
-        self.pool().free = self.pool().free.checked_sub(due).expect("free money");
-        let mut from = 0;
-        for who in std::mem::take(&mut self.lots) {
-            let h = &mut self.holders[who];
-            let shares = std::mem::take(&mut h.locked);
-            h.settled += down(due, from + shares, all) - down(due, from, all);
-            from += shares;
-        }
-        due
-    }
-    pub fn collect(&mut self, who: usize) -> u64 { let h = &mut self.holders[who]; let due = std::mem::take(&mut h.settled); h.paid += due; due }
     pub fn collect_request(&mut self, who: usize) -> u64 { let h = &mut self.holders[who]; let due = std::mem::take(&mut h.owed); h.paid += due; due }
     pub fn claim_fees(&mut self) -> u64 { let due = std::mem::take(&mut self.treasury[0]); self.treasury_paid += due; due }
 
@@ -434,24 +415,17 @@ impl Books {
     pub fn vault(&self) -> u64 {
         self.markets.iter().map(|m| m.cash + m.buffer + m.rewards).sum::<u64>() + self.purses.iter().map(|p| p.free + p.locked()).sum::<u64>()
     }
-    /// Each holder's shares: held, asked back and locked.
-    pub fn shares(&self) -> [(u64, u64, u64); 3] { self.holders.map(|h| (h.free, h.asked, h.locked)) }
+    /// Each holder's shares: held and asked back.
+    pub fn shares(&self) -> [(u64, u64); 3] { self.holders.map(|h| (h.free, h.asked)) }
     /// What waits for the holders, the traders and the treasury, in the order of a report.
     pub fn waiting(&self, holders: [&str; 3], traders: [&str; TRADERS]) -> Vec<(String, String, u64)> {
         let mut held = BTreeMap::new();
         let mut inside = BTreeMap::new();
         for (m, fees) in ["A", "B"].into_iter().zip(self.treasury) { held.insert((format!("fee escrow {m}"), "held fees".into()), fees); }
-        let (equity, total, all) = (self.equity(), self.total(), self.locked());
+        let (equity, total) = (self.equity(), self.total());
         for (name, h) in holders.into_iter().zip(self.holders) {
             held.insert(("deposit escrow A".into(), format!("owed payout of {name}")), h.owed);
-            held.insert(("release escrow A".into(), format!("lot of {name}")), h.settled);
             inside.insert(("pool A".into(), format!("free shares of {name}")), down(h.free + h.asked, equity, total));
-        }
-        let (cohort, mut from) = (down(all, equity, total), 0);
-        for who in &self.lots {
-            let shares = self.holders[*who].locked;
-            inside.insert(("pool A".into(), format!("locked shares of {}", holders[*who])), down(cohort, from + shares, all) - down(cohort, from, all));
-            from += shares;
         }
         for (name, purse) in traders.into_iter().zip(self.purses) {
             inside.insert((format!("portfolio of {name}"), "free money".into()), purse.free);

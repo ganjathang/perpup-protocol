@@ -6,9 +6,9 @@
 /// The programs a run is made with, by the name each has in the report.
 const PROGRAMS: [&str; 8] = ["REGISTER", "CURVE", "FEED", "WRAPPER", "VERIFIER", "CORE", "ADAPTER", "MATCHER"];
 
-/// What one holder of shares of the pool's market still has in it, in shares: held, asked back and locked.
+/// What one holder of shares of the pool's market still has in it, in shares: held and asked back.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
-struct Shares { holder: &'static str, free: u64, asked: u64, locked: u64 }
+struct Shares { holder: &'static str, free: u64, asked: u64 }
 
 /// The buffer of the pool's market at the end of a run, and whom it goes to.
 #[derive(Clone, Debug, Default, serde::Serialize)]
@@ -42,12 +42,10 @@ fn commit() -> String {
 fn shares_left(start: &Start, world: &World) -> Vec<Shares> {
     let p = start.p;
     HOLDERS.into_iter().map(|holder| {
-        let lot = p.lot(at(holder), LOT);
-        let unsettled = world.exists(lot) && !world.exists(p.epoch_end(world.u(lot, 16)));
         let request = p.request(at(holder), NONCE);
         let waits = world.exists(request) && world.data(request)[req::KIND] == REDEMPTION && world.u(request, 184) == 0;
         let asked = if waits { world.u(request, 144) } else { 0 };
-        Shares { holder, free: world.held(&p, holder), asked, locked: if unsettled { world.u(lot, 96) } else { 0 } }
+        Shares { holder, free: world.held(&p, holder), asked }
     }).collect()
 }
 
@@ -59,17 +57,9 @@ fn check_claims(run: &Run, report: &Report) -> Result<(), String> {
         if amount > 0 { *due.entry((account.to_string(), part, whose.to_string())).or_default() += amount; }
     };
     let (m, total) = (world.money(&p), world.total(&p));
-    let all: u64 = book.lots.iter().map(|l| l.1).sum();
-    let cohort = if all > 0 { part(all, m.equity(), total) } else { 0 };
-    let mut from = 0;
-    for (user, shares) in &book.lots {
-        claim("pool A", format!("locked shares of {user}"), user, part(cohort, from + shares, all) - part(cohort, from, all));
-        from += shares;
-    }
     for (user, shares) in &book.shares {
         if *shares > 0 { claim("pool A", format!("free shares of {user}"), user, part(*shares, m.equity(), total)); }
     }
-    for (user, amount) in &book.settled { claim("release escrow A", format!("lot of {user}"), user, *amount); }
     for (user, amount) in &book.owed { claim("deposit escrow A", format!("owed payout of {user}"), user, *amount); }
     claim("fee escrow A", "held fees".into(), "treasury", book.treasury);
     for l in report.collateral.held.iter().chain(&report.collateral.vault) {
@@ -148,7 +138,7 @@ impl Report {
         for (who, change) in &self.collateral.changed { println!("[result]   {who} {change:+}"); }
         for l in self.collateral.held.iter().chain(&self.collateral.vault) { println!("[result]   left in {}, {}: {} ({})", l.account, l.part, l.amount, l.whose); }
         println!("[result]   buffer at the end: {} ({})", self.buffer_at_end.amount, self.buffer_at_end.whose);
-        for s in &self.shares { if s.free + s.asked + s.locked > 0 { println!("[result]   {} keeps {} free, {} asked and {} locked shares", s.holder, s.free, s.asked, s.locked); } }
+        for s in &self.shares { if s.free + s.asked > 0 { println!("[result]   {} keeps {} free and {} asked shares", s.holder, s.free, s.asked); } }
     }
 }
 

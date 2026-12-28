@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // A reference for a priced redemption, written from the rule and independent of the program and the client. All amounts
-// are BigInt atoms. `node redeem.mjs` rewrites redeem-vectors.json.
+// are BigInt atoms. `node redeem.mjs` rewrites redeem-vectors.json; with an argument it answers that one case.
 import {writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
@@ -127,6 +127,15 @@ export function figures(value, reserveBps) {
   return {free: largest.free, largest: after(largest), drain: after(drain)};
 }
 
+/** `node redeem.mjs '{"state":…,"order":…,"reserveBps":…}'` answers one case, numbers as decimal strings. */
+export function answer(text) {
+  const {state, order, reserveBps} = JSON.parse(text);
+  const big = found => Object.fromEntries(Object.entries(found).map(([name, value]) => [name, BigInt(value)]));
+  const result = redemption(big(state), {...big(order), flags: order.flags ?? 0}, {...POLICY, reserveBps: BigInt(reserveBps)});
+  return JSON.stringify(result, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  writeFileSync(new URL('redeem-vectors.json', import.meta.url), rendered());
+  if (process.argv[2]) console.log(answer(process.argv[2]));
+  else writeFileSync(new URL('redeem-vectors.json', import.meta.url), rendered());
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
-//! The depositor's side of a pool against the compiled programs: requests, fees, locks, the end of a market
+//! The depositor's side of a pool against the compiled programs: requests, fees, the reserve, the end of a market
 //! and the last holder out, on a pool that this line's graduation made.
 //!
 //! The programs are named as for `graduation.rs`.
@@ -60,7 +60,7 @@ include!("lp/register.rs");
 include!("lp/client.rs");
 include!("lp/rights.rs");
 include!("lp/exits.rs");
-include!("lp/wait.rs");
+include!("lp/reserve.rs");
 include!("lp/early_deposit.rs");
 include!("lp/faults.rs");
 include!("lp/differential.rs");

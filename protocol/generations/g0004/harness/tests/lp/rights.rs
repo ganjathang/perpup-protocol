@@ -30,7 +30,7 @@ fn once_the_wind_down_started_only_the_owner_cancels() {
     let ix = world.ix_cancel(&p, at("carol"), request);
     world.ok("CancelLpRequest", ix, &[&wallet("carol")]);
     assert_eq!(world.held(&p, "carol"), held);
-    assert!(!world.exists(p.lot(at("carol"), 7)), "the reserved lot is closed");
+    assert!(!world.exists(request));
 }
 
 /// A donation after trading ended belongs to the shares that are there, like every other money of the pool.
@@ -84,7 +84,7 @@ fn a_closed_market_takes_nothing_from_the_holders_who_come_later() {
     assert!(total > 0);
 }
 
-/// After the expiry an execution prices nothing: it gives the asset back, whoever asks.
+/// After the pricing window an execution prices nothing: it gives the asset back, whoever asks.
 #[test]
 fn an_expired_request_goes_back_without_a_price() {
     let (mut world, p) = World::graduated();
@@ -93,11 +93,11 @@ fn an_expired_request_goes_back_without_a_price() {
     let join = world.requests_deposit(&p, &deposit("alice", 25 * USDC));
     let leave = world.requests_redemption(&p, &redemption("carol", held));
     let (slot, now) = world.now();
-    world.clock(slot + 411_429, now + 150_000);
+    world.clock(slot + 1_500, now + 600);
     world.executes(&p, join);
     world.executes(&p, leave);
     assert_eq!((world.tokens(quote_of("alice")), world.held(&p, "carol")), (cash, held));
-    assert!(!world.exists(join) && !world.exists(leave) && !world.exists(p.lot(at("carol"), 7)));
+    assert!(!world.exists(join) && !world.exists(leave));
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn a_strangers_cancel_after_the_expiry() {
             world.priced_round(&p);
         }
         let (slot, now) = world.now();
-        world.clock(slot + 411_429, now + 150_000);
+        world.clock(slot + 3_429, now + 1_400);
         let stranger = world.ix_cancel(&p, at("bob"), request);
         if priced {
             world.refused("a stranger", stranger, &[&wallet("bob")], "Wrapper", 1437);

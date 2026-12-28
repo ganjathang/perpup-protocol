@@ -51,12 +51,13 @@ fn the_least_payment_of_a_redemption() {
     let (world, p) = World::graduated();
     let before = balances(&world, &p, "alice");
     let shares = before.shares / 3;
-    // Flat and nothing locked: the shares' part of the capital; the buffer stays.
-    let pay = floor_of(shares, before.capital, before.total);
+    // Flat: the shares' part of the capital less the exit fee; the fee and the buffer stay.
+    let gross = floor_of(shares, before.capital, before.total);
+    let pay = gross - (gross * 20).div_ceil(10_000);
     assert!(u128::from(shares) * u128::from(before.capital) % u128::from(before.total) != 0, "the rounding shows");
     for (min_out, met) in [(pay, true), (pay + 1, false)] {
         let mut world = world.clone();
-        let request = world.requests_redemption(&p, &Redemption { min_out, flags: NO_LOCK, ..redemption("alice", shares) });
+        let request = world.requests_redemption(&p, &Redemption { min_out, flags: 0, ..redemption("alice", shares) });
         world.priced_round(&p);
         world.executes(&p, request);
         let expected = if met {

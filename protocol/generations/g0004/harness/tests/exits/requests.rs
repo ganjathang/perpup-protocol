@@ -57,17 +57,11 @@ fn guidance_with_a_price_for_the_request() {
     world.priced_round(&p);
     let posted = world.now();
     assert_eq!(world.agrees(coin, "priced"), told("execute", None));
-    // An interruption of the publication returns it to its owner.
-    let quiet = posted.0 - made.0 + 3_429;
-    assert_eq!(world.at_age(made, quiet - 1, 2_000).agrees(coin, "before the outage"), told("-", None));
-    assert_eq!(world.at_age(made, quiet, 2_000).agrees(coin, "outage"), told("cancel", None));
-    // With publications going on it stays the request's price until the expiry.
-    let mut late = world.at_age(made, 411_000, 170_000);
-    late.priced_round(&p);
-    let (slot, now) = late.now();
-    assert!(slot < made.0 + 411_428);
-    assert_eq!(late.at_age(made, 411_428, now - made.1 + 1).agrees(coin, "before the expiry"), told("-", None));
-    assert_eq!(late.at_age(made, 411_429, now - made.1 + 2).agrees(coin, "expired"), told("cancel", None));
+    // From the end of the pricing window on it returns to its owner, whether prices still come or not.
+    let window = posted.0 - made.0;
+    assert!(window < 1_499, "{window}");
+    assert_eq!(world.at_age(made, 1_499, 600).agrees(coin, "the last slot of the window"), told("-", None));
+    assert_eq!(world.at_age(made, 1_500, 601).agrees(coin, "after the window"), told("cancel", None));
 }
 
 #[test]

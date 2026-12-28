@@ -2,14 +2,18 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // The part of the search in which the traders hold shares as well: deposits and redemptions between their trades, some
-// executed at once and some later, locked shares and what is paid for them, and everybody's last share at the end.
+// executed at once and some later, and everybody's last share at the end. Every redemption that is executed in a
+// running market is held against an independent calculation: what each wallet gets, `Q` and the reserve.
 
 /// Who has shares from the curve and never trades.
 const HOLDERS: [&str; 3] = ["alice", "bob", "carol"];
 
-/// Requests that are not executed yet, and lots with locked shares: who, the epoch and the number.
+/// Requests that are not executed yet.
 #[derive(Default)]
-struct Shares { requests: Vec<Address>, lots: Vec<(&'static str, u64, u32)>, made: u32 }
+struct Shares { requests: Vec<Address>, made: u32 }
+
+/// What the rule gives for a pending redemption, and the pool's money it is computed from.
+struct Due { money: Money, pay: u64, shares: u64, kept: u64 }
 
 impl Searcher<'_> {
     /// The quote of the pool behind all shares, in `PARTS`: its money at the mark, the buffer and its part of the fees that
@@ -39,7 +43,7 @@ impl Searcher<'_> {
     fn wealth(&self) -> i128 {
         let w = &self.world;
         let wallets: u64 = self.people.iter().map(|u| w.tokens(quote_of(u))).sum();
-        let kept = w.tokens(self.p.deposit_escrow) + w.tokens(self.p.release_escrow);
+        let kept = w.tokens(self.p.deposit_escrow);
         let (total, others) = (w.total(&self.p), HOLDERS.iter().map(|u| w.held(&self.p, u)).sum::<u64>());
         let shares = if total == 0 { 0 } else { self.base() * i128::from(total - others) / i128::from(total) };
         self.standing().traders + i128::from(wallets + kept) * PARTS + shares
@@ -65,12 +69,40 @@ impl Searcher<'_> {
             self.world.ix_request_deposit(&self.p, &Deposit { nonce, ..deposit(user, amount) })
         } else {
             let shares = self.draw.of(&[held, held, held / 2, held / 10, 1]).max(1);
-            let flags = self.draw.of(&[ACCEPT_ZERO, ACCEPT_ZERO, ACCEPT_ZERO | NO_LOCK]);
-            self.world.ix_request_redeem(&self.p, &Redemption { nonce, lot: nonce, flags, ..redemption(user, shares) })
+            let flags = self.draw.of(&[ACCEPT_ZERO | TAKE_FREE, ACCEPT_ZERO | TAKE_FREE, TAKE_FREE, ACCEPT_ZERO]);
+            self.world.ix_request_redeem(&self.p, &Redemption { nonce, flags, ..redemption(user, shares) })
         };
         if self.share_step(&format!("{user} asks for {}", if deposits { "a deposit" } else { "a redemption" }), &[user], ix) {
             self.shares.requests.push(self.p.request(at(user), nonce));
         }
+    }
+    /// The rule's answer for `request` if it is executed now, computed on a copy in which the fees are settled and
+    /// the pool's portfolio is refreshed, as the execution does both first. Null for a deposit, a request that can
+    /// only be returned, and a pool that Core does not refresh.
+    fn due(&self, request: Address) -> Option<Due> {
+        let d = self.world.data(request);
+        let (now, made) = (self.world.now().0, u64_at(&d, 160));
+        if d[req::KIND] == 0 || !self.active() || now - made >= 1_500 { return None; }
+        let mut world = self.world.clone();
+        let mut ixs = vec![compute_limit(1_400_000), world.ix_settle_fees(&self.p)];
+        if world.position(&self.p, self.p.portfolio).is_some() { ixs.push(world.ix_refresh(&self.p, self.p.portfolio)); }
+        if !send(&mut world, &[], &ixs).accepted { return None; }
+        let (money, total) = (world.money(&self.p), world.total(&self.p));
+        let [shares, min_out, max_forfeit] = [144, 152, 200].map(|at| u64_at(&d, at));
+        let flags = d[req::FLAGS];
+        let (pay, kept) = redeemed(money, total, shares);
+        let burned = shares - kept;
+        let gross = part(burned, money.equity(), total);
+        let forfeit = part(burned, money.equity() + money.profit, total) - gross;
+        let returned = burned == 0
+            || u128::from(pay) * u128::from(shares) < u128::from(min_out) * u128::from(burned)
+            || pay == 0 && flags & ACCEPT_ZERO == 0
+            || u128::from(forfeit) * u128::from(shares) > u128::from(max_forfeit) * u128::from(burned)
+            || kept != 0 && flags & TAKE_FREE == 0;
+        let (pay, kept) = if returned { (0, shares) } else { (pay, kept) };
+        assert!(pay <= money.available(), "{}: {pay} of {money:?}", self.at("more than what is free"));
+        assert!(pay == 0 || money.equity() - pay >= money.reserve(), "{}: {pay} of {money:?}", self.at("the reserve goes"));
+        Some(Due { money, pay, shares, kept })
     }
     /// The oldest request ends, priced or given back.
     fn executes(&mut self) {
@@ -79,28 +111,25 @@ impl Searcher<'_> {
         let d = self.world.data(request);
         let user = *self.people.iter().find(|u| at(u) == key_at(&d, req::USER)).unwrap();
         let number = u32::from_le_bytes(d[req::NONCE..req::NONCE + 4].try_into().unwrap());
-        let (locked, epoch, supply) = (self.world.u(self.p.key, pol::LOCKED), self.world.u(self.p.key, pol::EPOCH), self.world.total(&self.p));
+        let supply = self.world.total(&self.p);
+        let due = self.due(request);
+        let (cash, held) = (self.world.tokens(quote_of(user)), self.world.held(&self.p, user));
         let ix = self.world.ix_execute(&self.p, request);
         if !self.share_step(&format!("the request {number} of {user}"), &[], ix) { return; }
         self.shares.requests.remove(0);
-        if self.world.u(self.p.key, pol::LOCKED) > locked { self.shares.lots.push((user, epoch, number)); }
+        if let Some(due) = due {
+            let got = (self.world.tokens(quote_of(user)) - cash, self.world.held(&self.p, user) - held);
+            assert_eq!(got, (due.pay, due.kept), "{}: {:?}", self.at("the wallet gets what the rule says"), due.money);
+            assert_eq!(supply - self.world.total(&self.p), due.shares - due.kept, "{}", self.at("the shares that end"));
+            let after = self.world.money(&self.p);
+            assert!(due.pay == 0 || after.equity() >= after.reserve(), "{}: {after:?}", self.at("the reserve stays"));
+            self.found.checked += 1;
+            if due.kept > 0 && due.kept < due.shares { self.found.parts += 1; }
+        }
         match self.world.total(&self.p).cmp(&supply) {
             std::cmp::Ordering::Greater => self.found.deposits += 1,
             std::cmp::Ordering::Less => self.found.redemptions += 1,
             std::cmp::Ordering::Equal => {}
-        }
-    }
-    /// The locked shares are paid, and who has a lot collects.
-    fn unlocks(&mut self) {
-        if self.world.u(self.p.key, pol::LOCKED) == 0 || self.active() && !self.shows_the_mark() { return; }
-        let epoch = self.world.u(self.p.key, pol::EPOCH);
-        let ix = self.world.ix_settle_locked(&self.p);
-        if !self.share_step("SettleLocked", &["opener"], ix) { return; }
-        self.found.settled += 1;
-        for (user, of, number) in std::mem::take(&mut self.shares.lots) {
-            assert_eq!(of, epoch);
-            let ix = self.world.ix_collect_locked(&self.p, user, of, number);
-            assert!(self.share_step(&format!("{user} collects {number}"), &[user], ix), "{}", self.at("a lot is not paid"));
         }
     }
     /// The market ends, however the run left it, and everybody takes the last share out.
@@ -110,7 +139,6 @@ impl Searcher<'_> {
             self.executes();
             if self.shares.requests.len() == left { break; }
         }
-        if self.active() { self.unlocks(); }
         if self.active() { self.world.wind_down(&self.p); }
         // Whoever owes more than they have is liquidated, the others are cleared.
         let all: Vec<Address> = self.people.iter().map(|u| portfolio_of(u)).chain([self.p.portfolio]).collect();
@@ -130,15 +158,14 @@ impl Searcher<'_> {
             self.executes();
             assert!(self.shares.requests.len() < left, "{}", self.at("a request does not end"));
         }
-        self.unlocks();
         for user in self.people.iter().chain(&HOLDERS) {
             if self.world.sim.get_account(&self.world.shares(&self.p, user)).is_none() || self.world.held(&self.p, user) == 0 { continue; }
             let ix = self.world.ix_redeem_resolved(&self.p, user, self.world.held(&self.p, user));
             assert!(self.share_step(&format!("{user} leaves"), &[user], ix), "{}", self.at("a share is not paid"));
         }
         let (w, p) = (&self.world, &self.p);
-        let left = [w.total(p), w.capital(p), w.u(p.market, mkt::BUFFER), w.u(p.market, mkt::REWARD), w.tokens(p.deposit_escrow), w.tokens(p.share_escrow), w.tokens(p.release_escrow)];
-        assert_eq!(left, [0; 7], "{}", self.at("shares, capital, buffer, fees and escrows at the end"));
+        let left = [w.total(p), w.capital(p), w.u(p.market, mkt::BUFFER), w.u(p.market, mkt::REWARD), w.tokens(p.deposit_escrow), w.tokens(p.share_escrow)];
+        assert_eq!(left, [0; 6], "{}", self.at("shares, capital, buffer, fees and escrows at the end"));
         self.found.left += 1;
     }
 }

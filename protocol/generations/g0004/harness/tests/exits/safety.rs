@@ -51,11 +51,10 @@ fn a_redemption_is_signed_only_with_a_least_payment_and_a_bound() {
     // All or nothing unless the holder asks for something else; an explicit 0 stays 0.
     let bounds = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "nonce": 1 });
     let flags = |world: &World, args: &serde_json::Value| data_byte(&world.command(coin, "alice", "request-redeem", args.clone()), wrapper(), 16, 17);
-    assert_eq!(flags(&world, &bounds), NO_LOCK);
-    let mut lock = bounds.clone();
-    lock["flags"] = 0.into();
-    lock["lot"] = 1.into();
-    assert_eq!(flags(&world, &lock), 0);
+    assert_eq!(flags(&world, &bounds), 0);
+    let mut part = bounds.clone();
+    part["flags"] = TAKE_FREE.into();
+    assert_eq!(flags(&world, &part), TAKE_FREE);
 
     world.later(STALE_SLOTS);
     world.ends(coin, "alice");
@@ -145,13 +144,13 @@ fn an_insolvent_position_is_left_by_liquidation() {
     assert!(world.open_position(&p, portfolio_of("tom")).is_none());
 }
 
-/// A lot and a request number that are taken are not chosen again.
+/// A request number that is taken is not chosen again.
 #[test]
 fn a_second_request_takes_free_numbers() {
     let (mut world, p) = traded(&[]);
     let coin = Coin { pool: p };
     let shares = (world.held(&p, "alice") / 4).to_string();
-    let args = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": MAX.to_string(), "flags": 0, "lot": null });
+    let args = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": MAX.to_string(), "flags": 0 });
     for _ in 0..2 { world.does(coin, "alice", "request-redeem", args.clone()); }
     assert_eq!(world.holdings(coin, "alice").iter().filter(|h| h["holding"] == "redemption request").count(), 2);
 }

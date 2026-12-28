@@ -76,24 +76,42 @@ mod new {
     include!("lp/world.rs");
     include!("old_price/new.rs");
     include!("old_price/cases.rs");
+    include!("old_price/new_cases.rs");
+
 }
 
 #[test]
 fn an_old_price_on_the_released_line() {
     old::checks(&[
+        // A request is priced until it expires.
+        ("execute a deposit, no later price",             "W1432 W1432 W1432 W1432 W1432 ok    ok    ok"),
+        ("execute a withdrawal, no later price",          "W1432 W1432 W1432 W1432 W1432 ok    ok    ok"),
+        ("execute a deposit, later price",                "ok    W1433 W1433 W1433 W1433 ok    ok    ok"),
+        ("execute a withdrawal, later price",             "ok    W1433 W1433 W1433 W1433 ok    ok    ok"),
         ("withdraw, position in this market", "ok    ok    ok    ok    ok    ok    ok    ok"),
         ("open a trade",                      "ok    M300  M300  M300  M300  M300  M300  M300"),
         ("reduce a trade",                    "ok    M300  M300  M300  M300  M300  M300  M300"),
         ("close a trade",                     "ok    M300  M300  M300  M300  M300  M300  M300"),
+        ("collect settled shares",            "ok    ok    ok    ok    ok    ok    ok    ok"),
+        ("settle locked shares",              "ok    W1471 W1471 W1471 W1413 W1413 W1413 ok"),
+        // Shares are redeemed without a request only after the resolution, and after the locked ones are settled.
+        ("redeem shares",                     "W1407 W1407 W1407 W1407 W1407 W1407 W1407 W1415"),
     ]);
 }
 
 #[test]
 fn an_old_price_on_this_line() {
     new::checks(&[
+        // A request is priced for 1,500 slots. From then on its execution returns what it holds.
+        ("execute a deposit, no later price",             "W1432 W1432 ok    ok    ok    ok    ok    ok"),
+        ("execute a withdrawal, no later price",          "W1432 W1432 ok    ok    ok    ok    ok    ok"),
+        ("execute a deposit, later price",                "ok    W1433 ok    ok    ok    ok    ok    ok"),
+        ("execute a withdrawal, later price",             "ok    W1433 ok    ok    ok    ok    ok    ok"),
         ("withdraw, position in this market", "ok    ok    ok    ok    C122  C122  ok    ok"),
         ("open a trade",                      "ok    ok    ok    ok    M106  M106  M106  M106"),
         ("reduce a trade",                    "ok    ok    ok    ok    ok    ok    ok    M106"),
         ("close a trade",                     "ok    ok    ok    ok    ok    ok    ok    M106"),
+        // Shares are redeemed without a request only after the resolution.
+        ("redeem shares",                     "W1407 W1407 W1407 W1407 W1407 W1407 W1407 ok"),
     ]);
 }

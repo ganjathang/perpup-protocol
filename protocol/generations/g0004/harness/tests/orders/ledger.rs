@@ -12,9 +12,9 @@ struct Line { account: String, part: String, whose: String, amount: u64 }
 struct Accounting {
     /// What each wallet and the treasury gained or lost since the start.
     changed: Vec<(String, i128)>,
-    /// What the token accounts that are not the vault hold: fees held, requests owed and lots not collected.
+    /// What the token accounts that are not the vault hold: fees held and requests that wait or are owed.
     held: Vec<Line>,
-    /// The vault, record by record of Core. The pool's money is split between the locked lots and the free shares.
+    /// The vault, record by record of Core. The pool's money is split by the shares.
     vault: Vec<Line>,
 }
 
@@ -56,8 +56,8 @@ fn record_name(start: &Start, k: Address) -> String {
     format!("portfolio of {user}")
 }
 
-/// The holder's shares of the pool that are neither redeemed nor locked: held, or asked back and not yet executed.
-fn unlocked_shares(p: &Pool, world: &World, user: &str) -> u64 {
+/// The holder's shares of the pool that are not redeemed: held, or asked back and not yet executed.
+fn holding_of(p: &Pool, world: &World, user: &str) -> u64 {
     let request = p.request(at(user), NONCE);
     // A request that owes a payout was executed.
     let waits = world.exists(request) && world.data(request)[req::KIND] == REDEMPTION && world.u(request, 184) == 0;
@@ -91,22 +91,7 @@ fn accounting(start: &Start, world: &World) -> Accounting {
             }
         }
     }
-    let mine: Vec<(&str, u64)> = HOLDERS.into_iter().map(|user| (user, unlocked_shares(&start.p, world, user))).collect();
-    // The lots: settled ones are in the release escrow, the others are part of the pool's money.
-    let p = start.p;
-    let mut locked = vec![];
-    for user in HOLDERS {
-        let lot = p.lot(at(user), LOT);
-        if !world.exists(lot) || world.u(lot, 96) == 0 { continue; }
-        let (epoch, from, shares) = (world.u(lot, 16), world.u(lot, 88), world.u(lot, 96));
-        let end = p.epoch_end(epoch);
-        if world.exists(end) {
-            let (all, payment) = (world.u(end, 16), world.u(end, 24));
-            held.push(line("release escrow A", format!("lot of {user}"), user, part(payment, from + shares, all) - part(payment, from, all)));
-        } else {
-            locked.push((user, from, shares));
-        }
-    }
+    let mine: Vec<(&str, u64)> = HOLDERS.into_iter().map(|user| (user, holding_of(&start.p, world, user))).collect();
     for k in world.sim.owned_by(&core()) {
         let data = world.data(k);
         if owed_by(&data).is_none() { continue; }
@@ -128,15 +113,8 @@ fn accounting(start: &Start, world: &World) -> Accounting {
             vault.push(line(name, "locked margin", user, margin));
             continue;
         };
-        // The locked shares' part of the pool, split at the lots' places; the rest is the free shares'.
-        let (equity, all, total) = (capital + margin, world.u(pool.key, pol::LOCKED), world.total(&pool));
-        let cohort = part(all, equity, total);
+        let (equity, total) = (capital + margin, world.total(&pool));
         let mut split = 0;
-        for (user, from, shares) in locked.iter().filter(|_| m == "A") {
-            let amount = part(cohort, from + shares, all) - part(cohort, *from, all);
-            split += amount;
-            vault.push(line(name.clone(), format!("locked shares of {user}"), *user, amount));
-        }
         for (user, shares) in mine.iter().filter(|_| m == "A") {
             let amount = part(*shares, equity, total);
             split += amount;

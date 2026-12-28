@@ -58,11 +58,114 @@ fn keeps_the_buffer_while_running(replaced: &[(&str, &str)]) -> Amounts {
     Amounts { got: world.u(p.market, mkt::BUFFER), right, wrong: 0 }
 }
 
+/// What an execution gives Carol: USDC and shares back.
+fn gets(world: &mut World, p: &Pool, q: &Redemption) -> (u64, u64) {
+    let request = world.requests_redemption(p, q);
+    world.priced_round(p);
+    let (cash, held) = (world.tokens(quote_of("carol")), world.held(p, "carol"));
+    world.executes(p, request);
+    (world.tokens(quote_of("carol")) - cash, world.held(p, "carol") - held)
+}
+
+/// Carol holds every share of a pool with a position, and asks for four fifths of them: more than is free, and less
+/// than Core would let the pool pay.
+fn more_than_free(replaced: &[(&str, &str)]) -> (World, Pool, Redemption) {
+    let (mut world, p) = World::positioned_with(replaced, 50_000_000);
+    world.all_to_carol(&p);
+    let q = redemption("carol", world.total(&p) / 5 * 4);
+    (world, p, q)
+}
+fn part_of(world: &World, p: &Pool, shares: u64) -> (u64, u64) {
+    let mut world = world.clone();
+    world.settles(p);
+    world.refresh(p, p.portfolio);
+    world.redeems_for(p, shares)
+}
+
+fn keeps_the_reserve(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p, q) = more_than_free(replaced);
+    let right = part_of(&world, &p, q.shares).0;
+    let mut pool = world.clone();
+    pool.refresh(&p, p.portfolio);
+    let gross = part(q.shares, pool.money(&p).equity(), pool.total(&p));
+    Amounts { got: gets(&mut world, &p, &q).0, right, wrong: gross - (gross * 20).div_ceil(10_000) }
+}
+fn keeps_the_fee(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p) = World::graduated_with(replaced);
+    let q = redemption("carol", world.held(&p, "carol") / 2);
+    let gross = part(q.shares, world.money(&p).equity(), world.total(&p));
+    Amounts { got: gets(&mut world, &p, &q).0, right: gross - (gross * 20).div_ceil(10_000), wrong: gross }
+}
+fn frees_the_last_share_of_the_fee(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p) = World::graduated_with(replaced);
+    world.all_to_carol(&p);
+    let (q, all) = (redemption("carol", world.total(&p)), world.capital(&p));
+    Amounts { got: gets(&mut world, &p, &q).0, right: all, wrong: all - (all * 20).div_ceil(10_000) }
+}
+fn burns_only_what_is_free(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p, q) = more_than_free(replaced);
+    let right = part_of(&world, &p, q.shares).1;
+    Amounts { got: gets(&mut world, &p, &q).1, right, wrong: 0 }
+}
+/// The least payment is what the whole redemption would pay: the free part is paid more than that for each share.
+fn scales_the_least_payment(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p, q) = more_than_free(replaced);
+    let (pay, kept) = part_of(&world, &p, q.shares);
+    let q = Redemption { min_out: part(pay, q.shares, q.shares - kept) - 1, ..q };
+    assert!(q.min_out > pay);
+    Amounts { got: gets(&mut world, &p, &q).0, right: pay, wrong: 0 }
+}
+/// The limit on the unpaid gain is what the free part gives up: too much for that part.
+fn scales_the_limit_on_the_gain(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p) = World::positioned_with(replaced, DOWN);
+    world.all_to_carol(&p);
+    let q = redemption("carol", world.total(&p) / 100 * 99);
+    let mut probe = world.clone();
+    let request = probe.requests_redemption(&p, &q);
+    probe.priced_round(&p);
+    probe.refresh(&p, p.portfolio);
+    let told = probe.asked(&p, Some(request), serde_json::json!({}))["outcome"].clone();
+    let (pay, kept, unpaid) = (number(&told["pay"]), number(&told["kept"]), number(&told["givenUp"]["unpaidProfit"]));
+    assert!(kept > 0 && unpaid > 0 && !told["returned"].as_bool().unwrap(), "{told}");
+    Amounts { got: gets(&mut world, &p, &Redemption { max_forfeit: unpaid, ..q }).0, right: 0, wrong: pay }
+}
+fn takes_a_part_only_on_request(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p, q) = more_than_free(replaced);
+    let pay = part_of(&world, &p, q.shares).0;
+    Amounts { got: gets(&mut world, &p, &Redemption { flags: ACCEPT_ZERO, ..q }).0, right: 0, wrong: pay }
+}
+fn returns_the_other_shares(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p, q) = more_than_free(replaced);
+    let kept = part_of(&world, &p, q.shares).1;
+    Amounts { got: gets(&mut world, &p, &q).1, right: kept, wrong: 0 }
+}
+/// The pool has no money left: an accepted zero ends the shares.
+fn ends_the_shares_of_an_empty_pool(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p) = World::graduated_with(replaced);
+    world.patch_u64(p.portfolio, pfl::CAPITAL, 0);
+    let q = redemption("carol", world.held(&p, "carol"));
+    Amounts { got: gets(&mut world, &p, &q).1, right: 0, wrong: q.shares }
+}
+fn ends_the_pricing_window(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p) = World::graduated_with(replaced);
+    let q = redemption("carol", world.held(&p, "carol") / 2);
+    let request = world.requests_redemption(&p, &q);
+    world.pass(1_500);
+    world.priced_round(&p);
+    let (cash, gross) = (world.tokens(quote_of("carol")), part(q.shares, world.money(&p).equity(), world.total(&p)));
+    world.executes(&p, request);
+    Amounts { got: world.tokens(quote_of("carol")) - cash, right: 0, wrong: gross - (gross * 20).div_ceil(10_000) }
+}
+
 #[test]
 fn faulty_share_accounting_is_caught() {
-    let cases: [(&str, fn(&[(&str, &str)]) -> Amounts); 4] = [
+    let cases: [(&str, fn(&[(&str, &str)]) -> Amounts); 14] = [
         ("lp_buffer", pays_for_the_buffer), ("lp_rounding", rounds_against_the_joiner),
         ("lp_early_buffer", keeps_the_buffer_while_running), ("lp_no_refresh", books_the_loss_first),
+        ("lp_reserve", keeps_the_reserve), ("lp_exit_fee", keeps_the_fee), ("lp_last_fee", frees_the_last_share_of_the_fee),
+        ("lp_burn_all", burns_only_what_is_free), ("lp_least", scales_the_least_payment), ("lp_forfeit", scales_the_limit_on_the_gain),
+        ("lp_whole", takes_a_part_only_on_request), ("lp_rest", returns_the_other_shares), ("lp_empty", ends_the_shares_of_an_empty_pool),
+        ("lp_window", ends_the_pricing_window),
     ];
     for (fault, scenario) in cases {
         let built = scenario(&[]);

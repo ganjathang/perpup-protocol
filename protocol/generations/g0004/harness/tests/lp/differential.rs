@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The client's two answers with an amount, `settlement` and `resolvedRedemption`, against the program in
+// The client's answer with an amount, `resolvedRedemption`, against the program in
 // drawn states: it names the amount that is paid, or the code the program refuses with. A step that it
 // names succeeds, and where it names none it says what is missing and who supplies it.
 
@@ -32,12 +32,12 @@ impl World {
         }
     }
     /// Takes the step the client names, or checks that it says what is missing. Refusals of the signed
-    /// numbers themselves (1403, 1431), no locked shares (1441) and an unreadable market name neither.
+    /// numbers themselves (1403, 1431) and an unreadable market name neither.
     #[track_caller]
     fn takes_the_step(&self, p: &Pool, what: &str, waits: &serde_json::Value) -> String {
         if waits.is_null() { return String::new(); }
         let Some(step) = waits["send"].as_str() else {
-            assert!(waits["needs"]["from"].is_string() || [1403, 1431, 1441].contains(&waits["code"].as_u64().unwrap()),
+            assert!(waits["needs"]["from"].is_string() || [1403, 1431].contains(&waits["code"].as_u64().unwrap()),
                 "{what}: nothing to do and nothing missing in {waits}");
             return format!("needs {}", waits["needs"]["from"].as_str().unwrap_or("nothing"));
         };
@@ -46,7 +46,7 @@ impl World {
         let portfolios: Vec<Address> = [p.portfolio, portfolio_of("tom")].into_iter().filter(|k| after.sim.get_account(k).is_some()).collect();
         match step {
             "requestRedeem" => {
-                let q = Redemption { nonce: 4_000, flags: ACCEPT_ZERO | NO_LOCK, ..redemption("alice", 1) };
+                let q = Redemption { nonce: 4_000, flags: ACCEPT_ZERO, ..redemption("alice", 1) };
                 after.requests_redemption(p, &q);
             }
             "startWindDown" => { after.must(&[core_ix(vec![14], vec![w(p.market)])], &[]); }
@@ -62,16 +62,9 @@ impl World {
             "liquidate" => { after.must(&[core_ix(vec![12], vec![r(dex()), w(p.portfolio), w(p.market)])], &[]); }
             "crank" => after.crank(p),
             "refresh" => for k in portfolios { after.refresh(p, k) },
-            "settleLocked" => { after.must(&[compute_limit(1_400_000), after.ix_settle_locked(p)], &[&opener()]); }
             other => panic!("{what}: unknown step {other}"),
         }
         step.to_string()
-    }
-    fn settlement_agrees(&self, p: &Pool, what: &str) -> u64 {
-        let ask = serde_json::json!({ "clock": self.clock_asked() });
-        let answer = self.answer(p, None, serde_json::json!({}), ask)["settlement"].clone();
-        self.takes_the_step(p, what, &answer["waits"]);
-        self.agrees(what, &answer, "payment", self.ix_settle_locked(p), &opener(), p.release_escrow)
     }
     fn redemption_agrees(&self, p: &Pool, what: &str, shares: u64, min_out: u64, flags: u8) -> u64 {
         let held = self.held(p, "alice");
@@ -83,15 +76,15 @@ impl World {
     }
 }
 
-/// One drawn state: a flat pool or one with a position, maybe with locked shares, then one of the things
+/// One drawn state: a flat pool or one with a position, maybe after a redemption of what was free, then one of the things
 /// that can happen to a market and its evidence.
 fn drawn(draw: &mut Draw, kind: u64) -> (World, Pool, String) {
     let positioned = kind % 2 == 1;
     let price = [50_000_000, DOWN, 47_000_000, 53_000_000][draw.below(4) as usize];
     let (mut world, p) = if positioned { World::positioned(price) } else { World::graduated() };
-    let locked = draw.below(4) != 0;
-    if locked {
-        // A flat pool can pay everything, so its lock is made while a position is open, which then closes.
+    let taken = draw.below(4) != 0;
+    if taken {
+        // A flat pool can pay everything, so the part is left while a position is open, which then closes.
         let flat = !positioned;
         if flat {
             world.trader("tom", 1_000 * USDC);
@@ -108,7 +101,7 @@ fn drawn(draw: &mut Draw, kind: u64) -> (World, Pool, String) {
         if flat { world.closes(&p); }
     }
     let event = draw.below(8);
-    let what = format!("kind {kind}, price {price}, locked {locked}, event {event}");
+    let what = format!("kind {kind}, price {price}, taken {taken}, event {event}");
     match event {
         // Nothing, or the pool's position is closed.
         0 => {}
@@ -159,20 +152,15 @@ fn the_client_and_the_program_agree_in_drawn_states() {
     let mut seen = std::collections::BTreeMap::new();
     for case in 0..192u64 {
         let (world, p, what) = drawn(&mut draw, case);
-        let code = world.settlement_agrees(&p, &what);
-        *seen.entry(("settlement", code)).or_insert(0) += 1;
         let held = world.held(&p, "alice");
         let shares = [held, held, 1 + draw.below(held), 1, 0, held + 1][draw.below(6) as usize];
         let min_out = [0, 0, 0, u64::MAX][draw.below(4) as usize];
-        let flags = [ACCEPT_ZERO, ACCEPT_ZERO, 0, 0, NO_LOCK][draw.below(5) as usize];
+        let flags = [ACCEPT_ZERO, ACCEPT_ZERO, 0, 0, TAKE_FREE][draw.below(5) as usize];
         let code = world.redemption_agrees(&p, &what, shares, min_out, flags);
         *seen.entry(("redemption", code)).or_insert(0) += 1;
     }
     println!("{seen:?}");
-    for code in [0, 1413, 1418, 1433, 1441, 1471] {
-        assert!(seen.contains_key(&("settlement", code)), "settlement {code} was not drawn: {seen:?}");
-    }
-    for code in [0, 1403, 1407, 1412, 1415, 1430, 1431, 1446] {
+    for code in [0, 1403, 1407, 1412, 1430, 1431, 1446] {
         assert!(seen.contains_key(&("redemption", code)), "redemption {code} was not drawn: {seen:?}");
     }
 }
@@ -198,30 +186,26 @@ fn a_pool_without_shares_answers_a_redemption() {
 #[test]
 fn the_client_names_the_liquidation_of_a_pool_that_cannot_pay() {
     let (mut world, p) = World::positioned(50_000_000);
-    let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
-    world.priced_round(&p);
-    world.executes(&p, request);
-    assert!(world.u(p.key, pol::LOCKED) > 0);
     world.patch_u64(p.portfolio, pfl::CAPITAL, USDC);
     world.mark_to(&p, 70_000_000);
 
     let told = |world: &World, what: &str, step: &str| {
         let ask = serde_json::json!({ "clock": world.clock_asked(), "redeem": { "shares": "1", "held": world.held(&p, "alice").to_string() } });
         let answer = world.answer(&p, None, serde_json::json!({}), ask);
-        for name in ["settlement", "redemption"] { assert_eq!(answer[name]["waits"]["send"], step, "{what}: {answer}"); }
+        assert_eq!(answer["redemption"]["waits"]["send"], step, "{what}: {answer}");
         let refresh = send(&mut world.clone(), &[], &[compute_limit(1_400_000), world.ix_refresh(&p, p.portfolio)]);
         assert!(!refresh.accepted, "{what}: the pool can be refreshed");
-        (world.settlement_agrees(&p, what), world.redemption_agrees(&p, what, 1, 0, ACCEPT_ZERO))
+        world.redemption_agrees(&p, what, 1, 0, ACCEPT_ZERO)
     };
-    assert_eq!(told(&world, "active", "liquidate"), (107, 1407));
+    assert_eq!(told(&world, "active", "liquidate"), 1407);
     let mut later = world.clone();
     later.pass(120);
-    assert_eq!(told(&later, "active, a little old", "liquidate"), (1471, 1407));
+    assert_eq!(told(&later, "active, a little old", "liquidate"), 1407);
     let mut old = world.clone();
     old.pass(10_000);
-    assert_eq!(told(&old, "active, too old", "startWindDown"), (1413, 1407));
+    assert_eq!(told(&old, "active, too old", "startWindDown"), 1407);
     world.wind_down(&p);
-    assert_eq!(told(&world, "winding down", "liquidate"), (1413, 1407));
+    assert_eq!(told(&world, "winding down", "liquidate"), 1407);
 }
 
 /// The pool lacks one atom for its loss and its market's reward is not settled: the fee settlement, which
@@ -229,10 +213,6 @@ fn the_client_names_the_liquidation_of_a_pool_that_cannot_pay() {
 #[test]
 fn the_client_names_the_fee_settlement_that_keeps_a_pool_from_liquidation() {
     let (mut world, p) = World::positioned(50_000_000);
-    let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
-    world.priced_round(&p);
-    world.executes(&p, request);
-    assert!(world.u(p.key, pol::LOCKED) > 0);
     // Only an opening pays a fee: a second trader sells a little, which reduces the pool's position.
     world.trader("ann", 100 * USDC);
     world.trade(&p, "ann", false, false, world.capacity(&p) / 100);
@@ -247,26 +227,22 @@ fn the_client_names_the_fee_settlement_that_keeps_a_pool_from_liquidation() {
 
     let mut winding = world.clone();
     winding.wind_down(&p);
-    for (mut world, what, code, next) in [(world, "active", 107, None), (winding, "winding down", 1413, Some("clearPosition"))] {
+    for (mut world, what, next) in [(world, "active", None), (winding, "winding down", Some("clearPosition"))] {
         let ask = |world: &World| {
             let ask = serde_json::json!({ "clock": world.clock_asked(), "redeem": { "shares": "1", "held": world.held(&p, "alice").to_string() } });
             world.answer(&p, None, serde_json::json!({}), ask)
         };
         let told = ask(&world);
-        for name in ["settlement", "redemption"] { assert_eq!(told[name]["waits"]["send"], "settleFees", "{what}: {told}"); }
+        assert_eq!(told["redemption"]["waits"]["send"], "settleFees", "{what}: {told}");
         let refresh = send(&mut world.clone(), &[], &[compute_limit(1_400_000), world.ix_refresh(&p, p.portfolio)]);
         assert!(!refresh.accepted, "{what}: the pool can be refreshed before the settlement");
-        assert_eq!(world.settlement_agrees(&p, what), code);
         assert_eq!(world.redemption_agrees(&p, what, 1, 0, ACCEPT_ZERO), 1407);
         world.must(&[compute_limit(1_400_000), world.ix_settle_fees(&p)], &[]);
         world.refresh(&p, p.portfolio);
         let told = ask(&world);
-        for name in ["settlement", "redemption"] {
-            let step = told[name]["waits"]["send"].as_str();
-            assert!(step != Some("settleFees") && step != Some("liquidate"), "{what}: {told}");
-            if let Some(next) = next { assert_eq!(step, Some(next), "{what}: {told}"); }
-        }
-        world.settlement_agrees(&p, what);
+        let step = told["redemption"]["waits"]["send"].as_str();
+        assert!(step != Some("settleFees") && step != Some("liquidate"), "{what}: {told}");
+        if let Some(next) = next { assert_eq!(step, Some(next), "{what}: {told}"); }
         world.redemption_agrees(&p, what, 1, 0, ACCEPT_ZERO);
     }
 }

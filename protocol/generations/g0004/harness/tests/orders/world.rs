@@ -9,9 +9,8 @@ const TRADERS: [&str; 3] = ["tom", "sue", "vera"];
 const FIRST_FILL: u64 = TARGET / 15;
 /// What each trader puts in. Tom's is just above the margin of his position.
 const PAID_IN: [u64; 3] = [12 * USDC + more_fee(FIRST_FILL), 100 * USDC, 100 * USDC];
-/// The number of every request and lot of the runs.
+/// The number of every request of the runs.
 const NONCE: u32 = 1;
-const LOT: u32 = 7;
 /// The mark at graduation and the one the pool's market falls to.
 const ENTRY: u64 = 50_000_000;
 const FALLEN: u64 = 30_000_000;
@@ -21,9 +20,8 @@ const LONG: u8 = 1;
 const SHORT: u8 = 2;
 /// Where a request records the slot it was made in.
 const REQUEST_SLOT: usize = 160;
-/// The age from which an owner may cancel a request, and up to which a price serves a settlement (`Policy.lean`).
+/// The age from which an owner may cancel a request, (`Policy.lean`).
 const CANCEL_MIN_SLOTS: u64 = 286;
-const SETTLE_MAX_AGE_SLOTS: u64 = 286;
 /// Core's booked gains that losers have paid, and the state byte of a token account that is frozen or not.
 const REALIZED: usize = 360;
 const STATE: usize = 108;
@@ -71,7 +69,7 @@ fn books_at_start(bps: u64) -> Books {
 }
 
 /// Tom (long), Sue (short) and Vera (long, and long in a second market) trade against the pool. Alice has asked for all
-/// her shares and part of them is locked. The pool's market then falls: Tom owes more than the margin of his position
+/// her shares and got what was free; the rest of them stayed hers. The pool's market then falls: Tom owes more than the margin of his position
 /// and than all he has, and nobody has refreshed him, so that Sue's and the pool's gains are booked and not paid. Bob
 /// has asked for all his shares after the last price. Carol holds her shares and has asked for nothing.
 fn start() -> Start {
@@ -99,8 +97,7 @@ fn start() -> Start {
     world.requests_redemption(&p, &all);
 
     assert!(world.position(&p, p.portfolio).is_some_and(|l| l.side != 0 && l.profit > 0), "an open position of the pool");
-    assert!(world.u(p.key, pol::LOCKED) > 0 && world.u(p.lot(at("alice"), LOT), 96) > 0, "locked shares");
-    assert!(world.held(&p, "carol") > 0 && world.held(&p, "alice") == 0, "free shares");
+    assert!(world.held(&p, "carol") > 0 && world.held(&p, "alice") == 0, "shares never asked for, and shares that left");
     let request = p.request(at("bob"), NONCE);
     let asked = world.u(request, 144);
     assert_eq!(world.data(request)[req::KIND], REDEMPTION, "a pending redemption");
@@ -121,7 +118,7 @@ fn start() -> Start {
     Start { world, p, other, books }
 }
 
-/// The accounts say what the books say: every portfolio and position, both markets, the pool's shares, lots and escrows.
+/// The accounts say what the books say: every portfolio and position, both markets, the pool's shares and escrows.
 #[track_caller]
 fn same_books(start: &World, pools: &[Pool; 2], world: &World, books: &Books) {
     let portfolios: Vec<(&str, Address)> = TRADERS.into_iter().map(|u| (u, portfolio_of(u))).chain([("pool A", pools[0].portfolio), ("pool B", pools[1].portfolio)]).collect();
@@ -149,9 +146,9 @@ fn same_books(start: &World, pools: &[Pool; 2], world: &World, books: &Books) {
     let p = &pools[0];
     for (user, h) in HOLDERS.into_iter().zip(&books.holders) { assert_eq!(world.held(p, user), h.free, "the shares of {user}"); }
     let gained = |k| world.tokens(k) - start.tokens(k);
-    assert_eq!(world.tokens(p.release_escrow), books.holders.iter().map(|h| h.settled).sum::<u64>(), "settled lots");
+    assert_eq!(world.tokens(p.release_escrow), 0, "nothing is set aside");
     assert_eq!(world.tokens(p.deposit_escrow), books.holders.iter().map(|h| h.owed).sum::<u64>(), "payouts that are owed");
-    assert_eq!(world.u(p.key, pol::LOCKED), books.holders.iter().map(|h| h.locked).sum::<u64>(), "locked shares");
+    for at in pol::RESERVED { assert_eq!(world.u(p.key, at), 0); }
     assert_eq!(world.tokens(vault()), books.vault(), "the vault");
     if !std::ptr::eq(start, world) {
         for (user, paid) in HOLDERS.into_iter().zip(books.holders.map(|h| h.paid)).chain(TRADERS.into_iter().zip(books.withdrawn)) {
