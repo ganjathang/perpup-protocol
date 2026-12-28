@@ -1704,8 +1704,8 @@ theorem store_key_wrote {p a b c d : UInt64} {u : Unit} {s t : SvmState} (h : st
   exact (((in64 (o := 0) (by decide) w).also (in64 (o := 8) (by decide) w)).also (in64 (o := 16) (by decide) w)).also (in64 (o := 24) (by decide) w)
 
 /-- What the two theorems below say, from one walk through the steps. -/
-theorem to_create_walk {arr data program keys c ceiling : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
+theorem to_create_walk {arr data program keys c ceiling fee : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling, fee) m) :
     Uses 784 s m ∧ (Ten s arr → s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold toCreate at h
@@ -1715,6 +1715,7 @@ theorem to_create_walk {arr data program keys c ceiling : UInt64} {s m : SvmStat
   rw [n184] at e us
   past h
   take_step _x v1 h1 at h
+  past h
   past h
   past h
   past h
@@ -1785,19 +1786,19 @@ theorem to_create_walk {arr data program keys c ceiling : UInt64} {s m : SvmStat
   exact ⟨w8.uses fun x z => (by have := z.2; omega), empty_⟩
 
 /-- Everything `ReserveMarket` writes before the first account is created lies below the stack in use. -/
-theorem to_create_uses {arr data program keys c ceiling : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
-    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling) m) : Uses 784 s m :=
+theorem to_create_uses {arr data program keys c ceiling fee : UInt64} {s m : SvmState} (room : 1000 ≤ s.stackSp.toNat)
+    (top : s.stackSp.toNat < ACC_MEM_LO.toNat) (h : toCreate arr data program s = .ok (keys, c, ceiling, fee) m) : Uses 784 s m :=
   (to_create_walk room top h).1
 
 /-- By then it has found the account of the market without data. -/
-theorem to_create_unused {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr)
-    (h : toCreate arr data program s = .ok (keys, c, ceiling) m) : s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 :=
+theorem to_create_unused {arr data program keys c ceiling fee : UInt64} {s m : SvmState} (a : Ten s arr)
+    (h : toCreate arr data program s = .ok (keys, c, ceiling, fee) m) : s.readU64 (s.readU64 (arr + 8 * 1) + 80) = 0 :=
   (to_create_walk (by have := a.room; omega) a.top h).2 a
 
 /-- **`Ten` from the entry.** A successful run of `reserveMarket` up to the creation of the accounts leaves the list of the
     ten accounts as it was in the entry state. It calls nobody. -/
-theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState} (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
-    (h : toCreate arr data program s = .ok (keys, c, ceiling) m) :
+theorem ten_of_entry {arr data program keys c ceiling fee : UInt64} {s m : SvmState} (a : Ten s arr) (room : 21000 ≤ s.stackSp.toNat)
+    (h : toCreate arr data program s = .ok (keys, c, ceiling, fee) m) :
     Ten m arr ∧ 20000 ≤ m.stackSp.toNat ∧ Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := by
   have f : Frame (At s arr [0, 1, 2, 3, 4]) 784 s m := Frame.of_uses (to_create_uses (by omega) a.top h) (setting_ok h) a.top
   have r := f.room
@@ -1820,8 +1821,8 @@ theorem ten_of_entry {arr data program keys c ceiling : UInt64} {s m : SvmState}
     header except lamports and its first 4,104 data bytes. The accounts named in the block are those the list named in `s`;
     the payer's key is the one read in `n`, after the accounts were created. The list of accounts in the block is not part of
     this. -/
-theorem reserve_money_from_entry {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
-    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten s arr)
+theorem reserve_money_from_entry {arr data program keys c ceiling fee buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling fee buf seeds s m n x t) (a : Ten s arr)
     (room : 21000 ≤ s.stackSp.toNat) (spaced : Spaced (roomOf s) s arr 10) (lens : Recorded s arr 10) :
     (∀ y : UInt64, Account y → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → s.readU64 (arr + 8 * i) ≠ y ∧ Beside (roomOf s) (s.readU64 (arr + 8 * i)) y) →
         Same y s t) ∧

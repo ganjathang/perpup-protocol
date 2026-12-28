@@ -133,17 +133,19 @@ impl World {
     }
     /// Mint A's curve is full and everything a graduation needs exists; nothing is reserved.
     fn ready() -> Self { Self::ready_with(&[]) }
-    fn ready_with(replaced: &[(&str, &str)]) -> Self {
+    fn ready_with(replaced: &[(&str, &str)]) -> Self { Self::ready_for(&site_a(), replaced) }
+    fn ready_for(site: &Site, replaced: &[(&str, &str)]) -> Self {
         let mut world = Self::with_head(replaced);
-        world.bound(&site_a());
-        world.complete(&site_a());
+        world.bound(site);
+        world.complete(site);
         world
     }
     /// The same with a reservation of number 7, one slot old.
     fn reserved() -> Self { Self::reserved_with(&[]) }
-    fn reserved_with(replaced: &[(&str, &str)]) -> Self {
-        let mut world = Self::ready_with(replaced);
-        let ix = world.ix_reserve(&site_a(), 7);
+    fn reserved_with(replaced: &[(&str, &str)]) -> Self { Self::reserved_for(&site_a(), replaced) }
+    fn reserved_for(site: &Site, replaced: &[(&str, &str)]) -> Self {
+        let mut world = Self::ready_for(site, replaced);
+        let ix = world.ix_reserve(site, 7);
         world.must(&[ix], &[]);
         world.pass(1);
         world

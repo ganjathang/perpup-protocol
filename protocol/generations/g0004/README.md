@@ -58,7 +58,7 @@ Upstream's Core creates a market without a price, and takes its first price in a
 instructions of the Wrapper.
 
 1. `ReserveMarket(number)`, opcode 24. It creates an empty market of Core at `["mrkt", pool, number]`, with the terms of the
-   policy and the ceiling that the price account gives. No token moves, and neither the curve nor the pool is written. It
+   policy, the trading fee of the curve's offer and the ceiling that the price account gives. No token moves, and neither the curve nor the pool is written. It
    needs a curve that is bound to the release, not a full one, so it fits into the transaction of the filling purchase. The
    payer puts down the market's rent and gets it back when the market is closed.
 2. `Graduate(number)`, opcode 6, in a later slot, in one transaction with `Curve.FinalizeHandover`. It creates the other
@@ -99,6 +99,7 @@ About the functions of the programs, not the compiled binary, and about one acce
 | Theorem | Statement |
 | --- | --- |
 | `graduate_runs` | A successful `graduate` passed the reservation check, the evidence check, the derivation, the account creation, the steps that move money and the check of their result, in this order |
+| `trading_fee`, `graduation_terms` | An accepted `assertGraduation` found the market with the trading fee that its data names, from 10 to 1,000 basis points, and the pool's portfolio with the capital that they name. Premise: list, data and the two accounts lie above the stack in use, where the loader puts them |
 | `reservation_checked` | The market is Core's, active, unpriced, created before this slot, for this DEX, paying the pool's reward address |
 | `evidence_checked` | Price inside the bounds, signed no more than 286 slots ago |
 | `derived`, `quantities`, `matcher_requires` | Wrapper and Verifier compute the same `D`, `C0` and matcher ceiling, the reserved ceiling is between one half, rounded up, and the whole, and the Verifier accepts a matcher account only with its own three values |
@@ -106,7 +107,7 @@ About the functions of the programs, not the compiled binary, and about one acce
 | `graduate_means` | With 120 bytes of stack at the entry, a successful run passed the steps in order to its final state, each from the state the one before left, with the reserved market, evidence and quantities above and the 64-bit differences of `deposited` |
 | `conserved` | Over whole numbers, between a state after the handover and a later one: the reserve and buffer that the receivers held are gone from them, the vault has both more, the market's buffer the buffer and the portfolio's capital is the reserve, **if** the named stack, account-list and curve words are the same in both, the later one passes `checkDeposited` and the sums fit in a word |
 | `conserved_premises_met` | The premises of `conserved` hold together in a memory with these figures: they exclude no run by contradicting each other |
-| `reserved_ceiling`, `reserve_runs`, `reservation_fits` | The ceiling that `reserveMarket` hands to the call of Core is three quarters, rounded up, of the price account's `M`, and fits the graduation's bounds at that price and depth |
+| `reserved_ceiling`, `reserve_runs`, `reservation_fits` | The ceiling that `reserveMarket` hands to the call of Core is three quarters, rounded up, of the price account's `M`, and fits the graduation's bounds at that price and depth. The trading fee it hands over is the one in the curve's record |
 | `graduation_run`, `graduate_money` | An accepted `graduate` is cut where the Wrapper's successful call of the Curve's `handover` ends (`GraduationRun`, the only such cut of the run). From that state `a` to the end, under the conditions below: the receivers held in `a` exactly the curve's reserve and buffer; at the end Core's vault has both more, the market's buffer the buffer more, the portfolio's capital is the reserve, the buffer receiver is empty and the curve record's two amounts are unchanged. Accounts outside positions 0, 1, 3, 7, 8, 10, 11, 12, 15, 16 and 19 keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
 | `entered_of_entry`, `graduate_money_from_entry` | `graduate_money` with premises about the entry only: an accepted `graduate` that starts with the accounts laid out as below reaches `a` with the layout `graduate_money` asks for. Both receivers had no data at the entry; the statements about `a` and the end hold for the accounts the list named at the entry, with sums in 64-bit arithmetic, so without the condition that they fit; and from the entry to the end accounts outside the positions in `named` (all but 2, 5, 6, 23 and 29) keep their header except lamports and their first 4,104 data bytes, if they lie beside the accounts in those positions |
 | `graduate_vault_delta` | From the entry of an accepted `graduate` to its end, under the further condition below: Core's vault ends with its balance **at the entry** and the reserve and buffer; the receivers, without data at the entry, held exactly these in `a` and the buffer receiver ends empty; the market's buffer has the buffer more than in `a` and the portfolio's capital is the reserve. Reserve and buffer are the curve record's two words in `a`, not at the entry. Sums are in 64-bit arithmetic. It does not say what left the escrows (`graduate_joined` does), nor that the reserve receiver ends empty |
@@ -795,6 +796,12 @@ amounts of several steps do not add up. Each file states the buffer left at the 
 With `HARNESS_RESULTS` set to a folder, each run writes a file there with the commit, the program fingerprints, the order and
 the amounts, and for a run that stops at an assertion what there was up to then. CI keeps these files, also of a failed run.
 
+### Every trading fee
+
+The suites take the trading fee of their offer and of their markets from one parameter: `HARNESS_TRADING_FEE_BPS` at the time
+they are compiled, 10 to 1,000, and 10 without it. `harness/tests/graduation/fees.rs` starts markets at 10, 11, 500, 999 and
+1,000 basis points in every run, trades in them, and shows that a market with another fee than its curve does not start.
+
 ### Two offers of one coin
 
 `harness/tests/offers.rs` runs two offers of a coin through the programs. Every step on a curve is compared byte for byte with
@@ -1175,8 +1182,10 @@ it. It takes no digest from outside; an account that is not at that address is r
 release overtakes and the mark of an emptied market belong to the offer: what happens to one offer of a coin leaves the
 others alone. The price and its reference belong to the coin and serve all its markets.
 
-The trading fee is stored and part of the address. **It does not take effect yet:** every market still has the fee of the
-policy, 10 basis points. The curve's fee income is still shared as in Generation 3. See [Not here yet](#not-here-yet).
+A market trades at the trading fee of its curve. The reservation creates it with this fee and the Verifier lets no market
+start with another one. Core takes the fee from both sides on the contracts they open or take over, and none on what they
+close or hand over; a fifth of it goes to the treasury and the rest to the pool, at every fee alike. The matcher's quote does
+not contain it. The curve's fee income is still shared as in Generation 3. See [Not here yet](#not-here-yet).
 
 ### The curve record
 
@@ -1208,7 +1217,8 @@ The fee escrow owes `buffer + pot + pool part + protocol + ownerless`; the carry
 
 `FinalizeHandover` hands the Verifier's `AssertGraduationV1` the data of the start. Three fields of it are new in their place:
 the paid capital at byte 1, taken from byte 640 of the record, the key of the curve at byte 57, from which with the epoch
-at byte 121 the pool's address follows, and the trading fee at byte 123 as `u16`. The Verifier does not compare the trading fee yet.
+at byte 121 the pool's address follows, and the trading fee at byte 123 as `u16`. The Verifier refuses a fee
+outside 10 to 1,000 basis points and a market with another one (1386).
 
 ## A new curve after an emptied pool
 
@@ -1424,8 +1434,7 @@ of the harness's fixed test seeds, which Lean writes into instruction data.
 
 ## Not here yet
 
-- The trading fee of an offer in its market, and the rules for sharing a curve's fee income: the records have their places,
-  the programs still apply the fee of the policy and the rules of Generation 3.
+- The rules for sharing a curve's fee income: the record has its places, the Curve still applies the rules of Generation 3.
 - The released line's capacity refresh has no counterpart: the matcher reads the market itself.
 - The statements listed above as left open.
 - A release build.

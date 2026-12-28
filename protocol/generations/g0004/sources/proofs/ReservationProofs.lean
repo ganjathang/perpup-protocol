@@ -246,10 +246,10 @@ theorem Words.key {s t : SvmState} {b : Nat} {l : List UInt64} {p : UInt64} {k :
     · rw [low _ 16 (by decide) (by rw [show (16 : UInt64).toNat = 16 from rfl]; omega)]; simp [readPubkey]
     · rw [low _ 24 (by decide) (by rw [show (24 : UInt64).toNat = 24 from rfl]; omega)]; simp [readPubkey]
 
-/-- The 26 words behind the op of the call to Core: the policy's terms with the ceiling, then the reward recipient, nobody for the
+/-- The 26 words behind the op of the call to Core: the policy's terms with the ceiling and the trading fee, then the reward recipient, nobody for the
     insurance, the pool for the buffer, and who gets the rent back. -/
-def terms (maxOi : UInt64) (reward pool rent : Pubkey) : List UInt64 :=
-  [Policy.MARKET_IM_BPS, Policy.MARKET_MM_BPS, Policy.MARKET_LIQ_FEE_BPS, Policy.MARKET_TRADE_FEE_BPS, Policy.MARKET_MAX_MOVE_BPS,
+def terms (maxOi fee : UInt64) (reward pool rent : Pubkey) : List UInt64 :=
+  [Policy.MARKET_IM_BPS, Policy.MARKET_MM_BPS, Policy.MARKET_LIQ_FEE_BPS, fee, Policy.MARKET_MAX_MOVE_BPS,
     maxOi, Policy.MARKET_MAX_STALENESS_SLOTS, Policy.MARKET_MIN_MM, Policy.MARKET_FUNDING_CFG, Policy.MARKET_MAX_FRONT_BPS,
     reward.w0, reward.w1, reward.w2, reward.w3, 0, 0, 0, 0, pool.w0, pool.w1, pool.w2, pool.w3, rent.w0, rent.w1, rent.w2, rent.w3]
 
@@ -257,7 +257,7 @@ def terms (maxOi : UInt64) (reward pool rent : Pubkey) : List UInt64 :=
     hand `K` a state that differs from `s0` only in the block and holds: a new market (op 2), the ceiling `maxOi`, the
     policy's staleness bound and the payer's key as the one who gets the rent back. If `keys` lies above the block, all 26 words
     behind the op are `terms`. -/
-theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {arr buf keys maxOi payer : UInt64}
+theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {arr buf keys maxOi fee payer : UInt64}
     (w : buf.toNat + 736 < 2 ^ 64) (low : buf.toNat + 736 ≤ payer.toNat) (acc0 : Account payer)
     (slot : buf.toNat + 736 ≤ (arr + 8 * 0).toNat) (slot' : (arr + 8 * 0).toNat + 8 ≤ 2 ^ 64)
     (names : s0.readU64 (arr + 8 * 0) = payer)
@@ -266,7 +266,7 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
       storeU64 (buf + 328) 1 Policy.MARKET_IM_BPS >>= fun _ =>
       storeU64 (buf + 328) 9 Policy.MARKET_MM_BPS >>= fun _ =>
       storeU64 (buf + 328) 17 Policy.MARKET_LIQ_FEE_BPS >>= fun _ =>
-      storeU64 (buf + 328) 25 Policy.MARKET_TRADE_FEE_BPS >>= fun _ =>
+      storeU64 (buf + 328) 25 fee >>= fun _ =>
       storeU64 (buf + 328) 33 Policy.MARKET_MAX_MOVE_BPS >>= fun _ =>
       storeU64 (buf + 328) 41 maxOi >>= fun _ =>
       storeU64 (buf + 328) 49 Policy.MARKET_MAX_STALENESS_SLOTS >>= fun _ =>
@@ -285,7 +285,7 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
       x.readU64 (buf + 328 + 41) = maxOi ∧ x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
       (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 → x.readU64 (buf + 328 + 177 + k) = s0.readU64 (payer + 8 + k)) ∧
       (buf.toNat + 736 ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64 → Words x (buf.toNat + 329)
-        (terms maxOi (readPubkey s0 (keys + Keys.reward)) (readPubkey s0 (keys + Keys.pool)) (readPubkey s0 (payer + 8)))) := by
+        (terms maxOi fee (readPubkey s0 (keys + Keys.reward)) (readPubkey s0 (keys + Keys.pool)) (readPubkey s0 (payer + 8)))) := by
   have hh : settingOf s0 = settingOf s0 := rfl
   have at_ (k : UInt64) (lk : k.toNat ≤ 216) : (buf + 328 + k).toNat = buf.toNat + 328 + k.toNat := by
     have q : (buf + 328).toNat = buf.toNat + 328 := plus (by simp; omega)
@@ -502,7 +502,7 @@ theorem data_written {α : Type} {K : SolanaM α} {s0 t : SvmState} {u : α} {ar
 
 /-- `callCreateMarket` as far as its call: its statements up to there, unchanged, then the block of the call and its
     seeds. -/
-def toInvoke (arr keys : Ptr) (maxOi : UInt64) : SolanaM (Ptr × Ptr) := do
+def toInvoke (arr keys : Ptr) (maxOi fee : UInt64) : SolanaM (Ptr × Ptr) := do
   let buf ← stackAlloc 736
   let d := buf + 328
   writeMeta (buf + 40) (← Wrapper.acc arr 2) 1 0
@@ -517,7 +517,7 @@ def toInvoke (arr keys : Ptr) (maxOi : UInt64) : SolanaM (Ptr × Ptr) := do
   storeU64 d 1 Policy.MARKET_IM_BPS
   storeU64 d 9 Policy.MARKET_MM_BPS
   storeU64 d 17 Policy.MARKET_LIQ_FEE_BPS
-  storeU64 d 25 Policy.MARKET_TRADE_FEE_BPS
+  storeU64 d 25 fee
   storeU64 d 33 Policy.MARKET_MAX_MOVE_BPS
   storeU64 d 41 maxOi
   storeU64 d 49 Policy.MARKET_MAX_STALENESS_SLOTS
@@ -540,8 +540,8 @@ def send (r : Ptr × Ptr) : SolanaM Unit := do
   let rc ← sysInvokeSignedC r.1 (r.1 + 104) 4 r.2 1
   SolanaM.require (rc == 0) rc
 
-theorem call_split (arr keys : Ptr) (maxOi : UInt64) :
-    callCreateMarket arr keys maxOi = toInvoke arr keys maxOi >>= send := by
+theorem call_split (arr keys : Ptr) (maxOi fee : UInt64) :
+    callCreateMarket arr keys maxOi fee = toInvoke arr keys maxOi fee >>= send := by
   unfold callCreateMarket toInvoke send
   simp only [bind_assoc, pure_bind]
 
@@ -556,15 +556,15 @@ structure Block (s x : SvmState) (arr buf : UInt64) : Prop where
     nothing else. At that moment its data at `buf + 328` asks for a new market (op 2) with the ceiling `maxOi`, the
     policy's staleness bound, the payer as the one who gets the rent back, and the program named by account 8. `Block` says the
     rest of the instruction; if `keys` lies above the stack in use, all 26 words of the data behind the op are `terms`. -/
-theorem create_call {arr keys maxOi buf seeds : UInt64} {s x : SvmState} (a : Ten s arr)
-    (h : toInvoke arr keys maxOi s = .ok (buf, seeds) x) :
+theorem create_call {arr keys maxOi fee buf seeds : UInt64} {s x : SvmState} (a : Ten s arr)
+    (h : toInvoke arr keys maxOi fee s = .ok (buf, seeds) x) :
     x.readU64 buf = s.readU64 (arr + 8 * 8) + 8 ∧ x.mem (buf + 328) = 2 ∧ x.readU64 (buf + 328 + 41) = maxOi ∧
       x.readU64 (buf + 328 + 49) = Policy.MARKET_MAX_STALENESS_SLOTS ∧
       (∀ k : UInt64, k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 →
         x.readU64 (buf + 328 + 177 + k) = s.readU64 (s.readU64 (arr + 8 * 0) + 8 + k)) ∧
       (∀ t : SvmState, send (buf, seeds) x = .ok () t →
         Guard (At s arr [2, 1, 3, 4]) (At s arr [2, 1]) 736 s t) ∧ Block s x arr buf ∧
-      (s.stackSp.toNat ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64 → Words x (buf.toNat + 329) (terms maxOi
+      (s.stackSp.toNat ≤ keys.toNat ∧ keys.toNat + 184 < 2 ^ 64 → Words x (buf.toNat + 329) (terms maxOi fee
         (readPubkey s (keys + Keys.reward)) (readPubkey s (keys + Keys.pool)) (readPubkey s (s.readU64 (arr + 8 * 0) + 8)))) ∧
       Uses 736 s x ∧ buf.toNat + 736 = s.stackSp.toNat := by
   unfold toInvoke at h
@@ -658,7 +658,7 @@ theorem create_call {arr keys maxOi buf seeds : UInt64} {s x : SvmState} (a : Te
       rw [plus (by omega), p8]
     exact read64_same (by omega) fun y _ _ => (f4.only.mem y (by omega)).trans (us.mem y (by omega))
   obtain ⟨x, h, r, hx, op, cap, age, words, all⟩ := data_written (arr := arr) (buf := buf) (keys := keys) (maxOi := maxOi)
-    (payer := s.readU64 (arr + 8 * 0)) w (by omega) acc0 (by omega) (by omega) (old f4 (k := 0) 0 (by decide)) h
+    (fee := fee)    (payer := s.readU64 (arr + 8 * 0)) w (by omega) acc0 (by omega) (by omega) (old f4 (k := 0) 0 (by decide)) h
   replace hh := hx.trans hh
   have listed (i : UInt64) (li : i.toNat < 10) : x.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
     have := ten_slot a li
@@ -730,7 +730,7 @@ theorem create_call {arr keys maxOi buf seeds : UInt64} {s x : SvmState} (a : Te
       key_same (by omega) fun x _ _ => (f4.only.mem x (by omega)).trans (us.mem x (by omega))
     have ws := all ⟨by omega, own.2⟩
     rw [on _ (by decide), on _ (by decide), payer] at ws
-    have len {a b c d} : (terms a b c d).length = 26 := rfl
+    have len {a b c d e} : (terms a b c d e).length = 26 := rfl
     exact (ws.kept hw (.inr (by omega)) (by rw [len]; omega)).kept late (.inl (by rw [len]; omega)) (by rw [len]; omega)
   refine send_guard (b := buf) (i := 104) (cnt := 4) (n := 328) us e top f4 r hh rfl (by simp) run head
     (fun y m => m.mono (by simp))
@@ -877,55 +877,56 @@ theorem create_frame {arr data keys : UInt64} {u : Unit} {s t : SvmState} (a : T
 /-! ### The real run of `reserveMarket` -/
 
 /-- `reserveMarket` as far as the creation of the accounts: its statements up to there, unchanged. -/
-def toCreate (arr data program : Ptr) : SolanaM (Ptr × Ptr × UInt64) := do
+def toCreate (arr data program : Ptr) : SolanaM (Ptr × Ptr × UInt64 × UInt64) := do
   let keys ← stackAlloc Keys.block
   storeU64 keys Keys.number (← loadU64 data 1)
   checkReserveFixed arr
   let c ← checkReserveCurve arr program
   let ceiling ← reservedCeiling arr c
+  let fee ← loadU64 c Crv.tradingFeeBps
   derivePool (← acc arr 5) program keys
   checkReserveAddresses arr program keys
-  pure (keys, c, ceiling)
+  pure (keys, c, ceiling, fee)
 
 theorem reserve_split (arr data program : Ptr) : reserveMarket arr data program =
-    toCreate arr data program >>= fun r => createReserved arr data r.1 >>= fun _ => callCreateMarket arr r.1 r.2.2 := by
+    toCreate arr data program >>= fun r => createReserved arr data r.1 >>= fun _ => callCreateMarket arr r.1 r.2.2.1 r.2.2.2 := by
   unfold reserveMarket toCreate
   simp only [bind_assoc, pure_bind]
 
 /-- **A real run of `reserveMarket`,** cut in three places: from the entry state `s` the program reaches `m`, holding the
-    block `keys`, the curve record `c` and the ceiling its `reservedCeiling` returned; `createReserved` leads from `m` to
+    block `keys`, the curve record `c`, the ceiling its `reservedCeiling` returned and the trading fee in the record; `createReserved` leads from `m` to
     `n`; from `n` the program fills the block of the call at `buf`, reaching `x`, and calls, ending in `t`. Every part is a
     run of the program's own statements, so no state of it is a choice. -/
-structure ReserveRun (arr data program keys c ceiling buf seeds : UInt64) (s m n x t : SvmState) : Prop where
-  prefix_ : toCreate arr data program s = .ok (keys, c, ceiling) m
+structure ReserveRun (arr data program keys c ceiling fee buf seeds : UInt64) (s m n x t : SvmState) : Prop where
+  prefix_ : toCreate arr data program s = .ok (keys, c, ceiling, fee) m
   created : createReserved arr data keys m = .ok () n
-  filled : toInvoke arr keys ceiling n = .ok (buf, seeds) x
+  filled : toInvoke arr keys ceiling fee n = .ok (buf, seeds) x
   called : send (buf, seeds) x = .ok () t
 
 theorem reservation_run {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : reserveMarket arr data program s = .ok u t) :
-    ∃ (keys c ceiling buf seeds : UInt64) (m n x : SvmState),
-      ReserveRun arr data program keys c ceiling buf seeds s m n x t := by
+    ∃ (keys c ceiling fee buf seeds : UInt64) (m n x : SvmState),
+      ReserveRun arr data program keys c ceiling fee buf seeds s m n x t := by
   rw [reserve_split] at h
-  obtain ⟨⟨keys, c, ceiling⟩, m, first, rest⟩ := bind_ok.mp h
+  obtain ⟨⟨keys, c, ceiling, fee⟩, m, first, rest⟩ := bind_ok.mp h
   obtain ⟨_, n, created, asked⟩ := bind_ok.mp rest
   dsimp only at created asked
   rw [call_split] at asked
   obtain ⟨⟨buf, seeds⟩, x, filled, called⟩ := bind_ok.mp asked
-  exact ⟨keys, c, ceiling, buf, seeds, m, n, x, first, created, filled, called⟩
+  exact ⟨keys, c, ceiling, fee, buf, seeds, m, n, x, first, created, filled, called⟩
 
 /-- `reserveMarket` from the state in which it creates the market's account. -/
-def fromCreate (arr data keys ceiling : Ptr) : SolanaM Unit := createReserved arr data keys >>= fun _ => callCreateMarket arr keys ceiling
+def fromCreate (arr data keys ceiling fee : Ptr) : SolanaM Unit := createReserved arr data keys >>= fun _ => callCreateMarket arr keys ceiling fee
 
-theorem ReserveRun.rest {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
-    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) : fromCreate arr data keys ceiling m = .ok () t := by
+theorem ReserveRun.rest {arr data program keys c ceiling fee buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling fee buf seeds s m n x t) : fromCreate arr data keys ceiling fee m = .ok () t := by
   unfold fromCreate
   rw [call_split]
   exact bind_ok.mpr ⟨(), n, run.created, bind_ok.mpr ⟨(buf, seeds), x, run.filled, run.called⟩⟩
 
 /-- **What the calls of a reservation can touch:** they are given the payer, the market, the DEX, the quote mint and the
     price-key address, and may write the first three. -/
-theorem reserve_guard {arr data keys ceiling : UInt64} {m t : SvmState}
-    (run : fromCreate arr data keys ceiling m = .ok () t) (a : Ten m arr) (deep : 20000 ≤ m.stackSp.toNat) :
+theorem reserve_guard {arr data keys ceiling fee : UInt64} {m t : SvmState}
+    (run : fromCreate arr data keys ceiling fee m = .ok () t) (a : Ten m arr) (deep : 20000 ≤ m.stackSp.toNat) :
     Guard (At m arr [0, 1, 2, 3, 4]) (At m arr [0, 1, 2]) 1736 m t := by
   unfold fromCreate at run
   rw [call_split] at run
@@ -953,8 +954,8 @@ theorem reserve_guard {arr data keys ceiling : UInt64} {m t : SvmState}
     ((framed t called).mono (wide (by decide) (by decide)) (wide (by decide) (by decide)) within)
 
 /-- What the calls of a reservation leave alone. -/
-theorem reserve_keeps {room : UInt64 → Nat} {arr data keys ceiling y : UInt64} {m t : SvmState}
-    (run : fromCreate arr data keys ceiling m = .ok () t) (a : Ten m arr) (deep : 20000 ≤ m.stackSp.toNat)
+theorem reserve_keeps {room : UInt64 → Nat} {arr data keys ceiling fee y : UInt64} {m t : SvmState}
+    (run : fromCreate arr data keys ceiling fee m = .ok () t) (a : Ten m arr) (deep : 20000 ≤ m.stackSp.toNat)
         (rule : Housed room (At m arr [0, 1, 2, 3, 4]) m)
     (ay : Account y) (apart : ∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → m.readU64 (arr + 8 * i) ≠ y ∧ Beside room (m.readU64 (arr + 8 * i)) y) :
     Same y m t :=
@@ -966,8 +967,8 @@ theorem reserve_keeps {room : UInt64 → Nat} {arr data keys ceiling y : UInt64}
     other than the payer, the market, the DEX, the quote mint and the price-key address that lies beside these keeps its
     header except lamports and its first 4,104 data bytes. The call block holds op 2, the ceiling `ceil(3M/4)`, the policy's staleness bound, the payer as
     the one who gets the rent back and account 8 as the program. The list of accounts in the block is not part of this. -/
-theorem reserve_money {room : UInt64 → Nat} {arr data program keys c ceiling buf seeds : UInt64} {s m n x t : SvmState}
-    (run : ReserveRun arr data program keys c ceiling buf seeds s m n x t) (a : Ten m arr)
+theorem reserve_money {room : UInt64 → Nat} {arr data program keys c ceiling fee buf seeds : UInt64} {s m n x t : SvmState}
+    (run : ReserveRun arr data program keys c ceiling fee buf seeds s m n x t) (a : Ten m arr)
     (deep : 20000 ≤ m.stackSp.toNat) (spaced : Spaced room m arr 10) (lens : Lengths room m arr 10) :
     (∀ y : UInt64, Account y → (∀ i : UInt64, i ∈ [0, 1, 2, 3, 4] → m.readU64 (arr + 8 * i) ≠ y ∧ Beside room (m.readU64 (arr + 8 * i)) y) →
         Same y m t) ∧

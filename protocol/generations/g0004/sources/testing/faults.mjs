@@ -15,7 +15,7 @@ const capital = 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 (← loadU64
 const buffer = 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 (← loadU64 c Crv.bufferPaid)';
 
 /** The Wrapper's modules of the pool's shares, in the order they are compiled; a changed one and all after it are
-    compiled again. No such module imports `Graduate`, so a fault there compiles it and `Program` alone. */
+    compiled again. No such module imports `Graduate` or `Reserve`, so a fault there compiles it and `Program` alone. */
 const MODULES = ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
   'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'];
 
@@ -29,6 +29,8 @@ export const FAULTS = {
   capital: [capital, 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 ((← loadU64 c Crv.reserve) - 1)'],
   buffer: [buffer, 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 ((← loadU64 c Crv.bufferPaid) - 1)'],
   ceiling: ['SolanaM.require (reserved <= ceiling) errCeiling', 'SolanaM.require (reserved <= ceiling * 2) errCeiling'],
+  // The reservation asks Core for another trading fee than the curve's.
+  trading_fee: ['storeU64 d 25 fee', 'storeU64 d 25 (fee - 1)', 'Reserve'],
   // The pool's shares: a deposit that does not pay for the buffer, a buffer paid out before the
   // resolution, a deposit priced without Core's refresh, a cost rounded in the joiner's favour.
   lp_buffer: ['loadU64 (AccountView.dataPtr market) Mkt.buffer', 'pure 0', 'LpMarket'],
@@ -52,7 +54,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   else {
     const file = join(directory, `${fileOf(fault)}.lean`);
     writeFileSync(file, apply(readFileSync(file, 'utf8'), fault));
-    const again = fileOf(fault) === 'Graduate' ? ['Graduate', 'Program'] : MODULES.slice(MODULES.indexOf(fileOf(fault)));
+    const again = MODULES.includes(fileOf(fault)) ? MODULES.slice(MODULES.indexOf(fileOf(fault))) : [fileOf(fault), 'Program'];
     process.stdout.write(`${again.join(' ')}\n`);
   }
 }

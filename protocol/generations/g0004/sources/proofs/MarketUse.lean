@@ -398,13 +398,14 @@ theorem check_addresses_writes {arr program keys : UInt64} {u : Unit} {s t : Svm
   exact w5
 
 /-- The same for a run cut into its parts: the pool is the first address in the block `keys` when the market is created. The block
-    lies above the stack in use then. -/
-theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m n x t : SvmState}
-    (run : ReservationProofs.ReserveRun arr data program keys c ceiling buf seeds' s m n x t)
+    lies above the stack in use then. The trading fee is the one in the curve's record at the entry. -/
+theorem reserved_run {arr data program keys c ceiling fee buf seeds' : UInt64} {s m n x t : SvmState}
+    (run : ReservationProofs.ReserveRun arr data program keys c ceiling fee buf seeds' s m n x t)
     (a : ReservationProofs.Ten s arr) (nd : Near s data) (ng : Near s program) :
     IsCurve s (role s arr 5) ∧ Serves (readPubkey s program) (nameOf s arr 5) (epochOf s (role s arr 5))
       (s.readU64 (data + 1)) (readPubkey m (keys + Keys.pool)) (nameOf s arr 1) ∧
-      m.stackSp.toNat ≤ keys.toNat ∧ keys.toNat + 184 = s.stackSp.toNat := by
+      m.stackSp.toNat ≤ keys.toNat ∧ keys.toNat + 184 = s.stackSp.toNat ∧
+      fee = s.readU64 (role s arr 5 + 88 + Crv.tradingFeeBps) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := a.top; have room := a.room
   have d1 := nd.1; have d2 := nd.2; have g1 := ng.1; have g2 := ng.2
@@ -449,6 +450,10 @@ theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m 
     · exact (u1.word n5.1 (o := 88) (by decide)).symm.trans (eq_of_beq mark)
   subst same
   past h
+  take_step fee' v q6 at h
+  obtain ⟨paid, same⟩ := load64_ok.mp q6
+  subst same
+  rw [ec, u1.word n5.2 (o := Crv.tradingFeeBps) (by decide)] at paid
   take_step a5 v5 q5 at h
   obtain ⟨e5, same⟩ := GraduationProofs.acc_ok.mp q5
   rw [same] at h
@@ -459,6 +464,9 @@ theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m 
   take_step _x v3 h3 at h
   obtain ⟨z, zm⟩ := pure_ok.mp h
   injection z with z1 z2
+  injection z2 with _ z2
+  injection z2 with _ z2
+  rw [← z2] at paid
   clear h z2
   replace z1 := z1.symm; replace zm := zm.symm
   subst z1 zm
@@ -500,7 +508,7 @@ theorem reserved_run {arr data program keys c ceiling buf seeds' : UInt64} {s m 
   have last : readPubkey v3 (k + Keys.pool) = readPubkey w1 (k + Keys.pool) :=
     (writes_key rest (by rw [o0]; omega) (fun x l r z => by have := z.1; rw [o0] at r; omega) (by rw [o0]; omega)).trans pool
   rw [last]
-  refine ⟨⟨?_, ?_⟩, by have := rest.low; omega, e⟩
+  refine ⟨⟨?_, ?_⟩, by have := rest.low; omega, e, paid⟩
   · rwa [u1.key (p := program) (by omega) (by omega), u1.key (p := role s arr 5 + 8) (by omega) (by omega),
       uses_bytes u1 (p := role s arr 5 + 88 + Crv.epoch) (by omega) (by omega)] at first
   · have id : readPubkey v2 program = readPubkey s program := key_same (by omega) fun x l _ => high2 x (by omega)
@@ -519,7 +527,7 @@ theorem reserved_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h 
     (a : ReservationProofs.Ten s arr) (nd : Near s data) (ng : Near s program) :
     IsCurve s (role s arr 5) ∧ ∃ P, Serves (readPubkey s program) (nameOf s arr 5) (epochOf s (role s arr 5))
       (s.readU64 (data + 1)) P (nameOf s arr 1) := by
-  obtain ⟨keys, c, ceiling, buf, seeds', m, n, x, run⟩ := ReservationProofs.reservation_run h
+  obtain ⟨keys, c, ceiling, fee, buf, seeds', m, n, x, run⟩ := ReservationProofs.reservation_run h
   obtain ⟨curve, serves, -⟩ := reserved_run run a nd ng
   exact ⟨curve, _, serves⟩
 

@@ -59,7 +59,7 @@ impl World {
         let mut d = vec![0; 456];
         put(&mut d, 0, b"MKTP");
         keys(&mut d, &[(16, dex()), (48, p.oracle), (80, p.reward), (144, p.key), (176, keeper().pubkey())]);
-        words(&mut d, &[(8, market_id), (208, 3_334), (216, 1_667), (224, 50), (232, generation_4_harness::TRADING_FEE_BPS), (240, 75), (248, reserved), (256, 10_000), (264, 9_000), (280, t.price), (288, t.slot),
+        words(&mut d, &[(8, market_id), (208, 3_334), (216, 1_667), (224, 50), (232, p.site.terms.trading_fee.into()), (240, 75), (248, reserved), (256, 10_000), (264, 9_000), (280, t.price), (288, t.slot),
             (296, 1 << 62), (304, (1 << 62) + t.price * 10_000), (312, (1 << 62) - t.price * 10_000), (392, t.buffer), (448, 1 << 62)]);
         d
     }

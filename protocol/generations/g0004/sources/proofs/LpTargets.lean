@@ -1226,7 +1226,7 @@ theorem reserve_targets (a : Ten s arr) (deep : 21000 ≤ s.stackSp.toNat) :
   rw [reserve_split]
   refine only_bind still fun r m first => ?_
   obtain ⟨am, rm, f⟩ := ten_of_entry a deep first
-  obtain ⟨keys, c, ceiling⟩ := r
+  obtain ⟨keys, c, ceiling, fee⟩ := r
   dsimp only
   have names (i : UInt64) (li : i.toNat < 10) : role m arr i = role s arr i := a.same f li
   have create : Only (To s arr [8, 9]) (createReserved arr data keys) m := by

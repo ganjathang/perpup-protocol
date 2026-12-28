@@ -205,7 +205,7 @@ jobs:
           faults="$(node protocol/generations/g0004/sources/testing/faults.mjs)"
           [[ -n "$faults" ]]
           for fault in $faults; do
-            grep -qE "\"$fault\"|fault_$fault\.so" "$tests/graduation/cases.rs" "$tests/lp/faults.rs" ||
+            grep -rqE "\"$fault\"|fault_$fault\.so" "$tests" ||
               { echo "no test runs the faulty Wrapper $fault" >&2; exit 1; }
           done
       - name: Check the released programs

@@ -16,7 +16,10 @@ const FEE_BPS: u64 = 95;
 /// The three terms that an opener chooses. Together with the coin they are the offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Offer { target: u64, curve_fee: u16, trading_fee: u16 }
-const OFFER: Offer = Offer { target: TARGET, curve_fee: FEE_BPS as u16, trading_fee: 10 };
+const OFFER: Offer = Offer { target: TARGET, curve_fee: FEE_BPS as u16, trading_fee: generation_4_harness::TRADING_FEE_BPS as u16 };
+/// The same offer but for the trading fee.
+#[allow(dead_code)]
+const OTHER_FEE: Offer = Offer { trading_fee: generation_4_harness::OTHER_TRADING_FEE_BPS as u16, ..OFFER };
 impl Offer {
     /// The digest that stands for the coin with these terms in every seed.
     fn id(&self, mint: Address) -> Address {

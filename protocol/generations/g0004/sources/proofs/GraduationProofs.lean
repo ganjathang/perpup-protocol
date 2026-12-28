@@ -772,10 +772,11 @@ theorem reserved_ceiling {arr c ceiling : UInt64} {s t : SvmState} (h : reserved
   omega
 
 /-- A successful `reserveMarket` asks Core, after creating the account, for the ceiling that `reserved_ceiling`
-    describes. -/
+    describes and the trading fee in the curve's record. -/
 theorem reserve_runs {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : reserveMarket arr data program s = .ok u t) :
-    ∃ (keys c ceiling : UInt64) (s1 s2 s3 s4 : SvmState), reservedCeiling arr c s1 = .ok ceiling s2 ∧
-      createReserved arr data keys s3 = .ok () s4 ∧ callCreateMarket arr keys ceiling s4 = .ok () t := by
+    ∃ (keys c ceiling fee : UInt64) (s1 s2 s3 s4 : SvmState), reservedCeiling arr c s1 = .ok ceiling s2 ∧
+      fee = s2.readU64 (c + Crv.tradingFeeBps) ∧
+      createReserved arr data keys s3 = .ok () s4 ∧ callCreateMarket arr keys ceiling fee s4 = .ok () t := by
   unfold reserveMarket at h
   obtain ⟨keys, _, _, h_1⟩ := bind_ok.mp h
   obtain ⟨_, _, _, h_2⟩ := bind_ok.mp h_1
@@ -783,10 +784,11 @@ theorem reserve_runs {arr data program : UInt64} {u : Unit} {s t : SvmState} (h 
   obtain ⟨_, _, _, h_4⟩ := bind_ok.mp h_3
   obtain ⟨c, _, _, h_5⟩ := bind_ok.mp h_4
   obtain ⟨ceiling, s2, found, h_6⟩ := bind_ok.mp h_5
-  obtain ⟨_, _, _, h_7⟩ := bind_ok.mp h_6
-  obtain ⟨_, s3, _, h_8⟩ := bind_ok.mp h_7
-  obtain ⟨_, _, _, h_8⟩ := bind_ok.mp h_8
-  obtain ⟨_, s4, created, asked⟩ := bind_ok.mp h_8
-  exact ⟨keys, c, ceiling, _, s2, _, s4, found, created, asked⟩
+  obtain ⟨fee, _, read, h_7⟩ := bind_ok.mp h_6
+  obtain ⟨_, _, _, h_8⟩ := bind_ok.mp h_7
+  obtain ⟨_, _, _, h_9⟩ := bind_ok.mp h_8
+  obtain ⟨_, _, _, h_10⟩ := bind_ok.mp h_9
+  obtain ⟨_, s4, created, asked⟩ := bind_ok.mp h_10
+  exact ⟨keys, c, ceiling, fee, _, s2, _, s4, found, (load64_ok.mp read).1, created, asked⟩
 
 end PerpUpG0004.GraduationProofs

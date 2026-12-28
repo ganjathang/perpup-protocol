@@ -51,7 +51,7 @@ fn a_curve_opens_with_the_terms_that_were_signed() {
         ("a lower target", signing(&ix, OPEN_TARGET, TARGET - USDC_UNIT)),
         ("another curve fee", signing16(&ix, OPEN_CURVE_FEE, OFFER.curve_fee + 1)),
         ("a lower curve fee", signing16(&ix, OPEN_CURVE_FEE, OFFER.curve_fee - 1)),
-        ("another trading fee", signing16(&ix, OPEN_TRADING_FEE, OFFER.trading_fee + 1)),
+        ("another trading fee", signing16(&ix, OPEN_TRADING_FEE, OTHER_FEE.trading_fee)),
         ("another epoch", signing16(&ix, 33, 1)),
     ] {
         world.refused_untouched(label, &[bad], &[&opener], Expect::Code("Curve", ERR_CURVE));
@@ -68,7 +68,7 @@ fn an_address_that_does_not_follow_from_the_terms_is_refused() {
     let world = World::with_head(&[]);
     let (site, opener) = (site_a(), opener());
     let ix = ix_open(&world, &site);
-    let other = Site::with(site.mint, Offer { trading_fee: 1_000, ..OFFER }, 0);
+    let other = Site::with(site.mint, OTHER_FEE, 0);
     let by_coin = pda(curve_program(), &[b"curv", site.mint.as_ref(), &0u16.to_le_bytes()]).0;
     for (label, key) in [("the curve of another offer", other.key), ("the curve of the next epoch", Site::at(site.mint, 1).key),
         ("an address from the coin alone", by_coin), ("any address", named("any address"))] {
