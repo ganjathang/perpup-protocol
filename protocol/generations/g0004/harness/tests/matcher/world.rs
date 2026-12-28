@@ -16,6 +16,7 @@ use solana_signer::Signer;
 use solana_transaction::Transaction;
 
 use crate::lean;
+use crate::wallet::profile;
 
 pub const ONE: u64 = 1_000_000;
 pub const MARK: u64 = ONE;
@@ -154,9 +155,9 @@ impl World {
         Self::at(MARK, money, settings)
     }
 
-    /// The same, with `mark` as the market's first price.
+    /// The same, with `mark` as the market's first price. Both run under the profile that `HARNESS_PROFILE` names.
     pub fn at(mark: u64, money: u64, settings: Settings) -> Self {
-        Self::under("baseline", mark, money, settings)
+        Self::under(&profile(), mark, money, settings)
     }
 
     /// The same under a runtime profile.
