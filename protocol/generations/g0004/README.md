@@ -826,6 +826,7 @@ tested as well, the build makes a second Curve for the harness only, `extra_capi
 | `waiting_fees_are_not_yet_room_for_positions` | until the fees are settled the pool has room only for the money it has: at 1,000 basis points about 1.3 percent less after a full opening |
 | `shares_are_paid_with_the_fees_that_wait`, `fees_that_nobody_settles_are_paid_at_the_end` | redemption, locked shares and the last shares of an ended market pay the same whether the fees were settled before or not |
 | `a_liquidation_leaves_the_fees_that_wait` | the trader, the buffer and both sides end as with settled fees, at every price on the way |
+| `no_order_of_trades_pays_the_traders_at_one_price` | a search: 100 seeds at each end of the fee, 60 random steps each, in which two or three traders open, turn, close into the pool, trade with each other and take over from each other, fees are settled after each step, now and then or only at the end, and in half of the runs the price moves within a factor of four. What a new price changes is kept apart. No step at one price gave the traders anything, none cost the pool more than a fifth of the fees that it brought, and whenever all positions were closed the pool had not lost. `HARNESS_SEARCH=<first seed>,<seeds>,<steps>,<threads>` searches further |
 | `the_fee_is_paid_on_top_of_the_margin` | the least money for a position is margin, distance and fee; the position then closes without a fee, and is taken over at the same price at both ends of the fee |
 
 ### Two offers of one coin
