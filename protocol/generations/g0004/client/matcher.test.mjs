@@ -204,7 +204,7 @@ test('a fill that the pool cannot fund is quoted and still will not go through',
   assert.equal(poolCanFund({capital: 0n, totalLockedMm: 0n}, reducing, quote(pool, reducing), market), true);
 });
 
-test('two fills never pay more than one, and one less than a tick per contract more than two', () => {
+test('one fill pays less than a tick per contract more than the same quantity in two', () => {
   const working = {money: pool.money, depth: pool.depth, ...workingSettings({money: pool.money, depth: pool.depth, mark})};
   for (let held = 0n; held < contracts(200); held += contracts(8) + 3n) {
     for (const first of [1n, 7n, ONE, contracts(30) + 1n]) {
