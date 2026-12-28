@@ -104,7 +104,7 @@ function readOpening(data) {
 }
 
 const told = (ix, epoch) => ({does: 'opens a curve', curve: ix.keys[1].pubkey, coin: SITE.mint, epoch, targetUsdcBaseUnits: 500_000_000n, curveFeeBps: 95n,
-  tradingFeeBps: 25n});
+  tradingFeeBps: 25n, payer: ix.keys[0].pubkey, shareMint: ix.keys[2].pubkey, reserveEscrow: ix.keys[3].pubkey, feeEscrow: ix.keys[4].pubkey});
 
 test('the packet of an opening carries the three terms, and its accounts are those of the terms', async () => {
   const ix = opening(PLATFORM, {...opened, ...terms});

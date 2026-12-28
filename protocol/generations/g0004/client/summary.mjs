@@ -4,7 +4,7 @@
 // What a transaction does, read out of the instructions that are about to be signed and, where they only name a record,
 // out of that record. An instruction that cannot be read here is not signed.
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
-import {TOKEN_PROGRAM, curveAddresses, slotAddress} from './addresses.mjs';
+import {ATA_PROGRAM, TOKEN_PROGRAM, curveAddresses, slotAddress} from './addresses.mjs';
 import {CURVE_SIZE} from './curve-accounts.mjs';
 import {offerKey, termsOf} from './offer.mjs';
 import {unpack} from './bytes.mjs';
@@ -12,8 +12,6 @@ import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './pool-values.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
-
-const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 
 const key32 = (data, at) => unpack('key', data, at);
 const u8 = (data, at) => data.readUInt8(at);
@@ -27,6 +25,16 @@ const funds = (what, size, lamports) => ({for: what, size, lamports});
 const OPENING_SIZE = {curve: CURVE_SIZE, 'share mint': 82, 'reserve escrow': TOKEN_ACCOUNT_SIZE, 'fee escrow': TOKEN_ACCOUNT_SIZE};
 const SLOT_SIZE = 160;
 const OPENING_BYTES = 71;
+
+function curveTerms(site, address, epoch, chosen, action) {
+  if (!chosen) throw new Error(`a ${action} without the terms of its curve is not signed`);
+  const terms = termsOf(chosen);
+  const coin = site.mint;
+  if (address !== curveAddresses(site.curve, offerKey({coin, ...terms}), epoch).curve) {
+    throw new Error(`a ${action} on a curve that is not the one of the chosen terms is not signed`);
+  }
+  return {curve: address, coin, epoch, targetUsdcBaseUnits: terms.target, curveFeeBps: terms.curveFee, tradingFeeBps: terms.tradingFee};
+}
 
 const CURVE = {
   0: ({site, data, key, fund, terms}) => {
@@ -42,23 +50,21 @@ const CURVE = {
       throw new Error('an opening whose accounts are not those of its terms is not signed');
     }
     if (epoch === 0) fund(funds("offer's slot", SLOT_SIZE, u64(data, 51)));
-    return step('opens a curve', {curve: key(1), coin, epoch, targetUsdcBaseUnits: signed.target, curveFeeBps: signed.curveFee,
-      tradingFeeBps: signed.tradingFee});
+    return step('opens a curve', {...curveTerms({...site, mint: coin}, key(1), epoch, signed, 'opening'), payer: key(0),
+      shareMint: key(2), reserveEscrow: key(3), feeEscrow: key(4)});
   },
   2: ({site, data, key, terms}) => {
     // A purchase names only the curve. Its terms are told if they give that address, and nothing is signed otherwise.
     const {net, maxSpend, minShares, epoch, release} = readPurchase(data);
-    const chosen = terms ?? site.terms;
-    if (!chosen) throw new Error('a purchase without the terms of its curve is not signed');
-    const {target, curveFee, tradingFee} = termsOf(chosen);
-    if (key(1) !== curveAddresses(site.curve, offerKey({coin: site.mint, target, curveFee, tradingFee}), epoch).curve) {
-      throw new Error('a purchase on a curve that is not the one of the chosen terms is not signed');
-    }
-    return step('buys shares of the curve', {curve: key(1), coin: site.mint, epoch, releaseVersion: release, usdcBaseUnits: net, mostUsdcBaseUnits: maxSpend, leastShares: minShares,
-      paidFrom: key(6), sharesTo: key(3), targetUsdcBaseUnits: target, curveFeeBps: curveFee, tradingFeeBps: tradingFee});
+    return step('buys shares of the curve', {...curveTerms(site, key(1), epoch, terms ?? site.terms, 'purchase'),
+      releaseVersion: release, usdcBaseUnits: net, mostUsdcBaseUnits: maxSpend, leastShares: minShares, paidFrom: key(6), sharesTo: key(3)});
   },
-  3: ({data, key}) => step('sells shares to the curve', {shares: u64(data, 1), from: key(3), leastUsdcBaseUnits: u64(data, 9), paidTo: key(6),
-    acceptsNothing: u8(data, 17) === 1}),
+  3: ({site, data, key, terms, released}) => {
+    if (data.length !== 18 || u8(data, 17) > 1) throw new Error('a sale in another layout is not signed');
+    const market = released ? {} : curveTerms(site, key(1), site.epoch, terms ?? site.terms, 'sale');
+    return step('sells shares to the curve', {...market, shares: u64(data, 1), from: key(3), leastUsdcBaseUnits: u64(data, 9), paidTo: key(6),
+      acceptsNothing: u8(data, 17) === 1});
+  },
   5: ({key}) => step('reopens the curve', {curve: key(0)}),
 };
 
@@ -85,8 +91,8 @@ const requested = record => (record.kind === REQUEST_KIND.deposit
 
 /** The Wrapper's instructions, of this line and of the released one: they name the same accounts in the same places. */
 const WRAPPER = {
-  7: ({data, key}) => step('redeems shares of an ended market', {shares: u64(data, 1), from: key(14), leastUsdcBaseUnits: u64(data, 9),
-    paidTo: key(15), flags: u8(data, 17)}),
+  7: ({data, key, released}) => step('redeems shares of an ended market', {shares: u64(data, 1), from: key(14), leastUsdcBaseUnits: u64(data, 9),
+    paidTo: key(15), flags: u8(data, 17), ...(!released && {pool: key(1)})}),
   9: () => step('settles the fees of the pool'),
   12: ({data, key, fund}) => {
     fund(funds('request', RECORD_SIZE.request, u64(data, 21)));
@@ -101,14 +107,14 @@ const WRAPPER = {
     const {lock, number} = await recordAt(site, node, 'lot', key(2));
     return step('collects the payment for locked shares', {lot: number, lockedShares: lock, paidTo: key(5)});
   },
-  16: ({data, key, keys, fund}) => {
+  16: ({data, key, keys, fund, released}) => {
     const [base, perByte] = [u64(data, 34), u64(data, 42)];
     const locks = keys > 10;
     fund(funds('request', RECORD_SIZE.request, base + perByte * BigInt(RECORD_SIZE.request)));
     if (locks) fund(funds('lot', RECORD_SIZE.lot, base + perByte * BigInt(RECORD_SIZE.lot)));
     return step('asks to redeem', {shares: u64(data, 1), from: key(5), leastUsdcBaseUnits: u64(data, 9), mostUnpaidGainGivenUp: u64(data, 26),
       flags: u8(data, 17), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 22), request: key(4),
-      ...(locks && {lot: u32(data, 18), lotAccount: key(10)})});
+      ...(!released && {pool: key(1)}), ...(locks && {lot: u32(data, 18), lotAccount: key(10)})});
   },
   17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0)}),
   21: async ({site, node, key}) => {
@@ -129,10 +135,12 @@ const WRAPPER = {
 /** The orders of a trade with a matcher that ask for something. Core reads one for each of the `markets` passed. */
 const ORDER_SIZE = 18;
 const TRADE_ACCOUNTS = 7;
-function ordersOf(data, markets) {
+function ordersOf(data, markets, key) {
   if (data.length !== 1 + ORDER_SIZE * markets) throw new Error('a trade whose data are not one order for each market is not signed');
-  return Array.from({length: markets}, (_, i) => 1 + i * ORDER_SIZE).filter(at => u64(data, at + 2) > 0n)
-    .map(at => ({side: u8(data, at + 1) ? 'buys' : 'sells', contracts: u64(data, at + 2), worstPrice: u64(data, at + 10)}));
+  return Array.from({length: markets}, (_, i) => {
+    const at = 1 + i * ORDER_SIZE;
+    return {market: key(TRADE_ACCOUNTS + i), side: u8(data, at + 1) ? 'buys' : 'sells', contracts: u64(data, at + 2), worstPrice: u64(data, at + 10)};
+  }).filter(order => order.contracts > 0n);
 }
 
 /** Core's instructions of this line. */
@@ -144,7 +152,7 @@ const CORE = {
   14: ({key}) => step('winds the market down', {market: key(0)}),
   16: ({key}) => step('resolves the market', {market: key(0)}),
   17: ({key}) => step('claims the gain of a portfolio', {portfolio: key(1), market: key(0)}),
-  23: ({data, key, keys}) => step('trades against the pool', {portfolio: key(1), orders: ordersOf(data, keys - TRADE_ACCOUNTS)}),
+  23: ({data, key, keys}) => step('trades against the pool', {portfolio: key(1), orders: ordersOf(data, keys - TRADE_ACCOUNTS, key)}),
 };
 /** Core's instructions of the released line that its commands send. */
 const RELEASED_CORE = {
@@ -195,7 +203,7 @@ export async function describe(site, node, instructions, {released = false, term
     }
     const read = tables.get(programId)?.[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
-    summary.push(await read({site, node, data, key, terms, keys: keys.length, fund: account => accounts.push(account)}));
+    summary.push(await read({site, node, data, key, terms, released, keys: keys.length, fund: account => accounts.push(account)}));
   }
   return {summary, accounts};
 }

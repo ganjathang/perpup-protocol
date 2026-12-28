@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {ZERO_KEY} from './bytes.mjs';
+import {SYSTEM_PROGRAM as ZERO_KEY} from './addresses.mjs';
 import {afterClaim, asFound, givenUp, lastShares, markSteps, resolvedRedemption, settledFees, settlement} from './pool-values.mjs';
 
 test('a sum above 64 bits is not told as part of the buffer', () => {

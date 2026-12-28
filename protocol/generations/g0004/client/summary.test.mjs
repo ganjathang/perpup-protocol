@@ -20,7 +20,7 @@ test('a trade is told by its one order that asks for something, at each place am
   for (const market of MARKETS) {
     for (const buys of [false, true]) {
       const {summary} = await describe(SITE, {}, [close(market, buys)]);
-      const orders = [{side: buys ? 'buys' : 'sells', contracts: 77n, worstPrice: LIMIT}];
+      const orders = [{market, side: buys ? 'buys' : 'sells', contracts: 77n, worstPrice: LIMIT}];
       assert.deepEqual(summary, [{does: 'trades against the pool', portfolio: TAKER, orders}]);
     }
   }

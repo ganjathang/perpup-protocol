@@ -970,7 +970,7 @@ compute, accounts and bytes. The refused trades have the same result from both; 
 
 ## Getting out with a key and a public node
 
-`client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
+`client/exit-cli.mjs` lists a coin's markets, buys curve shares and moves what a wallet holds, using a public or private Solana node.
 It reads no service of ours. The node has to answer `getProgramAccounts`, which some public nodes restrict: where a node
 limits requests, does not list accounts or answers only in part, the client says so, says what to do and lists no
 holdings. A node can also leave accounts out without saying so: `status` prints its rows as JSON, `[]` included, and says
@@ -978,14 +978,16 @@ on stderr which node listed them. You need a current Node.js (no packages to ins
 Solana CLI key file (a JSON array of 64 numbers) with a little SOL for fees and rent. Run everything from
 `protocol/generations/g0004/client`.
 
+    node exit-cli.mjs markets --rpc URL --config site.json
     node exit-cli.mjs status --rpc URL --config site.json --wallet YOUR_ADDRESS
     node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json          # shows, signs nothing
     node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json --send   # signs and sends
 
 A dry run also takes `--wallet YOUR_ADDRESS` in place of the key file.
 
-`URL` is a node of the cluster, for Devnet `https://api.devnet.solana.com`. Public nodes limit requests: after
-`HTTP 429`, wait a minute and repeat.
+`URL` is a node of the cluster, for Devnet `https://api.devnet.solana.com`. In each rolling ten-second window the client
+allows up to 10 `getProgramAccounts` calls, 50 `getMultipleAccounts` calls and 250 total calls. Each
+`getMultipleAccounts` call asks for at most 50 accounts. After `HTTP 429`, wait a minute and repeat.
 
 ### The configuration
 
@@ -1014,8 +1016,8 @@ One file per coin. This one is the released generation (the third, on Devnet) wi
 | `dex`, `vault` | `protocol/devnet/releases/2026-12-24-g0003-bringup.json`, `accounts.dex` and `accounts.dexVault` | `solana account ADDRESS --url URL`: the DEX is owned by `core`, the vault by the token program. The client compares both with the release record. |
 | `quoteMint` | the release file, `quoteMint` (Devnet USDC) | `spl-token display ADDRESS --url URL` shows 6 decimals. |
 | `tokenProgram` | the SPL Token program | the same on every cluster |
-| `mint`, `epoch` | your coin, see below | the client refuses a mint and epoch that have no curve |
-| `terms` | only for a market of this line: see below | the client refuses terms that have no curve |
+| `mint` | your coin | Curve and Wrapper records list this coin at byte 16. |
+| `epoch`, `terms` | the selected offer and epoch, see below | The client derives the curve and checks its recorded terms. A g0003 configuration uses `epoch` alone. |
 
 The release file also names the cluster (`genesisHash`). Which programs to trust is your choice: the client only checks
 that the file fits together with what the chain records.
@@ -1023,17 +1025,28 @@ that the file fits together with what the chain records.
 The client knows the account layout of the released Core. For any other Core the configuration names it in one more field,
 `"layout": "g0003"` or `"layout": "g0004"`, the generation whose accounts the deployment has; without it the client names
 the field and stops. A command that names the DEX reads it first: `core` owns it, it has that layout, and its quote mint
-and vault are those of the file. `sell` and `reopen` read the curve alone and need neither.
+and vault are those of the file. `buy`, `sell` and `reopen` act on the curve without reading the DEX.
 
-A coin of this line can have several markets. Its terms name the one that is meant, with the target in base units:
+A coin of this line can have several markets. Set `"layout": "g0004"` and give the coin's `mint` for a coin-wide
+configuration. `markets` lists the coin's funding curves and graduated pools. Each row gives the curve address,
+epoch, target and both fees, and the pool and Core market addresses once the market has started. The total is the
+sum of active Core market ceilings, each valued at that market's recorded mark and divided by 1,000,000 to give
+USDC base units. The coin's depth beside it is `depthA + depthB` from its latest accepted reference in the head
+release's feed. `depthPostedSlot` identifies that reading. If there is no reference reading, both depth fields are null.
+
+In a coin-wide configuration `status` covers the listed markets and identifies the curve for each holding in them.
+For a market command, pass `--market` with the curve, pool or Core market address from the list. With one market the
+client can resolve it from the coin alone. When there are several it prints the choices and stops.
+The configuration can also select a market with `epoch` and `terms` together, with the target in base units:
 
 ```json
+  "epoch": 0,
   "terms": {"target": "500000000", "curveFee": 95, "tradingFee": 25}
 ```
 
-`curvesOf` of `client/curve-accounts.mjs` lists all curves of a coin with their terms. It asks a node for the records of the
-Curve with 648 bytes and the coin at byte 16, and refuses a record that does not stand at the address of its terms. A
-configuration of the released generation has no `terms`: there a coin has one curve for an epoch.
+An explicit `--market` selects the market for that invocation. `marketsOf(site, node)` in `client/markets.mjs` returns the
+same report as the CLI. The Curve listing uses 648-byte records, the Wrapper listing 640-byte records, both with the coin
+at byte 16. A configuration of the released generation uses the coin and epoch to select its curve.
 
 For the released generation, to find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
 
@@ -1045,6 +1058,9 @@ All amounts are whole numbers of the smallest unit. USDC, shares and contracts h
 USDC, `--shares 1000000` is one share. `--limit` is a price in the units of `markPrice`, which `status` shows with each
 position: the worst price you accept.
 
+- `buy` signs `--net` (the net amount requested), `--max-spend` (the most USDC paid including the fee and entry) and
+  `--min-shares` (the least shares received). The preview of an opening, buy or sale shows the coin, curve, epoch,
+  target, curve fee and trading fee.
 - `sell`, `redeem` and `request-redeem` need the least payment (`--min`), and `request-redeem` also the most unpaid gain
   you give up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
 - `--flags` of a redemption request: `4` (the default) is all or nothing. `0` lets the part that cannot be paid stay
@@ -1222,6 +1238,13 @@ one for each set of terms, and nobody's key sets or changes terms: the Register 
 | slot of the offer | Register | `"mnts"`, offer |
 | market record | Register | `"mkti"`, offer, epoch as `u16` |
 | pool | Wrapper | `"curv"`, curve, epoch as `u16` |
+| Core market (reservation) | Wrapper | `"mrkt"`, pool, reservation number as `u64` |
+| Adapter state | Wrapper | `"adpt"`, pool, reservation number as `u64` |
+| portfolio and matcher context | Wrapper | `"pfl_"`, pool; `"mctx"`, pool, `0` as `u32` |
+| coin reference and published price | Feed | `"mfix"`, coin; `"mfed"`, coin, price unit as `i8` |
+
+Use the canonical Solana program-derived address for each row, with the literal tags as ASCII, keys as their raw 32 bytes
+and integers in little-endian order. Read the reservation number at byte 488 of the pool record to derive its Core market.
 
 The Curve computes the offer from the terms in the instruction with the runtime's SHA-256 call and derives the address from
 it. It takes no digest from outside; an account that is not at that address is refused. Slot, epochs, the curve that a newer
