@@ -12,5 +12,6 @@ mod price {
     mod init;
     mod market;
     mod pyth;
+    mod replay;
     mod rules;
 }
