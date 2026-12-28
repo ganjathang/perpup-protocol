@@ -364,28 +364,34 @@ theorem filled {arr program b : UInt64} {s s0 t : SvmState} {f : UInt64 → Sola
   rw [i.same f10.1.ran 0 (by decide)] at go1
   exact ⟨z, f10, go1⟩
 
-/-- **`SettleFees`** writes three words of the pool, and only market, portfolio, fee escrow and vault besides. -/
-theorem fees_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 10) (own : Near s program)
-    (stack : 4096 ≤ s.stackSp.toNat) (run : settleFeesAlone arr program s = .ok () t) (spaced : Spaced room s arr 10)
-    (lens : Lengths room s arr 10) (kp : KeyApart s arr 0 [1, 2, 4, 6]) (km : KeyApart s arr 1 [2, 4, 6])
-        (kf : KeyApart s arr 2 [1, 4, 6]) :
-    IsPool s (role s arr 0) program ∧ Passes s t arr 10 0 [] [1, 2, 4, 6] := by
+/-- What `settleFeesAlone` has made when it calls `settleFees` in the state `z`: the block at `b`, with the accounts of the
+    instruction in it, and nothing written but new stack. -/
+structure Ready (room : UInt64 → Nat) (s z : SvmState) (arr program b : UInt64) : Prop where
+  pool : IsPool s (role s arr 0) program
+  block : Block z b
+  goes : Goes 472 room (Slots s arr 10) (Opens s arr 0 [1, 2, 4, 6]) (role s arr 0) s z
+  all : ∀ x ∈ used, ∃ j : UInt64, j.toNat < 10 ∧ acct z b x = role s arr j
+  at0 : acct z b Blk.pool = role s arr 0
+  at1 : acct z b Blk.market = role s arr 1
+  at2 : acct z b Blk.portfolio = role s arr 2
+  at4 : acct z b Blk.feeEscrow = role s arr 4
+  at6 : acct z b Blk.vault = role s arr 6
+  poolKey : KeyApart z b Blk.pool [Blk.market, Blk.portfolio, Blk.feeEscrow, Blk.vault]
+  marketKey : KeyApart z b Blk.market [Blk.portfolio, Blk.feeEscrow, Blk.vault]
+  portfolioKey : KeyApart z b Blk.portfolio [Blk.market, Blk.feeEscrow, Blk.vault]
+
+theorem fees_ready {arr program b p : UInt64} {o : Unit} {s z z1 z3 : SvmState} {room : UInt64 → Nat} (i : Input s arr 10)
+    (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 10) (lens : Lengths room s arr 10)
+    (kp : KeyApart s arr 0 [1, 2, 4, 6]) (km : KeyApart s arr 1 [2, 4, 6]) (kf : KeyApart s arr 2 [1, 4, 6])
+    (e : b.toNat + 104 = s.stackSp.toNat) (f : Filling s arr b z places) (pl : lpPool (role s arr 0) program z = .ok p z1)
+    (pb : paymentBindings b p program z1 = .ok o z3) : p = role s arr 0 + 88 ∧ Ready room s z3 arr program b := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
   have p0 : Account (role s arr 0) := i.acc 0 (by decide)
-  have size : Blk.size.toNat = 104 := rfl
-  unfold settleFeesAlone at run
-  obtain ⟨b, s0, al, run⟩ := bind_ok.mp run
-  obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by omega)
-  rw [size] at e us
-  obtain ⟨z, ⟨u1, sz, set1, words⟩, go1⟩ := filled i e sp us (setting_ok al) run
-  obtain ⟨_, z1, pl, go2⟩ := bind_ok.mp go1
+  obtain ⟨u1, sz, set1, words⟩ := f
   have r1 := u1.room; have r1' := u1.low
   obtain ⟨rfl, u2, isPool⟩ := pool_ok pl (by omega)
-  obtain ⟨_, z2, mb, go3⟩ := bind_ok.mp go2
-  rw [market_same mb] at go3
-  obtain ⟨_, z3, pb, go4⟩ := bind_ok.mp go3
   have r2 := u2.room; have r2' := u2.low
   have u3 := payment_uses pb (by omega)
   have u := (u1.trans u2).trans u3
@@ -423,51 +429,63 @@ theorem fees_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat
       rw [e, e']; exact i.apart j j' l l'
   have g1 : Goes 472 room (Slots s arr 10) (Opens s arr 0 [1, 2, 4, 6]) (role s arr 0) s z3 :=
     .uses u set (housed_slots i spaced lens) top p0
-  obtain ⟨status, reward, lp, buffer, fr⟩ := fees_runs block (by omega)
-  rw [b0] at fr
   have nm (j : UInt64) (l : j.toNat < 10) : readPubkey z3 (role s arr j + 8) = nameOf s arr j := g1.lets.names _ ⟨j, l, rfl⟩
   have n0 := nm 0 (by decide); have n1 := nm 1 (by decide); have n2 := nm 2 (by decide)
   have n4 := nm 4 (by decide); have n6 := nm 6 (by decide)
-  have apart (k : UInt64) : KeyApart z3 b k [Blk.market, Blk.portfolio, Blk.feeEscrow, Blk.vault] ↔
-    ∀ j ∈ [(1 : UInt64), 2, 4, 6], readPubkey z3 (acct z3 b k + 8) ≠ nameOf s arr j := by
-    unfold KeyApart
-    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    rw [show z3.readU64 (b + 8 * Blk.market) = _ from b2, show z3.readU64 (b + 8 * Blk.portfolio) = _ from b3,
-      show z3.readU64 (b + 8 * Blk.feeEscrow) = _ from b6, show z3.readU64 (b + 8 * Blk.vault) = _ from b8, n1, n2, n4, n6]
-  have g2 := Goes.fees (room := room) (V := Opens s arr 0 [1, 2, 4, 6]) (fr.2 _ _ go4) g1.lets.housed (fun x m => ?_)
-      (fun x m => ?_)
-    ((apart _).mpr ?_) ?_ ?_
-  · rw [b0] at g2
-    refine ⟨?_, (g1.trans g2 fun y m => ?_).passes i spaced⟩
-    · exact pool_back isPool u1 (near p0 top) own
-    · rcases m with rfl | ⟨j, m, rfl⟩
-      · exact ⟨0, by decide, rfl⟩
-      · exact ⟨j, by simp only [List.mem_cons, List.not_mem_nil, or_false] at m; rcases m with rfl | rfl | rfl | rfl <;> decide,
-          rfl⟩
-  · obtain ⟨j, l, e⟩ := all x m
-    exact ⟨j, l, e⟩
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl | rfl | rfl | rfl
-    · exact .inl b0
-    · exact .inr ⟨1, by simp, b2⟩
-    · exact .inr ⟨2, by simp, b3⟩
-    · exact .inr ⟨4, by simp, b6⟩
-    · exact .inr ⟨6, by simp, b8⟩
-  · rw [b0, n0]; exact kp
-  · intro j m
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rw [show z3.readU64 (b + 8 * Blk.market) = _ from b2, n1]
+  refine ⟨rfl, pool_back isPool u1 (near p0 top) own, block, g1, all, b0, b2, b3, b6, b8, fun j m => ?_, fun j m => ?_,
+    fun j m => ?_⟩ <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+  · rw [show z3.readU64 (b + 8 * Blk.pool) = _ from b0, n0]
+    rcases m with rfl | rfl | rfl | rfl
+    · rw [show z3.readU64 (b + 8 * Blk.market) = _ from b2, n1]; exact kp 1 (by simp)
+    · rw [show z3.readU64 (b + 8 * Blk.portfolio) = _ from b3, n2]; exact kp 2 (by simp)
+    · rw [show z3.readU64 (b + 8 * Blk.feeEscrow) = _ from b6, n4]; exact kp 4 (by simp)
+    · rw [show z3.readU64 (b + 8 * Blk.vault) = _ from b8, n6]; exact kp 6 (by simp)
+  · rw [show z3.readU64 (b + 8 * Blk.market) = _ from b2, n1]
     rcases m with rfl | rfl | rfl
     · rw [show z3.readU64 (b + 8 * Blk.portfolio) = _ from b3, n2]; exact km 2 (by simp)
     · rw [show z3.readU64 (b + 8 * Blk.feeEscrow) = _ from b6, n4]; exact km 4 (by simp)
     · rw [show z3.readU64 (b + 8 * Blk.vault) = _ from b8, n6]; exact km 6 (by simp)
-  · intro j m
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rw [show z3.readU64 (b + 8 * Blk.portfolio) = _ from b3, n2]
+  · rw [show z3.readU64 (b + 8 * Blk.portfolio) = _ from b3, n2]
     rcases m with rfl | rfl | rfl
     · rw [show z3.readU64 (b + 8 * Blk.market) = _ from b2, n1]; exact kf 1 (by simp)
     · rw [show z3.readU64 (b + 8 * Blk.feeEscrow) = _ from b6, n4]; exact kf 4 (by simp)
     · rw [show z3.readU64 (b + 8 * Blk.vault) = _ from b8, n6]; exact kf 6 (by simp)
+
+/-- **`SettleFees`** writes three words of the pool, and only market, portfolio, fee escrow and vault besides. -/
+theorem fees_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 10) (own : Near s program)
+    (stack : 4096 ≤ s.stackSp.toNat) (run : settleFeesAlone arr program s = .ok () t) (spaced : Spaced room s arr 10)
+    (lens : Lengths room s arr 10) (kp : KeyApart s arr 0 [1, 2, 4, 6]) (km : KeyApart s arr 1 [2, 4, 6])
+        (kf : KeyApart s arr 2 [1, 4, 6]) :
+    IsPool s (role s arr 0) program ∧ Passes s t arr 10 0 [] [1, 2, 4, 6] := by
+  have size : Blk.size.toNat = 104 := rfl
+  unfold settleFeesAlone at run
+  obtain ⟨b, s0, al, run⟩ := bind_ok.mp run
+  obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by omega)
+  rw [size] at e us
+  obtain ⟨z, f, go1⟩ := filled i e sp us (setting_ok al) run
+  obtain ⟨_, z1, pl, go2⟩ := bind_ok.mp go1
+  obtain ⟨_, z2, mb, go3⟩ := bind_ok.mp go2
+  rw [market_same mb] at go3
+  obtain ⟨_, z3, pb, go4⟩ := bind_ok.mp go3
+  obtain ⟨rfl, r⟩ := fees_ready i own stack spaced lens kp km kf e f pl pb
+  have q := r.goes.ran.room
+  obtain ⟨status, reward, lp, buffer, fr⟩ := fees_runs r.block (by omega)
+  rw [r.at0] at fr
+  have g2 := Goes.fees (room := room) (V := Opens s arr 0 [1, 2, 4, 6]) (fr.2 _ _ go4) r.goes.lets.housed r.all (fun x m => ?_)
+    r.poolKey r.marketKey r.portfolioKey
+  · rw [r.at0] at g2
+    refine ⟨r.pool, (r.goes.trans g2 fun y m => ?_).passes i spaced⟩
+    rcases m with rfl | ⟨j, m, rfl⟩
+    · exact ⟨0, by decide, rfl⟩
+    · exact ⟨j, by simp only [List.mem_cons, List.not_mem_nil, or_false] at m; rcases m with rfl | rfl | rfl | rfl <;> decide,
+        rfl⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl
+    · exact .inl r.at0
+    · exact .inr ⟨1, by simp, r.at1⟩
+    · exact .inr ⟨2, by simp, r.at2⟩
+    · exact .inr ⟨4, by simp, r.at4⟩
+    · exact .inr ⟨6, by simp, r.at6⟩
 
 /-! ### ClaimFees -/
 

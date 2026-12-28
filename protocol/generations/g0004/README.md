@@ -360,7 +360,7 @@ Requests, lots, locks, cohorts and their rules are the released ones, and so are
 `LpModel.lean` of `sources/proofs/` restates the released arithmetic and request model for these rules,
 `LpDecision.lean` the decision of an execution, `LpPots.lean` who gets what, and `LpRuns.lean` accepted runs of the
 functions of the program. `LpCollected.lean` is about the collection of a settled lot, `LpFeesSettled.lean` about a whole fee
-settlement, from the single calls in `LpFeeCalls.lean`; `LpCreated.lean` is about the creation of a record and
+settlement, from the single calls in `LpFeeCalls.lean`, and `LpFeesMet.lean` about the instructions that settle fees on their way; `LpCreated.lean` is about the creation of a record and
 `LpCohortSettled.lean` about the settlement of an epoch's locked shares; `LpRedeemed.lean`, `LpReturned.lean`, `LpExecuted.lean`,
 `LpRedeemValue.lean` and `LpRequested.lean` are about the redemption of shares; `LpPassing.lean`, `LpCancelled.lean`,
 `LpTerminal.lean`, `LpDeposited.lean`, `LpAsked.lean` and `LpLeaving.lean` are about nine instructions that leave the locked
@@ -401,6 +401,7 @@ conditions only:
 | `settle_keeps_other`, `settle_keeps_covered` | program, `settleFees` | accepted run under the premises below: every account that is not the pool and that no order names as writable keeps its header except lamports and its first 4,104 data bytes, so requests, lots and epoch records stay. The release escrow's balance and the recorded unpaid amount stay, so it covers the amount if it did before |
 | `settle_keeps_treasury` | program, `settleFees` | the same, and the fee escrow's balance and the treasury's part have a sum below 2^64, which the program does not check: if the balance covered what the pool holds for the treasury, it does afterwards |
 | `refresh_runs`, `refresh_keeps` | program, `callRefresh` | any run: at most one call, Core's Refresh of portfolio and market. Accepted run under the premises below: every account that the call does not name as writable keeps the same bytes as above, the pool among them |
+| `fees_meets`, `orphan_meets`, `terminal_meets`, `cohort_meets`, `request_meets` | program, `settleFeesAlone`, `recoverOrphan`, `redeemResolved`, `settleLocked` and `executeLpRequest`, the instructions that call `settleFees` | **They call it where the premises below hold.** Accepted run whose accounts have the layout that the loader makes: put in the place of `settleFees` any function that does the same as `settleFees` in every state in which the premises of the statements about it hold for an accepted run (`Met`), and that may do anything elsewhere (`Agrees`), and the instruction still runs to the same end. So whatever those statements say of a fee settlement holds of the one inside an accepted instruction. `holes` and `request_hole` say that the instructions with `settleFees` in that place are the released functions, by definition or by the split of the checks. For `executeLpRequest` it covers deposits and redemptions; a run that returns the request does not settle fees. The market may be gone or not: the statements about what is booked ask for one that is not |
 | `settling_met` | program, `settleFees` | none: the premises of the statements about `settleFees` hold in a concrete state, with a stand-in for Core. That the run from it is accepted is evaluated by `#guard`, not proved |
 | `create_within`, `create_keeps` | program, `createRecord` | any run: it orders at most three calls to the System program, in this sequence: Transfer of the lamports that the address lacks, none if it lacks none, then Allocate with the size and Assign. The funding target is the `fund` argument. Accepted run under the premises below: Assign names the supplied program id, and every other account that meets the spacing and key conditions keeps its header except lamports and its first 4,104 data bytes. What the new account holds, how long it is and who owns it afterwards is not checked by the program and not stated |
 | `settle_cohort_orders` | program, `settleLocked` | any run: it orders at most these calls, in this sequence: one of Core's ClaimResolved and Refresh or neither, the calls of `settle_orders`, those of `createRecord` for account 15, and Core's withdrawal of the payment into account 14; a payment of zero is no call. Accepted run: the checks listed in `Cohort` hold, whatever the called programs did: account 14 has the key that the pool records as release escrow, the payment is the locked shares' part of the equity rounded down, at most the available quote, and the locked shares' part of a pending-profit value rounds to zero. The figures are those that this run read: its steps up to the reading of the values, fee settlement included, lead from the entry to the state `Plan.values`, the values are read there, and the payment is computed from them (`Traced`) |
@@ -473,6 +474,11 @@ amount is not zero. Those about `collectLocked` have further premises, about the
 - For `settleFees` and `callRefresh`: the pool block lies above the stack and below the accounts, the ten accounts of it that
   they use are the same account or do not overlap (`Block`), and 3,104 bytes of stack are free, 400 for `callRefresh`. The pool record that
   `settleFees` is given is the data of the block's pool.
+  The five instructions that settle fees meet these premises and those of the next point, except that the market is not gone
+  and that a further account lies beside the others (`Met`, `fees_meets` and the four others). They ask for the layout, the
+  recorded lengths and the differing keys of their own accounts, and for 8,192 bytes of stack, `SettleFees` for 4,096 and
+  `SettleLocked` for the premises of `settling_books`. For an accepted instruction these follow from the loader's state
+  (`Wrapper.accepted_ready`).
 - For what an accepted settlement books and keeps also (`Accepted`): the market is not gone, the accounts lie beside each
   other and the state records their lengths, as above. The keys of pool, market and portfolio are none of the keys of market, portfolio, fee escrow and
   vault, other than their own (`Distinct`). An account that is to stay lies beside those of the block, and if the block names
@@ -683,7 +689,6 @@ They leave open:
 - the buffer that a settlement withdraws after a claimed reward. It is what the market records after that claim; that
   the claim leaves the buffer alone is Core's part. In a resolved market without a reward it is the buffer at the entry; in a
   market that was not resolved it is zero.
-- that the instructions which settle fees on their way meet the premises above when they call `settleFees`.
 - what the System program does with the orders for a record, except for what is assumed above. That the account has the
   ordered length and belongs to this program is checked when a lot is collected from it, not when it is made.
 - where the money of a cohort's payment comes from, and which leg Core settles in ClaimResolved. The Wrapper compares the
