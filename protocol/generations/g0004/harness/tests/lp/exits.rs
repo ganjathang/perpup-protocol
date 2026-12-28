@@ -216,3 +216,38 @@ fn a_cohort_of_several_holders_is_paid_in_full() {
     }
     assert_eq!((sum, world.tokens(p.release_escrow), world.u(p.key, pol::UNPAID)), (payment, 0, 0));
 }
+
+/// The curve's price rises along the way and the pool pays every share the average: the same shares bring more in a sale
+/// just before the market starts than in a redemption right after it.
+#[test]
+fn a_late_sale_can_bring_more_than_a_redemption() {
+    let site = Site::with(named("mint A"), Offer { target: 1_000 * USDC, curve_fee: 80, ..OFFER }, 0);
+    let mut world = World::with_head(&[]);
+    world.run(|w| step_open_at(w, &site));
+    world.run(|w| step_buy(w, &site, "alice", site.terms.target));
+    world.init_reference(site.mint);
+    world.init_price(site.mint, 1);
+    world.pass(600);
+    world.run(|w| step_reopen(w, &site));
+    let shares = world.supply(site.shares(0)) / 100;
+    assert_eq!(shares, 2_000 * USDC);
+    let gained = |after: &World, before: &World| after.tokens(quote_of("alice")) - before.tokens(quote_of("alice"));
+
+    let mut sold = world.clone();
+    sold.run(|w| step_sell(w, &site, "alice", shares, false));
+    assert_eq!(gained(&sold, &world), 10_437_284);
+
+    world.round_at(&site, 5_000_000, DEPTH);
+    world.publish(&site);
+    world.must(&[world.ix_reserve(&site, 7)], &[]);
+    world.pass(1);
+    let g = world.graduation_of(site, 7);
+    world.must(&g.ixs(), &[]);
+    let p = g.pool;
+    assert_eq!((world.capital(&p), world.total(&p)), (1_000 * USDC, 100 * shares));
+    let before = world.clone();
+    let request = world.requests_redemption(&p, &redemption("alice", shares));
+    world.priced_round(&p);
+    world.executes(&p, request);
+    assert_eq!((gained(&world, &before), world.u(p.key, pol::LOCKED)), (10_000_000, 0));
+}

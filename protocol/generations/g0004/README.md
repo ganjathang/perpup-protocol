@@ -1264,8 +1264,11 @@ Curve do not change it, so a burned share's part of the pot stays with the rest.
 - **Sweep**, opcode 12, sent by anyone: the protocol's fifth, ownerless money and donations go to the treasury. Buffer, pot,
   pool part and reserve stay.
 - **Handover**, called by the Wrapper: refused with fewer shares in circulation than the target has USDC base units (1122).
-  The capital is the reserve with pot and pool part, but at most the supply, so that a share never starts below its value; the
-  market's buffer gets the rest.
+  The capital is the reserve with pot and pool part, but at most the supply: a share's smallest unit starts with at most one base
+  unit of USDC in the capital. The market's buffer gets the rest. **This is no promise about the last sale price.** The curve's
+  price rises along the way and the pool pays every share the average, so a sale of a few shares just before the start can bring
+  more than their redemption after it: 1 percent of the shares of a 1,000 USDC curve with a fee of 80 basis points, filled by
+  one purchase and reopened, sells for 10.437284 USDC and redeems for 10 USDC (`a_late_sale_can_bring_more_than_a_redemption`).
 
 Rounding favours the curve. `client/curve-money.mjs` is the reference model of these rules, `client/curve-quote.mjs` applies
 it to a record of the chain, and a purchase has this data of exactly 35 bytes (1152 otherwise):

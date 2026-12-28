@@ -106,6 +106,15 @@ test('the entry is at most a fifth of the amount rounded up, which for one unit 
   assert.deepEqual({pot: held.pot, fee, entry, total, minted}, {pot: 800n, fee: 1n, entry: 1n, total: 3n, minted: 199n});
 });
 
+test('a sale just before the start can bring more than the same shares have in the capital after it', () => {
+  const s = newCurve({target: 1_000n * USDC, curveFee: 80n});
+  const full = STEPS.reopen(purchase(s, {net: s.target, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, release: 1n}).state).state;
+  const shares = full.supply / 100n;
+  const {out, fee, part, total} = sale(full, {shares, minTotal: 0n, acceptZero: false});
+  assert.deepEqual({out, fee, part, total}, {out: 10_520_778n, fee: 84_167n, part: 673n, total: 10_437_284n});
+  assert.equal(shares * STEPS.handover(full).capital / full.supply, 10_000_000n);
+});
+
 test('a purchase that was signed before a reset lands after it within its limits', () => {
   const {steps} = curves.find(({name}) => name === 'reset after all shares were burned');
   const reset = steps.findIndex(({step}) => step === 'reset');
