@@ -401,6 +401,32 @@ end
 
 /-! ### The instruction -/
 
+/-- What the checks leave for the statements about a deposit: `Asked` about the entry, and `Front` behind them. -/
+theorem entered {arr program count way clock : UInt64} {priced : Bool} {s e : SvmState} {room : UInt64 → Nat} (i : Input s arr 21)
+    (stack : 8192 ≤ s.stackSp.toNat) (op : opened arr program count s = .ok (way, role s arr 14 + 88, clock, priced) e)
+    (us : Uses 912 s e) (c : Checked s arr program count) (party : Party e arr way)
+    (kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0) (spaced : Spaced room s arr 21) (lens : Lengths room s arr 21)
+    (alone : count ≠ 21 → role s arr 20 = role s arr 14) (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19])
+    (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
+    (kr : KeyApart s arr 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19]) :
+    Asked room s arr ∧ Front 912 room s arr way [] e := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have h1 := i.low; have h2 := i.high
+  have two : role s arr 14 ≠ role s arr 1 := fun q => by
+    have x := c.request.size
+    rw [q, c.accounts.pool.2.1] at x
+    exact absurd x (by decide)
+  have a : Asked room s arr := ⟨i, spaced, lens, kind, c.request.mark, two, alone (by
+    rw [c.plain fun q => absurd (kind.symm.trans q.1) (by decide)]; decide), kp, km, kf, kr⟩
+  have q := us.room; have q' := us.low
+  have at' (j : UInt64) (l : j.toNat < 21) : role e arr j = role s arr j := i.same us.ran j l
+  have high : Account (role s arr 14) := i.acc 14 (by decide)
+  have f : Front 912 room s arr way [] e := ⟨.uses us (setting_ok op) (housed_slots i spaced lens) (by omega) (i.acc 1 (by decide)),
+    ⟨party.low, by have := party.high; omega, party.pool.trans (at' 1 (by decide)), party.owner.trans (at' 15 (by decide)),
+      party.request.trans (at' 14 (by decide)), party.lot.trans (at' 20 (by decide))⟩,
+    fun y m => us.mem y (by have := high.1; have := m.1; omega)⟩
+  exact ⟨a, f⟩
+
 /-- **`ExecuteLpRequest` for a request to deposit** ends the request at position 14: it is closed or a receipt. The run writes the
     pool, this request and the accounts `written`, and the pool keeps its count of locked shares, its epoch and its unpaid amount.
     `count` is the number of accounts that the instruction has; with 20 the list repeats the request in the place of the lot, as the
@@ -417,19 +443,8 @@ theorem deposit_passes {arr program count : UInt64} {s t : SvmState} {room : UIn
   rw [request_split] at run
   obtain ⟨⟨way, r, clock, priced⟩, e, op, go⟩ := bind_ok.mp run
   obtain ⟨rfl, us, c, party⟩ := opened_ok op i (by omega) own
-  have two : role s arr 14 ≠ role s arr 1 := fun q => by
-    have x := c.request.size
-    rw [q, c.accounts.pool.2.1] at x
-    exact absurd x (by decide)
-  have a : Asked room s arr := ⟨i, spaced, lens, kind, c.request.mark, two, alone (by
-    rw [c.plain fun q => absurd (kind.symm.trans q.1) (by decide)]; decide), kp, km, kf, kr⟩
+  obtain ⟨a, f⟩ := entered i stack op us c party kind spaced lens alone kp km kf kr
   have q := us.room; have q' := us.low
-  have at' (j : UInt64) (l : j.toNat < 21) : role e arr j = role s arr j := i.same us.ran j l
-  have high : Account (role s arr 14) := i.acc 14 (by decide)
-  have f : Front 912 room s arr way [] e := ⟨.uses us (setting_ok op) (housed_slots i spaced lens) (by omega) (i.acc 1 (by decide)),
-    ⟨party.low, by have := party.high; omega, party.pool.trans (at' 1 (by decide)), party.owner.trans (at' 15 (by decide)),
-      party.request.trans (at' 14 (by decide)), party.lot.trans (at' 20 (by decide))⟩,
-    fun y m => us.mem y (by have := high.1; have := m.1; omega)⟩
   refine ⟨c.accounts.pool, c.request, ?_⟩
   dsimp only at go
   split at go

@@ -177,7 +177,7 @@ theorem part_kept {p o i q len : UInt64} {lo : Nat} {u : Unit} {s t : SvmState} 
   exact (store64_kept h1 a b).trans (store64_kept h2 c d)
 
 theorem start_kept {lo : Nat} {p o key : UInt64} {tag : UInt32} {bump : UInt8} {u : Unit} {s t : SvmState} (h : seedStart (p + o) tag bump key s = .ok u t)
-    (l : lo ≤ o.toNat) (w : o.toNat ≤ 1024) : Kept p lo s t := by
+    (l : lo ≤ o.toNat) (w : o.toNat ≤ 4096) : Kept p lo s t := by
   have ad (c : UInt64) (small : c.toNat ≤ 64) : (o + c).toNat = o.toNat + c.toNat := by rw [UInt64.toNat_add]; omega
   unfold seedStart at h
   obtain ⟨_, _, h1, h⟩ := bind_ok.mp h
@@ -190,7 +190,7 @@ theorem start_kept {lo : Nat} {p o key : UInt64} {tag : UInt32} {bump : UInt8} {
   all_goals simp [UInt64.toNat_add]
   all_goals omega
 
-theorem signer_kept {lo : Nat} {p o n v : UInt64} {s t : SvmState} (h : signerFor (p + o) n s = .ok v t) (l : lo ≤ o.toNat) (w : o.toNat ≤ 1024)
+theorem signer_kept {lo : Nat} {p o n v : UInt64} {s t : SvmState} (h : signerFor (p + o) n s = .ok v t) (l : lo ≤ o.toNat) (w : o.toNat ≤ 4096)
     (few : n.toNat ≤ 8) : Kept p lo s t := by
   unfold signerFor at h
   obtain ⟨_, _, h1, h⟩ := bind_ok.mp h
@@ -204,7 +204,7 @@ theorem signer_kept {lo : Nat} {p o n v : UInt64} {s t : SvmState} (h : signerFo
   all_goals simp [UInt64.toNat_add, UInt64.toNat_mul]
   all_goals omega
 
-theorem pool_kept {lo : Nat} {p o pool v : UInt64} {s t : SvmState} (h : poolSigns (p + o) pool s = .ok v t) (l : lo ≤ o.toNat) (w : o.toNat ≤ 900) :
+theorem pool_kept {lo : Nat} {p o pool v : UInt64} {s t : SvmState} (h : poolSigns (p + o) pool s = .ok v t) (l : lo ≤ o.toNat) (w : o.toNat ≤ 4000) :
     Kept p lo s t := by
   have n32' : (32 : UInt64).toNat = 32 := rfl
   have e32 : (o + 32).toNat = o.toNat + 32 := by rw [UInt64.toNat_add]; omega

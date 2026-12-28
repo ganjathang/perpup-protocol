@@ -290,6 +290,7 @@ for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpC
   MarketClosingChecks LpAssertedChecks LpWaitingChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses \
   CurvePlace CurveOnce VerifierReads LoaderGraduated LpTaken LoaderWrapperTaken; do prove "$module"; done
 prove MintProofs
+prove LpNoShare
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
 
