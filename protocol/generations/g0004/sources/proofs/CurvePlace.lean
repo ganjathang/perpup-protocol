@@ -147,7 +147,7 @@ instance (arr data : UInt64) : Reads (openAccounts arr data) := by
 instance (a : UInt64) : Reads (openMint a) := by only_reads [openMint, quoteKey]
 instance (a : UInt64) : Reads (absent a) := by only_reads [absent, systemKey]
 
-theorem opening_uses {a g : UInt64} {s t : SvmState} (h : openingTerms a s = .ok g t) (room : 136 ≤ s.stackSp.toNat) :
+theorem opening_uses {a data g : UInt64} {s t : SvmState} (h : openingTerms a data s = .ok g t) (room : 136 ≤ s.stackSp.toNat) :
     Uses 136 s t := by
   unfold openingTerms at h
   obtain ⟨_, v, k, h1⟩ := bind_ok.mp h

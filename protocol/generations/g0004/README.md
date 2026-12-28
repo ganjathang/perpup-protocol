@@ -800,6 +800,7 @@ changes nothing but the network fee. The most unpaid gain that a redemption give
 
 | Limit | Missed by one step |
 | --- | --- |
+| Curve: target and fee of an opening | another target, another fee, or the two swapped: refused (1199) before an account is created, also when the config changed after signing |
 | Curve: least shares of a buy | one share atom more: refused (1174) |
 | Curve: most USDC of a buy, for a purchase in the middle and for the one that fills the curve | one atom less, with the same least shares: refused (1174); without a minimum it takes no more than the maximum |
 | Curve: least payment of a sale | one atom more: refused (1178) |
@@ -1167,6 +1168,38 @@ market. New:
   the model's `MarkEmptied` to the handler, whose call `mark_asks` states.
 
 `MarkEmptied` and `Curve.Open` in one transaction, and the sizes, are measured by `harness/tests/reopen.rs`.
+
+### What an opening signs
+
+`Curve.Open`, opcode 0, carries the target and the fee that its sender expects. The Register's operator can change both
+in the config; the opening is then refused, instead of starting a curve on terms that its sender did not see.
+
+| Bytes | Value |
+| --- | --- |
+| 0 | opcode, 0 |
+| 1 to 32 | mint of the coin |
+| 33 to 34 | epoch, `u16` |
+| 35 to 42 | rent base, `u64` |
+| 43 to 50 | rent per byte, `u64` |
+| 51 to 58 | funding of the coin's slot, `u64` |
+| 59 to 66 | target in USDC base units, `u64` |
+| 67 to 74 | fee in basis points, `u64` |
+
+Numbers are little-endian. The data have exactly 75 bytes, any other length is refused (1152), also the 59 bytes of
+Generation 3. The thirteen accounts are the same. The Curve first checks the range of the config's values (1165), then
+that both equal the signed ones (1199, `OpeningChanged`), and only then creates accounts. `newCurve` of
+`client/reopen.mjs` returns the values that it read as `terms`; show these, and pass the same ones to `open`, which
+never reads them again. For the review before signing, `client/summary.mjs` reads them out of the built packet.
+
+No other instruction of the Curve takes a value of the config on behalf of a signer:
+
+| Instruction | Why nothing changes |
+| --- | --- |
+| `BuyV1` | names epoch, reset nonce, terms version and head version; target and fee come from the curve's record |
+| `SellV1` | reads no config; the fee comes from the curve's record and the least payment is signed |
+| `Reopen`, `RecoveryReset`, the restart after the last sale | read no config; the curve keeps the target and fee of its opening |
+| `Sweep` | reads no config; the treasury is compiled in |
+| `HandoverV1`, `FinalizeHandover` | called by the Wrapper; no value of the config becomes a term |
 
 ## From the loader to a function
 

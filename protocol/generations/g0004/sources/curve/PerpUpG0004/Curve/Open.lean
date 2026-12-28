@@ -12,8 +12,8 @@ namespace PerpUpG0004.Curve
 
 /-! Accounts: [0 payer S W, 1 curve W, 2 shareMint W, 3 escrow W, 4 feeEscrow W, 5 quote mint,
     6 token program, 7 system, 8 config, 9 mintSlot W, 10 Register program, 11 mint, 12 last
-    market record, overtaken funding curve W or system]. Data 59: mint @1, epoch @33, rentBase @35, rentPerByte @43,
-    slotFund @51. -/
+    market record, overtaken funding curve W or system]. Data 75: mint @1, epoch @33, rentBase @35, rentPerByte @43,
+    slotFund @51, and the terms the opener signed: target @59, fee in basis points @67. -/
 
 @[noinline] def openAccounts (arr data : Ptr) : SolanaM Unit := do
   requireToken (← acc arr 6)
@@ -37,13 +37,14 @@ namespace PerpUpG0004.Curve
   SolanaM.require (!(← keyIs key
     SOURCE_QUOTE_MINT_0 SOURCE_QUOTE_MINT_1 SOURCE_QUOTE_MINT_2 SOURCE_QUOTE_MINT_3)) errForbiddenMint
 
-/-- The config with target and fee inside the ranges compiled here. -/
-@[noinline] def openingTerms (config : AccountView) : SolanaM Ptr := do
+/-- The config with target and fee inside the ranges compiled here and equal to the signed ones. -/
+@[noinline] def openingTerms (config : AccountView) (data : Ptr) : SolanaM Ptr := do
   let g ← configRecord config errConfig
   let target ← loadU64 g Cfg.curveTarget
   let fee ← loadU64 g Cfg.curveFeeBps
   SolanaM.require (target >= TARGET_MIN && target <= TARGET_MAX) errOpeningTerms
   SolanaM.require (fee >= CURVE_FEE_MIN_BPS && fee <= CURVE_FEE_MAX_BPS) errOpeningTerms
+  SolanaM.require (target == (← loadU64 data 59) && fee == (← loadU64 data 67)) errOpeningChanged
   return g
 
 /-- What the four creations need. The seed key is first the mint, then the curve. -/
@@ -109,8 +110,8 @@ namespace PerpUpG0004.Curve
   pubkeyCopy (c + Crv.escrow) (← keyAt arr 3)
   pubkeyCopy (c + Crv.feeEscrow) (← keyAt arr 4)
   pubkeyCopy (c + Crv.payer) (← keyAt arr 0)
-  storeU64 c Crv.target (← loadU64 g Cfg.curveTarget)
-  storeU64 c Crv.feeBps (← loadU64 g Cfg.curveFeeBps)
+  storeU64 c Crv.target (← loadU64 data 59)
+  storeU64 c Crv.feeBps (← loadU64 data 67)
   storeU64 c Crv.termsVersion (← loadU64 g Cfg.paramsVersion)
   storeU64 c Crv.openedAt (← currentTime)
   startCurve c
@@ -158,7 +159,7 @@ namespace PerpUpG0004.Curve
 @[noinline] def openCurve (arr data program : Ptr) : SolanaM Unit := do
   openAccounts arr data
   openMint (← acc arr 11)
-  let g ← openingTerms (← acc arr 8)
+  let g ← openingTerms (← acc arr 8) data
   let new ← stackAlloc New.block
   openPrepare arr data program new
   openCreate arr data program new

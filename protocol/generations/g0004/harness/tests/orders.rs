@@ -47,6 +47,7 @@ include!("../../../g0003/harness/tests/register/model.rs");
 include!("../../../g0003/harness/tests/curve/model.rs");
 include!("../../../g0003/harness/tests/shared/platform.rs");
 include!("../../../g0003/harness/tests/curve/instructions.rs");
+include!("curve/opening.rs");
 include!("../../../g0003/harness/tests/shared/slots.rs");
 include!("../../../g0003/harness/tests/shared/runner.rs");
 include!("../../../g0003/harness/tests/shared/steps.rs");

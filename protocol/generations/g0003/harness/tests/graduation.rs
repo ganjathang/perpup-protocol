@@ -31,6 +31,7 @@ include!("register/model.rs");
 include!("curve/model.rs");
 include!("shared/platform.rs");
 include!("curve/instructions.rs");
+include!("curve/opening.rs");
 include!("shared/slots.rs");
 include!("shared/runner.rs");
 include!("shared/steps.rs");

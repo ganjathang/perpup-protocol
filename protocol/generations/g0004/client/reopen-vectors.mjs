@@ -28,7 +28,7 @@ process.stdout.write(JSON.stringify({
     {mint: record.mint, epoch: record.epoch, verifier: input.verifier, release: record.release, market: record.market, pool: record.pool, shareMint: record.shareMint})),
   open: built(open(platform, {
     mint: input.mint, epoch: answer.epoch ?? 0, payer: input.payer, rentBase: BigInt(input.rentBase), rentPerByte: BigInt(input.rentPerByte),
-    slotFund: BigInt(input.slotFund), lastInstance: slot ? slot.lastInstance : null,
+    ...(answer.terms ?? {target: 0n, feeBps: 0n}), slotFund: BigInt(input.slotFund), lastInstance: slot ? slot.lastInstance : null,
     // A curve in the slot can only be passed by its own address: the opening takes the slot from it.
     holder: slot && slot.fundingCurve !== '11111111111111111111111111111111' ? slot.fundingCurve : null,
   })),

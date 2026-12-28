@@ -17,7 +17,20 @@ const u64 = (data, at) => data.readBigUInt64LE(at);
 const step = (does, fields = {}) => ({does, ...fields});
 const funds = (what, size, lamports) => ({for: what, size, lamports});
 
+/** Sizes of the accounts that every opening creates, and of the coin's slot, which its first one creates. */
+const OPENING_SIZE = {curve: 576, 'share mint': 82, 'reserve escrow': TOKEN_ACCOUNT_SIZE, 'fee escrow': TOKEN_ACCOUNT_SIZE};
+const SLOT_SIZE = 160;
+const OPENING_BYTES = 75;
+
 const CURVE = {
+  0: ({data, key, fund}) => {
+    if (data.length !== OPENING_BYTES) throw new Error('an opening that does not name its target and fee is not signed');
+    const [base, perByte] = [u64(data, 35), u64(data, 43)];
+    for (const [what, size] of Object.entries(OPENING_SIZE)) fund(funds(what, size, base + perByte * BigInt(size)));
+    const epoch = data.readUInt16LE(33);
+    if (epoch === 0) fund(funds("coin's slot", SLOT_SIZE, u64(data, 51)));
+    return step('opens a curve', {curve: key(1), coin: key(11), epoch, targetUsdcBaseUnits: u64(data, 59), feeBps: u64(data, 67)});
+  },
   3: ({data, key}) => step('sells shares to the curve', {shares: u64(data, 1), from: key(3), leastUsdcBaseUnits: u64(data, 9), paidTo: key(6),
     acceptsNothing: u8(data, 17) === 1}),
   5: ({key}) => step('reopens the curve', {curve: key(0)}),

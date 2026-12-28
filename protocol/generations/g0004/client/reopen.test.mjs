@@ -3,12 +3,16 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {marketInstanceAddress, mintSlotAddress} from '../../g0003/client/addresses.mjs';
-import {decodeMarketRecord, hasNoShares, markEmptied, newCurve, sharesOfPool} from './reopen.mjs';
+import {decodeMarketRecord, hasNoShares, markEmptied, newCurve, open as opening, sharesOfPool} from './reopen.mjs';
+import {SITE} from './exit-fixtures.mjs';
+import {describe} from './summary.mjs';
 
 const NOBODY = '11111111111111111111111111111111';
 const HELD = 'So11111111111111111111111111111111111111112';
-const config = {head: HELD, headVersion: 2n};
+const config = {head: HELD, headVersion: 2n, curveTarget: 500_000_000n, curveFeeBps: 95n};
+const terms = {target: 500_000_000n, feeBps: 95n};
 const slot = (extra = {}) => ({lastEpoch: 0, fundingCurve: NOBODY, lastReleaseSeq: 2n, ...extra});
 const open = {resolved: 0, emptied: 0};
 const none = {supply: 0n, locked: 0n, pendingRedeem: 0n, owed: 0n};
@@ -16,15 +20,15 @@ const some = {...none, supply: 1n};
 const state = extra => ({config, slot: slot(), record: open, shares: some, terminal: false, holder: null, ...extra});
 
 test('the coin of an emptied or finished market gets its next epoch', () => {
-  assert.deepEqual(newCurve(state({slot: null})), {possible: true, next: 'open', epoch: 0});
+  assert.deepEqual(newCurve(state({slot: null})), {possible: true, next: 'open', epoch: 0, terms});
   for (const record of [{resolved: 1, emptied: 0}, {resolved: 0, emptied: 1}]) {
-    assert.deepEqual(newCurve(state({record})), {possible: true, next: 'open', epoch: 1});
+    assert.deepEqual(newCurve(state({record})), {possible: true, next: 'open', epoch: 1, terms});
   }
-  assert.equal(newCurve(state({config: {head: HELD, headVersion: 3n}})).next, 'open');
+  assert.equal(newCurve(state({config: {...config, headVersion: 3n}})).next, 'open');
 });
 
 test('a pool without a share asks for the mark, and one share in any field blocks', () => {
-  assert.deepEqual(newCurve(state({shares: none})), {possible: true, next: 'markEmptied', epoch: 1});
+  assert.deepEqual(newCurve(state({shares: none})), {possible: true, next: 'markEmptied', epoch: 1, terms});
   for (const field of Object.keys(none)) {
     const shares = {...none, [field]: 1n};
     assert.equal(hasNoShares(shares), false);
@@ -36,7 +40,7 @@ test('a pool without a share asks for the mark, and one share in any field block
 test('a curve in the slot blocks unless a later release overtook it', () => {
   const held = version => state({slot: slot({fundingCurve: HELD}), holder: {headVersion: version}, record: null, shares: null});
   for (const version of [0n, 2n]) assert.equal(newCurve(held(version)).reason, 'curveOpen');
-  assert.deepEqual(newCurve(held(1n)), {possible: true, next: 'open', epoch: 1});
+  assert.deepEqual(newCurve(held(1n)), {possible: true, next: 'open', epoch: 1, terms});
   assert.equal(newCurve(state({config: {head: NOBODY, headVersion: 0n}})).reason, 'noRelease');
   assert.equal(newCurve(state({slot: slot({lastEpoch: 65535})})).reason, 'lastEpoch');
 });
@@ -70,4 +74,45 @@ test('MarkEmptied names seven accounts and no signer', () => {
   assert.equal(ix.keys[0].pubkey, mintSlotAddress(HELD, HELD));
   assert.equal(ix.keys[1].pubkey, marketInstanceAddress(HELD, HELD, 3));
   assert.deepEqual([...ix.data], [13]);
+});
+
+const PLATFORM = {curve: SITE.curve, register: SITE.register, quoteMint: SITE.quoteMint, tokenProgram: SITE.tokenProgram};
+const opened = {mint: SITE.mint, epoch: 0, payer: HELD, rentBase: 890_880n, rentPerByte: 6_960n, slotFund: 2_004_480n, lastInstance: null};
+
+/** The packet read by the layout of the Curve, without the client's own helpers. */
+function readOpening(data) {
+  const view = new DataView(Uint8Array.from(data).buffer);
+  return {size: view.byteLength, opcode: view.getUint8(0), mint: Buffer.from(data.subarray(1, 33)).toString('hex'), epoch: view.getUint16(33, true),
+    rentBase: view.getBigUint64(35, true), rentPerByte: view.getBigUint64(43, true), slotFund: view.getBigUint64(51, true),
+    target: view.getBigUint64(59, true), feeBps: view.getBigUint64(67, true)};
+}
+
+test('the packet of an opening carries the target and the fee that the opener saw', async () => {
+  const seen = newCurve(state({slot: null})).terms;
+  const ix = opening(PLATFORM, {...opened, ...seen});
+  assert.deepEqual(readOpening(ix.data), {size: 75, opcode: 0, mint: decodeBase58(SITE.mint, 32).toString('hex'), epoch: 0, rentBase: 890_880n,
+    rentPerByte: 6_960n, slotFund: 2_004_480n, target: 500_000_000n, feeBps: 95n});
+  assert.equal(ix.keys.length, 13);
+  // What is shown before signing is read out of that packet.
+  const {summary, accounts} = await describe(SITE, {}, [ix]);
+  assert.deepEqual(summary, [{does: 'opens a curve', curve: ix.keys[1].pubkey, coin: SITE.mint, epoch: 0, targetUsdcBaseUnits: 500_000_000n, feeBps: 95n}]);
+  assert.deepEqual(accounts.map(({size, lamports}) => [size, lamports]),
+    [...[576, 82, 165, 165].map(size => [size, 890_880n + 6_960n * BigInt(size)]), [160, 2_004_480n]]);
+});
+
+test('a later config changes neither the terms that were read nor a packet built from them', () => {
+  const held = {...config};
+  const {terms: seen} = newCurve(state({slot: null, config: held}));
+  Object.assign(held, {curveTarget: 1n, curveFeeBps: 80n});
+  assert.deepEqual(seen, terms);
+  const {target, feeBps} = readOpening(opening(PLATFORM, {...opened, ...seen}).data);
+  assert.deepEqual({target, feeBps}, terms);
+});
+
+test('an opening without its target or fee is not built, and one with the released length is not told', async () => {
+  for (const missing of ['target', 'feeBps']) assert.throws(() => opening(PLATFORM, {...opened, ...terms, [missing]: undefined}), RangeError);
+  const ix = opening(PLATFORM, {...opened, ...terms});
+  for (const data of [ix.data.subarray(0, 59), Buffer.concat([ix.data, Buffer.alloc(1)])]) {
+    await assert.rejects(describe(SITE, {}, [{...ix, data}]), /does not name its target and fee/);
+  }
 });

@@ -3,19 +3,20 @@
 
 // A coin whose pool has no share left gets a new curve: the Register's mark, the market record that
 // carries it, and which step anyone can send next. Layouts, seeds and the other instructions of the
-// Register and the Curve are the released ones; the builders take the program from `platform`.
+// Register and the Curve are the released ones, but for the opening; the builders take the program from `platform`.
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {marketInstanceAddress, mintSlotAddress} from '../../g0003/client/addresses.mjs';
 import {pack, unpack} from './bytes.mjs';
 import {readonly, writable} from './instructions/metas.mjs';
 
-export {open} from '../../g0003/client/instructions/curve.mjs';
+export {open} from './instructions/curve.mjs';
 export {clearRecommendation, markResolved, recommendMarket} from '../../g0003/client/instructions/register.mjs';
 
 export const OP = {markEmptied: 13};
 /** The codes that are new here; the others are the released ones. */
 export const ERRORS = {
   register: {1278: 'AlreadyEmptied', 1279: 'MarketEmptied'},
+  curve: {1199: 'OpeningChanged'},
   verifier: {1530: 'ShareMint', 1531: 'ShareSupply', 1532: 'LockedShares', 1533: 'PendingShares', 1534: 'OwedShares'},
 };
 
@@ -59,14 +60,16 @@ export const hasNoShares = shares => shares.supply === 0n && shares.locked === 0
  * `slot.lastInstance`, `shares` what `sharesOfPool` reads of its pool, and `terminal` whether Core's
  * market of it is resolved or gone.
  * `next` is `open`, `markEmptied` (the opening fits into the same transaction), `markResolved` or null.
+ * `terms` are the target and the fee that `config` gives the next curve: what the opener is shown and signs.
  */
 export function newCurve({config, slot, holder, record, shares, terminal}) {
   const blocked = (reason, detail) => ({possible: false, next: null, reason, ...detail});
   if (config.head === NOBODY) return blocked('noRelease');
-  if (slot === null) return {possible: true, next: 'open', epoch: 0};
+  const terms = {target: config.curveTarget, feeBps: config.curveFeeBps};
+  if (slot === null) return {possible: true, next: 'open', epoch: 0, terms};
   if (slot.lastEpoch === MAX_EPOCH) return blocked('lastEpoch');
   const epoch = slot.lastEpoch + 1;
-  const ready = next => ({possible: true, next, epoch});
+  const ready = next => ({possible: true, next, epoch, terms});
   if (slot.fundingCurve !== NOBODY) {
     // A curve bound to an older release is overtaken: the slot is taken from it.
     const overtaken = holder.headVersion !== 0n && holder.headVersion < config.headVersion;

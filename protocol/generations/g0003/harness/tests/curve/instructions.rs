@@ -62,7 +62,8 @@ fn ix_mark_resolved(site: &Site, release: Address, market: Address, pool: Addres
 
 // Curve
 
-fn ix_open(world: &World, site: &Site) -> Instruction {
+/// The opening with `terms` behind the fields that every line has; `ix_open` of a line is in its `curve/opening.rs`.
+fn ix_open_with(world: &World, site: &Site, terms: &[u64]) -> Instruction {
     let (base, per_byte) = world.rent_terms();
     let slot = world.data(slot_key(site.mint));
     // The curve that holds the slot, or the last market record.
@@ -70,7 +71,7 @@ fn ix_open(world: &World, site: &Site) -> Instruction {
     let mut d = vec![0u8];
     d.extend(site.mint.as_ref());
     d.extend(site.epoch.to_le_bytes());
-    for v in [base, per_byte, world.rent(160)] { d.extend(v.to_le_bytes()); }
+    for v in [base, per_byte, world.rent(160)].iter().chain(terms) { d.extend(v.to_le_bytes()); }
     curve_ix(d, vec![ws(opener().pubkey()), w(site.key), w(site.shares(0)), w(site.escrow()), w(site.fee_escrow()), r(quote()), r(TOKEN), r(SYSTEM),
         r(config_key()), w(slot_key(site.mint)), r(register()), r(site.mint), last])
 }

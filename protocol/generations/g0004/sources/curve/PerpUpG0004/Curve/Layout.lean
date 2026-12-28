@@ -85,6 +85,7 @@ abbrev errResetSupply : UInt64 := 1193
 abbrev errForbiddenMint : UInt64 := 1194
 abbrev errUnfunded : UInt64 := 1197
 abbrev errOvertaken : UInt64 := 1198
+abbrev errOpeningChanged : UInt64 := 1199
 
 /-! ### Compiled constants (2.1) -/
 abbrev BPS : UInt64 := 10000
