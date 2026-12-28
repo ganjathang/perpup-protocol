@@ -8,6 +8,8 @@ use solana_address::Address;
 use solana_instruction::{AccountMeta, Instruction};
 use solana_signer::Signer;
 
+use generation_4_harness::more_fee;
+
 use crate::lean;
 use crate::compiled;
 use crate::wallet::{profile, through_wallet};
@@ -146,7 +148,8 @@ fn cut(held: u64, others: u64, stays: u64, long: bool, buffer: bool) -> (World, 
     let mut w = world();
     let (holder, other, stayer) = (w.owner(RICH), w.owner(RICH), w.owner(RICH));
     if buffer { w.donate(24, &stayer, 100 * ONE); }
-    let poor = w.owner((held + others - stays) * 35 / 100);
+    let opens = held + others - stays;
+    let poor = w.owner(opens * 35 / 100 + more_fee(opens));
     pair(&mut w, &poor, &holder, held);
     if others > stays { pair(&mut w, &poor, &other, others - stays); }
     if stays > 0 { pair(&mut w, &stayer, &other, stays); }

@@ -802,6 +802,8 @@ the amounts, and for a run that stops at an assertion what there was up to then.
 The suites take the trading fee of their offer and of their markets from one parameter: `HARNESS_TRADING_FEE_BPS` at the time
 they are compiled, 10 to 1,000, and 10 without it. `harness/tests/graduation/fees.rs` starts markets at 10, 11, 500, 999 and
 1,000 basis points in every run, trades in them, and shows that a market with another fee than its curve does not start.
+Compiled with 1,000, every suite passes but `orders.rs`: its runs take the same steps with the same refusals and their books
+balance, but the amounts that they must end with are written down for 10 basis points.
 
 The Wrapper takes the capital of a market from the paid capital of the curve's record, for the deposit, the matcher's
 quantities and the checks, and the Verifier compares it. The Curve pays the reserve and no more. So that a larger capital is
@@ -812,7 +814,7 @@ tested as well, the build makes a second Curve for the harness only, `extra_capi
 | `a_market_starts_and_trades_at_the_fee_of_its_curve`, `a_market_with_another_fee_does_not_start` | five fees from 10 to 1,000 basis points; every other fee in the market, or in the Verifier's data, is refused (1386) |
 | `a_market_starts_with_the_capital_that_was_paid`, `a_market_does_not_start_with_another_capital` | up to three times the reserve on top, at both ends of the fee; one atom more or less than the record says, or quantities from the reserve, is refused (1401, 1410, 1581) |
 | `a_pool_with_more_capital_lives_and_everybody_gets_out` | deposit, trade, redemption, wind-down and the last share out, at both ends of the fee; nothing is left in the pool |
-| `no_round_of_trades_takes_the_fee_out_of_the_pool` | the pool pays the fee too when it takes over what somebody closes, and gets four fifths of it back; after each full round it has more than before, and the traders less |
+| `no_round_of_trades_takes_the_fee_out_of_the_pool` | the pool pays the fee too when it takes over what somebody closes, and gets four fifths of it back: at 1,000 basis points such a step costs it about 1.8 percent of the value taken over, less than it got when the position was opened. After each full round it has more than before, and the traders less |
 | `the_fee_is_paid_on_top_of_the_margin` | the least money for a position is margin, distance and fee; the position then closes without a fee, and is taken over at the same price at both ends of the fee |
 
 ### Two offers of one coin

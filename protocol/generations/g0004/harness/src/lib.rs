@@ -22,6 +22,10 @@ pub const TRADING_FEE_BPS: u64 = match option_env!("HARNESS_TRADING_FEE_BPS") {
 /// A trading fee next to it, inside the range as well.
 pub const OTHER_TRADING_FEE_BPS: u64 = if TRADING_FEE_BPS == 1_000 { 999 } else { TRADING_FEE_BPS + 1 };
 
+/// What the fee for opening contracts of this value is above the one at 10 basis points. The suites that give a trader
+/// little money on purpose add it, so that the same money is left after the opening at every fee.
+pub const fn more_fee(value: u64) -> u64 { value * (TRADING_FEE_BPS - 10) / 10_000 }
+
 /// The upstream programs, by the variable that names each.
 const UPSTREAM: [(&str, &str); 2] = [("PERPUP_CORE_ELF", "percolator.so"), ("PERPUP_ADAPTER_ELF", "oracle_adapter.so")];
 

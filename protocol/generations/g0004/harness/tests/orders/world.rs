@@ -5,8 +5,10 @@
 
 const HOLDERS: [&str; 3] = ["alice", "bob", "carol"];
 const TRADERS: [&str; 3] = ["tom", "sue", "vera"];
+/// The value of the first pool's largest opening: a fifteenth of its capital.
+const FIRST_FILL: u64 = TARGET / 15;
 /// What each trader puts in. Tom's is just above the margin of his position.
-const PAID_IN: [u64; 3] = [12 * USDC, 100 * USDC, 100 * USDC];
+const PAID_IN: [u64; 3] = [12 * USDC + more_fee(FIRST_FILL), 100 * USDC, 100 * USDC];
 /// The number of every request and lot of the runs.
 const NONCE: u32 = 1;
 const LOT: u32 = 7;
