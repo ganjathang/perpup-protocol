@@ -1080,6 +1080,9 @@ burned and kept, payment, fee, unpaid gain and buffer given up. It shows the lim
 for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. The buffer given up has no signed limit.
 Where burning the last shares would leave unpaid gain or buffer, the estimate has the plain fields `sharesToKeep` and
 `sharesToKeepCapped`. The preview gives the reason for an estimated return or an unavailable quote.
+The signed limits and `atCurrentMark` come from one reading of the pool, one simulation (`client/pool-snapshot.mjs`);
+`pricedAt` names its slot, the mark and, where the shares are priced at a look, the look. While a pool priced from a
+pool has a position, that simulation has to take the look itself: a look that is only stored gives no figures.
 Execution uses the pool and price at execution time. If the request has expired or the market has ended, the summary
 names the reason and the asset returned in full (USDC for deposits, shares for redemptions). Where a request cannot be
 filled as signed, `atCurrentMark` names why and the summary says that the holder's execution gives back what went in. A direct redemption of an ended market charges no exit fee.

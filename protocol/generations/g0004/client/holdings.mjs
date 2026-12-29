@@ -10,8 +10,9 @@ import {isCurrent, listedMarkets, otherReleaseRow, sidesOf} from './markets.mjs'
 import {resolvedRedemption} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
-import {currentPoolValues, depositPreview, recordsOf, redemptionPreview} from './pool-commands.mjs';
-import {CORE_INSOLVENT, behindPrices, liquidates, portfolioAfter, portfolioFrom, portfolioOf, pricesFor, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {recordsOf} from './pool-commands.mjs';
+import {depositPreview, poolView, redemptionPreview} from './pool-snapshot.mjs';
+import {CORE_INSOLVENT, behindPrices, liquidates, portfolioAfter, portfolioFrom, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {again, present, readable} from './reads.mjs';
 import {OWN_EXECUTION, answer, executionReturnReason, requestRows, waits} from './requests.mjs';
 import * as lp from './instructions/lp.mjs';
@@ -201,14 +202,15 @@ async function readHoldings(site, node, wallet, shared = {}) {
       ...await releasedRows(older, node, wallet, released, await inCore(older, node, wallet, clock))];
   }
   const found = [];
+  const view = pool && poolView(site, node, wallet, pool);
   if (curve) {
     const usual = tokenAccountOf(wallet, curve.shareMint);
     const shares = await tokenAccounts(node, wallet, curve.shareMint, shared.tokens);
     let liquidity;
     if (shares.length && pool?.found.state === 'active') {
-      const {values, reason, markPrice} = await currentPoolValues(site, node, wallet, pool);
+      const {values, reason, pricedAt} = await view.snapshot();
       liquidity = values ? {freeUsdcBaseUnits: values.available, reservedUsdcBaseUnits: values.reserve, poolEquityUsdcBaseUnits: values.equity,
-        positionValueUsdcBaseUnits: values.value, markPrice} : {unavailable: reason};
+        positionValueUsdcBaseUnits: values.value, markPrice: pricedAt.markPrice} : {unavailable: reason};
     }
     for (const {address, amount, account} of shares) {
       const [mint] = pool ? [null] : await node.load([curve.shareMint]);
@@ -225,12 +227,12 @@ async function readHoldings(site, node, wallet, shared = {}) {
   if (!pool) return found;
   for (const record of await recordsOf(site, node, 'request', pool.pool, wallet)) {
     const trial = async () => (await behindPrices(site, node, wallet,
-      (await pricesFor(site, node, wallet, [await portfolioOf(site, node, pool.portfolio)], pool.market)).steps,
+      (await view.prices()).steps,
       [lp.executeRequest(pool, {payer: wallet, request: record.address, record})], [record.address])).code;
     const rows = await requestRows(pool.raw, pool.found.state, record.address, record, clock, trial);
     const preview = !executionReturnReason(pool.found.state, record, clock.slot) && rows.some(row => row.send === 'execute')
-      && await (record.kind === REQUEST_KIND.deposit ? depositPreview(site, node, wallet, pool, record)
-        : redemptionPreview(site, node, wallet, pool, {...record, shares: record.amount}));
+      && (record.kind === REQUEST_KIND.deposit ? depositPreview(await view.snapshot(), record)
+        : redemptionPreview(await view.snapshot(), {...record, shares: record.amount}));
     found.push(...rows.map(row => ({...row, pool: pool.pool, market: pool.market,
       ...(preview?.returnReason && row.send === 'execute' && {waits: waits(`${preview.returnReason}. Your execute: ${OWN_EXECUTION}`)})})));
   }

@@ -13,6 +13,7 @@ import * as lp from './instructions/lp.mjs';
 import {RELEASED} from './lines.mjs';
 import {requestAddress} from './addresses.mjs';
 import {POOL_COMMANDS} from './pool-commands.mjs';
+import {poolView} from './pool-snapshot.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {endInstructions} from './released-end.mjs';
 import {releasedInstructions} from './released.mjs';
@@ -48,8 +49,10 @@ const unlisted = state => ({list: async () => [], load: async keys => keys.map(k
   (key === requestAddress(SITE.wrapper, POOL, WALLET, 3) ? request(state) : null))});
 
 const LINES = {
-  'this line': (node, command, args) => POOL_COMMANDS[command](SITE, node, WALLET, args, {...POOL_ACCOUNTS, price: address(69),
-    record: {}}),
+  'this line': (node, command, args) => {
+    const pool = {...POOL_ACCOUNTS, price: address(69), record: {}};
+    return POOL_COMMANDS[command](SITE, node, WALLET, args, pool, poolView(SITE, node, WALLET, pool));
+  },
   'the released line': (node, command, args) => releasedInstructions(SITE, node, WALLET, command, args,
     {record: {}, key: POOL, context: POOL_ACCOUNTS}),
 };

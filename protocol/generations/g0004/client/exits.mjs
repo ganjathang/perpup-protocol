@@ -14,7 +14,8 @@ import {decodeConfig} from './curve-accounts.mjs';
 import {quotePurchase} from './curve-quote.mjs';
 import {sale} from './curve-sale.mjs';
 import {isCurrent, selectMarket} from './markets.mjs';
-import {POOL_COMMANDS, depositPreview, redemptionPreview} from './pool-commands.mjs';
+import {POOL_COMMANDS} from './pool-commands.mjs';
+import {poolView} from './pool-snapshot.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {fits} from './packet.mjs';
 import {need, refusal} from './refreshed.mjs';
@@ -157,13 +158,15 @@ async function instructionsFor(site, node, wallet, command, args, found) {
   if (command === 'sell') return sellOnCurve(site, node, wallet, all, curve);
   if (found.released) return releasedInstructions(site, node, wallet, command, all, found.released);
   if (!POOL_COMMANDS[command]) throw new Error(`${command} is a command of the released line: this pool locks no shares`);
-  return POOL_COMMANDS[command](site, node, wallet, all, need(found.pool, 'the coin has no market'));
+  const pool = need(found.pool, 'the coin has no market');
+  return POOL_COMMANDS[command](site, node, wallet, all, pool, found.view ?? poolView(site, node, wallet, pool));
 }
 
 /**
  * The whole transaction of a command: the wallet's own token accounts that it names and the chain does not have yet are
- * created first. The rent is read once; `summary` and `funding` are read out of the instructions themselves, and
- * `args.maxRent` is the most rent in all.
+ * created first. The rent is read once; `summary` and `funding` are read out
+ * of the instructions themselves, and `args.maxRent` is the most rent in all. A command that values a pool gives `snapshot`,
+ * the one reading that its signed `limits` and the figures of the summary both come from.
  */
 export const transaction = (site, node, wallet, command, args = {}) =>
   again(node, () => build(site, node, wallet, command, args));
@@ -172,6 +175,7 @@ async function build(site, node, wallet, command, args) {
   site = await siteForCommand(site, node, command, args.market);
   const found = await readFor(command, site, node);
   const rent = await rentTerms(node);
+  if (found.pool) found.view = poolView(site, node, wallet, found.pool);
   const built = await instructionsFor(site, node, wallet, command, {...args, rent}, found);
   const {curve, pool, released, older} = found;
   const named = new Set(built.flatMap(instruction => instruction.keys.map(({pubkey}) => pubkey)));
@@ -182,10 +186,9 @@ async function build(site, node, wallet, command, args) {
   const market = pool ?? released?.context;
   const scope = {coin: site.mint, ...(curve ? {curve: curve.key} : {dex: site.dex}),
     ...(market && {pool: market.pool, market: market.market})};
-  const quoteRedemption = pool && (limits => redemptionPreview(site, node, wallet, pool, limits));
-  const quoteDeposit = pool && (record => depositPreview(site, node, wallet, pool, record));
   const {summary, accounts} = await describe(site, node, instructions,
-    {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1, marketState: pool?.found.state, quoteRedemption, quoteDeposit});
+    {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1, marketState: pool?.found.state, snapshot: found.view?.snapshot});
   return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent),
+    ...(built.limits && {snapshot: Object.freeze({...await found.view.snapshot(), limits: Object.freeze(built.limits)})}),
     ...(built.closesNothing && {closesNothing: built.closesNothing})};
 }

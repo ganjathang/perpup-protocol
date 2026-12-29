@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+
+// One reading of a pool, from which the shown figures and the signed limits of a transaction are both computed. Nothing
+// simulates the pool a second time for the same transaction: two simulations can meet two prices.
+import {lineOf} from './lines.mjs';
+import {readPrice} from './pool-accounts.mjs';
+import {depositOutcome, lastShares, poolValues, redemptionOutcome} from './pool-values.mjs';
+import {portfolioAfter, portfolioOf, pricesFor, refreshed} from './refreshed.mjs';
+
+/** The kind of a price record that Pyth's publication fills: it has no looks. */
+const PYTH_KIND = 2;
+/** A price record keeps the slot of its last look above the 16 bits of its distance. */
+const LOOK_SLOT_SHIFT = 16n;
+
+/**
+ * `prices()` are the price steps of the pool's market, `{steps, old}`, and `snapshot()` is the reading behind them, each
+ * done once. A builder that signs only some of the steps names them with `behind(steps)` before the pool is read.
+ */
+export function poolView(site, node, wallet, pool) {
+  let prices, snapshot;
+  const view = {
+    prices: () => (prices ??= pricesOf(site, node, wallet, pool)),
+    behind(steps, old = null) {
+      if (snapshot) throw new Error('the pool has been read already');
+      prices = Promise.resolve({steps, old});
+    },
+    snapshot: () => (snapshot ??= poolSnapshot(site, node, wallet, pool, view.prices)),
+  };
+  return view;
+}
+
+async function pricesOf(site, node, wallet, pool) {
+  const [account] = await node.load([pool.market]);
+  return pricesFor(site, node, wallet, [{legs: [{market: pool.market, side: 1, posPnl: 0n, ...lineOf(site).readMarket(account, site.core)}]}],
+    pool.market);
+}
+
+/**
+ * The pool's money after a look at the price, the refresh of its portfolio and the fee settlement: `values` of
+ * `poolValues`, or `reason` why there are none, with `pricedAt`, the slot, the mark and the look that they were read at.
+ * While the pool has a position its shares are priced at a look of the execution's slot, so a look that is only stored
+ * gives no figures: it has to be one of the same simulation.
+ */
+async function poolSnapshot(site, node, wallet, pool, pricesOnce) {
+  let {portfolio, market, price} = pool.inputs;
+  const unavailable = reason => Object.freeze({reason});
+  if (pool.found.state !== 'active' || !portfolio || portfolio.dex !== pool.dex
+      || portfolio.legs.length > 1 || portfolio.legs.some(leg => leg.market !== pool.market)) {
+    return unavailable('the figures cannot be told in this state of the pool');
+  }
+  let look = null;
+  if (portfolio.legs.length) {
+    const before = await portfolioOf(site, node, pool.portfolio);
+    const prices = await pricesOnce();
+    const now = await refreshed(site, node, wallet, [before], [pool.portfolio, pool.market, pool.price], {own: pool.market, prices});
+    if (now.code !== null) return unavailable(`the refresh of the pool could not be simulated (${now.code})`);
+    // The reserve of the position goes by the mark that the same simulation leaves.
+    portfolio = portfolioAfter(site, now.accounts[0]);
+    market = lineOf(site).readMarket(now.accounts[1], site.core);
+    const source = now.accounts[2];
+    price = readPrice(source);
+    if (price.kind !== PYTH_KIND && portfolio.legs.some(leg => leg.side !== 0)) {
+      const looked = now.steps.some(ix => ix.programId === source.owner && ix.keys[0].pubkey === pool.price);
+      if (!looked || price.lookPrice === 0n) {
+        return unavailable('the pool of the coin cannot be looked at now, and while there is a position the shares are priced only '
+          + `at a look of the same slot: ask again${prices.old ? ` (${prices.old})` : ''}`);
+      }
+      look = {slot: price.look >> LOOK_SLOT_SHIFT, price: price.lookPrice};
+    }
+  }
+  const pricedAt = Object.freeze({slot: look?.slot ?? (await node.clock()).slot, markPrice: market.markPrice,
+    ...(look && {lookPrice: look.price})});
+  return Object.freeze({values: Object.freeze(poolValues({...pool.inputs, portfolio, market, price})), pricedAt});
+}
+
+/** A priced deposit at the values of `snapshot`, with the packet's limits applied. */
+export function depositPreview({values, reason}, record) {
+  if (!values) return {unavailable: reason};
+  const {minted, cost, returned, loss, returnReason} = depositOutcome(values, {...record, maxLoss: record.maxForfeit ?? record.maxLoss});
+  return {sharesMinted: minted, costUsdcBaseUnits: cost, returnedUsdcBaseUnits: returned,
+    ...(loss !== undefined && {lossOnLeavingAtOnceUsdcBaseUnits: loss}),
+    ...(returnReason && {returnReason})};
+}
+
+/** The shares that keep a holder in the pool, where the last ones would leave something without one. */
+function sharesToKeep(values, burned, shares) {
+  const last = lastShares(values, burned, shares);
+  return last && {sharesToKeep: last.keep, sharesToKeepCapped: last.capped};
+}
+
+/** A priced redemption at the values of `snapshot`, with the packet's limits applied. */
+export function redemptionPreview({values, reason}, limits) {
+  const {shares} = limits;
+  if (!values || shares === 0n || shares > values.total) {
+    return {unavailable: reason ?? 'the requested shares are outside the current supply'};
+  }
+  const {burned, kept, pay, fee, givenUp, returnReason} = redemptionOutcome(values, limits);
+  if (returnReason) {
+    return {freeNowUsdcBaseUnits: values.available, reservedUsdcBaseUnits: values.reserve, sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
+      unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n, returnReason};
+  }
+  return {freeNowUsdcBaseUnits: values.available, reservedUsdcBaseUnits: values.reserve, sharesBurned: burned, sharesKept: kept, paymentUsdcBaseUnits: pay, exitFeeUsdcBaseUnits: fee,
+    unpaidGainGivenUpUsdcBaseUnits: givenUp.unpaidProfit, bufferGivenUpUsdcBaseUnits: givenUp.buffer,
+    ...sharesToKeep(values, burned, shares)};
+}

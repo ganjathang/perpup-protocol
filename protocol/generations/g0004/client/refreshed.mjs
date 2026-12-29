@@ -118,10 +118,11 @@ export async function withPrices(site, node, wallet, steps, rest, old) {
 
 /**
  * The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it, with the price steps that
- * went ahead of it. `after` comes behind the price steps and ahead of the refresh; `own` is the command's market.
+ * went ahead of it. `after` comes behind the price steps and ahead of the refresh; `own` is the command's market. `prices`
+ * are the steps of `pricesFor` where the caller has them.
  */
-export async function refreshed(site, node, wallet, portfolios, addresses, {own, after = []} = {}) {
-  const {steps: all, old} = await pricesFor(site, node, wallet, portfolios, own);
+export async function refreshed(site, node, wallet, portfolios, addresses, {own, after = [], prices} = {}) {
+  const {steps: all, old} = prices ?? await pricesFor(site, node, wallet, portfolios, own);
   const rest = [...after, ...portfolios.flatMap(portfolio => refresh(site, portfolio))];
   if (!all.length && !rest.length) {
     const accounts = await node.load(addresses);
