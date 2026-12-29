@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
+import {withJournal} from './journal.mjs';
+import {oracleAuthorityAddress} from './addresses.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
@@ -372,7 +374,7 @@ test('execution shows the signed limits for the shares burned and returns all sh
   assert.deepEqual(step.forAllRequestedShares, {leastUsdcBaseUnits: 998n, mostUnpaidGainGivenUpUsdcBaseUnits: 3n});
   assert.equal(step.leastReceived, undefined);
   assert.equal(step.redemptionMode, 'take what is free');
-  assert.deepEqual(step.atCurrentMark, {sharesBurned: 500n, sharesKept: 500n, paymentUsdcBaseUnits: 499n, exitFeeUsdcBaseUnits: 1n,
+  assert.deepEqual(step.atCurrentMark, {freeNowUsdcBaseUnits: 500n, sharesBurned: 500n, sharesKept: 500n, paymentUsdcBaseUnits: 499n, exitFeeUsdcBaseUnits: 1n,
     unpaidGainGivenUpUsdcBaseUnits: 1n, bufferGivenUpUsdcBaseUnits: 9n,
     limitsForSharesBurned: {leastUsdcBaseUnits: 499n, mostUnpaidGainGivenUpUsdcBaseUnits: 1n}});
 
@@ -380,7 +382,7 @@ test('execution shows the signed limits for the shares burned and returns all sh
     unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n};
   pending.data.writeBigUInt64LE(999n, 152);
   const roundsUp = await transaction(COIN, node, WALLET, 'execute', args);
-  assert.deepEqual(roundsUp.summary.at(-1).atCurrentMark, {...returned, returnReason: 'minimum missed'});
+  assert.deepEqual(roundsUp.summary.at(-1).atCurrentMark, {...returned, freeNowUsdcBaseUnits: 500n, returnReason: 'minimum missed'});
   pending.data.writeBigUInt64LE(998n, 152);
   pending.data[10] = 0;
   const fullOnly = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
@@ -420,7 +422,7 @@ test('execution shows the signed limits for the shares burned and returns all sh
   pending.data[10] = 2;
   maker.writeBigUInt64LE(240n, 184);
   const nothingFree = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
-  assert.deepEqual(nothingFree.atCurrentMark, {...returned, returnReason: 'nothing free'});
+  assert.deepEqual(nothingFree.atCurrentMark, {...returned, freeNowUsdcBaseUnits: 0n, returnReason: 'nothing free'});
   node.clock = async () => ({slot: 1_590n, now: 0n});
   const expired = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
   assert.deepEqual([expired.returns, expired.returnReason, expired.forAllRequestedShares, expired.atCurrentMark],
@@ -912,6 +914,22 @@ test('a batch close names its markets, goes on with what is open and repeats a l
     '--keypair', join(dir, 'key.json'), '--rpc', 'https://node.invalid', '--journal', join(dir, 'journal'), ...more],
   {connectionOf: () => rpc, print: value => printed.push(JSON.parse(value)), note: () => {}, pollMs: 0, polls: 3});
 
+  // A journal that holds a batch close of the form without market names: a plain sentence, and nothing is sent.
+  const identity = {genesis: await rpc.getGenesisHash(), signer: signer.publicKey, register: SITE.register};
+  await withJournal(join(dir, 'older'), identity, journal => {
+    for (const [signature, portfolio] of [['earlier', PORTFOLIO], ['elsewhere', address(99)]]) {
+      journal.packet({command: 'close-all', args: {portfolio, limits: '500,500'}, summary: [], signature, wire: '', lastValidBlockHeight: 1});
+      journal.status(signature, 'landed');
+    }
+  });
+  await assert.rejects(go('--send', '--journal', join(dir, 'older')), /does not name its markets.*Nothing was sent.*--again earlier/s);
+  assert.equal(sent.length, 0);
+  assert.equal(await go('--send', '--journal', join(dir, 'older'), '--again', 'earlier'), 0);
+  assert.deepEqual(sent.map(one => one.places), [[0], [1]]);
+  sent.length = 0;
+  accounts.get(PORTFOLIO).data = Buffer.from(open);
+  printed.length = 0;
+
   assert.equal(await go(), 0);
   assert.deepEqual(printed.map(one => [one.packet, one.simulated, one.markets.map(row => [row.market, row.limit])]),
     markets.map((market, i) => [`${i + 1} of 2`, i === 0, [[market.market, '500']]]));
@@ -932,4 +950,80 @@ test('a batch close names its markets, goes on with what is open and repeats a l
   assert.equal(sent.length, 3);
   assert.equal(await go('--send', '--again', sent[0].signature), 0);
   assert.deepEqual(sent.map(one => one.places), [[0], [1], [1], [0]]);
+});
+
+test('a redemption preview takes the pool and its market from the same simulation', async () => {
+  const preview = async (markPrice, simulatedMark) => {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    fundPosition(accounts, selected, 240n);
+    accounts.get(selected.market).data.writeBigUInt64LE(markPrice, 280);
+    const simulate = node.simulate;
+    node.simulate = (instructions, wallet, addresses) => {
+      if (!addresses.includes(selected.maker)) return simulate(instructions, wallet, addresses);
+      const moved = Buffer.from(accounts.get(selected.market).data);
+      moved.writeBigUInt64LE(simulatedMark, 280);
+      return {code: null, accounts: addresses.map(address => (address === selected.market ? moved : accounts.get(address).data))};
+    };
+    const site = {...COIN, terms: selected.terms, epoch: selected.epoch};
+    const {summary} = await transaction(site, node, WALLET, 'request-redeem',
+      {shares: 600n, minOut: 1n, maxForfeit: 1_000_000n, nonce: 8, flags: 2});
+    return summary.at(-1).atCurrentMark;
+  };
+  const recorded = 2_500_000n;
+  const later = 25_000_000n;
+  assert.deepEqual(await preview(recorded, later), await preview(later, later));
+  assert.notDeepEqual(await preview(recorded, later), await preview(recorded, recorded));
+});
+
+test('a price limit is named as the reason also where the whole packet with its price steps is too large', async () => {
+  const told = [];
+  for (let extra = 0; extra <= 6; extra += 1) {
+    const {accounts, markets: [selected, other], node} = world({graduated: true});
+    const {data} = accounts.get(PORTFOLIO);
+    for (let i = 0; i < extra; i += 1) {
+      const key = address(120 + i);
+      const market = Buffer.from(accounts.get(other.market).data);
+      market.writeBigUInt64LE(BigInt(10 + i), 8);
+      accounts.set(key, {owner: SITE.core, data: market});
+      const leg = 136 + (2 + i) * 96;
+      data[leg] = 1;
+      data[leg + 1] = 1;
+      data.writeBigUInt64LE(BigInt(10 + i), leg + 8);
+      putKey(data, leg + 16, key);
+      data.writeBigUInt64LE(100n, leg + 48);
+    }
+    // Every market of the portfolio gets the three price steps of a Pyth record.
+    const keys = [selected.market, other.market, ...Array.from({length: extra}, (_, i) => address(120 + i))];
+    for (const [i, key] of keys.entries()) {
+      const adapter = address(130 + i);
+      const price = address(140 + i);
+      putKey(accounts.get(key).data, 48, oracleAuthorityAddress(SITE.adapterProgram, adapter));
+      accounts.set(adapter, record(SITE.adapterProgram, 464, 0x5044414f, [[40, key], [72, price]]));
+      accounts.set(price, record(PRICE_PROGRAM, 304, 'PUPRICE1', [[136, address(150 + i)]], [[8, 2, 1]]));
+    }
+    node.clock = async () => ({slot: 1_000n, now: 0n});
+    const simulate = node.simulate;
+    let steps = 0;
+    node.simulate = (instructions, wallet, addresses) => {
+      const trade = instructions.find(ix => ix.programId === SITE.core && ix.data[0] === 23);
+      if (!trade) return instructions.some(ix => ix.programId === PRICE_PROGRAM) && !addresses.length
+        ? (steps += 1, {code: null, accounts: []}) : simulate(instructions, wallet, addresses);
+      if (orderOf(trade.data, 0).limit > 100n) return {code: 30, accounts: []};
+      return simulate(instructions, wallet, addresses);
+    };
+    told.push(await transaction(COIN, node, WALLET, 'close', {market: selected.market, portfolio: PORTFOLIO, limit: 101n})
+      .then(() => 'built', error => error.message));
+    assert.ok(steps > 0);
+  }
+  for (const message of told) assert.match(message, /your price limit of 101 refuses this close/);
+});
+
+test('the dry run of a redemption also tells what is free now', async () => {
+  const {accounts, markets: [selected], node} = world({graduated: true});
+  fundPosition(accounts, selected, 240n);
+  const site = {...COIN, terms: selected.terms, epoch: selected.epoch};
+  const row = (await holdings(site, node, WALLET)).find(row => row.holding === 'pool shares');
+  const {summary} = await transaction(site, node, WALLET, 'request-redeem', {shares: 600n, minOut: 1n, maxForfeit: 1_000_000n, nonce: 8, flags: 2});
+  assert.equal(summary.at(-1).atCurrentMark.freeNowUsdcBaseUnits, row.liquidity.freeUsdcBaseUnits);
+  assert.ok(row.liquidity.freeUsdcBaseUnits > 0n);
 });

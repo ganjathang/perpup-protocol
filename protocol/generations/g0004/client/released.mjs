@@ -34,14 +34,15 @@ export const RELEASED_COMMANDS = ['request-redeem', 'execute', 'cancel', 'collec
 /** What the redemption would give at the pool's refreshed state, by the released Wrapper's arithmetic. */
 async function figures(node, wallet, c, shares, flags) {
   const [mint, market] = await node.load([c.shareMint, c.market]);
-  const state = readMarket(market, c.core);
+  let state = readMarket(market, c.core);
   const [portfolio] = await node.load([c.portfolio]);
   let pool = portfolio;
   if (state.state === 'active' && readPortfolio(portfolio, c.core)?.legs.length) {
-    const {code, accounts} = await node.simulate([refreshPortfolio(c, c.portfolio)], wallet, [c.portfolio]);
+    const {code, accounts} = await node.simulate([refreshPortfolio(c, c.portfolio)], wallet, [c.portfolio, c.market]);
     if (code !== null) return `the figures cannot be told: the refresh of the pool could not be simulated (${code})`;
-    if (!accounts[0]) return 'the figures cannot be told: the simulation shows no portfolio';
+    if (!accounts[0] || !accounts[1]) return 'the figures cannot be told: the simulation shows no portfolio and market';
     pool = {owner: c.core, data: accounts[0]};
+    state = readMarket({owner: c.core, data: accounts[1]}, c.core);
   }
   const held = readPortfolio(pool, c.core);
   if (!held) return 'the figures cannot be told: the portfolio of the pool cannot be read';

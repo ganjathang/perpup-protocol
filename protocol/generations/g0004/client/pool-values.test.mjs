@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {SYSTEM_PROGRAM as ZERO_KEY} from './addresses.mjs';
-import {REDEEM_FLAGS, afterClaim, asFound, freeQuote, givenUp, lastShares, markSteps, positionValue, redemptionLimits, redemptionOutcome, resolvedRedemption, settledFees} from './pool-values.mjs';
+import {REDEEM_FLAGS, afterClaim, asFound, freeQuote, givenUp, lastShares, markAfterStep, markSteps, positionValue, redemptionLimits, redemptionOutcome, resolvedRedemption, settledFees} from './pool-values.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 
 test('a sum above 64 bits is not told as part of the buffer', () => {
@@ -162,4 +162,15 @@ test('a position that auto-deleveraging scaled counts with the contracts it is w
   assert.equal(positionValue(market, {side: 2, rawBasis: 1n}), 1n);
   assert.equal(positionValue({...market, state: 'gone'}, {side: 2, rawBasis: 4n}), 0n);
   assert.equal(REDEEM_FLAGS.takeFree, 2);
+});
+
+test('one crank moves the mark to the price by at most the market\'s step, and by half of it in the slot right after a move', () => {
+  const market = {state: 'active', markPrice: 100_000_000n, maxMoveBps: 75n, lastOracleSlot: 10n, activeLegs: 1n, oiLong: 1n, oiShort: 1n, rawBasisLong: 1n, rawBasisShort: 1n};
+  assert.equal(markAfterStep(market, 110_000_000n, 12n), 100_750_000n);
+  assert.equal(markAfterStep(market, 90_000_000n, 12n), 99_250_000n);
+  assert.equal(markAfterStep(market, 100_100_000n, 12n), 100_100_000n);
+  assert.equal(markAfterStep(market, 110_000_000n, 11n), 100_370_000n);
+  assert.equal(markAfterStep(market, 110_000_000n, 10n), 100_000_000n);
+  assert.equal(markAfterStep({...market, activeLegs: 0n, oiLong: 0n, oiShort: 0n, rawBasisLong: 0n, rawBasisShort: 0n}, 110_000_000n, 12n), 110_000_000n);
+  assert.equal(markAfterStep({...market, state: 'windDown'}, 110_000_000n, 12n), 100_000_000n);
 });

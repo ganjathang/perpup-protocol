@@ -972,13 +972,9 @@ position: the worst price you accept.
   `--flags 0` burns the requested shares only if it can pay in full. `--flags 1` accepts a payment of zero, and
   `--flags 3` combines `1` and `2`. The limits are meant for the whole request and the program applies the same rates to
   the part it burns. Nothing is locked. In g0003, `--flags 4` is the all-or-nothing default, `0` allows locking,
-  `1` allows locking and accepts zero, and `5` accepts zero without locking. Lots belong to g0003.
+  `1` allows locking and accepts zero, and `5` accepts zero without locking. Lots belong to g0003, and a request to a
+  pool of g0003 names `--min` and `--max-forfeit`.
   A sale or a direct redemption of an ended market that pays zero needs `--flags 1`.
-- `sell`, `redeem` and `request-redeem` need the least payment (`--min`), and `request-redeem` also the most unpaid gain
-  you give up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
-- `--flags` of a redemption request: `4` (the default) is all or nothing. `0` lets the part that cannot be paid stay
-  locked. `1` lets it stay locked and also accepts a payment of nothing. `5` accepts nothing and locks nothing. A sale
-  or `redeem` that pays nothing needs `--flags 1`.
 - A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. A close
   beyond what the pool holds on the other side is two fills in one transaction: what the pool holds, then the rest. Where
   only the first can be had now, the client names its amount for `--amount`, never more than was asked. Where the named
@@ -1072,7 +1068,7 @@ waits for Pyth's next one.
 | Positions in several markets | closes each | `close --market` for each market, or `close-all` | as above | `closes_in_two_markets_share_a_packet_where_both_only_reduce`, `every_holding_leaves_after_the_price_stopped` |
 | Pending request | executes once a usable price was published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; with a price for the request only by the owner, from 1500 slots on | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request` |
 | Returned deposit, owed payout or shares | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
-| Pool shares | asks to redeem what is free, or with `--flags 0` in full or nothing | `request-redeem`, then `execute` | a price published after the request, within 1500 slots; for the part that is not free, no date | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
+| Pool shares | asks to redeem what is free, or with `--flags 0` in full or nothing | `request-redeem`, then `execute` | a price published after the request, within 1500 slots; for the part that is not free, no date | `a_redemption_with_a_position_pays_what_is_free_and_returns_the_rest`, `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
 | Shares of an ended market | redeems | `settle-fees`, `redeem --min` | the market resolved, which anyone brings about with `wind-down`, the listed blockers and `resolve` | `every_holding_leaves_after_the_price_stopped` |
 | Position in an ended market | clears, claims, withdraws | `wind-down`, `clear`, `resolve`, `claim`, `withdraw` | the market resolved | `every_holding_leaves_after_the_price_stopped` |
 

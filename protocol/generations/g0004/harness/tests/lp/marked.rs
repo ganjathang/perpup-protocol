@@ -171,3 +171,84 @@ fn replay_of_a_crash() {
         assert!(paid[1] <= 0 && paid[0] > 0, "{paid:?}");
     }
 }
+
+/// The client's figure for what an adding fill pays beyond the half-spread is the one that `CheckMark` records, and it
+/// gives none where the check records nothing: for the state the check meets, and ahead of the packet's own steps.
+#[test]
+fn the_clients_gap_is_the_one_the_check_records() {
+    let (start, p, quantity) = marked();
+    let mark = start.mark(&p);
+    // Each case with whether the check records the mark, and the least gap it records then.
+    let cases: [(&str, bool, u64); 6] = [("fresh", true, 0), ("disturbed", true, 1), ("pyth", true, 30),
+        ("stepped", false, 0), ("old base time", false, 0), ("other slot", false, 0)];
+    for (name, records, least) in cases {
+        let mut world = start.clone();
+        if name == "stepped" {
+            // With a position open, a publication further from the mark than one step reaches.
+            let open = world.packet_of(&p, "alice", true, quantity / 10);
+            world.must(&open, &[&wallet("alice")]);
+            world.next_round(&p, mark);
+            world.set_price_word(&p, 73, mark + mark / 10);
+        }
+        let mut checks = world.checks_mark(&p);
+        match name {
+            "disturbed" => {
+                let slot = world.now().0;
+                world.set_price_word(&p, 224, slot << 16 | 300);
+                world.set_price_word(&p, 16, mark + mark / 1_000 + 7);
+            }
+            "pyth" => {
+                world.set_price_word(&p, 8, 2 | 6 << 16 | 1 << 24);
+                world.set_price_word(&p, 296, 1);
+            }
+            "old base time" => {
+                let check = checks.split_off(checks.len() - 1);
+                world.must(&checks, &[]);
+                let (slot, now) = world.now();
+                world.clock(slot, now + 61);
+                checks = check;
+            }
+            "other slot" => {
+                let check = checks.split_off(checks.len() - 1);
+                world.must(&checks, &[]);
+                world.pass(1);
+                let slot = world.now().0;
+                world.set_price_word(&p, 224, slot << 16);
+                checks = check;
+            }
+            _ => {}
+        }
+        // Ahead of the packet: only where the packet brings its own price steps.
+        let ahead = (checks.len() > 1).then(|| world.told_gap(&p, true));
+        world.must(&checks, &[]);
+        let recorded = (world.u(p.matcher, 32) == world.now().0).then(|| world.u(p.matcher, 48));
+        println!("[measure] {name}: gap {recorded:?} bps");
+        assert_eq!(recorded.is_some(), records, "{name}");
+        assert!(recorded.unwrap_or(least) >= least, "{name}: {recorded:?}");
+        let expected = recorded.map_or("null".to_string(), |gap| gap.to_string());
+        assert_eq!(world.told_gap(&p, false), expected, "{name}");
+        if let Some(told) = ahead { assert_eq!(told, expected, "{name}: ahead of the price steps"); }
+    }
+}
+
+impl World {
+    /// The client's `additionGap` for the accounts as they stand, with `ahead` behind its `afterPriceSteps`.
+    fn told_gap(&self, p: &Pool, ahead: bool) -> String {
+        let (slot, now) = self.now();
+        let hex = |key| self.data(key).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let script = format!(
+            "import {{additionGap, afterPriceSteps, readPriceLook}} from '{client}/matcher.mjs';\
+             import {{readAdapter}} from '{client}/adapter-accounts.mjs';\
+             import {{readMarket}} from '{client}/core-accounts.mjs';\
+             const at = hex => ({{owner: 'p', data: Buffer.from(hex, 'hex')}});\
+             const clock = {{slot: {slot}n, now: {now}n}};\
+             let state = {{price: readPriceLook(at('{price}').data), adapter: readAdapter(at('{adapter}'), 'p'), market: readMarket(at('{market}'), 'p')}};\
+             if ({ahead}) state = afterPriceSteps(state, clock);\
+             console.log(String(additionGap(state, clock, {half_spread}n)));",
+            client = concat!(env!("CARGO_MANIFEST_DIR"), "/../client"), price = hex(p.price()), adapter = hex(p.adapter),
+            market = hex(p.market), half_spread = self.line(p).half_spread);
+        let out = std::process::Command::new("node").args(["--input-type=module", "-e", &script]).output().expect("node");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+}

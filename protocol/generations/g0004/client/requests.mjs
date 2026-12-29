@@ -5,7 +5,7 @@
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 import {REQUEST_KIND, REQUEST_STATE, readPrice, readReference} from './pool-accounts.mjs';
-import {isEvidenceUsable} from './pool-values.mjs';
+import {RELEASED_ARMED_SECONDS, isEvidenceUsable} from './pool-values.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
 /** How far a reference price may be shown in a pool unit that is larger than its own, by the difference. */
@@ -66,7 +66,7 @@ export function requestStep(accounts, record, clock, window) {
   const newer = reference.hasHistory === 1 && qualifies(reference.refPostedSlot, reference.refTime, record)
     && unit >= 0 && unit <= 8 && reference.refPrice <= SHOWN_LIMIT[unit];
   const interrupted = reference.hasHistory === 1 && quiet(slot, reference.refPostedSlot) && (reference.armed === 0 || quiet(slot, reference.candPostedSlot));
-  const armed = reference.armed === 1 && reference.armedAt <= now && now - reference.armedAt < POLICY.ARMED_SECONDS;
+  const armed = reference.armed === 1 && reference.armedAt <= now && now - reference.armedAt < RELEASED_ARMED_SECONDS;
   const code = cancelCode({priced: current || newer, interrupted, owner: true, armed, age: since(slot, record.requestSlot), window});
   if (code === 0) return {send: 'cancel'};
   if (current) return {send: 'execute'};

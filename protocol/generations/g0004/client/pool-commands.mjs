@@ -34,7 +34,7 @@ async function freeNonce(site, node, pool, wallet) {
 
 /** The pool's money at its recorded mark after refreshing its portfolio and accounting for fee settlement. */
 export async function currentPoolValues(site, node, wallet, pool) {
-  let {portfolio} = pool.inputs;
+  let {portfolio, market} = pool.inputs;
   const unavailable = reason => ({reason});
   if (pool.found.state !== 'active' || !portfolio || portfolio.dex !== pool.dex
       || portfolio.legs.length > 1 || portfolio.legs.some(leg => leg.market !== pool.market)) {
@@ -42,11 +42,13 @@ export async function currentPoolValues(site, node, wallet, pool) {
   }
   if (portfolio.legs.length) {
     const before = await portfolioOf(site, node, pool.portfolio);
-    const now = await refreshed(site, node, wallet, [before], [pool.portfolio], {own: pool.market});
+    const now = await refreshed(site, node, wallet, [before], [pool.portfolio, pool.market], {own: pool.market});
     if (now.code !== null) return unavailable(`the refresh of the pool could not be simulated (${now.code})`);
+    // The reserve of the position goes by the mark that the same simulation leaves.
     portfolio = portfolioAfter(site, now.accounts[0]);
+    market = lineOf(site).readMarket(now.accounts[1], site.core);
   }
-  return {values: poolValues({...pool.inputs, portfolio})};
+  return {values: poolValues({...pool.inputs, portfolio, market})};
 }
 
 export async function depositPreview(site, node, wallet, pool, record) {
@@ -73,10 +75,10 @@ export async function redemptionPreview(site, node, wallet, pool, limits) {
   }
   const {burned, kept, pay, fee, givenUp, returnReason} = redemptionOutcome(values, limits);
   if (returnReason) {
-    return {sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
+    return {freeNowUsdcBaseUnits: values.available, sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
       unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n, returnReason};
   }
-  return {sharesBurned: burned, sharesKept: kept, paymentUsdcBaseUnits: pay, exitFeeUsdcBaseUnits: fee,
+  return {freeNowUsdcBaseUnits: values.available, sharesBurned: burned, sharesKept: kept, paymentUsdcBaseUnits: pay, exitFeeUsdcBaseUnits: fee,
     unpaidGainGivenUpUsdcBaseUnits: givenUp.unpaidProfit, bufferGivenUpUsdcBaseUnits: givenUp.buffer,
     ...sharesToKeep(values, burned, shares)};
 }
