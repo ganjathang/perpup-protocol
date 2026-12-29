@@ -12,9 +12,11 @@ import {Connection, Keypair, decodeBase58, encodeBase58, simulate} from '../../.
 import {CLOCK_SYSVAR} from './addresses.mjs';
 import {pack} from './bytes.mjs';
 import {LAYOUT_LINES} from './deployments.mjs';
+import {closePackets} from './close-all.mjs';
 import {COMMANDS, OPTIONS, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {offerOfSite} from './site.mjs';
+import {describe} from './summary.mjs';
 import {TERM_NAMES, checkTerm} from './offer.mjs';
 import {explainNode, withRole} from './node-errors.mjs';
 import {Incomplete, checkListed, present} from './reads.mjs';
@@ -37,7 +39,7 @@ const MEANT = {amount: 'shares', shares: 'amount'};
 
 /** Nothing is prepared while an option is named that the command would not use. */
 function refuseUnused(command, values) {
-  const own = OPTIONS[command] ?? [];
+  const own = command === 'close-all' ? ['portfolio', 'also', 'limits'] : OPTIONS[command] ?? [];
   const common = command === 'status' ? COMMON.slice(0, 4) : command === 'abandon' ? COMMON.slice(0, ABANDON) : COMMON;
   const unused = Object.keys(values).find(name => !common.includes(name) && !own.includes(name));
   if (!unused) return;
@@ -46,6 +48,7 @@ function refuseUnused(command, values) {
   throw new Error(`${command} does not take --${unused}: ${instead}`);
 }
 const USAGE = `Usage: node exit-cli.mjs status|${COMMANDS.join('|')} --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
+       node exit-cli.mjs close-all --rpc URL --config FILE --also FILE [--also FILE] --portfolio ADDRESS --limits PRICE,PRICE (--keypair FILE | --wallet ADDRESS) [--send]
        node exit-cli.mjs abandon SIGNATURE --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
   [--send] [--again SIGNATURE] [--journal FILE] [--check-rpc URL] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--limit PRICE] [--nonce N] [--lot N]
   [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
@@ -53,6 +56,9 @@ A redemption needs --min and --max-forfeit, both for all the shares named, and i
 what is free and returns the other shares, 1 accepts a payment of nothing, 3 is both. A priced redemption leaves an exit fee in
 the pool; a redemption in an ended market pays none. In a pool of the released line --flags is 4 (all or nothing, the default),
 0 (allows locking), 1 or 5 instead, and only there are --lot, settle-locked and collect-locked used.
+close-all closes the whole position in the market of each configuration, the --limits in their order: one transaction for
+all that only reduce their pool, one for each that adds to it, sent in the order shown. Where one does not land, send the
+command again for the markets that are left.
 Amounts are in base units (6 decimals).
 A command that has landed is sent again only with --again and the signature of its latest landing. A signature that is not found is ended only by abandon.
 --check-rpc is a second node that is asked for a signature the first does not find.
@@ -69,6 +75,16 @@ function parseTerms(terms) {
     if (!/^[1-9]\d*$/.test(String(terms[name]))) throw new Error(`Expected the number ${name} in "terms".`);
     return [name, checkTerm(name, BigInt(terms[name]))];
   }));
+}
+
+/** The sites of `close-all` and the price limit of each, in the order of the configurations. */
+function severalOf(site, values) {
+  const sites = [site, ...(values.also ?? []).map(file => parseSite(readFileSync(file, 'utf8')))];
+  const limits = (values.limits ?? '').split(',');
+  if (sites.length < 2 || limits.length !== sites.length || limits.some(limit => !/^[1-9]\d*$/.test(limit))) {
+    throw new Error('close-all takes --also for each further market and --limits with one price for each, in their order.');
+  }
+  return {sites, limits: limits.map(BigInt)};
 }
 
 /** The public addresses of the programs and of one coin, with its epoch and, in this line, the terms of the market. */
@@ -140,8 +156,9 @@ export async function run(argv, options) {
 async function runCommand(argv, {connectionOf = url => new Connection(url), print = console.log, note = console.error, pollMs, polls} = {}) {
   const {values, positionals: [command, subject]} = parseArgs({args: argv, allowPositionals: true, options: Object.fromEntries(
     ['rpc', 'config', 'keypair', 'wallet', 'portfolio', 'journal', 'check-rpc', ...Object.keys(NUMBERS), ...Object.keys(ACCOUNTS), ...SMALL]
-      .map(name => [name, {type: 'string'}]).concat([['send', {type: 'boolean'}], ['again', {type: 'string'}]]))});
-  const known = ['status', 'abandon', ...COMMANDS].includes(command) && (command !== 'abandon' || subject);
+      .map(name => [name, {type: 'string'}]).concat([['send', {type: 'boolean'}], ['again', {type: 'string'}],
+      ['also', {type: 'string', multiple: true}], ['limits', {type: 'string'}]]))});
+  const known = ['status', 'abandon', 'close-all', ...COMMANDS].includes(command) && (command !== 'abandon' || subject);
   if (!values.rpc || !values.config || !(values.keypair || values.wallet) || !known) {
     throw new Error(USAGE);
   }
@@ -160,18 +177,41 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
     note(`as listed by ${hostOf(values.rpc)}; a node can leave accounts out without saying so (--rpc asks another one)`);
     return 0;
   }
+  const several = command === 'close-all' && severalOf(site, values);
   const args = {portfolio: values.portfolio};
   for (const [option, name] of Object.entries(NUMBERS)) if (values[option] !== undefined) args[name] = BigInt(values[option]);
   for (const [option, name] of Object.entries(ACCOUNTS)) if (values[option] !== undefined) args[name] = values[option];
   for (const name of SMALL) if (values[name] !== undefined) args[name] = Number(values[name]);
   const prepare = async () => {
-    const {instructions, summary, funding} = await transaction(site, node, wallet, command, args);
+    const {instructions, summary, funding, closesNothing} = await transaction(site, node, wallet, command, args);
     const all = [computeLimit(UNITS), ...instructions];
     const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet});
     const simulation = {code, unitsConsumed, logs: code === null ? [] : logs.slice(-8)};
     const told = [{does: 'allows compute units', units: UNITS}, ...summary];
-    return {instructions: all, simulation, summary: told, shown: {command, wallet, summary: told, funding, feeLamports: FEE_LAMPORTS}};
+    // What closes nothing is a price step: it is journaled as `price`, so that the close behind it is not held back.
+    return {instructions: all, simulation, summary: told, recorded: closesNothing ? 'price' : command,
+      shown: {command, wallet, ...(closesNothing && {closesNothing}), summary: told, funding, feeLamports: FEE_LAMPORTS}};
   };
+  // Built once: each packet names the positions that the ones before it leave, so it is simulated when its turn has come.
+  const packets = async () => (await closePackets(several.sites, node, wallet, {portfolio: values.portfolio, limits: several.limits}))
+    .map(({sites, instructions, closesNothing}) => {
+      const all = [computeLimit(UNITS), ...instructions];
+      return {instructions: all, recorded: closesNothing ? 'price' : command, simulate: async () => {
+        const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet});
+        return {code, unitsConsumed, logs: code === null ? [] : logs.slice(-8)};
+      }, told: async () => {
+        const summary = [{does: 'allows compute units', units: UNITS}, ...(await describe(sites[0], node, instructions)).summary];
+        return {command, wallet, markets: sites.map(one => one.mint), ...(closesNothing && {closesNothing}), summary,
+          feeLamports: FEE_LAMPORTS};
+      }};
+    });
+  if (several && !values.send) {
+    const [first, ...later] = await packets();
+    const simulation = await first.simulate();
+    print(text({...await first.told(), simulation, sent: false}));
+    for (const packet of later) print(text({...await packet.told(), sent: false}));
+    return simulation.code === null ? 0 : 1;
+  }
   if (command !== 'abandon' && !values.send) {
     const {simulation, shown} = await prepare();
     print(text({...shown, simulation, sent: false}));
@@ -193,6 +233,23 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
       print(text({command: packet.command, earlier: true, summary: packet.summary, ...result}));
     }
     if (journal.unresolved().length) return EXIT.pending;
+    if (several) {
+      // Nothing is paid twice by it: a position that is closed is refused when the packets are built.
+      for (const packet of await packets()) {
+        const simulation = await packet.simulate();
+        const shown = await packet.told();
+        if (simulation.code !== null) {
+          print(text({...shown, simulation, sent: false}));
+          return 1;
+        }
+        print(text(shown));
+        const result = await sendJournaled(connection, journal, packet.instructions, signer, {command: packet.recorded,
+          args: {portfolio: values.portfolio, limits: values.limits}, summary: JSON.parse(text(shown.summary)), ...waiting});
+        print(text({command, sent: true, ...result}));
+        if (EXIT[result.outcome]) return EXIT[result.outcome];
+      }
+      return 0;
+    }
     const action = actionOf(command, site, values);
     // `price` pays nothing and is sent again and again by design.
     const done = command === 'price' ? undefined : journal.landed(command, action);
@@ -202,14 +259,14 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
         + `Nothing was sent. If you mean to do it once more, add --again ${done.signature}`);
     }
     if (!done && values.again) throw new Error('nothing of this command has landed yet: nothing was sent, leave --again out');
-    const {instructions, simulation, summary, shown} = await prepare();
+    const {instructions, simulation, summary, shown, recorded} = await prepare();
     if (simulation.code !== null) {
       print(text({...shown, simulation, sent: false}));
       return 1;
     }
     print(text(shown));
     const result = await sendJournaled(connection, journal, instructions, signer,
-      {command, args: action, summary: JSON.parse(text(summary)), ...waiting});
+      {command: recorded, args: action, summary: JSON.parse(text(summary)), ...waiting});
     print(text({command, sent: true, ...result}));
     return EXIT[result.outcome];
   });

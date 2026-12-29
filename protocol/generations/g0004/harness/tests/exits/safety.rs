@@ -74,9 +74,9 @@ fn a_configuration_that_disagrees_with_the_chain_is_refused() {
     }
 }
 
-/// The pool holds less on the other side than the holder closes: the client says how much it takes.
+/// The pool holds less on the other side than the holder closes: one fill takes what it holds, a second one the rest.
 #[test]
-fn a_close_that_the_pool_cannot_take_is_named_and_cut_to_size() {
+fn a_close_beyond_what_the_pool_holds_is_two_fills() {
     let (mut world, p) = traded(&[("tom", 1_000 * USDC), ("una", 1_000 * USDC)]);
     let coin = Coin { pool: p };
     let size = world.capacity(&p) / 8;
@@ -84,14 +84,11 @@ fn a_close_that_the_pool_cannot_take_is_named_and_cut_to_size() {
     world.opens(&p, "una", false, size * 2 / 5);
     let tom = portfolio_of("tom");
     let all = serde_json::json!({ "portfolio": tom.to_string(), "limit": "1" });
-    let takes = size - size * 2 / 5;
-    world.declines(coin, "tom", "close", all.clone(), &format!("--amount {takes}"));
-    let mut part = all;
-    part["amount"] = takes.to_string().into();
-    let ixs = world.command(coin, "tom", "close", part.clone());
-    assert_eq!(ixs.iter().filter(|i| i.program_id == wrapper() && i.data[0] != 25).count(), 2, "an assertion before and one behind");
-    world.does(coin, "tom", "close", part);
-    assert_eq!(world.open_position(&p, tom).map(|l| l.raw), Some(size - takes));
+    let ixs = world.command(coin, "tom", "close", all.clone());
+    assert_eq!(ixs.iter().filter(|i| i.program_id == matcher_program()).count(), 1, "the mark is checked for the adding fill");
+    assert_eq!(ixs.iter().filter(|i| i.program_id == core() && i.data[0] == 23).count(), 2, "two fills");
+    world.does(coin, "tom", "close", all);
+    assert!(world.open_position(&p, tom).is_none());
 }
 
 #[test]

@@ -122,5 +122,6 @@ async function build(site, node, wallet, command, args) {
   const existing = await node.load(mints.map(mint => tokenAccountOf(wallet, mint)));
   const instructions = [...mints.filter((_, i) => !existing[i]).map(mint => createTokenAccount(wallet, mint)), ...built];
   const {summary, accounts} = await describe(site, node, instructions, {released: Boolean(released || older)});
-  return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent)};
+  return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent),
+    ...(built.closesNothing && {closesNothing: built.closesNothing})};
 }

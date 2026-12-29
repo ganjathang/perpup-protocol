@@ -740,8 +740,14 @@ position: the worst price you accept.
 - `--flags` of a redemption request: `4` (the default) is all or nothing. `0` lets the part that cannot be paid stay
   locked. `1` lets it stay locked and also accepts a payment of nothing. `5` accepts nothing and locks nothing. A sale
   or `redeem` that pays nothing needs `--flags 1`.
-- A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. The pool
-  can take less than asked: the client says how much, and `--amount` chooses it.
+- A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. A close
+  beyond what the pool holds on the other side is two fills in one transaction: what the pool holds, then the rest. Where
+  only the first can be had now, the client names its amount for `--amount`.
+- Where only the price stands in the way of a close, `close` is the price steps alone: it says `closesNothing`, brings the
+  price forward, and is sent again with `close` afterwards.
+- `close-all --config a.json --also b.json --limits PRICE,PRICE --portfolio ADDRESS` closes the positions in several
+  markets: one transaction for all that only reduce their pool, one for each that adds to it, sent in the order shown.
+  Where one does not land, the command is sent again for the markets that are left.
 
 Before anything is signed the client prints one `summary` entry for each instruction, read out of the instructions
 themselves (amounts, limits, accounts, request numbers; for `execute`, `cancel` and `collect` also out of the request's
@@ -787,7 +793,8 @@ Core trades, liquidates and pays out of a market with open positions only at a y
 for that: every command that needs it sends, ahead of its own instruction, the price program's look at the pool (or its
 reading of Pyth's push account), the Adapter's record and the crank, each only where your node takes it
 (`client/price-steps.mjs`). Where the node refuses the whole with them, as in a slot in which the market was cranked
-already and the source has moved since, the command goes with the source's look alone or without any price step. For your other markets it does so when their price is older than 64 slots. A close that
+already and the source has moved since, the command goes with the source's look alone or without any price step, and so
+do the figures that a command reads before it is built. For your other markets it does so when their price is older than 64 slots. A close that
 adds to the pool also sends `CheckMark`.
 
 A pool price follows the pool in spaced samples. After a silence of more than 150 slots it publishes again with the
@@ -804,11 +811,11 @@ waits for Pyth's next one.
 | Curve shares, curve open | sells to the curve | `sell --min` | nothing; shares that would be paid nothing need `--flags 1` | `curve_shares_leave_without_a_market`, `curve_dust_is_sold_only_when_the_holder_accepts_nothing` |
 | Shares of a full curve, market not started | reopens, then sells | `reopen`, `sell --min` | 600 s after the curve filled | `curve_shares_leave_without_a_market` |
 | Free trading money | withdraws what a refresh leaves free | `withdraw --portfolio` | a refresh of the portfolio that succeeds. With a position in a market whose last price is more than 9000 slots old, a new price or the start of its wind-down. What open positions need as initial margin waits until they are closed | `the_money_of_a_withdrawal_is_that_after_the_refresh` |
-| Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool; the command puts the price steps ahead, and `CheckMark` where the pool does not offset the position | `close --portfolio --limit` | such a close needs a current price. What the pool cannot take, and a refused close, wait for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_that_the_pool_cannot_take_is_named_and_cut_to_size`, `a_position_on_a_cut_side_is_closed_in_full` |
+| Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool; the command puts the price steps ahead, and `CheckMark` where the pool does not offset the position | `close --portfolio --limit` | such a close needs a current price; until then `close` sends the price steps alone. A refused close waits for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_beyond_what_the_pool_holds_is_two_fills`, `after_a_silence_the_exit_client_brings_the_pool_price_back_itself`, `a_position_on_a_cut_side_is_closed_in_full` |
 | Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
 | Gain of a closed position | refreshes the losing portfolios, then withdraws | `refresh --portfolio`, `withdraw` | the losers' settled losses; `status` names one losing portfolio at a time and how many follow | `a_gain_that_waits_for_the_loser_is_told_and_paid`, `a_gain_behind_two_losers_is_paid_one_refresh_after_the_other` |
 | Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
-| Positions in several markets | closes each | `close` per coin | as above | `every_holding_leaves_after_the_price_stopped` |
+| Positions in several markets | closes each | `close` per coin, or `close-all` | as above | `closes_in_two_markets_share_a_packet_where_both_only_reduce`, `every_holding_leaves_after_the_price_stopped` |
 | Pending request | executes once a usable price was published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; with a price for the request only by the owner, from 1500 slots on | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request` |
 | Returned deposit, owed payout or shares | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
 | Pool shares | asks to redeem, in full or nothing or with `--flags 2` what is free | `request-redeem`, then `execute` | a price published after the request, within 1500 slots; for the part that is not free, no date | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |

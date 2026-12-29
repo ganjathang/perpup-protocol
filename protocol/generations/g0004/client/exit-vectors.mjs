@@ -7,12 +7,15 @@
 // Usage: node exit-vectors.mjs <json>
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {RELEASED_DEX_SIZE} from './deployments.mjs';
+import {closePackets} from './close-all.mjs';
 import {transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 
 const input = JSON.parse(process.argv[2]);
 const {site, wallet, command, args = {}, accounts, lists, simulated, clock, rent} = input;
-if (site.terms) site.terms = Object.fromEntries(Object.entries(site.terms).map(([name, value]) => [name, name === 'priceAccount' ? value : BigInt(value)]));
+const read = one => (one.terms ? {...one, terms: Object.fromEntries(Object.entries(one.terms)
+  .map(([name, value]) => [name, name === 'priceAccount' ? value : BigInt(value)]))} : one);
+if (site.terms) site.terms = read(site).terms;
 const account = found => found && {owner: found.owner, data: Buffer.from(found.data, 'hex')};
 const hex = built => ({program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])});
 
@@ -58,9 +61,13 @@ try {
     const [dex] = await node.load([site.dex]);
     site.layout = dex?.data.length === RELEASED_DEX_SIZE ? 'g0003' : 'g0004';
   }
-  if (command) {
-    const {instructions, funding, summary} = await transaction(site, node, wallet, command, args);
-    console.log(text({built: instructions.map(hex), funding, summary}));
+  if (command === 'close-all') {
+    const sites = [site, ...args.others.map(other => ({...read(other), layout: site.layout}))];
+    const packets = await closePackets(sites, node, wallet, {portfolio: args.portfolio, limits: args.limits.map(BigInt)});
+    console.log(text({packets: packets.map(packet => ({markets: packet.sites.length, built: packet.instructions.map(hex)}))}));
+  } else if (command) {
+    const {instructions, funding, summary, closesNothing} = await transaction(site, node, wallet, command, args);
+    console.log(text({built: instructions.map(hex), funding, summary, closesNothing}));
   } else console.log(text({holdings: await holdings(site, node, wallet)}));
 } catch (error) {
   console.log(text(error instanceof Missing ? error.what : {error: error.message}));

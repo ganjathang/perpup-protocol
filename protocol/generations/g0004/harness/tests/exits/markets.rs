@@ -103,3 +103,34 @@ fn positions_in_two_markets_are_taken_over_and_the_first_market_closes() {
     world.withdraws(second, "sue");
     assert!(world.told(second, "sue").is_empty() && world.told(second, "tom").is_empty());
 }
+
+/// One wallet's positions in two markets: what only reduces its pool shares a packet, what adds to its pool has its own.
+#[test]
+fn closes_in_two_markets_share_a_packet_where_both_only_reduce() {
+    let (mut world, p, other) = two_markets();
+    let (coin, second) = (Coin { pool: p }, Coin { pool: other });
+    world.trader("tom", 1_000 * USDC);
+    world.priced(&p);
+    world.priced(&other);
+    let sizes = [&p, &other].map(|pool| world.capacity(pool) / 8);
+    world.trade(&p, "tom", true, false, sizes[0]);
+    also_long(&mut world, &p, &other, "tom", sizes[1]);
+    let tom = portfolio_of("tom");
+    let args = serde_json::json!({ "portfolio": tom.to_string(), "others": [second.site()], "limits": ["1", "1"] });
+    let shared = world.client(coin, "tom", Some("close-all"), args.clone());
+    let packets = shared["packets"].as_array().unwrap_or_else(|| panic!("{shared}"));
+    assert_eq!(packets.iter().map(|x| x["markets"].as_u64().unwrap()).collect::<Vec<_>>(), [2], "{shared}");
+
+    // Another trader turns the second pool's position around: the same close adds to it there.
+    world.trader("una", 1_000 * USDC);
+    world.trade(&other, "una", false, false, 2 * sizes[1]);
+    let split = world.client(coin, "tom", Some("close-all"), args);
+    let packets = split["packets"].as_array().unwrap_or_else(|| panic!("{split}"));
+    assert_eq!(packets.len(), 2, "{split}");
+    for packet in packets {
+        let ixs: Vec<Instruction> = packet["built"].as_array().unwrap().iter().map(client::built).collect();
+        let out = world.sends("tom", &ixs);
+        assert!(out.accepted, "{}", out.error);
+    }
+    assert!(world.open_position(&p, tom).is_none() && world.open_position(&other, tom).is_none());
+}

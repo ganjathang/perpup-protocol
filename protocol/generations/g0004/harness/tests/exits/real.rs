@@ -88,17 +88,19 @@ fn after_a_silence_the_exit_client_brings_the_pool_price_back_itself() {
     let coin = Coin { pool: p };
     // nobody looks for ten minutes
     world.pass(600);
-    world.declines(coin, "alice", "close", named_portfolio("alice"), "send `price`");
+    // While no price can be had, `close` is the price steps alone: each brings the source nearer to its publication.
+    let trades = |ixs: &[Instruction]| ixs.iter().any(|ix| ix.program_id == core() && ix.data[0] == 23);
     let mut looks = 0;
     let ixs = loop {
-        world.real_command(coin, "alice", "price", serde_json::json!({}), "`price`: look, and record and crank once it publishes");
+        let ixs = world.command(coin, "alice", "close", named_portfolio("alice"));
+        if trades(&ixs) { break ixs; }
+        assert!(ixs.iter().any(|ix| ix.program_id == feed() && ix.data == [2]), "the price source's instruction");
+        let out = world.sends("alice", &ixs);
+        assert!(out.accepted, "{}", out.error);
         looks += 1;
-        world.pass(7);
-        match world.asks_client(coin, "alice", "close", named_portfolio("alice")) {
-            Ok(ixs) => break ixs,
-            Err(_) => assert!(looks < 20, "the price does not come back"),
-        }
+        assert!(looks < 20, "the price does not come back");
         assert_eq!(world.contracts_of(&p, "alice"), quantity);
+        world.pass(7);
     };
     println!("[real] after a silence of the pool source: the close is taken after {looks} looks of the client, 7 s apart");
     assert!(looks >= 8, "a silent source takes additions after eight samples: {looks}");

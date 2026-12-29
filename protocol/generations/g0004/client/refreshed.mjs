@@ -108,15 +108,15 @@ export async function withPrices(site, node, wallet, steps, rest, old) {
  * went ahead of it. `after` comes behind the price steps and ahead of the refresh; `own` is the command's market.
  */
 export async function refreshed(site, node, wallet, portfolios, addresses, {own, after = []} = {}) {
-  const {steps, old} = await pricesFor(site, node, wallet, portfolios, own);
-  const instructions = [...steps, ...after, ...portfolios.flatMap(portfolio => refresh(site, portfolio))];
-  if (!instructions.length) {
+  const {steps: all, old} = await pricesFor(site, node, wallet, portfolios, own);
+  const rest = [...after, ...portfolios.flatMap(portfolio => refresh(site, portfolio))];
+  if (!all.length && !rest.length) {
     const accounts = await node.load(addresses);
     addresses.forEach((address, i) => present(accounts[i], `the account ${address}`));
-    return {code: null, accounts, steps, old};
+    return {code: null, accounts, steps: all, old};
   }
-  const {code, accounts} = await node.simulate(instructions, wallet, addresses);
-  if (code !== null) return {code, accounts: await node.load(addresses), steps, old};
+  const {code, accounts, prefix: steps} = await behindPrices(site, node, wallet, all, rest, addresses);
+  if (code !== null) return {code, accounts: await node.load(addresses), steps: all, old};
   // A simulation returns the data alone; the owner of an account is not changed by it.
   const before = await node.load(addresses);
   addresses.forEach((address, i) => present(before[i], `the account ${address}`));

@@ -21,6 +21,9 @@ const STALE_FEED = 300;
 const byNumber = legs => [...legs].sort((a, b) => (a.number < b.number ? -1 : 1));
 const readonly = pubkey => ({pubkey, isSigner: false, isWritable: false});
 
+/** What the pool holds that a taker on this side would take off it. */
+const reducible = (theirs, buys) => (theirs && theirs.effective > 0n && (theirs.side === SIDE.long) === buys ? theirs.effective : 0n);
+
 export const CURRENT = {
   list: [SIZE.portfolio, 40],
   dexAt: 8,
@@ -44,12 +47,19 @@ export const CURRENT = {
   /** The markets of a portfolio that its refresh needs a price of. */
   priced: portfolio => portfolio.legs.filter(leg => (leg.side !== 0 || leg.posPnl > 0n) && leg.state === 'active').map(leg => leg.market),
   /**
-   * What goes between the price steps and a fill of this order. A fill that adds to the pool's position (the pool holds
-   * nothing on the other side of the taker) is taken only at a mark that the matcher has checked in its slot. A fill that
-   * reduces the pool needs nothing.
+   * The quantities of the fills that make up an order: the pool's matcher takes no fill through flat, so an order beyond
+   * what the pool holds on the other side of the taker is one fill up to that and one for the rest.
    */
-  markCheck(site, pool, {buys, theirs}) {
-    if (theirs && theirs.effective > 0n && (theirs.side === SIDE.long) === buys) return [];
+  fills(theirs, {buys, quantity}) {
+    const held = reducible(theirs, buys);
+    return held > 0n && held < quantity ? [held, quantity - held] : [quantity];
+  },
+  /**
+   * What goes between the price steps and the fills of this order. A fill that adds to the pool's position is taken only
+   * at a mark that the matcher has checked in its slot. An order that only reduces the pool needs nothing.
+   */
+  markCheck(site, pool, {buys, theirs, quantity}) {
+    if (quantity <= reducible(theirs, buys)) return [];
     return [checkMark({program: site.matcherProgram, context: pool.matcherContext, portfolio: pool.portfolio,
       market: pool.market, adapter: pool.adapterState, price: pool.price})];
   },
@@ -104,6 +114,7 @@ export const RELEASED = {
     return {...built, keys: [...built.keys, ...others]};
   },
   markCheck: () => [],
+  fills: (theirs, {quantity}) => [quantity],
   /** Its pool takes an order only at a price younger than a minute, and a market that ends none at all. */
   declines: code => (code === STALE_FEED ? 'the price is older than the minute the released pool trades at: close after a new price, '
     + 'or let the market end (wind-down, clear, claim)' : null),
