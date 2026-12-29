@@ -51,26 +51,22 @@ namespace PerpUpG0004.Wrapper
 
 /-! ### Deposit -/
 
-/-- The policy's limit as a divisor: 5 % is one twentieth. -/
-abbrev PROFIT_SHARE_DEN : UInt64 := Policy.BPS / Policy.LP_DEPOSIT_PENDING_BPS
-
-/-- Shares minted for a deposit, or 0 when the whole amount goes back. `base` is `E + R`. -/
-@[noinline] def mintedShares (amount minOut total base residual : UInt64) : UInt64 :=
+/-- Shares minted for a deposit, or 0 when the whole amount goes back. `base` is `E + R + B`. -/
+@[noinline] def mintedShares (amount minOut total base : UInt64) : UInt64 :=
   if total == 0 || base == 0 then 0
-  else if residual > base / PROFIT_SHARE_DEN then 0
   else if productHigh amount total >= base then 0
   else
     let minted := quotient amount total base
     if minted < minOut || minted > 0xffffffffffffffff - total then 0 else minted
 
 /-- The same from the pool values: a joiner pays for equity `E`, pending profit `R` and the market's
-    buffer `B`, and the limit is on `R` alone. A sum that does not fit 64 bits sends everything back. -/
+    buffer `B`. A sum that does not fit 64 bits sends everything back. -/
 @[noinline] def depositShares (amount minOut total equity profit buffer : UInt64) : UInt64 :=
   let owed := equity + profit
   if owed < equity then 0
   else
     let base := owed + buffer
-    if base < owed then 0 else mintedShares amount minOut total base profit
+    if base < owed then 0 else mintedShares amount minOut total base
 
 /-- What the minted shares cost; the rest of the amount goes back. -/
 @[inline] def depositCost (minted base total : UInt64) : UInt64 := quotientUp minted base total

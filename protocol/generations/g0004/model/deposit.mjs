@@ -27,7 +27,6 @@ export function deposit({supply, equity, profit = 0n, buffer = 0n}, {amount, min
   const nothing = (returned, loss = 0n) => ({returned, minted: 0n, cost: 0n, loss});
   const base = equity + profit + buffer;
   if (supply === 0n || base === 0n || base > U64) return nothing('no price');
-  if (profit > base / 20n) return nothing('too much unpaid gain');
   const minted = amount * supply / base;
   if (minted === 0n || minted > U64 - supply) return nothing('no shares');
   if (minted < minOut) return nothing('fewer shares than the least');

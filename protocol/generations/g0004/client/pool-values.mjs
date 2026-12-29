@@ -185,10 +185,9 @@ export function depositLimit(values, amount, slippageBps = DEPOSIT_SLIPPAGE_BPS)
 export function depositOutcome(values, {amount, minOut, maxLoss = U64}) {
   const nothing = returnReason => ({minted: 0n, cost: 0n, returned: amount, returnReason});
   const base = depositBase(values);
-  const {total, profit} = values;
+  const {total} = values;
   if (total === 0n || base === 0n) return nothing('pool has no shares or value');
   if (base > U64) return nothing('pool value is too large');
-  if (profit > base / (POLICY.BPS / POLICY.LP_DEPOSIT_PENDING_BPS)) return nothing('too much unpaid gain');
   const minted = amount * total / base;
   if (minted < minOut) return nothing('minimum missed');
   if (minted === 0n) return nothing('deposit buys no shares');

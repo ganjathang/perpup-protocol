@@ -407,7 +407,7 @@ What the new Core changes:
 
 - A pool is valued after Core's refresh of its portfolio in its one market: capital `F`, locked margin, the gain that is not
   paid yet `R` and, while the market is active, the market's buffer `B`. A deposit pays `(F + margin + R + B)` per share and
-  goes back when `R` is more than a twentieth of that or leaving at once would lose more than signed. A redemption is paid from capital and margin; its part of `R` is
+  goes back when leaving at once would lose more than signed. A redemption is paid from capital and margin; its part of `R` is
   given up within its stated limit.
 - A request is priced at the mark that the newest evidence shows.
 - The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the

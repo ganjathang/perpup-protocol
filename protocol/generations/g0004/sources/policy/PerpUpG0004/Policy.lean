@@ -77,7 +77,6 @@ abbrev LP_EXIT_FEE_BPS : UInt64 := 20
 abbrev LP_FEE_SHARE_BPS : UInt64 := 8000
 abbrev LP_CANCEL_MIN_SLOTS : UInt64 := 286
 abbrev LP_RETURN_SLOTS : UInt64 := 3429
-abbrev LP_DEPOSIT_PENDING_BPS : UInt64 := 500
 /-! The treasury owner as four little-endian words. Here stands the test key of the drafts;
     generate.mjs writes the key of a release. -/
 abbrev LP_TREASURY_OWNER_0 : UInt64 := 16600310568997868
