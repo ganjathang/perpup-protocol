@@ -77,9 +77,10 @@ serves prices from about two thirds to four thirds of its own. A change of depth
 bound; anyone can then reserve again under the next number.
 
 The matcher's ceiling is Core's market ceiling, the reserved one, per side. The matcher quotes the pool into every
-position up to it, for whoever asks, so it does not refuse or cut a close for its quantity
-([`close_has_room`](sources/matcher/README.md#proofs-proofs)). It can still refuse one that adds to the pool for its
-price: an old one, one not checked in this slot, or one that does not fit the band. Core asks that the pool can fund it.
+position up to it, for whoever asks, so it does not refuse a close for its quantity
+([`close_has_room`](sources/matcher/README.md#proofs-proofs)). A close that reduces the pool's position ends where the
+pool holds nothing; what is left is a second fill. One that adds to the pool is quoted whole or refused for its price:
+an old one, one not checked in this slot, or one that does not fit the band. Core asks that the pool can fund it.
 The matcher cuts a quote to its own room, the ceiling less the pool's position; Core
 refuses, whole, a fill that takes a side of the market beyond the ceiling (error 114). `openingRoom` in
 `client/graduation.mjs` says for one direction what the next fill takes and at which price (against the pool's own
