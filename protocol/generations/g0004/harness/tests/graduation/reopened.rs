@@ -11,7 +11,7 @@ fn a_reopened_curve_starts_with_the_purchase_in_the_same_transaction() {
     let site = site_a();
     let mut world = World::reserved();
     world.pass(600);
-    world.round_at(&site, 5_000_000, DEPTH);
+    world.round_at(&site, 5_000_000);
     let ixs = [ix_reopen(&site), ix_sell(&world, &site, "alice", 1 << 20, false)];
     world.must(&ixs, &[&wallet("alice")]);
     let g = world.graduation();
