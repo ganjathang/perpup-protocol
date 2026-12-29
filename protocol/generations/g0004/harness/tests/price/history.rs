@@ -29,6 +29,10 @@ fn a_recorded_hour_step_by_step() {
         w.refresh(price, &coin_pool, Some(&sol_pool)).unwrap();
         let s = w.seen(price);
         assert_eq!(vec![s.mark, s.price, s.gap, s.settled, s.run as u64], want[1..], "row {i}");
+        // every look, sample or not, leaves its own price beside its slot: the coin's price in SOL, then in USDC
+        let per_sol = row[3] as u128 * 1_000_000 / row[2] as u128;
+        let d = w.data(price);
+        assert_eq!((word(&d, 216) as u128, word(&d, 224) >> 16), (per_sol * row[5] as u128 / row[4] as u128, row[0]), "row {i}");
         settled += s.settled;
         published += (s.price != 0) as u64;
     }
