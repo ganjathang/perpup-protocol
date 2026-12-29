@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {ACCEPT_ZERO, POLICY, RESERVES, TAKE_FREE, draws, figures, quotable, redemption, rendered, reserve, BOUNDARY} from './redeem.mjs';
+import {ACCEPT_ZERO, POLICY, RESERVES, TAKE_FREE, draws, figures, moved, quotable, redemption, rendered, reserve, worthAtLook, BOUNDARY} from './redeem.mjs';
 
 const USDC = 1_000_000n;
+const larger = (a, b) => (a > b ? a : b);
 
 test('the written vectors are the model\'s', () => {
   assert.equal(readFileSync(new URL('redeem-vectors.json', import.meta.url), 'utf8'), rendered());
@@ -41,6 +42,38 @@ test('no redemption takes more than Q, breaks the reserve or costs a remaining s
     assert.ok(result.pay > 0n || (order.flags & ACCEPT_ZERO) !== 0);
   }
   assert.ok(paid > 20_000, `${paid} paid`);
+});
+
+test('what the position gains or loses up to the look', () => {
+  const at = {contracts: 3n, mark: 50_000_000n};
+  assert.equal(moved({...at, long: true, look: 50_100_001n}), 1n);
+  assert.equal(moved({...at, long: true, look: 49_000_000n}), -3n);
+  assert.equal(moved({...at, look: 49_000_000n}), 3n);
+  assert.equal(moved({...at, look: 50_000_001n}), -1n);
+  assert.equal(moved({...at, long: true}) + moved(at), 0n);
+  // unpaid gain covers a loss first, and a gain up to the look is not paid out
+  const worth = (moves, profit) => worthAtLook({capital: 90n, locked: 10n, profit, moves});
+  assert.deepEqual([worth(-30n, 0n), worth(-30n, 20n), worth(-30n, 40n), worth(-101n, 0n), worth(-100n, 0n), worth(50n, 5n)], [70n, 90n, 100n, 0n, 0n, 100n]);
+});
+
+test('a redemption costs a remaining share nothing at the mark, at the look and at its worst price', () => {
+  const below = draws(79);
+  let lower = 0, returned = 0;
+  for (let i = 0; i < 100_000; i++) {
+    const mark = 1n + below(100_000_000n);
+    const state = {capital: below(3_000n * USDC), locked: below(20n * USDC), contracts: below(20_000_000n), long: below(2n) === 0n, mark,
+      look: 1n + below(2n * mark), profit: below(100n * USDC), supply: 1n + below(3_000n * USDC)};
+    const order = {shares: 1n + below(state.supply), flags: ACCEPT_ZERO | TAKE_FREE};
+    const [found, plain] = [redemption(state, order), redemption({...state, look: mark}, order)];
+    if (found.waits) { returned++; continue; }
+    const [equity, worth, left] = [state.capital + state.locked, worthAtLook(state), state.supply - found.burned];
+    assert.ok(worth <= equity && found.pay <= plain.pay && found.burned === plain.burned && found.forfeit === plain.forfeit);
+    lower += found.pay < plain.pay ? 1 : 0;
+    for (const value of [equity, worth, equity + state.profit + larger(moved(state), 0n)]) {
+      assert.ok(left === 0n || (value - found.pay) * state.supply >= value * left);
+    }
+  }
+  assert.ok(lower > 10_000 && returned > 100, `${lower} ${returned}`);
 });
 
 test('a smaller Q never burns more', () => {

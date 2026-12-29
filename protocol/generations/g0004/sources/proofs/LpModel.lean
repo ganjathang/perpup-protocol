@@ -148,12 +148,12 @@ def mintedAt (amount minOut T E R B : Nat) : Nat := if 2 ^ 64 ≤ E + R + B then
 
 def costOf (m base T : Nat) : Nat := (m * base + T - 1) / T
 
-/-- What the `m` new shares are worth right after a deposit that costs `c`, in a pool that had the equity `E` for `T` shares. The
-    program computes with words, so an equity that does not fit counts as the largest one. -/
-def worthAfter (m c T E : Nat) : Nat := m * min (E + c) (2 ^ 64 - 1) / (T + m)
+/-- What the `m` new shares are worth right after a deposit that costs `c`, in a pool that had the equity `E` for `T` shares and
+    loses `L` of it up to the look. The program computes with words, so an equity that does not fit counts as the largest one. -/
+def worthAfter (m c T E L : Nat) : Nat := m * (min (E + c) (2 ^ 64 - 1) - L) / (T + m)
 
 /-- What a deposit costs who leaves at once: the cost less what leaving would pay, the exit fee included. -/
-def lossOf (m c T E : Nat) : Nat := c - worthAfter m c T E + feeOf (worthAfter m c T E) m (T + m)
+def lossOf (m c T E L : Nat) : Nat := c - worthAfter m c T E L + feeOf (worthAfter m c T E L) m (T + m)
 
 def lpPart (W c : Nat) : Nat := (W * 8000 + c) / 10000
 def carryOf (W c : Nat) : Nat := (W * 8000 + c) % 10000
@@ -247,6 +247,32 @@ theorem deposit_exact (amount minOut T E R B : UInt64) :
   · have v : ¬ E + R + B < E + R := by rw [UInt64.lt_iff_toNat_lt, sum2, ps]; omega
     simp only [v, d, ite_false]
     rw [minted_exact, sum2, Nat.mod_eq_of_lt (by omega)]
+
+/-- **A deposit pays for a gain up to the look like for the buffer**, and a sum that does not fit mints nothing. -/
+theorem join_exact (amount minOut T E R B U : UInt64) :
+    (joinShares amount minOut T E R B U).toNat = mintedAt amount.toNat minOut.toNat T.toNat E.toNat R.toNat (B.toNat + U.toNat) := by
+  have bl := B.toNat_lt
+  have ul := U.toNat_lt
+  have sum : (B + U).toNat = (B.toNat + U.toNat) % 2 ^ 64 := UInt64.toNat_add _ _
+  unfold joinShares
+  by_cases c : 2 ^ 64 ≤ B.toNat + U.toNat
+  · have w : B + U < B := by rw [UInt64.lt_iff_toNat_lt, sum]; omega
+    have c' : 2 ^ 64 ≤ E.toNat + R.toNat + (B.toNat + U.toNat) := by omega
+    simp [w, mintedAt, c']
+  · have w : ¬ B + U < B := by rw [UInt64.lt_iff_toNat_lt, sum]; omega
+    simp only [w, ite_false]
+    rw [deposit_exact, sum, Nat.mod_eq_of_lt (by omega)]
+
+/-- Shares that are minted come from a sum of buffer and gain that fits. -/
+theorem join_some {amount minOut T E R B U : UInt64} (h : joinShares amount minOut T E R B U ≠ 0) :
+    joinShares amount minOut T E R B U = depositShares amount minOut T E R (B + U) ∧ (B + U).toNat = B.toNat + U.toNat := by
+  have bl := B.toNat_lt
+  have sum : (B + U).toNat = (B.toNat + U.toNat) % 2 ^ 64 := UInt64.toNat_add _ _
+  have w : ¬ B + U < B := fun w => h (by simp [joinShares, w])
+  refine ⟨by simp [joinShares, w], ?_⟩
+  rw [UInt64.lt_iff_toNat_lt, sum] at w
+  have := U.toNat_lt
+  omega
 
 theorem mintedAt_some {amount minOut T E R B : Nat} (h : mintedAt amount minOut T E R B ≠ 0) :
     E + R + B < 2 ^ 64 ∧ mintedAt amount minOut T E R B = minted amount minOut T (E + R + B) := by
@@ -502,19 +528,30 @@ theorem forfeit_exact (paid E R T : UInt64) (hT : 0 < T.toNat) (h : paid.toNat �
 
 /-! ### What a deposit costs who leaves at once -/
 
+theorem less_exact (a b : UInt64) : (less a b).toNat = a.toNat - b.toNat := by
+  unfold less
+  by_cases h : a ≤ b
+  · rw [ite_eq_left h]
+    rw [UInt64.le_iff_toNat_le] at h
+    change 0 = _
+    omega
+  · rw [ite_eq_right h]
+    rw [UInt64.le_iff_toNat_le] at h
+    exact UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))
+
 /-- **New shares are worth at most what they cost**, if the cost is at least their part of the equity. -/
-theorem worth_le_cost {m c T E : Nat} (paid : m * E ≤ c * T) : worthAfter m c T E ≤ c := by
+theorem worth_le_cost {m c T E : Nat} (L : Nat) (paid : m * E ≤ c * T) : worthAfter m c T E L ≤ c := by
   unfold worthAfter
-  refine Nat.div_le_of_le_mul (Nat.le_trans (Nat.mul_le_mul_left _ (Nat.min_le_left _ _)) ?_)
+  refine Nat.div_le_of_le_mul (Nat.le_trans (Nat.mul_le_mul_left _ (Nat.le_trans (Nat.sub_le _ _) (Nat.min_le_left _ _))) ?_)
   rw [Nat.mul_add, Nat.add_mul, Nat.mul_comm T c, Nat.mul_comm m c]
   omega
 
 /-- **The figure is at least one unit and at most the cost.** -/
-theorem loss_bounds {m c T E : Nat} (some' : 0 < T) (cost : 0 < c) (paid : m * E ≤ c * T) :
-    1 ≤ lossOf m c T E ∧ lossOf m c T E ≤ c := by
-  have a := worth_le_cost paid
-  have f := fee_le (worthAfter m c T E) m (T + m)
-  have g : 0 < worthAfter m c T E → 0 < feeOf (worthAfter m c T E) m (T + m) := fun w => by
+theorem loss_bounds {m c T E : Nat} (L : Nat) (some' : 0 < T) (cost : 0 < c) (paid : m * E ≤ c * T) :
+    1 ≤ lossOf m c T E L ∧ lossOf m c T E L ≤ c := by
+  have a := worth_le_cost L paid
+  have f := fee_le (worthAfter m c T E L) m (T + m)
+  have g : 0 < worthAfter m c T E L → 0 < feeOf (worthAfter m c T E L) m (T + m) := fun w => by
     unfold feeOf
     rw [ite_eq_right (by omega)]
     omega
@@ -523,8 +560,8 @@ theorem loss_bounds {m c T E : Nat} (some' : 0 < T) (cost : 0 < c) (paid : m * E
 
 /-- **`exitLoss` is that figure in natural numbers**, for a cost of at least the shares' part of the equity and a number of shares
     that fits; both hold for every deposit that mints (`minted_bounds`, `cost_bounds`). -/
-theorem loss_exact (m c T E : UInt64) (hT : 0 < T.toNat) (fits : T.toNat + m.toNat < 2 ^ 64)
-    (paid : m.toNat * E.toNat ≤ c.toNat * T.toNat) : (exitLoss m c T E).toNat = lossOf m.toNat c.toNat T.toNat E.toNat := by
+theorem loss_exact (m c T E L : UInt64) (hT : 0 < T.toNat) (fits : T.toNat + m.toNat < 2 ^ 64)
+    (paid : m.toNat * E.toNat ≤ c.toNat * T.toNat) : (exitLoss m c T E L).toNat = lossOf m.toNat c.toNat T.toNat E.toNat L.toNat := by
   have el := E.toNat_lt
   have cl := c.toNat_lt
   have after : (T + m).toNat = T.toNat + m.toNat := by rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
@@ -537,14 +574,18 @@ theorem loss_exact (m c T E : UInt64) (hT : 0 < T.toNat) (fits : T.toNat + m.toN
       rw [ite_eq_left n]
       change 2 ^ 64 - 1 = _
       omega
-  have gross : (quotient m (if E + c < E then 0xffffffffffffffff else E + c) (T + m)).toNat = worthAfter m.toNat c.toNat T.toNat E.toNat := by
+  have worth : (less (if E + c < E then (0xffffffffffffffff : UInt64) else E + c) L).toNat
+      = min (E.toNat + c.toNat) (2 ^ 64 - 1) - L.toNat := by rw [less_exact, worth]
+  have gross : (quotient m (less (if E + c < E then 0xffffffffffffffff else E + c) L) (T + m)).toNat
+      = worthAfter m.toNat c.toNat T.toNat E.toNat L.toNat := by
     unfold worthAfter
-    have small : m.toNat * min (E.toNat + c.toNat) (2 ^ 64 - 1) / (T.toNat + m.toNat) ≤ min (E.toNat + c.toNat) (2 ^ 64 - 1) :=
+    have small : m.toNat * (min (E.toNat + c.toNat) (2 ^ 64 - 1) - L.toNat) / (T.toNat + m.toNat)
+        ≤ min (E.toNat + c.toNat) (2 ^ 64 - 1) - L.toNat :=
       Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (by omega))
     rw [quotient_exact _ _ _ (by omega) (by rw [worth, after]; omega), worth, after]
-  have le := worth_le_cost paid
-  have fee := fee_exact (quotient m (if E + c < E then 0xffffffffffffffff else E + c) (T + m)) m (T + m)
-  have small := fee_le (worthAfter m.toNat c.toNat T.toNat E.toNat) m.toNat (T.toNat + m.toNat)
+  have le := worth_le_cost L.toNat paid
+  have fee := fee_exact (quotient m (less (if E + c < E then 0xffffffffffffffff else E + c) L) (T + m)) m (T + m)
+  have small := fee_le (worthAfter m.toNat c.toNat T.toNat E.toNat L.toNat) m.toNat (T.toNat + m.toNat)
   unfold exitLoss lossOf
   simp only
   rw [UInt64.toNat_add, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [gross]; exact le)), fee, gross, after,
@@ -718,7 +759,8 @@ structure Request where
   owedQuote : Nat
   owedShares : Nat
 
-/-- One pool with its escrows. `reserve` is what must stay in it: a pool value that the model takes as given. `income` is the fee income in Core's reward pot. `buffer` is the
+/-- One pool with its escrows. `reserve` is what must stay in it: a pool value that the model takes as given. `rise` and `fall` are
+    what the pool's position gains and loses from the mark to the look, given too. `income` is the fee income in Core's reward pot. `buffer` is the
     market's buffer pot while the market is not resolved, `returned` the same money from the resolution on,
     until a fee settlement takes it into the pool's capital, and `taken` what settlements took. `taken` is
     a record of the model alone. -/
@@ -731,6 +773,8 @@ structure State where
   initial : Nat
   reserve : Nat
   profit : Nat
+  rise : Nat
+  fall : Nat
   /-- The buffer of the market, which is the pool's only after resolution. A joiner pays for it. -/
   buffer : Nat
   income : Nat
@@ -749,6 +793,17 @@ structure State where
 
 def State.equity (s : State) : Nat := s.free + s.margin
 def State.quote (s : State) : Nat := available s.free s.equity s.initial s.reserve
+/-- The part of the loss up to the look that the unpaid gain does not cover. -/
+def State.drop (s : State) : Nat := s.fall - s.profit
+/-- What shares are paid from: the equity at the worse of mark and look (`worth_is`). -/
+def State.worth (s : State) : Nat := s.equity - s.drop
+
+/-- **Shares are paid from the smaller of the equity at the mark and what the pool has at the look**, its unpaid gain included,
+    and from nothing where that is below zero. -/
+theorem worth_is (s : State) : s.worth = min s.equity (s.equity + s.profit - s.fall) := by
+  unfold State.worth State.drop; omega
+
+theorem worth_le (s : State) : s.worth ≤ s.equity := Nat.sub_le _ _
 
 /-- Fee settlement: the LP part and the whole released buffer become pool capital. -/
 def settleFees (s : State) : State :=
@@ -781,19 +836,21 @@ def giveBack (s : State) (r : Request) (ok : Bool) : State :=
   if r.deposit then finish s r r.amount 0 ok ok else finish s r 0 r.amount ok ok
 
 def State.counted (s : State) : Nat := if s.phase = .active then s.buffer else 0
-def mintedFor (s : State) (r : Request) : Nat := mintedAt r.amount r.minOut s.supply s.equity s.profit s.counted
-def costFor (s : State) (r : Request) : Nat := costOf (mintedFor s r) (s.equity + s.profit + s.counted) s.supply
+/-- What a joiner pays for: the equity at the better of mark and look, the unpaid gain and the buffer. -/
+def State.price (s : State) : Nat := s.equity + s.profit + (s.counted + s.rise)
+def mintedFor (s : State) (r : Request) : Nat := mintedAt r.amount r.minOut s.supply s.equity s.profit (s.counted + s.rise)
+def costFor (s : State) (r : Request) : Nat := costOf (mintedFor s r) s.price s.supply
 
 /-- Whether a deposit cannot be filled as signed: it mints nothing, or leaving at once would cost more than its owner signed. -/
 def depositReturns (s : State) (r : Request) : Bool :=
-  mintedFor s r == 0 || decide (r.maxForfeit < lossOf (mintedFor s r) (costFor s r) s.supply s.equity)
+  mintedFor s r == 0 || decide (r.maxForfeit < lossOf (mintedFor s r) (costFor s r) s.supply s.equity s.drop)
 
 /-- A deposit that cannot be filled as signed is returned. -/
 def executeDeposit (s : State) (r : Request) (quoteOk sharesOk : Bool) : State :=
   let m := mintedFor s r
   let cost := costFor s r
   if m = 0 then giveBack s r quoteOk
-  else if r.maxForfeit < lossOf m cost s.supply s.equity then giveBack s r quoteOk
+  else if r.maxForfeit < lossOf m cost s.supply s.equity s.drop then giveBack s r quoteOk
   else
     finish { s with
       free := s.free + cost
@@ -803,18 +860,22 @@ def executeDeposit (s : State) (r : Request) (quoteOk sharesOk : Bool) : State :
 
 def burnedFor (s : State) (r : Request) : Nat := burnable r.amount s.supply s.equity s.quote
 /-- What the burned shares are worth, the fee that stays in the pool, and the payment. -/
-def grossFor (s : State) (r : Request) : Nat := burnedFor s r * s.equity / s.supply
+def grossFor (s : State) (r : Request) : Nat := burnedFor s r * s.worth / s.supply
 def feeFor (s : State) (r : Request) : Nat := feeOf (grossFor s r) (burnedFor s r) s.supply
 def paymentFor (s : State) (r : Request) : Nat := grossFor s r - feeFor s r
-def forfeitFor (s : State) (r : Request) : Nat := burnedFor s r * (s.equity + s.profit) / s.supply - grossFor s r
+def forfeitFor (s : State) (r : Request) : Nat :=
+  burnedFor s r * (s.equity + s.profit) / s.supply - burnedFor s r * s.equity / s.supply
 
 /-- Only a part of the shares would end, and the holder asked for all or nothing. -/
 def scarce (s : State) (r : Request) : Bool := decide (burnedFor s r < r.amount) && !r.takeFree
 
-/-- Whether a redemption cannot be filled as signed: a signed bound is missed, or not all is free. -/
+/-- The pool has equity at the mark and none at the look: no share ends for that. -/
+def goneAtLook (s : State) : Bool := s.worth == 0 && s.equity != 0
+
+/-- Whether a redemption cannot be filled as signed: a signed bound is missed, or not all is free, or nothing is left at the look. -/
 def redeemReturns (s : State) (r : Request) : Bool :=
   burnedFor s r == 0 || !decide (r.minOut * burnedFor s r ≤ paymentFor s r * r.amount) || (paymentFor s r == 0 && !r.acceptZero)
-    || !decide (forfeitFor s r * r.amount ≤ r.maxForfeit * burnedFor s r) || scarce s r
+    || !decide (forfeitFor s r * r.amount ≤ r.maxForfeit * burnedFor s r) || scarce s r || goneAtLook s
 
 def executeRedemption (s : State) (r : Request) (quoteOk sharesOk : Bool) : State :=
   if redeemReturns s r then giveBack s r sharesOk
@@ -832,7 +893,7 @@ def unfilled (s : State) (r : Request) : Bool := if r.deposit then depositReturn
     with Core. A refusal is `none`. Evidence, valuation and Core's freshness are given as flags. -/
 inductive Action
   /-- Trading and Core operations before the resolution; fee income only grows. -/
-  | market (free margin initial reserve profit fees buffer : Nat)
+  | market (free margin initial reserve profit rise fall fees buffer : Nat)
   | windDown
   | resolve
   /-- The last resolved claim: the pool is paid `claimed` of its gain and its margin is free again. What
@@ -862,14 +923,14 @@ def isOutside : Action → Bool
 def find (s : State) (id : Nat) : Option Request := s.requests.find? (fun r => r.id == id)
 
 def step (s : State) : Action → Option State
-  | .market free margin initial reserve profit fees buffer =>
-    if s.swept = true ∨ s.phase = .resolved then none else some { s with free, margin, initial, reserve, profit, buffer, income := s.income + fees }
+  | .market free margin initial reserve profit rise fall fees buffer =>
+    if s.swept = true ∨ s.phase = .resolved then none else some { s with free, margin, initial, reserve, profit, rise, fall, buffer, income := s.income + fees }
   | .windDown => if s.phase = .active then some { s with phase := .windDown } else none
   | .resolve =>
     if s.phase = .windDown then some { s with phase := .resolved, returned := s.returned + s.buffer, buffer := 0 } else none
   | .sweep claimed fees =>
     if s.phase = .resolved ∧ s.swept = false then
-      some { s with swept := true, free := s.free + s.margin + claimed, margin := 0, initial := 0, reserve := 0, profit := 0, income := s.income + fees }
+      some { s with swept := true, free := s.free + s.margin + claimed, margin := 0, initial := 0, reserve := 0, profit := 0, rise := 0, fall := 0, income := s.income + fees }
     else none
   | .donate d m f =>
     if s.shareEscrow + m ≤ s.supply then
@@ -1063,7 +1124,7 @@ theorem executeDeposit_inv {s : State} (h : Inv s) {r : Request} (mem : r ∈ s.
   unfold executeDeposit
   by_cases z : mintedFor s r = 0
   · simp only [z, ite_true]; exact giveBack_inv h mem pend _
-  · have same : mintedFor s r = minted r.amount r.minOut s.supply (s.equity + s.profit + s.counted) := (mintedAt_some z).2
+  · have same : mintedFor s r = minted r.amount r.minOut s.supply s.price := (mintedAt_some z).2
     have cost : costFor s r ≤ r.amount := by
       unfold costFor; rw [same]; exact (cost_bounds (same ▸ z)).1
     simp only [z, ite_false]
@@ -1095,7 +1156,7 @@ theorem executeRedemption_inv {s : State} (h : Inv s) {r : Request} (mem : r ∈
 /-- **TH-23.** Every step keeps the invariant: escrows and counters. -/
 theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) : Inv t := by
   cases a with
-  | market free margin initial reserve profit fees buffer =>
+  | market free margin initial reserve profit rise fall fees buffer =>
     simp only [step] at e; split at e
     · cases e
     · cases e; exact { h with }
@@ -1268,7 +1329,7 @@ theorem run_inv {s t : State} (h : Inv s) (l : List Action) (e : run s l = some 
 
 /-- A pool as graduation leaves it: its shares, its cash and the buffer it seeded in the market. -/
 def start (supply free buffer : Nat) : State :=
-  { phase := .active, swept := false, supply, free, margin := 0, initial := 0, reserve := 0, profit := 0, buffer, income := 0, returned := 0,
+  { phase := .active, swept := false, supply, free, margin := 0, initial := 0, reserve := 0, profit := 0, rise := 0, fall := 0, buffer, income := 0, returned := 0,
     taken := 0, carry := 0, depositEscrow := 0, shareEscrow := 0, feeEscrow := 0, pendingDeposit := 0, pendingRedeem := 0,
     owedQuote := 0, owedShares := 0, held := 0, requests := [] }
 
@@ -1325,9 +1386,9 @@ theorem keeps_redemption (s : State) (r : Request) (qo so : Bool) : keepsBuffer 
 /-- Only a market action, the wind-down and the resolution change where the buffer's money is; every other
     step leaves it or takes the released part into the capital. -/
 theorem step_keeps_buffer {s t : State} (a : Action) (e : step s a = some t)
-    (nm : ∀ f m i v p g b, a ≠ .market f m i v p g b) (nw : a ≠ .windDown) (nr : a ≠ .resolve) : keepsBuffer s t := by
+    (nm : ∀ f m i v p u l g b, a ≠ .market f m i v p u l g b) (nw : a ≠ .windDown) (nr : a ≠ .resolve) : keepsBuffer s t := by
   cases a with
-  | market f m i v p g b => exact absurd rfl (nm f m i v p g b)
+  | market f m i v p u l g b => exact absurd rfl (nm f m i v p u l g b)
   | windDown => exact absurd rfl nw
   | resolve => exact absurd rfl nr
   | sweep f g => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
@@ -1377,8 +1438,8 @@ theorem step_keeps_buffer {s t : State} (a : Action) (e : step s a = some t)
   | outsideDeposit n => simp only [step] at e; cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
 
 theorem step_place {s t : State} (h : BufferPlace s) (a : Action) (e : step s a = some t) : BufferPlace t := by
-  by_cases nm : ∃ f m i v p g b, a = .market f m i v p g b
-  · obtain ⟨f, m, i, v, p, g, b, rfl⟩ := nm
+  by_cases nm : ∃ f m i v p u l g b, a = .market f m i v p u l g b
+  · obtain ⟨f, m, i, v, p, u, l, g, b, rfl⟩ := nm
     simp only [step] at e
     split at e <;> cases e
     rename_i c
@@ -1396,7 +1457,7 @@ theorem step_place {s t : State} (h : BufferPlace s) (a : Action) (e : step s a 
     simp only [step] at e
     split at e <;> cases e
     exact ⟨fun x => absurd rfl x, fun _ => ⟨rfl, by simp [State.counted]⟩⟩
-  have k := step_keeps_buffer a e (fun f m i v p g b x => nm ⟨f, m, i, v, p, g, b, x⟩) nw nr
+  have k := step_keeps_buffer a e (fun f m i v p u l g b x => nm ⟨f, m, i, v, p, u, l, g, b, x⟩) nw nr
   refine ⟨fun x => ?_, fun x => ?_⟩
   · have o := h.running (by rw [← k.1]; exact x)
     have z := k.2.2.2 o.1
@@ -1443,7 +1504,7 @@ theorem buffer_released_once {s t u : State} (p : BufferPlace s) (r : step s .re
     refine ih (t := v) more ?_
     have nw : a ≠ .windDown := fun x => by subst x; simp [step, first.1] at one
     have nr : a ≠ .resolve := fun x => by subst x; simp [step, first.1] at one
-    have nm : ∀ f m i v q g b, a ≠ .market f m i v q g b := fun f m i v q g b x => by subst x; simp [step, first.1] at one
+    have nm : ∀ f m i v q u l g b, a ≠ .market f m i v q u l g b := fun f m i v q u l g b x => by subst x; simp [step, first.1] at one
     have k := step_keeps_buffer a one nm nw nr
     exact ⟨k.1.trans first.1, k.2.1.trans first.2.1, k.2.2.1.trans first.2.2⟩
 
@@ -1530,7 +1591,8 @@ theorem totals_identity (accrued paid held x : UInt64) (h : accrued = paid + hel
     and the reserve. -/
 theorem payment_free (s : State) (r : Request) :
     paymentFor s r ≤ s.quote ∧ paymentFor s r ≤ s.free ∧ paymentFor s r + s.reserve ≤ max s.equity s.reserve := by
-  have a : grossFor s r ≤ s.quote := payment_le_available _ _ _ _
+  have a : grossFor s r ≤ s.quote :=
+    Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ (worth_le s))) (payment_le_available _ _ _ _)
   have b := available_bounds s.free s.equity s.initial s.reserve
   have c : paymentFor s r ≤ grossFor s r := Nat.sub_le _ _
   unfold State.quote at *
@@ -1544,10 +1606,10 @@ theorem dry_redemption {s : State} {r : Request} (hq : s.quote = 0) (some : s.eq
   simp [executeRedemption, redeemReturns, z]
 
 /-- **While enough is free a redemption is paid in full:** every share ends, for its whole part of the equity
-    less the exit fee. -/
+    at the worse of mark and look, less the exit fee. -/
 theorem full_redemption {s : State} {r : Request} (enough : r.amount * s.equity ≤ s.quote * s.supply) :
     burnedFor s r = r.amount
-      ∧ paymentFor s r = r.amount * s.equity / s.supply - feeOf (r.amount * s.equity / s.supply) r.amount s.supply := by
+      ∧ paymentFor s r = r.amount * s.worth / s.supply - feeOf (r.amount * s.worth / s.supply) r.amount s.supply := by
   have b : burnedFor s r = r.amount := burnable_full enough
   exact ⟨b, by simp only [paymentFor, feeFor, grossFor, b]⟩
 
@@ -1612,17 +1674,17 @@ theorem late_returned {s : State} {id caller : Nat} {r : Request} {age : UInt64}
 /-- **A deposit that is not returned costs who leaves at once at most what its owner signed**, and at least one unit: a signed
     zero refuses every purchase. -/
 theorem deposit_loss {s : State} {r : Request} (z : mintedFor s r ≠ 0) :
-    1 ≤ lossOf (mintedFor s r) (costFor s r) s.supply s.equity
-      ∧ lossOf (mintedFor s r) (costFor s r) s.supply s.equity ≤ costFor s r ∧ costFor s r ≤ r.amount
-      ∧ (r.maxForfeit < lossOf (mintedFor s r) (costFor s r) s.supply s.equity →
+    1 ≤ lossOf (mintedFor s r) (costFor s r) s.supply s.equity s.drop
+      ∧ lossOf (mintedFor s r) (costFor s r) s.supply s.equity s.drop ≤ costFor s r ∧ costFor s r ≤ r.amount
+      ∧ (r.maxForfeit < lossOf (mintedFor s r) (costFor s r) s.supply s.equity s.drop →
           ∀ qo so, executeDeposit s r qo so = giveBack s r qo) := by
-  have same : mintedFor s r = minted r.amount r.minOut s.supply (s.equity + s.profit + s.counted) := (mintedAt_some z).2
+  have same : mintedFor s r = minted r.amount r.minOut s.supply s.price := (mintedAt_some z).2
   have b := minted_bounds (same ▸ z)
   have c := cost_bounds (same ▸ z)
   rw [← same] at c
   have part : mintedFor s r * s.equity ≤ costFor s r * s.supply :=
-    Nat.le_trans (Nat.mul_le_mul_left _ (by omega)) c.2.2
-  have l := loss_bounds b.1 c.2.1 part
+    Nat.le_trans (Nat.mul_le_mul_left _ (by unfold State.price; omega)) c.2.2
+  have l := loss_bounds s.drop b.1 c.2.1 part
   exact ⟨l.1, l.2, c.1, fun over qo so => by simp only [executeDeposit, over, ite_true, ite_self]⟩
 
 /-- **TH-23.** An executed redemption gives up at most the amount stored in the request, in proportion to
@@ -1630,22 +1692,23 @@ theorem deposit_loss {s : State} {r : Request} (z : mintedFor s r ≠ 0) :
 theorem forfeit_bounded {s : State} {r : Request} (h : redeemReturns s r = false) :
     forfeitFor s r * r.amount ≤ r.maxForfeit * burnedFor s r ∧ r.minOut * burnedFor s r ≤ paymentFor s r * r.amount := by
   simp only [redeemReturns, Bool.or_eq_false_iff, Bool.not_eq_false', decide_eq_true_eq] at h
-  exact ⟨h.1.2, h.1.1.1.2⟩
+  exact ⟨h.1.1.2, h.1.1.1.1.2⟩
 
 /-! ### The last holder -/
 
-/-- **Whoever holds every share gets all of the equity, and not the buffer.** With the pool's money free
-    and an execution that does not return the request, the last holder is paid the whole
-    equity, no share remains, and the buffer pot of the market is as before. -/
+/-- **Whoever holds every share gets all that the pool is worth, and not the buffer.** With the pool's money free
+    and an execution that does not return the request, the last holder is paid the whole equity at the worse of mark and look,
+    no share remains, and the buffer pot of the market is as before. A pool without a position moves nowhere up to the look
+    and pays the whole equity. -/
 theorem last_holder {s : State} {r : Request} (all : r.amount = s.supply)
     (shares : 0 < s.supply) (money : s.equity ≤ s.quote) (goes : redeemReturns s r = false) (qo so : Bool) :
-    paymentFor s r = s.equity ∧ (executeRedemption s r qo so).supply = 0
+    paymentFor s r = s.worth ∧ (s.fall ≤ s.profit → s.worth = s.equity) ∧ (executeRedemption s r qo so).supply = 0
       ∧ (executeRedemption s r qo so).buffer = s.buffer := by
   have burned : burnedFor s r = s.supply := by
     rw [← all]
     exact burnable_full (by rw [all, Nat.mul_comm]; exact Nat.mul_le_mul_right _ money)
-  have gross : grossFor s r = s.equity := by unfold grossFor; rw [burned, Nat.mul_div_cancel_left _ shares]
-  refine ⟨?_, ?_, ?_⟩
+  have gross : grossFor s r = s.worth := by unfold grossFor; rw [burned, Nat.mul_div_cancel_left _ shares]
+  refine ⟨?_, fun h => by unfold State.worth State.drop; omega, ?_, ?_⟩
   · simp [paymentFor, feeFor, feeOf, gross, burned]
   · unfold executeRedemption
     rw [goes]
@@ -1828,7 +1891,8 @@ theorem redemption_holds {s : State} (h : Inv s) {r : Request} (mem : r ∈ s.re
   unfold executeRedemption
   split
   · exact holds_more (by simp [giveBack, redeem, finish, State.equity]) (by simp [giveBack, redeem, finish])
-  · have gross : grossFor s r * s.supply ≤ burnedFor s r * s.equity := Nat.div_mul_le_self _ _
+  · have gross : grossFor s r * s.supply ≤ burnedFor s r * s.equity :=
+      Nat.le_trans (Nat.div_mul_le_self _ _) (Nat.mul_le_mul_left _ (worth_le s))
     have fair : paymentFor s r * s.supply ≤ burnedFor s r * s.equity :=
       Nat.le_trans (Nat.mul_le_mul_right _ (Nat.sub_le _ _)) gross
     have free : paymentFor s r ≤ s.free := (payment_free s r).2.1
@@ -1846,8 +1910,8 @@ theorem deposit_holds (s : State) (r : Request) (qo mo : Bool) : Holds s (execut
   unfold executeDeposit
   by_cases z : mintedFor s r = 0
   · simp only [z, ite_true]; exact back
-  · have same : mintedFor s r = minted r.amount r.minOut s.supply (s.equity + s.profit + s.counted) := (mintedAt_some z).2
-    have cost : mintedFor s r * (s.equity + s.profit + s.counted) ≤ costFor s r * s.supply := by
+  · have same : mintedFor s r = minted r.amount r.minOut s.supply s.price := (mintedAt_some z).2
+    have cost : mintedFor s r * s.price ≤ costFor s r * s.supply := by
       unfold costFor; rw [same]; exact (cost_bounds (same ▸ z)).2.2
     simp only [z, ite_false]
     split
@@ -1858,7 +1922,7 @@ theorem deposit_holds (s : State) (r : Request) (qo mo : Bool) : Holds s (execut
     simp only [finish]
     change s.equity * (s.supply + m) ≤ (s.free + c + s.margin) * s.supply
     have e : s.free + c + s.margin = s.equity + c := by unfold State.equity; omega
-    have part : m * s.equity ≤ m * (s.equity + s.profit + s.counted) := Nat.mul_le_mul_left _ (by omega)
+    have part : m * s.equity ≤ m * s.price := Nat.mul_le_mul_left _ (by unfold State.price; omega)
     rw [e, Nat.mul_add, Nat.add_mul, Nat.mul_comm s.equity m]
     omega
 
@@ -1948,5 +2012,70 @@ theorem step_holds {s t : State} (h : Inv s) (a : Action) (n : isTrading a = fal
     · cases e
   | outsideBurn => simp only [step] at e; split at e <;> cases e; exact holds_more (Nat.le_refl _) (Nat.sub_le _ _)
   | outsideDeposit => simp only [step] at e; cases e; exact holds_more (by simp only [State.equity]; omega) (Nat.le_refl _)
+
+/-! ### Nor at the look -/
+
+/-- Per share of `t` there is at least as much as per share of `s`, of a value that is `a` before and `b` after. -/
+def Keeps (a b : Nat) (s t : State) : Prop := a * t.supply ≤ b * s.supply
+
+/-- **A redemption leaves every remaining share at least what it was worth**, at the look as at the mark: what the shares are
+    paid from does not fall per share, nor does the price of a new one, which counts a gain up to the look too. The mark, the look
+    and the unpaid gain are the same before and after. -/
+theorem redemption_keeps {s : State} (h : Inv s) {r : Request} (mem : r ∈ s.requests) (pend : r.pending = true)
+    (redeem : r.deposit = false) (qo mo : Bool) :
+    Keeps s.worth (executeRedemption s r qo mo).worth s (executeRedemption s r qo mo) ∧
+      Keeps s.price (executeRedemption s r qo mo).price s (executeRedemption s r qo mo) := by
+  have p := (part_le h mem pend).2
+  simp only [redeem, Bool.false_eq_true, ite_false] at p
+  have a := h.shareEscrow
+  have b := h.supply
+  have le : burnedFor s r ≤ r.amount := burnable_le _ _ _ _
+  unfold executeRedemption
+  split
+  · simp [giveBack, redeem, finish, Keeps, State.worth, State.price, State.equity, State.drop, State.counted]
+  · have fair : paymentFor s r * s.supply ≤ burnedFor s r * s.worth :=
+      Nat.le_trans (Nat.mul_le_mul_right _ (Nat.sub_le _ _)) (Nat.div_mul_le_self _ _)
+    have free : paymentFor s r ≤ s.free := (payment_free s r).2.1
+    have high : s.worth ≤ s.price := Nat.le_trans (worth_le s) (by unfold State.price; omega)
+    have fair' : paymentFor s r * s.supply ≤ burnedFor s r * s.price := Nat.le_trans fair (Nat.mul_le_mul_left _ high)
+    unfold Keeps
+    simp only [finish]
+    refine ⟨Nat.le_trans (holds_leave fair) (Nat.le_of_eq ?_), Nat.le_trans (holds_leave fair') (Nat.le_of_eq ?_)⟩ <;> congr 1
+    · simp only [State.worth, State.equity, State.drop]; omega
+    · simp only [State.price, State.equity, State.counted]; omega
+
+/-- **A deposit leaves every older share at least what it was worth**, at the look as at the mark, in the same two senses. -/
+theorem deposit_keeps (s : State) (r : Request) (qo mo : Bool) :
+    Keeps s.worth (executeDeposit s r qo mo).worth s (executeDeposit s r qo mo) ∧
+      Keeps s.price (executeDeposit s r qo mo).price s (executeDeposit s r qo mo) := by
+  have back : Keeps s.worth (giveBack s r qo).worth s (giveBack s r qo) ∧ Keeps s.price (giveBack s r qo).price s (giveBack s r qo) := by
+    unfold giveBack
+    split <;> simp [finish, Keeps, State.worth, State.price, State.equity, State.drop, State.counted]
+  unfold executeDeposit
+  by_cases z : mintedFor s r = 0
+  · simp only [z, ite_true]; exact back
+  · have same : mintedFor s r = minted r.amount r.minOut s.supply s.price := (mintedAt_some z).2
+    have cost : mintedFor s r * s.price ≤ costFor s r * s.supply := by
+      unfold costFor; rw [same]; exact (cost_bounds (same ▸ z)).2.2
+    simp only [z, ite_false]
+    split
+    · exact back
+    generalize costFor s r = c at *
+    generalize mintedFor s r = m at *
+    have joins {v w : Nat} (low : v ≤ s.price) (more : v + c ≤ w) : v * (s.supply + m) ≤ w * s.supply := by
+      refine Nat.le_trans ?_ (Nat.mul_le_mul_right _ more)
+      have part : m * v ≤ m * s.price := Nat.mul_le_mul_left _ low
+      rw [Nat.mul_add, Nat.add_mul, Nat.mul_comm v m]
+      omega
+    have high : s.worth ≤ s.price := Nat.le_trans (worth_le s) (by unfold State.price; omega)
+    unfold Keeps
+    simp only [finish]
+    by_cases none : s.equity ≤ s.drop
+    · have w : s.worth = 0 := by unfold State.worth; omega
+      rw [w]
+      exact ⟨by simp, joins (Nat.le_refl _) (by simp only [State.price, State.equity, State.counted]; omega)⟩
+    · refine ⟨joins high ?_, joins (Nat.le_refl _) ?_⟩
+      · simp only [State.worth, State.equity, State.drop] at none ⊢; omega
+      · simp only [State.price, State.equity, State.counted]; omega
 
 end PerpUpG0004.LpModel

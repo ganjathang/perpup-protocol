@@ -57,6 +57,7 @@ fn price_record(mint: Address, unit: i8, price: u64, conf: u64, signed: u64, pos
     d[136..168].copy_from_slice(&sha(&[b"pool of", mint.as_ref()]));
     word(&mut d, 200, posted);
     word(&mut d, 208, signed);
+    word(&mut d, 216, price);
     word(&mut d, 224, posted << 16);
     d[232] = unit as u8;
     word(&mut d, 280, 8);

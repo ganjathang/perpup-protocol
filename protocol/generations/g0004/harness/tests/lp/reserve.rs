@@ -15,6 +15,7 @@ impl World {
         let case = serde_json::json!({
             "state": { "capital": m.free.to_string(), "locked": m.locked.to_string(), "margin": m.im.to_string(), "profit": m.profit.to_string(),
                 "contracts": self.stands_for(p, p.portfolio).to_string(), "side": self.u(p.market, 320).max(self.u(p.market, 328)).to_string(),
+                "long": self.position(p, p.portfolio).is_some_and(|l| l.side == 1), "look": self.u(p.price(), 216).to_string(),
                 "ceiling": self.u(p.market, 248).to_string(), "mark": self.mark(p).to_string(), "supply": self.total(p).to_string() },
             "order": { "shares": shares.to_string(), "flags": flags }, "reserveBps": reserve_bps().to_string(),
         });
@@ -81,7 +82,7 @@ fn the_program_gives_what_the_vectors_say() {
     let set = all.as_array().unwrap().iter().find(|set| u128::from(set["reserveBps"].as_u64().unwrap()) == reserve_bps()).expect("vectors of this reserve");
     let cases = set["cases"].as_array().unwrap();
     let (flat, flat_pool) = World::graduated();
-    let (positioned, positioned_pool) = World::positioned(50_000_000);
+    let sides = [false, true].map(|long| World::positioned_on(long, 50_000_000));
     let (mut run, mut paid) = (0, 0);
     let mut returned: std::collections::BTreeMap<String, u64> = Default::default();
     for case in cases {
@@ -89,7 +90,7 @@ fn the_program_gives_what_the_vectors_say() {
         let word = |field: &str| case[field].as_u64().unwrap_or_else(|| panic!("{name}: {field}"));
         let [capital, supply, contracts, mark, shares, min_out] = ["capital", "supply", "contracts", "mark", "shares", "minOut"].map(word);
         let [open, ceiling] = ["side", "ceiling"].map(word);
-        let (mut world, p) = if contracts == 0 { (flat.clone(), flat_pool) } else { (positioned.clone(), positioned_pool) };
+        let (mut world, p) = if contracts == 0 { (flat.clone(), flat_pool) } else { sides[usize::from(case["long"].as_bool().unwrap())].clone() };
         let (mint, carols) = (world.share_mint(&p), world.shares(&p, "carol"));
         world.patch_u64(mint, 36, supply);
         world.patch_u64(carols, 64, shares);
@@ -107,6 +108,7 @@ fn the_program_gives_what_the_vectors_say() {
             let k = world.u(p.market, 304 + side);
             for (at, value) in [(48, contracts), (56, k), (64, 0), (72, 0), (80, 0), (88, 0)] { world.patch_u64(p.portfolio, leg + at, value); }
         }
+        world.looks_at(&p, word("look"));
         // The open sides: the pool's position is on one, and `side` is the larger of the two.
         let pools = if contracts > 0 { world.position(&p, p.portfolio).map_or(0, |l| usize::from(l.side - 1)) } else { 1 };
         for at in [320, 336] {

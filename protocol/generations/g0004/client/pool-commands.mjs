@@ -5,7 +5,7 @@
 // least payment and the most unpaid gain it gives up, and is in full or nothing unless `flags` says otherwise.
 import {requestAddress} from './addresses.mjs';
 import * as lp from './instructions/lp.mjs';
-import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readRecord} from './pool-accounts.mjs';
+import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readPrice, readRecord} from './pool-accounts.mjs';
 import {SLIPPAGE_BPS, REDEEM_FLAGS, depositLimit, redemptionLimits, depositOutcome, lastShares, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
 import {lineOf} from './lines.mjs';
@@ -32,9 +32,10 @@ async function freeNonce(site, node, pool, wallet) {
   return nonce;
 }
 
-/** The pool's money after refreshing its portfolio and accounting for fee settlement, and the mark it was valued at. */
+/** The pool's money after a look at the price, the refresh of its portfolio and the fee settlement, and the mark it was
+    valued at. A pool with a position on a source that cannot be looked at has no figures: its shares have no price then. */
 export async function currentPoolValues(site, node, wallet, pool) {
-  let {portfolio, market} = pool.inputs;
+  let {portfolio, market, price} = pool.inputs;
   const unavailable = reason => ({reason});
   if (pool.found.state !== 'active' || !portfolio || portfolio.dex !== pool.dex
       || portfolio.legs.length > 1 || portfolio.legs.some(leg => leg.market !== pool.market)) {
@@ -42,13 +43,15 @@ export async function currentPoolValues(site, node, wallet, pool) {
   }
   if (portfolio.legs.length) {
     const before = await portfolioOf(site, node, pool.portfolio);
-    const now = await refreshed(site, node, wallet, [before], [pool.portfolio, pool.market], {own: pool.market});
+    const now = await refreshed(site, node, wallet, [before], [pool.portfolio, pool.market, pool.price], {own: pool.market});
     if (now.code !== null) return unavailable(`the refresh of the pool could not be simulated (${now.code})`);
     // The reserve of the position goes by the mark that the same simulation leaves.
     portfolio = portfolioAfter(site, now.accounts[0]);
     market = lineOf(site).readMarket(now.accounts[1], site.core);
+    price = readPrice(now.accounts[2]);
+    if (price.kind !== 2 && price.lookPrice === 0n) return unavailable('the price source of the coin has not been looked at');
   }
-  return {values: poolValues({...pool.inputs, portfolio, market}), markPrice: market.markPrice};
+  return {values: poolValues({...pool.inputs, portfolio, market, price}), markPrice: market.markPrice};
 }
 
 export async function depositPreview(site, node, wallet, pool, record) {
@@ -99,7 +102,7 @@ async function signedLimits(site, node, wallet, pool, {shares, minOut, maxForfei
     if (slippage !== undefined) throw new Error('name --slippage or --min and --max-forfeit, not both');
     return {minOut, maxForfeit};
   }
-  const bps = slippage === undefined ? SLIPPAGE_BPS : slippageBps(slippage);
+  const bps = slippage === undefined ? undefined : slippageBps(slippage);
   const {values, reason} = await currentPoolValues(site, node, wallet, pool);
   if (!values || shares === 0n || shares > values.total) {
     throw new Error(`name --min and --max-forfeit: ${reason ?? 'the requested shares are outside the current supply'}`);

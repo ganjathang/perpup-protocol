@@ -34,7 +34,7 @@ def at_ (arr i : UInt64) (s : SvmState) : UInt64 := s.readU64 (arr + 8 * i)
 structure Reads (arr r clock : Ptr) (s s1 s2 s3 s4 s5 : SvmState) (status : UInt64) (v : Ptr) (positioned : UInt64) (usable : Bool) : Prop where
   market : knownMarket (at_ arr 3 s) (AccountView.dataPtr (at_ arr 1 s)) s = .ok status s1
   time : readClock clock s1 = .ok () s2
-  room : stackAlloc PoolVal.block s2 = .ok v s3
+  room : stackAlloc PoolVal.priced s2 = .ok v s3
   position : holdsPosition (arr + 8) s3 = .ok positioned s4
   evidence : evidenceUsable (at_ (arr + 8) Blk.price s3) clock s4 = .ok usable s5
 
@@ -52,7 +52,7 @@ def afterEvidence (arr way r clock v positioned : Ptr) (kind : UInt8) (market pr
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
   refreshPool (arr + 8) 0
   settleFees (arr + 8) (← dataAt arr 1)
-  readValues (arr + 8) v
+  readPriced (arr + 8) v clock
   if kind == 0 then executeDeposit arr way r v else executeRedemption arr way r v
 
 /-- **TH-23, the program.** `priceOrReturn` returns the asset, refuses with the code of the table, or goes

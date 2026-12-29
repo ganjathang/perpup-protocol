@@ -44,6 +44,7 @@ impl Run {
     fn execute(&mut self, user: &'static str) {
         self.round();
         let p = self.p;
+        self.world.looks_again(&p);
         if self.world.position(&p, p.portfolio).is_some() {
             let refresh = self.world.ix_refresh(&p, p.portfolio);
             self.must(user, &[refresh]);

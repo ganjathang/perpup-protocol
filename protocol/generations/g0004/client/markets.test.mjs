@@ -97,6 +97,8 @@ function world({graduated = false, supply = 1_000n, offers = OFFERS} = {}) {
       accounts.set(at.market, record(SITE.core, 456, 0x50544b4d, [[16, SITE.dex], [144, at.pool]],
         [[8, marketId], [232, terms.tradingFee], [248, ceiling], [280, 2_500_000n], [264, 10_000n],
           [320, 100n], [328, 100n], [336, 100n], [344, 100n]]));
+      // The coin's pool shows the price of the mark.
+      accounts.set(price, record(PRICE_PROGRAM, 304, '', [], [[216, 2_500_000n]]));
       accounts.set(maker, portfolio(at.pool));
       const {data} = accounts.get(PORTFOLIO);
       const leg = 136 + i * 96;
@@ -394,7 +396,7 @@ test('execution shows the signed limits for the shares burned and returns all sh
     'Filled if it can be within the signed limits then, otherwise what you put in comes back.']);
   assert.equal(fullOnly.atCurrentMark.returnReason, 'not all of it is free');
   // With a current price status suggests the execution, and says what it does.
-  const shown = record(PRICE_PROGRAM, 304, 0, [], [[93, 100n], [125, 100n], [208, 100n]]);
+  const shown = record(PRICE_PROGRAM, 304, 0, [], [[93, 100n], [125, 100n], [208, 100n], [216, 2_500_000n]]);
   createHash('sha256').update('account:PriceUpdateV2').digest().copy(shown.data, 0, 0, 8);
   const unpublished = accounts.get(selected.price), clock = node.clock;
   accounts.set(selected.price, shown);
@@ -496,7 +498,7 @@ test('redemption previews name unpaid gain and buffer left by the last shares, e
   const signed = unnamed.summary.at(-1);
   const {leastUsdcBaseUnits: least, mostUnpaidGainGivenUpUsdcBaseUnits: most} = signed.forAllRequestedShares;
   const paid = signed.atCurrentMark.paymentUsdcBaseUnits;
-  assert.deepEqual([signed.flags, least, most], [2, (paid * 97n + 99n) / 100n, paid * 3n / 100n]);
+  assert.deepEqual([signed.flags, least, most], [2, (paid * 99n + 99n) / 100n, paid * 3n / 100n]);
   await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {market, nonce, shares: 1_000n, minOut: 1n, maxForfeit: 1n, slippage: '1'}),
     /not both/);
   // No more than 100 percent, for either request.

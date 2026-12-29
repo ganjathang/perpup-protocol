@@ -156,7 +156,7 @@ def settleFeesAloneWith (fees : Hole) (arr program : UInt64) : SolanaM Unit := d
 
 def executePricedWith (fees : Hole) (arr way r clock : UInt64) : SolanaM Unit := do
   let block := arr + 8
-  let v ← stackAlloc PoolVal.block
+  let v ← stackAlloc PoolVal.priced
   let e ← dataAt arr 5
   let kind ← loadU8 r Req.kind
   SolanaM.require (priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot) (← loadU64 r Req.requestTime)) errNoRound
@@ -166,7 +166,7 @@ def executePricedWith (fees : Hole) (arr way r clock : UInt64) : SolanaM Unit :=
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
   refreshPool block 0
   fees block (← dataAt arr 1)
-  readValues block v
+  readPriced block v clock
   if kind == 0 then executeDeposit arr way r v else executeRedemption arr way r v
 
 /-- The checks and the choice between a price and the return are in one definition, `LpRequestSteps.opened`. -/
@@ -338,7 +338,7 @@ theorem request_meets (a : Agrees room fees) (i : Input s arr 19) (own : Near s 
     dsimp only at go ⊢
     rw [ite_eq_left rfl] at go ⊢
     /- What stands behind the checks of the price, in both kinds of a request. -/
-    have hole {f : Unit → SolanaM Unit} {z : SvmState} (al : Uses 56 e z) (hz : settingOf z = settingOf e)
+    have hole {f : Unit → SolanaM Unit} {z : SvmState} (al : Uses 72 e z) (hz : settingOf z = settingOf e)
         (go : (refreshPool (arr + 8) 0 >>= fun _ => dataAt arr 1 >>= fun p => settleFees (arr + 8) p >>= f) z = .ok () t) :
         (refreshPool (arr + 8) 0 >>= fun _ => dataAt arr 1 >>= fun p => fees (arr + 8) p >>= f) z = .ok () t := by
       have q2 := al.room
@@ -353,7 +353,7 @@ theorem request_meets (a : Agrees room fees) (i : Input s arr 19) (own : Near s 
     refine under go fun v z al go => under go fun _ _ d go => under go fun kind _ l1 go => under go fun _ _ l2 go =>
       under go fun _ _ l3 go => under go fun _ _ l4 go => under go fun _ _ l5 go => under go fun _ _ rq go =>
       under go fun _ _ cv go => ?_
-    obtain ⟨-, -, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+    obtain ⟨-, -, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
     have hz := setting_ok al
     obtain rfl := (LpRuns.dataAt_ok d).2.symm
     obtain rfl := (reads l1).symm

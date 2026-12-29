@@ -47,13 +47,29 @@ export function quotable(state, {reserveBps} = POLICY) {
   return atLeastZero(min(free, equity - reserve(state, reserveBps)));
 }
 
+/**
+ * What the pool's position gains, or loses below zero, from the mark to the price of the look: its contracts times the
+ * way between the two, rounded up and at most the largest word. 0 where the state has no look.
+ */
+export function moved({contracts, long = false, mark, look = mark}) {
+  const way = min(up(contracts * (look > mark ? look - mark : mark - look), POS_SCALE), U64);
+  return long === (look >= mark) ? way : -way;
+}
+
+/** What the shares are paid from: the equity, less what a loss up to the look leaves uncovered by the unpaid gain. */
+export function worthAtLook(state) {
+  const {capital, locked = 0n, profit = 0n, moves = moved(state)} = state;
+  const equity = capital + locked;
+  return atLeastZero(min(equity, equity + profit + moves));
+}
+
 /** What `burned` of `supply` shares are paid out of `state`. */
 function paid(state, burned, policy) {
   const {supply, profit = 0n} = state;
   const equity = state.capital + (state.locked ?? 0n);
-  const gross = burned * equity / supply;
+  const gross = burned * worthAtLook(state) / supply;
   const fee = burned === supply ? 0n : up(gross * policy.exitFeeBps, BPS);
-  return {gross, fee, pay: gross - fee, forfeit: burned * min(equity + profit, U64) / supply - gross};
+  return {gross, fee, pay: gross - fee, forfeit: burned * min(equity + profit, U64) / supply - burned * equity / supply};
 }
 
 /** The signed limit that a payment of `burned` shares misses, or null. The limits are meant for all `shares`. */
@@ -69,7 +85,8 @@ function missed({pay, forfeit}, burned, {shares, minOut = 0n, maxForfeit = U64, 
  * A priced redemption of `shares` out of `supply`. `profit` is the pool's unpaid gain. Where the request can be filled
  * as signed, `burned` shares end, `kept` go back to the holder, `pay` leaves the pool and `fee` stays in it. Where it
  * cannot, the answer names why: the holder's own execution (`byOwner`) has it in `returned` and all shares come back,
- * anybody else's `waits`: nothing happens and the request stays.
+ * anybody else's `waits`: nothing happens and the request stays. How many shares end is counted at the mark, what they
+ * are paid at the worse of the mark and the look.
  */
 export function redemption(state, order, policy = POLICY) {
   const {shares, flags = 0, byOwner = false} = order;
@@ -77,7 +94,8 @@ export function redemption(state, order, policy = POLICY) {
   const free = quotable(state, policy);
   const burned = equity === 0n ? shares : min(shares, free * state.supply / equity);
   const partial = !(flags & TAKE_FREE) && burned < shares;
-  const broken = missed(paid(state, partial ? shares : burned, policy), partial ? shares : burned, order)
+  const broken = (equity > 0n && worthAtLook(state) === 0n ? 'nothing is left at the look' : null)
+    ?? missed(paid(state, partial ? shares : burned, policy), partial ? shares : burned, order)
     ?? (partial ? 'not all of it is free' : null);
   return {free, burned, kept: shares - burned, ...paid(state, burned, policy), returned: byOwner ? broken : null,
     waits: !byOwner && broken !== null};
@@ -139,6 +157,12 @@ export const NAMED = [
   {name: 'the pool holds less than the larger side', state: open(33n, 100n, 132n), order: {shares: 1_000n * USDC, flags: TAKE_FREE}},
   {name: 'no atom is free', state: open(0n, 1n, 132n, 330n * USDC), order: {shares: 100n * USDC, flags: ACCEPT_ZERO | TAKE_FREE}},
   {name: 'one atom is free', state: open(0n, 1n, 132n, 330n * USDC + 1n), order: {shares: 1_000n * USDC, flags: ACCEPT_ZERO | TAKE_FREE}},
+  ...[true, false].flatMap(long => [40_000_000n, 49_999_999n, 50_000_001n, 60_000_000n].map(look =>
+    ({name: `the pool ${long ? 'long' : 'short'} 132, the look at ${look}`, state: {...pool(132n), long, look}, order: {shares: 1_000n * USDC, flags: TAKE_FREE}}))),
+  {name: 'a loss to the look above the equity', state: {...pool(132n), long: false, look: 500_000_000n}, order: {shares: 100n * USDC, flags: ACCEPT_ZERO | TAKE_FREE}},
+  {name: 'the same, the holder executes', state: {...pool(132n), long: false, look: 500_000_000n}, order: {shares: 100n * USDC, flags: ACCEPT_ZERO | TAKE_FREE, byOwner: true}},
+  {name: 'the least payment holds for what is paid at the look', state: {...pool(132n), long: true, look: 40_000_000n}, order: {shares: 100n * USDC, minOut: 97_165_280n}},
+  {name: 'the same, one atom more', state: {...pool(132n), long: true, look: 40_000_000n}, order: {shares: 100n * USDC, minOut: 97_165_281n}},
   {name: 'a price that does not divide', state: pool(66n, 997_654_321n, 1_234_567_891n), order: {shares: 1_000_000_007n, flags: TAKE_FREE}},
 ];
 
@@ -157,6 +181,7 @@ export function drawnCase(below, name) {
   const state = {...pool(below(350n), below(2_000n * USDC), supply)};
   state.side += contractsOf(below(2n) * below(200n));
   state.ceiling = contractsOf(below(2n) * below(400n));
+  [state.long, state.look] = [below(2n) === 0n, below(2n) ? MARK : 1n + below(3n * MARK)];
   const shares = 1n + [supply, below(supply), below(supply / 1_000n + 1n)][Number(below(3n))] % supply;
   const flags = Number(below(4n));
   const gross = shares * state.capital / supply;
@@ -168,7 +193,7 @@ export function vectors() {
   const below = draws(0x9e3779b97f4a7c15n);
   const cases = [...NAMED, ...Array.from({length: 40}, (_, i) => drawnCase(below, `drawn ${i}`))];
   return RESERVES.map(reserveBps => ({reserveBps, exitFeeBps: POLICY.exitFeeBps,
-    cases: cases.map(({name, state, order}) => ({name, side: 0n, ceiling: 0n, ...state, shares: order.shares, minOut: order.minOut ?? 0n, flags: order.flags ?? 0,
+    cases: cases.map(({name, state, order}) => ({name, side: 0n, ceiling: 0n, long: false, look: state.mark, ...state, shares: order.shares, minOut: order.minOut ?? 0n, flags: order.flags ?? 0,
       byOwner: order.byOwner ?? false, expected: redemption(state, order, {...POLICY, reserveBps})}))}));
 }
 export const rendered = () => `${JSON.stringify(vectors(), (_, v) => (typeof v === 'bigint' ? Number(v) : v), 1)}\n`;
@@ -187,7 +212,7 @@ export function figures(value, reserveBps) {
 /** `node redeem.mjs '{"state":…,"order":…,"reserveBps":…}'` answers one case, numbers as decimal strings. */
 export function answer(text) {
   const {state, order, reserveBps} = JSON.parse(text);
-  const big = found => Object.fromEntries(Object.entries(found).map(([name, value]) => [name, BigInt(value)]));
+  const big = found => Object.fromEntries(Object.entries(found).map(([name, value]) => [name, typeof value === 'boolean' ? value : BigInt(value)]));
   const result = redemption(big(state), {...big(order), flags: order.flags ?? 0, byOwner: Boolean(order.byOwner)}, {...POLICY, reserveBps: BigInt(reserveBps)});
   return JSON.stringify(result, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
 }

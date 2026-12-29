@@ -143,6 +143,10 @@ namespace PoolVal
   abbrev positioned : UInt64 := 40
   abbrev buffer     : UInt64 := 48 -- B
   abbrev block      : UInt64 := 56
+  /-! An execution at a price also needs what the pool's position does from the mark to the look. -/
+  abbrev rise       : UInt64 := 56 -- its gain
+  abbrev drop       : UInt64 := 64 -- its loss, as far as the pending profit does not cover it
+  abbrev priced     : UInt64 := 72
 end PoolVal
 
 @[inline] def supply (mint : AccountView) : SolanaM UInt64 :=
@@ -167,6 +171,15 @@ end PoolVal
   if (← marketStatus market p) != 0 then return 0
   loadU64 (AccountView.dataPtr market) Mkt.buffer
 
+/-- The contracts that the units of the position at `leg` are worth in the market at `m`, as Core counts them: rounded
+    up on a side that was cut. -/
+@[noinline] def heldContracts (m leg : Ptr) : SolanaM UInt64 := do
+  let long := (← loadU8 leg Leg.side) == 1
+  let units ← if long then loadU64 m Mkt.rawLong else loadU64 m Mkt.rawShort
+  let contracts ← if long then loadU64 m Mkt.oiLong else loadU64 m Mkt.oiShort
+  let raw ← loadU64 leg Leg.raw
+  return if units <= contracts then raw else quotientUp raw contracts units
+
 /-- The value of the pool's position at the mark: the contracts that its units are worth, as Core counts
     them, times the mark, each rounded up. 0 without a position. -/
 @[noinline] def positionValue (block : Ptr) : SolanaM UInt64 := do
@@ -175,11 +188,7 @@ end PoolVal
   if (← marketStatus market (← dataAt block Blk.pool)) >= marketGone then return 0
   let leg ← legAt block (← poolPlace block)
   let m := AccountView.dataPtr market
-  let long := (← loadU8 leg Leg.side) == 1
-  let units ← if long then loadU64 m Mkt.rawLong else loadU64 m Mkt.rawShort
-  let contracts ← if long then loadU64 m Mkt.oiLong else loadU64 m Mkt.oiShort
-  let raw ← loadU64 leg Leg.raw
-  let held := if units <= contracts then raw else quotientUp raw contracts units
+  let held ← heldContracts m leg
   return quotientUp held (← loadU64 m Mkt.markPrice) Policy.POS_SCALE
 
 /-- What stays in the pool: the multiple of its own position's value and, while anything is open in an Active market,
@@ -215,6 +224,52 @@ end PoolVal
   storeU64 v PoolVal.available (availableQuote free equity (← loadU64 p Pfl.im) (← poolReserve block))
   storeU64 v PoolVal.positioned (← holdsPosition block)
   storeU64 v PoolVal.buffer (← poolBuffer (← acc block Blk.market) (← dataAt block Blk.pool))
+
+/-! ### From the mark to the look
+
+The published price, which is the mark, moves in small steps; the look is what its source says now. While the pool of a
+market that is priced from a pool holds a position, its shares are priced at the worse of the two for whoever asks. -/
+
+/-- The pool holds a position, and the price comes from looks. The values are at `v`. -/
+@[noinline] def needsLook (block v : Ptr) : SolanaM Bool := do
+  if (← loadU64 v PoolVal.positioned) == 0 then return false
+  return (← loadU8 (← dataAt block Blk.price) Price.kind) != 2
+
+/-- What the position gains or loses from the mark to the look, rounded up, and at most the largest word. -/
+@[noinline] def lookMove (block : Ptr) : SolanaM UInt64 := do
+  let m ← dataAt block Blk.market
+  let held ← heldContracts m (← legAt block (← poolPlace block))
+  let mark ← loadU64 m Mkt.markPrice
+  let shown ← loadU64 (← dataAt block Blk.price) Price.lookPrice
+  return scaledUp held (if mark <= shown then shown - mark else mark - shown) Policy.POS_SCALE
+
+/-- It gains: a long position and a look at or above the mark, or a short one and a look below it. -/
+@[noinline] def lookGains (block : Ptr) : SolanaM Bool := do
+  let side ← loadU8 (← legAt block (← poolPlace block)) Leg.side
+  let mark ← loadU64 (← dataAt block Blk.market) Mkt.markPrice
+  let shown ← loadU64 (← dataAt block Blk.price) Price.lookPrice
+  return (side == 1) == decide (mark <= shown)
+
+/-- Only a look of the slot of this execution counts, and only one that has a price. -/
+@[noinline] def checkLook (block clock : Ptr) : SolanaM Unit := do
+  let price ← dataAt block Blk.price
+  SolanaM.require ((← loadU64 price Price.look) >>> 16 == (← loadU64 clock 0) && (← loadU64 price Price.lookPrice) != 0) errLook
+
+/-- Core takes a loss from the pending profit before it takes it from capital, so only the rest of it lowers what a
+    share is paid. -/
+@[noinline] def readLook (block v : Ptr) : SolanaM Unit := do
+  let move ← lookMove block
+  if ← lookGains block then storeU64 v PoolVal.rise move
+  else storeU64 v PoolVal.drop (less move (← loadU64 v PoolVal.profit))
+
+/-- The pool values for an execution at a price, in `PoolVal.priced` bytes. -/
+@[noinline] def readPriced (block v clock : Ptr) : SolanaM Unit := do
+  readValues block v
+  storeU64 v PoolVal.rise 0
+  storeU64 v PoolVal.drop 0
+  if ← needsLook block v then
+    checkLook block clock
+    readLook block v
 
 /-- Withdraws `amount` of the pool's capital into `dest` and checks both sides (1447). Core refuses an
     amount of zero, so there is no call then. -/

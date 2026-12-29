@@ -69,3 +69,4 @@ include!("exits/keyonly.rs");
 include!("exits/waits.rs");
 include!("lp/real.rs");
 include!("exits/real.rs");
+include!("exits/shares.rs");

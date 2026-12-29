@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {deposit, lossOfLeaving, rendered} from './deposit.mjs';
-import {draws} from './redeem.mjs';
+import {draws, worthAtLook} from './redeem.mjs';
 
 const USDC = 1_000_000n;
 const ANY = (1n << 64n) - 1n;
@@ -46,4 +46,33 @@ test('nobody who leaves loses more than what was signed for all deposits', () =>
     left++;
   }
   assert.ok(left > 15_000, `${left}`);
+});
+
+test('a joiner pays for a gain up to the look, and signs for a loss up to it', () => {
+  const pool = {supply: 100n * USDC, equity: 100n * USDC, profit: 5n * USDC};
+  const taken = moves => deposit({...pool, moves}, {amount: 50n * USDC, maxLoss: ANY});
+  const [level, up, down, covered] = [0n, 20n * USDC, -20n * USDC, -5n * USDC].map(taken);
+  assert.ok(up.minted < level.minted && up.loss > level.loss);
+  assert.deepEqual([down.minted, down.cost, covered.loss], [level.minted, level.cost, level.loss]);
+  assert.ok(down.loss > level.loss);
+  assert.equal(deposit({...pool, moves: -20n * USDC}, {amount: 50n * USDC, maxLoss: down.loss - 1n}).returned, 'leaving at once costs more than signed');
+  assert.equal(deposit({...pool, moves: ANY}, {amount: 50n * USDC, maxLoss: ANY}).returned, 'no price');
+});
+
+test('a deposit costs a share there nothing at the mark, at the look and at its price', () => {
+  const below = draws(83);
+  let taken = 0;
+  for (let i = 0; i < 100_000; i++) {
+    const state = {supply: 1n + below(1_000n * USDC), equity: 1n + below(1_000n * USDC), profit: below(50n * USDC), buffer: below(50n * USDC),
+      moves: below(400n * USDC) - 200n * USDC};
+    const found = deposit(state, {amount: 1n + below(1_000n * USDC), maxLoss: ANY});
+    if (found.returned !== null) continue;
+    taken++;
+    const worth = added => worthAtLook({capital: state.equity + added, profit: state.profit, moves: state.moves});
+    const dear = state.equity + state.profit + state.buffer + (state.moves > 0n ? state.moves : 0n);
+    for (const [before, after] of [[state.equity, state.equity + found.cost], [worth(0n), worth(found.cost)], [dear, dear + found.cost]]) {
+      assert.ok(after * state.supply >= before * (state.supply + found.minted));
+    }
+  }
+  assert.ok(taken > 90_000, `${taken}`);
 });

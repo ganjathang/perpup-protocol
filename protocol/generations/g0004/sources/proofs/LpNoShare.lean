@@ -94,9 +94,11 @@ theorem no_share_by_whole_deposit (h : LpDepositValue.Entry room s arr program) 
     rw [k0, ite_eq_left (by decide)]
     refine no_share_by_deposit ?_
     obtain ⟨ib, eb⟩ := LpTerminal.behind i (by decide)
+    have e8 : (arr + 8).toNat = arr.toNat + 8 := PerpUpG0003.Steps.plus (n := 8) (by simp; omega)
     have at' (j : UInt64) (l : j.toNat < 12) : LpFeeCalls.acct z (arr + 8) j = role s arr (j + 1) :=
       (ib.same fz.goes.ran j l).trans (eb j l)
-    have v := LpPoolBlock.values_ok rv (by omega) (by rw [at' _ (by decide)]; exact i.acc 4 (by decide))
+    have v := (LpPoolBlock.priced_values_ok rv (by omega) (by rw [at' _ (by decide)]; exact i.acc 4 (by decide))
+      (by rw [at' _ (by decide)]; exact i.acc 5 (by decide)) (by rw [e8]; omega) (by rw [e8]; omega)).1
     rw [v.total, at' _ (by decide)]
     have mint : CallFrame.Same (role s arr 2) s z := fz.goes.lets.spares _ (i.acc 2 (by decide))
       (fun y ⟨j, l, e⟩ => e ▸ h.spaced j 2 l (by decide)) fun _ y m => by

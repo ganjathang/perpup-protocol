@@ -133,7 +133,7 @@ structure Priced (arr way r clock v : UInt64) (s a b c d t : SvmState) : Prop wh
   valued : checkValuation (arr + 8) clock 0 true a = .ok () a
   refreshed : refreshPool (arr + 8) 0 a = .ok () b
   settled : ∃ p, dataAt arr 1 b = .ok p b ∧ settleFees (arr + 8) p b = .ok () c
-  read : readValues (arr + 8) v c = .ok () d
+  read : readPriced (arr + 8) v clock c = .ok () d
   executed : (if s.readU8 (r + Req.kind) == 0 then executeDeposit arr way r v else executeRedemption arr way r v) d = .ok () t
   /-- A redemption has passed the check of the mark that counts for the reserve. -/
   marked : (s.readU8 (r + Req.kind) == 0) = false → checkOpenMark (arr + 8) a = .ok () a

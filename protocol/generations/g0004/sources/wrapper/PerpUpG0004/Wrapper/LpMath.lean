@@ -39,6 +39,9 @@ namespace PerpUpG0004.Wrapper
 
 /-! ### Pool values -/
 
+/-- `a - b`, or 0 where `b` is larger. -/
+@[inline] def less (a b : UInt64) : UInt64 := if a <= b then 0 else a - b
+
 /-- `ceil(a x b / d)` for a `d > 0`, and the largest word where that does not fit 64 bits: a reserve does not shrink
     by an overflow. -/
 @[noinline] def scaledUp (a b d : UInt64) : UInt64 :=
@@ -83,6 +86,10 @@ namespace PerpUpG0004.Wrapper
     let base := owed + buffer
     if base < owed then 0 else mintedShares amount minOut total base
 
+/-- The same where the pool gains `rise` from the mark to the look: a joiner pays for that too, like for the buffer. -/
+@[inline] def joinShares (amount minOut total equity profit buffer rise : UInt64) : UInt64 :=
+  if buffer + rise < buffer then 0 else depositShares amount minOut total equity profit (buffer + rise)
+
 /-- What the minted shares cost; the rest of the amount goes back. -/
 @[inline] def depositCost (minted base total : UInt64) : UInt64 := quotientUp minted base total
 
@@ -120,13 +127,13 @@ namespace PerpUpG0004.Wrapper
 /-! ### What a deposit costs who leaves at once -/
 
 /-- What `minted` shares, bought for `cost`, give up if they are redeemed at once: `cost` less the payment for
-    them out of the equity that the pool then has, `equity + cost`, at `total + minted` shares, exit fee
-    included. It values equity and not what is free: scarcity delays a payment and takes nothing from it.
-    A sum above 64 bits counts as the largest one, which makes the figure larger. -/
-@[noinline] def exitLoss (minted cost total equity : UInt64) : UInt64 :=
+    them out of the equity that the pool then has, `equity + cost` less the `drop` to the look, at `total + minted`
+    shares, exit fee included. It values equity and not what is free: scarcity delays a payment and takes nothing
+    from it. A sum above 64 bits counts as the largest one, which makes the figure larger. -/
+@[noinline] def exitLoss (minted cost total equity drop : UInt64) : UInt64 :=
   let after := total + minted
   let worth := equity + cost
-  let gross := quotient minted (if worth < equity then 0xffffffffffffffff else worth) after
+  let gross := quotient minted (less (if worth < equity then 0xffffffffffffffff else worth) drop) after
   cost - gross + exitFee gross minted after
 
 /-! ### Fees: four fifths to the liquidity providers, with a carry in ten-thousandths -/

@@ -30,10 +30,17 @@ instance (a b : UInt64) : Silent (legAt a b) := by silent [legAt]
 instance (a : UInt64) : Silent (pendingProfit a) := by silent [pendingProfit]
 instance (a : UInt64) : Silent (holdsPosition a) := by silent [holdsPosition]
 instance (a b : UInt64) : Silent (poolBuffer a b) := by silent [poolBuffer]
+instance (a b : UInt64) : Silent (heldContracts a b) := by silent [heldContracts]
 instance (a : UInt64) : Silent (positionValue a) := by silent [positionValue]
 instance (a : UInt64) : Silent (poolReserve a) := by silent [poolReserve]
 instance (a : UInt64) : Silent (checkOpenMark a) := by silent [checkOpenMark]
 instance (a b : UInt64) : Silent (readValues a b) := by silent [readValues]
+instance (a b : UInt64) : Silent (needsLook a b) := by silent [needsLook]
+instance (a : UInt64) : Silent (lookMove a) := by silent [lookMove]
+instance (a : UInt64) : Silent (lookGains a) := by silent [lookGains]
+instance (a b : UInt64) : Silent (checkLook a b) := by silent [checkLook]
+instance (a b : UInt64) : Silent (readLook a b) := by silent [readLook]
+instance (a b c : UInt64) : Silent (readPriced a b c) := by silent [readPriced]
 instance (a b : UInt64) : Silent (marketSwept a b) := by silent [marketSwept]
 instance (a b : UInt64) : Silent (evidenceUsable a b) := by silent [evidenceUsable]
 instance (a b c : UInt64) (d : Bool) : Silent (checkValuation a b c d) := by silent [checkValuation]
@@ -42,8 +49,13 @@ instance (a : UInt64) : Reads (supply a) := by only_reads [supply]
 instance (a b : UInt64) : Reads (sum64 a b) := by only_reads [sum64]
 instance (a : UInt64) : Reads (pendingProfit a) := by only_reads [pendingProfit]
 instance (a b : UInt64) : Reads (poolBuffer a b) := by only_reads [poolBuffer]
+instance (a b : UInt64) : Reads (heldContracts a b) := by only_reads [heldContracts]
 instance (a : UInt64) : Reads (positionValue a) := by only_reads [positionValue]
 instance (a : UInt64) : Reads (poolReserve a) := by only_reads [poolReserve]
+instance (a b : UInt64) : Reads (needsLook a b) := by only_reads [needsLook]
+instance (a : UInt64) : Reads (lookMove a) := by only_reads [lookMove]
+instance (a : UInt64) : Reads (lookGains a) := by only_reads [lookGains]
+instance (a b : UInt64) : Reads (checkLook a b) := by only_reads [checkLook]
 instance (a b : UInt64) : Reads (marketSwept a b) := by only_reads [marketSwept]
 
 /-! ### The checks -/
@@ -315,19 +327,20 @@ theorem withdraw_checked {block v dest amount : UInt64} {s : SvmState} (b : Bloc
 
 /-! ### The values -/
 
-/-- What `readValues` puts on the stack at `v`, as the accounts of the block stand in `s`. -/
-structure Values (s t : SvmState) (block v : UInt64) : Prop where
-  wrote : Wrote v.toNat 56 s t
+/-- What `readValues` puts on the stack at `v`, as the accounts of the block stand in `s`. `n` bytes are written there: 56, or 72
+    with the two words of `readPriced` behind them. -/
+structure Values (s t : SvmState) (block v : UInt64) (n : Nat := 56) : Prop where
+  wrote : Wrote v.toNat n s t
   capital : t.readU64 (v + PoolVal.capital) = capitalOf s (acct s block Blk.portfolio)
   equity : t.readU64 (v + PoolVal.equity) = capitalOf s (acct s block Blk.portfolio) + s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)
   /-- All shares are in the share mint. -/
   total : t.readU64 (v + PoolVal.total) = s.readU64 (acct s block Blk.shareMint + 88 + mintSupply)
   /-- What is free, with the reserve that was read in a state with the same memory outside these words. -/
-  available : ∃ r reserve, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = s.mem a) ∧ poolReserve block r = .ok reserve r ∧
+  available : ∃ r reserve, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + n ≤ a.toNat → r.mem a = s.mem a) ∧ poolReserve block r = .ok reserve r ∧
     t.readU64 (v + PoolVal.available) = availableQuote (capitalOf s (acct s block Blk.portfolio))
       (capitalOf s (acct s block Blk.portfolio) + s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)) (s.readU64 (acct s block Blk.portfolio + 88 + Pfl.im)) reserve
   /-- The pending profit was read in a state with the same memory outside these words. -/
-  profit : ∃ r, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = s.mem a) ∧ pendingProfit block r = .ok (t.readU64 (v + PoolVal.profit)) r
+  profit : ∃ r, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + n ≤ a.toNat → r.mem a = s.mem a) ∧ pendingProfit block r = .ok (t.readU64 (v + PoolVal.profit)) r
   /-- The sum of the equity fits 64 bits. -/
   equityFits : (capitalOf s (acct s block Blk.portfolio)).toNat + (s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)).toNat < 2 ^ 64
 
@@ -381,5 +394,141 @@ theorem values_ok {block v : UInt64} {u : Unit} {s t : SvmState} (h : readValues
   · iterate 3 rw [keep _ PoolVal.profit _ _ (by decide)]
     rw [SvmState.readU64_writeU64_same]
     exact ⟨_, fun a h => (w3 _ _ _).mem a h, pp⟩
+
+/-! ### The look -/
+
+/-- **What the position does from the mark to the look**, as `readPriced` puts it behind the values at `v`: the `rise` that a joiner
+    pays for, and the `drop` that a redemption bears. -/
+structure Look (s t : SvmState) (block v clock : UInt64) : Prop where
+  /-- Without a position, and with a price that has no looks, there is neither. -/
+  none : t.readU64 (v + PoolVal.positioned) = 0 ∨ s.readU8 (acct s block Blk.price + 88 + Price.kind) = 2 →
+    t.readU64 (v + PoolVal.rise) = 0 ∧ t.readU64 (v + PoolVal.drop) = 0
+  /-- **A pool with a position is valued only at a look of this slot, and only at one with a price.** The clock lies above the words
+      at `v`. -/
+  fresh : t.readU64 (v + PoolVal.positioned) ≠ 0 → s.readU8 (acct s block Blk.price + 88 + Price.kind) ≠ 2 →
+    s.readU64 (acct s block Blk.price + 88 + Price.lookPrice) ≠ 0 ∧ (v.toNat + 72 ≤ clock.toNat → clock.toNat + 8 ≤ 2 ^ 64 →
+      s.readU64 (acct s block Blk.price + 88 + Price.look) >>> 16 = s.readU64 clock)
+  /-- The move is read in a state with the same memory outside the words at `v`. A gain is the rise. A loss is the drop, as far as
+      the pending profit does not cover it. -/
+  moves : t.readU64 (v + PoolVal.positioned) ≠ 0 → s.readU8 (acct s block Blk.price + 88 + Price.kind) ≠ 2 →
+    ∃ r move gains, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 72 ≤ a.toNat → r.mem a = s.mem a) ∧ lookMove block r = .ok move r ∧
+      lookGains block r = .ok gains r ∧ t.readU64 (v + PoolVal.rise) = (if gains = true then move else 0) ∧
+      t.readU64 (v + PoolVal.drop) = if gains = true then 0 else less move (t.readU64 (v + PoolVal.profit))
+
+theorem priced_values_ok {block v clock : UInt64} {u : Unit} {s t : SvmState} (h : readPriced block v clock s = .ok u t)
+    (low : v.toNat + 72 ≤ ACC_MEM_LO.toNat) (port : Account (acct s block Blk.portfolio)) (price : Account (acct s block Blk.price))
+    (blocks : v.toNat + 72 ≤ block.toNat) (high : block.toNat + 96 ≤ ACC_MEM_LO.toNat) :
+    Values s t block v 72 ∧ Look s t block v clock ∧ ∃ m, readValues block v s = .ok () m ∧ Wrote (v.toNat + 56) 16 m t := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have at' (o : UInt64) (l : o.toNat ≤ 64) : (v + o).toNat = v.toNat + o.toNat := plus (by omega)
+  unfold readPriced at h
+  obtain ⟨_, m, rv, h⟩ := bind_ok.mp h
+  have V := values_ok rv (by omega) port
+  obtain ⟨_, m1, st1, h⟩ := bind_ok.mp h
+  obtain ⟨_, m2, st2, h⟩ := bind_ok.mp h
+  obtain ⟨b, m3, nl, h⟩ := bind_ok.mp h
+  obtain rfl := (reads nl).symm
+  obtain rfl := store64_ok.mp st1
+  obtain rfl := store64_ok.mp st2
+  -- the two words behind the values, and nothing else
+  have w (y : SvmState) (o x : UInt64) (l : 56 ≤ o.toNat ∧ o.toNat ≤ 64) : Wrote (v.toNat + 56) 16 y (y.writeU64 (v + o) x) := by
+    have e := at' o l.2
+    exact (wrote64 y (p := v + o) (v := x) (by omega)).wide (by omega) (by omega)
+  have w2 : Wrote (v.toNat + 56) 16 m ((m.writeU64 (v + PoolVal.rise) 0).writeU64 (v + PoolVal.drop) 0) :=
+    (w m PoolVal.rise 0 (by decide)).also (w _ PoolVal.drop 0 (by decide))
+  have r0 : ((m.writeU64 (v + PoolVal.rise) 0).writeU64 (v + PoolVal.drop) 0).readU64 (v + PoolVal.rise) = 0 := by
+    have e := at' PoolVal.rise (by decide); have e' := at' PoolVal.drop (by decide)
+    have n1 : PoolVal.rise.toNat = 56 := rfl
+    have n2 : PoolVal.drop.toNat = 64 := rfl
+    rw [(wrote64 _ (p := v + PoolVal.drop) (v := 0) (by omega)).r64 (by omega) (by omega), SvmState.readU64_writeU64_same]
+  have d0 : ((m.writeU64 (v + PoolVal.rise) 0).writeU64 (v + PoolVal.drop) 0).readU64 (v + PoolVal.drop) = 0 := SvmState.readU64_writeU64_same ..
+  generalize (m.writeU64 (v + PoolVal.rise) 0).writeU64 (v + PoolVal.drop) 0 = z at *
+  have values {t : SvmState} (x : Wrote (v.toNat + 56) 16 m t) : Values s t block v 72 := by
+    have k (o : UInt64) (l : o.toNat ≤ 48) : t.readU64 (v + o) = m.readU64 (v + o) := by
+      have e := at' o (by omega)
+      exact x.r64 (by omega) (by omega)
+    refine ⟨(V.wrote.wide (Nat.le_refl _) (by omega)).also (x.wide (by omega) (by omega)), (k _ (by decide)).trans V.capital,
+      (k _ (by decide)).trans V.equity, (k _ (by decide)).trans V.total, ?_, ?_, V.equityFits⟩
+    · obtain ⟨r, reserve, same, run, eq⟩ := V.available
+      exact ⟨r, reserve, fun a h => same a (by omega), run, (k _ (by decide)).trans eq⟩
+    · obtain ⟨r, same, run⟩ := V.profit
+      exact ⟨r, fun a h => same a (by omega), by rw [k _ (by decide)]; exact run⟩
+  have still {t : SvmState} (x : Wrote (v.toNat + 56) 16 m t) (a : UInt64) (h : a.toNat < v.toNat ∨ v.toNat + 72 ≤ a.toNat) : t.mem a = s.mem a :=
+    (x.mem a (by omega)).trans (V.wrote.mem a (by omega))
+  have word {t : SvmState} (x : Wrote (v.toNat + 56) 16 m t) {a : UInt64} (h : v.toNat + 72 ≤ a.toNat) (k : a.toNat + 8 ≤ 2 ^ 64) : t.readU64 a = s.readU64 a :=
+    read64_same k fun y _ _ => still x y (by omega)
+  have role : z.readU64 (block + 8 * Blk.price) = acct s block Blk.price := by
+    have e : (block + 8 * Blk.price).toNat = block.toNat + 32 := plus (n := 8 * Blk.price) (by have : (8 * Blk.price).toNat = 32 := rfl; omega)
+    exact word w2 (by omega) (by omega)
+  have field (o : UInt64) (l : o.toNat ≤ 224) : v.toNat + 72 ≤ (acct s block Blk.price + 88 + o).toNat ∧ (acct s block Blk.price + 88 + o).toNat + 8 ≤ 2 ^ 64 := by
+    have q := field_high price (o := o) (by omega)
+    omega
+  have kind : z.readU8 (acct s block Blk.price + 88 + Price.kind) = s.readU8 (acct s block Blk.price + 88 + Price.kind) :=
+    still w2 _ (.inr (field _ (by decide)).1)
+  have needs : b = true ↔ z.readU64 (v + PoolVal.positioned) ≠ 0 ∧ s.readU8 (acct s block Blk.price + 88 + Price.kind) ≠ 2 := by
+    unfold needsLook at nl
+    obtain ⟨_, _, l, nl⟩ := bind_ok.mp nl
+    obtain ⟨rfl, q⟩ := load64_ok.mp l
+    obtain rfl := q.symm
+    by_cases p : z.readU64 (v + PoolVal.positioned) = 0
+    · rw [ite_eq_left (by simpa using p)] at nl
+      obtain ⟨rfl, -⟩ := pure_ok.mp nl
+      simp [p]
+    · rw [ite_eq_right (by simpa using p)] at nl
+      steps [dataAt, acc_ok] at nl
+      obtain ⟨rfl, -⟩ := nl
+      rw [role, show AccountView.dataPtr (acct s block Blk.price) = acct s block Blk.price + 88 from rfl, kind]
+      simp [p]
+  have zero : (v + PoolVal.positioned).toNat = v.toNat + 40 := at' _ (by decide)
+  cases b with
+  | false =>
+    obtain rfl := (pure_ok.mp h).2
+    refine ⟨values w2, ⟨fun _ => ⟨r0, d0⟩, fun p k => ?_, fun p k => ?_⟩, m, rv, w2⟩ <;> exact absurd (needs.mpr ⟨p, k⟩) (by decide)
+  | true =>
+    obtain ⟨p, k⟩ := needs.mp rfl
+    simp only [ite_true] at h
+    obtain ⟨_, _, cl, h⟩ := bind_ok.mp h
+    obtain rfl := (reads cl).symm
+    unfold readLook at h
+    obtain ⟨move, _, mv, h⟩ := bind_ok.mp h
+    obtain rfl := (reads mv).symm
+    obtain ⟨gains, _, gn, h⟩ := bind_ok.mp h
+    obtain rfl := (reads gn).symm
+    steps [checkLook, dataAt, acc_ok] at cl
+    rw [role, show AccountView.dataPtr (acct s block Blk.price) = acct s block Blk.price + 88 from rfl, word w2 (field Price.look (by decide)).1 (field _ (by decide)).2,
+      word w2 (field Price.lookPrice (by decide)).1 (field _ (by decide)).2] at cl
+    have slot : s.readU64 (acct s block Blk.price + 88 + Price.lookPrice) ≠ 0 ∧ (v.toNat + 72 ≤ clock.toNat → clock.toNat + 8 ≤ 2 ^ 64 →
+        s.readU64 (acct s block Blk.price + 88 + Price.look) >>> 16 = s.readU64 clock) := by
+      have c : z.readU64 clock = s.readU64 (acct s block Blk.price + 88 + Price.look) >>> 16 ∧
+          s.readU64 (acct s block Blk.price + 88 + Price.lookPrice) ≠ 0 := by
+        have q := (Bool.and_eq_true _ _ ▸ cl.1 : _ ∧ _)
+        exact ⟨(eq_of_beq q.1).symm, by simpa using q.2⟩
+      exact ⟨c.2, fun a b => c.1.symm.trans (word w2 a b)⟩
+    have fin : Wrote (v.toNat + 56) 16 z t ∧ t.readU64 (v + PoolVal.rise) = (if gains = true then move else 0) ∧
+        t.readU64 (v + PoolVal.drop) = if gains = true then 0 else less move (z.readU64 (v + PoolVal.profit)) := by
+      have n1 : (v + PoolVal.rise).toNat = v.toNat + 56 := at' _ (by decide)
+      have n2 : (v + PoolVal.drop).toNat = v.toNat + 64 := at' _ (by decide)
+      cases gains with
+      | true =>
+        simp only [ite_true] at h
+        obtain rfl := store64_ok.mp h
+        exact ⟨w _ _ _ (by decide), SvmState.readU64_writeU64_same .., by
+          rw [(wrote64 z (p := v + PoolVal.rise) (v := move) (by omega)).r64 (by omega) (by omega), d0]; simp⟩
+      | false =>
+        simp only [Bool.false_eq_true, ite_false] at h
+        obtain ⟨_, _, l, h⟩ := bind_ok.mp h
+        obtain ⟨rfl, q⟩ := load64_ok.mp l
+        obtain rfl := q.symm
+        obtain rfl := store64_ok.mp h
+        exact ⟨w _ _ _ (by decide), by
+          rw [(wrote64 z (p := v + PoolVal.drop) (by omega)).r64 (by omega) (by omega), r0]; simp, SvmState.readU64_writeU64_same ..⟩
+    obtain ⟨wt, rise, drop⟩ := fin
+    have keep (o : UInt64) (l : o.toNat ≤ 48) : t.readU64 (v + o) = z.readU64 (v + o) := by
+      have e := at' o (by omega)
+      exact wt.r64 (by omega) (by omega)
+    refine ⟨values (w2.also wt), ⟨fun n => ?_, fun _ _ => slot, fun _ _ => ⟨z, move, gains, still w2, mv, gn, rise, ?_⟩⟩, m, rv, w2.also wt⟩
+    · rw [keep _ (by decide)] at n
+      exact absurd n (fun q => q.elim p k)
+    · rw [drop, keep _ (by decide)]
 
 end PerpUpG0004.LpPoolBlock

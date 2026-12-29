@@ -70,8 +70,11 @@ end Tok
 /-! ### The price account of the price program. `priceMagic` and `Price` of Layout.lean hold the fields the
     graduation reads. -/
 namespace Price
+  abbrev kind        : UInt64 := 8   -- 2 for a Pyth source, which has no looks
   abbrev publishTime : UInt64 := 93
   abbrev postedSlot  : UInt64 := 125
+  abbrev lookPrice   : UInt64 := 216 -- the exact price of the last look
+  abbrev look        : UInt64 := 224 -- the last look: its slot << 16 and its distance in basis points
 end Price
 
 /-! ### Fields of Core's records that the graduation does not read -/
@@ -156,6 +159,8 @@ abbrev errPortfolio : UInt64 := 1472
 /-- The request cannot be filled as signed now; only its holder's execution ends it. -/
 abbrev errNotFree : UInt64 := 1473
 abbrev errClock : UInt64 := 1470
+/-- The pool holds a position and its price source was not looked at in this slot. -/
+abbrev errLook : UInt64 := 1474
 /-- The pool's portfolio holds a position of another market than the pool's. -/
 abbrev errOtherMarket : UInt64 := 1464
 

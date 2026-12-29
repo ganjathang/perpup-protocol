@@ -305,12 +305,14 @@ theorem party_uses {k : Nat} {s t : SvmState} {arr way : UInt64} (p : Party s ar
     (w _ (by decide)).trans (p.pool.trans (r 1 (by decide)).symm), (w _ (by decide)).trans (p.owner.trans (r 14 (by decide)).symm),
     (w _ (by decide)).trans (p.request.trans (r 13 (by decide)).symm)⟩
 
-/-- **The checks.** They write to new stack alone, and leave the four words at `way` for the end of the request. -/
+/-- **The checks.** They write to new stack alone, and leave the four words at `way` for the end of the request. The clock lies in
+    the stack that they have taken. -/
 theorem opened_all {arr program way r clock : UInt64} {priced : Bool} {s t : SvmState}
     (h : opened arr program s = .ok (way, r, clock, priced) t) (i : Input s arr 19) (room : 4096 ≤ s.stackSp.toNat)
     (own : Near s program) : (r = role s arr 13 + 88 ∧ Uses 912 s t ∧ Checked s arr program ∧ Party t arr way) ∧
       (priced = true → s.readU8 (role s arr 3 + 88 + Mkt.status) = 0 ∧
-        (t.readU64 clock).toNat < (s.readU64 (role s arr 13 + 88 + Req.requestSlot)).toNat + 1500) := by
+        (t.readU64 clock).toNat < (s.readU64 (role s arr 13 + 88 + Req.requestSlot)).toNat + 1500) ∧
+      t.stackSp.toNat ≤ clock.toNat ∧ clock.toNat + 40 ≤ s.stackSp.toNat := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
@@ -370,11 +372,13 @@ theorem opened_all {arr program way r clock : UInt64} {priced : Bool} {s t : Svm
   have request := isReq.same ua (in' 13 (by decide)) (in' 1 (by decide)).1 own
   obtain ⟨ck, f, al2, _, g, pr, q, rfl⟩ := h
   simp only [Prod.mk.injEq] at q
-  obtain ⟨ec, -, uc⟩ := alloc_ok al2 (by decide) (by change 40 ≤ _; omega)
+  obtain ⟨ec, sc, uc⟩ := alloc_ok al2 (by decide) (by change 40 ≤ _; omega)
   have n40 : (40 : UInt64).toNat = 40 := rfl
-  have ul : Uses 40 e t := uc.wrote (prices_wrote pr (by omega)) (by omega)
+  have wp := prices_wrote pr (by omega)
+  have ul : Uses 40 e t := uc.wrote wp (by omega)
   obtain ⟨rfl, rfl, rfl, rfl⟩ := q
-  refine ⟨⟨rfl, (u3.trans ul).more (by rw [n32]; decide), ⟨accounts, request, pend, e15, e16, e17⟩, party_uses pe ie ul⟩, ?_⟩
+  refine ⟨⟨rfl, (u3.trans ul).more (by rw [n32]; decide), ⟨accounts, request, pend, e15, e16, e17⟩, party_uses pe ie ul⟩, ?_,
+    by rw [wp.sp, sc]; exact Nat.le_refl _, by omega⟩
   rintro rfl
   have u4 := u3.trans uc
   have n14 : Account (role s arr 13) := i.acc 13 (by decide)

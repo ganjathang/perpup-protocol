@@ -175,7 +175,7 @@ theorem checks_past {x : UInt64 × UInt8} (run : (do
     values between the stack and the words at `way`. -/
 theorem valued_front {x : UInt64 × UInt8} {e : SvmState} (a : Asked room s arr) (f : Front k room s arr way [] e)
     (stack : 3672 ≤ e.stackSp.toNat) (run : valued arr (role s arr 13 + 88) clock e = .ok x z) :
-    x.2 = 0 ∧ Front (k + 56 + 3504) room s arr way [3, 4, 7, 9] z ∧ x.1.toNat + 56 ≤ e.stackSp.toNat := by
+    x.2 = 0 ∧ Front (k + 72 + 3504) room s arr way [3, 4, 7, 9] z ∧ x.1.toNat + 72 ≤ e.stackSp.toNat := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have i := a.input
   have h1 := i.low; have h2 := i.high
@@ -189,11 +189,11 @@ theorem valued_front {x : UInt64 × UInt8} {e : SvmState} (a : Asked room s arr)
   have same14 : e.readU8 (role s arr 13 + 88 + Req.kind) = 0 :=
     (LpAccounts.byte_at f.asks (i.acc 13 (by decide)) (by decide)).trans a.kind
   obtain ⟨v, z0, al, a1⟩ := bind_ok.mp run
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
-  have n56 : PoolVal.block.toNat = 56 := rfl
-  rw [n56] at ev us
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
+  have n72 : PoolVal.priced.toNat = 72 := rfl
+  rw [n72] at ev us
   have q0 := us.room
-  have g0 : Goes 56 room (Slots s arr 19) (Opens s arr 1 [3, 4, 7, 9]) (role s arr 1) e z0 :=
+  have g0 : Goes 72 room (Slots s arr 19) (Opens s arr 1 [3, 4, 7, 9]) (role s arr 1) e z0 :=
     .uses us (setting_ok al) f.goes.lets.housed (by omega) (i.acc 1 (by decide))
   have g1 := f.wide.goes.trans g0 sub
   have at' (j : UInt64) (l : j.toNat < 19) : z0.readU64 (arr + 8 * j) = role s arr j := i.same g1.ran j l
@@ -225,24 +225,28 @@ theorem valued_front {x : UInt64 × UInt8} {e : SvmState} (a : Asked room s arr)
       · rw [eb 6 (by decide)]; exact wr 7 (by simp)
       · rw [eb 8 (by decide)]; exact wr 9 (by simp)) sub o sf (by omega) kp km kf
   rw [e0] at g3
-  refine ⟨rfl, ⟨g3, f.words.ran (us.ran.trans r3), ?_⟩, by show UInt64.toNat v + 56 ≤ _; omega⟩
+  refine ⟨rfl, ⟨g3, f.words.ran (us.ran.trans r3), ?_⟩, by show UInt64.toNat v + 72 ≤ _; omega⟩
   refine g3.lets.spares _ (i.acc 13 (by decide)) (fun y ⟨j, l, e⟩ => e ▸ a.spaced j 13 l (by decide)) fun _ y m => ?_
   rcases m with rfl | ⟨j, m, rfl⟩
   · exact a.request 1 (by simp)
   · exact a.request j (.tail _ (written_among (written_first (s := s) (arr := arr) m)))
 
-/-- `readValues` writes the place for the values and nothing else. -/
+/-- `readPriced` writes the place for the values and nothing else. -/
 theorem Front.values {e : SvmState} (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7, 9] e)
-    (below : v.toNat + 56 ≤ way.toNat) (inside : v.toNat + 56 ≤ s.stackSp.toNat) (run : readValues (arr + 8) v e = .ok () z) :
+    (below : v.toNat + 72 ≤ way.toNat) (inside : v.toNat + 72 ≤ s.stackSp.toNat) (run : readPriced (arr + 8) v clock e = .ok () z) :
     Front k room s arr way [3, 4, 7, 9] z := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have i := a.input
   have h1 := i.low; have h2 := i.high
   have w0 := f.words.low; have w1 := f.words.high
-  have vals := values_ok run (by omega) (by
+  have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (n := 8) (by simp; omega)
+  have vals := (priced_values_ok run (by omega) (by
     rw [show acct e (arr + 8) Blk.portfolio = role s arr 4 from
       ((behind (i.keep f.goes.ran) (by decide)).2 3 (by decide)).trans (i.same f.goes.ran 4 (by decide))]
-    exact i.acc 4 (by decide))
+    exact i.acc 4 (by decide)) (by
+    rw [show acct e (arr + 8) Blk.price = role s arr 5 from
+      ((behind (i.keep f.goes.ran) (by decide)).2 4 (by decide)).trans (i.same f.goes.ran 5 (by decide))]
+    exact i.acc 5 (by decide)) (by omega) (by omega)).1
   have wrote := vals.wrote
   have back (q : UInt64) (l : q.toNat ≤ 24) : z.readU64 (way + q) = e.readU64 (way + q) := by
     have e : (way + q).toNat = way.toNat + q.toNat := plus (by omega)
@@ -300,15 +304,17 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   have b3 := past_load b2
   have b4 := past_load b3
   have b5 := past_load b4
-  have b6 := past_load b5
-  dsimp only at b6
-  generalize depositShares _ _ _ _ _ _ = minted at b6
+  have b5' := past_load b5
+  dsimp only at b5'
+  have b6 := past_load b5'
+  generalize joinShares _ _ _ _ _ _ _ = minted at b6
   split at b6
   · exact returned_ends a f (by omega) (LpRuns.holder_ok b6).2
   rename_i some'
   have some'' : minted ≠ 0 := by simpa using some'
   generalize depositCost _ _ _ = cost at b6
-  have b7 := past_load b6
+  have b6' := past_load b6
+  have b7 := past_load b6'
   split at b7
   · exact returned_ends a f (by omega) (LpRuns.holder_ok b7).2
   unfold takeDeposit at b7
@@ -325,7 +331,7 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   have c6 := past_acc c5
   have c7 := past_acc c6
   rw [at' 17 (by decide), at' 16 (by decide), at' 18 (by decide), at' 2 (by decide), at' 15 (by decide), at' 10 (by decide)] at c7
-  clear b1 b2 b3 b4 b5 b6 b7 b8 b9 c1 c2 c3 c4 c5 c6 run
+  clear b1 b2 b3 b4 b5 b5' b6 b6' b7 b8 b9 c1 c2 c3 c4 c5 c6 run
   generalize z.readU64 (AccountView.dataPtr (role s arr 13) + Req.amount) - cost = rest at c7
   have ours {x : UInt64} {m : Pubkey} (q : Usable z x m (readPubkey z (AccountView.keyPtr (z.readU64 (way + Way.owner))))) :
       Purse z x (nameOf s arr 14) := by

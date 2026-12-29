@@ -263,6 +263,11 @@ theorem nothing_deposited (amount minOut equity profit buffer : UInt64) :
   unfold Wrapper.depositShares
   simp [nothing_minted]
 
+theorem nothing_joined (amount minOut equity profit buffer rise : UInt64) :
+    Wrapper.joinShares amount minOut 0 equity profit buffer rise = 0 := by
+  unfold Wrapper.joinShares
+  simp [nothing_deposited]
+
 /-- The execution of a deposit, asked for before or after the mark, is its return when the pool counts no share: a
     successful run is one by the user of the request, account 0, and a successful run of the return from the same memory. -/
 theorem empty_deposit_returns {arr way r v : UInt64} {u : Unit} {s t : SvmState}
@@ -288,7 +293,10 @@ theorem empty_deposit_returns {arr way r v : UInt64} {u : Unit} {s t : SvmState}
   obtain ⟨least, _, h6, h⟩ := bind_ok.mp h
   obtain ⟨-, x6⟩ := load64_ok.mp h6
   rw [x6] at h
-  rw [show total = 0 from e2.trans zero, nothing_deposited] at h
+  obtain ⟨rise, _, h7, h⟩ := bind_ok.mp h
+  obtain ⟨-, x7⟩ := load64_ok.mp h7
+  rw [x7] at h
+  rw [show total = 0 from e2.trans zero, nothing_joined] at h
   exact LpRuns.holder_ok h
 
 end PerpUpG0004.EmptiedProofs

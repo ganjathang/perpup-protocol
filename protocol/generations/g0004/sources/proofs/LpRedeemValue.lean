@@ -30,7 +30,7 @@ open PerpUpG0003.Steps (Makes)
 open PerpUpG0004.CallFrame (Same Beside)
 open PerpUpG0003.Payment (Account)
 
-variable {room : UInt64 → Nat} {s t : SvmState} {arr way clock profit reserve : UInt64} {g : Plan}
+variable {room : UInt64 → Nat} {s t : SvmState} {arr way clock profit reserve drop : UInt64} {g : Plan}
 
 /-- An accepted execution of a request to redeem. Either account that can be paid is a `Payee`, and the owner's share account is
     a `Taker` beside it. -/
@@ -45,7 +45,7 @@ structure Accepted (room : UInt64 → Nat) (s t : SvmState) (arr way clock : UIn
     may also wait: then the run is refused unless its user is the caller (`Accepted.waited`). -/
 def Takes (s : SvmState) (arr clock : UInt64) (back : Bool) : Prop :=
   ∃ v m z g, valued arr (role s arr 13 + 88) clock s = .ok (v, s.readU8 (role s arr 13 + 88 + Req.kind)) m ∧
-    readValues (arr + 8) v m = .ok () z ∧ Chosen z arr v g ∧ g.returned = back
+    readPriced (arr + 8) v clock m = .ok () z ∧ Chosen z arr v g ∧ g.returned = back
 
 /-- The orders of the run are those of the plan, and the run is `Traced` with it. -/
 def Follows (s t : SvmState) (arr way clock : UInt64) (g : Plan) (v : UInt64) (z : SvmState) : Prop :=
@@ -70,7 +70,7 @@ theorem Accepted.outcome (h : Accepted room s t arr way clock) : ∃ g v z reser
     (Takes s arr clock true ∧ g.out.returned = true ∧ (g.out.left = 0 ∨ g.out.left = askedFor s arr) ∧
         ((g.out.left ≠ askedFor s arr → KeyApart s arr 16 [1, 3, 4, 7, 9, 13]) →
           Returned room s t arr g.out.left Calm [3, 4, 7, 9]) ∨
-      Takes s arr clock false ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) reserve ∧
+      Takes s arr clock false ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) reserve (z.readU64 (v + PoolVal.drop)) ∧
         Executed room s t arr g) := by
   obtain ⟨g, k⟩ := execution_orders (clock := clock) h.start
   obtain ⟨v, z, reserve, tr, r⟩ := k.2 _ _ h.run
@@ -87,7 +87,7 @@ theorem Accepted.outcome (h : Accepted room s t arr way clock) : ∃ g v z reser
 
 /-- **An accepted run that takes the redemption branch.** -/
 theorem Accepted.redeemed (h : Accepted room s t arr way clock) (b : Takes s arr clock false) : ∃ g v z reserve,
-    Follows s t arr way clock g v z ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) reserve ∧
+    Follows s t arr way clock g v z ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) reserve (z.readU64 (v + PoolVal.drop)) ∧
       Executed room s t arr g := by
   obtain ⟨g, v, z, reserve, f, ⟨-, r, -⟩ | ⟨-, r⟩⟩ := h.outcome
   · exact absurd (r.symm.trans (Traced.branch f.2 b)) (by decide)
@@ -117,20 +117,22 @@ theorem Accepted.filled (h : Accepted room s t arr way clock) (other : ¬ ByUser
 
 /-! ### The numbers -/
 
-/-- What the burned shares are worth: their part of the equity, rounded down. -/
-def grossOf (s : SvmState) (arr : UInt64) (g : Plan) : Nat :=
-  g.out.burned.toNat * (equityOf g.values (role s arr)).toNat / (supplyOf s (role s arr)).toNat
+/-- What the burned shares are worth: their part of what is left of the equity at the look, rounded down. -/
+def grossOf (s : SvmState) (arr : UInt64) (g : Plan) (drop : UInt64) : Nat :=
+  g.out.burned.toNat * (worthOf g.values (role s arr) drop).toNat / (supplyOf s (role s arr)).toNat
 
 /-- The redemption in natural numbers. -/
-structure Numbers (s : SvmState) (arr : UInt64) (g : Plan) (reserve : UInt64) : Prop where
+structure Numbers (s : SvmState) (arr : UInt64) (g : Plan) (reserve drop : UInt64) : Prop where
   equity : (equityOf g.values (role s arr)).toNat = (capitalOf g.values (role s arr 4)).toNat + (marginOf g.values
     (role s arr)).toNat
+  /-- **Shares are paid at the worse of the mark and the look**: out of the equity less the loss up to the look. -/
+  worth : (worthOf g.values (role s arr) drop).toNat = (equityOf g.values (role s arr)).toNat - drop.toNat
   /-- The number of shares burned is the model's, and the supply has them. -/
   burned : g.out.burned.toNat = LpModel.burnable (askedFor s arr).toNat (supplyOf s (role s arr)).toNat
     (equityOf g.values (role s arr)).toNat (quoteOf g.values (role s arr) reserve).toNat
   within : g.out.burned.toNat ≤ (supplyOf s (role s arr)).toNat
   /-- The payment is what they are worth less the exit fee, which stays in the pool. -/
-  pay : g.out.pay.toNat = grossOf s arr g - LpModel.feeOf (grossOf s arr g) g.out.burned.toNat (supplyOf s (role s arr)).toNat
+  pay : g.out.pay.toNat = grossOf s arr g drop - LpModel.feeOf (grossOf s arr g drop) g.out.burned.toNat (supplyOf s (role s arr)).toNat
   /-- It is at most the quote that is free. -/
   most : g.out.pay.toNat ≤ (quoteOf g.values (role s arr) reserve).toNat
   /-- **Every share that was asked for is burned, sent back, or owed to the holder.** -/
@@ -138,8 +140,8 @@ structure Numbers (s : SvmState) (arr : UInt64) (g : Plan) (reserve : UInt64) : 
 
 /-- The premise `some'` concerns a pool without equity alone, where the program burns all shares that were asked for: it compares
     64-bit words after the burn, and the Token program refuses to burn more than there are. -/
-theorem worth_numbers (w : Worth s arr g profit reserve)
-    (some' : equityOf g.values (role s arr) = 0 → askedFor s arr ≤ supplyOf s (role s arr)) : Numbers s arr g reserve := by
+theorem worth_numbers (w : Worth s arr g profit reserve drop)
+    (some' : equityOf g.values (role s arr) = 0 → askedFor s arr ≤ supplyOf s (role s arr)) : Numbers s arr g reserve drop := by
   have eq : (equityOf g.values (role s arr)).toNat = (capitalOf g.values (role s arr 4)).toNat + (marginOf g.values
     (role s arr)).toNat := by
     unfold equityOf
@@ -168,20 +170,21 @@ theorem worth_numbers (w : Worth s arr g profit reserve)
   have pos : 0 < (supplyOf s (role s arr)).toNat := by
     have : g.out.burned.toNat ≠ 0 := fun h => w.decided.some' ((LpModel.zero_iff _).mpr h)
     omega
-  have gross : (shareOf g.out.burned (equityOf g.values (role s arr)) (supplyOf s (role s arr))).toNat = grossOf s arr g :=
+  have worth : (worthOf g.values (role s arr) drop).toNat = (equityOf g.values (role s arr)).toNat - drop.toNat := LpModel.less_exact _ _
+  have gross : (shareOf g.out.burned (worthOf g.values (role s arr) drop) (supplyOf s (role s arr))).toNat = grossOf s arr g drop :=
     LpModel.share_exact _ _ _ pos within
-  have pay : g.out.pay.toNat = grossOf s arr g - LpModel.feeOf (grossOf s arr g) g.out.burned.toNat
+  have pay : g.out.pay.toNat = grossOf s arr g drop - LpModel.feeOf (grossOf s arr g drop) g.out.burned.toNat
       (supplyOf s (role s arr)).toNat := by
-    have fee := LpModel.fee_exact (shareOf g.out.burned (equityOf g.values (role s arr)) (supplyOf s (role s arr))) g.out.burned
+    have fee := LpModel.fee_exact (shareOf g.out.burned (worthOf g.values (role s arr) drop) (supplyOf s (role s arr))) g.out.burned
       (supplyOf s (role s arr))
     rw [gross] at fee
     rw [w.decided.payment, w.shares]
     unfold payOf
     rw [← calc', UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [fee, gross]; exact LpModel.fee_le _ _ _)), fee, gross]
-  refine ⟨eq, burned, within, pay, ?_, ?_⟩
+  refine ⟨eq, worth, burned, within, pay, ?_, ?_⟩
   · rw [pay]
     refine Nat.le_trans (Nat.sub_le _ _) ?_
-    unfold grossOf
+    refine Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ (show _ ≤ (equityOf g.values (role s arr)).toNat by omega))) ?_
     rw [burned]
     exact LpModel.payment_le_available _ _ _ _
   · have l := UInt64.le_iff_toNat_le.mp le
@@ -193,7 +196,7 @@ theorem worth_numbers (w : Worth s arr g profit reserve)
 
 /-- **A payment never exceeds what is free after the reserve.** It comes out of the pool's capital, and with it the equity still
     covers the initial margin and the reserve, as the program computes it (`LpReserve` says what that is). -/
-theorem paid_from_free (n : Numbers s arr g reserve) (pays : g.out.pay ≠ 0) :
+theorem paid_from_free (n : Numbers s arr g reserve drop) (pays : g.out.pay ≠ 0) :
     g.out.pay.toNat ≤ (capitalOf g.values (role s arr 4)).toNat ∧
       g.out.pay.toNat + (initialOf g.values (role s arr)).toNat ≤ (equityOf g.values (role s arr)).toNat ∧
       g.out.pay.toNat + reserve.toNat ≤ (equityOf g.values (role s arr)).toNat := by
@@ -208,7 +211,7 @@ theorem paid_from_free (n : Numbers s arr g reserve) (pays : g.out.pay ≠ 0) :
 /-- **A payment meets the holder's signed bounds in proportion.** The least payment and the most unpaid gain to give up were signed
     for all shares of the request. For the shares that are burned each holds at the same rate, without a premise about amounts.
     Nothing is paid, and only a part of the shares is burned, only with the holder's flag for it. -/
-theorem signed_bounds (w : Worth s arr g profit reserve) :
+theorem signed_bounds (w : Worth s arr g profit reserve drop) :
     (s.readU64 (role s arr 13 + 88 + Req.minOut)).toNat * g.out.burned.toNat ≤ g.out.pay.toNat * (askedFor s arr).toNat ∧
       (forfeitOf g.out.burned (equityOf g.values (role s arr)) profit (supplyOf s (role s arr))).toNat * (askedFor s arr).toNat ≤
         (s.readU64 (role s arr 13 + 88 + Req.maxForfeit)).toNat * g.out.burned.toNat ∧
@@ -218,7 +221,7 @@ theorem signed_bounds (w : Worth s arr g profit reserve) :
   exact ⟨w.decided.least, f, w.decided.unpaid, w.decided.parted⟩
 
 /-- The supply after the redemption: the burned shares are gone, those that go back or stay owed remain. -/
-theorem redeemed_supply (x : Executed room s t arr g) (n : Numbers s arr g reserve) :
+theorem redeemed_supply (x : Executed room s t arr g) (n : Numbers s arr g reserve drop) :
     (supplyOf t (role s arr)).toNat + g.out.burned.toNat = (supplyOf s (role s arr)).toNat := by
   have a := n.within
   rw [x.supply, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr a)]
@@ -228,7 +231,7 @@ theorem redeemed_supply (x : Executed room s t arr g) (n : Numbers s arr g reser
     shares that stay, at least what it was for each of the `T` shares before: `E x (shares after) ≤ (E - payment) x T`. `E` is
     the capital and the locked margin after the fee settlement; Core's own later changes of the margin are not part of the
     statement. -/
-theorem no_dilution (x : Executed room s t arr g) (n : Numbers s arr g reserve) :
+theorem no_dilution (x : Executed room s t arr g) (n : Numbers s arr g reserve drop) :
     (equityOf g.values (role s arr)).toNat * (supplyOf t (role s arr)).toNat ≤
       ((capitalOf t (role s arr 4)).toNat + (marginOf g.values (role s arr)).toNat) * (supplyOf s (role s arr)).toNat := by
   have a := redeemed_supply x n
@@ -236,10 +239,29 @@ theorem no_dilution (x : Executed room s t arr g) (n : Numbers s arr g reserve) 
   have c := n.equity
   have fair : g.out.pay.toNat * (supplyOf s (role s arr)).toNat ≤ g.out.burned.toNat * (equityOf g.values (role s arr)).toNat := by
     rw [n.pay]
-    exact Nat.le_trans (Nat.mul_le_mul_right _ (Nat.sub_le _ _)) (Nat.div_mul_le_self _ _)
+    refine Nat.le_trans (Nat.mul_le_mul_right _ (Nat.sub_le _ _)) (Nat.le_trans (Nat.div_mul_le_self _ _) (Nat.mul_le_mul_left _ ?_))
+    have := n.worth; omega
   have h := LpModel.holds_leave fair
   have e : (capitalOf t (role s arr 4)).toNat + (marginOf g.values (role s arr)).toNat = (equityOf g.values
     (role s arr)).toNat - g.out.pay.toNat := by omega
+  have f : (supplyOf t (role s arr)).toNat = (supplyOf s (role s arr)).toNat - g.out.burned.toNat := by omega
+  rw [e, f]
+  exact h
+
+/-- **Nor at the look.** What is left of the equity at the look, `drop` below the mark, is afterwards for each of the shares that
+    stay at least what it was: `(E - drop) x (shares after) ≤ (E - payment - drop) x T`, for the same mark and the same look. -/
+theorem no_dilution_at_look (x : Executed room s t arr g) (n : Numbers s arr g reserve drop) :
+    ((equityOf g.values (role s arr)).toNat - drop.toNat) * (supplyOf t (role s arr)).toNat ≤
+      ((capitalOf t (role s arr 4)).toNat + (marginOf g.values (role s arr)).toNat - drop.toNat) * (supplyOf s (role s arr)).toNat := by
+  have a := redeemed_supply x n
+  have b := x.capital
+  have c := n.equity
+  have fair : g.out.pay.toNat * (supplyOf s (role s arr)).toNat ≤ g.out.burned.toNat * ((equityOf g.values (role s arr)).toNat - drop.toNat) := by
+    rw [n.pay, ← n.worth]
+    exact Nat.le_trans (Nat.mul_le_mul_right _ (Nat.sub_le _ _)) (Nat.div_mul_le_self _ _)
+  have h := LpModel.holds_leave fair
+  have e : (capitalOf t (role s arr 4)).toNat + (marginOf g.values (role s arr)).toNat - drop.toNat = (equityOf g.values
+    (role s arr)).toNat - drop.toNat - g.out.pay.toNat := by omega
   have f : (supplyOf t (role s arr)).toNat = (supplyOf s (role s arr)).toNat - g.out.burned.toNat := by omega
   rw [e, f]
   exact h
@@ -249,7 +271,7 @@ theorem no_dilution (x : Executed room s t arr g) (n : Numbers s arr g reserve) 
 /-- **A payment that stays owed is covered.** If the deposit escrow, account 17, held at least the pending deposits and what the
     pool owes in quote, it does so afterwards. The premise `sum` is that its balance and the payment fit 64 bits; the program
     compares words. -/
-theorem owed_covered (x : Executed room s t arr g) (w : Worth s arr g profit reserve) (owes : g.out.owed ≠ 0)
+theorem owed_covered (x : Executed room s t arr g) (w : Worth s arr g profit reserve drop) (owes : g.out.owed ≠ 0)
     (sum : (held s (role s arr 17)).toNat + g.out.pay.toNat < 2 ^ 64)
     (enough : (s.readU64 (role s arr 1 + 88 + Pool.pendingDepositQuote)).toNat +
       (s.readU64 (role s arr 1 + 88 + Pool.owedQuote)).toNat ≤
@@ -292,37 +314,41 @@ def Agrees (s t : SvmState) (arr : UInt64) (g : Plan) (y : LpModel.State) (r : L
     together, since above that the program counts the largest word and the model the true sum. It is
     not stated that the model's `step` accepts the request, and whether the owner's accounts can take what is sent is given to the
     model as what the run found. -/
-theorem redemption_model (x : Executed room s t arr g) (w : Worth s arr g profit reserve) (n : Numbers s arr g reserve)
+theorem redemption_model (x : Executed room s t arr g) (w : Worth s arr g profit reserve drop) (n : Numbers s arr g reserve drop)
     (sum : (equityOf g.values (role s arr)).toNat + profit.toNat < 2 ^ 64)
-    {y : LpModel.State} {r : LpModel.Request} (f : Figures y g.values (role s arr) profit reserve) (q : Asked r s arr)
+    {y : LpModel.State} {r : LpModel.Request} (f : Figures y g.values (role s arr) profit reserve drop) (q : Asked r s arr)
     (waits : y.pendingRedeem = (s.readU64 (role s arr 1 + 88 + Pool.pendingRedeemShares)).toNat)
     (owes : y.owedQuote = (s.readU64 (role s arr 1 + 88 + Pool.owedQuote)).toNat)
     (owes' : y.owedShares = (s.readU64 (role s arr 1 + 88 + Pool.owedShares)).toNat) : Agrees s t arr g y r := by
   have ys : y.supply = (supplyOf s (role s arr)).toNat := by rw [f.supply, w.shares]
   have ye : y.equity = (equityOf g.values (role s arr)).toNat := by rw [n.equity, LpModel.State.equity, f.free, f.margin]
+  have yw : y.worth = (worthOf g.values (role s arr) drop).toNat := by rw [n.worth, LpModel.State.worth, ye, f.drop_]
   have yq : y.quote = (quoteOf g.values (role s arr) reserve).toNat := by
     unfold quoteOf
     rw [LpModel.available_exact, LpModel.State.quote, ye, f.free, f.initial, f.reserve_]
   have burned : LpModel.burnedFor y r = g.out.burned.toNat := by rw [LpModel.burnedFor, q.amount, ys, ye, yq, n.burned]
-  have gross : LpModel.grossFor y r = grossOf s arr g := by rw [LpModel.grossFor, burned, ye, ys]; rfl
+  have gross : LpModel.grossFor y r = grossOf s arr g drop := by rw [LpModel.grossFor, burned, yw, ys]; rfl
   have pay : LpModel.paymentFor y r = g.out.pay.toNat := by rw [LpModel.paymentFor, LpModel.feeFor, gross, burned, ys, n.pay]
   have some' : g.out.burned.toNat ≠ 0 := fun h => w.decided.some' ((LpModel.zero_iff _).mpr h)
   have within := n.within
   have bounds := signed_bounds w
   have forfeit : LpModel.forfeitFor y r = (forfeitOf g.out.burned (equityOf g.values (role s arr)) profit
       (supplyOf s (role s arr))).toNat := by
-    rw [LpModel.forfeit_exact _ _ _ _ (by omega) within sum, LpModel.forfeitFor, gross, burned, ye, ys, f.profit_]; rfl
+    rw [LpModel.forfeit_exact _ _ _ _ (by omega) within sum, LpModel.forfeitFor, burned, ye, ys, f.profit_]
   have go : LpModel.redeemReturns y r = false := by
-    simp only [LpModel.redeemReturns, LpModel.scarce, Bool.or_eq_false_iff, Bool.and_eq_false_iff, Bool.not_eq_false', decide_eq_true_eq,
+    simp only [LpModel.redeemReturns, LpModel.scarce, LpModel.goneAtLook, Bool.or_eq_false_iff, Bool.and_eq_false_iff, Bool.not_eq_false', decide_eq_true_eq,
       decide_eq_false_iff_not, Nat.not_lt, beq_eq_false_iff_ne]
-    rw [burned, pay, forfeit, q.amount, q.minOut, q.maxForfeit]
-    refine ⟨⟨⟨⟨some', bounds.1⟩, ?_⟩, bounds.2.1⟩, ?_⟩
+    rw [burned, pay, forfeit, q.amount, q.minOut, q.maxForfeit, yw, ye]
+    refine ⟨⟨⟨⟨⟨some', bounds.1⟩, ?_⟩, bounds.2.1⟩, ?_⟩, ?_⟩
     · by_cases z : g.out.pay = 0
       · exact .inr (q.acceptZero.mpr (bounds.2.2.1 z))
       · exact .inl fun h => z ((LpModel.zero_iff _).mpr h)
     · by_cases z : g.out.burned < askedFor s arr
       · exact .inr (q.takeFree.mpr (bounds.2.2.2 z))
       · exact .inl (UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp z))
+    · by_cases z : worthOf g.values (role s arr) drop = 0
+      · exact .inr ((by simp [w.decided.worthy z]))
+      · exact .inl fun h => z ((LpModel.zero_iff _).mpr h)
   have tot := redeemed_supply x n
   have xc := x.capital; have xp := x.pending; have xo := x.owes; have xs := x.owesShares
   have split := n.split
@@ -353,10 +379,10 @@ theorem redemption_model (x : Executed room s t arr g) (w : Worth s arr g profit
 /-- **An accepted redemption against the model**, for the values that the run itself read: `redemption_model` holds for a plan
     of the run. -/
 theorem Accepted.model (h : Accepted room s t arr way clock) (b : Takes s arr clock false)
-    (some' : askedFor s arr ≤ supplyOf s (role s arr)) : ∃ g v z reserve, Follows s t arr way clock g v z ∧ Numbers s arr g reserve ∧
+    (some' : askedFor s arr ≤ supplyOf s (role s arr)) : ∃ g v z reserve, Follows s t arr way clock g v z ∧ Numbers s arr g reserve (z.readU64 (v + PoolVal.drop)) ∧
       ∀ {y : LpModel.State} {r : LpModel.Request}, (equityOf g.values (role s arr)).toNat + (z.readU64 (v +
         PoolVal.profit)).toNat < 2 ^ 64 →
-      Figures y g.values (role s arr) (z.readU64 (v + PoolVal.profit)) reserve → Asked r s arr →
+      Figures y g.values (role s arr) (z.readU64 (v + PoolVal.profit)) reserve (z.readU64 (v + PoolVal.drop)) → Asked r s arr →
       y.pendingRedeem = (s.readU64 (role s arr 1 + 88 + Pool.pendingRedeemShares)).toNat →
       y.owedQuote = (s.readU64 (role s arr 1 + 88 + Pool.owedQuote)).toNat →
       y.owedShares = (s.readU64 (role s arr 1 + 88 + Pool.owedShares)).toNat → Agrees s t arr g y r := by

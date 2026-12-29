@@ -109,13 +109,15 @@ abbrev executeAliases : UInt64 := 14
   let equity ← loadU64 v PoolVal.equity
   let profit ← loadU64 v PoolVal.profit
   let buffer ← loadU64 v PoolVal.buffer
-  let base := equity + profit + buffer
+  let rise ← loadU64 v PoolVal.rise
+  let base := equity + profit + (buffer + rise)
   let least ← loadU64 r Req.minOut
-  let minted := depositShares amount least total equity profit buffer
+  let minted := joinShares amount least total equity profit buffer rise
   if minted == 0 then returnToHolder arr way r
   else
     let cost := depositCost minted base total
-    if exitLoss minted cost total equity > (← loadU64 r Req.maxForfeit) then returnToHolder arr way r
+    let drop ← loadU64 v PoolVal.drop
+    if exitLoss minted cost total equity drop > (← loadU64 r Req.maxForfeit) then returnToHolder arr way r
     else takeDeposit arr way v cost minted
 
 /-- `burned` shares end and the payment leaves the pool; the rest of the shares goes back to the holder.
@@ -138,23 +140,27 @@ abbrev executeAliases : UInt64 := 14
   withdraw block v (if owed == 0 then quoteAcc else escrow) pay
   closeEnded way
 
-/-- The shares that what is free pays for end, at what a share is worth less the exit fee. -/
+/-- The shares that what is free pays for end, at what a share is worth less the exit fee. How many end is counted at
+    the mark; they are paid their part of the equity less the `drop` to the look. A pool that has equity at the mark and
+    none at the look burns nothing. -/
 @[noinline] def executeRedemption (arr way r v : Ptr) : SolanaM Unit := do
   let shares ← loadU64 r Req.amount
   let total ← loadU64 v PoolVal.total
   let equity ← loadU64 v PoolVal.equity
   let burned := burnedShares shares total equity (← loadU64 v PoolVal.available)
-  let gross := shareOf burned equity total
+  let worth := less equity (← loadU64 v PoolVal.drop)
+  let gross := shareOf burned worth total
   let pay := gross - exitFee gross burned total
   let forfeit := forfeitOf burned equity (← loadU64 v PoolVal.profit) total
   let flags := (← loadU8 r Req.flags).toUInt64
   if burned < shares && flags &&& flagTakeFree == 0 then returnToHolder arr way r
+  else if worth == 0 && equity != 0 then returnToHolder arr way r
   else if redemptionReturns shares burned pay forfeit (← loadU64 r Req.minOut) (← loadU64 r Req.maxForfeit) flags then returnToHolder arr way r
   else redeem arr way v pay burned
 
 @[noinline] def executePriced (arr way r clock : Ptr) : SolanaM Unit := do
   let block := arr + 8
-  let v ← stackAlloc PoolVal.block
+  let v ← stackAlloc PoolVal.priced
   let e ← dataAt arr 5
   let kind ← loadU8 r Req.kind
   SolanaM.require (priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot) (← loadU64 r Req.requestTime)) errNoRound
@@ -165,7 +171,7 @@ abbrev executeAliases : UInt64 := 14
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
   refreshPool block 0
   settleFees block (← dataAt arr 1)
-  readValues block v
+  readPriced block v clock
   if kind == 0 then executeDeposit arr way r v else executeRedemption arr way r v
 
 /-- Whether this execution prices the request. The one read of the clock is here, in an

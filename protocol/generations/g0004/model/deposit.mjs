@@ -12,26 +12,29 @@ import {POLICY, TAKE_FREE, draws, redemption} from './redeem.mjs';
 const U64 = (1n << 64n) - 1n;
 const up = (a, b) => (a + b - 1n) / b;
 
-/** What leaving at once with `minted` shares, bought for `cost`, would lose. `supply` and `equity` are those before. */
-export function lossOfLeaving({supply, equity}, minted, cost) {
-  const after = {capital: equity + cost > U64 ? U64 : equity + cost, supply: supply + minted, contracts: 0n, mark: 0n};
+/**
+ * What leaving at once with `minted` shares, bought for `cost`, would lose. `supply` and `equity` are those before, and
+ * `moves` is what the pool's position gains, or loses below zero, from the mark to the look (`moved` of `redeem.mjs`).
+ */
+export function lossOfLeaving({supply, equity, profit = 0n, moves = 0n}, minted, cost) {
+  const after = {capital: equity + cost > U64 ? U64 : equity + cost, supply: supply + minted, contracts: 0n, mark: 0n, profit, moves};
   return cost - redemption(after, {shares: minted, flags: TAKE_FREE}, POLICY).pay;
 }
 
 /**
- * A deposit of `amount`. `profit` is the pool's unpaid gain and `buffer` the market's. The answer's `returned` names
+ * A deposit of `amount`. `profit` is the pool's unpaid gain and `buffer` the market's; a gain in `moves` is bought too. The answer's `returned` names
  * why the whole amount goes back, or is null: then `minted` shares are bought for `cost`, and `loss` is what leaving
  * at once would lose. `loss` is told as well where it is above the signed `maxLoss`.
  */
-export function deposit({supply, equity, profit = 0n, buffer = 0n}, {amount, minOut = 0n, maxLoss = 0n}) {
+export function deposit({supply, equity, profit = 0n, buffer = 0n, moves = 0n}, {amount, minOut = 0n, maxLoss = 0n}) {
   const nothing = (returned, loss = 0n) => ({returned, minted: 0n, cost: 0n, loss});
-  const base = equity + profit + buffer;
+  const base = equity + profit + buffer + (moves > 0n ? moves : 0n);
   if (supply === 0n || base === 0n || base > U64) return nothing('no price');
   const minted = amount * supply / base;
   if (minted === 0n || minted > U64 - supply) return nothing('no shares');
   if (minted < minOut) return nothing('fewer shares than the least');
   const cost = up(minted * base, supply);
-  const loss = lossOfLeaving({supply, equity}, minted, cost);
+  const loss = lossOfLeaving({supply, equity, profit, moves}, minted, cost);
   return loss > maxLoss ? nothing('leaving at once costs more than signed', loss) : {returned: null, minted, cost, loss};
 }
 

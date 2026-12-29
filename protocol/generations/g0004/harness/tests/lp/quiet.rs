@@ -80,6 +80,7 @@ impl World {
         late.crank(p);
         let (_, now) = late.now();
         late.clock(made + 1_499, now);
+        late.looks_again(p);
         late.refuses_a_stranger(p, request, user);
         late.clock(made + 1_500, now);
         let ix = late.ix_execute(p, request);

@@ -203,6 +203,7 @@ instance (market : AccountView) (p : Ptr) : NoMint (poolBuffer market p) := by n
 instance (block : Ptr) : NoMint (poolReserve block) := by no_mint [poolReserve]
 instance (block : Ptr) : NoMint (checkOpenMark block) := by no_mint [checkOpenMark]
 instance (block v : Ptr) : NoMint (readValues block v) := by no_mint [readValues]
+instance (block v clock : Ptr) : NoMint (readPriced block v clock) := by no_mint [readPriced]
 instance (arr data program : Ptr) : NoMint (checkRedeemer arr data program) := by no_mint [checkRedeemer]
 instance (data v : Ptr) : NoMint (terminalPayment data v) := by no_mint [terminalPayment]
 instance (block p : Ptr) : NoMint (requireOwnerless block p) := by no_mint [requireOwnerless]
@@ -244,8 +245,11 @@ theorem no_share_by_deposit {arr way r v : UInt64} {s : SvmState} (zero : s.read
   refine only_bind (NoMint.none _) fun buffer s5 h5 => ?_
   obtain ⟨-, x5⟩ := load64_ok.mp h5
   rw [x5]
-  refine only_bind (NoMint.none _) fun least s6 _ => ?_
-  rw [show total = 0 from e2.trans zero, EmptiedProofs.nothing_deposited]
-  exact (inferInstance : NoMint (returnToHolder arr way r)).none s6
+  refine only_bind (NoMint.none _) fun rise s6 h6 => ?_
+  obtain ⟨-, x6⟩ := load64_ok.mp h6
+  rw [x6]
+  refine only_bind (NoMint.none _) fun least s7 _ => ?_
+  rw [show total = 0 from e2.trans zero, EmptiedProofs.nothing_joined]
+  exact (inferInstance : NoMint (returnToHolder arr way r)).none s7
 
 end PerpUpG0004.MintProofs

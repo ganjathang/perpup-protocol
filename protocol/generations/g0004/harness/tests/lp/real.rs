@@ -5,15 +5,18 @@
 // look of it, and the matcher's check is its own instruction. Nothing here writes a price or a matcher context. Raydium
 // is not run: a swap moves the two vaults by its constant product and fee.
 
-/// The accounts of the pool behind a price account.
+/// The accounts of the pool behind a price account, and those of the second pool where the first one is against wSOL.
 #[derive(Clone, Copy)]
-struct RealPool { pool: Address, coin_vault: Address, pc_vault: Address, lp_mint: Address, price: Address }
+struct RealPool { pool: Address, coin_vault: Address, pc_vault: Address, lp_mint: Address, price: Address, hop: Option<[Address; 4]> }
 
 const RAYDIUM: Address = Address::from_str_const("675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8");
 const USDC_MINT: Address = Address::from_str_const("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 /// A million coins against five million USDC: ten coins are 50 USDC, the price of the written records.
 const COIN_RESERVE: u64 = 1_000_000_000_000;
 const PC_RESERVE: u64 = 5_000_000_000_000;
+const WSOL_MINT: Address = Address::from_str_const("So11111111111111111111111111111111111111112");
+/// Worth as much where wSOL is at 100 USDC.
+const SOL_RESERVE: u64 = 50_000_000_000_000;
 
 fn measured_real(label: &str, out: &Outcome) {
     assert!(out.accepted, "{label}: {} from {}", out.error, out.program);
@@ -46,33 +49,46 @@ impl World {
         let (coin, pc) = self.reserves(rp);
         u64::try_from(u128::from(pc) * 10_000_000 / u128::from(coin)).unwrap()
     }
-    /// The pool of `mint` against USDC, and the price account that the price program opens on it: the first look.
-    fn open_real_price(&mut self, mint: Address) -> RealPool {
-        let named = |what: &str| Address::new_from_array(sha(&[b"real pool", mint.as_ref(), what.as_bytes()]));
-        let account = wallet("real price account");
-        let rp = RealPool { pool: named("pool"), coin_vault: named("coins"), pc_vault: named("usdc"), lp_mint: named("lp"), price: account.pubkey() };
-        self.put_input(USDC_MINT, TOKEN, mint_bytes(rp.pool, u64::MAX));
+    /// A pool of `coin` against `pc`, each a mint with its decimals and the balance of its vault.
+    fn open_real_pool(&mut self, name: &str, coin: (Address, u64, u64), pc: (Address, u64, u64)) -> [Address; 4] {
+        let named = |what: &str| Address::new_from_array(sha(&[name.as_bytes(), coin.0.as_ref(), what.as_bytes()]));
+        let [at, coin_vault, pc_vault, lp_mint] = ["pool", "coins", "usdc", "lp"].map(named);
         let mut pool = vec![0u8; 752];
-        let decimals = u64::from(self.data(mint)[44]);
-        for (at, value) in [(0, 6), (32, decimals), (40, 6), (720, 1_000_000)] { pool[at..at + 8].copy_from_slice(&u64::to_le_bytes(value)); }
-        for (at, key) in [(336, rp.coin_vault), (368, rp.pc_vault), (400, mint), (432, USDC_MINT), (464, rp.lp_mint)] {
+        for (at, value) in [(0, 6), (32, coin.1), (40, pc.1), (720, 1_000_000)] { pool[at..at + 8].copy_from_slice(&u64::to_le_bytes(value)); }
+        for (at, key) in [(336, coin_vault), (368, pc_vault), (400, coin.0), (432, pc.0), (464, lp_mint)] {
             pool[at..at + 32].copy_from_slice(key.as_ref());
         }
-        self.put_input(rp.pool, RAYDIUM, pool);
-        self.put_input(rp.lp_mint, TOKEN, mint_bytes(rp.pool, 1_000_000));
-        self.set_vaults(&rp, mint, COIN_RESERVE, PC_RESERVE);
-        // `Init` in unit 1 with the compiled parameters
-        let mut data = vec![0u8, 1, 0, 0, 0, 0, 0, 0];
+        self.put_input(at, RAYDIUM, pool);
+        self.put_input(lp_mint, TOKEN, mint_bytes(at, 1_000_000));
+        self.put_input(coin_vault, TOKEN, token_bytes(coin.0, RAYDIUM, coin.2));
+        self.put_input(pc_vault, TOKEN, token_bytes(pc.0, RAYDIUM, pc.2));
+        [at, coin_vault, pc_vault, lp_mint]
+    }
+    /// The pool of `mint` against USDC, or against wSOL and a second one of wSOL against USDC, and the price account that
+    /// the price program opens on them: the first look.
+    fn open_real_price(&mut self, mint: Address, two: bool) -> RealPool {
+        let account = wallet("real price account");
+        let coins = (mint, u64::from(self.data(mint)[44]), COIN_RESERVE);
+        let first = self.open_real_pool("real pool", coins, if two { (WSOL_MINT, 9, SOL_RESERVE) } else { (USDC_MINT, 6, PC_RESERVE) });
+        self.put_input(USDC_MINT, TOKEN, mint_bytes(first[0], u64::MAX));
+        let hop = two.then(|| self.open_real_pool("real hop", (WSOL_MINT, 9, 2 * SOL_RESERVE), (USDC_MINT, 6, 2 * PC_RESERVE)));
+        let [pool, coin_vault, pc_vault, lp_mint] = first;
+        let rp = RealPool { pool, coin_vault, pc_vault, lp_mint, price: account.pubkey(), hop };
+        // `Init` or `InitHop` in unit 1 with the compiled parameters
+        let mut data = vec![u8::from(two), 1, 0, 0, 0, 0, 0, 0];
         for value in PRICE_TIMING.iter().chain(&PRICE_COUNTS) { data.extend(value.to_le_bytes()); }
-        let accounts = vec![ws(rp.price), r(rp.pool), r(rp.coin_vault), r(rp.pc_vault), r(rp.lp_mint), r(mint)];
+        let mut accounts = vec![ws(rp.price), r(rp.pool), r(rp.coin_vault), r(rp.pc_vault), r(rp.lp_mint), r(mint)];
+        accounts.extend(hop.into_iter().flatten().map(r));
         let create = self.create_account(rp.price, PRICE_SIZE, feed());
         self.must(&[create, Instruction { program_id: feed(), data, accounts }], &[&account]);
         OPENED.with_borrow_mut(|opened| { opened.retain(|(m, u, _)| (*m, *u) != (mint, 1)); opened.push((mint, 1, rp.price)) });
         rp
     }
-    /// The price program's `Refresh`, which anyone sends.
+    /// The price program's `Refresh`, or its `RefreshHop` for two pools, which anyone sends.
     fn ix_look(&self, rp: &RealPool) -> Instruction {
-        Instruction { program_id: feed(), data: vec![2], accounts: vec![w(rp.price), r(rp.pool), r(rp.coin_vault), r(rp.pc_vault), r(rp.lp_mint)] }
+        let mut accounts = vec![w(rp.price), r(rp.pool), r(rp.coin_vault), r(rp.pc_vault), r(rp.lp_mint)];
+        accounts.extend(rp.hop.into_iter().flatten().map(r));
+        Instruction { program_id: feed(), data: vec![if rp.hop.is_some() { 3 } else { 2 }], accounts }
     }
     /// `count` looks, each a full interval after the one before.
     #[track_caller]
@@ -91,7 +107,8 @@ impl World {
     fn current(&self, p: &Pool, rp: &RealPool) -> [Instruction; 3] { [self.ix_look(rp), self.ix_record(p), self.ix_bring(p)] }
     /// A market whose price account is the program's from the first look on: opened while the curve sells, seeded by
     /// its own looks, then reserved and graduated.
-    fn real_graduated() -> (Self, Pool, RealPool) {
+    fn real_graduated() -> (Self, Pool, RealPool) { Self::real_graduated_on(false) }
+    fn real_graduated_on(two: bool) -> (Self, Pool, RealPool) {
         // the offer names the price account, which the price program opens later
         let (coin, account) = (named("mint A"), wallet("real price account").pubkey());
         OPENED.with_borrow_mut(|opened| { opened.retain(|(m, u, _)| (*m, *u) != (coin, 1)); opened.push((coin, 1, account)) });
@@ -99,7 +116,7 @@ impl World {
         let site = site_a();
         world.run(|w| step_open_at(w, &site));
         world.run(|w| step_buy(w, &site, "alice", 10_000_000));
-        let rp = world.open_real_price(site.mint);
+        let rp = world.open_real_price(site.mint, two);
         // nInit is 90 spaced samples
         world.looks(&rp, 95);
         assert_eq!(world.u(rp.price, 73), 50_000_000, "the program published");

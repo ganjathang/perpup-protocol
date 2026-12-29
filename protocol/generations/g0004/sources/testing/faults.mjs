@@ -75,11 +75,19 @@ export const FAULTS = {
   lp_empty: { tests: [SHARES], module: 'LpMath', change: ['if equity == 0 then shares', 'if equity == 0 then 0'] },
   // A deposit taken above its signed loss, a loss that leaves out the exit fee, a request that anybody but its holder
   // ends while it cannot be filled: a redemption that waits for money, a deposit and a redemption outside their limits.
-  lp_loss: { tests: [SHARES], module: 'LpExecute', change: ['if exitLoss minted cost total equity > (← loadU64 r Req.maxForfeit) then', 'if false then'] },
+  lp_loss: { tests: [SHARES], module: 'LpExecute', change: ['if exitLoss minted cost total equity drop > (← loadU64 r Req.maxForfeit) then', 'if false then'] },
   lp_loss_fee: { tests: [SHARES], module: 'LpMath', change: ['cost - gross + exitFee gross minted after', 'cost - gross'] },
   lp_wait_stranger: { tests: [SHARES], module: 'LpExecute', change: ['SolanaM.require (← pubkeyEq (← keyAt arr 0) (r + Req.user)) errNotFree', 'SolanaM.require true errNotFree'] },
   lp_missed_deposit: { tests: [SHARES], module: 'LpExecute', change: ['(← loadU64 r Req.maxForfeit) then returnToHolder arr way r\n    else takeDeposit', '(← loadU64 r Req.maxForfeit) then returnAsset arr way r\n    else takeDeposit'] },
   lp_missed_redemption: { tests: [SHARES], module: 'LpExecute', change: ['flags then returnToHolder arr way r', 'flags then returnAsset arr way r'] },
+  // The look: a payment, a price of new shares and a loss on leaving at once that forget it, a loss up to it that spares no
+  // unpaid gain, a look of an earlier slot, and shares that end for nothing.
+  lp_look: { tests: [SHARES, SEARCH], module: 'LpExecute', change: ['less equity (← loadU64 v PoolVal.drop)', 'less equity 0'] },
+  lp_look_join: { tests: [SHARES], module: 'LpExecute', change: ['let rise ← loadU64 v PoolVal.rise', 'let rise : UInt64 := 0'] },
+  lp_look_loss: { tests: [SHARES], module: 'LpExecute', change: ['let drop ← loadU64 v PoolVal.drop', 'let drop : UInt64 := 0'] },
+  lp_look_gain: { tests: [SHARES], module: 'LpMarket', change: ['(less move (← loadU64 v PoolVal.profit))', 'move'] },
+  lp_look_slot: { tests: [SHARES], module: 'LpMarket', change: ['>>> 16 == (← loadU64 clock 0)', '>>> 16 <= (← loadU64 clock 0)'] },
+  lp_look_empty: { tests: [SHARES], module: 'LpExecute', change: ['else if worth == 0 && equity != 0 then', 'else if false then'] },
   lp_window: { tests: [SHARES], module: 'LpRules', change: ['age < Policy.LP_PRICE_WINDOW_SLOTS', 'age < 411429'] },
 };
 

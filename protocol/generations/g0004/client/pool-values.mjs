@@ -136,9 +136,10 @@ export function afterClaim({pool, dex, market: found, portfolio}) {
 /**
  * Shares, money, position and pending gain of a pool. `market` is `readMarket`'s answer, `portfolio`
  * `readPortfolio`'s, `dex` the DEX of the pool's release. Null when the market is malformed. Only `{waits}` when the market is resolved and
- * gains of others are still unclaimed.
+ * gains of others are still unclaimed. `price` is `readPrice`'s answer behind a look: `moves` is what the position gains
+ * or loses up to it, and `worth` what the shares are paid from. Without it both are those of the mark.
  */
-export function poolValues({pool, dex, shareSupply, market: found, portfolio}) {
+export function poolValues({pool, dex, shareSupply, market: found, portfolio, price}) {
   if (found.state === 'malformed') return null;
   const {market, own, claimed, waits} = afterClaim({pool, dex, market: found, portfolio});
   if (waits) return {waits};
@@ -147,10 +148,12 @@ export function poolValues({pool, dex, shareSupply, market: found, portfolio}) {
   const margin = portfolio.totalIm;
   const value = positionValue(market, own);
   const reserve = poolReserve(market, value);
+  const profit = own && market.state !== 'gone' ? own.posPnl : 0n;
+  const moves = lookMoves(market, own, price);
   return {
     waits: null,
     total: shareSupply, capital, equity, margin,
-    profit: own && market.state !== 'gone' ? own.posPnl : 0n,
+    profit, moves, worth: worthAtLook({profit, moves}, equity),
     buffer: market.state === 'active' ? market.buffer : 0n,
     positioned: Boolean(own && own.side !== 0),
     value, reserve, available: freeQuote({capital, equity, margin, reserve}),
@@ -159,14 +162,36 @@ export function poolValues({pool, dex, shareSupply, market: found, portfolio}) {
 
 const up = (a, b) => (a + b - 1n) / b;
 
+/** The contracts that the units of a position are worth, as Core counts them. */
+function heldContracts(market, own) {
+  const [units, contracts] = own.side === SIDE.long ? [market.rawBasisLong, market.oiLong] : [market.rawBasisShort, market.oiShort];
+  return units <= contracts ? own.rawBasis : up(own.rawBasis * contracts, units);
+}
+
 /** The value of the pool's position at the mark, as the Wrapper counts it: the contracts that its units are worth
     times the mark, each rounded up. 0 without a position. */
 export function positionValue(market, own) {
   if (!own || own.side === SIDE.none || market.state === 'gone') return 0n;
-  const [units, contracts] = own.side === SIDE.long ? [market.rawBasisLong, market.oiLong] : [market.rawBasisShort, market.oiShort];
-  const held = units <= contracts ? own.rawBasis : up(own.rawBasis * contracts, units);
-  return up(held * market.markPrice, POLICY.POS_SCALE);
+  return up(heldContracts(market, own) * market.markPrice, POLICY.POS_SCALE);
 }
+
+/** The kind of a price record whose source is Pyth. */
+const PYTH_KIND = 2;
+
+/**
+ * What the pool's position gains from the mark to the last look, or loses below zero, rounded up. 0 without a position,
+ * for a Pyth price, which has no looks, and in a market that takes no price any more.
+ */
+export function lookMoves(market, own, price) {
+  if (!own || own.side === SIDE.none || market.state !== 'active' || !price || price.kind === PYTH_KIND) return 0n;
+  const rises = price.lookPrice >= market.markPrice;
+  const way = scaled(heldContracts(market, own), rises ? price.lookPrice - market.markPrice : market.markPrice - price.lookPrice, POLICY.POS_SCALE);
+  return (own.side === SIDE.long) === rises ? way : -way;
+}
+
+/** What shares are paid from in a pool with `equity`: a loss up to the look takes the unpaid gain first, and only the rest
+    of it lowers the payment. A gain up to the look is not paid out. */
+const worthAtLook = ({profit = 0n, moves = 0n}, equity) => max0(smaller(equity, equity + profit + moves));
 
 /** `ceil(a x b / d)` as the program's word holds it: the largest one where it does not fit. */
 const scaled = (a, b, d) => smaller(up(a * b, d), U64);
@@ -194,18 +219,21 @@ export function freeQuote({capital, equity, margin, reserve}) {
   return reserve > equity ? 0n : smaller(free, equity - reserve);
 }
 
-/** The price of a deposit: all that a share is worth, the unpaid gain and the buffer included. */
-export const depositBase = ({equity, profit, buffer}) => equity + profit + buffer;
+/** The price of a deposit: all that a share is worth, the unpaid gain, the buffer and a gain up to the look included. */
+export const depositBase = ({equity, profit, buffer, moves = 0n}) => equity + profit + buffer + max0(moves);
 
 /** What leaving at once with `minted` new shares, bought for `cost`, loses: the program's `exitLoss`. */
-export function exitLoss({total, equity}, minted, cost) {
-  const after = total + minted;
-  const gross = minted * smaller(equity + cost, U64) / after;
+export function exitLoss(values, minted, cost) {
+  const after = values.total + minted;
+  const gross = minted * worthAtLook(values, smaller(values.equity + cost, U64)) / after;
   return cost - gross + up(gross * REDEEM_EXIT_FEE_BPS, POLICY.BPS);
 }
 
 /** The default slippage of a request, in basis points. */
 export const SLIPPAGE_BPS = 300n;
+/** How far below the payment shown the least payment of a redemption lies by default. The payment shown is already that of
+    the worse of mark and look, so the way of the mark up to the look needs no room in it. */
+export const PAYMENT_SLIPPAGE_BPS = 100n;
 
 /**
  * The most a deposit may lose by leaving at once, as signed: `amount` times the slippage, whatever the pool is like
@@ -221,16 +249,26 @@ export function depositLimit(values, amount, slippageBps = SLIPPAGE_BPS) {
  * The limits that a redemption of `shares` signs at a slippage, at most 10,000 basis points. With `V` the payment for
  * all of them plus the unpaid gain that all of them give up, at the values now: the least payment is `V` less the
  * slippage, the largest unpaid gain given up is the slippage's part of `V`. What is free and the flags do not enter.
+ * Without a slippage the defaults hold, and the least payment is also within `PAYMENT_SLIPPAGE_BPS` of the payment now.
  * `neededBps` is set where the pool already takes more gain than that.
  */
-export function redemptionLimits(values, {shares}, slippageBps = SLIPPAGE_BPS) {
-  const {total, equity} = values;
-  const gross = shares * equity / total;
+export function redemptionLimits(values, {shares}, slippageBps) {
+  if (slippageBps === undefined) {
+    const {pay, ...limits} = limitsAt(values, shares, SLIPPAGE_BPS);
+    return {...limits, minOut: larger(limits.minOut, up(pay * (POLICY.BPS - PAYMENT_SLIPPAGE_BPS), POLICY.BPS))};
+  }
+  const {pay, ...limits} = limitsAt(values, shares, slippageBps);
+  return limits;
+}
+
+function limitsAt(values, shares, slippageBps) {
+  const {total} = values;
+  const gross = shares * worthAtLook(values, values.equity) / total;
   const pay = gross - (shares === total ? 0n : up(gross * REDEEM_EXIT_FEE_BPS, POLICY.BPS));
   const forfeit = givenUp(values, shares).unpaidProfit;
   const worth = pay + forfeit;
   const maxForfeit = worth * slippageBps / POLICY.BPS;
-  return {minOut: up(worth * (POLICY.BPS - slippageBps), POLICY.BPS), maxForfeit,
+  return {pay, minOut: up(worth * (POLICY.BPS - slippageBps), POLICY.BPS), maxForfeit,
     neededBps: forfeit > maxForfeit ? up(forfeit * POLICY.BPS, worth) : null};
 }
 
@@ -294,6 +332,8 @@ export function redemptionLimitsForBurn({shares, minOut, maxForfeit}, burned) {
 
 /** Why a redemption in full or nothing cannot be filled while not all of it is free. */
 export const NOT_ALL_FREE = 'not all of it is free';
+/** Why a pool that has money at the mark ends no share: its position has lost all of it at the price of the look. */
+export const NOTHING_AT_LOOK = 'nothing is left at the price that the pool of the coin shows now';
 
 /**
  * What an execution does with a redemption request of `shares`: `burned` shares end and `kept` go back to the
@@ -306,16 +346,17 @@ export const NOT_ALL_FREE = 'not all of it is free';
  */
 export function redemptionOutcome(values, {shares, minOut, flags, maxForfeit, byOwner = false}) {
   const {total, equity, available} = values;
+  const worth = worthAtLook(values, equity);
   const burned = equity === 0n ? shares : smaller(shares, available * total / equity);
   const partial = (flags & REDEEM_FLAGS.takeFree) === 0 && burned < shares;
   const paid = count => {
-    const gross = count * equity / total;
+    const gross = count * worth / total;
     const fee = count === total ? 0n : up(gross * REDEEM_EXIT_FEE_BPS, POLICY.BPS);
     return {gross, fee, pay: gross - fee, givenUp: givenUp(values, count)};
   };
   const tested = partial ? shares : burned;
   const all = paid(tested);
-  const missed = redemptionReturnReason({burned: tested, pay: all.pay, unpaidProfit: all.givenUp.unpaidProfit}, {shares, minOut, flags, maxForfeit});
+  const missed = equity > 0n && worth === 0n ? NOTHING_AT_LOOK : redemptionReturnReason({burned: tested, pay: all.pay, unpaidProfit: all.givenUp.unpaidProfit}, {shares, minOut, flags, maxForfeit});
   const returnReason = missed ?? (partial ? NOT_ALL_FREE : null);
   return {burned, kept: shares - burned, ...(partial ? paid(burned) : all), returned: returnReason !== null && byOwner,
     waits: returnReason !== null && !byOwner, ...(returnReason && {returnReason})};

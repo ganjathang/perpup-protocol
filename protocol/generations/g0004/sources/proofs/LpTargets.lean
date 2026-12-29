@@ -379,18 +379,20 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
     ((LpTerminal.behind (i.keep r) (by decide)).2 j l).trans (i.same r _ lj)
   unfold executeDeposit
   refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 => only_bind still fun _ _ l4 =>
-    only_bind still fun _ _ l5 => only_bind still fun _ _ l6 => ?_
+    only_bind still fun _ _ l5 => only_bind still fun _ _ l6 => only_bind still fun _ _ l7 => ?_
   obtain rfl := (reads l1).symm
   obtain rfl := (reads l2).symm
   obtain rfl := (reads l3).symm
   obtain rfl := (reads l4).symm
   obtain rfl := (reads l5).symm
   obtain rfl := (reads l6).symm
+  obtain rfl := (reads l7).symm
   dsimp only
   split
   · exact holder_targets a f tk (by omega) (by simp)
-  refine only_bind still fun _ _ l1 => ?_
+  refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => ?_
   obtain rfl := (reads l1).symm
+  obtain rfl := (reads l2).symm
   split
   · exact holder_targets a f tk (by omega) (by simp)
   unfold takeDeposit
@@ -488,7 +490,7 @@ theorem deposit_targets (i : Input s arr 19)
     ((LpTerminal.behind ie (by decide)).2 j l).trans (i.same us.ran _ lj)
   have core : acct e (arr + 8) Blk.core = role s arr 12 := near8 Blk.core (by decide) (by decide)
   obtain ⟨_, _, _, _, _, runs⟩ := LpDepositValue.valued_runs (clock := clock) (rq := role s arr 13 + 88) ie (by omega) fun y v al => by
-    obtain ⟨-, -, ua⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+    obtain ⟨-, -, ua⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
     rw [(us.trans ua).byte (near (i.acc 13 (by decide)) (by omega)).2 (by decide)]; exact kind
   refine only_bind (runs.1.only _ fun c' m mem x' e' => ?_) fun x z vl => only_bind still fun _ z' rv => ?_
   · obtain ⟨q, mq, z⟩ := (Goes.append (opening_goes (List.mem_singleton.mpr rfl)) (fees_goes (List.mem_singleton.mpr rfl))) c' m mem x' e'
@@ -496,17 +498,18 @@ theorem deposit_targets (i : Input s arr 19)
   obtain ⟨k0, fz, inside⟩ := LpDeposited.valued_front a f (by omega) vl
   have s1 := fz.goes.ran.room
   have fv := fz.values a (by omega) (by omega) rv
-  have rz : Ran 3560 e z := by
+  have rz : Ran 3576 e z := by
     obtain ⟨y, r, -, -, u1, -, o, fe⟩ := runs.2 _ _ vl
     have fr : Ran 3104 r z := by
       rcases fe with ⟨-, rfl⟩ | ⟨-, -, -, c, -⟩
       · exact Ran.wide (Uses.refl _).ran (Nat.zero_le _)
       · exact c.ran
     exact (u1.ran.trans o.ran).trans fr
-  have vals := values_ok rv (by omega) (by
-    rw [show acct z (arr + 8) Blk.portfolio = role s arr 4 from
-      ((LpTerminal.behind (i.keep fz.goes.ran) (by decide)).2 3 (by decide)).trans (i.same fz.goes.ran 4 (by decide))]
-    exact i.acc 4 (by decide))
+  have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (n := 8) (by simp; omega)
+  have in_ (j : UInt64) (l : j.toNat < 12) (lj : (j + 1).toNat < 19) : acct z (arr + 8) j = role s arr (j + 1) :=
+    ((LpTerminal.behind (i.keep fz.goes.ran) (by decide)).2 j l).trans (i.same fz.goes.ran _ lj)
+  have vals := (priced_values_ok rv (by omega) (by rw [in_ _ (by decide) (by decide)]; exact i.acc 4 (by decide))
+    (by rw [in_ _ (by decide) (by decide)]; exact i.acc 5 (by decide)) (by omega) (by omega)).1
   have tk' : z'.readU64 way = role s arr 11 := by
     rw [vals.wrote.r64 (by omega) (by omega), rz.r64 (by omega) (by omega)]; exact tk
   rw [k0, ite_eq_left (by decide)]

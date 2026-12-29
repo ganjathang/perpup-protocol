@@ -271,7 +271,7 @@ theorem flat_value {block value : UInt64} {s t : SvmState} (h : positionValue bl
 /-! ### What a redemption leaves -/
 
 section
-variable {room : UInt64 → Nat} {s t : SvmState} {arr way clock profit reserve : UInt64} {g : Plan}
+variable {room : UInt64 → Nat} {s t : SvmState} {arr way clock profit reserve drop : UInt64} {g : Plan}
 
 /-- The equity that a redemption leaves: the capital at the end, and the locked margin that the run read after the fee
     settlement. -/
@@ -289,8 +289,8 @@ theorem block_slot (s : SvmState) (arr : UInt64) : acct s (arr + 8) Blk.market =
     3.33 times the value of the pool's own position, as `positionValue` computes it. And while the market is Active and has an open
     contract on either side, it covers four times the larger open side and two and a half times the ceiling per side, both at the
     market's mark, where 1,000,000 contracts cost the mark. The market is read after the refresh and the fee settlement. -/
-theorem reserve_left (i : PerpUpG0003.Payment.Input s arr 19) (w : Worth s arr g profit reserve) (x : Executed room s t arr g)
-    (n : Numbers s arr g reserve) (pays : g.out.pay ≠ 0) :
+theorem reserve_left (i : PerpUpG0003.Payment.Input s arr 19) (w : Worth s arr g profit reserve drop) (x : Executed room s t arr g)
+    (n : Numbers s arr g reserve drop) (pays : g.out.pay ≠ 0) :
     let d := role s arr 3 + 88
     let long := g.values.readU64 (d + Mkt.oiLong)
     let short := g.values.readU64 (d + Mkt.oiShort)
@@ -347,7 +347,7 @@ theorem reserve_left (i : PerpUpG0003.Payment.Input s arr 19) (w : Worth s arr g
 
 /-- **With nothing open and a flat pool there is no reserve.** Neither side of the market has an open contract and no leg of the
     pool's portfolio is on a side, in the state in which the values are read. -/
-theorem no_reserve (i : PerpUpG0003.Payment.Input s arr 19) (w : Worth s arr g profit reserve)
+theorem no_reserve (i : PerpUpG0003.Payment.Input s arr 19) (w : Worth s arr g profit reserve drop)
     (long : g.values.readU64 (role s arr 3 + 88 + Mkt.oiLong) = 0) (short : g.values.readU64 (role s arr 3 + 88 + Mkt.oiShort) = 0)
     (flat : Flat g.values (role s arr 4)) : reserve = 0 := by
   obtain ⟨r, alike, slots, run⟩ := w.reserved
@@ -383,7 +383,7 @@ theorem no_reserve (i : PerpUpG0003.Payment.Input s arr 19) (w : Worth s arr g p
     (`LpRuns.redemption_at_mark`). That Core's refresh leaves the mark is not shown. -/
 theorem accepted_reserve (h : Accepted room s t arr way clock) (b : Takes s arr clock false)
     (some' : askedFor s arr ≤ LpFigures.supplyOf s (role s arr)) : ∃ g v z reserve, Follows s t arr way clock g v z ∧
-      Worth s arr g (z.readU64 (v + PoolVal.profit)) reserve ∧ Numbers s arr g reserve ∧ Executed room s t arr g ∧
+      Worth s arr g (z.readU64 (v + PoolVal.profit)) reserve (z.readU64 (v + PoolVal.drop)) ∧ Numbers s arr g reserve (z.readU64 (v + PoolVal.drop)) ∧ Executed room s t arr g ∧
       (g.out.pay ≠ 0 → reserve.toNat ≤ leftOf s t arr g) ∧
       (s.readU64 (role s arr 3 + 88 + Mkt.oiLong) ≠ 0 ∨ s.readU64 (role s arr 3 + 88 + Mkt.oiShort) ≠ 0 →
         s.readU64 (role s arr 3 + 88 + Mkt.markPrice) = s.readU64 (role s arr 5 + 88 + Price.price)) := by

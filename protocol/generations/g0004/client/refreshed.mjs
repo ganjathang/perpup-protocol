@@ -103,13 +103,17 @@ export async function behindPrices(site, node, wallet, steps, rest, addresses = 
   return oversized ? {...(first ?? {prefix: [], code: TOO_LARGE, accounts: []}), oversized} : first;
 }
 
+/** The mark is not at the newest price (1418), or a look would leave them apart and none can go ahead (1474). */
+const LATER = [1418, 1474];
+
 /** `rest` with what of the price steps the node takes ahead of it, or a plain refusal where it takes neither. */
 export async function withPrices(site, node, wallet, steps, rest, old) {
   if (!steps.length && !old) return rest;
   const {prefix, code} = await behindPrices(site, node, wallet, steps, rest);
   if (code === null) return [...prefix, ...rest];
   if (code === TOO_LARGE) throw refusal('the transaction does not fit in 1232 bytes');
-  throw refusal(old ?? `the node refuses this now (${code}), with and without a new price`);
+  throw refusal(old ?? `the node refuses this now (${code}), with and without a new price`
+    + (LATER.includes(code) ? ': the market has not taken the newest price of its source yet: send it again some slots later' : ''));
 }
 
 /**
