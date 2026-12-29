@@ -408,26 +408,55 @@ theorem look_stands (a : ByteArray) (size : a.size = 304) (r : Price.Step) :
   exact ⟨word_at a _ 19 216 _ rfl (by omega) (by decide) rfl, word_at a _ 18 224 _ rfl (by omega) (by decide) rfl,
     word_at a _ 1 16 _ rfl (by omega) (by decide) rfl⟩
 
-/-- **An accepted `Refresh` stores exactly the price of its look**, at 216, and at 224 the word of that same look, whose
-upper bits are the slot of the call: whether or not the look was a sample or published. -/
-theorem refresh_stores (d : Attempt entry 2 5) (ok : d.ok) : ∃ p x,
-    (lookPool p (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x ∧
+/-- The slot stands in the upper bits of the word of a look, while it fits there: below 2^48. -/
+theorem look_slot (spot mark slot : UInt64) (soon : slot < 0x1000000000000) : lookWord spot mark slot >>> 16 = slot := by
+  have low : ∀ bps : UInt64, (if bps > 0xFFFF then (0xFFFF : UInt64) else bps).toNat < 2 ^ 16 := by
+    intro bps
+    split
+    · decide
+    · next small =>
+      have h := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp small)
+      have most : (0xFFFF : UInt64).toNat = 65535 := rfl
+      omega
+  unfold lookWord
+  apply UInt64.toNat_inj.mp
+  have bound : slot.toNat < 2 ^ 48 := UInt64.lt_iff_toNat_lt.mp soon
+  have by16 : (16 : UInt64).toNat % 64 = 16 := rfl
+  rw [UInt64.toNat_shiftRight, UInt64.toNat_or, UInt64.toNat_shiftLeft, by16, Nat.shiftRight_or_distrib,
+    Nat.mod_eq_of_lt (by rw [Nat.shiftLeft_eq]; omega), Nat.shiftLeft_shiftRight,
+    Nat.shiftRight_eq_div_pow _ 16, Nat.div_eq_of_lt (low _), Nat.or_zero]
+
+/-- **An accepted `Refresh` stores exactly the price of its look**, the look at the pool that this very instruction was
+passed (`Refreshed`): at 216, and at 224 the word of that same look, whose upper bits are the slot of the call while the
+slot is below 2^48. Whether or not the look was a sample or published. -/
+theorem refresh_stores (d : Attempt entry 2 5) (ok : d.ok) : ∃ p x r most low high, Refreshed d p x r most low high ∧
     byteArrayReadU64 (newData d 0) 216 = x.spot ∧
-    byteArrayReadU64 (newData d 0) 224 = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot := by
+    byteArrayReadU64 (newData d 0) 224 = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot ∧
+    (d.c.slot < 0x1000000000000 → byteArrayReadU64 (newData d 0) 224 >>> 16 = d.c.slot) := by
   obtain ⟨p, x, r, most, low, high, h⟩ := refresh_did d ok
   obtain ⟨price, look, mark⟩ := look_stands (dataOf d 0) h.changes.size r
-  rw [refresh_new h, price, look, mark]
-  exact ⟨p, x, h.look, h.step.lookPrice, h.step.look⟩
+  have at224 : byteArrayReadU64 (newData d 0) 224
+      = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot := by
+    rw [refresh_new h, look, mark]; exact h.step.look
+  refine ⟨p, x, r, most, low, high, h, ?_, at224, fun soon => ?_⟩
+  · rw [refresh_new h, price]; exact h.step.lookPrice
+  · rw [at224]; exact look_slot _ _ _ soon
 
-/-- The same for two pools: the price is the product of the two, as the look computed it. -/
-theorem refreshHop_stores (d : Attempt entry 3 9) (ok : d.ok) : ∃ p q x,
-    (lookHop p q (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x ∧
+/-- The same for two pools: the price is the product of the two, as the look computed it from the pools that this
+instruction was passed (`HopRefreshed`). -/
+theorem refreshHop_stores (d : Attempt entry 3 9) (ok : d.ok) :
+    ∃ p q x r most low high, HopRefreshed d p q x r most low high ∧
     byteArrayReadU64 (newData d 0) 216 = x.spot ∧
-    byteArrayReadU64 (newData d 0) 224 = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot := by
+    byteArrayReadU64 (newData d 0) 224 = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot ∧
+    (d.c.slot < 0x1000000000000 → byteArrayReadU64 (newData d 0) 224 >>> 16 = d.c.slot) := by
   obtain ⟨p, q, x, r, most, low, high, h⟩ := refreshHop_did d ok
   obtain ⟨price, look, mark⟩ := look_stands (dataOf d 0) h.changes.size r
-  rw [refreshHop_new h, price, look, mark]
-  exact ⟨p, q, x, h.look, h.step.lookPrice, h.step.look⟩
+  have at224 : byteArrayReadU64 (newData d 0) 224
+      = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot := by
+    rw [refreshHop_new h, look, mark]; exact h.step.look
+  refine ⟨p, q, x, r, most, low, high, h, ?_, at224, fun soon => ?_⟩
+  · rw [refreshHop_new h, price]; exact h.step.lookPrice
+  · rw [at224]; exact look_slot _ _ _ soon
 
 /-- Every accepted call, of whatever instruction, leaves every account as `Leaves` says. -/
 theorem call_leaves {op : UInt8} (known : op ≤ 5) (d : Attempt entry op (others op + 1)) (ok : d.ok) (k : Pubkey) :
