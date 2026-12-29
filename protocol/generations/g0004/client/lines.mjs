@@ -13,14 +13,11 @@ import {pack} from './bytes.mjs';
 import {SIDE, SIZE, readMarket, readPortfolio} from './core-accounts.mjs';
 import * as core from './instructions/core.mjs';
 import * as lp from './instructions/lp.mjs';
-import {recordPrice} from './instructions/adapter.mjs';
 import {checkMark} from './matcher.mjs';
 import {afterFill, holding} from './portfolio-assert.mjs';
 import {releasedAfter, releasedFill} from './released-fill.mjs';
 
 const STALE_FEED = 300;
-/** The Adapter's format of a price account's record. */
-const PRICE_RECORD = 1;
 const byNumber = legs => [...legs].sort((a, b) => (a.number < b.number ? -1 : 1));
 const readonly = pubkey => ({pubkey, isSigner: false, isWritable: false});
 
@@ -44,16 +41,17 @@ export const CURRENT = {
     return core.tradeWithMatcher({core: site.core, dex: site.dex, taker: taker.address, takerOwner: wallet, maker: pool.portfolio,
       matcher: site.matcherProgram, context: pool.matcherContext, orders});
   },
+  /** The markets of a portfolio that its refresh needs a price of. */
+  priced: portfolio => portfolio.legs.filter(leg => (leg.side !== 0 || leg.posPnl > 0n) && leg.state === 'active').map(leg => leg.market),
   /**
-   * What goes ahead of a fill of this order in the same transaction. A fill that adds to the pool's position (the pool
-   * holds nothing on the other side of the taker) is taken only at a mark of its own slot: the price account's record, the
-   * crank and the matcher's check of it. A fill that reduces the pool needs nothing.
+   * What goes between the price steps and a fill of this order. A fill that adds to the pool's position (the pool holds
+   * nothing on the other side of the taker) is taken only at a mark that the matcher has checked in its slot. A fill that
+   * reduces the pool needs nothing.
    */
-  priceSteps(site, pool, {buys, theirs}) {
+  markCheck(site, pool, {buys, theirs}) {
     if (theirs && theirs.effective > 0n && (theirs.side === SIDE.long) === buys) return [];
-    return [recordPrice({adapterProgram: site.adapterProgram, adapter: pool.adapterState, feed: pool.price, format: PRICE_RECORD}),
-      lp.refreshIfStale(pool, pool), checkMark({program: site.matcherProgram, context: pool.matcherContext,
-        portfolio: pool.portfolio, market: pool.market, adapter: pool.adapterState, price: pool.price})];
+    return [checkMark({program: site.matcherProgram, context: pool.matcherContext, portfolio: pool.portfolio,
+      market: pool.market, adapter: pool.adapterState, price: pool.price})];
   },
   /** What a full fill leaves, known before the trade. */
   declines: () => null,
@@ -105,7 +103,7 @@ export const RELEASED = {
     const others = taker.legs.filter(leg => leg.market !== market && leg.side !== 0).map(leg => readonly(leg.market));
     return {...built, keys: [...built.keys, ...others]};
   },
-  priceSteps: () => [],
+  markCheck: () => [],
   /** Its pool takes an order only at a price younger than a minute, and a market that ends none at all. */
   declines: code => (code === STALE_FEED ? 'the price is older than the minute the released pool trades at: close after a new price, '
     + 'or let the market end (wind-down, clear, claim)' : null),

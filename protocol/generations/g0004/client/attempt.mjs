@@ -9,14 +9,15 @@
  * instructions alone are tried too. `{code, accounts, instructions}`: the refusal or null, the accounts at `addresses`
  * behind the transaction, and what to send.
  */
-export async function withRefreshes(node, payer, refreshes, instructions, addresses = []) {
-  const taken = [];
+export async function withRefreshes(node, payer, refreshes, instructions, addresses = [], first = []) {
+  const taken = [...first];
   for (const refresh of refreshes) {
     if ((await node.simulate([...taken, refresh], payer, [])).code === null) taken.push(refresh);
   }
   const whole = [...taken, ...instructions];
   const tried = await node.simulate(whole, payer, addresses);
   if (tried.code === null || !taken.length) return {...tried, instructions: whole};
+  // Without the refreshes: a refused one must not stand in the way.
   const alone = await node.simulate(instructions, payer, addresses);
   return alone.code === null ? {...alone, instructions} : {...tried, instructions: whole};
 }

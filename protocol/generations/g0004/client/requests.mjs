@@ -92,7 +92,7 @@ export async function nextStep(raw, record, clock, trial, window) {
   if (step.send !== 'execute') return step;
   if (step.code) return {...step, send: null};
   if (!isEvidenceUsable({price: readPrice(raw.price), mintRef: raw.mintRef && readReference(raw.mintRef)}, clock)) {
-    return {send: null, reason: 'the published price is too old or a movement limit is armed: execute once anyone has published a current one'};
+    return {send: null, reason: 'the published price is too old or a movement limit is armed: execute once anyone has published a current one (`price`)'};
   }
   const code = await trial();
   return code === null ? step : {send: null, reason: `the execution is refused now (${code})`};

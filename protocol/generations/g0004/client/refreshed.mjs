@@ -4,6 +4,7 @@
 // A portfolio with its positions, and what Core's refresh makes of it: the node is asked to simulate, so that an amount
 // is that of the state after the refresh, and a refusal is known before anything is signed.
 import {lineOf} from './lines.mjs';
+import {priceSteps} from './price-steps.mjs';
 import {present} from './reads.mjs';
 
 /** Core's refusal of a portfolio that cannot bear its loss. Every other refusal says nothing about the portfolio. */
@@ -62,23 +63,47 @@ export const liquidation = (site, portfolio) => need(lineOf(site).liquidation,
 
 /** Whether Core would liquidate the portfolio now. */
 export const liquidates = async (site, node, wallet, portfolio) => Boolean(lineOf(site).liquidation)
-  && (await node.simulate([liquidation(site, portfolio)], wallet, [portfolio.address])).code === null;
+  && (await node.simulate([...(await pricesFor(site, node, wallet, [portfolio])).steps, liquidation(site, portfolio)], wallet,
+    [portfolio.address])).code === null;
 
-/** The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it. */
-export async function refreshed(site, node, wallet, portfolios, addresses, first = []) {
-  const instructions = [...first, ...portfolios.flatMap(portfolio => refresh(site, portfolio))];
+/**
+ * The price steps of the active markets in which the portfolios are refreshed, `{steps, old}` of `price-steps.mjs`; `own`
+ * is the market the command is about. The released line has none.
+ */
+export async function pricesFor(site, node, wallet, portfolios, own) {
+  const line = lineOf(site);
+  if (!line.priced) return {steps: [], old: null};
+  const addresses = [...new Set(portfolios.flatMap(line.priced))];
+  const accounts = await node.load(addresses);
+  const markets = addresses.map((address, i) => ({address, ...line.readMarket(accounts[i], site.core)}));
+  return priceSteps(site, node, wallet, markets, own);
+}
+
+/** `instructions`, or a plain refusal where a price they need is too old and the node does not take them. */
+export async function orTooOld(node, wallet, instructions, old) {
+  if (old && (await node.simulate(instructions, wallet, [])).code !== null) throw refusal(old);
+  return instructions;
+}
+
+/**
+ * The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it, with the price steps that
+ * went ahead of it. `after` comes behind the price steps and ahead of the refresh; `own` is the command's market.
+ */
+export async function refreshed(site, node, wallet, portfolios, addresses, {own, after = []} = {}) {
+  const {steps, old} = await pricesFor(site, node, wallet, portfolios, own);
+  const instructions = [...steps, ...after, ...portfolios.flatMap(portfolio => refresh(site, portfolio))];
   if (!instructions.length) {
     const accounts = await node.load(addresses);
     addresses.forEach((address, i) => present(accounts[i], `the account ${address}`));
-    return {code: null, accounts};
+    return {code: null, accounts, steps, old};
   }
   const {code, accounts} = await node.simulate(instructions, wallet, addresses);
-  if (code !== null) return {code, accounts: await node.load(addresses)};
+  if (code !== null) return {code, accounts: await node.load(addresses), steps, old};
   // A simulation returns the data alone; the owner of an account is not changed by it.
   const before = await node.load(addresses);
   addresses.forEach((address, i) => present(before[i], `the account ${address}`));
   if (!addresses.every((_, i) => accounts[i])) throw new Error('the simulated state cannot be read, so no amount is told');
-  return {code, accounts: accounts.map((data, i) => ({owner: before[i].owner, data}))};
+  return {code, accounts: accounts.map((data, i) => ({owner: before[i].owner, data})), steps, old};
 }
 
 /** A portfolio of the state behind a simulation: one that cannot be read is an error, never an empty one. */

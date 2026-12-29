@@ -42,6 +42,7 @@ export const OPTIONS = {
   cancel: ['nonce', 'quote-account', 'share-account'],
   collect: ['nonce', 'quote-account', 'share-account'],
   'settle-fees': [],
+  price: [],
   'settle-locked': [],
   'collect-locked': ['lot', 'quote-account'],
   redeem: ['shares', 'min', 'flags', 'quote-account', 'share-account'],

@@ -8,7 +8,9 @@ import * as lp from './instructions/lp.mjs';
 import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readRecord} from './pool-accounts.mjs';
 import {REDEEM_FLAGS, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
-import {need, portfolioAfter, portfolioOf, refreshed} from './refreshed.mjs';
+import {lineOf} from './lines.mjs';
+import {priceSource} from './price-steps.mjs';
+import {need, orTooOld, portfolioAfter, portfolioOf, pricesFor, refusal, refreshed} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
 import {chooseRequest, refuseOther} from './requests.mjs';
 import {tokenAccountOf, usable} from './site.mjs';
@@ -33,7 +35,7 @@ async function freeNonce(site, node, pool, wallet) {
 /** What the redemption would give at the pool's refreshed state, for a holder who has not named the bounds yet. */
 async function redemptionFigures(site, node, wallet, pool, shares, flags) {
   const portfolio = await portfolioOf(site, node, pool.portfolio);
-  const now = await refreshed(site, node, wallet, [portfolio], [pool.portfolio]);
+  const now = await refreshed(site, node, wallet, [portfolio], [pool.portfolio], {own: pool.market});
   if (now.code !== null) return `the figures cannot be told: the refresh of the pool could not be simulated (${now.code})`;
   const values = poolValues({...pool.inputs, portfolio: portfolioAfter(site, now.accounts[0])});
   if (!values || values.waits) return 'the figures cannot be told in this state of the pool';
@@ -62,6 +64,13 @@ async function requestOf(site, node, wallet, pool, state, nonce) {
   return chooseRequest(record ? [ownRequest({address, ...record}, pool.pool, wallet)] : [], state, nonce);
 }
 
+/** The price steps of the pool's market, for a command that values the pool. */
+const poolPrices = async (site, node, wallet, pool) => {
+  const [account] = await node.load([pool.market]);
+  return pricesFor(site, node, wallet, [{legs: [{market: pool.market, side: 1, posPnl: 0n, ...lineOf(site).readMarket(account, site.core)}]}],
+    pool.market);
+};
+
 /** `rent` is the node's terms, read once for the transaction. */
 export const POOL_COMMANDS = {
   'request-redeem': async (site, node, wallet, {shares, held, minOut, maxForfeit, lot, nonce, flags, rent, userQuote, userShares}, pool) => {
@@ -85,7 +94,8 @@ export const POOL_COMMANDS = {
   execute: async (site, node, wallet, {nonce, named}, pool) => {
     const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.pending, nonce);
     refuseOther('execute', named, record);
-    return [lp.executeRequest(pool, {payer: wallet, request: record.address, record})];
+    const {steps, old} = await poolPrices(site, node, wallet, pool);
+    return orTooOld(node, wallet, [...steps, lp.executeRequest(pool, {payer: wallet, request: record.address, record})], old);
   },
   /** The owner gets the asset back on the account named, else on the recorded one, else on the usual one. */
   cancel: async (site, node, wallet, {nonce, named}, pool) => {
@@ -102,7 +112,21 @@ export const POOL_COMMANDS = {
     const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.collectible, nonce);
     return [lp.collectRequest(pool, {owner: wallet, request: record.address, quoteAccount: userQuote, shareAccount: userShares})];
   },
-  'settle-fees': async (site, node, wallet, args, pool) => [lp.settleFees(pool)],
+  'settle-fees': async (site, node, wallet, args, pool) => {
+    const {steps, old} = await poolPrices(site, node, wallet, pool);
+    return orTooOld(node, wallet, [...steps, lp.settleFees(pool)], old);
+  },
+  /**
+   * What brings the coin's market to a current price: the source's look or reading, the record and the crank. Anyone may
+   * send it. After a silence of a pool source a few of these, some seconds apart, make it publish again.
+   */
+  price: async (site, node, wallet, args, pool) => {
+    const {steps} = await poolPrices(site, node, wallet, pool);
+    if (steps.length) return steps;
+    const source = await priceSource(node, pool.price);
+    throw refusal(source?.pyth ? 'the Pyth publication cannot be copied: it is too old, or not newer than the stored one'
+      : 'the pool cannot be looked at now: nothing to send');
+  },
   redeem: async (site, node, wallet, {shares, held, minOut, flags, userQuote, userShares}, pool) => {
     const amount = shares ?? held;
     const chosen = flags ?? 0;

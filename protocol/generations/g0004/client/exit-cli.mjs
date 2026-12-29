@@ -193,7 +193,8 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
     }
     if (journal.unresolved().length) return EXIT.pending;
     const action = actionOf(command, site, values);
-    const done = journal.landed(command, action);
+    // `price` pays nothing and is sent again and again by design.
+    const done = command === 'price' ? undefined : journal.landed(command, action);
     // --again names the landing that is repeated, so that the same line run twice does not pay twice.
     if (done && values.again !== done.signature) {
       throw new Error(`this ${command} with these arguments has been sent before: ${done.signature} landed. `

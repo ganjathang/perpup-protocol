@@ -7,7 +7,7 @@ import {withRefreshes} from './attempt.mjs';
 import * as core from './instructions/core.mjs';
 import {lineOf} from './lines.mjs';
 import {AROUND_TRADE} from './portfolio-assert.mjs';
-import {liquidation, need, ownPortfolio, portfolioAfter, portfolioOf, refresh, refusal, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {liquidation, need, orTooOld, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 const marketOf = found => need(found.pool, 'the coin has no market').market;
@@ -22,18 +22,19 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
   const maker = await portfolioOf(site, node, pool.portfolio);
   const addresses = [portfolio, pool.portfolio, market];
   const buys = leg.side === 2;
-  const read = async first => {
-    const now = await refreshed(site, node, wallet, [maker, taker], addresses, first);
-    if (now.code !== null) throw refusal(unrefreshed(now.code));
+  const read = async after => {
+    const now = await refreshed(site, node, wallet, [maker, taker], addresses, {own: market, after});
+    if (now.code !== null) throw refusal(now.old ?? unrefreshed(now.code));
     const [mine, theirs] = [0, 1].map(i => portfolioAfter(site, now.accounts[i]));
     const state = line.readMarket(now.accounts[2], site.core);
-    return {mine, state, theirHolding: line.holding(theirs, state, market, site.dex)};
+    return {mine, state, theirHolding: line.holding(theirs, state, market, site.dex), steps: now.steps, old: now.old};
   };
   let seen = await read([]);
-  // A close that the pool does not offset adds to it: the figures are then those at the price the steps bring.
-  const steps = line.priceSteps(site, pool, {buys, theirs: seen.theirHolding});
-  if (steps.length) seen = await read(steps);
-  const {mine, state, theirHolding} = seen;
+  // A close that the pool does not offset adds to it: the matcher checks the mark that the steps bring.
+  const check = line.markCheck(site, pool, {buys, theirs: seen.theirHolding});
+  if (check.length) seen = await read(check);
+  const {mine, state, theirHolding, old} = seen;
+  const steps = [...seen.steps, ...check];
   const before = need(line.holding(mine, state, market, site.dex), 'the position is not of this market');
   if (before.effective === 0n) throw refusal('the position is worth no contract: it cannot be sold, clear it');
   // A limit of 0 is none.
@@ -51,7 +52,7 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
   const fresh = [...refresh(site, maker), ...refresh(site, taker)];
   const tried = await node.simulate([...steps, ...fresh, trade], wallet, [portfolio]);
   if (tried.code !== null) {
-    throw refusal(line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`);
+    throw refusal(old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`);
   }
   const simulated = need(tried.accounts[0], 'the simulated trade shows no portfolio');
   const after = line.holding(portfolioAfter(site, {owner: site.core, data: simulated}), state, market, site.dex);
@@ -67,28 +68,37 @@ export const PORTFOLIO_COMMANDS = {
   async withdraw(site, node, wallet, {portfolio, amount, destination}) {
     const found = await portfolioOf(site, node, portfolio, wallet);
     let out = amount;
+    let prices;
     if (out === undefined) {
       const now = await refreshed(site, node, wallet, [found], [portfolio]);
-      if (now.code !== null) throw refusal(unrefreshed(now.code));
+      if (now.code !== null) throw refusal(now.old ?? unrefreshed(now.code));
       out = withdrawable(portfolioAfter(site, now.accounts[0]));
+      prices = now;
     }
-    return [...refresh(site, found), lineOf(site).withdraw(site, {portfolio, owner: wallet,
-      destination: destination ?? tokenAccountOf(wallet, site.quoteMint), amount: out, markets: found.legs.map(leg => leg.market)})];
+    const {steps, old} = prices ?? await pricesFor(site, node, wallet, [found]);
+    return orTooOld(node, wallet, [...steps, ...refresh(site, found), lineOf(site).withdraw(site, {portfolio, owner: wallet,
+      destination: destination ?? tokenAccountOf(wallet, site.quoteMint), amount: out, markets: found.legs.map(leg => leg.market)})], old);
   },
   close,
   async clear(site, node, wallet, {portfolio}, found) {
     const market = marketOf(found);
     const held = await portfolioOf(site, node, portfolio);
     const others = {...held, legs: held.legs.filter(leg => leg.market !== market)};
-    return (await withRefreshes(node, wallet, [...refresh(site, others), ...refresh(site, held)],
-      [core.clearPosition({core: site.core, market, portfolio})])).instructions;
+    const {steps, old} = await pricesFor(site, node, wallet, [held], market);
+    const {instructions} = await withRefreshes(node, wallet, [...refresh(site, others), ...refresh(site, held)],
+      [core.clearPosition({core: site.core, market, portfolio})], [], steps);
+    return orTooOld(node, wallet, instructions, old);
   },
   /** Anyone may refresh a portfolio: its loss is what a winner's unpaid gain waits for. */
   async refresh(site, node, wallet, {portfolio}) {
-    return refresh(site, await portfolioOf(site, node, portfolio));
+    const found = await portfolioOf(site, node, portfolio);
+    const {steps, old} = await pricesFor(site, node, wallet, [found]);
+    return orTooOld(node, wallet, [...steps, ...refresh(site, found)], old);
   },
   async liquidate(site, node, wallet, {portfolio}) {
-    return [liquidation(site, await portfolioOf(site, node, portfolio))];
+    const found = await portfolioOf(site, node, portfolio);
+    const {steps, old} = await pricesFor(site, node, wallet, [found]);
+    return orTooOld(node, wallet, [...steps, liquidation(site, found)], old);
   },
   async claim(site, node, wallet, {portfolio}, found) {
     const market = marketOf(found);

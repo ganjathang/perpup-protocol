@@ -3,6 +3,7 @@
 
 // What a transaction does, read out of the instructions that are about to be signed and, where they only name a record,
 // out of that record. An instruction that cannot be read here is not signed.
+import {PRICE_SIZE} from './price-steps.mjs';
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {TOKEN_PROGRAM, curveAddresses, slotAddress} from './addresses.mjs';
 import {CURVE_SIZE} from './curve-accounts.mjs';
@@ -184,6 +185,19 @@ const ADAPTER = {1: ({key}) => step('brings the recorded price to the market', {
 /** The matcher's `CheckMark`, which a fill that adds to the pool's position needs in its slot. */
 const MATCHER = {3: ({key}) => step('checks that the market is at its current price', {market: key(2), from: key(4)})};
 
+/** The price program's look and reading of Pyth: no signer, nothing but the price account is written. */
+const PRICE_MAGIC = 0xcdf47e9d6323f122n;
+const PRICE_PROGRAM = {2: ({key}) => step('looks at the pool for the price', {price: key(0)}),
+  3: ({key}) => step('looks at the two pools for the price', {price: key(0)}),
+  5: ({key}) => step('copies the publication of Pyth', {price: key(0)})};
+
+/** Whether `programId` is the program of the price record that the instruction's first account is. */
+async function readsPrice(node, {programId, data, keys}) {
+  if (data.length !== 1 || !PRICE_PROGRAM[data[0]] || keys.some(k => k.isSigner) || keys.slice(1).some(k => k.isWritable)) return false;
+  const [account] = await node.load([keys[0].pubkey]);
+  return account?.owner === programId && account.data.length === PRICE_SIZE && account.data.readBigUInt64LE(0) === PRICE_MAGIC;
+}
+
 /**
  * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
  * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
@@ -194,14 +208,16 @@ export async function describe(site, node, instructions, {released = false, term
   const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
     [site.wrapper, released ? {...WRAPPER, ...RELEASED_WRAPPER} : WRAPPER], [site.core, released ? RELEASED_CORE : CORE],
     [site.adapterProgram, ADAPTER], ...(released ? [] : [[site.matcherProgram, MATCHER]])]);
-  for (const {programId, data, keys} of instructions) {
+  for (const instruction of instructions) {
+    const {programId, data, keys} = instruction;
     const key = i => keys[i].pubkey;
     if (programId === ATA_PROGRAM && data.length === 1 && data[0] === 1 && keys.length === 6 && keys[5].pubkey === TOKEN_PROGRAM) {
       summary.push(step('creates your token account', {account: key(1), mint: key(3)}));
       accounts.push(funds(`token account ${key(1)}`, TOKEN_ACCOUNT_SIZE));
       continue;
     }
-    const read = tables.get(programId)?.[data[0]];
+    const read = tables.has(programId) || released || !await readsPrice(node, instruction) ? tables.get(programId)?.[data[0]]
+      : PRICE_PROGRAM[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
     summary.push(await read({site, node, data, key, terms, released, keys: keys.length, fund: account => accounts.push(account)}));
   }
