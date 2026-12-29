@@ -56,7 +56,8 @@ const USAGE = `Usage: node exit-cli.mjs markets --rpc URL --config FILE
   [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
 A deposit request signs --slippage, percent of the amount (3 by default), or the exact --max-loss.
 A redemption request needs --min and --max-forfeit for all the shares named. The g0004 default is in full or nothing:
-while not all of it is free the request waits, at most 1,500 slots, and only its owner can end it, with execute.
+while not all of it is free the request waits, at most 1,500 slots. Its owner can end it with execute; anyone can
+return it once a full payment would miss a limit, the slots are over or the market stops running.
 --flags 2 takes what is free and returns the other shares, 1 accepts a payment of nothing, 3 is both. A priced redemption leaves an exit fee in
 the pool; a redemption in an ended market pays none. In a pool of the released line --flags is 4 (all or nothing, the default),
 0 (allows locking), 1 or 5 instead, and only there are --lot, settle-locked and collect-locked used.

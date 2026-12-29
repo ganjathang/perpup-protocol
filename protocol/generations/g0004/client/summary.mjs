@@ -11,8 +11,8 @@ import {unpack} from './bytes.mjs';
 import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
-import {NOT_ALL_FREE, REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
-import {executionReturnReason} from './requests.mjs';
+import {REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
+import {OWN_EXECUTION, executionReturnReason} from './requests.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
 const key32 = (data, at) => unpack('key', data, at);
@@ -103,8 +103,8 @@ async function redemptionFields(limits, quote) {
     acceptsNothing: (flags & REDEEM_FLAGS.acceptZero) !== 0,
     forAllRequestedShares: {leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit},
     exitFeeBps: REDEEM_EXIT_FEE_BPS};
-  if (!partial) signed.waiting = 'While not all of it is free, the request waits, at most 1,500 slots. Only you can end it sooner, '
-    + 'by executing it: the shares then come back.';
+  if (!partial) signed.waiting = 'While not all of it is free, the request waits, at most 1,500 slots. You can end it by executing it. '
+    + 'Anyone can return it once a full payment would miss a signed limit, once those slots are over or the market stops running.';
   if (partial) signed.partialFillRule = 'Multiply each signed limit by shares burned / shares requested. '
     + 'Round the least payment up and the largest unpaid gain given up down.';
   if (quote) {
@@ -156,11 +156,9 @@ const WRAPPER = {
         ...(quoteDeposit && {atCurrentMark: await quoteDeposit(record)})});
     }
     const redemption = await redemptionFields({...record, shares: record.amount}, quoteRedemption);
-    // The signer of an execution is the first account: the holder's own one returns what would wait.
-    if (redemption.atCurrentMark?.waits && key(0) === record.user) {
-      return step('returns a request', {...fields, returns: heldByRequest(record), returnReason: NOT_ALL_FREE});
-    }
-    return step('executes a request', {...fields, ...redemption});
+    // The signer of an execution is the first account. What the holder's own one does is decided by what is free then.
+    const own = redemption.atCurrentMark?.waits && key(0) === record.user;
+    return step('executes a request', {...fields, ...redemption, ...(own && {outcome: OWN_EXECUTION})});
   },
   22: async ({site, node, key}) => {
     const record = await requestAt(site, node, key(5), key(1));

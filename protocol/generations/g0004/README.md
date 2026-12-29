@@ -361,7 +361,8 @@ shares. Nothing is locked, set aside or settled later.
 be lost; if the execution finds more, the whole deposit goes back.
 
 - The client signs the amount times one setting, the slippage, 3 percent unless changed (`--slippage`, or an exact
-  `--max-loss`). It builds no deposit while the pool needs more, and says how much.
+  `--max-loss`). With `--slippage` it builds no deposit while the pool needs
+  more, and says how much; an explicit `--max-loss` is signed as given.
 - The figure covers the unpaid gain, the buffer and the exit fee, at the values of the execution. Money that is added to
   the buffer after the signature counts.
 - It does not cover what happens afterwards: the pool's trading results move what a share is worth. Nor does it say when
@@ -384,9 +385,10 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
   none on a request that goes back.
 - A request is **in full or nothing** unless its flags say otherwise: `2` takes what is free, `1` accepts a payment of
   nothing, `3` both.
-- While not all of it is free, a request in full or nothing **waits**: an execution by anyone else fails and changes
-  nothing. Its holder can end it by executing it, and the shares come back. A limit that all asked shares miss sends
-  them back whoever executes. The wait is at most the 1,500 slots of the pricing window.
+- While not all of it is free, a request in full or nothing **waits**, at most the 1,500 slots of the pricing window.
+  Once enough is free, an execution by anyone pays it in full, within its limits. Before that, its holder can end it by
+  executing it, and the shares come back. A limit that a payment for all asked shares would miss sends them back whoever
+  executes, and so does the end of the window or of the running market. Any other execution fails and changes nothing.
 - `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion. The least
   payment is `ceil(minOut * burned / asked)`, and the most unpaid gain given up is `floor(maxForfeit * burned / asked)`.
 - A pool with `E = 0` burns the shares of a request that accepts nothing.
@@ -765,8 +767,8 @@ For a g0004 redemption request or priced execution, the summary gives the coin, 
 shares burned, execution mode, limits for all requested shares, and the exit fee rate. `atCurrentMark` estimates the shares
 burned and kept, payment, fee, unpaid gain and buffer given up. It shows the limits for the estimated burn, so a request
 for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. The buffer given up has no signed limit.
-When burning the last shares leaves unpaid gain or buffer, the preview says so and suggests how many shares to keep,
-even when you have yet to enter a minimum. The preview gives the reason for an estimated return or an unavailable quote.
+Where burning the last shares would leave unpaid gain or buffer, the estimate has the plain fields `sharesToKeep` and
+`sharesToKeepCapped`. The preview gives the reason for an estimated return or an unavailable quote.
 Execution uses the pool and price at execution time. If the request has expired or the market has ended, the summary
 names the reason and the asset returned in full (USDC for deposits, shares for redemptions). In time, a deposit
 mints at least its minimum shares or comes back in full. A direct redemption of an ended market charges no exit fee.

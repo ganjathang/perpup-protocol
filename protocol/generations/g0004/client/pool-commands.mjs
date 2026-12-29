@@ -6,7 +6,7 @@
 import {requestAddress} from './addresses.mjs';
 import * as lp from './instructions/lp.mjs';
 import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readRecord} from './pool-accounts.mjs';
-import {DEPOSIT_SLIPPAGE_BPS, NOT_ALL_FREE, REDEEM_FLAGS, depositLimit, depositOutcome, lastShares, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
+import {DEPOSIT_SLIPPAGE_BPS, NOT_ALL_FREE, REDEEM_FLAGS, depositLimit, forfeitToSign, depositOutcome, lastShares, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
 import {need, portfolioAfter, portfolioOf, refreshed} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
@@ -83,10 +83,10 @@ export async function redemptionPreview(site, node, wallet, pool, limits) {
 async function redemptionFigures(site, node, wallet, pool, shares, flags) {
   const {values, reason} = await currentPoolValues(site, node, wallet, pool);
   if (!values || shares === 0n || shares > values.total) return reason ?? 'the requested shares are outside the current supply';
-  const {burned, kept, pay, fee, givenUp, waits} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
+  const {burned, kept, pay, fee, waits} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
   const rest = waits ? '. Not all of it is free: the request waits, at most 1,500 slots, and you can end it with execute'
     : kept === 0n ? '' : `. ${burned} of the shares are free now, ${kept} stay yours`;
-  return `now ${burned} shares pay ${pay}, exit fee ${fee}; --max-forfeit ${givenUp.unpaidProfit} now${rest}`;
+  return `now ${burned} shares pay ${pay}, exit fee ${fee}; --max-forfeit ${forfeitToSign(values, {shares, flags})} now${rest}`;
 }
 
 /** `--slippage` in percent, with at most two decimals. */

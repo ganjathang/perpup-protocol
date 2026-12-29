@@ -10,11 +10,12 @@ import {isCurrent, listedMarkets, otherReleaseRow} from './markets.mjs';
 import {resolvedRedemption} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
-import {currentPoolValues, recordsOf} from './pool-commands.mjs';
+import {currentPoolValues, recordsOf, redemptionPreview} from './pool-commands.mjs';
 import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioFrom, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {again, present, readable} from './reads.mjs';
-import {answer, requestRows, waits} from './requests.mjs';
+import {OWN_EXECUTION, answer, requestRows, waits} from './requests.mjs';
 import * as lp from './instructions/lp.mjs';
+import {REQUEST_KIND} from './pool-accounts.mjs';
 import {releasedHoldings} from './released.mjs';
 import {releasedRows} from './released-portfolio.mjs';
 import {checkDex, heldBack, readSite, tokenAccountOf, tokenAccounts, walletTokens} from './site.mjs';
@@ -226,7 +227,10 @@ async function readHoldings(site, node, wallet, shared = {}) {
     const trial = async () => (await node.simulate([lp.executeRequest(pool, {payer: wallet, request: record.address, record})], wallet,
       [record.address])).code;
     const rows = await requestRows(pool.raw, pool.found.state, record.address, record, clock, trial);
-    found.push(...rows.map(row => ({...row, pool: pool.pool, market: pool.market})));
+    const preview = record.kind === REQUEST_KIND.redemption && rows.some(row => row.send === 'execute')
+      && await redemptionPreview(site, node, wallet, pool, {...record, shares: record.amount});
+    found.push(...rows.map(row => ({...row, pool: pool.pool, market: pool.market,
+      ...(preview?.waits && row.send === 'execute' && {waits: waits(`${preview.waits}. Your execute: ${OWN_EXECUTION}`)})})));
   }
   const standing = await blockers(site, node, wallet, pool);
   const waitsForTheMarket = row => row.market === pool.market || row.holding === 'pool shares';

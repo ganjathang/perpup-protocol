@@ -382,8 +382,26 @@ test('execution shows the signed limits for the shares burned and returns all sh
   pending.data.writeBigUInt64LE(998n, 152);
   pending.data[10] = 0;
   const fullOnly = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
-  // The holder's own execution of a request in full or nothing returns it; anyone else's would be refused.
-  assert.deepEqual([fullOnly.does, fullOnly.returns, fullOnly.returnReason], ['returns a request', '1000 shares', 'not all of it is free']);
+  // The holder's own execution keeps the signed limits, and names both things it can do.
+  assert.deepEqual([fullOnly.does, fullOnly.forAllRequestedShares, fullOnly.outcome], ['executes a request',
+    {leastUsdcBaseUnits: 998n, mostUnpaidGainGivenUpUsdcBaseUnits: 3n},
+    'Paid in full if enough is free by then and the signed limits hold, otherwise the shares come back.']);
+  assert.equal(fullOnly.atCurrentMark.waits, 'not all of it is free');
+  // With a current price status suggests the execution, and says what it does.
+  const shown = record(FEED, 304, 0, [], [[93, 100n], [125, 100n], [208, 100n]]);
+  createHash('sha256').update('account:PriceUpdateV2').digest().copy(shown.data, 0, 0, 8);
+  const unpublished = accounts.get(selected.price), reference = accounts.get(mintRef).data, clock = node.clock;
+  const before = Buffer.from(reference);
+  accounts.set(selected.price, shown);
+  reference.writeBigInt64LE(100n, 64);
+  node.clock = async () => ({slot: 100n, now: 100n});
+  const row = (await holdings(COIN, node, WALLET)).find(found => found.request === request);
+  assert.equal(row.send, 'execute');
+  assert.match(row.waits.reason, /^not all of it is free\. Your execute: Paid in full if enough is free by then/);
+  before.copy(reference);
+  node.clock = clock;
+  accounts.set(selected.price, unpublished);
+  if (!unpublished) accounts.delete(selected.price);
   pending.data[10] = 2;
   maker.writeBigUInt64LE(240n, 184);
   const nothingFree = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
