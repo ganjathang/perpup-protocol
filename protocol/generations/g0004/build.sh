@@ -211,7 +211,7 @@ for module in Policy Layout Program; do
   module_job "$matcher_path" "$matcher" "$stage/matcher" "PerpUpG0004/Matcher/$module"
 done
 program_job "$matcher_path" PerpUpG0004.Matcher.Program PerpUpG0004.Matcher.entry matcher.so
-for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps; do
+for module in MatcherSpec MatcherCurve MatcherQuote MatcherHandler MatcherProps MatcherCheck MatcherRoom; do
   module_job "$matcher_path" "$matcher/proofs" "$stage/matcher" "$module"
 done
 

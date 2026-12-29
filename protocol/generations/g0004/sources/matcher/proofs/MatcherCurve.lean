@@ -247,7 +247,7 @@ theorem floor_sum (mark q n1 d1 n2 d2 w1 p1 w2 p2 t1 f1 t2 f2 c : Nat) (D1 : 0 <
 /-! ### The whole fill -/
 
 theorem curve_ok (mark cap base h k s β held size : UInt64) (M : mark.toNat ≤ 1000000000000)
-    (C : cap.toNat ≤ 10000000000000) (C0 : base.toNat ≤ 10000000000000) (H : h.toNat ≤ 10000)
+    (C : cap.toNat ≤ 10000000000000) (C0 : base.toNat ≤ 10000000000000) (H : h.toNat + k.toNat < 2 ^ 64)
     (K : k.toNat ≤ 10000) (S : s.toNat ≤ 10000) (B : β.toNat ≤ 10000) (Q0 : 0 < size.toNat)
     (Q : held.toNat + size.toNat ≤ 10000000000000) :
     ∃ d, (curve mark cap base h k s β held size).eval = .ok d ∧

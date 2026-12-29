@@ -275,6 +275,86 @@ theorem delta_split (mark c c0 h k s β a q r : Nat) (q0 : 0 < q) (r0 : 0 < r) :
   have e' : z * (q + r) * D = z * ((q + r) * D) := Nat.mul_assoc _ _ _
   omega
 
+/-! ### A wider half-spread -/
+
+theorem under_square (g m w y : Nat) (m0 : 0 < m) :
+    under g m w y + (w * g - m * y) * (w * g - m * y) = w * g * (w * g) := by
+  unfold under
+  generalize w * g = G
+  split
+  · rename_i le
+    rw [show G - m * y = 0 by omega]; simp
+  · rename_i lt
+    obtain ⟨r, hr⟩ : ∃ r, G = m * y + r := ⟨G - m * y, by omega⟩
+    rw [show G - m * y = r by omega, show max m 1 = m by omega]
+    have : 2 * G * y - m * (y * y) = m * (y * y) + 2 * r * y := by
+      have : 2 * G * y = m * (y * y) + (m * (y * y) + 2 * r * y) := by rw [hr]; grind
+      omega
+    rw [this, hr]; grind
+
+/-- The area that a piece of the fill leaves under the ceiling is no smaller for a lower line. -/
+theorem under_gain (g g' m w y0 y1 : Nat) (lower : g ≤ g') (order : y0 ≤ y1) :
+    under g m w y1 + under g' m w y0 ≤ under g' m w y1 + under g m w y0 := by
+  have G : w * g ≤ w * g' := Nat.mul_le_mul_left _ lower
+  rcases Nat.eq_zero_or_pos m with rfl | m0
+  · unfold under
+    simp only [Nat.zero_mul, Nat.le_zero_eq, Nat.sub_zero, Nat.zero_max]
+    generalize w * g = a at G ⊢
+    generalize w * g' = b at G ⊢
+    obtain ⟨d, rfl⟩ : ∃ d, y1 = y0 + d := ⟨y1 - y0, by omega⟩
+    have := Nat.mul_le_mul_right d (Nat.mul_le_mul_left 2 G)
+    have ea : 2 * a * (y0 + d) = 2 * a * y0 + 2 * a * d := Nat.mul_add _ _ _
+    have eb : 2 * b * (y0 + d) = 2 * b * y0 + 2 * b * d := Nat.mul_add _ _ _
+    have z : a = 0 → 2 * a * y0 = 0 ∧ 2 * a * d = 0 := fun h => by simp [h]
+    have z' : b = 0 → 2 * b * y0 = 0 ∧ 2 * b * d = 0 := fun h => by simp [h]
+    split <;> split <;> (try simp only [Nat.one_mul]) <;> omega
+  have a0 := under_square g m w y0 m0
+  have a1 := under_square g m w y1 m0
+  have b0 := under_square g' m w y0 m0
+  have b1 := under_square g' m w y1 m0
+  have up : m * y0 ≤ m * y1 := Nat.mul_le_mul_left _ order
+  generalize w * g = a at G a0 a1
+  generalize w * g' = b at G b0 b1
+  generalize m * y0 = u at up a0 b0
+  generalize m * y1 = v at up a1 b1
+  -- the difference of two squares, factor by factor
+  have squares : (a - u) * (a - u) + (b - v) * (b - v) ≤ (b - u) * (b - u) + (a - v) * (a - v) := by
+    obtain ⟨p, hp⟩ : ∃ p, a - u = a - v + p := ⟨a - u - (a - v), by omega⟩
+    obtain ⟨q, hq⟩ : ∃ q, b - u = b - v + q := ⟨b - u - (b - v), by omega⟩
+    have pq : p ≤ q := by omega
+    have base : a - v ≤ b - v := by omega
+    rw [hp, hq]
+    generalize a - v = s at base
+    generalize b - v = t at base
+    have one := Nat.mul_le_mul pq pq
+    have two := Nat.mul_le_mul base pq
+    have e1 : (s + p) * (s + p) = s * s + 2 * (s * p) + p * p := by grind
+    have e2 : (t + q) * (t + q) = t * t + 2 * (t * q) + q * q := by grind
+    rw [e1, e2]; omega
+  omega
+
+/-- **A wider half-spread never brings a fill closer to the mark.** -/
+theorem delta_mono {mark c c0 h h' : Nat} (k s β a q : Nat) (wider : h ≤ h') :
+    delta mark c c0 h k s β a q ≤ delta mark c c0 h' k s β a q := by
+  have low := Nat.mul_le_mul_right (unit s (max c c0)) (under_gain (β - h') (β - h) k c (min a c) (min (a + q) c)
+    (by omega) (by omega))
+  have high := Nat.mul_le_mul_right (unit k c) (under_gain (β - h' - k) (β - h - k) s (max c c0) (a - c) (a + q - c)
+    (by omega) (by omega))
+  rw [Nat.add_mul, Nat.add_mul] at low high
+  have gaps : gap c c0 h' k s β (a + q) + gap c c0 h k s β a ≤ gap c c0 h k s β (a + q) + gap c c0 h' k s β a := by
+    unfold gap; omega
+  unfold delta
+  refine ceil_mono (Nat.mul_le_mul_left mark ?_)
+  have := gap_le c c0 h k s β a
+  have := gap_le c c0 h k s β (a + q)
+  have := gap_le c c0 h' k s β a
+  have := gap_le c c0 h' k s β (a + q)
+  have := (gap_step c c0 h k s β a q).1
+  have := (gap_step c c0 h' k s β a q).1
+  have : β * full c c0 k s * (a + q) = β * full c c0 k s * a + β * full c c0 k s * q := Nat.mul_add _ _ _
+  unfold area
+  omega
+
 /-! ### The sum that the program takes -/
 
 /-- Dividing what is taken off first gives the same ticks. -/

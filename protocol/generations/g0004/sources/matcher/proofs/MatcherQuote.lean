@@ -6,7 +6,7 @@ import MatcherCurve
 # The rule as a whole
 
 `quote_cases` says what `Policy.quote` answers for every pool that `Init` accepts and every row with a mark, a band
-and a quantity: one of three refusals, or a price and a quantity. No number that Core can send overflows.
+and a quantity: one of four refusals, or a price and a quantity. No number that Core can send overflows.
 -/
 set_option autoImplicit false
 
@@ -16,13 +16,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator PerpUpG0004.Matcher 
 
 /-! ### The numbers of a row -/
 
-/-- What the rule needs of a row. Core sends nothing else. -/
-structure Valid (a : Ask) : Prop where
-  mark0 : 0 < a.mark.toNat
-  mark : a.mark.toNat ≤ 1000000000000
-  band : a.bandBps.toNat ≤ 10000
-  qty : 0 < a.qty.toNat
-
 /-- The fill reduces what the pool holds: it holds contracts, and the taker is on that side. -/
 def Reduces (a : Ask) : Prop :=
   a.makerContracts.toNat ≠ 0 ∧
@@ -30,41 +23,46 @@ def Reduces (a : Ask) : Prop :=
 
 instance (a : Ask) : Decidable (Reduces a) := inferInstanceAs (Decidable (_ ∧ _))
 
+/-- The recorded distance leaves room for the sum with the half-spread. It counts only for a fill that adds, and what
+`CheckMark` records from a price of the price program is far smaller (`recorded_gap_small`). -/
+def GapFits (a : Ask) : Prop := Reduces a ∨ a.gapBps.toNat < 2 ^ 63
+
+/-- What the rule needs of a row. Core sends nothing else. -/
+structure Valid (a : Ask) : Prop where
+  mark0 : 0 < a.mark.toNat
+  mark : a.mark.toNat ≤ 1000000000000
+  band : a.bandBps.toNat ≤ 10000
+  qty : 0 < a.qty.toNat
+  gap : GapFits a
+
+/-- What a fill needs before anything is calculated: it reduces the pool, or its price is not old and `CheckMark` accepted
+its mark in this slot. -/
+def Allowed (a : Ask) : Prop := Reduces a ∨ (a.oldPrice = 0 ∧ a.checked ≠ 0)
+
+/-- The half-spread of a fill that adds: the setting and the distance that `CheckMark` recorded, in basis points. -/
+def wideN (p : Pool) (a : Ask) : Nat := p.halfSpread.toNat + a.gapBps.toNat
+
 def capN (p : Pool) (a : Ask) : Nat :=
   min (min p.money.toNat p.depth.toNat * 1000000 / (15 * a.mark.toNat)) 10000000000000
 
-/-- How far a fill that adds may take the pool. -/
-def limitN (p : Pool) (a : Ask) : Nat := min (2 * capN p a) p.maxOi.toNat
-
 /-- Where the price line gets steeper. -/
-def kneeN (p : Pool) (a : Ask) : Nat := min (capN p a) (p.maxOi.toNat / 2)
-
-theorem limit_le_maxOi (p : Pool) (a : Ask) : limitN p a ≤ p.maxOi.toNat := Nat.min_le_right _ _
-
-theorem limit_le_capacity (p : Pool) (a : Ask) : limitN p a ≤ 2 * capN p a := Nat.min_le_left _ _
+def kneeN (p : Pool) (a : Ask) : Nat := min (capN p a) p.maxOi.toNat
 
 theorem knee_le (p : Pool) (a : Ask) : kneeN p a ≤ 10000000000000 := by
   unfold kneeN capN; omega
 
-/-- **The gentle part of the line is half of the room**, up to the odd atom of `maxOi`, whatever the pool's money and the
-mark have become. -/
-theorem knee_halves_limit (p : Pool) (a : Ask) : 2 * kneeN p a ≤ limitN p a ∧ limitN p a ≤ 2 * kneeN p a + 1 := by
-  unfold kneeN limitN; omega
-
-/-- The program's limit and knee are these. The other proofs use only this and the lines above. -/
+/-- The program's limit is `maxOi`, whatever the pool's money and the mark have become, and its knee is this one. -/
 theorem reach_ok (p : Pool) (a : Ask) {cap : UInt64} (h : cap.toNat = capN p a) :
-    (reach cap p.maxOi).limit.toNat = limitN p a ∧ (reach cap p.maxOi).knee.toNat = kneeN p a := by
-  have small : cap.toNat ≤ 10000000000000 := by rw [h]; exact Nat.min_le_right _ _
-  have double : (cap + cap).toNat = 2 * cap.toNat := by rw [UInt64.toNat_add]; omega
-  have half : (p.maxOi / 2).toNat = p.maxOi.toNat / 2 := by rw [UInt64.toNat_div]; rfl
-  unfold reach limitN kneeN
+    (reach cap p.maxOi).limit = p.maxOi ∧ (reach cap p.maxOi).knee.toNat = kneeN p a := by
+  refine ⟨rfl, ?_⟩
+  unfold reach kneeN
   dsimp only
-  rw [Math.select64_eq, Math.select64_eq, ← h]
-  simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, double, half]
-  constructor <;> split <;> omega
+  rw [Math.select64_eq, ← h]
+  simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le]
+  split <;> omega
 
 def roomN (p : Pool) (a : Ask) : Nat :=
-  if Reduces a then a.makerContracts.toNat else limitN p a - a.makerContracts.toNat
+  if Reduces a then a.makerContracts.toNat else p.maxOi.toNat - a.makerContracts.toNat
 
 def sizeN (p : Pool) (a : Ask) : Nat := min a.qty.toNat (roomN p a)
 
@@ -85,12 +83,13 @@ def ceilingN (a : Ask) : Nat := ticksN a * 10000 / a.mark.toNat
 def distanceN (p : Pool) (a : Ask) : Nat :=
   if a.oldPrice ≠ 0 then 0
   else if Reduces a then Spec.ceil (a.mark.toNat * min p.halfSpread.toNat (ceilingN a)) 10000
-  else Spec.delta a.mark.toNat (kneeN p a) p.baseCapacity.toNat p.halfSpread.toNat p.skew.toNat p.slope.toNat (ceilingN a)
+  else Spec.delta a.mark.toNat (kneeN p a) p.baseCapacity.toNat (wideN p a) p.skew.toNat p.slope.toNat (ceilingN a)
     a.makerContracts.toNat (sizeN p a)
 
-/-- A fill that the rule refuses for its price: it adds to the pool, and the half-spread or the line's distance does not fit. -/
+/-- A fill that the rule refuses for its price: it adds to the pool, and the widened half-spread or the line's
+distance does not fit. -/
 def CutOff (p : Pool) (a : Ask) : Prop :=
-  ¬ Reduces a ∧ (ceilingN a < p.halfSpread.toNat ∨ priceRoomN a < distanceN p a)
+  ¬ Reduces a ∧ (ceilingN a < wideN p a ∨ priceRoomN a < distanceN p a)
 
 instance (p : Pool) (a : Ask) : Decidable (CutOff p a) := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -249,10 +248,11 @@ theorem ticks_ok (a : Ask) (v : Valid a) :
 
 theorem quote_cases (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) :
     (¬ Reduces a ∧ a.oldPrice ≠ 0 ∧ (quote p a).eval = .error PErr.oracleStale) ∨
-    ((Reduces a ∨ a.oldPrice = 0) ∧ roomN p a = 0 ∧ (quote p a).eval = .error PErr.oiLimitExceeded) ∨
-    ((Reduces a ∨ a.oldPrice = 0) ∧ 0 < roomN p a ∧ CutOff p a ∧
+    (¬ Reduces a ∧ a.oldPrice = 0 ∧ a.checked = 0 ∧ (quote p a).eval = .error errMarkNotChecked) ∨
+    (Allowed a ∧ roomN p a = 0 ∧ (quote p a).eval = .error PErr.oiLimitExceeded) ∨
+    (Allowed a ∧ 0 < roomN p a ∧ CutOff p a ∧
       (quote p a).eval = .error PErr.execPriceClamp) ∨
-    ((Reduces a ∨ a.oldPrice = 0) ∧ 0 < roomN p a ∧ ¬ CutOff p a ∧ ∃ r, (quote p a).eval = .ok r ∧
+    (Allowed a ∧ 0 < roomN p a ∧ ¬ CutOff p a ∧ ∃ r, (quote p a).eval = .ok r ∧
       r.qty.toNat = sizeN p a ∧
       r.price.toNat = if a.takerBuys ≠ 0 then a.mark.toNat + distanceN p a
         else a.mark.toNat - distanceN p a) := by
@@ -282,13 +282,33 @@ theorem quote_cases (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) :
     · simp [(reduces_iff a).mpr r]
     · simp [old]
   rw [require_ok allowed]
+  by_cases unchecked : ¬ Reduces a ∧ a.checked = 0
+  · refine .inl ⟨unchecked.1, young.resolve_left unchecked.1, unchecked.2, require_err ?_⟩
+    have : reduces a = false := Bool.eq_false_iff.mpr fun h => unchecked.1 ((reduces_iff a).mp h)
+    simp [this, unchecked.2]
+  have may : Allowed a := by
+    by_cases r : Reduces a
+    · exact .inl r
+    · exact .inr ⟨young.resolve_left r, fun no => unchecked ⟨r, no⟩⟩
+  refine .inr ?_
+  have seen : (reduces a || a.checked != 0) = true := by
+    rcases may with r | ⟨_, c⟩
+    · simp [(reduces_iff a).mpr r]
+    · simp [c]
+  rw [require_ok seen]
+  generalize wideDef : additionSpread p.halfSpread a.gapBps = wide
+  have half := f.half
+  have wideVal : ¬ Reduces a → wide.toNat = wideN p a := fun r => by
+    have g := v.gap.resolve_left r
+    rw [← wideDef]
+    exact add_nat (by omega)
   obtain ⟨cap, runCap, valCap⟩ := capacity_ok p a v
   rw [bind_ok runCap]
   -- the numbers of the program
   obtain ⟨limitVal, kneeVal⟩ := reach_ok p a valCap
   generalize reach cap p.maxOi = to at limitVal kneeVal
   have limitLe : to.limit.toNat ≤ 10000000000000 := by
-    rw [limitVal]; exact Nat.le_trans (limit_le_maxOi p a) f.maxOi
+    rw [limitVal]; exact f.maxOi
   generalize roomDef : Math.select64 (reduces a) a.makerContracts
     (Math.select64 (a.makerContracts ≤ to.limit) (to.limit - a.makerContracts) 0) = room
   have roomVal : room.toNat = roomN p a := by
@@ -303,7 +323,7 @@ theorem quote_cases (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) :
       · rw [sub_nat (by omega)]
       · rw [zero]; omega
   by_cases empty : roomN p a = 0
-  · refine .inl ⟨young, empty, require_err ?_⟩
+  · refine .inl ⟨may, empty, require_err ?_⟩
     simp only [decide_eq_false_iff_not, UInt64.lt_iff_toNat_lt, zero, roomVal]
     omega
   have some : 0 < roomN p a := Nat.pos_of_ne_zero empty
@@ -340,7 +360,7 @@ theorem quote_cases (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) :
   -- the distance from the mark
   have far : ∃ d, (Scalar.ite (a.oldPrice != 0) (Scalar.pure 0)
       (Scalar.ite (reduces a) (ticksUp a.mark flat)
-        (curve a.mark to.knee p.baseCapacity p.halfSpread p.skew p.slope ceiling a.makerContracts size))).eval = .ok d ∧
+        (curve a.mark to.knee p.baseCapacity wide p.skew p.slope ceiling a.makerContracts size))).eval = .ok d ∧
         d.toNat = distanceN p a := by
     unfold distanceN
     rw [Scalar.eval_ite]
@@ -359,24 +379,27 @@ theorem quote_cases (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) :
             unfold roomN; rw [ite_eq_right r, limitVal]
           omega
         have skewLe : p.skew.toNat ≤ 10000 := Nat.le_trans f.skew f.slope
-        obtain ⟨d, run, val⟩ := curve_ok a.mark to.knee p.baseCapacity p.halfSpread p.skew p.slope ceiling a.makerContracts
-          size m (by rw [kneeVal]; exact knee_le p a) f.base f.half skewLe f.slope (by rw [valCeiling]; exact ceilingLe) q0 inside
-        exact ⟨d, run, by rw [val, kneeVal, valCeiling, sizeVal]⟩
+        have sum : wide.toNat + p.skew.toNat < 2 ^ 64 := by
+          have g := v.gap.resolve_left r
+          rw [wideVal r]; unfold wideN; omega
+        obtain ⟨d, run, val⟩ := curve_ok a.mark to.knee p.baseCapacity wide p.skew p.slope ceiling a.makerContracts
+          size m (by rw [kneeVal]; exact knee_le p a) f.base sum skewLe f.slope (by rw [valCeiling]; exact ceilingLe) q0 inside
+        exact ⟨d, run, by rw [val, kneeVal, valCeiling, sizeVal, wideVal r]⟩
     · rw [ite_eq_left (by simpa using old), ite_eq_left (show a.oldPrice ≠ 0 from old)]
       exact ⟨0, rfl, zero⟩
   obtain ⟨d, runD, valD⟩ := far
   rw [bind_ok runD]
-  have gate : (reduces a || (decide (p.halfSpread ≤ ceiling)
+  have gate : (reduces a || (decide (wide ≤ ceiling)
       && decide (d ≤ priceRoom a.mark a.takerBuys))) = true ↔ ¬ CutOff p a := by
     rw [Bool.or_eq_true, reduces_iff, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq,
       UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, valCeiling, valD, priceRoom_val a v]
     unfold CutOff
     by_cases r : Reduces a
     · simp [r]
-    · simp [r]
+    · rw [wideVal r]; simp [r]
   by_cases cut : CutOff p a
-  · exact .inl ⟨young, some, cut, require_err (Bool.eq_false_iff.mpr fun h => gate.mp h cut)⟩
-  refine .inr ⟨young, some, cut, ?_⟩
+  · exact .inl ⟨may, some, cut, require_err (Bool.eq_false_iff.mpr fun h => gate.mp h cut)⟩
+  refine .inr ⟨may, some, cut, ?_⟩
   rw [require_ok (gate.mpr cut)]
   refine ⟨_, rfl, sizeVal, ?_⟩
   have roomSide : d.toNat ≤ if a.takerBuys ≠ 0 then 1000000000000 - a.mark.toNat else a.mark.toNat - 1 := by
@@ -390,5 +413,21 @@ theorem quote_cases (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) :
   · rw [ite_eq_left (by simp [buys]), ite_eq_left buys]
     rw [ite_eq_left buys] at roomSide
     rw [add_nat (by omega)]
+
+/-- **For a fill that reduces the pool the check is no input**: two rows that agree in everything but the check get the
+same answer or error. -/
+theorem quote_reducing (p : Pool) (a b : Ask) (red : Reduces b) (buys : a.takerBuys = b.takerBuys)
+    (old : a.oldPrice = b.oldPrice) (side : a.makerSide = b.makerSide) (qty : a.qty = b.qty) (mark : a.mark = b.mark)
+    (band : a.bandBps = b.bandBps) (held : a.makerContracts = b.makerContracts) : (quote p a).eval = (quote p b).eval := by
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := a
+  obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9⟩ := b
+  dsimp only at buys old side qty mark band held
+  subst buys old side qty mark band held
+  have rb := (reduces_iff _).mpr red
+  have ra : reduces ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ = true := rb
+  unfold quote
+  dsimp only
+  rw [ra, rb]
+  simp only [Scalar.eval_bind, Scalar.eval_ite, Bool.true_or, ite_true]
 
 end PerpUpG0004.Matcher.Proofs
