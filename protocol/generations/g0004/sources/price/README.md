@@ -116,11 +116,11 @@ cluster. The table is that schedule at 0.216 s a slot: with a look every 4 slots
 | Pool | Published price | Not settled |
 | --- | --- | --- |
 | silent for 1,000 slots, then 10 % lower | first publication after 76 slots at 0.980150 | for 500 slots |
-| falls 20 % in 30 seconds | within 0.1 % after 844 slots; up to 20.69 % above the pool | from slot 48 to 936 |
-| falls 20 % in 10 minutes | within 0.1 % after 2,788 slots; at most 32 basis points above | never |
+| falls 20 % in 30 seconds | within 0.1 % after 848 slots; up to 21.29 % above the pool | from slot 32 to 940 |
+| falls 20 % in 10 minutes | within 0.1 % after 2,792 slots; at most 32 basis points above | never |
 | 30 % up at every second look, 2,000 slots | stays 1.0 | never |
 | 30 % up at every look | reaches 1.3 | until it arrives |
-| 30 % up for 2 minutes, then back | peak 1.155606 | from slot 28 to 1,196 |
+| 30 % up for 2 minutes, then back | peak 1.155606 | from slot 32 to 1,200 |
 
 `history.rs` replays one **recorded** hour of Fartcoin / SOL and SOL / USDC reserves (25 December, every 4 s) step by
 step against the model. It was a quiet hour: spot moved about 2 %.

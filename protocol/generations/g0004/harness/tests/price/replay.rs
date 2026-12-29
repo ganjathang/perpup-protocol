@@ -322,7 +322,15 @@ fn a_price_30_percent_up_for_two_minutes() {
     let up = slots_in(120);
     println!("[replay] the pool 30% up for 2 minutes ({up} slots), then back");
     let (mut most, mut unsettled, mut settled) = (P, 0, 0);
+    // the slots of the samples, from the rest alone: the slots and the whole seconds that have to pass
+    let (mut last, mut since, mut samples) = (r.model.slot, r.model.time - r.w.time, Vec::new());
     for at in (4..=up + slots_in(240)).step_by(4) {
+        let slot = r.start + at;
+        let time = seconds_of(slot) - seconds_of(r.start);
+        if slot - last >= u64::from(WORKING.rest_slots) && time - since >= i64::from(WORKING.rest_seconds) {
+            (last, since) = (slot, time);
+            samples.push(at);
+        }
         let spot = if at <= up { P * 13 / 10 } else { P };
         let s = r.look(4, spot);
         most = most.max(s.price);
@@ -339,9 +347,18 @@ fn a_price_30_percent_up_for_two_minutes() {
     println!("  highest published: {most}, unsettled at +{unsettled}, settled at +{settled}");
     // every sample but the first, which sees the pool of before, moves M up until the pool is back
     let steps_up = r.model.samples.iter().filter(|&&s| s - r.start <= up).count() - 1;
-    // when M is back within 1 percent depends on which looks fall between two samples: the flag is the rule's
     let top = after(steps_up, true);
-    assert_eq!((most, unsettled, settled), (top, r.flag().0, r.flag().1));
+    // The first sample after it leaves M where it has a look on either side: where the price of before is the closer
+    // one, or where that sample is the first look back. Then down until the gap is within 1 percent of M, and the
+    // flag returns with the eighth such sample in a row
+    let held = usize::from(P * 13 / 10 - top < top - P || samples[steps_up + 1] <= up + 4);
+    let down = (1..).find(|&n| {
+        let m = (0..n).fold(top, |m, _| m - m / 200);
+        m - P <= m / 100
+    }).unwrap();
+    let back = samples[steps_up + held + down + 7];
+    assert_eq!((most, unsettled, settled), (top, r.flag().0, back));
+    assert_eq!(r.flag().1, back);
     steps(most, steps_up as i32, true);
     assert_eq!(r.w.seen(r.price).price, P);
 }
