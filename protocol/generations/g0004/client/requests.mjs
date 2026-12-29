@@ -16,6 +16,9 @@ const quiet = (slot, last) => slot >= last && slot - last >= POLICY.LP_OUTAGE_SL
 const qualifies = (postedSlot, publishTime, record) => postedSlot > record.requestSlot && publishTime > record.requestTime;
 const returnSlot = record => record.requestSlot + POLICY.LP_PRICE_WINDOW_SLOTS;
 
+/** What the holder's execution of a request in full or nothing does while, at the signing, not all of it is free. */
+export const OWN_EXECUTION = 'Paid in full if enough is free by then and the signed limits hold, otherwise the shares come back.';
+
 /** Why execution returns the escrowed asset without pricing it. */
 export function executionReturnReason(marketState, record, slot) {
   if (marketState === 'gone' || marketState === 'resolved' || marketState === 'windDown') {

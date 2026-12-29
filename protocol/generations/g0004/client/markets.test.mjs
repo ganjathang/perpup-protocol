@@ -382,12 +382,51 @@ test('execution shows the signed limits for the shares burned and returns all sh
   pending.data.writeBigUInt64LE(998n, 152);
   pending.data[10] = 0;
   const fullOnly = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
-  // The holder's own execution of a request in full or nothing returns it; anyone else's would be refused.
-  assert.deepEqual([fullOnly.does, fullOnly.returns, fullOnly.returnReason], ['returns a request', '1000 shares', 'not all of it is free']);
+  // The holder's own execution keeps the signed limits, and names both things it can do.
+  assert.deepEqual([fullOnly.does, fullOnly.forAllRequestedShares, fullOnly.outcome], ['executes a request',
+    {leastUsdcBaseUnits: 998n, mostUnpaidGainGivenUpUsdcBaseUnits: 3n},
+    'Paid in full if enough is free by then and the signed limits hold, otherwise the shares come back.']);
+  assert.equal(fullOnly.atCurrentMark.waits, 'not all of it is free');
+  // With a current price status suggests the execution, and says what it does.
+  const shown = record(FEED, 304, 0, [], [[93, 100n], [125, 100n], [208, 100n]]);
+  createHash('sha256').update('account:PriceUpdateV2').digest().copy(shown.data, 0, 0, 8);
+  const unpublished = accounts.get(selected.price), reference = accounts.get(mintRef).data, clock = node.clock;
+  const before = Buffer.from(reference);
+  accounts.set(selected.price, shown);
+  reference.writeBigInt64LE(100n, 64);
+  node.clock = async () => ({slot: 100n, now: 100n});
+  const row = (await holdings(COIN, node, WALLET)).find(found => found.request === request);
+  assert.equal(row.send, 'execute');
+  assert.match(row.waits.reason, /^not all of it is free\. Your execute: Paid in full if enough is free by then/);
+  // The window has 1,500 slots from the request's slot 90. From then on executing only returns the shares.
+  for (const [slot, expired] of [[1_589n, false], [1_590n, true]]) {
+    shown.data.writeBigUInt64LE(slot, 208);
+    node.clock = async () => ({slot, now: 100n});
+    const status = (await holdings(COIN, node, WALLET)).find(found => found.request === request);
+    const step = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
+    assert.equal(status.send, 'execute');
+    if (expired) {
+      assert.deepEqual([status.waits, status.state], [null, 'pricing window expired, anyone can return this request']);
+      assert.deepEqual([step.does, step.returns, step.returnReason, step.outcome, step.atCurrentMark],
+        ['returns a request', '1000 shares', 'expired', undefined, undefined]);
+    } else {
+      assert.match(status.waits.reason, /Your execute: Paid in full if/);
+      assert.equal(step.does, 'executes a request');
+    }
+  }
+  before.copy(reference);
+  node.clock = clock;
+  accounts.set(selected.price, unpublished);
+  if (!unpublished) accounts.delete(selected.price);
   pending.data[10] = 2;
   maker.writeBigUInt64LE(240n, 184);
   const nothingFree = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
   assert.deepEqual(nothingFree.atCurrentMark, {...returned, returnReason: 'nothing free'});
+  // Taking what is free while nothing is compares no forfeit; in full or nothing the figure of all shares counts.
+  const unnamed = {market, nonce: 9, shares: 1_000n, flags: 2};
+  await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', unnamed),
+    /nothing is free now: executed like this, the shares come back, whatever --max-forfeit says$/);
+  await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {...unnamed, flags: 0}), /--max-forfeit \d+ now\. Not all of it is free/);
   node.clock = async () => ({slot: 1_590n, now: 0n});
   const expired = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
   assert.deepEqual([expired.returns, expired.returnReason, expired.forAllRequestedShares, expired.atCurrentMark],
