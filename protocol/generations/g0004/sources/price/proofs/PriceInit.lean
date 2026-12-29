@@ -20,41 +20,54 @@ open PerpUpG0004.Price PerpUpG0004.PriceRuns PerpUpG0004.PriceStep PerpUpG0004.P
 
 /-! ### The data and the source -/
 
-/-- The data of `Init` and `InitHop`: 24 bytes, of which bytes 2 to 7 are zero. `unit` is byte 1, and `params` are the
-two words behind, within the bounds that `paramsFit` names. -/
-structure Asked (ix : ByteArray) (unit : UInt64) (params : Params) : Prop where
+/-- The data of `Init` and `InitHop`: 24 bytes, of which bytes 4 to 7 are zero. `unit` is byte 1, `venue` byte 2 and
+`hopVenue` byte 3, and `params` are the two words behind, within the bounds that `paramsFit` names. -/
+structure Asked (ix : ByteArray) (unit venue hopVenue : UInt64) (params : Params) : Prop where
   size : UInt64.ofNat ix.size = 24
-  rest : byteArrayReadU64 ix 0 >>> 16 = 0
+  rest : byteArrayReadU64 ix 0 >>> 32 = 0
   unit_is : unit = (byteArrayReadU64 ix 0 >>> 8) &&& 0xFF
+  venue_is : venue = (byteArrayReadU64 ix 0 >>> 16) &&& 0xFF
+  hopVenue_is : hopVenue = (byteArrayReadU64 ix 0 >>> 24) &&& 0xFF
   timing : params.timing = byteArrayReadU64 ix 8
   counts : params.counts = byteArrayReadU64 ix 16
   fit : paramsFit params = true
 
-theorem initData_ok {n : Nat} {x : Inputs (Fin n)} {u : UInt64} {params : Params}
-    (h : (initData (n := n)).eval x = .ok (u, params)) : Asked x.ix u params := by
+theorem initData_ok {n : Nat} {x : Inputs (Fin n)} {head : Head} {params : Params}
+    (h : (initData (n := n)).eval x = .ok (head, params)) : Asked x.ix head.unit head.venue head.hopVenue params := by
   unfold initData at h
   query_ok [Query.arg] at h
   obtain ⟨size, rest, fit, same⟩ := h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-  exact ⟨size, rest, rfl, rfl, rfl, fit⟩
+  exact ⟨size, rest, rfl, rfl, rfl, rfl, rfl, fit⟩
 
-/-- The pool data names `base` and `quote` as its two mints, with their decimals. `flag` is 1 if `base` is on the pc
-side, and 0 if it is on the coin side. -/
-def Sides (pool : ByteArray) (base quote : Pubkey) (flag dec quoteDec : UInt64) : Prop :=
-  (flag = 0 ∧ byteArrayReadPubkey pool 400 = base ∧ byteArrayReadPubkey pool 432 = quote ∧
-    byteArrayReadU64 pool 32 = dec ∧ byteArrayReadU64 pool 40 = quoteDec) ∨
-  (flag = 1 ∧ byteArrayReadPubkey pool 432 = base ∧ byteArrayReadPubkey pool 400 = quote ∧
-    byteArrayReadU64 pool 40 = dec ∧ byteArrayReadU64 pool 32 = quoteDec)
+/-- Where the data of a pool of a venue names its two mints and their decimals: "coin" and "pc" of an AMM v4 pool,
+tokens 0 and 1 of a CPMM pool. -/
+def firstMint (venue : UInt64) (pool : ByteArray) : Pubkey :=
+  byteArrayReadPubkey pool (if venue = Venue.raydiumCpmm then 168 else 400)
+def secondMint (venue : UInt64) (pool : ByteArray) : Pubkey :=
+  byteArrayReadPubkey pool (if venue = Venue.raydiumCpmm then 200 else 432)
+def firstDec (venue : UInt64) (pool : ByteArray) : UInt64 :=
+  if venue = Venue.raydiumCpmm then (byteArrayRead pool 331).toUInt64 else byteArrayReadU64 pool 32
+def secondDec (venue : UInt64) (pool : ByteArray) : UInt64 :=
+  if venue = Venue.raydiumCpmm then (byteArrayRead pool 332).toUInt64 else byteArrayReadU64 pool 40
 
-theorem sides {pool : ByteArray} {base quote : Pubkey} {quoteDec : UInt64}
-    (pair : base = byteArrayReadPubkey pool 400 ∧ byteArrayReadPubkey pool 432 = quote ∨
-      base = byteArrayReadPubkey pool 432 ∧ byteArrayReadPubkey pool 400 = quote)
-    (other : pick (decide (base = byteArrayReadPubkey pool 432)) (byteArrayReadU64 pool 32) (byteArrayReadU64 pool 40) =
-      quoteDec) :
-    Sides pool base quote (pick (decide (base = byteArrayReadPubkey pool 432)) 1 0)
-      (pick (decide (base = byteArrayReadPubkey pool 432)) (byteArrayReadU64 pool 40) (byteArrayReadU64 pool 32))
-      quoteDec := by
-  by_cases pc : base = byteArrayReadPubkey pool 432
+/-- The two mints `c0` and `c1` of a pool, with the decimals `d0` and `d1`, are `base` and `quote`. `flag` is 1 if `base`
+is the second, and 0 if it is the first. -/
+def Pair (c0 c1 : Pubkey) (d0 d1 : UInt64) (base quote : Pubkey) (flag dec quoteDec : UInt64) : Prop :=
+  (flag = 0 ∧ c0 = base ∧ c1 = quote ∧ d0 = dec ∧ d1 = quoteDec) ∨
+  (flag = 1 ∧ c1 = base ∧ c0 = quote ∧ d1 = dec ∧ d0 = quoteDec)
+
+/-- The pool data of a venue names `base` and `quote` as its two mints, with their decimals. `flag` is 1 if `base` is on
+the pc side, and 0 if it is on the coin side. -/
+def Sides (venue : UInt64) (pool : ByteArray) (base quote : Pubkey) (flag dec quoteDec : UInt64) : Prop :=
+  Pair (firstMint venue pool) (secondMint venue pool) (firstDec venue pool) (secondDec venue pool) base quote flag dec
+    quoteDec
+
+theorem sides {c0 c1 base quote : Pubkey} {d0 d1 quoteDec : UInt64}
+    (pair : base = c0 ∧ c1 = quote ∨ base = c1 ∧ c0 = quote)
+    (other : pick (decide (base = c1)) d0 d1 = quoteDec) :
+    Pair c0 c1 d0 d1 base quote (pick (decide (base = c1)) 1 0) (pick (decide (base = c1)) d1 d0) quoteDec := by
+  by_cases pc : base = c1
   · rw [decide_eq_true pc] at other ⊢
     refine .inr ⟨rfl, pc.symm, ?_, rfl, other⟩
     rcases pair with ⟨coin, quote_⟩ | ⟨_, quote_⟩
@@ -65,30 +78,84 @@ theorem sides {pool : ByteArray} {base quote : Pubkey} {quoteDec : UInt64}
     · exact .inl ⟨rfl, coin.symm, quote_, rfl, other⟩
     · exact absurd pc' pc
 
-/-- What the first five accounts behind the price account are at `Init`: a pool with its own vaults and LP mint, whose
-two mints are the base mint, account 5, and `quote`. `b` names them and holds the parameters. -/
+/-- The places that the program picks by the venue are those of `firstMint` to `secondDec`. -/
+theorem firstMint_picked (venue : UInt64) (pool : ByteArray) :
+    byteArrayReadPubkey pool (pick (venue == Venue.raydiumCpmm) Cpmm.mint0 Pool.coinMint).toNat =
+      firstMint venue pool := by
+  unfold firstMint
+  by_cases is : venue = Venue.raydiumCpmm
+  · rw [show (venue == Venue.raydiumCpmm) = true from beq_iff_eq.mpr is, ite_eq_left is]
+    rfl
+  · rw [show (venue == Venue.raydiumCpmm) = false from beq_eq_false_iff_ne.mpr is, ite_eq_right is]
+    rfl
+
+theorem secondMint_picked (venue : UInt64) (pool : ByteArray) :
+    byteArrayReadPubkey pool (pick (venue == Venue.raydiumCpmm) Cpmm.mint1 Pool.pcMint).toNat =
+      secondMint venue pool := by
+  unfold secondMint
+  by_cases is : venue = Venue.raydiumCpmm
+  · rw [show (venue == Venue.raydiumCpmm) = true from beq_iff_eq.mpr is, ite_eq_left is]
+    rfl
+  · rw [show (venue == Venue.raydiumCpmm) = false from beq_eq_false_iff_ne.mpr is, ite_eq_right is]
+    rfl
+
+theorem decimalsOf_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool : Fin n} {d : UInt64 × UInt64}
+    (h : (decimalsOf (l := l) (venue == Venue.raydiumCpmm) pool).eval x = .ok d) :
+    d = (firstDec venue (x.acct pool).data, secondDec venue (x.acct pool).data) := by
+  unfold decimalsOf at h
+  query_ok [] at h
+  rw [← h]
+  unfold firstDec secondDec
+  by_cases is : venue = Venue.raydiumCpmm
+  · rw [show (venue == Venue.raydiumCpmm) = true from beq_iff_eq.mpr is, ite_eq_left is, ite_eq_left is]
+    rfl
+  · rw [show (venue == Venue.raydiumCpmm) = false from beq_eq_false_iff_ne.mpr is, ite_eq_right is, ite_eq_right is]
+    rfl
+
+/-- The base mint at `Init`: of SPL Token and 82 bytes, or, beside a CPMM pool, of Token-2022. -/
+def BaseMint {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (mint : Fin n) : Prop :=
+  (x.acct mint).owner = Ids.TOKEN ∧ UInt64.ofNat (x.acct mint).data.size = 82 ∨
+  venue = Venue.raydiumCpmm ∧ (x.acct mint).owner = Ids.TOKEN_2022
+
+theorem checkBaseMint_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {mint : Fin n} {u : Unit}
+    (h : (checkBaseMint (l := l) (venue == Venue.raydiumCpmm) mint).eval x = .ok u) :
+    BaseMint x venue mint ∧ byteArrayRead (x.acct mint).data 45 = 1 := by
+  unfold checkBaseMint at h
+  query_ok [keyEqConst, Query.size] at h
+  obtain ⟨which, state⟩ := h
+  refine ⟨which.imp id fun h => ⟨by simpa using h.1, h.2⟩, state⟩
+
+/-- What the first five accounts behind the price account are at `Init`: a pool of the venue that the data names, with
+its own vaults and LP mint, whose two mints are the base mint, account 5, and `quote`. `b` names them and holds the
+parameters. -/
 structure FirstPool {n : Nat} (x : Inputs (Fin (n + 6))) (time : UInt64) (quote : Pubkey) (quoteDec flag : UInt64)
     (b : Bound) (p : PoolSeen) : Prop where
-  asked : Asked x.ix b.unitByte b.params
-  pool : PoolIs x 1 2 3 4 time p
+  asked : Asked x.ix b.unitByte b.venue b.hopVenue b.params
+  pool : LegIs x b.venue 1 2 3 4 time p
   poolA : b.poolA = x.key 1
   mint : b.mint = x.key 5
-  mintToken : (x.acct 5).owner = Ids.TOKEN
+  mintProgram : BaseMint x b.venue 5
   mintState : byteArrayRead (x.acct 5).data 45 = 1
-  sides : Sides (x.acct 1).data (x.key 5) quote flag b.dec quoteDec
+  sides : Sides b.venue (x.acct 1).data (x.key 5) quote flag b.dec quoteDec
   decimals : (byteArrayRead (x.acct 5).data 44).toUInt64 = b.dec
   exponent : exponentFits b.dec (biasedWord b.unitByte) = true
 
 theorem readInit_ok {x : Inputs (Fin 6)} {b : Bound} {p : PoolSeen} {time : UInt64}
     (h : (readInit time).eval x = .ok (b, p)) :
-    FirstPool (n := 0) x time Ids.USDC 6 b.flags b p ∧ b.kind = 0 ∧ b.poolB = ⟨0, 0, 0, 0⟩ := by
+    FirstPool (n := 0) x time Ids.USDC 6 b.flags b p ∧ b.kind = 0 ∧ b.poolB = ⟨0, 0, 0, 0⟩ ∧ b.hopVenue = 0 := by
   unfold readInit at h
   rw [Query.query_bind] at h
-  obtain ⟨⟨u, params⟩, data, h⟩ := h
+  obtain ⟨⟨head, params⟩, data, h⟩ := h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨q, pool, pair, token, state, other, dec, fits, same⟩ := h
+  obtain ⟨one, q, pool, pair, baseMint, d, decs, other, dec, fits, same⟩ := h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-  exact ⟨⟨initData_ok data, readPool_ok pool, rfl, rfl, token, state, sides pair other, dec, fits⟩, rfl, rfl⟩
+  obtain ⟨program, state⟩ := checkBaseMint_ok baseMint
+  obtain rfl := decimalsOf_ok decs
+  simp only [firstMint_picked, secondMint_picked] at pair other dec fits ⊢
+  have asked := initData_ok data
+  rw [one] at asked
+  refine ⟨⟨asked, readVenue_ok pool, by trivial, by trivial, program, state, ?_, dec, fits⟩, by trivial, by trivial, by trivial⟩
+  exact sides pair other
 
 theorem flag_up (c : Bool) : pick c 2 0 = pick c 1 0 <<< 1 := by
   cases c
@@ -96,26 +163,30 @@ theorem flag_up (c : Bool) : pick c 2 0 = pick c 1 0 <<< 1 := by
 
 theorem readInitHop_ok {x : Inputs (Fin 10)} {b : Bound} {p q : PoolSeen} {time : UInt64}
     (h : (readInitHop time).eval x = .ok (b, p, q)) :
-    ∃ first hop, FirstPool (n := 4) x time Ids.WSOL 9 first b p ∧ PoolIs x 6 7 8 9 time q ∧
-      Sides (x.acct 6).data Ids.WSOL Ids.USDC hop 9 6 ∧ b.flags = first ||| (hop <<< 1) ∧ b.kind = 1 ∧
+    ∃ first hop, FirstPool (n := 4) x time Ids.WSOL 9 first b p ∧ LegIs x b.hopVenue 6 7 8 9 time q ∧
+      Sides b.hopVenue (x.acct 6).data Ids.WSOL Ids.USDC hop 9 6 ∧ b.flags = first ||| (hop <<< 1) ∧ b.kind = 1 ∧
       b.poolB = x.key 6 ∧ x.key 5 ≠ Ids.USDC ∧ x.key 5 ≠ Ids.WSOL := by
   unfold readInitHop at h
   rw [Query.query_bind] at h
-  obtain ⟨⟨u, params⟩, data, h⟩ := h
+  obtain ⟨⟨head, params⟩, data, h⟩ := h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨p', pool, q', hopPool, pair, ⟨notUsdc, notSol⟩, hopPair, token, state, other, ⟨hopDec, hopOther⟩, dec, fits,
-    same⟩ := h
+  obtain ⟨p', pool, q', hopPool, pair, ⟨notUsdc, notSol⟩, hopPair, baseMint, d, decs, other, e, hopDecs,
+    ⟨hopDec, hopOther⟩, dec, fits, same⟩ := h
   obtain ⟨rfl, both⟩ := Prod.mk.inj same
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
-  have turn : decide (Ids.WSOL = byteArrayReadPubkey (x.acct 6).data 432) =
-      decide (byteArrayReadPubkey (x.acct 6).data 432 = Ids.WSOL) := decide_eq_decide.mpr eq_comm
-  have hop := sides (base := Ids.WSOL) (quote := Ids.USDC) (quoteDec := 6) (hopPair.imp (fun h => ⟨h.1.symm, h.2⟩)
-    (fun h => ⟨h.1.symm, h.2⟩)) (turn ▸ hopOther)
-  rw [turn, show pick (decide (byteArrayReadPubkey (x.acct 6).data 432 = Ids.WSOL))
-    (byteArrayReadU64 (x.acct 6).data 40) (byteArrayReadU64 (x.acct 6).data 32) = 9 from hopDec] at hop
-  refine ⟨_, _, ⟨initData_ok data, readPool_ok pool, rfl, rfl, token, state, sides pair other, dec, fits⟩,
-    readPool_ok hopPool, hop, ?_, rfl, rfl, by simpa using notUsdc, by simpa using notSol⟩
-  exact congrArg (_ ||| ·) (flag_up _)
+  obtain ⟨program, state⟩ := checkBaseMint_ok baseMint
+  obtain rfl := decimalsOf_ok decs
+  obtain rfl := decimalsOf_ok hopDecs
+  simp only [firstMint_picked, secondMint_picked] at pair hopPair other hopDec hopOther dec fits ⊢
+  have turn (k : Pubkey) : decide (Ids.WSOL = k) = decide (k = Ids.WSOL) := decide_eq_decide.mpr eq_comm
+  have hop := sides (base := Ids.WSOL) (quote := Ids.USDC) (quoteDec := 6)
+    (d0 := firstDec head.hopVenue (x.acct 6).data) (d1 := secondDec head.hopVenue (x.acct 6).data)
+    (hopPair.imp (fun h => ⟨h.1.symm, h.2⟩) (fun h => ⟨h.1.symm, h.2⟩)) (turn _ ▸ hopOther)
+  rw [turn, show pick (decide (secondMint head.hopVenue (x.acct 6).data = Ids.WSOL))
+    (secondDec head.hopVenue (x.acct 6).data) (firstDec head.hopVenue (x.acct 6).data) = 9 from hopDec] at hop
+  refine ⟨_, _, ⟨initData_ok data, readVenue_ok pool, by trivial, by trivial, program, state, sides pair other, dec, fits⟩,
+    readVenue_ok hopPool, hop, ?_, by trivial, by trivial, by simpa using notUsdc, by simpa using notSol⟩
+  · exact congrArg (_ ||| ·) (flag_up _)
 
 /-- What an accepted `InitPyth` read: 56 bytes of data; an account of the Pyth receiver, fully verified; and one of the
 two pairs of mint, account and feed that are compiled in. -/
@@ -198,7 +269,7 @@ theorem init_words (slot time : UInt64) (b : Bound) : (initWrites slot time b).w
       (89, 0xfffffffa), (101, time), (109, b.params.timing), (117, b.params.counts),
       (136, b.poolA.w0), (144, b.poolA.w1), (152, b.poolA.w2), (160, b.poolA.w3),
       (168, b.poolB.w0), (176, b.poolB.w1), (184, b.poolB.w2), (192, b.poolB.w3),
-      (232, b.unitByte), (256, b.look.reserve), (264, b.look.hopReserve), (272, b.look.burnedBps), (288, 3)] : Contract.Words) := rfl
+      (232, withVenues b.unitByte b.venue b.hopVenue), (256, b.look.reserve), (264, b.look.hopReserve), (272, b.look.burnedBps), (288, 3)] : Contract.Words) := rfl
 
 /-- The words of a new pool account as a look reads them. `price` to `signedSlot`, `gap`, `span`, `calm` and `settled`
 are not written, but for the low half of `publishTime`, which the exponent's word clears: they are what the new account
@@ -208,7 +279,7 @@ theorem state_after_init (a : ByteArray) (size : a.size = 304) (slot time : UInt
       { stateOf a with
         state := b.kind ||| (b.flags <<< 8) ||| (b.dec <<< 16)
         mark := b.look.spot, pending := b.look.spot, pendingSlot := slot, pendingTime := time
-        timing := b.params.timing, counts := b.params.counts, unitWord := b.unitByte
+        timing := b.params.timing, counts := b.params.counts, unitWord := withVenues b.unitByte b.venue b.hopVenue
         publishTime := (byteArrayReadU32 a 97).toUInt64 <<< 32 } := by
   rw [init_words]
   unfold stateOf

@@ -10,18 +10,18 @@ use solana_address::Address;
 
 use super::world::*;
 
-fn vectors() -> Value {
+pub(super) fn vectors() -> Value {
     match std::env::var("PERPUP_PRICE_VECTORS") {
         Ok(path) => serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap(),
         Err(_) => fixture("price_vectors.json"),
     }
 }
 
-fn n(value: &Value) -> u64 {
+pub(super) fn n(value: &Value) -> u64 {
     value.as_u64().unwrap_or_else(|| value.as_i64().unwrap() as u64)
 }
 
-fn reserves(v: &Value) -> Reserves {
+pub(super) fn reserves(v: &Value) -> Reserves {
     Reserves {
         coin: n(&v["vaultCoin"]), pc: n(&v["vaultPc"]), owed_coin: n(&v["owedCoin"]), owed_pc: n(&v["owedPc"]),
         lp: n(&v["lpCount"]), supply: n(&v["supply"]),
@@ -29,7 +29,7 @@ fn reserves(v: &Value) -> Reserves {
 }
 
 /// A price account as the case states it, seeded directly.
-fn state(case: &Value, kind: u8, pool: &Pool, hop: Option<&Pool>) -> Vec<u8> {
+pub(super) fn state(case: &Value, kind: u8, pool: &Pool, hop: Option<&Pool>) -> Vec<u8> {
     let s = &case["state"];
     let mut d = vec![0; SIZE];
     set(&mut d, 0, 0xcdf47e9d6323f122);

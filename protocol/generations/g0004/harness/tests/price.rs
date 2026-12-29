@@ -9,6 +9,8 @@ mod price {
     mod lean;
     pub mod world;
     mod arithmetic;
+    mod cpmm;
+    mod identity;
     mod history;
     mod init;
     mod market;
@@ -16,3 +18,5 @@ mod price {
     mod replay;
     mod rules;
 }
+
+include!("price/faults.rs");

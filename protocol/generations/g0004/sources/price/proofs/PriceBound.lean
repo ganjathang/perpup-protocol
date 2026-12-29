@@ -137,8 +137,8 @@ theorem exponent_at (a : ByteArray) (fs : Contract.Words) (i : Nat)
 
 theorem init_names (a : ByteArray) (size : a.size = 304) (slot time : UInt64) (b : Bound)
     (small : b.kind = 0 ∨ b.kind = 1) (few : b.flags = 0 ∨ b.flags = 1 ∨ b.flags = 2 ∨ b.flags = 3) :
-    Names (applyWordsBytes a (initWrites slot time b).words) b.kind.toUInt8 b.flags.toUInt8 b.dec.toUInt8 b.unitByte
-      b.params b.mint b.poolA b.poolB := by
+    Names (applyWordsBytes a (initWrites slot time b).words) b.kind.toUInt8 b.flags.toUInt8 b.dec.toUInt8
+      (withVenues b.unitByte b.venue b.hopVenue) b.params b.mint b.poolA b.poolB := by
   rw [init_words]
   exact ⟨(DslLifecycle.applyWordsBytes_size _ _).trans size,
     word_at a _ 0 0 _ rfl (by omega) (by decide) rfl,
@@ -166,7 +166,7 @@ theorem init_names_with (a : ByteArray) (size : a.size = 304) (slot time : UInt6
     (first : b.poolA = poolA) (second : b.poolB = poolB) (small : kind = 0 ∨ kind = 1)
     (few : b.flags = 0 ∨ b.flags = 1 ∨ b.flags = 2 ∨ b.flags = 3) :
     Names (applyWordsBytes a (initWrites slot time { b with look := x }).words) kind.toUInt8 b.flags.toUInt8
-      b.dec.toUInt8 b.unitByte b.params mint poolA poolB := by
+      b.dec.toUInt8 (withVenues b.unitByte b.venue b.hopVenue) b.params mint poolA poolB := by
   subst kind_is mint_is first second
   exact init_names a size slot time { b with look := x } small few
 
@@ -218,17 +218,19 @@ theorem init_binds (d : Attempt entry 0 6) (ok : d.ok) : ∃ b p x,
     FirstPool (n := 0) d.inputs d.c.unixTimestamp Ids.USDC 6 b.flags b p ∧
     (lookPool p b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
     newData d 0 = applyWordsBytes (dataOf d 0) (initWrites d.c.slot d.c.unixTimestamp { b with look := x }).words ∧
-    Names (newData d 0) kindPool b.flags.toUInt8 b.dec.toUInt8 b.unitByte b.params (d.key 5) (d.key 1)
-      ⟨0, 0, 0, 0⟩ := by
+    b.hopVenue = 0 ∧ Names (newData d 0) kindPool b.flags.toUInt8 b.dec.toUInt8
+      (withVenues b.unitByte b.venue 0) b.params (d.key 5) (d.key 1) ⟨0, 0, 0, 0⟩ := by
   obtain ⟨⟨b, p⟩, new, a⟩ := init_accepted d ok
   have first : (0, freshSpec) ∈ (initHandler d.c.slot d.c.unixTimestamp).specs := List.Mem.head _
   have fresh := fresh_of (i := 0) (a.specs _ first)
-  obtain ⟨pool, kind, none⟩ := readInit_ok a.read
+  obtain ⟨pool, kind, none, single⟩ := readInit_ok a.read
   obtain ⟨x, look, fits, rfl, data⟩ := init_new d b p new a
-  refine ⟨b, p, x, fresh, kind, pool, look, fits, data, ?_⟩
+  refine ⟨b, p, x, fresh, kind, pool, look, fits, data, single, ?_⟩
   rw [data]
-  exact init_names_with (dataOf d 0) a.size d.c.slot d.c.unixTimestamp b x kind pool.mint pool.poolA none (.inl rfl)
-    (pool.sides.elim (fun h => .inl h.1) fun h => .inr (.inl h.1))
+  have names := init_names_with (dataOf d 0) a.size d.c.slot d.c.unixTimestamp b x kind pool.mint pool.poolA none
+    (.inl rfl) (pool.sides.elim (fun h => .inl h.1) fun h => .inr (.inl h.1))
+  rw [show withVenues b.unitByte b.venue b.hopVenue = withVenues b.unitByte b.venue 0 by rw [single]] at names
+  exact names
 
 theorem initHop_new (d : Attempt entry 1 10) (b : Bound) (p q : PoolSeen) (new : Bound)
     (a : Accepted d (initHopHandler d.c.slot d.c.unixTimestamp) (b, p, q) new) :
@@ -243,8 +245,9 @@ theorem initHop_new (d : Attempt entry 1 10) (b : Bound) (p q : PoolSeen) (new :
   obtain ⟨_, fits, computed⟩ := Scalar.eval_ok_bind.mp computed
   exact ⟨x, look, Scalar.eval_ok_require.mp fits, (Except.ok.inj computed).symm, data⟩
 
-theorem hop_flags {pool hopPool : ByteArray} {base quote sol usdc : Pubkey} {first dec quoteDec hop solDec usdcDec : UInt64}
-    {flags : UInt64} (one : Sides pool base quote first dec quoteDec) (two : Sides hopPool sol usdc hop solDec usdcDec)
+theorem hop_flags {c0 c1 e0 e1 : Pubkey} {d0 d1 f0 f1 : UInt64} {base quote sol usdc : Pubkey}
+    {first dec quoteDec hop solDec usdcDec : UInt64} {flags : UInt64}
+    (one : Pair c0 c1 d0 d1 base quote first dec quoteDec) (two : Pair e0 e1 f0 f1 sol usdc hop solDec usdcDec)
     (is : flags = first ||| (hop <<< 1)) : flags = 0 ∨ flags = 1 ∨ flags = 2 ∨ flags = 3 := by
   rw [is]
   rcases one with h | h
@@ -258,11 +261,12 @@ theorem hop_flags {pool hopPool : ByteArray} {base quote sol usdc : Pubkey} {fir
 theorem initHop_binds (d : Attempt entry 1 10) (ok : d.ok) : ∃ b p q x first hop,
     (d.inputs.signer 0 = true ∧ byteArrayReadU32 (dataOf d 0) 0 = 0) ∧ b.kind = 1 ∧
     FirstPool (n := 4) d.inputs d.c.unixTimestamp Ids.WSOL 9 first b p ∧
-    PoolIs d.inputs 6 7 8 9 d.c.unixTimestamp q ∧ Sides (dataOf d 6) Ids.WSOL Ids.USDC hop 9 6 ∧
+    LegIs d.inputs b.hopVenue 6 7 8 9 d.c.unixTimestamp q ∧ Sides b.hopVenue (dataOf d 6) Ids.WSOL Ids.USDC hop 9 6 ∧
     b.flags = first ||| (hop <<< 1) ∧ d.key 5 ≠ Ids.USDC ∧ d.key 5 ≠ Ids.WSOL ∧
     (lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
     newData d 0 = applyWordsBytes (dataOf d 0) (initWrites d.c.slot d.c.unixTimestamp { b with look := x }).words ∧
-    Names (newData d 0) kindHop b.flags.toUInt8 b.dec.toUInt8 b.unitByte b.params (d.key 5) (d.key 1) (d.key 6) := by
+    Names (newData d 0) kindHop b.flags.toUInt8 b.dec.toUInt8 (withVenues b.unitByte b.venue b.hopVenue) b.params
+      (d.key 5) (d.key 1) (d.key 6) := by
   obtain ⟨⟨b, p, q⟩, new, a⟩ := initHop_accepted d ok
   have fresh_ : (0, freshSpec) ∈ (initHopHandler d.c.slot d.c.unixTimestamp).specs := List.Mem.head _
   have fresh := fresh_of (i := 0) (a.specs _ fresh_)
@@ -391,6 +395,56 @@ theorem refreshPyth_new {d : Attempt entry 5 2} {s : PythSeen} {r : PythStep} (h
   have data := newData_is h.changes
   rw [refreshPyth_fields] at data
   exact data
+
+/-- What a later `Refresh` takes from the word of the unit and the venues is what `Init` put there: the venue of each
+pool, for venues that are bytes, as those of an accepted `Init` are. -/
+theorem venues_kept (unit first second : UInt64) (u : unit ≤ 0xFF) (a : first ≤ 0xFF) (b : second ≤ 0xFF) :
+    venueIn (withVenues unit first second) Venue.first = first ∧
+      venueIn (withVenues unit first second) Venue.second = second := by
+  have byte : ∀ v : UInt64, v ≤ 0xFF → ∀ i, 8 ≤ i → v.toBitVec.getLsbD i = false := by
+    intro v small i high
+    have bound : v.toBitVec.toNat < 2 ^ i := by
+      have h := UInt64.le_iff_toNat_le.mp small
+      have : (2 : Nat) ^ 8 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) high
+      have is : v.toBitVec.toNat = v.toNat := rfl
+      have most : (0xFF : UInt64).toNat = 255 := rfl
+      omega
+    rw [BitVec.getLsbD, Nat.testBit_lt_two_pow bound]
+  have mask : ∀ i, (0xFF : UInt64).toBitVec.getLsbD i = decide (i < 8) := by
+    intro i
+    rw [show (0xFF : UInt64).toBitVec = BitVec.ofNat 64 (2 ^ 8 - 1) from rfl, BitVec.getLsbD_ofNat,
+      Nat.testBit_two_pow_sub_one]
+    by_cases low : i < 8
+    · simp [low, show i < 64 by omega]
+    · simp [low]
+  constructor
+  all_goals
+    apply UInt64.toBitVec_inj.mp
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [venueIn, withVenues, Venue.first, Venue.second, UInt64.toBitVec_and, UInt64.toBitVec_or,
+      UInt64.toBitVec_shiftLeft, UInt64.toBitVec_shiftRight, BitVec.getLsbD_and, mask]
+  · by_cases low : i < 8
+    · have x : i < 64 := hi
+      have y : 8 + i < 64 := by omega
+      simp only [show (8 : UInt64).toBitVec % 64 = 8#64 from rfl,
+        show (16 : UInt64).toBitVec % 64 = 16#64 from rfl, BitVec.shiftLeft_eq', BitVec.ushiftRight_eq',
+        show (8#64).toNat = 8 from rfl, show (16#64).toNat = 16 from rfl, BitVec.getLsbD_ushiftRight,
+        BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, byte unit u (8 + i) (by omega), decide_eq_true y,
+        decide_eq_true (show 8 + i < 16 by omega), decide_eq_true low, decide_eq_false (show ¬ 8 + i < 8 by omega),
+        show 8 + i - 8 = i by omega, Bool.false_or, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
+        Bool.or_false, Bool.and_true]
+    · simp only [byte first a i (by omega), decide_eq_false low, Bool.and_false]
+  · by_cases low : i < 8
+    · have y : 16 + i < 64 := by omega
+      simp only [show (8 : UInt64).toBitVec % 64 = 8#64 from rfl,
+        show (16 : UInt64).toBitVec % 64 = 16#64 from rfl, BitVec.shiftLeft_eq', BitVec.ushiftRight_eq',
+        show (8#64).toNat = 8 from rfl, show (16#64).toNat = 16 from rfl, BitVec.getLsbD_ushiftRight,
+        BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, byte unit u (16 + i) (by omega),
+        byte first a (16 + i - 8) (by omega), decide_eq_true y, decide_eq_true low,
+        decide_eq_false (show ¬ 16 + i < 8 by omega), decide_eq_false (show ¬ 16 + i < 16 by omega),
+        show 16 + i - 16 = i by omega, Bool.false_or, Bool.not_false, Bool.true_and, Bool.and_false, Bool.and_true]
+    · simp only [byte second b i (by omega), decide_eq_false low, Bool.and_false]
 
 /-- Every accepted call, of whatever instruction, leaves every account as `Leaves` says. -/
 theorem call_leaves {op : UInt8} (known : op ≤ 5) (d : Attempt entry op (others op + 1)) (ok : d.ok) (k : Pubkey) :
@@ -526,7 +580,7 @@ history, with any instructions in between. -/
 theorem refresh_from_init {dep : Deployment} {d : Attempt entry 0 6} {d' : Attempt entry 2 5} (ok : d.ok) (ok' : d'.ok)
     (later : Later dep d d') (price : d'.key 0 = d.key 0) : d'.key 1 = d.key 1 := by
   obtain ⟨words, -, one⟩ := changes_one_account (op := 0) (by decide) d ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, names⟩ := init_binds d ok
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, names⟩ := init_binds d ok
   obtain ⟨_, _, _, _, _, _, h⟩ := refresh_did d' ok'
   exact h.source.trans (names_later one later price names).sourceA
 

@@ -293,7 +293,11 @@ prove LpNoShare
 # The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.
 run mkdir -p "$programs/PerpUpG0004/Price"
 run cp "$price/PerpUpG0004/Price/"*.lean "$programs/PerpUpG0004/Price/"
-for module in Ids Constants Layout Math Program; do module_of "Price/$module"; done
+for module in Ids Constants Layout Math Program; do
+  module_of "Price/$module"
+  program_modules+=("Price/$module")
+  program_imports+=" PerpUpG0004.Price.$module"
+done
 program_job "$programs_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so
 stage_proofs "$programs/PerpUpG0004" "$price/proofs/"*.lean
 for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,Round,Gap,Reached,Checks,Settled}; do prove "$module"; done
@@ -305,7 +309,7 @@ prove CoreCalls
 # program modules, which are complete by then, and compiles the changed ones again.
 fault_build() (
   directory="$stage/faults/$1"
-  mkdir -p "$directory/PerpUpG0004/"{Matcher,Register,Curve,Wrapper,Verifier}
+  mkdir -p "$directory/PerpUpG0004/"{Matcher,Register,Curve,Wrapper,Verifier,Price}
   for module in $program_list; do
     cp "$programs/PerpUpG0004/$module.lean" "$programs/PerpUpG0004/$module.olean" "$(dirname "$directory/PerpUpG0004/$module")/"
   done
@@ -317,7 +321,9 @@ fault_build() (
     lean -R "$directory" -o "$directory/PerpUpG0004/$program/$module.olean" "$directory/PerpUpG0004/$program/$module.lean"
   done
   cd "$upstream"
-  "$svm/.lake/build/bin/lean-svm" build "PerpUpG0004.$program.Program" "PerpUpG0004.$program.entrypoint" \
+  entry=entrypoint
+  if [[ "$program" == Price ]]; then entry=entry; fi
+  "$svm/.lake/build/bin/lean-svm" build "PerpUpG0004.$program.Program" "PerpUpG0004.$program.$entry" \
     -o "$stage/components/faults/fault_$1.so" >"$directory/build.log" || { cat "$directory/build.log"; exit 1; }
 )
 program_list="${program_modules[*]}"

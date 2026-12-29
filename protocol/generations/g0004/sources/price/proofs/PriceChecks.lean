@@ -111,6 +111,29 @@ theorem sound_met : Sound 106 ⟨0x0000000301090000, 2000000, 2000000, 106, 1003
 #guard (third.map fun a => ((stateOf a).state, (stateOf a).pendingTime, (stateOf a).publishTime, (stateOf a).postedSlot)) ==
   some (0x0000000301090000, 1003, 1003, 106)
 
+/-! ### A CPMM pool: the same reserves, with 2 of each held for the protocol, 2 for the fund and 3 for the creator -/
+
+def cpmmPool (pc : UInt64) : List ChainAcct :=
+  [account (key 40) Ids.RAYDIUM_CPMM 637 ([(0, Cpmm.discriminator), (330, 0x060909), (333, 4000), (341, 2), (349, 2),
+      (357, 2), (365, 2), (397, 3), (405, 3)] ++ keyAt 72 (key 41) ++ keyAt 104 (key 42) ++ keyAt 136 (key 43) ++
+      keyAt 168 base ++ keyAt 200 Ids.USDC ++ keyAt 232 Ids.TOKEN ++ keyAt 264 Ids.TOKEN),
+    vault (key 41) base 1000000000007, vault (key 42) Ids.USDC (pc + 7), mint (key 43) 3000 9]
+
+def openedCpmm : Option ByteArray :=
+  call 100 1000 (cpmmPool 2000000000 ++ [mint base 5 9]) ([0, 0, 1, 0, 0, 0, 0, 0] ++ parameters) new
+def lookCpmm (slot time : UInt64) (data : Option ByteArray) : Option ByteArray :=
+  data.bind (call slot time (cpmmPool 2000000000) [2])
+
+def thirdCpmm := lookCpmm 106 1003 (lookCpmm 104 1002 (lookCpmm 102 1001 openedCpmm))
+
+#guard seen openedCpmm == some (0, 0, 2000000, 2000000, 0, 0, 0)
+#guard seen thirdCpmm == some (3, 1, 2000000, 2000000, 2000000, 1000, 0)
+-- The venue stands beside the unit.
+#guard openedCpmm.map (fun a => byteArrayReadU64 a 232) == some 0x100
+-- The AMM v4 pool is not read as this account's source, nor a CPMM pool without its venue.
+#guard (openedCpmm.bind (call 102 1001 (direct 2000000000) [2])).isNone
+#guard (call 100 1000 (cpmmPool 2000000000 ++ [mint base 5 9]) (head 0 ++ parameters) new).isNone
+
 /-! ### Two pools: 1,000 tokens with 6 decimals against 5 wSOL, and wSOL at 100 USDC. The base is the pc side. -/
 
 def far : List ChainAcct := pool 10 Ids.WSOL base 9 6 5000000000 1000000000

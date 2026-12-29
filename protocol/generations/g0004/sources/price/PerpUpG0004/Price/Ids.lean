@@ -25,6 +25,11 @@ def WSOL : Pubkey := ⟨0x8481abfe57889b06, 0x35c01846637f68fb, 0x553beb1adc39c4
 /-- The Pyth receiver that owns the push accounts, `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`. -/
 def PYTH_RECEIVER : Pubkey := ⟨0x48a6f752bbfab70c, 0x908b019a7d315bbb, 0x01fefa744702cb57, 0x815838cc98dfc4e6⟩
 
+/-- Raydium CPMM, `CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C`. -/
+def RAYDIUM_CPMM : Pubkey := ⟨0x5259294f8b5a2aa9, 0x955bfd93aa502584, 0x930c92eba8e6acb5, 0x73ec200c69432e94⟩
+/-- Token-2022, `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`. -/
+def TOKEN_2022 : Pubkey := ⟨0xde8f75eee1f6dd06, 0xdacd6ce4bc5d4218, 0x270db9834dfc1ab6, 0xfc8ba1d828f9bdfe⟩
+
 /-! ### The Pyth sources: mint, feed id and push account belong together, and only these are served -/
 
 /-- `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`. -/

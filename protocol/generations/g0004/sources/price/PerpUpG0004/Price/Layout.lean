@@ -36,6 +36,8 @@ that none of them reads hold the state and the parameters. Fields marked (A) are
 | 216 | 8 | 0: the FEED's first depth, so that a reader of the two finds none |
 | 224 | 8 | the last look: its slot << 16, and in the low 16 bits its distance from `M` in basis points, rounded up, at most 65,535. 0 for Pyth |
 | 232 | 1 | unit, a signed byte |
+| 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM |
+| 235 | 1 | reserved for a least active depth (`Venue.depth`), 0 |
 | 240 | 8 | gap: the last sample's distance from `M`, not capped, in units of the price |
 | 248 | 8 | the slots that the `run` samples cover |
 | 256 | 8 | net quote reserve of the first pool in USDC millionths |
@@ -93,6 +95,54 @@ namespace Off
   abbrev layout      : UInt64 := 288
   abbrev settled     : UInt64 := 296
 end Off
+
+/-! ### The venue of each leg
+
+Where a pool's price account says of which exchange each of its pools is: two bytes in the word of the unit, 233 and
+234. These four definitions and the two functions below are the only place that fixes it. -/
+namespace Venue
+  abbrev word : UInt64 := Off.unit
+  abbrev first : UInt64 := 8
+  abbrev second : UInt64 := 16
+  /-- Byte 235, reserved for a least active depth that the opener chooses, a power of two, 0 for none: for venues whose
+  liquidity is concentrated. No venue read today uses it, and `Init` refuses data whose byte 4 is not 0. -/
+  abbrev depth : UInt64 := 24
+  abbrev raydiumV4 : UInt64 := 0
+  abbrev raydiumCpmm : UInt64 := 1
+end Venue
+
+/-- The word of the unit with the two venues. With both 0 it is the unit's byte. -/
+@[inline] def withVenues (unit first second : UInt64) : UInt64 :=
+  unit ||| (first <<< Venue.first) ||| (second <<< Venue.second)
+/-- The venue at `shift` of that word. -/
+@[inline] def venueIn (word shift : UInt64) : UInt64 := (word >>> shift) &&& 0xFF
+
+/-! ### Fields of a Raydium CPMM pool (`PoolState`, 637 bytes, packed) -/
+namespace Cpmm
+  abbrev size      : UInt64 := 637
+  /-- `account:PoolState`, the first eight bytes. -/
+  abbrev discriminator : UInt64 := 0x46dec3d7f5e3edf7
+  abbrev vault0    : UInt64 := 72
+  abbrev vault1    : UInt64 := 104
+  abbrev lpMint    : UInt64 := 136
+  abbrev mint0     : UInt64 := 168
+  abbrev mint1     : UInt64 := 200
+  abbrev program0  : UInt64 := 232
+  abbrev program1  : UInt64 := 264
+  abbrev status    : UInt64 := 329
+  /-- The bit of the status byte that stops swaps. -/
+  abbrev noSwap    : UInt8 := 4
+  abbrev dec0      : UInt64 := 331
+  abbrev dec1      : UInt64 := 332
+  abbrev lpCount   : UInt64 := 333
+  abbrev protocol0 : UInt64 := 341
+  abbrev protocol1 : UInt64 := 349
+  abbrev fund0     : UInt64 := 357
+  abbrev fund1     : UInt64 := 365
+  abbrev openTime  : UInt64 := 373
+  abbrev creator0  : UInt64 := 397
+  abbrev creator1  : UInt64 := 405
+end Cpmm
 
 /-! ### Fields of a Raydium AMM v4 pool (`AmmInfo`, 752 bytes) -/
 namespace Pool
@@ -152,5 +202,6 @@ abbrev errStale : UInt64 := 1011
 abbrev errNotNewer : UInt64 := 1012
 abbrev errWide : UInt64 := 1013
 abbrev errAccounts : UInt64 := 1014
+abbrev errVenue : UInt64 := 1015
 
 end PerpUpG0004.Price

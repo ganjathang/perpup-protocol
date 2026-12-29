@@ -21,7 +21,7 @@ const named = '(← add (← loadU64 c Crv.reserve) extra)';
     modules of the pool's shares: none of them imports `Graduate` or `Reserve`, so a fault there compiles it and `Program`
     alone. */
 const MODULES = { Curve: ['Handover', 'Finalize', 'Program'], Wrapper: ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
-  'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'] };
+  'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'], Price: ['Math', 'Program'] };
 
 /** The tests of `harness/tests/<suite>.rs` that have to refuse or catch a fault, as `<suite>:<test>`. */
 const GRADUATION = 'graduation:faulty_wrappers_cannot_graduate';
@@ -29,6 +29,8 @@ const FEE = 'graduation:a_market_with_another_fee_does_not_start';
 const CAPITAL = 'graduation:a_market_does_not_start_with_another_capital';
 const SHARES = 'lp:faulty_share_accounting_is_caught';
 const SEARCH = 'lp:the_search_sees_a_deposit_that_costs_the_others';
+const READERS = 'price:faulty_readers_are_caught';
+const inPrice = change => ({ tests: [READERS], program: 'Price', module: 'Program', change });
 
 /** Every fault with the tests that run it and the line it changes, in `Graduate` of the Wrapper if it names no other program or module.
     CI runs exactly these tests, and fails if one of them does not load and catch each fault that names it. */
@@ -81,6 +83,10 @@ export const FAULTS = {
   lp_missed_deposit: { tests: [SHARES], module: 'LpExecute', change: ['(← loadU64 r Req.maxForfeit) then returnToHolder arr way r\n    else takeDeposit', '(← loadU64 r Req.maxForfeit) then returnAsset arr way r\n    else takeDeposit'] },
   lp_missed_redemption: { tests: [SHARES], module: 'LpExecute', change: ['flags then returnToHolder arr way r', 'flags then returnAsset arr way r'] },
   lp_window: { tests: [SHARES], module: 'LpRules', change: ['age < Policy.LP_PRICE_WINDOW_SLOTS', 'age < 411429'] },
+  cpmm_creator_fee: inPrice(['Query.word pool Cpmm.creator0)', 'Query.word pool Cpmm.fund0)']),
+  cpmm_status: inPrice(['status &&& Cpmm.noSwap == 0 && time >= openTime', 'time >= openTime']),
+  cpmm_vault: inPrice(['Query.check (← Query.same (.account coinVault) (.field pool Cpmm.vault0)) errVault', 'Query.check true errVault']),
+  cpmm_hop_venue: inPrice(['readVenue (venueIn venues Venue.second) 5 6 7 8 time', 'readVenue (venueIn venues Venue.first) 5 6 7 8 time']),
 };
 
 export const fileOf = name => FAULTS[name].module ?? 'Graduate';

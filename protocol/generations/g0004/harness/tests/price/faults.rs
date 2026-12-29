@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: 2026 The PerpUp Authors
+// Price programs with one place of a reader changed (`sources/testing/faults.mjs`): what the other cases of this suite
+// expect is exactly what each of them gets wrong. Included at the root of the suite, where `harness/faults.mjs` names
+// its test.
+
+use price::world::*;
+
+/// `harness/faults.mjs` reads from the line printed here which faults a test loads, and from `caught` which it catches.
+fn changed_build(name: &str) -> World {
+    println!("[changed build] {name}");
+    World::with(&format!("{}/fault_{name}.so", std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory")))
+}
+
+fn caught(name: &str) {
+    println!("[caught] {name}");
+}
+
+#[test]
+fn faulty_readers_are_caught() {
+    // a creator's fee left in the reserve: another price than the right one
+    let mut w = changed_build("cpmm_creator_fee");
+    let pool = w.cpmm((solana_address::Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000_000, 2_000_000_000_000));
+    w.change(pool.pool, |a| set(&mut a.data, 397, 500_000_000_000));
+    let price = w.init(&pool, 0, WORKING).unwrap();
+    assert_ne!(w.seen(price).mark, 4_000_000);
+    caught("cpmm_creator_fee");
+
+    // the status of swaps not asked: a stopped pool is read
+    let mut w = changed_build("cpmm_status");
+    let pool = w.real_cpmm("near");
+    w.change(pool.pool, |a| a.data[329] = 4);
+    w.init(&pool, 0, WORKING).unwrap();
+    caught("cpmm_status");
+
+    // the first vault not asked: another account of the same mint gives the price
+    let mut w = changed_build("cpmm_vault");
+    let pool = w.real_cpmm("near");
+    let other = Pool { coin_vault: solana_address::Address::new_unique(), ..pool };
+    w.vault(other.coin_vault, pool.coin_mint, 1_000_000_000_000);
+    w.init(&other, 0, WORKING).unwrap();
+    caught("cpmm_vault");
+
+    // the second pool read by the first one's venue: a mixed route is refused
+    let mut w = changed_build("cpmm_hop_venue");
+    let hop = w.real("solusdc");
+    let pool = w.real_cpmm("useless");
+    let price = w.init_hop(&pool, &hop, 0, WORKING).unwrap();
+    w.rest();
+    assert!(w.refresh(price, &pool, Some(&hop)).is_err());
+    caught("cpmm_hop_venue");
+}

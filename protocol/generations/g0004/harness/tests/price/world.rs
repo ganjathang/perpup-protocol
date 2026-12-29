@@ -16,6 +16,8 @@ use solana_transaction::Transaction;
 
 pub const PRICE: Address = Address::new_from_array([0x9C; 32]);
 pub const RAYDIUM: Address = Address::from_str_const("675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8");
+pub const CPMM: Address = Address::from_str_const("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C");
+pub const TOKEN_2022: Address = Address::from_str_const("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
 pub const TOKEN: Address = Address::from_str_const("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 pub const USDC: Address = Address::from_str_const("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 pub const WSOL: Address = Address::from_str_const("So11111111111111111111111111111111111111112");
@@ -57,7 +59,14 @@ impl Reserves {
     }
 }
 
-/// The addresses of one pool and what belongs to it.
+/// The venue tags of the program (`Layout.lean`); the price account keeps them at 233 and 234.
+pub const V4: u8 = 0;
+pub const RAYDIUM_CPMM: u8 = 1;
+
+/// The first eight bytes of a CPMM pool, `account:PoolState`.
+pub const POOL_STATE: [u8; 8] = [0xf7, 0xed, 0xe3, 0xf5, 0xd7, 0xc3, 0xde, 0x46];
+
+/// The addresses of one pool and what belongs to it. "coin" and "pc" are tokens 0 and 1 of a CPMM pool.
 #[derive(Debug, Clone, Copy)]
 pub struct Pool {
     pub pool: Address,
@@ -66,6 +75,7 @@ pub struct Pool {
     pub lp_mint: Address,
     pub coin_mint: Address,
     pub pc_mint: Address,
+    pub venue: u8,
 }
 
 impl Pool {
@@ -166,9 +176,14 @@ pub struct World {
 
 impl World {
     pub fn new() -> Self {
+        let path = std::env::var("PERPUP_PRICE_ELF").unwrap_or_else(|_| panic!("PERPUP_PRICE_ELF names no program"));
+        Self::with(&path)
+    }
+
+    /// The simulator with the program of this file.
+    pub fn with(path: &str) -> Self {
         let profile = std::env::var("HARNESS_PROFILE").unwrap_or_else(|_| "baseline".into());
         let mut svm = runtime(&profile);
-        let path = std::env::var("PERPUP_PRICE_ELF").unwrap_or_else(|_| panic!("PERPUP_PRICE_ELF names no program"));
         svm.add_program(PRICE, &std::fs::read(path).unwrap()).unwrap();
         let payer = Keypair::new();
         svm.airdrop(&payer.pubkey(), 1_000_000_000_000).unwrap();
@@ -221,18 +236,22 @@ impl World {
     }
 
     pub fn vault(&mut self, at: Address, mint: Address, amount: u64) {
+        self.vault_of(TOKEN, at, mint, amount);
+    }
+
+    pub fn vault_of(&mut self, program: Address, at: Address, mint: Address, amount: u64) {
         let mut data = vec![0; 165];
         data[..32].copy_from_slice(mint.as_ref());
         set(&mut data, 64, amount);
         data[108] = 1;
-        self.put(at, TOKEN, data);
+        self.put(at, program, data);
     }
 
     /// A pool of status 6 of these mints, with its vaults, LP mint and both mints.
     pub fn pool(&mut self, coin: (Address, u8), pc: (Address, u8), r: Reserves) -> Pool {
         let pool = Pool {
             pool: Address::new_unique(), coin_vault: Address::new_unique(), pc_vault: Address::new_unique(),
-            lp_mint: Address::new_unique(), coin_mint: coin.0, pc_mint: pc.0,
+            lp_mint: Address::new_unique(), coin_mint: coin.0, pc_mint: pc.0, venue: V4,
         };
         let mut data = vec![0; 752];
         set(&mut data, 0, 6);
@@ -248,7 +267,54 @@ impl World {
         pool
     }
 
+    /// A CPMM pool with swaps allowed, of these mints and their token programs.
+    pub fn cpmm(&mut self, coin: (Address, u8), pc: (Address, u8), r: Reserves) -> Pool {
+        self.cpmm_of(coin, TOKEN, pc, TOKEN, r)
+    }
+
+    pub fn cpmm_of(&mut self, coin: (Address, u8), coin_program: Address, pc: (Address, u8), pc_program: Address,
+        r: Reserves) -> Pool {
+        let pool = Pool {
+            pool: Address::new_unique(), coin_vault: Address::new_unique(), pc_vault: Address::new_unique(),
+            lp_mint: Address::new_unique(), coin_mint: coin.0, pc_mint: pc.0, venue: RAYDIUM_CPMM,
+        };
+        let mut data = vec![0; 637];
+        data[..8].copy_from_slice(&POOL_STATE);
+        for (at, key) in [(72, pool.coin_vault), (104, pool.pc_vault), (136, pool.lp_mint), (168, coin.0), (200, pc.0),
+            (232, coin_program), (264, pc_program)] {
+            data[at..at + 32].copy_from_slice(key.as_ref());
+        }
+        (data[331], data[332]) = (coin.1, pc.1);
+        self.put(pool.pool, CPMM, data);
+        self.mint(coin.0, u64::MAX, coin.1);
+        self.mint(pc.0, u64::MAX, pc.1);
+        for (mint, program) in [(coin.0, coin_program), (pc.0, pc_program)] {
+            self.change(mint, |a| a.owner = program);
+        }
+        self.vault_of(coin_program, pool.coin_vault, coin.0, 0);
+        self.vault_of(pc_program, pool.pc_vault, pc.0, 0);
+        self.reserves(&pool, r);
+        pool
+    }
+
+    /// The vaults' amounts, what the pool holds for others and the two LP counts. A CPMM pool keeps what is owed in
+    /// three fields a side, which get a third each and the rest.
     pub fn reserves(&mut self, pool: &Pool, r: Reserves) {
+        if pool.venue == RAYDIUM_CPMM {
+            self.change(pool.pool, |a| {
+                for (at, owed) in [(341, r.owed_coin), (349, r.owed_pc)] {
+                    set(&mut a.data, at, owed / 3);
+                    set(&mut a.data, at + 16, owed / 3);
+                    set(&mut a.data, at + 56, owed - owed / 3 * 2);
+                }
+                set(&mut a.data, 333, r.lp);
+            });
+            for (at, amount) in [(pool.coin_vault, r.coin), (pool.pc_vault, r.pc)] {
+                self.change(at, |a| set(&mut a.data, 64, amount));
+            }
+            self.mint(pool.lp_mint, r.supply, 9);
+            return;
+        }
         self.change(pool.pool, |a| {
             set(&mut a.data, 192, r.owed_coin);
             set(&mut a.data, 200, r.owed_pc);
@@ -303,10 +369,18 @@ impl World {
         rest
     }
 
+    /// The data of `Init` or `InitHop` with the venues of the pools.
+    pub fn venue_data(params: Params, unit: i8, pool: &Pool, hop: Option<&Pool>) -> Vec<u8> {
+        let mut data = params.data(hop.is_some() as u8, unit);
+        data[2] = pool.venue;
+        data[3] = hop.map_or(0, |h| h.venue);
+        data
+    }
+
     /// `Init` of one pool, whose base is the side that is not USDC.
     pub fn init(&mut self, pool: &Pool, unit: i8, params: Params) -> Result<Address, String> {
         let base = if pool.pc_mint == USDC { pool.coin_mint } else { pool.pc_mint };
-        self.create_and(params.data(0, unit), Self::init_accounts(pool, base))
+        self.create_and(Self::venue_data(params, unit, pool, None), Self::init_accounts(pool, base))
     }
 
     /// `InitHop`: the first pool against wSOL, then the wSOL / USDC pool.
@@ -314,7 +388,7 @@ impl World {
         let base = if pool.pc_mint == WSOL { pool.coin_mint } else { pool.pc_mint };
         let mut rest = Self::init_accounts(pool, base);
         rest.extend(hop.metas());
-        self.create_and(params.data(1, unit), rest)
+        self.create_and(Self::venue_data(params, unit, pool, Some(hop)), rest)
     }
 
     pub fn refresh_ix(price: Address, pool: &Pool, hop: Option<&Pool>) -> Instruction {
@@ -341,6 +415,19 @@ impl World {
         }
     }
 
+    /// The CPMM pool `pool.<name>` of the fixtures, loaded.
+    pub fn real_cpmm(&mut self, name: &str) -> Pool {
+        self.load(&[&format!("pool.{name}"), &format!("{name}.")]);
+        let all = fixture("price_accounts.json");
+        let at: Address = all[format!("pool.{name}")]["address"].as_str().unwrap().parse().unwrap();
+        let data = self.data(at);
+        let key = |off: usize| Address::try_from(&data[off..off + 32]).unwrap();
+        Pool {
+            pool: at, coin_vault: key(72), pc_vault: key(104), lp_mint: key(136), coin_mint: key(168),
+            pc_mint: key(200), venue: RAYDIUM_CPMM,
+        }
+    }
+
     /// The pool `pool.<name>` of the fixtures, loaded.
     pub fn real(&mut self, name: &str) -> Pool {
         self.load(&[&format!("pool.{name}"), &format!("{name}.")]);
@@ -350,7 +437,7 @@ impl World {
         let key = |off: usize| Address::try_from(&data[off..off + 32]).unwrap();
         Pool {
             pool: at, coin_vault: key(336), pc_vault: key(368), lp_mint: key(464), coin_mint: key(400),
-            pc_mint: key(432),
+            pc_mint: key(432), venue: V4,
         }
     }
 }

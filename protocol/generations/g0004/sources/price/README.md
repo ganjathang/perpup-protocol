@@ -7,9 +7,13 @@ layout that the Wrapper, the Adapter and the Verifier read in a price account of
 
 | Source | Price | `Init` | `Refresh` |
 | --- | --- | --- | --- |
-| One Raydium AMM v4 pool, quote USDC | reserves net of what is owed to Raydium | 0 | 2 |
+| One pool, quote USDC | reserves net of what the pool holds for others | 0 | 2 |
 | Two pools: coin / wSOL and wSOL / USDC | the product of the two | 1 | 3 |
 | The Pyth push account of SOL or of JUP, full verification | the published price, its publish time carried over | 4 | 5 |
+
+A pool is a Raydium AMM v4 or a Raydium CPMM pool, its **venue**: 0 or 1, one byte per pool in the price account (233
+and 234). `Init` takes it from the data (bytes 2 and 3; bytes 4 to 7 are 0), `Refresh` from the account. The two pools
+of one source may differ in it. A venue only decides how a pool is read; everything after it is the same.
 
 The price is in USDC millionths per `10^unit` whole tokens (`unit` from -9 to 18). The feed id is the base mint.
 For Pyth the base mint names the source: mint, feed id and push account (shard 0) are compiled in (`Ids.lean`),
@@ -18,7 +22,7 @@ and no other combination is served.
 
 **State.** Draft: compiled with certification, tested in the simulator, statements proved in Lean ([Proved](#proved)),
 no identity frozen, nothing deployed. The FEED is unchanged. `Ids.lean` holds Mainnet's keys; a build for Devnet needs
-other keys for Raydium and USDC.
+other keys for both Raydium programs and USDC.
 
 ## The sampling rule of a pool source
 
@@ -106,6 +110,23 @@ From the public source (`raydium-io/raydium-amm`) and Mainnet accounts (`harness
   SOL / USDC 0.01 %.
 - Which side is the coin differs from pool to pool (Fartcoin / SOL has wSOL as the coin), so both sides are accepted.
 
+## Raydium CPMM, as read here
+
+From the public source (`raydium-io/raydium-cp-swap`) and Mainnet accounts (`harness/fixtures/price_accounts.json`):
+
+- `PoolState` is 637 bytes and begins with `account:PoolState`. Status bit 2 (value 4) of byte 329 stops swaps; a swap
+  is refused before the open time (373). Such a pool is not read.
+- Each side is the vault's amount less the protocol's (341, 349), the fund's (357, 365) and the creator's fees (397,
+  405). A side with nothing left, or with more fees than there are, is not read.
+- A vault is a token account of the program that the pool names for that side, SPL Token or Token-2022. The base mint
+  may be one of Token-2022; with AMM v4 it is a mint of SPL Token only.
+- The LP count (333) includes 100 units that were never minted, so they count as burned. **An emptied pool shows 100 %
+  burned:** never show the share without the reserve.
+
+**What this venue does not protect against.** The issuer of a Token-2022 mint with a permanent delegate can take base
+tokens out of the vault, which raises the price at no cost. Raydium's program admits such mints only from a list of its
+own; this program does not look at the mint's extensions. An upgrade of the venue's program can change or end the price.
+
 ## Replays
 
 `harness/tests/price/replay.rs`, proposed values, **synthetic reserves**, a look every 4 slots, price 1.0 before. A
@@ -138,7 +159,7 @@ or `RefreshHop` in a reached chain.
 | `init_binds`, `initHop_binds`, `initPyth_binds` | accepted | The new account signed and names the pools or the push account that were passed, the base mint, unit and parameters. A pool is one of the base mint and USDC, or base mint and wSOL with wSOL and USDC. Anybody may choose pool, unit and parameters within the limits: that a pool is deep or its price fair is not said |
 | `fixed_stays`, `names_stay` | reached chain, any later chain | An opened account is never closed, and its kind, sides, decimals, unit, parameters, mint and sources never change |
 | `refresh_from_init`, `refreshHop_from_init`, `refreshPyth_from_init` | an accepted `Init` of the source's kind in a reached chain, and later in the same history (`Later`), with any instructions in between, an accepted refresh of the same price account | The refresh was passed the very pool, both pools or push account that this `Init` was passed |
-| `refresh_did`, `refreshHop_did`, `refreshPyth_did` | accepted, in any chain | The pool or push account is the one that the price account names, owned by Raydium or the Pyth receiver. A pool is in status 6, or 7 from its open time, and vaults and LP mint are those that the pool names, of the Token program. The keys are those of `Ids.lean`; that Raydium's program keeps its accounts as described [here](#raydium-amm-v4-as-read-here) is not part of it |
+| `refresh_did`, `refreshHop_did`, `refreshPyth_did` | accepted, in any chain | The pool or push account is the one that the price account names, owned by the venue's program or the Pyth receiver. An AMM v4 pool (`PoolIs`) is in status 6, or 7 from its open time, with vaults and LP mint of the Token program; a CPMM pool (`CpmmIs`) has swaps allowed and open, vaults of the program it names, SPL Token or Token-2022, and an LP mint of the Token program. Vaults and LP mint are those that the pool names, and the venue is the account's (`LegIs`). The keys are those of `Ids.lean`; that Raydium's program keeps its accounts as described [here](#raydium-amm-v4-as-read-here) is not part of it |
 | `reached_sound` | reached | Every account of the program is all zero or opened, and a pool's state is `Sound`: `M` and pending value within 10,000 to 10^12, parameters within the limits, no pending slot ahead of the chain's, nothing published before the seeding |
 | `mark_capped`, `mark_toward` | look | `M` moves by at most `capBps` of itself, rounded down, toward the sample's value and never past it, and only with a sample. `M` and a published price stay within 10,000 to 10^12. The cap is per sample: how far `M` goes over many samples is not limited by it |
 | `look_is` | look | A look starts the run again (more than `gapSlots`), or is a sample (`restSlots` and `restSeconds` rested), or waits, and then `M`, run and the pending look's slot and time stay. `restSeconds` may be 0, `restSlots` not (`interval_is_there`). The time is the cluster's clock |
@@ -147,7 +168,8 @@ or `RefreshHop` in a reached chain.
 | `publication` | look | A look publishes exactly if it is a sample, the account is seeded after it and the run has `nMin` samples: price `M`, the clock's time and slot. Every other look leaves the six published fields as they were |
 | `has_past`, `past_counted` | any history `es` from a chain in which the program owned no account, a pool's price account at its end | `Past` lists the looks at the account among the instructions `es` that ran, in order, since the `Init` that opened it: every accepted refresh of it is in the list once, with its kind, and nothing else is. Such a list exists for every history, and run and seeding in the account are bounded by the counts in any such list |
 | `published_means` | the same history and list | Seeded: at some time `nInit` samples came in a row without a silence and without a cut by the cap. A run of `nMin`: at least so many samples since the last silence. A seeding outlasts a silence. Who sent the looks is not said |
-| `reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt, exactly. The burned share is rounded down and at most 10,000 |
+| `venues_kept` | any unit byte and two venue bytes | A refresh takes from the word at 232 the venues that `Init` put there |
+| `reserves_are`, `cpmm_reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt (AMM v4) or less the three fees (CPMM), exactly. The burned share is rounded down and at most 10,000 |
 | `look_pool_is`, `look_hop_is` | the result of the function; the exponent, at most 19 (`exponent_of_state`) | Price and reserve as formulas, rounded down. With two pools the price is rounded down twice and lies less than `1 + usdc / sol` millionths below the exact quotient |
 | `pyth_is` | the result of `pythStep` | Price rounded down, confidence up, by the power of ten of `unit + 6 - places`. Publish time and slot are Pyth's. The publish time is not before the one stored, no older than `maxAge` and at most 30 seconds ahead of the clock. The slot is not after the chain's; it is not compared with the one stored. These are conditions of success: which updates are accepted is not said |
 | `confidence_is` | look | The confidence that `publication` names: this look's distance from the new `M`, raised to `confFloorBps`, then lowered to `confCapBps`, both of the new `M` and rounded down. A gap above the cap does not show in it |

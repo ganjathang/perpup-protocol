@@ -54,6 +54,43 @@ theorem reserves_are {n : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpMi
     UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt pc))]
   exact ⟨rfl, rfl, by omega, by omega⟩
 
+/-- `netOf` is the amount less the three sums, exactly, where it is not zero. -/
+theorem netOf_is {amount a b c : UInt64} (some_ : netOf amount a b c ≠ 0) :
+    a.toNat + b.toNat + c.toNat < amount.toNat ∧
+      (netOf amount a b c).toNat = amount.toNat - a.toNat - b.toNat - c.toNat := by
+  unfold netOf at some_ ⊢
+  split at some_
+  · next fits =>
+    rw [ite_eq_left fits]
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at fits
+    obtain ⟨⟨one, two⟩, three⟩ := fits
+    have one_ := UInt64.le_iff_toNat_le.mp one
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ one] at two
+    have ab : b ≤ amount - a := UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_sub_of_le _ _ one]; exact two)
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ ab, UInt64.toNat_sub_of_le _ _ one] at three
+    have abc : c ≤ amount - a - b := UInt64.le_iff_toNat_le.mpr (by
+      rw [UInt64.toNat_sub_of_le _ _ ab, UInt64.toNat_sub_of_le _ _ one]; exact three)
+    have left : (amount - a - b - c).toNat = amount.toNat - a.toNat - b.toNat - c.toNat := by
+      rw [UInt64.toNat_sub_of_le _ _ abc, UInt64.toNat_sub_of_le _ _ ab, UInt64.toNat_sub_of_le _ _ one]
+    have above : (amount - a - b - c).toNat ≠ 0 := fun zero => some_ (UInt64.toNat_inj.mp zero)
+    exact ⟨by omega, left⟩
+  · exact absurd rfl some_
+
+/-- **Net reserves of a CPMM pool**: each vault's amount less the protocol's, the fund's and the creator's fees,
+exactly, both above zero, and the fees at most the vault. -/
+theorem cpmm_reserves_are {n : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpMint : Fin n} {time : UInt64}
+    {p : PoolSeen} (h : CpmmIs x pool coinVault pcVault lpMint time p) :
+    p.coin.toNat = (byteArrayReadU64 (x.acct coinVault).data 64).toNat - (byteArrayReadU64 (x.acct pool).data 341).toNat
+      - (byteArrayReadU64 (x.acct pool).data 357).toNat - (byteArrayReadU64 (x.acct pool).data 397).toNat ∧
+    p.pc.toNat = (byteArrayReadU64 (x.acct pcVault).data 64).toNat - (byteArrayReadU64 (x.acct pool).data 349).toNat
+      - (byteArrayReadU64 (x.acct pool).data 365).toNat - (byteArrayReadU64 (x.acct pool).data 405).toNat ∧
+    0 < p.coin.toNat ∧ 0 < p.pc.toNat := by
+  have coin := netOf_is h.coinSome
+  have pc := netOf_is h.pcSome
+  rw [h.seen]
+  dsimp only
+  exact ⟨coin.2, pc.2, by omega, by omega⟩
+
 /-- **The burned share** of the pool's LP count in basis points, rounded down: what the count exceeds the mint's supply
 by. It is 0 for a count of 0 and for a supply that is not below the count, and never above 10,000. -/
 theorem burned_is {p : PoolSeen} {b : UInt64} (h : (burned p).eval = .ok b) :

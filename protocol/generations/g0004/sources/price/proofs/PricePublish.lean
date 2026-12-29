@@ -266,7 +266,7 @@ theorem opened_state {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (is :
       fun some_ => absurd seeded some_⟩
   rcases is with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · obtain ⟨words, -, one⟩ := changes_one_account (op := 0) (by decide) d ok
-    obtain ⟨b, p, x, blank, kind, pool, _, fits, data, names⟩ := init_binds d ok
+    obtain ⟨b, p, x, blank, kind, pool, _, fits, data, _, names⟩ := init_binds d ok
     refine ⟨words, one, blank.2, ⟨names.size, names.marker⟩, by rw [names.kind]; decide, ?_⟩
     exact counted one.size (.inl kind) (pool.sides.elim (fun h => .inl h.1) fun h => .inr (.inl h.1)) pool.exponent
       pool.asked.fit fits data

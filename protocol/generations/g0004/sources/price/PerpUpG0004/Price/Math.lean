@@ -60,6 +60,11 @@ abbrev UNIT_HIGHEST : UInt64 := 146 -- 18
 @[noinline] def clamp (v mark step : UInt64) : UInt64 :=
   if v < mark - step then mark - step else if v > mark + step then mark + step else v
 
+/-- What of a vault's amount is the pool's: less the three sums that it holds for others. 0 if they are the whole amount
+or more. -/
+@[noinline] def netOf (amount a b c : UInt64) : UInt64 :=
+  if a <= amount && b <= amount - a && c <= amount - a - b then amount - a - b - c else 0
+
 /-- The confidence: the gap between the look and `M`, at least `low` and at most `high`; `high` wins. -/
 @[noinline] def confidence (gap low high : UInt64) : UInt64 :=
   let a := if gap < low then low else gap
