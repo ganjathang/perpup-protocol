@@ -85,7 +85,7 @@ theorem below_clock {p : UInt64} (h : p.toNat + 40 ≤ B ∧ B < 2 ^ 63) : Below
 
 /-- Shows that a place lies below `B`. -/
 macro "sums" : tactic =>
-  `(tactic| ((try simp only [seedBlock, Qty.block, Qty.risk, Qty.ceiling, Qty.base, Qty.maxOi, UInt64.reduceToNat, UInt64.toNat_add,
+  `(tactic| ((try simp only [seedBlock, Qty.block, Qty.risk, Qty.ceiling, Qty.base, UInt64.reduceToNat, UInt64.toNat_add,
       UInt64.toNat_mul, UInt64.reduceMul, UInt64.reduceAdd] at *); omega))
 
 /-- Shows that the functions named write below `B` only, with the stack that their steps take. The terms after `with` are for the
@@ -116,6 +116,9 @@ instance (a b e : UInt64) : Reads (Verifier.requireSame a b e) := by only_reads 
 instance (p a v e : UInt64) : Reads (requireWord p a v e) := by only_reads [requireWord]
 instance (a o s : UInt64) (m : UInt32) (e : UInt64) : Reads (requireForm a o s m e) := by only_reads [requireForm]
 instance (p i n a : UInt64) : Reads (Verifier.orLoop p i n a) := ⟨fun _ _ _ h => LpStart.loop_same h⟩
+instance (e : UInt64) : Reads (Policy.recordDiff e) := by only_reads [Policy.recordDiff]
+instance (k : UInt8) : Reads (Policy.adapterMaxAge k) := by only_reads [Policy.adapterMaxAge]
+instance (t : UInt64) : Reads (Policy.openerDepth t) := by only_reads [Policy.openerDepth]
 instance (p n e : UInt64) : Reads (requireZero p n e) := by only_reads [requireZero]
 instance (p a : UInt64) : Reads (byteAt p a) := by only_reads [byteAt]
 instance (a i : UInt64) : Reads (Verifier.acc a i) := by only_reads [Verifier.acc]
@@ -130,7 +133,7 @@ instance (l : UInt64) : Reads (checkPoolZeros l) := by only_reads [checkPoolZero
 instance (x m a e : UInt64) : Reads (checkEscrow x m a e) := by only_reads [checkEscrow]
 instance (d c q v : UInt64) : Reads (dexRecord d c q v) := by only_reads [dexRecord]
 instance (v q : UInt64) : Reads (checkVault v q) := by only_reads [checkVault]
-instance (m : UInt64) : Reads (checkMarketTerms m) := by only_reads [checkMarketTerms]
+instance (m d : UInt64) : Reads (checkMarketTerms m d) := by only_reads [checkMarketTerms]
 instance (m d : UInt64) : Reads (checkTradingFee m d) := by only_reads [checkTradingFee]
 instance (m c : UInt64) : Reads (checkCeiling m c) := by only_reads [checkCeiling]
 instance (m p s b : UInt64) : Reads (checkFirstPrice m p s b) := by only_reads [checkFirstPrice]
@@ -141,8 +144,7 @@ instance (a r d v q : UInt64) : Reads (checkMarketSide a r d v q) := by only_rea
 instance (a r d o m : UInt64) : Reads (checkAdapterBinding a r d o m) := by only_reads [checkAdapterBinding]
 instance (a e p s : UInt64) : Reads (checkAdapterState a e p s) := by only_reads [checkAdapterState]
 instance (a r d f v : UInt64) : Reads (checkOracleSide a r d f v) := by only_reads [checkOracleSide]
-instance (e f : UInt64) : Reads (requireCurrentRound e f) := by only_reads [requireCurrentRound]
-instance (f c : UInt64) : Reads (requireNotArmed f c) := by only_reads [requireNotArmed]
+instance (e p m : UInt64) : Reads (priceRecord e p m) := by only_reads [priceRecord]
 instance (e c : UInt64) : Reads (Verifier.requireFresh e c) := by only_reads [Verifier.requireFresh]
 instance (e : UInt64) : Reads (requireEligible e) := by only_reads [requireEligible]
 instance (a b d : UInt64) : Reads (Math.mulDiv64 a b d) := ⟨fun _ _ _ h => ((Math.mulDiv64_ok_iff ..).mp h).2.2⟩
@@ -155,18 +157,10 @@ theorem matcher_bump_below {r d t : UInt64} (b : B < 2 ^ 63) : Below B (matcherB
   belows [matcherBump, seedStart, part, search] with []
 theorem numbered_bump_below {g : UInt32} {r p n t : UInt64} (b : B < 2 ^ 63) : Below B (numberedBump g r p n t) 120 := by
   belows [numberedBump, seedStart, part, search] with []
-theorem price_diff_below {e m f t : UInt64} (b : B < 2 ^ 63) : Below B (priceDiff e m f t) 160 := by
-  belows [priceDiff, seedsDiff, part] with []
-theorem reference_diff_below {e m f t : UInt64} (b : B < 2 ^ 63) : Below B (referenceDiff e m f t) 160 := by
-  belows [referenceDiff, seedsDiff, part] with []
-theorem price_record_below {e r f m : UInt64} (b : B < 2 ^ 63) : Below B (priceRecord e r f m) 160 := by
-  belows [priceRecord] with [price_diff_below]
-theorem reference_record_below {r f m : UInt64} (b : B < 2 ^ 63) : Below B (referenceRecord r f m) 160 := by
-  belows [referenceRecord] with [reference_diff_below]
-theorem evidence_below {a r d c o : UInt64} (h : o.toNat + 8 ≤ B ∧ B < 2 ^ 63) : Below B (checkEvidence a r d c o) 320 := by
+theorem evidence_below {a r d c o : UInt64} (h : o.toNat + 8 ≤ B ∧ B < 2 ^ 63) : Below B (checkEvidence a r d c o) 0 := by
   obtain ⟨h, b⟩ := h
-  belows [checkEvidence] with [price_record_below, reference_record_below]
-theorem quantities_below {p d c q : UInt64} (h : q.toNat + 32 ≤ B ∧ B < 2 ^ 63) : Below B (deriveQuantities p d c q) 0 := by
+  belows [checkEvidence] with []
+theorem quantities_below {p d c q : UInt64} (h : q.toNat + 24 ≤ B ∧ B < 2 ^ 63) : Below B (deriveQuantities p d c q) 0 := by
   obtain ⟨h, b⟩ := h
   belows [deriveQuantities] with []
 theorem read_clock_below {p : UInt64} (h : p.toNat + 40 ≤ B ∧ B < 2 ^ 63) : Below B (readClock p) 0 := by
@@ -222,9 +216,10 @@ structure Checked (arr data program : UInt64) (s a b c d : SvmState) : Prop wher
   record : poolRecord (a.readU64 (arr + 8 * 2)) (a.readU64 (arr + 8 * 0) + 88 + Rel.wrapper) a = .ok (a.readU64 (arr + 8 * 2) + 88) a
   keys : checkPoolKeys arr (a.readU64 (arr + 8 * 2) + 88) data b = .ok () b
   zeros : checkPoolZeros (a.readU64 (arr + 8 * 2) + 88) c = .ok () c
-  escrow : checkEscrow (d.readU64 (arr + 8 * 12)) (a.readU64 (arr + 8 * 0) + 88 + Rel.quoteMint) (d.readU64 (arr + 8 * 2) + 8)
+  escrow : checkEscrow (d.readU64 (arr + 8 * 11)) (a.readU64 (arr + 8 * 0) + 88 + Rel.quoteMint) (d.readU64 (arr + 8 * 2) + 8)
     releaseEscrowErrors d = .ok () d
   market : ∃ r values q e, Went 3000 s e ∧ checkMarketSide arr r data values q e = .ok () e
+  evidence : ∃ r clock out v e f, Went 3000 s e ∧ checkEvidence arr r data clock out e = .ok v f
 
 /-- **An accepted `assertGraduation` ran these checks.** At the state of each, memory at and above the stack pointer of the entry
     is as at the entry. The loader puts the accounts, their list and the instruction data there. -/
@@ -297,7 +292,7 @@ theorem graduation_checks {arr data program : UInt64} {u : Unit} {s t : SvmState
   have more {n : Nat} {x : SvmState} (w : Went n s x) (l : n ≤ 3000) : Went 3000 s x := ⟨w.low, by have := w.room; omega, w.mem⟩
   subst e7 e8 e11 e12 e2 f2 e7'
   exact ⟨_, _, _, _, ⟨more w6 (by omega), more w30 (by omega), more w30 (by omega), more w30 (by omega)⟩, ⟨_, h8⟩, h12, k1, h31, m8,
-    ⟨_, _, _, _, more w27 (by omega), h28⟩⟩
+    ⟨_, _, _, _, more w27 (by omega), h28⟩, ⟨_, _, _, _, _, _, more w22 (by omega), h23⟩⟩
 
 theorem data_read {arr i v : UInt64} {s t : SvmState} (h : Verifier.dataAt arr i s = .ok v t) :
     v = s.readU64 (arr + 8 * i) + 88 ∧ t = s := by

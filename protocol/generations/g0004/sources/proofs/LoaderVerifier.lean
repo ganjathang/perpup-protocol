@@ -135,7 +135,7 @@ structure Given (x : Instr) (s : SvmState) (arr : UInt64) (n size : Nat) : Prop 
 /-- **The four operations.** `Served x r`: `r` is the run of the function that belongs to the first byte of the instruction
     data, with the list of accounts, the place of the data and the place of the program's id as arguments. -/
 inductive Served (x : Instr) : SvmStep Unit → Prop
-  | graduation {s arr} : byteArrayRead x.data 0 = 0 → Given x s arr 14 Dat.size.toNat →
+  | graduation {s arr} : byteArrayRead x.data 0 = 0 → Given x s arr 13 Dat.size.toNat →
       Served x (assertGraduation arr x.dataAt x.programAt s)
   | release {s arr} : byteArrayRead x.data 0 = 1 → byteArrayRead x.data 11 = COMPONENTS → Given x s arr 8 12 →
       Served x (assertRelease arr x.dataAt s)
@@ -159,7 +159,7 @@ theorem shaped (b : x.Small) {input count len : UInt64} {used : Nat} {u : Unit} 
 
 /-- The part that all four share: room for the list, the place of the first account, the walk, then `rest`. -/
 theorem listed (b : x.Small) {input count bytes : UInt64} {size : Nat} (B : Block x s input 40) (all : x.metas.length = count.toNat)
-    (data : x.data.size = size) (whole : (bytes + 7) &&& 0xFFFFFFFFFFFFFFF8 = bytes) (fit : bytes.toNat = 8 * count.toNat)
+    (data : x.data.size = size) (whole : (bytes + 7) &&& 0xFFFFFFFFFFFFFFF8 = bytes) (fit : 8 * count.toNat ≤ bytes.toNat)
     (small : bytes.toNat ≤ 112) (one : 1 ≤ count.toNat) (rest : UInt64 → SolanaM Unit) :
     let run := (do let arr ← stackAlloc bytes; collect (← loadU64 input 8) arr count; rest arr) s
     Refused run ∨ ∃ arr t, Given x t arr count.toNat size ∧ Block x t input 152 ∧ run = rest arr t := by
@@ -187,7 +187,7 @@ theorem listed (b : x.Small) {input count bytes : UInt64} {size : Nat} (B : Bloc
 theorem graduation (b : x.Small) {input : UInt64} (B : Block x s input 40) (op : byteArrayRead x.data 0 = 0) :
     Refused (runGraduation input s) ∨ Served x (runGraduation input s) := by
   unfold runGraduation
-  rcases refused_or (shape input 14 Dat.size) _ s with r | ⟨_, _, h, e⟩
+  rcases refused_or (shape input 13 Dat.size) _ s with r | ⟨_, _, h, e⟩
   · exact .inl r
   obtain ⟨e1, all, size⟩ := shaped b B h
   rw [e, e1]

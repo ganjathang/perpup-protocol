@@ -145,21 +145,21 @@ theorem init_names (a : ByteArray) (size : a.size = 304) (slot time : UInt64) (b
     (byte_at a _ 1 8 0 _ (by decide) rfl (by omega) (by decide) rfl).trans (head_kind _ _ _),
     (byte_at a _ 1 8 1 _ (by decide) rfl (by omega) (by decide) rfl).trans (head_flags _ _ _ small),
     (byte_at a _ 1 8 2 _ (by decide) rfl (by omega) (by decide) rfl).trans (head_dec _ _ _ small few),
-    (byte_at a _ 5 40 0 _ (by decide) rfl (by omega) (by decide) rfl).trans (by decide),
-    pubkey_of_words (word_at a _ 6 41 _ rfl (by omega) (by decide) rfl)
-      (word_at a _ 7 49 _ rfl (by omega) (by decide) rfl) (word_at a _ 8 57 _ rfl (by omega) (by decide) rfl)
-      (word_at a _ 9 65 _ rfl (by omega) (by decide) rfl),
-    exponent_at a _ 10 rfl (by omega) rfl,
-    word_at a _ 12 109 _ rfl (by omega) (by decide) rfl,
-    word_at a _ 13 117 _ rfl (by omega) (by decide) rfl,
-    pubkey_of_words (word_at a _ 14 136 _ rfl (by omega) (by decide) rfl)
-      (word_at a _ 15 144 _ rfl (by omega) (by decide) rfl) (word_at a _ 16 152 _ rfl (by omega) (by decide) rfl)
-      (word_at a _ 17 160 _ rfl (by omega) (by decide) rfl),
-    pubkey_of_words (word_at a _ 18 168 _ rfl (by omega) (by decide) rfl)
-      (word_at a _ 19 176 _ rfl (by omega) (by decide) rfl) (word_at a _ 20 184 _ rfl (by omega) (by decide) rfl)
-      (word_at a _ 21 192 _ rfl (by omega) (by decide) rfl),
-    word_at a _ 22 232 _ rfl (by omega) (by decide) rfl,
-    word_at a _ 26 288 _ rfl (by omega) (by decide) rfl⟩
+    (byte_at a _ 6 40 0 _ (by decide) rfl (by omega) (by decide) rfl).trans (by decide),
+    pubkey_of_words (word_at a _ 7 41 _ rfl (by omega) (by decide) rfl)
+      (word_at a _ 8 49 _ rfl (by omega) (by decide) rfl) (word_at a _ 9 57 _ rfl (by omega) (by decide) rfl)
+      (word_at a _ 10 65 _ rfl (by omega) (by decide) rfl),
+    exponent_at a _ 11 rfl (by omega) rfl,
+    word_at a _ 13 109 _ rfl (by omega) (by decide) rfl,
+    word_at a _ 14 117 _ rfl (by omega) (by decide) rfl,
+    pubkey_of_words (word_at a _ 15 136 _ rfl (by omega) (by decide) rfl)
+      (word_at a _ 16 144 _ rfl (by omega) (by decide) rfl) (word_at a _ 17 152 _ rfl (by omega) (by decide) rfl)
+      (word_at a _ 18 160 _ rfl (by omega) (by decide) rfl),
+    pubkey_of_words (word_at a _ 19 168 _ rfl (by omega) (by decide) rfl)
+      (word_at a _ 20 176 _ rfl (by omega) (by decide) rfl) (word_at a _ 21 184 _ rfl (by omega) (by decide) rfl)
+      (word_at a _ 22 192 _ rfl (by omega) (by decide) rfl),
+    word_at a _ 23 232 _ rfl (by omega) (by decide) rfl,
+    word_at a _ 27 288 _ rfl (by omega) (by decide) rfl⟩
 
 theorem init_names_with (a : ByteArray) (size : a.size = 304) (slot time : UInt64) (b : Bound) (x : Looked)
     {kind : UInt64} {mint poolA poolB : Pubkey} (kind_is : b.kind = kind) (mint_is : b.mint = mint)

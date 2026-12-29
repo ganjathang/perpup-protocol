@@ -119,7 +119,7 @@ theorem in_use {n : Nat} {i : UInt64} (p : Laid x s arr n) (few : n ≤ x.metas.
   have sh := p.shows i (by omega)
   obtain ⟨own, size, mark, place⟩ := CurvePlace.record_at r (by omega) (near (p.input.acc i l) p.top).1 p.program
   have len : (x.account i.toNat).data.size = curveSize.toNat := by rw [← sh.size, size]
-  have big : curveSize.toNat = 648 := by decide
+  have big : curveSize.toNat = 688 := by decide
   rw [p.id] at own place
   refine ⟨sh.owner.symm.trans own, len, ?_, ?_⟩
   · have := sh.word (o := 0) (by rw [len]; decide)
@@ -141,7 +141,7 @@ theorem stored_phase {n : Nat} {i : UInt64} (p : Laid x s arr n) (few : n ≤ x.
     (r : Began s arr x.programAt i) :
     phaseOf (x.account i.toNat).data = some (s.readU8 (s.readU64 (arr + 8 * i) + 88 + Crv.phase)) := by
   have len := (in_use p few l r).size
-  have big : curveSize.toNat = 648 := by decide
+  have big : curveSize.toNat = 688 := by decide
   unfold phaseOf
   rw [ite_eq_right (by omega), (p.shows i (by omega)).byte (by rw [len]; decide)]
 
@@ -226,11 +226,11 @@ theorem accepted_in_use (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok (
     rw [o.op]; exact in_use p (Nat.le_of_eq o.accounts.symm) (i := 0) (by change 0 < _; omega) (finalize_record run)
 
 /-- **An accepted `openCurve`, from the loader's state**: account 1 holds no data and stands at the canonical address of an
-    offer and an epoch. The offer is the digest of the coin, the target, the curve fee and the trading fee that the instruction names
-    from the bytes 1, 59, 67 and 69 of its data on, the epoch stands at byte 33. -/
+    offer and an epoch. The offer is the digest of the coin, the target, the curve fee, the trading fee, the leverage and the price account that the instruction names
+    from the bytes 1, 59, 67, 69, 71 and 72 of its data on, the epoch stands at byte 33. -/
 theorem open_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t) (op : byteArrayRead x.data 0 = 0) :
     (x.account 1).data.size = 0 ∧ ∃ offer, CurvePlace.Offered (byteArrayReadPubkey x.data 1) (byteArrayReadU64 x.data 59)
-        (byteArrayReadU16 x.data 67) (byteArrayReadU16 x.data 69) offer ∧
+        (byteArrayReadU16 x.data 67) (byteArrayReadU16 x.data 69) (byteArrayRead x.data 71) (byteArrayReadPubkey x.data 72) offer ∧
       CurvePlace.Place x.program offer [byteArrayRead x.data 33, byteArrayRead x.data 34] (x.key 1) := by
   cases Loader.Curve.accepted_ready b h with
   | @opening s arr o run p _ =>
@@ -243,12 +243,14 @@ theorem open_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok 
     have target := p.keeps.data_word b (o := 59) (by rw [o.bytes]; decide)
     have fee := p.keeps.data_half b (o := 67) (by rw [o.bytes]; decide)
     have trading := p.keeps.data_half b (o := 69) (by rw [o.bytes]; decide)
+    have leverage := p.keeps.data_byte b (o := 71) (by rw [o.bytes]; decide)
+    have price := p.keeps.data_key b (o := 72) (by rw [o.bytes]; decide)
     have b0 := p.keeps.data_byte b (o := 33) (by rw [o.bytes]; decide)
     have b1 := p.keeps.data_byte b (o := 34) (by rw [o.bytes]; decide)
     have epoch : s.readBytes (x.dataAt + 33) 2 = [byteArrayRead x.data 33, byteArrayRead x.data 34] := by
       rw [← b0, ← b1]
       simp [SvmState.readBytes, SvmState.readU8, UInt64.add_assoc]
-    rw [coin, target, fee, trading] at offered
+    rw [coin, target, fee, trading, show s.readU8 (x.dataAt + 71) = byteArrayRead x.data 71 from leverage, price] at offered
     rw [p.id, epoch, sh.key] at place
     exact ⟨size.symm, offer, offered, place⟩
   | buying o | selling o | reopening o | sweeping o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
@@ -337,12 +339,12 @@ theorem record_in_place {x y : Instr} {t t' : SvmState} (b : x.Small) (opened : 
     (op : byteArrayRead x.data 0 = 0) (b' : y.Small) (used : entrypoint ACC_MEM_LO y.state = .ok () t')
     (later : byteArrayRead y.data 0 ≠ 0) (one : y.program = x.program) (same : y.key (curveAt (byteArrayRead y.data 0)) = x.key 1)
     (apart : ∀ offer, CurvePlace.Offered (byteArrayReadPubkey x.data 1) (byteArrayReadU64 x.data 59) (byteArrayReadU16 x.data 67)
-        (byteArrayReadU16 x.data 69) offer → MarketUse.Apart x.program
+        (byteArrayReadU16 x.data 69) (byteArrayRead x.data 71) (byteArrayReadPubkey x.data 72) offer → MarketUse.Apart x.program
       (seeds curveTag (byteArrayReadPubkey (curveOf y).data Crv.offer.toNat)
         [byteArrayRead (curveOf y).data 12, byteArrayRead (curveOf y).data 13])
       (seeds curveTag offer [byteArrayRead x.data 33, byteArrayRead x.data 34])) :
     CurvePlace.Offered (byteArrayReadPubkey x.data 1) (byteArrayReadU64 x.data 59) (byteArrayReadU16 x.data 67)
-        (byteArrayReadU16 x.data 69) (byteArrayReadPubkey (curveOf y).data Crv.offer.toNat) ∧
+        (byteArrayReadU16 x.data 69) (byteArrayRead x.data 71) (byteArrayReadPubkey x.data 72) (byteArrayReadPubkey (curveOf y).data Crv.offer.toNat) ∧
       [byteArrayRead (curveOf y).data 12, byteArrayRead (curveOf y).data 13] = [byteArrayRead x.data 33, byteArrayRead x.data 34] ∧
       CurvePlace.Place x.program (byteArrayReadPubkey (curveOf y).data Crv.offer.toNat)
         [byteArrayRead (curveOf y).data 12, byteArrayRead (curveOf y).data 13] (x.key 1) := by

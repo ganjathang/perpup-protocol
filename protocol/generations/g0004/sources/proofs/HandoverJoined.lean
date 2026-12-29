@@ -92,7 +92,7 @@ def seat (j : UInt64) : UInt64 := given.getD j.toNat 0
 structure Ran (list data : UInt64) (n a : SvmState) (arr ix id : UInt64) (space : UInt64 → Nat) (x y : SvmState) : Prop where
   run : handover arr ix id x = .ok () y
   program : readPubkey x id = readPubkey n (n.readU64 (list + 8 * 23) + 8)
-  sent : x.readU8 ix = 30 ∧ x.readU64 (ix + 1) = n.readU64 (data + 1) ∧ x.readU8 (ix + 9) = n.readU8 (data + Wrapper.Bump.pool)
+  sent : x.readU8 ix = 29 ∧ x.readU64 (ix + 1) = n.readU64 (data + 1) ∧ x.readU8 (ix + 9) = n.readU8 (data + Wrapper.Bump.pool)
   found : ∀ j : UInt64, j.toNat < 15 → Shown (n.readU64 (list + 8 * seat j)) n (nth x arr j) x
   left : ∀ j ∈ 0 :: written, Shown (nth x arr j) y (n.readU64 (list + 8 * seat j)) a
   laid : Paying x arr
@@ -121,9 +121,9 @@ theorem same_length {x : UInt64} {s t : SvmState} (h : Same x s t) (a : Account 
   have e : (x + 80).toNat = x.toNat + 80 := plus (by simp; omega)
   exact read64_same (by omega) fun b y z => h b ⟨by omega, by omega, by omega⟩
 
-theorem seats : ∀ j : UInt64, j.toNat < 15 → (seat j).toNat < 30 := by
+theorem seats : ∀ j : UInt64, j.toNat < 15 → (seat j).toNat < 29 := by
   intro j l
-  have all : ∀ k : Fin 15, (given.getD k.val 0).toNat < 30 := by decide
+  have all : ∀ k : Fin 15, (given.getD k.val 0).toNat < 29 := by decide
   exact all ⟨j.toNat, l⟩
 
 /-- **The money of a market start, from the curve's escrows to the pool.** An accepted `graduate` runs from `s` to `t`. The curve
@@ -143,7 +143,7 @@ theorem seats : ∀ j : UInt64, j.toNat < 15 → (seat j).toNat < 30 := by
     said about `t` is about the words in memory where these fields lie. That the vault, the portfolio, the market and the
     buffer receiver are still long enough for them at the end is not said. -/
 theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64} {space : UInt64 → Nat} {s n a t x y : SvmState}
-    (r : Cut arr data program ctx values clock c s n a t) (e : Start s arr) (lens : Recorded s arr 30) (who : Parties s arr)
+    (r : Cut arr data program ctx values clock c s n a t) (e : Start s arr) (lens : Recorded s arr 29) (who : Parties s arr)
     (ran : Ran arr data n a arr' ix id space x y) :
     let crv := s.readU64 (arr + 8 * 24)
     let R := s.readU64 (crv + 88 + Crv.reserve)
@@ -165,15 +165,15 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
   have g := reached_at e.toLaid first calls r.call
   obtain ⟨z1, z2, w1, w2, -, w3, w4, w5, w6⟩ := graduate_vault_delta r.run e lens who.vault
   have rule := housed_slots e.accounts.input e.spaced lens.lengths
-  have small : ∀ i ∈ opened, i.toNat < 30 := thirty (by decide)
+  have small : ∀ i ∈ opened, i.toNat < 29 := of_seats (by decide)
   have within_ := rule.sub (at_slots (l := opened) small)
-  have name (i : UInt64) (li : i.toNat < 30) := e.accounts.same g.opening.frame i li
-  have acc_ (i : UInt64) (li : i.toNat < 30) : Account (s.readU64 (arr + 8 * i)) := e.accounts.input.acc i li
-  have key (i : UInt64) (li : i.toNat < 30) :
+  have name (i : UInt64) (li : i.toNat < 29) := e.accounts.same g.opening.frame i li
+  have acc_ (i : UInt64) (li : i.toNat < 29) : Account (s.readU64 (arr + 8 * i)) := e.accounts.input.acc i li
+  have key (i : UInt64) (li : i.toNat < 29) :
       readPubkey n (s.readU64 (arr + 8 * i) + 8) = readPubkey s (s.readU64 (arr + 8 * i) + 8) :=
     g.opening.frame.key (acc_ i li) (fun y ⟨j, mj, q⟩ => by rw [q]; exact e.spaced j i (small j mj) li) within_
   -- up to the call
-  have to_n (i : UInt64) (li : i.toNat < 30) (no : i ∉ opened) : Same (s.readU64 (arr + 8 * i)) s n :=
+  have to_n (i : UInt64) (li : i.toNat < 29) (no : i ∉ opened) : Same (s.readU64 (arr + 8 * i)) s n :=
     g.opening.frame.keeps _ (acc_ i li) (e.accounts.outside e.spaced opened i li no small) within_
   have n24 := to_n 24 (by decide) (by decide)
   have n25 := to_n 25 (by decide) (by decide)
@@ -183,21 +183,21 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
       fun y ⟨j, mj, q⟩ => by rw [q]; exact who.mint j mj
   -- after the call
   have an := e.accounts.keep g.opening.frame
-  have names (i : UInt64) (li : i.toNat < 30) : a.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) :=
+  have names (i : UInt64) (li : i.toNat < 29) : a.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) :=
     (an.same g.handing.frame i li).trans (name i li)
   obtain ⟨-, rule_a⟩ := g.housed e.toLaid rule
   obtain ⟨-, -, -, -, -, -, -, -, rest, -, -⟩ := graduate_words r.after g.entered (e.spaced.of names) fun i li => by
     rw [names i li]; exact rule_a.sized _ ⟨i, li, rfl⟩
-  have to_t (i : UInt64) (li : i.toNat < 30) (no : i ∉ moved) : Same (s.readU64 (arr + 8 * i)) a t :=
+  have to_t (i : UInt64) (li : i.toNat < 29) (no : i ∉ moved) : Same (s.readU64 (arr + 8 * i)) a t :=
     rest _ (acc_ i li) fun j mj => by
       rw [names j (moved_small j mj)]
       exact ⟨fun q => no (e.accounts.distinct j i (moved_small j mj) li q ▸ mj), e.spaced j i (moved_small j mj) li⟩
   -- the call
-  have at_ (j i : UInt64) (lj : j.toNat < 15) (li : i.toNat < 30) (q : seat j = i) :
+  have at_ (j i : UInt64) (lj : j.toNat < 15) (li : i.toNat < 29) (q : seat j = i) :
       Shown (s.readU64 (arr + 8 * i)) n (nth x arr' j) x := by
     have h := ran.found j lj
     rwa [q, name i li] at h
-  have back (j i : UInt64) (mj : j ∈ 0 :: written) (li : i.toNat < 30) (q : seat j = i) :
+  have back (j i : UInt64) (mj : j ∈ 0 :: written) (li : i.toNat < 29) (q : seat j = i) :
       Shown (nth x arr' j) y (s.readU64 (arr + 8 * i)) a := by
     have h := ran.left j mj
     rwa [q, name i li] at h
@@ -236,9 +236,9 @@ theorem graduate_joined {arr data program ctx values clock c ix id arr' : UInt64
   -- the words that the Curve read
   have reserve : x.readU64 (nth x arr' 0 + 88 + Crv.reserve) = R :=
     (f0.word (by rw [q24]; decide)).trans (n24.word (acc_ 24 (by decide)) (by decide))
-  have counter (o : UInt64) (l : o.toNat + 8 ≤ 648) : x.readU64 (nth x arr' 0 + 88 + o) = s.readU64 (crv + 88 + o) :=
-    (f0.word (by rw [q24, show curveSize.toNat = 648 from rfl]; exact l)).trans (n24.word (acc_ 24 (by decide)) (by omega))
-  have counted (o : UInt64) (l : o.toNat + 8 ≤ 648) : CurveRecord.at_ x (nth x arr' 0) o = CurveRecord.at_ s crv o :=
+  have counter (o : UInt64) (l : o.toNat + 8 ≤ 688) : x.readU64 (nth x arr' 0 + 88 + o) = s.readU64 (crv + 88 + o) :=
+    (f0.word (by rw [q24, show curveSize.toNat = 688 from rfl]; exact l)).trans (n24.word (acc_ 24 (by decide)) (by omega))
+  have counted (o : UInt64) (l : o.toNat + 8 ≤ 688) : CurveRecord.at_ x (nth x arr' 0) o = CurveRecord.at_ s crv o :=
     congrArg UInt64.toNat (counter o l)
   have whole : CurveRecord.kept x (nth x arr' 0) = K := by
     unfold CurveRecord.kept

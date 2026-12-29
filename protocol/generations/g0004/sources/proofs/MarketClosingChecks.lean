@@ -50,9 +50,9 @@ def makes (t : Percolator.Core.Impl.CreateMarket.Terms) : CreateMarket.Call wher
   unlinked := unlinked_nil
 
 /-- The same with the terms of a reservation, at the highest trading fee. -/
-def made : CreateMarket.Call := makes (asked 750 Policy.MARKET_TRADE_FEE_MAX_BPS reward pool abiWOwnerKey)
+def made : CreateMarket.Call := makes (asked 750 Policy.MARKET_TRADE_FEE_MAX_BPS 3 reward pool abiWOwnerKey)
 
-theorem made_terms : made.terms = asked 750 Policy.MARKET_TRADE_FEE_MAX_BPS reward pool abiWOwnerKey := by
+theorem made_terms : made.terms = asked 750 Policy.MARKET_TRADE_FEE_MAX_BPS 3 reward pool abiWOwnerKey := by
   refine (Percolator.Core.Impl.CreateMarket.Terms.mk.injEq ..).mpr ?_
   repeat' apply And.intro
   all_goals decide +kernel

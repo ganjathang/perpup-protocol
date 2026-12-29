@@ -10,7 +10,7 @@ set_option autoImplicit false
 
 namespace PerpUpG0004.GraduationSpec
 
-/-- The depth risk `D`: 15% of the depth of both venues. -/
+/-- The depth risk `D`: 15% of the depth. -/
 def risk (depth : Nat) : Nat := depth * 15 / 100
 
 /-- The ceiling of a market. -/
@@ -28,18 +28,6 @@ theorem reservation_fits (price depth : Nat) :
 /-- The base capacity `C0` of the matcher, from the pool's cash and the depth risk. -/
 def base (price depth cash : Nat) : Nat :=
   min 10000000000000 (min cash (risk depth) * 1000000 / (15 * price))
-
-/-- The ceiling of the matcher. -/
-def maxOi (price depth cash : Nat) : Nat := min 10000000000000 (base price depth cash * 2)
-
-/-- A pool with capacity has a matcher ceiling. -/
-theorem maxOi_pos {price depth cash : Nat} (h : base price depth cash ≠ 0) : maxOi price depth cash ≠ 0 := by
-  unfold maxOi; omega
-
-/-- The matcher's ceiling is at least the base capacity. -/
-theorem base_le_maxOi (price depth cash : Nat) : base price depth cash ≤ maxOi price depth cash := by
-  have h : base price depth cash ≤ 10000000000000 := Nat.min_le_left _ _
-  unfold maxOi; omega
 
 /-- A larger cash balance never gives a smaller base capacity. -/
 theorem base_mono_cash (price depth : Nat) {a b : Nat} (h : a ≤ b) : base price depth a ≤ base price depth b := by

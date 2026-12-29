@@ -63,7 +63,7 @@ def refused (r : SvmStep Unit) : Option UInt64 :=
 
 /-- The premises of `pool_starts_once` and `market_starts_once` about the state, the bank and the history hold together. The two
     lists of seeds are the same one here, for which `Apart` holds. -/
-theorem use_met : ∃ s : SvmState, Laid s arr ∧ Near s data ∧ Near s prog ∧ Loaded (bank 0) s arr 30 ∧
+theorem use_met : ∃ s : SvmState, Laid s arr ∧ Near s data ∧ Near s prog ∧ Loaded (bank 0) s arr 29 ∧
     readPubkey s prog = wrapperKey ∧ wrapperKey ≠ LpSteps.tokenProgram ∧ Distinct poolKey tillKey ∧
     Fresh wrapperKey poolKey tillKey (bank 0) ∧ History wrapperKey poolKey tillKey (bank 0) (bank 0) ∧
     ∀ x, Apart wrapperKey x x := by

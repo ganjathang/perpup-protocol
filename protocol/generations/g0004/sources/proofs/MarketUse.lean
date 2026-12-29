@@ -399,14 +399,14 @@ theorem check_addresses_writes {arr program keys : UInt64} {u : Unit} {s t : Svm
   exact w5
 
 /-- The same for a run cut into its parts: the pool is the first address in the block `keys` when the market is created. The block
-    lies above the stack in use then. The trading fee is the one in the curve's record at the entry. -/
-theorem reserved_run {arr data program keys c ceiling fee buf seeds' : UInt64} {s m n x t : SvmState}
-    (run : ReservationProofs.ReserveRun arr data program keys c ceiling fee buf seeds' s m n x t)
+    lies above the stack in use then. The curve's record is that of account 5. -/
+theorem reserved_run {arr data program keys c ceiling fee lev buf seeds' : UInt64} {s m n x t : SvmState}
+    (run : ReservationProofs.ReserveRun arr data program keys c ceiling fee lev buf seeds' s m n x t)
     (a : ReservationProofs.Ten s arr) (nd : Near s data) (ng : Near s program) :
     IsCurve s (role s arr 5) ∧ Serves (readPubkey s program) (nameOf s arr 5) (epochOf s (role s arr 5))
       (s.readU64 (data + 1)) (readPubkey m (keys + Keys.pool)) (nameOf s arr 1) ∧
       m.stackSp.toNat ≤ keys.toNat ∧ keys.toNat + 184 = s.stackSp.toNat ∧
-      fee = s.readU64 (role s arr 5 + 88 + Crv.tradingFeeBps) := by
+      c = role s arr 5 + 88 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := a.top; have room := a.room
   have d1 := nd.1; have d2 := nd.2; have g1 := ng.1; have g2 := ng.2
@@ -451,10 +451,6 @@ theorem reserved_run {arr data program keys c ceiling fee buf seeds' : UInt64} {
     · exact (u1.word n5.1 (o := 88) (by decide)).symm.trans (eq_of_beq mark)
   subst same
   past h
-  take_step fee' v q6 at h
-  obtain ⟨paid, same⟩ := load64_ok.mp q6
-  subst same
-  rw [ec, u1.word n5.2 (o := Crv.tradingFeeBps) (by decide)] at paid
   take_step a5 v5 q5 at h
   obtain ⟨e5, same⟩ := GraduationProofs.acc_ok.mp q5
   rw [same] at h
@@ -465,13 +461,12 @@ theorem reserved_run {arr data program keys c ceiling fee buf seeds' : UInt64} {
   take_step _x v3 h3 at h
   obtain ⟨z, zm⟩ := pure_ok.mp h
   injection z with z1 z2
-  injection z2 with _ z2
-  injection z2 with _ z2
-  rw [← z2] at paid
-  clear h z2
+  injection z2 with z2 _
+  clear h
   replace z1 := z1.symm; replace zm := zm.symm
   subst z1 zm
   refine ⟨curve, ?_⟩
+  subst z2
   subst ec
   unfold derivePool at h2
   take_step _x w1 q1 at h2
@@ -509,7 +504,7 @@ theorem reserved_run {arr data program keys c ceiling fee buf seeds' : UInt64} {
   have last : readPubkey v3 (k + Keys.pool) = readPubkey w1 (k + Keys.pool) :=
     (writes_key rest (by rw [o0]; omega) (fun x l r z => by have := z.1; rw [o0] at r; omega) (by rw [o0]; omega)).trans pool
   rw [last]
-  refine ⟨⟨?_, ?_⟩, by have := rest.low; omega, e, paid⟩
+  refine ⟨⟨?_, ?_⟩, by have := rest.low; omega, e, rfl⟩
   · rwa [u1.key (p := program) (by omega) (by omega), u1.key (p := role s arr 5 + 8) (by omega) (by omega),
       uses_bytes u1 (p := role s arr 5 + 88 + Crv.epoch) (by omega) (by omega)] at first
   · have id : readPubkey v2 program = readPubkey s program := key_same (by omega) fun x l _ => high2 x (by omega)
@@ -528,7 +523,7 @@ theorem reserved_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h 
     (a : ReservationProofs.Ten s arr) (nd : Near s data) (ng : Near s program) :
     IsCurve s (role s arr 5) ∧ ∃ P, Serves (readPubkey s program) (nameOf s arr 5) (epochOf s (role s arr 5))
       (s.readU64 (data + 1)) P (nameOf s arr 1) := by
-  obtain ⟨keys, c, ceiling, fee, buf, seeds', m, n, x, run⟩ := ReservationProofs.reservation_run h
+  obtain ⟨keys, c, ceiling, fee, lev, buf, seeds', m, n, x, run⟩ := ReservationProofs.reservation_run h
   obtain ⟨curve, serves, -⟩ := reserved_run run a nd ng
   exact ⟨curve, _, serves⟩
 
@@ -628,7 +623,7 @@ theorem addresses_at {ctx arr data program : UInt64} {u : Unit} {s t : SvmState}
       (s.readU64 (data + reservationAt)) (nameOf s arr 1) (nameOf s arr 12) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := b.top
-  have near_ (i : UInt64) (li : i.toNat < 30) : Near s (role s arr i) := (near (a.input.acc i li) top).1
+  have near_ (i : UInt64) (li : i.toNat < 29) : Near s (role s arr i) := (near (a.input.acc i li) top).1
   unfold checkAddresses at h
   take_step list v0 q at h
   obtain ⟨el, same⟩ := load64_ok.mp q
@@ -735,7 +730,7 @@ theorem graduated_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h
   take_step _x v11 ad at first
   clear first
   have i := e.accounts.input
-  have near_ (j : UInt64) (lj : j.toNat < 30) : Near s (role s arr j) ∧ Near s (role s arr j + 88) := near (i.acc j lj) top
+  have near_ (j : UInt64) (lj : j.toNat < 29) : Near s (role s arr j) ∧ Near s (role s arr j + 88) := near (i.acc j lj) top
   have w4 := stored64 d4 (by omega)
   have u9 : Uses 160 s v10 := us.wrote w4 (by omega)
   have name23 : nameOf s arr 23 = curveProgram := by
@@ -771,7 +766,7 @@ theorem graduated_for {arr data program : UInt64} {u : Unit} {s t : SvmState} (h
   have r := addresses_at ad blocks ⟨i.keep u9.ran, fun x y lx ly q => e.accounts.distinct x y lx ly (by
     rwa [i.same u9.ran x lx, i.same u9.ran y ly] at q)⟩ (by
     rw [show role v10 arr 24 = role s arr 24 from i.same u9.ran 24 (by decide)]; exact asks) (by omega) (low nd) (low ng)
-  have nm (j : UInt64) (lj : j.toNat < 30) : nameOf v10 arr j = nameOf s arr j := by
+  have nm (j : UInt64) (lj : j.toNat < 29) : nameOf v10 arr j = nameOf s arr j := by
     unfold nameOf role
     rw [i.same u9.ran j lj]
     exact u9.name (near_ j lj).1 (by decide)
@@ -838,7 +833,7 @@ variable {W P E : Pubkey} {A B : Bank} {arr data program : UInt64} {u : Unit} {s
 /-- **A pool starts once.** After any history of a pool, no accepted `graduate` that begins with the accounts as they are stored
     creates it again: account 1 of such a run is another one. -/
 theorem pool_starts_once (ne : W ≠ LpSteps.tokenProgram) (far : Distinct P E) (start : Fresh W P E A) (past : History W P E A B)
-    (h : graduate arr data program s = .ok u t) (e : Laid s arr) (loaded : Loaded B s arr 30) : nameOf s arr 1 ≠ P := by
+    (h : graduate arr data program s = .ok u t) (e : Laid s arr) (loaded : Loaded B s arr 29) : nameOf s arr 1 ≠ P := by
   intro q
   have f := (fresh_stays ne far start past).1
   obtain ⟨ctx, values, clock, c, a, run⟩ := graduation_run h
@@ -861,7 +856,7 @@ theorem market_starts_once {arr' data' program' : UInt64} {u' : Unit} {s' t' : S
     (made : graduate arr' data' program' s' = .ok u' t') (e' : Laid s' arr') (nd' : Near s' data') (ng' : Near s' program')
     (own : readPubkey s' program' = W) (pool : nameOf s' arr' 1 = P) (ne : W ≠ LpSteps.tokenProgram) (far : Distinct P E)
     (start : Fresh W P E A) (past : History W P E A B) (h : graduate arr data program s = .ok u t) (e : Laid s arr)
-    (nd : Near s data) (ng : Near s program) (id : readPubkey s program = W) (loaded : Loaded B s arr 30)
+    (nd : Near s data) (ng : Near s program) (id : readPubkey s program = W) (loaded : Loaded B s arr 29)
     (markets : Apart W (seeds marketTag P (u64ToLeBytes (s'.readU64 (data' + reservationAt))))
       (seeds marketTag (nameOf s arr 1) (u64ToLeBytes (s.readU64 (data + reservationAt))))) :
     nameOf s arr 12 ≠ nameOf s' arr' 12 := by

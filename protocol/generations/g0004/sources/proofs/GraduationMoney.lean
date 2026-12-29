@@ -153,10 +153,10 @@ theorem matcher_seeds_wrote {p ctx : UInt64} {u : Unit} {s t : SvmState} (h : ma
 /-- The accounts at the positions `l` of the list at `arr`, as the state `s` names them. -/
 def At (s : SvmState) (arr : UInt64) (l : List UInt64) (y : UInt64) : Prop := ∃ i ∈ l, y = s.readU64 (arr + 8 * i)
 
-/-- The thirty accounts of `Graduate`, each named once. -/
+/-- The twenty-nine accounts of `Graduate`, each named once. -/
 structure Accounts (s : SvmState) (arr : UInt64) : Prop where
-  input : Input s arr 30
-  distinct : ∀ i j : UInt64, i.toNat < 30 → j.toNat < 30 → s.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * j) → i = j
+  input : Input s arr 29
+  distinct : ∀ i j : UInt64, i.toNat < 29 → j.toNat < 29 → s.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * j) → i = j
 
 /-- The words of the program's block `ctx` name the list `arr`; block and list are part of the stack in use. -/
 structure Blocks (s : SvmState) (ctx arr : UInt64) : Prop where
@@ -165,7 +165,7 @@ structure Blocks (s : SvmState) (ctx arr : UInt64) : Prop where
   high : ctx.toNat + 64 ≤ ACC_MEM_LO.toNat
   list : s.readU64 (ctx + Ctx.list) = arr
 
-theorem slot {s : SvmState} {arr : UInt64} (h : Input s arr 30) (i : UInt64) (l : i.toNat < 30) :
+theorem slot {s : SvmState} {arr : UInt64} (h : Input s arr 29) (i : UInt64) (l : i.toNat < 29) :
     s.stackSp.toNat ≤ (arr + 8 * i).toNat ∧ (arr + 8 * i).toNat + 8 ≤ ACC_MEM_LO.toNat := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have a := h.low; have b := h.high
@@ -174,7 +174,7 @@ theorem slot {s : SvmState} {arr : UInt64} (h : Input s arr 30) (i : UInt64) (l 
   omega
 
 theorem Accounts.same {K : UInt64 → Prop} {k : Nat} {s t : SvmState} {arr : UInt64} (h : Accounts s arr) (f : Frame K k s t)
-    (i : UInt64) (l : i.toNat < 30) : t.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) :=
+    (i : UInt64) (l : i.toNat < 29) : t.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) :=
   f.word (slot h.input i l).1 (slot h.input i l).2
 
 theorem Accounts.keep {K : UInt64 → Prop} {k : Nat} {s t : SvmState} {arr : UInt64} (h : Accounts s arr) (f : Frame K k s t) :
@@ -200,8 +200,8 @@ theorem Blocks.keep {K : UInt64 → Prop} {k : Nat} {s t : SvmState} {ctx arr : 
     exact l
 
 /-- An account that none of the positions `l` names is none of those accounts, and lies beside each. -/
-theorem Accounts.outside {room : UInt64 → Nat} {s : SvmState} {arr : UInt64} (h : Accounts s arr) (space : Spaced room s arr 30) (l : List UInt64) (i : UInt64) (li : i.toNat < 30)
-    (no : i ∉ l) (small : ∀ j ∈ l, j.toNat < 30) :
+theorem Accounts.outside {room : UInt64 → Nat} {s : SvmState} {arr : UInt64} (h : Accounts s arr) (space : Spaced room s arr 29) (l : List UInt64) (i : UInt64) (li : i.toNat < 29)
+    (no : i ∉ l) (small : ∀ j ∈ l, j.toNat < 29) :
     ∀ y, At s arr l y → y ≠ s.readU64 (arr + 8 * i) ∧ Beside room y (s.readU64 (arr + 8 * i)) := by
   rintro y ⟨j, m, rfl⟩
   have lj := small j m
@@ -221,14 +221,14 @@ theorem among {l k : List UInt64} (h : l.all (fun i => k.contains i) = true) : �
 
 /-- One framed stretch after another; the second is given accounts at positions that the first names already. -/
 theorem frame_next {arr : UInt64} {K l : List UInt64} {j k : Nat} {s t u : SvmState} (acc : Accounts s arr)
-    (a : Frame (At s arr K) j s t) (b : Frame (At t arr l) k t u) (sub : ∀ i ∈ l, i ∈ K) (small : ∀ i ∈ K, i.toNat < 30) :
+    (a : Frame (At s arr K) j s t) (b : Frame (At t arr l) k t u) (sub : ∀ i ∈ l, i ∈ K) (small : ∀ i ∈ K, i.toNat < 29) :
     Frame (At s arr K) (j + k) s u :=
   a.trans (b.mono fun _ ⟨i, m, e⟩ => ⟨i, sub i m, e.trans (acc.same a i (small i (sub i m)))⟩)
 
 /-- The same with the accounts that the stretches may write. -/
 theorem guard_next {arr : UInt64} {K W l w : List UInt64} {j k : Nat} {s t u : SvmState} (acc : Accounts s arr)
     (a : Guard (At s arr K) (At s arr W) j s t) (b : Guard (At t arr l) (At t arr w) k t u) (sub : ∀ i ∈ l, i ∈ K)
-    (sub' : ∀ i ∈ w, i ∈ W) (small : ∀ i ∈ K, i.toNat < 30) (all : ∀ i ∈ W, i ∈ K) :
+    (sub' : ∀ i ∈ w, i ∈ W) (small : ∀ i ∈ K, i.toNat < 29) (all : ∀ i ∈ W, i ∈ K) :
     Guard (At s arr K) (At s arr W) (j + k) s u :=
   a.trans (b.mono (fun _ ⟨i, m, e⟩ => ⟨i, sub i m, e.trans (acc.same a.frame i (small i (sub i m)))⟩)
     (fun _ ⟨i, m, e⟩ => ⟨i, sub' i m, e.trans (acc.same a.frame i (small i (all i (sub' i m))))⟩) a.sub)
@@ -238,8 +238,8 @@ theorem old_word {s s0 u : SvmState} {b i p : UInt64} {n size : Nat} {l : List S
     (e : b.toNat + size = s.stackSp.toNat) (le : n ≤ size) (h : s.stackSp.toNat ≤ p.toNat) (k : p.toNat + 8 ≤ 2 ^ 64) :
     u.readU64 p = s.readU64 p := (f.word (by omega) k).trans (us.r64 h k)
 
-theorem listed_word {s s0 u : SvmState} {arr b i j : UInt64} {n size : Nat} {l : List Seat} (inp : Input s arr 30) (us : Uses size s s0)
-    (f : Filled s0 u b i n l) (e : b.toNat + size = s.stackSp.toNat) (le : n ≤ size) (lj : j.toNat < 30) :
+theorem listed_word {s s0 u : SvmState} {arr b i j : UInt64} {n size : Nat} {l : List Seat} (inp : Input s arr 29) (us : Uses size s s0)
+    (f : Filled s0 u b i n l) (e : b.toNat + size = s.stackSp.toNat) (le : n ≤ size) (lj : j.toNat < 29) :
     u.readU64 (arr + 8 * j) = s.readU64 (arr + 8 * j) := by
   have := slot inp j lj
   have : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -265,7 +265,7 @@ macro "seat " m:ident i:ident u:ident v:ident " at " h:ident hh:ident : tactic =
 /-! ### The calls after the handover -/
 
 theorem deposit_guard {ctx arr target source amount j k : UInt64} {op : UInt8} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr)
-    (a : Accounts s arr) (room : 744 ≤ s.stackSp.toNat) (lj : j.toNat < 30) (lk : k.toNat < 30)
+    (a : Accounts s arr) (room : 744 ≤ s.stackSp.toNat) (lj : j.toNat < 29) (lk : k.toNat < 29)
     (tg : target = s.readU64 (arr + 8 * j)) (so : source = s.readU64 (arr + 8 * k))
     (h : callDeposit ctx target source op amount s = .ok u t) :
     Guard (At s arr [j, k, 1, 3, 7, 10, 11]) (At s arr [j, k, 11]) 744 s t := by
@@ -532,20 +532,20 @@ theorem close_guard {ctx arr : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s
   · exact ⟨⟨at_mem (by simp), fun z => by first | exact absurd rfl z | exact at_mem (by simp)⟩, a.input.acc 1 (by decide)⟩
 
 theorem init_matcher_guard {ctx arr values : UInt64} {u : Unit} {s t : SvmState} (b : Blocks s ctx arr) (a : Accounts s arr)
-    (room : 640 ≤ s.stackSp.toNat) (h : callInitMatcher ctx arr values s = .ok u t) :
-    Guard (At s arr [16]) (At s arr [16]) 640 s t := by
+    (room : 672 ≤ s.stackSp.toNat) (h : callInitMatcher ctx arr values s = .ok u t) :
+    Guard (At s arr [16]) (At s arr [16]) 672 s t := by
   unfold callInitMatcher at h
   simp only [entry, keyAt, dataAt, Wrapper.acc, bind_assoc, pure_bind] at h
   have next := bind_ok.mp h
   clear h
   obtain ⟨buf, s0, al, h⟩ := next
   have hh := setting_ok al
-  obtain ⟨e, -, us⟩ := alloc_ok al (by decide) (show (640 : UInt64).toNat ≤ s.stackSp.toNat from room)
-  have n : (640 : UInt64).toNat = 640 := rfl
+  obtain ⟨e, -, us⟩ := alloc_ok al (by decide) (show (672 : UInt64).toNat ≤ s.stackSp.toNat from room)
+  have n : (672 : UInt64).toNat = 672 := rfl
   rw [n] at e us
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := b.top
-  have w : buf.toNat + 640 < 2 ^ 64 := by omega
+  have w : buf.toNat + 672 < 2 ^ 64 := by omega
   have f0 : Filled s0 s0 buf 72 128 [] := .start
   nx a1 v1 g1 at h hh
   obtain ⟨rfl, rfl⟩ := load64_ok.mp g1
@@ -553,8 +553,8 @@ theorem init_matcher_guard {ctx arr values : UInt64} {u : Unit} {s t : SvmState}
   nx _x v3 i1 at h hh
   have f1 := f0.add m1 i1 (a' := s.readU64 (arr + 8 * 16)) (listed_word a.input us f0 e (by omega) (by decide)) rfl ⟨rfl, rfl, by simp, by simp⟩ (by omega)
   have q : (buf + 200).toNat = buf.toNat + 200 := plus (by simp; omega)
-  have r : Rest buf 200 640 v3 v3 := .refl
-  have i64 (x : SvmState) (o v : UInt64) (lo : o.toNat ≤ 88) : Wrote (buf.toNat + 200) 96 x (x.writeU64 (buf + 200 + o) v) := by
+  have r : Rest buf 200 672 v3 v3 := .refl
+  have i64 (x : SvmState) (o v : UInt64) (lo : o.toNat ≤ 88) : Wrote (buf.toNat + 200) 128 x (x.writeU64 (buf + 200 + o) v) := by
     rw [← q]; exact in64 (by omega) (by omega)
   have o0 : (0 : UInt64).toNat = 0 := rfl
   have o8 : (8 : UInt64).toNat = 8 := rfl
@@ -571,7 +571,7 @@ theorem init_matcher_guard {ctx arr values : UInt64} {u : Unit} {s t : SvmState}
   nx k15 v5 g2 at h hh
   obtain rfl := load64_same g2
   nx _x v6 d1 at h hh
-  have r := r.wrote (copy_wrote d1 (n := 96) (by omega) (by omega)) (by omega)
+  have r := r.wrote (copy_wrote d1 (n := 128) (by omega) (by omega)) (by omega)
   nx _x v7 g3 at h hh
   obtain rfl := load64_same g3
   nx x40 v8 g4 at h hh
@@ -604,12 +604,16 @@ theorem init_matcher_guard {ctx arr values : UInt64} {u : Unit} {s t : SvmState}
   obtain rfl := store64_ok.mp d8
   have r := r.wrote (i64 _ 88 x88 (by omega)) (by omega)
   nx k6 v19 g8 at h hh
-  obtain ⟨-, rfl⟩ := load64_ok.mp g8
+  obtain rfl := load64_same g8
+  nx _x v19' d9 at h hh
+  have r := r.wrote (copy_wrote d9 (n := 128) (by decide) (by omega)) (by omega)
+  nx k6 v19'' g9 at h hh
+  obtain ⟨-, rfl⟩ := load64_ok.mp g9
   nx _x v20 hd at h hh
   have r := r.wrote (head_ok hd (by omega)).2 (by omega)
   have head := (head_ok hd (by omega)).1
   nx _x v21 ms at h hh
-  have q1 : (buf + 320).toNat = buf.toNat + 320 := plus (by simp; omega)
+  have q1 : (buf + 352).toNat = buf.toNat + 352 := plus (by simp; omega)
   have r := r.wrote (matcher_seeds_wrote ms (by omega)) (by omega)
   have head := head_behind head (matcher_seeds_wrote ms (by omega)) (by omega) (by omega)
   nx seeds v22 sg at h hh
@@ -665,8 +669,6 @@ theorem pool_keys_wrote {arr p : UInt64} {u : Unit} {s t : SvmState} (h : poolKe
     Wrote (p.toNat + 8) 632 s t := by
   unfold poolKeys keyAt Wrapper.acc at h
   simp only [bind_assoc, pure_bind] at h
-  rd h
-  cp h w
   rd h
   cp h w
   rd h
@@ -817,7 +819,7 @@ theorem write_pool_frame {ctx arr values clock : UInt64} {u : Unit} {s t : SvmSt
 
 /-! ### From the handover to the end -/
 
-/-- What the program has on its stack in the state `a` that the handover leaves: the list of the thirty accounts, the
+/-- What the program has on its stack in the state `a` that the handover leaves: the list of the twenty-nine accounts, the
     block that names the list and the curve record, and below it the block for the two snapshots. -/
 structure Entered (a : SvmState) (ctx arr values c : UInt64) : Prop where
   accounts : Accounts a arr
@@ -835,7 +837,7 @@ def moved : List UInt64 := [0, 1, 3, 7, 8, 10, 11, 12, 15, 16, 19]
 /-- Those of them that a call may write, and the pool record. -/
 def altered : List UInt64 := [0, 1, 8, 11, 12, 15, 16, 19]
 
-theorem moved_small : ∀ i ∈ moved, i.toNat < 30 := by
+theorem moved_small : ∀ i ∈ moved, i.toNat < 29 := by
   intro i m
   simp only [moved, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
@@ -850,12 +852,12 @@ theorem at_slots {s : SvmState} {arr : UInt64} {n : Nat} {l : List UInt64} (smal
   fun _ ⟨i, m, q⟩ => ⟨i, small i m, q⟩
 
 /-- The positions of a list taken from `moved` are accounts of the instruction. -/
-theorem few (l : List UInt64) (h : l.all (fun i => moved.contains i) = true) : ∀ i ∈ l, i.toNat < 30 := fun i m =>
+theorem few (l : List UInt64) (h : l.all (fun i => moved.contains i) = true) : ∀ i ∈ l, i.toNat < 29 := fun i m =>
   moved_small i (within l h i m)
 
 theorem deposits_guard {ctx arr values : UInt64} {w z : SvmState} (b : Blocks w ctx arr) (a : Accounts w arr)
     (room : 100000 ≤ w.stackSp.toNat) (h : Deposits ctx arr values w z) :
-    Guard (At w arr moved) (At w arr altered) 3320 w z := by
+    Guard (At w arr moved) (At w arr altered) 3352 w z := by
   obtain ⟨d1, d2, d3, d4, buffer, reserve, c1, c2, c3, c4, c5⟩ := h
   have f1 := (deposit_guard (j := 12) (k := 19) b a (by omega) (by decide) (by decide) rfl rfl c1).mono
     (L := At w arr moved) (V := At w arr altered)
@@ -957,7 +959,7 @@ theorem GraduationRun.unique {arr data program ctx values clock c ctx' values' c
     in 64-bit arithmetic, without a condition on the sums. -/
 theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64} {a t : SvmState}
     (run : afterHandover arr ctx values clock c a = .ok () t) (e : Entered a ctx arr values c)
-    (space : Spaced room a arr 30) (lens : Lengths room a arr 30) :
+    (space : Spaced room a arr 29) (lens : Lengths room a arr 29) :
     held a arr 8 tokenAmount = a.readU64 (c + Crv.capitalPaid) ∧
       held a arr 19 tokenAmount = a.readU64 (c + Crv.bufferPaid) ∧
       later a t arr 19 tokenAmount = 0 ∧
@@ -1041,11 +1043,11 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
     rw [ew]
     exact (fresh.also ((wrote64 a2 (by omega)).wide (by omega) (by omega))).also ((wrote64 _ (by omega)).wide (by omega) (by omega))
   have handled : settingOf w = settingOf a := by
-    obtain ⟨_, _, _, e2⟩ := capacity_ok capacity
+    obtain ⟨_, _, e2⟩ := capacity_ok capacity
     rw [ew, e2]; rfl
   have old (q : UInt64) (lq : q.toNat + 8 ≤ values.toNat ∨ values.toNat + 56 ≤ q.toNat) (fit : q.toNat + 8 ≤ 2 ^ 64) :
       w.readU64 q = a.readU64 q := stored.r64 (by omega) fit
-  have listed (i : UInt64) (li : i.toNat < 30) : w.readU64 (arr + 8 * i) = a.readU64 (arr + 8 * i) := by
+  have listed (i : UInt64) (li : i.toNat < 29) : w.readU64 (arr + 8 * i) = a.readU64 (arr + 8 * i) := by
     have at_ := slot e.accounts.input i li
     have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
     have e2 : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by rw [plus (by omega), e1]
@@ -1081,7 +1083,7 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
     ((housed_slots e.accounts.input space lens).low handled fun y l => stored.mem y (by omega)).sub <| by
       rintro _ ⟨i, mi, rfl⟩
       exact ⟨i, moved_small i mi, listed i (moved_small i mi)⟩
-  have space_w : Spaced room w arr 30 := space.of listed
+  have space_w : Spaced room w arr 29 := space.of listed
   have curve_account := e.accounts.input.acc 24 (by decide)
   have record : Same (a.readU64 (arr + 8 * 24)) w z := by
     refine run.keeps _ curve_account (fun y m => ?_) rule_w
@@ -1103,13 +1105,13 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
         rw [run.word (by rw [stored.sp]; omega) (by omega), old _ (Or.inr (by omega)) (by omega)]
         exact e.curve
       list := fun i hi => by
-        have li : i.toNat < 30 := by rcases hi with rfl | rfl | rfl | rfl | rfl <;> decide
+        have li : i.toNat < 29 := by rcases hi with rfl | rfl | rfl | rfl | rfl <;> decide
         rw [accounts.same run i li, listed i li]
       buffer := run.word (by rw [stored.sp]; omega) (by omega)
       vault := run.word (by rw [stored.sp]; omega) (by omega)
       capital := in_record Crv.capitalPaid (by decide) z record
       paid := in_record Crv.bufferPaid (by decide) z record }
-  have held2 (i o : UInt64) (li : i.toNat < 30) (lo_ : o.toNat ≤ 4096) : held a2 arr i o = held a arr i o := by
+  have held2 (i o : UInt64) (li : i.toNat < 29) (lo_ : o.toNat ≤ 4096) : held a2 arr i o = held a arr i o := by
     have at_ := slot e.accounts.input i li
     have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
     have e2 : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by rw [plus (by omega), e1]
@@ -1158,9 +1160,9 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
     frame_next accounts_z close write (fun i m => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
       exact Or.inr (Or.inr m)) (few [8, 0, 1] (by decide))
-  have whole : Frame (At w arr moved) 3768 w t :=
+  have whole : Frame (At w arr moved) 3800 w t :=
     (frame_next accounts run tail (within [8, 0, 1] (by decide)) moved_small).more (by omega)
-  have at_end (i o : UInt64) (li : i.toNat < 30) (no : i ∉ [8, 0, 1]) (lo_ : o.toNat ≤ 4096) :
+  have at_end (i o : UInt64) (li : i.toNat < 29) (no : i ∉ [8, 0, 1]) (lo_ : o.toNat ≤ 4096) :
       later a t arr i o = held z1 arr i o := by
     have ai := accounts_z.input.acc i li
     have kept : Same (z1.readU64 (arr + 8 * i)) z1 t :=
@@ -1195,7 +1197,7 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
       exact ⟨i, mi, listed i (moved_small i mi)⟩
     refine (same_w x ax).trans (ending.spares space x ax (fun y ⟨i, mi, q⟩ => ?_) rule' fun y ⟨i, mi, q⟩ => ?_)
     · rw [q, listed i (moved_small i mi)]; exact beside _ (at_mem mi)
-    · have li : i.toNat < 30 := few altered (by decide) i mi
+    · have li : i.toNat < 29 := few altered (by decide) i mi
       rw [q, listed i li, key x ax, key _ (e.accounts.input.acc i li)]
       exact others _ (at_mem mi)
   · have name : z2.readU64 (arr + 8 * 1) = a.readU64 (arr + 8 * 1) :=
@@ -1211,7 +1213,7 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
 
 /-- **The money of the market start, from the handover to the end of an accepted `Graduate`.** Let `a` be the state of the real run (`GraduationRun`) that
     the handover leaves, `buffer` the market's buffer and `vault` the balance of Core's vault in it. If the program still
-    has on its stack what it wrote there (`Entered`, a premise), the thirty accounts lie beside each other (`Spaced`), `a`
+    has on its stack what it wrote there (`Entered`, a premise), the twenty-nine accounts lie beside each other (`Spaced`), `a`
     records their lengths (`Lengths`) and the sums fit in a word, then at the
     end:
 
@@ -1222,7 +1224,7 @@ theorem graduate_words {room : UInt64 → Nat} {arr ctx values clock c : UInt64}
     and Core's account 10 that lies beside these keeps its header except lamports and its first 4,104 data bytes. -/
 theorem graduate_money {room : UInt64 → Nat} {arr data program ctx values clock c : UInt64} {s a t : SvmState}
     (run : GraduationRun arr data program ctx values clock c s a t) (e : Entered a ctx arr values c)
-    (space : Spaced room a arr 30) (lens : Lengths room a arr 30)
+    (space : Spaced room a arr 29) (lens : Lengths room a arr 29)
     (fits : (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.capitalPaid)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64)
     (pot : (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64) :
     (held a arr 8 tokenAmount).toNat = (a.readU64 (c + Crv.capitalPaid)).toNat ∧
@@ -1280,11 +1282,11 @@ theorem still_sized {room : UInt64 → Nat} {base : SvmState} {l : List (UInt64 
     (none_ : (still base l).readU64 (y + 80) = 0) : Sized room (still base l) y :=
   ⟨0, still_record base l y, by rw [none_]; decide, by simpa using large⟩
 
-theorem row_apart {i j : UInt64} (li : i.toNat < 30) (lj : j.toNat < 30) :
+theorem row_apart {i j : UInt64} (li : i.toNat < 29) (lj : j.toNat < 29) :
     (0x400000000 + 0x10000 * i : UInt64) = 0x400000000 + 0x10000 * j ∧ i = j ∨
       i ≠ j ∧ ((0x400000000 + 0x10000 * i : UInt64).toNat + 10328 ≤ (0x400000000 + 0x10000 * j : UInt64).toNat ∨
         (0x400000000 + 0x10000 * j : UInt64).toNat + 10328 ≤ (0x400000000 + 0x10000 * i : UInt64).toNat) := by
-  have place (i : UInt64) (l : i.toNat < 30) : (0x400000000 + 0x10000 * i : UInt64).toNat = 0x400000000 + 0x10000 * i.toNat := by
+  have place (i : UInt64) (l : i.toNat < 29) : (0x400000000 + 0x10000 * i : UInt64).toNat = 0x400000000 + 0x10000 * i.toNat := by
     rw [UInt64.toNat_add, UInt64.toNat_mul]
     simp
     omega
@@ -1296,9 +1298,9 @@ theorem row_apart {i j : UInt64} (li : i.toNat < 30) (lj : j.toNat < 30) :
     omega
 
 /-- The accounts of `rows` lie beside each other, if the room of each ends before the next. -/
-theorem row_beside {room : UInt64 → Nat} {i j : UInt64} (li : i.toNat < 30) (lj : j.toNat < 30)
+theorem row_beside {room : UInt64 → Nat} {i j : UInt64} (li : i.toNat < 29) (lj : j.toNat < 29)
     (ends : room (0x400000000 + 0x10000 * i) ≤ 65448) : Beside room (0x400000000 + 0x10000 * i) (0x400000000 + 0x10000 * j) := by
-  have place (i : UInt64) (l : i.toNat < 30) : (0x400000000 + 0x10000 * i : UInt64).toNat = 0x400000000 + 0x10000 * i.toNat := by
+  have place (i : UInt64) (l : i.toNat < 29) : (0x400000000 + 0x10000 * i : UInt64).toNat = 0x400000000 + 0x10000 * i.toNat := by
     rw [UInt64.toNat_add, UInt64.toNat_mul]
     simp
     omega
@@ -1310,7 +1312,7 @@ theorem row_beside {room : UInt64 → Nat} {i j : UInt64} (li : i.toNat < 30) (l
     rw [place i li, place j lj]
     omega
 
-theorem row_account {i : UInt64} (li : i.toNat < 30) : Account (0x400000000 + 0x10000 * i) := by
+theorem row_account {i : UInt64} (li : i.toNat < 29) : Account (0x400000000 + 0x10000 * i) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold Account
   rw [UInt64.toNat_add, UInt64.toNat_mul, lo]
@@ -1321,19 +1323,19 @@ theorem row_account {i : UInt64} (li : i.toNat < 30) : Account (0x400000000 + 0x
     program that changes nothing, so they do not contradict each other. That the program accepts a run is what the harness
     shows. -/
 theorem entered_premises_met (base : SvmState) : ∃ (room : UInt64 → Nat) (a : SvmState) (ctx arr values c : UInt64),
-    Entered a ctx arr values c ∧ Spaced room a arr 30 ∧ Lengths room a arr 30 ∧
+    Entered a ctx arr values c ∧ Spaced room a arr 29 ∧ Lengths room a arr 29 ∧
     (held a arr 11 tokenAmount).toNat + (a.readU64 (c + Crv.capitalPaid)).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 ∧
     (held a arr 12 Mkt.buffer).toNat + (a.readU64 (c + Crv.bufferPaid)).toNat < 2 ^ 64 := by
-  let l : List (UInt64 × UInt64) := rows 30 ++ empty 30 ++
+  let l : List (UInt64 × UInt64) := rows 29 ++ empty 29 ++
     [(0x200000000, 0x300000000), (0x200000000 + 24, 0x400180058), (0x4000B0000 + 88 + tokenAmount, 3),
      (0x400180058 + Crv.capitalPaid, 500), (0x400180058 + Crv.bufferPaid, 4), (0x4000C0000 + 88 + Mkt.buffer, 7)]
-  have listed : ∀ k : Fin 30, (still base l).readU64 (0x300000000 + 8 * UInt64.ofNat k.val) =
+  have listed : ∀ k : Fin 29, (still base l).readU64 (0x300000000 + 8 * UInt64.ofNat k.val) =
       0x400000000 + 0x10000 * UInt64.ofNat k.val :=
     fun k => word (by revert k; decide) (by revert k; decide) (by decide)
-  have at_ (i : UInt64) (li : i.toNat < 30) : (still base l).readU64 (0x300000000 + 8 * i) = 0x400000000 + 0x10000 * i := by
+  have at_ (i : UInt64) (li : i.toNat < 29) : (still base l).readU64 (0x300000000 + 8 * i) = 0x400000000 + 0x10000 * i := by
     have := listed ⟨i.toNat, li⟩
     simpa using this
-  have bare : ∀ k : Fin 30, (still base l).readU64 (0x400000000 + 0x10000 * UInt64.ofNat k.val + 80) = 0 :=
+  have bare : ∀ k : Fin 29, (still base l).readU64 (0x400000000 + 0x10000 * UInt64.ofNat k.val + 80) = 0 :=
     fun k => word (by revert k; decide) (by revert k; decide) (by decide)
   have sp := (still_keeps base l).1
   have reserve : (still base l).readU64 (0x400180058 + Crv.capitalPaid) = 500 := word (by decide)

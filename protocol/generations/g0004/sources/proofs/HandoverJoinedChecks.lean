@@ -78,8 +78,6 @@ def instructions (curve : Words) : List UInt8 :=
   [2, 0, 6, 0, 42, 0] ++ ([0, 0] ++ List.replicate 32 0 ++ [0, 0]) ++
     ([1, 0, 0] ++ key curve ++ key curveProgram ++ [1, 0, 31]) ++ [0, 0]
 
-def feedProgram : Words := (FEED_PROGRAM_0, FEED_PROGRAM_1, FEED_PROGRAM_2, FEED_PROGRAM_3)
-
 def ready : SvmState :=
   let s := LpFoundedChecks.given
   let c := base 24 + 88
@@ -97,7 +95,7 @@ def ready : SvmState :=
   let s := (s.writeU16 (r + Curve.Rel.handoverIface) 1).writeU16 (r + Curve.Rel.verifierIface) 1
   let s := s.writeU16 (r + Curve.Rel.timeOffset) 93
   let s := (s.writeU16 (r + Curve.Rel.slotOffset) 208).writeU32 (r + Curve.Rel.evidenceMinSize) 304
-  let s := putKey (putKey s (r + Curve.Rel.feedProgram) feedProgram) (r + Curve.Rel.quoteMint) quoteMint
+  let s := putKey (putKey s (r + Curve.Rel.feedProgram) priceProgram) (r + Curve.Rel.quoteMint) quoteMint
   let s := putKey (putKey s (r + Curve.Rel.vault) vaultKey) (r + Curve.Rel.preState) dexKey
   let s := putWords s [(base 18 + 88 + Price.publishTime, now), (base 9 + 88 + Curve.Mint.supply, 3000000000)]
   let all := instructions (derived (LpAddressChecks.read (base 24 + 8)) s)
@@ -114,7 +112,7 @@ def withPot : SvmState :=
 
 /-- The entry of `graduate`. The market, account 12, is the one that the run of `ReserveMarket` in LpFoundedChecks.lean left. -/
 def entry (ready : SvmState) : SvmState :=
-  lay ((List.range 30).map fun i => if i == 12 then (LpFoundedChecks.after, base 1) else (ready, base (UInt64.ofNat i)))
+  lay ((List.range 29).map fun i => if i == 12 then (LpFoundedChecks.after, base 1) else (ready, base (UInt64.ofNat i)))
     { ready with slot := 1001, unixTimestamp := now, cpiHandler := programs }
 
 /-! ### The parts of the run, faster (see `rest`) -/
@@ -168,7 +166,7 @@ def parties (s : SvmState) : Bool :=
 /-- `Ran` for the call between `n` and `a`: the Curve's function, run once more from what stands in `n`, ends in `y`. -/
 def ran (n a : SvmState) : Bool :=
   let place (j : UInt64) := n.readU64 (arr + 8 * seat j)
-  let ten := 30 :: ((List.range 8).map fun i => n.mem (data + 1 + UInt64.ofNat i)) ++ [n.readU8 (data + Bump.pool)]
+  let ten := 29 :: ((List.range 8).map fun i => n.mem (data + 1 + UInt64.ofNat i)) ++ [n.readU8 (data + Bump.pool)]
   let x := still (entering n.mem ((List.range 15).map fun j => (place (UInt64.ofNat j), if j == 3 then 1 else 0)) ten)
   match Curve.handover arr data prog x with
   | .err _ _ => false
@@ -176,7 +174,7 @@ def ran (n a : SvmState) : Bool :=
     let y := still y
     let at' (j : UInt64) := x.readU64 (arr + 8 * j)
     fourth x prog == fourth n (n.readU64 (arr + 8 * 23) + 8) &&
-      (x.readU8 data == 30 && x.readU64 (data + 1) == n.readU64 (data + 1) && x.readU8 (data + 9) == n.readU8 (data + Bump.pool)) &&
+      (x.readU8 data == 29 && x.readU64 (data + 1) == n.readU64 (data + 1) && x.readU8 (data + 9) == n.readU8 (data + Bump.pool)) &&
       (List.range 15).all (fun j => shown (place (UInt64.ofNat j)) n (at' (UInt64.ofNat j)) x) &&
       (0 :: written).all (fun j => shown (at' j) y (place j) a) && ordered x 15 101000 &&
       written.all fun j => y.readU64 (at' j + 80) == x.readU64 (at' j + 80)
@@ -216,7 +214,7 @@ def joins (fees more : Nat) (s : SvmState) : Bool :=
   let a := still a
   match afterHandover arr ctx values clock c a with
   | .err _ _ => false
-  | .ok _ t => ordered s 30 120000 && parties s && ran n a && told fees more s a (still t)
+  | .ok _ t => ordered s 29 120000 && parties s && ran n a && told fees more s a (still t)
 
 #guard joins 60000000 0 (still (entry ready))
 #guard joins 115000000 40000000 (still (entry withPot))

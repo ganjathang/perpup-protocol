@@ -55,14 +55,14 @@ theorem image_later {s t : SvmState} {a : UInt64} {k : Nat} (w : Went k s t) (lo
   · rw [ite_eq_right l, ite_eq_right l]
 
 /-- **The pool of an accepted graduation is a fresh one.** If the Verifier accepts an instruction whose data begins with the byte 0,
-    then in the accounts that the chain stores, the pool (account 2) with the release escrow (account 12) and the program that the
+    then in the accounts that the chain stores, the pool (account 2) with the release escrow (account 11) and the program that the
     release (account 0) names as its Wrapper is `Fresh`: its reserved words are zero, and the escrow is the pool's own.
 
     One thing is a premise, because the Verifier does not look at it: the share mint that the Curve names is not the release
     escrow. -/
 theorem graduated_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok u t)
-    (op : byteArrayRead x.data 0 = 0) (shares : byteArrayReadPubkey x.data Dat.shareMint.toNat ≠ x.key 12) :
-    Fresh (byteArrayReadPubkey (x.account 0).data Rel.wrapper.toNat) (x.key 2) (x.key 12) (bankOf x.chain) := by
+    (op : byteArrayRead x.data 0 = 0) (shares : byteArrayReadPubkey x.data Dat.shareMint.toNat ≠ x.key 11) :
+    Fresh (byteArrayReadPubkey (x.account 0).data Rel.wrapper.toNat) (x.key 2) (x.key 11) (bankOf x.chain) := by
   rcases from_loader b with r | r
   · exact absurd h (r u t)
   generalize entrypoint ACC_MEM_LO x.state = run at h r
@@ -75,19 +75,19 @@ theorem graduated_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoi
     have top : TOP = 0x300000000 := rfl
     obtain ⟨sa, sb, sc, sd, C⟩ := graduation_checks h (by omega) (by omega)
     obtain ⟨wa, wb, wc, wd⟩ := C.before
-    have listed {y : SvmState} (w : Went 3000 s y) (i : UInt64) (l : i.toNat < 14) : y.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
+    have listed {y : SvmState} (w : Went 3000 s y) (i : UInt64) (l : i.toNat < 13) : y.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
       have e : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; show 8 * i.toNat % 2 ^ 64 = _; omega
       have p : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by rw [plus (by omega), e]
       exact w.r64 (by omega) (by omega)
     have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-    have place (i : UInt64) (l : i.toNat < 14) : s.stackSp.toNat ≤ (s.readU64 (arr + 8 * i)).toNat ∧ (s.readU64 (arr + 8 * i)).toNat < 2 ^ 62 := by
+    have place (i : UInt64) (l : i.toNat < 13) : s.stackSp.toNat ≤ (s.readU64 (arr + 8 * i)).toNat ∧ (s.readU64 (arr + 8 * i)).toNat < 2 ^ 62 := by
       have acc := (g.handed.input b).acc i l
       exact ⟨by have := acc.1; omega, by have := acc.2; omega⟩
-    have seen {y : SvmState} (w : Went 3000 s y) (i : UInt64) (l : i.toNat < 14) : image y (role y arr i) = bankOf x.chain (x.key i.toNat) := by
+    have seen {y : SvmState} (w : Went 3000 s y) (i : UInt64) (l : i.toNat < 13) : image y (role y arr i) = bankOf x.chain (x.key i.toNat) := by
       show image y (y.readU64 (arr + 8 * i)) = _
       rw [listed w i l, image_later w (place i l).1 (by have := (place i l).2; omega)]
       exact shows_image (g.handed.shows b i l)
-    have named {y : SvmState} (w : Went 3000 s y) (i : UInt64) (l : i.toNat < 14) : nameOf y arr i = x.key i.toNat := by
+    have named {y : SvmState} (w : Went 3000 s y) (i : UInt64) (l : i.toNat < 13) : nameOf y arr i = x.key i.toNat := by
       have e : (s.readU64 (arr + 8 * i) + 8).toNat = (s.readU64 (arr + 8 * i)).toNat + 8 := plus (by have := (place i l).2; simp; omega)
       show readPubkey y (y.readU64 (arr + 8 * i) + 8) = _
       rw [listed w i l, w.key (by have := (place i l).1; omega) (by have := (place i l).2; omega)]
@@ -108,13 +108,13 @@ theorem graduated_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoi
       id := ?_
       shown := seen wa 2 (by decide)
       keys := ⟨(), sb, ?_⟩
-      names := ⟨seen wb 2 (by decide), named wb 12 (by decide)⟩
+      names := ⟨seen wb 2 (by decide), named wb 11 (by decide)⟩
       apart := ?_
       shares := ?_
       zeros := ⟨(), sc, ?_⟩
       still := seen wc 2 (by decide)
       escrow := ⟨(), sd, C.escrow⟩
-      till := seen wd 12 (by decide)
+      till := seen wd 11 (by decide)
       owner := named wd 2 (by decide) }
     · have e : (s.readU64 (arr + 8 * 0) + 88 + Rel.wrapper).toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 + Rel.wrapper.toNat := by
         rw [plus (by omega), o88]
@@ -123,14 +123,14 @@ theorem graduated_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoi
     · have := C.keys
       rwa [show sa.readU64 (arr + 8 * 2) = role sb arr 2 from (listed wa 2 (by decide)).trans (listed wb 2 (by decide)).symm] at this
     · intro j m
-      have lj : j.toNat < 14 := by
+      have lj : j.toNat < 13 := by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at m
         rcases m with rfl | rfl | rfl | rfl | rfl <;> decide
-      have ne : (12 : UInt64).toNat ≠ j.toNat := by
+      have ne : (11 : UInt64).toNat ≠ j.toNat := by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at m
         rcases m with rfl | rfl | rfl | rfl | rfl <;> decide
       intro e
-      exact g.different.keys (by decide) lj ne (((named wb 12 (by decide)).symm.trans e).trans (named wb j lj))
+      exact g.different.keys (by decide) lj ne (((named wb 11 (by decide)).symm.trans e).trans (named wb j lj))
     · have d := data_place b
       have c : Dat.shareMint.toNat + 32 ≤ Dat.size.toNat := by decide
       have z := g.size

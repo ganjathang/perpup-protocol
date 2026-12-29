@@ -102,7 +102,7 @@ theorem known_of_step {dep : Deployment} (is : dep.entrypoint = entry) {c c' : C
 timing and counts, sources, the unused words, unit and layout version. -/
 def Fixed (j : Nat) : Prop :=
   j < 11 ∨ (40 ≤ j ∧ j < 73) ∨ (89 ≤ j ∧ j < 93) ∨ (109 ≤ j ∧ j < 125) ∨ (133 ≤ j ∧ j < 200) ∨
-    (216 ≤ j ∧ j < 240) ∨ (288 ≤ j ∧ j < 296) ∨ 304 ≤ j
+    (216 ≤ j ∧ j < 224) ∨ (232 ≤ j ∧ j < 240) ∨ (288 ≤ j ∧ j < 296) ∨ 304 ≤ j
 
 /-- The same length, and the same bytes in the fixed places. -/
 def SameFixed (old new : ByteArray) : Prop :=
@@ -154,7 +154,7 @@ theorem look_keeps {data : ByteArray} {x : Looked} {slot time : UInt64} {r : Pri
   refine ⟨DslLifecycle.applyWordsBytes_size _ _, fun j fixed => ?_⟩
   have split_ : (stepWrites r).words = (8, r.state) :: ((stepWrites r).words.drop 1) := rfl
   have later : Miss ((stepWrites r).words.drop 1) j 1 := by
-    refine miss_of_places [16, 24, 32, 73, 81, 93, 101, 125, 200, 208, 240, 248, 256, 264, 272, 280, 296] rfl ?_
+    refine miss_of_places [16, 24, 32, 73, 81, 93, 101, 125, 200, 208, 240, 248, 256, 264, 272, 280, 296, 224] rfl ?_
     unfold Fixed at fixed
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, UInt64.reduceToNat]
     omega

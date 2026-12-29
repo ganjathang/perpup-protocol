@@ -4,7 +4,7 @@
 
   Checks on the premise about the System program in CurveTerms.lean (`Sizes`). The creation of the curve account is executed in
   states built from bytes, as `Creating` describes them: with the runtime model's own System program the run is accepted and the
-  account has the 648 bytes, and with one that accepts and does nothing the run is accepted too and the account stays empty. The
+  account has the 688 bytes, and with one that accepts and does nothing the run is accepted too and the account stays empty. The
   `#guard` lines are tests by evaluation, not proofs. That the state is one of those that the premise speaks of is proved
   (`creating_met`).
 -/
