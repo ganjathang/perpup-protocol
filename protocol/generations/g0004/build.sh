@@ -293,14 +293,14 @@ prove LpNoShare
 # The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.
 run mkdir -p "$programs/PerpUpG0004/Price"
 run cp "$price/PerpUpG0004/Price/"*.lean "$programs/PerpUpG0004/Price/"
-for module in Ids Constants Layout Math Program; do
+for module in Ids Constants Layout Math Concentrated Program; do
   module_of "Price/$module"
   program_modules+=("Price/$module")
   program_imports+=" PerpUpG0004.Price.$module"
 done
 program_job "$programs_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so
 stage_proofs "$programs/PerpUpG0004" "$price/proofs/"*.lean
-for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,Round,Gap,Reached,Checks,Settled}; do prove "$module"; done
+for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,Round,Gap,Reached,Checks,Settled,Concentrated}; do prove "$module"; done
 
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls

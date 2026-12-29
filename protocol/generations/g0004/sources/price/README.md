@@ -139,6 +139,43 @@ account or mint of Token-2022 must name its type at byte 165, a vault of SPL Tok
 mint is of the token program that the pool names for its side. An upgrade of the venue's program can change or end
 the price.
 
+## Pools with concentrated liquidity: the arithmetic
+
+`Concentrated.lean` turns the price that such a pool stores into a ratio of two words, for the places of a pool's two
+reserves in `lookPool` and `lookHop`. **No instruction reads such a pool yet, and no part of the compiled program uses
+the file.**
+
+| Function | Stored value | Served | Exchanges |
+| --- | --- | --- | --- |
+| `ratioOfRoot hi lo` | square root of the price, 64 binary places | `2^32` to `2^96 - 1` | Orca Whirlpool, Raydium CLMM, Meteora DAMM v2; their whole range lies inside |
+| `ratioOfBin hi lo` | price of the active bin, 64 binary places | 2 and more | Meteora DLMM |
+
+- Every other value is refused with error 1009.
+- The price is `second / first`, raw units of the second token for one of the first. From 1 up it is rounded down, below
+  1 its inverse is; either is less than `2^-51` (4.4e-16) of it below the exact value.
+- **The two numbers are no amounts.** `reserve` and `hopReserve` of a look made from them say nothing and must be replaced
+  by a figure of the pool's liquidity. The LP count is 0, so the burned share is 0.
+- Both sides are below `2^54` for a price from `2^-52` to `2^52` (a bin: from 2^12 to 2^116 as stored), so the products of
+  `lookHop` fit a word while a wSOL unit is worth less than 1,024 USDC units, that is SOL below 1,024,000 USD.
+- Compute, measured in the simulator on a certified test program with these two functions: `ratioOfRoot` at most 322 units
+  from a price of 1 up and 435 below, `ratioOfBin` 282 and 381, the comparison of the result included.
+
+**Proposed for the reserve figure, not built:** the quote value that is at hand around the price, from the accounts that
+the look has anyway. `Q` is the liquidity times the root, or over the root if the quote is the first token.
+
+| Exchange | Figure | What it says |
+| --- | --- | --- |
+| Orca Whirlpool, Raydium CLMM | `Q * tick spacing / 20,000` | both tokens' value within the active range of one tick spacing, to first order. Beyond that range the pool account shows nothing |
+| Meteora DAMM v2 | `L * (root - lowest root) / 2^128`, or `L * (1 / root - 1 / highest root)` if the quote is the first token | the quote that the positions hold: one range for the whole pool |
+| Meteora DLMM | quote in the active bin plus its base at the bin's price | what trades at exactly this price. Other bins of the array are not counted |
+
+The figures of different exchanges do not compare, and none shows who can withdraw or that the liquidity was there a slot
+earlier.
+
+`sources/testing/PerpUpG0004/Testing/ConcentratedCases.lean` holds the functions to exact fractions: random and extreme
+values of each exchange's range, and five recorded pools (`harness/fixtures/concentrated_pools.json`) against the
+prices of another market. How to run it is in its header; the build does not.
+
 ## Replays
 
 `harness/tests/price/replay.rs`, proposed values, **synthetic reserves**, a look every 4 slots, price 1.0 before. A
@@ -190,6 +227,9 @@ or `RefreshHop` in a reached chain.
 | `confidence_is` | look | The confidence that `publication` names: this look's distance from the new `M`, raised to `confFloorBps`, then lowered to `confCapBps`, both of the new `M` and rounded down. A gap above the cap does not show in it |
 | `gap_is`, `gap_zero` | look | The gap: after a silence the look's distance from `M`; after a sample the distance of the sample's value from the new `M`, 0 unless the cap cut it; otherwise unchanged. Not capped. It says nothing about the distance of the look or of the present price |
 | `settled_apart` | the function `step`, any state | Two states that differ only in "settled" and its counter give the same result in every other field, or are refused alike |
+| `root_is`, `root_refused` | the stored root, any two words | Every root from `2^32` to `2^96 - 1` gives a ratio, with the rounding and the error [above](#pools-with-concentrated-liquidity-the-arithmetic) against `root^2 / 2^128`; every other is refused |
+| `bin_is`, `bin_refused` | the stored price, any two words | The same against `price / 2^64`, from 2 up; 0 and 1 are refused |
+| `within_of_is`, `look_pool_near`, `look_hop_near` | a ratio of these in the place of the reserves; the look's result; the exponent at most 19 | For either order of the tokens: with one pool the price is at most `1 / (2^51 - 1)` of it above the exact price, and below it by at most one millionth and `2^-51` of it. With two pools, of any kinds, the same with both errors and the rounding of `look_hop_is`. That a pool's program stores its price as described is not part of it |
 
 Axioms: at most `propext`, `Classical.choice` and `Quot.sound`. `PriceChecks.lean` runs `entry` from serialized accounts:
 all six instructions are accepted, from 304 zero bytes to a publication. That is evaluated by `#guard`, not proved, and
