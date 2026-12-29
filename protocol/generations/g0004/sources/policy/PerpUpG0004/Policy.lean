@@ -84,9 +84,13 @@ abbrev ADAPTER_EWMA_MAX_DEV_BPS : UInt64 := 0
 /-! ### Liquidity providers. The block joins the constants above in this order. -/
 /-- Raised with every change of an LP rule that is a formula: buffer, fee income, carry, reserve,
     redemption, exit fee. -/
-abbrev LP_FORMULAS : UInt64 := 3
+abbrev LP_FORMULAS : UInt64 := 4
 /-- What stays in the pool for its open position, as a part of the position's value at the mark. -/
 abbrev LP_RESERVE_POSITION_BPS : UInt64 := 33300
+/-- While anything is open, a redemption also leaves this much of the larger open side, and this much of the market's
+    ceiling per side, both at the mark, whichever is larger. -/
+abbrev LP_RESERVE_OPEN_BPS : UInt64 := 40000
+abbrev LP_RESERVE_CEILING_BPS : UInt64 := 25000
 /-- What a priced redemption leaves in the pool for those who stay, of its payment. -/
 abbrev LP_EXIT_FEE_BPS : UInt64 := 20
 abbrev LP_FEE_SHARE_BPS : UInt64 := 8000

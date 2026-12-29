@@ -39,16 +39,18 @@ fn an_emptied_market_gives_its_coin_a_new_curve_while_its_traders_still_close() 
     let (mut world, p) = World::graduated();
     for user in ["tom", "dana"] { world.trader(user, 200 * USDC); }
     let quantity = world.capacity(&p) / 8;
-    // A position against the pool, opened and closed, and one between two traders that stays open.
+    // A position against the pool, opened and closed: nothing is open when the holders leave.
     world.trade(&p, "tom", true, false, quantity);
     world.trade(&p, "tom", false, true, quantity);
-    world.bilateral(&p, "tom", "dana", false, quantity);
     world.client_says(&p, None, Some("shares"));
     let next = next_site();
     let stranger = wallet("stranger");
     let open = world.ix_open_by(&next, &stranger);
     world.refused("a market with shares holds the coin", open.clone(), &[&stranger], "Register", 1218);
     world.everyone_leaves(&p);
+    // Two traders open a position with each other in the emptied market, and it stays open.
+    world.priced_round(&p);
+    world.bilateral(&p, "tom", "dana", false, quantity);
     world.client_says(&p, Some("markEmptied"), None);
     world.refused("an emptied pool alone opens nothing", open.clone(), &[&stranger], "Register", 1218);
 

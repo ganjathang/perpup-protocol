@@ -159,6 +159,7 @@ abbrev executeAliases : UInt64 := 14
   let kind ← loadU8 r Req.kind
   SolanaM.require (priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot) (← loadU64 r Req.requestTime)) errNoRound
   checkValuation block clock 0 true
+  if kind != 0 then checkOpenMark block
   -- A deposit buys at the price; while that is not settled it waits.
   if kind == 0 then SolanaM.require ((← loadU64 e Price.settled) == 1) errEvidence
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale

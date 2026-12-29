@@ -150,8 +150,8 @@ fn vera_stays(run: &mut Run) {
 }
 const VERA_STAYS: Case = Case { name: "trader-stays", steps: vera_stays, refusals: &[("sue", "withdraw the gain", 108, 7)],
     end: End { positions: &[("vera", "A"), ("vera", "B"), ("pool", "A"), ("pool", "B")], resolved: false,
-        shares: [(0, 0), (0, 0), (1_370_108_757, 0)], vault: 614_656_453,
-        waiting: &[("pool A", "free shares of carol", 8_472_622), ("portfolio of vera", "free money", 96_302_694),
+        shares: [(0, 0), (0, 0), (13_136_844_931, 0)], vault: 681_239_296,
+        waiting: &[("pool A", "free shares of carol", 75_055_465), ("portfolio of vera", "free money", 96_302_694),
             ("portfolio of vera", "locked margin", 2_000_000)] } };
 
 /// The issuer freezes Core's vault. Positions are closed and shares are asked back, and nothing leaves the vault until
@@ -262,20 +262,20 @@ fn the_order_changes_what_each_holder_gets() {
     if TRADING_FEE_BPS != RECORDED_FEE_BPS { return; }
     let paid = [
         [0, 5_379_733, 497_269_364, 103_316_085, 98_289_324],
-        [0, 5_254_469, 497_394_696, 103_316_017, 98_289_324],
+        [0, 5_254_469, 497_394_671, 103_316_042, 98_289_324],
         [0, 5_254_575, 497_403_537, 103_306_179, 98_289_324],
         [0, 5_417_578, 499_754_967, 103_317_212, 98_290_438],
     ];
     assert_eq!([traders.0, holders.0, turns.0, stopped.0], paid);
     let from_traders_first = |other: [u64; 5]| std::array::from_fn::<i64, 5, _>(|i| other[i] as i64 - traders.0[i] as i64);
-    assert_eq!(from_traders_first(holders.0), [0, -125_264, 125_332, -68, 0], "holders first");
+    assert_eq!(from_traders_first(holders.0), [0, -125_264, 125_307, -43, 0], "holders first");
     assert_eq!(from_traders_first(turns.0), [0, -125_158, 134_173, -9_906, 0], "in turns");
     assert_eq!(from_traders_first(stopped.0), [0, 37_845, 2_485_603, 1_127, 1_114], "after the prices stopped");
     // The sender of a step, and what its shares were not paid of the gain and of the buffer as they stood then. Both
     // stay where they are, so a later step is quoted on them again.
     assert_eq!([traders.1, holders.1, turns.1, stopped.1], [
         vec![("bob", 0, 27_085), ("carol", 0, 2_525_577)],
-        vec![("bob", 125_451, 42_897), ("carol", 10_290_661, 3_518_775), ("carol", 0, 2_525_577)],
+        vec![("bob", 125_451, 42_897), ("carol", 9_524_503, 3_256_797), ("carol", 0, 2_525_577)],
         vec![("bob", 125_452, 42_897), ("carol", 0, 2_525_577)],
         vec![],
     ]);

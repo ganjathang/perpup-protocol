@@ -415,8 +415,18 @@ be lost; an execution that finds more does not take the deposit.
 **What a redemption gives.** In a running market, with `E` the capital and locked margin of the pool's portfolio, `T` the
 shares outstanding and `V` the value of the pool's position at the mark (its contracts times the mark):
 
-- Free is `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets leave; the reserve is 3.33 times
-  `V`.
+- Free is `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets leave.
+- **The reserve.** While anything is open in the running market, it is the larger of four times the larger open side and
+  two and a half times `R`, the market's ceiling per side (Core's `maxOi`), both at the mark and rounded up; the pool's own
+  position counts in its side. It is never less than 3.33 times `V`. With nothing open there is no reserve beyond that,
+  so everything is free. It holds also while the pool itself has no position, and then too a redemption is priced only at
+  the mark that the evidence shows (`1418`). A figure that does not fit a 64-bit word counts as the largest one: nothing
+  is free. The matcher has no rule of its own for it; its limit stays `R`.
+- What the reserve gives: positions that are opened or filled after others have left the pool can still close, also after
+  the price has moved, in the states of `harness/tests/lp/left.rs`: with moves from a third to three times the price,
+  and, where the coin had doubled or tripled before the positions were opened, at that price and at half of it. It is not
+  a proof for every state. In particular, where the price has risen after others left, a further rise can make a close
+  go in parts or wait until the pool has more money. One small open position holds back the part of the ceiling.
 - Burned are `min(asked, floor(Q * T / E))` shares. Their payment is `floor(burned * E / T)` less an exit fee of 0.2%,
   rounded up. The fee stays in the pool and is the other holders'. With `--flags 2` or `3` the other shares go back to
   the holder.
@@ -437,10 +447,11 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
 - A request is priced within 1,500 slots of being made. At age 1,500 slots anyone can execute it to return the escrowed
   asset to the holder without pricing.
 - What is free goes to whoever executes first. **There is no date for the rest**: it becomes free when the pool's
-  position gets smaller, when others deposit, when the pool gains, or when the market is resolved.
+  position or the open positions get smaller, when others deposit, when the pool gains, or when the market is resolved.
 
-The reserve, the pricing window and the exit fee are three constants of the [policy](sources/policy/PerpUpG0004/Policy.lean)
-(`LP_RESERVE_POSITION_BPS`, `LP_PRICE_WINDOW_SLOTS`, `LP_EXIT_FEE_BPS`); the first two are working values.
+The reserve, the pricing window and the exit fee are constants of the [policy](sources/policy/PerpUpG0004/Policy.lean)
+(`LP_RESERVE_OPEN_BPS`, `LP_RESERVE_CEILING_BPS`, `LP_RESERVE_POSITION_BPS`, `LP_PRICE_WINDOW_SLOTS`, `LP_EXIT_FEE_BPS`);
+all but the last are working values.
 [`model/redeem.mjs`](model/redeem.mjs) states the rule by itself, with [vectors](model/redeem-vectors.json);
 [`harness/tests/lp/reserve.rs`](harness/tests/lp/reserve.rs) holds the compiled program against it. Opcodes 13 and 14 of
 the released line are retired, and the words at 504, 512 and 608 of the pool stay zero. The opcodes 7, 9, 10, 12, 15 to
@@ -1331,6 +1342,9 @@ The Register gives an offer its next curve when its last market is resolved, sup
 `MarkEmptied`, opcode 13 of the Register, is sent by anyone. It binds release, market, pool and share mint to the market
 record, asks the release's Verifier (`AssertEmptiedV1`, opcode 4, read-only) and sets a flag in the record that nothing
 clears. It leaves the offer's slot as it is. It fits into one transaction with `Curve.Open`.
+
+While the market runs, a pool can be emptied only at a moment when nothing is open in it: otherwise the
+[reserve](#the-pools-shares) keeps shares in. Traders can open with each other again afterwards.
 
 The Verifier accepts a pool only with no share at all: the share mint's supply, the shares of pending
 redemptions and the owed shares are all zero, and so is the word at 504, which the released line used for locked shares. One share in any of them holds the offer; other offers of the coin are free. What that means

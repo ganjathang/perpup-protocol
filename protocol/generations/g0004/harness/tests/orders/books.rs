@@ -20,6 +20,8 @@ const LEAST_MARGIN: u64 = 1_000_000;
 const POOL_FEE_BPS: u64 = 8_000;
 /// The reserve in basis points of the position's value, and the exit fee of a redemption (`Policy.lean`).
 const RESERVE_BPS: u64 = 33_300;
+const OPEN_BPS: u64 = 40_000;
+const CEILING_BPS: u64 = 25_000;
 const EXIT_FEE_BPS: u64 = 20;
 /// The buffer that a curve fills first, in basis points of its reserve; the fee of a purchase; its opening ratio of shares to
 /// money; the protocol's part of the fees that the buffer leaves, and the cap of the pot in opening prices: each a fifth.
@@ -348,15 +350,24 @@ impl Books {
     }
     pub fn ask(&mut self, who: usize) { let h = &mut self.holders[who]; h.asked = std::mem::take(&mut h.free); }
     pub fn cancel(&mut self, who: usize) { let h = &mut self.holders[who]; h.free = std::mem::take(&mut h.asked); }
-    /// What is free is the money that Core lets leave, above the reserve for the pool's position. As many of the shares
+    /// What stays in the first pool: for its own position, and while anything is open in its Active market four times the
+    /// larger open side or two and a half times the ceiling per side, at the mark, whichever is largest.
+    fn reserve(&self) -> u64 {
+        let market = &self.markets[0];
+        let value = |contracts| up(contracts, market.mark, 1_000_000);
+        let own = up(value(self.contracts(TRADERS, 0)), RESERVE_BPS, BPS);
+        let side = market.contracts[LONG].max(market.contracts[SHORT]);
+        if market.phase != Phase::Active || side == 0 { return own; }
+        own.max(up(value(side), OPEN_BPS, BPS)).max(up(value(market.line.max_oi), CEILING_BPS, BPS))
+    }
+    /// What is free is the money that Core lets leave, above the reserve. As many of the shares
     /// asked back as that covers are paid, less the exit fee; the others return to the holder.
     pub fn execute(&mut self, who: usize, frozen: bool) -> u64 {
         self.refresh_pool();
         self.split_fees(0);
         let (pool, equity, total) = (self.purses[TRADERS], self.equity(), self.total());
-        let value = up(self.contracts(TRADERS, 0), self.markets[0].mark, 1_000_000);
         let movable = if pool.im() > equity { 0 } else { pool.free.min(equity - pool.im()) };
-        let open = movable.min(equity.saturating_sub(up(value, RESERVE_BPS, BPS)));
+        let open = movable.min(equity.saturating_sub(self.reserve()));
         let shares = self.holders[who].asked;
         let burned = shares.min(down(open, total, equity));
         let gross = down(burned, equity, total);

@@ -12,7 +12,7 @@ fn a_deposit_pays_the_buffer_and_a_redemption_leaves_it() {
     let full = World::reserved().curve(&site_a());
     let (capital, buffer) = full.pays_out(full.issued() as u64);
     assert_eq!(buffer, 4 * USDC);
-    assert_eq!(before, Money { free: capital, locked: 0, profit: 0, buffer, im: 0, value: 0 });
+    assert_eq!(before, Money { free: capital, locked: 0, profit: 0, buffer, im: 0, value: 0, open: 0 });
     let total = world.total(&p);
 
     let request = world.requests_deposit(&p, &deposit("alice", 100 * USDC));
