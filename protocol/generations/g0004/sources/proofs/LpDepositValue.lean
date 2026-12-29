@@ -28,6 +28,7 @@ open PerpUpG0004.LpFigures (supplyOf marginOf Calm Pending)
 open PerpUpG0004.LpRequested (Apart entry_near block_back)
 open PerpUpG0004.LpCancelled (Words)
 open PerpUpG0004.LpExecuted (valued priced_split)
+open PerpUpG0004.LpExecuteSteps (ByUser bind_load64)
 open PerpUpG0004.LpPayees (paying Owes pass_acc)
 open PerpUpG0004.LpTokens (Exact Placement Alone mint_moves)
 open PerpUpG0004.LpDepositSteps
@@ -269,14 +270,38 @@ theorem refund_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 528 
   · rw [sup, h17, h19, m0, s0]; exact ⟨rfl, rfl, rfl⟩
 
 /-- What the program computes from the values at `v` in the state `z`. `n` shares are what the amount buys. They are minted at
-    their cost if leaving at once would lose no more than the user signed, and otherwise the amount goes back. -/
+    their cost if leaving at once would lose no more than the user signed. Otherwise the amount goes back, and only to the user of
+    the request who is the caller, account 0; anybody else is refused (`unfilled_refused`). -/
 def Bought (s : SvmState) (arr v : UInt64) (z : SvmState) {amount : UInt64} (o : Outcome amount) : Prop :=
   let T := z.readU64 (v + PoolVal.total); let E := z.readU64 (v + PoolVal.equity)
   let R := z.readU64 (v + PoolVal.profit); let B := z.readU64 (v + PoolVal.buffer)
   let n := depositShares amount (s.readU64 (role s arr 14 + 88 + Req.minOut)) T E R B
   let most := s.readU64 (role s arr 14 + 88 + Req.maxForfeit)
   (o.minted ≠ 0 → o.minted = n ∧ o.cost = depositCost n (E + R + B) T ∧ exitLoss n o.cost T E ≤ most) ∧
-    (o.minted = 0 → n = 0 ∨ most < exitLoss n (depositCost n (E + R + B) T) T E)
+    (o.minted = 0 → (n = 0 ∨ most < exitLoss n (depositCost n (E + R + B) T) T E) ∧ ByUser s arr)
+
+/-- The return of a deposit behind the look at the caller. -/
+theorem holder_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 528 ≤ z.stackSp.toNat) :
+    ∃ o : { o : Outcome (amountOf s arr) // o.minted = 0 }, Runs (delivery s arr (userOf s arr) o.1)
+      (fun t => ByUser s arr ∧ Delivered s t arr (capitalOf z (role s arr 4)) o.1)
+      (returnToHolder arr way (role s arr 14 + 88)) z := by
+  have h := b.stage
+  have r14 : Same (role s arr 14) s z := b.same 14 (by decide) (k.off 14 (by decide))
+  unfold returnToHolder
+  refine Runs.pass fun _ _ l1 => Runs.pass fun _ _ l2 => Runs.pass fun _ _ l3 => ?_
+  steps [keyAt, acc_ok] at l1
+  obtain ⟨rfl, q⟩ := l1
+  obtain rfl := q.symm
+  obtain ⟨rfl, q⟩ := (pubkeyEq_ok_iff ..).mp l2
+  obtain rfl := q.symm
+  obtain ⟨ok, q⟩ := require_ok.mp l3
+  obtain rfl := q.symm
+  have ok := of_decide_eq_true ok
+  rw [h.slots 0 (by decide)] at ok
+  change readPubkey z (role s arr 0 + 8) = _ at ok
+  rw [h.names 0 (by decide), name_at r14 (h.acc (j := 14) (by decide)) (by decide)] at ok
+  obtain ⟨o, run⟩ := refund_runs k b stack
+  exact ⟨o, Runs.imp run fun t d => ⟨ok, d⟩⟩
 
 theorem sub_back {a b c : UInt64} (h : (a - b == c) = true) : a = b + c := by
   rw [← eq_of_beq h, UInt64.add_comm, UInt64.sub_add_cancel]
@@ -313,8 +338,8 @@ theorem deposit_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 172
   generalize em : depositShares (amountOf s arr) (s.readU64 (role s arr 14 + 88 + Req.minOut)) T E R B = minted
   split
   · rename_i none_
-    obtain ⟨⟨o, m0⟩, run⟩ := refund_runs k b (by omega)
-    exact ⟨o, Runs.imp run fun t d => ⟨⟨fun n => absurd m0 n, fun _ => .inl (eq_of_beq none_)⟩, d⟩⟩
+    obtain ⟨⟨o, m0⟩, run⟩ := holder_runs k b (by omega)
+    exact ⟨o, Runs.imp run fun t d => ⟨⟨fun n => absurd m0 n, fun _ => ⟨.inl (eq_of_beq none_), d.1⟩⟩, d.2⟩⟩
   rename_i some'
   have some_ : minted ≠ 0 := by simpa using some'
   generalize ec : depositCost minted (E + R + B) T = cost
@@ -322,8 +347,8 @@ theorem deposit_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 172
   rw [most]
   split
   · rename_i over
-    obtain ⟨⟨o, m0⟩, run⟩ := refund_runs k b (by omega)
-    exact ⟨o, Runs.imp run fun t d => ⟨⟨fun n => absurd m0 n, fun _ => .inr over⟩, d⟩⟩
+    obtain ⟨⟨o, m0⟩, run⟩ := holder_runs k b (by omega)
+    exact ⟨o, Runs.imp run fun t d => ⟨⟨fun n => absurd m0 n, fun _ => ⟨.inr over, d.1⟩⟩, d.2⟩⟩
   rename_i under
   have under := UInt64.not_lt.mp under
   unfold takeDeposit
@@ -952,6 +977,38 @@ theorem deposited_fair {g : Plan (amountOf s arr)} (d : Deposited s t arr progra
   · rw [g.out.free n]; exact Nat.zero_le _
   · obtain ⟨_, _, _, _, f⟩ := first n
     exact f.within.2
+
+/-- **At a price only the user of the request gets the amount back.** If an accepted execution prices the request and mints no
+    share, its caller, account 0, is the user of the request. So an execution by anybody else fills the request within its signed
+    terms, or it does not price it. -/
+theorem deposited_by_user {g : Plan (amountOf s arr)} (d : Deposited s t arr program g) (p : g.priced = true)
+    (none : g.out.minted = 0) : ByUser s arr := by
+  obtain ⟨e, way, clock, -, r⟩ := d.reached
+  rw [ite_eq_left p] at r
+  obtain ⟨v, z, -, -, q⟩ := r
+  exact (q.bought.2 none).2
+
+/-- **A deposit that cannot be filled as signed stays.** `z` is the state behind the reading of the values, which stand at `v`. If
+    they give no share, or leaving at once would lose more than was signed, whoever executes the request, except its user, is
+    refused with 1473. A refused instruction leaves no state: the runtime discards what the run wrote. -/
+theorem unfilled_refused {v : UInt64}
+    (w : let T := z.readU64 (v + PoolVal.total); let E := z.readU64 (v + PoolVal.equity)
+      let R := z.readU64 (v + PoolVal.profit); let B := z.readU64 (v + PoolVal.buffer)
+      let n := depositShares (amountOf z arr) (z.readU64 (role z arr 14 + 88 + Req.minOut)) T E R B
+      n = 0 ∨ z.readU64 (role z arr 14 + 88 + Req.maxForfeit) < exitLoss n (depositCost n (E + R + B) T) T E)
+    (other : ¬ ByUser z arr) : executeDeposit arr way (role z arr 14 + 88) v z = .err errNotFree z := by
+  unfold amountOf at w
+  dsimp only at w
+  unfold executeDeposit
+  rw [bind_load64, bind_load64, bind_load64, bind_load64, bind_load64]
+  dsimp only
+  rw [bind_load64]
+  split
+  · exact LpRuns.holder_only other
+  · rename_i some'
+    rw [bind_load64, ite_eq_left (w.resolve_left fun q => some' (beq_iff_eq.mpr q))]
+    exact LpRuns.holder_only other
+
 /-- **Nobody who holds shares loses to somebody who joins.** After a deposit that mints, each share is worth at least what it was:
     `E x (shares after) ≤ (E + cost) x (shares before)`, for the equity `E` that the run read. The supply at the exit is the one at
     the entry and the minted shares, without a wrap. -/

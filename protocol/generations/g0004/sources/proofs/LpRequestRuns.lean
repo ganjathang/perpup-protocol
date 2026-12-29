@@ -29,11 +29,15 @@ def back (t : SvmState) : Bool :=
 /-- No reward and no position. -/
 def still : SvmState := (asking 0).writeU64 (base 3 + 88 + Mkt.rewardAccrued) 0
 
-/- Priced and returned: one unit more than the payment of 1,120 is asked for. -/
-#guard after (ask still) fun t => holds 5000 60 200 1120 0 0 t && ended 0 0 t
-#guard after (ask (still.writeU64 (base 14 + 88 + Req.minOut) 1121)) back
+/-- The caller, account 0, is the user: one account, which signs, stands in both places. -/
+def byUser (s : SvmState) : SvmState := (s.writeU64 (arr + 8 * 0) (base 15)).writeU8 (base 15 + 1) 1
 
-/- Not priced, because the request is too old or the market is resolved. -/
+/- Priced: one unit more than the payment of 1,120 is asked for. Somebody else is refused, and the user gets the shares back. -/
+#guard after (ask still) fun t => holds 5000 60 200 1120 0 0 t && ended 0 0 t
+#guard refused (ask (still.writeU64 (base 14 + 88 + Req.minOut) 1121))
+#guard after (ask (byUser (still.writeU64 (base 14 + 88 + Req.minOut) 1121))) back
+
+/- Not priced, because the request is too old or the market is resolved: the shares go back, whoever executes. -/
 def late : SvmState := { still with slot := 1000000 }
 def resolved : SvmState := still.writeU8 (base 3 + 88 + Mkt.status) 2
 #guard after (ask late) back

@@ -102,21 +102,18 @@ theorem Accepted.returned (h : Accepted room s t arr way clock) (b : Takes s arr
   · exact ⟨g, v, z, f, r, x fun _ => taker⟩
   · exact absurd (r.symm.trans (Traced.branch f.2 b)) (by decide)
 
-/-- **A request that waits is executed for its user alone.** If the run reads values by which the request is `Waiting` (the holder
-    asked for all or nothing, not all is free, and all shares together miss no signed bound), an accepted execution has the user of
-    the request as its caller. Anybody else is refused (`waiting_refused`), and the request stays. -/
-theorem Accepted.waited (h : Accepted room s t arr way clock) {v : UInt64} {m z : SvmState}
-    (e1 : valued arr (role s arr 14 + 88) clock s = .ok (v, s.readU8 (role s arr 14 + 88 + Req.kind)) m)
-    (e2 : readValues (arr + 8) v m = .ok () z) (w : Waiting z arr v) : ByUser s arr := by
-  obtain ⟨g, v', z', -, ⟨-, a⟩, -⟩ := h.outcome
-  have e := a.reached.symm.trans e1
-  simp only [SvmStep.ok.injEq, Prod.mk.injEq, and_true] at e
-  obtain ⟨rfl, e⟩ := e
-  have q := a.read
-  rw [e, e2] at q
-  simp only [SvmStep.ok.injEq, true_and] at q
-  subst q
-  exact a.user.mp (waiting_by_user w (by rw [a.request]; exact a.ended))
+/-- **Only the user of the request gets the shares back at a price.** An accepted execution that takes the return branch has the
+    user of the request as its caller, account 0. Anybody else is refused (`LpExecuteSteps.unfilled_refused`), and the request
+    stays. -/
+theorem Accepted.by_user (h : Accepted room s t arr way clock) (b : Takes s arr clock true) : ByUser s arr := by
+  obtain ⟨g, v, z, -, ⟨-, a⟩, -⟩ := h.outcome
+  exact a.user.mp (a.chosen.user (Traced.branch a b))
+
+/-- **An execution by anybody else fills the request within its signed terms**: it takes the redemption branch. -/
+theorem Accepted.filled (h : Accepted room s t arr way clock) (other : ¬ ByUser s arr) : Takes s arr clock false := by
+  obtain ⟨_, _, _, _, _, ⟨b, -⟩ | ⟨b, -⟩⟩ := h.outcome
+  · exact absurd (h.by_user b) other
+  · exact b
 
 /-! ### The numbers -/
 

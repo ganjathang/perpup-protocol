@@ -17,6 +17,7 @@ namespace PerpUpG0004.LpDepositChecks
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper
 open PerpUpG0004.LpHistoryChecks (exit accepted)
+open PerpUpG0004.LpLeavingChecks (byUser)
 open PerpUpG0004.LpSteps (Usable tokenProgram)
 open PerpUpG0004.LpAccounts (role held nameOf)
 open PerpUpG0004.LpFigures (supplyOf)
@@ -121,16 +122,26 @@ def frozen (s : SvmState) (x : UInt64) : SvmState := s.writeU8 (base x + 88 + To
 /- Neither can: the receipt is for both. -/
 #guard leaves (frozen (frozen first 16) 17) 5803 82 536 4 82
 
-/- The amount does not buy 100 shares: it goes back behind the fee settlement, or it is owed. -/
-#guard leaves (first.writeU64 (base 14 + 88 + Req.minOut) 100) 5803 0 0 0 0
-#guard leaves (frozen (first.writeU64 (base 14 + 88 + Req.minOut) 100) 16) 5803 0 0 540 0
+/-- The run is refused with 1473. -/
+def waits (s : SvmState) : Bool := match run s with
+  | .ok _ _ => false
+  | .err c _ => c == errNotFree
 
-/- The deposit may cost less than these 4 when leaving at once: it goes back behind the fee settlement. More changes nothing. -/
-#guard leaves (first.writeU64 (base 14 + 88 + Req.maxForfeit) 3) 5803 0 0 0 0
-#guard leaves (first.writeU64 (base 14 + 88 + Req.maxForfeit) 0) 5803 0 0 0 0
+/- The amount does not buy 100 shares: somebody else is refused. For the user it goes back behind the fee settlement, or it is
+   owed. -/
+#guard waits (first.writeU64 (base 14 + 88 + Req.minOut) 100)
+#guard leaves (byUser (first.writeU64 (base 14 + 88 + Req.minOut) 100)) 5803 0 0 0 0
+#guard leaves (byUser (frozen (first.writeU64 (base 14 + 88 + Req.minOut) 100) 16)) 5803 0 0 540 0
+
+/- Leaving at once may cost less than these 4: the same. A higher limit changes nothing, and nor does the caller if the request can
+   be filled. -/
+#guard waits (first.writeU64 (base 14 + 88 + Req.maxForfeit) 3)
+#guard waits (first.writeU64 (base 14 + 88 + Req.maxForfeit) 0)
+#guard leaves (byUser (first.writeU64 (base 14 + 88 + Req.maxForfeit) 3)) 5803 0 0 0 0
 #guard leaves (first.writeU64 (base 14 + 88 + Req.maxForfeit) 5) 5803 82 536 0 0
+#guard leaves (byUser first) 5803 82 536 0 0
 
-/-- The market is resolved: no deposit is priced. -/
+/-- The market is resolved: no deposit is priced, and it goes back whoever executes it. -/
 def resolved : SvmState := first.writeU8 (base 3 + 88 + Mkt.status) 2
 #guard leaves resolved 5000 0 0 0 0
 #guard leaves (frozen resolved 16) 5000 0 0 540 0

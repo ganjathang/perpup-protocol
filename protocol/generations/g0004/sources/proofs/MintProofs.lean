@@ -178,7 +178,7 @@ instance (way : Ptr) (escrow dest mint : AccountView) (amount : UInt64) : NoMint
 instance (way : Ptr) : NoMint (closeEnded way) := by no_mint [closeEnded]
 instance (way : Ptr) (escrow dest mint : AccountView) : NoMint (giveAssetBack way escrow dest mint) := by no_mint [giveAssetBack]
 instance (arr way r : Ptr) : NoMint (returnAsset arr way r) := by no_mint [returnAsset]
-instance (arr way r v : Ptr) : NoMint (redemptionWaits arr way r v) := by no_mint [redemptionWaits]
+instance (arr way r : Ptr) : NoMint (returnToHolder arr way r) := by no_mint [returnToHolder]
 instance (mint : AccountView) : NoMint (supply mint) := by no_mint [supply]
 instance (arr program : UInt64) : NoMint (checkCancelAccounts arr program) := by no_mint [checkCancelAccounts]
 instance (arr p r : Ptr) : NoMint (checkCancelAsset arr p r) := by no_mint [checkCancelAsset]
@@ -247,6 +247,6 @@ theorem no_share_by_deposit {arr way r v : UInt64} {s : SvmState} (zero : s.read
   rw [x5]
   refine only_bind (NoMint.none _) fun least s6 _ => ?_
   rw [show total = 0 from e2.trans zero, EmptiedProofs.nothing_deposited]
-  exact (inferInstance : NoMint (returnAsset arr way r)).none s6
+  exact (inferInstance : NoMint (returnToHolder arr way r)).none s6
 
 end PerpUpG0004.MintProofs

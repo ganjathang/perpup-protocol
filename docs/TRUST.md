@@ -36,6 +36,7 @@ About the programs. Each holds for accepted runs or for what a run may order, un
 - The equity for each share that stays does not fall through a redemption, the exit fee included. It is the booked equity after the fee settlement; Core's later margin changes are not covered: `no_dilution`.
 - The signed least payment and the signed most gain to give up hold for the paid part in proportion, and a part or a payment of nothing is taken only if the holder allowed it: `signed_bounds`.
 - A request 1,500 slots old or older, or in a market that is not active, is only returned: `Accepted.late`.
+- An accepted execution at a price by anybody but the owner of the request fills it within its signed limits: `Accepted.filled` for a redemption, `deposited_by_user` for a deposit.
 - Minted shares are worth at most their cost, at the equity, unpaid gain and buffer that the execution read: `deposited_fair`. A deposit or redemption request orders exactly the named amount into its escrow: `deposit_takes`, `redeem_takes`.
 - A payout to a user is ordered only to an account of the entitled person, at the point of the run that the theorem names: `paid_or_owed`.
 - After any history of the Wrapper's instructions, on this pool or others, a pool names the same accounts as at its start and its release escrow has lost nothing, under the premises listed there: `fresh_stays`. No statement adds up payments over several instructions.

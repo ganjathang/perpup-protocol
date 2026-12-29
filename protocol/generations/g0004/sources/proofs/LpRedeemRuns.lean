@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   Executions of a request to redeem from variants of the state of LpRedeemChecks.lean: a part of the shares, a payment and
-  shares that stay owed, shares that go back, a request that waits, and runs that a wrong called program would make. The `#guard` lines execute the
+  shares that stay owed, shares that go back, requests that cannot be filled, and runs that a wrong called program would make. The `#guard` lines execute the
   compiled Lean of `executePriced`; they are tests by evaluation, not proofs.
 -/
 import PerpUpG0004.LpRedeemChecks
@@ -33,6 +33,15 @@ theorem model_numbers : LpModel.available 5000 5057 4500 0 = 557 ∧ LpModel.bur
     LpModel.available 5803 5860 0 (LpModel.reserveOf 1600) = 532 ∧ LpModel.burnable 200 900 5860 532 = 81 ∧ 81 * 5860 / 900 = 527 ∧
     LpModel.feeOf 527 81 900 = 2 := by decide
 
+/-- The run is refused with this code. -/
+def refusedWith (code : UInt64) : SvmStep Unit → Bool
+  | .ok _ _ => false
+  | .err c _ => c == code
+
+/-- Account 0, the caller, is the user of the request. -/
+def byUser (s : SvmState) : SvmState := ([0, 8, 16, 24] : List UInt64).foldl (fun t o =>
+  t.writeU64 (base 14 + 88 + Req.user + o) (t.readU64 (base 0 + 8 + o))) s
+
 /- 99 shares are burned for 554, and 101 go back: more than 50 for these 99 were asked for. -/
 #guard after (execute (part tight)) fun t => holds 5000 60 99 554 0 0 t && ended 0 0 t &&
   !holds 5000 60 99 554 0 0 (t.writeU64 (base 17 + 88 + tokenAmount) 105)
@@ -45,8 +54,9 @@ def loaded : SvmState :=
    stays, 5,335, covers the reserve. -/
 #guard after (execute loaded) fun t => holds 5803 260 81 525 0 0 t && ended 0 0 t
 
-/- The 81 shares give up 2 of the profit. That is more than 4 for 200 in proportion, so with that limit all shares go back. -/
-#guard after (execute (loaded.writeU64 (base 14 + 88 + Req.maxForfeit) 4)) fun t =>
+/- The 81 shares give up 2 of the profit. That is more than 4 for 200 in proportion, so with that limit the user gets all shares
+   back. -/
+#guard after (execute (byUser (loaded.writeU64 (base 14 + 88 + Req.maxForfeit) 4))) fun t =>
   t.readU64 (base 2 + 88 + mintSupply) == 900 && t.readU64 (base 4 + 88 + Pfl.capital) == 5803 && held t (base 17) == 205 &&
     held t (base 16) == 40 && ended 0 0 t
 
@@ -64,30 +74,24 @@ def back (t : SvmState) : Bool :=
   t.readU64 (base 2 + 88 + mintSupply) == 900 && t.readU64 (base 4 + 88 + Pfl.capital) == 5000 && held t (base 19) == 500 &&
     held t (base 17) == 205 && held t (base 16) == 40 && field t Pool.pendingRedeemShares == 100
 
-/-- The run is refused with this code. -/
-def refusedWith (code : UInt64) : SvmStep Unit → Bool
-  | .ok _ _ => false
-  | .err c _ => c == code
-
-/-- Account 0, the caller, is the user of the request. -/
-def byUser (s : SvmState) : SvmState := ([0, 8, 16, 24] : List UInt64).foldl (fun t o =>
-  t.writeU64 (base 14 + 88 + Req.user + o) (t.readU64 (base 0 + 8 + o))) s
-
-/- Without the flag for a part, a request waits while not enough is free: it is refused to somebody else, and its user gets the
-   shares back. -/
+/- Without the flag for a part, a request cannot be filled while not enough is free: it is refused to somebody else, and its user
+   gets the shares back. -/
 #guard after (execute flat) fun t => holds 5000 60 200 1120 0 0 t && ended 0 0 t
 #guard refusedWith errNotFree (execute tight)
 #guard after (execute (byUser tight)) fun t => back t && ended 0 0 t
 
-/- One unit more than the payment is asked for, or one less than the forfeited gain is allowed: the shares go back. -/
+/- One unit more than the payment is asked for, or one less than the forfeited gain is allowed: the same. -/
 #guard after (execute (flat.writeU64 (base 14 + 88 + Req.minOut) 1120)) fun t => holds 5000 60 200 1120 0 0 t
-#guard after (execute (flat.writeU64 (base 14 + 88 + Req.minOut) 1121)) fun t => back t && ended 0 0 t
+#guard refusedWith errNotFree (execute (flat.writeU64 (base 14 + 88 + Req.minOut) 1121))
+#guard after (execute (byUser (flat.writeU64 (base 14 + 88 + Req.minOut) 1121))) fun t => back t && ended 0 0 t
 def quiet : SvmState := redeemWorld.writeU64 (base 3 + 88 + Mkt.rewardAccrued) 0
-#guard after (execute (quiet.writeU64 (base 14 + 88 + Req.maxForfeit) 3)) fun t => back t && ended 0 0 t
+#guard refusedWith errNotFree (execute (quiet.writeU64 (base 14 + 88 + Req.maxForfeit) 3))
+#guard after (execute (byUser (quiet.writeU64 (base 14 + 88 + Req.maxForfeit) 3))) fun t => back t && ended 0 0 t
 
 /- For a part the asked payment counts in proportion: 554 for 99 shares are the rate of 1,119 for 200, and not of 1,120. -/
 #guard after (execute ((part tight).writeU64 (base 14 + 88 + Req.minOut) 1119)) fun t => holds 5000 60 99 554 0 0 t
-#guard after (execute ((part tight).writeU64 (base 14 + 88 + Req.minOut) 1120)) fun t => back t && ended 0 0 t
+#guard refusedWith errNotFree (execute ((part tight).writeU64 (base 14 + 88 + Req.minOut) 1120))
+#guard after (execute (byUser ((part tight).writeU64 (base 14 + 88 + Req.minOut) 1120))) fun t => back t && ended 0 0 t
 
 /- Called programs that accept and move nothing are refused by the looks at the balances. -/
 #guard refused (execute { flat with cpiHandler := fun m _ => (0, m) })

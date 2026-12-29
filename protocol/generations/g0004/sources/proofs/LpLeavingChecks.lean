@@ -195,8 +195,12 @@ def executes (s : SvmState) (after : List UInt64) : Bool :=
    be collected. -/
 #guard executes ((deposit 1).writeU8 (base 17 + 88 + Tok.state) 2) [982, 6339, 60, 782, 44, 5, 82, requestSize]
 
-/- The amount does not buy 100 shares: it goes back behind the fee settlement. -/
-#guard executes (deposit 100) [900, 5803, 60, 700, 580, 5, 0, 0]
+/-- The caller, account 0, is the user: one account, which signs, stands in both places. -/
+def byUser (s : SvmState) : SvmState := (s.writeU64 (arr + 8 * 0) (base 15)).writeU8 (base 15 + 1) 1
+
+/- The amount does not buy 100 shares: somebody else is refused, and for the user it goes back behind the fee settlement. -/
+#guard !accepted (executed (deposit 100))
+#guard executes (byUser (deposit 100)) [900, 5803, 60, 700, 580, 5, 0, 0]
 
 /- The market is resolved: the amount goes back without a price and without a fee settlement. -/
 #guard executes ((deposit 1).writeU8 (base 3 + 88 + Mkt.status) 2) [900, 5000, 60, 700, 580, 5, 0, 0]

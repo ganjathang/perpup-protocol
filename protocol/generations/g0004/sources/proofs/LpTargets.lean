@@ -353,6 +353,20 @@ theorem returned_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Fro
     obtain rfl := (reads l3).symm
     exact back
 
+theorem holder_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front k room s arr way [3, 4, 7, 9] z)
+    (tk : z.readU64 way = role s arr 11) (stack : 16 ≤ z.stackSp.toNat) (mem : 11 ∈ js) :
+    Only (To s arr js) (returnToHolder arr way (role s arr 14 + 88)) z := by
+  unfold returnToHolder
+  refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 => ?_
+  steps [keyAt, acc_ok] at l1
+  obtain ⟨-, q⟩ := l1
+  obtain rfl := q.symm
+  obtain ⟨-, q⟩ := (pubkeyEq_ok_iff ..).mp l2
+  obtain rfl := q.symm
+  obtain ⟨-, q⟩ := require_ok.mp l3
+  obtain rfl := q.symm
+  exact returned_targets a f tk stack mem
+
 /-- The outcome of a priced request to deposit calls only Core and the Token program. -/
 theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front k room s arr way [3, 4, 7, 9] z)
     (tk : z.readU64 way = role s arr 11) (stack : 1720 ≤ z.stackSp.toNat) :
@@ -374,11 +388,11 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
   obtain rfl := (reads l6).symm
   dsimp only
   split
-  · exact returned_targets a f tk (by omega) (by simp)
+  · exact holder_targets a f tk (by omega) (by simp)
   refine only_bind still fun _ _ l1 => ?_
   obtain rfl := (reads l1).symm
   split
-  · exact returned_targets a f tk (by omega) (by simp)
+  · exact holder_targets a f tk (by omega) (by simp)
   unfold takeDeposit
   refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => ?_
   obtain rfl := (reads l1).symm

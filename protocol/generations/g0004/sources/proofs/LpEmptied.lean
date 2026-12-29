@@ -61,12 +61,14 @@ theorem empty_stays_empty {s t : State} (h : Inv s) (zero : s.supply = 0) (a : A
           · cases e
           · split at e
             · cases e
+            split at e
+            · cases e
               have none : mintedFor (LpModel.settleFees s) r = 0 := by
                 unfold mintedFor; rw [fees]; exact nothing_minted_at ..
               simp only [executeDeposit, none, ite_true]
               exact given _ _ _ fees
             · rename_i redeem
-              split at e <;> cases e
+              cases e
               exact empty_redemption h mem pend (by simpa using redeem) zero _ _
         · cases e; exact given _ _ _ zero
   | cancel id qualifies interrupted owner armed age ok =>

@@ -722,7 +722,11 @@ def State.counted (s : State) : Nat := if s.phase = .active then s.buffer else 0
 def mintedFor (s : State) (r : Request) : Nat := mintedAt r.amount r.minOut s.supply s.equity s.profit s.counted
 def costFor (s : State) (r : Request) : Nat := costOf (mintedFor s r) (s.equity + s.profit + s.counted) s.supply
 
-/-- A deposit is returned if it mints nothing, and if leaving at once would cost more than its owner signed. -/
+/-- Whether a deposit cannot be filled as signed: it mints nothing, or leaving at once would cost more than its owner signed. -/
+def depositReturns (s : State) (r : Request) : Bool :=
+  mintedFor s r == 0 || decide (r.maxForfeit < lossOf (mintedFor s r) (costFor s r) s.supply s.equity)
+
+/-- A deposit that cannot be filled as signed is returned. -/
 def executeDeposit (s : State) (r : Request) (quoteOk sharesOk : Bool) : State :=
   let m := mintedFor s r
   let cost := costFor s r
@@ -745,20 +749,10 @@ def forfeitFor (s : State) (r : Request) : Nat := burnedFor s r * (s.equity + s.
 /-- Only a part of the shares would end, and the holder asked for all or nothing. -/
 def scarce (s : State) (r : Request) : Bool := decide (burnedFor s r < r.amount) && !r.takeFree
 
-/-- Whether an accepted execution gives the shares back: a signed bound is missed, or not all is free. -/
+/-- Whether a redemption cannot be filled as signed: a signed bound is missed, or not all is free. -/
 def redeemReturns (s : State) (r : Request) : Bool :=
   burnedFor s r == 0 || !decide (r.minOut * burnedFor s r ≤ paymentFor s r * r.amount) || (paymentFor s r == 0 && !r.acceptZero)
     || !decide (forfeitFor s r * r.amount ≤ r.maxForfeit * burnedFor s r) || scarce s r
-
-/-- Whether all the shares together would miss a signed bound, however much is free. -/
-def missesAll (s : State) (r : Request) : Bool :=
-  let gross := r.amount * s.equity / s.supply
-  let pay := gross - feeOf gross r.amount s.supply
-  r.amount == 0 || !decide (r.minOut * r.amount ≤ pay * r.amount) || (pay == 0 && !r.acceptZero)
-    || !decide ((r.amount * (s.equity + s.profit) / s.supply - gross) * r.amount ≤ r.maxForfeit * r.amount)
-
-/-- A request for all or nothing stays while not all is free, unless its bounds are missed anyway: only its owner can end it. -/
-def waits (s : State) (r : Request) : Bool := scarce s r && !missesAll s r
 
 def executeRedemption (s : State) (r : Request) (quoteOk sharesOk : Bool) : State :=
   if redeemReturns s r then giveBack s r sharesOk
@@ -768,6 +762,9 @@ def executeRedemption (s : State) (r : Request) (quoteOk sharesOk : Bool) : Stat
       shareEscrow := s.shareEscrow - burnedFor s r
       free := s.free - paymentFor s r
       depositEscrow := s.depositEscrow + paymentFor s r } r (paymentFor s r) (r.amount - burnedFor s r) quoteOk sharesOk
+
+/-- Whether a request cannot be filled as signed. Then only its owner can execute it, who gets the asset back. -/
+def unfilled (s : State) (r : Request) : Bool := if r.deposit then depositReturns s r else redeemReturns s r
 
 /-- One step. The last two are not steps of this program: anybody can take them with the Token program or
     with Core. A refusal is `none`. Evidence, valuation and Core's freshness are given as flags. -/
@@ -835,8 +832,8 @@ def step (s : State) : Action → Option State
       if r.pending = false then none
       else if executesPriced (s.phase = .active) age then
         if evidence = false then none
+        else if unfilled (LpModel.settleFees s) r = true ∧ caller ≠ r.owner then none
         else if r.deposit then some (executeDeposit (LpModel.settleFees s) r quoteOk sharesOk)
-        else if waits (LpModel.settleFees s) r = true ∧ caller ≠ r.owner then none
         else some (executeRedemption (LpModel.settleFees s) r quoteOk sharesOk)
       else some (giveBack s r (if r.deposit then quoteOk else sharesOk))
   | .cancel id qualifies interrupted owner armed age ok =>
@@ -1105,9 +1102,11 @@ theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) 
         · split at e
           · cases e
           · split at e
+            · cases e
+            split at e
             · rename_i d; cases e; exact executeDeposit_inv hs mem pend d _ _
             · rename_i d
-              split at e <;> cases e
+              cases e
               exact executeRedemption_inv hs mem pend (by simpa using d) _ _
         · cases e; exact giveBack_inv h mem pend _
   | cancel id qualifies interrupted owner armed age ok =>
@@ -1282,8 +1281,10 @@ theorem step_keeps_buffer {s t : State} (a : Action) (e : step s a = some t)
         · split at e
           · cases e
           · split at e
+            · cases e
+            split at e
             · cases e; exact keeps_trans (keeps_settle s) (keeps_deposit _ _ _ _)
-            · split at e <;> cases e; exact keeps_trans (keeps_settle s) (keeps_redemption _ _ _ _)
+            · cases e; exact keeps_trans (keeps_settle s) (keeps_redemption _ _ _ _)
         · cases e; exact keeps_giveBack _ _ _
   | cancel id qualifies interrupted owner armed age ok =>
     simp only [step] at e
@@ -1508,18 +1509,43 @@ theorem all_or_nothing {s : State} {r : Request} (goes : redeemReturns s r = fal
   simp only [redeemReturns, scarce, all, Bool.or_eq_false_iff, Bool.not_false, Bool.and_true, decide_eq_false_iff_not] at goes
   omega
 
-/-- **While not all is free it waits for later**: whoever else executes it is refused, so nothing changes. -/
-theorem waiting_kept {s : State} {id caller : Nat} {r : Request} {age : UInt64} {qo so evidence : Bool} (f : find s id = some r)
-    (redeem : r.deposit = false) (priced : executesPriced (s.phase = .active) age = true)
-    (w : waits (LpModel.settleFees s) r = true) (other : caller ≠ r.owner) :
-    step s (.execute id caller evidence age qo so) = none := by
-  simp [step, f, redeem, priced, w, other]
+/-- **A request that cannot be filled as signed stays**: whoever else executes it at a price is refused, so nothing changes. -/
+theorem unfilled_kept {s : State} {id caller : Nat} {r : Request} {age : UInt64} {qo so evidence : Bool} (f : find s id = some r)
+    (priced : executesPriced (s.phase = .active) age = true) (w : unfilled (LpModel.settleFees s) r = true)
+    (other : caller ≠ r.owner) : step s (.execute id caller evidence age qo so) = none := by
+  simp [step, f, priced, w, other]
 
-/-- **Its owner gets the shares back** at any time by executing it. -/
-theorem waiting_returned {s : State} {r : Request} (w : waits s r = true) (qo so : Bool) :
-    executeRedemption s r qo so = giveBack s r so := by
-  simp only [waits, Bool.and_eq_true] at w
-  simp [executeRedemption, redeemReturns, w.1]
+/-- **Its owner gets the asset back** by executing it, a deposit as well as a redemption. -/
+theorem unfilled_returned {s : State} {r : Request} (w : unfilled s r = true) (qo so : Bool) :
+    (if r.deposit then executeDeposit s r qo so else executeRedemption s r qo so) = giveBack s r (if r.deposit then qo else so) := by
+  unfold unfilled at w
+  split at w
+  · rename_i d
+    simp only [d, ite_true]
+    simp only [depositReturns, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at w
+    unfold executeDeposit
+    dsimp only
+    split
+    · rfl
+    · rename_i z
+      rw [ite_eq_left (w.resolve_left z)]
+  · rename_i d
+    simp only [d, executeRedemption, w, ite_true]
+    simp
+
+/-- **An accepted execution by somebody else fills the request within its signed terms**, if it is priced. -/
+theorem stranger_fills {s t : State} {id caller : Nat} {r : Request} {age : UInt64} {qo so evidence : Bool} (f : find s id = some r)
+    (priced : executesPriced (s.phase = .active) age = true) (other : caller ≠ r.owner)
+    (e : step s (.execute id caller evidence age qo so) = some t) : unfilled (LpModel.settleFees s) r = false := by
+  refine Bool.eq_false_iff.mpr fun w => ?_
+  rw [unfilled_kept f priced w other] at e
+  cases e
+
+/-- **When the window is over, or the market does not run any more, anybody can end it**: the asset goes back, whoever executes. -/
+theorem late_returned {s : State} {id caller : Nat} {r : Request} {age : UInt64} {qo so evidence : Bool} (f : find s id = some r)
+    (pend : r.pending = true) (late : executesPriced (s.phase = .active) age = false) :
+    step s (.execute id caller evidence age qo so) = some (giveBack s r (if r.deposit then qo else so)) := by
+  simp [step, f, pend, late]
 
 /-- **A deposit that is not returned costs who leaves at once at most what its owner signed**, and at least one unit: a signed
     zero refuses every purchase. -/
@@ -1810,6 +1836,8 @@ theorem step_holds {s t : State} (h : Inv s) (a : Action) (n : isTrading a = fal
           · have hs := settleFees_inv h
             split at e
             · cases e
+            split at e
+            · cases e
               refine holds_trans fees (deposit_holds _ r qo mo) fun z => ?_
               have none : mintedFor (LpModel.settleFees s) r = 0 := by
                 refine Classical.byContradiction fun some => ?_
@@ -1819,7 +1847,7 @@ theorem step_holds {s t : State} (h : Inv s) (a : Action) (n : isTrading a = fal
               simp only [executeDeposit, none, ite_true, giveBack]
               split <;> exact z
             · rename_i d
-              split at e <;> cases e
+              cases e
               refine holds_trans fees (redemption_holds hs (find_some hf).1 (by simpa using np) (by simpa using d) qo mo) fun z => ?_
               unfold executeRedemption
               split

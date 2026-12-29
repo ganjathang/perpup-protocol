@@ -299,13 +299,13 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   dsimp only at b6
   generalize depositShares _ _ _ _ _ _ = minted at b6
   split at b6
-  · exact returned_ends a f (by omega) b6
+  · exact returned_ends a f (by omega) (LpRuns.holder_ok b6).2
   rename_i some'
   have some'' : minted ≠ 0 := by simpa using some'
   generalize depositCost _ _ _ = cost at b6
   have b7 := past_load b6
   split at b7
-  · exact returned_ends a f (by omega) b7
+  · exact returned_ends a f (by omega) (LpRuns.holder_ok b7).2
   unfold takeDeposit at b7
   obtain ⟨_, _, da, b8⟩ := bind_ok.mp b7
   obtain ⟨rfl, q8⟩ := LpRuns.dataAt_ok da
