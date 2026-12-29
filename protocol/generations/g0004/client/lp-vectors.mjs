@@ -53,5 +53,7 @@ const fills = input.fills?.map(({market: before, taker, maker, buys, quantity}) 
   const all = BigInt(quantity);
   return [afterFill(market, x, y, {buys, quantity: all}), afterFill(market, y, x, {buys: !buys, quantity: all})];
 });
-console.log(JSON.stringify({state, outcome, record, built, redemption, last, steps, holds, fills},
+// What `request-redeem` signs for `shares` at this slippage, in basis points.
+const limits = input.limits && values.redemptionLimits(state, {shares: BigInt(input.limits.shares)}, BigInt(input.limits.slippage));
+console.log(JSON.stringify({state, outcome, record, limits, built, redemption, last, steps, holds, fills},
   (_, value) => (typeof value === 'bigint' ? value.toString() : value)));
