@@ -112,6 +112,18 @@ pool and not on the trader: **a close that the pool does not offset is priced li
 such a close waits, at the latest until the market ends, which anyone may start 9001 slots after the last mark. The
 market's ceiling is the reservation's share of `D`'s ceiling and does not grow with deposits.
 
+A market on a pool records and adds on a publication of at most 60 seconds, a market on Pyth on one of at most 120
+(`Policy.PYTH_MAX_AGE_SECONDS`), and an addition on Pyth pays a half-spread of at least 50 basis points. A graduation
+and a deposit or redemption keep the 60 seconds. The check of the mark is about the observation that it read; a later
+look in the same slot changes nothing for that check ([matcher](sources/matcher/README.md#additions-only-at-the-current-mark),
+`a_later_look_of_the_slot_changes_nothing_for_a_checked_quote`).
+
+**Proofs.** Those about this market price are still to come, and `build.sh` does not finish with its proof steps.
+Statements that change: the graduation's and the Verifier's (`GraduationSpec`, `VerifierProofs`, the layouts and
+entries in `LayoutProof` and `EntryProofs`: the price program's record, no mint reference, the Adapter's age limit by the
+record's kind), the pool accounting's (`Lp*`, `MintProofs`: one price account), the price program's
+(`Price{Looks,Fields,Publish}`: the look word at 224) and the [matcher's](sources/matcher/README.md#proofs-proofs).
+
 This line has its own Register, Curve, Wrapper, Verifier, Core, Adapter, matcher, DEX, vault and policy identities, all
 test drafts (`sources/generate.mjs`); there is no release build. `harness/tests/coexistence.rs` runs both lines side by
 side: a released pool takes a deposit while a market of this line starts, a coin with a released market opens a curve
@@ -763,6 +775,21 @@ command, so the same line run twice does not pay twice. Keep the file, and keep 
 - **The disk was full:** if the message says nothing was sent, free space and repeat. If it names a signature, the
   transaction was sent; free space and run again, and it is looked up by that signature.
 
+### A current price
+
+Core trades, liquidates and pays out of a market with open positions only at a young mark. No service of ours is needed
+for that: every command that needs it sends, ahead of its own instruction, the price program's look at the pool (or its
+reading of Pyth's push account), the Adapter's record and the crank, each only where your node takes it
+(`client/price-steps.mjs`). For your other markets it does so when their price is older than 64 slots. A close that
+adds to the pool also sends `CheckMark`.
+
+A pool price follows the pool in spaced samples. After a silence of more than 150 slots it publishes again with the
+fourth look, and takes additions with the eighth: `price` sends one such look, anyone may send it, and it is the one
+command that is sent again and again. A Pyth publication older than 120 seconds cannot be used; the client says so and
+waits for Pyth's next one.
+
+    node exit-cli.mjs price --rpc URL --config site.json --keypair key.json --send
+
 ### What leaves how
 
 | State | What the wallet does | Command | What it waits for, if not at once | Test |
@@ -770,7 +797,7 @@ command, so the same line run twice does not pay twice. Keep the file, and keep 
 | Curve shares, curve open | sells to the curve | `sell --min` | nothing; shares that would be paid nothing need `--flags 1` | `curve_shares_leave_without_a_market`, `curve_dust_is_sold_only_when_the_holder_accepts_nothing` |
 | Shares of a full curve, market not started | reopens, then sells | `reopen`, `sell --min` | 600 s after the curve filled | `curve_shares_leave_without_a_market` |
 | Free trading money | withdraws what a refresh leaves free | `withdraw --portfolio` | a refresh of the portfolio that succeeds. With a position in a market whose last price is more than 9000 slots old, a new price or the start of its wind-down. What open positions need as initial margin waits until they are closed | `the_money_of_a_withdrawal_is_that_after_the_refresh` |
-| Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool; where the pool does not offset the position, the command puts the price record, `RefreshIfStale` and `CheckMark` ahead | `close --portfolio --limit` | such a close needs a current price. What the pool cannot take, and a refused close, wait for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_that_the_pool_cannot_take_is_named_and_cut_to_size`, `a_position_on_a_cut_side_is_closed_in_full` |
+| Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool; the command puts the price steps ahead, and `CheckMark` where the pool does not offset the position | `close --portfolio --limit` | such a close needs a current price. What the pool cannot take, and a refused close, wait for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_that_the_pool_cannot_take_is_named_and_cut_to_size`, `a_position_on_a_cut_side_is_closed_in_full` |
 | Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
 | Gain of a closed position | refreshes the losing portfolios, then withdraws | `refresh --portfolio`, `withdraw` | the losers' settled losses; `status` names one losing portfolio at a time and how many follow | `a_gain_that_waits_for_the_loser_is_told_and_paid`, `a_gain_behind_two_losers_is_paid_one_refresh_after_the_other` |
 | Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
@@ -1201,6 +1228,29 @@ the statements, in the sections above.
 `Called` can hold. Neither shows that the runtime meets them. The harness runs both instructions with the compiled programs.
 
 ## What is checked, and how
+
+**On the real price program** (`harness/tests/lp/real.rs`, `exits/real.rs`, `wallet/cases.rs`) the price account is
+opened by the price program on a pool, or read by it from a push account, every price is one of its looks or readings,
+and the matcher's check is its own instruction. Raydium itself is not run: the pool's accounts are written by the test,
+and a swap moves the two vaults by the constant product and fee. Pyth's push account is written by the test, and the
+Pyth price account is not opened by `Init`, which takes SOL and JUP only.
+
+| Path | Compute units | Bytes |
+| --- | --- | --- |
+| Market start on a pool price, the account looked at from its first look on | 151,807 | 1,008 |
+| Market start on a Pyth price | 147,307 | 1,008 |
+| Opening fill: look, record, crank, `CheckMark`, trade | 18,310 | 884 |
+| Reducing fill: look, record, crank, refresh, trade | 19,341 | 851 |
+| Adding close through the exit client, pool price | 24,126 | 914 |
+| Adding close through the exit client, Pyth price | 23,147 | 815 |
+| `price` after a silence: look, or look, record and crank | 2,887 and 7,506 | 448 and 588 |
+| Liquidation through the exit client, the market's price young | 2,956 | 314 |
+| Program wallet: opens, closes adding, is paid out | 19,441, 23,132, 2,619 | 822, 869, 398 |
+
+**The other suites write the price record and, where they build their own trades, the matcher's check** (`graduation/publisher.rs`,
+`lp/world.rs`, `matcher/world.rs`, `graduation/trader.rs`). They show what Core, the Wrapper and the matcher do with a
+record. They do not show that the price program publishes such a record, that a pool or Pyth leads to it, the order
+of instructions in a client's transaction, or what a price that falls behind costs the pool.
 
 - Lean takes every offset, size, constant and operation number from upstream's declarations. A field that upstream removes or renames
   stops the build. Where upstream has only a decoder or an accessor, a theorem connects our definition to it.

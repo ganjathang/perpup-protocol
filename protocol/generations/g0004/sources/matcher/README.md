@@ -18,16 +18,25 @@ There is no owner, update or pause.
 ## Additions only at the current mark
 
 A fill that adds to the pool's position is quoted only after a `CheckMark` of the same slot whose mark is the row's
-(error 1701). A fill that reduces reads neither the check nor the price, so closing never depends on a price service.
+(error 1701). A fill that reduces the pool reads neither the check nor the price account. Core still asks that the
+market's mark is young enough for any trade, and anyone can bring it there with the price program's instruction, the
+Adapter's record and its crank.
 
 `CheckMark` records only if all of these hold: the market cranked in this slot and its mark is the Adapter's base price;
-the Adapter took that price at most 60 seconds ago (at most 30 ahead); for a pool source, the price account was looked
-at in this slot and it is settled, or it has 8 samples since the last silence. It never fails for the state of the
-price. A packet that adds is: the price program's look, the Adapter's record, its crank, `CheckMark`, the trade.
+that price was published at most 60 seconds ago, 120 for Pyth (at most 30 ahead); for a pool source, the price account
+was looked at in this slot and it is settled, or it has 8 samples since the last silence. It never fails for the state
+of the price. A packet that adds is: the price program's look or reading of Pyth, the Adapter's record, its crank,
+`CheckMark`, the trade.
 
 The half-spread of an addition is `h` plus the gap (`Policy.additionSpread`), in both directions: the distance between
 the last look and `M`, read from the record's word at 224, plus the distance between the market's mark and `M`. A Pyth
-record has no looks and no gap. Above Core's band the addition is refused.
+record has no looks; its gap is what `h` lacks to 50 basis points (`Policy.PYTH_ADDING_HALF_SPREAD_BPS`), because the
+publication may be two minutes old. Above Core's band the addition is refused.
+
+**The check is about the observation that it read.** The gap is that of the last look before `CheckMark`. A later look in
+the same slot changes nothing for that check, also if the pool has moved; the next `CheckMark` takes the new look, and in
+the next slot the old check is worth nothing. Whoever wants the pool's state of the moment sends look, check and trade in
+one transaction.
 
 ## The rule (`PerpUpG0004/Matcher/Policy.lean`)
 
@@ -38,7 +47,7 @@ the taker; the average of a fill is rounded outward to a price tick once.
 | Fill | Quantity | Distance |
 | --- | --- | --- |
 | Reduces the pool's position | up to `n` | `h` |
-| Adds to the pool's position or starts one, also when the taker closes | up to `min(maxOi, 2C) - |n|` | the average of the line below over the contracts filled, with `h` plus the gap for `h` |
+| Adds to the pool's position or starts one, also when the taker closes; after `CheckMark` | up to `min(maxOi, 2C) - |n|` | the average of the line below over the contracts filled, with `h` plus the gap for `h` |
 | At an old price or in wind-down | only fills that reduce the pool | none: exactly the mark |
 
 The line at position `x`: `h + k * x / K` up to the knee `K`, then `h + k + s * (x - K) / max(K, C0)`, and never more than
@@ -50,7 +59,8 @@ still offers `C0` at the normal price and as much again at the steep one. With t
 a smaller `K` the upper half is shorter, no steeper per contract, and so costs less: 43 at a twentieth of `C0`. With
 `C = 0` nothing is added. One fill never takes the pool through flat.
 
-**Nobody is asked who they are.** Price, quantity and refusal depend on the row, the pool's money and the settings. An
+**Nobody is asked who they are.** Price, quantity and refusal depend on the row, the pool's money and the settings, and
+for an addition on the check of the slot. An
 opening, a close, a plain key, a wallet that is a program and a call through another program get the same answer to the
 same row. "Only reduce" is held by Core alone, behind the quote.
 
@@ -92,9 +102,11 @@ in this market. It leaves out the rounding of a side that was cut, additional ma
   marks where an opening is. The trader then needs another counterparty, waits for the pool's position to shrink, or
   trades when the capacity has grown. A fill that reduces the pool is not affected.
 - **A price that is known before the mark reaches it can be traded on.** The pool loses at most its position times the
-  move. Only the half-spread stands against it: at 20 basis points and Core steps of 75, one step pays. After a pause of
-  the price updates the gap can be larger: openings are quoted on the last mark until it is older than the market's
-  staleness limit, 9,000 slots, and the pool cannot price a redemption in that window.
+  move. The half-spread and the gap stand against it; at 20 basis points and Core steps of 75, one step pays where the
+  gap does not show it, as with a Pyth price or a market that the pool's source has moved away from without a look.
+  After a pause of the price updates additions wait for a publication of at most 60 seconds (Pyth: 120), and after a
+  silence of a pool source also for 8 samples. Fills that reduce the pool are quoted on the last mark until it is older
+  than the market's staleness limit, 9,000 slots.
 - **Splitting can save a little.** At one mark and knee, two fills save less than a price tick per contract (proved) and
   can pay more than one, as each is rounded up. In real trades the spread of a fill is booked before the next is quoted.
   While `C` is below `maxOi / 2` this moves the knee, and later pieces are a little cheaper: with the working values by at
@@ -126,7 +138,7 @@ in `PerpUpG0004/Matcher/`.
 | M2 Exit | A fill that reduces the pool is quoted at any price age and any capacity, at most the half-spread from the mark, rounded up to a tick. | A3, A4 | `Policy.quote` | `reduce_always_quoted` (rule); `exits.rs::reducing_fills_are_always_quoted` | For accepted calls tested, not proved |
 | M3 Price | No quote is better for the taker than the mark or outside Core's band, and one that adds to the pool pays at least the half-spread. | A3, A4 | `Policy.curve`, `Policy.quote` | `mark_or_better`, `adding_carries_half_spread`, `quote_cases` (rule); `cases.rs`, `limits.rs::the_last_marks_at_which_an_opening_is_quoted` | The working values are not calibrated |
 | M4 Size | One quote that adds leaves the pool within twice its capacity and `maxOi`, and the upper half of that room is the dear one, whatever its money and the mark have become; how dear depends on `K`. | A3, A4 | `Policy.reach` | `quote_size_bound`, `added_notional_bound`, `knee_halves_limit` (rule); `limits.rs::openings_add_up_to_the_limit_only`, `the_upper_half_of_the_room_stays_the_dear_one` | Per quote, not over a history of trades |
-| M5 Reach of the price | At every price that FEED can publish, from its lowest, the whole room is quoted, up to where a buyer's price would pass Core's highest. | A3 | `Policy.ceilingTicks`, `Policy.quote` | `limits.rs::the_whole_room_is_quoted_at_the_lowest_published_price`, `the_last_marks_at_which_an_opening_is_quoted` | Tested at the edges with the working values and the harness's band, not proved |
+| M5 Reach of the price | At every price that the price program can publish, from its lowest, the whole room is quoted, up to where a buyer's price would pass Core's highest. | A3 | `Policy.ceilingTicks`, `Policy.quote` | `limits.rs::the_whole_room_is_quoted_at_the_lowest_published_price`, `the_last_marks_at_which_an_opening_is_quoted` | Tested at the edges with the working values and the harness's band, not proved |
 | M6 Custody | The matcher holds no money and moves none: a call changes only the data of its own account and calls no program. | A5 | `quoteHandler` | `direct_call_writes_only_context` (call) | None known |
 | M7 No owner | Nobody can change a pool's settings, pause it or replace the rule after `Init`. | A5, A6 | `initHandler`, `rows` | `init_accepted`, `settings_stay` (call); `limits.rs::init_writes_once` | Stated per call, not over a history |
 
@@ -144,6 +156,14 @@ in `PerpUpG0004/Matcher/`.
 No `sorry`, no own axioms. "Rule" statements are about `Policy.quote` for every setting that `Init` accepts; "call"
 statements about the program's handler or accepted calls of its entry point in Lean. The build requires `lean-svm --certify` to pass.
 Neither that check nor these theorems prove the compiled binary.
+
+**The files in `proofs/` are those of the rule before `CheckMark` and do not build against this version.** What changes:
+- `answer_is_the_rule`, `answer_depends_only_on_row_money_settings`, `caller_is_no_input`, `quote_runs_as_decided`,
+  `accepted_quotes_agree`: the answer to an addition also depends on the slot, the checked mark and the checked gap.
+- `quote_refuses_only_age_room_or_price`, `quote_cases`: an addition without a check of the slot is refused (1701).
+- `adding_carries_half_spread`: the distance is at least `h` plus the gap.
+- `settings_stay`, `direct_call_writes_only_context`: `CheckMark` writes the context's check words; no statement
+  about `CheckMark` itself exists yet, so none that it records only at a current price.
 
 | Theorem | About | Statement |
 | --- | --- | --- |
