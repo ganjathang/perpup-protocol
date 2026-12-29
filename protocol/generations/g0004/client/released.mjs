@@ -10,9 +10,9 @@ import {endBlockers, endInstructions, endStep} from './released-end.mjs';
 import * as lp from '../../g0003/client/instructions/lp.mjs';
 import {refreshPortfolio} from '../../g0003/client/instructions/market.mjs';
 import {poolValues} from '../../g0003/client/pool-values.mjs';
+import {values as releasedPolicy} from '../../g0003/sources/policy/commitment.mjs';
 import {freeLot} from './lots.mjs';
 import {RECORD_OWNER, RECORD_SIZE, readRecord} from './pool-accounts.mjs';
-import {REDEEM_FLAGS} from './pool-values.mjs';
 import {REQUEST_STATE} from './pool-accounts.mjs';
 import {ownRequest} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
@@ -22,6 +22,9 @@ import {newest, readable} from './reads.mjs';
 import {heldBack, readReleasedPool, tokenAccountOf, tokenAccounts} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
+/** The released line's redemption flags, and the slots from which its requests can only be returned. */
+export const RELEASED_FLAGS = {acceptZero: 1, noLock: 4};
+const RELEASED_WINDOW = BigInt(releasedPolicy().find(([name]) => name === 'LP_EXPIRY_SLOTS')[1]);
 /** The steps of an ended market; all but the last need no request and anyone may send them. */
 const END_COMMANDS = ['wind-down', 'clear', 'claim', 'resolve', 'settle-locked', 'settle-fees', 'redeem'];
 /** Those of a portfolio, which are this line's with the released layouts and instructions. */
@@ -48,7 +51,7 @@ async function figures(node, wallet, c, shares, flags) {
   const paid = equity === 0n || ordinary * equity <= available * total ? shares
     : [shares, shares * available * total / (ordinary * equity)].sort((a, b) => (a < b ? -1 : 1))[0];
   const lock = shares - paid;
-  const locked = lock === 0n ? '' : ` and ${lock} shares would stay${flags & REDEEM_FLAGS.noLock ? ', so all or nothing returns everything' : ' locked'}`;
+  const locked = lock === 0n ? '' : ` and ${lock} shares would stay${flags & RELEASED_FLAGS.noLock ? ', so all or nothing returns everything' : ' locked'}`;
   return `now ${shares} shares would pay ${paid * equity / total}, giving up ${paid * pendingProfit / total} of unpaid gain${locked}`;
 }
 
@@ -95,7 +98,7 @@ export async function releasedHoldings(site, node, wallet, {record, key, context
   }
   for (const request of await mine(site, node, wallet, key, 'request')) {
     const trial = async () => (await node.simulate([execution(site, c, key, wallet, request)], wallet, [request.address])).code;
-    found.push(...await requestRows({price, mintRef}, market.state, request.address, request, clock, trial));
+    found.push(...await requestRows({price, mintRef}, market.state, request.address, request, clock, trial, RELEASED_WINDOW));
   }
   const blockers = found.some(row => row.holding === 'pool shares') ? await endBlockers(site, node, c, market) : [];
   for (const lot of await mine(site, node, wallet, key, 'lot')) {
@@ -126,7 +129,7 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
   }
   if (command === 'request-redeem') {
     const shares = args.shares ?? held;
-    const flags = args.flags ?? REDEEM_FLAGS.noLock;
+    const flags = args.flags ?? RELEASED_FLAGS.noLock;
     if (args.minOut === undefined || args.maxForfeit === undefined) {
       throw new Error('name the least you take (--min) and the most unpaid gain you give up (--max-forfeit): '
         + `${await figures(node, wallet, c, shares, flags)}`);
@@ -134,7 +137,7 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
     const requests = await mine(site, node, wallet, key, 'request');
     let nonce = args.nonce ?? 0;
     while (args.nonce === undefined && requests.some(request => request.nonce === nonce)) nonce += 1;
-    const locks = !(flags & REDEEM_FLAGS.noLock);
+    const locks = !(flags & RELEASED_FLAGS.noLock);
     const lot = args.lot ?? (locks ? freeLot({lots: await mine(site, node, wallet, key, 'lot'), requests}) : 0);
     return [lp.requestRedeem(c, {user: wallet, userQuote, userShares, shares, minOut: args.minOut, flags, lot, nonce,
       maxForfeit: args.maxForfeit, rentBase: rent.base, rentPerByte: rent.perByte})];

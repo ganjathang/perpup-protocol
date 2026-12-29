@@ -11,7 +11,6 @@ import {withRefreshes} from './attempt.mjs';
 import {RELEASED} from './lines.mjs';
 import {readable} from './reads.mjs';
 import {ownPortfolio, portfolioOf} from './refreshed.mjs';
-import {REDEEM_FLAGS} from './pool-values.mjs';
 import {encodedRent} from './rent.mjs';
 import {balance, createTokenAccount} from './site.mjs';
 import {RECORD_SIZE} from './pool-accounts.mjs';
@@ -32,7 +31,7 @@ export async function endBlockers(site, node, c, market) {
 /** The simulated payment of a redemption, or the refusal. */
 async function redemption(node, wallet, c, shares, userShares, userQuote) {
   const [before] = await node.load([userQuote]);
-  const pays = lp.redeemResolved(c, {holder: wallet, holderShares: userShares, holderQuote: userQuote, shares, minOut: 0n, flags: REDEEM_FLAGS.acceptZero});
+  const pays = lp.redeemResolved(c, {holder: wallet, holderShares: userShares, holderQuote: userQuote, shares, minOut: 0n, flags: 1});
   const {code, accounts} = await node.simulate([...(before ? [] : [createTokenAccount(wallet, c.quoteMint)]), pays], wallet, [userQuote]);
   if (code !== null) return {code};
   if (!accounts[0]) throw new Error('the simulated state of your USDC account cannot be read, so no payment is told');

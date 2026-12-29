@@ -26,7 +26,7 @@ impl World {
 #[test]
 fn another_market_at_the_pools_address_counts_as_gone() {
     let (mut world, p) = World::positioned(DOWN);
-    // Locked shares and held shares are both outstanding when the address is taken again.
+    // Holders have shares, one of them a part that stayed after a redemption, when the address is taken again.
     for (user, keep) in [("alice", 10), ("bob", u64::MAX)] {
         let ix = ix_token_transfer(user, world.shares(&p, user), world.shares(&p, "carol"), world.held(&p, user) - world.held(&p, user) / keep);
         world.must(&[ix], &[&wallet(user)]);
@@ -34,7 +34,7 @@ fn another_market_at_the_pools_address_counts_as_gone() {
     let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
     world.priced_round(&p);
     world.executes(&p, request);
-    assert_ne!(world.u(p.key, pol::LOCKED), 0);
+    assert!(world.held(&p, "carol") > 0, "a part stayed");
 
     let release = world.head();
     let resolved = ix_mark_resolved(&p.site, release, p.market, p.key);
@@ -49,8 +49,6 @@ fn another_market_at_the_pools_address_counts_as_gone() {
     let leave = redemption("alice", world.held(&p, "alice"));
     world.refused("no request for a market that ended", world.ix_request_redeem(&p, &leave), &[&wallet("alice")], "Wrapper", 1406);
     let new_market = world.data(p.market);
-    assert_eq!(world.settlement_agrees(&p, "another market"), 0);
-    world.ok("SettleLocked", world.ix_settle_locked(&p), &[&opener()]);
     let held = world.held(&p, "alice");
     assert_eq!(world.redemption_agrees(&p, "another market", held, 0, ACCEPT_ZERO), 0);
     world.ok("RedeemResolved", world.ix_redeem_resolved(&p, "alice", held), &[&wallet("alice")]);

@@ -9,28 +9,20 @@ const AGES: [(&str, u64); 8] = [("fresh", 10), ("over a minute", 300), ("outage"
 /// What a row expects at each of `AGES`: `ok`, or the first letter of the program that refuses, and its code.
 type Answers = (&'static str, &'static str);
 /// What both lines answer alike. "Later price": the market had one after the request was made.
-const ALIKE: [Answers; 20] = [
+const ALIKE: [Answers; 13] = [
     ("withdraw, no position",                         "ok    ok    ok    ok    ok    ok    ok    ok"),
     ("withdraw, position in another market",          "ok    ok    ok    ok    ok    ok    ok    ok"),
     ("collect a returned deposit",                    "ok    ok    ok    ok    ok    ok    ok    ok"),
     ("collect an owed payout",                        "ok    ok    ok    ok    ok    ok    ok    ok"),
-    ("collect settled shares",                        "ok    ok    ok    ok    ok    ok    ok    ok"),
     ("cancel a deposit, no later price, owner",       "W1434 ok    ok    ok    ok    ok    ok    ok"),
     ("cancel a deposit, no later price, stranger",    "W1434 W1437 ok    ok    ok    ok    W1437 W1437"),
-    ("execute a deposit, no later price",             "W1432 W1432 W1432 W1432 W1432 ok    ok    ok"),
     ("cancel a withdrawal, no later price, owner",    "W1434 ok    ok    ok    ok    ok    ok    ok"),
     ("cancel a withdrawal, no later price, stranger", "W1434 W1437 ok    ok    ok    ok    W1437 W1437"),
-    ("execute a withdrawal, no later price",          "W1432 W1432 W1432 W1432 W1432 ok    ok    ok"),
     ("cancel a deposit, later price, owner",          "W1435 W1435 ok    ok    ok    ok    ok    ok"),
     ("cancel a deposit, later price, stranger",       "W1435 W1435 W1437 W1437 W1437 W1437 W1437 W1437"),
-    ("execute a deposit, later price",                "ok    W1433 W1433 W1433 W1433 ok    ok    ok"),
     ("cancel a withdrawal, later price, owner",       "W1435 W1435 ok    ok    ok    ok    ok    ok"),
     ("cancel a withdrawal, later price, stranger",    "W1435 W1435 W1437 W1437 W1437 W1437 W1437 W1437"),
-    ("execute a withdrawal, later price",             "ok    W1433 W1433 W1433 W1433 ok    ok    ok"),
-    ("settle locked shares",                          "ok    W1471 W1471 W1471 W1413 W1413 W1413 ok"),
     ("start the end",                                 "C105  C105  C105  C105  ok    ok    C101  C101"),
-    // Shares are redeemed without a request only after the resolution, and after the locked ones are settled.
-    ("redeem shares",                                 "W1407 W1407 W1407 W1407 W1407 W1407 W1407 W1415"),
 ];
 
 /// `gets`: the account that is paid if the instruction succeeds and the amount. `fills`: whose position changes.
@@ -53,22 +45,11 @@ impl Stopped {
         let first = world.largest(&other) / 8;
         world.must(&[compute_limit(1_400_000), world.fill_of(&other, "una", true, first)], &[&wallet("una")]);
 
-        // Carol's locked shares are settled and not collected; a part of Alice's stays locked.
-        world.trades(&p, "tom");
-        world.leaves_all(&p, "carol");
-        world.reduces(&p, "tom", 0);
-        world.priced(&p);
-        world.must(&[compute_limit(1_400_000), world.ix_settle_locked(&p)], &[&opener()]);
-        let lot = world.u(p.key, pol::UNPAID);
-        assert!(lot > 0);
-        world.trades(&p, "tom");
-        world.leaves_all(&p, "alice");
-        world.reduces(&p, "tom", 8);
-        assert!(world.u(p.key, pol::LOCKED) > 0);
+        let lot = world.before_the_requests(&p);
 
         // Bob's token account takes nothing while a deposit comes back and a redemption is paid.
         let join = world.asks(&p, &Deposit { min_out: MAX, nonce: 11, ..deposit("bob", IN) });
-        let leave = world.asks_back(&p, &Redemption { nonce: 12, flags: ACCEPT_ZERO | NO_LOCK, ..redemption("bob", BACK) });
+        let leave = world.asks_back(&p, &Redemption { nonce: 12, flags: BACK_FLAGS, ..redemption("bob", BACK) });
         world.patch(quote_of("bob"), |a| a.data[108] = 2);
         world.priced(&p);
         for request in [join, leave] { world.must(&[compute_limit(1_400_000), world.execution(&p, request)], &[]); }
@@ -79,7 +60,7 @@ impl Stopped {
         // Two requests from before the last price and two from after it.
         let pair = |world: &mut World, nonce: u32| [
             world.asks(&p, &Deposit { nonce, ..deposit("bob", IN) }),
-            world.asks_back(&p, &Redemption { nonce: nonce + 1, flags: ACCEPT_ZERO | NO_LOCK, ..redemption("bob", BACK) }),
+            world.asks_back(&p, &Redemption { nonce: nonce + 1, flags: BACK_FLAGS, ..redemption("bob", BACK) }),
         ];
         let priced = pair(&mut world, 21);
         world.priced(&p);
@@ -102,10 +83,10 @@ impl Stopped {
         assert_eq!(world.u(self.p.market, mkt::LAST_ORACLE), self.since.0);
         world
     }
-    /// In the resolved market Bob's shares are paid once the locked ones are settled.
+    /// In the resolved market Bob's shares are paid.
     fn last_shares(&self, mut world: World) {
         let (p, cash) = (&self.p, world.tokens(quote_of("bob")));
-        world.must(&[compute_limit(1_400_000), world.ix_settle_locked(p)], &[&opener()]);
+        world.before_the_last_shares(p);
         let all = world.held_by(p, "bob");
         world.must(&[compute_limit(1_400_000), world.redemption_after(p, "bob", all)], &[&wallet("bob")]);
         assert!(all > 0 && world.held_by(p, "bob") == 0 && world.tokens(quote_of("bob")) > cash);
@@ -142,7 +123,6 @@ impl Stopped {
             paid("withdraw, position in another market", withdraws("una", &self.other, USDC), "una", quote_of("una"), USDC),
             paid("collect a returned deposit", vec![world.collection(p, "bob", self.returned.0)], "bob", cash, self.returned.1),
             paid("collect an owed payout", vec![world.collection(p, "bob", self.owed.0)], "bob", cash, self.owed.1),
-            paid("collect settled shares", vec![world.ix_collect_locked(p, "carol", 0, 7)], "carol", quote_of("carol"), self.lot),
         ];
         for (requests, names) in [
             (self.unpriced, [
@@ -170,10 +150,10 @@ impl Stopped {
             fill("open a trade", "ida", true, held),
             fill("reduce a trade", "tom", false, held / 2),
             fill("close a trade", "tom", false, held),
-            plain("settle locked shares", settled(p, p.portfolio, world.ix_settle_locked(p)), "opener"),
             plain("start the end", vec![world.ix_end(p)], "stranger"),
             plain("redeem shares", vec![world.redemption_after(p, "bob", all)], "bob"),
         ]);
+        acts.extend(world.line_acts(p, self.lot));
         acts
     }
 }

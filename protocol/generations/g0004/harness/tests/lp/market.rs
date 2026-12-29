@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// A pool with a position: fees, locks, prices, donations and a pool that cannot pay.
+// A pool with a position: fees, what is free of it, prices, donations and a pool that cannot pay.
 
-const ERR_WIND_DOWN: u32 = 1413;
 const ERR_MARK: u32 = 1418;
 const ERR_DEPOSIT_STALE: u32 = 1419;
-const ERR_COHORT_PENDING: u32 = 1442;
-const ERR_ILLIQUID: u32 = 1443;
-const ERR_SETTLE_STALE: u32 = 1471;
 
 /// A tenth below the mark at graduation.
 const DOWN: u64 = 45_000_000;
@@ -59,45 +55,51 @@ fn fees_go_four_fifths_to_the_pool_and_the_buffer_stays() {
     assert_eq!(world.u(p.key, pol::HELD), 0);
 }
 
+/// Carol holds every share and asks for all of them: in full or nothing gives everything back, "take what is free"
+/// pays what leaves the reserve in the pool and keeps the rest hers, who leaves in full once the trader closed.
 #[test]
-fn a_redemption_with_a_position_pays_what_is_free_and_locks_the_rest_until_the_cohort_settles() {
+fn a_redemption_with_a_position_pays_what_is_free_and_returns_the_rest() {
     let (mut world, p) = World::positioned(50_000_000);
-    // Carol holds every share, so that the payment is all the pool can give.
     for user in ["alice", "bob"] {
         let ix = ix_token_transfer(user, world.shares(&p, user), world.shares(&p, "carol"), world.held(&p, user));
         world.must(&[ix], &[&wallet(user)]);
     }
     let shares = world.held(&p, "carol");
+    let all = world.requests_redemption(&p, &Redemption { flags: ACCEPT_ZERO, ..redemption("carol", shares) });
+    world.priced_round(&p);
+    let (cash, capital) = (world.tokens(quote_of("carol")), world.capital(&p));
+    world.executes(&p, all);
+    assert_eq!((world.tokens(quote_of("carol")) - cash, world.held(&p, "carol"), world.capital(&p)), (0, shares, capital), "all or nothing");
+
     let request = world.requests_redemption(&p, &redemption("carol", shares));
     world.priced_round(&p);
     world.refresh(&p, p.portfolio);
     let before = world.money(&p);
-    assert!(before.im > 0 && before.profit == 0, "{before:?}");
-    let (pay, lock) = world.redeems_for(&p, shares);
-    assert!(lock > 0 && pay > 0 && pay <= before.available() && before.available() - pay <= 1, "pays what is free with the position open: {pay} {lock} {before:?}");
-    let (cash, total) = (world.tokens(quote_of("carol")), world.total(&p));
+    assert!(before.value > 0 && before.profit == 0, "{before:?}");
+    let (pay, kept) = world.redeems_for(&p, shares);
+    let total = world.total(&p);
+    assert!(kept > 0 && pay > 0 && pay <= before.available(), "{pay} {kept} {before:?}");
     world.executes(&p, request);
     assert_eq!(world.tokens(quote_of("carol")) - cash, pay);
-    assert_eq!((world.u(p.key, pol::LOCKED), world.total(&p)), (lock, total - (shares - lock)));
-    assert!(world.exists(p.lot(at("carol"), 7)));
+    assert_eq!((world.held(&p, "carol"), world.total(&p), world.tokens(p.share_escrow)), (kept, total - (shares - kept), 0));
+    let after = world.money(&p);
+    assert!(after.equity() >= after.reserve(), "the reserve stays: {after:?}");
+    assert!(after.equity() - after.reserve() <= before.available() - pay + 1 + part(pay, 3, 1_000), "and no more than the fee and a share's step: {after:?}");
 
-    let settle = world.ix_settle_locked(&p);
+    // Nothing more is free until the position is smaller.
+    let again = world.requests_redemption(&p, &Redemption { nonce: 2, ..redemption("carol", kept) });
     world.priced_round(&p);
-    world.refused("no quote for the cohort", settle.clone(), &[&opener()], "Wrapper", ERR_ILLIQUID);
-    world.closes(&p);
-    world.priced_round(&p);
-    world.must(&[world.ix_settle_fees(&p)], &[]);
-    let (equity, total, release) = (world.money(&p).equity(), world.total(&p), world.tokens(p.release_escrow));
-    assert_eq!(world.money(&p).profit, 0);
-    world.ok("SettleLocked", settle, &[&opener()]);
-    let cohort = part(lock, equity, total);
-    assert_eq!(world.tokens(p.release_escrow) - release, cohort);
-    assert_eq!((world.u(p.key, pol::LOCKED), world.u(p.key, pol::EPOCH), world.u(p.key, pol::UNPAID)), (0, 1, cohort));
     let cash = world.tokens(quote_of("carol"));
-    let ix = world.ix_collect_locked(&p, "carol", 0, 7);
-    world.ok("CollectLocked", ix, &[&wallet("carol")]);
-    assert_eq!(world.tokens(quote_of("carol")) - cash, cohort);
-    assert_eq!(world.u(p.key, pol::UNPAID), 0);
+    let (more, still) = world.redeems_for(&p, kept);
+    world.executes(&p, again);
+    assert_eq!((world.tokens(quote_of("carol")) - cash, world.held(&p, "carol")), (more, still));
+    assert!(more < pay / 100, "{more}");
+    world.closes(&p);
+    let rest = world.requests_redemption(&p, &Redemption { nonce: 3, flags: 0, ..redemption("carol", world.held(&p, "carol")) });
+    world.priced_round(&p);
+    world.executes(&p, rest);
+    assert_eq!((world.total(&p), world.capital(&p), world.held(&p, "carol")), (0, 0, 0));
+    for at in pol::RESERVED { assert_eq!(world.u(p.key, at), 0); }
 }
 
 #[test]
@@ -161,10 +163,6 @@ fn the_order_of_refreshes_takes_nothing_from_those_who_stay() {
         let joined = world.held(&p, "alice") - held;
         world.wind_down(&p);
         world.resolve(&p, &["tom"]);
-        if world.u(p.key, pol::LOCKED) != 0 {
-            let ix = world.ix_settle_locked(&p);
-            world.ok("SettleLocked (resolved)", ix, &[&opener()]);
-        }
         let cash = world.tokens(quote_of("bob"));
         let ix = world.ix_redeem_resolved(&p, "bob", world.held(&p, "bob"));
         world.ok("RedeemResolved", ix, &[&wallet("bob")]);
@@ -182,7 +180,7 @@ fn donations_belong_to_the_holders_and_the_buffer_to_the_market_until_it_ends() 
     let before = world.money(&p);
     world.donate(&p, "dana", false, 7 * USDC);
     world.donate(&p, "dana", true, 3 * USDC);
-    for escrow in [p.fee_escrow, p.deposit_escrow, p.release_escrow] {
+    for escrow in [p.fee_escrow, p.deposit_escrow] {
         let ix = Instruction { program_id: TOKEN, accounts: vec![w(quote_of("dana")), w(escrow), rs(at("dana"))], data: [&[3][..], &USDC.to_le_bytes()].concat() };
         world.must(&[ix], &[&wallet("dana")]);
     }
@@ -201,33 +199,28 @@ fn donations_belong_to_the_holders_and_the_buffer_to_the_market_until_it_ends() 
 }
 
 #[test]
-fn an_old_market_takes_no_deposit_and_settles_no_cohort_and_a_winding_one_returns_requests() {
+fn an_old_market_takes_no_deposit_and_a_winding_one_returns_requests() {
     let (mut world, p) = World::positioned(50_000_000);
-    let shares = world.held(&p, "carol");
-    let request = world.requests_redemption(&p, &redemption("carol", shares));
-    world.priced_round(&p);
-    world.executes(&p, request);
-    assert!(world.u(p.key, pol::LOCKED) > 0);
-    world.closes(&p);
-    // Rounds go on, the market's own price does not: 287 slots, then more than 9,000.
-    let settle = world.ix_settle_locked(&p);
+    // Rounds go on, the market's own price does not: more than 9,000 slots.
+    let join = world.requests_deposit(&p, &deposit("alice", USDC));
     world.pass(120);
     world.next_round(&p, 50_000_000);
-    world.refused("the market is a little old", settle.clone(), &[&opener()], "Wrapper", ERR_SETTLE_STALE);
-    let join = world.requests_deposit(&p, &deposit("alice", USDC));
     world.pass(3_700);
     world.next_round(&p, 50_000_000);
     let ix = world.ix_execute(&p, join);
+    let out = send(&mut world.clone(), &[], &[compute_limit(1_400_000), ix]);
+    assert!(out.accepted, "past the pricing window the deposit goes back: {}", out.error);
+    let fresh = world.requests_deposit(&p, &Deposit { nonce: 102, ..deposit("alice", USDC) });
+    world.pass(1);
+    world.next_round(&p, 50_000_000);
+    let ix = world.ix_execute(&p, fresh);
     world.refused("the market could be wound down", ix, &[], "Wrapper", ERR_DEPOSIT_STALE);
-    world.refused("the same for a cohort", settle.clone(), &[&opener()], "Wrapper", ERR_WIND_DOWN);
-    let leave = world.requests_redemption(&p, &Redemption { nonce: 5, flags: ACCEPT_ZERO | NO_LOCK, ..redemption("bob", 1_000) });
+    let leave = world.requests_redemption(&p, &Redemption { nonce: 5, flags: ACCEPT_ZERO, ..redemption("bob", 1_000) });
 
     world.wind_down(&p);
-    world.refused("winding down", settle, &[&opener()], "Wrapper", ERR_WIND_DOWN);
     let (cash, held, capital) = (world.tokens(quote_of("alice")), world.held(&p, "bob"), world.capital(&p));
-    world.executes(&p, join);
-    world.executes(&p, leave);
-    assert_eq!((world.tokens(quote_of("alice")) - cash, world.held(&p, "bob") - held, world.capital(&p)), (USDC, 1_000, capital));
+    for request in [join, fresh, leave] { world.executes(&p, request); }
+    assert_eq!((world.tokens(quote_of("alice")) - cash, world.held(&p, "bob") - held, world.capital(&p)), (2 * USDC, 1_000, capital));
     let ix = world.ix_redeem_resolved(&p, "bob", 1_000);
     world.refused("not resolved", ix, &[&wallet("bob")], "Wrapper", 1407);
 }

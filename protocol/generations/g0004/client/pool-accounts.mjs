@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The records of a pool's share accounting: the pool words that graduation leaves at zero, requests, lots
-// and epoch ends, and their addresses. All 64-bit values are BigInt.
+// The records of a pool's share accounting: the pool words that graduation leaves at zero and requests, and
+// their addresses. `lot` and `epochEnd` are records of the released line alone. All 64-bit values are BigInt.
 import {fields} from './records.mjs';
 import {readPool} from './graduation.mjs';
 
-const WORDS = {feeCarry: ['u64', 496], lockedShares: ['u64', 504], lockEpoch: ['u64', 512], treasuryAccrued: ['u64', 536], treasuryPaid: ['u64', 544],
+const WORDS = {feeCarry: ['u64', 496], treasuryAccrued: ['u64', 536], treasuryPaid: ['u64', 544],
   ownerlessAccrued: ['u64', 552], pendingDepositQuote: ['u64', 560], pendingRedeemShares: ['u64', 568], owedQuote: ['u64', 576], owedShares: ['u64', 584],
-  settledUnpaid: ['u64', 608], treasuryHeld: ['u64', 624]};
+  treasuryHeld: ['u64', 624]};
 const RECORDS = {
   request: {magic: 'PULPRQ02', size: 208, fields: {bump: ['u8', 8], kind: ['u8', 9], flags: ['u8', 10], state: ['u8', 11], nonce: ['u32', 12], pool: ['key', 16],
     user: ['key', 48], quoteAccount: ['key', 80], shareAccount: ['key', 112], amount: ['u64', 144], minOut: ['u64', 152], requestSlot: ['u64', 160],
-    requestTime: ['i64', 168], lot: ['u32', 176], owedQuote: ['u64', 184], owedShares: ['u64', 192], maxForfeit: ['u64', 200]}},
+    requestTime: ['i64', 168], owedQuote: ['u64', 184], owedShares: ['u64', 192], maxForfeit: ['u64', 200]}},
   lot: {magic: 'PULOT001', size: 104, fields: {bump: ['u8', 8], used: ['u8', 9], number: ['u32', 12], epoch: ['u64', 16], pool: ['key', 24],
     holder: ['key', 56], start: ['u64', 88], lock: ['u64', 96]}},
   epochEnd: {magic: 'PULEND01', size: 32, fields: {epoch: ['u64', 8], shares: ['u64', 16], payment: ['u64', 24]}},

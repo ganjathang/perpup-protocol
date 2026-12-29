@@ -9,7 +9,7 @@ import {CURVE_SIZE} from './curve-accounts.mjs';
 import {offerKey, termsOf} from './offer.mjs';
 import {unpack} from './bytes.mjs';
 import {readPurchase} from './purchase.mjs';
-import {lotPayment} from './pool-values.mjs';
+import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
@@ -83,7 +83,7 @@ const requested = record => (record.kind === REQUEST_KIND.deposit
   ? {holds: `${record.amount} USDC base units`, leastReceived: `${record.minOut} shares`}
   : {holds: `${record.amount} shares`, leastReceived: `${record.minOut} USDC base units`});
 
-/** The Wrapper's instructions, of this line and of the released one: they name the same accounts in the same places. */
+/** The Wrapper's instructions. Those that the released line's table does not replace name the same accounts in the same places there. */
 const WRAPPER = {
   7: ({data, key}) => step('redeems shares of an ended market', {shares: u64(data, 1), from: key(14), leastUsdcBaseUnits: u64(data, 9),
     paidTo: key(15), flags: u8(data, 17)}),
@@ -93,22 +93,10 @@ const WRAPPER = {
     return step('asks to deposit', {usdcBaseUnits: u64(data, 1), from: key(5), leastShares: u64(data, 9), sharesTo: key(6), nonce: u32(data, 17),
       request: key(4)});
   },
-  13: ({data, key, fund}) => {
-    fund(funds('record of the settlement, which stays', RECORD_SIZE.epochEnd, u64(data, 1)));
-    return step('settles the locked shares', {record: key(15)});
-  },
-  14: async ({site, node, key}) => {
-    const {lock, number} = await recordAt(site, node, 'lot', key(2));
-    return step('collects the payment for locked shares', {lot: number, lockedShares: lock, paidTo: key(5)});
-  },
-  16: ({data, key, keys, fund}) => {
-    const [base, perByte] = [u64(data, 34), u64(data, 42)];
-    const locks = keys > 10;
-    fund(funds('request', RECORD_SIZE.request, base + perByte * BigInt(RECORD_SIZE.request)));
-    if (locks) fund(funds('lot', RECORD_SIZE.lot, base + perByte * BigInt(RECORD_SIZE.lot)));
-    return step('asks to redeem', {shares: u64(data, 1), from: key(5), leastUsdcBaseUnits: u64(data, 9), mostUnpaidGainGivenUp: u64(data, 26),
-      flags: u8(data, 17), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 22), request: key(4),
-      ...(locks && {lot: u32(data, 18), lotAccount: key(10)})});
+  16: ({data, key, fund}) => {
+    fund(funds('request', RECORD_SIZE.request, u64(data, 30)));
+    return step('asks to redeem', {shares: u64(data, 1), from: key(5), leastUsdcBaseUnits: u64(data, 9), mostUnpaidGainGivenUp: u64(data, 22),
+      flags: u8(data, 17), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 18), request: key(4)});
   },
   17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0)}),
   21: async ({site, node, key}) => {
@@ -164,6 +152,19 @@ const RELEASED_CORE = {
 
 /** What the released Wrapper's records say beyond its instruction. */
 const RELEASED_WRAPPER = {
+  13: ({data, key, fund}) => {
+    fund(funds('record of the settlement, which stays', RECORD_SIZE.epochEnd, u64(data, 1)));
+    return step('settles the locked shares', {record: key(15)});
+  },
+  16: ({data, key, keys, fund}) => {
+    const [base, perByte] = [u64(data, 34), u64(data, 42)];
+    const locks = keys > 10;
+    fund(funds('request', RECORD_SIZE.request, base + perByte * BigInt(RECORD_SIZE.request)));
+    if (locks) fund(funds('lot', RECORD_SIZE.lot, base + perByte * BigInt(RECORD_SIZE.lot)));
+    return step('asks to redeem', {shares: u64(data, 1), from: key(5), leastUsdcBaseUnits: u64(data, 9), mostUnpaidGainGivenUp: u64(data, 26),
+      flags: u8(data, 17), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 22), request: key(4),
+      ...(locks && {lot: u32(data, 18), lotAccount: key(10)})});
+  },
   14: async ({site, node, key}) => {
     const lot = await recordAt(site, node, 'lot', key(2));
     const [end] = await node.load([key(3)]);

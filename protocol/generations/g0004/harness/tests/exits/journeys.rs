@@ -68,14 +68,6 @@ fn every_holding_leaves_after_the_price_stopped() {
         assert_eq!((back, before - world.u(p.key, word)), (amount, amount), "request {nonce}");
     }
 
-    // Carol: a settled lot.
-    assert!(world.told(coin, "carol").contains(&"locked shares: collect-locked".to_string()));
-    let lot = p.lot(at("carol"), LOT);
-    let end = p.epoch_end(world.u(lot, 16));
-    let (start, lock, shares, payment) = (world.u(lot, 88), world.u(lot, 96), world.u(end, 16), world.u(end, 24));
-    let due = part(payment, start + lock, shares) - part(payment, start, shares);
-    world.takes(coin, "carol", "collect-locked", serde_json::json!({ "lot": LOT }), pol::UNPAID, due);
-
     // Ida has free money, Tom a position in each market. Both close at the last price, then everything is free.
     assert_eq!(world.told(coin, "ida"), ["free trading money: withdraw"]);
     world.withdraws(coin, "ida");
@@ -92,7 +84,7 @@ fn every_holding_leaves_after_the_price_stopped() {
     // Bob's shares: a request is not paid without a later price, and comes back.
     let shares = world.held(&p, "bob");
     assert!(world.told(coin, "bob").contains(&"pool shares: request-redeem waits 1407".to_string()));
-    world.does(coin, "bob", "request-redeem", serde_json::json!({ "nonce": 1, "lot": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() }));
+    world.does(coin, "bob", "request-redeem", serde_json::json!({ "nonce": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() }));
     assert_eq!(world.told(coin, "bob"), ["redemption request: - waits 1434"]);
     let execute = world.command(coin, "bob", "execute", serde_json::json!({ "nonce": 1 }));
     let out = send_by(&mut world.clone(), &wallet("bob"), &[], &[vec![compute_limit(1_400_000)], execute].concat());
@@ -101,11 +93,9 @@ fn every_holding_leaves_after_the_price_stopped() {
     world.does(coin, "bob", "cancel", serde_json::json!({ "nonce": 1 }));
     assert_eq!(world.held(&p, "bob"), shares);
 
-    // Alice's locked shares and Una's position in the other market wait for the end, which anyone starts.
-    assert_eq!(world.told(coin, "alice"), ["locked shares: - waits 1471"]);
+    // Una's position in the other market waits for the end, which anyone starts.
     assert_eq!(world.told(second, "una"), ["free trading money: withdraw", "position: close waits"]);
     world.later(STALE_SLOTS);
-    assert_eq!(world.told(coin, "alice"), ["locked shares: wind-down waits 1413"]);
     assert_eq!(world.told(second, "una"), ["free trading money: withdraw", "position: wind-down"]);
     world.ends(coin, "bob");
     let una = portfolio_of("una");
@@ -124,14 +114,7 @@ fn every_holding_leaves_after_the_price_stopped() {
     assert_eq!(world.u(una, pfl::CAPITAL) - capital, part(held, num, den));
     world.withdraws(second, "una");
 
-    // The holders of the ended market: the locked shares first, then everybody.
-    assert_eq!(world.told(coin, "alice"), ["locked shares: settle-locked"]);
-    world.does(coin, "alice", "settle-locked", serde_json::json!({}));
-    let lot = p.lot(at("alice"), LOT);
-    let end = p.epoch_end(world.u(lot, 16));
-    let (start, lock, locked, payment) = (world.u(lot, 88), world.u(lot, 96), world.u(end, 16), world.u(end, 24));
-    let due = part(payment, start + lock, locked) - part(payment, start, locked);
-    world.takes(coin, "alice", "collect-locked", serde_json::json!({ "lot": LOT }), pol::UNPAID, due);
+    // The holders of the ended market.
     world.does(coin, "bob", "settle-fees", serde_json::json!({}));
     let holders: Vec<&str> = ["alice", "bob", "carol"].into_iter().filter(|u| world.held(&p, u) > 0).collect();
     assert!(holders.contains(&"bob"), "{holders:?}");
@@ -145,7 +128,7 @@ fn every_holding_leaves_after_the_price_stopped() {
     for user in ["alice", "bob", "carol", "tom", "ida"] { assert!(world.told(coin, user).is_empty(), "{user}"); }
     assert!(world.told(second, "una").is_empty());
     assert_eq!((world.total(&p), world.capital(&p), world.pool_supply(&p)), (0, 0, 0));
-    for word in [pol::UNPAID, pol::LOCKED, pol::OWED_QUOTE, pol::OWED_SHARES, pol::PENDING_DEPOSIT, pol::PENDING_REDEEM] {
+    for word in [pol::OWED_QUOTE, pol::OWED_SHARES, pol::PENDING_DEPOSIT, pol::PENDING_REDEEM] {
         assert_eq!(world.u(p.key, word), 0, "{word}");
     }
 }

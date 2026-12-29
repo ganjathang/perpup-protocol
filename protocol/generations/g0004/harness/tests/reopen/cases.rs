@@ -88,49 +88,44 @@ fn an_emptied_market_gives_its_coin_a_new_curve_while_its_traders_still_close() 
 }
 
 #[test]
-fn locked_shares_hold_the_coin_until_the_cohort_is_settled() {
+fn shares_that_could_not_leave_hold_the_coin_until_they_do() {
     let (mut world, p) = World::graduated();
     world.trader("tom", 200 * USDC);
     let quantity = world.capacity(&p) / 4;
     world.trade(&p, "tom", true, false, quantity);
-    for user in HOLDERS { world.leaves(&p, user, 0, true); }
-    let locked = world.u(p.key, pol::LOCKED);
-    assert_eq!((world.pool_supply(&p), locked > 0), (0, true));
+    for user in HOLDERS {
+        let request = world.requests_redemption(&p, &Redemption { nonce: 9, ..redemption(user, world.held(&p, user)) });
+        world.priced_round(&p);
+        world.executes(&p, request);
+    }
+    assert!(world.total(&p) > 0, "a part stayed");
     let mark = world.ix_mark_emptied(&p);
-    world.refused("locked shares are shares", mark.clone(), &[], "Verifier", 1532);
+    world.refused("shares in circulation", mark.clone(), &[], "Verifier", 1531);
     world.client_says(&p, None, Some("shares"));
     world.trade(&p, "tom", false, true, quantity);
-    let epoch = world.u(p.key, pol::EPOCH);
-    let settle = world.ix_settle_locked(&p);
-    world.ok("SettleLocked", settle, &[&opener()]);
+    for user in HOLDERS {
+        if world.held(&p, user) > 0 { world.leaves(&p, user, 0); }
+    }
     assert_eq!(world.total(&p), 0);
     world.ok("MarkEmptied", mark, &[]);
     let next = next_site();
     let open = world.ix_open_by(&next, &wallet("stranger"));
     world.ok("Open", open, &[&wallet("stranger")]);
-    // The settled payments are collected afterwards.
-    for user in HOLDERS {
-        let before = world.tokens(quote_of(user));
-        let ix = world.ix_collect_locked(&p, user, epoch, 7);
-        world.ok("CollectLocked", ix, &[&wallet(user)]);
-        assert!(world.tokens(quote_of(user)) > before, "{user}");
-    }
-    assert_eq!(world.pool_supply(&p), 0);
 }
 
 #[test]
 fn every_condition_of_the_mark_holds_by_one_atom() {
     let (mut world, p) = World::graduated();
-    world.leaves(&p, "bob", 0, false);
-    world.leaves(&p, "carol", 0, false);
-    world.leaves(&p, "alice", 1, false);
+    world.leaves(&p, "bob", 0);
+    world.leaves(&p, "carol", 0);
+    world.leaves(&p, "alice", 1);
     assert_eq!(world.total(&p), 1);
     let mark = world.ix_mark_emptied(&p);
     world.refused("one share in circulation", mark.clone(), &[], "Verifier", 1531);
     world.client_says(&p, None, Some("shares"));
     let open = world.ix_open_by(&next_site(), &wallet("stranger"));
     world.refused("one share holds the coin", open, &[&wallet("stranger")], "Register", 1218);
-    world.leaves(&p, "alice", 0, false);
+    world.leaves(&p, "alice", 0);
 
     let shares = world.share_mint(&p);
     let atom = |change: &dyn Fn(&mut World), code: u32, label: &str| {
@@ -142,7 +137,7 @@ fn every_condition_of_the_mark_holds_by_one_atom() {
     atom(&|w| w.patch(shares, |a| a.data.push(0)), 1530, "another size");
     atom(&|w| w.patch(shares, |a| a.data[45] = 0), 1530, "not initialized");
     atom(&|w| { let d = w.with_supply(shares, 1); w.patch(shares, |a| a.data = d) }, 1531, "supply");
-    atom(&|w| w.patch_u64(p.key, pol::LOCKED, 1), 1532, "locked");
+    atom(&|w| w.patch_u64(p.key, pol::RESERVED[0], 1), 1532, "the word of the released line's locked shares");
     atom(&|w| w.patch_u64(p.key, pol::PENDING_REDEEM, 1), 1533, "pending redemption");
     atom(&|w| w.patch_u64(p.key, pol::OWED_SHARES, 1), 1534, "owed");
 
@@ -242,16 +237,16 @@ fn the_retired_instructions_are_refused_like_unknown_ones() {
 fn what_waits_in_the_old_pool_is_returned_after_the_new_curve_opened() {
     let (mut world, p) = World::graduated();
     // Carol's quote account is frozen when her redemption is paid: the payment stays owed.
-    world.leaves(&p, "bob", 0, false);
+    world.leaves(&p, "bob", 0);
     let join = world.requests_deposit(&p, &deposit("bob", USDC));
     let shares = world.held(&p, "carol");
-    let q = Redemption { nonce: 9, flags: ACCEPT_ZERO | NO_LOCK, ..redemption("carol", shares) };
+    let q = Redemption { nonce: 9, flags: ACCEPT_ZERO, ..redemption("carol", shares) };
     let leave = world.requests_redemption(&p, &q);
     world.patch(quote_of("carol"), |a| a.data[108] = 2);
     world.priced_round(&p);
     // The waiting deposit stays where it is until the end.
     world.executes(&p, leave);
-    world.leaves(&p, "alice", 0, false);
+    world.leaves(&p, "alice", 0);
     let owed = world.u(p.key, pol::OWED_QUOTE);
     assert!(owed > 0 && world.u(p.key, pol::PENDING_DEPOSIT) == USDC);
     assert_eq!(world.total(&p), 0);
@@ -275,7 +270,7 @@ fn what_waits_in_the_old_pool_is_returned_after_the_new_curve_opened() {
     world.executes(&p, late);
     assert_eq!((world.tokens(quote_of("bob")) - before, world.pool_supply(&p)), (USDC, 0));
     // Nobody can ask to redeem what does not exist.
-    let ix = world.ix_request_redeem(&p, &Redemption { nonce: 11, flags: ACCEPT_ZERO | NO_LOCK, ..redemption("bob", 1) });
+    let ix = world.ix_request_redeem(&p, &Redemption { nonce: 11, flags: ACCEPT_ZERO, ..redemption("bob", 1) });
     let out = send(&mut world.clone(), &[&wallet("bob")], &[compute_limit(1_400_000), ix]);
     assert_eq!((out.accepted, out.program.as_str()), (false, "Token"), "{}", out.error);
     let before = world.tokens(quote_of("carol"));
@@ -319,7 +314,7 @@ fn a_share_given_to_the_escrow_keeps_the_pool_until_a_later_release() {
     let give = Instruction { program_id: TOKEN, data: [&[3][..], &1u64.to_le_bytes()].concat(),
         accounts: vec![w(world.shares(&p, "alice")), w(p.share_escrow), rs(at("alice"))] };
     world.ok("a share sent to the escrow", give, &[&wallet("alice")]);
-    for user in HOLDERS { world.leaves(&p, user, 0, false); }
+    for user in HOLDERS { world.leaves(&p, user, 0); }
     assert_eq!((world.total(&p), world.pool_supply(&p), world.tokens(p.share_escrow)), (1, 1, 1));
 
     let mark = world.ix_mark_emptied(&p);

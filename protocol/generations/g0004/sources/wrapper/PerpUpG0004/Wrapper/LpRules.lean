@@ -66,15 +66,15 @@ namespace PerpUpG0004.Wrapper
   hasHistory == 1 && quietSince slot postedSlot && (armed == 0 || quietSince slot candPostedSlot)
 
 /-- Whether an execution prices the request. Otherwise, in a market that is not Active and from
-    `LP_EXPIRY_SLOTS` on, it returns the asset unchanged. -/
-@[inline] def executesPriced (active : Bool) (age : UInt64) : Bool := active && age < Policy.LP_EXPIRY_SLOTS
+    `LP_PRICE_WINDOW_SLOTS` on, it returns the asset unchanged. -/
+@[inline] def executesPriced (active : Bool) (age : UInt64) : Bool := active && age < Policy.LP_PRICE_WINDOW_SLOTS
 
 /-- A request with a qualifying round comes back only when nobody can execute it any more: in an
-    outage or after its expiry, and then to the owner alone. -/
+    outage or after the price window, and then to the owner alone. -/
 @[inline] def cancelCode (active qualifies interrupted owner armed : Bool) (age : UInt64) : UInt64 :=
   if !active then (if owner then 0 else errOwnerOnly)
   else if qualifies then
-    (if age >= Policy.LP_EXPIRY_SLOTS || (interrupted && age >= Policy.LP_OUTAGE_SLOTS) then (if owner then 0 else errOwnerOnly)
+    (if age >= Policy.LP_PRICE_WINDOW_SLOTS || (interrupted && age >= Policy.LP_OUTAGE_SLOTS) then (if owner then 0 else errOwnerOnly)
      else errRoundExists)
   else if age < Policy.LP_CANCEL_MIN_SLOTS then errTooEarly
   else if age < Policy.LP_RETURN_SLOTS then (if !owner then errOwnerOnly else if armed then errArmed else 0)
@@ -86,15 +86,5 @@ namespace PerpUpG0004.Wrapper
 
 /-- Core's own condition for starting the wind-down of an Active market. -/
 @[inline] def windDownOpen (slot lastOracleSlot maxStaleness : UInt64) : Bool := olderThan slot lastOracleSlot maxStaleness
-
-/-- Whether the state of the market permits `SettleLocked`; `status` as Core stores it. An Active
-    market that anyone could wind down is refused like one in wind-down (1413); one whose last update
-    is only older than `LP_SETTLE_MAX_AGE_SLOTS` needs a refresh (1471). The sweep of a resolved
-    market (1412) is checked after the fee settlement. -/
-@[inline] def settleCode (status slot lastOracleSlot maxStaleness : UInt64) : UInt64 :=
-  if status == 2 then 0
-  else if status != 0 || windDownOpen slot lastOracleSlot maxStaleness then errWindDown
-  else if olderThan slot lastOracleSlot Policy.LP_SETTLE_MAX_AGE_SLOTS then errSettleStale
-  else 0
 
 end PerpUpG0004.Wrapper

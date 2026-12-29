@@ -6,14 +6,13 @@
 import {RELEASED, lineOf} from './lines.mjs';
 import {blockers} from './blockers.mjs';
 import {sale} from './curve-sale.mjs';
-import {resolvedRedemption, settlement} from './pool-values.mjs';
+import {resolvedRedemption} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
-import {recordsOf, settlement as settled} from './pool-commands.mjs';
+import {recordsOf} from './pool-commands.mjs';
 import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioFrom, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {again, present, readable} from './reads.mjs';
 import {answer, requestRows, waits} from './requests.mjs';
-import {settlementCause} from './settlement-causes.mjs';
 import * as lp from './instructions/lp.mjs';
 import {releasedHoldings} from './released.mjs';
 import {releasedRows} from './released-portfolio.mjs';
@@ -26,7 +25,7 @@ export const REOPEN_DELAY_SECONDS = 600n;
 const overdue = (market, {slot}) => slot - market.lastOracleSlot > market.maxStaleness;
 
 /** The command that the step of a pool's next-step answer is. */
-const COMMAND = {requestRedeem: 'request-redeem', settleLocked: 'settle-locked', settleFees: 'settle-fees', startWindDown: 'wind-down',
+const COMMAND = {requestRedeem: 'request-redeem', settleFees: 'settle-fees', startWindDown: 'wind-down',
   resolve: 'resolve', clearPosition: 'clear', claimResolved: 'claim', liquidate: 'liquidate'};
 const fromPool = (holding, amount, state, found, otherwise) => (found
   ? answer(holding, amount, state, COMMAND[found.send] ?? null, waits(found.reason, found.needs, found.code))
@@ -69,12 +68,6 @@ function position(address, leg, market, clock, refused, liquidatable) {
   if (contracts === 0n) return out('clear', waits('the position is worth no contract: it is cleared, not sold', null));
   return out('close', waits('a close is filled against the pool at its price, spread included, bounded by your limit; if the matcher or the '
     + `market refuses it, the market ends once it has had no price for ${market.maxStaleness} slots`, 'a price limit'));
-}
-
-function lot(pool, address, record, clock) {
-  if (record.epoch < pool.record.lockEpoch) return {...answer('locked shares', record.lock, 'settled, not collected', 'collect-locked'), lot: record.number};
-  const found = settlement(pool.inputs, clock).waits;
-  return {...fromPool('locked shares', record.lock, 'locked', found, 'settle-locked'), lot: record.number};
 }
 
 /** A step on a portfolio names it, and a liquidation of the pool's is simulated before it is named. */
@@ -188,19 +181,8 @@ async function readHoldings(site, node, wallet) {
       [record.address])).code;
     found.push(...await requestRows(pool.raw, pool.found.state, record.address, record, clock, trial));
   }
-  for (const record of await recordsOf(site, node, 'lot', pool.pool, wallet)) {
-    if (record.lock === 0n) continue;
-    let row = lot(pool, record.address, record, clock);
-    // A wait is told only when the settlement with the price update in front of it was refused.
-    if (!row.send && row.state === 'locked') {
-      const {code} = await settled(site, node, wallet, await rentTerms(node), pool);
-      if (code === null) row = {...row, send: 'settle-locked', waits: null};
-      else if (pool.found.state === 'active') row = {...row, waits: waits(settlementCause(code), row.waits?.needs ?? null, code)};
-    }
-    found.push(row);
-  }
   const standing = await blockers(site, node, wallet, pool);
-  const waitsForTheMarket = row => row.market === pool.market || ['pool shares', 'locked shares'].includes(row.holding);
+  const waitsForTheMarket = row => row.market === pool.market || row.holding === 'pool shares';
   const rows = [];
   for (const row of found) {
     const complete = await addressed(site, node, wallet, pool, standing, row);

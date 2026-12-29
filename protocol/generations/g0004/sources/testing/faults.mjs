@@ -57,6 +57,21 @@ export const FAULTS = {
   lp_early_buffer: { tests: [SHARES], module: 'LpFees', change: ['if status == 2 then buffer else 0', 'if status <= 2 then buffer else 0'] },
   lp_no_refresh: { tests: [SHARES], module: 'LpExecute', change: ['  refreshPool block 0\n  settleFees', '  settleFees'] },
   lp_rounding: { tests: [SHARES, SEARCH], module: 'LpMath', change: ['quotientUp minted base total', 'quotient minted base total'] },
+  // A redemption: the reserve ignored, no exit fee, a fee on the last share, all shares burned whatever is free, the
+  // bounds not scaled to the part, a part taken without consent, the other shares not returned, the pricing window
+  // not ending and a pool without equity keeping the shares.
+  lp_reserve: { tests: [SHARES], module: 'LpMath', change: ['else min free (equity - reserve)', 'else free'] },
+  lp_exit_fee: { tests: [SHARES], module: 'LpMath', change: ['else quotientUp gross Policy.LP_EXIT_FEE_BPS Policy.BPS', 'else 0'] },
+  lp_last_fee: { tests: [SHARES], module: 'LpMath', change: ['if burned == total then 0', 'if total == 0 then 0'] },
+  lp_burn_all: { tests: [SHARES], module: 'LpMath', change: ['else min shares (quotient available total equity)', 'else shares'] },
+  lp_least: { tests: [SHARES], module: 'LpMath',
+    change: ['wideLe (productHigh minOut burned) (minOut * burned) (productHigh pay shares) (pay * shares)', 'wideLe 0 minOut 0 pay'] },
+  lp_forfeit: { tests: [SHARES], module: 'LpMath',
+    change: ['wideLe (productHigh forfeit shares) (forfeit * shares) (productHigh maxForfeit burned) (maxForfeit * burned)', 'wideLe 0 forfeit 0 maxForfeit'] },
+  lp_whole: { tests: [SHARES], module: 'LpMath', change: ['(burned < shares && flags &&& 2 == 0)', 'false'] },
+  lp_rest: { tests: [SHARES], module: 'LpExecute', change: ['payAsset way shareEscrow shareAcc shareMint (rest - owedRest)', 'payAsset way shareEscrow shareAcc shareMint 0'] },
+  lp_empty: { tests: [SHARES], module: 'LpMath', change: ['if equity == 0 then shares', 'if equity == 0 then 0'] },
+  lp_window: { tests: [SHARES], module: 'LpRules', change: ['age < Policy.LP_PRICE_WINDOW_SLOTS', 'age < 411429'] },
 };
 
 export const fileOf = name => FAULTS[name].module ?? 'Graduate';

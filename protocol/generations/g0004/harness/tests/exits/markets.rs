@@ -35,7 +35,7 @@ fn positions_in_two_markets_are_taken_over_and_the_first_market_closes() {
     assert!(world.u(p.market, mkt::ID) < world.u(other.market, mkt::ID));
     // A request made while prices still come is executed by the holder, too.
     let shares = world.held(&p, "alice") / 4;
-    world.does(coin, "alice", "request-redeem", serde_json::json!({ "shares": shares.to_string(), "nonce": 1, "lot": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() }));
+    world.does(coin, "alice", "request-redeem", serde_json::json!({ "shares": shares.to_string(), "nonce": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() }));
     world.priced(&p);
     let owed = world.u(p.key, pol::PENDING_REDEEM);
     let paid = world.does(coin, "alice", "execute", serde_json::json!({ "nonce": 1 }));

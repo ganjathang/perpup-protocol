@@ -1,34 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// Locked shares, a resolved market and a pool without shares.
+// An owed payment, a resolved market and a pool without shares.
 
 #[test]
-fn settling_and_collecting_locked_shares() {
+fn collecting_the_payment_of_a_partial_redemption() {
     let (mut world, p) = World::graduated();
     world.trader("tom", 1_000 * USDC);
     world.trade(&p, "tom", true, false, world.capacity(&p));
     let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
     world.priced_round(&p);
-    world.executes(&p, request);
-    assert!(world.u(p.key, pol::LOCKED) > 0);
-    world.priced_round(&p);
-    world.trade(&p, "tom", false, true, world.capacity(&p));
-    for k in [p.portfolio, portfolio_of("tom")] { world.refresh(&p, k); }
-    world.priced_round(&p);
-
     let carol = quote_of("carol");
-    let settle = world.ix_settle_locked(&p);
-    world.under_freeze("SettleLocked", std::slice::from_ref(&settle), &[&opener()], carol, [TOKEN_FROZEN, Works, Works], &money_of(&p, "carol"));
-    world.must(&[settle], &[&opener()]);
-    let collect = world.ix_collect_locked(&p, "carol", 0, 7);
+    // The payment cannot arrive and stays with the request; the shares that were not free are hers again at once.
+    world.patch(carol, |a| a.data[108] = 2);
+    world.executes(&p, request);
+    world.patch(carol, |a| a.data[108] = 1);
+    assert!(world.held(&p, "carol") > 0 && world.u(p.key, pol::OWED_QUOTE) > 0);
+    let collect = world.ix_collect_request(&p, "carol", request);
     let refused = Refused("Wrapper", ERR_DESTINATION);
-    world.under_freeze("CollectLocked", std::slice::from_ref(&collect), &[&wallet("carol")], carol, [Works, Works, refused], &money_of(&p, "carol"));
-    let due = world.tokens(p.release_escrow);
+    world.under_freeze("CollectRequest", std::slice::from_ref(&collect), &[&wallet("carol")], carol, [Works, Works, refused], &money_of(&p, "carol"));
+    let due = world.tokens(p.deposit_escrow);
     let second = world.second_account("carol's second quote account", at("carol"));
     world.freeze(carol);
     world.must(&[redirected(&collect, carol, second)], &[&wallet("carol")]);
-    assert_eq!((world.tokens(second), world.tokens(p.release_escrow)), (due, 0));
+    assert_eq!((world.tokens(second), world.tokens(p.deposit_escrow)), (due, 0));
 }
 
 #[test]
@@ -53,7 +48,7 @@ fn redeeming_out_of_a_resolved_market() {
 fn recovering_what_nobody_owns() {
     let (mut world, p) = World::graduated();
     for (i, user) in ["alice", "bob", "carol"].into_iter().enumerate() {
-        let q = Redemption { nonce: i as u32, flags: ACCEPT_ZERO | NO_LOCK, ..redemption(user, world.held(&p, user)) };
+        let q = Redemption { nonce: i as u32, flags: ACCEPT_ZERO, ..redemption(user, world.held(&p, user)) };
         let request = world.requests_redemption(&p, &q);
         world.priced_round(&p);
         world.executes(&p, request);

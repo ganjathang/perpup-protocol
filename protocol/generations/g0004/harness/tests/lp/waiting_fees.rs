@@ -124,8 +124,7 @@ fn waiting_fees_are_not_yet_room_for_positions() {
     }
 }
 
-/// A redemption and the settlement of locked shares count the fees that wait: they settle them before they value the
-/// pool, so that both orders pay the same.
+/// A redemption counts the fees that wait: it settles them before it values the pool, so that both orders pay the same.
 #[test]
 fn shares_are_paid_with_the_fees_that_wait() {
     for fee in FEES {
@@ -145,29 +144,18 @@ fn shares_are_paid_with_the_fees_that_wait() {
                 let mut world = world.clone();
                 if settle_first { world.settles(&p); }
                 let valued = Money { free: world.money(&p).free + world.waiting(&p).0, ..world.money(&p) };
-                let expected = redeemed(valued, world.total(&p), world.pool_supply(&p), shares);
+                let expected = redeemed(valued, world.total(&p), shares);
                 let cash = world.tokens(quote_of("bob"));
                 world.executes(&p, request);
                 let paid = world.tokens(quote_of("bob")) - cash;
-                assert_eq!((paid, world.u(p.key, pol::LOCKED)), expected, "{fee} {open} {settle_first}");
+                assert_eq!((paid, world.held(&p, "bob")), expected, "{fee} {open} {settle_first}");
                 assert_eq!((world.u(p.market, mkt::REWARD), world.u(p.key, pol::HELD)), (0, treasurys));
-                if !open { return (world, paid, 0); }
-                // The locked shares, with the fees of the close waiting or settled.
-                world.trade(&p, "tom", false, true, quantity);
-                world.trade(&p, "tom", true, false, quantity / 2);
-                world.trade(&p, "tom", false, true, quantity / 2);
-                assert!(world.waiting(&p).0 > 0);
-                if settle_first { world.settles(&p); }
-                world.priced_round(&p);
-                world.ok("SettleLocked", world.ix_settle_locked(&p), &[&opener()]);
-                let lot = world.tokens(p.release_escrow);
-                (world, paid, lot)
+                (world, paid)
             };
-            let (first, paid, lot) = outcome(false);
-            let (second, paid_after, lot_after) = outcome(true);
-            assert_eq!((paid, lot), (paid_after, lot_after), "{fee} {open}");
+            let (first, paid) = outcome(false);
+            let (second, paid_after) = outcome(true);
+            assert_eq!(paid, paid_after, "{fee} {open}");
             assert_eq!((first.money(&p), first.total(&p), first.u(p.key, pol::HELD)), (second.money(&p), second.total(&p), second.u(p.key, pol::HELD)));
-            assert_eq!(open, lot > 0);
             assert!(paid > without.0, "the fees that wait are part of the payment");
         }
     }

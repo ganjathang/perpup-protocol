@@ -30,7 +30,7 @@ if (record && values.asFound(inputs, market).state === 'active') {
 }
 const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [builder, args]]) => {
   const given = {...args};
-  for (const big of ['amount', 'minOut', 'fund', 'shares', 'maxForfeit', 'rentBase', 'rentPerByte', 'lockEpoch', 'epoch',
+  for (const big of ['amount', 'minOut', 'fund', 'shares', 'maxForfeit',
     'marketId', 'quantity', 'pendingProfit', 'freeCapital', 'backing', 'effective']) {
     if (given[big] !== undefined) given[big] = BigInt(given[big]);
   }
@@ -38,7 +38,6 @@ const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [
   return [name, hex(ix[builder](c, given))];
 }));
 const clock = input.clock && {slot: BigInt(input.clock.slot), now: BigInt(input.clock.now)};
-const settlement = clock ? values.settlement(inputs, clock) : null;
 const {shares, held, minOut, flags} = input.redeem ?? {};
 const redemption = shares === undefined ? null
   : values.resolvedRedemption(inputs, clock, BigInt(shares), {held: held === undefined ? undefined : BigInt(held), minOut: BigInt(minOut ?? 0), flags: flags ?? 1});
@@ -52,5 +51,5 @@ const fills = input.fills?.map(({market: before, taker, maker, buys, quantity}) 
   const all = BigInt(quantity);
   return [afterFill(market, x, y, {buys, quantity: all}), afterFill(market, y, x, {buys: !buys, quantity: all})];
 });
-console.log(JSON.stringify({state, outcome, record, built, settlement, redemption, last, steps, holds, fills},
+console.log(JSON.stringify({state, outcome, record, built, redemption, last, steps, holds, fills},
   (_, value) => (typeof value === 'bigint' ? value.toString() : value)));

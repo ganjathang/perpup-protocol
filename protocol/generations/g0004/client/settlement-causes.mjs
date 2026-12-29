@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// Why `SettleLocked` is refused: the codes of the Wrapper's `Layout.lean` in either line, and Core's 107 where the
-// Wrapper itself has the pool refreshed.
+// Why `SettleLocked` of the released line is refused: the codes of its Wrapper's `Layout.lean`, and Core's 107 where
+// the Wrapper itself has the pool refreshed.
 
 /** The pool cannot pay its loss (107, and so its portfolio is not current: 1417) or has too little free money (1443). */
 const NO_FREE_MONEY = [107, 1417, 1443];

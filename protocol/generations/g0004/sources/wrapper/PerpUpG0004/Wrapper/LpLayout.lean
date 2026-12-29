@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   Layouts of a pool's share accounting: the pool words that graduation leaves at zero, the request,
-  the lot, the epoch end, their address tags, the fields read from other programs' accounts and the
+  its address tag, the fields read from other programs' accounts and the
   error codes. Constants only. The other pool fields are in Layout.lean, and every value of the policy
   in Policy.lean. Numbers shared with the released Wrapper mean the same.
 -/
@@ -14,8 +14,8 @@ namespace PerpUpG0004.Wrapper
 /-! ### The pool record, continued. The offsets are the released ones. -/
 namespace Pool
   abbrev feeCarry            : UInt64 := 496
-  abbrev lockedShares        : UInt64 := 504
-  abbrev lockEpoch           : UInt64 := 512
+  abbrev reserved504         : UInt64 := 504 -- stays zero; `Verifier/Ended.lean` reads it
+  abbrev reserved512         : UInt64 := 512 -- stays zero
   abbrev treasuryAccrued     : UInt64 := 536
   abbrev treasuryPaid        : UInt64 := 544
   abbrev ownerlessAccrued    : UInt64 := 552
@@ -23,7 +23,7 @@ namespace Pool
   abbrev pendingRedeemShares : UInt64 := 568
   abbrev owedQuote           : UInt64 := 576
   abbrev owedShares          : UInt64 := 584
-  abbrev settledUnpaid       : UInt64 := 608
+  abbrev reserved608         : UInt64 := 608 -- stays zero
   abbrev treasuryHeld        : UInt64 := 624
 end Pool
 
@@ -45,8 +45,7 @@ namespace Req
   abbrev minOut      : UInt64 := 152
   abbrev requestSlot : UInt64 := 160
   abbrev requestTime : UInt64 := 168
-  abbrev lockLot     : UInt64 := 176 -- u32
-  abbrev reserved    : UInt64 := 180 -- 4 bytes
+  abbrev reserved    : UInt64 := 176 -- 8 bytes
   abbrev owedQuote   : UInt64 := 184
   abbrev owedShares  : UInt64 := 192
   abbrev maxForfeit  : UInt64 := 200
@@ -56,33 +55,7 @@ abbrev kindRedemption : UInt64 := 1
 abbrev statePending : UInt64 := 0
 abbrev stateCollectible : UInt64 := 3
 abbrev flagAcceptZero : UInt64 := 1
-abbrev flagNoLock : UInt64 := 4
-
-/-! ### Lot. Seeds: tag, pool, holder, lot number u32.
-    `lock == 0` marks a reserved lot; `start` then holds the nonce of its request. -/
-abbrev lotTag : UInt32 := 0x5f746f6c             -- "lot_"
-abbrev lotMagic : UInt64 := 0x313030544f4c5550   -- "PULOT001"
-abbrev lotSize : UInt64 := 104
-namespace Lot
-  abbrev bump   : UInt64 := 8
-  abbrev used   : UInt64 := 9
-  abbrev number : UInt64 := 12 -- u32
-  abbrev epoch  : UInt64 := 16
-  abbrev pool   : UInt64 := 24
-  abbrev holder : UInt64 := 56
-  abbrev start  : UInt64 := 88
-  abbrev lock   : UInt64 := 96
-end Lot
-
-/-! ### Epoch end. Seeds: tag, pool, epoch u64 -/
-abbrev epochEndTag : UInt32 := 0x646e656c        -- "lend"
-abbrev epochEndMagic : UInt64 := 0x3130444e454c5550 -- "PULEND01"
-abbrev epochEndSize : UInt64 := 32
-namespace End
-  abbrev epoch   : UInt64 := 8
-  abbrev shares  : UInt64 := 16
-  abbrev payment : UInt64 := 24
-end End
+abbrev flagTakeFree : UInt64 := 2
 
 /-! ### Fields of other programs' accounts that Layout.lean does not name -/
 abbrev mintSupply : UInt64 := 36
@@ -153,12 +126,11 @@ namespace Leg
 end Leg
 
 /-! ### Error codes that Layout.lean does not name -/
+/-! 1413, 1415, 1436, 1439 to 1443, 1449 and 1471 belonged to locked shares and are not reused. -/
 abbrev errPool : UInt64 := 1404
 abbrev errNotActive : UInt64 := 1406
 abbrev errNotResolved : UInt64 := 1407
 abbrev errNotSwept : UInt64 := 1412
-abbrev errWindDown : UInt64 := 1413
-abbrev errCohortOpen : UInt64 := 1415
 abbrev errNotCurrent : UInt64 := 1417
 abbrev errMark : UInt64 := 1418
 abbrev errDepositStale : UInt64 := 1419
@@ -176,19 +148,12 @@ abbrev errShares : UInt64 := 1431
 abbrev errNoRound : UInt64 := 1432
 abbrev errTooEarly : UInt64 := 1434
 abbrev errRoundExists : UInt64 := 1435
-abbrev errLotAddress : UInt64 := 1436
 abbrev errOwnerOnly : UInt64 := 1437
 abbrev errArmed : UInt64 := 1438
-abbrev errLot : UInt64 := 1439
-abbrev errLotUsed : UInt64 := 1440
-abbrev errNothingLocked : UInt64 := 1441
-abbrev errCohortPending : UInt64 := 1442
-abbrev errIlliquid : UInt64 := 1443
 abbrev errOrphan : UInt64 := 1444
 abbrev errFeeAccounts : UInt64 := 1445
 abbrev errZeroPayment : UInt64 := 1446
 abbrev errAccounting : UInt64 := 1447
-abbrev errEpochEnd : UInt64 := 1449
 abbrev errOrphanOpen : UInt64 := 1453
 abbrev errTreasury : UInt64 := 1455
 abbrev errNothingDue : UInt64 := 1456
@@ -205,7 +170,6 @@ abbrev errBacking : UInt64 := 1468
 abbrev errEffective : UInt64 := 1469
 abbrev errPortfolio : UInt64 := 1472
 abbrev errClock : UInt64 := 1470
-abbrev errSettleStale : UInt64 := 1471
 /-- The pool's portfolio holds a position of another market than the pool's. -/
 abbrev errOtherMarket : UInt64 := 1464
 

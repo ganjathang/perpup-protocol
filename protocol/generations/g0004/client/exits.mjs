@@ -100,6 +100,7 @@ export async function exitInstructions(site, node, wallet, command, args = {}) {
   const all = {...args, held, userQuote, userShares, named: {userQuote: args.userQuote, userShares: args.userShares}};
   if (command === 'sell') return sellOnCurve(site, node, wallet, all, curve);
   if (found.released) return releasedInstructions(site, node, wallet, command, all, found.released);
+  if (!POOL_COMMANDS[command]) throw new Error(`${command} is a command of the released line: this pool locks no shares`);
   return POOL_COMMANDS[command](site, node, wallet, all, need(found.pool, 'the coin has no market'));
 }
 

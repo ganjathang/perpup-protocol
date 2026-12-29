@@ -31,16 +31,16 @@ impl World {
     }
     fn mark_of(&self, p: &Pool) -> u8 { self.data(p.site.record().0)[rec::EMPTIED] }
 
-    /// `user` redeems all but `keep` of their shares; a part that cannot be paid now is locked in lot 7 when `lock`.
-    fn leaves(&mut self, p: &Pool, user: &'static str, keep: u64, lock: bool) {
+    /// `user` redeems all but `keep` of their shares, in full or nothing.
+    fn leaves(&mut self, p: &Pool, user: &'static str, keep: u64) {
         let held = self.held(p, user);
-        let q = Redemption { nonce: 9, flags: if lock { ACCEPT_ZERO } else { ACCEPT_ZERO | NO_LOCK }, ..redemption(user, held - keep) };
+        let q = Redemption { nonce: 9, flags: ACCEPT_ZERO, ..redemption(user, held - keep) };
         let request = self.requests_redemption(p, &q);
         self.priced_round(p);
         self.executes(p, request);
     }
     fn everyone_leaves(&mut self, p: &Pool) {
-        for user in HOLDERS { self.leaves(p, user, 0, false); }
+        for user in HOLDERS { self.leaves(p, user, 0); }
         assert_eq!(self.total(p), 0);
     }
     /// The opening of `site`, paid and sent by `payer`.

@@ -8,20 +8,28 @@ const USDC: u64 = 1_000_000;
 /// Core refuses to wind a market down before its price is older than this many slots.
 const STALE_SLOTS: u64 = 9_001;
 const ACCEPT_ZERO: u8 = 1;
-const NO_LOCK: u8 = 4;
+const TAKE_FREE: u8 = 2;
+/// The exit fee of a priced redemption, in basis points.
+const EXIT_FEE_BPS: u128 = 20;
+
+/// The reserve of the Wrapper under test, in basis points of the position's value: that of the policy, or the one that
+/// `HARNESS_RESERVE_BPS` names for a build made with it.
+fn reserve_bps() -> u128 { std::env::var("HARNESS_RESERVE_BPS").map_or(33_300, |v| v.parse().expect("HARNESS_RESERVE_BPS is a number")) }
 const MAX: u64 = u64::MAX;
 
 /// The pool record.
 mod pol {
-    pub const SHARE_MINT: usize = 80; pub const FEE_CARRY: usize = 496; pub const LOCKED: usize = 504; pub const EPOCH: usize = 512;
+    pub const SHARE_MINT: usize = 80; pub const FEE_CARRY: usize = 496;
     pub const ACCRUED: usize = 536; pub const PAID: usize = 544; pub const OWNERLESS: usize = 552; pub const PENDING_DEPOSIT: usize = 560;
-    pub const PENDING_REDEEM: usize = 568; pub const OWED_QUOTE: usize = 576; pub const OWED_SHARES: usize = 584; pub const UNPAID: usize = 608;
+    pub const PENDING_REDEEM: usize = 568; pub const OWED_QUOTE: usize = 576; pub const OWED_SHARES: usize = 584;
+    /// Words that nothing writes.
+    pub const RESERVED: [usize; 3] = [504, 512, 608];
     pub const HELD: usize = 624; pub const MARKET_ID: usize = 464;
 }
 /// A request.
 mod req {
     pub const KIND: usize = 9; pub const FLAGS: usize = 10; pub const NONCE: usize = 12; pub const USER: usize = 48; pub const QUOTE: usize = 80;
-    pub const SHARE: usize = 112; pub const LOT: usize = 176;
+    pub const SHARE: usize = 112;
 }
 /// Core's market and portfolio.
 mod mkt {
@@ -34,10 +42,10 @@ mod pfl { pub const CAPITAL: usize = 104; pub const LOCKED: usize = 112; pub con
 #[derive(Clone, Copy)]
 struct Deposit { user: &'static str, amount: u64, min_out: u64, nonce: u32 }
 #[derive(Clone, Copy)]
-struct Redemption { user: &'static str, shares: u64, min_out: u64, flags: u8, lot: u32, nonce: u32, max_forfeit: u64 }
+struct Redemption { user: &'static str, shares: u64, min_out: u64, flags: u8, nonce: u32, max_forfeit: u64 }
 fn deposit(user: &'static str, amount: u64) -> Deposit { Deposit { user, amount, min_out: 0, nonce: 101 } }
-/// A redemption that accepts any result, with a reserved lot of number 7.
-fn redemption(user: &'static str, shares: u64) -> Redemption { Redemption { user, shares, min_out: 0, flags: ACCEPT_ZERO, lot: 7, nonce: 1, max_forfeit: MAX } }
+/// A redemption that accepts any result: what is free, also nothing.
+fn redemption(user: &'static str, shares: u64) -> Redemption { Redemption { user, shares, min_out: 0, flags: ACCEPT_ZERO | TAKE_FREE, nonce: 1, max_forfeit: MAX } }
 
 fn at(user: &str) -> Address { wallet(user).pubkey() }
 fn wrapper_ix(data: Vec<u8>, accounts: Vec<AccountMeta>) -> Instruction { Instruction { program_id: wrapper(), accounts, data } }
@@ -49,8 +57,6 @@ fn part(a: u64, b: u64, c: u64) -> u64 { if c == 0 { 0 } else { u64::try_from(u1
 
 impl Pool {
     fn request(&self, user: Address, nonce: u32) -> Address { pda(wrapper(), &[b"lprq", self.key.as_ref(), user.as_ref(), &nonce.to_le_bytes()]).0 }
-    fn lot(&self, user: Address, number: u32) -> Address { pda(wrapper(), &[b"lot_", self.key.as_ref(), user.as_ref(), &number.to_le_bytes()]).0 }
-    fn epoch_end(&self, epoch: u64) -> Address { pda(wrapper(), &[b"lend", self.key.as_ref(), &epoch.to_le_bytes()]).0 }
     fn price(&self) -> Address { price_key(self.site.mint, self.unit) }
     fn reference(&self) -> Address { ref_key(self.site.mint) }
 }
@@ -59,22 +65,27 @@ impl Pool {
 #[derive(Clone, Copy, Debug)]
 struct Position { place: u8, side: u8, raw: u64, profit: u64 }
 
-/// The pool's money as the Wrapper reads it.
+/// The pool's money as the Wrapper reads it, and the value of its position at the mark.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Money { free: u64, locked: u64, profit: u64, buffer: u64, im: u64 }
+struct Money { free: u64, locked: u64, profit: u64, buffer: u64, im: u64, value: u64 }
 impl Money {
     fn equity(&self) -> u64 { self.free + self.locked }
+    /// What stays in the pool for its position, rounded up.
+    fn reserve(&self) -> u64 { u64::try_from((u128::from(self.value) * reserve_bps()).div_ceil(10_000)).unwrap() }
+    /// `Q`: the free capital that Core lets leave, above the reserve.
     fn available(&self) -> u64 {
-        let reserve = self.im * 5;
-        if self.equity() < reserve { 0 } else { self.free.min(self.equity() - reserve) }
+        let free = if self.im > self.equity() { 0 } else { self.free.min(self.equity() - self.im) };
+        free.min(self.equity().saturating_sub(self.reserve()))
     }
 }
 
-/// `redeems_for` of a pool with the money `m`, `total` shares of which `ordinary` are not locked.
-fn redeemed(m: Money, total: u64, ordinary: u64, shares: u64) -> (u64, u64) {
-    let cover = u128::from(shares) * u128::from(m.available()) * u128::from(total) / (u128::from(ordinary) * u128::from(m.equity()));
-    let paid = u64::try_from(cover.min(u128::from(shares))).unwrap();
-    (part(paid, m.equity(), total), shares - paid)
+/// What a redemption of `shares` out of `total` gives from the money `m`, if it takes what is free: the payment less the
+/// exit fee, and the shares that stay with the holder.
+fn redeemed(m: Money, total: u64, shares: u64) -> (u64, u64) {
+    let burned = if m.equity() == 0 { shares } else { shares.min(part(m.available(), total, m.equity())) };
+    let gross = part(burned, m.equity(), total);
+    let fee = if burned == total { 0 } else { u64::try_from((u128::from(gross) * EXIT_FEE_BPS).div_ceil(10_000)).unwrap() };
+    (gross - fee, shares - burned)
 }
 
 impl World {
@@ -91,7 +102,7 @@ impl World {
     fn shares(&self, p: &Pool, user: &str) -> Address { shares_of(user, self.share_mint(p)) }
     fn held(&self, p: &Pool, user: &str) -> u64 { self.tokens(self.shares(p, user)) }
     fn pool_supply(&self, p: &Pool) -> u64 { u64_at(&self.data(self.share_mint(p)), 36) }
-    fn total(&self, p: &Pool) -> u64 { self.pool_supply(p) + self.u(p.key, pol::LOCKED) }
+    fn total(&self, p: &Pool) -> u64 { self.pool_supply(p) }
     fn status(&self, p: &Pool) -> u8 { self.data(p.market)[mkt::STATUS] }
     fn capital(&self, p: &Pool) -> u64 { self.u(p.portfolio, pfl::CAPITAL) }
     fn money(&self, p: &Pool) -> Money {
@@ -99,7 +110,17 @@ impl World {
             free: self.capital(p), locked: self.u(p.portfolio, pfl::LOCKED), im: self.u(p.portfolio, pfl::IM),
             profit: self.position(p, p.portfolio).map_or(0, |l| l.profit),
             buffer: if self.status(p) == 0 { self.u(p.market, mkt::BUFFER) } else { 0 },
+            value: self.position_value(p),
         }
+    }
+    /// The contracts that the units of the pool's position are worth, times the mark, each rounded up.
+    fn position_value(&self, p: &Pool) -> u64 {
+        let Some(l) = self.position(p, p.portfolio).filter(|l| l.side != 0) else { return 0 };
+        if !self.exists(p.market) { return 0; }
+        let side = 8 * usize::from(l.side - 1);
+        let (open, units) = (self.u(p.market, 320 + side), self.u(p.market, 336 + side));
+        let held = if units <= open { l.raw } else { u64::try_from((u128::from(l.raw) * u128::from(open)).div_ceil(u128::from(units))).unwrap() };
+        u64::try_from((u128::from(held) * u128::from(self.mark(p))).div_ceil(1_000_000)).unwrap()
     }
     fn position(&self, p: &Pool, portfolio: Address) -> Option<Position> {
         let d = self.data(portfolio);
@@ -110,8 +131,8 @@ impl World {
         })
     }
 
-    /// What a redemption of `shares` must give, from the values as they stand: cash paid and shares locked.
-    fn redeems_for(&self, p: &Pool, shares: u64) -> (u64, u64) { redeemed(self.money(p), self.total(p), self.pool_supply(p), shares) }
+    /// What a redemption of `shares` must give, from the values as they stand: cash paid and shares that stay.
+    fn redeems_for(&self, p: &Pool, shares: u64) -> (u64, u64) { redeemed(self.money(p), self.total(p), shares) }
 
     // Instructions of the Wrapper
 
@@ -129,51 +150,29 @@ impl World {
     }
     fn ix_request_redeem(&self, p: &Pool, q: &Redemption) -> Instruction {
         let user = at(q.user);
-        let (base, per_byte) = self.rent_terms();
         let mut data = vec![16u8];
         for v in [q.shares, q.min_out] { data.extend(v.to_le_bytes()); }
         data.push(q.flags);
-        for v in [q.lot, q.nonce] { data.extend(v.to_le_bytes()); }
-        for v in [q.max_forfeit, base, per_byte] { data.extend(v.to_le_bytes()); }
-        let mut accounts = vec![ws(user), w(p.key), r(p.market), w(p.share_escrow), w(p.request(user, q.nonce)), w(self.shares(p, q.user)), r(quote_of(q.user)), r(self.share_mint(p)),
-            r(TOKEN), r(SYSTEM)];
-        if q.flags & NO_LOCK == 0 { accounts.push(w(p.lot(user, q.lot))); }
-        wrapper_ix(data, accounts)
-    }
-    /// The lot a pending request reserved.
-    fn reserved_lot(&self, p: &Pool, request: Address) -> Option<Address> {
-        let d = self.data(request);
-        if d[req::KIND] == 0 || d[req::FLAGS] & NO_LOCK != 0 { return None; }
-        let number = u32::from_le_bytes(d[req::LOT..req::LOT + 4].try_into().unwrap());
-        Some(p.lot(key_at(&d, req::USER), number))
+        data.extend(q.nonce.to_le_bytes());
+        for v in [q.max_forfeit, self.rent(208)] { data.extend(v.to_le_bytes()); }
+        wrapper_ix(data, vec![ws(user), w(p.key), r(p.market), w(p.share_escrow), w(p.request(user, q.nonce)), w(self.shares(p, q.user)), r(quote_of(q.user)), r(self.share_mint(p)),
+            r(TOKEN), r(SYSTEM)])
     }
     fn ix_execute(&self, p: &Pool, request: Address) -> Instruction {
         let d = self.data(request);
         let mut accounts = vec![ws(keeper().pubkey())];
         accounts.extend(self.block(p));
         accounts.extend([w(request), w(key_at(&d, req::USER)), w(key_at(&d, req::QUOTE)), w(key_at(&d, req::SHARE)), w(p.deposit_escrow), w(p.share_escrow)]);
-        accounts.extend(self.reserved_lot(p, request).map(w));
         wrapper_ix(vec![21], accounts)
     }
     fn ix_cancel(&self, p: &Pool, caller: Address, request: Address) -> Instruction {
         let d = self.data(request);
         let (escrow, recorded, mint) = if d[req::KIND] == 0 { (p.deposit_escrow, key_at(&d, req::QUOTE), quote()) } else { (p.share_escrow, key_at(&d, req::SHARE), self.share_mint(p)) };
-        let mut accounts = vec![rs(caller), w(p.key), r(p.market), r(p.price()), r(p.reference()), w(request), w(key_at(&d, req::USER)), w(escrow), w(recorded), r(mint), r(TOKEN)];
-        accounts.extend(self.reserved_lot(p, request).map(w));
-        wrapper_ix(vec![22], accounts)
+        wrapper_ix(vec![22], vec![rs(caller), w(p.key), r(p.market), r(p.price()), r(p.reference()), w(request), w(key_at(&d, req::USER)), w(escrow), w(recorded), r(mint), r(TOKEN)])
     }
     fn ix_collect_request(&self, p: &Pool, user: &str, request: Address) -> Instruction {
         let shares = self.shares(p, user);
         wrapper_ix(vec![23], vec![ws(at(user)), w(p.key), w(request), w(p.deposit_escrow), w(p.share_escrow), w(quote_of(user)), w(shares), r(quote()), r(self.share_mint(p)), r(TOKEN)])
-    }
-    fn ix_settle_locked(&self, p: &Pool) -> Instruction {
-        let mut accounts = vec![ws(opener().pubkey())];
-        accounts.extend(self.block(p));
-        accounts.extend([w(p.release_escrow), w(p.epoch_end(self.u(p.key, pol::EPOCH))), r(SYSTEM)]);
-        wrapper_ix([&[13][..], &self.rent(32).to_le_bytes()].concat(), accounts)
-    }
-    fn ix_collect_locked(&self, p: &Pool, user: &str, epoch: u64, number: u32) -> Instruction {
-        wrapper_ix(vec![14], vec![ws(at(user)), w(p.key), w(p.lot(at(user), number)), r(p.epoch_end(epoch)), w(p.release_escrow), w(quote_of(user)), r(quote()), r(TOKEN)])
     }
     fn ix_settle_fees(&self, p: &Pool) -> Instruction {
         wrapper_ix(vec![9], vec![w(p.key), w(p.market), w(p.portfolio), r(p.reward), w(p.fee_escrow), r(dex()), w(vault()), r(quote()), r(TOKEN), r(core())])
