@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // The part of the search in which the traders hold shares as well: deposits and redemptions between their trades, some
-// executed at once and some later, and everybody's last share at the end. Every redemption that is executed in a
-// running market is held against an independent calculation: what each wallet gets, `Q` and the reserve.
+// executed at once and some later, and everybody's last share at the end. Every redemption that is executed, priced or
+// given back, is held against a calculation that sends nothing: what each wallet gets, `Q` and the reserve. What is not
+// compared has a named reason, and the search counts both.
 
 /// Who has shares from the curve and never trades.
 const HOLDERS: [&str; 3] = ["alice", "bob", "carol"];
@@ -80,7 +81,7 @@ impl Searcher<'_> {
     /// The shares of those who never trade.
     fn others(&self) -> i128 { HOLDERS.iter().map(|u| i128::from(self.world.held(&self.p, u))).sum() }
     /// What the traders have in all, in `PARTS`: money in Core and in their wallets, what the pool keeps for them, and
-    /// their shares, locked and asked back ones too, at what a share is worth.
+    /// their shares, asked back ones too, at what a share is worth.
     fn wealth(&self) -> i128 {
         let w = &self.world;
         let wallets: u64 = self.people.iter().map(|u| w.tokens(quote_of(u))).sum();
@@ -117,19 +118,18 @@ impl Searcher<'_> {
             self.shares.requests.push(self.p.request(at(user), nonce));
         }
     }
-    /// The rule's answer for `request` if it is executed now, computed on a copy in which the fees are settled and
-    /// the pool's portfolio is refreshed, as the execution does both first. Null for a deposit, a request that can
-    /// only be returned, and a pool that Core does not refresh.
-    fn due(&self, request: Address) -> Option<Due> {
+    /// The rule's answer for `request` if it is executed now, or why there is none to compare.
+    fn due(&self, request: Address) -> Result<Due, &'static str> {
         let d = self.world.data(request);
+        if d[req::KIND] == 0 { return Err("a deposit"); }
         let (now, made) = (self.world.now().0, u64_at(&d, 160));
-        if d[req::KIND] == 0 || !self.active() || now - made >= 1_500 { return None; }
-        let mut world = self.world.clone();
-        let mut ixs = vec![compute_limit(1_400_000), world.ix_settle_fees(&self.p)];
-        if world.position(&self.p, self.p.portfolio).is_some() { ixs.push(world.ix_refresh(&self.p, self.p.portfolio)); }
-        if !send(&mut world, &[], &ixs).accepted { return None; }
-        let (money, total) = (world.money(&self.p), world.total(&self.p));
         let [shares, min_out, max_forfeit] = [144, 152, 200].map(|at| u64_at(&d, at));
+        // Outside a running market and after the pricing window everything comes back.
+        if !self.active() || now - made >= 1_500 {
+            return Ok(Due { money: self.world.money(&self.p), pay: 0, shares, kept: shares });
+        }
+        let money = self.world.expected_money(&self.p).ok_or("Core does not refresh the pool")?;
+        let total = self.world.total(&self.p);
         let flags = d[req::FLAGS];
         let (pay, kept) = redeemed(money, total, shares);
         let burned = shares - kept;
@@ -143,7 +143,7 @@ impl Searcher<'_> {
         let (pay, kept) = if returned { (0, shares) } else { (pay, kept) };
         assert!(pay <= money.available(), "{}: {pay} of {money:?}", self.at("more than what is free"));
         assert!(pay == 0 || money.equity() - pay >= money.reserve(), "{}: {pay} of {money:?}", self.at("the reserve goes"));
-        Some(Due { money, pay, shares, kept })
+        Ok(Due { money, pay, shares, kept })
     }
     /// The oldest request ends, priced or given back.
     fn executes(&mut self) {
@@ -158,7 +158,14 @@ impl Searcher<'_> {
         let ix = self.world.ix_execute(&self.p, request);
         if !self.share_step(&format!("the request {number} of {user}"), &[], ix) { return; }
         self.shares.requests.remove(0);
-        if let Some(due) = due {
+        self.found.executed += 1;
+        match due {
+        Err(why) => {
+            // An execution that went through has no other reason to be left out than being a deposit.
+            assert_eq!(why, "a deposit", "{}", self.at("not compared"));
+            self.found.deposit_skips += 1;
+        }
+        Ok(due) => {
             let got = (self.world.tokens(quote_of(user)) - cash, self.world.held(&self.p, user) - held);
             assert_eq!(got, (due.pay, due.kept), "{}: {:?}", self.at("the wallet gets what the rule says"), due.money);
             assert_eq!(supply - self.world.total(&self.p), due.shares - due.kept, "{}", self.at("the shares that end"));
@@ -166,6 +173,7 @@ impl Searcher<'_> {
             assert!(due.pay == 0 || after.equity() >= after.reserve(), "{}: {after:?}", self.at("the reserve stays"));
             self.found.checked += 1;
             if due.kept > 0 && due.kept < due.shares { self.found.parts += 1; }
+        }
         }
         match self.world.total(&self.p).cmp(&supply) {
             std::cmp::Ordering::Greater => self.found.deposits += 1,
@@ -280,7 +288,7 @@ fn a_planted_fault_stops_the_search() {
             .map_err(|e| e.downcast_ref::<String>().expect("a message").clone())
     };
     // One run is closed by its traders, the market of the other winds down.
-    for (seed, wound_down) in [(2, false), (28, true)] {
+    for (seed, wound_down) in [(2, false), (118, true)] {
         assert_eq!(stops(seed, None).expect("no fault is planted").wound_down, wound_down);
         let error = stops(seed, Some(Planted::Carry)).expect_err("the lost fraction");
         assert!(error.contains(" asks for ") && error.contains(" shares had "), "{error}");

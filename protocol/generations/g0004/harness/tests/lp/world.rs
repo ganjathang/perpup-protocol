@@ -131,8 +131,63 @@ impl World {
         })
     }
 
-    /// What a redemption of `shares` must give, from the values as they stand: cash paid and shares that stay.
-    fn redeems_for(&self, p: &Pool, shares: u64) -> (u64, u64) { redeemed(self.money(p), self.total(p), shares) }
+    /// The contracts that the units of `portfolio`'s position stand for, rounded up: its side may have been cut.
+    fn stands_for(&self, p: &Pool, portfolio: Address) -> u64 {
+        let Some(l) = self.position(p, portfolio).filter(|l| l.side != 0) else { return 0 };
+        let side = 8 * usize::from(l.side - 1);
+        let (open, units) = (self.u(p.market, 320 + side), self.u(p.market, 336 + side));
+        if units <= open { l.raw } else { u64::try_from((u128::from(l.raw) * u128::from(open)).div_ceil(u128::from(units))).unwrap() }
+    }
+    /// The money a priced execution reads, calculated from the accounts as they stand and in the program's order: Core
+    /// refreshes the pool's position, then the pool's part of the waiting fees becomes capital. No instruction is sent.
+    /// `None` if Core would not refresh: the position's loss is above the pool's money.
+    fn expected_money(&self, p: &Pool) -> Option<Money> {
+        let mut m = self.money(p);
+        let market = |at: usize| u128::from(self.u(p.market, at));
+        let status = self.status(p);
+        if let Some(l) = self.position(p, p.portfolio).filter(|_| status < 2) {
+            const PRICE_UNIT: u128 = 1_000_000 * 10_000;
+            let leg = pfl::LEGS + usize::from(l.place) * pfl::LEG;
+            let entry = u128::from(self.u(p.portfolio, leg + 56));
+            let k = if l.side == 0 { entry } else { market(304 + 8 * usize::from(l.side - 1)) };
+            let lock = u128::from(self.u(p.portfolio, leg + 88));
+            let (raw, unpaid) = (u128::from(l.raw), u128::from(l.profit));
+            // The price since the last settlement. A loss takes unpaid gain first, then the position's lock.
+            let won = raw * k.saturating_sub(entry) / PRICE_UNIT;
+            let lost = (raw * entry.saturating_sub(k)).div_ceil(PRICE_UNIT);
+            let from_gains = lost.min(unpaid + won);
+            let from_lock = (lost - from_gains).min(lock);
+            let debt = lost - from_gains - from_lock;
+            let (cash, unpaid) = (lock - from_lock, unpaid + won - from_gains);
+            // What the market can pay of the gain now.
+            let owed = market(376) + won - from_gains;
+            let (insurance, lent) = (market(368), market(384));
+            let repaid = from_lock.min(lent);
+            let (pool_cash, insurance, lent) = (market(360) + from_lock - repaid, insurance + repaid, lent - repaid);
+            let lend_bps = u128::from(u16::from_le_bytes(self.data(p.market)[6..8].try_into().unwrap()));
+            let funds = pool_cash + insurance.min(((insurance + lent) * lend_bps / 10_000).saturating_sub(lent));
+            let paid = if status != 0 { 0 } else if owed <= funds { unpaid } else { pool_cash.saturating_sub(owed.saturating_sub(unpaid)) };
+            // The margins of the contracts at the mark.
+            let contracts = u128::from(self.stands_for(p, p.portfolio));
+            let side = 8 * usize::from(l.side.saturating_sub(1));
+            let cut = l.side != 0 && market(336 + side) > market(320 + side) && contracts > 0;
+            let extra = if cut { (contracts - 1) / 2_000_000 + 1 } else { 0 };
+            let value = (contracts * u128::from(self.mark(p))).div_ceil(1_000_000);
+            let margin = |bps: usize| if raw == 0 { 0 } else { ((value * market(bps)).div_ceil(10_000) + extra).max(market(256)) };
+            let (mm, im) = (margin(216), margin(208));
+            let locked = cash.min(mm);
+            let spare = (u128::from(m.free) + cash - locked + paid).checked_sub(debt)?;
+            let more = spare.min(mm - locked);
+            let atoms = |found: u128| u64::try_from(found).unwrap();
+            (m.free, m.locked, m.im) = (atoms(spare - more), atoms(locked + more), atoms(im));
+            (m.profit, m.value) = (atoms(unpaid - paid), if l.side == 0 { 0 } else { atoms(value) });
+        }
+        m.free += u64::try_from((market(mkt::REWARD) * 8_000 + u128::from(self.u(p.key, pol::FEE_CARRY))) / 10_000).unwrap();
+        Some(m)
+    }
+    /// What a redemption of `shares` executed now must give: cash paid and shares that stay.
+    #[track_caller]
+    fn redeems_for(&self, p: &Pool, shares: u64) -> (u64, u64) { redeemed(self.expected_money(p).expect("a refresh"), self.total(p), shares) }
 
     // Instructions of the Wrapper
 

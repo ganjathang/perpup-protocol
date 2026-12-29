@@ -431,8 +431,8 @@ What `frozen.rs` finds:
 
 ### Everybody leaves one market, in different orders
 
-`harness/tests/orders.rs` starts from one state: a pool with an open position; holders with free shares, with locked
-shares and with a pending redemption; traders long and short, one of whom owes more than the margin of the position and
+`harness/tests/orders.rs` starts from one state: a pool with an open position; holders, one who keeps the
+shares, one who has left in full and one with a pending redemption; traders long and short, one of whom owes more than the margin of the position and
 one of whom has an unpaid gain, as the pool has; and one portfolio with positions in two markets. Each run sends its steps
 one after another, signed and paid by whoever the step is for, and states its refusals and the state it ends in. A refusal
 names what it waits for and what the accounts show of it. Every token is accounted for to the smallest unit, each
@@ -727,7 +727,7 @@ position: the worst price you accept.
 - A g0004 redemption request uses `--flags 0` by default and burns the requested shares only if it can pay in full.
   `--flags 2` takes what is free and sends the remaining shares back. `--flags 1` accepts a payment of zero, and
   `--flags 3` combines both options. State `--min` and `--max-forfeit` for the whole request. The program applies the
-  same rates to the part it burns. In g0003, `--flags 4` is the all-or-nothing default, `0` allows locking,
+  same rates to the part it burns. Nothing is locked. In g0003, `--flags 4` is the all-or-nothing default, `0` allows locking,
   `1` allows locking and accepts zero, and `5` accepts zero without locking. Lots belong to g0003.
   A sale or a direct redemption of an ended market that pays zero needs `--flags 1`.
 - A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. The pool

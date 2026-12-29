@@ -75,19 +75,12 @@ fn more_than_free(replaced: &[(&str, &str)]) -> (World, Pool, Redemption) {
     let q = redemption("carol", world.total(&p) / 5 * 4);
     (world, p, q)
 }
-fn part_of(world: &World, p: &Pool, shares: u64) -> (u64, u64) {
-    let mut world = world.clone();
-    world.settles(p);
-    world.refresh(p, p.portfolio);
-    world.redeems_for(p, shares)
-}
+fn part_of(world: &World, p: &Pool, shares: u64) -> (u64, u64) { world.redeems_for(p, shares) }
 
 fn keeps_the_reserve(replaced: &[(&str, &str)]) -> Amounts {
     let (mut world, p, q) = more_than_free(replaced);
     let right = part_of(&world, &p, q.shares).0;
-    let mut pool = world.clone();
-    pool.refresh(&p, p.portfolio);
-    let gross = part(q.shares, pool.money(&p).equity(), pool.total(&p));
+    let gross = part(q.shares, world.expected_money(&p).expect("a refresh").equity(), world.total(&p));
     Amounts { got: gets(&mut world, &p, &q).0, right, wrong: gross - (gross * 20).div_ceil(10_000) }
 }
 fn keeps_the_fee(replaced: &[(&str, &str)]) -> Amounts {
