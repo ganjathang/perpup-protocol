@@ -300,6 +300,15 @@ test('the gap behind a packet\'s own record and refresh is that of the mark one 
   const stale = {...state(100_500_000n, {publishTime: 879n})};
   stale.adapter = {...stale.adapter, baseTime: 800n, baseSeen: 800n};
   assert.equal(additionGap(afterPriceSteps(stale, clock), clock), null);
+  // Without a mark only an empty market takes a price, from 10,000 on.
+  const first = (published, change) => {
+    const before = state(published);
+    const empty = {activeLegs: 0n, oiLong: 0n, oiShort: 0n, rawBasisLong: 0n, rawBasisShort: 0n};
+    return additionGap(afterPriceSteps({...before, market: {...before.market, ...empty, markPrice: 0n, ...change}}, clock), clock);
+  };
+  assert.equal(first(9_999n), null);
+  assert.equal(first(10_000n), 30n);
+  assert.equal(first(10_000n, {activeLegs: 1n, oiLong: 1n, oiShort: 1n}), null);
   // A pool source: the packet's look is taken to read as the last one.
   assert.equal(after(100_500_000n, {kind: 0, settled: 1n, follower: 100_500_000n, look: 650n << 16n | 40n}), 40n);
 });

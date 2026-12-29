@@ -6,6 +6,7 @@
 // the harness runs the same cases through both.
 import {policyConstants} from '../sources/policy/commitment.mjs';
 import {pack, unpack} from './bytes.mjs';
+import {isEmpty} from './core-accounts.mjs';
 import {payer, readonly, writable} from './instructions/metas.mjs';
 import {markAfterStep} from './pool-values.mjs';
 import {fields} from './records.mjs';
@@ -229,7 +230,7 @@ export function additionGap({price, adapter, market}, {slot, now}, halfSpread = 
 /**
  * The state that `additionGap` reads, behind a packet's own `recordPrice` and `refreshIfStale` in the slot of `clock`: the
  * Adapter takes the publication of `price` if it is new and usable, and the market takes one crank towards the recorded
- * price unless it has its mark of this slot already. So the gap is null where one packet's steps do not reach the price.
+ * price unless it has its mark of this slot already; without a mark only an empty market takes one, of at least 10,000. So the gap is null where one packet's steps do not reach the price.
  * A pool source's look of this slot is not known ahead: it is taken to read the distance of the last one.
  */
 export function afterPriceSteps({price, adapter, market}, {slot, now}) {
@@ -240,7 +241,8 @@ export function afterPriceSteps({price, adapter, market}, {slot, now}) {
     ? {...adapter, baseSeen: price.publishTime, baseLive: 1n, basePrice: price.price, baseConf: price.conf, baseTime: price.publishTime}
     : {...adapter, baseSeen: price.publishTime, baseLive: 0n};
   const cranks = market.lastOracleSlot !== slot && held.baseLive === 1n && fresh(held.baseTime, now, held.maxFeedAge)
-    && held.baseConf <= held.basePrice * held.maxConfBps / BPS;
+    && held.baseConf <= held.basePrice * held.maxConfBps / BPS
+    && (market.markPrice !== 0n || (isEmpty(market) && held.basePrice >= BPS));
   return {
     price: Number(price.kind) === PYTH_KIND ? price : {...price, look: slot << 16n | (price.look & 0xffffn)},
     adapter: held,
