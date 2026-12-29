@@ -77,17 +77,21 @@ serves prices from about two thirds to four thirds of its own. A change of depth
 bound; anyone can then reserve again under the next number.
 
 The matcher's ceiling is Core's market ceiling, the reserved one, per side. The matcher quotes the pool into every
-position up to it, for whoever asks, so a close that hands a position to the pool always finds its quantity quoted; Core
-still asks that the pool can fund it. The matcher cuts a quote to its own room, the ceiling less the pool's position; Core
+position up to it, for whoever asks, so it does not refuse a close for its quantity
+([`close_has_room`](sources/matcher/README.md#proofs-proofs)). A close that reduces the pool's position ends where the
+pool holds nothing; what is left is a second fill. One that adds to the pool is quoted whole or refused for its price:
+an old one, one not checked in this slot, or one that does not fit the band. Core asks that the pool can fund it.
+The matcher cuts a quote to its own room, the ceiling less the pool's position; Core
 refuses, whole, a fill that takes a side of the market beyond the ceiling (error 114). `openingRoom` in
 `client/graduation.mjs` says for one direction what the next fill takes and at which price (against the pool's own
 position: what it holds, which the ceiling does not bind), and what one adding fill takes after it, on request within a
 price limit. At an old price and in wind-down it gives no room. What accounts that fill the
 ceiling on purpose can do is under [limits](../../../docs/TRUST.md#its-limits).
 
-The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from the opener's target (see [the size of a
-market](#the-markets-price)), the price in that evidence and the pool's cash. Whoever starts the market sets none of them;
-the Verifier derives all three again and compares them with the matcher's account.
+The depth risk, 15% of the depth `D`, and the base capacity `C0` come from the opener's target (see [the size of a
+market](#the-markets-price)), the price in that evidence and the pool's cash. Whoever starts the market sets neither;
+the Verifier derives both again and compares them with the matcher's account, and the matcher's ceiling with the reserved
+market's.
 
 Both steps take the price account that the offer names, compared by its whole address. The client numbers a
 reservation after it: the upper seven bytes are the account's first seven, the lowest byte counts from zero. It takes the first number that fits and is younger than
@@ -102,7 +106,8 @@ also has opcode 1.
 The price account is a keypair account of the [price program](sources/price/README.md), from one pool, two pools or a
 Pyth feed; the released line's FEED is no part of a market of this line. Both steps of a start check its owner, size,
 layout, level, exponent and sampling parameters against the compiled ones, and the coin. A graduation and a deposit also
-need it settled. A redemption reads only its publish time and signed slot.
+need it settled. A redemption reads its publish time, posted slot and signed slot and, while
+anything is open in the market, its price, which must be the market's mark, also when the pool has no position.
 
 The size of the market comes from the opener's choice, not from a depth. The offer names no size, so the programs
 take `D = 10 x` the curve's target (`Policy.openerDepth`). The offer names the price account, by its whole address, and
@@ -494,9 +499,9 @@ is a condition where a row says so.
 | Statement | About | What it says |
 | --- | --- | --- |
 | `paid_from_free` | program, `executePriced` | accepted redemption that pays: the payment is at most the pool's capital, and after it the equity still covers the initial margin and the reserve, each on its own. The reserve is the word that the program computed; the next rows say what it covers |
-| `reserve_left` | program, `executePriced` | accepted redemption that pays, with the figures read after Core's refresh and the fee settlement: **the equity that it leaves is at least the reserve.** While anything is open in an active market, that covers four times the larger open side and two and a half times the ceiling per side, both at the market's mark, for all amounts. It also covers 3.33 times the value of the pool's own position as the program computes it. That later closes always find room is measured, not proved |
+| `reserve_left` | program, `executePriced` | accepted redemption that pays, with the figures read after Core's refresh and the fee settlement: **the equity that it leaves is at least the reserve.** While anything is open in an active market, that covers four times the larger open side and two and a half times the ceiling per side, both at the market's mark, for all amounts. It also covers 3.33 times the value of the pool's own position as the program computes it. That a later close finds enough money in the pool is tested in some states, not proved |
 | `no_reserve` | program, `executePriced` | accepted redemption: with no contract open in the market and no position in the pool's portfolio, in the same figures, the reserve is zero |
-| `redemption_at_mark`, `accepted_reserve` | program, `executePriced` | accepted redemption: **if anything is open in the market at the entry, the market's mark is the price in the price account**, also when the pool has no position. That Core's refresh, which follows, leaves the mark and the open sides as they are is not proved |
+| `redemption_at_mark`, `accepted_reserve` | program, `executePriced` | accepted redemption: **if anything is open in the market at the entry, the market's mark is the price in the price account**, also when the pool has no position. That Core's refresh, which follows, leaves the mark, the open sides and the market's status as they are is not proved. `accepted_reserve` joins this with the rows above for one run; its premises are that the run redeems and that no more shares are asked for than there are |
 | `worth_numbers` | program, `executePriced` | accepted redemption: the shares burned are the model's `burnable`, that is all of them, or as many as the free quote is worth, rounded down. The payment is their part of the equity after the fee settlement, rounded down, less the exit fee: 0.2% of it, rounded up, and nothing if the last shares end. **Shares burned and shares that go back or stay owed are together the shares asked for** |
 | `no_dilution` | program, `executePriced` | accepted redemption: **the equity for each share that stays does not fall, the exit fee included.** The equity is capital and locked margin after the fee settlement. Core's later changes of the margin are not part of it |
 | `signed_bounds` | program, `executePriced` | accepted redemption: the least payment and the most pending profit to give up were signed for all shares. For the burned part each holds at the same rate, as exact products. A payment of zero, and a part, are taken only with the holder's flag for it |
@@ -511,8 +516,8 @@ is a condition where a row says so.
 | `redemption_passes` | program, `executeLpRequest` | accepted run: the request is closed, or it is the receipt for what stays owed. The run writes nothing but the pool, this request and the listed accounts |
 | `unfilled_kept`, `stranger_fills`, `unfilled_returned`, `late_returned` | model, deposits and redemptions | the step of a priced execution: a request that cannot be filled as signed is refused to anybody but its owner, who gets the asset back; so an accepted step of somebody else fills it. Once the window is over or the market is not active, whoever executes gives the asset back |
 | `last_holder` | model | the holder of every share, with the whole equity free, gets the whole equity, without a fee |
-| `scaled_exact` | program and model | `scaledUp` is the product divided and rounded up, or the largest word where that does not fit, for all amounts |
-| `reserve_exact`, `open_reserve_exact`, `available_exact`, `burned_exact`, `share_exact`, `fee_exact`, `forfeit_exact` | program and model | each 64-bit function of `LpMath.lean` computes the model's number, `forfeit_exact` for amounts that fit |
+| `scaled_exact` | program and model | `scaledUp` is the product divided and rounded up, or the largest word where that does not fit, for all amounts and a divisor above zero |
+| `reserve_exact`, `open_reserve_exact`, `available_exact`, `burned_exact`, `share_exact`, `fee_exact`, `forfeit_exact` | program and model | each 64-bit function of `LpMath.lean` computes the model's number: `burned_exact` if no more is free than the equity, `share_exact` and `forfeit_exact` for a part of a supply above zero, `forfeit_exact` also only if equity and unpaid gain have a sum below 2^64 |
 | `start_inv`, `run_inv` | model, every reachable state | the deposit escrow covers the pending deposits and the owed quote, the share escrow the pending and the owed shares, and each of the four is the sum over the requests |
 | `redemption_holds`, `deposit_holds`, `step_holds` | model, every reachable state | the equity for each share does not fall through a redemption, a deposit, or any other step that is not trading. So nobody who stays loses to somebody who joins or leaves. Trading, with its gains, losses and fees, is left out |
 | `redeem_met`, `request_met` | program | the premises about the entry hold in a concrete state of bytes |
@@ -572,7 +577,7 @@ are. `LpRedeemRuns.lean` has a stand-in that burns more, and that run is accepte
 | `passing_beside` | program, the nine instructions of `accepted_leaves` | accepted run on another pool under the premises about steps below: the first pool and its release escrow keep owner, length and data |
 | `graduated_fresh`, `graduation_checks` | program, checks of the Verifier | what `AssertGraduationV1` has checked of a new pool: it is a pool of the Wrapper, its three reserved words are zero, it names its release escrow for none of its other accounts that an order may write, and that escrow belongs to the Token program and has the length of a token account and the pool as authority (`Fresh`, `Till`). `Till` says no more: not that the account is initialised, nor its mint, delegate or close authority |
 | `graduated_on_chain` | program, the Verifier from the loader's state | **The beginning of a pool's history, of the accounts as the chain stores them.** If the Verifier's entry point accepts data that begins with 0, then the pool, account 2, is `Fresh`, with account 11 as its release escrow and the program that the release, account 0, names as the Wrapper. Premises: the input is `Small`, and the share mint that the data names is not account 11, which the Verifier does not check |
-| `refresh_spares`, `refresh_calls`, `refreshing_kept` | program, `refreshIfStale` | accepted run with its five accounts beside each other: account 0 belongs to Core and has the length of a market, account 3 is the price adapter, and every account whose key is not that of account 0 keeps owner, length and data. It makes at most one call, to account 3, with data that begin with 1. So a pool and its release escrow stay as they are |
+| `refresh_spares`, `refresh_calls`, `refreshing_kept` | program, `refreshIfStale` | accepted run with its five accounts beside each other: account 0 belongs to Core and has the length of a market, account 3 is the price adapter, and each of the five whose key is not that of account 0 keeps its header except lamports and its first 4,104 data bytes. It makes at most one call, to account 3, with data that begin with 1. So a pool and its release escrow stay as they are |
 | `history_quiet`, `fresh_stays` | program, all fourteen instructions of the Wrapper | **After any history the pool is still that pool.** Any number of steps, in any order, each an accepted instruction on this pool or on another, or what other programs do, under the premises about steps below: the pool's account keeps owner, length and mark, the keys that it records and its three reserved words, which stay zero for a new pool, and the balance of its release escrow does not fall. This is about the record, not about money: no statement adds up payments or shares over several instructions |
 | `leaving_guarded`, `refreshing_guarded`, `founding_guarded` | program, the instructions of a history | an accepted run calls only the System program, the Token program, Core, the price adapter, the matcher and the Curve: it is accepted as well, with the same end, if every other call is refused |
 | `history_met`, `leaving_met`, `founding_met`, `answering_met`, `elsewhere_met` | program | the premises hold together in states of bytes, but for the accepted run itself, which `answering_met` alone includes. Accepted runs of the instructions, and a history of a redemption whose payment stays owed, a payment by someone else and the collection, are evaluated by `#guard`, not proved |
@@ -592,13 +597,13 @@ are. `LpRedeemRuns.lean` has a stand-in that burns more, and that run is accepte
 - For `createRecord`: payer and new account lie above the stack, the program id does too, and the stack pointer is at least 480.
   `create_keeps` also asks that the state records the lengths of payer and new account and that these two and the account
   that is to stay lie beside each other. For the owner, `create_within` asks the same with the program id as that account.
-- For a redemption (`Entry` of `LpRequested.lean`): the 20 accounts lie above the stack, are the same account or do not overlap
+- For a redemption (`Entry` of `LpRequested.lean`): the 19 accounts lie above the stack, are the same account or do not overlap
   (`Input`), lie beside each other (`Spaced`), and the state records their lengths (`Lengths`). The program id lies above the stack,
   the stack pointer is at least 9,216, and the request is not a deposit. `Keys` and `Payees` list the keys that differ;
-  `apart_keys`: all of them do if no two of the 20 accounts have one key, except payer and owner. The dispatch refuses any other
+  `apart_keys`: all of them do if no two of the 19 accounts have one key, except payer and owner. The dispatch refuses any other
   repeated account. The statements about `executePriced` have the same premises, for the state in which it starts.
-- For a deposit (`Entry` of `LpDepositValue.lean`): the same 20 accounts and stack, and a request to deposit.
-- For `receipt_orders`, `cancel_orders` and `resolved_orders`: 10, 11 and 16 accounts with `Input`, and a stack pointer of at least
+- For a deposit (`Entry` of `LpDepositValue.lean`): the same 19 accounts and stack, and a request to deposit.
+- For `receipt_orders`, `cancel_orders` and `resolved_orders`: 10, 10 and 15 accounts with `Input`, and a stack pointer of at least
   4,096, for `resolved_orders` 8,192. For the first two the program id lies above the stack too. For the third also `Spaced`,
   `Lengths`, and different keys of pool, market, portfolio, fee escrow and vault. The instruction data lies beside each of the
   accounts, as the runtime lays it out.
@@ -1001,7 +1006,8 @@ position: the worst price you accept.
 - Where only the price stands in the way of a close, `close` is the price steps alone: it says `closesNothing`, brings the
   price forward, and is sent again with `close` afterwards.
 - `close-all --config a.json --also b.json --limits PRICE,PRICE --portfolio ADDRESS` closes the positions in several
-  markets: one transaction for all that only reduce their pool, one for each that adds to it, sent in the order shown.
+  markets: one transaction for those that only reduce their pool, as far as they use the same programs, fit into it and
+  pass a simulation together, and one for each other close, sent in the order shown.
   The preview numbers them and says which are simulated: the first one, the others follow it. Where one does not land,
   the same command is sent again: what has landed is done, by the journal, and is not closed again where a position was
   opened anew, without `--again SIGNATURE`.
