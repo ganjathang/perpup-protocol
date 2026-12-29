@@ -163,7 +163,8 @@ export async function readSite(site, node, takesDex = () => true) {
   const c = {wrapper: release.wrapper, pool: poolKey, shareMint: pool.shareMint, market: pool.market, portfolio: pool.portfolio, price: pool.price,
     rewardRecipient: at.rewardRecipient, feeEscrow: pool.feeEscrow, releaseEscrow: pool.releaseEscrow,
     depositEscrow: pool.depositEscrow, shareEscrow: pool.shareEscrow, matcherContext: pool.matcherContext, dex: release.preState, vault: release.vault,
-    quoteMint: release.quoteMint, tokenProgram: release.tokenProgram, core: release.component0};
+    quoteMint: release.quoteMint, tokenProgram: release.tokenProgram, core: release.component0,
+    adapterProgram: site.adapterProgram, adapterState: at.adapterState, oracleAuthority: at.oracleAuthority};
   const inputs = {pool, dex: c.dex, shareSupply: need(shareMint && readMint(shareMint), 'share mint').supply,
     market: readMarket(marketAccount, c.core), portfolio: readPortfolio(portfolio, c.core), price: price && readPrice(price)};
   return {curve, pool: {...c, record: pool, inputs, found: asFound(inputs, inputs.market), raw: {price}}};

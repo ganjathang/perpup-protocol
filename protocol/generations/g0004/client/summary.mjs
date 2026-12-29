@@ -83,10 +83,11 @@ const requested = record => (record.kind === REQUEST_KIND.deposit
   ? {holds: `${record.amount} USDC base units`, leastReceived: `${record.minOut} shares`}
   : {holds: `${record.amount} shares`, leastReceived: `${record.minOut} USDC base units`});
 
-/** The Wrapper's instructions. Those that the released line's table does not replace name the same accounts in the same places there. */
+/** The Wrapper's instructions. Those that the released line's table does not replace name the same accounts in the same
+    places there, but for the mint reference, which the released line has behind the Core program. */
 const WRAPPER = {
-  7: ({data, key}) => step('redeems shares of an ended market', {shares: u64(data, 1), from: key(14), leastUsdcBaseUnits: u64(data, 9),
-    paidTo: key(15), flags: u8(data, 17)}),
+  7: ({data, key, released}) => step('redeems shares of an ended market', {shares: u64(data, 1), from: key(released ? 14 : 13),
+    leastUsdcBaseUnits: u64(data, 9), paidTo: key(released ? 15 : 14), flags: u8(data, 17)}),
   9: () => step('settles the fees of the pool'),
   12: ({data, key, fund}) => {
     fund(funds('request', RECORD_SIZE.request, u64(data, 21)));
@@ -99,13 +100,16 @@ const WRAPPER = {
       flags: u8(data, 17), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 18), request: key(4)});
   },
   17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0)}),
-  21: async ({site, node, key}) => {
-    const record = await recordAt(site, node, 'request', key(14));
-    return step('executes a request', {nonce: record.nonce, request: key(14), ...requested(record), usdcTo: key(16), sharesTo: key(17)});
+  25: ({key}) => step('brings the market to the price of this slot', {market: key(0)}),
+  21: async ({site, node, key, released}) => {
+    const at = released ? 14 : 13;
+    const record = await recordAt(site, node, 'request', key(at));
+    return step('executes a request', {nonce: record.nonce, request: key(at), ...requested(record), usdcTo: key(at + 2), sharesTo: key(at + 3)});
   },
-  22: async ({site, node, key}) => {
-    const record = await recordAt(site, node, 'request', key(5));
-    return step('cancels a request', {nonce: record.nonce, request: key(5), returns: requested(record).holds, to: key(8)});
+  22: async ({site, node, key, released}) => {
+    const at = released ? 5 : 4;
+    const record = await recordAt(site, node, 'request', key(at));
+    return step('cancels a request', {nonce: record.nonce, request: key(at), returns: requested(record).holds, to: key(at + 3)});
   },
   23: async ({site, node, key}) => {
     const record = await recordAt(site, node, 'request', key(2));
@@ -177,6 +181,9 @@ const RELEASED_WRAPPER = {
 const ADAPTER = {1: ({key}) => step('brings the recorded price to the market', {market: key(1)}),
   2: ({key}) => step('records the published price', {from: key(1)})};
 
+/** The matcher's `CheckMark`, which a fill that adds to the pool's position needs in its slot. */
+const MATCHER = {3: ({key}) => step('checks that the market is at its current price', {market: key(2), from: key(4)})};
+
 /**
  * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
  * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
@@ -186,7 +193,7 @@ export async function describe(site, node, instructions, {released = false, term
   const accounts = [];
   const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
     [site.wrapper, released ? {...WRAPPER, ...RELEASED_WRAPPER} : WRAPPER], [site.core, released ? RELEASED_CORE : CORE],
-    [site.adapterProgram, ADAPTER]]);
+    [site.adapterProgram, ADAPTER], ...(released ? [] : [[site.matcherProgram, MATCHER]])]);
   for (const {programId, data, keys} of instructions) {
     const key = i => keys[i].pubkey;
     if (programId === ATA_PROGRAM && data.length === 1 && data[0] === 1 && keys.length === 6 && keys[5].pubkey === TOKEN_PROGRAM) {
@@ -196,7 +203,7 @@ export async function describe(site, node, instructions, {released = false, term
     }
     const read = tables.get(programId)?.[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
-    summary.push(await read({site, node, data, key, terms, keys: keys.length, fund: account => accounts.push(account)}));
+    summary.push(await read({site, node, data, key, terms, released, keys: keys.length, fund: account => accounts.push(account)}));
   }
   return {summary, accounts};
 }

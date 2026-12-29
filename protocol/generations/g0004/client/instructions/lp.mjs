@@ -54,6 +54,14 @@ export const settleFees = c => instruction(c, [
   ...[c.quoteMint, c.tokenProgram, c.core].map(readonly),
 ], ['u8', 9]);
 
+/**
+ * Brings the market to the recorded price of this slot, or does nothing if somebody else did already. A fill that adds to
+ * the pool wants that mark.
+ */
+export const refreshIfStale = (c, {adapterProgram, adapterState, oracleAuthority}) => instruction(c, [
+  writable(c.market), readonly(c.core), readonly(adapterState), readonly(adapterProgram), readonly(oracleAuthority),
+], ['u8', 25]);
+
 export const claimFees = (c, {treasury}) => instruction(c,
   [writable(c.pool), writable(c.feeEscrow), readonly(c.quoteMint), writable(treasury), readonly(c.tokenProgram)], ['u8', 10]);
 

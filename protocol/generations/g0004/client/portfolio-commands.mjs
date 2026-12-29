@@ -21,18 +21,25 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
   const leg = need(taker.legs.find(l => l.market === market && l.side !== 0), 'there is no position in this market');
   const maker = await portfolioOf(site, node, pool.portfolio);
   const addresses = [portfolio, pool.portfolio, market];
-  const now = await refreshed(site, node, wallet, [maker, taker], addresses);
-  if (now.code !== null) throw refusal(unrefreshed(now.code));
-  const [mine, theirs] = [0, 1].map(i => portfolioAfter(site, now.accounts[i]));
-  const state = line.readMarket(now.accounts[2], site.core);
+  const buys = leg.side === 2;
+  const read = async first => {
+    const now = await refreshed(site, node, wallet, [maker, taker], addresses, first);
+    if (now.code !== null) throw refusal(unrefreshed(now.code));
+    const [mine, theirs] = [0, 1].map(i => portfolioAfter(site, now.accounts[i]));
+    const state = line.readMarket(now.accounts[2], site.core);
+    return {mine, state, theirHolding: line.holding(theirs, state, market, site.dex)};
+  };
+  let seen = await read([]);
+  // A close that the pool does not offset adds to it: the figures are then those at the price the steps bring.
+  const steps = line.priceSteps(site, pool, {buys, theirs: seen.theirHolding});
+  if (steps.length) seen = await read(steps);
+  const {mine, state, theirHolding} = seen;
   const before = need(line.holding(mine, state, market, site.dex), 'the position is not of this market');
   if (before.effective === 0n) throw refusal('the position is worth no contract: it cannot be sold, clear it');
   // A limit of 0 is none.
   if (!limit) throw new Error('a close needs a price limit (--limit): the fill includes the spread of the pool, and only the limit bounds it');
   const quantity = amount ?? before.effective;
   if (quantity <= 0n || quantity > before.effective) throw new Error(`the position is worth ${before.effective} contracts`);
-  const buys = leg.side === 2;
-  const theirHolding = line.holding(theirs, state, market, site.dex);
   const {expected, most, mode} = await line.plan(node, pool, {state, before, theirs: theirHolding, order: {buys, quantity}});
   if (most !== null && quantity > most) {
     if (most === 0n) throw refusal('the pool takes nothing of this position now: wait, or let the market end');
@@ -42,7 +49,7 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
   }
   const trade = line.trade(site, pool, {taker, wallet, market, buys, quantity, limit, mode});
   const fresh = [...refresh(site, maker), ...refresh(site, taker)];
-  const tried = await node.simulate([...fresh, trade], wallet, [portfolio]);
+  const tried = await node.simulate([...steps, ...fresh, trade], wallet, [portfolio]);
   if (tried.code !== null) {
     throw refusal(line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`);
   }
@@ -53,7 +60,7 @@ async function close(site, node, wallet, {portfolio, limit, amount}, found) {
     throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});
   }
   const assert = (mask, values) => line.assert(pool, portfolio, mask, values);
-  return [...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
+  return [...steps, ...fresh, assert(AROUND_TRADE.before, before), trade, assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
 }
 
 export const PORTFOLIO_COMMANDS = {

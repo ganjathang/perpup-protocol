@@ -65,8 +65,8 @@ export const liquidates = async (site, node, wallet, portfolio) => Boolean(lineO
   && (await node.simulate([liquidation(site, portfolio)], wallet, [portfolio.address])).code === null;
 
 /** The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it. */
-export async function refreshed(site, node, wallet, portfolios, addresses) {
-  const instructions = portfolios.flatMap(portfolio => refresh(site, portfolio));
+export async function refreshed(site, node, wallet, portfolios, addresses, first = []) {
+  const instructions = [...first, ...portfolios.flatMap(portfolio => refresh(site, portfolio))];
   if (!instructions.length) {
     const accounts = await node.load(addresses);
     addresses.forEach((address, i) => present(accounts[i], `the account ${address}`));
