@@ -203,14 +203,14 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   for (const name of SMALL) if (values[name] !== undefined) args[name] = Number(values[name]);
   if (values.slippage !== undefined) args.slippage = values.slippage;
   const prepare = async () => {
-    const {instructions, summary, funding, closesNothing} = await transaction(site, node, wallet, command, args);
+    const {instructions, summary, funding, closesNothing, accountsFirst} = await transaction(site, node, wallet, command, args);
     const all = [computeLimit(UNITS), ...instructions];
     const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet});
     const simulation = {code, unitsConsumed, logs: code === null ? [] : logs.slice(-8)};
     const told = [{does: 'allows compute units', units: UNITS}, ...summary];
-    // What closes nothing is a price step: it is journaled as `price`, so that the close behind it is not held back.
-    return {instructions: all, simulation, summary: told, recorded: closesNothing ? 'price' : command,
-      shown: {command, wallet, ...(closesNothing && {closesNothing}), summary: told, funding, feeLamports: FEE_LAMPORTS}};
+    // What only goes ahead of the command is journaled by its own name, so that the command behind it is not held back.
+    return {instructions: all, simulation, summary: told, recorded: closesNothing ? 'price' : accountsFirst ? 'accounts' : command,
+      shown: {command, wallet, ...(closesNothing && {closesNothing}), ...(accountsFirst && {accountsFirst}), summary: told, funding, feeLamports: FEE_LAMPORTS}};
   };
   // Built once: each packet names the positions that the ones before it leave, so it is simulated when its turn has come.
   const packetsOf = async (sites, limits) => {

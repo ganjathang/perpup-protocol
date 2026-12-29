@@ -17,7 +17,7 @@ import {isCurrent, selectMarket} from './markets.mjs';
 import {POOL_COMMANDS} from './pool-commands.mjs';
 import {poolView} from './pool-snapshot.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
-import {fits} from './packet.mjs';
+import {fits, priorityFee} from './packet.mjs';
 import {need, refusal} from './refreshed.mjs';
 import {RELEASED} from './lines.mjs';
 import {releasedInstructions} from './released.mjs';
@@ -164,7 +164,8 @@ async function instructionsFor(site, node, wallet, command, args, found) {
 
 /**
  * The whole transaction of a command: the wallet's own token accounts that it names and the chain does not have yet are
- * created first. The rent is read once; `summary` and `funding` are read out
+ * created first. Where they do not fit beside the command and a priority fee, the transaction is theirs alone and
+ * `accountsFirst` says so: the command is sent again after it. The rent is read once; `summary` and `funding` are read out
  * of the instructions themselves, and `args.maxRent` is the most rent in all. A command that values a pool gives `snapshot`,
  * the one reading that its signed `limits` and the figures of the summary both come from.
  */
@@ -178,17 +179,30 @@ async function build(site, node, wallet, command, args) {
   if (found.pool) found.view = poolView(site, node, wallet, found.pool);
   const built = await instructionsFor(site, node, wallet, command, {...args, rent}, found);
   const {curve, pool, released, older} = found;
-  const named = new Set(built.flatMap(instruction => instruction.keys.map(({pubkey}) => pubkey)));
-  const mints = [site.quoteMint, ...(curve ? [curve.shareMint] : [])].filter(mint => named.has(tokenAccountOf(wallet, mint)));
-  const existing = await node.load(mints.map(mint => tokenAccountOf(wallet, mint)));
-  const instructions = [...mints.filter((_, i) => !existing[i]).map(mint => createTokenAccount(wallet, mint)), ...built];
-  if (!fits(instructions, wallet)) throw refusal('the transaction does not fit in 1232 bytes: nothing is sent');
+  if (!fits(built, wallet)) throw refusal('the transaction does not fit in 1232 bytes: nothing is sent');
+  const missing = await missingAccounts(node, wallet, [site.quoteMint, ...(curve ? [curve.shareMint] : [])], built);
+  const accountsFirst = missing.length > 0 && !fits([priorityFee(0n), ...missing, ...built], wallet);
+  const instructions = accountsFirst ? missing : [...missing, ...built];
   const market = pool ?? released?.context;
   const scope = {coin: site.mint, ...(curve ? {curve: curve.key} : {dex: site.dex}),
     ...(market && {pool: market.pool, market: market.market})};
   const {summary, accounts} = await describe(site, node, instructions,
     {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1, marketState: pool?.found.state, snapshot: found.view?.snapshot});
   return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent),
-    ...(built.limits && {snapshot: Object.freeze({...await found.view.snapshot(), limits: Object.freeze(built.limits)})}),
+    ...(built.limits && !accountsFirst && {snapshot: Object.freeze({...await found.view.snapshot(), limits: Object.freeze(built.limits)})}),
+    ...(accountsFirst && {accountsFirst: `this transaction only creates your token accounts, which do not fit beside \`${command}\`. `
+      + `Send it, then send \`${command}\` again`}),
     ...(built.closesNothing && {closesNothing: built.closesNothing})};
+}
+
+/**
+ * The creation of those of the wallet's own associated token accounts that `instructions` name and the chain does not
+ * have. An account of somebody else is never among them: who executes for others pays for none, and what cannot be paid
+ * out stays owed to its holder, who collects it.
+ */
+export async function missingAccounts(node, wallet, mints, instructions) {
+  const named = new Set(instructions.flatMap(({keys}) => keys.map(({pubkey}) => pubkey)));
+  const own = mints.filter(mint => named.has(tokenAccountOf(wallet, mint)));
+  const existing = await node.load(own.map(mint => tokenAccountOf(wallet, mint)));
+  return own.filter((_, i) => !existing[i]).map(mint => createTokenAccount(wallet, mint));
 }

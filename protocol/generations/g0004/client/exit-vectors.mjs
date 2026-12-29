@@ -66,8 +66,8 @@ try {
     const {packets} = await closePackets(sites, node, wallet, {portfolio: args.portfolio, limits: args.limits.map(BigInt)});
     console.log(text({packets: packets.map(packet => ({markets: packet.closes.length, built: packet.instructions.map(hex)}))}));
   } else if (command) {
-    const {instructions, funding, summary, closesNothing} = await transaction(site, node, wallet, command, args);
-    console.log(text({built: instructions.map(hex), funding, summary, closesNothing}));
+    const {instructions, funding, summary, closesNothing, accountsFirst} = await transaction(site, node, wallet, command, args);
+    console.log(text({built: instructions.map(hex), funding, summary, closesNothing, accountsFirst}));
   } else console.log(text({holdings: await holdings(site, node, wallet)}));
 } catch (error) {
   console.log(text(error instanceof Missing ? error.what : {error: error.message}));

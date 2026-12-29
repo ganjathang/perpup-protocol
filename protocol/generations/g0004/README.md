@@ -1070,6 +1070,10 @@ position: the worst price you accept.
   opened anew, without `--again SIGNATURE`.
 - A transaction that would not fit the cluster's 1232 bytes is not sent to any node: the client takes fewer price steps,
   or says that it does not fit.
+- Your own token accounts that a command names and that do not exist yet are created with it: both requests create those
+  that their execution pays into. Where they do not fit beside a command and a priority fee, as beside an execution in a
+  market priced over two pools, the transaction creates them alone and says so in `accountsFirst`; send the command again
+  after it. Executing for somebody else creates no account: what cannot be paid out stays owed, and its holder collects it.
 
 Before signing, the client prints one `summary` entry for each instruction. The summary identifies the coin and the
 curve or pool for a market command, or the portfolio and DEX for a portfolio-wide command. Amounts, limits, accounts

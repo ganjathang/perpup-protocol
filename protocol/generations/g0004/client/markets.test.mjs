@@ -13,7 +13,9 @@ import {Keypair, compileLegacy, decodeBase58, encodeBase58, findProgramAddress} 
 import {open} from './instructions/curve.mjs';
 import {nodeOf, parseSite, run} from './exit-cli.mjs';
 import {CONFIG as FIXTURE_CONFIG, SITE as FIXTURE_SITE, PORTFOLIO, address, connection, dex, portfolio} from './exit-fixtures.mjs';
-import {COMMANDS, exitInstructions, transaction} from './exits.mjs';
+import {COMMANDS, exitInstructions, missingAccounts, transaction} from './exits.mjs';
+import * as lp from './instructions/lp.mjs';
+import {UNITS, computeLimit, priorityFee} from './packet.mjs';
 import {holdings} from './holdings.mjs';
 import {marketsOf, selectMarket} from './markets.mjs';
 import {describe} from './summary.mjs';
@@ -1174,4 +1176,95 @@ test('a look that is only stored prices no shares of a pool with a position', as
   accounts.get(selected.price).data[8] = 0;
   looks = true;
   assert.ok((await liquidity()).poolEquityUsdcBaseUnits > 0n);
+});
+
+test('an execution never outgrows the packet by the token accounts that its owner does not have', async () => {
+  const wireBytes = instructions => compileLegacy([computeLimit(UNITS), priorityFee(1_000_000n), ...instructions], WALLET, address(99)).message.length + 65;
+  for (const hop of [false, true]) {
+    for (const missing of [0, 1, 2]) {
+      const {accounts, markets: [selected], node} = world({graduated: true});
+      fundPosition(accounts, selected, 200n, 1_000n);
+      lookable(accounts, selected, hop);
+      const quote = ata(SITE.quoteMint), nonce = 8;
+      accounts.set(quote, record(SOL_TOKEN_PROGRAM, 165, '', [[0, SITE.quoteMint], [32, WALLET]], [[108, 1, 1]]));
+      accounts.set(pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(WALLET), le(nonce, 4)),
+        record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, WALLET], [80, quote], [112, selected.userShares]],
+          [[9, 1, 1], [10, 2, 1], [12, nonce, 4], [144, 100n]]));
+      const gone = [quote, selected.userShares].slice(0, missing).map(key => [key, accounts.get(key)]);
+      for (const [key] of gone) accounts.delete(key);
+      const send = () => transaction(COIN, node, WALLET, 'execute', {market: selected.market, nonce});
+      const executes = ({instructions}) => instructions.some(ix => ix.programId === SITE.wrapper && ix.data[0] === 21);
+      const creates = ({instructions}) => instructions.filter(ix => ix.programId === ASSOCIATED_TOKEN_PROGRAM).length;
+      const label = `${hop ? 'two pools' : 'one pool'}, ${missing} missing`;
+      const first = await send();
+      console.log(`[measure] ${label}: ${wireBytes(first.instructions)} bytes${first.accountsFirst ? ', the accounts alone' : ''}`);
+      assert.ok(wireBytes(first.instructions) <= 1_232, label);
+      assert.equal(creates(first), missing, label);
+      assert.equal(first.funding.length, missing, `${label}: the rent is told`);
+      assert.equal(executes(first), !first.accountsFirst, label);
+      if (hop && missing === 2) assert.match(first.accountsFirst, /only creates your token accounts.*send `execute` again/);
+      for (const [key, account] of gone) accounts.set(key, account);
+      const then = await send();
+      assert.deepEqual([executes(then), creates(then), then.accountsFirst], [true, 0, undefined], label);
+      assert.ok(wireBytes(then.instructions) <= 1_232, label);
+    }
+  }
+});
+
+test('both requests create the accounts that their execution pays into, within the packet', async () => {
+  for (const [command, named] of [['request-redeem', {shares: 100n, minOut: 1n, maxForfeit: 1n}], ['request-deposit', {amount: 1_000n, maxLoss: 30n}]]) {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    accounts.delete(selected.userShares);
+    const {instructions, accountsFirst} = await transaction(COIN, node, WALLET, command, {market: selected.market, nonce: 8, ...named});
+    const created = instructions.filter(ix => ix.programId === ASSOCIATED_TOKEN_PROGRAM).map(ix => ix.keys[1].pubkey);
+    assert.deepEqual([created, accountsFirst], [[ata(SITE.quoteMint), selected.userShares], undefined], command);
+    const bytes = compileLegacy([computeLimit(UNITS), priorityFee(1_000_000n), ...instructions], WALLET, address(99)).message.length + 65;
+    assert.ok(bytes <= 1_232, `${command}: ${bytes}`);
+  }
+});
+
+test('who executes the request of somebody else creates and pays no token account', async () => {
+  const {accounts, markets: [selected], node} = world({graduated: true});
+  const {pool, shareMint, market, maker, price, feeEscrow, shareEscrow} = selected;
+  const other = address(41 + 160);
+  const execution = lp.executeRequest({wrapper: SITE.wrapper, pool, shareMint, market, portfolio: maker, price, rewardRecipient: address(5), feeEscrow,
+    dex: SITE.dex, vault: SITE.vault, quoteMint: SITE.quoteMint, tokenProgram: SITE.tokenProgram, core: SITE.core, depositEscrow: address(6), shareEscrow},
+  {payer: other, request: address(7), record: {user: WALLET, quoteAccount: ata(SITE.quoteMint), shareAccount: selected.userShares}});
+  accounts.delete(selected.userShares);
+  const mints = [SITE.quoteMint, shareMint];
+  assert.deepEqual(await missingAccounts(node, other, mints, [execution]), []);
+  assert.equal((await missingAccounts(node, WALLET, mints, [execution])).length, 2);
+});
+
+test('an execution that needs its accounts first sends them, and then the same command goes through', async t => {
+  const {accounts, markets: [selected], rpc} = world({graduated: true});
+  const signer = Keypair.generate();
+  const owned = mint => findProgramAddress([signer.publicKey, SOL_TOKEN_PROGRAM, mint].map(keyBytes), ASSOCIATED_TOKEN_PROGRAM).address;
+  const created = [SITE.quoteMint, selected.shareMint].map(mint => [owned(mint), record(SOL_TOKEN_PROGRAM, 165, '', [[0, mint], [32, signer.publicKey]], [[108, 1, 1]])]);
+  fundPosition(accounts, selected, 200n, 1_000n);
+  lookable(accounts, selected, true);
+  accounts.set(pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(signer.publicKey), le(8, 4)),
+    record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, signer.publicKey], [80, created[0][0]], [112, created[1][0]]],
+      [[9, 1, 1], [10, 2, 1], [12, 8, 4], [144, 100n]]));
+  const dir = mkdtempSync(join(tmpdir(), 'perpup-accounts-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  writeFileSync(join(dir, 'site.json'), JSON.stringify(CONFIG));
+  writeFileSync(join(dir, 'key.json'), JSON.stringify([...signer.secretKey]), {mode: 0o600});
+  const outcomes = new Map(), sent = [], printed = [];
+  rpc.sendRawTransaction = async wire => {
+    const programs = decodeMessage(wire.subarray(65)).map(ix => encodeBase58(ix.program));
+    sent.push(programs.includes(SITE.wrapper) ? 'execute' : 'accounts');
+    if (programs.includes(ASSOCIATED_TOKEN_PROGRAM)) for (const [key, account] of created) accounts.set(key, account);
+    outcomes.set(encodeBase58(wire.subarray(1, 65)), {confirmationStatus: 'finalized', err: null});
+  };
+  const call = rpc.call;
+  rpc.call = async (method, params) => (method === 'getSignatureStatuses'
+    ? {context: {slot: 100}, value: [outcomes.get(params[0][0]) ?? null]} : call(method, params));
+  const go = () => run(['execute', '--nonce', '8', '--market', selected.market, '--config', join(dir, 'site.json'), '--keypair', join(dir, 'key.json'),
+    '--rpc', 'https://node.invalid', '--journal', join(dir, 'journal'), '--send'],
+  {connectionOf: () => rpc, print: value => printed.push(JSON.parse(value)), note: () => {}, pollMs: 0, polls: 3});
+  assert.equal(await go(), 0);
+  assert.match(printed[0].accountsFirst, /send `execute` again/);
+  assert.equal(await go(), 0);
+  assert.deepEqual(sent, ['accounts', 'execute']);
 });
