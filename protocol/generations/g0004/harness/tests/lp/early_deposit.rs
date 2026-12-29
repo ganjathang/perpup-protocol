@@ -96,7 +96,7 @@ fn the_same_holds_where_the_fee_carry_decides_one_atom() {
         (reward * 8_000 + world.u(p.key, pol::FEE_CARRY)) / 10_000 > reward * 8_000 / 10_000
     };
     let found = (0..40).any(|i| {
-        world.fees_wait(&p, step + 1_000_003 * i);
+        world.fees_wait(&p, step + 10_003 * i);
         if rounds_up(&world) { return true; }
         world.must(&[world.ix_settle_fees(&p)], &[]);
         false

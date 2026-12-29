@@ -78,20 +78,15 @@ fn a_third_party_prices_a_quiet_market_and_trades() {
     let out = send_by(&mut world.clone(), &wallet("zed"), &[], &trade);
     assert!(!out.accepted && out.error.contains("Custom(106)"), "{}", out.error);
 
+    // Anyone brings the price: here the look is a record written into the price account.
     let round = Round { unit: p.unit, ..world.round(p.site.mint, p.unit, world.mark(&p)) };
-    let mut publish = vec![];
-    for venue in [1, 2] {
-        let mut ixs = ix_observe(&world, &round, venue);
-        ixs[1].accounts[0] = ws(at("zed"));
-        publish.push(ixs.to_vec());
-    }
-    publish.push(vec![ix_aggregate(&round), ix_publish(p.site.mint, p.unit), world.ix_record(&p), world.ix_crank(&p)]);
-    for ixs in publish {
-        let out = send_by(&mut world, &wallet("zed"), &[], &ixs);
-        assert!(out.accepted, "{} from {}", out.error, out.program);
-    }
-    let trade = open(&world);
-    let out = send_by(&mut world, &wallet("zed"), &[], &trade);
+    world.deliver(&round);
+    world.publish_round(p.site.mint, p.unit);
+    let ixs = [world.ix_record(&p), world.ix_crank(&p)];
+    let out = send_by(&mut world, &wallet("zed"), &[], &ixs);
+    assert!(out.accepted, "{} from {}", out.error, out.program);
+    let ixs = [compute_limit(1_400_000), world.ix_check(&p), world.ix_trade(&p, "zed", true, false, size)];
+    let out = send_by(&mut world, &wallet("zed"), &[], &ixs);
     assert!(out.accepted, "{} from {}", out.error, out.program);
     assert_eq!(world.open_position(&p, portfolio_of("zed")).map(|l| l.raw), Some(size));
 }

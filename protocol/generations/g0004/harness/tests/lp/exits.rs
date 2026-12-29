@@ -146,7 +146,7 @@ fn the_fee_carry_holds_over_several_settlements() {
     world.mark_to(&p, 49_999_990);
     let (mut income, mut pooled, mut odd) = (0, 0, 0);
     for step in 0..6 {
-        let quantity = world.capacity(&p) / 17 + 1_000_003 * step;
+        let quantity = world.capacity(&p) / 17 + 100_003 * step;
         world.priced_round(&p);
         world.trade(&p, "tom", true, false, quantity);
         world.priced_round(&p);
@@ -173,8 +173,6 @@ fn a_late_sale_can_bring_more_than_a_redemption() {
     let mut world = World::with_head(&[]);
     world.run(|w| step_open_at(w, &site));
     world.run(|w| step_buy(w, &site, "alice", site.terms.target));
-    world.init_reference(site.mint);
-    world.init_price(site.mint, 1);
     world.pass(600);
     world.run(|w| step_reopen(w, &site));
     let shares = world.supply(site.shares(0)) / 100;
@@ -185,7 +183,7 @@ fn a_late_sale_can_bring_more_than_a_redemption() {
     sold.run(|w| step_sell(w, &site, "alice", shares, false));
     assert_eq!(gained(&sold, &world), 10_437_284);
 
-    world.round_at(&site, 5_000_000, DEPTH);
+    world.round_at(&site, 5_000_000);
     world.publish(&site);
     world.must(&[world.ix_reserve(&site, 7)], &[]);
     world.pass(1);

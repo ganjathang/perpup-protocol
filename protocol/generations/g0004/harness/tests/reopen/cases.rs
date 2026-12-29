@@ -218,7 +218,7 @@ fn the_reserved_bytes_of_the_slot_stay_zero_and_a_mark_leaves_the_slot_alone() {
 #[test]
 fn the_retired_instructions_are_refused_like_unknown_ones() {
     let (world, p) = World::graduated();
-    let asked = [r(p.market), r(p.portfolio), r(p.matcher), r(p.adapter), r(p.price()), r(p.reference()), r(p.key)];
+    let asked = [r(p.market), r(p.portfolio), r(p.matcher), r(p.adapter), r(p.price()), r(p.key)];
     let head = [rs(operator().pubkey()), r(config_key()), w(slot_key(p.site.offer))];
     let release = r(world.head());
     let recommend = [&head[..], &[r(p.site.record().0), r(verifier()), release.clone()], &asked].concat();

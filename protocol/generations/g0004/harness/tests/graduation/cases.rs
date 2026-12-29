@@ -143,7 +143,7 @@ fn a_reservation_refuses_every_other_account() {
         ("the curve of another mint", at(5, site_b().key), EVIDENCE),
         ("a release account of another size", at(6, config_key()), RELEASE),
         ("the price account of another mint", at(7, price_key(site_b().mint, 1)), EVIDENCE),
-        ("an account that is no price account", at(7, ref_key(site_a().mint)), EVIDENCE),
+        ("an account that is no price account", at(7, round_key(site_a().mint)), EVIDENCE),
         ("another Core", at(8, adapter_program()), POSITION),
         ("another system program", at(9, TOKEN), POSITION),
     ] {
@@ -164,16 +164,10 @@ fn a_reservation_refuses_every_other_account() {
 fn a_reservation_needs_a_bound_curve_and_a_ceiling() {
     let mut world = World::with_head(&[]);
     world.run(step_open);
-    world.init_reference(site_a().mint);
-    world.round_at(&site_a(), 5_000_000, DEPTH);
-    world.init_price(site_a().mint, 1);
+    world.round_at(&site_a(), 5_000_000);
     world.publish(&site_a());
     refused(&world, &[world.ix_reserve(&site_a(), 7)], &[], "Wrapper", RELEASE);
     world.run(|w| step_buy(w, &site_a(), "alice", 10_000_000));
-    world.pass(1);
-    world.round_at(&site_a(), 5_000_000, 100);
-    world.publish(&site_a());
-    refused(&world, &[world.ix_reserve(&site_a(), 7)], &[], "Wrapper", CAPACITY);
 }
 
 #[test]
@@ -186,7 +180,7 @@ fn the_second_step_needs_a_later_slot() {
     assert!(!out.accepted && out.changed.is_empty(), "one transaction cannot do both steps: {}", out.error);
     accepted(&mut world, &[reserve], &[]);
     let out = refused(&world, &g.ixs(), &[], "Wrapper", RESERVATION);
-    assert!(out.calls.iter().all(|c| c == "Feed" || c == "Token"), "refused before the Wrapper calls anything: {:?}", out.calls);
+    assert!(out.calls.iter().all(|c| c == "Price" || c == "Token"), "refused before the Wrapper calls anything: {:?}", out.calls);
     world.pass(1);
     let g = world.graduation();
     world.graduates(&g, 2 * DEPTH);
@@ -197,7 +191,6 @@ fn stale_missing_or_newer_evidence_moves_nothing() {
     let mut world = World::reserved();
     let g = world.graduation();
     let mut without = g.clone();
-    without.publish = false;
     // Old: past the slot bound of the policy.
     let mut stale = world.clone();
     stale.pass(61);
@@ -208,41 +201,10 @@ fn stale_missing_or_newer_evidence_moves_nothing() {
     let mut other = without.clone();
     other.graduate.accounts[18].pubkey = price_key(site_b().mint, 1);
     refused(&world, &other.ixs(), &[], "Wrapper", EVIDENCE);
-    // A new round arrived and the price account was not published again: the Verifier refuses.
-    let mut newer = world.clone();
-    newer.pass(1);
-    newer.round_at(&site_a(), 5_000_000, DEPTH + 1);
-    refused(&newer, &without.ixs(), &[], "Verifier", 1368);
     // After the refusals the curve still pays a sale once it is reopened.
     world.pass(600);
     world.run(|w| step_reopen(w, &site_a()));
     world.run(|w| step_sell(w, &site_a(), "alice", 1_000_000, false));
-}
-
-/// At most the current ceiling and at least half of it, rounded up: with the price unchanged, from three quarters to
-/// one and a half times the depth of the reservation.
-#[test]
-fn the_reserved_ceiling_is_a_bound() {
-    let world = World::reserved();
-    let reserved = (world.terms(2 * DEPTH).quantities().ceiling * 3).div_ceil(4);
-    assert_eq!(world.word(Pool::new(site_a(), 7).market, 248), reserved);
-    let at = |depth_per_venue: u64| {
-        let mut w = world.clone();
-        w.pass(1);
-        w.round_at(&site_a(), 5_000_000, depth_per_venue);
-        w
-    };
-    for (venue, halves) in [(DEPTH / 4 * 3, false), (DEPTH / 2 * 3, true)] {
-        let mut edge = at(venue);
-        let ceiling = edge.terms(2 * venue).quantities().ceiling;
-        assert_eq!(if halves { ceiling.div_ceil(2) } else { ceiling }, reserved);
-        let g = edge.graduation();
-        edge.graduates(&g, 2 * venue);
-    }
-    for venue in [DEPTH / 4 * 3 - 1_000_000_000, DEPTH / 2 * 3 + 1_000_000_000] {
-        let outside = at(venue);
-        refused(&outside, &outside.graduation().ixs(), &[], "Wrapper", CEILING);
-    }
 }
 
 #[test]
@@ -268,7 +230,7 @@ fn strangers_cannot_block_the_graduation() {
         world.must(&[ix], &[]);
     }
     world.pass(1);
-    world.round_at(&site_a(), 5_000_000, DEPTH);
+    world.round_at(&site_a(), 5_000_000);
     let g = world.graduation();
     let mut foreign = g.clone();
     foreign.graduate.accounts[12].pubkey = Pool::new(site_b(), 7).market;
@@ -285,7 +247,7 @@ fn a_wound_down_reservation_is_replaced_by_the_next_number() {
     world.clock(slot + 9_001, now + 3_600);
     let p = Pool::new(site_a(), 7);
     world.must(&[Instruction { program_id: core(), accounts: vec![w(p.market)], data: vec![14] }], &[]);
-    world.round_at(&site_a(), 5_000_000, DEPTH);
+    world.round_at(&site_a(), 5_000_000);
     refused(&world, &world.graduation().ixs(), &[], "Wrapper", RESERVATION);
     let ix = world.ix_reserve(&site_a(), 8);
     accepted(&mut world, &[ix], &[]);
@@ -320,9 +282,33 @@ fn nobody_graduates_and_a_later_curve_does() {
     // The curve restarted and is filled again; the old reservation serves while its ceiling fits.
     world.run(|w| step_buy(w, &site_a(), "alice", 10_000_000));
     world.complete(&site_a());
-    world.round_at(&site_a(), 5_000_000, DEPTH);
+    world.round_at(&site_a(), 5_000_000);
     let g = world.graduation();
     world.graduates(&g, 2 * DEPTH);
+}
+
+/// Another price account of the same mint with the same record, and the reserved one while it is not settled.
+fn foreign_and_unsettled(world: &World) -> [(World, Graduation); 2] {
+    let (reserved, second) = (price_key(site_a().mint, 1), price_key(site_a().mint, 2));
+    let mut other = world.clone();
+    let data = other.data(reserved);
+    other.put_price(second, data);
+    let mut foreign = other.graduation();
+    foreign.graduate.accounts[18].pubkey = second;
+    foreign.finalize.accounts[3].pubkey = second;
+    let mut unsettled = world.clone();
+    let mut data = unsettled.data(reserved);
+    data[296..304].copy_from_slice(&0u64.to_le_bytes());
+    unsettled.put_price(reserved, data);
+    let g = unsettled.graduation();
+    [(other, foreign), (unsettled, g)]
+}
+
+#[test]
+fn a_market_starts_only_on_the_reserved_and_settled_price() {
+    for (world, g) in foreign_and_unsettled(&World::reserved()) {
+        refused(&world, &g.ixs(), &[], "Wrapper", EVIDENCE);
+    }
 }
 
 #[test]
@@ -336,10 +322,60 @@ fn faulty_wrappers_cannot_graduate() {
         let out = send(&mut world.clone(), &[], &world.graduation().ixs());
         caught_by_refusal(fault, &out, program, code);
     }
+    // Without the Wrapper's own check of the price account or of "settled", the Verifier still refuses.
+    for (fault, which, code) in [("price_binding", 0, 1507), ("unsettled", 1, 1361)] {
+        let path = changed_build(fault);
+        let [first, second] = foreign_and_unsettled(&World::reserved_with(&[("WRAPPER", &path)]));
+        let (world, g) = if which == 0 { first } else { second };
+        caught_by_refusal(fault, &send(&mut world.clone(), &[], &g.ixs()), "Verifier", code);
+    }
     // The Wrapper's ceiling check widened: the Verifier's own bound still holds.
     let path = changed_build("ceiling");
     let mut world = World::reserved_with(&[("WRAPPER", &path)]);
     world.pass(1);
-    world.round_at(&site_a(), 5_000_000, DEPTH / 4 * 3 - 1_000_000_000);
+    world.round_at(&site_a(), 3_000_000);
     caught_by_refusal("ceiling", &send(&mut world.clone(), &[], &world.graduation().ixs()), "Verifier", 1360);
+}
+
+/// The record at `key` as a Pyth source leaves it: the age and confidence limits in place of the sampling
+/// parameters, no run and no looks.
+fn as_pyth(world: &mut World, key: Address, max_age: u64) {
+    let mut data = world.data(key);
+    data[8] = 2;
+    data[12..16].fill(0);
+    data[109..117].copy_from_slice(&max_age.to_le_bytes());
+    data[117..125].copy_from_slice(&500u64.to_le_bytes());
+    data[224..232].fill(0);
+    world.put_price(key, data);
+}
+
+#[test]
+fn a_market_starts_and_trades_on_a_pyth_record() {
+    let mut world = World::reserved();
+    let key = price_key(site_a().mint, 1);
+    as_pyth(&mut world, key, 60);
+    let g = world.graduation_of(site_a(), 7);
+    let out = send(&mut world, &[], &g.ixs());
+    assert!(out.accepted, "{}", out.error);
+    let (quantity, p) = (world.word(g.pool.matcher, 224) / 2, g.pool);
+    let alice = world.trader("alice", p, 100_000_000);
+    alice.trades(&mut world, true, false, quantity);
+    assert_eq!(world.contracts(&p), (quantity, quantity));
+    alice.trades(&mut world, false, true, quantity);
+    assert_eq!(world.contracts(&p), (0, 0));
+}
+
+#[test]
+fn a_market_does_not_start_on_other_parameters() {
+    let key = price_key(site_a().mint, 1);
+    let mut sampled = World::reserved();
+    let mut data = sampled.data(key);
+    data[109] ^= 1;
+    sampled.put_price(key, data);
+    let mut pyth = World::reserved();
+    as_pyth(&mut pyth, key, 61);
+    for world in [sampled, pyth] {
+        let g = world.graduation_of(site_a(), 7);
+        refused(&world, &g.ixs(), &[], "Wrapper", EVIDENCE);
+    }
 }

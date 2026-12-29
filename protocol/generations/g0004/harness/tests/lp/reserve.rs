@@ -50,6 +50,8 @@ impl World {
         let short = (1_000 * USDC).checked_sub(world.capital(&p)).expect("the curve raised less than 1,000");
         world.donate(&p, "dana", false, short);
         world.trader("tom", 1_000 * USDC);
+        // At twice the price the market's ceiling lies above what the pool's money allows.
+        world.mark_to(&p, 2 * world.mark(&p));
         (world, p)
     }
     /// Tom opens contracts worth `value` at the mark, or all the matcher gives if that is less.

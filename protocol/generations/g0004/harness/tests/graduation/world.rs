@@ -5,9 +5,6 @@
 
 const SLOT_HASHES: Address = Address::from_str_const("SysvarS1otHashes111111111111111111111111111");
 const LOOKUP: Address = Address::from_str_const("AddressLookupTab1e1111111111111111111111111");
-/// The candidate of the released line names the programs the harness takes from it.
-const RELEASED: &str = include_str!("../../../../g0003/harness/candidates/graduation.sha256.json");
-
 fn core() -> Address { key(ids::COMPONENTS[0]) }
 fn adapter_program() -> Address { key(ids::COMPONENTS[1]) }
 fn matcher_program() -> Address { key(ids::COMPONENTS[2]) }
@@ -16,7 +13,7 @@ fn vault() -> Address { key(ids::VAULT) }
 fn dex_keypair() -> Keypair { Keypair::new_from_array(ids::PRE_STATE_SEED) }
 
 fn program_name(a: Address) -> String {
-    let known = [(register(), "Register"), (curve_program(), "Curve"), (wrapper(), "Wrapper"), (verifier(), "Verifier"), (feed(), "Feed"), (core(), "Core"),
+    let known = [(register(), "Register"), (curve_program(), "Curve"), (wrapper(), "Wrapper"), (verifier(), "Verifier"), (feed(), "Price"), (core(), "Core"),
                  (adapter_program(), "Adapter"), (matcher_program(), "Matcher"), (TOKEN, "Token"), (SYSTEM, "System"), (COMPUTE_BUDGET, "ComputeBudget"),
                  (ED25519, "Ed25519"), (LOOKUP, "LookupTable")];
     known.iter().find(|(k, _)| *k == a).map_or_else(|| a.to_string(), |(_, n)| n.to_string())
@@ -30,13 +27,8 @@ fn program_bytes(role: &str) -> Vec<u8> {
         // This line's own; `HARNESS_{REGISTER,CURVE}_ELF` name the released ones.
         "REGISTER" => elf("G4_REGISTER"),
         "CURVE" => elf("G4_CURVE"),
-        "FEED" => {
-            let bytes = elf(role);
-            let recorded: serde_json::Value = serde_json::from_str(RELEASED).unwrap();
-            let digest: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-            assert_eq!(recorded["sha256"][role.to_lowercase()].as_str(), Some(digest.as_str()), "{role} is not the released program");
-            bytes
-        }
+        // this line's price program
+        "PRICE" => std::fs::read(std::env::var("PERPUP_PRICE_ELF").expect("PERPUP_PRICE_ELF not set")).unwrap(),
         _ => elf(role),
     }
 }
@@ -73,7 +65,7 @@ impl World {
     fn programs(replaced: &[(&str, &str)]) -> Self {
         let mut sim = Sim::new(&std::env::var("HARNESS_PROFILE").unwrap_or_else(|_| "baseline".into()));
         sim.set_clock(1, 1);
-        for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE"), (feed(), "FEED")] { sim.add_program(id, &bytes_with(replaced, role)); }
+        for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE"), (feed(), "PRICE")] { sim.add_program(id, &bytes_with(replaced, role)); }
         let mut world = Self { sim };
         world.deploy(replaced);
         for k in [keeper(), opener(), operator(), bootstrap(), wallet("stranger")] { world.sim.airdrop(&k.pubkey(), 100_000_000_000); }
@@ -133,21 +125,19 @@ impl World {
         self.run(|w| step_buy(w, site, "carol", 2 * w.curve(site).u(crv::TARGET)));
     }
     /// The curve of `site` is open with its first purchase, so bound to the release, and its mint has a
-    /// reference and a price account: all a reservation needs.
+    /// price account: all a reservation needs.
     fn bound(&mut self, site: &Site) {
         self.run(|w| step_open_at(w, site));
         self.run(|w| step_buy(w, site, "alice", 10_000_000));
-        self.init_reference(site.mint);
-        self.round_at(site, 5_000_000, DEPTH);
-        self.init_price(site.mint, 1);
+        self.round_at(site, 5_000_000);
+    }
+    /// A round observed now, which the price account in unit 1 publishes.
+    fn round_at(&mut self, site: &Site, price: u64) {
+        let round = self.round(site.mint, 0, price);
+        self.deliver(&round);
         self.publish(site);
     }
-    /// A round accepted now.
-    fn round_at(&mut self, site: &Site, price: u64, depth: u64) {
-        let round = Round { depth, ..self.round(site.mint, 0, price) };
-        self.deliver(&round);
-    }
-    fn publish(&mut self, site: &Site) { self.must(&[ix_publish(site.mint, 1)], &[]); }
+    fn publish(&mut self, site: &Site) { self.publish_round(site.mint, 1); }
     /// The curve of `site` is full.
     fn complete(&mut self, site: &Site) {
         self.run(|w| step_buy(w, site, "bob", 5_000_003));

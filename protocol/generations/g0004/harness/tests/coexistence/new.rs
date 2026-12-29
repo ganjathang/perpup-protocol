@@ -9,7 +9,7 @@ pub struct Platform(World, Option<World>);
 
 pub fn joined(sim: Sim) -> Platform {
     let mut world = World { sim };
-    for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE")] {
+    for (id, role) in [(register(), "REGISTER"), (curve_program(), "CURVE"), (feed(), "PRICE")] {
         world.sim.add_program(id, &program_bytes(role));
     }
     let initialize = ix_initialize(&world);
@@ -54,12 +54,13 @@ pub fn asserts(platform: &Platform, record: Address) -> (bool, String, String) {
     let world = &platform.0;
     let p = Pool::new(site_b(), 0);
     let release = key_at(&world.data(p.key), 432);
-    let accounts = [release, price_key(p.site.mint, p.unit), record, dex(), vault(), p.market, p.portfolio, p.matcher, p.adapter, ref_key(p.site.mint),
+    let accounts = [release, price_key(p.site.mint, p.unit), record, dex(), vault(), p.market, p.portfolio, p.matcher, p.adapter,
         p.deposit_escrow, p.share_escrow, p.release_escrow, p.fee_escrow];
     // The curve's address and epoch, from which the pool's address follows, and the length of the bumps.
-    let mut data = vec![0u8; 240];
+    let mut data = vec![0u8; 248];
     put(&mut data, 57, site_b().key.as_ref());
     put(&mut data, 121, &site_b().epoch.to_le_bytes());
+    // the curve's target stands before the bumps
     data[229] = 10;
     let out = send(&mut world.clone(), &[], &[Instruction { program_id: verifier(), accounts: accounts.map(r).to_vec(), data }]);
     (out.accepted, out.program, out.error)
@@ -103,7 +104,7 @@ pub fn graduates_mint_a(platform: &mut Platform) {
     world.run(|w| step_open_at(w, &site));
     world.run(|w| step_buy(w, &site, "alice", 10_000_000));
     world.pass(61);
-    world.round_at(&site, 5_000_000, DEPTH);
+    world.round_at(&site, 5_000_000);
     world.publish(&site);
     world.complete(&site);
     let reserve = world.ix_reserve(&site, 0);
@@ -149,7 +150,8 @@ impl Platform {
         world.deliver(&round);
         let record = Instruction { program_id: adapter_program(), data: vec![2, 1], accounts: vec![w(p.adapter), r(key)] };
         let crank = Instruction { program_id: adapter_program(), data: vec![1], accounts: vec![r(p.adapter), w(p.market), r(p.oracle), r(core())] };
-        accepted(world, &[ix_publish(p.site.mint, p.unit), record, crank], &[]);
+        world.publish_round(p.site.mint, p.unit);
+        accepted(world, &[record, crank], &[]);
     }
     #[track_caller]
     fn sends(&mut self, user: &str, command: &str, mut args: serde_json::Value) {

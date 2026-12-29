@@ -235,9 +235,12 @@ impl State {
         let mut holder = self.w.data(self.holder.portfolio);
         let at = lean::offset("portfolio", "owner");
         holder[at..at + 32].fill(0);
+        // without the words of the check, which the stand-in writes ahead of every transaction
+        let mut context = self.w.data(self.w.context);
+        context[32..48].fill(0);
         Records {
             market: self.w.data(self.w.markets[0]), pool: self.w.data(self.w.pool.portfolio),
-            context: self.w.data(self.w.context), holder,
+            context, holder,
         }
     }
 }

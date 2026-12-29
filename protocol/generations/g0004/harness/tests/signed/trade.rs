@@ -91,6 +91,7 @@ fn venue() -> Venue {
 fn fill_at_the_limit(v: &mut Venue, label: &str, buys: bool, closes: bool, quantity: u64, held: u64) {
     let (p, tom) = (v.p, portfolio_of("tom"));
     v.world.refresh(&p, p.portfolio);
+    v.world.mark_checked(&p);
     let price = client_price(&v.world, &p, buys, quantity);
     let mark = v.world.u(p.market, core_at::MARK);
     assert!(if buys { price > mark } else { price < mark }, "{label}: the price is away from the mark: {price} and {mark}");

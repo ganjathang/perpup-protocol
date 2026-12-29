@@ -246,6 +246,8 @@ impl Run {
         self.refresh_both(&m, user);
         let (before, worth) = (self.contracts(&m, user), self.worth(user));
         let (quantity, cost) = self.close_terms(&m, user);
+        // stands in for `CheckMark`, which a close that the pool does not offset needs
+        self.world.mark_checked(&m);
         let ixs = self.ix_close(&m, user);
         self.must(user, &ixs);
         assert_eq!((before - self.contracts(&m, user), worth - self.worth(user)), (quantity, cost), "{user}");
@@ -257,6 +259,7 @@ impl Run {
     #[track_caller]
     fn cannot_close(&mut self, user: &'static str, m: Pool, why: Refusal) {
         self.round();
+        self.world.mark_checked(&m);
         let ixs = self.ix_close(&m, user);
         self.refused(user, "close", &ixs, why);
     }

@@ -29,7 +29,7 @@ impl World {
     /// The full curve of `site` graduates under the reservation `number`; the coin's reference and price account exist.
     fn starts(&mut self, site: Site, number: u64) -> Pool {
         self.pass(61);
-        self.round_at(&site, 5_000_000, DEPTH);
+        self.round_at(&site, 5_000_000);
         self.publish(&site);
         let reserve = self.ix_reserve(&site, number);
         self.must(&[reserve], &[]);
@@ -77,9 +77,7 @@ fn two_offers_of_a_coin_go_all_the_way_side_by_side() {
     world.refused_untouched("shares of the other offer", &[crossed], &[&wallet("alice")], Expect::Code("Curve", 1168));
 
     // Both start. The coin has one reference and one price for its unit.
-    world.init_reference(a.mint);
-    world.round_at(&a, 5_000_000, DEPTH);
-    world.init_price(a.mint, 1);
+    world.round_at(&a, 5_000_000);
     for site in [&a, &b] {
         world.modelled(|w| step_buy(w, site, "carol", 2 * site.terms.target));
         assert_eq!(world.curve(site).phase(), FROZEN);

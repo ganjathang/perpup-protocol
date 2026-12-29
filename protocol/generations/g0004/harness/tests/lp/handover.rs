@@ -34,7 +34,7 @@ impl World {
         // A new round and its publication, a minute after the last.
         let show = |world: &mut Self, price: u64| {
             world.pass(61);
-            world.round_at(&site_a(), price / 10, DEPTH / 2);
+            world.round_at(&site_a(), price / 10);
             world.publish(&site_a());
         };
         while shown > GRADUATION {
@@ -102,6 +102,7 @@ fn above_the_ceiling_a_close_is_refused_and_a_reducing_fill_works() {
     let small = world.crossed(&p, "cat", "dan", world.capacity(&p) / 100);
     for user in ["cat", "ben"] { world.refresh(&p, portfolio_of(user)); }
     world.refresh(&p, p.portfolio);
+    world.mark_checked(&p);
     let more = world.ix_trade(&p, "cat", false, true, small);
     let out = send(&mut world.clone(), &[&wallet("cat")], &[compute_limit(1_400_000), more]);
     assert!(!out.accepted && out.error.contains("Custom(114)"), "{}", out.error);

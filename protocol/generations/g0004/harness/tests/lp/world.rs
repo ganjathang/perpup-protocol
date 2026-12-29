@@ -58,7 +58,6 @@ fn part(a: u64, b: u64, c: u64) -> u64 { if c == 0 { 0 } else { u64::try_from(u1
 impl Pool {
     fn request(&self, user: Address, nonce: u32) -> Address { pda(wrapper(), &[b"lprq", self.key.as_ref(), user.as_ref(), &nonce.to_le_bytes()]).0 }
     fn price(&self) -> Address { price_key(self.site.mint, self.unit) }
-    fn reference(&self) -> Address { ref_key(self.site.mint) }
 }
 
 /// A position of a portfolio, as Core stores it.
@@ -137,7 +136,7 @@ impl World {
     // Instructions of the Wrapper
 
     fn block(&self, p: &Pool) -> Vec<AccountMeta> {
-        vec![w(p.key), w(self.share_mint(p)), w(p.market), w(p.portfolio), r(p.price()), r(p.reward), w(p.fee_escrow), r(dex()), w(vault()), r(quote()), r(TOKEN), r(core()), r(p.reference())]
+        vec![w(p.key), w(self.share_mint(p)), w(p.market), w(p.portfolio), r(p.price()), r(p.reward), w(p.fee_escrow), r(dex()), w(vault()), r(quote()), r(TOKEN), r(core())]
     }
     fn ix_request_deposit(&self, p: &Pool, d: &Deposit) -> Instruction {
         let user = at(d.user);
@@ -168,7 +167,7 @@ impl World {
     fn ix_cancel(&self, p: &Pool, caller: Address, request: Address) -> Instruction {
         let d = self.data(request);
         let (escrow, recorded, mint) = if d[req::KIND] == 0 { (p.deposit_escrow, key_at(&d, req::QUOTE), quote()) } else { (p.share_escrow, key_at(&d, req::SHARE), self.share_mint(p)) };
-        wrapper_ix(vec![22], vec![rs(caller), w(p.key), r(p.market), r(p.price()), r(p.reference()), w(request), w(key_at(&d, req::USER)), w(escrow), w(recorded), r(mint), r(TOKEN)])
+        wrapper_ix(vec![22], vec![rs(caller), w(p.key), r(p.market), r(p.price()), w(request), w(key_at(&d, req::USER)), w(escrow), w(recorded), r(mint), r(TOKEN)])
     }
     fn ix_collect_request(&self, p: &Pool, user: &str, request: Address) -> Instruction {
         let shares = self.shares(p, user);
@@ -227,7 +226,7 @@ impl World {
         self.pass(if price == self.u(p.price(), 73) { 4 } else { 61 });
         let round = Round { unit: p.unit, ..self.round(p.site.mint, p.unit, price) };
         self.deliver(&round);
-        self.must(&[ix_publish(p.site.mint, p.unit)], &[]);
+        self.publish_round(p.site.mint, p.unit);
     }
     /// The Adapter takes the shown price and moves the mark towards it.
     fn crank(&mut self, p: &Pool) { self.must(&[self.ix_record(p), self.ix_crank(p)], &[]); }
@@ -239,7 +238,7 @@ impl World {
         self.crank(p);
         assert_eq!(self.mark(p), mark);
     }
-    /// Rounds until the mark is `price`, with nothing refreshed. The FEED takes a fifth per minute.
+    /// Rounds until the mark is `price`, with nothing refreshed, in steps of at most a fifth.
     fn mark_to(&mut self, p: &Pool, price: u64) {
         for _ in 0..1_000 {
             let shown = self.u(p.price(), 73);
@@ -271,9 +270,45 @@ impl World {
     }
     #[track_caller]
     fn trade(&mut self, p: &Pool, user: &str, buys: bool, only_reduces: bool, quantity: u64) {
+        // a fill adds to the pool unless the pool holds the side that the taker trades against
+        if !self.position(p, p.portfolio).is_some_and(|l| l.raw > 0 && (l.side == 1) == buys) { self.checked(p); }
         for k in [p.portfolio, portfolio_of(user)] { self.refresh(p, k); }
-        let ix = self.ix_trade(p, user, buys, only_reduces, quantity);
-        self.must(&[compute_limit(1_400_000), ix], &[&wallet(user)]);
+        let trade = self.ix_trade(p, user, buys, only_reduces, quantity);
+        self.must(&[compute_limit(1_400_000), trade], &[&wallet(user)]);
+    }
+    /// The matcher's `CheckMark`, which a fill that adds needs in its slot.
+    fn ix_check(&self, p: &Pool) -> Instruction {
+        Instruction { program_id: matcher_program(), data: vec![3], accounts: vec![w(p.matcher), r(p.portfolio), r(p.market), r(p.adapter), r(p.price())] }
+    }
+    /// Stands in for `CheckMark` where a test builds its own trades: the context gets this slot and the mark, and no
+    /// price, clock or random sequence moves.
+    fn mark_checked(&mut self, p: &Pool) {
+        let mut account = self.sim.get_account(&p.matcher).expect("matcher context");
+        account.data[32..40].copy_from_slice(&self.now().0.to_le_bytes());
+        account.data[40..48].copy_from_slice(&self.mark(p).to_le_bytes());
+        self.sim.set_constructed(p.matcher, account);
+    }
+    /// Sends the check ahead of an adding fill of this slot.
+    fn checked(&mut self, p: &Pool) {
+        let ixs = self.checks_mark(p);
+        self.must(&ixs, &[]);
+    }
+    /// What goes before an adding fill: the price account looks in this slot (here: a round at the shown price if the
+    /// last is older than half a minute, and the look's word), the Adapter records, the market cranks and the check.
+    fn checks_mark(&mut self, p: &Pool) -> Vec<Instruction> {
+        let (slot, now) = self.now();
+        if now - self.u(p.price(), 93) as i64 > 30 {
+            let shown = self.u(p.price(), 73);
+            let round = Round { unit: p.unit, ..self.round(p.site.mint, p.unit, shown) };
+            self.deliver(&round);
+            self.publish_round(p.site.mint, p.unit);
+        }
+        let mut data = self.data(p.price());
+        data[224..232].copy_from_slice(&(slot << 16).to_le_bytes());
+        self.put_price(p.price(), data);
+        // Core takes one price of a market per slot.
+        let priced = self.u(p.market, 288) == slot;
+        (!priced).then(|| [self.ix_record(p), self.ix_crank(p)]).into_iter().flatten().chain([self.ix_check(p)]).collect()
     }
     /// The largest quantity of one opening.
     fn capacity(&self, p: &Pool) -> u64 { self.u(p.matcher, 224) }

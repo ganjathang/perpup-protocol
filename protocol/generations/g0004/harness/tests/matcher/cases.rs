@@ -55,6 +55,11 @@ fn run(profile: &str) {
         maker[104..112].copy_from_slice(&number(case, "capital").to_le_bytes());
         maker[112..120].copy_from_slice(&number(case, "totalLockedMm").to_le_bytes());
         let data = request(case, 41 + i as u64, 7);
+        // stands in for `CheckMark` of this slot at the case's mark
+        let mut account = w.svm.get_account(&context).unwrap();
+        account.data[32..40].copy_from_slice(&w.slot.to_le_bytes());
+        account.data[40..48].copy_from_slice(&number(case, "mark").to_le_bytes());
+        w.svm.set_account(context, account).unwrap();
         let quote_accounts = vec![
             AccountMeta::new(context, false), AccountMeta::new_readonly(portfolio, false),
             AccountMeta::new_readonly(INSTRUCTIONS, false),

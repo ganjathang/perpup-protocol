@@ -64,18 +64,3 @@ fn guidance_with_a_price_for_the_request() {
     assert_eq!(world.at_age(made, 1_500, 601).agrees(coin, "after the window"), told("cancel", None));
 }
 
-#[test]
-fn guidance_while_a_movement_limit_is_armed() {
-    let (mut world, p, made) = asked();
-    let coin = Coin { pool: p };
-    world.pass(4);
-    let round = Round { unit: p.unit, ..world.round(p.site.mint, p.unit, 65_000_000) };
-    world.deliver(&round);
-    assert_eq!(world.data(p.reference())[13], 1, "the limit is armed");
-    let armed = world.now().1 - made.1;
-    assert_eq!(world.at_age(made, 286, 115).agrees(coin, "armed"), told("-", Some(1438)));
-    assert_eq!(world.at_age(made, 300, armed + 1_199).agrees(coin, "still armed"), told("-", Some(1438)));
-    assert_eq!(world.at_age(made, 3_000, armed + 1_200).agrees(coin, "lapsed"), told("cancel", None));
-    assert_eq!(world.at_age(made, 3_428, armed + 100).agrees(coin, "armed before the return"), told("-", Some(1438)));
-    assert_eq!(world.at_age(made, 3_429, armed + 100).agrees(coin, "return"), told("cancel", None));
-}

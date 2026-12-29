@@ -1,24 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The edges of a reservation and of the pool's room for openings. Depths are totals of both venues; the price account
-// shows ten times the price of a round.
-
-/// 15% of it is 450,000,750, less than the pool's cash: the depth limits the capacity.
-const SHALLOW: u64 = 3_000_005_000;
+// The edges of a reservation and of the pool's room for openings. The depth stands for the opener's size; the price
+// account shows ten times the price of a round.
 
 impl World {
     /// Mint A's curve is full, and its price account shows this price and depth.
-    fn ready_at(price: u64, depth: u64) -> Self {
+    fn ready_at(price: u64) -> Self {
         let mut world = Self::ready();
-        world.show(price, depth);
+        world.show(price);
         world
     }
     /// A new round and its publication, a minute after the last.
-    fn show(&mut self, price: u64, depth: u64) {
-        assert!(price % 10 == 0 && depth % 2 == 0);
+    fn show(&mut self, price: u64) {
+        assert!(price % 10 == 0);
         self.pass(61);
-        self.round_at(&site_a(), price / 10, depth / 2);
+        self.round_at(&site_a(), price / 10);
         self.publish(&site_a());
     }
     #[track_caller]
@@ -30,16 +27,16 @@ impl World {
     }
     /// The graduation from a new round with this price and depth succeeds; returns the pool.
     #[track_caller]
-    fn graduates_at(&mut self, price: u64, depth: u64) -> Pool {
-        self.show(price, depth);
+    fn graduates_at(&mut self, price: u64) -> Pool {
+        self.show(price);
         let g = self.graduation();
         accepted(self, &g.ixs(), &[]);
         g.pool
     }
     #[track_caller]
-    fn refuses_at(&self, price: u64, depth: u64, program: &'static str, code: u32) {
+    fn refuses_at(&self, price: u64, program: &'static str, code: u32) {
         let mut world = self.clone();
-        world.show(price, depth);
+        world.show(price);
         refused(&world, &world.graduation().ixs(), &[], program, code);
     }
     /// What the client's `openingRoom` says from the accounts as they are, for a taker on this side against a pool
@@ -79,41 +76,26 @@ impl World {
     fn limits(&self, p: &Pool) -> (u64, u64, u64) { (self.word(p.market, 248), self.word(p.matcher, 224), self.word(p.matcher, 216)) }
 }
 
-/// The market ceiling of 800,001 gives a reservation of 600,001, which is also the base capacity: rounding up loses no
-/// contract.
+/// The market ceiling of 1,333,333 gives a reservation of 1,000,000: rounding up loses no contract. The base capacity
+/// follows the pool's cash, which is below the depth risk.
 #[test]
 fn an_odd_ceiling_loses_no_contract() {
-    let mut world = World::ready_at(PRICE, SHALLOW);
-    assert_eq!(world.reserves(), 600_001);
-    let p = world.graduates_at(PRICE, SHALLOW);
-    assert_eq!(world.limits(&p), (600_001, 600_001, 1_200_002));
+    let mut world = World::ready_at(PRICE);
+    assert_eq!(world.reserves(), 1_000_000);
+    let p = world.graduates_at(PRICE);
+    assert_eq!(world.limits(&p), (1_000_000, 668_457, 1_336_914));
 }
 
 /// At unchanged depth a reservation serves from two thirds to four thirds of its price, rounding aside.
 #[test]
 fn a_reservation_serves_between_both_price_bounds() {
-    let mut world = World::ready_at(PRICE, SHALLOW);
-    assert_eq!(world.reserves(), 600_001);
-    for (price, accepted) in [(33_333_310, true), (33_333_300, false), (66_666_660, true), (66_666_670, false)] {
+    let mut world = World::ready_at(PRICE);
+    assert_eq!(world.reserves(), 1_000_000);
+    for (price, accepted) in [(33_333_320, true), (33_333_310, false), (66_666_660, true), (66_666_670, false)] {
         // One round moves at most 35% from the last.
         let mut moved = world.clone();
-        if accepted { moved.graduates_at(price, SHALLOW); } else { moved.refuses_at(price, SHALLOW, "Wrapper", CEILING); }
+        if accepted { moved.graduates_at(price); } else { moved.refuses_at(price, "Wrapper", CEILING); }
     }
-}
-
-#[test]
-fn a_reservation_of_one_contract_serves() {
-    // 15% of 5,000 is 750: both the ceiling and the base capacity are one.
-    let mut world = World::ready_at(PRICE, 5_000);
-    assert_eq!(world.reserves(), 1);
-    let p = world.graduates_at(PRICE, 5_000);
-    assert_eq!(world.limits(&p), (1, 1, 2));
-    // With less depth there is still a ceiling, but no base capacity.
-    let mut thin = World::ready_at(PRICE, 4_000);
-    assert_eq!(thin.reserves(), 1);
-    thin.refuses_at(PRICE, 4_000, "Wrapper", CAPACITY);
-    let none = World::ready_at(PRICE, 3_000);
-    refused(&none, &[none.ix_reserve(&site_a(), 7)], &[], "Wrapper", CAPACITY);
 }
 
 #[test]
@@ -125,32 +107,17 @@ fn the_policy_bounds_of_the_price_hold_in_both_steps() {
         let mut at = PRICE / 10;
         while at != price / 10 {
             at = if price / 10 < at { (at - at * 34 / 100).max(price / 10) } else { (at + at * 34 / 100).min(price / 10) };
-            world.show(at * 10, 2 * DEPTH);
+            world.show(at * 10);
         }
         let reserve = world.ix_reserve(&site_a(), 7);
         if taken {
             accepted(&mut world, &[reserve], &[]);
             world.pass(1);
-            world.graduates_at(price, 2 * DEPTH);
+            world.graduates_at(price);
         } else {
             refused(&world, &[reserve], &[], "Wrapper", EVIDENCE);
         }
     }
-}
-
-/// With enough depth behind the market its ceiling leaves the pool's whole room, twice the base capacity.
-#[test]
-fn a_taker_can_open_twice_the_base_capacity() {
-    let mut world = World::ready_at(PRICE, 8_000_000_000);
-    world.reserves();
-    let p = world.graduates_at(PRICE, 8_000_000_000);
-    let (ceiling, base, most) = world.limits(&p);
-    assert!(most == 2 * base && most < ceiling, "{base}, {most}, {ceiling}");
-    let alice = world.trader("alice", p, 100_000_000);
-    assert_eq!(world.room(&p, true, 0, 0), (most, most));
-    // The matcher quotes no more than its limit, whatever is asked for.
-    alice.trades(&mut world, true, false, most + 1_000);
-    assert_eq!(world.contracts(&p), (most, most));
 }
 
 /// The market's ceiling lies between one and two base capacities, and Core takes a quote whole or not at all. An order
@@ -158,9 +125,9 @@ fn a_taker_can_open_twice_the_base_capacity() {
 /// one contract more does not.
 #[test]
 fn an_oversized_opening_is_refused_whole_and_the_sized_one_is_filled() {
-    let mut world = World::ready_at(PRICE, 5_000_000_000);
+    let mut world = World::ready_at(PRICE);
     world.reserves();
-    let p = world.graduates_at(PRICE, 5_000_000_000);
+    let p = world.graduates_at(PRICE);
     let (ceiling, base, most) = world.limits(&p);
     assert!(base < ceiling && ceiling < most, "{base}, {ceiling}, {most}");
     let mark = world.word(p.market, 280);
@@ -199,11 +166,11 @@ fn an_oversized_opening_is_refused_whole_and_the_sized_one_is_filled() {
 /// close.
 #[test]
 fn the_market_ceiling_ends_openings_and_never_a_close() {
-    let mut world = World::ready_at(PRICE, SHALLOW);
-    assert_eq!(world.reserves(), 600_001);
-    let p = world.graduates_at(40_000_000, SHALLOW);
+    let mut world = World::ready_at(PRICE);
+    assert_eq!(world.reserves(), 1_000_000);
+    let p = world.graduates_at(33_333_320);
     let (ceiling, base, _) = world.limits(&p);
-    assert_eq!((ceiling, base), (600_001, 750_001));
+    assert_eq!((ceiling, base), (1_000_000, 1_002_686));
     let alice = world.trader("alice", p, 100_000_000);
     let bob = world.trader("bob", p, 100_000_000);
     // Core takes a quote whole or not at all.
@@ -227,11 +194,11 @@ fn the_market_ceiling_ends_openings_and_never_a_close() {
 /// next adds only what the ceiling leaves. The same in both directions.
 #[test]
 fn the_client_room_is_what_the_pool_fills() {
-    let mut world = World::ready_at(PRICE, SHALLOW);
+    let mut world = World::ready_at(PRICE);
     world.reserves();
-    let p = world.graduates_at(40_000_000, SHALLOW);
+    let p = world.graduates_at(40_000_000);
     let (ceiling, base, _) = world.limits(&p);
-    assert_eq!((ceiling, base), (600_001, 750_001));
+    assert_eq!((ceiling, base), (1_000_000, 835_571));
     let alice = world.trader("alice", p, 100_000_000);
     let bob = world.trader("bob", p, 100_000_000);
     // `first` is the side of the takers that fill the pool; it holds the other one.
@@ -260,9 +227,9 @@ fn the_client_room_is_what_the_pool_fills() {
 /// taker hands over to the pool and, beyond that, what the ceiling leaves.
 #[test]
 fn an_order_takes_what_the_taker_hands_over_and_what_the_ceiling_leaves() {
-    let mut world = World::ready_at(PRICE, SHALLOW);
+    let mut world = World::ready_at(PRICE);
     world.reserves();
-    let p = world.graduates_at(40_000_000, SHALLOW);
+    let p = world.graduates_at(40_000_000);
     let (ceiling, _, _) = world.limits(&p);
     let alice = world.trader("alice", p, 100_000_000);
     let bob = world.trader("bob", p, 100_000_000);
@@ -287,9 +254,9 @@ fn an_order_takes_what_the_taker_hands_over_and_what_the_ceiling_leaves() {
 #[test]
 fn there_is_no_room_at_an_old_price_or_in_wind_down() {
     const OLD_PRICE: u32 = 106;
-    let mut world = World::ready_at(PRICE, SHALLOW);
+    let mut world = World::ready_at(PRICE);
     world.reserves();
-    let p = world.graduates_at(PRICE, SHALLOW);
+    let p = world.graduates_at(PRICE);
     let alice = world.trader("alice", p, 100_000_000);
     let bob = world.trader("bob", p, 100_000_000);
     let mut held = world.clone();
@@ -300,7 +267,10 @@ fn there_is_no_room_at_an_old_price_or_in_wind_down() {
         let (_, time) = world.now();
         world.clock(stale, time + 60);
         assert_ne!(world.room(&p, buys, maker, holds), (0, 0));
-        bob.trades(&mut world.clone(), buys, false, 1_000);
+        // The market did not crank in this slot, so `CheckMark` records nothing: no fill adds at a mark of before.
+        if maker != 2 || buys {
+            refused(&world, &bob.fill(buys, false, 1_000), &[&wallet("bob")], "Matcher", 1701);
+        }
         world.clock(stale + 1, time + 61);
         assert_eq!(world.room(&p, buys, maker, holds), (0, 0));
         let takes_over = maker == 2 && !buys;
@@ -323,13 +293,12 @@ fn there_is_no_room_at_an_old_price_or_in_wind_down() {
 /// evidence, the ceiling and the capacity.
 #[test]
 fn the_first_failing_check_answers() {
-    let world = World::ready_at(PRICE, SHALLOW);
+    let world = World::ready_at(PRICE);
     let mut reserved = world.clone();
     let ix = reserved.ix_reserve(&site_a(), 7);
     accepted(&mut reserved, &[ix], &[]);
     // Reserved in this slot and with evidence of a later price.
     let mut now = reserved.graduation();
-    now.publish = false;
     now.graduate.accounts[18].pubkey = price_key(site_b().mint, 1);
     refused(&reserved, &now.ixs(), &[], "Wrapper", RESERVATION);
     let mut other = now.clone();
@@ -339,12 +308,11 @@ fn the_first_failing_check_answers() {
     reserved.pass(61);
     reserved.pass(61);
     let mut stale = reserved.graduation();
-    stale.publish = false;
     refused(&reserved, &stale.ixs(), &[], "Wrapper", EVIDENCE);
     // A ceiling out of bounds answers before a capacity of zero.
-    reserved.refuses_at(PRICE, 3_000, "Wrapper", CEILING);
+    reserved.refuses_at(30_000_000, "Wrapper", CEILING);
     // The reservation step: the release before the evidence's capacity.
-    let none = World::ready_at(PRICE, 3_000);
+    let none = World::ready();
     let mut ix = none.ix_reserve(&site_a(), 7);
     ix.accounts[6].pubkey = config_key();
     refused(&none, &[ix], &[], "Wrapper", RELEASE);

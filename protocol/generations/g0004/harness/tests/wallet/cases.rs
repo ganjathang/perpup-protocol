@@ -198,8 +198,10 @@ fn a_program_wallet_opens_an_account_pays_in_trades_and_withdraws() {
         let price = mark + line.distance(mark, cap, 0, quantity);
         let trade = core_ix([&[23, 0, 1][..], &quantity.to_le_bytes(), &price.to_le_bytes()].concat(),
             vec![r(dex()), w(holder.portfolio()), rs(holder.address()), w(p.portfolio), r(matcher_program()), w(p.matcher), r(INSTRUCTIONS), w(p.market)]);
-        world.refuses_the_payer("a trade by the fee payer", holder, &[], trade.clone(), "Core", "IllegalOwner");
-        world.does("open against the pool", holder, &[], trade, &[]);
+        // the price account's record, the crank and `CheckMark` need no signer, so a program wallet sends them as they are
+        let checks = world.checks_mark(&p);
+        world.refuses_the_payer("a trade by the fee payer", holder, &checks, trade.clone(), "Core", "IllegalOwner");
+        world.does("open against the pool", holder, &checks, trade, &[]);
         assert_eq!((world.u(p.matcher, 16), world.u(p.matcher, 24)), (price, quantity), "the quote");
         let (mine, pools) = (world.position(&p, holder.portfolio()).unwrap(), world.position(&p, p.portfolio).unwrap());
         assert_eq!((mine.raw, pools.raw), (quantity, quantity));

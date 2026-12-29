@@ -66,7 +66,7 @@ mod new {
         include!("../fixtures/graduation_ids.rs");
     }
     mod ids {
-        pub use super::own::{COMPONENTS, CURVE, POLICY, PRE_STATE, PRE_STATE_SEED, REGISTER, VAULT, VERIFIER, WRAPPER};
+        pub use super::own::{COMPONENTS, CURVE, POLICY, PRE_STATE, PRE_STATE_SEED, PRICE, REGISTER, VAULT, VERIFIER, WRAPPER};
         pub use super::released::*;
     }
     const PROGRAM: &str = "Wrapper";
@@ -79,7 +79,7 @@ mod new {
     include!("../../../g0003/harness/tests/shared/runner.rs");
     include!("../../../g0003/harness/tests/shared/steps.rs");
     include!("curve/steps.rs");
-    include!("../../../g0003/harness/tests/graduation/publisher.rs");
+    include!("graduation/publisher.rs");
     include!("graduation/world.rs");
     include!("graduation/build.rs");
     include!("graduation/send.rs");

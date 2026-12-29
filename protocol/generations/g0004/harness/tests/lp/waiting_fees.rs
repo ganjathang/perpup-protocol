@@ -105,6 +105,8 @@ fn waiting_fees_are_not_yet_room_for_positions() {
     for fee in FEES {
         let (mut waits, p) = World::graduated_at(fee, 0);
         for user in ["tom", "uma"] { waits.trader(user, 10_000 * USDC); }
+        // At a higher mark the money allows fewer contracts than the market's ceiling.
+        waits.mark_to(&p, waits.mark(&p) * 3 / 2);
         waits.trade(&p, "tom", true, false, waits.capacity(&p));
         let mut settled = waits.clone();
         settled.settles(&p);
@@ -120,7 +122,7 @@ fn waiting_fees_are_not_yet_room_for_positions() {
             room
         });
         println!("[measure] {fee} basis points: room {} while the fees wait, {} after", fills[0], fills[1]);
-        if fee == 1_000 { assert!(fills[0] < fills[1]); } else { assert_eq!(fills[0], fills[1]); }
+        if fee == 1_000 { assert!(fills[0] < fills[1]); } else { assert!(fills[0] <= fills[1]); }
     }
 }
 

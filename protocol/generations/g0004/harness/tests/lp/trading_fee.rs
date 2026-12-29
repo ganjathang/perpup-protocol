@@ -57,8 +57,9 @@ fn a_pool_with_more_capital_lives_and_everybody_gets_out() {
             world.trader("tom", 1_000 * USDC);
             world.trade(&p, "tom", true, false, world.capacity(&p));
             world.must(&[world.ix_settle_fees(&p)], &[]);
-            // Bob redeems while the pool has the position and takes what is free of it.
-            let shares = world.total(&p) * 4 / 5;
+            // Bob redeems while the pool has the position and takes what is free of it. The market's size is the
+            // opener's, so that the reserve of a full position is a small part of a pool with much more capital.
+            let shares = world.total(&p) * 99 / 100;
             for user in ["alice", "carol"] {
                 let ix = ix_token_transfer(user, world.shares(&p, user), world.shares(&p, "bob"), world.held(&p, user));
                 world.must(&[ix], &[&wallet(user)]);
@@ -140,6 +141,7 @@ fn the_fee_is_paid_on_top_of_the_margin() {
         let opens = |world: &World, money: u64| {
             let mut world = world.clone();
             world.trader("tom", money);
+            world.mark_checked(&p);
             let ix = world.ix_trade(&p, "tom", true, false, quantity);
             let out = send(&mut world, &[&wallet("tom")], &[compute_limit(1_400_000), ix]);
             (out, world)

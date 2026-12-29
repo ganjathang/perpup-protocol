@@ -307,6 +307,7 @@ fn a_rise_between_opening_and_closing_pays_no_trader() {
         // Each trade is counted by itself, so that what the new prices change is left out.
         let (mut traders, mut pool, mut fees) = (0, 0, 0);
         let mut trade = |search: &mut Searcher, user: &'static str, buys: bool, closes: bool, quantity: u64| {
+            search.world.mark_checked(&p);
             let before = search.standing();
             let mut ixs = search.refreshes(&[user]);
             ixs.push(search.world.ix_trade(&p, user, buys, closes, quantity));

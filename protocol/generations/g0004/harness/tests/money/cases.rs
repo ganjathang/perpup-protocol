@@ -35,9 +35,7 @@ impl World {
     fn priced() -> Self {
         let mut world = Self::with_head(&[]);
         let site = site_a();
-        world.init_reference(site.mint);
-        world.round_at(&site, 5_000_000, DEPTH);
-        world.init_price(site.mint, 1);
+        world.round_at(&site, 5_000_000);
         world
     }
     /// The curve as the model describes it.
@@ -57,7 +55,7 @@ impl World {
     /// A reservation at a fresh price and the graduation in the next slot, or the first of the two that is refused.
     fn hands_over(&mut self, site: &Site) -> Outcome {
         self.pass(61);
-        self.round_at(site, 5_000_000, DEPTH);
+        self.round_at(site, 5_000_000);
         self.publish(site);
         let reserve = self.ix_reserve(site, NUMBER);
         let out = send(self, &[], &[reserve]);

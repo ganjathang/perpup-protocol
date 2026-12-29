@@ -42,6 +42,7 @@ impl World {
     }
     fn largest(&self, p: &Pool) -> u64 { self.u(key_at(&self.data(p.portfolio), 112), 400) }
     /// One fill against the pool, in the mode its two positions need.
+    fn checks_for(&mut self, _: &Pool) {}
     fn fill_of(&self, p: &Pool, user: &str, buys: bool, quantity: u64) -> Instruction {
         let own = portfolio_of(user);
         let (mine, pool) = (self.open_position(p, own), self.open_position(p, p.portfolio));

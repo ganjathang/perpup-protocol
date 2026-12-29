@@ -54,7 +54,7 @@ impl World {
     fn fills_and_graduates(&mut self, site: Site, number: u64) -> Pool {
         self.run(|w| step_buy(w, &site, "alice", 10_000_000));
         self.pass(61);
-        self.round_at(&site, 5_000_000, DEPTH);
+        self.round_at(&site, 5_000_000);
         self.publish(&site);
         self.complete(&site);
         let reserve = self.ix_reserve(&site, number);

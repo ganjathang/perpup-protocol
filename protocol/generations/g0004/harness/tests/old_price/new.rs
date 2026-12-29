@@ -23,6 +23,7 @@ fn also_long(world: &mut World, p: &Pool, other: &Pool, user: &str, quantity: u6
         r(INSTRUCTIONS), w(p.market), w(other.market)]);
     let refresh = core_ix(vec![10], vec![r(dex()), w(portfolio_of(user)), w(p.market)]);
     world.refresh(other, other.portfolio);
+    world.mark_checked(other);
     world.must(&[compute_limit(1_400_000), refresh, ix], &[&wallet(user)]);
 }
 
@@ -37,6 +38,8 @@ impl World {
         self.priced_round(p);
         self.refresh(p, p.portfolio);
     }
+    /// This line's matcher adds only after its check of the slot.
+    fn checks_for(&mut self, p: &Pool) { self.mark_checked(p); }
     fn open_position(&self, p: &Pool, portfolio: Address) -> Option<Position> { self.position(p, portfolio).filter(|l| l.raw > 0) }
     fn ix_end(&self, p: &Pool) -> Instruction { core_ix(vec![14], vec![w(p.market)]) }
     fn resolved_with(&mut self, p: &Pool, user: &'static str) { self.resolve(p, &[user]); }

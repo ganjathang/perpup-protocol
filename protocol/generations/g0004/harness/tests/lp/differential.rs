@@ -117,7 +117,7 @@ fn drawn(draw: &mut Draw, kind: u64) -> (World, Pool, String) {
                 let shown = world.u(p.price(), 73);
                 let round = Round { unit: p.unit, ..world.round(p.site.mint, p.unit, shown - shown / 50) };
                 world.deliver(&round);
-                world.must(&[ix_publish(p.site.mint, p.unit)], &[]);
+                world.publish_round(p.site.mint, p.unit);
             }
         }
         4 => world.wind_down(&p),

@@ -150,6 +150,7 @@ impl Searcher<'_> {
         let quantity = if held > 0 { self.quantity(held) } else { let base = self.world.capacity(&self.p); self.quantity(base) };
         // Core refuses to close more than there is.
         let quantity = if closes { quantity.min(held) } else { quantity };
+        self.world.mark_checked(&self.p);
         let mut ixs = self.refreshes(&[user]);
         ixs.push(self.world.ix_trade(&self.p, user, buys, closes, quantity));
         self.step(&format!("{user} {} {quantity}", if closes { "closes" } else if buys { "buys" } else { "sells" }), &[user], &ixs);
@@ -247,6 +248,7 @@ impl Searcher<'_> {
                 if !self.active() || self.world.contracts(&self.p, portfolio_of(user)) == 0 { continue; }
                 let held = self.world.contracts(&self.p, portfolio_of(user));
                 let buys = self.world.position(&self.p, portfolio_of(user)).unwrap().side == 2;
+                self.world.mark_checked(&self.p);
                 let mut ixs = self.refreshes(&[user]);
                 ixs.push(self.world.ix_trade(&self.p, user, buys, true, held));
                 self.step(&format!("{user} closes {held} at the end"), &[user], &ixs);

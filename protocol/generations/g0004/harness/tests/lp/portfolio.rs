@@ -279,8 +279,9 @@ impl World {
     /// before it and after it, the whole packet fails. Gives the bits that were broken before and after, and what the trader
     /// holds then.
     #[track_caller]
-    fn fails_with_each(&self, p: &Pool, what: &str, user: &str, order: (bool, bool, u64)) -> ((u8, u8), Claim) {
+    fn fails_with_each(&mut self, p: &Pool, what: &str, user: &str, order: (bool, bool, u64)) -> ((u8, u8), Claim) {
         let (buys, only_reduces, quantity) = order;
+        self.mark_checked(p);
         let trade = self.ix_trade(p, user, buys, only_reduces, quantity);
         let (before, after) = self.reviewed(p, user, &trade);
         let packet = |b: Claim, a: Claim| self.packet(p, user, b, trade.clone(), a);
@@ -343,6 +344,7 @@ fn a_trade_fails_with_each_condition_and_leaves_no_trace() {
 fn a_trade_on_another_state_than_the_signed_one_is_refused() {
     let (mut world, p) = World::positioned(50_000_000);
     let step = world.capacity(&p) / 8;
+    world.mark_checked(&p);
     let trade = world.ix_trade(&p, "tom", false, true, step);
     let (before, after) = world.reviewed(&p, "tom", &trade);
     let packet = |world: &World| world.packet(&p, "tom", before.with(BEFORE), trade.clone(), after.with(AFTER));
@@ -360,8 +362,10 @@ fn a_partial_fill_is_refused_by_the_assertion_after_it() {
     let (mut world, p) = World::graduated();
     world.trader("ann", 5_000 * USDC);
     let k = portfolio_of("ann");
-    let room = world.capacity(&p);
-    let asked = 3 * room;
+    // At a higher mark the pool fills a part before the market's ceiling is reached.
+    world.mark_to(&p, world.mark(&p) * 3 / 2);
+    let asked = 3 * world.capacity(&p);
+    world.mark_checked(&p);
     let trade = world.ix_trade(&p, "ann", true, false, asked);
     let (before, filled) = world.reviewed(&p, "ann", &trade);
     assert!(filled.quantity > 0 && filled.quantity < asked, "{} of {asked}", filled.quantity);
@@ -390,7 +394,8 @@ fn rounding_hides_one_millionth_of_a_contract() {
     });
     let (mut before, mut after) = (vec![], vec![]);
     for (contracts, fill) in [(9, 4), (8, 3)] {
-        let world = cut(contracts);
+        let mut world = cut(contracts);
+        world.mark_checked(&p);
         let (b, a) = world.reviewed(&p, "tom", &world.ix_trade(&p, "tom", false, true, fill));
         println!("{contracts} contracts, {fill} sold: {b:?} {a:?}");
         before.push((b.side, b.quantity, b.effective));
@@ -400,10 +405,11 @@ fn rounding_hides_one_millionth_of_a_contract() {
     assert_eq!((before[0], after[0]), (before[1], after[1]));
     let mut passed = vec![];
     for contracts in 1..=11 {
-        let world = cut(contracts);
+        let mut world = cut(contracts);
         let now = world.claim_of(&p, k);
         let signed = |(side, quantity, effective): (u8, u64, u64)| Claim { side, quantity, effective, ..now }.with(BEFORE);
         for fill in 1..=7 {
+            world.mark_checked(&p);
             let ixs = world.packet(&p, "tom", signed(before[0]), world.ix_trade(&p, "tom", false, true, fill), signed(after[0]));
             if send(&mut world.clone(), &[&wallet("tom")], &ixs).accepted { passed.push((contracts, fill)); }
         }
@@ -420,6 +426,7 @@ fn the_conditions_follow_a_market_to_its_end() {
     let k = portfolio_of("tom");
     let step = world.capacity(&p) / 8;
     let signed: Vec<Vec<Instruction>> = [(false, true), (true, false)].into_iter().map(|(buys, only_reduces)| {
+        world.mark_checked(&p);
         let trade = world.ix_trade(&p, "tom", buys, only_reduces, step);
         let (before, after) = world.reviewed(&p, "tom", &trade);
         world.packet(&p, "tom", before.with(BEFORE), trade, after.with(AFTER))
@@ -503,7 +510,8 @@ fn what_the_assertions_cost() {
     world.pass(61);
     let round = Round { unit: p.unit, ..world.round(p.site.mint, p.unit, DOWN) };
     world.deliver(&round);
-    let steps = [ix_publish(p.site.mint, p.unit), world.ix_record(&p), world.ix_crank(&p)];
+    world.publish_round(p.site.mint, p.unit);
+    let steps = [world.ix_record(&p), world.ix_crank(&p)];
     let mut priced = world.clone();
     priced.must(&steps, &[]);
     let (before, after) = priced.reviewed(&p, "tom", &trade);

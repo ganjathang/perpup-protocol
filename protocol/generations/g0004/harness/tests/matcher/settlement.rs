@@ -48,7 +48,10 @@ fn refreshes(w: &World, portfolios: [Address; 2]) -> Vec<Instruction> {
 fn records(w: &World, holder: Address, pool: Address, context: Address) -> Vec<Vec<u8>> {
     let mut mine = w.data(holder);
     mine[lean::offset("portfolio", "owner")..][..32].fill(0);
-    let mut all = vec![mine, w.data(pool), w.data(context)];
+    // without the words of the check, which the stand-in writes ahead of every transaction
+    let mut answer = w.data(context);
+    answer[32..48].fill(0);
+    let mut all = vec![mine, w.data(pool), answer];
     all.extend(w.markets.iter().map(|m| w.data(*m)));
     all
 }

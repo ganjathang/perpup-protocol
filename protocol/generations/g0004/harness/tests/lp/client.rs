@@ -30,7 +30,7 @@ impl World {
         let text = |k: Address| k.to_string();
         serde_json::json!({
             "wrapper": text(wrapper()), "pool": text(p.key), "shareMint": text(self.share_mint(p)), "market": text(p.market), "portfolio": text(p.portfolio),
-            "price": text(p.price()), "mintRef": text(p.reference()), "rewardRecipient": text(p.reward), "feeEscrow": text(p.fee_escrow),
+            "price": text(p.price()), "rewardRecipient": text(p.reward), "feeEscrow": text(p.fee_escrow),
             "releaseEscrow": text(p.release_escrow), "depositEscrow": text(p.deposit_escrow), "shareEscrow": text(p.share_escrow), "dex": text(dex()),
             "vault": text(vault()), "quoteMint": text(quote()), "tokenProgram": text(TOKEN), "core": text(core()),
         })
@@ -57,7 +57,7 @@ impl World {
             "accounts": {
                 "pool": self.dumped(p.key), "market": self.dumped(p.market), "portfolio": self.dumped(p.portfolio),
                 "shareMint": self.dumped(self.share_mint(p)), "request": request.map(|k| self.dumped(k)),
-                "price": self.dumped(p.price()), "mintRef": self.dumped(p.reference()),
+                "price": self.dumped(p.price()),
             },
             "build": build,
         });

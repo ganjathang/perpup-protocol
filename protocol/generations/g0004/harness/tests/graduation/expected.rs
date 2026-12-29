@@ -38,7 +38,7 @@ impl World {
         put(&mut d, 12, &p.site.epoch.to_le_bytes());
         let shares = self.curve(&p.site).key(crv::SHARES);
         keys(&mut d, &[(16, p.site.mint), (48, p.site.key), (80, shares), (112, p.market), (144, p.portfolio), (176, p.matcher), (208, p.adapter),
-            (240, price_key(p.site.mint, p.unit)), (272, ref_key(p.site.mint)), (304, p.fee_escrow), (336, p.release_escrow), (368, p.deposit_escrow),
+            (240, price_key(p.site.mint, p.unit)), (304, p.fee_escrow), (336, p.release_escrow), (368, p.deposit_escrow),
             (400, p.share_escrow), (432, self.destination(&p.site).0)]);
         words(&mut d, &[(464, market_id), (472, t.price), (480, t.depth), (488, p.number), (528, q.risk), (600, t.slot), (632, q.base)]);
         d
@@ -47,7 +47,7 @@ impl World {
         let q = t.quantities();
         let mut d = vec![0; 232];
         put(&mut d, 0, b"MRET");
-        keys(&mut d, &[(144, p.portfolio)]);
+        keys(&mut d, &[(56, p.adapter), (144, p.portfolio)]);
         words(&mut d, &[(176, market_id), (184, q.risk), (192, 20), (200, 3), (208, 800), (216, q.max_oi), (224, q.base)]);
         d
     }

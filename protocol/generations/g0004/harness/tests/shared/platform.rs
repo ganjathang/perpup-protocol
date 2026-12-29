@@ -58,7 +58,8 @@ fn curve_program() -> Address { key(ids::CURVE) }
 fn wrapper() -> Address { key(of_release(ids::WRAPPER)) }
 fn next_wrapper() -> Address { named("wrapper of the next release") }
 fn verifier() -> Address { key(of_release(ids::VERIFIER)) }
-fn feed() -> Address { key(of_release(ids::FEED)) }
+/// The program whose records are this line's prices.
+fn feed() -> Address { key(ids::PRICE) }
 fn third_party() -> Address { named("undeployed third-party program") }
 fn quote() -> Address { key(ids::QUOTE_MINT) }
 fn treasury() -> Address { named("treasury token account") }

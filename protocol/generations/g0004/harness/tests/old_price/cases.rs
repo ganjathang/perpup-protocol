@@ -43,6 +43,7 @@ impl Stopped {
         for user in ["tom", "una", "ida"] { world.trader(user, 1_000 * USDC); }
         world.priced(&other);
         let first = world.largest(&other) / 8;
+        world.checks_for(&other);
         world.must(&[compute_limit(1_400_000), world.fill_of(&other, "una", true, first)], &[&wallet("una")]);
 
         let lot = world.before_the_requests(&p);
@@ -163,6 +164,7 @@ impl World {
     fn trades(&mut self, p: &Pool, user: &'static str) {
         self.priced(p);
         self.refresh(p, portfolio_of(user));
+        self.checks_for(p);
         self.must(&[compute_limit(1_400_000), self.fill_of(p, user, true, self.largest(p) / 2)], &[&wallet(user)]);
     }
     /// The user sells the position, but for one part of `keeps` if that is not zero.
@@ -183,8 +185,9 @@ impl World {
     }
     fn held_by(&self, p: &Pool, user: &str) -> u64 { self.tokens(self.shares(p, user)) }
     /// What the instruction does on a copy: `ok`, with its effect checked, or who refused it.
-    fn answers(&self, act: &Act) -> String {
+    fn answers(&self, act: &Act, p: &Pool) -> String {
         let mut next = self.clone();
+        if act.fills.is_some() { next.checks_for(p); }
         let ixs = [vec![compute_limit(1_400_000)], act.ixs.clone()].concat();
         let keys = [wallet(act.by), opener()];
         let signs = |k: &Keypair| ixs.iter().flat_map(|ix| &ix.accounts).any(|a| a.is_signer && a.pubkey == k.pubkey());
@@ -211,7 +214,7 @@ pub fn checks(own: &[Answers]) {
         if what == "resolved" { world.resolved_with(&stopped.p, "tom"); }
         for (i, act) in stopped.acts(&world, slots == AGES[0].1).iter().enumerate() {
             if table.len() == i { table.push((act.name, vec![])); }
-            table[i].1.push(world.answers(act));
+            table[i].1.push(world.answers(act, &stopped.p));
         }
         if what == "resolved" { stopped.last_shares(world); }
     }

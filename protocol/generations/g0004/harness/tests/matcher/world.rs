@@ -103,6 +103,8 @@ pub fn init_data(portfolio: Address, market_id: u64, s: Settings) -> Vec<u8> {
     for number in [market_id, s.depth, s.half_spread, s.skew, s.slope, s.max_oi, s.base_capacity] {
         data.extend_from_slice(&number.to_le_bytes());
     }
+    // the market's Adapter, which only `CheckMark` reads; this world has none
+    data.extend_from_slice(&[0; 32]);
     data
 }
 
@@ -267,6 +269,7 @@ impl World {
 
     /// One transaction. The error names the instruction that failed.
     pub fn send(&mut self, instructions: &[Instruction], signers: &[&Keypair]) -> Result<u64, String> {
+        self.check_marks(instructions);
         self.svm.expire_blockhash();
         let mut all = vec![&self.payer];
         all.extend_from_slice(signers);
@@ -281,6 +284,23 @@ impl World {
             Err(e) => {
                 self.logs = e.meta.logs;
                 Err(format!("{:?}", e.err))
+            }
+        }
+    }
+
+    /// Stands in for `CheckMark` of this slot, which `marked.rs` of the LP suite runs for real: a world without a price
+    /// account. Every matcher context that an instruction names gets the mark of the market it names.
+    fn check_marks(&mut self, instructions: &[Instruction]) {
+        for ix in instructions {
+            let owned = |k: &Address, owner: Address, size: usize| {
+                self.svm.get_account(k).filter(|a| a.owner == owner && a.data.len() == size && a.data[..4] != [0; 4])
+            };
+            let Some(mark) = ix.accounts.iter().find_map(|m| owned(&m.pubkey, CORE, 456)).map(|a| word(&a.data, 280)) else { continue };
+            let contexts: Vec<(Address, Account)> = ix.accounts.iter().filter_map(|m| Some((m.pubkey, owned(&m.pubkey, MATCHER, 232)?))).collect();
+            for (key, mut account) in contexts {
+                account.data[32..40].copy_from_slice(&self.slot.to_le_bytes());
+                account.data[40..48].copy_from_slice(&mark.to_le_bytes());
+                self.svm.set_account(key, account).unwrap();
             }
         }
     }

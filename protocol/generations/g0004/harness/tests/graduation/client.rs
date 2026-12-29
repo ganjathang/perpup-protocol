@@ -34,7 +34,8 @@ impl World {
                     "sequence": u64_at(&self.data(release), 8),
                 },
             },
-            "curve": { "mint": text(site.mint), "terms": site.terms.named(), "epoch": site.epoch, "unit": 1, "shareMint": text(self.curve(&site).key(crv::SHARES)), "number": "7" },
+            "curve": { "mint": text(site.mint), "terms": site.terms.named(), "epoch": site.epoch, "unit": 1, "shareMint": text(self.curve(&site).key(crv::SHARES)), "price": text(price_key(site.mint, 1)),
+                       "number": Pool::new(site, 7).number.to_string() },
             "terms": {
                 "payer": text(keeper().pubkey()), "rentBase": rent_base.to_string(), "rentPerByte": rent_per_byte.to_string(), "version": version.to_string(),
                 "instanceFund": self.rent(320).to_string(), "price": PRICE.to_string(), "depth": (2 * DEPTH).to_string(), "cash": self.capital_to_come().to_string(),
@@ -67,10 +68,10 @@ fn the_client_builds_what_the_programs_take() {
     assert_eq!(client["matcher"]["depth"].as_str().unwrap(), q.risk.to_string());
     assert_eq!(client["matcher"]["baseCapacity"].as_str().unwrap(), q.base.to_string());
     assert_eq!(client["matcher"]["maxOi"].as_str().unwrap(), q.max_oi.to_string());
-    let ixs = [compute_limit(1_400_000), ix_publish(site_a().mint, 1), built(&client["graduate"]), built(&client["finalize"])];
+    let ixs = [compute_limit(1_400_000), built(&client["graduate"]), built(&client["finalize"])];
     accepted(&mut world, &ixs, &[]);
     let pool = world.from_client(Some(&g.pool))["pool"].clone();
-    for (field, value) in [("number", 7), ("graduationPrice", t.price), ("graduationDepth", t.depth), ("depthRisk", q.risk), ("baseCapacity", q.base), ("graduatedSlot", t.slot)] {
+    for (field, value) in [("number", g.pool.number), ("graduationPrice", t.price), ("graduationDepth", t.depth), ("depthRisk", q.risk), ("baseCapacity", q.base), ("graduatedSlot", t.slot)] {
         assert_eq!(pool[field].as_str().unwrap(), value.to_string(), "{field}");
     }
     assert_eq!(pool["market"].as_str().unwrap(), g.pool.market.to_string());
