@@ -1,5 +1,5 @@
 {
-  "about": "The decision table of section 11.3 of the released line. The first row whose conditions all hold decides. `from` and `below` bound the age of the request in slots. An outage includes its condition on that age. Codes are numbers, 0 permits. LpModel.lean proves the program equal to this table; the LP suite of the harness takes its expected results from it.",
+  "about": "The decision table of section 11.3 of the released line, with this line's pricing window of 1500 slots in place of the expiry of a request. The first row whose conditions all hold decides. `from` and `below` bound the age of the request in slots. An outage includes its condition on that age. Codes are numbers, 0 permits. LpModel.lean proves the program equal to this table; the LP suite of the harness takes its expected results from it.",
   "cancel": [
     { "row": "C1", "when": { "active": false }, "owner": 0, "other": 1437 },
     { "row": "C2", "when": { "qCancel": true, "from": 1500 }, "owner": 0, "other": 1437 },

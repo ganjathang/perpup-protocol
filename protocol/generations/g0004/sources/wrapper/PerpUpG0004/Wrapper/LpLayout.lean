@@ -48,6 +48,7 @@ namespace Req
   abbrev reserved    : UInt64 := 176 -- 8 bytes
   abbrev owedQuote   : UInt64 := 184
   abbrev owedShares  : UInt64 := 192
+  /-- Of a redemption the most unpaid gain it gives up; of a deposit the most that leaving at once may cost. -/
   abbrev maxForfeit  : UInt64 := 200
 end Req
 abbrev kindDeposit : UInt64 := 0
@@ -169,6 +170,8 @@ abbrev errCapital : UInt64 := 1467
 abbrev errBacking : UInt64 := 1468
 abbrev errEffective : UInt64 := 1469
 abbrev errPortfolio : UInt64 := 1472
+/-- A redemption in full or nothing waits until all of it is free. -/
+abbrev errNotFree : UInt64 := 1473
 abbrev errClock : UInt64 := 1470
 /-- The pool's portfolio holds a position of another market than the pool's. -/
 abbrev errOtherMarket : UInt64 := 1464

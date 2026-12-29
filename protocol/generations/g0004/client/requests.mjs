@@ -14,6 +14,15 @@ const SHOWN_LIMIT = [12n, 11n, 10n, 9n, 8n, 7n, 6n, 5n, 4n].map(power => 10n ** 
 const since = (slot, then) => (slot < then ? 0n : slot - then);
 const quiet = (slot, last) => slot >= last && slot - last >= POLICY.LP_OUTAGE_SLOTS;
 const qualifies = (postedSlot, publishTime, record) => postedSlot > record.requestSlot && publishTime > record.requestTime;
+const returnSlot = record => record.requestSlot + POLICY.LP_PRICE_WINDOW_SLOTS;
+
+/** Why execution returns the escrowed asset without pricing it. */
+export function executionReturnReason(marketState, record, slot) {
+  if (marketState === 'gone' || marketState === 'resolved' || marketState === 'windDown') {
+    return 'market ended';
+  }
+  return marketState === 'active' && slot >= returnSlot(record) ? 'expired' : null;
+}
 
 /** The code of a refused cancellation in an active market, or 0. */
 export function cancelCode({priced, interrupted, owner, armed, age, window = POLICY.LP_PRICE_WINDOW_SLOTS}) {
@@ -41,6 +50,10 @@ export function requestStep({price, mintRef}, record, {slot, now}, window) {
   if (current) return {send: 'execute'};
   if (newer) return {send: 'execute', code: 1432, reason: 'a round after the request exists: anyone publishes it to the price account, then execute'};
   if (code === 1438) {
+    if (window === undefined) {
+      return {send: 'execute', code, reason: 'a movement limit is armed: execute with the next accepted price, cancel once it lapses, '
+        + `or execute from slot ${returnSlot(record)} to return the request`};
+    }
     return {send: 'execute', code, reason: 'a movement limit is armed: execute with the next accepted price, or cancel once it lapses or '
       + `from slot ${record.requestSlot + POLICY.LP_RETURN_SLOTS}`};
   }
@@ -69,8 +82,7 @@ export function refuseOther(command, named, record, chosen) {
 }
 
 /**
- * The next step of a pending request: `execute` only when the published price can be used now and `trial`, the
- * execution simulated, is accepted.
+ * When pricing or cancelling a request, recommend `execute` only if the published price can be used now and the trial passes.
  */
 export async function nextStep(raw, record, clock, trial, window) {
   const step = requestStep(raw, record, clock, window);
@@ -87,14 +99,16 @@ export async function nextStep(raw, record, clock, trial, window) {
 export const answer = (holding, amount, state, send, wait = null) => ({holding, amount, state, send, waits: wait});
 export const waits = (reason, needs, code) => ({reason, ...(needs && {needs}), ...(code && {code})});
 
-/** A request, or one row for each asset it still owes. `trial` simulates its execution. */
-/** `window` is the pricing window of the request's line, where it is not this one's. */
+/** A request, or one row for each asset it still owes. `trial` simulates priced execution. `window` is supplied for the released line. */
 export async function requestRows(raw, marketState, address, record, clock, trial, window) {
   const holding = record.kind === REQUEST_KIND.deposit ? 'deposit request' : 'redemption request';
   const out = (amount, state, send, wait) => ({...answer(holding, amount, state, send, wait), nonce: record.nonce, request: address});
   if (record.state === REQUEST_STATE.collectible) {
     return [['USDC', record.owedQuote], ['shares', record.owedShares]].filter(([, owed]) => owed > 0n)
       .map(([asset, owed]) => ({...out(owed, `owed ${asset}`, 'collect'), asset}));
+  }
+  if (window === undefined && clock.slot >= returnSlot(record)) {
+    return [out(record.amount, 'pricing window expired, anyone can return this request', 'execute')];
   }
   if (marketState !== 'active') return [out(record.amount, 'pending request', 'cancel')];
   const step = await nextStep(raw, record, clock, trial, window);

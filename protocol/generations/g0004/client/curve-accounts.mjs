@@ -46,11 +46,15 @@ export function decodeConfig(data) {
 
 /** Every curve of the coin, of all its offers and epochs, each with its address. A record at another address is refused. */
 export async function curvesOf(node, curveProgram, coin) {
-  return (await node.list(curveProgram, CURVE_SIZE, COIN_AT, coin)).map(({address, data}) => {
-    const curve = decodeCurve(data);
-    if (curveAddresses(curveProgram, curve.offer, curve.epoch).curve !== address) {
-      throw new Incomplete(`the node listed a curve at ${address}, which is not the address of its terms`);
-    }
-    return {address, ...curve};
-  });
+  return (await node.list(curveProgram, CURVE_SIZE, COIN_AT, coin)).map(account => listedCurve(curveProgram, coin, account));
+}
+
+export function listedCurve(program, coin, {address, owner, data}, {named = false} = {}) {
+  const curve = decodeCurve(data);
+  if (named && curve.mint !== coin) throw new Error(`--market ${address} is a curve for coin ${curve.mint}; the configuration is for ${coin}`);
+  if (owner !== program || curve.mint !== coin) throw new Incomplete(`the node listed a curve at ${address} for another coin or program`);
+  if (curveAddresses(program, curve.offer, curve.epoch).curve !== address) {
+    throw new Incomplete(`the node listed a curve at ${address}, which is not the address of its terms`);
+  }
+  return {address, ...curve};
 }

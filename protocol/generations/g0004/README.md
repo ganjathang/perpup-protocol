@@ -354,22 +354,44 @@ whole transaction is the runtime's part. Nor do they say when a run is accepted;
 A holder deposits, asks to redeem, and leaves the usual way: what is free is paid now, what is not stays theirs as
 shares. Nothing is locked, set aside or settled later.
 
+**What a deposit signs.** In a running market a share costs `(E + R + B) / T`: with the pool's gain that is not paid yet
+`R` and the market's buffer `B`, which a holder who leaves does not take along. A deposit of `D` mints
+`m = floor(D * T / (E + R + B))` shares for `C = ceil(m * (E + R + B) / T)`. Leaving with them at once would pay
+`floor(m * (E + C) / (T + m))` less the exit fee. The difference to `C` is signed with the request as the most that may
+be lost; if the execution finds more, the whole deposit goes back.
+
+- The client signs the amount times one setting, the slippage, 3 percent unless changed (`--slippage`, or an exact
+  `--max-loss`). It builds no deposit while the pool needs more, and says how much.
+- The figure covers the unpaid gain, the buffer and the exit fee, at the values of the execution. Money that is added to
+  the buffer after the signature counts.
+- It does not cover what happens afterwards: the pool's trading results move what a share is worth. Nor does it say when
+  the money is free.
+- Deposits and redemptions of others at unchanged values do not lower what a share is worth in cash.
+- A deposit can be sent back by a gift to the buffer that lifts the figure above the signed one. The gift stays in the
+  buffer.
+- `model/deposit.mjs` states the rule by itself, with [vectors](model/deposit-vectors.json);
+  `harness/tests/lp/signed_loss.rs` holds the compiled program against it.
+
 **What a redemption gives.** In a running market, with `E` the capital and locked margin of the pool's portfolio, `T` the
 shares outstanding and `V` the value of the pool's position at the mark (its contracts times the mark):
 
 - Free is `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets leave; the reserve is 3.33 times
   `V`.
 - Burned are `min(asked, floor(Q * T / E))` shares. Their payment is `floor(burned * E / T)` less an exit fee of 0.2%,
-  rounded up. The fee stays in the pool and is the other holders'.
-- The other shares go back to the holder.
+  rounded up. The fee stays in the pool and is the other holders'. With `--flags 2` or `3` the other shares go back to
+  the holder.
 - The last shares of a pool pay no fee, because nobody would be left to own it. No fee is taken after the resolution, and
   none on a request that goes back.
 - A request is **in full or nothing** unless its flags say otherwise: `2` takes what is free, `1` accepts a payment of
-  nothing, `3` both. With no share to burn everything goes back, whatever the flags.
-- `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion:
-  `pay * asked >= minOut * burned`.
+  nothing, `3` both.
+- While not all of it is free, a request in full or nothing **waits**: an execution by anyone else fails and changes
+  nothing. Its holder can end it by executing it, and the shares come back. A limit that all asked shares miss sends
+  them back whoever executes. The wait is at most the 1,500 slots of the pricing window.
+- `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion. The least
+  payment is `ceil(minOut * burned / asked)`, and the most unpaid gain given up is `floor(maxForfeit * burned / asked)`.
 - A pool with `E = 0` burns the shares of a request that accepts nothing.
-- A request is priced within 1,500 slots of being made. After that it goes back.
+- A request is priced within 1,500 slots of being made. At age 1,500 slots anyone can execute it to return the escrowed
+  asset to the holder without pricing, even if a movement limit is armed.
 - What is free goes to whoever executes first. **There is no date for the rest**: it becomes free when the pool's
   position gets smaller, when others deposit, when the pool gains, or when the market is resolved.
 
@@ -385,7 +407,7 @@ What the new Core changes:
 
 - A pool is valued after Core's refresh of its portfolio in its one market: capital `F`, locked margin, the gain that is not
   paid yet `R` and, while the market is active, the market's buffer `B`. A deposit pays `(F + margin + R + B)` per share and
-  goes back when `R` is more than a twentieth of that. A redemption is paid from capital and margin; its part of `R` is
+  goes back when leaving at once would lose more than signed. A redemption is paid from capital and margin; its part of `R` is
   given up within its stated limit.
 - A request is priced at the mark that the newest evidence shows.
 - The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the
@@ -578,6 +600,8 @@ The limits of the pool's shares are in [TRUST.md](../../../docs/TRUST.md#its-lim
 | Suite in `harness/tests/` | What it runs |
 | --- | --- |
 | `lp/reserve.rs` | The compiled program against the reference model: a pool of 1,000 with positions worth nothing, 33, 66 and 132 at both ends of the trading fee; deposit, open to the limit and redeem; a wind-down with pending requests |
+| `lp/signed_loss.rs` | Deposits at their figure and one atom below it, after money was added to the buffer, with a drained buffer and as last holder; the deposit model's vectors against the compiled program |
+| `lp/in_full.rs` | A request in full or nothing while not all is free: executions between an opening and a close, its holder's execution, a missed limit and the end of the pricing window |
 | `lp/early_deposit.rs` | A deposit executed while fees wait and one executed after `SettleFees` leave the same shares, returned amount, capital and fee counters, also where the fee carry adds an atom to the pool's part |
 | `frozen.rs` | Core's vault, the treasury's account or a holder's account frozen by the collateral's issuer, one at a time, for the instructions of the Curve, the Wrapper and Core that move collateral |
 
@@ -598,8 +622,8 @@ What `frozen.rs` finds:
 
 ### Everybody leaves one market, in different orders
 
-`harness/tests/orders.rs` starts from one state: a pool with an open position; holders with free shares, with locked
-shares and with a pending redemption; traders long and short, one of whom owes more than the margin of the position and
+`harness/tests/orders.rs` starts from one state: a pool with an open position; holders, one who keeps the
+shares, one who has left in full and one with a pending redemption; traders long and short, one of whom owes more than the margin of the position and
 one of whom has an unpaid gain, as the pool has; and one portfolio with positions in two markets. Each run sends its steps
 one after another, signed and paid by whoever the step is for, and states its refusals and the state it ends in. A refusal
 names what it waits for and what the accounts show of it. Every token is accounted for to the smallest unit, each
@@ -663,9 +687,9 @@ and give its fee escrow the money.
 | `waiting_fees_are_not_yet_room_for_positions` | until the fees are settled the pool has room only for the money it has: at 1,000 basis points about 1.3 percent less after a full opening |
 | `shares_are_paid_with_the_fees_that_wait`, `fees_that_nobody_settles_are_paid_at_the_end` | a redemption and the last shares of an ended market pay the same whether the fees were settled before or not |
 | `a_liquidation_leaves_the_fees_that_wait` | the trader, the buffer and both sides end as with settled fees, at every price on the way |
-| `no_order_of_trades_pays_the_traders_at_one_price` | a search: 100 seeds at each end of the fee, up to 60 random steps each, then everybody closes. Two or three traders open, turn, close into the pool, trade with each other and take over from each other; in two thirds of the runs they also deposit and redeem shares between their trades. Fees are settled after each step, now and then or only at the end, and in half of the runs the price moves within a factor of four. What a new price changes is kept apart. No step at one price gave the traders anything, also not with what their shares gained, and none cost the pool more than a fifth of the fees that it brought. From each time without positions to the next, if the price stayed the same, neither the pool nor those who only have shares had lost, but for less than an atom of rounding per step with shares. After each step with shares no other share was worth less. In every run all shares are paid out at the end and nothing is left in the pool. Of these runs one, at 10 basis points, is not closed by its traders: its market winds down first, and the wind-down ends its positions. The test prints how many runs were closed and how many wound down; `HARNESS_SEARCH=<first seed>,<seeds>,<steps>,<threads>` searches further |
+| `no_order_of_trades_pays_the_traders_at_one_price` | a search: 100 seeds at each end of the fee, up to 60 random steps each. Two or three traders trade with the pool and each other and take over from each other; in two thirds of the runs they also deposit and redeem shares, and in half of the runs the price moves within a factor of four. In some steps the holders from the curve give the traders nearly all their shares, one trader opens against the pool, and each asks for all shares with `--flags 2`, some in two requests in a row; a run of this size fails if none is paid in part. Checked at one price: no step gives the traders a whole atom, their shares included; a trade costs the pool at most a fifth of the fees that it brings; from each time without positions to the next, the pool has not lost, and a share has lost at most the fraction of an atom that a deposit's rounding explains, and nothing without a deposit. The pool's money is compared with what everybody else did not get. At the end every holder's wallet gets the amount calculated for their shares. One run, at 10 basis points, ends by a wind-down instead of its traders' closing. `HARNESS_SEARCH=<first seed>,<seeds>,<steps>,<threads>` searches further |
 | `a_rise_between_opening_and_closing_pays_no_trader` | outside the prices of the search: two traders open against each other through the pool at 1,000 basis points and close after the price has risen 8, 10 and 20 times. Each trade costs its trader; of what they pay, the treasury gets a fifth of all fees and the pool the rest |
-| `an_earlier_gain_hides_no_loss`, `a_unit_for_a_trader_stops_the_search`, `the_search_sees_a_deposit_that_costs_the_others` | the search stops at a loss after an earlier gain, at one atom for a trader, and at the two faulty Wrappers whose deposits cost the other holders |
+| `an_earlier_gain_hides_no_loss`, `a_unit_for_a_trader_stops_the_search`, `the_search_sees_a_deposit_that_costs_the_others`, `a_planted_fault_stops_the_search` | the search stops at a loss after an earlier gain, at one atom for a trader, at the two faulty Wrappers whose deposits cost the other holders, at a request that loses the fraction of an atom the pool carries, and at a last payment one atom short |
 | `the_fee_is_paid_on_top_of_the_margin` | the least money for a position is margin, distance and fee; the position then closes without a fee, and is taken over at the same price at both ends of the fee |
 
 ### Two offers of one coin
@@ -790,22 +814,24 @@ compute, accounts and bytes. The refused trades have the same result from both; 
 
 ## Getting out with a key and a public node
 
-`client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
-It reads no service of ours. The node has to answer `getProgramAccounts`, which some public nodes restrict: where a node
-limits requests, does not list accounts or answers only in part, the client says so, says what to do and lists no
-holdings. A node can also leave accounts out without saying so: `status` prints its rows as JSON, `[]` included, and says
+`client/exit-cli.mjs` lists a coin's markets, buys curve shares and moves what a wallet holds, using a public or private Solana node.
+It reads no service of ours. Listing accounts uses `getProgramAccounts`, which some public nodes restrict. When a listing
+fails or gives the client inconsistent answers, the client reports the problem and how to retry. A node can also leave
+accounts out without saying so: `status` prints its rows as JSON, `[]` included, and says
 on stderr which node listed them. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
 Solana CLI key file (a JSON array of 64 numbers) with a little SOL for fees and rent. Run everything from
 `protocol/generations/g0004/client`.
 
+    node exit-cli.mjs markets --rpc URL --config site.json
     node exit-cli.mjs status --rpc URL --config site.json --wallet YOUR_ADDRESS
     node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json          # shows, signs nothing
     node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json --send   # signs and sends
 
 A dry run also takes `--wallet YOUR_ADDRESS` in place of the key file.
 
-`URL` is a node of the cluster, for Devnet `https://api.devnet.solana.com`. Public nodes limit requests: after
-`HTTP 429`, wait a minute and repeat.
+`URL` is a node of the cluster, for Devnet `https://api.devnet.solana.com`. In each rolling ten-second window the client
+allows up to 10 `getProgramAccounts` calls, 50 `getMultipleAccounts` calls and 250 total calls. Each
+`getMultipleAccounts` call asks for at most 50 accounts. After `HTTP 429`, wait a minute and repeat.
 
 ### The configuration
 
@@ -834,8 +860,8 @@ One file per coin. This one is the released generation (the third, on Devnet) wi
 | `dex`, `vault` | `protocol/devnet/releases/2026-12-24-g0003-bringup.json`, `accounts.dex` and `accounts.dexVault` | `solana account ADDRESS --url URL`: the DEX is owned by `core`, the vault by the token program. The client compares both with the release record. |
 | `quoteMint` | the release file, `quoteMint` (Devnet USDC) | `spl-token display ADDRESS --url URL` shows 6 decimals. |
 | `tokenProgram` | the SPL Token program | the same on every cluster |
-| `mint`, `epoch` | your coin, see below | the client refuses a mint and epoch that have no curve |
-| `terms` | only for a market of this line: see below | the client refuses terms that have no curve |
+| `mint` | your coin | Curve and Wrapper records list this coin at byte 16. |
+| `epoch`, `terms` | the selected offer and epoch, see below | The client derives the curve and checks its recorded terms. A g0003 configuration uses `epoch` alone. |
 
 The release file also names the cluster (`genesisHash`). Which programs to trust is your choice: the client only checks
 that the file fits together with what the chain records.
@@ -843,17 +869,35 @@ that the file fits together with what the chain records.
 The client knows the account layout of the released Core. For any other Core the configuration names it in one more field,
 `"layout": "g0003"` or `"layout": "g0004"`, the generation whose accounts the deployment has; without it the client names
 the field and stops. A command that names the DEX reads it first: `core` owns it, it has that layout, and its quote mint
-and vault are those of the file. `sell` and `reopen` read the curve alone and need neither.
+and vault are those of the file. `buy`, `sell` and `reopen` act on the curve without reading the DEX.
 
-A coin of this line can have several markets. Its terms name the one that is meant, with the target in base units:
+A coin of this line can have several markets. Set `"layout": "g0004"` and give the coin's `mint` for a coin-wide
+configuration. `markets` lists the coin's funding curves and graduated pools. Each row gives the curve address,
+epoch, target and both fees, and the pool and Core market addresses once the market has started. The total is the
+sum of active Core market ceilings for the configured deployment, each valued at that market's recorded mark and divided
+by 1,000,000 to give USDC base units. A curve bound to different release programs or a different DEX has one row with
+`marketState: "other release"` and the release and Wrapper addresses. A curve overtaken by a later epoch is marked
+`overtaken`. The coin's depth beside the total is `depthA + depthB` from its latest accepted reference in the head
+release's feed. `depthPostedSlot` identifies that reading. If there is no reference reading, both depth fields are null.
+
+In a coin-wide configuration `status` identifies the curve for each holding and shows one `other release` row for each
+market that needs a different configuration. Status for a selected market in another release still shows the wallet's free
+money and positions in the configured DEX. For a market command, pass `--market` with its curve, pool or Core market
+address. Market selection starts at that account and follows its links using direct reads. If the Core account has
+closed, use the curve or pool address. Commands that look up wallet holdings or unnamed requests still list those accounts.
+
+A dry run for a coin with one listed market includes the exact `--market` flag to add. If there are several, it prints
+the choices and stops. A market command with `--send` requires `--market` or a configuration with both `epoch` and
+`terms`. An explicit `--market` takes precedence. Give the target in base units:
 
 ```json
+  "epoch": 0,
   "terms": {"target": "500000000", "curveFee": 95, "tradingFee": 25}
 ```
 
-`curvesOf` of `client/curve-accounts.mjs` lists all curves of a coin with their terms. It asks a node for the records of the
-Curve with 648 bytes and the coin at byte 16, and refuses a record that does not stand at the address of its terms. A
-configuration of the released generation has no `terms`: there a coin has one curve for an epoch.
+`marketsOf(site, node)` in `client/markets.mjs` returns the same report as the CLI. The Curve listing uses 648-byte records,
+the Wrapper listing 640-byte records, both with the coin at byte 16. A configuration of the released generation uses the
+coin and epoch to select its curve.
 
 For the released generation, to find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
 
@@ -865,17 +909,36 @@ All amounts are whole numbers of the smallest unit. USDC, shares and contracts h
 USDC, `--shares 1000000` is one share. `--limit` is a price in the units of `markPrice`, which `status` shows with each
 position: the worst price you accept.
 
+- `buy` signs `--net` (the net amount requested), `--max-spend` (the most USDC paid including the fee and entry) and
+  `--min-shares` (the least shares received). The preview of an opening, buy or sale shows the coin, curve, epoch,
+  target, curve fee and trading fee. The purchase preview reports when the curve is overtaken. An overtaken open curve
+  still takes purchases while it has holders.
 - `sell`, `redeem` and `request-redeem` need the least payment (`--min`), and `request-redeem` also the most unpaid gain
   you give up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
-- `--flags` of a redemption request: `4` (the default) is all or nothing. `0` lets the part that cannot be paid stay
-  locked. `1` lets it stay locked and also accepts a payment of nothing. `5` accepts nothing and locks nothing. A sale
-  or `redeem` that pays nothing needs `--flags 1`.
+- `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times `--slippage`,
+  in percent and 3 by default, or `--max-loss`. See [the pool's shares](#the-pools-shares).
+- A g0004 redemption request uses `--flags 0` by default and burns the requested shares only if it can pay in full;
+  until then it waits. `--flags 2` takes what is free and sends the remaining shares back. `--flags 1` accepts a payment of zero, and
+  `--flags 3` combines both options. State `--min` and `--max-forfeit` for the whole request. The program applies the
+  same rates to the part it burns. Nothing is locked. In g0003, `--flags 4` is the all-or-nothing default, `0` allows locking,
+  `1` allows locking and accepts zero, and `5` accepts zero without locking. Lots belong to g0003.
+  A sale or a direct redemption of an ended market that pays zero needs `--flags 1`.
 - A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. The pool
   can take less than asked: the client says how much, and `--amount` chooses it.
 
-Before anything is signed the client prints one `summary` entry for each instruction, read out of the instructions
-themselves (amounts, limits, accounts, request numbers; for `execute`, `cancel` and `collect` also out of the request's
-record), the lamports of rent for every account that is created (your token accounts included) and the fee. The rent
+Before signing, the client prints one `summary` entry for each instruction. The summary identifies the coin and the
+curve or pool for a market command, or the portfolio and DEX for a portfolio-wide command. Amounts, limits, accounts
+and request numbers come from the instructions and, for `execute`, `cancel` and `collect`, from the request's record.
+For a g0004 redemption request or priced execution, the summary gives the coin, pool and market, shares requested, maximum
+shares burned, execution mode, limits for all requested shares, and the exit fee rate. `atCurrentMark` estimates the shares
+burned and kept, payment, fee, unpaid gain and buffer given up. It shows the limits for the estimated burn, so a request
+for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. The buffer given up has no signed limit.
+When burning the last shares leaves unpaid gain or buffer, the preview says so and suggests how many shares to keep,
+even when you have yet to enter a minimum. The preview gives the reason for an estimated return or an unavailable quote.
+Execution uses the pool and price at execution time. If the request has expired or the market has ended, the summary
+names the reason and the asset returned in full (USDC for deposits, shares for redemptions). In time, a deposit
+mints at least its minimum shares or comes back in full. A direct redemption of an ended market charges no exit fee.
+The preview includes the fee and the rent in lamports for every account it creates, including your token accounts. The rent
 terms are read once; a packet whose rent differs from what the node says for that size is not signed. `--max-rent
 LAMPORTS` bounds the rent in all, and above 2,575 lamports a byte it has to be named; the message names the figure. An
 option that a command does not use is refused.
@@ -922,14 +985,17 @@ command, so the same line run twice does not pay twice. Keep the file, and keep 
 | Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
 | Gain of a closed position | refreshes the losing portfolios, then withdraws | `refresh --portfolio`, `withdraw` | the losers' settled losses; `status` names one losing portfolio at a time and how many follow | `a_gain_that_waits_for_the_loser_is_told_and_paid`, `a_gain_behind_two_losers_is_paid_one_refresh_after_the_other` |
 | Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
-| Positions in several markets | closes each | `close` per coin | as above | `every_holding_leaves_after_the_price_stopped` |
+| Positions in several markets | closes each | `close --market` for each market | as above | `every_holding_leaves_after_the_price_stopped` |
 | Pending request | executes once a usable price was published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; 3429 while a movement limit is armed; with a price for the request only by the owner, from 1500 slots on | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request`, `guidance_while_a_movement_limit_is_armed` |
 | Returned deposit, owed payout or shares | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
 | Pool shares | asks to redeem, in full or nothing or with `--flags 2` what is free | `request-redeem`, then `execute` | a price published after the request, within 1500 slots; for the part that is not free, no date | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
 | Shares of an ended market | redeems | `settle-fees`, `redeem --min` | the market resolved, which anyone brings about with `wind-down`, the listed blockers and `resolve` | `every_holding_leaves_after_the_price_stopped` |
 | Position in an ended market | clears, claims, withdraws | `wind-down`, `clear`, `resolve`, `claim`, `withdraw` | the market resolved | `every_holding_leaves_after_the_price_stopped` |
 
-`status` shows a holding, its next command or what it waits for. When a portfolio's refresh cannot be simulated, it
+`status` shows a holding, its next command or what it waits for. For shares of a running pool, `liquidity` shows
+the USDC free for redemption, the pool's equity (capital plus locked margin, including settled fees), the value of the
+pool's open position and the mark used for the calculation. The amount free can change before a request executes.
+When a portfolio's refresh cannot be simulated, status
 shows no amount of money and suggests nothing that depends on it. `close`, `clear`, `claim`, `liquidate`, `resolve`
 and `wind-down` take the configuration of the coin whose market they act on. A holding that waits for the end of a market
 lists under `blockers` what still stands in the way, with the command for each; `clear`, `liquidate` and
@@ -1041,6 +1107,13 @@ one for each set of terms, and nobody's key sets or changes terms: the Register 
 | slot of the offer | Register | `"mnts"`, offer |
 | market record | Register | `"mkti"`, offer, epoch as `u16` |
 | pool | Wrapper | `"curv"`, curve, epoch as `u16` |
+| Core market (reservation) | Wrapper | `"mrkt"`, pool, reservation number as `u64` |
+| Adapter state | Wrapper | `"adpt"`, pool, reservation number as `u64` |
+| portfolio and matcher context | Wrapper | `"pfl_"`, pool; `"mctx"`, pool, `0` as `u32` |
+| coin reference and published price | Feed | `"mfix"`, coin; `"mfed"`, coin, price unit as `i8` |
+
+Use the canonical Solana program-derived address for each row, with the literal tags as ASCII, keys as their raw 32 bytes
+and integers in little-endian order. Read the reservation number at byte 488 of the pool record to derive its Core market.
 
 The Curve computes the offer from the terms in the instruction with the runtime's SHA-256 call and derives the address from
 it. It takes no digest from outside; an account that is not at that address is refused. Slot, epochs, the curve that a newer

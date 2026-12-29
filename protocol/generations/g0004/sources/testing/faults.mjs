@@ -68,9 +68,15 @@ export const FAULTS = {
     change: ['wideLe (productHigh minOut burned) (minOut * burned) (productHigh pay shares) (pay * shares)', 'wideLe 0 minOut 0 pay'] },
   lp_forfeit: { tests: [SHARES], module: 'LpMath',
     change: ['wideLe (productHigh forfeit shares) (forfeit * shares) (productHigh maxForfeit burned) (maxForfeit * burned)', 'wideLe 0 forfeit 0 maxForfeit'] },
-  lp_whole: { tests: [SHARES], module: 'LpMath', change: ['(burned < shares && flags &&& 2 == 0)', 'false'] },
+  lp_whole: { tests: [SHARES], module: 'LpExecute', change: ['if burned < shares && flags &&& flagTakeFree == 0 then', 'if false then'] },
   lp_rest: { tests: [SHARES], module: 'LpExecute', change: ['payAsset way shareEscrow shareAcc shareMint (rest - owedRest)', 'payAsset way shareEscrow shareAcc shareMint 0'] },
   lp_empty: { tests: [SHARES], module: 'LpMath', change: ['if equity == 0 then shares', 'if equity == 0 then 0'] },
+  // A deposit taken above its signed loss, a loss that leaves out the exit fee, a waiting redemption that
+  // anyone ends, and one whose missed limit does not send it back.
+  lp_loss: { tests: [SHARES], module: 'LpExecute', change: ['if exitLoss minted cost total equity > (← loadU64 r Req.maxForfeit) then', 'if false then'] },
+  lp_loss_fee: { tests: [SHARES], module: 'LpMath', change: ['cost - gross + exitFee gross minted after', 'cost - gross'] },
+  lp_wait_stranger: { tests: [SHARES], module: 'LpExecute', change: ['(missed || (← pubkeyEq (← keyAt arr 0) (r + Req.user)))', 'true'] },
+  lp_wait_missed: { tests: [SHARES], module: 'LpExecute', change: ['(missed || ', '(false || '] },
   lp_window: { tests: [SHARES], module: 'LpRules', change: ['age < Policy.LP_PRICE_WINDOW_SLOTS', 'age < 411429'] },
 };
 

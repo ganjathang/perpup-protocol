@@ -9,20 +9,22 @@ import {readFileSync, realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {Connection, Keypair, decodeBase58, encodeBase58, simulate} from '../../../../client/lib/solana.mjs';
-import {CLOCK_SYSVAR} from './addresses.mjs';
-import {pack} from './bytes.mjs';
+import {CLOCK_SYSVAR, COMPUTE_BUDGET_PROGRAM, curveAddresses} from './addresses.mjs';
+import {isKey, pack} from './bytes.mjs';
 import {LAYOUT_LINES} from './deployments.mjs';
-import {COMMANDS, OPTIONS, transaction} from './exits.mjs';
+import {COMMANDS, OPTIONS, requireNamedMarket, siteForCommand, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
+import {marketsOf, selectMarket} from './markets.mjs';
 import {offerOfSite} from './site.mjs';
 import {TERM_RANGES, checkTerm} from './offer.mjs';
 import {explainNode, withRole} from './node-errors.mjs';
 import {Incomplete, checkListed, present} from './reads.mjs';
+import {READ_LIMIT, limitRpc, publicRpcBudget} from './public-rpc.mjs';
 import {abandon, follow, sendJournaled, withJournal} from './sending.mjs';
 
 const SITE = ['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint', 'tokenProgram', 'mint'];
-const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111';
-const NUMBERS = {shares: 'shares', amount: 'amount', min: 'minOut', limit: 'limit', 'max-forfeit': 'maxForfeit', 'max-rent': 'maxRent'};
+const NUMBERS = {net: 'net', 'max-spend': 'maxSpend', 'min-shares': 'minShares',
+  shares: 'shares', amount: 'amount', min: 'minOut', limit: 'limit', 'max-forfeit': 'maxForfeit', 'max-loss': 'maxLoss', 'max-rent': 'maxRent'};
 const ACCOUNTS = {'quote-account': 'userQuote', 'share-account': 'userShares'};
 const EXIT = {landed: 0, abandoned: 0, failed: 1, pending: 3};
 /** The base fee of the one signature; no priority fee is added. */
@@ -38,22 +40,28 @@ const MEANT = {amount: 'shares', shares: 'amount'};
 /** Nothing is prepared while an option is named that the command would not use. */
 function refuseUnused(command, values) {
   const own = OPTIONS[command] ?? [];
-  const common = command === 'status' ? COMMON.slice(0, 4) : command === 'abandon' ? COMMON.slice(0, ABANDON) : COMMON;
+  const common = command === 'markets' ? ['rpc', 'config'] : command === 'status' ? [...COMMON.slice(0, 4), 'market']
+    : command === 'abandon' ? COMMON.slice(0, ABANDON) : [...COMMON, 'market'];
   const unused = Object.keys(values).find(name => !common.includes(name) && !own.includes(name));
   if (!unused) return;
   const instead = own.includes(MEANT[unused]) ? `use --${MEANT[unused]}`
     : own.length ? `it takes --${own.join(', --')}` : 'it takes no such option';
   throw new Error(`${command} does not take --${unused}: ${instead}`);
 }
-const USAGE = `Usage: node exit-cli.mjs status|${COMMANDS.join('|')} --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
+const USAGE = `Usage: node exit-cli.mjs markets --rpc URL --config FILE
+       node exit-cli.mjs status|${COMMANDS.join('|')} --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
        node exit-cli.mjs abandon SIGNATURE --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
-  [--send] [--again SIGNATURE] [--journal FILE] [--check-rpc URL] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--limit PRICE] [--nonce N] [--lot N]
+  [--market CURVE_OR_POOL_OR_CORE_ADDRESS] [--net N] [--max-spend N] [--min-shares N]
+  [--send] [--again SIGNATURE] [--journal FILE] [--check-rpc URL] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--max-loss N] [--slippage PERCENT] [--limit PRICE] [--nonce N] [--lot N]
   [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
-A redemption needs --min and --max-forfeit, both for all the shares named, and is paid in full or not at all. --flags 2 takes
-what is free and returns the other shares, 1 accepts a payment of nothing, 3 is both. A priced redemption leaves an exit fee in
+A deposit request signs --slippage, percent of the amount (3 by default), or the exact --max-loss.
+A redemption request needs --min and --max-forfeit for all the shares named. The g0004 default is in full or nothing:
+while not all of it is free the request waits, at most 1,500 slots, and only its owner can end it, with execute.
+--flags 2 takes what is free and returns the other shares, 1 accepts a payment of nothing, 3 is both. A priced redemption leaves an exit fee in
 the pool; a redemption in an ended market pays none. In a pool of the released line --flags is 4 (all or nothing, the default),
 0 (allows locking), 1 or 5 instead, and only there are --lot, settle-locked and collect-locked used.
 Amounts are in base units (6 decimals).
+To send a g0004 market command, name --market or configure terms and epoch.
 A command that has landed is sent again only with --again and the signature of its latest landing. A signature that is not found is ended only by abandon.
 --check-rpc is a second node that is asked for a signature the first does not find.
 Exit codes: 0 done, 1 refused, failed or not sent, 3 undecided.`;
@@ -77,13 +85,18 @@ export function parseSite(text) {
     if (typeof source[field] !== 'string') throw new Error(`Expected a public address for ${field}.`);
     decodeBase58(source[field], 32);
   }
-  if (!Number.isInteger(source.epoch)) throw new Error('Expected the epoch of the coin as a number.');
   const {layout} = source;
   if (layout !== undefined && !Object.hasOwn(LAYOUT_LINES, layout)) {
     throw new Error(`Expected "layout" to be "${Object.keys(LAYOUT_LINES).join('" or "')}".`);
   }
-  if (layout === 'g0004' && source.terms === undefined) throw new Error('Expected "terms": a coin can have several markets, and its terms name the one meant.');
   if (layout === 'g0003' && source.terms !== undefined) throw new Error('A market of the released line has no "terms".');
+  if (layout === 'g0004' && source.epoch !== undefined && source.terms === undefined) {
+    throw new Error('A g0004 configuration with "epoch" also needs "terms" with target, curveFee and tradingFee.');
+  }
+  if ((layout !== 'g0004' || source.terms !== undefined || source.epoch !== undefined)
+      && (!Number.isInteger(source.epoch) || source.epoch < 0 || source.epoch > 65_535)) {
+    throw new Error('Expected the epoch of the coin as a number from 0 to 65535.');
+  }
   return {...Object.fromEntries([...SITE, 'epoch', ...(layout === undefined ? [] : ['layout'])].map(field => [field, source[field]])),
     ...(source.terms !== undefined && {terms: parseTerms(source.terms)})};
 }
@@ -95,16 +108,14 @@ function actionOf(command, site, values) {
     ...OPTIONS[command].filter(name => values[name] !== undefined).map(name => [name, same(name)])]);
 }
 
-const computeLimit = units => ({programId: COMPUTE_BUDGET, keys: [], data: pack(['u8', 2], ['u32', units])});
+const computeLimit = units => ({programId: COMPUTE_BUDGET_PROGRAM, keys: [], data: pack(['u8', 2], ['u32', units])});
 const UNITS = 1_400_000;
-/** The most accounts that a node answers in one read. */
-const READ_LIMIT = 100;
-
 /** The host of an address, which is all of it that is printed: a path or a query can carry a key. */
 const hostOf = url => (URL.canParse(url) ? new URL(url).host : 'the address given with --rpc');
 
 /** A node as `exits.mjs` reads it. */
-export function nodeOf(connection, {note = console.error} = {}) {
+export function nodeOf(connection, {note = console.error, budget = publicRpcBudget()} = {}) {
+  limitRpc(connection, budget);
   const data = account => account && {owner: account.owner, data: account.data};
   return {
     note,
@@ -138,22 +149,27 @@ export async function run(argv, options) {
 
 async function runCommand(argv, {connectionOf = url => new Connection(url), print = console.log, note = console.error, pollMs, polls} = {}) {
   const {values, positionals: [command, subject]} = parseArgs({args: argv, allowPositionals: true, options: Object.fromEntries(
-    ['rpc', 'config', 'keypair', 'wallet', 'portfolio', 'journal', 'check-rpc', ...Object.keys(NUMBERS), ...Object.keys(ACCOUNTS), ...SMALL]
+    ['rpc', 'config', 'keypair', 'wallet', 'market', 'portfolio', 'journal', 'check-rpc', ...Object.keys(NUMBERS), ...Object.keys(ACCOUNTS), ...SMALL, 'slippage']
       .map(name => [name, {type: 'string'}]).concat([['send', {type: 'boolean'}], ['again', {type: 'string'}]]))});
-  const known = ['status', 'abandon', ...COMMANDS].includes(command) && (command !== 'abandon' || subject);
-  if (!values.rpc || !values.config || !(values.keypair || values.wallet) || !known) {
+  const known = ['markets', 'status', 'abandon', ...COMMANDS].includes(command) && (command !== 'abandon' || subject);
+  if (!values.rpc || !values.config || !(command === 'markets' || values.keypair || values.wallet) || !known) {
     throw new Error(USAGE);
   }
   refuseUnused(command, values);
-  const site = parseSite(readFileSync(values.config, 'utf8'));
+  if (values.market !== undefined && !isKey(values.market)) throw new Error('Expected an address for --market.');
+  let site = parseSite(readFileSync(values.config, 'utf8'));
+  if (values.send) requireNamedMarket(site, command, values.market);
   const signer = values.keypair ? Keypair.fromFile(values.keypair) : null;
   if (values.send && !signer) throw new Error('--send needs --keypair.');
   const wallet = signer?.publicKey ?? values.wallet;
-  const connection = withRole(connectionOf(values.rpc), '--rpc');
-  const node = nodeOf(connection, {note});
+  const budget = publicRpcBudget();
+  const connect = (url, role) => withRole(connectionOf(url), role);
+  const connection = connect(values.rpc, '--rpc');
+  const node = nodeOf(connection, {note, budget});
   const text = value => JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
-  if (command === 'status') {
-    const rows = await holdings(site, node, wallet);
+  if (command === 'status' || command === 'markets') {
+    const rows = command === 'markets' ? await marketsOf(site, node)
+      : await holdings(values.market === undefined ? site : await selectMarket(site, node, values.market), node, wallet);
     print(text(rows));
     // A node can leave accounts out of a list and say nothing: every answer is only what this node listed.
     note(`as listed by ${hostOf(values.rpc)}; a node can leave accounts out without saying so (--rpc asks another one)`);
@@ -163,6 +179,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   for (const [option, name] of Object.entries(NUMBERS)) if (values[option] !== undefined) args[name] = BigInt(values[option]);
   for (const [option, name] of Object.entries(ACCOUNTS)) if (values[option] !== undefined) args[name] = values[option];
   for (const name of SMALL) if (values[name] !== undefined) args[name] = Number(values[name]);
+  if (values.slippage !== undefined) args.slippage = values.slippage;
   const prepare = async () => {
     const {instructions, summary, funding} = await transaction(site, node, wallet, command, args);
     const all = [computeLimit(UNITS), ...instructions];
@@ -172,12 +189,15 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
     return {instructions: all, simulation, summary: told, shown: {command, wallet, summary: told, funding, feeLamports: FEE_LAMPORTS}};
   };
   if (command !== 'abandon' && !values.send) {
+    const coinOnly = !site.terms && values.market === undefined;
+    site = await siteForCommand(site, node, command, values.market);
     const {simulation, shown} = await prepare();
-    print(text({...shown, simulation, sent: false}));
+    const marketFlag = coinOnly && site.terms ? `--market ${curveAddresses(site.curve, offerOfSite(site), site.epoch).curve}` : null;
+    print(text({...shown, ...(marketFlag && {marketFlag}), simulation, sent: false}));
     return simulation.code === null ? 0 : 1;
   }
   const identity = {genesis: await connection.getGenesisHash(), signer: wallet, register: site.register};
-  const check = values['check-rpc'] && withRole(connectionOf(values['check-rpc']), '--check-rpc');
+  const check = values['check-rpc'] && limitRpc(connect(values['check-rpc'], '--check-rpc'), budget);
   if (check && await check.getGenesisHash() !== identity.genesis) throw new Error('--check-rpc is a node of another cluster');
   const named = [identity.genesis, identity.signer, identity.register].map(part => part.slice(0, 8)).join('-');
   return withJournal(values.journal ?? `${values.config}.${named}.journal`, identity, async journal => {
@@ -192,6 +212,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
       print(text({command: packet.command, earlier: true, summary: packet.summary, ...result}));
     }
     if (journal.unresolved().length) return EXIT.pending;
+    site = await siteForCommand(site, node, command, values.market);
     const action = actionOf(command, site, values);
     const done = journal.landed(command, action);
     // --again names the landing that is repeated, so that the same line run twice does not pay twice.

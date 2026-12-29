@@ -11,6 +11,7 @@ export const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 export const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const INSTRUCTIONS_SYSVAR = 'Sysvar1nstructions1111111111111111111111111';
 export const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
+export const COMPUTE_BUDGET_PROGRAM = 'ComputeBudget111111111111111111111111111111';
 
 export {CLOCK_SYSVAR, configAddress, mintRefAddress, priceAddress, releaseAddress, shareMintAddress} from '../../g0003/client/addresses.mjs';
 export {curveAddresses as releasedCurveAddresses, poolAddresses as releasedPoolAddresses} from '../../g0003/client/addresses.mjs';
@@ -34,9 +35,12 @@ export const oracleAuthorityAddress = (adapterProgram, adapter) => derive(adapte
 
 export const reservedMarketAddress = (wrapper, pool, number) => derive(wrapper, 'mrkt', key(pool), pack(['u64', number])).address;
 
+const poolPda = (wrapper, curve, epoch) => findProgramAddress(poolSeeds(curve, epoch), wrapper);
+export const poolAddress = (wrapper, curve, epoch) => poolPda(wrapper, curve, epoch).address;
+
 /** Every address of the pool of the curve account `curve` with its epoch and of its reservation `number`, with the bumps in the Wrapper's order. */
 export function poolAddresses(wrapper, adapterProgram, curve, epoch, number) {
-  const pool = findProgramAddress(poolSeeds(curve, epoch), wrapper);
+  const pool = poolPda(wrapper, curve, epoch);
   const own = tag => derive(wrapper, tag, key(pool.address));
   const numbered = tag => derive(wrapper, tag, key(pool.address), pack(['u64', number]));
   const reserveReceiver = own('escr');

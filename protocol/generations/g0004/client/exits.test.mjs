@@ -64,7 +64,8 @@ test('arguments are checked before anything is read', async t => {
   await assert.rejects(cli(t, ['sell', '--wallet', WALLET, '--send'], fakeConnection()), /--send needs --keypair/);
   assert.throws(() => parseSite(JSON.stringify({...CONFIG, epoch: '0'})), /epoch/);
   assert.throws(() => parseSite(JSON.stringify({...CONFIG, core: undefined})), /core/);
-  assert.throws(() => parseSite(JSON.stringify({...CONFIG, terms: undefined})), /Expected "terms"/);
+  assert.equal(parseSite(JSON.stringify({...CONFIG, terms: undefined, epoch: undefined})).layout, 'g0004');
+  assert.throws(() => parseSite(JSON.stringify({...CONFIG, epoch: undefined})), /Expected the epoch/);
   assert.throws(() => parseSite(JSON.stringify({...CONFIG, layout: 'g0003'})), /released line has no "terms"/);
   assert.throws(() => parseSite(JSON.stringify({...CONFIG, terms: {...CONFIG.terms, price: 1}})), /Expected "terms" with target, curveFee, tradingFee/);
   for (const wrong of [79, 10_000, '95.0', -95, null]) {

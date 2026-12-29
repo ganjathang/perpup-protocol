@@ -4,16 +4,16 @@
 // What a transaction does, read out of the instructions that are about to be signed and, where they only name a record,
 // out of that record. An instruction that cannot be read here is not signed.
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
-import {TOKEN_PROGRAM, curveAddresses, slotAddress} from './addresses.mjs';
+import {ATA_PROGRAM, TOKEN_PROGRAM, curveAddresses, slotAddress} from './addresses.mjs';
 import {CURVE_SIZE} from './curve-accounts.mjs';
 import {offerKey, termsOf} from './offer.mjs';
 import {unpack} from './bytes.mjs';
 import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
+import {NOT_ALL_FREE, REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
+import {executionReturnReason} from './requests.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
-
-const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 
 const key32 = (data, at) => unpack('key', data, at);
 const u8 = (data, at) => data.readUInt8(at);
@@ -27,6 +27,16 @@ const funds = (what, size, lamports) => ({for: what, size, lamports});
 const OPENING_SIZE = {curve: CURVE_SIZE, 'share mint': 82, 'reserve escrow': TOKEN_ACCOUNT_SIZE, 'fee escrow': TOKEN_ACCOUNT_SIZE};
 const SLOT_SIZE = 160;
 const OPENING_BYTES = 71;
+
+function curveTerms(site, address, epoch, chosen, action) {
+  if (!chosen) throw new Error(`a ${action} without the terms of its curve is not signed`);
+  const terms = termsOf(chosen);
+  const coin = site.mint;
+  if (address !== curveAddresses(site.curve, offerKey({coin, ...terms}), epoch).curve) {
+    throw new Error(`a ${action} on a curve that is not the one of the chosen terms is not signed`);
+  }
+  return {curve: address, coin, epoch, targetUsdcBaseUnits: terms.target, curveFeeBps: terms.curveFee, tradingFeeBps: terms.tradingFee};
+}
 
 const CURVE = {
   0: ({site, data, key, fund, terms}) => {
@@ -42,23 +52,22 @@ const CURVE = {
       throw new Error('an opening whose accounts are not those of its terms is not signed');
     }
     if (epoch === 0) fund(funds("offer's slot", SLOT_SIZE, u64(data, 51)));
-    return step('opens a curve', {curve: key(1), coin, epoch, targetUsdcBaseUnits: signed.target, curveFeeBps: signed.curveFee,
-      tradingFeeBps: signed.tradingFee});
+    return step('opens a curve', {...curveTerms({...site, mint: coin}, key(1), epoch, signed, 'opening'), payer: key(0),
+      shareMint: key(2), reserveEscrow: key(3), feeEscrow: key(4)});
   },
-  2: ({site, data, key, terms}) => {
+  2: ({site, data, key, terms, overtaken}) => {
     // A purchase names only the curve. Its terms are told if they give that address, and nothing is signed otherwise.
     const {net, maxSpend, minShares, epoch, release} = readPurchase(data);
-    const chosen = terms ?? site.terms;
-    if (!chosen) throw new Error('a purchase without the terms of its curve is not signed');
-    const {target, curveFee, tradingFee} = termsOf(chosen);
-    if (key(1) !== curveAddresses(site.curve, offerKey({coin: site.mint, target, curveFee, tradingFee}), epoch).curve) {
-      throw new Error('a purchase on a curve that is not the one of the chosen terms is not signed');
-    }
-    return step('buys shares of the curve', {curve: key(1), coin: site.mint, epoch, releaseVersion: release, usdcBaseUnits: net, mostUsdcBaseUnits: maxSpend, leastShares: minShares,
-      paidFrom: key(6), sharesTo: key(3), targetUsdcBaseUnits: target, curveFeeBps: curveFee, tradingFeeBps: tradingFee});
+    return step('buys shares of the curve', {...curveTerms(site, key(1), epoch, terms ?? site.terms, 'purchase'),
+      ...(overtaken && {curvePhase: 'overtaken'}),
+      releaseVersion: release, usdcBaseUnits: net, mostUsdcBaseUnits: maxSpend, leastShares: minShares, paidFrom: key(6), sharesTo: key(3)});
   },
-  3: ({data, key}) => step('sells shares to the curve', {shares: u64(data, 1), from: key(3), leastUsdcBaseUnits: u64(data, 9), paidTo: key(6),
-    acceptsNothing: u8(data, 17) === 1}),
+  3: ({site, data, key, terms, released}) => {
+    if (data.length !== 18 || u8(data, 17) > 1) throw new Error('a sale in another layout is not signed');
+    const market = released ? {} : curveTerms(site, key(1), site.epoch, terms ?? site.terms, 'sale');
+    return step('sells shares to the curve', {...market, shares: u64(data, 1), from: key(3), leastUsdcBaseUnits: u64(data, 9), paidTo: key(6),
+      acceptsNothing: u8(data, 17) === 1});
+  },
   5: ({key}) => step('reopens the curve', {curve: key(0)}),
 };
 
@@ -79,60 +88,115 @@ async function recordAt(site, node, kind, address) {
   if (!record) throw new Error(`there is no such ${kind} at ${address}`);
   return record;
 }
-const requested = record => (record.kind === REQUEST_KIND.deposit
-  ? {holds: `${record.amount} USDC base units`, leastReceived: `${record.minOut} shares`}
-  : {holds: `${record.amount} shares`, leastReceived: `${record.minOut} USDC base units`});
+const heldByRequest = record => `${record.amount} ${record.kind === REQUEST_KIND.deposit ? 'USDC base units' : 'shares'}`;
+
+async function requestAt(site, node, address, pool) {
+  const record = await recordAt(site, node, 'request', address);
+  if (record.pool !== pool) throw new Error(`the request at ${address} belongs to another pool`);
+  return record;
+}
+
+async function redemptionFields(limits, quote) {
+  const {shares, minOut, maxForfeit, flags} = limits;
+  const partial = (flags & REDEEM_FLAGS.takeFree) !== 0;
+  const signed = {shares, burnedAtMostShares: shares, flags, redemptionMode: partial ? 'take what is free' : 'in full or nothing',
+    acceptsNothing: (flags & REDEEM_FLAGS.acceptZero) !== 0,
+    forAllRequestedShares: {leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit},
+    exitFeeBps: REDEEM_EXIT_FEE_BPS};
+  if (!partial) signed.waiting = 'While not all of it is free, the request waits, at most 1,500 slots. Only you can end it sooner, '
+    + 'by executing it: the shares then come back.';
+  if (partial) signed.partialFillRule = 'Multiply each signed limit by shares burned / shares requested. '
+    + 'Round the least payment up and the largest unpaid gain given up down.';
+  if (quote) {
+    const preview = await quote(limits);
+    signed.atCurrentMark = preview.sharesBurned > 0n
+      ? {...preview, limitsForSharesBurned: redemptionLimitsForBurn(limits, preview.sharesBurned)} : preview;
+  }
+  return signed;
+}
 
 /** The Wrapper's instructions. Those that the released line's table does not replace name the same accounts in the same places there. */
 const WRAPPER = {
-  7: ({data, key}) => step('redeems shares of an ended market', {shares: u64(data, 1), from: key(14), leastUsdcBaseUnits: u64(data, 9),
-    paidTo: key(15), flags: u8(data, 17)}),
-  9: () => step('settles the fees of the pool'),
-  12: ({data, key, fund}) => {
-    fund(funds('request', RECORD_SIZE.request, u64(data, 21)));
-    return step('asks to deposit', {usdcBaseUnits: u64(data, 1), from: key(5), leastShares: u64(data, 9), sharesTo: key(6), nonce: u32(data, 17),
-      request: key(4)});
+  7: ({site, data, key, released}) => {
+    const shares = u64(data, 1);
+    return step('redeems shares of an ended market', {shares, from: key(14), leastUsdcBaseUnits: u64(data, 9),
+      paidTo: key(15), flags: u8(data, 17), ...(!released && {coin: site.mint, pool: key(1), market: key(3),
+        burnedAtMostShares: shares, exitFeeBps: 0n, sharesKeptOnSuccess: 0n})});
   },
-  16: ({data, key, fund}) => {
+  9: ({site, key}) => step('settles the fees of the pool', {coin: site.mint, pool: key(0), market: key(1)}),
+  12: async ({site, data, key, keys, fund, released, quoteDeposit}) => {
+    if (!released && (data.length !== 37 || keys !== 11)) throw new Error('a deposit request in another layout is not signed');
+    fund(funds('request', RECORD_SIZE.request, u64(data, 21)));
+    const record = {amount: u64(data, 1), minOut: u64(data, 9), ...(!released && {maxLoss: u64(data, 29)})};
+    return step('asks to deposit', {coin: site.mint, pool: key(1), market: key(2), usdcBaseUnits: record.amount, from: key(5),
+      leastShares: record.minOut, sharesTo: key(6), nonce: u32(data, 17), request: key(4),
+      ...(!released && {maxLossUsdcBaseUnits: record.maxLoss,
+        ...(quoteDeposit && {atCurrentMark: await quoteDeposit(record)})})});
+  },
+  16: async ({site, data, key, keys, fund, quoteRedemption}) => {
+    if (data.length !== 38 || keys !== 10 || u8(data, 17) > 3) throw new Error('a redemption request in another layout is not signed');
+    const limits = {shares: u64(data, 1), minOut: u64(data, 9), flags: u8(data, 17), maxForfeit: u64(data, 22)};
     fund(funds('request', RECORD_SIZE.request, u64(data, 30)));
-    return step('asks to redeem', {shares: u64(data, 1), from: key(5), leastUsdcBaseUnits: u64(data, 9), mostUnpaidGainGivenUp: u64(data, 22),
-      flags: u8(data, 17), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 18), request: key(4)});
+    return step('asks to redeem', {coin: site.mint, pool: key(1), market: key(2), ...await redemptionFields(limits, quoteRedemption),
+      from: key(5), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 18), request: key(4)});
   },
   17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0)}),
-  21: async ({site, node, key}) => {
-    const record = await recordAt(site, node, 'request', key(14));
-    return step('executes a request', {nonce: record.nonce, request: key(14), ...requested(record), usdcTo: key(16), sharesTo: key(17)});
+  21: async ({site, node, key, released, marketState, quoteRedemption, quoteDeposit}) => {
+    const record = await requestAt(site, node, key(14), key(1));
+    const fields = {coin: site.mint, pool: key(1), market: key(3), nonce: record.nonce,
+      request: key(14), holds: heldByRequest(record), usdcTo: key(16), sharesTo: key(17)};
+    const deposit = record.kind === REQUEST_KIND.deposit;
+    if (released) return step('executes a request', {...fields, leastReceived: `${record.minOut} ${deposit ? 'shares' : 'USDC base units'}`});
+    const slot = marketState === 'active' ? (await node.clock()).slot : undefined;
+    const returnReason = executionReturnReason(marketState, record, slot);
+    if (returnReason) return step('returns a request', {...fields, returns: heldByRequest(record), returnReason});
+    if (deposit) {
+      return step('executes a deposit request', {...fields,
+        outcome: `At least ${record.minOut} shares, max loss ${record.maxForfeit} USDC base units, or the deposit back.`,
+        ...(quoteDeposit && {atCurrentMark: await quoteDeposit(record)})});
+    }
+    const redemption = await redemptionFields({...record, shares: record.amount}, quoteRedemption);
+    // The signer of an execution is the first account: the holder's own one returns what would wait.
+    if (redemption.atCurrentMark?.waits && key(0) === record.user) {
+      return step('returns a request', {...fields, returns: heldByRequest(record), returnReason: NOT_ALL_FREE});
+    }
+    return step('executes a request', {...fields, ...redemption});
   },
   22: async ({site, node, key}) => {
-    const record = await recordAt(site, node, 'request', key(5));
-    return step('cancels a request', {nonce: record.nonce, request: key(5), returns: requested(record).holds, to: key(8)});
+    const record = await requestAt(site, node, key(5), key(1));
+    return step('cancels a request', {coin: site.mint, pool: key(1), market: key(2), nonce: record.nonce,
+      request: key(5), returns: heldByRequest(record), to: key(8)});
   },
   23: async ({site, node, key}) => {
-    const record = await recordAt(site, node, 'request', key(2));
-    return step('collects what a request owes', {nonce: record.nonce, request: key(2), usdcBaseUnits: record.owedQuote, shares: record.owedShares,
-      usdcTo: key(5), sharesTo: key(6)});
+    const record = await requestAt(site, node, key(2), key(1));
+    return step('collects what a request owes', {coin: site.mint, pool: key(1), nonce: record.nonce,
+      request: key(2), usdcBaseUnits: record.owedQuote, shares: record.owedShares, usdcTo: key(5), sharesTo: key(6)});
   },
 };
 
 /** The orders of a trade with a matcher that ask for something. Core reads one for each of the `markets` passed. */
 const ORDER_SIZE = 18;
 const TRADE_ACCOUNTS = 7;
-function ordersOf(data, markets) {
+function ordersOf(data, markets, key) {
   if (data.length !== 1 + ORDER_SIZE * markets) throw new Error('a trade whose data are not one order for each market is not signed');
-  return Array.from({length: markets}, (_, i) => 1 + i * ORDER_SIZE).filter(at => u64(data, at + 2) > 0n)
-    .map(at => ({side: u8(data, at + 1) ? 'buys' : 'sells', contracts: u64(data, at + 2), worstPrice: u64(data, at + 10)}));
+  return Array.from({length: markets}, (_, i) => {
+    const at = 1 + i * ORDER_SIZE;
+    return {market: key(TRADE_ACCOUNTS + i), side: u8(data, at + 1) ? 'buys' : 'sells', contracts: u64(data, at + 2), worstPrice: u64(data, at + 10)};
+  }).filter(order => order.contracts > 0n);
 }
 
 /** Core's instructions of this line. */
 const CORE = {
-  7: ({data, key}) => step('withdraws', {usdcBaseUnits: u64(data, 1), from: key(1), paidTo: key(3)}),
-  10: ({key}) => step('refreshes a portfolio', {portfolio: key(1)}),
-  12: ({key}) => step('liquidates what cannot bear its loss; Core takes its fee from that portfolio', {portfolio: key(1)}),
+  7: ({data, key, keys, released}) => step('withdraws', {usdcBaseUnits: u64(data, 1), from: key(1), paidTo: key(3),
+    ...(!released && {dex: key(0), markets: Array.from({length: keys - 7}, (_, i) => key(i + 7))})}),
+  10: ({key, keys}) => step('refreshes a portfolio', {portfolio: key(1), dex: key(0), markets: Array.from({length: keys - 2}, (_, i) => key(i + 2))}),
+  12: ({key, keys}) => step('liquidates what cannot bear its loss; Core takes its fee from that portfolio', {portfolio: key(1), dex: key(0),
+    markets: Array.from({length: keys - 2}, (_, i) => key(i + 2))}),
   13: ({key}) => step('clears a position', {portfolio: key(1), market: key(0)}),
   14: ({key}) => step('winds the market down', {market: key(0)}),
   16: ({key}) => step('resolves the market', {market: key(0)}),
   17: ({key}) => step('claims the gain of a portfolio', {portfolio: key(1), market: key(0)}),
-  23: ({data, key, keys}) => step('trades against the pool', {portfolio: key(1), orders: ordersOf(data, keys - TRADE_ACCOUNTS)}),
+  23: ({data, key, keys}) => step('trades against the pool', {portfolio: key(1), orders: ordersOf(data, keys - TRADE_ACCOUNTS, key)}),
 };
 /** Core's instructions of the released line that its commands send. */
 const RELEASED_CORE = {
@@ -181,7 +245,8 @@ const ADAPTER = {1: ({key}) => step('brings the recorded price to the market', {
  * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
  * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
  */
-export async function describe(site, node, instructions, {released = false, terms = null} = {}) {
+export async function describe(site, node, instructions, {released = false, terms = null, overtaken = false, scope = {},
+  marketState, quoteRedemption, quoteDeposit} = {}) {
   const summary = [];
   const accounts = [];
   const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
@@ -190,13 +255,15 @@ export async function describe(site, node, instructions, {released = false, term
   for (const {programId, data, keys} of instructions) {
     const key = i => keys[i].pubkey;
     if (programId === ATA_PROGRAM && data.length === 1 && data[0] === 1 && keys.length === 6 && keys[5].pubkey === TOKEN_PROGRAM) {
-      summary.push(step('creates your token account', {account: key(1), mint: key(3)}));
+      summary.push({...scope, ...step('creates your token account', {account: key(1), mint: key(3)})});
       accounts.push(funds(`token account ${key(1)}`, TOKEN_ACCOUNT_SIZE));
       continue;
     }
     const read = tables.get(programId)?.[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
-    summary.push(await read({site, node, data, key, terms, keys: keys.length, fund: account => accounts.push(account)}));
+    const entry = await read({site, node, data, key, terms, overtaken, released, marketState, quoteRedemption, quoteDeposit,
+      keys: keys.length, fund: account => accounts.push(account)});
+    summary.push({...scope, ...entry});
   }
   return {summary, accounts};
 }

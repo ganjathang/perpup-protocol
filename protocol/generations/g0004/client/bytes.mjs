@@ -4,7 +4,6 @@
 // Little-endian fields of instructions and accounts. 64-bit values are BigInt everywhere.
 import {decodeBase58, encodeBase58} from '../../../../client/lib/solana.mjs';
 
-export const ZERO_KEY = '11111111111111111111111111111111';
 
 /** Whether this is an address in its one text form. */
 export function isKey(value) {
