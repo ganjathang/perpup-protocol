@@ -31,22 +31,22 @@ theorem unique : (rows.map Prod.fst).Nodup := by decide
 
 /-! ### The rows -/
 
-theorem init_row : ((0 : UInt8), CheckedDispatch.exactly 6
+theorem init_row : ((0 : UInt8), CheckedDispatch.exactly 7
     (Handler.entryTimed (fun now => initHandler now.slot now.unixTime) getClockNow errAccounts)) ∈ rows := by
   rw [← show initEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
   exact List.Mem.head _
 
-theorem initHop_row : ((1 : UInt8), CheckedDispatch.exactly 10
+theorem initHop_row : ((1 : UInt8), CheckedDispatch.exactly 11
     (Handler.entryTimed (fun now => initHopHandler now.slot now.unixTime) getClockNow errAccounts)) ∈ rows := by
   rw [← show initHopEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
   exact List.Mem.tail _ (List.Mem.head _)
 
-theorem refresh_row : ((2 : UInt8), CheckedDispatch.exactly 5
+theorem refresh_row : ((2 : UInt8), CheckedDispatch.exactly 6
     (Handler.entryTimed (fun now => refreshHandler now.unixTime) getClockNow errAccounts)) ∈ rows := by
   rw [← show refreshEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
   exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))
 
-theorem refreshHop_row : ((3 : UInt8), CheckedDispatch.exactly 9
+theorem refreshHop_row : ((3 : UInt8), CheckedDispatch.exactly 10
     (Handler.entryTimed (fun now => refreshHopHandler now.unixTime) getClockNow errAccounts)) ∈ rows := by
   rw [← show refreshHopEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
   exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
@@ -335,22 +335,22 @@ theorem accepted {op : UInt8} {n : Nat} {len : UInt64} {α β : Type} (d : Attem
     obtain rfl : i = 0 := Subsingleton.elim _ _
     exact List.mem_singleton.mpr (congrArg d.key target)
 
-theorem init_accepted (d : Attempt entry 0 6) (ok : d.ok) :
+theorem init_accepted (d : Attempt entry 0 7) (ok : d.ok) :
     ∃ v b, Accepted d (initHandler d.c.slot d.c.unixTimestamp) v b :=
   accepted d (fun now => initHandler now.slot now.unixTime) freshSpec init_row (init_safe _ _) (init_bounded _ _)
     (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok
 
-theorem initHop_accepted (d : Attempt entry 1 10) (ok : d.ok) :
+theorem initHop_accepted (d : Attempt entry 1 11) (ok : d.ok) :
     ∃ v b, Accepted d (initHopHandler d.c.slot d.c.unixTimestamp) v b :=
   accepted d (fun now => initHopHandler now.slot now.unixTime) freshSpec initHop_row (initHop_safe _ _)
     (initHop_bounded _ _) (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok
 
-theorem refresh_accepted (d : Attempt entry 2 5) (ok : d.ok) :
+theorem refresh_accepted (d : Attempt entry 2 6) (ok : d.ok) :
     ∃ v r, Accepted d (refreshHandler d.c.unixTimestamp) v r :=
   accepted d (fun now => refreshHandler now.unixTime) priceSpec refresh_row (refresh_safe _) (refresh_bounded _)
     (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok
 
-theorem refreshHop_accepted (d : Attempt entry 3 9) (ok : d.ok) :
+theorem refreshHop_accepted (d : Attempt entry 3 10) (ok : d.ok) :
     ∃ v r, Accepted d (refreshHopHandler d.c.unixTimestamp) v r :=
   accepted d (fun now => refreshHopHandler now.unixTime) priceSpec refreshHop_row (refreshHop_safe _)
     (refreshHop_bounded _) (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok

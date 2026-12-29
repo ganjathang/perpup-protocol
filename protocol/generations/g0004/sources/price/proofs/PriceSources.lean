@@ -131,7 +131,7 @@ def flagsIn (s : State) : UInt64 := (s.state >>> 8) &&& 0xFF
 
 /-- What an accepted `Refresh` was: a call for the price account of one pool, with the pool that this account names, and
 `x` is what the program calculated from that pool. -/
-structure Refreshed (d : Attempt entry 2 5) (p : PoolSeen) (x : Looked) (r : Price.Step) (most low high : UInt64) :
+structure Refreshed (d : Attempt entry 2 6) (p : PoolSeen) (x : Looked) (r : Price.Step) (most low high : UInt64) :
     Prop where
   changes : Accepted d (refreshHandler d.c.unixTimestamp) (stateOf (dataOf d 0), p) r
   marker : byteArrayReadU64 (dataOf d 0) 0 = priceDiscriminator
@@ -141,7 +141,7 @@ structure Refreshed (d : Attempt entry 2 5) (p : PoolSeen) (x : Looked) (r : Pri
   look : (lookPool p (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x
   step : Looks (stateOf (dataOf d 0)) x d.c.slot d.c.unixTimestamp r most low high
 
-theorem refresh_did (d : Attempt entry 2 5) (ok : d.ok) :
+theorem refresh_did (d : Attempt entry 2 6) (ok : d.ok) :
     ∃ p x r most low high, Refreshed d p x r most low high := by
   obtain ⟨⟨s, p⟩, r, a⟩ := refresh_accepted d ok
   have first : (0, priceSpec) ∈ (refreshHandler d.c.unixTimestamp).specs := List.Mem.head _
@@ -164,7 +164,7 @@ theorem refresh_did (d : Attempt entry 2 5) (ok : d.ok) :
     pool, look, looks⟩
 
 /-- What an accepted `RefreshHop` was: the same for the price account of two pools, with the two pools that it names. -/
-structure HopRefreshed (d : Attempt entry 3 9) (p q : PoolSeen) (x : Looked) (r : Price.Step) (most low high : UInt64) :
+structure HopRefreshed (d : Attempt entry 3 10) (p q : PoolSeen) (x : Looked) (r : Price.Step) (most low high : UInt64) :
     Prop where
   changes : Accepted d (refreshHopHandler d.c.unixTimestamp) (stateOf (dataOf d 0), p, q) r
   marker : byteArrayReadU64 (dataOf d 0) 0 = priceDiscriminator
@@ -176,7 +176,7 @@ structure HopRefreshed (d : Attempt entry 3 9) (p q : PoolSeen) (x : Looked) (r 
   look : (lookHop p q (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x
   step : Looks (stateOf (dataOf d 0)) x d.c.slot d.c.unixTimestamp r most low high
 
-theorem refreshHop_did (d : Attempt entry 3 9) (ok : d.ok) :
+theorem refreshHop_did (d : Attempt entry 3 10) (ok : d.ok) :
     ∃ p q x r most low high, HopRefreshed d p q x r most low high := by
   obtain ⟨⟨s, p, q⟩, r, a⟩ := refreshHop_accepted d ok
   have first : (0, priceSpec) ∈ (refreshHopHandler d.c.unixTimestamp).specs := List.Mem.head _

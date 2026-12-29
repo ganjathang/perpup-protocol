@@ -198,7 +198,7 @@ theorem fresh_of {op : UInt8} {n : Nat} {d : Attempt entry op n} {i : Fin n}
   rw [data_is, UInt64.toNat_zero] at read
   exact ⟨sat.signer rfl, read⟩
 
-theorem init_new (d : Attempt entry 0 6) (b : Bound) (p : PoolSeen) (new : Bound)
+theorem init_new (d : Attempt entry 0 7) (b : Bound) (p : PoolSeen) (new : Bound)
     (a : Accepted d (initHandler d.c.slot d.c.unixTimestamp) (b, p) new) :
     ∃ x, (lookPool p b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
       new = { b with look := x } ∧
@@ -213,13 +213,13 @@ theorem init_new (d : Attempt entry 0 6) (b : Bound) (p : PoolSeen) (new : Bound
 
 /-- `Init`: the new account names the pool that was passed, which is a pool of the base mint and USDC, and the unit and
 the parameters of the data. `x` is the first look at the pool, and `M`. Its price is within the range. -/
-theorem init_binds (d : Attempt entry 0 6) (ok : d.ok) : ∃ b p x,
+theorem init_binds (d : Attempt entry 0 7) (ok : d.ok) : ∃ b p x,
     (d.inputs.signer 0 = true ∧ byteArrayReadU32 (dataOf d 0) 0 = 0) ∧ b.kind = 0 ∧
-    FirstPool (n := 0) d.inputs d.c.unixTimestamp Ids.USDC 6 b.flags b p ∧
+    FirstPool (n := 0) d.inputs 6 d.c.unixTimestamp Ids.USDC 6 b.flags b p ∧
     (lookPool p b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
     newData d 0 = applyWordsBytes (dataOf d 0) (initWrites d.c.slot d.c.unixTimestamp { b with look := x }).words ∧
     b.hopVenue = 0 ∧ Names (newData d 0) kindPool b.flags.toUInt8 b.dec.toUInt8
-      (withVenues b.unitByte b.venue 0) b.params (d.key 5) (d.key 1) ⟨0, 0, 0, 0⟩ := by
+      (withVenues b.unitByte b.venue 0) b.params (d.key 6) (d.key 1) ⟨0, 0, 0, 0⟩ := by
   obtain ⟨⟨b, p⟩, new, a⟩ := init_accepted d ok
   have first : (0, freshSpec) ∈ (initHandler d.c.slot d.c.unixTimestamp).specs := List.Mem.head _
   have fresh := fresh_of (i := 0) (a.specs _ first)
@@ -232,7 +232,7 @@ theorem init_binds (d : Attempt entry 0 6) (ok : d.ok) : ∃ b p x,
   rw [show withVenues b.unitByte b.venue b.hopVenue = withVenues b.unitByte b.venue 0 by rw [single]] at names
   exact names
 
-theorem initHop_new (d : Attempt entry 1 10) (b : Bound) (p q : PoolSeen) (new : Bound)
+theorem initHop_new (d : Attempt entry 1 11) (b : Bound) (p q : PoolSeen) (new : Bound)
     (a : Accepted d (initHopHandler d.c.slot d.c.unixTimestamp) (b, p, q) new) :
     ∃ x, (lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
       new = { b with look := x } ∧
@@ -258,15 +258,15 @@ theorem hop_flags {c0 c1 e0 e1 : Pubkey} {d0 d1 f0 f1 : UInt64} {base quote sol 
       decide
 
 /-- `InitHop`: the same for two pools, the first of the base mint and wSOL, the second of wSOL and USDC. -/
-theorem initHop_binds (d : Attempt entry 1 10) (ok : d.ok) : ∃ b p q x first hop,
+theorem initHop_binds (d : Attempt entry 1 11) (ok : d.ok) : ∃ b p q x first hop,
     (d.inputs.signer 0 = true ∧ byteArrayReadU32 (dataOf d 0) 0 = 0) ∧ b.kind = 1 ∧
-    FirstPool (n := 4) d.inputs d.c.unixTimestamp Ids.WSOL 9 first b p ∧
-    LegIs d.inputs b.hopVenue 6 7 8 9 d.c.unixTimestamp q ∧ Sides b.hopVenue (dataOf d 6) Ids.WSOL Ids.USDC hop 9 6 ∧
-    b.flags = first ||| (hop <<< 1) ∧ d.key 5 ≠ Ids.USDC ∧ d.key 5 ≠ Ids.WSOL ∧
+    FirstPool (n := 4) d.inputs 10 d.c.unixTimestamp Ids.WSOL 9 first b p ∧
+    LegIs d.inputs b.hopVenue 5 6 7 8 d.c.unixTimestamp q ∧ Sides b.hopVenue (dataOf d 5) Ids.WSOL Ids.USDC hop 9 6 ∧
+    b.flags = first ||| (hop <<< 1) ∧ d.key 10 ≠ Ids.USDC ∧ d.key 10 ≠ Ids.WSOL ∧
     (lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
     newData d 0 = applyWordsBytes (dataOf d 0) (initWrites d.c.slot d.c.unixTimestamp { b with look := x }).words ∧
     Names (newData d 0) kindHop b.flags.toUInt8 b.dec.toUInt8 (withVenues b.unitByte b.venue b.hopVenue) b.params
-      (d.key 5) (d.key 1) (d.key 6) := by
+      (d.key 10) (d.key 1) (d.key 5) := by
   obtain ⟨⟨b, p, q⟩, new, a⟩ := initHop_accepted d ok
   have fresh_ : (0, freshSpec) ∈ (initHopHandler d.c.slot d.c.unixTimestamp).specs := List.Mem.head _
   have fresh := fresh_of (i := 0) (a.specs _ fresh_)
@@ -376,14 +376,14 @@ theorem refreshHop_fields (time : UInt64) (v : State × PoolSeen × PoolSeen) (n
 theorem refreshPyth_fields (time : UInt64) (v : PythSeen) (now : UInt64) (r : PythStep) :
     ((refreshPythHandler time).fields 0 v now r).words = pythWords r := rfl
 
-theorem refresh_new {d : Attempt entry 2 5} {p : PoolSeen} {x : Looked} {r : Price.Step} {most low high : UInt64}
+theorem refresh_new {d : Attempt entry 2 6} {p : PoolSeen} {x : Looked} {r : Price.Step} {most low high : UInt64}
     (h : Refreshed d p x r most low high) :
     newData d 0 = applyWordsBytes (dataOf d 0) (stepWrites r).words := by
   have data := newData_is h.changes
   rw [refresh_fields] at data
   exact data
 
-theorem refreshHop_new {d : Attempt entry 3 9} {p q : PoolSeen} {x : Looked} {r : Price.Step} {most low high : UInt64}
+theorem refreshHop_new {d : Attempt entry 3 10} {p q : PoolSeen} {x : Looked} {r : Price.Step} {most low high : UInt64}
     (h : HopRefreshed d p q x r most low high) :
     newData d 0 = applyWordsBytes (dataOf d 0) (stepWrites r).words := by
   have data := newData_is h.changes
@@ -482,7 +482,7 @@ theorem look_slot (spot mark slot : UInt64) (soon : slot < 0x1000000000000) : lo
 /-- **An accepted `Refresh` stores exactly the price of its look**, the look at the pool that this very instruction was
 passed (`Refreshed`): at 216, and at 224 the word of that same look, whose upper bits are the slot of the call while the
 slot is below 2^48. Whether or not the look was a sample or published. -/
-theorem refresh_stores (d : Attempt entry 2 5) (ok : d.ok) : ∃ p x r most low high, Refreshed d p x r most low high ∧
+theorem refresh_stores (d : Attempt entry 2 6) (ok : d.ok) : ∃ p x r most low high, Refreshed d p x r most low high ∧
     byteArrayReadU64 (newData d 0) 216 = x.spot ∧
     byteArrayReadU64 (newData d 0) 224 = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot ∧
     (d.c.slot < 0x1000000000000 → byteArrayReadU64 (newData d 0) 224 >>> 16 = d.c.slot) := by
@@ -497,7 +497,7 @@ theorem refresh_stores (d : Attempt entry 2 5) (ok : d.ok) : ∃ p x r most low 
 
 /-- The same for two pools: the price is the product of the two, as the look computed it from the pools that this
 instruction was passed (`HopRefreshed`). -/
-theorem refreshHop_stores (d : Attempt entry 3 9) (ok : d.ok) :
+theorem refreshHop_stores (d : Attempt entry 3 10) (ok : d.ok) :
     ∃ p q x r most low high, HopRefreshed d p q x r most low high ∧
     byteArrayReadU64 (newData d 0) 216 = x.spot ∧
     byteArrayReadU64 (newData d 0) 224 = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot ∧
@@ -642,17 +642,17 @@ theorem names_later {dep : Deployment} {op op' : UInt8} {n n' : Nat} {d : Attemp
 
 /-- **A refresh takes the pool that `Init` was passed.** `d` opened the price account, `d'` refreshes it later in the same
 history, with any instructions in between. -/
-theorem refresh_from_init {dep : Deployment} {d : Attempt entry 0 6} {d' : Attempt entry 2 5} (ok : d.ok) (ok' : d'.ok)
+theorem refresh_from_init {dep : Deployment} {d : Attempt entry 0 7} {d' : Attempt entry 2 6} (ok : d.ok) (ok' : d'.ok)
     (later : Later dep d d') (price : d'.key 0 = d.key 0) : d'.key 1 = d.key 1 := by
   obtain ⟨words, -, one⟩ := changes_one_account (op := 0) (by decide) d ok
   obtain ⟨_, _, _, _, _, _, _, _, _, _, names⟩ := init_binds d ok
   obtain ⟨_, _, _, _, _, _, h⟩ := refresh_did d' ok'
   exact h.source.trans (names_later one later price names).sourceA
 
-/-- The same for two pools. In the accounts of `InitHop` the second pool is number 6, in those of `RefreshHop` number 5. -/
-theorem refreshHop_from_init {dep : Deployment} {d : Attempt entry 1 10} {d' : Attempt entry 3 9} (ok : d.ok)
+/-- The same for two pools. -/
+theorem refreshHop_from_init {dep : Deployment} {d : Attempt entry 1 11} {d' : Attempt entry 3 10} (ok : d.ok)
     (ok' : d'.ok) (later : Later dep d d') (price : d'.key 0 = d.key 0) :
-    d'.key 1 = d.key 1 ∧ d'.key 5 = d.key 6 := by
+    d'.key 1 = d.key 1 ∧ d'.key 5 = d.key 5 := by
   obtain ⟨words, -, one⟩ := changes_one_account (op := 1) (by decide) d ok
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, names⟩ := initHop_binds d ok
   obtain ⟨_, _, _, _, _, _, _, h⟩ := refreshHop_did d' ok'
@@ -667,5 +667,27 @@ theorem refreshPyth_from_init {dep : Deployment} {d : Attempt entry 4 2} {d' : A
   obtain ⟨_, _, h⟩ := refreshPyth_did d' ok'
   refine (h.source.trans (names_later one later price names).sourceA).trans ?_
   exact asked.account_is
+
+/-! ### A place that is not read -/
+
+/-- The inputs with other content for one account: its key, its data and owner, and its two flags. -/
+def withAccount {n : Nat} (x : Query.Inputs (Fin n)) (i : Fin n) (key : Pubkey) (acct : ChainAcct)
+    (writable signer : Bool) : Query.Inputs (Fin n) :=
+  { x with
+    key := fun j => if j = i then key else x.key j
+    acct := fun j => if j = i then acct else x.acct j
+    writable := fun j => if j = i then writable else x.writable j
+    signer := fun j => if j = i then signer else x.signer j }
+
+/-- **The shared place of a `Refresh` is not read**: whatever account stands there, what the look reads of the price
+account and the pool, and so all that it writes, is the same, and it is refused alike. No venue read today uses it. -/
+theorem shared_not_read (time : UInt64) (x : Query.Inputs (Fin 6)) (key : Pubkey) (acct : ChainAcct)
+    (writable signer : Bool) :
+    (readRefresh time).eval (withAccount x 5 key acct writable signer) = (readRefresh time).eval x := rfl
+
+/-- The same for two pools, whose shared place is the last. -/
+theorem sharedHop_not_read (time : UInt64) (x : Query.Inputs (Fin 10)) (key : Pubkey) (acct : ChainAcct)
+    (writable signer : Bool) :
+    (readRefreshHop time).eval (withAccount x 9 key acct writable signer) = (readRefreshHop time).eval x := rfl
 
 end PerpUpG0004.PriceBound

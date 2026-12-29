@@ -363,8 +363,18 @@ impl World {
         Ok(key.pubkey())
     }
 
-    pub fn init_accounts(pool: &Pool, base: Address) -> Vec<AccountMeta> {
+    /// The places of the pools and the shared one, which no venue read today uses: the price program fills it.
+    pub fn places(pool: &Pool, hop: Option<&Pool>) -> Vec<AccountMeta> {
         let mut rest = pool.metas();
+        if let Some(hop) = hop {
+            rest.extend(hop.metas());
+        }
+        rest.push(AccountMeta::new_readonly(PRICE, false));
+        rest
+    }
+
+    pub fn init_accounts(pool: &Pool, hop: Option<&Pool>, base: Address) -> Vec<AccountMeta> {
+        let mut rest = Self::places(pool, hop);
         rest.push(AccountMeta::new_readonly(base, false));
         rest
     }
@@ -380,23 +390,17 @@ impl World {
     /// `Init` of one pool, whose base is the side that is not USDC.
     pub fn init(&mut self, pool: &Pool, unit: i8, params: Params) -> Result<Address, String> {
         let base = if pool.pc_mint == USDC { pool.coin_mint } else { pool.pc_mint };
-        self.create_and(Self::venue_data(params, unit, pool, None), Self::init_accounts(pool, base))
+        self.create_and(Self::venue_data(params, unit, pool, None), Self::init_accounts(pool, None, base))
     }
 
     /// `InitHop`: the first pool against wSOL, then the wSOL / USDC pool.
     pub fn init_hop(&mut self, pool: &Pool, hop: &Pool, unit: i8, params: Params) -> Result<Address, String> {
         let base = if pool.pc_mint == WSOL { pool.coin_mint } else { pool.pc_mint };
-        let mut rest = Self::init_accounts(pool, base);
-        rest.extend(hop.metas());
-        self.create_and(Self::venue_data(params, unit, pool, Some(hop)), rest)
+        self.create_and(Self::venue_data(params, unit, pool, Some(hop)), Self::init_accounts(pool, Some(hop), base))
     }
 
     pub fn refresh_ix(price: Address, pool: &Pool, hop: Option<&Pool>) -> Instruction {
-        let mut rest = pool.metas();
-        if let Some(hop) = hop {
-            rest.extend(hop.metas());
-        }
-        Self::ix(vec![if hop.is_some() { 3 } else { 2 }], price, false, rest)
+        Self::ix(vec![if hop.is_some() { 3 } else { 2 }], price, false, Self::places(pool, hop))
     }
 
     pub fn refresh(&mut self, price: Address, pool: &Pool, hop: Option<&Pool>) -> Result<(), String> {

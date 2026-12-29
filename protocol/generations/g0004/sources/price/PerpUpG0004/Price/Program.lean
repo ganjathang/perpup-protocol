@@ -19,12 +19,18 @@ Pyth push account. Each pool is a Raydium AMM v4 or a Raydium CPMM pool (the ven
 price account may differ in it. A venue only decides how a pool is read: every reader gives the same `PoolSeen`, and
 everything after it is one.
 
+A pool takes four **places**, whatever its venue: the pool, two vaults and the LP mint. Behind the places of the
+last pool stands one **shared** place for an account that both pools of a source may need; neither venue read today
+does. **A place that the venue does not use is not read**: its account may be any account that is not already in the
+instruction (`PriceBound.lean`, `shared_not_read`).
+
 | Op | Accounts | Data |
 | --- | --- | --- |
-| 0 `Init` | price (w, s), pool, coin vault, pc vault, LP mint, base mint | 24: op, unit, venue, hop venue, 4 × 0, timing, counts |
-| 1 `InitHop` | as 0, then hop pool, its coin vault, pc vault, LP mint | as 0 |
-| 2 `Refresh` | price (w), pool, coin vault, pc vault, LP mint | 1 |
-| 3 `RefreshHop` | as 2, then hop pool, its coin vault, pc vault, LP mint | 1 |
+| 0 `Init` | price (w, s), the pool's places, shared, base mint | 24: op, unit, venue, hop venue, 4 × 0, timing, counts |
+| 1 `InitHop` | price (w, s), the pool's places, the hop pool's places, shared, base mint | as 0 |
+| 2 `Refresh` | price (w), the pool's places, shared | 1 |
+| 3 `RefreshHop` | price (w), the pool's places, the hop pool's places, shared | 1 |
+
 For a CPMM pool "coin" and "pc" are its tokens 0 and 1. `Init` of one pool takes 0 as the hop venue.
 
 | Op | Accounts | Data |
@@ -228,8 +234,8 @@ structure Head where
   Query.check ((classic && size == Tok.mintSize) || (cpmm && new)) errMint
   Query.check ((← Query.byte mint Tok.initialized) == 1) errMint
 
-/-- Accounts 1 to 5: pool, vaults, LP mint, base mint; the other side of the pool is USDC. -/
-@[inline] def readInit (time : UInt64) : Query (Fin 6) 24 (Bound × PoolSeen) := do
+/-- Accounts 1 to 4 are the pool's places, 6 the base mint; the other side of the pool is USDC. -/
+@[inline] def readInit (time : UInt64) : Query (Fin 7) 24 (Bound × PoolSeen) := do
   let (head, params) ← initData
   let unitByte := head.unit
   Query.check (head.hopVenue == 0) errData
@@ -237,54 +243,54 @@ structure Head where
   let cpmm := head.venue == Venue.raydiumCpmm
   let coinAt := pick cpmm Cpmm.mint0 Pool.coinMint
   let pcAt := pick cpmm Cpmm.mint1 Pool.pcMint
-  let isCoin ← Query.same (.account 5) (.field 1 coinAt)
-  let isPc ← Query.same (.account 5) (.field 1 pcAt)
+  let isCoin ← Query.same (.account 6) (.field 1 coinAt)
+  let isPc ← Query.same (.account 6) (.field 1 pcAt)
   let coinUsdc ← pubkeyFieldEqConst 1 coinAt Ids.USDC
   let pcUsdc ← pubkeyFieldEqConst 1 pcAt Ids.USDC
   Query.check ((isCoin && pcUsdc) || (isPc && coinUsdc)) errPair
-  checkBaseMint cpmm 5
+  checkBaseMint cpmm 6
   let (coinDec, pcDec) ← decimalsOf cpmm 1
   let dec := pick isPc pcDec coinDec
   Query.check (pick isPc coinDec pcDec == 6) errMint
-  Query.check ((← Query.byte 5 Tok.decimals).toUInt64 == dec) errMint
+  Query.check ((← Query.byte 6 Tok.decimals).toUInt64 == dec) errMint
   Query.check (exponentFits dec (biasedWord unitByte)) errParams
-  return (⟨unitByte, kindPool.toUInt64, pick isPc 1 0, dec, params, ← readKey 5, ← readKey 1, ⟨0, 0, 0, 0⟩,
+  return (⟨unitByte, kindPool.toUInt64, pick isPc 1 0, dec, params, ← readKey 6, ← readKey 1, ⟨0, 0, 0, 0⟩,
     ⟨0, 0, 0, 0⟩, head.venue, 0⟩, p)
 
-/-- Accounts 1 to 9: the first pool against wSOL, the base mint, the wSOL / USDC pool. -/
-@[inline] def readInitHop (time : UInt64) : Query (Fin 10) 24 (Bound × PoolSeen × PoolSeen) := do
+/-- Accounts 1 to 4 are the places of the pool against wSOL, 5 to 8 those of the wSOL / USDC pool, 10 the base mint. -/
+@[inline] def readInitHop (time : UInt64) : Query (Fin 11) 24 (Bound × PoolSeen × PoolSeen) := do
   let (head, params) ← initData
   let unitByte := head.unit
   let p ← readVenue head.venue 1 2 3 4 time
-  let q ← readVenue head.hopVenue 6 7 8 9 time
+  let q ← readVenue head.hopVenue 5 6 7 8 time
   let cpmm := head.venue == Venue.raydiumCpmm
   let coinAt := pick cpmm Cpmm.mint0 Pool.coinMint
   let pcAt := pick cpmm Cpmm.mint1 Pool.pcMint
   let hopCpmm := head.hopVenue == Venue.raydiumCpmm
   let hopCoinAt := pick hopCpmm Cpmm.mint0 Pool.coinMint
   let hopPcAt := pick hopCpmm Cpmm.mint1 Pool.pcMint
-  let isCoin ← Query.same (.account 5) (.field 1 coinAt)
-  let isPc ← Query.same (.account 5) (.field 1 pcAt)
+  let isCoin ← Query.same (.account 10) (.field 1 coinAt)
+  let isPc ← Query.same (.account 10) (.field 1 pcAt)
   let coinSol ← pubkeyFieldEqConst 1 coinAt Ids.WSOL
   let pcSol ← pubkeyFieldEqConst 1 pcAt Ids.WSOL
   Query.check ((isCoin && pcSol) || (isPc && coinSol)) errPair
-  Query.check (!(← keyEqConst (.account 5) Ids.USDC) && !(← keyEqConst (.account 5) Ids.WSOL)) errPair
+  Query.check (!(← keyEqConst (.account 10) Ids.USDC) && !(← keyEqConst (.account 10) Ids.WSOL)) errPair
   -- the hop: wSOL against USDC, in either order
-  let solIsCoin ← pubkeyFieldEqConst 6 hopCoinAt Ids.WSOL
-  let solIsPc ← pubkeyFieldEqConst 6 hopPcAt Ids.WSOL
-  let usdcIsCoin ← pubkeyFieldEqConst 6 hopCoinAt Ids.USDC
-  let usdcIsPc ← pubkeyFieldEqConst 6 hopPcAt Ids.USDC
+  let solIsCoin ← pubkeyFieldEqConst 5 hopCoinAt Ids.WSOL
+  let solIsPc ← pubkeyFieldEqConst 5 hopPcAt Ids.WSOL
+  let usdcIsCoin ← pubkeyFieldEqConst 5 hopCoinAt Ids.USDC
+  let usdcIsPc ← pubkeyFieldEqConst 5 hopPcAt Ids.USDC
   Query.check ((solIsCoin && usdcIsPc) || (solIsPc && usdcIsCoin)) errPair
-  checkBaseMint cpmm 5
+  checkBaseMint cpmm 10
   let (coinDec, pcDec) ← decimalsOf cpmm 1
   let dec := pick isPc pcDec coinDec
   Query.check (pick isPc coinDec pcDec == 9) errMint
-  let (hopCoinDec, hopPcDec) ← decimalsOf hopCpmm 6
+  let (hopCoinDec, hopPcDec) ← decimalsOf hopCpmm 5
   Query.check (pick solIsPc hopPcDec hopCoinDec == 9 && pick solIsPc hopCoinDec hopPcDec == 6) errMint
-  Query.check ((← Query.byte 5 Tok.decimals).toUInt64 == dec) errMint
+  Query.check ((← Query.byte 10 Tok.decimals).toUInt64 == dec) errMint
   Query.check (exponentFits dec (biasedWord unitByte)) errParams
   let flags := pick isPc 1 0 ||| pick solIsPc 2 0
-  return (⟨unitByte, kindHop.toUInt64, flags, dec, params, ← readKey 5, ← readKey 1, ← readKey 6, ⟨0, 0, 0, 0⟩, head.venue, head.hopVenue⟩, p, q)
+  return (⟨unitByte, kindHop.toUInt64, flags, dec, params, ← readKey 10, ← readKey 1, ← readKey 5, ⟨0, 0, 0, 0⟩, head.venue, head.hopVenue⟩, p, q)
 
 /-- The words of a new account. The first look is `M` and the pending look; nothing is published. The account was
     created for this instruction, so every other byte is zero. -/
@@ -324,9 +330,9 @@ structure Head where
   { minSize := Tok.mintSize, exactSize := some Tok.mintSize, errSize := errMint }
 @[inline] def baseMintSpec : AccountSpec (Fin n) := { minSize := Tok.mintSize, errSize := errMint }
 
-@[inline] def initHandler (slot time : UInt64) : Handler 1 (Fin 6) 24 (Bound × PoolSeen) Bound where
+@[inline] def initHandler (slot time : UInt64) : Handler 1 (Fin 7) 24 (Bound × PoolSeen) Bound where
   targets := fun _ => 0
-  specs := [(0, freshSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec), (5, baseMintSpec)]
+  specs := [(0, freshSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec), (6, baseMintSpec)]
   read := readInit time
   compute := fun (b, p) _ => do
     let look ← lookPool p b.flags (exponentOf b.dec (biasedWord b.unitByte))
@@ -335,10 +341,10 @@ structure Head where
   fields := fun _ _ _ b => initWrites slot time b
   event := fun _ _ b => ⟨0, b.look.spot, b.look.reserve, b.look.hopReserve, b.look.burnedBps⟩
 
-@[inline] def initHopHandler (slot time : UInt64) : Handler 1 (Fin 10) 24 (Bound × PoolSeen × PoolSeen) Bound where
+@[inline] def initHopHandler (slot time : UInt64) : Handler 1 (Fin 11) 24 (Bound × PoolSeen × PoolSeen) Bound where
   targets := fun _ => 0
-  specs := [(0, freshSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec), (5, baseMintSpec),
-    (6, poolSpec), (7, vaultSpec), (8, vaultSpec), (9, mintSpec)]
+  specs := [(0, freshSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec),
+    (5, poolSpec), (6, vaultSpec), (7, vaultSpec), (8, mintSpec), (10, baseMintSpec)]
   read := readInitHop time
   compute := fun (b, p, q) _ => do
     let look ← lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))
@@ -447,14 +453,14 @@ structure Step where
   Query.check ((← Query.ixLen) == 1) errData
   Query.check ((← Query.byte 0 Off.state) == kind) errKind
 
-@[inline] def readRefresh (time : UInt64) : Query (Fin 5) 1 (State × PoolSeen) := do
+@[inline] def readRefresh (time : UInt64) : Query (Fin 6) 1 (State × PoolSeen) := do
   kindIs kindPool
   Query.check (← Query.same (.account 1) (.field 0 Off.sourceA)) errPool
   let venues ← Query.word 0 Venue.word
   let p ← readVenue (venueIn venues Venue.first) 1 2 3 4 time
   return (← readState, p)
 
-@[inline] def readRefreshHop (time : UInt64) : Query (Fin 9) 1 (State × PoolSeen × PoolSeen) := do
+@[inline] def readRefreshHop (time : UInt64) : Query (Fin 10) 1 (State × PoolSeen × PoolSeen) := do
   kindIs kindHop
   Query.check (← Query.same (.account 1) (.field 0 Off.sourceA)) errPool
   Query.check (← Query.same (.account 5) (.field 0 Off.sourceB)) errPool
@@ -466,7 +472,7 @@ structure Step where
 /-- The exponent of an account that `Init` wrote. -/
 @[inline] def exponentIn (s : State) : UInt64 := exponentOf ((s.state >>> 16) &&& 0xFF) (biasedWord (s.unitWord &&& 0xFF))
 
-@[inline] def refreshHandler (time : UInt64) : Handler 1 (Fin 5) 1 (State × PoolSeen) Step where
+@[inline] def refreshHandler (time : UInt64) : Handler 1 (Fin 6) 1 (State × PoolSeen) Step where
   targets := fun _ => 0
   specs := [(0, priceSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec)]
   read := readRefresh time
@@ -476,7 +482,7 @@ structure Step where
   fields := fun _ _ _ r => stepWrites r
   event := fun _ slot r => ⟨2, r.mark, r.price, r.state, slot⟩
 
-@[inline] def refreshHopHandler (time : UInt64) : Handler 1 (Fin 9) 1 (State × PoolSeen × PoolSeen) Step where
+@[inline] def refreshHopHandler (time : UInt64) : Handler 1 (Fin 10) 1 (State × PoolSeen × PoolSeen) Step where
   targets := fun _ => 0
   specs := [(0, priceSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (4, mintSpec), (5, poolSpec),
     (6, vaultSpec), (7, vaultSpec), (8, mintSpec)]
@@ -636,12 +642,11 @@ def refreshPythEntry (input : Ptr) : SolanaM Unit := do
   unroll_entry (Handler.entryTimed (fun now => refreshPythHandler now.unixTime) Handler.getClockNow
     errAccounts input)
 
-/- One row an opcode, each with its number of accounts; the entry refuses an account named twice. Opcodes 0 to 3 are
-legs of four accounts (pool, two vaults, LP mint), the shape of both venues read today. A venue with another number of
-accounts for a leg takes new opcodes for its combinations of legs, so that these rows and what is proved of them stay. -/
+/- One row an opcode, each with its number of accounts; the entry refuses an account named twice. A pool takes four
+places whatever its venue, so a further venue changes neither these rows nor what is proved of them. -/
 def rows : CheckedDispatch.OpcodeRows :=
-  [(0, CheckedDispatch.exactly 6 initEntry), (1, CheckedDispatch.exactly 10 initHopEntry),
-   (2, CheckedDispatch.exactly 5 refreshEntry), (3, CheckedDispatch.exactly 9 refreshHopEntry),
+  [(0, CheckedDispatch.exactly 7 initEntry), (1, CheckedDispatch.exactly 11 initHopEntry),
+   (2, CheckedDispatch.exactly 6 refreshEntry), (3, CheckedDispatch.exactly 10 refreshHopEntry),
    (4, CheckedDispatch.exactly 2 initPythEntry), (5, CheckedDispatch.exactly 2 refreshPythEntry)]
 
 def entry (input : Ptr) : SolanaM Unit :=

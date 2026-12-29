@@ -130,15 +130,15 @@ fn what_init_refuses() {
     assert!(w.init(&other, 0, WORKING).is_err(), "quote not USDC");
     let p = pool(&mut w);
     let data = WORKING.data(0, 0);
-    assert!(w.create_and(data.clone(), World::init_accounts(&p, USDC)).is_err(), "USDC as the base");
-    assert!(w.create_and(data.clone(), World::init_accounts(&p, base)).is_err(), "another pool's mint");
+    assert!(w.create_and(data.clone(), World::init_accounts(&p, None, USDC)).is_err(), "USDC as the base");
+    assert!(w.create_and(data.clone(), World::init_accounts(&p, None, base)).is_err(), "another pool's mint");
     // the accounts of another pool in place of this pool's
     for i in 1..4 {
-        let mut rest = World::init_accounts(&p, p.coin_mint);
-        rest[i] = World::init_accounts(&good, base)[i].clone();
+        let mut rest = World::init_accounts(&p, None, p.coin_mint);
+        rest[i] = World::init_accounts(&good, None, base)[i].clone();
         assert!(w.create_and(data.clone(), rest).is_err(), "account {i} of another pool");
     }
-    let mut short = World::init_accounts(&p, p.coin_mint);
+    let mut short = World::init_accounts(&p, None, p.coin_mint);
     short.pop();
     assert!(w.create_and(data.clone(), short).is_err(), "an account too few");
     for unit in [-10i8, 19, 14, -7] {
@@ -155,12 +155,12 @@ fn what_init_refuses() {
     for (at, byte) in [(2, 1), (7, 1)] {
         let mut data = data.clone();
         data[at] = byte;
-        assert!(w.create_and(data, World::init_accounts(&p, p.coin_mint)).is_err(), "byte {at}");
+        assert!(w.create_and(data, World::init_accounts(&p, None, p.coin_mint)).is_err(), "byte {at}");
     }
     let mut long = data.clone();
     long.push(0);
-    assert!(w.create_and(long, World::init_accounts(&p, p.coin_mint)).is_err(), "25 bytes");
-    assert!(w.create_and(vec![6], World::init_accounts(&p, p.coin_mint)).is_err(), "no such instruction");
+    assert!(w.create_and(long, World::init_accounts(&p, None, p.coin_mint)).is_err(), "25 bytes");
+    assert!(w.create_and(vec![6], World::init_accounts(&p, None, p.coin_mint)).is_err(), "no such instruction");
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn the_price_account_is_new_and_signs() {
     let before = w.data(price);
     // a second Init, without the signature that only the creator has
     let data = WORKING.data(0, 0);
-    let ix = World::ix(data.clone(), price, false, World::init_accounts(&p, p.coin_mint));
+    let ix = World::ix(data.clone(), price, false, World::init_accounts(&p, None, p.coin_mint));
     assert!(w.send(&[ix], &[]).is_err());
     assert_eq!(w.data(price), before);
     for (owner, size, byte) in [(PRICE, SIZE, 1), (PRICE, SIZE + 8, 0), (Address::new_unique(), SIZE, 0)] {
@@ -180,13 +180,13 @@ fn the_price_account_is_new_and_signs() {
         let mut bytes = vec![0; size];
         bytes[0] = byte;
         w.put(at, owner, bytes);
-        let ix = World::ix(data.clone(), at, true, World::init_accounts(&p, p.coin_mint));
+        let ix = World::ix(data.clone(), at, true, World::init_accounts(&p, None, p.coin_mint));
         assert!(w.send(&[ix], &[&key]).is_err(), "owner {owner}, {size} bytes, first byte {byte}");
     }
     let key = solana_keypair::Keypair::new();
     let at = solana_signer::Signer::pubkey(&key);
     w.put(at, PRICE, vec![0; SIZE]);
-    let ix = World::ix(data, at, false, World::init_accounts(&p, p.coin_mint));
+    let ix = World::ix(data, at, false, World::init_accounts(&p, None, p.coin_mint));
     assert!(w.send(&[ix], &[]).is_err(), "no signature");
 }
 
@@ -210,6 +210,10 @@ fn what_a_refresh_refuses() {
         ix.accounts[1 + i] = World::refresh_ix(price, &q, None).accounts[1 + i].clone();
         assert!(w.send(&[ix], &[]).is_err(), "account {i} of another pool");
     }
+    // the shared place is not one of the pool's accounts again
+    let mut ix = World::refresh_ix(price, &p, None);
+    ix.accounts[5] = AccountMeta::new_readonly(p.pool, false);
+    assert!(w.send(&[ix], &[]).is_err(), "an account named twice");
     let mut ix = World::refresh_ix(price, &p, None);
     ix.data.push(0);
     assert!(w.send(&[ix], &[]).is_err(), "two bytes of data");
@@ -228,29 +232,43 @@ fn what_a_refresh_refuses() {
     assert_eq!((w.data(price), w.data(hop)), before);
 }
 
+/// No venue read today uses the shared place, so whatever stands there, a look writes the same.
+#[test]
+fn the_shared_place_is_not_read() {
+    let mut w = World::new();
+    let p = pool(&mut w);
+    let price = w.init(&p, 0, WORKING).unwrap();
+    w.rest();
+    let first = w.svm.clone();
+    w.refresh(price, &p, None).unwrap();
+    let plain = w.data(price);
+    for stranger in [USDC, p.coin_mint, Address::new_unique()] {
+        w.svm = first.clone();
+        let mut ix = World::refresh_ix(price, &p, None);
+        ix.accounts[5] = AccountMeta::new_readonly(stranger, false);
+        w.send(&[ix], &[]).unwrap();
+        assert_eq!(w.data(price), plain, "{stranger}");
+    }
+}
+
 #[test]
 fn either_side_may_be_usdc_or_wsol() {
     let mut w = World::new();
     let base = Address::new_unique();
     // base 5 decimals against USDC on the coin side: 4 tokens per dollar
     let p = w.pool((USDC, 6), (base, 5), Reserves::of(1_000_000_000, 400_000_000));
-    let price = w.create_and(WORKING.data(0, 0), World::init_accounts(&p, base)).unwrap();
+    let price = w.create_and(WORKING.data(0, 0), World::init_accounts(&p, None, base)).unwrap();
     assert_eq!((w.seen(price).mark, w.seen(price).reserve, w.data(price)[9]), (250_000, 1_000_000_000, 1));
     // base against wSOL on the coin side, wSOL / USDC with USDC on the coin side: 0.001 SOL at $100
     let first = w.pool((WSOL, 9), (base, 5), Reserves::of(1_000_000_000_000, 100_000_000_000));
     let sol = w.pool((USDC, 6), (WSOL, 9), Reserves::of(1_000_000_000_000, 10_000_000_000_000));
-    let price = w.create_and(WORKING.data(1, 0), {
-        let mut rest = World::init_accounts(&first, base);
-        rest.extend(sol.metas());
-        rest
-    }).unwrap();
+    let price = w.create_and(WORKING.data(1, 0), World::init_accounts(&first, Some(&sol), base)).unwrap();
     let s = w.seen(price);
     assert_eq!((s.mark, s.reserve, s.hop_reserve, w.data(price)[9]), (100_000, 100_000_000_000, 1_000_000_000_000, 3));
     // a base of USDC or wSOL through the hop is refused
     for base in [USDC, WSOL] {
         let first = w.pool((WSOL, 9), (base, 6), Reserves::of(1 << 40, 1 << 40));
-        let mut rest = World::init_accounts(&first, base);
-        rest.extend(sol.metas());
+        let rest = World::init_accounts(&first, Some(&sol), base);
         assert!(w.create_and(WORKING.data(1, 0), rest).is_err(), "{base}");
     }
 }

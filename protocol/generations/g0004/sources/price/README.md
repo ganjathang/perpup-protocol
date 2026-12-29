@@ -15,6 +15,12 @@ A pool is a Raydium AMM v4 or a Raydium CPMM pool, its **venue**: 0 or 1, one by
 and 234). `Init` takes it from the data (bytes 2 and 3; bytes 4 to 7 are 0), `Refresh` from the account. The two pools
 of one source may differ in it. A venue only decides how a pool is read; everything after it is the same.
 
+**Accounts.** A pool takes four places, whatever its venue: the pool, two vaults and the LP mint. Behind them stands
+one shared place for an account that both pools of a source may need; neither venue read today does. A place that the
+venue does not use is not read, and the venues in the price account, not the caller, decide which those are. Its account
+may be any that the instruction does not name elsewhere; the client takes programs that the packet names anyway: the
+price program, then Compute Budget, then the Token program.
+
 The price is in USDC millionths per `10^unit` whole tokens (`unit` from -9 to 18). The feed id is the base mint.
 For Pyth the base mint names the source: mint, feed id and push account (shard 0) are compiled in (`Ids.lean`),
 and no other combination is served.
@@ -172,6 +178,7 @@ or `RefreshHop` in a reached chain.
 | `has_past`, `past_counted` | any history `es` from a chain in which the program owned no account, a pool's price account at its end | `Past` lists the looks at the account among the instructions `es` that ran, in order, since the `Init` that opened it: every accepted refresh of it is in the list once, with its kind, and nothing else is. Such a list exists for every history, and run and seeding in the account are bounded by the counts in any such list |
 | `published_means` | the same history and list | Seeded: at some time `nInit` samples came in a row without a silence and without a cut by the cap. A run of `nMin`: at least so many samples since the last silence. A seeding outlasts a silence. Who sent the looks is not said |
 | `refresh_stores`, `refreshHop_stores` | accepted | 216 holds exactly the price that the look calculated from the very pools that the instruction was passed, and 224 the word of that look. Below slot 2^48 its upper bits are the slot of the call |
+| `shared_not_read`, `sharedHop_not_read` | any accounts | What a `Refresh` reads of the price account and the pools, and whether it is refused there, is the same whatever account stands in the shared place |
 | `venues_kept` | any unit byte and two venue bytes | A refresh takes from the word at 232 the venues that `Init` put there |
 | `reserves_are`, `cpmm_reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt (AMM v4) or less the three fees (CPMM), exactly. The burned share is rounded down and at most 10,000 |
 | `look_pool_is`, `look_hop_is` | the result of the function; the exponent, at most 19 (`exponent_of_state`) | Price and reserve as formulas, rounded down. With two pools the price is rounded down twice and lies less than `1 + usdc / sol` millionths below the exact quotient |

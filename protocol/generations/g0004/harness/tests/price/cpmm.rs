@@ -242,11 +242,11 @@ fn what_init_refuses_of_a_cpmm_pool() {
     // the quote side must be USDC, the base mint one of the two sides
     let p = pool(&mut w);
     let data = World::venue_data(WORKING, 0, &p, None);
-    assert!(w.create_and(data.clone(), World::init_accounts(&p, USDC)).is_err(), "USDC as the base");
-    assert!(w.create_and(data.clone(), World::init_accounts(&p, base)).is_err(), "another pool's mint");
+    assert!(w.create_and(data.clone(), World::init_accounts(&p, None, USDC)).is_err(), "USDC as the base");
+    assert!(w.create_and(data.clone(), World::init_accounts(&p, None, base)).is_err(), "another pool's mint");
     for i in 1..4 {
-        let mut rest = World::init_accounts(&p, p.coin_mint);
-        rest[i] = World::init_accounts(&good, base)[i].clone();
+        let mut rest = World::init_accounts(&p, None, p.coin_mint);
+        rest[i] = World::init_accounts(&good, None, base)[i].clone();
         assert!(w.create_and(data.clone(), rest).is_err(), "account {i} of another pool");
     }
 }
@@ -259,17 +259,17 @@ fn the_venue_is_the_pools_own() {
     for (p, other) in [(&cpmm, V4), (&v4, RAYDIUM_CPMM), (&cpmm, 2), (&v4, 2), (&cpmm, 255)] {
         let mut data = World::venue_data(WORKING, 0, p, None);
         data[2] = other;
-        assert!(w.create_and(data, World::init_accounts(p, p.coin_mint)).is_err(), "venue {other}");
+        assert!(w.create_and(data, World::init_accounts(p, None, p.coin_mint)).is_err(), "venue {other}");
     }
     // one pool has no hop venue
     let mut data = World::venue_data(WORKING, 0, &cpmm, None);
     data[3] = RAYDIUM_CPMM;
-    assert!(w.create_and(data, World::init_accounts(&cpmm, cpmm.coin_mint)).is_err(), "hop venue of one pool");
+    assert!(w.create_and(data, World::init_accounts(&cpmm, None, cpmm.coin_mint)).is_err(), "hop venue of one pool");
     // byte 4 is kept for a least active depth that no venue has yet; the bytes after it are zeros
     for i in 4..8 {
         let mut data = World::venue_data(WORKING, 0, &cpmm, None);
         data[i] = 1;
-        assert!(w.create_and(data, World::init_accounts(&cpmm, cpmm.coin_mint)).is_err(), "byte {i}");
+        assert!(w.create_and(data, World::init_accounts(&cpmm, None, cpmm.coin_mint)).is_err(), "byte {i}");
     }
     // the v4 base mint may not be one of Token-2022
     w.change(v4.coin_mint, |a| a.owner = TOKEN_2022);
@@ -299,13 +299,12 @@ fn either_side_of_a_cpmm_pool_may_be_usdc_or_wsol() {
     let mut w = World::new();
     let base = Address::new_unique();
     let p = w.cpmm((USDC, 6), (base, 5), Reserves::of(1_000_000_000, 400_000_000));
-    let price = w.create_and(World::venue_data(WORKING, 0, &p, None), World::init_accounts(&p, base)).unwrap();
+    let price = w.create_and(World::venue_data(WORKING, 0, &p, None), World::init_accounts(&p, None, base)).unwrap();
     assert_eq!((w.seen(price).mark, w.seen(price).reserve, w.data(price)[9]), (250_000, 1_000_000_000, 1));
     let first = w.cpmm((WSOL, 9), (base, 5), Reserves::of(1_000_000_000_000, 100_000_000_000));
     let sol = w.cpmm((USDC, 6), (WSOL, 9), Reserves::of(1_000_000_000_000, 10_000_000_000_000));
     let data = World::venue_data(WORKING, 0, &first, Some(&sol));
-    let mut rest = World::init_accounts(&first, base);
-    rest.extend(sol.metas());
+    let rest = World::init_accounts(&first, Some(&sol), base);
     let price = w.create_and(data, rest).unwrap();
     let s = w.seen(price);
     assert_eq!((s.mark, s.reserve, s.hop_reserve, w.data(price)[9]), (100_000, 100_000_000_000, 1_000_000_000_000, 3));

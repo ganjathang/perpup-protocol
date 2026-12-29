@@ -110,6 +110,8 @@ def key (i : UInt64) : Pubkey := ⟨i, 1, 2, 3⟩
 def program : Pubkey := key 99
 def price : Pubkey := key 1
 def base : Pubkey := key 50
+/-- An account for the shared place, which no venue read today uses. -/
+def shared : Pubkey := key 90
 
 def keyAt (off : UInt64) (k : Pubkey) : Contract.Words :=
   [(off, k.w0), (off + 8, k.w1), (off + 16, k.w2), (off + 24, k.w3)]
@@ -123,7 +125,8 @@ def others_ : List ChainAcct :=
     account (key 11) Ids.TOKEN 165 (keyAt 0 base ++ [(64, 1000000000000), (108, 1)]),
     account (key 12) Ids.TOKEN 165 (keyAt 0 Ids.USDC ++ [(64, 2000000000), (108, 1)]),
     account (key 13) Ids.TOKEN 82 [(36, 3000), (44, 0x109)],
-    account base Ids.TOKEN 82 [(36, 5), (44, 0x109)]]
+    account base Ids.TOKEN 82 [(36, 5), (44, 0x109)],
+    account shared systemProgId 0 []]
 
 def blank : ChainAcct := account price program 304 []
 
@@ -140,12 +143,12 @@ def dep : Deployment := .anyone program entry (fun _ => False) fun _ => False
 /-! ### `Init` -/
 
 def initMetas : List TxAccMeta :=
-  [⟨price, true⟩, ⟨key 10, false⟩, ⟨key 11, false⟩, ⟨key 12, false⟩, ⟨key 13, false⟩, ⟨base, false⟩]
+  [⟨price, true⟩, ⟨key 10, false⟩, ⟨key 11, false⟩, ⟨key 12, false⟩, ⟨key 13, false⟩, ⟨shared, false⟩, ⟨base, false⟩]
 def initData_ : ByteArray :=
   ⟨([0, 0, 0, 0, 0, 0, 0, 0] ++ u64ToLeBytes 0x0032009600010002 ++ u64ToLeBytes 0x01F4000500030002).toArray⟩
 
-def init : Attempt entry 0 6 :=
-  ExampleHistory.call entry program 0 6 made initMetas [price] initData_ (by decide)
+def init : Attempt entry 0 7 :=
+  ExampleHistory.call entry program 0 7 made initMetas [price] initData_ (by decide)
     ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 
 theorem init_ok : init.ok := by
@@ -180,10 +183,10 @@ theorem init_leaves : init.committed = update made [opened] := by
 def later : Chain := { update made [opened] with slot := 106, unixTimestamp := 1003 }
 
 def refreshMetas : List TxAccMeta :=
-  [⟨price, true⟩, ⟨key 10, false⟩, ⟨key 11, false⟩, ⟨key 12, false⟩, ⟨key 13, false⟩]
+  [⟨price, true⟩, ⟨key 10, false⟩, ⟨key 11, false⟩, ⟨key 12, false⟩, ⟨key 13, false⟩, ⟨shared, false⟩]
 
-def refresh : Attempt entry 2 5 :=
-  ExampleHistory.call entry program 2 5 later refreshMetas [] ⟨#[2]⟩ (by decide)
+def refresh : Attempt entry 2 6 :=
+  ExampleHistory.call entry program 2 6 later refreshMetas [] ⟨#[2]⟩ (by decide)
     ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 
 theorem refresh_ok : refresh.ok := by
@@ -221,7 +224,7 @@ theorem created : EntryStep dep start (.other systemProgId) made := by
 
 /-- **The premises of the statements about a refresh hold together**: a pool was bound by an accepted `Init` in a reached
 chain, and later in the same history an accepted `Refresh` of the same price account is a sample. -/
-theorem refresh_met : ∃ (dep : Deployment) (d : Attempt entry 0 6) (d' : Attempt entry 2 5), d.ok ∧ d'.ok ∧
+theorem refresh_met : ∃ (dep : Deployment) (d : Attempt entry 0 7) (d' : Attempt entry 2 6), d.ok ∧ d'.ok ∧
     Later dep d d' ∧ d'.key 0 = d.key 0 ∧ Reached entry dep d'.c ∧ d'.pid = dep.progId ∧
     Rested (before d') d'.c.slot d'.c.unixTimestamp := by
   have one : Reached entry dep init.c := ⟨rfl, by decide, start, _, starts_new, .entry created (.nil _)⟩

@@ -61,6 +61,9 @@ def call (slot time : UInt64) (others : List ChainAcct) (instruction : List UInt
 
 def new : ByteArray := ⟨Array.replicate 304 0⟩
 
+/-- An account for the shared place, which no venue read today uses. -/
+def spare : ChainAcct := account (key 90) systemProgId 0 []
+
 def bytes (w : UInt64) : List UInt8 := (List.range 8).map fun i => (w >>> UInt64.ofNat (8 * i)).toUInt8
 
 /-- Rests of 2 slots and 1 second, 150 slots until a run ends, a cap of 50 basis points; 2 samples to publish and 3 to
@@ -79,9 +82,9 @@ def seen (data : Option ByteArray) : Option (UInt64 × UInt64 × UInt64 × UInt6
 def base : Pubkey := key 50
 def direct (pc : UInt64) : List ChainAcct := pool 10 base Ids.USDC 9 6 1000000000000 pc
 
-def opened : Option ByteArray := call 100 1000 (direct 2000000000 ++ [mint base 5 9]) (head 0 ++ parameters) new
+def opened : Option ByteArray := call 100 1000 (direct 2000000000 ++ [spare, mint base 5 9]) (head 0 ++ parameters) new
 def look (slot time pc : UInt64) (data : Option ByteArray) : Option ByteArray :=
-  data.bind (call slot time (direct pc) [2])
+  data.bind (call slot time (direct pc ++ [spare]) [2])
 
 def second := look 104 1002 2000000000 (look 102 1001 2000000000 opened)
 def third := look 106 1003 2000000000 second
@@ -100,8 +103,8 @@ def higher := look 110 1005 2200000000 (look 108 1004 2200000000 third)
 -- After a silence the run starts again, and `M` and the price stay.
 #guard seen (look 400 1100 2200000000 third) == some (0, 1, 2000000, 2200000, 2000000, 1000, 200000)
 -- Another pool is refused, and so is a price account that was opened before.
-#guard (third.bind (call 110 1005 (pool 30 base Ids.USDC 9 6 1000000000000 2000000000) [2])).isNone
-#guard (third.bind (call 110 1005 (direct 2000000000 ++ [mint base 5 9]) (head 0 ++ parameters))).isNone
+#guard (third.bind (call 110 1005 (pool 30 base Ids.USDC 9 6 1000000000000 2000000000 ++ [spare]) [2])).isNone
+#guard (third.bind (call 110 1005 (direct 2000000000 ++ [spare, mint base 5 9]) (head 0 ++ parameters))).isNone
 
 /-- The state after the third look is sound at its slot. -/
 theorem sound_met : Sound 106 ⟨0x0000000301090000, 2000000, 2000000, 106, 1003, 0x0032009600010002, 0x01F4000500030002, 0,
@@ -120,9 +123,9 @@ def cpmmPool (pc : UInt64) : List ChainAcct :=
     vault (key 41) base 1000000000007, vault (key 42) Ids.USDC (pc + 7), mint (key 43) 3000 9]
 
 def openedCpmm : Option ByteArray :=
-  call 100 1000 (cpmmPool 2000000000 ++ [mint base 5 9]) ([0, 0, 1, 0, 0, 0, 0, 0] ++ parameters) new
+  call 100 1000 (cpmmPool 2000000000 ++ [spare, mint base 5 9]) ([0, 0, 1, 0, 0, 0, 0, 0] ++ parameters) new
 def lookCpmm (slot time : UInt64) (data : Option ByteArray) : Option ByteArray :=
-  data.bind (call slot time (cpmmPool 2000000000) [2])
+  data.bind (call slot time (cpmmPool 2000000000 ++ [spare]) [2])
 
 def thirdCpmm := lookCpmm 106 1003 (lookCpmm 104 1002 (lookCpmm 102 1001 openedCpmm))
 
@@ -131,17 +134,17 @@ def thirdCpmm := lookCpmm 106 1003 (lookCpmm 104 1002 (lookCpmm 102 1001 openedC
 -- The venue stands beside the unit.
 #guard openedCpmm.map (fun a => byteArrayReadU64 a 232) == some 0x100
 -- The AMM v4 pool is not read as this account's source, nor a CPMM pool without its venue.
-#guard (openedCpmm.bind (call 102 1001 (direct 2000000000) [2])).isNone
-#guard (call 100 1000 (cpmmPool 2000000000 ++ [mint base 5 9]) (head 0 ++ parameters) new).isNone
+#guard (openedCpmm.bind (call 102 1001 (direct 2000000000 ++ [spare]) [2])).isNone
+#guard (call 100 1000 (cpmmPool 2000000000 ++ [spare, mint base 5 9]) (head 0 ++ parameters) new).isNone
 
 /-! ### Two pools: 1,000 tokens with 6 decimals against 5 wSOL, and wSOL at 100 USDC. The base is the pc side. -/
 
 def far : List ChainAcct := pool 10 Ids.WSOL base 9 6 5000000000 1000000000
 def hop : List ChainAcct := pool 20 Ids.WSOL Ids.USDC 9 6 1000000000 100000000
 
-def openedHop : Option ByteArray := call 100 1000 (far ++ [mint base 5 6] ++ hop) (head 1 ++ parameters) new
+def openedHop : Option ByteArray := call 100 1000 (far ++ hop ++ [spare, mint base 5 6]) (head 1 ++ parameters) new
 def lookBoth (slot time : UInt64) (data : Option ByteArray) : Option ByteArray :=
-  data.bind (call slot time (far ++ hop) [3])
+  data.bind (call slot time (far ++ hop ++ [spare]) [3])
 
 #guard seen openedHop == some (0, 0, 500000, 500000, 0, 0, 0)
 #guard seen (lookBoth 106 1003 (lookBoth 104 1002 (lookBoth 102 1001 openedHop))) ==

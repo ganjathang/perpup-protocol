@@ -3,6 +3,7 @@
 
 // Instructions of the pool price program. Data and account lists as `sources/price/PerpUpG0004/Price/Program.lean`
 // states them.
+import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from '../addresses.mjs';
 import {pack, unpack} from '../bytes.mjs';
 import {payer, readonly, writable} from './metas.mjs';
 
@@ -23,11 +24,30 @@ export function poolAccounts({address, venue, data}) {
   return [address, ...[layout.coinVault, layout.pcVault, layout.lpMint].map(at => unpack('key', data, at))];
 }
 
-const listed = pool => {
+/**
+ * `places` with every `null`, a place that the program does not read, filled with a program that the packet already
+ * names: the price program, then Compute Budget, then the Token program, each at most once and none that the
+ * instruction already has, because the program refuses an account named twice.
+ */
+export function filled(priceProgram, places) {
+  const taken = new Set(places);
+  const spare = [priceProgram, COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM].filter(program => !taken.has(program));
+  return places.map(place => {
+    const address = place ?? spare.shift();
+    if (!address) throw new Error('no program is left to fill an unused place');
+    return address;
+  });
+}
+
+/** The four places of one pool. */
+const placesOf = pool => {
   const accounts = poolAccounts(pool);
   if (!accounts) throw new Error(`${pool.address} is no pool of venue ${pool.venue}`);
-  return accounts.map(readonly);
+  return accounts;
 };
+/** The places of the pool and of the hop pool, and the shared one, which neither venue read today uses. */
+const sources = (priceProgram, pool, hop) =>
+  filled(priceProgram, [...placesOf(pool), ...(hop ? placesOf(hop) : []), null]).map(readonly);
 
 /**
  * `Init` of one pool against USDC, or with `hop` (wSOL / USDC) `InitHop`. `price` is a new account of 304 bytes owned
@@ -35,7 +55,7 @@ const listed = pool => {
  */
 export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampling}) => ({
   programId: priceProgram,
-  keys: [payer(price), ...listed(pool), readonly(baseMint), ...(hop ? listed(hop) : [])],
+  keys: [payer(price), ...sources(priceProgram, pool, hop), readonly(baseMint)],
   data: pack(['u8', hop ? PRICE_OP.initHop : PRICE_OP.init], ['i8', unit], ['u8', pool.venue], ['u8', hop?.venue ?? 0],
     ['bytes:4', [0, 0, 0, 0]], ...['restSlots', 'restSeconds', 'gapSlots', 'capBps', 'nMin', 'nInit', 'confFloorBps', 'confCapBps']
       .map(name => ['u16', sampling[name]])),
@@ -44,7 +64,7 @@ export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampl
 /** `Refresh` of one pool, or with `hop` `RefreshHop`. Anyone may send it. */
 export const refreshPrice = ({priceProgram, price, pool, hop}) => ({
   programId: priceProgram,
-  keys: [writable(price), ...listed(pool), ...(hop ? listed(hop) : [])],
+  keys: [writable(price), ...sources(priceProgram, pool, hop)],
   data: pack(['u8', hop ? PRICE_OP.refreshHop : PRICE_OP.refresh]),
 });
 

@@ -30,14 +30,14 @@ structure LookCall {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (x : Lo
   looks : Looks (before d) x d.c.slot d.c.unixTimestamp r most low high
   wrote : newData d 0 = applyWordsBytes (dataOf d 0) (stepWrites r).words
 
-theorem refresh_looks {dep : Deployment} (d : Attempt entry 2 5) (reached : Reached entry dep d.c)
+theorem refresh_looks {dep : Deployment} (d : Attempt entry 2 6) (reached : Reached entry dep d.c)
     (ours : d.pid = dep.progId) (ok : d.ok) : ∃ p x r most low high,
       Refreshed d p x r most low high ∧ LookCall d x r most low high := by
   obtain ⟨p, x, r, most, low, high, h⟩ := refresh_did d ok
   have sound := sound_of_reached reached ours h.changes h.marker (by rw [h.kind]; decide)
   exact ⟨p, x, r, most, low, high, h, h.changes.size, sound, h.step, refresh_new h⟩
 
-theorem refreshHop_looks {dep : Deployment} (d : Attempt entry 3 9) (reached : Reached entry dep d.c)
+theorem refreshHop_looks {dep : Deployment} (d : Attempt entry 3 10) (reached : Reached entry dep d.c)
     (ours : d.pid = dep.progId) (ok : d.ok) : ∃ p q x r most low high,
       HopRefreshed d p q x r most low high ∧ LookCall d x r most low high := by
   obtain ⟨p, q, x, r, most, low, high, h⟩ := refreshHop_did d ok

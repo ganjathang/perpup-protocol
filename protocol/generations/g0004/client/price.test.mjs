@@ -4,8 +4,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {VENUE, initPrice, poolAccounts, refreshPrice} from './instructions/price.mjs';
+import {VENUE, filled, initPrice, poolAccounts, refreshPrice} from './instructions/price.mjs';
 import {priceSource} from './price-steps.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('../harness/fixtures/price_accounts.json', import.meta.url)));
@@ -30,14 +31,23 @@ test('Init takes the venues in bytes 2 and 3 and the pools in order', () => {
   const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5, confCapBps: 500};
   const base = fixtures['near.mintCoin'].address;
   const one = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: base, unit: -1, sampling});
-  assert.deepEqual(keys(one), [PRICE, ...poolAccounts(near), base]);
+  // the shared place is filled with the price program, which the packet names anyway
+  assert.deepEqual(keys(one), [PRICE, ...poolAccounts(near), PROGRAM, base]);
   assert.equal(one.data.toString('hex'), '00ff0100000000001000040096003200' + '04005a000500f401');
   assert.deepEqual([one.keys[0].isSigner, one.keys[0].isWritable], [true, true]);
   const two = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, hop: solUsdc, baseMint: base, unit: 0, sampling});
-  assert.deepEqual(keys(two), [PRICE, ...poolAccounts(near), base, ...poolAccounts(solUsdc)]);
+  assert.deepEqual(keys(two), [PRICE, ...poolAccounts(near), ...poolAccounts(solUsdc), PROGRAM, base]);
   assert.equal(two.data.subarray(0, 8).toString('hex'), '0100010000000000');
   assert.throws(() => initPrice({priceProgram: PROGRAM, price: PRICE, pool: {...near, venue: 0}, baseMint: base, unit: 0, sampling}),
     /is no pool of venue 0/);
+});
+
+test('unused places of two pools are filled with three programs in a fixed order', () => {
+  assert.deepEqual(filled(PROGRAM, ['a', 'b', 'c', null, 'd', 'e', 'f', null, null]),
+    ['a', 'b', 'c', PROGRAM, 'd', 'e', 'f', COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM]);
+  // one that the instruction already has is passed over
+  assert.deepEqual(filled(PROGRAM, [TOKEN_PROGRAM, null, null]), [TOKEN_PROGRAM, PROGRAM, COMPUTE_BUDGET_PROGRAM]);
+  assert.throws(() => filled(PROGRAM, [null, null, null, null]), /no program is left/);
 });
 
 test('a price record is looked at through the venues that it names', async () => {

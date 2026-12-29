@@ -125,24 +125,24 @@ theorem checkBaseMint_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {mint
   obtain ⟨which, state⟩ := h
   refine ⟨which.imp id fun h => ⟨by simpa using h.1, h.2⟩, state⟩
 
-/-- What the first five accounts behind the price account are at `Init`: a pool of the venue that the data names, with
-its own vaults and LP mint, whose two mints are the base mint, account 5, and `quote`. `b` names them and holds the
+/-- What the accounts of `Init` are: a pool of the venue that the data names, with
+its own vaults and LP mint, whose two mints are the base mint, account `mint`, and `quote`. `b` names them and holds the
 parameters. -/
-structure FirstPool {n : Nat} (x : Inputs (Fin (n + 6))) (time : UInt64) (quote : Pubkey) (quoteDec flag : UInt64)
-    (b : Bound) (p : PoolSeen) : Prop where
+structure FirstPool {n : Nat} (x : Inputs (Fin (n + 7))) (baseMint : Fin (n + 7)) (time : UInt64) (quote : Pubkey)
+    (quoteDec flag : UInt64) (b : Bound) (p : PoolSeen) : Prop where
   asked : Asked x.ix b.unitByte b.venue b.hopVenue b.params
   pool : LegIs x b.venue 1 2 3 4 time p
   poolA : b.poolA = x.key 1
-  mint : b.mint = x.key 5
-  mintProgram : BaseMint x b.venue 5
-  mintState : byteArrayRead (x.acct 5).data 45 = 1
-  sides : Sides b.venue (x.acct 1).data (x.key 5) quote flag b.dec quoteDec
-  decimals : (byteArrayRead (x.acct 5).data 44).toUInt64 = b.dec
+  mint : b.mint = x.key baseMint
+  mintProgram : BaseMint x b.venue baseMint
+  mintState : byteArrayRead (x.acct baseMint).data 45 = 1
+  sides : Sides b.venue (x.acct 1).data (x.key baseMint) quote flag b.dec quoteDec
+  decimals : (byteArrayRead (x.acct baseMint).data 44).toUInt64 = b.dec
   exponent : exponentFits b.dec (biasedWord b.unitByte) = true
 
-theorem readInit_ok {x : Inputs (Fin 6)} {b : Bound} {p : PoolSeen} {time : UInt64}
+theorem readInit_ok {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {time : UInt64}
     (h : (readInit time).eval x = .ok (b, p)) :
-    FirstPool (n := 0) x time Ids.USDC 6 b.flags b p ∧ b.kind = 0 ∧ b.poolB = ⟨0, 0, 0, 0⟩ ∧ b.hopVenue = 0 := by
+    FirstPool (n := 0) x 6 time Ids.USDC 6 b.flags b p ∧ b.kind = 0 ∧ b.poolB = ⟨0, 0, 0, 0⟩ ∧ b.hopVenue = 0 := by
   unfold readInit at h
   rw [Query.query_bind] at h
   obtain ⟨⟨head, params⟩, data, h⟩ := h
@@ -161,11 +161,11 @@ theorem flag_up (c : Bool) : pick c 2 0 = pick c 1 0 <<< 1 := by
   cases c
   all_goals rfl
 
-theorem readInitHop_ok {x : Inputs (Fin 10)} {b : Bound} {p q : PoolSeen} {time : UInt64}
+theorem readInitHop_ok {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {time : UInt64}
     (h : (readInitHop time).eval x = .ok (b, p, q)) :
-    ∃ first hop, FirstPool (n := 4) x time Ids.WSOL 9 first b p ∧ LegIs x b.hopVenue 6 7 8 9 time q ∧
-      Sides b.hopVenue (x.acct 6).data Ids.WSOL Ids.USDC hop 9 6 ∧ b.flags = first ||| (hop <<< 1) ∧ b.kind = 1 ∧
-      b.poolB = x.key 6 ∧ x.key 5 ≠ Ids.USDC ∧ x.key 5 ≠ Ids.WSOL := by
+    ∃ first hop, FirstPool (n := 4) x 10 time Ids.WSOL 9 first b p ∧ LegIs x b.hopVenue 5 6 7 8 time q ∧
+      Sides b.hopVenue (x.acct 5).data Ids.WSOL Ids.USDC hop 9 6 ∧ b.flags = first ||| (hop <<< 1) ∧ b.kind = 1 ∧
+      b.poolB = x.key 5 ∧ x.key 10 ≠ Ids.USDC ∧ x.key 10 ≠ Ids.WSOL := by
   unfold readInitHop at h
   rw [Query.query_bind] at h
   obtain ⟨⟨head, params⟩, data, h⟩ := h
@@ -180,10 +180,10 @@ theorem readInitHop_ok {x : Inputs (Fin 10)} {b : Bound} {p q : PoolSeen} {time 
   simp only [firstMint_picked, secondMint_picked] at pair hopPair other hopDec hopOther dec fits ⊢
   have turn (k : Pubkey) : decide (Ids.WSOL = k) = decide (k = Ids.WSOL) := decide_eq_decide.mpr eq_comm
   have hop := sides (base := Ids.WSOL) (quote := Ids.USDC) (quoteDec := 6)
-    (d0 := firstDec head.hopVenue (x.acct 6).data) (d1 := secondDec head.hopVenue (x.acct 6).data)
+    (d0 := firstDec head.hopVenue (x.acct 5).data) (d1 := secondDec head.hopVenue (x.acct 5).data)
     (hopPair.imp (fun h => ⟨h.1.symm, h.2⟩) (fun h => ⟨h.1.symm, h.2⟩)) (turn _ ▸ hopOther)
-  rw [turn, show pick (decide (secondMint head.hopVenue (x.acct 6).data = Ids.WSOL))
-    (secondDec head.hopVenue (x.acct 6).data) (firstDec head.hopVenue (x.acct 6).data) = 9 from hopDec] at hop
+  rw [turn, show pick (decide (secondMint head.hopVenue (x.acct 5).data = Ids.WSOL))
+    (secondDec head.hopVenue (x.acct 5).data) (firstDec head.hopVenue (x.acct 5).data) = 9 from hopDec] at hop
   refine ⟨_, _, ⟨initData_ok data, readVenue_ok pool, by trivial, by trivial, program, state, sides pair other, dec, fits⟩,
     readVenue_ok hopPool, hop, ?_, by trivial, by trivial, by simpa using notUsdc, by simpa using notSol⟩
   · exact congrArg (_ ||| ·) (flag_up _)

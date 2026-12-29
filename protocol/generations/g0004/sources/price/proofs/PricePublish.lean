@@ -193,11 +193,11 @@ at the price account `k` among them since its `Init`, the latest first. Every st
 * `elsewhere`, `other`, `reap`, `time`: a call of this program for another price account, an instruction of another
   program, the end of a transaction, time. Nothing is added. -/
 inductive Past (dep : Deployment) (c₀ : Chain) (k : Pubkey) : List TxEntry → Chain → List Kind → Prop
-  | opened {op : UInt8} {n : Nat} {es : List TxEntry} (d : Attempt entry op (n + 1)) : op = 0 ∧ n = 5 ∨ op = 1 ∧ n = 9 →
+  | opened {op : UInt8} {n : Nat} {es : List TxEntry} (d : Attempt entry op (n + 1)) : op = 0 ∧ n = 6 ∨ op = 1 ∧ n = 10 →
       HistoryPath (EntryStep dep) c₀ es d.c → Stepped dep d → d.ok → d.key 0 = k →
       Past dep c₀ k (es ++ [entryOf d]) d.committed []
   | looked {op : UInt8} {n : Nat} {es : List TxEntry} {kinds : List Kind} (d : Attempt entry op (n + 1)) {x : Looked}
-      {r : Price.Step} {most low high : UInt64} : Past dep c₀ k es d.c kinds → op = 2 ∧ n = 4 ∨ op = 3 ∧ n = 8 →
+      {r : Price.Step} {most low high : UInt64} : Past dep c₀ k es d.c kinds → op = 2 ∧ n = 5 ∨ op = 3 ∧ n = 9 →
       Stepped dep d → d.ok → d.key 0 = k → LookCall d x r most low high →
       Past dep c₀ k (es ++ [entryOf d]) d.committed
         (kindOf (before d) x.spot d.c.slot d.c.unixTimestamp most :: kinds)
@@ -249,7 +249,7 @@ theorem left_there {dep : Deployment} {op : UInt8} {n : Nat} {d : Attempt entry 
   · unfold newData
     rw [one.after]
 
-theorem opened_state {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (is : op = 0 ∧ n = 5 ∨ op = 1 ∧ n = 9)
+theorem opened_state {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (is : op = 0 ∧ n = 6 ∨ op = 1 ∧ n = 10)
     (ok : d.ok) : ∃ words, ChangesOne d words ∧ byteArrayReadU32 (dataOf d 0) 0 = 0 ∧ Opened (newData d 0) ∧
       byteArrayRead (newData d 0) 8 ≠ 2 ∧
       ((∀ i, i < (dataOf d 0).size → byteArrayRead (dataOf d 0) i = 0) → Counted (stateOf (newData d 0)) []) := by
@@ -275,7 +275,7 @@ theorem opened_state {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (is :
     refine ⟨words, one, blank.2, ⟨names.size, names.marker⟩, by rw [names.kind]; decide, ?_⟩
     exact counted one.size (.inr kind) (hop_flags pool.sides sides flags) pool.exponent pool.asked.fit fits data
 
-theorem looked_one {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (is : op = 2 ∧ n = 4 ∨ op = 3 ∧ n = 8)
+theorem looked_one {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (is : op = 2 ∧ n = 5 ∨ op = 3 ∧ n = 9)
     (ok : d.ok) : ∃ words, ChangesOne d words := by
   rcases is with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · obtain ⟨words, -, one⟩ := changes_one_account (op := 2) (by decide) d ok
