@@ -120,6 +120,14 @@ theorem quotient_up_exact (a b d : UInt64) (hd : 0 < d.toNat) (fits : a.toNat * 
 /-- What stays in the pool for a position of value `V`: 3.33 times the value, rounded up. -/
 def reserveOf (V : Nat) : Nat := (V * 33300 + 9999) / 10000
 
+/-- `a x b / d`, rounded up, and at most the largest word. -/
+def scaled (a b d : Nat) : Nat := min (2 ^ 64 - 1) ((a * b + d - 1) / d)
+
+/-- What stays while anything is open: four times the larger open side or two and a half times the ceiling per side, whichever is
+    more, both at the mark. -/
+def openReserveOf (side ceiling mark : Nat) : Nat :=
+  max (scaled (scaled side mark 1000000) 40000 10000) (scaled (scaled ceiling mark 1000000) 25000 10000)
+
 /-- The free quote: capital `F`, as far as equity `E` stays above the margin `I` and above the reserve `K`. -/
 def available (F E I K : Nat) : Nat := min (min F (E - I)) (E - K)
 
@@ -305,11 +313,91 @@ theorem reserve_exact (V : UInt64) (fits : V.toNat * 33300 ≤ (2 ^ 64 - 1) * 10
   rw [quotient_up_exact V 33300 10000 (by rw [b]; decide) (by rw [a, b]; exact fits), a, b]
   omega
 
-/-- What the program takes for free is the rule, for the reserve as the program computes it. -/
-theorem available_exact (F E I V : UInt64) :
-    (availableQuote F E I V).toNat = available F.toNat E.toNat I.toNat (reserveFor V).toNat := by
+/-- **`scaledUp` is the quotient rounded up, or the largest word where that does not fit.** There is no premise about the
+    amounts. -/
+theorem scaled_exact (a b d : UInt64) (hd : 0 < d.toNat) : (scaledUp a b d).toNat = scaled a.toNat b.toNat d.toNat := by
+  have ex := product_exact a b
+  have dl := d.toNat_lt
+  have top : (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 := rfl
+  unfold scaledUp scaled
+  by_cases big : productHigh a b ≥ d
+  · have ge : d.toNat ≤ (productHigh a b).toNat := UInt64.le_iff_toNat_le.mp big
+    have : 2 ^ 64 - 1 ≤ (a.toNat * b.toNat + d.toNat - 1) / d.toNat := by
+      rw [Nat.le_div_iff_mul_le hd]
+      have := Nat.mul_le_mul_right (2 ^ 64) ge
+      omega
+    simp only [big, ite_true, top]
+    omega
+  have lt : (productHigh a b).toNat < d.toNat := Nat.lt_of_not_le fun h => big (UInt64.le_iff_toNat_le.mpr h)
+  have small : a.toNat * b.toNat / d.toNat < 2 ^ 64 := by
+    rw [Nat.div_lt_iff_lt_mul hd, ← ex]
+    have := (a * b).toNat_lt
+    have := Nat.mul_le_mul_right (2 ^ 64) lt
+    omega
+  have q := quotient_exact a b d hd small
+  have dm := Nat.div_add_mod (a.toNat * b.toNat) d.toNat
+  have rl := Nat.mod_lt (a.toNat * b.toNat) hd
+  have wrapped : (quotient a b d * d == a * b) = decide (a.toNat * b.toNat % d.toNat = 0) := by
+    rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq, ← UInt64.toNat_inj, UInt64.toNat_mul, UInt64.toNat_mul, q,
+      Nat.mul_comm _ d.toNat]
+    generalize d.toNat * (a.toNat * b.toNat / d.toNat) = m at *
+    omega
+  have last : (quotient a b d == 0xffffffffffffffff) = decide (a.toNat * b.toNat / d.toNat = 2 ^ 64 - 1) := by
+    rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq, ← UInt64.toNat_inj, q, top]
+  simp only [big, ite_false, wrapped, last, Bool.or_eq_true, decide_eq_true_eq]
+  have up : a.toNat * b.toNat % d.toNat = 0 → (a.toNat * b.toNat + d.toNat - 1) / d.toNat = a.toNat * b.toNat / d.toNat := fun z => by
+    rw [Nat.div_eq_iff hd, Nat.mul_comm _ d.toNat]; omega
+  have up' : a.toNat * b.toNat % d.toNat ≠ 0 → (a.toNat * b.toNat + d.toNat - 1) / d.toNat = a.toNat * b.toNat / d.toNat + 1 := fun z => by
+    rw [Nat.div_eq_iff hd, Nat.add_mul, Nat.mul_comm _ d.toNat]; omega
+  by_cases r0 : a.toNat * b.toNat % d.toNat = 0
+  · rw [ite_eq_left (.inl r0), q, up r0]; omega
+  by_cases l : a.toNat * b.toNat / d.toNat = 2 ^ 64 - 1
+  · rw [ite_eq_left (.inr l), q, up' r0]; omega
+  · rw [ite_eq_right (by simp [r0, l]), up' r0, UInt64.toNat_add, q, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]; omega
+
+/-- Below the largest word nothing is lost by it. -/
+theorem scaled_covers {a b d : Nat} (hd : 0 < d) (h : scaled a b d < 2 ^ 64 - 1) : a * b ≤ scaled a b d * d := by
+  unfold scaled at *
+  have e : min (2 ^ 64 - 1) ((a * b + d - 1) / d) = (a * b + d - 1) / d := by omega
+  rw [e]
+  have dm := Nat.div_add_mod (a * b + d - 1) d
+  have rl := Nat.mod_lt (a * b + d - 1) hd
+  rw [Nat.mul_comm] at dm
+  omega
+
+/-- The program's reserve for what is open is the rule's, for all words. -/
+theorem open_reserve_exact (side ceiling mark : UInt64) :
+    (openReserve side ceiling mark).toNat = openReserveOf side.toNat ceiling.toNat mark.toNat := by
+  have p : Policy.POS_SCALE.toNat = 1000000 := rfl
+  have b : Policy.BPS.toNat = 10000 := rfl
+  have o : Policy.LP_RESERVE_OPEN_BPS.toNat = 40000 := rfl
+  have c : Policy.LP_RESERVE_CEILING_BPS.toNat = 25000 := rfl
+  have used := scaled_exact (scaledUp side mark Policy.POS_SCALE) Policy.LP_RESERVE_OPEN_BPS Policy.BPS (by decide)
+  have room := scaled_exact (scaledUp ceiling mark Policy.POS_SCALE) Policy.LP_RESERVE_CEILING_BPS Policy.BPS (by decide)
+  rw [scaled_exact side _ _ (by decide), p, b, o] at used
+  rw [scaled_exact ceiling _ _ (by decide), p, b, c] at room
+  unfold openReserve openReserveOf
+  simp only [UInt64.lt_iff_toNat_lt]
+  split <;> omega
+
+/-- **What a reserve below the largest word covers**: four times the value of the larger open side, and two and a half times that of
+    the ceiling. The mark is the price of 1,000,000 contracts. -/
+theorem open_reserve_covers {side ceiling mark : Nat} (h : openReserveOf side ceiling mark < 2 ^ 64 - 1) :
+    4 * (side * mark) ≤ openReserveOf side ceiling mark * 1000000 ∧
+      5 * (ceiling * mark) ≤ 2 * (openReserveOf side ceiling mark * 1000000) := by
+  unfold openReserveOf at *
+  have h1 : scaled (scaled side mark 1000000) 40000 10000 < 2 ^ 64 - 1 := by omega
+  have h2 : scaled (scaled ceiling mark 1000000) 25000 10000 < 2 ^ 64 - 1 := by omega
+  have c1 := scaled_covers (by decide) h1
+  have c2 := scaled_covers (by decide) h2
+  have d1 := scaled_covers (a := side) (b := mark) (d := 1000000) (by decide) (by omega)
+  have d2 := scaled_covers (a := ceiling) (b := mark) (d := 1000000) (by decide) (by omega)
+  omega
+
+/-- What the program takes for free is the rule. -/
+theorem available_exact (F E I K : UInt64) :
+    (availableQuote F E I K).toNat = available F.toNat E.toNat I.toNat K.toNat := by
   unfold availableQuote available
-  generalize reserveFor V = K
   have low (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
     by_cases l : a ≤ b
     · have l' := UInt64.le_iff_toNat_le.mp l
@@ -637,7 +725,7 @@ structure Request where
   owedQuote : Nat
   owedShares : Nat
 
-/-- One pool with its escrows. `value` is what its position is worth at the mark. `income` is the fee income in Core's reward pot. `buffer` is the
+/-- One pool with its escrows. `reserve` is what must stay in it: a pool value that the model takes as given. `income` is the fee income in Core's reward pot. `buffer` is the
     market's buffer pot while the market is not resolved, `returned` the same money from the resolution on,
     until a fee settlement takes it into the pool's capital, and `taken` what settlements took. `taken` is
     a record of the model alone. -/
@@ -648,7 +736,7 @@ structure State where
   free : Nat
   margin : Nat
   initial : Nat
-  value : Nat
+  reserve : Nat
   profit : Nat
   /-- The buffer of the market, which is the pool's only after resolution. A joiner pays for it. -/
   buffer : Nat
@@ -667,7 +755,7 @@ structure State where
   requests : List Request
 
 def State.equity (s : State) : Nat := s.free + s.margin
-def State.quote (s : State) : Nat := available s.free s.equity s.initial (reserveOf s.value)
+def State.quote (s : State) : Nat := available s.free s.equity s.initial s.reserve
 
 /-- Fee settlement: the LP part and the whole released buffer become pool capital. -/
 def settleFees (s : State) : State :=
@@ -751,7 +839,7 @@ def unfilled (s : State) (r : Request) : Bool := if r.deposit then depositReturn
     with Core. A refusal is `none`. Evidence, valuation and Core's freshness are given as flags. -/
 inductive Action
   /-- Trading and Core operations before the resolution; fee income only grows. -/
-  | market (free margin initial value profit fees buffer : Nat)
+  | market (free margin initial reserve profit fees buffer : Nat)
   | windDown
   | resolve
   /-- The last resolved claim: the pool is paid `claimed` of its gain and its margin is free again. What
@@ -781,14 +869,14 @@ def isOutside : Action → Bool
 def find (s : State) (id : Nat) : Option Request := s.requests.find? (fun r => r.id == id)
 
 def step (s : State) : Action → Option State
-  | .market free margin initial value profit fees buffer =>
-    if s.swept = true ∨ s.phase = .resolved then none else some { s with free, margin, initial, value, profit, buffer, income := s.income + fees }
+  | .market free margin initial reserve profit fees buffer =>
+    if s.swept = true ∨ s.phase = .resolved then none else some { s with free, margin, initial, reserve, profit, buffer, income := s.income + fees }
   | .windDown => if s.phase = .active then some { s with phase := .windDown } else none
   | .resolve =>
     if s.phase = .windDown then some { s with phase := .resolved, returned := s.returned + s.buffer, buffer := 0 } else none
   | .sweep claimed fees =>
     if s.phase = .resolved ∧ s.swept = false then
-      some { s with swept := true, free := s.free + s.margin + claimed, margin := 0, initial := 0, value := 0, profit := 0, income := s.income + fees }
+      some { s with swept := true, free := s.free + s.margin + claimed, margin := 0, initial := 0, reserve := 0, profit := 0, income := s.income + fees }
     else none
   | .donate d m f =>
     if s.shareEscrow + m ≤ s.supply then
@@ -1014,7 +1102,7 @@ theorem executeRedemption_inv {s : State} (h : Inv s) {r : Request} (mem : r ∈
 /-- **TH-23.** Every step keeps the invariant: escrows and counters. -/
 theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) : Inv t := by
   cases a with
-  | market free margin initial value profit fees buffer =>
+  | market free margin initial reserve profit fees buffer =>
     simp only [step] at e; split at e
     · cases e
     · cases e; exact { h with }
@@ -1187,7 +1275,7 @@ theorem run_inv {s t : State} (h : Inv s) (l : List Action) (e : run s l = some 
 
 /-- A pool as graduation leaves it: its shares, its cash and the buffer it seeded in the market. -/
 def start (supply free buffer : Nat) : State :=
-  { phase := .active, swept := false, supply, free, margin := 0, initial := 0, value := 0, profit := 0, buffer, income := 0, returned := 0,
+  { phase := .active, swept := false, supply, free, margin := 0, initial := 0, reserve := 0, profit := 0, buffer, income := 0, returned := 0,
     taken := 0, carry := 0, depositEscrow := 0, shareEscrow := 0, feeEscrow := 0, pendingDeposit := 0, pendingRedeem := 0,
     owedQuote := 0, owedShares := 0, held := 0, requests := [] }
 
@@ -1446,11 +1534,11 @@ theorem totals_identity (accrued paid held x : UInt64) (h : accrued = paid + hel
   rw [UInt64.add_assoc, UInt64.add_comm x, UInt64.sub_add_cancel]
 
 /-- **TH-21.** A payment is at most what is free: at most the pool's capital, and what stays covers the margin
-    and the reserve for the position. -/
+    and the reserve. -/
 theorem payment_free (s : State) (r : Request) :
-    paymentFor s r ≤ s.quote ∧ paymentFor s r ≤ s.free ∧ paymentFor s r + reserveOf s.value ≤ max s.equity (reserveOf s.value) := by
+    paymentFor s r ≤ s.quote ∧ paymentFor s r ≤ s.free ∧ paymentFor s r + s.reserve ≤ max s.equity s.reserve := by
   have a : grossFor s r ≤ s.quote := payment_le_available _ _ _ _
-  have b := available_bounds s.free s.equity s.initial (reserveOf s.value)
+  have b := available_bounds s.free s.equity s.initial s.reserve
   have c : paymentFor s r ≤ grossFor s r := Nat.sub_le _ _
   unfold State.quote at *
   omega

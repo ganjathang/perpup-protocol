@@ -282,7 +282,7 @@ module_job "$programs_path" "$programs" "$programs" PerpUpG0003/Feed/Math
 module_of Wrapper/LpTable
 for module in LpModel LpDecision LpPots LpLoss LpRuns LpEmptied LpSteps LpAccounts LpAddressChecks LpFeeCalls LpFeesSettled \
   LpFeeChecks LpCreated LpPoolBlock LpStages LpFigures LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted \
-  LpRedeemValue LpRedeemPass LpRedeemChecks LpRedeemRuns LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
+  LpRedeemValue LpReserve LpRedeemPass LpRedeemChecks LpRedeemRuns LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
   LpStart LpStored AddressSearch LpPassing LpCancelled LpTerminal LpPayees LpDeposited LpTokens LpDepositSteps \
   LpDepositValue LpPayouts LpAsked LpFeesMet LpKeys LpLeaving LpFounded CallSends LpRefreshed MintProofs LpWithdrawals LpTargets \
   LpTaken LpNamed LpHistorySteps LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted LpHistoryChecks \

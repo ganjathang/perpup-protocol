@@ -161,6 +161,7 @@ def executePricedWith (fees : Hole) (arr way r clock : UInt64) : SolanaM Unit :=
   let kind ← loadU8 r Req.kind
   SolanaM.require (priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot) (← loadU64 r Req.requestTime)) errNoRound
   checkValuation block clock 0 true
+  if kind != 0 then checkOpenMark block
   if kind == 0 then SolanaM.require ((← loadU64 e Price.settled) == 1) errEvidence
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
   refreshPool block 0
@@ -363,7 +364,9 @@ theorem request_meets (a : Agrees room fees) (i : Input s arr 19) (own : Near s 
     obtain rfl := (require_ok.mp rq).2.symm
     obtain rfl := (reads cv).symm
     by_cases k : (kind == 0) = true
-    · rw [ite_eq_left k] at go ⊢
+    · have k' : ¬(kind != 0) = true := by simpa [bne] using k
+      rw [ite_eq_right k'] at go ⊢
+      rw [ite_eq_left k] at go ⊢
       refine under go fun _ _ l0 go => under go fun _ _ rq0 go => ?_
       obtain rfl := (load64_ok.mp l0).2.symm
       obtain rfl := (require_ok.mp rq0).2.symm
@@ -375,7 +378,11 @@ theorem request_meets (a : Agrees room fees) (i : Input s arr 19) (own : Near s 
       obtain rfl := (reads od).symm
       obtain rfl := (require_ok.mp rq').2.symm
       exact hole us hz go
-    · dsimp only at go ⊢
+    · have k' : (kind != 0) = true := by simpa [bne] using k
+      rw [ite_eq_left k'] at go ⊢
+      refine under go fun _ _ om go => ?_
+      obtain rfl := (reads om).symm
+      dsimp only at go ⊢
       rw [ite_eq_right k, ite_eq_right k] at go ⊢
       exact hole us hz go
 end

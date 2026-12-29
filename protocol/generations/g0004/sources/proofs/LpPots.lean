@@ -36,8 +36,7 @@ theorem deposit_no_dilution {E R B T minted cost U : Nat} (paid : minted * (E + 
   rw [split, Nat.mul_add (E + U + B) T minted, Nat.add_mul (E + U + B) cost T, Nat.mul_comm (E + U + B) minted]
   omega
 
-/-- **A payment within the pool's free money leaves the reserve and the margin.** The reserve `K` is 3.33 times
-    the value of the position (`LpModel.reserve_exact`). Core asks that the equity still covers the initial margin; that
+/-- **A payment within the pool's free money leaves the reserve and the margin.** `K` stands for any reserve. Core asks that the equity still covers the initial margin; that
     it then accepts the withdrawal is Core's statement and not proved here. -/
 theorem reserve_passes_core {F E I K pay : Nat} (within : pay ≤ available F E I K) (some : 0 < pay) :
     K ≤ E - pay ∧ I ≤ E - pay ∧ pay ≤ F := by

@@ -19,7 +19,7 @@ namespace PerpUpG0004.LpRequested
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper
 open PerpUpG0004.LpSteps (Usable)
 open PerpUpG0004.LpAccounts (role held)
-open PerpUpG0004.LpFigures (Calm supplyOf Pending Valued)
+open PerpUpG0004.LpFigures (Calm supplyOf Pending Reserved)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Lengths Spaced Beside Same Sized Housed housed_slots Slots)
 open PerpUpG0004.LpFeeCalls (acct)
@@ -199,8 +199,8 @@ theorem block_back (i : Input s arr 19) (u : Uses k s e) (j : UInt64) (l : j.toN
   rw [LpPoolBlock.acct_role, LpPoolBlock.acct_role]
   exact i.same u.ran (j + 1) (by rw [plus (n := 1) (by simp; omega)]; simp; omega)
 
-theorem worth_back {g : Plan} {profit value : UInt64} (i : Input s arr 19) (u : Uses k s e) (h : Worth e arr g profit value) :
-    Worth s arr g profit value := by
+theorem worth_back {g : Plan} {profit reserve : UInt64} (i : Input s arr 19) (u : Uses k s e) (h : Worth e arr g profit reserve) :
+    Worth s arr g profit reserve := by
   have r2 : role e arr 2 = role s arr 2 := i.same u.ran 2 (by decide)
   have r4 : role e arr 4 = role s arr 4 := i.same u.ran 4 (by decide)
   have r14 : role e arr 13 = role s arr 13 := i.same u.ran 13 (by decide)
@@ -265,8 +265,8 @@ theorem executed_back {g : Plan} (i : Input s arr 19) (u : Uses k s e) (h : Exec
     · rw [ra 16 (by decide), key 16 (by decide), u.name (near ax top).1 (by decide)]
       exact h4 n ⟨y, ly, qy.trans (ra y ly)⟩
 
-theorem result_back {g : Plan} {profit value : UInt64} (i : Input s arr 19) (u : Uses k s e)
-    (h : Result room e t arr g profit value) : Result room s t arr g profit value := by
+theorem result_back {g : Plan} {profit reserve : UInt64} (i : Input s arr 19) (u : Uses k s e)
+    (h : Result room e t arr g profit reserve) : Result room s t arr g profit reserve := by
   have e4 : askedFor e arr = askedFor s arr := by
     unfold askedFor
     rw [show role e arr 13 = role s arr 13 from i.same u.ran 13 (by decide)]
@@ -299,8 +299,8 @@ def Requested (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt64) (w
   Checked s arr program ∧ ∃ e way clock priced, opened arr program s = .ok (way, role s arr 13 + 88, clock, priced) e ∧
     Uses 912 s e ∧
     match w with
-    | .priced g => priced = true ∧ ∃ v z value, Traced e t arr way clock g v z ∧
-        Result room s t arr g (z.readU64 (v + PoolVal.profit)) value
+    | .priced g => priced = true ∧ ∃ v z reserve, Traced e t arr way clock g v z ∧
+        Result room s t arr g (z.readU64 (v + PoolVal.profit)) reserve
     | .unpriced owed => priced = false ∧ (owed = 0 ∨ owed = askedFor s arr) ∧
       ((owed ≠ askedFor s arr → KeyApart s arr 16 [1, 13]) → Returned room s t arr owed (fun q => q.toNat ≤ 4096) [])
 
@@ -324,8 +324,8 @@ theorem request_orders (h : Entry room s arr program) :
     simp only [ite_true]
     obtain ⟨g, k⟩ := execution_orders (clock := clock) st
     rw [ra 13 (by decide), e4, execution_same (block_back i u) ra] at k
-    exact ⟨.priced g, LpFeesSettled.Runs.imp k fun t ⟨v, z, value, tr, res⟩ => ⟨c, e, way, clock, true, run, u, rfl, v, z,
-      value, tr, result_back i u res⟩⟩
+    exact ⟨.priced g, LpFeesSettled.Runs.imp k fun t ⟨v, z, reserve, tr, res⟩ => ⟨c, e, way, clock, true, run, u, rfl, v, z,
+      reserve, tr, result_back i u res⟩⟩
   | false =>
     simp only [Bool.false_eq_true, ite_false]
     have n1 := Checked.two c
@@ -413,11 +413,11 @@ theorem Accepted.late (h : Accepted room s t arr program)
     after the checks it read its values in `g.values`, and it took the return branch or redeemed for what `Worth` says about them. All books are those from
     the entry `s` to the exit `t`. -/
 theorem Accepted.at_price (h : Accepted room s t arr program) (d : Decides s arr program true) :
-    Checked s arr program ∧ ∃ g e way clock v z value,
+    Checked s arr program ∧ ∃ g e way clock v z reserve,
       Makes (execution (acct s (arr + 8)) (role s arr) (askedFor s arr) g) (executeLpRequest arr program) s ∧
       opened arr program s = .ok (way, role s arr 13 + 88, clock, true) e ∧ Uses 912 s e ∧ Traced e t arr way clock g v z ∧
       (LpRedeemValue.Takes e arr clock true ∧ g.out.returned = true ∧ Returned room s t arr g.out.left Calm [3, 4, 7, 9] ∨
-        LpRedeemValue.Takes e arr clock false ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) value ∧
+        LpRedeemValue.Takes e arr clock false ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) reserve ∧
           Executed room s t arr g) := by
   obtain ⟨w, k⟩ := request_orders h.entry
   have r := k.2 _ _ h.run
@@ -425,8 +425,8 @@ theorem Accepted.at_price (h : Accepted room s t arr program) (d : Decides s arr
   cases w with
   | unpriced owed => exact absurd (show true = false from m) (by decide)
   | priced g =>
-    obtain ⟨c, e, way, clock, _, run, u, rfl, v, z, value, tr, res⟩ := r
-    refine ⟨c, g, e, way, clock, v, z, value, k.1, run, u, tr, ?_⟩
+    obtain ⟨c, e, way, clock, _, run, u, rfl, v, z, reserve, tr, res⟩ := r
+    refine ⟨c, g, e, way, clock, v, z, reserve, k.1, run, u, tr, ?_⟩
     have takes : LpRedeemValue.Takes e arr clock g.out.returned := ⟨v, g.values, z, g.out, tr.reached, tr.read, tr.chosen, rfl⟩
     rcases res with ⟨a, -, x⟩ | ⟨a, b, x⟩
     · exact .inl ⟨a ▸ takes, a, x fun _ j m => h.payees.shares j (by revert j; simp)⟩

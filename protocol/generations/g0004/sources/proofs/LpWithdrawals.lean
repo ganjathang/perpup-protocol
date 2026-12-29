@@ -437,6 +437,10 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
   obtain rfl := (reads l8).symm
   have a14 := (near (s := s) (ac 13 (by decide)) top).2
   have kinda : ¬ (a.readU8 (role s arr 13 + 88 + Req.kind) == 0) = true := by rw [us.byte a14 (by decide)]; simpa using e.kind
+  have some' : (a.readU8 (role s arr 13 + 88 + Req.kind) != 0) = true := by simpa [bne] using kinda
+  rw [ite_eq_left some']
+  refine only_bind (NoMint.none _) fun _ _ lm => ?_
+  obtain rfl := (reads lm).symm
   rw [ite_eq_right kinda, ite_eq_right kinda]
   refine only_bind (NoMint.none _) fun _ r rp => only_bind (NoMint.none _) fun _ _ l9 => only_bind (NoMint.none _) fun _ m sf =>
     only_bind (NoMint.none _) fun _ z rv => ?_

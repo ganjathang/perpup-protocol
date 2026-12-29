@@ -19,7 +19,7 @@ open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls
 open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpPoolBlock PerpUpG0004.LpStages
 open PerpUpG0004.LpRedeemSteps PerpUpG0004.LpRedeemed PerpUpG0004.LpExecuteSteps PerpUpG0004.LpReturned
 open PerpUpG0004.LpAccounts (role held)
-open PerpUpG0004.LpFigures (supplyOf marginOf initialOf Pending Valued FeePlan Calm afterFees afterFees_word afterFees_far)
+open PerpUpG0004.LpFigures (supplyOf marginOf initialOf Pending Reserved FeePlan Calm afterFees afterFees_word afterFees_far)
 open PerpUpG0004.CallRules (KeyApart address_same)
 open PerpUpG0004.CallFrame (Housed Lengths Sized housed_slots Same Spaced Slots)
 
@@ -87,6 +87,7 @@ def valued (arr r clock : UInt64) : SolanaM (UInt64 × UInt8) := do
   SolanaM.require (priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot)
     (← loadU64 r Req.requestTime)) errNoRound
   checkValuation block clock 0 true
+  if kind != 0 then checkOpenMark block
   if kind == 0 then SolanaM.require ((← loadU64 e Price.settled) == 1) errEvidence
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
   refreshPool block 0
@@ -101,7 +102,8 @@ theorem priced_split (arr way r clock : UInt64) : executePriced arr way r clock 
   unfold executePriced valued
   simp only [bind_assoc]
   repeat refine congrArg _ (funext fun _ => ?_)
-  split <;> simp only [bind_assoc, pure_bind, *, ite_true, Bool.false_eq_true, ite_false]
+  cases k : (‹UInt8› == 0) <;>
+    simp only [bne, k, bind_assoc, pure_bind, Bool.not_true, Bool.not_false, ite_true, Bool.false_eq_true, ite_false]
 
 /-- The run from `s` to `t` and the plan `g` belong together. The successful steps up to the reading of the values lead from `s` to
     `g.values`, `readValues` leads from there to `z`, with the values at `v`, and the decision in `z` ends in `t`. The outcome is
@@ -131,21 +133,21 @@ theorem Traced.unique {s t t' z z' : SvmState} {arr way way' clock v v' : UInt64
 
 /-! ### What an accepted redemption has computed -/
 
-/-- The equity in the state `m`, as the program adds it, and the quote that is free for a position worth `value` at the mark. -/
+/-- The equity in the state `m`, as the program adds it, and the quote that is free above the reserve `reserve`. -/
 def equityOf (m : SvmState) (a : UInt64 → UInt64) : UInt64 := capitalOf m (a 4) + marginOf m a
-def quoteOf (m : SvmState) (a : UInt64 → UInt64) (value : UInt64) : UInt64 :=
-  availableQuote (capitalOf m (a 4)) (equityOf m a) (initialOf m a) value
+def quoteOf (m : SvmState) (a : UInt64 → UInt64) (reserve : UInt64) : UInt64 :=
+  availableQuote (capitalOf m (a 4)) (equityOf m a) (initialOf m a) reserve
 
 /-- The payment and the shares that are burned, against the values in the state `g.values`; `profit` is the pending profit and
-    `value` the value of the position that the program reads there. -/
-structure Worth (s : SvmState) (arr : UInt64) (g : Plan) (profit value : UInt64) : Prop where
+    `reserve` the reserve that the program computes there. -/
+structure Worth (s : SvmState) (arr : UInt64) (g : Plan) (profit reserve : UInt64) : Prop where
   read : Pending s g.values (arr + 8) profit
-  valued : Valued s g.values (arr + 8) value
+  reserved : Reserved s g.values (arr + 8) reserve
   /-- The refresh and the fee settlement leave the supply. -/
   shares : supplyOf g.values (role s arr) = supplyOf s (role s arr)
   equityFits : (capitalOf g.values (role s arr 4)).toNat + (marginOf g.values (role s arr)).toNat < 2 ^ 64
   decided : Decided (askedFor s arr) (s.readU64 (role s arr 13 + 88 + Req.minOut)) (s.readU64 (role s arr 13 + 88 + Req.maxForfeit))
-    (flagsOf s arr) (supplyOf g.values (role s arr)) (equityOf g.values (role s arr)) profit (quoteOf g.values (role s arr) value)
+    (flagsOf s arr) (supplyOf g.values (role s arr)) (equityOf g.values (role s arr)) profit (quoteOf g.values (role s arr) reserve)
     g.out
   /-- The payment stays owed as a whole or not at all, and so do the shares that are not burned. -/
   whole : g.out.owed = 0 ∨ g.out.owed = g.out.pay
@@ -470,12 +472,12 @@ end
 
 /-! ### The run -/
 
-/-- What an accepted run has done under the plan `g`, with the pending profit `profit` and the value `value` of the position. -/
-def Result (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (g : Plan) (profit value : UInt64) : Prop :=
+/-- What an accepted run has done under the plan `g`, with the pending profit `profit` and the reserve `reserve`. -/
+def Result (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (g : Plan) (profit reserve : UInt64) : Prop :=
   g.out.returned = true ∧ (g.out.left = 0 ∨ g.out.left = askedFor s arr) ∧
       ((g.out.left ≠ askedFor s arr → KeyApart s arr 16 [1, 3, 4, 7, 9, 13]) →
         Returned room s t arr g.out.left Calm [3, 4, 7, 9]) ∨
-    g.out.returned = false ∧ Worth s arr g profit value ∧ (Payee s arr (paidTo g.out.owed g.out.pay) →
+    g.out.returned = false ∧ Worth s arr g profit reserve ∧ (Payee s arr (paidTo g.out.owed g.out.pay) →
       (backOf s arr g ≠ 0 → Taker s arr (paidTo g.out.owed g.out.pay)) → Executed room s t arr g)
 
 /-- **The execution of a request to redeem.** Under the premises of `Start`, whether it fails or not, it makes the orders of
@@ -485,7 +487,7 @@ def Result (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (g : Plan) (p
     of the owner's share account if shares are sent, `Executed` also that the account that is paid is a `Payee`. -/
 theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : SvmState} (e : Start room s arr way) :
     ∃ g : Plan, Runs (execution (acct s (arr + 8)) (role s arr) (askedFor s arr) g)
-      (fun t => ∃ v z value, Traced s t arr way clock g v z ∧ Result room s t arr g (z.readU64 (v + PoolVal.profit)) value)
+      (fun t => ∃ v z reserve, Traced s t arr way clock g v z ∧ Result room s t arr g (z.readU64 (v + PoolVal.profit)) reserve)
       (executePriced arr way (role s arr 13 + 88) clock) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have i := e.input; have f := e.front; have stack := e.stack
@@ -513,6 +515,10 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
   obtain rfl := (reads l8).symm
   have a14 := (near (s := s) (ac 13 (by decide)) top).2
   have kinda : ¬ (a.readU8 (role s arr 13 + 88 + Req.kind) == 0) = true := by rw [us.byte a14 (by decide)]; simpa using e.kind
+  have some' : (a.readU8 (role s arr 13 + 88 + Req.kind) != 0) = true := by simpa [bne] using kinda
+  rw [ite_eq_left some']
+  refine Runs.pass fun _ _ l9 => ?_
+  obtain rfl := (reads l9).symm
   rw [ite_eq_right kinda, ite_eq_right kinda]
   have qa := us.room; have qa' := us.low
   have bs := block_of i (by decide)
@@ -525,9 +531,9 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
         if g.2.2.2.2.2.1.returned then giving (role s arr) (askedFor s arr - g.2.2.2.2.2.1.left)
         else redemption (acct s (arr + 8)) (role s arr) g.2.2.2.2.1 g.2.2.2.2.2.1.burned
           (askedFor s arr - g.2.2.2.2.2.1.burned - g.2.2.2.2.2.1.left) g.2.2.2.2.2.1.pay g.2.2.2.2.2.1.owed))
-      (fun t => ∃ v z value, Traced s t arr way clock ⟨place, g.1, g.2.1, g.2.2.1, g.2.2.2.1, g.2.2.2.2.1, g.2.2.2.2.2.1,
+      (fun t => ∃ v z reserve, Traced s t arr way clock ⟨place, g.1, g.2.1, g.2.2.1, g.2.2.2.1, g.2.2.2.2.1, g.2.2.2.2.2.1,
           g.2.2.2.2.2.2⟩ v z ∧ Result room s t arr ⟨place, g.1, g.2.1, g.2.2.1, g.2.2.2.1, g.2.2.2.2.1, g.2.2.2.2.2.1,
-          g.2.2.2.2.2.2⟩ (z.readU64 (v + PoolVal.profit)) value)
+          g.2.2.2.2.2.2⟩ (z.readU64 (v + PoolVal.profit)) reserve)
       (do
         refreshPool (arr + 8) 0
         settleFees (arr + 8) (← dataAt arr 1)
@@ -555,8 +561,8 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
         if g.2.1.returned then giving (role s arr) (askedFor s arr - g.2.1.left)
         else redemption (acct s (arr + 8)) (role s arr) g.1 g.2.1.burned (askedFor s arr - g.2.1.burned - g.2.1.left) g.2.1.pay
           g.2.1.owed)
-      (fun t => ∃ v z value, Traced s t arr way clock ⟨place, later, reward, lp, buffer, g.1, g.2.1, g.2.2⟩ v z ∧
-        Result room s t arr ⟨place, later, reward, lp, buffer, g.1, g.2.1, g.2.2⟩ (z.readU64 (v + PoolVal.profit)) value)
+      (fun t => ∃ v z reserve, Traced s t arr way clock ⟨place, later, reward, lp, buffer, g.1, g.2.1, g.2.2⟩ v z ∧
+        Result room s t arr ⟨place, later, reward, lp, buffer, g.1, g.2.1, g.2.2⟩ (z.readU64 (v + PoolVal.profit)) reserve)
       (do
         settleFees (arr + 8) (AccountView.dataPtr (r.readU64 (arr + 8 * 1)))
         readValues (arr + 8) v
@@ -570,6 +576,8 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
     unfold valued
     refine bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, l1, bind_ok.mpr ⟨_, _, l2, bind_ok.mpr ⟨_, _, l3, bind_ok.mpr ⟨_, _, l4,
       bind_ok.mpr ⟨_, _, l5, bind_ok.mpr ⟨_, _, l6, bind_ok.mpr ⟨_, _, l7, bind_ok.mpr ⟨_, _, l8, ?_⟩⟩⟩⟩⟩⟩⟩⟩⟩
+    rw [ite_eq_left some']
+    refine bind_ok.mpr ⟨_, _, l9, ?_⟩
     rw [ite_eq_right kinda, ite_eq_right kinda]
     refine bind_ok.mpr ⟨_, _, er, bind_ok.mpr ⟨_, _, la, bind_ok.mpr ⟨_, _, em, pure_ok.mpr ⟨?_, rfl⟩⟩⟩⟩
     rw [us.byte a14 (by decide)]
@@ -591,7 +599,7 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
   have V := values_ok rv (by omega) (by rw [sm _ (by decide)]; exact ac 4 (by decide))
   have wv := V.wrote
   have vc := V.capital; have ve := V.equity; have vt := V.total; have fitE := V.equityFits
-  obtain ⟨w', value, wm', wp', va⟩ := V.available
+  obtain ⟨w', reserve, wm', wp', va⟩ := V.available
   obtain ⟨w, wm, wp⟩ := V.profit
   unfold capitalOf at vc ve va fitE
   simp only [sm Blk.portfolio (by decide), sm Blk.shareMint (by decide)] at vc ve vt va fitE
@@ -643,7 +651,7 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
     unfold ByUser
     rw [slotz 0 (by decide), slotz 13 (by decide), keptz.names _ ⟨0, by decide, rfl⟩,
       LpAccounts.name_at req (ac 13 (by decide)) (by decide)]
-  refine ⟨v, z, value, ⟨reach, rv, rfl, cho, run, slotz 13 (by decide), user⟩, ?_⟩
+  refine ⟨v, z, reserve, ⟨reach, rv, rfl, cho, run, slotz 13 (by decide), user⟩, ?_⟩
   have block' {r : SvmState} (wr : ∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = m.mem a) (j : UInt64)
       (l : j.toNat < 12) : acct r (arr + 8) j = acct s (arr + 8) j := by
     have ej : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega

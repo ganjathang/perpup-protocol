@@ -27,6 +27,7 @@ instance (a b c d : UInt64) : Reads (seePlace a b c d) := by only_reads [seePlac
 instance (a : UInt64) : Reads (poolPlace a) := by only_reads [poolPlace]
 instance (a b : UInt64) : Reads (legAt a b) := by only_reads [legAt]
 instance (a : UInt64) : Reads (holdsPosition a) := by only_reads [holdsPosition]
+instance (a : UInt64) : Reads (checkOpenMark a) := by only_reads [checkOpenMark]
 instance (a b : UInt64) : Reads (evidenceUsable a b) := by only_reads [evidenceUsable]
 instance (a b : UInt64) : Reads (overdue a b) := by only_reads [overdue]
 instance (a b c : UInt64) (d : Bool) : Reads (checkValuation a b c d) := by only_reads [checkValuation]
@@ -134,6 +135,8 @@ structure Priced (arr way r clock v : UInt64) (s a b c d t : SvmState) : Prop wh
   settled : ∃ p, dataAt arr 1 b = .ok p b ∧ settleFees (arr + 8) p b = .ok () c
   read : readValues (arr + 8) v c = .ok () d
   executed : (if s.readU8 (r + Req.kind) == 0 then executeDeposit arr way r v else executeRedemption arr way r v) d = .ok () t
+  /-- A redemption has passed the check of the mark that counts for the reserve. -/
+  marked : (s.readU8 (r + Req.kind) == 0) = false → checkOpenMark (arr + 8) a = .ok () a
   /-- A deposit is executed at a settled price only. -/
   steady : (s.readU8 (r + Req.kind) == 0) = true →
     s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 * 5)) + Price.settled) = 1
@@ -175,9 +178,10 @@ theorem priced_ok {arr way r clock : UInt64} {s t : SvmState} (h : executePriced
       (s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 * 5)) + Price.publishTime))
       (s.readU64 (r + Req.requestSlot)) (s.readU64 (r + Req.requestTime)) = true := by
     simpa only [r64] using good
-  split at h
-  all_goals rename_i k
-  · obtain ⟨settled, _, o, h⟩ := bind_ok.mp h
+  by_cases k : (a.readU8 (r + Req.kind) == 0) = true
+  · have k' : (a.readU8 (r + Req.kind) != 0) = false := by simpa [bne] using k
+    simp only [k, k', ite_true, Bool.false_eq_true, ite_false] at h
+    obtain ⟨settled, _, o, h⟩ := bind_ok.mp h
     obtain ⟨rfl, e⟩ := load64_ok.mp o
     obtain rfl := e.symm
     obtain ⟨_, _, o, h⟩ := bind_ok.mp h
@@ -198,13 +202,19 @@ theorem priced_ok {arr way r clock : UInt64} {s t : SvmState} (h : executePriced
     obtain rfl := (reads pool).symm
     obtain ⟨_, c, fees, h⟩ := bind_ok.mp h
     obtain ⟨_, d, values, h⟩ := bind_ok.mp h
-    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_left k]; exact h, fun _ => steady⟩
-  · obtain ⟨_, b, fresh, h⟩ := bind_ok.mp h
+    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_left k]; exact h,
+      fun z => absurd ((r8 _ ▸ k).symm.trans z) (by decide), fun _ => steady⟩
+  · have k' : (a.readU8 (r + Req.kind) != 0) = true := by simpa [bne] using k
+    simp only [k, k', ite_true, Bool.false_eq_true, ite_false] at h
+    obtain ⟨_, _, marked, h⟩ := bind_ok.mp h
+    obtain rfl := (reads marked).symm
+    obtain ⟨_, b, fresh, h⟩ := bind_ok.mp h
     obtain ⟨p, _, pool, h⟩ := bind_ok.mp h
     obtain rfl := (reads pool).symm
     obtain ⟨_, c, fees, h⟩ := bind_ok.mp h
     obtain ⟨_, d, values, h⟩ := bind_ok.mp h
-    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_right k]; exact h, fun z => absurd (by rw [r8]; exact z) k⟩
+    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_right k]; exact h,
+      fun _ => marked, fun z => absurd (by rw [r8]; exact z) k⟩
 
 /-- **An execution prices a request only on current evidence.** The publication was posted after the request,
     and it is recent by time and by slot; a pool with a position is priced only when the market's mark is that price. -/
@@ -220,6 +230,57 @@ theorem executeLpRequest_current {arr way r clock : UInt64} {s t : SvmState} (h 
   obtain ⟨v, a, b, c, d, p⟩ := priced_ok h
   obtain ⟨-, usable, mark⟩ := valuation_ok p.valued
   exact ⟨a, p.memory, p.qualifies, usable, mark⟩
+
+/-- An accepted `checkOpenMark` found nothing open in the market, or the market's mark at the price of the evidence. -/
+theorem open_mark_ok {block : UInt64} {s t : SvmState} (h : checkOpenMark block s = .ok () t) :
+    let m := AccountView.dataPtr (s.readU64 (block + 8 * Blk.market))
+    s.readU64 (m + Mkt.oiLong) = 0 ∧ s.readU64 (m + Mkt.oiShort) = 0 ∨
+      s.readU64 (m + Mkt.markPrice) = s.readU64 (AccountView.dataPtr (s.readU64 (block + 8 * Blk.price)) + Price.price) := by
+  intro m
+  unfold checkOpenMark at h
+  obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := acc_ok o
+  obtain rfl := e.symm
+  obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := load64_ok.mp o
+  obtain rfl := e.symm
+  obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := load64_ok.mp o
+  obtain rfl := e.symm
+  split at h
+  · rename_i z
+    have z := eq_of_beq z
+    have both : ∀ x y : UInt64, x ||| y = 0 → x = 0 ∧ y = 0 := fun x y => UInt64.or_eq_zero_iff.mp
+    exact .inl (both _ _ z)
+  obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := load64_ok.mp o
+  obtain rfl := e.symm
+  obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := acc_ok o
+  obtain rfl := e.symm
+  obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := load64_ok.mp o
+  obtain rfl := e.symm
+  exact .inr (eq_of_beq (require_ok.mp h).1)
+
+/-- **While anything is open, a redemption is priced at the mark that the evidence shows.** In an accepted execution of a request
+    to redeem at a price, with an open contract on either side of the market, account 3, the market's mark is the price in the
+    price account, 5, whether the pool holds a position or not. All of it is read before the pool is refreshed. -/
+theorem redemption_at_mark {arr way r clock : UInt64} {s t : SvmState} (h : executePriced arr way r clock s = .ok () t)
+    (redeems : s.readU8 (r + Req.kind) ≠ 0)
+    (open' : s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 + 8 * Blk.market)) + Mkt.oiLong) ≠ 0 ∨
+      s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 + 8 * Blk.market)) + Mkt.oiShort) ≠ 0) :
+    s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 + 8 * Blk.market)) + Mkt.markPrice) =
+      s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 + 8 * Blk.price)) + Price.price) := by
+  obtain ⟨v, a, b, c, d, p⟩ := priced_ok h
+  have found := open_mark_ok (p.marked (by simpa using redeems))
+  have r64 (x : UInt64) : a.readU64 x = s.readU64 x := by simp only [SvmState.readU64, SvmState.readU32, p.memory]
+  simp only [r64] at found
+  rcases found with ⟨x, y⟩ | e
+  · rcases open' with z | z
+    · exact absurd x z
+    · exact absurd y z
+  · exact e
 
 /-- An accepted `callRefresh` ends in a call that the runtime accepted and recorded. -/
 theorem refresh_accepted {block : UInt64} {s t : SvmState} (h : callRefresh block s = .ok () t) :

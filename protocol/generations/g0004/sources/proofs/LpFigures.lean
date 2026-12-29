@@ -31,9 +31,9 @@ def Reading (f : UInt64 → SolanaM UInt64) (s m : SvmState) (block x : UInt64) 
   ∃ r, (∀ y : UInt64, ACC_MEM_LO.toNat ≤ y.toNat → r.mem y = m.mem y) ∧ (∀ i : UInt64, i.toNat < 12 → acct r block i = acct s block i) ∧
     f block r = .ok x r
 
-/-- The pending profit of the pool, and the value of its position at the mark. -/
+/-- The pending profit of the pool, and the reserve that must stay in it. -/
 abbrev Pending := Reading pendingProfit
-abbrev Valued := Reading positionValue
+abbrev Reserved := Reading poolReserve
 
 /-- The reading of the values, which returns their place. -/
 def valuing (block : UInt64) : SolanaM UInt64 := do
@@ -52,14 +52,14 @@ structure FeePlan where
 def afterFees (s : SvmState) (pool : UInt64) (g : FeePlan) : SvmState := if g.later = marketGone then s else booked s pool g.reward
 
 /-- The figures of the model's state `x` are those that the program reads in `m`, with the pending profit `profit` and the
-    position worth `value` at the mark. -/
-structure Figures (x : LpModel.State) (m : SvmState) (a : UInt64 → UInt64) (profit value : UInt64) : Prop where
+    reserve `reserve`. -/
+structure Figures (x : LpModel.State) (m : SvmState) (a : UInt64 → UInt64) (profit reserve : UInt64) : Prop where
   supply : x.supply = (supplyOf m a).toNat
   free : x.free = (capitalOf m (a 4)).toNat
   margin : x.margin = (marginOf m a).toNat
   initial : x.initial = (initialOf m a).toNat
   profit_ : x.profit = profit.toNat
-  value_ : x.value = value.toNat
+  reserve_ : x.reserve = reserve.toNat
 
 def Roles (n : Nat) (s : SvmState) (arr y : UInt64) : Prop := ∃ i : UInt64, i.toNat < n ∧ y = role s arr i
 def Among (s : SvmState) (arr : UInt64) (js : List UInt64) (y : UInt64) : Prop := ∃ j ∈ js, y = role s arr j

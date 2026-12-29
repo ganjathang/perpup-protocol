@@ -31,6 +31,8 @@ instance (a : UInt64) : Silent (pendingProfit a) := by silent [pendingProfit]
 instance (a : UInt64) : Silent (holdsPosition a) := by silent [holdsPosition]
 instance (a b : UInt64) : Silent (poolBuffer a b) := by silent [poolBuffer]
 instance (a : UInt64) : Silent (positionValue a) := by silent [positionValue]
+instance (a : UInt64) : Silent (poolReserve a) := by silent [poolReserve]
+instance (a : UInt64) : Silent (checkOpenMark a) := by silent [checkOpenMark]
 instance (a b : UInt64) : Silent (readValues a b) := by silent [readValues]
 instance (a b : UInt64) : Silent (marketSwept a b) := by silent [marketSwept]
 instance (a b : UInt64) : Silent (evidenceUsable a b) := by silent [evidenceUsable]
@@ -41,6 +43,7 @@ instance (a b : UInt64) : Reads (sum64 a b) := by only_reads [sum64]
 instance (a : UInt64) : Reads (pendingProfit a) := by only_reads [pendingProfit]
 instance (a b : UInt64) : Reads (poolBuffer a b) := by only_reads [poolBuffer]
 instance (a : UInt64) : Reads (positionValue a) := by only_reads [positionValue]
+instance (a : UInt64) : Reads (poolReserve a) := by only_reads [poolReserve]
 instance (a b : UInt64) : Reads (marketSwept a b) := by only_reads [marketSwept]
 
 /-! ### The checks -/
@@ -319,10 +322,10 @@ structure Values (s t : SvmState) (block v : UInt64) : Prop where
   equity : t.readU64 (v + PoolVal.equity) = capitalOf s (acct s block Blk.portfolio) + s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)
   /-- All shares are in the share mint. -/
   total : t.readU64 (v + PoolVal.total) = s.readU64 (acct s block Blk.shareMint + 88 + mintSupply)
-  /-- What is free, with the value of the position that was read in a state with the same memory outside these words. -/
-  available : ∃ r value, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = s.mem a) ∧ positionValue block r = .ok value r ∧
+  /-- What is free, with the reserve that was read in a state with the same memory outside these words. -/
+  available : ∃ r reserve, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = s.mem a) ∧ poolReserve block r = .ok reserve r ∧
     t.readU64 (v + PoolVal.available) = availableQuote (capitalOf s (acct s block Blk.portfolio))
-      (capitalOf s (acct s block Blk.portfolio) + s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)) (s.readU64 (acct s block Blk.portfolio + 88 + Pfl.im)) value
+      (capitalOf s (acct s block Blk.portfolio) + s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)) (s.readU64 (acct s block Blk.portfolio + 88 + Pfl.im)) reserve
   /-- The pending profit was read in a state with the same memory outside these words. -/
   profit : ∃ r, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = s.mem a) ∧ pendingProfit block r = .ok (t.readU64 (v + PoolVal.profit)) r
   /-- The sum of the equity fits 64 bits. -/

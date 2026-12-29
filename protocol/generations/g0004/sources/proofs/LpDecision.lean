@@ -43,9 +43,11 @@ def atMark (positioned : UInt64) (market price : UInt64) : SolanaM Unit := do
   if positioned != 0 then
     SolanaM.require ((← loadU64 (AccountView.dataPtr market) Mkt.markPrice) == (← loadU64 (AccountView.dataPtr price) Price.price)) errMark
 
-/-- What is left of an execution at a price once the evidence has been accepted. A deposit also needs a settled price. -/
+/-- What is left of an execution at a price once the evidence has been accepted. A redemption also needs the mark while anything is open,
+    and a deposit a settled price. -/
 def afterEvidence (arr way r clock v positioned : Ptr) (kind : UInt8) (market price shown : UInt64) : SolanaM Unit := do
   atMark positioned market price
+  if kind != 0 then checkOpenMark (arr + 8)
   if kind == 0 then SolanaM.require ((← loadU64 (AccountView.dataPtr shown) Price.settled) == 1) errEvidence
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
   refreshPool (arr + 8) 0
