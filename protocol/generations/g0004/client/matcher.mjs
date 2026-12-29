@@ -7,6 +7,7 @@
 import {policyConstants} from '../sources/policy/commitment.mjs';
 import {pack, unpack} from './bytes.mjs';
 import {payer, readonly, writable} from './instructions/metas.mjs';
+import {markAfterStep} from './pool-values.mjs';
 import {fields} from './records.mjs';
 
 export const OP = {init: 0, quote: 2, checkMark: 3};
@@ -193,7 +194,8 @@ export const checkMark = ({program, context, portfolio, market, adapter, price})
 });
 
 /** What `CheckMark` reads of a price account. */
-const PRICE_LOOK = {kind: ['u8', 8], run: ['u32', 12], follower: ['u64', 16], publishTime: ['i64', 93], look: ['u64', 224], settled: ['u64', 296]};
+const PRICE_LOOK = {kind: ['u8', 8], run: ['u32', 12], follower: ['u64', 16], price: ['u64', 73], conf: ['u64', 81],
+  publishTime: ['i64', 93], look: ['u64', 224], settled: ['u64', 296]};
 export const readPriceLook = data => fields(PRICE_LOOK, data);
 /** The record's kind of a Pyth source, and the samples after a silence that stand in for a settled record. */
 const PYTH_KIND = 2;
@@ -201,21 +203,49 @@ const WARM_SAMPLES = 8;
 /** The most that a publication may be ahead of the clock. */
 const MOST_AHEAD_SECONDS = 30n;
 
+/** Whether the programs still take a publication of `time` at `now`, `most` seconds being the age they allow. */
+const fresh = (time, now, most) => now - time <= most && time - now <= MOST_AHEAD_SECONDS;
+
 /**
- * What a fill that adds pays beyond the matcher's `halfSpread`, in basis points, behind a `CheckMark` at `mark` in the
- * slot and at the time of `clock`: for a pool source the distance of the last look and of the mark from the follower, for
- * Pyth what the half-spread lacks to its least. `price` is what `readPriceLook` gives. Null where the check records
- * nothing for this price, so that such a fill is refused: no look in this slot, not warm yet, or too old.
+ * What a fill that adds pays beyond the matcher's `halfSpread`, in basis points, behind a `CheckMark` in the slot and at
+ * the time of `clock`: for a pool source the distance of the last look and of the mark from the follower, for Pyth what
+ * the half-spread lacks to its least. `price` is what `readPriceLook` gives, `adapter` what `readAdapter` gives and
+ * `market` what `readMarket` gives. Null where the check records nothing, so that such a fill is refused: the mark is not
+ * of this slot or not the Adapter's recorded price, the recorded price is too old, or a pool source has no look in this
+ * slot or is not warm. Ahead of a packet's own price steps, give it `afterPriceSteps`.
  */
-export function additionGap(price, mark, {slot, now}, halfSpread = WORKING.halfSpread) {
+export function additionGap({price, adapter, market}, {slot, now}, halfSpread = WORKING.halfSpread) {
   const pyth = Number(price.kind) === PYTH_KIND;
-  const age = now - price.publishTime;
+  const mark = market.markPrice;
   const most = pyth ? POLICY.PYTH_MARK_MAX_AGE_SECONDS : POLICY.MARK_MAX_AGE_SECONDS;
   const warm = price.settled === 1n || (!pyth && Number(price.run) >= WARM_SAMPLES);
-  if (mark === 0n || age > most || age < -MOST_AHEAD_SECONDS || !warm || (!pyth && price.look >> 16n !== slot)) return null;
+  if (market.lastOracleSlot !== slot || adapter.basePrice !== mark || mark === 0n || !fresh(adapter.baseTime, now, most)
+    || !warm || (!pyth && price.look >> 16n !== slot)) return null;
   if (pyth) return halfSpread < POLICY.PYTH_ADDING_HALF_SPREAD_BPS ? POLICY.PYTH_ADDING_HALF_SPREAD_BPS - halfSpread : 0n;
   const away = mark > price.follower ? mark - price.follower : price.follower - mark;
   return (price.look & 0xffffn) + away * BPS / mark + (away === 0n ? 0n : 1n);
+}
+
+/**
+ * The state that `additionGap` reads, behind a packet's own `recordPrice` and `refreshIfStale` in the slot of `clock`: the
+ * Adapter takes the publication of `price` if it is new and usable, and the market takes one crank towards the recorded
+ * price unless it has its mark of this slot already. So the gap is null where one packet's steps do not reach the price.
+ * A pool source's look of this slot is not known ahead: it is taken to read the distance of the last one.
+ */
+export function afterPriceSteps({price, adapter, market}, {slot, now}) {
+  const usable = price.price !== 0n && price.price <= MAX_PRICE && price.conf <= price.price * adapter.maxConfBps / BPS
+    && fresh(price.publishTime, now, adapter.maxFeedAge);
+  const older = price.publishTime < adapter.baseSeen;
+  const held = older ? adapter : usable
+    ? {...adapter, baseSeen: price.publishTime, baseLive: 1n, basePrice: price.price, baseConf: price.conf, baseTime: price.publishTime}
+    : {...adapter, baseSeen: price.publishTime, baseLive: 0n};
+  const cranks = market.lastOracleSlot !== slot && held.baseLive === 1n && fresh(held.baseTime, now, held.maxFeedAge)
+    && held.baseConf <= held.basePrice * held.maxConfBps / BPS;
+  return {
+    price: Number(price.kind) === PYTH_KIND ? price : {...price, look: slot << 16n | (price.look & 0xffffn)},
+    adapter: held,
+    market: cranks ? {...market, markPrice: markAfterStep(market, held.basePrice, slot), lastOracleSlot: slot} : market,
+  };
 }
 
 /** `context` signs its own setup; `program` is the matcher. */

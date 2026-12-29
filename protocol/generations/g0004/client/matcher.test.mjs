@@ -4,7 +4,7 @@
 // The matcher's client on its own. That the program answers as `quote` does is checked by the harness.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {ERROR, additionGap, readPriceLook, MAX_PRICE, POS_SCALE, SIDE, capacity, initData, largestFill, poolCanFund, quote, requestBytes, settingsFit,
+import {ERROR, additionGap, afterPriceSteps, readPriceLook, MAX_PRICE, POS_SCALE, SIDE, capacity, initData, largestFill, poolCanFund, quote, requestBytes, settingsFit,
   workingSettings} from './matcher.mjs';
 import {cases} from './quote-cases.mjs';
 
@@ -236,34 +236,70 @@ test('instruction data has the program lengths', () => {
 
 test('an adding fill pays the gap of the last look and of the mark to the follower, a Pyth price what the half-spread lacks to 50', () => {
   const data = Buffer.alloc(304);
-  const at = ({kind = 0, run = 90, follower = 50_000_000n, publishTime = 1_000n, lookSlot = 700n, gap = 0n, settled = 1n}) => {
+  const at = ({published = 50_000_000n, conf = 0n, kind = 0, run = 90, follower = 50_000_000n, publishTime = 1_000n, lookSlot = 700n, gap = 0n, settled = 1n}) => {
     data[8] = kind;
     data.writeUInt32LE(run, 12);
     data.writeBigUInt64LE(follower, 16);
     data.writeBigInt64LE(publishTime, 93);
     data.writeBigUInt64LE(lookSlot << 16n | gap, 224);
     data.writeBigUInt64LE(settled, 296);
+    data.writeBigUInt64LE(published, 73);
+    data.writeBigUInt64LE(conf, 81);
     return readPriceLook(data);
   };
   const clock = {slot: 700n, now: 1_000n};
   const mark = 50_000_000n;
-  assert.equal(additionGap(at({}), mark, clock), 0n);
+  // The market and the Adapter as `CheckMark` meets them: the mark of this slot, equal to the recorded price.
+  const market = (change = {}) => ({state: 'active', markPrice: mark, lastOracleSlot: 700n, maxMoveBps: 75n,
+    activeLegs: 1n, oiLong: 1n, oiShort: 1n, rawBasisLong: 1n, rawBasisShort: 1n, ...change});
+  const adapter = (change = {}) => ({basePrice: mark, baseTime: 1_000n, baseSeen: 1_000n, baseLive: 1n, baseConf: 0n,
+    maxFeedAge: 60n, maxConfBps: 500n, ...change});
+  const gap = (price, {of = market(), held = adapter(), at: when = clock, halfSpread} = {}) =>
+    additionGap({price, adapter: held, market: of}, when, halfSpread);
+  assert.equal(gap(at({})), 0n);
   // A look 300 basis points from the follower, and a follower one unit from the mark: rounded up by one.
-  assert.equal(additionGap(at({gap: 300n}), mark, clock), 300n);
-  assert.equal(additionGap(at({gap: 300n, follower: mark + 1n}), mark, clock), 301n);
-  assert.equal(additionGap(at({follower: mark - 500_000n}), mark, clock), 101n);
+  assert.equal(gap(at({gap: 300n})), 300n);
+  assert.equal(gap(at({gap: 300n, follower: mark + 1n})), 301n);
+  assert.equal(gap(at({follower: mark - 500_000n})), 101n);
   const pyth = at({kind: 2, lookSlot: 0n, follower: 0n});
-  assert.deepEqual([additionGap(pyth, mark, clock), additionGap(pyth, mark, clock, 50n), additionGap(pyth, mark, clock, 60n)], [30n, 0n, 0n]);
+  assert.deepEqual([undefined, 50n, 60n].map(halfSpread => gap(pyth, {halfSpread})), [30n, 0n, 0n]);
   // Where the check records nothing, there is no figure.
-  assert.equal(additionGap(at({lookSlot: 699n}), mark, clock), null);
-  assert.equal(additionGap(at({settled: 0n, run: 7}), mark, clock), null);
-  assert.equal(additionGap(at({settled: 0n, run: 8}), mark, clock), 0n);
-  assert.equal(additionGap(at({kind: 2, settled: 0n}), mark, clock), null);
+  assert.equal(gap(at({lookSlot: 699n})), null);
+  assert.equal(gap(at({settled: 0n, run: 7})), null);
+  assert.equal(gap(at({settled: 0n, run: 8})), 0n);
+  assert.equal(gap(at({kind: 2, settled: 0n})), null);
+  assert.equal(gap(at({}), {of: market({lastOracleSlot: 699n})}), null);
+  assert.equal(gap(pyth, {of: market({markPrice: 100_750_000n}), held: adapter({basePrice: 110_000_000n})}), null);
+  // The age is that of the Adapter's recorded price, not of the price account.
   for (const [kind, most] of [[0, 60n], [2, 120n]]) {
-    const price = at({kind});
-    assert.notEqual(additionGap(price, mark, {slot: 700n, now: 1_000n + most}), null);
-    assert.equal(additionGap(price, mark, {slot: 700n, now: 1_001n + most}), null);
-    assert.notEqual(additionGap(price, mark, {slot: 700n, now: 970n}), null);
-    assert.equal(additionGap(price, mark, {slot: 700n, now: 969n}), null);
+    const price = at({kind, publishTime: 5_000n});
+    const when = now => ({at: {slot: 700n, now}});
+    assert.notEqual(gap(price, when(1_000n + most)), null);
+    assert.equal(gap(price, when(1_001n + most)), null);
+    assert.notEqual(gap(price, when(970n)), null);
+    assert.equal(gap(price, when(969n)), null);
   }
+});
+
+test('the gap behind a packet\'s own record and refresh is that of the mark one step reaches', () => {
+  const clock = {slot: 700n, now: 1_000n};
+  const price = (published, change = {}) => ({kind: 2, run: 0, follower: 0n, look: 0n, settled: 1n, publishTime: 1_000n,
+    price: published, conf: 0n, ...change});
+  const state = (published, change) => ({price: price(published, change),
+    market: {state: 'active', markPrice: 100_000_000n, lastOracleSlot: 600n, maxMoveBps: 75n, activeLegs: 1n, oiLong: 1n,
+      oiShort: 1n, rawBasisLong: 1n, rawBasisShort: 1n},
+    adapter: {basePrice: 100_000_000n, baseTime: 900n, baseSeen: 900n, baseLive: 1n, baseConf: 0n, maxFeedAge: 120n,
+      maxConfBps: 500n}});
+  const after = (published, change) => additionGap(afterPriceSteps(state(published, change), clock), clock);
+  assert.equal(after(100_500_000n), 30n);
+  assert.equal(after(110_000_000n), null);
+  // A publication that the record does not take leaves no mark for the check.
+  assert.equal(after(100_500_000n, {conf: 6_000_000n}), null);
+  // An older publication changes nothing, so the stored price stands; a newer one that is too old ends the price.
+  assert.equal(after(100_500_000n, {publishTime: 879n}), 30n);
+  const stale = {...state(100_500_000n, {publishTime: 879n})};
+  stale.adapter = {...stale.adapter, baseTime: 800n, baseSeen: 800n};
+  assert.equal(additionGap(afterPriceSteps(stale, clock), clock), null);
+  // A pool source: the packet's look is taken to read as the last one.
+  assert.equal(after(100_500_000n, {kind: 0, settled: 1n, follower: 100_500_000n, look: 650n << 16n | 40n}), 40n);
 });

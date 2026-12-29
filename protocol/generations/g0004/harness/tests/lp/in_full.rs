@@ -36,10 +36,9 @@ fn a_position_opened_around_an_execution_does_not_end_a_request_in_full() {
         let largest = world.capacity(&p);
         for (opens, part_of) in [(1, 50), (1, 10), (1, 1), (2, 1)] {
             let mut pool = world.clone();
-            // The openings add to the pool, so their mark is checked in this slot.
-            pool.mark_checked(&p);
             let quantity = largest / part_of;
-            let mut ixs = vec![compute_limit(1_400_000)];
+            // The openings add to the pool, so the check of their mark goes ahead of them.
+            let mut ixs = vec![compute_limit(1_400_000), pool.ix_check(&p)];
             for _ in 0..opens { ixs.push(pool.ix_trade(&p, "tom", true, false, quantity)); }
             ixs.push(pool.ix_execute(&p, request));
             for _ in 0..opens { ixs.push(pool.ix_trade(&p, "tom", false, true, quantity)); }
