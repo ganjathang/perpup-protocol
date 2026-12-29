@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: 2026 The PerpUp Authors
 # Usage: build.sh [--dry-run] [--dev] <work directory outside the repository>
-# Builds the pinned Core and OracleAdapter, our matcher, Register, Curve, Wrapper and Verifier and the harness's test
+# Builds the pinned Core and OracleAdapter, our matcher, the pool price program, Register, Curve, Wrapper and Verifier and the harness's test
 # wallet with certification, checks the Lean interface and all proofs
 # and compares the tables it writes with the ones the client and the harness use. Core and OracleAdapter must have the
 # hashes of harness/pinned.json.
@@ -62,6 +62,7 @@ stage="$work/draft-stage.XXXXXX"
 interface="$here/sources/interface"
 fixtures="$here/client/fixtures"
 matcher="$here/sources/matcher"
+price="$here/sources/price"
 proofs="$here/sources/proofs"
 # The reasoning about single steps: the released line's file, adapted to the runtime of this pin.
 steps="$proofs/Steps.lean"
@@ -135,7 +136,7 @@ run verify_lake_packages "$upstream"
 
 # The modules of upstream and lean-svm that our Lean files import.
 imports="$(sed -nE 's/^import ((Percolator|LeanSVM)\..*)/\1/p' "$interface"/PerpUpG0004/*.lean "$matcher"/PerpUpG0004/Matcher/*.lean \
-  "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier,register,curve}/PerpUpG0004/*/*.lean "$here"/sources/{register,curve}/proofs/*.lean \
+  "$price"/PerpUpG0004/Price/*.lean "$price"/proofs/*.lean "$matcher"/proofs/*.lean "$here"/sources/{wrapper,verifier,register,curve}/PerpUpG0004/*/*.lean "$here"/sources/{register,curve}/proofs/*.lean \
   "$proofs"/*.lean "$here"/../g0003/sources/tools/proofs/*.lean "$interface"/*.lean | sort -u | tr '\n' ' ')"
 # shellcheck disable=SC2086
 run lake_upstream build lean-svm:lean-svm LeanSVM $imports
@@ -171,6 +172,7 @@ measured() {
     LpDepositChecks) echo '2100 330' ;;
     MarketUseChecks) echo '2100 120' ;;
     CurveChecks) echo '1600 55' ;;
+    PriceReached) echo '5000 35' ;;
     *.so) echo '3000 30' ;; # the other certifications and the faulty programs
     *) echo '1600 5' ;;
   esac
@@ -288,6 +290,14 @@ for module in LpModel LpDecision LpPots LpLoss LpRuns LpEmptied LpSteps LpAccoun
   LpAssertedChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses CurvePlace CurveOnce \
   CurveTerms CurveTermsChecks VerifierReads LoaderGraduated LoaderWrapperTaken; do prove "$module"; done
 prove LpNoShare
+# The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.
+run mkdir -p "$programs/PerpUpG0004/Price"
+run cp "$price/PerpUpG0004/Price/"*.lean "$programs/PerpUpG0004/Price/"
+for module in Ids Constants Layout Math Program; do module_of "Price/$module"; done
+program_job "$programs_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so
+stage_proofs "$programs/PerpUpG0004" "$price/proofs/"*.lean
+for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,Round,Gap,Reached,Checks,Settled}; do prove "$module"; done
+
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
 
@@ -385,7 +395,7 @@ run verify_checkout "$upstream" "$percolator_pin" percolator-lean
 run verify_checkout "$svm" "$svm_pin" lean-svm
 run verify_lake_packages "$upstream"
 built=()
-for program in percolator oracle_adapter matcher register curve wrapper verifier wallet; do
+for program in percolator oracle_adapter matcher price register curve wrapper verifier wallet; do
   built+=("$program.so" "$program.log")
 done
 for fault in $faults; do built+=("faults/fault_$fault.so"); done

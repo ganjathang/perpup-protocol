@@ -1,0 +1,154 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+import LeanSVM
+
+/-!
+# The price account, 304 bytes
+
+The offsets that the Adapter, the Wrapper and the Verifier read in a price account of the FEED are kept. The bytes
+that none of them reads hold the state and the parameters. Fields marked (A) are read by the OracleAdapter.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 8 | Pyth V2 discriminator (A) |
+| 8 | 1 | kind: 0 one pool, 1 two pools, 2 Pyth |
+| 9 | 1 | flags: bit 0 the base is the pc side of the first pool, bit 1 wSOL is the pc side of the hop |
+| 10 | 1 | decimals of the base mint |
+| 11 | 1 | seeded: `nInit` samples in a row without a cut have passed |
+| 12 | 4 | run: samples since the run began |
+| 16 | 8 | `M`, the follower |
+| 24 | 8 | value of the pending look |
+| 32 | 8 | slot of the pending look |
+| 40 | 1 | verification level, 1 (A) |
+| 41 | 32 | base mint, the feed id (A) |
+| 73 | 8 | published price: quote E6 per `10^unit` whole tokens (A) |
+| 81 | 8 | published confidence (A) |
+| 89 | 4 | exponent, -6 (A) |
+| 93 | 8 | publish time (A) |
+| 101 | 8 | unix time of the pending look |
+| 109 | 2+2+2+2 | pool: `restSlots`, `restSeconds`, `gapSlots`, `capBps`. Pyth: age limit in seconds (8) |
+| 117 | 2+2+2+2 | pool: `nMin`, `nInit`, `confFloorBps`, `confCapBps`. Pyth: confidence limit in basis points (8) |
+| 125 | 8 | posted slot (A) |
+| 136 | 32 | first pool, or the Pyth price account |
+| 168 | 32 | hop pool, or the Pyth feed id |
+| 200 | 8 | observed slot |
+| 208 | 8 | signed slot |
+| 216 | 16 | 0: the FEED's two depths, so that a reader of those finds none |
+| 232 | 1 | unit, a signed byte |
+| 240 | 8 | gap: the last sample's distance from `M`, not capped, in units of the price |
+| 248 | 8 | the slots that the `run` samples cover |
+| 256 | 8 | net quote reserve of the first pool in USDC millionths |
+| 264 | 8 | net quote reserve of the hop pool in USDC millionths; 0 with one pool |
+| 272 | 2 | burned share of the first pool's LP count in basis points |
+| 274 | 2 | the same of the hop pool; 0 with one pool |
+| 280 | 8 | samples in a row since the flag was lost |
+| 288 | 2 | layout version, 3 |
+| 296 | 8 | settled: 1 or 0 |
+-/
+set_option autoImplicit false
+
+namespace PerpUpG0004.Price
+
+def priceSize : UInt64 := 304
+/-- `PriceUpdateV2`, the first eight bytes. -/
+abbrev priceDiscriminator : UInt64 := 0xcdf47e9d6323f122
+abbrev layoutVersion : UInt64 := 3
+/-- -6 as `i32`. -/
+abbrev EXPONENT_E6 : UInt64 := 0xfffffffa
+
+abbrev kindPool : UInt8 := 0
+abbrev kindHop : UInt8 := 1
+abbrev kindPyth : UInt8 := 2
+
+namespace Off
+  abbrev state       : UInt64 := 8
+  abbrev mark        : UInt64 := 16
+  abbrev pending     : UInt64 := 24
+  abbrev pendingSlot : UInt64 := 32
+  abbrev level       : UInt64 := 40
+  abbrev feedId      : UInt64 := 41
+  abbrev price       : UInt64 := 73
+  abbrev conf        : UInt64 := 81
+  abbrev exponent    : UInt64 := 89
+  abbrev publishTime : UInt64 := 93
+  abbrev pendingTime : UInt64 := 101
+  abbrev timing      : UInt64 := 109
+  abbrev counts      : UInt64 := 117
+  abbrev postedSlot  : UInt64 := 125
+  abbrev sourceA     : UInt64 := 136
+  abbrev sourceB     : UInt64 := 168
+  abbrev obsSlot     : UInt64 := 200
+  abbrev signedSlot  : UInt64 := 208
+  abbrev unit        : UInt64 := 232
+  abbrev maxAge      : UInt64 := 109
+  abbrev confLimit   : UInt64 := 117
+  abbrev gap         : UInt64 := 240
+  abbrev span        : UInt64 := 248
+  abbrev reserve     : UInt64 := 256
+  abbrev hopReserve  : UInt64 := 264
+  abbrev burned      : UInt64 := 272
+  abbrev calm        : UInt64 := 280
+  abbrev layout      : UInt64 := 288
+  abbrev settled     : UInt64 := 296
+end Off
+
+/-! ### Fields of a Raydium AMM v4 pool (`AmmInfo`, 752 bytes) -/
+namespace Pool
+  abbrev size     : UInt64 := 752
+  abbrev status   : UInt64 := 0
+  abbrev coinDec  : UInt64 := 32
+  abbrev pcDec    : UInt64 := 40
+  abbrev owedCoin : UInt64 := 192
+  abbrev owedPc   : UInt64 := 200
+  abbrev openTime : UInt64 := 224
+  abbrev coinVault : UInt64 := 336
+  abbrev pcVault  : UInt64 := 368
+  abbrev coinMint : UInt64 := 400
+  abbrev pcMint   : UInt64 := 432
+  abbrev lpMint   : UInt64 := 464
+  abbrev lpCount  : UInt64 := 720
+end Pool
+
+/-! ### SPL Token accounts and mints -/
+namespace Tok
+  abbrev accountSize : UInt64 := 165
+  abbrev amount      : UInt64 := 64
+  abbrev state       : UInt64 := 108
+  abbrev mintSize    : UInt64 := 82
+  abbrev supply      : UInt64 := 36
+  abbrev decimals    : UInt64 := 44
+  abbrev initialized : UInt64 := 45
+end Tok
+
+/-! ### A Pyth `PriceUpdateV2` with full verification -/
+namespace Pyth
+  abbrev size        : UInt64 := 133
+  abbrev level       : UInt64 := 40
+  abbrev feedId      : UInt64 := 41
+  abbrev price       : UInt64 := 73
+  abbrev conf        : UInt64 := 81
+  abbrev exponent    : UInt64 := 89
+  abbrev publishTime : UInt64 := 93
+  abbrev postedSlot  : UInt64 := 125
+  /-- A price dated further ahead of the clock is refused, as the Adapter does. -/
+  abbrev maxAhead    : UInt64 := 30
+end Pyth
+
+/-! ### Errors -/
+abbrev errData : UInt64 := 1000
+abbrev errKind : UInt64 := 1001
+abbrev errParams : UInt64 := 1002
+abbrev errPool : UInt64 := 1003
+abbrev errStatus : UInt64 := 1004
+abbrev errVault : UInt64 := 1005
+abbrev errMint : UInt64 := 1006
+abbrev errPair : UInt64 := 1007
+abbrev errEmpty : UInt64 := 1008
+abbrev errPrice : UInt64 := 1009
+abbrev errPyth : UInt64 := 1010
+abbrev errStale : UInt64 := 1011
+abbrev errNotNewer : UInt64 := 1012
+abbrev errWide : UInt64 := 1013
+abbrev errAccounts : UInt64 := 1014
+
+end PerpUpG0004.Price

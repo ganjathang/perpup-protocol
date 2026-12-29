@@ -138,6 +138,9 @@ path = [
   "protocol/generations/g0004/harness/.gitignore",
   "protocol/generations/g0004/harness/Cargo.lock",
   "protocol/generations/g0004/harness/Cargo.toml",
+  "protocol/generations/g0004/harness/fixtures/price_accounts.json",
+  "protocol/generations/g0004/harness/fixtures/price_history.json",
+  "protocol/generations/g0004/harness/fixtures/price_vectors.json",
   "protocol/generations/g0004/harness/pinned.json",
   "protocol/generations/g0004/sources/proofs/decisions.json",
 ]

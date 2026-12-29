@@ -1,0 +1,170 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+import PerpUpG0004.PriceStep
+
+/-!
+# Only the bound sources are accepted
+
+`PoolIs` says what a pool and its accounts are when the program takes a look at them.
+-/
+set_option autoImplicit false
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.VerifiedHandler
+open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
+
+namespace PerpUpG0004.PriceSources
+open PerpUpG0004.Price PerpUpG0004.PriceRuns PerpUpG0004.PriceStep
+
+/-- The account at `pool` is a Raydium AMM v4 pool that swaps and keeps no orders. The three accounts are its own: its
+two vaults, which are initialized token accounts of its two mints, not frozen, and its LP mint. `p` is what the program
+takes from them: of each vault the amount less what the pool owes to Raydium, which is above zero, and the two counts of
+LP tokens. -/
+structure PoolIs {n : Nat} (x : Inputs (Fin n)) (pool coinVault pcVault lpMint : Fin n) (time : UInt64)
+    (p : PoolSeen) : Prop where
+  owner : (x.acct pool).owner = Ids.RAYDIUM
+  status : byteArrayReadU64 (x.acct pool).data 0 = 6 ∨
+    byteArrayReadU64 (x.acct pool).data 0 = 7 ∧ byteArrayReadU64 (x.acct pool).data 224 ≤ time
+  coinKey : x.key coinVault = byteArrayReadPubkey (x.acct pool).data 336
+  pcKey : x.key pcVault = byteArrayReadPubkey (x.acct pool).data 368
+  coinToken : (x.acct coinVault).owner = Ids.TOKEN
+  pcToken : (x.acct pcVault).owner = Ids.TOKEN
+  coinState : byteArrayRead (x.acct coinVault).data 108 = 1
+  pcState : byteArrayRead (x.acct pcVault).data 108 = 1
+  coinMint : byteArrayReadPubkey (x.acct coinVault).data 0 = byteArrayReadPubkey (x.acct pool).data 400
+  pcMint : byteArrayReadPubkey (x.acct pcVault).data 0 = byteArrayReadPubkey (x.acct pool).data 432
+  lpKey : x.key lpMint = byteArrayReadPubkey (x.acct pool).data 464
+  lpToken : (x.acct lpMint).owner = Ids.TOKEN
+  lpState : byteArrayRead (x.acct lpMint).data 45 = 1
+  coinAbove : byteArrayReadU64 (x.acct pool).data 192 < byteArrayReadU64 (x.acct coinVault).data 64
+  pcAbove : byteArrayReadU64 (x.acct pool).data 200 < byteArrayReadU64 (x.acct pcVault).data 64
+  seen : p = ⟨byteArrayReadU64 (x.acct coinVault).data 64 - byteArrayReadU64 (x.acct pool).data 192,
+    byteArrayReadU64 (x.acct pcVault).data 64 - byteArrayReadU64 (x.acct pool).data 200,
+    byteArrayReadU64 (x.acct pool).data 720, byteArrayReadU64 (x.acct lpMint).data 36⟩
+
+theorem readPool_ok {n l : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpMint : Fin n} {time : UInt64}
+    {p : PoolSeen} (h : (readPool (l := l) pool coinVault pcVault lpMint time).eval x = .ok p) :
+    PoolIs x pool coinVault pcVault lpMint time p := by
+  unfold readPool at h
+  query_ok [keyEqConst] at h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, ⟨h14, h15⟩, h16⟩ := h
+  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16.symm⟩
+
+/-! ### `Refresh` and `RefreshHop` -/
+
+/-- The data of account `i` before the call. -/
+def dataOf {op : UInt8} {n : Nat} (d : Attempt entry op n) (i : Fin n) : ByteArray := (d.c.acctOrEmpty (d.key i)).data
+
+theorem data_is {op : UInt8} {n : Nat} (d : Attempt entry op n) (i : Fin n) : (d.inputs.acct i).data = dataOf d i := rfl
+
+/-- An account that passes `priceSpec` begins with the discriminator of a price account. -/
+theorem marker_of {op : UInt8} {n : Nat} {d : Attempt entry op n} {i : Fin n}
+    (sat : (priceSpec (n := n)).Sat d.inputs i) : byteArrayReadU64 (dataOf d i) 0 = priceDiscriminator := by
+  have magic : (priceSpec (n := n)).magic = some (0, priceDiscriminator) := rfl
+  have read := sat.magic 0 priceDiscriminator magic
+  rw [data_is, UInt64.toNat_zero] at read
+  exact read
+
+/-- The flags of the kind of pool, and the exponent of the price, as they stand in the price account. -/
+def flagsIn (s : State) : UInt64 := (s.state >>> 8) &&& 0xFF
+
+/-- What an accepted `Refresh` was: a call for the price account of one pool, with the pool that this account names, and
+`x` is what the program calculated from that pool. -/
+structure Refreshed (d : Attempt entry 2 5) (p : PoolSeen) (x : Looked) (r : Price.Step) (most low high : UInt64) :
+    Prop where
+  changes : Accepted d (refreshHandler d.c.unixTimestamp) (stateOf (dataOf d 0), p) r
+  marker : byteArrayReadU64 (dataOf d 0) 0 = priceDiscriminator
+  kind : byteArrayRead (dataOf d 0) 8 = kindPool
+  source : d.key 1 = byteArrayReadPubkey (dataOf d 0) 136
+  pool : PoolIs d.inputs 1 2 3 4 d.c.unixTimestamp p
+  look : (lookPool p (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x
+  step : Looks (stateOf (dataOf d 0)) x d.c.slot d.c.unixTimestamp r most low high
+
+theorem refresh_did (d : Attempt entry 2 5) (ok : d.ok) :
+    ∃ p x r most low high, Refreshed d p x r most low high := by
+  obtain ⟨⟨s, p⟩, r, a⟩ := refresh_accepted d ok
+  have first : (0, priceSpec) ∈ (refreshHandler d.c.unixTimestamp).specs := List.Mem.head _
+  have marker := marker_of (a.specs _ first)
+  have read := a.read
+  change (readRefresh d.c.unixTimestamp).eval d.inputs = _ at read
+  unfold readRefresh at read
+  rw [Query.query_bind] at read
+  obtain ⟨_, kind, read⟩ := read
+  query_ok [] at read
+  obtain ⟨source, q, pool, t, state, same⟩ := read
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
+  obtain rfl := readState_ok state
+  have computed := a.computed
+  change ((lookPool q _ _).bind fun x => step _ x d.c.slot d.c.unixTimestamp).eval = _ at computed
+  obtain ⟨x, look, stepped_⟩ := Scalar.eval_ok_bind.mp computed
+  obtain ⟨most, low, high, looks⟩ := stepped stepped_
+  exact ⟨q, x, r, most, low, high, a, marker, (kindIs_ok kind).2, source,
+    readPool_ok pool, look, looks⟩
+
+/-- What an accepted `RefreshHop` was: the same for the price account of two pools, with the two pools that it names. -/
+structure HopRefreshed (d : Attempt entry 3 9) (p q : PoolSeen) (x : Looked) (r : Price.Step) (most low high : UInt64) :
+    Prop where
+  changes : Accepted d (refreshHopHandler d.c.unixTimestamp) (stateOf (dataOf d 0), p, q) r
+  marker : byteArrayReadU64 (dataOf d 0) 0 = priceDiscriminator
+  kind : byteArrayRead (dataOf d 0) 8 = kindHop
+  source : d.key 1 = byteArrayReadPubkey (dataOf d 0) 136
+  hopSource : d.key 5 = byteArrayReadPubkey (dataOf d 0) 168
+  pool : PoolIs d.inputs 1 2 3 4 d.c.unixTimestamp p
+  hopPool : PoolIs d.inputs 5 6 7 8 d.c.unixTimestamp q
+  look : (lookHop p q (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x
+  step : Looks (stateOf (dataOf d 0)) x d.c.slot d.c.unixTimestamp r most low high
+
+theorem refreshHop_did (d : Attempt entry 3 9) (ok : d.ok) :
+    ∃ p q x r most low high, HopRefreshed d p q x r most low high := by
+  obtain ⟨⟨s, p, q⟩, r, a⟩ := refreshHop_accepted d ok
+  have first : (0, priceSpec) ∈ (refreshHopHandler d.c.unixTimestamp).specs := List.Mem.head _
+  have marker := marker_of (a.specs _ first)
+  have read := a.read
+  change (readRefreshHop d.c.unixTimestamp).eval d.inputs = _ at read
+  unfold readRefreshHop at read
+  rw [Query.query_bind] at read
+  obtain ⟨_, kind, read⟩ := read
+  query_ok [] at read
+  obtain ⟨source, hopSource, p', pool, q', hopPool, t, state, same⟩ := read
+  obtain ⟨rfl, both⟩ := Prod.mk.inj same
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
+  obtain rfl := readState_ok state
+  have computed := a.computed
+  change ((lookHop p' q' _ _).bind fun x => step _ x d.c.slot d.c.unixTimestamp).eval = _ at computed
+  obtain ⟨x, look, stepped_⟩ := Scalar.eval_ok_bind.mp computed
+  obtain ⟨most, low, high, looks⟩ := stepped stepped_
+  exact ⟨p', q', x, r, most, low, high, a, marker, (kindIs_ok kind).2, source,
+    hopSource, readPool_ok pool, readPool_ok hopPool, look, looks⟩
+
+/-! ### `RefreshPyth` -/
+
+/-- What an accepted `RefreshPyth` was: a call for a Pyth price account, with the Pyth account that it names, of the
+receiver program, fully verified and of the feed that the price account names. -/
+structure PythRefreshed (d : Attempt entry 5 2) (s : PythSeen) (r : PythStep) : Prop where
+  changes : Accepted d (refreshPythHandler d.c.unixTimestamp) s r
+  marker : byteArrayReadU64 (dataOf d 0) 0 = priceDiscriminator
+  kind : byteArrayRead (dataOf d 0) 8 = kindPyth
+  source : d.key 1 = byteArrayReadPubkey (dataOf d 0) 136
+  owner : (d.c.acctOrEmpty (d.key 1)).owner = Ids.PYTH_RECEIVER
+  update : byteArrayReadU64 (dataOf d 1) 0 = priceDiscriminator
+  level : byteArrayRead (dataOf d 1) 40 = 1
+  feed : byteArrayReadPubkey (dataOf d 1) 41 = byteArrayReadPubkey (dataOf d 0) 168
+  seen : s = ⟨byteArrayReadU64 (dataOf d 1) 73, byteArrayReadU64 (dataOf d 1) 81, byteArrayReadU64 (dataOf d 1) 93,
+    byteArrayReadU64 (dataOf d 1) 125, byteArrayReadU32 (dataOf d 1) 89, byteArrayReadU64 (dataOf d 0) 232,
+    byteArrayReadU64 (dataOf d 0) 109, byteArrayReadU64 (dataOf d 0) 117, byteArrayReadU64 (dataOf d 0) 93⟩
+  step : (pythStep s d.c.slot d.c.unixTimestamp).eval = .ok r
+
+theorem refreshPyth_did (d : Attempt entry 5 2) (ok : d.ok) : ∃ s r, PythRefreshed d s r := by
+  obtain ⟨s, r, a⟩ := refreshPyth_accepted d ok
+  have first : (0, priceSpec) ∈ (refreshPythHandler d.c.unixTimestamp).specs := List.Mem.head _
+  have marker := marker_of (a.specs _ first)
+  have read := a.read
+  change readRefreshPyth.eval d.inputs = _ at read
+  unfold readRefreshPyth at read
+  rw [Query.query_bind] at read
+  obtain ⟨_, kind, read⟩ := read
+  query_ok [checkPyth, keyEqConst] at read
+  obtain ⟨source, ⟨owner, update, level, feed⟩, seen⟩ := read
+  exact ⟨s, r, a, marker, (kindIs_ok kind).2, source, owner, update, level, feed,
+    seen.symm, a.computed⟩
+
+end PerpUpG0004.PriceSources

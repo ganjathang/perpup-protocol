@@ -1,0 +1,310 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- SPDX-FileCopyrightText: 2026 The PerpUp Authors
+import LeanSVM.Verify.HandlerMeets
+import LeanSVM.Verify.DslEvent
+import LeanSVM.Verify.PromiseSyntax
+import LeanSVM.Verify.TypedRecord
+import Percolator.Matchers.Proofs.Declared
+import PerpUpG0004.Price.Program
+
+/-!
+# What an accepted call of the price program did
+
+For each of the six instructions: the checks that passed, the values that were read and calculated from the accounts and
+the data, and the words that were written. The files about single statements start from `Accepted`.
+-/
+set_option autoImplicit false
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
+open LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslPubkeyQuery
+open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
+open LeanSVM.Verify.Handler (ClockNow getClockNow)
+open Percolator.Declared
+
+namespace PerpUpG0004.PriceRuns
+open PerpUpG0004.Price
+
+theorem table : entry = CheckedDispatch.dispatchRows rows errData := rfl
+theorem unique : (rows.map Prod.fst).Nodup := by decide
+
+/-! ### The rows -/
+
+theorem init_row : ((0 : UInt8), CheckedDispatch.exactly 6
+    (Handler.entryTimed (fun now => initHandler now.slot now.unixTime) getClockNow errAccounts)) ∈ rows := by
+  rw [← show initEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
+  exact List.Mem.head _
+
+theorem initHop_row : ((1 : UInt8), CheckedDispatch.exactly 10
+    (Handler.entryTimed (fun now => initHopHandler now.slot now.unixTime) getClockNow errAccounts)) ∈ rows := by
+  rw [← show initHopEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
+  exact List.Mem.tail _ (List.Mem.head _)
+
+theorem refresh_row : ((2 : UInt8), CheckedDispatch.exactly 5
+    (Handler.entryTimed (fun now => refreshHandler now.unixTime) getClockNow errAccounts)) ∈ rows := by
+  rw [← show refreshEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
+  exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))
+
+theorem refreshHop_row : ((3 : UInt8), CheckedDispatch.exactly 9
+    (Handler.entryTimed (fun now => refreshHopHandler now.unixTime) getClockNow errAccounts)) ∈ rows := by
+  rw [← show refreshHopEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
+  exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
+
+theorem initPyth_row : ((4 : UInt8), CheckedDispatch.exactly 2
+    (Handler.entryTimed (fun _ => initPythHandler) getClockNow errAccounts)) ∈ rows := by
+  rw [← show initPythEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
+  exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
+
+theorem refreshPyth_row : ((5 : UInt8), CheckedDispatch.exactly 2
+    (Handler.entryTimed (fun now => refreshPythHandler now.unixTime) getClockNow errAccounts)) ∈ rows := by
+  rw [← show refreshPythEntry = _ from funext fun _ => DslEvent.verifiedBody_eq _ _]
+  exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))
+
+/-! ### The reads stay inside the accounts, the writes inside the price account -/
+
+/-- The size that the specs ask of account `i`. -/
+def least {n : Nat} (specs : List (Fin n × AccountSpec (Fin n))) (i : Fin n) : Nat :=
+  ((specs.find? fun p => p.1 == i).map fun p => p.2.minSize.toNat).getD 0
+
+theorem fits_of_specs {n : Nat} {specs : List (Fin n × AccountSpec (Fin n))} {x : Inputs (Fin n)}
+    (sat : ∀ p ∈ specs, p.2.Sat x p.1) (i : Fin n) (o : UInt64) (w : Nat) (some_ : 0 < w)
+    (h : o.toNat + w ≤ least specs i) : Fits x i o w := by
+  unfold least at h
+  cases found : specs.find? (fun p => p.1 == i) with
+  | none =>
+    rw [found] at h
+    simp only [Option.map_none, Option.getD_none] at h
+    omega
+  | some p =>
+    rw [found] at h
+    simp only [Option.map_some, Option.getD_some] at h
+    have is : p.1 = i := by simpa using List.find?_some found
+    have s := sat p (List.mem_of_find?_eq_some found)
+    rw [is] at s
+    have size := UInt64.le_iff_toNat_le.mp (s.minSize (UInt64.lt_iff_toNat_lt.mpr (by rw [UInt64.toNat_zero]; omega)))
+    unfold Fits AccountRegion.fits
+    omega
+
+/-- Steps through the reads of a handler: each is inside an account of the size that the specs ask for. -/
+macro "reads_inside" sat:ident : tactic => `(tactic| repeat' first
+  | exact trivial
+  | exact ⟨trivial, trivial⟩
+  | exact fits_of_specs $sat _ _ _ (by decide) (by decide)
+  | exact ⟨trivial, fits_of_specs $sat _ _ _ (by decide) (by decide)⟩
+  | exact ⟨fits_of_specs $sat _ _ _ (by decide) (by decide), fits_of_specs $sat _ _ _ (by decide) (by decide)⟩
+  | refine bind_bounded _ _ _ ?_ (fun _ _ => ?_))
+
+theorem readPool_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n))} {x : Inputs (Fin n)}
+    (sat : ∀ p ∈ specs, p.2.Sat x p.1) (pool coinVault pcVault lpMint : Fin n) (time : UInt64)
+    (a : least specs pool = 752) (b : least specs coinVault = 165) (c : least specs pcVault = 165)
+    (e : least specs lpMint = 82) :
+    (readPool (l := l) pool coinVault pcVault lpMint time).bounded x := by
+  have p : ∀ (o : UInt64) (w : Nat), 0 < w → o.toNat + w ≤ 752 → Fits x pool o w :=
+    fun o w s h => fits_of_specs sat _ o w s (a ▸ h)
+  have q : ∀ (o : UInt64) (w : Nat), 0 < w → o.toNat + w ≤ 165 → Fits x coinVault o w :=
+    fun o w s h => fits_of_specs sat _ o w s (b ▸ h)
+  have r : ∀ (o : UInt64) (w : Nat), 0 < w → o.toNat + w ≤ 165 → Fits x pcVault o w :=
+    fun o w s h => fits_of_specs sat _ o w s (c ▸ h)
+  have m : ∀ (o : UInt64) (w : Nat), 0 < w → o.toNat + w ≤ 82 → Fits x lpMint o w :=
+    fun o w s h => fits_of_specs sat _ o w s (e ▸ h)
+  unfold readPool
+  repeat' first
+    | exact trivial
+    | exact p _ _ (by decide) (by decide)
+    | exact q _ _ (by decide) (by decide)
+    | exact r _ _ (by decide) (by decide)
+    | exact m _ _ (by decide) (by decide)
+    | exact ⟨trivial, p _ _ (by decide) (by decide)⟩
+    | exact ⟨q _ _ (by decide) (by decide), p _ _ (by decide) (by decide)⟩
+    | exact ⟨r _ _ (by decide) (by decide), p _ _ (by decide) (by decide)⟩
+    | refine bind_bounded _ _ _ ?_ (fun _ _ => ?_)
+
+theorem refresh_bounded (time : UInt64) : (refreshHandler time).toUpdateN.Bounded := by
+  refine (refreshHandler time).bounded (show ∀ p ∈ (refreshHandler 0).specs, p.2.WellFormed by decide)
+    (fun x _ sat _ => ?_)
+  unfold refreshHandler at sat ⊢
+  dsimp only at sat ⊢
+  unfold readRefresh kindIs readState
+  refine bind_bounded _ _ _ ?_ (fun _ _ => bind_bounded _ _ _ ?_ fun _ _ => bind_bounded _ _ _ ?_ fun _ _ =>
+    bind_bounded _ _ _ (readPool_bounded sat _ _ _ _ _ (by decide) (by decide) (by decide) (by decide)) fun _ _ => ?_)
+  all_goals reads_inside sat
+
+theorem refreshHop_bounded (time : UInt64) : (refreshHopHandler time).toUpdateN.Bounded := by
+  refine (refreshHopHandler time).bounded (show ∀ p ∈ (refreshHopHandler 0).specs, p.2.WellFormed by decide)
+    (fun x _ sat _ => ?_)
+  unfold refreshHopHandler at sat ⊢
+  dsimp only at sat ⊢
+  unfold readRefreshHop kindIs readState
+  refine bind_bounded _ _ _ ?_ (fun _ _ => bind_bounded _ _ _ ?_ fun _ _ => bind_bounded _ _ _ ?_ fun _ _ =>
+    bind_bounded _ _ _ ?_ fun _ _ => bind_bounded _ _ _ ?_ fun _ _ =>
+    bind_bounded _ _ _ (readPool_bounded sat _ _ _ _ _ (by decide) (by decide) (by decide) (by decide)) fun _ _ =>
+    bind_bounded _ _ _ (readPool_bounded sat _ _ _ _ _ (by decide) (by decide) (by decide) (by decide)) fun _ _ => ?_)
+  all_goals reads_inside sat
+
+theorem refreshPyth_bounded (time : UInt64) : (refreshPythHandler time).toUpdateN.Bounded := by
+  refine (refreshPythHandler time).bounded (show ∀ p ∈ (refreshPythHandler 0).specs, p.2.WellFormed by decide)
+    (fun x _ sat _ => ?_)
+  unfold refreshPythHandler at sat ⊢
+  dsimp only at sat ⊢
+  unfold readRefreshPyth kindIs checkPyth
+  reads_inside sat
+
+theorem init_bounded (slot time : UInt64) : (initHandler slot time).toUpdateN.Bounded := by
+  refine (initHandler slot time).bounded (show ∀ p ∈ (initHandler 0 0).specs, p.2.WellFormed by decide)
+    (fun x _ sat _ => ?_)
+  unfold initHandler at sat ⊢
+  dsimp only at sat ⊢
+  unfold readInit initData
+  refine bind_bounded _ _ _ ?_ (fun _ _ =>
+    bind_bounded _ _ _ (readPool_bounded sat _ _ _ _ _ (by decide) (by decide) (by decide) (by decide)) fun _ _ => ?_)
+  all_goals reads_inside sat
+
+theorem initHop_bounded (slot time : UInt64) : (initHopHandler slot time).toUpdateN.Bounded := by
+  refine (initHopHandler slot time).bounded (show ∀ p ∈ (initHopHandler 0 0).specs, p.2.WellFormed by decide)
+    (fun x _ sat _ => ?_)
+  unfold initHopHandler at sat ⊢
+  dsimp only at sat ⊢
+  unfold readInitHop initData
+  refine bind_bounded _ _ _ ?_ (fun _ _ =>
+    bind_bounded _ _ _ (readPool_bounded sat _ _ _ _ _ (by decide) (by decide) (by decide) (by decide)) fun _ _ =>
+    bind_bounded _ _ _ (readPool_bounded sat _ _ _ _ _ (by decide) (by decide) (by decide) (by decide)) fun _ _ => ?_)
+  all_goals reads_inside sat
+
+theorem initPyth_bounded : initPythHandler.toUpdateN.Bounded := by
+  refine initPythHandler.bounded (by decide) (fun x _ sat _ => ?_)
+  unfold initPythHandler at sat ⊢
+  dsimp only at sat ⊢
+  unfold readInitPyth readInitPyth.readFeed
+  reads_inside sat
+
+/-- A list of words whose places are all inside the price account. -/
+theorem inside (fs : Contract.Words) (h : (fs.all fun f => decide (f.1.toNat + 8 ≤ 304)) = true) :
+    Contract.Fits 304 fs := fun f member => of_decide_eq_true (List.all_eq_true.mp h f member)
+
+theorem refresh_safe (time : UInt64) : (refreshHandler time).toUpdateN.Safe :=
+  (refreshHandler time).safe (tSpecs := fun _ => priceSpec) (fun i j ne => absurd (Subsingleton.elim i j) ne)
+    (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => inside _ rfl)
+theorem refreshHop_safe (time : UInt64) : (refreshHopHandler time).toUpdateN.Safe :=
+  (refreshHopHandler time).safe (tSpecs := fun _ => priceSpec) (fun i j ne => absurd (Subsingleton.elim i j) ne)
+    (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => inside _ rfl)
+theorem refreshPyth_safe (time : UInt64) : (refreshPythHandler time).toUpdateN.Safe :=
+  (refreshPythHandler time).safe (tSpecs := fun _ => priceSpec) (fun i j ne => absurd (Subsingleton.elim i j) ne)
+    (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => inside _ rfl)
+theorem init_safe (slot time : UInt64) : (initHandler slot time).toUpdateN.Safe :=
+  (initHandler slot time).safe (tSpecs := fun _ => freshSpec) (fun i j ne => absurd (Subsingleton.elim i j) ne)
+    (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => inside _ rfl)
+theorem initHop_safe (slot time : UInt64) : (initHopHandler slot time).toUpdateN.Safe :=
+  (initHopHandler slot time).safe (tSpecs := fun _ => freshSpec) (fun i j ne => absurd (Subsingleton.elim i j) ne)
+    (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => inside _ rfl)
+theorem initPyth_safe : initPythHandler.toUpdateN.Safe :=
+  initPythHandler.safe (tSpecs := fun _ => freshSpec) (fun i j ne => absurd (Subsingleton.elim i j) ne)
+    (fun _ => List.Mem.head _) (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => inside _ rfl)
+
+/-! ### An accepted call -/
+
+/-- What an accepted call of the handler `H` did, where the price account is the first of its accounts: it had exactly
+the declared accounts, all different, and at least `len` bytes of data; its checks passed; it read `v` and calculated
+`new`; it wrote the words of `new` into the data of the price account and changed nothing else, no balance, no owner, no
+length and no other account; and it called no program. -/
+structure Accepted {op : UInt8} {n : Nat} {len : UInt64} {α β : Type} (d : Attempt entry op (n + 1))
+    (H : Handler 1 (Fin (n + 1)) len α β) (v : α) (new : β) : Prop where
+  count : d.metas.length = n + 1
+  distinct : d.Distinct
+  long : len.toNat ≤ d.ix.size
+  specs : ∀ p ∈ H.specs, p.2.Sat d.inputs p.1
+  read : H.read.eval d.inputs = .ok v
+  computed : (H.compute v d.c.slot).eval = .ok new
+  live : (d.c.acctOrEmpty (d.key 0)).lamports ≠ 0
+  owner : (d.c.acctOrEmpty (d.key 0)).owner = d.pid
+  size : (d.c.acctOrEmpty (d.key 0)).data.size = 304
+  data : (d.committed.acctOrEmpty (d.key 0)) = { d.c.acctOrEmpty (d.key 0) with
+    data := applyWordsBytes (d.c.acctOrEmpty (d.key 0)).data (H.fields 0 v d.c.slot new).words }
+  after : (d.after.acctOrEmpty (d.key 0)) = d.committed.acctOrEmpty (d.key 0)
+  only : d.OnlyChanges [d.key 0]
+  silent : d.calls = []
+
+/-- The price account of a handler: owned by the program, 304 bytes, with lamports. -/
+theorem held_of_sat {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (spec : AccountSpec (Fin (n + 1)))
+    (owner : spec.owner = .program) (exact_ : spec.exactSize = some 304) (sat : spec.Sat d.inputs 0) :
+    (d.c.acctOrEmpty (d.key 0)).lamports ≠ 0 ∧ (d.c.acctOrEmpty (d.key 0)).owner = d.pid ∧
+      (d.c.acctOrEmpty (d.key 0)).data.size = 304 := by
+  have small : (d.c.acctOrEmpty (d.key 0)).data.size < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
+      (d.fits.2.1 (d.metas[0]'(Nat.lt_of_lt_of_le (Nat.succ_pos n) d.enough)) (List.getElem_mem _))
+  refine ⟨sat.lamports (by rw [owner]; rfl), ?_, ?_⟩
+  · have own := sat.owner
+    rw [owner] at own
+    exact own
+  · have size := congrArg UInt64.toNat (sat.exactSize 304 exact_)
+    rw [UInt64.toNat_ofNat'] at size
+    exact (Nat.mod_eq_of_lt small).symm.trans size
+
+theorem accepted {op : UInt8} {n : Nat} {len : UInt64} {α β : Type} (d : Attempt entry op (n + 1))
+    (h : ClockNow → Handler 1 (Fin (n + 1)) len α β) (spec : AccountSpec (Fin (n + 1)))
+    (member : (op, CheckedDispatch.exactly (n + 1) (Handler.entryTimed h getClockNow errAccounts)) ∈ rows)
+    (safe : (h ⟨d.c.slot, d.c.unixTimestamp⟩).toUpdateN.Safe)
+    (bound : (h ⟨d.c.slot, d.c.unixTimestamp⟩).toUpdateN.Bounded)
+    (quiet : ∀ v slot new p, (h ⟨d.c.slot, d.c.unixTimestamp⟩).after v slot new p = Pure.pure ())
+    (target : (h ⟨d.c.slot, d.c.unixTimestamp⟩).targets 0 = 0)
+    (listed : (0, spec) ∈ (h ⟨d.c.slot, d.c.unixTimestamp⟩).specs)
+    (owner : spec.owner = .program) (exact_ : spec.exactSize = some 304) (fits : n + 1 < 2 ^ 64) (ok : d.ok) :
+    ∃ v new, Accepted d (h ⟨d.c.slot, d.c.unixTimestamp⟩) v new := by
+  obtain ⟨count, ran⟩ := ran_timed d _ table member ok fits unique
+  have long := long_of_ran (fun slot => h ⟨slot, d.c.unixTimestamp⟩) safe bound d.fits ran fits
+  obtain ⟨_, distinct, specs, v, new, read, computed⟩ :=
+    met_of_ran d (fun slot => h ⟨slot, d.c.unixTimestamp⟩) safe bound count ran fits
+  obtain ⟨_, v', new', _, -, read', computed', -, silent, wrote⟩ :=
+    Handler.ran_quiet (fun slot => h ⟨slot, d.c.unixTimestamp⟩) safe bound quiet d.fits ran fits
+  obtain rfl : v' = v := Except.ok.inj (read'.symm.trans read)
+  obtain rfl : new' = new := Except.ok.inj (computed'.symm.trans computed)
+  obtain ⟨live, owned, size⟩ := held_of_sat d spec owner exact_ (specs _ listed)
+  have mine : (d.key 0, ((h ⟨d.c.slot, d.c.unixTimestamp⟩).fields 0 v' d.c.slot new').words) ∈
+      List.ofFn fun i : Fin 1 => (d.key ((h ⟨d.c.slot, d.c.unixTimestamp⟩).targets i),
+        ((h ⟨d.c.slot, d.c.unixTimestamp⟩).fields i v' d.c.slot new').words) :=
+    List.mem_ofFn.mpr ⟨0, by rw [target]⟩
+  have data := d.newData ok wrote mine List.not_mem_nil live (R := ByteArray) id
+  have stays : (d.after.acctOrEmpty (d.key 0)).lamports ≠ 0 := by
+    change d.after.acctOrEmpty (d.key 0) = _ at data
+    rw [data]
+    exact live
+  have same := committed_after d ok _ stays
+  refine ⟨v', new', count, distinct, long, specs, read, computed, live, owned, size, ?_, same, ?_, silent⟩
+  · rw [← same]
+    change d.after.acctOrEmpty (d.key 0) = _ at data
+    rw [data, afterWrites_data]
+    rfl
+  · refine d.onlyChanges wrote (fun p member => ?_) (fun _ m => nomatch m)
+    obtain ⟨i, rfl⟩ := List.mem_ofFn.mp member
+    obtain rfl : i = 0 := Subsingleton.elim _ _
+    exact List.mem_singleton.mpr (congrArg d.key target)
+
+theorem init_accepted (d : Attempt entry 0 6) (ok : d.ok) :
+    ∃ v b, Accepted d (initHandler d.c.slot d.c.unixTimestamp) v b :=
+  accepted d (fun now => initHandler now.slot now.unixTime) freshSpec init_row (init_safe _ _) (init_bounded _ _)
+    (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok
+
+theorem initHop_accepted (d : Attempt entry 1 10) (ok : d.ok) :
+    ∃ v b, Accepted d (initHopHandler d.c.slot d.c.unixTimestamp) v b :=
+  accepted d (fun now => initHopHandler now.slot now.unixTime) freshSpec initHop_row (initHop_safe _ _)
+    (initHop_bounded _ _) (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok
+
+theorem refresh_accepted (d : Attempt entry 2 5) (ok : d.ok) :
+    ∃ v r, Accepted d (refreshHandler d.c.unixTimestamp) v r :=
+  accepted d (fun now => refreshHandler now.unixTime) priceSpec refresh_row (refresh_safe _) (refresh_bounded _)
+    (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok
+
+theorem refreshHop_accepted (d : Attempt entry 3 9) (ok : d.ok) :
+    ∃ v r, Accepted d (refreshHopHandler d.c.unixTimestamp) v r :=
+  accepted d (fun now => refreshHopHandler now.unixTime) priceSpec refreshHop_row (refreshHop_safe _)
+    (refreshHop_bounded _) (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok
+
+theorem initPyth_accepted (d : Attempt entry 4 2) (ok : d.ok) :
+    ∃ v b, Accepted d initPythHandler v b :=
+  accepted d (fun _ => initPythHandler) freshSpec initPyth_row initPyth_safe initPyth_bounded
+    (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok
+
+theorem refreshPyth_accepted (d : Attempt entry 5 2) (ok : d.ok) :
+    ∃ v r, Accepted d (refreshPythHandler d.c.unixTimestamp) v r :=
+  accepted d (fun now => refreshPythHandler now.unixTime) priceSpec refreshPyth_row (refreshPyth_safe _)
+    (refreshPyth_bounded _) (fun _ _ _ _ => rfl) rfl (List.Mem.head _) rfl rfl (by decide) ok
+
+end PerpUpG0004.PriceRuns
