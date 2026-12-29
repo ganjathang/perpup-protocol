@@ -49,6 +49,18 @@ export function reserveMarket({platform, release}, a, {payer, rentBase, rentPerB
   };
 }
 
+/**
+ * The transactions that start the market of a full curve that was opened again, where `purchase` is what brings it back
+ * to its target and `start` the instructions of the graduation. One wallet that pays both gets one transaction, so that
+ * no sale comes between them; otherwise the purchase is its own. The compute budget is the caller's.
+ */
+export function startAfterPurchase(purchase, start) {
+  const buyer = purchase.keys[0].pubkey;
+  const payer = start.graduate.keys[0].pubkey;
+  const market = [start.publish, start.graduate, start.finalize].filter(Boolean);
+  return buyer === payer ? [[...market.slice(0, -2), purchase, ...market.slice(-2)]] : [[purchase], market];
+}
+
 export function graduate({platform, release}, a, {payer, expectedHeadVersion, rentBase, rentPerByte}) {
   const p = a.pool;
   return {

@@ -36,13 +36,13 @@ theorem deposit_no_dilution {E R B T minted cost U : Nat} (paid : minted * (E + 
   rw [split, Nat.mul_add (E + U + B) T minted, Nat.add_mul (E + U + B) cost T, Nat.mul_comm (E + U + B) minted]
   omega
 
-/-- **A payment within the pool's free money leaves its margin covered five times.** Core asks that the
-    equity still covers the initial margin once; that it then accepts the withdrawal is Core's statement
-    and not proved here. -/
-theorem reserve_passes_core {F E I pay : Nat} (within : pay ≤ available F E I) (some : 0 < pay) :
-    5 * I ≤ E - pay ∧ pay ≤ F := by
+/-- **A payment within the pool's free money leaves the reserve and the margin.** The reserve `K` is 3.33 times
+    the value of the position (`LpModel.reserve_exact`). Core asks that the equity still covers the initial margin; that
+    it then accepts the withdrawal is Core's statement and not proved here. -/
+theorem reserve_passes_core {F E I K pay : Nat} (within : pay ≤ available F E I K) (some : 0 < pay) :
+    K ≤ E - pay ∧ I ≤ E - pay ∧ pay ≤ F := by
   unfold available at within
-  split at within <;> omega
+  omega
 
 /-- **The pots are split the same whatever else is there.** A settlement gives the treasury its part of the
     reward pot alone: neither the pool's capital, nor the buffer, nor a donation to any escrow moves it. The

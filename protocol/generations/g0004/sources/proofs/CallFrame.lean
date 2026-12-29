@@ -637,18 +637,7 @@ theorem window_is_not_length :
     ∃ t, sysInvokeSignedC 0x200000100 0x200000400 1 0 0 (foreign linkedOne (some 10256) (lengths 20497)) = .err 1 t :=
   ⟨left_long (by decide +kernel), refused (by decide +kernel)⟩
 
-/-! ### The marks of a lot and of an epoch record -/
-
-/-- `v` is the mark of a lot or of an epoch record, the first word of the two records of the Wrapper that a pool's locked shares
-    rest on (`lotMagic` and `epochEndMagic`). -/
-def LockMark (v : UInt64) : Prop := v = 0x313030544f4c5550 ∨ v = 0x3130444e454c5550
-
-instance (v : UInt64) : Decidable (LockMark v) := by unfold LockMark; infer_instance
-
-/-- The account at `x` is no lot and no epoch record of the program `W`: if `W` owns it and it has a first word, that word is
-    none of the two marks. -/
-def Plain (W : Pubkey) (s : SvmState) (x : UInt64) : Prop :=
-  readPubkey s (x + 40) = W → 8 ≤ (s.readU64 (x + 80)).toNat → ¬ LockMark (s.readU64 (x + 88))
+/-! ### Keys -/
 
 /-- The accounts of `K` have in `t` the keys that they have in `s`. -/
 def Names (K : UInt64 → Prop) (s t : SvmState) : Prop := ∀ y, K y → readPubkey t (y + 8) = readPubkey s (y + 8)
@@ -664,40 +653,8 @@ theorem names_of_bytes {K : UInt64 → Prop} {s t : SvmState} (acc : ∀ y, K y 
     have e8 : (y + 8).toNat = y.toNat + 8 := plus (by simp; omega)
     exact key_same (by omega) fun a l r => same y m a (by omega) (by omega)
 
-/-- What a stretch of the program needs of the calls that it makes: no accepted call makes the account at `x` a lot or an epoch
-    record of `W`. It speaks of every call, whatever program it goes to, by the called programs of `s`, that is given accounts of
-    `K` only while these are `Housed` and have the keys that they have in `s`. It is not assumed of the programs: `Fair` is, and
-    speaks of the programs that the Wrapper calls (`LpTargets.harmless_of_fair`). -/
-def Harmless (W : Pubkey) (K : UInt64 → Prop) (s : SvmState) (x : UInt64) : Prop :=
-  ∀ (u t : SvmState) (ix infos n seeds q rc : UInt64), settingOf u = settingOf s → Names K s u → (∃ room, Housed room K u) →
-    Listing K (callOf u ix infos n seeds q) → sysInvokeSignedC ix infos n seeds q u = .ok rc t → Plain W u x → Plain W t x
-
 section
-variable {W : Pubkey} {room : UInt64 → Nat} {K : UInt64 → Prop} {s t : SvmState} {x : UInt64}
-
-theorem Harmless.of (h : Harmless W K s x) (e : settingOf t = settingOf s) (n : Names K s t) : Harmless W K t x :=
-  fun u v ix infos k seeds q rc a m => h u v ix infos k seeds q rc (a.trans e) (n.trans m)
-
-/-- Steps that keep owner, length and first word. -/
-theorem Plain.words (h : Plain W s x) (owner : readPubkey t (x + 40) = readPubkey s (x + 40))
-    (size : t.readU64 (x + 80) = s.readU64 (x + 80)) (first : t.readU64 (x + 88) = s.readU64 (x + 88)) : Plain W t x := by
-  unfold Plain
-  rw [owner, size, first]
-  exact h
-
-/-- Steps that keep the bytes `Inside` the account. -/
-theorem Plain.same (h : Plain W s x) (ax : Account x) (same : ∀ a : UInt64, Inside x a → t.mem a = s.mem a) : Plain W t x := by
-  have big := ax.2
-  have e40 : (x + 40).toNat = x.toNat + 40 := plus (by simp; omega)
-  have e80 : (x + 80).toNat = x.toNat + 80 := plus (by simp; omega)
-  have e88 : (x + 88).toNat = x.toNat + 88 := plus (by simp; omega)
-  exact h.words (key_same (by omega) fun a l r => same a ⟨by omega, by omega, by omega⟩)
-    (read64_same (by omega) fun a l r => same a ⟨by omega, by omega, by omega⟩)
-    (read64_same (by omega) fun a l r => same a ⟨by omega, by omega, by omega⟩)
-
-/-- Steps that write below the accounts only. -/
-theorem Plain.low (h : Plain W s x) (ax : Account x) (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a) :
-    Plain W t x := h.same ax fun a r => mem a (by have := ax.1; have := r.1; omega)
+variable {s : SvmState} {x : UInt64}
 
 /-- A length of eight zero bytes. -/
 theorem zero_size (a : Account x) (h : ∀ y : UInt64, x.toNat + 80 ≤ y.toNat ∧ y.toNat < x.toNat + 88 → s.mem y = 0) :
@@ -713,39 +670,6 @@ theorem zero_size (a : Account x) (h : ∀ y : UInt64, x.toNat + 80 ≤ y.toNat 
     show (80 : UInt64) + (4 + 2) = 86 from rfl, show (80 : UInt64) + (4 + 3) = 87 from rfl, z0, z1, z2, z3, z4, z5, z6, z7]
   rfl
 
-/-- A closed account has no data, so it is no lot and no epoch record. -/
-theorem Plain.closed (a : Account x) (h : ∀ y : UInt64, x.toNat + 80 ≤ y.toNat ∧ y.toNat < x.toNat + 88 → s.mem y = 0) :
-    Plain W s x := fun _ l => by
-  rw [zero_size a h] at l
-  exact absurd l (by decide)
-
-/-- An account whose first word is none of the two marks. -/
-theorem Plain.first (h : ¬ LockMark (s.readU64 (x + 88))) : Plain W s x := fun _ _ => h
-
-/-- Writes of the program itself into the data of the account at `p`, which leave there the first word as it was or put another
-    one that is no mark. -/
-theorem Plain.data {p : UInt64} (h : Plain W s x) (ax : Account x) (aside : Aside p x)
-    (far : ∀ a : UInt64, a.toNat < p.toNat + 88 ∨ p.toNat + 10328 ≤ a.toNat → t.mem a = s.mem a)
-    (mark : t.readU64 (p + 88) = s.readU64 (p + 88) ∨ ¬ LockMark (t.readU64 (p + 88))) : Plain W t x := by
-  have big := ax.2
-  rcases aside with rfl | c | c
-  · rcases mark with e | n
-    · have e40 : (p + 40).toNat = p.toNat + 40 := plus (by simp; omega)
-      have e80 : (p + 80).toNat = p.toNat + 80 := plus (by simp; omega)
-      exact h.words (key_same (by omega) fun a l r => far a (.inl (by omega)))
-        (read64_same (by omega) fun a l r => far a (.inl (by omega))) e
-    · exact .first n
-  · exact h.same ax fun a r => far a (.inr (by have := r.1; omega))
-  · exact h.same ax fun a r => far a (.inl (by have := r.2.1; omega))
-
-/-- One call, made after steps that wrote to new stack only. -/
-theorem Harmless.call {L : UInt64 → Prop} {u : SvmState} {ix infos n seeds q rc : UInt64} (h : Harmless W L s x)
-    (rule : Housed room L s) (ax : Account x) (same : settingOf u = settingOf s)
-    (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → u.mem a = s.mem a)
-    (run : sysInvokeSignedC ix infos n seeds q u = .ok rc t) (listing : Listing K (callOf u ix infos n seeds q))
-    (sub : ∀ y, K y → L y) (p : Plain W s x) : Plain W t x :=
-  h u t ix infos n seeds q rc same (names_of_bytes rule.accounts fun y m a l _ => mem a (by have := (rule.accounts y m).1; omega))
-    ⟨room, rule.low same mem⟩ (listing.mono sub) run (p.low ax mem)
 end
 
 /-! ### What a stretch of the program leaves as it was -/
@@ -753,8 +677,7 @@ end
 /-- From `s` to `t`, with calls that are given accounts of `K` only: the stack in use keeps its bytes, at most `k` more
     bytes of stack are taken, and the called programs and the recorded lengths are the same. Accounts that are `Housed`, those
     of `K` among them, are so afterwards. If those of `K` are, then every account beside all of them keeps the bytes `Inside`
-    it, and every account that is one of `K` or beside them keeps its key. No account becomes a lot or an epoch record, if no
-    call makes it one (`Harmless`). -/
+    it, and every account that is one of `K` or beside them keeps its key. -/
 structure Frame (K : UInt64 → Prop) (k : Nat) (s t : SvmState) : Prop where
   stack : ∀ a : UInt64, s.stackSp.toNat ≤ a.toNat → a.toNat < ACC_MEM_LO.toNat → t.mem a = s.mem a
   low : t.stackSp.toNat ≤ s.stackSp.toNat
@@ -765,12 +688,9 @@ structure Frame (K : UInt64 → Prop) (k : Nat) (s t : SvmState) : Prop where
     ∀ a : UInt64, Inside x a → t.mem a = s.mem a
   keys : ∀ {room : UInt64 → Nat} (x : UInt64), Account x → (∀ y, K y → Beside room y x) → Housed room K s →
     ∀ a : UInt64, x.toNat + 8 ≤ a.toNat → a.toNat < x.toNat + 40 → t.mem a = s.mem a
-  plain : ∀ {W : Pubkey} {room : UInt64 → Nat} {L : UInt64 → Prop} {x : UInt64}, (∀ y, K y → L y) → Housed room L s → L x →
-    Harmless W L s x → Plain W s x → Plain W t x
 
 theorem Frame.refl (K : UInt64 → Prop) (s : SvmState) : Frame K 0 s s :=
-  ⟨fun _ _ _ => rfl, Nat.le_refl _, Nat.le_refl _, rfl, fun _ h => h, fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl,
-    fun _ _ _ _ h => h⟩
+  ⟨fun _ _ _ => rfl, Nat.le_refl _, Nat.le_refl _, rfl, fun _ h => h, fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl⟩
 
 theorem Frame.names {K L : UInt64 → Prop} {k : Nat} {room : UInt64 → Nat} {s t : SvmState} (f : Frame K k s t)
     (sub : ∀ y, K y → L y) (r : Housed room L s) : Names L s t :=
@@ -781,24 +701,22 @@ theorem Frame.trans {K : UInt64 → Prop} {j k : Nat} {s t u : SvmState} (a : Fr
     by have := a.room; have := b.room; omega,
     b.setting.trans a.setting, fun sub h => b.housed sub (a.housed sub h),
     fun x ax k r y hy => (b.keeps x ax k (a.housed (fun _ m => m) r) y hy).trans (a.keeps x ax k r y hy),
-    fun x ax k r y l h => (b.keys x ax k (a.housed (fun _ m => m) r) y l h).trans (a.keys x ax k r y l h),
-    fun sub r m f p => b.plain sub (a.housed sub r) m (f.of a.setting (a.names sub r)) (a.plain sub r m f p)⟩
+    fun x ax k r y l h => (b.keys x ax k (a.housed (fun _ m => m) r) y l h).trans (a.keys x ax k r y l h)⟩
 
 theorem Frame.more {K : UInt64 → Prop} {j k : Nat} {s t : SvmState} (a : Frame K j s t) (h : j ≤ k) : Frame K k s t :=
-  ⟨a.stack, a.low, Nat.le_trans a.room (by omega), a.setting, a.housed, a.keeps, a.keys, a.plain⟩
+  ⟨a.stack, a.low, Nat.le_trans a.room (by omega), a.setting, a.housed, a.keeps, a.keys⟩
 
 theorem Frame.mono {K L : UInt64 → Prop} {k : Nat} {s t : SvmState} (a : Frame K k s t) (h : ∀ y, K y → L y) : Frame L k s t :=
   ⟨a.stack, a.low, a.room, a.setting, fun sub => a.housed fun y m => sub y (h y m),
     fun x ax n r => a.keeps x ax (fun y m => n y (h y m)) (r.sub h),
-    fun x ax n r => a.keys x ax (fun y m => n y (h y m)) (r.sub h), fun sub => a.plain fun y m => sub y (h y m)⟩
+    fun x ax n r => a.keys x ax (fun y m => n y (h y m)) (r.sub h)⟩
 
 /-- Steps that write to new stack only and call nobody. -/
 theorem Frame.of_uses {K : UInt64 → Prop} {k : Nat} {s t : SvmState} (u : Uses k s t) (e : settingOf t = settingOf s)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) : Frame K k s t :=
   ⟨fun a h _ => u.mem a h, u.low, u.room, e, fun _ h => h.uses u e top,
     fun x ax _ _ a ha => u.mem a (by have := ax.1; have := ha.1; omega),
-    fun x ax _ _ a l _ => u.mem a (by have := ax.1; omega),
-    fun _ r m _ p => p.low (r.accounts _ m) fun a l => u.mem a (by omega)⟩
+    fun x ax _ _ a l _ => u.mem a (by have := ax.1; omega)⟩
 
 /-- A word on the stack that was in use. -/
 theorem Frame.word {K : UInt64 → Prop} {k : Nat} {s t : SvmState} (f : Frame K k s t) {p : UInt64} (h : s.stackSp.toNat ≤ p.toNat)
@@ -866,9 +784,7 @@ theorem send_frame {K : UInt64 → Prop} {s s0 s1 u t : SvmState} {b i cnt seeds
   refine ⟨fun x h k => (call_keeps call k fun info m => ?_).trans (use.mem x h), ?_, ?_, handled,
     fun sub rule => call_housed call listing (fun y m => sub y (given y m)) (rule.uses use same top), fun x ax apart rule a ha =>
         ?_,
-    fun x ax beside rule a l h => ?_,
-    fun sub rule m f p => f.call rule (rule.accounts _ m) same (fun a l => use.mem a (by omega)) call listing
-      (fun y k => sub y (given y k)) p⟩
+    fun x ax beside rule a l h => ?_⟩
   · change info ∈ decodeCpiInfos u.mem (b + i) cnt.toNat at m
     rw [hn] at m
     obtain ⟨a, m1, m2, m3, m4⟩ := rows_infos _ rows (by omega) info m

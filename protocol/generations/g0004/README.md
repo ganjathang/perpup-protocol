@@ -391,22 +391,50 @@ whole transaction is the runtime's part. Nor do they say when a run is accepted;
 A holder deposits, asks to redeem, and leaves the usual way: what is free is paid now, what is not stays theirs as
 shares. Nothing is locked, set aside or settled later.
 
+**What a deposit signs.** In a running market a share costs `(E + R + B) / T`: with the pool's gain that is not paid yet
+`R` and the market's buffer `B`, which a holder who leaves does not take along. A deposit of `D` mints
+`m = floor(D * T / (E + R + B))` shares for `C = ceil(m * (E + R + B) / T)`. Leaving with them at once would pay
+`floor(m * (E + C) / (T + m))` less the exit fee. The difference to `C` is signed with the request as the most that may
+be lost; an execution that finds more does not take the deposit.
+
+- The client signs the amount times one setting, the slippage, 3 percent unless changed (`--slippage`, or an exact
+  `--max-loss`). With `--slippage` or its default it builds no deposit
+  while the pool needs more, and says how much. If it cannot read the pool's value, it signs amount times slippage
+  without this check, and the program holds that limit. An explicit `--max-loss` is signed as given.
+- The figure covers the unpaid gain, the buffer and the exit fee, at the values of the execution. Money that is added to
+  the buffer after the signature counts.
+- It does not cover what happens afterwards: the pool's trading results move what a share is worth. Nor does it say when
+  the money is free.
+- Deposits and redemptions of others at unchanged values do not lower what a share is worth in cash.
+- A gift to the buffer can lift the figure above the signed one. The deposit then waits, and the gift stays in the
+  buffer.
+- `model/deposit.mjs` states the rule by itself, with [vectors](model/deposit-vectors.json);
+  `harness/tests/lp/signed_loss.rs` holds the compiled program against it.
+
 **What a redemption gives.** In a running market, with `E` the capital and locked margin of the pool's portfolio, `T` the
 shares outstanding and `V` the value of the pool's position at the mark (its contracts times the mark):
 
 - Free is `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets leave; the reserve is 3.33 times
   `V`.
 - Burned are `min(asked, floor(Q * T / E))` shares. Their payment is `floor(burned * E / T)` less an exit fee of 0.2%,
-  rounded up. The fee stays in the pool and is the other holders'.
-- The other shares go back to the holder.
+  rounded up. The fee stays in the pool and is the other holders'. With `--flags 2` or `3` the other shares go back to
+  the holder.
 - The last shares of a pool pay no fee, because nobody would be left to own it. No fee is taken after the resolution, and
   none on a request that goes back.
+- A position needs at least one USDC of margin, the smallest maintenance margin of a market; no more than the money it has
+  is ever locked.
 - A request is **in full or nothing** unless its flags say otherwise: `2` takes what is free, `1` accepts a payment of
-  nothing, `3` both. With no share to burn everything goes back, whatever the flags.
-- `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion:
-  `pay * asked >= minOut * burned`.
+  nothing, `3` both. The client's own choice is `2`.
+- A request that an execution cannot fill as signed, whether deposit or redemption, **waits**: the money or the gain of
+  the moment does not meet its limits, or not all of it is free for a request in full or nothing. Only its holder's
+  execution then ends it, and what went in comes back. Anybody else's execution is refused with `1473` and changes
+  nothing, so the request can still be filled, within the signed limits, by anyone's execution inside its window of
+  1,500 slots. After the window, or once the market is no longer running, anyone's execution returns it.
+- `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion. The least
+  payment is `ceil(minOut * burned / asked)`, and the most unpaid gain given up is `floor(maxForfeit * burned / asked)`.
 - A pool with `E = 0` burns the shares of a request that accepts nothing.
-- A request is priced within 1,500 slots of being made. After that it goes back.
+- A request is priced within 1,500 slots of being made. At age 1,500 slots anyone can execute it to return the escrowed
+  asset to the holder without pricing.
 - What is free goes to whoever executes first. **There is no date for the rest**: it becomes free when the pool's
   position gets smaller, when others deposit, when the pool gains, or when the market is resolved.
 
@@ -422,7 +450,7 @@ What the new Core changes:
 
 - A pool is valued after Core's refresh of its portfolio in its one market: capital `F`, locked margin, the gain that is not
   paid yet `R` and, while the market is active, the market's buffer `B`. A deposit pays `(F + margin + R + B)` per share and
-  goes back when `R` is more than a twentieth of that. A redemption is paid from capital and margin; its part of `R` is
+  is not taken when leaving at once would lose more than signed. A redemption is paid from capital and margin; its part of `R` is
   given up within its stated limit.
 - A request is priced at the mark that the newest evidence shows.
 - The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the
@@ -436,9 +464,182 @@ What the new Core changes:
   states are not tested. The client reads the pool's portfolio only: it does not see whether a trader's portfolio needs
   the liquidation.
 
-**Proofs.** The statements of `sources/proofs/` about the pool's shares were written for locked shares and settled
-cohorts. They are being moved to the rule above and are not all valid for these programs yet; nothing is claimed for the
-pool's shares until they are. What holds today is what the [suites](#what-is-checked-and-how) run.
+### What is proved of the pool's shares
+
+The statements are in `sources/proofs/`. The model of the arithmetic and of a request is `LpModel.lean`, the decision table
+`LpDecision.lean`, who gets what `LpPots.lean`, what leaving right after a deposit costs `LpLoss.lean`. The redemption is in `LpRedeemSteps.lean`, `LpRedeemed.lean`,
+`LpExecuteSteps.lean`, `LpReturned.lean`, `LpExecuted.lean`, `LpRedeemValue.lean`, `LpRequestSteps.lean` and `LpRequested.lean`,
+the deposit in `LpDeposited.lean`, `LpDepositSteps.lean` and `LpDepositValue.lean`, the fee settlement in `LpFeeCalls.lean`,
+`LpFeesSettled.lean` and `LpFeesMet.lean`, payouts in `LpPayees.lean`, `LpResolved.lean` and `LpPayouts.lean`, what every
+instruction leaves alone in `LpPassing.lean`, `LpRedeemPass.lean`, `LpCancelled.lean`, `LpTerminal.lean`, `LpAsked.lean` and
+`LpLeaving.lean`, and a pool's history in `LpHistory.lean`, `LpHistorySteps.lean`, `LpHistoryQuiet.lean`, `LpStored.lean`,
+`LpFounded.lean` and `LoaderGraduated.lean`. The files whose names end in `Checks` and `LpRedeemRuns.lean`, `LpRequestRuns.lean`
+evaluate concrete runs with stand-ins for the called programs: tests, not proofs.
+
+The statements about the program hold whatever the called programs do, unless a row names a premise about them. "Accepted run"
+is a condition where a row says so.
+
+**A redemption while the market runs**
+
+| Statement | About | What it says |
+| --- | --- | --- |
+| `paid_from_free` | program, `executePriced` | accepted redemption that pays: the payment is at most the pool's capital, and after it the equity still covers the initial margin and the reserve, each on its own. The reserve is 333% of the value of the pool's position, rounded up, if that value is below about 5.5 · 10^18 units (`reserve_exact`) |
+| `worth_numbers` | program, `executePriced` | accepted redemption: the shares burned are the model's `burnable`, that is all of them, or as many as the free quote is worth, rounded down. The payment is their part of the equity after the fee settlement, rounded down, less the exit fee: 0.2% of it, rounded up, and nothing if the last shares end. **Shares burned and shares that go back or stay owed are together the shares asked for** |
+| `no_dilution` | program, `executePriced` | accepted redemption: **the equity for each share that stays does not fall, the exit fee included.** The equity is capital and locked margin after the fee settlement. Core's later changes of the margin are not part of it |
+| `signed_bounds` | program, `executePriced` | accepted redemption: the least payment and the most pending profit to give up were signed for all shares. For the burned part each holds at the same rate, as exact products. A payment of zero, and a part, are taken only with the holder's flag for it |
+| `Accepted.filled`, `Accepted.by_user`, `unfilled_refused` | program, `executePriced`, `executeRedemption` | **an accepted execution by anybody but the user of the request fills it**: it redeems within the signed terms, as the rows above say. If an accepted run gives the shares back at a price, the caller, account 0, is the user. A request that cannot be filled as signed, `unfilled`, ends the deciding function with error 1473 for anybody else, and the runtime discards what a refused instruction wrote. `unfilled`: all or nothing was asked for and not all is free, or no share would be burned, or a signed limit is missed |
+| `redeemed_supply` | program, `executePriced` | accepted redemption: the supply falls by exactly the burned shares |
+| `owed_covered` | program, `executePriced` | accepted redemption whose payment stays owed, if the balance of the deposit escrow and the payment have a sum below 2^64: the escrow covers the pending deposits and the owed quote if it did before |
+| `redemption_model`, `Accepted.model` | program and model | accepted redemption: for every model state with the figures read after the fee settlement and the pool's amounts at the entry, the model's decision is to redeem too, with the same shares and payment, and it ends with the supply, capital, pending shares and owed amounts of the exit. Premises: equity and pending profit have a sum below 2^64, and the reserve fits 64 bits. It is not stated that the model's `step` accepts the request |
+| `request_orders` | program, `executeLpRequest` | any run for a request to redeem, from the entry of the function: it makes at most Core's Refresh, the calls of a fee settlement, and then either the transfer of the shares back, or the burn, the transfer of the shares that are not burned back to the owner, and Core's withdrawal of the payment, in this sequence; or, without a price, at most the one transfer back. Accepted run: at the entry the pool, its accounts, the request, its owner and the owner's two token accounts are those that the records name (`Checked`) |
+| `Accepted.at_price` | program, `executeLpRequest` | accepted run of a priced request: the books from the entry to the exit are those of a redemption (`Worth`, `Executed`) or of a return (`Returned`), for the values that this run read |
+| `Accepted.unpriced`, `Accepted.late` | program, `executeLpRequest` | accepted run of a request without a price: it settles no fee and redeems nothing. **A request 1,500 slots old or older, or in a market that is not active, is only returned.** The slot is the one that the runtime gives when the program reads the clock |
+| `prices_timely` | program, `pricesRequest` | a request is priced only in an active market and less than 1,500 slots after it was made |
+| `redemption_passes` | program, `executeLpRequest` | accepted run: the request is closed, or it is the receipt for what stays owed. The run writes nothing but the pool, this request and the listed accounts |
+| `unfilled_kept`, `stranger_fills`, `unfilled_returned`, `late_returned` | model, deposits and redemptions | the step of a priced execution: a request that cannot be filled as signed is refused to anybody but its owner, who gets the asset back; so an accepted step of somebody else fills it. Once the window is over or the market is not active, whoever executes gives the asset back |
+| `last_holder` | model | the holder of every share, with the whole equity free, gets the whole equity, without a fee |
+| `reserve_exact`, `available_exact`, `burned_exact`, `share_exact`, `fee_exact`, `forfeit_exact` | program and model | each 64-bit function of `LpMath.lean` computes the model's number, `reserve_exact` and `forfeit_exact` for amounts that fit |
+| `start_inv`, `run_inv` | model, every reachable state | the deposit escrow covers the pending deposits and the owed quote, the share escrow the pending and the owed shares, and each of the four is the sum over the requests |
+| `redemption_holds`, `deposit_holds`, `step_holds` | model, every reachable state | the equity for each share does not fall through a redemption, a deposit, or any other step that is not trading. So nobody who stays loses to somebody who joins or leaves. Trading, with its gains, losses and fees, is left out |
+| `redeem_met`, `request_met` | program | the premises about the entry hold in a concrete state of bytes |
+
+A redemption that is accepted needs one more premise for these numbers: a pool **without equity** has at least the shares that are
+asked for. The program compares the supply after the burn as a 64-bit word, and the Token program refuses to burn more than there
+are. `LpRedeemRuns.lean` has a stand-in that burns more, and that run is accepted.
+
+**Fees, deposits, payouts and what an instruction leaves alone**
+
+| Statement | About | What it says |
+| --- | --- | --- |
+| `deposit_no_dilution` | arithmetic | the joiner paid at least the minted share, rounded up, of equity, unpaid gain and buffer; at most the unpaid gain arrives |
+| `buffer_has_one_place`, `buffer_released_once` | model, every reachable state, and from the resolution on | the run starts with the buffer in the market's pot |
+| `cash_conserved`, `resolution_cash` | model, from the resolution on | the pool was not swept when the market was resolved |
+| `executeLpRequest_current` | program, `executePriced` | accepted run: the round was posted after the request and the evidence is current; with a position, the mark is the price |
+| `executed_or_returned` | program, `executeLpRequest` | accepted run: it ends in `executePriced` or in the return of the escrow |
+| `current_after_refresh`, `refresh_accepted` | program | accepted run with a position: Core's Refresh was called and accepted before fees were settled and values read |
+| `settle_gone` | program, `settleFees` | any run whose market is gone: no call, and an accepted run changes nothing |
+| `settle_orders` | program, `settleFees` | any run whose market is not gone: it orders at most these calls to Core, in this sequence: ClaimReward for the reward that the market records at the entry, DepositCollateral out of the fee escrow for the pool's part of it, computed with the carry recorded at that call, and in a resolved market WithdrawBuffer for the whole buffer recorded at that call and DepositCollateral for the same amount. An amount of zero is no call. A failed run may stop after any of them; the amounts of calls it did not reach say nothing. Accepted run: the checks listed in `Checked` hold, whatever Core did |
+| `settle_books` | program, `settleFees` | accepted run under the premises below: what the pool holds for the treasury rises by the treasury's part as natural numbers, the lifetime total by the same amount modulo 2^64, the carry is the next one, and every other word in the first 4,104 data bytes of the pool stays |
+| `settle_exact` | program, `settleFees` | the same, and the carry at the entry is below 10,000: the pool's part is four fifths of the reward with the carry, rounded down, the treasury's part is the rest, both as natural numbers, and the new carry is below 10,000 |
+| `settle_money` | program, `settleFees` | accepted run under the premises below, as 64-bit words that wrap: the balance of the fee escrow rises by the treasury's part, the capital in the pool's portfolio by the pool's part and the withdrawn buffer. If the market was resolved, no buffer is left in it |
+| `settle_keeps_other` | program, `settleFees` | accepted run under the premises below: every account that is not the pool and that no order names as writable keeps its header except lamports and its first 4,104 data bytes, so requests and escrows stay |
+| `settle_keeps_treasury` | program, `settleFees` | the same, and the fee escrow's balance and the treasury's part have a sum below 2^64, which the program does not check: if the balance covered what the pool holds for the treasury, it does afterwards |
+| `refresh_runs`, `refresh_keeps` | program, `callRefresh` | any run: at most one call, Core's Refresh of portfolio and market. Accepted run under the premises below: every account that the call does not name as writable keeps the same bytes as above, the pool among them |
+| `fees_meets`, `orphan_meets`, `terminal_meets`, `request_meets` | program, `settleFeesAlone`, `recoverOrphan`, `redeemResolved` and `executeLpRequest`, the instructions that call `settleFees` | **They call it where the premises below hold.** Accepted run whose accounts have the layout that the loader makes: put in the place of `settleFees` any function that does the same as `settleFees` in every state in which the premises of the statements about it hold for an accepted run (`Met`), and that may do anything elsewhere (`Agrees`), and the instruction still runs to the same end. So whatever those statements say of a fee settlement holds of the one inside an accepted instruction. `holes` and `request_hole` say that the instructions with `settleFees` in that place are the released functions, by definition or by the split of the checks. For `executeLpRequest` it covers deposits and redemptions. A priced execution settles the fees before it decides, so it does so also if it then returns the asset; only the return without a price does not settle fees. The market may be gone or not: the statements about what is booked ask for one that is not |
+| `settling_met` | program, `settleFees` | none: the premises of the statements about `settleFees` hold in a concrete state, with a stand-in for Core. That the run from it is accepted is evaluated by `#guard`, not proved |
+| `create_within`, `create_keeps` | program, `createRecord` | any run: it orders at most three calls to the System program, in this sequence: Transfer of the lamports that the address lacks, none if it lacks none, then Allocate with the size and Assign. The funding target is the `fund` argument. Accepted run under the premises below: Assign names the supplied program id, and every other account that meets the spacing and key conditions keeps its header except lamports and its first 4,104 data bytes. What the new account holds, how long it is and who owns it afterwards is not checked by the program and not stated |
+| `accepted_leaves` | program, `settleFeesAlone`, `claimFees`, `collectRequest`, `cancelLpRequest`, `redeemResolved`, `recoverOrphan`, `requestDeposit`, `requestRedeem`, `executeLpRequest` for a request of either kind | accepted run under the premises below (`Accepted`): the pool keeps its header but for the lamports, the keys that it records and its three reserved words. An account that the run creates or ends was a request or unused, and is afterwards closed or has the mark of a request. Every other account of the instruction keeps its header except the lamports and its first 4,104 data bytes, unless it has the key of one of the listed accounts that an order may write. Each of these has a key that the pool records, that of the vault or that of a signer, or it is an account of the Token program whose authority is the treasury, a signer or the user of a request (`Leaving.known`, `Leaving.named`) |
+| `fees_bound`, `claim_bound`, `collect_bound`, `cancel_bound`, `terminal_bound`, `orphan_bound`, `deposit_bound`, `redeem_bound`, `execute_bound` | program, the nine instructions | accepted run, whose accounts lie above the stack and are the same account or do not overlap (`Input`), and 4,096 bytes of stack; `execute_bound` also needs the program id above the stack: the accounts of the pool, of Core and of a paying user that an order may write have a key that the pool records (share mint, market, portfolio, fee escrow, deposit escrow, share escrow) or that of the vault, or they sign (`Bound`). That the recorded keys differ from the release escrow is a fact of the new pool (`PoolOf.others`), which every step keeps; that the vault and the signers do is a premise about steps below |
+| `collect_pass`, `cancel_pass`, `deposit_asked`, `redeem_asked` | program, the single instructions | accepted run under the premises of `accepted_leaves`. `collectRequest` closes the request. `cancelLpRequest` closes it or leaves a receipt. `requestDeposit` and `requestRedeem` create the request: its address had no data and belonged to the System program, and afterwards it has the mark of a request. The record then holds (`Filed`) the kind, the flags, the nonce, the amount and the signed limits as the instruction's data say, and the keys of pool, user and the user's two token accounts as the accounts have them. Its bump, slot and time are not named |
+| `deposit_passes`, `redemption_passes` | program, `executeLpRequest` | accepted run under the premises of `accepted_leaves`, from the start of the function, with a price or without one: the request was a request of this pool, and it is closed or a receipt. The accounts that an order may write are share mint, market, portfolio, fee escrow, vault, the two escrows and the owner's two token accounts |
+| `receipt_orders` | program, `collectRequest` | any run: it orders at most two transfers, first the owed quote amount that the receipt records from account 3 to account 5, then the owed shares from account 4 to account 6, naming the pool as signer; an amount of zero is no order. At the entry an account that is paid is a token account of the mint that the order names, not frozen, whose authority is the user that the receipt records; for the second order too this is said of the entry, before the first transfer. Accepted run: this user signed, accounts 3 and 4 are the escrows that the pool records and the mints are the quote mint and the share mint, by their keys, and the request is closed |
+| `cancel_orders` | program, `cancelLpRequest` | any run, whoever signs: it orders at most one transfer, of the whole amount of the request from account 7 to account 8, naming the pool as signer. If the transfer is ordered, account 8 was at the entry a token account of the mint that the order names, not frozen, whose authority is the user that the request records. Accepted run: account 7 is the escrow that the pool records for the asset, account 9 its mint, and either nothing stays owed, or no transfer was ordered and the request is a receipt over the whole amount for the same user |
+| `resolved_orders` | program, `redeemResolved` | any run: it orders at most Core's claim, the calls of `settle_orders`, the burn of shares out of account 14 with account 0 as signer, and Core's withdrawal of the payment into account 15; a payment of zero is no withdrawal, and no refresh is ordered. The burned shares are those that the instruction data names at the entry. When the burn is ordered, account 15 is a token account of the quote mint, not frozen, whose authority is account 0 by key. Accepted run: account 0 signed, account 14 belonged to the Token program at the entry and records account 0 as its authority, and the payment is the one that the program computes from the values that this run read and from the data, whose number of shares is still that of the entry (`Tied`) |
+| `resolved_ends` | program, `redeemResolved` | accepted run: the supply of the share mint ends as the one of the entry minus the shares that the instruction data names, modulo 2^64. It is lower as a number if the shares are not more than the supply at the entry, which is not part of it. The pool's capital in Core is what the fee settlement left less exactly the payment, which was at most that. The premises: `Input`, `Spaced`, `Lengths`, 8,192 bytes of stack, the plan of this run (`Tied`), and the key inequalities `kp`, `km`, `kf`, `ks` and `ka` of the theorem. `redeem_resolved_from_loader` derives all of them, `Tied` through `resolved_orders`, for every accepted instruction of this kind whose input is `Small` |
+| `deposit_takes`, `redeem_takes` | program, `requestDeposit`, `requestRedeem` | **A request orders exactly the amount it names** (`Taken`). The accepted run has three parts and nothing else (`InParts`, `Passed`): the checks and the creation of the request (`depositFirst`, `redeemFirst`), one accepted `TransferChecked`, and the writing of the request. The transfer names account 5 as source, account 3 as destination and account 0 as signer, with six decimals and the amount at byte 1 of the instruction data. All accounts keep the keys of the entry up to the transfer. In the trace of the run's calls every earlier call points to the account of the System program, and the last one points to the account of the Token program and asks for this transfer. Accounts 5 and 3 keep their header except the lamports, and their first 4,104 data bytes, from the entry to the transfer and from its return to the exit. With `Exact` the balance of account 5 falls and that of account 3 rises by exactly the amount. The premises are listed below. `deposit_takes_from_loader` and `redeem_takes_from_loader` say it of every accepted instruction of their kind whose input is `Small` |
+| `paid_or_owed` | program, the instructions that pay a holder or a user: `collectRequest`, `cancelLpRequest`, `executeLpRequest` for each kind of request, `redeemResolved` | **Who receives a payout**, in one form for the single results `receipt_orders`, `cancel_orders`, `request_orders`, `deposit_orders` and `resolved_orders`, under the premises of each. Entitled is one person, read at the entry: the user that the request records, or in a resolved market account 0, which the burn names as signer. Any run: it orders at most what `Paying.payments` lists, in this sequence: first the orders that are no payout, by name, then the payouts, each with mint, account and amount. A paid account is a token account of this mint, not frozen, with the entitled person as its authority. When this holds differs (`Seen`): at the entry for a collected receipt, a cancellation and a deposit; at the burn before the payout in a resolved market; and for a redemption at the entry, but said of accepted runs only. Accepted run: what the single result says holds for the same amounts, under no further premise. What stays owed is on a receipt for the same person, marked collectible. For a redemption this, and that the paid account was the person's at the entry, also need the premise `Payees` below; the orders and the single result do not. The common form adds no guarantee about balances: those of the single results, about the paid account of a redemption and the accounts of a deposit, stay as they are, each under its own conditions |
+| `payees_met` | program, the three instructions | none: the premises of these three statements hold together in a state of bytes. That runs are accepted, one of them a cancellation by somebody else that leaves a receipt, is evaluated by `#guard` in other states, not proved |
+| `deposit_orders` | program, `executeLpRequest` for a deposit | any run, from the start of the function: it orders at most these calls, in this sequence: if the request is priced, Core's Refresh, if any, and the calls of `settle_orders`; if shares are minted, Core's deposit of their cost out of the deposit escrow, account 18, and the mint of the shares; then one transfer of the rest of the request's amount from account 18 to account 16, naming the pool as signer. An amount of zero is no transfer. The shares are minted into account 17, or into account 19, the share escrow, if they stay owed. When the transfer or a mint into account 17 is ordered, that account was at the entry a token account of the quote mint or the share mint, by the keys of accounts 10 and 2, not frozen, whose authority is the user that the request records. What is not spent stays owed as a whole or not at all, and so do the shares. Accepted run (`Deposited`): the checks of `request_orders` hold at the entry, and the exit is as in the next row. If the request is priced, the program's steps up to the reading of the values lead from the entry to the state `Plan.values`, the values are read there, and shares and cost are what the program computes from them (`Bought`): the minted shares are those of `depositShares`, and if there are any, their cost is that of `depositCost`. If it is not priced, or it buys no share within its signed terms, nothing is minted and the whole amount goes back or stays owed; at a price this is so only if the caller is the user |
+| `Delivered` | program, the same | accepted run: the supply is that of the entry and the minted shares, and the capital that before the cost was added and the cost, both as 64-bit words. The pending deposits fall by the request's amount, the owed quote and the owed shares of the pool rise by what stays owed, as natural numbers. If nothing stays owed, the request is closed. Otherwise it is a receipt that is marked collectible, for the user that the request recorded, over the owed quote and the owed shares, one of them or both. **Under the premise about the Token program below also** (`balances`): supply and accounts 16, 17 and 19 have more by exactly the minted shares, the transferred rest, and the shares that each of the two received, as natural numbers; account 18 has less by the amount without the owed quote, as a 64-bit word |
+| `deposited_fair` | program, the same | accepted run: cost, transferred rest and owed quote are together the amount of the request. If shares are minted, they are at least what the request asks for, the cost is above zero and at most the amount, the values and the new total of shares fit 64 bits, and the shares are worth at most their cost: minted shares times equity, pending profit and buffer together is at most the cost times the total of shares. **What leaving at once would cost, the exit fee included, is at least one unit, at most the cost and at most the figure that the request signed** (`lossOf`). The figures are those of `Priced`: the supply, which is still that of the entry, capital and locked margin, the pending profit and the buffer, all in the state `Plan.values`, behind the fee settlement |
+| `deposited_by_user`, `unfilled_refused` | program, the same, and `executeDeposit` | accepted run that prices the request and mints nothing: the caller, account 0, is the user of the request. So **an execution by anybody else at a price takes the deposit within its signed terms**. If the values give no share or leaving at once would lose more than was signed, `executeDeposit` ends with error 1473 for anybody else |
+| `joined_no_dilution` | program, the same | accepted run that mints: **the equity for each share does not fall.** The equity that the run read behind the fee settlement times the shares afterwards is at most that equity and the cost, times the shares before. The supply grows by the minted shares without a wrap |
+| `loss_exact`, `loss_bounds`, `leaving_exact` | program's formulas and model | `exitLoss` computes the model's `lossOf`, which lies between one unit and the cost. If the pool then has the equity and the cost for the old and the minted shares, and enough of it is free, the formulas of a redemption burn all minted shares and pay the cost less `exitLoss`. This is about the formulas at unchanged values, not about two instructions in sequence |
+| `exact_model` | runtime model | none about the program: every runtime that answers the calls to the Token program as the built-in model of `lean-svm` does, whatever its other programs do, meets the premise `Exact` |
+| `deposit_met` | program, the same | none: the premises of `deposit_orders` and the one about the Token program hold together in a state of bytes, with the runtime's model of the Token program and a stand-in for Core. That runs are accepted, with the outcome of `Delivered`, is evaluated by `#guard`, not proved: for shares that are minted or owed, a rest that is sent or owed, both owed, and an amount that goes back or stays owed, with a price and without one |
+
+**A pool's history**
+
+| Statement | About | What it says |
+| --- | --- | --- |
+| `graduate_spares` | program, `graduate` | accepted run under the premises below: the nine accounts that it creates had no data at the entry. Every account that lies beside the thirty keeps its header except lamports and its first 4,104 data bytes, unless it has the key of the payer, of the share mint, vault, reserved market, curve or one of the curve's two escrows, or of one of the nine; if it is one of the thirty, it counts as beside itself. At the entry the reserved market has the length and mark of a market and the curve those of a curve; at the end the first word of the new pool is the mark of a pool |
+| `reserve_spares` | program, `reserveMarket` | the same for the ten accounts: the market had no data, and only the payer, the market and the DEX, by key, may change |
+| `founding_kept`, `answering_same`, `asserting_same` | program, `graduate`, `reserveMarket`, `runIdentity` and `assertPortfolio` | accepted run under the premises about steps below, while a pool and its release escrow are there: both keep owner, length and data. An accepted `Identity` has no account and an accepted `AssertPortfolio` only reads, so every stored account stays |
+| `passing_beside` | program, the nine instructions of `accepted_leaves` | accepted run on another pool under the premises about steps below: the first pool and its release escrow keep owner, length and data |
+| `graduated_fresh`, `graduation_checks` | program, checks of the Verifier | what `AssertGraduationV1` has checked of a new pool: it is a pool of the Wrapper, its three reserved words are zero, it names its release escrow for none of its other accounts that an order may write, and that escrow belongs to the Token program and has the length of a token account and the pool as authority (`Fresh`, `Till`). `Till` says no more: not that the account is initialised, nor its mint, delegate or close authority |
+| `graduated_on_chain` | program, the Verifier from the loader's state | **The beginning of a pool's history, of the accounts as the chain stores them.** If the Verifier's entry point accepts data that begins with 0, then the pool, account 2, is `Fresh`, with account 12 as its release escrow and the program that the release, account 0, names as the Wrapper. Premises: the input is `Small`, and the share mint that the data names is not account 12, which the Verifier does not check |
+| `history_quiet`, `fresh_stays` | program, all thirteen instructions of the Wrapper | **After any history the pool is still that pool.** Any number of steps, in any order, each an accepted instruction on this pool or on another, or what other programs do, under the premises about steps below: the pool's account keeps owner, length and mark, the keys that it records and its three reserved words, which stay zero for a new pool, and the balance of its release escrow does not fall. This is about the record, not about money: no statement adds up payments or shares over several instructions |
+| `leaving_guarded`, `founding_guarded` | program, the instructions of a history | an accepted run calls only the System program, the Token program, Core, the price adapter, the matcher and the Curve: it is accepted as well, with the same end, if every other call is refused |
+| `history_met`, `leaving_met`, `founding_met`, `answering_met`, `elsewhere_met` | program | the premises hold together in states of bytes, but for the accepted run itself, which `answering_met` alone includes. Accepted runs of the instructions, and a history of a redemption whose payment stays owed, a payment by someone else and the collection, are evaluated by `#guard`, not proved |
+
+**Their premises.** For an accepted instruction those about layout, lengths, stack and keys follow from the loader's state
+(`Wrapper.accepted_ready`, [below](#from-the-loader-to-a-function)); the functions do not check them themselves.
+
+- For `settleFees` and `callRefresh`: the pool block lies above the stack and below the accounts, the ten accounts of it that
+  they use are the same account or do not overlap (`Block`), and 3,104 bytes of stack are free, 400 for `callRefresh`. The pool record that
+  `settleFees` is given is the data of the block's pool.
+- For what an accepted settlement books and keeps also (`Accepted`): the market is not gone, the accounts lie beside each
+  other and the state records their lengths, as above. The keys of pool, market and portfolio are none of the keys of market, portfolio, fee escrow and
+  vault, other than their own (`Distinct`). An account that is to stay lies beside those of the block, and if the block names
+  it, its key is none of those four either. `callRefresh` asks the same with portfolio and market only,
+  and the recorded lengths of these two and the DEX account. The
+  functions do not check this themselves.
+- For `createRecord`: payer and new account lie above the stack, the program id does too, and the stack pointer is at least 480.
+  `create_keeps` also asks that the state records the lengths of payer and new account and that these two and the account
+  that is to stay lie beside each other. For the owner, `create_within` asks the same with the program id as that account.
+- For a redemption (`Entry` of `LpRequested.lean`): the 20 accounts lie above the stack, are the same account or do not overlap
+  (`Input`), lie beside each other (`Spaced`), and the state records their lengths (`Lengths`). The program id lies above the stack,
+  the stack pointer is at least 9,216, and the request is not a deposit. `Keys` and `Payees` list the keys that differ;
+  `apart_keys`: all of them do if no two of the 20 accounts have one key, except payer and owner. The dispatch refuses any other
+  repeated account. The statements about `executePriced` have the same premises, for the state in which it starts.
+- For a deposit (`Entry` of `LpDepositValue.lean`): the same 20 accounts and stack, and a request to deposit.
+- For `receipt_orders`, `cancel_orders` and `resolved_orders`: 10, 11 and 16 accounts with `Input`, and a stack pointer of at least
+  4,096, for `resolved_orders` 8,192. For the first two the program id lies above the stack too. For the third also `Spaced`,
+  `Lengths`, and different keys of pool, market, portfolio, fee escrow and vault. The instruction data lies beside each of the
+  accounts, as the runtime lays it out.
+- For the balances in `Delivered` and `Taken`, the premise `Exact` about the Token program: an accepted transfer had the
+  ordered amount in its source and moves exactly this amount to its destination, and an accepted mint raises the supply and the
+  balance of its destination by exactly the ordered amount. It covers every accepted call with such an order to the account with
+  the Token program's key, whoever makes the call, under three conditions. The records of the call's account infos lie below the
+  account memory, and each stands for an account of the order (`Listing`). The accounts of the order lie where the runtime puts
+  accounts, and are the same or do not overlap (`Placement`). Source and destination, or mint and destination, share no key with
+  another account of the order (`Alone`). The proofs use it for the Wrapper's own transfers and mints in the
+  execution of a deposit and for the transfer of a request. `exact_model` derives it from the runtime's model of the Token program. That the deployed program
+  behaves as this model does is not proved here.
+- For `deposit_takes` and `redeem_takes`: `Input`, `Spaced` and `Lengths` for the 11 and the 10 accounts, the program id and the
+  instruction data above the stack, and a stack pointer of at least 4,096. The keys differ as `kp`, `k5` and `k3` of the theorem say.
+- For `paid_or_owed`: for each instruction the premises of its single result.
+- For `accepted_leaves` (`Accepted`): `Input`, `Spaced`, `Lengths`, the program id above the stack and a stack pointer of at least
+  8,192. The key of the pool differs from those of the accounts that an order may write, and the cases of `Accepted` name the other
+  keys that differ.
+- For `graduate_spares` and `reserve_spares`: the layout at the entry as for the statements about the graduation above, that is, the
+  list with each account once (`Laid`, `Ten`) and a stack pointer of at least 120,000 for `graduate` and 21,000 for
+  `reserveMarket`; the accounts lie beside each other (`Spaced`) and the state records their lengths (`Lengths`).
+- For a history (`Step`), each with its source. The Wrapper's id is not the Token program's.
+  - From the runtime: an instruction begins with the accounts as they are stored (`Loaded`), and afterwards they are stored as the
+    run left them and every other account is as it was (`Stores`). Between the instructions an account of the Wrapper keeps owner
+    and data (`Foreign`).
+  - From the Token program: between the instructions the release escrow keeps its owner, length and authority, and its balance does
+    not fall, because its authority is the pool, for which only the Wrapper can sign.
+  - From how the pool and its release escrow were made (`Mute`): no account that signs an instruction is one of the two, and no
+    request names the pool as its user. Both are program addresses of the Wrapper, which only the Wrapper can sign for, and it never
+    calls itself; a request names the account that signed for it. Once for the whole history (`Distinct`): the owner of the
+    treasury's accounts and the vault of Core are not the pool, and the vault and the DEX of Core are not the release escrow.
+  - For a `Graduate` in the history (`Founding`): the share mint and the curve's two escrows are not the release escrow. `Graduate`
+    compares the share mint with the curve record only, leaves the two escrows to the Curve and reads the authority of none of them.
+    The reason is that the share mint is a mint, and that the authority of the curve's escrows is not a pool.
+  - For an instruction on another pool (`Elsewhere`): the premises that it has as a step of that pool's own history, `Mute` for the
+    pool of the history, and that the other pool's record names neither the pool of the history nor its release escrow. This last
+    one is read off the programs, not proved: `LpHistorySteps.lean` gives the reasons with the premise. For the other pool's market it
+    rests on two derived addresses not being the same.
+
+**What they leave open**
+
+- That a payment or shares arrive. The statements about payouts are about the orders of the Wrapper and the authority that the paid
+  account records. That an accepted transfer moves the ordered amount is the part of the Token program, and for a payment out of
+  the pool of Core too. For an executed deposit and for a request it is stated under the premise `Exact`; for an executed redemption
+  the program itself compares the balance. A token account can have a delegate or an authority to close it; no statement excludes
+  them. Nor do they say that a payment stays owed only when the owner's account cannot take it.
+- Sums over a history: that the escrows cover what all requests together are owed is proved for the model, not for the program over
+  several instructions.
+- That Core accepts every payment that the pool offers it. The harness runs cover it.
+- What Core's Refresh changes in the accounts, and that Core's calls in a fee settlement, in the deposit of a cost and in a payment
+  leave the pool's margin, position and pending profit alone. It is listed under [What is assumed](#what-is-assumed).
+- Where the money of a fee settlement comes from. The Wrapper compares the balance of the fee escrow, the capital and the two pots.
+- In `resolved_orders`: the amounts of the fee settlement, and which leg the claim names.
+- That an accepted run of the entry point is one of the steps of a history (`Step`), as one theorem. Proved is the part up to the
+  function (`Wrapper.accepted_ready`); the other premises of a step stay premises.
+- That the figures of a whole history agree with a run of the model. `redemption_model` connects a single step.
 
 The limits of the pool's shares are in [TRUST.md](../../../docs/TRUST.md#its-limits).
 
@@ -447,6 +648,8 @@ The limits of the pool's shares are in [TRUST.md](../../../docs/TRUST.md#its-lim
 | Suite in `harness/tests/` | What it runs |
 | --- | --- |
 | `lp/reserve.rs` | The compiled program against the reference model: a pool of 1,000 with positions worth nothing, 33, 66 and 132 at both ends of the trading fee; deposit, open to the limit and redeem; a wind-down with pending requests |
+| `lp/signed_loss.rs` | Deposits at their figure and one atom below it, after money was added to the buffer, with a drained buffer and as last holder; the deposit model's vectors against the compiled program |
+| `lp/in_full.rs` | A request in full or nothing while not all is free: executions between an opening and a close, its holder's execution, a missed limit and the end of the pricing window |
 | `lp/early_deposit.rs` | A deposit executed while fees wait and one executed after `SettleFees` leave the same shares, returned amount, capital and fee counters, also where the fee carry adds an atom to the pool's part |
 | `frozen.rs` | Core's vault, the treasury's account or a holder's account frozen by the collateral's issuer, one at a time, for the instructions of the Curve, the Wrapper and Core that move collateral |
 
@@ -467,8 +670,8 @@ What `frozen.rs` finds:
 
 ### Everybody leaves one market, in different orders
 
-`harness/tests/orders.rs` starts from one state: a pool with an open position; holders with free shares, with locked
-shares and with a pending redemption; traders long and short, one of whom owes more than the margin of the position and
+`harness/tests/orders.rs` starts from one state: a pool with an open position; holders, one who keeps the
+shares, one who has left in full and one with a pending redemption; traders long and short, one of whom owes more than the margin of the position and
 one of whom has an unpaid gain, as the pool has; and one portfolio with positions in two markets. Each run sends its steps
 one after another, signed and paid by whoever the step is for, and states its refusals and the state it ends in. A refusal
 names what it waits for and what the accounts show of it. Every token is accounted for to the smallest unit, each
@@ -532,7 +735,7 @@ and give its fee escrow the money.
 | `waiting_fees_are_not_yet_money_for_the_price_line` | until the fees are settled the price line follows only the money that the pool has: the same buy is priced no better, at 1,000 basis points worse |
 | `shares_are_paid_with_the_fees_that_wait`, `fees_that_nobody_settles_are_paid_at_the_end` | a redemption and the last shares of an ended market pay the same whether the fees were settled before or not |
 | `a_liquidation_leaves_the_fees_that_wait` | the trader, the buffer and both sides end as with settled fees, at every price on the way |
-| `no_order_of_trades_pays_the_traders_at_one_price` | a search: 100 seeds at each end of the fee, up to 60 random steps each. Two or three traders trade with the pool and each other and take over from each other; in two thirds of the runs they also deposit and redeem shares, and in half of the runs the price moves within a factor of four. Checked at one price: no step gives the traders a whole atom, their shares included; a trade costs the pool at most a fifth of the fees that it brings; from each time without positions to the next, the pool has not lost, and a share has lost at most the fraction of an atom that a deposit's rounding explains, and nothing without a deposit. The pool's money is compared with what everybody else did not get. At the end every holder's wallet gets the amount calculated for their shares. One run, at 10 basis points, ends by a wind-down instead of its traders' closing. `HARNESS_SEARCH=<first seed>,<seeds>,<steps>,<threads>` searches further |
+| `no_order_of_trades_pays_the_traders_at_one_price` | a search: 100 seeds at each end of the fee, up to 60 random steps each. Two or three traders trade with the pool and each other and take over from each other; in two thirds of the runs they also deposit and redeem shares, and in half of the runs the price moves within a factor of four. In some steps the holders from the curve give the traders nearly all their shares, one trader opens against the pool, and each asks for all shares with `--flags 2`, some in two requests in a row; a run of this size fails if none is paid in part. Checked at one price: no step gives the traders a whole atom, their shares included; a trade costs the pool at most a fifth of the fees that it brings; from each time without positions to the next, the pool has not lost, and a share has lost at most the fraction of an atom that a deposit's rounding explains, and nothing without a deposit. The pool's money is compared with what everybody else did not get. At the end every holder's wallet gets the amount calculated for their shares. One run, at 10 basis points, ends by a wind-down instead of its traders' closing. `HARNESS_SEARCH=<first seed>,<seeds>,<steps>,<threads>` searches further |
 | `a_rise_between_opening_and_closing_pays_no_trader` | outside the prices of the search: two traders open against each other through the pool at 1,000 basis points and close after the price has risen 8, 10 and 20 times. Each trade costs its trader; of what they pay, the treasury gets a fifth of all fees and the pool the rest |
 | `an_earlier_gain_hides_no_loss`, `a_unit_for_a_trader_stops_the_search`, `the_search_sees_a_deposit_that_costs_the_others`, `a_planted_fault_stops_the_search` | the search stops at a loss after an earlier gain, at one atom for a trader, at the two faulty Wrappers whose deposits cost the other holders, at a request that loses the fraction of an atom the pool carries, and at a last payment one atom short |
 | `the_fee_is_paid_on_top_of_the_margin` | the least money for a position is margin, distance and fee; the position then closes without a fee, and is taken over at the same price at both ends of the fee |
@@ -564,7 +767,7 @@ changes nothing but the network fee. The most unpaid gain that a redemption give
 | Curve: least shares of a purchase | one share atom more: refused (1174) |
 | Curve: most USDC of a purchase, with fee and entry, for the smallest one, one in the middle and the one that fills the curve | one atom less: refused (1169) |
 | Curve: least payment of a sale, with the part of the pot | one atom more: refused (1178) |
-| Pool: least shares of a deposit, least payment of a redemption | a request is executed by anyone and has no error for this: the whole deposit or all shares are returned, and where the recorded account cannot receive them they stay in escrow to be collected |
+| Pool: least shares of a deposit, least payment of a redemption | anybody else's execution is refused (1473) and the request waits; its holder's execution, and anyone's after the pricing window or the running market, returns the whole deposit or all shares, and where the recorded account cannot receive them they stay in escrow to be collected |
 | Pool: least payment of a redemption out of an ended market | one atom more: refused (1430) |
 | Price limit of a trade through Core and the pool's matcher: opening and closing a part, long and short | one price tick tighter: refused by Core (`InvalidArgument`) |
 
@@ -659,22 +862,24 @@ compute, accounts and bytes. The refused trades have the same result from both; 
 
 ## Getting out with a key and a public node
 
-`client/exit-cli.mjs` moves what a wallet holds in one coin, with your key file and a Solana node, public or your own.
-It reads no service of ours. The node has to answer `getProgramAccounts`, which some public nodes restrict: where a node
-limits requests, does not list accounts or answers only in part, the client says so, says what to do and lists no
-holdings. A node can also leave accounts out without saying so: `status` prints its rows as JSON, `[]` included, and says
+`client/exit-cli.mjs` lists a coin's markets, buys curve shares and moves what a wallet holds, using a public or private Solana node.
+It reads no service of ours. Listing accounts uses `getProgramAccounts`, which some public nodes restrict. When a listing
+fails or gives the client inconsistent answers, the client reports the problem and how to retry. A node can also leave
+accounts out without saying so: `status` prints its rows as JSON, `[]` included, and says
 on stderr which node listed them. You need a current Node.js (no packages to install), a copy of this repository, and your wallet as a
 Solana CLI key file (a JSON array of 64 numbers) with a little SOL for fees and rent. Run everything from
 `protocol/generations/g0004/client`.
 
+    node exit-cli.mjs markets --rpc URL --config site.json
     node exit-cli.mjs status --rpc URL --config site.json --wallet YOUR_ADDRESS
     node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json          # shows, signs nothing
     node exit-cli.mjs COMMAND --rpc URL --config site.json --keypair key.json --send   # signs and sends
 
 A dry run also takes `--wallet YOUR_ADDRESS` in place of the key file.
 
-`URL` is a node of the cluster, for Devnet `https://api.devnet.solana.com`. Public nodes limit requests: after
-`HTTP 429`, wait a minute and repeat.
+`URL` is a node of the cluster, for Devnet `https://api.devnet.solana.com`. In each rolling ten-second window the client
+allows up to 10 `getProgramAccounts` calls, 50 `getMultipleAccounts` calls and 250 total calls. Each
+`getMultipleAccounts` call asks for at most 50 accounts. After `HTTP 429`, wait a minute and repeat.
 
 ### The configuration
 
@@ -703,8 +908,8 @@ One file per coin. This one is the released generation (the third, on Devnet) wi
 | `dex`, `vault` | `protocol/devnet/releases/2026-12-24-g0003-bringup.json`, `accounts.dex` and `accounts.dexVault` | `solana account ADDRESS --url URL`: the DEX is owned by `core`, the vault by the token program. The client compares both with the release record. |
 | `quoteMint` | the release file, `quoteMint` (Devnet USDC) | `spl-token display ADDRESS --url URL` shows 6 decimals. |
 | `tokenProgram` | the SPL Token program | the same on every cluster |
-| `mint`, `epoch` | your coin, see below | the client refuses a mint and epoch that have no curve |
-| `terms` | only for a market of this line: see below | the client refuses terms that have no curve |
+| `mint` | your coin | Curve and Wrapper records list this coin at byte 16. |
+| `epoch`, `terms` | the selected offer and epoch, see below | The client derives the curve and checks its recorded terms. A g0003 configuration uses `epoch` alone. |
 
 The release file also names the cluster (`genesisHash`). Which programs to trust is your choice: the client only checks
 that the file fits together with what the chain records.
@@ -712,18 +917,37 @@ that the file fits together with what the chain records.
 The client knows the account layout of the released Core. For any other Core the configuration names it in one more field,
 `"layout": "g0003"` or `"layout": "g0004"`, the generation whose accounts the deployment has; without it the client names
 the field and stops. A command that names the DEX reads it first: `core` owns it, it has that layout, and its quote mint
-and vault are those of the file. `sell` and `reopen` read the curve alone and need neither.
+and vault are those of the file. `buy`, `sell` and `reopen` act on the curve without reading the DEX.
 
-A coin of this line can have several markets. Its terms name the one that is meant, with the target in base units:
+A coin of this line can have several markets. Set `"layout": "g0004"` and give the coin's `mint` for a coin-wide
+configuration. `markets` lists the coin's funding curves and graduated pools. Each row gives the curve address,
+epoch, target, both fees, leverage and price account, and the pool and Core market addresses once the market has started. The total is the
+sum of active Core market ceilings for the configured deployment, each valued at that market's recorded mark and divided
+by 1,000,000 to give USDC base units. A curve bound to different release programs or a different DEX has one row with
+`marketState: "other release"` and the release and Wrapper addresses. A curve overtaken by a later epoch is marked
+`overtaken`. A graduated row gives the depth with which its market was opened.
+
+In a coin-wide configuration `status` identifies the curve for each holding and shows one `other release` row for each
+market that needs a different configuration. Status for a selected market in another release still shows the wallet's free
+money and positions in the configured DEX. For a market command, pass `--market` with its curve, pool or Core market
+address. Market selection starts at that account and follows its links using direct reads. If the Core account has
+closed, use the curve or pool address. Commands that look up wallet holdings or unnamed requests still list those accounts.
+
+A dry run for a coin with one listed market includes the exact `--market` flag to add. If there are several, it prints
+the choices and stops. A market command with `--send` requires `--market` or a configuration with both `epoch` and
+`terms`. An explicit `--market` takes precedence. Give the target in base units:
 
 ```json
+  "epoch": 0,
   "terms": {"target": "500000000", "curveFee": 95, "tradingFee": 25, "leverage": 3,
             "priceAccount": "<the address of the price account>"}
 ```
 
-`curvesOf` of `client/curve-accounts.mjs` lists all curves of a coin with their terms. It asks a node for the records of the
-Curve with 688 bytes and the coin at byte 16, and refuses a record that does not stand at the address of its terms. A
-configuration of the released generation has no `terms`: there a coin has one curve for an epoch.
+`marketsOf(site, node)` in `client/markets.mjs` returns the same report as the CLI. `curvesOf` of `client/curve-accounts.mjs`
+lists all curves of a coin with their terms. It asks a node for the records of the Curve with 688 bytes and the coin at byte
+16, and refuses a record that does not stand at the address of its terms. The Wrapper listing uses 640-byte records with the
+coin at byte 16. A configuration of the released generation has no `terms`: there the coin and epoch select the curve.
+
 
 For the released generation, to find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
 
@@ -735,6 +959,25 @@ All amounts are whole numbers of the smallest unit. USDC, shares and contracts h
 USDC, `--shares 1000000` is one share. `--limit` is a price in the units of `markPrice`, which `status` shows with each
 position: the worst price you accept.
 
+- `buy` signs `--net` (the net amount requested), `--max-spend` (the most USDC paid including the fee and entry) and
+  `--min-shares` (the least shares received). The preview of an opening, buy or sale shows the coin, curve, epoch,
+  target, curve fee and trading fee. The purchase preview reports when the curve is overtaken. An overtaken open curve
+  still takes purchases while it has holders.
+- `sell` and `redeem` need the least payment (`--min`). Without it the client prints what the present state would give
+  and stops.
+- `request-redeem` and `request-deposit` sign one setting, the slippage: `--slippage`, in percent, 3 by default and at most 100.
+- `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times the slippage,
+  or `--max-loss`. See [the pool's shares](#the-pools-shares).
+- With `V` the payment for the shares asked plus the unpaid gain they give up, at the values now, `request-redeem` signs
+  a least payment of `V` less the slippage, rounded up, and a largest unpaid gain given up of the slippage's part of
+  `V`, rounded down. Where the pool already takes more gain than that, the client says which slippage it needs.
+  `--min` and `--max-forfeit` set exact values.
+- A g0004 redemption request uses `--flags 2` by default: it takes what is free and sends the remaining shares back.
+  `--flags 0` burns the requested shares only if it can pay in full. `--flags 1` accepts a payment of zero, and
+  `--flags 3` combines `1` and `2`. The limits are meant for the whole request and the program applies the same rates to
+  the part it burns. Nothing is locked. In g0003, `--flags 4` is the all-or-nothing default, `0` allows locking,
+  `1` allows locking and accepts zero, and `5` accepts zero without locking. Lots belong to g0003.
+  A sale or a direct redemption of an ended market that pays zero needs `--flags 1`.
 - `sell`, `redeem` and `request-redeem` need the least payment (`--min`), and `request-redeem` also the most unpaid gain
   you give up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
 - `--flags` of a redemption request: `4` (the default) is all or nothing. `0` lets the part that cannot be paid stay
@@ -749,9 +992,19 @@ position: the worst price you accept.
   markets: one transaction for all that only reduce their pool, one for each that adds to it, sent in the order shown.
   Where one does not land, the command is sent again for the markets that are left.
 
-Before anything is signed the client prints one `summary` entry for each instruction, read out of the instructions
-themselves (amounts, limits, accounts, request numbers; for `execute`, `cancel` and `collect` also out of the request's
-record), the lamports of rent for every account that is created (your token accounts included) and the fee. The rent
+Before signing, the client prints one `summary` entry for each instruction. The summary identifies the coin and the
+curve or pool for a market command, or the portfolio and DEX for a portfolio-wide command. Amounts, limits, accounts
+and request numbers come from the instructions and, for `execute`, `cancel` and `collect`, from the request's record.
+For a g0004 redemption request or priced execution, the summary gives the coin, pool and market, shares requested, maximum
+shares burned, execution mode, limits for all requested shares, and the exit fee rate. `atCurrentMark` estimates the shares
+burned and kept, payment, fee, unpaid gain and buffer given up. It shows the limits for the estimated burn, so a request
+for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. The buffer given up has no signed limit.
+Where burning the last shares would leave unpaid gain or buffer, the estimate has the plain fields `sharesToKeep` and
+`sharesToKeepCapped`. The preview gives the reason for an estimated return or an unavailable quote.
+Execution uses the pool and price at execution time. If the request has expired or the market has ended, the summary
+names the reason and the asset returned in full (USDC for deposits, shares for redemptions). Where a request cannot be
+filled as signed, `atCurrentMark` names why and the summary says that the holder's execution gives back what went in. A direct redemption of an ended market charges no exit fee.
+The preview includes the fee and the rent in lamports for every account it creates, including your token accounts. The rent
 terms are read once; a packet whose rent differs from what the node says for that size is not signed. `--max-rent
 LAMPORTS` bounds the rent in all, and above 2,575 lamports a byte it has to be named; the message names the figure. An
 option that a command does not use is refused.
@@ -815,14 +1068,17 @@ waits for Pyth's next one.
 | Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
 | Gain of a closed position | refreshes the losing portfolios, then withdraws | `refresh --portfolio`, `withdraw` | the losers' settled losses; `status` names one losing portfolio at a time and how many follow | `a_gain_that_waits_for_the_loser_is_told_and_paid`, `a_gain_behind_two_losers_is_paid_one_refresh_after_the_other` |
 | Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
-| Positions in several markets | closes each | `close` per coin, or `close-all` | as above | `closes_in_two_markets_share_a_packet_where_both_only_reduce`, `every_holding_leaves_after_the_price_stopped` |
+| Positions in several markets | closes each | `close --market` for each market, or `close-all` | as above | `closes_in_two_markets_share_a_packet_where_both_only_reduce`, `every_holding_leaves_after_the_price_stopped` |
 | Pending request | executes once a usable price was published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; with a price for the request only by the owner, from 1500 slots on | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request` |
 | Returned deposit, owed payout or shares | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
-| Pool shares | asks to redeem, in full or nothing or with `--flags 2` what is free | `request-redeem`, then `execute` | a price published after the request, within 1500 slots; for the part that is not free, no date | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
+| Pool shares | asks to redeem what is free, or with `--flags 0` in full or nothing | `request-redeem`, then `execute` | a price published after the request, within 1500 slots; for the part that is not free, no date | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
 | Shares of an ended market | redeems | `settle-fees`, `redeem --min` | the market resolved, which anyone brings about with `wind-down`, the listed blockers and `resolve` | `every_holding_leaves_after_the_price_stopped` |
 | Position in an ended market | clears, claims, withdraws | `wind-down`, `clear`, `resolve`, `claim`, `withdraw` | the market resolved | `every_holding_leaves_after_the_price_stopped` |
 
-`status` shows a holding, its next command or what it waits for. When a portfolio's refresh cannot be simulated, it
+`status` shows a holding, its next command or what it waits for. For shares of a running pool, `liquidity` shows
+the USDC free for redemption, the pool's equity (capital plus locked margin, including settled fees), the value of the
+pool's open position and the mark used for the calculation. The amount free can change before a request executes.
+When a portfolio's refresh cannot be simulated, status
 shows no amount of money and suggests nothing that depends on it. `close`, `clear`, `claim`, `liquidate`, `resolve`
 and `wind-down` take the configuration of the coin whose market they act on. A holding that waits for the end of a market
 lists under `blockers` what still stands in the way, with the command for each; `clear`, `liquidate` and
@@ -938,6 +1194,13 @@ one for each set of terms, and nobody's key sets or changes terms: the Register 
 | slot of the offer | Register | `"mnts"`, offer |
 | market record | Register | `"mkti"`, offer, epoch as `u16` |
 | pool | Wrapper | `"curv"`, curve, epoch as `u16` |
+| Core market (reservation) | Wrapper | `"mrkt"`, pool, reservation number as `u64` |
+| Adapter state | Wrapper | `"adpt"`, pool, reservation number as `u64` |
+| portfolio and matcher context | Wrapper | `"pfl_"`, pool; `"mctx"`, pool, `0` as `u32` |
+| coin reference and published price | Feed | `"mfix"`, coin; `"mfed"`, coin, price unit as `i8` |
+
+Use the canonical Solana program-derived address for each row, with the literal tags as ASCII, keys as their raw 32 bytes
+and integers in little-endian order. Read the reservation number at byte 488 of the pool record to derive its Core market.
 
 The Curve computes the offer from the terms in the instruction with the runtime's SHA-256 call and derives the address from
 it. It takes no digest from outside; an account that is not at that address is refused. Slot, epochs, the curve that a newer
@@ -1068,15 +1331,14 @@ clears. It leaves the offer's slot as it is. It fits into one transaction with `
 
 The Verifier accepts a pool only with no share at all: the share mint's supply, the shares of pending
 redemptions and the owed shares are all zero, and so is the word at 504, which the released line used for locked shares. One share in any of them holds the offer; other offers of the coin are free. What that means
-is under [limits](../../../docs/TRUST.md#its-limits). Once all are gone, a deposit into such a pool is returned whole
+is under [limits](../../../docs/TRUST.md#its-limits). Once all are gone, a deposit into such a pool is never taken: it waits, and comes back whole
 (what is proved of this is below). Waiting deposits and owed quote do not count: the
 Wrapper still returns and pays them. The old market is not read and not written, so its traders close and withdraw as
 before. `client/reopen.mjs` says whether an offer can get a new curve and which instruction anyone can send next.
 
 The released Register's and Curve's theorems are checked for these sources, those about the Curve's trades, reset and
 sweep without a premise about what called programs do (above), TH-8 now with the third way to a finished
-market. New, where the rows about the Wrapper's instructions were proved for locked shares and are not claimed until the
-proofs are moved:
+market. New:
 
 | Theorem | Statement |
 | --- | --- |
@@ -1085,10 +1347,10 @@ proofs are moved:
 | `emptied_only_by_assertion`, `emptied_is_permanent`, `emptied_keeps_market` | Of the Register's transition model: the flag is set only by `MarkEmptied` and only if the Verifier asserts the pool of the record empty, is never cleared, and `MarkEmptied` changes nothing but the flag |
 | `empty_stays_empty`, `empty_runs_empty` | Of the pool model: from a total of zero no step and no accepted run creates a share |
 | `no_share_outside_execution`, `no_share_by_the_others`, `no_share_by_return` | Of the program, for any accounts: fees, claims, collecting, requests, cancelling, `Identity`, `Graduate`, `ReserveMarket`, `AssertPortfolio` and the return path of an execution make no call that mints |
-| `no_share_by_settlement`, `no_share_by_resolved_redemption`, `no_share_by_recovery` | Of the program, with the accounts laid out as the loader makes them: the settlement of locked shares, the redemption after the resolution and the recovery make none either. They withdraw from Core with data that begin with 7, the byte of `MintTo`; the program has checked that the called account has Core's key, and it still has it at the call |
+| `no_share_by_resolved_redemption`, `no_share_by_recovery` | Of the program, with the accounts laid out as the loader makes them: the redemption after the resolution and the recovery make none either. They withdraw from Core with data that begin with 7, the byte of `MintTo`; the program has checked that the called account has Core's key, and it still has it at the call |
 | `no_share_by_deposit`, `no_share_by_priced_redemption` | Of the program: an execution of a deposit that reads a total of zero makes no such call. Nor does a priced execution of a redemption, in the layout of its premises and if the account named as Core has Core's key; the whole of `executeLpRequest`, in the next row, checks that key itself |
-| `no_share_by_whole_deposit`, `no_share_by_whole_redemption` | Of the program, the whole of `executeLpRequest`: for a redemption it makes no call that mints. Nor does it for a deposit if at its entry the share mint counts no share and the pool has none locked. The refresh and the fee settlement, which come before the total is read, change neither |
-| `no_share_from_loader` | **Of every accepted instruction of the Wrapper, from the loader's state:** the function that the entry point calls, in the state in which it is called, makes no call that mints. For `ExecuteLpRequest` the premise is that the chain stores the pool and the share mint that it is given with their lengths, a supply of zero and no locked share (`Shareless`); for the other instructions there is none |
+| `no_share_by_whole_deposit`, `no_share_by_whole_redemption` | Of the program, the whole of `executeLpRequest`: for a redemption it makes no call that mints. Nor does it for a deposit if at its entry the share mint counts no share. The refresh and the fee settlement, which come before the total is read, do not change that |
+| `no_share_from_loader` | **Of every accepted instruction of the Wrapper, from the loader's state:** the function that the entry point calls, in the state in which it is called, makes no call that mints. For `ExecuteLpRequest` the premise is that the chain stores the pool and the share mint that it is given with their lengths, and a supply of zero (`Shareless`); for the other instructions there is none |
 | `no_share_after_assertion` | The two programs joined: if the Verifier accepted `AssertEmptiedV1`, and the chain stores that pool and share mint as it did then, no accepted instruction of the Wrapper makes a call that mints, in the same sense. An `ExecuteLpRequest` must name that pool. That it then names that share mint too follows from its checks (`execution_names`) |
 | `nothing_deposited`, `empty_deposit_returns` | A pool without a share mints none for a deposit: its execution is the return |
 | `emptied_on_chain` | What `assert_emptied_reads` says, of a whole instruction and of the accounts as the chain stores them: if the Verifier's entry point accepts data that begins with 4, from the state that the loader makes, the instruction names four different accounts, none writable or signing; release, pool and share mint are stored with their lengths and as said above; the pool names the key given for the market, and the release names the program that ran. The account of the market is not checked: nothing is said of its owner, length or data, nor that there is one |
@@ -1173,9 +1435,6 @@ stored accounts, any list of accounts and signers, any data and any answers of c
 not of the validator. The one premise is the size of the input (`Small`): at most 255 accounts, no length that wraps, and an end
 below 2^62.
 
-The rows about the Wrapper below were proved for fifteen instructions, among them those for locked shares. The Wrapper
-here has thirteen, and nothing is claimed for it in this section until the proofs are moved.
-
 | Theorem | Statement |
 | --- | --- |
 | `small_of_limits` | `Small` holds for at most 255 accounts of at most 10 MiB each and at most 10 KiB of instruction data |
@@ -1185,9 +1444,10 @@ here has thirteen, and nothing is claimed for it in this section until the proof
 | `opened`, `Wrapper.dispatched`, `Verifier.dispatched` | A run of the entry point of the Wrapper or the Verifier is refused, or it is the run of the function that belongs to the first byte of the data. Before that nothing has changed but the stack pointer and the bytes between it and the top of the stack (`Keeps`) |
 | `Wrapper.collected` | An accepted walk of the Wrapper over `count` accounts (`collect`) leaves such a list, writes nothing else, and no account is repeated. Premises: `count` is above zero, the instruction has at least so many accounts, the place for the list lies in the stack in use, below its top, nothing outside the stack has changed before, and the walk begins at the first account |
 | `Wrapper.collected_paired` | The same, with the same premises, for the walk that is given a mask of permitted pairs (`collectPaired`), for any mask: an account is repeated only at a position for which the mask names a pair, and only from the other position of that pair. Which mask an instruction gives is not part of it |
-| `Wrapper.from_loader` | **The Wrapper whole.** A run of its entry point is refused, or it is the run of the function of one of the fifteen instructions, with exactly the accounts and the length of data of that instruction, the list as above, and the instruction's data and the program's id at the places given to the function. No account is repeated, but for the pairs that three instructions permit: the owner may be the payer in `ExecuteLpRequest` and the caller in `CancelLpRequest`, and in `CollectLpRequest` account 7 may be account 5 and account 8 account 6. Without a reserved lot the function's list repeats the request in its place |
-| `Wrapper.accepted_ready` | For an accepted instruction of the Wrapper, whichever of the fifteen, the premises of the statements about its function that concern the accounts, the data and the stack (`Ready`): `Input`, `Spaced`, `Lengths`, a stack pointer of at least 120,000, data and program id beside every account, the accounts as they are stored (`Loaded`), and every two keys different that the instruction does not permit to be one. `Identity` is given no account, and its data name the commitment. Each case keeps the successful run, the counts of accounts and bytes, and that the data in memory are the instruction's (`Keeps`). For a new lot of `RequestRedeem` the premise about the System program (`Zeroes`) stays |
-| `identity_from_loader`, `graduate_from_loader`, `reserve_market_from_loader`, `leaving_from_loader`, `redeem_resolved_from_loader`, `request_deposit_from_loader`, `request_redeem_from_loader`, `cancel_from_loader`, `collect_request_from_loader`, `settle_from_loader`, `collect_from_loader`, `assert_from_loader`, `execute_from_loader` | For an accepted instruction of each of the fifteen from the loader's state on a part of what the statements in the sections above say of its function; `SettleFees`, `ClaimFees` and `RecoverOrphan` have `leaving_from_loader`, which holds for seven instructions and ties the first byte to the positions of the accounts (`layouts`), among which are all that an order may write. For `RequestDeposit` and `RequestRedeem` the new request holds what the instruction's own data and keys say (`Filed`), but its bump, slot and time are not named. A lot that `RequestRedeem` creates was unused and has no share. For `RequestRedeem` with a lot `Zeroes` stays a premise. `Covered` in `CollectLocked` is a premise on the state |
+| `Wrapper.from_loader` | **The Wrapper whole.** A run of its entry point is refused, or it is the run of the function of one of its thirteen instructions, with exactly the accounts and the length of data of that instruction, the list as above, and the instruction's data and the program's id at the places given to the function. No account is repeated, but for the pairs that three instructions permit: the owner may be the payer in `ExecuteLpRequest` and the caller in `CancelLpRequest`, and in `CollectLpRequest` account 7 may be account 5 and account 8 account 6. |
+| `Wrapper.retired_refused` | An instruction whose data begin with 13 or 14, the opcodes of the released line for locked shares, is refused, whatever its accounts are |
+| `Wrapper.accepted_ready` | For an accepted instruction of the Wrapper, whichever of the thirteen, the premises of the statements about its function that concern the accounts, the data and the stack (`Ready`): `Input`, `Spaced`, `Lengths`, a stack pointer of at least 120,000, data and program id beside every account, the accounts as they are stored (`Loaded`), and every two keys different that the instruction does not permit to be one. `Identity` is given no account, and its data name the commitment. Each case keeps the successful run, the counts of accounts and bytes, and that the data in memory are the instruction's (`Keeps`). |
+| `identity_from_loader`, `graduate_from_loader`, `reserve_market_from_loader`, `leaving_from_loader`, `redeem_resolved_from_loader`, `request_deposit_from_loader`, `request_redeem_from_loader`, `cancel_from_loader`, `collect_request_from_loader`, `assert_from_loader`, `execute_from_loader` | For an accepted instruction of each of the thirteen from the loader's state on a part of what the statements in the sections above say of its function; `SettleFees`, `ClaimFees` and `RecoverOrphan` have `leaving_from_loader`, which holds for eight instructions and ties the first byte to the positions of the accounts (`layouts`), among which are all that an order may write. For `RequestDeposit` and `RequestRedeem` the new request holds what the instruction's own data and keys say (`Filed`), but its bump, slot and time are not named. |
 | `Register.from_loader`, `Register.accepted_given` | **The Register whole**, in the same way, for its eleven operations. Account 1 of `ProposeRelease` may be account 0, and account 5 of `ReserveCurve` account 4. An accepted instruction is the successful run of the function of its first byte (`functionOf`), with the accounts and bytes of that operation (`operations`), and meets the premises that the statements about the functions share (`Given`) |
 | `reserve_from_loader`, `commit_from_loader` | What an accepted `ReserveCurve` and `CommitGraduation` have checked and written, as the Register's statements say it, from the loader's state on, with the offer, the epoch and, for the commit, the other values that the instruction's own data name. The premise about the System program (`SystemLeaves`) stays, for `ReserveCurve` only when the slot address is System-owned and has zero data length |
 | `emptied_from_loader` | In an accepted `MarkEmptied` the market record names release, market, pool and share mint by the keys of the instruction, and account 2 has the key that the release names as its Verifier. The call of that program succeeded, and in the state of the call the accounts that it names carry the keys of the instruction. The flag was written behind it, nothing else was written after the call, and in the final state the flag is 1. That the keys in that state are still those before the call is not stated. The call in the statement is not tied to the call that the runtime records |
@@ -1234,8 +1494,8 @@ the statements, in the sections above.
   succeeds.
 
   For every call but the first two the statements say what the caller asks for and what it checks afterwards, not that the called
-  program did it. Where they need more of the Token program or the System program, their premises name it (`Exact`, `Till`,
-  `Zeroes`). If the assumption were wrong for the `handover`, `graduate_vault_delta` would still hold, and what left the curve's
+  program did it. Where they need more of the Token program or the System program, their premises name it (`Exact`,
+  `Till`). If the assumption were wrong for the `handover`, `graduate_vault_delta` would still hold, and what left the curve's
   escrows would be open.
 - **The entry point gives each function what its premises ask for.** For each opcode it runs the function that the statements
   name, with the accounts of the transaction in their order, the instruction data and the program's id, laid out as the

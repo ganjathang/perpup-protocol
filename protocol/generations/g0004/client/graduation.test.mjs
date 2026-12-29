@@ -9,6 +9,7 @@ import {pack} from './bytes.mjs';
 import {SYSTEM_PROGRAM, reservedMarketAddress} from './addresses.mjs';
 import {SIZE, MAGIC, LAYOUTS as CORE} from './core-accounts.mjs';
 import {ERROR, SIDE, quote} from './matcher.mjs';
+import {startAfterPurchase} from './instructions/graduation.mjs';
 import {NUMBERS, PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, openingRoom, readPool, reservationNumber, reservationRent,
   reservedCeiling} from './graduation.mjs';
 
@@ -157,4 +158,13 @@ test('an account that is no pool record is none', () => {
 
 test('the harness holds the identities that the generator writes', () => {
   assert.equal(readFileSync(new URL('../harness/fixtures/graduation_ids.rs', import.meta.url), 'utf8'), harnessIds());
+});
+
+test('a purchase goes in one transaction with the start when one wallet pays both', () => {
+  const by = (name, wallet) => ({name, keys: [{pubkey: wallet}]});
+  const names = list => list.map(transaction => transaction.map(instruction => instruction.name));
+  const start = {publish: by('publish', 'P'), graduate: by('graduate', 'B'), finalize: by('finalize', 'B')};
+  assert.deepEqual(names(startAfterPurchase(by('purchase', 'B'), start)), [['publish', 'purchase', 'graduate', 'finalize']]);
+  assert.deepEqual(names(startAfterPurchase(by('purchase', 'A'), start)), [['purchase'], ['publish', 'graduate', 'finalize']]);
+  assert.deepEqual(names(startAfterPurchase(by('purchase', 'B'), {...start, publish: null})), [['purchase', 'graduate', 'finalize']]);
 });

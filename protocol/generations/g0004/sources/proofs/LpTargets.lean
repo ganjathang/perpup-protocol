@@ -2,10 +2,9 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Which programs the Wrapper calls. The history of a pool assumes of the called programs that they make no account a lot or an epoch
-  record of the Wrapper (`Fair`). That cannot be assumed of the Wrapper itself, which writes both marks, and a program may call
-  itself. So the premise speaks only of calls to the programs that are `Named` here, and it is proved from the program that every
-  call of an accepted step goes to an account whose key the program has compared with one of these names.
+  Which programs the Wrapper calls. An instruction gets the accounts of the programs that it calls from whoever sends the
+  transaction. Here it is proved from the program at which positions of the list the called programs stand; LpNamed.lean adds that
+  the program has compared the keys there with the six names below.
 -/
 import PerpUpG0004.CallSends
 import PerpUpG0004.LpLeaving
@@ -21,13 +20,13 @@ set_option maxRecDepth 4000
 namespace PerpUpG0004.LpTargets
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
-open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
+open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpPoolBlock PerpUpG0004.LpStages
 open PerpUpG0004.CallSends
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.LpCollected (role)
+open PerpUpG0004.LpAccounts (role)
 open PerpUpG0004.LpWithdrawals (Stays claimed)
-open PerpUpG0004.LpAsked (Note Stage noted asks depositHead depositEnd depositNotes redeemHead redeemNotes redeemOpen redeemEnd lotWritable)
-open PerpUpG0004.CallFrame (Housed Spaced Lengths Slots Names Plain Harmless housed_slots)
+open PerpUpG0004.LpAsked (Note noted asks depositHead depositEnd depositNotes redeemHead redeemNotes redeemEnd)
+open PerpUpG0004.CallFrame (Housed Spaced Lengths Slots housed_slots)
 
 instance (b p : UInt64) : Silent (requireOwnerless b p) := by silent [requireOwnerless]
 
@@ -40,16 +39,6 @@ def names : List Pubkey := [⟨0, 0, 0, 0⟩, tokenProgram, coreProgram,
 
 def Named (k : Pubkey) : Prop := k ∈ names
 
-/-- **What is assumed of the called programs**: no accepted call to one of the programs that are `Named` makes the account at `x` a
-    lot or an epoch record of `W`. It speaks only of calls by the called programs of `s` that are given accounts of `K`, while these
-    are `Housed` and have the keys that they have in `s`. The source is the runtime: only the owner of an account writes its data, so
-    of these programs only one that owns the account could write a mark, and an account goes to another owner only with its data
-    zeroed. It says nothing about a call to the Wrapper itself, and the steps make none (`harmless_of_fair`). -/
-def Fair (W : Pubkey) (K : UInt64 → Prop) (s : SvmState) (x : UInt64) : Prop :=
-  ∀ (u t : SvmState) (ix infos n seeds q rc : UInt64), settingOf u = settingOf s → Names K s u → (∃ room, Housed room K u) →
-    Listing K (callOf u ix infos n seeds q) → Named (readPubkey u (callOf u ix infos n seeds q).progKeyPtr) →
-    sysInvokeSignedC ix infos n seeds q u = .ok rc t → Plain W u x → Plain W t x
-
 /-- The calls that go to one of the accounts at the positions `l`. -/
 def To (s : SvmState) (arr : UInt64) (l : List UInt64) : Calls := fun _ i => ∃ j ∈ l, i.progKeyPtr = role s arr j + 8
 
@@ -57,47 +46,7 @@ def To (s : SvmState) (arr : UInt64) (l : List UInt64) : Calls := fun _ i => ∃
 def Checked (s : SvmState) (arr : UInt64) (n : Nat) (l : List UInt64) : Prop := ∀ j ∈ l, j.toNat < n ∧ Named (readPubkey s (role s arr j + 8))
 
 section
-variable {W : Pubkey} {K : UInt64 → Prop} {Q : Calls} {s t : SvmState} {x arr : UInt64} {n : Nat} {l : List UInt64}
-
-/-- A state with the refusals of `s` is one with the called programs of `s`, and these refusals put before them. -/
-theorem unguarded {u : SvmState} (h : u.cpiHandler = (guarded Q s).cpiHandler) : u = guarded Q { u with cpiHandler := s.cpiHandler } := by
-  cases u
-  dsimp only at h
-  subst h
-  rfl
-
-/-- A refused call is not accepted. -/
-theorem refused {ix infos k seeds q rc : UInt64} (no : ¬ Q s.mem (callOf s ix infos k seeds q)) :
-    sysInvokeSignedC ix infos k seeds q (guarded Q s) ≠ .ok rc t := by
-  intro h
-  change ¬ Q s.mem (decodeCpiInvocation _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) at no
-  unfold sysInvokeSignedC guarded at h
-  simp only [no, ite_false] at h
-  repeat' split at h
-  all_goals simp_all
-
-theorem harmless_of_fair (h : Fair W (Slots s arr n) s x) (c : Checked s arr n l) :
-    Harmless W (Slots s arr n) (guarded (To s arr l) s) x := by
-  intro u t ix infos k seeds q rc same named housed listing run plain
-  have e : u = guarded (To s arr l) { u with cpiHandler := s.cpiHandler } := unguarded (congrArg Prod.fst same)
-  by_cases yes : To s arr l u.mem (callOf u ix infos k seeds q)
-  · obtain ⟨j, m, goes⟩ := yes
-    have o : Only (To s arr l) (sysInvokeSignedC ix infos k seeds q) { u with cpiHandler := s.cpiHandler } := only_call ⟨j, m, goes⟩
-    unfold Only at o
-    rw [← e, run] at o
-    cases r : sysInvokeSignedC ix infos k seeds q { u with cpiHandler := s.cpiHandler } with
-    | err a b => rw [r] at o; exact absurd o (by simp [outcome])
-    | ok a b =>
-      rw [r] at o
-      simp only [outcome, SvmStep.ok.injEq] at o
-      obtain ⟨rfl, rfl⟩ := o
-      obtain ⟨lj, key⟩ := c j m
-      refine h { u with cpiHandler := s.cpiHandler } b ix infos k seeds q rc (setting_mk rfl (congrArg Prod.snd same :)) named (housed.imp fun _ h => ⟨h.accounts, h.beside, h.sized⟩) listing ?_ r plain
-      change Named (readPubkey u (callOf u ix infos k seeds q).progKeyPtr)
-      rw [goes, named _ ⟨j, lj, rfl⟩]
-      exact key
-  · rw [e] at run
-    exact absurd run (refused yes)
+variable {Q : Calls} {s t : SvmState} {arr : UInt64} {n : Nat}
 
 /-- An accepted run that makes only calls of `Q` is accepted as well if every other call is refused. -/
 theorem through {α : Type} {f : SolanaM α} {a : α} (o : Only Q f s) (run : f s = .ok a t) : f (guarded Q s) = .ok a (guarded Q t) := by
@@ -145,7 +94,7 @@ theorem creation_goes {system payer target held fund size : UInt64} {owner : Pub
     Goes ps (LpCreated.creation system payer target held fund size owner) :=
   .append (.cut (.one (fun _ _ h => h.1) q) .nil) <| .cons (fun _ _ h => h.1) q <| .one (fun _ _ h => h.1) q
 
-theorem giving_goes {amount : UInt64} (q : a 11 ∈ ps) : Goes ps (LpExecuteSteps.giving a amount) := .cut .nil <| .one (fun _ _ h => h.1) q
+theorem giving_goes {amount : UInt64} (q : a 11 ∈ ps) : Goes ps (LpRedeemed.giving a amount) := .cut .nil <| .one (fun _ _ h => h.1) q
 
 theorem paying_goes {s : SvmState} {person : Pubkey} {c : Transfer} (q : c.token ∈ ps) : Goes ps (LpPayees.paying s person c) :=
   .cut .nil <| .one (fun _ _ h => h.1.1) q
@@ -159,28 +108,14 @@ theorem goes_only {α : Type} {f : SolanaM α} {s : SvmState} {arr : UInt64} {js
     obtain ⟨j, mj, rfl⟩ := List.mem_map.mp q
     exact ⟨j, mj, z⟩
 
-/-! ### Settlements, collections and redemptions of the locked shares -/
+/-! ### The execution of a request to redeem -/
 
 section
-variable {room : UInt64 → Nat} {s t : SvmState} {arr data program count : UInt64}
-
-/-- **`SettleLocked` calls only Core and the System program**, whether it is accepted or not. -/
-theorem settle_targets (i : Input s arr 17) (stack : 8192 ≤ s.stackSp.toNat) (own : Near s program) :
-    Only (To s arr [12, 16]) (settleLocked arr data program) s := by
-  obtain ⟨g, h, -⟩ := LpCohortSettled.settle_cohort_orders (data := data) (fun _ => 0) i stack own
-  have core : acct s (arr + 8) Blk.core ∈ [(12 : UInt64), 16].map (role s arr) := by
-    rw [show acct s (arr + 8) Blk.core = role s arr 12 from (LpTerminal.behind i (by decide)).2 _ (by decide)]; simp
-  exact goes_only h <| .append (.append (opening_goes core) (fees_goes core)) <| .append (creation_goes (by simp)) <|
-    .cut .nil <| .one (fun _ _ h => h.1) core
-
-/-- **`CollectLocked` calls only the Token program.** -/
-theorem collect_targets (i : Input s arr 8) (own : Near s program) (stack : 2048 ≤ s.stackSp.toNat) :
-    Only (To s arr [7]) (collectLocked arr program) s :=
-  goes_only (LpCollected.collect_orders i own stack).1 <| .cut .nil <| .one (p := role s arr 7) (fun _ _ h => h.1.1) (by simp)
+variable {room : UInt64 → Nat} {s t : SvmState} {arr data program : UInt64}
 
 /-- **`ExecuteLpRequest` for a request to redeem calls only Core and the Token program.** -/
-theorem redemption_targets (h : LpRequested.Entry room s arr program count) :
-    Only (To s arr [11, 12]) (executeLpRequest arr program count) s := by
+theorem redemption_targets (h : LpRequested.Entry room s arr program) :
+    Only (To s arr [11, 12]) (executeLpRequest arr program) s := by
   obtain ⟨w, k, -⟩ := LpRequested.request_orders h
   have eb := (LpTerminal.behind h.input (by decide)).2
   have core : acct s (arr + 8) Blk.core ∈ [(11 : UInt64), 12].map (role s arr) := by
@@ -191,7 +126,7 @@ theorem redemption_targets (h : LpRequested.Entry room s arr program count) :
   cases w with
   | priced g =>
     exact .append (.append (opening_goes core) (fees_goes core)) <| .cut (giving_goes (by simp)) <|
-      .cons (fun _ _ h => h.1) token <| .cut .nil <| .one (fun _ _ h => h.1) core
+      .cons (fun _ _ h => h.1) token <| .append (giving_goes (by simp)) <| .cut .nil <| .one (fun _ _ h => h.1) core
   | unpriced owed => exact giving_goes (by simp)
 
 /-! ### Collected and cancelled requests -/
@@ -200,9 +135,9 @@ theorem receipt_targets (i : Input s arr 10) (own : Near s program) (stack : 409
     Only (To s arr [9]) (collectRequest arr program) s :=
   goes_only (LpPayees.receipt_orders i own stack).1 <| .append (paying_goes (by simp)) (paying_goes (by simp))
 
-theorem cancel_targets (i : Input s arr 12) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) :
-    Only (To s arr [10]) (cancelLpRequest arr program count) s := by
-  obtain ⟨_, -, h, -⟩ := LpPayees.cancel_orders (count := count) i own stack
+theorem cancel_targets (i : Input s arr 11) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) :
+    Only (To s arr [10]) (cancelLpRequest arr program) s := by
+  obtain ⟨_, -, h, -⟩ := LpPayees.cancel_orders i own stack
   exact goes_only h (paying_goes (by simp))
 
 /-! ### Fees -/
@@ -311,7 +246,7 @@ theorem create_targets {Q : Calls} {payer system target owner fund size seeds : 
   · exact still
 
 theorem pay_targets {Q : Calls} {way token escrow dest mint amount : UInt64} (tk : s.readU64 way = token) (stack : 16 ≤ s.stackSp.toNat)
-    (low : s.stackSp.toNat ≤ way.toNat) (high : way.toNat + 40 ≤ ACC_MEM_LO.toNat) (to : ∀ m i, i.progKeyPtr = token + 8 → Q m i) :
+    (low : s.stackSp.toNat ≤ way.toNat) (high : way.toNat + 32 ≤ ACC_MEM_LO.toNat) (to : ∀ m i, i.progKeyPtr = token + 8 → Q m i) :
     Only Q (payAsset way escrow dest mint amount) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   unfold payAsset payFromEscrow
@@ -329,7 +264,7 @@ theorem pay_targets {Q : Calls} {way token escrow dest mint amount : UInt64} (tk
   · exact still
 
 /-- The asset goes back with a call of the program whose account stands at `way`. -/
-theorem back_targets {Q : Calls} {way token escrow dest mint pool owner request lot : UInt64} (w : LpCancelled.Words s way pool owner request lot)
+theorem back_targets {Q : Calls} {way token escrow dest mint pool owner request : UInt64} (w : LpCancelled.Words s way pool owner request)
     (tk : s.readU64 way = token) (stack : 16 ≤ s.stackSp.toNat) (ap : Account pool) (ar : Account request)
     (to : ∀ m i, i.progKeyPtr = token + 8 → Q m i) : Only Q (giveAssetBack way escrow dest mint) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -343,7 +278,7 @@ theorem back_targets {Q : Calls} {way token escrow dest mint pool owner request 
   obtain rfl := (reads l3).symm
   have rest {q m a : UInt64} : Only Q (recordEnd way q m >>= fun _ => payAsset way escrow dest mint a >>= fun _ => closeEnded way) _ :=
     only_bind still fun _ z rec' => by
-      have rz := LpExecuteSteps.record_ran rec' w.pool_ w.request_ ap ar
+      have rz := LpRedeemSteps.record_ran rec' w.pool_ w.request_ ap ar
       have q1 := rz.room; have q2 := rz.low
       exact only_bind (pay_targets ((rz.r64 (by omega) (by omega)).trans tk) (by omega) (by omega) h2 to) fun _ _ _ => still
   split
@@ -418,6 +353,20 @@ theorem returned_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Fro
     obtain rfl := (reads l3).symm
     exact back
 
+theorem holder_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front k room s arr way [3, 4, 7, 9] z)
+    (tk : z.readU64 way = role s arr 11) (stack : 16 ≤ z.stackSp.toNat) (mem : 11 ∈ js) :
+    Only (To s arr js) (returnToHolder arr way (role s arr 14 + 88)) z := by
+  unfold returnToHolder
+  refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 => ?_
+  steps [keyAt, acc_ok] at l1
+  obtain ⟨-, q⟩ := l1
+  obtain rfl := q.symm
+  obtain ⟨-, q⟩ := (pubkeyEq_ok_iff ..).mp l2
+  obtain rfl := q.symm
+  obtain ⟨-, q⟩ := require_ok.mp l3
+  obtain rfl := q.symm
+  exact returned_targets a f tk stack mem
+
 /-- The outcome of a priced request to deposit calls only Core and the Token program. -/
 theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front k room s arr way [3, 4, 7, 9] z)
     (tk : z.readU64 way = role s arr 11) (stack : 1720 ≤ z.stackSp.toNat) :
@@ -425,7 +374,7 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
   have i := a.input
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high; have w1 := f.words.low; have w2 := f.words.high
-  have near8 {n : Nat} {y : SvmState} (r : Ran n s y) (j : UInt64) (l : j.toNat < 13) (lj : (j + 1).toNat < 21) :
+  have near8 {n : Nat} {y : SvmState} (r : Ran n s y) (j : UInt64) (l : j.toNat < 13) (lj : (j + 1).toNat < 20) :
       y.readU64 (arr + 8 + 8 * j) = role s arr (j + 1) :=
     ((LpTerminal.behind (i.keep r) (by decide)).2 j l).trans (i.same r _ lj)
   unfold executeDeposit
@@ -439,7 +388,15 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
   obtain rfl := (reads l6).symm
   dsimp only
   split
-  · exact returned_targets a f tk (by omega) (by simp)
+  · exact holder_targets a f tk (by omega) (by simp)
+  refine only_bind still fun _ _ l1 => ?_
+  obtain rfl := (reads l1).symm
+  split
+  · exact holder_targets a f tk (by omega) (by simp)
+  unfold takeDeposit
+  refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => ?_
+  obtain rfl := (reads l1).symm
+  obtain rfl := (reads l2).symm
   refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 => only_bind still fun _ _ l4 =>
     only_bind still fun _ _ l5 => only_bind still fun _ _ l6 => only_bind still fun _ _ l7 => only_bind still fun _ _ o1 =>
     only_bind still fun _ _ o2 => only_bind still fun _ z1 rec' => ?_
@@ -458,10 +415,10 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
   obtain rfl := q.symm
   obtain ⟨q, -⟩ := LpRedeemSteps.owed_ok o2
   obtain rfl := q.symm
-  have r1 := LpExecuteSteps.record_ran rec' f.words.pool_ f.words.request_ (i.acc 1 (by decide)) (i.acc 14 (by decide))
+  have r1 := LpRedeemSteps.record_ran rec' f.words.pool_ f.words.request_ (i.acc 1 (by decide)) (i.acc 14 (by decide))
   have p1 := f.goes.ran.trans r1
   have q1 := r1.room; have q1' := r1.low
-  have at' (j : UInt64) (l : j.toNat < 21) : z.readU64 (arr + 8 * j) = role s arr j := i.same f.goes.ran j l
+  have at' (j : UInt64) (l : j.toNat < 20) : z.readU64 (arr + 8 * j) = role s arr j := i.same f.goes.ran j l
   rw [at' 2 (by decide), at' 17 (by decide), at' 18 (by decide), at' 19 (by decide)]
   have sent (amount : UInt64) := LpFeeCalls.deposit_runs (amount := amount) (LpTerminal.block_of (LpTerminal.behind (i.keep p1) (by decide)).1) (i.acc 18 (by decide)) (by omega)
     (c := Placed (LpFeeCalls.deposits (acct z1 (arr + 8)) (role s arr 18) amount)) fun _ _ _ h => h
@@ -505,19 +462,19 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
 end
 
 /-- **An execution of a request to deposit** calls only Core and the Token program. -/
-theorem deposit_targets {count : UInt64} (i : Input s arr 21)
+theorem deposit_targets (i : Input s arr 20)
     (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat)
-    (kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0) (spaced : Spaced room s arr 21) (lens : Lengths room s arr 21)
-    (alone : count ≠ 21 → role s arr 20 = role s arr 14) (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19])
+    (kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0) (spaced : Spaced room s arr 20) (lens : Lengths room s arr 20)
+    (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19])
     (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
-    (kr : KeyApart s arr 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19]) : Only (To s arr [11, 12]) (executeLpRequest arr program count) s := by
+    (kr : KeyApart s arr 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19]) : Only (To s arr [11, 12]) (executeLpRequest arr program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   rw [LpRequestSteps.request_split]
   refine only_bind still fun x e op => ?_
   obtain ⟨way, r, clock, priced⟩ := x
   obtain ⟨rfl, us, c, party⟩ := LpRequestSteps.opened_ok op i (by omega) own
-  obtain ⟨a, f⟩ := LpDeposited.entered i stack op us c party kind spaced lens alone kp km kf kr
+  obtain ⟨a, f⟩ := LpDeposited.entered i stack op us c party kind spaced lens kp km kf kr
   have q := us.room; have q' := us.low
   have w0 := f.words.low; have w1 := party.high
   have tk : e.readU64 way = role s arr 11 := party.token.trans (i.same us.ran 11 (by decide))
@@ -527,11 +484,11 @@ theorem deposit_targets {count : UInt64} (i : Input s arr 21)
   · exact returned_targets a f.wide tk (by omega) (by simp)
   rw [LpExecuted.priced_split]
   have ie := i.keep us.ran
-  have near8 (j : UInt64) (l : j.toNat < 13) (lj : (j + 1).toNat < 21) : acct e (arr + 8) j = role s arr (j + 1) :=
+  have near8 (j : UInt64) (l : j.toNat < 13) (lj : (j + 1).toNat < 20) : acct e (arr + 8) j = role s arr (j + 1) :=
     ((LpTerminal.behind ie (by decide)).2 j l).trans (i.same us.ran _ lj)
   have core : acct e (arr + 8) Blk.core = role s arr 12 := near8 Blk.core (by decide) (by decide)
   obtain ⟨_, _, _, _, _, runs⟩ := LpDepositValue.valued_runs (clock := clock) (rq := role s arr 14 + 88) ie (by omega) fun y v al => by
-    obtain ⟨-, -, ua⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
+    obtain ⟨-, -, ua⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
     rw [(us.trans ua).byte (near (i.acc 14 (by decide)) (by omega)).2 (by decide)]; exact kind
   refine only_bind (runs.1.only _ fun c' m mem x' e' => ?_) fun x z vl => only_bind still fun _ z' rv => ?_
   · obtain ⟨q, mq, z⟩ := (Goes.append (opening_goes (List.mem_singleton.mpr rfl)) (fees_goes (List.mem_singleton.mpr rfl))) c' m mem x' e'
@@ -539,7 +496,7 @@ theorem deposit_targets {count : UInt64} (i : Input s arr 21)
   obtain ⟨k0, fz, inside⟩ := LpDeposited.valued_front a f (by omega) vl
   have s1 := fz.goes.ran.room
   have fv := fz.values a (by omega) (by omega) rv
-  have rz : Ran 3576 e z := by
+  have rz : Ran 3560 e z := by
     obtain ⟨y, r, -, -, u1, -, o, fe⟩ := runs.2 _ _ vl
     have fr : Ran 3104 r z := by
       rcases fe with ⟨-, rfl⟩ | ⟨-, -, -, c, -⟩
@@ -568,8 +525,8 @@ theorem recovery_targets (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat)
   refine only_bind still fun v s0 al => only_bind still fun _ _ bw => only_bind still fun _ _ l1 =>
     only_bind still fun _ z1 pl => only_bind still fun _ z2 bb => only_bind still fun _ _ ro =>
     only_bind still fun _ _ l2 => only_bind still fun status _ km => only_bind still fun _ _ lt => ?_
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
-  have n72 : PoolVal.block.toNat = 72 := rfl
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+  have n56 : PoolVal.block.toNat = 56 := rfl
   obtain rfl := (block_writable bw).symm
   obtain ⟨e1, e⟩ := acc_ok.mp l1
   obtain rfl := e.symm
@@ -587,7 +544,7 @@ theorem recovery_targets (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat)
   obtain rfl := (reads km).symm
   obtain ⟨late, e⟩ := require_ok.mp lt
   obtain rfl := e.symm
-  have g1 : Stays 440 room (Slots s arr 13) s z2 :=
+  have g1 : Stays 424 room (Slots s arr 13) s z2 :=
     .uses (housed_slots i spaced lens) ub ((setting_ok bb).trans ((setting_ok pl).trans (setting_ok al))) top
   have at2 (j : UInt64) (l : j.toNat < 13) : acct z2 arr j = role s arr j := i.same ub.ran j l
   have b2 := LpTerminal.block_of (i.keep ub.ran)
@@ -613,7 +570,7 @@ theorem recovery_targets (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat)
   obtain rfl := e.symm
   obtain ⟨-, e⟩ := acc_ok.mp l5
   obtain rfl := e.symm
-  have g4 : Stays (440 + 3504) room (Slots s arr 13) s z6 := by
+  have g4 : Stays (424 + 3504) room (Slots s arr 13) s z6 := by
     unfold creditTreasury at ct
     obtain ⟨_, y1, r1, r2⟩ := bind_ok.mp ct
     steps [raise] at r1
@@ -631,7 +588,7 @@ theorem recovery_targets (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat)
 theorem burnt_targets {k : Nat} {z : SvmState} {v dest shares pay : UInt64} (i : Input s arr 16) (g : Stays k room (Slots s arr 16) s z)
     (stack : 1200 ≤ z.stackSp.toNat) : Only (To s arr [11, 12]) (do
       tokenBurn (role s arr 11) (role s arr 14) (role s arr 2) (role s arr 0) shares
-      SolanaM.require ((← loadU64 v PoolVal.ordinary) - (← supply (role s arr 2)) == shares) errAccounting
+      SolanaM.require ((← loadU64 v PoolVal.total) - (← supply (role s arr 2)) == shares) errAccounting
       withdraw (arr + 8) v dest pay) z := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high; have low := g.ran.low
@@ -687,8 +644,8 @@ theorem resolved_targets (i : Input s arr 16) (stack : 8192 ≤ s.stackSp.toNat)
   obtain ⟨-, e⟩ := require_ok.mp r1
   obtain rfl := e.symm
   have q3 := g3.ran.room; have q3' := g3.ran.low
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
-  have n72 : PoolVal.block.toNat = 72 := rfl
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+  have n56 : PoolVal.block.toNat = 56 := rfl
   have g4 := g3.trans (.uses g3.housed us (setting_ok al) (by omega))
   have q4 := g4.ran.room; have q4' := g4.ran.low
   have vals := values_ok rv (by omega) (by
@@ -734,32 +691,11 @@ theorem request_targets (n : Note f b z m) (m4 : Ask.system ∈ m) (stack : 232 
   iterate 7 refine only_bind still fun _ _ _ => ?_
   exact create_targets to
 
-instance (a b c : UInt64) : Silent (fundTarget a b c) := by silent [fundTarget]
-instance (d : UInt64) : Silent (redeemFund d) := by silent [redeemFund]
-instance (d : UInt64) : Silent (lotFund d) := by silent [lotFund]
-
-theorem lot_targets {p lot fund : UInt64} {bump : UInt8} (n : Note f b z m) (m4 : Ask.system ∈ m) (stack : 232 ≤ z.stackSp.toNat)
-    (to : ∀ m i, i.progKeyPtr = f Ask.system + 8 → Q m i) : Only Q (reserveLot b p lot fund bump) z := by
-  unfold reserveLot
-  refine only_bind still fun _ _ al => only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => ?_
-  obtain ⟨-, -, us⟩ := alloc_ok al (by decide) stack
-  obtain rfl := (reads l1).symm
-  obtain ⟨rfl, e⟩ := load64_ok.mp l2
-  obtain rfl := e.symm
-  rw [((n.ran us.ran).words _ m4).2]
-  iterate 6 refine only_bind still fun _ _ _ => ?_
-  refine only_bind (create_targets to) fun _ _ _ => ?_
-  dsimp only
-  iterate 8 refine only_bind still fun _ _ _ => ?_
-  exact still
-
 end
 
 instance (arr data b : UInt64) : Silent (depositNotes arr data b) := by silent [depositNotes]
 instance (arr data program : UInt64) : Silent (depositHead arr data program) := by silent [depositHead]
-instance (arr data w b : UInt64) : Silent (redeemNotes arr data w b) := by silent [redeemNotes]
-instance (arr : UInt64) (c : Bool) : Silent (lotWritable arr c) := by
-  unfold lotWritable; split <;> infer_instance
+instance (arr data b : UInt64) : Silent (redeemNotes arr data b) := by silent [redeemNotes]
 instance (arr data program : UInt64) : Silent (redeemHead arr data program) := by silent [redeemHead]
 
 theorem deposit_parts (arr data program : UInt64) : requestDeposit arr data program = (do
@@ -771,10 +707,9 @@ theorem deposit_parts (arr data program : UInt64) : requestDeposit arr data prog
 
 theorem redeem_parts (arr data program : UInt64) : requestRedeem arr data program = (do
     let x ← redeemHead arr data program
-    redeemOpen arr data x.1 x.2.1 (!(x.2.2 &&& flagNoLock == 0))
-    redeemEnd arr data x.2.1) := by
+    redeemEnd arr data x.1 x.2) := by
   rw [LpAsked.redeem_split]
-  unfold redeemHead LpAsked.redeemRest
+  unfold redeemHead
   simp only [bind_assoc, pure_bind]
 
 /-- **`RequestDeposit` calls only the System program and the Token program.** -/
@@ -796,7 +731,7 @@ theorem ask_deposit_targets (i : Input s arr 11) (own : Near s program) (stack :
     rintro x (rfl | ⟨j, m, rfl⟩)
     · exact sl 1 (by decide)
     · exact sl j (LpTerminal.small (n := 11) rfl j m)
-  have p0 : LpPassing.Goes 600 room (Slots s arr 11) V (role s arr 1) s y :=
+  have p0 : LpPassing.Goes 592 room (Slots s arr 11) V (role s arr 1) s y :=
     .uses g.uses g.setting (housed_slots i spaced lens) top (i.acc 1 (by decide))
   unfold depositEnd
   refine only_bind still fun _ _ l1 => only_bind still fun _ y1 rs => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 =>
@@ -811,7 +746,7 @@ theorem ask_deposit_targets (i : Input s arr 11) (own : Near s program) (stack :
   have p1 := p0.trans g1 sub
   have note1 := g.note.ran g1.ran
   have r1 := p1.ran.room; have r1' := p1.ran.low
-  have nm1 (j : UInt64) (l : j.toNat < 11) : readPubkey y1 (role s arr j + 8) = LpBank.nameOf s arr j := p1.lets.names _ (sl j l)
+  have nm1 (j : UInt64) (l : j.toNat < 11) : readPubkey y1 (role s arr j + 8) = LpAccounts.nameOf s arr j := p1.lets.names _ (sl j l)
   refine only_bind (request_targets note1 (by simp [noted]) (by omega) fun _ _ key => ⟨10, by simp, key⟩) fun _ y2 cr => ?_
   obtain ⟨g2, -⟩ := LpAsked.request_opened (p := role s arr 1) (V := V) cr note1 (by simp [noted]) (by simp [noted]) (by simp [noted])
     (by simp [noted]) (by omega) (by omega)
@@ -828,89 +763,54 @@ theorem ask_deposit_targets (i : Input s arr 11) (own : Near s program) (stack :
   exact only_bind (transfer_sends fun _ _ _ key _ => ⟨9, by simp, key⟩) fun _ _ _ => still
 
 /-- **`RequestRedeem` calls only the System program and the Token program.** -/
-theorem ask_redeem_targets (i : Input s arr 11) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat)
-    (run : requestRedeem arr data program s = .ok () t) (spaced : Spaced room s arr 11)
-    (lens : Lengths room s arr 11) (kp : KeyApart s arr 1 [0, 3, 5]) (kq : KeyApart s arr 1 [4, 10])
-    (lot : ¬ LpAsked.Lotless s data → KeyApart s arr 10 [0, 3, 4, 5] ∧ LpAsked.Zeroes room s arr program 11 9 10) :
+theorem ask_redeem_targets (i : Input s arr 10) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat)
+    (run : requestRedeem arr data program s = .ok () t) (spaced : Spaced room s arr 10)
+    (lens : Lengths room s arr 10) (kp : KeyApart s arr 1 [0, 3, 5]) (kq : KeyApart s arr 1 [4]) :
     Only (To s arr [8, 9]) (requestRedeem arr data program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  obtain ⟨isPool, sys, token, free, said, b, y, w, told, g, hd, -, -⟩ := LpAsked.redeem_prepared i stack run
+  obtain ⟨isPool, token, free, said, b, y, told, g, hd, -⟩ := LpAsked.redeem_prepared i stack run
   rw [redeem_parts]
   refine only_bind still fun x y' e => ?_
   rw [hd] at e; cases e
-  dsimp only
-  have g0 : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (LpPassing.Opens s arr 1 [0, 4]) (role s arr 1) 600 y noted :=
-    ⟨.uses g.uses g.setting (housed_slots i spaced lens) top (i.acc 1 (by decide)), .none g.uses.calls, g.note, g.top⟩
-  have k0 : LpBank.nameOf s arr 1 ≠ LpBank.nameOf s arr 0 := kp 0 (by simp)
-  have k4 : LpBank.nameOf s arr 1 ≠ LpBank.nameOf s arr 4 := kq 4 (by simp)
-  have sub := LpAsked.opens_slots (s := s) (arr := arr) (n := 11) (js := [0, 4]) (by decide) rfl
-  have to : ∀ (m : UInt64 → UInt8) (c : CpiInvocation), c.progKeyPtr = asks s arr 9 6 5 program said Ask.system + 8 →
-      To s arr [8, 9] m c := fun _ _ key => ⟨9, by simp, key⟩
-  suffices opened : Only (To s arr [8, 9]) (redeemOpen arr data (role s arr 1 + 88) b
-      (!((s.readU8 (data + 17)).toUInt64 &&& flagNoLock == 0))) y ∧
-      ∀ w, redeemOpen arr data (role s arr 1 + 88) b (!((s.readU8 (data + 17)).toUInt64 &&& flagNoLock == 0)) y = .ok () w →
-        ∃ k, Ran k s w by
-    refine only_bind opened.1 fun _ w op => ?_
-    obtain ⟨_, r⟩ := opened.2 w op
-    unfold redeemEnd
-    refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => ?_
-    obtain rfl := (reads l1).symm
-    obtain ⟨rfl, e⟩ := acc_ok.mp l2
-    obtain rfl := e.symm
-    rw [i.same r 8 (by decide)]
-    iterate 4 refine only_bind still fun _ _ _ => ?_
-    exact only_bind (transfer_sends fun _ _ _ key _ => ⟨8, by simp, key⟩) fun _ _ _ => still
-  unfold redeemOpen
-  by_cases c : (!((s.readU8 (data + 17)).toUInt64 &&& flagNoLock == 0)) = true
-  · rw [ite_eq_left c]
-    refine ⟨?_, fun w op => ⟨_, (LpAsked.unlotted_opened g0 i own (by omega) k0 k4 op).goes.ran⟩⟩
-    unfold openWithoutLot
-    refine only_bind still fun _ _ l1 => only_bind still fun _ _ rs => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 =>
-      only_bind still fun _ _ l4 => only_bind still fun _ z st => ?_
-    obtain rfl := (reads l1).symm
-    have g := LpAsked.shares_pending g0 rfl rs
-    obtain rfl := (reads l2).symm
-    obtain rfl := (reads l3).symm
-    obtain rfl := (reads l4).symm
-    have g := g.put st rfl ⟨1, by decide, rfl⟩ sub
-    have q := g.goes.ran.room
-    exact request_targets g.note (by simp [noted]) (by omega) to
-  · rw [ite_eq_right c]
-    obtain ⟨apart, zero⟩ := lot c
-    have e10 : y.readU64 (arr + 8 * 10) = role s arr 10 := i.same g.uses.ran 10 (by decide)
-    refine ⟨only_bind still fun _ _ l => ?_, fun w op => ?_⟩
-    rotate_left
-    · have op := LpPassing.past_acc op
-      rw [e10] at op
-      exact ⟨_, (LpAsked.lotted_opened g0 g.uses i spaced own (by omega) k0 k4 (kq 10 (by simp))
-        (fun j m => apart j (by simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢; rcases m with rfl | rfl <;> simp))
-        sys zero op).2.1.goes.ran⟩
-    obtain ⟨rfl, e⟩ := acc_ok.mp l
-    obtain rfl := e.symm
-    rw [e10]
-    have nr := (near (s := s) (i.acc 10 (by decide)) top).1
-    have r := g0.goes.ran.room; have r' := g0.goes.ran.low
-    unfold openWithLot
-    refine only_bind still fun bump _ nl => only_bind still fun _ _ l1 => only_bind still fun _ _ rs => only_bind still fun _ _ l2 =>
-      only_bind still fun _ _ l3 => only_bind still fun _ _ l4 => only_bind still fun _ _ l5 => only_bind still fun _ _ l6 =>
-      only_bind still fun _ z st => ?_
-    obtain ⟨us, -⟩ := LpAsked.lot_free nl ⟨Nat.le_trans r' nr.1, nr.2⟩ (by omega)
-    have g := g0.step (.uses us (setting_ok nl) g0.goes.lets.housed (by omega) (i.acc 1 (by decide))) sub (.none us.calls)
-    obtain rfl := (reads l1).symm
-    have g := LpAsked.shares_pending g rfl rs
-    obtain rfl := (reads l2).symm
-    obtain rfl := (reads l3).symm
-    obtain rfl := (reads l4).symm
-    obtain rfl := (reads l5).symm
-    obtain rfl := (reads l6).symm
-    have g := g.put st rfl ⟨1, by decide, rfl⟩ sub
-    have q := g.goes.ran.room
-    refine only_bind (request_targets g.note (by simp [noted]) (by omega) to) fun _ _ cr => ?_
-    have g := LpAsked.redeem_created g i own rfl (by simp) (by simp) (by omega) k0 k4 cr
-    have q := g.goes.ran.room
-    exact lot_targets g.note (by simp [noted]) (by omega) to
+  have sl (j : UInt64) (l : j.toNat < 10) : Slots s arr 10 (role s arr j) := ⟨j, l, rfl⟩
+  let V := LpPassing.Opens s arr 1 [0, 3, 4, 5]
+  have v (j : UInt64) (m : j ∈ [(0 : UInt64), 3, 4, 5]) : V (role s arr j) := .inr ⟨j, m, rfl⟩
+  have sub : ∀ x, V x → Slots s arr 10 x := by
+    rintro x (rfl | ⟨j, m, rfl⟩)
+    · exact sl 1 (by decide)
+    · exact sl j (LpTerminal.small (n := 10) rfl j m)
+  have p0 : LpPassing.Goes 592 room (Slots s arr 10) V (role s arr 1) s y :=
+    .uses g.uses g.setting (housed_slots i spaced lens) top (i.acc 1 (by decide))
+  unfold redeemEnd
+  refine only_bind still fun _ _ l1 => only_bind still fun _ y1 rs => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 =>
+    only_bind still fun _ _ l4 => ?_
+  obtain rfl := (reads l1).symm
+  obtain rfl := (reads l2).symm
+  obtain rfl := (reads l3).symm
+  obtain rfl := (reads l4).symm
+  have g1 : LpPassing.Goes 0 room (Slots s arr 10) V (role s arr 1) y y1 :=
+    LpAsked.raised rs p0.lets.housed (sl 1 (by decide)) (.inl rfl) (by decide) fun q h => by
+      unfold LpPassing.Kept at h; rw [show Pool.pendingRedeemShares.toNat = 568 from rfl]; omega
+  have p1 := p0.trans g1 sub
+  have note1 := g.note.ran g1.ran
+  have r1 := p1.ran.room; have r1' := p1.ran.low
+  have nm1 (j : UInt64) (l : j.toNat < 10) : readPubkey y1 (role s arr j + 8) = LpAccounts.nameOf s arr j := p1.lets.names _ (sl j l)
+  refine only_bind (request_targets note1 (by simp [noted]) (by omega) fun _ _ key => ⟨9, by simp, key⟩) fun _ y2 cr => ?_
+  obtain ⟨g2, -⟩ := LpAsked.request_opened (p := role s arr 1) (V := V) cr note1 (by simp [noted]) (by simp [noted]) (by simp [noted])
+    (by simp [noted]) (by omega) (by omega)
+    ⟨Nat.le_trans r1' own.1, own.2⟩ p1.lets.housed (sl 0 (by decide)) (sl 4 (by decide)) (v 0 (by simp)) (v 4 (by simp))
+    (sl 1 (by decide)) sub (by
+      rw [nm1 1 (by decide), ← LpAsked.asks_user, nm1 0 (by decide)]; exact kp 0 (by simp)) (by
+      rw [nm1 1 (by decide), ← LpAsked.asks_request, nm1 4 (by decide)]; exact kq 4 (by simp))
+  have p2 := p1.trans g2 sub
+  refine only_bind still fun _ _ l1 => ?_
+  obtain ⟨rfl, e⟩ := acc_ok.mp l1
+  obtain rfl := e.symm
+  rw [i.same p2.ran 8 (by decide)]
+  iterate 4 refine only_bind still fun _ _ _ => ?_
+  exact only_bind (transfer_sends fun _ _ _ key _ => ⟨8, by simp, key⟩) fun _ _ _ => still
 
 /-! ### The start of a market -/
 

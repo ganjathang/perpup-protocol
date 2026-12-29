@@ -10,6 +10,19 @@ impl World {
     fn agrees(&self, coin: Coin, label: &str) -> (String, Option<u64>) {
         let row = self.row(coin, "carol", "deposit request");
         let (send, code) = (row["send"].as_str().unwrap_or("-").to_string(), row["waits"]["code"].as_u64());
+        if row["state"] == "pricing window expired, anyone can return this request" {
+            assert_eq!(send, "execute", "{label}");
+            assert!(row["waits"].is_null(), "{label}");
+            let mut execute = self.command(coin, "carol", "execute", serde_json::json!({ "nonce": 101 }));
+            let instruction = execute.iter_mut().find(|ix| ix.program_id == wrapper() && ix.data == [21]).unwrap();
+            instruction.accounts[0].pubkey = at("alice");
+            let mut world = self.clone();
+            let before = world.tokens(quote_of("carol"));
+            let done = world.sends("alice", &execute);
+            assert!(done.accepted, "{label}: told anyone can return it, got {}", done.error);
+            assert_eq!(world.tokens(quote_of("carol")) - before, 25 * USDC, "{label}");
+            return (send, code);
+        }
         let ixs = self.command(coin, "carol", "cancel", serde_json::json!({ "nonce": 101 }));
         let out = self.clone().sends("carol", &ixs);
         match (send.as_str(), code) {
@@ -61,6 +74,6 @@ fn guidance_with_a_price_for_the_request() {
     let window = posted.0 - made.0;
     assert!(window < 1_499, "{window}");
     assert_eq!(world.at_age(made, 1_499, 600).agrees(coin, "the last slot of the window"), told("-", None));
-    assert_eq!(world.at_age(made, 1_500, 601).agrees(coin, "after the window"), told("cancel", None));
+    assert_eq!(world.at_age(made, 1_500, 601).agrees(coin, "after the window"), told("execute", None));
 }
 

@@ -1,0 +1,2102 @@
+[
+ {
+  "name": "a normal pool of 500 with a buffer of 4, at most 97667",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 10000000,
+  "maxLoss": 97667,
+  "expected": {
+   "returned": null,
+   "minted": 9920634,
+   "cost": 10000000,
+   "loss": 97667
+  }
+ },
+ {
+  "name": "a normal pool of 500 with a buffer of 4, at most 97666",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 10000000,
+  "maxLoss": 97666,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 97667
+  }
+ },
+ {
+  "name": "a normal pool of 500 with a buffer of 4, at most 0",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 10000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 97667
+  }
+ },
+ {
+  "name": "the same, a deposit of 100, at most 860928",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 100000000,
+  "maxLoss": 860928,
+  "expected": {
+   "returned": null,
+   "minted": 99206349,
+   "cost": 100000000,
+   "loss": 860928
+  }
+ },
+ {
+  "name": "the same, a deposit of 100, at most 860927",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 100000000,
+  "maxLoss": 860927,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 860928
+  }
+ },
+ {
+  "name": "the same, a deposit of 100, at most 0",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 100000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 860928
+  }
+ },
+ {
+  "name": "the same, a deposit of 1,000, at most 4654256",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 1000000000,
+  "maxLoss": 4654256,
+  "expected": {
+   "returned": null,
+   "minted": 992063492,
+   "cost": 1000000000,
+   "loss": 4654256
+  }
+ },
+ {
+  "name": "the same, a deposit of 1,000, at most 4654255",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 1000000000,
+  "maxLoss": 4654255,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 4654256
+  }
+ },
+ {
+  "name": "the same, a deposit of 1,000, at most 0",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 1000000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 4654256
+  }
+ },
+ {
+  "name": "a pool of 500 with a buffer of 5,000, at most 769692302",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 5000000000,
+  "amount": 1000000000,
+  "maxLoss": 769692302,
+  "expected": {
+   "returned": null,
+   "minted": 90909090,
+   "cost": 999999990,
+   "loss": 769692302
+  }
+ },
+ {
+  "name": "a pool of 500 with a buffer of 5,000, at most 769692301",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 5000000000,
+  "amount": 1000000000,
+  "maxLoss": 769692301,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 769692302
+  }
+ },
+ {
+  "name": "a pool of 500 with a buffer of 5,000, at most 0",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 5000000000,
+  "amount": 1000000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 769692302
+  }
+ },
+ {
+  "name": "a pool of 20 with a buffer of 100,000, at most 989923146",
+  "supply": 20000000,
+  "equity": 20000000,
+  "buffer": 100000000000,
+  "amount": 1000000000,
+  "maxLoss": 989923146,
+  "expected": {
+   "returned": null,
+   "minted": 199960,
+   "cost": 999999960,
+   "loss": 989923146
+  }
+ },
+ {
+  "name": "a pool of 20 with a buffer of 100,000, at most 989923145",
+  "supply": 20000000,
+  "equity": 20000000,
+  "buffer": 100000000000,
+  "amount": 1000000000,
+  "maxLoss": 989923145,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 989923146
+  }
+ },
+ {
+  "name": "a pool of 20 with a buffer of 100,000, at most 0",
+  "supply": 20000000,
+  "equity": 20000000,
+  "buffer": 100000000000,
+  "amount": 1000000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 989923146
+  }
+ },
+ {
+  "name": "a pool of 20 with a buffer of 900,000, at most 90018172982",
+  "supply": 20000000,
+  "equity": 20000000,
+  "buffer": 900000000000,
+  "amount": 100000000000,
+  "maxLoss": 90018172982,
+  "expected": {
+   "returned": null,
+   "minted": 2222172,
+   "cost": 99999962172,
+   "loss": 90018172982
+  }
+ },
+ {
+  "name": "a pool of 20 with a buffer of 900,000, at most 90018172981",
+  "supply": 20000000,
+  "equity": 20000000,
+  "buffer": 900000000000,
+  "amount": 100000000000,
+  "maxLoss": 90018172981,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 90018172982
+  }
+ },
+ {
+  "name": "a pool of 20 with a buffer of 900,000, at most 0",
+  "supply": 20000000,
+  "equity": 20000000,
+  "buffer": 900000000000,
+  "amount": 100000000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 90018172982
+  }
+ },
+ {
+  "name": "a drained buffer, at most 2000000",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 0,
+  "amount": 1000000000,
+  "maxLoss": 2000000,
+  "expected": {
+   "returned": null,
+   "minted": 1000000000,
+   "cost": 1000000000,
+   "loss": 2000000
+  }
+ },
+ {
+  "name": "a drained buffer, at most 1999999",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 0,
+  "amount": 1000000000,
+  "maxLoss": 1999999,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 2000000
+  }
+ },
+ {
+  "name": "a drained buffer, at most 0",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 0,
+  "amount": 1000000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 2000000
+  }
+ },
+ {
+  "name": "a price that does not divide, at most 8129845",
+  "supply": 1234567891,
+  "equity": 997654321,
+  "buffer": 12345678,
+  "amount": 1000000007,
+  "maxLoss": 8129845,
+  "expected": {
+   "returned": null,
+   "minted": 1222344456,
+   "cost": 1000000007,
+   "loss": 8129845
+  }
+ },
+ {
+  "name": "a price that does not divide, at most 8129844",
+  "supply": 1234567891,
+  "equity": 997654321,
+  "buffer": 12345678,
+  "amount": 1000000007,
+  "maxLoss": 8129844,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 8129845
+  }
+ },
+ {
+  "name": "a price that does not divide, at most 0",
+  "supply": 1234567891,
+  "equity": 997654321,
+  "buffer": 12345678,
+  "amount": 1000000007,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 8129845
+  }
+ },
+ {
+  "name": "a share worth more than one atom, at most 1333335",
+  "supply": 3,
+  "equity": 1000000000,
+  "buffer": 0,
+  "amount": 700000000,
+  "maxLoss": 1333335,
+  "expected": {
+   "returned": null,
+   "minted": 2,
+   "cost": 666666667,
+   "loss": 1333335
+  }
+ },
+ {
+  "name": "a share worth more than one atom, at most 1333334",
+  "supply": 3,
+  "equity": 1000000000,
+  "buffer": 0,
+  "amount": 700000000,
+  "maxLoss": 1333334,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1333335
+  }
+ },
+ {
+  "name": "a share worth more than one atom, at most 0",
+  "supply": 3,
+  "equity": 1000000000,
+  "buffer": 0,
+  "amount": 700000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1333335
+  }
+ },
+ {
+  "name": "one atom, at most 0",
+  "supply": 500000000,
+  "equity": 500000000,
+  "buffer": 4000000,
+  "amount": 1,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "no shares",
+   "minted": 0,
+   "cost": 0,
+   "loss": 0
+  }
+ },
+ {
+  "name": "an amount that buys no share, at most 0",
+  "supply": 1,
+  "equity": 1000000000,
+  "buffer": 0,
+  "amount": 999000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "no shares",
+   "minted": 0,
+   "cost": 0,
+   "loss": 0
+  }
+ },
+ {
+  "name": "no shares left, at most 0",
+  "supply": 0,
+  "equity": 500000000,
+  "buffer": 0,
+  "amount": 10000000,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "no price",
+   "minted": 0,
+   "cost": 0,
+   "loss": 0
+  }
+ },
+ {
+  "name": "drawn 0, at most 858795",
+  "supply": 221749022,
+  "equity": 1961460227,
+  "buffer": 6850899,
+  "amount": 164994660,
+  "maxLoss": 858795,
+  "expected": {
+   "returned": null,
+   "minted": 18588222,
+   "cost": 164994659,
+   "loss": 858795
+  }
+ },
+ {
+  "name": "drawn 0, at most 858794",
+  "supply": 221749022,
+  "equity": 1961460227,
+  "buffer": 6850899,
+  "amount": 164994660,
+  "maxLoss": 858794,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 858795
+  }
+ },
+ {
+  "name": "drawn 0, at most 0",
+  "supply": 221749022,
+  "equity": 1961460227,
+  "buffer": 6850899,
+  "amount": 164994660,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 858795
+  }
+ },
+ {
+  "name": "drawn 1, at most 5889351",
+  "supply": 289457698,
+  "equity": 994510224,
+  "buffer": 3701404,
+  "amount": 1764922982,
+  "maxLoss": 5889351,
+  "expected": {
+   "returned": null,
+   "minted": 511785806,
+   "cost": 1764922979,
+   "loss": 5889351
+  }
+ },
+ {
+  "name": "drawn 1, at most 5889350",
+  "supply": 289457698,
+  "equity": 994510224,
+  "buffer": 3701404,
+  "amount": 1764922982,
+  "maxLoss": 5889350,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 5889351
+  }
+ },
+ {
+  "name": "drawn 1, at most 0",
+  "supply": 289457698,
+  "equity": 994510224,
+  "buffer": 3701404,
+  "amount": 1764922982,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 5889351
+  }
+ },
+ {
+  "name": "drawn 2, at most 1814945524",
+  "supply": 1721861272,
+  "equity": 103075154,
+  "buffer": 78798207047,
+  "amount": 1860069623,
+  "maxLoss": 1814945524,
+  "expected": {
+   "returned": null,
+   "minted": 40592266,
+   "cost": 1860069616,
+   "loss": 1814945524
+  }
+ },
+ {
+  "name": "drawn 2, at most 1814945523",
+  "supply": 1721861272,
+  "equity": 103075154,
+  "buffer": 78798207047,
+  "amount": 1860069623,
+  "maxLoss": 1814945523,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1814945524
+  }
+ },
+ {
+  "name": "drawn 2, at most 0",
+  "supply": 1721861272,
+  "equity": 103075154,
+  "buffer": 78798207047,
+  "amount": 1860069623,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1814945524
+  }
+ },
+ {
+  "name": "drawn 3, at most 1174133141",
+  "supply": 1601706296,
+  "equity": 1137595472,
+  "buffer": 69603884794,
+  "amount": 1213714934,
+  "maxLoss": 1174133141,
+  "expected": {
+   "returned": null,
+   "minted": 27480550,
+   "cost": 1213714893,
+   "loss": 1174133141
+  }
+ },
+ {
+  "name": "drawn 3, at most 1174133140",
+  "supply": 1601706296,
+  "equity": 1137595472,
+  "buffer": 69603884794,
+  "amount": 1213714934,
+  "maxLoss": 1174133140,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1174133141
+  }
+ },
+ {
+  "name": "drawn 3, at most 0",
+  "supply": 1601706296,
+  "equity": 1137595472,
+  "buffer": 69603884794,
+  "amount": 1213714934,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1174133141
+  }
+ },
+ {
+  "name": "drawn 4, at most 5018114",
+  "supply": 386232430,
+  "equity": 1996024695,
+  "buffer": 4321397,
+  "amount": 1563148246,
+  "maxLoss": 5018114,
+  "expected": {
+   "returned": null,
+   "minted": 301817044,
+   "cost": 1563148244,
+   "loss": 5018114
+  }
+ },
+ {
+  "name": "drawn 4, at most 5018113",
+  "supply": 386232430,
+  "equity": 1996024695,
+  "buffer": 4321397,
+  "amount": 1563148246,
+  "maxLoss": 5018113,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 5018114
+  }
+ },
+ {
+  "name": "drawn 4, at most 0",
+  "supply": 386232430,
+  "equity": 1996024695,
+  "buffer": 4321397,
+  "amount": 1563148246,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 5018114
+  }
+ },
+ {
+  "name": "drawn 5, at most 1412171499",
+  "supply": 912983343,
+  "equity": 825178283,
+  "buffer": 24649386506,
+  "amount": 1547823549,
+  "maxLoss": 1412171499,
+  "expected": {
+   "returned": null,
+   "minted": 55472473,
+   "cost": 1547823538,
+   "loss": 1412171499
+  }
+ },
+ {
+  "name": "drawn 5, at most 1412171498",
+  "supply": 912983343,
+  "equity": 825178283,
+  "buffer": 24649386506,
+  "amount": 1547823549,
+  "maxLoss": 1412171498,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1412171499
+  }
+ },
+ {
+  "name": "drawn 5, at most 0",
+  "supply": 912983343,
+  "equity": 825178283,
+  "buffer": 24649386506,
+  "amount": 1547823549,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1412171499
+  }
+ },
+ {
+  "name": "drawn 6, at most 1961440",
+  "supply": 1093711682,
+  "equity": 1883134328,
+  "buffer": 1647338,
+  "amount": 747325704,
+  "maxLoss": 1961440,
+  "expected": {
+   "returned": null,
+   "minted": 433662353,
+   "cost": 747325704,
+   "loss": 1961440
+  }
+ },
+ {
+  "name": "drawn 6, at most 1961439",
+  "supply": 1093711682,
+  "equity": 1883134328,
+  "buffer": 1647338,
+  "amount": 747325704,
+  "maxLoss": 1961439,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1961440
+  }
+ },
+ {
+  "name": "drawn 6, at most 0",
+  "supply": 1093711682,
+  "equity": 1883134328,
+  "buffer": 1647338,
+  "amount": 747325704,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1961440
+  }
+ },
+ {
+  "name": "drawn 7, at most 1574737",
+  "supply": 1331028756,
+  "equity": 481492318,
+  "buffer": 0,
+  "amount": 787367766,
+  "maxLoss": 1574737,
+  "expected": {
+   "returned": null,
+   "minted": 2176585376,
+   "cost": 787367766,
+   "loss": 1574737
+  }
+ },
+ {
+  "name": "drawn 7, at most 1574736",
+  "supply": 1331028756,
+  "equity": 481492318,
+  "buffer": 0,
+  "amount": 787367766,
+  "maxLoss": 1574736,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1574737
+  }
+ },
+ {
+  "name": "drawn 7, at most 0",
+  "supply": 1331028756,
+  "equity": 481492318,
+  "buffer": 0,
+  "amount": 787367766,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1574737
+  }
+ },
+ {
+  "name": "drawn 8, at most 2303971",
+  "supply": 247942016,
+  "equity": 1590520764,
+  "buffer": 8432235,
+  "amount": 366818578,
+  "maxLoss": 2303971,
+  "expected": {
+   "returned": null,
+   "minted": 56880807,
+   "cost": 366818575,
+   "loss": 2303971
+  }
+ },
+ {
+  "name": "drawn 8, at most 2303970",
+  "supply": 247942016,
+  "equity": 1590520764,
+  "buffer": 8432235,
+  "amount": 366818578,
+  "maxLoss": 2303970,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 2303971
+  }
+ },
+ {
+  "name": "drawn 8, at most 0",
+  "supply": 247942016,
+  "equity": 1590520764,
+  "buffer": 8432235,
+  "amount": 366818578,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 2303971
+  }
+ },
+ {
+  "name": "drawn 9, at most 2116104",
+  "supply": 1675018905,
+  "equity": 1148883220,
+  "buffer": 0,
+  "amount": 1058051062,
+  "maxLoss": 2116104,
+  "expected": {
+   "returned": null,
+   "minted": 1542589795,
+   "cost": 1058051062,
+   "loss": 2116104
+  }
+ },
+ {
+  "name": "drawn 9, at most 2116103",
+  "supply": 1675018905,
+  "equity": 1148883220,
+  "buffer": 0,
+  "amount": 1058051062,
+  "maxLoss": 2116103,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 2116104
+  }
+ },
+ {
+  "name": "drawn 9, at most 0",
+  "supply": 1675018905,
+  "equity": 1148883220,
+  "buffer": 0,
+  "amount": 1058051062,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 2116104
+  }
+ },
+ {
+  "name": "drawn 10, at most 1131664934",
+  "supply": 1799253646,
+  "equity": 1100262371,
+  "buffer": 74329107636,
+  "amount": 1166099321,
+  "maxLoss": 1131664934,
+  "expected": {
+   "returned": null,
+   "minted": 27815537,
+   "cost": 1166099309,
+   "loss": 1131664934
+  }
+ },
+ {
+  "name": "drawn 10, at most 1131664933",
+  "supply": 1799253646,
+  "equity": 1100262371,
+  "buffer": 74329107636,
+  "amount": 1166099321,
+  "maxLoss": 1131664933,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1131664934
+  }
+ },
+ {
+  "name": "drawn 10, at most 0",
+  "supply": 1799253646,
+  "equity": 1100262371,
+  "buffer": 74329107636,
+  "amount": 1166099321,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1131664934
+  }
+ },
+ {
+  "name": "drawn 11, at most 1832021",
+  "supply": 1313662301,
+  "equity": 137236975,
+  "buffer": 4518066,
+  "amount": 83059767,
+  "maxLoss": 1832021,
+  "expected": {
+   "returned": null,
+   "minted": 769725604,
+   "cost": 83059767,
+   "loss": 1832021
+  }
+ },
+ {
+  "name": "drawn 11, at most 1832020",
+  "supply": 1313662301,
+  "equity": 137236975,
+  "buffer": 4518066,
+  "amount": 83059767,
+  "maxLoss": 1832020,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1832021
+  }
+ },
+ {
+  "name": "drawn 11, at most 0",
+  "supply": 1313662301,
+  "equity": 137236975,
+  "buffer": 4518066,
+  "amount": 83059767,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1832021
+  }
+ },
+ {
+  "name": "drawn 12, at most 704981999",
+  "supply": 1670622775,
+  "equity": 90451839,
+  "buffer": 87116891468,
+  "amount": 711458283,
+  "maxLoss": 704981999,
+  "expected": {
+   "returned": null,
+   "minted": 13629338,
+   "cost": 711458252,
+   "loss": 704981999
+  }
+ },
+ {
+  "name": "drawn 12, at most 704981998",
+  "supply": 1670622775,
+  "equity": 90451839,
+  "buffer": 87116891468,
+  "amount": 711458283,
+  "maxLoss": 704981998,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 704981999
+  }
+ },
+ {
+  "name": "drawn 12, at most 0",
+  "supply": 1670622775,
+  "equity": 90451839,
+  "buffer": 87116891468,
+  "amount": 711458283,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 704981999
+  }
+ },
+ {
+  "name": "drawn 13, at most 1322103874",
+  "supply": 655452097,
+  "equity": 1676562658,
+  "buffer": 63601682625,
+  "amount": 1385624992,
+  "maxLoss": 1322103874,
+  "expected": {
+   "returned": null,
+   "minted": 13912916,
+   "cost": 1385624896,
+   "loss": 1322103874
+  }
+ },
+ {
+  "name": "drawn 13, at most 1322103873",
+  "supply": 655452097,
+  "equity": 1676562658,
+  "buffer": 63601682625,
+  "amount": 1385624992,
+  "maxLoss": 1322103873,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1322103874
+  }
+ },
+ {
+  "name": "drawn 13, at most 0",
+  "supply": 655452097,
+  "equity": 1676562658,
+  "buffer": 63601682625,
+  "amount": 1385624992,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1322103874
+  }
+ },
+ {
+  "name": "drawn 14, at most 540531615",
+  "supply": 1653709502,
+  "equity": 1011798021,
+  "buffer": 70984220515,
+  "amount": 552418497,
+  "maxLoss": 540531615,
+  "expected": {
+   "returned": null,
+   "minted": 12688753,
+   "cost": 552418485,
+   "loss": 540531615
+  }
+ },
+ {
+  "name": "drawn 14, at most 540531614",
+  "supply": 1653709502,
+  "equity": 1011798021,
+  "buffer": 70984220515,
+  "amount": 552418497,
+  "maxLoss": 540531614,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 540531615
+  }
+ },
+ {
+  "name": "drawn 14, at most 0",
+  "supply": 1653709502,
+  "equity": 1011798021,
+  "buffer": 70984220515,
+  "amount": 552418497,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 540531615
+  }
+ },
+ {
+  "name": "drawn 15, at most 1199584",
+  "supply": 743568748,
+  "equity": 20439226,
+  "buffer": 0,
+  "amount": 599791058,
+  "maxLoss": 1199584,
+  "expected": {
+   "returned": null,
+   "minted": 21820096615,
+   "cost": 599791058,
+   "loss": 1199584
+  }
+ },
+ {
+  "name": "drawn 15, at most 1199583",
+  "supply": 743568748,
+  "equity": 20439226,
+  "buffer": 0,
+  "amount": 599791058,
+  "maxLoss": 1199583,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1199584
+  }
+ },
+ {
+  "name": "drawn 15, at most 0",
+  "supply": 743568748,
+  "equity": 20439226,
+  "buffer": 0,
+  "amount": 599791058,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1199584
+  }
+ },
+ {
+  "name": "drawn 16, at most 10880792",
+  "supply": 971481353,
+  "equity": 522784523,
+  "buffer": 8802849,
+  "amount": 1978168163,
+  "maxLoss": 10880792,
+  "expected": {
+   "returned": null,
+   "minted": 3615122526,
+   "cost": 1978168163,
+   "loss": 10880792
+  }
+ },
+ {
+  "name": "drawn 16, at most 10880791",
+  "supply": 971481353,
+  "equity": 522784523,
+  "buffer": 8802849,
+  "amount": 1978168163,
+  "maxLoss": 10880791,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 10880792
+  }
+ },
+ {
+  "name": "drawn 16, at most 0",
+  "supply": 971481353,
+  "equity": 522784523,
+  "buffer": 8802849,
+  "amount": 1978168163,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 10880792
+  }
+ },
+ {
+  "name": "drawn 17, at most 1486128",
+  "supply": 527245242,
+  "equity": 1346461085,
+  "buffer": 0,
+  "amount": 743063039,
+  "maxLoss": 1486128,
+  "expected": {
+   "returned": null,
+   "minted": 290967526,
+   "cost": 743063037,
+   "loss": 1486128
+  }
+ },
+ {
+  "name": "drawn 17, at most 1486127",
+  "supply": 527245242,
+  "equity": 1346461085,
+  "buffer": 0,
+  "amount": 743063039,
+  "maxLoss": 1486127,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1486128
+  }
+ },
+ {
+  "name": "drawn 17, at most 0",
+  "supply": 527245242,
+  "equity": 1346461085,
+  "buffer": 0,
+  "amount": 743063039,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1486128
+  }
+ },
+ {
+  "name": "drawn 18, at most 1836500369",
+  "supply": 811024271,
+  "equity": 723046102,
+  "buffer": 49991987851,
+  "amount": 1933900146,
+  "maxLoss": 1836500369,
+  "expected": {
+   "returned": null,
+   "minted": 30926528,
+   "cost": 1933900099,
+   "loss": 1836500369
+  }
+ },
+ {
+  "name": "drawn 18, at most 1836500368",
+  "supply": 811024271,
+  "equity": 723046102,
+  "buffer": 49991987851,
+  "amount": 1933900146,
+  "maxLoss": 1836500368,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1836500369
+  }
+ },
+ {
+  "name": "drawn 18, at most 0",
+  "supply": 811024271,
+  "equity": 723046102,
+  "buffer": 49991987851,
+  "amount": 1933900146,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1836500369
+  }
+ },
+ {
+  "name": "drawn 19, at most 260420619",
+  "supply": 1859260296,
+  "equity": 897554580,
+  "buffer": 3128178616,
+  "amount": 365254473,
+  "maxLoss": 260420619,
+  "expected": {
+   "returned": null,
+   "minted": 168690548,
+   "cost": 365254473,
+   "loss": 260420619
+  }
+ },
+ {
+  "name": "drawn 19, at most 260420618",
+  "supply": 1859260296,
+  "equity": 897554580,
+  "buffer": 3128178616,
+  "amount": 365254473,
+  "maxLoss": 260420618,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 260420619
+  }
+ },
+ {
+  "name": "drawn 19, at most 0",
+  "supply": 1859260296,
+  "equity": 897554580,
+  "buffer": 3128178616,
+  "amount": 365254473,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 260420619
+  }
+ },
+ {
+  "name": "drawn 20, at most 468391848",
+  "supply": 1354122336,
+  "equity": 312161879,
+  "buffer": 22570130392,
+  "amount": 484898800,
+  "maxLoss": 468391848,
+  "expected": {
+   "returned": null,
+   "minted": 28695214,
+   "cost": 484898784,
+   "loss": 468391848
+  }
+ },
+ {
+  "name": "drawn 20, at most 468391847",
+  "supply": 1354122336,
+  "equity": 312161879,
+  "buffer": 22570130392,
+  "amount": 484898800,
+  "maxLoss": 468391847,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 468391848
+  }
+ },
+ {
+  "name": "drawn 20, at most 0",
+  "supply": 1354122336,
+  "equity": 312161879,
+  "buffer": 22570130392,
+  "amount": 484898800,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 468391848
+  }
+ },
+ {
+  "name": "drawn 21, at most 3136407",
+  "supply": 172006026,
+  "equity": 582572001,
+  "buffer": 0,
+  "amount": 1568202597,
+  "maxLoss": 3136407,
+  "expected": {
+   "returned": null,
+   "minted": 463016238,
+   "cost": 1568202595,
+   "loss": 3136407
+  }
+ },
+ {
+  "name": "drawn 21, at most 3136406",
+  "supply": 172006026,
+  "equity": 582572001,
+  "buffer": 0,
+  "amount": 1568202597,
+  "maxLoss": 3136406,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3136407
+  }
+ },
+ {
+  "name": "drawn 21, at most 0",
+  "supply": 172006026,
+  "equity": 582572001,
+  "buffer": 0,
+  "amount": 1568202597,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3136407
+  }
+ },
+ {
+  "name": "drawn 22, at most 3089709",
+  "supply": 1555137954,
+  "equity": 1842758763,
+  "buffer": 0,
+  "amount": 1544853995,
+  "maxLoss": 3089709,
+  "expected": {
+   "returned": null,
+   "minted": 1303730650,
+   "cost": 1544853995,
+   "loss": 3089709
+  }
+ },
+ {
+  "name": "drawn 22, at most 3089708",
+  "supply": 1555137954,
+  "equity": 1842758763,
+  "buffer": 0,
+  "amount": 1544853995,
+  "maxLoss": 3089708,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3089709
+  }
+ },
+ {
+  "name": "drawn 22, at most 0",
+  "supply": 1555137954,
+  "equity": 1842758763,
+  "buffer": 0,
+  "amount": 1544853995,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3089709
+  }
+ },
+ {
+  "name": "drawn 23, at most 906435049",
+  "supply": 173825284,
+  "equity": 1246466290,
+  "buffer": 95859223127,
+  "amount": 926944778,
+  "maxLoss": 906435049,
+  "expected": {
+   "returned": null,
+   "minted": 1659289,
+   "cost": 926944566,
+   "loss": 906435049
+  }
+ },
+ {
+  "name": "drawn 23, at most 906435048",
+  "supply": 173825284,
+  "equity": 1246466290,
+  "buffer": 95859223127,
+  "amount": 926944778,
+  "maxLoss": 906435048,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 906435049
+  }
+ },
+ {
+  "name": "drawn 23, at most 0",
+  "supply": 173825284,
+  "equity": 1246466290,
+  "buffer": 95859223127,
+  "amount": 926944778,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 906435049
+  }
+ },
+ {
+  "name": "drawn 24, at most 6605725",
+  "supply": 1059566252,
+  "equity": 1612402222,
+  "buffer": 8553269,
+  "amount": 1357547807,
+  "maxLoss": 6605725,
+  "expected": {
+   "returned": null,
+   "minted": 887385156,
+   "cost": 1357547807,
+   "loss": 6605725
+  }
+ },
+ {
+  "name": "drawn 24, at most 6605724",
+  "supply": 1059566252,
+  "equity": 1612402222,
+  "buffer": 8553269,
+  "amount": 1357547807,
+  "maxLoss": 6605724,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 6605725
+  }
+ },
+ {
+  "name": "drawn 24, at most 0",
+  "supply": 1059566252,
+  "equity": 1612402222,
+  "buffer": 8553269,
+  "amount": 1357547807,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 6605725
+  }
+ },
+ {
+  "name": "drawn 25, at most 2785831",
+  "supply": 965594956,
+  "equity": 1985960885,
+  "buffer": 2771596,
+  "amount": 946834710,
+  "maxLoss": 2785831,
+  "expected": {
+   "returned": null,
+   "minted": 459719358,
+   "cost": 946834710,
+   "loss": 2785831
+  }
+ },
+ {
+  "name": "drawn 25, at most 2785830",
+  "supply": 965594956,
+  "equity": 1985960885,
+  "buffer": 2771596,
+  "amount": 946834710,
+  "maxLoss": 2785830,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 2785831
+  }
+ },
+ {
+  "name": "drawn 25, at most 0",
+  "supply": 965594956,
+  "equity": 1985960885,
+  "buffer": 2771596,
+  "amount": 946834710,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 2785831
+  }
+ },
+ {
+  "name": "drawn 26, at most 8263456",
+  "supply": 639262164,
+  "equity": 296273240,
+  "buffer": 9101129,
+  "amount": 821244817,
+  "maxLoss": 8263456,
+  "expected": {
+   "returned": null,
+   "minted": 1719170933,
+   "cost": 821244817,
+   "loss": 8263456
+  }
+ },
+ {
+  "name": "drawn 26, at most 8263455",
+  "supply": 639262164,
+  "equity": 296273240,
+  "buffer": 9101129,
+  "amount": 821244817,
+  "maxLoss": 8263455,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 8263456
+  }
+ },
+ {
+  "name": "drawn 26, at most 0",
+  "supply": 639262164,
+  "equity": 296273240,
+  "buffer": 9101129,
+  "amount": 821244817,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 8263456
+  }
+ },
+ {
+  "name": "drawn 27, at most 436963",
+  "supply": 899867322,
+  "equity": 45978456,
+  "buffer": 0,
+  "amount": 218480653,
+  "maxLoss": 436963,
+  "expected": {
+   "returned": null,
+   "minted": 4275993959,
+   "cost": 218480653,
+   "loss": 436963
+  }
+ },
+ {
+  "name": "drawn 27, at most 436962",
+  "supply": 899867322,
+  "equity": 45978456,
+  "buffer": 0,
+  "amount": 218480653,
+  "maxLoss": 436962,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 436963
+  }
+ },
+ {
+  "name": "drawn 27, at most 0",
+  "supply": 899867322,
+  "equity": 45978456,
+  "buffer": 0,
+  "amount": 218480653,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 436963
+  }
+ },
+ {
+  "name": "drawn 28, at most 1330611656",
+  "supply": 1824683451,
+  "equity": 224722085,
+  "buffer": 67248972104,
+  "amount": 1361941690,
+  "maxLoss": 1330611656,
+  "expected": {
+   "returned": null,
+   "minted": 36830834,
+   "cost": 1361941672,
+   "loss": 1330611656
+  }
+ },
+ {
+  "name": "drawn 28, at most 1330611655",
+  "supply": 1824683451,
+  "equity": 224722085,
+  "buffer": 67248972104,
+  "amount": 1361941690,
+  "maxLoss": 1330611655,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1330611656
+  }
+ },
+ {
+  "name": "drawn 28, at most 0",
+  "supply": 1824683451,
+  "equity": 224722085,
+  "buffer": 67248972104,
+  "amount": 1361941690,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1330611656
+  }
+ },
+ {
+  "name": "drawn 29, at most 761124500",
+  "supply": 1330950816,
+  "equity": 325493897,
+  "buffer": 2601447392,
+  "amount": 1208515627,
+  "maxLoss": 761124500,
+  "expected": {
+   "returned": null,
+   "minted": 549541210,
+   "cost": 1208515626,
+   "loss": 761124500
+  }
+ },
+ {
+  "name": "drawn 29, at most 761124499",
+  "supply": 1330950816,
+  "equity": 325493897,
+  "buffer": 2601447392,
+  "amount": 1208515627,
+  "maxLoss": 761124499,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 761124500
+  }
+ },
+ {
+  "name": "drawn 29, at most 0",
+  "supply": 1330950816,
+  "equity": 325493897,
+  "buffer": 2601447392,
+  "amount": 1208515627,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 761124500
+  }
+ },
+ {
+  "name": "drawn 30, at most 3740794",
+  "supply": 1527472764,
+  "equity": 1279554979,
+  "buffer": 0,
+  "amount": 1870396464,
+  "maxLoss": 3740794,
+  "expected": {
+   "returned": null,
+   "minted": 2232791637,
+   "cost": 1870396464,
+   "loss": 3740794
+  }
+ },
+ {
+  "name": "drawn 30, at most 3740793",
+  "supply": 1527472764,
+  "equity": 1279554979,
+  "buffer": 0,
+  "amount": 1870396464,
+  "maxLoss": 3740793,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3740794
+  }
+ },
+ {
+  "name": "drawn 30, at most 0",
+  "supply": 1527472764,
+  "equity": 1279554979,
+  "buffer": 0,
+  "amount": 1870396464,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3740794
+  }
+ },
+ {
+  "name": "drawn 31, at most 3595109",
+  "supply": 379643266,
+  "equity": 1090410120,
+  "buffer": 0,
+  "amount": 1797553587,
+  "maxLoss": 3595109,
+  "expected": {
+   "returned": null,
+   "minted": 625846277,
+   "cost": 1797553586,
+   "loss": 3595109
+  }
+ },
+ {
+  "name": "drawn 31, at most 3595108",
+  "supply": 379643266,
+  "equity": 1090410120,
+  "buffer": 0,
+  "amount": 1797553587,
+  "maxLoss": 3595108,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3595109
+  }
+ },
+ {
+  "name": "drawn 31, at most 0",
+  "supply": 379643266,
+  "equity": 1090410120,
+  "buffer": 0,
+  "amount": 1797553587,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3595109
+  }
+ },
+ {
+  "name": "drawn 32, at most 999602",
+  "supply": 1163117200,
+  "equity": 91418754,
+  "buffer": 0,
+  "amount": 499800067,
+  "maxLoss": 999602,
+  "expected": {
+   "returned": null,
+   "minted": 6358936531,
+   "cost": 499800067,
+   "loss": 999602
+  }
+ },
+ {
+  "name": "drawn 32, at most 999601",
+  "supply": 1163117200,
+  "equity": 91418754,
+  "buffer": 0,
+  "amount": 499800067,
+  "maxLoss": 999601,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 999602
+  }
+ },
+ {
+  "name": "drawn 32, at most 0",
+  "supply": 1163117200,
+  "equity": 91418754,
+  "buffer": 0,
+  "amount": 499800067,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 999602
+  }
+ },
+ {
+  "name": "drawn 33, at most 1869480",
+  "supply": 1779656461,
+  "equity": 97980451,
+  "buffer": 0,
+  "amount": 934739035,
+  "maxLoss": 1869480,
+  "expected": {
+   "returned": null,
+   "minted": 16978023126,
+   "cost": 934739035,
+   "loss": 1869480
+  }
+ },
+ {
+  "name": "drawn 33, at most 1869479",
+  "supply": 1779656461,
+  "equity": 97980451,
+  "buffer": 0,
+  "amount": 934739035,
+  "maxLoss": 1869479,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1869480
+  }
+ },
+ {
+  "name": "drawn 33, at most 0",
+  "supply": 1779656461,
+  "equity": 97980451,
+  "buffer": 0,
+  "amount": 934739035,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 1869480
+  }
+ },
+ {
+  "name": "drawn 34, at most 688153898",
+  "supply": 1667279998,
+  "equity": 1993385091,
+  "buffer": 92153550544,
+  "amount": 708287046,
+  "maxLoss": 688153898,
+  "expected": {
+   "returned": null,
+   "minted": 12543295,
+   "cost": 708287024,
+   "loss": 688153898
+  }
+ },
+ {
+  "name": "drawn 34, at most 688153897",
+  "supply": 1667279998,
+  "equity": 1993385091,
+  "buffer": 92153550544,
+  "amount": 708287046,
+  "maxLoss": 688153897,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 688153898
+  }
+ },
+ {
+  "name": "drawn 34, at most 0",
+  "supply": 1667279998,
+  "equity": 1993385091,
+  "buffer": 92153550544,
+  "amount": 708287046,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 688153898
+  }
+ },
+ {
+  "name": "drawn 35, at most 242730189",
+  "supply": 150780510,
+  "equity": 147627538,
+  "buffer": 54236521847,
+  "amount": 244481578,
+  "maxLoss": 242730189,
+  "expected": {
+   "returned": null,
+   "minted": 677827,
+   "cost": 244481498,
+   "loss": 242730189
+  }
+ },
+ {
+  "name": "drawn 35, at most 242730188",
+  "supply": 150780510,
+  "equity": 147627538,
+  "buffer": 54236521847,
+  "amount": 244481578,
+  "maxLoss": 242730188,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 242730189
+  }
+ },
+ {
+  "name": "drawn 35, at most 0",
+  "supply": 150780510,
+  "equity": 147627538,
+  "buffer": 54236521847,
+  "amount": 244481578,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 242730189
+  }
+ },
+ {
+  "name": "drawn 36, at most 3022306",
+  "supply": 1380923720,
+  "equity": 1215997238,
+  "buffer": 5137733,
+  "amount": 634517182,
+  "maxLoss": 3022306,
+  "expected": {
+   "returned": null,
+   "minted": 717545437,
+   "cost": 634517182,
+   "loss": 3022306
+  }
+ },
+ {
+  "name": "drawn 36, at most 3022305",
+  "supply": 1380923720,
+  "equity": 1215997238,
+  "buffer": 5137733,
+  "amount": 634517182,
+  "maxLoss": 3022305,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3022306
+  }
+ },
+ {
+  "name": "drawn 36, at most 0",
+  "supply": 1380923720,
+  "equity": 1215997238,
+  "buffer": 5137733,
+  "amount": 634517182,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 3022306
+  }
+ },
+ {
+  "name": "drawn 37, at most 327826059",
+  "supply": 1830155205,
+  "equity": 693968889,
+  "buffer": 73239729897,
+  "amount": 332410900,
+  "maxLoss": 327826059,
+  "expected": {
+   "returned": null,
+   "minted": 8228501,
+   "cost": 332410887,
+   "loss": 327826059
+  }
+ },
+ {
+  "name": "drawn 37, at most 327826058",
+  "supply": 1830155205,
+  "equity": 693968889,
+  "buffer": 73239729897,
+  "amount": 332410900,
+  "maxLoss": 327826058,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 327826059
+  }
+ },
+ {
+  "name": "drawn 37, at most 0",
+  "supply": 1830155205,
+  "equity": 693968889,
+  "buffer": 73239729897,
+  "amount": 332410900,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 327826059
+  }
+ },
+ {
+  "name": "drawn 38, at most 38441424",
+  "supply": 1872218709,
+  "equity": 1832719956,
+  "buffer": 75148037390,
+  "amount": 39397161,
+  "maxLoss": 38441424,
+  "expected": {
+   "returned": null,
+   "minted": 958162,
+   "cost": 39397127,
+   "loss": 38441424
+  }
+ },
+ {
+  "name": "drawn 38, at most 38441423",
+  "supply": 1872218709,
+  "equity": 1832719956,
+  "buffer": 75148037390,
+  "amount": 39397161,
+  "maxLoss": 38441423,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 38441424
+  }
+ },
+ {
+  "name": "drawn 38, at most 0",
+  "supply": 1872218709,
+  "equity": 1832719956,
+  "buffer": 75148037390,
+  "amount": 39397161,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 38441424
+  }
+ },
+ {
+  "name": "drawn 39, at most 4032103",
+  "supply": 464166897,
+  "equity": 583992983,
+  "buffer": 1004108,
+  "amount": 1646361776,
+  "maxLoss": 4032103,
+  "expected": {
+   "returned": null,
+   "minted": 1306308439,
+   "cost": 1646361776,
+   "loss": 4032103
+  }
+ },
+ {
+  "name": "drawn 39, at most 4032102",
+  "supply": 464166897,
+  "equity": 583992983,
+  "buffer": 1004108,
+  "amount": 1646361776,
+  "maxLoss": 4032102,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 4032103
+  }
+ },
+ {
+  "name": "drawn 39, at most 0",
+  "supply": 464166897,
+  "equity": 583992983,
+  "buffer": 1004108,
+  "amount": 1646361776,
+  "maxLoss": 0,
+  "expected": {
+   "returned": "leaving at once costs more than signed",
+   "minted": 0,
+   "cost": 0,
+   "loss": 4032103
+  }
+ }
+]

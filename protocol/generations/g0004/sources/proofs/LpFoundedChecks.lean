@@ -4,8 +4,8 @@
 
   Checks on the step of the history for `Graduate` and `ReserveMarket` (LpFounded.lean, `Step.founded`) and for `Identity`
   (`Step.answered`). A market is reserved and its pool founded, one after the other and in states built from bytes, while another
-  pool with locked shares and an unpaid amount is there with its release escrow. The `#guard` lines evaluate that both runs are
-  accepted, the premises of the step about marks, keys and lengths, and what the step concludes: tests by evaluation, not proofs.
+  pool is there with its release escrow. The `#guard` lines evaluate that both runs are
+  accepted, the premises of the step about keys and lengths, and what the step concludes: tests by evaluation, not proofs.
   That the premises of the step about the entry state hold together, apart from the run itself, is proved in a state of other bytes
   (`founding_met`), and for `Identity` with an accepted run (`answering_met`). The stand-ins for the called programs are below.
 -/
@@ -15,8 +15,8 @@ set_option autoImplicit false
 
 namespace PerpUpG0004.LpFoundedChecks
 
-open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpBank PerpUpG0004.LpHistory PerpUpG0004.LpHistoryChecks
-open PerpUpG0004.LpCollected (role held)
+open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpStored PerpUpG0004.LpHistory PerpUpG0004.LpHistoryChecks
+open PerpUpG0004.LpAccounts (role nameOf held)
 open PerpUpG0003 (Payment.Input)
 open PerpUpG0003.Steps
 open PerpUpG0004.EntryProofs (unborn Laid listed_row)
@@ -25,9 +25,9 @@ open PerpUpG0004.CallFrame (Spaced Lengths roomOf)
 open PerpUpG0004.GraduationMoney (rows empty still still_keeps still_record row_account row_apart row_beside)
 open PerpUpG0004.CurveChecks
   (Words arr data prog base word putKey putWords account holding tokenProgram quoteMint programId userKey escrowKey mintKey derived)
-open PerpUpG0004.LpCollectChecks (read)
+open PerpUpG0004.LpAddressChecks (read)
 open PerpUpG0004.LpFeeChecks (adding coreProgram dexKey)
-open PerpUpG0004.LpCohortChecks (vaultKey)
+open PerpUpG0004.LpRedeemChecks (vaultKey)
 
 /-! ### Stand-ins for the called programs -/
 
@@ -43,7 +43,7 @@ def acts (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt64) 
   let key (p q : UInt64) := [(0 : UInt64), 8, 16, 24].map fun o => set (p + o) (word m (q + o))
   let move (i j x : UInt64) := [(at' i + 88 + tokenAmount, 0 - x), (at' j + 88 + tokenAmount, x)]
   let amount := word m (inv.dataPtr + 1)
-  if program == 0 then LpCohortChecks.acts m inv
+  if program == 0 then system m inv
   else if program == TOKEN_PROGRAM_0 then
     if op == 18 then key (at' 0 + 88) (at' 1 + 8) ++ key (at' 0 + 120) (inv.dataPtr + 1) ++ [(at' 0 + 88 + 108, 1)]
     else [set (at' 0 + 72) 0, (at' 1 + 72, word m (at' 0 + 72)), set (at' 0 + 80) 0] ++ key (at' 0 + 40) (at' 0 + 88 + 600) ++
@@ -136,8 +136,8 @@ def given : SvmState :=
   | .ok (_, b) _ => s.writeU8 (data + 38) b
   | .err _ _ => s
 
-/-- The pool that is there already, with 100 locked shares in the epoch 7 and 500 unpaid. Its release escrow has 600. -/
-def old : SvmState := putKey (LpRequestChecks.asking 1) (base 1 + 88 + Pool.releaseEscrow) escrowKey
+/-- The pool that is there already. Its release escrow has 600, and its reserved words are not zero. -/
+def old : SvmState := standing
 
 /-! ### The same run, faster
 
@@ -279,8 +279,7 @@ def founds (r : SvmStep Unit) (s : SvmState) (n : Nat) (own bound js created : L
     mute s n pool escrowKey && distinct s pool escrowKey && ownedBy programId (s, pool) &&
     s.readU64 (pool + 80) == poolSize && s.readU64 (pool + 88) == poolMagic &&
     books (s, pool) == (100, 7, 500) && held s till == 600 &&
-  (bound.all fun j => !sameKey s pool (base j) && !sameKey s till (base j) && !marked (s, base j)) &&
-  (js.all fun j => !marked (t, base j)) &&
+  (bound.all fun j => !sameKey s pool (base j) && !sameKey s till (base j)) &&
   (created.all fun j => s.readU64 (base j + 80) == 0 && t.readU64 (base j + 80) != 0) &&
   kept s t pool && kept s t till && all.all fun i => (own ++ js).contains i || kept s t (base i)
 
@@ -304,7 +303,7 @@ def graduating : SvmState :=
 def graduated := quick arr data prog graduating
 def final : SvmState := exit graduated graduating
 
-/-- The new pool as its own history begins: a pool's mark and length, no locked share, epoch zero, nothing unpaid, and a release
+/-- The new pool as its own history begins: a pool's mark and length, reserved words that are zero, and a release
     escrow that it names, that belongs to the Token program and that is empty. The receiver of the reserve is closed. -/
 def begins (t : SvmState) : Bool :=
   ownedBy programId (t, base 1) && t.readU64 (base 1 + 80) == poolSize && t.readU64 (base 1 + 88) == poolMagic &&
@@ -326,16 +325,15 @@ def words : List (UInt64 × UInt64) :=
     [(x + 8, 100 + UInt64.ofNat k), (x + 40, 0), (x + 48, 0), (x + 56, 0), (x + 64, 0)]) ++
     [(prog, 1), (prog + 8, 0), (prog + 16, 0), (prog + 24, 0)])
 
-/-- The premises of `Founding` about the entry state hold together in one memory, with a pool that has no locked share, for the
+/-- The premises of `Founding` about the entry state hold together in one memory, with a pool, for the
     thirty accounts of `Graduate` and for the first ten as those of `ReserveMarket`. Even all thirty differ in their keys from each
-    other, from the pool and from its release escrow, and none has a mark. That the program accepts a run from this state is not
+    other, from the pool and from its release escrow. That the program accepts a run from this state is not
     shown here; the `#guard` lines above have accepted runs from other states. -/
 theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 ≤ s.stackSp.toNat ∧ Spaced (roomOf s) s arr 30 ∧
     Lengths (roomOf s) s arr 30 ∧ readPubkey s prog = wrapperKey ∧ PoolOf wrapperKey tillKey (bank 0 poolKey) ∧
     Till poolKey (bank 0 tillKey) ∧ Distinct poolKey tillKey ∧ Mute poolKey tillKey s arr prog 30 ∧ Loaded (bank 0) s arr 30 ∧
     (∀ i j : UInt64, i.toNat < 30 → j.toNat < 30 → nameOf s arr i = nameOf s arr j → i = j) ∧
-    ∀ j : UInt64, j.toNat < 30 → poolKey ≠ nameOf s arr j ∧ tillKey ≠ nameOf s arr j ∧
-      ¬ Marked wrapperKey (image s (role s arr j)) := by
+    ∀ j : UInt64, j.toNat < 30 → poolKey ≠ nameOf s arr j ∧ tillKey ≠ nameOf s arr j := by
   have at_ : ∀ i : UInt64, i.toNat < 30 → (still blank words).readU64 (arr + 8 * i) = 0x400000000 + 0x10000 * i :=
     listed_row fun k => GraduationProofs.word (by revert k; decide +kernel) (by revert k; decide +kernel) (by decide +kernel)
   have sp := (still_keeps blank words).1
@@ -410,7 +408,7 @@ theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 �
       fun i j l l' => distinct i j (ten l) (ten l'), by rw [sp]; decide, by rw [sp]; decide⟩, by rw [sp]; decide,
     fun i j li lj => ?_, fun i li => ?_, id, pool_is 0, (till_is 0).1, distinct_is,
     fun i li => ⟨fun _ => ⟨(other i li).1.symm, (other i li).2.symm⟩, fun q _ => ?_⟩, fun i li => ?_,
-    fun i j li lj q => ?_, fun i li => ?_⟩
+    fun i j li lj q => ?_, other⟩
   · rw [at_ i li, at_ j lj]
     exact row_beside li lj (by unfold roomOf; rw [size i li]; decide)
   · rw [at_ i li]
@@ -425,10 +423,6 @@ theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 �
     have q := congrArg UInt64.toNat q
     rw [large i li, large j lj] at q
     exact UInt64.toNat.inj (by omega)
-  · refine ⟨(other i li).1, (other i li).2, fun m => ?_⟩
-    have := m.1
-    rw [none_ i li] at this
-    exact absurd this (by decide)
 
 /-- A state in which `Identity`, opcode 1, is asked with the right commitment. -/
 def asking : SvmState :=

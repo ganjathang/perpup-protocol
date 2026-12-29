@@ -3,10 +3,11 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   Steps of the Wrapper's instructions for the pool's shares: what its checks read, what they leave on the stack, a payment
-  out of an escrow as one call to the Token program, and the closing of a lot. The functions are those of the released line,
+  out of an escrow as one call to the Token program, and the emptying of a record. The functions are those of the released line,
   and so is this reasoning, except that a payment is framed by the accounts the call names (`CallRules.Frames`) and not by
   an assumption about the called program.
 -/
+import PerpUpG0004.Wrapper.LpRequest
 import PerpUpG0004.Wrapper.LpCollect
 import PerpUpG0004.CallRules
 
@@ -199,67 +200,6 @@ theorem stored_wrote {p n program target e : UInt64} {u : Unit} {s t : SvmState}
   obtain ⟨_, _, h1, _, _, h2, _, _, h3, _, _, h4, -, -, rfl⟩ := h
   exact (in8 (by decide) w).also (hash_wrote h1 h2 h3 h4 (by omega) (by omega) (by decide) w)
 
-/-! ### Lots and settled epochs -/
-
-/-- `lot` is a lot of this program that records shares of `holder` in `pool`. -/
-def IsLot (s : SvmState) (lot pool holder program : UInt64) : Prop :=
-  readPubkey s (lot + 40) = readPubkey s program ∧ s.readU64 (lot + 80) = lotSize ∧ s.readU64 (lot + 88) = lotMagic ∧ s.readU64 (lot + 88 + Lot.lock) ≠ 0 ∧
-    readPubkey s (pool + 8) = readPubkey s (lot + 88 + Lot.pool) ∧ readPubkey s (holder + 8) = readPubkey s (lot + 88 + Lot.holder)
-
-/-- `e` has the marks of a record of this epoch: this program owns the account, and length, mark and epoch are the record's. -/
-def IsEnd (s : SvmState) (e program epoch : UInt64) : Prop :=
-  readPubkey s (e + 40) = readPubkey s program ∧ s.readU64 (e + 80) = epochEndSize ∧ s.readU64 (e + 88) = epochEndMagic ∧ s.readU64 (e + 88 + End.epoch) = epoch
-
-instance (a b c : UInt64) (n : UInt32) : Silent (lotSeeds a b c n) := by silent [lotSeeds]
-instance (a b e : UInt64) : Silent (epochEndSeeds a b e) := by silent [epochEndSeeds]
-instance (s n g t e : UInt64) : Silent (canonicalBump s n g t e) := by silent [canonicalBump]
-instance (a b c d : UInt64) : Silent (recordedLot a b c d) := by silent [recordedLot]
-instance (a b c d : UInt64) : Silent (settledEpoch a b c d) := by silent [settledEpoch]
-instance (a b : UInt64) : Silent (Wrapper.lotDue a b) := by silent [Wrapper.lotDue]
-
-theorem lot_ok {lot pool holder program d : UInt64} {s t : SvmState} (h : recordedLot lot pool holder program s = .ok d t) (room : 232 ≤ s.stackSp.toNat) :
-    d = lot + 88 ∧ Uses 232 s t ∧ IsLot s lot pool holder program := by
-  steps [recordedLot, lotSeeds, key_ok] at h
-  obtain ⟨a, b, c, d1, e, f, m, _, al, _, _, ⟨_, _, h1, _, _, h2, h3⟩, _, _, h4, rfl, rfl⟩ := h
-  obtain ⟨z, -, us⟩ := alloc_ok al (by decide) room
-  have n : recordBlock.toNat = 232 := rfl
-  have w : UInt64.toNat m + 232 < 2 ^ 64 := by have : s.stackSp.toNat < 2 ^ 64 := s.stackSp.toBitVec.isLt; omega
-  exact ⟨rfl, us.wrote ((((in32 (by decide) w).also (start_wrote h1 (by decide) w)).also ((part_in h2 (by decide) w).also (part_in h3 (by decide) w))).also
-    ((stored_wrote h4 (by decide) (by omega)).wide (Nat.le_refl _) (by omega))) (by omega),
-    of_decide_eq_true a, eq_of_beq b, eq_of_beq c, bne_iff_ne.mp d1, e, f⟩
-
-theorem end_ok {e pool program epoch d : UInt64} {s t : SvmState} (h : settledEpoch e pool program epoch s = .ok d t) (room : 232 ≤ s.stackSp.toNat) :
-    d = e + 88 ∧ Uses 232 s t ∧ IsEnd t e program epoch := by
-  steps [settledEpoch, epochEndSeeds, canonicalBump] at h
-  obtain ⟨m, _, al, _, _, ⟨_, _, h1, h2⟩, _, _, ⟨_, _, h3, -, -, -, rfl⟩, a, b, c, rfl, rfl⟩ := h
-  obtain ⟨z, -, us⟩ := alloc_ok al (by decide) room
-  have n : recordBlock.toNat = 232 := rfl
-  have w : UInt64.toNat m + 232 < 2 ^ 64 := by have : s.stackSp.toNat < 2 ^ 64 := s.stackSp.toBitVec.isLt; omega
-  simp only [Bool.and_eq_true] at c
-  exact ⟨rfl, us.wrote (((in64 (by decide) w).also (start_wrote h1 (by decide) w)).also ((part_in h2 (by decide) w).also (find_wrote h3 (by decide) w))) (by omega),
-    of_decide_eq_true a, eq_of_beq b, eq_of_beq c.1, eq_of_beq c.2⟩
-
-theorem IsLot.same {k : Nat} {s t : SvmState} {l p h g : UInt64} (i : IsLot t l p h g) (u : Uses k s t) (n : Near s l ∧ Near s (l + 88)) (m : Near s p) (o : Near s h)
-    (q : Near s g) : IsLot s l p h g := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := i
-  have z := u.word (o := 0) n.2 (by decide)
-  have y := u.name (o := 0) q (by decide)
-  rw [UInt64.add_zero] at z y
-  exact ⟨(u.name n.1 (by decide)).symm.trans (h1.trans y), (u.word n.1 (by decide)).symm.trans h2, z.symm.trans h3, by rw [← u.word n.2 (by decide)]; exact h4,
-    (u.name m (by decide)).symm.trans (h5.trans (u.name n.2 (by decide))), (u.name o (by decide)).symm.trans (h6.trans (u.name n.2 (by decide)))⟩
-
-theorem IsEnd.same {k : Nat} {s t : SvmState} {e g x : UInt64} (i : IsEnd t e g x) (u : Uses k s t) (n : Near s e ∧ Near s (e + 88)) (q : Near s g) : IsEnd s e g x := by
-  obtain ⟨h1, h2, h3, h4⟩ := i
-  have z := u.word (o := 0) n.2 (by decide)
-  have y := u.name (o := 0) q (by decide)
-  rw [UInt64.add_zero] at z y
-  exact ⟨(u.name n.1 (by decide)).symm.trans (h1.trans y), (u.word n.1 (by decide)).symm.trans h2, z.symm.trans h3, (u.word n.2 (by decide)).symm.trans h4⟩
-
-theorem due_checked {d e v : UInt64} {s t : SvmState} (h : Wrapper.lotDue d e s = .ok v t) :
-    lotInside (s.readU64 (d + Lot.start)) (s.readU64 (d + Lot.lock)) (s.readU64 (e + End.shares)) = true ∧
-      v = lotPayment (s.readU64 (d + Lot.start)) (s.readU64 (d + Lot.lock)) (s.readU64 (e + End.shares)) (s.readU64 (e + End.payment)) ∧ t = s := by
-  steps [Wrapper.lotDue] at h; exact h
-
 /-! ### Going through a handler -/
 
 instance (v i p l : UInt64) : Silent (part v i p l) := by silent [part]
@@ -283,7 +223,8 @@ instance (f a : UInt64) : Silent (lower f a) := by silent [lower]
 instance (a : UInt64) : Silent (balance a) := by silent [balance]
 instance (p : UInt64) : Silent (clearKey p) := by silent [clearKey]
 instance (a d : UInt64) : Silent (giveBack a d) := by silent [giveBack]
-instance (a d : UInt64) : Silent (closeLot a d) := by silent [closeLot]
+instance (s n g t e : UInt64) : Silent (canonicalBump s n g t e) := by silent [canonicalBump]
+instance (a d : UInt64) : Silent (closeRequest a d) := by silent [closeRequest]
 
 section
 variable {α : Type} {l : List Calls} {P : SvmState → Prop} {s : SvmState}
@@ -412,12 +353,12 @@ theorem escrow_runs {token source dest pool args : UInt64} {s : SvmState} {c : C
       frames_call use same top call (listed.mono k) (asks_writes ask w1 w2) aw,
       fun L sub => steady_call use same top call (listed.mono fun y m => sub y (k y m))⟩
 
-/-! ### Closing a lot -/
+/-! ### Closing a record -/
 
-/-- The owner field, the current length and the 104 data bytes of the account at `lot` are zero: it belongs to the system
-    program and holds no lot. Of its flags, original length, key and lamports nothing is said. -/
-def Closed (t : SvmState) (lot : UInt64) : Prop :=
-  ∀ y : UInt64, lot.toNat + 40 ≤ y.toNat ∧ y.toNat < lot.toNat + 72 ∨ lot.toNat + 80 ≤ y.toNat ∧ y.toNat < lot.toNat + 192 → t.mem y = 0
+/-- The owner field, the current length and the first 104 data bytes of the account at `record` are zero: it belongs to the
+    system program and has no mark of a record. Of its flags, original length, key and lamports nothing is said. -/
+def Closed (t : SvmState) (record : UInt64) : Prop :=
+  ∀ y : UInt64, record.toNat + 40 ≤ y.toNat ∧ y.toNat < record.toNat + 72 ∨ record.toNat + 80 ≤ y.toNat ∧ y.toNat < record.toNat + 192 → t.mem y = 0
 
 theorem zero_bytes (s : SvmState) {p y : UInt64} (w : p.toNat + 8 < 2 ^ 64) (h : p.toNat ≤ y.toNat ∧ y.toNat < p.toNat + 8) :
     (s.writeU64 p 0).mem y = 0 := by
@@ -457,52 +398,5 @@ theorem clear_ok {p : UInt64} {u : Unit} {s t : SvmState} (h : clearKey p s = .o
   by_cases h1 : p.toNat + 8 ≤ y.toNat
   · exact zero_bytes _ (by omega) (by omega)
   exact (w1.mem y (by omega)).trans (zero_bytes _ (by omega) (by omega))
-
-/-- Closing a lot empties it, and changes nothing else but the lamports of the two accounts. -/
-theorem lot_closed {a dest : UInt64} {u : Unit} {s t : SvmState} (h : closeLot a dest s = .ok u t) (w1 : Account a) (w2 : Account dest)
-    (d : Aside a dest) : Closed t a ∧
-      ∀ y : UInt64, (y.toNat < a.toNat ∨ a.toNat + 192 ≤ y.toNat) → (y.toNat < dest.toNat + 72 ∨ dest.toNat + 80 ≤ y.toNat) → t.mem y = s.mem y := by
-  have l1 := w1.2; have l2 := w2.2
-  steps [closeLot, giveBack, AccountView.lamports, AccountView.setLamports] at h
-  obtain ⟨_, s1, c1, _, s2, c2, _, s3, c3, _, s4, c4, -, rfl⟩ := h
-  have at' (o : UInt64) (l : o.toNat ≤ 512) : (a + o).toNat = a.toNat + o.toNat := plus (by omega)
-  have d0 : (AccountView.dataPtr a).toNat = a.toNat + 88 := at' 88 (by decide)
-  have at2 (o : UInt64) (l : o.toNat ≤ 512) : (AccountView.dataPtr a + o).toNat = a.toNat + 88 + o.toNat := by rw [plus (by omega), d0]
-  have d32 : (AccountView.dataPtr a + 32).toNat = a.toNat + 88 + 32 := at2 32 (by decide)
-  have d64 : (AccountView.dataPtr a + 64).toNat = a.toNat + 88 + 64 := at2 64 (by decide)
-  have d96 : (AccountView.dataPtr a + 96).toNat = a.toNat + 88 + 96 := at2 96 (by decide)
-  have o40 : (AccountView.ownerPtr a).toNat = a.toNat + 40 := at' 40 (by decide)
-  have o80 : (a + ABI.accDataLenOffset).toNat = a.toNat + 80 := at' 80 (by decide)
-  have o72 : (a + ABI.accLamportsOffset).toNat = a.toNat + 72 := at' 72 (by decide)
-  have e72 : (dest + ABI.accLamportsOffset).toNat = dest.toNat + 72 := plus (n := 72) (by simp; omega)
-  obtain ⟨x1, z1⟩ := clear_ok c1 (by omega)
-  obtain ⟨x2, z2⟩ := clear_ok c2 (by omega)
-  obtain ⟨x3, z3⟩ := clear_ok c3 (by omega)
-  have x4 := wrote64 s3 (p := AccountView.dataPtr a + 96) (v := 0) (by omega)
-  have x5 := wrote64 (s3.writeU64 (AccountView.dataPtr a + 96) 0) (p := a + ABI.accDataLenOffset) (v := 0) (by omega)
-  obtain ⟨x6, z6⟩ := clear_ok c4 (by omega)
-  have x7 := wrote64 s4 (p := a + ABI.accLamportsOffset) (v := 0) (by omega)
-  have x8 := wrote64 (s4.writeU64 (a + ABI.accLamportsOffset) 0) (p := dest + ABI.accLamportsOffset)
-    (v := s4.readU64 (dest + ABI.accLamportsOffset) + s4.readU64 (a + ABI.accLamportsOffset)) (by omega)
-  refine ⟨fun y h => ?_, fun y h1 h2 => ?_⟩
-  · have far : y.toNat < dest.toNat + 72 ∨ dest.toNat + 80 ≤ y.toNat := by rcases d with rfl | d | d <;> omega
-    refine (x8.mem y (by omega)).trans ((x7.mem y (by omega)).trans ?_)
-    by_cases b6 : y.toNat < a.toNat + 72
-    · exact z6 y (by omega) (by omega)
-    refine (x6.mem y (by omega)).trans ?_
-    by_cases b5 : y.toNat < a.toNat + 88
-    · exact zero_bytes _ (by omega) (by omega)
-    refine (x5.mem y (by omega)).trans ?_
-    by_cases b4 : a.toNat + 184 ≤ y.toNat
-    · exact zero_bytes _ (by omega) (by omega)
-    refine (x4.mem y (by omega)).trans ?_
-    by_cases b3 : a.toNat + 152 ≤ y.toNat
-    · exact z3 y (by omega) (by omega)
-    refine (x3.mem y (by omega)).trans ?_
-    by_cases b2 : a.toNat + 120 ≤ y.toNat
-    · exact z2 y (by omega) (by omega)
-    exact (x2.mem y (by omega)).trans (z1 y (by omega) (by omega))
-  · exact (x8.mem y (by omega)).trans <| (x7.mem y (by omega)).trans <| (x6.mem y (by omega)).trans <| (x5.mem y (by omega)).trans <|
-      (x4.mem y (by omega)).trans <| (x3.mem y (by omega)).trans <| (x2.mem y (by omega)).trans (x1.mem y (by omega))
 
 end PerpUpG0004.LpSteps

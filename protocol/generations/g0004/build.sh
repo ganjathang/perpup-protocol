@@ -158,22 +158,21 @@ measured() {
     MatcherQuote) echo '8500 110' ;;
     MatcherProps) echo '5500 25' ;;
     LpFeeChecks) echo '1600 170' ;;
-    LpCohortChecks) echo '1600 150' ;;
     LpRedeemChecks) echo '1600 75' ;;
-    LpRedeemRuns) echo '1600 100' ;;
+    LpRedeemRuns) echo '1600 250' ;;
     LpRequestChecks) echo '1600 100' ;;
     LpRequestRuns) echo '1600 65' ;;
-    LpHistoryChecks) echo '2100 50' ;;
+    LpHistoryChecks) echo '2100 85' ;;
     LpLeavingChecks) echo '2100 220' ;;
     LpAskedChecks) echo '2100 40' ;;
     LpFoundedChecks) echo '2100 120' ;;
     LpAssertedChecks) echo '1600 20' ;;
-    LpWaitingChecks) echo '1600 40' ;;
-    HandoverJoinedChecks) echo '2100 125' ;;
+    HandoverJoinedChecks) echo '2100 260' ;;
     LpPayeesChecks) echo '2100 45' ;;
     LpDepositChecks) echo '2100 330' ;;
     MarketUseChecks) echo '2100 120' ;;
     CurveChecks) echo '1600 55' ;;
+    PriceReached) echo '5000 35' ;;
     *.so) echo '3000 30' ;; # the other certifications and the faulty programs
     *) echo '1600 5' ;;
   esac
@@ -281,16 +280,15 @@ run mkdir -p "$programs/PerpUpG0003/Feed"
 run cp "$here/../g0003/sources/feed/PerpUpG0003/Feed/Math.lean" "$programs/PerpUpG0003/Feed/"
 module_job "$programs_path" "$programs" "$programs" PerpUpG0003/Feed/Math
 module_of Wrapper/LpTable
-for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks LpCreated LpCohortCalls LpCohortStages LpCohortSettled LpCohortChecks \
-  LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns \
-  LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
-  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited \
-  LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpFeesMet LpKeys LpLeaving LpFounded \
-  CallSends MintProofs LpWithdrawals LpTargets LpTaken LpFair \
-  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory LpHistoryBefore MarketUse MarketClosing LpAsserted LpWaiting \
-  LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
-  MarketClosingChecks LpAssertedChecks LpWaitingChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses \
-  CurvePlace CurveOnce CurveTerms CurveTermsChecks VerifierReads LoaderGraduated LoaderBefore LoaderWrapperTaken; do prove "$module"; done
+for module in LpModel LpDecision LpPots LpLoss LpRuns LpEmptied LpSteps LpAccounts LpAddressChecks LpFeeCalls LpFeesSettled \
+  LpFeeChecks LpCreated LpPoolBlock LpStages LpFigures LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted \
+  LpRedeemValue LpRedeemPass LpRedeemChecks LpRedeemRuns LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
+  LpStart LpStored AddressSearch LpPassing LpCancelled LpTerminal LpPayees LpDeposited LpTokens LpDepositSteps \
+  LpDepositValue LpPayouts LpAsked LpFeesMet LpKeys LpLeaving LpFounded CallSends MintProofs LpWithdrawals LpTargets \
+  LpTaken LpNamed LpHistorySteps LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted LpHistoryChecks \
+  LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks MarketClosingChecks \
+  LpAssertedChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses CurvePlace CurveOnce \
+  CurveTerms CurveTermsChecks VerifierReads LoaderGraduated LoaderWrapperTaken; do prove "$module"; done
 prove LpNoShare
 # The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.
 run mkdir -p "$programs/PerpUpG0004/Price"
@@ -298,7 +296,7 @@ run cp "$price/PerpUpG0004/Price/"*.lean "$programs/PerpUpG0004/Price/"
 for module in Ids Constants Layout Math Program; do module_of "Price/$module"; done
 program_job "$programs_path" PerpUpG0004.Price.Program PerpUpG0004.Price.entry price.so
 stage_proofs "$programs/PerpUpG0004" "$price/proofs/"*.lean
-for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,Round,Gap,Checks,Settled}; do prove "$module"; done
+for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,Samples,Publish,Round,Gap,Reached,Checks,Settled}; do prove "$module"; done
 
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls

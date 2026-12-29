@@ -115,25 +115,22 @@ fn the_figures_given_up_are_the_ones_the_program_bounds() {
     }
 }
 
-/// An unpaid gain of exactly a twentieth of a share's price lets a deposit in; one atom less of everything
-/// else sends it back.
+/// An unpaid gain of more than a twentieth of the price counts in the figure like the buffer: the deposit is taken at
+/// its figure and returned one atom below it.
 #[test]
-fn the_cap_on_the_unpaid_gain_holds_to_the_atom() {
+fn an_unpaid_gain_counts_in_the_signed_loss() {
     let (mut world, p) = World::positioned(10_000_000);
-    world.trader("dana", 50 * USDC);
-    let request = world.requests_deposit(&p, &deposit("alice", 10 * USDC));
     world.priced_round(&p);
     world.refresh(&p, p.portfolio);
     let m = world.money(&p);
-    let base = m.equity() + m.profit + m.buffer;
-    let missing = (20 * m.profit).checked_sub(base).expect("the gain is above the cap");
-    for (gift, joins) in [(missing, true), (missing - 1, false)] {
+    assert!(20 * m.profit > m.equity() + m.profit + m.buffer, "{m:?}");
+    let (minted, _, loss) = world.figure(&p, 10 * USDC);
+    for (max_loss, joins) in [(loss, true), (loss - 1, false)] {
         let mut world = world.clone();
-        world.donate(&p, "dana", false, gift);
         let (held, cash) = (world.held(&p, "alice"), world.tokens(quote_of("alice")));
-        world.executes(&p, request);
-        assert_eq!(world.held(&p, "alice") > held, joins, "gift {gift}");
-        assert_eq!(world.tokens(quote_of("alice")) - cash < 10 * USDC, joins);
+        let got = world.joins_with(&p, &Deposit { max_loss, ..deposit("alice", 10 * USDC) });
+        assert_eq!((got, world.held(&p, "alice") - held), if joins { (minted, minted) } else { (0, 0) });
+        assert_eq!(world.tokens(quote_of("alice")) < cash, joins);
     }
 }
 

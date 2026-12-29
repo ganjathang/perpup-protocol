@@ -88,8 +88,11 @@ test('a purchase on a curve that its terms do not give is not told, so not signe
   await assert.rejects(describe(SITE, {}, [{...ix, data: old}]), /cannot be told/);
 });
 
-test('the summary of a sale tells the least payment in all', async () => {
-  const {summary} = await describe(SITE, {}, [sell(SITE, OFFER, {...ACCOUNTS, shares: 7_000n, minOut: 41n, acceptZero: false})]);
-  assert.deepEqual(summary, [{does: 'sells shares to the curve', shares: 7_000n, from: ACCOUNTS.userShares, leastUsdcBaseUnits: 41n, paidTo: ACCOUNTS.userQuote,
-    acceptsNothing: false}]);
+test('the summary of a sale tells the market terms and the least payment in all', async () => {
+  const sale = sell(SITE, OFFER, {...ACCOUNTS, shares: 7_000n, minOut: 41n, acceptZero: false});
+  const {summary} = await describe({...SITE, epoch: OFFER.epoch}, {}, [sale]);
+  assert.deepEqual(summary, [{does: 'sells shares to the curve', curve: curveAddresses(SITE.curve, OFFER.offer, 2).curve, coin: SITE.mint, epoch: 2,
+    targetUsdcBaseUnits: SITE.terms.target, curveFeeBps: SITE.terms.curveFee, tradingFeeBps: SITE.terms.tradingFee,
+    leverage: SITE.terms.leverage, priceAccount: SITE.terms.priceAccount, shares: 7_000n, from: ACCOUNTS.userShares, leastUsdcBaseUnits: 41n, paidTo: ACCOUNTS.userQuote, acceptsNothing: false}]);
+  await assert.rejects(describe({...SITE, epoch: 2, terms: {...SITE.terms, curveFee: 96n}}, {}, [sale]), /chosen terms/);
 });

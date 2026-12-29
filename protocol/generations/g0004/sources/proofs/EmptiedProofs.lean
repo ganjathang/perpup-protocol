@@ -7,7 +7,7 @@
 -/
 import PerpUpG0003.Steps
 import PerpUpG0004.Verifier.Ended
-import PerpUpG0004.Wrapper.LpExecute
+import PerpUpG0004.LpRuns
 
 set_option autoImplicit false
 
@@ -253,8 +253,8 @@ theorem assert_emptied_reads {arr program : UInt64} {u : Unit} {s t : SvmState}
 
 /-! ### empty_stays_empty: a pool without a share mints none -/
 
-theorem nothing_minted (amount minOut base residual : UInt64) :
-    Wrapper.mintedShares amount minOut 0 base residual = 0 := by
+theorem nothing_minted (amount minOut base : UInt64) :
+    Wrapper.mintedShares amount minOut 0 base = 0 := by
   unfold Wrapper.mintedShares
   simp
 
@@ -264,10 +264,11 @@ theorem nothing_deposited (amount minOut equity profit buffer : UInt64) :
   simp [nothing_minted]
 
 /-- The execution of a deposit, asked for before or after the mark, is its return when the pool counts no share: a
-    successful run is a successful run of the return from the same memory. -/
+    successful run is one by the user of the request, account 0, and a successful run of the return from the same memory. -/
 theorem empty_deposit_returns {arr way r v : UInt64} {u : Unit} {s t : SvmState}
     (zero : s.readU64 (v + Wrapper.PoolVal.total) = 0) (h : Wrapper.executeDeposit arr way r v s = .ok u t) :
-    Wrapper.returnAsset arr way r s = .ok u t := by
+    readPubkey s (s.readU64 (arr + 8 * 0) + 8) = readPubkey s (r + Wrapper.Req.user) ∧
+      Wrapper.returnAsset arr way r s = .ok u t := by
   unfold Wrapper.executeDeposit at h
   obtain ⟨amount, _, h1, h⟩ := bind_ok.mp h
   obtain ⟨-, x1⟩ := load64_ok.mp h1
@@ -288,6 +289,6 @@ theorem empty_deposit_returns {arr way r v : UInt64} {u : Unit} {s t : SvmState}
   obtain ⟨-, x6⟩ := load64_ok.mp h6
   rw [x6] at h
   rw [show total = 0 from e2.trans zero, nothing_deposited] at h
-  exact h
+  exact LpRuns.holder_ok h
 
 end PerpUpG0004.EmptiedProofs

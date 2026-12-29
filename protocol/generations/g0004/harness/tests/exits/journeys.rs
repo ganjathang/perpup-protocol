@@ -47,10 +47,10 @@ fn every_holding_leaves_after_the_price_stopped() {
     world.clock(stopped.since.0 + OLD, stopped.since.1 + seconds_of(OLD) as i64);
     assert_eq!(world.u(p.market, mkt::LAST_ORACLE), stopped.since.0);
 
-    // Bob: a returned deposit, an owed payout and four requests that no price will execute.
+    // Bob: a returned deposit, an owed payout and four requests past their pricing window, which an execution returns.
     let told = world.told(coin, "bob");
     assert_eq!(told.iter().filter(|h| *h == "deposit request: collect" || *h == "redemption request: collect").count(), 2, "{told:?}");
-    assert_eq!(told.iter().filter(|h| h.ends_with("request: cancel")).count(), 4, "{told:?}");
+    assert_eq!(told.iter().filter(|h| h.ends_with("request: execute")).count(), 4, "{told:?}");
     for (holding, owed) in [("deposit request", IN), ("redemption request", world.u(p.request(at("bob"), 12), 184))] {
         let rows = world.holdings(coin, "bob");
         let row = rows.iter().find(|h| h["holding"] == holding && h["send"] == "collect").unwrap();
@@ -63,7 +63,7 @@ fn every_holding_leaves_after_the_price_stopped() {
     for (nonce, word) in [(21, pol::PENDING_DEPOSIT), (22, pol::PENDING_REDEEM), (31, pol::PENDING_DEPOSIT), (32, pol::PENDING_REDEEM)] {
         let amount = world.u(p.request(at("bob"), nonce), 144);
         let (before, held) = (world.u(p.key, word), world.held(&p, "bob"));
-        let cash = world.does(coin, "bob", "cancel", serde_json::json!({ "nonce": nonce }));
+        let cash = world.does(coin, "bob", "execute", serde_json::json!({ "nonce": nonce }));
         let back = if word == pol::PENDING_DEPOSIT { cash } else { world.held(&p, "bob") - held };
         assert_eq!((back, before - world.u(p.key, word)), (amount, amount), "request {nonce}");
     }

@@ -2,7 +2,7 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Whose account a payment goes to, for the three payouts that LpCollected.lean and LpExecuted.lean do not cover:
+  Whose account a payment goes to, for the three payouts that LpAccounts.lean and LpExecuted.lean do not cover:
   `CollectLpRequest`, `CancelLpRequest` and `RedeemResolved`. Each theorem gives the orders of the instruction in their sequence,
   with exact amounts, and says of the account that is paid whom it belongs to: it is a token account of the right mint, it is not
   frozen, and its recorded authority is the user of the request, or the signer whose shares are burned. What cannot be paid stays
@@ -13,7 +13,7 @@
   account can also have a delegate or an authority to close it: no statement here excludes them.
 -/
 import PerpUpG0004.LpTerminal
-import PerpUpG0004.LpCohortSettled
+import PerpUpG0004.LpFigures
 import PerpUpG0004.LpExecuteSteps
 
 set_option autoImplicit false
@@ -21,12 +21,10 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpPayees
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
-open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
+open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpPoolBlock PerpUpG0004.LpStages
 open PerpUpG0004.LpRedeemSteps PerpUpG0004.LpRequestSteps PerpUpG0004.LpPassing PerpUpG0004.LpCancelled PerpUpG0004.LpTerminal
-open PerpUpG0004.LpCollected (role name_at byte_at usable_moved)
-open PerpUpG0004.LpCohortSettled (valuing withdrawals_same)
-open PerpUpG0004.LpExecuteSteps (record_ran)
-open PerpUpG0004.LpBank (nameOf)
+open PerpUpG0004.LpAccounts (role name_at byte_at usable_moved nameOf)
+open PerpUpG0004.LpFigures (valuing)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots)
 
@@ -320,14 +318,14 @@ structure RequestCancelled (s t : SvmState) (arr program owed : UInt64) : Prop w
     (if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then owed else 0)
     (if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then 0 else owed)
 
-instance (arr g c : UInt64) : Silent (cancelling arr g c) := by silent [cancelling]
+instance (arr g : UInt64) : Silent (cancelling arr g) := by silent [cancelling]
 
 section
-variable {arr program count : UInt64} {s z : SvmState}
+variable {arr program : UInt64} {s z : SvmState}
 
 theorem asset_pays {way token escrow dest mint pool amount : UInt64} {person : Pubkey} (ht : z.readU64 way = token)
     (hp : z.readU64 (way + Way.pool) = pool) (stack : 528 ≤ z.stackSp.toNat) (low : z.stackSp.toNat ≤ way.toNat)
-    (high : way.toNat + 40 ≤ ACC_MEM_LO.toNat) (top : z.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account escrow)
+    (high : way.toNat + 32 ≤ ACC_MEM_LO.toNat) (top : z.stackSp.toNat < ACC_MEM_LO.toNat) (a1 : Account escrow)
     (a2 : Account mint) (a3 : Account dest) (a4 : Account pool)
     (good : amount ≠ 0 → Usable s dest (readPubkey s (mint + 8)) person) :
     Runs (paying s person ⟨token, escrow, mint, dest, pool, amount⟩)
@@ -353,22 +351,22 @@ theorem asset_pays {way token escrow dest mint pool amount : UInt64} {person : P
     the asset's mint, not frozen, with the user that the request records as its authority. If `owed` is the whole amount, no order
     goes out, and an accepted run leaves the request as a receipt over it for the same user. Nothing is assumed about the called
     program. -/
-theorem cancel_orders (i : Input s arr 12) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) :
+theorem cancel_orders (i : Input s arr 11) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) :
     ∃ owed, (owed = 0 ∨ owed = s.readU64 (role s arr 5 + 88 + Req.amount)) ∧
       Runs (paying s (readPubkey s (role s arr 5 + 88 + Req.user)) ⟨role s arr 10, role s arr 7, role s arr 9, role s arr 8,
           role s arr 1, s.readU64 (role s arr 5 + 88 + Req.amount) - owed⟩)
-        (fun t => RequestCancelled s t arr program owed) (cancelLpRequest arr program count) s := by
+        (fun t => RequestCancelled s t arr program owed) (cancelLpRequest arr program) s := by
   suffices all : ∃ owed : { o // o = 0 ∨ o = s.readU64 (role s arr 5 + 88 + Req.amount) },
       Runs (paying s (readPubkey s (role s arr 5 + 88 + Req.user)) ⟨role s arr 10, role s arr 7, role s arr 9, role s arr 8,
           role s arr 1, s.readU64 (role s arr 5 + 88 + Req.amount) - owed.1⟩)
-        (fun t => RequestCancelled s t arr program owed.1) (cancelLpRequest arr program count) s by
+        (fun t => RequestCancelled s t arr program owed.1) (cancelLpRequest arr program) s by
     obtain ⟨g, h⟩ := all
     exact ⟨g.1, g.2, h⟩
   haveI : Nonempty { o // o = 0 ∨ o = s.readU64 (role s arr 5 + 88 + Req.amount) } := ⟨⟨0, .inl rfl⟩⟩
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have ac (j : UInt64) (l : j.toNat < 12) : Account (role s arr j) := i.acc j l
+  have ac (j : UInt64) (l : j.toNat < 11) : Account (role s arr j) := i.acc j l
   have n5 := near (ac 5 (by decide)) top
   rw [cancel_split]
   refine Runs.pass fun x e op => ?_
@@ -378,7 +376,7 @@ theorem cancel_orders (i : Input s arr 12) (own : Near s program) (stack : 4096 
   rw [er]
   clear er op
   have ce := c.uses.room; have ce' := c.uses.low; have w1 := c.low; have w2 := c.high
-  have re (j : UInt64) (l : j.toNat < 12) : e.readU64 (arr + 8 * j) = role s arr j := i.same c.uses.ran j l
+  have re (j : UInt64) (l : j.toNat < 11) : e.readU64 (arr + 8 * j) = role s arr j := i.same c.uses.ran j l
   have two : role s arr 5 ≠ role s arr 1 := fun q => by
     have y := c.request.size
     rw [q, c.pool.2.1] at y
@@ -388,7 +386,7 @@ theorem cancel_orders (i : Input s arr 12) (own : Near s program) (stack : 4096 
   have ek : e.readU8 (role s arr 5 + 88 + Req.kind) = s.readU8 (role s arr 5 + 88 + Req.kind) := c.uses.byte n5.2 (by decide)
   have eu : readPubkey e (role s arr 5 + 88 + Req.user) = readPubkey s (role s arr 5 + 88 + Req.user) :=
     c.uses.name n5.2 (by decide)
-  have named (j : UInt64) (l : j.toNat < 12) : readPubkey e (role s arr j + 8) = nameOf s arr j :=
+  have named (j : UInt64) (l : j.toNat < 11) : readPubkey e (role s arr j + 8) = nameOf s arr j :=
     c.uses.name (near (ac j l) top).1 (by decide)
   suffices back : ∃ owed : { o // o = 0 ∨ o = s.readU64 (role s arr 5 + 88 + Req.amount) },
         Runs (paying s (readPubkey s (role s arr 5 + 88 + Req.user)) ⟨role s arr 10, role s arr 7, role s arr 9,
@@ -447,7 +445,6 @@ theorem cancel_orders (i : Input s arr 12) (own : Near s program) (stack : 4096 
     have o8 : (way + Way.pool).toNat = way.toNat + 8 := plus (n := 8) (by simp; omega)
     have o16 : (way + Way.owner).toNat = way.toNat + 16 := plus (n := 16) (by simp; omega)
     have o24 : (way + Way.request).toNat = way.toNat + 24 := plus (n := 24) (by simp; omega)
-    have o32 : (way + Way.lot).toNat = way.toNat + 32 := plus (n := 32) (by simp; omega)
     have rz := record_ran rec' c.pool_ c.request_ (ac 1 (by decide)) (ac 5 (by decide))
     have noted := (record_noted rec' c.pool_ c.request_ (ac 1 (by decide)) (ac 5 (by decide)) (i.apart 1 5 (by decide) (by decide))
       two).2
@@ -460,11 +457,10 @@ theorem cancel_orders (i : Input s arr 12) (own : Near s program) (stack : 4096 
     obtain ⟨ry, still⟩ := pay.2 _ _ ey
     have mem := still (by rcases whole with k | k; exact absurd k n; rw [k, UInt64.sub_self])
     have all := rz.trans ry
-    have back {q : UInt64} (g1 : way.toNat ≤ q.toNat) (g2 : q.toNat + 8 ≤ way.toNat + 40) : y.readU64 q = e.readU64 q :=
+    have back {q : UInt64} (g1 : way.toNat ≤ q.toNat) (g2 : q.toNat + 8 ≤ way.toNat + 32) : y.readU64 q = e.readU64 q :=
       all.r64 (by omega) (by omega)
     have shut := ended_ok et ((back (by omega) (by omega)).trans c.request_) ((back (by omega) (by omega)).trans c.owner)
-      ((back (by omega) (by omega)).trans c.lot_) (ac 11 (by decide)) (ac 5 (by decide)) (ac 6 (by decide))
-      (i.apart 11 6 (by decide) (by decide)) (i.apart 5 6 (by decide) (by decide)) (i.apart 11 5 (by decide) (by decide))
+      (ac 5 (by decide)) (ac 6 (by decide)) (i.apart 5 6 (by decide) (by decide))
     have o := noted fun k => n (both k)
     have a5 := ac 5 (by decide)
     have l5 := a5.1
@@ -472,15 +468,11 @@ theorem cancel_orders (i : Input s arr 12) (own : Near s program) (stack : 4096 
     have oy : y.readU8 (role s arr 5 + 88 + Req.state) = 3 := (byte_at sy a5 (by decide)).trans o.collectible
     have st : Same (role s arr 5) y t := fun b k => by
       have k1 := k.1; have k2 := k.2.1; have k3 := k.2.2
-      refine shut.rest b (fun ne => ?_) (fun z => absurd (oy.symm.trans z) (by decide)) ?_
-      · rcases i.apart 11 5 (by decide) (by decide) with q | q | q
-        · exact absurd q ne
-        · change (role s arr 11).toNat + 10328 ≤ (role s arr 5).toNat at q; omega
-        · change (role s arr 5).toNat + 10328 ≤ (role s arr 11).toNat at q; omega
-      · rcases i.apart 6 5 (by decide) (by decide) with q | q | q
-        · have := congrArg UInt64.toNat (show role s arr 6 = role s arr 5 from q); omega
-        · change (role s arr 6).toNat + 10328 ≤ (role s arr 5).toNat at q; omega
-        · change (role s arr 5).toNat + 10328 ≤ (role s arr 6).toNat at q; omega
+      refine shut.rest b (fun z => absurd (oy.symm.trans z) (by decide)) ?_
+      rcases i.apart 6 5 (by decide) (by decide) with q | q | q
+      · have := congrArg UInt64.toNat (show role s arr 6 = role s arr 5 from q); omega
+      · change (role s arr 6).toNat + 10328 ≤ (role s arr 5).toNat at q; omega
+      · change (role s arr 5).toNat + 10328 ≤ (role s arr 6).toNat at q; omega
     have sw := sy.trans st
     rw [← eq, ← em]
     exact ⟨(byte_at sw a5 (by decide)).trans o.collectible, (name_at sw a5 (by decide)).trans o.user,
@@ -569,12 +561,6 @@ theorem pass_acc {α γ : Type} [Nonempty γ] {F : γ → List Calls} {R : γ �
   obtain ⟨g, h⟩ := h
   exact ⟨g, next_acc h⟩
 
-theorem opens_slots {n : Nat} {p : UInt64} {js : List UInt64} {s : SvmState} {arr : UInt64} (l : p.toNat < n)
-    (lj : ∀ j ∈ js, j.toNat < n) : ∀ y, Opens s arr p js y → Slots s arr n y := by
-  rintro y (rfl | ⟨j, m, rfl⟩)
-  · exact ⟨p, l, rfl⟩
-  · exact ⟨j, lj j m, rfl⟩
-
 /-- **The redemption in a resolved market.** Whether it fails or not, it makes the orders of `redeeming` in this sequence and no
     other; a run that fails may stop early. The only payment to a person goes to account 15. When the burn is ordered, which is
     the order before it, this is an unfrozen token account of the quote mint with the signer as its authority. That the payment is
@@ -654,8 +640,8 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
   have e3 := reads tp
   rw [e3]
   rw [e3] at tp
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
-  have n72 : PoolVal.block.toNat = 72 := rfl
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+  have n56 : PoolVal.block.toNat = 56 := rfl
   have r4 := g3.ran.trans us.ran
   have q4 := r4.room; have q4' := r4.low
   have vals := values_ok rv (by omega) (by

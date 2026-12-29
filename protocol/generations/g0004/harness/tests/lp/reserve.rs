@@ -1,22 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// The reference model of `../../model/redeem.mjs` against the compiled program, on real pools: a pool of 1,000 with a
+// The reference model of `../../model/redeem.mjs` against the compiled program: its committed vectors, written into the
+// accounts of a pool, and real pools: a pool of 1,000 with a
 // position worth nothing, 33, 66 and 132, the last one about the matcher's limit, at both ends of the trading fee. The
 // matcher's limit follows from the capital at the graduation, so these pools start from a curve of that size. The model
-// is asked with what the accounts hold at the execution, so it decides and the program has to agree to the atom.
+// is asked with what `expected_money` calculates from the accounts, so it decides and the program has to agree to the
+// atom.
 
 impl World {
-    /// The model's answer for a redemption from this pool as it stands after the settlement and the refresh.
+    /// The model's answer for a redemption from this pool if it is executed now.
     fn model(&self, p: &Pool, shares: u64, flags: u8) -> serde_json::Value {
-        let mut world = self.clone();
-        world.settles(p);
-        world.refresh(p, p.portfolio);
-        let m = world.money(p);
-        let contracts = world.contracts(p, p.portfolio);
+        let m = self.expected_money(p).expect("a refresh");
         let case = serde_json::json!({
             "state": { "capital": m.free.to_string(), "locked": m.locked.to_string(), "margin": m.im.to_string(), "profit": m.profit.to_string(),
-                "contracts": contracts.to_string(), "mark": world.mark(p).to_string(), "supply": world.total(p).to_string() },
+                "contracts": self.stands_for(p, p.portfolio).to_string(), "mark": self.mark(p).to_string(), "supply": self.total(p).to_string() },
             "order": { "shares": shares.to_string(), "flags": flags }, "reserveBps": reserve_bps().to_string(),
         });
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../model/redeem.mjs");
@@ -31,6 +29,13 @@ impl World {
         self.priced_round(p);
         let told = self.model(p, shares, flags);
         let (cash, held, total) = (self.tokens(quote_of("carol")), self.held(p, "carol"), self.total(p));
+        if told["waits"].as_bool().unwrap() {
+            self.refused("not all of it is free", self.ix_execute(p, request), &[], "Wrapper", ERR_NOT_FREE);
+            self.ok("ExecuteLpRequest", self.ix_execute_by(p, "carol", request), &[&wallet("carol")]);
+            let got = (self.tokens(quote_of("carol")) - cash, self.held(p, "carol") - held);
+            assert_eq!(got, (0, shares), "{told}");
+            return got;
+        }
         self.executes(p, request);
         let got = (self.tokens(quote_of("carol")) - cash, self.held(p, "carol") - held);
         let expected = if told["returned"].is_null() { (number(&told["pay"]), number(&told["kept"])) } else { (0, shares) };
@@ -64,6 +69,92 @@ impl World {
             self.trade(p, "tom", true, false, quantity);
             self.refresh(p, p.portfolio);
         }
+    }
+}
+
+/// Every committed vector of the reserve this program was built with: its state is written into the accounts of a
+/// pool between the request and the execution, and the program has to give what the vector says.
+#[test]
+fn the_program_gives_what_the_vectors_say() {
+    let all: serde_json::Value = serde_json::from_str(include_str!("../../../model/redeem-vectors.json")).unwrap();
+    let set = all.as_array().unwrap().iter().find(|set| u128::from(set["reserveBps"].as_u64().unwrap()) == reserve_bps()).expect("vectors of this reserve");
+    let cases = set["cases"].as_array().unwrap();
+    let (flat, flat_pool) = World::graduated();
+    let (positioned, positioned_pool) = World::positioned(50_000_000);
+    let (mut run, mut paid) = (0, 0);
+    let mut returned: std::collections::BTreeMap<String, u64> = Default::default();
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let word = |field: &str| case[field].as_u64().unwrap_or_else(|| panic!("{name}: {field}"));
+        let [capital, supply, contracts, mark, shares, min_out] = ["capital", "supply", "contracts", "mark", "shares", "minOut"].map(word);
+        let (mut world, p) = if contracts == 0 { (flat.clone(), flat_pool) } else { (positioned.clone(), positioned_pool) };
+        let (mint, carols) = (world.share_mint(&p), world.shares(&p, "carol"));
+        world.patch_u64(mint, 36, supply);
+        world.patch_u64(carols, 64, shares);
+        let request = world.requests_redemption(&p, &Redemption { min_out, flags: u8::try_from(word("flags")).unwrap(), ..redemption("carol", shares) });
+        world.priced_round(&p);
+        assert_eq!(world.mark(&p), mark, "{name}");
+        world.patch_u64(p.portfolio, pfl::CAPITAL, capital);
+        for at in [pfl::LOCKED, pfl::IM] { world.patch_u64(p.portfolio, at, 0); }
+        if contracts > 0 {
+            let l = world.position(&p, p.portfolio).expect("a position");
+            let (leg, side) = (pfl::LEGS + usize::from(l.place) * pfl::LEG, 8 * usize::from(l.side - 1));
+            // No minimum margin, no unpaid gain, and the position settled at the current price.
+            world.patch_u64(p.market, 256, 0);
+            for at in [320 + side, 336 + side] { world.patch_u64(p.market, at, contracts); }
+            let k = world.u(p.market, 304 + side);
+            for (at, value) in [(48, contracts), (56, k), (64, 0), (72, 0), (80, 0), (88, 0)] { world.patch_u64(p.portfolio, leg + at, value); }
+        }
+        world.patch_u64(p.market, mkt::REWARD, 0);
+        world.patch_u64(p.key, pol::FEE_CARRY, 0);
+        world.patch_u64(vault(), 64, 1_000_000 * USDC);
+        let (cash, held, total) = (world.tokens(quote_of("carol")), world.held(&p, "carol"), world.total(&p));
+        let told = &case["expected"];
+        if told["waits"].as_bool().unwrap() {
+            world.refused(name, world.ix_execute(&p, request), &[], "Wrapper", ERR_NOT_FREE);
+            *returned.entry("waits".to_string()).or_default() += 1;
+            run += 1;
+            continue;
+        }
+        if case["byOwner"].as_bool().unwrap() {
+            world.ok("ExecuteLpRequest", world.ix_execute_by(&p, "carol", request), &[&wallet("carol")]);
+        } else { world.executes(&p, request); }
+        let number = |field: &str| told[field].as_u64().unwrap_or_else(|| panic!("{name}: {field}"));
+        let expected = match told["returned"].as_str() {
+            None => (number("pay"), number("kept")),
+            Some(why) => { *returned.entry(why.to_string()).or_default() += 1; (0, shares) }
+        };
+        assert_eq!((world.tokens(quote_of("carol")) - cash, world.held(&p, "carol") - held), expected, "{name}");
+        assert_eq!(total - world.total(&p), shares - expected.1, "{name}");
+        run += 1;
+        paid += u64::from(expected.0 > 0);
+    }
+    println!("[coverage] reserve {}: {run} of {} vectors executed, {paid} with a payment, returned: {returned:?}", reserve_bps(), cases.len());
+    assert_eq!(run, cases.len());
+}
+
+/// One raw unit of four with three contracts outstanding stands for one contract, not for none: the reserve is that of
+/// the contract, for a pool on either side.
+#[test]
+fn a_scaled_position_is_reserved_for_rounded_up() {
+    for pool_sells in [true, false] {
+        let (mut world, p) = World::graduated();
+        world.all_to_carol(&p);
+        world.trader("tom", 1_000 * USDC);
+        world.priced_round(&p);
+        world.trade(&p, "tom", pool_sells, false, world.capacity(&p) / 4);
+        world.refresh(&p, p.portfolio);
+        let l = world.position(&p, p.portfolio).unwrap();
+        assert_eq!(l.side, if pool_sells { 2 } else { 1 });
+        let side = 8 * usize::from(l.side - 1);
+        world.patch_u64(p.market, 256, 0);
+        world.patch_u64(p.market, 320 + side, 3);
+        world.patch_u64(p.market, 336 + side, 4);
+        world.patch_u64(p.portfolio, pfl::LEGS + usize::from(l.place) * pfl::LEG + 48, 1);
+        assert_eq!(world.stands_for(&p, p.portfolio), 1);
+        let all = world.total(&p);
+        let (paid, kept) = world.redeems_as_the_model_says(&p, all, TAKE_FREE, 1);
+        assert!(paid > 0 && kept > 0, "{paid} {kept}: the one contract holds money back");
     }
 }
 

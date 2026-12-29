@@ -68,7 +68,8 @@ fn a_redemption_with_a_position_pays_what_is_free_and_returns_the_rest() {
     let all = world.requests_redemption(&p, &Redemption { flags: ACCEPT_ZERO, ..redemption("carol", shares) });
     world.priced_round(&p);
     let (cash, capital) = (world.tokens(quote_of("carol")), world.capital(&p));
-    world.executes(&p, all);
+    world.refused("not all of it is free", world.ix_execute(&p, all), &[], "Wrapper", ERR_NOT_FREE);
+    world.ok("ExecuteLpRequest", world.ix_execute_by(&p, "carol", all), &[&wallet("carol")]);
     assert_eq!((world.tokens(quote_of("carol")) - cash, world.held(&p, "carol"), world.capital(&p)), (0, shares, capital), "all or nothing");
 
     let request = world.requests_redemption(&p, &redemption("carol", shares));

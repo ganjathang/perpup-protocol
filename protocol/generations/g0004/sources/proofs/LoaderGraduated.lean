@@ -14,9 +14,8 @@ set_option autoImplicit false
 namespace PerpUpG0004.Loader.Verifier
 
 open LeanSVM LeanSVM.Verify PerpUpG0003.Steps PerpUpG0004.Loader PerpUpG0004.Verifier
-open PerpUpG0004.LpBank PerpUpG0004.LpHistory PerpUpG0004.VerifierReads
-open PerpUpG0004.LpCollected (role)
-open PerpUpG0004.LpAddress (Place)
+open PerpUpG0004.LpStored PerpUpG0004.LpHistory PerpUpG0004.VerifierReads
+open PerpUpG0004.LpAccounts (role nameOf)
 
 variable {x : Instr}
 
@@ -57,15 +56,12 @@ theorem image_later {s t : SvmState} {a : UInt64} {k : Nat} (w : Went k s t) (lo
 
 /-- **The pool of an accepted graduation is a fresh one.** If the Verifier accepts an instruction whose data begins with the byte 0,
     then in the accounts that the chain stores, the pool (account 2) with the release escrow (account 12) and the program that the
-    release (account 0) names as its Wrapper is `Fresh`: nothing locked, no epoch, nothing unpaid, the escrow the pool's own.
+    release (account 0) names as its Wrapper is `Fresh`: its reserved words are zero, and the escrow is the pool's own.
 
-    Three things are premises, because the Verifier does not look at them: the share mint that the Curve names is not the release
-    escrow, no lot of this pool holds shares yet, and no record of an epoch stands at an address of this pool. -/
+    One thing is a premise, because the Verifier does not look at it: the share mint that the Curve names is not the release
+    escrow. -/
 theorem graduated_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok u t)
-    (op : byteArrayRead x.data 0 = 0) (shares : byteArrayReadPubkey x.data Dat.shareMint.toNat ≠ x.key 12)
-    (none : ∀ k, ¬ Live (byteArrayReadPubkey (x.account 0).data Rel.wrapper.toNat) (x.key 2) (bankOf x.chain k))
-    (blank : ∀ n k, Place (byteArrayReadPubkey (x.account 0).data Rel.wrapper.toNat) (x.key 2) n k →
-      ¬ Record (byteArrayReadPubkey (x.account 0).data Rel.wrapper.toNat) n (bankOf x.chain k)) :
+    (op : byteArrayRead x.data 0 = 0) (shares : byteArrayReadPubkey x.data Dat.shareMint.toNat ≠ x.key 12) :
     Fresh (byteArrayReadPubkey (x.account 0).data Rel.wrapper.toNat) (x.key 2) (x.key 12) (bankOf x.chain) := by
   rcases from_loader b with r | r
   · exact absurd h (r u t)
@@ -119,9 +115,7 @@ theorem graduated_on_chain (b : x.Small) {u : Unit} {t : SvmState} (h : entrypoi
       still := seen wc 2 (by decide)
       escrow := ⟨(), sd, C.escrow⟩
       till := seen wd 12 (by decide)
-      owner := named wd 2 (by decide)
-      none := none
-      blank := blank }
+      owner := named wd 2 (by decide) }
     · have e : (s.readU64 (arr + 8 * 0) + 88 + Rel.wrapper).toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 + Rel.wrapper.toNat := by
         rw [plus (by omega), o88]
       rw [listed wa 0 (by decide), wa.key (by omega) (by omega)]

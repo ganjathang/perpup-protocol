@@ -117,144 +117,40 @@ theorem quotient_up_exact (a b d : UInt64) (hd : 0 < d.toNat) (fits : a.toNat * 
 
 /-! ### Formulas over natural numbers -/
 
-/-- Shares paid at once out of `x`. -/
-def payable (x A T E Q : Nat) : Nat := if E = 0 then x else min x (x * Q * T / (A * E))
+/-- What stays in the pool for a position of value `V`: 3.33 times the value, rounded up. -/
+def reserveOf (V : Nat) : Nat := (V * 33300 + 9999) / 10000
+
+/-- The free quote: capital `F`, as far as equity `E` stays above the margin `I` and above the reserve `K`. -/
+def available (F E I K : Nat) : Nat := min (min F (E - I)) (E - K)
+
+/-- Shares that end out of `x`. -/
+def burnable (x T E Q : Nat) : Nat := if E = 0 then x else min x (Q * T / E)
+
+/-- The exit fee on a payment of `g` for `b` of `T` shares: 0.2 %, rounded up, and none for the last share. -/
+def feeOf (g b T : Nat) : Nat := if b = T then 0 else (g * 20 + 9999) / 10000
 
 /-- Shares minted, or 0 for a return. -/
-def minted (amount minOut T base R : Nat) : Nat :=
-  if T = 0 ∨ base = 0 ∨ base < 20 * R ∨ 2 ^ 64 ≤ T + amount * T / base ∨ amount * T / base < minOut then 0
+def minted (amount minOut T base : Nat) : Nat :=
+  if T = 0 ∨ base = 0 ∨ 2 ^ 64 ≤ T + amount * T / base ∨ amount * T / base < minOut then 0
   else amount * T / base
 
 /-- The same from equity, pending profit and the market's buffer. A sum that does not fit 64 bits sends
     everything back. -/
-def mintedAt (amount minOut T E R B : Nat) : Nat := if 2 ^ 64 ≤ E + R + B then 0 else minted amount minOut T (E + R + B) R
+def mintedAt (amount minOut T E R B : Nat) : Nat := if 2 ^ 64 ≤ E + R + B then 0 else minted amount minOut T (E + R + B)
 
 def costOf (m base T : Nat) : Nat := (m * base + T - 1) / T
 
-def available (F E I : Nat) : Nat := if I > E / 5 then 0 else min F (E - 5 * I)
+/-- What the `m` new shares are worth right after a deposit that costs `c`, in a pool that had the equity `E` for `T` shares. The
+    program computes with words, so an equity that does not fit counts as the largest one. -/
+def worthAfter (m c T E : Nat) : Nat := m * min (E + c) (2 ^ 64 - 1) / (T + m)
+
+/-- What a deposit costs who leaves at once: the cost less what leaving would pay, the exit fee included. -/
+def lossOf (m c T E : Nat) : Nat := c - worthAfter m c T E + feeOf (worthAfter m c T E) m (T + m)
 
 def lpPart (W c : Nat) : Nat := (W * 8000 + c) / 10000
 def carryOf (W c : Nat) : Nat := (W * 8000 + c) % 10000
 
-def lotDue (start lock total quote : Nat) : Nat := quote * (start + lock) / total - quote * start / total
-
-/-! ### TH-20: the multiword quotient -/
-
-theorem fits_exact (terms trial : UInt64) (s : SvmState) :
-    productFits terms trial s = .ok (decide (
-      ((s.readU64 (terms + 8)).toNat * 2 ^ 64 + (s.readU64 (terms + 0)).toNat) * trial.toNat
-        ≤ (s.readU64 (terms + 32)).toNat * 2 ^ 128 + (s.readU64 (terms + 24)).toNat * 2 ^ 64
-          + (s.readU64 (terms + 16)).toNat)) s := by
-  show SvmStep.ok _ s = _
-  congr 1
-  generalize s.readU64 (terms + 8) = dH
-  generalize s.readU64 (terms + 0) = dL
-  generalize s.readU64 (terms + 32) = nH
-  generalize s.readU64 (terms + 24) = nM
-  generalize s.readU64 (terms + 16) = nL
-  have e1 := product_exact dL trial
-  have e2 := product_exact dH trial
-  have b1 := (productHigh dL trial).toNat_lt
-  have b2 := (dH * trial).toNat_lt
-  have b3 := (dL * trial).toNat_lt
-  have b4 := nM.toNat_lt
-  have b5 := nL.toNat_lt
-  have top : (productHigh dH trial).toNat ≤ 2 ^ 64 - 2 := by
-    have t := dH.toNat_lt
-    have u := trial.toNat_lt
-    have : dH.toNat * trial.toNat ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) := Nat.mul_le_mul (by omega) (by omega)
-    omega
-  have split : (dH.toNat * 2 ^ 64 + dL.toNat) * trial.toNat = dH.toNat * trial.toNat * 2 ^ 64 + dL.toNat * trial.toNat := by
-    rw [Nat.add_mul]; congr 1; ac_rfl
-  rw [split, ← e1, ← e2, Bool.eq_iff_iff]
-  simp only [wideLe, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, UInt64.lt_iff_toNat_lt,
-    UInt64.le_iff_toNat_le, ← UInt64.toNat_inj, UInt64.toNat_add]
-  generalize (productHigh dL trial).toNat = p1 at *
-  generalize (productHigh dH trial).toNat = p2 at *
-  generalize (dH * trial).toNat = q2 at *
-  generalize (dL * trial).toNat = q1 at *
-  generalize nH.toNat = n2 at *
-  generalize nM.toNat = n1 at *
-  generalize nL.toNat = n0 at *
-  by_cases c : (q2 + p1) % 2 ^ 64 < p1
-  · simp only [c, ite_true, UInt64.toNat_one]
-    rw [Nat.mod_eq_of_lt (by omega : p2 + 1 < 2 ^ 64)]
-    omega
-  · simp only [c, ite_false, UInt64.toNat_zero, Nat.add_zero]
-    rw [Nat.mod_eq_of_lt (by omega : p2 < 2 ^ 64)]
-    omega
-
-/-- The search returns the largest value of its range that fits, and leaves the state alone. -/
-theorem search_exact (terms : UInt64) (s : SvmState) (D N : Nat)
-    (hD : D = (s.readU64 (terms + 8)).toNat * 2 ^ 64 + (s.readU64 (terms + 0)).toNat)
-    (hN : N = (s.readU64 (terms + 32)).toNat * 2 ^ 128 + (s.readU64 (terms + 24)).toNat * 2 ^ 64
-      + (s.readU64 (terms + 16)).toNat) :
-    ∀ (n : Nat) (low high : UInt64), high.toNat - low.toNat = n → low.toNat ≤ high.toNat → D * low.toNat ≤ N →
-      ∃ q : UInt64, searchQuotient terms low high s = .ok q s ∧ q.toNat ≤ high.toNat ∧ D * q.toNat ≤ N
-        ∧ (q.toNat = high.toNat ∨ N < D * (q.toNat + 1)) := by
-  intro n
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-    intro low high hn hle fit
-    by_cases h : low < high
-    · have up := search_up h
-      have down := search_down h
-      have hl : low.toNat < high.toNat := h
-      have hg : (high - low).toNat = high.toNat - low.toNat := UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h)
-      have hd : ((high - low) / 2).toNat = (high.toNat - low.toNat) / 2 := by rw [UInt64.toNat_div, hg]; rfl
-      have ht : (high - (high - low) / 2).toNat = high.toNat - (high.toNat - low.toNat) / 2 := by
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hd]
-      have unfolded : searchQuotient terms low high s =
-          (match productFits terms (high - (high - low) / 2) s with
-            | .ok b t => (if b = true then searchQuotient terms (high - (high - low) / 2) high
-                else searchQuotient terms low (high - (high - low) / 2 - 1)) t
-            | .err e t => .err e t) := by
-        rw [searchQuotient]
-        simp only [h, dite_true]
-        rfl
-      rw [unfolded, fits_exact, ← hD, ← hN]
-      simp only [decide_eq_true_eq]
-      generalize hT : high - (high - low) / 2 = trial at *
-      by_cases f : D * trial.toNat ≤ N
-      · simp only [f, ite_true]
-        exact ih _ (by omega) trial high rfl (by omega) f
-      · simp only [f, ite_false]
-        have hm : (trial - 1).toNat = trial.toNat - 1 :=
-          UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by change 1 ≤ _; omega))
-        obtain ⟨q, r, b, c, e⟩ := ih _ (by omega) low (trial - 1) rfl (by omega) fit
-        refine ⟨q, r, by omega, c, Or.inr ?_⟩
-        rcases e with e | e
-        · rw [e, hm, Nat.sub_add_cancel (by omega)]
-          omega
-        · exact e
-    · have eq : low.toNat = high.toNat := Nat.le_antisymm hle (Nat.le_of_not_lt h)
-      refine ⟨low, ?_, hle, fit, Or.inl eq⟩
-      rw [searchQuotient]
-      simp only [h, dite_false]
-      rfl
-
-theorem quotient_of_search {D N q x : Nat} (hD : 0 < D) (le : q ≤ x) (fit : D * q ≤ N) (last : q = x ∨ N < D * (q + 1)) :
-    q = min x (N / D) := by
-  have a : q ≤ N / D := by rw [Nat.le_div_iff_mul_le hD, Nat.mul_comm]; exact fit
-  rcases last with e | l
-  · omega
-  · have b : N / D < q + 1 := by rw [Nat.div_lt_iff_lt_mul hD, Nat.mul_comm]; exact l
-    omega
-
-theorem word_apart (t : SvmState) (p i j v : UInt64) (room : p.toNat + 40 < 2 ^ 64)
-    (hi : i.toNat ≤ 32) (hj : j.toNat ≤ 32) (apart : i.toNat + 8 ≤ j.toNat ∨ j.toNat + 8 ≤ i.toNat) :
-    (t.writeU64 (p + i) v).readU64 (p + j) = t.readU64 (p + j) := by
-  have at_ (k : UInt64) (hk : k.toNat ≤ 32) : (p + k).toNat = p.toNat + k.toNat := by
-    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by omega)
-  have end_ (k : UInt64) (hk : k.toNat ≤ 32) : (p + k + 8).toNat = p.toNat + k.toNat + 8 := by
-    rw [UInt64.toNat_add, at_ k hk]
-    exact Nat.mod_eq_of_lt (by change p.toNat + k.toNat + 8 < _; omega)
-  apply SvmState.readU64_writeU64_disjoint
-  · simp only [UInt64.le_iff_toNat_le, at_ i hi, at_ j hj]
-    rw [end_ i hi, end_ j hj]
-    omega
-  · rw [UInt64.le_iff_toNat_le, at_ i hi]; change _ ≤ 2 ^ 64 - 9; omega
-  · rw [UInt64.le_iff_toNat_le, at_ j hj]; change _ ≤ 2 ^ 64 - 9; omega
+/-! ### Comparison of products -/
 
 theorem wide_le_exact (aH aL bH bL : UInt64) :
     wideLe aH aL bH bL = decide (aH.toNat * 2 ^ 64 + aL.toNat ≤ bH.toNat * 2 ^ 64 + bL.toNat) := by
@@ -265,164 +161,24 @@ theorem wide_le_exact (aH aL bH bL : UInt64) :
     UInt64.le_iff_toNat_le, ← UInt64.toNat_inj]
   omega
 
-/-- The numerator as the program stores it: three words of `x x (Q x T)`. -/
-theorem numerator_exact (x rH rL middle : UInt64) (hm : middle = x * rH + productHigh x rL) :
-    (productHigh x rH + (if middle < productHigh x rL then 1 else 0)).toNat * 2 ^ 128 + middle.toNat * 2 ^ 64 + (x * rL).toNat
-      = x.toNat * (rH.toNat * 2 ^ 64 + rL.toNat) := by
-  have e1 := product_exact x rL
-  have e2 := product_exact x rH
-  have b1 := (productHigh x rL).toNat_lt
-  have b2 := (x * rH).toNat_lt
-  have top : (productHigh x rH).toNat ≤ 2 ^ 64 - 2 := by
-    have t := x.toNat_lt
-    have u := rH.toNat_lt
-    have : x.toNat * rH.toNat ≤ (2 ^ 64 - 1) * (2 ^ 64 - 1) := Nat.mul_le_mul (by omega) (by omega)
-    omega
-  rw [Nat.mul_add, ← Nat.mul_assoc, ← e1, ← e2]
-  have hn : middle.toNat = ((x * rH).toNat + (productHigh x rL).toNat) % 2 ^ 64 := by rw [hm]; exact UInt64.toNat_add _ _
-  clear e1 e2 hm
-  have c : (middle < productHigh x rL) = (middle.toNat < (productHigh x rL).toNat) := rfl
-  have h : (productHigh x rH + (if middle < productHigh x rL then 1 else 0)).toNat
-      = (productHigh x rH).toNat + (if middle.toNat < (productHigh x rL).toNat then 1 else 0) := by
-    simp only [c]
-    split
-    · rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by change _ + 1 < _; omega)
-    · simp
-  rw [h]
-  generalize (productHigh x rL).toNat = p1 at *
-  generalize (productHigh x rH).toNat = p2 at *
-  generalize (x * rH).toNat = q2 at *
-  generalize (x * rL).toNat = q1 at *
-  generalize middle.toNat = m at *
-  split <;> omega
-
-/-- **TH-20.** `payableShares` succeeds and returns `min(x, floor(x x Q x T / (A x E)))`, and `x` for
-    a pool without equity. Assumed: some ordinary shares exist, and 40 bytes of stack are left. -/
-theorem payable_exact (x A T E Q : UInt64) (s : SvmState) (hA : 0 < A.toNat) (room : 40 ≤ s.stackSp.toNat) :
-    ∃ r t, payableShares x A T E Q s = .ok r t ∧ r.toNat = payable x.toNat A.toNat T.toNat E.toNat Q.toNat := by
-  have al : ((40 : UInt64) + 7) &&& 0xFFFFFFFFFFFFFFF8 = 40 := by decide
-  have hp : (s.stackSp - 40).toNat = s.stackSp.toNat - 40 := UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr room)
-  have sl := s.stackSp.toNat_lt
-  have hroom : (s.stackSp - 40).toNat + 40 < 2 ^ 64 := by omega
-  have den := product_exact A E
-  have ratio := product_exact Q T
-  let p := s.stackSp - 40
-  let c := productHigh x (Q * T)
-  let m := x * productHigh Q T + c
-  let u := (((({ s with stackSp := p }.writeU64 (p + 0) (A * E)).writeU64 (p + 8) (productHigh A E)).writeU64 (p + 16)
-    (x * (Q * T))).writeU64 (p + 24) m).writeU64 (p + 32) (productHigh x (productHigh Q T) + (if m < c then 1 else 0))
-  have body : payableShares x A T E Q s =
-      if (E == 0) = true then .ok x { s with stackSp := p }
-      else if wideLe (productHigh A E) (A * E) (productHigh Q T) (Q * T) = true then .ok x { s with stackSp := p }
-      else if (productHigh A E == 0) = true then .ok (quotient x (Q * T) (A * E)) { s with stackSp := p }
-      else searchQuotient p 0 x u := by
-    unfold payableShares
-    simp only [Bind.bind, SolanaM.bind, stackAlloc, rawStackAlloc, al]
-    split
-    · rfl
-    split
-    · rfl
-    split <;> rfl
-  by_cases hE : E = 0
-  · refine ⟨x, { s with stackSp := p }, ?_, ?_⟩
-    · rw [body]; simp [hE]
-    · subst hE; simp [payable]
-  have hE' : E.toNat ≠ 0 := fun h => hE ((zero_iff E).mpr h)
-  have hD : 0 < A.toNat * E.toNat := Nat.mul_pos hA (Nat.pos_of_ne_zero hE')
-  have hEb : (E == 0) = false := beq_eq_false_iff_ne.mpr hE
-  by_cases hw : wideLe (productHigh A E) (A * E) (productHigh Q T) (Q * T) = true
-  · refine ⟨x, { s with stackSp := p }, ?_, ?_⟩
-    · rw [body]; simp only [hEb, Bool.false_eq_true, ite_false, hw, ite_true]
-    · rw [wide_le_exact, decide_eq_true_eq, den, ratio] at hw
-      have : x.toNat ≤ x.toNat * Q.toNat * T.toNat / (A.toNat * E.toNat) := by
-        rw [Nat.le_div_iff_mul_le hD, Nat.mul_assoc]
-        exact Nat.mul_le_mul_left _ hw
-      simp only [payable, hE', ite_false]
-      omega
-  have hlt : Q.toNat * T.toNat < A.toNat * E.toNat := by
-    rw [wide_le_exact, decide_eq_true_eq, den, ratio] at hw
-    omega
-  by_cases hz : productHigh A E = 0
-  · have dl : (A * E).toNat = A.toNat * E.toNat := by rw [← den, hz]; simp
-    have rl : (Q * T).toNat = Q.toNat * T.toNat := by
-      have := (Q * T).toNat_lt
-      have := (A * E).toNat_lt
-      omega
-    have small : x.toNat * (Q.toNat * T.toNat) / (A.toNat * E.toNat) ≤ x.toNat := by
-      apply Nat.div_le_of_le_mul
-      rw [Nat.mul_comm]
-      exact Nat.mul_le_mul_right _ (Nat.le_of_lt hlt)
-    refine ⟨quotient x (Q * T) (A * E), { s with stackSp := p }, ?_, ?_⟩
-    · rw [body]
-      have hzb : (productHigh A E == 0) = true := beq_iff_eq.mpr hz
-      simp only [hEb, Bool.false_eq_true, ite_false, hw, hzb, ite_true]
-    · have xl := x.toNat_lt
-      rw [quotient_exact _ _ _ (by omega) (by rw [dl, rl]; omega), dl, rl]
-      simp only [payable, hE', ite_false]
-      rw [Nat.mul_assoc]
-      omega
-  · have hzb : (productHigh A E == 0) = false := beq_eq_false_iff_ne.mpr hz
-    have run : payableShares x A T E Q s = searchQuotient p 0 x u := by
-      rw [body]; simp only [hEb, Bool.false_eq_true, ite_false, hw, hzb]
-    have r0 : u.readU64 (p + 0) = A * E := by
-      simp only [u]
-      rw [word_apart _ p 32 0 _ hroom (by decide) (by decide) (by decide), word_apart _ p 24 0 _ hroom (by decide) (by decide) (by decide),
-        word_apart _ p 16 0 _ hroom (by decide) (by decide) (by decide), word_apart _ p 8 0 _ hroom (by decide) (by decide) (by decide),
-        SvmState.readU64_writeU64_same]
-    have r1 : u.readU64 (p + 8) = productHigh A E := by
-      simp only [u]
-      rw [word_apart _ p 32 8 _ hroom (by decide) (by decide) (by decide), word_apart _ p 24 8 _ hroom (by decide) (by decide) (by decide),
-        word_apart _ p 16 8 _ hroom (by decide) (by decide) (by decide), SvmState.readU64_writeU64_same]
-    have r2 : u.readU64 (p + 16) = x * (Q * T) := by
-      simp only [u]
-      rw [word_apart _ p 32 16 _ hroom (by decide) (by decide) (by decide), word_apart _ p 24 16 _ hroom (by decide) (by decide) (by decide),
-        SvmState.readU64_writeU64_same]
-    have r3 : u.readU64 (p + 24) = m := by
-      simp only [u]
-      rw [word_apart _ p 32 24 _ hroom (by decide) (by decide) (by decide), SvmState.readU64_writeU64_same]
-    have r4 : u.readU64 (p + 32) = productHigh x (productHigh Q T) + (if m < c then 1 else 0) := by
-      simp only [u]
-      rw [SvmState.readU64_writeU64_same]
-    have num := numerator_exact x (productHigh Q T) (Q * T) m rfl
-    rw [ratio] at num
-    obtain ⟨q, ok, le, fit, last⟩ := search_exact p u (A.toNat * E.toNat) (x.toNat * (Q.toNat * T.toNat))
-      (by rw [r1, r0]; exact den.symm) (by rw [r4, r3, r2]; exact num.symm) x.toNat 0 x (by simp) (by simp) (by simp)
-    refine ⟨q, u, by rw [run]; exact ok, ?_⟩
-    rw [quotient_of_search hD le fit last]
-    simp only [payable, hE', ite_false, Nat.mul_assoc]
+/-- The program compares two products exactly, also above 64 bits. -/
+theorem products_exact (a b c d : UInt64) :
+    wideLe (productHigh a b) (a * b) (productHigh c d) (c * d) = decide (a.toNat * b.toNat ≤ c.toNat * d.toNat) := by
+  rw [wide_le_exact, product_exact, product_exact]
 
 /-! ### Policy values as numbers -/
 
-theorem reserve_mult : Policy.LP_RESERVE_MULT = 5 := rfl
-theorem profit_share_den : PROFIT_SHARE_DEN = 20 := by decide
+theorem reserve_rate : Policy.LP_RESERVE_POSITION_BPS = 33300 ∧ Policy.LP_EXIT_FEE_BPS = 20 ∧ Policy.BPS = 10000 := by decide
 theorem fee_share : LP_FEE_DEN = 5 ∧ LP_FEE_NUM = 4 ∧ Policy.LP_FEE_SHARE_BPS = 8000 := by decide
 theorem request_slots : Policy.LP_CANCEL_MIN_SLOTS = 286 ∧ Policy.LP_RETURN_SLOTS = 3429 ∧ Policy.LP_OUTAGE_SLOTS = 3429
-    ∧ Policy.LP_EXPIRY_SLOTS = 411429 ∧ Policy.LP_SETTLE_MAX_AGE_SLOTS = 286 := by decide
+    ∧ Policy.LP_PRICE_WINDOW_SLOTS = 1500 := by decide
 
 /-! ### Deposit -/
 
-theorem available_exact (F E I : UInt64) : (availableQuote F E I).toNat = available F.toNat E.toNat I.toNat := by
-  have e5 : (E / 5).toNat = E.toNat / 5 := UInt64.toNat_div _ _
-  by_cases h : I > E / 5
-  · have h' : I.toNat > E.toNat / 5 := by rw [← e5]; exact h
-    simp [availableQuote, available, reserve_mult, h, h']
-  · have h' : ¬ I.toNat > E.toNat / 5 := by rw [← e5]; exact h
-    have el := E.toNat_lt
-    have m5 : (5 * I).toNat = 5 * I.toNat := by
-      rw [UInt64.toNat_mul]; change 5 * I.toNat % 2 ^ 64 = _; exact Nat.mod_eq_of_lt (by omega)
-    have sub : (E - 5 * I).toNat = E.toNat - 5 * I.toNat := by
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), m5]
-    simp only [availableQuote, available, reserve_mult, h, h', ite_false]
-    by_cases l : F ≤ E - 5 * I
-    · have l' := UInt64.le_iff_toNat_le.mp l
-      simp only [UInt64.min_def, l, ite_true]; omega
-    · have l' : ¬ F.toNat ≤ (E - 5 * I).toNat := fun z => l (UInt64.le_iff_toNat_le.mpr z)
-      simp only [UInt64.min_def, l, ite_false]; omega
-
 /-- **TH-23, deposit.** `mintedShares` is the rule of 11.2 in natural numbers. Zero means that the
     whole amount goes back; that includes every result that does not fit 64 bits. -/
-theorem minted_exact (amount minOut T base R : UInt64) :
-    (mintedShares amount minOut T base R).toNat = minted amount.toNat minOut.toNat T.toNat base.toNat R.toNat := by
+theorem minted_exact (amount minOut T base : UInt64) :
+    (mintedShares amount minOut T base).toNat = minted amount.toNat minOut.toNat T.toNat base.toNat := by
   have bl := base.toNat_lt
   have tl := T.toNat_lt
   by_cases hT : T = 0
@@ -432,19 +188,10 @@ theorem minted_exact (amount minOut T base R : UInt64) :
   have hT' : T.toNat ≠ 0 := fun h => hT ((zero_iff T).mpr h)
   have hb' : base.toNat ≠ 0 := fun h => hb ((zero_iff base).mpr h)
   have h0 : (T == 0 || base == 0) = false := by simp [hT, hb]
-  have e20 : (base / 20).toNat = base.toNat / 20 := UInt64.toNat_div _ _
   unfold mintedShares minted
-  simp only [profit_share_den, h0, Bool.false_eq_true, ite_false, hT', hb', false_or]
-  by_cases hR : R > base / 20
-  · have : base.toNat < 20 * R.toNat := by have : R.toNat > base.toNat / 20 := by rw [← e20]; exact hR
-                                           omega
-    simp [hR, this]
-  have hR' : ¬ base.toNat < 20 * R.toNat := by
-    have : ¬ R.toNat > base.toNat / 20 := by rw [← e20]; exact hR
-    omega
+  simp only [h0, Bool.false_eq_true, ite_false, hT', hb', false_or]
   have ex := product_exact amount T
   have hpos := Nat.pos_of_ne_zero hb'
-  simp only [hR, ite_false, hR', false_or]
   by_cases hh : productHigh amount T ≥ base
   · have ge : base.toNat ≤ (productHigh amount T).toNat := UInt64.le_iff_toNat_le.mp hh
     have big : 2 ^ 64 ≤ amount.toNat * T.toNat / base.toNat := by
@@ -494,15 +241,15 @@ theorem deposit_exact (amount minOut T E R B : UInt64) :
     rw [minted_exact, sum2, Nat.mod_eq_of_lt (by omega)]
 
 theorem mintedAt_some {amount minOut T E R B : Nat} (h : mintedAt amount minOut T E R B ≠ 0) :
-    E + R + B < 2 ^ 64 ∧ mintedAt amount minOut T E R B = minted amount minOut T (E + R + B) R := by
+    E + R + B < 2 ^ 64 ∧ mintedAt amount minOut T E R B = minted amount minOut T (E + R + B) := by
   unfold mintedAt at *
   split at h
   · exact absurd rfl h
   · rename_i c; exact ⟨by omega, by simp [c]⟩
 
-theorem minted_bounds {amount minOut T base R : Nat} (h : minted amount minOut T base R ≠ 0) :
-    0 < T ∧ 0 < base ∧ 20 * R ≤ base ∧ T + minted amount minOut T base R < 2 ^ 64
-      ∧ minOut ≤ minted amount minOut T base R ∧ minted amount minOut T base R * base ≤ amount * T := by
+theorem minted_bounds {amount minOut T base : Nat} (h : minted amount minOut T base ≠ 0) :
+    0 < T ∧ 0 < base ∧ T + minted amount minOut T base < 2 ^ 64
+      ∧ minOut ≤ minted amount minOut T base ∧ minted amount minOut T base * base ≤ amount * T := by
   unfold minted at *
   split at h
   · exact absurd rfl h
@@ -513,13 +260,13 @@ theorem minted_bounds {amount minOut T base R : Nat} (h : minted amount minOut T
 
 /-- A deposit never costs more than its amount, never nothing, and never dilutes: the pool's value
     per share does not fall. -/
-theorem cost_bounds {amount minOut T base R : Nat} (h : minted amount minOut T base R ≠ 0) :
-    costOf (minted amount minOut T base R) base T ≤ amount ∧ 0 < costOf (minted amount minOut T base R) base T
-      ∧ minted amount minOut T base R * base ≤ costOf (minted amount minOut T base R) base T * T := by
-  obtain ⟨hT, hb, _, _, _, le⟩ := minted_bounds h
-  have pos : 0 < minted amount minOut T base R * base := Nat.mul_pos (Nat.pos_of_ne_zero h) hb
+theorem cost_bounds {amount minOut T base : Nat} (h : minted amount minOut T base ≠ 0) :
+    costOf (minted amount minOut T base) base T ≤ amount ∧ 0 < costOf (minted amount minOut T base) base T
+      ∧ minted amount minOut T base * base ≤ costOf (minted amount minOut T base) base T * T := by
+  obtain ⟨hT, hb, _, _, le⟩ := minted_bounds h
+  have pos : 0 < minted amount minOut T base * base := Nat.mul_pos (Nat.pos_of_ne_zero h) hb
   unfold costOf
-  generalize minted amount minOut T base R * base = v at *
+  generalize minted amount minOut T base * base = v at *
   have dm := Nat.div_add_mod (v + T - 1) T
   have ml := Nat.mod_lt (v + T - 1) hT
   rw [Nat.mul_comm] at dm
@@ -528,12 +275,12 @@ theorem cost_bounds {amount minOut T base R : Nat} (h : minted amount minOut T b
   rw [Nat.div_lt_iff_lt_mul hT, Nat.succ_mul]
   omega
 
-theorem cost_exact (amount minOut T base R : UInt64) (h : mintedShares amount minOut T base R ≠ 0) :
-    (depositCost (mintedShares amount minOut T base R) base T).toNat
-      = costOf (mintedShares amount minOut T base R).toNat base.toNat T.toNat := by
-  have h' : minted amount.toNat minOut.toNat T.toNat base.toNat R.toNat ≠ 0 := by
+theorem cost_exact (amount minOut T base : UInt64) (h : mintedShares amount minOut T base ≠ 0) :
+    (depositCost (mintedShares amount minOut T base) base T).toNat
+      = costOf (mintedShares amount minOut T base).toNat base.toNat T.toNat := by
+  have h' : minted amount.toNat minOut.toNat T.toNat base.toNat ≠ 0 := by
     rw [← minted_exact]; exact fun z => h ((zero_iff _).mpr z)
-  obtain ⟨hT, _, _, _, _, le⟩ := minted_bounds h'
+  obtain ⟨hT, _, _, _, le⟩ := minted_bounds h'
   have al := amount.toNat_lt
   unfold depositCost costOf
   apply quotient_up_exact _ _ _ hT
@@ -542,11 +289,58 @@ theorem cost_exact (amount minOut T base R : UInt64) (h : mintedShares amount mi
 
 /-! ### Redemption -/
 
-theorem payable_le (x A T E Q : Nat) : payable x A T E Q ≤ x := by
-  unfold payable
+theorem burnable_le (x T E Q : Nat) : burnable x T E Q ≤ x := by
+  unfold burnable
   split
   · exact Nat.le_refl _
   · exact Nat.min_le_left _ _
+
+/-- The reserve the program keeps is the reserve of the rule. The premise fails only for a position worth
+    more than 5.5 times 10^18 units of quote. -/
+theorem reserve_exact (V : UInt64) (fits : V.toNat * 33300 ≤ (2 ^ 64 - 1) * 10000) : (reserveFor V).toNat = reserveOf V.toNat := by
+  unfold reserveFor reserveOf
+  rw [reserve_rate.1, reserve_rate.2.2]
+  have a : (33300 : UInt64).toNat = 33300 := rfl
+  have b : (10000 : UInt64).toNat = 10000 := rfl
+  rw [quotient_up_exact V 33300 10000 (by rw [b]; decide) (by rw [a, b]; exact fits), a, b]
+  omega
+
+/-- What the program takes for free is the rule, for the reserve as the program computes it. -/
+theorem available_exact (F E I V : UInt64) :
+    (availableQuote F E I V).toNat = available F.toNat E.toNat I.toNat (reserveFor V).toNat := by
+  unfold availableQuote available
+  generalize reserveFor V = K
+  have low (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
+    by_cases l : a ≤ b
+    · have l' := UInt64.le_iff_toNat_le.mp l
+      simp only [UInt64.min_def, l, ite_true]; omega
+    · have l' : ¬ a.toNat ≤ b.toNat := fun z => l (UInt64.le_iff_toNat_le.mpr z)
+      simp only [UInt64.min_def, l, ite_false]; omega
+  have sub {a b : UInt64} (h : ¬ b > a) : (a - b).toNat = a.toNat - b.toNat :=
+    UInt64.toNat_sub_of_le _ _ (UInt64.not_lt.mp h)
+  have over {a b : UInt64} (h : b > a) : a.toNat < b.toNat := h
+  by_cases k : K > E
+  · have := over k; simp only [k, ite_true]; change 0 = _; omega
+  by_cases i : I > E
+  · have := over i
+    simp only [k, i, ite_true, ite_false, low, sub k]; change min 0 _ = _; omega
+  · simp only [k, i, ite_false, low, sub k, sub i]
+
+/-- What is free is part of the capital, and with the margin or the reserve it is at most the equity. -/
+theorem available_bounds (F E I K : Nat) : available F E I K ≤ F ∧ available F E I K ≤ E - I ∧ available F E I K ≤ E - K := by
+  unfold available; omega
+
+/-- **TH-20.** `burnedShares` is `min(x, floor(Q x T / E))`, and `x` for a pool without equity. -/
+theorem burned_exact (x T E Q : UInt64) (within : Q.toNat ≤ E.toNat) :
+    (burnedShares x T E Q).toNat = burnable x.toNat T.toNat E.toNat Q.toNat := by
+  unfold burnedShares burnable
+  by_cases z : E = 0
+  · simp [z]
+  have z' : E.toNat ≠ 0 := fun h => z ((zero_iff E).mpr h)
+  have small : Q.toNat * T.toNat / E.toNat ≤ T.toNat := Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ within)
+  have q := quotient_exact Q T E (Nat.pos_of_ne_zero z') (by have := T.toNat_lt; omega)
+  simp only [beq_iff_eq, z, z', ite_false, UInt64.min_def, UInt64.le_iff_toNat_le, q]
+  split <;> omega
 
 theorem floor_share_le {x T : Nat} (v : Nat) (h : x ≤ T) : x * v / T ≤ v := by
   rcases Nat.eq_zero_or_pos T with z | p
@@ -560,40 +354,55 @@ theorem share_exact (x v T : UInt64) (hT : 0 < T.toNat) (h : x.toNat ≤ T.toNat
   have := v.toNat_lt
   exact quotient_exact _ _ _ hT (by omega)
 
-/-- **TH-21, first sentence.** The payment of a redemption is at most the available quote. -/
-theorem payment_le_available (x A T E Q : Nat) (hx : x ≤ A) : payable x A T E Q * E / T ≤ Q := by
-  rcases Nat.eq_zero_or_pos T with z | hT
-  · subst z; simp
+/-- **TH-21, first sentence.** What the burned shares are worth is at most what is free. -/
+theorem payment_le_available (x T E Q : Nat) : burnable x T E Q * E / T ≤ Q := by
   rcases Nat.eq_zero_or_pos E with z | hE
   · subst z; simp
-  rcases Nat.eq_zero_or_pos A with z | hA
-  · have := payable_le x A T E Q
-    have : payable x A T E Q = 0 := by omega
-    simp [this]
-  have p : payable x A T E Q ≤ x * Q * T / (A * E) := by
-    unfold payable
+  have p : burnable x T E Q ≤ Q * T / E := by
+    unfold burnable
     simp only [Nat.pos_iff_ne_zero.mp hE, ite_false]
     exact Nat.min_le_right _ _
-  have a := Nat.le_trans (Nat.mul_le_mul_right (A * E) p) (Nat.div_mul_le_self _ _)
-  have b : A * (payable x A T E Q * E) ≤ A * (T * Q) := by
-    calc A * (payable x A T E Q * E) = payable x A T E Q * (A * E) := by ac_rfl
-      _ ≤ x * Q * T := a
-      _ ≤ A * Q * T := Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ hx)
-      _ = A * (T * Q) := by ac_rfl
-  exact Nat.div_le_of_le_mul (Nat.le_of_mul_le_mul_left b hA)
+  refine Nat.div_le_of_le_mul ?_
+  rw [Nat.mul_comm T]
+  exact Nat.le_trans (Nat.mul_le_mul_right E p) (Nat.div_mul_le_self _ _)
 
-theorem no_quote_no_payment (x A T E : Nat) (hx : x ≤ A) : payable x A T E 0 * E / T = 0 :=
-  Nat.le_zero.mp (payment_le_available x A T E 0 hx)
+/-- Where nothing is free, no share ends. -/
+theorem no_quote_no_burn {x T E : Nat} (some : E ≠ 0) : burnable x T E 0 = 0 := by simp [burnable, some]
 
-/-- A redemption that is not returned gives up at most `maxForfeit`, pays at least `minOut`, and
-    locks nothing against flag bit 2. -/
-theorem executed_redemption (pay lock forfeit minOut maxForfeit flags : UInt64)
-    (h : redemptionReturns pay lock forfeit minOut maxForfeit flags = false) :
-    forfeit ≤ maxForfeit ∧ minOut ≤ pay ∧ (pay = 0 → flags &&& 1 ≠ 0) ∧ (lock ≠ 0 → flags &&& 4 = 0) := by
-  simp only [redemptionReturns, Bool.or_eq_false_iff, Bool.and_eq_false_iff, decide_eq_false_iff_not, UInt64.not_lt, GT.gt,
-    beq_eq_false_iff_ne, bne_eq_false_iff_eq] at h
+/-- Enough is free for all of `x`: then all of it ends. -/
+theorem burnable_full {x T E Q : Nat} (enough : x * E ≤ Q * T) : burnable x T E Q = x := by
+  unfold burnable
+  split
+  · rfl
+  · rename_i z
+    exact Nat.min_eq_left ((Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero z)).mpr enough)
+
+theorem fee_le (g b T : Nat) : feeOf g b T ≤ g := by unfold feeOf; split <;> omega
+
+theorem fee_exact (g b T : UInt64) : (exitFee g b T).toNat = feeOf g.toNat b.toNat T.toNat := by
+  unfold exitFee feeOf
+  by_cases z : b = T
+  · simp [z]
+  · have z' : b.toNat ≠ T.toNat := fun h => z (UInt64.toNat_inj.mp h)
+    simp only [beq_iff_eq, z, z', ite_false]
+    rw [reserve_rate.2.1, reserve_rate.2.2]
+    have a : (20 : UInt64).toNat = 20 := rfl
+    have b : (10000 : UInt64).toNat = 10000 := rfl
+    rw [quotient_up_exact g 20 10000 (by rw [b]; decide) (by have := g.toNat_lt; rw [a, b]; omega), a, b]
+    omega
+
+/-- **A redemption that is not returned stays within what its holder signed.** The least payment and the most
+    unpaid gain to give up were signed for all `shares`; each holds in proportion to the shares that end.
+    Nothing is paid only with the holder's flag for it. -/
+theorem executed_redemption (shares burned pay forfeit minOut maxForfeit flags : UInt64)
+    (h : redemptionReturns shares burned pay forfeit minOut maxForfeit flags = false) :
+    burned ≠ 0 ∧ minOut.toNat * burned.toNat ≤ pay.toNat * shares.toNat
+      ∧ forfeit.toNat * shares.toNat ≤ maxForfeit.toNat * burned.toNat
+      ∧ (pay = 0 → flags &&& 1 ≠ 0) := by
+  simp only [redemptionReturns, products_exact, Bool.or_eq_false_iff, Bool.and_eq_false_iff, Bool.not_eq_false', decide_eq_true_eq,
+    beq_eq_false_iff_ne] at h
   obtain ⟨⟨⟨a, b⟩, c⟩, d⟩ := h
-  exact ⟨c, a, fun z => b.resolve_left (fun n => n z), fun z => d.resolve_left z⟩
+  exact ⟨a, b, d, fun z => c.resolve_left (fun n => n z)⟩
 
 /-- The unpaid gain a redemption gives up is the difference of the two shares the program computes. -/
 theorem forfeit_exact (paid E R T : UInt64) (hT : 0 < T.toNat) (h : paid.toNat ≤ T.toNat) (fits : E.toNat + R.toNat < 2 ^ 64) :
@@ -610,28 +419,55 @@ theorem forfeit_exact (paid E R T : UInt64) (hT : 0 < T.toNat) (h : paid.toNat �
   simp only [w, ite_false]
   rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [a, b]; exact mono)), a, b]
 
-/-! ### Lots -/
+/-! ### What a deposit costs who leaves at once -/
 
-theorem lot_exact (start lock total quote : UInt64) (inside : lotInside start lock total = true) (hT : 0 < total.toNat) :
-    (lotPayment start lock total quote).toNat = lotDue start.toNat lock.toNat total.toNat quote.toNat := by
-  simp only [lotInside, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le] at inside
-  obtain ⟨a, b⟩ := inside
-  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr a)] at b
-  have tl := total.toNat_lt
-  have sum : (start + lock).toNat = start.toNat + lock.toNat := by
-    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt (by omega)
-  have ql := quote.toNat_lt
-  have f (k : Nat) (hk : k ≤ total.toNat) : quote.toNat * k / total.toNat ≤ quote.toNat := by
-    rw [Nat.mul_comm]; exact floor_share_le _ hk
-  have h1 := f (start.toNat + lock.toNat) (by omega)
-  have h2 := f start.toNat (by omega)
-  have q1 := quotient_exact quote (start + lock) total hT (by rw [sum]; omega)
-  have q2 := quotient_exact quote start total hT (by omega)
-  have mono : quote.toNat * start.toNat / total.toNat ≤ quote.toNat * (start.toNat + lock.toNat) / total.toNat :=
-    Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.le_add_right _ _))
-  rw [sum] at q1
-  unfold lotPayment lotDue
-  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [q1, q2]; exact mono)), q1, q2]
+/-- **New shares are worth at most what they cost**, if the cost is at least their part of the equity. -/
+theorem worth_le_cost {m c T E : Nat} (paid : m * E ≤ c * T) : worthAfter m c T E ≤ c := by
+  unfold worthAfter
+  refine Nat.div_le_of_le_mul (Nat.le_trans (Nat.mul_le_mul_left _ (Nat.min_le_left _ _)) ?_)
+  rw [Nat.mul_add, Nat.add_mul, Nat.mul_comm T c, Nat.mul_comm m c]
+  omega
+
+/-- **The figure is at least one unit and at most the cost.** -/
+theorem loss_bounds {m c T E : Nat} (some' : 0 < T) (cost : 0 < c) (paid : m * E ≤ c * T) :
+    1 ≤ lossOf m c T E ∧ lossOf m c T E ≤ c := by
+  have a := worth_le_cost paid
+  have f := fee_le (worthAfter m c T E) m (T + m)
+  have g : 0 < worthAfter m c T E → 0 < feeOf (worthAfter m c T E) m (T + m) := fun w => by
+    unfold feeOf
+    rw [ite_eq_right (by omega)]
+    omega
+  unfold lossOf
+  omega
+
+/-- **`exitLoss` is that figure in natural numbers**, for a cost of at least the shares' part of the equity and a number of shares
+    that fits; both hold for every deposit that mints (`minted_bounds`, `cost_bounds`). -/
+theorem loss_exact (m c T E : UInt64) (hT : 0 < T.toNat) (fits : T.toNat + m.toNat < 2 ^ 64)
+    (paid : m.toNat * E.toNat ≤ c.toNat * T.toNat) : (exitLoss m c T E).toNat = lossOf m.toNat c.toNat T.toNat E.toNat := by
+  have el := E.toNat_lt
+  have cl := c.toNat_lt
+  have after : (T + m).toNat = T.toNat + m.toNat := by rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+  have sum : (E + c).toNat = (E.toNat + c.toNat) % 2 ^ 64 := UInt64.toNat_add _ _
+  have worth : (if E + c < E then (0xffffffffffffffff : UInt64) else E + c).toNat = min (E.toNat + c.toNat) (2 ^ 64 - 1) := by
+    by_cases w : E.toNat + c.toNat < 2 ^ 64
+    · have n : ¬ E + c < E := by rw [UInt64.lt_iff_toNat_lt, sum]; omega
+      rw [ite_eq_right n, sum]; omega
+    · have n : E + c < E := by rw [UInt64.lt_iff_toNat_lt, sum]; omega
+      rw [ite_eq_left n]
+      change 2 ^ 64 - 1 = _
+      omega
+  have gross : (quotient m (if E + c < E then 0xffffffffffffffff else E + c) (T + m)).toNat = worthAfter m.toNat c.toNat T.toNat E.toNat := by
+    unfold worthAfter
+    have small : m.toNat * min (E.toNat + c.toNat) (2 ^ 64 - 1) / (T.toNat + m.toNat) ≤ min (E.toNat + c.toNat) (2 ^ 64 - 1) :=
+      Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (by omega))
+    rw [quotient_exact _ _ _ (by omega) (by rw [worth, after]; omega), worth, after]
+  have le := worth_le_cost paid
+  have fee := fee_exact (quotient m (if E + c < E then 0xffffffffffffffff else E + c) (T + m)) m (T + m)
+  have small := fee_le (worthAfter m.toNat c.toNat T.toNat E.toNat) m.toNat (T.toNat + m.toNat)
+  unfold exitLoss lossOf
+  simp only
+  rw [UInt64.toNat_add, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [gross]; exact le)), fee, gross, after,
+    Nat.mod_eq_of_lt (by omega)]
 
 /-! ### TH-22: the fee split -/
 
@@ -718,15 +554,15 @@ theorem cancel_permitted (active qualifies interrupted owner armed : Bool) (age 
     cancelCode active qualifies interrupted owner armed age = 0 ↔
       (active = false ∧ owner = true) ∨ (active = true ∧ qualifies = false ∧
         (3429 ≤ age.toNat ∨ (286 ≤ age.toNat ∧ owner = true ∧ armed = false))) ∨
-      (active = true ∧ qualifies = true ∧ owner = true ∧ (411429 ≤ age.toNat ∨ (interrupted = true ∧ 3429 ≤ age.toNat))) := by
+      (active = true ∧ qualifies = true ∧ owner = true ∧ (1500 ≤ age.toNat ∨ (interrupted = true ∧ 3429 ≤ age.toNat))) := by
   have a : age < 286 ↔ age.toNat < 286 := UInt64.lt_iff_toNat_lt
   have b : age < 3429 ↔ age.toNat < 3429 := UInt64.lt_iff_toNat_lt
   have c : age ≥ 3429 ↔ 3429 ≤ age.toNat := UInt64.le_iff_toNat_le
-  have d : age ≥ 411429 ↔ 411429 ≤ age.toNat := UInt64.le_iff_toNat_le
+  have d : age ≥ 1500 ↔ 1500 ≤ age.toNat := UInt64.le_iff_toNat_le
   unfold cancelCode
   simp only [request_slots, a, b, c, d]
   cases active <;> cases qualifies <;> cases interrupted <;> cases owner <;> cases armed <;>
-    by_cases h : age.toNat < 286 <;> by_cases k : age.toNat < 3429 <;> by_cases x : 411429 ≤ age.toNat <;>
+    by_cases h : age.toNat < 286 <;> by_cases k : age.toNat < 3429 <;> by_cases x : 1500 ≤ age.toNat <;>
     by_cases l : 3429 ≤ age.toNat <;> by_cases m : 286 ≤ age.toNat <;>
     first
       | (exfalso; omega)
@@ -740,12 +576,12 @@ theorem cancel_is_table (active qCancel quiet owner armed : Bool) (age : UInt64)
   have a : age < 286 ↔ age.toNat < 286 := UInt64.lt_iff_toNat_lt
   have b : age < 3429 ↔ age.toNat < 3429 := UInt64.lt_iff_toNat_lt
   have c : age ≥ 3429 ↔ 3429 ≤ age.toNat := UInt64.le_iff_toNat_le
-  have d : age ≥ 411429 ↔ 411429 ≤ age.toNat := UInt64.le_iff_toNat_le
+  have d : age ≥ 1500 ↔ 1500 ≤ age.toNat := UInt64.le_iff_toNat_le
   unfold cancelCode LpTable.cancel
   simp only [request_slots, a, b, c, d]
   cases active <;> cases qCancel <;> cases quiet <;> cases owner <;> cases armed <;>
     by_cases h : age.toNat < 286 <;> by_cases k : age.toNat < 3429 <;> by_cases l : 3429 ≤ age.toNat <;>
-    by_cases x : 411429 ≤ age.toNat <;>
+    by_cases x : 1500 ≤ age.toNat <;>
     simp [h, k, l, x, errOwnerOnly, errTooEarly, errArmed, errRoundExists] <;> omega
 
 /-- **TH-23.** No state permits a cancellation and an execution at a price. A round in the price
@@ -758,13 +594,13 @@ theorem never_both (active qExecute qCancel outage usable owner armed : Bool) (a
   unfold LpTable.execute at priced
   unfold LpTable.cancel
   cases active <;> cases qExecute <;> cases qCancel <;> cases outage <;> cases usable <;>
-    by_cases x : 411429 ≤ age <;> simp_all <;> intro late <;> omega
+    by_cases x : 1500 ≤ age <;> simp_all <;> intro late <;> omega
 
 /-- **TH-23.** As long as an execution prices the request and rounds arrive, a request with a
     qualifying round cannot be cancelled by anybody. -/
 theorem qualified_is_final (owner armed : Bool) (age : UInt64) (priced : executesPriced true age = true) :
     cancelCode true true false owner armed age = 1435 := by
-  have n : ¬ age ≥ 411429 := by
+  have n : ¬ age ≥ 1500 := by
     simp only [executesPriced, request_slots, Bool.true_and, decide_eq_true_eq] at priced
     exact UInt64.not_le.mpr priced
   simp [cancelCode, request_slots, n, errRoundExists]
@@ -799,60 +635,28 @@ theorem older_exact (slot last limit : UInt64) : olderThan slot last limit = tru
   · rw [age_exact h]; omega
   · omega
 
-/-- `SettleLocked` in an Active market: refused while anyone could start the wind-down (1413), then
-    while the last update is more than 286 slots old (1471). -/
-theorem settle_active (slot last maxStaleness : UInt64) :
-    settleCode 0 slot last maxStaleness = if last.toNat + maxStaleness.toNat < slot.toNat then errWindDown
-      else if last.toNat + 286 < slot.toNat then errSettleStale else 0 := by
-  have a := older_exact slot last maxStaleness
-  have b := older_exact slot last 286
-  have c : (286 : UInt64).toNat = 286 := rfl
-  rw [c] at b
-  simp only [settleCode, windDownOpen, request_slots, ← a, ← b]
-  simp
-
-theorem settle_permitted (status slot last maxStaleness : UInt64) :
-    settleCode status slot last maxStaleness = 0 ↔
-      status = 2 ∨ (status = 0 ∧ slot.toNat ≤ last.toNat + maxStaleness.toNat ∧ slot.toNat ≤ last.toNat + 286) := by
-  by_cases h2 : status = 2
-  · simp [settleCode, h2]
-  by_cases h0 : status = 0
-  · subst h0
-    rw [settle_active]
-    by_cases x : last.toNat + maxStaleness.toNat < slot.toNat <;> by_cases y : last.toNat + 286 < slot.toNat <;>
-      simp [x, y, errWindDown, errSettleStale] <;> omega
-  · simp [settleCode, h2, h0, errWindDown]
-
 /-! ### Transition model of one pool -/
 
 inductive Phase
   | active | windDown | resolved
   deriving DecidableEq
 
-/-- `deposit` amounts are quote, redemption amounts shares. A receipt has `pending = false`. -/
+/-- `deposit` amounts are quote, redemption amounts shares. `maxForfeit` is of a redemption the most unpaid gain it gives up, and of
+    a deposit the most that leaving at once may cost. A receipt has `pending = false`. -/
 structure Request where
   id : Nat
   owner : Nat
   deposit : Bool
   amount : Nat
   minOut : Nat
-  noLock : Bool
+  takeFree : Bool
   acceptZero : Bool
   maxForfeit : Nat
   pending : Bool
   owedQuote : Nat
   owedShares : Nat
 
-structure Lot where
-  holder : Nat
-  start : Nat
-  lock : Nat
-
-structure Claim where
-  holder : Nat
-  due : Nat
-
-/-- One pool with its four escrows. `income` is the fee income in Core's reward pot. `buffer` is the
+/-- One pool with its escrows. `value` is what its position is worth at the mark. `income` is the fee income in Core's reward pot. `buffer` is the
     market's buffer pot while the market is not resolved, `returned` the same money from the resolution on,
     until a fee settlement takes it into the pool's capital, and `taken` what settlements took. `taken` is
     a record of the model alone. -/
@@ -860,10 +664,10 @@ structure State where
   phase : Phase
   swept : Bool
   supply : Nat
-  locked : Nat
   free : Nat
   margin : Nat
   initial : Nat
+  value : Nat
   profit : Nat
   /-- The buffer of the market, which is the pool's only after resolution. A joiner pays for it. -/
   buffer : Nat
@@ -873,23 +677,16 @@ structure State where
   carry : Nat
   depositEscrow : Nat
   shareEscrow : Nat
-  releaseEscrow : Nat
   feeEscrow : Nat
   pendingDeposit : Nat
   pendingRedeem : Nat
   owedQuote : Nat
   owedShares : Nat
-  unpaid : Nat
   held : Nat
-  epoch : Nat
   requests : List Request
-  reserved : List Nat
-  cohort : List Lot
-  claims : List Claim
 
 def State.equity (s : State) : Nat := s.free + s.margin
-def State.total (s : State) : Nat := s.supply + s.locked
-def State.quote (s : State) : Nat := available s.free s.equity s.initial
+def State.quote (s : State) : Nat := available s.free s.equity s.initial (reserveOf s.value)
 
 /-- Fee settlement: the LP part and the whole released buffer become pool capital. -/
 def settleFees (s : State) : State :=
@@ -901,8 +698,6 @@ def settleFees (s : State) : State :=
     income := 0
     returned := 0
     taken := s.taken + s.returned }
-
-def usesLot (r : Request) : Bool := !r.deposit && !r.noLock
 
 /-- Ends a pending request whose result, `q` quote and `m` shares, lies in the escrows: each part is
     delivered, or stays and is recorded as owed. -/
@@ -917,88 +712,81 @@ def finish (s : State) (r : Request) (q m : Nat) (quoteOk sharesOk : Bool) : Sta
     pendingRedeem := s.pendingRedeem - (if r.deposit then 0 else r.amount)
     owedQuote := s.owedQuote + oq
     owedShares := s.owedShares + om
-    requests := if oq = 0 ∧ om = 0 then rest else { r with pending := false, owedQuote := oq, owedShares := om } :: rest
-    reserved := s.reserved.filter (fun i => i != r.id) }
+    requests := if oq = 0 ∧ om = 0 then rest else { r with pending := false, owedQuote := oq, owedShares := om } :: rest }
 
 /-- The asset goes back unchanged. -/
 def giveBack (s : State) (r : Request) (ok : Bool) : State :=
   if r.deposit then finish s r r.amount 0 ok ok else finish s r 0 r.amount ok ok
 
 def State.counted (s : State) : Nat := if s.phase = .active then s.buffer else 0
-def mintedFor (s : State) (r : Request) : Nat := mintedAt r.amount r.minOut s.total s.equity s.profit s.counted
+def mintedFor (s : State) (r : Request) : Nat := mintedAt r.amount r.minOut s.supply s.equity s.profit s.counted
+def costFor (s : State) (r : Request) : Nat := costOf (mintedFor s r) (s.equity + s.profit + s.counted) s.supply
 
+/-- Whether a deposit cannot be filled as signed: it mints nothing, or leaving at once would cost more than its owner signed. -/
+def depositReturns (s : State) (r : Request) : Bool :=
+  mintedFor s r == 0 || decide (r.maxForfeit < lossOf (mintedFor s r) (costFor s r) s.supply s.equity)
+
+/-- A deposit that cannot be filled as signed is returned. -/
 def executeDeposit (s : State) (r : Request) (quoteOk sharesOk : Bool) : State :=
   let m := mintedFor s r
+  let cost := costFor s r
   if m = 0 then giveBack s r quoteOk
+  else if r.maxForfeit < lossOf m cost s.supply s.equity then giveBack s r quoteOk
   else
-    let cost := costOf m (s.equity + s.profit + s.counted) s.total
     finish { s with
       free := s.free + cost
       depositEscrow := s.depositEscrow - cost
       supply := s.supply + m
       shareEscrow := s.shareEscrow + m } r (r.amount - cost) m quoteOk sharesOk
 
-def paidFor (s : State) (r : Request) : Nat := payable r.amount s.supply s.total s.equity s.quote
-def paymentFor (s : State) (r : Request) : Nat := paidFor s r * s.equity / s.total
-def forfeitFor (s : State) (r : Request) : Nat :=
-  paidFor s r * (s.equity + s.profit) / s.total - paidFor s r * s.equity / s.total
+def burnedFor (s : State) (r : Request) : Nat := burnable r.amount s.supply s.equity s.quote
+/-- What the burned shares are worth, the fee that stays in the pool, and the payment. -/
+def grossFor (s : State) (r : Request) : Nat := burnedFor s r * s.equity / s.supply
+def feeFor (s : State) (r : Request) : Nat := feeOf (grossFor s r) (burnedFor s r) s.supply
+def paymentFor (s : State) (r : Request) : Nat := grossFor s r - feeFor s r
+def forfeitFor (s : State) (r : Request) : Nat := burnedFor s r * (s.equity + s.profit) / s.supply - grossFor s r
 
+/-- Only a part of the shares would end, and the holder asked for all or nothing. -/
+def scarce (s : State) (r : Request) : Bool := decide (burnedFor s r < r.amount) && !r.takeFree
+
+/-- Whether a redemption cannot be filled as signed: a signed bound is missed, or not all is free. -/
 def redeemReturns (s : State) (r : Request) : Bool :=
-  paymentFor s r < r.minOut || (paymentFor s r == 0 && !r.acceptZero) || forfeitFor s r > r.maxForfeit
-    || (r.amount - paidFor s r != 0 && r.noLock)
+  burnedFor s r == 0 || !decide (r.minOut * burnedFor s r ≤ paymentFor s r * r.amount) || (paymentFor s r == 0 && !r.acceptZero)
+    || !decide (forfeitFor s r * r.amount ≤ r.maxForfeit * burnedFor s r) || scarce s r
 
 def executeRedemption (s : State) (r : Request) (quoteOk sharesOk : Bool) : State :=
   if redeemReturns s r then giveBack s r sharesOk
   else
-    let lock := r.amount - paidFor s r
     finish { s with
-      supply := s.supply - r.amount
-      shareEscrow := s.shareEscrow - r.amount
+      supply := s.supply - burnedFor s r
+      shareEscrow := s.shareEscrow - burnedFor s r
       free := s.free - paymentFor s r
-      depositEscrow := s.depositEscrow + paymentFor s r
-      locked := s.locked + lock
-      cohort := if lock = 0 then s.cohort else ⟨r.owner, s.locked, lock⟩ :: s.cohort } r (paymentFor s r) 0 quoteOk sharesOk
+      depositEscrow := s.depositEscrow + paymentFor s r } r (paymentFor s r) (r.amount - burnedFor s r) quoteOk sharesOk
 
-/-- **The lock epoch decides nothing about a redemption.** For the same pool values and request, an execution in another
-    epoch ends the same, but for the epoch itself. A settlement between a request and its execution therefore sends no
-    shares back by itself. -/
-theorem redemption_ignores_epoch (s : State) (r : Request) (epoch : Nat) (quoteOk sharesOk : Bool) :
-    executeRedemption { s with epoch := epoch } r quoteOk sharesOk =
-      { executeRedemption s r quoteOk sharesOk with epoch := epoch } := by
-  have same : redeemReturns { s with epoch := epoch } r = redeemReturns s r := rfl
-  unfold executeRedemption
-  rw [same]
-  split
-  · unfold giveBack finish
-    split <;> rfl
-  · rfl
-
-def cohortPayment (s : State) : Nat := s.locked * s.equity / s.total
+/-- Whether a request cannot be filled as signed. Then only its owner can execute it, who gets the asset back. -/
+def unfilled (s : State) (r : Request) : Bool := if r.deposit then depositReturns s r else redeemReturns s r
 
 /-- One step. The last two are not steps of this program: anybody can take them with the Token program or
     with Core. A refusal is `none`. Evidence, valuation and Core's freshness are given as flags. -/
 inductive Action
   /-- Trading and Core operations before the resolution; fee income only grows. -/
-  | market (free margin initial profit fees buffer : Nat)
+  | market (free margin initial value profit fees buffer : Nat)
   | windDown
   | resolve
   /-- The last resolved claim: the pool is paid `claimed` of its gain and its margin is free again. What
       it holds stays: the claim adds to it. -/
   | sweep (claimed fees : Nat)
-  /-- Unsolicited tokens sent to the four escrows. -/
-  | donate (deposit shares release fee : Nat)
+  /-- Unsolicited tokens sent to the escrows. -/
+  | donate (deposit shares fee : Nat)
   | request (r : Request)
-  | execute (id : Nat) (evidence : Bool) (age : UInt64) (quoteOk sharesOk : Bool)
+  | execute (id caller : Nat) (evidence : Bool) (age : UInt64) (quoteOk sharesOk : Bool)
   | cancel (id : Nat) (qualifies interrupted owner armed : Bool) (age : UInt64) (ok : Bool)
   | collectRequest (id caller : Nat)
-  /-- `open_`: `settleCode` refuses an Active market because of the age of its last update. -/
-  | settleLocked (open_ : Bool)
-  | collectLocked (holder index : Nat)
   | settleFees
   | claimFees
   | redeemResolved (shares : Nat)
   | recoverOrphan
-  /-- A holder burns ordinary shares with the Token program. -/
+  /-- A holder burns shares with the Token program. -/
   | outsideBurn (shares : Nat)
   /-- Somebody pays quote into the portfolio of the pool, for nothing. -/
   | outsideDeposit (amount : Nat)
@@ -1011,34 +799,21 @@ def isOutside : Action → Bool
 
 def find (s : State) (id : Nat) : Option Request := s.requests.find? (fun r => r.id == id)
 
-def settleCohort (s : State) : Option State :=
-  if 0 < s.locked ∧ s.locked * s.profit / s.total = 0 ∧ cohortPayment s ≤ s.quote then
-    some { s with
-      free := s.free - cohortPayment s
-      releaseEscrow := s.releaseEscrow + cohortPayment s
-      unpaid := s.unpaid + cohortPayment s
-      claims := s.cohort.map (fun l => ⟨l.holder, lotDue l.start l.lock s.locked (cohortPayment s)⟩) ++ s.claims
-      locked := 0
-      cohort := []
-      epoch := s.epoch + 1 }
-  else none
-
 def step (s : State) : Action → Option State
-  | .market free margin initial profit fees buffer =>
-    if s.swept = true ∨ s.phase = .resolved then none else some { s with free, margin, initial, profit, buffer, income := s.income + fees }
+  | .market free margin initial value profit fees buffer =>
+    if s.swept = true ∨ s.phase = .resolved then none else some { s with free, margin, initial, value, profit, buffer, income := s.income + fees }
   | .windDown => if s.phase = .active then some { s with phase := .windDown } else none
   | .resolve =>
     if s.phase = .windDown then some { s with phase := .resolved, returned := s.returned + s.buffer, buffer := 0 } else none
   | .sweep claimed fees =>
     if s.phase = .resolved ∧ s.swept = false then
-      some { s with swept := true, free := s.free + s.margin + claimed, margin := 0, initial := 0, profit := 0, income := s.income + fees }
+      some { s with swept := true, free := s.free + s.margin + claimed, margin := 0, initial := 0, value := 0, profit := 0, income := s.income + fees }
     else none
-  | .donate d m l f =>
+  | .donate d m f =>
     if s.shareEscrow + m ≤ s.supply then
       some { s with
         depositEscrow := s.depositEscrow + d
         shareEscrow := s.shareEscrow + m
-        releaseEscrow := s.releaseEscrow + l
         feeEscrow := s.feeEscrow + f }
     else none
   | .request r =>
@@ -1048,16 +823,16 @@ def step (s : State) : Action → Option State
         shareEscrow := s.shareEscrow + (if r.deposit then 0 else r.amount)
         pendingDeposit := s.pendingDeposit + (if r.deposit then r.amount else 0)
         pendingRedeem := s.pendingRedeem + (if r.deposit then 0 else r.amount)
-        requests := { r with pending := true, owedQuote := 0, owedShares := 0 } :: s.requests
-        reserved := if usesLot r then r.id :: s.reserved else s.reserved }
+        requests := { r with pending := true, owedQuote := 0, owedShares := 0 } :: s.requests }
     else none
-  | .execute id evidence age quoteOk sharesOk =>
+  | .execute id caller evidence age quoteOk sharesOk =>
     match find s id with
     | none => none
     | some r =>
       if r.pending = false then none
       else if executesPriced (s.phase = .active) age then
         if evidence = false then none
+        else if unfilled (LpModel.settleFees s) r = true ∧ caller ≠ r.owner then none
         else if r.deposit then some (executeDeposit (LpModel.settleFees s) r quoteOk sharesOk)
         else some (executeRedemption (LpModel.settleFees s) r quoteOk sharesOk)
       else some (giveBack s r (if r.deposit then quoteOk else sharesOk))
@@ -1078,28 +853,17 @@ def step (s : State) : Action → Option State
         owedQuote := s.owedQuote - r.owedQuote
         owedShares := s.owedShares - r.owedShares
         requests := s.requests.filter (fun x => x.id != r.id) }
-  | .settleLocked open_ =>
-    match s.phase with
-    | .windDown => none
-    | .active => if open_ then none else settleCohort (LpModel.settleFees s)
-    | .resolved => if s.swept then settleCohort (LpModel.settleFees s) else none
-  | .collectLocked holder index =>
-    match s.claims[index]? with
-    | none => none
-    | some c =>
-      if c.holder ≠ holder then none
-      else some { s with releaseEscrow := s.releaseEscrow - c.due, unpaid := s.unpaid - c.due, claims := s.claims.eraseIdx index }
   | .settleFees => some (LpModel.settleFees s)
   | .claimFees =>
     if min s.held s.feeEscrow = 0 then none
     else some { s with held := s.held - min s.held s.feeEscrow, feeEscrow := s.feeEscrow - min s.held s.feeEscrow }
   | .redeemResolved shares =>
-    if s.phase = .resolved ∧ s.locked = 0 ∧ s.swept = true ∧ 0 < shares ∧ shares + s.shareEscrow ≤ s.supply then
+    if s.phase = .resolved ∧ s.swept = true ∧ 0 < shares ∧ shares + s.shareEscrow ≤ s.supply then
       let t := LpModel.settleFees s
-      some { t with free := t.free - shares * t.equity / t.total, supply := t.supply - shares }
+      some { t with free := t.free - shares * t.equity / t.supply, supply := t.supply - shares }
     else none
   | .recoverOrphan =>
-    if s.total = 0 ∧ s.pendingDeposit = 0 ∧ s.pendingRedeem = 0 ∧ s.owedQuote = 0 ∧ s.owedShares = 0 ∧ s.phase = .resolved then
+    if s.supply = 0 ∧ s.pendingDeposit = 0 ∧ s.pendingRedeem = 0 ∧ s.owedQuote = 0 ∧ s.owedShares = 0 ∧ s.phase = .resolved then
       let t := LpModel.settleFees s
       if t.quote = 0 then none
       else some { t with free := t.free - t.quote, feeEscrow := t.feeEscrow + t.quote, held := t.held + t.quote }
@@ -1116,11 +880,6 @@ def sharesPart (r : Request) : Nat := if r.pending then 0 else r.owedShares
 
 def sumOf (f : Request → Nat) (l : List Request) : Nat := (l.map f).sum
 
-/-- The lots of the current epoch, newest first, cover `0..total` without gap or overlap. -/
-def Tiles : List Lot → Nat → Prop
-  | [], total => total = 0
-  | l :: rest, total => 0 < l.lock ∧ l.start + l.lock = total ∧ Tiles rest l.start
-
 structure Inv (s : State) : Prop where
   ids : (s.requests.map (·.id)).Nodup
   deposits : s.pendingDeposit = sumOf depositPart s.requests
@@ -1130,13 +889,8 @@ structure Inv (s : State) : Prop where
   depositEscrow : s.pendingDeposit + s.owedQuote ≤ s.depositEscrow
   shareEscrow : s.pendingRedeem + s.owedShares ≤ s.shareEscrow
   supply : s.shareEscrow ≤ s.supply
-  release : s.unpaid ≤ s.releaseEscrow
-  unpaid : s.unpaid = (s.claims.map (·.due)).sum
   fee : s.held ≤ s.feeEscrow
   carry : s.carry < 10000
-  tiles : Tiles s.cohort s.locked
-  lots : ∀ id, id ∈ s.reserved ↔ ∃ r ∈ s.requests, r.id = id ∧ r.pending = true ∧ usesLot r = true
-  once : s.reserved.Nodup
 
 theorem find_some {s : State} {id : Nat} {r : Request} (h : find s id = some r) : r ∈ s.requests ∧ r.id = id := by
   unfold find at h
@@ -1186,9 +940,8 @@ theorem finish_inv {s : State} {r : Request} {q m : Nat} {qo mo : Bool} (ids : (
     (quotes : s.owedQuote = sumOf quotePart s.requests) (shares : s.owedShares = sumOf sharesPart s.requests)
     (de : s.pendingDeposit - (if r.deposit then r.amount else 0) + s.owedQuote + q ≤ s.depositEscrow)
     (se : s.pendingRedeem - (if r.deposit then 0 else r.amount) + s.owedShares + m ≤ s.shareEscrow)
-    (supply : s.shareEscrow ≤ s.supply) (release : s.unpaid ≤ s.releaseEscrow) (unpaid : s.unpaid = (s.claims.map (·.due)).sum)
-    (fee : s.held ≤ s.feeEscrow) (carry : s.carry < 10000) (tiles : Tiles s.cohort s.locked)
-    (lots : ∀ id, id ∈ s.reserved ↔ ∃ x ∈ s.requests, x.id = id ∧ x.pending = true ∧ usesLot x = true) (once : s.reserved.Nodup) :
+    (supply : s.shareEscrow ≤ s.supply)
+    (fee : s.held ≤ s.feeEscrow) (carry : s.carry < 10000) :
     Inv (finish s r q m qo mo) := by
   have s1 := sum_split depositPart ids mem
   have s2 := sum_split redeemPart ids mem
@@ -1204,14 +957,6 @@ theorem finish_inv {s : State} {r : Request} {q m : Nat} {qo mo : Bool} (ids : (
   have fresh : r.id ∉ (s.requests.filter (fun x => x.id != r.id)).map (·.id) := by simp
   have oq : (if qo then 0 else q) ≤ q := by cases qo <;> simp
   have om : (if mo then 0 else m) ≤ m := by cases mo <;> simp
-  have lots' : ∀ id, id ∈ s.reserved.filter (fun i => i != r.id) ↔
-      ∃ x ∈ s.requests.filter (fun x => x.id != r.id), x.id = id ∧ x.pending = true ∧ usesLot x = true := by
-    intro id
-    simp only [List.mem_filter, bne_iff_ne, ne_eq, lots]
-    constructor
-    · rintro ⟨⟨x, hx, e, a, b⟩, n⟩; exact ⟨x, ⟨hx, by rw [e]; exact n⟩, e, a, b⟩
-    · rintro ⟨x, ⟨hx, n⟩, e, a, b⟩; exact ⟨⟨x, hx, e, a, b⟩, by rw [← e]; exact n⟩
-  have once' : (s.reserved.filter (fun i => i != r.id)).Nodup := List.Nodup.sublist List.filter_sublist once
   unfold finish
   generalize (if qo then 0 else q) = uq at *
   generalize (if mo then 0 else m) = um at *
@@ -1225,17 +970,7 @@ theorem finish_inv {s : State} {r : Request} {q m : Nat} {qo mo : Bool} (ids : (
     · simp only [sumOf, List.map_cons, List.sum_cons, redeemPart] at *; simp; omega
     · simp only [sumOf, List.map_cons, List.sum_cons, quotePart] at *; simp; omega
     · simp only [sumOf, List.map_cons, List.sum_cons, sharesPart] at *; simp; omega
-    all_goals first
-      | assumption
-      | omega
-      | (intro id
-         rw [lots' id]
-         constructor
-         · rintro ⟨x, hx, rest⟩; exact ⟨x, List.mem_cons_of_mem _ hx, rest⟩
-         · rintro ⟨x, hx, e, a, b⟩
-           rcases List.mem_cons.mp hx with e' | hx'
-           · subst e'; exact absurd a (by simp)
-           · exact ⟨x, hx', e, a, b⟩)
+    all_goals first | assumption | omega
 
 theorem part_le {s : State} (h : Inv s) {r : Request} (mem : r ∈ s.requests) (pend : r.pending = true) :
     (if r.deposit then r.amount else 0) ≤ s.pendingDeposit ∧ (if r.deposit then 0 else r.amount) ≤ s.pendingRedeem := by
@@ -1255,7 +990,7 @@ theorem giveBack_inv {s : State} (h : Inv s) {r : Request} (mem : r ∈ s.reques
   cases d : r.deposit <;> simp only [d, Bool.false_eq_true, ite_false, ite_true] at p ⊢ <;>
     exact finish_inv h.ids mem pend h.deposits h.redemptions h.quotes h.shares
       (by simp only [d, Bool.false_eq_true, ite_false, ite_true]; omega) (by simp only [d, Bool.false_eq_true, ite_false, ite_true]; omega)
-      h.supply h.release h.unpaid h.fee h.carry h.tiles h.lots h.once
+      h.supply h.fee h.carry
 
 theorem executeDeposit_inv {s : State} (h : Inv s) {r : Request} (mem : r ∈ s.requests) (pend : r.pending = true)
     (dep : r.deposit = true) (qo mo : Bool) : Inv (executeDeposit s r qo mo) := by
@@ -1266,13 +1001,15 @@ theorem executeDeposit_inv {s : State} (h : Inv s) {r : Request} (mem : r ∈ s.
   unfold executeDeposit
   by_cases z : mintedFor s r = 0
   · simp only [z, ite_true]; exact giveBack_inv h mem pend _
-  · have same : mintedFor s r = minted r.amount r.minOut s.total (s.equity + s.profit + s.counted) s.profit := (mintedAt_some z).2
-    have cost := (cost_bounds (same ▸ z)).1
+  · have same : mintedFor s r = minted r.amount r.minOut s.supply (s.equity + s.profit + s.counted) := (mintedAt_some z).2
+    have cost : costFor s r ≤ r.amount := by
+      unfold costFor; rw [same]; exact (cost_bounds (same ▸ z)).1
     simp only [z, ite_false]
+    split
+    · exact giveBack_inv h mem pend _
     simp only [dep, ite_true] at p
-    rw [same]
     refine finish_inv h.ids mem pend h.deposits h.redemptions h.quotes h.shares ?_ ?_ ?_
-      h.release h.unpaid h.fee h.carry h.tiles h.lots h.once
+      h.fee h.carry
     · simp only [dep, ite_true]; omega
     · simp only [dep, ite_true]; omega
     · simp only; omega
@@ -1287,81 +1024,31 @@ theorem executeRedemption_inv {s : State} (h : Inv s) {r : Request} (mem : r ∈
   split
   · exact giveBack_inv h mem pend _
   · simp only [dep, Bool.false_eq_true, ite_false] at p
-    refine finish_inv h.ids mem pend h.deposits h.redemptions h.quotes h.shares
-      (by simp only [dep, Bool.false_eq_true, ite_false]; omega) (by simp only [dep, Bool.false_eq_true, ite_false]; omega)
-      (by simp only; omega) h.release h.unpaid h.fee h.carry ?_ h.lots h.once
-    simp only
-    by_cases z : r.amount - paidFor s r = 0
-    · simp only [z, ite_true, Nat.add_zero]; exact h.tiles
-    · simp only [z, ite_false]; exact ⟨Nat.pos_of_ne_zero z, rfl, h.tiles⟩
+    have le := burnable_le r.amount s.supply s.equity s.quote
+    exact finish_inv h.ids mem pend h.deposits h.redemptions h.quotes h.shares
+      (by simp only [dep, Bool.false_eq_true, ite_false]; omega)
+      (by simp only [dep, Bool.false_eq_true, ite_false, burnedFor]; omega)
+      (by simp only [burnedFor]; omega) h.fee h.carry
 
-/-- **The payments of all lots of a cohort add up to the cohort's payment, to the atom.** -/
-theorem lots_sum {l : List Lot} {n total quote : Nat} (t : Tiles l n) :
-    (l.map (fun x => lotDue x.start x.lock total quote)).sum = quote * n / total := by
-  induction l generalizing n with
-  | nil => cases t; simp
-  | cons a rest ih =>
-    obtain ⟨_, e, t'⟩ := t
-    have mono : quote * a.start / total ≤ quote * (a.start + a.lock) / total :=
-      Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.le_add_right _ _))
-    simp only [List.map_cons, List.sum_cons, ih t']
-    subst e
-    unfold lotDue
-    omega
-
-theorem settleCohort_inv {s t : State} (h : Inv s) (e : settleCohort s = some t) : Inv t := by
-  unfold settleCohort at e
-  split at e
-  · rename_i c
-    cases e
-    have sum := lots_sum (total := s.locked) (quote := cohortPayment s) h.tiles
-    rw [Nat.mul_div_cancel _ c.1] at sum
-    have u := h.unpaid
-    have rel := h.release
-    exact { h with
-      release := by simp only; omega
-      unpaid := by
-        simp only [List.map_append, List.sum_append, List.map_map]
-        rw [u, Nat.add_comm]
-        congr 1
-        exact sum.symm
-      tiles := rfl }
-  · cases e
-
-theorem erase_sum {l : List Claim} {i : Nat} {c : Claim} (h : l[i]? = some c) :
-    (l.map (·.due)).sum = c.due + ((l.eraseIdx i).map (·.due)).sum := by
-  induction l generalizing i with
-  | nil => simp at h
-  | cons a t ih =>
-    cases i with
-    | zero => simp at h; subst h; simp
-    | succ j =>
-      simp only [List.getElem?_cons_succ] at h
-      have := ih h
-      simp only [List.map_cons, List.sum_cons, List.eraseIdx_cons_succ] at *
-      omega
-
-/-- **TH-23.** Every step keeps the invariant: escrows, counters, lots. -/
+/-- **TH-23.** Every step keeps the invariant: escrows and counters. -/
 theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) : Inv t := by
   cases a with
-  | market free margin initial profit fees =>
+  | market free margin initial value profit fees buffer =>
     simp only [step] at e; split at e
     · cases e
     · cases e; exact { h with }
   | windDown => simp only [step] at e; split at e <;> cases e; exact { h with }
   | resolve => simp only [step] at e; split at e <;> cases e; exact { h with }
   | sweep c fees => simp only [step] at e; split at e <;> cases e; exact { h with }
-  | donate d m l f =>
+  | donate d m f =>
     have a := h.depositEscrow
     have b := h.shareEscrow
-    have c := h.release
     have g := h.fee
     simp only [step] at e; split at e <;> cases e
     exact { h with
       depositEscrow := by simp only; omega
       shareEscrow := by simp only; omega
       supply := by simpa
-      release := by simp only; omega
       fee := by simp only; omega }
   | request r =>
     simp only [step] at e; split at e
@@ -1387,9 +1074,7 @@ theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) 
         shares := ?_
         depositEscrow := ?_
         shareEscrow := ?_
-        supply := ?_
-        lots := ?_
-        once := ?_ }
+        supply := ?_ }
       · simp only [List.map_cons, List.nodup_cons]
         exact ⟨fun m => by obtain ⟨x, hx, e⟩ := List.mem_map.mp m; exact none_ x hx e, h.ids⟩
       · simp only [sumOf, List.map_cons, List.sum_cons, depositPart] at *; cases r.deposit <;> simp <;> omega
@@ -1401,32 +1086,8 @@ theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) 
       · simp only; cases d : r.deposit
         · have := room d; simpa [d] using this
         · simpa [d] using c
-      · intro id
-        have old := h.lots id
-        by_cases u : usesLot r = true
-        · simp only [u, ite_true, List.mem_cons, old]
-          constructor
-          · rintro (e | ⟨x, hx, rest⟩)
-            · exact ⟨_, Or.inl rfl, e.symm, rfl, u⟩
-            · exact ⟨x, Or.inr hx, rest⟩
-          · rintro ⟨x, e | hx, e', rest⟩
-            · subst e; exact Or.inl e'.symm
-            · exact Or.inr ⟨x, hx, e', rest⟩
-        · simp only [u, Bool.false_eq_true, ite_false, List.mem_cons, old]
-          constructor
-          · rintro ⟨x, hx, rest⟩; exact ⟨x, Or.inr hx, rest⟩
-          · rintro ⟨x, e | hx, e', b, c⟩
-            · subst e; exact absurd c u
-            · exact ⟨x, hx, e', b, c⟩
-      · simp only
-        split
-        · refine List.nodup_cons.mpr ⟨?_, h.once⟩
-          intro m
-          obtain ⟨x, hx, e, _⟩ := (h.lots r.id).mp m
-          exact none_ x hx e
-        · exact h.once
     · cases e
-  | execute id evidence age qo mo =>
+  | execute id caller evidence age qo mo =>
     simp only [step] at e
     split at e
     · cases e
@@ -1441,8 +1102,12 @@ theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) 
         · split at e
           · cases e
           · split at e
+            · cases e
+            split at e
             · rename_i d; cases e; exact executeDeposit_inv hs mem pend d _ _
-            · rename_i d; cases e; exact executeRedemption_inv hs mem pend (by simpa using d) _ _
+            · rename_i d
+              cases e
+              exact executeRedemption_inv hs mem pend (by simpa using d) _ _
         · cases e; exact giveBack_inv h mem pend _
   | cancel id qualifies interrupted owner armed age ok =>
     simp only [step] at e
@@ -1489,8 +1154,7 @@ theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) 
           shares := ?_
           depositEscrow := ?_
           shareEscrow := ?_
-          supply := ?_
-          lots := ?_ }
+          supply := ?_ }
         · simp only; omega
         · simp only; omega
         · simp only; omega
@@ -1498,39 +1162,6 @@ theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) 
         · simp only; omega
         · simp only; omega
         · simp only; omega
-        · intro id
-          rw [h.lots id]
-          constructor
-          · rintro ⟨x, hx, e, p, u⟩
-            refine ⟨x, List.mem_filter.mpr ⟨hx, ?_⟩, e, p, u⟩
-            simp only [bne_iff_ne, ne_eq]
-            intro same
-            rw [same_id h.ids mem hx same, np] at p
-            cases p
-          · rintro ⟨x, hx, rest⟩; exact ⟨x, (List.mem_filter.mp hx).1, rest⟩
-  | settleLocked o =>
-    have hs := settleFees_inv h
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e
-      · cases e
-      · exact settleCohort_inv hs e
-    · split at e
-      · exact settleCohort_inv hs e
-      · cases e
-  | collectLocked holder index =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · rename_i c hc
-      split at e
-      · cases e
-      · cases e
-        have sum := erase_sum hc
-        have u := h.unpaid
-        have r := h.release
-        exact { h with release := by simp only; omega, unpaid := by simp only; omega }
   | settleFees => simp only [step] at e; cases e; exact settleFees_inv h
   | claimFees =>
     have f := h.fee
@@ -1575,12 +1206,12 @@ theorem run_inv {s t : State} (h : Inv s) (l : List Action) (e : run s l = some 
 
 /-- A pool as graduation leaves it: its shares, its cash and the buffer it seeded in the market. -/
 def start (supply free buffer : Nat) : State :=
-  { phase := .active, swept := false, supply, locked := 0, free, margin := 0, initial := 0, profit := 0, buffer, income := 0, returned := 0,
-    taken := 0, carry := 0, depositEscrow := 0, shareEscrow := 0, releaseEscrow := 0, feeEscrow := 0, pendingDeposit := 0, pendingRedeem := 0,
-    owedQuote := 0, owedShares := 0, unpaid := 0, held := 0, epoch := 0, requests := [], reserved := [], cohort := [], claims := [] }
+  { phase := .active, swept := false, supply, free, margin := 0, initial := 0, value := 0, profit := 0, buffer, income := 0, returned := 0,
+    taken := 0, carry := 0, depositEscrow := 0, shareEscrow := 0, feeEscrow := 0, pendingDeposit := 0, pendingRedeem := 0,
+    owedQuote := 0, owedShares := 0, held := 0, requests := [] }
 
 theorem start_inv (supply free buffer : Nat) : Inv (start supply free buffer) := by
-  constructor <;> simp [start, sumOf, Tiles]
+  constructor <;> simp [start, sumOf]
 
 /-! ### The buffer is released at the resolution, once
 
@@ -1619,6 +1250,8 @@ theorem keeps_deposit (s : State) (r : Request) (qo so : Bool) : keepsBuffer s (
   simp only
   split
   · exact keeps_giveBack _ _ _
+  split
+  · exact keeps_giveBack _ _ _
   · exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
 
 theorem keeps_redemption (s : State) (r : Request) (qo so : Bool) : keepsBuffer s (executeRedemption s r qo so) := by
@@ -1630,15 +1263,15 @@ theorem keeps_redemption (s : State) (r : Request) (qo so : Bool) : keepsBuffer 
 /-- Only a market action, the wind-down and the resolution change where the buffer's money is; every other
     step leaves it or takes the released part into the capital. -/
 theorem step_keeps_buffer {s t : State} (a : Action) (e : step s a = some t)
-    (nm : ∀ f m i p g b, a ≠ .market f m i p g b) (nw : a ≠ .windDown) (nr : a ≠ .resolve) : keepsBuffer s t := by
+    (nm : ∀ f m i v p g b, a ≠ .market f m i v p g b) (nw : a ≠ .windDown) (nr : a ≠ .resolve) : keepsBuffer s t := by
   cases a with
-  | market f m i p g b => exact absurd rfl (nm f m i p g b)
+  | market f m i v p g b => exact absurd rfl (nm f m i v p g b)
   | windDown => exact absurd rfl nw
   | resolve => exact absurd rfl nr
   | sweep f g => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
   | donate => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
   | request => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
-  | execute id evidence age qo mo =>
+  | execute id caller evidence age qo mo =>
     simp only [step] at e
     split at e
     · cases e
@@ -1648,6 +1281,8 @@ theorem step_keeps_buffer {s t : State} (a : Action) (e : step s a = some t)
         · split at e
           · cases e
           · split at e
+            · cases e
+            split at e
             · cases e; exact keeps_trans (keeps_settle s) (keeps_deposit _ _ _ _)
             · cases e; exact keeps_trans (keeps_settle s) (keeps_redemption _ _ _ _)
         · cases e; exact keeps_giveBack _ _ _
@@ -1659,25 +1294,6 @@ theorem step_keeps_buffer {s t : State} (a : Action) (e : step s a = some t)
       · cases e
       · cases e; exact keeps_giveBack _ _ _
   | collectRequest id caller =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e <;> cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
-  | settleLocked o =>
-    have cohort (u : State) (x : settleCohort (LpModel.settleFees s) = some u) : keepsBuffer s u := by
-      unfold settleCohort at x
-      split at x <;> cases x
-      exact keeps_trans (keeps_settle s) ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e
-      · cases e
-      · exact cohort t e
-    · split at e
-      · exact cohort t e
-      · cases e
-  | collectLocked holder index =>
     simp only [step] at e
     split at e
     · cases e
@@ -1699,8 +1315,8 @@ theorem step_keeps_buffer {s t : State} (a : Action) (e : step s a = some t)
   | outsideDeposit n => simp only [step] at e; cases e; exact ⟨rfl, rfl, rfl, fun z => ⟨z, rfl⟩⟩
 
 theorem step_place {s t : State} (h : BufferPlace s) (a : Action) (e : step s a = some t) : BufferPlace t := by
-  by_cases nm : ∃ f m i p g b, a = .market f m i p g b
-  · obtain ⟨f, m, i, p, g, b, rfl⟩ := nm
+  by_cases nm : ∃ f m i v p g b, a = .market f m i v p g b
+  · obtain ⟨f, m, i, v, p, g, b, rfl⟩ := nm
     simp only [step] at e
     split at e <;> cases e
     rename_i c
@@ -1718,7 +1334,7 @@ theorem step_place {s t : State} (h : BufferPlace s) (a : Action) (e : step s a 
     simp only [step] at e
     split at e <;> cases e
     exact ⟨fun x => absurd rfl x, fun _ => ⟨rfl, by simp [State.counted]⟩⟩
-  have k := step_keeps_buffer a e (fun f m i p g b x => nm ⟨f, m, i, p, g, b, x⟩) nw nr
+  have k := step_keeps_buffer a e (fun f m i v p g b x => nm ⟨f, m, i, v, p, g, b, x⟩) nw nr
   refine ⟨fun x => ?_, fun x => ?_⟩
   · have o := h.running (by rw [← k.1]; exact x)
     have z := k.2.2.2 o.1
@@ -1765,22 +1381,16 @@ theorem buffer_released_once {s t u : State} (p : BufferPlace s) (r : step s .re
     refine ih (t := v) more ?_
     have nw : a ≠ .windDown := fun x => by subst x; simp [step, first.1] at one
     have nr : a ≠ .resolve := fun x => by subst x; simp [step, first.1] at one
-    have nm : ∀ f m i q g b, a ≠ .market f m i q g b := fun f m i q g b x => by subst x; simp [step, first.1] at one
+    have nm : ∀ f m i v q g b, a ≠ .market f m i v q g b := fun f m i v q g b x => by subst x; simp [step, first.1] at one
     have k := step_keeps_buffer a one nm nw nr
     exact ⟨k.1.trans first.1, k.2.1.trans first.2.1, k.2.2.1.trans first.2.2⟩
 
 /-- **TH-23.** The escrow invariants of section 5.4 in every reachable state. -/
 theorem escrows_cover {supply free buffer : Nat} {l : List Action} {s : State} (e : run (start supply free buffer) l = some s) :
     s.pendingDeposit + s.owedQuote ≤ s.depositEscrow ∧ s.pendingRedeem + s.owedShares ≤ s.shareEscrow
-      ∧ s.unpaid ≤ s.releaseEscrow ∧ s.held ≤ s.feeEscrow := by
+      ∧ s.held ≤ s.feeEscrow := by
   have h := run_inv (start_inv supply free buffer) l e
-  exact ⟨h.depositEscrow, h.shareEscrow, h.release, h.fee⟩
-
-/-- **TH-23.** In every reachable state a reserved lot exists exactly when its request is a pending
-    redemption that may lock. -/
-theorem reserved_iff_pending {supply free buffer : Nat} {l : List Action} {s : State} (e : run (start supply free buffer) l = some s) (id : Nat) :
-    id ∈ s.reserved ↔ ∃ r ∈ s.requests, r.id = id ∧ r.pending = true ∧ usesLot r = true :=
-  (run_inv (start_inv supply free buffer) l e).lots id
+  exact ⟨h.depositEscrow, h.shareEscrow, h.fee⟩
 
 /-! ### Receipts and requests are consumed once (TH-23) -/
 
@@ -1836,198 +1446,6 @@ theorem delivery_complete (s : State) (r : Request) (q m : Nat) (qo mo : Bool) (
       ∧ (s.shareEscrow - (finish s r q m qo mo).shareEscrow) + ((finish s r q m qo mo).owedShares - s.owedShares) = m := by
   cases qo <;> cases mo <;> simp only [finish, Bool.false_eq_true, ite_false, ite_true] <;> omega
 
-/-! ### The locked cohort (TH-21) -/
-
-/-- What the pool will be worth once the fees are settled. -/
-def terminal (s : State) : Nat := s.equity + lpPart s.income s.carry + s.returned
-
-theorem settle_refused (s : State) (o : Bool) (h : s.phase = .windDown ∨ (s.phase = .active ∧ o = true) ∨ (s.phase = .resolved ∧ s.swept = false)) :
-    step s (.settleLocked o) = none := by
-  rcases h with h | ⟨h, k⟩ | ⟨h, k⟩
-  · simp [step, h]
-  · simp [step, h, k]
-  · simp [step, h, k]
-
-theorem terminal_settled (s : State) : terminal (settleFees s) = terminal s := by
-  have z : lpPart 0 (carryOf s.income s.carry) = 0 := by unfold lpPart carryOf; omega
-  simp only [terminal, settleFees, State.equity, z]
-  omega
-
-/-- `SettleLocked` pays `floor(L x E / T)` of the settled pool, and never more than `Q`. -/
-theorem settlement_payment {s t : State} {o : Bool} (e : step s (.settleLocked o) = some t) :
-    t.unpaid = s.unpaid + s.locked * terminal s / s.total ∧ s.locked * terminal s / s.total ≤ (settleFees s).quote ∧ t.locked = 0 := by
-  have core : ∀ t, settleCohort (settleFees s) = some t →
-      t.unpaid = s.unpaid + s.locked * terminal s / s.total ∧ s.locked * terminal s / s.total ≤ (settleFees s).quote ∧ t.locked = 0 := by
-    intro t e
-    have v : cohortPayment (settleFees s) = s.locked * terminal s / s.total := by
-      simp only [cohortPayment, terminal, settleFees, State.equity, State.total]
-      congr 2
-      omega
-    unfold settleCohort at e
-    split at e
-    · rename_i c
-      cases e
-      rw [v] at c
-      exact ⟨by simp only [v]; rfl, c.2.2, rfl⟩
-    · cases e
-  simp only [step] at e
-  split at e
-  · cases e
-  · split at e
-    · cases e
-    · exact core t e
-  · split at e
-    · exact core t e
-    · cases e
-
-def isSettlement : Action → Bool
-  | .settleLocked _ => true
-  | _ => false
-
-
-theorem giveBack_fixed (s : State) (r : Request) (ok : Bool) :
-    (giveBack s r ok).phase = s.phase ∧ (giveBack s r ok).swept = s.swept ∧ (giveBack s r ok).locked = s.locked
-      ∧ (giveBack s r ok).supply = s.supply ∧ terminal (giveBack s r ok) = terminal s ∧ (giveBack s r ok).unpaid = s.unpaid := by
-  unfold giveBack
-  split <;> simp [finish, terminal, State.equity]
-
-theorem swept_step {s t : State} (r : s.phase = .resolved) (w : s.swept = true) (l : 0 < s.locked) (a : Action)
-    (n : isSettlement a = false) (x : isOutside a = false) (e : step s a = some t) :
-    t.phase = .resolved ∧ t.swept = true ∧ t.locked = s.locked ∧ t.supply = s.supply ∧ terminal t = terminal s := by
-  cases a with
-  | settleLocked o => cases n
-  | outsideBurn => cases x
-  | outsideDeposit => cases x
-  | market => simp [step, w, r] at e
-  | windDown => simp [step, r] at e
-  | resolve => simp [step, r] at e
-  | sweep => simp [step, w] at e
-  | donate => simp only [step] at e; split at e <;> cases e; exact ⟨r, w, rfl, rfl, rfl⟩
-  | request => simp [step, r] at e
-  | execute id evidence age qo mo =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e
-      · cases e
-      · have na : executesPriced (decide (s.phase = .active)) age = false := by simp [executesPriced, r]
-        simp only [na, Bool.false_eq_true, ite_false] at e
-        cases e
-        have g := giveBack_fixed s
-        refine ⟨(g _ _).1.trans r, (g _ _).2.1.trans w, (g _ _).2.2.1, (g _ _).2.2.2.1, (g _ _).2.2.2.2.1⟩
-  | cancel id qualifies interrupted owner armed age ok =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e
-      · cases e
-      · cases e
-        have g := giveBack_fixed s
-        refine ⟨(g _ _).1.trans r, (g _ _).2.1.trans w, (g _ _).2.2.1, (g _ _).2.2.2.1, (g _ _).2.2.2.2.1⟩
-  | collectRequest id caller =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e <;> cases e; exact ⟨r, w, rfl, rfl, rfl⟩
-  | collectLocked holder index =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e <;> cases e; exact ⟨r, w, rfl, rfl, rfl⟩
-  | settleFees => simp only [step] at e; cases e; exact ⟨r, w, rfl, rfl, terminal_settled s⟩
-  | claimFees => simp only [step] at e; split at e <;> cases e; exact ⟨r, w, rfl, rfl, rfl⟩
-  | redeemResolved => simp only [step] at e; split at e <;> first | (rename_i c; omega) | cases e
-  | recoverOrphan => simp only [step] at e; split at e <;> first | (rename_i c; have := c.1; simp only [State.total] at this; omega) | cases e
-
-/-- **TH-21.** From the sweep on, in every order of permitted instructions, the settlement of the
-    outstanding cohort pays `floor(L x E / T)` of the equity at the sweep. Two assumptions stand in `x`:
-    until the settlement the supply changes only through this program, so nobody burns shares elsewhere,
-    and nobody deposits quote into the pool's portfolio. `outside_steps_matter` shows that both are needed. -/
-theorem cohort_payment_fixed {s t u : State} (h : Inv s) (r : s.phase = .resolved) (w : s.swept = true) (l : 0 < s.locked)
-    (acts : List Action) (n : ∀ a ∈ acts, isSettlement a = false) (x : ∀ a ∈ acts, isOutside a = false)
-    (e : run s acts = some t) (o : Bool)
-    (fin : step t (.settleLocked o) = some u) : u.unpaid = t.unpaid + s.locked * terminal s / s.total := by
-  have keep : ∀ (acts : List Action) (s t : State), Inv s → s.phase = .resolved → s.swept = true → 0 < s.locked →
-      (∀ a ∈ acts, isSettlement a = false) → (∀ a ∈ acts, isOutside a = false) → run s acts = some t →
-      t.locked = s.locked ∧ t.supply = s.supply ∧ terminal t = terminal s := by
-    intro acts
-    induction acts with
-    | nil => intro s t _ _ _ _ _ _ e; cases e; exact ⟨rfl, rfl, rfl⟩
-    | cons a rest ih =>
-      intro s t h r w l n x e
-      obtain ⟨v, e1, e2⟩ := run_cons e
-      obtain ⟨a1, a2, a3, a4, a5⟩ := swept_step r w l a (n a List.mem_cons_self) (x a List.mem_cons_self) e1
-      obtain ⟨b1, b2, b3⟩ := ih v t (step_inv h a e1) a1 a2 (by omega) (fun y hy => n y (List.mem_cons_of_mem _ hy))
-        (fun y hy => x y (List.mem_cons_of_mem _ hy)) e2
-      exact ⟨b1.trans a3, b2.trans a4, b3.trans a5⟩
-  obtain ⟨k1, k2, k3⟩ := keep acts s t h r w l n x e
-  have p := (settlement_payment fin).1
-  rw [p, k1, k3]
-  simp only [State.total, k1, k2]
-
-/-- A swept pool with the equity 101, one ordinary and one locked share. -/
-def twoShares : State :=
-  { phase := .resolved, swept := true, supply := 1, locked := 1, free := 101, margin := 0, initial := 0, profit := 0, buffer := 0, income := 0,
-    returned := 0, taken := 0, carry := 0, depositEscrow := 0, shareEscrow := 0, releaseEscrow := 0, feeEscrow := 0,
-    pendingDeposit := 0, pendingRedeem := 0, owedQuote := 0, owedShares := 0, unpaid := 0, held := 0, epoch := 0, requests := [], reserved := [],
-    cohort := [⟨0, 0, 1⟩], claims := [] }
-
-/-- The locked share receives 50. After a burn of the other share it receives 101, and after an outside
-    deposit of 2 it receives 51. -/
-theorem outside_steps_matter :
-    (run twoShares [.settleLocked false]).map (·.unpaid) = some 50
-      ∧ (run twoShares [.outsideBurn 1, .settleLocked false]).map (·.unpaid) = some 101
-      ∧ (run twoShares [.outsideDeposit 2, .settleLocked false]).map (·.unpaid) = some 51 := by decide
-
-/-- Between the start of the wind-down and the sweep no step of the program touches the cohort. -/
-theorem cohort_waits {s t : State} (a : Action) (p : s.phase = .windDown ∨ (s.phase = .resolved ∧ s.swept = false))
-    (l : 0 < s.locked) (x : isOutside a = false) (e : step s a = some t) : t.locked = s.locked ∧ t.cohort = s.cohort ∧ t.supply = s.supply := by
-  have na : s.phase ≠ .active := by rcases p with p | ⟨p, _⟩ <;> simp [p]
-  have back (r : Request) (ok : Bool) : (giveBack s r ok).locked = s.locked ∧ (giveBack s r ok).cohort = s.cohort
-      ∧ (giveBack s r ok).supply = s.supply := by unfold giveBack; split <;> simp [finish]
-  cases a with
-  | outsideBurn => cases x
-  | outsideDeposit => cases x
-  | settleLocked o =>
-    rw [settle_refused s o (by rcases p with p | p <;> simp [p])] at e
-    cases e
-  | request r => simp [step, na] at e
-  | windDown => simp [step, na] at e
-  | execute id evidence age qo mo =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e
-      · cases e
-      · have q : executesPriced (decide (s.phase = .active)) age = false := by simp [executesPriced, na]
-        simp only [q, Bool.false_eq_true, ite_false] at e
-        cases e; exact back _ _
-  | cancel id qualifies interrupted owner armed age ok =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e
-      · cases e
-      · cases e; exact back _ _
-  | collectRequest id caller =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e <;> cases e; exact ⟨rfl, rfl, rfl⟩
-  | collectLocked holder index =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e <;> cases e; exact ⟨rfl, rfl, rfl⟩
-  | redeemResolved => simp only [step] at e; split at e <;> first | (rename_i c; omega) | cases e
-  | recoverOrphan => simp only [step] at e; split at e <;> first | (rename_i c; have := c.1; simp only [State.total] at this; omega) | cases e
-  | settleFees => simp only [step] at e; cases e; exact ⟨rfl, rfl, rfl⟩
-  | market => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl⟩
-  | resolve => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl⟩
-  | sweep => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl⟩
-  | donate => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl⟩
-  | claimFees => simp only [step] at e; split at e <;> cases e; exact ⟨rfl, rfl, rfl⟩
-
 /-- **TH-22.** The treasury claim lowers what is held by exactly what leaves the escrow, and in a
     reachable state it pays everything held. -/
 theorem claim_pays_held {s t : State} (h : Inv s) (e : step s .claimFees = some t) :
@@ -2046,58 +1464,130 @@ theorem totals_identity (accrued paid held x : UInt64) (h : accrued = paid + hel
   refine ⟨UInt64.add_assoc _ _ _, ?_⟩
   rw [UInt64.add_assoc, UInt64.add_comm x, UInt64.sub_add_cancel]
 
-/-- **TH-21.** Without available quote an executed redemption pays nothing, takes nothing from the
-    pool's capital and locks what it did not pay. -/
-theorem dry_redemption {s : State} {r : Request} (hq : s.quote = 0) (hr : r.amount ≤ s.supply) (qo mo : Bool) :
-    (executeRedemption s r qo mo).free = s.free ∧ paymentFor s r = 0 := by
-  have z : paymentFor s r = 0 := by unfold paymentFor paidFor; rw [hq]; exact no_quote_no_payment _ _ _ _ hr
-  refine ⟨?_, z⟩
+/-- **TH-21.** A payment is at most what is free: at most the pool's capital, and what stays covers the margin
+    and the reserve for the position. -/
+theorem payment_free (s : State) (r : Request) :
+    paymentFor s r ≤ s.quote ∧ paymentFor s r ≤ s.free ∧ paymentFor s r + reserveOf s.value ≤ max s.equity (reserveOf s.value) := by
+  have a : grossFor s r ≤ s.quote := payment_le_available _ _ _ _
+  have b := available_bounds s.free s.equity s.initial (reserveOf s.value)
+  have c : paymentFor s r ≤ grossFor s r := Nat.sub_le _ _
+  unfold State.quote at *
+  omega
+
+/-- **TH-21.** Where nothing is free a redemption takes nothing: all shares go back, also if the holder
+    accepted zero. -/
+theorem dry_redemption {s : State} {r : Request} (hq : s.quote = 0) (some : s.equity ≠ 0) (qo mo : Bool) :
+    executeRedemption s r qo mo = giveBack s r mo := by
+  have z : burnedFor s r = 0 := by unfold burnedFor; rw [hq]; exact no_quote_no_burn some
+  simp [executeRedemption, redeemReturns, z]
+
+/-- **While enough is free a redemption is paid in full:** every share ends, for its whole part of the equity
+    less the exit fee. -/
+theorem full_redemption {s : State} {r : Request} (enough : r.amount * s.equity ≤ s.quote * s.supply) :
+    burnedFor s r = r.amount
+      ∧ paymentFor s r = r.amount * s.equity / s.supply - feeOf (r.amount * s.equity / s.supply) r.amount s.supply := by
+  have b : burnedFor s r = r.amount := burnable_full enough
+  exact ⟨b, by simp only [paymentFor, feeFor, grossFor, b]⟩
+
+/-- Burned and returned shares are the shares asked for, and the escrow and the supply give up what is burned. -/
+theorem redemption_shares {s : State} {r : Request} (goes : redeemReturns s r = false) (mem : r.amount ≤ s.shareEscrow)
+    (cover : s.shareEscrow ≤ s.supply) (qo mo : Bool) :
+    burnedFor s r + (r.amount - burnedFor s r) = r.amount
+      ∧ (executeRedemption s r qo mo).supply + burnedFor s r = s.supply
+      ∧ (executeRedemption s r qo mo).shareEscrow + burnedFor s r + (r.amount - burnedFor s r)
+          = s.shareEscrow + ((executeRedemption s r qo mo).owedShares - s.owedShares) := by
+  have le : burnedFor s r ≤ r.amount := burnable_le _ _ _ _
   unfold executeRedemption
-  split
-  · unfold giveBack; split <;> simp [finish]
-  · simp [finish, z]
+  rw [goes]
+  simp only [Bool.false_eq_true, ite_false, finish]
+  cases mo <;> simp only [Bool.false_eq_true, ite_false, ite_true] <;> omega
 
-/-- **TH-23.** An executed redemption gives up at most the amount stored in the request. -/
-theorem forfeit_bounded {s : State} {r : Request} (h : redeemReturns s r = false) : forfeitFor s r ≤ r.maxForfeit := by
-  simp only [redeemReturns, Bool.or_eq_false_iff, decide_eq_false_iff_not] at h
-  exact Nat.le_of_not_gt h.1.2
+/-- **A request for all or nothing never ends in part**: if an execution burns, it burns all the shares. -/
+theorem all_or_nothing {s : State} {r : Request} (goes : redeemReturns s r = false) (all : r.takeFree = false) :
+    burnedFor s r = r.amount := by
+  have le : burnedFor s r ≤ r.amount := burnable_le _ _ _ _
+  simp only [redeemReturns, scarce, all, Bool.or_eq_false_iff, Bool.not_false, Bool.and_true, decide_eq_false_iff_not] at goes
+  omega
 
-/-! ### Holders are covered, and the last one -/
+/-- **A request that cannot be filled as signed stays**: whoever else executes it at a price is refused, so nothing changes. -/
+theorem unfilled_kept {s : State} {id caller : Nat} {r : Request} {age : UInt64} {qo so evidence : Bool} (f : find s id = some r)
+    (priced : executesPriced (s.phase = .active) age = true) (w : unfilled (LpModel.settleFees s) r = true)
+    (other : caller ≠ r.owner) : step s (.execute id caller evidence age qo so) = none := by
+  simp [step, f, priced, w, other]
 
-/-- **Every receipt of a settled cohort is covered by the release escrow**, in every reachable state:
-    what the receipts say adds up to what the program holds back for them, and the escrow has it. -/
-theorem holders_covered {supply free buffer : Nat} {l : List Action} {s : State} (e : run (start supply free buffer) l = some s) :
-    (s.claims.map (·.due)).sum ≤ s.releaseEscrow := by
-  have h := run_inv (start_inv supply free buffer) l e
-  rw [← h.unpaid]
-  exact h.release
+/-- **Its owner gets the asset back** by executing it, a deposit as well as a redemption. -/
+theorem unfilled_returned {s : State} {r : Request} (w : unfilled s r = true) (qo so : Bool) :
+    (if r.deposit then executeDeposit s r qo so else executeRedemption s r qo so) = giveBack s r (if r.deposit then qo else so) := by
+  unfold unfilled at w
+  split at w
+  · rename_i d
+    simp only [d, ite_true]
+    simp only [depositReturns, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at w
+    unfold executeDeposit
+    dsimp only
+    split
+    · rfl
+    · rename_i z
+      rw [ite_eq_left (w.resolve_left z)]
+  · rename_i d
+    simp only [d, executeRedemption, w, ite_true]
+    simp
 
-/-- **Whoever holds every share gets all of the equity, and not the buffer.** With the pool's money free,
-    nothing locked and an execution that does not return the request, the last holder is paid the whole
+/-- **An accepted execution by somebody else fills the request within its signed terms**, if it is priced. -/
+theorem stranger_fills {s t : State} {id caller : Nat} {r : Request} {age : UInt64} {qo so evidence : Bool} (f : find s id = some r)
+    (priced : executesPriced (s.phase = .active) age = true) (other : caller ≠ r.owner)
+    (e : step s (.execute id caller evidence age qo so) = some t) : unfilled (LpModel.settleFees s) r = false := by
+  refine Bool.eq_false_iff.mpr fun w => ?_
+  rw [unfilled_kept f priced w other] at e
+  cases e
+
+/-- **When the window is over, or the market does not run any more, anybody can end it**: the asset goes back, whoever executes. -/
+theorem late_returned {s : State} {id caller : Nat} {r : Request} {age : UInt64} {qo so evidence : Bool} (f : find s id = some r)
+    (pend : r.pending = true) (late : executesPriced (s.phase = .active) age = false) :
+    step s (.execute id caller evidence age qo so) = some (giveBack s r (if r.deposit then qo else so)) := by
+  simp [step, f, pend, late]
+
+/-- **A deposit that is not returned costs who leaves at once at most what its owner signed**, and at least one unit: a signed
+    zero refuses every purchase. -/
+theorem deposit_loss {s : State} {r : Request} (z : mintedFor s r ≠ 0) :
+    1 ≤ lossOf (mintedFor s r) (costFor s r) s.supply s.equity
+      ∧ lossOf (mintedFor s r) (costFor s r) s.supply s.equity ≤ costFor s r ∧ costFor s r ≤ r.amount
+      ∧ (r.maxForfeit < lossOf (mintedFor s r) (costFor s r) s.supply s.equity →
+          ∀ qo so, executeDeposit s r qo so = giveBack s r qo) := by
+  have same : mintedFor s r = minted r.amount r.minOut s.supply (s.equity + s.profit + s.counted) := (mintedAt_some z).2
+  have b := minted_bounds (same ▸ z)
+  have c := cost_bounds (same ▸ z)
+  rw [← same] at c
+  have part : mintedFor s r * s.equity ≤ costFor s r * s.supply :=
+    Nat.le_trans (Nat.mul_le_mul_left _ (by omega)) c.2.2
+  have l := loss_bounds b.1 c.2.1 part
+  exact ⟨l.1, l.2, c.1, fun over qo so => by simp only [executeDeposit, over, ite_true, ite_self]⟩
+
+/-- **TH-23.** An executed redemption gives up at most the amount stored in the request, in proportion to
+    the shares that end, and its payment meets the least one in the same proportion. -/
+theorem forfeit_bounded {s : State} {r : Request} (h : redeemReturns s r = false) :
+    forfeitFor s r * r.amount ≤ r.maxForfeit * burnedFor s r ∧ r.minOut * burnedFor s r ≤ paymentFor s r * r.amount := by
+  simp only [redeemReturns, Bool.or_eq_false_iff, Bool.not_eq_false', decide_eq_true_eq] at h
+  exact ⟨h.1.2, h.1.1.1.2⟩
+
+/-! ### The last holder -/
+
+/-- **Whoever holds every share gets all of the equity, and not the buffer.** With the pool's money free
+    and an execution that does not return the request, the last holder is paid the whole
     equity, no share remains, and the buffer pot of the market is as before. -/
-theorem last_holder {s : State} {r : Request} (all : r.amount = s.supply) (unlocked : s.locked = 0)
+theorem last_holder {s : State} {r : Request} (all : r.amount = s.supply)
     (shares : 0 < s.supply) (money : s.equity ≤ s.quote) (goes : redeemReturns s r = false) (qo so : Bool) :
     paymentFor s r = s.equity ∧ (executeRedemption s r qo so).supply = 0
       ∧ (executeRedemption s r qo so).buffer = s.buffer := by
-  have total : s.total = s.supply := by simp [State.total, unlocked]
-  have paid : paidFor s r = s.supply := by
-    unfold paidFor payable
-    split
-    · exact all
-    · rename_i nz
-      rw [all, total]
-      refine Nat.min_eq_left ?_
-      have pos : 0 < s.supply * s.equity := Nat.mul_pos shares (Nat.pos_of_ne_zero nz)
-      rw [Nat.le_div_iff_mul_le pos]
-      have le := Nat.mul_le_mul_left (s.supply * s.supply) money
-      simp only [Nat.mul_comm, Nat.mul_assoc] at le ⊢
-      exact le
+  have burned : burnedFor s r = s.supply := by
+    rw [← all]
+    exact burnable_full (by rw [all, Nat.mul_comm]; exact Nat.mul_le_mul_right _ money)
+  have gross : grossFor s r = s.equity := by unfold grossFor; rw [burned, Nat.mul_div_cancel_left _ shares]
   refine ⟨?_, ?_, ?_⟩
-  · unfold paymentFor
-    rw [paid, total, Nat.mul_div_cancel_left _ shares]
+  · simp [paymentFor, feeFor, feeOf, gross, burned]
   · unfold executeRedemption
     rw [goes]
-    simp [finish, all]
+    simp [finish, burned]
   · unfold executeRedemption
     rw [goes]
     simp [finish]
@@ -2112,13 +1602,12 @@ def cash (s : State) : Nat := s.free + s.margin + s.returned
 def inflow (s : State) : Action → Nat
   | .sweep claimed _ => claimed
   | .outsideDeposit n => n
-  | .settleFees | .redeemResolved _ | .recoverOrphan | .settleLocked _ => lpPart s.income s.carry
+  | .settleFees | .redeemResolved _ | .recoverOrphan => lpPart s.income s.carry
   | _ => 0
 
 /-- What an accepted step pays out of it. -/
 def outflow (s : State) : Action → Nat
-  | .redeemResolved shares => shares * (LpModel.settleFees s).equity / s.total
-  | .settleLocked _ => cohortPayment (LpModel.settleFees s)
+  | .redeemResolved shares => shares * (LpModel.settleFees s).equity / s.supply
   | .recoverOrphan => (LpModel.settleFees s).quote
   | _ => 0
 
@@ -2129,9 +1618,6 @@ structure Ended (s : State) : Prop where
 
 theorem cash_settle (s : State) : cash (LpModel.settleFees s) = cash s + lpPart s.income s.carry := by
   simp only [cash, LpModel.settleFees]; omega
-
-theorem available_le (F E I : Nat) : available F E I ≤ F := by
-  unfold available; split <;> omega
 
 theorem cash_step {s t : State} (h : Ended s) (a : Action) (e : step s a = some t) :
     Ended t ∧ cash t + outflow s a = cash s + inflow s a := by
@@ -2147,13 +1633,7 @@ theorem cash_step {s t : State} (h : Ended s) (a : Action) (e : step s a = some 
     refine ⟨⟨p.trans h.resolved, fun x => m.trans (h.free (w ▸ x))⟩, ?_⟩
     simp only [cash, f, m, b, LpModel.settleFees]
     omega
-  have within : (LpModel.settleFees s).quote ≤ s.free + lpPart s.income s.carry + s.returned := available_le _ _ _
-  have cohort (u : State) (x : settleCohort (LpModel.settleFees s) = some u) :
-      Ended u ∧ cash u + cohortPayment (LpModel.settleFees s) = cash s + lpPart s.income s.carry := by
-    unfold settleCohort at x
-    split at x <;> cases x
-    rename_i c
-    exact paid _ _ (Nat.le_trans c.2.2 within) rfl rfl rfl rfl rfl
+  have within : (LpModel.settleFees s).quote ≤ s.free + lpPart s.income s.carry + s.returned := (available_bounds _ _ _ _).1
   cases a with
   | market => simp [step, h.resolved] at e
   | windDown => simp [step, h.resolved] at e
@@ -2165,7 +1645,7 @@ theorem cash_step {s t : State} (h : Ended s) (a : Action) (e : step s a = some 
     simp only [step] at e; split at e <;> cases e
     exact same _ rfl rfl rfl rfl rfl
   | request => simp [step, nactive] at e
-  | execute id evidence age qo mo =>
+  | execute id caller evidence age qo mo =>
     simp only [step] at e
     split at e
     · cases e
@@ -2188,17 +1668,6 @@ theorem cash_step {s t : State} (h : Ended s) (a : Action) (e : step s a = some 
     · cases e
     · split at e <;> cases e
       exact same _ rfl rfl rfl rfl rfl
-  | settleLocked o =>
-    simp only [step, h.resolved] at e
-    split at e
-    · exact cohort t e
-    · cases e
-  | collectLocked holder index =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e <;> cases e
-      exact same _ rfl rfl rfl rfl rfl
   | settleFees =>
     simp only [step] at e; cases e
     exact ⟨⟨h.resolved, h.free⟩, by simp only [outflow, inflow, Nat.add_zero]; exact cash_settle s⟩
@@ -2209,14 +1678,13 @@ theorem cash_step {s t : State} (h : Ended s) (a : Action) (e : step s a = some 
     simp only [step] at e
     split at e <;> cases e
     rename_i c
-    have m : s.margin = 0 := h.free c.2.2.1
-    have total : s.total = s.supply := by simp [State.total, c.2.1]
-    have le : shares * (LpModel.settleFees s).equity / s.total ≤ s.free + lpPart s.income s.carry + s.returned := by
+    have m : s.margin = 0 := h.free c.2.1
+    have le : shares * (LpModel.settleFees s).equity / s.supply ≤ s.free + lpPart s.income s.carry + s.returned := by
       have q : (LpModel.settleFees s).equity = s.free + lpPart s.income s.carry + s.returned := by
         simp only [State.equity, LpModel.settleFees, m, Nat.add_zero]
-      rw [q, total]
+      rw [q]
       refine Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ ?_)
-      have := c.2.2.2.2
+      have := c.2.2.2
       omega
     exact paid _ _ le rfl rfl rfl rfl rfl
   | recoverOrphan =>
@@ -2262,5 +1730,161 @@ theorem resolution_cash {s t : State} (w : s.swept = false) (e : step s .resolve
     Ended t ∧ cash t = cash s + s.buffer := by
   simp only [step] at e; split at e <;> cases e
   exact ⟨⟨rfl, fun x => absurd x (by simp [w])⟩, by simp only [cash]; omega⟩
+
+/-! ### Nobody who stays loses to somebody who leaves or joins -/
+
+/-- The equity per share of `t` is at least that of `s`, as a comparison of products. -/
+def Holds (s t : State) : Prop := s.equity * t.supply ≤ t.equity * s.supply
+
+theorem holds_more {s t : State} (e : s.equity ≤ t.equity) (n : t.supply ≤ s.supply) : Holds s t := Nat.mul_le_mul e n
+
+theorem holds_trans {s u t : State} (a : Holds s u) (b : Holds u t) (none : u.supply = 0 → t.supply = 0) : Holds s t := by
+  unfold Holds at *
+  rcases Nat.eq_zero_or_pos u.supply with z | p
+  · rw [none z]; simp
+  · refine Nat.le_of_mul_le_mul_left ?_ p
+    calc u.supply * (s.equity * t.supply) = s.equity * u.supply * t.supply := by ac_rfl
+      _ ≤ u.equity * s.supply * t.supply := Nat.mul_le_mul_right _ a
+      _ = u.equity * t.supply * s.supply := by ac_rfl
+      _ ≤ t.equity * u.supply * s.supply := Nat.mul_le_mul_right _ b
+      _ = u.supply * (t.equity * s.supply) := by ac_rfl
+
+/-- A payment of at most the leaver's part leaves every remaining share its equity. -/
+theorem holds_leave {E T b pay : Nat} (fair : pay * T ≤ b * E) : E * (T - b) ≤ (E - pay) * T := by
+  rw [Nat.mul_sub, Nat.sub_mul, Nat.mul_comm E b]
+  omega
+
+/-- **The equity per remaining share does not fall through a redemption.** The exit fee stays in the pool:
+    what leaves is the payment, and it and the fee are together the rounded part of the burned shares. -/
+theorem redemption_holds {s : State} (h : Inv s) {r : Request} (mem : r ∈ s.requests) (pend : r.pending = true)
+    (redeem : r.deposit = false) (qo mo : Bool) : Holds s (executeRedemption s r qo mo) := by
+  have p := (part_le h mem pend).2
+  simp only [redeem, Bool.false_eq_true, ite_false] at p
+  have a := h.shareEscrow
+  have b := h.supply
+  have le : burnedFor s r ≤ r.amount := burnable_le _ _ _ _
+  unfold executeRedemption
+  split
+  · exact holds_more (by simp [giveBack, redeem, finish, State.equity]) (by simp [giveBack, redeem, finish])
+  · have gross : grossFor s r * s.supply ≤ burnedFor s r * s.equity := Nat.div_mul_le_self _ _
+    have fair : paymentFor s r * s.supply ≤ burnedFor s r * s.equity :=
+      Nat.le_trans (Nat.mul_le_mul_right _ (Nat.sub_le _ _)) gross
+    have free : paymentFor s r ≤ s.free := (payment_free s r).2.1
+    have e : s.free - paymentFor s r + s.margin = s.equity - paymentFor s r := by unfold State.equity; omega
+    unfold Holds
+    simp only [finish]
+    change s.equity * (s.supply - burnedFor s r) ≤ (s.free - paymentFor s r + s.margin) * s.supply
+    rw [e]
+    exact holds_leave fair
+
+/-- A deposit pays at least the equity of the shares it gets. -/
+theorem deposit_holds (s : State) (r : Request) (qo mo : Bool) : Holds s (executeDeposit s r qo mo) := by
+  have back : Holds s (giveBack s r qo) := by
+    refine holds_more ?_ ?_ <;> (unfold giveBack; split <;> exact Nat.le_refl _)
+  unfold executeDeposit
+  by_cases z : mintedFor s r = 0
+  · simp only [z, ite_true]; exact back
+  · have same : mintedFor s r = minted r.amount r.minOut s.supply (s.equity + s.profit + s.counted) := (mintedAt_some z).2
+    have cost : mintedFor s r * (s.equity + s.profit + s.counted) ≤ costFor s r * s.supply := by
+      unfold costFor; rw [same]; exact (cost_bounds (same ▸ z)).2.2
+    simp only [z, ite_false]
+    split
+    · exact back
+    generalize costFor s r = c at *
+    generalize mintedFor s r = m at *
+    unfold Holds
+    simp only [finish]
+    change s.equity * (s.supply + m) ≤ (s.free + c + s.margin) * s.supply
+    have e : s.free + c + s.margin = s.equity + c := by unfold State.equity; omega
+    have part : m * s.equity ≤ m * (s.equity + s.profit + s.counted) := Nat.mul_le_mul_left _ (by omega)
+    rw [e, Nat.mul_add, Nat.add_mul, Nat.mul_comm s.equity m]
+    omega
+
+/-- Trading and prices change the pool's equity; everything else here is a step of the program, of the wind-down
+    or of somebody who gives. -/
+def isTrading : Action → Bool
+  | .market .. => true
+  | _ => false
+
+/-- **No step of the program lowers the equity per share.** Not in the statement: trading and the price. The
+    recovery of an ownerless pool takes the equity of a pool without a share. -/
+theorem step_holds {s t : State} (h : Inv s) (a : Action) (n : isTrading a = false) (e : step s a = some t) : Holds s t := by
+  have fees : Holds s (LpModel.settleFees s) :=
+    holds_more (by simp only [State.equity, LpModel.settleFees]; omega) (Nat.le_refl _)
+  have back (r : Request) (ok : Bool) : Holds s (giveBack s r ok) := by
+    refine holds_more ?_ ?_ <;> (unfold giveBack; split <;> exact Nat.le_refl _)
+  have still (u : State) (f : u.free = s.free) (m : u.margin = s.margin) (n : u.supply = s.supply) : Holds s u := by
+    simp only [Holds, State.equity, f, m, n]; exact Nat.le_refl _
+  cases a with
+  | market => cases n
+  | windDown => simp only [step] at e; split at e <;> cases e; exact still _ rfl rfl rfl
+  | resolve => simp only [step] at e; split at e <;> cases e; exact still _ rfl rfl rfl
+  | sweep => simp only [step] at e; split at e <;> cases e; exact holds_more (by simp only [State.equity]; omega) (Nat.le_refl _)
+  | donate => simp only [step] at e; split at e <;> cases e; exact still _ rfl rfl rfl
+  | request => simp only [step] at e; split at e <;> cases e; exact still _ rfl rfl rfl
+  | execute id caller evidence age qo mo =>
+    simp only [step] at e
+    split at e
+    · cases e
+    · rename_i r hf
+      split at e
+      · cases e
+      · rename_i np
+        split at e
+        · split at e
+          · cases e
+          · have hs := settleFees_inv h
+            split at e
+            · cases e
+            split at e
+            · cases e
+              refine holds_trans fees (deposit_holds _ r qo mo) fun z => ?_
+              have none : mintedFor (LpModel.settleFees s) r = 0 := by
+                refine Classical.byContradiction fun some => ?_
+                have same := (mintedAt_some some).2
+                have := (minted_bounds (by rw [← same]; exact some)).1
+                omega
+              simp only [executeDeposit, none, ite_true, giveBack]
+              split <;> exact z
+            · rename_i d
+              cases e
+              refine holds_trans fees (redemption_holds hs (find_some hf).1 (by simpa using np) (by simpa using d) qo mo) fun z => ?_
+              unfold executeRedemption
+              split
+              · simp only [giveBack]; split <;> exact z
+              · simp only [finish]; omega
+        · cases e; exact back _ _
+  | cancel =>
+    simp only [step] at e
+    split at e
+    · cases e
+    · split at e <;> cases e; exact back _ _
+  | collectRequest =>
+    simp only [step] at e
+    split at e
+    · cases e
+    · split at e <;> cases e; exact still _ rfl rfl rfl
+  | settleFees => simp only [step] at e; cases e; exact fees
+  | claimFees => simp only [step] at e; split at e <;> cases e; exact still _ rfl rfl rfl
+  | redeemResolved shares =>
+    simp only [step] at e; split at e <;> cases e
+    rename_i c
+    refine holds_trans fees ?_ fun z => ?_
+    · have fair : shares * (LpModel.settleFees s).equity / (LpModel.settleFees s).supply * (LpModel.settleFees s).supply
+          ≤ shares * (LpModel.settleFees s).equity := Nat.div_mul_le_self _ _
+      generalize LpModel.settleFees s = v at *
+      generalize shares * v.equity / v.supply = pay at *
+      refine Nat.le_trans (holds_leave fair) (Nat.mul_le_mul_right _ ?_)
+      simp only [State.equity]; omega
+    · simp only [LpModel.settleFees] at z ⊢; omega
+  | recoverOrphan =>
+    simp only [step] at e
+    split at e
+    · rename_i c
+      split at e <;> cases e
+      simp [Holds, LpModel.settleFees, c.1]
+    · cases e
+  | outsideBurn => simp only [step] at e; split at e <;> cases e; exact holds_more (Nat.le_refl _) (Nat.sub_le _ _)
+  | outsideDeposit => simp only [step] at e; cases e; exact holds_more (by simp only [State.equity]; omega) (Nat.le_refl _)
 
 end PerpUpG0004.LpModel

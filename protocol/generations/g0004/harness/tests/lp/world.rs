@@ -40,10 +40,12 @@ mod mkt {
 mod pfl { pub const CAPITAL: usize = 104; pub const LOCKED: usize = 112; pub const IM: usize = 128; pub const LEGS: usize = 136; pub const LEG: usize = 96; }
 
 #[derive(Clone, Copy)]
-struct Deposit { user: &'static str, amount: u64, min_out: u64, nonce: u32 }
+/// `max_loss` is the most that leaving at once may cost; 0 refuses every deposit.
+struct Deposit { user: &'static str, amount: u64, min_out: u64, nonce: u32, max_loss: u64 }
 #[derive(Clone, Copy)]
 struct Redemption { user: &'static str, shares: u64, min_out: u64, flags: u8, nonce: u32, max_forfeit: u64 }
-fn deposit(user: &'static str, amount: u64) -> Deposit { Deposit { user, amount, min_out: 0, nonce: 101 } }
+/// A deposit that accepts any price.
+fn deposit(user: &'static str, amount: u64) -> Deposit { Deposit { user, amount, min_out: 0, nonce: 101, max_loss: MAX } }
 /// A redemption that accepts any result: what is free, also nothing.
 fn redemption(user: &'static str, shares: u64) -> Redemption { Redemption { user, shares, min_out: 0, flags: ACCEPT_ZERO | TAKE_FREE, nonce: 1, max_forfeit: MAX } }
 
@@ -130,8 +132,63 @@ impl World {
         })
     }
 
-    /// What a redemption of `shares` must give, from the values as they stand: cash paid and shares that stay.
-    fn redeems_for(&self, p: &Pool, shares: u64) -> (u64, u64) { redeemed(self.money(p), self.total(p), shares) }
+    /// The contracts that the units of `portfolio`'s position stand for, rounded up: its side may have been cut.
+    fn stands_for(&self, p: &Pool, portfolio: Address) -> u64 {
+        let Some(l) = self.position(p, portfolio).filter(|l| l.side != 0) else { return 0 };
+        let side = 8 * usize::from(l.side - 1);
+        let (open, units) = (self.u(p.market, 320 + side), self.u(p.market, 336 + side));
+        if units <= open { l.raw } else { u64::try_from((u128::from(l.raw) * u128::from(open)).div_ceil(u128::from(units))).unwrap() }
+    }
+    /// The money a priced execution reads, calculated from the accounts as they stand and in the program's order: Core
+    /// refreshes the pool's position, then the pool's part of the waiting fees becomes capital. No instruction is sent.
+    /// `None` if Core would not refresh: the position's loss is above the pool's money.
+    fn expected_money(&self, p: &Pool) -> Option<Money> {
+        let mut m = self.money(p);
+        let market = |at: usize| u128::from(self.u(p.market, at));
+        let status = self.status(p);
+        if let Some(l) = self.position(p, p.portfolio).filter(|_| status < 2) {
+            const PRICE_UNIT: u128 = 1_000_000 * 10_000;
+            let leg = pfl::LEGS + usize::from(l.place) * pfl::LEG;
+            let entry = u128::from(self.u(p.portfolio, leg + 56));
+            let k = if l.side == 0 { entry } else { market(304 + 8 * usize::from(l.side - 1)) };
+            let lock = u128::from(self.u(p.portfolio, leg + 88));
+            let (raw, unpaid) = (u128::from(l.raw), u128::from(l.profit));
+            // The price since the last settlement. A loss takes unpaid gain first, then the position's lock.
+            let won = raw * k.saturating_sub(entry) / PRICE_UNIT;
+            let lost = (raw * entry.saturating_sub(k)).div_ceil(PRICE_UNIT);
+            let from_gains = lost.min(unpaid + won);
+            let from_lock = (lost - from_gains).min(lock);
+            let debt = lost - from_gains - from_lock;
+            let (cash, unpaid) = (lock - from_lock, unpaid + won - from_gains);
+            // What the market can pay of the gain now.
+            let owed = market(376) + won - from_gains;
+            let (insurance, lent) = (market(368), market(384));
+            let repaid = from_lock.min(lent);
+            let (pool_cash, insurance, lent) = (market(360) + from_lock - repaid, insurance + repaid, lent - repaid);
+            let lend_bps = u128::from(u16::from_le_bytes(self.data(p.market)[6..8].try_into().unwrap()));
+            let funds = pool_cash + insurance.min(((insurance + lent) * lend_bps / 10_000).saturating_sub(lent));
+            let paid = if status != 0 { 0 } else if owed <= funds { unpaid } else { pool_cash.saturating_sub(owed.saturating_sub(unpaid)) };
+            // The margins of the contracts at the mark.
+            let contracts = u128::from(self.stands_for(p, p.portfolio));
+            let side = 8 * usize::from(l.side.saturating_sub(1));
+            let cut = l.side != 0 && market(336 + side) > market(320 + side) && contracts > 0;
+            let extra = if cut { (contracts - 1) / 2_000_000 + 1 } else { 0 };
+            let value = (contracts * u128::from(self.mark(p))).div_ceil(1_000_000);
+            let margin = |bps: usize| if raw == 0 { 0 } else { ((value * market(bps)).div_ceil(10_000) + extra).max(market(256)) };
+            let (mm, im) = (margin(216), margin(208));
+            let locked = cash.min(mm);
+            let spare = (u128::from(m.free) + cash - locked + paid).checked_sub(debt)?;
+            let more = spare.min(mm - locked);
+            let atoms = |found: u128| u64::try_from(found).unwrap();
+            (m.free, m.locked, m.im) = (atoms(spare - more), atoms(locked + more), atoms(im));
+            (m.profit, m.value) = (atoms(unpaid - paid), if l.side == 0 { 0 } else { atoms(value) });
+        }
+        m.free += u64::try_from((market(mkt::REWARD) * 8_000 + u128::from(self.u(p.key, pol::FEE_CARRY))) / 10_000).unwrap();
+        Some(m)
+    }
+    /// What a redemption of `shares` executed now must give: cash paid and shares that stay.
+    #[track_caller]
+    fn redeems_for(&self, p: &Pool, shares: u64) -> (u64, u64) { redeemed(self.expected_money(p).expect("a refresh"), self.total(p), shares) }
 
     // Instructions of the Wrapper
 
@@ -143,7 +200,7 @@ impl World {
         let mut data = vec![12u8];
         for v in [d.amount, d.min_out] { data.extend(v.to_le_bytes()); }
         data.extend(d.nonce.to_le_bytes());
-        data.extend(self.rent(208).to_le_bytes());
+        for v in [self.rent(208), d.max_loss] { data.extend(v.to_le_bytes()); }
         wrapper_ix(data, vec![ws(user), w(p.key), r(p.market), w(p.deposit_escrow), w(p.request(user, d.nonce)), w(quote_of(d.user)), r(self.shares(p, d.user)), r(self.share_mint(p)),
             r(quote()), r(TOKEN), r(SYSTEM)])
     }
@@ -163,6 +220,12 @@ impl World {
         accounts.extend(self.block(p));
         accounts.extend([w(request), w(key_at(&d, req::USER)), w(key_at(&d, req::QUOTE)), w(key_at(&d, req::SHARE)), w(p.deposit_escrow), w(p.share_escrow)]);
         wrapper_ix(vec![21], accounts)
+    }
+    /// The same with `user` as the one who executes, who has to sign.
+    fn ix_execute_by(&self, p: &Pool, user: &str, request: Address) -> Instruction {
+        let mut ix = self.ix_execute(p, request);
+        ix.accounts[0].pubkey = at(user);
+        ix
     }
     fn ix_cancel(&self, p: &Pool, caller: Address, request: Address) -> Instruction {
         let d = self.data(request);
@@ -212,7 +275,16 @@ impl World {
         p.request(at(q.user), q.nonce)
     }
     #[track_caller]
-    fn executes(&mut self, p: &Pool, request: Address) -> Outcome { self.ok("ExecuteLpRequest", self.ix_execute(p, request), &[]) }
+    fn executes(&mut self, p: &Pool, request: Address) -> Outcome {
+        // The keeper first; what it cannot fill as signed the holder ends.
+        let ix = self.ix_execute(p, request);
+        let tried = send(&mut self.clone(), &[], &[compute_limit(1_400_000), ix.clone()]);
+        if !tried.matches(&Expect::Code("Wrapper", 1473)) { return self.ok("ExecuteLpRequest", ix, &[]); }
+        let user = key_at(&self.data(request), req::USER);
+        let name = ["alice", "bob", "carol", "uma", "tom", "una", "sue", "ida", "vera", "mallory"].into_iter().find(|n| at(n) == user).expect("a known holder");
+        let ix = self.ix_execute_by(p, name, request);
+        self.ok("ExecuteLpRequest", ix, &[&wallet(name)])
+    }
 
     // Rounds and the market
 

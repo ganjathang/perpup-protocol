@@ -23,6 +23,7 @@ const smaller = (a, b) => (a < b ? a : b);
 /** `acceptZero`: a payment of nothing is taken. `takeFree`: what is free is taken; without it a redemption is
     in full or nothing. */
 export const REDEEM_FLAGS = {acceptZero: 1, takeFree: 2};
+export const REDEEM_EXIT_FEE_BPS = POLICY.LP_EXIT_FEE_BPS;
 
 /**
  * The market as the pool knows it. Core can close a market and another can be reserved at its address: an
@@ -157,17 +158,62 @@ export function freeQuote({capital, equity, margin, value}) {
 /** The price of a deposit: all that a share is worth, the unpaid gain and the buffer included. */
 export const depositBase = ({equity, profit, buffer}) => equity + profit + buffer;
 
-/** Shares minted and what they cost; zero shares when the whole amount goes back. */
-export function depositOutcome(values, {amount, minOut}) {
-  const nothing = {minted: 0n, cost: 0n, returned: amount};
+/** What leaving at once with `minted` new shares, bought for `cost`, loses: the program's `exitLoss`. */
+export function exitLoss({total, equity}, minted, cost) {
+  const after = total + minted;
+  const gross = minted * smaller(equity + cost, U64) / after;
+  return cost - gross + up(gross * REDEEM_EXIT_FEE_BPS, POLICY.BPS);
+}
+
+/** The default slippage of a request, in basis points. */
+export const SLIPPAGE_BPS = 300n;
+
+/**
+ * The most a deposit may lose by leaving at once, as signed: `amount` times the slippage, whatever the pool is like
+ * now. `neededBps` is the slippage that the pool of `values` needs, or null where the deposit cannot be filled for
+ * another reason. A limit below it is not built.
+ */
+export function depositLimit(values, amount, slippageBps = SLIPPAGE_BPS) {
+  const {loss, returnReason} = depositOutcome(values, {amount, minOut: 0n});
+  return {maxLoss: amount * slippageBps / POLICY.BPS, neededBps: returnReason ? null : up(loss * POLICY.BPS, amount), returnReason};
+}
+
+/**
+ * The limits that a redemption of `shares` signs at a slippage, at most 10,000 basis points. With `V` the payment for
+ * all of them plus the unpaid gain that all of them give up, at the values now: the least payment is `V` less the
+ * slippage, the largest unpaid gain given up is the slippage's part of `V`. What is free and the flags do not enter.
+ * `neededBps` is set where the pool already takes more gain than that.
+ */
+export function redemptionLimits(values, {shares}, slippageBps = SLIPPAGE_BPS) {
+  const {total, equity} = values;
+  const gross = shares * equity / total;
+  const pay = gross - (shares === total ? 0n : up(gross * REDEEM_EXIT_FEE_BPS, POLICY.BPS));
+  const forfeit = givenUp(values, shares).unpaidProfit;
+  const worth = pay + forfeit;
+  const maxForfeit = worth * slippageBps / POLICY.BPS;
+  return {minOut: up(worth * (POLICY.BPS - slippageBps), POLICY.BPS), maxForfeit,
+    neededBps: forfeit > maxForfeit ? up(forfeit * POLICY.BPS, worth) : null};
+}
+
+/**
+ * Shares minted and what they cost; zero shares where the deposit cannot be filled, for `returnReason`. Then its
+ * holder's execution (`byOwner`) gives the whole amount back, and anybody else's is refused: the request `waits`.
+ * `loss` is what leaving at once would lose; `maxLoss` is the signed limit, without which there is none to apply.
+ */
+export function depositOutcome(values, {amount, minOut, maxLoss = U64, byOwner = false}) {
+  const nothing = returnReason => ({minted: 0n, cost: 0n, returned: amount, returnReason, waits: !byOwner});
   const base = depositBase(values);
-  const {total, profit} = values;
-  if (base > U64 || total === 0n || base === 0n) return nothing;
-  if (profit > base / (POLICY.BPS / POLICY.LP_DEPOSIT_PENDING_BPS)) return nothing;
+  const {total} = values;
+  if (total === 0n || base === 0n) return nothing('pool has no shares or value');
+  if (base > U64) return nothing('pool value is too large');
   const minted = amount * total / base;
-  if (minted === 0n || minted < minOut || minted > U64 - total) return nothing;
+  if (minted < minOut) return nothing('minimum missed');
+  if (minted === 0n) return nothing('deposit buys no shares');
+  if (minted > U64 - total) return nothing('too many shares');
   const cost = (minted * base + total - 1n) / total;
-  return {minted, cost, returned: amount - cost};
+  const loss = exitLoss(values, minted, cost);
+  if (loss > maxLoss) return {...nothing('leaving at once costs more than signed'), loss};
+  return {minted, cost, returned: amount - cost, loss, waits: false};
 }
 
 /**
@@ -184,9 +230,7 @@ export function givenUp({total, equity, profit, buffer}, shares) {
 }
 
 /**
- * A warning for the step that extinguishes the last shares of a running market while its buffer remains:
- * nobody would hold the buffer any more, and after the resolution it goes to the treasury. Null otherwise.
- * It refuses nothing: leaving in full stays the holder's choice.
+ * What leaving with `shares` gives up the last shares leave unpaid gain or buffer without a holder.
  *
  * `extinguished` is what the step ends for good: `burned` of a redemption that is not returned.
  *
@@ -195,33 +239,55 @@ export function givenUp({total, equity, profit, buffer}, shares) {
  * a joiner at most one quote atom more than the cash behind it, so the joiner's rounding stays what it was.
  * Cash left in the pool does not count: it shrinks with the rest and leaves the price of a share as it is.
  * `held` caps the rest. Where it does, `capped` is true and the promise about the joiner's rounding does not
- * hold: such a rest keeps the buffer, and a joiner's smallest step can then be larger.
+ * hold: a joiner's smallest step can then be larger.
  */
 export function lastShares(values, extinguished, held) {
   const {total, profit, buffer} = values;
-  if (buffer === 0n || extinguished !== total) return null;
+  if (buffer + profit === 0n || extinguished !== total) return null;
   const rest = larger((total + 99n) / 100n, buffer + profit);
   return {buffer, keep: smaller(held, rest), capped: rest > held};
 }
 
+/** The signed limits for a positive burn, rounded towards the holder's bounds. */
+export function redemptionLimitsForBurn({shares, minOut, maxForfeit}, burned) {
+  return {leastUsdcBaseUnits: up(minOut * burned, shares), mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit * burned / shares};
+}
+
+/** Why a redemption in full or nothing cannot be filled while not all of it is free. */
+export const NOT_ALL_FREE = 'not all of it is free';
+
 /**
  * What an execution does with a redemption request of `shares`: `burned` shares end and `kept` go back to the
  * holder. `pay` is what arrives, `gross - fee`; the fee stays in the pool, and is nothing when the last share ends.
- * `givenUp` is what the burned shares leave behind. `returned` says that all shares come back unchanged; the other
- * numbers then say what was refused. `minOut` and `maxForfeit` are meant for all `shares` and hold for a part at
- * the same rate. `maxForfeit` bounds the unpaid gain only.
+ * `givenUp` is what the burned shares leave behind. `minOut` and `maxForfeit` are meant for all `shares` and hold
+ * for a part at the same rate. `maxForfeit` bounds the unpaid gain only.
+ *
+ * `returnReason` says why the request cannot be filled as signed. Then its holder's execution (`byOwner`) gives all
+ * shares back (`returned`), and anybody else's is refused: the request `waits`.
  */
-export function redemptionOutcome(values, {shares, minOut, flags, maxForfeit}) {
+export function redemptionOutcome(values, {shares, minOut, flags, maxForfeit, byOwner = false}) {
   const {total, equity, available} = values;
   const burned = equity === 0n ? shares : smaller(shares, available * total / equity);
-  const gross = burned * equity / total;
-  const fee = burned === total ? 0n : up(gross * POLICY.LP_EXIT_FEE_BPS, POLICY.BPS);
-  const pay = gross - fee;
-  const gone = givenUp(values, burned);
-  const kept = shares - burned;
-  const returned = burned === 0n || pay * shares < minOut * burned || (pay === 0n && (flags & REDEEM_FLAGS.acceptZero) === 0)
-    || gone.unpaidProfit * shares > maxForfeit * burned || (kept !== 0n && (flags & REDEEM_FLAGS.takeFree) === 0);
-  return {burned, kept, gross, fee, pay, givenUp: gone, returned};
+  const partial = (flags & REDEEM_FLAGS.takeFree) === 0 && burned < shares;
+  const paid = count => {
+    const gross = count * equity / total;
+    const fee = count === total ? 0n : up(gross * REDEEM_EXIT_FEE_BPS, POLICY.BPS);
+    return {gross, fee, pay: gross - fee, givenUp: givenUp(values, count)};
+  };
+  const tested = partial ? shares : burned;
+  const all = paid(tested);
+  const missed = redemptionReturnReason({burned: tested, pay: all.pay, unpaidProfit: all.givenUp.unpaidProfit}, {shares, minOut, flags, maxForfeit});
+  const returnReason = missed ?? (partial ? NOT_ALL_FREE : null);
+  return {burned, kept: shares - burned, ...(partial ? paid(burned) : all), returned: returnReason !== null && byOwner,
+    waits: returnReason !== null && !byOwner, ...(returnReason && {returnReason})};
+}
+
+function redemptionReturnReason({burned, pay, unpaidProfit}, {shares, minOut, flags, maxForfeit}) {
+  if (burned === 0n) return 'nothing free';
+  if (pay * shares < minOut * burned) return 'minimum missed';
+  if (pay === 0n && (flags & REDEEM_FLAGS.acceptZero) === 0) return 'zero payment not accepted';
+  if (unpaidProfit * shares > maxForfeit * burned) return 'unpaid gain exceeds the signed limit';
+  return null;
 }
 
 /**

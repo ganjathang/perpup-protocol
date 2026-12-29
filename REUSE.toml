@@ -142,6 +142,8 @@ path = [
   "protocol/generations/g0004/harness/fixtures/price_history.json",
   "protocol/generations/g0004/harness/fixtures/price_vectors.json",
   "protocol/generations/g0004/harness/pinned.json",
+  "protocol/generations/g0004/model/deposit-vectors.json",
+  "protocol/generations/g0004/model/redeem-vectors.json",
   "protocol/generations/g0004/sources/proofs/decisions.json",
 ]
 precedence = "aggregate"

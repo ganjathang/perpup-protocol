@@ -74,9 +74,36 @@ abbrev executeAliases : UInt64 := 14
   if (← loadU8 r Req.kind) == 0 then giveAssetBack way (← acc arr 17) (← acc arr 15) (← acc arr 10)
   else giveAssetBack way (← acc arr 18) (← acc arr 16) (← acc arr 2)
 
+/-- What an execution does that cannot fill the request within its signed terms: the holder's own gives the
+    asset back, anybody else's is refused and the request stays. -/
+@[noinline] def returnToHolder (arr way r : Ptr) : SolanaM Unit := do
+  SolanaM.require (← pubkeyEq (← keyAt arr 0) (r + Req.user)) errNotFree
+  returnAsset arr way r
+
+/-- `cost` of the deposit becomes capital, `minted` shares and the rest of the amount go to the depositor.
+    What an account cannot take stays owed in its escrow. -/
+@[noinline] def takeDeposit (arr way v : Ptr) (cost minted : UInt64) : SolanaM Unit := do
+  let block := arr + 8
+  let amount ← loadU64 (← dataAt arr 13) Req.amount
+  let escrow ← acc arr 17
+  let shareAcc ← acc arr 16
+  let shareEscrow ← acc arr 18
+  let shareMint ← acc arr 2
+  let held ← balance escrow
+  let rest := amount - cost
+  let owedRest ← owedTo way (← acc arr 15) (← acc arr 10) rest
+  let owedShares ← owedTo way shareAcc shareMint minted
+  recordEnd way owedRest owedShares
+  moveCollateral block escrow 6 cost
+  SolanaM.require (held - (← balance escrow) == cost) errAccounting
+  SolanaM.require ((← capital (← acc arr 4)) - (← loadU64 v PoolVal.capital) == cost) errAccounting
+  changeShares block (if owedShares == 0 then shareAcc else shareEscrow) 7 minted
+  SolanaM.require ((← supply shareMint) - (← loadU64 v PoolVal.total) == minted) errAccounting
+  payAsset way escrow (← acc arr 15) (← acc arr 10) (rest - owedRest)
+  closeEnded way
+
 /-- The outcome is decided from the values before anything moves. -/
 @[noinline] def executeDeposit (arr way r v : Ptr) : SolanaM Unit := do
-  let block := arr + 8
   let amount ← loadU64 r Req.amount
   let total ← loadU64 v PoolVal.total
   let equity ← loadU64 v PoolVal.equity
@@ -85,25 +112,11 @@ abbrev executeAliases : UInt64 := 14
   let base := equity + profit + buffer
   let least ← loadU64 r Req.minOut
   let minted := depositShares amount least total equity profit buffer
-  if minted == 0 then returnAsset arr way r
+  if minted == 0 then returnToHolder arr way r
   else
     let cost := depositCost minted base total
-    let escrow ← acc arr 17
-    let shareAcc ← acc arr 16
-    let shareEscrow ← acc arr 18
-    let shareMint ← acc arr 2
-    let held ← balance escrow
-    let rest := amount - cost
-    let owedRest ← owedTo way (← acc arr 15) (← acc arr 10) rest
-    let owedShares ← owedTo way shareAcc shareMint minted
-    recordEnd way owedRest owedShares
-    moveCollateral block escrow 6 cost
-    SolanaM.require (held - (← balance escrow) == cost) errAccounting
-    SolanaM.require ((← capital (← acc arr 4)) - (← loadU64 v PoolVal.capital) == cost) errAccounting
-    changeShares block (if owedShares == 0 then shareAcc else shareEscrow) 7 minted
-    SolanaM.require ((← supply shareMint) - (← loadU64 v PoolVal.total) == minted) errAccounting
-    payAsset way escrow (← acc arr 15) (← acc arr 10) (rest - owedRest)
-    closeEnded way
+    if exitLoss minted cost total equity > (← loadU64 r Req.maxForfeit) then returnToHolder arr way r
+    else takeDeposit arr way v cost minted
 
 /-- `burned` shares end and the payment leaves the pool; the rest of the shares goes back to the holder.
     What an account cannot take stays owed in its escrow. -/
@@ -135,7 +148,8 @@ abbrev executeAliases : UInt64 := 14
   let pay := gross - exitFee gross burned total
   let forfeit := forfeitOf burned equity (← loadU64 v PoolVal.profit) total
   let flags := (← loadU8 r Req.flags).toUInt64
-  if redemptionReturns shares burned pay forfeit (← loadU64 r Req.minOut) (← loadU64 r Req.maxForfeit) flags then returnAsset arr way r
+  if burned < shares && flags &&& flagTakeFree == 0 then returnToHolder arr way r
+  else if redemptionReturns shares burned pay forfeit (← loadU64 r Req.minOut) (← loadU64 r Req.maxForfeit) flags then returnToHolder arr way r
   else redeem arr way v pay burned
 
 @[noinline] def executePriced (arr way r clock : Ptr) : SolanaM Unit := do

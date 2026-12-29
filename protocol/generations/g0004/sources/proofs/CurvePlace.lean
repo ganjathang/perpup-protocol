@@ -14,8 +14,8 @@ set_option autoImplicit false
 namespace PerpUpG0004.CurvePlace
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Curve
-open PerpUpG0004.LpAddress (key_bytes search_found)
-open PerpUpG0004.LpCollected (role)
+open PerpUpG0004.AddressSearch (key_bytes search_found)
+open PerpUpG0004.LpAccounts (role)
 open PerpUpG0004.MarketUse (seeds past64 decoded_is far_bytes)
 
 /-- `key` is the canonical address, under the program `program`, of the curve tag, the offer `offer` and the two bytes `epoch`. -/

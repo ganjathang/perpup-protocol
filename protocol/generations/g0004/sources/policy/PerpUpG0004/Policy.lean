@@ -71,7 +71,7 @@ abbrev MARKET_TRADE_FEE_MIN_BPS : UInt64 := 10
 abbrev MARKET_TRADE_FEE_MAX_BPS : UInt64 := 1000
 abbrev MARKET_MAX_MOVE_BPS : UInt64 := 75
 abbrev MARKET_MAX_STALENESS_SLOTS : UInt64 := 9000
-abbrev MARKET_MIN_MM : UInt64 := 10000
+abbrev MARKET_MIN_MM : UInt64 := 1000000
 abbrev MARKET_FUNDING_CFG : UInt64 := 0
 abbrev MARKET_MAX_FRONT_BPS : UInt64 := 0
 
@@ -92,7 +92,6 @@ abbrev LP_EXIT_FEE_BPS : UInt64 := 20
 abbrev LP_FEE_SHARE_BPS : UInt64 := 8000
 abbrev LP_CANCEL_MIN_SLOTS : UInt64 := 286
 abbrev LP_RETURN_SLOTS : UInt64 := 3429
-abbrev LP_DEPOSIT_PENDING_BPS : UInt64 := 500
 /-! The treasury owner as four little-endian words. Here stands the test key of the drafts;
     generate.mjs writes the key of a release. -/
 abbrev LP_TREASURY_OWNER_0 : UInt64 := 16600310568997868

@@ -2,10 +2,11 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  The parts of `Wrapper.redeem`: the order that burns the shares, the words that the program itself writes before it, and the
-  closing of the lot and of the request behind the last order. Nothing is assumed about what a called program writes.
+  The parts of `Wrapper.redeem`: the order that burns the shares, the words that the program itself writes before it, the
+  transfer that gives shares back, and the closing of the request behind the last order. Nothing is assumed about what a
+  called program writes.
 -/
-import PerpUpG0004.LpCohortStages
+import PerpUpG0004.LpFigures
 import PerpUpG0004.Wrapper.LpExecute
 
 set_option autoImplicit false
@@ -15,12 +16,12 @@ namespace PerpUpG0004.LpRedeemSteps
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
 open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls
-open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
-open PerpUpG0004.LpCollected (role)
-open PerpUpG0004.CallFrame (Same)
+open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated PerpUpG0004.LpPoolBlock PerpUpG0004.LpStages
+open PerpUpG0004.LpAccounts (role)
+open PerpUpG0004.CallFrame (Same Housed)
+open PerpUpG0004.CallRules (address_same)
 
 instance (w d m a : UInt64) : Silent (owedTo w d m a) := by silent [owedTo]
-instance (a w l : UInt64) : Silent (lockShares a w l) := by silent [lockShares]
 instance (w q h : UInt64) : Silent (recordEnd w q h) := by silent [recordEnd]
 instance (a d : UInt64) : Silent (closeRequest a d) := by silent [closeRequest]
 instance (w : UInt64) : Silent (closeEnded w) := by silent [closeEnded]
@@ -150,7 +151,7 @@ theorem away_word (ax : Account x) (ay : Account y) (d : Aside x y) (n : y ≠ x
 
 theorem away_byte (ax : Account x) (ay : Account y) (d : Aside x y) (n : y ≠ x) (l : o.toNat ≤ 4096) (m : q.toNat ≤ 4096) :
     (s.writeU64 (x + 88 + o) v).readU8 (y + 88 + q) = s.readU8 (y + 88 + q) :=
-  LpCollected.byte_at (s := s) (fun _ h => write_far s ax l (inside_far d n h)) ay m
+  LpAccounts.byte_at (s := s) (fun _ h => write_far s ax l (inside_far d n h)) ay m
 
 /-- It leaves the words of the stack. -/
 theorem low_word (ax : Account x) (l : o.toNat ≤ 4096) (h : p.toNat + 8 ≤ ACC_MEM_LO.toNat) :
@@ -177,16 +178,15 @@ end
 
 theorem data_at (a : UInt64) : AccountView.dataPtr a = a + 88 := rfl
 
-/-- The five words at `way` name accounts of the instruction whose list is at `arr`: Token program 11, pool 1, owner 15, request
-    14 and lot 20. They lie in the used stack below the list. -/
+/-- The four words at `way` name accounts of the instruction whose list is at `arr`: Token program 11, pool 1, owner 15 and
+    request 14. They lie in the used stack below the list. -/
 structure Party (s : SvmState) (arr way : UInt64) : Prop where
   low : s.stackSp.toNat ≤ way.toNat
-  high : way.toNat + 40 ≤ arr.toNat
+  high : way.toNat + 32 ≤ arr.toNat
   token : s.readU64 way = role s arr 11
   pool : s.readU64 (way + Way.pool) = role s arr 1
   owner : s.readU64 (way + Way.owner) = role s arr 15
   request : s.readU64 (way + Way.request) = role s arr 14
-  lot : s.readU64 (way + Way.lot) = role s arr 20
 
 /-- What of `amount` stays owed: nothing if the destination can take it, otherwise all of it. -/
 theorem owed_ok {way dest mint amount owed : UInt64} {s t : SvmState} (h : owedTo way dest mint amount s = .ok owed t) :
@@ -209,51 +209,73 @@ theorem owed_ok {way dest mint amount owed : UInt64} {s t : SvmState} (h : owedT
       obtain ⟨rfl, rfl⟩ := pure_ok.mp h
       exact ⟨rfl, .inr rfl, fun n => absurd rfl n⟩
 
-/-- `s` with the words that `lockShares` writes. -/
-def lockedAs (s : SvmState) (lot pool request way lock : UInt64) : SvmState :=
-  ((((s.writeU64 (lot + 88 + Lot.epoch) (s.readU64 (pool + 88 + Pool.lockEpoch))).writeU64 (lot + 88 + Lot.start)
-    (s.readU64 (pool + 88 + Pool.lockedShares))).writeU64
-    (lot + 88 + Lot.lock) lock).writeU64 (pool + 88 + Pool.lockedShares)
-      (s.readU64 (pool + 88 + Pool.lockedShares) + lock)).writeU64 (way + Way.lot) request
+theorem raise_ran {f a : UInt64} {u : Unit} {s t : SvmState} (h : raise f a s = .ok u t) (hi : ACC_MEM_LO.toNat ≤ f.toNat ∧
+    f.toNat + 8 < 2 ^ 64) : Ran 0 s t := by
+  steps [raise] at h
+  obtain ⟨-, rfl⟩ := h
+  exact ((Uses.refl s).ran).wrote (wrote64 s hi.2) hi.1
 
-theorem lock_ok {arr way lock lot pool request : UInt64} {u : Unit} {s t : SvmState} (h : lockShares arr way lock s = .ok u t) (hl :
-    s.readU64 (way + Way.lot) = lot)
-    (hp : s.readU64 (arr + 8 * 1) = pool) (hr : s.readU64 (arr + 8 * 14) = request) (top : arr.toNat + 168 ≤ ACC_MEM_LO.toNat)
-    (al : Account lot) (ap : Account pool) (d : Aside lot pool) (n : lot ≠ pool) :
-    (s.readU64 (pool + 88 + Pool.lockedShares)).toNat + lock.toNat < 2 ^ 64 ∧ t = lockedAs s lot pool request way lock := by
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  steps [lockShares, dataAt, acc_ok, raise, data_at] at h
-  obtain ⟨good, rfl⟩ := h
-  have e14 : (arr + 8 * 14).toNat = arr.toNat + 112 := by rw [plus (by simp; omega)]; rfl
-  have w (v m : UInt64) (l : m.toNat ≤ 4096) (y : SvmState) : (y.writeU64 (lot + 88 + m) v).readU64
-    (pool + 88 + Pool.lockedShares) = y.readU64 (pool + 88 + Pool.lockedShares) :=
-    away_word al ap d (Ne.symm n) l (by decide)
-  rw [hl, hp] at good ⊢
-  rw [w _ _ (by decide), w _ _ (by decide), w _ _ (by decide), LpModel.held_exact] at good
-  refine ⟨of_decide_eq_true good, ?_⟩
-  rw [low_word (p := arr + 8 * 14) ap (by decide) (by omega), low_word (p := arr + 8 * 14) al (by decide) (by omega), low_word (p :=
-    arr + 8 * 14) al (by decide) (by omega),
-    low_word (p := arr + 8 * 14) al (by decide) (by omega), hr, w _ _ (by decide), w _ _ (by decide), w _ _ (by decide)]
-  rw [w _ _ (by decide)]
-  rfl
+theorem lower_ran {f a : UInt64} {u : Unit} {s t : SvmState} (h : lower f a s = .ok u t) (hi : ACC_MEM_LO.toNat ≤ f.toNat ∧
+    f.toNat + 8 < 2 ^ 64) : Ran 0 s t := by
+  obtain ⟨-, rfl⟩ := lower_ok h
+  exact ((Uses.refl s).ran).wrote (wrote64 s hi.2) hi.1
 
-/-- `s` with the words that `recordEnd` writes for a redemption of `shares` shares that leaves `owed` in quote unpaid. -/
-def recordedAs (s : SvmState) (pool request owed shares : UInt64) : SvmState :=
-  let b := ((s.writeU64 (pool + 88 + Pool.owedQuote) (s.readU64 (pool + 88 + Pool.owedQuote) + owed)).writeU64
-    (pool + 88 + Pool.owedShares)
-    (s.readU64 (pool + 88 + Pool.owedShares))).writeU64 (pool + 88 + Pool.pendingRedeemShares)
-      (s.readU64 (pool + 88 + Pool.pendingRedeemShares) - shares)
-  if owed = 0 then b else ((b.writeU8 (request + 88 + Req.state) stateCollectible.toUInt8).writeU64
-    (request + 88 + Req.owedQuote) owed).writeU64 (request + 88 + Req.owedShares) 0
-
-theorem record_ok {way pool request owed : UInt64} {u : Unit} {s t : SvmState} (h : recordEnd way owed 0 s = .ok u t) (hp :
+/-- `recordEnd` leaves the stack in use as it is. -/
+theorem record_ran {way pool request q m : UInt64} {u : Unit} {s t : SvmState} (h : recordEnd way q m s = .ok u t) (hp :
     s.readU64 (way + Way.pool) = pool)
-    (hr : s.readU64 (way + Way.request) = request) (ap : Account pool) (ar : Account request) (d : Aside pool request) (n :
-      request ≠ pool)
-    (kind : s.readU8 (request + 88 + Req.kind) ≠ 0) :
-    (s.readU64 (pool + 88 + Pool.owedQuote)).toNat + owed.toNat < 2 ^ 64 ∧ s.readU64 (request + 88 + Req.amount) ≤ s.readU64
-      (pool + 88 + Pool.pendingRedeemShares) ∧
-      t = recordedAs s pool request owed (s.readU64 (request + 88 + Req.amount)) := by
+    (hr : s.readU64 (way + Way.request) = request) (ap : Account pool) (ar : Account request) : Ran 0 s t := by
+  have hi {x o : UInt64} (a : Account x) (l : o.toNat ≤ 4096) : ACC_MEM_LO.toNat ≤ (x + 88 + o).toNat ∧
+    (x + 88 + o).toNat + 8 < 2 ^ 64 := by
+    have := a.1; have := a.2; have := field_at a l; omega
+  unfold recordEnd at h
+  obtain ⟨_, _, l, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := load64_ok.mp l
+  obtain rfl := e.symm
+  obtain ⟨_, _, l, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := load64_ok.mp l
+  obtain rfl := e.symm
+  rw [hp, hr] at h
+  simp only [data_at] at h
+  obtain ⟨_, s1, r1, h⟩ := bind_ok.mp h
+  obtain ⟨_, s2, r2, h⟩ := bind_ok.mp h
+  have k2 := (raise_ran r1 (hi ap (by decide))).trans (raise_ran r2 (hi ap (by decide)))
+  obtain ⟨_, _, l, h⟩ := bind_ok.mp h
+  obtain rfl := (reads l).symm
+  obtain ⟨_, _, l, h⟩ := bind_ok.mp h
+  obtain rfl := (reads l).symm
+  have last {z : SvmState} (k : Ran 0 s z) (h : (if (q != 0 || m != 0) = true then do
+      storeU8 (request + 88) Req.state stateCollectible.toUInt8
+      storeU64 (request + 88) Req.owedQuote q
+      storeU64 (request + 88) Req.owedShares m
+    else pure ()) z = .ok u t) : Ran 0 s t := by
+    split at h
+    · steps [store8_ok] at h
+      subst h
+      exact ((k.wrote (wrote8 _) (hi ar (by decide)).1).wrote (wrote64 _ (hi ar (by decide)).2) (hi ar (by decide)).1).wrote
+        (wrote64 _ (hi ar (by decide)).2) (hi ar (by decide)).1
+    · obtain ⟨-, rfl⟩ := pure_ok.mp h; exact k
+  split at h
+  · obtain ⟨_, s3, r3, h⟩ := bind_ok.mp h
+    exact last (k2.trans (lower_ran r3 (hi ap (by decide)))) h
+  · obtain ⟨_, s3, r3, h⟩ := bind_ok.mp h
+    exact last (k2.trans (lower_ran r3 (hi ap (by decide)))) h
+
+/-- `s` with the words that `recordEnd` writes for a request to redeem `shares` shares, when `quote` of a payment and `rest`
+    shares stay owed. -/
+def recordedAs (s : SvmState) (pool request quote rest shares : UInt64) : SvmState :=
+  let b := ((s.writeU64 (pool + 88 + Pool.owedQuote) (s.readU64 (pool + 88 + Pool.owedQuote) + quote)).writeU64
+    (pool + 88 + Pool.owedShares) (s.readU64 (pool + 88 + Pool.owedShares) + rest)).writeU64
+      (pool + 88 + Pool.pendingRedeemShares) (s.readU64 (pool + 88 + Pool.pendingRedeemShares) - shares)
+  if quote = 0 ∧ rest = 0 then b else ((b.writeU8 (request + 88 + Req.state) stateCollectible.toUInt8).writeU64
+    (request + 88 + Req.owedQuote) quote).writeU64 (request + 88 + Req.owedShares) rest
+
+theorem record_ok {way pool request quote rest : UInt64} {u : Unit} {s t : SvmState} (h : recordEnd way quote rest s = .ok u t)
+    (hp : s.readU64 (way + Way.pool) = pool) (hr : s.readU64 (way + Way.request) = request) (ap : Account pool)
+    (ar : Account request) (d : Aside pool request) (n : request ≠ pool) (kind : s.readU8 (request + 88 + Req.kind) ≠ 0) :
+    (s.readU64 (pool + 88 + Pool.owedQuote)).toNat + quote.toNat < 2 ^ 64 ∧
+      (s.readU64 (pool + 88 + Pool.owedShares)).toNat + rest.toNat < 2 ^ 64 ∧
+      s.readU64 (request + 88 + Req.amount) ≤ s.readU64 (pool + 88 + Pool.pendingRedeemShares) ∧
+      t = recordedAs s pool request quote rest (s.readU64 (request + 88 + Req.amount)) := by
   have w (v m : UInt64) (l : m.toNat ≤ 4096) (y : SvmState) : (y.writeU64 (pool + 88 + m) v).readU64 (request + 88 + Req.amount) =
     y.readU64 (request + 88 + Req.amount) :=
     away_word ap ar d n l (by decide)
@@ -263,21 +285,26 @@ theorem record_ok {way pool request owed : UInt64} {u : Unit} {s t : SvmState} (
   steps [recordEnd, data_at] at h
   rw [hp, hr] at h
   steps [raise] at h
-  obtain ⟨g1, -, h⟩ := h
+  obtain ⟨g1, g2, h⟩ := h
   rw [LpModel.held_exact] at g1
+  rw [LpModel.held_exact, other_word s ap (by decide) (by decide) (by decide)] at g2
   rw [w8 _ _ (by decide), w8 _ _ (by decide), w _ _ (by decide), w _ _ (by decide), ite_eq_right (by simpa using kind),
     other_word s ap (by decide) (by decide) (by decide)] at h
   obtain ⟨_, _, l, h⟩ := bind_ok.mp h
   obtain ⟨least, rfl⟩ := lower_ok l
   rw [other_word _ ap (by decide) (by decide) (by decide), other_word _ ap (by decide) (by decide) (by decide)] at least h
-  refine ⟨of_decide_eq_true g1, least, ?_⟩
+  refine ⟨of_decide_eq_true g1, of_decide_eq_true g2, least, ?_⟩
   unfold recordedAs
-  by_cases z : owed = 0
-  · subst z
-    simp only [ite_true]
+  by_cases z : quote = 0 ∧ rest = 0
+  · rw [ite_eq_left z]
+    rw [ite_eq_right (by simp [z.1, z.2])] at h
     exact (pure_ok.mp h).2
   · rw [ite_eq_right z]
-    rw [ite_eq_left (by simpa using z)] at h
+    rw [ite_eq_left (by
+      simp only [Bool.or_eq_true, bne_iff_ne, ne_eq]
+      by_cases q : quote = 0
+      · exact .inr fun r => z ⟨q, r⟩
+      · exact .inl q)] at h
     steps [pure_ok] at h
     exact h
 
@@ -303,173 +330,64 @@ theorem aside_symm {x y : UInt64} (d : Aside x y) : Aside y x := by
   · exact .inr (.inr e)
   · exact .inr (.inl e)
 
-/-- What the program has written before the first order, from `s` to `u`: `lock` shares go to the locked shares of the pool and,
-    unless there are none, into the lot; `owed` stays unpaid; `shares` shares are no longer pending. -/
-structure Noted (s u : SvmState) (pool lot request way owed lock shares : UInt64) : Prop where
+/-- What the program has written before the first order, from `s` to `u`: `shares` shares are no longer pending, and `quote` of
+    the payment and `rest` shares stay owed. -/
+structure Noted (s u : SvmState) (pool request quote rest shares : UInt64) : Prop where
   setting : settingOf u = settingOf s
   sp : u.stackSp = s.stackSp
-  /-- Only data of the pool, of the request and, if shares are locked, of the lot are written, and then the word `Way.lot`. -/
+  /-- Only data of the pool and of the request are written. -/
   far : ∀ y : UInt64, (y.toNat < pool.toNat + 88 ∨ pool.toNat + 10328 ≤ y.toNat) → (y.toNat < request.toNat + 88 ∨
-    request.toNat + 10328 ≤ y.toNat) →
-    (lock ≠ 0 → y.toNat < lot.toNat + 88 ∨ lot.toNat + 10328 ≤ y.toNat) → (lock ≠ 0 → y.toNat < way.toNat + 32 ∨ way.toNat + 40 ≤
-      y.toNat) → u.mem y = s.mem y
-  last : u.readU64 (way + Way.lot) = if lock = 0 then lot else request
-  locked : u.readU64 (pool + 88 + Pool.lockedShares) = s.readU64 (pool + 88 + Pool.lockedShares) + lock
+    request.toNat + 10328 ≤ y.toNat) → u.mem y = s.mem y
   pending : u.readU64 (pool + 88 + Pool.pendingRedeemShares) = s.readU64 (pool + 88 + Pool.pendingRedeemShares) - shares
-  owes : u.readU64 (pool + 88 + Pool.owedQuote) = s.readU64 (pool + 88 + Pool.owedQuote) + owed
+  owesQuote : u.readU64 (pool + 88 + Pool.owedQuote) = s.readU64 (pool + 88 + Pool.owedQuote) + quote
+  owesShares : u.readU64 (pool + 88 + Pool.owedShares) = s.readU64 (pool + 88 + Pool.owedShares) + rest
   /-- The other words of the pool. -/
-  words : ∀ q : UInt64, q.toNat ≤ 4096 → (q.toNat + 8 ≤ 504 ∨ 512 ≤ q.toNat) → (q.toNat + 8 ≤ 568 ∨ 584 ≤ q.toNat) →
-    (q.toNat + 8 ≤ 584 ∨ 592 ≤ q.toNat ∨ q = Pool.owedShares) →
+  words : ∀ q : UInt64, q.toNat ≤ 4096 → (q.toNat + 8 ≤ 568 ∨ 592 ≤ q.toNat) →
     u.readU64 (pool + 88 + q) = s.readU64 (pool + 88 + q)
-  /-- Without a remainder the request is as it was, otherwise it is a receipt for `owed`. -/
-  kept : owed = 0 → ∀ q : UInt64, q.toNat ≤ 4096 → u.readU8 (request + 88 + q) = s.readU8 (request + 88 + q)
-  receipt : owed ≠ 0 → u.readU8 (request + 88 + Req.state) = 3 ∧ u.readU64 (request + 88 + Req.owedQuote) = owed ∧
-    u.readU64 (request + 88 + Req.owedShares) = 0 ∧
+  /-- Without a remainder the request is as it was, otherwise it is a receipt for what is owed. -/
+  kept : quote = 0 ∧ rest = 0 → ∀ q : UInt64, q.toNat ≤ 4096 → u.readU8 (request + 88 + q) = s.readU8 (request + 88 + q)
+  receipt : ¬ (quote = 0 ∧ rest = 0) → u.readU8 (request + 88 + Req.state) = 3 ∧ u.readU64 (request + 88 + Req.owedQuote) = quote ∧
+    u.readU64 (request + 88 + Req.owedShares) = rest ∧
     ∀ q : UInt64, q.toNat ≤ 4096 → q ≠ Req.state → (q.toNat < 184 ∨ 200 ≤ q.toNat) → u.readU8 (request + 88 + q) = s.readU8
       (request + 88 + q)
-  lot_ : lock ≠ 0 → u.readU64 (lot + 88 + Lot.epoch) = s.readU64 (pool + 88 + Pool.lockEpoch) ∧ u.readU64 (lot + 88 + Lot.start) =
-    s.readU64 (pool + 88 + Pool.lockedShares) ∧
-    u.readU64 (lot + 88 + Lot.lock) = lock ∧ ∀ q : UInt64, q.toNat ≤ 4096 → (q.toNat < 16 ∨ 24 ≤ q.toNat) →
-      (q.toNat < 88 ∨ 104 ≤ q.toNat) → u.readU8 (lot + 88 + q) = s.readU8 (lot + 88 + q)
 
-/-- The premises about the three records that the program writes. -/
-structure Records (s : SvmState) (pool lot request way : UInt64) : Prop where
-  accPool : Account pool
-  accLot : Account lot
-  accRequest : Account request
-  low : way.toNat + 40 ≤ ACC_MEM_LO.toNat
-  poolRequest : Aside pool request ∧ request ≠ pool
-  poolLot : Aside lot pool ∧ lot ≠ pool
-  requestLot : Aside request lot
-
-/-- The lock leaves the request alone, and all words of the pool but the locked shares. -/
-theorem locked_same {s : SvmState} {pool lot request way lock : UInt64} (ap : Account pool) (al : Account lot) (ar :
-    Account request) (low : way.toNat + 40 ≤ ACC_MEM_LO.toNat)
-    (d1 : Aside pool request) (n1 : request ≠ pool) (d2 : Aside lot pool) (n2 : lot ≠ pool) (d3 : Aside lot request) (n3 :
-      lock ≠ 0 → lot ≠ request) :
-    Same request s (if lock = 0 then s else lockedAs s lot pool request way lock) ∧
-      ∀ q : UInt64, q.toNat ≤ 4096 → (q.toNat + 8 ≤ 504 ∨ 512 ≤ q.toNat) →
-        (if lock = 0 then s else lockedAs s lot pool request way lock).readU64 (pool + 88 + q) = s.readU64 (pool + 88 + q) := by
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have ew : (way + Way.lot).toNat = way.toNat + 32 := plus (n := 32) (by simp; omega)
-  by_cases z : lock = 0
-  · rw [ite_eq_left z]; exact ⟨Same.refl _ _, fun _ _ _ => rfl⟩
-  rw [ite_eq_right z]
-  unfold lockedAs
-  refine ⟨fun y my => ?_, fun q l h => ?_⟩
-  · have e1 := inside_far d1 n1 my; have e2 := inside_far d3 (Ne.symm (n3 z)) my
-    have r1 := ar.1; have r2 := my.1
-    rw [(wrote64 _ (by omega)).mem y (by omega), write_far _ ap (by decide) e1, write_far _ al (by decide) e2, write_far _ al (by
-      decide) e2, write_far _ al (by decide) e2]
-  · rw [high_word ap (by omega) l, other_word (o := Pool.lockedShares) _ ap (by decide) l h, away_word al ap d2 (Ne.symm n2) (by
-      decide) l, away_word al ap d2 (Ne.symm n2) (by decide) l,
-      away_word al ap d2 (Ne.symm n2) (by decide) l]
-
-theorem noted_of {s : SvmState} {pool lot request way owed lock shares : UInt64} (c : Records s pool lot request way) (apart :
-    lock ≠ 0 → lot ≠ request) (hl : s.readU64 (way + Way.lot) = lot) :
-    Noted s (recordedAs (if lock =
-      0 then s else lockedAs s lot pool request way lock) pool request owed shares) pool lot request way owed lock shares := by
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  obtain ⟨ap, al, ar, low, ⟨d1, n1⟩, ⟨d2, n2⟩, d3⟩ := c
-  have d1' : Aside request pool := aside_symm d1
-  have d3' : Aside lot request := aside_symm d3
-  have d2' : Aside pool lot := aside_symm d2
-  have ew : (way + Way.lot).toNat = way.toNat + 32 := plus (n := 32) (by simp; omega)
-  -- the lock
-  obtain ⟨keepB, poolB⟩ := locked_same (s := s) (lock := lock) ap al ar low d1 n1 d2 n2 d3' apart
-  generalize eb : (if lock = 0 then s else lockedAs s lot pool request way lock) = b at keepB poolB ⊢
-  have hb : settingOf b = settingOf s ∧ b.stackSp = s.stackSp := by
-    subst eb; split <;> exact ⟨rfl, rfl⟩
-  have farB : ∀ y : UInt64, (y.toNat < pool.toNat + 88 ∨ pool.toNat + 10328 ≤ y.toNat) → (lock ≠ 0 → y.toNat < lot.toNat + 88 ∨
-    lot.toNat + 10328 ≤ y.toNat) →
-      (lock ≠ 0 → y.toNat < way.toNat + 32 ∨ way.toNat + 40 ≤ y.toNat) → b.mem y = s.mem y := by
-    intro y h1 h2 h3
-    subst eb
-    by_cases z : lock = 0
-    · rw [ite_eq_left z]
-    rw [ite_eq_right z]
-    unfold lockedAs
-    rw [(wrote64 _ (by omega)).mem y (by have := h3 z; omega), write_far _ ap (by decide) h1, write_far _ al (by decide) (h2 z),
-      write_far _ al (by decide) (h2 z), write_far _ al (by decide) (h2 z)]
-  have lastB : b.readU64 (way + Way.lot) = if lock = 0 then lot else request := by
-    subst eb
-    by_cases z : lock = 0
-    · rw [ite_eq_left z, ite_eq_left z, hl]
-    · rw [ite_eq_right z, ite_eq_right z]; exact SvmState.readU64_writeU64_same ..
-  have lockB : b.readU64 (pool + 88 + Pool.lockedShares) = s.readU64 (pool + 88 + Pool.lockedShares) + lock := by
-    subst eb
-    by_cases z : lock = 0
-    · rw [ite_eq_left z, z, UInt64.add_zero]
-    rw [ite_eq_right z]
-    unfold lockedAs
-    rw [high_word ap (by omega) (by decide), SvmState.readU64_writeU64_same]
-  have reqB (q : UInt64) (l : q.toNat ≤ 4096) := LpCollected.byte_at keepB ar (o := q) l
-  have lotB : lock ≠ 0 → b.readU64 (lot + 88 + Lot.epoch) = s.readU64 (pool + 88 + Pool.lockEpoch) ∧
-    b.readU64 (lot + 88 + Lot.start) = s.readU64 (pool + 88 + Pool.lockedShares) ∧
-      b.readU64 (lot + 88 + Lot.lock) = lock ∧ ∀ q : UInt64, q.toNat ≤ 4096 → (q.toNat < 16 ∨ 24 ≤ q.toNat) →
-        (q.toNat < 88 ∨ 104 ≤ q.toNat) → b.readU8 (lot + 88 + q) = s.readU8 (lot + 88 + q) := by
-    intro z
-    subst eb
-    rw [ite_eq_right z]
-    unfold lockedAs
-    have n16 : (Lot.epoch).toNat = 16 := rfl
-    have n88 : (Lot.start).toNat = 88 := rfl
-    have n96 : (Lot.lock).toNat = 96 := rfl
-    refine ⟨?_, ?_, ?_, fun q l h1 h2 => ?_⟩
-    · rw [high_word al (by omega) (by decide), away_word ap al d2' n2 (by decide) (by decide), other_word _ al (by decide) (by
-        decide) (by decide), other_word _ al (by decide) (by decide) (by decide), SvmState.readU64_writeU64_same]
-    · rw [high_word al (by omega) (by decide), away_word ap al d2' n2 (by decide) (by decide), other_word _ al (by decide) (by
-        decide) (by decide), SvmState.readU64_writeU64_same]
-    · rw [high_word al (by omega) (by decide), away_word ap al d2' n2 (by decide) (by decide), SvmState.readU64_writeU64_same]
-    · rw [high_byte al (by omega) l, away_byte ap al d2' n2 (by decide) l, other_byte al (by decide) l (by omega), other_byte al (by
-        decide) l (by omega), other_byte al (by decide) l (by omega)]
-  clear eb hl
-  -- the counters
-  generalize ec : ((b.writeU64 (pool + 88 + Pool.owedQuote) (b.readU64 (pool + 88 + Pool.owedQuote) + owed)).writeU64
-    (pool + 88 + Pool.owedShares)
-    (b.readU64 (pool + 88 + Pool.owedShares))).writeU64 (pool + 88 + Pool.pendingRedeemShares)
-      (b.readU64 (pool + 88 + Pool.pendingRedeemShares) - shares) = c
+theorem noted_of (s : SvmState) {pool request quote rest shares : UInt64} (ap : Account pool) (ar : Account request)
+    (d : Aside pool request) (n : request ≠ pool) :
+    Noted s (recordedAs s pool request quote rest shares) pool request quote rest shares := by
   have n568 : (Pool.pendingRedeemShares).toNat = 568 := rfl
   have n576 : (Pool.owedQuote).toNat = 576 := rfl
   have n584 : (Pool.owedShares).toNat = 584 := rfl
-  have farC (y : UInt64) (h : y.toNat < pool.toNat + 88 ∨ pool.toNat + 10328 ≤ y.toNat) : c.mem y = b.mem y := by
-    subst ec
-    rw [write_far _ ap (by decide) h, write_far _ ap (by decide) h, write_far _ ap (by decide) h]
-  have pendC : c.readU64 (pool + 88 + Pool.pendingRedeemShares) = s.readU64 (pool + 88 + Pool.pendingRedeemShares) - shares := by
-    subst ec
-    rw [SvmState.readU64_writeU64_same, poolB _ (by decide) (by decide)]
-  have owesC : c.readU64 (pool + 88 + Pool.owedQuote) = s.readU64 (pool + 88 + Pool.owedQuote) + owed := by
-    subst ec
-    rw [other_word _ ap (by decide) (by decide) (by decide), other_word _ ap (by decide) (by decide) (by decide),
-      SvmState.readU64_writeU64_same, poolB _ (by decide) (by decide)]
-  have wordC (q : UInt64) (l : q.toNat ≤ 4096) (h2 : q.toNat + 8 ≤ 568 ∨ 584 ≤ q.toNat) (h3 : q.toNat + 8 ≤ 584 ∨ 592 ≤ q.toNat ∨
-    q = Pool.owedShares) :
-      c.readU64 (pool + 88 + q) = b.readU64 (pool + 88 + q) := by
-    subst ec
-    rw [other_word _ ap (by decide) l (by omega)]
-    by_cases e : q = Pool.owedShares
-    · subst e; exact SvmState.readU64_writeU64_same ..
-    · rw [other_word _ ap (by decide) l (by rcases h3 with h | h | h <;> first | exact absurd h e | omega), other_word _ ap (by
-        decide) l (by omega)]
-  have setC : settingOf c = settingOf b ∧ c.stackSp = b.stackSp := by subst ec; exact ⟨rfl, rfl⟩
-  have lowC : c.readU64 (way + Way.lot) = b.readU64 (way + Way.lot) := read64_same (by omega) fun y _ _ =>
-    farC y (.inl (by have := ap.1; omega))
-  have reqC (q : UInt64) (l : q.toNat ≤ 4096) : c.readU8 (request + 88 + q) = b.readU8 (request + 88 + q) :=
-    LpCollected.byte_at (s := b) (fun y h => farC y (inside_far d1 n1 h)) ar l
-  have lotC : Same lot b c := fun y h => farC y (inside_far d2' n2 h)
-  -- the receipt
-  have eu : recordedAs b pool request owed shares = if owed = 0 then c else
-    ((c.writeU8 (request + 88 + Req.state) stateCollectible.toUInt8).writeU64 (request + 88 + Req.owedQuote) owed).writeU64
-      (request + 88 + Req.owedShares) 0 := by rw [← ec]; rfl
-  rw [eu]
-  clear ec eu
-  generalize eu : (if owed = 0 then c else ((c.writeU8 (request + 88 + Req.state) stateCollectible.toUInt8).writeU64
-    (request + 88 + Req.owedQuote) owed).writeU64
-      (request + 88 + Req.owedShares) 0) = u
-  have er := field_at ar (o := Req.state) (by decide)
   have n11 : (Req.state).toNat = 11 := rfl
   have n184 : (Req.owedQuote).toNat = 184 := rfl
   have n192 : (Req.owedShares).toNat = 192 := rfl
+  have er := field_at ar (o := Req.state) (by decide)
+  unfold recordedAs
+  dsimp only
+  generalize ec : ((s.writeU64 (pool + 88 + Pool.owedQuote) (s.readU64 (pool + 88 + Pool.owedQuote) + quote)).writeU64
+    (pool + 88 + Pool.owedShares) (s.readU64 (pool + 88 + Pool.owedShares) + rest)).writeU64
+      (pool + 88 + Pool.pendingRedeemShares) (s.readU64 (pool + 88 + Pool.pendingRedeemShares) - shares) = c
+  have setC : settingOf c = settingOf s ∧ c.stackSp = s.stackSp := by subst ec; exact ⟨rfl, rfl⟩
+  have farC (y : UInt64) (h : y.toNat < pool.toNat + 88 ∨ pool.toNat + 10328 ≤ y.toNat) : c.mem y = s.mem y := by
+    subst ec
+    rw [write_far _ ap (by decide) h, write_far _ ap (by decide) h, write_far _ ap (by decide) h]
+  have pendC : c.readU64 (pool + 88 + Pool.pendingRedeemShares) = s.readU64 (pool + 88 + Pool.pendingRedeemShares) - shares := by
+    subst ec; exact SvmState.readU64_writeU64_same ..
+  have quoteC : c.readU64 (pool + 88 + Pool.owedQuote) = s.readU64 (pool + 88 + Pool.owedQuote) + quote := by
+    subst ec
+    rw [other_word _ ap (by decide) (by decide) (by decide), other_word _ ap (by decide) (by decide) (by decide),
+      SvmState.readU64_writeU64_same]
+  have sharesC : c.readU64 (pool + 88 + Pool.owedShares) = s.readU64 (pool + 88 + Pool.owedShares) + rest := by
+    subst ec
+    rw [other_word _ ap (by decide) (by decide) (by decide), SvmState.readU64_writeU64_same]
+  have wordC (q : UInt64) (l : q.toNat ≤ 4096) (h : q.toNat + 8 ≤ 568 ∨ 592 ≤ q.toNat) :
+      c.readU64 (pool + 88 + q) = s.readU64 (pool + 88 + q) := by
+    subst ec
+    rw [other_word _ ap (by decide) l (by omega), other_word _ ap (by decide) l (by omega), other_word _ ap (by decide) l (by omega)]
+  have reqC (q : UInt64) (l : q.toNat ≤ 4096) : c.readU8 (request + 88 + q) = s.readU8 (request + 88 + q) :=
+    LpAccounts.byte_at (s := s) (fun y h => farC y (inside_far d n h)) ar l
+  clear ec
+  generalize eu : (if quote = 0 ∧ rest = 0 then c else ((c.writeU8 (request + 88 + Req.state) stateCollectible.toUInt8).writeU64
+    (request + 88 + Req.owedQuote) quote).writeU64 (request + 88 + Req.owedShares) rest) = u
   have farU (y : UInt64) (h : y.toNat < request.toNat + 88 ∨ request.toNat + 10328 ≤ y.toNat) : u.mem y = c.mem y := by
     subst eu
     split
@@ -477,30 +395,81 @@ theorem noted_of {s : SvmState} {pool lot request way owed lock shares : UInt64}
     · rw [write_far _ ar (by decide) h, write_far _ ar (by decide) h]
       exact (wrote8 c).mem y (by omega)
   have setU : settingOf u = settingOf c ∧ u.stackSp = c.stackSp := by subst eu; split <;> exact ⟨rfl, rfl⟩
-  have poolU : Same pool c u := fun y h => farU y (inside_far d1' (Ne.symm n1) h)
-  have wayU : u.readU64 (way + Way.lot) = c.readU64 (way + Way.lot) := read64_same (by omega) fun y _ _ =>
-    farU y (.inl (by have := ar.1; omega))
+  have poolU : Same pool c u := fun y h => farU y (inside_far (aside_symm d) (Ne.symm n) h)
   have wordU (q : UInt64) (l : q.toNat ≤ 4096) := poolU.word ap (o := q) l
-  refine ⟨setU.1.trans (setC.1.trans hb.1), setU.2.trans (setC.2.trans hb.2), fun y h1 h2 h3 h4 => (farU y h2).trans
-    ((farC y h1).trans (farB y h1 h3 h4)), ?_, ?_, ?_, ?_, ?_, fun z q l => ?_, fun z => ?_, fun z => ?_⟩
-  · rw [wayU, lowC, lastB]
-  · rw [wordU _ (by decide), wordC _ (by decide) (by decide) (by decide), lockB]
-  · rw [wordU _ (by decide), pendC]
-  · rw [wordU _ (by decide), owesC]
-  · intro q l h1 h2 h3
-    rw [wordU q l, wordC q l h2 h3, poolB q l h1]
-  · rw [← eu, ite_eq_left z, reqC q l, reqB q l]
+  refine ⟨setU.1.trans setC.1, setU.2.trans setC.2, fun y h1 h2 => (farU y h2).trans (farC y h1), (wordU _ (by decide)).trans pendC,
+    (wordU _ (by decide)).trans quoteC, (wordU _ (by decide)).trans sharesC, fun q l h => (wordU q l).trans (wordC q l h),
+    fun z q l => ?_, fun z => ?_⟩
+  · rw [← eu, ite_eq_left z, reqC q l]
   · rw [← eu, ite_eq_right z]
     refine ⟨?_, ?_, SvmState.readU64_writeU64_same .., fun q l h1 h2 => ?_⟩
     · rw [other_byte ar (by decide) (by decide) (by decide), other_byte ar (by decide) (by decide) (by decide)]
       simp [SvmState.writeU8, SvmState.readU8]
     · rw [other_word _ ar (by decide) (by decide) (by decide), SvmState.readU64_writeU64_same]
-    · rw [other_byte ar (by decide) l (by omega), other_byte ar (by decide) l (by omega), beside_byte ar (by decide) l h1, reqC q l,
-        reqB q l]
-  · have k : Same lot b u := lotC.trans fun y h => farU y (inside_far d3 (apart z) h)
-    obtain ⟨h1, h2, h3, h4⟩ := lotB z
-    exact ⟨(k.word al (by decide)).trans h1, (k.word al (by decide)).trans h2, (k.word al (by decide)).trans h3, fun q l a b =>
-      (LpCollected.byte_at k al l).trans (h4 q l a b)⟩
+    · rw [other_byte ar (by decide) l (by omega), other_byte ar (by decide) l (by omega), beside_byte ar (by decide) l h1, reqC q l]
+
+/-! ### The transfer of shares or quote out of an escrow -/
+
+/-- What `payAsset` leaves, from `b` to `y`: without an amount all accounts are as they were, otherwise a transfer went out that
+    names `source` and `dest` as the accounts that it may write. -/
+structure Handing (source mint dest pool amount : UInt64) (b y : SvmState) : Prop where
+  ran : Ran 528 b y
+  setting : settingOf y = settingOf b
+  idle : amount = 0 → ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → y.mem a = b.mem a
+  lets : ∀ (room : UInt64 → Nat) (K : UInt64 → Prop), Housed room K b → (∀ x ∈ [source, mint, dest, pool], K x) →
+    Lets room K (fun x => amount ≠ 0 ∧ (x = source ∨ x = dest)) b y
+
+/-- **A payment out of an escrow** is one order to the Token program, for exactly this amount, and none for zero. -/
+theorem asset_runs {way token source mint dest pool amount : UInt64} {b : SvmState} (ht : b.readU64 way = token)
+    (hp : b.readU64 (way + Way.pool) = pool) (stack : 528 ≤ b.stackSp.toNat) (low : b.stackSp.toNat ≤ way.toNat)
+    (high : way.toNat + 32 ≤ ACC_MEM_LO.toNat) (a1 : Account source) (a2 : Account mint) (a3 : Account dest) (a4 : Account pool) :
+    Runs (if amount = 0 then [] else [Asks ⟨token, source, mint, dest, pool, amount⟩]) (Handing source mint dest pool amount b)
+      (payAsset way source dest mint amount) b := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  unfold payAsset
+  refine .next fun args c al => .next fun _ c1 w1 => .next fun _ c2 w2 => .next fun _ _ l1 => .next fun _ _ l2 => ?_
+  obtain ⟨us, sp, ea, m1, m2⟩ := prepared (mint := mint) (amount := amount) al (by omega)
+  have hc := setting_ok al
+  obtain rfl := store64_ok.mp w1
+  obtain rfl := store64_ok.mp w2
+  have hd : settingOf ((c.writeU64 (args + 0) mint).writeU64 (args + 8) amount) = settingOf b := hc
+  generalize (c.writeU64 (args + 0) mint).writeU64 (args + 8) amount = d at *
+  obtain ⟨rfl, q⟩ := load64_ok.mp l1
+  obtain rfl := q.symm
+  obtain ⟨rfl, q⟩ := load64_ok.mp l2
+  obtain rfl := q.symm
+  have q1 := us.room; have q2 := us.low
+  have spn := congrArg UInt64.toNat sp
+  have e0 : way + Way.token = way := by unfold Way.token; exact UInt64.add_zero _
+  have o8 : (way + Way.pool).toNat = way.toNat + 8 := plus (n := 8) (by simp; omega)
+  rw [e0, (us.r64 (by omega) (by omega)).trans ht, (us.r64 (by omega) (by omega)).trans hp]
+  have go := escrow_runs (token := token) (source := source) (dest := dest) (pool := pool) (args := args) (s := d)
+    (c := Asks ⟨token, source, mint, dest, pool, amount⟩) (K := fun x => x ∈ [source, mint, dest, pool])
+    (W := fun x => x = source ∨ x = dest) (by omega) (by omega) ⟨by omega, by omega⟩ a1 (by rw [m1]; exact a2) a3 a4
+    (by rw [m1]; exact fun _ h => h) (.inl rfl) (.inr rfl) (by rintro _ (rfl | rfl) <;> assumption)
+    (fun _ _ _ h => by rw [m1, m2] at h; exact h)
+  rw [m2] at go
+  refine ⟨go.1, fun _ y ey => ?_⟩
+  obtain ⟨ran, frames, steady⟩ := go.2 _ _ ey
+  have still (z : amount = 0) : y = d := by
+    unfold payFromEscrow at ey
+    obtain ⟨_, _, l, ey⟩ := bind_ok.mp ey
+    obtain ⟨rfl, q⟩ := load64_ok.mp l
+    obtain rfl := q.symm
+    rw [m2, z, ite_eq_right (by decide)] at ey
+    exact (pure_ok.mp ey).2
+  have set : settingOf y = settingOf d := go.1.setting ey
+  have high' (a : UInt64) (l : ACC_MEM_LO.toNat ≤ a.toNat) : d.mem a = b.mem a := us.mem a (by omega)
+  refine ⟨Ran.wide (us.ran.trans ran) (by decide), set.trans hd, fun z a l => ?_, fun room K housed four => ?_⟩
+  · rw [still z]; exact high' a l
+  · have first : Lets room K (fun x => amount ≠ 0 ∧ (x = source ∨ x = dest)) b d := Lets.low housed hd high'
+    by_cases z : amount = 0
+    · rw [still z]; exact first
+    obtain ⟨there, same, -⟩ := steady K four room first.housed
+    refine first.trans ⟨set, fun y m => address_same (first.housed.accounts y m) (same y m (first.housed.accounts y m)),
+      fun x ax bx keys => frames room x (fun y m => first.housed.sized y (four y m)) ax (fun y m => bx y (four y m)) fun m y w =>
+        keys (four x m) y ⟨z, w⟩, there⟩ ?_
+    rintro x ⟨-, rfl | rfl⟩ <;> exact four _ (by simp)
 
 /-! ### The closing -/
 
@@ -587,79 +556,45 @@ theorem request_closed {a dest : UInt64} {u : Unit} {s t : SvmState} (h : closeR
   · exact zero y (by omega)
   · exact (rest y (by omega) (by rcases d with rfl | d | d <;> omega)).trans (k.1 y (by omega) (by omega))
 
-/-- What the end of an instruction has closed, from `x` to `t`: the account `last` if it is not the request, and the request if it
-    was still pending. Everything else but the lamports of the owner is as it was. -/
-structure Closing (x t : SvmState) (last request owner : UInt64) : Prop where
-  lot : last ≠ request → Closed t last
+/-- What the end of an instruction has closed, from `x` to `t`: the request, if it was still pending. Everything else but the
+    lamports of the owner is as it was. -/
+structure Closing (x t : SvmState) (request owner : UInt64) : Prop where
   request_ : x.readU8 (request + 88 + Req.state) = 0 → ClosedRequest t request
-  rest : ∀ y : UInt64, (last ≠ request → y.toNat < last.toNat ∨ last.toNat + 192 ≤ y.toNat) →
-    (x.readU8 (request + 88 + Req.state) = 0 → y.toNat < request.toNat ∨ request.toNat + 296 ≤ y.toNat) →
+  rest : ∀ y : UInt64, (x.readU8 (request + 88 + Req.state) = 0 → y.toNat < request.toNat ∨ request.toNat + 296 ≤ y.toNat) →
       (y.toNat < owner.toNat + 72 ∨ owner.toNat + 80 ≤ y.toNat) → t.mem y = x.mem y
 
-theorem ended_ok {way last request owner : UInt64} {u : Unit} {x t : SvmState} (h : closeEnded way x = .ok u t) (hr :
-    x.readU64 (way + Way.request) = request)
-    (ho : x.readU64 (way + Way.owner) = owner) (hl : x.readU64 (way + Way.lot) = last) (al : Account last) (ar : Account request)
-      (ao : Account owner)
-    (d1 : Aside last owner) (d2 : Aside request owner) (d3 : Aside last request) : Closing x t last request owner := by
+theorem ended_ok {way request owner : UInt64} {u : Unit} {x t : SvmState} (h : closeEnded way x = .ok u t)
+    (hr : x.readU64 (way + Way.request) = request) (ho : x.readU64 (way + Way.owner) = owner) (ar : Account request)
+    (ao : Account owner) (d : Aside request owner) : Closing x t request owner := by
   unfold closeEnded at h
   obtain ⟨_, x1, l, h⟩ := bind_ok.mp h
   obtain ⟨rfl, e⟩ := load64_ok.mp l
   obtain rfl := e.symm
-  obtain ⟨_, x1, l, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := load64_ok.mp l
+  rw [hr] at h
+  obtain ⟨_, z1, l, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := load8_ok.mp l
   obtain rfl := e.symm
-  obtain ⟨_, x1, l, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := load64_ok.mp l
-  obtain rfl := e.symm
-  rw [hr, ho, hl] at h
-  have after {z : SvmState} (h : (loadU8 (AccountView.dataPtr request) Req.state >>= fun b =>
-    if b.toUInt64 == statePending then closeRequest request owner else pure ()) z = .ok u t) :
-      (z.readU8 (request + 88 + Req.state) = 0 → ClosedRequest t request) ∧
-        ∀ y : UInt64, (z.readU8 (request + 88 + Req.state) = 0 → y.toNat < request.toNat ∨ request.toNat + 296 ≤ y.toNat) →
-          (y.toNat < owner.toNat + 72 ∨ owner.toNat + 80 ≤ y.toNat) → t.mem y = z.mem y := by
-    obtain ⟨_, z1, l, h⟩ := bind_ok.mp h
-    obtain ⟨rfl, e⟩ := load8_ok.mp l
+  rw [data_at] at h
+  by_cases c : x.readU8 (request + 88 + Req.state) = 0
+  · rw [c, ite_eq_left (by decide)] at h
+    obtain ⟨_, x1, l, h⟩ := bind_ok.mp h
+    obtain ⟨rfl, e⟩ := load64_ok.mp l
     obtain rfl := e.symm
-    rw [data_at] at h
-    by_cases c : z.readU8 (request + 88 + Req.state) = 0
-    · rw [c, ite_eq_left (by decide)] at h
-      obtain ⟨k1, k2⟩ := request_closed h ar ao d2
-      exact ⟨fun _ => k1, fun y h1 h2 => k2 y (h1 c) h2⟩
-    · rw [ite_eq_right (fun e => c (UInt8.toNat_inj.mp (by
-        simpa [statePending] using congrArg UInt64.toNat (eq_of_beq e) : (z.readU8 (request + 88 + Req.state)).toNat = (0 :
-          UInt8).toNat)))] at h
-      obtain ⟨-, rfl⟩ := pure_ok.mp h
-      exact ⟨fun e => absurd e c, fun _ _ _ => rfl⟩
-  by_cases n : last = request
-  · rw [ite_eq_right (by simpa using n)] at h
-    obtain ⟨k1, k2⟩ := after h
-    exact ⟨fun e => absurd n e, k1, fun y _ h2 h3 => k2 y h2 h3⟩
-  · rw [ite_eq_left (by simpa using n)] at h
-    obtain ⟨_, z, c, h⟩ := bind_ok.mp h
-    obtain ⟨k1, k2⟩ := after h
-    obtain ⟨shut, rest⟩ := lot_closed c al ao d1
-    have ey := field_at ar (o := Req.state) (by decide)
-    have n11 : (Req.state).toNat = 11 := rfl
-    have byte : z.readU8 (request + 88 + Req.state) = x.readU8 (request + 88 + Req.state) :=
-      rest _ (by rcases d3 with e | e | e <;> first | exact absurd e n | omega) (by
-        rcases d2 with e | e | e <;> first | omega | (subst e; omega))
-    rw [byte] at k1 k2
-    refine ⟨fun _ y hy => ?_, k1, fun y h1 h2 h3 => (k2 y h2 h3).trans (rest y (h1 n) h3)⟩
-    refine (k2 y (fun _ => ?_) ?_).trans (shut y hy)
-    · rcases d3 with e | e | e <;> first | exact absurd e n | omega
-    · rcases d1 with e | e | e <;> first | omega | (subst e; omega)
+    rw [ho] at h
+    obtain ⟨k1, k2⟩ := request_closed h ar ao d
+    exact ⟨fun _ => k1, fun y h1 h2 => k2 y (h1 c) h2⟩
+  · rw [ite_eq_right (fun e => c (UInt8.toNat_inj.mp (by
+      simpa [statePending] using congrArg UInt64.toNat (eq_of_beq e) : (x.readU8 (request + 88 + Req.state)).toNat = (0 :
+        UInt8).toNat)))] at h
+    obtain ⟨-, rfl⟩ := pure_ok.mp h
+    exact ⟨fun e => absurd e c, fun _ _ _ => rfl⟩
 
-/-- An account that is neither of the closed ones keeps the bytes `Inside` it. -/
-theorem Closing.same {x t : SvmState} {last request owner y : UInt64} (h : Closing x t last request owner) (d1 : Aside last y) (d2 :
-    Aside request y) (d3 : Aside owner y)
-    (n1 : last ≠ request → y ≠ last) (n2 : x.readU8 (request + 88 + Req.state) = 0 → y ≠ request) : Same y x t := by
+/-- An account that is not the closed request keeps the bytes `Inside` it. -/
+theorem Closing.same {x t : SvmState} {request owner y : UInt64} (h : Closing x t request owner) (d2 : Aside request y)
+    (d3 : Aside owner y) (n2 : x.readU8 (request + 88 + Req.state) = 0 → y ≠ request) : Same y x t := by
   intro b mb
   have m1 := mb.1; have m2 := mb.2.1; have m3 := mb.2.2
-  refine h.rest b (fun n => ?_) (fun z => ?_) ?_
-  · rcases d1 with e | e | e
-    · exact absurd e.symm (n1 n)
-    · omega
-    · omega
+  refine h.rest b (fun z => ?_) ?_
   · rcases d2 with e | e | e
     · exact absurd e.symm (n2 z)
     · omega

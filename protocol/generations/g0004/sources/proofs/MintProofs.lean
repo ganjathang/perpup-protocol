@@ -159,15 +159,7 @@ instance (ask : Ptr) : NoMint (writeRequest ask) := by no_mint [writeRequest]
 instance (arr data program : Ptr) : NoMint (requestDeposit arr data program) := by no_mint [requestDeposit]
 instance (a : AccountView) (owner : Ptr) : NoMint (quoteAccountOf a owner) := by no_mint [quoteAccountOf]
 instance (arr data p : Ptr) : NoMint (checkRedeem arr data p) := by no_mint [checkRedeem]
-instance (s pool holder : Ptr) (number : UInt32) : NoMint (lotSeeds s pool holder number) := by no_mint [lotSeeds]
-instance (ask : Ptr) (lot : AccountView) : NoMint (checkNewLot ask lot) := by no_mint [checkNewLot]
 instance (rentBase rentPerByte size : UInt64) : NoMint (fundTarget rentBase rentPerByte size) := by no_mint [fundTarget]
-instance (data : Ptr) : NoMint (redeemFund data) := by no_mint [redeemFund]
-instance (data : Ptr) : NoMint (lotFund data) := by no_mint [lotFund]
-instance (arr way : Ptr) (lock : UInt64) : NoMint (lockShares arr way lock) := by no_mint [lockShares]
-instance (ask p : Ptr) (lot : AccountView) (fund : UInt64) (bump : UInt8) : NoMint (reserveLot ask p lot fund bump) := by no_mint [reserveLot]
-instance (ask p data : Ptr) (lot : AccountView) : NoMint (openWithLot ask p data lot) := by no_mint [openWithLot]
-instance (ask p data : Ptr) : NoMint (openWithoutLot ask p data) := by no_mint [openWithoutLot]
 instance (arr data program : Ptr) : NoMint (requestRedeem arr data program) := by no_mint [requestRedeem]
 instance (dest mint : AccountView) : NoMint (requireDestinationWritable dest mint) := by no_mint [requireDestinationWritable]
 instance (arr p : Ptr) : NoMint (collectAccounts arr p) := by no_mint [collectAccounts]
@@ -180,50 +172,25 @@ instance (p : Ptr) : NoMint (clearKey p) := by no_mint [clearKey]
 instance (a dest : AccountView) : NoMint (giveBack a dest) := by no_mint [giveBack]
 instance (a dest : AccountView) : NoMint (closeRequest a dest) := by no_mint [closeRequest]
 instance (arr program : Ptr) : NoMint (collectRequest arr program) := by no_mint [collectRequest]
-instance (lot pool holder : AccountView) (program : Ptr) : NoMint (recordedLot lot pool holder program) := by no_mint [recordedLot]
-instance (d e : Ptr) : NoMint (Wrapper.lotDue d e) := by no_mint [Wrapper.lotDue]
-instance (s pool : Ptr) (epoch : UInt64) : NoMint (epochEndSeeds s pool epoch) := by no_mint [epochEndSeeds]
-instance (epochEnd pool : AccountView) (program : Ptr) (epoch : UInt64) : NoMint (settledEpoch epochEnd pool program epoch) := by no_mint [settledEpoch]
-instance (a dest : AccountView) : NoMint (closeLot a dest) := by no_mint [closeLot]
-instance (arr program : Ptr) : NoMint (collectLocked arr program) := by no_mint [collectLocked]
 instance (way : Ptr) (dest mint : AccountView) (amount : UInt64) : NoMint (owedTo way dest mint amount) := by no_mint [owedTo]
 instance (way : Ptr) (owedQuote owedShares : UInt64) : NoMint (recordEnd way owedQuote owedShares) := by no_mint [recordEnd]
 instance (way : Ptr) (escrow dest mint : AccountView) (amount : UInt64) : NoMint (payAsset way escrow dest mint amount) := by no_mint [payAsset]
 instance (way : Ptr) : NoMint (closeEnded way) := by no_mint [closeEnded]
 instance (way : Ptr) (escrow dest mint : AccountView) : NoMint (giveAssetBack way escrow dest mint) := by no_mint [giveAssetBack]
 instance (arr way r : Ptr) : NoMint (returnAsset arr way r) := by no_mint [returnAsset]
-instance (terms : Ptr) (trial : UInt64) : NoMint (productFits terms trial) := by no_mint [productFits]
-theorem search_noMint (terms : Ptr) (n : Nat) : ∀ low high : UInt64, high.toNat - low.toNat = n → NoMint (searchQuotient terms low high) := by
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-    intro low high e
-    rw [searchQuotient]
-    split
-    · rename_i h
-      refine @bind_noMint _ _ _ _ inferInstance (fun _ => ?_)
-      split
-      · exact ih _ (e ▸ search_up h) _ _ rfl
-      · exact ih _ (e ▸ search_down h) _ _ rfl
-    · infer_instance
-
-instance (terms : Ptr) (low high : UInt64) : NoMint (searchQuotient terms low high) := search_noMint terms _ low high rfl
-instance (shares ordinary total equity available : UInt64) : NoMint (payableShares shares ordinary total equity available) := by no_mint [payableShares]
+instance (arr way r : Ptr) : NoMint (returnToHolder arr way r) := by no_mint [returnToHolder]
 instance (mint : AccountView) : NoMint (supply mint) := by no_mint [supply]
-instance (arr program count : UInt64) : NoMint (checkCancelAccounts arr program count) := by no_mint [checkCancelAccounts]
-instance (r : Ptr) : NoMint (hasLot r) := by no_mint [hasLot]
+instance (arr program : UInt64) : NoMint (checkCancelAccounts arr program) := by no_mint [checkCancelAccounts]
 instance (arr p r : Ptr) : NoMint (checkCancelAsset arr p r) := by no_mint [checkCancelAsset]
-instance (lot pool : AccountView) (r program : Ptr) : NoMint (reservedLot lot pool r program) := by no_mint [reservedLot]
 instance (a : AccountView) (size magic : UInt64) : NoMint (feedRecord a size magic) := by no_mint [feedRecord]
 instance (f clock : Ptr) : NoMint (publicationInterrupted f clock) := by no_mint [publicationInterrupted]
 instance (e f r : Ptr) : NoMint (roundExists e f r) := by no_mint [roundExists]
 instance (f clock : Ptr) : NoMint (limitIsArmed f clock) := by no_mint [limitIsArmed]
 instance (arr r : Ptr) (byOwner : Bool) : NoMint (checkCancellation arr r byOwner) := by no_mint [checkCancellation]
 instance (arr way r : Ptr) (byOwner : Bool) : NoMint (returnCancelled arr way r byOwner) := by no_mint [returnCancelled]
-instance (arr program count : UInt64) : NoMint (cancelLpRequest arr program count) := by no_mint [cancelLpRequest]
+instance (arr program : UInt64) : NoMint (cancelLpRequest arr program) := by no_mint [cancelLpRequest]
 instance (block : Ptr) : NoMint (blockWritable block) := by no_mint [blockWritable]
 instance (block p program : Ptr) : NoMint (blockBindings block p program) := by no_mint [blockBindings]
-instance (arr program : Ptr) : NoMint (checkSettleAccounts arr program) := by no_mint [checkSettleAccounts]
-instance (arr p program : Ptr) : NoMint (checkEpochEnd arr p program) := by no_mint [checkEpochEnd]
 instance (leg key : Ptr) (index found : UInt64) : NoMint (seePlace leg key index found) := by no_mint [seePlace]
 instance (block : Ptr) : NoMint (poolPlace block) := by no_mint [poolPlace]
 instance (block : Ptr) : NoMint (claimPool block) := by no_mint [claimPool]
@@ -233,29 +200,25 @@ instance (block : Ptr) : NoMint (holdsPosition block) := by no_mint [holdsPositi
 instance (price mintRef : AccountView) (clock : Ptr) : NoMint (evidenceUsable price mintRef clock) := by no_mint [evidenceUsable]
 instance (block clock : Ptr) (status : UInt64) (priced : Bool) : NoMint (checkValuation block clock status priced) := by no_mint [checkValuation]
 instance (block : Ptr) (status : UInt64) : NoMint (refreshPool block status) := by no_mint [refreshPool]
-instance (block p : Ptr) : NoMint (prepareSettlement block p) := by no_mint [prepareSettlement]
 instance (a b : UInt64) : NoMint (sum64 a b) := by no_mint [sum64]
 instance (block : Ptr) : NoMint (pendingProfit block) := by no_mint [pendingProfit]
 instance (market : AccountView) (p : Ptr) : NoMint (poolBuffer market p) := by no_mint [poolBuffer]
 instance (block v : Ptr) : NoMint (readValues block v) := by no_mint [readValues]
-instance (v : Ptr) : NoMint (cohortPayment v) := by no_mint [cohortPayment]
-instance (arr program : Ptr) (bump : UInt8) (fund pay : UInt64) : NoMint (writeEpochEnd arr program bump fund pay) := by no_mint [writeEpochEnd]
 instance (arr data program : Ptr) : NoMint (checkRedeemer arr data program) := by no_mint [checkRedeemer]
 instance (data v : Ptr) : NoMint (terminalPayment data v) := by no_mint [terminalPayment]
 instance (block p : Ptr) : NoMint (requireOwnerless block p) := by no_mint [requireOwnerless]
-instance (arr program count : UInt64) : NoMint (checkExecution arr program count) := by no_mint [checkExecution]
+instance (arr program : UInt64) : NoMint (checkExecution arr program) := by no_mint [checkExecution]
 instance (arr r clock : Ptr) : NoMint (pricesRequest arr r clock) := by no_mint [pricesRequest]
 instance (market : AccountView) (slot : UInt64) : NoMint (overdue market slot) := by no_mint [overdue]
 
 /-! ### No share is created, path by path -/
 
-/-- **Seven of the depositors' instructions make no mint call**, whatever the accounts hold and wherever they are started. -/
-theorem no_share_outside_execution (arr data program count : UInt64) (s : SvmState) :
+/-- **Six of the depositors' instructions make no mint call**, whatever the accounts hold and wherever they are started. -/
+theorem no_share_outside_execution (arr data program : UInt64) (s : SvmState) :
     Only NotMint (requestDeposit arr data program) s ∧ Only NotMint (requestRedeem arr data program) s ∧
-    Only NotMint (cancelLpRequest arr program count) s ∧ Only NotMint (collectRequest arr program) s ∧
-    Only NotMint (collectLocked arr program) s ∧ Only NotMint (settleFeesAlone arr program) s ∧
-    Only NotMint (claimFees arr program) s :=
-  ⟨NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s⟩
+    Only NotMint (cancelLpRequest arr program) s ∧ Only NotMint (collectRequest arr program) s ∧
+    Only NotMint (settleFeesAlone arr program) s ∧ Only NotMint (claimFees arr program) s :=
+  ⟨NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s⟩
 
 /-- A request that is returned makes no mint call. -/
 theorem no_share_by_return (arr way r : UInt64) (s : SvmState) : Only NotMint (returnAsset arr way r) s := NoMint.none s
@@ -284,6 +247,6 @@ theorem no_share_by_deposit {arr way r v : UInt64} {s : SvmState} (zero : s.read
   rw [x5]
   refine only_bind (NoMint.none _) fun least s6 _ => ?_
   rw [show total = 0 from e2.trans zero, EmptiedProofs.nothing_deposited]
-  exact (inferInstance : NoMint (returnAsset arr way r)).none s6
+  exact (inferInstance : NoMint (returnToHolder arr way r)).none s6
 
 end PerpUpG0004.MintProofs

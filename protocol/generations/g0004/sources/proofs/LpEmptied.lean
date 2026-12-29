@@ -19,35 +19,34 @@ theorem nothing_minted_at (amount minOut equity profit counted : Nat) : mintedAt
   rw [e] at h
   exact absurd (minted_bounds h).1 (Nat.lt_irrefl 0)
 
-/-- A request that is executed against a pool without a share gives its asset back or burns nothing. -/
+/-- A request that is executed against a pool without a share gives its asset back or ends no share that exists. -/
 theorem empty_redemption {s : State} (h : Inv s) {r : Request} (mem : r ∈ s.requests) (pend : r.pending = true)
-    (redeem : r.deposit = false) (zero : s.total = 0) (quoteOk sharesOk : Bool) :
-    (executeRedemption (LpModel.settleFees s) r quoteOk sharesOk).total = 0 := by
+    (redeem : r.deposit = false) (zero : s.supply = 0) (quoteOk sharesOk : Bool) :
+    (executeRedemption (LpModel.settleFees s) r quoteOk sharesOk).supply = 0 := by
   have p := (part_le h mem pend).2
   simp only [redeem, Bool.false_eq_true, ite_false] at p
   have a := h.shareEscrow
   have b := h.supply
-  unfold State.total at zero ⊢
   unfold executeRedemption
   split
   · simp only [giveBack, redeem, Bool.false_eq_true, ite_false, finish, LpModel.settleFees]; omega
   · simp only [finish, LpModel.settleFees]; omega
 
 /-- **No step creates a share in a pool that counts none.** -/
-theorem empty_stays_empty {s t : State} (h : Inv s) (zero : s.total = 0) (a : Action) (e : step s a = some t) : t.total = 0 := by
-  have given : ∀ (u : State) (r : Request) (ok : Bool), u.total = 0 → (giveBack u r ok).total = 0 := by
+theorem empty_stays_empty {s t : State} (h : Inv s) (zero : s.supply = 0) (a : Action) (e : step s a = some t) : t.supply = 0 := by
+  have given : ∀ (u : State) (r : Request) (ok : Bool), u.supply = 0 → (giveBack u r ok).supply = 0 := by
     intro u r ok z
     unfold giveBack
-    split <;> simpa [finish, State.total] using z
-  have fees : (LpModel.settleFees s).total = 0 := zero
+    split <;> simpa [finish] using z
+  have fees : (LpModel.settleFees s).supply = 0 := zero
   cases a with
-  | market free margin initial profit fees buffer => simp only [step] at e; split at e <;> cases e; exact zero
+  | market free margin initial value profit fees buffer => simp only [step] at e; split at e <;> cases e; exact zero
   | windDown => simp only [step] at e; split at e <;> cases e; exact zero
   | resolve => simp only [step] at e; split at e <;> cases e; exact zero
   | sweep c fees => simp only [step] at e; split at e <;> cases e; exact zero
-  | donate d m l f => simp only [step] at e; split at e <;> cases e; exact zero
+  | donate d m f => simp only [step] at e; split at e <;> cases e; exact zero
   | request r => simp only [step] at e; split at e <;> cases e; exact zero
-  | execute id evidence age quoteOk sharesOk =>
+  | execute id caller evidence age quoteOk sharesOk =>
     simp only [step] at e
     split at e
     · cases e
@@ -61,6 +60,8 @@ theorem empty_stays_empty {s t : State} (h : Inv s) (zero : s.total = 0) (a : Ac
         · split at e
           · cases e
           · split at e
+            · cases e
+            split at e
             · cases e
               have none : mintedFor (LpModel.settleFees s) r = 0 := by
                 unfold mintedFor; rw [fees]; exact nothing_minted_at ..
@@ -82,34 +83,13 @@ theorem empty_stays_empty {s t : State} (h : Inv s) (zero : s.total = 0) (a : Ac
     · cases e
     · split at e <;> cases e
       exact zero
-  | settleLocked o =>
-    have cohort : ∀ u : State, settleCohort (LpModel.settleFees s) = some u → u.total = 0 := by
-      intro u c
-      unfold settleCohort at c
-      split at c <;> cases c
-      unfold State.total at zero ⊢
-      simp only [LpModel.settleFees]; omega
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e
-      · cases e
-      · exact cohort _ e
-    · split at e
-      · exact cohort _ e
-      · cases e
-  | collectLocked holder index =>
-    simp only [step] at e
-    split at e
-    · cases e
-    · split at e <;> cases e
-      exact zero
   | settleFees => simp only [step] at e; cases e; exact fees
   | claimFees => simp only [step] at e; split at e <;> cases e; exact zero
   | redeemResolved n =>
-    simp only [step] at e; split at e <;> cases e
-    unfold State.total at zero ⊢
-    simp only [LpModel.settleFees]; omega
+    simp only [step] at e; split at e
+    · cases e
+      simp only [LpModel.settleFees]; omega
+    · cases e
   | recoverOrphan =>
     simp only [step] at e
     split at e
@@ -117,12 +97,13 @@ theorem empty_stays_empty {s t : State} (h : Inv s) (zero : s.total = 0) (a : Ac
       exact zero
     · cases e
   | outsideBurn n =>
-    simp only [step] at e; split at e <;> cases e
-    unfold State.total at zero ⊢
-    simp only; omega
+    simp only [step] at e; split at e
+    · cases e
+      simp only; omega
+    · cases e
   | outsideDeposit n => simp only [step] at e; cases e; exact zero
 
-theorem empty_runs_empty {s t : State} (h : Inv s) (zero : s.total = 0) (l : List Action) (e : run s l = some t) : t.total = 0 := by
+theorem empty_runs_empty {s t : State} (h : Inv s) (zero : s.supply = 0) (l : List Action) (e : run s l = some t) : t.supply = 0 := by
   induction l generalizing s with
   | nil => cases e; exact zero
   | cons a rest ih =>

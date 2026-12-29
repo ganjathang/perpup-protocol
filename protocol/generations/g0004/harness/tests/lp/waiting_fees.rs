@@ -139,7 +139,7 @@ fn shares_are_paid_with_the_fees_that_wait() {
             let request = world.requests_redemption(&p, &redemption("bob", shares));
             world.priced_round(&p);
             world.refresh(&p, p.portfolio);
-            let ((pools, treasurys), without) = (world.waiting(&p), world.redeems_for(&p, shares));
+            let ((pools, treasurys), without) = (world.waiting(&p), redeemed(world.money(&p), world.total(&p), shares));
             assert!(pools > 0);
             let outcome = |settle_first: bool| {
                 let mut world = world.clone();

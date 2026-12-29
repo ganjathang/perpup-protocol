@@ -14,9 +14,9 @@ set_option autoImplicit false
 
 namespace PerpUpG0004.MarketUseChecks
 
-open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpBank PerpUpG0004.LpHistory PerpUpG0004.LpHistoryChecks
+open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpStored PerpUpG0004.LpHistory PerpUpG0004.LpHistoryChecks
 open PerpUpG0003.Steps
-open PerpUpG0004.LpCollected (role)
+open PerpUpG0004.LpAccounts (role nameOf)
 open PerpUpG0004.EntryProofs (Laid)
 open PerpUpG0004.CurveChecks (arr data prog base)
 open PerpUpG0004.LpFoundedChecks PerpUpG0004.MarketUse

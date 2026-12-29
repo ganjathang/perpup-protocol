@@ -24,7 +24,7 @@ namespace PerpUpG0004.LpTokens
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
 open PerpUpG0004.LpSteps PerpUpG0004.LpPassing PerpUpG0004.LpRedeemSteps
-open PerpUpG0004.LpCollected (held)
+open PerpUpG0004.LpAccounts (held)
 open PerpUpG0004.CallFrame (call_accepted call_checked window_of)
 
 /-- What another program answers to a call. -/

@@ -15,7 +15,7 @@ set_option autoImplicit false
 namespace PerpUpG0004.CallRules
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment
-open PerpUpG0004.CallFrame (Housed Slots Lengths Sized housed_slots sized_fits call_housed Fits Spaced call_outside LockMark Plain Harmless)
+open PerpUpG0004.CallFrame (Housed Slots Lengths Sized housed_slots sized_fits call_housed Fits Spaced call_outside)
 
 /-! ### What a call leaves alone
 
@@ -204,53 +204,46 @@ def At (s : SvmState) (arr : UInt64) (js : List UInt64) (y : UInt64) : Prop := �
 def Stable (K : UInt64 → Prop) (s : SvmState) (c : Calls) : Calls := fun m i =>
   c m i ∧ (Fenced K s → ∀ y, K y → Account y → ∀ a, AddressOf y a → m a = s.mem a)
 
-/-- If the accounts of `K` are `Housed` in `s`, they are in `t`, and none of them changed its address in between or became a lot
-    or an epoch record, if no call makes it one (`Harmless`). The called programs and the recorded lengths are the same. -/
+/-- If the accounts of `K` are `Housed` in `s`, they are in `t`, and none of them changed its address in between. The called programs and the recorded lengths are the same. -/
 def Steady (K : UInt64 → Prop) (s t : SvmState) : Prop :=
   ∀ room : UInt64 → Nat, Housed room K s → Housed room K t ∧ (∀ y, K y → Account y → ∀ a, AddressOf y a → t.mem a = s.mem a) ∧
-    settingOf t = settingOf s ∧ ∀ (W : Pubkey) (x : UInt64), K x → Harmless W K s x → Plain W s x → Plain W t x
+    settingOf t = settingOf s
 
 theorem Steady.fenced {K : UInt64 → Prop} {s t : SvmState} (h : Steady K s t) (fence : Fenced K s) :
     Fenced K t ∧ ∀ y, K y → Account y → ∀ a, AddressOf y a → t.mem a = s.mem a := by
   obtain ⟨room, housed⟩ := fence
   exact ⟨⟨room, (h room housed).1⟩, (h room housed).2.1⟩
 
-theorem Steady.refl (K : UInt64 → Prop) (s : SvmState) : Steady K s s := fun _ h => ⟨h, fun _ _ _ _ _ => rfl, rfl, fun _ _ _ _ p => p⟩
+theorem Steady.refl (K : UInt64 → Prop) (s : SvmState) : Steady K s s := fun _ h => ⟨h, fun _ _ _ _ _ => rfl, rfl⟩
 
 theorem Steady.trans {K : UInt64 → Prop} {s t u : SvmState} (a : Steady K s t) (b : Steady K t u) : Steady K s u := fun room k => by
-  obtain ⟨h1, m1, e, p1⟩ := a room k
-  obtain ⟨h2, m2, e', p2⟩ := b room h1
-  exact ⟨h2, fun y hy acc a r => (m2 y hy acc a r).trans (m1 y hy acc a r), e'.trans e, fun W x m f p => p2 W x m (f.of e fun y hy =>
-    address_same (k.accounts y hy) (m1 y hy (k.accounts y hy))) (p1 W x m f p)⟩
+  obtain ⟨h1, m1, e⟩ := a room k
+  obtain ⟨h2, m2, e'⟩ := b room h1
+  exact ⟨h2, fun y hy acc a r => (m2 y hy acc a r).trans (m1 y hy acc a r), e'.trans e⟩
 
 theorem steady_low {K : UInt64 → Prop} {s t : SvmState} (e : settingOf t = settingOf s)
     (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a) : Steady K s t := fun _ housed =>
-  ⟨housed.low e mem, fun _ _ acc a r => mem a (by have := acc.1; have := r.1; omega), e, fun _ x m _ p =>
-    p.low (housed.accounts x m) mem⟩
+  ⟨housed.low e mem, fun _ _ acc a r => mem a (by have := acc.1; have := r.1; omega), e⟩
 
 theorem steady_uses {K : UInt64 → Prop} {k : Nat} {s t : SvmState} (u : Uses k s t) (e : settingOf t = settingOf s)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) : Steady K s t := steady_low e fun a l => u.mem a (by omega)
 
-/-- Steps that keep the addresses of the accounts, the lengths and owners in their headers, and the first word of their data. -/
+/-- Steps that keep the addresses of the accounts, and the lengths in their headers. -/
 theorem steady_ran {K : UInt64 → Prop} {s t : SvmState} (e : settingOf t = settingOf s)
     (keep : ∀ y, K y → Account y → ∀ a, AddressOf y a → t.mem a = s.mem a)
-    (lens : ∀ y, K y → Account y → t.readU64 (y + 80) = s.readU64 (y + 80))
-    (kinds : ∀ y, K y → Account y → readPubkey t (y + 40) = readPubkey s (y + 40) ∧ t.readU64 (y + 88) = s.readU64 (y + 88)) :
+    (lens : ∀ y, K y → Account y → t.readU64 (y + 80) = s.readU64 (y + 80)) :
     Steady K s t := fun _ housed =>
-  ⟨housed.moved e fun y m => lens y m (housed.accounts y m), keep, e, fun _ x m _ p =>
-    have ⟨a, b⟩ := kinds x m (housed.accounts x m)
-    p.words a (lens x m (housed.accounts x m)) b⟩
+  ⟨housed.moved e fun y m => lens y m (housed.accounts y m), keep, e⟩
 
-/-- Writes of the program itself into the data of the account at `p`, which put no mark of a lot or of an epoch record there. -/
+/-- Writes of the program itself into the data of the account at `p`. -/
 theorem steady_data {K : UInt64 → Prop} {s t : SvmState} {p : UInt64} (kp : K p) (e : settingOf t = settingOf s)
-    (far : ∀ a : UInt64, a.toNat < p.toNat + 88 ∨ p.toNat + 10328 ≤ a.toNat → t.mem a = s.mem a)
-    (mark : t.readU64 (p + 88) = s.readU64 (p + 88) ∨ ¬ LockMark (t.readU64 (p + 88))) : Steady K s t := fun _ housed =>
+    (far : ∀ a : UInt64, a.toNat < p.toNat + 88 ∨ p.toNat + 10328 ≤ a.toNat → t.mem a = s.mem a) : Steady K s t := fun _ housed =>
   ⟨housed.data kp e far, fun y m _ a r => far a (by
     have r1 := r.1; have r2 := r.2
     rcases (housed.beside p y kp m).1 with q | q | q
     · subst q; omega
     · omega
-    · omega), e, fun _ x m _ q => q.data (housed.accounts x m) (housed.beside p x kp m).1 far mark⟩
+    · omega), e⟩
 
 /-- A call made after writing only to new stack is stable, and keeps the addresses. -/
 theorem stable_uses {K : UInt64 → Prop} {c : Calls} {k : Nat} {s u : SvmState} {i : CpiInvocation} (h : c u.mem i) (us : Uses k s u)
@@ -264,8 +257,7 @@ theorem steady_call {K : UInt64 → Prop} {ix infos n seeds q rc : UInt64} {k : 
   have there := housed.low e fun a l => us.mem a (by omega)
   ⟨call_housed run listing (fun _ m => m) there, fun _ hy acc a r =>
     (call_address run listing ⟨room, there⟩ hy acc r).trans (us.mem a (by have := acc.1; have := r.1; omega)),
-    (call_setting run).trans e, fun _ x m f p =>
-      f.call housed (housed.accounts x m) e (fun a l => us.mem a (by omega)) run listing (fun _ k => k) p⟩
+    (call_setting run).trans e⟩
 
 theorem steady_called {K : UInt64 → Prop} {o : Order} {size : Nat} {s t : SvmState} (c : Called o size s t)
     (e : settingOf t = settingOf s)

@@ -8,6 +8,7 @@
   the keys of the accounts.
 -/
 import PerpUpG0004.LpFeeCalls
+import PerpUpG0004.LpModel
 import PerpUpG0004.LpRuns
 
 set_option autoImplicit false
@@ -15,7 +16,7 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpFeesSettled
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps
-open PerpUpG0004.LpFeeCalls PerpUpG0004.LpCollected
+open PerpUpG0004.LpFeeCalls PerpUpG0004.LpAccounts
 open PerpUpG0004.CallRules (KeyApart AddressOf Steady steady_data address_same)
 open PerpUpG0004.CallFrame (Housed Sized Beside Same)
 
@@ -390,11 +391,10 @@ theorem Track.sent (k : Track s P q) (h : Sent 776 o q t) (sub : ∀ a ∈ o.acc
   ⟨h.setting.trans k.setting, fun K all => (k.steady K all).trans (h.steady K
       fun a m => by obtain ⟨i, hi, e⟩ := sub a m; rw [e]; exact all i hi)⟩
 
-/-- A write of the program itself into the pool, which leaves its first word. -/
+/-- A write of the program itself into the pool. -/
 theorem Track.wrote (k : Track s P q) (e : settingOf t = settingOf q)
-    (far : ∀ a : UInt64, a.toNat < (P Blk.pool).toNat + 88 ∨ (P Blk.pool).toNat + 10328 ≤ a.toNat → t.mem a = q.mem a)
-    (first : t.readU64 (P Blk.pool + 88) = q.readU64 (P Blk.pool + 88)) : Track s P t :=
-  ⟨e.trans k.setting, fun K all => (k.steady K all).trans (steady_data (all _ (by decide)) e far (.inl first))⟩
+    (far : ∀ a : UInt64, a.toNat < (P Blk.pool).toNat + 88 ∨ (P Blk.pool).toNat + 10328 ≤ a.toNat → t.mem a = q.mem a) : Track s P t :=
+  ⟨e.trans k.setting, fun K all => (k.steady K all).trans (steady_data (all _ (by decide)) e far)⟩
 
 theorem Track.housed (k : Track s P q) (h : Housed room (Member P) s) : Housed room (Member P) q :=
   (k.steady _ (fun i m => ⟨i, m, rfl⟩) room h).1
@@ -474,10 +474,7 @@ theorem steps_track {P : UInt64 → UInt64} {status reward lp buffer : UInt64} {
       Track s P (v.writeU64 (P Blk.pool + 88 + Pool.feeCarry) (nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) ∧
           Track s P t := by
   have ka : Track s P (credited s (P Blk.pool) (treasuryFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) :=
-    Track.wrote ⟨rfl, fun K _ => Steady.refl K s⟩ rfl (fun _ m => credited_far s ap m) (by
-      have w := credited_word s (part := treasuryFee reward (s.readU64 (P Blk.pool + 88 + Pool.feeCarry))) (q := 0) ap (by decide)
-        (by decide)
-      rwa [UInt64.add_zero] at w)
+    Track.wrote ⟨rfl, fun K _ => Steady.refl K s⟩ rfl (fun _ m => credited_far s ap m)
   have ku : Track s P u := by
     rcases h.claimed with ⟨-, rfl⟩ | ⟨-, c⟩
     · exact ka
@@ -488,10 +485,7 @@ theorem steps_track {P : UInt64 → UInt64} {status reward lp buffer : UInt64} {
     · exact ku.sent c.sent deposit_from
   have kw : Track s P (v.writeU64 (P Blk.pool + 88 + Pool.feeCarry)
       (nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry)))) :=
-    kv.wrote rfl (fun _ m => write_far v ap (by decide) m) (by
-      have w := other_word v (o := Pool.feeCarry) (q := 0)
-        (v := nextCarry reward (u.readU64 (P Blk.pool + 88 + Pool.feeCarry))) ap (by decide) (by decide) (.inl (by decide))
-      rwa [UInt64.add_zero] at w)
+    kv.wrote rfl (fun _ m => write_far v ap (by decide) m)
   refine ⟨ka, ku, kw, ?_⟩
   rcases h.taken with ⟨-, rfl⟩ | ⟨-, -, x, c1, c2⟩
   · exact kw
@@ -762,7 +756,7 @@ theorem Accepted.outcome (h : Accepted big s t block) : ∃ buffer,
 
 /-- **Every other account stays**: one at `x` that is not the pool and lies beside the accounts of the block keeps its header,
     except the lamports, and the first 4,104 bytes of its data. If the block names it, this needs that its key is none of
-    those of market, portfolio, fee escrow and vault. So the release escrow, the requests, the lots and the epoch records stay. -/
+    those of market, portfolio, fee escrow and vault. So the other escrows and the requests stay. -/
 theorem settle_keeps_other (h : Accepted big s t block) {x : UInt64} (ax : Account x) (beside : ∀ i ∈ used, Beside big (acct s block i) x)
     (other : x ≠ acct s block Blk.pool)
     (keys : x ∈ used.map (acct s block) → ∀ j ∈ [Blk.market, Blk.portfolio, Blk.feeEscrow, Blk.vault], readPubkey s (x + 8) ≠ readPubkey s (acct s block j + 8)) :
@@ -776,7 +770,7 @@ theorem Accepted.pool_same (h : Accepted big s t block) : Same (acct s block Blk
 
 /-- **The books of the pool.** What it holds for the treasury rises by the treasury's part as natural numbers, which the
     program checks. The lifetime total rises by the same word modulo 2^64. The carry is the next one, and every other word
-    of the first 4,104 bytes of the pool is as it was, among them the unpaid amount of settled lots. -/
+    of the first 4,104 bytes of the pool is as it was. -/
 theorem settle_books (h : Accepted big s t block) :
     let pool := acct s block Blk.pool + 88
     (t.readU64 (pool + Pool.treasuryHeld)).toNat = (s.readU64 (pool + Pool.treasuryHeld)).toNat + (treasuryPart s block).toNat ∧
@@ -829,17 +823,13 @@ theorem settle_exact (h : Accepted big s t block) (small : (carryAt s block).toN
   have e4 : (treasuryPart s block).toNat = W - LpModel.lpPart W c := e4
   exact ⟨e1, by omega, by rw [← e4]; exact b1, by rw [b3]; exact e2, by rw [b3]; exact e3⟩
 
-/-- **The release escrow stays covered**: the unpaid amount of the pool and the balance of an `escrow` that the block does not name,
-    or whose key no order names as writable, are the same words as before. -/
-theorem settle_keeps_covered (h : Accepted big s t block) {escrow : UInt64} (ax : Account escrow) (beside : ∀ i ∈ used, Beside big (acct s block i) escrow)
+/-- **An escrow of the pool keeps its balance**: one that the block does not name, or whose key no order names as writable.
+    So the deposits and the shares that wait in a request are untouched by a fee settlement. -/
+theorem settle_keeps_escrow (h : Accepted big s t block) {escrow : UInt64} (ax : Account escrow) (beside : ∀ i ∈ used, Beside big (acct s block i) escrow)
     (other : escrow ≠ acct s block Blk.pool)
     (keys : escrow ∈ used.map (acct s block) → ∀ j ∈ [Blk.market, Blk.portfolio, Blk.feeEscrow, Blk.vault], readPubkey s (escrow + 8) ≠ readPubkey s (acct s block j + 8)) :
-    unpaid t (acct s block Blk.pool) = unpaid s (acct s block Blk.pool) ∧ held t escrow = held s escrow ∧
-      (Covered s (acct s block Blk.pool) escrow → Covered t (acct s block Blk.pool) escrow) := by
-  have e1 : unpaid t (acct s block Blk.pool) = unpaid s (acct s block Blk.pool) :=
-    (settle_books h).2.2.2 Pool.settledUnpaid (by decide) (by decide) (by decide) (by decide)
-  have e2 : held t escrow = held s escrow := (settle_keeps_other h ax beside other keys).word ax (o := tokenAmount) (by decide)
-  exact ⟨e1, e2, fun covered => by unfold Covered at covered ⊢; rw [e1, e2]; exact covered⟩
+    held t escrow = held s escrow :=
+  (settle_keeps_other h ax beside other keys).word ax (o := tokenAmount) (by decide)
 
 /-- **The fee escrow covers what the pool holds for the treasury** after the settlement if it did before and its new balance
     fits 64 bits. That it fits is a premise: the program does not check it, and the Token program is not part of this. -/

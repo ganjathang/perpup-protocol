@@ -70,5 +70,8 @@ include!("lp/marked.rs");
 include!("lp/portfolio.rs");
 include!("lp/trading_fee.rs");
 include!("lp/waiting_fees.rs");
+include!("lp/signed_loss.rs");
+include!("lp/in_full.rs");
+include!("lp/quiet.rs");
 include!("lp/search.rs");
 include!("lp/search_shares.rs");

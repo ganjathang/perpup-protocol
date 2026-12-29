@@ -2,19 +2,19 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  The parts of `Wrapper.settleLocked`: what its checks establish, the claim of a resolved position, the values that it
-  computes with, the record of the epoch, and the withdrawal into the release escrow. Nothing is assumed about what Core or
-  the System program write.
+  What the instructions share that value the pool or pay out of it: what the checks of the pool block establish, the claim
+  of a resolved position, the withdrawal of the pool's capital, and the values that they compute with. Nothing is assumed
+  about what Core writes.
 -/
 import PerpUpG0004.LpCreated
 
 set_option autoImplicit false
 
-namespace PerpUpG0004.LpCohortCalls
+namespace PerpUpG0004.LpPoolBlock
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls
 open PerpUpG0004.LpFeesSettled PerpUpG0004.LpCreated
-open PerpUpG0004.LpCollected (role held)
+open PerpUpG0004.LpAccounts (role held)
 
 instance (a : UInt64) : Silent (blockWritable a) := by silent [blockWritable]
 instance (a b c : UInt64) (d : UInt64) : Silent (addressDiff a b c d) := by silent [addressDiff]
@@ -22,10 +22,6 @@ instance (a b : UInt64) : Silent (marketBindings a b) := by silent [marketBindin
 instance (a : UInt64) : Silent (requireCore a) := by silent [requireCore]
 instance (a b c : UInt64) : Silent (paymentBindings a b c) := by silent [paymentBindings]
 instance (a b c : UInt64) : Silent (blockBindings a b c) := by silent [blockBindings]
-instance (a : UInt64) : Silent (requireSystem a) := by silent [requireSystem, systemKey]
-instance (a b : UInt64) : Silent (checkSettleAccounts a b) := by silent [checkSettleAccounts]
-instance (a : UInt64) : Silent (absent a) := by silent [absent, systemKey]
-instance (a b c : UInt64) : Silent (checkEpochEnd a b c) := by silent [checkEpochEnd]
 instance (a : UInt64) : Silent (supply a) := by silent [supply]
 instance (a b : UInt64) : Silent (sum64 a b) := by silent [sum64]
 instance (a b c d : UInt64) : Silent (seePlace a b c d) := by silent [seePlace]
@@ -34,42 +30,23 @@ instance (a b : UInt64) : Silent (legAt a b) := by silent [legAt]
 instance (a : UInt64) : Silent (pendingProfit a) := by silent [pendingProfit]
 instance (a : UInt64) : Silent (holdsPosition a) := by silent [holdsPosition]
 instance (a b : UInt64) : Silent (poolBuffer a b) := by silent [poolBuffer]
+instance (a : UInt64) : Silent (positionValue a) := by silent [positionValue]
 instance (a b : UInt64) : Silent (readValues a b) := by silent [readValues]
-instance (a : UInt64) : Silent (cohortPayment a) := by silent [cohortPayment]
-instance (a b : UInt64) : Silent (requireFunded a b) := by silent [requireFunded]
 instance (a b : UInt64) : Silent (marketSwept a b) := by silent [marketSwept]
 instance (a b : UInt64) : Silent (limitIsArmed a b) := by silent [limitIsArmed]
 instance (a b c : UInt64) : Silent (evidenceUsable a b c) := by silent [evidenceUsable]
 instance (a b c : UInt64) (d : Bool) : Silent (checkValuation a b c d) := by silent [checkValuation]
 
-instance (a : UInt64) : Reads (requireSystem a) := by only_reads [requireSystem, systemKey, keyIs]
-instance (a : UInt64) : Reads (absent a) := by only_reads [absent, systemKey, keyIs]
 instance (a : UInt64) : Reads (supply a) := by only_reads [supply]
 instance (a b : UInt64) : Reads (sum64 a b) := by only_reads [sum64]
 instance (a : UInt64) : Reads (pendingProfit a) := by only_reads [pendingProfit]
 instance (a b : UInt64) : Reads (poolBuffer a b) := by only_reads [poolBuffer]
-instance (a : UInt64) : Reads (cohortPayment a) := by only_reads [cohortPayment]
-instance (a b : UInt64) : Reads (requireFunded a b) := by only_reads [requireFunded, AccountView.lamports]
+instance (a : UInt64) : Reads (positionValue a) := by only_reads [positionValue]
 instance (a b : UInt64) : Reads (marketSwept a b) := by only_reads [marketSwept]
 
 /-! ### The checks -/
 
 abbrev coreProgram : Pubkey := ⟨CORE_PROGRAM_0, CORE_PROGRAM_1, CORE_PROGRAM_2, CORE_PROGRAM_3⟩
-
-/-- What `checkSettleAccounts` has established; `a i` is the account at position `i` of the instruction. The signer is
-    anyone: no field of the pool is compared with account 0. -/
-structure Settler (s : SvmState) (program : UInt64) (a : UInt64 → UInt64) : Prop where
-  signed : s.readU8 (a 0 + 1) ≠ 0
-  pool : IsPool s (a 1) program
-  shareMint : readPubkey s (a 2 + 8) = readPubkey s (a 1 + 88 + Pool.shareMint)
-  market : readPubkey s (a 3 + 8) = readPubkey s (a 1 + 88 + Pool.market)
-  portfolio : readPubkey s (a 4 + 8) = readPubkey s (a 1 + 88 + Pool.portfolio)
-  quote : readPubkey s (a 10 + 8) = quoteMint
-  token : readPubkey s (a 11 + 8) = tokenProgram
-  core : readPubkey s (a 12 + 8) = coreProgram
-  /-- Account 14 has the release-escrow key recorded by the pool. -/
-  escrow : readPubkey s (a 14 + 8) = readPubkey s (a 1 + 88 + Pool.releaseEscrow)
-  system : readPubkey s (a 16 + 8) = ⟨0, 0, 0, 0⟩
 
 theorem shift (arr j : UInt64) : arr + 8 + 8 * j = arr + 8 * (j + 1) := by
   rw [UInt64.mul_add, UInt64.add_assoc, UInt64.add_comm (8 * j)]; rfl
@@ -119,77 +96,6 @@ theorem bindings_ok {block p program : UInt64} {u : Unit} {s t : SvmState} (h : 
     exact us.name (near (b.acc i m) top).1 (by decide)
   exact ⟨by rw [fin, same]; exact us, share, (name _ (by decide)).symm.trans (of_decide_eq_true quote), (name _ (by decide)).symm.trans (of_decide_eq_true token), mk, pf,
     (name _ (by decide)).symm.trans (of_decide_eq_true core)⟩
-
-theorem settler_ok {arr program p : UInt64} {s t : SvmState} (h : checkSettleAccounts arr program s = .ok p t) (i : Input s arr 17)
-    (room : 4096 ≤ s.stackSp.toNat) : p = role s arr 1 + 88 ∧ Uses 368 s t ∧ Settler s program (role s arr) := by
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have h1 := i.low; have h2 := i.high
-  have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have in' (k : UInt64) (l : k.toNat < 17) : Near s (role s arr k) ∧ Near s (role s arr k + 88) := near (i.acc k l) top
-  steps [checkSettleAccounts, acc_ok, signed_ok, keyAt] at h
-  obtain ⟨signed, _, _, w1, _, _, bw, _, _, w2, _, _, w3, _, _, pl, _, _, bb, _, _, key, _, _, sys, rfl, rfl⟩ := h
-  obtain rfl := writes_ok w1
-  obtain rfl := block_writable bw
-  obtain rfl := writes_ok w2
-  obtain rfl := writes_ok w3
-  obtain ⟨rfl, u1, isPool⟩ := pool_ok pl (by omega)
-  obtain ⟨u2, share, quote, token, market, portfolio, core⟩ := bindings_ok bb ((block_of i (by decide)).keep u1.ran) (by have := u1.room; omega)
-  have u := u1.trans u2
-  obtain ⟨escrow, ek⟩ := key_ok.mp key
-  subst ek
-  have system := sys
-  simp only [requireSystem, systemKey, bind_ok, is_ok, require_ok] at system
-  obtain ⟨_, _, ⟨rfl, -⟩, zero, -⟩ := system
-  obtain rfl := reads sys
-  have at1 (j : UInt64) (l : j.toNat < 17) := i.same u1.ran j l
-  have at2 (j : UInt64) (l : j.toNat < 17) := i.same u.ran j l
-  have nm (j : UInt64) (l : j.toNat < 17) := u1.name (in' j l).1 (o := 8) (by decide)
-  have pn := (in' 1 (by decide)).2
-  simp only [acct_role] at share quote token market portfolio core
-  refine ⟨rfl, u, signed, isPool, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · have e := share
-    rw [show Blk.shareMint + 1 = (2 : UInt64) by decide, at1 2 (by decide), nm 2 (by decide), u1.name pn (by decide)] at e; exact e
-  · have e := market
-    rw [show Blk.market + 1 = (3 : UInt64) by decide, at1 3 (by decide), nm 3 (by decide), u1.name pn (by decide)] at e; exact e
-  · have e := portfolio
-    rw [show Blk.portfolio + 1 = (4 : UInt64) by decide, at1 4 (by decide), nm 4 (by decide), u1.name pn (by decide)] at e; exact e
-  · have e := quote
-    rw [show Blk.quote + 1 = (10 : UInt64) by decide, at1 10 (by decide), nm 10 (by decide)] at e; exact e
-  · have e := token
-    rw [show Blk.token + 1 = (11 : UInt64) by decide, at1 11 (by decide), nm 11 (by decide)] at e; exact e
-  · have e := core
-    rw [show Blk.core + 1 = (12 : UInt64) by decide, at1 12 (by decide), nm 12 (by decide)] at e; exact e
-  · have e := escrow
-    rw [at2 14 (by decide), u.name (in' 14 (by decide)).1 (by decide), u.name pn (by decide)] at e; exact e
-  · have e := of_decide_eq_true zero
-    rw [at2 16 (by decide)] at e
-    exact (u.name (in' 16 (by decide)).1 (by decide)).symm.trans e
-
-/-- **The epoch is not settled yet.** The check touches the stack alone, and what it lets pass is an epoch whose record
-    address holds no data and belongs to the System program. -/
-theorem epoch_free {arr p program : UInt64} {bump : UInt8} {t t' : SvmState} {n : Nat} (h : checkEpochEnd arr p program t = .ok bump t')
-    (i : Input t arr n) (big : 15 < n) (room : 232 ≤ t.stackSp.toNat) :
-    Uses 232 t t' ∧ t.readU64 (t.readU64 (arr + 8 * 15) + 80) = 0 ∧ readPubkey t (t.readU64 (arr + 8 * 15) + 40) = ⟨0, 0, 0, 0⟩ := by
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have h1 := i.low; have h2 := i.high
-  have a : Account (t.readU64 (arr + 8 * 15)) := i.acc 15 (by simpa using big)
-  steps [checkEpochEnd, acc_ok, keyAt, epochEndSeeds, canonicalBump, absent, systemKey, is_ok] at h
-  obtain ⟨b, v0, al, x1, v1, ⟨x2, v2, g1, g2⟩, x3, v3, ⟨x4, v4, find, -, -, -, hu⟩, free, -, rfl⟩ := h
-  subst hu
-  obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) room
-  have n : recordBlock.toNat = 232 := rfl
-  have pw : b.toNat + 232 < 2 ^ 64 := by omega
-  have w1 : Wrote b.toNat 232 v0 (v0.writeU64 (b + 208) (v0.readU64 (p + Pool.lockEpoch))) := in64 (by decide) pw
-  have wr : Wrote b.toNat 232 v0 t' := ((w1.also (start_wrote g1 (by decide) pw)).also (part_in g2 (by decide) pw)).also (find_wrote find (by decide) pw)
-  have use : Uses 232 t t' := by
-    have c := us.wrote wr (by omega)
-    rwa [n] at c
-  rw [show v0.readU64 (arr + 8 * 15) = t.readU64 (arr + 8 * 15) from i.same us.ran 15 (by simpa using big), Bool.and_eq_true] at free
-  have top : t.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  generalize t.readU64 (arr + 8 * 15) = x at a free ⊢
-  have a1 := a.1; have a2 := a.2
-  have e80 : (x + 80).toNat = x.toNat + 80 := plus (by simp; omega)
-  exact ⟨use, (use.r64 (by omega) (by omega)).symm.trans (eq_of_beq free.1), (use.name (near a top).1 (by decide)).symm.trans (of_decide_eq_true free.2)⟩
 
 /-! ### The claim of a resolved position -/
 
@@ -409,18 +315,19 @@ theorem withdraw_checked {block v dest amount : UInt64} {s : SvmState} (b : Bloc
 
 /-- What `readValues` puts on the stack at `v`, as the accounts of the block stand in `s`. -/
 structure Values (s t : SvmState) (block v : UInt64) : Prop where
-  wrote : Wrote v.toNat 72 s t
+  wrote : Wrote v.toNat 56 s t
   capital : t.readU64 (v + PoolVal.capital) = capitalOf s (acct s block Blk.portfolio)
   equity : t.readU64 (v + PoolVal.equity) = capitalOf s (acct s block Blk.portfolio) + s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)
-  locked : t.readU64 (v + PoolVal.locked) = s.readU64 (acct s block Blk.pool + 88 + Pool.lockedShares)
-  total : t.readU64 (v + PoolVal.total) = s.readU64 (acct s block Blk.shareMint + 88 + mintSupply) + s.readU64 (acct s block Blk.pool + 88 + Pool.lockedShares)
-  available : t.readU64 (v + PoolVal.available) = availableQuote (capitalOf s (acct s block Blk.portfolio))
-    (capitalOf s (acct s block Blk.portfolio) + s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)) (s.readU64 (acct s block Blk.portfolio + 88 + Pfl.im))
+  /-- All shares are in the share mint. -/
+  total : t.readU64 (v + PoolVal.total) = s.readU64 (acct s block Blk.shareMint + 88 + mintSupply)
+  /-- What is free, with the value of the position that was read in a state with the same memory outside these words. -/
+  available : ∃ r value, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = s.mem a) ∧ positionValue block r = .ok value r ∧
+    t.readU64 (v + PoolVal.available) = availableQuote (capitalOf s (acct s block Blk.portfolio))
+      (capitalOf s (acct s block Blk.portfolio) + s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)) (s.readU64 (acct s block Blk.portfolio + 88 + Pfl.im)) value
   /-- The pending profit was read in a state with the same memory outside these words. -/
-  profit : ∃ r, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 72 ≤ a.toNat → r.mem a = s.mem a) ∧ pendingProfit block r = .ok (t.readU64 (v + PoolVal.profit)) r
-  /-- The two sums fit 64 bits. -/
+  profit : ∃ r, (∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = s.mem a) ∧ pendingProfit block r = .ok (t.readU64 (v + PoolVal.profit)) r
+  /-- The sum of the equity fits 64 bits. -/
   equityFits : (capitalOf s (acct s block Blk.portfolio)).toNat + (s.readU64 (acct s block Blk.portfolio + 88 + Pfl.lockedMm)).toNat < 2 ^ 64
-  totalFits : (s.readU64 (acct s block Blk.shareMint + 88 + mintSupply)).toNat + (s.readU64 (acct s block Blk.pool + 88 + Pool.lockedShares)).toNat < 2 ^ 64
 
 theorem fits_of {a b : UInt64} (h : decide (b ≤ 18446744073709551615 - a) = true) : a.toNat + b.toNat < 2 ^ 64 := by
   have q := UInt64.le_iff_toNat_le.mp (of_decide_eq_true h)
@@ -430,120 +337,47 @@ theorem fits_of {a b : UInt64} (h : decide (b ≤ 18446744073709551615 - a) = tr
   omega
 
 theorem values_ok {block v : UInt64} {u : Unit} {s t : SvmState} (h : readValues block v s = .ok u t)
-    (low : v.toNat + 72 ≤ ACC_MEM_LO.toNat) (port : Account (acct s block Blk.portfolio)) : Values s t block v := by
+    (low : v.toNat + 56 ≤ ACC_MEM_LO.toNat) (port : Account (acct s block Blk.portfolio)) : Values s t block v := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have at' (o : UInt64) (l : o.toNat ≤ 64) : (v + o).toNat = v.toNat + o.toNat := plus (by omega)
+  have at' (o : UInt64) (l : o.toNat ≤ 48) : (v + o).toNat = v.toNat + o.toNat := plus (by omega)
   steps [readValues, acc_ok, dataAt, supply, sum64] at h
-  obtain ⟨c1, c2, a1, u1, pp, a2, u2, hp, a3, u3, bf, rfl⟩ := h
+  obtain ⟨c1, a1, u1, pp, a2, u2, pv, a3, u3, hp, a4, u4, bf, rfl⟩ := h
   obtain rfl := (reads pp).symm
+  obtain rfl := (reads pv).symm
   obtain rfl := (reads hp).symm
   obtain rfl := (reads bf).symm
-  have w (y : SvmState) (o x : UInt64) (l : o.toNat ≤ 64) : Wrote v.toNat 72 y (y.writeU64 (v + o) x) := by
+  have w (y : SvmState) (o x : UInt64) (l : o.toNat ≤ 48) : Wrote v.toNat 56 y (y.writeU64 (v + o) x) := by
     have e := at' o l
     exact (wrote64 y (p := v + o) (v := x) (by omega)).wide (by omega) (by omega)
-  have w0 (y : SvmState) (x : UInt64) : Wrote v.toNat 72 y (y.writeU64 v x) := (wrote64 y (p := v) (v := x) (by omega)).wide (Nat.le_refl _) (by omega)
-  have keep (y : SvmState) (o p x : UInt64) (l : o.toNat ≤ 64 ∧ p.toNat ≤ 64 ∧ (o.toNat + 8 ≤ p.toNat ∨ p.toNat + 8 ≤ o.toNat)) :
+  have keep (y : SvmState) (o p x : UInt64) (l : o.toNat ≤ 48 ∧ p.toNat ≤ 48 ∧ (o.toNat + 8 ≤ p.toNat ∨ p.toNat + 8 ≤ o.toNat)) :
       (y.writeU64 (v + p) x).readU64 (v + o) = y.readU64 (v + o) := by
     have e := at' o l.1; have e' := at' p l.2.1
     exact (wrote64 y (p := v + p) (v := x) (by omega)).r64 (by omega) (by omega)
-  have w5 (x0 x1 x2 x3 x4 : UInt64) : Wrote v.toNat 72 s ((((s.writeU64 v x0).writeU64 (v + PoolVal.locked) x1).writeU64 (v + PoolVal.total) x2).writeU64 (v + PoolVal.capital) x3
-      |>.writeU64 (v + PoolVal.equity) x4) := ((((w0 s _).also (w _ PoolVal.locked _ (by decide))).also (w _ PoolVal.total _ (by decide))).also (w _ PoolVal.capital _ (by decide))).also (w _ PoolVal.equity _ (by decide))
-  refine ⟨(((w5 _ _ _ _ _).also (w _ PoolVal.profit _ (by decide))).also (w _ PoolVal.available _ (by decide)) |>.also (w _ PoolVal.positioned _ (by decide))).also (w _ PoolVal.buffer _ (by decide)),
-    ?_, ?_, ?_, ?_, ?_, ?_, fits_of c1, fits_of c2⟩
+  have zero : v + PoolVal.total = v := UInt64.add_zero v
+  have w3 (x0 x1 x2 : UInt64) : Wrote v.toNat 56 s (((s.writeU64 v x0).writeU64 (v + PoolVal.capital) x1).writeU64 (v + PoolVal.equity) x2) :=
+    ((zero ▸ w s PoolVal.total _ (by decide)).also (w _ PoolVal.capital _ (by decide))).also (w _ PoolVal.equity _ (by decide))
+  have w4 (x0 x1 x2 x3 : UInt64) := (w3 x0 x1 x2).also (w _ PoolVal.profit x3 (by decide))
+  have margin {y : SvmState} (h : Wrote v.toNat 56 s y) :
+      y.readU64 (AccountView.dataPtr (s.readU64 (block + 8 * Blk.portfolio)) + Pfl.im) =
+        s.readU64 (AccountView.dataPtr (s.readU64 (block + 8 * Blk.portfolio)) + Pfl.im) := by
+    have high := field_high port (o := Pfl.im) (by decide)
+    unfold acct at high
+    rw [show AccountView.dataPtr (s.readU64 (block + 8 * Blk.portfolio)) = s.readU64 (block + 8 * Blk.portfolio) + 88 from rfl]
+    exact h.r64 (.inr (Nat.le_trans low high.1)) (Nat.le_of_lt high.2)
+  refine ⟨(((w4 _ _ _ _).also (w _ PoolVal.available _ (by decide))).also (w _ PoolVal.positioned _ (by decide))).also (w _ PoolVal.buffer _ (by decide)),
+    ?_, ?_, ?_, ?_, ?_, fits_of c1⟩
   · iterate 5 rw [keep _ PoolVal.capital _ _ (by decide)]
     rw [SvmState.readU64_writeU64_same]; rfl
   · iterate 4 rw [keep _ PoolVal.equity _ _ (by decide)]
     rw [SvmState.readU64_writeU64_same]; rfl
-  · iterate 7 rw [keep _ PoolVal.locked _ _ (by decide)]
-    rw [SvmState.readU64_writeU64_same]; rfl
   · iterate 6 rw [keep _ PoolVal.total _ _ (by decide)]
-    rw [SvmState.readU64_writeU64_same]; rfl
+    rw [zero, SvmState.readU64_writeU64_same]; rfl
   · iterate 2 rw [keep _ PoolVal.available _ _ (by decide)]
     rw [SvmState.readU64_writeU64_same]
-    have high := field_high port (o := Pfl.im) (by decide)
-    exact congrArg (availableQuote _ _) (((w5 _ _ _ _ _).also (w _ PoolVal.profit _ (by decide))).r64 (.inr (Nat.le_trans low high.1)) (Nat.le_of_lt high.2))
+    refine ⟨_, _, fun a h => (w4 _ _ _ _).mem a h, pv, ?_⟩
+    rw [margin (w4 _ _ _ _)]; rfl
   · iterate 3 rw [keep _ PoolVal.profit _ _ (by decide)]
     rw [SvmState.readU64_writeU64_same]
-    refine ⟨_, fun a h => ?_, pp⟩
-    exact (w5 _ _ _ _ _).mem a h
+    exact ⟨_, fun a h => (w3 _ _ _).mem a h, pp⟩
 
-/-- **The cohort's payment.** It is the locked shares' part of the equity; their part of the pending profit rounds to zero,
-    and the payment is at most what is free. -/
-theorem cohort_ok {v pay : UInt64} {s t : SvmState} (h : cohortPayment v s = .ok pay t) :
-    t = s ∧ pay = shareOf (s.readU64 (v + PoolVal.locked)) (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.total)) ∧
-      shareOf (s.readU64 (v + PoolVal.locked)) (s.readU64 (v + PoolVal.profit)) (s.readU64 (v + PoolVal.total)) = 0 ∧ pay ≤ s.readU64 (v + PoolVal.available) := by
-  refine ⟨reads h, ?_⟩
-  steps [cohortPayment] at h
-  obtain ⟨zero, least, rfl, -⟩ := h
-  exact ⟨rfl, by simpa using zero, of_decide_eq_true least⟩
-
-/-! ### The record of the epoch -/
-
-/-- The record of a settled epoch in the account at `e`: the epoch, how many shares were locked in it, and what was set
-    aside for them. -/
-structure EndWritten (t : SvmState) (e epoch shares payment : UInt64) : Prop where
-  magic : t.readU64 (e + 88) = epochEndMagic
-  epoch_ : t.readU64 (e + 88 + End.epoch) = epoch
-  shares_ : t.readU64 (e + 88 + End.shares) = shares
-  payment_ : t.readU64 (e + 88 + End.payment) = payment
-
-theorem EndWritten.same {s t : SvmState} {e x y z : UInt64} (h : EndWritten s e x y z) (k : CallFrame.Same e s t) (a : Account e) : EndWritten t e x y z := by
-  have m := k.word a (o := 0) (by decide)
-  rw [UInt64.add_zero] at m
-  exact ⟨m.trans h.magic, (k.word a (by decide)).trans h.epoch_, (k.word a (by decide)).trans h.shares_, (k.word a (by decide)).trans h.payment_⟩
-
-/-- The writes into the record after its account was created. -/
-def endTail (p e epoch pay : UInt64) : SolanaM Unit := do
-  storeU64 e 0 epochEndMagic
-  storeU64 e End.epoch epoch
-  storeU64 e End.shares (← loadU64 p Pool.lockedShares)
-  storeU64 e End.payment pay
-
-instance (p e q r : UInt64) : Silent (endTail p e q r) := by silent [endTail]
-
-theorem end_written {pool e epoch pay : UInt64} {u : Unit} {t v : SvmState} (h : endTail (pool + 88) (e + 88) epoch pay t = .ok u v)
-    (a : Account e) (pa : Account pool) (apart : e.toNat + extent ≤ pool.toNat ∨ pool.toNat + extent ≤ e.toNat) :
-    EndWritten v e epoch (t.readU64 (pool + 88 + Pool.lockedShares)) pay ∧ Wrote (e.toNat + 88) 32 t v := by
-  have ex : extent = 10328 := rfl
-  have a2 := a.2; have p2 := pa.2
-  have r88 : (e + 88).toNat = e.toNat + 88 := plus (by simp; omega)
-  have eL := field_at pa (o := Pool.lockedShares) (by decide)
-  have n504 : (Pool.lockedShares).toNat = 504 := rfl
-  have rb (o : UInt64) (l : o.toNat ≤ 24) : (e + 88 + o).toNat = e.toNat + 88 + o.toNat := field_at a (by omega)
-  rw [← r88]
-  rw [← r88] at rb
-  generalize ed : e + 88 = d at h r88 rb ⊢
-  generalize pool + 88 = p at h eL ⊢
-  have w (y : SvmState) (o x : UInt64) (l : o.toNat ≤ 24) : Wrote d.toNat 32 y (y.writeU64 (d + o) x) ∧ (y.writeU64 (d + o) x).readU64 (d + o) = x ∧
-      ∀ q : UInt64, q.toNat ≤ 24 → q.toNat + 8 ≤ o.toNat → (y.writeU64 (d + o) x).readU64 (d + q) = y.readU64 (d + q) := by
-    have q := rb o l
-    have k := wrote64 y (p := d + o) (v := x) (by omega)
-    exact ⟨k.wide (by omega) (by omega), SvmState.readU64_writeU64_same .., fun j jl lt => by have := rb j jl; exact k.r64 (by omega) (by omega)⟩
-  unfold endTail at h
-  obtain ⟨_, s1, k, h⟩ := bind_ok.mp h
-  obtain rfl := store64_ok.mp k
-  obtain ⟨_, s2, k, h⟩ := bind_ok.mp h
-  obtain rfl := store64_ok.mp k
-  obtain ⟨x, u1, k, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, r⟩ := load64_ok.mp k
-  obtain ⟨_, s3, k, h⟩ := bind_ok.mp h
-  obtain rfl := store64_ok.mp k
-  obtain rfl := store64_ok.mp h
-  subst r
-  obtain ⟨w1, m1, -⟩ := w t 0 epochEndMagic (by decide)
-  generalize t.writeU64 (d + 0) epochEndMagic = s1 at w1 m1 ⊢
-  obtain ⟨w2, m2, k2⟩ := w s1 End.epoch epoch (by decide)
-  generalize s1.writeU64 (d + End.epoch) epoch = s2 at w2 m2 k2 ⊢
-  rw [(w1.also w2).r64 (by omega) (by omega)]
-  obtain ⟨w3, m3, k3⟩ := w s2 End.shares (t.readU64 (p + Pool.lockedShares)) (by decide)
-  generalize s2.writeU64 (d + End.shares) (t.readU64 (p + Pool.lockedShares)) = s3 at w3 m3 k3 ⊢
-  obtain ⟨w4, m4, k4⟩ := w s3 End.payment pay (by decide)
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, ((w1.also w2).also w3).also w4⟩
-  · have z := (k4 0 (by decide) (by decide)).trans <| (k3 0 (by decide) (by decide)).trans <| (k2 0 (by decide) (by decide)).trans m1
-    rw [UInt64.add_zero] at z
-    rw [ed]; exact z
-  · rw [ed, k4 _ (by decide) (by decide), k3 _ (by decide) (by decide)]; exact m2
-  · rw [ed, k4 _ (by decide) (by decide)]; exact m3
-  · rw [ed]; exact m4
-
-end PerpUpG0004.LpCohortCalls
+end PerpUpG0004.LpPoolBlock

@@ -32,12 +32,19 @@ About the programs. Each holds for accepted runs or for what a run may order, un
 - An accepted market start found the market with the trading fee of its data, from 10 to 1,000 basis points, and the pool with the capital that they name: `graduation_terms`. That the data hold what the curve recorded is how the Curve makes the call, and a harness run.
 - A reservation and a market start on the same market have the same curve account, epoch and number, if their address seeds do not collide: `serves_own_curve`.
 - Under the theorem's premises, anyone can wind down and resolve an active, unused market with a stale price. With nothing else touching the market between these calls and the close, it closes and returns the rent to the recorded payer exactly if buffer and insurance started empty: `closes_iff_empty`; for a reservation `reserved_closes`, premise `Called`.
-- Statements about the Wrapper's instructions on a pool (redemptions, deposits, payouts, fees, a pool's history and, with
-  them, that no share is minted after an emptied pool) are not claimed for this version at present: they were written for
-  locked shares, and the proofs are being moved to the way out described under [its limits](#its-limits).
+- An accepted redemption in a running market pays at most the pool's capital, and after the payment the equity still covers the initial margin and the reserve of 333% of the position's value: `paid_from_free` ([the pool's shares](../protocol/generations/g0004/README.md#what-is-proved-of-the-pools-shares), for this and the next six).
+- Shares burned and shares returned are together the shares asked for, and the shares are burned at the rate of the payment: `worth_numbers`. Premise for a pool without equity: it has that many shares.
+- The equity for each share that stays does not fall through a redemption, the exit fee included. It is the booked equity after the fee settlement; Core's later margin changes are not covered: `no_dilution`.
+- The signed least payment and the signed most gain to give up hold for the paid part in proportion, and a part or a payment of nothing is taken only if the holder allowed it: `signed_bounds`.
+- A request 1,500 slots old or older, or in a market that is not active, is only returned: `Accepted.late`.
+- An accepted execution at a price by anybody but the owner of the request fills it within its signed limits: `Accepted.filled` for a redemption, `deposited_by_user` for a deposit.
+- Minted shares are worth at most their cost, at the equity, unpaid gain and buffer that the execution read: `deposited_fair`. A deposit or redemption request orders exactly the named amount into its escrow: `deposit_takes`, `redeem_takes`.
+- A payout to a user is ordered only to an account of the entitled person, at the point of the run that the theorem names: `paid_or_owed`.
+- After any history of the Wrapper's instructions, on this pool or others, a pool names the same accounts as at its start and its release escrow has lost nothing, under the premises listed there: `fresh_stays`. No statement adds up payments over several instructions.
 - An accepted portfolio assertion checked the selected conditions on the given portfolio and market: `accepted_holds` ([A trade bound to a portfolio](../protocol/generations/g0004/README.md#a-trade-bound-to-a-portfolio)).
-- An accepted `AssertEmptiedV1` found no share in circulation and none locked, waiting or owed: `emptied_on_chain` ([A new curve](../protocol/generations/g0004/README.md#a-new-curve-after-an-emptied-pool)).
-- For every instruction of Verifier, Register and Curve, an accepted run from the state of the model's loader is the run of its function ([From the loader](../protocol/generations/g0004/README.md#from-the-loader-to-a-function)).
+- An accepted `AssertEmptiedV1` found no share in circulation and none waiting or owed: `emptied_on_chain` ([A new curve](../protocol/generations/g0004/README.md#a-new-curve-after-an-emptied-pool)).
+- While that pool and its share mint are stored as then, no accepted instruction of the Wrapper on it makes a call that mints: `no_share_after_assertion`. That is any call to the Token program whose data begin with 7, 14 or 255, whatever the number of accounts; that its other orders raise no supply is assumed.
+- For every instruction of Wrapper, Verifier, Register and Curve, an accepted run from the state of the model's loader is the run of its function ([From the loader](../protocol/generations/g0004/README.md#from-the-loader-to-a-function)).
 
 About models and rules:
 
@@ -73,14 +80,24 @@ Harness runs with the built programs; they show the run states and nothing else 
 
 - A deposit is at risk as a whole. The pool is the other side of its traders: an adverse mark move costs a fixed pool position roughly its size times the move, subject to Core's accounting and rounding. The per-step and per-quote limits do not bound the total loss. The money held back against margin limits what can be paid out, not what can be lost ([reserve](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpMath.lean)).
 - The buffer is not a promised amount. Before the resolution Core pays from it what a closed position cannot pay, as far as it reaches ([`Portfolio.lean`](https://github.com/aeyakovenko/percolator-lean/blob/be0d1cf19944400a5a65f2b4c35a42710aba029c/Percolator/Core/Impl/Portfolio.lean)). After the resolution the pool gets what is left.
-- **You may not get out in full, and there is no date for the rest.** While the market runs, a redemption is paid from what
-  is free: the capital that Core lets leave, and no more than the pool's money above 3.33 times the value of its position
-  at the mark. It goes to whoever executes first. The rest of your shares stay yours. A smaller position, a gain,
-  deposits of others or the resolution free more; a position that grows can leave nothing free. By default a request is
-  in full or nothing; taking a part is your choice. An exit fee of 0.2% of the payment stays in the pool, but not for
-  the last shares and not after the resolution. The reserve limits what can leave, not what can be lost.
+- **You may not get out in full, and there is no date for the rest.** While the market runs, a redemption is paid from
+  what is free: the capital that Core lets leave, and no more than the pool's money above 3.33 times the value of its
+  position at the mark. It goes to whoever executes first. The rest of your shares stay yours. A smaller position, a
+  gain, deposits of others or the resolution free more; a position that grows can leave nothing free. The exit client's
+  request takes what is free; in full or nothing is your choice. An exit fee of 0.2% of the payment stays in the pool,
+  but not for the last shares and not after the resolution. The reserve limits what can leave, not what can be lost. A
+  request that cannot be filled as signed waits, at most 1,500 slots: anyone's execution can still fill it within its
+  signed limits, its owner gets back what went in by executing it, and anybody else's execution is refused. Once those
+  slots are over, or the market stops running, anyone can return it. A position needs at least one USDC of margin.
+- **A deposit signs the most that leaving at once may cost**
+  ([rule](../protocol/generations/g0004/README.md#the-pools-shares)). The figure covers the unpaid gain, the buffer and
+  the exit fee at the values of the execution; above it, the deposit is not taken and waits. With `--slippage`, 3
+  percent by default, the exit client builds no deposit while the pool needs more. If it cannot read the pool's value,
+  it signs amount times slippage without this check, and the program holds that limit. An explicit `--max-loss` is
+  signed as given. The figure does not cover trading results, later changes of the pool's value, or whether the money is
+  free when you want it. A gift to the buffer can lift the figure above the signed one; the gift stays in the buffer.
 - In a running market, pricing a deposit or redemption needs a fresh, usable publication of the price account newer than the request, even when the pool is flat. If the pool holds a position, the round must also match Core's mark ([execution](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpExecute.lean), [check](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpMarket.lean)). A source that nobody reads, or that cannot be read, stops this pricing. Fills that reduce the pool stay quoted on the stored mark until it is 9,000 slots old; additions wait.
-- Shares paid out in a running market give up their part of the pool's unpaid gain and of the market's buffer. The client shows both, and `maxForfeit` bounds the gain part. Shares that stay keep their part ([pool values](../protocol/generations/g0004/client/pool-values.mjs)).
+- Shares paid out in a running market give up their part of the pool's unpaid gain and of the market's buffer. Before you sign a redemption request or its priced execution, the exit client shows the mode (in full or nothing, or take what is free), the least payment and the largest unpaid gain given up for all requested shares, and an estimate at the current mark: the shares burned and kept, the payment, the exit fee, the unpaid gain and buffer given up, and both limits in proportion to the shares burned. Where burning the last shares would leave money in the pool, the estimate names the shares to keep as plain fields (`sharesToKeep`, `sharesToKeepCapped`). If it cannot estimate, it says why. `maxForfeit` bounds the unpaid gain in proportion to the burned shares. The buffer given up has no signed limit. Shares that stay keep their part ([summary](../protocol/generations/g0004/client/summary.mjs), [pool values](../protocol/generations/g0004/client/pool-values.mjs)).
 - If every share is paid out before the resolution, nobody is left for the buffer, and it can go to the treasury through `RecoverOrphan`. `lastShares` suggests keeping some shares and blocks nothing. While they exist the pool takes joiners who pass the deposit checks, at a price that includes the buffer.
 - Anyone can call `RecoverOrphan` once the market is resolved or gone and no share, waiting request or owed amount is left. It credits positive available capital to the treasury, to be paid by `ClaimFees`. Any remaining unpaid gain is first claimed at Core's resolution payout ratio. The pool's four fifths of unsettled fees are included. ([source](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpSettle.lean)).
 - A share that nobody redeems, also one sent to the share escrow as a gift, keeps the pool from being empty, so its offer gets no new curve until the market is resolved or a later release supersedes it; other offers of the coin are free ([A new curve](../protocol/generations/g0004/README.md#a-new-curve-after-an-emptied-pool)).

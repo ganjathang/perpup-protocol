@@ -86,9 +86,9 @@ fn executing_and_cancelling_while_no_fee_waits() {
     let q = Deposit { min_out: u64::MAX, ..deposit("alice", 10 * USDC) };
     let back = world.requests_deposit(&p, &q);
     world.priced(&p, back);
-    let execute = world.ix_execute(&p, back);
+    let execute = world.ix_execute_by(&p, "alice", back);
     let other = world.second_account("an unused account", at("alice"));
-    world.under_freeze("ExecuteLpRequest that returns a deposit", &[execute], &[], other, [Works, Works, Works], &moved);
+    world.under_freeze("ExecuteLpRequest that returns a deposit", &[execute], &[&wallet("alice")], other, [Works, Works, Works], &moved);
 
     let (mut world, p) = World::graduated();
     let leave = world.requests_redemption(&p, &redemption("alice", world.held(&p, "alice") / 2));

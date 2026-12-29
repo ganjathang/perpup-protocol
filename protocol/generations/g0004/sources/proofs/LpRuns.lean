@@ -313,7 +313,7 @@ theorem current_after_refresh {arr way r clock : UInt64} {s t : SvmState} (h : e
 /-! ### The instruction -/
 
 /-- An accepted ExecuteLpRequest ends in an execution at a price or in the return of what was escrowed. -/
-theorem executed_or_returned {arr program count : UInt64} {s t : SvmState} (h : executeLpRequest arr program count s = .ok () t) :
+theorem executed_or_returned {arr program : UInt64} {s t : SvmState} (h : executeLpRequest arr program s = .ok () t) :
     ∃ way r clock a, executePriced arr way r clock a = .ok () t ∨ returnAsset arr way r a = .ok () t := by
   unfold executeLpRequest at h
   have last : ∀ {way r clock : UInt64} {a : SvmState}, priceOrReturn arr way r clock a = .ok () t →
@@ -513,5 +513,35 @@ theorem settle_runs {block p : UInt64} {s t : SvmState} (h : settleFees block p 
   have stored := store64_ok.mp split
   subst stored
   exact ⟨a, b, d, credited, collected, deposit, taken⟩
+
+/-! ### A request that cannot be filled as signed -/
+
+open LeanSVM.CPI LeanSVM.Verify in
+/-- The return that only the user of the request gets: if it is accepted, the caller, account 0, is this user, and the run is
+    that of the return from the same state. -/
+theorem holder_ok {arr way r : UInt64} {s t : SvmState} (h : returnToHolder arr way r s = .ok () t) :
+    readPubkey s (s.readU64 (arr + 8 * 0) + 8) = readPubkey s (r + Req.user) ∧ returnAsset arr way r s = .ok () t := by
+  unfold returnToHolder at h
+  change (pubkeyEq (s.readU64 (arr + 8 * 0) + 8) (r + Req.user) >>= fun b => SolanaM.require b errNotFree >>= fun _ =>
+    returnAsset arr way r) s = .ok () t at h
+  obtain ⟨_, _, l2, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, q⟩ := (pubkeyEq_ok_iff ..).mp l2
+  obtain rfl := q.symm
+  obtain ⟨_, _, l3, h⟩ := bind_ok.mp h
+  obtain ⟨ok, q⟩ := require_ok.mp l3
+  obtain rfl := q.symm
+  exact ⟨of_decide_eq_true ok, h⟩
+
+open LeanSVM.CPI LeanSVM.Verify in
+/-- For any other caller it is refused with 1473. -/
+theorem holder_only {arr way r : UInt64} {s : SvmState}
+    (other : readPubkey s (s.readU64 (arr + 8 * 0) + 8) ≠ readPubkey s (r + Req.user)) :
+    returnToHolder arr way r s = .err errNotFree s := by
+  have eq : pubkeyEq (s.readU64 (arr + 8 * 0) + 8) (r + Req.user) s = .ok false s :=
+    (pubkeyEq_ok_iff ..).mpr ⟨(decide_eq_false other).symm, rfl⟩
+  have key : keyAt arr 0 s = .ok (s.readU64 (arr + 8 * 0) + 8) s := rfl
+  unfold returnToHolder
+  simp only [Bind.bind, SolanaM.bind, key, eq]
+  rfl
 
 end PerpUpG0004.LpRuns

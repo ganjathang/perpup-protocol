@@ -12,10 +12,9 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpResolved
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
-open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
+open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpPoolBlock PerpUpG0004.LpStages
 open PerpUpG0004.LpPassing PerpUpG0004.LpTerminal
-open PerpUpG0004.LpCollected (role)
-open PerpUpG0004.LpBank (nameOf)
+open PerpUpG0004.LpAccounts (role nameOf)
 open PerpUpG0004.LpPayees (Tied Plan sweeping)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots)
@@ -76,8 +75,8 @@ theorem resolved_ends {arr data program : UInt64} {s t : SvmState} {room : UInt6
   have a6 := (past_require a5).2
   obtain ⟨v, z4, al, a7⟩ := bind_ok.mp a6
   have q3 := g3.ran.room; have q3' := g3.ran.low
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
-  have n72 : PoolVal.block.toNat = 72 := rfl
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+  have n56 : PoolVal.block.toNat = 56 := rfl
   have g4 := g3.trans (.uses us (setting_ok al) g3.lets.housed (by omega) (by rw [e0]; exact i.acc 1 (by decide))) (sub (small rfl))
   have q4 := g4.ran.room; have q4' := g4.ran.low
   obtain ⟨_, z5, rv, a8⟩ := bind_ok.mp a7
@@ -137,7 +136,7 @@ theorem resolved_ends {arr data program : UInt64} {s t : SvmState} {room : UInt6
   have read_ : g.at_ = v ∧ g.read = z5 := by
     have e := tied.read_
     rw [values] at e
-    have e' : LpCohortSettled.valuing (arr + 8) z3 = .ok v z5 := bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, rv, rfl⟩⟩
+    have e' : LpFigures.valuing (arr + 8) z3 = .ok v z5 := bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, rv, rfl⟩⟩
     have q := e.symm.trans e'
     simpa using q
   have paid : g.pay = pay := by
@@ -153,12 +152,12 @@ theorem resolved_ends {arr data program : UInt64} {s t : SvmState} {room : UInt6
     · exact ks j (by simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢; rcases m with rfl | rfl | rfl | rfl <;> simp)
   have small8 : (8 : UInt64).toNat = 8 := rfl
   have acct4 (j : UInt64) (l : j.toNat < 13) : acct z4 (arr + 8) j = role s arr (j + 1) := (ib.same g4.ran j l).trans (eb j l)
-  have ord := LpExecuted.ordinary_ok rv (by omega)
+  have ord := vals.total
   rw [show acct z4 (arr + 8) Blk.shareMint = role s arr 2 from acct4 1 (by decide), mint4.word (ax 2 (by decide)) (by decide)] at ord
   have cap := vals.capital
   rw [show acct z4 (arr + 8) Blk.portfolio = role s arr 4 from acct4 3 (by decide)] at cap
   have top5 : z5.stackSp = v := vals.wrote.sp.trans sv
-  have kept (o : UInt64) (l : o.toNat ≤ 64) : z6.readU64 (v + o) = z5.readU64 (v + o) := by
+  have kept (o : UInt64) (l : o.toNat ≤ 48) : z6.readU64 (v + o) = z5.readU64 (v + o) := by
     have e : (v + o).toNat = v.toNat + o.toNat := plus (by omega)
     exact order.ran.r64 (by rw [top5]; omega) (by omega)
   have lost := eq_of_beq burned

@@ -52,7 +52,7 @@ const node = {
   },
 };
 
-for (const big of command ? ['amount', 'minOut', 'limit', 'shares', 'maxForfeit', 'maxRent'] : []) if (args[big] !== undefined) args[big] = BigInt(args[big]);
+for (const big of command ? ['amount', 'minOut', 'limit', 'shares', 'maxForfeit', 'maxLoss', 'maxRent'] : []) if (args[big] !== undefined) args[big] = BigInt(args[big]);
 
 const text = value => JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
 try {

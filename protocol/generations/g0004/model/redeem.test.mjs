@@ -23,7 +23,7 @@ test('no redemption takes more than Q, breaks the reserve or costs a remaining s
     const shares = 1n + below(state.supply);
     const order = {shares, flags: Number(below(4n)), minOut: below(2n) ? 0n : below(capital + 1n), maxForfeit: below(2n) ? undefined : below(10n * USDC)};
     const result = redemption(state, order, policy);
-    if (result.returned !== null) continue;
+    if (result.returned !== null || result.waits) continue;
     paid++;
     const equity = capital + locked;
     assert.ok(result.pay <= result.gross && result.gross <= result.free, 'within Q');

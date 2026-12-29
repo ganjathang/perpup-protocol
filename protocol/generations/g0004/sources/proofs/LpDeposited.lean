@@ -2,13 +2,10 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  `ExecuteLpRequest` for a request to deposit passes by the locked shares. An accepted run ends in one of two ways. Either it gives
-  the amount back, because the market is not open, the request is too old or the amount buys no share; or it settles the fees, moves
-  the cost of the shares into the capital of the pool and mints the shares. What an account of the owner cannot take stays owed, and
-  the request becomes a receipt; otherwise it is closed. No branch writes the count of locked shares, the epoch or the unpaid
-  amount, and none orders a change to a lot, a record or the release escrow, which are not among the accounts by their roles. That
-  none of the nine accounts that an order may write has the key of the release escrow is derived in the history
-  (`LpHistory.passing_quiet`). So the ledger needs no step of its own for this instruction.
+  What `ExecuteLpRequest` does with a request to deposit. An accepted run ends in one of two ways. Either it gives the amount back,
+  because the market is not open, the request is too old, the amount buys no share or leaving at once would cost more than was signed; or it settles the fees, moves the cost of the
+  shares into the capital of the pool and mints the shares. What an account of the owner cannot take stays owed, and the request
+  becomes a receipt; otherwise it is closed.
 -/
 import PerpUpG0004.LpTerminal
 import PerpUpG0004.LpExecuted
@@ -18,11 +15,10 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpDeposited
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
-open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
+open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpPoolBlock PerpUpG0004.LpStages
 open PerpUpG0004.LpRedeemSteps PerpUpG0004.LpRequestSteps PerpUpG0004.LpPassing PerpUpG0004.LpCancelled PerpUpG0004.LpTerminal
-open PerpUpG0004.LpCollected (role)
+open PerpUpG0004.LpAccounts (role nameOf)
 open PerpUpG0004.LpCreated (Lets)
-open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.LpExecuted (valued priced_split)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots)
@@ -61,19 +57,18 @@ variable {k : Nat} {room : UInt64 → Nat} {arr way r v clock : UInt64} {s z t :
 /-- What the run has kept up to `z`: the stretch may have written the pool and the accounts `js`, the request is as it was, and the
     words at `way` stand. -/
 structure Front (k : Nat) (room : UInt64 → Nat) (s : SvmState) (arr way : UInt64) (js : List UInt64) (z : SvmState) : Prop where
-  goes : Goes k room (Slots s arr 21) (Opens s arr 1 js) (role s arr 1) s z
-  words : Words z way (role s arr 1) (role s arr 15) (role s arr 14) (role s arr 20)
+  goes : Goes k room (Slots s arr 20) (Opens s arr 1 js) (role s arr 1) s z
+  words : Words z way (role s arr 1) (role s arr 15) (role s arr 14)
   asks : Same (role s arr 14) s z
 
-/-- The premises about the entry: a request to deposit, its place in the list instead of a lot, and the keys. -/
+/-- The premises about the entry: a request to deposit, and the keys. -/
 structure Asked (room : UInt64 → Nat) (s : SvmState) (arr : UInt64) : Prop where
-  input : Input s arr 21
-  spaced : Spaced room s arr 21
-  lens : Lengths room s arr 21
+  input : Input s arr 20
+  spaced : Spaced room s arr 20
+  lens : Lengths room s arr 20
   kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0
   mark : s.readU64 (role s arr 14 + 88) = requestMagic
   two : role s arr 14 ≠ role s arr 1
-  alone : role s arr 20 = role s arr 14
   pool : KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19]
   market : KeyApart s arr 3 [4, 7, 9]
   portfolio : KeyApart s arr 4 [3, 7, 9]
@@ -81,11 +76,11 @@ structure Asked (room : UInt64 → Nat) (s : SvmState) (arr : UInt64) : Prop whe
 
 /-- What the end of the request leaves. -/
 def Ends (s t : SvmState) (arr : UInt64) : Prop :=
-  (Shut t (role s arr 14) ∨ Receipt t (role s arr 14)) ∧ Passes s t arr 21 1 [14] (written s arr)
+  (Shut t (role s arr 14) ∨ Receipt t (role s arr 14)) ∧ Passes s t arr 20 1 [14] (written s arr)
 
-theorem slot (j : UInt64) (l : j.toNat < 21) : Slots s arr 21 (role s arr j) := ⟨j, l, rfl⟩
+theorem slot (j : UInt64) (l : j.toNat < 20) : Slots s arr 20 (role s arr j) := ⟨j, l, rfl⟩
 
-theorem written_small : ∀ j ∈ written s arr, j.toNat < 21 := fun _ m => small rfl _ (written_among m)
+theorem written_small : ∀ j ∈ written s arr, j.toNat < 20 := fun _ m => small rfl _ (written_among m)
 
 /-- The four accounts of the first stage are on the list. -/
 theorem written_first {j : UInt64} (m : j ∈ [(3 : UInt64), 4, 7, 9]) : j ∈ written s arr := by
@@ -93,26 +88,13 @@ theorem written_first {j : UInt64} (m : j ∈ [(3 : UInt64), 4, 7, 9]) : j ∈ w
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
   rcases m with rfl | rfl | rfl | rfl <;> simp
 
-theorem Asked.ends (a : Asked room s arr) (h : (Shut t (role s arr 14) ∨ Receipt t (role s arr 14)) ∧
-    (role s arr 20 ≠ role s arr 14 → Shut t (role s arr 20)) ∧ Passes s t arr 21 1 [14, 20] (written s arr)) : Ends s t arr :=
-  ⟨h.1, h.2.2.head, h.2.2.words, fun j l x y => h.2.2.spares j l x fun _ m => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl
-    · exact y _ (.head _)
-    · unfold nameOf; rw [a.alone]; exact y 14 (.head _),
-    fun U j l x => h.2.2.plain U j l fun k m => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-      rcases m with rfl | rfl
-      · exact x _ (.head _)
-      · rw [a.alone]; exact x 14 (.head _)⟩
-
 theorem Front.wide (f : Front k room s arr way [] z) : Front k room s arr way [3, 4, 7, 9] z :=
   ⟨⟨f.goes.ran, f.goes.lets.more fun _ => Or.imp id fun ⟨_, m, _⟩ => absurd m List.not_mem_nil, f.goes.head, f.goes.words⟩,
     f.words, f.asks⟩
 
 /-- The front as the shared lemmas about the end of a request want it. -/
 theorem Front.whole (f : Front k room s arr way [3, 4, 7, 9] z) :
-    Goes k room (Slots s arr 21) (Opens s arr 1 (14 :: written s arr)) (role s arr 1) s z :=
+    Goes k room (Slots s arr 20) (Opens s arr 1 (14 :: written s arr)) (role s arr 1) s z :=
   ⟨f.goes.ran, f.goes.lets.more fun _ => Or.imp id fun ⟨j, m, e⟩ => ⟨j, .tail _ (written_first m), e⟩, f.goes.head, f.goes.words⟩
 
 theorem Front.marked (f : Front k room s arr way [3, 4, 7, 9] z) (a : Asked room s arr) :
@@ -123,7 +105,7 @@ theorem Front.marked (f : Front k room s arr way [3, 4, 7, 9] z) (a : Asked room
 
 theorem Front.kind (f : Front k room s arr way [3, 4, 7, 9] z) (a : Asked room s arr) :
     z.readU8 (role s arr 14 + 88 + Req.kind) = 0 :=
-  (LpCollected.byte_at f.asks (a.input.acc 14 (by decide)) (by decide)).trans a.kind
+  (LpAccounts.byte_at f.asks (a.input.acc 14 (by decide)) (by decide)).trans a.kind
 
 /-- An account of the owner that is usable at `z` was `Payable` at the entry. -/
 theorem Front.payable (f : Front k room s arr way [3, 4, 7, 9] z) (a : Asked room s arr) {j : UInt64} (m : j = 16 ∨ j = 17)
@@ -135,7 +117,7 @@ theorem Front.payable (f : Front k room s arr way [3, 4, 7, 9] z) (a : Asked roo
 theorem returned_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7, 9] z) (stack : 528 ≤ z.stackSp.toNat)
     (run : returnAsset arr way (role s arr 14 + 88) z = .ok () t) : Ends s t arr := by
   have i := a.input
-  have at' (j : UInt64) (l : j.toNat < 21) : z.readU64 (arr + 8 * j) = role s arr j := i.same f.goes.ran j l
+  have at' (j : UInt64) (l : j.toNat < 20) : z.readU64 (arr + 8 * j) = role s arr j := i.same f.goes.ran j l
   unfold returnAsset at run
   have h1 := past_byte run
   rw [f.kind a, ite_eq_left (by decide)] at h1
@@ -143,10 +125,10 @@ theorem returned_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 
   have h3 := past_acc h2
   have h4 := past_acc h3
   rw [at' 18 (by decide), at' 16 (by decide), at' 10 (by decide)] at h4
-  refine a.ends (back_passes i a.spaced (by decide) (x := 14) (o := 15) (l := 20) (e := 18) (d := 16) (m := 10) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) written_small f.whole f.words (f.marked a) h4 stack a.two
-    (fun n => absurd a.alone n) (fun j m => a.pool j ?_) (fun j m => a.request j ?_) fun own =>
-      ⟨by simp [written], written_to (.inl rfl) (f.payable a (.inl rfl) own)⟩) <;>
+  refine back_passes i a.spaced (by decide) (x := 14) (o := 15) (e := 18) (d := 16) (m := 10) (by decide)
+    (by decide) (by decide) (by decide) (by decide) written_small f.whole f.words (f.marked a) h4 stack a.two
+    (fun j m => a.pool j ?_) (fun j m => a.request j ?_) fun own =>
+      ⟨by simp [written], written_to (.inl rfl) (f.payable a (.inl rfl) own)⟩ <;>
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl <;> simp
 /-- The checks of a price change nothing. -/
@@ -188,28 +170,28 @@ theorem checks_past {x : UInt64 × UInt8} (run : (do
     values between the stack and the words at `way`. -/
 theorem valued_front {x : UInt64 × UInt8} {e : SvmState} (a : Asked room s arr) (f : Front k room s arr way [] e)
     (stack : 3672 ≤ e.stackSp.toNat) (run : valued arr (role s arr 14 + 88) clock e = .ok x z) :
-    x.2 = 0 ∧ Front (k + 72 + 3504) room s arr way [3, 4, 7, 9] z ∧ x.1.toNat + 72 ≤ e.stackSp.toNat := by
+    x.2 = 0 ∧ Front (k + 56 + 3504) room s arr way [3, 4, 7, 9] z ∧ x.1.toNat + 56 ≤ e.stackSp.toNat := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have i := a.input
   have h1 := i.low; have h2 := i.high
   have w0 := f.words.low; have w1 := f.words.high
-  have sub : ∀ y, Opens s arr 1 [3, 4, 7, 9] y → Slots s arr 21 y := by
+  have sub : ∀ y, Opens s arr 1 [3, 4, 7, 9] y → Slots s arr 20 y := by
     rintro y (rfl | ⟨j, m, rfl⟩)
     · exact slot 1 (by decide)
     · exact slot j (written_small (s := s) (arr := arr) j (written_first m))
   obtain ⟨ib, eb⟩ := behind i (by decide)
   have e0 : role s (arr + 8) 0 = role s arr 1 := eb 0 (by decide)
   have same14 : e.readU8 (role s arr 14 + 88 + Req.kind) = 0 :=
-    (LpCollected.byte_at f.asks (i.acc 14 (by decide)) (by decide)).trans a.kind
+    (LpAccounts.byte_at f.asks (i.acc 14 (by decide)) (by decide)).trans a.kind
   obtain ⟨v, z0, al, a1⟩ := bind_ok.mp run
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
-  have n72 : PoolVal.block.toNat = 72 := rfl
-  rw [n72] at ev us
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+  have n56 : PoolVal.block.toNat = 56 := rfl
+  rw [n56] at ev us
   have q0 := us.room
-  have g0 : Goes 72 room (Slots s arr 21) (Opens s arr 1 [3, 4, 7, 9]) (role s arr 1) e z0 :=
+  have g0 : Goes 56 room (Slots s arr 20) (Opens s arr 1 [3, 4, 7, 9]) (role s arr 1) e z0 :=
     .uses us (setting_ok al) f.goes.lets.housed (by omega) (i.acc 1 (by decide))
   have g1 := f.wide.goes.trans g0 sub
-  have at' (j : UInt64) (l : j.toNat < 21) : z0.readU64 (arr + 8 * j) = role s arr j := i.same g1.ran j l
+  have at' (j : UInt64) (l : j.toNat < 20) : z0.readU64 (arr + 8 * j) = role s arr j := i.same g1.ran j l
   have k0 : z0.readU8 (role s arr 14 + 88 + Req.kind) = 0 := by
     rw [us.byte (near (i.acc 14 (by decide)) (by omega)).2 (by decide)]; exact same14
   have rest := checks_past a1 k0
@@ -238,7 +220,7 @@ theorem valued_front {x : UInt64 × UInt8} {e : SvmState} (a : Asked room s arr)
       · rw [eb 6 (by decide)]; exact wr 7 (by simp)
       · rw [eb 8 (by decide)]; exact wr 9 (by simp)) sub o sf (by omega) kp km kf
   rw [e0] at g3
-  refine ⟨rfl, ⟨g3, f.words.ran (us.ran.trans r3), ?_⟩, by show UInt64.toNat v + 72 ≤ _; omega⟩
+  refine ⟨rfl, ⟨g3, f.words.ran (us.ran.trans r3), ?_⟩, by show UInt64.toNat v + 56 ≤ _; omega⟩
   refine g3.lets.spares _ (i.acc 14 (by decide)) (fun y ⟨j, l, e⟩ => e ▸ a.spaced j 14 l (by decide)) fun _ y m => ?_
   rcases m with rfl | ⟨j, m, rfl⟩
   · exact a.request 1 (by simp)
@@ -246,7 +228,7 @@ theorem valued_front {x : UInt64 × UInt8} {e : SvmState} (a : Asked room s arr)
 
 /-- `readValues` writes the place for the values and nothing else. -/
 theorem Front.values {e : SvmState} (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7, 9] e)
-    (below : v.toNat + 72 ≤ way.toNat) (inside : v.toNat + 72 ≤ s.stackSp.toNat) (run : readValues (arr + 8) v e = .ok () z) :
+    (below : v.toNat + 56 ≤ way.toNat) (inside : v.toNat + 56 ≤ s.stackSp.toNat) (run : readValues (arr + 8) v e = .ok () z) :
     Front k room s arr way [3, 4, 7, 9] z := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have i := a.input
@@ -257,7 +239,7 @@ theorem Front.values {e : SvmState} (a : Asked room s arr) (f : Front k room s a
       ((behind (i.keep f.goes.ran) (by decide)).2 3 (by decide)).trans (i.same f.goes.ran 4 (by decide))]
     exact i.acc 4 (by decide))
   have wrote := vals.wrote
-  have back (q : UInt64) (l : q.toNat ≤ 32) : z.readU64 (way + q) = e.readU64 (way + q) := by
+  have back (q : UInt64) (l : q.toNat ≤ 24) : z.readU64 (way + q) = e.readU64 (way + q) := by
     have e : (way + q).toNat = way.toNat + q.toNat := plus (by omega)
     exact wrote.r64 (by omega) (by omega)
   have goes := goes_below f.goes wrote (setting_ok run) inside (by omega) (slot 1 (by decide)) (by
@@ -265,33 +247,32 @@ theorem Front.values {e : SvmState} (a : Asked room s arr) (f : Front k room s a
     · exact slot 1 (by decide)
     · exact slot j (written_small (s := s) (arr := arr) j (written_first m)))
   refine ⟨goes, ⟨by rw [wrote.sp]; exact w0, w1, (back _ (by decide)).trans f.words.pool_,
-    (back _ (by decide)).trans f.words.owner_, (back _ (by decide)).trans f.words.request_,
-    (back _ (by decide)).trans f.words.lot_⟩, fun y m => ?_⟩
+    (back _ (by decide)).trans f.words.owner_, (back _ (by decide)).trans f.words.request_⟩, fun y m => ?_⟩
   have high : Account (role s arr 14) := i.acc 14 (by decide)
   exact (wrote.mem y (by have := high.1; have := m.1; omega)).trans (f.asks y m)
 /-! ### The mint -/
 
 /-- The front from the first write of the end on: the stretch may have written the request too, and its mark stands. -/
 structure Late (k : Nat) (room : UInt64 → Nat) (s : SvmState) (arr way : UInt64) (z : SvmState) : Prop where
-  goes : Goes k room (Slots s arr 21) (Opens s arr 1 (14 :: written s arr)) (role s arr 1) s z
-  words : Words z way (role s arr 1) (role s arr 15) (role s arr 14) (role s arr 20)
+  goes : Goes k room (Slots s arr 20) (Opens s arr 1 (14 :: written s arr)) (role s arr 1) s z
+  words : Words z way (role s arr 1) (role s arr 15) (role s arr 14)
   mark : z.readU64 (role s arr 14 + 88) = requestMagic
 
 /-- One order more. Its accounts are of the instruction, and those that it may write are on the list. -/
 theorem Late.sent {m : Nat} {o : Order} (a : Asked room s arr) (h : Late k room s arr way z) (sent : Sent m o z t)
-    (seats : ∀ x ∈ o.accounts, ∃ j : UInt64, j.toNat < 21 ∧ x.1 = role s arr j ∧ (x.2.1 ≠ 0 → j ∈ written s arr)) :
+    (seats : ∀ x ∈ o.accounts, ∃ j : UInt64, j.toNat < 20 ∧ x.1 = role s arr j ∧ (x.2.1 ≠ 0 → j ∈ written s arr)) :
     Late (k + m) room s arr way t := by
-  have nm (j : UInt64) (l : j.toNat < 21) : readPubkey z (role s arr j + 8) = nameOf s arr j := h.goes.lets.names _ (slot j l)
-  have mine : ∀ x ∈ o.accounts, Slots s arr 21 x.1 := fun x mx => by
+  have nm (j : UInt64) (l : j.toNat < 20) : readPubkey z (role s arr j + 8) = nameOf s arr j := h.goes.lets.names _ (slot j l)
+  have mine : ∀ x ∈ o.accounts, Slots s arr 20 x.1 := fun x mx => by
     obtain ⟨j, l, e, -⟩ := seats x mx
     rw [e]; exact slot j l
-  have g : Goes m room (Slots s arr 21) (fun y => ∃ j ∈ written s arr, y = role s arr j) (role s arr 1) z t :=
+  have g : Goes m room (Slots s arr 20) (fun y => ∃ j ∈ written s arr, y = role s arr j) (role s arr 1) z t :=
     .sent sent h.goes.lets.housed (slot 1 (by decide)) mine (fun x mx w => by
       obtain ⟨j, -, e, q⟩ := seats x mx
       exact ⟨j, q w, e⟩) fun x mx w => by
       obtain ⟨j, l, e, q⟩ := seats x mx
       rw [e, nm 1 (by decide), nm j l]; exact a.pool j (written_among (q w))
-  have wide : Goes m room (Slots s arr 21) (Opens s arr 1 (14 :: written s arr)) (role s arr 1) z t :=
+  have wide : Goes m room (Slots s arr 20) (Opens s arr 1 (14 :: written s arr)) (role s arr 1) z t :=
     ⟨g.ran, g.lets.more fun _ ⟨j, m, e⟩ => .inr ⟨j, .tail _ m, e⟩, g.head, g.words⟩
   refine ⟨h.goes.trans wide (ended_slots (by decide) (by decide) written_small), h.words.ran g.ran,
     (Goes.marks g h.goes.lets.housed (slot 14 (by decide)) ?_).trans h.mark⟩
@@ -306,7 +287,7 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   have i := a.input
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
-  have at' (j : UInt64) (l : j.toNat < 21) : z.readU64 (arr + 8 * j) = role s arr j := i.same f.goes.ran j l
+  have at' (j : UInt64) (l : j.toNat < 20) : z.readU64 (arr + 8 * j) = role s arr j := i.same f.goes.ran j l
   have fixed {j : UInt64} (m : j ∈ [(2 : UInt64), 3, 4, 7, 9, 18, 19]) : j ∈ written s arr := List.mem_append.mpr (.inl m)
   unfold executeDeposit at run
   have b1 := past_load run
@@ -318,11 +299,20 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   dsimp only at b6
   generalize depositShares _ _ _ _ _ _ = minted at b6
   split at b6
-  · exact returned_ends a f (by omega) b6
+  · exact returned_ends a f (by omega) (LpRuns.holder_ok b6).2
   rename_i some'
   have some'' : minted ≠ 0 := by simpa using some'
   generalize depositCost _ _ _ = cost at b6
-  have c1 := past_acc b6
+  have b7 := past_load b6
+  split at b7
+  · exact returned_ends a f (by omega) (LpRuns.holder_ok b7).2
+  unfold takeDeposit at b7
+  obtain ⟨_, _, da, b8⟩ := bind_ok.mp b7
+  obtain ⟨rfl, q8⟩ := LpRuns.dataAt_ok da
+  obtain rfl := q8.symm
+  rw [at' 14 (by decide)] at b8
+  have b9 := past_load b8
+  have c1 := past_acc b9
   have c2 := past_acc c1
   have c3 := past_acc c2
   have c4 := past_acc c3
@@ -330,8 +320,8 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   have c6 := past_acc c5
   have c7 := past_acc c6
   rw [at' 18 (by decide), at' 17 (by decide), at' 19 (by decide), at' 2 (by decide), at' 16 (by decide), at' 10 (by decide)] at c7
-  clear b1 b2 b3 b4 b5 b6 c1 c2 c3 c4 c5 c6 run
-  generalize z.readU64 (role s arr 14 + 88 + Req.amount) - cost = rest at c7
+  clear b1 b2 b3 b4 b5 b6 b7 b8 b9 c1 c2 c3 c4 c5 c6 run
+  generalize z.readU64 (AccountView.dataPtr (role s arr 14) + Req.amount) - cost = rest at c7
   have ours {x : UInt64} {m : Pubkey} (q : Usable z x m (readPubkey z (AccountView.keyPtr (z.readU64 (way + Way.owner))))) :
       Purse z x (nameOf s arr 15) := by
     rw [f.words.owner_] at q
@@ -350,7 +340,7 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
     f.words.ran r1.ran, mark1.trans (f.marked a)⟩
   have s1 := r1.ran.room
   have seat {x : UInt64} {y : SvmState} {n : Nat} (g : Late n room s arr way y) (j : UInt64) (l : j.toNat < 13)
-      (e : x = acct y (arr + 8) j) : (j + 1).toNat < 21 ∧ x = role s arr (j + 1) := by
+      (e : x = acct y (arr + 8) j) : (j + 1).toNat < 20 ∧ x = role s arr (j + 1) := by
     have e1 : (j + 1).toNat = j.toNat + 1 := plus (n := 1) (by simp; omega)
     exact ⟨by omega, e.trans (((behind (i.keep g.goes.ran) (by decide)).2 j l).trans (i.same g.goes.ran _ (by omega)))⟩
   obtain ⟨_, z2, mv, d4⟩ := bind_ok.mp d3
@@ -391,10 +381,10 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   have e0 := past_acc (past_require (past_load d9)).2
   have e1 := past_acc e0
   rw [i.same l3.goes.ran 16 (by decide), i.same l3.goes.ran 10 (by decide)] at e1
-  refine a.ends (paid_passes i a.spaced (by decide) (x := 14) (o := 15) (l := 20) (e := 18) (d := 16) (m := 10) (by decide)
-    (by decide) (by decide) (by decide) (by decide) (by decide) written_small l3.goes l3.words l3.mark e1 (by omega) a.two
-    (fun n => absurd a.alone n) (fun j m => a.pool j ?_) (fun j m => a.request j ?_) fun n =>
-      ⟨fixed (by simp), written_to (.inl rfl) (f.payable a (.inl rfl) (ours (good1 fun q => n (by rw [q, UInt64.sub_self]))))⟩) <;>
+  refine paid_passes i a.spaced (by decide) (x := 14) (o := 15) (e := 18) (d := 16) (m := 10) (by decide)
+    (by decide) (by decide) (by decide) (by decide) written_small l3.goes l3.words l3.mark e1 (by omega) a.two
+    (fun j m => a.pool j ?_) (fun j m => a.request j ?_) fun n =>
+      ⟨fixed (by simp), written_to (.inl rfl) (f.payable a (.inl rfl) (ours (good1 fun q => n (by rw [q, UInt64.sub_self]))))⟩ <;>
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl <;> simp
 end
@@ -402,11 +392,11 @@ end
 /-! ### The instruction -/
 
 /-- What the checks leave for the statements about a deposit: `Asked` about the entry, and `Front` behind them. -/
-theorem entered {arr program count way clock : UInt64} {priced : Bool} {s e : SvmState} {room : UInt64 → Nat} (i : Input s arr 21)
-    (stack : 8192 ≤ s.stackSp.toNat) (op : opened arr program count s = .ok (way, role s arr 14 + 88, clock, priced) e)
-    (us : Uses 912 s e) (c : Checked s arr program count) (party : Party e arr way)
-    (kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0) (spaced : Spaced room s arr 21) (lens : Lengths room s arr 21)
-    (alone : count ≠ 21 → role s arr 20 = role s arr 14) (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19])
+theorem entered {arr program way clock : UInt64} {priced : Bool} {s e : SvmState} {room : UInt64 → Nat} (i : Input s arr 20)
+    (stack : 8192 ≤ s.stackSp.toNat) (op : opened arr program s = .ok (way, role s arr 14 + 88, clock, priced) e)
+    (us : Uses 912 s e) (c : Checked s arr program) (party : Party e arr way)
+    (kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0) (spaced : Spaced room s arr 20) (lens : Lengths room s arr 20)
+    (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19])
     (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
     (kr : KeyApart s arr 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19]) :
     Asked room s arr ∧ Front 912 room s arr way [] e := by
@@ -416,25 +406,22 @@ theorem entered {arr program count way clock : UInt64} {priced : Bool} {s e : Sv
     have x := c.request.size
     rw [q, c.accounts.pool.2.1] at x
     exact absurd x (by decide)
-  have a : Asked room s arr := ⟨i, spaced, lens, kind, c.request.mark, two, alone (by
-    rw [c.plain fun q => absurd (kind.symm.trans q.1) (by decide)]; decide), kp, km, kf, kr⟩
+  have a : Asked room s arr := ⟨i, spaced, lens, kind, c.request.mark, two, kp, km, kf, kr⟩
   have q := us.room; have q' := us.low
-  have at' (j : UInt64) (l : j.toNat < 21) : role e arr j = role s arr j := i.same us.ran j l
+  have at' (j : UInt64) (l : j.toNat < 20) : role e arr j = role s arr j := i.same us.ran j l
   have high : Account (role s arr 14) := i.acc 14 (by decide)
   have f : Front 912 room s arr way [] e := ⟨.uses us (setting_ok op) (housed_slots i spaced lens) (by omega) (i.acc 1 (by decide)),
     ⟨party.low, by have := party.high; omega, party.pool.trans (at' 1 (by decide)), party.owner.trans (at' 15 (by decide)),
-      party.request.trans (at' 14 (by decide)), party.lot.trans (at' 20 (by decide))⟩,
+      party.request.trans (at' 14 (by decide))⟩,
     fun y m => us.mem y (by have := high.1; have := m.1; omega)⟩
   exact ⟨a, f⟩
 
 /-- **`ExecuteLpRequest` for a request to deposit** ends the request at position 14: it is closed or a receipt. The run writes the
-    pool, this request and the accounts `written`, and the pool keeps its count of locked shares, its epoch and its unpaid amount.
-    `count` is the number of accounts that the instruction has; with 20 the list repeats the request in the place of the lot, as the
-    entry of the program writes it. -/
-theorem deposit_passes {arr program count : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 21)
-    (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat) (run : executeLpRequest arr program count s = .ok () t)
-    (kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0) (spaced : Spaced room s arr 21) (lens : Lengths room s arr 21)
-    (alone : count ≠ 21 → role s arr 20 = role s arr 14) (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19])
+    pool, this request and the accounts `written`. -/
+theorem deposit_passes {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 20)
+    (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat) (run : executeLpRequest arr program s = .ok () t)
+    (kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0) (spaced : Spaced room s arr 20) (lens : Lengths room s arr 20)
+    (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19])
     (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
     (kr : KeyApart s arr 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19]) :
     IsPool s (role s arr 1) program ∧ IsRequest s (role s arr 14) (role s arr 1) program ∧ Ends s t arr := by
@@ -443,7 +430,7 @@ theorem deposit_passes {arr program count : UInt64} {s t : SvmState} {room : UIn
   rw [request_split] at run
   obtain ⟨⟨way, r, clock, priced⟩, e, op, go⟩ := bind_ok.mp run
   obtain ⟨rfl, us, c, party⟩ := opened_ok op i (by omega) own
-  obtain ⟨a, f⟩ := entered i stack op us c party kind spaced lens alone kp km kf kr
+  obtain ⟨a, f⟩ := entered i stack op us c party kind spaced lens kp km kf kr
   have q := us.room; have q' := us.low
   refine ⟨c.accounts.pool, c.request, ?_⟩
   dsimp only at go

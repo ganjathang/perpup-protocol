@@ -11,7 +11,11 @@ import {AROUND_TRADE} from './portfolio-assert.mjs';
 import {CORE_INSOLVENT, liquidation, behindPrices, need, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, unrefreshed, withdrawable, withPrices} from './refreshed.mjs';
 import {tokenAccountOf} from './site.mjs';
 
-const marketOf = found => need(found.pool, 'the coin has no market').market;
+function marketOf(found) {
+  const pool = need(found.pool, 'the selected curve has no market');
+  if (['gone', 'malformed'].includes(pool.found?.state)) throw new Error('the selected pool has no readable Core market');
+  return pool.market;
+}
 
 /** A refusal that a newer price can lift. */
 const forNow = (message, more) => refusal(message, {forNow: true, ...more});
@@ -147,7 +151,8 @@ export const PORTFOLIO_COMMANDS = {
   async claim(site, node, wallet, {portfolio}, found) {
     const market = marketOf(found);
     const {legs} = await ownPortfolio(site, node, portfolio);
-    const leg = need(legs.find(l => l.market === market), 'there is nothing to claim in this market');
+    const marketId = found.pool.record?.marketId;
+    const leg = need(legs.find(l => l.market === market && (marketId === undefined || l.marketId === marketId)), 'there is nothing to claim in this market');
     return [core.claimResolved({core: site.core, market, portfolio, place: leg.place})];
   },
   'wind-down': async (site, node, wallet, args, found) => [core.startWindDown({core: site.core, market: marketOf(found)})],

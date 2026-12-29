@@ -12,6 +12,7 @@
   have no common address is an assumption (`Apart`), stated for the lists of the two runs only. And that an offer and an epoch
   have one curve account is the Curve's check of its own address, not a statement of this file.
 -/
+import PerpUpG0004.AddressSearch
 import PerpUpG0004.LpHistory
 
 set_option autoImplicit false
@@ -19,9 +20,9 @@ set_option autoImplicit false
 namespace PerpUpG0004.MarketUse
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.EntryProofs
-open PerpUpG0004.LpAddress (key_bytes search_found)
-open PerpUpG0004.LpBank
-open PerpUpG0004.LpCollected (role)
+open PerpUpG0004.AddressSearch (key_bytes search_found)
+open PerpUpG0004.LpStored
+open PerpUpG0004.LpAccounts (role nameOf)
 open PerpUpG0004.CallFrame (stored64)
 open PerpUpG0004.GraduationMoney (Blocks Accounts slot graduation_run)
 
@@ -839,7 +840,7 @@ variable {W P E : Pubkey} {A B : Bank} {arr data program : UInt64} {u : Unit} {s
 theorem pool_starts_once (ne : W ≠ LpSteps.tokenProgram) (far : Distinct P E) (start : Fresh W P E A) (past : History W P E A B)
     (h : graduate arr data program s = .ok u t) (e : Laid s arr) (loaded : Loaded B s arr 30) : nameOf s arr 1 ≠ P := by
   intro q
-  obtain ⟨L, -, f⟩ := history_follows ne far start past
+  have f := (fresh_stays ne far start past).1
   obtain ⟨ctx, values, clock, c, a, run⟩ := graduation_run h
   have before := run.before
   rw [handover_split] at before

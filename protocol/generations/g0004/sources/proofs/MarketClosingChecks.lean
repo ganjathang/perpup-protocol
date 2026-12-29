@@ -16,11 +16,10 @@ namespace PerpUpG0004.MarketClosingChecks
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.MarketClosing
 open Percolator
 open Percolator.Core.Abi (abiWMktKey abiWOwnerKey abiWMintKey abiDexKey abiMintAcct)
-open PerpUpG0004.LpCohortCalls (coreProgram)
-open PerpUpG0004.LpBank (nameOf)
+open PerpUpG0004.LpPoolBlock (coreProgram)
 open PerpUpG0004.GraduationMoney (rows still)
 open PerpUpG0004.GraduationProofs (word)
-open PerpUpG0004.LpCollected (role)
+open PerpUpG0004.LpAccounts (role nameOf)
 open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Cranks Percolator.Core.Audit.Resolve
 open Percolator.Core.Proofs.CreateMarket (exampleDex exampleMarket dataOf)
 

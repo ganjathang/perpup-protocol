@@ -53,7 +53,11 @@ impl Stopped {
         let leave = world.asks_back(&p, &Redemption { nonce: 12, flags: BACK_FLAGS, ..redemption("bob", BACK) });
         world.patch(quote_of("bob"), |a| a.data[108] = 2);
         world.priced(&p);
-        for request in [join, leave] { world.must(&[compute_limit(1_400_000), world.execution(&p, request)], &[]); }
+        for request in [join, leave] {
+            let mut ix = world.execution(&p, request);
+            ix.accounts[0].pubkey = at("bob");
+            world.must(&[compute_limit(1_400_000), ix], &[&wallet("bob")]);
+        }
         world.patch(quote_of("bob"), |a| a.data[108] = 1);
         let owed = world.u(p.key, pol::OWED_QUOTE) - IN;
         assert!(owed > 0);

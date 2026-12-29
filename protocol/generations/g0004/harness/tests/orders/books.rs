@@ -15,7 +15,7 @@ const BPS: u64 = 10_000;
 /// Margins of a market: initial and maintenance, and the least margin of a position.
 const IM_BPS: u64 = 3_334;
 const MM_BPS: u64 = 1_667;
-const LEAST_MARGIN: u64 = 10_000;
+const LEAST_MARGIN: u64 = 1_000_000;
 /// The pool's part of every fee, and how often its initial margin has to stay in it.
 const POOL_FEE_BPS: u64 = 8_000;
 /// The reserve in basis points of the position's value, and the exit fee of a redemption (`Policy.lean`).
