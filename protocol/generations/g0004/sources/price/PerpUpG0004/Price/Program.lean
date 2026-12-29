@@ -308,6 +308,7 @@ structure Head where
   Writes.put Off.hopReserve b.look.hopReserve <|
   Writes.put Off.burned b.look.burnedBps <|
   Writes.put Off.layout layoutVersion <|
+  Writes.put Off.lookPrice b.look.spot <|
   Writes.nil
 
 /-- A new price account: this program's, 304 bytes, zero in its first word, signing. -/
@@ -365,7 +366,7 @@ structure State where
 structure Step where
   (state mark pending pendingSlot pendingTime : UInt64)
   (price conf publishTime postedSlot obsSlot signedSlot gap span calm settled : UInt64)
-  (reserve hopReserve burnedBps look : UInt64)
+  (reserve hopReserve burnedBps look lookPrice : UInt64)
 
 /-- One look `x` at `slot` and `time`: the rules above. -/
 @[inline] def step (s : State) (x : Looked) (slot time : UInt64) : Query.Scalar Step := do
@@ -412,7 +413,7 @@ structure Step where
   return ⟨state, mark, pending, pendingSlot, pendingTime, pick (publish != 0) mark s.price,
     pick (publish != 0) conf s.conf, pick (publish != 0) time s.publishTime, pick (publish != 0) slot s.postedSlot,
     pick (publish != 0) slot s.obsSlot, pick (publish != 0) slot s.signedSlot, gap, span, calm, settled,
-    x.reserve, x.hopReserve, x.burnedBps, lookWord spot mark slot⟩
+    x.reserve, x.hopReserve, x.burnedBps, lookWord spot mark slot, spot⟩
 
 @[inline] def stepWrites (r : Step) : Writes :=
   Writes.put Off.state r.state <|
@@ -434,6 +435,7 @@ structure Step where
   Writes.put Off.calm r.calm <|
   Writes.put Off.settled r.settled <|
   Writes.put Off.look r.look <|
+  Writes.put Off.lookPrice r.lookPrice <|
   Writes.nil
 
 /-- A price account of this program. -/

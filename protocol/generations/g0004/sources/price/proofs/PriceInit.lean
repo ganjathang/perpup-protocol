@@ -269,7 +269,8 @@ theorem init_words (slot time : UInt64) (b : Bound) : (initWrites slot time b).w
       (89, 0xfffffffa), (101, time), (109, b.params.timing), (117, b.params.counts),
       (136, b.poolA.w0), (144, b.poolA.w1), (152, b.poolA.w2), (160, b.poolA.w3),
       (168, b.poolB.w0), (176, b.poolB.w1), (184, b.poolB.w2), (192, b.poolB.w3),
-      (232, withVenues b.unitByte b.venue b.hopVenue), (256, b.look.reserve), (264, b.look.hopReserve), (272, b.look.burnedBps), (288, 3)] : Contract.Words) := rfl
+      (232, withVenues b.unitByte b.venue b.hopVenue), (256, b.look.reserve), (264, b.look.hopReserve), (272, b.look.burnedBps),
+      (288, 3), (216, b.look.spot)] : Contract.Words) := rfl
 
 /-- The words of a new pool account as a look reads them. `price` to `signedSlot`, `gap`, `span`, `calm` and `settled`
 are not written, but for the low half of `publishTime`, which the exponent's word clears: they are what the new account

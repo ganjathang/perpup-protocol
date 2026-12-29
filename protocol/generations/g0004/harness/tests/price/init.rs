@@ -26,8 +26,8 @@ fn a_real_sol_usdc_pool() {
     assert!((s.mark as f64 / ratio(pc, coin, 9) - 1.0).abs() < 0.01);
     assert_eq!((s.price, s.publish_time, s.run, s.seeded), (0, 0, 0, false));
     assert_eq!((s.pending, s.pending_slot, s.reserve, s.hop_reserve), (s.mark, w.slot, pc - owed.1, 0));
-    // the FEED's two depths stay empty, and nothing is settled yet
-    assert_eq!((word(&d, 216), s.settled, s.gap), (0, 0, 0));
+    // the price of the first look stands beside its word, and nothing is settled yet
+    assert_eq!((word(&d, 216), s.settled, s.gap), (s.mark, 0, 0));
     // the first look is at M
     assert_eq!((word(&d, 224) >> 16, word(&d, 224) & 0xFFFF), (w.slot, 0));
     // about 0.01% of the LP count is burned
@@ -36,7 +36,13 @@ fn a_real_sol_usdc_pool() {
     assert_eq!((word(&d, 0), d[40], word(&d, 288), d[8], d[10], d[89..93].to_vec()),
         (0xcdf47e9d6323f122, 1, 3, 0, 9, vec![0xfa, 0xff, 0xff, 0xff]));
     w.rest();
+    // 1 % more USDC: this look's price is above M, is kept as it is, and no price is published yet
+    w.change(pool.pc_vault, |a| set(&mut a.data, 64, pc + pc / 100));
     w.refresh(price, &pool, None).unwrap();
+    let after = w.data(price);
+    let spot = ((pc + pc / 100 - owed.1) as u128 * 1_000_000_000 / (coin - owed.0) as u128) as u64;
+    assert_eq!((word(&after, 216), word(&after, 224) >> 16, word(&after, 73)), (spot, w.slot, 0));
+    assert!(spot > s.mark);
     println!("[price] SOL/USDC ${:.4}, {} CU, {} bytes", s.mark as f64 / 1e6, w.units, w.bytes);
 }
 

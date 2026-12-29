@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
-//! An account of an AMM v4 source holds the bytes that it held before the price program read other venues. The
-//! expected bytes are those of the program of revision d298730, written by this same sequence.
+//! An account of an AMM v4 source holds the bytes that it held before the price program read other venues, but for
+//! the price of the last look at 216, which the program did not keep then. The other expected bytes are those of the
+//! program of revision d298730, written by this same sequence.
 
 use super::world::*;
 
@@ -19,7 +20,11 @@ fn run(w: &mut World, price: solana_address::Address, pool: &Pool, hop: Option<&
         w.change(pool.coin_vault, |a| set(&mut a.data, 64, start + start / 1_000 * (i % 3)));
         w.refresh(price, pool, hop).unwrap();
     }
-    hex(&w.data(price))
+    let mut data = w.data(price);
+    // the price of the last look is checked by itself, and was 0 in the expected bytes
+    assert_ne!(word(&data, 216), 0);
+    set(&mut data, 216, 0);
+    hex(&data)
 }
 
 #[test]

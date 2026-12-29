@@ -25,7 +25,7 @@ theorem look_words (r : Price.Step) : (stepWrites r).words =
     ([(8, r.state), (16, r.mark), (24, r.pending), (32, r.pendingSlot), (73, r.price), (81, r.conf), (93, r.publishTime),
       (101, r.pendingTime), (125, r.postedSlot), (200, r.obsSlot), (208, r.signedSlot), (240, r.gap), (248, r.span),
       (256, r.reserve), (264, r.hopReserve), (272, r.burnedBps), (280, r.calm), (296, r.settled),
-      (224, r.look)] : Contract.Words) := rfl
+      (224, r.look), (216, r.lookPrice)] : Contract.Words) := rfl
 
 /-- The next look reads what this one wrote, and the parameters and the unit as they were. -/
 theorem state_after_look (a : ByteArray) (size : a.size = 304) (r : Price.Step) :

@@ -49,6 +49,7 @@ fn a_real_near_usdc_pool() {
     let s = w.seen(price);
     assert_eq!((s.mark, s.pending, s.reserve, s.hop_reserve), (spot, spot, got.pc, 0));
     assert_eq!((s.burned as u64, s.burned_hop), (got.burned, 0));
+    assert_eq!((word(&d, 216), word(&d, 224) >> 16), (spot, w.slot));
     assert_eq!((d[8], d[9], d[10], d[232], d[233], d[234]), (0, 0, 9, 0, RAYDIUM_CPMM, 0));
     assert_eq!(&d[41..73], pool.coin_mint.as_ref());
     assert_eq!(&d[136..168], pool.pool.as_ref());

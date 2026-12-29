@@ -33,7 +33,7 @@ that none of them reads hold the state and the parameters. Fields marked (A) are
 | 168 | 32 | hop pool, or the Pyth feed id |
 | 200 | 8 | observed slot |
 | 208 | 8 | signed slot |
-| 216 | 8 | 0: the FEED's first depth, so that a reader of the two finds none |
+| 216 | 8 | the price of the last look, not capped, in the unit of the published price: of the look that word 224 names. 0 for Pyth |
 | 224 | 8 | the last look: its slot << 16, and in the low 16 bits its distance from `M` in basis points, rounded up, at most 65,535. 0 for Pyth |
 | 232 | 1 | unit, a signed byte |
 | 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM |
@@ -82,6 +82,7 @@ namespace Off
   abbrev sourceB     : UInt64 := 168
   abbrev obsSlot     : UInt64 := 200
   abbrev signedSlot  : UInt64 := 208
+  abbrev lookPrice   : UInt64 := 216
   abbrev unit        : UInt64 := 232
   abbrev maxAge      : UInt64 := 109
   abbrev confLimit   : UInt64 := 117

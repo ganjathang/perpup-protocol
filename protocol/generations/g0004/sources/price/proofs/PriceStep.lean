@@ -69,6 +69,8 @@ structure Looks (s : State) (x : Looked) (slot time : UInt64) (r : Step) (most l
   reserve : r.reserve = x.reserve
   hopReserve : r.hopReserve = x.hopReserve
   burnedBps : r.burnedBps = x.burnedBps
+  look : r.look = lookWord x.spot r.mark slot
+  lookPrice : r.lookPrice = x.spot
 
 theorem stepped {s : State} {x : Looked} {slot time : UInt64} {r : Step}
     (h : (step s x slot time).eval = .ok r) : ∃ most low high, Looks s x slot time r most low high := by
@@ -76,7 +78,7 @@ theorem stepped {s : State} {x : Looked} {slot time : UInt64} {r : Step}
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure] at h
   obtain ⟨_, fits, most, most_is, low, low_is, high, high_is, _, _, rfl⟩ := h
   exact ⟨most, low, high, fits, most_is, low_is, high_is, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-! ### What the reads of a look say -/
 

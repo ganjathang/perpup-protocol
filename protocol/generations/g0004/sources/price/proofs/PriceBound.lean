@@ -445,6 +445,42 @@ theorem venues_kept (unit first second : UInt64) (u : unit ≤ 0xFF) (a : first 
         decide_eq_false (show ¬ 16 + i < 8 by omega), decide_eq_false (show ¬ 16 + i < 16 by omega),
         show 16 + i - 16 = i by omega, Bool.false_or, Bool.not_false, Bool.true_and, Bool.and_false, Bool.and_true]
     · simp only [byte second b i (by omega), decide_eq_false low, Bool.and_false]
+/-! ### The price of a look -/
+
+/-- What a look writes at 216 and 224 stands there. -/
+theorem look_stands (a : ByteArray) (size : a.size = 304) (r : Price.Step) :
+    byteArrayReadU64 (applyWordsBytes a (stepWrites r).words) 216 = r.lookPrice ∧
+      byteArrayReadU64 (applyWordsBytes a (stepWrites r).words) 224 = r.look ∧
+      byteArrayReadU64 (applyWordsBytes a (stepWrites r).words) 16 = r.mark := by
+  have words : (stepWrites r).words =
+      ([(8, r.state), (16, r.mark), (24, r.pending), (32, r.pendingSlot), (73, r.price), (81, r.conf),
+        (93, r.publishTime), (101, r.pendingTime), (125, r.postedSlot), (200, r.obsSlot), (208, r.signedSlot),
+        (240, r.gap), (248, r.span), (256, r.reserve), (264, r.hopReserve), (272, r.burnedBps), (280, r.calm),
+        (296, r.settled), (224, r.look), (216, r.lookPrice)] : Contract.Words) := rfl
+  rw [words]
+  exact ⟨word_at a _ 19 216 _ rfl (by omega) (by decide) rfl, word_at a _ 18 224 _ rfl (by omega) (by decide) rfl,
+    word_at a _ 1 16 _ rfl (by omega) (by decide) rfl⟩
+
+/-- **An accepted `Refresh` stores exactly the price of its look**, at 216, and at 224 the word of that same look, whose
+upper bits are the slot of the call: whether or not the look was a sample or published. -/
+theorem refresh_stores (d : Attempt entry 2 5) (ok : d.ok) : ∃ p x,
+    (lookPool p (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x ∧
+    byteArrayReadU64 (newData d 0) 216 = x.spot ∧
+    byteArrayReadU64 (newData d 0) 224 = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot := by
+  obtain ⟨p, x, r, most, low, high, h⟩ := refresh_did d ok
+  obtain ⟨price, look, mark⟩ := look_stands (dataOf d 0) h.changes.size r
+  rw [refresh_new h, price, look, mark]
+  exact ⟨p, x, h.look, h.step.lookPrice, h.step.look⟩
+
+/-- The same for two pools: the price is the product of the two, as the look computed it. -/
+theorem refreshHop_stores (d : Attempt entry 3 9) (ok : d.ok) : ∃ p q x,
+    (lookHop p q (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x ∧
+    byteArrayReadU64 (newData d 0) 216 = x.spot ∧
+    byteArrayReadU64 (newData d 0) 224 = lookWord x.spot (byteArrayReadU64 (newData d 0) 16) d.c.slot := by
+  obtain ⟨p, q, x, r, most, low, high, h⟩ := refreshHop_did d ok
+  obtain ⟨price, look, mark⟩ := look_stands (dataOf d 0) h.changes.size r
+  rw [refreshHop_new h, price, look, mark]
+  exact ⟨p, q, x, h.look, h.step.lookPrice, h.step.look⟩
 
 /-- Every accepted call, of whatever instruction, leaves every account as `Leaves` says. -/
 theorem call_leaves {op : UInt8} (known : op ≤ 5) (d : Attempt entry op (others op + 1)) (ok : d.ok) (k : Pubkey) :

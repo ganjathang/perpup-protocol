@@ -85,13 +85,16 @@ the spaced samples and 248 the slots that they cover, so that a page or a consum
 | 73, 81, 93, 125, 208 | price, confidence, publish time, posted slot, signed slot: where the FEED has them |
 | 12, 248 | spaced samples of the run, slots they cover |
 | 240, 280, 296 | gap, samples since the flag was lost, settled |
+| 216 | the price of the last look as the pools gave it, not capped, in the unit of the published price; for two pools the product. Written at every look, with 224; `Init` writes its first look's. 0 for Pyth |
 | 224 | the last look: `slot << 16`, and its distance from `M` in basis points, rounded up, at most 65,535. Written at every look, unlike the gap (240), which is that of the last sample; the matcher's `CheckMark` asks for a look of its own slot. 0 for Pyth |
 | 256, 264 | net quote reserve in USDC millionths of the first pool and of the hop pool (0 with one pool) |
 | 272, 274 | burned share of each pool's LP count in basis points: `(LP count - LP mint supply) / LP count` |
 
 Reserves and shares are written at every look. **They are spot values: a change of the pool inside one transaction
-shows in them.** A consumer that sizes a market from them needs its own smoothing. 216, the FEED's first depth,
-is 0, so that a reader of those finds none. A Pyth source has 0 in gap, look, reserves and shares.
+shows in them.** A consumer that sizes a market from them needs its own smoothing. 216 holds the price of the last look,
+not capped by the sampling rule, in the unit of the published price; its slot is in the upper bits of 224. It is not the
+published price, and it moves with any change of a pool inside one transaction. `Init` writes the price of its first
+look. A Pyth source has 0 in gap, look, look price, reserves and shares.
 
 No size rule and no loss limit is in this program.
 
@@ -168,6 +171,7 @@ or `RefreshHop` in a reached chain.
 | `publication` | look | A look publishes exactly if it is a sample, the account is seeded after it and the run has `nMin` samples: price `M`, the clock's time and slot. Every other look leaves the six published fields as they were |
 | `has_past`, `past_counted` | any history `es` from a chain in which the program owned no account, a pool's price account at its end | `Past` lists the looks at the account among the instructions `es` that ran, in order, since the `Init` that opened it: every accepted refresh of it is in the list once, with its kind, and nothing else is. Such a list exists for every history, and run and seeding in the account are bounded by the counts in any such list |
 | `published_means` | the same history and list | Seeded: at some time `nInit` samples came in a row without a silence and without a cut by the cap. A run of `nMin`: at least so many samples since the last silence. A seeding outlasts a silence. Who sent the looks is not said |
+| `refresh_stores`, `refreshHop_stores` | accepted | 216 holds exactly the price that the look calculated from the pools passed, and 224 the word of that look with the slot of the call |
 | `venues_kept` | any unit byte and two venue bytes | A refresh takes from the word at 232 the venues that `Init` put there |
 | `reserves_are`, `cpmm_reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt (AMM v4) or less the three fees (CPMM), exactly. The burned share is rounded down and at most 10,000 |
 | `look_pool_is`, `look_hop_is` | the result of the function; the exponent, at most 19 (`exponent_of_state`) | Price and reserve as formulas, rounded down. With two pools the price is rounded down twice and lies less than `1 + usdc / sol` millionths below the exact quotient |
