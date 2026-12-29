@@ -72,8 +72,8 @@ fn the_smallest_position_does_not_end_a_request_for_all_shares() {
     let before = world.left_behind(&p, request);
     for _ in 0..5 {
         let mut pool = world.clone();
-        pool.mark_checked(&p);
-        let ixs = [compute_limit(1_400_000), pool.ix_trade(&p, "tom", true, false, 1), pool.ix_execute(&p, request), pool.ix_trade(&p, "tom", false, true, 1)];
+        // The check itself goes ahead of the opening, in the same transaction.
+        let ixs = [compute_limit(1_400_000), pool.ix_check(&p), pool.ix_trade(&p, "tom", true, false, 1), pool.ix_execute(&p, request), pool.ix_trade(&p, "tom", false, true, 1)];
         let out = send(&mut pool, &[&wallet("tom")], &ixs);
         assert!(out.matches(&Expect::Code("Wrapper", ERR_NOT_FREE)), "{} {}", out.error, out.program);
         assert_eq!(pool.left_behind(&p, request), before);

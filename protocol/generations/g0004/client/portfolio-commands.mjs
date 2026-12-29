@@ -82,14 +82,16 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const tried = await tryAt(limit);
   const steps = [...tried.prefix, ...check];
   if (tried.code !== null) {
+    // The same order at any price tells whether the named limit alone stands in the way. It is only simulated, without the
+    // assertions that would be signed beside it, so that their size does not hide the answer.
+    const alone = worst => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio]);
+    if ((await alone(buys ? ANY_PRICE : 1n)).code === null && (await alone(limit)).code !== null) {
+      throw refusal(`your price limit of ${limit} refuses this close: the pool ${buys ? 'asks more' : 'pays less'} now. `
+        + 'Nothing is sent and the limit stays as you named it: name another --limit, or wait');
+    }
     if (tried.oversized) {
       throw refusal('this close does not fit in one transaction with the price it needs: send `price`, then `close` again'
         + (parts.length > 1 ? `, or close no more than ${parts[0]} contracts (--amount)` : ''));
-    }
-    // The same order at any price tells whether the named limit alone stands in the way. It is only simulated.
-    if ((await tryAt(buys ? ANY_PRICE : 1n)).code === null) {
-      throw refusal(`your price limit of ${limit} refuses this close: the pool ${buys ? 'asks more' : 'pays less'} now. `
-        + 'Nothing is sent and the limit stays as you named it: name another --limit, or wait');
     }
     throw forNow(old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`, parts.length > 1 ? {takes: parts[0]} : undefined);
   }

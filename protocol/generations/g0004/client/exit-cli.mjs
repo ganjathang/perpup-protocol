@@ -266,10 +266,18 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
       // What names a market's close: the same again is not sent without the landing that it repeats.
       const actionFor = (one, limit) => ({portfolio: values.portfolio, mint: one.mint, offer: offerOfSite(one), epoch: one.epoch,
         limit: String(limit)});
-      const landed = journal.allLanded(command).flatMap(packet => packet.args.markets.map(({market, ...action}) =>
+      const journaled = journal.allLanded(command);
+      // An entry of the older form names a portfolio and its limits and no market: what it closed cannot be told from it.
+      const last = journaled.findLast(packet => (packet.args.markets?.[0] ?? packet.args).portfolio === values.portfolio);
+      const older = last && !last.args.markets ? last.signature : null;
+      if (older && values.again !== older) {
+        throw new Error(`the journal holds a landed close of this portfolio that does not name its markets (${older}). `
+          + `Nothing was sent. See with status what is still open; to close that, add --again ${older}`);
+      }
+      const landed = journaled.flatMap(packet => (packet.args.markets ?? []).map(({market, ...action}) =>
         ({market, action: JSON.stringify(action), signature: packet.signature})));
       const found = several.sites.map((one, i) => landed.findLast(row => row.action === JSON.stringify(actionFor(one, several.limits[i]))));
-      if (values.again && !found.some(row => row?.signature === values.again)) {
+      if (values.again && values.again !== older && !found.some(row => row?.signature === values.again)) {
         throw new Error(`no close of this line has landed as ${values.again}: nothing was sent`);
       }
       const done = found.filter(row => row && row.signature !== values.again).map(({market, signature}) => ({market, signature}));

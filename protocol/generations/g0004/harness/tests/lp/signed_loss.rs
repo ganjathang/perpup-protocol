@@ -164,9 +164,17 @@ fn leaving_loses_no_more_than_was_signed() {
 
 /// Alice opposes two accounts of her own in the running market, and the buffer pays what the losing one lacks. A deposit
 /// that signed a normal loss is not in the pool.
+/// The notional of a position follows the pool's ceiling, so larger positions take a larger market.
 #[test]
 fn a_buffer_paid_out_through_own_positions_takes_nothing_from_a_returned_deposit() {
-    let (fresh, mut world, p) = World::market_of(500 * USDC);
+    for (target, sizes) in [(500, [50, 40, 30, 20, 10, 5]), (20_000, [1_000, 800, 600, 400, 200, 100]),
+        (500_000, [40_000, 30_000, 20_000, 10_000, 5_000, 2_000])] {
+        own_positions_against_a_returned_deposit(target * USDC, sizes);
+    }
+}
+
+fn own_positions_against_a_returned_deposit(target: u64, sizes: [u64; 6]) {
+    let (fresh, mut world, p) = World::market_of(target);
     world.donate(&p, "alice", true, 10_000 * USDC);
     assert_eq!(world.joins_with(&p, &Deposit { max_loss: 100 * USDC, ..deposit("bob", 10_000 * USDC) }), 0);
     let names = ["l0", "s0", "l1", "s1", "l2", "s2"];
@@ -175,7 +183,7 @@ fn a_buffer_paid_out_through_own_positions_takes_nothing_from_a_returned_deposit
         let (long, short) = (pair[0], pair[1]);
         world.priced_round(&p);
         let mark = world.mark(&p);
-        let found = [50, 40, 30, 20, 10, 5].into_iter().find_map(|value| {
+        let found = sizes.into_iter().find_map(|value| {
             let mut probe = world.clone();
             let fee = value * USDC * TRADING_FEE_BPS / 10_000;
             probe.trader(long, value * USDC * 34 / 100 + fee);
@@ -187,16 +195,17 @@ fn a_buffer_paid_out_through_own_positions_takes_nothing_from_a_returned_deposit
         });
         let Some(next) = found else { break };
         world = next;
+        println!("[coverage] own positions of a market of {target}: round {rounds} opened");
         world.mark_to(&p, mark / 5 * 2);
         world.must(&[core_ix(vec![12], vec![r(dex()), w(portfolio_of(long)), w(p.market)]), world.ix_refresh(&p, portfolio_of(short))], &[]);
         rounds += 1;
     }
-    assert!(rounds > 0);
+    assert!(rounds > 0, "{target}");
     world.priced_round(&p);
     world.ends_for(&p, &names[..2 * rounds], &["alice", "bob"]);
     let own: i128 = names[..2 * rounds].iter().map(|u| world.money_of(u) - i128::from(WALLET_QUOTE)).sum();
     let [alice, bob]: [i128; 2] = world.gains("own positions", &fresh, &["alice", "bob"]).try_into().unwrap();
-    println!("[balances] own positions: Alice with her {} accounts {}", 2 * rounds, alice + own);
+    println!("[balances] own positions, market of {target}: Alice with her {} accounts {}", 2 * rounds, alice + own);
     assert!(alice + own <= 0 && bob == 0, "{alice} {own} {bob}");
 }
 

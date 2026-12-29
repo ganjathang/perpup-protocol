@@ -168,9 +168,15 @@ impl Searcher<'_> {
             let room = self.world.line(p).limit() * tenths / 10;
             let quantity = self.world.capacity(p).min(room.saturating_sub(self.world.contracts(p, p.portfolio)));
             if quantity == 0 { break; }
+            // It adds to the pool, so the mark is checked in this slot.
+            self.world.mark_checked(&self.p);
             let mut ixs = self.refreshes(&[user]);
-            ixs.push(self.world.ix_trade(p, user, buys, false, quantity));
-            if !self.step(&format!("{user} {} {quantity}", if buys { "buys" } else { "sells" }), &[user], &ixs) { break; }
+            ixs.push(self.world.ix_trade(&self.p, user, buys, false, quantity));
+            if !self.step(&format!("{user} {} {quantity}", if buys { "buys" } else { "sells" }), &[user], &ixs) {
+                self.found.squeeze_refused += 1;
+                break;
+            }
+            self.found.squeeze_added += 1;
         }
         if prices && self.draw.below(2) == 0 {
             self.moves();

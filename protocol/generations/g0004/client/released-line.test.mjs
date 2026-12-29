@@ -4,6 +4,7 @@
 // A coin of the released generation whose market has not started: the wallet's money on the released DEX is told and
 // leaves, although the coin has no pool that would name the line.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {test} from 'node:test';
 import {LAYOUTS, PORTFOLIO_SIZE} from '../../g0003/client/core-accounts.mjs';
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
@@ -11,6 +12,7 @@ import {nodeOf} from './exit-cli.mjs';
 import {PORTFOLIO, RELEASED_SITE, SITE, address, coin, connection} from './exit-fixtures.mjs';
 import {transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
+import {requestStep} from './requests.mjs';
 import {MAGIC} from './core-accounts.mjs';
 import {RELEASED_DEX_SIZE} from './deployments.mjs';
 
@@ -47,4 +49,18 @@ test('and is withdrawn with the released instruction', async () => {
   const {instructions, summary} = await transaction(RELEASED_SITE, releasedNode(), WALLET, 'withdraw', {portfolio: PORTFOLIO});
   assert.equal(instructions.at(-1).programId, SITE.core);
   assert.deepEqual(summary.filter(step => step.does === 'withdraws').map(step => [step.usdcBaseUnits, step.from]), [[7n, PORTFOLIO]]);
+});
+
+test('a movement limit of the released line holds a request for 1,200 seconds, and the owner is told so', () => {
+  const zeroed = (magic, size) => { const data = Buffer.alloc(size); Buffer.from(magic).copy(data); return data; };
+  const price = zeroed(createHash('sha256').update('account:PriceUpdateV2').digest().subarray(0, 8), 304);
+  const mintRef = zeroed('PUMREF02', 224);
+  mintRef[13] = 1;
+  mintRef.writeBigInt64LE(10_000n, 136);
+  const record = {requestSlot: 1_000n, requestTime: 9_000n};
+  const step = now => requestStep({price: {data: price}, mintRef: {data: mintRef}}, record, {slot: 2_000n, now});
+  const held = step(11_199n);
+  assert.equal(held.code, 1438);
+  assert.match(held.reason, /^a movement limit is armed: execute with the next accepted price, cancel once it lapses/);
+  assert.deepEqual(step(11_200n), {send: 'cancel'});
 });

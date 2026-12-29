@@ -8,11 +8,14 @@
 // be a refreshed one at the mark, as a simulation of that refresh returns it; a fee settlement in front
 // of every instruction is computed here. Where Core refuses that refresh, the next steps take the portfolio as it
 // is on chain.
+import {values as releasedPolicy} from '../../g0003/sources/policy/commitment.mjs';
 import {SIDE, isEmpty} from './core-accounts.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
 const U64 = (1n << 64n) - 1n;
+/** How long an armed movement limit of the released line counts; this line has none. */
+export const RELEASED_ARMED_SECONDS = releasedPolicy().find(([name]) => name === 'ARMED_SECONDS')[1];
 /** The scale of Core's price counters `kLong` and `kShort`, from `Percolator/Layout.lean` of the pinned Core. */
 const K_SCALE = 10_000n;
 /** Core's code for a refresh that it refuses because a loss is larger than the money. */
@@ -374,13 +377,13 @@ export function isEvidenceUsable({price, mintRef}, {slot, now}) {
   const time = price.publishTime;
   const recent = isLater(time, now) ? time - now <= POLICY.EVIDENCE_MAX_FUTURE_SECONDS : now - time <= POLICY.EVIDENCE_MAX_AGE_SECONDS;
   const signed = price.signedSlot <= slot && slot - price.signedSlot <= POLICY.EVIDENCE_MAX_AGE_SLOTS;
-  const armed = mintRef?.armed === 1 && !isLater(mintRef.armedAt, now) && now - mintRef.armedAt < POLICY.ARMED_SECONDS;
+  const armed = mintRef?.armed === 1 && !isLater(mintRef.armedAt, now) && now - mintRef.armedAt < RELEASED_ARMED_SECONDS;
   return recent && signed && !armed;
 }
 
 /** What is missing when the price account cannot be used. */
 function publication(mintRef, {now}) {
-  const armed = mintRef?.armed === 1 && !isLater(mintRef.armedAt, now) && now - mintRef.armedAt < POLICY.ARMED_SECONDS;
+  const armed = mintRef?.armed === 1 && !isLater(mintRef.armedAt, now) && now - mintRef.armedAt < RELEASED_ARMED_SECONDS;
   return armed ? needs('the end of the armed movement limit, then a current price publication', 'time, then anyone with a current price update')
     : needs('a current price publication', 'anyone with a current price update');
 }
