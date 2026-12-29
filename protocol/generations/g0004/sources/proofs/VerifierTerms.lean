@@ -111,7 +111,25 @@ theorem evidence_named {arr r data clock out : UInt64} {v : UInt64} {e f : SvmSt
   have same := (GraduationProofs.equal_ok k1 k2).1
   rwa [e1] at same
 
-set_option maxHeartbeats 1000000 in
+/-- The price account at the entry is the one that the data name. -/
+theorem price_same {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : assertGraduation arr data program s = .ok u t)
+    (deep : 3000 ≤ s.stackSp.toNat) (top : s.stackSp.toNat < 2 ^ 63)
+    (list : s.stackSp.toNat ≤ arr.toNat ∧ arr.toNat + 104 ≤ 2 ^ 63) (at_ : s.stackSp.toNat ≤ data.toNat ∧ data.toNat + 281 ≤ 2 ^ 63)
+    (account : ∀ i : UInt64, i = 1 ∨ i = 5 ∨ i = 7 →
+      s.stackSp.toNat ≤ (s.readU64 (arr + 8 * i)).toNat ∧ (s.readU64 (arr + 8 * i)).toNat + 1000 ≤ 2 ^ 63) :
+    readPubkey s (s.readU64 (arr + 8 * 1) + 8) = readPubkey s (data + Dat.priceKey) := by
+  obtain ⟨_, _, _, _, C⟩ := graduation_checks h deep top
+  have slot {e : SvmState} (w : Went 3000 s e) (i : UInt64) (l : i.toNat < 13) : e.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
+    have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
+    have e2 : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by rw [plus (by omega), e1]
+    exact w.r64 (by omega) (by omega)
+  obtain ⟨_, _, _, _, e, _, w, h⟩ := C.evidence
+  have same := evidence_named h
+  have := account 1 (.inl rfl)
+  have a : (s.readU64 (arr + 8 * 1) + 8).toNat = (s.readU64 (arr + 8 * 1)).toNat + 8 := plus (show (s.readU64 (arr + 8 * 1)).toNat + 8 < _ by omega)
+  have b : (data + Dat.priceKey).toNat = data.toNat + 239 := plus (show data.toNat + 239 < _ by omega)
+  rwa [slot w 1 (by decide), w.key (by omega) (by omega), w.key (by omega) (by omega)] at same
+
 /-- **One ceiling, the leverage and the price account.** If the Verifier accepts a graduation, the instruction data have a leverage
     of 2 or 3 and the market, account 5, the margins of it; the ceiling of the matcher account, 7, is the one in the market's
     record; and the price account, 1, is the one that the data name, by its whole address. The premises say that the list, the
@@ -129,6 +147,7 @@ theorem graduation_same {arr data program : UInt64} {u : Unit} {s t : SvmState} 
       s.readU64 (s.readU64 (arr + 8 * 7) + 88 + Mtx.maxOi) = s.readU64 (market + Mkt.maxOi) ∧
       readPubkey s (s.readU64 (arr + 8 * 1) + 8) = readPubkey s (data + Dat.priceKey) := by
   intro leverage market
+  have named := price_same h deep top list at_ account
   obtain ⟨_, _, _, _, C⟩ := graduation_checks h deep top
   have slot {e : SvmState} (w : Went 3000 s e) (i : UInt64) (l : i.toNat < 13) : e.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) := by
     have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
@@ -138,13 +157,6 @@ theorem graduation_same {arr data program : UInt64} {u : Unit} {s t : SvmState} 
       (s.readU64 (arr + 8 * i) + 88).toNat = (s.readU64 (arr + 8 * i)).toNat + 88 := by
     have := account i l
     exact plus (show (s.readU64 (arr + 8 * i)).toNat + 88 < _ by omega)
-  have named : readPubkey s (s.readU64 (arr + 8 * 1) + 8) = readPubkey s (data + Dat.priceKey) := by
-    obtain ⟨_, _, _, _, e, _, w, h⟩ := C.evidence
-    have same := evidence_named h
-    have := account 1 (.inl rfl)
-    have a : (s.readU64 (arr + 8 * 1) + 8).toNat = (s.readU64 (arr + 8 * 1)).toNat + 8 := plus (show (s.readU64 (arr + 8 * 1)).toNat + 8 < _ by omega)
-    have b : (data + Dat.priceKey).toNat = data.toNat + 239 := plus (show data.toNat + 239 < _ by omega)
-    rwa [slot w 1 (by decide), w.key (by omega) (by omega), w.key (by omega) (by omega)] at same
   obtain ⟨r, values, q, e, w, h⟩ := C.market
   have byte : e.readU8 (data + Dat.leverage) = leverage := by
     have b : (data + Dat.leverage).toNat = data.toNat + 238 := plus (show data.toNat + 238 < _ by omega)
@@ -191,28 +203,24 @@ theorem copy_wrote {dst src n : UInt64} (fits : dst.toNat + 256 < 2 ^ 64) : ∀ 
       exact in8 (by omega) (by omega)
     · rw [(pure_ok.mp h).2]; exact ⟨fun _ _ => rfl, rfl, rfl⟩
 
-set_option maxHeartbeats 1000000 in
-/-- **The data for the Verifier have the record's leverage and price account.** `out` is the block of the instruction data below the
-    curve account, which is account 0. -/
-theorem data_terms {arr data out : UInt64} {u : Unit} {s t : SvmState} (h : Curve.graduationData arr data out s = .ok u t)
+/-- The data up to the leverage lie in the block; the leverage, the price account and the tail of bumps follow. -/
+theorem data_cut {arr data out : UInt64} {u : Unit} {s t : SvmState} (h : Curve.graduationData arr data out s = .ok u t)
     (room : out.toNat + 1000 ≤ (s.readU64 (arr + 8 * 0)).toNat) (top : (s.readU64 (arr + 8 * 0)).toNat + 1000 < 2 ^ 64) :
-    let c := s.readU64 (arr + 8 * 0) + 88
-    t.readU8 (out + Dat.leverage) = s.readU8 (c + Curve.Crv.leverage) ∧
-      readPubkey t (out + Dat.priceKey) = readPubkey s (c + Curve.Crv.priceKey) := by
-  intro c
-  have ec : c.toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 := plus (show (s.readU64 (arr + 8 * 0)).toNat + 88 < _ by omega)
+    ∃ y : SvmState, Wrote out.toNat 527 s y ∧ (do
+      storeU8 out 238 (← loadU8 (s.readU64 (arr + 8 * 0) + 88) Curve.Crv.leverage)
+      pubkeyCopy (out + 239) (s.readU64 (arr + 8 * 0) + 88 + Curve.Crv.priceKey)
+      Curve.copyBytes (out + 271) (data + 18) 0 (← loadU8 data 17).toUInt64 : SolanaM Unit) y = .ok u t := by
   unfold Curve.graduationData at h
   obtain ⟨a, _, h0, h⟩ := bind_ok.mp h
   obtain ⟨ea, x0⟩ := load64_ok.mp (show loadU64 arr (8 * 0) s = _ from h0)
   rw [x0] at h
-  have ed : AccountView.dataPtr a = c := by rw [ea]; rfl
+  have ed : AccountView.dataPtr a = s.readU64 (arr + 8 * 0) + 88 := by rw [ea]; rfl
   rw [ed] at h
   have w0 : Wrote out.toNat 527 s s := ⟨fun _ _ => rfl, rfl, rfl⟩
   have w64 {x : SvmState} {o v : UInt64} (l : o.toNat + 8 ≤ 527) : Wrote out.toNat 527 x (x.writeU64 (out + o) v) := in64 l (by omega)
   have w16 {x : SvmState} {o : UInt64} {v : UInt16} (l : o.toNat + 2 ≤ 527) : Wrote out.toNat 527 x (x.writeU16 (out + o) v) := GraduationMoney.in16 l (by omega)
   have w8 {x : SvmState} {o : UInt64} {v : UInt8} (l : o.toNat + 1 ≤ 527) : Wrote out.toNat 527 x (x.writeU8 (out + o) v) := in8 l (by omega)
   haveI : Reads (Curve.keyAt arr 0) := by only_reads [Curve.keyAt, Curve.acc]
-  have at_ (o : UInt64) (l : o.toNat ≤ 527) : (out + o).toNat = out.toNat + o.toNat := plus (by omega)
   have key_part {x y : SvmState} {u : Unit} {src : UInt64} (o : UInt64) (l : o.toNat + 32 ≤ 527) (_ : o.toNat ≤ 527)
       (k : pubkeyCopy (out + o) src x = .ok u y) : Wrote out.toNat 527 x y := by
     exact CallFrame.copy_wrote k l (by omega)
@@ -289,6 +297,26 @@ theorem data_terms {arr data out : UInt64} {u : Unit} {s t : SvmState} (h : Curv
   obtain ⟨_, y24, k24, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
   have w := w.also (u := y24) (by rw [store64_ok.mp k24]; exact w64 (by decide))
+  exact ⟨_, w, h⟩
+
+/-- **The data for the Verifier have the record's leverage and price account.** `out` is the block of the instruction data below the
+    curve account, which is account 0. -/
+theorem data_terms {arr data out : UInt64} {u : Unit} {s t : SvmState} (h : Curve.graduationData arr data out s = .ok u t)
+    (room : out.toNat + 1000 ≤ (s.readU64 (arr + 8 * 0)).toNat) (top : (s.readU64 (arr + 8 * 0)).toNat + 1000 < 2 ^ 64) :
+    let c := s.readU64 (arr + 8 * 0) + 88
+    t.readU8 (out + Dat.leverage) = s.readU8 (c + Curve.Crv.leverage) ∧
+      readPubkey t (out + Dat.priceKey) = readPubkey s (c + Curve.Crv.priceKey) := by
+  intro c
+  have ec : c.toNat = (s.readU64 (arr + 8 * 0)).toNat + 88 := plus (show (s.readU64 (arr + 8 * 0)).toNat + 88 < _ by omega)
+  obtain ⟨y, w, g⟩ := data_cut h room top
+  clear h
+  have h : (do
+      storeU8 out 238 (← loadU8 c Curve.Crv.leverage)
+      pubkeyCopy (out + 239) (c + Curve.Crv.priceKey)
+      Curve.copyBytes (out + 271) (data + 18) 0 (← loadU8 data 17).toUInt64 : SolanaM Unit) y = .ok u t := g
+  clear g
+  have w8 {x : SvmState} {o : UInt64} {v : UInt8} (l : o.toNat + 1 ≤ 527) : Wrote out.toNat 527 x (x.writeU8 (out + o) v) := in8 l (by omega)
+  have at_ (o : UInt64) (l : o.toNat ≤ 527) : (out + o).toNat = out.toNat + o.toNat := plus (by omega)
   obtain ⟨b, z, hb, g⟩ := bind_ok.mp h
   clear h; have h := g; clear g
   obtain ⟨eb, rfl⟩ := load8_ok.mp hb
