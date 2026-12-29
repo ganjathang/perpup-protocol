@@ -28,10 +28,7 @@ impl World {
         let fresh = world.clone();
         world.run(|w| step_open_at(w, &site));
         world.run(|w| step_buy(w, &site, "alice", 2 * target));
-        world.init_reference(site.mint);
-        world.round_at(&site, 5_000_000, DEPTH);
-        world.init_price(site.mint, 1);
-        world.publish(&site);
+        world.round_at(&site, 5_000_000);
         world.must(&[world.ix_reserve(&site, 7)], &[]);
         world.pass(1);
         let g = world.graduation_of(site, 7);
@@ -169,7 +166,7 @@ fn leaving_loses_no_more_than_was_signed() {
 /// that signed a normal loss is not in the pool.
 #[test]
 fn a_buffer_paid_out_through_own_positions_takes_nothing_from_a_returned_deposit() {
-    let (fresh, mut world, p) = World::market_of(20 * USDC);
+    let (fresh, mut world, p) = World::market_of(500 * USDC);
     world.donate(&p, "alice", true, 10_000 * USDC);
     assert_eq!(world.joins_with(&p, &Deposit { max_loss: 100 * USDC, ..deposit("bob", 10_000 * USDC) }), 0);
     let names = ["l0", "s0", "l1", "s1", "l2", "s2"];
@@ -178,7 +175,7 @@ fn a_buffer_paid_out_through_own_positions_takes_nothing_from_a_returned_deposit
         let (long, short) = (pair[0], pair[1]);
         world.priced_round(&p);
         let mark = world.mark(&p);
-        let found = [40_000, 30_000, 20_000, 15_000, 10_000, 7_000, 5_000, 3_000, 1_000].into_iter().find_map(|value| {
+        let found = [50, 40, 30, 20, 10, 5].into_iter().find_map(|value| {
             let mut probe = world.clone();
             let fee = value * USDC * TRADING_FEE_BPS / 10_000;
             probe.trader(long, value * USDC * 34 / 100 + fee);

@@ -165,7 +165,7 @@ impl Searcher<'_> {
         for _ in 0..64 {
             if !self.active() { return; }
             let p = &self.p;
-            let room = self.world.line(p).limit(self.world.pool_equity(p), self.world.mark(p)) * tenths / 10;
+            let room = self.world.line(p).limit() * tenths / 10;
             let quantity = self.world.capacity(p).min(room.saturating_sub(self.world.contracts(p, p.portfolio)));
             if quantity == 0 { break; }
             let mut ixs = self.refreshes(&[user]);

@@ -17,10 +17,7 @@ impl World {
         let mut world = World::with_head(&[]);
         world.run(|w| step_open_at(w, &site));
         world.run(|w| step_buy(w, &site, "alice", 2 * target));
-        world.init_reference(site.mint);
-        world.round_at(&site, 5_000_000, DEPTH);
-        world.init_price(site.mint, 1);
-        world.publish(&site);
+        world.round_at(&site, 5_000_000);
         world.must(&[world.ix_reserve(&site, 7)], &[]);
         world.pass(1);
         let g = world.graduation_of(site, 7);
@@ -206,8 +203,7 @@ fn one_contract_atom_leaves_a_small_pool_usable() {
         world.trader("tom", 1_000 * USDC);
         world.priced_round(&p);
         for k in [p.portfolio, portfolio_of("tom")] { world.refresh(&p, k); }
-        let ix = world.ix_trade(&p, "tom", true, false, 1);
-        world.must(&[compute_limit(1_400_000), ix], &[&wallet("tom")]);
+        world.trade(&p, "tom", true, false, 1);
         for amount in [100_000u64, USDC] {
             let mut pool = world.clone();
             let had = pool.money_of("bob");

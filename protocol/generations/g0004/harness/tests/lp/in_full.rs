@@ -36,6 +36,8 @@ fn a_position_opened_around_an_execution_does_not_end_a_request_in_full() {
         let largest = world.capacity(&p);
         for (opens, part_of) in [(1, 50), (1, 10), (1, 1), (2, 1)] {
             let mut pool = world.clone();
+            // The openings add to the pool, so their mark is checked in this slot.
+            pool.mark_checked(&p);
             let quantity = largest / part_of;
             let mut ixs = vec![compute_limit(1_400_000)];
             for _ in 0..opens { ixs.push(pool.ix_trade(&p, "tom", true, false, quantity)); }
@@ -70,6 +72,7 @@ fn the_smallest_position_does_not_end_a_request_for_all_shares() {
     let before = world.left_behind(&p, request);
     for _ in 0..5 {
         let mut pool = world.clone();
+        pool.mark_checked(&p);
         let ixs = [compute_limit(1_400_000), pool.ix_trade(&p, "tom", true, false, 1), pool.ix_execute(&p, request), pool.ix_trade(&p, "tom", false, true, 1)];
         let out = send(&mut pool, &[&wallet("tom")], &ixs);
         assert!(out.matches(&Expect::Code("Wrapper", ERR_NOT_FREE)), "{} {}", out.error, out.program);
