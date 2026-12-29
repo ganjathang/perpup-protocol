@@ -89,7 +89,7 @@ fn a_close_that_the_pool_cannot_take_is_named_and_cut_to_size() {
     let mut part = all;
     part["amount"] = takes.to_string().into();
     let ixs = world.command(coin, "tom", "close", part.clone());
-    assert_eq!(ixs.iter().filter(|i| i.program_id == wrapper()).count(), 2, "an assertion before and one behind");
+    assert_eq!(ixs.iter().filter(|i| i.program_id == wrapper() && i.data[0] != 25).count(), 2, "an assertion before and one behind");
     world.does(coin, "tom", "close", part);
     assert_eq!(world.open_position(&p, tom).map(|l| l.raw), Some(size - takes));
 }

@@ -223,6 +223,42 @@ fn a_program_wallet_opens_an_account_pays_in_trades_and_withdraws() {
     assert_eq!(records[0], records[1], "the plain key and the program wallet end the same");
 }
 
+/// The same on a price account that the price program made: each fill has the look, the record, the crank and, where
+/// it adds, the matcher's check ahead of the wallet's own instruction.
+#[test]
+fn a_program_wallet_opens_and_closes_on_a_real_pool_price() {
+    let (mut world, p, rp) = World::real_graduated();
+    world.trader("bob", 1_000 * USDC);
+    let holder = world.holder(None, Kind::Program);
+    world.opens_account(holder);
+    let paid = 1_000 * USDC;
+    let ix = core_ix([&[6][..], &paid.to_le_bytes()].concat(), world.collateral_accounts(holder));
+    world.does("pay in collateral", holder, &[], ix, &[]);
+    let quantity = world.capacity(&p) / 16;
+    let out = world.real_fill(&p, &rp, "bob", false, 2 * quantity, true);
+    measured_real("another trader opens short", &out);
+    for (label, buys, adds) in [("program wallet opens long", true, false), ("program wallet closes, adding to the pool", false, true)] {
+        world.pass(1);
+        let mut before: Vec<Instruction> = world.current(&p, &rp).into();
+        if adds { before.push(world.ix_check(&p)); }
+        for k in [p.portfolio, holder.portfolio()] {
+            if world.position(&p, k).is_some() { before.push(world.ix_refresh(&p, k)); }
+        }
+        let limit: u64 = if buys { 1_000_000_000_000 } else { 1 };
+        let trade = core_ix([&[23, 0, u8::from(buys)][..], &quantity.to_le_bytes(), &limit.to_le_bytes()].concat(),
+            vec![r(dex()), w(holder.portfolio()), rs(holder.address()), w(p.portfolio), r(matcher_program()), w(p.matcher), r(INSTRUCTIONS), w(p.market)]);
+        world.does(label, holder, &before, trade, &[]);
+    }
+    assert!(world.position(&p, holder.portfolio()).is_none_or(|l| l.raw == 0));
+    let mut accounts = world.collateral_accounts(holder);
+    accounts.push(r(p.market));
+    let out = world.booked(holder);
+    let cash = world.tokens(holder.quote());
+    let ix = core_ix([&[7][..], &out.to_le_bytes()].concat(), accounts);
+    world.does("program wallet is paid out", holder, &[], ix, &[]);
+    assert_eq!((world.booked(holder), world.tokens(holder.quote())), (0, cash + out));
+}
+
 #[test]
 fn a_program_wallet_joins_the_pool_with_a_funded_request() {
     let (base, p) = World::graduated();

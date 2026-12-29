@@ -69,4 +69,5 @@ include!("graduation/publisher.rs");
 include!("graduation/world.rs");
 include!("graduation/build.rs");
 include!("lp/world.rs");
+include!("lp/real.rs");
 include!("wallet/cases.rs");
