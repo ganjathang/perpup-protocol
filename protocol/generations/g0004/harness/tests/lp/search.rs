@@ -33,7 +33,7 @@ struct Found { seed: u64, steps: u64, refused: u64, flat: u64, moved: u64, liqui
     /// and the least that those who only have shares gained, with one price.
     pool_flat: i128, pool_moved: i128, others_flat: i128,
     /// Steps with shares, and what came of them; runs that ended with every share paid out.
-    share_steps: u64, deposits: u64, redemptions: u64, checked: u64, parts: u64, left: u64, paid: (u64, u64),
+    share_steps: u64, deposits: u64, redemptions: u64, checked: u64, full: u64, parts: u64, returned: u64, left: u64, paid: (u64, u64),
     /// Requests executed, and those that were not compared because they were deposits.
     executed: u64, deposit_skips: u64,
     /// The same at the end of the run, when everybody has closed.
@@ -221,6 +221,11 @@ impl Searcher<'_> {
         let (prices, settles, shares) = (self.found.seed % 2 == 0, self.draw.below(3), self.draw.below(3) > 0);
         for _ in 0..steps {
             if !self.active() { break; }
+            if shares && self.draw.below(20) == 0 {
+                self.squeezes(prices);
+                if self.active() && (settles == 0 || settles == 1 && self.draw.below(6) == 0) { self.settle(); }
+                continue;
+            }
             if shares && self.draw.below(4) == 0 {
                 match self.draw.below(8) {
                     0..=3 => { self.requests(); if self.draw.below(2) == 0 { self.executes(); } }
@@ -271,7 +276,7 @@ fn searcher(start: &World, p: Pool, bps: u16, seed: u64) -> Searcher<'static> {
     let paid = i128::from(world.tokens(vault())) * PARTS;
     for user in people { let money = draw.of(&[5, 14, 40, 1_000, 100_000]); world.trader(user, money * USDC); world.share_account(user, world.share_mint(&p)); }
     let found = Found { seed, steps: 0, refused: 0, flat: 0, moved: 0, liquidations: 0, takeovers: 0, crossed: 0, ended: false, marks: (u64::MAX, 0), wound_down: false, best_step: i128::MIN, worst_step: 0,
-        pool_low: 0, pool_flat: i128::MAX, pool_moved: i128::MAX, others_flat: i128::MAX, share_steps: 0, deposits: 0, redemptions: 0, checked: 0, parts: 0, left: 0, executed: 0, deposit_skips: 0, paid: (0, 0), traders_high: 0, pool_end: 0, traders_end: 0 };
+        pool_low: 0, pool_flat: i128::MAX, pool_moved: i128::MAX, others_flat: i128::MAX, share_steps: 0, deposits: 0, redemptions: 0, checked: 0, full: 0, parts: 0, returned: 0, left: 0, executed: 0, deposit_skips: 0, paid: (0, 0), traders_high: 0, pool_end: 0, traders_end: 0 };
     let mut search = Searcher { world, p, draw, people, shares: Shares::default(), found, pool: 0, traders: 0, since: Interval::default(), bps, all: 0, astray: 0, planted: None };
     search.all = paid + search.outside();
     (search.since.base, search.since.total) = (paid, i128::from(search.world.total(&p)));
@@ -325,8 +330,10 @@ fn no_order_of_trades_pays_the_traders_at_one_price() {
             count(|f| f.crossed), count(|f| f.ended.into()));
         println!("[search]   marks from {} to {}, {} markets wound down", found.iter().map(|f| f.marks.0).min().unwrap(), found.iter().map(|f| f.marks.1).max().unwrap(),
             count(|f| f.wound_down.into()));
-        println!("[search]   {} steps with shares: {} deposits, {} redemptions, {} requests held against the rule, {} of them paid in part; {} runs with every share paid out; {} payments to holders after a close and {} after a wind-down as calculated",
-            count(|f| f.share_steps), count(|f| f.deposits), count(|f| f.redemptions), count(|f| f.checked), count(|f| f.parts), count(|f| f.left), count(|f| f.paid.0), count(|f| f.paid.1));
+        println!("[search]   {} steps with shares: {} deposits, {} redemptions, {} requests held against the rule; {} runs with every share paid out; {} payments to holders after a close and {} after a wind-down as calculated",
+            count(|f| f.share_steps), count(|f| f.deposits), count(|f| f.redemptions), count(|f| f.checked), count(|f| f.left), count(|f| f.paid.0), count(|f| f.paid.1));
+        println!("[coverage] redemptions: {} paid in full, {} in part, {} returned", count(|f| f.full), count(|f| f.parts), count(|f| f.returned));
+        assert!(seeds < SEARCH[1] || steps < SEARCH[2] || count(|f| f.parts) > 0, "{bps} basis points: no redemption was paid in part");
         println!("[coverage] {} requests executed: {} compared with the rule, {} not compared, all of them deposits",
             count(|f| f.executed), count(|f| f.checked), count(|f| f.deposit_skips));
         assert_eq!(count(|f| f.executed), count(|f| f.checked) + count(|f| f.deposit_skips), "a comparison was skipped without a reason");
