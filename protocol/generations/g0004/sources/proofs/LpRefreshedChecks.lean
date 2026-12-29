@@ -2,7 +2,7 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Runs of `RefreshIfStale` in states built from bytes, evaluated by `#guard`: tests, not proofs. With a mark of an earlier slot it
+  Runs of `RefreshIfStale` in states built from bytes, evaluated by `#guard`: tests, not proofs, except the theorem at the end. With a mark of an earlier slot it
   calls the adapter once and the market has a new mark; with a mark of this slot it calls nobody. Every other account stays as it
   is. A market or an adapter that is none is refused.
 -/
@@ -45,5 +45,17 @@ def ends (s : SvmState) (mark : UInt64) (calls : Nat) : Bool :=
 #guard !accepted (refreshIfStale arr ((asked 1000).writeU64 (base 0 + 40) 1))
 #guard !accepted (refreshIfStale arr ((asked 1000).writeU64 (base 0 + 80) portfolioSize))
 #guard !accepted (refreshIfStale arr ((asked 1000).writeU64 (arr + 8 * 3) (base 1)))
+
+/-! ### The premises can be met (proved) -/
+
+/-- The premises of `refresh_spares` and `refresh_calls` about the entry hold together in a state of bytes. That a run is accepted
+    is evaluated above, in another state. -/
+theorem refreshing_met : PerpUpG0003.Payment.Input listed arr 5 ∧ 1000 ≤ listed.stackSp.toNat ∧
+    CallFrame.Spaced CurveChecks.room listed arr 5 ∧ CallFrame.Lengths CurveChecks.room listed arr 5 := by
+  have m : LpRequested.Entry CurveChecks.room listed arr CurveChecks.prog := (LpRequestChecks.request_met 0).1
+  generalize listed = s at m ⊢
+  have i := m.input
+  refine ⟨⟨i.low, by have := i.high; omega, fun j l => i.acc j (by omega), fun j k l l' => i.apart j k (by omega) (by omega)⟩,
+    by have := m.stack; omega, fun j k l l' => m.spaced j k (by omega) (by omega), fun j l => m.lens j (by omega)⟩
 
 end PerpUpG0004.LpRefreshedChecks
