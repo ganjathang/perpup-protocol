@@ -5,7 +5,7 @@
 
 /// Slots since the last price of the market, and what was done to the market then.
 fn ages() -> [(&'static str, u64); 8] {
-    [("fresh", 10), ("over a minute", generation_4_harness::slots_in(120)), ("outage", 3_500), ("at the bound", 9_000),
+    [("fresh", 10), ("over a minute", generation_4_harness::slots_in(120).max(300)), ("outage", 3_500), ("at the bound", 9_000),
     ("past the bound", 9_001), ("after the expiry", 412_000), ("ending", 9_001), ("resolved", 9_001)]
 }
 /// What a row expects at each of `ages`: `ok`, or the first letter of the program that refuses, and its code.

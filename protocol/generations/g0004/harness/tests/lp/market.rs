@@ -206,7 +206,7 @@ fn an_old_market_takes_no_deposit_and_a_winding_one_returns_requests() {
     let join = world.requests_deposit(&p, &deposit("alice", USDC));
     world.pass(120);
     world.next_round(&p, 50_000_000);
-    world.pass(3_700);
+    world.pass(3_700.max(generation_4_harness::seconds_of(9_001)));
     world.next_round(&p, 50_000_000);
     let ix = world.ix_execute(&p, join);
     let out = send(&mut world.clone(), &[], &[compute_limit(1_400_000), ix]);

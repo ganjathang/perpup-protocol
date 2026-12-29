@@ -103,7 +103,7 @@ fn after_a_silence_the_exit_client_brings_the_pool_price_back_itself() {
         looks += 1;
         assert!(looks < 20, "the price does not come back");
         assert_eq!(world.contracts_of(&p, "alice"), quantity);
-        world.pass(7);
+        world.pass(between_looks());
     };
     println!("[real] after a silence of the pool source: the close is taken after {looks} looks of the client, 7 s apart");
     assert!(looks >= 8, "a silent source takes additions after eight samples: {looks}");
@@ -139,7 +139,7 @@ fn a_fall_through_real_swaps_and_looks_is_liquidated_and_paid_out() {
     while world.u(rp.price, 16) > spot + spot / 200 || world.mark(&p) > spot + spot / 100 {
         rounds += 1;
         assert!(rounds < 600, "the mark does not arrive: {} of {spot}", world.mark(&p));
-        world.pass(7);
+        world.pass(between_looks());
         let ixs = world.current(&p, &rp);
         world.must(&ixs, &[]);
         // What the pool pays for a sale that adds to it, against its source, while the record is behind.
@@ -288,7 +288,7 @@ fn an_execution_in_a_cranked_slot_goes_without_its_own_price_steps() {
     // the next look holds the fall back, the one behind it publishes it
     world.dump(&rp, p.site.mint, 300);
     world.looks(&rp, 1);
-    world.pass(7);
+    world.pass(between_looks());
     let cranked = [world.ix_record(&p), world.ix_bring(&p)];
     world.must(&cranked, &[]);
     let mark = world.u(rp.price, 73);

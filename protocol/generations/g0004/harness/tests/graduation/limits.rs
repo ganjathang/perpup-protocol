@@ -300,8 +300,7 @@ fn the_first_failing_check_answers() {
     other.graduate.accounts[12].pubkey = Pool::new(site_a(), 8).market;
     refused(&reserved, &other.ixs(), &[], "Wrapper", ADDRESS);
     // A slot later the evidence answers, before the ceiling that it would also miss.
-    reserved.pass(61);
-    reserved.pass(61);
+    for _ in 0..2 { reserved.pass(61.max(generation_4_harness::seconds_of(144) + 1)); }
     let mut stale = reserved.graduation();
     refused(&reserved, &stale.ixs(), &[], "Wrapper", EVIDENCE);
     // A ceiling out of bounds answers before a capacity of zero.

@@ -110,7 +110,8 @@ From the public source (`raydium-io/raydium-amm`) and Mainnet accounts (`harness
 
 `harness/tests/price/replay.rs`, proposed values, **synthetic reserves**, a look every 4 slots, price 1.0 before. A
 sample needs 16 slots and 4 whole seconds of the cluster's clock, so the slot counts below follow the speed of the
-cluster. At 0.216 s a slot, where a sample comes every 18 to 19 slots:
+cluster. The table is that schedule at 0.216 s a slot: with a look every 4 slots a sample comes every 16 or 20 slots.
+(With a look in every slot it would come every 18 to 19.)
 
 | Pool | Published price | Not settled |
 | --- | --- | --- |

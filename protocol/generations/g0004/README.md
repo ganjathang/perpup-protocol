@@ -77,7 +77,7 @@ the speed of the cluster. The programs do not change with it. At about 0.216 sec
 
 Limits in seconds, such as the 60 seconds of a publication or the ten minutes before a frozen curve reopens, are read
 from the cluster's clock and do not depend on the slot time. The harness moves both together: `PERPUP_SLOT_MS` sets
-the milliseconds of a slot, 216 without it.
+the milliseconds of a slot, from 150 to 600, and 216 without it.
 
 ## Graduation in two steps
 

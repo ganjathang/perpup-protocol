@@ -67,7 +67,8 @@ fn guidance_without_a_later_price() {
 fn guidance_with_a_price_for_the_request() {
     let (mut world, p, made) = asked();
     let coin = Coin { pool: p };
-    world.pass(200);
+    // well before the window's end, by the slots and by the minute that a price holds
+    world.pass(200.min(generation_4_harness::seconds_of(1_499) - 100));
     world.priced_round(&p);
     let posted = world.now();
     assert_eq!(world.agrees(coin, "priced"), told("execute", None));

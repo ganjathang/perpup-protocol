@@ -21,6 +21,9 @@ fn measured_real(label: &str, out: &Outcome) {
     assert!(out.bytes <= 1_232, "{label}: {} bytes", out.bytes);
 }
 
+/// The seconds from a look to the next that is a sample: 7, or longer where 16 slots take that long.
+fn between_looks() -> i64 { 7.max(generation_4_harness::seconds_of(16) + 1) }
+
 impl World {
     fn put_input(&mut self, at: Address, owner: Address, data: Vec<u8>) {
         self.sim.set_constructed(at, Account { lamports: self.rent(data.len()), data, owner, executable: false, rent_epoch: 0 });
@@ -75,7 +78,7 @@ impl World {
     #[track_caller]
     fn looks(&mut self, rp: &RealPool, count: u32) {
         for _ in 0..count {
-            self.pass(7);
+            self.pass(between_looks());
             let look = self.ix_look(rp);
             self.must(&[look], &[]);
         }

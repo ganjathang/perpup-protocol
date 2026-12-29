@@ -101,8 +101,9 @@ in this market. It leaves out the rounding of a side that was cut, additional ma
   refused. The trader then takes a smaller amount, needs another counterparty, waits for the pool's position to shrink or
   for more money in the pool. A fill that reduces the pool needs none of this.
 - **A price that is known before the mark reaches it can be traded on.** The pool loses at most its position times the
-  move. The half-spread and the gap stand against it; at 30 basis points and Core steps of 75, one step pays where the
-  gap does not show it, as with a Pyth price or a market that the pool's source has moved away from without a look.
+  move. The half-spread and the gap stand against it, and Core moves the mark by at most 75 basis points a step. Before
+  fees, a fill that opens costs at least 50 basis points on Pyth and one that reduces 30; on a pool price each costs at
+  least 30, and the opening also the gap, which does not show a move of the pool's source since the last look.
   After a pause of the price updates additions wait for a publication of at most 60 seconds (Pyth: 120), and after a
   silence of a pool source also for 8 samples. Fills that reduce the pool are quoted on the last mark until it is older
   than the market's staleness limit, 9,000 slots.
@@ -112,8 +113,8 @@ in this market. It leaves out the rounding of a side that was cut, additional ma
   most 0.54 percent of what was paid, plus rounding, as long as nothing but the splitter's own spread changes the pool's
   money. Outside that the bound does not apply: gains that become payable between two pieces raise the capacity too, and on
   a side that was cut the pieces do not end at the same position as one fill. From a capacity of `maxOi` on the knee
-  stands still. Closing 200 contracts into a flat pool with a capacity of 100 pays 4.445 in one fill and in 100 pieces;
-  closing 10 at a capacity of 5, a twentieth of `C0`, pays 0.03225 in one fill and 0.0322493 in 100.
+  stands still. Closing 200 contracts into a flat pool with a capacity of 100 pays 4.645 in one fill and 4.63029 in 100
+  pieces; closing 10 at a capacity of 5, a twentieth of `C0`, pays 0.04225 in one fill and 0.0422475 in 100.
 - **The band is counted in whole basis points of the mark,** which at a very small mark is narrower than Core's.
 
 ## What replaces the protections of the released matcher

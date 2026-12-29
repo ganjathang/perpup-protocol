@@ -21,8 +21,9 @@ struct Model {
     gap: u64,
     calm: u64,
     settled: u64,
-    /// The slots of the samples.
+    /// The slots of the samples, and `M` after each.
     samples: Vec<u64>,
+    marks: Vec<u64>,
     /// The slots of the look that first took the flag and of the one that first gave it back.
     lost: u64,
     back: u64,
@@ -31,7 +32,7 @@ struct Model {
 impl Model {
     fn of(s: Seen) -> Self {
         Model { mark: s.mark, pending: s.pending, slot: s.pending_slot, time: s.pending_time as i64, gap: s.gap,
-            calm: s.calm, settled: s.settled, samples: Vec::new(),
+            calm: s.calm, settled: s.settled, samples: Vec::new(), marks: Vec::new(),
             lost: 0, back: 0 }
     }
 
@@ -52,6 +53,7 @@ impl Model {
             self.mark = value.clamp(m - most, m + most);
             (self.gap, self.pending, self.slot, self.time) = (value.abs_diff(self.mark), spot, slot, time);
             self.samples.push(slot);
+            self.marks.push(self.mark);
         } else {
             self.pending = closer;
         }
@@ -86,6 +88,12 @@ struct Run {
     model: Model,
 }
 
+/// The most slots between two samples of an account that is looked at every 4: the first look by which the slots and
+/// the seconds of the rest have both passed.
+fn between_samples() -> u64 {
+    u64::from(WORKING.rest_slots).max(slots_in(WORKING.rest_seconds.into())).next_multiple_of(4)
+}
+
 impl Run {
     /// A warmed up account at a price of 1.
     fn warm() -> Self {
@@ -94,8 +102,8 @@ impl Run {
         let price = w.init(&pool, 0, WORKING).unwrap();
         let model = Model::of(w.seen(price));
         let mut run = Run { w, pool, price, start: 0, model };
-        // 90 samples seed the account, each at most `rest` slots after the one before
-        for _ in 0..600 {
+        // 90 samples seed the account; the sample more is for the one that the start was not ready for
+        for _ in 0..91 * between_samples() / 4 {
             run.w.wait(4);
             run.set(P);
             run.w.refresh(run.price, &run.pool, None).unwrap();
@@ -181,11 +189,13 @@ fn silence_and_recovery() {
     r.w.refresh(r.price, &r.pool, None).unwrap();
     r.model.restart(r.w.slot, r.w.time, spot);
     r.model.samples.clear();
+    r.model.marks.clear();
     println!("{}", r.line(spot));
     let s = r.w.seen(r.price);
     assert_eq!((s.settled, s.gap, s.price, s.run), (0, 100_000, P, 0));
     let (mut first, mut settled) = (None, None);
-    for _ in 0..200 {
+    // 27 samples are needed, and two more to spare
+    for _ in 0..29 * between_samples() / 4 {
         let s = r.look(4, spot);
         let at = r.w.slot - r.start - 1_000;
         if first.is_none() && s.posted_slot == r.w.slot {
@@ -224,7 +234,8 @@ fn fall(label: &str, seconds: u64) -> (Fall, Run, u64) {
     println!("[replay] a fall of 20% in {label} ({slots} slots of {} ms)", slot_ms());
     let (mut reached, mut widest, mut unsettled, mut settled) = (0, 0, 0, 0);
     let mut at = 0;
-    while at < slots + 1_500 {
+    // the 51st sample is the last that a fall is measured by
+    while at < slots + 55 * between_samples() {
         at += 4;
         let spot = P - P / 5 * at.min(slots) / slots;
         let s = r.look(4, spot);
@@ -253,10 +264,14 @@ fn a_fall_of_20_percent_in_30_seconds() {
     // the step of 50 basis points per sample holds the price back: the first sample sees the pool of before, 45 full
     // steps reach the end, the 44th is the first within 1 percent and the 51st the eighth such in a row
     let (out, r, slots) = fall("30 seconds", 30);
-    // the widest gap is at the first look at the end of the fall
-    let end = slots.next_multiple_of(4);
-    let steps_by_then = r.model.samples.iter().filter(|&&s| s - r.start <= end).count() - 1;
-    let widest_bps = (after(steps_by_then, false) - P * 8 / 10) * 10_000 / (P * 8 / 10);
+    // at each look, M as the rule has it from the samples so far, over the pool of that look
+    let widest_bps = (1..=(slots + 1_500).div_ceil(4)).map(|look| {
+        let at = 4 * look;
+        let taken = r.model.samples.iter().filter(|&&s| s - r.start <= at).count();
+        let mark = taken.checked_sub(1).map_or(P, |last| r.model.marks[last]);
+        let spot = P - P / 5 * at.min(slots) / slots;
+        mark.saturating_sub(spot) * 10_000 / spot
+    }).max().unwrap();
     assert_eq!(out, Fall { unsettled: r.flag().0, reached: r.sample(46), widest_bps, settled: r.sample(51) });
     assert_eq!(r.flag(), (out.unsettled, out.settled));
 }
@@ -269,7 +284,15 @@ fn a_fall_of_20_percent_in_10_minutes() {
     let spot = |slot: u64| P - P / 5 * (slot - r.start).min(slots) / slots;
     let reached = r.model.samples.windows(2).find(|w| spot(w[0]) <= P * 8 / 10 * 1_001 / 1_000).unwrap()[1];
     assert_eq!(out.reached, reached - r.start);
-    assert!(out.widest_bps < 100, "{out:?}");
+    // A sample takes the look closest to M, which in a fall is the oldest: M stands on the pool of the sample before
+    // the last one. So the gap is widest at the last look before a sample: what the pool fell since two samples back
+    let widest = |w: &[u64]| (spot(w[0]) - spot(w[2] - 4)) * 10_000 / spot(w[2] - 4);
+    let samples: Vec<u64> = std::iter::once(r.start).chain(r.model.samples.iter().copied()).collect();
+    assert_eq!(out.widest_bps, samples.windows(3).map(widest).max().unwrap(), "{out:?}");
+    let known = [(150, 32), (216, 32), (400, 46), (600, 69)];
+    if let Some(&(_, bps)) = known.iter().find(|&&(ms, _)| ms == slot_ms()) {
+        assert_eq!(out.widest_bps, bps);
+    }
 }
 
 #[test]
@@ -316,11 +339,9 @@ fn a_price_30_percent_up_for_two_minutes() {
     println!("  highest published: {most}, unsettled at +{unsettled}, settled at +{settled}");
     // every sample but the first, which sees the pool of before, moves M up until the pool is back
     let steps_up = r.model.samples.iter().filter(|&&s| s - r.start <= up).count() - 1;
-    // the first sample after it has a look on either side of M and leaves M; then down until within 1 percent, and
-    // eight samples in a row from the first such one
+    // when M is back within 1 percent depends on which looks fall between two samples: the flag is the rule's
     let top = after(steps_up, true);
-    let down = (1..).find(|&n| (0..n).fold(top, |m, _| m - m / 200) <= P + P / 100).unwrap();
-    assert_eq!((most, unsettled, settled), (top, r.flag().0, r.sample(steps_up + 2 + down + 7)));
+    assert_eq!((most, unsettled, settled), (top, r.flag().0, r.flag().1));
     steps(most, steps_up as i32, true);
     assert_eq!(r.w.seen(r.price).price, P);
 }

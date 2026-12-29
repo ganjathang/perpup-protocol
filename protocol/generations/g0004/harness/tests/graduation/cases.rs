@@ -198,8 +198,8 @@ fn stale_missing_or_newer_evidence_moves_nothing() {
     let mut without = g.clone();
     // Old: past the slot bound of the policy.
     let mut stale = world.clone();
-    stale.pass(61);
-    stale.pass(61);
+    // and past its 60 seconds
+    for _ in 0..2 { stale.pass(61.max(generation_4_harness::seconds_of(144) + 1)); }
     let out = refused(&stale, &without.ixs(), &[], "Wrapper", EVIDENCE);
     assert!(out.calls.is_empty());
     // Missing: a price account of another mint.
