@@ -103,7 +103,8 @@ async function redemptionFields(limits, quote) {
     acceptsNothing: (flags & REDEEM_FLAGS.acceptZero) !== 0,
     forAllRequestedShares: {leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit},
     exitFeeBps: REDEEM_EXIT_FEE_BPS};
-  if (!partial) signed.waiting = 'While not all of it is free, the request waits, at most 1,500 slots. You can end it by executing it. '
+  if (!partial) signed.waiting = 'While not all of it is free, the request waits, at most 1,500 slots. It is paid in full once enough is free and the signed limits hold. '
+    + 'You can end it by executing it. '
     + 'Anyone can return it once a full payment would miss a signed limit, once those slots are over or the market stops running.';
   if (partial) signed.partialFillRule = 'Multiply each signed limit by shares burned / shares requested. '
     + 'Round the least payment up and the largest unpaid gain given up down.';

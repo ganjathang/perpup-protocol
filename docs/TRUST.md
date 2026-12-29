@@ -78,13 +78,14 @@ Harness runs with the built programs; they show the run states and nothing else 
   deposits of others or the resolution free more; a position that grows can leave nothing free. By default a request is
   in full or nothing; taking a part is your choice. An exit fee of 0.2% of the payment stays in the pool, but not for
   the last shares and not after the resolution. The reserve limits what can leave, not what can be lost. While not all
-  of a request in full or nothing is free, it waits, at most 1,500 slots. Once enough is free, an execution by anyone pays
-  it in full. Before that its owner can end it by executing it, anyone can return it once a full payment would miss a
+  of a request in full or nothing is free, it waits, at most 1,500 slots. Once enough is free and its signed limits
+  hold, an execution by anyone pays it in full. Before that its owner can end it by executing it, anyone can return it once a full payment would miss a
   signed limit, and anyone can return it once those slots are over or the market stops running.
 - **A deposit signs the most that leaving at once may cost** ([rule](../protocol/generations/g0004/README.md#the-pools-shares)).
   The figure covers the unpaid gain, the buffer and the exit fee at the values of the execution; above it, the whole
   deposit goes back. With `--slippage`, 3 percent by default, the exit client builds no deposit while the pool needs
-  more; an explicit `--max-loss` is signed as given. The figure does not cover trading results, later changes of the pool's value, or whether the money is free
+  more. If it cannot read the pool's value, it signs amount times slippage without this check, and the program holds that
+  limit. An explicit `--max-loss` is signed as given. The figure does not cover trading results, later changes of the pool's value, or whether the money is free
   when you want it. Anyone can send a waiting deposit back by giving to the buffer, which the gift stays in.
 - In a running market, pricing a deposit or redemption needs a fresh, usable FEED round newer than the request, even when the pool is flat. If the pool holds a position, the round must also match Core's mark ([execution](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpExecute.lean), [check](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpMarket.lean)). A FEED outage can therefore stop this pricing while the matcher still quotes openings on the stored mark, until that mark is 9,000 slots old.
 - Shares paid out in a running market give up their part of the pool's unpaid gain and of the market's buffer. Before you sign a redemption request or its priced execution, the exit client shows the mode (in full or nothing, or take what is free), the least payment and the largest unpaid gain given up for all requested shares, and an estimate at the current mark: the shares burned and kept, the payment, the exit fee, the unpaid gain and buffer given up, and both limits in proportion to the shares burned. Where burning the last shares would leave money in the pool, the estimate names the shares to keep as plain fields (`sharesToKeep`, `sharesToKeepCapped`). If it cannot estimate, it says why. `maxForfeit` bounds the unpaid gain in proportion to the burned shares. The buffer given up has no signed limit. Shares that stay keep their part ([summary](../protocol/generations/g0004/client/summary.mjs), [pool values](../protocol/generations/g0004/client/pool-values.mjs)).

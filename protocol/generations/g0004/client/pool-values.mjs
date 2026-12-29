@@ -214,11 +214,14 @@ export function givenUp({total, equity, profit, buffer}, shares) {
 /**
  * The least `maxForfeit` that the program accepts for `shares` now. It compares what all of them would give up, also
  * while a request in full or nothing waits; where a part is taken (`takeFree`), that part's figure at the rate of all.
+ * Null where a part is to be taken and nothing is free: the shares come back and no figure is compared.
  */
 export function forfeitToSign(values, {shares, flags}) {
   const {total, equity, available} = values;
   const burned = equity === 0n ? shares : smaller(shares, available * total / equity);
-  const part = (flags & REDEEM_FLAGS.takeFree) !== 0 && burned > 0n && burned < shares;
+  const takesPart = (flags & REDEEM_FLAGS.takeFree) !== 0;
+  if (takesPart && burned === 0n) return null;
+  const part = takesPart && burned < shares;
   return part ? up(givenUp(values, burned).unpaidProfit * shares, burned) : givenUp(values, shares).unpaidProfit;
 }
 

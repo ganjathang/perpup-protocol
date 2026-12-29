@@ -84,9 +84,11 @@ async function redemptionFigures(site, node, wallet, pool, shares, flags) {
   const {values, reason} = await currentPoolValues(site, node, wallet, pool);
   if (!values || shares === 0n || shares > values.total) return reason ?? 'the requested shares are outside the current supply';
   const {burned, kept, pay, fee, waits} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
+  const forfeit = forfeitToSign(values, {shares, flags});
+  if (forfeit === null) return 'nothing is free now: executed like this, the shares come back, whatever --max-forfeit says';
   const rest = waits ? '. Not all of it is free: the request waits, at most 1,500 slots, and you can end it with execute'
     : kept === 0n ? '' : `. ${burned} of the shares are free now, ${kept} stay yours`;
-  return `now ${burned} shares pay ${pay}, exit fee ${fee}; --max-forfeit ${forfeitToSign(values, {shares, flags})} now${rest}`;
+  return `now ${burned} shares pay ${pay}, exit fee ${fee}; --max-forfeit ${forfeit} now${rest}`;
 }
 
 /** `--slippage` in percent, with at most two decimals. */

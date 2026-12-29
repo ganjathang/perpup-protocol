@@ -361,8 +361,9 @@ shares. Nothing is locked, set aside or settled later.
 be lost; if the execution finds more, the whole deposit goes back.
 
 - The client signs the amount times one setting, the slippage, 3 percent unless changed (`--slippage`, or an exact
-  `--max-loss`). With `--slippage` it builds no deposit while the pool needs
-  more, and says how much; an explicit `--max-loss` is signed as given.
+  `--max-loss`). With `--slippage` or its default it builds no deposit
+  while the pool needs more, and says how much. If it cannot read the pool's value, it signs amount times slippage
+  without this check, and the program holds that limit. An explicit `--max-loss` is signed as given.
 - The figure covers the unpaid gain, the buffer and the exit fee, at the values of the execution. Money that is added to
   the buffer after the signature counts.
 - It does not cover what happens afterwards: the pool's trading results move what a share is worth. Nor does it say when
@@ -386,7 +387,7 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
 - A request is **in full or nothing** unless its flags say otherwise: `2` takes what is free, `1` accepts a payment of
   nothing, `3` both.
 - While not all of it is free, a request in full or nothing **waits**, at most the 1,500 slots of the pricing window.
-  Once enough is free, an execution by anyone pays it in full, within its limits. Before that, its holder can end it by
+  Once enough is free and its limits hold, an execution by anyone pays it in full. Before that, its holder can end it by
   executing it, and the shares come back. A limit that a payment for all asked shares would miss sends them back whoever
   executes, and so does the end of the window or of the running market. Any other execution fails and changes nothing.
 - `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion. The least
@@ -752,7 +753,7 @@ position: the worst price you accept.
 - `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times `--slippage`,
   in percent and 3 by default, or `--max-loss`. See [the pool's shares](#the-pools-shares).
 - A g0004 redemption request uses `--flags 0` by default and burns the requested shares only if it can pay in full;
-  until then it waits. `--flags 2` takes what is free and sends the remaining shares back. `--flags 1` accepts a payment of zero, and
+  until it can, it waits, at most 1,500 slots. `--flags 2` takes what is free and sends the remaining shares back. `--flags 1` accepts a payment of zero, and
   `--flags 3` combines both options. State `--min` and `--max-forfeit` for the whole request. The program applies the
   same rates to the part it burns. Nothing is locked. In g0003, `--flags 4` is the all-or-nothing default, `0` allows locking,
   `1` allows locking and accepts zero, and `5` accepts zero without locking. Lots belong to g0003.
