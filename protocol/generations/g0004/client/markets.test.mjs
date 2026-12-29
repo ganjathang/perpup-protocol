@@ -979,6 +979,20 @@ test('a redemption preview takes the pool and its market from the same simulatio
   assert.notDeepEqual(await preview(recorded, later), await preview(recorded, recorded));
 });
 
+test('a holding shows the mark that its pool figures were computed with', async () => {
+  const {accounts, markets: [selected], node} = world({graduated: true});
+  fundPosition(accounts, selected, 240n);
+  const simulate = node.simulate;
+  node.simulate = (instructions, wallet, addresses) => {
+    if (!addresses.includes(selected.maker)) return simulate(instructions, wallet, addresses);
+    const moved = Buffer.from(accounts.get(selected.market).data);
+    moved.writeBigUInt64LE(25_000_000n, 280);
+    return {code: null, accounts: addresses.map(address => (address === selected.market ? moved : accounts.get(address).data))};
+  };
+  const row = (await holdings(COIN, node, WALLET)).find(found => found.holding === 'pool shares' && found.market === selected.market);
+  assert.equal(row.liquidity.markPrice, 25_000_000n);
+});
+
 test('a price limit is named as the reason also where the whole packet with its price steps is too large', async () => {
   const told = [];
   for (let extra = 0; extra <= 6; extra += 1) {

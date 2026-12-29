@@ -186,3 +186,36 @@ fn at_the_largest_mark_nothing_is_free_while_anything_is_open() {
         assert_eq!((world.tokens(quote_of("alice")), world.capital(&p), world.held(&p, "alice")), (cash, money, all), "{side} {ceiling}");
     }
 }
+
+/// The reserve of the pool's own position takes the largest word where its multiple does not fit. It alone counts beside
+/// a part for the open sides that is smaller, so the state is written into the accounts: a position of the largest sizes
+/// beside one open contract per side, and money to cover its margin.
+#[test]
+fn the_reserve_of_the_own_position_does_not_shrink_at_the_largest_values() {
+    const FIRST_VALUE_TOO_LARGE: u64 = 5_539_562_784_898;
+    const MONEY: u64 = 10_000_000_000_000_000_000;
+    let (mut world, p) = World::graduated();
+    world.trader("dana", 1_000 * USDC);
+    world.priced_round(&p);
+    world.trade(&p, "dana", true, false, world.capacity(&p) / 10);
+    let request = world.requests_redemption(&p, &Redemption { flags: ACCEPT_ZERO | TAKE_FREE, ..redemption("carol", world.held(&p, "carol")) });
+    world.priced_round(&p);
+    let held = world.position(&p, p.portfolio).expect("a position");
+    let (leg, side) = (pfl::LEGS + usize::from(held.place) * pfl::LEG, 8 * usize::from(held.side - 1));
+    world.patch_u64(p.market, mkt::MARK, 1_000_000_000_000);
+    world.patch_u64(p.price(), 73, 1_000_000_000_000);
+    for at in [320, 328] { world.patch_u64(p.market, at, 1); }
+    for at in [248, 256, mkt::REWARD, 336, 344] { world.patch_u64(p.market, at, 0); }
+    let k = world.u(p.market, 304 + side);
+    for (at, value) in [(48, FIRST_VALUE_TOO_LARGE), (56, k), (64, 0), (72, 0), (80, 0), (88, 0)] { world.patch_u64(p.portfolio, leg + at, value); }
+    world.patch_u64(p.portfolio, pfl::CAPITAL, MONEY);
+    for at in [pfl::LOCKED, pfl::IM] { world.patch_u64(p.portfolio, at, 0); }
+    world.patch_u64(vault(), 64, MONEY);
+    // At the first value whose multiple does not fit, and well above it: nothing is free, so nothing is withdrawn.
+    for raw in [FIRST_VALUE_TOO_LARGE, 6_000_000_000_000] {
+        let mut sized = world.clone();
+        sized.patch_u64(p.portfolio, leg + 48, raw);
+        let ix = sized.ix_execute(&p, request);
+        sized.refused("nothing is free", ix, &[], "Wrapper", ERR_NOT_FREE);
+    }
+}

@@ -168,8 +168,11 @@ export function positionValue(market, own) {
   return up(held * market.markPrice, POLICY.POS_SCALE);
 }
 
+/** `ceil(a x b / d)` as the program's word holds it: the largest one where it does not fit. */
+const scaled = (a, b, d) => smaller(up(a * b, d), U64);
+
 /** A value of the reserve rounded up, of `bps` of `count` contracts at the mark. */
-const openPart = (count, mark, bps) => up(up(count * mark, POLICY.POS_SCALE) * bps, POLICY.BPS);
+const openPart = (count, mark, bps) => scaled(scaled(count, mark, POLICY.POS_SCALE), bps, POLICY.BPS);
 
 /**
  * What a redemption leaves in the pool: a multiple of its own position's `value` and, while anything is open in an
@@ -177,7 +180,7 @@ const openPart = (count, mark, bps) => up(up(count * mark, POLICY.POS_SCALE) * b
  * is larger. Where the program's word would not hold the figure it takes the largest one, and nothing is free either way.
  */
 export function poolReserve(market, value) {
-  const own = up(value * POLICY.LP_RESERVE_POSITION_BPS, POLICY.BPS);
+  const own = scaled(value, POLICY.LP_RESERVE_POSITION_BPS, POLICY.BPS);
   if (market.state !== 'active') return own;
   const side = larger(market.oiLong, market.oiShort);
   if (side === 0n) return own;

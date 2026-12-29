@@ -32,7 +32,7 @@ async function freeNonce(site, node, pool, wallet) {
   return nonce;
 }
 
-/** The pool's money at its recorded mark after refreshing its portfolio and accounting for fee settlement. */
+/** The pool's money after refreshing its portfolio and accounting for fee settlement, and the mark it was valued at. */
 export async function currentPoolValues(site, node, wallet, pool) {
   let {portfolio, market} = pool.inputs;
   const unavailable = reason => ({reason});
@@ -48,7 +48,7 @@ export async function currentPoolValues(site, node, wallet, pool) {
     portfolio = portfolioAfter(site, now.accounts[0]);
     market = lineOf(site).readMarket(now.accounts[1], site.core);
   }
-  return {values: poolValues({...pool.inputs, portfolio, market})};
+  return {values: poolValues({...pool.inputs, portfolio, market}), markPrice: market.markPrice};
 }
 
 export async function depositPreview(site, node, wallet, pool, record) {
