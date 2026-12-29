@@ -763,6 +763,7 @@ test('market inventory joins both record types and sums the active ceiling notio
   for (const {curve, pool, market, terms, ceiling} of markets) {
     const row = result.markets.find(entry => entry.curve === curve);
     assert.deepEqual([row.pool, row.market, row.terms, row.ceilingContracts, row.marketState], [pool, market, terms, ceiling, 'active']);
+    assert.equal(row.ceilingUsdcBaseUnits, ceiling * row.markPrice / 1_000_000n);
   }
   const list = rpc.getProgramAccounts;
   rpc.getProgramAccounts = async (...args) => (await list(...args)).filter(({pubkey}) => ![markets[0].curve, markets[1].pool].includes(pubkey));
@@ -781,6 +782,26 @@ test('the inventory lists funding curves before pools exist', async () => {
   assert.equal(result.totalCeilingUsdcBaseUnits, 0n);
   assert.deepEqual(result.markets.map(row => [row.curve, row.curvePhase, row.pool]).sort(),
     markets.map(row => [row.curve, 'open', null]).sort());
+});
+
+test('status tells the ceiling of each side and what each side has open, per market', async () => {
+  const {accounts, markets, node} = world({graduated: true});
+  markets.forEach(({market}, i) => {
+    accounts.get(market).data.writeBigUInt64LE(BigInt(7 + i), 320);
+    accounts.get(market).data.writeBigUInt64LE(BigInt(3 + i), 328);
+  });
+  const rows = (await holdings(COIN, node, WALLET)).filter(row => row.holding === 'position');
+  for (const [i, {market, ceiling}] of markets.entries()) {
+    const row = rows.find(row => row.market === market);
+    const mark = accounts.get(market).data.readBigUInt64LE(280);
+    assert.deepEqual([row.ceilingContracts, row.ceilingUsdcBaseUnits, row.openLongContracts, row.openShortContracts],
+      [ceiling, ceiling * mark / 1_000_000n, BigInt(7 + i), BigInt(3 + i)]);
+  }
+  for (const {curve} of markets) {
+    const [row, listed] = [rows, (await marketsOf(COIN, node)).markets].map(all => all.find(row => row.curve === curve));
+    assert.deepEqual([listed.ceilingUsdcBaseUnits, listed.openLongContracts, listed.openShortContracts],
+      [row.ceilingUsdcBaseUnits, row.openLongContracts, row.openShortContracts]);
+  }
 });
 
 test('coin-wide holdings identify both markets and list the portfolio balance once', async () => {

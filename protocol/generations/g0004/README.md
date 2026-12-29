@@ -945,10 +945,13 @@ epoch, target, both fees, leverage and price account, and the pool and Core mark
 sum of active Core market ceilings for the configured deployment, each valued at that market's recorded mark and divided
 by 1,000,000 to give USDC base units. A curve bound to different release programs or a different DEX has one row with
 `marketState: "other release"` and the release and Wrapper addresses. A curve overtaken by a later epoch is marked
-`overtaken`. A graduated row gives the depth with which its market was opened.
+`overtaken`. A graduated row gives the depth with which its market was opened, and for its Core market the ceiling of
+each side in contracts (`ceilingContracts`) and in USDC base units at the mark (`ceilingUsdcBaseUnits`), and what each side
+has open (`openLongContracts`, `openShortContracts`).
 
 In a coin-wide configuration `status` identifies the curve for each holding and shows one `other release` row for each
-market that needs a different configuration. Status for a selected market in another release still shows the wallet's free
+market that needs a different configuration. A row that names the Core market of its pool carries the same four figures
+of that market; `markets` gives them also where the wallet holds nothing. Status for a selected market in another release still shows the wallet's free
 money and positions in the configured DEX. For a market command, pass `--market` with its curve, pool or Core market
 address. Market selection starts at that account and follows its links using direct reads. If the Core account has
 closed, use the curve or pool address. Commands that look up wallet holdings or unnamed requests still list those accounts.

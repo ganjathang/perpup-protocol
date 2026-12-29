@@ -140,6 +140,13 @@ export async function selectMarket(site, node, market) {
 
 export const listedMarkets = (site, node) => again(node, () => marketRecords(site, node));
 
+/**
+ * The ceiling of one side of a market, in contracts and in USDC at its mark, and what each side has open. Nothing for a
+ * market without a readable account.
+ */
+export const sidesOf = ({maxOi, oiLong, oiShort, markPrice}) => (maxOi === undefined ? {} : {ceilingContracts: maxOi,
+  ceilingUsdcBaseUnits: maxOi * markPrice / POS_SCALE, openLongContracts: oiLong, openShortContracts: oiShort});
+
 /** All curves and pools of the coin, with the notional of the active Core ceilings. */
 export const marketsOf = (site, node) => again(node, async () => {
   if (deploymentOf(site) !== 'current') throw new Error('markets requires a g0004 configuration');
@@ -157,7 +164,7 @@ export const marketsOf = (site, node) => again(node, async () => {
     if (market.state === 'active') {
       notional += market.maxOi * market.markPrice;
     }
-    return {...row, marketState: market.state, ceilingContracts: market.maxOi ?? null, markPrice: market.markPrice ?? null, unit: poolRecord.unit,
+    return {...row, marketState: market.state, ceilingContracts: null, ...sidesOf(market), markPrice: market.markPrice ?? null, unit: poolRecord.unit,
       graduationDepthUsdcBaseUnits: poolRecord.graduationDepth};
   });
   return {coin: site.mint, totalCeilingUsdcBaseUnits: notional / POS_SCALE, markets};

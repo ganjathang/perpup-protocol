@@ -6,7 +6,7 @@
 import {RELEASED, lineOf} from './lines.mjs';
 import {blockers} from './blockers.mjs';
 import {sale} from './curve-sale.mjs';
-import {isCurrent, listedMarkets, otherReleaseRow} from './markets.mjs';
+import {isCurrent, listedMarkets, otherReleaseRow, sidesOf} from './markets.mjs';
 import {resolvedRedemption} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
@@ -239,7 +239,8 @@ async function readHoldings(site, node, wallet, shared = {}) {
   const rows = [];
   for (const row of found) {
     const complete = await addressed(site, node, wallet, pool, standing, row);
-    rows.push(standing.length && waitsForTheMarket(row) ? {...complete, blockers: standing} : complete);
+    const told = !releasedCore && complete.market === pool.market ? {...complete, ...sidesOf(pool.inputs.market)} : complete;
+    rows.push(standing.length && waitsForTheMarket(row) ? {...told, blockers: standing} : told);
   }
   return rows;
 }
