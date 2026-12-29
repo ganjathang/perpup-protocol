@@ -55,4 +55,5 @@ include!("signed/common.rs");
 include!("signed/curve.rs");
 include!("signed/opening.rs");
 include!("signed/pool.rs");
+include!("shared/client_price.rs");
 include!("signed/trade.rs");
