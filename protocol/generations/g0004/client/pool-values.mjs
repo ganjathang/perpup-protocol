@@ -59,6 +59,24 @@ const larger = (a, b) => (a > b ? a : b);
 const waiting = (code, reason, send, needs) => ({code, reason, send, ...(needs && {needs})});
 const needs = (what, from) => ({what, from});
 
+/** `mark` after one move to `price` of at most `bps` of itself. */
+function toward(mark, price, bps) {
+  const most = mark * bps / POLICY.BPS;
+  return mark + (price > mark ? smaller(price - mark, most) : -smaller(mark - price, most));
+}
+
+/**
+ * The mark that an instruction behind one crank in `slot` meets, where the crank brings `price`: Core's rule. A crank
+ * moves once a slot, with positions open by at most `maxMoveBps` of the mark and by half of that in the slot right after
+ * the last move; without positions it takes the price. A market that is not active keeps its mark.
+ */
+export function markAfterStep(market, price, slot) {
+  if ((market.state !== undefined && market.state !== 'active') || slot <= market.lastOracleSlot) return market.markPrice;
+  if (isEmpty(market)) return price;
+  const half = slot === market.lastOracleSlot + 1n && market.maxMoveBps > 1n;
+  return toward(market.markPrice, price, half ? market.maxMoveBps / 2n : market.maxMoveBps);
+}
+
 /**
  * How many cranks the mark still needs to reach `price`, as `{least, most}`. With positions open Core moves the
  * mark by at most `maxMoveBps` of itself at a time, and by half of that in the slot right after the last move:
@@ -75,9 +93,8 @@ export function markSteps(market, price) {
     let mark = market.markPrice;
     for (let steps = 0; steps <= 20_000; steps++) {
       if (mark === price) return steps;
-      const most = mark * bps / POLICY.BPS;
-      if (most === 0n) return null;
-      mark += price > mark ? smaller(price - mark, most) : -smaller(mark - price, most);
+      if (mark * bps / POLICY.BPS === 0n) return null;
+      mark = toward(mark, price, bps);
     }
     return null;
   };

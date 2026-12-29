@@ -75,10 +75,10 @@ export async function redemptionPreview(site, node, wallet, pool, limits) {
   }
   const {burned, kept, pay, fee, givenUp, returnReason} = redemptionOutcome(values, limits);
   if (returnReason) {
-    return {sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
+    return {freeNowUsdcBaseUnits: values.available, sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
       unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n, returnReason};
   }
-  return {sharesBurned: burned, sharesKept: kept, paymentUsdcBaseUnits: pay, exitFeeUsdcBaseUnits: fee,
+  return {freeNowUsdcBaseUnits: values.available, sharesBurned: burned, sharesKept: kept, paymentUsdcBaseUnits: pay, exitFeeUsdcBaseUnits: fee,
     unpaidGainGivenUpUsdcBaseUnits: givenUp.unpaidProfit, bufferGivenUpUsdcBaseUnits: givenUp.buffer,
     ...sharesToKeep(values, burned, shares)};
 }

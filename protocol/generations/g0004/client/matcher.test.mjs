@@ -4,7 +4,7 @@
 // The matcher's client on its own. That the program answers as `quote` does is checked by the harness.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {ERROR, MAX_PRICE, POS_SCALE, SIDE, capacity, initData, largestFill, poolCanFund, quote, requestBytes, settingsFit,
+import {ERROR, additionGap, readPriceLook, MAX_PRICE, POS_SCALE, SIDE, capacity, initData, largestFill, poolCanFund, quote, requestBytes, settingsFit,
   workingSettings} from './matcher.mjs';
 import {cases} from './quote-cases.mjs';
 
@@ -232,4 +232,38 @@ test('instruction data has the program lengths', () => {
   const key = '11111111111111111111111111111111';
   assert.equal(initData({portfolio: key, marketId: 1n, depth: 2n, halfSpread: 3n, skew: 4n, slope: 5n, maxOi: 6n, baseCapacity: 7n, adapter: key}).length, 128);
   assert.equal(requestBytes({number: 1n, ...ask({}), marketId: 1n}).length, 64);
+});
+
+test('an adding fill pays the gap of the last look and of the mark to the follower, a Pyth price what the half-spread lacks to 50', () => {
+  const data = Buffer.alloc(304);
+  const at = ({kind = 0, run = 90, follower = 50_000_000n, publishTime = 1_000n, lookSlot = 700n, gap = 0n, settled = 1n}) => {
+    data[8] = kind;
+    data.writeUInt32LE(run, 12);
+    data.writeBigUInt64LE(follower, 16);
+    data.writeBigInt64LE(publishTime, 93);
+    data.writeBigUInt64LE(lookSlot << 16n | gap, 224);
+    data.writeBigUInt64LE(settled, 296);
+    return readPriceLook(data);
+  };
+  const clock = {slot: 700n, now: 1_000n};
+  const mark = 50_000_000n;
+  assert.equal(additionGap(at({}), mark, clock), 0n);
+  // A look 300 basis points from the follower, and a follower one unit from the mark: rounded up by one.
+  assert.equal(additionGap(at({gap: 300n}), mark, clock), 300n);
+  assert.equal(additionGap(at({gap: 300n, follower: mark + 1n}), mark, clock), 301n);
+  assert.equal(additionGap(at({follower: mark - 500_000n}), mark, clock), 101n);
+  const pyth = at({kind: 2, lookSlot: 0n, follower: 0n});
+  assert.deepEqual([additionGap(pyth, mark, clock), additionGap(pyth, mark, clock, 50n), additionGap(pyth, mark, clock, 60n)], [30n, 0n, 0n]);
+  // Where the check records nothing, there is no figure.
+  assert.equal(additionGap(at({lookSlot: 699n}), mark, clock), null);
+  assert.equal(additionGap(at({settled: 0n, run: 7}), mark, clock), null);
+  assert.equal(additionGap(at({settled: 0n, run: 8}), mark, clock), 0n);
+  assert.equal(additionGap(at({kind: 2, settled: 0n}), mark, clock), null);
+  for (const [kind, most] of [[0, 60n], [2, 120n]]) {
+    const price = at({kind});
+    assert.notEqual(additionGap(price, mark, {slot: 700n, now: 1_000n + most}), null);
+    assert.equal(additionGap(price, mark, {slot: 700n, now: 1_001n + most}), null);
+    assert.notEqual(additionGap(price, mark, {slot: 700n, now: 970n}), null);
+    assert.equal(additionGap(price, mark, {slot: 700n, now: 969n}), null);
+  }
 });

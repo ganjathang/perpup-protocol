@@ -171,3 +171,43 @@ fn replay_of_a_crash() {
         assert!(paid[1] <= 0 && paid[0] > 0, "{paid:?}");
     }
 }
+
+/// The client's figure for what an adding fill pays beyond the half-spread is the one that `CheckMark` records.
+#[test]
+fn the_clients_gap_is_the_one_the_check_records() {
+    let (start, p, _) = marked();
+    let mark = start.mark(&p);
+    let cases: [(&str, u64); 3] = [("fresh", 0), ("disturbed", 0), ("pyth", 30)];
+    for (name, least) in cases {
+        let mut world = start.clone();
+        let checks = world.checks_mark(&p);
+        match name {
+            "disturbed" => {
+                let slot = world.now().0;
+                world.set_price_word(&p, 224, slot << 16 | 300);
+                world.set_price_word(&p, 16, mark + mark / 1_000 + 7);
+            }
+            "pyth" => {
+                world.set_price_word(&p, 8, 2 | 6 << 16 | 1 << 24);
+                world.set_price_word(&p, 296, 1);
+            }
+            _ => {}
+        }
+        world.must(&checks, &[]);
+        assert_eq!(world.u(p.matcher, 40), mark, "{name}: the check recorded the mark");
+        let (slot, now) = world.now();
+        let hex: String = world.data(p.price()).iter().map(|b| format!("{b:02x}")).collect();
+        let half_spread = world.line(&p).half_spread;
+        let script = format!(
+            "import {{additionGap, readPriceLook}} from '{}/../client/matcher.mjs';\
+             console.log(String(additionGap(readPriceLook(Buffer.from('{hex}', 'hex')), {mark}n, {{slot: {slot}n, now: {now}n}}, {half_spread}n)));",
+            env!("CARGO_MANIFEST_DIR"));
+        let out = std::process::Command::new("node").args(["--input-type=module", "-e", &script]).output().expect("node");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let told = String::from_utf8(out.stdout).unwrap();
+        let recorded = world.u(p.matcher, 48);
+        println!("[measure] {name}: gap {recorded} bps");
+        assert_eq!(told.trim(), recorded.to_string(), "{name}");
+        assert!(recorded >= least && (name == "fresh" || recorded > 0), "{name}: {recorded}");
+    }
+}

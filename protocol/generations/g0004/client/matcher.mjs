@@ -4,8 +4,10 @@
 // The pool's matcher (`../sources/matcher`): its instructions, its account and what it quotes. All numbers are BigInt.
 // `quote` is written from the rule in the matcher's README, in exact fractions, not from the program's 64-bit steps;
 // the harness runs the same cases through both.
+import {policyConstants} from '../sources/policy/commitment.mjs';
 import {pack, unpack} from './bytes.mjs';
 import {payer, readonly, writable} from './instructions/metas.mjs';
+import {fields} from './records.mjs';
 
 export const OP = {init: 0, quote: 2, checkMark: 3};
 export const CONTEXT_SIZE = 232;
@@ -21,6 +23,7 @@ export const SIDE = {flat: 0n, long: 1n, short: 2n};
 export const ERROR = {invalidParams: 103, oracleStale: 106, oiLimitExceeded: 114, execPriceClamp: 130};
 
 const U64_MAX = (1n << 64n) - 1n;
+const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
 const min = (a, b) => (a < b ? a : b);
 const max = (a, b) => (a > b ? a : b);
 const ceil = (a, b) => (a + b - 1n) / b;
@@ -188,6 +191,32 @@ export const checkMark = ({program, context, portfolio, market, adapter, price})
   keys: [writable(context), ...[portfolio, market, adapter, price].map(readonly)],
   data: pack(['u8', OP.checkMark]),
 });
+
+/** What `CheckMark` reads of a price account. */
+const PRICE_LOOK = {kind: ['u8', 8], run: ['u32', 12], follower: ['u64', 16], publishTime: ['i64', 93], look: ['u64', 224], settled: ['u64', 296]};
+export const readPriceLook = data => fields(PRICE_LOOK, data);
+/** The record's kind of a Pyth source, and the samples after a silence that stand in for a settled record. */
+const PYTH_KIND = 2;
+const WARM_SAMPLES = 8;
+/** The most that a publication may be ahead of the clock. */
+const MOST_AHEAD_SECONDS = 30n;
+
+/**
+ * What a fill that adds pays beyond the matcher's `halfSpread`, in basis points, behind a `CheckMark` at `mark` in the
+ * slot and at the time of `clock`: for a pool source the distance of the last look and of the mark from the follower, for
+ * Pyth what the half-spread lacks to its least. `price` is what `readPriceLook` gives. Null where the check records
+ * nothing for this price, so that such a fill is refused: no look in this slot, not warm yet, or too old.
+ */
+export function additionGap(price, mark, {slot, now}, halfSpread = WORKING.halfSpread) {
+  const pyth = Number(price.kind) === PYTH_KIND;
+  const age = now - price.publishTime;
+  const most = pyth ? POLICY.PYTH_MARK_MAX_AGE_SECONDS : POLICY.MARK_MAX_AGE_SECONDS;
+  const warm = price.settled === 1n || (!pyth && Number(price.run) >= WARM_SAMPLES);
+  if (mark === 0n || age > most || age < -MOST_AHEAD_SECONDS || !warm || (!pyth && price.look >> 16n !== slot)) return null;
+  if (pyth) return halfSpread < POLICY.PYTH_ADDING_HALF_SPREAD_BPS ? POLICY.PYTH_ADDING_HALF_SPREAD_BPS - halfSpread : 0n;
+  const away = mark > price.follower ? mark - price.follower : price.follower - mark;
+  return (price.look & 0xffffn) + away * BPS / mark + (away === 0n ? 0n : 1n);
+}
 
 /** `context` signs its own setup; `program` is the matcher. */
 export const initMatcher = ({program, context, ...settings}) =>
