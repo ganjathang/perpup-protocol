@@ -117,11 +117,11 @@ theorem quotient_up_exact (a b d : UInt64) (hd : 0 < d.toNat) (fits : a.toNat * 
 
 /-! ### Formulas over natural numbers -/
 
-/-- What stays in the pool for a position of value `V`: 3.33 times the value, rounded up. -/
-def reserveOf (V : Nat) : Nat := (V * 33300 + 9999) / 10000
-
 /-- `a x b / d`, rounded up, and at most the largest word. -/
 def scaled (a b d : Nat) : Nat := min (2 ^ 64 - 1) ((a * b + d - 1) / d)
+
+/-- What stays in the pool for a position of value `V`: 3.33 times the value, rounded up, and at most the largest word. -/
+def reserveOf (V : Nat) : Nat := scaled V 33300 10000
 
 /-- What stays while anything is open: four times the larger open side or two and a half times the ceiling per side, whichever is
     more, both at the mark. -/
@@ -303,16 +303,6 @@ theorem burnable_le (x T E Q : Nat) : burnable x T E Q ≤ x := by
   · exact Nat.le_refl _
   · exact Nat.min_le_left _ _
 
-/-- The reserve the program keeps is the reserve of the rule. The premise fails only for a position worth
-    more than 5.5 times 10^18 units of quote. -/
-theorem reserve_exact (V : UInt64) (fits : V.toNat * 33300 ≤ (2 ^ 64 - 1) * 10000) : (reserveFor V).toNat = reserveOf V.toNat := by
-  unfold reserveFor reserveOf
-  rw [reserve_rate.1, reserve_rate.2.2]
-  have a : (33300 : UInt64).toNat = 33300 := rfl
-  have b : (10000 : UInt64).toNat = 10000 := rfl
-  rw [quotient_up_exact V 33300 10000 (by rw [b]; decide) (by rw [a, b]; exact fits), a, b]
-  omega
-
 /-- **`scaledUp` is the quotient rounded up, or the largest word where that does not fit.** There is no premise about the
     amounts. -/
 theorem scaled_exact (a b d : UInt64) (hd : 0 < d.toNat) : (scaledUp a b d).toNat = scaled a.toNat b.toNat d.toNat := by
@@ -354,6 +344,9 @@ theorem scaled_exact (a b d : UInt64) (hd : 0 < d.toNat) : (scaledUp a b d).toNa
   by_cases l : a.toNat * b.toNat / d.toNat = 2 ^ 64 - 1
   · rw [ite_eq_left (.inr l), q, up' r0]; omega
   · rw [ite_eq_right (by simp [r0, l]), up' r0, UInt64.toNat_add, q, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]; omega
+
+/-- The program's reserve for the pool's own position is the rule's, for all values. -/
+theorem reserve_exact (V : UInt64) : (reserveFor V).toNat = reserveOf V.toNat := scaled_exact V _ _ (by decide)
 
 /-- Below the largest word nothing is lost by it. -/
 theorem scaled_covers {a b d : Nat} (hd : 0 < d) (h : scaled a b d < 2 ^ 64 - 1) : a * b ≤ scaled a b d * d := by
