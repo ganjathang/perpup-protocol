@@ -31,12 +31,18 @@ About the programs. Each holds for accepted runs or for what a run may order, un
 - An accepted market start found the market with the trading fee of its data, from 10 to 1,000 basis points, and the pool with the capital that they name: `graduation_terms`. That the data hold what the curve recorded is how the Curve makes the call, and a harness run.
 - A reservation and a market start on the same market have the same curve account, epoch and number, if their address seeds do not collide: `serves_own_curve`.
 - Under the theorem's premises, anyone can wind down and resolve an active, unused market with a stale price. With nothing else touching the market between these calls and the close, it closes and returns the rent to the recorded payer exactly if buffer and insurance started empty: `closes_iff_empty`; for a reservation `reserved_closes`, premise `Called`.
-- Statements about the Wrapper's instructions on a pool (redemptions, deposits, payouts, fees, a pool's history and, with
-  them, that no share is minted after an emptied pool) are not claimed for this version at present: they were written for
-  locked shares, and the proofs are being moved to the way out described under [its limits](#its-limits).
+- An accepted redemption in a running market pays at most the pool's capital, and after the payment the equity still covers the initial margin and the reserve of 333% of the position's value: `paid_from_free` ([the pool's shares](../protocol/generations/g0004/README.md#what-is-proved-of-the-pools-shares), for this and the next six).
+- Shares burned and shares returned are together the shares asked for, and the shares are burned at the rate of the payment: `worth_numbers`. Premise for a pool without equity: it has that many shares.
+- The equity for each share that stays does not fall through a redemption, the exit fee included. It is the booked equity after the fee settlement; Core's later margin changes are not covered: `no_dilution`.
+- The signed least payment and the signed most gain to give up hold for the paid part in proportion, and a part or a payment of nothing is taken only if the holder allowed it: `signed_bounds`.
+- A request 1,500 slots old or older, or in a market that is not active, is only returned: `Accepted.late`.
+- Minted shares are worth at most their cost, at the equity, unpaid gain and buffer that the execution read: `deposited_fair`. A deposit or redemption request orders exactly the named amount into its escrow: `deposit_takes`, `redeem_takes`.
+- A payout to a user is ordered only to an account of the entitled person, at the point of the run that the theorem names: `paid_or_owed`.
+- After any history of the Wrapper's instructions, on this pool or others, a pool names the same accounts as at its start and its release escrow has lost nothing, under the premises listed there: `fresh_stays`. No statement adds up payments over several instructions.
 - An accepted portfolio assertion checked the selected conditions on the given portfolio and market: `accepted_holds` ([A trade bound to a portfolio](../protocol/generations/g0004/README.md#a-trade-bound-to-a-portfolio)).
-- An accepted `AssertEmptiedV1` found no share in circulation and none locked, waiting or owed: `emptied_on_chain` ([A new curve](../protocol/generations/g0004/README.md#a-new-curve-after-an-emptied-pool)).
-- For every instruction of Verifier, Register and Curve, an accepted run from the state of the model's loader is the run of its function ([From the loader](../protocol/generations/g0004/README.md#from-the-loader-to-a-function)).
+- An accepted `AssertEmptiedV1` found no share in circulation and none waiting or owed: `emptied_on_chain` ([A new curve](../protocol/generations/g0004/README.md#a-new-curve-after-an-emptied-pool)).
+- While that pool and its share mint are stored as then, no accepted instruction of the Wrapper on it makes a call that mints: `no_share_after_assertion`. That is any call to the Token program whose data begin with 7, 14 or 255, whatever the number of accounts; that its other orders raise no supply is assumed.
+- For every instruction of Wrapper, Verifier, Register and Curve, an accepted run from the state of the model's loader is the run of its function ([From the loader](../protocol/generations/g0004/README.md#from-the-loader-to-a-function)).
 
 About models and rules:
 
