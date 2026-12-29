@@ -697,6 +697,7 @@ theorem valued_runs (i : Input e arr 19) (stack : 3600 ≤ e.stackSp.toNat)
   obtain ⟨-, q⟩ := require_ok.mp l7
   obtain rfl := q.symm
   obtain rfl := (reads l8).symm
+  rw [ite_eq_right (show ¬(a.readU8 (rq + Req.kind) != 0) = true by rw [kind _ _ al]; decide)]
   split
   · refine Runs.pass fun _ _ l1 => Runs.pass fun _ _ l2 => ?_
     obtain rfl := (reads l1).symm

@@ -138,6 +138,7 @@ theorem checks_past {x : UInt64 × UInt8} (run : (do
       SolanaM.require (priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot)
         (← loadU64 r Req.requestTime)) errNoRound
       checkValuation (arr + 8) clock 0 true
+      if kind != 0 then checkOpenMark (arr + 8)
       if kind == 0 then SolanaM.require ((← loadU64 e Price.settled) == 1) errEvidence
       if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
       refreshPool (arr + 8) 0
@@ -158,6 +159,7 @@ theorem checks_past {x : UInt64 × UInt8} (run : (do
   clear a2 a3 a4 a5 a6 a7 run
   obtain ⟨_, _, cv, a9⟩ := bind_ok.mp a8
   obtain rfl := (reads cv).symm
+  rw [ite_eq_right (by decide)] at a9
   split at a9
   · have b0 := (past_require (past_load a9)).2
     dsimp only at b0
