@@ -54,6 +54,7 @@ include!("graduation/expected.rs");
 include!("graduation/send.rs");
 include!("graduation/trader.rs");
 include!("graduation/cases.rs");
+include!("graduation/reopened.rs");
 include!("graduation/limits.rs");
 include!("graduation/fees.rs");
 include!("graduation/client.rs");
