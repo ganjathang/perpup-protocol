@@ -79,7 +79,7 @@ fn a_released_position_and_its_money_leave_with_the_key() {
     let why = released.declined("tom", "close", serde_json::json!({ "portfolio": portfolio }));
     assert!(why.contains("--limit"), "{why}");
     let why = released.declined("tom", "close", serde_json::json!({ "portfolio": portfolio, "limit": u64::MAX.to_string() }));
-    assert!(why.contains("refused"), "a sale below the named price: {why}");
+    assert!(why.contains("refuses this close"), "a sale below the named price: {why}");
     let told = released.asked("tom", "close", &serde_json::json!({ "portfolio": portfolio, "limit": "7", "maxRent": "100000000" }));
     let order = told["summary"].as_array().and_then(|steps| steps.iter().find(|step| !step["orders"].is_null())).unwrap_or_else(|| panic!("{told}"))["orders"][0].clone();
     assert_eq!((order["side"].as_str(), figure(&order["worstPrice"])), (Some("sells"), 7), "{order}");

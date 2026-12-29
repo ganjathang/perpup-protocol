@@ -140,7 +140,7 @@ fn the_fee_carry_holds_over_several_settlements() {
     let (mut world, p) = World::graduated();
     world.trader("tom", 1_000 * USDC);
     // At a mark of 50 every reward of a high fee is a multiple of ten.
-    world.mark_to(&p, 49_999_990);
+    world.mark_to(&p, 49_990_000);
     let (mut income, mut pooled, mut odd) = (0, 0, 0);
     for step in 0..6 {
         let quantity = world.capacity(&p) / 17 + 100_003 * step;

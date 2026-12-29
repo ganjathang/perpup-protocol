@@ -89,7 +89,7 @@ fn the_same_holds_where_the_fee_carry_decides_one_atom() {
     let (mut world, p) = World::graduated();
     world.trader("tom", 1_000 * USDC);
     // At a mark of 50 every reward of a high fee is a multiple of ten.
-    world.mark_to(&p, 49_999_990);
+    world.mark_to(&p, 49_990_000);
     let step = world.capacity(&p) / 17;
     let rounds_up = |world: &World| {
         let reward = world.u(p.market, mkt::REWARD);
