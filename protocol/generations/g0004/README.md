@@ -354,18 +354,39 @@ whole transaction is the runtime's part. Nor do they say when a run is accepted;
 A holder deposits, asks to redeem, and leaves the usual way: what is free is paid now, what is not stays theirs as
 shares. Nothing is locked, set aside or settled later.
 
+**What a deposit signs.** In a running market a share costs `(E + R + B) / T`: with the pool's gain that is not paid yet
+`R` and the market's buffer `B`, which a holder who leaves does not take along. A deposit of `D` mints
+`m = floor(D * T / (E + R + B))` shares for `C = ceil(m * (E + R + B) / T)`. Leaving with them at once would pay
+`floor(m * (E + C) / (T + m))` less the exit fee. The difference to `C` is signed with the request as the most that may
+be lost; if the execution finds more, the whole deposit goes back.
+
+- The client signs the amount times one setting, the slippage, 3 percent unless changed (`--slippage`, or an exact
+  `--max-loss`). It builds no deposit while the pool needs more, and says how much.
+- The figure covers the unpaid gain, the buffer and the exit fee, at the values of the execution. Money that is added to
+  the buffer after the signature counts.
+- It does not cover what happens afterwards: the pool's trading results move what a share is worth. Nor does it say when
+  the money is free.
+- Deposits and redemptions of others at unchanged values do not lower what a share is worth in cash.
+- A deposit can be sent back by a gift to the buffer that lifts the figure above the signed one. The gift stays in the
+  buffer.
+- `model/deposit.mjs` states the rule by itself, with [vectors](model/deposit-vectors.json);
+  `harness/tests/lp/signed_loss.rs` holds the compiled program against it.
+
 **What a redemption gives.** In a running market, with `E` the capital and locked margin of the pool's portfolio, `T` the
 shares outstanding and `V` the value of the pool's position at the mark (its contracts times the mark):
 
 - Free is `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets leave; the reserve is 3.33 times
   `V`.
 - Burned are `min(asked, floor(Q * T / E))` shares. Their payment is `floor(burned * E / T)` less an exit fee of 0.2%,
-  rounded up. The fee stays in the pool and is the other holders'.
-- The other shares go back to the holder.
+  rounded up. The fee stays in the pool and is the other holders'. With `--flags 2` or `3` the other shares go back to
+  the holder.
 - The last shares of a pool pay no fee, because nobody would be left to own it. No fee is taken after the resolution, and
   none on a request that goes back.
 - A request is **in full or nothing** unless its flags say otherwise: `2` takes what is free, `1` accepts a payment of
-  nothing, `3` both. With no share to burn everything goes back, whatever the flags.
+  nothing, `3` both.
+- While not all of it is free, a request in full or nothing **waits**: an execution by anyone else fails and changes
+  nothing. Its holder can end it by executing it, and the shares come back. A limit that all asked shares miss sends
+  them back whoever executes. The wait is at most the 1,500 slots of the pricing window.
 - `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion. The least
   payment is `ceil(minOut * burned / asked)`, and the most unpaid gain given up is `floor(maxForfeit * burned / asked)`.
 - A pool with `E = 0` burns the shares of a request that accepts nothing.
@@ -386,7 +407,7 @@ What the new Core changes:
 
 - A pool is valued after Core's refresh of its portfolio in its one market: capital `F`, locked margin, the gain that is not
   paid yet `R` and, while the market is active, the market's buffer `B`. A deposit pays `(F + margin + R + B)` per share and
-  goes back when `R` is more than a twentieth of that. A redemption is paid from capital and margin; its part of `R` is
+  goes back when `R` is more than a twentieth of that or leaving at once would lose more than signed. A redemption is paid from capital and margin; its part of `R` is
   given up within its stated limit.
 - A request is priced at the mark that the newest evidence shows.
 - The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the
@@ -411,6 +432,8 @@ The limits of the pool's shares are in [TRUST.md](../../../docs/TRUST.md#its-lim
 | Suite in `harness/tests/` | What it runs |
 | --- | --- |
 | `lp/reserve.rs` | The compiled program against the reference model: a pool of 1,000 with positions worth nothing, 33, 66 and 132 at both ends of the trading fee; deposit, open to the limit and redeem; a wind-down with pending requests |
+| `lp/signed_loss.rs` | Deposits at their figure and one atom below it, after money was added to the buffer, with a drained buffer and as last holder; the deposit model's vectors against the compiled program |
+| `lp/in_full.rs` | A request in full or nothing while not all is free: executions between an opening and a close, its holder's execution, a missed limit and the end of the pricing window |
 | `lp/early_deposit.rs` | A deposit executed while fees wait and one executed after `SettleFees` leave the same shares, returned amount, capital and fee counters, also where the fee carry adds an atom to the pool's part |
 | `frozen.rs` | Core's vault, the treasury's account or a holder's account frozen by the collateral's issuer, one at a time, for the instructions of the Curve, the Wrapper and Core that move collateral |
 
@@ -724,8 +747,10 @@ position: the worst price you accept.
   still takes purchases while it has holders.
 - `sell`, `redeem` and `request-redeem` need the least payment (`--min`), and `request-redeem` also the most unpaid gain
   you give up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
-- A g0004 redemption request uses `--flags 0` by default and burns the requested shares only if it can pay in full.
-  `--flags 2` takes what is free and sends the remaining shares back. `--flags 1` accepts a payment of zero, and
+- `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times `--slippage`,
+  in percent and 3 by default, or `--max-loss`. See [the pool's shares](#the-pools-shares).
+- A g0004 redemption request uses `--flags 0` by default and burns the requested shares only if it can pay in full;
+  until then it waits. `--flags 2` takes what is free and sends the remaining shares back. `--flags 1` accepts a payment of zero, and
   `--flags 3` combines both options. State `--min` and `--max-forfeit` for the whole request. The program applies the
   same rates to the part it burns. Nothing is locked. In g0003, `--flags 4` is the all-or-nothing default, `0` allows locking,
   `1` allows locking and accepts zero, and `5` accepts zero without locking. Lots belong to g0003.
