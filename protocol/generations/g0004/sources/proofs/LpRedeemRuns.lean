@@ -93,6 +93,18 @@ def quiet : SvmState := redeemWorld.writeU64 (base 3 + 88 + Mkt.rewardAccrued) 0
 #guard refusedWith errNotFree (execute ((part tight).writeU64 (base 13 + 88 + Req.minOut) 1120))
 #guard after (execute (byUser ((part tight).writeU64 (base 13 + 88 + Req.minOut) 1120))) fun t => back t && ended 0 0 t
 
+/- The last look shows 70 where the mark is 77: the long position loses 91 on the way, the pending profit of 20 bears its part, and
+   the 200 shares are worth 1,286 of what is left, 5,789. A look above the mark changes nothing. Without a look of this slot, or
+   with one that has no price, the request waits for one. A look that leaves nothing sends the shares back to their holder. -/
+def seen (price : UInt64) : SvmState := redeemWorld.writeU64 (base 5 + 88 + Price.lookPrice) price
+#guard after (execute (seen 70)) fun t => holds 5803 260 200 1283 0 0 t && ended 0 0 t
+#guard after (execute (seen 90)) fun t => holds 5803 260 200 1299 0 0 t && ended 0 0 t
+#guard refusedWith errLook (execute (seen 0))
+#guard refusedWith errLook (execute (redeemWorld.writeU64 (base 5 + 88 + Price.look) 65536000))
+def sunk : SvmState := (seen 1).writeU64 (base 4 + 88 + Pfl.legs + Leg.raw) 100000000
+#guard refusedWith errNotFree (execute sunk)
+#guard after (execute (byUser sunk)) fun t => held t (base 16) == 205 && held t (base 15) == 40 && ended 0 0 t
+
 /- Called programs that accept and move nothing are refused by the looks at the balances. -/
 #guard refused (execute { flat with cpiHandler := fun m _ => (0, m) })
 
