@@ -129,21 +129,21 @@ fn a_fall_through_real_swaps_and_looks_is_liquidated_and_paid_out() {
     world.dump(&rp, mint, 4_000);
     let spot = world.spot(&rp);
     assert!(spot < start * 61 / 100, "{spot} of {start}");
-    let (mut rounds, mut liquidated, mut taken) = (0u32, false, 0u32);
+    let (mut rounds, mut liquidated, mut taken, mut highest) = (0u32, false, 0u32, i64::MIN);
     while world.u(rp.price, 16) > spot + spot / 200 || world.mark(&p) > spot + spot / 100 {
         rounds += 1;
         assert!(rounds < 600, "the mark does not arrive: {} of {spot}", world.mark(&p));
         world.pass(7);
         let ixs = world.current(&p, &rp);
         world.must(&ixs, &[]);
-        // Nobody sells into the pool above the source's price while the record is behind.
+        // What the pool pays for a sale that adds to it, against its source, while the record is behind.
         if rounds % 8 == 0 {
             let mut taker = world.clone();
             let out = taker.real_fill(&p, &rp, "carol", false, quantity / 4, true);
             if out.accepted {
                 taken += 1;
                 let price = taker.u(p.matcher, 16);
-                assert!(price <= spot + spot / 1_000, "sold at {price}, the pool trades at {spot}");
+                highest = highest.max((price as i64 - spot as i64) * 10_000 / spot as i64);
             }
         }
         if !liquidated && rounds % 4 == 0 {
@@ -159,7 +159,8 @@ fn a_fall_through_real_swaps_and_looks_is_liquidated_and_paid_out() {
         }
     }
     assert!(liquidated, "alice is not liquidated");
-    println!("[real] fall of 40 %: the mark arrives after {rounds} looks, {taken} adding sales were quoted on the way, none above spot");
+    println!("[real] fall of 40 %: the mark arrives after {rounds} looks, {taken} adding sales accepted, the highest {highest} bps from spot");
+    assert_eq!((taken, highest), (4, -22), "the pool buys behind its source on the way down, and always below it");
     let cash = world.tokens(quote_of("bob"));
     world.looks(&rp, 10);
     world.real_command(coin, "bob", "close", serde_json::json!({ "portfolio": portfolio_of("bob").to_string(), "limit": "1000000000000" }),
@@ -258,4 +259,29 @@ fn a_later_look_of_the_slot_changes_nothing_for_a_checked_quote() {
     world.must(&[check], &[]);
     let after = sells(&mut world);
     assert!(after < before - before / 50, "a new check takes the new look: {after} against {before}");
+}
+
+/// The market was cranked in this slot and the source has moved since: the client's own price steps would leave the
+/// price account and the market apart, so the execution goes without them.
+#[test]
+fn an_execution_in_a_cranked_slot_goes_without_its_own_price_steps() {
+    let (mut world, p, rp, _) = real_coin();
+    let coin = Coin { pool: p };
+    let args = serde_json::json!({ "nonce": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() });
+    world.does(coin, "alice", "request-redeem", args);
+    world.looks(&rp, 3);
+    // the next look holds the fall back, the one behind it publishes it
+    world.dump(&rp, p.site.mint, 300);
+    world.looks(&rp, 1);
+    world.pass(7);
+    let cranked = [world.ix_record(&p), world.ix_bring(&p)];
+    world.must(&cranked, &[]);
+    let mark = world.u(rp.price, 73);
+    let ixs = world.command(coin, "alice", "execute", serde_json::json!({ "nonce": 1 }));
+    assert!(ixs.iter().all(|i| i.program_id != feed()), "no look of its own");
+    let with_look = [vec![world.ix_look(&rp)], ixs.clone()].concat();
+    assert!(!world.clone().sends("alice", &with_look).accepted, "behind a look of its own the execution is refused");
+    let out = world.sends("alice", &ixs);
+    assert!(out.accepted, "{} from {}", out.error, out.program);
+    assert_eq!(world.u(rp.price, 73), mark);
 }

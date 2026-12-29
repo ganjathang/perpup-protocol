@@ -10,7 +10,7 @@ import {resolvedRedemption} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
 import {recordsOf} from './pool-commands.mjs';
-import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioFrom, portfolioOf, pricesFor, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
+import {CORE_INSOLVENT, behindPrices, liquidates, portfolioAfter, portfolioFrom, portfolioOf, pricesFor, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {again, present, readable} from './reads.mjs';
 import {answer, requestRows, waits} from './requests.mjs';
 import * as lp from './instructions/lp.mjs';
@@ -177,9 +177,9 @@ async function readHoldings(site, node, wallet) {
   found.push(...(releasedCore ? await releasedRows(site, node, wallet, null, portfolios) : portfolios));
   if (!pool) return found;
   for (const record of await recordsOf(site, node, 'request', pool.pool, wallet)) {
-    const trial = async () => (await node.simulate([...(await pricesFor(site, node, wallet,
-      [await portfolioOf(site, node, pool.portfolio)], pool.market)).steps,
-    lp.executeRequest(pool, {payer: wallet, request: record.address, record})], wallet, [record.address])).code;
+    const trial = async () => (await behindPrices(site, node, wallet,
+      (await pricesFor(site, node, wallet, [await portfolioOf(site, node, pool.portfolio)], pool.market)).steps,
+      [lp.executeRequest(pool, {payer: wallet, request: record.address, record})], [record.address])).code;
     found.push(...await requestRows(pool.raw, pool.found.state, record.address, record, clock, trial));
   }
   const standing = await blockers(site, node, wallet, pool);

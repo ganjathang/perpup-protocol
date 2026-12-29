@@ -781,11 +781,12 @@ command, so the same line run twice does not pay twice. Keep the file, and keep 
 Core trades, liquidates and pays out of a market with open positions only at a young mark. No service of ours is needed
 for that: every command that needs it sends, ahead of its own instruction, the price program's look at the pool (or its
 reading of Pyth's push account), the Adapter's record and the crank, each only where your node takes it
-(`client/price-steps.mjs`). For your other markets it does so when their price is older than 64 slots. A close that
+(`client/price-steps.mjs`). Where the node refuses the whole with them, as in a slot in which the market was cranked
+already and the source has moved since, the command goes with the source's look alone or without any price step. For your other markets it does so when their price is older than 64 slots. A close that
 adds to the pool also sends `CheckMark`.
 
 A pool price follows the pool in spaced samples. After a silence of more than 150 slots it publishes again with the
-fourth look, and takes additions with the eighth: `price` sends one such look, anyone may send it, and it is the one
+fifth look, and takes additions with the ninth: `price` sends one such look, anyone may send it, and it is the one
 command that is sent again and again. A Pyth publication older than 120 seconds cannot be used; the client says so and
 waits for Pyth's next one.
 
@@ -1234,7 +1235,8 @@ the statements, in the sections above.
 opened by the price program on a pool, or read by it from a push account, every price is one of its looks or readings,
 and the matcher's check is its own instruction. Raydium itself is not run: the pool's accounts are written by the test,
 and a swap moves the two vaults by the constant product and fee. Pyth's push account is written by the test, and the
-Pyth price account is not opened by `Init`, which takes SOL and JUP only.
+Pyth price account is not opened by `Init`, which takes SOL and JUP only. A market start on Pyth is not shown through
+the real reader: it takes a written price record.
 
 | Path | Compute units | Bytes |
 | --- | --- | --- |

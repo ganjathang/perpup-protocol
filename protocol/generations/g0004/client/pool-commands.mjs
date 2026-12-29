@@ -10,7 +10,7 @@ import {REDEEM_FLAGS, poolValues, redemptionOutcome, resolvedRedemption} from '.
 import {Incomplete, newest, readable} from './reads.mjs';
 import {lineOf} from './lines.mjs';
 import {priceSource} from './price-steps.mjs';
-import {need, orTooOld, portfolioAfter, portfolioOf, pricesFor, refusal, refreshed} from './refreshed.mjs';
+import {need, portfolioAfter, portfolioOf, pricesFor, refusal, refreshed, withPrices} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
 import {chooseRequest, refuseOther} from './requests.mjs';
 import {tokenAccountOf, usable} from './site.mjs';
@@ -95,7 +95,7 @@ export const POOL_COMMANDS = {
     const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.pending, nonce);
     refuseOther('execute', named, record);
     const {steps, old} = await poolPrices(site, node, wallet, pool);
-    return orTooOld(node, wallet, [...steps, lp.executeRequest(pool, {payer: wallet, request: record.address, record})], old);
+    return withPrices(site, node, wallet, steps, [lp.executeRequest(pool, {payer: wallet, request: record.address, record})], old);
   },
   /** The owner gets the asset back on the account named, else on the recorded one, else on the usual one. */
   cancel: async (site, node, wallet, {nonce, named}, pool) => {
@@ -114,7 +114,7 @@ export const POOL_COMMANDS = {
   },
   'settle-fees': async (site, node, wallet, args, pool) => {
     const {steps, old} = await poolPrices(site, node, wallet, pool);
-    return orTooOld(node, wallet, [...steps, lp.settleFees(pool)], old);
+    return withPrices(site, node, wallet, steps, [lp.settleFees(pool)], old);
   },
   /**
    * What brings the coin's market to a current price: the source's look or reading, the record and the crank. Anyone may

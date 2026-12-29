@@ -79,10 +79,28 @@ export async function pricesFor(site, node, wallet, portfolios, own) {
   return priceSteps(site, node, wallet, markets, own);
 }
 
-/** `instructions`, or a plain refusal where a price they need is too old and the node does not take them. */
-export async function orTooOld(node, wallet, instructions, old) {
-  if (old && (await node.simulate(instructions, wallet, [])).code !== null) throw refusal(old);
-  return instructions;
+/**
+ * Simulates `rest` behind the price steps, then behind the source's own step alone, then alone, and gives the first that
+ * the node takes as `{prefix, code, accounts}`, else the first of all. A market that was cranked in this slot keeps its
+ * mark, so a newer look or record would leave the price account or the Adapter apart from it.
+ */
+export async function behindPrices(site, node, wallet, steps, rest, addresses = []) {
+  const look = steps.filter(ix => ix.programId !== site.adapterProgram && ix.programId !== site.wrapper);
+  let first;
+  for (const prefix of [steps, look, []].filter((prefix, i, all) => !i || prefix.length < all[i - 1].length)) {
+    const tried = {prefix, ...await node.simulate([...prefix, ...rest], wallet, addresses)};
+    if (tried.code === null) return tried;
+    first ??= tried;
+  }
+  return first;
+}
+
+/** `rest` with what of the price steps the node takes ahead of it, or a plain refusal where it takes neither. */
+export async function withPrices(site, node, wallet, steps, rest, old) {
+  if (!steps.length && !old) return rest;
+  const {prefix, code} = await behindPrices(site, node, wallet, steps, rest);
+  if (code === null) return [...prefix, ...rest];
+  throw refusal(old ?? `the node refuses this now (${code}), with and without a new price`);
 }
 
 /**

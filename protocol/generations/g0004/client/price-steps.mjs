@@ -63,7 +63,8 @@ async function tooOld(node, source, market, now) {
     ? `the Pyth price of the market ${market} was published ${age} s ago and the programs take at most ${limit} s: wait for `
       + 'the next publication of Pyth and send again'
     : `the price of the market ${market} was last published ${age} s ago and the programs take at most ${limit} s: send `
-      + '`price` with the configuration of its coin, some seconds apart, until the pool price publishes again';
+      + '`price` with the configuration of its coin, some seconds apart, until the pool price publishes again: after a '
+      + 'pause with the fifth look, and additions are taken from the ninth';
 }
 
 /** The Adapter of the market: the one whose authority the market names. */
