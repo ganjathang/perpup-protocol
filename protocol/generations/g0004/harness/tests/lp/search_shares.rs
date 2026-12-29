@@ -101,22 +101,91 @@ impl Searcher<'_> {
     }
     fn requests(&mut self) {
         let user = self.draw.of(self.people);
-        self.shares.made += 1;
-        let nonce = self.shares.made;
         let held = self.world.held(&self.p, user);
-        let deposits = held == 0 || self.draw.below(2) == 0;
-        let ix = if deposits {
+        if held == 0 || self.draw.below(2) == 0 {
             // From little to many times the pool.
             let amount = self.draw.of(&[1, 1_000, USDC, 40 * USDC + 1, 500 * USDC, 20_000 * USDC]);
-            self.world.ix_request_deposit(&self.p, &Deposit { nonce, ..deposit(user, amount) })
+            self.asks_to_deposit(user, amount);
         } else {
             let shares = self.draw.of(&[held, held, held / 2, held / 10, 1]).max(1);
             let flags = self.draw.of(&[ACCEPT_ZERO | TAKE_FREE, ACCEPT_ZERO | TAKE_FREE, TAKE_FREE, ACCEPT_ZERO]);
-            self.world.ix_request_redeem(&self.p, &Redemption { nonce, flags, ..redemption(user, shares) })
-        };
-        if self.share_step(&format!("{user} asks for {}", if deposits { "a deposit" } else { "a redemption" }), &[user], ix) {
-            self.shares.requests.push(self.p.request(at(user), nonce));
+            self.asks_to_redeem(user, shares, flags);
         }
+    }
+    fn asks_to_deposit(&mut self, user: &'static str, amount: u64) {
+        self.shares.made += 1;
+        let nonce = self.shares.made;
+        let ix = self.world.ix_request_deposit(&self.p, &Deposit { nonce, ..deposit(user, amount) });
+        if self.share_step(&format!("{user} asks for a deposit"), &[user], ix) { self.shares.requests.push(self.p.request(at(user), nonce)); }
+    }
+    fn asks_to_redeem(&mut self, user: &'static str, shares: u64, flags: u8) {
+        self.shares.made += 1;
+        let nonce = self.shares.made;
+        let ix = self.world.ix_request_redeem(&self.p, &Redemption { nonce, flags, ..redemption(user, shares) });
+        if self.share_step(&format!("{user} asks for a redemption"), &[user], ix) { self.shares.requests.push(self.p.request(at(user), nonce)); }
+    }
+    /// Every request that can end now, the oldest first.
+    fn executes_all(&mut self) {
+        while !self.shares.requests.is_empty() {
+            let left = self.shares.requests.len();
+            self.executes();
+            if self.shares.requests.len() == left { break; }
+        }
+    }
+    /// The holders from the curve give the traders all but a thousandth of their shares, one share at least: somebody stays
+    /// who does not leave before the end. No money moves.
+    fn hands_over(&mut self) {
+        let (base, total) = (self.base(), self.world.total(&self.p));
+        for (holder, user) in HOLDERS.iter().zip(self.people.iter().cycle()) {
+            let held = self.world.held(&self.p, holder);
+            if held <= (total / 1_000).max(1) { continue; }
+            let ix = ix_token_transfer(holder, self.world.shares(&self.p, holder), self.world.shares(&self.p, user), held - (held / 1_000).max(1));
+            assert!(self.sends(&format!("{holder} gives {user} shares"), &[holder], &[ix]), "{}", self.at("shares are not handed over"));
+        }
+        assert_eq!((self.base(), self.world.total(&self.p)), (base, total), "{}", self.at("handing shares over"));
+        self.nothing_goes_astray(&self.at("handing shares over"));
+    }
+    /// The traders hold nearly all of the pool and ask for more than it can pay: they get shares and deposit, one of them
+    /// opens against the pool, the price may move, and each asks for all shares with `TAKE_FREE`, some in two requests in a row.
+    fn squeezes(&mut self, prices: bool) {
+        self.hands_over();
+        for user in self.people {
+            if self.world.held(&self.p, user) < self.world.total(&self.p) / 4 {
+                let amount = self.draw.of(&[500, 2_000, 5_000]) * USDC;
+                self.asks_to_deposit(user, amount);
+            }
+        }
+        self.executes_all();
+        // The richest one opens, to some tenths of what the pool takes.
+        let user = self.people.iter().copied().max_by_key(|u| self.world.u(portfolio_of(u), pfl::CAPITAL)).unwrap();
+        let buys = self.draw.below(2) == 0;
+        let tenths = self.draw.of(&[3, 6, 8, 9, 10]);
+        for _ in 0..64 {
+            if !self.active() { return; }
+            let p = &self.p;
+            let room = self.world.line(p).limit(self.world.pool_equity(p), self.world.mark(p)) * tenths / 10;
+            let quantity = self.world.capacity(p).min(room.saturating_sub(self.world.contracts(p, p.portfolio)));
+            if quantity == 0 { break; }
+            let mut ixs = self.refreshes(&[user]);
+            ixs.push(self.world.ix_trade(p, user, buys, false, quantity));
+            if !self.step(&format!("{user} {} {quantity}", if buys { "buys" } else { "sells" }), &[user], &ixs) { break; }
+        }
+        if prices && self.draw.below(2) == 0 {
+            self.moves();
+            self.liquidates();
+            self.takes();
+        }
+        for user in self.people {
+            let held = self.world.held(&self.p, user);
+            if held == 0 || !self.active() { continue; }
+            if held > 1 && self.draw.below(2) == 0 {
+                self.asks_to_redeem(user, held / 2, TAKE_FREE);
+                self.asks_to_redeem(user, held - held / 2, TAKE_FREE);
+            } else {
+                self.asks_to_redeem(user, held, TAKE_FREE);
+            }
+        }
+        self.executes_all();
     }
     /// The rule's answer for `request` if it is executed now, or why there is none to compare.
     fn due(&self, request: Address) -> Result<Due, &'static str> {
@@ -172,7 +241,11 @@ impl Searcher<'_> {
             let after = self.world.money(&self.p);
             assert!(due.pay == 0 || after.equity() >= after.reserve(), "{}: {after:?}", self.at("the reserve stays"));
             self.found.checked += 1;
-            if due.kept > 0 && due.kept < due.shares { self.found.parts += 1; }
+            match due.kept {
+                0 => self.found.full += 1,
+                kept if kept == due.shares => self.found.returned += 1,
+                _ => self.found.parts += 1,
+            }
         }
         }
         match self.world.total(&self.p).cmp(&supply) {
@@ -288,7 +361,7 @@ fn a_planted_fault_stops_the_search() {
             .map_err(|e| e.downcast_ref::<String>().expect("a message").clone())
     };
     // One run is closed by its traders, the market of the other winds down.
-    for (seed, wound_down) in [(2, false), (118, true)] {
+    for (seed, wound_down) in [(2, false), (72, true)] {
         assert_eq!(stops(seed, None).expect("no fault is planted").wound_down, wound_down);
         let error = stops(seed, Some(Planted::Carry)).expect_err("the lost fraction");
         assert!(error.contains(" asks for ") && error.contains(" shares had "), "{error}");
