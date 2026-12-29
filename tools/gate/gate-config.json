@@ -17,7 +17,8 @@
     "protocol/generations/g0003/harness/fixtures/feed/vectors.json",
     "protocol/generations/g0003/harness/inventory-graduation.json",
     "protocol/generations/g0003/harness/inventory-lp.json",
-    "protocol/generations/g0003/harness/inventory-register.json"
+    "protocol/generations/g0003/harness/inventory-register.json",
+    "protocol/generations/g0004/harness/fixtures/price_vectors.json"
   ],
   "waivers": [
     {

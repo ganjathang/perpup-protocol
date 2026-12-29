@@ -16,11 +16,11 @@ import {holdings} from './holdings.mjs';
 import {marketsOf, selectMarket} from './markets.mjs';
 import {describe} from './summary.mjs';
 
-const SOL_TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
-const ASSOCIATED_TOKEN = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
+const SOL_TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const ASSOCIATED_TOKEN_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 const INSTRUCTION_SYSVAR = 'Sysvar1nstructions1111111111111111111111111';
-const SITE = {...FIXTURE_SITE, tokenProgram: SOL_TOKEN};
-const CONFIG = {...FIXTURE_CONFIG, tokenProgram: SOL_TOKEN};
+const SITE = {...FIXTURE_SITE, tokenProgram: SOL_TOKEN_PROGRAM};
+const CONFIG = {...FIXTURE_CONFIG, tokenProgram: SOL_TOKEN_PROGRAM};
 const WALLET = address(40);
 const FEED = address(42);
 const RELEASE = address(43);
@@ -34,7 +34,7 @@ const le = (value, size) => {
   return data.subarray(0, size);
 };
 const pda = (program, tag, ...seeds) => findProgramAddress([Buffer.from(tag), ...seeds], program).address;
-const ata = mint => findProgramAddress([WALLET, SOL_TOKEN, mint].map(keyBytes), ASSOCIATED_TOKEN).address;
+const ata = mint => findProgramAddress([WALLET, SOL_TOKEN_PROGRAM, mint].map(keyBytes), ASSOCIATED_TOKEN_PROGRAM).address;
 const config = pda(SITE.register, 'rcfg');
 const mintRef = pda(FEED, 'mfix', keyBytes(SITE.mint));
 
@@ -70,7 +70,7 @@ function world({graduated = false, supply = 1_000n, offers = OFFERS} = {}) {
     const number = BigInt(i + 2);
     const marketId = BigInt(i + 1);
     const at = offerAddresses(terms, epoch, number);
-    const mint = record(SOL_TOKEN, 82, '', [], [[36, supply], [44, 6, 1], [45, 1, 1]]);
+    const mint = record(SOL_TOKEN_PROGRAM, 82, '', [], [[36, supply], [44, 6, 1], [45, 1, 1]]);
     const curveLinks = graduated ? [[344, at.pool], [376, RELEASE], [504, at.market]] : [];
     const curve = record(SITE.curve, 648, 'PUCURVE8', [[16, SITE.mint], [48, at.shareMint], [80, at.reserve], [112, at.fees], ...curveLinks],
       [[8, graduated ? 2 : 0, 1], [12, epoch, 2], [176, terms.target], [184, 4n * terms.target], [192, 4_000n * terms.target - supply],
@@ -79,7 +79,7 @@ function world({graduated = false, supply = 1_000n, offers = OFFERS} = {}) {
     accounts.set(at.curve, curve);
     accounts.set(at.shareMint, mint);
     const userShares = ata(at.shareMint);
-    accounts.set(userShares, record(SOL_TOKEN, 165, '', [[0, at.shareMint], [32, WALLET]], [[64, supply], [108, 1, 1]]));
+    accounts.set(userShares, record(SOL_TOKEN_PROGRAM, 165, '', [[0, at.shareMint], [32, WALLET]], [[64, supply], [108, 1, 1]]));
     const maker = address(60 + i);
     const matcher = address(75 + i);
     const price = address(80 + i);
@@ -267,7 +267,7 @@ test('redemption, claim and closing wire messages bind the selected market and i
     const redemption = fromMessage(redeem.instructions, SITE.wrapper);
     const reward = pda(SITE.wrapper, 'rwrd', keyBytes(pool));
     assert.deepEqual(redemption.accounts, [WALLET, pool, shareMint, market, maker, price, reward, feeEscrow, SITE.dex, SITE.vault,
-      SITE.quoteMint, SOL_TOKEN, SITE.core, mintRef, userShares, ata(SITE.quoteMint)].map(keyBytes));
+      SITE.quoteMint, SOL_TOKEN_PROGRAM, SITE.core, mintRef, userShares, ata(SITE.quoteMint)].map(keyBytes));
     assert.deepEqual(redemption.data, Buffer.concat([Buffer.of(7), le(3, 8), le(1, 8), Buffer.of(0)]));
     wireFlags(redemption, [0], [0, 1, 2, 3, 4, 7, 9, 14, 15]);
     assert.equal(redeem.summary.at(-1).pool, selected.pool);
@@ -321,7 +321,7 @@ test('current request bytes bind both redemption modes and their limits to each 
       assert.deepEqual(request.data, Buffer.concat([Buffer.of(16), le(shares, 8), le(minOut, 8), Buffer.of(flags ?? 0),
         le(nonce, 4), le(maxForfeit, 8), le(672_000, 8)]));
       assert.deepEqual(request.accounts, [WALLET, pool, market, shareEscrow, requestKey, userShares,
-        ata(SITE.quoteMint), shareMint, SOL_TOKEN, '11111111111111111111111111111111'].map(keyBytes));
+        ata(SITE.quoteMint), shareMint, SOL_TOKEN_PROGRAM, '11111111111111111111111111111111'].map(keyBytes));
       // Creating the associated USDC account makes it writable across the message.
       wireFlags(request, [0], [0, 1, 3, 4, 5, 6]);
       const shown = summary.at(-1);
@@ -589,7 +589,7 @@ test('deposit, execution, cancellation and collection wire messages bind the sel
   const nonce = 0x01020304;
   const quote = ata(SITE.quoteMint);
   const system = '11111111111111111111111111111111';
-  accounts.set(quote, record(SOL_TOKEN, 165, '', [[0, SITE.quoteMint], [32, WALLET]], [[108, 1, 1]]));
+  accounts.set(quote, record(SOL_TOKEN_PROGRAM, 165, '', [[0, SITE.quoteMint], [32, WALLET]], [[108, 1, 1]]));
   for (const [i, market] of markets.entries()) {
     const {pool, shareMint, userShares, shareEscrow, price, maker, feeEscrow} = market;
     const request = pda(SITE.wrapper, 'lprq', keyBytes(pool), keyBytes(WALLET), le(nonce, 4));
@@ -608,14 +608,14 @@ test('deposit, execution, cancellation and collection wire messages bind the sel
     }
     await assert.rejects(transaction(COIN, node, WALLET, 'request-deposit', {...unnamed, slippage: '1'}), /^Error: needs slippage of 1\.63%$/);
     for (const [command, opcode, keys, signers, writable] of [
-      ['request-deposit', 12, [WALLET, pool, market.market, depositEscrow, request, quote, userShares, shareMint, SITE.quoteMint, SOL_TOKEN, system],
+      ['request-deposit', 12, [WALLET, pool, market.market, depositEscrow, request, quote, userShares, shareMint, SITE.quoteMint, SOL_TOKEN_PROGRAM, system],
         [0], [0, 1, 3, 4, 5]],
       ['execute', 21, [WALLET, pool, shareMint, market.market, maker, price, reward, feeEscrow, SITE.dex, SITE.vault, SITE.quoteMint,
-        SOL_TOKEN, SITE.core, mintRef, request, WALLET, quote, userShares, depositEscrow, shareEscrow],
+        SOL_TOKEN_PROGRAM, SITE.core, mintRef, request, WALLET, quote, userShares, depositEscrow, shareEscrow],
       [0, 15], [0, 1, 2, 3, 4, 7, 9, 14, 15, 16, 17, 18, 19]],
-      ['cancel', 22, [WALLET, pool, market.market, price, mintRef, request, WALLET, depositEscrow, quote, SITE.quoteMint, SOL_TOKEN],
+      ['cancel', 22, [WALLET, pool, market.market, price, mintRef, request, WALLET, depositEscrow, quote, SITE.quoteMint, SOL_TOKEN_PROGRAM],
         [0, 6], [0, 1, 5, 6, 7, 8]],
-      ['collect', 23, [WALLET, pool, request, depositEscrow, shareEscrow, quote, userShares, SITE.quoteMint, shareMint, SOL_TOKEN],
+      ['collect', 23, [WALLET, pool, request, depositEscrow, shareEscrow, quote, userShares, SITE.quoteMint, shareMint, SOL_TOKEN_PROGRAM],
         [0], [0, 1, 2, 3, 4, 5, 6]],
     ]) {
       if (command === 'collect') pending.data[11] = 3;

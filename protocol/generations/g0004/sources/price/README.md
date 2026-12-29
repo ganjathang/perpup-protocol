@@ -1,3 +1,5 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-FileCopyrightText: 2026 The PerpUp Authors -->
 # The pool price program (draft)
 
 A program with no authority that anybody may call. It keeps one price account per market source, in the record
