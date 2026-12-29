@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {SYSTEM_PROGRAM as ZERO_KEY} from './addresses.mjs';
-import {REDEEM_FLAGS, afterClaim, asFound, freeQuote, givenUp, lastShares, markSteps, positionValue, redemptionOutcome, resolvedRedemption, settledFees} from './pool-values.mjs';
+import {REDEEM_FLAGS, afterClaim, asFound, freeQuote, givenUp, lastShares, markSteps, positionValue, redemptionLimits, redemptionOutcome, resolvedRedemption, settledFees} from './pool-values.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 
 test('a sum above 64 bits is not told as part of the buffer', () => {
@@ -134,6 +134,26 @@ test('a redemption is what the reference model says', () => {
     assert.equal(outcome.returnReason !== undefined, found.expected.returned !== null || found.expected.waits, found.name);
     assert.equal(outcome.waits, found.expected.waits, found.name);
   }
+});
+
+// The figures are worked out by hand: V is the payment for all asked shares plus the unpaid gain that they give up.
+test('the slippage limits of a redemption come from all asked shares, whatever is free', () => {
+  const pool = {total: 1_000_000n, equity: 1_000_050n, profit: 20_000n, buffer: 0n};
+  for (const available of [0n, 50n, 500_000n, 2_000_000n]) {
+    for (const flags of [0, 1, 2, 3]) {
+      // V = 1,000,050 + 20,000: the last shares pay no fee.
+      assert.deepEqual(redemptionLimits({...pool, available}, {shares: 1_000_000n, flags}, 300n),
+        {minOut: 989_449n, maxForfeit: 30_601n, neededBps: null}, `${available} free, flags ${flags}`);
+      // Half: V = (500,025 - 1,001) + 10,000 = 509,024.
+      assert.deepEqual(redemptionLimits({...pool, available}, {shares: 500_000n, flags}, 300n),
+        {minOut: 493_754n, maxForfeit: 15_270n, neededBps: null}, `half, ${available} free, flags ${flags}`);
+    }
+  }
+  // 40,000 of 1,040,100 are 3.85 percent.
+  const gaining = {...pool, equity: 1_000_100n, profit: 40_000n, available: 100n};
+  assert.equal(redemptionLimits(gaining, {shares: 1_000_000n, flags: 2}, 300n).neededBps, 385n);
+  assert.equal(redemptionLimits(gaining, {shares: 1_000_000n, flags: 2}, 385n).neededBps, null);
+  assert.equal(redemptionLimits(gaining, {shares: 1_000_000n, flags: 2}, 10_000n).minOut, 0n);
 });
 
 test('a position that auto-deleveraging scaled counts with the contracts it is worth', () => {

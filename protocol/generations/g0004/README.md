@@ -384,7 +384,8 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
   the holder.
 - The last shares of a pool pay no fee, because nobody would be left to own it. No fee is taken after the resolution, and
   none on a request that goes back.
-- A position locks at least one USDC of margin: the smallest maintenance margin of a market.
+- A position needs at least one USDC of margin, the smallest maintenance margin of a market; no more than the money it has
+  is ever locked.
 - A request is **in full or nothing** unless its flags say otherwise: `2` takes what is free, `1` accepts a payment of
   nothing, `3` both. The client's own choice is `2`.
 - A request that an execution cannot fill as signed, whether deposit or redemption, **waits**: the money or the gain of
@@ -412,7 +413,7 @@ What the new Core changes:
 
 - A pool is valued after Core's refresh of its portfolio in its one market: capital `F`, locked margin, the gain that is not
   paid yet `R` and, while the market is active, the market's buffer `B`. A deposit pays `(F + margin + R + B)` per share and
-  goes back when leaving at once would lose more than signed. A redemption is paid from capital and margin; its part of `R` is
+  is not taken when leaving at once would lose more than signed. A redemption is paid from capital and margin; its part of `R` is
   given up within its stated limit.
 - A request is priced at the mark that the newest evidence shows.
 - The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the
@@ -556,7 +557,7 @@ changes nothing but the network fee. The most unpaid gain that a redemption give
 | Curve: least shares of a purchase | one share atom more: refused (1174) |
 | Curve: most USDC of a purchase, with fee and entry, for the smallest one, one in the middle and the one that fills the curve | one atom less: refused (1169) |
 | Curve: least payment of a sale, with the part of the pot | one atom more: refused (1178) |
-| Pool: least shares of a deposit, least payment of a redemption | a request is executed by anyone and has no error for this: the whole deposit or all shares are returned, and where the recorded account cannot receive them they stay in escrow to be collected |
+| Pool: least shares of a deposit, least payment of a redemption | anybody else's execution is refused (1473) and the request waits; its holder's execution, and anyone's after the pricing window or the running market, returns the whole deposit or all shares, and where the recorded account cannot receive them they stay in escrow to be collected |
 | Pool: least payment of a redemption out of an ended market | one atom more: refused (1430) |
 | Price limit of a trade through Core and the pool's matcher: opening and closing a part, long and short | one price tick tighter: refused by Core (`InvalidArgument`) |
 
@@ -752,7 +753,7 @@ position: the worst price you accept.
   still takes purchases while it has holders.
 - `sell` and `redeem` need the least payment (`--min`). Without it the client prints what the present state would give
   and stops.
-- `request-redeem` and `request-deposit` sign one setting, the slippage: `--slippage`, in percent and 3 by default.
+- `request-redeem` and `request-deposit` sign one setting, the slippage: `--slippage`, in percent, 3 by default and at most 100.
 - `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times the slippage,
   or `--max-loss`. See [the pool's shares](#the-pools-shares).
 - With `V` the payment for the shares asked plus the unpaid gain they give up, at the values now, `request-redeem` signs
@@ -1084,7 +1085,7 @@ clears. It leaves the offer's slot as it is. It fits into one transaction with `
 
 The Verifier accepts a pool only with no share at all: the share mint's supply, the shares of pending
 redemptions and the owed shares are all zero, and so is the word at 504, which the released line used for locked shares. One share in any of them holds the offer; other offers of the coin are free. What that means
-is under [limits](../../../docs/TRUST.md#its-limits). Once all are gone, a deposit into such a pool is returned whole
+is under [limits](../../../docs/TRUST.md#its-limits). Once all are gone, a deposit into such a pool is never taken: it waits, and comes back whole
 (what is proved of this is below). Waiting deposits and owed quote do not count: the
 Wrapper still returns and pays them. The old market is not read and not written, so its traders close and withdraw as
 before. `client/reopen.mjs` says whether an offer can get a new curve and which instruction anyone can send next.

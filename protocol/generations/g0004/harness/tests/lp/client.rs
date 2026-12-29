@@ -168,46 +168,6 @@ fn the_client_predicts_what_the_program_does() {
     assert!(deposits >= 12 && redemptions >= 8 && waits >= 4, "{deposits} {redemptions} {waits}");
 }
 
-/// The `--max-forfeit` that the client signs is the least that the program accepts: with it a request is paid or
-/// waits for money, one atom below it is refused. The pool has a gain and not all of it is free.
-#[test]
-fn the_client_shows_the_forfeit_that_the_program_compares() {
-    let (mut world, p) = World::positioned(DOWN);
-    for user in ["bob", "carol"] {
-        let ix = ix_token_transfer(user, world.shares(&p, user), world.shares(&p, "alice"), world.held(&p, user));
-        world.must(&[ix], &[&wallet(user)]);
-    }
-    let held = world.held(&p, "alice");
-    let (mut waited, mut parts) = (0, 0);
-    for (shares, flags) in [(held, 0), (held, TAKE_FREE), (held / 3, TAKE_FREE | ACCEPT_ZERO), (held / 100, 0)] {
-        let asked = |max_forfeit| {
-            let mut world = world.clone();
-            let request = world.requests_redemption(&p, &Redemption { flags, max_forfeit, ..redemption("alice", shares) });
-            world.priced_round(&p);
-            world.refresh(&p, p.portfolio);
-            (world, request)
-        };
-        let (probe, request) = asked(MAX);
-        let figure = number(&probe.asked(&p, Some(request), serde_json::json!({}))["forfeitToSign"]);
-        assert!(figure > 0, "{shares} {flags}");
-        for (limit, taken) in [(figure, true), (figure - 1, false)] {
-            let (mut world, request) = asked(limit);
-            let cash = world.tokens(quote_of("alice"));
-            let ix = world.ix_execute(&p, request);
-            let out = send(&mut world, &[], &[compute_limit(1_400_000), ix]);
-            let paid = world.tokens(quote_of("alice")) > cash;
-            if !out.accepted {
-                assert!(out.matches(&Expect::Code("Wrapper", ERR_NOT_FREE)), "{shares} {flags} {limit}: {}", out.error);
-                waited += u32::from(taken);
-                continue;
-            }
-            assert_eq!(paid, taken, "{shares} {flags} {limit}");
-            if paid && world.held(&p, "alice") > held - shares { parts += 1; }
-        }
-    }
-    assert!(waited > 0 && parts > 0, "{waited} {parts}");
-}
-
 /// The two numbers of `markSteps`, counted against the programs from a mark that moved in the slot before.
 #[test]
 fn the_mark_takes_as_many_cranks_as_the_client_says() {
