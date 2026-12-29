@@ -284,11 +284,11 @@ for module in LpModel LpDecision LpPots LpLoss LpRuns LpEmptied LpSteps LpAccoun
   LpFeeChecks LpCreated LpPoolBlock LpStages LpFigures LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted \
   LpRedeemValue LpRedeemPass LpRedeemChecks LpRedeemRuns LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
   LpStart LpStored AddressSearch LpPassing LpCancelled LpTerminal LpPayees LpDeposited LpTokens LpDepositSteps \
-  LpDepositValue LpPayouts LpAsked LpFeesMet LpKeys LpLeaving LpFounded CallSends MintProofs LpWithdrawals LpTargets \
+  LpDepositValue LpPayouts LpAsked LpFeesMet LpKeys LpLeaving LpFounded CallSends LpRefreshed MintProofs LpWithdrawals LpTargets \
   LpTaken LpNamed LpHistorySteps LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted LpHistoryChecks \
-  LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks MarketClosingChecks \
+  LpLeavingChecks LpRefreshedChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks MarketClosingChecks \
   LpAssertedChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses CurvePlace CurveOnce \
-  CurveTerms CurveTermsChecks VerifierReads LoaderGraduated LoaderWrapperTaken; do prove "$module"; done
+  CurveTerms CurveTermsChecks VerifierReads VerifierTerms LoaderGraduated LoaderWrapperTaken; do prove "$module"; done
 prove LpNoShare
 # The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.
 run mkdir -p "$programs/PerpUpG0004/Price"
