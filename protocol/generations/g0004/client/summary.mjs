@@ -11,7 +11,7 @@ import {unpack} from './bytes.mjs';
 import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
-import {REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
+import {NOT_ALL_FREE, REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
 import {executionReturnReason} from './requests.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
@@ -102,7 +102,9 @@ async function redemptionFields(limits, quote) {
   const signed = {shares, burnedAtMostShares: shares, flags, redemptionMode: partial ? 'take what is free' : 'in full or nothing',
     acceptsNothing: (flags & REDEEM_FLAGS.acceptZero) !== 0,
     forAllRequestedShares: {leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit},
-    exitFeeBps: REDEEM_EXIT_FEE_BPS, bufferLimit: 'The buffer you give up has no signed limit.'};
+    exitFeeBps: REDEEM_EXIT_FEE_BPS};
+  if (!partial) signed.waiting = 'While not all of it is free, the request waits, at most 1,500 slots. Only you can end it sooner, '
+    + 'by executing it: the shares then come back.';
   if (partial) signed.partialFillRule = 'Multiply each signed limit by shares burned / shares requested. '
     + 'Round the least payment up and the largest unpaid gain given up down.';
   if (quote) {
@@ -122,10 +124,14 @@ const WRAPPER = {
         burnedAtMostShares: shares, exitFeeBps: 0n, sharesKeptOnSuccess: 0n})});
   },
   9: ({site, key}) => step('settles the fees of the pool', {coin: site.mint, pool: key(0), market: key(1)}),
-  12: ({site, data, key, fund}) => {
+  12: async ({site, data, key, keys, fund, released, quoteDeposit}) => {
+    if (!released && (data.length !== 37 || keys !== 11)) throw new Error('a deposit request in another layout is not signed');
     fund(funds('request', RECORD_SIZE.request, u64(data, 21)));
-    return step('asks to deposit', {coin: site.mint, pool: key(1), market: key(2), usdcBaseUnits: u64(data, 1), from: key(5),
-      leastShares: u64(data, 9), sharesTo: key(6), nonce: u32(data, 17), request: key(4)});
+    const record = {amount: u64(data, 1), minOut: u64(data, 9), ...(!released && {maxLoss: u64(data, 29)})};
+    return step('asks to deposit', {coin: site.mint, pool: key(1), market: key(2), usdcBaseUnits: record.amount, from: key(5),
+      leastShares: record.minOut, sharesTo: key(6), nonce: u32(data, 17), request: key(4),
+      ...(!released && {maxLossUsdcBaseUnits: record.maxLoss,
+        ...(quoteDeposit && {atCurrentMark: await quoteDeposit(record)})})});
   },
   16: async ({site, data, key, keys, fund, quoteRedemption}) => {
     if (data.length !== 38 || keys !== 10 || u8(data, 17) > 3) throw new Error('a redemption request in another layout is not signed');
@@ -145,10 +151,16 @@ const WRAPPER = {
     const returnReason = executionReturnReason(marketState, record, slot);
     if (returnReason) return step('returns a request', {...fields, returns: heldByRequest(record), returnReason});
     if (deposit) {
-      return step('executes a deposit request', {...fields, outcome: `At least ${record.minOut} shares, or the deposit back.`,
+      return step('executes a deposit request', {...fields,
+        outcome: `At least ${record.minOut} shares, max loss ${record.maxForfeit} USDC base units, or the deposit back.`,
         ...(quoteDeposit && {atCurrentMark: await quoteDeposit(record)})});
     }
-    return step('executes a request', {...fields, ...await redemptionFields({...record, shares: record.amount}, quoteRedemption)});
+    const redemption = await redemptionFields({...record, shares: record.amount}, quoteRedemption);
+    // The signer of an execution is the first account: the holder's own one returns what would wait.
+    if (redemption.atCurrentMark?.waits && key(0) === record.user) {
+      return step('returns a request', {...fields, returns: heldByRequest(record), returnReason: NOT_ALL_FREE});
+    }
+    return step('executes a request', {...fields, ...redemption});
   },
   22: async ({site, node, key}) => {
     const record = await requestAt(site, node, key(5), key(1));

@@ -104,7 +104,18 @@ abbrev PROFIT_SHARE_DEN : UInt64 := Policy.BPS / Policy.LP_DEPOSIT_PENDING_BPS
     || !(wideLe (productHigh minOut burned) (minOut * burned) (productHigh pay shares) (pay * shares))
     || (pay == 0 && flags &&& 1 == 0)
     || !(wideLe (productHigh forfeit shares) (forfeit * shares) (productHigh maxForfeit burned) (maxForfeit * burned))
-    || (burned < shares && flags &&& 2 == 0)
+
+/-! ### What a deposit costs who leaves at once -/
+
+/-- What `minted` shares, bought for `cost`, give up if they are redeemed at once: `cost` less the payment for
+    them out of the equity that the pool then has, `equity + cost`, at `total + minted` shares, exit fee
+    included. It values equity and not what is free: scarcity delays a payment and takes nothing from it.
+    A sum above 64 bits counts as the largest one, which makes the figure larger. -/
+@[noinline] def exitLoss (minted cost total equity : UInt64) : UInt64 :=
+  let after := total + minted
+  let worth := equity + cost
+  let gross := quotient minted (if worth < equity then 0xffffffffffffffff else worth) after
+  cost - gross + exitFee gross minted after
 
 /-! ### Fees: four fifths to the liquidity providers, with a carry in ten-thousandths -/
 

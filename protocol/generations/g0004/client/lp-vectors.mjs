@@ -26,11 +26,13 @@ const hex = built => built && {program: built.programId, data: built.data.toStri
 
 let outcome = null;
 if (record && values.asFound(inputs, market).state === 'active') {
-  outcome = record.kind === 0 ? values.depositOutcome(state, record) : values.redemptionOutcome(state, {...record, shares: record.amount});
+  // A deposit's record holds its signed largest loss where a redemption's holds `maxForfeit`.
+  outcome = record.kind === 0 ? values.depositOutcome(state, {...record, maxLoss: record.maxForfeit})
+    : values.redemptionOutcome(state, {...record, shares: record.amount});
 }
 const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [builder, args]]) => {
   const given = {...args};
-  for (const big of ['amount', 'minOut', 'fund', 'shares', 'maxForfeit',
+  for (const big of ['amount', 'minOut', 'fund', 'shares', 'maxForfeit', 'maxLoss',
     'marketId', 'quantity', 'pendingProfit', 'freeCapital', 'backing', 'effective']) {
     if (given[big] !== undefined) given[big] = BigInt(given[big]);
   }

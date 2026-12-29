@@ -125,7 +125,11 @@ fn scales_the_limit_on_the_gain(replaced: &[(&str, &str)]) -> Amounts {
 fn takes_a_part_only_on_request(replaced: &[(&str, &str)]) -> Amounts {
     let (mut world, p, q) = more_than_free(replaced);
     let pay = part_of(&world, &p, q.shares).0;
-    Amounts { got: gets(&mut world, &p, &Redemption { flags: ACCEPT_ZERO, ..q }).0, right: 0, wrong: pay }
+    let request = world.requests_redemption(&p, &Redemption { flags: ACCEPT_ZERO, ..q });
+    world.priced_round(&p);
+    let cash = world.tokens(quote_of("carol"));
+    world.ok("ExecuteLpRequest", world.ix_execute_by(&p, "carol", request), &[&wallet("carol")]);
+    Amounts { got: world.tokens(quote_of("carol")) - cash, right: 0, wrong: pay }
 }
 fn returns_the_other_shares(replaced: &[(&str, &str)]) -> Amounts {
     let (mut world, p, q) = more_than_free(replaced);
@@ -150,15 +154,51 @@ fn ends_the_pricing_window(replaced: &[(&str, &str)]) -> Amounts {
     Amounts { got: world.tokens(quote_of("carol")) - cash, right: 0, wrong: gross - (gross * 20).div_ceil(10_000) }
 }
 
+/// A deposit that signed one atom less than the figure: nothing is taken. `signed` below the figure by the exit fee too
+/// catches a figure without it.
+fn takes_no_shares_above(replaced: &[(&str, &str)], by_the_fee: bool) -> Amounts {
+    let (mut world, p) = World::graduated_with(replaced);
+    let amount = 100 * USDC;
+    world.priced_round(&p);
+    let (minted, cost, loss) = world.figure(&p, amount);
+    let gross = part(minted, world.money(&p).equity() + cost, world.total(&p) + minted);
+    let fee = u64::try_from((u128::from(gross) * EXIT_FEE_BPS).div_ceil(10_000)).unwrap();
+    let max_loss = if by_the_fee { loss - fee } else { loss - 1 };
+    Amounts { got: world.joins_with(&p, &Deposit { max_loss, ..deposit("alice", amount) }), right: 0, wrong: minted }
+}
+fn holds_the_signed_loss(replaced: &[(&str, &str)]) -> Amounts { takes_no_shares_above(replaced, false) }
+fn counts_the_exit_fee_in_the_loss(replaced: &[(&str, &str)]) -> Amounts { takes_no_shares_above(replaced, true) }
+
+/// Carol asks for all in full or nothing while not all is free, and somebody else executes. `got` is what she holds again.
+fn executed_by_another(replaced: &[(&str, &str)], min_out: u64) -> (u64, u64) {
+    let (mut world, p, q) = more_than_free(replaced);
+    let request = world.requests_redemption(&p, &Redemption { flags: ACCEPT_ZERO, min_out, ..q });
+    world.priced_round(&p);
+    let held = world.held(&p, "carol");
+    let ix = world.ix_execute(&p, request);
+    send(&mut world, &[], &[compute_limit(1_400_000), ix]);
+    (world.held(&p, "carol") - held, q.shares)
+}
+fn keeps_a_waiting_request(replaced: &[(&str, &str)]) -> Amounts {
+    let (got, shares) = executed_by_another(replaced, 0);
+    Amounts { got, right: 0, wrong: shares }
+}
+fn returns_a_missed_limit_while_waiting(replaced: &[(&str, &str)]) -> Amounts {
+    let (got, shares) = executed_by_another(replaced, MAX);
+    Amounts { got, right: shares, wrong: 0 }
+}
+
 #[test]
 fn faulty_share_accounting_is_caught() {
-    let cases: [(&str, fn(&[(&str, &str)]) -> Amounts); 14] = [
+    let cases: [(&str, fn(&[(&str, &str)]) -> Amounts); 18] = [
         ("lp_buffer", pays_for_the_buffer), ("lp_rounding", rounds_against_the_joiner),
         ("lp_early_buffer", keeps_the_buffer_while_running), ("lp_no_refresh", books_the_loss_first),
         ("lp_reserve", keeps_the_reserve), ("lp_exit_fee", keeps_the_fee), ("lp_last_fee", frees_the_last_share_of_the_fee),
         ("lp_burn_all", burns_only_what_is_free), ("lp_least", scales_the_least_payment), ("lp_forfeit", scales_the_limit_on_the_gain),
         ("lp_whole", takes_a_part_only_on_request), ("lp_rest", returns_the_other_shares), ("lp_empty", ends_the_shares_of_an_empty_pool),
         ("lp_window", ends_the_pricing_window),
+        ("lp_loss", holds_the_signed_loss), ("lp_loss_fee", counts_the_exit_fee_in_the_loss),
+        ("lp_wait_stranger", keeps_a_waiting_request), ("lp_wait_missed", returns_a_missed_limit_while_waiting),
     ];
     for (fault, scenario) in cases {
         let built = scenario(&[]);

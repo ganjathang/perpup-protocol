@@ -121,7 +121,7 @@ impl World {
         let mut data = vec![12u8];
         for v in [amount, 0] { data.extend(v.to_le_bytes()); }
         data.extend(nonce.to_le_bytes());
-        data.extend(self.rent(208).to_le_bytes());
+        for v in [self.rent(208), MAX] { data.extend(v.to_le_bytes()); }
         let ix = wrapper_ix(data, vec![ws(user), w(p.key), r(p.market), w(p.deposit_escrow), w(request), w(holder.quote()),
             r(holder.shares(self, p)), r(self.share_mint(p)), r(quote()), r(TOKEN), r(SYSTEM)]);
         (request, ix)

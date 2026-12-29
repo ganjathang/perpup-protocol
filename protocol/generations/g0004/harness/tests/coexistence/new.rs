@@ -131,7 +131,7 @@ impl Platform {
         let shares = shares_of(user, share_mint);
         self.0.share_account(user, share_mint);
         let (held, cash) = (self.0.tokens(shares), self.0.tokens(quote_of(user)));
-        self.sends(user, "request-deposit", serde_json::json!({ "amount": amount.to_string(), "minOut": min_out.to_string(), "nonce": 1 }));
+        self.sends(user, "request-deposit", serde_json::json!({ "amount": amount.to_string(), "minOut": min_out.to_string(), "maxLoss": u64::MAX.to_string(), "nonce": 1 }));
         self.priced_again(&p);
         self.sends(user, "execute", serde_json::json!({ "nonce": 1 }));
         (self.0.tokens(shares) - held, cash - self.0.tokens(quote_of(user)))

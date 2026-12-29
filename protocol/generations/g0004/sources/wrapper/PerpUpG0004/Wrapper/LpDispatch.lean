@@ -21,7 +21,7 @@ namespace PerpUpG0004.Wrapper
   SolanaM.require ((← loadU64 input 0) == count) errAccounts
 
 @[noinline] def runRequestDeposit (input : UInt64) : SolanaM Unit := do
-  lpShape input 11 29
+  lpShape input 11 37
   let arr ← stackAlloc 88
   collect (← loadU64 input 8) arr 11
   requestDeposit arr (← loadU64 input 16) (← loadU64 input 32)

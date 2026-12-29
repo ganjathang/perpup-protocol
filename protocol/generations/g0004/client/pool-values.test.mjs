@@ -128,9 +128,10 @@ test('a redemption is what the reference model says', () => {
     const value = positionValue({state: 'active', rawBasisLong: contracts, oiLong: contracts, markPrice: mark}, contracts ? own : undefined);
     const available = freeQuote({capital, equity: capital, margin: 0n, value});
     assert.equal(available, BigInt(found.expected.free), found.name);
-    const outcome = redemptionOutcome({total: supply, equity: capital, profit: 0n, buffer: 0n, available}, {shares, minOut, flags: found.flags, maxForfeit: 0n});
+    const outcome = redemptionOutcome({total: supply, equity: capital, profit: 0n, buffer: 0n, available}, {shares, minOut, flags: found.flags, maxForfeit: 0n, byOwner: found.byOwner});
     for (const name of ['burned', 'kept', 'gross', 'fee', 'pay']) assert.equal(outcome[name], BigInt(found.expected[name]), `${found.name}: ${name}`);
     assert.equal(outcome.returned, found.expected.returned !== null, found.name);
+    assert.equal(outcome.waits, found.expected.waits, found.name);
   }
 });
 

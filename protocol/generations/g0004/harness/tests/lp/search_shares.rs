@@ -33,7 +33,7 @@ fn amount_in(world: &World, account: Address) -> u64 { u64::from_le_bytes(world.
 struct Shares { requests: Vec<Address>, made: u32 }
 
 /// What the rule gives for a pending redemption, and the pool's money it is computed from.
-struct Due { money: Money, pay: u64, shares: u64, kept: u64 }
+struct Due { money: Money, pay: u64, shares: u64, kept: u64, waits: bool }
 
 impl Searcher<'_> {
     /// The quote of the pool behind all shares, in `PARTS`: its money at the mark, the buffer and its part of the fees that
@@ -105,17 +105,19 @@ impl Searcher<'_> {
         if held == 0 || self.draw.below(2) == 0 {
             // From little to many times the pool.
             let amount = self.draw.of(&[1, 1_000, USDC, 40 * USDC + 1, 500 * USDC, 20_000 * USDC]);
-            self.asks_to_deposit(user, amount);
+            // The loss signed: any, or one that only a pool with little buffer and unpaid gain meets.
+            let max_loss = self.draw.of(&[MAX, MAX, amount / 50 + 1, amount / 400 + 1]);
+            self.asks_to_deposit(user, amount, max_loss);
         } else {
             let shares = self.draw.of(&[held, held, held / 2, held / 10, 1]).max(1);
             let flags = self.draw.of(&[ACCEPT_ZERO | TAKE_FREE, ACCEPT_ZERO | TAKE_FREE, TAKE_FREE, ACCEPT_ZERO]);
             self.asks_to_redeem(user, shares, flags);
         }
     }
-    fn asks_to_deposit(&mut self, user: &'static str, amount: u64) {
+    fn asks_to_deposit(&mut self, user: &'static str, amount: u64, max_loss: u64) {
         self.shares.made += 1;
         let nonce = self.shares.made;
-        let ix = self.world.ix_request_deposit(&self.p, &Deposit { nonce, ..deposit(user, amount) });
+        let ix = self.world.ix_request_deposit(&self.p, &Deposit { nonce, max_loss, ..deposit(user, amount) });
         if self.share_step(&format!("{user} asks for a deposit"), &[user], ix) { self.shares.requests.push(self.p.request(at(user), nonce)); }
     }
     fn asks_to_redeem(&mut self, user: &'static str, shares: u64, flags: u8) {
@@ -152,7 +154,7 @@ impl Searcher<'_> {
         for user in self.people {
             if self.world.held(&self.p, user) < self.world.total(&self.p) / 4 {
                 let amount = self.draw.of(&[500, 2_000, 5_000]) * USDC;
-                self.asks_to_deposit(user, amount);
+                self.asks_to_deposit(user, amount, MAX);
             }
         }
         self.executes_all();
@@ -195,24 +197,31 @@ impl Searcher<'_> {
         let [shares, min_out, max_forfeit] = [144, 152, 200].map(|at| u64_at(&d, at));
         // Outside a running market and after the pricing window everything comes back.
         if !self.active() || now - made >= 1_500 {
-            return Ok(Due { money: self.world.money(&self.p), pay: 0, shares, kept: shares });
+            return Ok(Due { money: self.world.money(&self.p), pay: 0, shares, kept: shares, waits: false });
         }
         let money = self.world.expected_money(&self.p).ok_or("Core does not refresh the pool")?;
         let total = self.world.total(&self.p);
         let flags = d[req::FLAGS];
         let (pay, kept) = redeemed(money, total, shares);
+        // In full or nothing, the limits are those of all shares, also while not all are free.
+        let partial = flags & TAKE_FREE == 0 && kept != 0;
+        let (pay, kept) = if partial {
+            let gross = part(shares, money.equity(), total);
+            let fee = if shares == total { 0 } else { u64::try_from((u128::from(gross) * EXIT_FEE_BPS).div_ceil(10_000)).unwrap() };
+            (gross - fee, 0)
+        } else { (pay, kept) };
         let burned = shares - kept;
         let gross = part(burned, money.equity(), total);
         let forfeit = part(burned, money.equity() + money.profit, total) - gross;
         let returned = burned == 0
             || u128::from(pay) * u128::from(shares) < u128::from(min_out) * u128::from(burned)
             || pay == 0 && flags & ACCEPT_ZERO == 0
-            || u128::from(forfeit) * u128::from(shares) > u128::from(max_forfeit) * u128::from(burned)
-            || kept != 0 && flags & TAKE_FREE == 0;
+            || u128::from(forfeit) * u128::from(shares) > u128::from(max_forfeit) * u128::from(burned);
+        if partial && !returned { return Ok(Due { money, pay: 0, shares, kept: shares, waits: true }); }
         let (pay, kept) = if returned { (0, shares) } else { (pay, kept) };
         assert!(pay <= money.available(), "{}: {pay} of {money:?}", self.at("more than what is free"));
         assert!(pay == 0 || money.equity() - pay >= money.reserve(), "{}: {pay} of {money:?}", self.at("the reserve goes"));
-        Ok(Due { money, pay, shares, kept })
+        Ok(Due { money, pay, shares, kept, waits: false })
     }
     /// The oldest request ends, priced or given back.
     fn executes(&mut self) {
@@ -224,8 +233,16 @@ impl Searcher<'_> {
         let supply = self.world.total(&self.p);
         let due = self.due(request);
         let (cash, held) = (self.world.tokens(quote_of(user)), self.world.held(&self.p, user));
-        let ix = self.world.ix_execute(&self.p, request);
-        if !self.share_step(&format!("the request {number} of {user}"), &[], ix) { return; }
+        let what = format!("the request {number} of {user}");
+        // A waiting request is refused to others; its holder gets the shares back.
+        let waits = matches!(&due, Ok(due) if due.waits);
+        if waits {
+            let ix = self.world.ix_execute(&self.p, request);
+            assert!(!self.sends(&what, &[], &[ix]), "{}", self.at("a waiting request ends for another"));
+        }
+        let ix = if waits { self.world.ix_execute_by(&self.p, user, request) } else { self.world.ix_execute(&self.p, request) };
+        let signer = [user];
+        if !self.share_step(&what, if waits { &signer } else { &[] }, ix) { return; }
         self.shares.requests.remove(0);
         self.found.executed += 1;
         match due {
@@ -233,6 +250,7 @@ impl Searcher<'_> {
             // An execution that went through has no other reason to be left out than being a deposit.
             assert_eq!(why, "a deposit", "{}", self.at("not compared"));
             self.found.deposit_skips += 1;
+            self.within_the_signed_loss(&d, user, cash, self.world.held(&self.p, user) - held, supply);
         }
         Ok(due) => {
             let got = (self.world.tokens(quote_of(user)) - cash, self.world.held(&self.p, user) - held);
@@ -253,6 +271,13 @@ impl Searcher<'_> {
             std::cmp::Ordering::Less => self.found.redemptions += 1,
             std::cmp::Ordering::Equal => {}
         }
+    }
+    /// A deposit that was taken loses no more on leaving at once than it signed, at the pool's money after it.
+    fn within_the_signed_loss(&self, request: &[u8], user: &str, cash: u64, minted: u64, supply: u64) {
+        if minted == 0 { return; }
+        let cost = u64_at(request, 144) - (self.world.tokens(quote_of(user)) - cash);
+        let loss = lost_on_leaving(supply, self.world.money(&self.p).equity() - cost, minted, cost);
+        assert!(loss <= u64_at(request, 200), "{}: {loss} of {}", self.at("more than the signed loss"), u64_at(request, 200));
     }
     /// The market ends, however the run left it, and everybody takes the last share out.
     fn everybody_leaves(&mut self) {
@@ -361,7 +386,7 @@ fn a_planted_fault_stops_the_search() {
             .map_err(|e| e.downcast_ref::<String>().expect("a message").clone())
     };
     // One run is closed by its traders, the market of the other winds down.
-    for (seed, wound_down) in [(2, false), (72, true)] {
+    for (seed, wound_down) in [(2, false), (30, true)] {
         assert_eq!(stops(seed, None).expect("no fault is planted").wound_down, wound_down);
         let error = stops(seed, Some(Planted::Carry)).expect_err("the lost fraction");
         assert!(error.contains(" asks for ") && error.contains(" shares had "), "{error}");

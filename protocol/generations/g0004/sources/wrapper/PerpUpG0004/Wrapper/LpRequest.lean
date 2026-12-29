@@ -13,7 +13,7 @@ namespace PerpUpG0004.Wrapper
 
 /-! What a request is made of, as words. Accounts: user @0, pool @8, request @16, quote account @24,
     share account @32, system program @40. Then program @48, amount @56, minOut @64, nonce @72, kind
-    @80, flags @88, maxForfeit @96, funding target @104, bump @112, slot @120 and time @128 of the
+    @80, flags @88, maxForfeit (of a deposit: maxLoss) @96, funding target @104, bump @112, slot @120 and time @128 of the
     request. -/
 namespace Ask
   abbrev user       : UInt64 := 0
@@ -100,7 +100,8 @@ end Ask
 
 /-! ### 12 RequestDeposit: [0 user S W, 1 pool W, 2 market, 3 deposit escrow W, 4 request W, 5 user's
     quote account W, 6 user's share account, 7 share mint, 8 quote mint, 9 token program, 10 system];
-    data 29: amount @1, minOut @9, nonce @17, fund @21. -/
+    data 37: amount @1, minOut @9, nonce @17, fund @21, maxLoss @29: the most that leaving at once may
+    cost, `exitLoss` in LpMath.lean. It is stored where a redemption stores its `maxForfeit`. -/
 
 @[noinline] def checkDeposit (arr data p : Ptr) : SolanaM Unit := do
   let market ← acc arr 2
@@ -129,7 +130,7 @@ end Ask
   storeU64 ask Ask.nonce (← loadU32 data 17).toUInt64
   storeU64 ask Ask.kind kindDeposit
   storeU64 ask Ask.flags 0
-  storeU64 ask Ask.maxForfeit 0
+  storeU64 ask Ask.maxForfeit (← loadU64 data 29)
   storeU64 ask Ask.fund (← loadU64 data 21)
   checkNewRequest ask
   let amount ← loadU64 data 1

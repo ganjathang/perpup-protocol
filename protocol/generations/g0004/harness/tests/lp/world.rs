@@ -40,10 +40,12 @@ mod mkt {
 mod pfl { pub const CAPITAL: usize = 104; pub const LOCKED: usize = 112; pub const IM: usize = 128; pub const LEGS: usize = 136; pub const LEG: usize = 96; }
 
 #[derive(Clone, Copy)]
-struct Deposit { user: &'static str, amount: u64, min_out: u64, nonce: u32 }
+/// `max_loss` is the most that leaving at once may cost; 0 refuses every deposit.
+struct Deposit { user: &'static str, amount: u64, min_out: u64, nonce: u32, max_loss: u64 }
 #[derive(Clone, Copy)]
 struct Redemption { user: &'static str, shares: u64, min_out: u64, flags: u8, nonce: u32, max_forfeit: u64 }
-fn deposit(user: &'static str, amount: u64) -> Deposit { Deposit { user, amount, min_out: 0, nonce: 101 } }
+/// A deposit that accepts any price.
+fn deposit(user: &'static str, amount: u64) -> Deposit { Deposit { user, amount, min_out: 0, nonce: 101, max_loss: MAX } }
 /// A redemption that accepts any result: what is free, also nothing.
 fn redemption(user: &'static str, shares: u64) -> Redemption { Redemption { user, shares, min_out: 0, flags: ACCEPT_ZERO | TAKE_FREE, nonce: 1, max_forfeit: MAX } }
 
@@ -199,7 +201,7 @@ impl World {
         let mut data = vec![12u8];
         for v in [d.amount, d.min_out] { data.extend(v.to_le_bytes()); }
         data.extend(d.nonce.to_le_bytes());
-        data.extend(self.rent(208).to_le_bytes());
+        for v in [self.rent(208), d.max_loss] { data.extend(v.to_le_bytes()); }
         wrapper_ix(data, vec![ws(user), w(p.key), r(p.market), w(p.deposit_escrow), w(p.request(user, d.nonce)), w(quote_of(d.user)), r(self.shares(p, d.user)), r(self.share_mint(p)),
             r(quote()), r(TOKEN), r(SYSTEM)])
     }
@@ -219,6 +221,12 @@ impl World {
         accounts.extend(self.block(p));
         accounts.extend([w(request), w(key_at(&d, req::USER)), w(key_at(&d, req::QUOTE)), w(key_at(&d, req::SHARE)), w(p.deposit_escrow), w(p.share_escrow)]);
         wrapper_ix(vec![21], accounts)
+    }
+    /// The same with `user` as the one who executes, who has to sign.
+    fn ix_execute_by(&self, p: &Pool, user: &str, request: Address) -> Instruction {
+        let mut ix = self.ix_execute(p, request);
+        ix.accounts[0].pubkey = at(user);
+        ix
     }
     fn ix_cancel(&self, p: &Pool, caller: Address, request: Address) -> Instruction {
         let d = self.data(request);

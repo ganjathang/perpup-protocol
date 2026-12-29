@@ -29,6 +29,13 @@ impl World {
         self.priced_round(p);
         let told = self.model(p, shares, flags);
         let (cash, held, total) = (self.tokens(quote_of("carol")), self.held(p, "carol"), self.total(p));
+        if told["waits"].as_bool().unwrap() {
+            self.refused("not all of it is free", self.ix_execute(p, request), &[], "Wrapper", ERR_NOT_FREE);
+            self.ok("ExecuteLpRequest", self.ix_execute_by(p, "carol", request), &[&wallet("carol")]);
+            let got = (self.tokens(quote_of("carol")) - cash, self.held(p, "carol") - held);
+            assert_eq!(got, (0, shares), "{told}");
+            return got;
+        }
         self.executes(p, request);
         let got = (self.tokens(quote_of("carol")) - cash, self.held(p, "carol") - held);
         let expected = if told["returned"].is_null() { (number(&told["pay"]), number(&told["kept"])) } else { (0, shares) };
@@ -100,8 +107,16 @@ fn the_program_gives_what_the_vectors_say() {
         world.patch_u64(p.key, pol::FEE_CARRY, 0);
         world.patch_u64(vault(), 64, 1_000_000 * USDC);
         let (cash, held, total) = (world.tokens(quote_of("carol")), world.held(&p, "carol"), world.total(&p));
-        world.executes(&p, request);
         let told = &case["expected"];
+        if told["waits"].as_bool().unwrap() {
+            world.refused(name, world.ix_execute(&p, request), &[], "Wrapper", ERR_NOT_FREE);
+            *returned.entry("waits".to_string()).or_default() += 1;
+            run += 1;
+            continue;
+        }
+        if case["byOwner"].as_bool().unwrap() {
+            world.ok("ExecuteLpRequest", world.ix_execute_by(&p, "carol", request), &[&wallet("carol")]);
+        } else { world.executes(&p, request); }
         let number = |field: &str| told[field].as_u64().unwrap_or_else(|| panic!("{name}: {field}"));
         let expected = match told["returned"].as_str() {
             None => (number("pay"), number("kept")),

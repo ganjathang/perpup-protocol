@@ -76,11 +76,11 @@ fn the_client_builds_the_depositor_instructions() {
     let user = at("carol").to_string();
     let own = |world: &World| (quote_of("carol").to_string(), world.shares(&p, "carol").to_string());
     let (quote_account, share_account) = own(&world);
-    let join = Deposit { min_out: 3, nonce: 7, ..deposit("carol", 5 * USDC) };
+    let join = Deposit { min_out: 3, nonce: 7, max_loss: 11, ..deposit("carol", 5 * USDC) };
     let leave = Redemption { min_out: 2, nonce: 8, max_forfeit: 9, flags: ACCEPT_ZERO, ..redemption("carol", world.held(&p, "carol")) };
     let built_ones = world.asked(&p, None, serde_json::json!({
         "deposit": ["requestDeposit", { "user": user, "userQuote": quote_account, "userShares": share_account, "amount": join.amount.to_string(), "minOut": "3",
-            "nonce": 7, "fund": world.rent(208).to_string() }],
+            "nonce": 7, "fund": world.rent(208).to_string(), "maxLoss": "11" }],
         "redeem": ["requestRedeem", { "user": user, "userQuote": quote_account, "userShares": share_account, "shares": leave.shares.to_string(), "minOut": "2",
             "flags": leave.flags, "nonce": 8, "maxForfeit": "9", "fund": world.rent(208).to_string() }],
         "fees": ["settleFees", {}],
@@ -119,7 +119,7 @@ fn the_client_predicts_what_the_program_does() {
         world.must(&[ix], &[&wallet(user)]);
     }
     let mut draw = Draw(0x9e37_79b9_7f4a_7c15);
-    let (mut deposits, mut redemptions, mut returned) = (0, 0, 0);
+    let (mut deposits, mut redemptions, mut returned, mut waits) = (0, 0, 0, 0);
     for (state, (world, p)) in [flat, gaining, held_back].iter().enumerate() {
         let held = world.held(p, "alice");
         let worth = world.money(p).equity();
@@ -141,6 +141,12 @@ fn the_client_predicts_what_the_program_does() {
             world.refresh(p, p.portfolio);
             let told = world.asked(p, Some(request), serde_json::json!({}))["outcome"].clone();
             let (cash, mine, total) = (world.tokens(quote_of("alice")), world.held(p, "alice"), world.total(p));
+            if told["waits"].as_bool() == Some(true) {
+                world.refused("not all of it is free", world.ix_execute(p, request), &[], "Wrapper", ERR_NOT_FREE);
+                assert!(world.exists(request), "{told}");
+                waits += 1;
+                continue;
+            }
             world.executes(p, request);
             let (cash, mine) = (world.tokens(quote_of("alice")) - cash, world.held(p, "alice") - mine);
             let what = format!("state {state}, case {case}: {told}");
@@ -158,7 +164,7 @@ fn the_client_predicts_what_the_program_does() {
             }
         }
     }
-    assert!(deposits == 24 && redemptions >= 8 && returned >= 4, "{deposits} {redemptions} {returned}");
+    assert!(deposits == 24 && redemptions >= 8 && returned >= 4 && waits > 0, "{deposits} {redemptions} {returned} {waits}");
 }
 
 /// The two numbers of `markSteps`, counted against the programs from a mark that moved in the slot before.

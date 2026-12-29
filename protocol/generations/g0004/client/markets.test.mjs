@@ -370,7 +370,6 @@ test('execution shows the signed limits for the shares burned and returns all sh
   assert.deepEqual(step.forAllRequestedShares, {leastUsdcBaseUnits: 998n, mostUnpaidGainGivenUpUsdcBaseUnits: 3n});
   assert.equal(step.leastReceived, undefined);
   assert.equal(step.redemptionMode, 'take what is free');
-  assert.equal(step.bufferLimit, 'The buffer you give up has no signed limit.');
   assert.deepEqual(step.atCurrentMark, {sharesBurned: 500n, sharesKept: 500n, paymentUsdcBaseUnits: 499n, exitFeeUsdcBaseUnits: 1n,
     unpaidGainGivenUpUsdcBaseUnits: 1n, bufferGivenUpUsdcBaseUnits: 9n,
     limitsForSharesBurned: {leastUsdcBaseUnits: 499n, mostUnpaidGainGivenUpUsdcBaseUnits: 1n}});
@@ -383,8 +382,8 @@ test('execution shows the signed limits for the shares burned and returns all sh
   pending.data.writeBigUInt64LE(998n, 152);
   pending.data[10] = 0;
   const fullOnly = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
-  assert.equal(fullOnly.redemptionMode, 'in full or nothing');
-  assert.deepEqual(fullOnly.atCurrentMark, {...returned, returnReason: 'too little free for a full redemption'});
+  // The holder's own execution of a request in full or nothing returns it; anyone else's would be refused.
+  assert.deepEqual([fullOnly.does, fullOnly.returns, fullOnly.returnReason], ['returns a request', '1000 shares', 'not all of it is free']);
   pending.data[10] = 2;
   maker.writeBigUInt64LE(240n, 184);
   const nothingFree = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
@@ -407,14 +406,18 @@ test('deposit execution shows the share minimum only while the request can be pr
   const quote = ata(SITE.quoteMint);
   const request = pda(SITE.wrapper, 'lprq', keyBytes(pool), keyBytes(WALLET), le(nonce, 4));
   const pending = record(SITE.wrapper, 208, 'PULPRQ02', [[16, pool], [48, WALLET], [80, quote], [112, userShares]],
-    [[12, nonce, 4], [144, 777n], [152, 700n], [160, 90n]]);
+    [[12, nonce, 4], [144, 777n], [152, 700n], [160, 90n], [200, 2n]]);
   accounts.set(request, pending);
   const execute = async () => (await transaction(COIN, node, WALLET, 'execute', {market, nonce})).summary.at(-1);
 
   node.clock = async () => ({slot: 1_589n, now: 0n});
   const active = await execute();
-  assert.equal(active.outcome, 'At least 700 shares, or the deposit back.');
-  assert.deepEqual(active.atCurrentMark, {sharesMinted: 777n, costUsdcBaseUnits: 777n, returnedUsdcBaseUnits: 0n});
+  assert.equal(active.outcome, 'At least 700 shares, max loss 2 USDC base units, or the deposit back.');
+  assert.deepEqual(active.atCurrentMark, {sharesMinted: 777n, costUsdcBaseUnits: 777n, returnedUsdcBaseUnits: 0n, lossOnLeavingAtOnceUsdcBaseUnits: 2n});
+  pending.data.writeBigUInt64LE(1n, 200);
+  assert.deepEqual((await execute()).atCurrentMark, {sharesMinted: 0n, costUsdcBaseUnits: 0n, returnedUsdcBaseUnits: 777n,
+    lossOnLeavingAtOnceUsdcBaseUnits: 2n, returnReason: 'leaving at once costs more than signed'});
+  pending.data.writeBigUInt64LE(2n, 200);
   pending.data.writeBigUInt64LE(778n, 152);
   assert.deepEqual((await execute()).atCurrentMark,
     {sharesMinted: 0n, costUsdcBaseUnits: 0n, returnedUsdcBaseUnits: 777n, returnReason: 'minimum missed'});
@@ -445,13 +448,12 @@ test('redemption previews name unpaid gain and buffer left by the last shares, e
   for (const {summary} of [ask, execute]) {
     const preview = summary.at(-1).atCurrentMark;
     assert.deepEqual([preview.sharesBurned, preview.bufferGivenUpUsdcBaseUnits, preview.exitFeeUsdcBaseUnits], [1_000n, 17n, 0n]);
-    assert.match(preview.lastShareWarning.message, /last shares.*buffer.*treasury/);
-    assert.equal(preview.lastShareWarning.suggestedSharesToKeep, 17n);
+    assert.equal(preview.sharesToKeep, 17n);
   }
   const kept = await transaction(COIN, node, WALLET, 'request-redeem', {...args, shares: 999n, minOut: 0n});
-  assert.equal(kept.summary.at(-1).atCurrentMark.lastShareWarning, undefined);
+  assert.equal(kept.summary.at(-1).atCurrentMark.sharesToKeep, undefined);
   await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {...args, minOut: undefined}),
-    /last shares.*buffer.*treasury.*Keep 17 shares/);
+    /now 1000 shares pay \d+, exit fee 0; --max-forfeit 0 now$/);
 
   const dir = mkdtempSync(join(tmpdir(), 'perpup-redeem-preview-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
@@ -462,7 +464,7 @@ test('redemption previews name unpaid gain and buffer left by the last shares, e
     '--max-forfeit', '0', '--nonce', '8', '--config', configFile, '--rpc', 'https://node.invalid'],
   {connectionOf: () => rpc, print: value => printed.push(JSON.parse(value)), note: () => {}}), 0);
   const preview = printed[0].summary.at(-1).atCurrentMark;
-  assert.equal(preview.lastShareWarning.suggestedSharesToKeep, '17');
+  assert.equal(preview.sharesToKeep, '17');
   assert.equal(preview.bufferGivenUpUsdcBaseUnits, '17');
 
   fundPosition(accounts, selected, 0n);
@@ -475,10 +477,9 @@ test('redemption previews name unpaid gain and buffer left by the last shares, e
   const gainPreview = (await transaction(COIN, node, WALLET, 'request-redeem', gainOnly)).summary.at(-1).atCurrentMark;
   assert.equal(gainPreview.unpaidGainGivenUpUsdcBaseUnits, 300n);
   assert.equal(gainPreview.bufferGivenUpUsdcBaseUnits, 0n);
-  assert.match(gainPreview.lastShareWarning.message, /last shares.*unpaid gain.*treasury/);
-  assert.equal(gainPreview.lastShareWarning.suggestedSharesToKeep, 300n);
+  assert.equal(gainPreview.sharesToKeep, 300n);
   await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {...gainOnly, minOut: undefined}),
-    /last shares.*unpaid gain.*treasury.*Keep 300 shares/);
+    /now 1000 shares pay \d+, exit fee 0; --max-forfeit 300 now$/);
 });
 
 test('status offers immediate execution of an expired request with an armed movement limit', async () => {
@@ -544,7 +545,14 @@ test('deposit, execution, cancellation and collection wire messages bind the sel
     const pending = record(SITE.wrapper, 208, 'PULPRQ02', [[16, pool], [48, WALLET], [80, quote], [112, userShares]],
       [[12, nonce, 4], [144, 123n], [152, 45n], [184, BigInt(i + 100)]]);
     accounts.set(request, pending);
-    const args = {market: pool, nonce, amount: 123n, minOut: 45n};
+    const args = {market: pool, nonce, amount: 123n, minOut: 45n, maxLoss: 7n};
+    // The signed limit is the amount times the slippage, 3 percent unless named; below what the pool needs nothing is built.
+    const unnamed = {...args, maxLoss: undefined};
+    for (const [slippage, signed] of [[undefined, 3n], ['2', 2n], ['10', 12n]]) {
+      const {instructions} = await transaction(COIN, node, WALLET, 'request-deposit', {...unnamed, slippage});
+      assert.deepEqual(fromMessage(instructions, SITE.wrapper).data.subarray(29), le(signed, 8), slippage);
+    }
+    await assert.rejects(transaction(COIN, node, WALLET, 'request-deposit', {...unnamed, slippage: '1'}), /^Error: needs slippage of 1\.63%$/);
     for (const [command, opcode, keys, signers, writable] of [
       ['request-deposit', 12, [WALLET, pool, market.market, depositEscrow, request, quote, userShares, shareMint, SITE.quoteMint, SOL_TOKEN, system],
         [0], [0, 1, 3, 4, 5]],
@@ -559,13 +567,16 @@ test('deposit, execution, cancellation and collection wire messages bind the sel
       if (command === 'collect') pending.data[11] = 3;
       const {instructions, summary} = await transaction(COIN, node, WALLET, command, args);
       const wire = fromMessage(instructions, SITE.wrapper);
-      const fields = command === 'request-deposit' ? [le(123, 8), le(45, 8), le(nonce, 4), le(672_000, 8)] : [];
+      const fields = command === 'request-deposit' ? [le(123, 8), le(45, 8), le(nonce, 4), le(672_000, 8), le(7, 8)] : [];
       assert.deepEqual(wire.data, Buffer.concat([Buffer.of(opcode), ...fields]), command);
       assert.deepEqual(wire.accounts, keys.map(keyBytes), command);
       wireFlags(wire, signers, writable);
       const step = summary.at(-1);
       assert.deepEqual([step.coin, step.curve, step.pool, step.market, step.request], [SITE.mint, market.curve, pool, market.market, request], command);
       if (command === 'collect') assert.equal(step.usdcBaseUnits, BigInt(i + 100));
+      if (command === 'request-deposit') {
+        assert.deepEqual([step.maxLossUsdcBaseUnits, step.atCurrentMark.lossOnLeavingAtOnceUsdcBaseUnits], [7n, 2n]);
+      }
     }
     const {summary} = await transaction(COIN, node, WALLET, 'settle-fees', args);
     assert.deepEqual([summary.at(-1).coin, summary.at(-1).curve, summary.at(-1).pool, summary.at(-1).market],

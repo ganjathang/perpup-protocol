@@ -24,7 +24,7 @@ import {abandon, follow, sendJournaled, withJournal} from './sending.mjs';
 
 const SITE = ['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint', 'tokenProgram', 'mint'];
 const NUMBERS = {net: 'net', 'max-spend': 'maxSpend', 'min-shares': 'minShares',
-  shares: 'shares', amount: 'amount', min: 'minOut', limit: 'limit', 'max-forfeit': 'maxForfeit', 'max-rent': 'maxRent'};
+  shares: 'shares', amount: 'amount', min: 'minOut', limit: 'limit', 'max-forfeit': 'maxForfeit', 'max-loss': 'maxLoss', 'max-rent': 'maxRent'};
 const ACCOUNTS = {'quote-account': 'userQuote', 'share-account': 'userShares'};
 const EXIT = {landed: 0, abandoned: 0, failed: 1, pending: 3};
 /** The base fee of the one signature; no priority fee is added. */
@@ -52,9 +52,11 @@ const USAGE = `Usage: node exit-cli.mjs markets --rpc URL --config FILE
        node exit-cli.mjs status|${COMMANDS.join('|')} --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
        node exit-cli.mjs abandon SIGNATURE --rpc URL --config FILE (--keypair FILE | --wallet ADDRESS)
   [--market CURVE_OR_POOL_OR_CORE_ADDRESS] [--net N] [--max-spend N] [--min-shares N]
-  [--send] [--again SIGNATURE] [--journal FILE] [--check-rpc URL] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--limit PRICE] [--nonce N] [--lot N]
+  [--send] [--again SIGNATURE] [--journal FILE] [--check-rpc URL] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--max-loss N] [--slippage PERCENT] [--limit PRICE] [--nonce N] [--lot N]
   [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
-A redemption request needs --min and --max-forfeit for all the shares named. The g0004 default is in full or nothing.
+A deposit request signs --slippage, percent of the amount (3 by default), or the exact --max-loss.
+A redemption request needs --min and --max-forfeit for all the shares named. The g0004 default is in full or nothing:
+while not all of it is free the request waits, at most 1,500 slots, and only its owner can end it, with execute.
 --flags 2 takes what is free and returns the other shares, 1 accepts a payment of nothing, 3 is both. A priced redemption leaves an exit fee in
 the pool; a redemption in an ended market pays none. In a pool of the released line --flags is 4 (all or nothing, the default),
 0 (allows locking), 1 or 5 instead, and only there are --lot, settle-locked and collect-locked used.
@@ -147,7 +149,7 @@ export async function run(argv, options) {
 
 async function runCommand(argv, {connectionOf = url => new Connection(url), print = console.log, note = console.error, pollMs, polls} = {}) {
   const {values, positionals: [command, subject]} = parseArgs({args: argv, allowPositionals: true, options: Object.fromEntries(
-    ['rpc', 'config', 'keypair', 'wallet', 'market', 'portfolio', 'journal', 'check-rpc', ...Object.keys(NUMBERS), ...Object.keys(ACCOUNTS), ...SMALL]
+    ['rpc', 'config', 'keypair', 'wallet', 'market', 'portfolio', 'journal', 'check-rpc', ...Object.keys(NUMBERS), ...Object.keys(ACCOUNTS), ...SMALL, 'slippage']
       .map(name => [name, {type: 'string'}]).concat([['send', {type: 'boolean'}], ['again', {type: 'string'}]]))});
   const known = ['markets', 'status', 'abandon', ...COMMANDS].includes(command) && (command !== 'abandon' || subject);
   if (!values.rpc || !values.config || !(command === 'markets' || values.keypair || values.wallet) || !known) {
@@ -177,6 +179,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   for (const [option, name] of Object.entries(NUMBERS)) if (values[option] !== undefined) args[name] = BigInt(values[option]);
   for (const [option, name] of Object.entries(ACCOUNTS)) if (values[option] !== undefined) args[name] = values[option];
   for (const name of SMALL) if (values[name] !== undefined) args[name] = Number(values[name]);
+  if (values.slippage !== undefined) args.slippage = values.slippage;
   const prepare = async () => {
     const {instructions, summary, funding} = await transaction(site, node, wallet, command, args);
     const all = [computeLimit(UNITS), ...instructions];

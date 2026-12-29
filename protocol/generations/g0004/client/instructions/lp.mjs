@@ -17,10 +17,11 @@ const instruction = (c, keys, ...fields) => ({programId: c.wrapper, keys, data: 
 const block = c => [writable(c.pool), writable(c.shareMint), writable(c.market), writable(c.portfolio), readonly(c.price), readonly(c.rewardRecipient), writable(c.feeEscrow),
   readonly(c.dex), writable(c.vault), readonly(c.quoteMint), readonly(c.tokenProgram), readonly(c.core), readonly(c.mintRef)];
 
-export const requestDeposit = (c, {user, userQuote, userShares, amount, minOut, nonce, fund}) => instruction(c, [
+/** `maxLoss` is the most that leaving at once may cost, or the whole amount goes back. */
+export const requestDeposit = (c, {user, userQuote, userShares, amount, minOut, nonce, fund, maxLoss}) => instruction(c, [
   paying(user), writable(c.pool), readonly(c.market), writable(c.depositEscrow), writable(requestAddress(c.wrapper, c.pool, user, nonce)), writable(userQuote),
   ...[userShares, c.shareMint, c.quoteMint, c.tokenProgram, SYSTEM_PROGRAM].map(readonly),
-], ['u8', 12], ['u64', amount], ['u64', minOut], ['u32', nonce], ['u64', fund]);
+], ['u8', 12], ['u64', amount], ['u64', minOut], ['u32', nonce], ['u64', fund], ['u64', maxLoss]);
 
 /** `minOut` and `maxForfeit` are meant for all `shares`; `flags` takes `REDEEM_FLAGS`. */
 export const requestRedeem = (c, {user, userQuote, userShares, shares, minOut, flags, nonce, maxForfeit, fund}) => instruction(c, [

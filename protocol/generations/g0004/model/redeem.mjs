@@ -34,27 +34,42 @@ export function quotable(state, {reserveBps} = POLICY) {
   return atLeastZero(min(free, equity - reserve(state, reserveBps)));
 }
 
-/**
- * A priced redemption of `shares` out of `supply`. `profit` is the pool's unpaid gain. The answer's `returned` names
- * why all shares come back unchanged, or is null; then `burned` shares end, `kept` go back to the holder, `pay` leaves
- * the pool and `fee` stays in it.
- */
-export function redemption(state, {shares, minOut = 0n, maxForfeit = U64, flags = 0}, policy = POLICY) {
+/** What `burned` of `supply` shares are paid out of `state`. */
+function paid(state, burned, policy) {
   const {supply, profit = 0n} = state;
   const equity = state.capital + (state.locked ?? 0n);
-  const free = quotable(state, policy);
-  const burned = equity === 0n ? shares : min(shares, free * supply / equity);
   const gross = burned * equity / supply;
   const fee = burned === supply ? 0n : up(gross * policy.exitFeeBps, BPS);
-  const pay = gross - fee;
-  const forfeit = burned * min(equity + profit, U64) / supply - gross;
-  const returned = burned === 0n ? 'nothing is free'
+  return {gross, fee, pay: gross - fee, forfeit: burned * min(equity + profit, U64) / supply - gross};
+}
+
+/** The signed limit that a payment of `burned` shares misses, or null. The limits are meant for all `shares`. */
+function missed({pay, forfeit}, burned, {shares, minOut = 0n, maxForfeit = U64, flags = 0}) {
+  return burned === 0n ? 'nothing is free'
     : pay * shares < minOut * burned ? 'below the least payment'
     : pay === 0n && !(flags & ACCEPT_ZERO) ? 'nothing is paid'
     : forfeit * shares > maxForfeit * burned ? 'too much unpaid gain'
-    : burned < shares && !(flags & TAKE_FREE) ? 'not all of it is free'
     : null;
-  return {free, burned, kept: shares - burned, gross, fee, pay, forfeit, returned};
+}
+
+/**
+ * A priced redemption of `shares` out of `supply`. `profit` is the pool's unpaid gain. The answer's `returned` names
+ * why all shares come back unchanged, or is null. `waits` says that nothing happens: the request stays. Otherwise
+ * `burned` shares end, `kept` go back to the holder, `pay` leaves the pool and `fee` stays in it.
+ *
+ * In full or nothing (without `TAKE_FREE`): a limit that all shares miss sends them back. If all limits hold but not
+ * all of it is free, the request waits, unless its holder is the one who executes (`byOwner`).
+ */
+export function redemption(state, order, policy = POLICY) {
+  const {shares, flags = 0, byOwner = false} = order;
+  const equity = state.capital + (state.locked ?? 0n);
+  const free = quotable(state, policy);
+  const burned = equity === 0n ? shares : min(shares, free * state.supply / equity);
+  const partial = !(flags & TAKE_FREE) && burned < shares;
+  const figures = paid(state, partial ? shares : burned, policy);
+  const broken = missed(figures, partial ? shares : burned, order);
+  const returned = broken ?? (partial && byOwner ? 'not all of it is free' : null);
+  return {free, burned, kept: shares - burned, ...paid(state, burned, policy), returned, waits: partial && returned === null};
 }
 
 /* The vectors. A pool of 1,000 with the matcher's limit of 132, in a market at a price of 50. */
@@ -84,6 +99,9 @@ export const NAMED = [
   {name: 'the same, accepted', state: pool(0n, 1_000n * USDC, 1_000n * USDC), order: {shares: 1n, flags: ACCEPT_ZERO}},
   {name: 'the last share pays no fee', state: pool(0n), order: {shares: 1_000n * USDC}},
   {name: 'one share short of the last pays it', state: pool(0n), order: {shares: 1_000n * USDC - 1n}},
+  {name: 'in full or nothing, not all free: the holder executes', state: pool(132n), order: {shares: 1_000n * USDC, byOwner: true}},
+  {name: 'in full or nothing, not all free, the least payment of all missed', state: pool(132n), order: {shares: 1_000n * USDC, minOut: 1_000n * USDC}},
+  {name: 'in full or nothing, not all free, the least payment of all met to the atom', state: pool(132n), order: {shares: 1_000n * USDC, minOut: 1_000n * USDC - 0n}},
   {name: 'a price that does not divide', state: pool(66n, 997_654_321n, 1_234_567_891n), order: {shares: 1_000_000_007n, flags: TAKE_FREE}},
 ];
 
@@ -104,7 +122,7 @@ export function drawnCase(below, name) {
   const flags = Number(below(4n));
   const gross = shares * state.capital / supply;
   const minOut = below(3n) ? 0n : below(gross + 2n);
-  return {name, state, order: {shares, minOut, flags}};
+  return {name, state, order: {shares, minOut, flags, byOwner: below(2n) === 0n}};
 }
 
 export function vectors() {
@@ -112,7 +130,7 @@ export function vectors() {
   const cases = [...NAMED, ...Array.from({length: 40}, (_, i) => drawnCase(below, `drawn ${i}`))];
   return RESERVES.map(reserveBps => ({reserveBps, exitFeeBps: POLICY.exitFeeBps,
     cases: cases.map(({name, state, order}) => ({name, ...state, shares: order.shares, minOut: order.minOut ?? 0n, flags: order.flags ?? 0,
-      expected: redemption(state, order, {...POLICY, reserveBps})}))}));
+      byOwner: order.byOwner ?? false, expected: redemption(state, order, {...POLICY, reserveBps})}))}));
 }
 export const rendered = () => `${JSON.stringify(vectors(), (_, v) => (typeof v === 'bigint' ? Number(v) : v), 1)}\n`;
 
@@ -131,7 +149,7 @@ export function figures(value, reserveBps) {
 export function answer(text) {
   const {state, order, reserveBps} = JSON.parse(text);
   const big = found => Object.fromEntries(Object.entries(found).map(([name, value]) => [name, BigInt(value)]));
-  const result = redemption(big(state), {...big(order), flags: order.flags ?? 0}, {...POLICY, reserveBps: BigInt(reserveBps)});
+  const result = redemption(big(state), {...big(order), flags: order.flags ?? 0, byOwner: Boolean(order.byOwner)}, {...POLICY, reserveBps: BigInt(reserveBps)});
   return JSON.stringify(result, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
 }
 

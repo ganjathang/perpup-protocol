@@ -42,7 +42,7 @@ export const OPTIONS = {
   'wind-down': [],
   resolve: [],
   'request-redeem': ['shares', 'min', 'max-forfeit', 'flags', 'lot', 'nonce', 'quote-account', 'share-account'],
-  'request-deposit': ['amount', 'min', 'nonce', 'quote-account', 'share-account'],
+  'request-deposit': ['amount', 'min', 'max-loss', 'slippage', 'nonce', 'quote-account', 'share-account'],
   execute: ['nonce', 'quote-account', 'share-account'],
   cancel: ['nonce', 'quote-account', 'share-account'],
   collect: ['nonce', 'quote-account', 'share-account'],
