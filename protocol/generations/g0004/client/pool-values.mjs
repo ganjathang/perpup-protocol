@@ -146,13 +146,14 @@ export function poolValues({pool, dex, shareSupply, market: found, portfolio}) {
   const equity = capital + portfolio.totalLockedMm;
   const margin = portfolio.totalIm;
   const value = positionValue(market, own);
+  const reserve = poolReserve(market, value);
   return {
     waits: null,
     total: shareSupply, capital, equity, margin,
     profit: own && market.state !== 'gone' ? own.posPnl : 0n,
     buffer: market.state === 'active' ? market.buffer : 0n,
     positioned: Boolean(own && own.side !== 0),
-    value, available: freeQuote({capital, equity, margin, value}),
+    value, reserve, available: freeQuote({capital, equity, margin, reserve}),
   };
 }
 
@@ -167,10 +168,25 @@ export function positionValue(market, own) {
   return up(held * market.markPrice, POLICY.POS_SCALE);
 }
 
-/** `Q`: what a redemption may take. The reserve, a multiple of the position's value, stays, and so does what Core
-    does not let a portfolio withdraw. */
-export function freeQuote({capital, equity, margin, value}) {
-  const reserve = up(value * POLICY.LP_RESERVE_POSITION_BPS, POLICY.BPS);
+/** A value of the reserve rounded up, of `bps` of `count` contracts at the mark. */
+const openPart = (count, mark, bps) => up(up(count * mark, POLICY.POS_SCALE) * bps, POLICY.BPS);
+
+/**
+ * What a redemption leaves in the pool: a multiple of its own position's `value` and, while anything is open in an
+ * active market, a multiple of the larger open side or of the market's ceiling per side, both at the mark, whichever
+ * is larger. Where the program's word would not hold the figure it takes the largest one, and nothing is free either way.
+ */
+export function poolReserve(market, value) {
+  const own = up(value * POLICY.LP_RESERVE_POSITION_BPS, POLICY.BPS);
+  if (market.state !== 'active') return own;
+  const side = larger(market.oiLong, market.oiShort);
+  if (side === 0n) return own;
+  return larger(own, larger(openPart(side, market.markPrice, POLICY.LP_RESERVE_OPEN_BPS),
+    openPart(market.maxOi, market.markPrice, POLICY.LP_RESERVE_CEILING_BPS)));
+}
+
+/** `Q`: what a redemption may take. The reserve stays, and so does what Core does not let a portfolio withdraw. */
+export function freeQuote({capital, equity, margin, reserve}) {
   const free = margin > equity ? 0n : smaller(capital, equity - margin);
   return reserve > equity ? 0n : smaller(free, equity - reserve);
 }

@@ -18,7 +18,9 @@ test('no redemption takes more than Q, breaks the reserve or costs a remaining s
     const policy = {...POLICY, reserveBps: RESERVES[i % RESERVES.length]};
     const capital = below(3_000n * USDC);
     const locked = below(2n) ? 0n : below(20n * USDC);
-    const state = {capital, locked, margin: locked + below(2n) * below(50n * USDC), contracts: below(20_000_000n), mark: 1n + below(100_000_000n),
+    const contracts = below(20_000_000n);
+    const open = below(2n) ? {side: contracts + below(20_000_000n), ceiling: below(40_000_000n)} : {};
+    const state = {capital, locked, margin: locked + below(2n) * below(50n * USDC), contracts, ...open, mark: 1n + below(100_000_000n),
       profit: below(2n) ? 0n : below(100n * USDC), supply: 1n + below(3_000n * USDC)};
     const shares = 1n + below(state.supply);
     const order = {shares, flags: Number(below(4n)), minOut: below(2n) ? 0n : below(capital + 1n), maxForfeit: below(2n) ? undefined : below(10n * USDC)};
@@ -60,8 +62,7 @@ test('a dust position keeps back what Core does, not only the multiple', () => {
 
 test('a pool of 1,000 with positions of 33, 66 and 132', () => {
   const free = reserveBps => [33n, 66n, 132n].map(value => figures(value, reserveBps).free);
-  assert.deepEqual(free(33_300n), [890_110_000n, 780_220_000n, 560_440_000n]);
-  assert.deepEqual(free(30_000n), [901_000_000n, 802_000_000n, 604_000_000n]);
-  assert.deepEqual(free(40_000n), [868_000_000n, 736_000_000n, 472_000_000n]);
+  // The pool's position is an open side of its own: up to a multiple of four of it, the four decides.
+  for (const bps of [33_300n, 30_000n, 40_000n]) assert.deepEqual(free(bps), [868_000_000n, 736_000_000n, 472_000_000n]);
   assert.deepEqual(free(75_000n), [752_500_000n, 505_000_000n, 10_000_000n]);
 });

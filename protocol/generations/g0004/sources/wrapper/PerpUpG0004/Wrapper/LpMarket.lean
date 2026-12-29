@@ -182,6 +182,28 @@ end PoolVal
   let held := if units <= contracts then raw else quotientUp raw contracts units
   return quotientUp held (← loadU64 m Mkt.markPrice) Policy.POS_SCALE
 
+/-- What stays in the pool: the multiple of its own position's value and, while anything is open in an Active market,
+    `openReserve` of that market, whichever is larger. Only an Active market takes a new price, so only there does the
+    pool take over a side. -/
+@[noinline] def poolReserve (block : Ptr) : SolanaM UInt64 := do
+  let own := reserveFor (← positionValue block)
+  let market ← acc block Blk.market
+  if (← marketStatus market (← dataAt block Blk.pool)) != 0 then return own
+  let m := AccountView.dataPtr market
+  let long ← loadU64 m Mkt.oiLong
+  let short ← loadU64 m Mkt.oiShort
+  let side := if long < short then short else long
+  if side == 0 then return own
+  let held := openReserve side (← loadU64 m Mkt.maxOi) (← loadU64 m Mkt.markPrice)
+  return if held < own then own else held
+
+/-- A redemption of an Active market with anything open is priced at the mark that the reserve counts: the one the
+    evidence shows (1418), also where the pool itself holds no position. -/
+@[noinline] def checkOpenMark (block : Ptr) : SolanaM Unit := do
+  let m := AccountView.dataPtr (← acc block Blk.market)
+  if ((← loadU64 m Mkt.oiLong) ||| (← loadU64 m Mkt.oiShort)) == 0 then return ()
+  SolanaM.require ((← loadU64 m Mkt.markPrice) == (← loadU64 (AccountView.dataPtr (← acc block Blk.price)) Price.price)) errMark
+
 @[noinline] def readValues (block v : Ptr) : SolanaM Unit := do
   let p := AccountView.dataPtr (← acc block Blk.portfolio)
   let free ← loadU64 p Pfl.capital
@@ -190,7 +212,7 @@ end PoolVal
   storeU64 v PoolVal.capital free
   storeU64 v PoolVal.equity equity
   storeU64 v PoolVal.profit (← pendingProfit block)
-  storeU64 v PoolVal.available (availableQuote free equity (← loadU64 p Pfl.im) (← positionValue block))
+  storeU64 v PoolVal.available (availableQuote free equity (← loadU64 p Pfl.im) (← poolReserve block))
   storeU64 v PoolVal.positioned (← holdsPosition block)
   storeU64 v PoolVal.buffer (← poolBuffer (← acc block Blk.market) (← dataAt block Blk.pool))
 

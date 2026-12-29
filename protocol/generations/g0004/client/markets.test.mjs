@@ -174,7 +174,9 @@ function wireFlags(ix, signers, writable) {
 function fundPosition(accounts, selected, rawBasis) {
   const {market, marketId, maker} = selected;
   const core = accounts.get(market).data;
-  for (const at of [320, 328, 336, 344]) core.writeBigUInt64LE(1_000n, at);
+  // The pool holds all that is open, and the market's ceiling holds nothing back: what stays is four times the position.
+  for (const at of [320, 328, 336, 344]) core.writeBigUInt64LE(rawBasis, at);
+  core.writeBigUInt64LE(0n, 248);
   const data = accounts.get(maker).data;
   for (const [at, amount] of [[104, 2_400n], [112, 100n], [128, 250n], [144, marketId], [184, rawBasis]]) {
     data.writeBigUInt64LE(amount, at);
@@ -310,9 +312,9 @@ test('current request bytes bind both redemption modes and their limits to each 
   const maxForfeit = 27n;
   for (const [i, selected] of markets.entries()) {
     const {curve, pool, market, userShares, shareMint, shareEscrow} = selected;
-    fundPosition(accounts, selected, i === 0 ? 240n : 200n);
+    fundPosition(accounts, selected, i === 0 ? 200n : 160n);
     const requestKey = pda(SITE.wrapper, 'lprq', keyBytes(pool), keyBytes(WALLET), le(nonce, 4));
-    const partial = i === 0 ? [200n, 400n, 499n, 1n] : [334n, 266n, 833n, 2n];
+    const partial = i === 0 ? [200n, 400n, 499n, 1n] : [360n, 240n, 898n, 2n];
     for (const [flags, shares, minOut, expected] of [
       [0, 150n, 250n, [150n, 0n, 374n, 1n]],
       [0, 600n, 1_000n, [0n, 600n, 0n, 0n]],
@@ -347,15 +349,15 @@ test('current request bytes bind both redemption modes and their limits to each 
   for (const [i, {curve, pool, market}] of markets.entries()) {
     const row = rows.find(row => row.market === market);
     assert.deepEqual([row.pool, row.curve], [pool, curve]);
-    assert.deepEqual(row.liquidity, {freeUsdcBaseUnits: i === 0 ? 502n : 835n, poolEquityUsdcBaseUnits: 2_500n,
-      positionValueUsdcBaseUnits: i === 0 ? 600n : 500n, markPrice: 2_500_000n});
+    assert.deepEqual(row.liquidity, {freeUsdcBaseUnits: i === 0 ? 500n : 900n, reservedUsdcBaseUnits: i === 0 ? 2_000n : 1_600n,
+      poolEquityUsdcBaseUnits: 2_500n, positionValueUsdcBaseUnits: i === 0 ? 500n : 400n, markPrice: 2_500_000n});
   }
 });
 
 test('execution shows the signed limits for the shares burned and returns all shares when it expires', async () => {
   const {accounts, markets: [other, selected], node} = world({graduated: true});
   const {pool, market, userShares} = selected;
-  fundPosition(accounts, selected, 60n);
+  fundPosition(accounts, selected, 50n);
   const maker = accounts.get(selected.maker).data;
   maker.writeBigUInt64LE(1_000n, 104);
   maker.writeBigUInt64LE(0n, 112);
@@ -374,7 +376,7 @@ test('execution shows the signed limits for the shares burned and returns all sh
   assert.deepEqual(step.forAllRequestedShares, {leastUsdcBaseUnits: 998n, mostUnpaidGainGivenUpUsdcBaseUnits: 3n});
   assert.equal(step.leastReceived, undefined);
   assert.equal(step.redemptionMode, 'take what is free');
-  assert.deepEqual(step.atCurrentMark, {freeNowUsdcBaseUnits: 500n, sharesBurned: 500n, sharesKept: 500n, paymentUsdcBaseUnits: 499n, exitFeeUsdcBaseUnits: 1n,
+  assert.deepEqual(step.atCurrentMark, {freeNowUsdcBaseUnits: 500n, reservedUsdcBaseUnits: 500n, sharesBurned: 500n, sharesKept: 500n, paymentUsdcBaseUnits: 499n, exitFeeUsdcBaseUnits: 1n,
     unpaidGainGivenUpUsdcBaseUnits: 1n, bufferGivenUpUsdcBaseUnits: 9n,
     limitsForSharesBurned: {leastUsdcBaseUnits: 499n, mostUnpaidGainGivenUpUsdcBaseUnits: 1n}});
 
@@ -382,7 +384,7 @@ test('execution shows the signed limits for the shares burned and returns all sh
     unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n};
   pending.data.writeBigUInt64LE(999n, 152);
   const roundsUp = await transaction(COIN, node, WALLET, 'execute', args);
-  assert.deepEqual(roundsUp.summary.at(-1).atCurrentMark, {...returned, freeNowUsdcBaseUnits: 500n, returnReason: 'minimum missed'});
+  assert.deepEqual(roundsUp.summary.at(-1).atCurrentMark, {...returned, freeNowUsdcBaseUnits: 500n, reservedUsdcBaseUnits: 500n, returnReason: 'minimum missed'});
   pending.data.writeBigUInt64LE(998n, 152);
   pending.data[10] = 0;
   const fullOnly = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
@@ -422,7 +424,7 @@ test('execution shows the signed limits for the shares burned and returns all sh
   pending.data[10] = 2;
   maker.writeBigUInt64LE(240n, 184);
   const nothingFree = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
-  assert.deepEqual(nothingFree.atCurrentMark, {...returned, freeNowUsdcBaseUnits: 0n, returnReason: 'nothing free'});
+  assert.deepEqual(nothingFree.atCurrentMark, {...returned, freeNowUsdcBaseUnits: 0n, reservedUsdcBaseUnits: 1_998n, returnReason: 'nothing free'});
   node.clock = async () => ({slot: 1_590n, now: 0n});
   const expired = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
   assert.deepEqual([expired.returns, expired.returnReason, expired.forAllRequestedShares, expired.atCurrentMark],
@@ -473,6 +475,8 @@ test('redemption previews name unpaid gain and buffer left by the last shares, e
   const {pool, market, userShares, maker} = selected;
   accounts.get(maker).data.writeBigUInt64LE(1_000n, 104);
   accounts.get(market).data.writeBigUInt64LE(17n, 392);
+  // Nothing is open in the market, so all of the pool is free.
+  for (const at of [320, 328, 336, 344]) accounts.get(market).data.writeBigUInt64LE(0n, at);
   const nonce = 8;
   const args = {market, nonce, shares: 1_000n, minOut: 1_000n, maxForfeit: 0n};
   const ask = await transaction(COIN, node, WALLET, 'request-redeem', args);

@@ -10,8 +10,8 @@ const BPS = 10_000n;
 const POS_SCALE = 1_000_000n;
 const U64 = (1n << 64n) - 1n;
 
-export const POLICY = {reserveBps: 33_300n, exitFeeBps: 20n};
-/** The working value and the values the reserve is compared at. */
+export const POLICY = {reserveBps: 33_300n, openBps: 40_000n, ceilingBps: 25_000n, exitFeeBps: 20n};
+/** The working value of the multiple of the pool's own position and the values it is compared at. */
 export const RESERVES = [33_300n, 30_000n, 40_000n, 75_000n];
 export const ACCEPT_ZERO = 1;
 export const TAKE_FREE = 2;
@@ -20,8 +20,19 @@ const min = (...all) => all.reduce((a, b) => (a < b ? a : b));
 const atLeastZero = a => (a < 0n ? 0n : a);
 const up = (a, b) => (a + b - 1n) / b;
 
-/** What stays in the pool for its open position: a multiple of the position's value at the mark, rounded up. */
-export const reserve = ({contracts, mark}, reserveBps) => up(up(contracts * mark, POS_SCALE) * reserveBps, BPS);
+const larger = (a, b) => (a > b ? a : b);
+
+/**
+ * What stays in the pool, each value at the mark and rounded up: a multiple of its own position's value and, while
+ * anything is open in the market, a multiple of the larger open side or of the market's ceiling per side. `side` is the
+ * larger open side in contracts, `ceiling` the most contracts a side takes; without a `side` nothing is open.
+ */
+export function reserve({contracts, side = 0n, ceiling = 0n, mark}, reserveBps) {
+  const value = count => up(count * mark, POS_SCALE);
+  const own = up(value(contracts) * reserveBps, BPS);
+  if (side === 0n) return own;
+  return larger(own, larger(up(value(side) * POLICY.openBps, BPS), up(value(ceiling) * POLICY.ceilingBps, BPS)));
+}
 
 /**
  * `Q`. `capital` and `locked` are the pool portfolio's free and locked money, `margin` what Core wants both together to
@@ -74,9 +85,13 @@ export function redemption(state, order, policy = POLICY) {
 
 const USDC = 1_000_000n;
 const MARK = 50_000_000n;
-const position = value => ({contracts: value * USDC * POS_SCALE / MARK, mark: MARK});
+const contractsOf = value => value * USDC * POS_SCALE / MARK;
+/** A position of the pool, which is then the larger open side, in a market whose ceiling per side is `ceiling`. */
+const position = (value, ceiling = 0n) => ({contracts: contractsOf(value), side: contractsOf(value), ceiling: contractsOf(ceiling), mark: MARK});
 /** 1,000 shares for 1,000 of equity, in atoms of 6 decimals. */
 const pool = (value, equity = 1_000n * USDC, supply = 1_000n * USDC) => ({capital: equity, supply, ...position(value)});
+/** The pool flat or short `value`, while others hold `side` in a market with a ceiling of `ceiling` per side. */
+const open = (value, side, ceiling, equity = 1_000n * USDC) => ({...pool(value, equity), side: contractsOf(side), ceiling: contractsOf(ceiling)});
 
 export const NAMED = [
   ...[0n, 33n, 66n, 132n].flatMap(value => [
@@ -100,6 +115,13 @@ export const NAMED = [
   {name: 'in full or nothing, not all free: the holder executes', state: pool(132n), order: {shares: 1_000n * USDC, byOwner: true}},
   {name: 'in full or nothing, not all free, the least payment of all missed', state: pool(132n), order: {shares: 1_000n * USDC, minOut: 1_000n * USDC}},
   {name: 'in full or nothing, not all free, the least payment of all met to the atom', state: pool(132n), order: {shares: 1_000n * USDC, minOut: 1_000n * USDC - 0n}},
+  {name: 'nothing open: the ceiling holds nothing back', state: open(0n, 0n, 132n), order: {shares: 1_000n * USDC, flags: TAKE_FREE}},
+  {name: 'one contract open beside a flat pool', state: {...open(0n, 0n, 132n), side: 1n}, order: {shares: 1_000n * USDC, flags: TAKE_FREE}},
+  {name: 'a quarter of the ceiling open', state: open(0n, 33n, 132n), order: {shares: 1_000n * USDC, flags: TAKE_FREE}},
+  {name: 'the open side above five eighths of the ceiling', state: open(0n, 132n, 132n), order: {shares: 1_000n * USDC, flags: TAKE_FREE}},
+  {name: 'the pool holds less than the larger side', state: open(33n, 100n, 132n), order: {shares: 1_000n * USDC, flags: TAKE_FREE}},
+  {name: 'no atom is free', state: open(0n, 1n, 132n, 330n * USDC), order: {shares: 100n * USDC, flags: ACCEPT_ZERO | TAKE_FREE}},
+  {name: 'one atom is free', state: open(0n, 1n, 132n, 330n * USDC + 1n), order: {shares: 1_000n * USDC, flags: ACCEPT_ZERO | TAKE_FREE}},
   {name: 'a price that does not divide', state: pool(66n, 997_654_321n, 1_234_567_891n), order: {shares: 1_000_000_007n, flags: TAKE_FREE}},
 ];
 
@@ -116,6 +138,8 @@ export function draws(seed) {
 export function drawnCase(below, name) {
   const supply = 1n + below(2_000n * USDC);
   const state = {...pool(below(350n), below(2_000n * USDC), supply)};
+  state.side += contractsOf(below(2n) * below(200n));
+  state.ceiling = contractsOf(below(2n) * below(400n));
   const shares = 1n + [supply, below(supply), below(supply / 1_000n + 1n)][Number(below(3n))] % supply;
   const flags = Number(below(4n));
   const gross = shares * state.capital / supply;
@@ -127,7 +151,7 @@ export function vectors() {
   const below = draws(0x9e3779b97f4a7c15n);
   const cases = [...NAMED, ...Array.from({length: 40}, (_, i) => drawnCase(below, `drawn ${i}`))];
   return RESERVES.map(reserveBps => ({reserveBps, exitFeeBps: POLICY.exitFeeBps,
-    cases: cases.map(({name, state, order}) => ({name, ...state, shares: order.shares, minOut: order.minOut ?? 0n, flags: order.flags ?? 0,
+    cases: cases.map(({name, state, order}) => ({name, side: 0n, ceiling: 0n, ...state, shares: order.shares, minOut: order.minOut ?? 0n, flags: order.flags ?? 0,
       byOwner: order.byOwner ?? false, expected: redemption(state, order, {...POLICY, reserveBps})}))}));
 }
 export const rendered = () => `${JSON.stringify(vectors(), (_, v) => (typeof v === 'bigint' ? Number(v) : v), 1)}\n`;

@@ -207,7 +207,7 @@ async function readHoldings(site, node, wallet, shared = {}) {
     let liquidity;
     if (shares.length && pool?.found.state === 'active') {
       const {values, reason} = await currentPoolValues(site, node, wallet, pool);
-      liquidity = values ? {freeUsdcBaseUnits: values.available, poolEquityUsdcBaseUnits: values.equity,
+      liquidity = values ? {freeUsdcBaseUnits: values.available, reservedUsdcBaseUnits: values.reserve, poolEquityUsdcBaseUnits: values.equity,
         positionValueUsdcBaseUnits: values.value, markPrice: pool.found.markPrice} : {unavailable: reason};
     }
     for (const {address, amount, account} of shares) {

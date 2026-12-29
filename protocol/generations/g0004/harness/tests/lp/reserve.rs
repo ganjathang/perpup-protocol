@@ -14,7 +14,8 @@ impl World {
         let m = self.expected_money(p).expect("a refresh");
         let case = serde_json::json!({
             "state": { "capital": m.free.to_string(), "locked": m.locked.to_string(), "margin": m.im.to_string(), "profit": m.profit.to_string(),
-                "contracts": self.stands_for(p, p.portfolio).to_string(), "mark": self.mark(p).to_string(), "supply": self.total(p).to_string() },
+                "contracts": self.stands_for(p, p.portfolio).to_string(), "side": self.u(p.market, 320).max(self.u(p.market, 328)).to_string(),
+                "ceiling": self.u(p.market, 248).to_string(), "mark": self.mark(p).to_string(), "supply": self.total(p).to_string() },
             "order": { "shares": shares.to_string(), "flags": flags }, "reserveBps": reserve_bps().to_string(),
         });
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../model/redeem.mjs");
@@ -87,6 +88,7 @@ fn the_program_gives_what_the_vectors_say() {
         let name = case["name"].as_str().unwrap();
         let word = |field: &str| case[field].as_u64().unwrap_or_else(|| panic!("{name}: {field}"));
         let [capital, supply, contracts, mark, shares, min_out] = ["capital", "supply", "contracts", "mark", "shares", "minOut"].map(word);
+        let [open, ceiling] = ["side", "ceiling"].map(word);
         let (mut world, p) = if contracts == 0 { (flat.clone(), flat_pool) } else { (positioned.clone(), positioned_pool) };
         let (mint, carols) = (world.share_mint(&p), world.shares(&p, "carol"));
         world.patch_u64(mint, 36, supply);
@@ -105,6 +107,13 @@ fn the_program_gives_what_the_vectors_say() {
             let k = world.u(p.market, 304 + side);
             for (at, value) in [(48, contracts), (56, k), (64, 0), (72, 0), (80, 0), (88, 0)] { world.patch_u64(p.portfolio, leg + at, value); }
         }
+        // The open sides: the pool's position is on one, and `side` is the larger of the two.
+        let pools = if contracts > 0 { world.position(&p, p.portfolio).map_or(0, |l| usize::from(l.side - 1)) } else { 1 };
+        for at in [320, 336] {
+            world.patch_u64(p.market, at + 8 * pools, contracts);
+            world.patch_u64(p.market, at + 8 * (1 - pools), open);
+        }
+        world.patch_u64(p.market, 248, ceiling);
         world.patch_u64(p.market, mkt::REWARD, 0);
         world.patch_u64(p.key, pol::FEE_CARRY, 0);
         world.patch_u64(vault(), 64, 1_000_000 * USDC);

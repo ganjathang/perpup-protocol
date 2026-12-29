@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {SYSTEM_PROGRAM as ZERO_KEY} from './addresses.mjs';
-import {REDEEM_FLAGS, afterClaim, asFound, freeQuote, givenUp, lastShares, markAfterStep, markSteps, positionValue, redemptionLimits, redemptionOutcome, resolvedRedemption, settledFees} from './pool-values.mjs';
+import {REDEEM_FLAGS, afterClaim, asFound, freeQuote, poolReserve, givenUp, lastShares, markAfterStep, markSteps, positionValue, redemptionLimits, redemptionOutcome, resolvedRedemption, settledFees} from './pool-values.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 
 test('a sum above 64 bits is not told as part of the buffer', () => {
@@ -125,8 +125,11 @@ test('a redemption is what the reference model says', () => {
   for (const found of cases) {
     const [capital, supply, contracts, mark, shares, minOut] = ['capital', 'supply', 'contracts', 'mark', 'shares', 'minOut'].map(name => BigInt(found[name]));
     const own = {side: 1, rawBasis: contracts};
-    const value = positionValue({state: 'active', rawBasisLong: contracts, oiLong: contracts, markPrice: mark}, contracts ? own : undefined);
-    const available = freeQuote({capital, equity: capital, margin: 0n, value});
+    const [side, ceiling] = [BigInt(found.side), BigInt(found.ceiling)];
+    const market = {state: 'active', rawBasisLong: contracts, oiLong: contracts, oiShort: side, maxOi: ceiling, markPrice: mark};
+    const value = positionValue(market, contracts ? own : undefined);
+    const reserve = poolReserve({...market, oiLong: side}, value);
+    const available = freeQuote({capital, equity: capital, margin: 0n, reserve});
     assert.equal(available, BigInt(found.expected.free), found.name);
     const outcome = redemptionOutcome({total: supply, equity: capital, profit: 0n, buffer: 0n, available}, {shares, minOut, flags: found.flags, maxForfeit: 0n, byOwner: found.byOwner});
     for (const name of ['burned', 'kept', 'gross', 'fee', 'pay']) assert.equal(outcome[name], BigInt(found.expected[name]), `${found.name}: ${name}`);

@@ -66,13 +66,14 @@ impl Pool {
 #[derive(Clone, Copy, Debug)]
 struct Position { place: u8, side: u8, raw: u64, profit: u64 }
 
-/// The pool's money as the Wrapper reads it, and the value of its position at the mark.
+/// The pool's money as the Wrapper reads it, the value of its position at the mark, and what the open positions of the
+/// market hold back.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Money { free: u64, locked: u64, profit: u64, buffer: u64, im: u64, value: u64 }
+struct Money { free: u64, locked: u64, profit: u64, buffer: u64, im: u64, value: u64, open: u64 }
 impl Money {
     fn equity(&self) -> u64 { self.free + self.locked }
-    /// What stays in the pool for its position, rounded up.
-    fn reserve(&self) -> u64 { u64::try_from((u128::from(self.value) * reserve_bps()).div_ceil(10_000)).unwrap() }
+    /// What stays in the pool: for its own position, or for what is open in the market, whichever is larger.
+    fn reserve(&self) -> u64 { u64::try_from((u128::from(self.value) * reserve_bps()).div_ceil(10_000)).unwrap().max(self.open) }
     /// `Q`: the free capital that Core lets leave, above the reserve.
     fn available(&self) -> u64 {
         let free = if self.im > self.equity() { 0 } else { self.free.min(self.equity() - self.im) };
@@ -112,7 +113,18 @@ impl World {
             profit: self.position(p, p.portfolio).map_or(0, |l| l.profit),
             buffer: if self.status(p) == 0 { self.u(p.market, mkt::BUFFER) } else { 0 },
             value: self.position_value(p),
+            open: self.open_reserve(p),
         }
+    }
+    /// While anything is open in an Active market: four times the value of the larger open side or two and a half times
+    /// that of the ceiling per side, at the mark, each rounded up, and at most the largest word.
+    fn open_reserve(&self, p: &Pool) -> u64 {
+        if !self.exists(p.market) || self.status(p) != 0 { return 0; }
+        let side = self.u(p.market, 320).max(self.u(p.market, 328));
+        if side == 0 { return 0; }
+        let value = |count: u64| (u128::from(count) * u128::from(self.mark(p))).div_ceil(1_000_000).min(u128::from(MAX));
+        let held = (value(side) * 40_000).div_ceil(10_000).max((value(self.u(p.market, 248)) * 25_000).div_ceil(10_000));
+        u64::try_from(held).unwrap_or(MAX)
     }
     /// The contracts that the units of the pool's position are worth, times the mark, each rounded up.
     fn position_value(&self, p: &Pool) -> u64 {
