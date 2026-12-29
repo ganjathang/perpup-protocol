@@ -9,8 +9,8 @@ import {offerKey} from './offer.mjs';
 import {Incomplete} from './reads.mjs';
 import {fields} from './records.mjs';
 
-export const CURVE_SIZE = 648;
-export const CURVE_MAGIC = 'PUCURVE8';
+export const CURVE_SIZE = 688;
+export const CURVE_MAGIC = 'PUCURVE9';
 const COIN_AT = 16;
 const RESERVED = [[14, 16], [536, 544]];
 
@@ -22,10 +22,12 @@ export const CURVE_LAYOUT = {phase: ['u8', 8], bump: ['u8', 9], reopened: ['u8',
   bufferPaid: ['u64', 304], reserveReceiver: ['key', 312], pool: ['key', 344], release: ['key', 376], evidenceCommitment: ['bytes:32', 408],
   preStateCommitment: ['bytes:32', 440], vaultBefore: ['u64', 472], supply: ['u64', 480], escrowAfter: ['u64', 488], headVersion: ['u64', 496],
   market: ['key', 504], bufferReceiver: ['key', 544], offer: ['key', 576], pot: ['u64', 608], poolPart: ['u64', 616], protocol: ['u64', 624],
-  carry: ['u64', 632], capitalPaid: ['u64', 640]};
+  carry: ['u64', 632], capitalPaid: ['u64', 640], leverage: ['u64', 648],
+  priceAccount: ['key', 656]};
 
 /** The coin and the terms that a curve record names, as `offerKey` takes them. */
-export const offerOf = ({mint, target, feeBps, tradingFeeBps}) => ({coin: mint, target, curveFee: feeBps, tradingFee: tradingFeeBps});
+export const offerOf = ({mint, target, feeBps, tradingFeeBps, leverage, priceAccount}) =>
+  ({coin: mint, target, curveFee: feeBps, tradingFee: tradingFeeBps, leverage, priceAccount});
 
 /** A curve record: exact size, mark, zero reserved bytes, and an offer that is the digest of the terms beside it. */
 export function decodeCurve(data) {

@@ -100,28 +100,28 @@ function readOpening(data) {
   return {size: view.byteLength, opcode: view.getUint8(0), mint: Buffer.from(data.subarray(1, 33)).toString('hex'), epoch: view.getUint16(33, true),
     rentBase: view.getBigUint64(35, true), rentPerByte: view.getBigUint64(43, true), slotFund: view.getBigUint64(51, true),
     target: view.getBigUint64(59, true), curveFee: view.getUint16(67, true),
-    tradingFee: view.getUint16(69, true)};
+    tradingFee: view.getUint16(69, true), leverage: view.getUint8(71), priceAccount: Buffer.from(data.subarray(72, 104)).toString('hex')};
 }
 
 const told = (ix, epoch) => ({does: 'opens a curve', curve: ix.keys[1].pubkey, coin: SITE.mint, epoch, targetUsdcBaseUnits: 500_000_000n, curveFeeBps: 95n,
-  tradingFeeBps: 25n});
+  tradingFeeBps: 25n, leverage: terms.leverage, priceAccount: terms.priceAccount});
 
-test('the packet of an opening carries the three terms, and its accounts are those of the terms', async () => {
+test('the packet of an opening carries the five terms, and its accounts are those of the terms', async () => {
   const ix = opening(PLATFORM, {...opened, ...terms});
-  assert.deepEqual(readOpening(ix.data), {size: 71, opcode: 0, mint: decodeBase58(SITE.mint, 32).toString('hex'), epoch: 0, rentBase: 890_880n,
-    rentPerByte: 6_960n, slotFund: 2_004_480n, target: 500_000_000n, curveFee: 95, tradingFee: 25});
+  assert.deepEqual(readOpening(ix.data), {size: 104, opcode: 0, mint: decodeBase58(SITE.mint, 32).toString('hex'), epoch: 0, rentBase: 890_880n,
+    rentPerByte: 6_960n, slotFund: 2_004_480n, target: 500_000_000n, curveFee: 95, tradingFee: 25, leverage: 3, priceAccount: decodeBase58(terms.priceAccount, 32).toString('hex')});
   assert.equal(ix.keys.length, 13);
   assert.deepEqual([1, 9, 11].map(i => ix.keys[i].pubkey), [curveAddresses(SITE.curve, OFFER, 0).curve, slotAddress(SITE.register, OFFER), SITE.mint]);
   // What is shown before signing is read out of that packet.
   const {summary, accounts} = await describe(SITE, {}, [ix], {terms});
   assert.deepEqual(summary, [told(ix, 0)]);
   assert.deepEqual(accounts.map(({size, lamports}) => [size, lamports]),
-    [...[648, 82, 165, 165].map(size => [size, 890_880n + 6_960n * BigInt(size)]), [160, 2_004_480n]]);
+    [...[688, 82, 165, 165].map(size => [size, 890_880n + 6_960n * BigInt(size)]), [160, 2_004_480n]]);
 });
 
 test('an opening whose accounts belong to other terms, another coin or another epoch is not told', async () => {
   const ix = opening(PLATFORM, {...opened, ...terms});
-  const others = [{target: terms.target + 1_000_000n}, {curveFee: 96n}, {tradingFee: 24n}].map(other => opening(PLATFORM, {...opened, ...terms, ...other}));
+  const others = [{target: terms.target + 1_000_000n}, {curveFee: 96n}, {tradingFee: 24n}, {leverage: 2n}, {priceAccount: HELD}].map(other => opening(PLATFORM, {...opened, ...terms, ...other}));
   others.push(opening(PLATFORM, {...opened, ...terms, coin: HELD}), opening(PLATFORM, {...opened, ...terms, epoch: 1}));
   for (const other of others) {
     assert.notEqual(other.keys[1].pubkey, ix.keys[1].pubkey);
@@ -141,10 +141,10 @@ test('an opening with other terms than the chosen ones is not told', async () =>
 
 test('an opening without one of its terms or with one out of range is not built, and one of another length is not told', async () => {
   for (const missing of Object.keys(terms)) assert.throws(() => opening(PLATFORM, {...opened, ...terms, [missing]: undefined}), RangeError);
-  for (const wrong of [{target: 1n}, {curveFee: 79n}, {tradingFee: 1_001n}]) assert.throws(() => opening(PLATFORM, {...opened, ...terms, ...wrong}), RangeError);
+  for (const wrong of [{target: 1n}, {curveFee: 79n}, {tradingFee: 1_001n}, {leverage: 4n}, {priceAccount: 'no address'}]) assert.throws(() => opening(PLATFORM, {...opened, ...terms, ...wrong}), RangeError);
   const ix = opening(PLATFORM, {...opened, ...terms});
   for (const data of [ix.data.subarray(0, 59), Buffer.concat([ix.data, Buffer.alloc(1)])]) {
-    await assert.rejects(describe(SITE, {}, [{...ix, data}]), /does not name its three terms/);
+    await assert.rejects(describe(SITE, {}, [{...ix, data}]), /does not name all its terms/);
   }
 });
 
@@ -160,7 +160,7 @@ test('the mark in front of an opening is told, and with it the signed terms', as
       {does, record: marketRecordAddress(SITE.register, OFFER, 0), market: HELD, pool: HELD},
       told(ix, 1),
     ]);
-    assert.deepEqual(accounts.map(({size}) => size), [648, 82, 165, 165]);
+    assert.deepEqual(accounts.map(({size}) => size), [688, 82, 165, 165]);
   }
 });
 

@@ -20,7 +20,7 @@ impl Coin {
         serde_json::json!({ "register": register().to_string(), "curve": curve_program().to_string(), "wrapper": wrapper().to_string(),
             "core": core().to_string(), "adapterProgram": adapter_program().to_string(), "matcherProgram": matcher_program().to_string(),
             "dex": dex().to_string(), "vault": vault().to_string(), "quoteMint": quote().to_string(), "tokenProgram": TOKEN.to_string(),
-            "mint": s.mint.to_string(), "epoch": s.epoch, "terms": s.terms.named() })
+            "mint": s.mint.to_string(), "epoch": s.epoch, "terms": s.terms.named(s.mint) })
     }
 }
 

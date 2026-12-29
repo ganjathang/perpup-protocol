@@ -57,10 +57,10 @@ pub fn asserts(platform: &Platform, record: Address) -> (bool, String, String) {
     let accounts = [release, price_key(p.site.mint, p.unit), record, dex(), vault(), p.market, p.portfolio, p.matcher, p.adapter,
         p.deposit_escrow, p.share_escrow, p.release_escrow, p.fee_escrow];
     // The curve's address and epoch, from which the pool's address follows, and the length of the bumps.
-    let mut data = vec![0u8; 248];
+    let mut data = vec![0u8; 281];
     put(&mut data, 57, site_b().key.as_ref());
     put(&mut data, 121, &site_b().epoch.to_le_bytes());
-    // the curve's target stands before the bumps
+    // the length of the bumps
     data[229] = 10;
     let out = send(&mut world.clone(), &[], &[Instruction { program_id: verifier(), accounts: accounts.map(r).to_vec(), data }]);
     (out.accepted, out.program, out.error)
@@ -159,7 +159,7 @@ impl Platform {
         let site = serde_json::json!({ "register": register().to_string(), "curve": curve_program().to_string(), "wrapper": wrapper().to_string(), "core": core().to_string(),
             "adapterProgram": adapter_program().to_string(), "matcherProgram": matcher_program().to_string(), "dex": dex().to_string(),
             "vault": vault().to_string(), "quoteMint": quote().to_string(), "tokenProgram": TOKEN.to_string(), "mint": site_a().mint.to_string(),
-            "epoch": site_a().epoch, "terms": OFFER.named() });
+            "epoch": site_a().epoch, "terms": OFFER.named(site_a().mint) });
         let p = Pool::new(site_a(), 0);
         args["userQuote"] = quote_of(user).to_string().into();
         args["userShares"] = shares_of(user, key_at(&world.data(p.key), 80)).to_string().into();

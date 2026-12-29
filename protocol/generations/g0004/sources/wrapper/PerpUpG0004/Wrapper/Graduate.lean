@@ -73,12 +73,12 @@ namespace Val
   abbrev block   : UInt64 := 56
 end Val
 
-/-- The price account is the reservation's, a record of the price program for this mint, settled and signed in a
+/-- The price account is the offer's, a record of the price program for this mint, settled and signed in a
     recent slot, with a price inside the policy's bounds. The Adapter accepts any account and price, so this is asked
     here; the Verifier judges the rest of the evidence. `D` is the opener's size. -/
-@[noinline] def readEvidence (arr data c clock values : Ptr) : SolanaM Unit := do
+@[noinline] def readEvidence (arr c clock values : Ptr) : SolanaM Unit := do
   let evidence ← acc arr 18
-  requireSourceNumber (← loadU64 data reservationAt) evidence
+  requireSourceKey c evidence
   let e ← sourceRecord evidence (c + Crv.mint)
   SolanaM.require ((← loadU64 e Price.settled) == 1) errEvidence
   let price ← loadU64 e Price.price
@@ -204,7 +204,7 @@ end Val
   checkRelease arr c program
   checkAddresses ctx
   checkReservation ctx arr clock
-  readEvidence arr data c clock values
+  readEvidence arr c clock values
   checkReservedCeiling arr values
   checkFundings arr data
   createAccounts ctx

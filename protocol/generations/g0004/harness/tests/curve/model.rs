@@ -18,7 +18,7 @@ mod crv {
     pub const PAID_FEES: usize = 280; pub const PAID_OWNERLESS: usize = 288; pub const PAID_DONATIONS: usize = 296; pub const BUFFER_PAID: usize = 304;
     pub const RECEIVER: usize = 312; pub const POOL: usize = 344; pub const RELEASE: usize = 376; pub const EVIDENCE: usize = 408; pub const PRE_STATE: usize = 440;
     pub const VAULT_BEFORE: usize = 472; pub const SUPPLY: usize = 480; pub const ESCROW_AFTER: usize = 488; pub const HEAD: usize = 496;
-    pub const MARKET: usize = 504; pub const BUFFER_RECEIVER: usize = 544; pub const OFFER: usize = 576; pub const POT: usize = 608;
+    pub const MARKET: usize = 504; pub const BUFFER_RECEIVER: usize = 544; pub const LEVERAGE: usize = 648; pub const PRICE_ACCOUNT: usize = 656; pub const OFFER: usize = 576; pub const POT: usize = 608;
     pub const POOL_PART: usize = 616; pub const PROTOCOL: usize = 624; pub const CARRY: usize = 632; pub const CAPITAL_PAID: usize = 640;
 }
 /// Field offsets of ReleaseV1 (section 5.1).
@@ -58,14 +58,15 @@ impl CurveV1 {
     fn phase(&self) -> u8 { self.0[crv::PHASE] }
 
     fn opened(site: &Site, payer: Address, now: i64) -> Self {
-        let mut c = Self(vec![0; 648]);
-        put(&mut c.0, 0, b"PUCURVE8");
+        let mut c = Self(vec![0; 688]);
+        put(&mut c.0, 0, b"PUCURVE9");
+        put(&mut c.0, crv::PRICE_ACCOUNT, price_key(site.mint, 1).as_ref());
         c.0[crv::BUMP] = site.bump;
         put(&mut c.0, crv::EPOCH, &site.epoch.to_le_bytes());
         for (at, k) in [(crv::MINT, site.mint), (crv::SHARES, site.shares(0)), (crv::ESCROW, site.escrow()), (crv::FEE_ESCROW, site.fee_escrow()), (crv::PAYER, payer), (crv::OFFER, site.offer)] {
             put(&mut c.0, at, k.as_ref());
         }
-        for (at, v) in [(crv::TARGET, site.terms.target), (crv::FEE_BPS, site.terms.curve_fee.into()), (crv::TRADING_FEE, site.terms.trading_fee.into()), (crv::OPENED, now as u64)] {
+        for (at, v) in [(crv::TARGET, site.terms.target), (crv::FEE_BPS, site.terms.curve_fee.into()), (crv::TRADING_FEE, site.terms.trading_fee.into()), (crv::LEVERAGE, site.terms.leverage.into()), (crv::OPENED, now as u64)] {
             c.set(at, v);
         }
         c.restart();

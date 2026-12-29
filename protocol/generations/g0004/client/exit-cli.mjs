@@ -15,7 +15,7 @@ import {LAYOUT_LINES} from './deployments.mjs';
 import {COMMANDS, OPTIONS, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {offerOfSite} from './site.mjs';
-import {TERM_RANGES, checkTerm} from './offer.mjs';
+import {TERM_NAMES, checkTerm} from './offer.mjs';
 import {explainNode, withRole} from './node-errors.mjs';
 import {Incomplete, checkListed, present} from './reads.mjs';
 import {abandon, follow, sendJournaled, withJournal} from './sending.mjs';
@@ -58,13 +58,14 @@ A command that has landed is sent again only with --again and the signature of i
 --check-rpc is a second node that is asked for a signature the first does not find.
 Exit codes: 0 done, 1 refused, failed or not sent, 3 undecided.`;
 
-/** The terms of a market of this line: digits, as text or as a number. */
+/** The terms of a market of this line: the numbers as digits, text or number, and the price account's address. */
 function parseTerms(terms) {
-  const names = Object.keys(TERM_RANGES);
+  const names = TERM_NAMES;
   if (terms === null || typeof terms !== 'object' || Object.keys(terms).some(name => !names.includes(name))) {
     throw new Error(`Expected "terms" with ${names.join(', ')}.`);
   }
   return Object.fromEntries(names.map(name => {
+    if (name === 'priceAccount') return [name, checkTerm(name, terms[name])];
     if (!/^[1-9]\d*$/.test(String(terms[name]))) throw new Error(`Expected the number ${name} in "terms".`);
     return [name, checkTerm(name, BigInt(terms[name]))];
   }));

@@ -45,6 +45,7 @@ namespace PerpUpG0004.Verifier
 /-- Evidence of a graduation in the order of section 9.1. Returns the price account's data and
     writes the depth `D`, which is the size the opener chose, to `depthOut`. -/
 @[noinline] def checkEvidence (arr r data clock depthOut : Ptr) : SolanaM Ptr := do
+  requireSame (← keyAt arr 1) (data + Dat.priceKey) errEvidenceNames
   let e ← priceRecord (← acc arr 1) (r + Rel.feedProgram) (data + Dat.mint)
   requireEligible e
   SolanaM.require ((← loadU64 e Price.settled) == 1) errNotSettled

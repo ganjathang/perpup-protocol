@@ -13,13 +13,15 @@ open LeanSVM
 namespace PerpUpG0004.Verifier
 
 /-- The terms of the policy. The ceiling is bounded by `checkCeiling`, the trading fee compared by `checkTradingFee`. -/
-@[noinline] def checkMarketTerms (m : Ptr) : SolanaM Unit := do
+@[noinline] def checkMarketTerms (m data : Ptr) : SolanaM Unit := do
+  let leverage := (← loadU8 data Dat.leverage).toUInt64
+  SolanaM.require (leverage == 2 || leverage == 3) errMarketParameters
   SolanaM.require ((← loadU8 m Mkt.status) == 0) errMarketStatus
   SolanaM.require ((← loadU8 m Mkt.reserved) == 0) errMarketReserved
   SolanaM.require ((← loadU16 m Mkt.maxFrontBps) == 0) errMarketParameters
   requireWord m Mkt.maxStaleness Policy.MARKET_MAX_STALENESS_SLOTS errMarketParameters
-  requireWord m Mkt.imBps Policy.MARKET_IM_BPS errMarketParameters
-  requireWord m Mkt.mmBps Policy.MARKET_MM_BPS errMarketParameters
+  requireWord m Mkt.imBps (Policy.marketImBps leverage) errMarketParameters
+  requireWord m Mkt.mmBps (Policy.marketMmBps leverage) errMarketParameters
   requireWord m Mkt.liqFeeBps Policy.MARKET_LIQ_FEE_BPS errMarketParameters
   requireWord m Mkt.maxMoveBps Policy.MARKET_MAX_MOVE_BPS errMarketParameters
   requireWord m Mkt.minMm Policy.MARKET_MIN_MM errMarketParameters

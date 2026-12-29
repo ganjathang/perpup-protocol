@@ -164,7 +164,7 @@ function curveCases() {
 
 /** Identities: two offers of one coin side by side, and the two ends of the trading fee. */
 function offerCases() {
-  const base = {coin: COIN, target: 10_000n * USDC, curveFee: 100n};
+  const base = {coin: COIN, target: 10_000n * USDC, curveFee: 100n, leverage: 2n, priceAccount: COIN};
   return [10n, 11n, 1_000n].map(tradingFee => ({...base, tradingFee, offer: offerId({...base, tradingFee}).toString('hex')}));
 }
 

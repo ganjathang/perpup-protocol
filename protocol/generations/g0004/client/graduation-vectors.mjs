@@ -9,7 +9,7 @@ import {marketCeiling, matcherQuantities, readPool} from './graduation.mjs';
 const input = JSON.parse(process.argv[2]);
 const {manifest, curve, terms} = input;
 const a = graduationAddresses(manifest, {...curve, number: BigInt(curve.number),
-  terms: Object.fromEntries(Object.entries(curve.terms).map(([name, value]) => [name, BigInt(value)]))});
+  terms: Object.fromEntries(Object.entries(curve.terms).map(([name, value]) => [name, name === 'priceAccount' ? value : BigInt(value)]))});
 const [rentBase, rentPerByte] = [BigInt(terms.rentBase), BigInt(terms.rentPerByte)];
 const meta = keys => keys.map(k => [k.pubkey, k.isSigner, k.isWritable]);
 const built = ix => ({program: ix.programId, keys: meta(ix.keys), data: Buffer.from(ix.data).toString('hex')});

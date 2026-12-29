@@ -27,12 +27,13 @@ const funds = (what, size, lamports) => ({for: what, size, lamports});
 /** Sizes of the accounts that every opening creates, and of the offer's slot, which its first one creates. */
 const OPENING_SIZE = {curve: CURVE_SIZE, 'share mint': 82, 'reserve escrow': TOKEN_ACCOUNT_SIZE, 'fee escrow': TOKEN_ACCOUNT_SIZE};
 const SLOT_SIZE = 160;
-const OPENING_BYTES = 71;
+const OPENING_BYTES = 104;
 
 const CURVE = {
   0: ({site, data, key, fund, terms}) => {
-    if (data.length !== OPENING_BYTES) throw new Error('an opening that does not name its three terms is not signed');
-    const signed = termsOf({target: u64(data, 59), curveFee: BigInt(u16(data, 67)), tradingFee: BigInt(u16(data, 69))});
+    if (data.length !== OPENING_BYTES) throw new Error('an opening that does not name all its terms is not signed');
+    const signed = termsOf({target: u64(data, 59), curveFee: BigInt(u16(data, 67)), tradingFee: BigInt(u16(data, 69)),
+      leverage: BigInt(u8(data, 71)), priceAccount: key32(data, 72)});
     if (terms && Object.entries(signed).some(([name, value]) => terms[name] !== value)) throw new Error('an opening with other terms than those chosen is not signed');
     const coin = key32(data, 1);
     const offer = offerKey({coin, ...signed});
@@ -44,19 +45,19 @@ const CURVE = {
     }
     if (epoch === 0) fund(funds("offer's slot", SLOT_SIZE, u64(data, 51)));
     return step('opens a curve', {curve: key(1), coin, epoch, targetUsdcBaseUnits: signed.target, curveFeeBps: signed.curveFee,
-      tradingFeeBps: signed.tradingFee});
+      tradingFeeBps: signed.tradingFee, leverage: signed.leverage, priceAccount: signed.priceAccount});
   },
   2: ({site, data, key, terms}) => {
     // A purchase names only the curve. Its terms are told if they give that address, and nothing is signed otherwise.
     const {net, maxSpend, minShares, epoch, release} = readPurchase(data);
     const chosen = terms ?? site.terms;
     if (!chosen) throw new Error('a purchase without the terms of its curve is not signed');
-    const {target, curveFee, tradingFee} = termsOf(chosen);
-    if (key(1) !== curveAddresses(site.curve, offerKey({coin: site.mint, target, curveFee, tradingFee}), epoch).curve) {
+    const {target, curveFee, tradingFee, leverage, priceAccount} = termsOf(chosen);
+    if (key(1) !== curveAddresses(site.curve, offerKey({coin: site.mint, ...termsOf(chosen)}), epoch).curve) {
       throw new Error('a purchase on a curve that is not the one of the chosen terms is not signed');
     }
     return step('buys shares of the curve', {curve: key(1), coin: site.mint, epoch, releaseVersion: release, usdcBaseUnits: net, mostUsdcBaseUnits: maxSpend, leastShares: minShares,
-      paidFrom: key(6), sharesTo: key(3), targetUsdcBaseUnits: target, curveFeeBps: curveFee, tradingFeeBps: tradingFee});
+      paidFrom: key(6), sharesTo: key(3), targetUsdcBaseUnits: target, curveFeeBps: curveFee, tradingFeeBps: tradingFee, leverage, priceAccount});
   },
   3: ({data, key}) => step('sells shares to the curve', {shares: u64(data, 1), from: key(3), leastUsdcBaseUnits: u64(data, 9), paidTo: key(6),
     acceptsNothing: u8(data, 17) === 1}),

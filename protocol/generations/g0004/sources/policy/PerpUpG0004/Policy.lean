@@ -60,8 +60,11 @@ abbrev RESERVATION_MIN_NUM : UInt64 := 1
 abbrev RESERVATION_MIN_DEN : UInt64 := 2
 
 /-! ### Market -/
-abbrev MARKET_IM_BPS : UInt64 := 3334
-abbrev MARKET_MM_BPS : UInt64 := 1667
+/-! The margins of the leverage that the curve's offer names. -/
+abbrev MARKET_IM_BPS_2X : UInt64 := 5000
+abbrev MARKET_MM_BPS_2X : UInt64 := 2500
+abbrev MARKET_IM_BPS_3X : UInt64 := 3334
+abbrev MARKET_MM_BPS_3X : UInt64 := 1667
 abbrev MARKET_LIQ_FEE_BPS : UInt64 := 50
 /-- A market takes the trading fee of its curve, which lies in this range. The upper end is the most Core takes. -/
 abbrev MARKET_TRADE_FEE_MIN_BPS : UInt64 := 10
@@ -106,6 +109,10 @@ example : PYTH_MAX_AGE_SECONDS = Matcher.Policy.PYTH_MARK_MAX_AGE_SECONDS := rfl
 
 /-! ### Formulas. The depth `D` comes from the size the opener chose, the two quantities the matcher is set up with
     from it, the graduation's price and the pool's cash. -/
+
+/-- The initial margin of a market of leverage 2 or 3; the caller refuses every other number. -/
+@[inline] def marketImBps (leverage : UInt64) : UInt64 := Math.select64 (leverage == 3) MARKET_IM_BPS_3X MARKET_IM_BPS_2X
+@[inline] def marketMmBps (leverage : UInt64) : UInt64 := Math.select64 (leverage == 3) MARKET_MM_BPS_3X MARKET_MM_BPS_2X
 
 /-- `D` for a curve of `target`: the one place where the opener's choice becomes the market's size. -/
 @[noinline] def openerDepth (target : UInt64) : SolanaM UInt64 := do

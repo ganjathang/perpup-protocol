@@ -4,9 +4,8 @@
 
   Opcode 24, ReserveMarket: an empty, unpriced market of Core for a pool that does not exist yet, at
   `["mrkt", pool, number]` under this program. Only this program can create it, with the terms of the
-  policy, the trading fee of the curve and the ceiling of a price of its mint and of the size the opener chose.
-  The number of a reservation names its price account: the number without its low byte is the first word of that
-  account's key without its low byte, so the graduation takes the same account. No token moves and neither the curve
+  policy, the margins of the leverage and the trading fee of the curve's offer and the ceiling of a price of its
+  mint and of the size the opener chose. The price account is the one of the offer, here and at the graduation. No token moves and neither the curve
   nor the pool is written; the payer pays the market's rent and gets it back when the market is closed.
   Every address is searched here, so no caller can reserve a market with a wrong reward address.
 -/
@@ -91,6 +90,7 @@ abbrev searchBlock : UInt64 := 120
 /-- The ceiling of the price account's price and the opener's size. Its age is not asked for: the graduation
     takes its own evidence and compares ceilings. -/
 @[noinline] def reservedCeiling (arr c : Ptr) : SolanaM UInt64 := do
+  requireSourceKey c (← acc arr 7)
   let e ← sourceRecord (← acc arr 7) (c + Crv.mint)
   let price ← loadU64 e Price.price
   SolanaM.require (price >= Policy.PRICE_MIN && price <= Policy.PRICE_MAX) errEvidence
@@ -132,8 +132,10 @@ end Keys
   let _ ← findPair oracleTag (keys + Keys.adapter) (keys + Keys.program) found
   requireKey (← acc arr 4) found errAddress
 
-/-- Core CreateMarket with the ceiling and the trading fee given: no insurance key, the pool as the buffer's key, the payer to get the rent back. -/
-@[noinline] def callCreateMarket (arr keys : Ptr) (maxOi fee : UInt64) : SolanaM Unit := do
+/-- Core CreateMarket with the ceiling given and the terms of the curve at `c`: no insurance key, the pool as the buffer's key, the payer to get the rent back. -/
+@[noinline] def callCreateMarket (arr keys : Ptr) (maxOi : UInt64) (c : Ptr) : SolanaM Unit := do
+  let leverage ← loadU64 c Crv.leverage
+  let fee ← loadU64 c Crv.tradingFeeBps
   let buf ← stackAlloc 736
   let d := buf + 328
   writeMeta (buf + 40) (← acc arr 2) 1 0
@@ -145,8 +147,8 @@ end Keys
   writeMeta (buf + 88) (← acc arr 4) 0 0
   writeAccountInfo (buf + 272) (← acc arr 4)
   storeU8 d 0 2
-  storeU64 d 1 Policy.MARKET_IM_BPS
-  storeU64 d 9 Policy.MARKET_MM_BPS
+  storeU64 d 1 (Policy.marketImBps leverage)
+  storeU64 d 9 (Policy.marketMmBps leverage)
   storeU64 d 17 Policy.MARKET_LIQ_FEE_BPS
   storeU64 d 25 fee
   storeU64 d 33 Policy.MARKET_MAX_MOVE_BPS
@@ -185,11 +187,9 @@ end Keys
   checkReserveFixed arr
   let c ← checkReserveCurve arr program
   let ceiling ← reservedCeiling arr c
-  requireSourceNumber (← loadU64 keys Keys.number) (← acc arr 7)
-  let fee ← loadU64 c Crv.tradingFeeBps
   derivePool (← acc arr 5) program keys
   checkReserveAddresses arr program keys
   createReserved arr data keys
-  callCreateMarket arr keys ceiling fee
+  callCreateMarket arr keys ceiling c
 
 end PerpUpG0004.Wrapper

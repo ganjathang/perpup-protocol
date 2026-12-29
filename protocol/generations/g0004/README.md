@@ -64,7 +64,7 @@ Upstream's Core creates a market without a price, and takes its first price in a
 instructions of the Wrapper.
 
 1. `ReserveMarket(number)`, opcode 24. It creates an empty market of Core at `["mrkt", pool, number]`, with the terms of the
-   policy, the trading fee of the curve's offer and the ceiling that the price account gives. No token moves, and neither the curve nor the pool is written. It
+   policy, the margins and the trading fee of the curve's offer and the ceiling that the offer's price account gives. No token moves, and neither the curve nor the pool is written. It
    needs a curve that is bound to the release, not a full one, so it fits into the transaction of the filling purchase. The
    payer puts down the market's rent and gets it back when the market is closed.
 2. `Graduate(number)`, opcode 6, in a later slot, in one transaction with `Curve.FinalizeHandover`. It creates the other
@@ -88,8 +88,8 @@ ceiling on purpose can do is under [limits](../../../docs/TRUST.md#its-limits).
 The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
 none of them; the Verifier derives all three again and compares them with the matcher's account.
 
-A reservation's number names the price account: its upper seven bytes are the account's first seven, the lowest byte
-counts from zero. `Graduate` is held to that account. The client takes the first number that fits and is younger than
+Both steps take the price account that the offer names, compared by its whole address. The client numbers a
+reservation after it: the upper seven bytes are the account's first seven, the lowest byte counts from zero. It takes the first number that fits and is younger than
 4,500 slots, or else the first free one (`client/graduation.mjs`). Anyone can wind down a market that has no price after
 9,000 slots.
 
@@ -103,9 +103,10 @@ Pyth feed; the released line's FEED is no part of a market of this line. Both st
 layout, level, exponent and sampling parameters against the compiled ones, and the coin. A graduation and a deposit also
 need it settled. A redemption reads only its publish time and signed slot.
 
-The size of the market comes from the opener's choice, not from a depth. The offer does not name it yet, so the programs
-take `D = 10 x` the curve's target (`Policy.openerDepth`). The offer does not name the price account either: whoever
-reserves chooses it, among the accounts of the coin with the compiled parameters.
+The size of the market comes from the opener's choice, not from a depth. The offer names no size, so the programs
+take `D = 10 x` the curve's target (`Policy.openerDepth`). The offer names the price account, by its whole address, and
+the opening does not read it: it may be opened later, among the accounts of the coin with the compiled parameters. An
+offer that names an account which never gives a price has a curve that sells and buys back, and no market.
 
 A fill that adds to the pool's position is taken only at a mark of its own slot, after the matcher's
 [`CheckMark`](sources/matcher/README.md); a fill that reduces it asks for nothing. Whether a fill adds depends on the
@@ -132,7 +133,10 @@ here, and no program takes the other line's records.
 
 ### Proved
 
-About the functions of the programs, not the compiled binary, and about one accepted run:
+About the functions of the programs, not the compiled binary, and about one accepted run. The theorems about the
+curve's opening, the reservation and the graduation still state the earlier offer of three terms, the record of 648 bytes
+and the matcher's earlier ceiling; they are not yet brought up to these rules.
+
 
 | Theorem | Statement |
 | --- | --- |
@@ -713,11 +717,12 @@ and vault are those of the file. `sell` and `reopen` read the curve alone and ne
 A coin of this line can have several markets. Its terms name the one that is meant, with the target in base units:
 
 ```json
-  "terms": {"target": "500000000", "curveFee": 95, "tradingFee": 25}
+  "terms": {"target": "500000000", "curveFee": 95, "tradingFee": 25, "leverage": 3,
+            "priceAccount": "<the address of the price account>"}
 ```
 
 `curvesOf` of `client/curve-accounts.mjs` lists all curves of a coin with their terms. It asks a node for the records of the
-Curve with 648 bytes and the coin at byte 16, and refuses a record that does not stand at the address of its terms. A
+Curve with 688 bytes and the coin at byte 16, and refuses a record that does not stand at the address of its terms. A
 configuration of the released generation has no `terms`: there a coin has one curve for an epoch.
 
 For the released generation, to find `mint` and `epoch` from the share token in your wallet, put the token's mint address for `SHARE_MINT`:
@@ -903,7 +908,8 @@ own file in `protocol/devnet/releases` (put them in `new.json`); none is publish
 
 ## An offer: a coin with its terms
 
-Whoever opens a curve chooses three terms, once: the target, the curve fee and the trading fee. Together with the coin they
+Whoever opens a curve chooses five terms, once: the target, the curve fee, the trading fee, the leverage of the market and
+its price account. Together with the coin they
 are the **offer**, and the offer is part of every address of the curve. So a coin can have several markets beside each other,
 one for each set of terms, and nobody's key sets or changes terms: the Register has no instruction for them any more.
 
@@ -912,8 +918,11 @@ one for each set of terms, and nobody's key sets or changes terms: the Register 
 | target | 1 to 1,000,000 USDC, whole USDC (in base units a multiple of 1,000,000) |
 | curve fee | 80 to 9,999 basis points |
 | trading fee | 10 to 1,000 basis points |
+| leverage | 2 (margins of 50 and 25 percent) or 3 (33.34 and 16.67 percent) |
+| price account | the address of a record of the price program; not read at the opening |
 
-    offer = SHA-256("PUOFFER1" | coin, 32 bytes | target, u64 | curve fee, u16 | trading fee, u16)     52 bytes, little-endian
+    offer = SHA-256("PUOFFER2" | coin, 32 bytes | target, u64 | curve fee, u16 | trading fee, u16 | leverage, u8
+                    | price account, 32 bytes)                                                 85 bytes, little-endian
 
 | Address | Program | Seeds |
 | --- | --- | --- |
@@ -1008,7 +1017,7 @@ That the program follows the model is not one theorem. `sell_pays`, `buy_pays`, 
 
 ### The curve record
 
-648 bytes with the mark `PUCURVE8`; every number is a little-endian `u64` unless it says otherwise. The offsets are final for
+688 bytes with the mark `PUCURVE9`; every number is a little-endian `u64` unless it says otherwise. The offsets are final for
 this line, so that a listing can filter by the coin at byte 16.
 
 | Bytes | Field |
@@ -1032,14 +1041,16 @@ this line, so that a listing can filter by the coin at byte 16.
 | 544, 576 | buffer receiver (key), **offer** (32 bytes) |
 | 608, 616, 624, 632 | **pot, pool part, protocol, carry** |
 | 640 | **paid capital**: what the reserve receiver was paid at the handover |
+| 648, 656 | **leverage**, **price account** (key), as signed at the opening |
 
 The fee escrow owes `buffer + pot + pool part + protocol + ownerless`; the carry counts fifths
 of a base unit and is no money.
 
-`FinalizeHandover` hands the Verifier's `AssertGraduationV1` the data of the start. Three fields of it are new in their place:
-the paid capital at byte 1, taken from byte 640 of the record, the key of the curve at byte 57, from which with the epoch
-at byte 121 the pool's address follows, and the trading fee at byte 123 as `u16`. The Verifier refuses a fee
-outside 10 to 1,000 basis points and a market with another one (1386).
+`FinalizeHandover` hands the Verifier's `AssertGraduationV1` the data of the start. It holds the paid capital at byte 1,
+taken from byte 640 of the record, the key of the curve at byte 57, from which with the epoch at byte 121 the pool's
+address follows, the trading fee at byte 123 as `u16`, the leverage at byte 238 and the price account at byte 239. The
+Verifier refuses a fee outside 10 to 1,000 basis points, a leverage other than 2 or 3 and a market with another fee or
+other margins (1386), and another price account.
 
 ## A new curve after an emptied pool
 
@@ -1093,7 +1104,7 @@ proofs are moved:
 
 ### What an opening signs
 
-`Curve.Open`, opcode 0, carries the three terms that its sender chose.
+`Curve.Open`, opcode 0, carries the five terms that its sender chose.
 
 | Bytes | Value |
 | --- | --- |
@@ -1106,8 +1117,10 @@ proofs are moved:
 | 59 to 66 | target in USDC base units, `u64` |
 | 67 to 68 | curve fee in basis points, `u16` |
 | 69 to 70 | trading fee in basis points, `u16` |
+| 71 | leverage of the market, 2 or 3 |
+| 72 to 103 | price account of the market |
 
-Numbers are little-endian. The data have exactly 71 bytes, any other length is refused (1152). The thirteen accounts are
+Numbers are little-endian. The data have exactly 104 bytes, any other length is refused (1152). The thirteen accounts are
 those of Generation 3; the slot is that of the offer. The Curve checks the ranges (1165), computes the offer and compares
 the curve's address with it (1191), and only then creates accounts. `open` of `client/instructions/curve.mjs` takes the coin
 and the terms and derives every address from them. For the review before signing, `client/summary.mjs` reads the terms out

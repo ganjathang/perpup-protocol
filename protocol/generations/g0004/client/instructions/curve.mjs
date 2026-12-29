@@ -12,7 +12,7 @@ const COIN = 11;
 const seat = ({offer, epoch}) => ({mint: offer, epoch});
 
 /**
- * Opens the curve of `coin` with `{target, curveFee, tradingFee}`, which the opener chose. They are signed here, the Curve makes
+ * Opens the curve of `coin` with `{target, curveFee, tradingFee, leverage, priceAccount}`, which the opener chose. They are signed here, the Curve makes
  * the address from them, and nothing can change them later.
  */
 export function open(platform, {coin, epoch, payer, rentBase, rentPerByte, slotFund, lastInstance, holder, ...rest}) {
@@ -20,7 +20,8 @@ export function open(platform, {coin, epoch, payer, rentBase, rentPerByte, slotF
   const offer = offerKey({coin, ...terms});
   const ix = released.open(platform, {mint: offer, epoch, payer, rentBase, rentPerByte, slotFund, lastInstance, holder});
   return {...ix, keys: ix.keys.with(COIN, readonly(coin)), data: pack(['u8', 0], ['key', coin], ['u16', epoch], ['u64', rentBase],
-    ['u64', rentPerByte], ['u64', slotFund], ['u64', terms.target], ['u16', terms.curveFee], ['u16', terms.tradingFee])};
+    ['u64', rentPerByte], ['u64', slotFund], ['u64', terms.target], ['u16', terms.curveFee], ['u16', terms.tradingFee],
+    ['u8', terms.leverage], ['key', terms.priceAccount])};
 }
 
 /**

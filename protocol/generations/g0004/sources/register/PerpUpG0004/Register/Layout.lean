@@ -149,8 +149,8 @@ namespace Slot
 end Slot
 
 /-! ### CurveV1 of the Curve: what a succession reads -/
-abbrev curveMagic : UInt64 := 0x3845565255435550 -- "PUCURVE8"
-abbrev curveSize : UInt64 := 648
+abbrev curveMagic : UInt64 := 0x3945565255435550 -- "PUCURVE9"
+abbrev curveSize : UInt64 := 688
 namespace Crv
   abbrev boundVersion : UInt64 := 496
 end Crv

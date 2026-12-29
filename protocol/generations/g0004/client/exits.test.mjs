@@ -66,7 +66,7 @@ test('arguments are checked before anything is read', async t => {
   assert.throws(() => parseSite(JSON.stringify({...CONFIG, core: undefined})), /core/);
   assert.throws(() => parseSite(JSON.stringify({...CONFIG, terms: undefined})), /Expected "terms"/);
   assert.throws(() => parseSite(JSON.stringify({...CONFIG, layout: 'g0003'})), /released line has no "terms"/);
-  assert.throws(() => parseSite(JSON.stringify({...CONFIG, terms: {...CONFIG.terms, price: 1}})), /Expected "terms" with target, curveFee, tradingFee/);
+  assert.throws(() => parseSite(JSON.stringify({...CONFIG, terms: {...CONFIG.terms, price: 1}})), /Expected "terms" with target, curveFee, tradingFee, leverage, priceAccount/);
   for (const wrong of [79, 10_000, '95.0', -95, null]) {
     assert.throws(() => parseSite(JSON.stringify({...CONFIG, terms: {...CONFIG.terms, curveFee: wrong}})), /curveFee/);
   }

@@ -120,7 +120,7 @@ namespace PerpUpG0004.Verifier
   let m ← dataAt arr 5
   let price ← loadU64 e Price.price
   let slot ← loadU64 values 0
-  checkMarketTerms m
+  checkMarketTerms m data
   checkTradingFee m data
   requireSame (m + Mkt.dex) (← keyAt arr 3) errMarketDex
   requireZero (m + Mkt.insuranceAuth) 4 errInsuranceAuthority

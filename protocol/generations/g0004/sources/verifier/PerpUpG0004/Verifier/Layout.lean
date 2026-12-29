@@ -197,8 +197,10 @@ namespace Dat
   abbrev unitId          : UInt64 := 221
   abbrev tailLen         : UInt64 := 229
   abbrev target          : UInt64 := 230
-  abbrev bumps           : UInt64 := 238
-  abbrev size            : UInt64 := 248
+  abbrev leverage        : UInt64 := 238
+  abbrev priceKey        : UInt64 := 239
+  abbrev bumps           : UInt64 := 271
+  abbrev size            : UInt64 := 281
 end Dat
 
 /-! ### ReleaseV1 (5.1) -/

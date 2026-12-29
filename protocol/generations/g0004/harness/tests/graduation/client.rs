@@ -34,7 +34,7 @@ impl World {
                     "sequence": u64_at(&self.data(release), 8),
                 },
             },
-            "curve": { "mint": text(site.mint), "terms": site.terms.named(), "epoch": site.epoch, "unit": 1, "shareMint": text(self.curve(&site).key(crv::SHARES)), "price": text(price_key(site.mint, 1)),
+            "curve": { "mint": text(site.mint), "terms": site.terms.named(site.mint), "epoch": site.epoch, "unit": 1, "shareMint": text(self.curve(&site).key(crv::SHARES)), "price": text(price_key(site.mint, 1)),
                        "number": Pool::new(site, 7).number.to_string() },
             "terms": {
                 "payer": text(keeper().pubkey()), "rentBase": rent_base.to_string(), "rentPerByte": rent_per_byte.to_string(), "version": version.to_string(),

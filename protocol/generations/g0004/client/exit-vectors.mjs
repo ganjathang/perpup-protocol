@@ -12,7 +12,7 @@ import {holdings} from './holdings.mjs';
 
 const input = JSON.parse(process.argv[2]);
 const {site, wallet, command, args = {}, accounts, lists, simulated, clock, rent} = input;
-if (site.terms) site.terms = Object.fromEntries(Object.entries(site.terms).map(([name, value]) => [name, BigInt(value)]));
+if (site.terms) site.terms = Object.fromEntries(Object.entries(site.terms).map(([name, value]) => [name, name === 'priceAccount' ? value : BigInt(value)]));
 const account = found => found && {owner: found.owner, data: Buffer.from(found.data, 'hex')};
 const hex = built => ({program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])});
 

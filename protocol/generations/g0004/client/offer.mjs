@@ -4,13 +4,19 @@
 // An offer is a coin with the terms its opener chose. Its hash names every account of the offer.
 import {createHash} from 'node:crypto';
 import {encodeBase58} from '../../../../client/lib/solana.mjs';
-import {pack} from './bytes.mjs';
+import {isKey, pack} from './bytes.mjs';
 
 export const USDC = 1_000_000n;
-export const TERM_RANGES = {target: [USDC, 1_000_000n * USDC], curveFee: [80n, 9_999n], tradingFee: [10n, 1_000n]};
+export const TERM_RANGES = {target: [USDC, 1_000_000n * USDC], curveFee: [80n, 9_999n], tradingFee: [10n, 1_000n], leverage: [2n, 3n]};
+/** The names of the terms: the numbers, each inside its range, and the price account of the market. */
+export const TERM_NAMES = [...Object.keys(TERM_RANGES), 'priceAccount'];
 
 /** Throws unless the term is inside its range; a target is also a whole number of USDC. */
 export function checkTerm(name, value) {
+  if (name === 'priceAccount') {
+    if (!isKey(value)) throw new RangeError(`priceAccount: ${value} is not an address`);
+    return value;
+  }
   const [least, most] = TERM_RANGES[name];
   if (typeof value !== 'bigint' || value < least || value > most || (name === 'target' && value % USDC !== 0n)) {
     throw new RangeError(`${name}: ${value} is out of range`);
@@ -18,15 +24,13 @@ export function checkTerm(name, value) {
   return value;
 }
 
-/** The three terms of `source`, each inside its range, and nothing else of it. */
-export const termsOf = source => Object.fromEntries(Object.keys(TERM_RANGES).map(name => [name, checkTerm(name, source?.[name])]));
+/** The terms of `source`, each checked, and nothing else of it. */
+export const termsOf = source => Object.fromEntries(TERM_NAMES.map(name => [name, checkTerm(name, source?.[name])]));
 
-export function offerId({coin, target, curveFee, tradingFee}) {
-  checkTerm('target', target);
-  checkTerm('curveFee', curveFee);
-  checkTerm('tradingFee', tradingFee);
-  return createHash('sha256').update('PUOFFER1')
-    .update(pack(['key', coin], ['u64', target], ['u16', curveFee], ['u16', tradingFee])).digest();
+export function offerId({coin, ...source}) {
+  const {target, curveFee, tradingFee, leverage, priceAccount} = termsOf(source);
+  return createHash('sha256').update('PUOFFER2').update(pack(['key', coin], ['u64', target], ['u16', curveFee], ['u16', tradingFee],
+    ['u8', leverage], ['key', priceAccount])).digest();
 }
 
 /** The offer as the records and the addresses of `addresses.mjs` name it. */

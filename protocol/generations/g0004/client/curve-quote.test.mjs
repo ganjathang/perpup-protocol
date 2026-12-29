@@ -69,7 +69,7 @@ test('the summary of a purchase tells the amount, the most, the least and the te
   const {summary, accounts} = await describe(SITE, {}, [packet()]);
   assert.deepEqual(summary, [{does: 'buys shares of the curve', curve: curveAddresses(SITE.curve, OFFER.offer, 2).curve, coin: SITE.mint, epoch: 2, releaseVersion: 3n,
     usdcBaseUnits: LIMITS.net, mostUsdcBaseUnits: LIMITS.maxSpend, leastShares: LIMITS.minShares, paidFrom: ACCOUNTS.userQuote, sharesTo: ACCOUNTS.userShares,
-    targetUsdcBaseUnits: SITE.terms.target, curveFeeBps: SITE.terms.curveFee, tradingFeeBps: SITE.terms.tradingFee}]);
+    targetUsdcBaseUnits: SITE.terms.target, curveFeeBps: SITE.terms.curveFee, tradingFeeBps: SITE.terms.tradingFee, leverage: SITE.terms.leverage, priceAccount: SITE.terms.priceAccount}]);
   assert.deepEqual(accounts, []);
 });
 

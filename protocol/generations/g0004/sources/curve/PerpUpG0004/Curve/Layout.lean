@@ -121,17 +121,17 @@ abbrev escrowTag : UInt32 := 0x72637365       -- "escr"
 abbrev feeEscrowTag : UInt32 := 0x63736566    -- "fesc"
 
 /-- The first eight bytes of what an offer is the digest of. -/
-abbrev offerDomain : UInt64 := 0x31524546464f5550 -- "PUOFFER1"
+abbrev offerDomain : UInt64 := 0x32524546464f5550 -- "PUOFFER2"
 abbrev evidenceDomain : UInt64 := 0x3230305645475550 -- "PUGEV002"
 
-/-! ### The curve record. `offer` is the digest of the coin and the three terms, which stand here in clear, and with `epoch`
+/-! ### The curve record. `offer` is the digest of the coin and the five terms, which stand here in clear, and with `epoch`
     it gives the address.
 
     The fee escrow owes `buffer + pot + poolPart + protocol + ownerlessHeld`; `carry` counts fifths of a
     unit and is no money. `feeAccrued` counts the fees charged, without the entries that buyers pay into the pot.
     `capitalPaid` is what the reserve receiver was paid at the handover, `bufferPaid` what the buffer receiver was paid. -/
-abbrev curveMagic : UInt64 := 0x3845565255435550 -- "PUCURVE8"
-abbrev curveSize : UInt64 := 648
+abbrev curveMagic : UInt64 := 0x3945565255435550 -- "PUCURVE9"
+abbrev curveSize : UInt64 := 688
 abbrev phaseOpen : UInt8 := 0
 abbrev phaseFrozen : UInt8 := 1
 abbrev phaseGraduated : UInt8 := 2
@@ -181,6 +181,8 @@ namespace Crv
   abbrev protocol          : UInt64 := 624
   abbrev carry             : UInt64 := 632
   abbrev capitalPaid       : UInt64 := 640
+  abbrev leverage          : UInt64 := 648
+  abbrev priceKey          : UInt64 := 656
 end Crv
 
 /-! ### Register records the Curve reads (5.1) -/

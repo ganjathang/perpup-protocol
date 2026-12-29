@@ -44,7 +44,7 @@ export const FAULTS = {
   capital: { tests: [GRADUATION, CAPITAL], change: [capital, 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 ((← loadU64 c Crv.capitalPaid) - 1)'] },
   buffer: { tests: [GRADUATION], change: [buffer, 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 ((← loadU64 c Crv.bufferPaid) - 1)'] },
   ceiling: { tests: [GRADUATION], change: ['SolanaM.require (reserved <= ceiling) errCeiling', 'SolanaM.require (reserved <= ceiling * 2) errCeiling'] },
-  price_binding: { tests: [GRADUATION], change: ['requireSourceNumber (← loadU64 data reservationAt) evidence', 'pure ()'] },
+  price_binding: { tests: [GRADUATION], change: ['requireSourceKey c evidence', 'pure ()'] },
   unsettled: { tests: [GRADUATION], change: ['SolanaM.require ((← loadU64 e Price.settled) == 1) errEvidence', 'pure ()'] },
   // The first capacity comes from the curve's reserve instead of the capital that was paid.
   base_reserve: { tests: [CAPITAL], change: ['let money ← loadU64 c Crv.capitalPaid', 'let money ← loadU64 c Crv.reserve'] },

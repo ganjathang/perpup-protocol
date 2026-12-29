@@ -78,8 +78,8 @@ namespace Pool
 end Pool
 
 /-! ### Fields read from other programs' accounts -/
-abbrev curveMagic : UInt64 := 0x3845565255435550 -- "PUCURVE8"
-abbrev curveSize : UInt64 := 648
+abbrev curveMagic : UInt64 := 0x3945565255435550 -- "PUCURVE9"
+abbrev curveSize : UInt64 := 688
 namespace Crv
   abbrev epoch      : UInt64 := 12
   abbrev mint       : UInt64 := 16
@@ -92,6 +92,8 @@ namespace Crv
   abbrev pot           : UInt64 := 608
   abbrev poolPart      : UInt64 := 616
   abbrev capitalPaid   : UInt64 := 640
+  abbrev leverage      : UInt64 := 648
+  abbrev priceKey      : UInt64 := 656
 end Crv
 abbrev releaseSize : UInt64 := 544
 abbrev releaseWrapper : UInt64 := 64

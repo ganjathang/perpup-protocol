@@ -89,6 +89,9 @@ impl World {
     /// A market whose price account is the program's from the first look on: opened while the curve sells, seeded by
     /// its own looks, then reserved and graduated.
     fn real_graduated() -> (Self, Pool, RealPool) {
+        // the offer names the price account, which the price program opens later
+        let (coin, account) = (named("mint A"), wallet("real price account").pubkey());
+        OPENED.with_borrow_mut(|opened| { opened.retain(|(m, u, _)| (*m, *u) != (coin, 1)); opened.push((coin, 1, account)) });
         let mut world = Self::with_head(&[]);
         let site = site_a();
         world.run(|w| step_open_at(w, &site));

@@ -130,6 +130,10 @@ fn reservation_beside_the_filling_purchase() {
 fn a_reservation_refuses_every_other_account() {
     let mut world = World::ready();
     world.bound(&site_b());
+    // A second record of the coin's price, at an address that the offer does not name.
+    let second = price_key(site_a().mint, 2);
+    let record = world.data(price_key(site_a().mint, 1));
+    world.put_price(second, record);
     let good = world.ix_reserve(&site_a(), 7);
     let other = world.ix_reserve(&site_b(), 7);
     let at = |i: usize, k: Address| edited(&good, |_, a| a[i].pubkey = k);
@@ -143,6 +147,7 @@ fn a_reservation_refuses_every_other_account() {
         ("the curve of another mint", at(5, site_b().key), EVIDENCE),
         ("a release account of another size", at(6, config_key()), RELEASE),
         ("the price account of another mint", at(7, price_key(site_b().mint, 1)), EVIDENCE),
+        ("another price account of the coin", at(7, second), EVIDENCE),
         ("an account that is no price account", at(7, round_key(site_a().mint)), EVIDENCE),
         ("another Core", at(8, adapter_program()), POSITION),
         ("another system program", at(9, TOKEN), POSITION),
@@ -323,7 +328,7 @@ fn faulty_wrappers_cannot_graduate() {
         caught_by_refusal(fault, &out, program, code);
     }
     // Without the Wrapper's own check of the price account or of "settled", the Verifier still refuses.
-    for (fault, which, code) in [("price_binding", 0, 1507), ("unsettled", 1, 1361)] {
+    for (fault, which, code) in [("price_binding", 0, 1529), ("unsettled", 1, 1361)] {
         let path = changed_build(fault);
         let [first, second] = foreign_and_unsettled(&World::reserved_with(&[("WRAPPER", &path)]));
         let (world, g) = if which == 0 { first } else { second };

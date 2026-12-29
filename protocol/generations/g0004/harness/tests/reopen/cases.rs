@@ -15,7 +15,7 @@ impl World {
         let record = key_at(&slot, 80);
         let input = serde_json::json!({
             "platform": { "curve": text(curve_program()), "register": text(register()), "quoteMint": text(quote()), "tokenProgram": text(TOKEN) },
-            "verifier": text(verifier()), "mint": text(p.site.mint), "terms": p.site.terms.named(), "payer": text(wallet("stranger").pubkey()),
+            "verifier": text(verifier()), "mint": text(p.site.mint), "terms": p.site.terms.named(p.site.mint), "payer": text(wallet("stranger").pubkey()),
             "rentBase": rent_base.to_string(), "rentPerByte": rent_per_byte.to_string(), "slotFund": self.rent(160).to_string(),
             "config": hex(&self.data(config_key())), "slot": hex(&slot), "record": hex(&self.data(record)),
             "holder": if holder == ZERO { None } else { Some(hex(&self.data(holder))) },

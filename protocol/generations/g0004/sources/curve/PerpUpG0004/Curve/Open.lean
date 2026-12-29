@@ -12,9 +12,10 @@ namespace PerpUpG0004.Curve
 
 /-! Accounts: [0 payer S W, 1 curve W, 2 shareMint W, 3 escrow W, 4 feeEscrow W, 5 quote mint,
     6 token program, 7 system, 8 config, 9 mintSlot W, 10 Register program, 11 mint, 12 last
-    market record, overtaken funding curve W or system]. Data 71: coin @1, epoch @33, rentBase @35, rentPerByte @43,
+    market record, overtaken funding curve W or system]. Data 104: coin @1, epoch @33, rentBase @35, rentPerByte @43,
     slotFund @51, and the terms that the opener chose and signed: target @59, curve fee @67 and trading fee @69 in basis
-    points, as they stand in the message of the offer. -/
+    points, the market's leverage @71 and its price account @72, as they stand in the message of the offer. The price
+    account is not read here: it may be opened later. -/
 
 @[noinline] def openAccounts (arr data : Ptr) : SolanaM Unit := do
   requireToken (← acc arr 6)
@@ -38,7 +39,7 @@ namespace PerpUpG0004.Curve
   SolanaM.require (!(← keyIs key
     SOURCE_QUOTE_MINT_0 SOURCE_QUOTE_MINT_1 SOURCE_QUOTE_MINT_2 SOURCE_QUOTE_MINT_3)) errForbiddenMint
 
-/-- The three terms inside the ranges compiled here. -/
+/-- The numeric terms inside the ranges compiled here: a market of 2x or 3x. -/
 @[noinline] def openingTerms (data : Ptr) : SolanaM Unit := do
   let target ← loadU64 data 59
   let fee ← loadU16 data 67
@@ -46,15 +47,17 @@ namespace PerpUpG0004.Curve
   SolanaM.require (target >= TARGET_MIN && target <= TARGET_MAX && target % QUOTE_UNIT == 0) errOpeningTerms
   SolanaM.require (fee >= CURVE_FEE_MIN_BPS && fee <= CURVE_FEE_MAX_BPS) errOpeningTerms
   SolanaM.require (trading >= TRADING_FEE_MIN_BPS && trading <= TRADING_FEE_MAX_BPS) errOpeningTerms
+  let leverage ← loadU8 data 71
+  SolanaM.require (leverage == 2 || leverage == 3) errOpeningTerms
 
-/-- The offer, `sha256("PUOFFER1" || coin || target || curve fee || trading fee)`, 52 bytes, from the data of the
+/-- The offer, `sha256("PUOFFER2" || coin || target || curve fee || trading fee || leverage || price account)`, 85 bytes, from the data of the
     instruction into `out`. Nobody hands a digest in. -/
 @[noinline] def offerOf (data out : Ptr) : SolanaM Unit := do
   let s ← stackAlloc 56
   storeU64 s 0 offerDomain
   part (s + 8) 0 s 8
   part (s + 8) 1 (data + 1) 32
-  part (s + 8) 2 (data + 59) 12
+  part (s + 8) 2 (data + 59) 45
   let rc ← sysSha256 (s + 8) 3 out
   SolanaM.require (rc == 0) rc
 
@@ -123,6 +126,8 @@ namespace PerpUpG0004.Curve
   storeU64 c Crv.target (← loadU64 data 59)
   storeU64 c Crv.feeBps (← loadU16 data 67).toUInt64
   storeU64 c Crv.tradingFeeBps (← loadU16 data 69).toUInt64
+  storeU64 c Crv.leverage (← loadU8 data 71).toUInt64
+  pubkeyCopy (c + Crv.priceKey) (data + 72)
   storeU64 c Crv.openedAt (← currentTime)
   startCurve c
 

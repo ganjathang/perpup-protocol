@@ -3,7 +3,7 @@
 
 // Two offers of one coin beside each other. They differ in their terms, and nothing of one moves the other.
 
-const LARGER: Offer = Offer { target: 600_000_000, curve_fee: 120, trading_fee: 1_000 };
+const LARGER: Offer = Offer { target: 600_000_000, curve_fee: 120, trading_fee: 1_000, leverage: 2 };
 
 fn first() -> Site { Site::new("mint A", 0) }
 fn second() -> Site { Site::with(named("mint A"), LARGER, 0) }
@@ -95,6 +95,11 @@ fn two_offers_of_a_coin_go_all_the_way_side_by_side() {
         assert!(paid > site.terms.target, "the holders' part of the fees joins the reserve");
         assert_eq!((world.capital(pool), world.curve(site).u(crv::BUFFER_PAID)), (paid, site.terms.target * 80 / 10_000));
         assert_eq!(world.curve(site).key(crv::POOL), pool.key);
+    }
+    // The market's margins are those of the leverage in its offer: 3 and 2.
+    for (pool, margins) in [(&p, (3_334, 1_667)), (&q, (5_000, 2_500))] {
+        let market = world.data(pool.market);
+        assert_eq!((u64_at(&market, 208), u64_at(&market, 216)), margins);
     }
 
     // Trades and redemptions, each in its own market.

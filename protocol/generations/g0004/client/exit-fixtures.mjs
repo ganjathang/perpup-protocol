@@ -12,9 +12,9 @@ import {MAGIC, SIZE} from './core-accounts.mjs';
 export const address = n => encodeBase58(Buffer.alloc(32, n));
 export const SITE = Object.fromEntries(['register', 'curve', 'wrapper', 'core', 'adapterProgram', 'matcherProgram', 'dex', 'vault', 'quoteMint',
   'tokenProgram', 'mint'].map((name, i) => [name, address(i + 1)]).concat([['epoch', 0], ['layout', 'g0004'],
-  ['terms', {target: 500_000_000n, curveFee: 95n, tradingFee: 25n}]]));
+  ['terms', {target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n, priceAccount: address(42)}]]));
 /** The same as a configuration file has it. */
-export const CONFIG = {...SITE, terms: {target: '500000000', curveFee: 95, tradingFee: 25}};
+export const CONFIG = {...SITE, terms: {target: '500000000', curveFee: 95, tradingFee: 25, leverage: 3, priceAccount: address(42)}};
 export const PORTFOLIO = address(41);
 
 
@@ -26,8 +26,8 @@ export const RELEASED_SITE = {...unnamed, layout: 'g0003'};
 
 /** An open curve of the coin in the line of `site`: the fields that the client reads, at their places behind the magic. */
 function openCurve({terms}) {
-  const data = Buffer.alloc(terms ? 648 : 576);
-  data.write(terms ? 'PUCURVE8' : 'PUCURVE7', 'latin1');
+  const data = Buffer.alloc(terms ? 688 : 576);
+  data.write(terms ? 'PUCURVE9' : 'PUCURVE7', 'latin1');
   put(data, 16, SITE.mint);
   put(data, 48, address(30));
   if (terms) {
@@ -35,6 +35,8 @@ function openCurve({terms}) {
     data.writeBigUInt64LE(terms.curveFee, 208);
     data.writeBigUInt64LE(terms.tradingFee, 216);
     offerId({coin: SITE.mint, ...terms}).copy(data, 576);
+    data.writeBigUInt64LE(terms.leverage, 648);
+    put(data, 656, terms.priceAccount);
   }
   return {owner: SITE.curve, data};
 }

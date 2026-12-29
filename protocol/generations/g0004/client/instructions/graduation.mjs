@@ -19,12 +19,14 @@ export function finalizeHandover(manifest, a, terms) {
 
 /**
  * Every address of the graduation of the coin `mint` with its terms and epoch, with its price account `price` and the
- * reservation `number`. The price account is a keypair account of the price program; `reservationNumber` gives the
- * numbers that name it, which is how the second step is held to the account of the first.
+ * reservation `number`. The price account is a keypair account of the price program, the one that the terms name;
+ * `reservationNumber` gives the numbers under which the client looks for the reservations made with it.
  */
 export function graduationAddresses({platform, release}, {mint, terms, epoch, price, shareMint, number}) {
   const [core, adapterProgram, matcherProgram] = release.components;
-  const offer = offerKey({coin: mint, ...termsOf(terms)});
+  const chosen = termsOf(terms);
+  if (price !== chosen.priceAccount) throw new Error(`the price account of these terms is ${chosen.priceAccount}, not ${price}`);
+  const offer = offerKey({coin: mint, ...chosen});
   const curve = curveAddresses(platform.curve, offer, epoch);
   return {
     core, adapterProgram, matcherProgram, shareMint, curve,
