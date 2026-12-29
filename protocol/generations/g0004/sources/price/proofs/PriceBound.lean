@@ -491,4 +491,62 @@ theorem names_stay (dep : Deployment) {c c' : Chain} {es : List TxEntry} (reache
     fixed_stays dep reached path k a get own lamports ⟨names.size, names.marker⟩
   exact ⟨a', get', own', lamports', names.same same⟩
 
+/-! ### The sources of a refresh are those of the `Init` before it -/
+
+/-- What an `Init` wrote is in the price account that a later call of the same history is passed. -/
+theorem names_later {dep : Deployment} {op op' : UInt8} {n n' : Nat} {d : Attempt entry op (n + 1)}
+    {d' : Attempt entry op' (n' + 1)} {words : Contract.Words} (one : ChangesOne d words) (later : Later dep d d')
+    (price : d'.key 0 = d.key 0) {kind flags dec : UInt8} {unit : UInt64} {params : Params}
+    {mint sourceA sourceB : Pubkey} (names : Names (newData d 0) kind flags dec unit params mint sourceA sourceB) :
+    Names (dataOf d' 0) kind flags dec unit params mint sourceA sourceB := by
+  obtain ⟨reached, ⟨pid, step⟩, -, between, path⟩ := later
+  have whole := one.itself
+  have live : (d.committed.acctOrEmpty (d.key 0)).lamports ≠ 0 := by
+    rw [whole]
+    exact one.live
+  have own : (d.committed.acctOrEmpty (d.key 0)).owner = dep.progId := by
+    rw [whole]
+    exact one.owner.trans pid
+  have get : d.committed.accts (d.key 0) = some (d.committed.acctOrEmpty (d.key 0)) := by
+    cases found : d.committed.accts (d.key 0) with
+    | none => exact absurd (by simp only [Chain.acctOrEmpty, found]) live
+    | some a => simp only [Chain.acctOrEmpty, found]
+  unfold newData at names
+  rw [one.after] at names
+  obtain ⟨a, get', -, -, names'⟩ := names_stay dep (reached.later (.entry step (.nil _))) path get own live names
+  have now : dataOf d' 0 = a.data := by
+    unfold dataOf
+    rw [price]
+    simp only [Chain.acctOrEmpty, get']
+  rw [now]
+  exact names'
+
+/-- **A refresh takes the pool that `Init` was passed.** `d` opened the price account, `d'` refreshes it later in the same
+history, with any instructions in between. -/
+theorem refresh_from_init {dep : Deployment} {d : Attempt entry 0 6} {d' : Attempt entry 2 5} (ok : d.ok) (ok' : d'.ok)
+    (later : Later dep d d') (price : d'.key 0 = d.key 0) : d'.key 1 = d.key 1 := by
+  obtain ⟨words, -, one⟩ := changes_one_account (op := 0) (by decide) d ok
+  obtain ⟨_, _, _, _, _, _, _, _, _, names⟩ := init_binds d ok
+  obtain ⟨_, _, _, _, _, _, h⟩ := refresh_did d' ok'
+  exact h.source.trans (names_later one later price names).sourceA
+
+/-- The same for two pools. In the accounts of `InitHop` the second pool is number 6, in those of `RefreshHop` number 5. -/
+theorem refreshHop_from_init {dep : Deployment} {d : Attempt entry 1 10} {d' : Attempt entry 3 9} (ok : d.ok)
+    (ok' : d'.ok) (later : Later dep d d') (price : d'.key 0 = d.key 0) :
+    d'.key 1 = d.key 1 ∧ d'.key 5 = d.key 6 := by
+  obtain ⟨words, -, one⟩ := changes_one_account (op := 1) (by decide) d ok
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, names⟩ := initHop_binds d ok
+  obtain ⟨_, _, _, _, _, _, _, h⟩ := refreshHop_did d' ok'
+  have now := names_later one later price names
+  exact ⟨h.source.trans now.sourceA, h.hopSource.trans now.sourceB⟩
+
+/-- The same for a Pyth account. -/
+theorem refreshPyth_from_init {dep : Deployment} {d : Attempt entry 4 2} {d' : Attempt entry 5 2} (ok : d.ok)
+    (ok' : d'.ok) (later : Later dep d d') (price : d'.key 0 = d.key 0) : d'.key 1 = d.key 1 := by
+  obtain ⟨words, -, one⟩ := changes_one_account (op := 4) (by decide) d ok
+  obtain ⟨b, _, asked, _, names⟩ := initPyth_binds d ok
+  obtain ⟨_, _, h⟩ := refreshPyth_did d' ok'
+  refine (h.source.trans (names_later one later price names).sourceA).trans ?_
+  exact asked.account_is
+
 end PerpUpG0004.PriceBound
