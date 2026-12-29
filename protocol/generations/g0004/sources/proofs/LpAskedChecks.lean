@@ -28,6 +28,9 @@ def acts (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt64) 
 
 def programs : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8) := adding acts
 
+/-- The stand-in refuses no call. So a run below that is refused is refused by the program itself. -/
+theorem programs_accept (m : UInt64 → UInt8) (inv : CpiInvocation) : (programs m inv).1 = 0 := rfl
+
 /-! ### The states. The accounts are those of the checks of the redemption, by their place there, and two more. -/
 
 /-- The canonical address of a record of the pool and the user with this number. -/

@@ -17,6 +17,21 @@ open PerpUpG0004.CurveChecks (Words prog)
 def read (p : UInt64) : SolanaM Words := do
   return (← loadU64 p 0, ← loadU64 p 8, ← loadU64 p 16, ← loadU64 p 24)
 
+/-- An accepted `read` gives the 32 bytes at `p` as four words, and changes nothing. -/
+theorem read_is {p : UInt64} {w : Words} {s t : SvmState} (h : read p s = .ok w t) :
+    t = s ∧ w = (s.readU64 p, s.readU64 (p + 8), s.readU64 (p + 16), s.readU64 (p + 24)) := by
+  unfold read at h
+  obtain ⟨_, _, l0, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp l0
+  obtain ⟨_, _, l1, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp l1
+  obtain ⟨_, _, l2, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp l2
+  obtain ⟨_, _, l3, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, rfl⟩ := load64_ok.mp l3
+  obtain ⟨rfl, rfl⟩ := pure_ok.mp h
+  exact ⟨rfl, by rw [UInt64.add_zero]⟩
+
 /-- The hash of the first `n` seeds of a block, the bump and the program, as `seedsDiff` takes it. -/
 def hashed (s n : UInt64) : SolanaM Words := do
   storeU64 s 8 0x446d6172676f7250

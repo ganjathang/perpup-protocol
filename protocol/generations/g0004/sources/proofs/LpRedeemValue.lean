@@ -203,7 +203,7 @@ theorem signed_bounds (w : Worth s arr g profit value) :
       (g.out.pay = 0 → flagsOf s arr &&& 1 ≠ 0) ∧ (g.out.burned < askedFor s arr → flagsOf s arr &&& 2 ≠ 0) := by
   have f := w.decided.forfeit
   rw [w.shares] at f
-  exact ⟨w.decided.least, f, w.decided.unpaid, w.decided.partial'⟩
+  exact ⟨w.decided.least, f, w.decided.unpaid, w.decided.parted⟩
 
 /-- The supply after the redemption: the burned shares are gone, those that go back or stay owed remain. -/
 theorem redeemed_supply (x : Executed room s t arr g) (n : Numbers s arr g value) :

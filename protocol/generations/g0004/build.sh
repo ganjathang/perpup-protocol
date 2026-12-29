@@ -158,15 +158,15 @@ measured() {
     MatcherProps) echo '5500 25' ;;
     LpFeeChecks) echo '1600 170' ;;
     LpRedeemChecks) echo '1600 75' ;;
-    LpRedeemRuns) echo '1600 100' ;;
+    LpRedeemRuns) echo '1600 250' ;;
     LpRequestChecks) echo '1600 100' ;;
     LpRequestRuns) echo '1600 65' ;;
-    LpHistoryChecks) echo '2100 50' ;;
+    LpHistoryChecks) echo '2100 85' ;;
     LpLeavingChecks) echo '2100 220' ;;
     LpAskedChecks) echo '2100 40' ;;
     LpFoundedChecks) echo '2100 120' ;;
     LpAssertedChecks) echo '1600 20' ;;
-    HandoverJoinedChecks) echo '2100 125' ;;
+    HandoverJoinedChecks) echo '2100 260' ;;
     LpPayeesChecks) echo '2100 45' ;;
     LpDepositChecks) echo '2100 330' ;;
     MarketUseChecks) echo '2100 120' ;;
@@ -278,7 +278,7 @@ run mkdir -p "$programs/PerpUpG0003/Feed"
 run cp "$here/../g0003/sources/feed/PerpUpG0003/Feed/Math.lean" "$programs/PerpUpG0003/Feed/"
 module_job "$programs_path" "$programs" "$programs" PerpUpG0003/Feed/Math
 module_of Wrapper/LpTable
-for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpAccounts LpAddressChecks LpFeeCalls LpFeesSettled \
+for module in LpModel LpDecision LpPots LpLoss LpRuns LpEmptied LpSteps LpAccounts LpAddressChecks LpFeeCalls LpFeesSettled \
   LpFeeChecks LpCreated LpPoolBlock LpStages LpFigures LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted \
   LpRedeemValue LpRedeemPass LpRedeemChecks LpRedeemRuns LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
   LpStart LpStored AddressSearch LpPassing LpCancelled LpTerminal LpPayees LpDeposited LpTokens LpDepositSteps \

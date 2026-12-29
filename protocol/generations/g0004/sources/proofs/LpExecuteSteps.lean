@@ -114,7 +114,7 @@ structure Decided (n minOut maxForfeit flags T E R Q : UInt64) (g : Outcome) : P
   least : minOut.toNat * g.burned.toNat ≤ g.pay.toNat * n.toNat
   forfeit : (forfeitOf g.burned E R T).toNat * n.toNat ≤ maxForfeit.toNat * g.burned.toNat
   unpaid : g.pay = 0 → flags &&& 1 ≠ 0
-  partial' : g.burned < n → flags &&& 2 ≠ 0
+  parted : g.burned < n → flags &&& 2 ≠ 0
 
 /-- How the program chooses the outcome `g` in the state `s`, from the values at `v`. So `s` fixes `returned`, `burned` and `pay`. -/
 structure Chosen (s : SvmState) (arr v : UInt64) (g : Outcome) : Prop where
