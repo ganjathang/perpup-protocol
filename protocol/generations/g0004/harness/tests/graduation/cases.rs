@@ -333,7 +333,8 @@ fn faulty_wrappers_cannot_graduate() {
     let path = changed_build("ceiling");
     let mut world = World::reserved_with(&[("WRAPPER", &path)]);
     world.pass(1);
-    world.round_at(&site_a(), 3_000_000);
+    // The price has risen so that the ceiling lies under the reserved one.
+    world.round_at(&site_a(), 7_000_000);
     caught_by_refusal("ceiling", &send(&mut world.clone(), &[], &world.graduation().ixs()), "Verifier", 1360);
 }
 
