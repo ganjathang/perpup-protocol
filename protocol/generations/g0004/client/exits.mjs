@@ -14,7 +14,7 @@ import {decodeConfig} from './curve-accounts.mjs';
 import {quotePurchase} from './curve-quote.mjs';
 import {sale} from './curve-sale.mjs';
 import {isCurrent, selectMarket} from './markets.mjs';
-import {POOL_COMMANDS, redemptionPreview} from './pool-commands.mjs';
+import {POOL_COMMANDS, depositPreview, redemptionPreview} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {need} from './refreshed.mjs';
 import {RELEASED} from './lines.mjs';
@@ -179,8 +179,9 @@ async function build(site, node, wallet, command, args) {
   const market = pool ?? released?.context;
   const scope = {coin: site.mint, ...(curve ? {curve: curve.key} : {dex: site.dex}),
     ...(market && {pool: market.pool, market: market.market})};
-  const quoteRedemption = pool && ((limits, record) => redemptionPreview(site, node, wallet, pool, limits, record));
+  const quoteRedemption = pool && (limits => redemptionPreview(site, node, wallet, pool, limits));
+  const quoteDeposit = pool && (record => depositPreview(site, node, wallet, pool, record));
   const {summary, accounts} = await describe(site, node, instructions,
-    {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1, quoteRedemption});
+    {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1, marketState: pool?.found.state, quoteRedemption, quoteDeposit});
   return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent)};
 }

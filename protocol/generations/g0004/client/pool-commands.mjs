@@ -6,11 +6,11 @@
 import {requestAddress} from './addresses.mjs';
 import * as lp from './instructions/lp.mjs';
 import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readRecord} from './pool-accounts.mjs';
-import {REDEEM_FLAGS, lastShares, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
+import {REDEEM_FLAGS, depositOutcome, lastShares, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
 import {need, portfolioAfter, portfolioOf, refreshed} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
-import {chooseRequest, pricesRequest, refuseOther} from './requests.mjs';
+import {chooseRequest, refuseOther} from './requests.mjs';
 import {tokenAccountOf, usable} from './site.mjs';
 
 const U64 = (1n << 64n) - 1n;
@@ -47,36 +47,52 @@ export async function currentPoolValues(site, node, wallet, pool) {
   return {values: poolValues({...pool.inputs, portfolio})};
 }
 
+export async function depositPreview(site, node, wallet, pool, record) {
+  const {values, reason} = await currentPoolValues(site, node, wallet, pool);
+  if (!values) return {unavailable: reason};
+  const {minted, cost, returned, returnReason} = depositOutcome(values, record);
+  return {sharesMinted: minted, costUsdcBaseUnits: cost, returnedUsdcBaseUnits: returned, ...(returnReason && {returnReason})};
+}
+
+function lastShareNotice(values, burned, shares) {
+  const last = lastShares(values, burned, shares);
+  if (!last) return null;
+  const asset = values.profit === 0n ? 'the buffer' : last.buffer === 0n ? 'unpaid gain' : 'unpaid gain and the buffer';
+  return {
+    message: `Burning the last shares leaves no holder for ${asset}, which can go to the treasury after resolution.`,
+    suggestedSharesToKeep: last.keep, keepSuggestionCapped: last.capped,
+  };
+}
+
 /** A priced redemption at the recorded mark, with the packet's limits applied. */
-export async function redemptionPreview(site, node, wallet, pool, limits, record) {
+export async function redemptionPreview(site, node, wallet, pool, limits) {
   const {shares} = limits;
-  const unchanged = {sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
-    unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n};
-  if (record && !pricesRequest(pool.found.state, record, await node.clock())) return unchanged;
   const {values, reason} = await currentPoolValues(site, node, wallet, pool);
   if (!values || shares === 0n || shares > values.total) {
     return {unavailable: reason ?? 'the requested shares are outside the current supply'};
   }
-  const {burned, kept, pay, fee, givenUp, returned} = redemptionOutcome(values, limits);
-  if (returned) return unchanged;
-  const last = lastShares(values, burned, shares);
+  const {burned, kept, pay, fee, givenUp, returnReason} = redemptionOutcome(values, limits);
+  if (returnReason) {
+    return {sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
+      unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n, returnReason};
+  }
+  const notice = lastShareNotice(values, burned, shares);
   return {sharesBurned: burned, sharesKept: kept, paymentUsdcBaseUnits: pay, exitFeeUsdcBaseUnits: fee,
     unpaidGainGivenUpUsdcBaseUnits: givenUp.unpaidProfit, bufferGivenUpUsdcBaseUnits: givenUp.buffer,
-    ...(last && {lastShareWarning: {
-      message: 'Burning the last shares leaves no holder for the buffer. It can go to the treasury after resolution.',
-      suggestedSharesToKeep: last.keep, keepSuggestionCapped: last.capped,
-    }})};
+    ...(notice && {lastShareWarning: notice})};
 }
 
 /** What the redemption would give at the pool's refreshed state, for a holder who has not named the bounds yet. */
 async function redemptionFigures(site, node, wallet, pool, shares, flags) {
   const {values, reason} = await currentPoolValues(site, node, wallet, pool);
   if (!values || shares === 0n || shares > values.total) return reason ?? 'the requested shares are outside the current supply';
-  const {burned, kept, pay, fee, givenUp} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
+  const {burned, kept, pay, fee, givenUp, returned} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
+  const notice = returned ? null : lastShareNotice(values, burned, shares);
   const all = flags & REDEEM_FLAGS.takeFree ? '' : ', so in full or nothing returns everything (--flags 2 takes what is free)';
   const rest = kept === 0n ? '' : `. Only ${burned} of the shares are free now and ${kept} would stay yours${all}`;
   return `now ${burned} shares would pay ${pay} after the exit fee of ${fee}, giving up ${givenUp.unpaidProfit} of unpaid gain and `
-    + `${givenUp.buffer} of the buffer${rest}. Name both figures for all ${shares} shares: a part is held to the same rate`;
+    + `${givenUp.buffer} of the buffer${rest}. Name both figures for all ${shares} shares: a part is held to the same rate`
+    + (notice ? `. ${notice.message} Keep ${notice.suggestedSharesToKeep} shares to leave a holder.` : '');
 }
 
 /** A request read at the address that pool, wallet and number give has to say the same itself. */

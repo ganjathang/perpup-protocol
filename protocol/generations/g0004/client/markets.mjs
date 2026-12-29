@@ -97,14 +97,18 @@ async function namedCurve(site, node, address) {
   const poolAccount = poolKey === address ? account : present((await node.load([poolKey]))[0], `the pool ${poolKey}`);
   const rawPool = readPool(poolAccount, poolAccount.owner);
   if (!rawPool) throw noMatch();
-  const pool = poolAt(site.mint, poolAccount.owner, poolKey, rawPool);
+  const pool = poolAt(rawPool.mint, poolAccount.owner, poolKey, rawPool);
   const [curveAccount, releaseAccount] = await node.load([pool.curve, pool.release]);
-  const curve = listedCurve(site.curve, site.mint, {address: pool.curve, ...present(curveAccount, `the curve ${pool.curve}`)});
+  const curve = listedCurve(site.curve, pool.mint, {address: pool.curve, ...present(curveAccount, `the curve ${pool.curve}`)});
   checkPool(curve, pool);
   const release = readRelease(site, present(releaseAccount, `the release ${pool.release}`));
   if (poolAccount.owner !== release.wrapper || (core.bufferAuth &&
       (account.owner !== release.component0 || core.dex !== release.preState || address !== pool.market || core.marketId !== pool.marketId))) {
     throw new Incomplete(`the accounts at ${address} disagree with the release or pool`);
+  }
+  if (pool.mint !== site.mint) {
+    const kind = core.bufferAuth ? 'Core market' : 'pool';
+    throw new Error(`--market ${address} is a ${kind} for coin ${pool.mint}; the configuration is for ${site.mint}`);
   }
   return curve;
 }

@@ -160,13 +160,16 @@ export const depositBase = ({equity, profit, buffer}) => equity + profit + buffe
 
 /** Shares minted and what they cost; zero shares when the whole amount goes back. */
 export function depositOutcome(values, {amount, minOut}) {
-  const nothing = {minted: 0n, cost: 0n, returned: amount};
+  const nothing = returnReason => ({minted: 0n, cost: 0n, returned: amount, returnReason});
   const base = depositBase(values);
   const {total, profit} = values;
-  if (base > U64 || total === 0n || base === 0n) return nothing;
-  if (profit > base / (POLICY.BPS / POLICY.LP_DEPOSIT_PENDING_BPS)) return nothing;
+  if (total === 0n || base === 0n) return nothing('pool has no shares or value');
+  if (base > U64) return nothing('pool value is too large');
+  if (profit > base / (POLICY.BPS / POLICY.LP_DEPOSIT_PENDING_BPS)) return nothing('too much unpaid gain');
   const minted = amount * total / base;
-  if (minted === 0n || minted < minOut || minted > U64 - total) return nothing;
+  if (minted < minOut) return nothing('minimum missed');
+  if (minted === 0n) return nothing('deposit buys no shares');
+  if (minted > U64 - total) return nothing('too many shares');
   const cost = (minted * base + total - 1n) / total;
   return {minted, cost, returned: amount - cost};
 }
@@ -185,9 +188,7 @@ export function givenUp({total, equity, profit, buffer}, shares) {
 }
 
 /**
- * A warning for the step that extinguishes the last shares of a running market while its buffer remains:
- * nobody would hold the buffer any more, and after the resolution it goes to the treasury. Null otherwise.
- * It refuses nothing: leaving in full stays the holder's choice.
+ * A notice when the last shares leave unpaid gain or buffer without a holder.
  *
  * `extinguished` is what the step ends for good: `burned` of a redemption that is not returned.
  *
@@ -196,11 +197,11 @@ export function givenUp({total, equity, profit, buffer}, shares) {
  * a joiner at most one quote atom more than the cash behind it, so the joiner's rounding stays what it was.
  * Cash left in the pool does not count: it shrinks with the rest and leaves the price of a share as it is.
  * `held` caps the rest. Where it does, `capped` is true and the promise about the joiner's rounding does not
- * hold: such a rest keeps the buffer, and a joiner's smallest step can then be larger.
+ * hold: a joiner's smallest step can then be larger.
  */
 export function lastShares(values, extinguished, held) {
   const {total, profit, buffer} = values;
-  if (buffer === 0n || extinguished !== total) return null;
+  if (buffer + profit === 0n || extinguished !== total) return null;
   const rest = larger((total + 99n) / 100n, buffer + profit);
   return {buffer, keep: smaller(held, rest), capped: rest > held};
 }
@@ -225,9 +226,17 @@ export function redemptionOutcome(values, {shares, minOut, flags, maxForfeit}) {
   const pay = gross - fee;
   const gone = givenUp(values, burned);
   const kept = shares - burned;
-  const returned = burned === 0n || pay * shares < minOut * burned || (pay === 0n && (flags & REDEEM_FLAGS.acceptZero) === 0)
-    || gone.unpaidProfit * shares > maxForfeit * burned || (kept !== 0n && (flags & REDEEM_FLAGS.takeFree) === 0);
-  return {burned, kept, gross, fee, pay, givenUp: gone, returned};
+  const returnReason = redemptionReturnReason({burned, kept, pay, unpaidProfit: gone.unpaidProfit}, {shares, minOut, flags, maxForfeit});
+  return {burned, kept, gross, fee, pay, givenUp: gone, returned: returnReason !== null, ...(returnReason && {returnReason})};
+}
+
+function redemptionReturnReason({burned, kept, pay, unpaidProfit}, {shares, minOut, flags, maxForfeit}) {
+  if (burned === 0n) return 'nothing free';
+  if (pay * shares < minOut * burned) return 'minimum missed';
+  if (pay === 0n && (flags & REDEEM_FLAGS.acceptZero) === 0) return 'zero payment not accepted';
+  if (unpaidProfit * shares > maxForfeit * burned) return 'unpaid gain exceeds the signed limit';
+  if (kept !== 0n && (flags & REDEEM_FLAGS.takeFree) === 0) return 'too little free for a full redemption';
+  return null;
 }
 
 /**

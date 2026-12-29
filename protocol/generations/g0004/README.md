@@ -736,14 +736,15 @@ position: the worst price you accept.
 Before signing, the client prints one `summary` entry for each instruction. The summary identifies the coin and the
 curve or pool for a market command, or the portfolio and DEX for a portfolio-wide command. Amounts, limits, accounts
 and request numbers come from the instructions and, for `execute`, `cancel` and `collect`, from the request's record.
-For a g0004 redemption request or execution, the summary gives the coin, pool and market, shares requested, maximum
+For a g0004 redemption request or priced execution, the summary gives the coin, pool and market, shares requested, maximum
 shares burned, execution mode, limits for all requested shares, and the exit fee rate. `atCurrentMark` estimates the shares
 burned and kept, payment, fee, unpaid gain and buffer given up. It shows the limits for the estimated burn, so a request
-for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. If the estimate burns the last shares
-and leaves a buffer, the summary warns that it can go to the treasury and suggests how many shares to keep.
-It gives the reason when a quote is unavailable.
-Execution uses the pool and price at execution time, and an expired or ended request returns all its shares. A direct
-redemption of an ended market charges no exit fee.
+for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. The buffer given up has no signed limit.
+When burning the last shares leaves unpaid gain or buffer, the preview says so and suggests how many shares to keep,
+even when you have yet to enter a minimum. The preview gives the reason for an estimated return or an unavailable quote.
+Execution uses the pool and price at execution time. If the request has expired or the market has ended, the summary
+names the reason and the asset returned in full (USDC for deposits, shares for redemptions). In time, a deposit
+mints at least its minimum shares or comes back in full. A direct redemption of an ended market charges no exit fee.
 The preview includes the fee and the rent in lamports for every account it creates, including your token accounts. The rent
 terms are read once; a packet whose rent differs from what the node says for that size is not signed. `--max-rent
 LAMPORTS` bounds the rent in all, and above 2,575 lamports a byte it has to be named; the message names the figure. An

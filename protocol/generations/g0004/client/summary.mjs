@@ -12,6 +12,7 @@ import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
 import {REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
+import {executionReturnReason} from './requests.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
 const key32 = (data, at) => unpack('key', data, at);
@@ -95,17 +96,17 @@ async function requestAt(site, node, address, pool) {
   return record;
 }
 
-async function redemptionFields(limits, quote, record) {
+async function redemptionFields(limits, quote) {
   const {shares, minOut, maxForfeit, flags} = limits;
   const partial = (flags & REDEEM_FLAGS.takeFree) !== 0;
   const signed = {shares, burnedAtMostShares: shares, flags, redemptionMode: partial ? 'take what is free' : 'in full or nothing',
     acceptsNothing: (flags & REDEEM_FLAGS.acceptZero) !== 0,
     forAllRequestedShares: {leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit},
-    exitFeeBps: REDEEM_EXIT_FEE_BPS};
+    exitFeeBps: REDEEM_EXIT_FEE_BPS, bufferLimit: 'The buffer you give up has no signed limit.'};
   if (partial) signed.partialFillRule = 'Multiply each signed limit by shares burned / shares requested. '
     + 'Round the least payment up and the largest unpaid gain given up down.';
   if (quote) {
-    const preview = await quote(limits, record);
+    const preview = await quote(limits);
     signed.atCurrentMark = preview.sharesBurned > 0n
       ? {...preview, limitsForSharesBurned: redemptionLimitsForBurn(limits, preview.sharesBurned)} : preview;
   }
@@ -134,13 +135,20 @@ const WRAPPER = {
       from: key(5), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 18), request: key(4)});
   },
   17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0)}),
-  21: async ({site, node, key, released, quoteRedemption}) => {
+  21: async ({site, node, key, released, marketState, quoteRedemption, quoteDeposit}) => {
     const record = await requestAt(site, node, key(14), key(1));
-    const redemption = !released && record.kind === REQUEST_KIND.redemption
-      ? await redemptionFields({...record, shares: record.amount}, quoteRedemption, record)
-      : {leastReceived: `${record.minOut} ${record.kind === REQUEST_KIND.deposit ? 'shares' : 'USDC base units'}`};
-    return step('executes a request', {coin: site.mint, pool: key(1), market: key(3), nonce: record.nonce,
-      request: key(14), holds: heldByRequest(record), ...redemption, usdcTo: key(16), sharesTo: key(17)});
+    const fields = {coin: site.mint, pool: key(1), market: key(3), nonce: record.nonce,
+      request: key(14), holds: heldByRequest(record), usdcTo: key(16), sharesTo: key(17)};
+    const deposit = record.kind === REQUEST_KIND.deposit;
+    if (released) return step('executes a request', {...fields, leastReceived: `${record.minOut} ${deposit ? 'shares' : 'USDC base units'}`});
+    const slot = marketState === 'active' ? (await node.clock()).slot : undefined;
+    const returnReason = executionReturnReason(marketState, record, slot);
+    if (returnReason) return step('returns a request', {...fields, returns: heldByRequest(record), returnReason});
+    if (deposit) {
+      return step('executes a deposit request', {...fields, outcome: `At least ${record.minOut} shares, or the deposit back.`,
+        ...(quoteDeposit && {atCurrentMark: await quoteDeposit(record)})});
+    }
+    return step('executes a request', {...fields, ...await redemptionFields({...record, shares: record.amount}, quoteRedemption)});
   },
   22: async ({site, node, key}) => {
     const record = await requestAt(site, node, key(5), key(1));
@@ -225,7 +233,8 @@ const ADAPTER = {1: ({key}) => step('brings the recorded price to the market', {
  * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
  * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
  */
-export async function describe(site, node, instructions, {released = false, terms = null, overtaken = false, scope = {}, quoteRedemption} = {}) {
+export async function describe(site, node, instructions, {released = false, terms = null, overtaken = false, scope = {},
+  marketState, quoteRedemption, quoteDeposit} = {}) {
   const summary = [];
   const accounts = [];
   const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
@@ -240,7 +249,8 @@ export async function describe(site, node, instructions, {released = false, term
     }
     const read = tables.get(programId)?.[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
-    const entry = await read({site, node, data, key, terms, overtaken, released, quoteRedemption, keys: keys.length, fund: account => accounts.push(account)});
+    const entry = await read({site, node, data, key, terms, overtaken, released, marketState, quoteRedemption, quoteDeposit,
+      keys: keys.length, fund: account => accounts.push(account)});
     summary.push({...scope, ...entry});
   }
   return {summary, accounts};

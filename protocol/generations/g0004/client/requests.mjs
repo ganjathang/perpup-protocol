@@ -16,9 +16,13 @@ const quiet = (slot, last) => slot >= last && slot - last >= POLICY.LP_OUTAGE_SL
 const qualifies = (postedSlot, publishTime, record) => postedSlot > record.requestSlot && publishTime > record.requestTime;
 const returnSlot = record => record.requestSlot + POLICY.LP_PRICE_WINDOW_SLOTS;
 
-/** An execution outside the pricing window or after the market stops returns the escrowed asset. */
-export const pricesRequest = (marketState, record, {slot}) =>
-  marketState === 'active' && slot < returnSlot(record);
+/** Why execution returns the escrowed asset without pricing it. */
+export function executionReturnReason(marketState, record, slot) {
+  if (marketState === 'gone' || marketState === 'resolved' || marketState === 'windDown') {
+    return 'market ended';
+  }
+  return marketState === 'active' && slot >= returnSlot(record) ? 'expired' : null;
+}
 
 /** The code of a refused cancellation in an active market, or 0. */
 export function cancelCode({priced, interrupted, owner, armed, age, window = POLICY.LP_PRICE_WINDOW_SLOTS}) {
