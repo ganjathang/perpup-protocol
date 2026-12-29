@@ -185,8 +185,10 @@ fn the_exit_client_alone_closes_on_a_pyth_price_and_refuses_an_old_publication()
     let mut world = World::reserved();
     let site = site_a();
     let key = price_key(site.mint, 1);
-    // The record that Pyth's `Init` leaves. `Init` itself takes only the feeds of SOL and JUP.
+    // What names the source is written as Pyth's `Init` leaves it: `Init` takes only the feeds of SOL and JUP, so it is
+    // not shown here. Price, time and slots are the program's own reading of the publication.
     let mut data = world.data(key);
+    for at in [73..89, 93..101, 125..133, 208..216] { data[at].fill(0); }
     data[8] = 2;
     data[12..16].fill(0);
     data[109..117].copy_from_slice(&120u64.to_le_bytes());
@@ -195,6 +197,10 @@ fn the_exit_client_alone_closes_on_a_pyth_price_and_refuses_an_old_publication()
     data[168..200].copy_from_slice(site.mint.as_ref());
     data[224..232].fill(0);
     world.put_price(key, data);
+    world.pass(1);
+    world.pyth_publishes(site.mint, 50_000_000, 0);
+    let read = Instruction { program_id: feed(), data: vec![5], accounts: vec![w(key), r(PUSH)] };
+    assert!(send(&mut world, &[], &[read]).accepted, "Pyth's reading");
     let g = world.graduation();
     let out = send(&mut world, &[], &g.ixs());
     measured_real("market start on a Pyth price", &out);

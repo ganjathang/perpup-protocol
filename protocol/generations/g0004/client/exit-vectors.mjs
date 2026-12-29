@@ -63,8 +63,8 @@ try {
   }
   if (command === 'close-all') {
     const sites = [site, ...args.others.map(other => ({...read(other), layout: site.layout}))];
-    const packets = await closePackets(sites, node, wallet, {portfolio: args.portfolio, limits: args.limits.map(BigInt)});
-    console.log(text({packets: packets.map(packet => ({markets: packet.sites.length, built: packet.instructions.map(hex)}))}));
+    const {packets} = await closePackets(sites, node, wallet, {portfolio: args.portfolio, limits: args.limits.map(BigInt)});
+    console.log(text({packets: packets.map(packet => ({markets: packet.closes.length, built: packet.instructions.map(hex)}))}));
   } else if (command) {
     const {instructions, funding, summary, closesNothing} = await transaction(site, node, wallet, command, args);
     console.log(text({built: instructions.map(hex), funding, summary, closesNothing}));
