@@ -135,7 +135,7 @@ def standing : SvmState :=
 /-! ### The history -/
 
 /-- The pool before the first step, with an empty release escrow. The owner's quote account is frozen. -/
-def first : SvmState := (escrowed (LpRequestChecks.asking 1) 0).writeU8 (base 16 + 88 + Tok.state) 2
+def first : SvmState := (escrowed (LpRequestChecks.asking 1) 0).writeU8 (base 15 + 88 + Tok.state) 2
 
 /-- The redemption of 200 shares. -/
 def one := LpRequestChecks.ask first
@@ -148,16 +148,16 @@ def t1 : SvmState := exit one first
 def redeems : Bool :=
   books (first, base 1) == (0, 0, 0) && isTill (first, base 21) (base 1) && nameIs first (base 21) escrowKey &&
     namesTill first (base 1) escrowKey && namesOthers first (base 1) escrowKey && accepted one &&
-    mute first 20 (base 1) escrowKey && distinct first (base 1) escrowKey &&
-    ([2, 3, 4, 7, 9, 16, 17, 18, 19].all fun j => !nameIs first (base j) escrowKey) &&
-    namesTill t1 (base 1) escrowKey && namesOthers t1 (base 1) escrowKey && elsewhere first 20 (base 1) &&
+    mute first 19 (base 1) escrowKey && distinct first (base 1) escrowKey &&
+    ([2, 3, 4, 7, 9, 15, 16, 17, 18].all fun j => !nameIs first (base j) escrowKey) &&
+    namesTill t1 (base 1) escrowKey && namesOthers t1 (base 1) escrowKey && elsewhere first 19 (base 1) &&
   books (t1, base 1) == (0, 0, 0) && LpRedeemChecks.holds 5803 260 200 1299 1299 0 t1 && LpRedeemChecks.ended 1299 0 t1
 
 /-- Someone else pays 5 into the release escrow, and the Token program opens the owner's account again. -/
-def donated : SvmState := (t1.writeU64 (base 21 + 88 + tokenAmount) (held t1 (base 21) + 5)).writeU8 (base 16 + 88 + Tok.state) 1
+def donated : SvmState := (t1.writeU64 (base 21 + 88 + tokenAmount) (held t1 (base 21) + 5)).writeU8 (base 15 + 88 + Tok.state) 1
 
 /-- The collection by the owner, whose account signs. The request has the bytes that the redemption left. -/
-def second : SvmState := lay ([15, 1, 14, 18, 19, 16, 17, 10, 2, 11].map fun i => (donated, base i)) donated
+def second : SvmState := lay ([14, 1, 13, 17, 18, 15, 16, 10, 2, 11].map fun i => (donated, base i)) donated
 def two := collectRequest arr prog second
 def t2 : SvmState := exit two second
 
@@ -332,7 +332,7 @@ def both : Bank := fun k => if k = otherKey then image (GraduationProofs.put bla
     record of the second names neither the first nor its release escrow. The accounts of the instruction are blank. -/
 theorem elsewhere_met : PoolOf wrapperKey tillKey (both poolKey) ∧ Till poolKey (both tillKey) ∧
     (both otherKey).owner = wrapperKey ∧ (both otherKey).size = poolSize ∧ (both otherKey).word 0 = poolMagic ∧
-    Elsewhere poolKey tillKey otherKey both blank arr prog 20 := by
+    Elsewhere poolKey tillKey otherKey both blank arr prog 19 := by
   have old {k : Pubkey} (h : k ≠ otherKey) : both k = bank 0 k := ite_eq_right h
   have now : both otherKey = image (GraduationProofs.put blank otherWords) (base 1) := ite_eq_left rfl
   have reads {q x : UInt64} (h : GraduationProofs.seen q otherWords none = some x) (l : q.toNat + 8 ≤ 2 ^ 64) :

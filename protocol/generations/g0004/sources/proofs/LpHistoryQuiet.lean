@@ -105,6 +105,23 @@ theorem asserting_same (h : Asserting B C s t arr data) : C = B := funext fun k 
     rw [h.stores.given i li, LpFounded.asserting_same h.run, h.loaded i li]
   · exact h.stores.rest k fun i li e => given ⟨i, li, e⟩
 
+/-- **`RefreshIfStale` leaves an existing pool and its release escrow as they are**: the only account that its call may write is a
+    market of Core, which has another length than both. -/
+theorem refreshing_kept (mine : PoolOf W E (B P)) (till : Till P (B E)) (h : Refreshing B C room s t arr) :
+    C P = B P ∧ C E = B E := by
+  obtain ⟨found, same⟩ := LpRefreshed.refresh_spares h.run h.input h.stack h.spaced h.lens
+  have size : (B (nameOf s arr 0)).size = marketSize := by rw [← h.loaded 0 (by decide)]; exact found.size
+  have pass (i : UInt64) (li : i.toNat < 5) (_ : ∀ j ∈ ([] : List UInt64), nameOf s arr i ≠ nameOf s arr j)
+      (y : ∀ j ∈ [(0 : UInt64)], nameOf s arr i ≠ nameOf s arr j) : image t (role s arr i) = image s (role s arr i) :=
+    image_same (same i li (y 0 (.head _))) (h.input.acc i li)
+  have away {k : Pubkey} (q : (B k).size = poolSize ∨ (B k).size = tokenSize) : ∀ j ∈ [(0 : UInt64)], k ≠ nameOf s arr j := fun j m => by
+    obtain rfl := List.mem_singleton.mp m
+    intro e
+    rw [e, size] at q
+    exact q.elim (fun z => absurd z (by decide)) fun z => absurd z (by decide)
+  exact ⟨kept_of h.loaded h.stores pass (fun _ m => absurd m List.not_mem_nil) (away (.inl mine.size)),
+    kept_of h.loaded h.stores pass (fun _ m => absurd m List.not_mem_nil) (away (.inr till.size))⟩
+
 /-! ### On another pool -/
 
 /-- An account that is neither the pool nor its release escrow. -/
@@ -193,6 +210,7 @@ theorem step_quiet (ne : W ≠ tokenProgram) (far : Distinct P E) (mine : PoolOf
   | founded x => obtain ⟨p, e⟩ := founding_kept far mine till x; exact .same mine till p e
   | answered x => exact .same mine till (by rw [answering_same x]) (by rw [answering_same x])
   | asserted x => exact .same mine till (by rw [asserting_same x]) (by rw [asserting_same x])
+  | refreshed x => obtain ⟨p, e⟩ := refreshing_kept mine till x; exact .same mine till p e
   | another x e => obtain ⟨p, e⟩ := passing_beside ne far mine till x e; exact .same mine till p e
 end
 

@@ -2,9 +2,9 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  The Wrapper from the loader's state, whole: for each of its thirteen instructions, a run of the entry point is refused or it
+  The Wrapper from the loader's state, whole: for each of its fourteen instructions, a run of the entry point is refused or it
   is the run of the instruction's function, with the accounts, the data and the program's id in the places that the function
-  reads them from. Ten take a list without a repeated account, three permit named pairs.
+  reads them from. Eleven take a list without a repeated account, three permit named pairs.
 -/
 import PerpUpG0004.LoaderWrapper
 
@@ -41,30 +41,31 @@ inductive Served (x : Instr) : SvmStep Unit → Prop
   /-- `Identity`: no account, and 32 bytes behind the operation, which are compared with the commitment. -/
   | identity {s input} : byteArrayRead x.data 0 = 1 → x.metas.length = 0 → x.data.size = 33 → Block x s input 40 →
       Served x (runIdentity input s)
-  | graduate {s arr} : byteArrayRead x.data 0 = 6 → Given x s arr 30 45 → Served x (graduate arr x.dataAt x.programAt s)
+  | graduate {s arr} : byteArrayRead x.data 0 = 6 → Given x s arr 29 45 → Served x (graduate arr x.dataAt x.programAt s)
   | reserveMarket {s arr} : byteArrayRead x.data 0 = 24 → Given x s arr 10 25 → Served x (reserveMarket arr x.dataAt x.programAt s)
-  | redeemResolved {s arr} : byteArrayRead x.data 0 = 7 → byteArrayRead x.data 17 ≤ 1 → Given x s arr 16 18 →
+  | redeemResolved {s arr} : byteArrayRead x.data 0 = 7 → byteArrayRead x.data 17 ≤ 1 → Given x s arr 15 18 →
       Served x (redeemResolved arr x.dataAt x.programAt s)
   | settleFees {s arr} : byteArrayRead x.data 0 = 9 → Given x s arr 10 1 → Served x (settleFeesAlone arr x.programAt s)
   | claimFees {s arr} : byteArrayRead x.data 0 = 10 → Given x s arr 5 1 → Served x (claimFees arr x.programAt s)
   | requestDeposit {s arr} : byteArrayRead x.data 0 = 12 → Given x s arr 11 37 →
       Served x (requestDeposit arr x.dataAt x.programAt s)
-  | recoverOrphan {s arr} : byteArrayRead x.data 0 = 15 → Given x s arr 13 1 → Served x (recoverOrphan arr x.programAt s)
+  | recoverOrphan {s arr} : byteArrayRead x.data 0 = 15 → Given x s arr 12 1 → Served x (recoverOrphan arr x.programAt s)
   /-- `RequestRedeem`: the flag byte has none but the two known flags. -/
   | requestRedeem {s arr} : byteArrayRead x.data 0 = 16 →
       (redeemFlags x &&& (0xff ^^^ (flagAcceptZero ||| flagTakeFree)) == 0) = true → Given x s arr 10 38 →
       Served x (requestRedeem arr x.dataAt x.programAt s)
   | assertPortfolio {s arr} : byteArrayRead x.data 0 = 17 → Given x s arr 2 51 →
       Served x (assertPortfolio (s.readU64 (arr + 8 * 0)) (s.readU64 (arr + 8 * 1)) x.dataAt s)
-  /-- `ExecuteLpRequest`: the owner, account 15, may be the payer, account 0. -/
-  | executeLpRequest {s arr} : byteArrayRead x.data 0 = 21 → Twinned x s arr 20 1 executeAliases →
+  /-- `ExecuteLpRequest`: the owner, account 14, may be the payer, account 0. -/
+  | executeLpRequest {s arr} : byteArrayRead x.data 0 = 21 → Twinned x s arr 19 1 executeAliases →
       Served x (executeLpRequest arr x.programAt s)
-  /-- `CancelLpRequest`: the owner, account 6, may be the caller, account 0. -/
-  | cancelLpRequest {s arr} : byteArrayRead x.data 0 = 22 → Twinned x s arr 11 1 cancelAliases →
+  /-- `CancelLpRequest`: the owner, account 5, may be the caller, account 0. -/
+  | cancelLpRequest {s arr} : byteArrayRead x.data 0 = 22 → Twinned x s arr 10 1 cancelAliases →
       Served x (cancelLpRequest arr x.programAt s)
   /-- `CollectLpRequest`: account 7 may be account 5, and account 8 may be account 6. -/
   | collectRequest {s arr} : byteArrayRead x.data 0 = 23 → Twinned x s arr 10 1 collectAliases →
       Served x (collectRequest arr x.programAt s)
+  | refreshIfStale {s arr} : byteArrayRead x.data 0 = 25 → Given x s arr 5 1 → Served x (refreshIfStale arr s)
 
 /-! ### The parts that they share -/
 
@@ -239,12 +240,12 @@ theorem terminal (b : x.Small) {input : UInt64} (B : Block x s input 40) (op : b
     rw [e3] at c4
     exact of_decide_eq_true c4
   rw [e, x4, load_then, B.count]
-  rcases refused_or (SolanaM.require (UInt64.ofNat x.metas.length == 16) errAccounts) _ s with r | ⟨_, _, h, e⟩
+  rcases refused_or (SolanaM.require (UInt64.ofNat x.metas.length == 15) errAccounts) _ s with r | ⟨_, _, h, e⟩
   · exact .inl r
   obtain ⟨c5, x5⟩ := require_ok.mp h
   have all := word_is (by have := b.few; omega) c5
   rw [e, x5]
-  rcases listed b (bytes := 128) B all size (by decide) (by decide) (by decide) (by decide)
+  rcases listed b (bytes := 120) B all size (by decide) (by decide) (by decide) (by decide)
     (fun arr => do PerpUpG0004.Wrapper.redeemResolved arr (← loadU64 input 16) (← loadU64 input 32)) with r | ⟨arr, t, G, B', e⟩
   · exact .inl r
   · rw [e, load_then, load_then, B'.data, B'.program]
@@ -311,7 +312,7 @@ theorem with_pairs (b : x.Small) {input count len bytes aliases : UInt64} {f : U
 
 theorem executing (b : x.Small) {input : UInt64} (B : Block x s input 40) (op : byteArrayRead x.data 0 = 21) :
     Refused (runExecuteLpRequest input s) ∨ Served x (runExecuteLpRequest input s) := by
-  have r := with_pairs b (f := PerpUpG0004.Wrapper.executeLpRequest) (count := 20) (len := 1) (bytes := 160)
+  have r := with_pairs b (f := PerpUpG0004.Wrapper.executeLpRequest) (count := 19) (len := 1) (bytes := 152)
     (aliases := executeAliases) B (by decide) (by decide) (by decide) (by decide) fun t arr G => .executeLpRequest op G
   simp only [shape, bind_assoc] at r
   unfold runExecuteLpRequest
@@ -319,7 +320,7 @@ theorem executing (b : x.Small) {input : UInt64} (B : Block x s input 40) (op : 
 
 theorem cancelling (b : x.Small) {input : UInt64} (B : Block x s input 40) (op : byteArrayRead x.data 0 = 22) :
     Refused (runCancelLpRequest input s) ∨ Served x (runCancelLpRequest input s) := by
-  have r := with_pairs b (f := PerpUpG0004.Wrapper.cancelLpRequest) (count := 11) (len := 1) (bytes := 128)
+  have r := with_pairs b (f := PerpUpG0004.Wrapper.cancelLpRequest) (count := 10) (len := 1) (bytes := 128)
     (aliases := cancelAliases) B (by decide) (by decide) (by decide) (by decide) fun t arr G => .cancelLpRequest op G
   simp only [shape, bind_assoc] at r
   unfold runCancelLpRequest
@@ -330,6 +331,16 @@ theorem collecting (b : x.Small) {input : UInt64} (B : Block x s input 40) (op :
   with_pairs b (f := PerpUpG0004.Wrapper.collectRequest) (count := 10) (len := 1) (bytes := 128) (aliases := collectAliases) B
     (by decide) (by decide) (by decide) (by decide) fun t arr G => .collectRequest op G
 
+theorem refreshing (b : x.Small) {input : UInt64} (B : Block x s input 40) (op : byteArrayRead x.data 0 = 25) :
+    Refused (runRefreshIfStale input s) ∨ Served x (runRefreshIfStale input s) := by
+  unfold runRefreshIfStale
+  rcases shaped_listed b (len := 1) (count := 5) (bytes := 40) B (by decide) (by decide) (by decide) (by decide)
+    (fun arr => PerpUpG0004.Wrapper.refreshIfStale arr) with r | ⟨arr, t, G, -, e⟩
+  · exact .inl r
+  · refine .inr ?_
+    rw [lp_shape, e]
+    exact .refreshIfStale op G
+
 /-! ### The dispatch of the pool's instructions -/
 
 theorem choose {c : Prop} [Decidable c] {f g : SolanaM Unit} (yes : c → Refused (f s) ∨ Served x (f s))
@@ -339,7 +350,7 @@ theorem choose {c : Prop} [Decidable c] {f g : SolanaM Unit} (yes : c → Refuse
   · rw [ite_eq_right q]; exact no q
 
 /-- **The Wrapper from the loader's state.** Take the state that the runtime model's loader makes of any instruction whose input
-    is `Small`. The run of the entry point is refused, or it is the run of one of the thirteen functions (`Served`): the
+    is `Small`. The run of the entry point is refused, or it is the run of one of the fourteen functions (`Served`): the
     instruction has exactly the accounts and the data length of that instruction, no account is repeated but where the instruction
     permits it, and the function finds each account as the chain stores it (`Handed.shows`). -/
 theorem from_loader (b : x.Small) : Refused (entrypoint ACC_MEM_LO x.state) ∨ Served x (entrypoint ACC_MEM_LO x.state) := by
@@ -352,7 +363,7 @@ theorem from_loader (b : x.Small) : Refused (entrypoint ACC_MEM_LO x.state) ∨ 
   · rename_i c; exact identity b B (op_.trans (eq_of_beq c))
   split
   · rename_i c
-    exact with_data b (f := PerpUpG0004.Wrapper.graduate) (count := 30) (len := 45) (bytes := 240) B
+    exact with_data b (f := PerpUpG0004.Wrapper.graduate) (count := 29) (len := 45) (bytes := 240) B
       (by decide) (by decide) (by decide) (by decide) fun t arr G => .graduate (op_.trans (eq_of_beq c)) G
   split
   · rename_i c
@@ -373,7 +384,7 @@ theorem from_loader (b : x.Small) : Refused (entrypoint ACC_MEM_LO x.state) ∨ 
   · exact with_data b (f := PerpUpG0004.Wrapper.requestDeposit) (count := 11) (len := 37) (bytes := 88) B
       (by decide) (by decide) (by decide) (by decide) fun t arr G => .requestDeposit (is (by decide) c) G
   refine choose (fun c => ?_) fun _ => ?_
-  · exact without_data b (f := PerpUpG0004.Wrapper.recoverOrphan) (count := 13) (len := 1) (bytes := 104) B
+  · exact without_data b (f := PerpUpG0004.Wrapper.recoverOrphan) (count := 12) (len := 1) (bytes := 96) B
       (by decide) (by decide) (by decide) (by decide) fun t arr G => .recoverOrphan (is (by decide) c) G
   refine choose (fun c => ?_) fun _ => ?_
   · exact redeeming b B (is (by decide) c)
@@ -385,6 +396,8 @@ theorem from_loader (b : x.Small) : Refused (entrypoint ACC_MEM_LO x.state) ∨ 
   · exact cancelling b B (is (by decide) c)
   refine choose (fun c => ?_) fun _ => ?_
   · exact collecting b B (is (by decide) c)
+  refine choose (fun c => ?_) fun _ => ?_
+  · exact refreshing b B (is (by decide) c)
   · exact .inl fun _ _ h => by cases h
 
 /-- **The two opcodes of locked shares are refused**, whatever the accounts are. -/

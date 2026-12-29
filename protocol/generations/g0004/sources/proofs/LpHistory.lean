@@ -47,23 +47,23 @@ structure Fresh (W P E : Pubkey) (B : Bank) : Prop where
 
 /-- What the Verifier has accepted of a new pool, by the four checks of its graduation that say something of its record and its
     release escrow. `a`, `b`, `c` and `d` are the states in which they ran, one after the other in one instruction; each shows the
-    pool, account 2, or the release escrow, account 12, as it is stored. -/
+    pool, account 2, or the release escrow, account 11, as it is stored. -/
 structure Graduated (W P E : Pubkey) (B : Bank) (a b c d : SvmState) (arr data wrapper mint authority errors : UInt64) : Prop where
   record : ∃ t, Verifier.poolRecord (role a arr 2) wrapper a = .ok (role a arr 2 + 88) t
   id : readPubkey a wrapper = W
   shown : image a (role a arr 2) = B P
   keys : ∃ u t, Verifier.checkPoolKeys arr (role b arr 2 + 88) data b = .ok u t
-  names : image b (role b arr 2) = B P ∧ nameOf b arr 12 = E
-  /-- The release escrow, account 12, is none of the other accounts of the pool: market, portfolio, deposit escrow, share escrow and
+  names : image b (role b arr 2) = B P ∧ nameOf b arr 11 = E
+  /-- The release escrow, account 11, is none of the other accounts of the pool: market, portfolio, deposit escrow, share escrow and
       fee escrow. The Verifier refuses a list in which an account is repeated (`collect`), before these checks. -/
-  apart : KeyApart b arr 12 [5, 6, 10, 11, 13]
+  apart : KeyApart b arr 11 [5, 6, 9, 10, 12]
   /-- Nor is it the share mint that the Curve names. The Verifier does not compare the two. The Curve creates the mint, and the
       release escrow is an address of the Wrapper. -/
   shares : readPubkey b (data + Verifier.Dat.shareMint) ≠ E
   zeros : ∃ u t, Verifier.checkPoolZeros (role c arr 2 + 88) c = .ok u t
   still : image c (role c arr 2) = B P
-  escrow : ∃ u t, Verifier.checkEscrow (role d arr 12) mint authority errors d = .ok u t
-  till : image d (role d arr 12) = B E
+  escrow : ∃ u t, Verifier.checkEscrow (role d arr 11) mint authority errors d = .ok u t
+  till : image d (role d arr 11) = B E
   /-- The authority that the check asks for is the key of the pool. -/
   owner : readPubkey d authority = P
 
@@ -88,16 +88,16 @@ theorem graduated_fresh {W P E : Pubkey} {B : Bank} {a b c d : SvmState} {arr da
     have low := recorded_low m
     have z : poolSize.toNat = 640 := rfl
     rw [← h.names.1, image_name (at_ h.names.1) (by omega) (by omega)]
-    have a (i : UInt64) (m : i ∈ [(5 : UInt64), 6, 10, 11, 13]) : nameOf b arr i ≠ E := fun q =>
+    have a (i : UInt64) (m : i ∈ [(5 : UInt64), 6, 9, 10, 12]) : nameOf b arr i ≠ E := fun q =>
       h.apart i m (h.names.2.trans q.symm)
     simp only [recorded, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl
     · rw [k1]; exact h.shares
     · rw [k2]; exact a 5 (by simp)
     · rw [k3]; exact a 6 (by simp)
-    · rw [k4]; exact a 13 (by simp)
-    · rw [k5]; exact a 10 (by simp)
-    · rw [k6]; exact a 11 (by simp)
+    · rw [k4]; exact a 12 (by simp)
+    · rw [k5]; exact a 9 (by simp)
+    · rw [k6]; exact a 10 (by simp)
   have word {o : UInt64} (l : o.toNat + 8 ≤ 640) : (B P).word o = c.readU64 (role c arr 2 + 88 + o) := by
     rw [← h.still]; exact image_word (at_ h.still) l (by omega)
   refine ⟨⟨?_, ?_, ?_, name, others⟩, fun o m => ?_, ?_⟩

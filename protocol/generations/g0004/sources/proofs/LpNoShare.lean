@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   No instruction of the Wrapper, as a whole, creates a share in an emptied pool. A call that mints is any call to the Token program
-  whose data begin with 7, 14 or 255, however many accounts it names (`NotMint`). Ten of the thirteen instructions make no call
+  whose data begin with 7, 14 or 255, however many accounts it names (`NotMint`). Eleven of the fourteen instructions make no call
   with such data, whatever the accounts hold. `RedeemResolved`, `RecoverOrphan` and the redemption of `ExecuteLpRequest` withdraw
   from Core with data that begin with 7; they make none to the Token program (`LpWithdrawals`), for accounts laid out as the entry
   point hands them over. The deposit of `ExecuteLpRequest` makes none if the share mint counts no share at the entry: the refresh
@@ -49,13 +49,18 @@ instance (m side raw : UInt64) : NoMint (worth m side raw) := by no_mint [worth]
 instance (data side raw effective : UInt64) : NoMint (checkHeld data side raw effective) := by no_mint [checkHeld]
 instance (data p profit effective : UInt64) : NoMint (checkMoney data p profit effective) := by no_mint [checkMoney]
 instance (portfolio market : AccountView) (data : Ptr) : NoMint (assertPortfolio portfolio market data) := by no_mint [assertPortfolio]
+instance (arr market : UInt64) : NoMint (CallSends.newRound arr market) :=
+  ⟨fun _ => CallSends.new_round_sends fun _ _ _ _ _ _ => other (by decide)⟩
+instance (arr : Ptr) : NoMint (refreshIfStale arr) := by
+  rw [LpRefreshed.refresh_split]; infer_instance
 
-/-- **`Identity`, `Graduate`, `ReserveMarket` and `AssertPortfolio` make no call that mints**, whatever the accounts hold. With
+/-- **`Identity`, `Graduate`, `ReserveMarket`, `AssertPortfolio` and `RefreshIfStale` make no call that mints**, whatever the accounts hold. With
     `no_share_outside_execution` these are all instructions but those that withdraw from Core. -/
 theorem no_share_by_the_others (arr data program input : UInt64) (portfolio market : AccountView) (s : SvmState) :
     Only NotMint (runIdentity input) s ∧ Only NotMint (graduate arr data program) s ∧
-    Only NotMint (reserveMarket arr data program) s ∧ Only NotMint (assertPortfolio portfolio market data) s :=
-  ⟨NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s⟩
+    Only NotMint (reserveMarket arr data program) s ∧ Only NotMint (assertPortfolio portfolio market data) s ∧
+    Only NotMint (refreshIfStale arr) s :=
+  ⟨NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s, NoMint.none s⟩
 
 instance (arr r clock : UInt64) : NoMint (LpExecuted.valued arr r clock) := by no_mint [LpExecuted.valued]
 
@@ -80,7 +85,7 @@ theorem no_share_by_whole_deposit (h : LpDepositValue.Entry room s arr program) 
   split
   · have k := h.known c
     obtain ⟨a, f⟩ := LpDeposited.entered i (by omega) op us c party h.deposits h.spaced h.lens (k.off 1 (by decide))
-      (k.off 3 (by decide)) (k.off 4 (by decide)) (k.off 14 (by decide))
+      (k.off 3 (by decide)) (k.off 4 (by decide)) (k.off 13 (by decide))
     rw [LpExecuted.priced_split]
     refine only_bind (NoMint.none _) fun x z vl => only_bind (NoMint.none _) fun _ z' rv => ?_
     have q := us.room; have q' := us.low
@@ -89,7 +94,7 @@ theorem no_share_by_whole_deposit (h : LpDepositValue.Entry room s arr program) 
     rw [k0, ite_eq_left (by decide)]
     refine no_share_by_deposit ?_
     obtain ⟨ib, eb⟩ := LpTerminal.behind i (by decide)
-    have at' (j : UInt64) (l : j.toNat < 13) : LpFeeCalls.acct z (arr + 8) j = role s arr (j + 1) :=
+    have at' (j : UInt64) (l : j.toNat < 12) : LpFeeCalls.acct z (arr + 8) j = role s arr (j + 1) :=
       (ib.same fz.goes.ran j l).trans (eb j l)
     have v := LpPoolBlock.values_ok rv (by omega) (by rw [at' _ (by decide)]; exact i.acc 4 (by decide))
     rw [v.total, at' _ (by decide)]
@@ -123,6 +128,7 @@ def handler (x : Instr) (s : SvmState) (arr : UInt64) : SolanaM Unit :=
   match byteArrayRead x.data 0 with
   | 17 => assertPortfolio (role s arr 0) (role s arr 1) x.dataAt
   | 21 => executeLpRequest arr x.programAt
+  | 25 => refreshIfStale arr
   | _ => functionOf x arr
 
 variable {x : Instr}
@@ -132,8 +138,8 @@ instance {α : Type} (e : UInt64) : Silent (SolanaM.fail e : SolanaM α)  :=
 
 /-- The functions that `functionOf` names make no call that mints. For the two that withdraw from Core, `RedeemResolved` (7) and
     `RecoverOrphan` (15), the list has their count of accounts. -/
-theorem no_share_by_function {arr : UInt64} {s : SvmState} {n : Nat} (p : Placed x s arr n) (redeems : byteArrayRead x.data 0 = 7 → n = 16)
-    (recovers : byteArrayRead x.data 0 = 15 → n = 13) : Only NotMint (functionOf x arr) s := by
+theorem no_share_by_function {arr : UInt64} {s : SvmState} {n : Nat} (p : Placed x s arr n) (redeems : byteArrayRead x.data 0 = 7 → n = 15)
+    (recovers : byteArrayRead x.data 0 = 15 → n = 12) : Only NotMint (functionOf x arr) s := by
   have room := p.room
   unfold functionOf
   split
@@ -142,7 +148,7 @@ theorem no_share_by_function {arr : UInt64} {s : SvmState} {n : Nat} (p : Placed
   all_goals exact NoMint.none s
 
 /-- The count read at the entry of the function is the one of the chain. -/
-theorem count_of {s : SvmState} {arr : UInt64} (p : Placed x s arr 20) (all : x.metas.length = 20)
+theorem count_of {s : SvmState} {arr : UInt64} (p : Placed x s arr 19) (all : x.metas.length = 19)
     (e : Shareless x.chain (x.key 1) (x.key 2)) : supplyOf s (role s arr) = 0 :=
   ((p.shows 2 (by rw [all]; decide)).word (o := mintSupply) (by
     rw [show (x.account (2 : UInt64).toNat).data.size = 82 from e.mintSize]; decide)).trans e.supply
@@ -173,13 +179,16 @@ theorem no_share_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_ME
       rw [e]; exact no_share_by_function p (fun q => (no 7 (by decide) (by decide) q).elim) fun q => (no 15 (by decide) (by decide) q).elim⟩
   | @passing s arr _ _ _ _ _ o _ run _ p =>
     have e := named s arr (by
-      have q := List.mem_map_of_mem (f := fun z : UInt8 × Nat × Nat × UInt64 × List UInt64 => z.1) o
+      have q := List.mem_map_of_mem (f := fun z : UInt8 × Nat × Nat × UInt64 × List UInt64 × List UInt64 => z.1) o
       simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at q ⊢
       rcases q with q | q | q | q | q | q | q | q <;> simp [q])
     exact .inr ⟨_, _, _, p, by rw [e]; exact run, by
       rw [e]; exact no_share_by_function p (fun q => by rw [q] at o; simp at o; exact o.1) fun q => by rw [q] at o; simp at o; exact o.1⟩
   | @asserting s arr o run p =>
     have e : handler x s arr = assertPortfolio (role s arr 0) (role s arr 1) x.dataAt := by unfold handler; rw [o.op]; rfl
+    exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact NoMint.none _⟩
+  | @refreshing s arr o run p =>
+    have e : handler x s arr = refreshIfStale arr := by unfold handler; rw [o.op]; rfl
     exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact NoMint.none _⟩
   | @depositing s arr o run a _ p _ =>
     have e : handler x s arr = executeLpRequest arr x.programAt := by unfold handler; rw [o.op]; rfl
@@ -195,7 +204,7 @@ theorem no_share_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_ME
 theorem execution_names (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 21) (size : (x.account 1).data.size = Wrapper.poolSize.toNat) :
     x.key 2 = byteArrayReadPubkey (x.account 1).data Pool.shareMint.toNat := by
-  have main {s : SvmState} {arr : UInt64} (p : Placed x s arr 20) (all : x.metas.length = 20)
+  have main {s : SvmState} {arr : UInt64} (p : Placed x s arr 19) (all : x.metas.length = 19)
       (run : executeLpRequest arr x.programAt s = .ok () t) :
       x.key 2 = byteArrayReadPubkey (x.account 1).data Pool.shareMint.toNat := by
     rw [LpRequestSteps.request_split] at run
@@ -209,7 +218,7 @@ theorem execution_names (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO 
   | returning o a p => exact main p o.accounts a.run
   | founding o => exact (not_founding o op (by decide) (by decide)).elim
   | passing o => exact (not_passing o op (by decide)).elim
-  | identity o | asserting o => exact (o.other op (by decide)).elim
+  | identity o | asserting o | refreshing o => exact (o.other op (by decide)).elim
 
 /-- **What the Verifier asserts is what keeps the Wrapper from minting.** The Verifier has accepted `AssertEmptiedV1` in the
     instruction `v`. Later the Wrapper accepts the instruction `x`, and pool and share mint are stored as they were then. If `x`

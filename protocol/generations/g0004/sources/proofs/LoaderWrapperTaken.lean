@@ -27,7 +27,7 @@ theorem deposit_takes_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.sta
     rw [functionOf, op] at run
     rw [op] at o
     simp at o
-    obtain ⟨rfl, size, rfl, rfl⟩ := o
+    obtain ⟨rfl, size, rfl, rfl, rfl⟩ := o
     have none : pairsOf (byteArrayRead x.data 0) = none := by rw [op]; rfl
     have room := l.room
     have k := LpTaken.deposit_takes l.input l.program (by omega) run l.spaced l.lengths l.data
@@ -36,7 +36,7 @@ theorem deposit_takes_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.sta
     rw [l.keeps.data_word b (by rw [size]; decide)] at k
     exact ⟨s, arr, l, run, k⟩
   | founding o => exact (not_founding o op (by decide) (by decide)).elim
-  | identity o | asserting o | depositing o | returning o => exact (o.other op (by decide)).elim
+  | identity o | asserting o | refreshing o | depositing o | returning o => exact (o.other op (by decide)).elim
 
 /-- **An accepted `RequestRedeem`** ordered one transfer from the user's account into the share escrow, for exactly the word at byte 1
     of the instruction's data (`Taken`). -/
@@ -49,7 +49,7 @@ theorem redeem_takes_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.stat
     rw [functionOf, op] at run
     rw [op] at o
     simp at o
-    obtain ⟨rfl, size, rfl, rfl⟩ := o
+    obtain ⟨rfl, size, rfl, rfl, rfl⟩ := o
     have none : pairsOf (byteArrayRead x.data 0) = none := by rw [op]; rfl
     have room := l.room
     have k := LpTaken.redeem_takes l.input l.program (by omega) run l.spaced l.lengths l.data
@@ -58,6 +58,6 @@ theorem redeem_takes_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.stat
     rw [l.keeps.data_word b (by rw [size]; decide)] at k
     exact ⟨s, arr, l, run, k⟩
   | founding o => exact (not_founding o op (by decide) (by decide)).elim
-  | identity o | asserting o | depositing o | returning o => exact (o.other op (by decide)).elim
+  | identity o | asserting o | refreshing o | depositing o | returning o => exact (o.other op (by decide)).elim
 
 end PerpUpG0004.Loader.Wrapper

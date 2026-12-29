@@ -4,9 +4,10 @@
 
   Every accepted step of a pool's history calls only the programs that are `Named`. LpTargets.lean says at which positions the
   called programs stand; here the accounts there turn out to have one of the names, because the program compares their keys. So a
-  step is accepted as well if every other call is refused (`leaving_guarded`, `founding_guarded`). Whoever sends the transaction
+  step is accepted as well if every other call is refused (`leaving_guarded`, `refreshing_guarded`, `founding_guarded`). Whoever sends the transaction
   cannot have the Wrapper call a program of their own.
 -/
+import PerpUpG0004.LpRefreshed
 import PerpUpG0004.LpTargets
 import PerpUpG0004.LpTaken
 
@@ -49,7 +50,7 @@ theorem checked_two {i j : UInt64} (l : i.toNat < n ∧ j.toNat < n) (h : Named 
 /-- The payment block names Core at its word 11. -/
 theorem payment_core_at {block p x : UInt64} {u : Unit} (h : paymentBindings block p program s = .ok u t)
     (space : 184 ≤ s.stackSp.toNat) (at_ : s.readU64 (block + 88) = x) (low : s.stackSp.toNat ≤ block.toNat)
-    (high : block.toNat + 104 ≤ ACC_MEM_LO.toNat) (nx : Near s x) : readPubkey s (x + 8) = coreProgram := by
+    (high : block.toNat + 96 ≤ ACC_MEM_LO.toNat) (nx : Near s x) : readPubkey s (x + 8) = coreProgram := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   steps [paymentBindings, LpSteps.acc_ok, keyAt, key_ok, requireQuoteMint, requireTokenProgram, requireCore, LpSteps.is_ok] at h
   obtain ⟨_, v, d, -, -, -, -, -, -, core, -⟩ := h
@@ -80,8 +81,8 @@ theorem claim_named (i : Input s arr 5) (stack : 4096 ≤ s.stackSp.toNat) (run 
   rw [u1.name (near (i.acc 4 (by decide)) (by omega)).1 (by decide)] at q
   exact checked_one (by decide) (of_token q)
 
-theorem cancel_named (i : Input s arr 11) (stack : 4096 ≤ s.stackSp.toNat) (run : cancelLpRequest arr program s = .ok () t) :
-    Checked s arr 11 [10] := by
+theorem cancel_named (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat) (run : cancelLpRequest arr program s = .ok () t) :
+    Checked s arr 10 [9] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   unfold cancelLpRequest at run
@@ -92,18 +93,18 @@ theorem cancel_named (i : Input s arr 11) (stack : 4096 ≤ s.stackSp.toNat) (ru
   have a2 := past_writable <| past_acc <| past_writable <| past_acc <| past_writable <| past_acc <| past_writable <| past_acc <|
     past_writable <| past_acc a1
   have a3 : ∃ z, lpPool (role s arr 1) program s = .ok (role s arr 1 + 88) z ∧ Uses 184 s z ∧
-      readPubkey z (role z arr 10 + 8) = tokenProgram := by
+      readPubkey z (role z arr 9 + 8) = tokenProgram := by
     obtain ⟨_, z1, pl, b1⟩ := bind_ok.mp (past_acc a2)
     obtain ⟨rfl, u1, -⟩ := pool_ok pl (by omega)
-    obtain ⟨_, _, tk, -⟩ := bind_ok.mp (past_acc (past_key (past_acc (past_key (past_acc (past_key (past_acc b1)))))))
+    obtain ⟨_, _, tk, -⟩ := bind_ok.mp (past_acc (past_key (past_acc (past_key (past_acc b1)))))
     exact ⟨_, pl, u1, (token_ok.mp tk).1⟩
   obtain ⟨z, -, u1, q⟩ := a3
-  rw [show role z arr 10 = role s arr 10 from i.same u1.ran 10 (by decide),
-    u1.name (near (i.acc 10 (by decide)) (by omega)).1 (by decide)] at q
+  rw [show role z arr 9 = role s arr 9 from i.same u1.ran 9 (by decide),
+    u1.name (near (i.acc 9 (by decide)) (by omega)).1 (by decide)] at q
   exact checked_one (by decide) (of_token q)
 
-theorem orphan_named (i : Input s arr 13) (stack : 4096 ≤ s.stackSp.toNat) (run : recoverOrphan arr program s = .ok () t) :
-    Checked s arr 13 [11] := by
+theorem orphan_named (i : Input s arr 12) (stack : 4096 ≤ s.stackSp.toNat) (run : recoverOrphan arr program s = .ok () t) :
+    Checked s arr 12 [11] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   unfold recoverOrphan at run
@@ -124,8 +125,8 @@ theorem orphan_named (i : Input s arr 13) (stack : 4096 ≤ s.stackSp.toNat) (ru
     u.name (near (i.acc 11 (by decide)) (by omega)).1 (by decide)] at core
   exact checked_one (by decide) (of_core core)
 
-theorem terminal_named (i : Input s arr 16) (stack : 4096 ≤ s.stackSp.toNat) (run : redeemResolved arr data program s = .ok () t) :
-    Checked s arr 16 [11, 12] := by
+theorem terminal_named (i : Input s arr 15) (stack : 4096 ≤ s.stackSp.toNat) (run : redeemResolved arr data program s = .ok () t) :
+    Checked s arr 15 [11, 12] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   unfold redeemResolved at run
@@ -147,8 +148,8 @@ theorem terminal_named (i : Input s arr 16) (stack : 4096 ≤ s.stackSp.toNat) (
     u1.name (near (i.acc 11 (by decide)) (by omega)).1 (by decide)] at token
   exact checked_two (by decide) (of_token token) (of_core core)
 
-theorem execute_named (i : Input s arr 20) (stack : 4096 ≤ s.stackSp.toNat) (own : Near s program)
-    (run : executeLpRequest arr program s = .ok () t) : Checked s arr 20 [11, 12] := by
+theorem execute_named (i : Input s arr 19) (stack : 4096 ≤ s.stackSp.toNat) (own : Near s program)
+    (run : executeLpRequest arr program s = .ok () t) : Checked s arr 19 [11, 12] := by
   rw [LpRequestSteps.request_split] at run
   obtain ⟨⟨_, _, _, _⟩, _, op, -⟩ := bind_ok.mp run
   have c := (LpRequestSteps.opened_ok op i stack own).2.2.1.accounts
@@ -183,7 +184,7 @@ theorem fees_named (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat) (run 
     Checked s arr 10 [9] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
-  have size : Blk.size.toNat = 104 := rfl
+  have size : Blk.size.toNat = 96 := rfl
   unfold settleFeesAlone at run
   obtain ⟨b, s0, al, run⟩ := bind_ok.mp run
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by omega)
@@ -214,7 +215,7 @@ theorem redeem_named (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat) (ru
     Checked s arr 10 [8, 9] :=
   checked_two (by decide) (of_token (LpTaken.redeem_token i stack run)) (of_system (LpTaken.redeem_system i stack run))
 
-theorem graduate_named (e : Laid s arr) (run : graduate arr data program s = .ok () t) : Checked s arr 30 six := by
+theorem graduate_named (e : Laid s arr) (run : graduate arr data program s = .ok () t) : Checked s arr 29 six := by
   obtain ⟨ctx, values, clock, c, a, run⟩ := GraduationMoney.graduation_run run
   have h := run.before
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -274,7 +275,7 @@ theorem reserve_named (a : ReservationProofs.Ten s arr) (run : reserveMarket arr
     Checked s arr 10 [8, 9] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := a.top; have room := a.room
-  obtain ⟨keys, c, ceiling, fee, buf, seeds, m, n, x, run⟩ := ReservationProofs.reservation_run run
+  obtain ⟨keys, c, ceiling, fee, lev, buf, seeds, m, n, x, run⟩ := ReservationProofs.reservation_run run
   have h := run.prefix_
   unfold ReservationProofs.toCreate at h
   have n184 : Keys.block.toNat = 184 := rfl
@@ -327,6 +328,14 @@ theorem leaving_guarded {p : UInt64} {own bound js : List UInt64} (h : LpLeaving
     exact ⟨_, execute_named i less mine run,
       .redemption (through (redemption_targets ⟨i, lens, spaced, deep, mine, kind, ⟨k1, k2, k3, k4, k5, k6⟩⟩) run) kind deep
         ⟨k1, k2, k3, k4, k5, k6⟩ ⟨p1, p2, p3⟩⟩
+
+/-- **So does `RefreshIfStale`**: it calls only the price adapter. -/
+theorem refreshing_guarded (run : refreshIfStale arr s = .ok () t) (i : Input s arr 5) (stack : 1000 ≤ s.stackSp.toNat)
+    (spaced : Spaced room s arr 5) (lens : Lengths room s arr 5) : Checked s arr 5 [3] ∧
+      refreshIfStale arr (guarded (To s arr [3]) s) = .ok () (guarded (To s arr [3]) t) :=
+  ⟨checked_one (by decide) (by
+      rw [(LpRefreshed.refresh_spares run i stack spaced lens).1.adapter]; unfold Named names; decide),
+    through (LpRefreshed.refresh_calls i stack fun _ _ key _ => ⟨3, by simp, key⟩) run⟩
 
 /-- **So do `Graduate` and `ReserveMarket`.** -/
 theorem founding_guarded {own bound js : List UInt64} (h : LpFounded.Accepted s t arr program n own bound js) :

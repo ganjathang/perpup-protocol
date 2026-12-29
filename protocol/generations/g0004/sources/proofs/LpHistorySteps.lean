@@ -12,6 +12,7 @@ import PerpUpG0004.LpStart
 import PerpUpG0004.LpRequested
 import PerpUpG0004.LpLeaving
 import PerpUpG0004.LpFounded
+import PerpUpG0004.LpRefreshed
 
 set_option autoImplicit false
 
@@ -221,6 +222,17 @@ structure Asserting (B C : Bank) (s t : SvmState) (arr data : UInt64) : Prop whe
   loaded : Loaded B s arr 2
   stores : Stores B s t arr 2 C
 
+/-- An accepted run of `RefreshIfStale` for any market. That the market is neither a pool nor its release escrow follows from the
+    checks of the program. -/
+structure Refreshing (B C : Bank) (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) : Prop where
+  run : refreshIfStale arr s = .ok () t
+  input : Input s arr 5
+  stack : 1000 ≤ s.stackSp.toNat
+  spaced : Spaced room s arr 5
+  lens : Lengths room s arr 5
+  loaded : Loaded B s arr 5
+  stores : Stores B s t arr 5 C
+
 /-- One step of the pool `P` with the release escrow `E`, from the stored accounts `B` to `C`: something that other programs do, or
     an accepted run of an instruction of the Wrapper, on this pool or on another. An instruction on another pool `Q` has the
     premises that it has as a step of the history of `Q`, and those of `Elsewhere`. -/
@@ -232,6 +244,7 @@ inductive Step (W P E : Pubkey) (B C : Bank) : Prop where
       Founding W P E B C room s t arr program n own bound js → Step W P E B C
   | answered {s t : SvmState} {arr input : UInt64} : Answering B C s t arr input → Step W P E B C
   | asserted {s t : SvmState} {arr data : UInt64} : Asserting B C s t arr data → Step W P E B C
+  | refreshed {room : UInt64 → Nat} {s t : SvmState} {arr : UInt64} : Refreshing B C room s t arr → Step W P E B C
   | another {Q F : Pubkey} {room : UInt64 → Nat} {s t : SvmState} {arr program p : UInt64} {n : Nat}
       {own bound js : List UInt64} : Passing W Q F B C room s t arr program n p own bound js →
       Elsewhere P E Q B s arr program n → Step W P E B C

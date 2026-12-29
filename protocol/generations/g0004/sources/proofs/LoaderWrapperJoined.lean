@@ -110,11 +110,11 @@ theorem Placed.apart (p : Placed x s arr n) (all : x.metas.length = n) (none : p
   exact p.keys i j (all ▸ l) (all ▸ of_decide_eq_true q.1) (fun e => bne_iff_ne.mp q.2 e.symm) fun a z => by
     rw [none] at z; exact absurd z nofun
 
-theorem executing_clear : ∀ i < 20, ∀ j < 20, i = j ∨ (i = 0 ∧ j = 15 ∨ i = 15 ∧ j = 0) ∨
+theorem executing_clear : ∀ i < 19, ∀ j < 19, i = j ∨ (i = 0 ∧ j = 14 ∨ i = 14 ∧ j = 0) ∨
     clear executeAliases (UInt64.ofNat i) (UInt64.ofNat j) = true := by decide
 
 /-- **The keys of an execution**: all differ, but that payer and owner may be one. -/
-theorem execute_apart (g : Twinned x s arr 20 size executeAliases) (b : x.Small) : LpRequested.Apart s arr :=
+theorem execute_apart (g : Twinned x s arr 19 size executeAliases) (b : x.Small) : LpRequested.Apart s arr :=
   fun i j li lj ne e => by
     rcases executing_clear _ li _ lj with q | q | q
     · exact absurd (UInt64.toNat_inj.mp q) ne
@@ -159,42 +159,45 @@ inductive Ready (x : Instr) (t : SvmState) : Prop
       Block x s input 40 → runIdentity input s = .ok () t → Ready x t
   /-- `Graduate` and `ReserveMarket`, with `Laid` and `Ten`. -/
   | founding {s : SvmState} {arr : UInt64} {n : Nat} {own bound js : List UInt64} :
-      (Sent x 6 30 45 ∧ n = 30 ∨ Sent x 24 10 25 ∧ n = 10) →
+      (Sent x 6 29 45 ∧ n = 29 ∨ Sent x 24 10 25 ∧ n = 10) →
       functionOf x arr s = .ok () t → LpFounded.Accepted s t arr x.programAt n own bound js → Placed x s arr n → Ready x t
   /-- `RedeemResolved`, `SettleFees`, `ClaimFees`, `RequestDeposit`, `RecoverOrphan`, `RequestRedeem`, `CancelLpRequest` and
-      `CollectLpRequest`, with all keys apart that the statements ask for. `p` is the position of the pool. The five values in the
+      `CollectLpRequest`, with all keys apart that the statements ask for. `p` is the position of the pool. The six values in the
       list below are the first byte, the count of accounts, the length of the data, and what fixes which case of
       `LpLeaving.Accepted` it is. -/
   | passing {s : SvmState} {arr p : UInt64} {n : Nat} {own bound js : List UInt64} :
-      (byteArrayRead x.data 0, n, x.data.size, p, own) ∈ [((7 : UInt8), 16, 18, 1, []), (9, 10, 1, 0, []), (10, 5, 1, 0, []),
-        (12, 11, 37, 1, [4]), (15, 13, 1, 0, []), (16, 10, 38, 1, [4]), (22, 11, 1, 1, [5]), (23, 10, 1, 1, [2])] →
+      (byteArrayRead x.data 0, n, x.data.size, p, own, bound) ∈ [((7 : UInt8), 15, 18, 1, [], [2, 3, 4, 7, 9]),
+        (9, 10, 1, 0, [], [1, 2, 4, 6]), (10, 5, 1, 0, [], [1]), (12, 11, 37, 1, [4], [0, 3]), (15, 12, 1, 0, [], [2, 3, 6, 8]),
+        (16, 10, 38, 1, [4], [0, 3]), (22, 10, 1, 1, [4], [6]), (23, 10, 1, 1, [2], [3, 4])] →
       x.metas.length = n → functionOf x arr s = .ok () t →
       LpLeaving.Accepted (roomOf s) s t arr x.programAt n p own bound js → Placed x s arr n → KeyApart s arr p js → Ready x t
   /-- `AssertPortfolio`: portfolio and market are the accounts 0 and 1. -/
   | asserting {s : SvmState} {arr : UInt64} : Sent x 17 2 51 →
       assertPortfolio (role s arr 0) (role s arr 1) x.dataAt s = .ok () t → Placed x s arr 2 → Ready x t
+  /-- `RefreshIfStale`: the market is account 0. -/
+  | refreshing {s : SvmState} {arr : UInt64} : Sent x 25 5 1 → refreshIfStale arr s = .ok () t → Placed x s arr 5 → Ready x t
   /-- `ExecuteLpRequest` for a request to deposit, with its `Entry`. -/
-  | depositing {s : SvmState} {arr : UInt64} : Sent x 21 20 1 →
+  | depositing {s : SvmState} {arr : UInt64} : Sent x 21 19 1 →
       executeLpRequest arr x.programAt s = .ok () t → LpDepositValue.Entry (roomOf s) s arr x.programAt →
-      LpLeaving.Accepted (roomOf s) s t arr x.programAt 20 1 [14] [2, 3, 4, 7, 9, 18, 19] [2, 3, 4, 7, 9, 16, 17, 18, 19] →
-      Placed x s arr 20 → KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19] → Ready x t
+      LpLeaving.Accepted (roomOf s) s t arr x.programAt 19 1 [13] [2, 3, 4, 7, 9, 17, 18] [2, 3, 4, 7, 9, 15, 16, 17, 18] →
+      Placed x s arr 19 → KeyApart s arr 1 [2, 3, 4, 7, 9, 15, 16, 17, 18] → Ready x t
   /-- `ExecuteLpRequest` for a request to redeem, with its `Entry`, the keys of the accounts that are paid and the run. -/
-  | returning {s : SvmState} {arr : UInt64} : Sent x 21 20 1 →
-      LpRequested.Accepted (roomOf s) s t arr x.programAt → Placed x s arr 20 → Ready x t
+  | returning {s : SvmState} {arr : UInt64} : Sent x 21 19 1 →
+      LpRequested.Accepted (roomOf s) s t arr x.programAt → Placed x s arr 19 → Ready x t
 
 /-- An accepted `ExecuteLpRequest`: which of the two statements holds, the stored kind of the request decides. -/
-theorem executing_ready {t : SvmState} (sent : Sent x 21 20 1) (h : executeLpRequest arr x.programAt s = .ok () t)
-    (p : Placed x s arr 20) (a : LpRequested.Apart s arr) : Ready x t := by
+theorem executing_ready {t : SvmState} (sent : Sent x 21 19 1) (h : executeLpRequest arr x.programAt s = .ok () t)
+    (p : Placed x s arr 19) (a : LpRequested.Apart s arr) : Ready x t := by
   have room := p.room
   obtain ⟨keys, payees⟩ := LpRequested.apart_keys a
-  have apart {i : UInt64} {js : List UInt64} (l : i.toNat < 20) (h : js.all (fun j => decide (j.toNat < 20) && j != i &&
-      !((i == 0 && j == 15) || (i == 15 && j == 0))) = true) : KeyApart s arr i js := fun j m e => by
+  have apart {i : UInt64} {js : List UInt64} (l : i.toNat < 19) (h : js.all (fun j => decide (j.toNat < 19) && j != i &&
+      !((i == 0 && j == 14) || (i == 14 && j == 0))) = true) : KeyApart s arr i js := fun j m e => by
     have q := List.all_eq_true.mp h j m
     rw [Bool.and_eq_true, Bool.and_eq_true] at q
     obtain ⟨⟨q1, q2⟩, q3⟩ := q
     rcases a i j l (of_decide_eq_true q1) (fun z => bne_iff_ne.mp q2 z.symm) e with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
       exact absurd q3 (by decide)
-  by_cases k : s.readU8 (role s arr 14 + 88 + Req.kind) = 0
+  by_cases k : s.readU8 (role s arr 13 + 88 + Req.kind) = 0
   · exact .depositing sent h ⟨p.input, p.lengths, p.spaced, by omega, p.program, k, a⟩
       (.execute h k (apart (by decide) (by decide)) (apart (by decide) (by decide)) (apart (by decide) (by decide))) p
       (apart (by decide) (by decide))
@@ -258,6 +261,7 @@ theorem accepted_ready (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x
       (.redeem h (g.apart b (by decide) (by decide))) (g.placed b)
       (g.apart b (by decide) (by decide))
   | assertPortfolio op g => exact .asserting ⟨op, g.all, g.size⟩ h (g.placed b)
+  | refreshIfStale op g => exact .refreshing ⟨op, g.all, g.size⟩ h (g.placed b)
   | executeLpRequest op g =>
     exact executing_ready ⟨op, g.all, g.size⟩ h (g.placed b (by rw [op]; rfl)) (execute_apart g b)
   | cancelLpRequest op g =>

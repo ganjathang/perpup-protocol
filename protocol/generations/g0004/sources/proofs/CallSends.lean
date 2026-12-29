@@ -133,6 +133,8 @@ instance (e v a : UInt64) (w g : UInt8) : Silent (entry e v a w g) := by silent 
 local instance (a i : UInt64) : Reads (acc a i) := by only_reads [acc]
 local instance (p : UInt64) : Reads (rawLoadU8 p) := ⟨fun _ _ _ h => by cases h; rfl⟩
 local instance (p : UInt64) : Reads (rawLoadU64 p) := ⟨fun _ _ _ h => by cases h; rfl⟩
+instance (k : UInt8) : Silent (Policy.adapterMaxAge k) := by silent [Policy.adapterMaxAge]
+local instance (k : UInt8) : Reads (Policy.adapterMaxAge k) := ⟨fun _ _ _ h => by cases h; rfl⟩
 local instance (a : UInt64) : Reads (AccountView.lamports a) := by only_reads [AccountView.lamports]
 
 /-- The places behind the first `n` bytes of the block. -/
@@ -345,8 +347,8 @@ theorem handover_sends {ctx arr : UInt64} (to : Sends Q s 1320 arr 23 30) : Only
   exact called z
 
 theorem init_adapter_sends {ctx arr : UInt64} (to : Sends Q s 800 arr 5 0) : Only Q (callInitAdapter ctx arr) s := by
-  unfold callInitAdapter numberedSeeds
-  simp only [bind_assoc]
+  unfold callInitAdapter numberedSeeds dataAt
+  simp only [bind_assoc, pure_bind]
   refine taken (by decide) fun b t up => ?_
   walk 400
   refine keyed (j := 5) up to fun _ _ z => ?_
@@ -366,6 +368,26 @@ theorem crank_sends {arr : UInt64} (to : Sends Q s 512 arr 5 1) : Only Q (callCr
   refine taken (by decide) fun b t up => ?_
   walk 336
   refine keyed (j := 5) up to fun _ _ z => ?_
+  walk 336
+  exact called z
+
+/-- The part of `refreshIfStale` that calls the price adapter for the account `market`. -/
+def newRound (arr market : UInt64) : SolanaM Unit := do
+  let buf ← stackAlloc 512
+  entry (buf + 40) (buf + 104) (← acc arr 2) 0 0
+  entry (buf + 56) (buf + 160) market 1 0
+  entry (buf + 72) (buf + 216) (← acc arr 4) 0 0
+  entry (buf + 88) (buf + 272) (← acc arr 1) 0 0
+  storeU8 buf 336 1
+  writeInstruction buf (← keyAt arr 3) (buf + 40) 4 (buf + 336) 1
+  let rc ← sysInvokeSignedC buf (buf + 104) 4 0 0
+  SolanaM.require (rc == 0) rc
+
+theorem new_round_sends {arr market : UInt64} (to : Sends Q s 512 arr 3 1) : Only Q (newRound arr market) s := by
+  unfold newRound
+  refine taken (by decide) fun b t up => ?_
+  walk 336
+  refine keyed (j := 3) up to fun _ _ z => ?_
   walk 336
   exact called z
 
@@ -396,10 +418,12 @@ theorem close_receiver_sends {ctx arr : UInt64} (to : Sends Q s 448 arr 3 9) : O
   walk 256
   exact called z
 
-theorem init_matcher_sends {ctx arr values : UInt64} (to : Sends Q s 640 arr 6 0) : Only Q (callInitMatcher ctx arr values) s := by
+theorem init_matcher_sends {ctx arr values : UInt64} (to : Sends Q s 672 arr 6 0) : Only Q (callInitMatcher ctx arr values) s := by
   unfold callInitMatcher matcherSeeds dataAt
   simp only [bind_assoc, pure_bind]
   refine taken (by decide) fun b t up => ?_
+  walk 200
+  refine behind Off.listed fun _ _ => ?_
   walk 200
   refine behind Off.listed fun _ _ => ?_
   walk 200
@@ -407,8 +431,12 @@ theorem init_matcher_sends {ctx arr values : UInt64} (to : Sends Q s 640 arr 6 0
   walk 200
   exact called z
 
-theorem create_market_sends {arr keys maxOi fee : UInt64} (to : Sends Q s 736 arr 8 2) : Only Q (callCreateMarket arr keys maxOi fee) s := by
+theorem create_market_sends {arr keys maxOi c : UInt64} (to : Sends Q s 736 arr 8 2) : Only Q (callCreateMarket arr keys maxOi c) s := by
   unfold callCreateMarket
+  refine only_bind ((quiet _ _).only _) fun _ _ h => ?_
+  obtain ⟨-, rfl⟩ := load64_ok.mp h
+  refine only_bind ((quiet _ _).only _) fun _ _ h => ?_
+  obtain ⟨-, rfl⟩ := load64_ok.mp h
   refine taken (by decide) fun b t up => ?_
   walk 328
   refine behind Off.listed fun _ _ => ?_
