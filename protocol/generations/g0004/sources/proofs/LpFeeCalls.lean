@@ -6,7 +6,7 @@
   that goes out, with its accounts and its amount, and which accounts it leaves as they were. What the order leaves alone
   follows from the accounts that it names as writable (`CallRules.Frames`); nothing else is assumed about Core.
 -/
-import PerpUpG0004.LpCollected
+import PerpUpG0004.LpAccounts
 import PerpUpG0004.Wrapper.LpSettle
 
 set_option autoImplicit false
@@ -355,7 +355,7 @@ theorem refresh_runs {block : UInt64} {s : SvmState} (b : Block s block) (room :
 /-- **What a refresh leaves alone**, without a word about what it does to portfolio and market. In an accepted run, if the
     state records the lengths of DEX, portfolio and market (`Sized`), every account at `x` that lies beside them keeps its
     header, except the lamports, and the first 4,104 bytes of its data. If the order names it, this needs that its key is
-    not that of the portfolio or of the market. So the whole pool record stays, and every escrow, request, lot and epoch record. -/
+    not that of the portfolio or of the market. So the whole pool record stays, and every escrow and every request. -/
 theorem refresh_keeps {block x : UInt64} {s t : SvmState} {u : Unit} {big : UInt64 → Nat} (b : Block s block) (room : 400 ≤ s.stackSp.toNat)
     (run : callRefresh block s = .ok u t) (lens : ∀ i ∈ [Blk.dex, Blk.portfolio, Blk.market], Sized big s (acct s block i))
         (ax : Account x)

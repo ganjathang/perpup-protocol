@@ -2,14 +2,13 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  The first three instructions that pass by the locked shares: what an accepted run of `SettleFees`, `ClaimFees` and
+  What an accepted run of `SettleFees`, `ClaimFees` and
   `CollectLpRequest` leaves alone. One statement serves all three (`Passes`): the pool keeps its header and every word but its
   counters of fees and requests, and every account of the instruction keeps its bytes unless it is the pool, a request that the
   run closes, or one of the listed accounts that an order names as writable.
 
   The stages of a run compose (`Goes`), so that an instruction is the sequence of its writes and calls.
 -/
-import PerpUpG0004.LpBank
 import PerpUpG0004.LpRequestSteps
 import PerpUpG0004.LpExecuteSteps
 
@@ -18,44 +17,39 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpPassing
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
-open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpCohortStages
-open PerpUpG0004.LpCollected (role)
+open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpStages
+open PerpUpG0004.LpAccounts (role nameOf)
 open PerpUpG0004.LpCreated (Lets)
-open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.LpRedeemed (Heading heading_of)
 open PerpUpG0004.CallRules (KeyApart address_same frames_call steady_call asks_writes)
-open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots Beside Plain Harmless LockMark)
+open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots Beside)
 
 /-! ### A stretch of a run, with its pool -/
 
 /-- The words of the pool that these instructions keep: all of the first 4,104 bytes but the carry (496), the amounts of the
     treasury and the ownerless amount (536 to 559), the pending and owed amounts of requests (560 to 591) and what is held for the
-    treasury (624). The locked shares (504), the epoch (512) and the unpaid amount (608) are kept. -/
+    treasury (624). The three reserved words (504, 512 and 608) are kept. -/
 def Kept (q : UInt64) : Prop := q.toNat + 8 ≤ 496 ∨ 504 ≤ q.toNat ∧ q.toNat + 8 ≤ 536 ∨ 592 ≤ q.toNat ∧ q.toNat + 8 ≤ 624 ∨
   632 ≤ q.toNat ∧ q.toNat ≤ 4096
 
 theorem Kept.small {q : UInt64} (h : Kept q) : q.toNat ≤ 4096 := by unfold Kept at h; omega
 
 /-- From `s` to `t` the used stack is kept, only accounts of `V` are written (`Lets`), and the pool at `p` keeps its header, but
-    for the lamports, and its `Kept` words. The stretch itself makes at most accounts of `D` a lot or an epoch record. -/
-structure Goes (k : Nat) (room : UInt64 → Nat) (K V : UInt64 → Prop) (p : UInt64) (s t : SvmState)
-    (D : UInt64 → Prop := fun _ => False) : Prop where
+    for the lamports, and its `Kept` words. -/
+structure Goes (k : Nat) (room : UInt64 → Nat) (K V : UInt64 → Prop) (p : UInt64) (s t : SvmState) : Prop where
   ran : Ran k s t
-  lets : Lets room K V s t D
+  lets : Lets room K V s t
   head : Heading p s t
   words : ∀ q, Kept q → t.readU64 (p + 88 + q) = s.readU64 (p + 88 + q)
 
 section
-variable {j k : Nat} {room : UInt64 → Nat} {K V D E : UInt64 → Prop} {p : UInt64} {s t u : SvmState}
+variable {j k : Nat} {room : UInt64 → Nat} {K V : UInt64 → Prop} {p : UInt64} {s t u : SvmState}
 
-theorem Goes.trans (a : Goes j room K V p s t D) (b : Goes k room K V p t u D) (sub : ∀ y, V y → K y) :
-    Goes (j + k) room K V p s u D :=
+theorem Goes.trans (a : Goes j room K V p s t) (b : Goes k room K V p t u) (sub : ∀ y, V y → K y) :
+    Goes (j + k) room K V p s u :=
   ⟨a.ran.trans b.ran, a.lets.trans b.lets sub, a.head.trans b.head, fun q h => (b.words q h).trans (a.words q h)⟩
 
-theorem Goes.wide (a : Goes j room K V p s t D) (h : j ≤ k) : Goes k room K V p s t D := ⟨Ran.wide a.ran h, a.lets, a.head, a.words⟩
-
-theorem Goes.allow (a : Goes k room K V p s t D) (h : ∀ y, D y → E y) : Goes k room K V p s t E :=
-  ⟨a.ran, a.lets.allow h, a.head, a.words⟩
+theorem Goes.wide (a : Goes j room K V p s t) (h : j ≤ k) : Goes k room K V p s t := ⟨Ran.wide a.ran h, a.lets, a.head, a.words⟩
 
 /-- The pool as a whole stays. -/
 theorem Goes.same (ran : Ran k s t) (lets : Lets room K V s t) (h : Same p s t) (a : Account p) : Goes k room K V p s t :=
@@ -72,10 +66,8 @@ theorem Goes.put (housed : Housed room K s) (kp : K p) (vp : V p) {o v : UInt64}
   have a := housed.accounts p kp
   have f := field_at a l
   have a1 := a.1; have a2 := a.2
-  have first := other_word s (o := o) (q := 0) (v := v) a l (by decide) (d 0 (.inl (by decide)))
-  rw [UInt64.add_zero] at first
   exact ⟨((Uses.refl s).ran).wrote (wrote64 s (by omega)) (by omega),
-    Lets.data housed kp vp rfl (fun b h => write_far s a l h) (.inl (.inl first)),
+    Lets.data housed kp vp rfl (fun b h => write_far s a l h),
     fun b x y _ => write_far s a l (.inl (by omega)), fun q h => other_word s a l h.small (d q h)⟩
 
 /-- One order that went out. The key of the pool is none of those that it names as writable. -/
@@ -83,7 +75,7 @@ theorem Goes.sent {o : Order} (h : Sent k o s t) (housed : Housed room K s) (kp 
     (writes : ∀ a ∈ o.accounts, a.2.1 ≠ 0 → V a.1)
     (away : ∀ a ∈ o.accounts, a.2.1 ≠ 0 → readPubkey s (p + 8) ≠ readPubkey s (a.1 + 8)) : Goes k room K V p s t := by
   have a := housed.accounts p kp
-  have l := Lets.sent (W := Written o) (D := fun _ => False) h housed sub fun a m w => ⟨a, m, w, rfl⟩
+  have l := Lets.sent (W := Written o) h housed sub fun a m w => ⟨a, m, w, rfl⟩
   exact .same h.ran (Lets.sent h housed sub writes) (l.spares p a (fun y m => housed.beside y p m kp)
     fun _ y ⟨b, m, w, e⟩ => e ▸ away b m w) a
 
@@ -100,13 +92,13 @@ theorem Goes.fees {block status reward lp buffer : UInt64} (f : Fees block s t s
   have a := housed.accounts _ p0
   rcases f with ⟨-, rfl⟩ | ⟨-, -, setting, c, k⟩
   · exact .same (Ran.wide (Uses.refl _).ran (Nat.zero_le _)) (Lets.low housed rfl fun _ _ => rfl) (Same.refl _ _) a
-  obtain ⟨there, still, -, plain⟩ := c.steady K mine room housed
+  obtain ⟨there, still, -⟩ := c.steady K mine room housed
   have b := k room (fun i m => housed.sized _ (mine i m)) ⟨fun i mi j mj => housed.beside _ _ (mine i mi) (mine j mj), kp, km, kf⟩
   have far {x : UInt64} (d : Aside (acct s block Blk.pool) x) (n : x ≠ acct s block Blk.pool) :
       Same x s (booked s (acct s block Blk.pool) reward) := fun y h => booked_far s a (inside_far d n h)
   have pool := b.spares _ a (fun i m => housed.beside _ _ (mine i m) p0) fun _ => kp
   refine ⟨c.ran, ⟨setting, fun y m => address_same (housed.accounts y m) (still y m (housed.accounts y m)), fun x ax bx keys => ?_,
-    there, fun U x m _ => plain U x m⟩, Heading.trans (fun y l r _ => booked_far s a (.inl r)) (heading_of pool), fun q h => ?_⟩
+    there⟩, Heading.trans (fun y l r _ => booked_far s a (.inl r)) (heading_of pool), fun q h => ?_⟩
   · refine (far (bx _ p0).1 fun e => ?_).trans (b.spares x ax (fun i m => bx _ (mine i m)) fun m j mj => ?_)
     · exact keys (e ▸ p0) _ (writes Blk.pool (by simp)) (by rw [e])
     · obtain ⟨i, mi, e⟩ := List.mem_map.mp m
@@ -208,19 +200,21 @@ theorem transfer_sent {token source dest pool args : UInt64} {s t : SvmState} (h
 
 /-- What an accepted instruction with `n` accounts leaves alone. The pool is at position `p`; `own` are the positions of the
     requests that it closes and `js` those of the accounts that an order names as writable. An account keeps the bytes `Inside`
-    it if its key is none of theirs. And the instruction itself makes no account a lot or an epoch record, but one of `own` that
-    is a lot afterwards: any other that is none at the entry is none at the exit, if no call makes it one (`Harmless`). -/
+    it if its key is none of theirs. -/
 structure Passes (s t : SvmState) (arr : UInt64) (n : Nat) (p : UInt64) (own js : List UInt64) : Prop where
   head : Heading (role s arr p) s t
   words : ∀ q, Kept q → t.readU64 (role s arr p + 88 + q) = s.readU64 (role s arr p + 88 + q)
   spares : ∀ i : UInt64, i.toNat < n → nameOf s arr i ≠ nameOf s arr p → (∀ j ∈ own, nameOf s arr i ≠ nameOf s arr j) →
     (∀ j ∈ js, nameOf s arr i ≠ nameOf s arr j) → Same (role s arr i) s t
-  plain : ∀ (U : Pubkey) (i : UInt64), i.toNat < n →
-    (∀ j ∈ own, t.readU64 (role s arr j + 88) = lotMagic → role s arr i ≠ role s arr j) →
-    Harmless U (Slots s arr n) s (role s arr i) → Plain U s (role s arr i) → Plain U t (role s arr i)
 
 /-- The accounts that a stretch of the instruction may write: the pool and those at `js`. -/
 def Opens (s : SvmState) (arr p : UInt64) (js : List UInt64) (y : UInt64) : Prop := y = role s arr p ∨ ∃ j ∈ js, y = role s arr j
+
+theorem opens_slots {n : Nat} {p : UInt64} {js : List UInt64} {s : SvmState} {arr : UInt64} (l : p.toNat < n)
+    (lj : ∀ j ∈ js, j.toNat < n) : ∀ y, Opens s arr p js y → Slots s arr n y := by
+  rintro y (rfl | ⟨j, m, rfl⟩)
+  · exact ⟨p, l, rfl⟩
+  · exact ⟨j, lj j m, rfl⟩
 
 theorem Goes.passes {k n : Nat} {room : UInt64 → Nat} {s t : SvmState} {arr p : UInt64} {js : List UInt64} (i : Input s arr n)
     (spaced : Spaced room s arr n) (h : Goes k room (Slots s arr n) (Opens s arr p js) (role s arr p) s t) :
@@ -228,7 +222,7 @@ theorem Goes.passes {k n : Nat} {room : UInt64 → Nat} {s t : SvmState} {arr p 
   ⟨h.head, h.words, fun x l a _ b => h.lets.spares _ (i.acc x l) (fun y ⟨j, lj, e⟩ => e ▸ spaced j x lj l) fun _ y m => by
     rcases m with rfl | ⟨j, mj, rfl⟩
     · exact a
-    · exact b j mj, fun U x l _ => h.lets.plain U _ ⟨x, l, rfl⟩ id⟩
+    · exact b j mj⟩
 
 /-! ### Steps of an accepted run that change nothing -/
 
@@ -322,7 +316,7 @@ theorem payment_uses {block p program : UInt64} {u : Unit} {s t : SvmState} (h :
     (room : 184 ≤ s.stackSp.toNat) : Uses 184 s t := by
   steps [paymentBindings, acc_ok, keyAt, key_ok, requireQuoteMint, requireTokenProgram, requireCore, is_ok] at h
   obtain ⟨_, v, d, -, -, -, -, -, -, -, same⟩ := h
-  rw [same]; exact LpCohortCalls.address_uses d room
+  rw [same]; exact LpPoolBlock.address_uses d room
 
 /-- The offsets of the block and the positions whose accounts `settleFeesAlone` puts there. -/
 def places : List (UInt64 × UInt64) := [(88, 9), (80, 8), (72, 7), (64, 6), (56, 5), (48, 4), (40, 3), (24, 2), (16, 1), (0, 0)]
@@ -936,14 +930,7 @@ theorem collect_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → 
   refine ⟨isPool, asksS, shut, fun j m => ?_, g8.head.trans (heading_of pool), fun q h => (pool.word p1 h.small).trans
       (g8.words q h),
     fun j l x y z => (g8.spares j l x (fun _ m => absurd m List.not_mem_nil) z).trans
-      (stays j l fun e => y 2 (by simp) (by unfold nameOf; rw [e])), fun U j l _ fair q => by
-      by_cases e : role s arr j = role s arr 2
-      · rw [e]; exact Plain.closed (a 2 (by decide)) fun y m => shut y (.inr ⟨m.1, by
-          have m1 : (role s arr 2).toNat + 80 ≤ y.toNat := m.1
-          have m2 : y.toNat < (role s arr 2).toNat + 88 := m.2
-          change y.toNat < (role s arr 2).toNat + 296
-          omega⟩)
-      · exact (g8.plain U j l (fun _ m => absurd m List.not_mem_nil) fair q).same (a j l) (stays j l e)⟩
+      (stays j l fun e => y 2 (by simp) (by unfold nameOf; rw [e]))⟩
   rcases sent_from m with ⟨n, rfl | rfl⟩ | ⟨n, rfl | rfl⟩
   · exact .inl (by simp)
   · exact .inr (owner ▸ (good1 n).back u n5)

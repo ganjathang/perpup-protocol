@@ -2,9 +2,8 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  `RedeemResolved` and `RecoverOrphan` pass by the locked shares as well. Both claim the pool's leg in a resolved market, settle
-  the fees and pay out of the capital of the pool; `RedeemResolved` burns shares of the holder besides. Neither writes a lot, the
-  count of locked shares, the epoch, the unpaid amount or the release escrow.
+  What `RedeemResolved` and `RecoverOrphan` write. Both claim the pool's leg in a resolved market, settle the fees and pay out of the
+  capital of the pool; `RedeemResolved` burns shares of the holder besides.
 -/
 import PerpUpG0004.LpCancelled
 
@@ -13,11 +12,10 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpTerminal
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
-open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpCohortCalls PerpUpG0004.LpCohortStages
+open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpPoolBlock PerpUpG0004.LpStages
 open PerpUpG0004.LpPassing
-open PerpUpG0004.LpCollected (role)
+open PerpUpG0004.LpAccounts (role nameOf)
 open PerpUpG0004.LpCreated (Lets)
-open PerpUpG0004.LpBank (nameOf)
 open PerpUpG0004.LpRedeemed (Heading heading_of)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots housed_slots)
@@ -235,8 +233,8 @@ theorem orphan_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → N
   have p0 : Account (role s arr 0) := i.acc 0 (by decide)
   unfold recoverOrphan at run
   obtain ⟨v, s0, al, a1⟩ := bind_ok.mp run
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
-  have n72 : PoolVal.block.toNat = 72 := rfl
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+  have n56 : PoolVal.block.toNat = 56 := rfl
   obtain ⟨_, _, bw, a2⟩ := bind_ok.mp a1
   obtain rfl := (block_writable bw).symm
   have a3 := past_acc a2
@@ -265,7 +263,7 @@ theorem orphan_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → N
     · exact sl 0 (by decide)
     · exact sl j (by simp only [List.mem_cons, List.not_mem_nil, or_false] at m; rcases m with rfl | rfl | rfl | rfl <;> decide)
   have g1 : Goes 440 room (Slots s arr 13) (Opens s arr 0 [2, 3, 6, 8]) (role s arr 0) s z2 :=
-    .uses ub ((setting_ok bb).trans ((setting_ok pl).trans (setting_ok al))) (housed_slots i spaced lens) top p0
+    .uses (ub.more (by omega)) ((setting_ok bb).trans ((setting_ok pl).trans (setting_ok al))) (housed_slots i spaced lens) top p0
   have wr (j : UInt64) (m : j ∈ [(2 : UInt64), 3, 6, 8]) : Opens s arr 0 [2, 3, 6, 8] (role s arr j) := .inr ⟨j, m, rfl⟩
   have g3 := claimed_from i g1 sl (fun j m => by
     rcases List.mem_cons.mp m with rfl | m
@@ -438,7 +436,7 @@ theorem owned_before {k n : Nat} {room : UInt64 → Nat} {s z : SvmState} {arr p
     · exact np
     · exact fun e => w ⟨j, m, e⟩
   exact .inl ⟨(keep.key (i.acc x lx) (o := 40) (by decide)).symm.trans own.1,
-    (LpCollected.name_at keep (i.acc x lx) (by decide)).symm.trans own.2⟩
+    (LpAccounts.name_at keep (i.acc x lx) (by decide)).symm.trans own.2⟩
 
 theorem block_behind {s : SvmState} {arr : UInt64} (i : Input s arr 16) : Block s (arr + 8) := block_of (behind i (by decide)).1
 
@@ -497,9 +495,7 @@ theorem redeemer_ok {arr data program p : UInt64} {s t : SvmState} (i : Input s 
   obtain ⟨status, _, km, c3⟩ := bind_ok.mp c2
   obtain rfl := (reads km).symm
   obtain ⟨late, c4⟩ := past_require c3
-  have c5 := past_load c4
-  have c6 := (past_require c5).2
-  obtain ⟨rfl, rfl⟩ := pure_ok.mp c6
+  obtain ⟨rfl, rfl⟩ := pure_ok.mp c4
   exact ⟨rfl, u, (setting_ok bb).trans (setting_ok pl), isPool, ⟨signed, quote⟩, ⟨(k yes).1, (k yes).2.2.2.trans named⟩, status, km,
     of_decide_eq_true late⟩
 
@@ -541,7 +537,7 @@ theorem swept_goes {arr data program p : UInt64} {s z1 z2 z3 : SvmState} {room :
     · rw [eb 8 (by decide)]; exact wr 9 (by simp)) sub cl sf known3 late (by omega) kp' km' kf'
 
 /-- **`RedeemResolved`** writes share mint, market, portfolio, fee escrow, vault, the holder's shares (14) and the destination
-    (15), and counters of the pool. It requires that no share is locked. -/
+    (15), and counters of the pool. -/
 theorem terminal_pass {arr data program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 16)
     (stack : 8192 ≤ s.stackSp.toNat) (run : redeemResolved arr data program s = .ok () t) (spaced : Spaced room s arr 16)
     (lens : Lengths room s arr 16) (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 14, 15]) (km : KeyApart s arr 3 [4, 7, 9])
@@ -579,8 +575,8 @@ theorem terminal_pass {arr data program : UInt64} {s t : SvmState} {room : UInt6
   have a6 := (past_require a5).2
   obtain ⟨v, z4, al, a7⟩ := bind_ok.mp a6
   have q3 := g3.ran.room; have q3' := g3.ran.low
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
-  have n72 : PoolVal.block.toNat = 72 := rfl
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+  have n56 : PoolVal.block.toNat = 56 := rfl
   have g4 := g3.trans (.uses us (setting_ok al) g3.lets.housed (by omega) (by rw [e0]; exact i.acc 1 (by decide))) (sub (small rfl))
   have q4 := g4.ran.room; have q4' := g4.ran.low
   obtain ⟨_, z5, rv, a8⟩ := bind_ok.mp a7

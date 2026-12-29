@@ -2,11 +2,10 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  What the Verifier's checks of a graduation say of the shares of the new pool: the pool record belongs to the program that
-  the release names, no share is locked, the lock epoch is zero, nothing is unpaid, and the release escrow that the record
-  names is an empty token account. The offsets of the Verifier are those of the Wrapper.
+  What the Verifier's checks of a graduation say of the new pool: its record belongs to the program that the release names, its
+  three reserved words are zero, and the release escrow that the record names is an empty token account. The offsets of the Verifier are those of the Wrapper.
 -/
-import PerpUpG0004.LpCollected
+import PerpUpG0004.LpAccounts
 import PerpUpG0004.Verifier.Pool
 
 set_option autoImplicit false
@@ -59,11 +58,10 @@ theorem zero_ok {p n e : UInt64} {u : Unit} {s t : SvmState} (h : requireZero p 
   obtain ⟨v, w, l, z, rfl⟩ := h
   exact ⟨loop_same l, fun j b => (loop_zero l (eq_of_beq z)).2 j (Nat.zero_le _) b⟩
 
-/-- **No locked share, epoch zero, nothing unpaid.** `l` is the place of the pool's data; the three offsets are the Wrapper's
-    `lockedShares`, `lockEpoch` and `settledUnpaid`. -/
+/-- **The reserved words are zero.** `l` is the place of the pool's data. -/
 theorem zeros_ok {l : UInt64} {u : Unit} {s t : SvmState} (h : checkPoolZeros l s = .ok u t) :
-    s.readU64 (l + Wrapper.Pool.lockedShares) = 0 ∧ s.readU64 (l + Wrapper.Pool.lockEpoch) = 0 ∧
-      s.readU64 (l + Wrapper.Pool.settledUnpaid) = 0 := by
+    s.readU64 (l + Wrapper.Pool.reserved504) = 0 ∧ s.readU64 (l + Wrapper.Pool.reserved512) = 0 ∧
+      s.readU64 (l + Wrapper.Pool.reserved608) = 0 := by
   steps [checkPoolZeros] at h
   obtain ⟨-, _, _, a, _, _, b, c⟩ := h
   obtain ⟨rfl, za⟩ := zero_ok a

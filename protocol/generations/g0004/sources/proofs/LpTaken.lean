@@ -14,10 +14,9 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpTaken
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper
-open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpCohortCalls PerpUpG0004.LpPassing
+open PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled PerpUpG0004.LpPoolBlock PerpUpG0004.LpPassing
 open PerpUpG0004.LpAsked
-open PerpUpG0004.LpCollected (role held)
-open PerpUpG0004.LpBank (nameOf)
+open PerpUpG0004.LpAccounts (role held nameOf)
 open PerpUpG0004.LpTokens (Exact Placement Alone transfer_moves)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Housed Same Spaced Lengths Slots Beside housed_slots)
@@ -164,9 +163,11 @@ def depositFirst (arr data program : UInt64) : SolanaM (UInt64 × UInt64) := do
 /-- `requestRedeem` up to the transfer. It returns the block of the request and the shares. -/
 def redeemFirst (arr data program : UInt64) : SolanaM (UInt64 × UInt64) := do
   let w ← redeemHead arr data program
-  redeemOpen arr data w.1 w.2.1 (!(w.2.2 &&& flagNoLock == 0))
   let shares ← loadU64 data 1
-  pure (w.2.1, shares)
+  raise (w.1 + Pool.pendingRedeemShares) shares
+  requireFunded (← acc arr 4) (← loadU64 data 30)
+  createRequest w.2
+  pure (w.2, shares)
 
 /-- `whole` is `first`, then the transfer, then the writing of the request, and nothing else. -/
 def InParts (whole : SolanaM Unit) (first : SolanaM (UInt64 × UInt64)) (arr token mint : UInt64) : Prop :=
@@ -183,18 +184,18 @@ theorem redeem_parts (arr data program : UInt64) :
     InParts (requestRedeem arr data program) (redeemFirst arr data program) arr 8 7 := by
   unfold InParts redeemFirst redeemHead sendAsset
   rw [redeem_split]
-  unfold redeemRest redeemEnd
+  unfold redeemEnd
   simp only [bind_assoc, pure_bind]
 
 /-- What holds of an accepted run in its three parts: `first` from the entry `s` to `z`, the transfer from `z` to `y`, the writing
     of the request from `y` to the exit `t`. -/
-structure Passed (first : SolanaM (UInt64 × UInt64)) (s z y t : SvmState) (arr b token mint sys amount : UInt64) : Prop where
+structure Passed (first : SolanaM (UInt64 × UInt64)) (s z y t : SvmState) (arr b token mint sys amount : UInt64) (n : Nat) : Prop where
   opened : first s = .ok (b, amount) z
   sent : sendAsset arr token mint amount z = .ok () y
   written : writeRequest b y = .ok () t
   /-- The transfer names the accounts of the entry, which have the keys of the entry when it goes out. -/
   order : Carried ⟨role s arr token, role s arr 5, role s arr mint, role s arr 3, role s arr 0, amount⟩ 376 z y
-  names : ∀ j : UInt64, j.toNat < 11 → readPubkey z (role s arr j + 8) = nameOf s arr j
+  names : ∀ j : UInt64, j.toNat < n → readPubkey z (role s arr j + 8) = nameOf s arr j
   programs : nameOf s arr token = tokenProgram ∧ nameOf s arr sys = ⟨0, 0, 0, 0⟩
   /-- The calls of the whole run: some to the account `sys`, the System program, and then this transfer as the last one. -/
   calls : ∃ l call m, t.cpiTrace = s.cpiTrace ++ l ++ [call] ∧ (∀ inv ∈ l, inv.progKeyPtr = role s arr sys + 8) ∧
@@ -206,36 +207,40 @@ structure Passed (first : SolanaM (UInt64 × UInt64)) (s z y t : SvmState) (arr 
     than the System program is one accepted transfer of `amount` from account 5 to account 3, signed by the user, account 0.
     Neither of the two accounts changes before or after it. With the premise about the Token program, the first has lost
     the amount and the second has it. -/
-def Taken (whole : SolanaM Unit) (first : SolanaM (UInt64 × UInt64)) (s t : SvmState) (arr token mint sys amount : UInt64) : Prop :=
-  InParts whole first arr token mint ∧ (∃ b z y, Passed first s z y t arr b token mint sys amount) ∧
+def Taken (whole : SolanaM Unit) (first : SolanaM (UInt64 × UInt64)) (s t : SvmState) (arr token mint sys amount : UInt64) (n : Nat) : Prop :=
+  InParts whole first arr token mint ∧ (∃ b z y, Passed first s z y t arr b token mint sys amount n) ∧
     (Exact s.cpiHandler → (held s (role s arr 5)).toNat = (held t (role s arr 5)).toNat + amount.toNat ∧
       (held t (role s arr 3)).toNat = (held s (role s arr 3)).toNat + amount.toNat)
 
 /-- The end of both runs, from the state `z` behind the creation of the request. -/
 theorem taken {whole : SolanaM Unit} {first : SolanaM (UInt64 × UInt64)} {k : Nat} {s z t : SvmState}
     {arr token mint sys amount b : UInt64} {f : UInt64 → UInt64} {js : List UInt64}
-    {room : UInt64 → Nat} {D : UInt64 → Prop} (i : Input s arr 11) (spaced : Spaced room s arr 11)
-    (g : Goes k room (Slots s arr 11) (Opens s arr 1 js) (role s arr 1) s z D) (stack : k + 376 ≤ s.stackSp.toNat)
+    {room : UInt64 → Nat} {c : Nat} (big : 5 < c) (i : Input s arr c) (spaced : Spaced room s arr c)
+    (g : Goes k room (Slots s arr c) (Opens s arr 1 js) (role s arr 1) s z) (stack : k + 376 ≤ s.stackSp.toNat)
     (n : Note f b z noted) (fr : f Ask.request = role s arr 4)
-    (fs : ∀ o ∈ [Ask.pool, Ask.user, Ask.quoteAcc, Ask.shareAcc], Slots s arr 11 (f o))
+    (fs : ∀ o ∈ [Ask.pool, Ask.user, Ask.quoteAcc, Ask.shareAcc], Slots s arr c (f o))
     (parts : InParts whole first arr token mint) (begun : first s = .ok (b, amount) z) (calls : Toward (role s arr sys) s z)
     (run : (sendAsset arr token mint amount >>= fun _ => writeRequest b) z = .ok () t) (system : nameOf s arr sys = ⟨0, 0, 0, 0⟩)
-    (lt : token.toNat < 11) (lm : mint.toNat < 11) (name : nameOf s arr token = tokenProgram) (four : (4 : UInt64) ∈ js)
+    (lt : token.toNat < c) (lm : mint.toNat < c) (name : nameOf s arr token = tokenProgram) (four : (4 : UInt64) ∈ js)
     (k5 : KeyApart s arr 5 (1 :: js)) (k3 : KeyApart s arr 3 (1 :: js)) (p5 : KeyApart s arr 5 [mint, 3, 0])
-    (p3 : KeyApart s arr 3 [mint, 0]) : Taken whole first s t arr token mint sys amount := by
+    (p3 : KeyApart s arr 3 [mint, 0]) : Taken whole first s t arr token mint sys amount c := by
+  have c0 : (0 : UInt64).toNat < c := by have : (0 : UInt64).toNat = 0 := rfl; omega
+  have c3 : (3 : UInt64).toNat < c := by have : (3 : UInt64).toNat = 3 := rfl; omega
+  have c4 : (4 : UInt64).toNat < c := by have : (4 : UInt64).toNat = 4 := rfl; omega
+  have c5 : (5 : UInt64).toNat < c := big
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have r := g.ran.room; have r' := g.ran.low
-  have a (j : UInt64) (l : j.toNat < 11) : Account (role s arr j) := i.acc j l
-  have sl (j : UInt64) (l : j.toNat < 11) : Slots s arr 11 (role s arr j) := ⟨j, l, rfl⟩
-  have nm (j : UInt64) (l : j.toNat < 11) : readPubkey z (role s arr j + 8) = nameOf s arr j := g.lets.names _ (sl j l)
-  have before (x : UInt64) (l : x.toNat < 11) (q : KeyApart s arr x (1 :: js)) : Same (role s arr x) s z :=
+  have a (j : UInt64) (l : j.toNat < c) : Account (role s arr j) := i.acc j l
+  have sl (j : UInt64) (l : j.toNat < c) : Slots s arr c (role s arr j) := ⟨j, l, rfl⟩
+  have nm (j : UInt64) (l : j.toNat < c) : readPubkey z (role s arr j + 8) = nameOf s arr j := g.lets.names _ (sl j l)
+  have before (x : UInt64) (l : x.toNat < c) (q : KeyApart s arr x (1 :: js)) : Same (role s arr x) s z :=
     g.lets.spares _ (a x l) (fun y ⟨j, lj, e⟩ => e ▸ spaced j x lj l) fun _ y m => by
       rcases m with rfl | ⟨j, mj, rfl⟩
       · exact q 1 (by simp)
       · exact q j (by simp [mj])
   obtain ⟨_, y, went, w⟩ := bind_ok.mp run
-  have to (j : UInt64) (l : j.toNat < 11) : z.readU64 (arr + 8 * j) = role s arr j := i.same g.ran j l
+  have to (j : UInt64) (l : j.toNat < c) : z.readU64 (arr + 8 * j) = role s arr j := i.same g.ran j l
   have tr := went
   unfold sendAsset at tr
   have tr := past_acc tr
@@ -243,46 +248,46 @@ theorem taken {whole : SolanaM Unit} {first : SolanaM (UInt64 × UInt64)} {k : N
   have tr := past_acc tr
   have tr := past_acc tr
   have tr := past_acc tr
-  rw [to token lt, to 5 (by decide), to mint lm, to 3 (by decide), to 0 (by decide)] at tr
-  obtain ⟨c, call, m, one, ask⟩ := checked_carried tr (by omega) (by omega) (a 5 (by decide)) (a mint lm) (a 3 (by decide)) (a 0 (by decide))
-  have sent := checked_sent tr (by omega) (by omega) (a 5 (by decide)) (a mint lm) (a 3 (by decide)) (a 0 (by decide))
-  obtain ⟨wr, -⟩ := request_written w (n.ran sent.ran) (fr ▸ a 4 (by decide)) fun o m =>
-    ⟨g.lets.housed.accounts _ (fs o m), fr ▸ (g.lets.housed.beside _ _ (sl 4 (by decide)) (fs o m)).1⟩
+  rw [to token lt, to 5 c5, to mint lm, to 3 c3, to 0 c0] at tr
+  obtain ⟨went', call, m, one, ask⟩ := checked_carried tr (by omega) (by omega) (a 5 c5) (a mint lm) (a 3 c3) (a 0 c0)
+  have sent := checked_sent tr (by omega) (by omega) (a 5 c5) (a mint lm) (a 3 c3) (a 0 c0)
+  obtain ⟨wr, -⟩ := request_written w (n.ran sent.ran) (fr ▸ a 4 c4) fun o m =>
+    ⟨g.lets.housed.accounts _ (fs o m), fr ▸ (g.lets.housed.beside _ _ (sl 4 c4) (fs o m)).1⟩
   rw [fr] at wr
-  have a4 := a 4 (by decide)
+  have a4 := a 4 c4
   have e88 : (role s arr 4 + 88).toNat = (role s arr 4).toNat + 88 := plus (n := 88) (by have := a4.2; simp; omega)
-  have after (x : UInt64) (l : x.toNat < 11) (q : KeyApart s arr x (1 :: js)) : Same (role s arr x) y t := fun u m => by
+  have after (x : UInt64) (l : x.toNat < c) (q : KeyApart s arr x (1 :: js)) : Same (role s arr x) y t := fun u m => by
     refine wr.mem u ?_
     have m1 := m.1; have m2 := m.2.1
-    have far : Aside (role s arr 4) (role s arr x) := (spaced 4 x (by decide) l).1
+    have far : Aside (role s arr 4) (role s arr x) := (spaced 4 x c4 l).1
     rcases far with e | d | d
     · exact absurd (congrArg (fun v => readPubkey s (v + 8)) (Eq.symm e)) (q 4 (by simp [four]))
     · omega
     · omega
-  have b5 := before 5 (by decide) k5; have b3 := before 3 (by decide) k3
-  have c5 := after 5 (by decide) k5; have c3 := after 3 (by decide) k3
+  have b5 := before 5 c5 k5; have b3 := before 3 c3 k3
+  have d5 := after 5 c5 k5; have d3 := after 3 c3 k3
   have traced : ∃ l call m, t.cpiTrace = s.cpiTrace ++ l ++ [call] ∧ (∀ inv ∈ l, inv.progKeyPtr = role s arr sys + 8) ∧
       Asks ⟨role s arr token, role s arr 5, role s arr mint, role s arr 3, role s arr 0, amount⟩ m call := by
     obtain ⟨l, e, all⟩ := calls
     exact ⟨l, call, m, by rw [wr.calls, one, e], all, ask⟩
-  refine ⟨parts, ⟨b, z, y, begun, went, w, c, nm, ⟨name, system⟩, traced, ⟨b5, b3⟩, ⟨c5, c3⟩⟩, fun e => ?_⟩
-  have m := transfer_moves (by rw [setting_handler g.lets.setting]; exact e) c (near (a token lt) (by omega)).1 (by omega)
+  refine ⟨parts, ⟨b, z, y, begun, went, w, went', nm, ⟨name, system⟩, traced, ⟨b5, b3⟩, ⟨d5, d3⟩⟩, fun e => ?_⟩
+  have m := transfer_moves (by rw [setting_handler g.lets.setting]; exact e) went' (near (a token lt) (by omega)).1 (by omega)
     ((nm token lt).trans name) ⟨by
       simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-      exact ⟨a 5 (by decide), a mint lm, a 3 (by decide), a 0 (by decide)⟩, by
+      exact ⟨a 5 c5, a mint lm, a 3 c3, a 0 c0⟩, by
       simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
       refine ⟨⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩⟩ <;>
-        exact (spaced _ _ (by first | exact lm | decide) (by first | exact lm | decide)).1⟩ (by
+        exact (spaced _ _ (by first | exact lm | assumption) (by first | exact lm | assumption)).1⟩ (by
       simp only [Alone, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-      rw [nm 5 (by decide), nm mint lm, nm 3 (by decide), nm 0 (by decide)]
+      rw [nm 5 c5, nm mint lm, nm 3 c3, nm 0 c0]
       exact ⟨p5 mint (by simp), p5 3 (by simp), p5 0 (by simp)⟩) (by
       simp only [Alone, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-      rw [nm mint lm, nm 3 (by decide), nm 0 (by decide)]
+      rw [nm mint lm, nm 3 c3, nm 0 c0]
       exact ⟨p3 mint (by simp), p3 0 (by simp)⟩)
-  have w5 : held z (role s arr 5) = held s (role s arr 5) := b5.word (a 5 (by decide)) (by decide)
-  have w3 : held z (role s arr 3) = held s (role s arr 3) := b3.word (a 3 (by decide)) (by decide)
-  have x5 : held t (role s arr 5) = held y (role s arr 5) := c5.word (a 5 (by decide)) (by decide)
-  have x3 : held t (role s arr 3) = held y (role s arr 3) := c3.word (a 3 (by decide)) (by decide)
+  have w5 : held z (role s arr 5) = held s (role s arr 5) := b5.word (a 5 c5) (by decide)
+  have w3 : held z (role s arr 3) = held s (role s arr 3) := b3.word (a 3 c3) (by decide)
+  have x5 : held t (role s arr 5) = held y (role s arr 5) := d5.word (a 5 c5) (by decide)
+  have x3 : held t (role s arr 3) = held y (role s arr 3) := d3.word (a 3 c3) (by decide)
   rw [x5, x3, ← w5, ← w3]
   exact m
 
@@ -322,17 +327,13 @@ theorem deposit_system {arr data program : UInt64} {s t : SvmState} (i : Input s
   rwa [show role z arr 10 = role s arr 10 from i.same us.ran 10 (by decide),
     us.name (near (i.acc 10 (by decide)) (by omega)).1 (by decide)] at q
 
-theorem redeem_token {arr data program : UInt64} {s t : SvmState} (i : Input s arr 11) (stack : 4096 ≤ s.stackSp.toNat)
+theorem redeem_token {arr data program : UInt64} {s t : SvmState} (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat)
     (run : requestRedeem arr data program s = .ok () t) : nameOf s arr 8 = tokenProgram := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   rw [redeem_split] at run
-  have run := past_byte run
   obtain ⟨_, _, c1, run⟩ := bind_ok.mp run
   obtain rfl := (asker_ok c1).symm
-  obtain ⟨_, _, c2, run⟩ := bind_ok.mp run
-  obtain rfl := (asker_lot c2).symm
-  unfold redeemRest at run
   obtain ⟨p, z, c2, run⟩ := bind_ok.mp (past_acc run)
   obtain ⟨rfl, us, -⟩ := pool_ok c2 (by omega)
   obtain ⟨_, _, h, -⟩ := bind_ok.mp run
@@ -346,6 +347,20 @@ theorem redeem_token {arr data program : UInt64} {s t : SvmState} (i : Input s a
   rwa [show z.readU64 (arr + 8 * 8) = role s arr 8 from i.same us.ran 8 (by decide),
     us.name (near (i.acc 8 (by decide)) (by omega)).1 (by decide)] at q
 
+theorem redeem_system {arr data program : UInt64} {s t : SvmState} (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat)
+    (run : requestRedeem arr data program s = .ok () t) : nameOf s arr 9 = ⟨0, 0, 0, 0⟩ := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have h1 := i.low; have h2 := i.high
+  rw [redeem_split] at run
+  obtain ⟨_, _, c1, run⟩ := bind_ok.mp run
+  obtain rfl := (asker_ok c1).symm
+  obtain ⟨p, z, c2, run⟩ := bind_ok.mp (past_acc run)
+  obtain ⟨rfl, us, -⟩ := pool_ok c2 (by omega)
+  obtain ⟨_, _, h, -⟩ := bind_ok.mp run
+  have q := (redeem_checked h).2.1
+  rwa [show role z arr 9 = role s arr 9 from i.same us.ran 9 (by decide),
+    us.name (near (i.acc 9 (by decide)) (by omega)).1 (by decide)] at q
+
 /-! ### The two instructions -/
 
 /-- **A request to deposit takes exactly the amount that it names**, the word at byte 1 of the instruction's data, from the user's
@@ -356,7 +371,7 @@ theorem deposit_takes {arr data program : UInt64} {s t : SvmState} {room : UInt6
     (spaced : Spaced room s arr 11) (lens : Lengths room s arr 11) (near' : Near s data)
     (kp : KeyApart s arr 1 [0, 4]) (k5 : KeyApart s arr 5 [1, 0, 4, 8, 3])
     (k3 : KeyApart s arr 3 [1, 0, 4, 8]) :
-    Taken (requestDeposit arr data program) (depositFirst arr data program) s t arr 9 8 10 (s.readU64 (data + 1)) := by
+    Taken (requestDeposit arr data program) (depositFirst arr data program) s t arr 9 8 10 (s.readU64 (data + 1)) 11 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
@@ -365,8 +380,8 @@ theorem deposit_takes {arr data program : UInt64} {s t : SvmState} {room : UInt6
   obtain ⟨-, -, -, said, b, y, -, g, head, go⟩ := deposit_prepared i stack run
   have sl (j : UInt64) (l : j.toNat < 11) : Slots s arr 11 (role s arr j) := ⟨j, l, rfl⟩
   have v (j : UInt64) (m : j ∈ [(0 : UInt64), 4]) : Opens s arr 1 [0, 4] (role s arr j) := .inr ⟨j, m, rfl⟩
-  have sub : ∀ x, Opens s arr 1 [0, 4] x → Slots s arr 11 x := opens_slots (by decide) (by decide)
-  have p0 : Goes 600 room (Slots s arr 11) (Opens s arr 1 [0, 4]) (role s arr 1) s y :=
+  have sub : ∀ x, Opens s arr 1 [0, 4] x → Slots s arr 11 x := opens_slots (by decide) (by simp)
+  have p0 : Goes 592 room (Slots s arr 11) (Opens s arr 1 [0, 4]) (role s arr 1) s y :=
     .uses g.uses g.setting (housed_slots i spaced lens) top (i.acc 1 (by decide))
   unfold depositEnd at go
   obtain ⟨amount, _, l, go⟩ := bind_ok.mp go
@@ -398,7 +413,7 @@ theorem deposit_takes {arr data program : UInt64} {s t : SvmState} {room : UInt6
     bind_ok.mpr ⟨_, _, head, bind_ok.mpr ⟨_, _, l1, bind_ok.mpr ⟨_, _, rs, bind_ok.mpr ⟨_, _, acc_ok.mpr ⟨rfl, rfl⟩,
       bind_ok.mpr ⟨_, _, load64_ok.mpr ⟨rfl, rfl⟩, bind_ok.mpr ⟨_, _, rf1, bind_ok.mpr ⟨_, _, cr, rfl⟩⟩⟩⟩⟩⟩⟩
   have calls := ((Toward.none g.uses.calls).trans (.none ((quiet _ _).2.1 _ _ rs))).trans calls
-  refine taken i spaced p2 (by omega) (note1.ran g2.ran) rfl ?_ (deposit_parts ..) begun calls (by
+  refine taken (by decide) i spaced p2 (by omega) (note1.ran g2.ran) rfl ?_ (deposit_parts ..) begun calls (by
     unfold sendAsset; simp only [bind_assoc]; exact go) sys (by decide) (by decide) name (by simp) ?_ ?_ ?_ ?_
   · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
     exact ⟨sl 1 (by decide), sl 0 (by decide), sl 5 (by decide), sl 6 (by decide)⟩
@@ -408,55 +423,56 @@ theorem deposit_takes {arr data program : UInt64} {s t : SvmState} {room : UInt6
   · exact fewer k3 (by decide)
 
 /-- **A request to redeem takes exactly the shares that it names**, the word at byte 1 of the instruction's data, from the user's
-    share account into the share escrow (`Taken`). The program reads the word again after it created the request, and the lot if
-    there is one. That it is still the word of the entry follows from `apart`: the data lies beside every account. -/
-theorem redeem_takes {arr data program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 11)
+    share account into the share escrow (`Taken`). Beyond the premises of `redeem_asked`, these two accounts have other keys than
+    the others that the run may write, than the share mint and than each other. -/
+theorem redeem_takes {arr data program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 10)
     (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) (run : requestRedeem arr data program s = .ok () t)
-    (spaced : Spaced room s arr 11) (lens : Lengths room s arr 11)
-    (apart : Account data ∧ ∀ j : UInt64, j.toNat < 11 → Beside room (role s arr j) data ∧ data ≠ role s arr j)
-    (kp : KeyApart s arr 1 [0, 4, 10]) (lot : ¬ Lotless s data → KeyApart s arr 10 [0, 4] ∧ Zeroes room s arr program 11 9 10)
-    (k5 : KeyApart s arr 5 [1, 0, 4, 10, 7, 3]) (k3 : KeyApart s arr 3 [1, 0, 4, 10, 7]) :
-    Taken (requestRedeem arr data program) (redeemFirst arr data program) s t arr 8 7 9 (s.readU64 (data + 1)) := by
+    (spaced : Spaced room s arr 10) (lens : Lengths room s arr 10) (near' : Near s data)
+    (kp : KeyApart s arr 1 [0, 4]) (k5 : KeyApart s arr 5 [1, 0, 4, 7, 3])
+    (k3 : KeyApart s arr 3 [1, 0, 4, 7]) :
+    Taken (requestRedeem arr data program) (redeemFirst arr data program) s t arr 8 7 9 (s.readU64 (data + 1)) 10 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
   have name := redeem_token i stack run
-  have sl (j : UInt64) (l : j.toNat < 11) : Slots s arr 11 (role s arr j) := ⟨j, l, rfl⟩
-  obtain ⟨-, sys, -, -, said, b, y, w, -, g, head, op, go⟩ := redeem_prepared i stack run
-  have g0 : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4]) (role s arr 1) 600 y noted :=
-    ⟨.uses g.uses g.setting (housed_slots i spaced lens) top (i.acc 1 (by decide)), .none g.uses.calls, g.note, g.top⟩
-  have k0 : nameOf s arr 1 ≠ nameOf s arr 0 := kp 0 (by simp)
-  have k4 : nameOf s arr 1 ≠ nameOf s arr 4 := kp 4 (by simp)
-  have g1 : Stage s (asks s arr 9 6 5 program said) b room (Slots s arr 11) (Opens s arr 1 [0, 4, 10]) (role s arr 1) 2256 w
-      noted (fun y => y = role s arr 10) := by
-    have op := op
-    unfold redeemOpen at op
-    by_cases c : (!((s.readU8 (data + 17)).toUInt64 &&& flagNoLock == 0)) = true
-    · rw [ite_eq_left c] at op
-      have g1 := unlotted_opened g0 i own (by omega) k0 k4 op
-      exact ⟨(goes_more (g1.goes.wide (by decide)) fun y m => m.imp id fun ⟨j, m, e⟩ => ⟨j, by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-        exact m.elim .inl fun m => .inr (.inl m), e⟩).allow fun _ no => no.elim, g1.calls, g1.note, g1.top⟩
-    · rw [ite_eq_right c] at op
-      have op := past_acc op
-      rw [show y.readU64 (arr + 8 * 10) = role s arr 10 from i.same g.uses.ran 10 (by decide)] at op
-      obtain ⟨far, zero⟩ := lot c
-      exact (lotted_opened g0 g.uses i spaced own (by omega) k0 k4 (kp 10 (by simp)) far sys zero op).2.1
-  have r := g1.goes.ran.room; have r' := g1.goes.ran.low
-  have word : w.readU64 (data + 1) = s.readU64 (data + 1) := by
-    have still : Same data s w := g1.goes.lets.spares _ apart.1 (fun y ⟨j, l, e⟩ => e ▸ (apart.2 j l).1)
-      fun ⟨j, l, e⟩ => ((apart.2 j l).2 e).elim
-    have d := apart.1.2
-    have e1 : (data + 1).toNat = data.toNat + 1 := plus (n := 1) (by simp; omega)
-    exact read64_same (by omega) fun x a b => still x ⟨by omega, by omega⟩
+  have sys := redeem_system i stack run
+  obtain ⟨-, -, -, said, b, y, -, g, head, go⟩ := redeem_prepared i stack run
+  have sl (j : UInt64) (l : j.toNat < 10) : Slots s arr 10 (role s arr j) := ⟨j, l, rfl⟩
+  have v (j : UInt64) (m : j ∈ [(0 : UInt64), 4]) : Opens s arr 1 [0, 4] (role s arr j) := .inr ⟨j, m, rfl⟩
+  have sub : ∀ x, Opens s arr 1 [0, 4] x → Slots s arr 10 x := opens_slots (by decide) (by simp)
+  have p0 : Goes 592 room (Slots s arr 10) (Opens s arr 1 [0, 4]) (role s arr 1) s y :=
+    .uses g.uses g.setting (housed_slots i spaced lens) top (i.acc 1 (by decide))
   unfold redeemEnd at go
   obtain ⟨amount, _, l, go⟩ := bind_ok.mp go
   have l1 := l
   obtain ⟨rfl, rfl⟩ := load64_ok.mp l
+  have word := g.uses.word near' (show (1 : UInt64).toNat ≤ 4096 by decide)
   rw [word] at go l1
-  have begun : redeemFirst arr data program s = .ok (b, s.readU64 (data + 1)) _ :=
-    bind_ok.mpr ⟨_, _, head, bind_ok.mpr ⟨_, _, op, bind_ok.mpr ⟨_, _, l1, rfl⟩⟩⟩
-  refine taken i spaced g1.goes (by omega) g1.note rfl ?_ (redeem_parts ..) begun g1.calls (by
+  obtain ⟨_, y1, rs, go⟩ := bind_ok.mp go
+  have g1 : Goes 0 room (Slots s arr 10) (Opens s arr 1 [0, 4]) (role s arr 1) _ y1 :=
+    raised rs p0.lets.housed (sl 1 (by decide)) (.inl rfl) (by decide) fun q h => by
+      unfold LpPassing.Kept at h; rw [show Pool.pendingRedeemShares.toNat = 568 from rfl]; omega
+  have p1 := p0.trans g1 sub
+  have note1 := g.note.ran g1.ran
+  have go := past_acc go
+  have go := past_load go
+  obtain ⟨_, _, rf, go⟩ := bind_ok.mp go
+  have rf1 := rf
+  obtain rfl := (reads rf).symm
+  obtain ⟨_, y2, cr, go⟩ := bind_ok.mp go
+  have r1 := p1.ran.room; have r1' := p1.ran.low
+  have nm1 (j : UInt64) (l : j.toNat < 10) : readPubkey y1 (role s arr j + 8) = nameOf s arr j := p1.lets.names _ (sl j l)
+  obtain ⟨g2, calls⟩ := request_opened (p := role s arr 1) (V := Opens s arr 1 [0, 4]) cr note1 (by simp) (by simp) (by simp)
+    (by simp) (by omega) (by omega) ⟨Nat.le_trans r1' own.1, own.2⟩ p1.lets.housed (sl 0 (by decide)) (sl 4 (by decide)) (v 0 (by simp)) (v 4 (by simp))
+    (sl 1 (by decide)) sub (by
+      rw [nm1 1 (by decide), ← asks_user, nm1 0 (by decide)]; exact kp 0 (by simp)) (by
+      rw [nm1 1 (by decide), ← asks_request, nm1 4 (by decide)]; exact kp 4 (by simp))
+  have p2 := p1.trans g2 sub
+  have begun : redeemFirst arr data program s = .ok (b, s.readU64 (data + 1)) y2 :=
+    bind_ok.mpr ⟨_, _, head, bind_ok.mpr ⟨_, _, l1, bind_ok.mpr ⟨_, _, rs, bind_ok.mpr ⟨_, _, acc_ok.mpr ⟨rfl, rfl⟩,
+      bind_ok.mpr ⟨_, _, load64_ok.mpr ⟨rfl, rfl⟩, bind_ok.mpr ⟨_, _, rf1, bind_ok.mpr ⟨_, _, cr, rfl⟩⟩⟩⟩⟩⟩⟩
+  have calls := ((Toward.none g.uses.calls).trans (.none ((quiet _ _).2.1 _ _ rs))).trans calls
+  refine taken (by decide) i spaced p2 (by omega) (note1.ran g2.ran) rfl ?_ (redeem_parts ..) begun calls (by
     unfold sendAsset; simp only [bind_assoc]; exact go) sys (by decide) (by decide) name (by simp) ?_ ?_ ?_ ?_
   · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
     exact ⟨sl 1 (by decide), sl 0 (by decide), sl 6 (by decide), sl 5 (by decide)⟩

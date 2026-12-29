@@ -157,7 +157,6 @@ measured() {
     MatcherQuote) echo '8500 110' ;;
     MatcherProps) echo '5500 25' ;;
     LpFeeChecks) echo '1600 170' ;;
-    LpCohortChecks) echo '1600 150' ;;
     LpRedeemChecks) echo '1600 75' ;;
     LpRedeemRuns) echo '1600 100' ;;
     LpRequestChecks) echo '1600 100' ;;
@@ -167,7 +166,6 @@ measured() {
     LpAskedChecks) echo '2100 40' ;;
     LpFoundedChecks) echo '2100 120' ;;
     LpAssertedChecks) echo '1600 20' ;;
-    LpWaitingChecks) echo '1600 40' ;;
     HandoverJoinedChecks) echo '2100 125' ;;
     LpPayeesChecks) echo '2100 45' ;;
     LpDepositChecks) echo '2100 330' ;;
@@ -280,16 +278,15 @@ run mkdir -p "$programs/PerpUpG0003/Feed"
 run cp "$here/../g0003/sources/feed/PerpUpG0003/Feed/Math.lean" "$programs/PerpUpG0003/Feed/"
 module_job "$programs_path" "$programs" "$programs" PerpUpG0003/Feed/Math
 module_of Wrapper/LpTable
-for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpCollected LpCollectChecks LpFeeCalls LpFeesSettled LpFeeChecks LpCreated LpCohortCalls LpCohortStages LpCohortSettled LpCohortChecks \
-  LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted LpRedeemValue LpRedeemChecks LpRedeemRuns \
-  LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
-  LpLedger LpAddress LpStart LpBank LpPassing LpCancelled LpTerminal LpPayees LpDeposited \
-  LpTokens LpDepositSteps LpDepositValue LpPayouts LpAsked LpFeesMet LpKeys LpLeaving LpFounded \
-  CallSends MintProofs LpWithdrawals LpTargets LpTaken LpFair \
-  LpHistorySteps LpHistoryMoves LpHistoryQuiet LpHistory LpHistoryBefore MarketUse MarketClosing LpAsserted LpWaiting \
-  LpHistoryChecks LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks \
-  MarketClosingChecks LpAssertedChecks LpWaitingChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses \
-  CurvePlace CurveOnce CurveTerms CurveTermsChecks VerifierReads LoaderGraduated LoaderBefore LoaderWrapperTaken; do prove "$module"; done
+for module in LpModel LpDecision LpPots LpRuns LpEmptied LpSteps LpAccounts LpAddressChecks LpFeeCalls LpFeesSettled \
+  LpFeeChecks LpCreated LpPoolBlock LpStages LpFigures LpRedeemSteps LpRedeemed LpExecuteSteps LpReturned LpExecuted \
+  LpRedeemValue LpRedeemPass LpRedeemChecks LpRedeemRuns LpRequestSteps LpRequested LpRequestChecks LpRequestRuns \
+  LpStart LpStored AddressSearch LpPassing LpCancelled LpTerminal LpPayees LpDeposited LpTokens LpDepositSteps \
+  LpDepositValue LpPayouts LpAsked LpFeesMet LpKeys LpLeaving LpFounded CallSends MintProofs LpWithdrawals LpTargets \
+  LpTaken LpNamed LpHistorySteps LpHistoryQuiet LpHistory MarketUse MarketClosing LpAsserted LpHistoryChecks \
+  LpLeavingChecks LpAskedChecks LpFoundedChecks LpPayeesChecks LpDepositChecks MarketUseChecks MarketClosingChecks \
+  LpAssertedChecks HandoverJoinedChecks LoaderWrapperJoined LpResolved LoaderWrapperUses CurvePlace CurveOnce \
+  CurveTerms CurveTermsChecks VerifierReads LoaderGraduated LoaderWrapperTaken; do prove "$module"; done
 prove LpNoShare
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls

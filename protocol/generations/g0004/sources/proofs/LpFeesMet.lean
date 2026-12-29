@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   The instructions that settle fees on their way meet the premises of the statements about `settleFees` (LpFeesSettled.lean) when
-  they call it: `SettleFees`, `SettleLocked`, `ExecuteLpRequest`, `RedeemResolved` and `RecoverOrphan`. Each is written here once
+  they call it: `SettleFees`, `ExecuteLpRequest`, `RedeemResolved` and `RecoverOrphan`. Each is written here once
   more with a hole in the place of `settleFees`. That the hole is where the program has `settleFees` is `rfl`. The statement for
   each: an accepted run stays the same accepted run if the hole is filled with any function that agrees with `settleFees` where the
   premises hold. So the run calls `settleFees` nowhere else.
@@ -16,12 +16,12 @@ set_option maxRecDepth 4000
 namespace PerpUpG0004.LpFeesMet
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper
-open PerpUpG0004.LpCollected (role)
+open PerpUpG0004.LpAccounts (role)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Spaced Lengths Housed housed_slots Slots)
 open PerpUpG0004.LpFeeCalls (acct used used_small Block)
 open PerpUpG0004.LpFeesSettled (statusOf)
-open PerpUpG0004.LpCohortStages (Opened)
+open PerpUpG0004.LpStages (Opened)
 open PerpUpG0004.LpTerminal (behind keys_behind)
 open PerpUpG0004.LpSteps (acc_ok)
 open PerpUpG0004.LpPassing (past_acc past_load past_require)
@@ -126,7 +126,7 @@ theorem claim_opened {status : UInt64} (b : Block z block) (stack : 272 ≤ z.st
     obtain ⟨_, _, -, k⟩ := bind_ok.mp k
     obtain ⟨rfl, -⟩ := pure_ok.mp k
     exact h
-  obtain ⟨_, op⟩ := LpCohortStages.claimPool_runs b stack read fun q => by rw [q] at late; exact absurd late (by decide)
+  obtain ⟨_, op⟩ := LpStages.claimPool_runs b stack read fun q => by rw [q] at late; exact absurd late (by decide)
   exact op.2 _ _ claim
 end
 
@@ -154,43 +154,6 @@ def settleFeesAloneWith (fees : Hole) (arr program : UInt64) : SolanaM Unit := d
   paymentBindings block p program
   fees block p
 
-def prepareSettlementWith (fees : Hole) (block p : UInt64) : SolanaM Unit := do
-  let market ← acc block Blk.market
-  let status ← knownMarket market p
-  if status >= 2 then
-    claimPool block
-    fees block p
-    SolanaM.require (← marketSwept market p) errNotSwept
-  else
-    let clock ← stackAlloc 40
-    SolanaM.require (status == 0) errWindDown
-    readClock clock
-    let m := AccountView.dataPtr market
-    let code := settleCode status (← loadU64 clock 0) (← loadU64 m Mkt.lastOracleSlot) (← loadU64 m Mkt.maxStaleness)
-    SolanaM.require (code == 0) code
-    checkValuation block clock 0 false
-    refreshPool block 0
-    fees block p
-
-def settleLockedWith (fees : Hole) (arr data program : UInt64) : SolanaM Unit := do
-  let block := arr + 8
-  let p ← checkSettleAccounts arr program
-  let bump ← checkEpochEnd arr p program
-  SolanaM.require ((← loadU64 p Pool.lockedShares) != 0) errNothingLocked
-  prepareSettlementWith fees block p
-  let v ← stackAlloc PoolVal.block
-  readValues block v
-  let pay ← cohortPayment v
-  raise (p + Pool.settledUnpaid) pay
-  let epoch ← loadU64 p Pool.lockEpoch
-  SolanaM.require (epoch != 0xffffffffffffffff) errOverflow
-  let fund ← loadU64 data 1
-  requireFunded (← acc arr 15) fund
-  writeEpochEnd arr program bump fund pay
-  withdraw block v (← acc arr 14) pay
-  storeU64 p Pool.lockedShares 0
-  storeU64 p Pool.lockEpoch (epoch + 1)
-
 def executePricedWith (fees : Hole) (arr way r clock : UInt64) : SolanaM Unit := do
   let block := arr + 8
   let v ← stackAlloc PoolVal.block
@@ -205,8 +168,8 @@ def executePricedWith (fees : Hole) (arr way r clock : UInt64) : SolanaM Unit :=
   if kind == 0 then executeDeposit arr way r v else executeRedemption arr way r v
 
 /-- The checks and the choice between a price and the return are in one definition, `LpRequestSteps.opened`. -/
-def executeLpRequestWith (fees : Hole) (arr program count : UInt64) : SolanaM Unit := do
-  let x ← LpRequestSteps.opened arr program count
+def executeLpRequestWith (fees : Hole) (arr program : UInt64) : SolanaM Unit := do
+  let x ← LpRequestSteps.opened arr program
   if x.2.2.2 then executePricedWith fees arr x.1 x.2.1 x.2.2.1 else returnAsset arr x.1 x.2.1
 
 def redeemResolvedWith (fees : Hole) (arr data program : UInt64) : SolanaM Unit := do
@@ -224,7 +187,7 @@ def redeemResolvedWith (fees : Hole) (arr data program : UInt64) : SolanaM Unit 
   SolanaM.require (← usable dest (← acc arr 10) (AccountView.keyPtr holder)) errDestination
   let shares ← loadU64 data 1
   tokenBurn (← acc arr 11) (← acc arr 14) mint holder shares
-  SolanaM.require ((← loadU64 v PoolVal.ordinary) - (← supply mint) == shares) errAccounting
+  SolanaM.require ((← loadU64 v PoolVal.total) - (← supply mint) == shares) errAccounting
   withdraw block v dest pay
 
 def recoverOrphanWith (fees : Hole) (block program : UInt64) : SolanaM Unit := do
@@ -244,27 +207,25 @@ def recoverOrphanWith (fees : Hole) (block program : UInt64) : SolanaM Unit := d
   storeU64 p Pool.ownerlessAccrued ((← loadU64 p Pool.ownerlessAccrued) + amount)
 
 /-- **The holes are where the programs call `settleFees`.** -/
-theorem holes : settleFeesAlone = settleFeesAloneWith settleFees ∧ prepareSettlement = prepareSettlementWith settleFees ∧
-    settleLocked = settleLockedWith settleFees ∧ executePriced = executePricedWith settleFees ∧
-    redeemResolved = redeemResolvedWith settleFees ∧ recoverOrphan = recoverOrphanWith settleFees :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem holes : settleFeesAlone = settleFeesAloneWith settleFees ∧ executePriced = executePricedWith settleFees ∧
+    redeemResolved = redeemResolvedWith settleFees ∧ recoverOrphan = recoverOrphanWith settleFees := ⟨rfl, rfl, rfl, rfl⟩
 
 theorem request_hole : executeLpRequest = executeLpRequestWith settleFees := by
-  funext arr program count
+  funext arr program
   rw [LpRequestSteps.request_split]
   rfl
 
 /-! ### What each instruction meets -/
 
 section
-variable {room : UInt64 → Nat} {fees : Hole} {s t : SvmState} {arr data program count : UInt64}
+variable {room : UInt64 → Nat} {fees : Hole} {s t : SvmState} {arr data program : UInt64}
 
 /-- **`RedeemResolved`** calls `settleFees` where its premises hold. -/
 theorem terminal_meets (a : Agrees room fees) (i : Input s arr 16) (stack : 8192 ≤ s.stackSp.toNat)
     (spaced : Spaced room s arr 16) (lens : Lengths room s arr 16) (kp : KeyApart s arr 1 [3, 4, 7, 9])
     (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9]) (run : redeemResolved arr data program s = .ok () t) :
     redeemResolvedWith fees arr data program s = .ok () t := by
-  rw [holes.2.2.2.2.1] at run
+  rw [holes.2.2.1] at run
   refine under run fun p z ck go => under go fun _ r cl go => fill a go fun v sf => ?_
   obtain ⟨rfl, us, hs, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
   have q := us.room
@@ -281,13 +242,13 @@ theorem orphan_meets (a : Agrees room fees) (i : Input s arr 13) (stack : 8192 �
     recoverOrphanWith fees arr program s = .ok () t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
-  rw [holes.2.2.2.2.2] at run
+  rw [holes.2.2.2] at run
   refine under run fun v s0 al go => under go fun _ s1 bw go => under go fun _ s2 a0 go => under go fun p z1 pl go =>
     under go fun _ z2 bb go => under go fun _ z3 ro go => under go fun _ z4 a2 go => under go fun status z5 kn go =>
     under go fun _ z6 rq go => under go fun _ r cl go => fill a go fun v sf => ?_
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
-  have n72 : PoolVal.block.toNat = 72 := rfl
-  obtain rfl := (LpCohortCalls.block_writable bw).symm
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
+  have n56 : PoolVal.block.toNat = 56 := rfl
+  obtain rfl := (LpPoolBlock.block_writable bw).symm
   obtain ⟨rfl, e⟩ := acc_ok.mp a0
   obtain rfl := e.symm
   rw [i.same us.ran Blk.pool (by decide)] at pl
@@ -295,7 +256,7 @@ theorem orphan_meets (a : Agrees room fees) (i : Input s arr 13) (stack : 8192 �
   obtain ⟨rfl, u1, -⟩ := LpSteps.pool_ok pl (by omega)
   have q1 := u1.room; have q1' := u1.low
   have ua := us.trans u1
-  have u2 := (LpCohortCalls.bindings_ok bb (LpTerminal.block_of (i.keep ua.ran)) (by omega)).1
+  have u2 := (LpPoolBlock.bindings_ok bb (LpTerminal.block_of (i.keep ua.ran)) (by omega)).1
   have ub := ua.trans u2
   have q2 := u2.room; have q2' := u2.low
   obtain rfl := (reads ro).symm
@@ -357,79 +318,12 @@ theorem fees_meets (a : Agrees room fees) (i : Input s arr 10) (own : Near s pro
   rw [← r.at0] at sf ⊢
   exact met_housed r.block (by omega) r.goes.lets.housed r.all r.poolKey r.marketKey r.portfolioKey sf
 
-/-- The preparation of a settlement, for premises that hold behind its claim or its refresh. -/
-theorem prepare_meets {block p : UInt64} (a : Agrees room fees) (b : Block s block) (stack : 3600 ≤ s.stackSp.toNat)
-    (hp : p = acct s block Blk.pool + 88)
-    (met : ∀ z r v, Uses 40 s z → settingOf z = settingOf s → Opened block z r → settleFees block p r = .ok () v →
-      Met room block p r v)
-    (run : prepareSettlement block p s = .ok () t) : prepareSettlementWith fees block p s = .ok () t := by
-  rw [holes.2.1] at run
-  refine under run fun m _ ac go => under go fun status _ kn go => ?_
-  obtain ⟨rfl, q⟩ := acc_ok.mp ac
-  obtain rfl := q.symm
-  obtain rfl := (reads kn).symm
-  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have h1 := b.low; have h2 := b.high
-  by_cases late : status ≥ 2
-  · rw [ite_eq_left late] at go ⊢
-    refine under go fun _ r cl go => fill a go fun v sf => ?_
-    exact met _ _ v ((Uses.refl s).more (by decide)) rfl (claim_opened b (by omega) (by rw [← hp]; exact kn) late cl) sf
-  · rw [ite_eq_right late] at go ⊢
-    refine under go fun clock s0 al go => under go fun _ _ rq go => under go fun _ s1 ck go => under go fun _ _ l1 go =>
-      under go fun _ _ l2 go => under go fun _ _ l3 go => under go fun _ _ fine go => under go fun _ _ cv go =>
-      under go fun _ r rf go => fill_last a go fun v sf => ?_
-    obtain rfl := (require_ok.mp rq).2.symm
-    obtain rfl := (load64_ok.mp l1).2.symm
-    obtain rfl := (load64_ok.mp l2).2.symm
-    obtain rfl := (load64_ok.mp l3).2.symm
-    obtain rfl := (require_ok.mp fine).2.symm
-    obtain rfl := (reads cv).symm
-    obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by simp; omega)
-    have n : (40 : UInt64).toNat = 40 := rfl
-    have w : Wrote clock.toNat 40 s0 s1 := by
-      steps [readClock] at ck
-      obtain ⟨_, _, ck, -, -, rfl⟩ := ck
-      exact clock_wrote ck (by omega)
-    have us1 : Uses 40 s s1 := us.wrote w (by omega)
-    have q := us1.room
-    obtain ⟨_, op⟩ := LpCohortStages.refreshPool_runs (b.keep us1.ran) (by omega)
-    exact met _ _ v us1 ((setting_ok ck).trans (setting_ok al)) (op.2 _ _ rf) sf
-
-/-- **`SettleLocked`** calls `settleFees` where its premises hold. -/
-theorem cohort_meets (a : Agrees room fees) (h : LpCohortSettled.Accepted room s t arr data program) :
-    settleLockedWith fees arr data program s = .ok () t := by
-  have i := h.input
-  have stack := h.stack
-  have run := h.run
-  rw [holes.2.2.1] at run
-  refine under run fun p s1 c1 go => under go fun bump s2 c2 go => under go fun _ _ l1 go => under go fun _ _ some' go =>
-    instead go fun _ v pr => ?_
-  obtain ⟨rfl, us1, -⟩ := LpCohortCalls.settler_ok c1 i (by omega)
-  obtain ⟨us2, -, -⟩ := LpCohortCalls.epoch_free c2 (i.keep us1.ran) (by decide) (by have := us1.room; omega)
-  obtain rfl := (load64_ok.mp l1).2.symm
-  obtain rfl := (require_ok.mp some').2.symm
-  have us : Uses 600 s s2 := us1.trans us2
-  have hs : settingOf s2 = settingOf s := (setting_ok c2).trans (setting_ok c1)
-  have q := us.room
-  obtain ⟨ib, eb⟩ := behind i (by decide)
-  have b := LpTerminal.block_of (ib.keep us.ran)
-  have lay := h.layout
-  have some (j : UInt64) (m : j ∈ [(3 : UInt64), 4, 7, 9]) : j ∈ [(0 : UInt64), 3, 4, 7, 9, 14, 15] := by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-    rcases m with rfl | rfl | rfl | rfl <;> decide
-  refine prepare_meets a b (by omega) ?_ (fun z r v uz hz o sf => ?_) (holes.2.1 ▸ pr)
-  · rw [show acct s2 (arr + 8) Blk.pool = role s (arr + 8) 0 from ib.same us.ran 0 (by decide), eb 0 (by decide)]; rfl
-  · refine met_behind i (by decide) h.layout.spaced h.lens (us.trans uz) (hz.trans hs) o (by omega)
-      (fun j m => lay.pool j (some j m)) lay.market (fun j m => lay.portfolio j ?_) sf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-    rcases m with rfl | rfl | rfl <;> simp
-
 /-- **`ExecuteLpRequest`** calls `settleFees` where its premises hold, for a deposit and for a redemption. A priced run
     calls it before it decides, also if it then returns the asset; only the return without a price does not. -/
-theorem request_meets (a : Agrees room fees) (i : Input s arr 21) (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat)
-    (spaced : Spaced room s arr 21) (lens : Lengths room s arr 21) (kp : KeyApart s arr 1 [3, 4, 7, 9])
-    (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9]) (run : executeLpRequest arr program count s = .ok () t) :
-    executeLpRequestWith fees arr program count s = .ok () t := by
+theorem request_meets (a : Agrees room fees) (i : Input s arr 20) (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat)
+    (spaced : Spaced room s arr 20) (lens : Lengths room s arr 20) (kp : KeyApart s arr 1 [3, 4, 7, 9])
+    (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9]) (run : executeLpRequest arr program s = .ok () t) :
+    executeLpRequestWith fees arr program s = .ok () t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   rw [request_hole] at run
@@ -442,13 +336,13 @@ theorem request_meets (a : Agrees room fees) (i : Input s arr 21) (own : Near s 
     dsimp only at go ⊢
     rw [ite_eq_left rfl] at go ⊢
     /- What stands behind the checks of the price, in both kinds of a request. -/
-    have hole {f : Unit → SolanaM Unit} {z : SvmState} (al : Uses 72 e z) (hz : settingOf z = settingOf e)
+    have hole {f : Unit → SolanaM Unit} {z : SvmState} (al : Uses 56 e z) (hz : settingOf z = settingOf e)
         (go : (refreshPool (arr + 8) 0 >>= fun _ => dataAt arr 1 >>= fun p => settleFees (arr + 8) p >>= f) z = .ok () t) :
         (refreshPool (arr + 8) 0 >>= fun _ => dataAt arr 1 >>= fun p => fees (arr + 8) p >>= f) z = .ok () t := by
       have q2 := al.room
       have all := u.trans al
       refine under go fun _ x rf go => under go fun p _ da go => fill a go fun v sf => ?_
-      obtain ⟨_, op'⟩ := LpCohortStages.refreshPool_runs (LpTerminal.block_of ((behind i (by decide)).1.keep all.ran)) (by omega)
+      obtain ⟨_, op'⟩ := LpStages.refreshPool_runs (LpTerminal.block_of ((behind i (by decide)).1.keep all.ran)) (by omega)
       have o := op'.2 _ _ rf
       obtain ⟨rfl, q3⟩ := LpRuns.dataAt_ok da
       obtain rfl := q3.symm
@@ -457,7 +351,7 @@ theorem request_meets (a : Agrees room fees) (i : Input s arr 21) (own : Near s 
     refine under go fun v z al go => under go fun _ _ d go => under go fun kind _ l1 go => under go fun _ _ l2 go =>
       under go fun _ _ l3 go => under go fun _ _ l4 go => under go fun _ _ l5 go => under go fun _ _ rq go =>
       under go fun _ _ cv go => ?_
-    obtain ⟨-, -, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
+    obtain ⟨-, -, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
     have hz := setting_ok al
     obtain rfl := (LpRuns.dataAt_ok d).2.symm
     obtain rfl := (reads l1).symm

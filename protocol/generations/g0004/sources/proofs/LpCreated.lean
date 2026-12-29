@@ -18,55 +18,45 @@ namespace PerpUpG0004.LpCreated
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Orders PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpSteps PerpUpG0004.LpFeeCalls
 open PerpUpG0004.CallRules (frames_call steady_call address_same Writes)
-open PerpUpG0004.CallFrame (Housed Sized Beside Same LockMark Plain Harmless)
+open PerpUpG0004.CallFrame (Housed Sized Beside Same)
 
 /-! ### A stretch of the program, seen from outside -/
 
 /-- From `s` to `t` the called programs and the keys of the accounts of `K` are the same, and every account at `x` beside
     those of `K` keeps the bytes `Inside` it. If `x` is one of `K`, this needs that its key is none of the keys of `W`,
-    which are the accounts that the stretch may write. In `t` the accounts of `K` are `Housed`. The stretch itself makes none of
-    them a lot or an epoch record, but those of `D`: if no call does (`Harmless`), an account of `K` that is none at the start is none
-    at the end. -/
-structure Lets (room : UInt64 → Nat) (K W : UInt64 → Prop) (s t : SvmState) (D : UInt64 → Prop := fun _ => False) : Prop where
+    which are the accounts that the stretch may write. In `t` the accounts of `K` are `Housed`. -/
+structure Lets (room : UInt64 → Nat) (K W : UInt64 → Prop) (s t : SvmState) : Prop where
   setting : settingOf t = settingOf s
   names : ∀ y, K y → readPubkey t (y + 8) = readPubkey s (y + 8)
   spares : ∀ x, Account x → (∀ y, K y → Beside room y x) → (K x → ∀ y, W y → readPubkey s (x + 8) ≠ readPubkey s (y + 8)) → Same x s t
   housed : Housed room K t
-  plain : ∀ (U : Pubkey) (x : UInt64), K x → ¬ D x → Harmless U K s x → Plain U s x → Plain U t x
 
 section
-variable {room : UInt64 → Nat} {K W V D E : UInt64 → Prop} {s t u : SvmState}
+variable {room : UInt64 → Nat} {K W V : UInt64 → Prop} {s t u : SvmState}
 
-theorem Lets.trans (a : Lets room K W s t D) (b : Lets room K W t u D) (sub : ∀ y, W y → K y) : Lets room K W s u D :=
+theorem Lets.trans (a : Lets room K W s t) (b : Lets room K W t u) (sub : ∀ y, W y → K y) : Lets room K W s u :=
   ⟨b.setting.trans a.setting, fun y m => (b.names y m).trans (a.names y m), fun x ax bx keys =>
     (a.spares x ax bx keys).trans (b.spares x ax bx fun m y w => by rw [a.names x m, a.names y (sub y w)]; exact keys m y w),
-        b.housed, fun U x m d f p => b.plain U x m d (f.of a.setting a.names) (a.plain U x m d f p)⟩
+        b.housed⟩
 
-theorem Lets.more (a : Lets room K W s t D) (h : ∀ y, W y → V y) : Lets room K V s t D :=
-  ⟨a.setting, a.names, fun x ax bx keys => a.spares x ax bx fun m y w => keys m y (h y w), a.housed, a.plain⟩
-
-/-- A stretch that makes no account a lot or an epoch record is one that makes at most those of `E` one. -/
-theorem Lets.allow (a : Lets room K W s t D) (h : ∀ y, D y → E y) : Lets room K W s t E :=
-  ⟨a.setting, a.names, a.spares, a.housed, fun U x m d => a.plain U x m fun q => d (h x q)⟩
+theorem Lets.more (a : Lets room K W s t) (h : ∀ y, W y → V y) : Lets room K V s t :=
+  ⟨a.setting, a.names, fun x ax bx keys => a.spares x ax bx fun m y w => keys m y (h y w), a.housed⟩
 
 /-- Steps that leave all accounts as they are. -/
 theorem Lets.low (housed : Housed room K s) (e : settingOf t = settingOf s)
-    (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a) : Lets room K W s t D :=
+    (mem : ∀ a : UInt64, ACC_MEM_LO.toNat ≤ a.toNat → t.mem a = s.mem a) : Lets room K W s t :=
   ⟨e, fun y m => address_same (housed.accounts y m) fun a r => mem a (by have := (housed.accounts y m).1; have := r.1; omega),
-    fun x ax _ _ a r => mem a (by have := ax.1; have := r.1; omega), housed.low e mem,
-    fun _ x m _ _ p => p.low (housed.accounts x m) mem⟩
+    fun x ax _ _ a r => mem a (by have := ax.1; have := r.1; omega), housed.low e mem⟩
 
 theorem Lets.uses {k : Nat} (housed : Housed room K s) (us : Uses k s t) (e : settingOf t = settingOf s)
     (top : s.stackSp.toNat < ACC_MEM_LO.toNat) :
-    Lets room K W s t D := Lets.low housed e fun a l => us.mem a (by omega)
+    Lets room K W s t := Lets.low housed e fun a l => us.mem a (by omega)
 
-/-- Writes of the program itself into the data of the account at `p`. If they put the mark of a lot or of an epoch record there,
-    the account is one of `D`. -/
+/-- Writes of the program itself into the data of the account at `p`. -/
 theorem Lets.data {p : UInt64} (housed : Housed room K s) (kp : K p) (wp : W p) (e : settingOf t = settingOf s)
-    (far : ∀ a : UInt64, a.toNat < p.toNat + 88 ∨ p.toNat + 10328 ≤ a.toNat → t.mem a = s.mem a)
-    (mark : (t.readU64 (p + 88) = s.readU64 (p + 88) ∨ ¬ LockMark (t.readU64 (p + 88))) ∨ D p) : Lets room K W s t D := by
+    (far : ∀ a : UInt64, a.toNat < p.toNat + 88 ∨ p.toNat + 10328 ≤ a.toNat → t.mem a = s.mem a) : Lets room K W s t := by
   refine ⟨e, fun y m => address_same (housed.accounts y m) fun a r => far a ?_, fun x ax bx keys a r => far a ?_,
-      housed.data kp e far, fun U x m d _ q => ?_⟩
+      housed.data kp e far⟩
   · have r1 := r.1; have r2 := r.2
     rcases (housed.beside p y kp m).1 with e | d | d
     · subst e; omega
@@ -77,22 +67,12 @@ theorem Lets.data {p : UInt64} (housed : Housed room K s) (kp : K p) (wp : W p) 
     · subst e; exact absurd rfl (keys kp p wp)
     · omega
     · omega
-  · have ax := housed.accounts x m
-    rcases mark with mark | own
-    · exact q.data ax (housed.beside p x kp m).1 far mark
-    · exact q.same ax fun a r => far a (by
-        have r1 := r.1; have r2 := r.2.1
-        rcases (housed.beside p x kp m).1 with e | c | c
-        · exact absurd (e ▸ own) d
-        · omega
-        · omega)
 
 /-- One order that went out. -/
 theorem Lets.sent {size : Nat} {o : Order} (h : Sent size o s t) (housed : Housed room K s) (sub : ∀ a ∈ o.accounts, K a.1)
-    (writes : ∀ a ∈ o.accounts, a.2.1 ≠ 0 → W a.1) : Lets room K W s t D := by
-  obtain ⟨there, same, -, plain⟩ := h.steady K sub room housed
-  refine ⟨h.setting, fun y m => address_same (housed.accounts y m) (same y m (housed.accounts y m)), fun x ax bx keys => ?_, there,
-    fun U x m _ => plain U x m⟩
+    (writes : ∀ a ∈ o.accounts, a.2.1 ≠ 0 → W a.1) : Lets room K W s t := by
+  obtain ⟨there, same, -⟩ := h.steady K sub room housed
+  refine ⟨h.setting, fun y m => address_same (housed.accounts y m) (same y m (housed.accounts y m)), fun x ax bx keys => ?_, there⟩
   refine h.frames room x (fun y m => ?_) ax (fun y m => ?_) fun m y w => ?_
   · obtain ⟨a, m1, rfl⟩ := List.mem_map.mp m
     exact housed.sized _ (sub a m1)

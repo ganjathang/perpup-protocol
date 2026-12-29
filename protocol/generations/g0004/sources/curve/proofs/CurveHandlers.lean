@@ -478,7 +478,7 @@ theorem steady_wrote {K : UInt64 → Prop} {p : UInt64} {b n : Nat} {s t : SvmSt
     (w : Wrote b n s t) (lo : p.toNat + 96 ≤ b) (hi : b + n ≤ p.toNat + 10328) : Steady K s t := by
   have h2 := a.2
   have e88 : (p + 88).toNat = p.toNat + 88 := plus (by simp; omega)
-  exact steady_data kp e (fun y l => w.mem y (by omega)) (.inl (w.r64 (by omega) (by omega)))
+  exact steady_data kp e fun y l => w.mem y (by omega)
 
 /-! ### SellV1 -/
 
@@ -2042,12 +2042,6 @@ theorem buy_within {arr data program : UInt64} {s : SvmState} (inp : Input s arr
       have y2 := acc.2
       have e80 : (y + 80).toNat = y.toNat + 80 := plus (by simp; omega)
       exact read64_same (by omega) fun a l h => before_t9_head y hy acc a (by omega) (by omega))
-    fun y hy acc => by
-      have y2 := acc.2
-      have e40 : (y + 40).toNat = y.toNat + 40 := plus (by simp; omega)
-      have e88 : (y + 88).toNat = y.toNat + 88 := plus (by simp; omega)
-      exact ⟨key_same (by omega) fun a l h => before_t9_head y hy acc a (by omega) (by omega),
-        read64_same (by omega) fun a l h => before_t9_head y hy acc a (by omega) (by omega)⟩
   have h := buy_settle (K := Slots s arr 10) (W := At s arr tradeWrites) (net := net) (fee := fee + entry) (minted := minted) (arr := arr) (s := t9)
     ⟨i9.low, by have := i9.high; omega, fun i l => i9.acc i (by omega), fun i j li lj => i9.apart i j (by omega) (by omega)⟩
     (by have := r9.room; omega) (by have := r9.low; omega)

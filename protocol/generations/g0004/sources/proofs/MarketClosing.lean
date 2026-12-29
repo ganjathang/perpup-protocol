@@ -13,7 +13,7 @@
   `Handed`), and so is that nothing else touches the market between the calls (`Ending`).
 -/
 import PerpUpG0004.MarketUse
-import PerpUpG0004.LpCohortCalls
+import PerpUpG0004.LpPoolBlock
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.CreateMarket
 import Percolator.Core.Proofs.OwnerOps
@@ -25,9 +25,8 @@ namespace PerpUpG0004.MarketClosing
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.EntryProofs
 open PerpUpG0004.CallFrame hiding Fits
-open PerpUpG0004.LpBank (nameOf)
-open PerpUpG0004.LpCollected (role)
-open PerpUpG0004.LpCohortCalls (coreProgram)
+open PerpUpG0004.LpAccounts (role nameOf)
+open PerpUpG0004.LpPoolBlock (coreProgram)
 open PerpUpG0004.ReservationProofs
 open PerpUpG0004.MarketUse (Serves epochOf)
 

@@ -86,15 +86,15 @@ theorem decision_is_table {arr way r clock v positioned status : UInt64} {s s1 s
     all_goals by_cases x : (positioned != 0) = true
     all_goals simp only [x, ite_true, ite_false, SolanaM.bind, load64, SolanaM.pure, Bool.false_eq_true]
   rw [start]
-  have limit : executesPriced true (ageAt r clock s2) = !decide (411429 ≤ (ageAt r clock s2).toNat) := by
-    have d : ageAt r clock s2 < 411429 ↔ (ageAt r clock s2).toNat < 411429 := UInt64.lt_iff_toNat_lt
-    have n : Policy.LP_EXPIRY_SLOTS = 411429 := by decide
+  have limit : executesPriced true (ageAt r clock s2) = !decide (1500 ≤ (ageAt r clock s2).toNat) := by
+    have d : ageAt r clock s2 < 1500 ↔ (ageAt r clock s2).toNat < 1500 := UInt64.lt_iff_toNat_lt
+    have n : Policy.LP_PRICE_WINDOW_SLOTS = 1500 := by decide
     simp only [executesPriced, n, d, Bool.true_and]
-    by_cases x : (ageAt r clock s2).toNat < 411429 <;> simp [x, Nat.not_le.mpr, Nat.not_lt.mp]
+    by_cases x : (ageAt r clock s2).toNat < 1500 <;> simp [x, Nat.not_le.mpr, Nat.not_lt.mp]
   rw [limit, priced]
   unfold LpTable.execute
   by_cases z : status = 0
-  · by_cases x : 411429 ≤ (ageAt r clock s2).toNat
+  · by_cases x : 1500 ≤ (ageAt r clock s2).toNat
     · simp [z, x]
     · cases qualifiesAt (at_ arr 5 s3) r s3 <;> cases usable <;> simp [z, x, errNoRound, errEvidence]
   · simp [z]

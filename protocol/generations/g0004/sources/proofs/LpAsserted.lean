@@ -19,7 +19,7 @@ namespace PerpUpG0004.LpAsserted
 
 open LeanSVM LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper
 open PerpUpG0004.MarketClosing (Handed)
-open PerpUpG0004.LpCohortCalls (coreProgram)
+open PerpUpG0004.LpPoolBlock (coreProgram)
 open PerpUpG0004.LpFounded (dex)
 open Percolator (Rec.Market Rec.Portfolio Rec.Leg SIDE_LONG)
 open Percolator.Core.Audit (positionIn noPosition sideUnits sideContracts)

@@ -3,13 +3,12 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   No instruction of the Wrapper, as a whole, creates a share in an emptied pool. A call that mints is any call to the Token program
-  whose data begin with 7, 14 or 255, however many accounts it names (`NotMint`). Eleven of the fifteen instructions make no call
-  with such data, whatever the accounts hold. `SettleLocked`, `RedeemResolved`, `RecoverOrphan` and the redemption of
-  `ExecuteLpRequest` withdraw from Core with data that begin with 7; they make none to the Token program (`LpWithdrawals`), for
-  accounts laid out as the entry point hands them over. The deposit of `ExecuteLpRequest` makes none if the share mint counts no
-  share and the pool has none locked at the entry: the refresh and the fee settlement before the values are read write neither of
-  the two. Joined with the entry point and with the Verifier's assertion, the statement speaks of the accounts as the chain stores
-  them.
+  whose data begin with 7, 14 or 255, however many accounts it names (`NotMint`). Ten of the thirteen instructions make no call
+  with such data, whatever the accounts hold. `RedeemResolved`, `RecoverOrphan` and the redemption of `ExecuteLpRequest` withdraw
+  from Core with data that begin with 7; they make none to the Token program (`LpWithdrawals`), for accounts laid out as the entry
+  point hands them over. The deposit of `ExecuteLpRequest` makes none if the share mint counts no share at the entry: the refresh
+  and the fee settlement before the values are read do not write the count. Joined with the entry point and with the Verifier's
+  assertion, the statement speaks of the accounts as the chain stores them.
 -/
 import PerpUpG0004.LoaderEmptied
 import PerpUpG0004.LoaderWrapperUses
@@ -21,9 +20,8 @@ namespace PerpUpG0004.LpNoShare
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.MintProofs
 open PerpUpG0004.LpWithdrawals
-open PerpUpG0004.LpCollected (role)
-open PerpUpG0004.LpBank (nameOf)
-open PerpUpG0004.LpCohortSettled (supplyOf lockedOf)
+open PerpUpG0004.LpAccounts (role nameOf)
+open PerpUpG0004.LpFigures (supplyOf)
 
 /-! ### The calls of a graduation and of a reservation -/
 
@@ -64,13 +62,13 @@ instance (arr r clock : UInt64) : NoMint (LpExecuted.valued arr r clock) := by n
 /-! ### The execution of a request -/
 
 section
-variable {room : UInt64 → Nat} {s : SvmState} {arr program count : UInt64}
+variable {room : UInt64 → Nat} {s : SvmState} {arr program : UInt64}
 
 /-- **`ExecuteLpRequest` for a deposit into a pool without shares** makes no call that mints. The premise is about the entry: the
-    share mint counts no share and the pool has none locked. The refresh and the fee settlement come before the values are read;
-    that they write neither count is proved. -/
-theorem no_share_by_whole_deposit (h : LpDepositValue.Entry room s arr program count) (supply : supplyOf s (role s arr) = 0)
-    (locked : lockedOf s (role s arr) = 0) : Only NotMint (executeLpRequest arr program count) s := by
+    share mint counts no share. The refresh and the fee settlement come before the values are read; that they do not write the
+    count is proved. -/
+theorem no_share_by_whole_deposit (h : LpDepositValue.Entry room s arr program) (supply : supplyOf s (role s arr) = 0) :
+    Only NotMint (executeLpRequest arr program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have i := h.input
   have h1 := i.low; have h2 := i.high
@@ -81,7 +79,7 @@ theorem no_share_by_whole_deposit (h : LpDepositValue.Entry room s arr program c
   dsimp only
   split
   · have k := h.known c
-    obtain ⟨a, f⟩ := LpDeposited.entered i (by omega) op us c party h.deposits h.spaced h.lens h.alone (k.off 1 (by decide))
+    obtain ⟨a, f⟩ := LpDeposited.entered i (by omega) op us c party h.deposits h.spaced h.lens (k.off 1 (by decide))
       (k.off 3 (by decide)) (k.off 4 (by decide)) (k.off 14 (by decide))
     rw [LpExecuted.priced_split]
     refine only_bind (NoMint.none _) fun x z vl => only_bind (NoMint.none _) fun _ z' rv => ?_
@@ -93,16 +91,14 @@ theorem no_share_by_whole_deposit (h : LpDepositValue.Entry room s arr program c
     obtain ⟨ib, eb⟩ := LpTerminal.behind i (by decide)
     have at' (j : UInt64) (l : j.toNat < 13) : LpFeeCalls.acct z (arr + 8) j = role s arr (j + 1) :=
       (ib.same fz.goes.ran j l).trans (eb j l)
-    have v := LpCohortCalls.values_ok rv (by omega) (by rw [at' _ (by decide)]; exact i.acc 4 (by decide))
-    rw [v.total, at' _ (by decide), at' _ (by decide)]
+    have v := LpPoolBlock.values_ok rv (by omega) (by rw [at' _ (by decide)]; exact i.acc 4 (by decide))
+    rw [v.total, at' _ (by decide)]
     have mint : CallFrame.Same (role s arr 2) s z := fz.goes.lets.spares _ (i.acc 2 (by decide))
       (fun y ⟨j, l, e⟩ => e ▸ h.spaced j 2 l (by decide)) fun _ y m => by
         rcases m with rfl | ⟨j, m, rfl⟩
         · exact k.ne 2 1 (by decide)
         · exact k.off 2 (js := [3, 4, 7, 9]) (by decide) j m
-    have e1 : z.readU64 (role s arr 2 + 88 + mintSupply) = 0 := (mint.word (i.acc 2 (by decide)) (by decide)).trans supply
-    have e2 : z.readU64 (role s arr 1 + 88 + Pool.lockedShares) = 0 := (fz.goes.words _ (by unfold LpPassing.Kept; decide)).trans locked
-    exact (congr (congrArg HAdd.hAdd e1) e2).trans rfl
+    exact (mint.word (i.acc 2 (by decide)) (by decide)).trans supply
   · exact NoMint.none _
 end
 
@@ -111,26 +107,22 @@ end
 section
 open PerpUpG0004.Loader PerpUpG0004.Loader.Wrapper
 
-/-- The chain stores a pool and a share mint of their lengths, the mint counts no share, and the pool has none locked. -/
+/-- The chain stores a pool and a share mint of their lengths, the mint counts no share. -/
 structure Shareless (c : Chain) (pool mint : Pubkey) : Prop where
   poolSize : (c.acctOrEmpty pool).data.size = Wrapper.poolSize.toNat
   mintSize : (c.acctOrEmpty mint).data.size = 82
   supply : byteArrayReadU64 (c.acctOrEmpty mint).data mintSupply.toNat = 0
-  locked : byteArrayReadU64 (c.acctOrEmpty pool).data Pool.lockedShares.toNat = 0
 
 /-- A pool that the Verifier asserts to be emptied has no share on the chain. The Verifier's accounts 2 and 3 are pool and share
     mint. -/
 theorem shareless_of_emptied {v : Instr} (e : Loader.Verifier.EmptiedOnChain v) : Shareless v.chain (v.key 2) (v.key 3) :=
-  ⟨e.poolSize, e.mintSize, e.supply, e.locked⟩
+  ⟨e.poolSize, e.mintSize, e.supply⟩
 
 /-- The function of each instruction but `Identity`, as the entry point calls it. -/
 def handler (x : Instr) (s : SvmState) (arr : UInt64) : SolanaM Unit :=
   match byteArrayRead x.data 0 with
-  | 13 => settleLocked arr x.dataAt x.programAt
-  | 14 => collectLocked arr x.programAt
-  | 16 => requestRedeem arr x.dataAt x.programAt
   | 17 => assertPortfolio (role s arr 0) (role s arr 1) x.dataAt
-  | 21 => executeLpRequest arr x.programAt (UInt64.ofNat x.metas.length)
+  | 21 => executeLpRequest arr x.programAt
   | _ => functionOf x arr
 
 variable {x : Instr}
@@ -149,13 +141,11 @@ theorem no_share_by_function {arr : UInt64} {s : SvmState} {n : Nat} (p : Placed
   case h_6 o => obtain rfl := recovers o; exact no_share_by_recovery p.input (by omega) p.spaced p.lengths
   all_goals exact NoMint.none s
 
-/-- The counts read at the entry of the function are those of the chain. -/
-theorem counts_of {s : SvmState} {arr : UInt64} (p : Placed x s arr 21) (few : 3 ≤ x.metas.length)
-    (e : Shareless x.chain (x.key 1) (x.key 2)) : supplyOf s (role s arr) = 0 ∧ lockedOf s (role s arr) = 0 :=
-  ⟨((p.shows 2 (by simp; omega)).word (o := mintSupply) (by
-      rw [show (x.account (2 : UInt64).toNat).data.size = 82 from e.mintSize]; decide)).trans e.supply,
-    ((p.shows 1 (by simp; omega)).word (o := Pool.lockedShares) (by
-      rw [show (x.account (1 : UInt64).toNat).data.size = Wrapper.poolSize.toNat from e.poolSize]; decide)).trans e.locked⟩
+/-- The count read at the entry of the function is the one of the chain. -/
+theorem count_of {s : SvmState} {arr : UInt64} (p : Placed x s arr 20) (all : x.metas.length = 20)
+    (e : Shareless x.chain (x.key 1) (x.key 2)) : supplyOf s (role s arr) = 0 :=
+  ((p.shows 2 (by rw [all]; decide)).word (o := mintSupply) (by
+    rw [show (x.account (2 : UInt64).toNat).data.size = 82 from e.mintSize]; decide)).trans e.supply
 
 /-- **No accepted instruction of the Wrapper creates a share in a pool without shares**, from the loader's state. For every
     instruction but `ExecuteLpRequest` nothing is asked. For that one the chain stores its accounts 1 and 2, pool and share mint,
@@ -166,11 +156,11 @@ theorem no_share_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_ME
     (byteArrayRead x.data 0 = 1 ∧ ∃ s input, Block x s input 40 ∧ runIdentity input s = .ok () t ∧
       Only NotMint (runIdentity input) s) ∨
     ∃ s arr n, Placed x s arr n ∧ handler x s arr s = .ok () t ∧ Only NotMint (handler x s arr) s := by
-  have named (s : SvmState) (arr : UInt64) (o : byteArrayRead x.data 0 ∈ [(6 : UInt8), 7, 9, 10, 12, 15, 22, 23, 24]) :
+  have named (s : SvmState) (arr : UInt64) (o : byteArrayRead x.data 0 ∈ [(6 : UInt8), 7, 9, 10, 12, 15, 16, 22, 23, 24]) :
       handler x s arr = functionOf x arr := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at o
     unfold handler
-    rcases o with o | o | o | o | o | o | o | o | o <;> rw [o] <;> rfl
+    rcases o with o | o | o | o | o | o | o | o | o | o <;> rw [o] <;> rfl
   cases accepted_ready b h with
   | identity o _ B run => exact .inl ⟨o.op, _, _, B, run, NoMint.none _⟩
   | @founding s arr _ _ _ _ o run _ p =>
@@ -185,31 +175,18 @@ theorem no_share_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_ME
     have e := named s arr (by
       have q := List.mem_map_of_mem (f := fun z : UInt8 × Nat × Nat × UInt64 × List UInt64 => z.1) o
       simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at q ⊢
-      rcases q with q | q | q | q | q | q | q <;> simp [q])
+      rcases q with q | q | q | q | q | q | q | q <;> simp [q])
     exact .inr ⟨_, _, _, p, by rw [e]; exact run, by
       rw [e]; exact no_share_by_function p (fun q => by rw [q] at o; simp at o; exact o.1) fun q => by rw [q] at o; simp at o; exact o.1⟩
-  | @redeeming s arr o run _ p _ =>
-    have q : byteArrayRead x.data 0 = 16 := by rcases o with ⟨-, o, -⟩ | ⟨-, o⟩ <;> exact o.op
-    have e : handler x s arr = requestRedeem arr x.dataAt x.programAt := by unfold handler; rw [q]; rfl
-    exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact NoMint.none _⟩
-  | @settling s arr o a p =>
-    have e : handler x s arr = settleLocked arr x.dataAt x.programAt := by unfold handler; rw [o.op]; rfl
-    exact .inr ⟨_, _, _, p, by rw [e]; exact a.run, by
-      rw [e]; exact no_share_by_settlement p.input p.program (by have := p.room; omega) p.spaced p.lengths⟩
-  | @collecting s arr o run p =>
-    have e : handler x s arr = collectLocked arr x.programAt := by unfold handler; rw [o.op]; rfl
-    exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact NoMint.none _⟩
   | @asserting s arr o run p =>
     have e : handler x s arr = assertPortfolio (role s arr 0) (role s arr 1) x.dataAt := by unfold handler; rw [o.op]; rfl
     exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact NoMint.none _⟩
-  | @depositing s arr count o two run a _ p _ =>
-    have e : handler x s arr = executeLpRequest arr x.programAt count := by
-      unfold handler; rw [o.op, o.accounts, UInt64.ofNat_toNat]; rfl
-    obtain ⟨z1, z2⟩ := counts_of p (by rw [o.accounts]; rcases two with rfl | rfl <;> decide) (empty o.op)
-    exact .inr ⟨_, _, _, p, by rw [e]; exact run, by rw [e]; exact no_share_by_whole_deposit a z1 z2⟩
-  | @returning s arr count o two a p =>
-    have e : handler x s arr = executeLpRequest arr x.programAt count := by
-      unfold handler; rw [o.op, o.accounts, UInt64.ofNat_toNat]; rfl
+  | @depositing s arr o run a _ p _ =>
+    have e : handler x s arr = executeLpRequest arr x.programAt := by unfold handler; rw [o.op]; rfl
+    exact .inr ⟨_, _, _, p, by rw [e]; exact run, by
+      rw [e]; exact no_share_by_whole_deposit a (count_of p o.accounts (empty o.op))⟩
+  | @returning s arr o a p =>
+    have e : handler x s arr = executeLpRequest arr x.programAt := by unfold handler; rw [o.op]; rfl
     exact .inr ⟨_, _, _, p, by rw [e]; exact a.run, by
       rw [e]
       exact no_share_by_whole_redemption a.entry⟩
@@ -218,22 +195,21 @@ theorem no_share_from_loader (b : x.Small) {t : SvmState} (h : entrypoint ACC_ME
 theorem execution_names (b : x.Small) {t : SvmState} (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 21) (size : (x.account 1).data.size = Wrapper.poolSize.toNat) :
     x.key 2 = byteArrayReadPubkey (x.account 1).data Pool.shareMint.toNat := by
-  have main {s : SvmState} {arr count : UInt64} (p : Placed x s arr 21) (few : 3 ≤ x.metas.length)
-      (run : executeLpRequest arr x.programAt count s = .ok () t) :
+  have main {s : SvmState} {arr : UInt64} (p : Placed x s arr 20) (all : x.metas.length = 20)
+      (run : executeLpRequest arr x.programAt s = .ok () t) :
       x.key 2 = byteArrayReadPubkey (x.account 1).data Pool.shareMint.toNat := by
     rw [LpRequestSteps.request_split] at run
     obtain ⟨⟨way, r, clock, priced⟩, e, o, -⟩ := bind_ok.mp run
     obtain ⟨-, -, c, -⟩ := LpRequestSteps.opened_ok o p.input (by have := p.room; omega) p.program
-    have name := (p.shows 1 (by simp; omega)).name (o := Pool.shareMint) (by
+    have name := (p.shows 1 (by rw [all]; decide)).name (o := Pool.shareMint) (by
       rw [show (x.account (1 : UInt64).toNat).data.size = _ from size]; decide)
-    exact ((p.shows 2 (by simp; omega)).key.symm.trans c.accounts.share).trans name
+    exact ((p.shows 2 (by rw [all]; decide)).key.symm.trans c.accounts.share).trans name
   cases accepted_ready b h with
-  | depositing o two run _ _ p _ => exact main p (by rw [o.accounts]; rcases two with rfl | rfl <;> decide) run
-  | returning o two a p => exact main p (by rw [o.accounts]; rcases two with rfl | rfl <;> decide) a.run
+  | depositing o run _ _ p _ => exact main p o.accounts run
+  | returning o a p => exact main p o.accounts a.run
   | founding o => exact (not_founding o op (by decide) (by decide)).elim
   | passing o => exact (not_passing o op (by decide)).elim
-  | redeeming o => exact (not_redeeming o op (by decide)).elim
-  | identity o | settling o | collecting o | asserting o => exact (o.other op (by decide)).elim
+  | identity o | asserting o => exact (o.other op (by decide)).elim
 
 /-- **What the Verifier asserts is what keeps the Wrapper from minting.** The Verifier has accepted `AssertEmptiedV1` in the
     instruction `v`. Later the Wrapper accepts the instruction `x`, and pool and share mint are stored as they were then. If `x`
@@ -254,7 +230,7 @@ theorem no_share_after_assertion {v : Instr} (bv : v.Small) {u : Unit} {w : SvmS
   have same : x.account 1 = v.account 2 := by unfold Instr.account; rw [n1]; exact pool
   have n2 : x.key 2 = v.key 3 := (execution_names b h o (by rw [same]; exact a.poolSize)).trans (by rw [same]; exact a.shareMint)
   rw [n1, n2]
-  exact ⟨by rw [pool]; exact e.poolSize, by rw [mint]; exact e.mintSize, by rw [mint]; exact e.supply, by rw [pool]; exact e.locked⟩
+  exact ⟨by rw [pool]; exact e.poolSize, by rw [mint]; exact e.mintSize, by rw [mint]; exact e.supply⟩
 end
 
 end PerpUpG0004.LpNoShare
