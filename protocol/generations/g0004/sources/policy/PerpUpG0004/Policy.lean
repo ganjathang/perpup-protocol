@@ -38,7 +38,8 @@ abbrev PRICE_COUNTS : UInt64 := 140737509836062724
 
 /-! ### Market size and ceiling -/
 /-- The size the opener chose stands for the depth `D` of the capacity rule: the curve's target, this many times.
-    At that the matcher's ceiling at the graduation's cash and the market's ceiling are the same. -/
+    At that `marketCeiling` is about the matcher's ceiling at the graduation's cash. A reservation holds the market to
+    a share of it, so Core refuses an addition before the matcher's ceiling does. -/
 abbrev OPENER_DEPTH_PER_TARGET : UInt64 := 10
 abbrev DEPTH_RISK_NUM : UInt64 := 15
 abbrev DEPTH_RISK_DEN : UInt64 := 100
