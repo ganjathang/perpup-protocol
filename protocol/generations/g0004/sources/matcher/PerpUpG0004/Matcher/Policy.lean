@@ -49,6 +49,10 @@ def settingsFit (halfSpread skew slope maxOi baseCapacity : UInt64) : Bool :=
 /-- A fill that adds to the pool is quoted only at a mark that the Adapter recorded at most this long ago. The same
 value as the release's age limit for a price, which `PerpUpG0004/Policy.lean` holds it to. -/
 abbrev MARK_MAX_AGE_SECONDS : UInt64 := 60
+/-- The same for a Pyth price, whose push accounts leave up to about two minutes between two publications. -/
+abbrev PYTH_MARK_MAX_AGE_SECONDS : UInt64 := 120
+/-- The least half-spread of a fill that adds on a Pyth price, in basis points: the price may be two minutes old. -/
+abbrev PYTH_ADDING_HALF_SPREAD_BPS : UInt64 := 50
 /-- After a silence of the price source, additions wait until it has this many spaced samples in a row, unless it is
 "settled" again before. The same number as the price program's `SETTLE_SAMPLES`. -/
 abbrev WARM_SAMPLES : UInt64 := 8

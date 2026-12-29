@@ -354,7 +354,7 @@ fn as_pyth(world: &mut World, key: Address, max_age: u64) {
 fn a_market_starts_and_trades_on_a_pyth_record() {
     let mut world = World::reserved();
     let key = price_key(site_a().mint, 1);
-    as_pyth(&mut world, key, 60);
+    as_pyth(&mut world, key, 120);
     let g = world.graduation_of(site_a(), 7);
     let out = send(&mut world, &[], &g.ixs());
     assert!(out.accepted, "{}", out.error);
@@ -374,7 +374,7 @@ fn a_market_does_not_start_on_other_parameters() {
     data[109] ^= 1;
     sampled.put_price(key, data);
     let mut pyth = World::reserved();
-    as_pyth(&mut pyth, key, 61);
+    as_pyth(&mut pyth, key, 121);
     for world in [sampled, pyth] {
         let g = world.graduation_of(site_a(), 7);
         refused(&world, &g.ixs(), &[], "Wrapper", EVIDENCE);

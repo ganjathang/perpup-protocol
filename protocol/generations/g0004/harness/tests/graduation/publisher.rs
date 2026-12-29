@@ -17,9 +17,14 @@ const PRICE_TIMING: [u16; 4] = [16, 4, 150, 50];
 /// `nMin` 4, `nInit` 90, confidence floor 5 and cap 500.
 const PRICE_COUNTS: [u16; 4] = [4, 90, 5, 500];
 
+thread_local! {
+    /// Price accounts that the program itself opened in this test (`lp/real.rs`); they stand in place of the written ones.
+    static OPENED: std::cell::RefCell<Vec<(Address, i8, Address)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 /// The mint's price account in `unit`. The program takes a keypair account; any address serves here.
 fn price_key(mint: Address, unit: i8) -> Address {
-    Address::new_from_array(sha(&[b"price account", mint.as_ref(), &[unit as u8]]))
+    OPENED.with_borrow(|opened| opened.iter().find(|(m, u, _)| (*m, *u) == (mint, unit)).map(|(_, _, key)| *key))
+        .unwrap_or_else(|| Address::new_from_array(sha(&[b"price account", mint.as_ref(), &[unit as u8]])))
 }
 /// Where the last round of the mint is kept until it is published. No program reads it.
 fn round_key(mint: Address) -> Address { Address::new_from_array(sha(&[b"last round", mint.as_ref()])) }

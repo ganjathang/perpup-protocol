@@ -57,7 +57,7 @@ namespace PerpUpG0004.Wrapper
   storeU8 d 1 0
   storeU8 d 2 1
   storeU8 d 3 0
-  storeU64 d 4 Policy.ADAPTER_MAX_FEED_AGE_SECONDS
+  storeU64 d 4 (← Policy.adapterMaxAge (← loadU8 (← dataAt arr 18) 8))
   storeU64 d 12 Policy.ADAPTER_MAX_CONF_BPS
   pubkeyCopy (d + 20) ((← loadU64 ctx Ctx.curve) + Crv.mint)
   storeU64 d 52 0

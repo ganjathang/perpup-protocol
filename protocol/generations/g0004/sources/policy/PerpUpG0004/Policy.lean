@@ -26,6 +26,9 @@ abbrev PRICE_MIN : UInt64 := 10000000
 abbrev PRICE_MAX : UInt64 := 999999999
 abbrev MAX_CONF_BPS : UInt64 := 500
 abbrev EVIDENCE_MAX_AGE_SECONDS : UInt64 := 60
+/-- The age of a publication that a market on a Pyth price records and adds at: Pyth's push accounts leave up to about two
+minutes between two publications. -/
+abbrev PYTH_MAX_AGE_SECONDS : UInt64 := 120
 abbrev EVIDENCE_MAX_FUTURE_SECONDS : UInt64 := 30
 abbrev EVIDENCE_MAX_AGE_SLOTS : UInt64 := 286
 
@@ -99,6 +102,7 @@ abbrev LP_OUTAGE_SLOTS : UInt64 := 3429
 abbrev LP_PRICE_WINDOW_SLOTS : UInt64 := 1500
 
 example : EVIDENCE_MAX_AGE_SECONDS = Matcher.Policy.MARK_MAX_AGE_SECONDS := rfl
+example : PYTH_MAX_AGE_SECONDS = Matcher.Policy.PYTH_MARK_MAX_AGE_SECONDS := rfl
 
 /-! ### Formulas. The depth `D` comes from the size the opener chose, the two quantities the matcher is set up with
     from it, the graduation's price and the pool's cash. -/
@@ -116,7 +120,11 @@ example : EVIDENCE_MAX_AGE_SECONDS = Matcher.Policy.MARK_MAX_AGE_SECONDS := rfl
   let timing ← loadU64 e 109
   let counts ← loadU64 e 117
   if (← loadU8 e 8) < 2 then return form ||| (timing ^^^ PRICE_TIMING) ||| (counts ^^^ PRICE_COUNTS)
-  else return form ||| (timing ^^^ EVIDENCE_MAX_AGE_SECONDS) ||| (counts ^^^ MAX_CONF_BPS)
+  else return form ||| (timing ^^^ PYTH_MAX_AGE_SECONDS) ||| (counts ^^^ MAX_CONF_BPS)
+
+/-- The oldest publication that the Adapter of a market records, by the kind of its price record. -/
+@[noinline] def adapterMaxAge (kind : UInt8) : SolanaM UInt64 := do
+  return if kind < 2 then ADAPTER_MAX_FEED_AGE_SECONDS else PYTH_MAX_AGE_SECONDS
 
 /-- The ceiling of a market for a price and a depth `D`. The caller refuses zero. -/
 @[noinline] def marketCeiling (price depth : UInt64) : SolanaM UInt64 := do

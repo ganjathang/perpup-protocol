@@ -73,7 +73,7 @@ end Qty
   SolanaM.require ((← loadU8 a Adp.feedType) == FEED_TYPE_PYTH) errAdapterParameters
   SolanaM.require ((← loadU8 a Adp.quoteType) == 0) errAdapterParameters
   SolanaM.require ((← loadU8 a Adp.flags) == FLAG_PINNED_FEED) errAdapterParameters
-  requireWord a Adp.maxFeedAge Policy.ADAPTER_MAX_FEED_AGE_SECONDS errAdapterParameters
+  requireWord a Adp.maxFeedAge (← Policy.adapterMaxAge (← loadU8 e 8)) errAdapterParameters
   requireWord a Adp.maxConf Policy.ADAPTER_MAX_CONF_BPS errAdapterParameters
   requireWord a Adp.ewmaAlpha Policy.ADAPTER_EWMA_ALPHA_BPS errAdapterParameters
   requireWord a Adp.ewmaMaxDev Policy.ADAPTER_EWMA_MAX_DEV_BPS errAdapterParameters

@@ -160,7 +160,7 @@ namespace Price
 end Price
 
 structure Checking where
-  (mark lastSlot basePrice baseTime kind run follower look settled : UInt64)
+  (mark lastSlot basePrice baseTime kind run follower look settled halfSpread : UInt64)
 
 /-- The distance from `mark` to `follower` in basis points, rounded up by at most one. -/
 @[inline] def distanceBps (mark follower : UInt64) : Scalar UInt64 := do
@@ -188,17 +188,20 @@ structure Checking where
     Query.check (← Query.same (.owner 4) (.field 3 Adp.feedOwner)) PErr.ownerMismatch
     return ⟨← Query.word 2 280, ← Query.word 2 288, ← Query.word 3 Adp.basePrice, ← Query.word 3 Adp.baseTime,
       (← Query.byte 4 Price.kind).toUInt64, (← Query.word 4 Price.run) &&& 0xFFFFFFFF, ← Query.word 4 Price.mark,
-      ← Query.word 4 Price.look, ← Query.word 4 Price.settled⟩
+      ← Query.word 4 Price.look, ← Query.word 4 Price.settled, ← Context.q.halfSpread 0⟩
   compute := fun c slot => do
     let pyth : Bool := c.kind == 2
     let away ← distanceBps c.mark c.follower
-    -- a Pyth record has no follower and no looks
-    let gap := Math.select64 pyth 0 ((c.look &&& 0xFFFF) + away)
+    -- a Pyth record has no follower and no looks: its addition has a floor for the half-spread instead
+    let floor := Math.select64 (c.halfSpread <= Policy.PYTH_ADDING_HALF_SPREAD_BPS)
+      (Policy.PYTH_ADDING_HALF_SPREAD_BPS - c.halfSpread) 0
+    let gap := Math.select64 pyth floor ((c.look &&& 0xFFFF) + away)
     let looked := Math.select64 pyth 1 (Math.select64 ((c.look >>> 16) == slot) 1 0)
     let warm := Math.select64 (c.settled == 1) 1 (Math.select64 pyth 0 (Math.select64 (Policy.WARM_SAMPLES <= c.run) 1 0))
-    -- the unix times are signed: at most 30 seconds ahead, at most `MARK_MAX_AGE_SECONDS` old
+    -- the unix times are signed: at most 30 seconds ahead, at most `MARK_MAX_AGE_SECONDS` old (Pyth: its own limit)
     let age := time - c.baseTime
-    let fresh := Math.select64 (age <= Policy.MARK_MAX_AGE_SECONDS) 1 (Math.select64 (0 - age <= 30) 1 0)
+    let most := Math.select64 pyth Policy.PYTH_MARK_MAX_AGE_SECONDS Policy.MARK_MAX_AGE_SECONDS
+    let fresh := Math.select64 (age <= most) 1 (Math.select64 (0 - age <= 30) 1 0)
     let ok := Math.select64 (c.lastSlot == slot && c.basePrice == c.mark && c.mark != 0) 1 0 &&& looked &&& warm &&& fresh
     return ⟨Math.select64 (ok != 0) slot 0, Math.select64 (ok != 0) c.mark 0, gap⟩
   fields := fun _ _ _ r => Context.set [.checkSlot r.slot, .checkMark r.mark, .checkGap r.gap]
