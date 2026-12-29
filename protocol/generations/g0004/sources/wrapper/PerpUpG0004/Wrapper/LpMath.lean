@@ -88,7 +88,8 @@ namespace PerpUpG0004.Wrapper
 
 /-! ### Redemption -/
 
-/-- `min(shares, floor(Q x T / E))`, and `shares` for a pool without equity. `Q <= E`, so the quotient fits. -/
+/-- `min(shares, floor(Q x T / E))`, and `shares` for a pool without equity. `Q <= E`, so the quotient fits. With
+    something open the reserve keeps shares in only while the pool has equity. -/
 @[noinline] def burnedShares (shares total equity available : UInt64) : UInt64 :=
   if equity == 0 then shares else min shares (quotient available total equity)
 

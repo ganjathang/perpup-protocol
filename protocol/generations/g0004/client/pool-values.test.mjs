@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import assert from 'node:assert/strict';
+import {BOUNDARY} from '../model/redeem.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {SYSTEM_PROGRAM as ZERO_KEY} from './addresses.mjs';
@@ -176,4 +177,12 @@ test('one crank moves the mark to the price by at most the market\'s step, and b
   assert.equal(markAfterStep(market, 110_000_000n, 10n), 100_000_000n);
   assert.equal(markAfterStep({...market, activeLegs: 0n, oiLong: 0n, oiShort: 0n, rawBasisLong: 0n, rawBasisShort: 0n}, 110_000_000n, 12n), 110_000_000n);
   assert.equal(markAfterStep({...market, state: 'windDown'}, 110_000_000n, 12n), 100_000_000n);
+});
+
+test('a reserve that does not fit a 64-bit word is shown as the largest one', () => {
+  for (const {contracts, side, ceiling, mark, expected} of BOUNDARY) {
+    const market = {state: 'active', rawBasisLong: contracts, oiLong: side, oiShort: 0n, maxOi: ceiling, markPrice: mark};
+    const value = (contracts * mark + 999_999n) / 1_000_000n;
+    assert.equal(poolReserve(market, value), expected, `${side} ${ceiling} ${mark}`);
+  }
 });

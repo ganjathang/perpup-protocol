@@ -421,7 +421,11 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
   position counts in its side. It is never less than 3.33 times `V`. With nothing open there is no reserve beyond that,
   so everything is free. It holds also while the pool itself has no position, and then too a redemption is priced only at
   the mark that the evidence shows (`1418`). A figure that does not fit a 64-bit word counts as the largest one: nothing
-  is free. The matcher has no rule of its own for it; its limit stays `R`.
+  is free. The figure is rounded up twice, so it can be up to three base units above a single rounding. The matcher has no
+  rule of its own for it; its limit stays `R`.
+- While anything is open, a redemption waits as long as the mark still runs after the price; a price that stands still is
+  reached. A request can be got back after 1,500 slots, and a market without a price for more than 9,000 slots can be
+  ended.
 - What the reserve gives: positions that are opened or filled after others have left the pool can still close, also after
   the price has moved, in the states of `harness/tests/lp/left.rs`: with moves from a third to three times the price,
   and, where the coin had doubled or tripled before the positions were opened, at that price and at half of it. It is not
@@ -1343,8 +1347,9 @@ The Register gives an offer its next curve when its last market is resolved, sup
 record, asks the release's Verifier (`AssertEmptiedV1`, opcode 4, read-only) and sets a flag in the record that nothing
 clears. It leaves the offer's slot as it is. It fits into one transaction with `Curve.Open`.
 
-While the market runs, a pool can be emptied only at a moment when nothing is open in it: otherwise the
-[reserve](#the-pools-shares) keeps shares in. Traders can open with each other again afterwards.
+While the market runs and something is open in it, the [reserve](#the-pools-shares) keeps shares in only while the pool
+has equity: at zero equity an accepted payment of nothing can burn every share, and holders can burn share tokens outside
+the program.
 
 The Verifier accepts a pool only with no share at all: the share mint's supply, the shares of pending
 redemptions and the owed shares are all zero, and so is the word at 504, which the released line used for locked shares. One share in any of them holds the offer; other offers of the coin are free. What that means

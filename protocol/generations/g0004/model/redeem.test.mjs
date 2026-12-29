@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {ACCEPT_ZERO, POLICY, RESERVES, TAKE_FREE, draws, figures, quotable, redemption, rendered, reserve} from './redeem.mjs';
+import {ACCEPT_ZERO, POLICY, RESERVES, TAKE_FREE, draws, figures, quotable, redemption, rendered, reserve, BOUNDARY} from './redeem.mjs';
 
 const USDC = 1_000_000n;
 
@@ -65,4 +65,8 @@ test('a pool of 1,000 with positions of 33, 66 and 132', () => {
   // The pool's position is an open side of its own: up to a multiple of four of it, the four decides.
   for (const bps of [33_300n, 30_000n, 40_000n]) assert.deepEqual(free(bps), [868_000_000n, 736_000_000n, 472_000_000n]);
   assert.deepEqual(free(75_000n), [752_500_000n, 505_000_000n, 10_000_000n]);
+});
+
+test('a reserve that does not fit a 64-bit word is the largest one', () => {
+  for (const {expected, ...state} of BOUNDARY) assert.equal(reserve(state, POLICY.reserveBps), expected, `${state.side} ${state.ceiling} ${state.mark}`);
 });
