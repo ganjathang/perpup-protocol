@@ -17,8 +17,8 @@ set_option autoImplicit false
 namespace PerpUpG0004.LpAssertedChecks
 
 open LeanSVM LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpAsserted
-open PerpUpG0004.LpCollected (role)
-open PerpUpG0004.LpBank (Bank image nameOf)
+open PerpUpG0004.LpAccounts (role nameOf)
+open PerpUpG0004.LpStored (Bank image)
 open PerpUpG0004.LpHistory (Asserting)
 
 /-- The data of the account `x`. -/

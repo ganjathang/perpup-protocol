@@ -2,28 +2,25 @@
   SPDX-License-Identifier: Apache-2.0
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-  Checks on the theorems of LpHistory.lean. A pool that begins fresh goes through a history: a redemption that locks shares, a
-  change that Core makes to the pool's portfolio, the settlement of their epoch, a payment of someone else into the release
-  escrow, and the collection of the lot. Each instruction
-  begins with the bytes that the one before left. The `#guard` lines execute the compiled Lean of the three instructions, one
-  after the other, and evaluate the premises of the steps about marks, owners, lengths, keys and sums, and the conclusions:
-  tests by evaluation, not proofs. The stand-ins for the called programs are those of the checks of the three instructions.
+  Checks on the theorems of LpHistory.lean. A pool that begins fresh goes through a history: a redemption whose payment stays owed,
+  because the owner's quote account is frozen, a payment of someone else into the release escrow, and the collection of what is
+  owed. The second instruction begins with the bytes that the first left. The `#guard` lines execute the compiled Lean of the two
+  instructions, one after the other, and evaluate the premises of the steps about keys and lengths, and the conclusions: tests by
+  evaluation, not proofs. The stand-ins for the called programs are those of the checks of the redemption.
   That the premises about a stored history hold together is proved for a fresh pool and a payment into its escrow, with accounts
   read from bytes (`history_met`).
 -/
 import PerpUpG0004.LpHistory
-import PerpUpG0004.LpCohortChecks
 import PerpUpG0004.LpRequestChecks
 
 set_option autoImplicit false
 
 namespace PerpUpG0004.LpHistoryChecks
 
-open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpBank PerpUpG0004.LpHistory
-open PerpUpG0004.LpCollected (role held unpaid)
+open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpStored PerpUpG0004.LpHistory
+open PerpUpG0004.LpAccounts (role held nameOf)
 open PerpUpG0004.CurveChecks 
-  (Words arr prog base putKey putWords account programId programBytes tokenProgram userKey escrowKey derived)
-open PerpUpG0004.LpCollectChecks (recordAddress)
+  (Words arr prog base putKey putWords account programId programBytes tokenProgram quoteMint holding escrowKey word)
 
 /-! ### From one instruction to the next -/
 
@@ -63,8 +60,6 @@ def accepted (r : SvmStep Unit) : Bool :=
 def ownedBy (k : Words) (p : Place) : Bool :=
   p.1.readU64 (p.2 + 40) == k.1 && p.1.readU64 (p.2 + 48) == k.2.1 && p.1.readU64 (p.2 + 56) == k.2.2.1 &&
     p.1.readU64 (p.2 + 64) == k.2.2.2
-def marked (p : Place) : Bool :=
-  ownedBy programId p && ((image p.1 p.2).word 0 == lotMagic || (image p.1 p.2).word 0 == epochEndMagic)
 /-- The accounts at `x` and `y` have one key. -/
 def sameKey (s : SvmState) (x y : UInt64) : Bool :=
   s.readU64 (x + 8) == s.readU64 (y + 8) && s.readU64 (x + 16) == s.readU64 (y + 16) && s.readU64 (x + 24) == s.readU64 (y + 24) &&
@@ -72,7 +67,6 @@ def sameKey (s : SvmState) (x y : UInt64) : Bool :=
 /-- A token account by owner and length, whose authority is the key of the account at `pool`. -/
 def isTill (p : Place) (pool : UInt64) : Bool :=
   ownedBy tokenProgram p && p.1.readU64 (p.2 + 80) == tokenSize && sameKey p.1 (p.2 + 88 + Tok.owner - 8) pool
-def unmarked (s : SvmState) (js : List UInt64) : Bool := js.all fun j => !marked (s, base j)
 def nameIs (s : SvmState) (x : UInt64) (k : Words) : Bool :=
   s.readU64 (x + 8) == k.1 && s.readU64 (x + 16) == k.2.1 && s.readU64 (x + 24) == k.2.2.1 && s.readU64 (x + 32) == k.2.2.2
 
@@ -101,12 +95,6 @@ def keyOf (s : SvmState) (x : UInt64) : Words := (s.readU64 (x + 8), s.readU64 (
 def mute (s : SvmState) (n : Nat) (x : UInt64) (k : Words) : Bool := muteOf s n (keyOf s x) k
 def distinct (s : SvmState) (x : UInt64) (k : Words) : Bool := distinctOf (keyOf s x) k
 
-/-- The search for the address succeeds. -/
-def found (m : SolanaM Words) (s : SvmState) : Bool :=
-  match m s with
-  | .ok _ _ => true
-  | .err _ _ => false
-
 /-- Another pool than that of the runs, and its release escrow. No run is given an account of these keys. -/
 def besideKey : Words := (0x5101, 1, 2, 3)
 def besideTill : Words := (0x5102, 1, 2, 3)
@@ -118,93 +106,70 @@ def elsewhere (s : SvmState) (n : Nat) (x : UInt64) : Bool :=
     !nameIs s (x + 88 + o - 8) besideKey && !nameIs s (x + 88 + o - 8) besideTill) &&
   muteOf s n besideKey besideTill && distinctOf besideKey besideTill
 
-/-- The pool's three words, the unpaid amount last. -/
+/-- The pool's three reserved words. -/
 def books (p : Place) : UInt64 × UInt64 × UInt64 :=
   let a := image p.1 p.2
-  (a.word Pool.lockedShares, a.word Pool.lockEpoch, a.word Pool.settledUnpaid)
+  (a.word Pool.reserved504, a.word Pool.reserved512, a.word Pool.reserved608)
+
+/-! ### What the check files behind this one share -/
+
+/-- The words that the System program adds: a transfer (12 bytes, 2) and an allocation (12 bytes, 8), which also writes the lengths
+    that the called program is given, and an assignment (36 bytes). -/
+def system (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt64) :=
+  let at' (i : UInt64) := word m (inv.metasPtr + 16 * i) - 8
+  if inv.dataLen == 12 then
+    let x := word m (inv.dataPtr + 4)
+    if m inv.dataPtr == 2 then [(at' 0 + 72, 0 - x), (at' 1 + 72, x)]
+    else [(at' 0 + 80, x)] ++ (inv.infos.map fun i => (i.infoPtr + 16, x))
+  else [0, 8, 16, 24].map fun o => (at' 0 + 40 + o, word m (inv.dataPtr + 4 + o))
+
+/-- The pool at `base 1` gets a release escrow with this balance at `base 21`. -/
+def escrowed (s : SvmState) (balance : UInt64) : SvmState :=
+  putKey (holding s 21 escrowKey quoteMint (keyOf s (base 1)) balance) (base 1 + 88 + Pool.releaseEscrow) escrowKey
+
+/-- A pool with a release escrow of 600. Its reserved words are not zero here, so that a run that writes one of them shows. -/
+def standing : SvmState :=
+  putWords (escrowed (LpRequestChecks.asking 1) 600)
+    [(base 1 + 88 + Pool.reserved504, 100), (base 1 + 88 + Pool.reserved512, 7), (base 1 + 88 + Pool.reserved608, 500)]
 
 /-! ### The history -/
 
-/-- The pool before the first step: no locked share, epoch zero, nothing unpaid, an empty release escrow at `base 21`. The pool has
-    no position, and an initial margin of 900 keeps money back from redemptions. -/
-def first : SvmState :=
-  let s := putWords (LpRequestChecks.asking 0) [(base 3 + 88 + Mkt.rewardAccrued, 0), (base 4 + 88 + Pfl.im, 900),
-    (base 1 + 88 + Pool.lockedShares, 0), (base 1 + 88 + Pool.lockEpoch, 0), (base 1 + 88 + Pool.settledUnpaid, 0),
-    (base 21 + 88 + tokenAmount, 0)]
-  putKey s (base 1 + 88 + Pool.releaseEscrow) escrowKey
+/-- The pool before the first step, with an empty release escrow. The owner's quote account is frozen. -/
+def first : SvmState := (escrowed (LpRequestChecks.asking 1) 0).writeU8 (base 16 + 88 + Tok.state) 2
 
 /-- The redemption of 200 shares. -/
-def one := LpRequestChecks.ask 21 first
+def one := LpRequestChecks.ask first
 def t1 : SvmState := exit one first
 
-/-- 178 shares stay behind, in the lot at `base 20`. Then `clear` and `mute` of `Redeeming`, `Distinct`, and `Still`, which now
-    follows; and, which also follows, the release escrow is none of the nine accounts that the orders may write, and the pool
-    still names it for none of its other accounts. Also the premises that the run has as a step of another pool's history. -/
-def locks : Bool :=
-  let lot := image t1 (base 20)
+/-- The 1,299 that the shares are worth stay in the deposit escrow, and the request is a receipt for them. The lines before are the
+    premises: the pool is fresh, `Mute` and `Distinct`; and, which follows, the release escrow is none of the nine accounts that
+    the orders may write, and the pool still names it as before. Also the premises that the run has as a step of another pool's
+    history. -/
+def redeems : Bool :=
   books (first, base 1) == (0, 0, 0) && isTill (first, base 21) (base 1) && nameIs first (base 21) escrowKey &&
     namesTill first (base 1) escrowKey && namesOthers first (base 1) escrowKey && accepted one &&
-  unmarked first [2, 3, 4, 7, 9, 18, 19] && unmarked t1 [2, 3, 4, 7, 9, 16, 17, 18, 19] &&
-    mute first 21 (base 1) escrowKey && distinct first (base 1) escrowKey &&
+    mute first 20 (base 1) escrowKey && distinct first (base 1) escrowKey &&
     ([2, 3, 4, 7, 9, 16, 17, 18, 19].all fun j => !nameIs first (base j) escrowKey) &&
-    namesTill t1 (base 1) escrowKey && namesOthers t1 (base 1) escrowKey && elsewhere first 21 (base 1) &&
-  books (t1, base 1) == (178, 0, 0) && marked (t1, base 20) && lot.word Lot.epoch == 0 && lot.word Lot.start == 0 &&
-    lot.word Lot.lock == 178 && !marked (t1, base 14)
+    namesTill t1 (base 1) escrowKey && namesOthers t1 (base 1) escrowKey && elsewhere first 20 (base 1) &&
+  books (t1, base 1) == (0, 0, 0) && LpRedeemChecks.holds 5803 260 200 1299 1299 0 t1 && LpRedeemChecks.ended 1299 0 t1
 
-/-- What Core does to its own accounts: the market is updated in slot 1,001, and the portfolio needs no initial margin any more. -/
-def eased : SvmState := (t1.writeU64 (base 3 + 88 + Mkt.lastOracleSlot) 1001).writeU64 (base 4 + 88 + Pfl.im) 0
+/-- Someone else pays 5 into the release escrow, and the Token program opens the owner's account again. -/
+def donated : SvmState := (t1.writeU64 (base 21 + 88 + tokenAmount) (held t1 (base 21) + 5)).writeU8 (base 16 + 88 + Tok.state) 1
 
-/-- The settlement. Its record, account 15, stands at the address of the epoch 0 and holds lamports but no data. -/
-def second : SvmState :=
-  let empty := LpCohortChecks.built
-  let blank := putKey (account empty 15 0 (0, 0, 0, 0) (0, 0, 0, 0) 0) (base 15 + 8) (derived (recordAddress (base 1) 0) empty)
-  let blank := blank.writeU64 (base 15 + 72) 1200000
-  let s := lay ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 21].map (fun i => (eased, base i)) ++
-    [(blank, base 15), (empty, base 16)]) { eased with cpiHandler := LpCohortChecks.programs }
-  (putKey s LpCohortChecks.program programId).writeU64 (LpCohortChecks.data + 1) 1200000
-def two := LpCohortChecks.settle second
+/-- The collection by the owner, whose account signs. The request has the bytes that the redemption left. -/
+def second : SvmState := lay ([15, 1, 14, 18, 19, 16, 17, 10, 2, 11].map fun i => (donated, base i)) donated
+def two := collectRequest arr prog second
 def t2 : SvmState := exit two second
 
-/-- The 178 shares, of 878, are paid 1,000 of the equity of 4,936. The second line: the step before was Core's alone; `clear`,
-    `till`, `made` and `fits` of `Settling`, and `Still`, which follows. The accounts stand at different places (`apart`). The
-    first lines are the premises of `Another.settled`: the record of the epoch 0 stands at the address of this pool, and the
-    other pool has another address for the same epoch. Both searches succeed. -/
-def settles : Bool :=
-  let record := image t2 (base 15)
-  accepted two && elsewhere second 17 (base 1) && ownedBy tokenProgram (second, base 14) && namesTill second (base 1)
-    (keyOf second (base 14)) && books (second, base 1) == (178, 0, 0) &&
-    found (recordAddress (base 1) 0) second && derived (recordAddress (base 1) 0) second == keyOf second (base 15) &&
-    found (recordAddress (base 1) 0) (putKey second (base 1 + 8) besideKey) &&
-    derived (recordAddress (base 1) 0) (putKey second (base 1 + 8) besideKey) != keyOf second (base 15) &&
-  !ownedBy programId (t1, base 3) && !ownedBy programId (t1, base 4) && unmarked second [0, 3, 4, 7, 9] &&
-    unmarked t2 [0, 3, 4, 7, 9, 14] && isTill (t2, base 14) (base 1) && ownedBy programId (t2, base 15) &&
-    record.size == epochEndSize &&
-    decide ((held second (base 14)).toNat + (LpCohortSettled.setAside t2 (role second arr)).toNat < 2 ^ 64) &&
-  books (t2, base 1) == (0, 1, 1000) && held t2 (base 14) == 1000 && marked (t2, base 15) && record.word End.epoch == 0 &&
-    record.word End.shares == 178 && record.word End.payment == 1000
-
-/-- Someone else pays 5 into the release escrow. -/
-def donated : SvmState := t2.writeU64 (base 14 + 88 + tokenAmount) (held t2 (base 14) + 5)
-
-/-- The collection by the holder, whose account signs. The lot has the bytes that the redemption left. -/
-def third : SvmState :=
-  lay [(t1, base 15), (donated, base 1), (t1, base 20), (donated, base 15), (donated, base 14), (t1, base 16), (donated, base 10),
-    (donated, base 11)] { donated with cpiHandler := LpRedeemChecks.programs }
-def three := collectLocked arr prog third
-def t3 : SvmState := exit three third
-
-/-- The premises of `Another.collected` are among it. Before the collection the lot's part, the unpaid amount and the balance
-    are 1,000, 1,000 and 1,005 (`history_covered`), and afterwards nothing is unpaid and the 5 are left. The last line: `till`
-    of `Collecting`, `Still`, which follows, and the lot is closed. -/
+/-- The owner receives the 1,299, and the request is closed. The release escrow is no account of the run and keeps the 5. -/
 def collects : Bool :=
-  partOf (image third (base 2)) (image third (base 3)) == 1000 && books (third, base 1) == (0, 1, 1000) &&
-    held third (base 4) == 1005 &&
-  accepted three && elsewhere third 8 (base 1) && ownedBy tokenProgram (third, base 4) &&
-    books (t3, base 1) == (0, 1, 0) && held t3 (base 4) == 5 && marked (t3, base 3) &&
-  unmarked t3 [4, 5] && isTill (t3, base 4) (base 1) && !marked (t3, base 2)
+  isTill (donated, base 21) (base 1) && held donated (base 21) == 5 && accepted two && mute second 10 (base 1) escrowKey &&
+    elsewhere second 10 (base 1) && ((List.range 10).all fun i => !nameIs second (base (UInt64.ofNat i)) escrowKey) &&
+    namesTill t2 (base 1) escrowKey && namesOthers t2 (base 1) escrowKey && books (t2, base 1) == (0, 0, 0) &&
+  held t2 (base 5) == held second (base 5) + 1299 && held t2 (base 3) == 600 && t2.readU64 (base 2 + 80) == 0
 
-/- One line for all, so that each instruction runs once. -/
-#guard locks && settles && collects
+/- One line for both, so that each instruction runs once. -/
+#guard redeems && collects
 
 /-! ### A stored history (proved) -/
 
@@ -216,14 +181,14 @@ def tillKey : Pubkey := ⟨3, 0, 0, 0⟩
 def blank : SvmState := { mem := fun _ => 0, cpiHandler := LpRedeemChecks.programs }
 
 /-- The words of a new pool: its owner, its length, its mark, the key of its release escrow, the first word of the keys of its other
-    accounts, and the three numbers. -/
+    accounts, and the three reserved words. -/
 def poolWords : List (UInt64 × UInt64) :=
   [(base 1 + 40, 1), (base 1 + 48, 0), (base 1 + 56, 0), (base 1 + 64, 0), (base 1 + 80, poolSize), (base 1 + 88, poolMagic),
     (base 1 + 88 + Pool.releaseEscrow, 3), (base 1 + 88 + (Pool.releaseEscrow + 8), 0),
     (base 1 + 88 + (Pool.releaseEscrow + 16), 0), (base 1 + 88 + (Pool.releaseEscrow + 24), 0),
     (base 1 + 88 + Pool.shareMint, 4), (base 1 + 88 + Pool.market, 5), (base 1 + 88 + Pool.portfolio, 6),
     (base 1 + 88 + Pool.feeEscrow, 7), (base 1 + 88 + Pool.depositEscrow, 8), (base 1 + 88 + Pool.shareEscrow, 9),
-    (base 1 + 88 + Pool.lockedShares, 0), (base 1 + 88 + Pool.lockEpoch, 0), (base 1 + 88 + Pool.settledUnpaid, 0)]
+    (base 1 + 88 + Pool.reserved504, 0), (base 1 + 88 + Pool.reserved512, 0), (base 1 + 88 + Pool.reserved608, 0)]
 
 /-- Owner, length and authority of its release escrow: the authority is the pool. -/
 def tillWords : List (UInt64 × UInt64) :=
@@ -297,7 +262,7 @@ theorem pool_is (balance : UInt64) : PoolOf wrapperKey tillKey (bank balance poo
     · exact absurd ((reads (x := 8) (by decide +kernel) (by decide)).symm.trans q) (by decide)
     · exact absurd ((reads (x := 9) (by decide +kernel) (by decide)).symm.trans q) (by decide)
 
-/-- The three numbers of the pool are zero. -/
+/-- The three reserved words of the pool are zero. -/
 theorem pool_zero {balance o : UInt64} (l : o.toNat + 8 ≤ poolSize.toNat) (l' : o.toNat ≤ 4096)
     (h : GraduationProofs.seen (base 1 + 88 + o) (poolWords ++ tillWords) none = some 0)
     (low : (base 1 + 88 + o).toNat + 8 ≤ (base 2 + 88 + tokenAmount).toNat) : (bank balance poolKey).word o = 0 := by
@@ -333,26 +298,20 @@ theorem owned_is {balance : UInt64} {k : Pubkey} (h : (bank balance k).owner = w
     rw [ite_eq_right p, ite_eq_right q] at h
     exact absurd h (by decide)
 
-theorem bank_unmarked (balance : UInt64) (k : Pubkey) : ¬ Marked wrapperKey (bank balance k) := fun m => by
-  obtain rfl := owned_is m.1
-  exact (pool_is balance).unmarked m
-
 /-- The pool and its release escrow are none of the constants of the program. -/
 theorem distinct_is : Distinct poolKey tillKey := ⟨by decide, by decide, by decide, by decide⟩
 
 /-- The premises of the theorems about histories hold together, for accounts read from bytes: a fresh pool, and a history of one
-    step in which its escrow gets 5. The step is one of another program; none of the three instructions runs in it. -/
+    step in which its escrow gets 5. The step is one of another program; no instruction of the Wrapper runs in it. -/
 theorem history_met : wrapperKey ≠ LpSteps.tokenProgram ∧ Distinct poolKey tillKey ∧ Fresh wrapperKey poolKey tillKey (bank 0) ∧
     History wrapperKey poolKey tillKey (bank 0) (bank 5) ∧
     amount (bank 5 tillKey) = 5 := by
   have same : bank 5 poolKey = bank 0 poolKey := pool_same 5 0
-  refine ⟨by decide, distinct_is, ⟨pool_is 0, pool_zero (by decide) (by decide) (by decide +kernel) (by decide),
-    pool_zero (by decide) (by decide) (by decide +kernel) (by decide),
-    pool_zero (by decide) (by decide) (by decide +kernel) (by decide), (till_is 0).1,
-    fun k l => bank_unmarked 0 k l.marked, fun n k _ r => bank_unmarked 0 k r.marked⟩,
-    .step (.refl _) (.foreign ⟨fun k h => ?_, fun k n h => absurd ?_ n, (till_is 5).1, ?_⟩), (till_is 5).2⟩
+  refine ⟨by decide, distinct_is, ⟨pool_is 0, fun o m => ?_, (till_is 0).1⟩,
+    .step (.refl _) (.foreign ⟨fun k h => ?_, (till_is 5).1, ?_⟩), (till_is 5).2⟩
+  · simp only [reserved, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl <;> exact pool_zero (by decide) (by decide) (by decide +kernel) (by decide)
   · obtain rfl := owned_is h; exact same
-  · obtain rfl := owned_is h; exact (pool_is 0).owner
   · rw [(till_is 0).2, (till_is 5).2]; decide
 
 /-! ### Two stored pools (proved) -/
@@ -373,7 +332,7 @@ def both : Bank := fun k => if k = otherKey then image (GraduationProofs.put bla
     record of the second names neither the first nor its release escrow. The accounts of the instruction are blank. -/
 theorem elsewhere_met : PoolOf wrapperKey tillKey (both poolKey) ∧ Till poolKey (both tillKey) ∧
     (both otherKey).owner = wrapperKey ∧ (both otherKey).size = poolSize ∧ (both otherKey).word 0 = poolMagic ∧
-    Elsewhere poolKey tillKey otherKey both blank arr prog 21 := by
+    Elsewhere poolKey tillKey otherKey both blank arr prog 20 := by
   have old {k : Pubkey} (h : k ≠ otherKey) : both k = bank 0 k := ite_eq_right h
   have now : both otherKey = image (GraduationProofs.put blank otherWords) (base 1) := ite_eq_left rfl
   have reads {q x : UInt64} (h : GraduationProofs.seen q otherWords none = some x) (l : q.toNat + 8 ≤ 2 ^ 64) :

@@ -313,7 +313,7 @@ theorem current_after_refresh {arr way r clock : UInt64} {s t : SvmState} (h : e
 /-! ### The instruction -/
 
 /-- An accepted ExecuteLpRequest ends in an execution at a price or in the return of what was escrowed. -/
-theorem executed_or_returned {arr program count : UInt64} {s t : SvmState} (h : executeLpRequest arr program count s = .ok () t) :
+theorem executed_or_returned {arr program : UInt64} {s t : SvmState} (h : executeLpRequest arr program s = .ok () t) :
     ∃ way r clock a, executePriced arr way r clock a = .ok () t ∨ returnAsset arr way r a = .ok () t := by
   unfold executeLpRequest at h
   have last : ∀ {way r clock : UInt64} {a : SvmState}, priceOrReturn arr way r clock a = .ok () t →

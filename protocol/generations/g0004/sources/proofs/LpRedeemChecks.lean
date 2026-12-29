@@ -17,14 +17,15 @@ namespace PerpUpG0004.LpRedeemChecks
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpExecuted
 open PerpUpG0004.LpRedeemSteps (Party)
-open PerpUpG0004.LpCollected (role held Covered unpaid)
-open PerpUpG0004.LpCohortSettled (supplyOf)
+open PerpUpG0004.LpAccounts (role held)
+open PerpUpG0004.LpRedeemed (askedFor)
+open PerpUpG0004.LpFigures (supplyOf)
 open PerpUpG0004.CallRules (KeyApart)
-open PerpUpG0004.CallFrame (Sized Lengths Beside Spaced)
+open PerpUpG0004.CallFrame (Sized Beside Spaced)
 open PerpUpG0004.CurveChecks
   (Words arr prog base putKey account holding tokenProgram quoteMint programId programBytes userKey holdingKey escrowKey payoutKey
   feeKey mintKey payerKey derived word room sized_all recorded_as put_mem after refused)
-open PerpUpG0004.LpCollectChecks (bump poolAddress hashed poolWord)
+open PerpUpG0004.LpAddressChecks (bump poolAddress hashed poolWord)
 open PerpUpG0004.LpFeeChecks (moves adding coreProgram dexKey coreBytes)
 
 /-! ### A stand-in for the Token program and Core -/
@@ -43,7 +44,7 @@ def acts (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt64) 
 
 def programs : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8) := adding acts
 
-/-! ### The state. Account `i` of the instruction is `base i`; the release escrow, which is none of them, is `base 21`. -/
+/-! ### The state. Account `i` of the instruction is `base i`. -/
 
 def way : UInt64 := 0x2ffffe000
 def clock : UInt64 := 0x2ffffe800
@@ -65,7 +66,7 @@ def built : SvmState :=
   let s := account s 1 0 (0, 0, 0, 0) programId poolSize
   let s := ((s.writeU64 p poolMagic).writeU8 (p + Pool.bump) bump).writeU8 (p + Pool.rewardBump) bump
   -- the key of the coin stands in for that of the curve
-  let s := putKey (putKey (putKey s (p + Pool.mint) mintKey) (p + Pool.curve) mintKey) (p + Pool.releaseEscrow) escrowKey
+  let s := putKey (putKey s (p + Pool.mint) mintKey) (p + Pool.curve) mintKey
   let pool := derived (poolAddress p) s
   let s := putKey s (base 1 + 8) pool
   let reward := derived rewardAddress s
@@ -88,35 +89,32 @@ def built : SvmState :=
   let s := holding s 17 holdingKey shareKey userKey 5
   let s := holding s 18 (0x1818, 1, 2, 3) quoteMint pool 0
   let s := holding s 19 (0x1919, 1, 2, 3) shareKey pool 0
-  let s := account s 20 0 (0x2020, 1, 2, 3) programId lotSize
-  let s := holding s 21 escrowKey quoteMint pool 0
   let s := (putKey s (base 4 + 88 + Pfl.legs + Leg.market) marketKey).writeU8 (base 4 + 88 + Pfl.legs + Leg.side) 1
-  let s := (s.writeU64 (base 14 + 88) requestMagic).writeU64 (base 20 + 88) lotMagic
+  let s := s.writeU64 (base 14 + 88) requestMagic
   (s.writeU64 clock 1001).writeU64 (clock + 32) 2010
 
-def all21 : List UInt64 := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+def all20 : List UInt64 := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
 
 /-- The accounts whose keys the premises compare, and the first words of these keys. -/
-def compared : List UInt64 := [1, 2, 3, 4, 7, 9, 14, 16, 18, 19, 20]
+def compared : List UInt64 := [1, 2, 3, 4, 7, 9, 14, 16, 17, 18, 19]
 def first (i : UInt64) : UInt64 :=
   if i = 1 then poolWord else if i = 2 then 0x7777 else if i = 3 then 0x2222 else if i = 4 then 0x3333 else if i = 7 then 0xffff
-  else if i = 9 then VAULT_0 else if i = 14 then 0x6666 else if i = 16 then 0xeeee else if i = 18 then 0x1818 else if i =
-    19 then 0x1919 else 0x2020
+  else if i = 9 then VAULT_0 else if i = 14 then 0x6666 else if i = 16 then 0xeeee else if i = 17 then 0xcccc
+  else if i = 18 then 0x1818 else 0x1919
 
 /-- The data length of every account at the entry. -/
 def sizes : List (UInt64 × UInt64) :=
   [(0, 0), (1, poolSize), (2, 82), (3, marketSize), (4, portfolioSize), (5, priceSize), (6, 0), (7, tokenSize), (8, 0),
     (9, tokenSize), (10, 82), (11, 0), (12, 0), (13, referenceSize), (14, requestSize), (15, 0), (16, tokenSize), (17, tokenSize),
-    (18, tokenSize), (19, tokenSize), (20, lotSize)]
+    (18, tokenSize), (19, tokenSize)]
 
 /-- Written last, so that the theorem below reads them without unfolding the whole state: the list of the accounts, their data
     lengths, the keys that must differ, the words at `way`, and the amounts. -/
 def finals : List (UInt64 × UInt64) :=
-  all21.map (fun i => (arr + 8 * i, base i)) ++
+  all20.map (fun i => (arr + 8 * i, base i)) ++
   sizes.map (fun w => (base w.1 + 80, w.2)) ++
   compared.map (fun i => (base i + 8, first i)) ++
-  [(way + Way.token, base 11), (way + Way.pool, base 1), (way + Way.owner, base 15), (way + Way.request, base 14), (way + Way.lot,
-    base 20),
+  [(way + Way.token, base 11), (way + Way.pool, base 1), (way + Way.owner, base 15), (way + Way.request, base 14),
    (base 3 + 88 + Mkt.marketId, 7), (base 1 + 88 + Pool.marketId, 7),
    (base 3 + 88 + Mkt.dex, DEX_0), (base 3 + 88 + Mkt.dex + 8, DEX_1), (base 3 + 88 + Mkt.dex + 16, DEX_2),
      (base 3 + 88 + Mkt.dex + 24, DEX_3),
@@ -124,18 +122,15 @@ def finals : List (UInt64 × UInt64) :=
      (base 5 + 88 + Price.price, 77),
    (base 5 + 88 + Price.postedSlot, 1000), (base 5 + 88 + Price.publishTime, 2000), (base 5 + 88 + Price.signedSlot, 1000),
      (base 13 + 88 + Ref.time, 2000),
-   (base 1 + 88 + Pool.feeCarry, 6000), (base 1 + 88 + Pool.treasuryHeld, 50), (base 1 + 88 + Pool.settledUnpaid, 500),
-     (base 1 + 88 + Pool.lockedShares, 100),
-   (base 1 + 88 + Pool.lockEpoch, 7), (base 1 + 88 + Pool.pendingRedeemShares, 300), (base 1 + 88 + Pool.pendingDepositQuote, 540),
-     (base 1 + 88 + Pool.owedQuote, 60),
+   (base 1 + 88 + Pool.feeCarry, 6000), (base 1 + 88 + Pool.treasuryHeld, 50), (base 1 + 88 + Pool.pendingRedeemShares, 300),
+     (base 1 + 88 + Pool.pendingDepositQuote, 540), (base 1 + 88 + Pool.owedQuote, 60),
    (base 2 + 88 + mintSupply, 900), (base 4 + 88 + Pfl.capital, 5000), (base 4 + 88 + Pfl.lockedMm, 57), (base 4 + 88 + Pfl.im, 0),
-   (base 4 + 88 + Pfl.legs + Leg.profit, 20),
+   (base 4 + 88 + Pfl.legs + Leg.profit, 20), (base 4 + 88 + Pfl.legs + Leg.raw, 12987012),
    (base 14 + 88 + Req.amount, 200), (base 14 + 88 + Req.minOut, 100), (base 14 + 88 + Req.maxForfeit, 4),
    (base 7 + 88 + tokenAmount, 60), (base 9 + 88 + tokenAmount, 9000), (base 16 + 88 + tokenAmount, 40),
-     (base 18 + 88 + tokenAmount, 600),
-   (base 19 + 88 + tokenAmount, 700), (base 21 + 88 + tokenAmount, 600)]
+     (base 18 + 88 + tokenAmount, 600), (base 19 + 88 + tokenAmount, 700)]
 
-/-- An active market in which the pool has a position, and a pending request to redeem that may lock shares. -/
+/-- An active market in which the pool has a position, and a pending request to redeem that must be served in full. -/
 def patched (leg : UInt8) : SvmState :=
   ((((((built.writeU32 (base 3 + 88) marketMagic).writeU8 (base 3 + 88 + Mkt.status) 0).writeU8
     (base 4 + 88 + Pfl.legs + Leg.active) leg).writeU8
@@ -149,12 +144,10 @@ def world (leg : UInt8) : SvmState :=
     callerProgramId := programBytes, stackSp := 0x200004000, cpiHandler := programs, linkedCalleeProgs := [coreBytes],
     callerSlotOrigDataLens := fun y => some (s.readU64 (y + 80)) }
 
-/-- The pool has a position. -/
+/-- The pool has a long position that is worth 1,000 at the mark, so its reserve is 3,330. -/
 def redeemWorld : SvmState := world 1
 
 #guard built.readU64 (base 1 + 8) == poolWord
-#guard (let q := base 1 + 88 + Pool.releaseEscrow
-  (built.readU64 q, built.readU64 (q + 8), built.readU64 (q + 16), built.readU64 (q + 24)) == escrowKey) -- the pool names it
 #guard sizes.all fun w => built.readU64 (base w.1 + 80) == w.2
 #guard compared.all fun i => built.readU64 (base i + 8) == first i
 
@@ -163,25 +156,27 @@ def redeemWorld : SvmState := world 1
 def execute (s : SvmState) : SvmStep Unit := executePriced arr way (base 14 + 88) clock s
 def field (s : SvmState) (o : UInt64) : UInt64 := s.readU64 (base 1 + 88 + o)
 
-/-- What a redemption of 200 shares leaves that pays `pay` from the capital `free` and with the fee escrow at `fees` after the fee
-    settlement, locks `lock` shares, and leaves `owed` in the deposit escrow. -/
-def holds (free fees pay lock owed : UInt64) (t : SvmState) : Bool :=
-  t.readU64 (base 2 + 88 + mintSupply) == 700 && t.readU64 (base 4 + 88 + Pfl.capital) == free - pay && held t
-    (base 19) == 500 && held t (base 17) == 5 &&
-  held t (base 16) == 40 + (pay - owed) && held t (base 18) == 600 + owed && held t (base 21) == 600 && held t (base 7) == fees &&
-  field t Pool.lockedShares == 100 + lock && field t Pool.lockEpoch == 7 && field t Pool.pendingRedeemShares == 100 &&
-  field t Pool.pendingDepositQuote == 540 &&
-  field t Pool.owedQuote == 60 + owed && field t Pool.owedShares == 0 && field t Pool.settledUnpaid == 500
+/-- What a redemption leaves of a request for 200 shares that burns `burned` of them, pays `pay` from the capital `free` and with
+    the fee escrow at `fees` after the fee settlement, and leaves `owed` of it in the deposit escrow and `left` shares in the
+    share escrow. -/
+def holds (free fees burned pay owed left : UInt64) (t : SvmState) : Bool :=
+  t.readU64 (base 2 + 88 + mintSupply) == 900 - burned && t.readU64 (base 4 + 88 + Pfl.capital) == free - pay &&
+  held t (base 19) == 500 + left && held t (base 17) == 5 + (200 - burned - left) &&
+  held t (base 16) == 40 + (pay - owed) && held t (base 18) == 600 + owed && held t (base 7) == fees &&
+  field t Pool.pendingRedeemShares == 100 && field t Pool.pendingDepositQuote == 540 &&
+  field t Pool.owedQuote == 60 + owed && field t Pool.owedShares == left
 
-/-- The request is closed, or the receipt of `owed`. -/
-def ended (owed : UInt64) (t : SvmState) : Bool :=
-  if owed == 0 then t.readU64 (base 14 + 88) == 0 && t.readU64 (base 14 + 80) == 0
-  else t.readU8 (base 14 + 88 + Req.state) == 3 && t.readU64 (base 14 + 88 + Req.owedQuote) == owed
+/-- The request is closed, or the receipt of `owed` and of `left` shares. -/
+def ended (owed left : UInt64) (t : SvmState) : Bool :=
+  if owed == 0 && left == 0 then t.readU64 (base 14 + 88) == 0 && t.readU64 (base 14 + 80) == 0
+  else t.readU8 (base 14 + 88 + Req.state) == 3 && t.readU64 (base 14 + 88 + Req.owedQuote) == owed &&
+    t.readU64 (base 14 + 88 + Req.owedShares) == left
 
 /- Five orders: Core's refresh, the claim of the reward of 1,003 and the deposit of the pool's 803 of it, the burn and the
-   withdrawal. All 200 shares are paid: a fifth of the capital of 5,803 and the locked margin of 57, which is 1,172. They give up
-   4 of the pending profit of 20, as much as the request allows. LpRedeemRuns.lean has the other outcomes. -/
-#guard after (execute redeemWorld) fun t => holds 5803 260 1172 0 0 t && ended 0 t && t.readU64 (base 20 + 88) == 0
+   withdrawal. The equity is the capital of 5,803 and the locked margin of 57. Without the reserve of 3,330 there are 2,530 free,
+   which is enough for all 200 of the 900 shares: they are worth 1,302, and the exit fee is 3. They give up 4 of the pending
+   profit of 20, as much as the request allows. LpRedeemRuns.lean has the other outcomes. -/
+#guard after (execute redeemWorld) fun t => holds 5803 260 200 1299 0 0 t && ended 0 0 t
 
 /-! ### The premises can be met -/
 
@@ -227,63 +222,58 @@ theorem world_bytes : redeemWorld.readU8 (base 14 + 88 + Req.kind) = 1 ∧ redee
     rfl
 
 /-- What the theorem below reads in the state. -/
-theorem world_reads : (∀ i ∈ all21, role redeemWorld arr i = base i) ∧ (∀ i ∈ compared, redeemWorld.readU64 (base i + 8) =
+theorem world_reads : (∀ i ∈ all20, role redeemWorld arr i = base i) ∧ (∀ i ∈ compared, redeemWorld.readU64 (base i + 8) =
     first i) ∧
-    (unpaid redeemWorld (base 1) = 500 ∧ held redeemWorld (base 21) = 600 ∧ redeemWorld.readU64 (base 14 + 88 + Req.amount) = 200 ∧
+    (redeemWorld.readU64 (base 14 + 88 + Req.amount) = 200 ∧
       redeemWorld.readU64 (base 2 + 88 + mintSupply) = 900) ∧
     (redeemWorld.readU64 way = base 11 ∧ redeemWorld.readU64 (way + Way.pool) = base 1 ∧ redeemWorld.readU64 (way + Way.owner) =
       base 15 ∧
-      redeemWorld.readU64 (way + Way.request) = base 14 ∧ redeemWorld.readU64 (way + Way.lot) = base 20) ∧
-    ∀ i ∈ all21, Sized room redeemWorld (base i) := by
+      redeemWorld.readU64 (way + Way.request) = base 14) ∧
+    ∀ i ∈ all20, Sized room redeemWorld (base i) := by
   obtain ⟨-, record, mem⟩ := world_is
   generalize redeemWorld = s at record mem ⊢
   have small : ∀ w ∈ finals, w.1.toNat + 8 < 2 ^ 64 := by decide +kernel
   have at' {q x : UInt64} (e : GraduationProofs.seen q finals none = some x) (fits : q.toNat + 8 ≤ 2 ^ 64) : s.readU64 q = x :=
     (read64_same fits fun y _ _ => mem y).trans (GraduationProofs.word e fits small)
-  have slots : ∀ i ∈ all21, role s arr i = base i := by
+  have slots : ∀ i ∈ all20, role s arr i = base i := by
     intro i m
-    simp only [all21, List.mem_cons, List.not_mem_nil, or_false] at m
+    simp only [all20, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl <;>
+      rfl <;>
       exact at' (by decide) (by decide)
   have names : ∀ i ∈ compared, s.readU64 (base i + 8) = first i := by
     intro i m
     simp only [compared, List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       exact at' (by decide) (by decide)
-  refine ⟨slots, names, ⟨at' (by decide +kernel) (by decide), at' (by decide +kernel) (by decide), at' (by decide +kernel) (by
-    decide), at' (by decide +kernel) (by decide)⟩,
+  refine ⟨slots, names, ⟨at' (by decide +kernel) (by decide), at' (by decide +kernel) (by decide)⟩,
     ⟨at' (by decide +kernel) (by decide), at' (by decide +kernel) (by decide), at' (by decide +kernel) (by decide),
-      at' (by decide +kernel) (by decide),
       at' (by decide +kernel) (by decide)⟩, fun i m => ?_⟩
-  have all : ∀ i ∈ all21, i ∈ sizes.map Prod.fst := by simp [all21, sizes]
+  have all : ∀ i ∈ all20, i ∈ sizes.map Prod.fst := by simp [all20, sizes]
   obtain ⟨w, mw, rfl⟩ := List.mem_map.mp (all i m)
   exact sized_all (l := finals) (sizes := sizes) record at' (by decide +kernel) w mw
 
 /-- The premises of `execution_orders` and of what follows from it (`LpRedeemValue.Accepted`, except that the run succeeds, which
-    a `#guard` above evaluates) hold together in `redeemWorld`, and so do the one about the supply and those about the release
-    escrow. -/
-theorem redeem_met : Start room redeemWorld arr way ∧ Payee redeemWorld arr 16 ∧ Payee redeemWorld arr 18 ∧
-    sharesOf redeemWorld arr ≤ supplyOf redeemWorld (role redeemWorld arr) ∧ Account (base 21) ∧
-    (∀ i : UInt64, i.toNat < 21 → Beside room (role redeemWorld arr i) (base 21) ∧ base 21 ≠ role redeemWorld arr i) ∧
-    Covered redeemWorld (role redeemWorld arr 1) (base 21) := by
+    a `#guard` above evaluates) hold together in `redeemWorld`, and so does the one about the supply. -/
+theorem redeem_met : Start room redeemWorld arr way ∧ (Payee redeemWorld arr 16 ∧ Payee redeemWorld arr 18) ∧
+    (Taker redeemWorld arr 16 ∧ Taker redeemWorld arr 18) ∧ askedFor redeemWorld arr ≤ supplyOf redeemWorld (role redeemWorld arr) := by
   obtain ⟨sp', -, -⟩ := world_is
   obtain ⟨slots, names, words, ways, sized⟩ := world_reads
   obtain ⟨kind, pending⟩ := world_bytes
   generalize redeemWorld = s at sp' slots names words ways sized kind pending ⊢
   have sp : s.stackSp.toNat = 0x200004000 := by rw [sp']; rfl
-  have mem (i : UInt64) (l : i.toNat < 21) : i ∈ all21 := by
-    have all : ∀ k < 21, UInt64.ofNat k ∈ all21 := by decide
+  have mem (i : UInt64) (l : i.toNat < 20) : i ∈ all20 := by
+    have all : ∀ k < 20, UInt64.ofNat k ∈ all20 := by decide
     have m := all i.toNat l
     rwa [UInt64.ofNat_toNat] at m
-  have slot (i : UInt64) (l : i.toNat < 21) : role s arr i = base i := slots i (mem i l)
+  have slot (i : UInt64) (l : i.toNat < 20) : role s arr i = base i := slots i (mem i l)
   have acc (i : UInt64) (l : i.toNat < 32) : Account (base i) := by
     have e := base_at i l
     have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
     exact ⟨by omega, by omega⟩
-  have spaced : Spaced room s arr 21 := fun i j li lj => by
+  have spaced : Spaced room s arr 20 := fun i j li lj => by
     rw [show s.readU64 _ = _ from slot i li, show s.readU64 _ = _ from slot j lj]; exact apart i j (by omega) (by omega)
-  have key {x : UInt64} {js : List UInt64} (lx : x.toNat < 21) (mx : x ∈ compared) (all : js.all (fun j => decide (j.toNat < 21 ∧
+  have key {x : UInt64} {js : List UInt64} (lx : x.toNat < 20) (mx : x ∈ compared) (all : js.all (fun j => decide (j.toNat < 20 ∧
     j ∈ compared ∧ first x ≠ first j)) = true) :
       KeyApart s arr x js := by
     intro j m same
@@ -292,28 +282,19 @@ theorem redeem_met : Start room redeemWorld arr way ∧ Payee redeemWorld arr 16
     exact ne ((names x mx).symm.trans ((congrArg (·.w0) same).trans (names j mj)))
   refine ⟨⟨⟨by rw [sp]; decide, by decide, fun i l => by rw [show s.readU64 _ = _ from slot i l]; exact acc i (by omega),
         fun i j li lj => (spaced i j li lj).1⟩,
-      ⟨by rw [sp]; decide, by decide, ?_, ?_, ?_, ?_, ?_⟩, by rw [sp]; decide,
+      ⟨by rw [sp]; decide, by decide, ?_, ?_, ?_, ?_⟩, by rw [sp]; decide,
       ⟨fun i l => by rw [show s.readU64 _ = _ from slot i l]; exact sized i (mem i l), spaced,
         key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide),
-        key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide),
-          key (by decide) (by decide) (by decide)⟩, ?_, ?_, fun _ => ?_⟩,
-    key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide), ?_, acc 21 (by decide), fun i li => ?_, ?_⟩
+        key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide)⟩, ?_, ?_⟩,
+    ⟨key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide)⟩,
+    ⟨key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide)⟩, ?_⟩
   · rw [slot 11 (by decide)]; exact ways.1
   · rw [slot 1 (by decide)]; exact ways.2.1
   · rw [slot 15 (by decide)]; exact ways.2.2.1
-  · rw [slot 14 (by decide)]; exact ways.2.2.2.1
-  · rw [slot 20 (by decide)]; exact ways.2.2.2.2
+  · rw [slot 14 (by decide)]; exact ways.2.2.2
   · rw [slot 14 (by decide), kind]; decide
   · rw [slot 14 (by decide)]; exact pending
-  · rw [slot 20 (by decide), slot 14 (by decide)]; decide
-  · unfold sharesOf supplyOf
-    rw [slot 14 (by decide), slot 2 (by decide), words.2.2.1, words.2.2.2]; decide
-  · rw [slot i li]
-    refine ⟨apart i 21 (by omega) (by decide), fun e => ?_⟩
-    have := congrArg UInt64.toNat e
-    rw [base_at 21 (by decide), base_at i (by omega)] at this
-    simp at this; omega
-  · unfold Covered
-    rw [slot 1 (by decide), words.1, words.2.1]; decide
+  · unfold askedFor supplyOf
+    rw [slot 14 (by decide), slot 2 (by decide), words.1, words.2]; decide
 
 end PerpUpG0004.LpRedeemChecks

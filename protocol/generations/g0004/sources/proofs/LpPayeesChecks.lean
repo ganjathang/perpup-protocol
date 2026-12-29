@@ -14,9 +14,9 @@ set_option autoImplicit false
 
 namespace PerpUpG0004.LpPayeesChecks
 
-open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpBank PerpUpG0004.LpHistoryChecks
+open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0004.Wrapper PerpUpG0004.LpStored PerpUpG0004.LpHistoryChecks
 open PerpUpG0004.LpLeavingChecks PerpUpG0004.LpPayees
-open PerpUpG0004.LpCollected (role held)
+open PerpUpG0004.LpAccounts (role held nameOf)
 open PerpUpG0004.LpSteps (Usable)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Beside Spaced Lengths)
@@ -53,20 +53,20 @@ def afterBoth := collectRequest arr prog both
 /-- By somebody else: the market is active, there is no round for the request, and its time is over. Accounts 3 and 4 are records
     of the Feed, the second for the coin of the pool. -/
 def foreign : SvmState :=
-  let s := list start [0, 1, 3, 5, 13, 14, 15, 19, 17, 2, 11, 20]
+  let s := list start [0, 1, 3, 5, 13, 14, 15, 19, 17, 2, 11]
   let feed : Words := (FEED_PROGRAM_0, FEED_PROGRAM_1, FEED_PROGRAM_2, FEED_PROGRAM_3)
   let s := putWords (putKey (putKey s (base 3 + 40) feed) (base 4 + 40) feed)
     ([(base 3 + 88, priceMagic), (base 4 + 88, referenceMagic), (base 5 + 88 + Req.requestTime, 1000000)] ++
       [0, 8, 16, 24].map fun o => (base 4 + 88 + Ref.mint + o, s.readU64 (base 1 + 88 + Pool.mint + o)))
   { s with slot := 9000 }
-def afterForeign := cancelLpRequest arr prog 12 foreign
+def afterForeign := cancelLpRequest arr prog foreign
 
 #guard accepted afterForeign && decide (nameOf foreign arr 0 ≠ userOf foreign 5) && payable foreign 8 9 (userOf foreign 5) &&
   gained afterForeign foreign 8 == 200
 
 /-- The same with a frozen account of the user. -/
 def frozen : SvmState := foreign.writeU8 (base 8 + 88 + Tok.state) 2
-def afterFrozen := cancelLpRequest arr prog 12 frozen
+def afterFrozen := cancelLpRequest arr prog frozen
 
 /- Nothing is sent, and the receipt names the user and all 200 shares. -/
 #guard accepted afterFrozen && !payable frozen 8 9 (userOf frozen 5) && gained afterFrozen frozen 8 == 0 &&
@@ -85,7 +85,7 @@ def afterFrozen := cancelLpRequest arr prog 12 frozen
 /-- The premises of `receipt_orders`, `cancel_orders` and `resolved_orders` hold together in a state of bytes. The list is that of
     the checks of the redemption, whose first accounts are taken; that a run of each instruction is accepted is what the
     `#guard` lines evaluate, in other states. -/
-theorem payees_met : PerpUpG0003.Payment.Input listed arr 10 ∧ PerpUpG0003.Payment.Input listed arr 12 ∧
+theorem payees_met : PerpUpG0003.Payment.Input listed arr 10 ∧ PerpUpG0003.Payment.Input listed arr 11 ∧
     PerpUpG0003.Payment.Input listed arr 16 ∧ PerpUpG0003.Steps.Near listed prog ∧ 8192 ≤ listed.stackSp.toNat ∧
     Spaced CurveChecks.room listed arr 16 ∧ Lengths CurveChecks.room listed arr 16 ∧ KeyApart listed arr 1 [3, 4, 7, 9] ∧
     KeyApart listed arr 3 [4, 7, 9] ∧ KeyApart listed arr 4 [3, 7, 9] ∧
@@ -93,9 +93,9 @@ theorem payees_met : PerpUpG0003.Payment.Input listed arr 10 ∧ PerpUpG0003.Pay
     ∀ j : UInt64, j.toNat < 16 → Beside CurveChecks.room (role listed arr j) data ∧ data ≠ role listed arr j := by
   have lists := LpRequestChecks.asking_lists 0
   change ∀ i ∈ _, role listed arr i = base i at lists
-  have m : LpRequested.Entry CurveChecks.room listed arr prog 21 := (LpRequestChecks.request_met 0).1
+  have m : LpRequested.Entry CurveChecks.room listed arr prog := (LpRequestChecks.request_met 0).1
   generalize listed = s at m lists ⊢
-  have fewer {n : Nat} (l : n ≤ 21) : PerpUpG0003.Payment.Input s arr n :=
+  have fewer {n : Nat} (l : n ≤ 20) : PerpUpG0003.Payment.Input s arr n :=
     ⟨m.input.low, by have := m.input.high; omega, fun j k => m.input.acc j (by omega),
       fun j k lj lk => m.input.apart j k (by omega) (by omega)⟩
   refine ⟨fewer (by decide), fewer (by decide), fewer (by decide), m.own, by have := m.stack; omega,
@@ -108,7 +108,7 @@ theorem payees_met : PerpUpG0003.Payment.Input listed arr 10 ∧ PerpUpG0003.Pay
     · exact (m.keys.market 4 (by simp)).symm
     · exact m.keys.portfolio 7 (by simp)
     · exact m.keys.portfolio 9 (by simp)
-  · have all : ∀ k < 16, UInt64.ofNat k ∈ LpRedeemChecks.all21 := by decide
+  · have all : ∀ k < 16, UInt64.ofNat k ∈ LpRedeemChecks.all20 := by decide
     have k := all j.toNat l
     rw [UInt64.ofNat_toNat] at k
     rw [lists j k]

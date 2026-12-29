@@ -8,7 +8,7 @@
   else that Core does. The `#guard` lines execute the compiled Lean of the function: that the runs succeed is a test by
   evaluation, not a proof.
 -/
-import PerpUpG0004.LpCollectChecks
+import PerpUpG0004.LpAddressChecks
 import PerpUpG0004.LpFeesSettled
 
 set_option autoImplicit false
@@ -17,12 +17,12 @@ set_option maxRecDepth 4000
 namespace PerpUpG0004.LpFeeChecks
 
 open LeanSVM LeanSVM.CPI LeanSVM.Verify PerpUpG0003.Steps PerpUpG0003.Payment PerpUpG0004.Wrapper PerpUpG0004.LpFeeCalls PerpUpG0004.LpFeesSettled
-open PerpUpG0004.LpCollected (held Covered unpaid)
+open PerpUpG0004.LpAccounts (held)
 open PerpUpG0004.CallRules (KeyApart)
 open PerpUpG0004.CallFrame (Sized Beside)
 open PerpUpG0004.CurveChecks (Words arr prog base putKey putWords account holding tokenProgram quoteMint programId programBytes escrowKey payoutKey feeKey mintKey
   derived word room sized_all recorded_as place slot_at put_mem laid_out after refused)
-open PerpUpG0004.LpCollectChecks (bump poolAddress hashed)
+open PerpUpG0004.LpAddressChecks (bump poolAddress hashed poolWord)
 
 /-! ### A stand-in for Core -/
 
@@ -49,7 +49,8 @@ def adding (f : (UInt64 → UInt8) → CpiInvocation → List (UInt64 × UInt64)
 
 def core : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8) := adding moves
 
-/-! ### The state. The account at position `i` of the pool block is `base i`; the release escrow is `base 13`. -/
+/-! ### The state. The account at position `i` of the pool block is `base i`; `base 13` is a token account of the pool
+    outside the block. -/
 
 def coreProgram : Words := (CORE_PROGRAM_0, CORE_PROGRAM_1, CORE_PROGRAM_2, CORE_PROGRAM_3)
 def dexKey : Words := (DEX_0, DEX_1, DEX_2, DEX_3)
@@ -67,7 +68,7 @@ def built : SvmState :=
   let s := account s 0 0 (0, 0, 0, 0) programId poolSize
   let s := ((s.writeU64 p poolMagic).writeU8 (p + Pool.bump) bump).writeU8 (p + Pool.rewardBump) bump
   -- the key of the coin stands in for that of the curve
-  let s := putKey (putKey (putKey s (p + Pool.mint) mintKey) (p + Pool.curve) mintKey) (p + Pool.releaseEscrow) escrowKey
+  let s := putKey (putKey s (p + Pool.mint) mintKey) (p + Pool.curve) mintKey
   let pool := derived (poolAddress p) s
   let s := putKey s (base 0 + 8) pool
   let reward := derived rewardAddress s
@@ -85,9 +86,6 @@ def built : SvmState :=
 
 def positions : List UInt64 := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
-/-- The first word of the address of the pool, as computed above. -/
-def poolWord : UInt64 := 10004732527894595278
-
 /-- The data lengths of the accounts at the used positions. -/
 def sizes : List (UInt64 × UInt64) :=
   [(0, poolSize), (2, marketSize), (3, portfolioSize), (5, 0), (6, tokenSize), (7, 0), (8, tokenSize), (9, 82), (10, 0), (11, 0)]
@@ -101,7 +99,7 @@ def finals : List (UInt64 × UInt64) :=
    (base 2 + 88 + Mkt.marketId, 7), (base 0 + 88 + Pool.marketId, 7),
    (base 2 + 88 + Mkt.dex, DEX_0), (base 2 + 88 + Mkt.dex + 8, DEX_1), (base 2 + 88 + Mkt.dex + 16, DEX_2), (base 2 + 88 + Mkt.dex + 24, DEX_3),
    (base 2 + 88 + Mkt.rewardAccrued, 1003), (base 2 + 88 + Mkt.buffer, 300), (base 0 + 88 + Pool.feeCarry, 6000),
-   (base 0 + 88 + Pool.treasuryHeld, 50), (base 0 + 88 + Pool.treasuryAccrued, 70), (base 0 + 88 + Pool.settledUnpaid, 500),
+   (base 0 + 88 + Pool.treasuryHeld, 50), (base 0 + 88 + Pool.treasuryAccrued, 70), (base 0 + 88 + Pool.owedQuote, 500),
    (base 6 + 88 + tokenAmount, 60), (base 13 + 88 + tokenAmount, 600), (base 3 + 88 + Pfl.capital, 5000), (base 8 + 88 + tokenAmount, 9000)]
 
 def coreBytes : List UInt8 := [CORE_PROGRAM_0, CORE_PROGRAM_1, CORE_PROGRAM_2, CORE_PROGRAM_3].flatMap CurveChecks.leBytes
@@ -120,8 +118,6 @@ def world (status : UInt8) : SvmState :=
 def settling : SvmState := world 2
 
 #guard built.readU64 (base 0 + 8) == poolWord
-#guard (let q := base 0 + 88 + Pool.releaseEscrow
-  (built.readU64 q, built.readU64 (q + 8), built.readU64 (q + 16), built.readU64 (q + 24)) == escrowKey) -- the pool names it
 #guard sizes.all fun w => built.readU64 (base w.1 + 80) == w.2
 
 /-! ### The premises can be met -/
@@ -174,12 +170,12 @@ theorem known_two {market p : UInt64} {s : SvmState} (o0 : s.readU64 (market + 4
   rw [run]
 
 /-- The premises of `settle_orders` and of what follows from it (`Accepted`, except that the run succeeds, which a `#guard`
-    below evaluates) hold together in `settling`, and so do those about the carry and the two escrows. -/
+    below evaluates) hold together in `settling`, and so do those about the carry and the fee escrow. -/
 theorem settling_met : Block settling arr ∧ 3104 ≤ settling.stackSp.toNat ∧ acct settling arr Blk.pool = base 0 ∧
     statusOf (acct settling arr Blk.market) (acct settling arr Blk.pool + 88) settling = 2 ∧
     (∀ i ∈ used, Sized room settling (acct settling arr i)) ∧ Distinct room settling arr ∧
     (carryAt settling arr).toNat < 10000 ∧ Account (base 13) ∧ (∀ i ∈ used, Beside room (acct settling arr i) (base 13)) ∧
-    base 13 ∉ used.map (acct settling arr) ∧ Covered settling (base 0) (base 13) ∧
+    base 13 ∉ used.map (acct settling arr) ∧
     (settling.readU64 (base 0 + 88 + Pool.treasuryHeld)).toNat ≤ (held settling (acct settling arr Blk.feeEscrow)).toNat ∧
     (held settling (acct settling arr Blk.feeEscrow)).toNat + (treasuryPart settling arr).toNat < 2 ^ 64 := by
   obtain ⟨sp', record, mem⟩ := world_is
@@ -234,7 +230,7 @@ theorem settling_met : Block settling arr ∧ 3104 ≤ settling.stackSp.toNat �
   have fee : held s (base 6) = 60 := at' (by decide) (by decide)
   refine ⟨⟨by rw [sp, a]; decide, by decide, fun i m => inp.acc i (used_small i m), fun i m j n => inp.apart i j (used_small i m) (used_small j n)⟩,
     by rw [sp]; decide, n0, ?_, sized, ⟨fun i m j n => spaced i j (used_small i m) (used_small j n), ?_, ?_, ?_⟩,
-    by rw [carry]; decide, by unfold Account; decide, fun i m => by rw [name i m]; exact far i m, ?_, ?_, ?_, ?_⟩
+    by rw [carry]; decide, by unfold Account; decide, fun i m => by rw [name i m]; exact far i m, ?_, ?_, ?_⟩
   · rw [n0, n2]
     exact known_two (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide))
       magic (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide)) (at' (by decide) (by decide))
@@ -259,9 +255,6 @@ theorem settling_met : Block settling arr ∧ 3104 ≤ settling.stackSp.toNat �
     · rw [show s.readU64 _ = _ from n3, show s.readU64 _ = _ from n6]; exact differ k3 k6 (by decide)
     · rw [show s.readU64 _ = _ from n3, show s.readU64 _ = _ from n8]; exact differ k3 k8 (by decide)
   · rw [List.map_congr_left name]; decide
-  · unfold Covered unpaid held
-    rw [at' (q := base 0 + 88 + Pool.settledUnpaid) (x := 500) (by decide) (by decide), at' (q := base 13 + 88 + tokenAmount) (x := 600) (by decide) (by decide)]
-    decide
   · rw [n6, fee, at' (q := base 0 + 88 + Pool.treasuryHeld) (x := 50) (by decide) (by decide)]; decide
   · rw [n6, fee]; unfold treasuryPart; rw [reward, carry]; decide
 
@@ -275,7 +268,7 @@ def capitalNow (s : SvmState) : UInt64 := capitalOf s (base 3)
 def holds (buffer : UInt64) (s t : SvmState) : Bool :=
   let p := base 0 + 88
   t.readU64 (p + Pool.treasuryHeld) == 250 && t.readU64 (p + Pool.treasuryAccrued) == 270 && t.readU64 (p + Pool.feeCarry) == 0 &&
-  unpaid t (base 0) == unpaid s (base 0) && held t (base 13) == held s (base 13) && held t (base 6) == held s (base 6) + 200 &&
+  t.readU64 (p + Pool.owedQuote) == s.readU64 (p + Pool.owedQuote) && held t (base 13) == held s (base 13) && held t (base 6) == held s (base 6) + 200 &&
   capitalNow t == capitalNow s + 803 + buffer && t.readU64 (base 2 + 88 + Mkt.rewardAccrued) == 0 &&
   t.readU64 (base 2 + 88 + Mkt.buffer) == s.readU64 (base 2 + 88 + Mkt.buffer) - buffer
 
@@ -284,10 +277,10 @@ def holds (buffer : UInt64) (s t : SvmState) : Bool :=
 /- In an active market the buffer stays. -/
 #guard after (settle (world 0)) (holds 0 (world 0))
 
-/- What a called program writes to accounts that the order does not name as writable is not committed: here to the pool's
-   unpaid amount and to the release escrow. -/
+/- What a called program writes to accounts that the order does not name as writable is not committed: here to what the
+   pool owes to requests and to a token account outside the block. -/
 def reaching : (UInt64 → UInt8) → CpiInvocation → UInt64 × (UInt64 → UInt8) :=
-  adding fun m inv => (base 0 + 88 + Pool.settledUnpaid, 1) :: (base 13 + 88 + tokenAmount, 1) :: moves m inv
+  adding fun m inv => (base 0 + 88 + Pool.owedQuote, 1) :: (base 13 + 88 + tokenAmount, 1) :: moves m inv
 #guard after (settle { settling with cpiHandler := reaching }) (holds 300 settling)
 
 /- A called program that accepts and moves nothing is refused by the look at the balances. -/

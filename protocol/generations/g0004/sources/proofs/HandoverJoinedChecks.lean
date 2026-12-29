@@ -23,7 +23,7 @@ open PerpUpG0004.HandoverMoney (written)
 open PerpUpG0004.CurveChecks (Words arr data prog base word putKey putWords account holding tokenProgram quoteMint
   programId mintKey derived register configAddress)
 open PerpUpG0004.LpFeeChecks (adding dexKey)
-open PerpUpG0004.LpCohortChecks (vaultKey)
+open PerpUpG0004.LpRedeemChecks (vaultKey)
 
 /-! ### The Curve answers the call -/
 
@@ -100,7 +100,7 @@ def ready : SvmState :=
   let s := putKey (putKey s (r + Curve.Rel.feedProgram) feedProgram) (r + Curve.Rel.quoteMint) quoteMint
   let s := putKey (putKey s (r + Curve.Rel.vault) vaultKey) (r + Curve.Rel.preState) dexKey
   let s := putWords s [(base 18 + 88 + Price.publishTime, now), (base 9 + 88 + Curve.Mint.supply, 3000000000)]
-  let all := instructions (derived (LpCollectChecks.read (base 24 + 8)) s)
+  let all := instructions (derived (LpAddressChecks.read (base 24 + 8)) s)
   let s := account s 28 0
     (Curve.INSTRUCTIONS_SYSVAR_0, Curve.INSTRUCTIONS_SYSVAR_1, Curve.INSTRUCTIONS_SYSVAR_2, Curve.INSTRUCTIONS_SYSVAR_3)
     (0, 0, 0, 0) (UInt64.ofNat all.length)
