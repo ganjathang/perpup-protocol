@@ -49,7 +49,7 @@ const unlisted = state => ({list: async () => [], load: async keys => keys.map(k
 
 const LINES = {
   'this line': (node, command, args) => POOL_COMMANDS[command](SITE, node, WALLET, args, {...POOL_ACCOUNTS, price: address(69),
-    mintRef: address(70), record: {}}),
+    record: {}}),
   'the released line': (node, command, args) => releasedInstructions(SITE, node, WALLET, command, args,
     {record: {}, key: POOL, context: POOL_ACCOUNTS}),
 };
@@ -83,7 +83,7 @@ test('a request returned for another pool or requester is refused', async () => 
 test('anyone can still execute the request of another wallet', () => {
   const record = {pool: POOL, user: WALLET, quoteAccount: ARGS.userQuote, shareAccount: ARGS.userShares, kind: 0, flags: 0, lot: 0, nonce: 3};
   for (const instruction of [
-    lp.executeRequest({...POOL_ACCOUNTS, price: address(69), mintRef: address(70), record: {}}, {payer: OTHER, request: REQUEST, record}),
+    lp.executeRequest({...POOL_ACCOUNTS, price: address(69), record: {}}, {payer: OTHER, request: REQUEST, record}),
     releasedLp.executeLpRequest(POOL_ACCOUNTS, {payer: OTHER, request: REQUEST, record, lot: null}),
   ]) {
     assert.deepEqual(instruction.keys.filter(({isSigner}) => isSigner).map(({pubkey}) => pubkey), [OTHER]);

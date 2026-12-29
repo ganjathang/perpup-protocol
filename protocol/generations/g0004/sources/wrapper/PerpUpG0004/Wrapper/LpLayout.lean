@@ -66,28 +66,12 @@ namespace Tok
   abbrev closeAuthority : UInt64 := 129 -- u32, 0 for none
 end Tok
 
-/-! ### The price account and the mint reference of the FEED. `priceMagic` and `Price` of Layout.lean
-    hold the fields the graduation reads. -/
+/-! ### The price account of the price program. `priceMagic` and `Price` of Layout.lean hold the fields the
+    graduation reads. -/
 namespace Price
   abbrev publishTime : UInt64 := 93
   abbrev postedSlot  : UInt64 := 125
-  abbrev digest      : UInt64 := 264 -- 24 bytes
 end Price
-
-abbrev referenceMagic : UInt64 := 0x32304645524d5550 -- "PUMREF02"
-abbrev referenceSize : UInt64 := 224
-namespace Ref
-  abbrev hasHistory : UInt64 := 9
-  abbrev unit       : UInt64 := 10
-  abbrev armed      : UInt64 := 13
-  abbrev mint       : UInt64 := 16
-  abbrev price      : UInt64 := 48
-  abbrev time       : UInt64 := 64
-  abbrev postedSlot : UInt64 := 72
-  abbrev digest     : UInt64 := 112 -- 24 bytes
-  abbrev armedAt    : UInt64 := 136
-  abbrev candPostedSlot : UInt64 := 204
-end Ref
 
 /-! ### Fields of Core's records that the graduation does not read -/
 namespace Mkt
@@ -149,7 +133,6 @@ abbrev errNoRound : UInt64 := 1432
 abbrev errTooEarly : UInt64 := 1434
 abbrev errRoundExists : UInt64 := 1435
 abbrev errOwnerOnly : UInt64 := 1437
-abbrev errArmed : UInt64 := 1438
 abbrev errOrphan : UInt64 := 1444
 abbrev errFeeAccounts : UInt64 := 1445
 abbrev errZeroPayment : UInt64 := 1446

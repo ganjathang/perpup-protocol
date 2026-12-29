@@ -62,7 +62,7 @@ namespace Pool
   abbrev matcherCtx     : UInt64 := 176
   abbrev adapter        : UInt64 := 208
   abbrev feed           : UInt64 := 240
-  abbrev mintRef        : UInt64 := 272
+  -- 272, 32 bytes: zero
   abbrev feeEscrow      : UInt64 := 304
   abbrev releaseEscrow  : UInt64 := 336
   abbrev depositEscrow  : UInt64 := 368
@@ -101,9 +101,8 @@ namespace Price
   abbrev feedId     : UInt64 := 41
   abbrev price      : UInt64 := 73
   abbrev signedSlot : UInt64 := 208
-  abbrev depthA     : UInt64 := 216
-  abbrev depthB     : UInt64 := 224
   abbrev unit       : UInt64 := 232
+  abbrev settled    : UInt64 := 296
 end Price
 
 abbrev tokenSize : UInt64 := 165

@@ -27,19 +27,20 @@ namespace PerpUpG0004.Verifier
   requireSame (l + Pool.matcherCtx) (← keyAt arr 7) errPoolMatcher
   requireSame (l + Pool.adapter) (← keyAt arr 8) errPoolAdapter
   requireSame (l + Pool.feed) (← keyAt arr 1) errPoolFeed
-  requireSame (l + Pool.mintRef) (← keyAt arr 9) errPoolReference
-  requireSame (l + Pool.feeEscrow) (← keyAt arr 13) errPoolFeeEscrow
-  requireSame (l + Pool.releaseEscrow) (← keyAt arr 12) errPoolReleaseEscrow
-  requireSame (l + Pool.depositEscrow) (← keyAt arr 10) errPoolDepositEscrow
-  requireSame (l + Pool.shareEscrow) (← keyAt arr 11) errPoolShareEscrow
+  requireSame (l + Pool.feeEscrow) (← keyAt arr 12) errPoolFeeEscrow
+  requireSame (l + Pool.releaseEscrow) (← keyAt arr 11) errPoolReleaseEscrow
+  requireSame (l + Pool.depositEscrow) (← keyAt arr 9) errPoolDepositEscrow
+  requireSame (l + Pool.shareEscrow) (← keyAt arr 10) errPoolShareEscrow
   requireSame (l + Pool.release) (← keyAt arr 0) errPoolRelease
 
-/-- `values` holds the slot @0 and the depth of both venues @8. -/
+/-- `values` holds the slot @0 and `D` @8. -/
 @[noinline] def checkPoolValues (arr l data values q : Ptr) : SolanaM Unit := do
   let e ← dataAt arr 1
   SolanaM.require ((← loadU16 l Pool.epoch).toUInt64 == (← loadU16 data Dat.epoch).toUInt64) errPoolEpoch
   requireWord l Pool.marketId (← loadU64 (← dataAt arr 5) Mkt.marketId) errPoolMarketId
   SolanaM.require ((← byteAt l Pool.unit) == (← byteAt e Price.unit)) errPoolUnit
+  -- The number of the reservation names the price account.
+  SolanaM.require (((← loadU64 l Pool.reservation) >>> 8) == ((← loadU64 (← keyAt arr 1) 0) >>> 8)) errPoolFeed
   requireWord l Pool.migrationPrice (← loadU64 e Price.price) errPoolPrice
   requireWord l Pool.migrationDepth (← loadU64 values 8) errPoolDepth
   requireWord l Pool.graduatedSlot (← loadU64 values 0) errPoolSlot
@@ -47,6 +48,7 @@ namespace PerpUpG0004.Verifier
   requireWord l Pool.baseCapacity (← loadU64 q Qty.base) errPoolBaseCapacity
 
 @[noinline] def checkPoolZeros (l : Ptr) : SolanaM Unit := do
+  requireZero (l + Pool.mintRef) 4 errPoolReserved
   SolanaM.require ((← loadU8 l Pool.gapA) == 0 && (← loadU16 l Pool.gapB) == 0) errPoolReserved
   requireZero (l + Pool.shareAccounts) 4 errPoolCounters
   requireZero (l + Pool.incomeAccounts) 8 errPoolCounters
@@ -71,9 +73,9 @@ namespace PerpUpG0004.Verifier
 
 @[noinline] def checkEscrows (arr r data : Ptr) : SolanaM Unit := do
   let pool ← keyAt arr 2
-  checkEscrow (← acc arr 10) (r + Rel.quoteMint) pool depositEscrowErrors
-  checkEscrow (← acc arr 11) (data + Dat.shareMint) pool shareEscrowErrors
-  checkEscrow (← acc arr 12) (r + Rel.quoteMint) pool releaseEscrowErrors
-  checkEscrow (← acc arr 13) (r + Rel.quoteMint) pool feeEscrowErrors
+  checkEscrow (← acc arr 9) (r + Rel.quoteMint) pool depositEscrowErrors
+  checkEscrow (← acc arr 10) (data + Dat.shareMint) pool shareEscrowErrors
+  checkEscrow (← acc arr 11) (r + Rel.quoteMint) pool releaseEscrowErrors
+  checkEscrow (← acc arr 12) (r + Rel.quoteMint) pool feeEscrowErrors
 
 end PerpUpG0004.Verifier

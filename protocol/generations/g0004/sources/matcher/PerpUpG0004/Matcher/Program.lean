@@ -13,13 +13,20 @@ import PerpUpG0004.Matcher.Policy
 /-!
 # The pool's matcher
 
-Two instructions.
+Three instructions.
 
 `Init` (op 0), account `context` (writable, signer, fresh): writes the settings, once. No instruction changes them.
 
 `Quote` (op 2, what Core sends a matcher), accounts `context` (writable), the maker's portfolio, and a third one that
 Core passes and nothing here reads: answers one row by `Policy.quote`. Nobody signs, so anybody can call it; such a call
 writes only the answer, and Core accepts an answer only under the number that it asked with.
+
+`CheckMark` (op 3), accounts `context` (writable), the pool's portfolio, the market, its Adapter state and the price
+account that the Adapter reads. Nobody signs. It records the slot, the market's mark and the price source's distance
+from it, if the mark was taken in this slot from the round that the Adapter holds, that round is at most
+`MARK_MAX_AGE_SECONDS` old, and the price source may take additions; else it records zeros. It never refuses for what a
+price is, so a transaction with a reducing fill cannot fail through it. A trade that may add to the pool is: a look of
+this slot at the price, the market's refresh, `CheckMark`, the trade.
 -/
 set_option autoImplicit false
 
@@ -31,10 +38,10 @@ open LeanSVM.Verify.DslPubkeyQuery Percolator
 /-! ### Op 0 `Init`
 
 Data: `[0, 0 × 7, portfolio : 32, market : u64, depth : u64, halfSpread : u64, skew : u64, slope : u64, maxOi : u64,
-baseCapacity : u64]`.
+baseCapacity : u64, adapter : 32]`.
 The context signs, so nobody can take it between its creation and this instruction. -/
 
-abbrev initLen : UInt64 := 96
+abbrev initLen : UInt64 := 128
 
 @[inline] def freshSpec : AccountSpec (Fin 1) :=
   { writable := true, signer := true, owner := .program, minSize := contextSize, exactSize := some contextSize,
@@ -53,9 +60,10 @@ abbrev initLen : UInt64 := 96
     let slope ← Query.arg 72
     let maxOi ← Query.arg 80
     let baseCapacity ← Query.arg 88
+    let adapter ← argPubkey 96
     Query.check (Policy.settingsFit halfSpread skew slope maxOi baseCapacity) PErr.invalidParams
     -- the answer is empty until the first quote
-    return ⟨0, 0, 0, 0, portfolio, marketId, depth, halfSpread, skew, slope, maxOi, baseCapacity⟩
+    return ⟨0, 0, 0, 0, 0, 0, 0, adapter, portfolio, marketId, depth, halfSpread, skew, slope, maxOi, baseCapacity⟩
   compute := fun r _ => Pure.pure r
   fields := fun _ _ _ r => Context.init r
   event := fun _ _ _ => ⟨0, 0, 0, 0, 0⟩
@@ -72,9 +80,14 @@ structure Seen where
   (number : UInt64)
   pool : Policy.Pool
   ask : Policy.Ask
+  checkSlot : UInt64
+  checkMark : UInt64
 
 structure Quoted where
   (number price qty : UInt64)
+
+structure Recorded where
+  (slot mark gap : UInt64)
 
 @[inline] def contextSpec : AccountSpec (Fin 3) := Context.accountOf contextSize { writable := true }
 
@@ -106,9 +119,11 @@ structure Quoted where
     let pool : Policy.Pool :=
       ⟨money, ← Context.q.depth 0, ← Context.q.halfSpread 0, ← Context.q.skew 0, ← Context.q.slope 0,
         ← Context.q.maxOi 0, ← Context.q.baseCapacity 0⟩
-    return ⟨number, pool, ⟨takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts⟩⟩
-  compute := fun r _ => do
-    let a ← Policy.quote r.pool r.ask
+    return ⟨number, pool, ⟨takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts, 0, ← Context.q.checkGap 0⟩,
+      ← Context.q.checkSlot 0, ← Context.q.checkMark 0⟩
+  compute := fun r slot => do
+    let checked := Math.select64 (r.checkSlot == slot) (Math.select64 (r.checkMark == r.ask.mark) 1 0) 0
+    let a ← Policy.quote r.pool { r.ask with checked := checked }
     return ⟨r.number, a.price, a.qty⟩
   fields := fun _ _ _ r => Context.set [.header 0, .seq r.number, .price r.price, .qty r.qty]
   event := fun _ now _ => ⟨2, now, 0, 0, 0⟩
@@ -116,10 +131,87 @@ structure Quoted where
 def quoteEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry (fun _ => quoteHandler) getClockSlot PErr.aliasedAccounts input
 
+/-! ### Op 3 `CheckMark`
+
+Data: `[3]`. The offsets below are those of the Adapter's state and of the price program's record. -/
+
+abbrev checkLen : UInt64 := 1
+
+/-- Core's market: its size and its marker "MKTP". A closed market has another marker. -/
+abbrev marketSize : UInt64 := 456
+abbrev marketMarker : UInt64 := 0x50544b4d
+
+abbrev adapterSize : UInt64 := 464
+namespace Adp
+  abbrev market    : UInt64 := 40
+  abbrev feed      : UInt64 := 72
+  abbrev feedOwner : UInt64 := 120
+  abbrev basePrice : UInt64 := 336
+  abbrev baseTime  : UInt64 := 352
+end Adp
+
+abbrev priceSize : UInt64 := 304
+namespace Price
+  abbrev kind    : UInt64 := 8   -- 2 for a Pyth source
+  abbrev run     : UInt64 := 12  -- spaced samples since the last silence
+  abbrev mark    : UInt64 := 16  -- the follower of the price
+  abbrev look    : UInt64 := 224 -- the last look: its slot << 16 and its distance from the follower
+  abbrev settled : UInt64 := 296
+end Price
+
+structure Checking where
+  (mark lastSlot basePrice baseTime kind run follower look settled : UInt64)
+
+/-- The distance from `mark` to `follower` in basis points, rounded up by at most one. -/
+@[inline] def distanceBps (mark follower : UInt64) : Scalar UInt64 := do
+  let d := Math.select64 (mark <= follower) (follower - mark) (mark - follower)
+  let whole ← Scalar.mulDiv d BPS_DEN (Math.select64 (mark == 0) 1 mark)
+  return whole + Math.select64 (d == 0) 0 1
+
+@[inline] def checkHandler (time : UInt64) : Handler 1 (Fin 5) checkLen Checking Recorded where
+  targets := fun _ => 0
+  specs := [(0, Context.accountOf contextSize { writable := true }), (1, { minSize := Rec.Portfolio.accountSize }),
+    (2, { minSize := marketSize, exactSize := some marketSize }),
+    (3, { minSize := adapterSize, exactSize := some adapterSize }),
+    (4, { minSize := priceSize, exactSize := some priceSize })]
+  read := do
+    Query.check ((← Query.ixLen) == checkLen) Err.invalidInstructionData
+    -- the pool's portfolio, the context's market of the portfolio's Core and DEX, and the pool's Adapter and price
+    Query.check (← Query.same (.account 1) (.field 0 144)) PErr.ownerMismatch
+    Query.check (← Query.same (.owner 2) (.owner 1)) PErr.marketMismatch
+    Query.check (((← Query.word 2 0) &&& 0xFFFFFFFF) == marketMarker) PErr.marketMismatch
+    Query.check (← Query.same (.field 2 16) (.field 1 8)) PErr.marketMismatch
+    Query.check ((← Query.word 2 8) == (← Context.q.marketId 0)) PErr.marketMismatch
+    Query.check (← Query.same (.account 3) (.field 0 56)) PErr.ownerMismatch
+    Query.check (← Query.same (.account 2) (.field 3 Adp.market)) PErr.marketMismatch
+    Query.check (← Query.same (.account 4) (.field 3 Adp.feed)) PErr.ownerMismatch
+    Query.check (← Query.same (.owner 4) (.field 3 Adp.feedOwner)) PErr.ownerMismatch
+    return ⟨← Query.word 2 280, ← Query.word 2 288, ← Query.word 3 Adp.basePrice, ← Query.word 3 Adp.baseTime,
+      (← Query.byte 4 Price.kind).toUInt64, (← Query.word 4 Price.run) &&& 0xFFFFFFFF, ← Query.word 4 Price.mark,
+      ← Query.word 4 Price.look, ← Query.word 4 Price.settled⟩
+  compute := fun c slot => do
+    let pyth : Bool := c.kind == 2
+    let away ← distanceBps c.mark c.follower
+    -- a Pyth record has no follower and no looks
+    let gap := Math.select64 pyth 0 ((c.look &&& 0xFFFF) + away)
+    let looked := Math.select64 pyth 1 (Math.select64 ((c.look >>> 16) == slot) 1 0)
+    let warm := Math.select64 (c.settled == 1) 1 (Math.select64 pyth 0 (Math.select64 (Policy.WARM_SAMPLES <= c.run) 1 0))
+    -- the unix times are signed: at most 30 seconds ahead, at most `MARK_MAX_AGE_SECONDS` old
+    let age := time - c.baseTime
+    let fresh := Math.select64 (age <= Policy.MARK_MAX_AGE_SECONDS) 1 (Math.select64 (0 - age <= 30) 1 0)
+    let ok := Math.select64 (c.lastSlot == slot && c.basePrice == c.mark && c.mark != 0) 1 0 &&& looked &&& warm &&& fresh
+    return ⟨Math.select64 (ok != 0) slot 0, Math.select64 (ok != 0) c.mark 0, gap⟩
+  fields := fun _ _ _ r => Context.set [.checkSlot r.slot, .checkMark r.mark, .checkGap r.gap]
+  event := fun _ slot r => ⟨3, slot, r.mark, r.gap, 0⟩
+
+def checkEntry (input : Ptr) : SolanaM Unit :=
+  unroll_entry (Handler.entryTimed (fun now => checkHandler now.unixTime) Handler.getClockNow PErr.aliasedAccounts input)
+
 /-! ### Dispatch -/
 
 def rows : CheckedDispatch.OpcodeRows :=
-  [(0, CheckedDispatch.exactly 1 initEntry), (2, CheckedDispatch.exactly 3 quoteEntry)]
+  [(0, CheckedDispatch.exactly 1 initEntry), (2, CheckedDispatch.exactly 3 quoteEntry),
+    (3, CheckedDispatch.exactly 5 checkEntry)]
 
 def entry (input : Ptr) : SolanaM Unit :=
   unroll_entry [LeanSVM.Verify.CheckedDispatch.dispatchRows, LeanSVM.Verify.CheckedDispatch.selectOp]

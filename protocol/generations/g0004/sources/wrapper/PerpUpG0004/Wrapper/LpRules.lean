@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   Decisions of the LP lifecycle that depend on market state and time. A code of 0 permits. Each rule stands in one function, so that a changed rule
-  changes one function. Units are `byte XOR 128`, as in the FEED.
+  changes one function.
 -/
 import PerpUpG0004.Policy
 import PerpUpG0004.Wrapper.LpLayout
@@ -33,25 +33,6 @@ namespace PerpUpG0004.Wrapper
 @[inline] def priceQualifies (postedSlot publishTime requestSlot requestTime : UInt64) : Bool :=
   postedSlot > requestSlot && isLater publishTime requestTime
 
-@[inline] def shownLimit (d : UInt64) : UInt64 :=
-  if d == 0 then 1000000000000 else if d == 1 then 100000000000 else if d == 2 then 10000000000
-  else if d == 3 then 1000000000 else if d == 4 then 100000000 else if d == 5 then 10000000
-  else if d == 6 then 1000000 else if d == 7 then 100000 else 10000
-
-/-- `Publish` could show the reference in the pool's unit. A pool unit below the reference's gives a
-    large difference and is refused with it. -/
-@[inline] def showable (refPrice refUnit poolUnit : UInt64) : Bool :=
-  poolUnit - refUnit <= 8 && refPrice <= shownLimit (poolUnit - refUnit)
-
-/-- The second test of a cancellation: `priceQualifies` on the reference, which has history and can
-    be shown. -/
-@[inline] def referenceQualifies (hasHistory : UInt64) (newer shown : Bool) : Bool :=
-  hasHistory == 1 && newer && shown
-
-/-- The movement limit as readers see it (8.4). -/
-@[inline] def limitArmed (armed armedAt now : UInt64) : Bool :=
-  armed == 1 && !(isLater armedAt now) && now - armedAt < Policy.ARMED_SECONDS
-
 /-! ### Execution and cancellation -/
 
 /-- Slots since a record was made. A record of a later slot is no old one. -/
@@ -59,11 +40,8 @@ namespace PerpUpG0004.Wrapper
 
 @[inline] def quietSince (slot last : UInt64) : Bool := slot >= last && slot - last >= Policy.LP_OUTAGE_SLOTS
 
-/-- Publication is interrupted: for `LP_OUTAGE_SLOTS` the mint reference accepted or adopted no round
-    and took none in as a candidate. The stored flag decides here and not `limitArmed`: between the
-    lapse of one arming and the next round a reported move would otherwise look like an outage. -/
-@[inline] def outage (hasHistory slot postedSlot armed candPostedSlot : UInt64) : Bool :=
-  hasHistory == 1 && quietSince slot postedSlot && (armed == 0 || quietSince slot candPostedSlot)
+/-- Publication is interrupted: the price account published nothing for `LP_OUTAGE_SLOTS`. -/
+@[inline] def outage (slot postedSlot : UInt64) : Bool := quietSince slot postedSlot
 
 /-- Whether an execution prices the request. Otherwise, in a market that is not Active and from
     `LP_PRICE_WINDOW_SLOTS` on, it returns the asset unchanged. -/
@@ -71,13 +49,13 @@ namespace PerpUpG0004.Wrapper
 
 /-- A request with a qualifying round comes back only when nobody can execute it any more: in an
     outage or after the price window, and then to the owner alone. -/
-@[inline] def cancelCode (active qualifies interrupted owner armed : Bool) (age : UInt64) : UInt64 :=
+@[inline] def cancelCode (active qualifies interrupted owner : Bool) (age : UInt64) : UInt64 :=
   if !active then (if owner then 0 else errOwnerOnly)
   else if qualifies then
     (if age >= Policy.LP_PRICE_WINDOW_SLOTS || (interrupted && age >= Policy.LP_OUTAGE_SLOTS) then (if owner then 0 else errOwnerOnly)
      else errRoundExists)
   else if age < Policy.LP_CANCEL_MIN_SLOTS then errTooEarly
-  else if age < Policy.LP_RETURN_SLOTS then (if !owner then errOwnerOnly else if armed then errArmed else 0)
+  else if age < Policy.LP_RETURN_SLOTS then (if !owner then errOwnerOnly else 0)
   else 0
 
 /-! ### Core freshness -/

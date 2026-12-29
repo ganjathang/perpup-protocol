@@ -43,7 +43,7 @@ namespace PerpUpG0004.Wrapper
   let rc ← sysInvokeSignedC buf (buf + 280) 15 seeds 1
   SolanaM.require (rc == 0) rc
 
-/-- Adapter Init for a Pyth price account of the FEED with a pinned feed id and no average of its own,
+/-- Adapter Init for a record of the price program, read as a Pyth price account, with a pinned feed id and no average of its own,
     signed by the adapter state's address. -/
 @[noinline] def callInitAdapter (ctx arr : Ptr) : SolanaM Unit := do
   let buf ← stackAlloc 800
@@ -148,7 +148,7 @@ namespace PerpUpG0004.Wrapper
 /-- Matcher Init, signed by the context's address. The three quantities are those the graduation
     computed; `values` holds depth risk @16, base capacity @24 and ceiling @32. -/
 @[noinline] def callInitMatcher (ctx arr values : Ptr) : SolanaM Unit := do
-  let buf ← stackAlloc 640
+  let buf ← stackAlloc 672
   let d := buf + 200
   entry (buf + 40) (buf + 72) (← acc arr 16) 1 1
   storeU64 d 0 0
@@ -160,9 +160,10 @@ namespace PerpUpG0004.Wrapper
   storeU64 d 72 Matcher.Policy.ABOVE_CAPACITY_SLOPE_BPS
   storeU64 d 80 (← loadU64 values 32)
   storeU64 d 88 (← loadU64 values 24)
-  writeInstruction buf (← keyAt arr 6) (buf + 40) 1 d 96
-  matcherSeeds (buf + 320) ctx
-  let seeds ← signerFor (buf + 320) 3
+  pubkeyCopy (d + 96) (← keyAt arr 14)
+  writeInstruction buf (← keyAt arr 6) (buf + 40) 1 d 128
+  matcherSeeds (buf + 352) ctx
+  let seeds ← signerFor (buf + 352) 3
   let rc ← sysInvokeSignedC buf (buf + 72) 1 seeds 1
   SolanaM.require (rc == 0) rc
 

@@ -4,17 +4,25 @@
 // The two instructions of the Wrapper. The graduation transaction ends with the released Curve's
 // `FinalizeHandover`, which `finalizeHandover` of the released client builds from the same addresses.
 import {finalizeHandover as releasedFinalize} from '../../../g0003/client/instructions/graduation.mjs';
-import {INSTRUCTIONS_SYSVAR, SYSTEM_PROGRAM, configAddress, curveAddresses, marketRecordAddress, mintRefAddress, poolAddresses,
-  priceAddress, releaseAddress, slotAddress} from '../addresses.mjs';
+import {INSTRUCTIONS_SYSVAR, SYSTEM_PROGRAM, configAddress, curveAddresses, marketRecordAddress, poolAddresses,
+  releaseAddress, slotAddress} from '../addresses.mjs';
 import {pack} from '../bytes.mjs';
 import {offerKey, termsOf} from '../offer.mjs';
 import {payer as paying, readonly, writable} from './metas.mjs';
 
 export const OP = {identity: 1, graduate: 6, reserveMarket: 24};
-export const finalizeHandover = releasedFinalize;
+/** The released Curve's instruction, without the mint's reference account: this line's Wrapper takes none. */
+export function finalizeHandover(manifest, a, terms) {
+  const built = releasedFinalize(manifest, {...a, mintRef: null}, terms);
+  return {...built, keys: built.keys.filter(meta => meta.pubkey !== null)};
+}
 
-/** Every address of the graduation of the coin `mint` with its terms and epoch, in `unit`, with the reservation `number`. */
-export function graduationAddresses({platform, release}, {mint, terms, epoch, unit, shareMint, number}) {
+/**
+ * Every address of the graduation of the coin `mint` with its terms and epoch, with its price account `price` and the
+ * reservation `number`. The price account is a keypair account of the price program; `reservationNumber` gives the
+ * numbers that name it, which is how the second step is held to the account of the first.
+ */
+export function graduationAddresses({platform, release}, {mint, terms, epoch, price, shareMint, number}) {
   const [core, adapterProgram, matcherProgram] = release.components;
   const offer = offerKey({coin: mint, ...termsOf(terms)});
   const curve = curveAddresses(platform.curve, offer, epoch);
@@ -22,7 +30,7 @@ export function graduationAddresses({platform, release}, {mint, terms, epoch, un
     core, adapterProgram, matcherProgram, shareMint, curve,
     pool: poolAddresses(release.wrapper, adapterProgram, curve.curve, epoch, number),
     config: configAddress(platform.register), release: releaseAddress(platform.register, BigInt(release.sequence)), mintSlot: slotAddress(platform.register, offer),
-    instance: marketRecordAddress(platform.register, offer, epoch), price: priceAddress(release.feedProgram, mint, unit), mintRef: mintRefAddress(release.feedProgram, mint),
+    instance: marketRecordAddress(platform.register, offer, epoch), price,
   };
 }
 
@@ -49,7 +57,6 @@ export function graduate({platform, release}, a, {payer, expectedHeadVersion, re
       writable(release.vault), writable(p.market), readonly(p.oracleAuthority), writable(p.adapterState), writable(p.portfolio), writable(p.matcherContext),
       writable(p.releaseEscrow), readonly(a.price), writable(p.feeEscrow), readonly(a.config), writable(p.depositEscrow), writable(p.shareEscrow),
       readonly(platform.curve), writable(a.curve.curve), writable(a.curve.escrow), writable(a.curve.feeEscrow), readonly(a.release), readonly(INSTRUCTIONS_SYSVAR),
-      readonly(a.mintRef),
     ],
     data: pack(['u8', OP.graduate], ['u64', expectedHeadVersion], ['u64', rentBase], ['u64', rentPerByte], ['u64', p.number], ['bytes:12', p.bumps]),
   };

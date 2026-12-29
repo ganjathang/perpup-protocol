@@ -47,26 +47,15 @@ namespace PerpUpG0004.Wrapper
   marketBindings block p
   requireKey (← acc block Blk.price) (p + Pool.feed) errPosition
   paymentBindings block p program
-  requireKey (← acc block Blk.mintRef) (p + Pool.mintRef) errPosition
 
 /-! ### Evidence -/
 
-@[noinline] def limitIsArmed (f clock : Ptr) : SolanaM Bool := do
-  return limitArmed (← loadU8 f Ref.armed).toUInt64 (← loadU64 f Ref.armedAt) (← loadU64 clock 32)
-
-/-- The price account shows the current round of the mint reference, the round is recent by its time
-    and by its signed slot, and the movement limit is not armed. -/
-@[noinline] def evidenceUsable (price mintRef : AccountView) (clock : Ptr) : SolanaM Bool := do
+/-- The publication of the price account is recent by its time and by its signed slot. The account is the pool's,
+    checked when the pool was made; redemption reads nothing else of it, neither the gap nor "settled". -/
+@[noinline] def evidenceUsable (price : AccountView) (clock : Ptr) : SolanaM Bool := do
   let e := AccountView.dataPtr price
-  let f := AccountView.dataPtr mintRef
-  if (← loadU64 e Price.digest) != (← loadU64 f Ref.digest) then return false
-  if (← loadU64 (e + 8) Price.digest) != (← loadU64 (f + 8) Ref.digest) then return false
-  if (← loadU64 (e + 16) Price.digest) != (← loadU64 (f + 16) Ref.digest) then return false
-  let time ← loadU64 e Price.publishTime
-  if time != (← loadU64 f Ref.time) then return false
-  if !(timeUsable time (← loadU64 clock 32)) then return false
-  if !(slotUsable (← loadU64 e Price.signedSlot) (← loadU64 clock 0)) then return false
-  return !(← limitIsArmed f clock)
+  if !(timeUsable (← loadU64 e Price.publishTime) (← loadU64 clock 32)) then return false
+  return slotUsable (← loadU64 e Price.signedSlot) (← loadU64 clock 0)
 
 /-! ### The pool's position. A pool trades in one market; a portfolio that holds a position of
     another, which nothing here creates, is refused. -/
@@ -109,7 +98,7 @@ namespace PerpUpG0004.Wrapper
   let price ← acc block Blk.price
   let positioned ← holdsPosition block
   if status == 0 && (priced || positioned != 0) then
-    SolanaM.require (← evidenceUsable price (← acc block Blk.mintRef) clock) errEvidence
+    SolanaM.require (← evidenceUsable price clock) errEvidence
     if positioned != 0 then
       let market ← acc block Blk.market
       SolanaM.require ((← loadU64 (AccountView.dataPtr market) Mkt.markPrice) == (← loadU64 (AccountView.dataPtr price) Price.price)) errMark

@@ -9,10 +9,25 @@ no state besides settings written once. **In development, not deployed.**
 
 | Instruction | Accounts | What it does |
 | --- | --- | --- |
-| `Init` (op 0) | context (writable, signer, fresh, 232 bytes) | Writes the pool's portfolio, market number, depth risk `D`, half-spread `h`, slope `k`, slope above the capacity `s`, `maxOi` and the capacity at this time `C0` (not 0). No instruction changes them. |
+| `Init` (op 0) | context (writable, signer, fresh, 232 bytes) | Writes the pool's portfolio, its market's Adapter state, market number, depth risk `D`, half-spread `h`, slope `k`, slope above the capacity `s`, `maxOi` and the capacity at this time `C0` (not 0). No instruction changes them. |
 | `Quote` (op 2, sent by Core) | context (writable), the pool's portfolio, a third account that Core passes (the instructions sysvar) and the program does not read | Answers one row. Writes the first 32 bytes of the context, calls nothing. |
+| `CheckMark` (op 3) | context (writable), the pool's portfolio, its market, its Adapter state, the price account that the Adapter reads | Anyone. Records the slot, the mark and the gap in the context if the mark stands on the price record now; else records nothing. |
 
 There is no owner, update or pause.
+
+## Additions only at the current mark
+
+A fill that adds to the pool's position is quoted only after a `CheckMark` of the same slot whose mark is the row's
+(error 1701). A fill that reduces reads neither the check nor the price, so closing never depends on a price service.
+
+`CheckMark` records only if all of these hold: the market cranked in this slot and its mark is the Adapter's base price;
+the Adapter took that price at most 60 seconds ago (at most 30 ahead); for a pool source, the price account was looked
+at in this slot and it is settled, or it has 8 samples since the last silence. It never fails for the state of the
+price. A packet that adds is: the price program's look, the Adapter's record, its crank, `CheckMark`, the trade.
+
+The half-spread of an addition is `h` plus the gap (`Policy.additionSpread`), in both directions: the distance between
+the last look and `M`, read from the record's word at 224, plus the distance between the market's mark and `M`. A Pyth
+record has no looks and no gap. Above Core's band the addition is refused.
 
 ## The rule (`PerpUpG0004/Matcher/Policy.lean`)
 
@@ -23,7 +38,7 @@ the taker; the average of a fill is rounded outward to a price tick once.
 | Fill | Quantity | Distance |
 | --- | --- | --- |
 | Reduces the pool's position | up to `n` | `h` |
-| Adds to the pool's position or starts one, also when the taker closes | up to `min(maxOi, 2C) - |n|` | the average of the line below over the contracts filled |
+| Adds to the pool's position or starts one, also when the taker closes | up to `min(maxOi, 2C) - |n|` | the average of the line below over the contracts filled, with `h` plus the gap for `h` |
 | At an old price or in wind-down | only fills that reduce the pool | none: exactly the mark |
 
 The line at position `x`: `h + k * x / K` up to the knee `K`, then `h + k + s * (x - K) / max(K, C0)`, and never more than

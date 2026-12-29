@@ -5,9 +5,9 @@
 // `quote` is written from the rule in the matcher's README, in exact fractions, not from the program's 64-bit steps;
 // the harness runs the same cases through both.
 import {pack, unpack} from './bytes.mjs';
-import {payer} from './instructions/metas.mjs';
+import {payer, readonly, writable} from './instructions/metas.mjs';
 
-export const OP = {init: 0, quote: 2};
+export const OP = {init: 0, quote: 2, checkMark: 3};
 export const CONTEXT_SIZE = 232;
 export const POS_SCALE = 1_000_000n;
 export const BPS = 10_000n;
@@ -75,13 +75,17 @@ export function lineDistance(mark, knee, {halfSpread, skew, slope, baseCapacity}
  * `money` is booked capital plus locked margin, `ask` one row of Core's request. Nothing about the taker or their
  * transaction is asked. Returns `{price, qty}` or `{error}`.
  *
+ * A fill that adds is quoted only after a `checkMark` of the same slot at the same mark, which the caller of this
+ * function assumes; `ask.gapBps` is the distance that the check records, by which the half-spread of such a fill is
+ * wider. A fill that reduces reads neither.
+ *
  * A quote is not a promise: see `poolCanFund`.
  */
 export function quote({money, depth, ...settings}, ask) {
-  const {takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts: held} = ask;
+  const {takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts: held, gapBps = 0n} = ask;
   if (!(unsigned(money) && unsigned(depth) && settingsFit(settings)
     && unsigned(takerBuys, 1n) && unsigned(oldPrice, 1n) && unsigned(makerSide, SIDE.short) && unsigned(held)
-    && unsigned(qty) && qty > 0n && unsigned(mark, MAX_PRICE) && mark > 0n && unsigned(bandBps, BPS))) {
+    && unsigned(qty) && qty > 0n && unsigned(mark, MAX_PRICE) && mark > 0n && unsigned(bandBps, BPS) && unsigned(gapBps))) {
     return {error: ERROR.invalidParams};
   }
   const buys = takerBuys !== 0n;
@@ -96,13 +100,14 @@ export function quote({money, depth, ...settings}, ask) {
   const band = mark * bandBps / BPS;
   const ticks = reduces ? min(band, priceRoom) : band;
   const ceiling = ticks * BPS / mark;
+  const wide = settings.halfSpread + gapBps;
   let distance = 0n;
   if (oldPrice === 0n) {
     distance = reduces ? ceil(mark * min(settings.halfSpread, ceiling), BPS)
-      : lineDistance(mark, knee, settings, ceiling, held, size);
+      : lineDistance(mark, knee, {...settings, halfSpread: wide}, ceiling, held, size);
   }
-  // A fill that adds carries the line's full distance, at least the half-spread, or it is not quoted.
-  if (!reduces && (settings.halfSpread > ceiling || distance > priceRoom)) return {error: ERROR.execPriceClamp};
+  // A fill that adds carries the line's full distance, at least the half-spread and the gap, or it is not quoted.
+  if (!reduces && (wide > ceiling || distance > priceRoom)) return {error: ERROR.execPriceClamp};
   return {price: buys ? mark + distance : mark - distance, qty: size};
 }
 
@@ -168,17 +173,28 @@ export const money = ({capital, totalLockedMm}) => min(capital + totalLockedMm, 
 
 // ---- bytes ----
 
-export const initData = ({portfolio, marketId, depth, halfSpread, skew, slope, maxOi, baseCapacity}) =>
+export const initData = ({portfolio, marketId, depth, halfSpread, skew, slope, maxOi, baseCapacity, adapter}) =>
   pack(['u8', OP.init], ['zero:7', Buffer.alloc(7)], ['key', portfolio], ['u64', marketId], ['u64', depth], ['u64', halfSpread],
     ['u64', skew], ['u64', slope], ['u64', maxOi],
-    ['u64', baseCapacity]);
+    ['u64', baseCapacity], ['key', adapter]);
+
+/**
+ * Records that the market's mark stands on its price record in this slot, which a fill that adds needs; it never
+ * fails for the state of the price, and then records nothing. Anyone may send it, in the transaction of the trade
+ * and after the Adapter's record of that slot.
+ */
+export const checkMark = ({program, context, portfolio, market, adapter, price}) => ({
+  programId: program,
+  keys: [writable(context), ...[portfolio, market, adapter, price].map(readonly)],
+  data: pack(['u8', OP.checkMark]),
+});
 
 /** `context` signs its own setup; `program` is the matcher. */
 export const initMatcher = ({program, context, ...settings}) =>
   ({programId: program, keys: [payer(context)], data: initData(settings)});
 
 const CONTEXT = {marker: ['u32', 0], status: ['u32', 4], seq: ['u64', 8], price: ['u64', 16], qty: ['u64', 24],
-  portfolio: ['key', 144], marketId: ['u64', 176], depth: ['u64', 184], halfSpread: ['u64', 192], skew: ['u64', 200],
+  checkSlot: ['u64', 32], checkMark: ['u64', 40], checkGap: ['u64', 48], adapter: ['key', 56], portfolio: ['key', 144], marketId: ['u64', 176], depth: ['u64', 184], halfSpread: ['u64', 192], skew: ['u64', 200],
   slope: ['u64', 208], maxOi: ['u64', 216], baseCapacity: ['u64', 224]};
 
 export const readContext = data =>

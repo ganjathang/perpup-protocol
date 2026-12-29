@@ -27,9 +27,9 @@ namespace PerpUpG0004.Wrapper
   SolanaM.require (← keyIs given COMMITMENT_0 COMMITMENT_1 COMMITMENT_2 COMMITMENT_3) errIdentity
 
 @[noinline] def runGraduate (input : UInt64) : SolanaM Unit := do
-  shape input 30 45
+  shape input 29 45
   let arr ← stackAlloc 240
-  collect (← loadU64 input 8) arr 30
+  collect (← loadU64 input 8) arr 29
   graduate arr (← loadU64 input 16) (← loadU64 input 32)
 
 @[noinline] def runReserveMarket (input : UInt64) : SolanaM Unit := do

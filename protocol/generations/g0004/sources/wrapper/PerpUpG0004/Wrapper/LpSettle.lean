@@ -10,18 +10,18 @@ open LeanSVM LeanSVM.CPI
 
 namespace PerpUpG0004.Wrapper
 
-/-! ### 7 RedeemResolved: [0 holder S W, 1 to 13 pool block, 14 holder's share account W, 15 holder's quote
+/-! ### 7 RedeemResolved: [0 holder S W, 1 to 12 pool block, 13 holder's share account W, 14 holder's quote
     account W]; data 18: shares @1, minOut @9, flags @17. -/
 
 @[noinline] def checkRedeemer (arr data program : Ptr) : SolanaM Ptr := do
   requireSigned (← acc arr 0)
   requireWritable (← acc arr 0)
   blockWritable (arr + 8)
+  requireWritable (← acc arr 13)
   requireWritable (← acc arr 14)
-  requireWritable (← acc arr 15)
   let p ← lpPool (← acc arr 1) program
   blockBindings (arr + 8) p program
-  let source ← acc arr 14
+  let source ← acc arr 13
   SolanaM.require (← tokensOf source (← acc arr 2) (← keyAt arr 0)) errTokenAccount
   let shares ← loadU64 data 1
   SolanaM.require (shares != 0 && shares <= (← balance source)) errShares
@@ -45,15 +45,15 @@ namespace PerpUpG0004.Wrapper
   readValues block v
   let pay ← terminalPayment data v
   let holder ← acc arr 0
-  let dest ← acc arr 15
+  let dest ← acc arr 14
   let mint ← acc arr 2
   SolanaM.require (← usable dest (← acc arr 10) (AccountView.keyPtr holder)) errDestination
   let shares ← loadU64 data 1
-  tokenBurn (← acc arr 11) (← acc arr 14) mint holder shares
+  tokenBurn (← acc arr 11) (← acc arr 13) mint holder shares
   SolanaM.require ((← loadU64 v PoolVal.total) - (← supply mint) == shares) errAccounting
   withdraw block v dest pay
 
-/-! ### 15 RecoverOrphan: [0 to 12 pool block]; data 1. -/
+/-! ### 15 RecoverOrphan: [0 to 11 pool block]; data 1. -/
 
 /-- No share exists and no request has a claim (1444). The market has to be resolved or gone as well
     (1453): until then the money stays where closing traders may need it. -/

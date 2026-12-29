@@ -28,10 +28,18 @@ abbrev MAX_CONF_BPS : UInt64 := 500
 abbrev EVIDENCE_MAX_AGE_SECONDS : UInt64 := 60
 abbrev EVIDENCE_MAX_FUTURE_SECONDS : UInt64 := 30
 abbrev EVIDENCE_MAX_AGE_SLOTS : UInt64 := 286
-/-- An armed movement limit counts for this long. -/
-abbrev ARMED_SECONDS : UInt64 := 1200
 
-/-! ### Depth and market ceiling -/
+/-! ### The price account of the price program. A pool source is taken only with these sampling parameters, a Pyth
+    source only with the age limit and the confidence limit above: anybody may open a price account with others. -/
+/-- `restSlots` 16, `restSeconds` 4, `gapSlots` 150, `capBps` 50. -/
+abbrev PRICE_TIMING : UInt64 := 14074393080889360
+/-- `nMin` 4, `nInit` 90, `confFloorBps` 5, `confCapBps` 500. -/
+abbrev PRICE_COUNTS : UInt64 := 140737509836062724
+
+/-! ### Market size and ceiling -/
+/-- The size the opener chose stands for the depth `D` of the capacity rule: the curve's target, this many times.
+    At that the matcher's ceiling at the graduation's cash and the market's ceiling are the same. -/
+abbrev OPENER_DEPTH_PER_TARGET : UInt64 := 10
 abbrev DEPTH_RISK_NUM : UInt64 := 15
 abbrev DEPTH_RISK_DEN : UInt64 := 100
 abbrev OI_NUM : UInt64 := 4
@@ -69,7 +77,7 @@ abbrev ADAPTER_EWMA_MAX_DEV_BPS : UInt64 := 0
 /-! ### Liquidity providers. The block joins the constants above in this order. -/
 /-- Raised with every change of an LP rule that is a formula: buffer, fee income, carry, reserve,
     redemption, exit fee. -/
-abbrev LP_FORMULAS : UInt64 := 2
+abbrev LP_FORMULAS : UInt64 := 3
 /-- What stays in the pool for its open position, as a part of the position's value at the mark. -/
 abbrev LP_RESERVE_POSITION_BPS : UInt64 := 33300
 /-- What a priced redemption leaves in the pool for those who stay, of its payment. -/
@@ -89,10 +97,27 @@ abbrev LP_OUTAGE_SLOTS : UInt64 := 3429
 /-- A request is priced while it is younger than this. From then on it can only be returned. -/
 abbrev LP_PRICE_WINDOW_SLOTS : UInt64 := 1500
 
-/-! ### Formulas. The depth `D` and the two quantities the matcher is set up with come from the
-    graduation's evidence and the pool's cash. -/
+example : EVIDENCE_MAX_AGE_SECONDS = Matcher.Policy.MARK_MAX_AGE_SECONDS := rfl
 
-/-- The ceiling of a market for a price and the depth of both venues. The caller refuses zero. -/
+/-! ### Formulas. The depth `D` comes from the size the opener chose, the two quantities the matcher is set up with
+    from it, the graduation's price and the pool's cash. -/
+
+/-- `D` for a curve of `target`: the one place where the opener's choice becomes the market's size. -/
+@[noinline] def openerDepth (target : UInt64) : SolanaM UInt64 := do
+  SolanaM.require (target <= 0xffffffffffffffff / OPENER_DEPTH_PER_TARGET) Err.arithmeticOverflow
+  return target * OPENER_DEPTH_PER_TARGET
+
+/-- 0 iff the price program's record at `e` has the layout the consumers read and the compiled parameters. The
+    consumer checks owner, length and mint. -/
+@[noinline] def recordDiff (e : Ptr) : SolanaM UInt64 := do
+  let form := ((← loadU64 e 0) ^^^ 0xcdf47e9d6323f122) ||| ((← loadU16 e 288).toUInt64 ^^^ 3)
+    ||| ((← loadU8 e 40).toUInt64 ^^^ 1) ||| ((← loadU32 e 89).toUInt64 ^^^ 0xfffffffa)
+  let timing ← loadU64 e 109
+  let counts ← loadU64 e 117
+  if (← loadU8 e 8) < 2 then return form ||| (timing ^^^ PRICE_TIMING) ||| (counts ^^^ PRICE_COUNTS)
+  else return form ||| (timing ^^^ EVIDENCE_MAX_AGE_SECONDS) ||| (counts ^^^ MAX_CONF_BPS)
+
+/-- The ceiling of a market for a price and a depth `D`. The caller refuses zero. -/
 @[noinline] def marketCeiling (price depth : UInt64) : SolanaM UInt64 := do
   let depthRisk ← mulDiv64 depth DEPTH_RISK_NUM DEPTH_RISK_DEN
   let notional := min OI_NOTIONAL_MAX (← mulDiv64 depthRisk OI_NUM OI_DEN)

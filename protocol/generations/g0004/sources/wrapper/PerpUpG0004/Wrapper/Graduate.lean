@@ -8,6 +8,7 @@
   quantities that depend on it are derived then, and a refusal undoes the whole transaction.
 -/
 import PerpUpG0004.Wrapper.Calls
+import PerpUpG0004.Wrapper.Source
 
 open LeanSVM LeanSVM.Math
 
@@ -72,27 +73,22 @@ namespace Val
   abbrev block   : UInt64 := 56
 end Val
 
-/-- The price account is the FEED's, for this mint, signed in a recent slot, with a price inside the
-    policy's bounds. The Adapter accepts any account and price, so this is asked here; the Verifier
-    judges the rest of the evidence. -/
-@[noinline] def readEvidence (arr c clock values : Ptr) : SolanaM Unit := do
+/-- The price account is the reservation's, a record of the price program for this mint, settled and signed in a
+    recent slot, with a price inside the policy's bounds. The Adapter accepts any account and price, so this is asked
+    here; the Verifier judges the rest of the evidence. `D` is the opener's size. -/
+@[noinline] def readEvidence (arr data c clock values : Ptr) : SolanaM Unit := do
   let evidence ← acc arr 18
-  SolanaM.require (← keyIs (AccountView.ownerPtr evidence) FEED_PROGRAM_0 FEED_PROGRAM_1 FEED_PROGRAM_2 FEED_PROGRAM_3) errEvidence
-  SolanaM.require ((← AccountView.dataLen evidence) == priceSize) errEvidence
-  let e := AccountView.dataPtr evidence
-  SolanaM.require ((← loadU64 e 0) == priceMagic) errEvidence
-  SolanaM.require (← pubkeyEq (e + Price.feedId) (c + Crv.mint)) errEvidence
+  requireSourceNumber (← loadU64 data reservationAt) evidence
+  let e ← sourceRecord evidence (c + Crv.mint)
+  SolanaM.require ((← loadU64 e Price.settled) == 1) errEvidence
   let price ← loadU64 e Price.price
   SolanaM.require (price >= Policy.PRICE_MIN && price <= Policy.PRICE_MAX) errEvidence
   let slot ← loadU64 clock 0
   let signed ← loadU64 e Price.signedSlot
   SolanaM.require (signed <= slot) errEvidence
   SolanaM.require (slot - signed <= Policy.EVIDENCE_MAX_AGE_SLOTS) errEvidence
-  let depthA ← loadU64 e Price.depthA
-  let depth := depthA + (← loadU64 e Price.depthB)
-  SolanaM.require (depth >= depthA) errOverflow
   storeU64 values Val.price price
-  storeU64 values Val.depth depth
+  storeU64 values Val.depth (← Policy.openerDepth (← loadU64 c Crv.target))
 
 /-- The reserved ceiling is at most the current one and at least the policy's share of it. -/
 @[noinline] def checkReservedCeiling (arr values : Ptr) : SolanaM Unit := do
@@ -103,7 +99,7 @@ end Val
   SolanaM.require (reserved <= ceiling) errCeiling
   SolanaM.require (reserved >= (ceiling * Policy.RESERVATION_MIN_NUM + (Policy.RESERVATION_MIN_DEN - 1)) / Policy.RESERVATION_MIN_DEN) errCeiling
 
-/-- The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from the evidence and the
+/-- The depth risk, the base capacity `C0` and the matcher's ceiling come from `D`, the price and the
     pool's cash: the capital that the handover paid, which its record names. -/
 @[noinline] def deriveCapacity (c values : Ptr) : SolanaM Unit := do
   let price ← loadU64 values Val.price
@@ -148,7 +144,6 @@ end Val
   pubkeyCopy (p + Pool.matcherCtx) (← keyAt arr 16)
   pubkeyCopy (p + Pool.adapter) (← keyAt arr 14)
   pubkeyCopy (p + Pool.feed) (← keyAt arr 18)
-  pubkeyCopy (p + Pool.mintRef) (← keyAt arr 29)
   pubkeyCopy (p + Pool.feeEscrow) (← keyAt arr 19)
   pubkeyCopy (p + Pool.releaseEscrow) (← keyAt arr 17)
   pubkeyCopy (p + Pool.depositEscrow) (← keyAt arr 21)
@@ -208,7 +203,7 @@ end Val
   checkRelease arr c program
   checkAddresses ctx
   checkReservation ctx arr clock
-  readEvidence arr c clock values
+  readEvidence arr data c clock values
   checkReservedCeiling arr values
   checkFundings arr data
   createAccounts ctx

@@ -5,12 +5,15 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {harnessIds} from '../sources/generate.mjs';
+import {pack} from './bytes.mjs';
 import {SYSTEM_PROGRAM, reservedMarketAddress} from './addresses.mjs';
 import {SIZE, MAGIC, LAYOUTS as CORE} from './core-accounts.mjs';
 import {ERROR, SIDE, quote} from './matcher.mjs';
-import {PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, openingRoom, readPool, reservationRent, reservedCeiling} from './graduation.mjs';
+import {NUMBERS, PAGE, REUSE_SLOTS, chooseReservation, marketCeiling, matcherQuantities, openingRoom, readPool, reservationNumber, reservationRent,
+  reservedCeiling} from './graduation.mjs';
 
 const WRAPPER = 'Sysvar1nstructions1111111111111111111111111';
+
 const CORE_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const POOL = 'ComputeBudget111111111111111111111111111111';
 
@@ -31,20 +34,28 @@ function market({maxOi, slot, status = 0, mark = 0n}) {
   data.writeBigUInt64LE(slot, CORE.market.lastOracleSlot[1]);
   return {owner: CORE_PROGRAM, data};
 }
+const PRICE = 'ComputeBudget111111111111111111111111111111';
+const nth = n => reservationNumber(PRICE, n);
 const chooses = (accounts, over = {}) => {
-  const at = new Map(Object.entries(accounts).map(([n, a]) => [reservedMarketAddress(WRAPPER, POOL, BigInt(n)), a]));
-  return chooseReservation({wrapper: WRAPPER, core: CORE_PROGRAM, pool: POOL, ceiling: 1000n, slot: 10_000n,
+  const at = new Map(Object.entries(accounts).map(([n, a]) => [reservedMarketAddress(WRAPPER, POOL, nth(Number(n))), a]));
+  return chooseReservation({wrapper: WRAPPER, core: CORE_PROGRAM, pool: POOL, price: PRICE, ceiling: 1000n, slot: 10_000n,
     load: async addresses => addresses.map(a => at.get(a) ?? null), ...over});
 };
 
+test('a number names the price account by its first seven bytes', () => {
+  assert.equal(nth(7) >> 8n, nth(0) >> 8n);
+  assert.equal(nth(7) & 0xffn, 7n);
+  assert.equal(nth(0) >> 8n, pack(['key', PRICE]).readBigUInt64LE(0) >> 8n);
+});
+
 test('an empty pool gets number zero', async () => {
-  assert.deepEqual(await chooses({}), {number: 0n, reserved: false});
+  assert.deepEqual(await chooses({}), {number: nth(0), reserved: false});
 });
 
 test('a reservation is used while its ceiling is between one half and the whole of the current one', async () => {
   for (const [ceiling, maxOi, reserved] of [[1000n, 499n, false], [1000n, 500n, true], [1000n, 1000n, true], [1000n, 1001n, false],
     [1001n, 500n, false], [1001n, 501n, true], [1n, 1n, true]]) {
-    assert.deepEqual(await chooses({0: market({maxOi, slot: 9_999n})}, {ceiling}), {number: reserved ? 0n : 1n, reserved}, `${ceiling} ${maxOi}`);
+    assert.deepEqual(await chooses({0: market({maxOi, slot: 9_999n})}, {ceiling}), {number: nth(reserved ? 0 : 1), reserved}, `${ceiling} ${maxOi}`);
   }
 });
 
@@ -52,16 +63,17 @@ test('a reservation that is old, priced, winding down or of this slot is passed 
   const good = market({maxOi: 800n, slot: 9_999n});
   for (const other of [market({maxOi: 800n, slot: 10_000n - REUSE_SLOTS - 1n}), market({maxOi: 800n, slot: 9_999n, mark: 1n}),
     market({maxOi: 800n, slot: 9_999n, status: 1}), market({maxOi: 800n, slot: 10_000n})]) {
-    assert.deepEqual(await chooses({0: other, 1: good}), {number: 1n, reserved: true});
+    assert.deepEqual(await chooses({0: other, 1: good}), {number: nth(1), reserved: true});
   }
-  assert.deepEqual(await chooses({0: market({maxOi: 800n, slot: 10_000n - REUSE_SLOTS})}), {number: 0n, reserved: true});
+  assert.deepEqual(await chooses({0: market({maxOi: 800n, slot: 10_000n - REUSE_SLOTS})}), {number: nth(0), reserved: true});
 });
 
 test('lamports at an address do not take its number, and a full page leads to the next', async () => {
-  assert.deepEqual(await chooses({0: {owner: SYSTEM_PROGRAM, data: Buffer.alloc(0)}}), {number: 0n, reserved: false});
+  assert.deepEqual(await chooses({0: {owner: SYSTEM_PROGRAM, data: Buffer.alloc(0)}}), {number: nth(0), reserved: false});
   const full = Object.fromEntries(Array.from({length: PAGE}, (_, i) => [i, market({maxOi: 1n, slot: 9_999n})]));
-  assert.deepEqual(await chooses(full), {number: BigInt(PAGE), reserved: false});
-  await assert.rejects(chooses(full, {pages: 1}), /no free reservation number/);
+  assert.deepEqual(await chooses(full), {number: nth(PAGE), reserved: false});
+  const all = Object.fromEntries(Array.from({length: NUMBERS}, (_, i) => [i, market({maxOi: 1n, slot: 9_999n})]));
+  await assert.rejects(chooses(all), /no free reservation number/);
 });
 
 test('the quantities of a graduation', () => {

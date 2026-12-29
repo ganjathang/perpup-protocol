@@ -27,8 +27,7 @@ namespace Blk
   abbrev quote     : UInt64 := 9
   abbrev token     : UInt64 := 10
   abbrev core      : UInt64 := 11
-  abbrev mintRef   : UInt64 := 12
-  abbrev size      : UInt64 := 104
+  abbrev size      : UInt64 := 96
 end Blk
 
 /-- Signer vector of the pool from its stored bump, in the first 144 bytes of a seed block. -/
@@ -141,6 +140,30 @@ end Blk
   writeInstruction buf (← keyAt block Blk.token) (buf + 40) 3 (buf + 256) 9
   let seeds ← poolSigns (buf + 272) pool
   let rc ← sysInvokeSignedC buf (buf + 88) 3 seeds 1
+  SolanaM.require (rc == 0) rc
+
+/-! ### 25 RefreshIfStale: [0 market W, 1 Core, 2 adapter state, 3 adapter program, 4 the adapter's price key];
+    data 1. A trade that may add to the pool wants the mark of its own slot, and Core takes one mark a slot: who
+    signs cannot know whether somebody else was first. Returns at once if the market's mark is of this slot, else it
+    is the Adapter's Crank of the recorded round. It gives no signature away, so anybody could call the same. -/
+
+@[noinline] def refreshIfStale (arr : Ptr) : SolanaM Unit := do
+  let market ← acc arr 0
+  SolanaM.require (← keyIs (AccountView.ownerPtr market) CORE_PROGRAM_0 CORE_PROGRAM_1 CORE_PROGRAM_2 CORE_PROGRAM_3) errPosition
+  SolanaM.require ((← AccountView.dataLen market) == marketSize) errPosition
+  SolanaM.require (← keyIs (← keyAt arr 3) ADAPTER_PROGRAM_0 ADAPTER_PROGRAM_1 ADAPTER_PROGRAM_2 ADAPTER_PROGRAM_3) errPosition
+  let clock ← stackAlloc 40
+  let rc ← sysGetClock clock
+  SolanaM.require (rc == 0) rc
+  if (← loadU64 (AccountView.dataPtr market) Mkt.lastOracleSlot) == (← loadU64 clock 0) then return ()
+  let buf ← stackAlloc 512
+  entry (buf + 40) (buf + 104) (← acc arr 2) 0 0
+  entry (buf + 56) (buf + 160) market 1 0
+  entry (buf + 72) (buf + 216) (← acc arr 4) 0 0
+  entry (buf + 88) (buf + 272) (← acc arr 1) 0 0
+  storeU8 buf 336 1
+  writeInstruction buf (← keyAt arr 3) (buf + 40) 4 (buf + 336) 1
+  let rc ← sysInvokeSignedC buf (buf + 104) 4 0 0
   SolanaM.require (rc == 0) rc
 
 end PerpUpG0004.Wrapper

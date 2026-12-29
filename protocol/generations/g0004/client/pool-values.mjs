@@ -301,14 +301,14 @@ function windingDown(code, inputs, market) {
 
 const isLater = (a, b) => a > b;
 
-/** Whether the price account shows the current round of the reference, recent by its time and its signed
-    slot, with no movement limit armed. */
+/** Whether the price account's publication is recent by its time and its signed slot. The released line, which
+    gives its `mintRef`, also asks for the reference's current round and no armed movement limit. */
 export function isEvidenceUsable({price, mintRef}, {slot, now}) {
-  if (!price.digest.equals(mintRef.digest) || price.publishTime !== mintRef.time) return false;
+  if (mintRef && (!price.digest.equals(mintRef.digest) || price.publishTime !== mintRef.time)) return false;
   const time = price.publishTime;
   const recent = isLater(time, now) ? time - now <= POLICY.EVIDENCE_MAX_FUTURE_SECONDS : now - time <= POLICY.EVIDENCE_MAX_AGE_SECONDS;
   const signed = price.signedSlot <= slot && slot - price.signedSlot <= POLICY.EVIDENCE_MAX_AGE_SLOTS;
-  const armed = mintRef.armed === 1 && !isLater(mintRef.armedAt, now) && now - mintRef.armedAt < POLICY.ARMED_SECONDS;
+  const armed = mintRef?.armed === 1 && !isLater(mintRef.armedAt, now) && now - mintRef.armedAt < POLICY.ARMED_SECONDS;
   return recent && signed && !armed;
 }
 

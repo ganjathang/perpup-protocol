@@ -64,15 +64,15 @@ end Way
   payAsset way escrow dest mint (amount - owed)
   closeEnded way
 
-/-! ### 21 ExecuteLpRequest: [0 payer S W, 1 to 13 pool block, 14 request W, 15 owner W, 16 owner's quote
-    account W, 17 owner's share account W, 18 deposit escrow W, 19 share escrow W]; data 1. Position 15
+/-! ### 21 ExecuteLpRequest: [0 payer S W, 1 to 12 pool block, 13 request W, 14 owner W, 15 owner's quote
+    account W, 16 owner's share account W, 17 deposit escrow W, 18 share escrow W]; data 1. Position 14
     may be position 0. -/
 
-abbrev executeAliases : UInt64 := 15
+abbrev executeAliases : UInt64 := 14
 
 @[noinline] def returnAsset (arr way r : Ptr) : SolanaM Unit := do
-  if (← loadU8 r Req.kind) == 0 then giveAssetBack way (← acc arr 18) (← acc arr 16) (← acc arr 10)
-  else giveAssetBack way (← acc arr 19) (← acc arr 17) (← acc arr 2)
+  if (← loadU8 r Req.kind) == 0 then giveAssetBack way (← acc arr 17) (← acc arr 15) (← acc arr 10)
+  else giveAssetBack way (← acc arr 18) (← acc arr 16) (← acc arr 2)
 
 /-- The outcome is decided from the values before anything moves. -/
 @[noinline] def executeDeposit (arr way r v : Ptr) : SolanaM Unit := do
@@ -88,13 +88,13 @@ abbrev executeAliases : UInt64 := 15
   if minted == 0 then returnAsset arr way r
   else
     let cost := depositCost minted base total
-    let escrow ← acc arr 18
-    let shareAcc ← acc arr 17
-    let shareEscrow ← acc arr 19
+    let escrow ← acc arr 17
+    let shareAcc ← acc arr 16
+    let shareEscrow ← acc arr 18
     let shareMint ← acc arr 2
     let held ← balance escrow
     let rest := amount - cost
-    let owedRest ← owedTo way (← acc arr 16) (← acc arr 10) rest
+    let owedRest ← owedTo way (← acc arr 15) (← acc arr 10) rest
     let owedShares ← owedTo way shareAcc shareMint minted
     recordEnd way owedRest owedShares
     moveCollateral block escrow 6 cost
@@ -102,18 +102,18 @@ abbrev executeAliases : UInt64 := 15
     SolanaM.require ((← capital (← acc arr 4)) - (← loadU64 v PoolVal.capital) == cost) errAccounting
     changeShares block (if owedShares == 0 then shareAcc else shareEscrow) 7 minted
     SolanaM.require ((← supply shareMint) - (← loadU64 v PoolVal.total) == minted) errAccounting
-    payAsset way escrow (← acc arr 16) (← acc arr 10) (rest - owedRest)
+    payAsset way escrow (← acc arr 15) (← acc arr 10) (rest - owedRest)
     closeEnded way
 
 /-- `burned` shares end and the payment leaves the pool; the rest of the shares goes back to the holder.
     What an account cannot take stays owed in its escrow. -/
 @[noinline] def redeem (arr way v : Ptr) (pay burned : UInt64) : SolanaM Unit := do
   let block := arr + 8
-  let shares ← loadU64 (← dataAt arr 14) Req.amount
-  let quoteAcc ← acc arr 16
-  let shareAcc ← acc arr 17
-  let escrow ← acc arr 18
-  let shareEscrow ← acc arr 19
+  let shares ← loadU64 (← dataAt arr 13) Req.amount
+  let quoteAcc ← acc arr 15
+  let shareAcc ← acc arr 16
+  let escrow ← acc arr 17
+  let shareEscrow ← acc arr 18
   let shareMint ← acc arr 2
   let rest := shares - burned
   let owed ← owedTo way quoteAcc (← acc arr 10) pay
@@ -145,6 +145,8 @@ abbrev executeAliases : UInt64 := 15
   let kind ← loadU8 r Req.kind
   SolanaM.require (priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot) (← loadU64 r Req.requestTime)) errNoRound
   checkValuation block clock 0 true
+  -- A deposit buys at the price; while that is not settled it waits.
+  if kind == 0 then SolanaM.require ((← loadU64 e Price.settled) == 1) errEvidence
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
   refreshPool block 0
   settleFees block (← dataAt arr 1)
@@ -167,120 +169,101 @@ abbrev executeAliases : UInt64 := 15
   requireSigned (← acc arr 0)
   requireWritable (← acc arr 0)
   blockWritable (arr + 8)
+  requireWritable (← acc arr 13)
   requireWritable (← acc arr 14)
   requireWritable (← acc arr 15)
   requireWritable (← acc arr 16)
   requireWritable (← acc arr 17)
   requireWritable (← acc arr 18)
-  requireWritable (← acc arr 19)
   let p ← lpPool (← acc arr 1) program
   blockBindings (arr + 8) p program
-  requireKey (← acc arr 18) (p + Pool.depositEscrow) errPosition
-  requireKey (← acc arr 19) (p + Pool.shareEscrow) errPosition
+  requireKey (← acc arr 17) (p + Pool.depositEscrow) errPosition
+  requireKey (← acc arr 18) (p + Pool.shareEscrow) errPosition
 
 @[noinline] def executeLpRequest (arr program : UInt64) : SolanaM Unit := do
   checkExecution arr program
   let pool ← acc arr 1
-  let request ← acc arr 14
+  let request ← acc arr 13
   let r ← lpRequest request pool program
   SolanaM.require ((← loadU8 r Req.state).toUInt64 == statePending) errNotPending
-  requireKey (← acc arr 15) (r + Req.user) errRequest
-  requireKey (← acc arr 16) (r + Req.quoteAcc) errRequest
-  requireKey (← acc arr 17) (r + Req.shareAcc) errRequest
+  requireKey (← acc arr 14) (r + Req.user) errRequest
+  requireKey (← acc arr 15) (r + Req.quoteAcc) errRequest
+  requireKey (← acc arr 16) (r + Req.shareAcc) errRequest
   let way ← stackAlloc Way.block
   storeU64 way Way.token (← acc arr 11)
   storeU64 way Way.pool pool
-  storeU64 way Way.owner (← acc arr 15)
+  storeU64 way Way.owner (← acc arr 14)
   storeU64 way Way.request request
   priceOrReturn arr way r (← stackAlloc 40)
 
-/-! ### 22 CancelLpRequest: [0 caller S, 1 pool W, 2 market, 3 price account, 4 mint reference, 5 request
-    W, 6 owner W, 7 escrow of the request's kind W, 8 destination W, 9 mint of the asset, 10 token
-    program]; data 1. Position 6 may be position 0. -/
+/-! ### 22 CancelLpRequest: [0 caller S, 1 pool W, 2 market, 3 price account, 4 request
+    W, 5 owner W, 6 escrow of the request's kind W, 7 destination W, 8 mint of the asset, 9 token
+    program]; data 1. Position 5 may be position 0. -/
 
-abbrev cancelAliases : UInt64 := 6
+abbrev cancelAliases : UInt64 := 5
 
-@[noinline] def feedRecord (a : AccountView) (size magic : UInt64) : SolanaM Ptr := do
-  SolanaM.require (← keyIs (AccountView.ownerPtr a) FEED_PROGRAM_0 FEED_PROGRAM_1 FEED_PROGRAM_2 FEED_PROGRAM_3) errPosition
-  SolanaM.require ((← AccountView.dataLen a) == size) errPosition
-  let d := AccountView.dataPtr a
-  SolanaM.require ((← loadU64 d 0) == magic) errPosition
-  return d
+/-- The price account shows a round that would execute the request. -/
+@[noinline] def roundExists (e r : Ptr) : SolanaM Bool := do
+  return priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot)
+    (← loadU64 r Req.requestTime)
 
-/-- Either test of a qualifying round: the round the price account shows, or one that `Publish` could show there. -/
-@[noinline] def roundExists (e f r : Ptr) : SolanaM Bool := do
-  let slot ← loadU64 r Req.requestSlot
-  let time ← loadU64 r Req.requestTime
-  if priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) slot time then return true
-  let newer := priceQualifies (← loadU64 f Ref.postedSlot) (← loadU64 f Ref.time) slot time
-  let biased (unit : UInt8) : UInt64 := (unit ^^^ 0x80).toUInt64
-  let shown := showable (← loadU64 f Ref.price) (biased (← loadU8 f Ref.unit)) (biased (← loadU8 e Price.unit))
-  return referenceQualifies (← loadU8 f Ref.hasHistory).toUInt64 newer shown
-
-@[noinline] def publicationInterrupted (f clock : Ptr) : SolanaM Bool := do
-  return outage (← loadU8 f Ref.hasHistory).toUInt64 (← loadU64 clock 0) (← loadU64 f Ref.postedSlot) (← loadU8 f Ref.armed).toUInt64
-    (← loadU64 f Ref.candPostedSlot)
-
-/-- Whether the state permits this cancellation. -/
+/-- Whether the state permits this cancellation. The price account is the pool's. -/
 @[noinline] def checkCancellation (arr r : Ptr) (byOwner : Bool) : SolanaM Unit := do
   if (← knownMarket (← acc arr 2) (← dataAt arr 1)) != 0 then
-    let code := cancelCode false false false byOwner false 0
+    let code := cancelCode false false false byOwner 0
     SolanaM.require (code == 0) code
   else
     let clock ← stackAlloc 40
     readClock clock
-    let e ← feedRecord (← acc arr 3) priceSize priceMagic
-    let f ← feedRecord (← acc arr 4) referenceSize referenceMagic
-    SolanaM.require (← pubkeyEq (f + Ref.mint) ((← dataAt arr 1) + Pool.mint)) errPosition
-    let age := ageOf (← loadU64 clock 0) (← loadU64 r Req.requestSlot)
-    let interrupted ← publicationInterrupted f clock
-    let code := cancelCode true (← roundExists e f r) interrupted byOwner (← limitIsArmed f clock) age
+    let e ← dataAt arr 3
+    let slot ← loadU64 clock 0
+    let age := ageOf slot (← loadU64 r Req.requestSlot)
+    let code := cancelCode true (← roundExists e r) (outage slot (← loadU64 e Price.postedSlot)) byOwner age
     SolanaM.require (code == 0) code
 
 /-- Escrow and mint of the request's kind (1405). -/
 @[noinline] def checkCancelAsset (arr p r : Ptr) : SolanaM Unit := do
   if (← loadU8 r Req.kind) == 0 then
-    requireKey (← acc arr 7) (p + Pool.depositEscrow) errPosition
-    requireQuoteMint (← acc arr 9)
+    requireKey (← acc arr 6) (p + Pool.depositEscrow) errPosition
+    requireQuoteMint (← acc arr 8)
   else
-    requireKey (← acc arr 7) (p + Pool.shareEscrow) errPosition
-    requireKey (← acc arr 9) (p + Pool.shareMint) errPosition
+    requireKey (← acc arr 6) (p + Pool.shareEscrow) errPosition
+    requireKey (← acc arr 8) (p + Pool.shareMint) errPosition
 
 @[noinline] def checkCancelAccounts (arr program : UInt64) : SolanaM Ptr := do
   requireSigned (← acc arr 0)
   requireWritable (← acc arr 1)
+  requireWritable (← acc arr 4)
   requireWritable (← acc arr 5)
   requireWritable (← acc arr 6)
   requireWritable (← acc arr 7)
-  requireWritable (← acc arr 8)
   let p ← lpPool (← acc arr 1) program
   requireKey (← acc arr 2) (p + Pool.market) errPosition
   requireKey (← acc arr 3) (p + Pool.feed) errPosition
-  requireKey (← acc arr 4) (p + Pool.mintRef) errPosition
-  requireTokenProgram (← acc arr 10)
+  requireTokenProgram (← acc arr 9)
   return p
 
 /-- The owner names any account of theirs that is usable; for anyone else it is the recorded one and
     the delivery rule applies. -/
 @[noinline] def returnCancelled (arr way r : Ptr) (byOwner : Bool) : SolanaM Unit := do
-  let dest ← acc arr 8
-  let mint ← acc arr 9
+  let dest ← acc arr 7
+  let mint ← acc arr 8
   if byOwner then SolanaM.require (← usable dest mint (← keyAt arr 0)) errDestination
   else requireKey dest (r + (if (← loadU8 r Req.kind) == 0 then Req.quoteAcc else Req.shareAcc)) errRequest
-  giveAssetBack way (← acc arr 7) dest mint
+  giveAssetBack way (← acc arr 6) dest mint
 
 @[noinline] def cancelLpRequest (arr program : UInt64) : SolanaM Unit := do
   let p ← checkCancelAccounts arr program
   let pool ← acc arr 1
-  let request ← acc arr 5
+  let request ← acc arr 4
   let r ← lpRequest request pool program
   SolanaM.require ((← loadU8 r Req.state).toUInt64 == statePending) errNotPending
-  requireKey (← acc arr 6) (r + Req.user) errRequest
+  requireKey (← acc arr 5) (r + Req.user) errRequest
   checkCancelAsset arr p r
   let way ← stackAlloc Way.block
-  storeU64 way Way.token (← acc arr 10)
+  storeU64 way Way.token (← acc arr 9)
   storeU64 way Way.pool pool
-  storeU64 way Way.owner (← acc arr 6)
+  storeU64 way Way.owner (← acc arr 5)
   storeU64 way Way.request request
   let byOwner ← pubkeyEq (← keyAt arr 0) (r + Req.user)
   checkCancellation arr r byOwner

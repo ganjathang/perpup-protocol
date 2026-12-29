@@ -146,11 +146,8 @@ the step in which the System program creates the account is not part of it. That
 
 ## Open
 
-- **`CheckMark`** is not in this program. The seam: after `Record`, the market's base price is `M` of this account;
-  confidence, gap and settled say how far the pool was from it.
-- The Wrapper compiles in the FEED's identity, and the Wrapper's LP rules and the Verifier also check the FEED's mint
-  reference, digest and address, and the Verifier a second depth that is not 0. Using this program there is a change
-  of those.
+- `CheckMark` is the [matcher's](../matcher/README.md): it reads this record beside the Adapter's state.
+- The sampling parameters are proposals. Its consumers accept only the compiled ones.
 - Not proved: the rule that sets "settled" (a gap within the limit and 8 samples since the last loss), because it may
   still change; the slots that `span` (248) covers; and that the Adapter's base price after `Record` is the published
   price.

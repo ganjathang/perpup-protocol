@@ -228,6 +228,6 @@ test('the cases for the harness reach every answer', () => {
 
 test('instruction data has the program lengths', () => {
   const key = '11111111111111111111111111111111';
-  assert.equal(initData({portfolio: key, marketId: 1n, depth: 2n, halfSpread: 3n, skew: 4n, slope: 5n, maxOi: 6n, baseCapacity: 7n}).length, 96);
+  assert.equal(initData({portfolio: key, marketId: 1n, depth: 2n, halfSpread: 3n, skew: 4n, slope: 5n, maxOi: 6n, baseCapacity: 7n, adapter: key}).length, 128);
   assert.equal(requestBytes({number: 1n, ...ask({}), marketId: 1n}).length, 64);
 });

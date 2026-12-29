@@ -15,7 +15,7 @@ import {decodeCurve} from './curve-accounts.mjs';
 import {deploymentOf, lineOfDex} from './deployments.mjs';
 import {offerKey, termsOf} from './offer.mjs';
 import {fields} from './records.mjs';
-import {readPrice, readReference, readShares} from './pool-accounts.mjs';
+import {readPrice, readShares} from './pool-accounts.mjs';
 import {asFound} from './pool-values.mjs';
 import {readMint, readTokenAccount} from './token-accounts.mjs';
 
@@ -158,16 +158,15 @@ export async function readSite(site, node, takesDex = () => true) {
   checkCurve(site, curve, poolKey, pool);
   const release = await releaseOf(site, node, pool.release);
   const at = poolAddresses(site.wrapper, site.adapterProgram, curveKey, site.epoch, pool.number);
-  const accounts = await node.load([pool.market, pool.portfolio, pool.shareMint, pool.price, pool.mintRef]);
-  const [marketAccount, portfolio, shareMint, price, mintRef] = accounts;
+  const accounts = await node.load([pool.market, pool.portfolio, pool.shareMint, pool.price]);
+  const [marketAccount, portfolio, shareMint, price] = accounts;
   const c = {wrapper: release.wrapper, pool: poolKey, shareMint: pool.shareMint, market: pool.market, portfolio: pool.portfolio, price: pool.price,
-    mintRef: pool.mintRef, rewardRecipient: at.rewardRecipient, feeEscrow: pool.feeEscrow, releaseEscrow: pool.releaseEscrow,
+    rewardRecipient: at.rewardRecipient, feeEscrow: pool.feeEscrow, releaseEscrow: pool.releaseEscrow,
     depositEscrow: pool.depositEscrow, shareEscrow: pool.shareEscrow, matcherContext: pool.matcherContext, dex: release.preState, vault: release.vault,
     quoteMint: release.quoteMint, tokenProgram: release.tokenProgram, core: release.component0};
   const inputs = {pool, dex: c.dex, shareSupply: need(shareMint && readMint(shareMint), 'share mint').supply,
-    market: readMarket(marketAccount, c.core), portfolio: readPortfolio(portfolio, c.core), price: price && readPrice(price),
-    mintRef: mintRef && readReference(mintRef)};
-  return {curve, pool: {...c, record: pool, inputs, found: asFound(inputs, inputs.market), raw: {price, mintRef}}};
+    market: readMarket(marketAccount, c.core), portfolio: readPortfolio(portfolio, c.core), price: price && readPrice(price)};
+  return {curve, pool: {...c, record: pool, inputs, found: asFound(inputs, inputs.market), raw: {price}}};
 }
 
 /** The pool record of the released line, or null when the account is none. */

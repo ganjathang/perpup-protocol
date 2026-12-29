@@ -87,15 +87,28 @@ ceiling on purpose can do is under [limits](../../../docs/TRUST.md#its-limits).
 The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
 none of them; the Verifier derives all three again and compares them with the matcher's account.
 
-Reservations are numbered from zero. The client takes the first that fits and is younger than 4,500 slots, or else the first
-free number (`client/graduation.mjs`). Anyone can wind down a market that has no price after 9,000 slots.
+A reservation's number names the price account: its upper seven bytes are the account's first seven, the lowest byte
+counts from zero. `Graduate` is held to that account. The client takes the first number that fits and is younger than
+4,500 slots, or else the first free one (`client/graduation.mjs`). Anyone can wind down a market that has no price after
+9,000 slots.
 
-FEED and the quote mint are the released line's, unchanged: FEED reads nothing of the Register or of a release. The
-Register asks a release's Wrapper for its identity, so the Wrapper also has opcode 1.
+The quote mint is the released line's, unchanged. The Register asks a release's Wrapper for its identity, so the Wrapper
+also has opcode 1.
+
+## The market's price
+
+The price account is a keypair account of the [price program](sources/price/README.md), from one pool, two pools or a
+Pyth feed; the released line's FEED is no part of a market of this line. Both steps of a start check its owner, size,
+layout, level, exponent and sampling parameters against the compiled ones, and the coin. A graduation and a deposit also
+need it settled. A redemption reads only its publish time and signed slot.
+
+The size of the market comes from the opener's choice, not from a depth. The offer does not name it yet, so the programs
+take `D = 10 x` the curve's target (`Policy.openerDepth`). The offer does not name the price account either: whoever
+reserves chooses it, among the accounts of the coin with the compiled parameters.
 
 This line has its own Register, Curve, Wrapper, Verifier, Core, Adapter, matcher, DEX, vault and policy identities, all
-test drafts (`sources/generate.mjs`); there is no release build. `harness/tests/coexistence.rs` runs both lines on one
-FEED: a released pool takes a deposit while a market of this line starts, a coin with a released market opens a curve
+test drafts (`sources/generate.mjs`); there is no release build. `harness/tests/coexistence.rs` runs both lines side by
+side: a released pool takes a deposit while a market of this line starts, a coin with a released market opens a curve
 here, and no program takes the other line's records.
 
 ### Proved

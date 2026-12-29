@@ -17,9 +17,9 @@ namespace PerpUpG0004.Verifier
   SolanaM.require ((← loadU64 input 0) == count && (← loadU64 input 24) == len) errMalformed
 
 @[noinline] def runGraduation (input : UInt64) : SolanaM Unit := do
-  shape input 14 Dat.size
+  shape input 13 Dat.size
   let arr ← stackAlloc 112
-  collect (← loadU64 input 8) arr 14
+  collect (← loadU64 input 8) arr 13
   assertGraduation arr (← loadU64 input 16) (← loadU64 input 32)
 
 /-- The component count is judged before the account list, whose length depends on it. -/

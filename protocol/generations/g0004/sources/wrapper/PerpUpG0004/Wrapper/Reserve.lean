@@ -4,12 +4,13 @@
 
   Opcode 24, ReserveMarket: an empty, unpriced market of Core for a pool that does not exist yet, at
   `["mrkt", pool, number]` under this program. Only this program can create it, with the terms of the
-  policy, the trading fee of the curve and the ceiling of the price account of its mint. No token moves and neither the curve
+  policy, the trading fee of the curve and the ceiling of a price of its mint and of the size the opener chose.
+  The number of a reservation names its price account: the number without its low byte is the first word of that
+  account's key without its low byte, so the graduation takes the same account. No token moves and neither the curve
   nor the pool is written; the payer pays the market's rent and gets it back when the market is closed.
   Every address is searched here, so no caller can reserve a market with a wrong reward address.
 -/
-import PerpUpG0004.Policy
-import PerpUpG0004.Wrapper.Support
+import PerpUpG0004.Wrapper.Source
 
 open LeanSVM LeanSVM.CPI
 
@@ -87,20 +88,13 @@ abbrev searchBlock : UInt64 := 120
   SolanaM.require (← pubkeyEq (AccountView.dataPtr release + releaseWrapper) program) errRelease
   return c
 
-/-- The ceiling of the price account's price and depth. Its age is not asked for: the graduation
+/-- The ceiling of the price account's price and the opener's size. Its age is not asked for: the graduation
     takes its own evidence and compares ceilings. -/
 @[noinline] def reservedCeiling (arr c : Ptr) : SolanaM UInt64 := do
-  let evidence ← acc arr 7
-  SolanaM.require (← keyIs (AccountView.ownerPtr evidence) FEED_PROGRAM_0 FEED_PROGRAM_1 FEED_PROGRAM_2 FEED_PROGRAM_3) errEvidence
-  SolanaM.require ((← AccountView.dataLen evidence) == priceSize) errEvidence
-  let e := AccountView.dataPtr evidence
-  SolanaM.require ((← loadU64 e 0) == priceMagic) errEvidence
-  SolanaM.require (← pubkeyEq (e + Price.feedId) (c + Crv.mint)) errEvidence
+  let e ← sourceRecord (← acc arr 7) (c + Crv.mint)
   let price ← loadU64 e Price.price
   SolanaM.require (price >= Policy.PRICE_MIN && price <= Policy.PRICE_MAX) errEvidence
-  let depthA ← loadU64 e Price.depthA
-  let depth := depthA + (← loadU64 e Price.depthB)
-  SolanaM.require (depth >= depthA) errOverflow
+  let depth ← Policy.openerDepth (← loadU64 c Crv.target)
   let ceiling ← Policy.marketCeiling price depth
   SolanaM.require (ceiling != 0) errCapacity
   return (ceiling * Policy.RESERVATION_NUM + (Policy.RESERVATION_DEN - 1)) / Policy.RESERVATION_DEN
@@ -191,6 +185,7 @@ end Keys
   checkReserveFixed arr
   let c ← checkReserveCurve arr program
   let ceiling ← reservedCeiling arr c
+  requireSourceNumber (← loadU64 keys Keys.number) (← acc arr 7)
   let fee ← loadU64 c Crv.tradingFeeBps
   derivePool (← acc arr 5) program keys
   checkReserveAddresses arr program keys

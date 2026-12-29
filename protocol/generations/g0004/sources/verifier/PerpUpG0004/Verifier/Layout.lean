@@ -43,20 +43,10 @@ abbrev errOracleBump : UInt64 := 1375
 /-! ### Error codes: price evidence -/
 abbrev errEvidenceOwner : UInt64 := 1355
 abbrev errEvidenceLayout : UInt64 := 1376
-abbrev errEvidenceAddress : UInt64 := 1377
 abbrev errEvidenceNames : UInt64 := 1529
-abbrev errReferenceForm : UInt64 := 1378
-abbrev errReferenceAddress : UInt64 := 1379
-abbrev errNoHistory : UInt64 := 1525
-abbrev errNoSelection : UInt64 := 1366
-abbrev errOtherUnit : UInt64 := 1380
-abbrev errRound : UInt64 := 1368
-abbrev errRoundTime : UInt64 := 1381
 abbrev errPrice : UInt64 := 1356
 abbrev errConfidence : UInt64 := 1358
-abbrev errArmed : UInt64 := 1361
-abbrev errDepth : UInt64 := 1359
-abbrev errDepthOverflow : UInt64 := 1382
+abbrev errNotSettled : UInt64 := 1361
 abbrev errSignedSlotOld : UInt64 := 1365
 abbrev errSignedSlotAhead : UInt64 := 1383
 abbrev errObservedAhead : UInt64 := 1363
@@ -127,7 +117,6 @@ abbrev errPoolPortfolio : UInt64 := 1504
 abbrev errPoolMatcher : UInt64 := 1505
 abbrev errPoolAdapter : UInt64 := 1506
 abbrev errPoolFeed : UInt64 := 1507
-abbrev errPoolReference : UInt64 := 1508
 abbrev errPoolFeeEscrow : UInt64 := 1509
 abbrev errPoolReleaseEscrow : UInt64 := 1510
 abbrev errPoolDepositEscrow : UInt64 := 1511
@@ -189,8 +178,6 @@ abbrev feeEscrowTag : UInt32 := 0x63736566     -- "fesc"
 abbrev releaseEscrowTag : UInt32 := 0x63736572 -- "resc"
 abbrev depositEscrowTag : UInt32 := 0x63736564 -- "desc"
 abbrev shareEscrowTag : UInt32 := 0x63736573   -- "sesc"
-abbrev priceTag : UInt32 := 0x6465666d         -- "mfed"
-abbrev referenceTag : UInt32 := 0x7869666d     -- "mfix"
 
 /-! ### Data of AssertGraduationV1 (9.1) -/
 /-! `capital` is what the pool deposited as capital, `tradingFeeBps` the trading fee of the curve's terms,
@@ -209,8 +196,9 @@ namespace Dat
   abbrev preState        : UInt64 := 189
   abbrev unitId          : UInt64 := 221
   abbrev tailLen         : UInt64 := 229
-  abbrev bumps           : UInt64 := 230
-  abbrev size            : UInt64 := 240
+  abbrev target          : UInt64 := 230
+  abbrev bumps           : UInt64 := 238
+  abbrev size            : UInt64 := 248
 end Dat
 
 /-! ### ReleaseV1 (5.1) -/
@@ -232,38 +220,17 @@ namespace Rel
   abbrev schemaId       : UInt64 := 512
 end Rel
 
-/-! ### PriceV3 and MintRefV1 (5.3) -/
-abbrev priceMagic : UInt64 := 0xcdf47e9d6323f122
+/-! ### The price program's record; `Policy.recordDiff` reads its form -/
 abbrev priceSize : UInt64 := 304
-abbrev priceLayout : UInt16 := 3
 namespace Price
-  abbrev verification : UInt64 := 40
-  abbrev feedId       : UInt64 := 41
-  abbrev price        : UInt64 := 73
-  abbrev conf         : UInt64 := 81
-  abbrev exponent     : UInt64 := 89
-  abbrev publishTime  : UInt64 := 93
-  abbrev mintRef      : UInt64 := 136
-  abbrev signedSlot   : UInt64 := 208
-  abbrev depthA       : UInt64 := 216
-  abbrev depthB       : UInt64 := 224
-  abbrev unit         : UInt64 := 232
-  abbrev bump         : UInt64 := 233
-  abbrev digest       : UInt64 := 264
-  abbrev layout       : UInt64 := 288
+  abbrev feedId      : UInt64 := 41
+  abbrev price       : UInt64 := 73
+  abbrev conf        : UInt64 := 81
+  abbrev publishTime : UInt64 := 93
+  abbrev signedSlot  : UInt64 := 208
+  abbrev unit        : UInt64 := 232
+  abbrev settled     : UInt64 := 296
 end Price
-abbrev referenceMagic : UInt64 := 0x32304645524d5550 -- "PUMREF02"
-abbrev referenceSize : UInt64 := 224
-namespace Ref
-  abbrev bump       : UInt64 := 8
-  abbrev hasHistory : UInt64 := 9
-  abbrev selValid   : UInt64 := 11
-  abbrev selUnit    : UInt64 := 12
-  abbrev armed      : UInt64 := 13
-  abbrev time       : UInt64 := 64
-  abbrev digest     : UInt64 := 112
-  abbrev armedAt    : UInt64 := 136
-end Ref
 
 /-! ### PoolV1 -/
 abbrev poolMagic : UInt64 := 0x33304c4f4f505550 -- "PUPOOL03"
@@ -400,7 +367,8 @@ abbrev matcherMagic : UInt32 := 0x5445524d -- "MRET"
 abbrev matcherSize : UInt64 := 232
 namespace Mtx
   abbrev status       : UInt64 := 4
-  abbrev answer       : UInt64 := 8 -- seventeen words up to the settings
+  abbrev answer       : UInt64 := 8 -- seventeen words up to the settings: zero but for the Adapter's key
+  abbrev adapter      : UInt64 := 56
   abbrev portfolio    : UInt64 := 144
   abbrev marketId     : UInt64 := 176
   abbrev depth        : UInt64 := 184

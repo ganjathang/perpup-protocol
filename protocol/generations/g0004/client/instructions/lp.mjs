@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // The depositor's instructions of the Wrapper, and `assertPortfolio`, which is for every trader. `c` names
-// what every instruction on a pool shares: wrapper, pool, shareMint, market, portfolio, price, mintRef,
+// what every instruction on a pool shares: wrapper, pool, shareMint, market, portfolio, price,
 // rewardRecipient, feeEscrow, releaseEscrow, depositEscrow, shareEscrow, dex, vault, quoteMint, tokenProgram,
 // core.
 import {SYSTEM_PROGRAM, requestAddress} from '../addresses.mjs';
@@ -13,9 +13,9 @@ import {payer as paying, readonly, signer, writable} from './metas.mjs';
 
 const instruction = (c, keys, ...fields) => ({programId: c.wrapper, keys, data: pack(...fields)});
 
-/** The thirteen accounts that every instruction valuing the pool begins with. */
+/** The twelve accounts that every instruction valuing the pool begins with. */
 const block = c => [writable(c.pool), writable(c.shareMint), writable(c.market), writable(c.portfolio), readonly(c.price), readonly(c.rewardRecipient), writable(c.feeEscrow),
-  readonly(c.dex), writable(c.vault), readonly(c.quoteMint), readonly(c.tokenProgram), readonly(c.core), readonly(c.mintRef)];
+  readonly(c.dex), writable(c.vault), readonly(c.quoteMint), readonly(c.tokenProgram), readonly(c.core)];
 
 export const requestDeposit = (c, {user, userQuote, userShares, amount, minOut, nonce, fund}) => instruction(c, [
   paying(user), writable(c.pool), readonly(c.market), writable(c.depositEscrow), writable(requestAddress(c.wrapper, c.pool, user, nonce)), writable(userQuote),
@@ -38,7 +38,7 @@ export function cancelRequest(c, {caller, request, record, destination}) {
   const [escrow, recorded, mint] = record.kind === REQUEST_KIND.deposit
     ? [c.depositEscrow, record.quoteAccount, c.quoteMint] : [c.shareEscrow, record.shareAccount, c.shareMint];
   return instruction(c, [
-    signer(caller), writable(c.pool), readonly(c.market), readonly(c.price), readonly(c.mintRef), writable(request), writable(record.user), writable(escrow),
+    signer(caller), writable(c.pool), readonly(c.market), readonly(c.price), writable(request), writable(record.user), writable(escrow),
     writable(destination ?? recorded), readonly(mint), readonly(c.tokenProgram),
   ], ['u8', 22]);
 }

@@ -40,7 +40,9 @@ end Qty
   requireForm (← acc arr 7) (r + Rel.matcher) matcherSize matcherMagic errMatcherForm
   let c ← dataAt arr 7
   SolanaM.require ((← loadU32 c Mtx.status) == 0) errMatcherState
-  requireZero (c + Mtx.answer) 17 errMatcherState
+  requireZero (c + Mtx.answer) 6 errMatcherState
+  requireSame (c + Mtx.adapter) (← keyAt arr 8) errMatcherBinding
+  requireZero (c + Mtx.adapter + 32) 7 errMatcherState
   requireSame (c + Mtx.portfolio) (← keyAt arr 6) errMatcherBinding
   requireWord c Mtx.marketId marketId errMatcherBinding
   requireWord c Mtx.halfSpread Matcher.Policy.HALF_SPREAD_BPS errMatcherParameters

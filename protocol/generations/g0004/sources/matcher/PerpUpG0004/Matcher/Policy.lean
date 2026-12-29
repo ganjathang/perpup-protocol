@@ -46,6 +46,20 @@ def settingsFit (halfSpread skew slope maxOi baseCapacity : UInt64) : Bool :=
 
 /-! ### The rule -/
 
+/-- A fill that adds to the pool is quoted only at a mark that the Adapter recorded at most this long ago. The same
+value as the release's age limit for a price, which `PerpUpG0004/Policy.lean` holds it to. -/
+abbrev MARK_MAX_AGE_SECONDS : UInt64 := 60
+/-- After a silence of the price source, additions wait until it has this many spaced samples in a row, unless it is
+"settled" again before. The same number as the price program's `SETTLE_SAMPLES`. -/
+abbrev WARM_SAMPLES : UInt64 := 8
+
+/-- A fill that adds without a check of this slot and of the mark it is offered at. -/
+abbrev errMarkNotChecked : UInt64 := 1701
+
+/-- The half-spread of a fill that adds: the base and the distance of the price source from the mark, both in basis
+points. It is refused where that is wider than Core's band. -/
+@[inline] def additionSpread (halfSpread gapBps : UInt64) : UInt64 := halfSpread + gapBps
+
 /-- The pool: its booked money and the settings written by `Init`. -/
 structure Pool where
   (money depth halfSpread skew slope maxOi baseCapacity : UInt64)
@@ -53,6 +67,8 @@ structure Pool where
 /-- One row of Core's request. -/
 structure Ask where
   (takerBuys oldPrice makerSide qty mark bandBps makerContracts : UInt64)
+  /- 1 if `CheckMark` accepted this mark in this slot, and the distance it recorded. -/
+  (checked gapBps : UInt64)
 
 structure Answer where
   (price qty : UInt64)
@@ -154,12 +170,16 @@ cost more, as each piece is rounded up. -/
 * Any other fill: on the price line, up to the limit of `reach`, and only where the line's full distance, at least the
   half-spread, is a price in `1 .. MAX_PRICE`.
 * An old price: only fills that reduce the pool, at the mark.
+* A fill that adds needs a `CheckMark` of this slot at this mark, and its half-spread is wider by the distance that the
+  check recorded. A fill that reduces asks for neither.
 
 No fill takes the pool through flat. -/
 @[inline] def quote (p : Pool) (a : Ask) : Scalar Answer := do
   Scalar.require (0 < a.mark && a.mark <= MAX_PRICE && a.bandBps <= BPS_DEN && 0 < a.qty) PErr.invalidParams
   let less := reduces a
   Scalar.require (less || a.oldPrice == 0) PErr.oracleStale
+  Scalar.require (less || a.checked != 0) errMarkNotChecked
+  let wide := additionSpread p.halfSpread a.gapBps
   let cap ← capacity p.money p.depth a.mark
   let to := reach cap p.maxOi
   let held := a.makerContracts
@@ -171,8 +191,8 @@ No fill takes the pool through flat. -/
   let flat := Math.select64 (p.halfSpread <= ceiling) p.halfSpread ceiling
   let distance ← Scalar.ite (a.oldPrice != 0) (Scalar.pure 0)
     (Scalar.ite less (ticksUp a.mark flat)
-      (curve a.mark to.knee p.baseCapacity p.halfSpread p.skew p.slope ceiling held size))
-  Scalar.require (less || (p.halfSpread <= ceiling && distance <= priceRoom a.mark a.takerBuys)) PErr.execPriceClamp
+      (curve a.mark to.knee p.baseCapacity wide p.skew p.slope ceiling held size))
+  Scalar.require (less || (wide <= ceiling && distance <= priceRoom a.mark a.takerBuys)) PErr.execPriceClamp
   return ⟨Math.select64 (a.takerBuys != 0) (a.mark + distance) (a.mark - distance), size⟩
 
 end PerpUpG0004.Matcher.Policy

@@ -7,6 +7,7 @@ import {policyConstants} from '../sources/policy/commitment.mjs';
 import {SIZE, readMarket, takesOpenings} from './core-accounts.mjs';
 import {SYSTEM_PROGRAM, reservedMarketAddress} from './addresses.mjs';
 import {SIDE, largestFill} from './matcher.mjs';
+import {pack} from './bytes.mjs';
 import {fields} from './records.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
@@ -22,7 +23,7 @@ export const PAGE = 16;
 
 
 const POOL = {bump: ['u8', 8], rewardBump: ['u8', 9], unit: ['i8', 10], epoch: ['u16', 12], mint: ['key', 16], curve: ['key', 48], shareMint: ['key', 80],
-  market: ['key', 112], portfolio: ['key', 144], matcherContext: ['key', 176], adapterState: ['key', 208], price: ['key', 240], mintRef: ['key', 272],
+  market: ['key', 112], portfolio: ['key', 144], matcherContext: ['key', 176], adapterState: ['key', 208], price: ['key', 240],
   feeEscrow: ['key', 304], releaseEscrow: ['key', 336], depositEscrow: ['key', 368], shareEscrow: ['key', 400], release: ['key', 432],
   marketId: ['u64', 464], graduationPrice: ['u64', 472], graduationDepth: ['u64', 480], number: ['u64', 488], depthRisk: ['u64', 528],
   graduatedSlot: ['u64', 600], baseCapacity: ['u64', 632]};
@@ -59,7 +60,7 @@ export const reservedCeiling = (price, depth) =>
  * What a new position on one side can open against the pool in `slot`, and at which price. `pool` is what `quote` takes:
  * `money` is the pool's capital and locked margin, the rest its matcher's settings. `takerBuys` is the trade's direction,
  * `market` what `readMarket` gives, `makerSide` and `held` the pool's position in it as the matcher names it. `limit` is
- * the worst price that the taker accepts, if there is one.
+ * the worst price that the taker accepts, if there is one, and `gapBps` what a `checkMark` of the slot records.
  *
  * Returns `{fills, next, total}`. `fills` are up to two orders of `{price, qty}`, each the largest that Core takes: a fill
  * never takes the pool through zero, so while the pool holds the other side the first is what it holds, which the market's
@@ -68,10 +69,10 @@ export const reservedCeiling = (price, depth) =>
  * first. At an old price, and in a market that is not active, no room is given; in wind-down the pool's own position can
  * still be taken over, at the mark, which is no opening.
  */
-export function openingRoom(pool, {takerBuys, market, slot, makerSide, held, limit}) {
+export function openingRoom(pool, {takerBuys, market, slot, makerSide, held, limit, gapBps = 0n}) {
   if (!takesOpenings(market, slot)) return {fills: [], next: 0n, total: 0n};
   const {markPrice: mark, imBps, mmBps, maxOi, oiLong, oiShort} = market;
-  const row = {takerBuys: takerBuys ? 1n : 0n, oldPrice: 0n, mark, bandBps: imBps - mmBps, qty: POLICY.OI_QUANTITY_MAX};
+  const row = {takerBuys: takerBuys ? 1n : 0n, oldPrice: 0n, mark, bandBps: imBps - mmBps, qty: POLICY.OI_QUANTITY_MAX, gapBps};
   const within = {ceilingRoom: maxOi - (oiLong > oiShort ? oiLong : oiShort), limit};
   const reduces = held !== 0n && makerSide === (takerBuys ? SIDE.long : SIDE.short);
   const first = largestFill(pool, {...row, makerSide, makerContracts: held}, within);
@@ -93,18 +94,28 @@ export function fits(market, {ceiling, slot}) {
 
 const free = account => account === null || (account.owner === SYSTEM_PROGRAM && account.data.length === 0);
 
+/** How many reservations one price account names. */
+export const NUMBERS = 256;
 /**
- * The reservation to graduate with: the first number whose market fits, else the first free number, which has to be
- * reserved. `ceiling` is the current one, and a market fits by the rule of the programs, which `fits` repeats; it
- * also has to be young enough. Numbers are counted from zero, so that everybody finds the reservations of everybody
- * else. They are read `PAGE` at a time, and the search ends with the first page that has a fitting market or a free
- * number: a fitting market in a later page, which only a caller that skipped numbers can have left, is not looked
- * for. After `pages` full pages it gives up; the caller may search on with more, or reserve any free number.
+ * The number of the `n`th reservation made with the price account `price`: its upper seven bytes are the account's
+ * first, which is how the graduation is held to the account of the reservation.
+ */
+export function reservationNumber(price, n) {
+  const first = pack(['key', price]).readBigUInt64LE(0);
+  return (first & ~0xffn) | BigInt(n);
+}
+
+/**
+ * The reservation to graduate with: the first number of `price` whose market fits, else its first free number, which
+ * has to be reserved. `ceiling` is the current one, and a market fits by the rule of the programs, which `fits`
+ * repeats; it also has to be young enough. Numbers are counted from zero, so that everybody who uses this price
+ * account finds the reservations of everybody else. They are read `PAGE` at a time, and the search ends with the first
+ * page that has a fitting market or a free number.
  * `load` reads the accounts of a list of addresses, with null for one that does not exist.
  */
-export async function chooseReservation({wrapper, core, pool, ceiling, slot, load, pages = 64}) {
-  for (let page = 0; page < pages; page += 1) {
-    const numbers = Array.from({length: PAGE}, (_, i) => BigInt(page * PAGE + i));
+export async function chooseReservation({wrapper, core, pool, price, ceiling, slot, load}) {
+  for (let first = 0; first < NUMBERS; first += PAGE) {
+    const numbers = Array.from({length: PAGE}, (_, i) => reservationNumber(price, first + i));
     const accounts = await load(numbers.map(number => reservedMarketAddress(wrapper, pool, number)));
     const found = numbers.findIndex((_, i) => fits(readMarket(accounts[i], core), {ceiling, slot}));
     if (found >= 0) return {number: numbers[found], reserved: true};
@@ -112,7 +123,7 @@ export async function chooseReservation({wrapper, core, pool, ceiling, slot, loa
     const open = accounts.findIndex(free);
     if (open >= 0) return {number: numbers[open], reserved: false};
   }
-  throw new Error('no free reservation number');
+  throw new Error('no free reservation number for this price account');
 }
 
 /**

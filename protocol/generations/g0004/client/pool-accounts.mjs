@@ -18,7 +18,7 @@ const RECORDS = {
   epochEnd: {magic: 'PULEND01', size: 32, fields: {epoch: ['u64', 8], shares: ['u64', 16], payment: ['u64', 24]}},
 };
 /** What the Wrapper reads of the price account and of the mint reference when it values a position. */
-const PRICE = {price: ['u64', 73], publishTime: ['i64', 93], signedSlot: ['u64', 208], digest: ['bytes:24', 264]};
+const PRICE = {price: ['u64', 73], publishTime: ['i64', 93], postedSlot: ['u64', 125], signedSlot: ['u64', 208], digest: ['bytes:24', 264]};
 const REFERENCE = {armed: ['u8', 13], time: ['i64', 64], digest: ['bytes:24', 112], armedAt: ['i64', 136]};
 
 export const readPrice = account => fields(PRICE, account.data);

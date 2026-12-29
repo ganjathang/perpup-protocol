@@ -16,8 +16,8 @@ open LeanSVM
 namespace PerpUpG0004.Verifier
 
 /-! Accounts: 0 release, 1 price account, 2 pool, 3 DEX, 4 vault, 5 market, 6 portfolio, 7 matcher
-    context, 8 adapter state, 9 mint reference, 10 deposit escrow, 11 share escrow, 12 release
-    escrow, 13 fee escrow. The data is that of the Curve (`Dat`). -/
+    context, 8 adapter state, 9 deposit escrow, 10 share escrow, 11 release
+    escrow, 12 fee escrow. The data is that of the Curve (`Dat`). -/
 
 /-- `["curv", curve, epoch]` under the Wrapper. -/
 @[noinline] def poolBump (r data target : Ptr) : SolanaM UInt64 := do
@@ -70,12 +70,12 @@ namespace PerpUpG0004.Verifier
 @[noinline] def checkEscrowAddresses (arr r data : Ptr) : SolanaM Unit := do
   let pool ← keyAt arr 2
   let wrapper := r + Rel.wrapper
-  requireTailBump data 6 (← canonical depositEscrowTag pool wrapper (← keyAt arr 10) errDepositEscrow)
-  requireTailBump data 7 (← canonical shareEscrowTag pool wrapper (← keyAt arr 11) errShareEscrow)
-  requireTailBump data 8 (← canonical releaseEscrowTag pool wrapper (← keyAt arr 12) errReleaseEscrow)
-  requireTailBump data 9 (← canonical feeEscrowTag pool wrapper (← keyAt arr 13) errFeeEscrow)
+  requireTailBump data 6 (← canonical depositEscrowTag pool wrapper (← keyAt arr 9) errDepositEscrow)
+  requireTailBump data 7 (← canonical shareEscrowTag pool wrapper (← keyAt arr 10) errShareEscrow)
+  requireTailBump data 8 (← canonical releaseEscrowTag pool wrapper (← keyAt arr 11) errReleaseEscrow)
+  requireTailBump data 9 (← canonical feeEscrowTag pool wrapper (← keyAt arr 12) errFeeEscrow)
   let _ ← canonical reserveTag pool wrapper (data + Dat.reserveReceiver) errReserveReceiver
-  requireSame (data + Dat.bufferReceiver) (← keyAt arr 13) errBufferReceiver
+  requireSame (data + Dat.bufferReceiver) (← keyAt arr 12) errBufferReceiver
 
 @[noinline] def checkAddresses (arr r data found l : Ptr) : SolanaM Unit := do
   let pool ← keyAt arr 2

@@ -89,7 +89,7 @@ decreasing_by exact loop_step h
 /-! ### Verifier.AssertGraduationV1: [release, evidence, pool, preState, vault, tail].
     One buffer: instruction @0, metas @40 (21 entries), infos @376 (33 entries), data @2224. -/
 
-abbrev graduationBuffer : UInt64 := 2712
+abbrev graduationBuffer : UInt64 := 2720
 
 @[noinline] def readOnlyMeta (entry a : UInt64) : SolanaM Unit := do
   storeU64 entry 0 (AccountView.keyPtr a)
@@ -145,7 +145,8 @@ decreasing_by exact loop_step h
   pubkeyCopy (out + 189) (c + Crv.preState)
   storeU64 out 221 (← loadU64 data 9)
   storeU8 out 229 (← loadU8 data 17)
-  copyBytes (out + 230) (data + 18) 0 (← loadU8 data 17).toUInt64
+  storeU64 out 230 (← loadU64 c Crv.target)
+  copyBytes (out + 238) (data + 18) 0 (← loadU8 data 17).toUInt64
 
 @[inline] def graduationCall (arr data buf : Ptr) : SolanaM Unit := do
   prefixInfos arr buf
@@ -158,7 +159,7 @@ decreasing_by exact loop_step h
 
 /-- `infos` and `metas` must be literals at every use: the compiler bounds the buffer by them. -/
 @[inline] def callVerifier (arr data buf infos metas : UInt64) : SolanaM Unit := do
-  writeInstruction buf (← keyAt arr 9) (buf + 40) metas (buf + 2224) (230 + (← loadU8 data 17).toUInt64)
+  writeInstruction buf (← keyAt arr 9) (buf + 40) metas (buf + 2224) (238 + (← loadU8 data 17).toUInt64)
   let rc ← sysInvokeSignedC buf (buf + 376) infos 0 0
   SolanaM.require (rc == 0) rc
 

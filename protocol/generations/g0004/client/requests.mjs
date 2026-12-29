@@ -26,8 +26,23 @@ export function cancelCode({priced, interrupted, owner, armed, age, window = POL
   return 0;
 }
 
-/** `price` and `mintRef` are the pool's two accounts; `{send, code, reason}` for the owner of the request. */
-export function requestStep({price, mintRef}, record, {slot, now}, window) {
+/** The same for this line, whose pool reads its price account alone. */
+function pricedStep({price}, record, {slot}, window) {
+  const shown = readPrice(price);
+  const current = qualifies(shown.postedSlot, shown.publishTime, record);
+  const code = cancelCode({priced: current, interrupted: quiet(slot, shown.postedSlot), owner: true, armed: false,
+    age: since(slot, record.requestSlot), window});
+  if (code === 0) return {send: 'cancel'};
+  if (current) return {send: 'execute'};
+  return {send: 'execute', code, reason: 'execution needs a price published after the request; without one the owner cancels from slot '
+    + `${record.requestSlot + POLICY.LP_CANCEL_MIN_SLOTS}`};
+}
+
+/** `{send, code, reason}` for the owner of the request. `price` is the pool's price account; the released line also
+    gives its `mintRef`. */
+export function requestStep(accounts, record, clock, window) {
+  const {price, mintRef} = accounts, {slot, now} = clock;
+  if (!mintRef) return pricedStep(accounts, record, clock, window);
   const shown = decodeAccount('price', price.data);
   const reference = decodeAccount('mintRef', mintRef.data);
   const unit = Number(shown.unit) - Number(reference.refUnit);
@@ -76,7 +91,7 @@ export async function nextStep(raw, record, clock, trial, window) {
   const step = requestStep(raw, record, clock, window);
   if (step.send !== 'execute') return step;
   if (step.code) return {...step, send: null};
-  if (!isEvidenceUsable({price: readPrice(raw.price), mintRef: readReference(raw.mintRef)}, clock)) {
+  if (!isEvidenceUsable({price: readPrice(raw.price), mintRef: raw.mintRef && readReference(raw.mintRef)}, clock)) {
     return {send: null, reason: 'the published price is too old or a movement limit is armed: execute once anyone has published a current one'};
   }
   const code = await trial();

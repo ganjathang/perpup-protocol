@@ -7,7 +7,7 @@
 import {readMarket, readPortfolio} from './core-accounts.mjs';
 import * as ix from './instructions/lp.mjs';
 import {afterFill, holding} from './portfolio-assert.mjs';
-import {readPrice, readRecord, readReference, readShares} from './pool-accounts.mjs';
+import {readPrice, readRecord, readShares} from './pool-accounts.mjs';
 import * as values from './pool-values.mjs';
 import {readMint} from './token-accounts.mjs';
 
@@ -19,8 +19,8 @@ const market = readMarket(account(input.accounts.market), c.core);
 const portfolio = readPortfolio(account(input.accounts.portfolio), c.core);
 const shareSupply = readMint(account(input.accounts.shareMint)).supply;
 const record = input.accounts.request && readRecord('request', account(input.accounts.request), c.wrapper);
-const {price, mintRef} = input.accounts;
-const inputs = {pool, dex: c.dex, shareSupply, market, portfolio, price: price && readPrice(account(price)), mintRef: mintRef && readReference(account(mintRef))};
+const {price} = input.accounts;
+const inputs = {pool, dex: c.dex, shareSupply, market, portfolio, price: price && readPrice(account(price))};
 const state = values.poolValues(inputs);
 const hex = built => built && {program: built.programId, data: built.data.toString('hex'), keys: built.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])};
 

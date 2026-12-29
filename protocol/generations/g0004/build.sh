@@ -238,7 +238,7 @@ module_of() {
 }
 program_modules=() program_imports=''
 for module in Matcher/Policy Policy Register/{Layout,Ids,Support,Governance,Release,Market,Program} \
-  Curve/{Layout,Ids,Support,Token,Open,Trade,Reset,Sweep,Handover,Finalize,Program} Wrapper/{Layout,Ids,Support,Reserve,Create,Calls,Graduate} \
+  Curve/{Layout,Ids,Support,Token,Open,Trade,Reset,Sweep,Handover,Finalize,Program} Wrapper/{Layout,Ids,Support,Source,Reserve,Create,Calls,Graduate} \
   Wrapper/{LpLayout,LpMath,LpRules,LpSupport,LpRecords,LpCalls,LpMarket,LpFees,LpRequest,LpExecute} \
   Wrapper/{LpSettle,LpCollect,LpAssert,LpDispatch,Program} \
   Verifier/{Layout,Ids,Support,Release,Evidence,Market,Components,Pool,Graduation,Ended,Program}; do
