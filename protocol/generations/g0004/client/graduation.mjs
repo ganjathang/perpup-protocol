@@ -42,11 +42,11 @@ export function marketCeiling(price, depth) {
   return min(POLICY.OI_QUANTITY_MAX, notional * POLICY.POS_SCALE / price);
 }
 
-/** What a graduation derives from the evidence and the pool's cash for its matcher. */
+/** What a graduation derives from the evidence and the pool's cash for its matcher, whose `maxOi` is the market's. */
 export function matcherQuantities(price, depth, cash) {
   const risk = depth * POLICY.DEPTH_RISK_NUM / POLICY.DEPTH_RISK_DEN;
   const baseCapacity = min(POLICY.OI_QUANTITY_MAX, min(cash, risk) * POLICY.POS_SCALE / (POLICY.INVENTORY_DEN * price));
-  return {depth: risk, baseCapacity, maxOi: min(POLICY.OI_QUANTITY_MAX, baseCapacity * POLICY.MAX_OI_CAPACITIES)};
+  return {depth: risk, baseCapacity};
 }
 
 /**

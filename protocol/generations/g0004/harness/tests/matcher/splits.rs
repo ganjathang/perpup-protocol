@@ -117,12 +117,12 @@ fn random_splits_return_a_small_share_of_what_was_paid() {
     println!("the largest saving is {most} millionths of what was paid");
 }
 
-/// What a close through the whole room pays in pieces, to the atom of price times contracts: with the capacity of `Init`
-/// or more the line stays where it is, and pieces pay what one fill pays.
+/// What a close through the whole room pays in pieces, to the atom of price times contracts: the knee follows the spread
+/// that earlier pieces booked, so pieces pay a little less than one fill.
 #[test]
 fn a_close_above_the_capacity_in_pieces() {
     let close = |pieces| paid(pieces, 200 * ONE, true);
-    assert_eq!([close(1), close(2), close(100)], [4_445_000_000_000; 3]);
+    assert_eq!([close(1), close(2), close(100)], [4_445_000_000_000, 4_444_100_000_000, 4_431_532_000_000]);
 }
 
 /// The pool has money for a capacity of 5, a twentieth of that at `Init`, and a taker who only reduces sells it
@@ -163,7 +163,7 @@ fn round_trips(pieces: u64) -> u128 {
 #[test]
 fn round_trips_in_pieces_at_one_mark() {
     let (one, split) = (round_trips(1), round_trips(100));
-    assert_eq!([one, split], [484_500_000, 484_500_000]);
+    assert_eq!([one, split], [362_263_000, 361_723_344]);
 }
 
 /// A trader who knows that the mark goes up by `steps` largest steps buys the capacity, lets it step and sells back.

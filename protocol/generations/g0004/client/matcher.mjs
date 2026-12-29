@@ -15,7 +15,7 @@ export const MAX_PRICE = 1_000_000_000_000n;
 export const MAX_OI = 10_000_000_000_000n;
 export const INVENTORY_DEN = 15n;
 /** Working values of the settings, to be calibrated. */
-export const WORKING = {halfSpread: 20n, skew: 3n, slope: 800n, maxOiCapacities: 2n};
+export const WORKING = {halfSpread: 20n, skew: 3n, slope: 800n};
 export const SIDE = {flat: 0n, long: 1n, short: 2n};
 /** The errors of the rule, by the numbers of upstream's `PErr`. */
 export const ERROR = {invalidParams: 103, oracleStale: 106, oiLimitExceeded: 114, execPriceClamp: 130};
@@ -34,12 +34,12 @@ export function capacity(money, depth, mark) {
   return min(min(money, depth) * POS_SCALE / (INVENTORY_DEN * mark), MAX_OI);
 }
 
-/** The settings of a new pool: the working values, `baseCapacity` and `maxOi` from the capacity it starts with. */
-export function workingSettings({money, depth, mark}) {
-  const {halfSpread, skew, slope, maxOiCapacities} = WORKING;
+/** The settings of a new pool: the working values, `maxOi` the market's ceiling and `baseCapacity` from its money. */
+export function workingSettings({money, depth, mark, maxOi}) {
+  const {halfSpread, skew, slope} = WORKING;
   const baseCapacity = capacity(money, depth, mark);
   if (baseCapacity === 0n) throw new RangeError('a pool without capacity cannot be set up');
-  return {halfSpread, skew, slope, maxOi: min(maxOiCapacities * baseCapacity, MAX_OI), baseCapacity};
+  return {halfSpread, skew, slope, maxOi, baseCapacity};
 }
 
 export const settingsFit = ({halfSpread, skew, slope, maxOi, baseCapacity}) =>
@@ -56,8 +56,8 @@ function under(gap, slope, width, y) {
   return [2n * width * gap * y - slope * y * y, 2n * width];
 }
 
-/** How far fills that add may take the pool, and up to where the price line rises gently: half of that. */
-export const reach = (cap, maxOi) => ({limit: min(2n * cap, maxOi), knee: min(cap, maxOi / 2n)});
+/** How far fills that add may take the pool, and up to where the price line rises gently: the capacity, at most that. */
+export const reach = (cap, maxOi) => ({limit: maxOi, knee: min(cap, maxOi)});
 
 const plus = ([a, b], [c, d]) => [a * d + c * b, b * d];
 const minus = (x, [c, d]) => plus(x, [-c, d]);

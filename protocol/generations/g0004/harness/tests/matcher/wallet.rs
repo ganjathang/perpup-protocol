@@ -257,7 +257,7 @@ struct Seen { line: Line, money: u64, held: u64, position: i64 }
 fn expected(seen: Seen, terms: Terms, ask: Ask, limit: u64) -> Filled {
     let Seen { line, money, held, position } = seen;
     let mark = terms.mark;
-    let most = line.limit(money, mark);
+    let most = line.limit();
     if held >= most {
         return Err("Custom(114)");
     }

@@ -43,7 +43,7 @@ fn hand_over(money: u64, units: u64) -> (World, Result<u64, String>) {
 }
 
 #[test]
-fn a_quoted_handover_is_funded() {
+fn a_handover_is_filled_exactly_where_the_client_says_the_pool_can_fund_it() {
     let units = 40 * ONE;
     for money in [0, 1, 10, ONE, 10 * ONE, 100 * ONE, 300 * ONE, 1_500 * ONE] {
         let says = client(money, units);
@@ -54,17 +54,17 @@ fn a_quoted_handover_is_funded() {
                 assert_eq!(w.position(w.pool.portfolio).to_string(), says["qty"].as_str().unwrap());
             }
             (w, Err(error)) => {
-                assert_eq!(says["error"].as_u64(), Some(114), "money {money}: {error}, the client says {says}");
-                assert!(error.contains("Custom(114)"), "money {money}: {error}");
+                assert_eq!(says["ok"].as_bool(), Some(false), "money {money}: {error}, the client says {says}");
+                assert!(error.contains("Custom(107)"), "money {money}: {error}");
                 assert_eq!(w.position(w.pool.portfolio), 0);
             }
         }
     }
 }
 
-/// A pool that holds more than twice its capacity, with nothing beyond its margin: more is refused, less is filled.
+/// A pool with nothing beyond its margin: the matcher quotes more, Core refuses it, and less is filled.
 #[test]
-fn a_pool_above_its_ceiling_can_only_reduce() {
+fn a_pool_without_spare_margin_can_only_reduce() {
     let mut w = World::new(1_500 * ONE, WORKING);
     let (a, b) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     w.fill(&a, sell(40 * ONE)).unwrap();
@@ -79,7 +79,7 @@ fn a_pool_above_its_ceiling_can_only_reduce() {
     w.send(&[pair], &[&b.key, &other.key]).unwrap();
 
     let error = w.fill(&b, sell(20 * ONE).closing()).unwrap_err();
-    assert!(error.contains("Custom(114)"), "{error}");
+    assert!(error.contains("Custom(107)"), "{error}");
     assert_eq!(w.position(pool.portfolio), 40 * ONE as i64);
     w.fill(&a, crate::world::buy(10 * ONE).closing()).unwrap();
     assert_eq!(w.position(pool.portfolio), 30 * ONE as i64);

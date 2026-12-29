@@ -22,8 +22,9 @@ fn reducing_fills_are_always_quoted() {
     w.withdraw(&pool, 1_000 * ONE);
     assert!(2 * w.money(pool.portfolio) / 15 < 100 * ONE);
 
-    let error = w.fill(&bob, buy(ONE)).unwrap_err();
-    assert!(error.contains("Custom(114)"), "{error}");
+    // the market has room, so the matcher quotes, on the steep part of the line
+    let more = w.fill(&bob, buy(ONE)).unwrap();
+    assert!(more.qty == ONE && more.price > MARK + SPREAD, "{more:?}");
     let young = w.fill(&ann, sell(10 * ONE)).unwrap();
     assert_eq!((young.qty, young.price), (10 * ONE, MARK - SPREAD));
 
@@ -36,7 +37,7 @@ fn reducing_fills_are_always_quoted() {
     let wind_down = w.core(vec![14], vec![AccountMeta::new(w.markets[0], false)]);
     w.send(&[wind_down], &[]).unwrap();
     let last = w.fill(&ann, sell(1_000 * ONE)).unwrap();
-    assert_eq!((last.qty, last.price), (80 * ONE, MARK), "cut at flat");
+    assert_eq!((last.qty, last.price), (81 * ONE, MARK), "cut at flat");
     assert_eq!(w.position(pool.portfolio), 0);
 }
 
@@ -75,9 +76,10 @@ fn an_honest_close_at_the_capacity() {
     let pair = w.trade_ix(&b, &a, 10 * ONE);
     w.send(&[pair], &[&b.key, &a.key]).unwrap();
     let start = w.svm.clone();
-    // `b` is long 10 and the pool is long 100: 20 + 3 + 800 / 20 basis points
+    // `b` is long 10 and the pool is long 100: just under 20 + 3 + 800 / 20 basis points, as the booked spread has raised
+    // the capacity a little
     let left = w.fill(&b, sell(10 * ONE).closing()).unwrap();
-    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 6_300));
+    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 6_294));
 
     w.svm = start;
     w.fill(&a, sell(100 * ONE)).unwrap();
@@ -87,27 +89,30 @@ fn an_honest_close_at_the_capacity() {
     }
     w.fill(&c, buy(20 * ONE)).unwrap();
     let left = w.fill(&b, sell(10 * ONE).closing()).unwrap();
-    // the line between 180 and 190: 20 + 3 + 800 * 0.85
-    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 70_300));
+    // the line between 180 and 190 with the capacity a little above 100: just under 20 + 3 + 800 * 0.85
+    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 69_879));
 }
 
-/// With capacity 0 (here: no depth risk left) nothing opens and nothing is added by a close either.
+/// With capacity 0 (here: no depth risk) the steep line starts at the first contract, for an opening and a close alike.
 #[test]
-fn capacity_zero_adds_nothing() {
+fn with_capacity_zero_the_steep_line_starts_at_once() {
     let mut w = World::new(1_500 * ONE, Settings { depth: 0, ..WORKING });
     let (a, b) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
     let pair = w.trade_ix(&a, &b, 40 * ONE);
     w.send(&[pair], &[&a.key, &b.key]).unwrap();
+    let start = w.svm.clone();
     for ask in [sell(40 * ONE), sell(40 * ONE).closing()] {
-        let error = w.fill(&a, ask).unwrap_err();
-        assert!(error.contains("Custom(114)"), "{error}");
+        w.svm = start.clone();
+        // 20 + 3 + 800 * 0.2 basis points
+        let got = w.fill(&a, ask).unwrap();
+        assert_eq!((got.qty, got.price), (40 * ONE, MARK - 18_300));
     }
 }
 
-/// At twenty times the price of `Init` a handover of two capacities of that time takes only twice the capacity of
-/// today: two fifteenths of the pool's money as notional.
+/// At twenty times the price of `Init` the room is still the market's ceiling: the pool takes the whole handover where it
+/// can post the margin.
 #[test]
-fn a_handover_after_a_rise_takes_twice_the_capacity() {
+fn a_handover_after_a_rise_takes_the_markets_ceiling() {
     let mut w = World::new(1_500 * ONE, WORKING);
     let (a, b) = (w.owner(50_000 * ONE), w.owner(50_000 * ONE));
     w.wait(1);
@@ -115,8 +120,8 @@ fn a_handover_after_a_rise_takes_twice_the_capacity() {
     let pair = w.trade_ix(&a, &b, 200 * ONE);
     w.send(&[pair], &[&a.key, &b.key]).unwrap();
     let handed = w.fill(&a, sell(200 * ONE).closing()).unwrap();
-    assert_eq!(handed.qty, 10 * ONE);
-    assert_eq!(w.position(w.pool.portfolio), 10 * ONE as i64);
+    assert_eq!(handed.qty, 200 * ONE);
+    assert_eq!(w.position(w.pool.portfolio), 200 * ONE as i64);
 }
 
 /// Saying "only reduce" without a position to reduce: the matcher answers as for any fill, and Core refuses it.

@@ -163,7 +163,9 @@ impl Books {
         let extra = (pot + pool_part).min(issued - target);
         let (capital, buffer) = (target + extra, buffer + pot + pool_part - extra);
         let base = u64::try_from(u128::from(capital.min(depth)) * ONE / (INVENTORY * u128::from(mark))).unwrap();
-        let line = Line { depth, half_spread: 20, skew: 3, slope: 800, max_oi: 2 * base, base };
+        // The matcher's ceiling is the market's: three quarters, rounded up, of the ceiling of the price it was reserved at.
+        let ceiling = u64::try_from(u128::from(depth) * 4 / 45 * ONE / u128::from(mark)).unwrap();
+        let line = Line { depth, half_spread: 20, skew: 3, slope: 800, max_oi: (ceiling * 3).div_ceil(4), base };
         let market = Market { mark, phase: Phase::Active, contracts: [0; 2], units: [0; 2], cash: 0, owed: 0, buffer,
             rewards: 0, carry: 0, ratio: (0, 0), line };
         let purse = |free| Purse { free, legs: [Leg::default(); 2] };
@@ -245,7 +247,7 @@ impl Books {
         let held = self.contracts(pool, m);
         let money = self.purses[pool].free + self.purses[pool].locked();
         let less = held > 0 && self.purses[pool].legs[m].side == side;
-        let quantity = quantity.min(if less { held } else { line.limit(money, mark).saturating_sub(held) });
+        let quantity = quantity.min(if less { held } else { line.limit().saturating_sub(held) });
         assert!(quantity > 0, "the pool takes nothing");
         let distance = if less { up(mark, line.half_spread, BPS) } else { line.distance(mark, line.knee(money, mark), held, quantity) };
         let cost = up(quantity, distance, 1_000_000);

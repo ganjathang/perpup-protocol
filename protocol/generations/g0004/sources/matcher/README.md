@@ -47,17 +47,16 @@ the taker; the average of a fill is rounded outward to a price tick once.
 | Fill | Quantity | Distance |
 | --- | --- | --- |
 | Reduces the pool's position | up to `n` | `h` |
-| Adds to the pool's position or starts one, also when the taker closes; after `CheckMark` | up to `min(maxOi, 2C) - |n|` | the average of the line below over the contracts filled, with `h` plus the gap for `h` |
+| Adds to the pool's position or starts one, also when the taker closes; after `CheckMark` | up to `maxOi - |n|` | the average of the line below over the contracts filled, with `h` plus the gap for `h` |
 | At an old price or in wind-down | only fills that reduce the pool | none: exactly the mark |
 
 The line at position `x`: `h + k * x / K` up to the knee `K`, then `h + k + s * (x - K) / max(K, C0)`, and never more than
 Core's band (`imBps - mmBps`). The limit and the knee stand in one definition, `Policy.reach`: the limit is
-`min(maxOi, 2C)` and the knee is `K = min(C, maxOi / 2)`, so the lower half of the room has the normal price and the upper
-half the steep one. More money or a lower mark raise `C`, but not `K` above `maxOi / 2`: with `maxOi = 2 C0` a grown pool
-still offers `C0` at the normal price and as much again at the steep one. With the working values the lower half costs
-21.5 basis points on average, and at `K = C0` the upper half 423 and the whole room 222.25, before rounding to a tick. At
-a smaller `K` the upper half is shorter, no steeper per contract, and so costs less: 43 at a twentieth of `C0`. With
-`C = 0` nothing is added. One fill never takes the pool through flat.
+`maxOi` and the knee is `K = min(C, maxOi)`. `maxOi` is the market's ceiling per side, so the pool is quoted into every
+position that the market can hold. Money moves only the knee: more of it or a lower mark raise `C` and with it the
+gently priced part; with little money the steep line starts early, and with `C = 0` at the first contract. With the
+working values and `maxOi = 2 C0` at `K = C0`, the lower half of the room costs 21.5 basis points on average, the upper
+half 423 and the whole room 222.25, before rounding to a tick. One fill never takes the pool through flat.
 
 **Nobody is asked who they are.** Price, quantity and refusal depend on the row, the pool's money and the settings, and
 for an addition on the check of the slot. An
@@ -77,30 +76,27 @@ is a price from 1 to Core's highest and inside the band. It is never quoted at a
 or less than a price tick (below a mark of 6 at a band of 1,667 basis points). Fills that reduce the pool stay quoted, at
 the cut-off price.
 
-Working values for `Init`: `h = 20`, `k = 3`, `s = 800` basis points, `C0` the capacity at that time and `maxOi` twice
-that. They are not calibrated. The program does not read them.
+Working values for `Init`: `h = 20`, `k = 3`, `s = 800` basis points; `C0` is the capacity at that time and `maxOi` the
+market's ceiling. The three working values are not calibrated, and the program does not read them.
 
 ## A quote is not a fill
 
 Core executes a quoted fill only if the pool can fund what it takes over, and only within the market's ceiling. A fill
-that reduces the pool needs no margin. A fill that adds leaves at most two fifteenths of `min(E, D)` as notional, whose
-initial margin at 3,334 basis points is under 4.5 percent of the pool's money, so funding does not stop it while the
-pool's money is in this one market. `poolCanFund` in the client still estimates it before signing, for a pool refreshed
+that reduces the pool needs no margin. A fill that adds needs initial margin on the pool's whole position. The quote does
+not look at whether the pool has it, so Core can refuse a quoted fill: a pool whose money has left or fallen takes only
+what it can still margin. `poolCanFund` in the client estimates it before signing, for a pool refreshed
 in this market. It leaves out the rounding of a side that was cut, additional margin and the pool's other positions.
 
 ## Limits
 
 - **Where the price is cut off, the pool is paid less than `h` for a fill that reduces it,** at the worst nothing. Core
   charges the pool no trading fee on such a fill.
-- **The limits hold per quote, not as an invariant.** A quote that adds leaves the pool with at most `2C` contracts: a
-  notional of at most two fifteenths of `min(E, D)` at the quoted mark. A move of 20 percent against a pool that is at `C`
-  costs it 1.33 percent of that, and 2.67 percent at `2C`. A position that exists can still grow past that,
-  because its price rises or money leaves the pool.
-- **A close can be refused or filled in part.** A close that adds to the pool has the room and the price of an
-  opening. At a pool that is full on that side it gets nothing, and after a price rise the room is smaller: at 7.5 times
-  the price of `Init`, with unchanged money, a flat pool takes over about 27 percent of `C0`. It is also refused at the
-  marks where an opening is. The trader then needs another counterparty, waits for the pool's position to shrink, or
-  trades when the capacity has grown. A fill that reduces the pool is not affected.
+- **The limit is not a measure of the pool's money.** A quote that adds leaves the pool with at most `maxOi` contracts,
+  also when that is far more than `C`. A move against a large position of a small pool can use up its money.
+- **A close can be refused or filled in part.** A close that adds to the pool has the price of an opening, and Core asks
+  the pool for its initial margin. It is refused where the pool cannot post it, and at the marks where an opening is
+  refused. The trader then takes a smaller amount, needs another counterparty, waits for the pool's position to shrink or
+  for more money in the pool. A fill that reduces the pool needs none of this.
 - **A price that is known before the mark reaches it can be traded on.** The pool loses at most its position times the
   move. The half-spread and the gap stand against it; at 20 basis points and Core steps of 75, one step pays where the
   gap does not show it, as with a Pyth price or a market that the pool's source has moved away from without a look.
@@ -109,10 +105,10 @@ in this market. It leaves out the rounding of a side that was cut, additional ma
   than the market's staleness limit, 9,000 slots.
 - **Splitting can save a little.** At one mark and knee, two fills save less than a price tick per contract (proved) and
   can pay more than one, as each is rounded up. In real trades the spread of a fill is booked before the next is quoted.
-  While `C` is below `maxOi / 2` this moves the knee, and later pieces are a little cheaper: with the working values by at
+  While `C` is below `maxOi` this moves the knee, and later pieces are a little cheaper: with the working values by at
   most 0.54 percent of what was paid, plus rounding, as long as nothing but the splitter's own spread changes the pool's
   money. Outside that the bound does not apply: gains that become payable between two pieces raise the capacity too, and on
-  a side that was cut the pieces do not end at the same position as one fill. From a capacity of `maxOi / 2` on the knee
+  a side that was cut the pieces do not end at the same position as one fill. From a capacity of `maxOi` on the knee
   stands still. Closing 200 contracts into a flat pool with a capacity of 100 pays 4.445 in one fill and in 100 pieces;
   closing 10 at a capacity of 5, a twentieth of `C0`, pays 0.03225 in one fill and 0.0322493 in 100.
 - **The band is counted in whole basis points of the mark,** which at a very small mark is narrower than Core's.
@@ -137,7 +133,7 @@ in `PerpUpG0004/Matcher/`.
 | M1 Same request, same answer | A key, a program, an opening and a close get the same price, quantity or refusal for the same row at the same pool. Core alone holds "only reduce". | A1, A2, A3, A5 | `quoteHandler`, `Policy.quote` | `caller_is_no_input`, `answer_is_the_rule`, `answer_depends_only_on_row_money_settings`, `accepted_quotes_agree` (call); `wallet.rs`, `settlement.rs`, `cases.rs` | That whole trades end the same is tested, not proved |
 | M2 Exit | A fill that reduces the pool is quoted at any price age and any capacity, at most the half-spread from the mark, rounded up to a tick. | A3, A4 | `Policy.quote` | `reduce_always_quoted` (rule); `exits.rs::reducing_fills_are_always_quoted` | For accepted calls tested, not proved |
 | M3 Price | No quote is better for the taker than the mark or outside Core's band, and one that adds to the pool pays at least the half-spread. | A3, A4 | `Policy.curve`, `Policy.quote` | `mark_or_better`, `adding_carries_half_spread`, `quote_cases` (rule); `cases.rs`, `limits.rs::the_last_marks_at_which_an_opening_is_quoted` | The working values are not calibrated |
-| M4 Size | One quote that adds leaves the pool within twice its capacity and `maxOi`, and the upper half of that room is the dear one, whatever its money and the mark have become; how dear depends on `K`. | A3, A4 | `Policy.reach` | `quote_size_bound`, `added_notional_bound`, `knee_halves_limit` (rule); `limits.rs::openings_add_up_to_the_limit_only`, `the_upper_half_of_the_room_stays_the_dear_one` | Per quote, not over a history of trades |
+| M4 Size | One quote that adds leaves the pool within `maxOi`, the market's ceiling, whatever its money and the mark have become; the steep part starts at `min(C, maxOi)`. | A3, A4 | `Policy.reach` | `limits.rs::openings_add_up_to_the_limit_only`, `the_steep_part_starts_at_the_capacity` | Per quote, not over a history of trades |
 | M5 Reach of the price | At every price that the price program can publish, from its lowest, the whole room is quoted, up to where a buyer's price would pass Core's highest. | A3 | `Policy.ceilingTicks`, `Policy.quote` | `limits.rs::the_whole_room_is_quoted_at_the_lowest_published_price`, `the_last_marks_at_which_an_opening_is_quoted` | Tested at the edges with the working values and the harness's band, not proved |
 | M6 Custody | The matcher holds no money and moves none: a call changes only the data of its own account and calls no program. | A5 | `quoteHandler` | `direct_call_writes_only_context` (call) | None known |
 | M7 No owner | Nobody can change a pool's settings, pause it or replace the rule after `Init`. | A5, A6 | `initHandler`, `rows` | `init_accepted`, `settings_stay` (call); `limits.rs::init_writes_once` | Stated per call, not over a history |
@@ -162,6 +158,7 @@ Neither that check nor these theorems prove the compiled binary.
   `accepted_quotes_agree`: the answer to an addition also depends on the slot, the checked mark and the checked gap.
 - `quote_refuses_only_age_room_or_price`, `quote_cases`: an addition without a check of the slot is refused (1701).
 - `adding_carries_half_spread`: the distance is at least `h` plus the gap.
+- `quote_size_bound`: the limit is `maxOi` alone. `added_notional_bound` and `knee_halves_limit` no longer hold and go.
 - `settings_stay`, `direct_call_writes_only_context`: `CheckMark` writes the context's check words; no statement
   about `CheckMark` itself exists yet, so none that it records only at a current price.
 
@@ -174,9 +171,7 @@ Neither that check nor these theorems prove the compiled binary.
 | `adding_carries_half_spread` | rule | Every quoted fill that adds is at least `h` from the mark, rounded up to a tick, against the taker. |
 | `quote_good_answer` | call | The context holds an answer in the form and ranges of Core's `MatcherRequest.GoodAnswer`. |
 | `mark_or_better` | rule | A quoted price is never better than the mark for the taker, inside the band, the mark itself at an old price. |
-| `quote_size_bound` | rule | One quote: a reducing fill does not pass flat; any other ends at the limit of `reach`, which is within `2C` and `maxOi`. |
-| `added_notional_bound` | rule | One quote that adds leaves at most two fifteenths of `min(E, D)` as notional at the quoted mark. Not an invariant. |
-| `knee_halves_limit` | rule | The knee is half the limit, up to the odd atom of `maxOi`, for any money and mark. |
+| `quote_size_bound` | rule | One quote: a reducing fill does not pass flat; any other ends at the limit of `reach`, which is `maxOi`. |
 | `split_saves_under_a_tick` | rule | At one mark and knee, the one fill is dearer than two adding fills by less than a tick per contract; nothing bounds how much cheaper it is. |
 | `reduce_always_quoted` | rule | A fill that reduces the pool is quoted at any price age and capacity, at most `h` from the mark (rounded up to a tick). |
 | `init_accepted`, `settings_stay` | call | `Init` needs a fresh, signing account and settings that fit, and writes what was sent; an accepted quote leaves them. |

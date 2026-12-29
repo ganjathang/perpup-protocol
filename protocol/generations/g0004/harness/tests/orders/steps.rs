@@ -221,7 +221,7 @@ impl Run {
             part(mark, line.half_spread, 1).div_ceil(10_000)
         } else {
             let money = self.world.money(m).equity();
-            assert!(held + quantity <= line.limit(money, mark), "the pool takes the whole position");
+            assert!(held + quantity <= line.limit(), "the pool takes the whole position");
             line.distance(mark, line.knee(money, mark), held, quantity)
         };
         (quantity, u64::try_from((u128::from(quantity) * u128::from(distance)).div_ceil(u128::from(POS))).unwrap())

@@ -67,7 +67,6 @@ fn the_client_builds_what_the_programs_take() {
     assert_eq!(client["ceiling"].as_str().unwrap(), q.ceiling.to_string());
     assert_eq!(client["matcher"]["depth"].as_str().unwrap(), q.risk.to_string());
     assert_eq!(client["matcher"]["baseCapacity"].as_str().unwrap(), q.base.to_string());
-    assert_eq!(client["matcher"]["maxOi"].as_str().unwrap(), q.max_oi.to_string());
     let ixs = [compute_limit(1_400_000), built(&client["graduate"]), built(&client["finalize"])];
     accepted(&mut world, &ixs, &[]);
     let pool = world.from_client(Some(&g.pool))["pool"].clone();

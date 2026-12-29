@@ -81,7 +81,7 @@ test('the quantities of a graduation', () => {
   const depth = 40_000_000_000n;
   assert.equal(marketCeiling(price, depth), depth * 15n / 100n * 4n / 45n * 1_000_000n / price);
   const quantities = matcherQuantities(price, depth, 500_000_000n);
-  assert.deepEqual(quantities, {depth: 6_000_000_000n, baseCapacity: 666_666n, maxOi: 1_333_332n});
+  assert.deepEqual(quantities, {depth: 6_000_000_000n, baseCapacity: 666_666n});
   assert.equal(reservationRent({rentBase: 890_880n, rentPerByte: 6_960n}), 890_880n + 6_960n * 456n);
 });
 
@@ -89,7 +89,7 @@ test('a reservation asks for three quarters of the ceiling, rounded up, which lo
   const [price, depth] = [50_000_000n, 3_000_005_000n];
   assert.equal(marketCeiling(price, depth), 800_001n);
   assert.equal(reservedCeiling(price, depth), 600_001n);
-  assert.deepEqual(matcherQuantities(price, depth, 500_000_000n), {depth: 450_000_750n, baseCapacity: 600_001n, maxOi: 1_200_002n});
+  assert.deepEqual(matcherQuantities(price, depth, 500_000_000n), {depth: 450_000_750n, baseCapacity: 600_001n});
   assert.equal(reservedCeiling(price, 5_000n), 1n);
   assert.equal(reservedCeiling(price, 3_000n), 0n);
 });

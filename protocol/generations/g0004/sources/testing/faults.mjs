@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 
 const risk = 'storeU64 values Val.risk risk';
 const base = 'storeU64 values Val.base base';
-const maxOi = 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES))';
+const maxOi = 'storeU64 values Val.maxOi reserved';
 const capital = 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 (← loadU64 c Crv.capitalPaid)';
 const buffer = 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 (← loadU64 c Crv.bufferPaid)';
 
@@ -38,9 +38,9 @@ export const FAULTS = {
   base_high: { tests: [GRADUATION], change: [base, 'storeU64 values Val.base (base + 1)'] },
   base_low: { tests: [GRADUATION], change: [base, 'storeU64 values Val.base (base - 1)'] },
   max_high: { tests: [GRADUATION],
-    change: [maxOi, 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES) + 1)'] },
+    change: [maxOi, 'storeU64 values Val.maxOi (reserved + 1)'] },
   max_low: { tests: [GRADUATION],
-    change: [maxOi, 'storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES) - 1)'] },
+    change: [maxOi, 'storeU64 values Val.maxOi (reserved - 1)'] },
   capital: { tests: [GRADUATION, CAPITAL], change: [capital, 'callDeposit ctx (← acc arr 15) (← acc arr 8) 6 ((← loadU64 c Crv.capitalPaid) - 1)'] },
   buffer: { tests: [GRADUATION], change: [buffer, 'callDeposit ctx (← acc arr 12) (← acc arr 19) 24 ((← loadU64 c Crv.bufferPaid) - 1)'] },
   ceiling: { tests: [GRADUATION], change: ['SolanaM.require (reserved <= ceiling) errCeiling', 'SolanaM.require (reserved <= ceiling * 2) errCeiling'] },

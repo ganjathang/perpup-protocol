@@ -117,8 +117,8 @@ fn never_acts(run: &mut Run) {
     run.claim_fees("bob");
 }
 const NEVER_ACTS: Case = Case { name: "holder-never-acts", steps: never_acts, refusals: &[],
-    end: End { positions: &[], resolved: false, shares: [(0, 0), (0, 0), (96_847_082_922, 0)], vault: 1_005_158_863,
-        waiting: &[("pool A", "free shares of carol", 497_269_370)] } };
+    end: End { positions: &[], resolved: false, shares: [(0, 0), (0, 0), (96_847_082_922, 0)], vault: 1_005_158_857,
+        waiting: &[("pool A", "free shares of carol", 497_269_364)] } };
 
 /// Bob does not execute the request that he made before the start, and Carol sends nothing: both claims wait.
 fn two_holders_wait(run: &mut Run) {
@@ -131,8 +131,8 @@ fn two_holders_wait(run: &mut Run) {
     run.withdraw("vera");
 }
 const TWO_HOLDERS_WAIT: Case = Case { name: "two-holders-wait", steps: two_holders_wait, refusals: &[],
-    end: End { positions: &[], resolved: false, shares: [(0, 0), (0, 1_049_867_655), (96_847_082_922, 0)], vault: 1_010_538_708,
-        waiting: &[("fee escrow A", "held fees", 16_712), ("pool A", "free shares of bob", 5_390_510), ("pool A", "free shares of carol", 497_258_146)] } };
+    end: End { positions: &[], resolved: false, shares: [(0, 0), (0, 1_049_867_655), (96_847_082_922, 0)], vault: 1_010_538_702,
+        waiting: &[("fee escrow A", "held fees", 16_712), ("pool A", "free shares of bob", 5_390_510), ("pool A", "free shares of carol", 497_258_140)] } };
 
 /// Vera keeps her position in the pool's market. Prices keep arriving.
 fn vera_stays(run: &mut Run) {
@@ -182,8 +182,8 @@ fn vault_frozen(run: &mut Run) {
     run.claim_fees("carol");
 }
 const VAULT_FROZEN_WAITS: End = End { positions: &[], resolved: false, shares: [(0, 0), (0, 1_049_867_655), (0, 96_847_082_922)], vault: 1_212_144_111,
-    waiting: &[("pool A", "free shares of bob", 5_390_510), ("pool A", "free shares of carol", 497_258_146),
-        ("portfolio of sue", "free money", 103_316_079), ("portfolio of vera", "free money", 98_289_324)] };
+    waiting: &[("pool A", "free shares of bob", 5_390_510), ("pool A", "free shares of carol", 497_258_140),
+        ("portfolio of sue", "free money", 103_316_085), ("portfolio of vera", "free money", 98_289_324)] };
 const VAULT_FROZEN: Case = Case { name: "vault-frozen", steps: vault_frozen,
     refusals: &[("sue", "withdraw", 17, 7), ("vera", "withdraw", 17, 7), ("bob", "execute", 17, 21), ("carol", "execute", 17, 21), ("alice", "settle fees", 17, 9)],
     end: End { positions: &[], resolved: false, waiting: &[], shares: NOBODY_HAS_SHARES, vault: LEFT_BEFORE_RESOLUTION } };
@@ -261,16 +261,16 @@ fn the_order_changes_what_each_holder_gets() {
     let (turns, stopped) = (outcome(&IN_TURNS), outcome(&PRICES_STOPPED));
     if TRADING_FEE_BPS != RECORDED_FEE_BPS { return; }
     let paid = [
-        [0, 5_379_733, 497_269_370, 103_316_079, 98_289_324],
+        [0, 5_379_733, 497_269_364, 103_316_085, 98_289_324],
         [0, 5_254_469, 497_394_696, 103_316_017, 98_289_324],
-        [0, 5_254_714, 497_416_383, 103_293_194, 98_289_324],
+        [0, 5_254_575, 497_403_537, 103_306_179, 98_289_324],
         [0, 5_417_578, 499_754_967, 103_317_212, 98_290_438],
     ];
     assert_eq!([traders.0, holders.0, turns.0, stopped.0], paid);
     let from_traders_first = |other: [u64; 5]| std::array::from_fn::<i64, 5, _>(|i| other[i] as i64 - traders.0[i] as i64);
-    assert_eq!(from_traders_first(holders.0), [0, -125_264, 125_326, -62, 0], "holders first");
-    assert_eq!(from_traders_first(turns.0), [0, -125_019, 147_013, -22_885, 0], "in turns");
-    assert_eq!(from_traders_first(stopped.0), [0, 37_845, 2_485_597, 1_133, 1_114], "after the prices stopped");
+    assert_eq!(from_traders_first(holders.0), [0, -125_264, 125_332, -68, 0], "holders first");
+    assert_eq!(from_traders_first(turns.0), [0, -125_158, 134_173, -9_906, 0], "in turns");
+    assert_eq!(from_traders_first(stopped.0), [0, 37_845, 2_485_603, 1_127, 1_114], "after the prices stopped");
     // The sender of a step, and what its shares were not paid of the gain and of the buffer as they stood then. Both
     // stay where they are, so a later step is quoted on them again.
     assert_eq!([traders.1, holders.1, turns.1, stopped.1], [

@@ -131,6 +131,8 @@ namespace PerpUpG0004.Verifier
   let marketId ← loadU64 m Mkt.marketId
   checkMatcherTerms arr r marketId
   checkMatcherQuantities (← dataAt arr 7) q
+  -- the matcher's ceiling is the market's own
+  requireWord (← dataAt arr 7) Mtx.maxOi (← loadU64 m Mkt.maxOi) errMatcherMaxOi
 
 /-- `found` holds the bumps found: pool @0, reward @8, price key @16. -/
 @[noinline] def checkOracleSide (arr r data found values : Ptr) : SolanaM Unit := do

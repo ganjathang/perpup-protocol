@@ -13,13 +13,12 @@ open LeanSVM LeanSVM.Math
 
 namespace PerpUpG0004.Verifier
 
-/-! `q` (32 bytes): depth risk @0, market ceiling @8, base capacity @16, matcher ceiling @24. -/
+/-! `q` (24 bytes): depth risk @0, market ceiling @8, base capacity @16. -/
 namespace Qty
   abbrev risk    : UInt64 := 0
   abbrev ceiling : UInt64 := 8
   abbrev base    : UInt64 := 16
-  abbrev maxOi   : UInt64 := 24
-  abbrev block   : UInt64 := 32
+  abbrev block   : UInt64 := 24
 end Qty
 
 /-- For `price`, the depth of both venues and `cash` of the pool. -/
@@ -33,7 +32,6 @@ end Qty
   storeU64 q Qty.risk risk
   storeU64 q Qty.ceiling ceiling
   storeU64 q Qty.base base
-  storeU64 q Qty.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES))
 
 /-- Form, binding and the settings of the matcher's policy; `marketId` is the market's number. -/
 @[noinline] def checkMatcherTerms (arr r marketId : UInt64) : SolanaM Unit := do
@@ -52,7 +50,6 @@ end Qty
 @[noinline] def checkMatcherQuantities (c q : Ptr) : SolanaM Unit := do
   requireWord c Mtx.depth (← loadU64 q Qty.risk) errMatcherDepth
   requireWord c Mtx.baseCapacity (← loadU64 q Qty.base) errMatcherBase
-  requireWord c Mtx.maxOi (← loadU64 q Qty.maxOi) errMatcherMaxOi
 
 /-- `oracleBump` is the canonical bump of the market's price key. -/
 @[noinline] def checkAdapterBinding (arr r data oracleBump marketId : UInt64) : SolanaM Unit := do

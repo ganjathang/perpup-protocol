@@ -66,7 +66,7 @@ function edgeCases() {
     maxOi: 200n * POS_SCALE, baseCapacity: 100n * POS_SCALE, takerBuys: 1n, oldPrice: 0n, makerSide: 2n, qty: 1n, mark: POS_SCALE, bandBps: 1_667n,
     makerContracts: 0n, ...over,
   });
-  const working = workingSettings({money: 1_500n * POS_SCALE, depth: U64_MAX, mark: POS_SCALE});
+  const working = workingSettings({money: 1_500n * POS_SCALE, depth: U64_MAX, mark: POS_SCALE, maxOi: 200n * POS_SCALE});
   for (const takerBuys of [0n, 1n]) {
     const makerSide = takerBuys === 1n ? 2n : 1n; // the fill adds to the pool
     for (const mark of [1n, 5n, 6n, 10_000n, POS_SCALE, MAX_PRICE]) {

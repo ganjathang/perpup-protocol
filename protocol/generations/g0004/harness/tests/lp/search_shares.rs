@@ -279,7 +279,7 @@ fn a_planted_fault_stops_the_search() {
             .map_err(|e| e.downcast_ref::<String>().expect("a message").clone())
     };
     // One run is closed by its traders, the market of the other winds down.
-    for (seed, wound_down) in [(2, false), (28, true)] {
+    for (seed, wound_down) in [(2, false), (10, true)] {
         assert_eq!(stops(seed, wound_down, None).expect("no fault is planted").wound_down, wound_down);
         let error = stops(seed, wound_down, Some(Planted::Carry)).expect_err("the lost fraction");
         assert!(error.contains(" asks for ") && error.contains(" shares had "), "{error}");
@@ -321,7 +321,8 @@ fn a_rise_between_opening_and_closing_pays_no_trader() {
         search.world.mark_to(&p, rise * LOW);
         // The pool has room for less at the higher price, so they close in pieces.
         while search.world.contracts(&p, portfolio_of("tom")) > 0 {
-            let room = search.world.line(&p).limit(search.world.pool_equity(&p), rise * LOW);
+            let line = search.world.line(&p);
+            let room = (2 * line.capacity(search.world.pool_equity(&p), rise * LOW)).min(line.limit());
             let piece = room.min(search.world.contracts(&p, portfolio_of("tom")));
             trade(&mut search, "tom", false, true, piece);
             trade(&mut search, "uma", true, true, piece);

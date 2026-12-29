@@ -92,16 +92,16 @@ fn the_time_of_the_settlement_changes_no_fee_and_can_change_the_distance() {
         assert!(always.0 == late.0 && always.0 == end.0, "{fee}: the fees");
         assert!((0..always.1.len()).all(|i| always.1[i] <= late.1[i] && late.1[i] <= end.1[i]), "{fee}: money that waits brings nobody closer to the mark");
         // The third trade, in atoms.
-        let expected = if fee == 1_000 { [22_662, 22_663, 22_663] } else { [22_662; 3] };
+        let expected = if fee == 1_000 { [22_660, 22_663, 22_663] } else { [22_662; 3] };
         assert_eq!([always.1[2], late.1[2], end.1[2]], expected, "{fee}: the distance");
         assert_eq!(always.1 == end.1, fee == 10, "{fee}: all distances");
     }
 }
 
-/// The room of the pool follows the money that it has: while fees wait it can be less than after they are settled, never
-/// more, and it is what the matcher's rule gives for that money.
+/// The price line follows the money that the pool has: fees that wait are not yet in it. The room is the market's
+/// ceiling either way.
 #[test]
-fn waiting_fees_are_not_yet_room_for_positions() {
+fn waiting_fees_are_not_yet_money_for_the_price_line() {
     for fee in FEES {
         let (mut waits, p) = World::graduated_at(fee, 0);
         for user in ["tom", "uma"] { waits.trader(user, 10_000 * USDC); }
@@ -111,18 +111,17 @@ fn waiting_fees_are_not_yet_room_for_positions() {
         let mut settled = waits.clone();
         settled.settles(&p);
         assert_eq!(settled.pool_equity(&p), waits.pool_equity(&p) + waits.waiting(&p).0);
-        let fills = [&mut waits, &mut settled].map(|world| {
-            let (mark, money, held) = (world.mark(&p), world.pool_equity(&p), world.contracts(&p, p.portfolio));
-            let room = world.line(&p).limit(money, mark) - held;
-            world.trade(&p, "uma", true, false, 10 * world.capacity(&p));
-            assert_eq!(world.contracts(&p, portfolio_of("uma")), room, "{fee}");
+        let quantity = waits.capacity(&p) / 2;
+        let prices = [&mut waits, &mut settled].map(|world| {
+            world.trade(&p, "uma", true, false, quantity);
+            assert_eq!(world.contracts(&p, portfolio_of("uma")), quantity, "{fee}");
             // The money that the pool has carries the position: its margins are met, without the fees that wait.
             world.refresh(&p, p.portfolio);
             assert!(world.pool_equity(&p) > world.u(p.portfolio, pfl::IM) * 4, "{fee}");
-            room
+            world.u(p.matcher, 16)
         });
-        println!("[measure] {fee} basis points: room {} while the fees wait, {} after", fills[0], fills[1]);
-        if fee == 1_000 { assert!(fills[0] < fills[1]); } else { assert!(fills[0] <= fills[1]); }
+        println!("[measure] {fee} basis points: {} while the fees wait, {} after", prices[0], prices[1]);
+        if fee == 1_000 { assert!(prices[0] > prices[1]); } else { assert!(prices[0] >= prices[1]); }
     }
 }
 

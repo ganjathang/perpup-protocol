@@ -77,25 +77,36 @@ impl World {
         self.executes(p, request);
         assert!(self.tokens(quote_of("alice")) > before, "nothing was free to pay");
     }
-}
-
-/// The room of a close is twice the capacity at the mark, and at most `maxOi`: after a rise as after a
-/// fall, part of the free money stays free.
-#[test]
-fn a_handover_leaves_free_money_at_every_price() {
-    // 99_990_000 is the top of the FEED's band.
-    for price in [GRADUATION, 2 * GRADUATION, 9 * GRADUATION / 2, 15 * GRADUATION / 2, 99_990_000] {
-        let (mut world, p, asked, capacity) = World::handed_over(price);
-        let room = (2 * capacity).min(2 * world.capacity(&p));
-        println!("price {price}: asked {asked}, capacity {capacity}, taken {}", world.pool_holds(&p));
-        assert_eq!(world.pool_holds(&p), asked.min(room), "price {price}");
-        world.pays_a_redemption(&p);
+    /// The same request with no money free: it pays nothing, and the shares are the owner's again.
+    #[track_caller]
+    fn gets_its_shares_back(&mut self, p: &Pool) {
+        self.refresh(p, p.portfolio);
+        let shares = self.held(p, "alice");
+        let request = self.requests_redemption(p, &redemption("alice", shares));
+        let before = self.tokens(quote_of("alice"));
+        self.priced_round(p);
+        self.executes(p, request);
+        assert_eq!((self.tokens(quote_of("alice")), self.tokens(p.share_escrow), self.held(p, "alice")), (before, 0, shares));
     }
 }
 
-/// A position that stands above the new ceiling after a rise takes nothing more, and can still be reduced.
+/// The room of a close is `maxOi`, the market's ceiling: after a rise as after a fall the pool takes the whole handover.
+/// A redemption is paid from what the position leaves free; after a large rise that is nothing, and the shares go back.
 #[test]
-fn above_the_ceiling_a_close_is_refused_and_a_reducing_fill_works() {
+fn a_handover_is_taken_whole_and_a_redemption_gets_its_shares_back_without_free_money() {
+    // 99_990_000 is the top of the FEED's band.
+    for (price, pays) in [(GRADUATION, true), (2 * GRADUATION, true), (9 * GRADUATION / 2, false), (15 * GRADUATION / 2, false), (99_990_000, false)] {
+        let (mut world, p, asked, capacity) = World::handed_over(price);
+        println!("price {price}: asked {asked}, capacity {capacity}, taken {}", world.pool_holds(&p));
+        assert_eq!(world.pool_holds(&p), asked, "price {price}");
+        if pays { world.pays_a_redemption(&p); } else { world.gets_its_shares_back(&p); }
+    }
+}
+
+/// A position that stands far above the pool's capacity after a rise still grows with a close, up to the ceiling, and can
+/// be reduced.
+#[test]
+fn above_the_capacity_a_close_is_taken_and_a_reducing_fill_works() {
     let (mut world, p, ..) = World::handed_over(GRADUATION);
     let held = world.pool_holds(&p);
     world.moves_to(&p, 4 * GRADUATION);
@@ -105,7 +116,10 @@ fn above_the_ceiling_a_close_is_refused_and_a_reducing_fill_works() {
     world.mark_checked(&p);
     let more = world.ix_trade(&p, "cat", false, true, small);
     let out = send(&mut world.clone(), &[&wallet("cat")], &[compute_limit(1_400_000), more]);
-    assert!(!out.accepted && out.error.contains("Custom(114)"), "{}", out.error);
+    assert!(out.accepted, "{}", out.error);
+    world.trade(&p, "cat", false, true, small);
+    assert_eq!(world.pool_holds(&p), held + small);
+    let held = held + small;
     world.trade(&p, "ben", true, true, held / 2);
     assert_eq!(world.pool_holds(&p), held - held / 2);
 }

@@ -26,8 +26,9 @@ abbrev INVENTORY_DEN : UInt64 := 15
 
 /-! ### Working values of the settings
 
-The program takes these as arguments of `Init` and does not read the four numbers below. They will be calibrated.
-The fifth setting, the capacity at the time of `Init`, is computed by whoever sets the pool up. -/
+The program takes these as arguments of `Init` and does not read the three numbers below. They will be calibrated.
+The other settings are set by whoever sets the pool up: `maxOi` is the market's ceiling per side, and the capacity at
+the time of `Init` comes from the pool's money. -/
 
 /-- Half-spread, in basis points of the mark. -/
 abbrev HALF_SPREAD_BPS : UInt64 := 20
@@ -35,8 +36,6 @@ abbrev HALF_SPREAD_BPS : UInt64 := 20
 abbrev SKEW_BPS : UInt64 := 3
 /-- How much it grows per capacity at `Init` above the capacity (per the capacity, where that is larger). -/
 abbrev ABOVE_CAPACITY_SLOPE_BPS : UInt64 := 800
-/-- The largest position the pool is ever quoted into, in capacities at the time of `Init`. -/
-abbrev MAX_OI_CAPACITIES : UInt64 := 2
 
 /-- What `Init` accepts. The slope above the capacity is at least the one below it, and not 0; neither is the capacity
 at `Init`. -/
@@ -89,11 +88,11 @@ contracts. -/
 structure Reach where
   (limit knee : UInt64)
 
-/-- **The limit and the knee, for every fill that adds**: `min(maxOi, 2 cap)` and `min(cap, maxOi / 2)`. The knee is half
-the limit, so the upper half of the room is the steep one also where money or a lower mark has raised the capacity above
-`maxOi / 2`. `cap` is at most `MAX_OI`, so its double fits. -/
+/-- **The limit and the knee, for every fill that adds**: `maxOi` and `min(cap, maxOi)`. The limit is the market's own
+ceiling, so the pool takes over every position that the market can hold. The knee follows the money: more of it moves the
+steep part of the price line further out. -/
 @[inline] def reach (cap maxOi : UInt64) : Reach :=
-  ⟨Math.select64 (cap + cap <= maxOi) (cap + cap) maxOi, Math.select64 (cap <= maxOi / 2) cap (maxOi / 2)⟩
+  ⟨maxOi, Math.select64 (cap <= maxOi) cap maxOi⟩
 
 /-- The most that the mark can be moved against the taker and stay a price in `1 .. MAX_PRICE`. -/
 @[inline] def priceRoom (mark takerBuys : UInt64) : UInt64 :=

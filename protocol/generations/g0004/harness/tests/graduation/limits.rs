@@ -83,7 +83,7 @@ fn an_odd_ceiling_loses_no_contract() {
     let mut world = World::ready_at(PRICE);
     assert_eq!(world.reserves(), 1_000_000);
     let p = world.graduates_at(PRICE);
-    assert_eq!(world.limits(&p), (1_000_000, 668_457, 1_336_914));
+    assert_eq!(world.limits(&p), (1_000_000, 668_457, 1_000_000), "the matcher's ceiling is the market's");
 }
 
 /// At unchanged depth a reservation serves from two thirds to four thirds of its price, rounding aside.
@@ -120,29 +120,29 @@ fn the_policy_bounds_of_the_price_hold_in_both_steps() {
     }
 }
 
-/// The market's ceiling lies between one and two base capacities, and Core takes a quote whole or not at all. An order
-/// above the ceiling, or above what a tight price limit allows, is refused whole; what the client sizes goes through, and
-/// one contract more does not.
+/// The matcher's ceiling is the market's. An order above it is filled up to it; one above what a tight price limit allows
+/// is refused whole; what the client sizes goes through, and one contract more does not.
 #[test]
-fn an_oversized_opening_is_refused_whole_and_the_sized_one_is_filled() {
+fn an_oversized_opening_is_cut_to_the_ceiling_and_the_sized_one_is_filled() {
     let mut world = World::ready_at(PRICE);
     world.reserves();
     let p = world.graduates_at(PRICE);
     let (ceiling, base, most) = world.limits(&p);
-    assert!(base < ceiling && ceiling < most, "{base}, {ceiling}, {most}");
+    assert!(base < ceiling && most == ceiling, "{base}, {ceiling}, {most}");
     let mark = world.word(p.market, 280);
     let alice = world.trader("alice", p, 100_000_000);
     let key = [&wallet("alice")];
     for buys in [true, false] {
-        alice.refused(&world, buys, most);
-        alice.refused(&world, buys, ceiling + 1);
+        let mut over = world.clone();
+        alice.trades(&mut over, buys, false, ceiling + 1);
+        assert_eq!(over.contracts(&p), (ceiling, ceiling), "cut to the ceiling");
         let limit = if buys { mark + mark * 25 / 10_000 } else { mark - mark * 25 / 10_000 };
         let too_dear = |quantity: u64| {
             let out = send(&mut world.clone(), &key, &alice.fill_within(buys, false, quantity, limit));
             assert!(!out.accepted && out.program == "Core" && out.error.contains("InvalidArgument"), "{} from {}", out.error, out.program);
             assert!(out.changed.is_empty(), "a refusal changes nothing");
         };
-        too_dear(most);
+        too_dear(ceiling + 1);
         too_dear(ceiling);
 
         let sized = |limit: Option<u64>| {
@@ -162,8 +162,7 @@ fn an_oversized_opening_is_refused_whole_and_the_sized_one_is_filled() {
     }
 }
 
-/// After a fall of the price the base capacity is above the market's ceiling. Core then ends openings first, and no
-/// close.
+/// After a fall of the price the base capacity is above the market's ceiling. The ceiling ends openings, and no close.
 #[test]
 fn the_market_ceiling_ends_openings_and_never_a_close() {
     let mut world = World::ready_at(PRICE);
@@ -173,11 +172,8 @@ fn the_market_ceiling_ends_openings_and_never_a_close() {
     assert_eq!((ceiling, base), (1_000_000, 1_002_686));
     let alice = world.trader("alice", p, 100_000_000);
     let bob = world.trader("bob", p, 100_000_000);
-    // Core takes a quote whole or not at all.
-    alice.refused(&world, true, base);
-    alice.refused(&world, true, ceiling + 1);
-    alice.trades(&mut world, true, false, ceiling);
-    alice.refused(&world, true, 1);
+    alice.trades(&mut world, true, false, base);
+    refused(&world, &alice.fill(true, false, 1), &[&wallet("alice")], "Matcher", OI_LIMIT);
     assert_eq!(world.contracts(&p), (ceiling, ceiling));
     // Bob takes the other side over from the pool: no contract is added.
     bob.trades(&mut world, false, false, ceiling);
@@ -241,8 +237,7 @@ fn an_order_takes_what_the_taker_hands_over_and_what_the_ceiling_leaves() {
             bob.trades(&mut world, !buys, false, held);
             assert_eq!(world.contracts(&p), (held, held));
             let most = held + (ceiling - held);
-            alice.refused(&world, !buys, most + 1);
-            alice.trades(&mut world, !buys, false, most);
+            alice.trades(&mut world, !buys, false, most + 1);
             assert_eq!(world.contracts(&p), (ceiling, ceiling));
         }
     }

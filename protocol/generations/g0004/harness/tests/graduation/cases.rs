@@ -44,7 +44,7 @@ impl World {
         put(&mut market, 368, &insurance.to_le_bytes());
         assert_eq!(self.data(p.market), market, "market");
         assert_eq!(self.data(p.portfolio), self.portfolio_bytes(&p, &t), "portfolio");
-        assert_eq!(self.data(p.matcher), self.matcher_bytes(&p, &t, market_id), "matcher context");
+        assert_eq!(self.data(p.matcher), self.matcher_bytes(&p, &t, market_id, reserved), "matcher context");
         assert!(!self.exists(p.reserve_receiver), "the receiver is closed");
         for (escrow, mint) in [(p.deposit_escrow, quote()), (p.share_escrow, self.curve(&s).key(crv::SHARES)), (p.release_escrow, quote()), (p.fee_escrow, quote())] {
             assert_eq!(self.data(escrow), token_bytes(mint, p.key, 0));

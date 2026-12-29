@@ -8,7 +8,7 @@
 #[derive(Clone, Copy)]
 struct Terms { price: u64, depth: u64, capital: u64, buffer: u64, slot: u64 }
 
-struct Quantities { risk: u64, ceiling: u64, base: u64, max_oi: u64 }
+struct Quantities { risk: u64, ceiling: u64, base: u64 }
 
 impl Terms {
     fn quantities(&self) -> Quantities {
@@ -18,7 +18,7 @@ impl Terms {
         let ceiling = (notional * 1_000_000 / price).min(10_000_000_000_000);
         let funds = risk.min(u128::from(self.capital));
         let base = (funds * 1_000_000 / (15 * price)).min(10_000_000_000_000);
-        Quantities { risk: risk as u64, ceiling: ceiling as u64, base: base as u64, max_oi: (2 * base).min(10_000_000_000_000) as u64 }
+        Quantities { risk: risk as u64, ceiling: ceiling as u64, base: base as u64 }
     }
 }
 
@@ -43,12 +43,13 @@ impl World {
         words(&mut d, &[(464, market_id), (472, t.price), (480, t.depth), (488, p.number), (528, q.risk), (600, t.slot), (632, q.base)]);
         d
     }
-    fn matcher_bytes(&self, p: &Pool, t: &Terms, market_id: u64) -> Vec<u8> {
+    /// `reserved` is the market's ceiling, which is the matcher's too.
+    fn matcher_bytes(&self, p: &Pool, t: &Terms, market_id: u64, reserved: u64) -> Vec<u8> {
         let q = t.quantities();
         let mut d = vec![0; 232];
         put(&mut d, 0, b"MRET");
         keys(&mut d, &[(56, p.adapter), (144, p.portfolio)]);
-        words(&mut d, &[(176, market_id), (184, q.risk), (192, 20), (200, 3), (208, 800), (216, q.max_oi), (224, q.base)]);
+        words(&mut d, &[(176, market_id), (184, q.risk), (192, 20), (200, 3), (208, 800), (216, reserved), (224, q.base)]);
         d
     }
 }

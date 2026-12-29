@@ -9,28 +9,23 @@ use solana_signer::Signer;
 
 use crate::world::{buy, sell, LOWEST_FEE, Owner, Quote, Settings, World, CORE, MARK, ONE, WORKING};
 
-/// The capacity at a mark of 1 for this money.
-fn capacity(money: u64) -> u64 {
-    money / 15
-}
-
-/// The second fill of one transaction is quoted on the money and the position that the first one left.
+/// The second fill of one transaction is quoted on the money and the position that the first one left: as a fill of its
+/// own transaction would be.
 #[test]
 fn two_fills_in_one_transaction() {
-    // `maxOi` far away, so that the money sets the limit
-    let settings = Settings { max_oi: 1_000 * ONE, ..LOWEST_FEE };
-    let mut alone = World::new(1_500 * ONE, settings);
-    let ann = alone.owner(1_000 * ONE);
+    let mut alone = World::new(1_500 * ONE, LOWEST_FEE);
+    let (ann, bob) = (alone.owner(1_000 * ONE), alone.owner(1_000 * ONE));
     assert_eq!(alone.fill(&ann, buy(120 * ONE)).unwrap().qty, 120 * ONE);
-    let booked = alone.money(alone.pool.portfolio);
-    assert!(booked > 1_500 * ONE, "the spread is booked at once");
+    assert!(alone.money(alone.pool.portfolio) > 1_500 * ONE, "the spread is booked at once");
+    let second = alone.fill(&bob, buy(120 * ONE)).unwrap();
 
-    let mut w = World::new(1_500 * ONE, settings);
+    let mut w = World::new(1_500 * ONE, LOWEST_FEE);
     let (ann, bob) = (w.owner(1_000 * ONE), w.owner(1_000 * ONE));
     let both = [w.fill_ix(&ann, buy(120 * ONE)), w.fill_ix(&bob, buy(120 * ONE))];
     w.send(&both, &[&ann.key, &bob.key]).unwrap();
-    assert_eq!(w.answer().qty, 2 * capacity(booked) - 120 * ONE);
-    assert_eq!(w.position(w.pool.portfolio), -(2 * capacity(booked) as i64));
+    assert_eq!(w.answer(), second);
+    assert_eq!(second.qty, 80 * ONE, "up to the market's ceiling");
+    assert_eq!(w.position(w.pool.portfolio), -(200 * ONE as i64));
 }
 
 /// A repeatable source of choices.
@@ -44,7 +39,7 @@ impl Choices {
 }
 
 /// Many fills of several takers in both directions, with money coming and going and the mark moving: an opening never
-/// takes the pool past twice the capacity that the matcher read or `maxOi`, and one fill never takes it through flat.
+/// takes the pool past `maxOi`, the market's ceiling, and one fill never takes it through flat.
 #[test]
 fn openings_add_up_to_the_limit_only() {
     let mut w = World::new(1_500 * ONE, WORKING);
@@ -75,8 +70,7 @@ fn openings_add_up_to_the_limit_only() {
                     }
                 }
                 let before = w.position(pool);
-                let cap = (w.money(pool) as u128 * ONE as u128 / (15 * w.mark()) as u128) as u64;
-                let limit = (2 * cap).min(WORKING.max_oi);
+                let limit = WORKING.max_oi;
                 match w.fill(taker, ask) {
                     Ok(Quote { qty, .. }) => {
                         let after = w.position(pool);
@@ -103,7 +97,7 @@ fn openings_add_up_to_the_limit_only() {
     assert!(openings > 50 && at_limit > 5, "{openings} openings, {at_limit} at the limit");
 }
 
-/// Money for the market's pots is not the pool's; the capacity moves only with what stays in the pool's portfolio; and
+/// Money for the market's pots is not the pool's; the price line moves only with what stays in the pool's portfolio; and
 /// no other portfolio can stand in for it.
 #[test]
 fn only_the_pools_own_money_counts() {
@@ -112,14 +106,15 @@ fn only_the_pools_own_money_counts() {
     let ann = w.owner(5_000 * ONE);
     let pool = Owner { key: w.pool.key.insecure_clone(), ..w.pool };
     let settings = w.data(w.context)[144..].to_vec();
-    let largest = |w: &mut World| {
+    // what a buy of the whole room would cost now; the world stays as it was
+    let whole = |w: &mut World| {
+        let before = w.svm.clone();
         let q = w.fill(&ann, buy(1_000 * ONE)).unwrap();
-        let held = w.position(w.pool.portfolio).unsigned_abs();
-        w.fill(&ann, sell(held)).unwrap();
-        q.qty
+        w.svm = before;
+        assert_eq!(q.qty, max_oi);
+        q.price
     };
-    let first = largest(&mut w);
-    assert_eq!(first, 2 * capacity(1_500 * ONE));
+    let first = whole(&mut w);
 
     let donor = w.owner(1_000 * ONE);
     for op in [8u8, 24] {
@@ -127,16 +122,14 @@ fn only_the_pools_own_money_counts() {
         w.donate(op, &donor, 100 * ONE);
         assert_eq!(w.money(pool.portfolio), before);
     }
-    let money = w.money(pool.portfolio);
-    assert_eq!(largest(&mut w), 2 * capacity(money));
+    assert_eq!(whole(&mut w), first);
 
     w.deposit(&pool, 1_500 * ONE);
-    let money = w.money(pool.portfolio);
-    assert!(2 * capacity(money) > max_oi);
-    assert_eq!(largest(&mut w), max_oi);
+    let richer = whole(&mut w);
+    assert!(richer < first, "{richer} against {first}");
     w.withdraw(&pool, 2_000 * ONE);
-    let money = w.money(pool.portfolio);
-    assert_eq!(largest(&mut w), 2 * capacity(money));
+    let poorer = whole(&mut w);
+    assert!(poorer > first, "{poorer} against {first}");
 
     // a richer portfolio of somebody else, named as the maker of this matcher account
     let rich = w.owner(100_000 * ONE);
@@ -305,10 +298,10 @@ fn the_whole_room_is_quoted_at_the_lowest_published_price() {
     }
 }
 
-/// More money or a lower mark make the capacity larger, but not the gentle part of the line: the pool offers the
-/// capacity of `Init` at the normal price and as much again at the steep one, and then nothing.
+/// The steep part of the line starts at the capacity: more money or a lower mark move it out, at most to the market's
+/// ceiling, where the room ends.
 #[test]
-fn the_upper_half_of_the_room_stays_the_dear_one() {
+fn the_steep_part_starts_at_the_capacity() {
     for (label, more, mark) in [("as at Init", 0, MARK), ("the money doubled", 1_500 * ONE, MARK), ("the mark halved", 0, MARK / 2),
         ("both", 1_500 * ONE, MARK / 2)] {
         let mut w = World::new(1_500 * ONE, LOWEST_FEE);
@@ -317,11 +310,14 @@ fn the_upper_half_of_the_room_stays_the_dear_one() {
         if more > 0 { w.deposit(&pool, more) }
         w.move_to(mark);
         let start = w.svm.clone();
-        let bps = |tenths: u64| (mark * tenths).div_ceil(100_000);
+        let bps = |hundredths: u64| (mark * hundredths).div_ceil(1_000_000);
         for buys in [false, true] {
             w.svm = start.clone();
             let ask = |units| if buys { buy(units) } else { sell(units) };
-            for (part, tenths) in [("the lower half", 215), ("the upper half", 4_230)] {
+            // at the capacity of `Init`, 100, the upper half is steep, a little less than 423 basis points as the booked
+            // spread has raised the capacity; with a capacity of 200 or more both halves are on the gentle part
+            let halves = if label == "as at Init" { [2_150, 42_291] } else { [2_075, 2_225] };
+            for (part, tenths) in ["the lower half", "the upper half"].into_iter().zip(halves) {
                 let got = w.fill(&ann, ask(100 * ONE)).unwrap();
                 assert_eq!((got.qty, got.price.abs_diff(mark)), (100 * ONE, bps(tenths)), "{label}, buys {buys}: {part}");
             }

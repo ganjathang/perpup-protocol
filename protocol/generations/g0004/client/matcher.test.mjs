@@ -30,39 +30,40 @@ test('a fill pays the average of the price line', () => {
   assert.equal(distance(quote(pool, ask({qty: contracts(20), makerSide: SIDE.short, makerContracts: contracts(20)}))), 6_050n);
 });
 
-test('a fill that adds ends at twice the capacity, or at maxOi where that is less', () => {
+test('a fill that adds ends at maxOi, whatever the pool\'s money and the mark are', () => {
   const held = {makerSide: SIDE.short, makerContracts: contracts(190), qty: contracts(30)};
   // from 0.9 to 1.0 capacities above the knee: 38 + 75 + 0.95 * 200 bps
   assert.deepEqual(quote(pool, ask(held)), {price: mark + 30_300n, qty: contracts(10)});
   assert.equal(quote(pool, ask({...held, makerContracts: contracts(200)})).error, ERROR.oiLimitExceeded);
   assert.equal(quote({...pool, maxOi: contracts(195)}, ask(held)).qty, contracts(5));
   assert.equal(quote({...pool, money: 1n << 62n, depth: 1n << 62n}, ask({qty: contracts(500)})).qty, contracts(200));
-  // at a price of 5 the capacity is 20 contracts, and a reducing fill keeps its own room
+  // at a price of 5 the capacity is 20 contracts, the room stays; a reducing fill keeps its own room
   const dear = {mark: 5n * mark, qty: contracts(500)};
-  assert.equal(quote(pool, ask(dear)).qty, contracts(40));
+  assert.equal(quote(pool, ask(dear)).qty, contracts(200));
   const above = {...dear, makerSide: SIDE.short, makerContracts: contracts(90)};
-  assert.equal(quote(pool, ask(above)).error, ERROR.oiLimitExceeded);
+  assert.equal(quote(pool, ask(above)).qty, contracts(110));
   assert.equal(quote(pool, ask({...above, takerBuys: 0n})).qty, contracts(90));
 });
 
-test('the upper half of the room is the dear one, whatever the pool\'s money and the mark have become', () => {
-  const working = {money: pool.money, depth: pool.depth, ...workingSettings({money: pool.money, depth: pool.depth, mark})};
+test('the steep part of the price line starts at the capacity, and never beyond maxOi', () => {
+  const working = {money: pool.money, depth: pool.depth, ...workingSettings({money: pool.money, depth: pool.depth, mark, maxOi: contracts(200)})};
   const bps = (settings, at, held) => {
     const answer = quote(settings, ask({mark: at, qty: contracts(100), makerSide: held ? SIDE.short : SIDE.flat, makerContracts: held}));
     assert.equal(answer.qty, contracts(100));
     return (answer.price - at) * 10_000n * 10n / at;
   };
-  for (const [settings, at] of [[working, mark], [{...working, money: 2n * pool.money}, mark], [working, mark / 2n],
-    [{...working, money: 10n * pool.money}, mark / 5n]]) {
-    // 20 + 3/2 for the lower half, 20 + 3 + 800/2 for the upper one
-    assert.equal(bps(settings, at, 0n), 215n);
-    assert.equal(bps(settings, at, contracts(100)), 4_230n);
+  // capacity 100: 20 + 3/2 up to it, 20 + 3 + 800/2 behind it. Capacity 200 or more: the knee is at 200, and both
+  // halves of the room are on the gentle line, 20 + 3/4 and 20 + 9/4
+  for (const [settings, at, lower, upper] of [[working, mark, 215n, 4_230n], [{...working, money: 2n * pool.money}, mark, 207n, 222n],
+    [working, mark / 2n, 207n, 222n], [{...working, money: 10n * pool.money}, mark / 5n, 207n, 222n]]) {
+    assert.equal(bps(settings, at, 0n), lower);
+    assert.equal(bps(settings, at, contracts(100)), upper);
     assert.equal(quote(settings, ask({mark: at, makerSide: SIDE.short, makerContracts: contracts(200)})).error, ERROR.oiLimitExceeded);
   }
 });
 
 test('an order is sized to its price limit and to the market\'s ceiling', () => {
-  const working = {money: pool.money, depth: pool.depth, ...workingSettings({money: pool.money, depth: pool.depth, mark})};
+  const working = {money: pool.money, depth: pool.depth, ...workingSettings({money: pool.money, depth: pool.depth, mark, maxOi: contracts(200)})};
   for (const takerBuys of [1n, 0n]) {
     const all = ask({takerBuys, qty: contracts(500)});
     const away = ticks => (takerBuys === 1n ? mark + ticks : mark - ticks);
@@ -98,8 +99,9 @@ test('a fill that reduces the pool pays the half-spread, is cut at flat, and at 
   assert.equal(quote(pool, ask({...held, takerBuys: 1n, oldPrice: 1n})).error, ERROR.oracleStale);
 });
 
-test('with capacity 0 nothing is added', () => {
-  assert.equal(quote({...pool, depth: 0n}, ask({})).error, ERROR.oiLimitExceeded);
+test('with capacity 0 the steep line starts at the first contract', () => {
+  // 38 + 75 + 0.2 * 200 bps
+  assert.deepEqual(quote({...pool, depth: 0n}, ask({})), {price: mark + 15_300n, qty: contracts(40)});
 });
 
 test('a fill that adds is quoted only where its whole distance is a price', () => {
@@ -180,7 +182,7 @@ test('golden vectors', () => {
 });
 
 test('the client takes what Init takes', () => {
-  const good = workingSettings({money: pool.money, depth: pool.depth, mark});
+  const good = workingSettings({money: pool.money, depth: pool.depth, mark, maxOi: contracts(200)});
   assert.equal(good.baseCapacity, contracts(100));
   assert.ok(settingsFit(good));
   for (const bad of [{skew: -1n}, {halfSpread: -1n}, {maxOi: -1n}, {slope: 0n}, {baseCapacity: 0n}, {skew: 801n}]) {
@@ -197,15 +199,15 @@ test('a fill that the pool cannot fund is quoted and still will not go through',
   const market = {imBps: 3_334n, mmBps: 1_667n, feeBps: 10n, minMargin: 1n};
   const taking = ask({takerBuys: 0n});
   const answer = quote({...pool, money: contracts(150)}, taking);
-  assert.equal(answer.qty, contracts(20));
+  assert.equal(answer.qty, contracts(40));
   assert.equal(poolCanFund({capital: 0n, totalLockedMm: 0n}, taking, answer, market), false);
-  assert.equal(poolCanFund({capital: contracts(7), totalLockedMm: 0n}, taking, answer, market), true);
+  assert.equal(poolCanFund({capital: contracts(14), totalLockedMm: 0n}, taking, answer, market), true);
   const reducing = ask({takerBuys: 0n, makerSide: SIDE.short, makerContracts: contracts(10)});
   assert.equal(poolCanFund({capital: 0n, totalLockedMm: 0n}, reducing, quote(pool, reducing), market), true);
 });
 
 test('one fill pays less than a tick per contract more than the same quantity in two', () => {
-  const working = {money: pool.money, depth: pool.depth, ...workingSettings({money: pool.money, depth: pool.depth, mark})};
+  const working = {money: pool.money, depth: pool.depth, ...workingSettings({money: pool.money, depth: pool.depth, mark, maxOi: contracts(200)})};
   for (let held = 0n; held < contracts(200); held += contracts(8) + 3n) {
     for (const first of [1n, 7n, ONE, contracts(30) + 1n]) {
       const row = (qty, makerContracts) => quote(working, ask({qty, makerContracts, makerSide: makerContracts ? SIDE.short : SIDE.flat}));

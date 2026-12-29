@@ -98,9 +98,11 @@ end Val
   let reserved ← loadU64 (← dataAt arr 12) Mkt.maxOi
   SolanaM.require (reserved <= ceiling) errCeiling
   SolanaM.require (reserved >= (ceiling * Policy.RESERVATION_MIN_NUM + (Policy.RESERVATION_MIN_DEN - 1)) / Policy.RESERVATION_MIN_DEN) errCeiling
+  -- the matcher's ceiling is the market's own, so the pool is quoted into every position that the market can hold
+  storeU64 values Val.maxOi reserved
 
-/-- The depth risk, the base capacity `C0` and the matcher's ceiling come from `D`, the price and the
-    pool's cash: the capital that the handover paid, which its record names. -/
+/-- The depth risk and the base capacity `C0` come from `D`, the price and the pool's cash: the capital that the
+    handover paid, which its record names. -/
 @[noinline] def deriveCapacity (c values : Ptr) : SolanaM Unit := do
   let price ← loadU64 values Val.price
   let depth ← loadU64 values Val.depth
@@ -111,7 +113,6 @@ end Val
   SolanaM.require (base != 0) errCapacity
   storeU64 values Val.risk risk
   storeU64 values Val.base base
-  storeU64 values Val.maxOi (min Policy.OI_QUANTITY_MAX (base * Matcher.Policy.MAX_OI_CAPACITIES))
 
 /-- Both receivers were created in this instruction, so they hold exactly what the Curve paid:
     the capital and the buffer of its record. -/
