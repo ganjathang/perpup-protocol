@@ -87,7 +87,7 @@ def addressed (s : SvmState) (i : UInt64) (bump : UInt64) (m : SolanaM (Words ×
 def adapterProgram : Words := (ADAPTER_PROGRAM_0, ADAPTER_PROGRAM_1, ADAPTER_PROGRAM_2, ADAPTER_PROGRAM_3)
 def matcherProgram : Words := (MATCHER_PROGRAM_0, MATCHER_PROGRAM_1, MATCHER_PROGRAM_2, MATCHER_PROGRAM_3)
 def curveProgram : Words := (CURVE_PROGRAM_0, CURVE_PROGRAM_1, CURVE_PROGRAM_2, CURVE_PROGRAM_3)
-def feedProgram : Words := (FEED_PROGRAM_0, FEED_PROGRAM_1, FEED_PROGRAM_2, FEED_PROGRAM_3)
+def priceProgram : Words := (PRICE_PROGRAM_0, PRICE_PROGRAM_1, PRICE_PROGRAM_2, PRICE_PROGRAM_3)
 def named (n : UInt64) : Words := (n, 5, 6, 7)
 
 /-- The accounts that are there before: the payer, the programs, a full curve with its escrows, and a price. The data of
@@ -105,14 +105,18 @@ def given : SvmState :=
   let s := holding s 11 vaultKey quoteMint (named 1) 70
   let s := holding (holding s 25 (named 25) quoteMint (named 24) 1000000000) 26 (named 26) quoteMint (named 24) 60000000
   let s := account (account s 24 0 (named 24) curveProgram curveSize) 27 0 (named 27) (named 2) releaseSize
-  let s := account s 18 0 (named 18) feedProgram priceSize
+  let s := account s 18 0 (named 18) priceProgram priceSize
   let c := base 24 + 88
   let p := base 18 + 88
   let s := putKey (putKey (putKey s (c + Crv.mint) mintKey) (c + Crv.shareMint) (named 9)) (c + Crv.release) (named 27)
   let s := putKey (putKey s (base 27 + 88 + releaseWrapper) programId) (p + Price.feedId) mintKey
+  -- the curve names its price account and was opened with a leverage of 3
+  let s := (putKey s (c + Crv.priceKey) (named 18)).writeU64 (c + Crv.leverage) 3
+  -- the form of a record of the price program
+  let s := ((s.writeU8 (p + 40) 1).writeU32 (p + 89) 0xfffffffa).writeU16 (p + 288) 3
   let s := putWords s [(c, curveMagic), (c + Crv.capitalPaid, 1000000000), (c + Crv.bufferPaid, 50000000), (p, priceMagic),
-    (p + Price.price, 50000000), (p + Price.signedSlot, 990), (p + Price.depthA, 1000000000000), (p + Price.depthB, 1000000000000),
-    (data + 9, 5000), (data + 17, 10), (data + 25, 3)]
+    (p + Price.price, 50000000), (p + Price.signedSlot, 990), (p + Price.settled, 1), (p + 109, Policy.PRICE_TIMING),
+    (p + 117, Policy.PRICE_COUNTS), (c + Crv.target, 1000000000), (data + 9, 5000), (data + 17, 10), (data + 25, 3)]
   -- the address of the curve, from its offer
   let s := putKey s (c + Curve.Crv.offer) mintKey
   let (curve, bump) := match find Curve.curveTag (c + Curve.Crv.offer) (c + Crv.epoch) 2 (base 23 + 8) s with
@@ -298,7 +302,7 @@ def after : SvmState := exit reserved reserving
 
 /-- One slot later. The price is the same. -/
 def graduating : SvmState :=
-  lay ((List.range 30).map (fun i => if i == 12 then (after, base 1) else (given, base (UInt64.ofNat i))) ++
+  lay ((List.range 29).map (fun i => if i == 12 then (after, base 1) else (given, base (UInt64.ofNat i))) ++
     [(old, base 1), (old, base 21)]) { given with slot := 1001 }
 def graduated := quick arr data prog graduating
 def final : SvmState := exit graduated graduating
@@ -313,32 +317,32 @@ def begins (t : SvmState) : Bool :=
 
 /- One line for all, so that the run is made once. Of the nine accounts that are created, all without data at the entry, the
    receiver, 8, is closed again, so `founds` is asked about the other eight. -/
-#guard founds graduated graduating 30 [1] [0, 9, 11, 25, 26] [0, 8, 9, 11, 12, 14, 15, 16, 17, 19, 21, 22, 24, 25, 26]
+#guard founds graduated graduating 29 [1] [0, 9, 11, 25, 26] [0, 8, 9, 11, 12, 14, 15, 16, 17, 19, 21, 22, 24, 25, 26]
   (unborn.erase 8) && graduating.readU64 (base 8 + 80) == 0 && begins final
 
 /-! ### The premises can be met (proved) -/
 
-/-- Thirty accounts without data, the key of account `i` begins with `100 + i`, and the id of the Wrapper. -/
+/-- Twenty-nine accounts without data, the key of account `i` begins with `100 + i`, and the id of the Wrapper. -/
 def words : List (UInt64 × UInt64) :=
-  rows 30 ++ (empty 30 ++ ((List.range 30).flatMap fun k =>
+  rows 29 ++ (empty 29 ++ ((List.range 29).flatMap fun k =>
     let x := 0x400000000 + 0x10000 * UInt64.ofNat k
     [(x + 8, 100 + UInt64.ofNat k), (x + 40, 0), (x + 48, 0), (x + 56, 0), (x + 64, 0)]) ++
     [(prog, 1), (prog + 8, 0), (prog + 16, 0), (prog + 24, 0)])
 
 /-- The premises of `Founding` about the entry state hold together in one memory, with a pool, for the
-    thirty accounts of `Graduate` and for the first ten as those of `ReserveMarket`. Even all thirty differ in their keys from each
+    twenty-nine accounts of `Graduate` and for the first ten as those of `ReserveMarket`. Even all twenty-nine differ in their keys from each
     other, from the pool and from its release escrow. That the program accepts a run from this state is not
     shown here; the `#guard` lines above have accepted runs from other states. -/
-theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 ≤ s.stackSp.toNat ∧ Spaced (roomOf s) s arr 30 ∧
-    Lengths (roomOf s) s arr 30 ∧ readPubkey s prog = wrapperKey ∧ PoolOf wrapperKey tillKey (bank 0 poolKey) ∧
-    Till poolKey (bank 0 tillKey) ∧ Distinct poolKey tillKey ∧ Mute poolKey tillKey s arr prog 30 ∧ Loaded (bank 0) s arr 30 ∧
-    (∀ i j : UInt64, i.toNat < 30 → j.toNat < 30 → nameOf s arr i = nameOf s arr j → i = j) ∧
-    ∀ j : UInt64, j.toNat < 30 → poolKey ≠ nameOf s arr j ∧ tillKey ≠ nameOf s arr j := by
-  have at_ : ∀ i : UInt64, i.toNat < 30 → (still blank words).readU64 (arr + 8 * i) = 0x400000000 + 0x10000 * i :=
+theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 ≤ s.stackSp.toNat ∧ Spaced (roomOf s) s arr 29 ∧
+    Lengths (roomOf s) s arr 29 ∧ readPubkey s prog = wrapperKey ∧ PoolOf wrapperKey tillKey (bank 0 poolKey) ∧
+    Till poolKey (bank 0 tillKey) ∧ Distinct poolKey tillKey ∧ Mute poolKey tillKey s arr prog 29 ∧ Loaded (bank 0) s arr 29 ∧
+    (∀ i j : UInt64, i.toNat < 29 → j.toNat < 29 → nameOf s arr i = nameOf s arr j → i = j) ∧
+    ∀ j : UInt64, j.toNat < 29 → poolKey ≠ nameOf s arr j ∧ tillKey ≠ nameOf s arr j := by
+  have at_ : ∀ i : UInt64, i.toNat < 29 → (still blank words).readU64 (arr + 8 * i) = 0x400000000 + 0x10000 * i :=
     listed_row fun k => GraduationProofs.word (by revert k; decide +kernel) (by revert k; decide +kernel) (by decide +kernel)
   have sp := (still_keeps blank words).1
-  have fact (o : UInt64) (v : UInt64 → UInt64) (h : ∀ k : Fin 30, (still blank words).readU64 (0x400000000 + 0x10000 *
-      UInt64.ofNat k.val + o) = v (UInt64.ofNat k.val)) (i : UInt64) (li : i.toNat < 30) :
+  have fact (o : UInt64) (v : UInt64 → UInt64) (h : ∀ k : Fin 29, (still blank words).readU64 (0x400000000 + 0x10000 *
+      UInt64.ofNat k.val + o) = v (UInt64.ofNat k.val)) (i : UInt64) (li : i.toNat < 29) :
       (still blank words).readU64 (0x400000000 + 0x10000 * i + o) = v i := by
     have := h ⟨i.toNat, li⟩
     simpa only [UInt64.ofNat_toNat] using this
@@ -366,11 +370,11 @@ theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 �
         GraduationProofs.word (by decide +kernel) (by decide +kernel) (by decide +kernel)]
   have lens : ∀ y, (still blank words).callerSlotOrigDataLens y = some 0 := still_record blank words
   generalize still blank words = s at *
-  have first (i : UInt64) (li : i.toNat < 30) : (nameOf s arr i).w0 = 100 + i := by
+  have first (i : UInt64) (li : i.toNat < 29) : (nameOf s arr i).w0 = 100 + i := by
     unfold nameOf role readPubkey
     rw [at_ i li]
     exact name i li
-  have input : Payment.Input s arr 30 :=
+  have input : Payment.Input s arr 29 :=
     { low := by rw [sp]; decide
       high := by decide
       acc := fun i li => by rw [at_ i li]; exact row_account li
@@ -379,7 +383,7 @@ theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 �
         rcases row_apart li lj with q | q
         · exact .inl q.1
         · exact .inr q.2 }
-  have distinct (i j : UInt64) (li : i.toNat < 30) (lj : j.toNat < 30) (q : s.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * j)) :
+  have distinct (i j : UInt64) (li : i.toNat < 29) (lj : j.toNat < 29) (q : s.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * j)) :
       i = j := by
     rw [at_ i li, at_ j lj] at q
     rcases row_apart li lj with r | r
@@ -387,7 +391,7 @@ theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 �
     · have := congrArg UInt64.toNat q
       have := r.2
       omega
-  have none_ (i : UInt64) (li : i.toNat < 30) : image s (role s arr i) = ⟨⟨0, 0, 0, 0⟩, 0, fun _ => 0⟩ := by
+  have none_ (i : UInt64) (li : i.toNat < 29) : image s (role s arr i) = ⟨⟨0, 0, 0, 0⟩, 0, fun _ => 0⟩ := by
     unfold image role readPubkey
     rw [at_ i li, size i li]
     have e (o : UInt64) : (0x400000000 + 0x10000 * i + 40 + o : UInt64) = 0x400000000 + 0x10000 * i + (40 + o) :=
@@ -395,14 +399,14 @@ theorem founding_met : ∃ (s : SvmState), Laid s arr ∧ Ten s arr ∧ 21000 �
     rw [own0 i li, e 8, e 16, e 24, show (40 + 8 : UInt64) = 48 from rfl, show (40 + 16 : UInt64) = 56 from rfl,
       show (40 + 24 : UInt64) = 64 from rfl, own1 i li, own2 i li, own3 i li]
     congr 1
-  have large (i : UInt64) (li : i.toNat < 30) : (100 + i : UInt64).toNat = 100 + i.toNat := by rw [UInt64.toNat_add]; simp; omega
-  have other (i : UInt64) (li : i.toNat < 30) : poolKey ≠ nameOf s arr i ∧ tillKey ≠ nameOf s arr i := by
+  have large (i : UInt64) (li : i.toNat < 29) : (100 + i : UInt64).toNat = 100 + i.toNat := by rw [UInt64.toNat_add]; simp; omega
+  have other (i : UInt64) (li : i.toNat < 29) : poolKey ≠ nameOf s arr i ∧ tillKey ≠ nameOf s arr i := by
     constructor <;> intro q <;> have q := congrArg UInt64.toNat ((congrArg Pubkey.w0 q).trans (first i li)) <;> rw [large i li] at q
     · have : (poolKey.w0).toNat = 2 := rfl
       omega
     · have : (tillKey.w0).toNat = 3 := rfl
       omega
-  have ten {i : UInt64} (l : i.toNat < 10) : i.toNat < 30 := by omega
+  have ten {i : UInt64} (l : i.toNat < 10) : i.toNat < 29 := by omega
   refine ⟨s, ⟨⟨input, distinct⟩, by rw [sp]; decide, by rw [sp]; decide⟩,
     ⟨⟨input.low, by decide, fun i l => input.acc i (ten l), fun i j l l' => input.apart i j (ten l) (ten l')⟩,
       fun i j l l' => distinct i j (ten l) (ten l'), by rw [sp]; decide, by rw [sp]; decide⟩, by rw [sp]; decide,

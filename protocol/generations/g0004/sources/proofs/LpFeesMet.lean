@@ -77,22 +77,22 @@ theorem met_housed (b : Block r block) (stack : 3104 ≤ r.stackSp.toNat) (house
   exact fun i m j l => housed.beside _ _ (mine i m) (mine j l)
 
 /-- The premises behind the claim or the refresh, for an instruction that has written only stack before. -/
-theorem met_opened (i : Input s block 13) (us : Uses k s z) (hs : settingOf z = settingOf s) (o : Opened block z r)
-    (stack : k + 3504 ≤ s.stackSp.toNat) (housed : Housed room K s) (mine : ∀ j : UInt64, j.toNat < 13 → K (role s block j))
+theorem met_opened (i : Input s block 12) (us : Uses k s z) (hs : settingOf z = settingOf s) (o : Opened block z r)
+    (stack : k + 3504 ≤ s.stackSp.toNat) (housed : Housed room K s) (mine : ∀ j : UInt64, j.toNat < 12 → K (role s block j))
     (kp : KeyApart s block 0 [2, 3, 6, 8]) (km : KeyApart s block 2 [3, 6, 8]) (kf : KeyApart s block 3 [2, 6, 8])
     (run : settleFees block (role s block 0 + 88) r = .ok () t) : Met room block (role s block 0 + 88) r t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have q := us.room; have q' := o.ran.room
-  have ez (j : UInt64) (l : j.toNat < 13) : acct z block j = role s block j := i.same us.ran j l
+  have ez (j : UInt64) (l : j.toNat < 12) : acct z block j = role s block j := i.same us.ran j l
   have hz := housed.uses us hs (by omega)
   have mz (j : UInt64) (m : j ∈ used) : K (acct z block j) := by rw [ez j (used_small j m)]; exact mine j (used_small j m)
   have l := o.lets room K hz mz
   have all := us.ran.trans o.ran
-  have er (j : UInt64) (l : j.toNat < 13) : acct r block j = role s block j := i.same all j l
-  have name (j : UInt64) (lj : j.toNat < 13) : readPubkey r (role s block j + 8) = readPubkey s (role s block j + 8) :=
+  have er (j : UInt64) (l : j.toNat < 12) : acct r block j = role s block j := i.same all j l
+  have name (j : UInt64) (lj : j.toNat < 12) : readPubkey r (role s block j + 8) = readPubkey s (role s block j + 8) :=
     (l.names _ (mine j lj)).trans (us.name (near (i.acc j lj) (by omega)).1 (by decide))
-  have move {x : UInt64} {js : List UInt64} (lx : x.toNat < 13) (lj : js.all (fun j => decide (j.toNat < 13)) = true)
+  have move {x : UInt64} {js : List UInt64} (lx : x.toNat < 12) (lj : js.all (fun j => decide (j.toNat < 12)) = true)
       (h : KeyApart s block x js) : KeyApart r block x js := fun j m => by
     have lj := LpTerminal.small lj j m
     rw [show r.readU64 (block + 8 * x) = _ from er x lx, show r.readU64 (block + 8 * j) = _ from er j lj, name x lx, name j lj]
@@ -104,7 +104,7 @@ theorem met_opened (i : Input s block 13) (us : Uses k s z) (hs : settingOf z = 
     (move (by decide) (by decide) km) (move (by decide) (by decide) kf) run
 
 /-- The same for an instruction whose block begins at its account 1. -/
-theorem met_behind (i : Input s arr n) (more : 14 ≤ n) (spaced : Spaced room s arr n) (lens : Lengths room s arr n)
+theorem met_behind (i : Input s arr n) (more : 13 ≤ n) (spaced : Spaced room s arr n) (lens : Lengths room s arr n)
     (us : Uses k s z) (hs : settingOf z = settingOf s) (o : Opened (arr + 8) z r) (stack : k + 3504 ≤ s.stackSp.toNat)
     (kp : KeyApart s arr 1 [3, 4, 7, 9]) (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
     (run : settleFees (arr + 8) (role s arr 1 + 88) r = .ok () t) : Met room (arr + 8) (role s arr 1 + 88) r t := by
@@ -161,6 +161,7 @@ def executePricedWith (fees : Hole) (arr way r clock : UInt64) : SolanaM Unit :=
   let kind ← loadU8 r Req.kind
   SolanaM.require (priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot) (← loadU64 r Req.requestTime)) errNoRound
   checkValuation block clock 0 true
+  if kind == 0 then SolanaM.require ((← loadU64 e Price.settled) == 1) errEvidence
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
   refreshPool block 0
   fees block (← dataAt arr 1)
@@ -182,11 +183,11 @@ def redeemResolvedWith (fees : Hole) (arr data program : UInt64) : SolanaM Unit 
   readValues block v
   let pay ← terminalPayment data v
   let holder ← acc arr 0
-  let dest ← acc arr 15
+  let dest ← acc arr 14
   let mint ← acc arr 2
   SolanaM.require (← usable dest (← acc arr 10) (AccountView.keyPtr holder)) errDestination
   let shares ← loadU64 data 1
-  tokenBurn (← acc arr 11) (← acc arr 14) mint holder shares
+  tokenBurn (← acc arr 11) (← acc arr 13) mint holder shares
   SolanaM.require ((← loadU64 v PoolVal.total) - (← supply mint) == shares) errAccounting
   withdraw block v dest pay
 
@@ -221,8 +222,8 @@ section
 variable {room : UInt64 → Nat} {fees : Hole} {s t : SvmState} {arr data program : UInt64}
 
 /-- **`RedeemResolved`** calls `settleFees` where its premises hold. -/
-theorem terminal_meets (a : Agrees room fees) (i : Input s arr 16) (stack : 8192 ≤ s.stackSp.toNat)
-    (spaced : Spaced room s arr 16) (lens : Lengths room s arr 16) (kp : KeyApart s arr 1 [3, 4, 7, 9])
+theorem terminal_meets (a : Agrees room fees) (i : Input s arr 15) (stack : 8192 ≤ s.stackSp.toNat)
+    (spaced : Spaced room s arr 15) (lens : Lengths room s arr 15) (kp : KeyApart s arr 1 [3, 4, 7, 9])
     (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9]) (run : redeemResolved arr data program s = .ok () t) :
     redeemResolvedWith fees arr data program s = .ok () t := by
   rw [holes.2.2.1] at run
@@ -230,14 +231,14 @@ theorem terminal_meets (a : Agrees room fees) (i : Input s arr 16) (stack : 8192
   obtain ⟨rfl, us, hs, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
   have q := us.room
   have b := LpTerminal.block_of ((behind i (by decide)).1.keep us.ran)
-  have e (j : UInt64) (l : j.toNat < 13) : acct z (arr + 8) j = role s arr (j + 1) :=
+  have e (j : UInt64) (l : j.toNat < 12) : acct z (arr + 8) j = role s arr (j + 1) :=
     ((behind i (by decide)).1.same us.ran j l).trans ((behind i (by decide)).2 j l)
   exact met_behind i (by decide) spaced lens us hs (claim_opened b (by omega) (by rw [e _ (by decide), e _ (by decide)]; exact known)
     late cl) (by omega) kp km kf sf
 
 /-- **`RecoverOrphan`** calls `settleFees` where its premises hold. -/
-theorem orphan_meets (a : Agrees room fees) (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat)
-    (spaced : Spaced room s arr 13) (lens : Lengths room s arr 13) (kp : KeyApart s arr 0 [2, 3, 6, 8])
+theorem orphan_meets (a : Agrees room fees) (i : Input s arr 12) (stack : 8192 ≤ s.stackSp.toNat)
+    (spaced : Spaced room s arr 12) (lens : Lengths room s arr 12) (kp : KeyApart s arr 0 [2, 3, 6, 8])
     (km : KeyApart s arr 2 [3, 6, 8]) (kf : KeyApart s arr 3 [2, 6, 8]) (run : recoverOrphan arr program s = .ok () t) :
     recoverOrphanWith fees arr program s = .ok () t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -272,8 +273,8 @@ theorem orphan_meets (a : Agrees room fees) (i : Input s arr 13) (stack : 8192 �
 
 /-- One account written into the block, and another way to go on behind it. -/
 theorem put_under {β : Type} {z : SvmState} {b o i : UInt64} {x : β} {m : List (UInt64 × UInt64)} {f g : Unit → SolanaM β}
-    (h : LpPassing.Filling s arr b z m) (inp : Input s arr 10) (e : b.toNat + 104 = s.stackSp.toNat) (l : i.toNat < 10)
-    (d : o.toNat + 8 ≤ 104 ∧ ∀ e ∈ m, e.1.toNat + 8 ≤ 104 ∧ (e.1.toNat + 8 ≤ o.toNat ∨ o.toNat + 8 ≤ e.1.toNat))
+    (h : LpPassing.Filling s arr b z m) (inp : Input s arr 10) (e : b.toNat + 96 = s.stackSp.toNat) (l : i.toNat < 10)
+    (d : o.toNat + 8 ≤ 96 ∧ ∀ e ∈ m, e.1.toNat + 8 ≤ 96 ∧ (e.1.toNat + 8 ≤ o.toNat ∨ o.toNat + 8 ≤ e.1.toNat))
     (run : (acc arr i >>= fun a => storeU64 b o a >>= f) z = .ok x t)
     (k : ∀ y, LpPassing.Filling s arr b y ((o, i) :: m) → f () y = .ok x t → g () y = .ok x t) :
     (acc arr i >>= fun a => storeU64 b o a >>= g) z = .ok x t := by
@@ -295,7 +296,7 @@ theorem fees_meets (a : Agrees room fees) (i : Input s arr 10) (own : Near s pro
     (spaced : Spaced room s arr 10) (lens : Lengths room s arr 10) (kp : KeyApart s arr 0 [1, 2, 4, 6])
     (km : KeyApart s arr 1 [2, 4, 6]) (kf : KeyApart s arr 2 [1, 4, 6]) (run : settleFeesAlone arr program s = .ok () t) :
     settleFeesAloneWith fees arr program s = .ok () t := by
-  have size : Blk.size.toNat = 104 := rfl
+  have size : Blk.size.toNat = 96 := rfl
   rw [holes.1] at run
   refine under run fun b s0 al go => ?_
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by omega)
@@ -320,8 +321,8 @@ theorem fees_meets (a : Agrees room fees) (i : Input s arr 10) (own : Near s pro
 
 /-- **`ExecuteLpRequest`** calls `settleFees` where its premises hold, for a deposit and for a redemption. A priced run
     calls it before it decides, also if it then returns the asset; only the return without a price does not. -/
-theorem request_meets (a : Agrees room fees) (i : Input s arr 20) (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat)
-    (spaced : Spaced room s arr 20) (lens : Lengths room s arr 20) (kp : KeyApart s arr 1 [3, 4, 7, 9])
+theorem request_meets (a : Agrees room fees) (i : Input s arr 19) (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat)
+    (spaced : Spaced room s arr 19) (lens : Lengths room s arr 19) (kp : KeyApart s arr 1 [3, 4, 7, 9])
     (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9]) (run : executeLpRequest arr program s = .ok () t) :
     executeLpRequestWith fees arr program s = .ok () t := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -363,13 +364,19 @@ theorem request_meets (a : Agrees room fees) (i : Input s arr 20) (own : Near s 
     obtain rfl := (reads cv).symm
     by_cases k : (kind == 0) = true
     · rw [ite_eq_left k] at go ⊢
+      refine under go fun _ _ l0 go => under go fun _ _ rq0 go => ?_
+      obtain rfl := (load64_ok.mp l0).2.symm
+      obtain rfl := (require_ok.mp rq0).2.symm
+      dsimp only at go ⊢
+      rw [ite_eq_left k] at go ⊢
       refine under go fun _ _ ac go => under go fun _ _ l6 go => under go fun _ _ od go => under go fun _ _ rq' go => ?_
       obtain rfl := (acc_ok.mp ac).2.symm
       obtain rfl := (load64_ok.mp l6).2.symm
       obtain rfl := (reads od).symm
       obtain rfl := (require_ok.mp rq').2.symm
       exact hole us hz go
-    · rw [ite_eq_right k] at go ⊢
+    · dsimp only at go ⊢
+      rw [ite_eq_right k, ite_eq_right k] at go ⊢
       exact hole us hz go
 end
 

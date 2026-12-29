@@ -27,8 +27,7 @@ instance (a b c d : UInt64) : Reads (seePlace a b c d) := by only_reads [seePlac
 instance (a : UInt64) : Reads (poolPlace a) := by only_reads [poolPlace]
 instance (a b : UInt64) : Reads (legAt a b) := by only_reads [legAt]
 instance (a : UInt64) : Reads (holdsPosition a) := by only_reads [holdsPosition]
-instance (a b : UInt64) : Reads (limitIsArmed a b) := by only_reads [limitIsArmed]
-instance (a b c : UInt64) : Reads (evidenceUsable a b c) := by only_reads [evidenceUsable]
+instance (a b : UInt64) : Reads (evidenceUsable a b) := by only_reads [evidenceUsable]
 instance (a b : UInt64) : Reads (overdue a b) := by only_reads [overdue]
 instance (a b c : UInt64) (d : Bool) : Reads (checkValuation a b c d) := by only_reads [checkValuation]
 
@@ -48,98 +47,38 @@ theorem capital_ok {a v : UInt64} {s t : SvmState} (h : capital a s = .ok v t) :
 
 /-! ### Accepted evidence -/
 
-/-- The round in the price account whose data is at `e` is the one of the reference at `f`, it is recent by
-    its time and by its signed slot at the slot and time of the clock at `c`, and no movement limit is
-    armed. -/
-structure Usable (s : SvmState) (e f c : UInt64) : Prop where
-  digest : s.readU64 (e + Price.digest) = s.readU64 (f + Ref.digest) ∧
-    s.readU64 (e + 8 + Price.digest) = s.readU64 (f + 8 + Ref.digest) ∧
-    s.readU64 (e + 16 + Price.digest) = s.readU64 (f + 16 + Ref.digest)
-  round : s.readU64 (e + Price.publishTime) = s.readU64 (f + Ref.time)
+/-- The publication in the price account whose data is at `e` is recent by its time and by its signed slot at the slot and time of
+    the clock at `c`. -/
+structure Usable (s : SvmState) (e c : UInt64) : Prop where
   time : timeUsable (s.readU64 (e + Price.publishTime)) (s.readU64 (c + 32)) = true
   slot : slotUsable (s.readU64 (e + Price.signedSlot)) (s.readU64 (c + 0)) = true
-  notArmed : limitArmed (s.readU8 (f + Ref.armed)).toUInt64 (s.readU64 (f + Ref.armedAt)) (s.readU64 (c + 32)) = false
 
-theorem usable_ok {price mintRef clock : UInt64} {s t : SvmState} (h : evidenceUsable price mintRef clock s = .ok true t) :
-    Usable s (AccountView.dataPtr price) (AccountView.dataPtr mintRef) clock := by
-  unfold evidenceUsable limitIsArmed at h
+theorem usable_ok {price clock : UInt64} {s t : SvmState} (h : evidenceUsable price clock s = .ok true t) :
+    Usable s (AccountView.dataPtr price) clock := by
+  unfold evidenceUsable at h
   generalize AccountView.dataPtr price = e at h ⊢
-  generalize AccountView.dataPtr mintRef = f at h ⊢
-  have no {u v : SvmState} (x : (pure false : SolanaM Bool) u = .ok true v) : False := by
-    have := (pure_ok.mp x).1
-    exact Bool.noConfusion this
-  obtain ⟨d0, _, o, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := load64_ok.mp o
-  obtain rfl := e.symm
-  obtain ⟨r0, _, o, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := load64_ok.mp o
-  obtain rfl := e.symm
-  split at h
-  · exact (no h).elim
-  rename_i g0
-  obtain ⟨d1, _, o, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := load64_ok.mp o
-  obtain rfl := e.symm
-  obtain ⟨r1, _, o, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := load64_ok.mp o
-  obtain rfl := e.symm
-  split at h
-  · exact (no h).elim
-  rename_i g1
-  obtain ⟨d2, _, o, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := load64_ok.mp o
-  obtain rfl := e.symm
-  obtain ⟨r2, _, o, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := load64_ok.mp o
-  obtain rfl := e.symm
-  split at h
-  · exact (no h).elim
-  rename_i g2
   obtain ⟨published, _, o, h⟩ := bind_ok.mp h
   obtain ⟨rfl, e⟩ := load64_ok.mp o
   obtain rfl := e.symm
-  obtain ⟨known, _, o, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := load64_ok.mp o
-  obtain rfl := e.symm
-  split at h
-  · exact (no h).elim
-  rename_i g3
   obtain ⟨now, _, o, h⟩ := bind_ok.mp h
   obtain ⟨rfl, e⟩ := load64_ok.mp o
   obtain rfl := e.symm
   split at h
-  · exact (no h).elim
-  rename_i g4
+  · exact Bool.noConfusion (pure_ok.mp h).1
+  rename_i g
   obtain ⟨signed, _, o, h⟩ := bind_ok.mp h
   obtain ⟨rfl, e⟩ := load64_ok.mp o
   obtain rfl := e.symm
   obtain ⟨slot, _, o, h⟩ := bind_ok.mp h
   obtain ⟨rfl, e⟩ := load64_ok.mp o
   obtain rfl := e.symm
-  split at h
-  · exact (no h).elim
-  rename_i g5
-  obtain ⟨armed, _, o, h⟩ := bind_ok.mp h
-  obtain ⟨flag, _, o1, o⟩ := bind_ok.mp o
-  obtain ⟨rfl, e⟩ := load8_ok.mp o1
-  obtain rfl := e.symm
-  obtain ⟨at', _, o2, o⟩ := bind_ok.mp o
-  obtain ⟨rfl, e⟩ := load64_ok.mp o2
-  obtain rfl := e.symm
-  obtain ⟨now', _, o3, o⟩ := bind_ok.mp o
-  obtain ⟨rfl, e⟩ := load64_ok.mp o3
-  obtain rfl := e.symm
-  obtain ⟨rfl, e⟩ := pure_ok.mp o
-  obtain rfl := e.symm
-  have quiet := (pure_ok.mp h).1
-  exact ⟨⟨by simpa using g0, by simpa using g1, by simpa using g2⟩, by simpa using g3, by simpa using g4,
-    by simpa using g5, by simpa using quiet.symm⟩
+  exact ⟨by simpa using g, (pure_ok.mp h).1.symm⟩
 
 /-- **What an accepted valuation at a price has checked**: the evidence, and for a pool with a position that
     the market's mark is the price shown. -/
 theorem valuation_ok {block clock : UInt64} {s t : SvmState} (h : checkValuation block clock 0 true s = .ok () t) :
     t = s
-    ∧ Usable s (AccountView.dataPtr (s.readU64 (block + 8 * Blk.price))) (AccountView.dataPtr (s.readU64 (block + 8 * Blk.mintRef))) clock
+    ∧ Usable s (AccountView.dataPtr (s.readU64 (block + 8 * Blk.price))) clock
     ∧ ∀ positioned u, holdsPosition block s = .ok positioned u → positioned ≠ 0 →
         s.readU64 (AccountView.dataPtr (s.readU64 (block + 8 * Blk.market)) + Mkt.markPrice)
           = s.readU64 (AccountView.dataPtr (s.readU64 (block + 8 * Blk.price)) + Price.price) := by
@@ -153,9 +92,6 @@ theorem valuation_ok {block clock : UInt64} {s t : SvmState} (h : checkValuation
   subst e
   have c : ((0 : UInt64) == 0 && (true || positioned != 0)) = true := by simp
   rw [ite_eq_left c] at h
-  obtain ⟨ref, _, o, h⟩ := bind_ok.mp h
-  obtain ⟨rfl, e⟩ := acc_ok o
-  obtain rfl := e.symm
   obtain ⟨usable, _, evidence, h⟩ := bind_ok.mp h
   have e := reads evidence
   subst e
@@ -198,6 +134,9 @@ structure Priced (arr way r clock v : UInt64) (s a b c d t : SvmState) : Prop wh
   settled : ∃ p, dataAt arr 1 b = .ok p b ∧ settleFees (arr + 8) p b = .ok () c
   read : readValues (arr + 8) v c = .ok () d
   executed : (if s.readU8 (r + Req.kind) == 0 then executeDeposit arr way r v else executeRedemption arr way r v) d = .ok () t
+  /-- A deposit is executed at a settled price only. -/
+  steady : (s.readU8 (r + Req.kind) == 0) = true →
+    s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 * 5)) + Price.settled) = 1
 
 theorem priced_ok {arr way r clock : UInt64} {s t : SvmState} (h : executePriced arr way r clock s = .ok () t) :
     ∃ v a b c d, Priced arr way r clock v s a b c d t := by
@@ -238,7 +177,15 @@ theorem priced_ok {arr way r clock : UInt64} {s t : SvmState} (h : executePriced
     simpa only [r64] using good
   split at h
   all_goals rename_i k
-  · obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+  · obtain ⟨settled, _, o, h⟩ := bind_ok.mp h
+    obtain ⟨rfl, e⟩ := load64_ok.mp o
+    obtain rfl := e.symm
+    obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+    obtain ⟨one, e⟩ := require_ok.mp o
+    obtain rfl := e.symm
+    have steady : s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 * 5)) + Price.settled) = 1 := by
+      simpa only [r64] using eq_of_beq one
+    obtain ⟨_, _, o, h⟩ := bind_ok.mp h
     obtain rfl := (reads o).symm
     obtain ⟨_, _, o, h⟩ := bind_ok.mp h
     obtain rfl := (reads o).symm
@@ -251,23 +198,22 @@ theorem priced_ok {arr way r clock : UInt64} {s t : SvmState} (h : executePriced
     obtain rfl := (reads pool).symm
     obtain ⟨_, c, fees, h⟩ := bind_ok.mp h
     obtain ⟨_, d, values, h⟩ := bind_ok.mp h
-    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_left k]; exact h⟩
+    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_left k]; exact h, fun _ => steady⟩
   · obtain ⟨_, b, fresh, h⟩ := bind_ok.mp h
     obtain ⟨p, _, pool, h⟩ := bind_ok.mp h
     obtain rfl := (reads pool).symm
     obtain ⟨_, c, fees, h⟩ := bind_ok.mp h
     obtain ⟨_, d, values, h⟩ := bind_ok.mp h
-    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_right k]; exact h⟩
+    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_right k]; exact h, fun z => absurd (by rw [r8]; exact z) k⟩
 
-/-- **An execution prices a request only on current evidence.** The round was posted after the request,
-    and the price account shows the current round of the mint reference, recent by time and by slot, with
-    no movement limit armed; a pool with a position is priced only when the market's mark is that price. -/
+/-- **An execution prices a request only on current evidence.** The publication was posted after the request,
+    and it is recent by time and by slot; a pool with a position is priced only when the market's mark is that price. -/
 theorem executeLpRequest_current {arr way r clock : UInt64} {s t : SvmState} (h : executePriced arr way r clock s = .ok () t) :
     ∃ a : SvmState, a.mem = s.mem
       ∧ priceQualifies (s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 * 5)) + Price.postedSlot))
           (s.readU64 (AccountView.dataPtr (s.readU64 (arr + 8 * 5)) + Price.publishTime))
           (s.readU64 (r + Req.requestSlot)) (s.readU64 (r + Req.requestTime)) = true
-      ∧ Usable a (AccountView.dataPtr (a.readU64 (arr + 8 + 8 * Blk.price))) (AccountView.dataPtr (a.readU64 (arr + 8 + 8 * Blk.mintRef))) clock
+      ∧ Usable a (AccountView.dataPtr (a.readU64 (arr + 8 + 8 * Blk.price))) clock
       ∧ ∀ positioned u, holdsPosition (arr + 8) a = .ok positioned u → positioned ≠ 0 →
           a.readU64 (AccountView.dataPtr (a.readU64 (arr + 8 + 8 * Blk.market)) + Mkt.markPrice)
             = a.readU64 (AccountView.dataPtr (a.readU64 (arr + 8 + 8 * Blk.price)) + Price.price) := by

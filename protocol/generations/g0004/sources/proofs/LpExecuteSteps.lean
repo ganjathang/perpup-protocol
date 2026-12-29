@@ -24,21 +24,21 @@ open PerpUpG0004.LpAccounts (role held)
     order. -/
 structure Returning (s t : SvmState) (arr owed : UInt64) (d y : SvmState) : Prop where
   whole : owed = 0 ∨ owed = askedFor s arr
-  usable : owed ≠ askedFor s arr → Usable s (role s arr 17) (readPubkey s (role s arr 2 + 8)) (readPubkey s (role s arr 15 + 8))
+  usable : owed ≠ askedFor s arr → Usable s (role s arr 16) (readPubkey s (role s arr 2 + 8)) (readPubkey s (role s arr 14 + 8))
   owedFits : (s.readU64 (role s arr 1 + 88 + Pool.owedShares)).toNat + owed.toNat < 2 ^ 64
   waits : askedFor s arr ≤ s.readU64 (role s arr 1 + 88 + Pool.pendingRedeemShares)
-  noted : Noted s d (role s arr 1) (role s arr 14) 0 owed (askedFor s arr)
-  handed : Handing (role s arr 19) (role s arr 2) (role s arr 17) (role s arr 1) (askedFor s arr - owed) d y
-  closed : Closing y t (role s arr 14) (role s arr 15)
+  noted : Noted s d (role s arr 1) (role s arr 13) 0 owed (askedFor s arr)
+  handed : Handing (role s arr 18) (role s arr 2) (role s arr 16) (role s arr 1) (askedFor s arr - owed) d y
+  closed : Closing y t (role s arr 13) (role s arr 14)
 
 /-- **The return of the shares** of a request to redeem: at most one order, to the Token program. -/
-theorem returned_runs {s : SvmState} {arr way : UInt64} (i : Input s arr 20) (p : Party s arr way) (stack : 528 ≤ s.stackSp.toNat)
-    (kind : s.readU8 (role s arr 14 + 88 + Req.kind) ≠ 0) (other : role s arr 14 ≠ role s arr 1) :
+theorem returned_runs {s : SvmState} {arr way : UInt64} (i : Input s arr 19) (p : Party s arr way) (stack : 528 ≤ s.stackSp.toNat)
+    (kind : s.readU8 (role s arr 13 + 88 + Req.kind) ≠ 0) (other : role s arr 13 ≠ role s arr 1) :
     ∃ owed, Runs (giving (role s arr) (askedFor s arr - owed)) (fun t => ∃ d y, Returning s t arr owed d y)
-      (returnAsset arr way (role s arr 14 + 88)) s := by
+      (returnAsset arr way (role s arr 13 + 88)) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high; have h3 := p.low; have h4 := p.high
-  have a (j : UInt64) (l : j.toNat < 20) : Account (role s arr j) := i.acc j l
+  have a (j : UInt64) (l : j.toNat < 19) : Account (role s arr j) := i.acc j l
   unfold returnAsset
   refine Runs.pass fun _ _ l1 => ?_
   obtain ⟨rfl, q⟩ := load8_ok.mp l1
@@ -64,12 +64,12 @@ theorem returned_runs {s : SvmState} {arr way : UInt64} (i : Input s arr 20) (p 
   obtain rfl := q.symm
   rw [p.owner] at good
   rw [ite_eq_right (by simpa using kind)]
-  have d1 : Aside (role s arr 1) (role s arr 14) := i.apart 1 14 (by decide) (by decide)
+  have d1 : Aside (role s arr 1) (role s arr 13) := i.apart 1 13 (by decide) (by decide)
   refine .next fun _ b rec' => ?_
-  have rb := record_ran rec' p.pool p.request (a 1 (by decide)) (a 14 (by decide))
-  obtain ⟨-, fits, waits, eb⟩ := record_ok rec' p.pool p.request (a 1 (by decide)) (a 14 (by decide)) d1 other kind
-  have n : Noted s b (role s arr 1) (role s arr 14) 0 owed (askedFor s arr) := by
-    rw [eb]; exact noted_of s (a 1 (by decide)) (a 14 (by decide)) d1 other
+  have rb := record_ran rec' p.pool p.request (a 1 (by decide)) (a 13 (by decide))
+  obtain ⟨-, fits, waits, eb⟩ := record_ok rec' p.pool p.request (a 1 (by decide)) (a 13 (by decide)) d1 other kind
+  have n : Noted s b (role s arr 1) (role s arr 13) 0 owed (askedFor s arr) := by
+    rw [eb]; exact noted_of s (a 1 (by decide)) (a 13 (by decide)) d1 other
   have q1 := rb.room; have q2 := rb.low
   have sp := congrArg UInt64.toNat n.sp
   have wy (o : UInt64) (l : o.toNat ≤ 24) : (way + o).toNat = way.toNat + o.toNat := plus (by omega)
@@ -77,15 +77,15 @@ theorem returned_runs {s : SvmState} {arr way : UInt64} (i : Input s arr 20) (p 
   have o16 : Way.owner.toNat = 16 := rfl
   have o24 : Way.request.toNat = 24 := rfl
   have w8 := wy Way.pool (by decide); have w16 := wy Way.owner (by decide); have w24 := wy Way.request (by decide)
-  have go := asset_runs (token := role s arr 11) (pool := role s arr 1) (source := role s arr 19) (mint := role s arr 2)
-    (dest := role s arr 17) (amount := askedFor s arr - owed) (way := way) (b := b)
+  have go := asset_runs (token := role s arr 11) (pool := role s arr 1) (source := role s arr 18) (mint := role s arr 2)
+    (dest := role s arr 16) (amount := askedFor s arr - owed) (way := way) (b := b)
     ((rb.r64 (by omega) (by omega)).trans p.token) ((rb.r64 (by omega) (by omega)).trans p.pool) (by omega) (by omega) (by omega)
-    (a 19 (by decide)) (a 2 (by decide)) (a 17 (by decide)) (a 1 (by decide))
+    (a 18 (by decide)) (a 2 (by decide)) (a 16 (by decide)) (a 1 (by decide))
   rw [← List.append_nil (giving _ _)]
   refine .part go.1 fun _ y ey => .done fun _ t et => ⟨b, y, whole, good, fits, waits, n, go.2 _ _ ey, ?_⟩
   have ry := rb.trans (go.2 _ _ ey).ran
   exact ended_ok et ((ry.r64 (by omega) (by omega)).trans p.request) ((ry.r64 (by omega) (by omega)).trans p.owner)
-    (a 14 (by decide)) (a 15 (by decide)) (i.apart 14 15 (by decide) (by decide))
+    (a 13 (by decide)) (a 14 (by decide)) (i.apart 13 14 (by decide) (by decide))
 
 /-! ### The decision -/
 
@@ -123,14 +123,14 @@ def scarce (n burned flags : UInt64) : Bool := decide (burned < n) && flags &&& 
     the shares that would be burned miss a signed bound, or none would be. -/
 def unfilled (s : SvmState) (arr v : UInt64) : Bool :=
   let n := askedFor s arr; let T := s.readU64 (v + PoolVal.total); let E := s.readU64 (v + PoolVal.equity)
-  let Q := s.readU64 (v + PoolVal.available); let flags := (s.readU8 (role s arr 14 + 88 + Req.flags)).toUInt64
+  let Q := s.readU64 (v + PoolVal.available); let flags := (s.readU8 (role s arr 13 + 88 + Req.flags)).toUInt64
   scarce n (burnedOf n T E Q) flags ||
     redemptionReturns n (burnedOf n T E Q) (payOf n T E Q) (forfeitOf (burnedOf n T E Q) E (s.readU64 (v + PoolVal.profit)) T)
-      (s.readU64 (role s arr 14 + 88 + Req.minOut)) (s.readU64 (role s arr 14 + 88 + Req.maxForfeit)) flags
+      (s.readU64 (role s arr 13 + 88 + Req.minOut)) (s.readU64 (role s arr 13 + 88 + Req.maxForfeit)) flags
 
 /-- The caller, account 0, is the user of the request. -/
 abbrev ByUser (s : SvmState) (arr : UInt64) : Prop :=
-  readPubkey s (role s arr 0 + 8) = readPubkey s (role s arr 14 + 88 + Req.user)
+  readPubkey s (role s arr 0 + 8) = readPubkey s (role s arr 13 + 88 + Req.user)
 
 /-- How the program chooses the outcome `g` of an accepted run in the state `s`, from the values at `v`. So `s` fixes `returned`,
     `burned` and `pay`. A run that returns the shares is one by the user of the request; anybody else is refused
@@ -163,7 +163,7 @@ theorem burned_le (n T E Q : UInt64) : burnedOf n T E Q ≤ n := by
 /-- The return behind the look at the caller. -/
 theorem holder_runs {s : SvmState} {arr way v : UInt64} (e : Entry s arr way v) :
     ∃ owed, Runs (giving (role s arr) (askedFor s arr - owed)) (fun t => ByUser s arr ∧ ∃ d y, Returning s t arr owed d y)
-      (returnToHolder arr way (role s arr 14 + 88)) s := by
+      (returnToHolder arr way (role s arr 13 + 88)) s := by
   have h2 := e.stack
   unfold returnToHolder
   refine Runs.pass fun _ _ l1 => Runs.pass fun _ _ l2 => Runs.pass fun _ _ l3 => ?_
@@ -183,12 +183,12 @@ theorem execute_runs {s : SvmState} {arr way v : UInt64} (e : Entry s arr way v)
         else redemption (acct s (arr + 8)) (role s arr) (s.readU64 (v + PoolVal.positioned)) g.burned
           (askedFor s arr - g.burned - g.left) g.pay g.owed)
       (fun t => Chosen s arr v g ∧ (g.returned = true ∧ (∃ d y, Returning s t arr g.left d y) ∨
-        g.returned = false ∧ Decided (askedFor s arr) (s.readU64 (role s arr 14 + 88 + Req.minOut))
-          (s.readU64 (role s arr 14 + 88 + Req.maxForfeit)) (s.readU8 (role s arr 14 + 88 + Req.flags)).toUInt64
+        g.returned = false ∧ Decided (askedFor s arr) (s.readU64 (role s arr 13 + 88 + Req.minOut))
+          (s.readU64 (role s arr 13 + 88 + Req.maxForfeit)) (s.readU8 (role s arr 13 + 88 + Req.flags)).toUInt64
           (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.profit))
           (s.readU64 (v + PoolVal.available)) g ∧
           Granted s arr v g.pay g.burned g.owed g.left ∧ ∃ u y w x, Stages s t arr v g.pay g.burned g.owed g.left u y w x))
-      (executeRedemption arr way (role s arr 14 + 88) v) s := by
+      (executeRedemption arr way (role s arr 13 + 88) v) s := by
   have h1 := e.input.low; have h2 := e.stack
   haveI : Nonempty Outcome := ⟨⟨true, 0, 0, 0, 0⟩⟩
   unfold executeRedemption
@@ -217,7 +217,7 @@ theorem execute_runs {s : SvmState} {arr way v : UInt64} (e : Entry s arr way v)
         .inl ⟨rfl, (h.2 x t run).2⟩⟩⟩
   rename_i enough
   have enough : scarce (askedFor s arr) (burnedOf (askedFor s arr) (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity))
-      (s.readU64 (v + PoolVal.available))) (s.readU8 (role s arr 14 + 88 + Req.flags)).toUInt64 = false :=
+      (s.readU64 (v + PoolVal.available))) (s.readU8 (role s arr 13 + 88 + Req.flags)).toUInt64 = false :=
     Bool.not_eq_true _ ▸ enough
   refine Runs.pass fun _ _ l3 => Runs.pass fun _ _ l4 => ?_
   obtain ⟨rfl, q⟩ := load64_ok.mp l3
@@ -235,8 +235,8 @@ theorem execute_runs {s : SvmState} {arr way v : UInt64} (e : Entry s arr way v)
   · rename_i go
     have f5 (short : burnedOf (askedFor s arr) (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity))
         (s.readU64 (v + PoolVal.available)) < askedFor s arr) :
-        (s.readU8 (role s arr 14 + 88 + Req.flags)).toUInt64 &&& 2 ≠ 0 := fun z => by
-      have z : (s.readU8 (role s arr 14 + 88 + Req.flags)).toUInt64 &&& flagTakeFree = 0 := z
+        (s.readU8 (role s arr 13 + 88 + Req.flags)).toUInt64 &&& 2 ≠ 0 := fun z => by
+      have z : (s.readU8 (role s arr 13 + 88 + Req.flags)).toUInt64 &&& flagTakeFree = 0 := z
       unfold scarce at enough
       rw [decide_eq_true short, z] at enough
       exact absurd enough (by decide)
@@ -257,7 +257,7 @@ theorem bind_load8 {α : Type} (p o : UInt64) (f : UInt8 → SolanaM α) (s : Sv
 /-- **It stays.** Whoever executes it, except its user, is refused with 1473 in the state behind the reading of the values. A
     refused instruction leaves no state: the runtime discards what the run wrote. -/
 theorem unfilled_refused {s : SvmState} {arr way v : UInt64} (w : unfilled s arr v = true) (other : ¬ ByUser s arr) :
-    executeRedemption arr way (role s arr 14 + 88) v s = .err errNotFree s := by
+    executeRedemption arr way (role s arr 13 + 88) v s = .err errNotFree s := by
   unfold unfilled scarce payOf burnedOf askedFor at w
   dsimp only at w
   unfold executeRedemption
@@ -273,7 +273,7 @@ theorem unfilled_refused {s : SvmState} {arr way v : UInt64} (w : unfilled s arr
 
 /-- So an accepted execution of such a request is one by its user, who gets the shares back. -/
 theorem unfilled_by_user {s t : SvmState} {arr way v : UInt64} (w : unfilled s arr v = true)
-    (run : executeRedemption arr way (role s arr 14 + 88) v s = .ok () t) : ByUser s arr :=
+    (run : executeRedemption arr way (role s arr 13 + 88) v s = .ok () t) : ByUser s arr :=
   Classical.byContradiction fun n => by rw [unfilled_refused w n] at run; cases run
 
 end PerpUpG0004.LpExecuteSteps

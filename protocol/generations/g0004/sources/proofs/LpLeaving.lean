@@ -42,14 +42,14 @@ inductive Accepted (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt6
   | collect : collectRequest arr program s = .ok () t → Accepted room s t arr program 10 1 [2] [3, 4] (sentTo s arr)
   /-- `CancelLpRequest`: the escrow of what the request holds and the user's account. The run closes the request or leaves it as a
       receipt. -/
-  | cancel : cancelLpRequest arr program s = .ok () t → KeyApart s arr 5 [7, 8] →
-      Accepted room s t arr program 11 1 [5] [7] [7, 8]
+  | cancel : cancelLpRequest arr program s = .ok () t → KeyApart s arr 4 [6, 7] →
+      Accepted room s t arr program 10 1 [4] [6] [6, 7]
   /-- `RedeemResolved`: share mint, market, portfolio, fee escrow, vault, the holder's shares and the destination. -/
   | terminal {data : UInt64} : redeemResolved arr data program s = .ok () t → KeyApart s arr 3 [4, 7, 9] →
-      KeyApart s arr 4 [3, 7, 9] → Accepted room s t arr program 16 1 [] [2, 3, 4, 7, 9] [2, 3, 4, 7, 9, 14, 15]
+      KeyApart s arr 4 [3, 7, 9] → Accepted room s t arr program 15 1 [] [2, 3, 4, 7, 9] [2, 3, 4, 7, 9, 13, 14]
   /-- `RecoverOrphan`: market, portfolio, fee escrow and vault. -/
   | orphan : recoverOrphan arr program s = .ok () t → KeyApart s arr 2 [3, 6, 8] → KeyApart s arr 3 [2, 6, 8] →
-      Accepted room s t arr program 13 0 [] [2, 3, 6, 8] [2, 3, 6, 8]
+      Accepted room s t arr program 12 0 [] [2, 3, 6, 8] [2, 3, 6, 8]
   /-- `RequestDeposit`: the user, the deposit escrow and the user's quote account. The run creates the request. -/
   | deposit {data : UInt64} : requestDeposit arr data program s = .ok () t → KeyApart s arr 1 [4] →
       Accepted room s t arr program 11 1 [4] [0, 3] [0, 3, 5]
@@ -59,13 +59,13 @@ inductive Accepted (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt6
   /-- `ExecuteLpRequest` for a request to deposit: share mint, market, portfolio, fee escrow, vault, the owner's quote and share
       accounts and the two escrows. The run closes the request or leaves it as a receipt. -/
   | execute : executeLpRequest arr program s = .ok () t →
-      s.readU8 (role s arr 14 + 88 + Req.kind) = 0 →
-      KeyApart s arr 3 [4, 7, 9] → KeyApart s arr 4 [3, 7, 9] → KeyApart s arr 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19] →
-      Accepted room s t arr program 20 1 [14] [2, 3, 4, 7, 9, 18, 19] [2, 3, 4, 7, 9, 16, 17, 18, 19]
+      s.readU8 (role s arr 13 + 88 + Req.kind) = 0 →
+      KeyApart s arr 3 [4, 7, 9] → KeyApart s arr 4 [3, 7, 9] → KeyApart s arr 13 [1, 2, 3, 4, 7, 9, 15, 16, 17, 18] →
+      Accepted room s t arr program 19 1 [13] [2, 3, 4, 7, 9, 17, 18] [2, 3, 4, 7, 9, 15, 16, 17, 18]
   /-- `ExecuteLpRequest` for a request to redeem: the same accounts. -/
   | redemption : executeLpRequest arr program s = .ok () t →
-      s.readU8 (role s arr 14 + 88 + Req.kind) ≠ 0 → 9216 ≤ s.stackSp.toNat → LpRequested.Keys s arr → LpRequested.Payees s arr →
-      Accepted room s t arr program 20 1 [14] [2, 3, 4, 7, 9, 18, 19] [2, 3, 4, 7, 9, 16, 17, 18, 19]
+      s.readU8 (role s arr 13 + 88 + Req.kind) ≠ 0 → 9216 ≤ s.stackSp.toNat → LpRequested.Keys s arr → LpRequested.Payees s arr →
+      Accepted room s t arr program 19 1 [13] [2, 3, 4, 7, 9, 17, 18] [2, 3, 4, 7, 9, 15, 16, 17, 18]
 
 /-- One of the accounts `bound`, by its key, or an account of the Token program whose authority is the treasury, a signer or the
     user of a request. -/
@@ -139,13 +139,13 @@ theorem accepted_leaves {room : UInt64 → Nat} {s t : SvmState} {arr program : 
       exact ⟨by decide, .inl ⟨r.owner, r.mark⟩, c⟩
     · rcases d j m with rfl | ⟨rfl, e⟩
       · exact named_bound (small rfl) (.head _)
-      · exact ⟨by decide, .inr ⟨_, .inr ⟨5, by decide, .inr ⟨r.owner, r.mark, user⟩⟩, e⟩⟩
+      · exact ⟨by decide, .inr ⟨_, .inr ⟨4, by decide, .inr ⟨r.owner, r.mark, user⟩⟩, e⟩⟩
   | terminal run km kf =>
     obtain ⟨a, d, e, b⟩ := LpTerminal.terminal_pass i stack run spaced lens kp km kf
     have five {j : UInt64} (m : j ∈ [(2 : UInt64), 3, 4, 7, 9]) :=
-      named_bound (s := s) (arr := arr) (program := program) (n := 16) (small rfl) m
+      named_bound (s := s) (arr := arr) (program := program) (n := 15) (small rfl) m
     obtain ⟨g, known⟩ := LpKeys.terminal_bound i less run
-    have holder : Person s arr program 16 (nameOf s arr 0) := .signs (j := 0) (by decide) g
+    have holder : Person s arr program 15 (nameOf s arr 0) := .signs (j := 0) (by decide) g
     refine ⟨_, fun _ m => m, by decide, a, none, known, fun j m => ?_, b⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl

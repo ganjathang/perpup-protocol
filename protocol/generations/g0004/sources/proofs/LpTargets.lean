@@ -135,8 +135,8 @@ theorem receipt_targets (i : Input s arr 10) (own : Near s program) (stack : 409
     Only (To s arr [9]) (collectRequest arr program) s :=
   goes_only (LpPayees.receipt_orders i own stack).1 <| .append (paying_goes (by simp)) (paying_goes (by simp))
 
-theorem cancel_targets (i : Input s arr 11) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) :
-    Only (To s arr [10]) (cancelLpRequest arr program) s := by
+theorem cancel_targets (i : Input s arr 10) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) :
+    Only (To s arr [9]) (cancelLpRequest arr program) s := by
   obtain ⟨_, -, h, -⟩ := LpPayees.cancel_orders i own stack
   exact goes_only h (paying_goes (by simp))
 
@@ -209,8 +209,8 @@ theorem fees_targets (i : Input s arr 10) (own : Near s program) (stack : 4096 �
   unfold feesHead at r1
   simp only [bind_assoc, pure_bind] at r1
   obtain ⟨b, s0, al, r1⟩ := bind_ok.mp r1
-  obtain ⟨ea, sp, us⟩ := alloc_ok al (by decide) (by have : Blk.size.toNat = 104 := rfl; omega)
-  rw [show Blk.size.toNat = 104 from rfl] at ea us
+  obtain ⟨ea, sp, us⟩ := alloc_ok al (by decide) (by have : Blk.size.toNat = 96 := rfl; omega)
+  rw [show Blk.size.toNat = 96 from rfl] at ea us
   obtain ⟨z, f, go1⟩ := LpPassing.filled i ea sp us (setting_ok al) r1
   obtain ⟨_, z1, pl, go2⟩ := bind_ok.mp go1
   obtain ⟨_, z2, mb, go3⟩ := bind_ok.mp go2
@@ -302,7 +302,7 @@ theorem claimed_targets {Q : Calls} {block status : UInt64} (b : Block s block) 
   exact to mem i (List.mem_singleton.mp mq ▸ z)
 
 /-- So does a withdrawal. -/
-theorem withdraw_targets {Q : Calls} {block v dest amount : UInt64} (i : Input s block 13) (stack : 776 ≤ s.stackSp.toNat)
+theorem withdraw_targets {Q : Calls} {block v dest amount : UInt64} (i : Input s block 12) (stack : 776 ≤ s.stackSp.toNat)
     (to : ∀ m i, i.progKeyPtr = role s block Blk.core + 8 → Q m i) : Only Q (withdraw block v dest amount) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -323,7 +323,7 @@ theorem withdraw_targets {Q : Calls} {block v dest amount : UInt64} (i : Input s
   · exact only_bind (collateral_sends goes) fun _ _ _ => still
 
 /-- A mint and a burn of shares call the program that the block names as the Token program. -/
-theorem shares_targets {Q : Calls} {block tokens op amount : UInt64} (i : Input s block 13) (stack : 416 ≤ s.stackSp.toNat)
+theorem shares_targets {Q : Calls} {block tokens op amount : UInt64} (i : Input s block 12) (stack : 416 ≤ s.stackSp.toNat)
     (to : ∀ m c, c.progKeyPtr = role s block Blk.token + 8 → Q m c) : Only Q (changeShares block tokens op amount) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -340,12 +340,12 @@ variable {way token v clock : UInt64} {z e : SvmState} {k : Nat} {js : List UInt
 
 theorem returned_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front k room s arr way [3, 4, 7, 9] z)
     (tk : z.readU64 way = role s arr 11) (stack : 16 ≤ z.stackSp.toNat) (mem : 11 ∈ js) :
-    Only (To s arr js) (returnAsset arr way (role s arr 14 + 88)) z := by
+    Only (To s arr js) (returnAsset arr way (role s arr 13 + 88)) z := by
   unfold returnAsset
   refine only_bind still fun _ _ l1 => ?_
   obtain rfl := (reads l1).symm
   have back {escrow dest mint : UInt64} : Only (To s arr js) (giveAssetBack way escrow dest mint) z :=
-    back_targets f.words tk stack (a.input.acc 1 (by decide)) (a.input.acc 14 (by decide)) fun _ _ key => ⟨11, mem, key⟩
+    back_targets f.words tk stack (a.input.acc 1 (by decide)) (a.input.acc 13 (by decide)) fun _ _ key => ⟨11, mem, key⟩
   split <;>
   · refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 => ?_
     obtain rfl := (reads l1).symm
@@ -355,7 +355,7 @@ theorem returned_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Fro
 
 theorem holder_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front k room s arr way [3, 4, 7, 9] z)
     (tk : z.readU64 way = role s arr 11) (stack : 16 ≤ z.stackSp.toNat) (mem : 11 ∈ js) :
-    Only (To s arr js) (returnToHolder arr way (role s arr 14 + 88)) z := by
+    Only (To s arr js) (returnToHolder arr way (role s arr 13 + 88)) z := by
   unfold returnToHolder
   refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 => ?_
   steps [keyAt, acc_ok] at l1
@@ -370,11 +370,11 @@ theorem holder_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
 /-- The outcome of a priced request to deposit calls only Core and the Token program. -/
 theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front k room s arr way [3, 4, 7, 9] z)
     (tk : z.readU64 way = role s arr 11) (stack : 1720 ≤ z.stackSp.toNat) :
-    Only (To s arr [11, 12]) (executeDeposit arr way (role s arr 14 + 88) v) z := by
+    Only (To s arr [11, 12]) (executeDeposit arr way (role s arr 13 + 88) v) z := by
   have i := a.input
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high; have w1 := f.words.low; have w2 := f.words.high
-  have near8 {n : Nat} {y : SvmState} (r : Ran n s y) (j : UInt64) (l : j.toNat < 13) (lj : (j + 1).toNat < 20) :
+  have near8 {n : Nat} {y : SvmState} (r : Ran n s y) (j : UInt64) (l : j.toNat < 12) (lj : (j + 1).toNat < 19) :
       y.readU64 (arr + 8 + 8 * j) = role s arr (j + 1) :=
     ((LpTerminal.behind (i.keep r) (by decide)).2 j l).trans (i.same r _ lj)
   unfold executeDeposit
@@ -415,13 +415,13 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
   obtain rfl := q.symm
   obtain ⟨q, -⟩ := LpRedeemSteps.owed_ok o2
   obtain rfl := q.symm
-  have r1 := LpRedeemSteps.record_ran rec' f.words.pool_ f.words.request_ (i.acc 1 (by decide)) (i.acc 14 (by decide))
+  have r1 := LpRedeemSteps.record_ran rec' f.words.pool_ f.words.request_ (i.acc 1 (by decide)) (i.acc 13 (by decide))
   have p1 := f.goes.ran.trans r1
   have q1 := r1.room; have q1' := r1.low
-  have at' (j : UInt64) (l : j.toNat < 20) : z.readU64 (arr + 8 * j) = role s arr j := i.same f.goes.ran j l
-  rw [at' 2 (by decide), at' 17 (by decide), at' 18 (by decide), at' 19 (by decide)]
-  have sent (amount : UInt64) := LpFeeCalls.deposit_runs (amount := amount) (LpTerminal.block_of (LpTerminal.behind (i.keep p1) (by decide)).1) (i.acc 18 (by decide)) (by omega)
-    (c := Placed (LpFeeCalls.deposits (acct z1 (arr + 8)) (role s arr 18) amount)) fun _ _ _ h => h
+  have at' (j : UInt64) (l : j.toNat < 19) : z.readU64 (arr + 8 * j) = role s arr j := i.same f.goes.ran j l
+  rw [at' 2 (by decide), at' 16 (by decide), at' 17 (by decide), at' 18 (by decide)]
+  have sent (amount : UInt64) := LpFeeCalls.deposit_runs (amount := amount) (LpTerminal.block_of (LpTerminal.behind (i.keep p1) (by decide)).1) (i.acc 17 (by decide)) (by omega)
+    (c := Placed (LpFeeCalls.deposits (acct z1 (arr + 8)) (role s arr 17) amount)) fun _ _ _ h => h
   refine only_bind ((sent _).1.only _ fun c m mem x e => ?_) fun _ z2 mv => ?_
   · obtain rfl := List.mem_singleton.mp m
     exact ⟨12, by simp, e.1.trans (congrArg (· + 8) (near8 p1 11 (by decide) (by decide)))⟩
@@ -446,8 +446,8 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
       (by omega)).2 x t e).ran
   refine minted (o := 0) (fun _ z3 r3 => ?_) (by
     split
-    · exact i.acc 17 (by decide)
-    · exact i.acc 19 (by decide))
+    · exact i.acc 16 (by decide)
+    · exact i.acc 18 (by decide))
   have q3 := r3.room; have q3' := r3.low
   refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 => only_bind still fun _ _ l4 =>
     only_bind still fun _ _ l5 => ?_
@@ -462,12 +462,12 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
 end
 
 /-- **An execution of a request to deposit** calls only Core and the Token program. -/
-theorem deposit_targets (i : Input s arr 20)
+theorem deposit_targets (i : Input s arr 19)
     (own : Near s program) (stack : 8192 ≤ s.stackSp.toNat)
-    (kind : s.readU8 (role s arr 14 + 88 + Req.kind) = 0) (spaced : Spaced room s arr 20) (lens : Lengths room s arr 20)
-    (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 16, 17, 18, 19])
+    (kind : s.readU8 (role s arr 13 + 88 + Req.kind) = 0) (spaced : Spaced room s arr 19) (lens : Lengths room s arr 19)
+    (kp : KeyApart s arr 1 [2, 3, 4, 7, 9, 15, 16, 17, 18])
     (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
-    (kr : KeyApart s arr 14 [1, 2, 3, 4, 7, 9, 16, 17, 18, 19]) : Only (To s arr [11, 12]) (executeLpRequest arr program) s := by
+    (kr : KeyApart s arr 13 [1, 2, 3, 4, 7, 9, 15, 16, 17, 18]) : Only (To s arr [11, 12]) (executeLpRequest arr program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   rw [LpRequestSteps.request_split]
@@ -484,12 +484,12 @@ theorem deposit_targets (i : Input s arr 20)
   · exact returned_targets a f.wide tk (by omega) (by simp)
   rw [LpExecuted.priced_split]
   have ie := i.keep us.ran
-  have near8 (j : UInt64) (l : j.toNat < 13) (lj : (j + 1).toNat < 20) : acct e (arr + 8) j = role s arr (j + 1) :=
+  have near8 (j : UInt64) (l : j.toNat < 12) (lj : (j + 1).toNat < 19) : acct e (arr + 8) j = role s arr (j + 1) :=
     ((LpTerminal.behind ie (by decide)).2 j l).trans (i.same us.ran _ lj)
   have core : acct e (arr + 8) Blk.core = role s arr 12 := near8 Blk.core (by decide) (by decide)
-  obtain ⟨_, _, _, _, _, runs⟩ := LpDepositValue.valued_runs (clock := clock) (rq := role s arr 14 + 88) ie (by omega) fun y v al => by
+  obtain ⟨_, _, _, _, _, runs⟩ := LpDepositValue.valued_runs (clock := clock) (rq := role s arr 13 + 88) ie (by omega) fun y v al => by
     obtain ⟨-, -, ua⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
-    rw [(us.trans ua).byte (near (i.acc 14 (by decide)) (by omega)).2 (by decide)]; exact kind
+    rw [(us.trans ua).byte (near (i.acc 13 (by decide)) (by omega)).2 (by decide)]; exact kind
   refine only_bind (runs.1.only _ fun c' m mem x' e' => ?_) fun x z vl => only_bind still fun _ z' rv => ?_
   · obtain ⟨q, mq, z⟩ := (Goes.append (opening_goes (List.mem_singleton.mpr rfl)) (fees_goes (List.mem_singleton.mpr rfl))) c' m mem x' e'
     exact ⟨12, by simp, by rw [← core]; exact List.mem_singleton.mp mq ▸ z⟩
@@ -515,12 +515,12 @@ theorem deposit_targets (i : Input s arr 20)
 /-! ### The orphan and the redemption after the resolution -/
 
 /-- **`RecoverOrphan` calls only Core.** -/
-theorem recovery_targets (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 13)
-    (lens : Lengths room s arr 13) : Only (To s arr [11]) (recoverOrphan arr program) s := by
+theorem recovery_targets (i : Input s arr 12) (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 12)
+    (lens : Lengths room s arr 12) : Only (To s arr [11]) (recoverOrphan arr program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have slot (j : UInt64) (l : j.toNat < 13) : Slots s arr 13 (role s arr j) := ⟨j, l, rfl⟩
+  have slot (j : UInt64) (l : j.toNat < 12) : Slots s arr 12 (role s arr j) := ⟨j, l, rfl⟩
   unfold recoverOrphan
   refine only_bind still fun v s0 al => only_bind still fun _ _ bw => only_bind still fun _ _ l1 =>
     only_bind still fun _ z1 pl => only_bind still fun _ z2 bb => only_bind still fun _ _ ro =>
@@ -544,9 +544,9 @@ theorem recovery_targets (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat)
   obtain rfl := (reads km).symm
   obtain ⟨late, e⟩ := require_ok.mp lt
   obtain rfl := e.symm
-  have g1 : Stays 424 room (Slots s arr 13) s z2 :=
+  have g1 : Stays 424 room (Slots s arr 12) s z2 :=
     .uses (housed_slots i spaced lens) ub ((setting_ok bb).trans ((setting_ok pl).trans (setting_ok al))) top
-  have at2 (j : UInt64) (l : j.toNat < 13) : acct z2 arr j = role s arr j := i.same ub.ran j l
+  have at2 (j : UInt64) (l : j.toNat < 12) : acct z2 arr j = role s arr j := i.same ub.ran j l
   have b2 := LpTerminal.block_of (i.keep ub.ran)
   rw [e2] at km
   have key2 : acct z2 arr Blk.core = role s arr 11 := at2 Blk.core (by decide)
@@ -554,7 +554,7 @@ theorem recovery_targets (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat)
     fun _ _ key => ⟨11, by simp, by rw [key, key2]⟩) fun _ z3 cl => ?_
   have o := claimed b2 (by omega) (by rw [at2 Blk.pool (by decide)]; exact km) (of_decide_eq_true late) cl
   have qo := o.ran.room
-  have at3 (j : UInt64) (l : j.toNat < 13) : acct z3 arr j = role s arr j := i.same (ub.ran.trans o.ran) j l
+  have at3 (j : UInt64) (l : j.toNat < 12) : acct z3 arr j = role s arr j := i.same (ub.ran.trans o.ran) j l
   refine only_bind (settled_targets (b2.keep o.ran) (by omega) (by rw [at3 Blk.pool (by decide)])
     fun _ _ key => ⟨11, by simp, by rw [key, at3 Blk.core (by decide)]⟩) fun _ z4 sf => only_bind still fun _ z5 rv => ?_
   have g2 := g1.trans (.settled b2 g1.housed (fun j m => by rw [at2 j (used_small j m)]; exact slot j (used_small j m)) o
@@ -570,7 +570,7 @@ theorem recovery_targets (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat)
   obtain rfl := e.symm
   obtain ⟨-, e⟩ := acc_ok.mp l5
   obtain rfl := e.symm
-  have g4 : Stays (424 + 3504) room (Slots s arr 13) s z6 := by
+  have g4 : Stays (424 + 3504) room (Slots s arr 12) s z6 := by
     unfold creditTreasury at ct
     obtain ⟨_, y1, r1, r2⟩ := bind_ok.mp ct
     steps [raise] at r1
@@ -585,9 +585,9 @@ theorem recovery_targets (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat)
   exact only_bind (withdraw_targets (i.keep g4.ran) (by omega) fun _ _ key => ⟨11, by simp, key.trans (congrArg (· + 8) (i.same g4.ran Blk.core (by decide)))⟩) fun _ _ _ => still
 
 /-- The end of `RedeemResolved`: the shares burn, and the withdrawal pays the holder. -/
-theorem burnt_targets {k : Nat} {z : SvmState} {v dest shares pay : UInt64} (i : Input s arr 16) (g : Stays k room (Slots s arr 16) s z)
+theorem burnt_targets {k : Nat} {z : SvmState} {v dest shares pay : UInt64} (i : Input s arr 15) (g : Stays k room (Slots s arr 15) s z)
     (stack : 1200 ≤ z.stackSp.toNat) : Only (To s arr [11, 12]) (do
-      tokenBurn (role s arr 11) (role s arr 14) (role s arr 2) (role s arr 0) shares
+      tokenBurn (role s arr 11) (role s arr 13) (role s arr 2) (role s arr 0) shares
       SolanaM.require ((← loadU64 v PoolVal.total) - (← supply (role s arr 2)) == shares) errAccounting
       withdraw (arr + 8) v dest pay) z := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -595,7 +595,7 @@ theorem burnt_targets {k : Nat} {z : SvmState} {v dest shares pay : UInt64} (i :
   obtain ⟨ib, eb⟩ := LpTerminal.behind i (by decide)
   refine only_bind (burn_sends fun _ _ _ key _ => ⟨11, by simp, key⟩) fun _ z6 bn => only_bind still fun _ _ l9 =>
     only_bind still fun _ _ sp => only_bind still fun _ _ r3 => ?_
-  have order := LpTerminal.burn_sent bn (by omega) (by omega) (i.acc 14 (by decide)) (i.acc 2 (by decide)) (i.acc 0 (by decide))
+  have order := LpTerminal.burn_sent bn (by omega) (by omega) (i.acc 13 (by decide)) (i.acc 2 (by decide)) (i.acc 0 (by decide))
   have p6 := g.ran.trans order.ran
   have q6 := order.ran.room
   obtain rfl := (reads l9).symm
@@ -606,21 +606,21 @@ theorem burnt_targets {k : Nat} {z : SvmState} {v dest shares pay : UInt64} (i :
     key.trans (congrArg (· + 8) ((ib.same p6 Blk.core (by decide)).trans (eb _ (by decide))))⟩
 
 /-- **`RedeemResolved` calls only Core and the Token program.** -/
-theorem resolved_targets (i : Input s arr 16) (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 16)
-    (lens : Lengths room s arr 16) : Only (To s arr [11, 12]) (redeemResolved arr data program) s := by
+theorem resolved_targets (i : Input s arr 15) (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 15)
+    (lens : Lengths room s arr 15) : Only (To s arr [11, 12]) (redeemResolved arr data program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
   obtain ⟨ib, eb⟩ := LpTerminal.behind i (by decide)
-  have slot (j : UInt64) (l : j.toNat < 16) : Slots s arr 16 (role s arr j) := ⟨j, l, rfl⟩
-  have slots (j : UInt64) (l : j.toNat < 13) : Slots s arr 16 (role s (arr + 8) j) := by
+  have slot (j : UInt64) (l : j.toNat < 15) : Slots s arr 15 (role s arr j) := ⟨j, l, rfl⟩
+  have slots (j : UInt64) (l : j.toNat < 12) : Slots s arr 15 (role s (arr + 8) j) := by
     rw [eb j l]; exact slot _ (by rw [show (j + 1).toNat = j.toNat + 1 from plus (n := 1) (by simp; omega)]; omega)
   unfold redeemResolved
   refine only_bind still fun p z1 ck => ?_
   obtain ⟨rfl, u, set, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
   have q1 := u.room; have q1' := u.low
-  have g1 : Stays 368 room (Slots s arr 16) s z1 := .uses (housed_slots i spaced lens) u set top
-  have at1 (j : UInt64) (l : j.toNat < 13) : acct z1 (arr + 8) j = role s (arr + 8) j := ib.same u.ran j l
+  have g1 : Stays 368 room (Slots s arr 15) s z1 := .uses (housed_slots i spaced lens) u set top
+  have at1 (j : UInt64) (l : j.toNat < 12) : acct z1 (arr + 8) j = role s (arr + 8) j := ib.same u.ran j l
   have b1 := LpTerminal.block_of (ib.keep u.ran)
   have e0 : acct z1 (arr + 8) Blk.pool = role s arr 1 := (at1 _ (by decide)).trans (eb _ (by decide))
   have e2 : acct z1 (arr + 8) Blk.market = role s arr 3 := (at1 _ (by decide)).trans (eb _ (by decide))
@@ -629,7 +629,7 @@ theorem resolved_targets (i : Input s arr 16) (stack : 8192 ≤ s.stackSp.toNat)
     fun _ z2 cl => ?_
   have o := claimed b1 (by omega) (by rw [e0, e2]; exact known) late cl
   have qo := o.ran.room
-  have at2 (j : UInt64) (l : j.toNat < 13) : acct z2 (arr + 8) j = acct z1 (arr + 8) j := b1.same o.ran l
+  have at2 (j : UInt64) (l : j.toNat < 12) : acct z2 (arr + 8) j = acct z1 (arr + 8) j := b1.same o.ran l
   refine only_bind (settled_targets (b1.keep o.ran) (by omega) (by rw [at2 _ (by decide), e0])
     fun _ _ key => ⟨12, by simp, by rw [key, at2 _ (by decide), e11]⟩) fun _ z3 sf => ?_
   refine only_bind still fun _ _ l1 => only_bind still fun _ _ ms => only_bind still fun _ _ r1 =>
@@ -669,8 +669,8 @@ theorem resolved_targets (i : Input s arr 16) (stack : 8192 ≤ s.stackSp.toNat)
   obtain rfl := e.symm
   obtain ⟨e8, e⟩ := acc_ok.mp l8
   obtain rfl := e.symm
-  have at5 (j : UInt64) (l : j.toNat < 16) : z5.readU64 (arr + 8 * j) = role s arr j := i.same g5.ran j l
-  rw [e1, e3, e7, e8, at5 0 (by decide), at5 2 (by decide), at5 11 (by decide), at5 14 (by decide)]
+  have at5 (j : UInt64) (l : j.toNat < 15) : z5.readU64 (arr + 8 * j) = role s arr j := i.same g5.ran j l
+  rw [e1, e3, e7, e8, at5 0 (by decide), at5 2 (by decide), at5 11 (by decide), at5 13 (by decide)]
   exact burnt_targets i g5 (by omega)
 
 /-! ### The requests -/
@@ -827,7 +827,7 @@ def six : List UInt64 := [2, 3, 4, 5, 6, 23]
 structure Here (s : SvmState) (arr ctx : UInt64) (k : Nat) (u : SvmState) : Prop where
   blocks : Blocks u ctx arr
   accounts : Accounts u arr
-  same : ∀ i : UInt64, i.toNat < 30 → u.readU64 (arr + 8 * i) = role s arr i
+  same : ∀ i : UInt64, i.toNat < 29 → u.readU64 (arr + 8 * i) = role s arr i
   left : k ≤ u.stackSp.toNat
 
 theorem Here.on {L : UInt64 → Prop} (h : Here s arr ctx (k' + k) u) (f : Frame L k' u v) : Here s arr ctx k v :=
@@ -836,7 +836,7 @@ theorem Here.on {L : UInt64 → Prop} (h : Here s arr ctx (k' + k) u) (f : Frame
 theorem Here.less (h : Here s arr ctx k u) (l : k' ≤ k) : Here s arr ctx k' u := ⟨h.blocks, h.accounts, h.same, Nat.le_trans l h.left⟩
 
 /-- A call to the program at the place `j` of the list. -/
-theorem Here.sends {j : UInt64} {op : UInt8} {n : Nat} (h : Here s arr ctx k u) (m : j ∈ six) (l : j.toNat < 30) (r : n ≤ k) :
+theorem Here.sends {j : UInt64} {op : UInt8} {n : Nat} (h : Here s arr ctx k u) (m : j ∈ six) (l : j.toNat < 29) (r : n ≤ k) :
     Sends (To s arr six) u n arr j op := fun w _ _ hu _ key _ => ⟨j, m, by
   have a := slot h.accounts.input j l
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -1059,7 +1059,7 @@ theorem graduate_targets (e : Laid s arr) :
   have v48 : (values + Val.vault).toNat = values.toNat + 48 := plus (by show values.toNat + 48 < _; omega)
   have kept {x y : SvmState} {p k : Nat} (h : Here s arr ctx 90000 x) (w : Wrote p k x y) (q : p + k ≤ ctx.toNat := by omega) :
       Here s arr ctx 90000 y := by
-    have r (j : UInt64) (l : j.toNat < 30) : y.readU64 (arr + 8 * j) = x.readU64 (arr + 8 * j) := by
+    have r (j : UInt64) (l : j.toNat < 29) : y.readU64 (arr + 8 * j) = x.readU64 (arr + 8 * j) := by
       have at_ := slot h.accounts.input j l
       have e1 : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega
       have e2 : (arr + 8 * j).toNat = arr.toNat + 8 * j.toNat := by rw [plus (by omega), e1]
@@ -1111,7 +1111,7 @@ theorem graduate_targets (e : Laid s arr) :
   have h3 : Here s arr ctx 60000 d3 := (h2.less (k' := 744 + 60000) (by decide)).on
     (deposit_guard (j := 15) (k := 8) h2.blocks h2.accounts (Nat.le_trans (by decide) h2.left) (by decide) (by decide) e1 e2 c3).frame
   refine only_bind (init_matcher_sends (h3.sends (by simp [six]) (by decide) (by decide))) fun _ d4 c4 => ?_
-  have h4 : Here s arr ctx 50000 d4 := (h3.less (k' := 640 + 50000) (by decide)).on
+  have h4 : Here s arr ctx 50000 d4 := (h3.less (k' := 672 + 50000) (by decide)).on
     (init_matcher_guard h3.blocks h3.accounts (Nat.le_trans (by decide) h3.left) c4).frame
   refine only_bind (bind_matcher_sends (h4.sends (by simp [six]) (by decide) (by decide))) fun _ z c5 => ?_
   have h5 : Here s arr ctx 40000 z := (h4.less (k' := 448 + 40000) (by decide)).on

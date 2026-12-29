@@ -23,10 +23,7 @@ function chain(rows, flags, result) {
   return rows.slice(0, -1).map((r) => `  if ${condition(r.when, flags)} then ${result(r)} -- ${r.row}\n  else`).join('\n') + ` ${result(last)} -- ${last.row}`;
 }
 const outcome = { returned: '.returned', priced: '.priced' };
-const cancelled = (r) => {
-  const owner = r.ownerWhileArmed === undefined ? r.owner : `if armed = true then ${r.ownerWhileArmed} else ${r.owner}`;
-  return owner === r.other ? `${r.other}` : `(if owner = true then (${owner}) else ${r.other})`;
-};
+const cancelled = (r) => (r.owner === r.other ? `${r.other}` : `(if owner = true then ${r.owner} else ${r.other})`);
 const executed = (r) => outcome[r.result] ?? `.refused ${r.result}`;
 
 process.stdout.write(`-- SPDX-License-Identifier: Apache-2.0
@@ -35,7 +32,7 @@ process.stdout.write(`-- SPDX-License-Identifier: Apache-2.0
 namespace PerpUpG0004.Wrapper.LpTable
 
 /-- The code of a cancellation; 0 cancels. -/
-def cancel (active qCancel outage owner armed : Bool) (age : Nat) : Nat :=
+def cancel (active qCancel outage owner : Bool) (age : Nat) : Nat :=
 ${chain(table.cancel, FLAGS.cancel, cancelled)}
 
 inductive Outcome

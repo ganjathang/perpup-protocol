@@ -6,7 +6,7 @@
     { "row": "C3", "when": { "qCancel": true, "outage": false }, "owner": 1435, "other": 1435 },
     { "row": "C4", "when": { "qCancel": true }, "owner": 0, "other": 1437 },
     { "row": "C5", "when": { "below": 286 }, "owner": 1434, "other": 1434 },
-    { "row": "C6", "when": { "below": 3429 }, "owner": 0, "ownerWhileArmed": 1438, "other": 1437 },
+    { "row": "C6", "when": { "below": 3429 }, "owner": 0, "other": 1437 },
     { "row": "C7", "when": {}, "owner": 0, "other": 0 }
   ],
   "execute": [

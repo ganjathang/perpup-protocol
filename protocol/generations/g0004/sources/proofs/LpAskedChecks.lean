@@ -36,7 +36,7 @@ theorem programs_accept (m : UInt64 → UInt8) (inv : CpiInvocation) : (programs
 /-- The canonical address of a record of the pool and the user with this number. -/
 def found (seeds : UInt64 → UInt64 → UInt64 → UInt32 → SolanaM Unit) (number : UInt32) : SolanaM Words := do
   let s ← stackAlloc recordBlock
-  seeds s (base 1 + 8) (base 15 + 8) number
+  seeds s (base 1 + 8) (base 14 + 8) number
   let _ ← sysTryFindProgramAddress (s + 32) 4 prog (s + 176) (s + 224)
   read (s + 176)
 
@@ -50,7 +50,7 @@ def open' : SvmState :=
 
 /-- 30 for at least 1 share, nonce 6, 5,000 lamports for the request, and at most 3 lost by leaving at once. -/
 def deposit : SvmState :=
-  putWords { list open' [15, 1, 3, 18, 22, 16, 17, 2, 10, 11, 24] with cpiHandler := programs }
+  putWords { list open' [14, 1, 3, 17, 22, 15, 16, 2, 10, 11, 24] with cpiHandler := programs }
     [(data + 1, 30), (data + 9, 1), (data + 17, 6), (data + 21, 5000), (data + 29, 3)]
 def afterDeposit := requestDeposit arr data prog deposit
 
@@ -66,7 +66,7 @@ def afterDeposit := requestDeposit arr data prog deposit
 
 /-- 4 shares for at least 1, with these flags, nonce 6, at most 2 forfeited, and 5,000 lamports for the request. -/
 def redeem (flags : UInt64) : SvmState :=
-  { putWords (list open' [15, 1, 3, 19, 22, 17, 16, 2, 11, 24]) [(data + 1, 4), (data + 9, 1), (data + 17, flags), (data + 18, 6),
+  { putWords (list open' [14, 1, 3, 18, 22, 16, 15, 2, 11, 24]) [(data + 1, 4), (data + 9, 1), (data + 17, flags), (data + 18, 6),
     (data + 22, 2), (data + 30, 5000)] with cpiHandler := programs }
 def afterRedeem (s : SvmState) := requestRedeem arr data prog s
 

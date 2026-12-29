@@ -33,8 +33,7 @@ instance (a b : UInt64) : Silent (poolBuffer a b) := by silent [poolBuffer]
 instance (a : UInt64) : Silent (positionValue a) := by silent [positionValue]
 instance (a b : UInt64) : Silent (readValues a b) := by silent [readValues]
 instance (a b : UInt64) : Silent (marketSwept a b) := by silent [marketSwept]
-instance (a b : UInt64) : Silent (limitIsArmed a b) := by silent [limitIsArmed]
-instance (a b c : UInt64) : Silent (evidenceUsable a b c) := by silent [evidenceUsable]
+instance (a b : UInt64) : Silent (evidenceUsable a b) := by silent [evidenceUsable]
 instance (a b c : UInt64) (d : Bool) : Silent (checkValuation a b c d) := by silent [checkValuation]
 
 instance (a : UInt64) : Reads (supply a) := by only_reads [supply]
@@ -54,7 +53,7 @@ theorem shift (arr j : UInt64) : arr + 8 + 8 * j = arr + 8 * (j + 1) := by
 /-- The pool block of the instruction begins at its account 1. -/
 theorem acct_role (s : SvmState) (arr j : UInt64) : acct s (arr + 8) j = s.readU64 (arr + 8 * (j + 1)) := by unfold acct; rw [shift]
 
-theorem block_of {s : SvmState} {arr : UInt64} {n : Nat} (i : Input s arr n) (big : 13 < n) : Block s (arr + 8) := by
+theorem block_of {s : SvmState} {arr : UInt64} {n : Nat} (i : Input s arr n) (big : 12 < n) : Block s (arr + 8) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (by simp; omega)
@@ -89,12 +88,12 @@ theorem bindings_ok {block p program : UInt64} {u : Unit} {s t : SvmState} (h : 
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by have := b.low; have := b.high; omega
   steps [blockBindings, marketBindings, paymentBindings, acc_ok, keyAt, key_ok, requireQuoteMint, requireTokenProgram, requireCore, is_ok] at h
-  obtain ⟨share, mk, pf, -, _, ⟨_, v, d, -, -, -, -, quote, token, core, same⟩, -, fin⟩ := h
+  obtain ⟨share, mk, pf, -, _, v, d, -, -, -, -, quote, token, core, fin⟩ := h
   have us := address_uses d room
   have name (i : UInt64) (m : i ∈ used) : readPubkey v (v.readU64 (block + 8 * i) + 8) = readPubkey s (acct s block i + 8) := by
     rw [b.same us.ran (used_small i m)]
     exact us.name (near (b.acc i m) top).1 (by decide)
-  exact ⟨by rw [fin, same]; exact us, share, (name _ (by decide)).symm.trans (of_decide_eq_true quote), (name _ (by decide)).symm.trans (of_decide_eq_true token), mk, pf,
+  exact ⟨by rw [fin]; exact us, share, (name _ (by decide)).symm.trans (of_decide_eq_true quote), (name _ (by decide)).symm.trans (of_decide_eq_true token), mk, pf,
     (name _ (by decide)).symm.trans (of_decide_eq_true core)⟩
 
 /-! ### The claim of a resolved position -/
@@ -129,7 +128,7 @@ theorem claimed_runs {block place : UInt64} {s : SvmState} (b : Block s block) (
   steps [keyAt, acc_ok] at k4
   obtain ⟨rfl, rfl⟩ := k4
   have z : buf.toNat + 256 < 2 ^ 64 := by omega
-  have word {l : List Seat} {v : SvmState} (f : Filled s0 v buf 88 256 l) (i : UInt64) (k : i.toNat < 13) : v.readU64 (block + 8 * i) = acct s block i := by
+  have word {l : List Seat} {v : SvmState} (f : Filled s0 v buf 88 256 l) (i : UInt64) (k : i.toNat < 12) : v.readU64 (block + 8 * i) = acct s block i := by
     have e := slot h2 k
     exact (f.word (by omega) (by omega)).trans (b.same us.ran k)
   have f1 := (Filled.start (b := buf) (i := 88) (n := 256) (s := s0)).add (c := 0) m1 i1 (b.same us.ran (by decide)) rfl (by decide) z
@@ -241,7 +240,7 @@ theorem withdrawn_runs {block tokens positioned amount : UInt64} {s : SvmState} 
     have handled : settingOf u = settingOf s := (setting_ok k5).trans <| (setting_ok k4).trans <| (setting_ok k3).trans <|
         (setting_ok k2').trans <| (setting_ok k0).trans <|
       (setting_ok k2).trans <| (setting_ok k1).trans (setting_ok al)
-    have at' (i : UInt64) (l : i.toNat < 13) := b.same us.ran l
+    have at' (i : UInt64) (l : i.toNat < 12) := b.same us.ran l
     obtain ⟨m, f, rfl⟩ := collateral_ok k1 (by omega) h2
     steps [entry] at k0
     obtain ⟨_, _, m8, i8⟩ := k0

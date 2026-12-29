@@ -71,7 +71,7 @@ theorem empty_stays_empty {s t : State} (h : Inv s) (zero : s.supply = 0) (a : A
               cases e
               exact empty_redemption h mem pend (by simpa using redeem) zero _ _
         · cases e; exact given _ _ _ zero
-  | cancel id qualifies interrupted owner armed age ok =>
+  | cancel id qualifies interrupted owner age ok =>
     simp only [step] at e
     split at e
     · cases e

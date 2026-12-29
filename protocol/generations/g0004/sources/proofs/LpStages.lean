@@ -159,21 +159,21 @@ theorem fees_runs {block : UInt64} {r : SvmState} (b : Block r block) (room : 31
     rw [ite_eq_right gone]
     exact ⟨h.1, fun x m run => .inr ⟨gone, rfl, h.1.setting run, (h.2 x m run).1, (h.2 x m run).2⟩⟩
 
-theorem settlement_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (p status reward lp buffer : UInt64) :
+theorem settlement_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 12 → P i = Q i) (p status reward lp buffer : UInt64) :
     settlement P p status reward lp buffer = settlement Q p status reward lp buffer := by
   unfold settlement LpOrder BufferOrder
   rw [payouts_same h, deposits_same h, payouts_same h, deposits_same h, h Blk.reward (by decide), h Blk.pool (by decide), h Blk.feeEscrow (by decide), h Blk.market (by decide)]
 
-theorem fees_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (status reward lp buffer : UInt64) :
+theorem fees_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 12 → P i = Q i) (status reward lp buffer : UInt64) :
     fees P status reward lp buffer = fees Q status reward lp buffer := by
   unfold fees
   rw [settlement_same h, h Blk.pool (by decide)]
 
-theorem opening_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (status place : UInt64) : opening P status place = opening Q status place := by
+theorem opening_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 12 → P i = Q i) (status place : UInt64) : opening P status place = opening Q status place := by
   unfold opening refreshes claims
   rw [h Blk.core (by decide), h Blk.dex (by decide), h Blk.portfolio (by decide), h Blk.market (by decide)]
 
-theorem withdrawals_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (positioned tokens amount : UInt64) :
+theorem withdrawals_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 12 → P i = Q i) (positioned tokens amount : UInt64) :
     withdrawals P positioned tokens amount = withdrawals Q positioned tokens amount := by
   unfold withdrawals
   rw [deposits_same h, h Blk.market (by decide), h Blk.core (by decide)]

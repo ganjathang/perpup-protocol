@@ -543,17 +543,14 @@ theorem quiet_exact (slot last : UInt64) : quietSince slot last = true ↔ last.
   · rw [age_exact h]; omega
   · omega
 
-/-- An outage is exactly 3,429 slots without an accepted or adopted round and without a candidate. -/
-theorem outage_exact (hasHistory slot posted armed cand : UInt64) :
-    outage hasHistory slot posted armed cand = true ↔
-      hasHistory = 1 ∧ posted.toNat + 3429 ≤ slot.toNat ∧ (armed = 0 ∨ cand.toNat + 3429 ≤ slot.toNat) := by
-  simp only [outage, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, quiet_exact, and_assoc]
+/-- An outage is exactly 3,429 slots without a publication in the pool's price account. -/
+theorem outage_exact (slot posted : UInt64) : outage slot posted = true ↔ posted.toNat + 3429 ≤ slot.toNat := quiet_exact slot posted
 
 /-- The table of 11.3. -/
-theorem cancel_permitted (active qualifies interrupted owner armed : Bool) (age : UInt64) :
-    cancelCode active qualifies interrupted owner armed age = 0 ↔
+theorem cancel_permitted (active qualifies interrupted owner : Bool) (age : UInt64) :
+    cancelCode active qualifies interrupted owner age = 0 ↔
       (active = false ∧ owner = true) ∨ (active = true ∧ qualifies = false ∧
-        (3429 ≤ age.toNat ∨ (286 ≤ age.toNat ∧ owner = true ∧ armed = false))) ∨
+        (3429 ≤ age.toNat ∨ (286 ≤ age.toNat ∧ owner = true))) ∨
       (active = true ∧ qualifies = true ∧ owner = true ∧ (1500 ≤ age.toNat ∨ (interrupted = true ∧ 3429 ≤ age.toNat))) := by
   have a : age < 286 ↔ age.toNat < 286 := UInt64.lt_iff_toNat_lt
   have b : age < 3429 ↔ age.toNat < 3429 := UInt64.lt_iff_toNat_lt
@@ -561,36 +558,36 @@ theorem cancel_permitted (active qualifies interrupted owner armed : Bool) (age 
   have d : age ≥ 1500 ↔ 1500 ≤ age.toNat := UInt64.le_iff_toNat_le
   unfold cancelCode
   simp only [request_slots, a, b, c, d]
-  cases active <;> cases qualifies <;> cases interrupted <;> cases owner <;> cases armed <;>
+  cases active <;> cases qualifies <;> cases interrupted <;> cases owner <;>
     by_cases h : age.toNat < 286 <;> by_cases k : age.toNat < 3429 <;> by_cases x : 1500 ≤ age.toNat <;>
     by_cases l : 3429 ≤ age.toNat <;> by_cases m : 286 ≤ age.toNat <;>
     first
       | (exfalso; omega)
-      | simp [h, k, x, l, m, errOwnerOnly, errTooEarly, errArmed, errRoundExists]
+      | simp [h, k, x, l, m, errOwnerOnly, errTooEarly, errRoundExists]
 
 /-- **TH-23.** The built check of a cancellation is rows C1 to C7 of the decision table of 11.3. Its
     outage is conditions 2 to 4 together, of which `cancelCode` judges the age itself. -/
-theorem cancel_is_table (active qCancel quiet owner armed : Bool) (age : UInt64) :
-    (cancelCode active qCancel quiet owner armed age).toNat =
-      LpTable.cancel active qCancel (quiet && decide (3429 ≤ age.toNat)) owner armed age.toNat := by
+theorem cancel_is_table (active qCancel quiet owner : Bool) (age : UInt64) :
+    (cancelCode active qCancel quiet owner age).toNat =
+      LpTable.cancel active qCancel (quiet && decide (3429 ≤ age.toNat)) owner age.toNat := by
   have a : age < 286 ↔ age.toNat < 286 := UInt64.lt_iff_toNat_lt
   have b : age < 3429 ↔ age.toNat < 3429 := UInt64.lt_iff_toNat_lt
   have c : age ≥ 3429 ↔ 3429 ≤ age.toNat := UInt64.le_iff_toNat_le
   have d : age ≥ 1500 ↔ 1500 ≤ age.toNat := UInt64.le_iff_toNat_le
   unfold cancelCode LpTable.cancel
   simp only [request_slots, a, b, c, d]
-  cases active <;> cases qCancel <;> cases quiet <;> cases owner <;> cases armed <;>
+  cases active <;> cases qCancel <;> cases quiet <;> cases owner <;>
     by_cases h : age.toNat < 286 <;> by_cases k : age.toNat < 3429 <;> by_cases l : 3429 ≤ age.toNat <;>
     by_cases x : 1500 ≤ age.toNat <;>
-    simp [h, k, l, x, errOwnerOnly, errTooEarly, errArmed, errRoundExists] <;> omega
+    simp [h, k, l, x, errOwnerOnly, errTooEarly, errRoundExists] <;> omega
 
 /-- **TH-23.** No state permits a cancellation and an execution at a price. A round in the price
     account qualifies for a cancellation too, and an outage leaves no usable evidence
     (`outage_has_no_evidence`). -/
-theorem never_both (active qExecute qCancel outage usable owner armed : Bool) (age : Nat)
+theorem never_both (active qExecute qCancel outage usable owner : Bool) (age : Nat)
     (implies : qExecute = true → qCancel = true) (dead : outage = true → usable = false)
     (priced : LpTable.execute active qExecute usable age = .priced) :
-    LpTable.cancel active qCancel outage owner armed age = 1435 := by
+    LpTable.cancel active qCancel outage owner age = 1435 := by
   unfold LpTable.execute at priced
   unfold LpTable.cancel
   cases active <;> cases qExecute <;> cases qCancel <;> cases outage <;> cases usable <;>
@@ -598,36 +595,20 @@ theorem never_both (active qExecute qCancel outage usable owner armed : Bool) (a
 
 /-- **TH-23.** As long as an execution prices the request and rounds arrive, a request with a
     qualifying round cannot be cancelled by anybody. -/
-theorem qualified_is_final (owner armed : Bool) (age : UInt64) (priced : executesPriced true age = true) :
-    cancelCode true true false owner armed age = 1435 := by
+theorem qualified_is_final (owner : Bool) (age : UInt64) (priced : executesPriced true age = true) :
+    cancelCode true true false owner age = 1435 := by
   have n : ¬ age ≥ 1500 := by
     simp only [executesPriced, request_slots, Bool.true_and, decide_eq_true_eq] at priced
     exact UInt64.not_le.mpr priced
   simp [cancelCode, request_slots, n, errRoundExists]
 
 /-- **TH-23.** In an outage no evidence is usable: every round the price account can show was signed no
-    later than the reference's slot, and usable evidence is at most 286 slots old. Execution and the
+    later than it was posted, and usable evidence is at most 286 slots old. Execution and the
     owner's cancellation are never available together. -/
-theorem outage_has_no_evidence (hasHistory slot posted armed cand signed : UInt64)
-    (h : outage hasHistory slot posted armed cand = true) (s : signed.toNat ≤ posted.toNat) : 286 < slot.toNat - signed.toNat := by
-  have := (outage_exact _ _ _ _ _).mp h
+theorem outage_has_no_evidence (slot posted signed : UInt64)
+    (h : outage slot posted = true) (s : signed.toNat ≤ posted.toNat) : 286 < slot.toNat - signed.toNat := by
+  have := (outage_exact _ _).mp h
   omega
-
-/-- The second test of a cancellation asks exactly what `Publish` of the FEED asks. -/
-theorem showable_as_published (refPrice refUnit poolUnit : UInt64) :
-    showable refPrice refUnit poolUnit = PerpUpG0003.Feed.publishable refPrice (poolUnit - refUnit) := by
-  unfold showable PerpUpG0003.Feed.publishable
-  by_cases h : poolUnit - refUnit ≤ 8
-  · generalize poolUnit - refUnit = d at *
-    have cases_ : d = 0 ∨ d = 1 ∨ d = 2 ∨ d = 3 ∨ d = 4 ∨ d = 5 ∨ d = 6 ∨ d = 7 ∨ d = 8 := by
-      have h' := UInt64.le_iff_toNat_le.mp h
-      change d.toNat ≤ 8 at h'
-      simp only [← UInt64.toNat_inj]
-      change d.toNat = 0 ∨ d.toNat = 1 ∨ d.toNat = 2 ∨ d.toNat = 3 ∨ d.toNat = 4 ∨ d.toNat = 5 ∨ d.toNat = 6 ∨ d.toNat = 7
-        ∨ d.toNat = 8
-      omega
-    rcases cases_ with e | e | e | e | e | e | e | e | e <;> subst e <;> rfl
-  · simp [h]
 
 theorem older_exact (slot last limit : UInt64) : olderThan slot last limit = true ↔ last.toNat + limit.toNat < slot.toNat := by
   simp only [olderThan, Bool.and_eq_true, decide_eq_true_eq, ge_iff_le, GT.gt, UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt]
@@ -780,7 +761,7 @@ inductive Action
   | donate (deposit shares fee : Nat)
   | request (r : Request)
   | execute (id caller : Nat) (evidence : Bool) (age : UInt64) (quoteOk sharesOk : Bool)
-  | cancel (id : Nat) (qualifies interrupted owner armed : Bool) (age : UInt64) (ok : Bool)
+  | cancel (id : Nat) (qualifies interrupted owner : Bool) (age : UInt64) (ok : Bool)
   | collectRequest (id caller : Nat)
   | settleFees
   | claimFees
@@ -836,11 +817,11 @@ def step (s : State) : Action → Option State
         else if r.deposit then some (executeDeposit (LpModel.settleFees s) r quoteOk sharesOk)
         else some (executeRedemption (LpModel.settleFees s) r quoteOk sharesOk)
       else some (giveBack s r (if r.deposit then quoteOk else sharesOk))
-  | .cancel id qualifies interrupted owner armed age ok =>
+  | .cancel id qualifies interrupted owner age ok =>
     match find s id with
     | none => none
     | some r =>
-      if r.pending = false ∨ cancelCode (s.phase = .active) qualifies interrupted owner armed age ≠ 0 ∨ (owner = true ∧ ok = false) then none
+      if r.pending = false ∨ cancelCode (s.phase = .active) qualifies interrupted owner age ≠ 0 ∨ (owner = true ∧ ok = false) then none
       else some (giveBack s r ok)
   | .collectRequest id caller =>
     match find s id with
@@ -1109,7 +1090,7 @@ theorem step_inv {s t : State} (h : Inv s) (a : Action) (e : step s a = some t) 
               cases e
               exact executeRedemption_inv hs mem pend (by simpa using d) _ _
         · cases e; exact giveBack_inv h mem pend _
-  | cancel id qualifies interrupted owner armed age ok =>
+  | cancel id qualifies interrupted owner age ok =>
     simp only [step] at e
     split at e
     · cases e
@@ -1286,7 +1267,7 @@ theorem step_keeps_buffer {s t : State} (a : Action) (e : step s a = some t)
             · cases e; exact keeps_trans (keeps_settle s) (keeps_deposit _ _ _ _)
             · cases e; exact keeps_trans (keeps_settle s) (keeps_redemption _ _ _ _)
         · cases e; exact keeps_giveBack _ _ _
-  | cancel id qualifies interrupted owner armed age ok =>
+  | cancel id qualifies interrupted owner age ok =>
     simp only [step] at e
     split at e
     · cases e
@@ -1655,7 +1636,7 @@ theorem cash_step {s t : State} (h : Ended s) (a : Action) (e : step s a = some 
         simp only [q, Bool.false_eq_true, ite_false] at e
         cases e
         exact back _ _
-  | cancel id qualifies interrupted owner armed age ok =>
+  | cancel id qualifies interrupted owner age ok =>
     simp only [step] at e
     split at e
     · cases e

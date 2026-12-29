@@ -36,16 +36,17 @@ structure Reads (arr r clock : Ptr) (s s1 s2 s3 s4 s5 : SvmState) (status : UInt
   time : readClock clock s1 = .ok () s2
   room : stackAlloc PoolVal.block s2 = .ok v s3
   position : holdsPosition (arr + 8) s3 = .ok positioned s4
-  evidence : evidenceUsable (at_ (arr + 8) Blk.price s3) (at_ (arr + 8) Blk.mintRef s4) clock s4 = .ok usable s5
+  evidence : evidenceUsable (at_ (arr + 8) Blk.price s3) clock s4 = .ok usable s5
 
 /-- The mark, for a pool that holds a position. -/
 def atMark (positioned : UInt64) (market price : UInt64) : SolanaM Unit := do
   if positioned != 0 then
     SolanaM.require ((← loadU64 (AccountView.dataPtr market) Mkt.markPrice) == (← loadU64 (AccountView.dataPtr price) Price.price)) errMark
 
-/-- What is left of an execution at a price once the evidence has been accepted. -/
-def afterEvidence (arr way r clock v positioned : Ptr) (kind : UInt8) (market price : UInt64) : SolanaM Unit := do
+/-- What is left of an execution at a price once the evidence has been accepted. A deposit also needs a settled price. -/
+def afterEvidence (arr way r clock v positioned : Ptr) (kind : UInt8) (market price shown : UInt64) : SolanaM Unit := do
   atMark positioned market price
+  if kind == 0 then SolanaM.require ((← loadU64 (AccountView.dataPtr shown) Price.settled) == 1) errEvidence
   if kind == 0 then SolanaM.require (!(← overdue (← acc arr 3) (← loadU64 clock 0))) errDepositStale
   refreshPool (arr + 8) 0
   settleFees (arr + 8) (← dataAt arr 1)
@@ -61,7 +62,7 @@ theorem decision_is_table {arr way r clock v positioned status : UInt64} {s s1 s
     | .refused code => ∃ c t, c.toNat = code ∧ priceOrReturn arr way r clock s = .err c t
     | .priced => priceOrReturn arr way r clock s =
         afterEvidence arr way r clock v positioned (s3.readU8 (r + Req.kind)) (at_ (arr + 8) Blk.market s5)
-          (at_ (arr + 8) Blk.price s3) s5 := by
+          (at_ (arr + 8) Blk.price s3) (at_ arr 5 s3) s5 := by
   obtain ⟨m, c, a, p, e⟩ := h
   have start : priceOrReturn arr way r clock s =
       (if status != 0 then returnAsset arr way r s1
@@ -75,7 +76,7 @@ theorem decision_is_table {arr way r clock v positioned status : UInt64} {s s1 s
   have priced : executePriced arr way r clock s2 =
       (if qualifiesAt (at_ arr 5 s3) r s3 then
         if usable then afterEvidence arr way r clock v positioned (s3.readU8 (r + Req.kind)) (at_ (arr + 8) Blk.market s5)
-          (at_ (arr + 8) Blk.price s3) s5 else .err errEvidence s5
+          (at_ (arr + 8) Blk.price s3) (at_ arr 5 s3) s5 else .err errEvidence s5
        else .err errNoRound s3) := by
     unfold at_ at e
     unfold at_

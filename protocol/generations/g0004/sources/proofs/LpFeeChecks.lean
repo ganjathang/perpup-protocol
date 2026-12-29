@@ -84,7 +84,7 @@ def built : SvmState :=
   let s := account s 11 0 coreProgram (0, 0, 0, 0) 0
   holding s 13 escrowKey quoteMint pool 0
 
-def positions : List UInt64 := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+def positions : List UInt64 := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
 
 /-- The data lengths of the accounts at the used positions. -/
 def sizes : List (UInt64 × UInt64) :=
@@ -191,7 +191,7 @@ theorem settling_met : Block settling arr ∧ 3104 ≤ settling.stackSp.toNat �
     have := inside i.toNat l
     rw [Nat.zero_add, UInt64.ofNat_toNat] at this
     refine Eq.trans ?_ this
-    have n : positions.length = 13 := rfl
+    have n : positions.length = 12 := rfl
     have e : (arr + 8 * i).toNat = arr.toNat + 8 * i.toNat := by
       rw [UInt64.toNat_add, UInt64.toNat_mul]; simp; omega
     exact read64_same (by omega) fun y _ m => (mem y).trans <| (finals_far y (by omega) _).trans <| (w8.mem y (by omega)).trans (w32.mem y (by omega))

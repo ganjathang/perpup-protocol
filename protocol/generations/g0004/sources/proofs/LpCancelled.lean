@@ -25,14 +25,9 @@ instance (a k e : UInt64) : Reads (requireKey a k e) := by only_reads [requireKe
 instance (a : UInt64) : Reads (requireQuoteMint a) := by only_reads [requireQuoteMint]
 instance (a : UInt64) : Reads (requireTokenProgram a) := by only_reads [requireTokenProgram]
 instance (a : UInt64) : Reads (Wrapper.requireWritable a) := ⟨fun _ _ _ h => writes_ok h⟩
-instance (a n g : UInt64) : Reads (feedRecord a n g) := by only_reads [feedRecord]
-instance (e f r : UInt64) : Reads (roundExists e f r) := by only_reads [roundExists]
-instance (f c : UInt64) : Reads (publicationInterrupted f c) := by only_reads [publicationInterrupted]
+instance (e r : UInt64) : Reads (roundExists e r) := by only_reads [roundExists]
 instance (a p r : UInt64) : Reads (checkCancelAsset a p r) := by only_reads [checkCancelAsset]
-instance (a n g : UInt64) : Silent (feedRecord a n g) := by silent [feedRecord]
-instance (e f r : UInt64) : Silent (roundExists e f r) := by silent [roundExists]
-instance (f c : UInt64) : Silent (publicationInterrupted f c) := by silent [publicationInterrupted]
-instance (a b : UInt64) : Silent (limitIsArmed a b) := by silent [limitIsArmed]
+instance (e r : UInt64) : Silent (roundExists e r) := by silent [roundExists]
 instance (a p r : UInt64) : Silent (checkCancelAsset a p r) := by silent [checkCancelAsset]
 instance (a r : UInt64) (b : Bool) : Silent (checkCancellation a r b) := by silent [checkCancellation]
 instance (a g : UInt64) : Silent (checkCancelAccounts a g) := by silent [checkCancelAccounts]
@@ -56,9 +51,8 @@ theorem accounts_ok {arr program p : UInt64} {s t : SvmState} (h : checkCancelAc
   obtain ⟨rfl, u, isPool⟩ := pool_ok pl room
   have b2 := past_key (past_acc b1)
   have b3 := past_key (past_acc b2)
-  have b4 := past_key (past_acc b3)
-  have b5 := past_token (past_acc b4)
-  obtain ⟨rfl, rfl⟩ := pure_ok.mp b5
+  have b4 := past_token (past_acc b3)
+  obtain ⟨rfl, rfl⟩ := pure_ok.mp b4
   exact ⟨rfl, u, isPool⟩
 
 /-- Whether the request may be cancelled is decided with the clock on new stack; nothing else is written. -/
@@ -69,11 +63,11 @@ theorem cancellation_uses {arr r : UInt64} {b : Bool} {u : Unit} {s t : SvmState
   obtain rfl := (reads l1).symm
   obtain ⟨_, _, l2, a2⟩ := bind_ok.mp a1
   obtain rfl := (reads l2).symm
-  obtain ⟨_, _, l3, a3⟩ := bind_ok.mp a2
+  obtain ⟨_, _, l3, a2⟩ := bind_ok.mp a2
   obtain rfl := (reads l3).symm
-  split at a3
-  · rw [(require_ok.mp a3).2]; exact (Uses.refl _).more (by decide)
-  · obtain ⟨clock, z, al, a4⟩ := bind_ok.mp a3
+  split at a2
+  · rw [(require_ok.mp a2).2]; exact (Uses.refl _).more (by decide)
+  · obtain ⟨clock, z, al, a4⟩ := bind_ok.mp a2
     obtain ⟨_, y, ck, a5⟩ := bind_ok.mp a4
     obtain ⟨e, -, us⟩ := alloc_ok al (by decide) room
     have top : s.stackSp.toNat < 2 ^ 64 := s.stackSp.toBitVec.isLt
@@ -83,25 +77,16 @@ theorem cancellation_uses {arr r : UInt64} {b : Bool} {u : Unit} {s t : SvmState
     obtain ⟨_, _, c3, c4⟩ := bind_ok.mp c2
     obtain rfl := (reads c3).symm
     obtain rfl := (reads c4).symm
-    have b1 := past_acc a5
-    obtain ⟨_, _, f1, b2⟩ := bind_ok.mp b1
+    obtain ⟨_, _, f1, b1⟩ := bind_ok.mp a5
     obtain rfl := (reads f1).symm
-    have b3 := past_acc b2
-    obtain ⟨_, _, f2, b4⟩ := bind_ok.mp b3
+    have b2 := past_load (past_load b1)
+    obtain ⟨_, _, f2, b3⟩ := bind_ok.mp b2
     obtain rfl := (reads f2).symm
-    obtain ⟨_, _, f3, b5⟩ := bind_ok.mp b4
+    obtain ⟨_, _, f3, b4⟩ := bind_ok.mp b3
     obtain rfl := (reads f3).symm
-    obtain ⟨_, _, f4, b6⟩ := bind_ok.mp b5
+    obtain ⟨_, _, f4, b5⟩ := bind_ok.mp b4
     obtain rfl := (reads f4).symm
-    have b7 := (past_require b6).2
-    have b8 := past_load (past_load b7)
-    obtain ⟨_, _, f5, b9⟩ := bind_ok.mp b8
-    obtain rfl := (reads f5).symm
-    obtain ⟨_, _, f6, c5⟩ := bind_ok.mp b9
-    obtain rfl := (reads f6).symm
-    obtain ⟨_, _, f7, c6⟩ := bind_ok.mp c5
-    obtain rfl := (reads f7).symm
-    rw [(require_ok.mp c6).2]
+    rw [(require_ok.mp b5).2]
     exact us.wrote (clock_wrote c1 (by omega)) (by omega)
 
 /-! ### The counters, and the request as a receipt -/
@@ -366,15 +351,15 @@ end
 def cancelling (arr program : UInt64) : SolanaM (UInt64 × UInt64 × Bool) := do
   let p ← checkCancelAccounts arr program
   let pool ← acc arr 1
-  let request ← acc arr 5
+  let request ← acc arr 4
   let r ← lpRequest request pool program
   SolanaM.require ((← loadU8 r Req.state).toUInt64 == statePending) errNotPending
-  requireKey (← acc arr 6) (r + Req.user) errRequest
+  requireKey (← acc arr 5) (r + Req.user) errRequest
   checkCancelAsset arr p r
   let way ← stackAlloc Way.block
-  storeU64 way Way.token (← acc arr 10)
+  storeU64 way Way.token (← acc arr 9)
   storeU64 way Way.pool pool
-  storeU64 way Way.owner (← acc arr 6)
+  storeU64 way Way.owner (← acc arr 5)
   storeU64 way Way.request request
   let byOwner ← pubkeyEq (← keyAt arr 0) (r + Req.user)
   checkCancellation arr r byOwner
@@ -391,27 +376,27 @@ structure Checked (s e : SvmState) (arr program way : UInt64) : Prop where
   uses : Uses 1024 s e
   setting : settingOf e = settingOf s
   pool : IsPool s (role s arr 1) program
-  request : IsRequest s (role s arr 5) (role s arr 1) program
-  pending : s.readU8 (role s arr 5 + 88 + Req.state) = 0
-  /-- Account 6 has the key of the request's user. -/
-  user : nameOf s arr 6 = readPubkey s (role s arr 5 + 88 + Req.user)
-  /-- Account 7 has the key of the pool's escrow for the asset, and account 9 that of the mint. -/
-  asset : if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then
-      nameOf s arr 7 = readPubkey s (role s arr 1 + 88 + Pool.depositEscrow) ∧ nameOf s arr 9 = quoteMint
-    else nameOf s arr 7 = readPubkey s (role s arr 1 + 88 + Pool.shareEscrow) ∧
-      nameOf s arr 9 = readPubkey s (role s arr 1 + 88 + Pool.shareMint)
+  request : IsRequest s (role s arr 4) (role s arr 1) program
+  pending : s.readU8 (role s arr 4 + 88 + Req.state) = 0
+  /-- Account 5 has the key of the request's user. -/
+  user : nameOf s arr 5 = readPubkey s (role s arr 4 + 88 + Req.user)
+  /-- Account 6 has the key of the pool's escrow for the asset, and account 8 that of the mint. -/
+  asset : if s.readU8 (role s arr 4 + 88 + Req.kind) = 0 then
+      nameOf s arr 6 = readPubkey s (role s arr 1 + 88 + Pool.depositEscrow) ∧ nameOf s arr 8 = quoteMint
+    else nameOf s arr 6 = readPubkey s (role s arr 1 + 88 + Pool.shareEscrow) ∧
+      nameOf s arr 8 = readPubkey s (role s arr 1 + 88 + Pool.shareMint)
   low : e.stackSp.toNat ≤ way.toNat
   high : way.toNat + 32 ≤ s.stackSp.toNat
-  token : e.readU64 way = role s arr 10
+  token : e.readU64 way = role s arr 9
   pool_ : e.readU64 (way + Way.pool) = role s arr 1
-  owner : e.readU64 (way + Way.owner) = role s arr 6
-  request_ : e.readU64 (way + Way.request) = role s arr 5
+  owner : e.readU64 (way + Way.owner) = role s arr 5
+  request_ : e.readU64 (way + Way.request) = role s arr 4
 
 theorem asset_ok {arr p r : UInt64} {u : Unit} {s t : SvmState} (h : checkCancelAsset arr p r s = .ok u t) :
-    if s.readU8 (r + Req.kind) = 0 then readPubkey s (s.readU64 (arr + 8 * 7) + 8) = readPubkey s (p + Pool.depositEscrow) ∧
-      readPubkey s (s.readU64 (arr + 8 * 9) + 8) = quoteMint
-    else readPubkey s (s.readU64 (arr + 8 * 7) + 8) = readPubkey s (p + Pool.shareEscrow) ∧
-      readPubkey s (s.readU64 (arr + 8 * 9) + 8) = readPubkey s (p + Pool.shareMint) := by
+    if s.readU8 (r + Req.kind) = 0 then readPubkey s (s.readU64 (arr + 8 * 6) + 8) = readPubkey s (p + Pool.depositEscrow) ∧
+      readPubkey s (s.readU64 (arr + 8 * 8) + 8) = quoteMint
+    else readPubkey s (s.readU64 (arr + 8 * 6) + 8) = readPubkey s (p + Pool.shareEscrow) ∧
+      readPubkey s (s.readU64 (arr + 8 * 8) + 8) = readPubkey s (p + Pool.shareMint) := by
   unfold checkCancelAsset at h
   have k := past_byte h
   by_cases z : s.readU8 (r + Req.kind) = 0
@@ -431,12 +416,12 @@ theorem asset_ok {arr p r : UInt64} {u : Unit} {s t : SvmState} (h : checkCancel
     exact ⟨k1, k3⟩
 
 theorem cancel_opened {arr program : UInt64} {x : UInt64 × UInt64 × Bool} {s e : SvmState}
-    (h : cancelling arr program s = .ok x e) (i : Input s arr 11) (own : Near s program) (room : 4096 ≤ s.stackSp.toNat) :
-    x.2.1 = role s arr 5 + 88 ∧ Checked s e arr program x.1 := by
+    (h : cancelling arr program s = .ok x e) (i : Input s arr 10) (own : Near s program) (room : 4096 ≤ s.stackSp.toNat) :
+    x.2.1 = role s arr 4 + 88 ∧ Checked s e arr program x.1 := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have in' (k : UInt64) (l : k.toNat < 11) : Near s (role s arr k) ∧ Near s (role s arr k + 88) := near (i.acc k l) top
+  have in' (k : UInt64) (l : k.toNat < 10) : Near s (role s arr k) ∧ Near s (role s arr k + 88) := near (i.acc k l) top
   unfold cancelling at h
   obtain ⟨_, z1, ac, a1⟩ := bind_ok.mp h
   obtain ⟨rfl, u1, isPool⟩ := accounts_ok ac (by omega)
@@ -444,40 +429,40 @@ theorem cancel_opened {arr program : UInt64} {x : UInt64 × UInt64 × Bool} {s e
   have a2 := past_acc a1
   rw [i.same u1.ran 1 (by decide)] at a2
   have a3 := past_acc a2
-  rw [i.same u1.ran 5 (by decide)] at a3
+  rw [i.same u1.ran 4 (by decide)] at a3
   obtain ⟨_, z2, rq, a4⟩ := bind_ok.mp a3
   have up {x : UInt64} (n : Near s x) : Near z1 x := ⟨Nat.le_trans q1' n.1, n.2⟩
-  obtain ⟨rfl, u2, asks⟩ := request_ok rq (by omega) (up (in' 5 (by decide)).2)
+  obtain ⟨rfl, u2, asks⟩ := request_ok rq (by omega) (up (in' 4 (by decide)).2)
   have u := u1.trans u2
   have q2 := u.room; have q2' := u.low
-  have r2 (j : UInt64) (l : j.toNat < 11) : z2.readU64 (arr + 8 * j) = role s arr j := i.same u.ran j l
+  have r2 (j : UInt64) (l : j.toNat < 10) : z2.readU64 (arr + 8 * j) = role s arr j := i.same u.ran j l
   obtain ⟨pend, a5⟩ := past_require (past_byte a4)
-  have n5 := (in' 5 (by decide)).2
+  have n5 := (in' 4 (by decide)).2
   have n1 := (in' 1 (by decide)).2
-  have pending : s.readU8 (role s arr 5 + 88 + Req.state) = 0 := by
+  have pending : s.readU8 (role s arr 4 + 88 + Req.state) = 0 := by
     have k := eq_of_beq pend
     rw [u.byte n5 (by decide)] at k
     exact UInt8.toNat_inj.mp (by simpa [statePending] using congrArg UInt64.toNat k)
   have a7' := past_acc a5
-  rw [r2 6 (by decide)] at a7'
+  rw [r2 5 (by decide)] at a7'
   obtain ⟨_, _, uk, a8⟩ := bind_ok.mp a7'
   obtain ⟨uk, uk'⟩ := key_ok.mp uk
   rw [uk'] at a8
-  have called (j : UInt64) (l : j.toNat < 11) : readPubkey z2 (role s arr j + 8) = nameOf s arr j :=
+  have called (j : UInt64) (l : j.toNat < 10) : readPubkey z2 (role s arr j + 8) = nameOf s arr j :=
     u.name (in' j l).1 (by decide)
-  have user : nameOf s arr 6 = readPubkey s (role s arr 5 + 88 + Req.user) :=
-    (called 6 (by decide)).symm.trans (uk.trans (u.name n5 (by decide)))
+  have user : nameOf s arr 5 = readPubkey s (role s arr 4 + 88 + Req.user) :=
+    (called 5 (by decide)).symm.trans (uk.trans (u.name n5 (by decide)))
   obtain ⟨_, _, ast, a9⟩ := bind_ok.mp a8
   have asset := asset_ok ast
   rw [reads ast] at a9
-  rw [r2 7 (by decide), r2 9 (by decide), called 7 (by decide), called 9 (by decide), u.byte n5 (by decide),
+  rw [r2 6 (by decide), r2 8 (by decide), called 6 (by decide), called 8 (by decide), u.byte n5 (by decide),
     u.name n1 (by decide), u.name n1 (by decide), u.name n1 (by decide)] at asset
   obtain ⟨way, z3, al, b1⟩ := bind_ok.mp a9
   obtain ⟨ew, sw, us⟩ := alloc_ok al (by decide) (by change 32 ≤ _; omega)
   have n32 : Way.block.toNat = 32 := rfl
   have u3 := u.trans us
-  have rc (j : UInt64) (l : j.toNat < 11) : z3.readU64 (arr + 8 * j) = role s arr j := i.same u3.ran j l
-  have slot (y : SvmState) (o v j : UInt64) (l : o.toNat ≤ 24) (l' : j.toNat < 11) : (y.writeU64 (way + o) v).readU64
+  have rc (j : UInt64) (l : j.toNat < 10) : z3.readU64 (arr + 8 * j) = role s arr j := i.same u3.ran j l
+  have slot (y : SvmState) (o v j : UInt64) (l : o.toNat ≤ 24) (l' : j.toNat < 10) : (y.writeU64 (way + o) v).readU64
       (arr + 8 * j) =
       y.readU64 (arr + 8 * j) := by
     have e1 : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega
@@ -485,22 +470,22 @@ theorem cancel_opened {arr program : UInt64} {x : UInt64 × UInt64 × Bool} {s e
     have e3 : (way + o).toNat = way.toNat + o.toNat := plus (by omega)
     exact (wrote64 y (by omega)).r64 (by omega) (by omega)
   have b2 := past_acc b1
-  rw [rc 10 (by decide)] at b2
+  rw [rc 9 (by decide)] at b2
   obtain ⟨_, _, w1, b3⟩ := bind_ok.mp b2
   obtain rfl := store64_ok.mp w1
   obtain ⟨_, _, w2, b4⟩ := bind_ok.mp b3
   obtain rfl := store64_ok.mp w2
   have b5 := past_acc b4
-  rw [slot _ _ _ 6 (by decide) (by decide), slot _ _ _ 6 (by decide) (by decide), rc 6 (by decide)] at b5
+  rw [slot _ _ _ 5 (by decide) (by decide), slot _ _ _ 5 (by decide) (by decide), rc 5 (by decide)] at b5
   obtain ⟨_, _, w3, b6⟩ := bind_ok.mp b5
   obtain rfl := store64_ok.mp w3
   obtain ⟨_, z4, w4, b9⟩ := bind_ok.mp b6
   have e0 : way + Way.token = way := by unfold Way.token; exact UInt64.add_zero _
-  obtain ⟨wr, m1, m2, m3, m4⟩ := four_words (s := z3) (way := way) (a := role s arr 10) (b := role s arr 1)
-    (c := role s arr 6) (d := role s arr 5) (by omega)
+  obtain ⟨wr, m1, m2, m3, m4⟩ := four_words (s := z3) (way := way) (a := role s arr 9) (b := role s arr 1)
+    (c := role s arr 5) (d := role s arr 4) (by omega)
   have e4 := store64_ok.mp w4
   rw [e0] at e4
-  rw [show s.readU64 (arr + 8 * 1) = role s arr 1 from rfl, show s.readU64 (arr + 8 * 5) = role s arr 5 from rfl] at e4
+  rw [show s.readU64 (arr + 8 * 1) = role s arr 1 from rfl, show s.readU64 (arr + 8 * 4) = role s arr 4 from rfl] at e4
   rw [← e4] at wr m1 m2 m3 m4
   have hs : settingOf z4 = settingOf s := by
     rw [e4]; exact (setting_ok al).trans <| (setting_ok rq).trans (setting_ok ac)
@@ -522,13 +507,13 @@ theorem cancel_opened {arr program : UInt64} {x : UInt64 × UInt64 × Bool} {s e
     v.r64 (by omega) (by omega)
   refine ⟨rfl, ?_⟩
   show Checked s e arr program way
-  exact ⟨(u4.trans v).more (by decide), (setting_ok k3).trans hs, isPool, asks.same u1 (in' 5 (by decide))
+  exact ⟨(u4.trans v).more (by decide), (setting_ok k3).trans hs, isPool, asks.same u1 (in' 4 (by decide))
     (in' 1 (by decide)).1 own, pending, user, asset, by omega, by omega, (back (by omega) (by omega)).trans m1,
     (back (by omega) (by omega)).trans m2, (back (by omega) (by omega)).trans m3, (back (by omega) (by omega)).trans m4⟩
 
 theorem cancel_checked {arr program : UInt64} {s t : SvmState} (h : cancelLpRequest arr program s = .ok () t)
-    (i : Input s arr 11) (own : Near s program) (room : 4096 ≤ s.stackSp.toNat) :
-    ∃ way e b, Checked s e arr program way ∧ returnCancelled arr way (role s arr 5 + 88) b e = .ok () t := by
+    (i : Input s arr 10) (own : Near s program) (room : 4096 ≤ s.stackSp.toNat) :
+    ∃ way e b, Checked s e arr program way ∧ returnCancelled arr way (role s arr 4 + 88) b e = .ok () t := by
   rw [cancel_split] at h
   obtain ⟨x, e, op, go⟩ := bind_ok.mp h
   obtain ⟨r, c⟩ := cancel_opened op i own room
@@ -536,54 +521,54 @@ theorem cancel_checked {arr program : UInt64} {s t : SvmState} (h : cancelLpRequ
 
 /-! ### The end of the request -/
 
-/-- **`CancelLpRequest`** changes counters of the pool, closes the request at position 5 or leaves it as a receipt, and
+/-- **`CancelLpRequest`** changes counters of the pool, closes the request at position 4 or leaves it as a receipt, and
     writes escrow and destination only if the asset goes out. -/
-theorem cancel_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 11) (own : Near s program)
-    (stack : 4096 ≤ s.stackSp.toNat) (run : cancelLpRequest arr program s = .ok () t) (spaced : Spaced room s arr 11)
-    (lens : Lengths room s arr 11) (kp : KeyApart s arr 1 [7, 8])
-    (kr : KeyApart s arr 5 [7, 8]) :
-    IsPool s (role s arr 1) program ∧ IsRequest s (role s arr 5) (role s arr 1) program ∧
-      (Shut t (role s arr 5) ∨ Receipt t (role s arr 5)) ∧
-      ∃ js, (∀ j ∈ js, j = 7 ∨ j = 8 ∧ Purse s (role s arr 8) (nameOf s arr 6)) ∧ Passes s t arr 11 1 [5] js := by
+theorem cancel_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat} (i : Input s arr 10) (own : Near s program)
+    (stack : 4096 ≤ s.stackSp.toNat) (run : cancelLpRequest arr program s = .ok () t) (spaced : Spaced room s arr 10)
+    (lens : Lengths room s arr 10) (kp : KeyApart s arr 1 [6, 7])
+    (kr : KeyApart s arr 4 [6, 7]) :
+    IsPool s (role s arr 1) program ∧ IsRequest s (role s arr 4) (role s arr 1) program ∧
+      (Shut t (role s arr 4) ∨ Receipt t (role s arr 4)) ∧
+      ∃ js, (∀ j ∈ js, j = 6 ∨ j = 7 ∧ Purse s (role s arr 7) (nameOf s arr 5)) ∧ Passes s t arr 10 1 [4] js := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
   obtain ⟨way, e, b, c, go⟩ := cancel_checked run i own stack
-  have two : role s arr 5 ≠ role s arr 1 := fun q => by
+  have two : role s arr 4 ≠ role s arr 1 := fun q => by
     have x := c.request.size
     rw [q, c.pool.2.1] at x
     exact absurd x (by decide)
   have ce := c.uses.room; have ce' := c.uses.low; have w1 := c.low; have w2 := c.high
-  have re (j : UInt64) (l : j.toNat < 11) : e.readU64 (arr + 8 * j) = role s arr j := i.same c.uses.ran j l
+  have re (j : UInt64) (l : j.toNat < 10) : e.readU64 (arr + 8 * j) = role s arr j := i.same c.uses.ran j l
   unfold returnCancelled at go
   have g1 := past_acc go
-  rw [re 8 (by decide)] at g1
+  rw [re 7 (by decide)] at g1
   have g2 := past_acc g1
-  rw [re 9 (by decide)] at g2
-  have g3 : giveAssetBack way (role s arr 7) (role s arr 8) (role s arr 9) e = .ok () t := by
+  rw [re 8 (by decide)] at g2
+  have g3 : giveAssetBack way (role s arr 6) (role s arr 7) (role s arr 8) e = .ok () t := by
     split at g2
     · obtain ⟨_, _, k1, k2⟩ := bind_ok.mp g2
       obtain rfl := (reads k1).symm
       obtain ⟨_, _, k3, k4⟩ := bind_ok.mp k2
       obtain rfl := (usable_ok k3).1.symm
       have k5 := past_acc (past_require k4).2
-      rwa [re 7 (by decide)] at k5
+      rwa [re 6 (by decide)] at k5
     · have k5 := past_acc (past_key (past_byte g2))
-      rwa [re 7 (by decide)] at k5
-  let js : List UInt64 := if Purse s (role s arr 8) (nameOf s arr 6) then [7, 8] else []
-  have inside (j : UInt64) (m : j ∈ js) : (j = 7 ∨ j = 8) ∧ Purse s (role s arr 8) (nameOf s arr 6) := by
-    by_cases z : Purse s (role s arr 8) (nameOf s arr 6)
-    · rw [show js = [7, 8] from ite_eq_left z] at m
+      rwa [re 6 (by decide)] at k5
+  let js : List UInt64 := if Purse s (role s arr 7) (nameOf s arr 5) then [6, 7] else []
+  have inside (j : UInt64) (m : j ∈ js) : (j = 6 ∨ j = 7) ∧ Purse s (role s arr 7) (nameOf s arr 5) := by
+    by_cases z : Purse s (role s arr 7) (nameOf s arr 5)
+    · rw [show js = [6, 7] from ite_eq_left z] at m
       exact ⟨by simpa using m, z⟩
     · rw [show js = [] from ite_eq_right z] at m; exact absurd m List.not_mem_nil
-  have p0 : Goes 1024 room (Slots s arr 11) (Opens s arr 1 (5 :: js)) (role s arr 1) s e :=
+  have p0 : Goes 1024 room (Slots s arr 10) (Opens s arr 1 (4 :: js)) (role s arr 1) s e :=
     .uses c.uses c.setting (housed_slots i spaced lens) top (i.acc 1 (by decide))
-  have m5 := c.uses.word (near (i.acc 5 (by decide)) top).2 (o := 0) (by decide)
+  have m5 := c.uses.word (near (i.acc 4 (by decide)) top).2 (o := 0) (by decide)
   rw [UInt64.add_zero] at m5
-  obtain ⟨r1, r3⟩ := back_passes i spaced (by decide) (x := 5) (o := 6) (e := 7) (d := 8) (m := 9) (by decide)
+  obtain ⟨r1, r3⟩ := back_passes i spaced (by decide) (x := 4) (o := 5) (e := 6) (d := 7) (m := 8) (by decide)
     (by decide) (by decide) (by decide) (by decide) (fun j m => by rcases (inside j m).1 with rfl | rfl <;> decide) p0
     ⟨w1, by omega, c.pool_, c.owner, c.request_⟩ (m5.trans c.request.mark) g3 (by omega) two kp kr fun t => by
-      rw [show js = [7, 8] from ite_eq_left (t.back c.uses (near (i.acc 8 (by decide)) top))]; simp
+      rw [show js = [6, 7] from ite_eq_left (t.back c.uses (near (i.acc 7 (by decide)) top))]; simp
   exact ⟨c.pool, c.request, r1, js,
     fun j m => (inside j m).1.imp id fun q => ⟨q, (inside j m).2⟩, r3⟩
 

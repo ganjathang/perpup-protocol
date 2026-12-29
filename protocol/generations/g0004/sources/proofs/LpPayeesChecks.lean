@@ -47,55 +47,53 @@ def afterBoth := collectRequest arr prog both
 /-! ### CancelLpRequest -/
 
 /- By the user: all 200 shares go to an account of the user. -/
-#guard accepted afterCancel && decide (nameOf cancel arr 0 = userOf cancel 5) && payable cancel 8 9 (userOf cancel 5) &&
-  gained afterCancel cancel 8 == 200
+#guard accepted afterCancel && decide (nameOf cancel arr 0 = userOf cancel 4) && payable cancel 7 8 (userOf cancel 4) &&
+  gained afterCancel cancel 7 == 200
 
-/-- By somebody else: the market is active, there is no round for the request, and its time is over. Accounts 3 and 4 are records
-    of the Feed, the second for the coin of the pool. -/
+/-- By somebody else: the market is active, there is no round for the request, and its time is over. Account 3 is
+    the price account of the pool. -/
 def foreign : SvmState :=
-  let s := list start [0, 1, 3, 5, 13, 14, 15, 19, 17, 2, 11]
-  let feed : Words := (FEED_PROGRAM_0, FEED_PROGRAM_1, FEED_PROGRAM_2, FEED_PROGRAM_3)
-  let s := putWords (putKey (putKey s (base 3 + 40) feed) (base 4 + 40) feed)
-    ([(base 3 + 88, priceMagic), (base 4 + 88, referenceMagic), (base 5 + 88 + Req.requestTime, 1000000)] ++
-      [0, 8, 16, 24].map fun o => (base 4 + 88 + Ref.mint + o, s.readU64 (base 1 + 88 + Pool.mint + o)))
+  let s := list start [0, 1, 3, 5, 13, 14, 18, 16, 2, 11]
+  let s := putWords (putKey s (base 3 + 40) (PRICE_PROGRAM_0, PRICE_PROGRAM_1, PRICE_PROGRAM_2, PRICE_PROGRAM_3))
+    [(base 3 + 88, priceMagic), (base 4 + 88 + Req.requestTime, 1000000)]
   { s with slot := 9000 }
 def afterForeign := cancelLpRequest arr prog foreign
 
-#guard accepted afterForeign && decide (nameOf foreign arr 0 ≠ userOf foreign 5) && payable foreign 8 9 (userOf foreign 5) &&
-  gained afterForeign foreign 8 == 200
+#guard accepted afterForeign && decide (nameOf foreign arr 0 ≠ userOf foreign 4) && payable foreign 7 8 (userOf foreign 4) &&
+  gained afterForeign foreign 7 == 200
 
 /-- The same with a frozen account of the user. -/
-def frozen : SvmState := foreign.writeU8 (base 8 + 88 + Tok.state) 2
+def frozen : SvmState := foreign.writeU8 (base 7 + 88 + Tok.state) 2
 def afterFrozen := cancelLpRequest arr prog frozen
 
 /- Nothing is sent, and the receipt names the user and all 200 shares. -/
-#guard accepted afterFrozen && !payable frozen 8 9 (userOf frozen 5) && gained afterFrozen frozen 8 == 0 &&
+#guard accepted afterFrozen && !payable frozen 7 8 (userOf frozen 4) && gained afterFrozen frozen 7 == 0 &&
   let t := exit afterFrozen frozen
-  t.readU8 (base 5 + 88 + Req.state) == 3 && decide (userOf t 5 = userOf frozen 5) &&
-    t.readU64 (base 5 + 88 + Req.owedQuote) == 0 && t.readU64 (base 5 + 88 + Req.owedShares) == 200
+  t.readU8 (base 4 + 88 + Req.state) == 3 && decide (userOf t 4 = userOf frozen 4) &&
+    t.readU64 (base 4 + 88 + Req.owedQuote) == 0 && t.readU64 (base 4 + 88 + Req.owedShares) == 200
 
 /-! ### RedeemResolved -/
 
 /- The signer burns 300 shares and receives 1,953 in an account of their own. -/
-#guard accepted afterTerminal && payable terminal 15 10 (nameOf terminal arr 0) && payable terminal 14 2 (nameOf terminal arr 0) &&
-  gained afterTerminal terminal 14 == 0 - 300 && gained afterTerminal terminal 15 == 1953
+#guard accepted afterTerminal && payable terminal 14 10 (nameOf terminal arr 0) && payable terminal 13 2 (nameOf terminal arr 0) &&
+  gained afterTerminal terminal 13 == 0 - 300 && gained afterTerminal terminal 14 == 1953
 
 /-! ### The premises can be met (proved) -/
 
 /-- The premises of `receipt_orders`, `cancel_orders` and `resolved_orders` hold together in a state of bytes. The list is that of
     the checks of the redemption, whose first accounts are taken; that a run of each instruction is accepted is what the
     `#guard` lines evaluate, in other states. -/
-theorem payees_met : PerpUpG0003.Payment.Input listed arr 10 ∧ PerpUpG0003.Payment.Input listed arr 11 ∧
-    PerpUpG0003.Payment.Input listed arr 16 ∧ PerpUpG0003.Steps.Near listed prog ∧ 8192 ≤ listed.stackSp.toNat ∧
-    Spaced CurveChecks.room listed arr 16 ∧ Lengths CurveChecks.room listed arr 16 ∧ KeyApart listed arr 1 [3, 4, 7, 9] ∧
+theorem payees_met : PerpUpG0003.Payment.Input listed arr 10 ∧ PerpUpG0003.Payment.Input listed arr 10 ∧
+    PerpUpG0003.Payment.Input listed arr 15 ∧ PerpUpG0003.Steps.Near listed prog ∧ 8192 ≤ listed.stackSp.toNat ∧
+    Spaced CurveChecks.room listed arr 15 ∧ Lengths CurveChecks.room listed arr 15 ∧ KeyApart listed arr 1 [3, 4, 7, 9] ∧
     KeyApart listed arr 3 [4, 7, 9] ∧ KeyApart listed arr 4 [3, 7, 9] ∧
     PerpUpG0003.Payment.Account data ∧
-    ∀ j : UInt64, j.toNat < 16 → Beside CurveChecks.room (role listed arr j) data ∧ data ≠ role listed arr j := by
+    ∀ j : UInt64, j.toNat < 15 → Beside CurveChecks.room (role listed arr j) data ∧ data ≠ role listed arr j := by
   have lists := LpRequestChecks.asking_lists 0
   change ∀ i ∈ _, role listed arr i = base i at lists
   have m : LpRequested.Entry CurveChecks.room listed arr prog := (LpRequestChecks.request_met 0).1
   generalize listed = s at m lists ⊢
-  have fewer {n : Nat} (l : n ≤ 20) : PerpUpG0003.Payment.Input s arr n :=
+  have fewer {n : Nat} (l : n ≤ 19) : PerpUpG0003.Payment.Input s arr n :=
     ⟨m.input.low, by have := m.input.high; omega, fun j k => m.input.acc j (by omega),
       fun j k lj lk => m.input.apart j k (by omega) (by omega)⟩
   refine ⟨fewer (by decide), fewer (by decide), fewer (by decide), m.own, by have := m.stack; omega,
@@ -108,7 +106,7 @@ theorem payees_met : PerpUpG0003.Payment.Input listed arr 10 ∧ PerpUpG0003.Pay
     · exact (m.keys.market 4 (by simp)).symm
     · exact m.keys.portfolio 7 (by simp)
     · exact m.keys.portfolio 9 (by simp)
-  · have all : ∀ k < 16, UInt64.ofNat k ∈ LpRedeemChecks.all20 := by decide
+  · have all : ∀ k < 15, UInt64.ofNat k ∈ LpRedeemChecks.all19 := by decide
     have k := all j.toNat l
     rw [UInt64.ofNat_toNat] at k
     rw [lists j k]

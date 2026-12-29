@@ -285,11 +285,11 @@ theorem pool_back {k : Nat} {s t : SvmState} {x g : UInt64} (h : IsPool t x g) (
 /-- The block of `z` at `b` is being filled on new stack: each pair of `m` is an offset and the position whose account stands
     there. -/
 def Filling (s : SvmState) (arr b : UInt64) (z : SvmState) (m : List (UInt64 × UInt64)) : Prop :=
-  Uses 104 s z ∧ z.stackSp = b ∧ settingOf z = settingOf s ∧ ∀ e ∈ m, z.readU64 (b + e.1) = role s arr e.2
+  Uses 96 s z ∧ z.stackSp = b ∧ settingOf z = settingOf s ∧ ∀ e ∈ m, z.readU64 (b + e.1) = role s arr e.2
 
 theorem Filling.add {α : Type} {s z t : SvmState} {arr b o i : UInt64} {n : Nat} {m : List (UInt64 × UInt64)} {f : Unit → SolanaM α}
-    {a : α} (h : Filling s arr b z m) (inp : Input s arr n) (e : b.toNat + 104 = s.stackSp.toNat) (l : i.toNat < n)
-    (d : o.toNat + 8 ≤ 104 ∧ ∀ e ∈ m, e.1.toNat + 8 ≤ 104 ∧ (e.1.toNat + 8 ≤ o.toNat ∨ o.toNat + 8 ≤ e.1.toNat))
+    {a : α} (h : Filling s arr b z m) (inp : Input s arr n) (e : b.toNat + 96 = s.stackSp.toNat) (l : i.toNat < n)
+    (d : o.toNat + 8 ≤ 96 ∧ ∀ e ∈ m, e.1.toNat + 8 ≤ 96 ∧ (e.1.toNat + 8 ≤ o.toNat ∨ o.toNat + 8 ≤ e.1.toNat))
     (run : (acc arr i >>= fun a => storeU64 b o a >>= f) z = .ok a t) :
     ∃ y, Filling s arr b y ((o, i) :: m) ∧ f () y = .ok a t := by
   have top : s.stackSp.toNat < 2 ^ 64 := s.stackSp.toBitVec.isLt
@@ -299,7 +299,7 @@ theorem Filling.add {α : Type} {s z t : SvmState} {arr b o i : UInt64} {n : Nat
   obtain ⟨_, y, w, run⟩ := bind_ok.mp run
   obtain rfl := store64_ok.mp w
   obtain ⟨us, sp, set, words⟩ := h
-  have at' (o : UInt64) (l : o.toNat + 8 ≤ 104) : (b + o).toNat = b.toNat + o.toNat := plus (by omega)
+  have at' (o : UInt64) (l : o.toNat + 8 ≤ 96) : (b + o).toNat = b.toNat + o.toNat := plus (by omega)
   have eo := at' o d.1
   refine ⟨_, ⟨us.wrote (wrote64 _ (by omega)) (by omega), sp, set, fun x mx => ?_⟩, run⟩
   rcases List.mem_cons.mp mx with rfl | mx
@@ -322,7 +322,7 @@ theorem payment_uses {block p program : UInt64} {u : Unit} {s t : SvmState} (h :
 def places : List (UInt64 × UInt64) := [(88, 9), (80, 8), (72, 7), (64, 6), (56, 5), (48, 4), (40, 3), (24, 2), (16, 1), (0, 0)]
 
 theorem filled {arr program b : UInt64} {s s0 t : SvmState} {f : UInt64 → SolanaM Unit} (i : Input s arr 10)
-    (e : b.toNat + 104 = s.stackSp.toNat) (sp : s0.stackSp = b) (us : Uses 104 s s0) (set : settingOf s0 = settingOf s)
+    (e : b.toNat + 96 = s.stackSp.toNat) (sp : s0.stackSp = b) (us : Uses 96 s s0) (set : settingOf s0 = settingOf s)
     (run : (do
       storeU64 b 0 (← acc arr 0)
       storeU64 b 16 (← acc arr 1)
@@ -363,7 +363,7 @@ theorem filled {arr program b : UInt64} {s s0 t : SvmState} {f : UInt64 → Sola
 structure Ready (room : UInt64 → Nat) (s z : SvmState) (arr program b : UInt64) : Prop where
   pool : IsPool s (role s arr 0) program
   block : Block z b
-  goes : Goes 472 room (Slots s arr 10) (Opens s arr 0 [1, 2, 4, 6]) (role s arr 0) s z
+  goes : Goes 464 room (Slots s arr 10) (Opens s arr 0 [1, 2, 4, 6]) (role s arr 0) s z
   all : ∀ x ∈ used, ∃ j : UInt64, j.toNat < 10 ∧ acct z b x = role s arr j
   at0 : acct z b Blk.pool = role s arr 0
   at1 : acct z b Blk.market = role s arr 1
@@ -377,7 +377,7 @@ structure Ready (room : UInt64 → Nat) (s z : SvmState) (arr program b : UInt64
 theorem fees_ready {arr program b p : UInt64} {o : Unit} {s z z1 z3 : SvmState} {room : UInt64 → Nat} (i : Input s arr 10)
     (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 10) (lens : Lengths room s arr 10)
     (kp : KeyApart s arr 0 [1, 2, 4, 6]) (km : KeyApart s arr 1 [2, 4, 6]) (kf : KeyApart s arr 2 [1, 4, 6])
-    (e : b.toNat + 104 = s.stackSp.toNat) (f : Filling s arr b z places) (pl : lpPool (role s arr 0) program z = .ok p z1)
+    (e : b.toNat + 96 = s.stackSp.toNat) (f : Filling s arr b z places) (pl : lpPool (role s arr 0) program z = .ok p z1)
     (pb : paymentBindings b p program z1 = .ok o z3) : p = role s arr 0 + 88 ∧ Ready room s z3 arr program b := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -421,7 +421,7 @@ theorem fees_ready {arr program b p : UInt64} {o : Unit} {s z z1 z3 : SvmState} 
     · obtain ⟨j, l, e⟩ := all x m
       obtain ⟨j', l', e'⟩ := all y k
       rw [e, e']; exact i.apart j j' l l'
-  have g1 : Goes 472 room (Slots s arr 10) (Opens s arr 0 [1, 2, 4, 6]) (role s arr 0) s z3 :=
+  have g1 : Goes 464 room (Slots s arr 10) (Opens s arr 0 [1, 2, 4, 6]) (role s arr 0) s z3 :=
     .uses u set (housed_slots i spaced lens) top p0
   have nm (j : UInt64) (l : j.toNat < 10) : readPubkey z3 (role s arr j + 8) = nameOf s arr j := g1.lets.names _ ⟨j, l, rfl⟩
   have n0 := nm 0 (by decide); have n1 := nm 1 (by decide); have n2 := nm 2 (by decide)
@@ -451,7 +451,7 @@ theorem fees_pass {arr program : UInt64} {s t : SvmState} {room : UInt64 → Nat
     (lens : Lengths room s arr 10) (kp : KeyApart s arr 0 [1, 2, 4, 6]) (km : KeyApart s arr 1 [2, 4, 6])
         (kf : KeyApart s arr 2 [1, 4, 6]) :
     IsPool s (role s arr 0) program ∧ Passes s t arr 10 0 [] [1, 2, 4, 6] := by
-  have size : Blk.size.toNat = 104 := rfl
+  have size : Blk.size.toNat = 96 := rfl
   unfold settleFeesAlone at run
   obtain ⟨b, s0, al, run⟩ := bind_ok.mp run
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by omega)

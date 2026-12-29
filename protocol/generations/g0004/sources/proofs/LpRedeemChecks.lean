@@ -82,59 +82,57 @@ def built : SvmState :=
   let s := account s 10 0 quoteMint tokenProgram 82
   let s := account s 11 0 tokenProgram (0, 0, 0, 0) 0
   let s := account s 12 0 coreProgram (0, 0, 0, 0) 0
-  let s := account s 13 0 (0x8888, 1, 2, 3) (0x4445, 0, 0, 0) referenceSize
-  let s := account s 14 0 (0x6666, 1, 2, 3) programId requestSize
-  let s := account s 15 0 userKey (0, 0, 0, 0) 0
-  let s := holding s 16 payoutKey quoteMint userKey 0
-  let s := holding s 17 holdingKey shareKey userKey 5
-  let s := holding s 18 (0x1818, 1, 2, 3) quoteMint pool 0
-  let s := holding s 19 (0x1919, 1, 2, 3) shareKey pool 0
+  let s := account s 13 0 (0x6666, 1, 2, 3) programId requestSize
+  let s := account s 14 0 userKey (0, 0, 0, 0) 0
+  let s := holding s 15 payoutKey quoteMint userKey 0
+  let s := holding s 16 holdingKey shareKey userKey 5
+  let s := holding s 17 (0x1818, 1, 2, 3) quoteMint pool 0
+  let s := holding s 18 (0x1919, 1, 2, 3) shareKey pool 0
   let s := (putKey s (base 4 + 88 + Pfl.legs + Leg.market) marketKey).writeU8 (base 4 + 88 + Pfl.legs + Leg.side) 1
-  let s := s.writeU64 (base 14 + 88) requestMagic
+  let s := s.writeU64 (base 13 + 88) requestMagic
   (s.writeU64 clock 1001).writeU64 (clock + 32) 2010
 
-def all20 : List UInt64 := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+def all19 : List UInt64 := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
 
 /-- The accounts whose keys the premises compare, and the first words of these keys. -/
-def compared : List UInt64 := [1, 2, 3, 4, 7, 9, 14, 16, 17, 18, 19]
+def compared : List UInt64 := [1, 2, 3, 4, 7, 9, 13, 15, 16, 17, 18]
 def first (i : UInt64) : UInt64 :=
   if i = 1 then poolWord else if i = 2 then 0x7777 else if i = 3 then 0x2222 else if i = 4 then 0x3333 else if i = 7 then 0xffff
-  else if i = 9 then VAULT_0 else if i = 14 then 0x6666 else if i = 16 then 0xeeee else if i = 17 then 0xcccc
-  else if i = 18 then 0x1818 else 0x1919
+  else if i = 9 then VAULT_0 else if i = 13 then 0x6666 else if i = 15 then 0xeeee else if i = 16 then 0xcccc
+  else if i = 17 then 0x1818 else 0x1919
 
 /-- The data length of every account at the entry. -/
 def sizes : List (UInt64 × UInt64) :=
   [(0, 0), (1, poolSize), (2, 82), (3, marketSize), (4, portfolioSize), (5, priceSize), (6, 0), (7, tokenSize), (8, 0),
-    (9, tokenSize), (10, 82), (11, 0), (12, 0), (13, referenceSize), (14, requestSize), (15, 0), (16, tokenSize), (17, tokenSize),
-    (18, tokenSize), (19, tokenSize)]
+    (9, tokenSize), (10, 82), (11, 0), (12, 0), (13, requestSize), (14, 0), (15, tokenSize), (16, tokenSize),
+    (17, tokenSize), (18, tokenSize)]
 
 /-- Written last, so that the theorem below reads them without unfolding the whole state: the list of the accounts, their data
     lengths, the keys that must differ, the words at `way`, and the amounts. -/
 def finals : List (UInt64 × UInt64) :=
-  all20.map (fun i => (arr + 8 * i, base i)) ++
+  all19.map (fun i => (arr + 8 * i, base i)) ++
   sizes.map (fun w => (base w.1 + 80, w.2)) ++
   compared.map (fun i => (base i + 8, first i)) ++
-  [(way + Way.token, base 11), (way + Way.pool, base 1), (way + Way.owner, base 15), (way + Way.request, base 14),
+  [(way + Way.token, base 11), (way + Way.pool, base 1), (way + Way.owner, base 14), (way + Way.request, base 13),
    (base 3 + 88 + Mkt.marketId, 7), (base 1 + 88 + Pool.marketId, 7),
    (base 3 + 88 + Mkt.dex, DEX_0), (base 3 + 88 + Mkt.dex + 8, DEX_1), (base 3 + 88 + Mkt.dex + 16, DEX_2),
      (base 3 + 88 + Mkt.dex + 24, DEX_3),
    (base 3 + 88 + Mkt.rewardAccrued, 1003), (base 3 + 88 + Mkt.buffer, 0), (base 3 + 88 + Mkt.markPrice, 77),
      (base 5 + 88 + Price.price, 77),
    (base 5 + 88 + Price.postedSlot, 1000), (base 5 + 88 + Price.publishTime, 2000), (base 5 + 88 + Price.signedSlot, 1000),
-     (base 13 + 88 + Ref.time, 2000),
    (base 1 + 88 + Pool.feeCarry, 6000), (base 1 + 88 + Pool.treasuryHeld, 50), (base 1 + 88 + Pool.pendingRedeemShares, 300),
      (base 1 + 88 + Pool.pendingDepositQuote, 540), (base 1 + 88 + Pool.owedQuote, 60),
    (base 2 + 88 + mintSupply, 900), (base 4 + 88 + Pfl.capital, 5000), (base 4 + 88 + Pfl.lockedMm, 57), (base 4 + 88 + Pfl.im, 0),
    (base 4 + 88 + Pfl.legs + Leg.profit, 20), (base 4 + 88 + Pfl.legs + Leg.raw, 12987012),
-   (base 14 + 88 + Req.amount, 200), (base 14 + 88 + Req.minOut, 100), (base 14 + 88 + Req.maxForfeit, 4),
-   (base 7 + 88 + tokenAmount, 60), (base 9 + 88 + tokenAmount, 9000), (base 16 + 88 + tokenAmount, 40),
-     (base 18 + 88 + tokenAmount, 600), (base 19 + 88 + tokenAmount, 700)]
+   (base 13 + 88 + Req.amount, 200), (base 13 + 88 + Req.minOut, 100), (base 13 + 88 + Req.maxForfeit, 4),
+   (base 7 + 88 + tokenAmount, 60), (base 9 + 88 + tokenAmount, 9000), (base 15 + 88 + tokenAmount, 40),
+     (base 17 + 88 + tokenAmount, 600), (base 18 + 88 + tokenAmount, 700)]
 
 /-- An active market in which the pool has a position, and a pending request to redeem that must be served in full. -/
 def patched (leg : UInt8) : SvmState :=
   ((((((built.writeU32 (base 3 + 88) marketMagic).writeU8 (base 3 + 88 + Mkt.status) 0).writeU8
     (base 4 + 88 + Pfl.legs + Leg.active) leg).writeU8
-    (base 14 + 88 + Req.kind) 1).writeU8 (base 14 + 88 + Req.flags) 0).writeU8 (base 14 + 88 + Req.state) 0)
+    (base 13 + 88 + Req.kind) 1).writeU8 (base 13 + 88 + Req.flags) 0).writeU8 (base 13 + 88 + Req.state) 0)
 
 /-- A market with this byte as the first of the pool's position in it. The state records for every account the length in its
     header. -/
@@ -153,7 +151,7 @@ def redeemWorld : SvmState := world 1
 
 /-! ### The runs -/
 
-def execute (s : SvmState) : SvmStep Unit := executePriced arr way (base 14 + 88) clock s
+def execute (s : SvmState) : SvmStep Unit := executePriced arr way (base 13 + 88) clock s
 def field (s : SvmState) (o : UInt64) : UInt64 := s.readU64 (base 1 + 88 + o)
 
 /-- What a redemption leaves of a request for 200 shares that burns `burned` of them, pays `pay` from the capital `free` and with
@@ -161,16 +159,16 @@ def field (s : SvmState) (o : UInt64) : UInt64 := s.readU64 (base 1 + 88 + o)
     share escrow. -/
 def holds (free fees burned pay owed left : UInt64) (t : SvmState) : Bool :=
   t.readU64 (base 2 + 88 + mintSupply) == 900 - burned && t.readU64 (base 4 + 88 + Pfl.capital) == free - pay &&
-  held t (base 19) == 500 + left && held t (base 17) == 5 + (200 - burned - left) &&
-  held t (base 16) == 40 + (pay - owed) && held t (base 18) == 600 + owed && held t (base 7) == fees &&
+  held t (base 18) == 500 + left && held t (base 16) == 5 + (200 - burned - left) &&
+  held t (base 15) == 40 + (pay - owed) && held t (base 17) == 600 + owed && held t (base 7) == fees &&
   field t Pool.pendingRedeemShares == 100 && field t Pool.pendingDepositQuote == 540 &&
   field t Pool.owedQuote == 60 + owed && field t Pool.owedShares == left
 
 /-- The request is closed, or the receipt of `owed` and of `left` shares. -/
 def ended (owed left : UInt64) (t : SvmState) : Bool :=
-  if owed == 0 && left == 0 then t.readU64 (base 14 + 88) == 0 && t.readU64 (base 14 + 80) == 0
-  else t.readU8 (base 14 + 88 + Req.state) == 3 && t.readU64 (base 14 + 88 + Req.owedQuote) == owed &&
-    t.readU64 (base 14 + 88 + Req.owedShares) == left
+  if owed == 0 && left == 0 then t.readU64 (base 13 + 88) == 0 && t.readU64 (base 13 + 80) == 0
+  else t.readU8 (base 13 + 88 + Req.state) == 3 && t.readU64 (base 13 + 88 + Req.owedQuote) == owed &&
+    t.readU64 (base 13 + 88 + Req.owedShares) == left
 
 /- Five orders: Core's refresh, the claim of the reward of 1,003 and the deposit of the pool's 803 of it, the burn and the
    withdrawal. The equity is the capital of 5,803 and the locked margin of 57. Without the reserve of 3,330 there are 2,530 free,
@@ -199,18 +197,18 @@ theorem apart (i j : UInt64) (li : i.toNat < 32) (lj : j.toNat < 32) : Beside ro
     omega
 
 /-- The three bytes of the request, which `finals` leaves. -/
-theorem world_bytes : redeemWorld.readU8 (base 14 + 88 + Req.kind) = 1 ∧ redeemWorld.readU8 (base 14 + 88 + Req.state) = 0 := by
+theorem world_bytes : redeemWorld.readU8 (base 13 + 88 + Req.kind) = 1 ∧ redeemWorld.readU8 (base 13 + 88 + Req.state) = 0 := by
   obtain ⟨-, -, mem⟩ := world_is
-  have far (a : UInt64) (h : a = base 14 + 88 + Req.kind ∨ a = base 14 + 88 + Req.state) :
+  have far (a : UInt64) (h : a = base 13 + 88 + Req.kind ∨ a = base 13 + 88 + Req.state) :
     (GraduationProofs.put (patched 1) finals).mem a = (patched 1).mem a := by
     refine put_mem finals a (fun w m => ?_) _
-    have all : ∀ w ∈ finals, w.1.toNat + 8 < 2 ^ 64 ∧ (w.1.toNat + 8 ≤ (base 14 + 88 + Req.kind).toNat ∨
-      (base 14 + 88 + Req.state).toNat < w.1.toNat) := by decide +kernel
+    have all : ∀ w ∈ finals, w.1.toNat + 8 < 2 ^ 64 ∧ (w.1.toNat + 8 ≤ (base 13 + 88 + Req.kind).toNat ∨
+      (base 13 + 88 + Req.state).toNat < w.1.toNat) := by decide +kernel
     have q := all w m
-    have b : (base 14 + 88 + Req.kind).toNat + 2 = (base 14 + 88 + Req.state).toNat := by decide
+    have b : (base 13 + 88 + Req.kind).toNat + 2 = (base 13 + 88 + Req.state).toNat := by decide
     rcases h with rfl | rfl <;> omega
-  have k := (mem (base 14 + 88 + Req.kind)).trans (far _ (.inl rfl))
-  have st := (mem (base 14 + 88 + Req.state)).trans (far _ (.inr rfl))
+  have k := (mem (base 13 + 88 + Req.kind)).trans (far _ (.inl rfl))
+  have st := (mem (base 13 + 88 + Req.state)).trans (far _ (.inr rfl))
   refine ⟨k.trans ?_, st.trans ?_⟩
   · unfold patched
     generalize ((built.writeU32 (base 3 + 88) marketMagic).writeU8 (base 3 + 88 + Mkt.status) 0).writeU8
@@ -222,24 +220,23 @@ theorem world_bytes : redeemWorld.readU8 (base 14 + 88 + Req.kind) = 1 ∧ redee
     rfl
 
 /-- What the theorem below reads in the state. -/
-theorem world_reads : (∀ i ∈ all20, role redeemWorld arr i = base i) ∧ (∀ i ∈ compared, redeemWorld.readU64 (base i + 8) =
+theorem world_reads : (∀ i ∈ all19, role redeemWorld arr i = base i) ∧ (∀ i ∈ compared, redeemWorld.readU64 (base i + 8) =
     first i) ∧
-    (redeemWorld.readU64 (base 14 + 88 + Req.amount) = 200 ∧
+    (redeemWorld.readU64 (base 13 + 88 + Req.amount) = 200 ∧
       redeemWorld.readU64 (base 2 + 88 + mintSupply) = 900) ∧
     (redeemWorld.readU64 way = base 11 ∧ redeemWorld.readU64 (way + Way.pool) = base 1 ∧ redeemWorld.readU64 (way + Way.owner) =
-      base 15 ∧
-      redeemWorld.readU64 (way + Way.request) = base 14) ∧
-    ∀ i ∈ all20, Sized room redeemWorld (base i) := by
+      base 14 ∧
+      redeemWorld.readU64 (way + Way.request) = base 13) ∧
+    ∀ i ∈ all19, Sized room redeemWorld (base i) := by
   obtain ⟨-, record, mem⟩ := world_is
   generalize redeemWorld = s at record mem ⊢
   have small : ∀ w ∈ finals, w.1.toNat + 8 < 2 ^ 64 := by decide +kernel
   have at' {q x : UInt64} (e : GraduationProofs.seen q finals none = some x) (fits : q.toNat + 8 ≤ 2 ^ 64) : s.readU64 q = x :=
     (read64_same fits fun y _ _ => mem y).trans (GraduationProofs.word e fits small)
-  have slots : ∀ i ∈ all20, role s arr i = base i := by
+  have slots : ∀ i ∈ all19, role s arr i = base i := by
     intro i m
-    simp only [all20, List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl <;>
+    simp only [all19, List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       exact at' (by decide) (by decide)
   have names : ∀ i ∈ compared, s.readU64 (base i + 8) = first i := by
     intro i m
@@ -249,31 +246,31 @@ theorem world_reads : (∀ i ∈ all20, role redeemWorld arr i = base i) ∧ (�
   refine ⟨slots, names, ⟨at' (by decide +kernel) (by decide), at' (by decide +kernel) (by decide)⟩,
     ⟨at' (by decide +kernel) (by decide), at' (by decide +kernel) (by decide), at' (by decide +kernel) (by decide),
       at' (by decide +kernel) (by decide)⟩, fun i m => ?_⟩
-  have all : ∀ i ∈ all20, i ∈ sizes.map Prod.fst := by simp [all20, sizes]
+  have all : ∀ i ∈ all19, i ∈ sizes.map Prod.fst := by simp [all19, sizes]
   obtain ⟨w, mw, rfl⟩ := List.mem_map.mp (all i m)
   exact sized_all (l := finals) (sizes := sizes) record at' (by decide +kernel) w mw
 
 /-- The premises of `execution_orders` and of what follows from it (`LpRedeemValue.Accepted`, except that the run succeeds, which
     a `#guard` above evaluates) hold together in `redeemWorld`, and so does the one about the supply. -/
-theorem redeem_met : Start room redeemWorld arr way ∧ (Payee redeemWorld arr 16 ∧ Payee redeemWorld arr 18) ∧
-    (Taker redeemWorld arr 16 ∧ Taker redeemWorld arr 18) ∧ askedFor redeemWorld arr ≤ supplyOf redeemWorld (role redeemWorld arr) := by
+theorem redeem_met : Start room redeemWorld arr way ∧ (Payee redeemWorld arr 15 ∧ Payee redeemWorld arr 17) ∧
+    (Taker redeemWorld arr 15 ∧ Taker redeemWorld arr 17) ∧ askedFor redeemWorld arr ≤ supplyOf redeemWorld (role redeemWorld arr) := by
   obtain ⟨sp', -, -⟩ := world_is
   obtain ⟨slots, names, words, ways, sized⟩ := world_reads
   obtain ⟨kind, pending⟩ := world_bytes
   generalize redeemWorld = s at sp' slots names words ways sized kind pending ⊢
   have sp : s.stackSp.toNat = 0x200004000 := by rw [sp']; rfl
-  have mem (i : UInt64) (l : i.toNat < 20) : i ∈ all20 := by
-    have all : ∀ k < 20, UInt64.ofNat k ∈ all20 := by decide
+  have mem (i : UInt64) (l : i.toNat < 19) : i ∈ all19 := by
+    have all : ∀ k < 19, UInt64.ofNat k ∈ all19 := by decide
     have m := all i.toNat l
     rwa [UInt64.ofNat_toNat] at m
-  have slot (i : UInt64) (l : i.toNat < 20) : role s arr i = base i := slots i (mem i l)
+  have slot (i : UInt64) (l : i.toNat < 19) : role s arr i = base i := slots i (mem i l)
   have acc (i : UInt64) (l : i.toNat < 32) : Account (base i) := by
     have e := base_at i l
     have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
     exact ⟨by omega, by omega⟩
-  have spaced : Spaced room s arr 20 := fun i j li lj => by
+  have spaced : Spaced room s arr 19 := fun i j li lj => by
     rw [show s.readU64 _ = _ from slot i li, show s.readU64 _ = _ from slot j lj]; exact apart i j (by omega) (by omega)
-  have key {x : UInt64} {js : List UInt64} (lx : x.toNat < 20) (mx : x ∈ compared) (all : js.all (fun j => decide (j.toNat < 20 ∧
+  have key {x : UInt64} {js : List UInt64} (lx : x.toNat < 19) (mx : x ∈ compared) (all : js.all (fun j => decide (j.toNat < 19 ∧
     j ∈ compared ∧ first x ≠ first j)) = true) :
       KeyApart s arr x js := by
     intro j m same
@@ -290,11 +287,11 @@ theorem redeem_met : Start room redeemWorld arr way ∧ (Payee redeemWorld arr 1
     ⟨key (by decide) (by decide) (by decide), key (by decide) (by decide) (by decide)⟩, ?_⟩
   · rw [slot 11 (by decide)]; exact ways.1
   · rw [slot 1 (by decide)]; exact ways.2.1
-  · rw [slot 15 (by decide)]; exact ways.2.2.1
-  · rw [slot 14 (by decide)]; exact ways.2.2.2
-  · rw [slot 14 (by decide), kind]; decide
-  · rw [slot 14 (by decide)]; exact pending
+  · rw [slot 14 (by decide)]; exact ways.2.2.1
+  · rw [slot 13 (by decide)]; exact ways.2.2.2
+  · rw [slot 13 (by decide), kind]; decide
+  · rw [slot 13 (by decide)]; exact pending
   · unfold askedFor supplyOf
-    rw [slot 14 (by decide), slot 2 (by decide), words.1, words.2]; decide
+    rw [slot 13 (by decide), slot 2 (by decide), words.1, words.2]; decide
 
 end PerpUpG0004.LpRedeemChecks

@@ -35,7 +35,7 @@ def burns (P : UInt64 → UInt64) (tokens amount : UInt64) : Order where
   op := 8
   amount := some amount
 
-theorem burns_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (tokens amount : UInt64) :
+theorem burns_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 12 → P i = Q i) (tokens amount : UInt64) :
     burns P tokens amount = burns Q tokens amount := by
   simp only [burns]
   rw [h Blk.token (by decide), h Blk.shareMint (by decide), h Blk.pool (by decide)]
@@ -89,7 +89,7 @@ theorem change_called {block tokens op amount : UInt64} {s : SvmState} (b : Bloc
   steps [keyAt, acc_ok] at k4
   obtain ⟨rfl, rfl⟩ := k4
   have z : buf.toNat + 256 < 2 ^ 64 := by omega
-  have word {l : List Seat} {v : SvmState} (f : Filled s0 v buf 88 256 l) (i : UInt64) (k : i.toNat < 13) :
+  have word {l : List Seat} {v : SvmState} (f : Filled s0 v buf 88 256 l) (i : UInt64) (k : i.toNat < 12) :
     v.readU64 (block + 8 * i) = acct s block i := by
     have e := slot h2 k
     exact (f.word (by omega) (by omega)).trans (b.same us.ran k)
@@ -178,15 +178,15 @@ end
 
 theorem data_at (a : UInt64) : AccountView.dataPtr a = a + 88 := rfl
 
-/-- The four words at `way` name accounts of the instruction whose list is at `arr`: Token program 11, pool 1, owner 15 and
+/-- The four words at `way` name accounts of the instruction whose list is at `arr`: Token program 11, pool 1, owner 14 and
     request 14. They lie in the used stack below the list. -/
 structure Party (s : SvmState) (arr way : UInt64) : Prop where
   low : s.stackSp.toNat ≤ way.toNat
   high : way.toNat + 32 ≤ arr.toNat
   token : s.readU64 way = role s arr 11
   pool : s.readU64 (way + Way.pool) = role s arr 1
-  owner : s.readU64 (way + Way.owner) = role s arr 15
-  request : s.readU64 (way + Way.request) = role s arr 14
+  owner : s.readU64 (way + Way.owner) = role s arr 14
+  request : s.readU64 (way + Way.request) = role s arr 13
 
 /-- What of `amount` stays owed: nothing if the destination can take it, otherwise all of it. -/
 theorem owed_ok {way dest mint amount owed : UInt64} {s t : SvmState} (h : owedTo way dest mint amount s = .ok owed t) :

@@ -30,28 +30,28 @@ instance (a : UInt64) : Silent (capital a) := by silent [capital]
 /-- The account that the word at position `i` of the pool block names. -/
 abbrev acct (s : SvmState) (block i : UInt64) : UInt64 := s.readU64 (block + 8 * i)
 
-/-- The positions that a fee settlement and a refresh use: all but the share mint (1), the price account (4) and the mint
-    reference (12), which the instruction `SettleFees` leaves unset. -/
+/-- The positions that a fee settlement and a refresh use: all but the share mint (1) and the price account (4),
+    which the instruction `SettleFees` leaves unset. -/
 def used : List UInt64 := [0, 2, 3, 5, 6, 7, 8, 9, 10, 11]
 
 /-- The pool block lies in the used stack, and the accounts at the used positions are one and the same or lie apart. -/
 structure Block (s : SvmState) (block : UInt64) : Prop where
   low : s.stackSp.toNat ≤ block.toNat
-  high : block.toNat + 104 ≤ ACC_MEM_LO.toNat
+  high : block.toNat + 96 ≤ ACC_MEM_LO.toNat
   acc : ∀ i ∈ used, Account (acct s block i)
   apart : ∀ i ∈ used, ∀ j ∈ used, Aside (acct s block i) (acct s block j)
 
-theorem used_small : ∀ i ∈ used, i.toNat < 13 := by
+theorem used_small : ∀ i ∈ used, i.toNat < 12 := by
   intro i m
   simp only [used, List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
-theorem slot {block : UInt64} (h : block.toNat + 104 ≤ ACC_MEM_LO.toNat) {i : UInt64} (l : i.toNat < 13) : (block + 8 * i).toNat = block.toNat + 8 * i.toNat := by
+theorem slot {block : UInt64} (h : block.toNat + 96 ≤ ACC_MEM_LO.toNat) {i : UInt64} (l : i.toNat < 12) : (block + 8 * i).toNat = block.toNat + 8 * i.toNat := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have e1 : (8 * i).toNat = 8 * i.toNat := by rw [UInt64.toNat_mul]; simp; omega
   rw [plus (by omega), e1]
 
-theorem Block.same {k : Nat} {s t : SvmState} {block : UInt64} (b : Block s block) (r : Ran k s t) {i : UInt64} (l : i.toNat < 13) :
+theorem Block.same {k : Nat} {s t : SvmState} {block : UInt64} (b : Block s block) (r : Ran k s t) {i : UInt64} (l : i.toNat < 12) :
     t.readU64 (block + 8 * i) = acct s block i := by
   have h1 := b.low; have h2 := b.high; have e := slot b.high l
   exact r.r64 (by omega) (by omega)
@@ -150,12 +150,12 @@ theorem goes_out {block buf amount sg : UInt64} {op : UInt8} {l : List Seat} {v 
     (ordered_called (d1 := 617) (k := 7) us e (by omega) f k w len (by decide) high).2⟩
 
 theorem collateral_ok {buf block tokens op amount : UInt64} {u : Unit} {s t : SvmState} (h : collateralCall buf block tokens op amount s = .ok u t)
-    (w : buf.toNat + 776 ≤ block.toNat) (top : block.toNat + 104 ≤ ACC_MEM_LO.toNat) :
+    (w : buf.toNat + 776 ≤ block.toNat) (top : block.toNat + 96 ≤ ACC_MEM_LO.toNat) :
     ∃ m, Filled s m buf 168 616 (deposits (acct s block) tokens amount).accounts ∧ t = (m.writeU8 (buf + 616) op.toUInt8).writeU64 (buf + 617) amount := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   steps [collateralCall, entry, acc_ok] at h
   obtain ⟨_, _, ⟨_, _, m1, i1⟩, _, _, ⟨_, _, m2, i2⟩, _, _, ⟨_, _, m3, i3⟩, _, _, ⟨_, _, m4, i4⟩, _, _, ⟨_, _, m5, i5⟩, _, _, ⟨_, _, m6, i6⟩, _, _, ⟨_, _, m7, i7⟩, rfl⟩ := h
-  have at' {l : List Seat} {v : SvmState} (f : Filled s v buf 168 616 l) (i : UInt64) (k : i.toNat < 13) : v.readU64 (block + 8 * i) = s.readU64 (block + 8 * i) := by
+  have at' {l : List Seat} {v : SvmState} (f : Filled s v buf 168 616 l) (i : UInt64) (k : i.toNat < 12) : v.readU64 (block + 8 * i) = s.readU64 (block + 8 * i) := by
     have e := slot top k
     exact f.word (by omega) (by omega)
   have z : buf.toNat + 616 < 2 ^ 64 := by omega
@@ -168,12 +168,12 @@ theorem collateral_ok {buf block tokens op amount : UInt64} {u : Unit} {s t : Sv
   exact ⟨_, f6.add (c := 6) m7 i7 (at' f6 _ (by decide)) rfl (by decide) z, rfl⟩
 
 theorem payout_ok {buf block auth op amount : UInt64} {u : Unit} {s t : SvmState} (h : payoutCall buf block auth op amount s = .ok u t)
-    (w : buf.toNat + 776 ≤ block.toNat) (top : block.toNat + 104 ≤ ACC_MEM_LO.toNat) :
+    (w : buf.toNat + 776 ≤ block.toNat) (top : block.toNat + 96 ≤ ACC_MEM_LO.toNat) :
     ∃ m, Filled s m buf 168 616 (payouts (acct s block) auth op.toUInt8 amount).accounts ∧ t = (m.writeU8 (buf + 616) op.toUInt8).writeU64 (buf + 617) amount := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   steps [payoutCall, entry, acc_ok] at h
   obtain ⟨_, _, ⟨_, _, m1, i1⟩, _, _, ⟨_, _, m2, i2⟩, _, _, ⟨_, _, m3, i3⟩, _, _, ⟨_, _, m4, i4⟩, _, _, ⟨_, _, m5, i5⟩, _, _, ⟨_, _, m6, i6⟩, _, _, ⟨_, _, m7, i7⟩, rfl⟩ := h
-  have at' {l : List Seat} {v : SvmState} (f : Filled s v buf 168 616 l) (i : UInt64) (k : i.toNat < 13) : v.readU64 (block + 8 * i) = s.readU64 (block + 8 * i) := by
+  have at' {l : List Seat} {v : SvmState} (f : Filled s v buf 168 616 l) (i : UInt64) (k : i.toNat < 12) : v.readU64 (block + 8 * i) = s.readU64 (block + 8 * i) := by
     have e := slot top k
     exact f.word (by omega) (by omega)
   have z : buf.toNat + 616 < 2 ^ 64 := by omega
@@ -185,13 +185,13 @@ theorem payout_ok {buf block auth op amount : UInt64} {u : Unit} {s t : SvmState
   have f6 := f5.add (c := 5) m6 i6 (at' f5 _ (by decide)) rfl (by decide) z
   exact ⟨_, f6.add (c := 6) m7 i7 (at' f6 _ (by decide)) rfl (by decide) z, rfl⟩
 
-theorem deposits_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (tokens amount : UInt64) :
+theorem deposits_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 12 → P i = Q i) (tokens amount : UInt64) :
     deposits P tokens amount = deposits Q tokens amount := by
   simp only [deposits]
   rw [h Blk.core (by decide), h Blk.dex (by decide), h Blk.portfolio (by decide), h Blk.pool (by decide), h Blk.quote (by decide), h Blk.vault (by decide),
     h Blk.token (by decide)]
 
-theorem payouts_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 13 → P i = Q i) (auth : UInt64) (op : UInt8) (amount : UInt64) :
+theorem payouts_same {P Q : UInt64 → UInt64} (h : ∀ i : UInt64, i.toNat < 12 → P i = Q i) (auth : UInt64) (op : UInt8) (amount : UInt64) :
     payouts P auth op amount = payouts Q auth op amount := by
   simp only [payouts]
   rw [h Blk.core (by decide), h Blk.dex (by decide), h Blk.market (by decide), h Blk.feeEscrow (by decide), h Blk.quote (by decide), h Blk.vault (by decide),
@@ -326,7 +326,7 @@ theorem refresh_runs {block : UInt64} {s : SvmState} (b : Block s block) (room :
   steps [keyAt, acc_ok] at k4
   obtain ⟨rfl, rfl⟩ := k4
   have z : buf.toNat + 256 < 2 ^ 64 := by omega
-  have word {l : List Seat} {v : SvmState} (f : Filled s0 v buf 88 256 l) (i : UInt64) (k : i.toNat < 13) : v.readU64 (block + 8 * i) = acct s block i := by
+  have word {l : List Seat} {v : SvmState} (f : Filled s0 v buf 88 256 l) (i : UInt64) (k : i.toNat < 12) : v.readU64 (block + 8 * i) = acct s block i := by
     have e := slot h2 k
     exact (f.word (by omega) (by omega)).trans (b.same us.ran k)
   have f1 := (Filled.start (b := buf) (i := 88) (n := 256) (s := s0)).add (c := 0) m1 i1 (b.same us.ran (by decide)) rfl (by decide) z

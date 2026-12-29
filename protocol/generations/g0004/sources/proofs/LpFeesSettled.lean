@@ -80,7 +80,7 @@ theorem Runs.imp {α : Type} {l : List Calls} {P Q : SvmState → Prop} {f : Sol
 section
 variable {block : UInt64} {s : SvmState} {P : UInt64 → UInt64}
 
-theorem collect_runs {reward : UInt64} (b : Block s block) (room : 776 ≤ s.stackSp.toNat) (hP : ∀ i : UInt64, i.toNat < 13 → s.readU64 (block + 8 * i) = P i) :
+theorem collect_runs {reward : UInt64} (b : Block s block) (room : 776 ≤ s.stackSp.toNat) (hP : ∀ i : UInt64, i.toNat < 12 → s.readU64 (block + 8 * i) = P i) :
     Runs (if reward = 0 then [] else [Placed (payouts P (P Blk.reward) 21 reward)]) (fun t => reward = 0 ∧ t = s ∨ reward ≠ 0 ∧ Claimed P reward s t)
       (collectReward block reward) s := by
   by_cases z : reward = 0
@@ -110,7 +110,7 @@ theorem collect_runs {reward : UInt64} (b : Block s block) (room : 776 ≤ s.sta
     exact ⟨z, order.2 _ _ called, gain, empty⟩
 
 theorem escrowed_runs {amount : UInt64} {c : Calls} (b : Block s block) (room : 776 ≤ s.stackSp.toNat)
-    (hP : ∀ i : UInt64, i.toNat < 13 → s.readU64 (block + 8 * i) = P i)
+    (hP : ∀ i : UInt64, i.toNat < 12 → s.readU64 (block + 8 * i) = P i)
     (seen : ∀ m i, Unwritten s m → Placed (deposits P (P Blk.feeEscrow) amount) m i → c m i) :
     Runs (if amount = 0 then [] else [c]) (fun t => amount = 0 ∧ t = s ∨ Deposited P amount s t) (depositEscrowed block amount) s := by
   by_cases z : amount = 0
@@ -138,7 +138,7 @@ theorem escrowed_runs {amount : UInt64} {c : Calls} (b : Block s block) (room : 
     exact ⟨order.2 _ _ called, gave, got⟩
 
 theorem take_runs {status buffer : UInt64} (b : Block s block) (room : 1552 ≤ s.stackSp.toNat)
-    (hP : ∀ i : UInt64, i.toNat < 13 → s.readU64 (block + 8 * i) = P i) (due : bufferDue status (s.readU64 (P Blk.market + 88 + Mkt.buffer)) = buffer) :
+    (hP : ∀ i : UInt64, i.toNat < 12 → s.readU64 (block + 8 * i) = P i) (due : bufferDue status (s.readU64 (P Blk.market + 88 + Mkt.buffer)) = buffer) :
     Runs (if buffer = 0 then [] else [BufferOrder P status buffer, Placed (deposits P (P Blk.feeEscrow) buffer)])
       (fun t => buffer = 0 ∧ t = s ∨ status = 2 ∧ buffer ≠ 0 ∧ ∃ u, Returned P buffer s u ∧ Deposited P buffer u t) (takeBuffer block status) s := by
   have e6 : s.readU64 (block + 8 * Blk.feeEscrow) = _ := hP _ (by decide)
@@ -173,7 +173,7 @@ theorem take_runs {status buffer : UInt64} (b : Block s block) (room : 1552 ≤ 
   refine .part order.1 fun _ u e => next_balance <| next_load64 <| next_require fun good => ?_
   have sent := order.2 _ _ e
   rw [Bool.and_eq_true] at good
-  have hu (i : UInt64) (l : i.toNat < 13) : u.readU64 (block + 8 * i) = P i := (b.same sent.ran l).trans (hP i l)
+  have hu (i : UInt64) (l : i.toNat < 12) : u.readU64 (block + 8 * i) = P i := (b.same sent.ran l).trans (hP i l)
   have rest := escrowed_runs (amount := buffer) (b.keep sent.ran) (by have := sent.ran.room; omega) hu (fun _ _ _ p => p)
   rw [ite_eq_right z] at rest
   refine Runs.imp rest fun t h => .inr ⟨two, z, u, ⟨sent, eq_of_beq good.1, eq_of_beq good.2⟩, ?_⟩

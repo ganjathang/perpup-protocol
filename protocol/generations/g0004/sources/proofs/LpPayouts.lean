@@ -97,12 +97,12 @@ def Paying.run : Paying → SolanaM Unit
 /-- The premises of the single results, unchanged. -/
 def Paying.Premises : Paying → Prop
   | .collectRequest => Input s arr 10 ∧ Near s program ∧ 4096 ≤ s.stackSp.toNat
-  | .cancelRequest => Input s arr 11 ∧ Near s program ∧ 4096 ≤ s.stackSp.toNat
+  | .cancelRequest => Input s arr 10 ∧ Near s program ∧ 4096 ≤ s.stackSp.toNat
   | .executeRedemption => LpRequested.Entry room s arr program
   | .executeDeposit => LpDepositValue.Entry room s arr program
-  | .redeemResolved => Input s arr 16 ∧ 8192 ≤ s.stackSp.toNat ∧ Spaced room s arr 16 ∧ Lengths room s arr 16 ∧
+  | .redeemResolved => Input s arr 15 ∧ 8192 ≤ s.stackSp.toNat ∧ Spaced room s arr 15 ∧ Lengths room s arr 15 ∧
       KeyApart s arr 1 [3, 4, 7, 9] ∧ KeyApart s arr 3 [4, 7, 9] ∧ KeyApart s arr 4 [3, 7, 9] ∧
-      Account data ∧ ∀ j : UInt64, j.toNat < 16 → CallFrame.Beside room (role s arr j) data ∧ data ≠ role s arr j
+      Account data ∧ ∀ j : UInt64, j.toNat < 15 → CallFrame.Beside room (role s arr j) data ∧ data ≠ role s arr j
 
 /-- What `Settled` needs beyond the premises: for a redemption the keys of the owner's two token accounts and of the deposit
     escrow differ from those that `Payees` lists. The other instructions need nothing. -/
@@ -114,26 +114,26 @@ def Paying.Distinct : Paying → Prop
     the burn in a resolved market names as signer. -/
 def Paying.person : Paying → Pubkey
   | .collectRequest => readPubkey s (role s arr 2 + 88 + Req.user)
-  | .cancelRequest => readPubkey s (role s arr 5 + 88 + Req.user)
+  | .cancelRequest => readPubkey s (role s arr 4 + 88 + Req.user)
   | .executeRedemption | .executeDeposit => userOf s arr
   | .redeemResolved => nameOf s arr 0
 
 /-- What the program decides in a run, as the single results have it. -/
 def Paying.Plan : Paying → Type
   | .collectRequest => Unit
-  | .cancelRequest => { owed : UInt64 // owed = 0 ∨ owed = s.readU64 (role s arr 5 + 88 + Req.amount) }
+  | .cancelRequest => { owed : UInt64 // owed = 0 ∨ owed = s.readU64 (role s arr 4 + 88 + Req.amount) }
   | .executeRedemption => LpRequested.Ending
   | .executeDeposit => LpDepositValue.Plan (amountOf s arr)
   | .redeemResolved => LpPayees.Plan
 
-/-- A return of `n` shares, of which `owed` stay owed: the rest goes out of the share escrow to account 17. -/
+/-- A return of `n` shares, of which `owed` stay owed: the rest goes out of the share escrow to account 16. -/
 def returning (n owed : UInt64) (other : List Calls) : Payments where
   other := other
-  paid := [⟨nameOf s arr 2, role s arr 17, n - owed,
-    Asks ⟨role s arr 11, role s arr 19, role s arr 2, role s arr 17, role s arr 1, n - owed⟩, .accepted⟩]
+  paid := [⟨nameOf s arr 2, role s arr 16, n - owed,
+    Asks ⟨role s arr 11, role s arr 18, role s arr 2, role s arr 16, role s arr 1, n - owed⟩, .accepted⟩]
   quote := 0
   shares := owed
-  receipt := role s arr 14
+  receipt := role s arr 13
 
 /-- The orders of a run and what it leaves owed. Among `other` are the refresh, the claim, the fee settlement, burns, a deposit's
     cost, and a payment or shares that go into an escrow of the pool because they stay owed. -/
@@ -147,37 +147,37 @@ def Paying.payments : (p : Paying) → p.Plan s arr → Payments
         ⟨nameOf s arr 8, role s arr 6, shares,
           Asks ⟨role s arr 9, role s arr 4, role s arr 8, role s arr 6, role s arr 1, shares⟩, .entry⟩] }
   | .cancelRequest, ⟨owed, _⟩ =>
-    let back := s.readU64 (role s arr 5 + 88 + Req.amount) - owed
-    { other := [], receipt := role s arr 5
-      quote := if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then owed else 0
-      shares := if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then 0 else owed
-      paid := [⟨nameOf s arr 9, role s arr 8, back,
-        Asks ⟨role s arr 10, role s arr 7, role s arr 9, role s arr 8, role s arr 1, back⟩, .entry⟩] }
+    let back := s.readU64 (role s arr 4 + 88 + Req.amount) - owed
+    { other := [], receipt := role s arr 4
+      quote := if s.readU8 (role s arr 4 + 88 + Req.kind) = 0 then owed else 0
+      shares := if s.readU8 (role s arr 4 + 88 + Req.kind) = 0 then 0 else owed
+      paid := [⟨nameOf s arr 8, role s arr 7, back,
+        Asks ⟨role s arr 9, role s arr 6, role s arr 8, role s arr 7, role s arr 1, back⟩, .entry⟩] }
   | .executeRedemption, .unpriced owed => returning s arr (askedFor s arr) owed []
   | .executeRedemption, .priced g =>
     let first := opening (acct s (arr + 8)) 0 g.place ++ fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer
     if g.out.returned then returning s arr (askedFor s arr) g.out.left first else
     let pays (i : UInt64) := Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr i) g.out.pay)
-    { other := first ++ [Placed (burns (acct s (arr + 8)) (role s arr 19) g.out.burned)]
-      paid := [⟨nameOf s arr 2, role s arr 17, backOf s arr g,
-          Asks ⟨role s arr 11, role s arr 19, role s arr 2, role s arr 17, role s arr 1, backOf s arr g⟩, .accepted⟩,
-        ⟨nameOf s arr 10, role s arr 16, if g.out.owed = g.out.pay then 0 else g.out.pay, pays 16, .accepted⟩]
-      quote := g.out.owed, shares := g.out.left, receipt := role s arr 14
-      later := if g.out.owed = g.out.pay ∧ g.out.pay ≠ 0 then [pays 18] else [] }
+    { other := first ++ [Placed (burns (acct s (arr + 8)) (role s arr 18) g.out.burned)]
+      paid := [⟨nameOf s arr 2, role s arr 16, backOf s arr g,
+          Asks ⟨role s arr 11, role s arr 18, role s arr 2, role s arr 16, role s arr 1, backOf s arr g⟩, .accepted⟩,
+        ⟨nameOf s arr 10, role s arr 15, if g.out.owed = g.out.pay then 0 else g.out.pay, pays 15, .accepted⟩]
+      quote := g.out.owed, shares := g.out.left, receipt := role s arr 13
+      later := if g.out.owed = g.out.pay ∧ g.out.pay ≠ 0 then [pays 17] else [] }
   | .executeDeposit, g =>
     let gives (i : UInt64) := Placed (mints (acct s (arr + 8)) (role s arr i) g.out.minted)
     { other := (if g.priced = true then
           opening (acct s (arr + 8)) 0 g.place ++ fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer else []) ++
-        ((if g.out.minted = 0 then [] else [Placed (deposits (acct s (arr + 8)) (role s arr 18) g.out.cost)]) ++
-          if g.out.owedShares = 0 then [] else [gives 19])
-      paid := [⟨nameOf s arr 2, role s arr 17, if g.out.owedShares = 0 then g.out.minted else 0, gives 17, .entry⟩,
-        ⟨nameOf s arr 10, role s arr 16, g.out.back,
-          Asks ⟨role s arr 11, role s arr 18, role s arr 10, role s arr 16, role s arr 1, g.out.back⟩, .entry⟩]
-      quote := g.out.owedQuote, shares := g.out.owedShares, receipt := role s arr 14 }
+        ((if g.out.minted = 0 then [] else [Placed (deposits (acct s (arr + 8)) (role s arr 17) g.out.cost)]) ++
+          if g.out.owedShares = 0 then [] else [gives 18])
+      paid := [⟨nameOf s arr 2, role s arr 16, if g.out.owedShares = 0 then g.out.minted else 0, gives 16, .entry⟩,
+        ⟨nameOf s arr 10, role s arr 15, g.out.back,
+          Asks ⟨role s arr 11, role s arr 17, role s arr 10, role s arr 15, role s arr 1, g.out.back⟩, .entry⟩]
+      quote := g.out.owedQuote, shares := g.out.owedShares, receipt := role s arr 13 }
   | .redeemResolved, g =>
     { other := LpPayees.claiming (acct s (arr + 8)) g.place ++ fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer
-      paid := [⟨quoteMint, role s arr 15, g.pay, Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 15) g.pay),
-        .before (Placed (LpTerminal.burns (role s arr 11) (role s arr 14) (role s arr 2) (role s arr 0)
+      paid := [⟨quoteMint, role s arr 14, g.pay, Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 14) g.pay),
+        .before (Placed (LpTerminal.burns (role s arr 11) (role s arr 13) (role s arr 2) (role s arr 0)
           (s.readU64 (data + 1))))⟩]
       quote := 0, shares := 0, receipt := 0 }
 
@@ -214,8 +214,8 @@ theorem deposit_calls (g : LpDepositValue.Plan (amountOf s arr)) :
   have free : g.out.minted = 0 → g.out.owedShares = 0 := fun z => g.out.shares.elim id (·.trans z)
   by_cases o : g.out.owedShares = 0
   · have e : LpDepositValue.MintsFor s arr (userOf s arr) g.out = fun m j =>
-        Placed (mints (acct s (arr + 8)) (role s arr 17) g.out.minted) m j ∧
-          Usable s (role s arr 17) (nameOf s arr 2) (userOf s arr) := by
+        Placed (mints (acct s (arr + 8)) (role s arr 16) g.out.minted) m j ∧
+          Usable s (role s arr 16) (nameOf s arr 2) (userOf s arr) := by
       funext m j
       simp [LpDepositValue.MintsFor, LpDepositValue.Outcome.into, o]
     by_cases z : g.out.minted = 0 <;>
@@ -223,7 +223,7 @@ theorem deposit_calls (g : LpDepositValue.Plan (amountOf s arr)) :
         LpPayees.paying, e, o, z] <;> rfl
   · have z : g.out.minted ≠ 0 := fun z => o (free z)
     have e : LpDepositValue.MintsFor s arr (userOf s arr) g.out =
-        Placed (mints (acct s (arr + 8)) (role s arr 19) g.out.minted) := by
+        Placed (mints (acct s (arr + 8)) (role s arr 18) g.out.minted) := by
       funext m j
       simp [LpDepositValue.MintsFor, LpDepositValue.Outcome.into, o]
     simp [Paying.payments, Payments.calls, Payout.calls, Payout.Theirs, LpDepositValue.depositing, LpDepositValue.delivery,
@@ -249,7 +249,7 @@ theorem user_kept {x : UInt64} (a : Account x) (h : ∀ q : UInt64, q.toNat ≤ 
 
 /-- An accepted return of shares has paid or owes them to the user of the request. -/
 theorem returned_settled {owed : UInt64} {calm : UInt64 → Prop} {js : List UInt64} {other : List Calls}
-    (a : Account (role s arr 14)) (c : LpRequestSteps.Checked s arr program)
+    (a : Account (role s arr 13)) (c : LpRequestSteps.Checked s arr program)
     (r : LpReturned.Returned room s t arr owed calm js) :
     Settled s t (userOf s arr) (returning s arr (askedFor s arr) owed other) where
   paid := by
@@ -266,7 +266,7 @@ theorem returned_settled {owed : UInt64} {calm : UInt64 → Prop} {js : List UIn
 theorem redemption_settled {w : LpRequested.Ending} (h : LpRequested.Entry room s arr program)
     (k : LpRequested.Payees s arr) (r : LpRequested.Requested room s t arr program w) :
     Settled s t (userOf s arr) (Paying.payments s arr data .executeRedemption w) := by
-  have a := h.input.acc 14 (by decide)
+  have a := h.input.acc 13 (by decide)
   obtain ⟨c, e, way, clock, b, -, -, m⟩ := r
   cases w with
   | unpriced owed =>

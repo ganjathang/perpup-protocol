@@ -26,13 +26,13 @@ open PerpUpG0004.LpAccounts (role nameOf)
 /-- The positions of the accounts that a call of `graduate` may write, and of the pool record, which the program writes. -/
 def written : List UInt64 := [0, 1, 8, 9, 11, 12, 14, 15, 16, 17, 19, 21, 22, 24, 25, 26]
 
-/-- **What an accepted `graduate` leaves alone, and what it found.** Every account beside the thirty whose key is none of those at
-    the positions `written` keeps the bytes `Inside` it, also if it is one of the thirty. At the entry the nine accounts that it
+/-- **What an accepted `graduate` leaves alone, and what it found.** Every account beside the twenty-nine whose key is none of those at
+    the positions `written` keeps the bytes `Inside` it, also if it is one of the twenty-nine. At the entry the nine accounts that it
     creates have no data; the reserved market, account 12, and the curve, account 24, have their length and mark. At the end the
     first word of the pool record is the mark of a pool. -/
 theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : Unit} {s t : SvmState}
-    (h : graduate arr data program s = .ok u t) (e : Laid s arr) (space : Spaced room s arr 30) (lens : Lengths room s arr 30) :
-    (∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 30 → Beside room (role s arr i) x) →
+    (h : graduate arr data program s = .ok u t) (e : Laid s arr) (space : Spaced room s arr 29) (lens : Lengths room s arr 29) :
+    (∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 29 → Beside room (role s arr i) x) →
         (∀ i ∈ written, readPubkey s (x + 8) ≠ nameOf s arr i) → Same x s t) ∧
       (∀ i ∈ unborn, s.readU64 (role s arr i + 80) = 0) ∧
       (s.readU64 (role s arr 12 + 80) = marketSize ∧ s.readU32 (role s arr 12 + 88) = marketMagic) ∧
@@ -41,23 +41,23 @@ theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u :
   obtain ⟨ctx, values, clock, c, a, run⟩ := graduation_run h
   obtain ⟨m, n, r⟩ := reached e run.before
   have an := e.accounts.keep r.opening.frame
-  have names (i : UInt64) (li : i.toNat < 30) : a.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) :=
+  have names (i : UInt64) (li : i.toNat < 29) : a.readU64 (arr + 8 * i) = s.readU64 (arr + 8 * i) :=
     (an.same r.handing.frame i li).trans (e.accounts.same r.opening.frame i li)
   have rule := housed_slots e.accounts.input space lens
   obtain ⟨rule_n, rule_a⟩ := r.housed e rule
   obtain ⟨-, -, -, -, -, -, -, -, -, late, mark⟩ := graduate_words run.after r.entered (space.of names) fun i li => by
     rw [names i li]; exact rule_a.sized _ ⟨i, li, rfl⟩
-  have first : Guard (Slots s arr 30) (At s arr written) 11664 s n :=
-    r.opening.mono (at_slots (thirty (by decide))) (fun _ q => q.mono (among (by decide))) (at_slots (thirty (by decide)))
-  have second : Guard (Slots s arr 30) (At s arr written) 1320 n a := by
-    refine r.handing.mono (fun y ⟨i, mi, q⟩ => ?_) (fun y ⟨i, mi, q⟩ => ?_) (at_slots (thirty (by decide)))
-    · have li := thirty (l := given) (by decide) i mi
+  have first : Guard (Slots s arr 29) (At s arr written) 11664 s n :=
+    r.opening.mono (at_slots (of_seats (by decide))) (fun _ q => q.mono (among (by decide))) (at_slots (of_seats (by decide)))
+  have second : Guard (Slots s arr 29) (At s arr written) 1320 n a := by
+    refine r.handing.mono (fun y ⟨i, mi, q⟩ => ?_) (fun y ⟨i, mi, q⟩ => ?_) (at_slots (of_seats (by decide)))
+    · have li := of_seats (l := given) (by decide) i mi
       exact ⟨i, li, q.trans (e.accounts.same r.opening.frame i li)⟩
     · exact ⟨i, among (l := paying) (by decide) i mi,
-        q.trans (e.accounts.same r.opening.frame i (thirty (l := paying) (by decide) i mi))⟩
+        q.trans (e.accounts.same r.opening.frame i (of_seats (l := paying) (by decide) i mi))⟩
   have both := first.trans second
   refine ⟨fun x ax beside keys => ?_, r.checked.unborn, r.checked.marketMark, r.checked.curveMark, ?_⟩
-  · have near : ∀ y, Slots s arr 30 y → Beside room y x := fun y ⟨i, li, q⟩ => by rw [q]; exact beside i li
+  · have near : ∀ y, Slots s arr 29 y → Beside room y x := fun y ⟨i, li, q⟩ => by rw [q]; exact beside i li
     have apart : ∀ y, At s arr written y → readPubkey s (x + 8) ≠ readPubkey s (y + 8) := fun y ⟨i, mi, q⟩ => by
       rw [q]; exact keys i mi
     refine (both.spares room x ax near rule apart).trans
@@ -65,7 +65,7 @@ theorem graduate_spares {room : UInt64 → Nat} {arr data program : UInt64} {u :
     · rw [q, names i (moved_small i mi)]; exact beside i (moved_small i mi)
     · rintro y ⟨i, mi, q⟩
       exact ⟨i, moved_small i mi, q.trans (names i (moved_small i mi))⟩
-    · have li := thirty (l := altered) (by decide) i mi
+    · have li := of_seats (l := altered) (by decide) i mi
       have at_ : At s arr written y := ⟨i, among (l := altered) (by decide) i mi, q.trans (names i li)⟩
       rw [both.frame.key ax near rule, both.frame.key (rule.accounts y ⟨i, li, q.trans (names i li)⟩)
         (fun z k => rule.beside z y k ⟨i, li, q.trans (names i li)⟩) rule]
@@ -82,7 +82,7 @@ theorem reserve_spares {room : UInt64 → Nat} {arr data program : UInt64} {u : 
     (∀ x : UInt64, Account x → (∀ i : UInt64, i.toNat < 10 → Beside room (role s arr i) x) →
         (∀ i ∈ [(0 : UInt64), 1, 2], readPubkey s (x + 8) ≠ nameOf s arr i) → Same x s t) ∧
       s.readU64 (role s arr 1 + 80) = 0 := by
-  obtain ⟨keys, c, ceiling, fee, buf, seeds, m, n, x, run⟩ := reservation_run h
+  obtain ⟨keys, c, ceiling, fee, lev, buf, seeds, m, n, x, run⟩ := reservation_run h
   have us := to_create_uses (by omega) a.top run.prefix_
   have none_ := to_create_unused a run.prefix_
   obtain ⟨am, rm, f⟩ := ten_of_entry a deep run.prefix_
@@ -176,7 +176,7 @@ theorem reserve_known {arr data program : UInt64} {u : Unit} {s t : SvmState} (h
     (a : Ten s arr) : s.readU8 (role s arr 0 + 1) ≠ 0 ∧ nameOf s arr 2 = dex := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have top := a.top; have room := a.room
-  obtain ⟨keys, c, ceiling, fee, buf, seeds, m, n, x, run⟩ := reservation_run h
+  obtain ⟨keys, c, ceiling, fee, lev, buf, seeds, m, n, x, run⟩ := reservation_run h
   have h := run.prefix_
   unfold toCreate at h
   have n184 : Keys.block.toNat = 184 := rfl
@@ -206,7 +206,7 @@ inductive Accepted (s t : SvmState) (arr program : UInt64) : Nat → List UInt64
   /-- `Graduate`: the payer, the share mint, the vault of Core and the curve's two escrows are there already. So are the reserved
       market and the curve, whose marks the program checks. -/
   | graduate {data : UInt64} : graduate arr data program s = .ok () t → Laid s arr →
-      Accepted s t arr program 30 [1] [0, 9, 11, 25, 26] [0, 8, 9, 11, 12, 14, 15, 16, 17, 19, 21, 22, 24, 25, 26]
+      Accepted s t arr program 29 [1] [0, 9, 11, 25, 26] [0, 8, 9, 11, 12, 14, 15, 16, 17, 19, 21, 22, 24, 25, 26]
   /-- `ReserveMarket`: the payer and the DEX are there already. -/
   | reserve {data : UInt64} : reserveMarket arr data program s = .ok () t → Ten s arr → 21000 ≤ s.stackSp.toNat →
       Accepted s t arr program 10 [] [0, 2] [0, 1, 2]
@@ -239,7 +239,7 @@ theorem accepted_founds {room : UInt64 → Nat} {s t : SvmState} {arr program : 
   cases h with
   | graduate run e =>
     obtain ⟨spares, unborn_, market, curve, mark⟩ := graduate_spares run e space lens
-    refine ⟨e.accounts.input, thirty (by decide), thirty (by decide), fun i li keys => ?_, fun j m => ?_, fun j m => ?_,
+    refine ⟨e.accounts.input, of_seats (by decide), of_seats (by decide), fun i li keys => ?_, fun j m => ?_, fun j m => ?_,
       fun j m => ?_⟩
     · exact spares _ (e.accounts.input.acc i li) (fun k lk => space k i lk li) fun j m => keys j
         (among (l := written) (by decide) j m)

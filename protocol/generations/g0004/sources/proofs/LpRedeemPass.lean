@@ -28,14 +28,14 @@ open PerpUpG0004.CallFrame (Spaced)
 /-- An account that an execution of a redemption may name in an order: one of the pool or of Core, or a token account of which the
     program has found that the user of the request owns it. -/
 def Paid (s : SvmState) (arr j : UInt64) : Prop :=
-  j ∈ [(2 : UInt64), 3, 4, 7, 9, 18, 19] ∨ (j = 16 ∨ j = 17) ∧ ∃ m, Usable s (role s arr j) m (readPubkey s (role s arr 15 + 8))
+  j ∈ [(2 : UInt64), 3, 4, 7, 9, 17, 18] ∨ (j = 15 ∨ j = 16) ∧ ∃ m, Usable s (role s arr j) m (readPubkey s (role s arr 14 + 8))
 
 /-- What such an execution leaves: the request is closed or a receipt, and the run has written the pool, the request and the accounts
     `js` alone. -/
 structure Ends (s t : SvmState) (arr : UInt64) (js : List UInt64) : Prop where
   payees : ∀ j ∈ js, Paid s arr j
-  request : Shut t (role s arr 14) ∨ Receipt t (role s arr 14)
-  passes : Passes s t arr 20 1 [14] js
+  request : Shut t (role s arr 13) ∨ Receipt t (role s arr 13)
+  passes : Passes s t arr 19 1 [13] js
 
 section
 variable {room : UInt64 → Nat} {s t : SvmState} {arr program : UInt64} {js : List UInt64}
@@ -59,10 +59,10 @@ theorem receipt_of {x : UInt64} (a : Account x) (mark : s.readU64 (x + 88) = req
 
 /-- **A run that returns the shares.** `js` are the accounts that a part of the run before the return may have written. The balances of
     all others stay, and those of share escrow and share account too if the shares stay owed. -/
-theorem returned_passes {owed : UInt64} {calm : UInt64 → Prop} (i : Input s arr 20) (spaced : Spaced room s arr 20)
-    (mark : s.readU64 (role s arr 14 + 88) = requestMagic) (most : ∀ q, Calm q → calm q)
+theorem returned_passes {owed : UInt64} {calm : UInt64 → Prop} (i : Input s arr 19) (spaced : Spaced room s arr 19)
+    (mark : s.readU64 (role s arr 13 + 88) = requestMagic) (most : ∀ q, Calm q → calm q)
     (few : ∀ j ∈ js, j ∈ [(3 : UInt64), 4, 7, 9]) (r : LpReturned.Returned room s t arr owed calm js) :
-    Ends s t arr (if owed = askedFor s arr then js else js ++ [17, 19]) where
+    Ends s t arr (if owed = askedFor s arr then js else js ++ [16, 18]) where
   payees := fun j m => by
     have z (m : j ∈ js) : Paid s arr j := .inl (by
       have := few j m
@@ -80,22 +80,22 @@ theorem returned_passes {owed : UInt64} {calm : UInt64 → Prop} (i : Input s ar
   request := by
     by_cases z : owed = 0
     · exact .inl (shut_of (r.closed z))
-    · exact .inr (receipt_of (i.acc 14 (by decide)) mark (r.receipt z).2.2.2)
+    · exact .inr (receipt_of (i.acc 13 (by decide)) mark (r.receipt z).2.2.2)
   passes := ⟨r.head, fun q k => by
       obtain ⟨c, o⟩ := kept_calm k
       exact r.words q (most q c) (by omega) (by omega),
     fun x l a b c => by
       refine r.spares _ (i.acc x l) (fun j lj => spaced j x lj l) (fun e => a (by unfold nameOf; rw [e]))
-        (fun e => b 14 (by simp) (by unfold nameOf; rw [e])) (fun _ j m => c j ?_) fun sent _ j m => c j ?_
+        (fun e => b 13 (by simp) (by unfold nameOf; rw [e])) (fun _ j m => c j ?_) fun sent _ j m => c j ?_
       · split
         · exact m
         · exact List.mem_append_left _ m
       · rw [ite_eq_right sent]; exact List.mem_append_right _ m⟩
 
 /-- **A run that redeems.** -/
-theorem executed_passes {g : LpExecuted.Plan} (i : Input s arr 20) (spaced : Spaced room s arr 20)
-    (mark : s.readU64 (role s arr 14 + 88) = requestMagic) (x : LpExecuted.Executed room s t arr g) :
-    Ends s t arr ([2, 3, 4, 7, 9, 19, paidTo g.out.owed g.out.pay] ++ if LpExecuted.backOf s arr g = 0 then [] else [17]) where
+theorem executed_passes {g : LpExecuted.Plan} (i : Input s arr 19) (spaced : Spaced room s arr 19)
+    (mark : s.readU64 (role s arr 13 + 88) = requestMagic) (x : LpExecuted.Executed room s t arr g) :
+    Ends s t arr ([2, 3, 4, 7, 9, 18, paidTo g.out.owed g.out.pay] ++ if LpExecuted.backOf s arr g = 0 then [] else [16]) where
   payees := fun j m => by
     rcases List.mem_append.mp m with m | m
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
@@ -114,12 +114,12 @@ theorem executed_passes {g : LpExecuted.Plan} (i : Input s arr 20) (spaced : Spa
   request := by
     by_cases z : g.out.owed = 0 ∧ g.out.left = 0
     · exact .inl (shut_of (x.closed z))
-    · exact .inr (receipt_of (i.acc 14 (by decide)) mark (x.receipt z).2.2.2)
+    · exact .inr (receipt_of (i.acc 13 (by decide)) mark (x.receipt z).2.2.2)
   passes := ⟨x.head, fun q k => by
       obtain ⟨c, o⟩ := kept_calm k
       exact x.words q c o,
     fun y l a b c => by
-      refine x.spares _ (i.acc y l) (fun j lj => spaced j y lj l) (fun _ j m => ?_) fun back _ => c 17 ?_
+      refine x.spares _ (i.acc y l) (fun j lj => spaced j y lj l) (fun _ j m => ?_) fun back _ => c 16 ?_
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
         rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
         · exact a
@@ -128,12 +128,12 @@ theorem executed_passes {g : LpExecuted.Plan} (i : Input s arr 20) (spaced : Spa
         · exact c 4 (by simp)
         · exact c 7 (by simp)
         · exact c 9 (by simp)
-        · exact b 14 (by simp)
-        · exact c 19 (by simp)
+        · exact b 13 (by simp)
+        · exact c 18 (by simp)
         · exact c _ (by simp)
       · rw [ite_eq_right back]; simp⟩
 
-/-- **`ExecuteLpRequest` for a request to redeem** ends the request at position 14: it is closed or a receipt. The run writes the pool,
+/-- **`ExecuteLpRequest` for a request to redeem** ends the request at position 13: it is closed or a receipt. The run writes the pool,
     this request and the accounts `js`. -/
 theorem redemption_passes (h : LpRequested.Accepted room s t arr program) :
     LpRequestSteps.Checked s arr program ∧ ∃ js, Ends s t arr js := by

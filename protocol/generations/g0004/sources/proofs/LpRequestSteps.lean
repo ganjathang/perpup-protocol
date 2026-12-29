@@ -52,8 +52,8 @@ theorem request_ok {request pool program r : UInt64} {s t : SvmState} (h : lpReq
 /-! ### The accounts -/
 
 /-- What is stated of the keys that `checkExecution` checks: share mint, market, portfolio, deposit escrow and share escrow, which
-    the pool records, and those of fixed programs and the quote mint. The program also checks the price feed, the fee escrow and
-    the mint reference, which are not part of it. -/
+    the pool records, and those of fixed programs and the quote mint. The program also checks the price account and the fee
+    escrow, which are not part of it. -/
 structure ExecutionAccounts (s : SvmState) (program : UInt64) (a : UInt64 → UInt64) : Prop where
   signed : s.readU8 (a 0 + 1) ≠ 0
   pool : IsPool s (a 1) program
@@ -63,15 +63,15 @@ structure ExecutionAccounts (s : SvmState) (program : UInt64) (a : UInt64 → UI
   quote : readPubkey s (a 10 + 8) = quoteMint
   token : readPubkey s (a 11 + 8) = tokenProgram
   core : readPubkey s (a 12 + 8) = coreProgram
-  deposits : readPubkey s (a 18 + 8) = readPubkey s (a 1 + 88 + Pool.depositEscrow)
-  shares : readPubkey s (a 19 + 8) = readPubkey s (a 1 + 88 + Pool.shareEscrow)
+  deposits : readPubkey s (a 17 + 8) = readPubkey s (a 1 + 88 + Pool.depositEscrow)
+  shares : readPubkey s (a 18 + 8) = readPubkey s (a 1 + 88 + Pool.shareEscrow)
 
 theorem executor_ok {arr program : UInt64} {u : Unit} {s t : SvmState} (h : checkExecution arr program s = .ok u t)
-    (i : Input s arr 20) (room : 4096 ≤ s.stackSp.toNat) : Uses 368 s t ∧ ExecutionAccounts s program (role s arr) := by
+    (i : Input s arr 19) (room : 4096 ≤ s.stackSp.toNat) : Uses 368 s t ∧ ExecutionAccounts s program (role s arr) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have in' (k : UInt64) (l : k.toNat < 20) : Near s (role s arr k) ∧ Near s (role s arr k + 88) := near (i.acc k l) top
+  have in' (k : UInt64) (l : k.toNat < 19) : Near s (role s arr k) ∧ Near s (role s arr k + 88) := near (i.acc k l) top
   steps [checkExecution, acc_ok, signed_ok] at h
   obtain ⟨signed, _, _, w1, _, _, bw, _, _, w2, _, _, w3, _, _, w4, _, _, w5, _, _, w6, _, _, w7, h⟩ := h
   obtain rfl := writes_ok w1
@@ -91,9 +91,9 @@ theorem executor_ok {arr program : UInt64} {u : Unit} {s t : SvmState} (h : chec
   obtain rfl := ek.symm
   obtain ⟨e19, ek⟩ := key_ok.mp k2
   obtain rfl := ek.symm
-  have at1 (j : UInt64) (l : j.toNat < 20) := i.same u1.ran j l
-  have at2 (j : UInt64) (l : j.toNat < 20) := i.same u.ran j l
-  have nm (j : UInt64) (l : j.toNat < 20) := u1.name (in' j l).1 (o := 8) (by decide)
+  have at1 (j : UInt64) (l : j.toNat < 19) := i.same u1.ran j l
+  have at2 (j : UInt64) (l : j.toNat < 19) := i.same u.ran j l
+  have nm (j : UInt64) (l : j.toNat < 19) := u1.name (in' j l).1 (o := 8) (by decide)
   have pn := (in' 1 (by decide)).2
   simp only [acct_role] at share quote token market portfolio core
   refine ⟨u, signed, isPool, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -111,8 +111,8 @@ theorem executor_ok {arr program : UInt64} {u : Unit} {s t : SvmState} (h : chec
     rw [show Blk.token + 1 = (11 : UInt64) by decide, at1 11 (by decide), nm 11 (by decide)] at e; exact e
   · have e := core
     rw [show Blk.core + 1 = (12 : UInt64) by decide, at1 12 (by decide), nm 12 (by decide)] at e; exact e
-  · rw [at2 18 (by decide), u.name (in' 18 (by decide)).1 (by decide), u.name pn (by decide)] at e18; exact e18
-  · rw [at2 19 (by decide), u.name (in' 19 (by decide)).1 (by decide), u.name pn (by decide)] at e19; exact e19
+  · rw [at2 17 (by decide), u.name (in' 17 (by decide)).1 (by decide), u.name pn (by decide)] at e18; exact e18
+  · rw [at2 18 (by decide), u.name (in' 18 (by decide)).1 (by decide), u.name pn (by decide)] at e19; exact e19
 
 /-- The reading of the clock and the decision whether the request is priced touch the 40 bytes at `clock` alone. -/
 theorem prices_wrote {arr r clock : UInt64} {b : Bool} {s t : SvmState} (h : pricesRequest arr r clock s = .ok b t)
@@ -227,16 +227,16 @@ theorem prices_timely {arr r clock : UInt64} {s t : SvmState} (h : pricesRequest
 def opened (arr program : UInt64) : SolanaM (UInt64 × UInt64 × UInt64 × Bool) := do
   checkExecution arr program
   let pool ← acc arr 1
-  let request ← acc arr 14
+  let request ← acc arr 13
   let r ← lpRequest request pool program
   SolanaM.require ((← loadU8 r Req.state).toUInt64 == statePending) errNotPending
-  requireKey (← acc arr 15) (r + Req.user) errRequest
-  requireKey (← acc arr 16) (r + Req.quoteAcc) errRequest
-  requireKey (← acc arr 17) (r + Req.shareAcc) errRequest
+  requireKey (← acc arr 14) (r + Req.user) errRequest
+  requireKey (← acc arr 15) (r + Req.quoteAcc) errRequest
+  requireKey (← acc arr 16) (r + Req.shareAcc) errRequest
   let way ← stackAlloc Way.block
   storeU64 way Way.token (← acc arr 11)
   storeU64 way Way.pool pool
-  storeU64 way Way.owner (← acc arr 15)
+  storeU64 way Way.owner (← acc arr 14)
   storeU64 way Way.request request
   let clock ← stackAlloc 40
   let priced ← pricesRequest arr r clock
@@ -257,11 +257,11 @@ theorem request_split (arr program : UInt64) : executeLpRequest arr program = (d
     this pool, and its owner and the owner's two token accounts by the keys that the request records. -/
 structure Checked (s : SvmState) (arr program : UInt64) : Prop where
   accounts : ExecutionAccounts s program (role s arr)
-  request : IsRequest s (role s arr 14) (role s arr 1) program
-  pending : s.readU8 (role s arr 14 + 88 + Req.state) = 0
-  owner : readPubkey s (role s arr 15 + 8) = readPubkey s (role s arr 14 + 88 + Req.user)
-  quoteAcc : readPubkey s (role s arr 16 + 8) = readPubkey s (role s arr 14 + 88 + Req.quoteAcc)
-  shareAcc : readPubkey s (role s arr 17 + 8) = readPubkey s (role s arr 14 + 88 + Req.shareAcc)
+  request : IsRequest s (role s arr 13) (role s arr 1) program
+  pending : s.readU8 (role s arr 13 + 88 + Req.state) = 0
+  owner : readPubkey s (role s arr 14 + 8) = readPubkey s (role s arr 13 + 88 + Req.user)
+  quoteAcc : readPubkey s (role s arr 15 + 8) = readPubkey s (role s arr 13 + 88 + Req.quoteAcc)
+  shareAcc : readPubkey s (role s arr 16 + 8) = readPubkey s (role s arr 13 + 88 + Req.shareAcc)
 
 theorem IsRequest.same {k : Nat} {s t : SvmState} {x p g : UInt64} (i : IsRequest t x p g) (u : Uses k s t)
     (n : Near s x ∧ Near s (x + 88)) (m : Near s p) (q : Near s g) : IsRequest s x p g := by
@@ -293,38 +293,38 @@ theorem four_words {s : SvmState} {way a b c d : UInt64} (w : way.toNat + 32 < 2
   · rw [k _ _ _ _ (by omega) (by omega) (by omega), k _ _ _ _ (by omega) (by omega) (by omega), SvmState.readU64_writeU64_same]
   · rw [k _ _ _ _ (by omega) (by omega) (by omega), SvmState.readU64_writeU64_same]
 
-theorem party_uses {k : Nat} {s t : SvmState} {arr way : UInt64} (p : Party s arr way) (i : Input s arr 20) (u : Uses k s t) :
+theorem party_uses {k : Nat} {s t : SvmState} {arr way : UInt64} (p : Party s arr way) (i : Input s arr 19) (u : Uses k s t) :
     Party t arr way := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := p.low; have h2 := p.high; have h3 := i.high; have h4 := u.low
   have w (o : UInt64) (l : o.toNat ≤ 24) : t.readU64 (way + o) = s.readU64 (way + o) := by
     have : (way + o).toNat = way.toNat + o.toNat := plus (by omega)
     exact u.r64 (by omega) (by omega)
-  have r (j : UInt64) (l : j.toNat < 20) : role t arr j = role s arr j := i.same u.ran j l
+  have r (j : UInt64) (l : j.toNat < 19) : role t arr j = role s arr j := i.same u.ran j l
   exact ⟨by omega, h2, (u.r64 (by omega) (by omega)).trans (p.token.trans (r 11 (by decide)).symm),
-    (w _ (by decide)).trans (p.pool.trans (r 1 (by decide)).symm), (w _ (by decide)).trans (p.owner.trans (r 15 (by decide)).symm),
-    (w _ (by decide)).trans (p.request.trans (r 14 (by decide)).symm)⟩
+    (w _ (by decide)).trans (p.pool.trans (r 1 (by decide)).symm), (w _ (by decide)).trans (p.owner.trans (r 14 (by decide)).symm),
+    (w _ (by decide)).trans (p.request.trans (r 13 (by decide)).symm)⟩
 
 /-- **The checks.** They write to new stack alone, and leave the four words at `way` for the end of the request. -/
 theorem opened_all {arr program way r clock : UInt64} {priced : Bool} {s t : SvmState}
-    (h : opened arr program s = .ok (way, r, clock, priced) t) (i : Input s arr 20) (room : 4096 ≤ s.stackSp.toNat)
-    (own : Near s program) : (r = role s arr 14 + 88 ∧ Uses 912 s t ∧ Checked s arr program ∧ Party t arr way) ∧
+    (h : opened arr program s = .ok (way, r, clock, priced) t) (i : Input s arr 19) (room : 4096 ≤ s.stackSp.toNat)
+    (own : Near s program) : (r = role s arr 13 + 88 ∧ Uses 912 s t ∧ Checked s arr program ∧ Party t arr way) ∧
       (priced = true → s.readU8 (role s arr 3 + 88 + Mkt.status) = 0 ∧
-        (t.readU64 clock).toNat < (s.readU64 (role s arr 14 + 88 + Req.requestSlot)).toNat + 1500) := by
+        (t.readU64 clock).toNat < (s.readU64 (role s arr 13 + 88 + Req.requestSlot)).toNat + 1500) := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have in' (k : UInt64) (l : k.toNat < 20) : Near s (role s arr k) ∧ Near s (role s arr k + 88) := near (i.acc k l) top
+  have in' (k : UInt64) (l : k.toNat < 19) : Near s (role s arr k) ∧ Near s (role s arr k + 88) := near (i.acc k l) top
   unfold opened at h
   obtain ⟨_, a, ch, h⟩ := bind_ok.mp h
   obtain ⟨ua, accounts⟩ := executor_ok ch i room
   have ia := i.keep ua.ran
-  have ra (j : UInt64) (l : j.toNat < 20) := i.same ua.ran j l
+  have ra (j : UInt64) (l : j.toNat < 19) := i.same ua.ran j l
   have q1 := ua.room; have q2 := ua.low
   steps [acc_ok] at h
   obtain ⟨_, b, rq, wait, _, _, k1, _, _, k2, _, _, k3, w, c, al, h⟩ := h
-  rw [ra 14 (by decide), ra 1 (by decide)] at rq h
-  obtain ⟨rfl, ub, isReq⟩ := request_ok rq (by omega) (near (i.acc 14 (by decide)) (by omega)).2
+  rw [ra 13 (by decide), ra 1 (by decide)] at rq h
+  obtain ⟨rfl, ub, isReq⟩ := request_ok rq (by omega) (near (i.acc 13 (by decide)) (by omega)).2
   obtain ⟨e15, q⟩ := key_ok.mp k1
   obtain rfl := q.symm
   obtain ⟨e16, q⟩ := key_ok.mp k2
@@ -333,41 +333,41 @@ theorem opened_all {arr program way r clock : UInt64} {priced : Bool} {s t : Svm
   obtain rfl := q.symm
   have u := ua.trans ub
   have q3 := u.room; have q4 := u.low
-  have rb (j : UInt64) (l : j.toNat < 20) := i.same u.ran j l
-  have p14 := in' 14 (by decide)
-  rw [rb 15 (by decide), u.name (in' 15 (by decide)).1 (by decide), u.name p14.2 (by decide)] at e15
-  rw [rb 16 (by decide), u.name (in' 16 (by decide)).1 (by decide), u.name p14.2 (by decide)] at e16
-  rw [rb 17 (by decide), u.name (in' 17 (by decide)).1 (by decide), u.name p14.2 (by decide)] at e17
+  have rb (j : UInt64) (l : j.toNat < 19) := i.same u.ran j l
+  have p14 := in' 13 (by decide)
+  rw [rb 14 (by decide), u.name (in' 14 (by decide)).1 (by decide), u.name p14.2 (by decide)] at e15
+  rw [rb 15 (by decide), u.name (in' 15 (by decide)).1 (by decide), u.name p14.2 (by decide)] at e16
+  rw [rb 16 (by decide), u.name (in' 16 (by decide)).1 (by decide), u.name p14.2 (by decide)] at e17
   rw [u.byte p14.2 (by decide)] at wait
-  have pend : s.readU8 (role s arr 14 + 88 + Req.state) = 0 := UInt8.toNat_inj.mp (by
+  have pend : s.readU8 (role s arr 13 + 88 + Req.state) = 0 := UInt8.toNat_inj.mp (by
     simpa [statePending] using congrArg UInt64.toNat (eq_of_beq wait))
   obtain ⟨ew, sw, us⟩ := alloc_ok al (by decide) (by change 32 ≤ _; omega)
   have n32 : Way.block.toNat = 32 := rfl
   have u2 := u.trans us
-  have rc (j : UInt64) (l : j.toNat < 20) := i.same u2.ran j l
-  have slot (y : SvmState) (o v j : UInt64) (l : o.toNat ≤ 24) (l' : j.toNat < 20) : (y.writeU64 (w + o) v).readU64 (arr + 8 * j) =
+  have rc (j : UInt64) (l : j.toNat < 19) := i.same u2.ran j l
+  have slot (y : SvmState) (o v j : UInt64) (l : o.toNat ≤ 24) (l' : j.toNat < 19) : (y.writeU64 (w + o) v).readU64 (arr + 8 * j) =
       y.readU64 (arr + 8 * j) := by
     have e1 : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega
     have e2 : (arr + 8 * j).toNat = arr.toNat + 8 * j.toNat := by rw [plus (by omega), e1]
     have e3 : (w + o).toNat = UInt64.toNat w + o.toNat := plus (by omega)
     exact (wrote64 y (by omega)).r64 (by omega) (by omega)
-  have slot0 (y : SvmState) (v j : UInt64) (l' : j.toNat < 20) : (y.writeU64 w v).readU64 (arr + 8 * j) = y.readU64 (arr + 8 * j) :=
+  have slot0 (y : SvmState) (v j : UInt64) (l' : j.toNat < 19) : (y.writeU64 w v).readU64 (arr + 8 * j) = y.readU64 (arr + 8 * j) :=
     by
     have z := slot y 0 v j (by decide) l'
     rwa [UInt64.add_zero] at z
-  rw [slot _ _ _ 15 (by decide) (by decide), slot0 _ _ 15 (by decide), rc 11 (by decide), rc 15 (by decide)] at h
+  rw [slot _ _ _ 14 (by decide) (by decide), slot0 _ _ 14 (by decide), rc 11 (by decide), rc 14 (by decide)] at h
   obtain ⟨wr, m1, m2, m3, m4⟩ := four_words (s := c) (way := w) (a := s.readU64 (arr + 8 * 11)) (b := s.readU64 (arr + 8 * 1))
-    (c := s.readU64 (arr + 8 * 15)) (d := s.readU64 (arr + 8 * 14)) (by omega)
+    (c := s.readU64 (arr + 8 * 14)) (d := s.readU64 (arr + 8 * 13)) (by omega)
   generalize (((c.writeU64 w _).writeU64 (w + Way.pool) _).writeU64 (w + Way.owner) _).writeU64 (w + Way.request) _ = e
     at h wr m1 m2 m3 m4
   have u3 := u2.wrote wr (by omega)
-  have re (j : UInt64) (l : j.toNat < 20) := i.same u3.ran j l
+  have re (j : UInt64) (l : j.toNat < 19) := i.same u3.ran j l
   have ie := i.keep u3.ran
   have pe : Party e arr w := ⟨by
     rw [wr.sp, sw]; exact Nat.le_refl _, by omega, m1.trans (re 11 (by decide)).symm, m2.trans (re 1 (by
-    decide)).symm, m3.trans (re 15 (by decide)).symm, m4.trans (re 14 (by decide)).symm⟩
+    decide)).symm, m3.trans (re 14 (by decide)).symm, m4.trans (re 13 (by decide)).symm⟩
   have q5 := u3.room; have q6 := u3.low
-  have request := isReq.same ua (in' 14 (by decide)) (in' 1 (by decide)).1 own
+  have request := isReq.same ua (in' 13 (by decide)) (in' 1 (by decide)).1 own
   obtain ⟨ck, f, al2, _, g, pr, q, rfl⟩ := h
   simp only [Prod.mk.injEq] at q
   obtain ⟨ec, -, uc⟩ := alloc_ok al2 (by decide) (by change 40 ≤ _; omega)
@@ -377,17 +377,17 @@ theorem opened_all {arr program way r clock : UInt64} {priced : Bool} {s t : Svm
   refine ⟨⟨rfl, (u3.trans ul).more (by rw [n32]; decide), ⟨accounts, request, pend, e15, e16, e17⟩, party_uses pe ie ul⟩, ?_⟩
   rintro rfl
   have u4 := u3.trans uc
-  have n14 : Account (role s arr 14) := i.acc 14 (by decide)
-  have e14 : (role s arr 14 + 88).toNat = (role s arr 14).toNat + 88 := plus (by have := n14.2; simp; omega)
+  have n14 : Account (role s arr 13) := i.acc 13 (by decide)
+  have e14 : (role s arr 13 + 88).toNat = (role s arr 13).toNat + 88 := plus (by have := n14.2; simp; omega)
   have low := n14.1; have high := n14.2
-  obtain ⟨active, young⟩ := prices_timely (r := role s arr 14 + 88) pr (by omega) (by omega) (by omega)
+  obtain ⟨active, young⟩ := prices_timely (r := role s arr 13 + 88) pr (by omega) (by omega) (by omega)
   rw [show role f arr 3 = role s arr 3 from i.same u4.ran 3 (by decide), u4.byte (in' 3 (by decide)).2 (by decide)] at active
-  rw [u4.word (in' 14 (by decide)).2 (by decide)] at young
+  rw [u4.word (in' 13 (by decide)).2 (by decide)] at young
   exact ⟨active, young⟩
 
 theorem opened_ok {arr program way r clock : UInt64} {priced : Bool} {s t : SvmState}
-    (h : opened arr program s = .ok (way, r, clock, priced) t) (i : Input s arr 20) (room : 4096 ≤ s.stackSp.toNat)
-    (own : Near s program) : r = role s arr 14 + 88 ∧ Uses 912 s t ∧ Checked s arr program ∧ Party t arr way :=
+    (h : opened arr program s = .ok (way, r, clock, priced) t) (i : Input s arr 19) (room : 4096 ≤ s.stackSp.toNat)
+    (own : Near s program) : r = role s arr 13 + 88 ∧ Uses 912 s t ∧ Checked s arr program ∧ Party t arr way :=
   (opened_all h i room own).1
 
 end PerpUpG0004.LpRequestSteps

@@ -28,7 +28,7 @@ open PerpUpG0004.CallFrame (Housed Spaced Lengths Slots housed_slots)
 /-! ### The withdrawal itself -/
 
 /-- A withdrawal makes no call that mints if Core's account of the block does not have the Token program's name. -/
-theorem no_share_by_withdrawal {block v dest amount : UInt64} {s : SvmState} (i : Input s block 13)
+theorem no_share_by_withdrawal {block v dest amount : UInt64} {s : SvmState} (i : Input s block 12)
     (else' : readPubkey s (role s block Blk.core + 8) ≠ tokenProgram) (stack : 776 ≤ s.stackSp.toNat) :
     Only NotMint (withdraw block v dest amount) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
@@ -103,14 +103,14 @@ theorem Stays.settled (b : Block s block) (housed : Housed room K s) (mine : ∀
     (settle : settleFees block (acct s block Blk.pool + 88) r = .ok () t) (stack : 3600 ≤ s.stackSp.toNat) :
     Stays 3504 room K s t := by
   have g : Stays 400 room K s r := .lets o.ran (o.lets room K housed mine)
-  have same (i : UInt64) (q : i.toNat < 13) : acct r block i = acct s block i := b.same o.ran q
+  have same (i : UInt64) (q : i.toNat < 12) : acct r block i = acct s block i := b.same o.ran q
   have q := o.ran.room
   obtain ⟨_, _, _, _, fr⟩ := fees_runs (b.keep o.ran) (by omega)
   rw [same Blk.pool (by decide)] at fr
   exact g.trans (.fees g.housed (fun i m => by rw [same i (used_small i m)]; exact mine i m) (fr.2 _ _ settle))
 
 /-- Of an account whose name has been checked, the withdrawal behind the stretch. -/
-theorem Stays.elsewhere {name : Pubkey} (g : Stays k room K s t) (i : Input s block 13) (mine : K (role s block Blk.core))
+theorem Stays.elsewhere {name : Pubkey} (g : Stays k room K s t) (i : Input s block 12) (mine : K (role s block Blk.core))
     (core : readPubkey s (role s block Blk.core + 8) = name) (no : name ≠ tokenProgram) :
     readPubkey t (role t block Blk.core + 8) ≠ tokenProgram := by
   rw [show role t block Blk.core = role s block Blk.core from i.same g.ran Blk.core (by decide), g.names _ mine, core]; exact no
@@ -138,12 +138,12 @@ variable {room : UInt64 → Nat} {arr data program : UInt64} {s : SvmState}
 /-! ### RecoverOrphan -/
 
 /-- **`RecoverOrphan` makes no call that mints.** -/
-theorem no_share_by_recovery (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 13)
-    (lens : Lengths room s arr 13) : Only NotMint (recoverOrphan arr program) s := by
+theorem no_share_by_recovery (i : Input s arr 12) (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 12)
+    (lens : Lengths room s arr 12) : Only NotMint (recoverOrphan arr program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have slot (j : UInt64) (l : j.toNat < 13) : Slots s arr 13 (role s arr j) := ⟨j, l, rfl⟩
+  have slot (j : UInt64) (l : j.toNat < 12) : Slots s arr 12 (role s arr j) := ⟨j, l, rfl⟩
   unfold recoverOrphan
   refine only_bind (NoMint.none _) fun v s0 al => only_bind (NoMint.none _) fun _ _ bw => only_bind (NoMint.none _) fun _ _ l1 =>
     only_bind (NoMint.none _) fun _ z1 pl => only_bind (NoMint.none _) fun _ z2 bb => only_bind (NoMint.none _) fun _ _ ro =>
@@ -170,9 +170,9 @@ theorem no_share_by_recovery (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.to
   obtain rfl := e.symm
   have name : readPubkey s (role s arr Blk.core + 8) = coreProgram := by
     rw [← ua.name (near (i.acc Blk.core (by decide)) top).1 (by decide), ← i.same ua.ran Blk.core (by decide)]; exact core
-  have g1 : Stays 424 room (Slots s arr 13) s z2 :=
+  have g1 : Stays 424 room (Slots s arr 12) s z2 :=
     .uses (housed_slots i spaced lens) ub ((setting_ok bb).trans ((setting_ok pl).trans (setting_ok al))) top
-  have at2 (j : UInt64) (l : j.toNat < 13) : acct z2 arr j = role s arr j := i.same ub.ran j l
+  have at2 (j : UInt64) (l : j.toNat < 12) : acct z2 arr j = role s arr j := i.same ub.ran j l
   have b2 := LpTerminal.block_of (i.keep ub.ran)
   rw [e2] at km
   have o := claimed b2 (by omega) (by rw [at2 Blk.pool (by decide)]; exact km) (of_decide_eq_true late) cl
@@ -189,7 +189,7 @@ theorem no_share_by_recovery (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.to
   obtain rfl := e.symm
   obtain ⟨-, e⟩ := acc_ok.mp l5
   obtain rfl := e.symm
-  have g4 : Stays (424 + 3504) room (Slots s arr 13) s z6 := by
+  have g4 : Stays (424 + 3504) room (Slots s arr 12) s z6 := by
     unfold creditTreasury at ct
     obtain ⟨_, y1, r1, r2⟩ := bind_ok.mp ct
     steps [raise] at r1
@@ -207,7 +207,7 @@ theorem no_share_by_recovery (i : Input s arr 13) (stack : 8192 ≤ s.stackSp.to
 /-! ### RedeemResolved -/
 
 /-- Where the checks of the holder succeed, the block has Core's program at its place. -/
-theorem redeemer_core {p : UInt64} {t : SvmState} (i : Input s arr 16) (run : checkRedeemer arr data program s = .ok p t)
+theorem redeemer_core {p : UInt64} {t : SvmState} (i : Input s arr 15) (run : checkRedeemer arr data program s = .ok p t)
     (stack : 4096 ≤ s.stackSp.toNat) : readPubkey s (role s arr 12 + 8) = coreProgram := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
@@ -231,14 +231,14 @@ theorem redeemer_core {p : UInt64} {t : SvmState} (i : Input s arr 16) (run : ch
   exact core
 
 /-- **`RedeemResolved` makes no call that mints.** -/
-theorem no_share_by_resolved_redemption (i : Input s arr 16) (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 16)
-    (lens : Lengths room s arr 16) : Only NotMint (redeemResolved arr data program) s := by
+theorem no_share_by_resolved_redemption (i : Input s arr 15) (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 15)
+    (lens : Lengths room s arr 15) : Only NotMint (redeemResolved arr data program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
   obtain ⟨ib, eb⟩ := LpTerminal.behind i (by decide)
-  have slot (j : UInt64) (l : j.toNat < 16) : Slots s arr 16 (role s arr j) := ⟨j, l, rfl⟩
-  have slots (j : UInt64) (l : j.toNat < 13) : Slots s arr 16 (role s (arr + 8) j) := by
+  have slot (j : UInt64) (l : j.toNat < 15) : Slots s arr 15 (role s arr j) := ⟨j, l, rfl⟩
+  have slots (j : UInt64) (l : j.toNat < 12) : Slots s arr 15 (role s (arr + 8) j) := by
     rw [eb j l]; exact slot _ (by rw [show (j + 1).toNat = j.toNat + 1 from plus (n := 1) (by simp; omega)]; omega)
   unfold redeemResolved
   refine only_bind (NoMint.none _) fun p z1 ck => only_bind (NoMint.none _) fun _ z2 cl => only_bind (NoMint.none _) fun _ z3 sf =>
@@ -252,8 +252,8 @@ theorem no_share_by_resolved_redemption (i : Input s arr 16) (stack : 8192 ≤ s
   have core := redeemer_core i ck (by omega)
   obtain ⟨rfl, u, set, -, -, -, status, known, late⟩ := LpTerminal.redeemer_ok i ck (by omega)
   have q1 := u.room; have q1' := u.low
-  have g1 : Stays 368 room (Slots s arr 16) s z1 := .uses (housed_slots i spaced lens) u set top
-  have at1 (j : UInt64) (l : j.toNat < 13) : acct z1 (arr + 8) j = role s (arr + 8) j := ib.same u.ran j l
+  have g1 : Stays 368 room (Slots s arr 15) s z1 := .uses (housed_slots i spaced lens) u set top
+  have at1 (j : UInt64) (l : j.toNat < 12) : acct z1 (arr + 8) j = role s (arr + 8) j := ib.same u.ran j l
   have b1 := LpTerminal.block_of (ib.keep u.ran)
   have e0 : acct z1 (arr + 8) Blk.pool = role s arr 1 := (at1 _ (by decide)).trans (eb _ (by decide))
   have e2 : acct z1 (arr + 8) Blk.market = role s arr 3 := (at1 _ (by decide)).trans (eb _ (by decide))
@@ -290,14 +290,14 @@ theorem no_share_by_resolved_redemption (i : Input s arr 16) (stack : 8192 ≤ s
   obtain rfl := e.symm
   obtain ⟨e8, e⟩ := acc_ok.mp l8
   obtain rfl := e.symm
-  have at5 (j : UInt64) (l : j.toNat < 16) : z5.readU64 (arr + 8 * j) = role s arr j := i.same g5.ran j l
-  rw [e1, e3, e8, at5 0 (by decide), at5 2 (by decide), at5 14 (by decide)] at bn
-  have order := LpTerminal.burn_sent bn (by omega) (by omega) (i.acc 14 (by decide)) (i.acc 2 (by decide)) (i.acc 0 (by decide))
-  have g6 := g5.trans (.lets order.ran (Lets.sent (W := Slots s arr 16) order g5.housed (by
+  have at5 (j : UInt64) (l : j.toNat < 15) : z5.readU64 (arr + 8 * j) = role s arr j := i.same g5.ran j l
+  rw [e1, e3, e8, at5 0 (by decide), at5 2 (by decide), at5 13 (by decide)] at bn
+  have order := LpTerminal.burn_sent bn (by omega) (by omega) (i.acc 13 (by decide)) (i.acc 2 (by decide)) (i.acc 0 (by decide))
+  have g6 := g5.trans (.lets order.ran (Lets.sent (W := Slots s arr 15) order g5.housed (by
     simp only [LpTerminal.burns, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    exact ⟨slot 14 (by decide), slot 2 (by decide), slot 0 (by decide)⟩) (by
+    exact ⟨slot 13 (by decide), slot 2 (by decide), slot 0 (by decide)⟩) (by
     simp only [LpTerminal.burns, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    exact ⟨fun _ => slot 14 (by decide), fun _ => slot 2 (by decide), fun _ => slot 0 (by decide)⟩)))
+    exact ⟨fun _ => slot 13 (by decide), fun _ => slot 2 (by decide), fun _ => slot 0 (by decide)⟩)))
   have q6 := g6.ran.room
   obtain rfl := (reads l9).symm
   obtain rfl := (reads sp).symm
@@ -315,18 +315,18 @@ variable {room : UInt64 → Nat} {arr way v pay burned clock program : UInt64} {
 
 /-- The words that a redemption writes itself lie in the data of two of its accounts, so the names stay. -/
 theorem noted_names {owed left shares : UInt64}
-    (n : LpRedeemSteps.Noted s u (role s arr 1) (role s arr 14) owed left shares) (housed : Housed room (Slots s arr 20) s) :
-    (∀ y, Slots s arr 20 y → readPubkey u (y + 8) = readPubkey s (y + 8)) ∧ Housed room (Slots s arr 20) u := by
+    (n : LpRedeemSteps.Noted s u (role s arr 1) (role s arr 13) owed left shares) (housed : Housed room (Slots s arr 19) s) :
+    (∀ y, Slots s arr 19 y → readPubkey u (y + 8) = readPubkey s (y + 8)) ∧ Housed room (Slots s arr 19) u := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
-  have slot (j : UInt64) (l : j.toNat < 20) : Slots s arr 20 (role s arr j) := ⟨j, l, rfl⟩
-  have still (y : UInt64) (m : Slots s arr 20 y) (a : UInt64) (h : y.toNat ≤ a.toNat ∧ a.toNat < y.toNat + 88) : u.mem a = s.mem a := by
+  have slot (j : UInt64) (l : j.toNat < 19) : Slots s arr 19 (role s arr j) := ⟨j, l, rfl⟩
+  have still (y : UInt64) (m : Slots s arr 19 y) (a : UInt64) (h : y.toNat ≤ a.toNat ∧ a.toNat < y.toNat + 88) : u.mem a = s.mem a := by
     have ay := (housed.accounts y m).1
-    have far (j : UInt64) (l : j.toNat < 20) : a.toNat < (role s arr j).toNat + 88 ∨ (role s arr j).toNat + 10328 ≤ a.toNat := by
+    have far (j : UInt64) (l : j.toNat < 19) : a.toNat < (role s arr j).toNat + 88 ∨ (role s arr j).toNat + 10328 ≤ a.toNat := by
       rcases (housed.beside _ y (slot j l) m).1 with q | q | q
       · rw [q]; omega
       · omega
       · omega
-    exact n.far a (far 1 (by decide)) (far 14 (by decide))
+    exact n.far a (far 1 (by decide)) (far 13 (by decide))
   refine ⟨fun y m => ?_, housed.moved n.setting fun y m => ?_⟩
   · have ay := (housed.accounts y m).2
     have e8 : (y + 8).toNat = y.toNat + 8 := plus (n := 8) (by simp; omega)
@@ -336,14 +336,14 @@ theorem noted_names {owed left shares : UInt64}
     exact read64_same (by omega) fun a l r => still y m a ⟨by omega, by omega⟩
 
 /-- From the decision on: the record of the end, the burn, the shares that go back, and then the payment. -/
-theorem no_share_by_payment (e : LpRedeemed.Entry s arr way v) (housed : Housed room (Slots s arr 20) s)
+theorem no_share_by_payment (e : LpRedeemed.Entry s arr way v) (housed : Housed room (Slots s arr 19) s)
     (core : readPubkey s (role s arr 12 + 8) = coreProgram) : Only NotMint (redeem arr way v pay burned) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := e.input.low; have h2 := e.input.high; have h3 := e.party.high; have h4 := e.party.low; have h5 := e.stack
-  have a (j : UInt64) (l : j.toNat < 20) : Account (role s arr j) := e.input.acc j l
-  have a1 := a 1 (by decide); have a14 := a 14 (by decide)
-  have d1 : Aside (role s arr 1) (role s arr 14) := e.input.apart 1 14 (by decide) (by decide)
-  have slot (j : UInt64) (l : j.toNat < 20) : Slots s arr 20 (role s arr j) := ⟨j, l, rfl⟩
+  have a (j : UInt64) (l : j.toNat < 19) : Account (role s arr j) := e.input.acc j l
+  have a1 := a 1 (by decide); have a14 := a 13 (by decide)
+  have d1 : Aside (role s arr 1) (role s arr 13) := e.input.apart 1 13 (by decide) (by decide)
+  have slot (j : UInt64) (l : j.toNat < 19) : Slots s arr 19 (role s arr j) := ⟨j, l, rfl⟩
   unfold redeem
   refine only_bind (NoMint.none _) fun _ _ l1 => only_bind (NoMint.none _) fun shares _ l2 => only_bind (NoMint.none _) fun _ _ l3 =>
     only_bind (NoMint.none _) fun _ _ l4 => only_bind (NoMint.none _) fun _ _ l5 => only_bind (NoMint.none _) fun _ _ l6 =>
@@ -373,22 +373,22 @@ theorem no_share_by_payment (e : LpRedeemed.Entry s arr way v) (housed : Housed 
   obtain ⟨q, -⟩ := LpRedeemSteps.owed_ok ow'
   obtain rfl := q.symm
   obtain ⟨-, -, -, eu⟩ := LpRedeemSteps.record_ok re e.party.pool e.party.request a1 a14 d1 e.request e.kind
-  have n : LpRedeemSteps.Noted s u (role s arr 1) (role s arr 14) owed left (s.readU64 (role s arr 14 + 88 + Req.amount)) := by
+  have n : LpRedeemSteps.Noted s u (role s arr 1) (role s arr 13) owed left (s.readU64 (role s arr 13 + 88 + Req.amount)) := by
     rw [eu]; exact LpRedeemSteps.noted_of s a1 a14 d1 e.request
   obtain ⟨names, there⟩ := noted_names n housed
   have iu := LpRedeemed.noted_input e n
-  have slotu (j : UInt64) (l : j.toNat < 20) : role u arr j = role s arr j := LpRedeemed.noted_slot e n j l
+  have slotu (j : UInt64) (l : j.toNat < 19) : role u arr j = role s arr j := LpRedeemed.noted_slot e n j l
   obtain ⟨ib, eb'⟩ := LpTerminal.behind iu (by decide)
   have bu := LpTerminal.block_of ib
   have su := congrArg UInt64.toNat n.sp
-  have low (j : UInt64) (l : j.toNat < 13) : acct u (arr + 8) j = role s arr (j + 1) := (eb' j l).trans (slotu _ (by
+  have low (j : UInt64) (l : j.toNat < 12) : acct u (arr + 8) j = role s arr (j + 1) := (eb' j l).trans (slotu _ (by
     rw [show (j + 1).toNat = j.toNat + 1 from plus (n := 1) (by simp; omega)]; omega))
-  have burn := (LpRedeemSteps.burn_runs bu (a 19 (by decide)) (by rw [low _ (by decide)]; exact a 2 (by decide)) (by omega)).2 _ _ bn
-  have seats : ∀ x ∈ (LpRedeemSteps.burns (acct u (arr + 8)) (role s arr 19) burned).accounts, Slots s arr 20 x.1 := by
+  have burn := (LpRedeemSteps.burn_runs bu (a 18 (by decide)) (by rw [low _ (by decide)]; exact a 2 (by decide)) (by omega)).2 _ _ bn
+  have seats : ∀ x ∈ (LpRedeemSteps.burns (acct u (arr + 8)) (role s arr 18) burned).accounts, Slots s arr 19 x.1 := by
     simp only [LpRedeemSteps.burns, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    refine ⟨?_, ?_, ?_⟩ <;> first | exact slot 19 (by decide) | (rw [low _ (by decide)]; exact slot _ (by decide))
-  have g : Stays 416 room (Slots s arr 20) u y :=
-    .lets burn.ran (Lets.sent (W := Slots s arr 20) burn there seats fun x m _ => seats x m)
+    refine ⟨?_, ?_, ?_⟩ <;> first | exact slot 18 (by decide) | (rw [low _ (by decide)]; exact slot _ (by decide))
+  have g : Stays 416 room (Slots s arr 19) u y :=
+    .lets burn.ran (Lets.sent (W := Slots s arr 19) burn there seats fun x m _ => seats x m)
   have qy := g.ran.room; have qy' := g.ran.low
   obtain rfl := (reads l9).symm
   obtain rfl := (reads l10).symm
@@ -400,10 +400,10 @@ theorem no_share_by_payment (e : LpRedeemed.Entry s arr way v) (housed : Housed 
   have hand := (LpRedeemSteps.asset_runs (token := role s arr 11) (pool := role s arr 1)
     ((g.ran.r64 (by omega) (by omega)).trans ((LpRedeemed.noted_low e n (by omega)).trans e.party.token))
     ((g.ran.r64 (by omega) (by omega)).trans ((LpRedeemed.noted_low e n (by omega)).trans e.party.pool))
-    (by omega) (by omega) (by omega) (a 19 (by decide)) (a 2 (by decide)) (a 17 (by decide)) (a 1 (by decide))).2 _ _ pa
+    (by omega) (by omega) (by omega) (a 18 (by decide)) (a 2 (by decide)) (a 16 (by decide)) (a 1 (by decide))).2 _ _ pa
   have g := g.trans (.lets hand.ran (hand.lets room _ g.housed (by
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
-    exact ⟨slot 19 (by decide), slot 2 (by decide), slot 17 (by decide), slot 1 (by decide)⟩)))
+    exact ⟨slot 18 (by decide), slot 2 (by decide), slot 16 (by decide), slot 1 (by decide)⟩)))
   have twelve : role u (arr + 8) Blk.core = role s arr 12 := low _ (by decide)
   have qw := g.ran.room
   exact only_bind (no_share_by_withdrawal (ib.keep g.ran) (g.elsewhere ib (by rw [twelve]; exact slot 12 (by decide))
@@ -411,13 +411,13 @@ theorem no_share_by_payment (e : LpRedeemed.Entry s arr way v) (housed : Housed 
 
 /-- The execution of a request to redeem, behind the checks. -/
 theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (core : readPubkey s (role s arr 12 + 8) = coreProgram) :
-    Only NotMint (executePriced arr way (role s arr 14 + 88) clock) s := by
+    Only NotMint (executePriced arr way (role s arr 13 + 88) clock) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have i := e.input; have f := e.front; have stack := e.stack
   have h1 := i.low; have h2 := i.high; have h3 := e.party.low; have h4 := e.party.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have ac (j : UInt64) (l : j.toNat < 20) : Account (role s arr j) := i.acc j l
-  have slot (j : UInt64) (l : j.toNat < 20) : Slots s arr 20 (role s arr j) := ⟨j, l, rfl⟩
+  have ac (j : UInt64) (l : j.toNat < 19) : Account (role s arr j) := i.acc j l
+  have slot (j : UInt64) (l : j.toNat < 19) : Slots s arr 19 (role s arr j) := ⟨j, l, rfl⟩
   unfold executePriced
   refine only_bind (NoMint.none _) fun v a al => only_bind (NoMint.none _) fun _ _ l1 => only_bind (NoMint.none _) fun _ _ l2 =>
     only_bind (NoMint.none _) fun _ _ l3 => only_bind (NoMint.none _) fun _ _ l4 => only_bind (NoMint.none _) fun _ _ l5 =>
@@ -435,9 +435,9 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
   obtain ⟨-, q⟩ := require_ok.mp l7
   obtain rfl := q.symm
   obtain rfl := (reads l8).symm
-  have a14 := (near (s := s) (ac 14 (by decide)) top).2
-  have kinda : ¬ (a.readU8 (role s arr 14 + 88 + Req.kind) == 0) = true := by rw [us.byte a14 (by decide)]; simpa using e.kind
-  rw [ite_eq_right kinda]
+  have a14 := (near (s := s) (ac 13 (by decide)) top).2
+  have kinda : ¬ (a.readU8 (role s arr 13 + 88 + Req.kind) == 0) = true := by rw [us.byte a14 (by decide)]; simpa using e.kind
+  rw [ite_eq_right kinda, ite_eq_right kinda]
   refine only_bind (NoMint.none _) fun _ r rp => only_bind (NoMint.none _) fun _ _ l9 => only_bind (NoMint.none _) fun _ m sf =>
     only_bind (NoMint.none _) fun _ z rv => ?_
   rw [ite_eq_right kinda]
@@ -471,13 +471,13 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
   have keptz := kept.low hz low
   have spz := congrArg UInt64.toNat wv.sp
   have rz : Ran 4096 s z := ⟨fun y l l' => (wv.mem y (.inr (by omega))).trans (rm.mem y l l'), by omega, by omega⟩
-  have slotz (j : UInt64) (l : j.toNat < 20) : role z arr j = role s arr j := i.same rz j l
+  have slotz (j : UInt64) (l : j.toNat < 19) : role z arr j = role s arr j := i.same rz j l
   have ne {j k : UInt64} {ks : List UInt64} (h : KeyApart s arr j ks) (mk : k ∈ ks) : role s arr j ≠ role s arr k := fun q =>
     h k mk (congrArg (fun x => readPubkey s (x + 8)) q)
   have p1 := ac 1 (by decide)
-  have req : CallFrame.Same (role s arr 14) s z := CallFrame.Same.trans (fun y my => LpFigures.afterFees_far s _ p1 (inside_far (i.apart 1 14 (by decide) (by
+  have req : CallFrame.Same (role s arr 13) s z := CallFrame.Same.trans (fun y my => LpFigures.afterFees_far s _ p1 (inside_far (i.apart 1 13 (by decide) (by
     decide)) (ne f.pool (by simp)).symm my))
-    (keptz.spares _ (ac 14 (by decide)) (fun j l => f.spaced j 14 l (by decide)) fun _ j mj => f.request j (by revert j; simp))
+    (keptz.spares _ (ac 13 (by decide)) (fun j l => f.spaced j 13 l (by decide)) fun _ j mj => f.request j (by revert j; simp))
   have way0 : (z.readU64 way = s.readU64 way) := rz.r64 (by omega) (by omega)
   have wayz (o : UInt64) (l : o.toNat ≤ 32) : z.readU64 (way + o) = s.readU64 (way + o) := by
     have : (way + o).toNat = way.toNat + o.toNat := plus (by omega)
@@ -486,11 +486,11 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
     refine ⟨i.keep rz, ⟨by omega, h4, ?_, ?_, ?_, ?_⟩, ⟨by omega, by omega⟩, by omega, ?_, ?_, ?_⟩
     · rw [way0, slotz 11 (by decide)]; exact e.party.token
     · rw [wayz _ (by decide), slotz 1 (by decide)]; exact e.party.pool
-    · rw [wayz _ (by decide), slotz 15 (by decide)]; exact e.party.owner
-    · rw [wayz _ (by decide), slotz 14 (by decide)]; exact e.party.request
-    · rw [slotz 14 (by decide), LpAccounts.byte_at req (ac 14 (by decide)) (by decide)]; exact e.kind
-    · rw [slotz 14 (by decide), LpAccounts.byte_at req (ac 14 (by decide)) (by decide)]; exact e.pending
-    · rw [slotz 14 (by decide), slotz 1 (by decide)]; exact (ne f.pool (by simp)).symm
+    · rw [wayz _ (by decide), slotz 14 (by decide)]; exact e.party.owner
+    · rw [wayz _ (by decide), slotz 13 (by decide)]; exact e.party.request
+    · rw [slotz 13 (by decide), LpAccounts.byte_at req (ac 13 (by decide)) (by decide)]; exact e.kind
+    · rw [slotz 13 (by decide), LpAccounts.byte_at req (ac 13 (by decide)) (by decide)]; exact e.pending
+    · rw [slotz 13 (by decide), slotz 1 (by decide)]; exact (ne f.pool (by simp)).symm
   -- the decision, from the values on
   unfold executeRedemption
   refine only_bind (NoMint.none _) fun _ _ l1 => only_bind (NoMint.none _) fun _ _ l2 => only_bind (NoMint.none _) fun _ _ l3 =>
@@ -510,7 +510,7 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
   obtain rfl := (reads l4).symm
   split
   · exact NoMint.none _
-  have same : Slots z arr 20 = Slots s arr 20 := funext fun y => propext (by
+  have same : Slots z arr 19 = Slots s arr 19 := funext fun y => propext (by
     constructor <;> rintro ⟨j, l, m⟩ <;> exact ⟨j, l, by first | exact m.trans (slotz j l) | exact m.trans (slotz j l).symm⟩)
   refine no_share_by_payment (room := room) en (same ▸ keptz.housed) ?_
   rw [slotz 12 (by decide), keptz.names _ (slot 12 (by decide))]; exact core
@@ -527,8 +527,8 @@ theorem no_share_by_whole_redemption (h : LpRequested.Entry room s arr program) 
   dsimp only
   split
   · obtain ⟨st, us, -, c⟩ := h.start op
-    have r (j : UInt64) (l : j.toNat < 20) : role e arr j = role s arr j := i.same us.ran j l
-    rw [← r 14 (by decide)]
+    have r (j : UInt64) (l : j.toNat < 19) : role e arr j = role s arr j := i.same us.ran j l
+    rw [← r 13 (by decide)]
     refine no_share_by_priced_redemption st ?_
     rw [r 12 (by decide), us.name (near (i.acc 12 (by decide)) (by omega)).1 (by decide)]
     exact c.accounts.core

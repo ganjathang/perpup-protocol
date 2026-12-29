@@ -91,8 +91,7 @@ theorem block_named {block p : UInt64} {u : Unit} (h : blockBindings block p pro
   obtain ⟨_, _, mk, h⟩ := bind_ok.mp h
   have two := market_named mk
   rw [market_same mk] at h
-  obtain ⟨_, _, pb, h⟩ := bind_ok.mp (past_key (past_acc h))
-  have more := payment_named pb b room pool
+  have more := payment_named (past_key (past_acc h)) b room pool
   intro i m
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl | rfl | rfl
@@ -103,7 +102,7 @@ theorem block_named {block p : UInt64} {u : Unit} (h : blockBindings block p pro
   · exact more.2
 
 /-- The same of the block behind the first account, with the pool at position 1. -/
-theorem behind_named {u : Unit} (i : Input s arr n) (big : 13 < n) (us : Uses k s z) (room : 184 ≤ z.stackSp.toNat)
+theorem behind_named {u : Unit} (i : Input s arr n) (big : 12 < n) (us : Uses k s z) (room : 184 ≤ z.stackSp.toNat)
     (h : blockBindings (arr + 8) (role s arr 1 + 88) program z = .ok u t) :
     ∀ j ∈ [(2 : UInt64), 3, 4, 7, 9], Bound s arr 1 j := by
   have top := top_of i (by omega)
@@ -129,7 +128,7 @@ theorem fees_bound (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat) (run 
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top := top_of i (by omega)
-  have size : Blk.size.toNat = 104 := rfl
+  have size : Blk.size.toNat = 96 := rfl
   unfold settleFeesAlone at run
   obtain ⟨b, s0, al, run⟩ := bind_ok.mp run
   obtain ⟨e, sp, us⟩ := alloc_ok al (by decide) (by omega)
@@ -229,10 +228,10 @@ theorem collect_bound (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat) (r
   · exact .inl (Named.back i u1 (by decide) (by decide) (i.same u1.ran 4 (by decide))
       (.inl ⟨Pool.shareEscrow, by simp [recorded], (key_ok.mp k4).1⟩))
 
-/-- `CancelLpRequest` has compared the escrow with the pool record, and the account at position 6 is the user that the request
+/-- `CancelLpRequest` has compared the escrow with the pool record, and the account at position 5 is the user that the request
     names. -/
-theorem cancel_bound (i : Input s arr 11) (stack : 4096 ≤ s.stackSp.toNat) (run : cancelLpRequest arr program s = .ok () t) :
-    nameOf s arr 6 = readPubkey s (role s arr 5 + 88 + Req.user) ∧ ∀ j ∈ [(7 : UInt64)], Bound s arr 1 j := by
+theorem cancel_bound (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat) (run : cancelLpRequest arr program s = .ok () t) :
+    nameOf s arr 5 = readPubkey s (role s arr 4 + 88 + Req.user) ∧ ∀ j ∈ [(6 : UInt64)], Bound s arr 1 j := by
   have top := top_of i (by omega)
   unfold cancelLpRequest at run
   obtain ⟨_, z1, ac, a1⟩ := bind_ok.mp run
@@ -241,16 +240,16 @@ theorem cancel_bound (i : Input s arr 11) (stack : 4096 ≤ s.stackSp.toNat) (ru
   have a2 := past_acc a1
   rw [i.same u1.ran 1 (by decide)] at a2
   have a3 := past_acc a2
-  rw [i.same u1.ran 5 (by decide)] at a3
+  rw [i.same u1.ran 4 (by decide)] at a3
   obtain ⟨_, z2, rq, a4⟩ := bind_ok.mp a3
-  have n5 := (near (i.acc 5 (by decide)) top).2
+  have n5 := (near (i.acc 4 (by decide)) top).2
   obtain ⟨rfl, u2, -⟩ := LpRequestSteps.request_ok rq (by omega) ⟨Nat.le_trans q1' n5.1, n5.2⟩
   have u := u1.trans u2
   have a5 := (past_require (past_byte a4)).2
   obtain ⟨_, _, k6, a8⟩ := bind_ok.mp (past_acc a5)
   obtain ⟨user, e⟩ := key_ok.mp k6
   rw [e] at a8
-  rw [i.same u.ran 6 (by decide), u.name (near (i.acc 6 (by decide)) top).1 (by decide), u.name n5 (by decide)] at user
+  rw [i.same u.ran 5 (by decide), u.name (near (i.acc 5 (by decide)) top).1 (by decide), u.name n5 (by decide)] at user
   obtain ⟨_, _, ast, -⟩ := bind_ok.mp a8
   refine ⟨user, fun j m => ?_⟩
   obtain rfl := List.mem_singleton.mp m
@@ -258,13 +257,13 @@ theorem cancel_bound (i : Input s arr 11) (stack : 4096 ≤ s.stackSp.toNat) (ru
   have ast := past_byte ast
   split at ast
   · obtain ⟨_, _, k7, -⟩ := bind_ok.mp (past_acc ast)
-    exact .inl (Named.back i u (by decide) (by decide) (i.same u.ran 7 (by decide))
+    exact .inl (Named.back i u (by decide) (by decide) (i.same u.ran 6 (by decide))
       (.inl ⟨Pool.depositEscrow, by simp [recorded], (key_ok.mp k7).1⟩))
   · obtain ⟨_, _, k7, -⟩ := bind_ok.mp (past_acc ast)
-    exact .inl (Named.back i u (by decide) (by decide) (i.same u.ran 7 (by decide))
+    exact .inl (Named.back i u (by decide) (by decide) (i.same u.ran 6 (by decide))
       (.inl ⟨Pool.shareEscrow, by simp [recorded], (key_ok.mp k7).1⟩))
 
-theorem terminal_bound (i : Input s arr 16) (stack : 4096 ≤ s.stackSp.toNat) (run : redeemResolved arr data program s = .ok () t) :
+theorem terminal_bound (i : Input s arr 15) (stack : 4096 ≤ s.stackSp.toNat) (run : redeemResolved arr data program s = .ok () t) :
     s.readU8 (role s arr 0 + 1) ≠ 0 ∧ ∀ j ∈ [(2 : UInt64), 3, 4, 7, 9], Bound s arr 1 j := by
   unfold redeemResolved checkRedeemer at run
   obtain ⟨_, _, ck, -⟩ := bind_ok.mp run
@@ -279,7 +278,7 @@ theorem terminal_bound (i : Input s arr 16) (stack : 4096 ≤ s.stackSp.toNat) (
   obtain ⟨_, _, bb, -⟩ := bind_ok.mp b1
   exact ⟨signed, behind_named i (by decide) u1 (by have := u1.room; omega) bb⟩
 
-theorem orphan_bound (i : Input s arr 13) (stack : 4096 ≤ s.stackSp.toNat) (run : recoverOrphan arr program s = .ok () t) :
+theorem orphan_bound (i : Input s arr 12) (stack : 4096 ≤ s.stackSp.toNat) (run : recoverOrphan arr program s = .ok () t) :
     ∀ j ∈ [(2 : UInt64), 3, 6, 8], Bound s arr 0 j := by
   unfold recoverOrphan at run
   obtain ⟨v, s0, al, a1⟩ := bind_ok.mp run
@@ -298,7 +297,7 @@ theorem orphan_bound (i : Input s arr 13) (stack : 4096 ≤ s.stackSp.toNat) (ru
   have pool := (near (i.acc 0 (by decide)) (top_of i (by decide))).2
   have all := block_named bb (LpTerminal.block_of (i.keep u.ran)) (by omega) ⟨Nat.le_trans u.low pool.1, pool.2⟩
   intro j m
-  have l : j.toNat < 13 := LpTerminal.small rfl j m
+  have l : j.toNat < 12 := LpTerminal.small rfl j m
   refine .inl (Named.back i u (by decide) l (i.same u.ran j l) (all j ?_))
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
   exact .inr m
@@ -341,15 +340,15 @@ theorem redeem_bound (i : Input s arr 10) (stack : 4096 ≤ s.stackSp.toNat) (ru
   exact asked_bound i (by decide) (by simp [recorded]) us signed (LpAsked.redeem_checked c3).2.2.2
 
 /-- `ExecuteLpRequest`, for a request of either kind. -/
-theorem execute_bound (i : Input s arr 20) (stack : 4096 ≤ s.stackSp.toNat)
+theorem execute_bound (i : Input s arr 19) (stack : 4096 ≤ s.stackSp.toNat)
     (own : Near s program) (run : executeLpRequest arr program s = .ok () t) :
-    Person s arr program 20 (nameOf s arr 15) ∧ ∀ j ∈ [(2 : UInt64), 3, 4, 7, 9, 18, 19], Bound s arr 1 j := by
+    Person s arr program 19 (nameOf s arr 14) ∧ ∀ j ∈ [(2 : UInt64), 3, 4, 7, 9, 17, 18], Bound s arr 1 j := by
   have c : LpRequestSteps.Checked s arr program := by
     have go := run
     rw [LpRequestSteps.request_split] at go
     obtain ⟨⟨_, _, _, _⟩, _, op, -⟩ := bind_ok.mp go
     exact (LpRequestSteps.opened_ok op i stack own).2.2.1
-  refine ⟨.inr ⟨14, by decide, .inr ⟨c.request.owner, c.request.mark, c.owner⟩⟩, ?_⟩
+  refine ⟨.inr ⟨13, by decide, .inr ⟨c.request.owner, c.request.mark, c.owner⟩⟩, ?_⟩
   have five : ∀ j ∈ [(2 : UInt64), 3, 4, 7, 9], Bound s arr 1 j := by
     unfold executeLpRequest checkExecution at run
     obtain ⟨_, _, ck, -⟩ := bind_ok.mp run

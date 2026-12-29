@@ -28,7 +28,7 @@ def initialOf (m : SvmState) (a : UInt64 → UInt64) : UInt64 := m.readU64 (a 4 
 /-- The program reads `x` by `f` for the pool block `block` in a state with the account memory of `m` and the 13 account
     pointers that the block has in `s`. -/
 def Reading (f : UInt64 → SolanaM UInt64) (s m : SvmState) (block x : UInt64) : Prop :=
-  ∃ r, (∀ y : UInt64, ACC_MEM_LO.toNat ≤ y.toNat → r.mem y = m.mem y) ∧ (∀ i : UInt64, i.toNat < 13 → acct r block i = acct s block i) ∧
+  ∃ r, (∀ y : UInt64, ACC_MEM_LO.toNat ≤ y.toNat → r.mem y = m.mem y) ∧ (∀ i : UInt64, i.toNat < 12 → acct r block i = acct s block i) ∧
     f block r = .ok x r
 
 /-- The pending profit of the pool, and the value of its position at the mark. -/
@@ -85,15 +85,15 @@ theorem afterFees_far (s : SvmState) {pool y : UInt64} (g : FeePlan) (a : Accoun
   · exact booked_far s a d
 
 /-- The accounts of the pool block are accounts of the instruction. -/
-theorem next_small {j : UInt64} (l : j.toNat < 13) : (j + 1).toNat < 14 ∧ (j + 1).toNat = j.toNat + 1 := by
+theorem next_small {j : UInt64} (l : j.toNat < 12) : (j + 1).toNat < 13 ∧ (j + 1).toNat = j.toNat + 1 := by
   have e : (j + 1).toNat = j.toNat + 1 := plus (by simp; omega)
   omega
 
-theorem in_block (big : 13 < n) {j : UInt64} (l : j.toNat < 13) : (j + 1).toNat < n := by have := (next_small l).1; omega
+theorem in_block (big : 12 < n) {j : UInt64} (l : j.toNat < 12) : (j + 1).toNat < n := by have := (next_small l).1; omega
 
 /-- The fee settlement from `r` to `m`, behind a stage that left the pool. -/
-theorem keeps_fees {r m : SvmState} {W : UInt64 → Prop} {g : FeePlan} (big : 13 < n) (i : Input s arr n) (lay : Spaced room s arr n)
-    (h : Keeps room (Roles n s arr) W s s r) (same : ∀ j : UInt64, j.toNat < 13 → acct r (arr + 8) j = role s arr (j + 1)) (pool : Same (role s arr 1) s r)
+theorem keeps_fees {r m : SvmState} {W : UInt64 → Prop} {g : FeePlan} (big : 12 < n) (i : Input s arr n) (lay : Spaced room s arr n)
+    (h : Keeps room (Roles n s arr) W s s r) (same : ∀ j : UInt64, j.toNat < 12 → acct r (arr + 8) j = role s arr (j + 1)) (pool : Same (role s arr 1) s r)
     (kp : KeyApart s arr 1 [3, 4, 7, 9]) (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
     (sub : ∀ j ∈ [(3 : UInt64), 4, 7, 9], W (role s arr j)) (f : Fees (arr + 8) r m g.later g.reward g.lp g.buffer) :
     Keeps room (Roles n s arr) W s (afterFees s (role s arr 1) g) m := by
@@ -102,7 +102,7 @@ theorem keeps_fees {r m : SvmState} {W : UInt64 → Prop} {g : FeePlan} (big : 1
   · rw [ite_eq_left gone]; exact h
   rw [ite_eq_right here]
   have p1 : Account (role s arr 1) := i.acc 1 (Nat.lt_of_le_of_lt (by decide) big)
-  have nm (j : UInt64) (l : j.toNat < 13) : readPubkey r (acct r (arr + 8) j + 8) = readPubkey s (role s arr (j + 1) + 8) := by
+  have nm (j : UInt64) (l : j.toNat < 12) : readPubkey r (acct r (arr + 8) j + 8) = readPubkey s (role s arr (j + 1) + 8) := by
     rw [same j l]; exact h.names _ ⟨j + 1, (in_block big l), rfl⟩
   have mine (j : UInt64) (mj : j ∈ used) : Roles n s arr (acct r (arr + 8) j) :=
       ⟨j + 1, (in_block big (used_small j mj)), same j (used_small j mj)⟩

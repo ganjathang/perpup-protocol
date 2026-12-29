@@ -36,20 +36,20 @@ variable {room : UInt64 → Nat} {s t : SvmState} {arr way clock profit value : 
     a `Taker` beside it. -/
 structure Accepted (room : UInt64 → Nat) (s t : SvmState) (arr way clock : UInt64) : Prop where
   start : Start room s arr way
-  payees : Payee s arr 16 ∧ Payee s arr 18
-  takers : Taker s arr 16 ∧ Taker s arr 18
-  run : executePriced arr way (role s arr 14 + 88) clock s = .ok () t
+  payees : Payee s arr 15 ∧ Payee s arr 17
+  takers : Taker s arr 15 ∧ Taker s arr 17
+  run : executePriced arr way (role s arr 13 + 88) clock s = .ok () t
 
 /-- The branch that the program takes from `s`: the steps up to the reading of the values succeed, and by the values read (`Chosen`)
     the shares go back or not. This speaks about the entry and the program alone, not about a plan. In the first case a request
     may also wait: then the run is refused unless its user is the caller (`Accepted.waited`). -/
 def Takes (s : SvmState) (arr clock : UInt64) (back : Bool) : Prop :=
-  ∃ v m z g, valued arr (role s arr 14 + 88) clock s = .ok (v, s.readU8 (role s arr 14 + 88 + Req.kind)) m ∧
+  ∃ v m z g, valued arr (role s arr 13 + 88) clock s = .ok (v, s.readU8 (role s arr 13 + 88 + Req.kind)) m ∧
     readValues (arr + 8) v m = .ok () z ∧ Chosen z arr v g ∧ g.returned = back
 
 /-- The orders of the run are those of the plan, and the run is `Traced` with it. -/
 def Follows (s t : SvmState) (arr way clock : UInt64) (g : Plan) (v : UInt64) (z : SvmState) : Prop :=
-  Makes (execution (acct s (arr + 8)) (role s arr) (askedFor s arr) g) (executePriced arr way (role s arr 14 + 88) clock) s ∧
+  Makes (execution (acct s (arr + 8)) (role s arr) (askedFor s arr) g) (executePriced arr way (role s arr 13 + 88) clock) s ∧
     Traced s t arr way clock g v z
 
 theorem Traced.branch {v : UInt64} {z : SvmState} {back : Bool} (a : Traced s t arr way clock g v z)
@@ -68,7 +68,7 @@ theorem Traced.branch {v : UInt64} {z : SvmState} {back : Bool} (a : Traced s t 
     redeemed for what `Worth` says about the values that it read. -/
 theorem Accepted.outcome (h : Accepted room s t arr way clock) : ∃ g v z value, Follows s t arr way clock g v z ∧
     (Takes s arr clock true ∧ g.out.returned = true ∧ (g.out.left = 0 ∨ g.out.left = askedFor s arr) ∧
-        ((g.out.left ≠ askedFor s arr → KeyApart s arr 17 [1, 3, 4, 7, 9, 14]) →
+        ((g.out.left ≠ askedFor s arr → KeyApart s arr 16 [1, 3, 4, 7, 9, 13]) →
           Returned room s t arr g.out.left Calm [3, 4, 7, 9]) ∨
       Takes s arr clock false ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) value ∧
         Executed room s t arr g) := by
@@ -96,7 +96,7 @@ theorem Accepted.redeemed (h : Accepted room s t arr way clock) (b : Takes s arr
 /-- **An accepted run that takes the return branch.** That the shares arrive in the owner's account is not stated: the program
     does not read a balance again behind the order. -/
 theorem Accepted.returned (h : Accepted room s t arr way clock) (b : Takes s arr clock true)
-    (taker : KeyApart s arr 17 [1, 3, 4, 7, 9, 14]) : ∃ g v z, Follows s t arr way clock g v z ∧ g.out.returned = true ∧
+    (taker : KeyApart s arr 16 [1, 3, 4, 7, 9, 13]) : ∃ g v z, Follows s t arr way clock g v z ∧ g.out.returned = true ∧
       Returned room s t arr g.out.left Calm [3, 4, 7, 9] := by
   obtain ⟨g, v, z, value, f, ⟨-, r, -, x⟩ | ⟨-, r, -⟩⟩ := h.outcome
   · exact ⟨g, v, z, f, r, x fun _ => taker⟩
@@ -211,9 +211,9 @@ theorem paid_from_free (n : Numbers s arr g value) (pays : g.out.pay ≠ 0) :
     for all shares of the request. For the shares that are burned each holds at the same rate, without a premise about amounts.
     Nothing is paid, and only a part of the shares is burned, only with the holder's flag for it. -/
 theorem signed_bounds (w : Worth s arr g profit value) :
-    (s.readU64 (role s arr 14 + 88 + Req.minOut)).toNat * g.out.burned.toNat ≤ g.out.pay.toNat * (askedFor s arr).toNat ∧
+    (s.readU64 (role s arr 13 + 88 + Req.minOut)).toNat * g.out.burned.toNat ≤ g.out.pay.toNat * (askedFor s arr).toNat ∧
       (forfeitOf g.out.burned (equityOf g.values (role s arr)) profit (supplyOf s (role s arr))).toNat * (askedFor s arr).toNat ≤
-        (s.readU64 (role s arr 14 + 88 + Req.maxForfeit)).toNat * g.out.burned.toNat ∧
+        (s.readU64 (role s arr 13 + 88 + Req.maxForfeit)).toNat * g.out.burned.toNat ∧
       (g.out.pay = 0 → flagsOf s arr &&& 1 ≠ 0) ∧ (g.out.burned < askedFor s arr → flagsOf s arr &&& 2 ≠ 0) := by
   have f := w.decided.forfeit
   rw [w.shares] at f
@@ -248,19 +248,19 @@ theorem no_dilution (x : Executed room s t arr g) (n : Numbers s arr g value) :
 
 /-! ### The claims of others -/
 
-/-- **A payment that stays owed is covered.** If the deposit escrow, account 18, held at least the pending deposits and what the
+/-- **A payment that stays owed is covered.** If the deposit escrow, account 17, held at least the pending deposits and what the
     pool owes in quote, it does so afterwards. The premise `sum` is that its balance and the payment fit 64 bits; the program
     compares words. -/
 theorem owed_covered (x : Executed room s t arr g) (w : Worth s arr g profit value) (owes : g.out.owed ≠ 0)
-    (sum : (held s (role s arr 18)).toNat + g.out.pay.toNat < 2 ^ 64)
+    (sum : (held s (role s arr 17)).toNat + g.out.pay.toNat < 2 ^ 64)
     (enough : (s.readU64 (role s arr 1 + 88 + Pool.pendingDepositQuote)).toNat +
       (s.readU64 (role s arr 1 + 88 + Pool.owedQuote)).toNat ≤
-      (held s (role s arr 18)).toNat) :
+      (held s (role s arr 17)).toNat) :
     (t.readU64 (role s arr 1 + 88 + Pool.pendingDepositQuote)).toNat + (t.readU64 (role s arr 1 + 88 + Pool.owedQuote)).toNat ≤
-      (held t (role s arr 18)).toNat := by
+      (held t (role s arr 17)).toNat := by
   have e : g.out.owed = g.out.pay := w.whole.resolve_left owes
   have k := x.gain
-  rw [show paidTo g.out.owed g.out.pay = 18 from ite_eq_left e] at k
+  rw [show paidTo g.out.owed g.out.pay = 17 from ite_eq_left e] at k
   rw [x.words Pool.pendingDepositQuote (by unfold LpFigures.Calm; decide) (by decide), x.owes, k,
     UInt64.toNat_add, Nat.mod_eq_of_lt sum, e]
   omega
@@ -273,8 +273,8 @@ structure Asked (r : LpModel.Request) (s : SvmState) (arr : UInt64) : Prop where
   deposit : r.deposit = false
   pending : r.pending = true
   amount : r.amount = (askedFor s arr).toNat
-  minOut : r.minOut = (s.readU64 (role s arr 14 + 88 + Req.minOut)).toNat
-  maxForfeit : r.maxForfeit = (s.readU64 (role s arr 14 + 88 + Req.maxForfeit)).toNat
+  minOut : r.minOut = (s.readU64 (role s arr 13 + 88 + Req.minOut)).toNat
+  maxForfeit : r.maxForfeit = (s.readU64 (role s arr 13 + 88 + Req.maxForfeit)).toNat
   acceptZero : r.acceptZero = true ↔ flagsOf s arr &&& 1 ≠ 0
   takeFree : r.takeFree = true ↔ flagsOf s arr &&& 2 ≠ 0
 

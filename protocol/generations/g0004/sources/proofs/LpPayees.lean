@@ -303,20 +303,20 @@ theorem record_noted (h : recordEnd way q m s = .ok () t) (hp : s.readU64 (way +
 end
 
 /-- What an accepted cancellation has checked and done, with `owed` of the request's amount unpaid: nothing, or all of it.
-    Account 6 is the user of the request, account 7 the pool's escrow for the asset, account 9 the mint of the asset. -/
+    Account 5 is the user of the request, account 6 the pool's escrow for the asset, account 8 the mint of the asset. -/
 structure RequestCancelled (s t : SvmState) (arr program owed : UInt64) : Prop where
   pool : IsPool s (role s arr 1) program
-  request : IsRequest s (role s arr 5) (role s arr 1) program
-  pending : s.readU8 (role s arr 5 + 88 + Req.state) = 0
-  user : nameOf s arr 6 = readPubkey s (role s arr 5 + 88 + Req.user)
-  asset : if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then
-      nameOf s arr 7 = readPubkey s (role s arr 1 + 88 + Pool.depositEscrow) ∧ nameOf s arr 9 = quoteMint
-    else nameOf s arr 7 = readPubkey s (role s arr 1 + 88 + Pool.shareEscrow) ∧
-      nameOf s arr 9 = readPubkey s (role s arr 1 + 88 + Pool.shareMint)
+  request : IsRequest s (role s arr 4) (role s arr 1) program
+  pending : s.readU8 (role s arr 4 + 88 + Req.state) = 0
+  user : nameOf s arr 5 = readPubkey s (role s arr 4 + 88 + Req.user)
+  asset : if s.readU8 (role s arr 4 + 88 + Req.kind) = 0 then
+      nameOf s arr 6 = readPubkey s (role s arr 1 + 88 + Pool.depositEscrow) ∧ nameOf s arr 8 = quoteMint
+    else nameOf s arr 6 = readPubkey s (role s arr 1 + 88 + Pool.shareEscrow) ∧
+      nameOf s arr 8 = readPubkey s (role s arr 1 + 88 + Pool.shareMint)
   /-- What stays owed is on the receipt, for the same user. -/
-  receipt : owed ≠ 0 → Owes t (role s arr 5) (readPubkey s (role s arr 5 + 88 + Req.user))
-    (if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then owed else 0)
-    (if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then 0 else owed)
+  receipt : owed ≠ 0 → Owes t (role s arr 4) (readPubkey s (role s arr 4 + 88 + Req.user))
+    (if s.readU8 (role s arr 4 + 88 + Req.kind) = 0 then owed else 0)
+    (if s.readU8 (role s arr 4 + 88 + Req.kind) = 0 then 0 else owed)
 
 instance (arr g : UInt64) : Silent (cancelling arr g) := by silent [cancelling]
 
@@ -347,27 +347,27 @@ theorem asset_pays {way token escrow dest mint pool amount : UInt64} {person : P
   exact us.mem b (by omega)
 
 /-- **The cancellation of a request**, by its user or, where the program allows it, by anybody else. At most one order goes out:
-    the whole amount of the request, from the pool's escrow for the asset to account 8. At the entry this is a token account of
+    the whole amount of the request, from the pool's escrow for the asset to account 7. At the entry this is a token account of
     the asset's mint, not frozen, with the user that the request records as its authority. If `owed` is the whole amount, no order
     goes out, and an accepted run leaves the request as a receipt over it for the same user. Nothing is assumed about the called
     program. -/
-theorem cancel_orders (i : Input s arr 11) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) :
-    ∃ owed, (owed = 0 ∨ owed = s.readU64 (role s arr 5 + 88 + Req.amount)) ∧
-      Runs (paying s (readPubkey s (role s arr 5 + 88 + Req.user)) ⟨role s arr 10, role s arr 7, role s arr 9, role s arr 8,
-          role s arr 1, s.readU64 (role s arr 5 + 88 + Req.amount) - owed⟩)
+theorem cancel_orders (i : Input s arr 10) (own : Near s program) (stack : 4096 ≤ s.stackSp.toNat) :
+    ∃ owed, (owed = 0 ∨ owed = s.readU64 (role s arr 4 + 88 + Req.amount)) ∧
+      Runs (paying s (readPubkey s (role s arr 4 + 88 + Req.user)) ⟨role s arr 9, role s arr 6, role s arr 8, role s arr 7,
+          role s arr 1, s.readU64 (role s arr 4 + 88 + Req.amount) - owed⟩)
         (fun t => RequestCancelled s t arr program owed) (cancelLpRequest arr program) s := by
-  suffices all : ∃ owed : { o // o = 0 ∨ o = s.readU64 (role s arr 5 + 88 + Req.amount) },
-      Runs (paying s (readPubkey s (role s arr 5 + 88 + Req.user)) ⟨role s arr 10, role s arr 7, role s arr 9, role s arr 8,
-          role s arr 1, s.readU64 (role s arr 5 + 88 + Req.amount) - owed.1⟩)
+  suffices all : ∃ owed : { o // o = 0 ∨ o = s.readU64 (role s arr 4 + 88 + Req.amount) },
+      Runs (paying s (readPubkey s (role s arr 4 + 88 + Req.user)) ⟨role s arr 9, role s arr 6, role s arr 8, role s arr 7,
+          role s arr 1, s.readU64 (role s arr 4 + 88 + Req.amount) - owed.1⟩)
         (fun t => RequestCancelled s t arr program owed.1) (cancelLpRequest arr program) s by
     obtain ⟨g, h⟩ := all
     exact ⟨g.1, g.2, h⟩
-  haveI : Nonempty { o // o = 0 ∨ o = s.readU64 (role s arr 5 + 88 + Req.amount) } := ⟨⟨0, .inl rfl⟩⟩
+  haveI : Nonempty { o // o = 0 ∨ o = s.readU64 (role s arr 4 + 88 + Req.amount) } := ⟨⟨0, .inl rfl⟩⟩
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
-  have ac (j : UInt64) (l : j.toNat < 11) : Account (role s arr j) := i.acc j l
-  have n5 := near (ac 5 (by decide)) top
+  have ac (j : UInt64) (l : j.toNat < 10) : Account (role s arr j) := i.acc j l
+  have n5 := near (ac 4 (by decide)) top
   rw [cancel_split]
   refine Runs.pass fun x e op => ?_
   obtain ⟨er, c⟩ := cancel_opened op i own stack
@@ -376,38 +376,38 @@ theorem cancel_orders (i : Input s arr 11) (own : Near s program) (stack : 4096 
   rw [er]
   clear er op
   have ce := c.uses.room; have ce' := c.uses.low; have w1 := c.low; have w2 := c.high
-  have re (j : UInt64) (l : j.toNat < 11) : e.readU64 (arr + 8 * j) = role s arr j := i.same c.uses.ran j l
-  have two : role s arr 5 ≠ role s arr 1 := fun q => by
+  have re (j : UInt64) (l : j.toNat < 10) : e.readU64 (arr + 8 * j) = role s arr j := i.same c.uses.ran j l
+  have two : role s arr 4 ≠ role s arr 1 := fun q => by
     have y := c.request.size
     rw [q, c.pool.2.1] at y
     exact absurd y (by decide)
-  have ea : e.readU64 (role s arr 5 + 88 + Req.amount) = s.readU64 (role s arr 5 + 88 + Req.amount) :=
+  have ea : e.readU64 (role s arr 4 + 88 + Req.amount) = s.readU64 (role s arr 4 + 88 + Req.amount) :=
     c.uses.word n5.2 (by decide)
-  have ek : e.readU8 (role s arr 5 + 88 + Req.kind) = s.readU8 (role s arr 5 + 88 + Req.kind) := c.uses.byte n5.2 (by decide)
-  have eu : readPubkey e (role s arr 5 + 88 + Req.user) = readPubkey s (role s arr 5 + 88 + Req.user) :=
+  have ek : e.readU8 (role s arr 4 + 88 + Req.kind) = s.readU8 (role s arr 4 + 88 + Req.kind) := c.uses.byte n5.2 (by decide)
+  have eu : readPubkey e (role s arr 4 + 88 + Req.user) = readPubkey s (role s arr 4 + 88 + Req.user) :=
     c.uses.name n5.2 (by decide)
-  have named (j : UInt64) (l : j.toNat < 11) : readPubkey e (role s arr j + 8) = nameOf s arr j :=
+  have named (j : UInt64) (l : j.toNat < 10) : readPubkey e (role s arr j + 8) = nameOf s arr j :=
     c.uses.name (near (ac j l) top).1 (by decide)
-  suffices back : ∃ owed : { o // o = 0 ∨ o = s.readU64 (role s arr 5 + 88 + Req.amount) },
-        Runs (paying s (readPubkey s (role s arr 5 + 88 + Req.user)) ⟨role s arr 10, role s arr 7, role s arr 9,
-        role s arr 8, role s arr 1, s.readU64 (role s arr 5 + 88 + Req.amount) - owed.1⟩)
+  suffices back : ∃ owed : { o // o = 0 ∨ o = s.readU64 (role s arr 4 + 88 + Req.amount) },
+        Runs (paying s (readPubkey s (role s arr 4 + 88 + Req.user)) ⟨role s arr 9, role s arr 6, role s arr 8,
+        role s arr 7, role s arr 1, s.readU64 (role s arr 4 + 88 + Req.amount) - owed.1⟩)
       (fun t => RequestCancelled s t arr program owed.1)
-      (giveAssetBack way (role s arr 7) (role s arr 8) (role s arr 9)) e by
+      (giveAssetBack way (role s arr 6) (role s arr 7) (role s arr 8)) e by
     unfold returnCancelled
     refine Runs.pass fun _ _ l1 => ?_
     obtain ⟨e1, e2⟩ := acc_ok.mp l1
-    rw [e1, e2, re 8 (by decide)]
+    rw [e1, e2, re 7 (by decide)]
     refine Runs.pass fun _ _ l1 => ?_
     obtain ⟨e1, e2⟩ := acc_ok.mp l1
-    rw [e1, e2, re 9 (by decide)]
-    have escrow : ∃ owed : { o // o = 0 ∨ o = s.readU64 (role s arr 5 + 88 + Req.amount) },
-        Runs (paying s (readPubkey s (role s arr 5 + 88 + Req.user)) ⟨role s arr 10, role s arr 7,
-          role s arr 9, role s arr 8, role s arr 1, s.readU64 (role s arr 5 + 88 + Req.amount) - owed.1⟩)
+    rw [e1, e2, re 8 (by decide)]
+    have escrow : ∃ owed : { o // o = 0 ∨ o = s.readU64 (role s arr 4 + 88 + Req.amount) },
+        Runs (paying s (readPubkey s (role s arr 4 + 88 + Req.user)) ⟨role s arr 9, role s arr 6,
+          role s arr 8, role s arr 7, role s arr 1, s.readU64 (role s arr 4 + 88 + Req.amount) - owed.1⟩)
         (fun t => RequestCancelled s t arr program owed.1)
-        (acc arr 7 >>= fun x => giveAssetBack way x (role s arr 8) (role s arr 9)) e := by
+        (acc arr 6 >>= fun x => giveAssetBack way x (role s arr 7) (role s arr 8)) e := by
       refine Runs.pass fun _ _ l1 => ?_
       obtain ⟨e1, e2⟩ := acc_ok.mp l1
-      rw [e1, e2, re 7 (by decide)]
+      rw [e1, e2, re 6 (by decide)]
       exact back
     split
     · refine Runs.pass fun _ _ k1 => Runs.pass fun _ _ k2 => Runs.pass fun _ _ k3 => ?_
@@ -428,30 +428,30 @@ theorem cancel_orders (i : Input s arr 11) (own : Near s program) (stack : 4096 
   refine ⟨⟨owed, whole⟩, ?_⟩
   dsimp only
   rw [e1]
-  rw [c.owner, named 6 (by decide), named 9 (by decide), c.user] at good
-  have good' (n : s.readU64 (role s arr 5 + 88 + Req.amount) - owed ≠ 0) := (good fun q => n (by rw [q, UInt64.sub_self])).same
-    c.uses (near (ac 8 (by decide)) top)
+  rw [c.owner, named 5 (by decide), named 8 (by decide), c.user] at good
+  have good' (n : s.readU64 (role s arr 4 + 88 + Req.amount) - owed ≠ 0) := (good fun q => n (by rw [q, UInt64.sub_self])).same
+    c.uses (near (ac 7 (by decide)) top)
   refine next_load8 ?_
   rw [ek]
   have rest {q m : UInt64} (both : q = 0 ∧ m = 0 → owed = 0)
-      (eq : q = if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then owed else 0)
-      (em : m = if s.readU8 (role s arr 5 + 88 + Req.kind) = 0 then 0 else owed) :
-      Runs (paying s (readPubkey s (role s arr 5 + 88 + Req.user)) ⟨role s arr 10, role s arr 7, role s arr 9, role s arr 8,
-        role s arr 1, s.readU64 (role s arr 5 + 88 + Req.amount) - owed⟩) (fun t => RequestCancelled s t arr program owed) (do
+      (eq : q = if s.readU8 (role s arr 4 + 88 + Req.kind) = 0 then owed else 0)
+      (em : m = if s.readU8 (role s arr 4 + 88 + Req.kind) = 0 then 0 else owed) :
+      Runs (paying s (readPubkey s (role s arr 4 + 88 + Req.user)) ⟨role s arr 9, role s arr 6, role s arr 8, role s arr 7,
+        role s arr 1, s.readU64 (role s arr 4 + 88 + Req.amount) - owed⟩) (fun t => RequestCancelled s t arr program owed) (do
           recordEnd way q m
-          payAsset way (role s arr 7) (role s arr 8) (role s arr 9) (s.readU64 (role s arr 5 + 88 + Req.amount) - owed)
+          payAsset way (role s arr 6) (role s arr 7) (role s arr 8) (s.readU64 (role s arr 4 + 88 + Req.amount) - owed)
           closeEnded way) e := by
     refine .next fun _ z rec' => ?_
     have o8 : (way + Way.pool).toNat = way.toNat + 8 := plus (n := 8) (by simp; omega)
     have o16 : (way + Way.owner).toNat = way.toNat + 16 := plus (n := 16) (by simp; omega)
     have o24 : (way + Way.request).toNat = way.toNat + 24 := plus (n := 24) (by simp; omega)
-    have rz := record_ran rec' c.pool_ c.request_ (ac 1 (by decide)) (ac 5 (by decide))
-    have noted := (record_noted rec' c.pool_ c.request_ (ac 1 (by decide)) (ac 5 (by decide)) (i.apart 1 5 (by decide) (by decide))
+    have rz := record_ran rec' c.pool_ c.request_ (ac 1 (by decide)) (ac 4 (by decide))
+    have noted := (record_noted rec' c.pool_ c.request_ (ac 1 (by decide)) (ac 4 (by decide)) (i.apart 1 4 (by decide) (by decide))
       two).2
     rw [eu] at noted
     have q1 := rz.room; have q2 := rz.low
     have pay := asset_pays (s := s) ((rz.r64 (by omega) (by omega)).trans c.token) ((rz.r64 (by omega) (by omega)).trans c.pool_)
-      (by omega) (by omega) (by omega) (by omega) (ac 7 (by decide)) (ac 9 (by decide)) (ac 8 (by decide)) (ac 1 (by decide)) good'
+      (by omega) (by omega) (by omega) (by omega) (ac 6 (by decide)) (ac 8 (by decide)) (ac 7 (by decide)) (ac 1 (by decide)) good'
     rw [← List.append_nil (paying _ _ _)]
     refine .part pay.1 fun _ y ey => .done fun _ t et => ⟨c.pool, c.request, c.pending, c.user, c.asset, fun n => ?_⟩
     obtain ⟨ry, still⟩ := pay.2 _ _ ey
@@ -460,24 +460,24 @@ theorem cancel_orders (i : Input s arr 11) (own : Near s program) (stack : 4096 
     have back {q : UInt64} (g1 : way.toNat ≤ q.toNat) (g2 : q.toNat + 8 ≤ way.toNat + 32) : y.readU64 q = e.readU64 q :=
       all.r64 (by omega) (by omega)
     have shut := ended_ok et ((back (by omega) (by omega)).trans c.request_) ((back (by omega) (by omega)).trans c.owner)
-      (ac 5 (by decide)) (ac 6 (by decide)) (i.apart 5 6 (by decide) (by decide))
+      (ac 4 (by decide)) (ac 5 (by decide)) (i.apart 4 5 (by decide) (by decide))
     have o := noted fun k => n (both k)
-    have a5 := ac 5 (by decide)
+    have a5 := ac 4 (by decide)
     have l5 := a5.1
-    have sy : Same (role s arr 5) z y := fun b k => mem b (by have := k.1; omega)
-    have oy : y.readU8 (role s arr 5 + 88 + Req.state) = 3 := (byte_at sy a5 (by decide)).trans o.collectible
-    have st : Same (role s arr 5) y t := fun b k => by
+    have sy : Same (role s arr 4) z y := fun b k => mem b (by have := k.1; omega)
+    have oy : y.readU8 (role s arr 4 + 88 + Req.state) = 3 := (byte_at sy a5 (by decide)).trans o.collectible
+    have st : Same (role s arr 4) y t := fun b k => by
       have k1 := k.1; have k2 := k.2.1; have k3 := k.2.2
       refine shut.rest b (fun z => absurd (oy.symm.trans z) (by decide)) ?_
-      rcases i.apart 6 5 (by decide) (by decide) with q | q | q
-      · have := congrArg UInt64.toNat (show role s arr 6 = role s arr 5 from q); omega
-      · change (role s arr 6).toNat + 10328 ≤ (role s arr 5).toNat at q; omega
-      · change (role s arr 5).toNat + 10328 ≤ (role s arr 6).toNat at q; omega
+      rcases i.apart 5 4 (by decide) (by decide) with q | q | q
+      · have := congrArg UInt64.toNat (show role s arr 5 = role s arr 4 from q); omega
+      · change (role s arr 5).toNat + 10328 ≤ (role s arr 4).toNat at q; omega
+      · change (role s arr 4).toNat + 10328 ≤ (role s arr 5).toNat at q; omega
     have sw := sy.trans st
     rw [← eq, ← em]
     exact ⟨(byte_at sw a5 (by decide)).trans o.collectible, (name_at sw a5 (by decide)).trans o.user,
       (sw.word a5 (by decide)).trans o.quote_, (sw.word a5 (by decide)).trans o.shares_⟩
-  by_cases k : s.readU8 (role s arr 5 + 88 + Req.kind) = 0
+  by_cases k : s.readU8 (role s arr 4 + 88 + Req.kind) = 0
   · rw [ite_eq_left (by simpa using k)]
     exact rest (fun q => q.1) (ite_eq_left k).symm (ite_eq_left k).symm
   · rw [ite_eq_right (by simpa using k)]
@@ -531,25 +531,25 @@ structure Tied (s : SvmState) (arr data program : UInt64) (g : Plan) : Prop wher
   pay_ : terminalPayment data g.at_ g.read = .ok g.pay g.read
   positioned_ : g.positioned = g.read.readU64 (g.at_ + PoolVal.positioned)
 
-/-- The burn of `shares` out of account 14, which names account 0 as signer. When it goes out, account 15 is a token account of the
+/-- The burn of `shares` out of account 13, which names account 0 as signer. When it goes out, account 14 is a token account of the
     quote mint, it is not frozen, and the signer is its authority. -/
 def BurnsFor (s : SvmState) (arr shares : UInt64) : Calls := fun m j =>
-  Placed (LpTerminal.burns (role s arr 11) (role s arr 14) (role s arr 2) (role s arr 0) shares) m j ∧
-    Usable { s with mem := m } (role s arr 15) quoteMint (nameOf s arr 0)
+  Placed (LpTerminal.burns (role s arr 11) (role s arr 13) (role s arr 2) (role s arr 0) shares) m j ∧
+    Usable { s with mem := m } (role s arr 14) quoteMint (nameOf s arr 0)
 
 /-- The orders of the instruction: the claim, the fee settlement, the burn of the shares that the instruction's data names at the
     entry, and the payment out of the pool's capital into account 15. A payment of zero is no order. -/
 def redeeming (s : SvmState) (arr data : UInt64) (g : Plan) : List Calls :=
   claiming (acct s (arr + 8)) g.place ++ (fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer ++
     ([BurnsFor s arr (s.readU64 (data + 1))] ++
-      if g.pay = 0 then [] else [Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 15) g.pay)]))
+      if g.pay = 0 then [] else [Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 14) g.pay)]))
 
-/-- What an accepted run has checked: account 0 signed, and it is the authority of account 14, a token account, whose shares are
+/-- What an accepted run has checked: account 0 signed, and it is the authority of account 13, a token account, whose shares are
     burned. -/
 structure Redeemed (s : SvmState) (arr data program : UInt64) (g : Plan) : Prop where
   signed : s.readU8 (role s arr 0 + 1) ≠ 0
   pool : IsPool s (role s arr 1) program
-  source : Purse s (role s arr 14) (nameOf s arr 0)
+  source : Purse s (role s arr 13) (nameOf s arr 0)
   tied : Tied s arr data program g
 
 instance (a d g : UInt64) : Silent (checkRedeemer a d g) := by silent [checkRedeemer]
@@ -567,24 +567,24 @@ theorem pass_acc {α γ : Type} [Nonempty γ] {F : γ → List Calls} {R : γ �
     that of `Tied` is said of accepted runs only. The premises are those of `terminal_pass` that concern the claim and the fee
     settlement, and `apart`: the instruction's data lies beside every account and is none of them, so that no called program can
     write there. Nothing is assumed about what Core and the Token program do. -/
-theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt64 → Nat} (i : Input s arr 16)
-    (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 16) (lens : Lengths room s arr 16)
+theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt64 → Nat} (i : Input s arr 15)
+    (stack : 8192 ≤ s.stackSp.toNat) (spaced : Spaced room s arr 15) (lens : Lengths room s arr 15)
     (kp : KeyApart s arr 1 [3, 4, 7, 9]) (km : KeyApart s arr 3 [4, 7, 9]) (kf : KeyApart s arr 4 [3, 7, 9])
-    (apart : Account data ∧ ∀ j : UInt64, j.toNat < 16 → CallFrame.Beside room (role s arr j) data ∧ data ≠ role s arr j) :
+    (apart : Account data ∧ ∀ j : UInt64, j.toNat < 15 → CallFrame.Beside room (role s arr j) data ∧ data ≠ role s arr j) :
     ∃ g, Runs (redeeming s arr data g) (fun _ => Redeemed s arr data program g) (redeemResolved arr data program) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high
   have top : s.stackSp.toNat < ACC_MEM_LO.toNat := by omega
   haveI : Nonempty Plan := ⟨⟨0, 0, 0, 0, 0, 0, 0, 0, s, s⟩⟩
-  have ac (j : UInt64) (l : j.toNat < 16) : Account (role s arr j) := i.acc j l
+  have ac (j : UInt64) (l : j.toNat < 15) : Account (role s arr j) := i.acc j l
   have bs := block_behind i
   have eb := (behind i (by decide)).2
-  have sl (j : UInt64) (l : j.toNat < 16) : Slots s arr 16 (role s arr j) := ⟨j, l, rfl⟩
+  have sl (j : UInt64) (l : j.toNat < 15) : Slots s arr 15 (role s arr j) := ⟨j, l, rfl⟩
   unfold redeemResolved
   refine Runs.pass fun p z1 ck => ?_
   obtain ⟨ep, u, -, isPool, ⟨signed, quote⟩, tok, status, known, late⟩ := redeemer_ok i ck (by omega)
   have q1 := u.room
-  have slot1 (j : UInt64) (l : j.toNat < 13) : acct z1 (arr + 8) j = acct s (arr + 8) j := bs.same u.ran l
+  have slot1 (j : UInt64) (l : j.toNat < 12) : acct z1 (arr + 8) j = acct s (arr + 8) j := bs.same u.ran l
   have b1 := bs.keep u.ran
   have pool1 : acct z1 (arr + 8) Blk.pool = role s arr 1 := (slot1 _ (by decide)).trans (eb 0 (by decide))
   have market1 : acct z1 (arr + 8) Blk.market = role s arr 3 := (slot1 _ (by decide)).trans (eb 2 (by decide))
@@ -601,7 +601,7 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
   rw [opening_same slot1, claim] at first
   suffices ∃ g : Plan, Runs (claiming (acct s (arr + 8)) place ++ (fees (acct s (arr + 8)) g.later g.reward g.lp g.buffer ++
       ([BurnsFor s arr (s.readU64 (data + 1))] ++
-        if g.pay = 0 then [] else [Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 15) g.pay)])))
+        if g.pay = 0 then [] else [Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 14) g.pay)])))
       (fun _ => Redeemed s arr data program g) _ z1 by
     obtain ⟨g, k⟩ := this
     exact ⟨{ g with place := place }, k.1, fun a t e => by
@@ -611,12 +611,12 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
   have open2 := first.2 _ _ cl
   have r2 := u.ran.trans open2.ran
   have q2 := r2.room
-  have slot2 (j : UInt64) (l : j.toNat < 13) : acct z2 (arr + 8) j = acct s (arr + 8) j := bs.same r2 l
+  have slot2 (j : UInt64) (l : j.toNat < 12) : acct z2 (arr + 8) j = acct s (arr + 8) j := bs.same r2 l
   obtain ⟨later, reward, lp, buffer, second⟩ := fees_runs (bs.keep r2) (by omega)
   have pool2 : acct z2 (arr + 8) Blk.pool = role s arr 1 := (slot2 _ (by decide)).trans (eb 0 (by decide))
   rw [fees_same slot2, pool2, ← ep] at second
   suffices ∃ g : Plan, Runs (fees (acct s (arr + 8)) later reward lp buffer ++ ([BurnsFor s arr (s.readU64 (data + 1))] ++
-        if g.pay = 0 then [] else [Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 15) g.pay)]))
+        if g.pay = 0 then [] else [Placed (withdrawals (acct s (arr + 8)) g.positioned (role s arr 14) g.pay)]))
       (fun _ => Redeemed s arr data program g) _ z2 by
     obtain ⟨g, k⟩ := this
     exact ⟨{ g with later := later, reward := reward, lp := lp, buffer := buffer }, k.1, fun a t e => by
@@ -625,7 +625,7 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
   refine Runs.pick second.1 fun _ z3 sf => ?_
   have g3 := swept_goes i stack ck cl sf spaced lens kp km kf
   have q3 := g3.ran.room; have q3' := g3.ran.low
-  have at3 (j : UInt64) (l : j.toNat < 16) : z3.readU64 (arr + 8 * j) = role s arr j := i.same g3.ran j l
+  have at3 (j : UInt64) (l : j.toNat < 15) : z3.readU64 (arr + 8 * j) = role s arr j := i.same g3.ran j l
   refine pass_acc ?_
   refine Runs.pass fun ok _ sw => ?_
   have e1 := reads sw
@@ -652,16 +652,16 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
     vals.wrote (setting_ok rv) (by omega) top (by
       rw [eb 0 (by decide)]; exact sl 1 (by decide)) (opens_slots (by decide) (small rfl))
   have q5 := g5.ran.room; have q5' := g5.ran.low
-  have at5 (j : UInt64) (l : j.toNat < 16) : z5.readU64 (arr + 8 * j) = role s arr j := i.same g5.ran j l
+  have at5 (j : UInt64) (l : j.toNat < 15) : z5.readU64 (arr + 8 * j) = role s arr j := i.same g5.ran j l
   refine pass_acc <| pass_acc <| pass_acc <| pass_acc ?_
-  rw [at5 0 (by decide), at5 15 (by decide), at5 2 (by decide), at5 10 (by decide)]
+  rw [at5 0 (by decide), at5 14 (by decide), at5 2 (by decide), at5 10 (by decide)]
   refine Runs.pass fun _ _ us' => ?_
   obtain ⟨e4, ok⟩ := usable_ok us'
   rw [e4]
   refine Runs.pass fun _ _ rq' => ?_
   obtain ⟨yes, e5⟩ := require_ok.mp rq'
   rw [e5]
-  have mine : Usable z5 (role s arr 15) quoteMint (nameOf s arr 0) := by
+  have mine : Usable z5 (role s arr 14) quoteMint (nameOf s arr 0) := by
     have k := ok yes
     rw [show readPubkey z5 (role s arr 10 + 8) = nameOf s arr 10 from g5.lets.names _ (sl 10 (by decide)), quote,
       show readPubkey z5 (AccountView.keyPtr (role s arr 0)) = nameOf s arr 0 from g5.lets.names _ (sl 0 (by decide))] at k
@@ -677,12 +677,12 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
     exact read64_same (by omega) fun b l r => k b ⟨by omega, by omega, by omega⟩
   rw [← same, ← e6]
   refine pass_acc <| pass_acc ?_
-  rw [at5 11 (by decide), at5 14 (by decide)]
+  rw [at5 11 (by decide), at5 13 (by decide)]
   refine ⟨⟨0, 0, 0, 0, 0, pay, z5.readU64 (v + PoolVal.positioned), v, z3, z5⟩, ?_⟩
-  have burn := burned_runs (token := role s arr 11) (account := role s arr 14) (mint := role s arr 2) (holder := role s arr 0)
-    (amount := shares) (c := BurnsFor s arr shares) (s := z5) (by omega) (by omega) (ac 14 (by decide)) (ac 2 (by decide))
+  have burn := burned_runs (token := role s arr 11) (account := role s arr 13) (mint := role s arr 2) (holder := role s arr 0)
+    (amount := shares) (c := BurnsFor s arr shares) (s := z5) (by omega) (by omega) (ac 13 (by decide)) (ac 2 (by decide))
     (ac 0 (by decide)) fun m j k p => ⟨p, usable_moved mine (fun b l => k b (by
-      have := l.1; have := (ac 15 (by decide)).1; omega)) (ac 15 (by decide))⟩
+      have := l.1; have := (ac 14 (by decide)).1; omega)) (ac 14 (by decide))⟩
   refine .part burn.1 fun _ z6 bn => next_load64 <| .next fun _ _ sp => ?_
   rw [reads sp]
   refine next_require fun _ => ?_
@@ -693,11 +693,11 @@ theorem resolved_orders {arr data program : UInt64} {s : SvmState} {room : UInt6
   have pos : (v + PoolVal.positioned).toNat = v.toNat + PoolVal.positioned.toNat :=
     plus (by have : PoolVal.positioned.toNat ≤ 64 := by decide
              omega)
-  have pay' := withdraw_checked (v := v) (amount := pay) (bs.keep all) (ac 15 (by decide)) (by omega)
+  have pay' := withdraw_checked (v := v) (amount := pay) (bs.keep all) (ac 14 (by decide)) (by omega)
   rw [withdrawals_same fun j l => bs.same all l, r6.r64 (by rw [low]; omega) (by
     have : PoolVal.positioned.toNat ≤ 64 := by decide
     omega)] at pay'
-  exact ⟨pay'.1, fun _ _ _ => ⟨signed, isPool, tok.back u (near (ac 14 (by decide)) top), swept,
+  exact ⟨pay'.1, fun _ _ _ => ⟨signed, isPool, tok.back u (near (ac 13 (by decide)) top), swept,
     bind_ok.mpr ⟨_, _, al, bind_ok.mpr ⟨_, _, rv, rfl⟩⟩, same, tp, rfl⟩⟩
 
 end PerpUpG0004.LpPayees
