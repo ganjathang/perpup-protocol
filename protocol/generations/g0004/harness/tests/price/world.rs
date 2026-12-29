@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 //! Accounts of pools, mints and price updates, the price account's fields, and the program's instructions.
 
-use generation_4_harness::runtime;
+use generation_4_harness::{runtime, seconds_of, slots_in};
 use litesvm::LiteSVM;
 use serde_json::Value;
 use solana_account::Account;
@@ -182,10 +182,15 @@ impl World {
         self.svm.set_sysvar(&Clock { slot, unix_timestamp: time, ..Clock::default() });
     }
 
-    /// Advances the clock by `slots` and by whole seconds at 400 ms a slot.
+    /// Advances the clock by `slots` and by the whole seconds that pass in them.
     pub fn wait(&mut self, slots: u64) {
-        let time = self.time + ((self.slot + slots) * 2 / 5 - self.slot * 2 / 5) as i64;
+        let time = self.time + seconds_of(self.slot + slots) - seconds_of(self.slot);
         self.clock(self.slot + slots, time);
+    }
+
+    /// Waits until a look can be a sample: the slots and the seconds of the working rest have both passed.
+    pub fn rest(&mut self) {
+        self.wait(u64::from(WORKING.rest_slots).max(slots_in(WORKING.rest_seconds.into())));
     }
 
     pub fn put(&mut self, at: Address, owner: Address, data: Vec<u8>) {

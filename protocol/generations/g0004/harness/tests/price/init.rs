@@ -35,7 +35,7 @@ fn a_real_sol_usdc_pool() {
     assert_eq!(&d[41..73], WSOL.as_ref());
     assert_eq!((word(&d, 0), d[40], word(&d, 288), d[8], d[10], d[89..93].to_vec()),
         (0xcdf47e9d6323f122, 1, 3, 0, 9, vec![0xfa, 0xff, 0xff, 0xff]));
-    w.wait(16);
+    w.rest();
     w.refresh(price, &pool, None).unwrap();
     println!("[price] SOL/USDC ${:.4}, {} CU, {} bytes", s.mark as f64 / 1e6, w.units, w.bytes);
 }
@@ -68,7 +68,7 @@ fn a_real_hop_through_wsol() {
             "fart" => assert!(s.burned > 9_900 && s.burned_hop == 1, "{s:?}"),
             _ => assert!(s.burned < 100 && s.burned_hop == 1, "{s:?}"),
         }
-        w.wait(16);
+        w.rest();
         w.refresh(price, &pool, Some(&hop)).unwrap();
         println!("[price] {name} RefreshHop: {} CU, {} bytes", w.units, w.bytes);
     }
@@ -192,7 +192,7 @@ fn what_a_refresh_refuses() {
     let sol = w.pool((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000));
     let in_sol = w.pool((Address::new_unique(), 6), (WSOL, 9), Reserves::of(1 << 40, 1 << 40));
     let hop = w.init_hop(&in_sol, &sol, 0, WORKING).unwrap();
-    w.wait(16);
+    w.rest();
     let before = (w.data(price), w.data(hop));
     assert!(w.refresh(price, &q, None).is_err(), "another pool");
     assert!(w.refresh(price, &in_sol, Some(&sol)).is_err(), "a hop on one pool's account");

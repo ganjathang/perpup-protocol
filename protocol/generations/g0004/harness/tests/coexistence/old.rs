@@ -224,7 +224,7 @@ impl Released {
     /// The released market is left without a price; the user does what status says of the pool shares until none are left.
     pub fn ends(&mut self, user: &str) {
         let (slot, now) = self.world.now();
-        self.world.clock(slot + 9_001, now + 4_000);
+        self.world.clock(slot + 9_001, now + generation_4_harness::seconds_of(9_001));
         let cash = self.cash(user);
         let mut done = vec![];
         let mut closed = false;

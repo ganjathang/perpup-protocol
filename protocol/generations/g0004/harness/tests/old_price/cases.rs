@@ -4,9 +4,11 @@
 // One market whose price stops and one whose price goes on, with everything a user can have in the first.
 
 /// Slots since the last price of the market, and what was done to the market then.
-const AGES: [(&str, u64); 8] = [("fresh", 10), ("over a minute", 300), ("outage", 3_500), ("at the bound", 9_000),
-    ("past the bound", 9_001), ("after the expiry", 412_000), ("ending", 9_001), ("resolved", 9_001)];
-/// What a row expects at each of `AGES`: `ok`, or the first letter of the program that refuses, and its code.
+fn ages() -> [(&'static str, u64); 8] {
+    [("fresh", 10), ("over a minute", generation_4_harness::slots_in(120)), ("outage", 3_500), ("at the bound", 9_000),
+    ("past the bound", 9_001), ("after the expiry", 412_000), ("ending", 9_001), ("resolved", 9_001)]
+}
+/// What a row expects at each of `ages`: `ok`, or the first letter of the program that refuses, and its code.
 type Answers = (&'static str, &'static str);
 /// What both lines answer alike. "Later price": the market had one after the request was made.
 const ALIKE: [Answers; 13] = [
@@ -77,7 +79,7 @@ impl Stopped {
     /// The same market so many slots after its last price. The other one had a price shortly before.
     fn aged(&self, slots: u64) -> World {
         let mut world = self.world.clone();
-        let at = |world: &mut World, slots: u64| world.clock(self.since.0 + slots, self.since.1 + seconds_of(slots) as i64);
+        let at = |world: &mut World, slots: u64| world.clock(self.since.0 + slots, self.since.1 + generation_4_harness::seconds_of(slots));
         if slots >= 3_000 {
             at(&mut world, slots - 400);
             world.priced(&self.other);
@@ -212,11 +214,11 @@ impl World {
 pub fn checks(own: &[Answers]) {
     let stopped = Stopped::new();
     let mut table: Vec<(&str, Vec<String>)> = vec![];
-    for (what, slots) in AGES {
+    for (what, slots) in ages() {
         let mut world = stopped.aged(slots);
         if ["ending", "resolved"].contains(&what) { world.must(&[world.ix_end(&stopped.p)], &[]); }
         if what == "resolved" { world.resolved_with(&stopped.p, "tom"); }
-        for (i, act) in stopped.acts(&world, slots == AGES[0].1).iter().enumerate() {
+        for (i, act) in stopped.acts(&world, slots == ages()[0].1).iter().enumerate() {
             if table.len() == i { table.push((act.name, vec![])); }
             table[i].1.push(world.answers(act, &stopped.p));
         }

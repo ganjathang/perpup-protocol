@@ -400,7 +400,7 @@ impl World {
     /// Anyone starts the wind-down of a market whose price is old.
     fn wind_down(&mut self, p: &Pool) {
         let (slot, now) = self.now();
-        self.clock(slot + STALE_SLOTS, now + 3_601);
+        self.clock(slot + STALE_SLOTS, now + generation_4_harness::seconds_of(STALE_SLOTS));
         self.must(&[core_ix(vec![14], vec![w(p.market)])], &[]);
     }
     /// Anyone settles and clears the positions and resolves the market.

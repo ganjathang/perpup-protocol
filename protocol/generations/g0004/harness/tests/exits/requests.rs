@@ -38,9 +38,10 @@ impl World {
         }
         (send, code)
     }
-    fn at_age(&self, request: (u64, i64), age: u64, seconds: i64) -> World {
+    /// `age` slots after the request, with the seconds that they take.
+    fn at_age(&self, request: (u64, i64), age: u64) -> World {
         let mut world = self.clone();
-        world.clock(request.0 + age, request.1 + seconds);
+        world.clock(request.0 + age, request.1 + generation_4_harness::seconds_of(age));
         world
     }
 }
@@ -58,8 +59,8 @@ fn told(send: &str, code: Option<u64>) -> (String, Option<u64>) { (send.into(), 
 fn guidance_without_a_later_price() {
     let (world, p, made) = asked();
     let coin = Coin { pool: p };
-    assert_eq!(world.at_age(made, 285, 114).agrees(coin, "early"), told("-", Some(1434)));
-    assert_eq!(world.at_age(made, 286, 115).agrees(coin, "cancelable"), told("cancel", None));
+    assert_eq!(world.at_age(made, 285).agrees(coin, "early"), told("-", Some(1434)));
+    assert_eq!(world.at_age(made, 286).agrees(coin, "cancelable"), told("cancel", None));
 }
 
 #[test]
@@ -73,7 +74,7 @@ fn guidance_with_a_price_for_the_request() {
     // From the end of the pricing window on it returns to its owner, whether prices still come or not.
     let window = posted.0 - made.0;
     assert!(window < 1_499, "{window}");
-    assert_eq!(world.at_age(made, 1_499, 600).agrees(coin, "the last slot of the window"), told("-", None));
-    assert_eq!(world.at_age(made, 1_500, 601).agrees(coin, "after the window"), told("execute", None));
+    assert_eq!(world.at_age(made, 1_499).agrees(coin, "the last slot of the window"), told("-", None));
+    assert_eq!(world.at_age(made, 1_500).agrees(coin, "after the window"), told("execute", None));
 }
 

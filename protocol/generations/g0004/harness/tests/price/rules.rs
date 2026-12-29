@@ -190,7 +190,7 @@ fn silence_resets_the_warm_up_too() {
 #[test]
 fn two_looks_in_one_transaction_are_one() {
     let mut c = Coin::new(SMALL);
-    c.w.wait(16);
+    c.w.rest();
     let ix = World::refresh_ix(c.price, &c.pool, None);
     c.w.send(&[ix.clone(), ix], &[]).unwrap();
     assert_eq!(c.w.seen(c.price).run, 1);

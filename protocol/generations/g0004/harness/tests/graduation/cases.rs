@@ -249,7 +249,7 @@ fn strangers_cannot_block_the_graduation() {
 fn a_wound_down_reservation_is_replaced_by_the_next_number() {
     let mut world = World::reserved();
     let (slot, now) = world.now();
-    world.clock(slot + 9_001, now + 3_600);
+    world.clock(slot + 9_001, now + generation_4_harness::seconds_of(9_001));
     let p = Pool::new(site_a(), 7);
     world.must(&[Instruction { program_id: core(), accounts: vec![w(p.market)], data: vec![14] }], &[]);
     world.round_at(&site_a(), 5_000_000);

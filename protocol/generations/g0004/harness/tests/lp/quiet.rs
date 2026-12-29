@@ -74,7 +74,7 @@ impl World {
         let mut late = self.clone();
         // A round shortly before, so that the price is no reason.
         let (now_slot, now) = late.now();
-        if made + 1_300 > now_slot { late.clock(made + 1_300, now + i64::try_from(made + 1_300 - now_slot).unwrap() * 2 / 5); }
+        if made + 1_300 > now_slot { late.clock(made + 1_300, now + generation_4_harness::seconds_of(made + 1_300 - now_slot)); }
         let mark = late.mark(p);
         late.next_round(p, mark);
         late.crank(p);

@@ -272,7 +272,7 @@ fn there_is_no_room_at_an_old_price_or_in_wind_down() {
         let order = bob.fill(buys, false, 1_000);
         refused(&world, &order, &[&wallet("bob")], if takes_over { "Core" } else { "Matcher" }, OLD_PRICE);
         // the wind-down that anyone may start once the price is old for long enough
-        world.clock(stale + 100_000, time + 40_000);
+        world.clock(stale + 100_000, time + generation_4_harness::seconds_of(100_000));
         accepted(&mut world, &[Instruction { program_id: core(), accounts: vec![w(p.market)], data: vec![14] }], &[]);
         assert_eq!(world.room(&p, buys, maker, holds), (0, 0));
         if takes_over {
@@ -321,7 +321,7 @@ fn an_unused_reservation_returns_its_rent() {
     let market = Pool::new(site_a(), 7).market;
     let rent = world.lamports(market);
     let (slot, now) = world.now();
-    world.clock(slot + 9_001, now + 3_600);
+    world.clock(slot + 9_001, now + generation_4_harness::seconds_of(9_001));
     let core_ix = |data: u8, accounts: Vec<AccountMeta>| Instruction { program_id: core(), accounts, data: vec![data] };
     let close = [core_ix(14, vec![w(market)]), core_ix(16, vec![w(market)]), core_ix(26, vec![w(market), w(keeper().pubkey())])];
     // Buffer and insurance: op, place in the market and place after the resolution.

@@ -58,6 +58,27 @@ at any time. The tests of the build's own steps need no Lean:
 not load and catch every fault that names it. A fault is caught when the test has met the refusal, or the wrong amount, that it
 expects of this fault; a build that is only loaded, as for a control case, does not count.
 
+## Slots and time
+
+Many limits are counted in slots. How long a slot takes is up to the cluster, so the time behind such a limit follows
+the speed of the cluster. The programs do not change with it. At about 0.216 seconds a slot, as at the end of December
+2026:
+
+| Slots | Time | Limit |
+| ---: | ---: | --- |
+| 16 | 3.5 s | a sample of a pool price, which also needs 4 seconds of the cluster's clock |
+| 64 | 14 s | the client brings the price of your other markets up to date when it is older |
+| 150 | 32 s | a pool price without a look this long starts its run again and is not settled |
+| 286 | 62 s | oldest evidence by slots, which its 60 seconds end a little earlier; a request without a price can be cancelled |
+| 1,500 | 5.4 minutes | a request is priced within this; after it anyone returns it |
+| 3,429 | 12 minutes | outage: anyone returns a request that never had a price |
+| 4,500 | 16 minutes | a reservation is reused up to here; the keeper's heartbeat |
+| 9,000 | 32 minutes | a market whose price is older can be wound down, from 9,001 |
+
+Limits in seconds, such as the 60 seconds of a publication or the ten minutes before a frozen curve reopens, are read
+from the cluster's clock and do not depend on the slot time. The harness moves both together: `PERPUP_SLOT_MS` sets
+the milliseconds of a slot, 216 without it.
+
 ## Graduation in two steps
 
 Upstream's Core creates a market without a price, and takes its first price in a later slot. A graduation therefore has two

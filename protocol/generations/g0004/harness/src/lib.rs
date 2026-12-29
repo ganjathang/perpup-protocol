@@ -26,6 +26,20 @@ pub const OTHER_TRADING_FEE_BPS: u64 = if TRADING_FEE_BPS == 1_000 { 999 } else 
 /// little money on purpose add it, so that the same money is left after the opening at every fee.
 pub const fn more_fee(value: u64) -> u64 { value * (TRADING_FEE_BPS - 10) / 10_000 }
 
+/// How long a slot takes on the clock of the suites, in milliseconds: `PERPUP_SLOT_MS`, or 216, as the clusters ran
+/// at the end of December 2026. The programs count slots and, apart from them, the seconds of the cluster's clock, so
+/// a suite that moves one derives the other from this.
+pub fn slot_ms() -> u64 {
+    match std::env::var("PERPUP_SLOT_MS") {
+        Ok(text) => text.parse().ok().filter(|ms| (100..=1_000).contains(ms)).expect("PERPUP_SLOT_MS is a number from 100 to 1000"),
+        Err(_) => 216,
+    }
+}
+/// The whole seconds that `slots` take.
+pub fn seconds_of(slots: u64) -> i64 { (slots * slot_ms() / 1_000) as i64 }
+/// The fewest slots that take `seconds` or longer.
+pub fn slots_in(seconds: u64) -> u64 { (seconds * 1_000).div_ceil(slot_ms()) }
+
 /// The upstream programs, by the variable that names each.
 const UPSTREAM: [(&str, &str); 2] = [("PERPUP_CORE_ELF", "percolator.so"), ("PERPUP_ADAPTER_ELF", "oracle_adapter.so")];
 

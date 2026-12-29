@@ -10,10 +10,10 @@ fn without_a_round_for_the_outage_time_anyone_returns_the_request() {
     let cash = world.tokens(quote_of("carol"));
     let request = world.requests_deposit(&p, &deposit("carol", 25 * USDC));
     let (slot, now) = world.now();
-    world.clock(slot + 3_428, now + 1_400);
+    world.clock(slot + 3_428, now + generation_4_harness::seconds_of(3_428));
     let stranger = world.ix_cancel(&p, at("bob"), request);
     world.refused("one slot short", stranger.clone(), &[&wallet("bob")], "Wrapper", 1437);
-    world.clock(slot + 3_429, now + 1_401);
+    world.clock(slot + 3_429, now + generation_4_harness::seconds_of(3_429));
     world.ok("CancelLpRequest", stranger, &[&wallet("bob")]);
     assert_eq!(world.tokens(quote_of("carol")), cash);
     assert!(!world.exists(request));
@@ -93,7 +93,7 @@ fn an_expired_request_goes_back_without_a_price() {
     let join = world.requests_deposit(&p, &deposit("alice", 25 * USDC));
     let leave = world.requests_redemption(&p, &redemption("carol", held));
     let (slot, now) = world.now();
-    world.clock(slot + 1_500, now + 600);
+    world.clock(slot + 1_500, now + generation_4_harness::seconds_of(1_500));
     world.executes(&p, join);
     world.executes(&p, leave);
     assert_eq!((world.tokens(quote_of("alice")), world.held(&p, "carol")), (cash, held));
@@ -125,7 +125,7 @@ fn a_strangers_cancel_after_the_expiry() {
             world.priced_round(&p);
         }
         let (slot, now) = world.now();
-        world.clock(slot + 3_429, now + 1_400);
+        world.clock(slot + 3_429, now + generation_4_harness::seconds_of(3_429));
         let stranger = world.ix_cancel(&p, at("bob"), request);
         if priced {
             world.refused("a stranger", stranger, &[&wallet("bob")], "Wrapper", 1437);
@@ -148,7 +148,7 @@ fn after_an_outage_the_owner_cancels_a_request_that_had_a_round() {
     let owner = world.ix_cancel(&p, at("carol"), request);
     world.refused("rounds continue", owner.clone(), &[&wallet("carol")], "Wrapper", 1435);
     let (slot, now) = world.now();
-    world.clock(slot + 3_429, now + 1_400);
+    world.clock(slot + 3_429, now + generation_4_harness::seconds_of(3_429));
     let stranger = world.ix_cancel(&p, at("bob"), request);
     world.refused("a stranger", stranger, &[&wallet("bob")], "Wrapper", 1437);
     world.ok("CancelLpRequest", owner, &[&wallet("carol")]);
@@ -161,7 +161,17 @@ fn evidence_that_is_too_old_prices_nothing() {
     world.pass(4);
     world.priced_round(&p);
     let (slot, now) = world.now();
-    world.clock(slot + 287, now + 115);
+    // The evidence ends after 286 slots and after 60 seconds, whichever is first: each bound alone, on both sides.
+    for (slots, seconds) in [(286, 60), (285, 60)] {
+        let mut young = world.clone();
+        young.clock(slot + slots, now + seconds);
+        young.executes(&p, request);
+    }
+    let mut old = world.clone();
+    old.clock(slot + 286, now + 61);
+    let ix = old.ix_execute(&p, request);
+    old.refused("old by the clock", ix, &[], "Wrapper", 1433);
+    world.clock(slot + 287, now + 60);
     let ix = world.ix_execute(&p, request);
     world.refused("old evidence", ix, &[], "Wrapper", 1433);
 }

@@ -173,6 +173,6 @@ impl World {
     }
     fn pass(&mut self, seconds: i64) {
         let (slot, now) = self.now();
-        self.clock(slot + seconds as u64 * 1_000 / SLOT_MS, now + seconds);
+        self.clock(slot + seconds as u64 * 1_000 / generation_4_harness::slot_ms(), now + seconds);
     }
 }

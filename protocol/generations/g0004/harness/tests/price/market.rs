@@ -75,7 +75,7 @@ impl Market {
 
     fn looks(&mut self, count: u32) {
         for _ in 0..count {
-            self.w.wait(16);
+            self.w.rest();
             let ix = self.refresh();
             self.w.send(&[ix], &[]).unwrap();
         }
@@ -191,7 +191,7 @@ fn runs(label: &str, mut m: Market, units: u64) {
     m.w.send(&[trade], &[&long, &short]).unwrap();
     println!("[cost] {label}: Record {recorded} CU, crank {cranked} CU, trade {} CU", m.w.units);
 
-    m.w.wait(16);
+    m.w.rest();
     let all = [m.refresh(), record(m.adapter, m.price), m.crank(), m.trade(units)];
     m.w.send(&all, &[&long, &short]).unwrap();
     println!("[cost] {label}: Refresh, Record, crank and trade in one transaction: {} CU, {} bytes", m.w.units,

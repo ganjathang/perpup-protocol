@@ -111,8 +111,8 @@ fn a_request_in_full_ends_by_payment_by_its_holder_or_after_the_window() {
     let request = asks(&mut waits, 0);
     let made = u64_at(&waits.data(request), 160);
     let (slot, now) = waits.now();
-    // A round takes up to a minute and a half of slots.
-    waits.clock(made + 1_200, now + i64::try_from(made + 1_200 - slot).unwrap() * 2 / 5);
+    // A round takes some seconds of slots, and its evidence is young for less than 286 of them.
+    waits.clock(made + 1_300, now + generation_4_harness::seconds_of(made + 1_300 - slot));
     let mark = waits.mark(&p);
     waits.next_round(&p, mark);
     waits.crank(&p);

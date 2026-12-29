@@ -10,7 +10,7 @@ const OLD: u64 = 3_500;
 impl World {
     fn later(&mut self, slots: u64) {
         let (slot, now) = self.now();
-        self.clock(slot + slots, now + seconds_of(slots) as i64);
+        self.clock(slot + slots, now + generation_4_harness::seconds_of(slots));
     }
     /// A command that pays out of the pool: the holder gains what `record` says, and the pool's `word` falls by it.
     #[track_caller]
@@ -44,7 +44,7 @@ fn every_holding_leaves_after_the_price_stopped() {
     also_long(&mut world, &p, &other, "tom", quantity);
     // The other market rises before everything stops, so that its longs are owed a gain.
     world.mark_to(&other, world.mark(&other) * 11 / 10);
-    world.clock(stopped.since.0 + OLD, stopped.since.1 + seconds_of(OLD) as i64);
+    world.clock(stopped.since.0 + OLD, stopped.since.1 + generation_4_harness::seconds_of(OLD));
     assert_eq!(world.u(p.market, mkt::LAST_ORACLE), stopped.since.0);
 
     // Bob: a returned deposit, an owed payout and four requests past their pricing window, which an execution returns.

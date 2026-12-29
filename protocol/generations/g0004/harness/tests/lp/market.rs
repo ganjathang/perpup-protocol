@@ -233,8 +233,9 @@ fn an_old_market_takes_no_deposit_and_a_winding_one_returns_requests() {
 fn a_pool_that_cannot_pay_prices_nothing_and_strands_nobody() {
     let (mut world, p) = World::positioned(50_000_000);
     world.patch_u64(p.portfolio, pfl::CAPITAL, USDC);
-    let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
+    // The mark takes many steps, and a request is priced for 1,500 slots only: it is made once the mark is there.
     world.mark_to(&p, 70_000_000);
+    let request = world.requests_redemption(&p, &redemption("carol", world.held(&p, "carol")));
     world.priced_round(&p);
     let ix = world.ix_execute(&p, request);
     let out = send(&mut world.clone(), &[], &[compute_limit(1_400_000), ix]);

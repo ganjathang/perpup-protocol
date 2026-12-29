@@ -231,7 +231,7 @@ fn a_released_settlement_refused_for_its_price_asks_for_a_price() {
     let pool = released.pool;
     let held = released.raw("tom");
     released.closes("tom", Some(held - 1));
-    released.later(200);
+    released.older_than_the_minute();
     let row = released.row("alice", "locked shares").expect("the lot");
     assert_eq!(row["waits"]["code"], 1433, "{row}");
     let reason = row["waits"]["reason"].as_str().unwrap();

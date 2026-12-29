@@ -73,7 +73,7 @@ impl Run {
     /// Time passes and no price is published.
     fn later(&mut self, slots: u64) {
         let (slot, now) = self.world.now();
-        self.world.clock(slot + slots, now + seconds_of(slots) as i64);
+        self.world.clock(slot + slots, now + generation_4_harness::seconds_of(slots));
     }
     /// A round of both markets at their marks, while prices arrive.
     fn round(&mut self) {

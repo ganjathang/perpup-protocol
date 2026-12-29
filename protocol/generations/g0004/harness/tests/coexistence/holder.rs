@@ -26,7 +26,12 @@ impl Released {
     fn row(&self, user: &str, holding: &str) -> Option<serde_json::Value> { self.told(user).into_iter().find(|row| row["holding"] == holding) }
     fn later(&mut self, slots: u64) {
         let (slot, now) = self.world.now();
-        self.world.clock(slot + slots, now + i64::try_from(slots * 2 / 5).unwrap());
+        self.world.clock(slot + slots, now + generation_4_harness::seconds_of(slots));
+    }
+    /// Past the 60 seconds of a publication and within the 286 slots of a market's last update: the two limits alone.
+    fn older_than_the_minute(&mut self) {
+        let (slot, now) = self.world.now();
+        self.world.clock(slot + 200, now + 80);
     }
     fn capital(&self, user: &str) -> u64 { self.world.u(portfolio_of(user), pfl::CAPITAL) }
     /// What the client shows of the command's own instruction before anything is signed: the last one.
@@ -68,7 +73,7 @@ fn a_released_position_and_its_money_leave_with_the_key() {
     assert_eq!((row["send"].as_str(), row["side"].as_str()), (Some("close"), Some("long")), "{row}");
     let portfolio = row["portfolio"].clone();
     // Two minutes without a price: the released pool takes no order, and status says so.
-    released.later(300);
+    released.later(generation_4_harness::slots_in(120));
     let old = released.row("tom", "position").expect("the position");
     assert!(old["send"].is_null() && old["waits"]["reason"].as_str().is_some_and(|why| why.contains("older than the minute")), "{old}");
     let why = released.declined("tom", "close", serde_json::json!({ "portfolio": portfolio, "limit": "1" }));
@@ -156,7 +161,7 @@ fn released_locked_shares_are_collected_once_they_can_be_paid() {
     assert!(old["waits"]["reason"].as_str().is_some_and(|why| why.contains("newer published price")), "{old}");
     released.world.next_round(&pool, released.world.shown(&pool));
     released.world.crank(&pool);
-    released.later(200);
+    released.older_than_the_minute();
     let row = released.row("alice", "locked shares").expect("the lot");
     assert_eq!(row["send"], "settle-locked", "{row}");
     let pays = figure(&row["pays"]);
