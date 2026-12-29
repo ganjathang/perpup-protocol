@@ -10,23 +10,21 @@ import {ADAPTER_SIZE, readAdapter} from './adapter-accounts.mjs';
 import {oracleAuthorityAddress} from './addresses.mjs';
 import {recordPrice} from './instructions/adapter.mjs';
 import * as lp from './instructions/lp.mjs';
-import {readonly, writable} from './instructions/metas.mjs';
+import {poolAccounts, refreshPrice, refreshPyth} from './instructions/price.mjs';
 import {fields} from './records.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
 export const PRICE_SIZE = 304;
 /** The Adapter's format of a price account's record. */
 export const PRICE_RECORD = 1;
-/** `Refresh`, `RefreshHop` and `RefreshPyth` of the price program, by the record's kind. */
-export const PRICE_OP = {pool: 2, hop: 3, pyth: 5};
 /**
  * A market other than the one a command is about gets no steps while its price is younger than this many slots: every
  * step costs accounts of the packet.
  */
 export const OTHERS_AFTER_SLOTS = 64n;
 
-const RECORD = {magic: ['u64', 0], kind: ['u8', 8], publishTime: ['i64', 93], sourceA: ['key', 136], sourceB: ['key', 168]};
-const POOL = {coinVault: ['key', 336], pcVault: ['key', 368], lpMint: ['key', 464]};
+const RECORD = {magic: ['u64', 0], kind: ['u8', 8], publishTime: ['i64', 93], sourceA: ['key', 136], sourceB: ['key', 168],
+  venueA: ['u8', 233], venueB: ['u8', 234]};
 const PYTH_PUBLISHED = {publishTime: ['i64', 93]};
 
 /** The price account at `key` with the instruction of its source, or null when the account is no price record. */
@@ -35,16 +33,18 @@ export async function priceSource(node, key) {
   if (account?.data.length !== PRICE_SIZE) return null;
   const record = fields(RECORD, account.data);
   const pyth = record.kind === 2;
+  const sources = pyth ? [] : [[record.sourceA, record.venueA],
+    ...(record.kind === 1 ? [[record.sourceB, record.venueB]] : [])];
   const pools = [];
-  for (const pool of pyth ? [] : [record.sourceA, ...(record.kind === 1 ? [record.sourceB] : [])]) {
-    const [found] = await node.load([pool]);
-    if (!found) return {pyth, record, instruction: null};
-    const {coinVault, pcVault, lpMint} = fields(POOL, found.data);
-    pools.push(...[pool, coinVault, pcVault, lpMint].map(readonly));
+  for (const [address, venue] of sources) {
+    const [found] = await node.load([address]);
+    const pool = found && {address, venue, data: found.data};
+    if (!pool || !poolAccounts(pool)) return {pyth, record, instruction: null};
+    pools.push(pool);
   }
-  const op = pyth ? PRICE_OP.pyth : record.kind === 1 ? PRICE_OP.hop : PRICE_OP.pool;
-  const instruction = {programId: account.owner, data: Buffer.from([op]),
-    keys: [writable(key), ...(pyth ? [readonly(record.sourceA)] : pools)]};
+  const at = {priceProgram: account.owner, price: key};
+  const instruction = pyth ? refreshPyth({...at, source: record.sourceA})
+    : refreshPrice({...at, pool: pools[0], hop: pools[1]});
   return {pyth, record, instruction};
 }
 
