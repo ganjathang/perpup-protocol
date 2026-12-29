@@ -149,13 +149,14 @@ impl World {
         if self.data(p.price())[8] != 2 && last != slot { self.looks_at(p, self.u(p.price(), 216)); }
     }
     /// While anything is open in an Active market: four times the value of the larger open side or two and a half times
-    /// that of the ceiling per side, at the mark, each rounded up, and at most the largest word.
+    /// that of the ceiling per side, at the mark, each rounded up, and at most the largest word; and at least
+    /// Core's least margin with the fee of taking a position over.
     fn open_reserve(&self, p: &Pool) -> u64 {
         if !self.exists(p.market) || self.status(p) != 0 { return 0; }
         let side = self.u(p.market, 320).max(self.u(p.market, 328));
         if side == 0 { return 0; }
         let value = |count: u64| (u128::from(count) * u128::from(self.mark(p))).div_ceil(1_000_000).min(u128::from(MAX));
-        let held = (value(side) * 40_000).div_ceil(10_000).max((value(self.u(p.market, 248)) * 25_000).div_ceil(10_000));
+        let held = (value(side) * 40_000).div_ceil(10_000).max((value(self.u(p.market, 248)) * 25_000).div_ceil(10_000)).max(1_025_642);
         u64::try_from(held).unwrap_or(MAX)
     }
     /// The contracts that the units of the pool's position are worth, times the mark, each rounded up.

@@ -124,9 +124,9 @@ def scaled (a b d : Nat) : Nat := min (2 ^ 64 - 1) ((a * b + d - 1) / d)
 def reserveOf (V : Nat) : Nat := scaled V 33300 10000
 
 /-- What stays while anything is open: four times the larger open side or two and a half times the ceiling per side, whichever is
-    more, both at the mark. -/
+    more, both at the mark, and at least 1.025642 USDC. -/
 def openReserveOf (side ceiling mark : Nat) : Nat :=
-  max (scaled (scaled side mark 1000000) 40000 10000) (scaled (scaled ceiling mark 1000000) 25000 10000)
+  max 1025642 (max (scaled (scaled side mark 1000000) 40000 10000) (scaled (scaled ceiling mark 1000000) 25000 10000))
 
 /-- The free quote: capital `F`, as far as equity `E` stays above the margin `I` and above the reserve `K`. -/
 def available (F E I K : Nat) : Nat := min (min F (E - I)) (E - K)
@@ -391,20 +391,34 @@ theorem open_reserve_exact (side ceiling mark : UInt64) :
   have b : Policy.BPS.toNat = 10000 := rfl
   have o : Policy.LP_RESERVE_OPEN_BPS.toNat = 40000 := rfl
   have c : Policy.LP_RESERVE_CEILING_BPS.toNat = 25000 := rfl
+  have l : Policy.LP_RESERVE_LEAST.toNat = 1025642 := rfl
   have used := scaled_exact (scaledUp side mark Policy.POS_SCALE) Policy.LP_RESERVE_OPEN_BPS Policy.BPS (by decide)
   have room := scaled_exact (scaledUp ceiling mark Policy.POS_SCALE) Policy.LP_RESERVE_CEILING_BPS Policy.BPS (by decide)
   rw [scaled_exact side _ _ (by decide), p, b, o] at used
   rw [scaled_exact ceiling _ _ (by decide), p, b, c] at room
   unfold openReserve openReserveOf
-  simp only [UInt64.lt_iff_toNat_lt]
-  split <;> omega
+  rw [← used, ← room]
+  generalize scaledUp (scaledUp side mark Policy.POS_SCALE) Policy.LP_RESERVE_OPEN_BPS Policy.BPS = x
+  generalize scaledUp (scaledUp ceiling mark Policy.POS_SCALE) Policy.LP_RESERVE_CEILING_BPS Policy.BPS = y
+  have larger (a b : UInt64) : (if a < b then b else a).toNat = max a.toNat b.toNat := by
+    simp only [UInt64.lt_iff_toNat_lt]
+    split <;> omega
+  dsimp only
+  rw [larger, larger, l, Nat.max_comm]
 
-/-- **What a reserve below the largest word covers**: four times the value of the larger open side, and two and a half times that of
-    the ceiling. The mark is the price of 1,000,000 contracts. -/
+theorem open_reserve_parts (side ceiling mark : Nat) :
+    scaled (scaled side mark 1000000) 40000 10000 ≤ openReserveOf side ceiling mark ∧
+      scaled (scaled ceiling mark 1000000) 25000 10000 ≤ openReserveOf side ceiling mark ∧ 1025642 ≤ openReserveOf side ceiling mark :=
+  ⟨Nat.le_trans (Nat.le_max_left ..) (Nat.le_max_right ..), Nat.le_trans (Nat.le_max_right ..) (Nat.le_max_right ..),
+    Nat.le_max_left ..⟩
+
+/-- **What a reserve below the largest word covers**: four times the value of the larger open side, two and a half times that of
+    the ceiling, and 1.025642 USDC. The mark is the price of 1,000,000 contracts. -/
 theorem open_reserve_covers {side ceiling mark : Nat} (h : openReserveOf side ceiling mark < 2 ^ 64 - 1) :
     4 * (side * mark) ≤ openReserveOf side ceiling mark * 1000000 ∧
-      5 * (ceiling * mark) ≤ 2 * (openReserveOf side ceiling mark * 1000000) := by
-  unfold openReserveOf at *
+      5 * (ceiling * mark) ≤ 2 * (openReserveOf side ceiling mark * 1000000) ∧ 1025642 ≤ openReserveOf side ceiling mark := by
+  obtain ⟨p1, p2, p3⟩ := open_reserve_parts side ceiling mark
+  generalize openReserveOf side ceiling mark = K at *
   have h1 : scaled (scaled side mark 1000000) 40000 10000 < 2 ^ 64 - 1 := by omega
   have h2 : scaled (scaled ceiling mark 1000000) 25000 10000 < 2 ^ 64 - 1 := by omega
   have c1 := scaled_covers (by decide) h1
@@ -412,6 +426,43 @@ theorem open_reserve_covers {side ceiling mark : Nat} (h : openReserveOf side ce
   have d1 := scaled_covers (a := side) (b := mark) (d := 1000000) (by decide) (by omega)
   have d2 := scaled_covers (a := ceiling) (b := mark) (d := 1000000) (by decide) (by omega)
   omega
+
+theorem min_mono {a b c : Nat} (h : a ≤ b) : min c a ≤ min c b := by omega
+
+/-- **What stays while anything is open carries any position up to the larger side.** For `q` contracts, at most `side`, a rate
+    `im` of the initial margin of at most a half and a trading fee `fee` of at most a tenth: the initial margin, which is at least
+    `MARKET_MIN_MM`, and the fee on all of them, each rounded up on the value rounded up, together are at most the reserve. The
+    figures are those of a side that was not cut. A loss that the pool makes afterwards is not in it. -/
+theorem open_reserve_carries {q side ceiling mark im fee : Nat} (le : q ≤ side) (hi : im ≤ Policy.MARKET_IM_BPS_2X.toNat)
+    (hf : fee ≤ Policy.MARKET_TRADE_FEE_MAX_BPS.toNat) (h : openReserveOf side ceiling mark < 2 ^ 64 - 1) :
+    max Policy.MARKET_MIN_MM.toNat (scaled (scaled q mark 1000000) im 10000) + scaled (scaled q mark 1000000) fee 10000 ≤
+      openReserveOf side ceiling mark := by
+  have e1 : Policy.MARKET_IM_BPS_2X.toNat = 5000 := rfl
+  have e2 : Policy.MARKET_TRADE_FEE_MAX_BPS.toNat = 1000 := rfl
+  have e3 : Policy.MARKET_MIN_MM.toNat = 1000000 := rfl
+  rw [e1] at hi; rw [e2] at hf; rw [e3]
+  have more : scaled q mark 1000000 ≤ scaled side mark 1000000 := by
+    have m := Nat.mul_le_mul_right mark le
+    exact min_mono (Nat.div_le_div_right (by omega))
+  have four : 4 * scaled side mark 1000000 ≤ openReserveOf side ceiling mark := by
+    have a := (open_reserve_parts side ceiling mark).1
+    have c := scaled_covers (a := scaled side mark 1000000) (b := 40000) (d := 10000) (by decide) (by omega)
+    omega
+  have least := (open_reserve_parts side ceiling mark).2.2
+  generalize openReserveOf side ceiling mark = K at *
+  generalize scaled side mark 1000000 = W at *
+  generalize scaled q mark 1000000 = V at *
+  have rate {x most : Nat} (l : x ≤ most) : scaled V x 10000 ≤ (V * most + 9999) / 10000 := by
+    have m := Nat.mul_le_mul_left V l
+    have d : (V * x + 10000 - 1) / 10000 ≤ (V * most + 9999) / 10000 := Nat.div_le_div_right (by omega)
+    exact Nat.le_trans (Nat.min_le_right _ _) d
+  have r1 := rate hi
+  have r2 := rate hf
+  generalize scaled V im 10000 = a at *
+  generalize scaled V fee 10000 = b at *
+  rcases Nat.le_total 1000000 a with z | z
+  · rw [Nat.max_eq_right z]; omega
+  · rw [Nat.max_eq_left z]; omega
 
 /-- What the program takes for free is the rule. -/
 theorem available_exact (F E I K : UInt64) :

@@ -55,11 +55,12 @@ namespace PerpUpG0004.Wrapper
 
 /-- What stays in the pool while the market has an open position: the larger of `LP_RESERVE_OPEN_BPS` of the value of
     `side`, the larger open side, and `LP_RESERVE_CEILING_BPS` of the value of `ceiling`, the market's ceiling per side,
-    both at `mark`. -/
+    both at `mark`, and at least `LP_RESERVE_LEAST`. -/
 @[noinline] def openReserve (side ceiling mark : UInt64) : UInt64 :=
   let used := scaledUp (scaledUp side mark Policy.POS_SCALE) Policy.LP_RESERVE_OPEN_BPS Policy.BPS
   let room := scaledUp (scaledUp ceiling mark Policy.POS_SCALE) Policy.LP_RESERVE_CEILING_BPS Policy.BPS
-  if used < room then room else used
+  let held := if used < room then room else used
+  if held < Policy.LP_RESERVE_LEAST then Policy.LP_RESERVE_LEAST else held
 
 /-- `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets the pool withdraw: its
     capital, as long as capital and locked margin together still cover `margin`. -/

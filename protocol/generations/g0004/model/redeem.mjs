@@ -10,7 +10,7 @@ const BPS = 10_000n;
 const POS_SCALE = 1_000_000n;
 const U64 = (1n << 64n) - 1n;
 
-export const POLICY = {reserveBps: 33_300n, openBps: 40_000n, ceilingBps: 25_000n, exitFeeBps: 20n};
+export const POLICY = {reserveBps: 33_300n, openBps: 40_000n, ceilingBps: 25_000n, least: 1_025_642n, exitFeeBps: 20n};
 /** The working value of the multiple of the pool's own position and the values it is compared at. */
 export const RESERVES = [33_300n, 30_000n, 40_000n, 75_000n];
 export const ACCEPT_ZERO = 1;
@@ -24,7 +24,8 @@ const larger = (a, b) => (a > b ? a : b);
 
 /**
  * What stays in the pool, each value at the mark and rounded up: a multiple of its own position's value and, while
- * anything is open in the market, a multiple of the larger open side or of the market's ceiling per side. `side` is the
+ * anything is open in the market, a multiple of the larger open side or of the market's ceiling per side, and never less
+ * than Core's least margin of a position with the fee of taking it over. `side` is the
  * larger open side in contracts, `ceiling` the most contracts a side takes; without a `side` nothing is open. Where the
  * market is not `active`, only the own position counts. A figure that does not fit 64 bits is the largest 64-bit word.
  */
@@ -33,7 +34,7 @@ export function reserve({contracts, side = 0n, ceiling = 0n, mark, active = true
   const part = (count, bps) => scaled(scaled(count, mark, POS_SCALE), bps, BPS);
   const own = part(contracts, reserveBps);
   if (!active || side === 0n) return own;
-  return larger(own, larger(part(side, POLICY.openBps), part(ceiling, POLICY.ceilingBps)));
+  return larger(own, larger(POLICY.least, larger(part(side, POLICY.openBps), part(ceiling, POLICY.ceilingBps))));
 }
 
 /**
@@ -105,6 +106,12 @@ export function redemption(state, order, policy = POLICY) {
 const WORD = 2n ** 64n - 1n;
 const AT_ONE = {contracts: 0n, side: 1n, ceiling: 0n, mark: 1_000_000n};
 export const BOUNDARY = [
+  // One contract open: the least amount, up to the side and the ceiling whose multiples reach it.
+  {...AT_ONE, expected: 1_025_642n},
+  {...AT_ONE, side: 256_410n, expected: 1_025_642n},
+  {...AT_ONE, side: 256_411n, expected: 1_025_644n},
+  {...AT_ONE, ceiling: 410_256n, expected: 1_025_642n},
+  {...AT_ONE, ceiling: 410_258n, expected: 1_025_645n},
   {...AT_ONE, side: WORD / 4n, expected: (WORD / 4n) * 4n},
   {...AT_ONE, side: WORD / 4n + 1n, expected: WORD},
   {...AT_ONE, ceiling: (WORD / 5n) * 2n, expected: (WORD / 5n) * 5n},
@@ -137,6 +144,8 @@ export const NAMED = [
   ]),
   {name: 'the least payment scales with what is burned: passes', state: pool(132n), order: {shares: 1_000n * USDC, minOut: 998n * USDC, flags: TAKE_FREE}},
   {name: 'the least payment scales with what is burned: one atom more', state: pool(132n), order: {shares: 1_000n * USDC, minOut: 998n * USDC + 1n, flags: TAKE_FREE}},
+  ...[1n, 2n, 3n].map(size => ({name: `a pool of ${size} with a contract open keeps the least amount`,
+    state: {...pool(0n, size * USDC, size * USDC), side: 2_000n, ceiling: 2_400n}, order: {shares: size * USDC, flags: TAKE_FREE, byOwner: true}})),
   {name: 'the least payment of a full redemption', state: pool(0n), order: {shares: 100n * USDC, minOut: 99_800_000n}},
   {name: 'the least payment of a full redemption, one atom more', state: pool(0n), order: {shares: 100n * USDC, minOut: 99_800_001n}},
   {name: 'nothing is free: everything returns, also with an accepted zero', state: pool(300n, 500n * USDC), order: {shares: 100n * USDC, flags: ACCEPT_ZERO | TAKE_FREE}},

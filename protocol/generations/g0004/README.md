@@ -456,7 +456,9 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
 - Free is `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets leave.
 - **The reserve.** While anything is open in the running market, it is the larger of four times the larger open side and
   two and a half times `R`, the market's ceiling per side (Core's `maxOi`), both at the mark and rounded up; the pool's own
-  position counts in its side. It is never less than 3.33 times `V`. With nothing open there is no reserve beyond that,
+  position counts in its side. It is then never less than 1.025642 USDC (`LP_RESERVE_LEAST`): Core takes no position with less
+  than 1 USDC of margin, whatever its size, and the rest is the highest trading fee on the largest value for which this
+  matters. It is never less than 3.33 times `V`. With nothing open there is no reserve beyond that,
   so everything is free. It holds also while the pool itself has no position, and then too a redemption is priced only at
   the mark that the evidence shows (`1418`). A figure that does not fit a 64-bit word counts as the largest one: nothing
   is free. The figure is rounded up twice, so it can be up to three base units above a single rounding. The matcher has no
@@ -464,6 +466,12 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
 - While anything is open, a redemption waits as long as the mark still runs after the price; a price that stands still is
   reached. A request can be got back after 1,500 slots, and a market without a price for more than 9,000 slots can be
   ended.
+- In small markets the least amount is what counts (`harness/tests/lp/least.rs`: targets of 1, 2, 3 and 15 USDC, both
+  leverages, the lowest and the highest trading fee, at the first price and after a fall by four fifths). From a target of
+  2 USDC on every close there goes through after all have taken what is free. A pool of 1 USDC holds less than the
+  least amount, so it pays nothing out while anything is open. What the pool takes at once can also close at once there
+  after the fees were split; a side as large as the ceiling, 0.1 USDC, needs 1.01 USDC for one close at the highest fee, so
+  it closes in parts.
 - What the reserve gives: positions that are opened or filled after others have left the pool can still close, also after
   the price has moved, in the states of `harness/tests/lp/left.rs`: with moves from a third to three times the price,
   and, where the coin had doubled or tripled before the positions were opened, at that price and at half of it. It is not
@@ -493,7 +501,7 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
   position or the open positions get smaller, when others deposit, when the pool gains, or when the market is resolved.
 
 The reserve, the pricing window and the exit fee are constants of the [policy](sources/policy/PerpUpG0004/Policy.lean)
-(`LP_RESERVE_OPEN_BPS`, `LP_RESERVE_CEILING_BPS`, `LP_RESERVE_POSITION_BPS`, `LP_PRICE_WINDOW_SLOTS`, `LP_EXIT_FEE_BPS`);
+(`LP_RESERVE_OPEN_BPS`, `LP_RESERVE_CEILING_BPS`, `LP_RESERVE_LEAST`, `LP_RESERVE_POSITION_BPS`, `LP_PRICE_WINDOW_SLOTS`, `LP_EXIT_FEE_BPS`);
 all but the last are working values.
 [`model/redeem.mjs`](model/redeem.mjs) states the rule by itself, with [vectors](model/redeem-vectors.json);
 [`harness/tests/lp/reserve.rs`](harness/tests/lp/reserve.rs) holds the compiled program against it. Opcodes 13 and 14 of
@@ -540,7 +548,8 @@ is a condition where a row says so.
 | Statement | About | What it says |
 | --- | --- | --- |
 | `paid_from_free` | program, `executePriced` | accepted redemption that pays: the payment is at most the pool's capital, and after it the equity still covers the initial margin and the reserve, each on its own. The reserve is the word that the program computed; the next rows say what it covers |
-| `reserve_left` | program, `executePriced` | accepted redemption that pays, with the figures read after Core's refresh and the fee settlement: **the equity that it leaves is at least the reserve.** While anything is open in an active market, that covers four times the larger open side and two and a half times the ceiling per side, both at the market's mark, for all amounts. It also covers 3.33 times the value of the pool's own position as the program computes it. That a later close finds enough money in the pool is tested in some states, not proved |
+| `reserve_left` | program, `executePriced` | accepted redemption that pays, with the figures read after Core's refresh and the fee settlement: **the equity that it leaves is at least the reserve.** While anything is open in an active market, that covers four times the larger open side and two and a half times the ceiling per side, both at the market's mark, for all amounts, and 1.025642 USDC. It also covers 3.33 times the value of the pool's own position as the program computes it. That a later close finds enough money in the pool is tested in some states, not proved |
+| `open_reserve_carries` | model | what stays while anything is open is at least the initial margin, Core's least margin included, of any position up to the larger open side, together with the fee for taking it, at every leverage and trading fee of an offer. For a side that was not cut, and before any later loss of the pool |
 | `no_reserve` | program, `executePriced` | accepted redemption: with no contract open in the market and no position in the pool's portfolio, in the same figures, the reserve is zero |
 | `redemption_at_mark`, `accepted_reserve` | program, `executePriced` | accepted redemption: **if anything is open in the market at the entry, the market's mark is the price in the price account**, also when the pool has no position. That Core's refresh, which follows, leaves the mark, the open sides and the market's status as they are is not proved. `accepted_reserve` joins this with the rows above for one run; its premises are that the run redeems and that no more shares are asked for than there are |
 | `worth_numbers` | program, `executePriced` | accepted redemption: the shares burned are the model's `burnable`, that is all of them, or as many as the free quote is worth, rounded down. The payment is their part of what is left of the equity at the look (`worthOf`: the equity after the fee settlement less the drop), rounded down, less the exit fee: 0.2% of it, rounded up, and nothing if the last shares end. **Shares burned and shares that go back or stay owed are together the shares asked for** |

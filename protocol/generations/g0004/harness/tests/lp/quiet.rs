@@ -197,9 +197,10 @@ fn the_taker_of_a_small_position_is_paid() {
     }
 }
 
+/// A pool of 1 USDC holds no more than the least amount that stays while anything is open; `least.rs` has it.
 #[test]
 fn one_contract_atom_leaves_a_small_pool_usable() {
-    for target in [1u64, 20, 500] {
+    for target in [2u64, 20, 500] {
         let (mut world, p) = World::market_at(target * USDC, 10);
         world.trader("tom", 1_000 * USDC);
         world.priced_round(&p);

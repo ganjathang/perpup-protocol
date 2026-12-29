@@ -288,7 +288,8 @@ theorem block_slot (s : SvmState) (arr : UInt64) : acct s (arr + 8) Blk.market =
 /-- **A redemption that pays leaves the reserve in the pool.** `leftOf` is at least the reserve that the run computed. This covers
     3.33 times the value of the pool's own position, as `positionValue` computes it. And while the market is Active and has an open
     contract on either side, it covers four times the larger open side and two and a half times the ceiling per side, both at the
-    market's mark, where 1,000,000 contracts cost the mark. The market is read after the refresh and the fee settlement. -/
+    market's mark, where 1,000,000 contracts cost the mark, and 1.025642 USDC. That is enough for the initial margin of a position up
+    to the larger side and the fee for taking it: `LpModel.open_reserve_carries`. The market is read after the refresh and the fee settlement. -/
 theorem reserve_left (i : PerpUpG0003.Payment.Input s arr 19) (w : Worth s arr g profit reserve drop) (x : Executed room s t arr g)
     (n : Numbers s arr g reserve drop) (pays : g.out.pay ≠ 0) :
     let d := role s arr 3 + 88
@@ -300,7 +301,8 @@ theorem reserve_left (i : PerpUpG0003.Payment.Input s arr 19) (w : Worth s arr g
         333 * value.toNat ≤ 100 * leftOf s t arr g) ∧
       (Active s g.values arr → long ≠ 0 ∨ short ≠ 0 →
         4 * (max long.toNat short.toNat * mark) ≤ leftOf s t arr g * 1000000 ∧
-          5 * ((g.values.readU64 (d + Mkt.maxOi)).toNat * mark) ≤ 2 * (leftOf s t arr g * 1000000)) := by
+          5 * ((g.values.readU64 (d + Mkt.maxOi)).toNat * mark) ≤ 2 * (leftOf s t arr g * 1000000) ∧
+          1025642 ≤ leftOf s t arr g) := by
   intro d long short mark
   have free := (paid_from_free n pays).2.2
   have pos : g.out.pay.toNat ≠ 0 := fun h => pays ((LpModel.zero_iff _).mpr h)
@@ -343,7 +345,7 @@ theorem reserve_left (i : PerpUpG0003.Payment.Input s arr 19) (w : Worth s arr g
     rw [LpModel.open_reserve_exact, side_max, word _ (by decide), word _ (by decide), word _ (by decide), word _ (by decide)] at q
     have c := LpModel.open_reserve_covers (Nat.lt_of_le_of_lt q (by omega))
     have m := Nat.mul_le_mul_right 1000000 (Nat.le_trans q least)
-    exact ⟨Nat.le_trans c.1 m, Nat.le_trans c.2 (Nat.mul_le_mul_left 2 m)⟩
+    exact ⟨Nat.le_trans c.1 m, Nat.le_trans c.2.1 (Nat.mul_le_mul_left 2 m), Nat.le_trans c.2.2 (Nat.le_trans q least)⟩
 
 /-- **With nothing open and a flat pool there is no reserve.** Neither side of the market has an open contract and no leg of the
     pool's portfolio is on a side, in the state in which the values are read. -/

@@ -74,6 +74,7 @@ include!("lp/waiting_fees.rs");
 include!("lp/signed_loss.rs");
 include!("lp/in_full.rs");
 include!("lp/left.rs");
+include!("lp/least.rs");
 include!("shared/client_price.rs");
 include!("lp/leverage.rs");
 include!("lp/quiet.rs");
