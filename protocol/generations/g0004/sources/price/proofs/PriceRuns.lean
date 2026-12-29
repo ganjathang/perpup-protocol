@@ -98,12 +98,91 @@ macro "reads_inside" sat:ident : tactic => `(tactic| repeat' first
   | exact ⟨fits_of_specs $sat _ _ _ (by decide) (by decide), fits_of_specs $sat _ _ _ (by decide) (by decide)⟩
   | refine bind_bounded _ _ _ ?_ (fun _ _ => ?_))
 
+/-- `reads_inside`, with the base mint's own reads. -/
+macro "reads_inside_mint" sat:ident : tactic => `(tactic| repeat' first
+  | with_reducible exact checkBaseMint_bounded $sat _ _ (by decide)
+  | exact trivial
+  | exact ⟨trivial, trivial⟩
+  | exact fits_of_specs $sat _ _ _ (by decide) (by decide)
+  | exact fits_of_specs $sat _ _ _ (by decide) (by unfold pick; split <;> decide)
+  | exact ⟨trivial, fits_of_specs $sat _ _ _ (by decide) (by decide)⟩
+  | exact ⟨trivial, fits_of_specs $sat _ _ _ (by decide) (by unfold pick; split <;> decide)⟩
+  | exact ⟨fits_of_specs $sat _ _ _ (by decide) (by decide), fits_of_specs $sat _ _ _ (by decide) (by decide)⟩
+  | refine bind_bounded _ _ _ ?_ (fun _ _ => ?_))
+
 /-- An account whose size a reader has asked for: every read below it is inside. -/
 theorem fits_of_size {n : Nat} {x : Inputs (Fin n)} {i : Fin n} {o size : UInt64} {w : Nat}
     (is : UInt64.ofNat (x.acct i).data.size = size) (h : o.toNat + w ≤ size.toNat) : Fits x i o w := by
   unfold Fits AccountRegion.fits
   rw [is]
   exact h
+
+/-- The type byte of a longer account, or byte 0 where there is none. -/
+theorem checkShape_bounded {n l : Nat} {x : Inputs (Fin n)} {account : Fin n} (base : UInt64) (type_ : UInt8)
+    (err : UInt64) (long : 1 ≤ (UInt64.ofNat (x.acct account).data.size).toNat) :
+    (checkShape (l := l) account base type_ err).bounded x := by
+  unfold checkShape keyEqConst
+  refine bind_bounded _ _ _ trivial fun size read => ?_
+  obtain rfl := Except.ok.inj read
+  refine bind_bounded _ _ _ trivial fun _ _ => bind_bounded _ _ _ ?_ fun _ _ => trivial
+  change AccountRegion.fits _ _ _
+  unfold AccountRegion.fits
+  generalize UInt64.ofNat (x.acct account).data.size = s at long ⊢
+  by_cases big : s > Ext.typeAt
+  · have := UInt64.lt_iff_toNat_lt.mp big
+    simp [pick, big, Ext.typeAt] at this ⊢
+    omega
+  · simp [pick, big]
+    omega
+
+theorem walkStep_bounded {n l : Nat} {x : Inputs (Fin n)} {mint : Fin n}
+    (long : 82 ≤ (UInt64.ofNat (x.acct mint).data.size).toNat) (pos : UInt64) :
+    (walkStep (l := l) mint (x.acct mint).data.size.toUInt64 pos).bounded x := by
+  unfold walkStep
+  refine bind_bounded _ _ _ ?_ fun _ _ => trivial
+  change AccountRegion.fits _ _ _
+  unfold AccountRegion.fits
+  have size : (x.acct mint).data.size.toUInt64 = UInt64.ofNat (x.acct mint).data.size := rfl
+  rw [size]
+  generalize UInt64.ofNat (x.acct mint).data.size = s at long ⊢
+  have under : (s - 4).toNat = s.toNat - 4 :=
+    UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))
+  by_cases fits : pos ≤ s - 4 <;> by_cases start : pos = 0 <;> simp [pick, fits, start] <;> try omega
+  have := UInt64.le_iff_toNat_le.mp fits
+  omega
+
+theorem walk4_bounded {n l : Nat} {x : Inputs (Fin n)} {mint : Fin n}
+    (long : 82 ≤ (UInt64.ofNat (x.acct mint).data.size).toNat) (pos : UInt64) :
+    (walk4 (l := l) mint (x.acct mint).data.size.toUInt64 pos).bounded x := by
+  unfold walk4
+  exact bind_bounded _ _ _ (walkStep_bounded long _) fun _ _ => bind_bounded _ _ _ (walkStep_bounded long _)
+    fun _ _ => bind_bounded _ _ _ (walkStep_bounded long _) fun _ _ => walkStep_bounded long _
+
+theorem checkBaseMint_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n))} {x : Inputs (Fin n)}
+    (sat : ∀ p ∈ specs, p.2.Sat x p.1) (cpmm : Bool) (mint : Fin n) (at_ : least specs mint = 82) :
+    (checkBaseMint (l := l) cpmm mint).bounded x := by
+  have m : ∀ (o : UInt64) (w : Nat), 0 < w → o.toNat + w ≤ 82 → Fits x mint o w :=
+    fun o w s h => fits_of_specs sat _ o w s (at_ ▸ h)
+  have long : 82 ≤ (UInt64.ofNat (x.acct mint).data.size).toNat := by
+    have := m 0 82 (by decide) (by decide)
+    simpa [Fits, AccountRegion.fits] using this
+  have shape : ∀ (base : UInt64) (type_ : UInt8) (err : UInt64), (checkShape (l := l) mint base type_ err).bounded x :=
+    fun base type_ err => checkShape_bounded base type_ err (by omega)
+  have walk : (checkNoDelegate (l := l) mint).bounded x := by
+    unfold checkNoDelegate
+    refine bind_bounded _ _ _ trivial fun size read => ?_
+    obtain rfl := Except.ok.inj read
+    exact bind_bounded _ _ _ (walk4_bounded long _) fun _ _ => bind_bounded _ _ _ (walk4_bounded long _) fun _ _ =>
+      bind_bounded _ _ _ (walkStep_bounded long _) fun _ _ => trivial
+  unfold checkBaseMint keyEqConst
+  repeat' first
+    | with_reducible exact walk
+    | with_reducible exact shape _ _ _
+    | exact trivial
+    | exact ⟨trivial, trivial⟩
+    | exact m _ _ (by decide) (by decide)
+    | exact ⟨trivial, m _ _ (by decide) (by decide)⟩
+    | refine bind_bounded _ _ _ ?_ (fun _ read => ?_)
 
 /-- The reads of a pool and its accounts, where each is at least of the size that the specs of the smallest venue ask. -/
 structure PoolLeast {n : Nat} (specs : List (Fin n × AccountSpec (Fin n))) (pool coinVault pcVault lpMint : Fin n) :
@@ -115,6 +194,36 @@ structure PoolLeast {n : Nat} (specs : List (Fin n × AccountSpec (Fin n))) (poo
 
 /-- Steps through the reads of one reader of a pool. -/
 macro "pool_reads" p:ident q:ident r:ident m:ident : tactic => `(tactic| repeat' first
+  | exact trivial
+  | exact $p _ _ (by decide) (by decide)
+  | exact $q _ _ (by decide) (by decide)
+  | exact $r _ _ (by decide) (by decide)
+  | exact $m _ _ (by decide) (by decide)
+  | exact ⟨trivial, trivial⟩
+  | exact ⟨trivial, $p _ _ (by decide) (by decide)⟩
+  | exact ⟨trivial, $q _ _ (by decide) (by decide)⟩
+  | exact ⟨trivial, $r _ _ (by decide) (by decide)⟩
+  | exact ⟨$q _ _ (by decide) (by decide), $p _ _ (by decide) (by decide)⟩
+  | exact ⟨$r _ _ (by decide) (by decide), $p _ _ (by decide) (by decide)⟩
+  | exact ⟨$m _ _ (by decide) (by decide), $p _ _ (by decide) (by decide)⟩
+  | refine bind_bounded _ _ _ ?_ (fun _ _ => ?_))
+
+/-- `reads_inside`, with the base mint's own reads. -/
+macro "reads_inside_mint" sat:ident : tactic => `(tactic| repeat' first
+  | with_reducible exact checkBaseMint_bounded $sat _ _ (by decide)
+  | exact trivial
+  | exact ⟨trivial, trivial⟩
+  | exact fits_of_specs $sat _ _ _ (by decide) (by decide)
+  | exact fits_of_specs $sat _ _ _ (by decide) (by unfold pick; split <;> decide)
+  | exact ⟨trivial, fits_of_specs $sat _ _ _ (by decide) (by decide)⟩
+  | exact ⟨trivial, fits_of_specs $sat _ _ _ (by decide) (by unfold pick; split <;> decide)⟩
+  | exact ⟨fits_of_specs $sat _ _ _ (by decide) (by decide), fits_of_specs $sat _ _ _ (by decide) (by decide)⟩
+  | refine bind_bounded _ _ _ ?_ (fun _ _ => ?_))
+
+/-- `pool_reads`, with the types of the two vaults. -/
+macro "cpmm_reads" p:ident q:ident r:ident m:ident shapes:ident : tactic => `(tactic| repeat' first
+  | with_reducible exact ($shapes _ _ _).1
+  | with_reducible exact ($shapes _ _ _).2
   | exact trivial
   | exact $p _ _ (by decide) (by decide)
   | exact $q _ _ (by decide) (by decide)
@@ -163,8 +272,13 @@ theorem readCpmm_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n)
     fun o w s h => fits_of_specs sat _ o w s (at_.pc ▸ h)
   have m : ∀ (o : UInt64) (w : Nat), 0 < w → o.toNat + w ≤ 82 → Fits x lpMint o w :=
     fun o w s h => fits_of_specs sat _ o w s (at_.lp ▸ h)
+  have shapes : ∀ (base : UInt64) (type_ : UInt8) (err : UInt64),
+      (checkShape (l := l) coinVault base type_ err).bounded x ∧ (checkShape (l := l) pcVault base type_ err).bounded x :=
+    fun base type_ err =>
+      ⟨checkShape_bounded base type_ err (by have := q 0 1 (by decide) (by decide); simpa [Fits, AccountRegion.fits] using this),
+        checkShape_bounded base type_ err (by have := r 0 1 (by decide) (by decide); simpa [Fits, AccountRegion.fits] using this)⟩
   unfold readCpmm
-  pool_reads p q r m
+  cpmm_reads p q r m shapes
 
 theorem readVenue_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n))} {x : Inputs (Fin n)}
     (sat : ∀ p ∈ specs, p.2.Sat x p.1) (venue : UInt64) (pool coinVault pcVault lpMint : Fin n) (time : UInt64)
@@ -211,21 +325,21 @@ theorem init_bounded (slot time : UInt64) : (initHandler slot time).toUpdateN.Bo
     (fun x _ sat _ => ?_)
   unfold initHandler at sat ⊢
   dsimp only at sat ⊢
-  unfold readInit initData checkBaseMint decimalsOf
+  unfold readInit initData decimalsOf
   refine bind_bounded _ _ _ ?_ (fun _ _ => bind_bounded _ _ _ trivial fun _ _ =>
     bind_bounded _ _ _ (readVenue_bounded sat _ _ _ _ _ _ ⟨by decide, by decide, by decide, by decide⟩) fun _ _ => ?_)
-  all_goals reads_inside sat
+  all_goals reads_inside_mint sat
 
 theorem initHop_bounded (slot time : UInt64) : (initHopHandler slot time).toUpdateN.Bounded := by
   refine (initHopHandler slot time).bounded (show ∀ p ∈ (initHopHandler 0 0).specs, p.2.WellFormed by decide)
     (fun x _ sat _ => ?_)
   unfold initHopHandler at sat ⊢
   dsimp only at sat ⊢
-  unfold readInitHop initData checkBaseMint decimalsOf
+  unfold readInitHop initData decimalsOf
   refine bind_bounded _ _ _ ?_ (fun _ _ =>
     bind_bounded _ _ _ (readVenue_bounded sat _ _ _ _ _ _ ⟨by decide, by decide, by decide, by decide⟩) fun _ _ =>
     bind_bounded _ _ _ (readVenue_bounded sat _ _ _ _ _ _ ⟨by decide, by decide, by decide, by decide⟩) fun _ _ => ?_)
-  all_goals reads_inside sat
+  all_goals reads_inside_mint sat
 
 theorem initPyth_bounded : initPythHandler.toUpdateN.Bounded := by
   refine initPythHandler.bounded (by decide) (fun x _ sat _ => ?_)

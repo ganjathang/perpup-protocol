@@ -53,6 +53,21 @@ theorem readPool_ok {n l : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpM
   obtain ⟨h1, s1, s2, s3, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, ⟨h14, h15⟩, h16⟩ := h
   exact ⟨h1, s1, s2, s3, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16.symm⟩
 
+/-- A token account or mint of exactly `base` bytes, or a longer one of Token-2022 whose byte 165 names it as
+`type_`. -/
+def Shaped {n : Nat} (x : Inputs (Fin n)) (account : Fin n) (base : UInt64) (type_ : UInt8) : Prop :=
+  UInt64.ofNat (x.acct account).data.size = base ∨ (x.acct account).owner = Ids.TOKEN_2022 ∧
+    UInt64.ofNat (x.acct account).data.size > 165 ∧ byteArrayRead (x.acct account).data 165 = type_
+
+theorem checkShape_ok {n l : Nat} {x : Inputs (Fin n)} {account : Fin n} {base err : UInt64} {type_ : UInt8} {u : Unit}
+    (h : (checkShape (l := l) account base type_ err).eval x = .ok u) : Shaped x account base type_ := by
+  unfold checkShape at h
+  query_ok [keyEqConst, Query.size] at h
+  rcases (by simpa [Ext.typeAt] using h :
+      UInt64.ofNat (x.acct account).data.size = base ∨ _) with exact | ⟨⟨new, longer⟩, named⟩
+  · exact .inl exact
+  · exact .inr ⟨new, longer, by simpa [pick, longer] using named⟩
+
 /-- The account at `pool` is a Raydium CPMM pool whose swaps are allowed and open. The three accounts are its own: its
 two vaults, which are initialized token accounts of its two mints, not frozen, each of the token program that the pool
 names for it, SPL Token or Token-2022, and its LP mint. `p` is what the program takes from them: of each vault the
@@ -72,6 +87,8 @@ structure CpmmIs {n : Nat} (x : Inputs (Fin n)) (pool coinVault pcVault lpMint :
   pcToken : (x.acct pcVault).owner = Ids.TOKEN ∨ (x.acct pcVault).owner = Ids.TOKEN_2022
   coinState : byteArrayRead (x.acct coinVault).data 108 = 1
   pcState : byteArrayRead (x.acct pcVault).data 108 = 1
+  coinShape : Shaped x coinVault 165 2
+  pcShape : Shaped x pcVault 165 2
   coinMint : byteArrayReadPubkey (x.acct coinVault).data 0 = byteArrayReadPubkey (x.acct pool).data 168
   pcMint : byteArrayReadPubkey (x.acct pcVault).data 0 = byteArrayReadPubkey (x.acct pool).data 200
   lpKey : x.key lpMint = byteArrayReadPubkey (x.acct pool).data 136
@@ -92,8 +109,9 @@ theorem readCpmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpM
     CpmmIs x pool coinVault pcVault lpMint time p := by
   unfold readCpmm at h
   query_ok [keyEqConst, Query.size] at h
-  obtain ⟨h1, s1, d, ⟨st, op⟩, k1, k2, o1, o2, t1, t2, v1, v2, m1, m2, lk, lo, ls, ⟨c1, c2⟩, same⟩ := h
-  exact ⟨h1, s1, d, st, op, k1, k2, o1, o2, t1, t2, v1, v2, m1, m2, lk, lo, ls, c1, c2, same.symm⟩
+  obtain ⟨h1, s1, d, ⟨st, op⟩, k1, k2, o1, o2, t1, t2, h3, h4, v1, v2, m1, m2, lk, lo, ls, ⟨c1, c2⟩, same⟩ := h
+  exact ⟨h1, s1, d, st, op, k1, k2, o1, o2, t1, t2, v1, v2, checkShape_ok h3, checkShape_ok h4, m1, m2, lk, lo, ls,
+    c1, c2, same.symm⟩
 
 /-- The pool of a leg and its accounts, as the venue of the leg says. -/
 def LegIs {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (pool coinVault pcVault lpMint : Fin n) (time : UInt64)

@@ -132,9 +132,12 @@ From the public source (`raydium-io/raydium-cp-swap`) and Mainnet accounts (`har
 - The LP count (333) includes 100 units that were never minted, so they count as burned. **An emptied pool shows 100 %
   burned:** never show the share without the reserve.
 
-**What this venue does not protect against.** The issuer of a Token-2022 mint with a permanent delegate can take base
-tokens out of the vault, which raises the price at no cost. Raydium's program admits such mints only from a list of its
-own; this program does not look at the mint's extensions. An upgrade of the venue's program can change or end the price.
+**Refused at `Init`:** a base mint of Token-2022 with a `PermanentDelegate`, because whoever it names could take base
+tokens out of the vault and so set the price at other people's expense. No other extension is looked at, but the program
+reads at most 8 of them: a mint with more is refused, since nobody can say that the delegate is not behind them. A longer
+account or mint of Token-2022 must name its type at byte 165, a vault of SPL Token has exactly 165 bytes, and the base
+mint is of the token program that the pool names for its side. An upgrade of the venue's program can change or end
+the price.
 
 ## Replays
 
@@ -178,6 +181,7 @@ or `RefreshHop` in a reached chain.
 | `has_past`, `past_counted` | any history `es` from a chain in which the program owned no account, a pool's price account at its end | `Past` lists the looks at the account among the instructions `es` that ran, in order, since the `Init` that opened it: every accepted refresh of it is in the list once, with its kind, and nothing else is. Such a list exists for every history, and run and seeding in the account are bounded by the counts in any such list |
 | `published_means` | the same history and list | Seeded: at some time `nInit` samples came in a row without a silence and without a cut by the cap. A run of `nMin`: at least so many samples since the last silence. A seeding outlasts a silence. Who sent the looks is not said |
 | `refresh_stores`, `refreshHop_stores` | accepted | 216 holds exactly the price that the look calculated from the very pools that the instruction was passed, and 224 the word of that look. Below slot 2^48 its upper bits are the slot of the call |
+| `readInit_ok`, `readInitHop_ok`, `checkNoDelegate_ok` | an accepted `Init` or `InitHop` | No entry of the base mint is a `PermanentDelegate`, and it has at most 8 (`NoDelegate`, over the entries as `mintEntries` reads them). Beside a CPMM pool the mint is of the token program that the pool names for its side (`OfSide`) |
 | `shared_not_read`, `sharedHop_not_read` | any accounts | What a `Refresh` reads of the price account and the pools, and whether it is refused there, is the same whatever account stands in the shared place |
 | `venues_kept` | any unit byte and two venue bytes | A refresh takes from the word at 232 the venues that `Init` put there |
 | `reserves_are`, `cpmm_reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt (AMM v4) or less the three fees (CPMM), exactly. The burned share is rounded down and at most 10,000 |

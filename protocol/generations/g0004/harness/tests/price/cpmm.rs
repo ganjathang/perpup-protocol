@@ -309,3 +309,104 @@ fn either_side_of_a_cpmm_pool_may_be_usdc_or_wsol() {
     let s = w.seen(price);
     assert_eq!((s.mark, s.reserve, s.hop_reserve, w.data(price)[9]), (100_000, 100_000_000_000, 1_000_000_000_000, 3));
 }
+
+/// The base side of a CPMM pool, its mint in the form of Token-2022 with `data`, and the vault and the pool told so.
+fn with_mint(w: &mut World, data: &[u8]) -> Pool {
+    let p = w.cpmm((Address::new_unique(), 6), (USDC, 6), Reserves::of(1 << 40, 1 << 41));
+    let mut data = data.to_vec();
+    data[44] = 6;
+    w.change(p.coin_mint, |a| {
+        a.data = data.clone();
+        a.owner = TOKEN_2022;
+        a.lamports = 1_000_000_000;
+    });
+    w.change(p.coin_vault, |a| a.owner = TOKEN_2022);
+    w.change(p.pool, |a| a.data[232..264].copy_from_slice(TOKEN_2022.as_ref()));
+    p
+}
+
+fn mint_of(name: &str) -> Vec<u8> {
+    let text = fixture("price_accounts.json")[name]["data"].as_str().unwrap().to_string();
+    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect()
+}
+
+#[test]
+fn a_permanent_delegate_is_refused() {
+    let mut w = World::new();
+    // two real mints of Token-2022: one with metadata alone, and PYUSD, which names a permanent delegate
+    let metadata = mint_of("t22.mintPc");
+    let delegate = mint_of("pyusd.mint");
+    let p = with_mint(&mut w, &metadata);
+    w.init(&p, 0, WORKING).unwrap();
+    println!("[price] CPMM create and Init, Token-2022 base mint: {} CU", w.units);
+    let p = with_mint(&mut w, &delegate);
+    assert!(w.init(&p, 0, WORKING).is_err(), "PYUSD");
+    // the same mint with the entry renamed is taken: nothing else of it is refused
+    let mut renamed = delegate.clone();
+    let mut at = 166;
+    while u16::from_le_bytes([renamed[at], renamed[at + 1]]) != 12 {
+        at += 4 + u16::from_le_bytes([renamed[at + 2], renamed[at + 3]]) as usize;
+    }
+    renamed[at] = 200;
+    let p = with_mint(&mut w, &renamed);
+    w.init(&p, 0, WORKING).unwrap();
+    // wherever the entry stands: as the 8th, and behind more entries than are walked
+    for before in [0, 7, 8, 30] {
+        let mut data = metadata[..166].to_vec();
+        for _ in 0..before {
+            data.extend_from_slice(&[3, 0, 0, 0]);
+        }
+        data.extend_from_slice(&[12, 0, 0, 0]);
+        let p = with_mint(&mut w, &data);
+        assert!(w.init(&p, 0, WORKING).is_err(), "behind {before}");
+    }
+    for (entries, taken) in [(0, true), (8, true), (9, false)] {
+        let mut data = metadata[..166].to_vec();
+        for _ in 0..entries {
+            data.extend_from_slice(&[3, 0, 0, 0]);
+        }
+        let p = with_mint(&mut w, &data);
+        assert_eq!(w.init(&p, 0, WORKING).is_ok(), taken, "{entries} entries");
+    }
+}
+
+#[test]
+fn a_longer_account_of_token_2022_is_named_by_its_type() {
+    let mut w = World::new();
+    let metadata = mint_of("t22.mintPc");
+    // byte 165 of the mint says token account, or the mint ends between the two lengths
+    let mut wrong = metadata.clone();
+    wrong[165] = 2;
+    let p = with_mint(&mut w, &wrong);
+    assert!(w.init(&p, 0, WORKING).is_err(), "mint typed as an account");
+    let p = with_mint(&mut w, &metadata[..100]);
+    assert!(w.init(&p, 0, WORKING).is_err(), "mint of 100 bytes");
+    // the vault: of Token-2022 longer with type 2, of SPL Token exactly 165
+    let p = with_mint(&mut w, &metadata);
+    let price = w.init(&p, 0, WORKING).unwrap();
+    w.rest();
+    let vault = w.svm.get_account(&p.coin_vault).unwrap();
+    w.change(p.coin_vault, |a| {
+        a.data.resize(170, 0);
+        a.data[165] = 1;
+        a.lamports = 1_000_000_000;
+    });
+    assert!(w.refresh(price, &p, None).is_err(), "vault typed as a mint");
+    w.change(p.coin_vault, |a| a.data[165] = 2);
+    w.refresh(price, &p, None).unwrap();
+    w.svm.set_account(p.coin_vault, vault).unwrap();
+    w.change(p.pc_vault, |a| {
+        a.data.resize(170, 0);
+        a.data[165] = 2;
+        a.lamports = 1_000_000_000;
+    });
+    assert!(w.refresh(price, &p, None).is_err(), "a longer vault of SPL Token");
+    // the base mint is of the program that the pool names for its side
+    let mut w = World::new();
+    let p = with_mint(&mut w, &metadata);
+    w.change(p.coin_mint, |a| {
+        a.owner = TOKEN;
+        a.data.truncate(82);
+    });
+    assert!(w.init(&p, 0, WORKING).is_err(), "mint of the other token program");
+}

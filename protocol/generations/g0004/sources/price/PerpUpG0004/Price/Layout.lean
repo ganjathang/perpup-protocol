@@ -173,6 +173,19 @@ namespace Tok
   abbrev initialized : UInt64 := 45
 end Tok
 
+/-! ### Token-2022 beyond the base length
+
+A mint or token account with extensions is longer than 165 bytes and names its type at byte 165; the entries follow,
+each a `u16` type, a `u16` length and that many bytes. Type 0 ends them. -/
+namespace Ext
+  abbrev typeAt    : UInt64 := 165
+  abbrev entries   : UInt64 := 166
+  abbrev mint      : UInt8 := 1
+  abbrev account   : UInt8 := 2
+  /-- The type of `PermanentDelegate`: whoever it names may move or burn the mint's tokens in any account. -/
+  abbrev permanentDelegate : UInt64 := 12
+end Ext
+
 /-! ### A Pyth `PriceUpdateV2` with full verification -/
 namespace Pyth
   abbrev size        : UInt64 := 133

@@ -98,6 +98,14 @@ structure PoolSeen where
   Query.check (coin > owedCoin && pc > owedPc) errEmpty
   return ⟨coin - owedCoin, pc - owedPc, ← Query.word pool Pool.lpCount, ← Query.word lpMint Tok.supply⟩
 
+/-- A token account or mint of exactly `base` bytes, or a longer one of Token-2022 whose byte 165 names it as `type_`. -/
+@[inline] def checkShape (account : Fin n) (base : UInt64) (type_ : UInt8) (err : UInt64) : Query (Fin n) l Unit := do
+  let size ← Query.size account
+  let new ← keyEqConst (.owner account) Ids.TOKEN_2022
+  -- byte 0 stands in where there is no byte 165
+  let named ← Query.byte account (pick (size > Ext.typeAt) Ext.typeAt 0)
+  Query.check (size == base || (new && size > Ext.typeAt && named == type_)) err
+
 /-- A CPMM pool, checked like `readPool`. A vault is a token account of the program that the pool names for that side,
 SPL Token or Token-2022, and may be longer than 165 bytes. Each side is the vault's amount less the protocol's, the
 fund's and the creator's fees, which the pool holds for them. -/
@@ -118,6 +126,8 @@ fund's and the creator's fees, which the pool holds for them. -/
   let pcClassic ← keyEqConst (.owner pcVault) Ids.TOKEN
   let pcNew ← keyEqConst (.owner pcVault) Ids.TOKEN_2022
   Query.check (pcClassic || pcNew) errVault
+  checkShape coinVault Tok.accountSize Ext.account errVault
+  checkShape pcVault Tok.accountSize Ext.account errVault
   Query.check ((← Query.byte coinVault Tok.state) == 1) errVault
   Query.check ((← Query.byte pcVault Tok.state) == 1) errVault
   Query.check (← Query.same (.field coinVault 0) (.field pool Cpmm.mint0)) errVault
@@ -226,13 +236,51 @@ structure Head where
   let second ← Query.byte pool Cpmm.dec1
   return (pick cpmm first.toUInt64 coin, pick cpmm second.toUInt64 pc)
 
+/-! ### The extensions of a Token-2022 mint
+
+The data has no loop, so the entries are walked by a fixed number of steps without a branch. A step that is at the end
+(fewer than 4 bytes left, or type 0) stays there. -/
+
+/-- Where the walk stands once an entry of `PermanentDelegate` was passed: behind the end of every mint. -/
+abbrev PASSED : UInt64 := 0xFFFFFFFFFFFFFFFF
+
+/-- One step. The walk is the position of the next entry, or `PASSED`. A step that has nothing to read stays where it
+is. `size - 4` does not wrap: a mint has 82 bytes or more. -/
+@[inline] def walkStep (mint : Fin n) (size pos : UInt64) : Query (Fin n) l UInt64 := do
+  let inside : Bool := decide (pos <= size - (4 : UInt64))
+  let head := (← Query.tag mint (pick inside pos 0)).toUInt64
+  let kind : UInt64 := head &&& 0xFFFF
+  let live : UInt64 := pick (inside && kind != 0) 1 0
+  let next : UInt64 := pick (kind == Ext.permanentDelegate) PASSED (pos + (4 : UInt64) + (head >>> (16 : UInt64)))
+  Query.pure (pick (live != 0) next pos)
+
+/-- Four steps. Written with `do`, so that the steps nest to the right. -/
+@[inline] def walk4 (mint : Fin n) (size : UInt64) (w : UInt64) : Query (Fin n) l UInt64 := do
+  let a ← walkStep mint size w
+  let b ← walkStep mint size a
+  let c ← walkStep mint size b
+  walkStep mint size c
+
+/-- No permanent delegate: the mint has at most 8 entries and none of them is one. Each step is code, and 24 of them do
+not compile, so a mint with more entries is refused. -/
+@[inline] def checkNoDelegate (mint : Fin n) : Query (Fin n) l Unit := do
+  let size ← Query.size mint
+  let v ← walk4 mint size Ext.entries
+  let w ← walk4 mint size v
+  let more ← walkStep mint size w
+  -- no delegate, and one more step leaves the walk where it stands
+  Query.check (w != PASSED && more == w) errMint
+
 /-- The base mint is initialized and is a mint of SPL Token, 82 bytes; beside a CPMM pool it may be one of Token-2022. -/
 @[inline] def checkBaseMint (cpmm : Bool) (mint : Fin n) : Query (Fin n) l Unit := do
   let classic ← keyEqConst (.owner mint) Ids.TOKEN
-  let size ← Query.size mint
   let new ← keyEqConst (.owner mint) Ids.TOKEN_2022
-  Query.check ((classic && size == Tok.mintSize) || (cpmm && new)) errMint
+  Query.check (classic || (cpmm && new)) errMint
+  checkShape mint Tok.mintSize Ext.mint errMint
   Query.check ((← Query.byte mint Tok.initialized) == 1) errMint
+  -- The price of a CPMM pool is a ratio of vault balances: an issuer who can take from a vault could set it. The mint
+  -- beside a Raydium AMM v4 pool has the base length, where the walk has nothing to read.
+  checkNoDelegate mint
 
 /-- Accounts 1 to 4 are the pool's places, 6 the base mint; the other side of the pool is USDC. -/
 @[inline] def readInit (time : UInt64) : Query (Fin 7) 24 (Bound × PoolSeen) := do
@@ -249,6 +297,7 @@ structure Head where
   let pcUsdc ← pubkeyFieldEqConst 1 pcAt Ids.USDC
   Query.check ((isCoin && pcUsdc) || (isPc && coinUsdc)) errPair
   checkBaseMint cpmm 6
+  Query.check (!cpmm || (← Query.same (.owner 6) (.field 1 (pick isPc Cpmm.program1 Cpmm.program0)))) errMint
   let (coinDec, pcDec) ← decimalsOf cpmm 1
   let dec := pick isPc pcDec coinDec
   Query.check (pick isPc coinDec pcDec == 6) errMint
@@ -282,6 +331,7 @@ structure Head where
   let usdcIsPc ← pubkeyFieldEqConst 5 hopPcAt Ids.USDC
   Query.check ((solIsCoin && usdcIsPc) || (solIsPc && usdcIsCoin)) errPair
   checkBaseMint cpmm 10
+  Query.check (!cpmm || (← Query.same (.owner 10) (.field 1 (pick isPc Cpmm.program1 Cpmm.program0)))) errMint
   let (coinDec, pcDec) ← decimalsOf cpmm 1
   let dec := pick isPc pcDec coinDec
   Query.check (pick isPc coinDec pcDec == 9) errMint

@@ -115,15 +115,159 @@ theorem decimalsOf_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool : 
 /-- The base mint at `Init`: of SPL Token and 82 bytes, or, beside a CPMM pool, of Token-2022. -/
 def BaseMint {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (mint : Fin n) : Prop :=
   (x.acct mint).owner = Ids.TOKEN ∧ UInt64.ofNat (x.acct mint).data.size = 82 ∨
-  venue = Venue.raydiumCpmm ∧ (x.acct mint).owner = Ids.TOKEN_2022
+  venue = Venue.raydiumCpmm ∧ (x.acct mint).owner = Ids.TOKEN_2022 ∧ Shaped x mint 82 1
+
+/-- A base mint beside a CPMM pool is of the token program that the pool names for its side. -/
+def OfSide {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (pool mint : Fin n) : Prop :=
+  venue = Venue.raydiumCpmm → (x.acct mint).owner = byteArrayReadPubkey (x.acct pool).data
+    (if x.key mint = byteArrayReadPubkey (x.acct pool).data 200 then 264 else 232)
+
+/-! ### The extensions of a base mint -/
+
+/-- The types of the entries of a Token-2022 mint from byte `pos` on, at most `fuel` of them. An entry is a `u16` type, a
+`u16` length and that many bytes; fewer than 4 bytes or type 0 end them. -/
+def mintEntries (d : ByteArray) : Nat → UInt64 → List UInt64
+  | 0, _ => []
+  | fuel + 1, pos =>
+    let head : UInt64 := (byteArrayReadU32 d pos.toNat).toUInt64
+    if pos ≤ d.size.toUInt64 - 4 ∧ head &&& 0xFFFF ≠ 0 then
+      (head &&& 0xFFFF) :: mintEntries d fuel (pos + (4 : UInt64) + (head >>> (16 : UInt64)))
+    else []
+
+/-- What a step of the program's walk gives. -/
+def stepOf (d : ByteArray) (pos : UInt64) : UInt64 :=
+  let head : UInt64 := (byteArrayReadU32 d pos.toNat).toUInt64
+  if pos ≤ d.size.toUInt64 - 4 ∧ head &&& 0xFFFF ≠ 0 then
+    if head &&& 0xFFFF = 12 then PASSED else pos + (4 : UInt64) + (head >>> (16 : UInt64))
+  else pos
+
+def stepsOf (d : ByteArray) : Nat → UInt64 → UInt64
+  | 0, pos => pos
+  | k + 1, pos => stepsOf d k (stepOf d pos)
+
+theorem stepsOf_passed (d : ByteArray) (past : ¬ PASSED ≤ d.size.toUInt64 - 4) (k : Nat) :
+    stepsOf d k PASSED = PASSED := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    have : stepOf d PASSED = PASSED := by simp only [stepOf, past, false_and, ite_false]
+    rw [stepsOf, this, ih]
+
+/-- A walk that ends at a place which one more step does not leave has passed every entry, at most `k`, none of them a
+`PermanentDelegate`. -/
+theorem walk_complete (d : ByteArray) (past : ¬ PASSED ≤ d.size.toUInt64 - 4) (k : Nat) (pos : UInt64)
+    (alive : stepsOf d k pos ≠ PASSED) (still : stepOf d (stepsOf d k pos) = stepsOf d k pos) (fuel : Nat) :
+    12 ∉ mintEntries d fuel pos ∧ (mintEntries d fuel pos).length ≤ k := by
+  induction k generalizing pos fuel with
+  | zero =>
+    simp only [stepsOf] at alive still
+    cases fuel with
+    | zero => simp [mintEntries]
+    | succ fuel =>
+      simp only [mintEntries]
+      split
+      · rename_i live
+        exfalso
+        simp only [stepOf, ite_eq_left live] at still
+        split at still
+        · exact alive still.symm
+        · have len : ((byteArrayReadU32 d pos.toNat).toUInt64 >>> 16).toNat < 2 ^ 48 := by
+            rw [UInt64.toNat_shiftRight]
+            have := (byteArrayReadU32 d pos.toNat).toNat_lt
+            simp [Nat.shiftRight_eq_div_pow]
+            omega
+          have := congrArg UInt64.toNat still
+          simp only [UInt64.toNat_add, UInt64.reduceToNat] at this
+          have := pos.toNat_lt
+          omega
+      · simp
+  | succ k ih =>
+    cases fuel with
+    | zero => simp [mintEntries]
+    | succ fuel =>
+      simp only [mintEntries]
+      split
+      · rename_i live
+        rw [stepsOf] at alive still
+        by_cases delegate : (byteArrayReadU32 d pos.toNat).toUInt64 &&& 0xFFFF = 12
+        · have : stepOf d pos = PASSED := by rw [stepOf]; simp only [ite_eq_left live, ite_eq_left delegate]
+          exact absurd (by rw [this, stepsOf_passed d past]) alive
+        · have next : stepOf d pos = pos + (4 : UInt64) + ((byteArrayReadU32 d pos.toNat).toUInt64 >>> (16 : UInt64)) := by
+            rw [stepOf]; simp only [ite_eq_left live, ite_eq_right delegate]
+          rw [next] at alive still
+          obtain ⟨absent, short⟩ := ih _ alive still fuel
+          refine ⟨?_, by simpa using short⟩
+          simp only [List.mem_cons, not_or]
+          exact ⟨fun h => delegate h.symm, absent⟩
+      · simp
+
+theorem walkStep_ok {n l : Nat} {x : Inputs (Fin n)} {mint : Fin n} {pos r : UInt64}
+    (h : (walkStep (l := l) mint (x.acct mint).data.size.toUInt64 pos).eval x = .ok r) :
+    r = stepOf (x.acct mint).data pos := by
+  unfold walkStep at h
+  query_ok [Query.tag, pick] at h
+  change Except.ok _ = Except.ok r at h
+  obtain rfl := Except.ok.inj h
+  unfold stepOf
+  by_cases fits : pos ≤ (x.acct mint).data.size.toUInt64 - 4 <;>
+    simp [fits, Ext.permanentDelegate] <;> split <;> simp_all
+
+theorem walk4_ok {n l : Nat} {x : Inputs (Fin n)} {mint : Fin n} {pos r : UInt64}
+    (h : (walk4 (l := l) mint (x.acct mint).data.size.toUInt64 pos).eval x = .ok r) :
+    r = stepsOf (x.acct mint).data 4 pos := by
+  unfold walk4 at h
+  query_ok [Query.size] at h
+  obtain ⟨a, ha, b, hb, c, hc, hr⟩ := h
+  rw [walkStep_ok hr, walkStep_ok hc, walkStep_ok hb, walkStep_ok ha]
+  rfl
+
+/-- No entry of the mint is a `PermanentDelegate`, and it has at most 8. -/
+def NoDelegate (d : ByteArray) : Prop := ∀ fuel, 12 ∉ mintEntries d fuel 166 ∧ (mintEntries d fuel 166).length ≤ 8
+
+/-- **No permanent delegate** behind an accepted walk. -/
+theorem checkNoDelegate_ok {n l : Nat} {x : Inputs (Fin n)} {mint : Fin n} {u : Unit}
+    (h : (checkNoDelegate (l := l) mint).eval x = .ok u)
+    (past : ¬ PASSED ≤ (x.acct mint).data.size.toUInt64 - 4) : NoDelegate (x.acct mint).data := by
+  intro fuel
+  unfold checkNoDelegate at h
+  query_ok [Query.size] at h
+  obtain ⟨v, hv, w, hw, more, hmore, ok⟩ := h
+  have first := walk4_ok hv
+  have second := walk4_ok hw
+  have last := walkStep_ok hmore
+  have eight : w = stepsOf (x.acct mint).data 8 166 := by rw [second, first]; rfl
+  have checked : w ≠ PASSED ∧ more = w := by simpa using ok
+  refine walk_complete _ past 8 166 ?_ ?_ fuel
+  · rw [← eight]; exact checked.1
+  · rw [← eight, ← last]; exact checked.2
 
 theorem checkBaseMint_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {mint : Fin n} {u : Unit}
     (h : (checkBaseMint (l := l) (venue == Venue.raydiumCpmm) mint).eval x = .ok u) :
-    BaseMint x venue mint ∧ byteArrayRead (x.acct mint).data 45 = 1 := by
+    BaseMint x venue mint ∧ byteArrayRead (x.acct mint).data 45 = 1 ∧ NoDelegate (x.acct mint).data := by
   unfold checkBaseMint at h
-  query_ok [keyEqConst, Query.size] at h
-  obtain ⟨which, state⟩ := h
-  refine ⟨which.imp id fun h => ⟨by simpa using h.1, h.2⟩, state⟩
+  query_ok [keyEqConst, checkShape, Query.size] at h
+  obtain ⟨which, shape, state, walked⟩ := h
+  have past : ¬ PASSED ≤ (x.acct mint).data.size.toUInt64 - 4 := by
+    intro le
+    change PASSED ≤ UInt64.ofNat (x.acct mint).data.size - 4 at le
+    have three : UInt64.ofNat (x.acct mint).data.size = 3 := by
+      generalize UInt64.ofNat (x.acct mint).data.size = size at le
+      have top : size - 4 = PASSED := UInt64.le_antisymm (UInt64.le_iff_toNat_le.mpr (by
+        have := (size - 4).toNat_lt
+        have : PASSED.toNat = 18446744073709551615 := by decide
+        omega)) le
+      have := congrArg (· + 4) top
+      rw [show (3 : UInt64) = PASSED + 4 by decide]
+      simpa using this
+    simp only [three] at shape
+    rcases shape with size | longer
+    · exact absurd size (by decide)
+    · exact absurd longer.1.2 (by decide)
+  refine ⟨?_, state, checkNoDelegate_ok walked past⟩
+  rcases which with classic | ⟨cpmm, new⟩
+  · refine .inl ⟨classic, shape.elim id fun longer => absurd (classic.symm.trans longer.1.1) (by decide)⟩
+  · exact .inr ⟨by simpa using cpmm, new, shape.imp id fun longer =>
+      ⟨longer.1.1, longer.1.2, by simpa [pick, longer.1.2, Ext.typeAt] using longer.2⟩⟩
 
 /-- What the accounts of `Init` are: a pool of the venue that the data names, with
 its own vaults and LP mint, whose two mints are the base mint, account `mint`, and `quote`. `b` names them and holds the
@@ -136,6 +280,8 @@ structure FirstPool {n : Nat} (x : Inputs (Fin (n + 7))) (baseMint : Fin (n + 7)
   mint : b.mint = x.key baseMint
   mintProgram : BaseMint x b.venue baseMint
   mintState : byteArrayRead (x.acct baseMint).data 45 = 1
+  noDelegate : NoDelegate (x.acct baseMint).data
+  ofSide : OfSide x b.venue 1 baseMint
   sides : Sides b.venue (x.acct 1).data (x.key baseMint) quote flag b.dec quoteDec
   decimals : (byteArrayRead (x.acct baseMint).data 44).toUInt64 = b.dec
   exponent : exponentFits b.dec (biasedWord b.unitByte) = true
@@ -147,14 +293,22 @@ theorem readInit_ok {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {time : UInt
   rw [Query.query_bind] at h
   obtain ⟨⟨head, params⟩, data, h⟩ := h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨one, q, pool, pair, baseMint, d, decs, other, dec, fits, same⟩ := h
+  obtain ⟨one, q, pool, pair, baseMint, owned, d, decs, other, dec, fits, same⟩ := h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-  obtain ⟨program, state⟩ := checkBaseMint_ok baseMint
+  obtain ⟨program, state, free⟩ := checkBaseMint_ok baseMint
   obtain rfl := decimalsOf_ok decs
   simp only [firstMint_picked, secondMint_picked] at pair other dec fits ⊢
   have asked := initData_ok data
   rw [one] at asked
-  refine ⟨⟨asked, readVenue_ok pool, by trivial, by trivial, program, state, ?_, dec, fits⟩, by trivial, by trivial, by trivial⟩
+  have ofSide : OfSide x head.venue 1 6 := by
+    intro is
+    rcases owned with other | same
+    · simp [is] at other
+    · simp only [is, pick, BEq.rfl, ite_true] at same
+      by_cases pc : x.key 6 = byteArrayReadPubkey (x.acct 1).data 200
+      · rw [ite_eq_left pc]; simpa [pc, Cpmm.mint1, Cpmm.program1] using same
+      · rw [ite_eq_right pc]; simpa [pc, Cpmm.mint1, Cpmm.program0] using same
+  refine ⟨⟨asked, readVenue_ok pool, by trivial, by trivial, program, state, free, ofSide, ?_, dec, fits⟩, by trivial, by trivial, by trivial⟩
   exact sides pair other
 
 theorem flag_up (c : Bool) : pick c 2 0 = pick c 1 0 <<< 1 := by
@@ -170,11 +324,11 @@ theorem readInitHop_ok {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {time 
   rw [Query.query_bind] at h
   obtain ⟨⟨head, params⟩, data, h⟩ := h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨p', pool, q', hopPool, pair, ⟨notUsdc, notSol⟩, hopPair, baseMint, d, decs, other, e, hopDecs,
+  obtain ⟨p', pool, q', hopPool, pair, ⟨notUsdc, notSol⟩, hopPair, baseMint, owned, d, decs, other, e, hopDecs,
     ⟨hopDec, hopOther⟩, dec, fits, same⟩ := h
   obtain ⟨rfl, both⟩ := Prod.mk.inj same
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
-  obtain ⟨program, state⟩ := checkBaseMint_ok baseMint
+  obtain ⟨program, state, free⟩ := checkBaseMint_ok baseMint
   obtain rfl := decimalsOf_ok decs
   obtain rfl := decimalsOf_ok hopDecs
   simp only [firstMint_picked, secondMint_picked] at pair hopPair other hopDec hopOther dec fits ⊢
@@ -184,7 +338,15 @@ theorem readInitHop_ok {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {time 
     (hopPair.imp (fun h => ⟨h.1.symm, h.2⟩) (fun h => ⟨h.1.symm, h.2⟩)) (turn _ ▸ hopOther)
   rw [turn, show pick (decide (secondMint head.hopVenue (x.acct 5).data = Ids.WSOL))
     (secondDec head.hopVenue (x.acct 5).data) (firstDec head.hopVenue (x.acct 5).data) = 9 from hopDec] at hop
-  refine ⟨_, _, ⟨initData_ok data, readVenue_ok pool, by trivial, by trivial, program, state, sides pair other, dec, fits⟩,
+  have ofSide : OfSide x head.venue 1 10 := by
+    intro is
+    rcases owned with other | same
+    · simp [is] at other
+    · simp only [is, pick, BEq.rfl, ite_true] at same
+      by_cases pc : x.key 10 = byteArrayReadPubkey (x.acct 1).data 200
+      · rw [ite_eq_left pc]; simpa [pc, Cpmm.mint1, Cpmm.program1] using same
+      · rw [ite_eq_right pc]; simpa [pc, Cpmm.mint1, Cpmm.program0] using same
+  refine ⟨_, _, ⟨initData_ok data, readVenue_ok pool, by trivial, by trivial, program, state, free, ofSide, sides pair other, dec, fits⟩,
     readVenue_ok hopPool, hop, ?_, by trivial, by trivial, by simpa using notUsdc, by simpa using notSol⟩
   · exact congrArg (_ ||| ·) (flag_up _)
 
