@@ -71,12 +71,13 @@ the spaced samples and 248 the slots that they cover, so that a page or a consum
 | 73, 81, 93, 125, 208 | price, confidence, publish time, posted slot, signed slot: where the FEED has them |
 | 12, 248 | spaced samples of the run, slots they cover |
 | 240, 280, 296 | gap, samples since the flag was lost, settled |
+| 224 | the last look: `slot << 16`, and its distance from `M` in basis points, rounded up, at most 65,535. Written at every look, unlike the gap (240), which is that of the last sample; the matcher's `CheckMark` asks for a look of its own slot. 0 for Pyth |
 | 256, 264 | net quote reserve in USDC millionths of the first pool and of the hop pool (0 with one pool) |
 | 272, 274 | burned share of each pool's LP count in basis points: `(LP count - LP mint supply) / LP count` |
 
 Reserves and shares are written at every look. **They are spot values: a change of the pool inside one transaction
-shows in them.** A consumer that sizes a market from them needs its own smoothing. 216 and 224, the FEED's two depths,
-are 0, so that a reader of those finds none. A Pyth source has 0 in gap, reserves and shares.
+shows in them.** A consumer that sizes a market from them needs its own smoothing. 216, the FEED's first depth,
+is 0, so that a reader of those finds none. A Pyth source has 0 in gap, look, reserves and shares.
 
 No size rule and no loss limit is in this program.
 

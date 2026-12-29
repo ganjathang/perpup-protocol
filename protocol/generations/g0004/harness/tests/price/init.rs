@@ -27,7 +27,9 @@ fn a_real_sol_usdc_pool() {
     assert_eq!((s.price, s.publish_time, s.run, s.seeded), (0, 0, 0, false));
     assert_eq!((s.pending, s.pending_slot, s.reserve, s.hop_reserve), (s.mark, w.slot, pc - owed.1, 0));
     // the FEED's two depths stay empty, and nothing is settled yet
-    assert_eq!((word(&d, 216), word(&d, 224), s.settled, s.gap), (0, 0, 0, 0));
+    assert_eq!((word(&d, 216), s.settled, s.gap), (0, 0, 0));
+    // the first look is at M
+    assert_eq!((word(&d, 224) >> 16, word(&d, 224) & 0xFFFF), (w.slot, 0));
     // about 0.01% of the LP count is burned
     assert_eq!(s.burned, 1);
     assert_eq!(&d[41..73], WSOL.as_ref());

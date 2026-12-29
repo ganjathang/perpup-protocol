@@ -33,7 +33,8 @@ that none of them reads hold the state and the parameters. Fields marked (A) are
 | 168 | 32 | hop pool, or the Pyth feed id |
 | 200 | 8 | observed slot |
 | 208 | 8 | signed slot |
-| 216 | 16 | 0: the FEED's two depths, so that a reader of those finds none |
+| 216 | 8 | 0: the FEED's first depth, so that a reader of the two finds none |
+| 224 | 8 | the last look: its slot << 16, and in the low 16 bits its distance from `M` in basis points, rounded up, at most 65,535. 0 for Pyth |
 | 232 | 1 | unit, a signed byte |
 | 240 | 8 | gap: the last sample's distance from `M`, not capped, in units of the price |
 | 248 | 8 | the slots that the `run` samples cover |
@@ -83,6 +84,7 @@ namespace Off
   abbrev maxAge      : UInt64 := 109
   abbrev confLimit   : UInt64 := 117
   abbrev gap         : UInt64 := 240
+  abbrev look        : UInt64 := 224
   abbrev span        : UInt64 := 248
   abbrev reserve     : UInt64 := 256
   abbrev hopReserve  : UInt64 := 264

@@ -45,6 +45,31 @@ impl Coin {
 
 const SMALL: Params = Params { n_min: 2, n_init: 3, ..WORKING };
 
+/// The word of the last look: its slot, and its distance from `M` in basis points.
+fn look(c: &Coin) -> (u64, u64) {
+    let word = word(&c.w.data(c.price), 224);
+    (word >> 16, word & 0xFFFF)
+}
+
+#[test]
+fn every_look_publishes_its_own_distance_from_m() {
+    let mut c = Coin::new(SMALL);
+    // no sample: the pending look is at M and the published gap is 0, the look shows the pool anyway
+    let s = c.look_at(1, 0, 2 * P);
+    assert_eq!((s.gap, s.mark, look(&c)), (0, P, (c.w.slot, 10_000)));
+    // below M, rounded up
+    c.look_at(1, 0, P - 1);
+    assert_eq!(look(&c), (c.w.slot, 1));
+    // a sample the cap cuts: the distance is from M after the look
+    let s = c.sample(3 * P);
+    assert_eq!(look(&c), (c.w.slot, (3 * P - s.mark) * 10_000 / s.mark + u64::from((3 * P - s.mark) * 10_000 % s.mark != 0)));
+    // farther than the field holds
+    c.look_at(1, 0, 100 * P);
+    assert_eq!(look(&c), (c.w.slot, 0xFFFF));
+    c.look_at(1, 0, c.w.seen(c.price).mark);
+    assert_eq!(look(&c), (c.w.slot, 0));
+}
+
 #[test]
 fn a_look_before_the_rest_moves_only_the_value_towards_m() {
     let mut c = Coin::new(SMALL);

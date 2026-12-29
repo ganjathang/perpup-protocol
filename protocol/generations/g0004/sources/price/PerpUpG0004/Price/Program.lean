@@ -36,6 +36,8 @@ A **look** is a `Refresh`. The rule, with `M` the follower, a pending look (valu
 4. Published when `run >= nMin`, and before the account is seeded never: it is seeded by `nInit` samples in a row
    none of which the cap cut.
 5. Every look writes the flag "settled" and what goes with it (`Constants.lean`). Publication does not depend on it.
+6. Every look writes its slot and its own distance from `M` (224): the pool as this look saw it, whatever the sampling
+   did with it. The matcher asks for both.
 -/
 set_option autoImplicit false
 
@@ -212,6 +214,7 @@ structure Bound where
   Writes.put Off.mark b.look.spot <|
   Writes.put Off.pending b.look.spot <|
   Writes.put Off.pendingSlot slot <|
+  Writes.put Off.look (slot <<< 16) <|
   Writes.put Off.level 1 <|
   putPubkey Off.feedId b.mint <|
   Writes.put Off.exponent EXPONENT_E6 <|
@@ -280,7 +283,7 @@ structure State where
 structure Step where
   (state mark pending pendingSlot pendingTime : UInt64)
   (price conf publishTime postedSlot obsSlot signedSlot gap span calm settled : UInt64)
-  (reserve hopReserve burnedBps : UInt64)
+  (reserve hopReserve burnedBps look : UInt64)
 
 /-- One look `x` at `slot` and `time`: the rules above. -/
 @[inline] def step (s : State) (x : Looked) (slot time : UInt64) : Query.Scalar Step := do
@@ -327,7 +330,7 @@ structure Step where
   return ⟨state, mark, pending, pendingSlot, pendingTime, pick (publish != 0) mark s.price,
     pick (publish != 0) conf s.conf, pick (publish != 0) time s.publishTime, pick (publish != 0) slot s.postedSlot,
     pick (publish != 0) slot s.obsSlot, pick (publish != 0) slot s.signedSlot, gap, span, calm, settled,
-    x.reserve, x.hopReserve, x.burnedBps⟩
+    x.reserve, x.hopReserve, x.burnedBps, lookWord spot mark slot⟩
 
 @[inline] def stepWrites (r : Step) : Writes :=
   Writes.put Off.state r.state <|
@@ -348,6 +351,7 @@ structure Step where
   Writes.put Off.burned r.burnedBps <|
   Writes.put Off.calm r.calm <|
   Writes.put Off.settled r.settled <|
+  Writes.put Off.look r.look <|
   Writes.nil
 
 /-- A price account of this program. -/

@@ -65,6 +65,12 @@ abbrev UNIT_HIGHEST : UInt64 := 146 -- 18
   let a := if gap < low then low else gap
   if a > high then high else a
 
+/-- The word of a look: its slot, and how far it was from `M` in basis points of `M`, rounded up and at most 65,535.
+    Not capped by the sampling rule. `M` is at least `MIN_PRICE` and both are at most `MAX_PRICE`. -/
+@[noinline] def lookWord (spot mark slot : UInt64) : UInt64 :=
+  let bps := (distance spot mark * BPS + (mark - 1)) / mark
+  (slot <<< 16) ||| (if bps > 0xFFFF then 0xFFFF else bps)
+
 /-! The decisions of a look are words, 1 or 0: a `Bool` that several writes depend on does not compile. -/
 
 /-- The run ended: more than `gapSlots` since the pending look. -/
