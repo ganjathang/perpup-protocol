@@ -3,37 +3,32 @@
 
 // The closes of one portfolio in several markets, one for each coin's configuration. All that only reduce their pool share
 // one packet; each that adds to its pool has its own. Every packet carries its own assertions.
-import {compileLegacy} from '../../../../client/lib/solana.mjs';
 import {exitInstructions} from './exits.mjs';
-import {pack} from './bytes.mjs';
+import {fits} from './packet.mjs';
 import {again} from './reads.mjs';
 
-/** The most bytes of a signed transaction: one signature ahead of the message. */
-const PACKET_BYTES = 1232;
-const SIGNATURE_BYTES = 65;
-const NO_BLOCKHASH = '1'.repeat(32);
-const BUDGET = {programId: 'ComputeBudget111111111111111111111111111111', keys: [], data: pack(['u8', 2], ['u32', 1_400_000])};
-
-const fits = (instructions, wallet) => {
-  try {
-    return compileLegacy([BUDGET, ...instructions], wallet, NO_BLOCKHASH).message.length + SIGNATURE_BYTES <= PACKET_BYTES;
-  } catch {
-    return false;
-  }
-};
 const once = instructions => [...new Map(instructions.map(ix => [JSON.stringify([ix.programId, ix.keys, ix.data.toString('hex')]), ix])).values()];
 
 /**
- * `[{sites, instructions, closesNothing?}]` for the whole position in each of `sites`, the price limit of `sites[i]` in
- * `limits[i]`. The packets are sent in this order: each names the positions that are left once those before it have
+ * `{packets, open}` for the whole position in each of `sites`, the price limit of `sites[i]` in `limits[i]`. A packet is
+ * `{closes: [{site, market, limit}], instructions, closesNothing?}`; `open` names the markets without a position, which
+ * get none. The packets are sent in this order: each names the positions that are left once those before it have
  * landed; where one does not land, the rest is asked again. A close that does not fit beside the others, or that the
  * node does not take there, has its own packet.
  */
 export async function closePackets(sites, node, wallet, {portfolio, limits}) {
   const built = [];
+  const none = [];
   for (const [i, site] of sites.entries()) {
-    built.push({site, ix: await again(node, () => exitInstructions(site, node, wallet, 'close', {portfolio, limit: limits[i]}))});
+    try {
+      const ix = await again(node, () => exitInstructions(site, node, wallet, 'close', {portfolio, limit: limits[i]}));
+      built.push({site, ix, market: ix.market, limit: limits[i]});
+    } catch (error) {
+      if (!error.noPosition) throw error;
+      none.push({site, market: error.market, error});
+    }
   }
+  if (!built.length) throw none[0].error;
   // A packet of closes, after the positions in `gone` were closed by packets before it.
   const packet = (parts, gone) => {
     const closed = new Set(gone);
@@ -63,8 +58,9 @@ export async function closePackets(sites, node, wallet, {portfolio, limits}) {
     if (!parts.length) continue;
     const [{ix}] = parts;
     const {instructions, closed} = ix.body ? packet(parts, gone) : {instructions: [...ix], closed: gone};
-    packets.push({sites: parts.map(({site}) => site), instructions, ...(ix.closesNothing && {closesNothing: ix.closesNothing})});
+    packets.push({closes: parts.map(({site, market, limit}) => ({site, market, limit})), instructions,
+      ...(ix.closesNothing && {closesNothing: ix.closesNothing})});
     gone = closed;
   }
-  return packets;
+  return {packets, open: none.map(({site, market}) => ({site, market}))};
 }

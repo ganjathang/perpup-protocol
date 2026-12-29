@@ -143,7 +143,7 @@ const WRAPPER = {
     return step('asks to redeem', {coin: site.mint, pool: key(1), market: key(2), ...await redemptionFields(limits, quoteRedemption),
       from: key(5), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 18), request: key(4)});
   },
-  17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0)}),
+  17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0), market: key(1)}),
   25: ({key}) => step('brings the market to the price of this slot', {market: key(0)}),
   21: async ({site, node, key, released, marketState, quoteRedemption, quoteDeposit}) => {
     const at = released ? 14 : 13;

@@ -16,7 +16,8 @@ import {sale} from './curve-sale.mjs';
 import {isCurrent, selectMarket} from './markets.mjs';
 import {POOL_COMMANDS, depositPreview, redemptionPreview} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
-import {need} from './refreshed.mjs';
+import {fits} from './packet.mjs';
+import {need, refusal} from './refreshed.mjs';
 import {RELEASED} from './lines.mjs';
 import {releasedInstructions} from './released.mjs';
 import {describe} from './summary.mjs';
@@ -177,6 +178,7 @@ async function build(site, node, wallet, command, args) {
   const mints = [site.quoteMint, ...(curve ? [curve.shareMint] : [])].filter(mint => named.has(tokenAccountOf(wallet, mint)));
   const existing = await node.load(mints.map(mint => tokenAccountOf(wallet, mint)));
   const instructions = [...mints.filter((_, i) => !existing[i]).map(mint => createTokenAccount(wallet, mint)), ...built];
+  if (!fits(instructions, wallet)) throw refusal('the transaction does not fit in 1232 bytes: nothing is sent');
   const market = pool ?? released?.context;
   const scope = {coin: site.mint, ...(curve ? {curve: curve.key} : {dex: site.dex}),
     ...(market && {pool: market.pool, market: market.market})};

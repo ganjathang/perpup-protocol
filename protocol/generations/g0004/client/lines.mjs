@@ -14,7 +14,7 @@ import {SIDE, SIZE, readMarket, readPortfolio} from './core-accounts.mjs';
 import * as core from './instructions/core.mjs';
 import * as lp from './instructions/lp.mjs';
 import {checkMark} from './matcher.mjs';
-import {afterFill, holding} from './portfolio-assert.mjs';
+import {afterFills, holding} from './portfolio-assert.mjs';
 import {releasedAfter, releasedFill} from './released-fill.mjs';
 
 const STALE_FEED = 300;
@@ -63,11 +63,11 @@ export const CURRENT = {
     return [checkMark({program: site.matcherProgram, context: pool.matcherContext, portfolio: pool.portfolio,
       market: pool.market, adapter: pool.adapterState, price: pool.price})];
   },
-  /** What a full fill leaves, known before the trade. */
+  /** A refusal whose words say more than its code. */
   declines: () => null,
   /** What a full fill leaves, known before the trade. The pool of this line says itself what it cannot take. */
   plan(node, pool, {state, before, theirs, order}) {
-    const expected = afterFill(state, before, theirs, order);
+    const expected = afterFills(state, before, theirs, order, this.fills(theirs, order));
     if (!expected) throw new Error('Core cannot count this fill');
     return {expected, most: null};
   },

@@ -92,6 +92,8 @@ export async function withJournal(path, identity, work, {write = writeSync} = {}
       path,
       unresolved: () => [...packets.values()].filter(packet => !TERMINAL.has(packet.status)),
       has: signature => packets.has(signature),
+      /** Every packet of the command that has landed, the oldest first. */
+      allLanded: command => [...packets.values()].filter(packet => packet.status === 'landed' && packet.command === command),
       /** The latest packet of the same command with the same arguments that has landed, if there is one. */
       landed: (command, args) => [...packets.values()].findLast(packet => packet.status === 'landed' && packet.command === command
         && JSON.stringify(packet.args) === JSON.stringify(args)),

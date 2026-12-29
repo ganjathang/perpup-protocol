@@ -4,6 +4,7 @@
 // A portfolio with its positions, and what Core's refresh makes of it: the node is asked to simulate, so that an amount
 // is that of the state after the refresh, and a refusal is known before anything is signed.
 import {lineOf} from './lines.mjs';
+import {TOO_LARGE, fits} from './packet.mjs';
 import {priceSteps} from './price-steps.mjs';
 import {present} from './reads.mjs';
 
@@ -13,7 +14,8 @@ export const CORE_INSOLVENT = 107;
 /** Why a refresh that was refused forbids what a command would do. */
 export const unrefreshed = code => (code === CORE_INSOLVENT
   ? 'Core refuses the refresh (107): the position cannot bear its loss'
-  : `the refresh could not be simulated (${code}): nothing about the amounts is known, ask again`);
+  : code === TOO_LARGE ? 'the refresh does not fit in one transaction: nothing about the amounts is known'
+    : `the refresh could not be simulated (${code}): nothing about the amounts is known, ask again`);
 
 /** What the programs would refuse, told apart from a node that fails or a state that cannot be read. */
 export const refusal = (message, more) => Object.assign(new Error(message), {refused: true, ...more});
@@ -82,17 +84,23 @@ export async function pricesFor(site, node, wallet, portfolios, own) {
 /**
  * Simulates `rest` behind the price steps, then behind the source's own step alone, then alone, and gives the first that
  * the node takes as `{prefix, code, accounts}`, else the first of all. A market that was cranked in this slot keeps its
- * mark, so a newer look or record would leave the price account or the Adapter apart from it.
+ * mark, so a newer look or record would leave the price account or the Adapter apart from it. `whole` is what would be
+ * signed behind the price steps, where that is more than is simulated: a form that does not fit with it is left out, and
+ * `oversized` says so where no other one passes.
  */
-export async function behindPrices(site, node, wallet, steps, rest, addresses = []) {
+export async function behindPrices(site, node, wallet, steps, rest, addresses = [], whole = rest) {
   const look = steps.filter(ix => ix.programId !== site.adapterProgram && ix.programId !== site.wrapper);
-  let first;
+  let first, oversized = false;
   for (const prefix of [steps, look, []].filter((prefix, i, all) => !i || prefix.length < all[i - 1].length)) {
+    if (!fits([...prefix, ...whole], wallet)) {
+      oversized = true;
+      continue;
+    }
     const tried = {prefix, ...await node.simulate([...prefix, ...rest], wallet, addresses)};
     if (tried.code === null) return tried;
     first ??= tried;
   }
-  return first;
+  return oversized ? {...(first ?? {prefix: [], code: TOO_LARGE, accounts: []}), oversized} : first;
 }
 
 /** `rest` with what of the price steps the node takes ahead of it, or a plain refusal where it takes neither. */
@@ -100,6 +108,7 @@ export async function withPrices(site, node, wallet, steps, rest, old) {
   if (!steps.length && !old) return rest;
   const {prefix, code} = await behindPrices(site, node, wallet, steps, rest);
   if (code === null) return [...prefix, ...rest];
+  if (code === TOO_LARGE) throw refusal('the transaction does not fit in 1232 bytes');
   throw refusal(old ?? `the node refuses this now (${code}), with and without a new price`);
 }
 

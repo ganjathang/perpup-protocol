@@ -17,6 +17,9 @@ function marketOf(found) {
   return pool.market;
 }
 
+/** Core's highest price: a buy limited by it is not limited. */
+const ANY_PRICE = 1_000_000_000_000n;
+
 /** A refusal that a newer price can lift. */
 const forNow = (message, more) => refusal(message, {forNow: true, ...more});
 
@@ -29,7 +32,8 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const market = marketOf(found);
   const {pool} = found;
   const taker = await portfolioOf(site, node, portfolio, wallet);
-  const leg = need(taker.legs.find(l => l.market === market && l.side !== 0), 'there is no position in this market');
+  const leg = taker.legs.find(l => l.market === market && l.side !== 0);
+  if (!leg) throw Object.assign(new Error('there is no position in this market'), {noPosition: true, market});
   const maker = await portfolioOf(site, node, pool.portfolio);
   const addresses = [portfolio, pool.portfolio, market];
   const buys = leg.side === 2;
@@ -66,23 +70,37 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   }
   const parts = line.fills(theirHolding, {buys, quantity});
   const takerWithout = closed => ({...taker, legs: taker.legs.filter(l => !closed.has(l.market))});
-  const trades = closed => parts.map(part => line.trade(site, pool, {wallet, market, buys, quantity: part, limit, mode,
-    taker: takerWithout(closed)}));
+  const trades = (closed, worst = limit) => parts.map(part => line.trade(site, pool, {wallet, market, buys, quantity: part,
+    limit: worst, mode, taker: takerWithout(closed)}));
   const refreshes = closed => [...refresh(site, maker), ...refresh(site, takerWithout(closed))];
   const fresh = refreshes(new Set());
-  const tried = await behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set())], [portfolio]);
+  const assert = (mask, values) => line.assert(pool, portfolio, mask, values);
+  const without = (closed, worst) => [assert(AROUND_TRADE.before, before), ...trades(closed, worst),
+    assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
+  const tryAt = worst => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio],
+    [...check, ...fresh, ...without(new Set(), worst)]);
+  const tried = await tryAt(limit);
   const steps = [...tried.prefix, ...check];
   if (tried.code !== null) {
+    if (tried.oversized) {
+      throw refusal('this close does not fit in one transaction with the price it needs: send `price`, then `close` again'
+        + (parts.length > 1 ? `, or close no more than ${parts[0]} contracts (--amount)` : ''));
+    }
+    // The same order at any price tells whether the named limit alone stands in the way. It is only simulated.
+    if ((await tryAt(buys ? ANY_PRICE : 1n)).code === null) {
+      throw refusal(`your price limit of ${limit} refuses this close: the pool ${buys ? 'asks more' : 'pays less'} now. `
+        + 'Nothing is sent and the limit stays as you named it: name another --limit, or wait');
+    }
     throw forNow(old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`, parts.length > 1 ? {takes: parts[0]} : undefined);
   }
   const simulated = need(tried.accounts[0], 'the simulated trade shows no portfolio');
   const after = line.holding(portfolioAfter(site, {owner: site.core, data: simulated}), state, market, site.dex);
   if (after.side !== expected.side || after.quantity !== expected.quantity) {
     const takes = before.effective - after.effective;
+    // Never more than was asked for.
+    if (takes <= 0n || takes >= quantity) throw refusal('the trade does not come out as told: nothing is signed, ask again');
     throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});
   }
-  const assert = (mask, values) => line.assert(pool, portfolio, mask, values);
-  const without = closed => [assert(AROUND_TRADE.before, before), ...trades(closed), assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
   return Object.assign([...steps, ...fresh, ...without(new Set())],
     {market, steps, refreshes, body: without, clears: expected.side === SIDE.none});
 }
@@ -107,7 +125,7 @@ async function close(site, node, wallet, args, found) {
     // With no price that the programs take, only a new observation of the source brings one.
     const observes = steps.some(ix => ix.programId !== site.adapterProgram && ix.programId !== site.wrapper);
     if (!steps.length || (old && !observes) || (await node.simulate(steps, wallet, [])).code !== null) throw error;
-    return Object.assign([...steps], {closesNothing: `nothing is closed by this transaction, it only brings the price forward: `
+    return Object.assign([...steps], {market: marketOf(found), closesNothing: `nothing is closed by this transaction, it only brings the price forward: `
       + `${error.message}. Send it, then send \`close\` again`});
   }
 }

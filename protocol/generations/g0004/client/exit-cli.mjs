@@ -9,13 +9,14 @@ import {readFileSync, realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {Connection, Keypair, decodeBase58, encodeBase58, simulate} from '../../../../client/lib/solana.mjs';
-import {CLOCK_SYSVAR, COMPUTE_BUDGET_PROGRAM, curveAddresses} from './addresses.mjs';
+import {CLOCK_SYSVAR, curveAddresses} from './addresses.mjs';
 import {isKey, pack} from './bytes.mjs';
 import {LAYOUT_LINES} from './deployments.mjs';
 import {closePackets} from './close-all.mjs';
 import {COMMANDS, OPTIONS, requireNamedMarket, siteForCommand, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
 import {marketsOf, selectMarket} from './markets.mjs';
+import {TOO_LARGE, UNITS, computeLimit, fits} from './packet.mjs';
 import {offerOfSite} from './site.mjs';
 import {describe} from './summary.mjs';
 import {TERM_NAMES, checkTerm} from './offer.mjs';
@@ -128,8 +129,6 @@ function actionOf(command, site, values) {
     ...OPTIONS[command].filter(name => values[name] !== undefined).map(name => [name, same(name)])]);
 }
 
-const computeLimit = units => ({programId: COMPUTE_BUDGET_PROGRAM, keys: [], data: pack(['u8', 2], ['u32', units])});
-const UNITS = 1_400_000;
 /** The host of an address, which is all of it that is printed: a path or a query can carry a key. */
 const hostOf = url => (URL.canParse(url) ? new URL(url).host : 'the address given with --rpc');
 
@@ -158,8 +157,9 @@ export function nodeOf(connection, {note = console.error, budget = publicRpcBudg
       const {data: bytes} = present(await connection.getAccountInfo(CLOCK_SYSVAR), 'the clock of the cluster');
       return {slot: bytes.readBigUInt64LE(0), now: bytes.readBigInt64LE(32)};
     },
-    simulate: async (instructions, payer, addresses) =>
-      simulate(connection, [computeLimit(UNITS), ...instructions], {publicKey: payer}, [], {addresses}),
+    simulate: async (instructions, payer, addresses) => (fits(instructions, payer)
+      ? simulate(connection, [computeLimit(UNITS), ...instructions], {publicKey: payer}, [], {addresses})
+      : {code: TOO_LARGE, logs: [], accounts: []}),
   };
 }
 
@@ -213,23 +213,29 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
       shown: {command, wallet, ...(closesNothing && {closesNothing}), summary: told, funding, feeLamports: FEE_LAMPORTS}};
   };
   // Built once: each packet names the positions that the ones before it leave, so it is simulated when its turn has come.
-  const packets = async () => (await closePackets(several.sites, node, wallet, {portfolio: values.portfolio, limits: several.limits}))
-    .map(({sites, instructions, closesNothing}) => {
+  const packetsOf = async (sites, limits) => {
+    const {packets, open} = await closePackets(sites, node, wallet, {portfolio: values.portfolio, limits});
+    for (const {market} of open) note(`no position in market ${market}: nothing to close there`);
+    return packets.map(({closes, instructions, closesNothing}, i) => {
       const all = [computeLimit(UNITS), ...instructions];
-      return {instructions: all, recorded: closesNothing ? 'price' : command, simulate: async () => {
+      const markets = closes.map(({site, market, limit}) => ({market, coin: site.mint, limit}));
+      return {instructions: all, closes, recorded: closesNothing ? 'price' : command, simulate: async () => {
         const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet});
         return {code, unitsConsumed, logs: code === null ? [] : logs.slice(-8)};
       }, told: async () => {
-        const summary = [{does: 'allows compute units', units: UNITS}, ...(await describe(sites[0], node, instructions)).summary];
-        return {command, wallet, markets: sites.map(one => one.mint), ...(closesNothing && {closesNothing}), summary,
+        const summary = [{does: 'allows compute units', units: UNITS}, ...(await describe(closes[0].site, node, instructions)).summary];
+        return {command, wallet, packet: `${i + 1} of ${packets.length}`, markets, ...(closesNothing && {closesNothing}), summary,
           feeLamports: FEE_LAMPORTS};
       }};
     });
+  };
   if (several && !values.send) {
-    const [first, ...later] = await packets();
+    const [first, ...later] = await packetsOf(several.sites, several.limits);
     const simulation = await first.simulate();
-    print(text({...await first.told(), simulation, sent: false}));
-    for (const packet of later) print(text({...await packet.told(), sent: false}));
+    print(text({...await first.told(), simulated: true, simulation, sent: false}));
+    for (const packet of later) {
+      print(text({...await packet.told(), simulated: false, note: 'not simulated: it follows the packets before it', sent: false}));
+    }
     return simulation.code === null ? 0 : 1;
   }
   if (command !== 'abandon' && !values.send) {
@@ -257,8 +263,25 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
     }
     if (journal.unresolved().length) return EXIT.pending;
     if (several) {
-      // Nothing is paid twice by it: a position that is closed is refused when the packets are built.
-      for (const packet of await packets()) {
+      // What names a market's close: the same again is not sent without the landing that it repeats.
+      const actionFor = (one, limit) => ({portfolio: values.portfolio, mint: one.mint, offer: offerOfSite(one), epoch: one.epoch,
+        limit: String(limit)});
+      const landed = journal.allLanded(command).flatMap(packet => packet.args.markets.map(({market, ...action}) =>
+        ({market, action: JSON.stringify(action), signature: packet.signature})));
+      const found = several.sites.map((one, i) => landed.findLast(row => row.action === JSON.stringify(actionFor(one, several.limits[i]))));
+      if (values.again && !found.some(row => row?.signature === values.again)) {
+        throw new Error(`no close of this line has landed as ${values.again}: nothing was sent`);
+      }
+      const done = found.filter(row => row && row.signature !== values.again).map(({market, signature}) => ({market, signature}));
+      const wanted = several.sites.flatMap((_, i) => (found[i] && found[i].signature !== values.again ? [] : [i]));
+      if (!wanted.length) {
+        throw new Error([`every close of this line has been sent before and landed. Nothing was sent.`,
+          ...done.map(({market, signature}) => `market ${market}: ${signature}; to close a position opened again there, add --again ${signature}`)]
+          .join('\n'));
+      }
+      if (done.length) print(text({command, done}));
+      const packets = await packetsOf(wanted.map(i => several.sites[i]), wanted.map(i => several.limits[i]));
+      for (const packet of packets) {
         const simulation = await packet.simulate();
         const shown = await packet.told();
         if (simulation.code !== null) {
@@ -266,8 +289,9 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
           return 1;
         }
         print(text(shown));
-        const result = await sendJournaled(connection, journal, packet.instructions, signer, {command: packet.recorded,
-          args: {portfolio: values.portfolio, limits: values.limits}, summary: JSON.parse(text(shown.summary)), ...waiting});
+        const args = {packet: shown.packet, markets: packet.closes.map(({site: one, market, limit}) => ({market, ...actionFor(one, limit)}))};
+        const result = await sendJournaled(connection, journal, packet.instructions, signer,
+          {command: packet.recorded, args, summary: JSON.parse(text(shown.summary)), ...waiting});
         print(text({command, sent: true, ...result}));
         if (EXIT[result.outcome]) return EXIT[result.outcome];
       }

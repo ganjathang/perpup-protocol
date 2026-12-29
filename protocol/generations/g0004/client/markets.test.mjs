@@ -7,7 +7,7 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {compileLegacy, decodeBase58, findProgramAddress} from '../../../../client/lib/solana.mjs';
+import {Keypair, compileLegacy, decodeBase58, encodeBase58, findProgramAddress} from '../../../../client/lib/solana.mjs';
 import {open} from './instructions/curve.mjs';
 import {nodeOf, parseSite, run} from './exit-cli.mjs';
 import {CONFIG as FIXTURE_CONFIG, SITE as FIXTURE_SITE, PORTFOLIO, address, connection, dex, portfolio} from './exit-fixtures.mjs';
@@ -841,4 +841,95 @@ test('a g0004 epoch requires terms while a released configuration can name an ep
   const epochOnly = {...CONFIG, terms: undefined, epoch: 7};
   assert.throws(() => parseSite(JSON.stringify(epochOnly)), /configuration with "epoch" also needs "terms"/);
   assert.equal(parseSite(JSON.stringify({...epochOnly, layout: 'g0003'})).epoch, 7);
+});
+
+/** The order that a trade asks of the market at `place`: how many contracts and at what worst price. */
+const orderOf = (data, place) => ({contracts: data.readBigUInt64LE(3 + place * 18), limit: data.readBigUInt64LE(11 + place * 18)});
+
+test('a refusal that only the named price limit gives is said as that, with the limit unchanged', async () => {
+  const {markets: [selected], node} = world({graduated: true});
+  const simulate = node.simulate;
+  const asked = [];
+  node.simulate = (instructions, wallet, addresses) => {
+    const trade = instructions.find(ix => ix.programId === SITE.core && ix.data[0] === 23);
+    if (!trade) return simulate(instructions, wallet, addresses);
+    asked.push(orderOf(trade.data, 0).limit);
+    return orderOf(trade.data, 0).limit > 100n ? {code: 30, accounts: []} : simulate(instructions, wallet, addresses);
+  };
+  await assert.rejects(transaction(COIN, node, WALLET, 'close', {market: selected.market, portfolio: PORTFOLIO, limit: 101n}),
+    /your price limit of 101 refuses this close/);
+  assert.equal(asked[0], 101n);
+});
+
+test('a batch close names its markets, goes on with what is open and repeats a landed close only with --again', async t => {
+  const {accounts, markets, rpc} = world({graduated: true});
+  const signer = Keypair.generate();
+  putKey(accounts.get(PORTFOLIO).data, 40, signer.publicKey);
+  const open = Buffer.from(accounts.get(PORTFOLIO).data);
+  const dir = mkdtempSync(join(tmpdir(), 'perpup-batch-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const files = markets.map((market, i) => {
+    const file = join(dir, `site${i}.json`);
+    writeFileSync(file, JSON.stringify({...CONFIG, epoch: market.epoch,
+      terms: JSON.parse(JSON.stringify(market.terms, (_, v) => (typeof v === 'bigint' ? v.toString() : v)))}));
+    return file;
+  });
+  writeFileSync(join(dir, 'key.json'), JSON.stringify([...signer.secretKey]), {mode: 0o600});
+
+  /** The places of the markets that the trade of a packet closes, and the portfolio behind it. */
+  const closed = wire => {
+    const trade = decodeMessage(wire.subarray(1 + 64 * wire[0])).find(ix => ix.program.equals(keyBytes(SITE.core)) && ix.data[0] === 23);
+    const data = Buffer.from(accounts.get(PORTFOLIO).data);
+    const places = [];
+    for (let i = 0; i < (trade?.accounts.length ?? 7) - 7; i += 1) {
+      if (orderOf(trade.data, i).contracts === 0n) continue;
+      const at = markets.findIndex(market => keyBytes(market.market).equals(trade.accounts[7 + i]));
+      data.fill(0, 136 + at * 96, 136 + (at + 1) * 96);
+      places.push(at);
+    }
+    return {places, data};
+  };
+  rpc.simulate = async (wire, {addresses = []} = {}) => ({err: null, logs: [], unitsConsumed: 1,
+    accounts: addresses.map(k => (k === PORTFOLIO ? closed(wire).data : accounts.get(k)?.data ?? null))});
+  const sent = [];
+  let fails = null;
+  const outcomes = new Map();
+  let landed = 0;
+  rpc.sendRawTransaction = async wire => {
+    const {places, data} = closed(wire);
+    const failed = places.includes(fails);
+    const signature = encodeBase58(wire.subarray(1, 65));
+    outcomes.set(signature, {confirmationStatus: 'finalized', err: failed ? {InstructionError: [1, {Custom: 30}]} : null});
+    if (!failed) accounts.get(PORTFOLIO).data = data;
+    sent.push({places, signature});
+    landed += 1;
+  };
+  const call = rpc.call;
+  rpc.call = async (method, params) => (method === 'getSignatureStatuses'
+    ? {context: {slot: 100}, value: [outcomes.get(params[0][0]) ?? null]} : call(method, params));
+  const printed = [];
+  const go = (...more) => run(['close-all', '--portfolio', PORTFOLIO, '--also', files[1], '--limits', '500,500', '--config', files[0],
+    '--keypair', join(dir, 'key.json'), '--rpc', 'https://node.invalid', '--journal', join(dir, 'journal'), ...more],
+  {connectionOf: () => rpc, print: value => printed.push(JSON.parse(value)), note: () => {}, pollMs: 0, polls: 3});
+
+  assert.equal(await go(), 0);
+  assert.deepEqual(printed.map(one => [one.packet, one.simulated, one.markets.map(row => [row.market, row.limit])]),
+    markets.map((market, i) => [`${i + 1} of 2`, i === 0, [[market.market, '500']]]));
+  assert.equal(sent.length, 0);
+
+  fails = 1;
+  assert.notEqual(await go('--send'), 0);
+  assert.deepEqual(sent.map(one => one.places), [[0], [1]]);
+  fails = null;
+  printed.length = 0;
+  assert.equal(await go('--send'), 0);
+  assert.deepEqual(sent.map(one => one.places), [[0], [1], [1]]);
+  assert.ok(printed.some(one => one.done?.[0]?.market === markets[0].market && one.done[0].signature === sent[0].signature));
+
+  // Both positions are open again: the same line closes neither without --again.
+  accounts.get(PORTFOLIO).data = Buffer.from(open);
+  await assert.rejects(go('--send'), new RegExp(`--again ${sent[0].signature}`));
+  assert.equal(sent.length, 3);
+  assert.equal(await go('--send', '--again', sent[0].signature), 0);
+  assert.deepEqual(sent.map(one => one.places), [[0], [1], [1], [0]]);
 });

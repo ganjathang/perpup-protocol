@@ -68,14 +68,10 @@ function moved({units, contracts}, had, held, removes, adds) {
 }
 
 /**
- * What the taker holds once all `quantity` contracts of a trade with the `maker` are filled: `marketId`, `side`, `quantity` and
- * `effective` for the assertion behind the trade. `taker` and `maker` are what `holding` gives of the two portfolios before it,
- * with the same `market`; a refresh changes none of these values. The caller adds `freeCapital`, the least that may be left. The
- * two values that `AROUND_TRADE.after` does not select are zero. With `onlyReduces`, `quantity` has to be within the position.
- * Null when Core cannot count the fill. That Core and the maker accept it otherwise, or fill all of it, is not said: a pool fills
- * no more than its own position when a trade reduces that.
+ * One fill: what both sides hold behind it and the market as it leaves it, by the rules of `afterFill`. Null when Core
+ * cannot count it.
  */
-export function afterFill(market, taker, maker, {buys, quantity}) {
+function filled(market, taker, maker, {buys, quantity}) {
   if (quantity <= 0n || taker.marketId !== market.marketId || maker.marketId !== market.marketId) return null;
   const [buyer, seller] = buys ? [taker, maker] : [maker, taker];
   const had = (who, of) => (who.side === of ? who.quantity : 0n);
@@ -85,13 +81,36 @@ export function afterFill(market, taker, maker, {buys, quantity}) {
   const long = moved({units: market.rawBasisLong, contracts: market.oiLong}, sellerLong, heldLong, sells, quantity - covers);
   const short = moved({units: market.rawBasisShort, contracts: market.oiShort}, buyerShort, heldShort, covers, quantity - sells);
   if (!long || !short) return null;
-  const units = buys ? {long: had(taker, SIDE.long) + long.added, short: buyerShort - short.taken}
-    : {long: sellerLong - long.taken, short: had(taker, SIDE.short) + short.added};
-  const side = units.long ? SIDE.long : units.short ? SIDE.short : SIDE.none;
-  const raw = units.long || units.short;
-  const then = {rawBasisLong: long.after.units, oiLong: long.after.contracts,
+  const bought = {long: had(buyer, SIDE.long) + long.added, short: buyerShort - short.taken};
+  const sold = {long: sellerLong - long.taken, short: had(seller, SIDE.short) + short.added};
+  const then = {marketId: market.marketId, rawBasisLong: long.after.units, oiLong: long.after.contracts,
     rawBasisShort: short.after.units, oiShort: short.after.contracts};
-  return {marketId: market.marketId, side, quantity: raw, effective: contractsOf(then, side, raw), pendingProfit: 0n, backing: 0n};
+  const behind = units => {
+    const side = units.long ? SIDE.long : units.short ? SIDE.short : SIDE.none;
+    const raw = units.long || units.short;
+    return {marketId: market.marketId, side, quantity: raw, effective: contractsOf(then, side, raw), pendingProfit: 0n, backing: 0n};
+  };
+  return {taker: behind(buys ? bought : sold), maker: behind(buys ? sold : bought), market: then};
+}
+
+/**
+ * What the taker holds once all `quantity` contracts of a trade with the `maker` are filled: `marketId`, `side`, `quantity` and
+ * `effective` for the assertion behind the trade. `taker` and `maker` are what `holding` gives of the two portfolios before it,
+ * with the same `market`; a refresh changes none of these values. The caller adds `freeCapital`, the least that may be left. The
+ * two values that `AROUND_TRADE.after` does not select are zero. With `onlyReduces`, `quantity` has to be within the position.
+ * Null when Core cannot count the fill. That Core and the maker accept it otherwise, or fill all of it, is not said: a pool fills
+ * no more than its own position when a trade reduces that.
+ */
+export const afterFill = (market, taker, maker, order) => filled(market, taker, maker, order)?.taker ?? null;
+
+/** The same behind several fills in a row, each counted from the state that the one before leaves. */
+export function afterFills(market, taker, maker, {buys}, quantities) {
+  let state = {market, taker, maker};
+  for (const quantity of quantities) {
+    state = filled(state.market, state.taker, state.maker, {buys, quantity});
+    if (!state) return null;
+  }
+  return state.taker;
 }
 
 /** What the program's codes say. The first selected condition that fails decides, in the order of the bits. */

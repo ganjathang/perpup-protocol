@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {assertPortfolio} from './instructions/lp.mjs';
+import {CURRENT} from './lines.mjs';
 import {AROUND_EXIT, AROUND_TRADE, CONDITION, afterFill, contractsOf, holding} from './portfolio-assert.mjs';
 
 const KEY = 'So11111111111111111111111111111111111111112';
@@ -117,4 +118,14 @@ test('a fill that Core cannot count has no holding', () => {
   assert.equal(afterFill(gone, held(gone, 1, 0n), held(gone, 1, 0n), {buys: true, quantity: 1n}), null);
   assert.equal(afterFill(market, held(market, 1, 1n), held(market, 2, 1n), {buys: true, quantity: 0n}), null);
   assert.equal(afterFill(market, held(market, 1, 1n), {...held(market, 2, 1n), marketId: 8n}, {buys: true, quantity: 1n}), null);
+});
+
+test('a close through flat is told fill by fill, each from the state that the one before leaves', () => {
+  const cut = {marketId: 7n, rawBasisLong: 7_000_000n, oiLong: 5_000_000n, rawBasisShort: 5_000_000n, oiShort: 5_000_000n};
+  const taker = {marketId: 7n, side: 1, quantity: 6_000_000n, effective: contractsOf(cut, 1, 6_000_000n)};
+  const pool = {marketId: 7n, side: 2, quantity: 1_000_001n, effective: 1_000_001n};
+  const order = {buys: false, quantity: 2_000_002n};
+  const {expected} = CURRENT.plan(null, {}, {state: cut, before: taker, theirs: pool, order});
+  // 1,400,002 raw units leave with the first fill and 1,400,002 with the second.
+  assert.deepEqual([expected.side, expected.quantity], [1, 6_000_000n - 2_800_004n]);
 });
