@@ -6,8 +6,8 @@ use solana_instruction::{AccountMeta, Instruction};
 
 use crate::world::{buy, sell, LOWEST_FEE, Owner, Settings, World, CORE, FORWARD, MARK, ONE, STALENESS, WORKING};
 
-/// 20 basis points of a mark of 1.
-const SPREAD: u64 = 2_000;
+/// 30 basis points of a mark of 1.
+const SPREAD: u64 = 3_000;
 
 /// Young price, old price and wind-down, with the pool above its limit: what reduces the pool is filled.
 #[test]
@@ -43,13 +43,13 @@ fn reducing_fills_are_always_quoted() {
 
 /// Two accounts of one person open against each other with `[11]`, and one of them hands its side to the pool with a
 /// close that Core enforces. The pool takes what an opening gets, at the price of an opening, and then nothing: two
-/// capacities at 222.25 basis points on average, against 21.5 for the first of them.
+/// capacities at 232.25 basis points on average, against 31.5 for the first of them.
 #[test]
 fn a_handover_gets_the_room_and_the_price_of_an_opening() {
     let mut open = World::new(1_500 * ONE, WORKING);
     let ann = open.owner(5_000 * ONE);
     let direct = open.fill(&ann, sell(1_000 * ONE)).unwrap();
-    assert_eq!((direct.qty, direct.price), (200 * ONE, MARK - 22_225));
+    assert_eq!((direct.qty, direct.price), (200 * ONE, MARK - 23_225));
 
     let mut w = World::new(1_500 * ONE, WORKING);
     let (a, b) = (w.owner(5_000 * ONE), w.owner(5_000 * ONE));
@@ -76,10 +76,10 @@ fn an_honest_close_at_the_capacity() {
     let pair = w.trade_ix(&b, &a, 10 * ONE);
     w.send(&[pair], &[&b.key, &a.key]).unwrap();
     let start = w.svm.clone();
-    // `b` is long 10 and the pool is long 100: just under 20 + 3 + 800 / 20 basis points, as the booked spread has raised
+    // `b` is long 10 and the pool is long 100: just under 30 + 3 + 800 / 20 basis points, as the booked spread has raised
     // the capacity a little
     let left = w.fill(&b, sell(10 * ONE).closing()).unwrap();
-    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 6_294));
+    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 7_288));
 
     w.svm = start;
     w.fill(&a, sell(100 * ONE)).unwrap();
@@ -89,8 +89,8 @@ fn an_honest_close_at_the_capacity() {
     }
     w.fill(&c, buy(20 * ONE)).unwrap();
     let left = w.fill(&b, sell(10 * ONE).closing()).unwrap();
-    // the line between 180 and 190 with the capacity a little above 100: just under 20 + 3 + 800 * 0.85
-    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 69_879));
+    // the line between 180 and 190 with the capacity a little above 100: just under 30 + 3 + 800 * 0.85
+    assert_eq!((left.qty, left.price), (10 * ONE, MARK - 70_858));
 }
 
 /// With capacity 0 (here: no depth risk) the steep line starts at the first contract, for an opening and a close alike.
@@ -103,9 +103,9 @@ fn with_capacity_zero_the_steep_line_starts_at_once() {
     let start = w.svm.clone();
     for ask in [sell(40 * ONE), sell(40 * ONE).closing()] {
         w.svm = start.clone();
-        // 20 + 3 + 800 * 0.2 basis points
+        // 30 + 3 + 800 * 0.2 basis points
         let got = w.fill(&a, ask).unwrap();
-        assert_eq!((got.qty, got.price), (40 * ONE, MARK - 18_300));
+        assert_eq!((got.qty, got.price), (40 * ONE, MARK - 19_300));
     }
 }
 

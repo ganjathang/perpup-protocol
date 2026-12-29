@@ -84,7 +84,7 @@ pub struct Settings {
 /// The working values of the client, for a pool that starts with a capacity of 100 contracts.
 pub const WORKING: Settings = Settings {
     depth: u64::MAX,
-    half_spread: 20,
+    half_spread: 30,
     skew: 3,
     slope: 800,
     max_oi: 200 * ONE,

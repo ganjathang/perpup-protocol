@@ -223,7 +223,7 @@ fn compute_of_a_trade() {
 /// Core's highest price.
 const MAX_PRICE: u64 = 1_000_000_000_000;
 
-/// A tenth of a capacity of `base` position atoms from a flat pool at `mark`, quoted on 20.15 bps on average.
+/// A tenth of a capacity of `base` position atoms from a flat pool at `mark`, quoted on 30.15 bps on average.
 fn opening(mark: u64, base: u64, buys: bool) -> Result<Quote, String> {
     let settings = Settings { base_capacity: base, max_oi: 2 * base, ..WORKING };
     let money = (15 * u128::from(base) * u128::from(mark)).div_ceil(u128::from(ONE)) as u64;
@@ -239,8 +239,8 @@ fn refused(got: Result<Quote, String>) {
 
 #[test]
 fn the_last_marks_at_which_an_opening_is_quoted() {
-    let last = (u128::from(MAX_PRICE) * 1_000_000 / 1_002_015) as u64;
-    let distance = (u128::from(last) * 2_015).div_ceil(1_000_000) as u64;
+    let last = (u128::from(MAX_PRICE) * 1_000_000 / 1_003_015) as u64;
+    let distance = (u128::from(last) * 3_015).div_ceil(1_000_000) as u64;
     assert_eq!(opening(last, 1_000, true).unwrap().price, last + distance);
     refused(opening(last + 1, 1_000, true));
     refused(opening(MAX_PRICE, 1_000, true));
@@ -290,9 +290,9 @@ fn the_whole_room_is_quoted_at_the_lowest_published_price() {
         w.fill(&ann, if buys { buy(2 * base) } else { sell(2 * base) })
     };
     for buys in [false, true] {
-        // 222.25 basis points on average, rounded up to a tick
+        // 232.25 basis points on average, rounded up to a tick
         let got = whole(lowest, buys).unwrap();
-        assert_eq!((got.qty, got.price.abs_diff(lowest)), (2 * base, 223));
+        assert_eq!((got.qty, got.price.abs_diff(lowest)), (2 * base, 233));
         assert_eq!(whole(6, buys).unwrap().qty, 2 * base);
         refused(whole(5, buys));
     }
@@ -314,9 +314,9 @@ fn the_steep_part_starts_at_the_capacity() {
         for buys in [false, true] {
             w.svm = start.clone();
             let ask = |units| if buys { buy(units) } else { sell(units) };
-            // at the capacity of `Init`, 100, the upper half is steep, a little less than 423 basis points as the booked
+            // at the capacity of `Init`, 100, the upper half is steep, a little less than 433 basis points as the booked
             // spread has raised the capacity; with a capacity of 200 or more both halves are on the gentle part
-            let halves = if label == "as at Init" { [2_150, 42_291] } else { [2_075, 2_225] };
+            let halves = if label == "as at Init" { [3_150, 43_283] } else { [3_075, 3_225] };
             for (part, tenths) in ["the lower half", "the upper half"].into_iter().zip(halves) {
                 let got = w.fill(&ann, ask(100 * ONE)).unwrap();
                 assert_eq!((got.qty, got.price.abs_diff(mark)), (100 * ONE, bps(tenths)), "{label}, buys {buys}: {part}");

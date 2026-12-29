@@ -122,7 +122,7 @@ fn random_splits_return_a_small_share_of_what_was_paid() {
 #[test]
 fn a_close_above_the_capacity_in_pieces() {
     let close = |pieces| paid(pieces, 200 * ONE, true);
-    assert_eq!([close(1), close(2), close(100)], [4_445_000_000_000, 4_444_100_000_000, 4_431_532_000_000]);
+    assert_eq!([close(1), close(2), close(100)], [4_645_000_000_000, 4_643_300_000_000, 4_630_290_000_000]);
 }
 
 /// The pool has money for a capacity of 5, a twentieth of that at `Init`, and a taker who only reduces sells it
@@ -140,7 +140,7 @@ fn at_a_small_capacity(pieces: u64) -> u128 {
 #[test]
 fn a_close_at_a_small_capacity_in_pieces() {
     let (one, split) = (at_a_small_capacity(1), at_a_small_capacity(100));
-    assert_eq!([one, split], [32_250_000_000, 32_249_300_000]);
+    assert_eq!([one, split], [42_250_000_000, 42_247_500_000]);
 }
 
 /// A taker closes 200 contracts into the pool in `pieces` and takes them back in one fill, 100 times at one mark.
@@ -163,7 +163,7 @@ fn round_trips(pieces: u64) -> u128 {
 #[test]
 fn round_trips_in_pieces_at_one_mark() {
     let (one, split) = (round_trips(1), round_trips(100));
-    assert_eq!([one, split], [362_263_000, 361_723_344]);
+    assert_eq!([one, split], [393_596_400, 393_009_626]);
 }
 
 /// A trader who knows that the mark goes up by `steps` largest steps buys the capacity, lets it step and sells back.
@@ -213,7 +213,7 @@ const MAX_PRICE: u64 = 1_000_000_000_000;
 
 /// A pool with a capacity of `base` position atoms at `mark` takes on atom by atom up to twice the capacity: openings
 /// by a taker who buys or sells, or closes of a taker who only reduces. Its booked money must not fall through any of
-/// them. A buy without room for its distance below the highest price is refused: at that price the first one, and with 30
+/// them. A buy without room for its distance below the highest price is refused: at that price the first one, and with 40
 /// basis points of room the first one on the steep part of the line.
 fn atom_by_atom(mark: u64, base: u64, buys: bool, closing: bool) {
     let settings = Settings { base_capacity: base, max_oi: 2 * base, ..LOWEST_FEE };
@@ -246,8 +246,8 @@ fn atom_by_atom(mark: u64, base: u64, buys: bool, closing: bool) {
 
 #[test]
 fn dust_pieces_never_take_money_from_the_pool() {
-    // the highest price, and one with 30 bps of room below it
-    for mark in [MAX_PRICE, MAX_PRICE / 1_003 * 1_000] {
+    // the highest price, and one with 40 bps of room below it
+    for mark in [MAX_PRICE, MAX_PRICE / 1_004 * 1_000] {
         for base in [1, 2, 5, 20] {
             for (buys, closing) in [(true, false), (false, false), (false, true), (true, true)] {
                 atom_by_atom(mark, base, buys, closing);

@@ -335,7 +335,7 @@ fn a_program_wallet_redeems_after_the_market_ended() {
 
     // a trader goes long one largest opening against the pool: a fifteenth of the capital as notional
     let largest = u64::try_from(u128::from(TARGET + extra) * 1_000_000 / (15 * u128::from(mark))).unwrap();
-    let line = Line { depth: u64::MAX, half_spread: 20, skew: 3, slope: 800, max_oi: 2 * largest, base: largest };
+    let line = Line { depth: u64::MAX, half_spread: 30, skew: 3, slope: 800, max_oi: 2 * largest, base: largest };
     assert_eq!(base.capacity(&p), largest);
     base.trader("tom", 1_000 * USDC);
     base.trade(&p, "tom", true, false, largest);

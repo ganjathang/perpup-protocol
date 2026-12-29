@@ -142,9 +142,10 @@ such a close waits, at the latest until the market ends, which anyone may start 
 market's ceiling is the reservation's share of `D`'s ceiling and does not grow with deposits.
 
 A market on a pool records and adds on a publication of at most 60 seconds, a market on Pyth on one of at most 120
-(`Policy.PYTH_MAX_AGE_SECONDS`), and an addition on Pyth pays a half-spread of at least 50 basis points. A graduation
-and a deposit or redemption keep the 60 seconds. The check of the mark is about the observation that it read; a later
-look in the same slot changes nothing for that check ([matcher](sources/matcher/README.md#additions-only-at-the-current-mark),
+(`Policy.PYTH_MAX_AGE_SECONDS`). A graduation and a deposit or redemption keep the 60 seconds. A new pool's half-spread
+is 30 basis points: a fill that reduces the pool pays it, on a pool price and on Pyth alike, and an addition on Pyth
+pays at least 50 basis points. The check of the mark is about the observation that it read; a later look in the same
+slot changes nothing for that check ([matcher](sources/matcher/README.md#additions-only-at-the-current-mark),
 `a_later_look_of_the_slot_changes_nothing_for_a_checked_quote`).
 
 This line has its own Register, Curve, Wrapper, Verifier, Core, Adapter, matcher, DEX, vault and policy identities, all
@@ -772,7 +773,7 @@ and give its fee escrow the money.
 | `a_market_starts_with_the_capital_that_was_paid`, `a_market_does_not_start_with_another_capital` | up to three times the reserve on top, at both ends of the fee; a curve whose record names one atom more or less than it pays (1401), one atom less deposited (1410) and quantities from the reserve (1581) are refused |
 | `a_pool_with_more_capital_lives_and_everybody_gets_out` | deposit, trade, redemption, wind-down and the last share out, at both ends of the fee; nothing is left in the pool |
 | `no_round_of_trades_takes_the_fee_out_of_the_pool` | three fixed rounds of two traders at one price, with the fees settled after every step. The pool pays the fee too when it takes over what somebody closes, and gets four fifths of it back: at 1,000 basis points such a step costs it about 1.8 percent of the value taken over, less than it got when the position was opened. After each of the three rounds it has more than before, and the traders less |
-| `the_time_of_the_settlement_changes_no_fee_and_can_change_the_distance` | eight trades with SettleFees after each, once on the way or only at the end: the fees and their split are the same. The matcher's distance from the mark follows the money that the pool has at the trade, so it can differ: at 1,000 basis points the third trade costs 22,660 atoms if every fee is settled at once and 22,663 if they wait; at 10 basis points all eight cost the same |
+| `the_time_of_the_settlement_changes_no_fee_and_can_change_the_distance` | eight trades with SettleFees after each, once on the way or only at the end: the fees and their split are the same. The matcher's distance from the mark follows the money that the pool has at the trade, so it can differ: at 1,000 basis points the third trade costs 33,716 atoms if every fee is settled at once and 33,718 if they wait; at 10 basis points all eight cost the same |
 | `waiting_fees_are_not_yet_money_for_the_price_line` | until the fees are settled the price line follows only the money that the pool has: the same buy is priced no better, at 1,000 basis points worse |
 | `shares_are_paid_with_the_fees_that_wait`, `fees_that_nobody_settles_are_paid_at_the_end` | a redemption and the last shares of an ended market pay the same whether the fees were settled before or not |
 | `a_liquidation_leaves_the_fees_that_wait` | the trader, the buffer and both sides end as with settled fees, at every price on the way |

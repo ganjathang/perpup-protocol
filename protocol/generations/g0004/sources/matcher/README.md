@@ -55,8 +55,8 @@ Core's band (`imBps - mmBps`). The limit and the knee stand in one definition, `
 `maxOi` and the knee is `K = min(C, maxOi)`. `maxOi` is the market's ceiling per side, so the pool is quoted into every
 position that the market can hold. Money moves only the knee: more of it or a lower mark raise `C` and with it the
 gently priced part; with little money the steep line starts early, and with `C = 0` at the first contract. With the
-working values and `maxOi = 2 C0` at `K = C0`, the lower half of the room costs 21.5 basis points on average, the upper
-half 423 and the whole room 222.25, before rounding to a tick. One fill never takes the pool through flat.
+working values and `maxOi = 2 C0` at `K = C0`, the lower half of the room costs 31.5 basis points on average, the upper
+half 433 and the whole room 232.25, before rounding to a tick. One fill never takes the pool through flat.
 
 **Nobody is asked who they are.** Price, quantity and refusal depend on the row, the pool's money and the settings, and
 for an addition on the check of the slot. An
@@ -76,8 +76,11 @@ is a price from 1 to Core's highest and inside the band. It is never quoted at a
 or less than a price tick (below a mark of 6 at a band of 1,667 basis points). Fills that reduce the pool stay quoted, at
 the cut-off price.
 
-Working values for `Init`: `h = 20`, `k = 3`, `s = 800` basis points; `C0` is the capacity at that time and `maxOi` the
+Working values for `Init`: `h = 30`, `k = 3`, `s = 800` basis points; `C0` is the capacity at that time and `maxOi` the
 market's ceiling. The three working values are not calibrated, and the program does not read them.
+
+With these values a fill that reduces the pool pays 30 basis points, on a pool price and on Pyth alike. A fill that adds
+pays at least 30 basis points on a pool price and at least 50 on Pyth.
 
 ## A quote is not a fill
 
@@ -98,7 +101,7 @@ in this market. It leaves out the rounding of a side that was cut, additional ma
   refused. The trader then takes a smaller amount, needs another counterparty, waits for the pool's position to shrink or
   for more money in the pool. A fill that reduces the pool needs none of this.
 - **A price that is known before the mark reaches it can be traded on.** The pool loses at most its position times the
-  move. The half-spread and the gap stand against it; at 20 basis points and Core steps of 75, one step pays where the
+  move. The half-spread and the gap stand against it; at 30 basis points and Core steps of 75, one step pays where the
   gap does not show it, as with a Pyth price or a market that the pool's source has moved away from without a look.
   After a pause of the price updates additions wait for a publication of at most 60 seconds (Pyth: 120), and after a
   silence of a pool source also for 8 samples. Fills that reduce the pool are quoted on the last mark until it is older

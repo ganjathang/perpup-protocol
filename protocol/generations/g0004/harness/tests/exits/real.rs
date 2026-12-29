@@ -64,6 +64,9 @@ fn real_coin() -> (World, Pool, RealPool, u64) {
     measured_real("opening fill (look, record, crank, check, refresh, trade)", &out);
     let out = world.real_fill(&p, &rp, "alice", true, quantity, false);
     measured_real("reducing fill (look, record, crank, refresh, trade)", &out);
+    // a reduction pays the pool's half-spread of 30 basis points on a pool price
+    let mark = world.mark(&p);
+    assert_eq!(world.u(p.matcher, 16), mark + (mark * 30).div_ceil(10_000), "at mark {mark}");
     assert_eq!((world.contracts_of(&p, "alice"), world.contracts_of(&p, "bob")), (quantity, 2 * quantity));
     (world, p, rp, quantity)
 }
@@ -163,7 +166,7 @@ fn a_fall_through_real_swaps_and_looks_is_liquidated_and_paid_out() {
     }
     assert!(liquidated, "alice is not liquidated");
     println!("[real] fall of 40 %: the mark arrives after {rounds} looks, {taken} adding sales accepted, the highest {highest} bps from spot");
-    assert_eq!((taken, highest), (4, -22), "the pool buys behind its source on the way down, and always below it");
+    assert_eq!((taken, highest), (4, -32), "the pool buys behind its source on the way down, and always below it");
     let cash = world.tokens(quote_of("bob"));
     world.looks(&rp, 10);
     world.real_command(coin, "bob", "close", serde_json::json!({ "portfolio": portfolio_of("bob").to_string(), "limit": "1000000000000" }),
@@ -211,6 +214,9 @@ fn the_exit_client_alone_closes_on_a_pyth_price_and_refuses_an_old_publication()
     world.pyth_fill(&p, "bob", false, 2 * quantity, true);
     let out = world.pyth_fill(&p, "alice", true, quantity, false);
     measured_real("reducing fill on a Pyth price", &out);
+    // a reduction pays the pool's half-spread of 30 basis points, on Pyth too
+    let mark = world.mark(&p);
+    assert_eq!(world.u(p.matcher, 16), mark + (mark * 30).div_ceil(10_000), "at mark {mark}");
     // the half-spread of an addition is at least 50 basis points
     let mut adds = world.clone();
     adds.pyth_fill(&p, "alice", false, 4 * quantity, true);

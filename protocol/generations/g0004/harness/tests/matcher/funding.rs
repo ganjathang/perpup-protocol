@@ -15,7 +15,7 @@ fn client(money: u64, units: u64) -> Value {
     let module = concat!(env!("CARGO_MANIFEST_DIR"), "/../client/matcher.mjs");
     let script = format!(
         "import {{quote, poolCanFund}} from '{module}';
-         const settings = {{depth: 1n << 62n, halfSpread: 20n, skew: 3n, slope: 800n, maxOi: 200000000n,
+         const settings = {{depth: 1n << 62n, halfSpread: 30n, skew: 3n, slope: 800n, maxOi: 200000000n,
            baseCapacity: 100000000n}};
          const ask = {{takerBuys: 0n, oldPrice: 0n, makerSide: 0n, qty: {units}n, mark: {MARK}n, bandBps: 1667n,
            makerContracts: 0n}};

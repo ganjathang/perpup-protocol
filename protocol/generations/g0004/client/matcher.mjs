@@ -19,7 +19,7 @@ export const MAX_PRICE = 1_000_000_000_000n;
 export const MAX_OI = 10_000_000_000_000n;
 export const INVENTORY_DEN = 15n;
 /** Working values of the settings, to be calibrated. */
-export const WORKING = {halfSpread: 20n, skew: 3n, slope: 800n};
+export const WORKING = {halfSpread: 30n, skew: 3n, slope: 800n};
 export const SIDE = {flat: 0n, long: 1n, short: 2n};
 /** The errors of the rule, by the numbers of upstream's `PErr`. */
 export const ERROR = {invalidParams: 103, oracleStale: 106, oiLimitExceeded: 114, execPriceClamp: 130};

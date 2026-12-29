@@ -49,7 +49,7 @@ impl World {
         let mut d = vec![0; 232];
         put(&mut d, 0, b"MRET");
         keys(&mut d, &[(56, p.adapter), (144, p.portfolio)]);
-        words(&mut d, &[(176, market_id), (184, q.risk), (192, 20), (200, 3), (208, 800), (216, reserved), (224, q.base)]);
+        words(&mut d, &[(176, market_id), (184, q.risk), (192, 30), (200, 3), (208, 800), (216, reserved), (224, q.base)]);
         d
     }
 }

@@ -136,7 +136,7 @@ fn an_oversized_opening_is_cut_to_the_ceiling_and_the_sized_one_is_filled() {
         let mut over = world.clone();
         alice.trades(&mut over, buys, false, ceiling + 1);
         assert_eq!(over.contracts(&p), (ceiling, ceiling), "cut to the ceiling");
-        let limit = if buys { mark + mark * 25 / 10_000 } else { mark - mark * 25 / 10_000 };
+        let limit = if buys { mark + mark * 35 / 10_000 } else { mark - mark * 35 / 10_000 };
         let too_dear = |quantity: u64| {
             let out = send(&mut world.clone(), &key, &alice.fill_within(buys, false, quantity, limit));
             assert!(!out.accepted && out.program == "Core" && out.error.contains("InvalidArgument"), "{} from {}", out.error, out.program);

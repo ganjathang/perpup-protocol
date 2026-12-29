@@ -92,7 +92,7 @@ fn the_time_of_the_settlement_changes_no_fee_and_can_change_the_distance() {
         assert!(always.0 == late.0 && always.0 == end.0, "{fee}: the fees");
         assert!((0..always.1.len()).all(|i| always.1[i] <= late.1[i] && late.1[i] <= end.1[i]), "{fee}: money that waits brings nobody closer to the mark");
         // The third trade, in atoms.
-        let expected = if fee == 1_000 { [22_660, 22_663, 22_663] } else { [22_662; 3] };
+        let expected = if fee == 1_000 { [33_716, 33_718, 33_718] } else { [33_717; 3] };
         assert_eq!([always.1[2], late.1[2], end.1[2]], expected, "{fee}: the distance");
         assert_eq!(always.1 == end.1, fee == 10, "{fee}: all distances");
     }

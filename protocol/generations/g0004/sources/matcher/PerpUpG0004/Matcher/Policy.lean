@@ -31,7 +31,7 @@ The other settings are set by whoever sets the pool up: `maxOi` is the market's 
 the time of `Init` comes from the pool's money. -/
 
 /-- Half-spread, in basis points of the mark. -/
-abbrev HALF_SPREAD_BPS : UInt64 := 20
+abbrev HALF_SPREAD_BPS : UInt64 := 30
 /-- How much the distance from the mark grows from a flat pool to a pool at its capacity. -/
 abbrev SKEW_BPS : UInt64 := 3
 /-- How much it grows per capacity at `Init` above the capacity (per the capacity, where that is larger). -/

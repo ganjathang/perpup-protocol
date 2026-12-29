@@ -179,7 +179,7 @@ fn the_clients_gap_is_the_one_the_check_records() {
     let (start, p, quantity) = marked();
     let mark = start.mark(&p);
     // Each case with whether the check records the mark, and the least gap it records then.
-    let cases: [(&str, bool, u64); 6] = [("fresh", true, 0), ("disturbed", true, 1), ("pyth", true, 30),
+    let cases: [(&str, bool, u64); 6] = [("fresh", true, 0), ("disturbed", true, 1), ("pyth", true, 20),
         ("stepped", false, 0), ("old base time", false, 0), ("other slot", false, 0)];
     for (name, records, least) in cases {
         let mut world = start.clone();

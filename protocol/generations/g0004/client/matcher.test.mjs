@@ -52,10 +52,10 @@ test('the steep part of the price line starts at the capacity, and never beyond 
     assert.equal(answer.qty, contracts(100));
     return (answer.price - at) * 10_000n * 10n / at;
   };
-  // capacity 100: 20 + 3/2 up to it, 20 + 3 + 800/2 behind it. Capacity 200 or more: the knee is at 200, and both
-  // halves of the room are on the gentle line, 20 + 3/4 and 20 + 9/4
-  for (const [settings, at, lower, upper] of [[working, mark, 215n, 4_230n], [{...working, money: 2n * pool.money}, mark, 207n, 222n],
-    [working, mark / 2n, 207n, 222n], [{...working, money: 10n * pool.money}, mark / 5n, 207n, 222n]]) {
+  // capacity 100: 30 + 3/2 up to it, 30 + 3 + 800/2 behind it. Capacity 200 or more: the knee is at 200, and both
+  // halves of the room are on the gentle line, 30 + 3/4 and 30 + 9/4
+  for (const [settings, at, lower, upper] of [[working, mark, 315n, 4_330n], [{...working, money: 2n * pool.money}, mark, 307n, 322n],
+    [working, mark / 2n, 307n, 322n], [{...working, money: 10n * pool.money}, mark / 5n, 307n, 322n]]) {
     assert.equal(bps(settings, at, 0n), lower);
     assert.equal(bps(settings, at, contracts(100)), upper);
     assert.equal(quote(settings, ask({mark: at, makerSide: SIDE.short, makerContracts: contracts(200)})).error, ERROR.oiLimitExceeded);
@@ -70,14 +70,14 @@ test('an order is sized to its price limit and to the market\'s ceiling', () => 
     assert.deepEqual(largestFill(working, all), quote(working, all));
     assert.equal(largestFill(working, all, {ceilingRoom: contracts(130)}).qty, contracts(130));
     assert.equal(largestFill(working, all, {ceilingRoom: 0n}), null);
-    for (const ticks of [2_001n, 2_150n, 2_500n, 10_000n]) {
+    for (const ticks of [3_001n, 3_150n, 3_500n, 10_000n]) {
       const fill = largestFill(working, all, {limit: away(ticks)});
       const worse = quote(working, {...all, qty: fill.qty + 1n});
       assert.ok(distance(fill, {takerBuys}) <= ticks && distance(worse, {takerBuys}) > ticks, `${ticks}`);
     }
     // under the half-spread nothing fits, and with both bounds the tighter one holds
-    assert.equal(largestFill(working, all, {limit: away(1_999n)}), null);
-    assert.equal(largestFill(working, all, {limit: away(2_500n), ceilingRoom: contracts(5)}).qty, contracts(5));
+    assert.equal(largestFill(working, all, {limit: away(2_999n)}), null);
+    assert.equal(largestFill(working, all, {limit: away(3_500n), ceilingRoom: contracts(5)}).qty, contracts(5));
     // Core refuses an order whose limit is 0, on both sides
     assert.equal(largestFill(working, all, {limit: 0n}), null);
     // what the taker hands over adds nothing to the market, so only the rest is bound by the ceiling
@@ -87,7 +87,7 @@ test('an order is sized to its price limit and to the market\'s ceiling', () => 
     assert.equal(largestFill(working, {...all, qty: contracts(9)}, {...holds, ceilingRoom: 0n}).qty, contracts(9));
     // a fill that reduces the pool is not bound by the ceiling
     const reducing = {...all, makerSide: takerBuys === 1n ? SIDE.long : SIDE.short, makerContracts: contracts(70)};
-    assert.deepEqual(largestFill(working, reducing, {ceilingRoom: 0n, limit: away(2_000n)}), {price: away(2_000n), qty: contracts(70)});
+    assert.deepEqual(largestFill(working, reducing, {ceilingRoom: 0n, limit: away(3_000n)}), {price: away(3_000n), qty: contracts(70)});
   }
 });
 
@@ -97,6 +97,21 @@ test('a fill that reduces the pool pays the half-spread, is cut at flat, and at 
   assert.deepEqual(quote(pool, ask(held)), {price: mark - 3_800n, qty: contracts(90)});
   assert.deepEqual(quote(pool, ask({...held, oldPrice: 1n})), {price: mark, qty: contracts(90)});
   assert.equal(quote(pool, ask({...held, takerBuys: 1n, oldPrice: 1n})).error, ERROR.oracleStale);
+});
+
+test('a new pool fills a reduction at 30 basis points in every market, an addition on Pyth at 50 or more', () => {
+  const working = {money: pool.money, depth: pool.depth, ...workingSettings({money: pool.money, depth: pool.depth, mark, maxOi: contracts(200)})};
+  const bps = change => {
+    const answer = quote(working, ask(change));
+    return (answer.price > mark ? answer.price - mark : mark - answer.price) * 1_000_000n / mark;
+  };
+  // one contract of a capacity of 100: the line adds 0.015 basis points to the half-spread of an addition, rounded up to a tick
+  const reduce = {makerSide: SIDE.short, makerContracts: contracts(90), takerBuys: 0n, qty: contracts(1)};
+  const add = {makerSide: SIDE.flat, qty: contracts(1)};
+  // what `additionGap` adds: nothing for a calm pool source, 20 for Pyth
+  for (const gapBps of [0n, 20n]) assert.equal(bps({...reduce, gapBps}), 3_000n);
+  assert.equal(bps(add), 3_002n);
+  assert.equal(bps({...add, gapBps: 20n}), 5_002n);
 });
 
 test('with capacity 0 the steep line starts at the first contract', () => {
@@ -262,7 +277,7 @@ test('an adding fill pays the gap of the last look and of the mark to the follow
   assert.equal(gap(at({gap: 300n, follower: mark + 1n})), 301n);
   assert.equal(gap(at({follower: mark - 500_000n})), 101n);
   const pyth = at({kind: 2, lookSlot: 0n, follower: 0n});
-  assert.deepEqual([undefined, 50n, 60n].map(halfSpread => gap(pyth, {halfSpread})), [30n, 0n, 0n]);
+  assert.deepEqual([undefined, 50n, 60n].map(halfSpread => gap(pyth, {halfSpread})), [20n, 0n, 0n]);
   // Where the check records nothing, there is no figure.
   assert.equal(gap(at({lookSlot: 699n})), null);
   assert.equal(gap(at({settled: 0n, run: 7})), null);
@@ -291,12 +306,12 @@ test('the gap behind a packet\'s own record and refresh is that of the mark one 
     adapter: {basePrice: 100_000_000n, baseTime: 900n, baseSeen: 900n, baseLive: 1n, baseConf: 0n, maxFeedAge: 120n,
       maxConfBps: 500n}});
   const after = (published, change) => additionGap(afterPriceSteps(state(published, change), clock), clock);
-  assert.equal(after(100_500_000n), 30n);
+  assert.equal(after(100_500_000n), 20n);
   assert.equal(after(110_000_000n), null);
   // A publication that the record does not take leaves no mark for the check.
   assert.equal(after(100_500_000n, {conf: 6_000_000n}), null);
   // An older publication changes nothing, so the stored price stands; a newer one that is too old ends the price.
-  assert.equal(after(100_500_000n, {publishTime: 879n}), 30n);
+  assert.equal(after(100_500_000n, {publishTime: 879n}), 20n);
   const stale = {...state(100_500_000n, {publishTime: 879n})};
   stale.adapter = {...stale.adapter, baseTime: 800n, baseSeen: 800n};
   assert.equal(additionGap(afterPriceSteps(stale, clock), clock), null);
@@ -307,7 +322,7 @@ test('the gap behind a packet\'s own record and refresh is that of the mark one 
     return additionGap(afterPriceSteps({...before, market: {...before.market, ...empty, markPrice: 0n, ...change}}, clock), clock);
   };
   assert.equal(first(9_999n), null);
-  assert.equal(first(10_000n), 30n);
+  assert.equal(first(10_000n), 20n);
   assert.equal(first(10_000n, {activeLegs: 1n, oiLong: 1n, oiShort: 1n}), null);
   // A pool source: the packet's look is taken to read as the last one.
   assert.equal(after(100_500_000n, {kind: 0, settled: 1n, follower: 100_500_000n, look: 650n << 16n | 40n}), 40n);
