@@ -106,6 +106,12 @@ The size of the market comes from the opener's choice, not from a depth. The off
 take `D = 10 x` the curve's target (`Policy.openerDepth`). The offer does not name the price account either: whoever
 reserves chooses it, among the accounts of the coin with the compiled parameters.
 
+A fill that adds to the pool's position is taken only at a mark of its own slot, after the matcher's
+[`CheckMark`](sources/matcher/README.md); a fill that reduces it asks for nothing. Whether a fill adds depends on the
+pool and not on the trader: **a close that the pool does not offset is priced like an opening.** Without a current price
+such a close waits, at the latest until the market ends, which anyone may start 9001 slots after the last mark. The
+market's ceiling is the reservation's share of `D`'s ceiling and does not grow with deposits.
+
 This line has its own Register, Curve, Wrapper, Verifier, Core, Adapter, matcher, DEX, vault and policy identities, all
 test drafts (`sources/generate.mjs`); there is no release build. `harness/tests/coexistence.rs` runs both lines side by
 side: a released pool takes a deposit while a market of this line starts, a coin with a released market opens a curve
@@ -764,12 +770,12 @@ command, so the same line run twice does not pay twice. Keep the file, and keep 
 | Curve shares, curve open | sells to the curve | `sell --min` | nothing; shares that would be paid nothing need `--flags 1` | `curve_shares_leave_without_a_market`, `curve_dust_is_sold_only_when_the_holder_accepts_nothing` |
 | Shares of a full curve, market not started | reopens, then sells | `reopen`, `sell --min` | 600 s after the curve filled | `curve_shares_leave_without_a_market` |
 | Free trading money | withdraws what a refresh leaves free | `withdraw --portfolio` | a refresh of the portfolio that succeeds. With a position in a market whose last price is more than 9000 slots old, a new price or the start of its wind-down. What open positions need as initial margin waits until they are closed | `the_money_of_a_withdrawal_is_that_after_the_refresh` |
-| Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool | `close --portfolio --limit` | what the pool cannot take, and a refused close, wait for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_that_the_pool_cannot_take_is_named_and_cut_to_size`, `a_position_on_a_cut_side_is_closed_in_full` |
+| Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool; where the pool does not offset the position, the command puts the price record, `RefreshIfStale` and `CheckMark` ahead | `close --portfolio --limit` | such a close needs a current price. What the pool cannot take, and a refused close, wait for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_that_the_pool_cannot_take_is_named_and_cut_to_size`, `a_position_on_a_cut_side_is_closed_in_full` |
 | Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
 | Gain of a closed position | refreshes the losing portfolios, then withdraws | `refresh --portfolio`, `withdraw` | the losers' settled losses; `status` names one losing portfolio at a time and how many follow | `a_gain_that_waits_for_the_loser_is_told_and_paid`, `a_gain_behind_two_losers_is_paid_one_refresh_after_the_other` |
 | Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
 | Positions in several markets | closes each | `close` per coin | as above | `every_holding_leaves_after_the_price_stopped` |
-| Pending request | executes once a usable price was published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; 3429 while a movement limit is armed; with a price for the request only by the owner, from 1500 slots on | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request`, `guidance_while_a_movement_limit_is_armed` |
+| Pending request | executes once a usable price was published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; with a price for the request only by the owner, from 1500 slots on | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request` |
 | Returned deposit, owed payout or shares | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
 | Pool shares | asks to redeem, in full or nothing or with `--flags 2` what is free | `request-redeem`, then `execute` | a price published after the request, within 1500 slots; for the part that is not free, no date | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
 | Shares of an ended market | redeems | `settle-fees`, `redeem --min` | the market resolved, which anyone brings about with `wind-down`, the listed blockers and `resolve` | `every_holding_leaves_after_the_price_stopped` |
