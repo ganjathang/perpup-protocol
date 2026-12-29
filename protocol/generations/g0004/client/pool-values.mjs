@@ -179,18 +179,19 @@ export function depositLimit(values, amount, slippageBps = SLIPPAGE_BPS) {
 }
 
 /**
- * The limits that a redemption of `shares` signs at a slippage. With `V` its payment for all of them plus the unpaid
- * gain that they give up, at the values now: the least payment is `V` less the slippage, the largest unpaid gain
- * given up is the slippage's part of `V`. `neededBps` is set where the pool already takes more than that.
+ * The limits that a redemption of `shares` signs at a slippage, at most 10,000 basis points. With `V` the payment for
+ * all of them plus the unpaid gain that all of them give up, at the values now: the least payment is `V` less the
+ * slippage, the largest unpaid gain given up is the slippage's part of `V`. What is free and the flags do not enter.
+ * `neededBps` is set where the pool already takes more gain than that.
  */
-export function redemptionLimits(values, {shares, flags}, slippageBps = SLIPPAGE_BPS) {
+export function redemptionLimits(values, {shares}, slippageBps = SLIPPAGE_BPS) {
   const {total, equity} = values;
   const gross = shares * equity / total;
   const pay = gross - (shares === total ? 0n : up(gross * REDEEM_EXIT_FEE_BPS, POLICY.BPS));
-  const forfeit = forfeitToSign(values, {shares, flags});
+  const forfeit = givenUp(values, shares).unpaidProfit;
   const worth = pay + forfeit;
   const maxForfeit = worth * slippageBps / POLICY.BPS;
-  return {minOut: up(worth * (POLICY.BPS - smaller(slippageBps, POLICY.BPS)), POLICY.BPS), maxForfeit,
+  return {minOut: up(worth * (POLICY.BPS - slippageBps), POLICY.BPS), maxForfeit,
     neededBps: forfeit > maxForfeit ? up(forfeit * POLICY.BPS, worth) : null};
 }
 
@@ -226,18 +227,6 @@ export function givenUp({total, equity, profit, buffer}, shares) {
     unpaidProfit: shares * smaller(equity + profit, U64) / total - cash,
     buffer: shares * (equity + profit + buffer) / total - shares * (equity + profit) / total,
   };
-}
-
-/**
- * The least `maxForfeit` that the program accepts for `shares` now. It compares what all of them would give up; where a
- * part is taken (`takeFree`), that part's figure at the rate of all.
- */
-export function forfeitToSign(values, {shares, flags}) {
-  const {total, equity, available} = values;
-  const burned = equity === 0n ? shares : smaller(shares, available * total / equity);
-  const takesPart = (flags & REDEEM_FLAGS.takeFree) !== 0;
-  const part = takesPart && burned > 0n && burned < shares;
-  return part ? up(givenUp(values, burned).unpaidProfit * shares, burned) : givenUp(values, shares).unpaidProfit;
 }
 
 /**

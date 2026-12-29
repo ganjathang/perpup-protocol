@@ -30,7 +30,6 @@ if (record && values.asFound(inputs, market).state === 'active') {
   outcome = record.kind === 0 ? values.depositOutcome(state, {...record, maxLoss: record.maxForfeit})
     : values.redemptionOutcome(state, {...record, shares: record.amount});
 }
-const forfeitToSign = record?.kind === 1 ? values.forfeitToSign(state, {shares: record.amount, flags: record.flags}) : null;
 const built = Object.fromEntries(Object.entries(input.build ?? {}).map(([name, [builder, args]]) => {
   const given = {...args};
   for (const big of ['amount', 'minOut', 'fund', 'shares', 'maxForfeit', 'maxLoss',
@@ -54,5 +53,7 @@ const fills = input.fills?.map(({market: before, taker, maker, buys, quantity}) 
   const all = BigInt(quantity);
   return [afterFill(market, x, y, {buys, quantity: all}), afterFill(market, y, x, {buys: !buys, quantity: all})];
 });
-console.log(JSON.stringify({state, outcome, forfeitToSign, record, built, redemption, last, steps, holds, fills},
+// What `request-redeem` signs for `shares` at this slippage, in basis points.
+const limits = input.limits && values.redemptionLimits(state, {shares: BigInt(input.limits.shares)}, BigInt(input.limits.slippage));
+console.log(JSON.stringify({state, outcome, record, limits, built, redemption, last, steps, holds, fills},
   (_, value) => (typeof value === 'bigint' ? value.toString() : value)));

@@ -87,7 +87,7 @@ Harness runs with the built programs; they show the run states and nothing else 
   but not for the last shares and not after the resolution. The reserve limits what can leave, not what can be lost. A
   request that cannot be filled as signed waits, at most 1,500 slots: anyone's execution can still fill it within its
   signed limits, its owner gets back what went in by executing it, and anybody else's execution is refused. Once those
-  slots are over, or the market stops running, anyone can return it. A position locks at least one USDC of margin.
+  slots are over, or the market stops running, anyone can return it. A position needs at least one USDC of margin.
 - **A deposit signs the most that leaving at once may cost**
   ([rule](../protocol/generations/g0004/README.md#the-pools-shares)). The figure covers the unpaid gain, the buffer and
   the exit fee at the values of the execution; above it, the deposit is not taken and waits. With `--slippage`, 3

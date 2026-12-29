@@ -168,44 +168,129 @@ fn the_client_predicts_what_the_program_does() {
     assert!(deposits >= 12 && redemptions >= 8 && waits >= 4, "{deposits} {redemptions} {waits}");
 }
 
-/// The `--max-forfeit` that the client signs is the least that the program accepts: with it a request is paid or
-/// waits for money, one atom below it is refused. The pool has a gain and not all of it is free.
-#[test]
-fn the_client_shows_the_forfeit_that_the_program_compares() {
-    let (mut world, p) = World::positioned(DOWN);
-    for user in ["bob", "carol"] {
-        let ix = ix_token_transfer(user, world.shares(&p, user), world.shares(&p, "alice"), world.held(&p, user));
-        world.must(&[ix], &[&wallet(user)]);
+/// One redemption of alice: the slippage that the client signs with, the shares and the flags.
+#[derive(Clone, Copy)]
+struct Asked { slippage: u64, shares: u64, flags: u8 }
+/// What the client signs for it from the state of `world`.
+fn signed(world: &World, p: &Pool, a: Asked) -> (u64, u64) {
+    let told = world.answer(p, None, serde_json::json!({}), serde_json::json!({ "limits": { "shares": a.shares.to_string(), "slippage": a.slippage } }));
+    (number(&told["limits"]["minOut"]), number(&told["limits"]["maxForfeit"]))
+}
+/// The keeper's execution in `world` of a request with these limits: filled or not, and the client's figures of
+/// that state for the part that is free: its payment, the unpaid gain it gives up and its shares.
+struct Ran { filled: bool, pay: u64, forfeit: u64, burned: u64 }
+fn ran(world: &World, p: &Pool, a: Asked, (min_out, max_forfeit): (u64, u64)) -> Ran {
+    let priced = |min_out, max_forfeit| {
+        let mut world = world.clone();
+        let request = world.requests_redemption(p, &Redemption { min_out, max_forfeit, flags: a.flags, ..redemption("alice", a.shares) });
+        world.priced_round(p);
+        world.refresh(p, p.portfolio);
+        (world, request)
+    };
+    // The figures without limits, from a request that differs in nothing else.
+    let (open, free) = priced(0, MAX);
+    let told = open.asked(p, Some(free), serde_json::json!({}))["outcome"].clone();
+    let (mut world, request) = priced(min_out, max_forfeit);
+    let figures = (number(&told["pay"]), number(&told["givenUp"]["unpaidProfit"]), number(&told["burned"]));
+    let (cash, mine, total) = (world.tokens(quote_of("alice")), world.held(p, "alice"), world.total(p));
+    let ix = world.ix_execute(p, request);
+    let out = send(&mut world, &[], &[compute_limit(1_400_000), ix]);
+    if out.accepted {
+        assert_eq!((world.tokens(quote_of("alice")) - cash, total - world.total(p), world.held(p, "alice") - mine),
+            (figures.0, figures.2, a.shares - figures.2), "{told}");
+    } else {
+        assert!(out.matches(&Expect::Code("Wrapper", ERR_NOT_FREE)), "{} {}", out.error, out.program);
+        assert!(world.exists(request));
+        assert_eq!((world.tokens(quote_of("alice")), world.total(p)), (cash, total));
     }
-    let held = world.held(&p, "alice");
-    let (mut waited, mut parts) = (0, 0);
-    for (shares, flags) in [(held, 0), (held, TAKE_FREE), (held / 3, TAKE_FREE | ACCEPT_ZERO), (held / 100, 0)] {
-        let asked = |max_forfeit| {
-            let mut world = world.clone();
-            let request = world.requests_redemption(&p, &Redemption { flags, max_forfeit, ..redemption("alice", shares) });
+    Ran { filled: out.accepted, pay: figures.0, forfeit: figures.1, burned: figures.2 }
+}
+/// The first of `low + 1 ..= high` at which `turned` holds; it does not at `low` and does at `high`.
+fn first(mut low: u64, mut high: u64, turned: impl Fn(u64) -> bool) -> u64 {
+    assert!(!turned(low) && turned(high), "{low} {high}");
+    while high - low > 1 {
+        let middle = low + (high - low) / 2;
+        if turned(middle) { high = middle; } else { low = middle; }
+    }
+    high
+}
+/// The pool after alice gave it `amount` of collateral.
+fn given(world: &World, p: &Pool, amount: u64) -> World {
+    let mut world = world.clone();
+    if amount > 0 { world.donate(p, "alice", false, amount); }
+    world
+}
+
+/// The limits that the client signs are the ones that the program holds a redemption to, to the atom: all free,
+/// and partly free, where the part is held to the limits scaled to it.
+#[test]
+fn the_program_holds_a_redemption_to_the_limits_of_the_client() {
+    let (mut flat, p) = World::positioned(50_000_000);
+    let ix = ix_token_transfer("carol", flat.shares(&p, "carol"), flat.shares(&p, "alice"), flat.held(&p, "carol"));
+    flat.must(&[ix], &[&wallet("carol")]);
+    let held = flat.held(&p, "alice");
+    let all_free = Asked { slippage: 300, shares: held / 100, flags: 0 };
+    let in_part = Asked { slippage: 300, shares: held, flags: TAKE_FREE };
+    // A move of the mark with which the pool's unpaid gain is about `bps` of its money.
+    let gaining = |bps: u64| {
+        let gain = |price: u64| {
+            let mut world = flat.clone();
+            world.mark_to(&p, price);
+            world.must(&[world.ix_settle_fees(&p)], &[]);
             world.priced_round(&p);
             world.refresh(&p, p.portfolio);
-            (world, request)
+            (world.money(&p).profit, world.money(&p).equity(), world)
         };
-        let (probe, request) = asked(MAX);
-        let figure = number(&probe.asked(&p, Some(request), serde_json::json!({}))["forfeitToSign"]);
-        assert!(figure > 0, "{shares} {flags}");
-        for (limit, taken) in [(figure, true), (figure - 1, false)] {
-            let (mut world, request) = asked(limit);
-            let cash = world.tokens(quote_of("alice"));
-            let ix = world.ix_execute(&p, request);
-            let out = send(&mut world, &[], &[compute_limit(1_400_000), ix]);
-            let paid = world.tokens(quote_of("alice")) > cash;
-            if !out.accepted {
-                assert!(out.matches(&Expect::Code("Wrapper", ERR_NOT_FREE)), "{shares} {flags} {limit}: {}", out.error);
-                waited += u32::from(taken);
-                continue;
-            }
-            assert_eq!(paid, taken, "{shares} {flags} {limit}");
-            if paid && world.held(&p, "alice") > held - shares { parts += 1; }
+        let (profit, equity, _) = gain(DOWN);
+        let price = 50_000_000 - part(50_000_000 - DOWN, part(equity, bps, 10_000), profit);
+        gain(price)
+    };
+
+    for a in [all_free, in_part] {
+        // The payment: signed from a pool with more money, it asks more than this one pays.
+        for slippage in if a.flags == 0 { vec![0, 300] } else { vec![300] } {
+            let a = Asked { slippage, ..a };
+            let from = |more: u64| signed(&given(&flat, &p, more), &p, a);
+            let equity = flat.money(&p).equity();
+            let most = equity / 10;
+            let missed = first(0, most, |more| !ran(&flat, &p, a, from(more)).filled);
+            let (met, over) = (ran(&flat, &p, a, from(missed - 1)), from(missed).0);
+            assert!(met.filled && met.forfeit == 0, "{slippage}");
+            assert_eq!(met.burned < a.shares, a.flags == TAKE_FREE);
+            let asks = |least: u64| (u128::from(least) * u128::from(met.burned)).div_ceil(u128::from(a.shares));
+            assert_eq!((asks(from(missed - 1).0), asks(over)), (u128::from(met.pay), u128::from(met.pay) + 1), "{slippage}");
         }
+        // The unpaid gain: the pool gains, to just the part of the slippage.
+        let (profit, equity, world) = gaining(310);
+        let more = part(profit, 10_000, a.slippage) - equity;
+        let executed = given(&world, &p, more);
+        let from = |extra: u64| signed(&given(&flat, &p, more + extra), &p, a);
+        let filled = first(0, equity / 50, |extra| ran(&executed, &p, a, from(extra)).filled);
+        let (met, missed) = (ran(&executed, &p, a, from(filled)), ran(&executed, &p, a, from(filled - 1)));
+        assert!(met.filled && !missed.filled && met.forfeit > 0, "{}", a.flags);
+        assert_eq!(met.burned < a.shares, a.flags == TAKE_FREE);
+        let allows = |most: u64| (u128::from(most) * u128::from(met.burned) / u128::from(a.shares)) as u64;
+        assert_eq!((allows(from(filled).1), allows(from(filled - 1).1)), (met.forfeit, met.forfeit - 1), "{}", a.flags);
     }
-    assert!(waited > 0 && parts > 0, "{waited} {parts}");
+
+    // No slippage: nothing of a gain is given up. The first size that would give up an atom waits.
+    let (_, _, tiny) = gaining(1);
+    let sized = |shares: u64| Asked { slippage: 0, shares, flags: 0 };
+    let over = first(100_000, held / 100, |shares| !ran(&tiny, &p, sized(shares), signed(&flat, &p, sized(shares))).filled);
+    for (shares, forfeit) in [(over - 1, 0), (over, 1)] {
+        let got = ran(&tiny, &p, sized(shares), signed(&flat, &p, sized(shares)));
+        assert_eq!((got.filled, got.forfeit), (forfeit == 0, forfeit));
+    }
+
+    // All of it: signed and executed with a gain, the request is filled, with no least payment.
+    let (_, _, world) = gaining(600);
+    for a in [all_free, in_part] {
+        let a = Asked { slippage: 10_000, ..a };
+        let limits = signed(&world, &p, a);
+        assert_eq!(limits.0, 0);
+        let got = ran(&world, &p, a, limits);
+        assert!(got.filled && got.forfeit > 0, "{}", a.flags);
+    }
 }
 
 /// The two numbers of `markSteps`, counted against the programs from a mark that moved in the slot before.

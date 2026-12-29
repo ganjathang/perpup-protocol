@@ -38,42 +38,62 @@ impl World {
         let ix = core_ix([&[7][..], &amount.to_le_bytes()].concat(), vec![r(dex()), w(k), rs(at(user)), w(quote_of(user)), r(quote()), w(vault()), r(TOKEN), r(p.market)]);
         self.must(&[ix], &[&wallet(user)]);
     }
-    /// Somebody else is refused and nothing changes; the holder gets back what went in.
+    /// What a refusal leaves as it was: the request, the pool's records and money, and what `user` holds.
+    fn as_left(&self, p: &Pool, request: Address, user: &str) -> (Vec<u8>, Vec<u8>, [u64; 6]) {
+        let money = [self.capital(p), self.total(p), self.u(p.market, mkt::BUFFER), self.tokens(vault()), self.tokens(quote_of(user)), self.held(p, user)];
+        (self.data(request), self.data(p.key), money)
+    }
+    /// An execution by somebody else is refused with the code of a request that cannot be filled, and nothing changes.
     #[track_caller]
-    fn stays_the_holders(&self, p: &Pool, request: Address, user: &str) {
-        let asked = u64_at(&self.data(request), 144);
-        let deposit = self.data(request)[10] == 0 && self.data(request)[8] == 0;
-        let holds = |w: &World| (w.tokens(quote_of(user)), w.held(p, user));
-        let mut other = self.clone();
-        let ix = other.ix_execute(p, request);
-        let out = send(&mut other, &[], &[compute_limit(1_400_000), ix]);
+    fn refuses_a_stranger(&mut self, p: &Pool, request: Address, user: &str) {
+        let before = self.as_left(p, request, user);
+        let ix = self.ix_execute(p, request);
+        let out = send(self, &[], &[compute_limit(1_400_000), ix]);
         assert!(out.matches(&NOT_FILLED), "{} {}", out.error, out.program);
-        assert_eq!((holds(&other), other.exists(request)), (holds(self), true));
+        assert_eq!(self.as_left(p, request, user), before);
+    }
+    /// `back`, the quote and the shares that went in, returns to `user`; the pool's money and supply stay.
+    #[track_caller]
+    fn returns(&mut self, p: &Pool, ix: Instruction, signers: &[&Keypair], request: Address, user: &str, back: (u64, u64)) {
+        let (_, _, before) = self.as_left(p, request, user);
+        self.ok("ExecuteLpRequest", ix, signers);
+        let after = [self.capital(p), self.total(p), self.u(p.market, mkt::BUFFER), self.tokens(quote_of(user)), self.held(p, user)];
+        assert_eq!(after, [before[0], before[1], before[2], before[4] + back.0, before[5] + back.1]);
+        assert!(!self.exists(request));
+    }
+    /// Somebody else is refused; the holder gets back what went in.
+    #[track_caller]
+    fn stays_the_holders(&self, p: &Pool, request: Address, user: &str, back: (u64, u64)) {
+        self.clone().refuses_a_stranger(p, request, user);
         let mut own = self.clone();
         let ix = own.ix_execute_by(p, user, request);
-        own.ok("ExecuteLpRequest", ix, &[&wallet(user)]);
-        let back = (holds(&own).0 - holds(self).0, holds(&own).1 - holds(self).1);
-        assert!(back == (asked, 0) || back == (0, asked), "{back:?} of {asked}, deposit {deposit}");
-        assert!(!own.exists(request));
+        own.returns(p, ix, &[&wallet(user)], request, user, back);
     }
-    /// The same request at slot 1,499 after it was made, and from slot 1,500, when anybody returns it.
+    /// Somebody else is still refused at slot 1,499 after the request was made; from slot 1,500 their execution
+    /// returns it.
     #[track_caller]
-    fn waits_until_the_window_ends(&self, p: &Pool, request: Address) {
+    fn waits_until_the_window_ends(&self, p: &Pool, request: Address, user: &str, back: (u64, u64)) {
         let made = u64_at(&self.data(request), 160);
-        for (slot, returns) in [(1_499, false), (1_500, true)] {
-            let mut late = self.clone();
-            // A round shortly before, so that the price is no reason.
-            let (now_slot, now) = late.now();
-            if made + 1_300 > now_slot { late.clock(made + 1_300, now + i64::try_from(made + 1_300 - now_slot).unwrap() * 2 / 5); }
-            let mark = late.mark(p);
-            late.next_round(p, mark);
-            late.crank(p);
-            let (_, now) = late.now();
-            late.clock(made + slot, now);
-            let ix = late.ix_execute(p, request);
-            let out = send(&mut late, &[], &[compute_limit(1_400_000), ix]);
-            assert_eq!((out.accepted, late.exists(request)), (returns, !returns), "slot {slot}: {} {}", out.error, out.program);
-        }
+        let mut late = self.clone();
+        // A round shortly before, so that the price is no reason.
+        let (now_slot, now) = late.now();
+        if made + 1_300 > now_slot { late.clock(made + 1_300, now + i64::try_from(made + 1_300 - now_slot).unwrap() * 2 / 5); }
+        let mark = late.mark(p);
+        late.next_round(p, mark);
+        late.crank(p);
+        let (_, now) = late.now();
+        late.clock(made + 1_499, now);
+        late.refuses_a_stranger(p, request, user);
+        late.clock(made + 1_500, now);
+        let ix = late.ix_execute(p, request);
+        late.returns(p, ix, &[], request, user, back);
+    }
+    /// The keeper's execution as it is, with no other to follow.
+    #[track_caller]
+    fn keeper_fills(&mut self, p: &Pool, request: Address) {
+        let ix = self.ix_execute(p, request);
+        let out = send(self, &[], &[compute_limit(1_400_000), ix]);
+        assert!(out.accepted && !self.exists(request), "{} {}", out.error, out.program);
     }
 }
 
@@ -84,20 +104,20 @@ fn a_request_that_misses_its_limit_stays_the_holders() {
     let request = world.requests_deposit(&p, &Deposit { max_loss: 30 * USDC, ..deposit("bob", 1_000 * USDC) });
     world.donate(&p, "alice", true, 5_000 * USDC);
     world.priced_round(&p);
-    world.stays_the_holders(&p, request, "bob");
-    world.waits_until_the_window_ends(&p, request);
+    world.stays_the_holders(&p, request, "bob", (1_000 * USDC, 0));
+    world.waits_until_the_window_ends(&p, request, "bob", (1_000 * USDC, 0));
     let (mut world, p) = World::graduated();
     let request = world.requests_deposit(&p, &Deposit { min_out: MAX, ..deposit("bob", 1_000 * USDC) });
     world.priced_round(&p);
-    world.stays_the_holders(&p, request, "bob");
+    world.stays_the_holders(&p, request, "bob", (1_000 * USDC, 0));
     // A redemption below its least payment, and one that gives up more unpaid gain than signed.
     for flags in [0, TAKE_FREE] {
         let (mut world, p) = World::graduated();
         let shares = world.held(&p, "bob") / 10;
         let request = world.requests_redemption(&p, &Redemption { flags, min_out: MAX / 1_000_000, ..redemption("bob", shares) });
         world.priced_round(&p);
-        world.stays_the_holders(&p, request, "bob");
-        world.waits_until_the_window_ends(&p, request);
+        world.stays_the_holders(&p, request, "bob", (0, shares));
+        world.waits_until_the_window_ends(&p, request, "bob", (0, shares));
         let (mut world, p) = World::graduated();
         world.trader("tom", 100 * USDC);
         world.priced_round(&p);
@@ -105,12 +125,16 @@ fn a_request_that_misses_its_limit_stays_the_holders() {
         let request = world.requests_redemption(&p, &Redemption { flags, max_forfeit: 0, ..redemption("bob", shares) });
         let mark = world.mark(&p);
         world.mark_to(&p, mark - mark / 1_000);
-        world.stays_the_holders(&p, request, "bob");
+        // The fees that wait and what Core settles are in the pool before the figures are read.
+        world.priced_round(&p);
+        world.refresh(&p, p.portfolio);
+        world.must(&[world.ix_settle_fees(&p)], &[]);
+        world.stays_the_holders(&p, request, "bob", (0, shares));
         // The end of the market returns it to anybody's execution.
         world.wind_down(&p);
-        let ix = world.ix_execute(&p, request);
-        world.ok("ExecuteLpRequest", ix, &[]);
-        assert!(!world.exists(request));
+        let cash = (world.tokens(quote_of("bob")), world.held(&p, "bob"));
+        world.keeper_fills(&p, request);
+        assert_eq!((world.tokens(quote_of("bob")), world.held(&p, "bob")), (cash.0, cash.1 + shares));
     }
 }
 
@@ -124,12 +148,11 @@ fn a_waiting_request_is_filled_within_its_limit() {
     let request = world.requests_redemption(&p, &Redemption { min_out: least, ..redemption("bob", shares) });
     world.priced_round(&p);
     let cash = world.tokens(quote_of("bob"));
-    let ix = world.ix_execute(&p, request);
-    world.refused("below the least payment", ix, &[], "Wrapper", 1473);
+    world.refuses_a_stranger(&p, request, "bob");
     // The pool gains money, and the same request is filled by anybody, not below what was signed.
     world.donate(&p, "alice", false, m.equity() / 100);
-    world.executes(&p, request);
-    assert!(world.tokens(quote_of("bob")) - cash >= least && !world.exists(request));
+    world.keeper_fills(&p, request);
+    assert!(world.tokens(quote_of("bob")) - cash >= least);
 }
 
 #[test]
@@ -143,7 +166,7 @@ fn a_small_position_does_not_end_a_market() {
         let quantity = part(55_000, 1_000_000, mark);
         world.must(&[compute_limit(1_400_000), pair("big", "short", quantity)], &[&wallet("big"), &wallet("short")]);
         world.must(&[compute_limit(1_400_000), pair("rest", "short", 1)], &[&wallet("rest"), &wallet("short")]);
-        assert!(world.u(portfolio_of("big"), pfl::IM) >= USDC, "a position locks at least one USDC");
+        assert!(world.u(portfolio_of("big"), pfl::IM) >= USDC, "a position needs at least one USDC of margin");
         world.keeps_only_the_margin(&p, "big");
         let moves: [u64; 6] = if long_loses { [90, 80, 70, 60, 50, 40] } else { [110, 120, 130, 150, 170, 190] };
         for percent in moves {
@@ -190,14 +213,12 @@ fn one_contract_atom_leaves_a_small_pool_usable() {
             let had = pool.money_of("bob");
             let request = pool.requests_deposit(&p, &Deposit { max_loss: amount * 3 / 100, ..deposit("bob", amount) });
             pool.priced_round(&p);
-            pool.executes(&p, request);
+            pool.keeper_fills(&p, request);
             let got = pool.held(&p, "bob");
             assert!(got > 0, "pool {target}: {amount}");
             let request = pool.requests_redemption(&p, &Redemption { flags: 0, nonce: 9, ..redemption("bob", got) });
             pool.priced_round(&p);
-            let ix = pool.ix_execute(&p, request);
-            let out = send(&mut pool, &[], &[compute_limit(1_400_000), ix]);
-            assert!(out.accepted, "pool {target}: {amount}: {} {}", out.error, out.program);
+            pool.keeper_fills(&p, request);
             assert!(had - pool.money_of("bob") <= i128::from(amount / 100), "pool {target}: {amount}");
         }
     }

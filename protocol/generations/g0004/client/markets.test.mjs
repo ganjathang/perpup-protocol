@@ -494,6 +494,14 @@ test('redemption previews name unpaid gain and buffer left by the last shares, e
   assert.deepEqual([signed.flags, least, most], [2, (paid * 97n + 99n) / 100n, paid * 3n / 100n]);
   await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {market, nonce, shares: 1_000n, minOut: 1n, maxForfeit: 1n, slippage: '1'}),
     /not both/);
+  // No more than 100 percent, for either request.
+  for (const slippage of ['100.01', '101', '999']) {
+    await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {market, nonce, shares: 1_000n, slippage}), /at most 100/);
+    await assert.rejects(transaction(COIN, node, WALLET, 'request-deposit', {market, nonce, amount: 1_000n, slippage}), /at most 100/);
+  }
+  for (const [command, named] of [['request-redeem', {shares: 1_000n}], ['request-deposit', {amount: 1_000n}]]) {
+    await transaction(COIN, node, WALLET, command, {market, nonce, ...named, slippage: '100'});
+  }
 
   const dir = mkdtempSync(join(tmpdir(), 'perpup-redeem-preview-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
