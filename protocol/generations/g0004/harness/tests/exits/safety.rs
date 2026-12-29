@@ -35,26 +35,26 @@ fn data_byte(ixs: &[Instruction], program: Address, op: u8, at: usize) -> u8 {
 }
 
 #[test]
-fn a_redemption_is_signed_only_with_a_least_payment_and_a_bound() {
+fn a_redemption_signs_a_least_payment_and_a_bound() {
     let (mut world, p) = traded(&[]);
     let coin = Coin { pool: p };
     let shares = (world.held(&p, "alice") / 4).to_string();
-    for args in [serde_json::json!({ "shares": shares }), serde_json::json!({ "shares": shares, "minOut": "1" }),
-        serde_json::json!({ "shares": shares, "maxForfeit": "1" })] {
-        world.declines(coin, "alice", "request-redeem", args, "pay");
-    }
+    // What is not named comes from the slippage; a slippage beside two named limits is refused.
+    world.command(coin, "alice", "request-redeem", serde_json::json!({ "shares": shares, "slippage": "10" }));
+    let both = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "1", "slippage": "1" });
+    world.declines(coin, "alice", "request-redeem", both, "not both");
     let greedy = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "rentTimes": 100, "maxRent": "1000000" });
     world.declines(coin, "alice", "request-redeem", greedy, "--max-rent");
     // A node that names one rate to build with and another to check with is found out: what is shown is what is signed.
     let turns = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "rentLater": 2 });
     world.declines(coin, "alice", "request-redeem", turns, "does not add up");
-    // All or nothing unless the holder asks for something else; an explicit 0 stays 0.
+    // What is free is taken unless the holder asks for something else; an explicit 0 stays 0.
     let bounds = serde_json::json!({ "shares": shares, "minOut": "1", "maxForfeit": "0", "nonce": 1 });
     let flags = |world: &World, args: &serde_json::Value| data_byte(&world.command(coin, "alice", "request-redeem", args.clone()), wrapper(), 16, 17);
-    assert_eq!(flags(&world, &bounds), 0);
-    let mut part = bounds.clone();
-    part["flags"] = TAKE_FREE.into();
-    assert_eq!(flags(&world, &part), TAKE_FREE);
+    assert_eq!(flags(&world, &bounds), TAKE_FREE);
+    let mut whole = bounds.clone();
+    whole["flags"] = 0.into();
+    assert_eq!(flags(&world, &whole), 0);
 
     world.later(STALE_SLOTS);
     world.ends(coin, "alice");

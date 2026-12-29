@@ -276,7 +276,16 @@ impl World {
         p.request(at(q.user), q.nonce)
     }
     #[track_caller]
-    fn executes(&mut self, p: &Pool, request: Address) -> Outcome { self.ok("ExecuteLpRequest", self.ix_execute(p, request), &[]) }
+    fn executes(&mut self, p: &Pool, request: Address) -> Outcome {
+        // The keeper first; what it cannot fill as signed the holder ends.
+        let ix = self.ix_execute(p, request);
+        let tried = send(&mut self.clone(), &[], &[compute_limit(1_400_000), ix.clone()]);
+        if !tried.matches(&Expect::Code("Wrapper", 1473)) { return self.ok("ExecuteLpRequest", ix, &[]); }
+        let user = key_at(&self.data(request), req::USER);
+        let name = ["alice", "bob", "carol", "uma", "tom", "una", "sue", "ida", "vera", "mallory"].into_iter().find(|n| at(n) == user).expect("a known holder");
+        let ix = self.ix_execute_by(p, name, request);
+        self.ok("ExecuteLpRequest", ix, &[&wallet(name)])
+    }
 
     // Rounds and the market
 

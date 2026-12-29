@@ -78,21 +78,22 @@ Harness runs with the built programs; they show the run states and nothing else 
 
 - A deposit is at risk as a whole. The pool is the other side of its traders: an adverse mark move costs a fixed pool position roughly its size times the move, subject to Core's accounting and rounding. The per-step and per-quote limits do not bound the total loss. The money held back against margin limits what can be paid out, not what can be lost ([reserve](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpMath.lean)).
 - The buffer is not a promised amount. Before the resolution Core pays from it what a closed position cannot pay, as far as it reaches ([`Portfolio.lean`](https://github.com/aeyakovenko/percolator-lean/blob/be0d1cf19944400a5a65f2b4c35a42710aba029c/Percolator/Core/Impl/Portfolio.lean)). After the resolution the pool gets what is left.
-- **You may not get out in full, and there is no date for the rest.** While the market runs, a redemption is paid from what
-  is free: the capital that Core lets leave, and no more than the pool's money above 3.33 times the value of its position
-  at the mark. It goes to whoever executes first. The rest of your shares stay yours. A smaller position, a gain,
-  deposits of others or the resolution free more; a position that grows can leave nothing free. By default a request is
-  in full or nothing; taking a part is your choice. An exit fee of 0.2% of the payment stays in the pool, but not for
-  the last shares and not after the resolution. The reserve limits what can leave, not what can be lost. While not all
-  of a request in full or nothing is free, it waits, at most 1,500 slots. Once enough is free and its signed limits
-  hold, an execution by anyone pays it in full. Before that its owner can end it by executing it, anyone can return it once a full payment would miss a
-  signed limit, and anyone can return it once those slots are over or the market stops running.
-- **A deposit signs the most that leaving at once may cost** ([rule](../protocol/generations/g0004/README.md#the-pools-shares)).
-  The figure covers the unpaid gain, the buffer and the exit fee at the values of the execution; above it, the whole
-  deposit goes back. With `--slippage`, 3 percent by default, the exit client builds no deposit while the pool needs
-  more. If it cannot read the pool's value, it signs amount times slippage without this check, and the program holds that
-  limit. An explicit `--max-loss` is signed as given. The figure does not cover trading results, later changes of the pool's value, or whether the money is free
-  when you want it. Anyone can send a waiting deposit back by giving to the buffer, which the gift stays in.
+- **You may not get out in full, and there is no date for the rest.** While the market runs, a redemption is paid from
+  what is free: the capital that Core lets leave, and no more than the pool's money above 3.33 times the value of its
+  position at the mark. It goes to whoever executes first. The rest of your shares stay yours. A smaller position, a
+  gain, deposits of others or the resolution free more; a position that grows can leave nothing free. The exit client's
+  request takes what is free; in full or nothing is your choice. An exit fee of 0.2% of the payment stays in the pool,
+  but not for the last shares and not after the resolution. The reserve limits what can leave, not what can be lost. A
+  request that cannot be filled as signed waits, at most 1,500 slots: anyone's execution can still fill it within its
+  signed limits, its owner gets back what went in by executing it, and anybody else's execution is refused. Once those
+  slots are over, or the market stops running, anyone can return it. A position locks at least one USDC of margin.
+- **A deposit signs the most that leaving at once may cost**
+  ([rule](../protocol/generations/g0004/README.md#the-pools-shares)). The figure covers the unpaid gain, the buffer and
+  the exit fee at the values of the execution; above it, the deposit is not taken and waits. With `--slippage`, 3
+  percent by default, the exit client builds no deposit while the pool needs more. If it cannot read the pool's value,
+  it signs amount times slippage without this check, and the program holds that limit. An explicit `--max-loss` is
+  signed as given. The figure does not cover trading results, later changes of the pool's value, or whether the money is
+  free when you want it. A gift to the buffer can lift the figure above the signed one; the gift stays in the buffer.
 - In a running market, pricing a deposit or redemption needs a fresh, usable FEED round newer than the request, even when the pool is flat. If the pool holds a position, the round must also match Core's mark ([execution](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpExecute.lean), [check](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpMarket.lean)). A FEED outage can therefore stop this pricing while the matcher still quotes openings on the stored mark, until that mark is 9,000 slots old.
 - Shares paid out in a running market give up their part of the pool's unpaid gain and of the market's buffer. Before you sign a redemption request or its priced execution, the exit client shows the mode (in full or nothing, or take what is free), the least payment and the largest unpaid gain given up for all requested shares, and an estimate at the current mark: the shares burned and kept, the payment, the exit fee, the unpaid gain and buffer given up, and both limits in proportion to the shares burned. Where burning the last shares would leave money in the pool, the estimate names the shares to keep as plain fields (`sharesToKeep`, `sharesToKeepCapped`). If it cannot estimate, it says why. `maxForfeit` bounds the unpaid gain in proportion to the burned shares. The buffer given up has no signed limit. Shares that stay keep their part ([summary](../protocol/generations/g0004/client/summary.mjs), [pool values](../protocol/generations/g0004/client/pool-values.mjs)).
 - If every share is paid out before the resolution, nobody holds any remaining unpaid gain or buffer. While shares exist the pool takes joiners who pass the deposit checks, at a price that includes the buffer.

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // What the summary tells of a trade with the pool, read from the instruction that is to be signed.
+import {WAITING} from './requests.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {SITE, address} from './exit-fixtures.mjs';
@@ -47,6 +48,7 @@ test('a g0004 redemption request is read back with ten accounts and no lot', asy
   const {summary, accounts} = await describe(site, null, [built]);
   assert.deepEqual(summary, [{does: 'asks to redeem', coin: SITE.mint, pool: c.pool, market: c.market, shares: 1_000n,
     burnedAtMostShares: 1_000n, from: address(9), flags: 2, redemptionMode: 'take what is free', acceptsNothing: false,
+    waiting: WAITING,
     forAllRequestedShares: {leastUsdcBaseUnits: 990n, mostUnpaidGainGivenUpUsdcBaseUnits: 5n},
     partialFillRule: 'Multiply each signed limit by shares burned / shares requested. Round the least payment up and the largest unpaid gain given up down.',
     exitFeeBps: 20n,

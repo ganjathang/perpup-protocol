@@ -74,6 +74,12 @@ abbrev executeAliases : UInt64 := 15
   if (← loadU8 r Req.kind) == 0 then giveAssetBack way (← acc arr 18) (← acc arr 16) (← acc arr 10)
   else giveAssetBack way (← acc arr 19) (← acc arr 17) (← acc arr 2)
 
+/-- What an execution does that cannot fill the request within its signed terms: the holder's own gives the
+    asset back, anybody else's is refused and the request stays. -/
+@[noinline] def returnToHolder (arr way r : Ptr) : SolanaM Unit := do
+  SolanaM.require (← pubkeyEq (← keyAt arr 0) (r + Req.user)) errNotFree
+  returnAsset arr way r
+
 /-- `cost` of the deposit becomes capital, `minted` shares and the rest of the amount go to the depositor.
     What an account cannot take stays owed in its escrow. -/
 @[noinline] def takeDeposit (arr way v : Ptr) (cost minted : UInt64) : SolanaM Unit := do
@@ -106,10 +112,10 @@ abbrev executeAliases : UInt64 := 15
   let base := equity + profit + buffer
   let least ← loadU64 r Req.minOut
   let minted := depositShares amount least total equity profit buffer
-  if minted == 0 then returnAsset arr way r
+  if minted == 0 then returnToHolder arr way r
   else
     let cost := depositCost minted base total
-    if exitLoss minted cost total equity > (← loadU64 r Req.maxForfeit) then returnAsset arr way r
+    if exitLoss minted cost total equity > (← loadU64 r Req.maxForfeit) then returnToHolder arr way r
     else takeDeposit arr way v cost minted
 
 /-- `burned` shares end and the payment leaves the pool; the rest of the shares goes back to the holder.
@@ -132,21 +138,6 @@ abbrev executeAliases : UInt64 := 15
   withdraw block v (if owed == 0 then quoteAcc else escrow) pay
   closeEnded way
 
-/-- A redemption in full or nothing of which not all is free. A limit that all shares miss sends them back.
-    Otherwise the request stays for a later execution: the call is refused, except to the holder, who gets
-    the shares back by executing it. -/
-@[noinline] def redemptionWaits (arr way r v : Ptr) : SolanaM Unit := do
-  let shares ← loadU64 r Req.amount
-  let total ← loadU64 v PoolVal.total
-  let equity ← loadU64 v PoolVal.equity
-  let gross := shareOf shares equity total
-  let pay := gross - exitFee gross shares total
-  let forfeit := forfeitOf shares equity (← loadU64 v PoolVal.profit) total
-  let missed := redemptionReturns shares shares pay forfeit (← loadU64 r Req.minOut) (← loadU64 r Req.maxForfeit)
-    (← loadU8 r Req.flags).toUInt64
-  SolanaM.require (missed || (← pubkeyEq (← keyAt arr 0) (r + Req.user))) errNotFree
-  returnAsset arr way r
-
 /-- The shares that what is free pays for end, at what a share is worth less the exit fee. -/
 @[noinline] def executeRedemption (arr way r v : Ptr) : SolanaM Unit := do
   let shares ← loadU64 r Req.amount
@@ -157,8 +148,8 @@ abbrev executeAliases : UInt64 := 15
   let pay := gross - exitFee gross burned total
   let forfeit := forfeitOf burned equity (← loadU64 v PoolVal.profit) total
   let flags := (← loadU8 r Req.flags).toUInt64
-  if burned < shares && flags &&& flagTakeFree == 0 then redemptionWaits arr way r v
-  else if redemptionReturns shares burned pay forfeit (← loadU64 r Req.minOut) (← loadU64 r Req.maxForfeit) flags then returnAsset arr way r
+  if burned < shares && flags &&& flagTakeFree == 0 then returnToHolder arr way r
+  else if redemptionReturns shares burned pay forfeit (← loadU64 r Req.minOut) (← loadU64 r Req.maxForfeit) flags then returnToHolder arr way r
   else redeem arr way v pay burned
 
 @[noinline] def executePriced (arr way r clock : Ptr) : SolanaM Unit := do

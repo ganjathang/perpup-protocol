@@ -16,8 +16,12 @@ const quiet = (slot, last) => slot >= last && slot - last >= POLICY.LP_OUTAGE_SL
 const qualifies = (postedSlot, publishTime, record) => postedSlot > record.requestSlot && publishTime > record.requestTime;
 const returnSlot = record => record.requestSlot + POLICY.LP_PRICE_WINDOW_SLOTS;
 
-/** What the holder's execution of a request in full or nothing does while, at the signing, not all of it is free. */
-export const OWN_EXECUTION = 'Paid in full if enough is free by then and the signed limits hold, otherwise the shares come back.';
+/** What the holder's execution of a request does that cannot be filled as signed at the signing. */
+export const OWN_EXECUTION = 'Filled if it can be within the signed limits then, otherwise what you put in comes back.';
+
+/** What a pending request is while it cannot be filled as signed. */
+export const WAITING = 'While it cannot be filled within the signed limits, the request waits, at most 1,500 slots. Anyone can fill it once it can. '
+  + 'Its owner can get back what went in by executing it; anyone can return that once those slots are over or the market stops running.';
 
 /** Why execution returns the escrowed asset without pricing it. */
 export function executionReturnReason(marketState, record, slot) {

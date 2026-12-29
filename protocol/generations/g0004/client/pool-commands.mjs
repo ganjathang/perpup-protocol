@@ -6,7 +6,7 @@
 import {requestAddress} from './addresses.mjs';
 import * as lp from './instructions/lp.mjs';
 import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readRecord} from './pool-accounts.mjs';
-import {DEPOSIT_SLIPPAGE_BPS, NOT_ALL_FREE, REDEEM_FLAGS, depositLimit, forfeitToSign, depositOutcome, lastShares, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
+import {SLIPPAGE_BPS, REDEEM_FLAGS, depositLimit, redemptionLimits, depositOutcome, lastShares, poolValues, redemptionOutcome, resolvedRedemption} from './pool-values.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
 import {need, portfolioAfter, portfolioOf, refreshed} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
@@ -69,26 +69,14 @@ export async function redemptionPreview(site, node, wallet, pool, limits) {
   if (!values || shares === 0n || shares > values.total) {
     return {unavailable: reason ?? 'the requested shares are outside the current supply'};
   }
-  const {burned, kept, pay, fee, givenUp, returnReason, waits} = redemptionOutcome(values, limits);
-  if (returnReason || waits) {
+  const {burned, kept, pay, fee, givenUp, returnReason} = redemptionOutcome(values, limits);
+  if (returnReason) {
     return {sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
-      unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n, ...(waits ? {waits: NOT_ALL_FREE} : {returnReason})};
+      unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n, returnReason};
   }
   return {sharesBurned: burned, sharesKept: kept, paymentUsdcBaseUnits: pay, exitFeeUsdcBaseUnits: fee,
     unpaidGainGivenUpUsdcBaseUnits: givenUp.unpaidProfit, bufferGivenUpUsdcBaseUnits: givenUp.buffer,
     ...sharesToKeep(values, burned, shares)};
-}
-
-/** What the redemption would give at the pool's refreshed state, for a holder who has not named the bounds yet. */
-async function redemptionFigures(site, node, wallet, pool, shares, flags) {
-  const {values, reason} = await currentPoolValues(site, node, wallet, pool);
-  if (!values || shares === 0n || shares > values.total) return reason ?? 'the requested shares are outside the current supply';
-  const {burned, kept, pay, fee, waits} = redemptionOutcome(values, {shares, minOut: 0n, flags, maxForfeit: U64});
-  const forfeit = forfeitToSign(values, {shares, flags});
-  if (forfeit === null) return 'nothing is free now: executed like this, the shares come back, whatever --max-forfeit says';
-  const rest = waits ? '. Not all of it is free: the request waits, at most 1,500 slots, and you can end it with execute'
-    : kept === 0n ? '' : `. ${burned} of the shares are free now, ${kept} stay yours`;
-  return `now ${burned} shares pay ${pay}, exit fee ${fee}; --max-forfeit ${forfeit} now${rest}`;
 }
 
 /** `--slippage` in percent, with at most two decimals. */
@@ -99,9 +87,25 @@ function slippageBps(text) {
 }
 const percent = bps => `${bps / 100n}${bps % 100n ? `.${String(bps % 100n).padStart(2, '0').replace(/0$/, '')}` : ''}%`;
 
+/** The limits that a redemption signs: those named, and the others from the slippage. */
+async function signedLimits(site, node, wallet, pool, {shares, flags, minOut, maxForfeit, slippage}) {
+  if (minOut !== undefined && maxForfeit !== undefined) {
+    if (slippage !== undefined) throw new Error('name --slippage or --min and --max-forfeit, not both');
+    return {minOut, maxForfeit};
+  }
+  const bps = slippage === undefined ? SLIPPAGE_BPS : slippageBps(slippage);
+  const {values, reason} = await currentPoolValues(site, node, wallet, pool);
+  if (!values || shares === 0n || shares > values.total) {
+    throw new Error(`name --min and --max-forfeit: ${reason ?? 'the requested shares are outside the current supply'}`);
+  }
+  const limits = redemptionLimits(values, {shares, flags}, bps);
+  if (maxForfeit === undefined && limits.neededBps !== null) throw new Error(`needs slippage of ${percent(limits.neededBps)}`);
+  return {minOut: minOut ?? limits.minOut, maxForfeit: maxForfeit ?? limits.maxForfeit};
+}
+
 /** The limit that a deposit signs: its amount times the slippage, built only while the pool is within it. */
 async function signedLoss(site, node, wallet, pool, amount, slippage) {
-  const bps = slippage === undefined ? DEPOSIT_SLIPPAGE_BPS : slippageBps(slippage);
+  const bps = slippage === undefined ? SLIPPAGE_BPS : slippageBps(slippage);
   const {values} = await currentPoolValues(site, node, wallet, pool);
   // Without a figure the limit stands on its own: the program holds it.
   if (!values) return amount * bps / 10_000n;
@@ -130,19 +134,16 @@ async function requestOf(site, node, wallet, pool, state, nonce) {
 
 /** `rent` is the node's terms, read once for the transaction. */
 export const POOL_COMMANDS = {
-  'request-redeem': async (site, node, wallet, {shares, held, minOut, maxForfeit, lot, nonce, flags, rent, userQuote, userShares}, pool) => {
+  'request-redeem': async (site, node, wallet, {shares, held, minOut, maxForfeit, slippage, lot, nonce, flags, rent, userQuote, userShares}, pool) => {
     const amount = shares ?? held;
-    const chosen = flags ?? 0;
+    const chosen = flags ?? REDEEM_FLAGS.takeFree;
     if (lot !== undefined) throw new Error('this pool has no lots: request-redeem does not take --lot here');
     if (!Number.isInteger(chosen) || chosen < 0 || chosen > (REDEEM_FLAGS.acceptZero | REDEEM_FLAGS.takeFree)) {
       throw new Error('--flags is 0 (in full or nothing), 1 (accept a payment of nothing), 2 (take what is free) or 3 (both)');
     }
-    if (minOut === undefined || maxForfeit === undefined) {
-      throw new Error(`name the least you take (--min) and the most unpaid gain you give up (--max-forfeit): `
-        + `${await redemptionFigures(site, node, wallet, pool, amount, chosen)}`);
-    }
-    return [lp.requestRedeem(pool, {user: wallet, userQuote, userShares, shares: amount, minOut, flags: chosen,
-      nonce: nonce ?? await freeNonce(site, node, pool, wallet), maxForfeit, fund: encodedRent(rent, RECORD_SIZE.request)})];
+    const limits = await signedLimits(site, node, wallet, pool, {shares: amount, flags: chosen, minOut, maxForfeit, slippage});
+    return [lp.requestRedeem(pool, {user: wallet, userQuote, userShares, shares: amount, flags: chosen, ...limits,
+      nonce: nonce ?? await freeNonce(site, node, pool, wallet), fund: encodedRent(rent, RECORD_SIZE.request)})];
   },
   /** The way into the pool of a newer release: run `request-redeem` with that release's site left, then this one. */
   'request-deposit': async (site, node, wallet, {amount, minOut = 0n, maxLoss, slippage, nonce, rent, userQuote, userShares}, pool) => {

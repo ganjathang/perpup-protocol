@@ -53,12 +53,10 @@ function missed({pay, forfeit}, burned, {shares, minOut = 0n, maxForfeit = U64, 
 }
 
 /**
- * A priced redemption of `shares` out of `supply`. `profit` is the pool's unpaid gain. The answer's `returned` names
- * why all shares come back unchanged, or is null. `waits` says that nothing happens: the request stays. Otherwise
- * `burned` shares end, `kept` go back to the holder, `pay` leaves the pool and `fee` stays in it.
- *
- * In full or nothing (without `TAKE_FREE`): a limit that all shares miss sends them back. If all limits hold but not
- * all of it is free, the request waits, unless its holder is the one who executes (`byOwner`).
+ * A priced redemption of `shares` out of `supply`. `profit` is the pool's unpaid gain. Where the request can be filled
+ * as signed, `burned` shares end, `kept` go back to the holder, `pay` leaves the pool and `fee` stays in it. Where it
+ * cannot, the answer names why: the holder's own execution (`byOwner`) has it in `returned` and all shares come back,
+ * anybody else's `waits`: nothing happens and the request stays.
  */
 export function redemption(state, order, policy = POLICY) {
   const {shares, flags = 0, byOwner = false} = order;
@@ -66,10 +64,10 @@ export function redemption(state, order, policy = POLICY) {
   const free = quotable(state, policy);
   const burned = equity === 0n ? shares : min(shares, free * state.supply / equity);
   const partial = !(flags & TAKE_FREE) && burned < shares;
-  const figures = paid(state, partial ? shares : burned, policy);
-  const broken = missed(figures, partial ? shares : burned, order);
-  const returned = broken ?? (partial && byOwner ? 'not all of it is free' : null);
-  return {free, burned, kept: shares - burned, ...paid(state, burned, policy), returned, waits: partial && returned === null};
+  const broken = missed(paid(state, partial ? shares : burned, policy), partial ? shares : burned, order)
+    ?? (partial ? 'not all of it is free' : null);
+  return {free, burned, kept: shares - burned, ...paid(state, burned, policy), returned: byOwner ? broken : null,
+    waits: !byOwner && broken !== null};
 }
 
 /* The vectors. A pool of 1,000 with the matcher's limit of 132, in a market at a price of 50. */

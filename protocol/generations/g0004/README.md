@@ -358,7 +358,7 @@ shares. Nothing is locked, set aside or settled later.
 `R` and the market's buffer `B`, which a holder who leaves does not take along. A deposit of `D` mints
 `m = floor(D * T / (E + R + B))` shares for `C = ceil(m * (E + R + B) / T)`. Leaving with them at once would pay
 `floor(m * (E + C) / (T + m))` less the exit fee. The difference to `C` is signed with the request as the most that may
-be lost; if the execution finds more, the whole deposit goes back.
+be lost; an execution that finds more does not take the deposit.
 
 - The client signs the amount times one setting, the slippage, 3 percent unless changed (`--slippage`, or an exact
   `--max-loss`). With `--slippage` or its default it builds no deposit
@@ -369,7 +369,7 @@ be lost; if the execution finds more, the whole deposit goes back.
 - It does not cover what happens afterwards: the pool's trading results move what a share is worth. Nor does it say when
   the money is free.
 - Deposits and redemptions of others at unchanged values do not lower what a share is worth in cash.
-- A deposit can be sent back by a gift to the buffer that lifts the figure above the signed one. The gift stays in the
+- A gift to the buffer can lift the figure above the signed one. The deposit then waits, and the gift stays in the
   buffer.
 - `model/deposit.mjs` states the rule by itself, with [vectors](model/deposit-vectors.json);
   `harness/tests/lp/signed_loss.rs` holds the compiled program against it.
@@ -384,12 +384,14 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
   the holder.
 - The last shares of a pool pay no fee, because nobody would be left to own it. No fee is taken after the resolution, and
   none on a request that goes back.
+- A position locks at least one USDC of margin: the smallest maintenance margin of a market.
 - A request is **in full or nothing** unless its flags say otherwise: `2` takes what is free, `1` accepts a payment of
-  nothing, `3` both.
-- While not all of it is free, a request in full or nothing **waits**, at most the 1,500 slots of the pricing window.
-  Once enough is free and its limits hold, an execution by anyone pays it in full. Before that, its holder can end it by
-  executing it, and the shares come back. A limit that a payment for all asked shares would miss sends them back whoever
-  executes, and so does the end of the window or of the running market. Any other execution fails and changes nothing.
+  nothing, `3` both. The client's own choice is `2`.
+- A request that an execution cannot fill as signed, whether deposit or redemption, **waits**: the money or the gain of
+  the moment does not meet its limits, or not all of it is free for a request in full or nothing. Only its holder's
+  execution then ends it, and what went in comes back. Anybody else's execution is refused with `1473` and changes
+  nothing, so the request can still be filled, within the signed limits, by anyone's execution inside its window of
+  1,500 slots. After the window, or once the market is no longer running, anyone's execution returns it.
 - `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion. The least
   payment is `ceil(minOut * burned / asked)`, and the most unpaid gain given up is `floor(maxForfeit * burned / asked)`.
 - A pool with `E = 0` burns the shares of a request that accepts nothing.
@@ -919,14 +921,19 @@ position: the worst price you accept.
   `--min-shares` (the least shares received). The preview of an opening, buy or sale shows the coin, curve, epoch,
   target, curve fee and trading fee. The purchase preview reports when the curve is overtaken. An overtaken open curve
   still takes purchases while it has holders.
-- `sell`, `redeem` and `request-redeem` need the least payment (`--min`), and `request-redeem` also the most unpaid gain
-  you give up (`--max-forfeit`). Without them the client prints what the present state would give and stops.
-- `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times `--slippage`,
-  in percent and 3 by default, or `--max-loss`. See [the pool's shares](#the-pools-shares).
-- A g0004 redemption request uses `--flags 0` by default and burns the requested shares only if it can pay in full;
-  until it can, it waits, at most 1,500 slots. `--flags 2` takes what is free and sends the remaining shares back. `--flags 1` accepts a payment of zero, and
-  `--flags 3` combines both options. State `--min` and `--max-forfeit` for the whole request. The program applies the
-  same rates to the part it burns. Nothing is locked. In g0003, `--flags 4` is the all-or-nothing default, `0` allows locking,
+- `sell` and `redeem` need the least payment (`--min`). Without it the client prints what the present state would give
+  and stops.
+- `request-redeem` and `request-deposit` sign one setting, the slippage: `--slippage`, in percent and 3 by default.
+- `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times the slippage,
+  or `--max-loss`. See [the pool's shares](#the-pools-shares).
+- With `V` the payment for the shares asked plus the unpaid gain they give up, at the values now, `request-redeem` signs
+  a least payment of `V` less the slippage, rounded up, and a largest unpaid gain given up of the slippage's part of
+  `V`, rounded down. Where the pool already takes more gain than that, the client says which slippage it needs.
+  `--min` and `--max-forfeit` set exact values.
+- A g0004 redemption request uses `--flags 2` by default: it takes what is free and sends the remaining shares back.
+  `--flags 0` burns the requested shares only if it can pay in full. `--flags 1` accepts a payment of zero, and
+  `--flags 3` combines `1` and `2`. The limits are meant for the whole request and the program applies the same rates to
+  the part it burns. Nothing is locked. In g0003, `--flags 4` is the all-or-nothing default, `0` allows locking,
   `1` allows locking and accepts zero, and `5` accepts zero without locking. Lots belong to g0003.
   A sale or a direct redemption of an ended market that pays zero needs `--flags 1`.
 - A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. The pool
@@ -942,8 +949,8 @@ for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. T
 Where burning the last shares would leave unpaid gain or buffer, the estimate has the plain fields `sharesToKeep` and
 `sharesToKeepCapped`. The preview gives the reason for an estimated return or an unavailable quote.
 Execution uses the pool and price at execution time. If the request has expired or the market has ended, the summary
-names the reason and the asset returned in full (USDC for deposits, shares for redemptions). In time, a deposit
-mints at least its minimum shares or comes back in full. A direct redemption of an ended market charges no exit fee.
+names the reason and the asset returned in full (USDC for deposits, shares for redemptions). Where a request cannot be
+filled as signed, `atCurrentMark` names why and the summary says that the holder's execution gives back what went in. A direct redemption of an ended market charges no exit fee.
 The preview includes the fee and the rent in lamports for every account it creates, including your token accounts. The rent
 terms are read once; a packet whose rent differs from what the node says for that size is not signed. `--max-rent
 LAMPORTS` bounds the rent in all, and above 2,575 lamports a byte it has to be named; the message names the figure. An
@@ -994,7 +1001,7 @@ command, so the same line run twice does not pay twice. Keep the file, and keep 
 | Positions in several markets | closes each | `close --market` for each market | as above | `every_holding_leaves_after_the_price_stopped` |
 | Pending request | executes once a usable price was published after it, or cancels | `execute --nonce`, `cancel --nonce` | cancel: 286 slots; 3429 while a movement limit is armed; with a price for the request only by the owner, from 1500 slots on | `guidance_without_a_later_price`, `guidance_with_a_price_for_the_request`, `guidance_while_a_movement_limit_is_armed` |
 | Returned deposit, owed payout or shares | collects | `collect --nonce` | nothing | `every_holding_leaves_after_the_price_stopped` |
-| Pool shares | asks to redeem, in full or nothing or with `--flags 2` what is free | `request-redeem`, then `execute` | a price published after the request, within 1500 slots; for the part that is not free, no date | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
+| Pool shares | asks to redeem what is free, or with `--flags 0` in full or nothing | `request-redeem`, then `execute` | a price published after the request, within 1500 slots; for the part that is not free, no date | `positions_in_two_markets_are_taken_over_and_the_first_market_closes`, `a_second_request_takes_free_numbers`, `shares_in_another_account_are_found_and_a_cancel_names_a_usable_one` |
 | Shares of an ended market | redeems | `settle-fees`, `redeem --min` | the market resolved, which anyone brings about with `wind-down`, the listed blockers and `resolve` | `every_holding_leaves_after_the_price_stopped` |
 | Position in an ended market | clears, claims, withdraws | `wind-down`, `clear`, `resolve`, `claim`, `withdraw` | the market resolved | `every_holding_leaves_after_the_price_stopped` |
 

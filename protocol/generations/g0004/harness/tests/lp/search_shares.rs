@@ -386,7 +386,7 @@ fn a_planted_fault_stops_the_search() {
             .map_err(|e| e.downcast_ref::<String>().expect("a message").clone())
     };
     // One run is closed by its traders, the market of the other winds down.
-    for (seed, wound_down) in [(2, false), (30, true)] {
+    for (seed, wound_down) in [(2, false), (444, true)] {
         assert_eq!(stops(seed, None).expect("no fault is planted").wound_down, wound_down);
         let error = stops(seed, Some(Planted::Carry)).expect_err("the lost fraction");
         assert!(error.contains(" asks for ") && error.contains(" shares had "), "{error}");

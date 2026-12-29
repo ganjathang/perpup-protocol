@@ -170,27 +170,43 @@ fn holds_the_signed_loss(replaced: &[(&str, &str)]) -> Amounts { takes_no_shares
 fn counts_the_exit_fee_in_the_loss(replaced: &[(&str, &str)]) -> Amounts { takes_no_shares_above(replaced, true) }
 
 /// Carol asks for all in full or nothing while not all is free, and somebody else executes. `got` is what she holds again.
-fn executed_by_another(replaced: &[(&str, &str)], min_out: u64) -> (u64, u64) {
+fn keeps_a_waiting_request(replaced: &[(&str, &str)]) -> Amounts {
     let (mut world, p, q) = more_than_free(replaced);
-    let request = world.requests_redemption(&p, &Redemption { flags: ACCEPT_ZERO, min_out, ..q });
+    let request = world.requests_redemption(&p, &Redemption { flags: ACCEPT_ZERO, ..q });
     world.priced_round(&p);
     let held = world.held(&p, "carol");
     let ix = world.ix_execute(&p, request);
     send(&mut world, &[], &[compute_limit(1_400_000), ix]);
-    (world.held(&p, "carol") - held, q.shares)
+    Amounts { got: world.held(&p, "carol") - held, right: 0, wrong: q.shares }
 }
-fn keeps_a_waiting_request(replaced: &[(&str, &str)]) -> Amounts {
-    let (got, shares) = executed_by_another(replaced, 0);
-    Amounts { got, right: 0, wrong: shares }
+/// A redemption below its least payment, executed by somebody else: the request stays.
+fn keeps_a_missed_redemption(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p) = World::graduated_with(replaced);
+    let q = redemption("carol", world.held(&p, "carol") / 2);
+    let request = world.requests_redemption(&p, &Redemption { flags: TAKE_FREE, min_out: MAX, ..q });
+    world.priced_round(&p);
+    let held = world.held(&p, "carol");
+    let ix = world.ix_execute(&p, request);
+    send(&mut world, &[], &[compute_limit(1_400_000), ix]);
+    Amounts { got: world.held(&p, "carol") - held, right: 0, wrong: q.shares }
 }
-fn returns_a_missed_limit_while_waiting(replaced: &[(&str, &str)]) -> Amounts {
-    let (got, shares) = executed_by_another(replaced, MAX);
-    Amounts { got, right: shares, wrong: 0 }
+/// A deposit one atom above its signed loss, executed by somebody else: the request stays.
+fn keeps_a_missed_deposit(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p) = World::graduated_with(replaced);
+    let amount = 100 * USDC;
+    world.priced_round(&p);
+    let (_, _, loss) = world.figure(&p, amount);
+    let request = world.requests_deposit(&p, &Deposit { max_loss: loss - 1, ..deposit("alice", amount) });
+    world.priced_round(&p);
+    let cash = world.tokens(quote_of("alice"));
+    let ix = world.ix_execute(&p, request);
+    send(&mut world, &[], &[compute_limit(1_400_000), ix]);
+    Amounts { got: world.tokens(quote_of("alice")) - cash, right: 0, wrong: amount }
 }
 
 #[test]
 fn faulty_share_accounting_is_caught() {
-    let cases: [(&str, fn(&[(&str, &str)]) -> Amounts); 18] = [
+    let cases: [(&str, fn(&[(&str, &str)]) -> Amounts); 19] = [
         ("lp_buffer", pays_for_the_buffer), ("lp_rounding", rounds_against_the_joiner),
         ("lp_early_buffer", keeps_the_buffer_while_running), ("lp_no_refresh", books_the_loss_first),
         ("lp_reserve", keeps_the_reserve), ("lp_exit_fee", keeps_the_fee), ("lp_last_fee", frees_the_last_share_of_the_fee),
@@ -198,7 +214,8 @@ fn faulty_share_accounting_is_caught() {
         ("lp_whole", takes_a_part_only_on_request), ("lp_rest", returns_the_other_shares), ("lp_empty", ends_the_shares_of_an_empty_pool),
         ("lp_window", ends_the_pricing_window),
         ("lp_loss", holds_the_signed_loss), ("lp_loss_fee", counts_the_exit_fee_in_the_loss),
-        ("lp_wait_stranger", keeps_a_waiting_request), ("lp_wait_missed", returns_a_missed_limit_while_waiting),
+        ("lp_wait_stranger", keeps_a_waiting_request), ("lp_missed_deposit", keeps_a_missed_deposit),
+        ("lp_missed_redemption", keeps_a_missed_redemption),
     ];
     for (fault, scenario) in cases {
         let built = scenario(&[]);

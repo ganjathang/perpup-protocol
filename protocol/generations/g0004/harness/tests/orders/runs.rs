@@ -151,8 +151,8 @@ fn vera_stays(run: &mut Run) {
 const VERA_STAYS: Case = Case { name: "trader-stays", steps: vera_stays, refusals: &[("sue", "withdraw the gain", 108, 7)],
     end: End { positions: &[("vera", "A"), ("vera", "B"), ("pool", "A"), ("pool", "B")], resolved: false,
         shares: [(0, 0), (0, 0), (1_370_108_757, 0)], vault: 614_656_453,
-        waiting: &[("pool A", "free shares of carol", 8_472_622), ("portfolio of vera", "free money", 97_188_377),
-            ("portfolio of vera", "locked margin", 1_114_317)] } };
+        waiting: &[("pool A", "free shares of carol", 8_472_622), ("portfolio of vera", "free money", 96_302_694),
+            ("portfolio of vera", "locked margin", 2_000_000)] } };
 
 /// The issuer freezes Core's vault. Positions are closed and shares are asked back, and nothing leaves the vault until
 /// the issuer thaws it. Then everybody takes what waited.
