@@ -25,14 +25,14 @@ const larger = (a, b) => (a > b ? a : b);
 /**
  * What stays in the pool, each value at the mark and rounded up: a multiple of its own position's value and, while
  * anything is open in the market, a multiple of the larger open side or of the market's ceiling per side. `side` is the
- * larger open side in contracts, `ceiling` the most contracts a side takes; without a `side` nothing is open. The market
- * is taken to be Active. A figure that does not fit 64 bits is the largest 64-bit word.
+ * larger open side in contracts, `ceiling` the most contracts a side takes; without a `side` nothing is open. Where the
+ * market is not `active`, only the own position counts. A figure that does not fit 64 bits is the largest 64-bit word.
  */
-export function reserve({contracts, side = 0n, ceiling = 0n, mark}, reserveBps) {
+export function reserve({contracts, side = 0n, ceiling = 0n, mark, active = true}, reserveBps) {
   const scaled = (a, b, d) => min(up(a * b, d), U64);
   const part = (count, bps) => scaled(scaled(count, mark, POS_SCALE), bps, BPS);
   const own = part(contracts, reserveBps);
-  if (side === 0n) return own;
+  if (!active || side === 0n) return own;
   return larger(own, larger(part(side, POLICY.openBps), part(ceiling, POLICY.ceilingBps)));
 }
 
@@ -93,7 +93,9 @@ export const BOUNDARY = [
   {...AT_ONE, ceiling: (WORD / 5n) * 2n + 1n, expected: WORD},
   {contracts: 0n, side: 10n ** 13n, ceiling: 1n, mark: 10n ** 12n, expected: WORD},
   {contracts: 0n, side: 1n, ceiling: 10n ** 13n, mark: 10n ** 12n, expected: WORD},
-  {contracts: 10n ** 13n, side: 0n, ceiling: 0n, mark: 10n ** 12n, expected: WORD},
+  // Winding down only the own position counts: the last value whose multiple fits, and the first that does not.
+  {contracts: 5_539_562_784_897n, side: 5_539_562_784_897n, ceiling: 0n, mark: 10n ** 12n, active: false, expected: 18_446_744_073_707_010_000n},
+  {contracts: 5_539_562_784_898n, side: 5_539_562_784_898n, ceiling: 0n, mark: 10n ** 12n, active: false, expected: WORD},
 ];
 
 /* The vectors. A pool of 1,000 with the matcher's limit of 132, in a market at a price of 50. */

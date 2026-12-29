@@ -180,8 +180,8 @@ test('one crank moves the mark to the price by at most the market\'s step, and b
 });
 
 test('a reserve that does not fit a 64-bit word is shown as the largest one', () => {
-  for (const {contracts, side, ceiling, mark, expected} of BOUNDARY) {
-    const market = {state: 'active', rawBasisLong: contracts, oiLong: side, oiShort: 0n, maxOi: ceiling, markPrice: mark};
+  for (const {contracts, side, ceiling, mark, active = true, expected} of BOUNDARY) {
+    const market = {state: active ? 'active' : 'windDown', rawBasisLong: contracts, oiLong: side, oiShort: 0n, maxOi: ceiling, markPrice: mark};
     const value = (contracts * mark + 999_999n) / 1_000_000n;
     assert.equal(poolReserve(market, value), expected, `${side} ${ceiling} ${mark}`);
   }
