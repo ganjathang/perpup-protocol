@@ -80,8 +80,8 @@ fn the_smallest_position_does_not_end_a_request_for_all_shares() {
     assert!(world.held(&p, "alice") == 0 && !world.exists(request));
 }
 
-/// While money is short: the holder's own execution returns the shares, and so does anyone's for a limit that all
-/// shares miss. Otherwise the request waits until the pricing window ends, from where anyone returns it.
+/// While money is short, or while a limit that all shares miss: only the holder's own execution returns the shares.
+/// Anybody else's is refused until the pricing window ends, from where anyone returns it.
 #[test]
 fn a_request_in_full_ends_by_payment_by_its_holder_or_after_the_window() {
     let (mut world, p) = World::one_holder();
@@ -96,7 +96,8 @@ fn a_request_in_full_ends_by_payment_by_its_holder_or_after_the_window() {
     let (mut missed, mut owns, mut waits) = (world.clone(), world.clone(), world.clone());
 
     let request = asks(&mut missed, MAX);
-    missed.executes(&p, request);
+    missed.refused("a missed limit, by the keeper", missed.ix_execute(&p, request), &[], "Wrapper", ERR_NOT_FREE);
+    missed.ok("ExecuteLpRequest", missed.ix_execute_by(&p, "alice", request), &[&wallet("alice")]);
     assert_eq!((missed.held(&p, "alice"), missed.exists(request)), (held, false));
 
     let request = asks(&mut owns, 0);

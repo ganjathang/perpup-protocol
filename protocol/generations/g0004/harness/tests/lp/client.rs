@@ -119,7 +119,7 @@ fn the_client_predicts_what_the_program_does() {
         world.must(&[ix], &[&wallet(user)]);
     }
     let mut draw = Draw(0x9e37_79b9_7f4a_7c15);
-    let (mut deposits, mut redemptions, mut returned, mut waits) = (0, 0, 0, 0);
+    let (mut deposits, mut redemptions, mut waits) = (0, 0, 0);
     for (state, (world, p)) in [flat, gaining, held_back].iter().enumerate() {
         let held = world.held(p, "alice");
         let worth = world.money(p).equity();
@@ -142,8 +142,13 @@ fn the_client_predicts_what_the_program_does() {
             let told = world.asked(p, Some(request), serde_json::json!({}))["outcome"].clone();
             let (cash, mine, total) = (world.tokens(quote_of("alice")), world.held(p, "alice"), world.total(p));
             if told["waits"].as_bool() == Some(true) {
-                world.refused("not all of it is free", world.ix_execute(p, request), &[], "Wrapper", ERR_NOT_FREE);
+                // It cannot be filled as signed: nobody but the holder ends it, and everything comes back.
+                let asked = u64_at(&world.data(request), 144);
+                world.refused("cannot be filled", world.ix_execute(p, request), &[], "Wrapper", ERR_NOT_FREE);
                 assert!(world.exists(request), "{told}");
+                world.ok("ExecuteLpRequest", world.ix_execute_by(p, "alice", request), &[&wallet("alice")]);
+                let back = (world.tokens(quote_of("alice")) - cash, world.held(p, "alice") - mine);
+                assert_eq!(back, if kind == 0 { (asked, 0) } else { (0, asked) }, "{told}");
                 waits += 1;
                 continue;
             }
@@ -153,10 +158,6 @@ fn the_client_predicts_what_the_program_does() {
             if kind == 0 {
                 assert_eq!((mine, cash), (number(&told["minted"]), number(&told["returned"])), "{what}");
                 deposits += 1;
-            } else if told["returned"].as_bool().unwrap() {
-                assert_eq!((cash, world.total(p)), (0, total), "{what}");
-                assert!(mine > 0, "{what}");
-                returned += 1;
             } else {
                 assert_eq!((cash, mine), (number(&told["pay"]), number(&told["kept"])), "{what}");
                 assert_eq!(total - world.total(p), number(&told["burned"]), "{what}");
@@ -164,11 +165,11 @@ fn the_client_predicts_what_the_program_does() {
             }
         }
     }
-    assert!(deposits == 24 && redemptions >= 8 && returned >= 4 && waits > 0, "{deposits} {redemptions} {returned} {waits}");
+    assert!(deposits >= 12 && redemptions >= 8 && waits >= 4, "{deposits} {redemptions} {waits}");
 }
 
-/// The `--max-forfeit` that the client shows is the least that the program accepts: with it a request is paid or
-/// waits, one atom below it comes back. The pool has a gain and not all of it is free.
+/// The `--max-forfeit` that the client signs is the least that the program accepts: with it a request is paid or
+/// waits for money, one atom below it is refused. The pool has a gain and not all of it is free.
 #[test]
 fn the_client_shows_the_forfeit_that_the_program_compares() {
     let (mut world, p) = World::positioned(DOWN);
@@ -196,8 +197,8 @@ fn the_client_shows_the_forfeit_that_the_program_compares() {
             let out = send(&mut world, &[], &[compute_limit(1_400_000), ix]);
             let paid = world.tokens(quote_of("alice")) > cash;
             if !out.accepted {
-                assert!(taken && out.matches(&Expect::Code("Wrapper", ERR_NOT_FREE)), "{shares} {flags} {limit}: {}", out.error);
-                waited += 1;
+                assert!(out.matches(&Expect::Code("Wrapper", ERR_NOT_FREE)), "{shares} {flags} {limit}: {}", out.error);
+                waited += u32::from(taken);
                 continue;
             }
             assert_eq!(paid, taken, "{shares} {flags} {limit}");

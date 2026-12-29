@@ -310,7 +310,7 @@ test('current request bytes bind both redemption modes and their limits to each 
     const requestKey = pda(SITE.wrapper, 'lprq', keyBytes(pool), keyBytes(WALLET), le(nonce, 4));
     const partial = i === 0 ? [200n, 400n, 499n, 1n] : [334n, 266n, 833n, 2n];
     for (const [flags, shares, minOut, expected] of [
-      [undefined, 150n, 250n, [150n, 0n, 374n, 1n]],
+      [0, 150n, 250n, [150n, 0n, 374n, 1n]],
       [0, 600n, 1_000n, [0n, 600n, 0n, 0n]],
       [2, 600n, 1_000n, partial],
       [2, 600n, 2_000n, [0n, 600n, 0n, 0n]],
@@ -385,8 +385,8 @@ test('execution shows the signed limits for the shares burned and returns all sh
   // The holder's own execution keeps the signed limits, and names both things it can do.
   assert.deepEqual([fullOnly.does, fullOnly.forAllRequestedShares, fullOnly.outcome], ['executes a request',
     {leastUsdcBaseUnits: 998n, mostUnpaidGainGivenUpUsdcBaseUnits: 3n},
-    'Paid in full if enough is free by then and the signed limits hold, otherwise the shares come back.']);
-  assert.equal(fullOnly.atCurrentMark.waits, 'not all of it is free');
+    'Filled if it can be within the signed limits then, otherwise what you put in comes back.']);
+  assert.equal(fullOnly.atCurrentMark.returnReason, 'not all of it is free');
   // With a current price status suggests the execution, and says what it does.
   const shown = record(FEED, 304, 0, [], [[93, 100n], [125, 100n], [208, 100n]]);
   createHash('sha256').update('account:PriceUpdateV2').digest().copy(shown.data, 0, 0, 8);
@@ -397,7 +397,7 @@ test('execution shows the signed limits for the shares burned and returns all sh
   node.clock = async () => ({slot: 100n, now: 100n});
   const row = (await holdings(COIN, node, WALLET)).find(found => found.request === request);
   assert.equal(row.send, 'execute');
-  assert.match(row.waits.reason, /^not all of it is free\. Your execute: Paid in full if enough is free by then/);
+  assert.match(row.waits.reason, /^not all of it is free\. Your execute: Filled if it can be/);
   // The window has 1,500 slots from the request's slot 90. From then on executing only returns the shares.
   for (const [slot, expired] of [[1_589n, false], [1_590n, true]]) {
     shown.data.writeBigUInt64LE(slot, 208);
@@ -410,7 +410,7 @@ test('execution shows the signed limits for the shares burned and returns all sh
       assert.deepEqual([step.does, step.returns, step.returnReason, step.outcome, step.atCurrentMark],
         ['returns a request', '1000 shares', 'expired', undefined, undefined]);
     } else {
-      assert.match(status.waits.reason, /Your execute: Paid in full if/);
+      assert.match(status.waits.reason, /Your execute: Filled if it can be/);
       assert.equal(step.does, 'executes a request');
     }
   }
@@ -422,11 +422,6 @@ test('execution shows the signed limits for the shares burned and returns all sh
   maker.writeBigUInt64LE(240n, 184);
   const nothingFree = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
   assert.deepEqual(nothingFree.atCurrentMark, {...returned, returnReason: 'nothing free'});
-  // Taking what is free while nothing is compares no forfeit; in full or nothing the figure of all shares counts.
-  const unnamed = {market, nonce: 9, shares: 1_000n, flags: 2};
-  await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', unnamed),
-    /nothing is free now: executed like this, the shares come back, whatever --max-forfeit says$/);
-  await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {...unnamed, flags: 0}), /--max-forfeit \d+ now\. Not all of it is free/);
   node.clock = async () => ({slot: 1_590n, now: 0n});
   const expired = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
   assert.deepEqual([expired.returns, expired.returnReason, expired.forAllRequestedShares, expired.atCurrentMark],
@@ -491,8 +486,14 @@ test('redemption previews name unpaid gain and buffer left by the last shares, e
   }
   const kept = await transaction(COIN, node, WALLET, 'request-redeem', {...args, shares: 999n, minOut: 0n});
   assert.equal(kept.summary.at(-1).atCurrentMark.sharesToKeep, undefined);
-  await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {...args, minOut: undefined}),
-    /now 1000 shares pay \d+, exit fee 0; --max-forfeit 0 now$/);
+  // Without named limits the request signs them from the slippage, taking what is free.
+  const unnamed = await transaction(COIN, node, WALLET, 'request-redeem', {market, nonce, shares: 1_000n});
+  const signed = unnamed.summary.at(-1);
+  const {leastUsdcBaseUnits: least, mostUnpaidGainGivenUpUsdcBaseUnits: most} = signed.forAllRequestedShares;
+  const paid = signed.atCurrentMark.paymentUsdcBaseUnits;
+  assert.deepEqual([signed.flags, least, most], [2, (paid * 97n + 99n) / 100n, paid * 3n / 100n]);
+  await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {market, nonce, shares: 1_000n, minOut: 1n, maxForfeit: 1n, slippage: '1'}),
+    /not both/);
 
   const dir = mkdtempSync(join(tmpdir(), 'perpup-redeem-preview-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
@@ -517,8 +518,14 @@ test('redemption previews name unpaid gain and buffer left by the last shares, e
   assert.equal(gainPreview.unpaidGainGivenUpUsdcBaseUnits, 300n);
   assert.equal(gainPreview.bufferGivenUpUsdcBaseUnits, 0n);
   assert.equal(gainPreview.sharesToKeep, 300n);
-  await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {...gainOnly, minOut: undefined}),
-    /now 1000 shares pay \d+, exit fee 0; --max-forfeit 300 now$/);
+  // The pool's unpaid gain is more than the default slippage of what the shares are worth: the client says what it takes.
+  const all = {market, nonce, shares: 1_000n};
+  const need = gainPreview.paymentUsdcBaseUnits;
+  const percent = (300n * 10_000n + need + 299n) / (need + 300n);
+  await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', all),
+    new RegExp(`needs slippage of ${percent / 100n}`));
+  const slack = await transaction(COIN, node, WALLET, 'request-redeem', {...all, slippage: '100'});
+  assert.deepEqual(slack.summary.at(-1).forAllRequestedShares, {leastUsdcBaseUnits: 0n, mostUnpaidGainGivenUpUsdcBaseUnits: need + 300n});
 });
 
 test('status offers immediate execution of an expired request with an armed movement limit', async () => {

@@ -71,12 +71,13 @@ export const FAULTS = {
   lp_whole: { tests: [SHARES], module: 'LpExecute', change: ['if burned < shares && flags &&& flagTakeFree == 0 then', 'if false then'] },
   lp_rest: { tests: [SHARES], module: 'LpExecute', change: ['payAsset way shareEscrow shareAcc shareMint (rest - owedRest)', 'payAsset way shareEscrow shareAcc shareMint 0'] },
   lp_empty: { tests: [SHARES], module: 'LpMath', change: ['if equity == 0 then shares', 'if equity == 0 then 0'] },
-  // A deposit taken above its signed loss, a loss that leaves out the exit fee, a waiting redemption that
-  // anyone ends, and one whose missed limit does not send it back.
+  // A deposit taken above its signed loss, a loss that leaves out the exit fee, a request that anybody but its holder
+  // ends while it cannot be filled: a redemption that waits for money, a deposit and a redemption outside their limits.
   lp_loss: { tests: [SHARES], module: 'LpExecute', change: ['if exitLoss minted cost total equity > (← loadU64 r Req.maxForfeit) then', 'if false then'] },
   lp_loss_fee: { tests: [SHARES], module: 'LpMath', change: ['cost - gross + exitFee gross minted after', 'cost - gross'] },
-  lp_wait_stranger: { tests: [SHARES], module: 'LpExecute', change: ['(missed || (← pubkeyEq (← keyAt arr 0) (r + Req.user)))', 'true'] },
-  lp_wait_missed: { tests: [SHARES], module: 'LpExecute', change: ['(missed || ', '(false || '] },
+  lp_wait_stranger: { tests: [SHARES], module: 'LpExecute', change: ['SolanaM.require (← pubkeyEq (← keyAt arr 0) (r + Req.user)) errNotFree', 'SolanaM.require true errNotFree'] },
+  lp_missed_deposit: { tests: [SHARES], module: 'LpExecute', change: ['(← loadU64 r Req.maxForfeit) then returnToHolder arr way r\n    else takeDeposit', '(← loadU64 r Req.maxForfeit) then returnAsset arr way r\n    else takeDeposit'] },
+  lp_missed_redemption: { tests: [SHARES], module: 'LpExecute', change: ['flags then returnToHolder arr way r', 'flags then returnAsset arr way r'] },
   lp_window: { tests: [SHARES], module: 'LpRules', change: ['age < Policy.LP_PRICE_WINDOW_SLOTS', 'age < 411429'] },
 };
 

@@ -10,7 +10,7 @@ import {isCurrent, listedMarkets, otherReleaseRow} from './markets.mjs';
 import {resolvedRedemption} from './pool-values.mjs';
 import {contractsOf} from './portfolio-assert.mjs';
 import {rentTerms} from './rent.mjs';
-import {currentPoolValues, recordsOf, redemptionPreview} from './pool-commands.mjs';
+import {currentPoolValues, depositPreview, recordsOf, redemptionPreview} from './pool-commands.mjs';
 import {CORE_INSOLVENT, liquidates, portfolioAfter, portfolioFrom, portfolioOf, refreshed, unrefreshed, withdrawable} from './refreshed.mjs';
 import {again, present, readable} from './reads.mjs';
 import {OWN_EXECUTION, answer, executionReturnReason, requestRows, waits} from './requests.mjs';
@@ -227,11 +227,11 @@ async function readHoldings(site, node, wallet, shared = {}) {
     const trial = async () => (await node.simulate([lp.executeRequest(pool, {payer: wallet, request: record.address, record})], wallet,
       [record.address])).code;
     const rows = await requestRows(pool.raw, pool.found.state, record.address, record, clock, trial);
-    const preview = record.kind === REQUEST_KIND.redemption && !executionReturnReason(pool.found.state, record, clock.slot)
-      && rows.some(row => row.send === 'execute')
-      && await redemptionPreview(site, node, wallet, pool, {...record, shares: record.amount});
+    const preview = !executionReturnReason(pool.found.state, record, clock.slot) && rows.some(row => row.send === 'execute')
+      && await (record.kind === REQUEST_KIND.deposit ? depositPreview(site, node, wallet, pool, record)
+        : redemptionPreview(site, node, wallet, pool, {...record, shares: record.amount}));
     found.push(...rows.map(row => ({...row, pool: pool.pool, market: pool.market,
-      ...(preview?.waits && row.send === 'execute' && {waits: waits(`${preview.waits}. Your execute: ${OWN_EXECUTION}`)})})));
+      ...(preview?.returnReason && row.send === 'execute' && {waits: waits(`${preview.returnReason}. Your execute: ${OWN_EXECUTION}`)})})));
   }
   const standing = await blockers(site, node, wallet, pool);
   const waitsForTheMarket = row => row.market === pool.market || row.holding === 'pool shares';

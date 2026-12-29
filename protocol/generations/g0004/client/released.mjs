@@ -130,6 +130,7 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
   if (command === 'request-redeem') {
     const shares = args.shares ?? held;
     const flags = args.flags ?? RELEASED_FLAGS.noLock;
+    if (args.slippage !== undefined) throw new Error('a pool of the released line takes no --slippage: name --min and --max-forfeit');
     if (args.minOut === undefined || args.maxForfeit === undefined) {
       throw new Error('name the least you take (--min) and the most unpaid gain you give up (--max-forfeit): '
         + `${await figures(node, wallet, c, shares, flags)}`);

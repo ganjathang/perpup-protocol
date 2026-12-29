@@ -12,7 +12,7 @@ import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
 import {REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
-import {OWN_EXECUTION, executionReturnReason} from './requests.mjs';
+import {OWN_EXECUTION, WAITING, executionReturnReason} from './requests.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
 const key32 = (data, at) => unpack('key', data, at);
@@ -103,9 +103,7 @@ async function redemptionFields(limits, quote) {
     acceptsNothing: (flags & REDEEM_FLAGS.acceptZero) !== 0,
     forAllRequestedShares: {leastUsdcBaseUnits: minOut, mostUnpaidGainGivenUpUsdcBaseUnits: maxForfeit},
     exitFeeBps: REDEEM_EXIT_FEE_BPS};
-  if (!partial) signed.waiting = 'While not all of it is free, the request waits, at most 1,500 slots. It is paid in full once enough is free and the signed limits hold. '
-    + 'You can end it by executing it. '
-    + 'Anyone can return it once a full payment would miss a signed limit, once those slots are over or the market stops running.';
+  signed.waiting = WAITING;
   if (partial) signed.partialFillRule = 'Multiply each signed limit by shares burned / shares requested. '
     + 'Round the least payment up and the largest unpaid gain given up down.';
   if (quote) {
@@ -131,7 +129,7 @@ const WRAPPER = {
     const record = {amount: u64(data, 1), minOut: u64(data, 9), ...(!released && {maxLoss: u64(data, 29)})};
     return step('asks to deposit', {coin: site.mint, pool: key(1), market: key(2), usdcBaseUnits: record.amount, from: key(5),
       leastShares: record.minOut, sharesTo: key(6), nonce: u32(data, 17), request: key(4),
-      ...(!released && {maxLossUsdcBaseUnits: record.maxLoss,
+      ...(!released && {maxLossUsdcBaseUnits: record.maxLoss, waiting: WAITING,
         ...(quoteDeposit && {atCurrentMark: await quoteDeposit(record)})})});
   },
   16: async ({site, data, key, keys, fund, quoteRedemption}) => {
@@ -151,15 +149,16 @@ const WRAPPER = {
     const slot = marketState === 'active' ? (await node.clock()).slot : undefined;
     const returnReason = executionReturnReason(marketState, record, slot);
     if (returnReason) return step('returns a request', {...fields, returns: heldByRequest(record), returnReason});
+    // The signer of an execution is the first account. What the holder's own one does is decided by what holds then.
+    const own = preview => preview?.returnReason && key(0) === record.user && {outcome: OWN_EXECUTION};
     if (deposit) {
+      const atCurrentMark = quoteDeposit && await quoteDeposit(record);
       return step('executes a deposit request', {...fields,
         outcome: `At least ${record.minOut} shares, max loss ${record.maxForfeit} USDC base units, or the deposit back.`,
-        ...(quoteDeposit && {atCurrentMark: await quoteDeposit(record)})});
+        ...(atCurrentMark && {atCurrentMark}), ...own(atCurrentMark)});
     }
     const redemption = await redemptionFields({...record, shares: record.amount}, quoteRedemption);
-    // The signer of an execution is the first account. What the holder's own one does is decided by what is free then.
-    const own = redemption.atCurrentMark?.waits && key(0) === record.user;
-    return step('executes a request', {...fields, ...redemption, ...(own && {outcome: OWN_EXECUTION})});
+    return step('executes a request', {...fields, ...redemption, ...own(redemption.atCurrentMark)});
   },
   22: async ({site, node, key}) => {
     const record = await requestAt(site, node, key(5), key(1));
