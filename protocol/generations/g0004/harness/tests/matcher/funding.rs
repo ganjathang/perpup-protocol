@@ -55,7 +55,9 @@ fn a_handover_is_filled_exactly_where_the_client_says_the_pool_can_fund_it() {
             }
             (w, Err(error)) => {
                 assert_eq!(says["ok"].as_bool(), Some(false), "money {money}: {error}, the client says {says}");
-                assert!(error.contains("Custom(107)"), "money {money}: {error}");
+                // Core's refusal: the margin of what the pool takes over (107), or its fee where the money is less (108).
+                let fee = units / 10_000 * generation_4_harness::TRADING_FEE_BPS;
+                assert!(error.contains("Custom(107)") || (money < fee && error.contains("Custom(108)")), "money {money}: {error}");
                 assert_eq!(w.position(w.pool.portfolio), 0);
             }
         }

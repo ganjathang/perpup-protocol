@@ -120,7 +120,8 @@ fn a_fall_through_real_swaps_and_looks_is_liquidated_and_paid_out() {
     // Bob is short one capacity of the pool, alice long half of it on 36 % of its value: the pool is long, so a sale
     // adds to it.
     let quantity = world.capacity(&p);
-    let paid = quantity / 2 * world.mark(&p) / 1_000_000 * 36 / 100;
+    let notional = quantity / 2 * world.mark(&p) / 1_000_000;
+    let paid = notional * 36 / 100 + more_fee(notional);
     world.trader("alice", paid);
     let out = world.real_fill(&p, &rp, "bob", false, quantity, true);
     measured_real("bob opens short", &out);
