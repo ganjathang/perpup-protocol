@@ -48,10 +48,10 @@ def open' : SvmState :=
 
 /-! ### RequestDeposit -/
 
-/-- 30 for at least 1 share, nonce 6, and 5,000 lamports for the request. -/
+/-- 30 for at least 1 share, nonce 6, 5,000 lamports for the request, and at most 3 lost by leaving at once. -/
 def deposit : SvmState :=
   putWords { list open' [15, 1, 3, 18, 22, 16, 17, 2, 10, 11, 24] with cpiHandler := programs }
-    [(data + 1, 30), (data + 9, 1), (data + 17, 6), (data + 21, 5000)]
+    [(data + 1, 30), (data + 9, 1), (data + 17, 6), (data + 21, 5000), (data + 29, 3)]
 def afterDeposit := requestDeposit arr data prog deposit
 
 /- The user pays 30 of 40 into the escrow, and the request is there, pending. -/
@@ -59,7 +59,8 @@ def afterDeposit := requestDeposit arr data prog deposit
   books (deposit, base 1) == (100, 7, 500) && held (exit afterDeposit deposit) (base 3) == 630 &&
   held (exit afterDeposit deposit) (base 5) == 10 && ownedBy programId (exit afterDeposit deposit, base 4) &&
   (exit afterDeposit deposit).readU64 (base 4 + 88) == requestMagic &&
-  (exit afterDeposit deposit).readU64 (base 4 + 88 + Req.amount) == 30 && (exit afterDeposit deposit).readU64 (base 4 + 72) == 5000
+  (exit afterDeposit deposit).readU64 (base 4 + 88 + Req.amount) == 30 &&
+  (exit afterDeposit deposit).readU64 (base 4 + 88 + Req.maxForfeit) == 3 && (exit afterDeposit deposit).readU64 (base 4 + 72) == 5000
 
 /-! ### RequestRedeem -/
 

@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   What `ExecuteLpRequest` does with a request to deposit. An accepted run ends in one of two ways. Either it gives the amount back,
-  because the market is not open, the request is too old or the amount buys no share; or it settles the fees, moves the cost of the
+  because the market is not open, the request is too old, the amount buys no share or leaving at once would cost more than was signed; or it settles the fees, moves the cost of the
   shares into the capital of the pool and mints the shares. What an account of the owner cannot take stays owed, and the request
   becomes a receipt; otherwise it is closed.
 -/
@@ -303,7 +303,16 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   rename_i some'
   have some'' : minted ≠ 0 := by simpa using some'
   generalize depositCost _ _ _ = cost at b6
-  have c1 := past_acc b6
+  have b7 := past_load b6
+  split at b7
+  · exact returned_ends a f (by omega) b7
+  unfold takeDeposit at b7
+  obtain ⟨_, _, da, b8⟩ := bind_ok.mp b7
+  obtain ⟨rfl, q8⟩ := LpRuns.dataAt_ok da
+  obtain rfl := q8.symm
+  rw [at' 14 (by decide)] at b8
+  have b9 := past_load b8
+  have c1 := past_acc b9
   have c2 := past_acc c1
   have c3 := past_acc c2
   have c4 := past_acc c3
@@ -311,8 +320,8 @@ theorem deposit_ends (a : Asked room s arr) (f : Front k room s arr way [3, 4, 7
   have c6 := past_acc c5
   have c7 := past_acc c6
   rw [at' 18 (by decide), at' 17 (by decide), at' 19 (by decide), at' 2 (by decide), at' 16 (by decide), at' 10 (by decide)] at c7
-  clear b1 b2 b3 b4 b5 b6 c1 c2 c3 c4 c5 c6 run
-  generalize z.readU64 (role s arr 14 + 88 + Req.amount) - cost = rest at c7
+  clear b1 b2 b3 b4 b5 b6 b7 b8 b9 c1 c2 c3 c4 c5 c6 run
+  generalize z.readU64 (AccountView.dataPtr (role s arr 14) + Req.amount) - cost = rest at c7
   have ours {x : UInt64} {m : Pubkey} (q : Usable z x m (readPubkey z (AccountView.keyPtr (z.readU64 (way + Way.owner))))) :
       Purse z x (nameOf s arr 15) := by
     rw [f.words.owner_] at q

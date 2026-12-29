@@ -3,8 +3,8 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   `ExecuteLpRequest` for a request to deposit, from the start of the instruction: what it orders, for how much and for whom, and
-  what it leaves (`deposit_orders`). An accepted run ends in one of these ways. Without shares, because the request is not priced
-  or its amount buys none, the whole amount goes back or stays owed. Otherwise the cost goes into the pool's capital, the shares
+  what it leaves (`deposit_orders`). An accepted run ends in one of these ways. Without shares, because the request is not priced,
+  its amount buys none or leaving at once would cost more than the user signed, the whole amount goes back or stays owed. Otherwise the cost goes into the pool's capital, the shares
   are minted into the user's share account, or into the share escrow and stay owed, and the rest of the amount goes back or stays
   owed. What stays owed, one of the two amounts or both, is a receipt for the user of the request.
 
@@ -105,6 +105,12 @@ theorem pass_balance {α γ : Type} [Nonempty γ] {F : γ → List Calls} {R : �
     ∃ g, Runs (F g) (R g) (balance a >>= f) s := by
   obtain ⟨g, h⟩ := h
   exact ⟨g, next_balance h⟩
+
+theorem pass_data {α γ : Type} [Nonempty γ] {F : γ → List Calls} {R : γ → SvmState → Prop} {arr j : UInt64}
+    {f : UInt64 → SolanaM α} {s : SvmState} (h : ∃ g, Runs (F g) (R g) (f (s.readU64 (arr + 8 * j) + 88)) s) :
+    ∃ g, Runs (F g) (R g) (dataAt arr j >>= f) s := by
+  obtain ⟨g, h⟩ := h
+  exact ⟨g, .next fun x t e => by obtain ⟨rfl, rfl⟩ := LpRuns.dataAt_ok e; exact h⟩
 
 /-- What the checks of the instruction and the premises give. -/
 structure Known (s : SvmState) (arr : UInt64) : Prop where
@@ -262,12 +268,15 @@ theorem refund_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 528 
   · rw [c0, UInt64.add_zero]; exact st.word (o := Pfl.capital) (by decide) (k.off 4 (by decide)) (by decide)
   · rw [sup, h17, h19, m0, s0]; exact ⟨rfl, rfl, rfl⟩
 
-/-- What the program computes from the values at `v` in the state `z`. -/
+/-- What the program computes from the values at `v` in the state `z`. `n` shares are what the amount buys. They are minted at
+    their cost if leaving at once would lose no more than the user signed, and otherwise the amount goes back. -/
 def Bought (s : SvmState) (arr v : UInt64) (z : SvmState) {amount : UInt64} (o : Outcome amount) : Prop :=
   let T := z.readU64 (v + PoolVal.total); let E := z.readU64 (v + PoolVal.equity)
   let R := z.readU64 (v + PoolVal.profit); let B := z.readU64 (v + PoolVal.buffer)
-  o.minted = depositShares amount (s.readU64 (role s arr 14 + 88 + Req.minOut)) T E R B ∧
-    (o.minted ≠ 0 → o.cost = depositCost o.minted (E + R + B) T)
+  let n := depositShares amount (s.readU64 (role s arr 14 + 88 + Req.minOut)) T E R B
+  let most := s.readU64 (role s arr 14 + 88 + Req.maxForfeit)
+  (o.minted ≠ 0 → o.minted = n ∧ o.cost = depositCost n (E + R + B) T ∧ exitLoss n o.cost T E ≤ most) ∧
+    (o.minted = 0 → n = 0 ∨ most < exitLoss n (depositCost n (E + R + B) T) T E)
 
 theorem sub_back {a b c : UInt64} (h : (a - b == c) = true) : a = b + c := by
   rw [← eq_of_beq h, UInt64.add_comm, UInt64.sub_add_cancel]
@@ -288,6 +297,8 @@ theorem deposit_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 172
   have amount : z.readU64 (role s arr 14 + 88 + Req.amount) = amountOf s arr := r14.word (a 14 (by decide)) (by decide)
   have least : z.readU64 (role s arr 14 + 88 + Req.minOut) = s.readU64 (role s arr 14 + 88 + Req.minOut) :=
     r14.word (a 14 (by decide)) (by decide)
+  have most : z.readU64 (role s arr 14 + 88 + Req.maxForfeit) = s.readU64 (role s arr 14 + 88 + Req.maxForfeit) :=
+    r14.word (a 14 (by decide)) (by decide)
   have kind : z.readU8 (role s arr 14 + 88 + Req.kind) = 0 := (byte_at r14 (a 14 (by decide)) (by decide)).trans k.kind
   unfold executeDeposit
   refine pass_load <| pass_load <| pass_load <| pass_load <| pass_load <| pass_load ?_
@@ -303,10 +314,21 @@ theorem deposit_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 172
   split
   · rename_i none_
     obtain ⟨⟨o, m0⟩, run⟩ := refund_runs k b (by omega)
-    exact ⟨o, Runs.imp run fun t d => ⟨⟨m0.trans (eq_of_beq none_).symm, fun n => absurd m0 n⟩, d⟩⟩
+    exact ⟨o, Runs.imp run fun t d => ⟨⟨fun n => absurd m0 n, fun _ => .inl (eq_of_beq none_)⟩, d⟩⟩
   rename_i some'
   have some_ : minted ≠ 0 := by simpa using some'
   generalize ec : depositCost minted (E + R + B) T = cost
+  refine pass_load ?_
+  rw [most]
+  split
+  · rename_i over
+    obtain ⟨⟨o, m0⟩, run⟩ := refund_runs k b (by omega)
+    exact ⟨o, Runs.imp run fun t d => ⟨⟨fun n => absurd m0 n, fun _ => .inr over⟩, d⟩⟩
+  rename_i under
+  have under := UInt64.not_lt.mp under
+  unfold takeDeposit
+  refine pass_data <| pass_load ?_
+  rw [h.slots 14 (by decide), amount]
   refine pass_acc <| pass_acc <| pass_acc <| pass_acc <| pass_balance <| pass_acc <| pass_acc ?_
   rw [h.slots 18 (by decide), h.slots 17 (by decide), h.slots 19 (by decide), h.slots 2 (by decide), h.slots 16 (by decide),
     h.slots 10 (by decide)]
@@ -394,7 +416,7 @@ theorem deposit_runs (k : Known s arr) (b : Begun room s arr way z) (stack : 172
   have rest : o.back = amountOf s arr - cost - owedRest := rfl
   rw [← rest]
   refine Runs.imp (finish_runs g3 k.apart k.token (by omega) fun n => usable_moved (good1 fun q => n (by
-    rw [rest, q, UInt64.sub_self])) (fun x m => (r16 x m).symm) (a 16 (by decide))) fun t f => ⟨⟨rfl, fun _ => ec.symm⟩, ?_⟩
+    rw [rest, q, UInt64.sub_self])) (fun x m => (r16 x m).symm) (a 16 (by decide))) fun t f => ⟨⟨fun _ => ⟨rfl, rfl, under⟩, fun q => absurd q some_⟩, ?_⟩
   have still (j o : UInt64) (l : j.toNat < 20) (n : ∀ i ∈ [(1 : UInt64), 14], nameOf s arr j ≠ nameOf s arr i)
       (n' : ∀ i ∈ [(1 : UInt64), 3, 4, 7, 9], nameOf s arr j ≠ nameOf s arr i) (m : o.toNat ≤ 4096) :
       u.readU64 (role s arr j + 88 + o) = s.readU64 (role s arr j + 88 + o) :=
@@ -663,22 +685,23 @@ theorem valued_runs (i : Input e arr 20) (stack : 3600 ≤ e.stackSp.toNat)
 end
 
 /-- What the program's formulas guarantee if shares are minted, in whole numbers without a limit: at least what the request
-    asks for, at a price that rounds in favour of the pool. `T` stands for all shares, `N` for equity, pending profit and
-    buffer. -/
-structure Fair (amount minOut minted cost T E R B : Nat) : Prop where
+    asks for, at a price that rounds in favour of the pool, and a loss at once of at most `most`. `T` stands for all shares, `E` for
+    the equity, `R` for the pending profit and `B` for the buffer. -/
+structure Fair (amount minOut most minted cost T E R B : Nat) : Prop where
   least : minOut ≤ minted
   within : 0 < cost ∧ cost ≤ amount
   shares : 0 < T ∧ T + minted < 2 ^ 64
   value : 0 < E + R + B ∧ E + R + B < 2 ^ 64
-  /-- The pending profit is at most a twentieth of the value. -/
-  profit : 20 * R ≤ E + R + B
   /-- The shares are worth at most their cost, at the value before the deposit. -/
   price : minted * (E + R + B) ≤ cost * T
+  /-- What leaving at once would cost, the exit fee included: at least one unit, at most the cost and at most what was signed. -/
+  loss : 1 ≤ LpModel.lossOf minted cost T E ∧ LpModel.lossOf minted cost T E ≤ cost ∧ LpModel.lossOf minted cost T E ≤ most
 
-theorem fair_of {amount minOut T E R B : UInt64} (h : depositShares amount minOut T E R B ≠ 0) :
-    Fair amount.toNat minOut.toNat (depositShares amount minOut T E R B).toNat
+theorem fair_of {amount minOut most T E R B : UInt64} (h : depositShares amount minOut T E R B ≠ 0)
+    (under : exitLoss (depositShares amount minOut T E R B) (depositCost (depositShares amount minOut T E R B) (E + R + B) T) T E ≤
+      most) : Fair amount.toNat minOut.toNat most.toNat (depositShares amount minOut T E R B).toNat
       (depositCost (depositShares amount minOut T E R B) (E + R + B) T).toNat T.toNat E.toNat R.toNat B.toNat := by
-  have same : depositShares amount minOut T E R B = mintedShares amount minOut T (E + R + B) R := by
+  have same : depositShares amount minOut T E R B = mintedShares amount minOut T (E + R + B) := by
     unfold depositShares at h ⊢
     dsimp only at h ⊢
     split at h
@@ -697,15 +720,23 @@ theorem fair_of {amount minOut T E R B : UInt64} (h : depositShares amount minOu
     have b : (E + R + B).toNat = (E + R).toNat + B.toNat := plus (by omega)
     rw [b, a]
   have cost : (depositCost (depositShares amount minOut T E R B) (E + R + B) T).toNat = LpModel.costOf
-      (LpModel.minted amount.toNat minOut.toNat T.toNat (E.toNat + R.toNat + B.toNat) R.toNat)
+      (LpModel.minted amount.toNat minOut.toNat T.toNat (E.toNat + R.toNat + B.toNat))
       (E.toNat + R.toNat + B.toNat) T.toNat := by
     rw [same] at h ⊢
-    rw [LpModel.cost_exact _ _ _ _ _ h, LpModel.minted_exact, sum]
+    rw [LpModel.cost_exact _ _ _ _ h, LpModel.minted_exact, sum]
   have n := eq ▸ some_
-  obtain ⟨m1, m2, m3, m4, m5, m6⟩ := LpModel.minted_bounds n
+  obtain ⟨m1, m2, m4, m5, m6⟩ := LpModel.minted_bounds n
   obtain ⟨c1, c2, c3⟩ := LpModel.cost_bounds n
-  rw [cost, LpModel.deposit_exact, eq]
-  exact ⟨m5, ⟨c2, c1⟩, ⟨m1, m4⟩, ⟨m2, fit⟩, m3, c3⟩
+  have made : (depositShares amount minOut T E R B).toNat = _ := (LpModel.deposit_exact _ _ _ _ _ _).trans eq
+  have part := Nat.le_trans (Nat.mul_le_mul_left (LpModel.minted amount.toNat minOut.toNat T.toNat (E.toNat + R.toNat + B.toNat))
+    (show E.toNat ≤ E.toNat + R.toNat + B.toNat by omega)) c3
+  have loss := LpModel.loss_exact (depositShares amount minOut T E R B)
+    (depositCost (depositShares amount minOut T E R B) (E + R + B) T) T E m1 (by rw [made]; exact m4) (by rw [made, cost]; exact part)
+  have under' := UInt64.le_iff_toNat_le.mp under
+  have b := LpModel.loss_bounds m1 c2 part
+  rw [loss] at under'
+  rw [cost, made] at under' ⊢
+  exact ⟨m5, ⟨c2, c1⟩, ⟨m1, m4⟩, ⟨m2, fit⟩, c3, b.1, b.2, under'⟩
 
 /-- The amount of an accepted deposit is spent, paid back or owed, and nothing of it is left over. -/
 theorem whole_of {amount : UInt64} (o : Outcome amount) (le : o.cost.toNat ≤ amount.toNat) :
@@ -896,22 +927,24 @@ theorem deposit_orders (h : Entry room s arr program) : ∃ g : Plan (amountOf s
     values that the run read. In every case cost, payment and debt are together the amount of the request. -/
 theorem deposited_fair {g : Plan (amountOf s arr)} (d : Deposited s t arr program g) :
     (g.out.minted ≠ 0 → ∃ v z, readValues (arr + 8) v g.values = .ok () z ∧ Priced s g.values arr v z g.out ∧
-      Fair (amountOf s arr).toNat (s.readU64 (role s arr 14 + 88 + Req.minOut)).toNat g.out.minted.toNat g.out.cost.toNat
+      Fair (amountOf s arr).toNat (s.readU64 (role s arr 14 + 88 + Req.minOut)).toNat
+        (s.readU64 (role s arr 14 + 88 + Req.maxForfeit)).toNat g.out.minted.toNat g.out.cost.toNat
         (z.readU64 (v + PoolVal.total)).toNat (z.readU64 (v + PoolVal.equity)).toNat (z.readU64 (v + PoolVal.profit)).toNat
         (z.readU64 (v + PoolVal.buffer)).toNat) ∧
     g.out.cost.toNat + g.out.back.toNat + g.out.owedQuote.toNat = (amountOf s arr).toNat := by
   have first : g.out.minted ≠ 0 → ∃ v z, readValues (arr + 8) v g.values = .ok () z ∧ Priced s g.values arr v z g.out ∧
-      Fair (amountOf s arr).toNat (s.readU64 (role s arr 14 + 88 + Req.minOut)).toNat g.out.minted.toNat g.out.cost.toNat
+      Fair (amountOf s arr).toNat (s.readU64 (role s arr 14 + 88 + Req.minOut)).toNat
+        (s.readU64 (role s arr 14 + 88 + Req.maxForfeit)).toNat g.out.minted.toNat g.out.cost.toNat
         (z.readU64 (v + PoolVal.total)).toNat (z.readU64 (v + PoolVal.equity)).toNat (z.readU64 (v + PoolVal.profit)).toNat
         (z.readU64 (v + PoolVal.buffer)).toNat := fun n => by
     obtain ⟨e, way, clock, -, r⟩ := d.reached
     split at r
     · obtain ⟨v, z, -, rv, p⟩ := r
-      obtain ⟨b1, b2⟩ := p.bought
+      obtain ⟨b1, b2, b3⟩ := p.bought.1 n
       refine ⟨v, z, rv, p, ?_⟩
-      rw [b2 n]
+      rw [b2] at b3 ⊢
       rw [b1] at n ⊢
-      exact fair_of n
+      exact fair_of n b3
     · rename_i q
       exact absurd (g.unpriced (by simpa using q)) n
   refine ⟨first, whole_of _ ?_⟩
@@ -919,6 +952,26 @@ theorem deposited_fair {g : Plan (amountOf s arr)} (d : Deposited s t arr progra
   · rw [g.out.free n]; exact Nat.zero_le _
   · obtain ⟨_, _, _, _, f⟩ := first n
     exact f.within.2
+/-- **Nobody who holds shares loses to somebody who joins.** After a deposit that mints, each share is worth at least what it was:
+    `E x (shares after) ≤ (E + cost) x (shares before)`, for the equity `E` that the run read. The supply at the exit is the one at
+    the entry and the minted shares, without a wrap. -/
+theorem joined_no_dilution {g : Plan (amountOf s arr)} (d : Deposited s t arr program g) (n : g.out.minted ≠ 0) :
+    ∃ v z, readValues (arr + 8) v g.values = .ok () z ∧ Priced s g.values arr v z g.out ∧
+      (supplyOf t (role s arr)).toNat = (supplyOf s (role s arr)).toNat + g.out.minted.toNat ∧
+      (z.readU64 (v + PoolVal.equity)).toNat * (supplyOf t (role s arr)).toNat ≤
+        ((z.readU64 (v + PoolVal.equity)).toNat + g.out.cost.toNat) * (supplyOf s (role s arr)).toNat := by
+  obtain ⟨v, z, rv, p, f⟩ := (deposited_fair d).1 n
+  have total := p.total.trans p.shares
+  have fits := f.shares.2
+  have price := f.price
+  rw [total] at fits price
+  have sup : (supplyOf t (role s arr)).toNat = (supplyOf s (role s arr)).toNat + g.out.minted.toNat := by
+    rw [d.delivered.supply, UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+  refine ⟨v, z, rv, p, sup, ?_⟩
+  have part : g.out.minted.toNat * (z.readU64 (v + PoolVal.equity)).toNat ≤ g.out.cost.toNat * (supplyOf s (role s arr)).toNat :=
+    Nat.le_trans (Nat.mul_le_mul_left _ (by omega)) price
+  rw [sup, Nat.mul_add, Nat.add_mul, Nat.mul_comm (z.readU64 (v + PoolVal.equity)).toNat g.out.minted.toNat]
+  omega
 end
 
 end PerpUpG0004.LpDepositValue

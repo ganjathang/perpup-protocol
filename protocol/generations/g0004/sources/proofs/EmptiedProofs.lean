@@ -253,8 +253,8 @@ theorem assert_emptied_reads {arr program : UInt64} {u : Unit} {s t : SvmState}
 
 /-! ### empty_stays_empty: a pool without a share mints none -/
 
-theorem nothing_minted (amount minOut base residual : UInt64) :
-    Wrapper.mintedShares amount minOut 0 base residual = 0 := by
+theorem nothing_minted (amount minOut base : UInt64) :
+    Wrapper.mintedShares amount minOut 0 base = 0 := by
   unfold Wrapper.mintedShares
   simp
 

@@ -31,7 +31,7 @@ theorem not_founding {op : UInt8} {n : Nat} (h : Sent x 6 30 45 ∧ n = 30 ∨ S
 
 theorem not_passing {op : UInt8} {n size : Nat} {p : UInt64} {own : List UInt64}
     (h : (byteArrayRead x.data 0, n, size, p, own) ∈ [((7 : UInt8), 16, 18, 1, []), (9, 10, 1, 0, []), (10, 5, 1, 0, []),
-      (12, 11, 29, 1, [4]), (15, 13, 1, 0, []), (16, 10, 38, 1, [4]), (22, 11, 1, 1, [5]), (23, 10, 1, 1, [2])])
+      (12, 11, 37, 1, [4]), (15, 13, 1, 0, []), (16, 10, 38, 1, [4]), (22, 11, 1, 1, [5]), (23, 10, 1, 1, [2])])
     (e : byteArrayRead x.data 0 = op) (a : op ∉ [7, 9, 10, 12, 15, 16, 22, 23]) : False := a (by
   have q := List.mem_map_of_mem (f := fun z : UInt8 × Nat × Nat × UInt64 × List UInt64 => z.1) h
   rw [← e]
@@ -92,7 +92,7 @@ theorem reserve_market_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.st
     of the accounts whose key is known (`Leaving.known`), and all others that an order may write. -/
 def layouts (s : SvmState) (arr : UInt64) : List (UInt8 × Nat × Nat × UInt64 × List UInt64 × List UInt64 × List UInt64) :=
   [(7, 16, 18, 1, [], [2, 3, 4, 7, 9], [2, 3, 4, 7, 9, 14, 15]), (9, 10, 1, 0, [], [1, 2, 4, 6], [1, 2, 4, 6]),
-    (10, 5, 1, 0, [], [1], [1, 3]), (12, 11, 29, 1, [4], [0, 3], [0, 3, 5]), (15, 13, 1, 0, [], [2, 3, 6, 8], [2, 3, 6, 8]),
+    (10, 5, 1, 0, [], [1], [1, 3]), (12, 11, 37, 1, [4], [0, 3], [0, 3, 5]), (15, 13, 1, 0, [], [2, 3, 6, 8], [2, 3, 6, 8]),
     (16, 10, 38, 1, [4], [0, 3], [0, 3, 5]), (22, 11, 1, 1, [5], [7], [7, 8]), (23, 10, 1, 1, [2], [3, 4], LpPassing.sentTo s arr)]
 
 /-- **The eight instructions of `LpLeaving`**: an accepted one leaves what `Leaving` says, about the pool at position `p`, from the
@@ -149,12 +149,12 @@ theorem redeem_resolved_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.s
 
 /-- **An accepted `RequestDeposit`**: account 1 is a pool, account 4 was unused and is a request now, whose record holds what
     the instruction says (`Filed`): kind, no flags, the nonce, the keys of pool, user and the user's two token accounts,
-    the amount and the minimum. Nothing else is written but by the orders (`Passes`). -/
+    the amount, the minimum and the most that leaving at once may cost. Nothing else is written but by the orders (`Passes`). -/
 theorem request_deposit_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
     (op : byteArrayRead x.data 0 = 12) : ∃ s arr, Placed x s arr 11 ∧ requestDeposit arr x.dataAt x.programAt s = .ok () t ∧
       LpSteps.IsPool s (role s arr 1) x.programAt ∧ LpAsked.Unused s (role s arr 4) ∧
       Filed t (role s arr 4) kindDeposit.toUInt8 0 (byteArrayReadU32 x.data 17) (x.key 1) (x.key 0) (x.key 5) (x.key 6)
-        (byteArrayReadU64 x.data 1) (byteArrayReadU64 x.data 9) 0 ∧
+        (byteArrayReadU64 x.data 1) (byteArrayReadU64 x.data 9) (byteArrayReadU64 x.data 29) ∧
       LpPassing.Passes s t arr 11 1 [4] [0, 3, 5] := by
   cases accepted_ready b h with
   | @passing s arr p n own bound js o all run a l keys =>
@@ -169,7 +169,8 @@ theorem request_deposit_from_loader (b : x.Small) (h : entrypoint ACC_MEM_LO x.s
     have a4 := a4 l.data
     have key (j : UInt64) (lj : j.toNat < 11) : nameOf s arr j = x.key j.toNat := (l.shows j (by rw [all]; exact lj)).key
     rw [l.keeps.data_quad b (by rw [size]; decide), l.keeps.data_word b (by rw [size]; decide),
-      l.keeps.data_word b (by rw [size]; decide), key 1 (by decide), key 0 (by decide), key 5 (by decide), key 6 (by decide)] at a4
+      l.keeps.data_word b (by rw [size]; decide), l.keeps.data_word b (by rw [size]; decide), key 1 (by decide),
+      key 0 (by decide), key 5 (by decide), key 6 (by decide)] at a4
     exact ⟨s, arr, l, run, a1, a3, a4, a5⟩
   | founding o => exact (not_founding o op (by decide) (by decide)).elim
   | identity o | asserting o | depositing o | returning o => exact (o.other op (by decide)).elim

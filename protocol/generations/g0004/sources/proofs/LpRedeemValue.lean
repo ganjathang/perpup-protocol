@@ -40,8 +40,9 @@ structure Accepted (room : UInt64 → Nat) (s t : SvmState) (arr way clock : UIn
   takers : Taker s arr 16 ∧ Taker s arr 18
   run : executePriced arr way (role s arr 14 + 88) clock s = .ok () t
 
-/-- The branch that the program takes from `s`: the steps up to the reading of the values succeed, and `redemptionReturns` over
-    the values read is `back`. This speaks about the entry and the program alone, not about a plan. -/
+/-- The branch that the program takes from `s`: the steps up to the reading of the values succeed, and by the values read (`Chosen`)
+    the shares go back or not. This speaks about the entry and the program alone, not about a plan. In the first case a request
+    may also wait: then the run is refused unless its user is the caller (`Accepted.waited`). -/
 def Takes (s : SvmState) (arr clock : UInt64) (back : Bool) : Prop :=
   ∃ v m z g, valued arr (role s arr 14 + 88) clock s = .ok (v, s.readU8 (role s arr 14 + 88 + Req.kind)) m ∧
     readValues (arr + 8) v m = .ok () z ∧ Chosen z arr v g ∧ g.returned = back
@@ -100,6 +101,22 @@ theorem Accepted.returned (h : Accepted room s t arr way clock) (b : Takes s arr
   obtain ⟨g, v, z, value, f, ⟨-, r, -, x⟩ | ⟨-, r, -⟩⟩ := h.outcome
   · exact ⟨g, v, z, f, r, x fun _ => taker⟩
   · exact absurd (r.symm.trans (Traced.branch f.2 b)) (by decide)
+
+/-- **A request that waits is executed for its user alone.** If the run reads values by which the request is `Waiting` (the holder
+    asked for all or nothing, not all is free, and all shares together miss no signed bound), an accepted execution has the user of
+    the request as its caller. Anybody else is refused (`waiting_refused`), and the request stays. -/
+theorem Accepted.waited (h : Accepted room s t arr way clock) {v : UInt64} {m z : SvmState}
+    (e1 : valued arr (role s arr 14 + 88) clock s = .ok (v, s.readU8 (role s arr 14 + 88 + Req.kind)) m)
+    (e2 : readValues (arr + 8) v m = .ok () z) (w : Waiting z arr v) : ByUser s arr := by
+  obtain ⟨g, v', z', -, ⟨-, a⟩, -⟩ := h.outcome
+  have e := a.reached.symm.trans e1
+  simp only [SvmStep.ok.injEq, Prod.mk.injEq, and_true] at e
+  obtain ⟨rfl, e⟩ := e
+  have q := a.read
+  rw [e, e2] at q
+  simp only [SvmStep.ok.injEq, true_and] at q
+  subst q
+  exact a.user.mp (waiting_by_user w (by rw [a.request]; exact a.ended))
 
 /-! ### The numbers -/
 
@@ -302,7 +319,7 @@ theorem redemption_model (x : Executed room s t arr g) (w : Worth s arr g profit
       (supplyOf s (role s arr))).toNat := by
     rw [LpModel.forfeit_exact _ _ _ _ (by omega) within sum, LpModel.forfeitFor, gross, burned, ye, ys, f.profit_]; rfl
   have go : LpModel.redeemReturns y r = false := by
-    simp only [LpModel.redeemReturns, Bool.or_eq_false_iff, Bool.and_eq_false_iff, Bool.not_eq_false', decide_eq_true_eq,
+    simp only [LpModel.redeemReturns, LpModel.scarce, Bool.or_eq_false_iff, Bool.and_eq_false_iff, Bool.not_eq_false', decide_eq_true_eq,
       decide_eq_false_iff_not, Nat.not_lt, beq_eq_false_iff_ne]
     rw [burned, pay, forfeit, q.amount, q.minOut, q.maxForfeit]
     refine ⟨⟨⟨⟨some', bounds.1⟩, ?_⟩, bounds.2.1⟩, ?_⟩

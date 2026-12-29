@@ -178,6 +178,7 @@ instance (way : Ptr) (escrow dest mint : AccountView) (amount : UInt64) : NoMint
 instance (way : Ptr) : NoMint (closeEnded way) := by no_mint [closeEnded]
 instance (way : Ptr) (escrow dest mint : AccountView) : NoMint (giveAssetBack way escrow dest mint) := by no_mint [giveAssetBack]
 instance (arr way r : Ptr) : NoMint (returnAsset arr way r) := by no_mint [returnAsset]
+instance (arr way r v : Ptr) : NoMint (redemptionWaits arr way r v) := by no_mint [redemptionWaits]
 instance (mint : AccountView) : NoMint (supply mint) := by no_mint [supply]
 instance (arr program : UInt64) : NoMint (checkCancelAccounts arr program) := by no_mint [checkCancelAccounts]
 instance (arr p r : Ptr) : NoMint (checkCancelAsset arr p r) := by no_mint [checkCancelAsset]

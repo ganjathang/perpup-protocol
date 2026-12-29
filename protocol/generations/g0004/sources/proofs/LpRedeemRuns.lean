@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
   Executions of a request to redeem from variants of the state of LpRedeemChecks.lean: a part of the shares, a payment and
-  shares that stay owed, shares that go back, and runs that a wrong called program would make. The `#guard` lines execute the
+  shares that stay owed, shares that go back, a request that waits, and runs that a wrong called program would make. The `#guard` lines execute the
   compiled Lean of `executePriced`; they are tests by evaluation, not proofs.
 -/
 import PerpUpG0004.LpRedeemChecks
@@ -64,9 +64,20 @@ def back (t : SvmState) : Bool :=
   t.readU64 (base 2 + 88 + mintSupply) == 900 && t.readU64 (base 4 + 88 + Pfl.capital) == 5000 && held t (base 19) == 500 &&
     held t (base 17) == 205 && held t (base 16) == 40 && field t Pool.pendingRedeemShares == 100
 
-/- Without the flag for a part, too little free quote sends all shares back. -/
+/-- The run is refused with this code. -/
+def refusedWith (code : UInt64) : SvmStep Unit → Bool
+  | .ok _ _ => false
+  | .err c _ => c == code
+
+/-- Account 0, the caller, is the user of the request. -/
+def byUser (s : SvmState) : SvmState := ([0, 8, 16, 24] : List UInt64).foldl (fun t o =>
+  t.writeU64 (base 14 + 88 + Req.user + o) (t.readU64 (base 0 + 8 + o))) s
+
+/- Without the flag for a part, a request waits while not enough is free: it is refused to somebody else, and its user gets the
+   shares back. -/
 #guard after (execute flat) fun t => holds 5000 60 200 1120 0 0 t && ended 0 0 t
-#guard after (execute tight) fun t => back t && ended 0 0 t
+#guard refusedWith errNotFree (execute tight)
+#guard after (execute (byUser tight)) fun t => back t && ended 0 0 t
 
 /- One unit more than the payment is asked for, or one less than the forfeited gain is allowed: the shares go back. -/
 #guard after (execute (flat.writeU64 (base 14 + 88 + Req.minOut) 1120)) fun t => holds 5000 60 200 1120 0 0 t

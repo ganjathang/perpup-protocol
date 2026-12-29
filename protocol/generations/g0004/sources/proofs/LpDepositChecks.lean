@@ -52,9 +52,10 @@ def heads : List (UInt64 × UInt64) :=
     (19, 6425)]
 #guard heads.all fun w => (GraduationProofs.put asked LpRequestChecks.lasts).readU64 (base w.1 + 8) == w.2
 
-/-- Written last, as in LpRequestChecks.lean: 540 are deposited for at least one share. -/
+/-- Written last, as in LpRequestChecks.lean: 540 are deposited for at least one share, and leaving at once
+    may cost 4. -/
 def lasts : List (UInt64 × UInt64) := LpRequestChecks.lasts ++ heads.map (fun w => (base w.1 + 8, w.2)) ++
-  [(base 14 + 88 + Req.amount, 540), (base 14 + 88 + Req.minOut, 1), (base 14 + 88 + Req.maxForfeit, 0),
+  [(base 14 + 88 + Req.amount, 540), (base 14 + 88 + Req.minOut, 1), (base 14 + 88 + Req.maxForfeit, 4),
     (base 3 + 88 + Mkt.lastOracleSlot, 1000), (base 3 + 88 + Mkt.maxStaleness, 100)]
 
 /-- The state at the entry of the function. -/
@@ -108,7 +109,7 @@ def leaves (s : SvmState) (capital minted cost owedQuote owedShares : UInt64) : 
 def frozen (s : SvmState) (x : UInt64) : SvmState := s.writeU8 (base x + 88 + Tok.state) 2
 
 /- The pool is worth 5,880 for 900 shares behind the fee settlement: 82 shares cost 536. They go to the user, and so does the
-   rest of 4. This is the state of which `deposit_met` proves the premises; the runs below start from its faster layout. -/
+   rest of 4. Who leaves at once gets 534 less the exit fee of 2, so this costs 4, as much as was signed. This is the state of which `deposit_met` proves the premises; the runs below start from its faster layout. -/
 #guard leaves depositing 5803 82 536 0 0
 
 /- The user's share account cannot take them: they go into the share escrow and are owed. -/
@@ -123,6 +124,11 @@ def frozen (s : SvmState) (x : UInt64) : SvmState := s.writeU8 (base x + 88 + To
 /- The amount does not buy 100 shares: it goes back behind the fee settlement, or it is owed. -/
 #guard leaves (first.writeU64 (base 14 + 88 + Req.minOut) 100) 5803 0 0 0 0
 #guard leaves (frozen (first.writeU64 (base 14 + 88 + Req.minOut) 100) 16) 5803 0 0 540 0
+
+/- The deposit may cost less than these 4 when leaving at once: it goes back behind the fee settlement. More changes nothing. -/
+#guard leaves (first.writeU64 (base 14 + 88 + Req.maxForfeit) 3) 5803 0 0 0 0
+#guard leaves (first.writeU64 (base 14 + 88 + Req.maxForfeit) 0) 5803 0 0 0 0
+#guard leaves (first.writeU64 (base 14 + 88 + Req.maxForfeit) 5) 5803 82 536 0 0
 
 /-- The market is resolved: no deposit is priced. -/
 def resolved : SvmState := first.writeU8 (base 3 + 88 + Mkt.status) 2

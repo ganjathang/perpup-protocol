@@ -375,6 +375,14 @@ theorem bought_targets (a : LpDeposited.Asked room s arr) (f : LpDeposited.Front
   dsimp only
   split
   · exact returned_targets a f tk (by omega) (by simp)
+  refine only_bind still fun _ _ l1 => ?_
+  obtain rfl := (reads l1).symm
+  split
+  · exact returned_targets a f tk (by omega) (by simp)
+  unfold takeDeposit
+  refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => ?_
+  obtain rfl := (reads l1).symm
+  obtain rfl := (reads l2).symm
   refine only_bind still fun _ _ l1 => only_bind still fun _ _ l2 => only_bind still fun _ _ l3 => only_bind still fun _ _ l4 =>
     only_bind still fun _ _ l5 => only_bind still fun _ _ l6 => only_bind still fun _ _ l7 => only_bind still fun _ _ o1 =>
     only_bind still fun _ _ o2 => only_bind still fun _ z1 rec' => ?_

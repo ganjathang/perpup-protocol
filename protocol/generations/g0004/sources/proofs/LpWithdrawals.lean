@@ -500,10 +500,12 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
   obtain rfl := (reads l3).symm
   obtain rfl := (reads l4).symm
   dsimp only
-  refine only_bind (NoMint.none _) fun _ _ l1 => only_bind (NoMint.none _) fun _ _ l2 => only_bind (NoMint.none _) fun _ _ l3 =>
-    only_bind (NoMint.none _) fun _ _ l4 => ?_
+  refine only_bind (NoMint.none _) fun _ _ l1 => only_bind (NoMint.none _) fun _ _ l2 => ?_
   obtain rfl := (reads l1).symm
   obtain rfl := (reads l2).symm
+  split
+  · exact NoMint.none _
+  refine only_bind (NoMint.none _) fun _ _ l3 => only_bind (NoMint.none _) fun _ _ l4 => ?_
   obtain rfl := (reads l3).symm
   obtain rfl := (reads l4).symm
   split

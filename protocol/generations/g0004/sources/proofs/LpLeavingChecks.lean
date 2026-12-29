@@ -158,10 +158,10 @@ def minting (m : UInt64 → UInt8) (inv : CpiInvocation) : List (UInt64 × UInt6
     [(at' 0 + mintSupply, amount), (at' 1 + tokenAmount, amount)]
   else LpRedeemChecks.acts m inv
 
-/-- The request at account 14 deposits 540 for at least `least` shares. -/
+/-- The request at account 14 deposits 540 for at least `least` shares, and leaving at once may cost 4. -/
 def deposit (least : UInt64) : SvmState :=
   let s := putWords start [(base 14 + 88 + Req.amount, 540), (base 14 + 88 + Req.minOut, least),
-    (base 14 + 88 + Req.maxForfeit, 0), (base 3 + 88 + Mkt.lastOracleSlot, 1000), (base 3 + 88 + Mkt.maxStaleness, 100)]
+    (base 14 + 88 + Req.maxForfeit, 4), (base 3 + 88 + Mkt.lastOracleSlot, 1000), (base 3 + 88 + Mkt.maxStaleness, 100)]
   let s := list (s.writeU8 (base 14 + 88 + Req.kind) 0) ((List.range 20).map UInt64.ofNat)
   { s with cpiHandler := LpFeeChecks.adding minting }
 def executed (s : SvmState) := executeLpRequest arr prog s

@@ -227,7 +227,9 @@ def asks (s : SvmState) (arr sys quote share program : UInt64) (said : UInt64 �
 /-- What the data of a `RequestDeposit` say, by the place in the block. -/
 def depositSays (s : SvmState) (data o : UInt64) : UInt64 :=
   if o = Ask.amount then s.readU64 (data + 1) else if o = Ask.minOut then s.readU64 (data + 9)
-  else if o = Ask.nonce then (s.readU32 (data + 17)).toUInt64 else if o = Ask.kind then kindDeposit else 0
+  else if o = Ask.nonce then (s.readU32 (data + 17)).toUInt64 else if o = Ask.kind then kindDeposit
+  else if o = Ask.flags then 0
+  else s.readU64 (data + 29)
 
 /-- What the data of a `RequestRedeem` say, by the place in the block. -/
 def redeemSays (s : SvmState) (data o : UInt64) : UInt64 :=
@@ -763,7 +765,8 @@ theorem Past.far (l : k ≤ 208) (h : src.toNat + 32 < 2 ^ 64) (far : src.toNat 
 end
 
 /-- **The record of a request**, at the account `r`: its mark, its kind and flags, its nonce, the keys of
-    pool, user and the user's two token accounts, the amount, the minimum and the most that the holder will forfeit. Bump, slot
+    pool, user and the user's two token accounts, the amount, the minimum, and the most that the holder will forfeit, or that a
+    depositor would lose by leaving at once. Bump, slot
     and time are not named here. -/
 structure Filed (t : SvmState) (r : UInt64) (kind flags : UInt8) (nonce : UInt32) (pool user quote share : Pubkey)
     (amount least forfeit : UInt64) : Prop where
@@ -1031,7 +1034,7 @@ def depositNotes (arr data b : UInt64) : SolanaM Unit := do
   storeU64 b Ask.nonce (← loadU32 data 17).toUInt64
   storeU64 b Ask.kind kindDeposit
   storeU64 b Ask.flags 0
-  storeU64 b Ask.maxForfeit 0
+  storeU64 b Ask.maxForfeit (← loadU64 data 29)
   storeU64 b Ask.fund (← loadU64 data 21)
 
 theorem deposit_split (arr data program : UInt64) : requestDeposit arr data program = (do
@@ -1073,8 +1076,9 @@ theorem deposit_noted {arr data program b : UInt64} {s z t : SvmState} {k : Nat}
   have g := g.say s5 rfl rfl fun _ => rfl
   obtain ⟨_, _, s6, h⟩ := bind_ok.mp h
   have g := g.say s6 rfl rfl fun _ => rfl
+  have h := past_load h
   obtain ⟨_, _, s7, h⟩ := bind_ok.mp h
-  have g := g.say s7 rfl rfl fun _ => rfl
+  have g := g.say s7 rfl rfl fun q => g.some.uses.word q (by decide)
   exact g.put (past_load h) rfl rfl
 
 /-- `requestDeposit` up to its first write to an account. It returns the pool's data and the block. -/
@@ -1134,7 +1138,8 @@ theorem deposit_asked {arr data program : UInt64} {s t : SvmState} {room : UInt6
     IsPool s (role s arr 1) program ∧ Purse s (role s arr 5) (nameOf s arr 0) ∧ Unused s (role s arr 4) ∧
       Receipt t (role s arr 4) ∧
       (Near s data → Filed t (role s arr 4) kindDeposit.toUInt8 0 (s.readU32 (data + 17)) (nameOf s arr 1) (nameOf s arr 0)
-        (nameOf s arr 5) (nameOf s arr 6) (s.readU64 (data + 1)) (s.readU64 (data + 9)) 0) ∧
+        (nameOf s arr 5) (nameOf s arr 6) (s.readU64 (data + 1)) (s.readU64 (data + 9))
+        (s.readU64 (data + 29))) ∧
       Passes s t arr 11 1 [4] [0, 3, 5] := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have h1 := i.low; have h2 := i.high

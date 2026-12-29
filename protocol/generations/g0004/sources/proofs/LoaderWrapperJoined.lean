@@ -167,7 +167,7 @@ inductive Ready (x : Instr) (t : SvmState) : Prop
       `LpLeaving.Accepted` it is. -/
   | passing {s : SvmState} {arr p : UInt64} {n : Nat} {own bound js : List UInt64} :
       (byteArrayRead x.data 0, n, x.data.size, p, own) ∈ [((7 : UInt8), 16, 18, 1, []), (9, 10, 1, 0, []), (10, 5, 1, 0, []),
-        (12, 11, 29, 1, [4]), (15, 13, 1, 0, []), (16, 10, 38, 1, [4]), (22, 11, 1, 1, [5]), (23, 10, 1, 1, [2])] →
+        (12, 11, 37, 1, [4]), (15, 13, 1, 0, []), (16, 10, 38, 1, [4]), (22, 11, 1, 1, [5]), (23, 10, 1, 1, [2])] →
       x.metas.length = n → functionOf x arr s = .ok () t →
       LpLeaving.Accepted (roomOf s) s t arr x.programAt n p own bound js → Placed x s arr n → KeyApart s arr p js → Ready x t
   /-- `AssertPortfolio`: portfolio and market are the accounts 0 and 1. -/

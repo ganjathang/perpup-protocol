@@ -47,7 +47,7 @@ inductive Served (x : Instr) : SvmStep Unit → Prop
       Served x (redeemResolved arr x.dataAt x.programAt s)
   | settleFees {s arr} : byteArrayRead x.data 0 = 9 → Given x s arr 10 1 → Served x (settleFeesAlone arr x.programAt s)
   | claimFees {s arr} : byteArrayRead x.data 0 = 10 → Given x s arr 5 1 → Served x (claimFees arr x.programAt s)
-  | requestDeposit {s arr} : byteArrayRead x.data 0 = 12 → Given x s arr 11 29 →
+  | requestDeposit {s arr} : byteArrayRead x.data 0 = 12 → Given x s arr 11 37 →
       Served x (requestDeposit arr x.dataAt x.programAt s)
   | recoverOrphan {s arr} : byteArrayRead x.data 0 = 15 → Given x s arr 13 1 → Served x (recoverOrphan arr x.programAt s)
   /-- `RequestRedeem`: the flag byte has none but the two known flags. -/
@@ -370,7 +370,7 @@ theorem from_loader (b : x.Small) : Refused (entrypoint ACC_MEM_LO x.state) ∨ 
   · exact without_data b (f := PerpUpG0004.Wrapper.claimFees) (count := 5) (len := 1) (bytes := 40) B
       (by decide) (by decide) (by decide) (by decide) fun t arr G => .claimFees (is (by decide) c) G
   refine choose (fun c => ?_) fun _ => ?_
-  · exact with_data b (f := PerpUpG0004.Wrapper.requestDeposit) (count := 11) (len := 29) (bytes := 88) B
+  · exact with_data b (f := PerpUpG0004.Wrapper.requestDeposit) (count := 11) (len := 37) (bytes := 88) B
       (by decide) (by decide) (by decide) (by decide) fun t arr G => .requestDeposit (is (by decide) c) G
   refine choose (fun c => ?_) fun _ => ?_
   · exact without_data b (f := PerpUpG0004.Wrapper.recoverOrphan) (count := 13) (len := 1) (bytes := 104) B

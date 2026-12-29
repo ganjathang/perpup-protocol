@@ -111,6 +111,9 @@ structure Traced (s t : SvmState) (arr way clock : UInt64) (g : Plan) (v : UInt6
   positioned : g.positioned = z.readU64 (v + PoolVal.positioned)
   chosen : Chosen z arr v g.out
   ended : executeRedemption arr way (role s arr 14 + 88) v z = .ok () t
+  /-- The request, its user and the caller are in `z` those of the entry. -/
+  request : role z arr 14 = role s arr 14
+  user : ByUser z arr ↔ ByUser s arr
 
 /-- The entry fixes the state that the values are read in, the values, and the outcome but for what stays owed. -/
 theorem Traced.unique {s t t' z z' : SvmState} {arr way way' clock v v' : UInt64} {g g' : Plan} (a : Traced s t arr way clock g v z)
@@ -635,7 +638,11 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
   rw [giv, red, amount, slotz 14 (by decide)] at h
   refine ⟨⟨z.readU64 (v + PoolVal.positioned), out, m⟩, h.1, fun x t run => ?_⟩
   obtain ⟨cho, h2⟩ := h.2 x t run
-  refine ⟨v, z, value, ⟨reach, rv, rfl, cho, run⟩, ?_⟩
+  have user : ByUser z arr ↔ ByUser s arr := by
+    unfold ByUser
+    rw [slotz 0 (by decide), slotz 14 (by decide), keptz.names _ ⟨0, by decide, rfl⟩,
+      LpAccounts.name_at req (ac 14 (by decide)) (by decide)]
+  refine ⟨v, z, value, ⟨reach, rv, rfl, cho, run, slotz 14 (by decide), user⟩, ?_⟩
   have block' {r : SvmState} (wr : ∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = m.mem a) (j : UInt64)
       (l : j.toNat < 13) : acct r (arr + 8) j = acct s (arr + 8) j := by
     have ej : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega

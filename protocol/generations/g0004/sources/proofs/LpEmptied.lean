@@ -46,7 +46,7 @@ theorem empty_stays_empty {s t : State} (h : Inv s) (zero : s.supply = 0) (a : A
   | sweep c fees => simp only [step] at e; split at e <;> cases e; exact zero
   | donate d m f => simp only [step] at e; split at e <;> cases e; exact zero
   | request r => simp only [step] at e; split at e <;> cases e; exact zero
-  | execute id evidence age quoteOk sharesOk =>
+  | execute id caller evidence age quoteOk sharesOk =>
     simp only [step] at e
     split at e
     · cases e
@@ -66,7 +66,7 @@ theorem empty_stays_empty {s t : State} (h : Inv s) (zero : s.supply = 0) (a : A
               simp only [executeDeposit, none, ite_true]
               exact given _ _ _ fees
             · rename_i redeem
-              cases e
+              split at e <;> cases e
               exact empty_redemption h mem pend (by simpa using redeem) zero _ _
         · cases e; exact given _ _ _ zero
   | cancel id qualifies interrupted owner armed age ok =>
