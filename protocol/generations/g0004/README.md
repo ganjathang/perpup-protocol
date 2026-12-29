@@ -85,8 +85,9 @@ position: what it holds, which the ceiling does not bind), and what one adding f
 price limit. At an old price and in wind-down it gives no room. What accounts that fill the
 ceiling on purpose can do is under [limits](../../../docs/TRUST.md#its-limits).
 
-The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from that evidence and the pool's cash. The caller sets
-none of them; the Verifier derives all three again and compares them with the matcher's account.
+The depth risk `D`, the base capacity `C0` and the matcher's ceiling come from the opener's target (see [the size of a
+market](#the-markets-price)), the price in that evidence and the pool's cash. Whoever starts the market sets none of them;
+the Verifier derives all three again and compares them with the matcher's account.
 
 Both steps take the price account that the offer names, compared by its whole address. The client numbers a
 reservation after it: the upper seven bytes are the account's first seven, the lowest byte counts from zero. It takes the first number that fits and is younger than
@@ -985,12 +986,17 @@ position: the worst price you accept.
   or `redeem` that pays nothing needs `--flags 1`.
 - A close is filled against the pool at the pool's price, spread included; `--limit` is the only bound on it. A close
   beyond what the pool holds on the other side is two fills in one transaction: what the pool holds, then the rest. Where
-  only the first can be had now, the client names its amount for `--amount`.
+  only the first can be had now, the client names its amount for `--amount`, never more than was asked. Where the named
+  limit alone refuses the order, the client says so, offers no price step and leaves the limit as it is.
 - Where only the price stands in the way of a close, `close` is the price steps alone: it says `closesNothing`, brings the
   price forward, and is sent again with `close` afterwards.
 - `close-all --config a.json --also b.json --limits PRICE,PRICE --portfolio ADDRESS` closes the positions in several
   markets: one transaction for all that only reduce their pool, one for each that adds to it, sent in the order shown.
-  Where one does not land, the command is sent again for the markets that are left.
+  The preview numbers them and says which are simulated: the first one, the others follow it. Where one does not land,
+  the same command is sent again: what has landed is done, by the journal, and is not closed again where a position was
+  opened anew, without `--again SIGNATURE`.
+- A transaction that would not fit the cluster's 1232 bytes is not sent to any node: the client takes fewer price steps,
+  or says that it does not fit.
 
 Before signing, the client prints one `summary` entry for each instruction. The summary identifies the coin and the
 curve or pool for a market command, or the portfolio and DEX for a portfolio-wide command. Amounts, limits, accounts
@@ -1206,7 +1212,8 @@ The Curve computes the offer from the terms in the instruction with the runtime'
 it. It takes no digest from outside; an account that is not at that address is refused. Slot, epochs, the curve that a newer
 release overtakes and the mark of an emptied market belong to the offer: what happens to one offer of a coin leaves the
 others alone. An overtaken curve has no slot any more. While it has holders it keeps its release and still takes purchases
-and sales; once it is empty it takes none. The price and its reference belong to the coin and serve all its markets.
+and sales; once it is empty it takes none. Each offer names its price account: markets whose offers name the same
+one share its price, and another offer of the coin can name another.
 
 A market trades at the trading fee of its curve. The reservation creates it with this fee and the Verifier lets no market
 start with another one. Core takes the fee from both sides on the contracts they open or take over, and none on what they
