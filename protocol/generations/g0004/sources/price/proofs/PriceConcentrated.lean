@@ -931,6 +931,27 @@ theorem whirl_depth {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : F
   rw [same]
   exact ⟨inverse_exact l0 root0 small, second k small⟩
 
+/-- **A DLMM pool is priced at the price that its active bin stores**, `price / 2^64`, at least 2: the ratio that the
+look takes is that of this number, with the rounding of `bin_is`. -/
+theorem dlmm_price {n : Nat} {x : Query.Inputs (Fin n)} {pool binArray : Fin n} {p : PoolSeen}
+    (is : PriceSources.DlmmIs x pool binArray p) :
+    let price := stored (PriceSources.wordAt x binArray (PriceSources.dlmmHere x pool + 24))
+      (PriceSources.wordAt x binArray (PriceSources.dlmmHere x pool + 16))
+    2 ≤ price ∧ Is ⟨p.coin, p.pc⟩ price (2 ^ 64) := by
+  intro price
+  obtain ⟨r, priced, same⟩ := is.seen
+  have least : 2 ≤ price := by
+    refine Nat.le_of_not_lt fun less => ?_
+    have refused := bin_refused (hi := PriceSources.wordAt x binArray (PriceSources.dlmmHere x pool + 24))
+      (lo := PriceSources.wordAt x binArray (PriceSources.dlmmHere x pool + 16)) less
+    rw [refused] at priced
+    cases priced
+  obtain ⟨r', ok, ratio, _⟩ := bin_is least
+  obtain rfl : r = r' := Except.ok.inj (priced.symm.trans ok)
+  refine ⟨least, ?_⟩
+  rw [same]
+  exact ratio
+
 /-! ### In the look -/
 
 /-- The ratio where the two reserves of a pool stand, with no LP count. -/

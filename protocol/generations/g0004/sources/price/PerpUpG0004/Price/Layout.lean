@@ -36,7 +36,7 @@ that none of them reads hold the state and the parameters. Fields marked (A) are
 | 216 | 8 | the price of the last look, not capped, in the unit of the published price: of the look that word 224 names. 0 for Pyth |
 | 224 | 8 | the last look: its slot << 16, and in the low 16 bits its distance from `M` in basis points, rounded up, at most 65,535. 0 for Pyth |
 | 232 | 1 | unit, a signed byte |
-| 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM, 2 Orca Whirlpool, 3 PumpSwap |
+| 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM, 2 Orca Whirlpool, 3 PumpSwap, 4 Meteora DLMM |
 | 235 | 1+1 | least quote depth of the pool and of the hop pool (`Venue.depth`, `Venue.hopDepth`): an exponent `k` of `2^k` raw units of the quote, 0 for none |
 | 240 | 8 | gap: the last sample's distance from `M`, not capped, in units of the price |
 | 248 | 8 | the slots that the `run` samples cover |
@@ -113,7 +113,42 @@ namespace Venue
   abbrev raydiumCpmm : UInt64 := 1
   abbrev whirlpool : UInt64 := 2
   abbrev pumpSwap : UInt64 := 3
+  abbrev meteoraDlmm : UInt64 := 4
 end Venue
+
+/-! ### Fields of a Meteora DLMM `LbPair` (904 bytes) and of its `BinArray` (10,136 bytes)
+
+From the public IDL of `MeteoraAg/dlmm-sdk` (`idls/dlmm.json`). A bin array holds 70 bins of 144 bytes; bin `id` stands
+in the array of index `floor(id / 70)`. -/
+namespace Dlmm
+  abbrev size      : UInt64 := 904
+  /-- `account:LbPair`. -/
+  abbrev discriminator : UInt64 := 0x0db165b562310b21
+  /-- `active_id`, an `i32`. -/
+  abbrev activeId  : UInt64 := 76
+  /-- 0 is enabled. -/
+  abbrev status    : UInt64 := 82
+  /-- 0: `activation_point` is a slot, 1: a time. -/
+  abbrev activationType : UInt64 := 86
+  abbrev mintX     : UInt64 := 88
+  abbrev mintY     : UInt64 := 120
+  abbrev activationPoint : UInt64 := 816
+  abbrev arraySize : UInt64 := 10136
+  /-- `account:BinArray`. -/
+  abbrev arrayDiscriminator : UInt64 := 0xb5469405dc5c8e5c
+  abbrev arrayIndex : UInt64 := 8
+  abbrev arrayPool : UInt64 := 24
+  abbrev bins      : UInt64 := 56
+  abbrev binSize   : UInt64 := 144
+  abbrev perArray  : UInt64 := 70
+  /-- Within a bin: `amount_x` at 0, `amount_y` and `price`, a `u128`. -/
+  abbrev amountY   : UInt64 := 8
+  abbrev priceLow  : UInt64 := 16
+  abbrev priceHigh : UInt64 := 24
+  /-- `active_id + 2^31 + shift` is `active_id` above the multiple `below` of 70: a division of it gives the floor. -/
+  abbrev shift     : UInt64 := 12
+  abbrev below     : UInt64 := 30678338
+end Dlmm
 
 /-! ### Fields of a PumpSwap `Pool` and of its `GlobalConfig`
 

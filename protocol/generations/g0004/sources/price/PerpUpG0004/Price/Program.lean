@@ -248,12 +248,54 @@ so no later look reads it. -/
       Query.check ((← Query.word oracle Whirl.oracleEnabled) <= time) errStatus) (Query.pure ()))
     (Query.pure ())
 
-/-- A pool by its venue. A venue that is not known is refused. A Whirlpool does not use its fourth place. -/
+/-- An amount and that of the neighbour, at most a word. -/
+@[inline] def addUp (a b : UInt64) : UInt64 := pick (a + b < a) 0xFFFFFFFFFFFFFFFF (a + b)
+
+/-- A Meteora DLMM pool and the bin array of its active bin, which stands in the fourth place. The price is the one that
+the active bin stores; a bin that holds nothing gives none. The depth of a side is what the active bin and its neighbour
+on that side hold of it, the neighbour only where the same array holds it: it is a lower bound, as further bins and limit
+orders are not counted. There are no reserve figures, the bins around a price being no reserve, and no LP tokens. -/
+@[inline] def readDlmm (pool binArray : Fin n) : Query (Fin n) l PoolSeen := do
+  Query.check (← keyEqConst (.owner pool) Ids.METEORA_DLMM) errPool
+  Query.check ((← Query.size pool) == Dlmm.size) errPool
+  Query.check ((← Query.word pool 0) == Dlmm.discriminator) errPool
+  Query.check ((← Query.byte pool Dlmm.status) == 0) errStatus
+  Query.check (← keyEqConst (.owner binArray) Ids.METEORA_DLMM) errPool
+  Query.check ((← Query.size binArray) == Dlmm.arraySize) errPool
+  Query.check ((← Query.word binArray 0) == Dlmm.arrayDiscriminator) errPool
+  Query.check (← Query.same (.field binArray Dlmm.arrayPool) (.account pool)) errPool
+  -- `active_id` is an i32: with the sign bit turned it counts up from `-2^31`
+  let shifted := (((← Query.word pool Dlmm.activeId) &&& 0xFFFFFFFF) ^^^ 0x80000000) + Dlmm.shift
+  Query.check ((← Query.word binArray Dlmm.arrayIndex) == shifted / Dlmm.perArray - Dlmm.below) errPool
+  let off := shifted % Dlmm.perArray
+  let here := Dlmm.bins + off * Dlmm.binSize
+  let x ← Query.word binArray here
+  let y ← Query.word binArray (here + Dlmm.amountY)
+  Query.check (x ||| y != 0) errEmpty
+  let low ← Query.word binArray (here + Dlmm.priceLow)
+  let high ← Query.word binArray (here + Dlmm.priceHigh)
+  let price ← (Concentrated.ratioOfBin high low).query
+  -- at the end of the array there is no neighbour to read: the active bin is read again and counts once
+  let above : Bool := off < Dlmm.perArray - 1
+  let under : Bool := off > 0
+  let nextX ← Query.word binArray (pick above (here + Dlmm.binSize) here)
+  let nextY ← Query.word binArray (pick under (here - Dlmm.binSize) here + Dlmm.amountY)
+  return ⟨price.first, price.second, 0, 0, 0, 0, addUp x (pick above nextX 0), addUp y (pick under nextY 0)⟩
+
+/-- A DLMM pool opens for swaps at a slot or a time that it names. `Init` asks that it is past; it does not come back. -/
+@[inline] def checkActive (dlmm : Bool) (pool : Fin n) (slot time : UInt64) : Query (Fin n) l Unit :=
+  Query.branch dlmm (do
+    let kind ← Query.byte pool Dlmm.activationType
+    Query.check ((← Query.word pool Dlmm.activationPoint) <= pick (kind == 0) slot time) errStatus) (Query.pure ())
+
+/-- A pool by its venue. A venue that is not known is refused. A Whirlpool does not use its fourth place; a DLMM pool has
+the bin array of its active bin there and does not read its vaults. -/
 @[inline] def readVenue (venue : UInt64) (pool coinVault pcVault lpMint : Fin n) (time : UInt64) :
     Query (Fin n) l PoolSeen :=
   Query.branch (venue == Venue.raydiumV4) (readPool pool coinVault pcVault lpMint time) <|
     Query.branch (venue == Venue.raydiumCpmm) (readCpmm pool coinVault pcVault lpMint time) <|
-    Query.branch (venue == Venue.pumpSwap) (readPump pool coinVault pcVault lpMint) do
+    Query.branch (venue == Venue.pumpSwap) (readPump pool coinVault pcVault lpMint) <|
+    Query.branch (venue == Venue.meteoraDlmm) (readDlmm pool lpMint) do
       Query.check (venue == Venue.whirlpool) errVenue
       readWhirl pool coinVault pcVault
 
@@ -360,17 +402,17 @@ are asked of a CPMM pool only; a PumpSwap pool ends before them. -/
   let cpmm := venue == Venue.raydiumCpmm
   let first ← Query.byte pool (pick cpmm Cpmm.dec0 0)
   let second ← Query.byte pool (pick cpmm Cpmm.dec1 0)
-  let mints := venue == Venue.whirlpool || venue == Venue.pumpSwap
+  let mints := venue == Venue.whirlpool || venue == Venue.pumpSwap || venue == Venue.meteoraDlmm
   return (pick mints (pick baseSecond quote base) (pick cpmm first.toUInt64 coin),
     pick mints (pick baseSecond base quote) (pick cpmm second.toUInt64 pc))
 
 /-- Where a pool of a venue holds the mint of its first and of its second side. -/
 @[inline] def firstMintAt (venue : UInt64) : UInt64 :=
-  pick (venue == Venue.pumpSwap) Pump.baseMint
-    (pick (venue == Venue.whirlpool) Whirl.mintA (pick (venue == Venue.raydiumCpmm) Cpmm.mint0 Pool.coinMint))
+  pick (venue == Venue.meteoraDlmm) Dlmm.mintX (pick (venue == Venue.pumpSwap) Pump.baseMint
+    (pick (venue == Venue.whirlpool) Whirl.mintA (pick (venue == Venue.raydiumCpmm) Cpmm.mint0 Pool.coinMint)))
 @[inline] def secondMintAt (venue : UInt64) : UInt64 :=
-  pick (venue == Venue.pumpSwap) Pump.quoteMint
-    (pick (venue == Venue.whirlpool) Whirl.mintB (pick (venue == Venue.raydiumCpmm) Cpmm.mint1 Pool.pcMint))
+  pick (venue == Venue.meteoraDlmm) Dlmm.mintY (pick (venue == Venue.pumpSwap) Pump.quoteMint
+    (pick (venue == Venue.whirlpool) Whirl.mintB (pick (venue == Venue.raydiumCpmm) Cpmm.mint1 Pool.pcMint)))
 
 /-! ### The extensions of a Token-2022 mint
 
@@ -408,23 +450,25 @@ not compile, so a mint with more entries is refused. -/
   Query.check (w != PASSED && more == w) errMint
 
 /-- The base mint is initialized and is a mint of SPL Token, 82 bytes; beside a CPMM or PumpSwap pool or a Whirlpool it
-may be one of Token-2022. `cpmm` is set for the two venues whose price is read from vaults. -/
+or a DLMM pool may be one of Token-2022. `cpmm` is set for the two venues whose price is read from vaults, `whirl` for
+the two whose price the pool stores. -/
 @[inline] def checkBaseMint (cpmm whirl : Bool) (mint : Fin n) : Query (Fin n) l Unit := do
   let owner ← readOwner mint
   Query.check (either (isKey owner Ids.TOKEN) (both (either cpmm whirl) (isKey owner Ids.TOKEN_2022))) errMint
   checkShape mint Tok.mintSize Ext.mint errMint
   Query.check ((← Query.byte mint Tok.initialized) == 1) errMint
   -- The price of a CPMM or PumpSwap pool is a ratio of vault balances: an issuer who can take from a vault could set it. The mint
-  -- beside a Raydium AMM v4 pool has the base length, and a Whirlpool's price is stored, not read from its vaults.
+  -- beside a Raydium AMM v4 pool has the base length, and a stored price is not read from the vaults.
   Query.branch cpmm (checkNoDelegate mint) (Query.pure ())
 
 /-- Accounts 1 to 4 are the pool's places, 6 the base mint; the other side of the pool is USDC. -/
-@[inline] def readInit (time : UInt64) : Query (Fin 7) 24 (Bound × PoolSeen) := do
+@[inline] def readInit (slot time : UInt64) : Query (Fin 7) 24 (Bound × PoolSeen) := do
   let (head, params) ← initData
   let unitByte := head.unit
   Query.check (both (head.hopVenue == 0) (head.hopDepth == 0)) errData
   let p ← readVenue head.venue 1 2 3 4 time
   checkOpen (head.venue == Venue.whirlpool) 1 4 time
+  checkActive (head.venue == Venue.meteoraDlmm) 1 slot time
   let pump := head.venue == Venue.pumpSwap
   checkConfig pump 5
   let cpmm := head.venue == Venue.raydiumCpmm
@@ -435,7 +479,7 @@ may be one of Token-2022. `cpmm` is set for the two venues whose price is read f
   let coinUsdc ← pubkeyFieldEqConst 1 coinAt Ids.USDC
   let pcUsdc ← pubkeyFieldEqConst 1 pcAt Ids.USDC
   Query.check ((isCoin && pcUsdc) || (isPc && coinUsdc)) errPair
-  checkBaseMint (either cpmm pump) (head.venue == Venue.whirlpool) 6
+  checkBaseMint (either cpmm pump) (either (head.venue == Venue.whirlpool) (head.venue == Venue.meteoraDlmm)) 6
   -- the offset is 0 where no CPMM pool names a program there
   Query.check (!cpmm || (← Query.same (.owner 6) (.field 1 (pick cpmm (pick isPc Cpmm.program1 Cpmm.program0) 0)))) errMint
   let baseDec := (← Query.byte 6 Tok.decimals).toUInt64
@@ -448,13 +492,15 @@ may be one of Token-2022. `cpmm` is set for the two venues whose price is read f
     ⟨0, 0, 0, 0⟩, head.venue, 0, head.depth, 0⟩, p)
 
 /-- Accounts 1 to 4 are the places of the pool against wSOL, 5 to 8 those of the wSOL / USDC pool, 10 the base mint. -/
-@[inline] def readInitHop (time : UInt64) : Query (Fin 11) 24 (Bound × PoolSeen × PoolSeen) := do
+@[inline] def readInitHop (slot time : UInt64) : Query (Fin 11) 24 (Bound × PoolSeen × PoolSeen) := do
   let (head, params) ← initData
   let unitByte := head.unit
   let p ← readVenue head.venue 1 2 3 4 time
   let q ← readVenue head.hopVenue 5 6 7 8 time
   checkOpen (head.venue == Venue.whirlpool) 1 4 time
   checkOpen (head.hopVenue == Venue.whirlpool) 5 8 time
+  checkActive (head.venue == Venue.meteoraDlmm) 1 slot time
+  checkActive (head.hopVenue == Venue.meteoraDlmm) 5 slot time
   let pump := head.venue == Venue.pumpSwap
   let hopPump := head.hopVenue == Venue.pumpSwap
   -- beside a PumpSwap pool the other pool is a Whirlpool: one transaction has room for no other pair
@@ -478,7 +524,7 @@ may be one of Token-2022. `cpmm` is set for the two venues whose price is read f
   let usdcIsCoin ← pubkeyFieldEqConst 5 hopCoinAt Ids.USDC
   let usdcIsPc ← pubkeyFieldEqConst 5 hopPcAt Ids.USDC
   Query.check ((solIsCoin && usdcIsPc) || (solIsPc && usdcIsCoin)) errPair
-  checkBaseMint (either cpmm pump) (head.venue == Venue.whirlpool) 10
+  checkBaseMint (either cpmm pump) (either (head.venue == Venue.whirlpool) (head.venue == Venue.meteoraDlmm)) 10
   Query.check (!cpmm || (← Query.same (.owner 10) (.field 1 (pick cpmm (pick isPc Cpmm.program1 Cpmm.program0) 0)))) errMint
   let baseDec := (← Query.byte 10 Tok.decimals).toUInt64
   let (coinDec, pcDec) ← decimalsOf head.venue 1 isPc baseDec 9
@@ -531,7 +577,7 @@ may be one of Token-2022. `cpmm` is set for the two venues whose price is read f
 @[inline] def initHandler (slot time : UInt64) : Handler 1 (Fin 7) 24 (Bound × PoolSeen) Bound where
   targets := fun _ => 0
   specs := [(0, freshSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec), (6, baseMintSpec)]
-  read := readInit time
+  read := readInit slot time
   compute := fun (b, p) _ => do
     let look ← lookPool p b.flags (exponentOf b.dec (biasedWord b.unitByte))
     Query.Scalar.require (deepPool p b.flags (withVenues 0 0 0 b.depth b.hopDepth)) errDepth
@@ -544,7 +590,7 @@ may be one of Token-2022. `cpmm` is set for the two venues whose price is read f
   targets := fun _ => 0
   specs := [(0, freshSpec), (1, poolSpec), (2, vaultSpec), (3, vaultSpec),
     (5, poolSpec), (6, vaultSpec), (7, vaultSpec), (10, baseMintSpec)]
-  read := readInitHop time
+  read := readInitHop slot time
   compute := fun (b, p, q) _ => do
     let look ← lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))
     Query.Scalar.require (deepHop p q b.flags (withVenues 0 0 0 b.depth b.hopDepth)) errDepth

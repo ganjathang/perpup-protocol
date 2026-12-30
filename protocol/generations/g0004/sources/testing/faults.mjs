@@ -104,6 +104,9 @@ export const FAULTS = {
   pump_fees: inPrice(['let held := quote - owed - creator', 'let held := quote - owed']),
   pump_flags: inPrice(['Query.check ((← Query.byte config Pump.flags) &&& Pump.noSwap == 0) errStatus', 'Query.check true errStatus']),
   pump_boost: inPrice(['base, held, base, held⟩', 'base, held, base, held + boost⟩']),
+  dlmm_array: inPrice(['Query.check (← Query.same (.field binArray Dlmm.arrayPool) (.account pool)) errPool', 'Query.check true errPool']),
+  dlmm_index: inPrice(['Query.check ((← Query.word binArray Dlmm.arrayIndex) == shifted / Dlmm.perArray - Dlmm.below) errPool', 'Query.check true errPool']),
+  dlmm_edge: inPrice(['addUp y (pick under nextY 0)⟩', 'addUp y nextY⟩']),
   depth: inPrice(['Query.Scalar.require (deepPool p ((s.state >>> 8) &&& 0xFF) s.unitWord) errDepth', 'Query.Scalar.require true errDepth']),
 };
 

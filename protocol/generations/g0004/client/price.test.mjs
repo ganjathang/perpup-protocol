@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
+import {activeBin, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
   refreshPrice} from './instructions/price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
 
@@ -196,4 +196,44 @@ test('a collection of fees between two reads changes no depth that is shown', as
   const amounts = ['baseVault', 'quoteVault'].map(of => pumpData(`pumpusdc.${of}`));
   const found = await depthsOf(node, PRICE);
   assert.deepEqual(found.map(of => of.depth), [quoteDepth(pump('pumpusdc'), false, amounts)]);
+});
+
+const dlmmAt = name => fixtures[`dlmm.${name}`].address;
+const dlmmData = name => Buffer.from(fixtures[`dlmm.${name}`].data, 'hex');
+const dlmm = name => ({address: dlmmAt(name), venue: VENUE.meteoraDlmm, data: dlmmData(name), bins: dlmmData(`${name}.bins`)});
+
+test('a DLMM pool takes its reserves and the bin array of its active bin, which the client derives', () => {
+  for (const name of ['trump', 'jupsol', 'solusdc']) {
+    assert.deepEqual(poolAccounts(dlmm(name)),
+      [dlmmAt(name), dlmmAt(`${name}.reserveX`), dlmmAt(`${name}.reserveY`), dlmmAt(`${name}.bins`)]);
+  }
+  // the array of index floor(id / 70), on both sides of zero
+  const at = id => {
+    const data = Buffer.from(dlmmData('trump'));
+    data.writeInt32LE(id, 76);
+    return activeBin(data);
+  };
+  assert.deepEqual([at(-71), at(-70), at(-1), at(0), at(69), at(70)].map(bin => [bin.index, bin.offset]),
+    [[-2n, 69], [-1n, 0], [-1n, 69], [0n, 0], [0n, 69], [1n, 0]]);
+});
+
+test('the depth of a DLMM pool is the active bin and its neighbour on the quote side within the array', () => {
+  const pool = dlmm('trump');
+  const {offset} = activeBin(pool.data);
+  const amount = (place, side) => pool.bins.readBigUInt64LE(56 + place * 144 + side);
+  assert.ok(offset > 0 && offset < 69);
+  assert.equal(quoteDepth(pool, false, [pool.bins]), amount(offset, 8) + amount(offset - 1, 8));
+  assert.equal(quoteDepth(pool, true, [pool.bins]), amount(offset, 0) + amount(offset + 1, 0));
+  // at an end of the array the neighbour is in another one and does not count
+  const data = Buffer.from(pool.data);
+  data.writeInt32LE(-4 * 70, 76);
+  assert.equal(quoteDepth({...pool, data}, false, [pool.bins]), amount(0, 8));
+  data.writeInt32LE(-700, 76);
+  assert.throws(() => quoteDepth({...pool, data}, false, [pool.bins]), /not that of the active bin/);
+  const request = {priceProgram: PROGRAM, price: PRICE, baseMint: dlmmAt('trump.mintX'), unit: 3, sampling: SAMPLING};
+  const written = initPrice({...request, pool});
+  assert.equal(written.data[2], VENUE.meteoraDlmm);
+  assert.equal(written.data[4], proposedDepth(quoteDepth(pool, false, [pool.bins])));
+  const {bins, ...without} = pool;
+  assert.throws(() => initPrice({...request, pool: without}), /pool\.bins/);
 });

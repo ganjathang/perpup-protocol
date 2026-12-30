@@ -103,6 +103,32 @@ fn faulty_readers_are_caught() {
     w.init_deep(&pool, None, 3, (k, 0)).unwrap();
     caught("pump_boost");
 
+    // another pool's bin array
+    let mut w = changed_build("dlmm_array");
+    let pool = w.dlmm("trump");
+    w.change(pool.lp_mint, |a| a.data[24] ^= 1);
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("dlmm_array");
+
+    // an array that does not hold the active bin
+    let mut w = changed_build("dlmm_index");
+    let pool = w.dlmm("trump");
+    w.change(pool.lp_mint, |a| set(&mut a.data, 8, 7));
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("dlmm_index");
+
+    // at the first bin of an array the active bin counted twice
+    let mut w = changed_build("dlmm_edge");
+    let pool = w.dlmm("trump");
+    w.change(pool.pool, |a| a.data[76..80].copy_from_slice(&(-280i32).to_le_bytes()));
+    w.change(pool.lp_mint, |a| {
+        a.data[56..72].copy_from_slice(&[0; 16]);
+        set(&mut a.data, 64, 1 << 30);
+        set(&mut a.data, 72, 1 << 63);
+    });
+    w.init_deep(&pool, None, 3, (31, 0)).unwrap();
+    caught("dlmm_edge");
+
     // the minimum not asked of a later look
     let mut w = changed_build("depth");
     let pool = w.pool((solana_address::Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000, 1 << 30));

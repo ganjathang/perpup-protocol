@@ -39,6 +39,9 @@ def PUMPSWAP : Pubkey := ⟨0x76c65e82fcde140c, 0x654065bb18082594, 0xb471d55631
 
 def PUMPSWAP_CONFIG : Pubkey := ⟨0xaa551ffe44a60b89, 0xd314ecd2d21cf119, 0xf7eeea4b0a6e3b23, 0xd670e1218e85692b⟩
 
+/-- Meteora DLMM, `LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo`. -/
+def METEORA_DLMM : Pubkey := ⟨0x26e884bc2fe1e904, 0xce0c64e2e9cc32c9, 0x92b073621c0c5915, 0xbcb020853bba0857⟩
+
 /-! ### The Pyth sources: mint, feed id and push account belong together, and only these are served -/
 
 /-- `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`. -/

@@ -64,6 +64,7 @@ pub const V4: u8 = 0;
 pub const RAYDIUM_CPMM: u8 = 1;
 pub const ORCA_WHIRLPOOL: u8 = 2;
 pub const PUMP_SWAP: u8 = 3;
+pub const METEORA_DLMM: u8 = 4;
 pub const PUMPSWAP: Address = Address::from_str_const("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA");
 pub const PUMP_CONFIG: Address = Address::from_str_const("ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw");
 pub const WHIRLPOOL: Address = Address::from_str_const("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
@@ -468,6 +469,19 @@ impl World {
         Pool {
             pool: at, coin_vault: key(139), pc_vault: key(171), lp_mint: key(107), coin_mint: key(43),
             pc_mint: key(75), venue: PUMP_SWAP,
+        }
+    }
+
+    /// The DLMM pool `dlmm.<name>` of the fixtures, loaded, with its reserves, mints and the bin array of its active
+    /// bin, which stands in the fourth place. `coin` is its token X and `pc` its token Y.
+    pub fn dlmm(&mut self, name: &str) -> Pool {
+        let prefix = format!("dlmm.{name}");
+        self.load(&[&prefix]);
+        let all = fixture("price_accounts.json");
+        let at = |field: &str| -> Address { all[format!("{prefix}{field}")]["address"].as_str().unwrap().parse().unwrap() };
+        Pool {
+            pool: at(""), coin_vault: at(".reserveX"), pc_vault: at(".reserveY"), lp_mint: at(".bins"),
+            coin_mint: at(".mintX"), pc_mint: at(".mintY"), venue: METEORA_DLMM,
         }
     }
 

@@ -277,25 +277,71 @@ theorem checkConfig_ok {n l : Nat} {x : Inputs (Fin n)} {needed : Bool} {config 
   obtain ⟨key, _, open_⟩ := h
   exact ⟨key, open_⟩
 
+/-- `active_id` of a DLMM pool above a multiple of 70: what the program divides for the array and the place in it. -/
+def dlmmShifted {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) : UInt64 :=
+  ((byteArrayReadU64 (x.acct pool).data 76 &&& 0xFFFFFFFF) ^^^ 0x80000000) + 12
+
+/-- Where the active bin of a DLMM pool stands in its bin array. -/
+def dlmmHere {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) : UInt64 := 56 + dlmmShifted x pool % 70 * 144
+
+/-- The word at byte `at_` of an account. -/
+def wordAt {n : Nat} (x : Inputs (Fin n)) (account : Fin n) (at_ : UInt64) : UInt64 :=
+  byteArrayReadU64 (x.acct account).data at_.toNat
+
+/-- The account at `pool` is an enabled Meteora DLMM pool, and `binArray` is Meteora's array of this pool that holds its
+active bin, which is not empty. `p` is the ratio of the price that the bin stores (`Concentrated.ratioOfBin`), with no
+reserve figures and no LP count; the depth of a side is what the active bin and its neighbour in the array hold of it. -/
+structure DlmmIs {n : Nat} (x : Inputs (Fin n)) (pool binArray : Fin n) (p : PoolSeen) : Prop where
+  owner : (x.acct pool).owner = Ids.METEORA_DLMM
+  size : UInt64.ofNat (x.acct pool).data.size = 904
+  discriminator : byteArrayReadU64 (x.acct pool).data 0 = Dlmm.discriminator
+  enabled : byteArrayRead (x.acct pool).data 82 = 0
+  arrayOwner : (x.acct binArray).owner = Ids.METEORA_DLMM
+  arraySize : UInt64.ofNat (x.acct binArray).data.size = 10136
+  arrayDiscriminator : byteArrayReadU64 (x.acct binArray).data 0 = Dlmm.arrayDiscriminator
+  ofPool : byteArrayReadPubkey (x.acct binArray).data 24 = x.key pool
+  index : byteArrayReadU64 (x.acct binArray).data 8 = dlmmShifted x pool / 70 - 30678338
+  holds : wordAt x binArray (dlmmHere x pool) ||| wordAt x binArray (dlmmHere x pool + 8) ≠ 0
+  seen : ∃ r, (Concentrated.ratioOfBin (wordAt x binArray (dlmmHere x pool + 24))
+      (wordAt x binArray (dlmmHere x pool + 16))).eval = .ok r ∧
+    p = ⟨r.first, r.second, 0, 0, 0, 0,
+      addUp (wordAt x binArray (dlmmHere x pool))
+        (pick (dlmmShifted x pool % 70 < 69)
+          (wordAt x binArray (pick (dlmmShifted x pool % 70 < 69) (dlmmHere x pool + 144) (dlmmHere x pool))) 0),
+      addUp (wordAt x binArray (dlmmHere x pool + 8))
+        (pick (dlmmShifted x pool % 70 > 0)
+          (wordAt x binArray (pick (dlmmShifted x pool % 70 > 0) (dlmmHere x pool - 144) (dlmmHere x pool) + 8)) 0)⟩
+
+theorem readDlmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool binArray : Fin n} {p : PoolSeen}
+    (h : (readDlmm (l := l) pool binArray).eval x = .ok p) : DlmmIs x pool binArray p := by
+  unfold readDlmm at h
+  query_ok [keyEqConst, Query.size] at h
+  obtain ⟨o, s, d, enabled, ao, asize, ad, of, index, holds, r, priced, rfl⟩ := h
+  exact ⟨o, s, d, enabled, ao, asize, ad, of, index, holds, r, priced, rfl⟩
+
 /-- The pool of a leg and its accounts, as the venue of the leg says. -/
 def LegIs {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (pool coinVault pcVault lpMint : Fin n) (time : UInt64)
     (p : PoolSeen) : Prop :=
   venue = Venue.raydiumV4 ∧ PoolIs x pool coinVault pcVault lpMint time p ∨
   venue = Venue.raydiumCpmm ∧ CpmmIs x pool coinVault pcVault lpMint time p ∨
   venue = Venue.whirlpool ∧ WhirlIs x pool coinVault pcVault p ∨
-  venue = Venue.pumpSwap ∧ PumpIs x pool coinVault pcVault lpMint p
+  venue = Venue.pumpSwap ∧ PumpIs x pool coinVault pcVault lpMint p ∨
+  venue = Venue.meteoraDlmm ∧ DlmmIs x pool lpMint p
 
 theorem readVenue_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool coinVault pcVault lpMint : Fin n}
     {time : UInt64} {p : PoolSeen} (h : (readVenue (l := l) venue pool coinVault pcVault lpMint time).eval x = .ok p) :
     LegIs x venue pool coinVault pcVault lpMint time p := by
   change (if (venue == Venue.raydiumV4) then _ else if (venue == Venue.raydiumCpmm) then _
-    else if (venue == Venue.pumpSwap) then _ else _ : Except _ PoolSeen) = _ at h
+    else if (venue == Venue.pumpSwap) then _ else if (venue == Venue.meteoraDlmm) then _
+    else _ : Except _ PoolSeen) = _ at h
   split at h
   · next is => exact .inl ⟨eq_of_beq is, readPool_ok h⟩
   split at h
   · next is => exact .inr (.inl ⟨eq_of_beq is, readCpmm_ok h⟩)
   split at h
-  · next is => exact .inr (.inr (.inr ⟨eq_of_beq is, readPump_ok h⟩))
+  · next is => exact .inr (.inr (.inr (.inl ⟨eq_of_beq is, readPump_ok h⟩)))
+  split at h
+  · next is => exact .inr (.inr (.inr (.inr ⟨eq_of_beq is, readDlmm_ok h⟩)))
   · rw [Query.query_bind] at h
     obtain ⟨_, known, h⟩ := h
     exact .inr (.inr (.inl ⟨eq_of_beq (Query.check_ok.mp known), readWhirl_ok h⟩))

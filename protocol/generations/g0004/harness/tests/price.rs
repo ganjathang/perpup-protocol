@@ -15,6 +15,7 @@ mod price {
     mod init;
     mod market;
     mod depth;
+    mod dlmm;
     mod pyth;
     mod replay;
     mod rules;
