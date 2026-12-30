@@ -57,8 +57,9 @@ export async function closePackets(sites, node, wallet, {portfolio, limits}) {
     if (!parts.length) continue;
     const [{ix}] = parts;
     const {instructions, closed} = ix.body ? packet(parts, gone) : {instructions: [...ix], closed: gone};
-    packets.push({closes: parts.map(({site, market, limit}) => ({site, market, limit})), instructions,
-      ...(ix.closesNothing && {closesNothing: ix.closesNothing})});
+    const unlooked = parts.find(one => one.ix.unlooked)?.ix.unlooked;
+    packets.push({closes: parts.map(({site, market, limit}) => ({site, market, limit})), instructions, ...(unlooked && {unlooked}),
+      ...(ix.closesNothing && {closesNothing: ix.closesNothing}), ...(ix.tables && {tables: ix.tables}), ...(ix.binds && {binds: ix.binds})});
     gone = closed;
   }
   return {packets, open: none.map(({site, market}) => ({site, market}))};

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
-import {compileLegacy, encodeBase58} from '../../../../client/lib/solana.mjs';
+import {compileLegacy, compileV0, encodeBase58} from '../../../../client/lib/solana.mjs';
 import {COMPUTE_BUDGET_PROGRAM, SYSTEM_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
 import {recordPrice} from './instructions/adapter.mjs';
@@ -20,6 +20,7 @@ import {sourceRecord} from './exit-fixtures.mjs';
 import {MINTS, PRICE_OP, QUOTE_MINTS, VENUE, filled, initPrice} from './instructions/price.mjs';
 import {checkMark} from './matcher.mjs';
 import {UNITS, computeLimit, fits, openingTransactions} from './packet.mjs';
+import {tableAddresses} from './close-table.mjs';
 
 const k = name => encodeBase58(createHash('sha256').update(name).digest());
 const [wallet, priceProgram, price, wrapper, coreProgram, dex, adapterProgram, adapter, authority, market, matcher,
@@ -163,4 +164,48 @@ test('the start of a price account and the opening fit one transaction for every
   const long = {programId: priceProgram, keys: Array.from({length: 30}, (_, i) => readonly(k(`further ${i}`))),
     data: Buffer.alloc(1)};
   assert.deepEqual(openingTransactions([long], [opened], wallet), [[long], [opened]]);
+});
+
+/** A close of the pool's position by a taker who holds positions in `held` markets, the one that closes among them: the
+ * look, the record and, where asked, the crank, the mark check, both refreshes and the trade between two assertions. */
+const close = (kinds, held, crank) => {
+  const markets = [market, ...Array.from({length: held - 1}, (_, i) => k(`held ${i}`))];
+  const around = lp.assertPortfolio({wrapper, market}, {portfolio: taker, mask: 3, marketId: 1n, side: 1, quantity: 1n,
+    pendingProfit: 0n, freeCapital: 0n, backing: 0n, effective: 1n});
+  return [...steps(kinds).slice(0, crank ? 3 : 2), checkMark({program: matcher, context, portfolio: maker, market, adapter, price}),
+    core.refreshPortfolio({core: coreProgram, dex, portfolio: maker, markets: [market]}),
+    core.refreshPortfolio({core: coreProgram, dex, portfolio: taker, markets}), around,
+    core.tradeWithMatcher({core: coreProgram, dex, taker, takerOwner: wallet, maker, matcher, context,
+      orders: markets.map((of, i) => ({market: of, onlyReduces: i === 0, takerBuys: false, quantity: i ? 0n : 1n,
+        limit: i ? 0n : 1n}))}), around];
+};
+/** The most markets that the taker can hold for such a close to fit one packet with a priority fee. */
+const mostHeld = (kinds, crank) => {
+  let held = 0;
+  while (bytes(close(kinds, held + 1, crank)) <= 1232) held += 1;
+  return held;
+};
+
+test('a close behind a new look fits the packet up to these numbers of held markets', () => {
+  // [with the crank, without it]: the client leaves the crank out where the whole does not fit
+  assert.deepEqual([['v4'], ['cpmm', 'cpmm']].map(kinds => [true, false].map(crank => mostHeld(kinds, crank))),
+    [[6, 7], [3, 4]]);
+});
+
+/** The most positions that a portfolio holds (`MAX_LEGS` of Core). */
+const MOST_HELD = 8;
+
+test('with the lookup table of its market every close fits, assertions and all, at the most positions a portfolio holds', () => {
+  const firsts = ['v4', 'cpmm', 'whirlpool', 'pumpswap', 'dlmm', 'clmm', 'dammv2'];
+  const pairs = firsts.flatMap(first => (first === 'pumpswap' ? ['whirlpool'] : [null, 'v4', 'whirlpool', 'clmm'])
+    .map(hop => (hop ? [first, hop] : [first])));
+  for (const kinds of pairs) {
+    const reference = close(kinds, 1, true);
+    const table = {key: k('table'), addresses: tableAddresses(reference, [taker, wallet])};
+    const held = close(kinds, MOST_HELD, true);
+    assert.ok(!table.addresses.includes(taker), 'no table carries a holder');
+    assert.ok(fits([unitPrice, ...held], wallet, 0, [table]), kinds.join('+'));
+    const {message} = compileV0([computeLimit(UNITS), unitPrice, ...held], wallet, '1'.repeat(32), [table]);
+    assert.ok(message.length + 65 <= 1000, `${kinds.join('+')}: ${message.length + 65}`);
+  }
 });

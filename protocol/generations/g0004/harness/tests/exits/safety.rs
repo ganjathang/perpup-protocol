@@ -184,3 +184,25 @@ fn a_pool_that_cannot_pay_is_liquidated_by_its_holder() {
     assert_eq!((row["send"].as_str(), row["portfolio"].as_str()), (Some("liquidate"), Some(p.portfolio.to_string().as_str())), "{row}");
     world.does(coin, "alice", "liquidate", serde_json::json!({ "portfolio": row["portfolio"] }));
 }
+
+/// Anyone makes the lookup table of a market with the client, and the client then finds that the one which the
+/// configuration names carries all of the market's accounts.
+#[test]
+fn anyone_makes_the_lookup_table_of_a_market() {
+    let (mut world, p) = traded(&[("tom", 1_000 * USDC)]);
+    let coin = Coin { pool: p };
+    world.pass(2);
+    let ixs = world.command(coin, "tom", "lookup-table", serde_json::json!({}));
+    let table = ixs[0].accounts[0].pubkey;
+    // the harness's slot hashes stand still: give them the slot that the client named
+    let mut hashes = world.data(SLOT_HASHES);
+    hashes[8..16].copy_from_slice(&(world.now().0 - 1).to_le_bytes());
+    let lamports = world.rent(hashes.len());
+    let owner = "Sysvar1111111111111111111111111111111111111".parse().unwrap();
+    world.sim.set_constructed(SLOT_HASHES, Account { lamports, data: hashes, owner, executable: false, rent_epoch: 0 });
+    let out = world.sends("tom", &ixs);
+    assert!(out.accepted, "{} from {}", out.error, out.program);
+    world.pass(1);
+    let named = serde_json::json!({ "site": { "lookupTable": table.to_string() } });
+    world.declines(coin, "tom", "lookup-table", named, "carries all accounts of this market already");
+}

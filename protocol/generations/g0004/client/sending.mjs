@@ -3,7 +3,7 @@
 
 // Sending with the journal of `journal.mjs`: a signed packet is on disk before it leaves, is followed by its signature
 // until it is found or the holder abandons it, and nothing is signed while one is undecided.
-import {Connection, compileLegacy, signTransaction} from '../../../../client/lib/solana.mjs';
+import {Connection, compileLegacy, compileV0, signTransaction} from '../../../../client/lib/solana.mjs';
 
 export {withJournal} from './journal.mjs';
 
@@ -73,9 +73,10 @@ export async function abandon(connection, check, journal, signature) {
 }
 
 /** Signs, journals, sends once and follows. */
-export async function sendJournaled(connection, journal, instructions, signer, {command, args, summary, ...waiting}) {
+export async function sendJournaled(connection, journal, instructions, signer, {command, args, summary, tables, ...waiting}) {
   const {blockhash, lastValidBlockHeight} = await connection.getLatestBlockhash();
-  const {wire, signature} = signTransaction(compileLegacy(instructions, signer.publicKey, blockhash), [signer]);
+  const compiled = tables ? compileV0(instructions, signer.publicKey, blockhash, tables) : compileLegacy(instructions, signer.publicKey, blockhash);
+  const {wire, signature} = signTransaction(compiled, [signer]);
   // The same instructions on the same blockhash are the same transaction, which the cluster runs once.
   if (journal.has(signature)) throw new Error(`this would be the transaction ${signature} again: wait a minute and repeat`);
   const packet = {command, args, summary, signature, wire: wire.toString('base64'), lastValidBlockHeight};

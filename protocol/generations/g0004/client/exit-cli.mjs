@@ -124,7 +124,9 @@ export function parseSite(text) {
       && (!Number.isInteger(source.epoch) || source.epoch < 0 || source.epoch > 65_535)) {
     throw new Error('Expected the epoch of the coin as a number from 0 to 65535.');
   }
-  return {...Object.fromEntries([...SITE, 'epoch', ...(layout === undefined ? [] : ['layout'])].map(field => [field, source[field]])),
+  if (source.lookupTable !== undefined) decodeBase58(source.lookupTable, 32);
+  return {...Object.fromEntries([...SITE, 'epoch', ...(layout === undefined ? [] : ['layout']),
+    ...(source.lookupTable === undefined ? [] : ['lookupTable'])].map(field => [field, source[field]])),
     ...(source.terms !== undefined && {terms: parseTerms(source.terms)})};
 }
 
@@ -163,8 +165,8 @@ export function nodeOf(connection, {note = console.error, budget = publicRpcBudg
       const {data: bytes} = present(await connection.getAccountInfo(CLOCK_SYSVAR), 'the clock of the cluster');
       return {slot: bytes.readBigUInt64LE(0), now: bytes.readBigInt64LE(32)};
     },
-    simulate: async (instructions, payer, addresses) => (fits(instructions, payer)
-      ? simulate(connection, [computeLimit(UNITS), ...instructions], {publicKey: payer}, [], {addresses})
+    simulate: async (instructions, payer, addresses, tables) => (fits(instructions, payer, 0, tables)
+      ? simulate(connection, [computeLimit(UNITS), ...instructions], {publicKey: payer}, [], {addresses, tables})
       : {code: TOO_LARGE, logs: [], accounts: []}),
   };
 }
@@ -211,27 +213,30 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   for (const name of SMALL) if (values[name] !== undefined) args[name] = Number(values[name]);
   if (values.slippage !== undefined) args.slippage = values.slippage;
   const prepare = async (more = {}) => {
-    const {instructions, summary, funding, closesNothing, accountsFirst, pricesFirst, bound} = await transaction(site, node, wallet, command, {...args, ...more});
+    const {instructions, summary, funding, closesNothing, accountsFirst, pricesFirst, bound, tables} = await transaction(site, node, wallet, command,
+      {...args, ...more});
     const all = [computeLimit(UNITS), ...instructions];
-    const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet});
+    const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet}, [], {tables});
     const simulation = {code, unitsConsumed, logs: code === null ? [] : logs.slice(-8)};
     const told = [{does: 'allows compute units', units: UNITS}, ...summary];
     // What only goes ahead of the command is journaled by its own name, so that the command behind it is not held back.
-    return {instructions: all, simulation, summary: told, pricesFirst, bound, recorded: closesNothing || pricesFirst ? 'price' : accountsFirst ? 'accounts' : command,
+    return {instructions: all, tables, simulation, summary: told, pricesFirst, bound, recorded: closesNothing || pricesFirst ? 'price' : accountsFirst ? 'accounts' : command,
       shown: {command, wallet, ...(closesNothing && {closesNothing}), ...(accountsFirst && {accountsFirst}), ...(pricesFirst && {pricesFirst}), summary: told, funding, feeLamports: FEE_LAMPORTS}};
   };
   // Built once: each packet names the positions that the ones before it leave, so it is simulated when its turn has come.
   const packetsOf = async (sites, limits) => {
     const {packets, open} = await closePackets(sites, node, wallet, {portfolio: values.portfolio, limits});
     for (const {market} of open) note(`no position in market ${market}: nothing to close there`);
-    return packets.map(({closes, instructions, closesNothing}, i) => {
+    return packets.map(({closes, instructions, closesNothing, tables, binds, unlooked}, i) => {
       const all = [computeLimit(UNITS), ...instructions];
       const markets = closes.map(({site, market, limit}) => ({market, coin: site.mint, limit}));
-      return {instructions: all, closes, recorded: closesNothing ? 'price' : command, simulate: async () => {
-        const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet});
+      return {instructions: all, tables, closes, recorded: closesNothing ? 'price' : command, simulate: async () => {
+        const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet}, [], {tables});
         return {code, unitsConsumed, logs: code === null ? [] : logs.slice(-8)};
       }, told: async () => {
-        const summary = [{does: 'allows compute units', units: UNITS}, ...(await describe(closes[0].site, node, instructions)).summary];
+        const summary = [{does: 'allows compute units', units: UNITS}, ...(await describe(closes[0].site, node, instructions)).summary,
+          ...(unlooked ? [{does: unlooked}] : []),
+          ...(binds ? [{does: 'carries no assertion: the trade is bound by these', binds}] : [])];
         return {command, wallet, packet: `${i + 1} of ${packets.length}`, markets, ...(closesNothing && {closesNothing}), summary,
           feeLamports: FEE_LAMPORTS};
       }};
@@ -307,7 +312,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
         print(text(shown));
         const args = {packet: shown.packet, markets: packet.closes.map(({site: one, market, limit}) => ({market, ...actionFor(one, limit)}))};
         const result = await sendJournaled(connection, journal, packet.instructions, signer,
-          {command: packet.recorded, args, summary: JSON.parse(text(shown.summary)), ...waiting});
+          {command: packet.recorded, args, tables: packet.tables, summary: JSON.parse(text(shown.summary)), ...waiting});
         print(text({command, sent: true, ...result}));
         if (EXIT[result.outcome]) return EXIT[result.outcome];
       }
@@ -325,7 +330,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
     if (!done && values.again) throw new Error('nothing of this command has landed yet: nothing was sent, leave --again out');
     let request;
     for (let sent = 1; ; sent += 1) {
-      const {instructions, simulation, summary, shown, recorded, pricesFirst, bound} = await prepare({bound: request});
+      const {instructions, tables, simulation, summary, shown, recorded, pricesFirst, bound} = await prepare({bound: request});
       request = bound;
       if (simulation.code !== null) {
         print(text({...shown, simulation, sent: false}));
@@ -333,7 +338,7 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
       }
       print(text(shown));
       const result = await sendJournaled(connection, journal, instructions, signer,
-        {command: recorded, args: action, summary: JSON.parse(text(summary)), ...waiting});
+        {command: recorded, args: action, tables, summary: JSON.parse(text(summary)), ...waiting});
       print(text({command, sent: true, ...result}));
       if (!pricesFirst || EXIT[result.outcome]) return EXIT[result.outcome];
       if (sent === EXECUTE_TRANSACTIONS) {

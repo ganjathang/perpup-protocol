@@ -15,7 +15,7 @@ import {sale} from './curve-sale.mjs';
 import {isCurrent, selectMarket} from './markets.mjs';
 import {POOL_COMMANDS} from './pool-commands.mjs';
 import {poolView} from './pool-snapshot.mjs';
-import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
+import {PORTFOLIO_COMMANDS, tableOfMarket} from './portfolio-commands.mjs';
 import {fits, priorityFee} from './packet.mjs';
 import {need, refusal} from './refreshed.mjs';
 import {RELEASED} from './lines.mjs';
@@ -48,6 +48,7 @@ export const OPTIONS = {
   cancel: ['nonce', 'quote-account', 'share-account'],
   collect: ['nonce', 'quote-account', 'share-account'],
   'settle-fees': [],
+  'lookup-table': [],
   price: [],
   'settle-locked': [],
   'collect-locked': ['lot', 'quote-account'],
@@ -161,6 +162,15 @@ async function instructionsFor(site, node, wallet, command, args, found) {
 }
 
 /**
+ * Whether the market of the configuration has its lookup table, and if not the instructions that make it, for `wallet` to
+ * sign alone: what a page offers beside an opening. `tableOfMarket` says what comes back.
+ */
+export async function marketTable(site, node, wallet, {market} = {}) {
+  site = await siteForCommand(site, node, 'lookup-table', market);
+  return tableOfMarket(site, node, wallet, await readFor('lookup-table', site, node, wallet, {}));
+}
+
+/**
  * The whole transaction of a command: the wallet's own token accounts that it names and the chain does not have yet are
  * created first. Where they do not fit beside the command and a priority fee, the transaction is theirs alone and
  * `accountsFirst` says so: the command is sent again after it. The rent is read once; `summary` and `funding` are read out
@@ -182,16 +192,18 @@ async function build(site, node, wallet, command, args) {
   if (found.pool) found.view = poolView(site, node, wallet, found.pool);
   const built = await instructionsFor(site, node, wallet, command, {...args, rent}, found);
   const {curve, pool, released, older} = found;
-  if (!fits(built, wallet)) throw refusal('the transaction does not fit in 1232 bytes: nothing is sent');
+  if (!fits(built, wallet, 0, built.tables)) throw refusal('the transaction does not fit in 1232 bytes: nothing is sent');
   const missing = await missingAccounts(node, wallet, [site.quoteMint, ...(curve ? [curve.shareMint] : [])], built);
-  const accountsFirst = missing.length > 0 && !fits([priorityFee(0n), ...missing, ...built], wallet);
+  const accountsFirst = missing.length > 0 && !fits([priorityFee(0n), ...missing, ...built], wallet, 0, built.tables);
   const instructions = accountsFirst ? missing : [...missing, ...built];
   const market = pool ?? released?.context;
   const scope = {coin: site.mint, ...(curve ? {curve: curve.key} : {dex: site.dex}),
     ...(market && {pool: market.pool, market: market.market})};
   const {summary, accounts} = await describe(site, node, instructions,
     {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1, marketState: pool?.found.state, snapshot: found.view?.snapshot, record: args.choice.record});
-  return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent),
+  if (built.unlooked) summary.push({does: built.unlooked});
+  if (built.binds) summary.push({does: 'carries no assertion: the trade is bound by these', binds: built.binds});
+  return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent), ...(built.tables && !accountsFirst && {tables: built.tables}),
     ...(built.limits && !accountsFirst && {snapshot: Object.freeze({...await found.view.snapshot(), limits: Object.freeze(built.limits)})}),
     ...(accountsFirst && {accountsFirst: `this transaction only creates your token accounts, which do not fit beside \`${command}\`. `
       + `Send it, then send \`${command}\` again`}),

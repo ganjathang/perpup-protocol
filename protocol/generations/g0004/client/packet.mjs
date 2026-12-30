@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 // Whether a transaction of the client fits the cluster's packet, known before a node is asked.
-import {compileLegacy} from '../../../../client/lib/solana.mjs';
+import {compileLegacy, compileV0} from '../../../../client/lib/solana.mjs';
 import {COMPUTE_BUDGET_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
 
@@ -19,10 +19,14 @@ export const TOO_LARGE = 'too large';
 /** Room for a priority fee, which a wallet or the sender may add: its instruction in the form that carries the price. */
 export const priorityFee = microLamports => ({programId: COMPUTE_BUDGET_PROGRAM, keys: [], data: pack(['u8', 3], ['u64', microLamports])});
 
-/** Whether `instructions`, behind the compute limit and signed by `wallet` and `others` further keys, fit one packet. */
-export function fits(instructions, wallet, others = 0) {
+/**
+ * Whether `instructions`, behind the compute limit and signed by `wallet` and `others` further keys, fit one packet: a
+ * legacy message, or with `tables` a version 0 message that takes addresses from them.
+ */
+export function fits(instructions, wallet, others = 0, tables) {
   try {
-    const {message} = compileLegacy([computeLimit(UNITS), ...instructions], wallet, NO_BLOCKHASH);
+    const all = [computeLimit(UNITS), ...instructions];
+    const {message} = tables ? compileV0(all, wallet, NO_BLOCKHASH, tables) : compileLegacy(all, wallet, NO_BLOCKHASH);
     return message.length + SIGNATURE_BYTES + 64 * others <= PACKET_BYTES;
   } catch {
     return false;

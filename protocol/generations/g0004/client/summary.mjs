@@ -3,6 +3,7 @@
 
 // What a transaction does, read out of the instructions that are about to be signed and, where they only name a record,
 // out of that record. An instruction that cannot be read here is not signed.
+import {ALT_PROGRAM} from './close-table.mjs';
 import {PRICE_SIZE} from './price-steps.mjs';
 import {decodeAccount} from '../../g0003/client/accounts.mjs';
 import {ATA_PROGRAM, TOKEN_PROGRAM, curveAddresses, slotAddress} from './addresses.mjs';
@@ -294,6 +295,14 @@ export async function describe(site, node, instructions, {released = false, term
     if (programId === ATA_PROGRAM && data.length === 1 && data[0] === 1 && keys.length === 6 && keys[5].pubkey === TOKEN_PROGRAM) {
       summary.push({...scope, ...step('creates your token account', {account: key(1), mint: key(3)})});
       accounts.push(funds(`token account ${key(1)}`, TOKEN_ACCOUNT_SIZE));
+      continue;
+    }
+    if (programId === ALT_PROGRAM && data.length >= 4 && [0, 2].includes(data.readUInt32LE(0))) {
+      const created = data.readUInt32LE(0) === 0;
+      const added = created ? 0 : Number(data.readBigUInt64LE(4));
+      summary.push({...scope, ...step(created ? 'creates a lookup table that you can deactivate and close later'
+        : `adds ${added} addresses to the lookup table`, {table: key(0)})});
+      accounts.push(funds(`lookup table ${key(0)}`, created ? 56 : 32 * added));
       continue;
     }
     const read = tables.has(programId) || released || !await readsPrice(node, instruction) ? tables.get(programId)?.[data[0]]

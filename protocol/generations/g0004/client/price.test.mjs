@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {HOP_POOLS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, quoteDepth,
+import {HOP_POOLS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, quoteDepth, swapFee,
   refreshPrice} from './instructions/price.mjs';
 import {poolPrice, routeAllowed} from './instructions/pool-price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
@@ -436,4 +436,40 @@ test('what can be sold out of a DAMM v2 range is what Meteora\'s SDK calculates,
   }
   const {data} = account('dammv2.edge');
   assert.equal(rangeAmounts(data)[1], 0n);
+});
+
+const dammAt = fields => {
+  const data = Buffer.alloc(1112);
+  for (const [at, size, value] of fields) for (let i = 0; i < size; i++) data[at + i] = Number(BigInt(value) >> BigInt(8 * i) & 255n);
+  return {venue: VENUE.meteoraDamm, data};
+};
+const at = (time, slot = 0n) => ({time, slot});
+
+test('the DAMM v2 swap fee follows its schedule, its volatility and the most of its version', () => {
+  // linear by time: 100 bps at the start, 10 less every 60 seconds, six times
+  const linear = [[8, 8, 10_000_000n], [16, 1, 0], [22, 2, 6], [24, 8, 60], [32, 8, 1_000_000n], [472, 8, 1000], [480, 1, 1]];
+  assert.deepEqual([999n, 1000n, 1059n, 1060n, 1360n, 9999n].map(time => swapFee(dammAt(linear), at(time))), [40, 100, 100, 90, 40, 40]);
+  // the same by slot
+  assert.equal(swapFee(dammAt([...linear.slice(0, -1), [480, 1, 0]]), at(0n, 1120n)), 80);
+  // exponential: half is left after each period
+  const halving = [[8, 8, 10_000_000n], [16, 1, 1], [22, 2, 3], [24, 8, 10], [32, 8, 5000], [480, 1, 1]];
+  assert.deepEqual([0n, 10n, 20n, 30n, 90n].map(time => swapFee(dammAt(halving), at(time))), [100, 50, 25, 12.5, 12.5]);
+  // by the price: one step for every 100 bps that the root has risen, the least once the schedule has expired
+  const rising = [[8, 8, 10_000_000n], [16, 1, 3], [22, 2, 5], [24, 4, 100], [28, 4, 1000], [32, 8, 1_000_000n], [152, 16, 1n << 64n],
+    [480, 1, 1]];
+  const root = times => [456, 16, (1n << 64n) * times / 100n];
+  assert.deepEqual([99n, 102n, 104n, 200n].map(r => swapFee(dammAt([...rising, root(r)]), at(5n))), [100, 90, 70, 50]);
+  assert.equal(swapFee(dammAt([...rising, root(99n)]), at(1001n)), 50);
+  // the volatility term, rounded up, and the most of each fee version
+  const moving = [[8, 8, 2_500_000n], [56, 1, 1], [68, 4, 956], [72, 2, 1], [120, 16, 440_000]];
+  assert.equal(swapFee(dammAt(moving), at(0n)), (2_500_000 + Math.ceil(956 * 440_000 ** 2 / 1e11)) / 1e5);
+  assert.deepEqual([0, 1].map(version => swapFee(dammAt([[8, 8, 990_000_000n], [486, 1, version]]), at(0n))), [5000, 9900]);
+  assert.equal(swapFee({venue: VENUE.raydiumV4, data: Buffer.alloc(752)}, at(0n)), null);
+});
+
+test('the recorded DAMM v2 pools give a swap fee', () => {
+  const recorded = JSON.parse(readFileSync(new URL('../harness/fixtures/price_accounts.json', import.meta.url)));
+  const fee = name => swapFee({venue: VENUE.meteoraDamm, data: Buffer.from(recorded[`dammv2.${name}`].data, 'hex')},
+    at(1_767_000_000n, 500_000_000n));
+  assert.deepEqual(['load', 'cred', 'edge'].map(fee), [150, 50, 4]);
 });

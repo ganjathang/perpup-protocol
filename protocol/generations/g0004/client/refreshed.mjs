@@ -89,15 +89,15 @@ export async function pricesFor(site, node, wallet, portfolios, own) {
  * signed behind the price steps, where that is more than is simulated: a form that does not fit with it is left out, and
  * `oversized` says so where no other one passes.
  */
-export async function behindPrices(site, node, wallet, steps, rest, addresses = [], whole = rest) {
+export async function behindPrices(site, node, wallet, steps, rest, addresses = [], whole = rest, tables) {
   const look = sourceSteps(site, steps);
   let first, oversized = false;
   for (const prefix of [steps, look, []].filter((prefix, i, all) => !i || prefix.length < all[i - 1].length)) {
-    if (!fits([...prefix, ...whole], wallet)) {
+    if (!fits([...prefix, ...whole], wallet, 0, tables)) {
       oversized = true;
       continue;
     }
-    const tried = {prefix, ...await node.simulate([...prefix, ...rest], wallet, addresses)};
+    const tried = {prefix, ...await node.simulate([...prefix, ...rest], wallet, addresses, tables)};
     if (tried.code === null) return tried;
     first ??= tried;
   }

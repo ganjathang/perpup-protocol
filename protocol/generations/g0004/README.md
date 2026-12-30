@@ -1089,6 +1089,21 @@ position: the worst price you accept.
   beyond what the pool holds on the other side is two fills in one transaction: what the pool holds, then the rest. Where
   only the first can be had now, the client names its amount for `--amount`, never more than was asked. Where the named
   limit alone refuses the order, the client says so, offers no price step and leaves the limit as it is.
+- A portfolio holds up to eight positions, and a close names all of them. It keeps its two assertions as long as the
+  packet of 1,232 bytes holds them. Where it does not, a close that only reduces its pool goes without them, and the
+  summary lists what binds it then: at most the signed quantity, no price worse than `--limit`, never past flat, and no
+  trading fee, which Core charges to nobody for closing. The pool can then take less than the whole quantity, where it
+  holds less when the trade lands.
+- The last way is an address lookup table of the market (`lookup-table` with that market's configuration; anybody makes
+  one, and `"lookupTable"` in the configuration names it). It only shortens the message: the client takes an entry only
+  where it is exactly an address that it built itself. `marketTable` in
+  [`exits.mjs`](client/exits.mjs) says whether the configuration's table carries all of a market's accounts and builds the
+  instructions that make one where it does not. Its maker pays the rent of 56 bytes and 32 for each address, about
+  0.005 SOL at the usual rate, and can take it back by deactivating the table and closing it once its cooldown of some
+  minutes has passed; whoever named it has no table from then on. With it every close of every accepted route fits, assertions and
+  all, at eight positions ([`price-packets.test.mjs`](client/price-packets.test.mjs)). Without it, with a new look of the
+  pool price and a priority fee, the assertions fit up to 6 positions behind one AMM v4 pool and up to 3 behind two CPMM
+  pools, 7 and 4 without the crank.
 - Where only the price stands in the way of a close, `close` is the price steps alone: it says `closesNothing`, brings the
   price forward, and is sent again with `close` afterwards.
 - `close-all --config a.json --also b.json --limits PRICE,PRICE --portfolio ADDRESS` closes the positions in several

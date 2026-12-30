@@ -348,3 +348,65 @@ export const refreshPrice = ({priceProgram, price, pool, hop}) => ({
 
 export const refreshPyth = ({priceProgram, price, source}) =>
   ({programId: priceProgram, keys: [writable(price), readonly(source)], data: pack(['u8', PRICE_OP.refreshPyth])});
+
+// Meteora DAMM v2's swap fee, as its SDK computes it (`MeteoraAg/damm-v2-sdk`, `math/poolFees`).
+const DAMM = {cliff: 8, mode: 16, periods: 22, frequency: 24, linearReduction: 32, priceStep: 24, expiration: 28, capReduction: 32,
+  dynamic: 56, control: 68, binStep: 72, volatility: 120, initRoot: 152, root: 456, activation: 472, clockType: 480, version: 486};
+/** The fee's denominator, the most that a pool of each fee version takes of it, and the volatility term's scale. */
+const DAMM_WHOLE = 1_000_000_000n;
+const DAMM_MOST = [500_000_000n, 990_000_000n];
+const DAMM_SCALE = 100_000_000_000n;
+const Q64 = 1n << 64n;
+
+/** `(1 - r / 10,000)^n` with 64 binary places, by the SDK's squaring, each product cut. */
+function decayed(reduction, n) {
+  let factor = Q64 - (reduction << 64n) / 10_000n;
+  let result = Q64;
+  for (let left = n; left > 0n; left >>= 1n) {
+    if (left & 1n) result = result * factor >> 64n;
+    factor = factor * factor >> 64n;
+  }
+  return result;
+}
+
+/**
+ * The fee that the pool takes of a swap at this `time` (seconds) and `slot`, in basis points: the base fee of its schedule
+ * and the volatility term as the account holds it, up to the version's most. Null for a pool of another venue, whose fee
+ * stands in accounts that this client does not read, and for a schedule that it does not know.
+ */
+export function swapFee({venue, data}, {time, slot}) {
+  if (venue !== VENUE.meteoraDamm) return null;
+  const u = (at, size) => {
+    let value = 0n;
+    for (let i = size - 1; i >= 0; i--) value = value << 8n | BigInt(data[at + i]);
+    return value;
+  };
+  const [cliff, mode, periods] = [u(DAMM.cliff, 8), Number(data[DAMM.mode]), u(DAMM.periods, 2)];
+  const activation = u(DAMM.activation, 8);
+  const now = data[DAMM.clockType] === 0 ? slot : time;
+  const least = (a, b) => (a < b ? a : b);
+  let base = cliff;
+  // 0 and 1 go by time, 3 and 4 by the pool's price; 2, a retired form, stays at its cliff
+  if (mode === 0 || mode === 1) {
+    const frequency = u(DAMM.frequency, 8);
+    if (frequency !== 0n) {
+      const passed = now < activation ? periods : least((now - activation) / frequency, periods);
+      const reduction = u(DAMM.linearReduction, 8);
+      base = mode === 0 ? cliff - passed * reduction : cliff * decayed(reduction, passed) >> 64n;
+    }
+  } else if (mode === 3 || mode === 4) {
+    const [root, initial] = [u(DAMM.root, 16), u(DAMM.initRoot, 16)];
+    const over = now < activation || now > activation + u(DAMM.expiration, 4);
+    const risen = over || root <= initial ? 0n : (root - initial) * 10_000n / initial / u(DAMM.priceStep, 4);
+    const passed = over ? periods : least(risen, periods);
+    const reduction = u(DAMM.capReduction, 8);
+    base = mode === 3 ? cliff - passed * reduction : cliff * decayed(reduction, passed) >> 64n;
+  } else if (mode !== 2) {
+    return null;
+  }
+  const most = DAMM_MOST[data[DAMM.version]];
+  if (most === undefined) return null;
+  const moved = data[DAMM.dynamic] === 0 ? 0n
+    : (u(DAMM.control, 4) * (u(DAMM.volatility, 16) * u(DAMM.binStep, 2)) ** 2n + DAMM_SCALE - 1n) / DAMM_SCALE;
+  return Number(least(base + moved, most)) / Number(DAMM_WHOLE / 10_000n);
+}
