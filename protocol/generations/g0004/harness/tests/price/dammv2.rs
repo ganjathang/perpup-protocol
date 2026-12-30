@@ -55,21 +55,14 @@ fn recorded_pools_of_each_mode() {
     }
 }
 
-/// Two DAMM v2 pools make a route too: the coin against SOL and SOL against USDC.
+/// The coin against SOL comes from DAMM v2; a DAMM v2 pool of SOL against USDC is none of the listed second pools.
 #[test]
-fn two_damm_pools() {
+fn a_damm_pool_is_no_second_pool() {
     let mut w = World::new();
     let sol = w.damm("sol", SYSTEM);
     let load = w.damm("load", TOKEN);
     assert_eq!(sol.coin_mint, WSOL);
-    let price = w.init_hop(&load, &sol, 6, WORKING).unwrap();
-    println!("[price] two DAMM v2 InitHop: {} CU, {} bytes", w.units, w.bytes);
-    let want = by_root(&w, &load) * by_root(&w, &sol);
-    let seen = w.seen(price);
-    assert!((whole(seen.mark, 6) / want - 1.0).abs() < 1e-4, "{} {want}", whole(seen.mark, 6));
-    w.rest();
-    w.refresh(price, &load, Some(&sol)).unwrap();
-    println!("[price] two DAMM v2 RefreshHop: {} CU, {} bytes", w.units, w.bytes);
+    assert!(w.init_hop(&load, &sol, 6, WORKING).is_err());
 }
 
 /// `a * b >> 128`, for the amounts of a range.

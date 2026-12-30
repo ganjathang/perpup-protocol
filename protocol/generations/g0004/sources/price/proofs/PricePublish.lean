@@ -271,7 +271,7 @@ theorem opened_state {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (is :
     exact counted one.size (.inl kind) (pool.sides.flagged.imp_right .inl) pool.exponent
       pool.asked.fit fits data
   · obtain ⟨words, -, one⟩ := changes_one_account (op := 1) (by decide) d ok
-    obtain ⟨b, p, q, x, _, _, blank, kind, pool, _, sides, flags, _, _, _, fits, data, names⟩ := initHop_binds d ok
+    obtain ⟨b, p, q, x, _, _, blank, kind, pool, _, sides, flags, _, _, _, fits, data, names, _⟩ := initHop_binds d ok
     refine ⟨words, one, blank.2, ⟨names.size, names.marker⟩, by rw [names.kind]; decide, ?_⟩
     exact counted one.size (.inr kind) (hop_flags pool.sides.flagged sides.flagged flags) pool.exponent pool.asked.fit fits data
 

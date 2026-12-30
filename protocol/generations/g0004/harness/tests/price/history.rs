@@ -16,7 +16,7 @@ fn a_recorded_hour_step_by_step() {
     let base = Address::new_unique();
     // a row: slot, time, the coin and SOL of the first pool, SOL and USDC of the second
     let coin_pool = w.pool((base, 6), (WSOL, 9), Reserves::of(rows[0][2], rows[0][3]));
-    let sol_pool = w.pool((WSOL, 9), (USDC, 6), Reserves::of(rows[0][4], rows[0][5]));
+    let sol_pool = w.hop_pool((WSOL, 9), (USDC, 6), Reserves::of(rows[0][4], rows[0][5]));
     w.clock(rows[0][0], rows[0][1] as i64);
     let price = w.init_hop(&coin_pool, &sol_pool, 0, WORKING).unwrap();
     let (mut settled, mut published) = (0, 0);

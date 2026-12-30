@@ -52,7 +52,9 @@ impl World {
     /// A pool of `coin` against `pc`, each a mint with its decimals and the balance of its vault.
     fn open_real_pool(&mut self, name: &str, coin: (Address, u64, u64), pc: (Address, u64, u64)) -> [Address; 4] {
         let named = |what: &str| Address::new_from_array(sha(&[name.as_bytes(), coin.0.as_ref(), what.as_bytes()]));
-        let [at, coin_vault, pc_vault, lp_mint] = ["pool", "coins", "usdc", "lp"].map(named);
+        let [mut at, coin_vault, pc_vault, lp_mint] = ["pool", "coins", "usdc", "lp"].map(named);
+        // the price program takes a listed wSOL / USDC pool as the second pool: here the one of AMM v4
+        if name == "real hop" { at = "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2".parse().unwrap(); }
         let mut pool = vec![0u8; 752];
         for (at, value) in [(0, 6), (32, coin.1), (40, pc.1), (720, 1_000_000)] { pool[at..at + 8].copy_from_slice(&u64::to_le_bytes(value)); }
         for (at, key) in [(336, coin_vault), (368, pc_vault), (400, coin.0), (432, pc.0), (464, lp_mint)] {

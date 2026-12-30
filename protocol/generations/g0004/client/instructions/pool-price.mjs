@@ -5,7 +5,7 @@
 // or a keeper does not copy the arithmetic. The harness holds it to the program's stored prices to the unit.
 import {TOKEN_PROGRAM} from '../addresses.mjs';
 import {unpack} from '../bytes.mjs';
-import {MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, WHIRLPOOL_PROGRAM, activeBin, binAmounts,
+import {HOP_POOLS, MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, WHIRLPOOL_PROGRAM, activeBin, binAmounts,
   checkHeld, checkLpMint, checkVaults, quoteAmount, quoteDepth, rangeFigures} from './price.mjs';
 
 const MIN_PRICE = 10_000n;
@@ -262,6 +262,7 @@ function decimalsOfBase(mint, pool) {
 export function poolPrice({baseMint, pool, hop, config, unit, time, slot}) {
   try {
     if (!routeAllowed(pool, hop)) refuse('these pools are no route to a USDC price');
+    if (hop && HOP_POOLS[hop.venue] !== hop.address) refuse('the second pool is none of the listed wSOL / USDC pools');
     const quote = hop ? QUOTE_MINTS.wsol : QUOTE_MINTS.usdc;
     if (!pairOf(pool).includes(baseMint.address) || baseMint.address === quote) {
       refuse('the pool does not hold this token against its quote');

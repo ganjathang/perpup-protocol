@@ -16,6 +16,11 @@ Raydium CLMM pool or a Meteora DAMM v2 pool, its **venue**: 0, 1, 2, 3, 4, 5 or 
 [least depths](#the-least-depth), 6 and 7 are 0), `Refresh` from the account. The two pools of one source may differ in
 it. A venue only decides how a pool is read; everything after it is the same.
 
+**The second pool of two is one of three, by address** (`Ids.lean`, error 1017 otherwise): Raydium AMM v4
+`58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2`, Orca Whirlpool `Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE` and
+Raydium CLMM `3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv`. A build for another cluster names that cluster's pools.
+The first pool is still anybody's choice, within the rules below.
+
 **Accounts.** A pool takes four places, whatever its venue: the pool, two vaults and the LP mint. Behind them stands
 one shared place for an account that both pools of a source may need: PumpSwap's configuration, named once however many
 of the pools are its. A Whirlpool has no LP
@@ -227,8 +232,8 @@ From the public IDL (`pump-fun/pump-public-docs`, `idl/pump_amm.json`) and Mainn
 - `GlobalConfig` `ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw`, in the shared place: a look is refused while its
   `disable_flags` (56) stop buying or selling (bit 3 or 4). Creating, depositing and withdrawing stopped do not.
 - A base mint with a `PermanentDelegate` is refused, as beside CPMM: the price is read from the vaults.
-- **Beside a PumpSwap pool the other pool of a hop is a Whirlpool** (error 1015 otherwise). A SOL / USDC CLMM pool
-  would fit too, but by one byte of a transaction, which is no margin, and SOL has its Whirlpool.
+- **Beside a PumpSwap pool the other pool of a hop is a Whirlpool** (error 1015 otherwise), the listed one. The listed
+  CLMM pool would fit too, but by one byte of a transaction, which is no margin.
 - An upgrade of PumpSwap's program can change or end the price.
 
 ## Meteora DLMM, as read here
@@ -362,7 +367,7 @@ or `RefreshHop` in a reached chain.
 | Statement | Premises | What it says |
 | --- | --- | --- |
 | `changes_one_account` | accepted, any of the six | Only the data of account 0 changes, by the words that `Written` lists for the instruction. No lamports, no owner, no length, no other account, no call of another program |
-| `init_binds`, `initHop_binds`, `initPyth_binds` | accepted | The new account signed and names the pools or the push account that were passed, the base mint, unit and parameters. A pool is one of the base mint and USDC, or base mint and wSOL with wSOL and USDC. Anybody may choose pool, unit and parameters within the limits: that a pool is deep or its price fair is not said |
+| `init_binds`, `initHop_binds`, `initPyth_binds` | accepted | The new account signed and names the pools or the push account that were passed, the base mint, unit and parameters. A pool is one of the base mint and USDC, or base mint and wSOL with wSOL and USDC, and `initHop_binds` says that this second one is a listed pool of its venue (`HopListed`). Anybody may choose the first pool, unit and parameters within the limits: that a pool is deep or its price fair is not said |
 | `fixed_stays`, `names_stay` | reached chain, any later chain | An opened account is never closed, and its kind, sides, decimals, unit, parameters, mint and sources never change |
 | `refresh_from_init`, `refreshHop_from_init`, `refreshPyth_from_init` | an accepted `Init` of the source's kind in a reached chain, and later in the same history (`Later`), with any instructions in between, an accepted refresh of the same price account | The refresh was passed the very pool, both pools or push account that this `Init` was passed |
 | `refresh_did`, `refreshHop_did`, `refreshPyth_did` | accepted, in any chain | The pool or push account is the one that the price account names, owned by the venue's program or the Pyth receiver. An AMM v4 pool (`PoolIs`) is in status 6, or 7 from its open time, with vaults and LP mint of the Token program; a CPMM pool (`CpmmIs`) has swaps allowed and open, vaults of the program it names, SPL Token or Token-2022, and an LP mint of the Token program; a Whirlpool (`WhirlIs`) is of its size and kind, has active liquidity, and the price is `ratioOfRoot` of its stored root; a PumpSwap pool (`PumpIs`) is of its kind, with vaults and an LP mint of its own and a boost from 0; a DLMM pool (`DlmmIs`) is enabled, and the bin array is Meteora's of this pool and of the index of its active bin, which is not empty; a CLMM pool (`ClmmIs`) has swaps allowed and open and active liquidity, and the price is `ratioOfRoot` of its stored root; a DAMM v2 pool (`DammIs`) is enabled, in a fee mode and layout that are read, with liquidity, its root inside its range two amounts above 0 and both depth figures above 0, and the price is `ratioOfRoot` of its stored root. Vaults and LP mint are those that the pool names, and the venue is the account's (`LegIs`). The keys are those of `Ids.lean`; that Raydium's program keeps its accounts as described [here](#raydium-amm-v4-as-read-here) is not part of it |

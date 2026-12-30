@@ -291,15 +291,15 @@ theorem initHop_binds (d : Attempt entry 1 11) (ok : d.ok) : ∃ b p q x first h
     (lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
     newData d 0 = applyWordsBytes (dataOf d 0) (initWrites d.c.slot d.c.unixTimestamp { b with look := x }).words ∧
     Names (newData d 0) kindHop b.flags.toUInt8 b.dec.toUInt8 (withVenues b.unitByte b.venue b.hopVenue b.depth b.hopDepth) b.params
-      (d.key 10) (d.key 1) (d.key 5) := by
+      (d.key 10) (d.key 1) (d.key 5) ∧ HopListed b.hopVenue (d.key 5) := by
   obtain ⟨⟨b, p, q⟩, new, a⟩ := initHop_accepted d ok
   have fresh_ : (0, freshSpec) ∈ (initHopHandler d.c.slot d.c.unixTimestamp).specs := List.Mem.head _
   have fresh := fresh_of (i := 0) (a.specs _ fresh_)
-  obtain ⟨first, hop, pool, hopPool, hopSides, flags, kind, second, notUsdc, notSol⟩ := readInitHop_ok a.read
+  obtain ⟨first, hop, pool, hopPool, hopSides, flags, kind, second, notUsdc, notSol, listed⟩ := readInitHop_ok a.read
   obtain ⟨x, look, fits, _, rfl, data⟩ := initHop_new d b p q new a
   have few := hop_flags pool.sides.flagged hopSides.flagged flags
   refine ⟨b, p, q, x, first, hop, fresh, kind, pool, hopPool, hopSides, flags, notUsdc, notSol, look,
-    fits, data, ?_⟩
+    fits, data, ?_, listed⟩
   rw [data]
   exact init_names_with (dataOf d 0) a.size d.c.slot d.c.unixTimestamp b x kind pool.mint pool.poolA second
     (.inr rfl) few
@@ -567,7 +567,7 @@ theorem call_leaves {op : UInt8} (known : op ≤ 5) (d : Attempt entry op (other
     exact .opened _ _ a.size fresh.2 (.inl kind) (pool.sides.flagged.imp_right .inl)
       pool.exponent pool.asked.fit fits
   · obtain ⟨_, _, a⟩ := initHop_accepted d ok
-    obtain ⟨b, p, q, x, first, hop, fresh, kind, pool, _, hopSides, flags, _, _, _, fits, data, _⟩ := initHop_binds d ok
+    obtain ⟨b, p, q, x, first, hop, fresh, kind, pool, _, hopSides, flags, _, _, _, fits, data, _, _⟩ := initHop_binds d ok
     refine leaves a ?_ k
     rw [data]
     exact .opened _ _ a.size fresh.2 (.inr kind) (hop_flags pool.sides.flagged hopSides.flagged flags) pool.exponent pool.asked.fit
@@ -699,7 +699,7 @@ theorem refreshHop_from_init {dep : Deployment} {d : Attempt entry 1 11} {d' : A
     (ok' : d'.ok) (later : Later dep d d') (price : d'.key 0 = d.key 0) :
     d'.key 1 = d.key 1 ∧ d'.key 5 = d.key 5 := by
   obtain ⟨words, -, one⟩ := changes_one_account (op := 1) (by decide) d ok
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, names⟩ := initHop_binds d ok
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, names, _⟩ := initHop_binds d ok
   obtain ⟨_, _, _, _, _, _, _, h⟩ := refreshHop_did d' ok'
   have now := names_later one later price names
   exact ⟨h.source.trans now.sourceA, h.hopSource.trans now.sourceB⟩

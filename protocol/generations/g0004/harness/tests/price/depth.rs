@@ -69,7 +69,7 @@ fn each_pool_of_a_hop_has_its_own_minimum_in_its_own_quote() {
     let mut w = World::new();
     let base = Address::new_unique();
     let first = w.pool((base, 6), (WSOL, 9), Reserves::of(1_000_000_000_000, 4_000_000_000_000));
-    let hop = w.pool((WSOL, 9), (USDC, 6), Reserves::of(8_000_000_000_000, 1_200_000_000_000));
+    let hop = w.hop_pool((WSOL, 9), (USDC, 6), Reserves::of(8_000_000_000_000, 1_200_000_000_000));
     let (a, b) = (floor_log2(4_000_000_000_000), floor_log2(1_200_000_000_000));
     assert!(w.init_deep(&first, Some(&hop), 0, (a + 1, b)).is_err());
     assert!(w.init_deep(&first, Some(&hop), 0, (a, b + 1)).is_err());

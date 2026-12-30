@@ -14,7 +14,7 @@ What the programs guarantee on their own, what they depend on, and what happens 
 | --- | --- |
 | Its Register, Curve, Wrapper, Verifier, price program and matcher | Custody, accounting and the price record ([sources](../protocol/generations/g0004/README.md)) |
 | Upstream Core and OracleAdapter at the pinned commit | Margin, liquidation, wind-down, resolution and the market's mark ([build](../protocol/generations/g0004/README.md#build-and-test)) |
-| A pool of Raydium (AMM v4, CPMM or CLMM), Orca (Whirlpool), PumpSwap or Meteora (DLMM or DAMM v2), two such pools over wSOL, or Pyth's push account of SOL or JUP | Prices. No key of PerpUp signs one: anyone has the [price program](../protocol/generations/g0004/sources/price/README.md) read the source |
+| A pool of Raydium (AMM v4, CPMM or CLMM), Orca (Whirlpool), PumpSwap or Meteora (DLMM or DAMM v2), two such pools over wSOL (the wSOL / USDC one from a list of three), or Pyth's push account of SOL or JUP | Prices. No key of PerpUp signs one: anyone has the [price program](../protocol/generations/g0004/sources/price/README.md) read the source |
 | Somebody sending that reading | A price is as current as the last one sent; a trader or a holder can send it themselves |
 | The quote token and its issuer | Token balances; the issuer can freeze accounts ([frozen accounts](../protocol/generations/g0004/README.md#suites-for-the-wait-the-freeze-and-the-deposit)) |
 | A Solana node, your own or public | Leaving without a PerpUp service ([exits](../protocol/generations/g0004/README.md#getting-out-with-a-key-and-a-public-node)) |

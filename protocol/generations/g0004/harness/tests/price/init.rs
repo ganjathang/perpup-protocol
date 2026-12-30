@@ -195,7 +195,7 @@ fn what_a_refresh_refuses() {
     let mut w = World::new();
     let (p, q) = (pool(&mut w), pool(&mut w));
     let price = w.init(&p, 0, WORKING).unwrap();
-    let sol = w.pool((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000));
+    let sol = w.hop_pool((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000));
     let in_sol = w.pool((Address::new_unique(), 6), (WSOL, 9), Reserves::of(1 << 40, 1 << 40));
     let hop = w.init_hop(&in_sol, &sol, 0, WORKING).unwrap();
     w.rest();
@@ -261,7 +261,7 @@ fn either_side_may_be_usdc_or_wsol() {
     assert_eq!((w.seen(price).mark, w.seen(price).reserve, w.data(price)[9]), (250_000, 1_000_000_000, 1));
     // base against wSOL on the coin side, wSOL / USDC with USDC on the coin side: 0.001 SOL at $100
     let first = w.pool((WSOL, 9), (base, 5), Reserves::of(1_000_000_000_000, 100_000_000_000));
-    let sol = w.pool((USDC, 6), (WSOL, 9), Reserves::of(1_000_000_000_000, 10_000_000_000_000));
+    let sol = w.hop_pool((USDC, 6), (WSOL, 9), Reserves::of(1_000_000_000_000, 10_000_000_000_000));
     let price = w.create_and(WORKING.data(1, 0), World::init_accounts(&first, Some(&sol), base)).unwrap();
     let s = w.seen(price);
     assert_eq!((s.mark, s.reserve, s.hop_reserve, w.data(price)[9]), (100_000, 100_000_000_000, 1_000_000_000_000, 3));
@@ -291,4 +291,21 @@ fn the_real_pools_hold_nothing_in_open_orders() {
         assert_eq!(&pool[496..528], at.as_ref(), "{name}");
         assert_eq!((word(&orders, 85), word(&orders, 101)), (0, 0), "{name}");
     }
+}
+
+/// `InitHop` takes as its second pool only a listed wSOL / USDC pool, each on its own exchange (error 1017).
+#[test]
+fn a_second_pool_that_is_not_listed_is_refused() {
+    let mut w = World::new();
+    let first = w.real("fart");
+    let reserves = || Reserves::of(1_000_000_000_000, 100_000_000_000);
+    // the same pool, byte for byte, at an address that is not listed
+    let private = w.pool((WSOL, 9), (USDC, 6), reserves());
+    let refused = w.init_hop(&first, &private, 0, WORKING).expect_err("a pool at another address");
+    assert!(refused.contains("1017"), "{refused}");
+    // a listed address under another exchange
+    let listed = w.hop_pool((WSOL, 9), (USDC, 6), reserves());
+    let refused = w.init_hop(&first, &Pool { venue: ORCA_WHIRLPOOL, ..listed }, 0, WORKING);
+    assert!(refused.is_err());
+    w.init_hop(&first, &listed, 0, WORKING).expect("the listed pool");
 }

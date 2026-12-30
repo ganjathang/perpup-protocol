@@ -166,7 +166,10 @@ fn init_on_random_reserves_is_within_the_exact_value() {
             w.pool(coin, pc, r)
         };
         let pool = side(reserves(&case["pool"]), base, quote, flags & 1 != 0, &mut w);
-        let second = hop.then(|| side(reserves(&case["hop"]), (WSOL, 9), (USDC, 6), flags & 2 != 0, &mut w));
+        let second = hop.then(|| {
+            let (coin, pc) = if flags & 2 != 0 { ((USDC, 6), (WSOL, 9)) } else { ((WSOL, 9), (USDC, 6)) };
+            w.hop_pool(coin, pc, reserves(&case["hop"]))
+        });
         let unit = case["unit"].as_i64().unwrap() as i8;
         let result = match &second {
             Some(second) => w.init_hop(&pool, second, unit, WORKING),

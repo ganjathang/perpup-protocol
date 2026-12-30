@@ -488,17 +488,22 @@ theorem flag_up (c : Bool) : pick c 2 0 = pick c 1 0 <<< 1 := by
   cases c
   all_goals rfl
 
+/-- The pool `key` of the exchange `venue` is one of the listed wSOL / USDC pools. -/
+def HopListed (venue : UInt64) (key : Pubkey) : Prop :=
+  venue = Venue.raydiumV4 ∧ key = Ids.HOP_RAYDIUM ∨ venue = Venue.whirlpool ∧ key = Ids.HOP_WHIRLPOOL ∨
+    venue = Venue.raydiumClmm ∧ key = Ids.HOP_CLMM
+
 theorem readInitHop_ok {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slot time : UInt64}
     (h : (readInitHop slot time).eval x = .ok (b, p, q)) :
     ∃ first hop, FirstPool (n := 4) x 10 time Ids.WSOL 9 first b p ∧ LegIs x b.hopVenue 5 6 7 8 time q ∧
       Sides b.hopVenue (x.acct 5).data Ids.WSOL Ids.USDC hop 9 6 ∧ b.flags = first ||| (hop <<< 1) ∧ b.kind = 1 ∧
-      b.poolB = x.key 5 ∧ x.key 10 ≠ Ids.USDC ∧ x.key 10 ≠ Ids.WSOL := by
+      b.poolB = x.key 5 ∧ x.key 10 ≠ Ids.USDC ∧ x.key 10 ≠ Ids.WSOL ∧ HopListed b.hopVenue (x.key 5) := by
   unfold readInitHop at h
   rw [Query.query_bind] at h
   obtain ⟨⟨head, params⟩, data, h⟩ := h
   simp only [both_is, either_is, implies_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨p', pool, q', hopPool, opens, hopOpens, _, _, _, _, pair, ⟨notUsdc, notSol⟩, hopPair, baseMint, owned, d, decs,
+  obtain ⟨p', pool, q', hopPool, opens, hopOpens, _, _, _, _, listed, pair, ⟨notUsdc, notSol⟩, hopPair, baseMint, owned, d, decs,
     other, e, hopDecs, ⟨hopDec, hopOther⟩, dec, fits, same⟩ := h
   obtain ⟨rfl, both⟩ := Prod.mk.inj same
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
@@ -542,7 +547,8 @@ theorem readInitHop_ok {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slot 
   refine ⟨pick (decide (x.key 10 = secondMint head.venue (x.acct 1).data)) 1 0, _,
     ⟨initData_ok data, readVenue_ok pool, by trivial, by trivial, program, state, free,
       fun w => checkOpen_ok opens w, ofSide, ?_, dec, fits⟩,
-    readVenue_ok hopPool, hop_, ?_, by trivial, by trivial, by simpa using notUsdc, by simpa using notSol⟩
+    readVenue_ok hopPool, hop_, ?_, by trivial, by trivial, by simpa using notUsdc, by simpa using notSol,
+    by simpa [HopListed, or_assoc] using listed⟩
   · unfold Sides
     by_cases w : Unsized head.venue
     · rw [ite_eq_left w]
@@ -560,7 +566,7 @@ theorem readInitHop_opened {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {s
   obtain ⟨⟨head, params⟩, _, h⟩ := h
   simp only [both_is, either_is, implies_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨_, _, _, _, _, hopOpens, _, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
+  obtain ⟨_, _, _, _, _, hopOpens, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
   obtain ⟨rfl, _⟩ := Prod.mk.inj same
   exact checkOpen_ok hopOpens whirl
 
@@ -598,7 +604,7 @@ theorem readInitHop_active {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {s
   obtain ⟨⟨head, params⟩, _, h⟩ := h
   simp only [both_is, either_is, implies_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨_, _, _, _, _, _, active, hopActive, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
+  obtain ⟨_, _, _, _, _, _, active, hopActive, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
   obtain ⟨rfl, _⟩ := Prod.mk.inj same
   exact ⟨checkActive_ok active, checkActive_ok hopActive⟩
 
@@ -612,7 +618,7 @@ theorem readInitHop_started {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {
   obtain ⟨⟨head, params⟩, _, h⟩ := h
   simp only [both_is, either_is, implies_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨_, _, _, _, _, _, started, hopStarted, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
+  obtain ⟨_, _, _, _, _, _, started, hopStarted, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
   obtain ⟨rfl, _⟩ := Prod.mk.inj same
   exact ⟨checkStarted_ok started, checkStarted_ok hopStarted⟩
 
@@ -641,7 +647,7 @@ theorem readInitHop_pump {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slo
   obtain ⟨⟨head, params⟩, _, h⟩ := h
   simp only [both_is, either_is, implies_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨_, _, _, _, _, _, _, _, beside, config, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, beside, config, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
   obtain ⟨rfl, both⟩ := Prod.mk.inj same
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
   refine ⟨fun pump => ?_, fun pump => ?_, fun pump => checkConfig_ok config (by simpa using pump)⟩

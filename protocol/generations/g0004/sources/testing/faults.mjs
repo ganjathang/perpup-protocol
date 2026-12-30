@@ -38,6 +38,7 @@ const inPrice = change => ({ tests: [READERS], program: 'Price', module: 'Progra
 /** Every fault with the tests that run it and the line it changes, in `Graduate` of the Wrapper if it names no other program or module.
     CI runs exactly these tests, and fails if one of them does not load and catch each fault that names it. */
 export const FAULTS = {
+  hop_list: inPrice(['(both (head.hopVenue == Venue.raydiumClmm) clmm)) errHop', '(either (both (head.hopVenue == Venue.raydiumClmm) clmm) true)) errHop']),
   source_address: atOpening('requireKey source (data + 72) errSource'),
   source_owner: atOpening('SolanaM.require (← keyIs (AccountView.ownerPtr source) SOURCE_PROGRAM_0 SOURCE_PROGRAM_1 SOURCE_PROGRAM_2 SOURCE_PROGRAM_3) errSource'),
   source_size: atOpening('SolanaM.require ((← AccountView.dataLen source) == sourceSize) errSource'),

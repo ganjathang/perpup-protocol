@@ -138,7 +138,8 @@ fn the_client_gives_the_price_that_each_recorded_pool_gives_the_program() {
         ("clmm", w.clmm("raysol", TOKEN)),
     ];
     for (name, pool) in &through {
-        for (hop_name, hop) in [("v4", &v4), ("whirlpool", &whirl), ("dlmm", &dlmm), ("clmm", &clmm), ("damm", &damm)] {
+        // the listed second pools
+        for (hop_name, hop) in [("v4", &v4), ("whirlpool", &whirl), ("clmm", &clmm)] {
             same(&mut w, &format!("{name} through {hop_name}"), pool, Some(hop), 3);
         }
     }
@@ -506,7 +507,7 @@ fn the_client_refuses_a_permanent_delegate_as_the_program_does() {
 #[test]
 fn the_client_refuses_a_reserve_that_does_not_fit_in_usdc() {
     let mut w = World::new();
-    let hop = w.cpmm((WSOL, 9), (USDC, 6), Reserves::of(1_000_000, 10_000_000));
+    let hop = w.hop_pool((WSOL, 9), (USDC, 6), Reserves::of(1_000_000, 10_000_000));
     let base = Address::new_unique();
     for (held, taken) in [(u64::MAX / 20, true), (u64::MAX / 5, false)] {
         let first = w.cpmm((base, 9), (WSOL, 9), Reserves::of(held, held));
@@ -533,7 +534,9 @@ fn the_client_takes_the_routes_that_the_program_takes() {
         let unit = if ["whirlpool", "damm"].contains(name) { 6 } else { 3 };
         for (hop_name, hop) in &hops {
             let taken = agrees(&mut w, &format!("{name} through {hop_name}"), first, Some(hop), unit);
-            assert_eq!(taken, *name != "pumpswap" || *hop_name == "whirlpool", "{name} through {hop_name}");
+            // the second pool is one of the three listed ones
+            let listed = ["v4", "whirlpool", "clmm"].contains(hop_name);
+            assert_eq!(taken, listed && (*name != "pumpswap" || *hop_name == "whirlpool"), "{name} through {hop_name}");
         }
         // a pool against wSOL alone is no USDC price
         assert!(!agrees(&mut w, name, first, None, 3));

@@ -38,11 +38,13 @@ def mint (k : Pubkey) (supply decimals : UInt64) : ChainAcct :=
 
 /-- A pool at the keys `i` to `i + 3` with the net reserves `coin` and `pc`. It owes 7 of each to Raydium, and a quarter
 of its LP count is burned. -/
-def pool (i : UInt64) (coinMint pcMint : Pubkey) (coinDec pcDec coin pc : UInt64) : List ChainAcct :=
-  [account (key i) Ids.RAYDIUM 752 ([(0, 6), (32, coinDec), (40, pcDec), (192, 7), (200, 7), (720, 4000)] ++
+def poolAt (at_ : Pubkey) (i : UInt64) (coinMint pcMint : Pubkey) (coinDec pcDec coin pc : UInt64) : List ChainAcct :=
+  [account at_ Ids.RAYDIUM 752 ([(0, 6), (32, coinDec), (40, pcDec), (192, 7), (200, 7), (720, 4000)] ++
       keyAt 336 (key (i + 1)) ++ keyAt 368 (key (i + 2)) ++ keyAt 400 coinMint ++ keyAt 432 pcMint ++
       keyAt 464 (key (i + 3))),
     vault (key (i + 1)) coinMint (coin + 7), vault (key (i + 2)) pcMint (pc + 7), mint (key (i + 3)) 3000 9]
+
+def pool (i : UInt64) := poolAt (key i) i
 
 def push (posted time value : UInt64) : ChainAcct :=
   account Ids.SOL_ACCOUNT Ids.PYTH_RECEIVER 134 ([(0, priceDiscriminator), (40, 1)] ++ keyAt 41 Ids.SOL_FEED ++
@@ -140,7 +142,7 @@ def thirdCpmm := lookCpmm 106 1003 (lookCpmm 104 1002 (lookCpmm 102 1001 openedC
 /-! ### Two pools: 1,000 tokens with 6 decimals against 5 wSOL, and wSOL at 100 USDC. The base is the pc side. -/
 
 def far : List ChainAcct := pool 10 Ids.WSOL base 9 6 5000000000 1000000000
-def hop : List ChainAcct := pool 20 Ids.WSOL Ids.USDC 9 6 1000000000 100000000
+def hop : List ChainAcct := poolAt Ids.HOP_RAYDIUM 20 Ids.WSOL Ids.USDC 9 6 1000000000 100000000
 
 def openedHop : Option ByteArray := call 100 1000 (far ++ hop ++ [spare, mint base 5 6]) (head 1 ++ parameters) new
 def lookBoth (slot time : UInt64) (data : Option ByteArray) : Option ByteArray :=

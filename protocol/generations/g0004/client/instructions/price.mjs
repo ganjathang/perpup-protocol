@@ -314,6 +314,21 @@ function minimumOf(pool, quote, named) {
   return proposed;
 }
 
+/** The wSOL / USDC pools that `InitHop` takes as its second pool, one for each of these exchanges (`Ids.lean`). */
+export const HOP_POOLS = {
+  [VENUE.raydiumV4]: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2',
+  [VENUE.whirlpool]: 'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE',
+  [VENUE.raydiumClmm]: '3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv',
+};
+
+/** `hop`, if `InitHop` takes it: the program takes no other second pool. */
+function listedHop(hop) {
+  if (hop && HOP_POOLS[hop.venue] !== hop.address) {
+    throw new Error(`${hop.address} is no wSOL / USDC pool that the price program takes; it takes ${Object.values(HOP_POOLS).join(', ')}`);
+  }
+  return hop;
+}
+
 /**
  * `depth` and `hopDepth` are the least quote depth of the pool and of the hop pool, each the exponent of a power of two
  * in that pool's raw quote units, 0 for none: see `quoteDepth` and `proposedDepth`. Below it the price account takes no
@@ -326,7 +341,7 @@ function minimumOf(pool, quote, named) {
  */
 export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampling, depth, hopDepth}) => ({
   programId: priceProgram,
-  keys: [payer(price), ...sources(priceProgram, pool, hop, true), readonly(baseMint)],
+  keys: [payer(price), ...sources(priceProgram, pool, listedHop(hop), true), readonly(baseMint)],
   data: pack(['u8', hop ? PRICE_OP.initHop : PRICE_OP.init], ['i8', unit], ['u8', pool.venue], ['u8', hop?.venue ?? 0],
     ['u8', minimumOf(pool, hop ? QUOTE_MINTS.wsol : QUOTE_MINTS.usdc, depth)],
     ['u8', hop ? minimumOf(hop, QUOTE_MINTS.usdc, hopDepth) : 0], ['bytes:2', [0, 0]],

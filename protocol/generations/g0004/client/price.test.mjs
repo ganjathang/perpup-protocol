@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
+import {HOP_POOLS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
   refreshPrice} from './instructions/price.mjs';
 import {poolPrice, routeAllowed} from './instructions/pool-price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
@@ -46,6 +46,18 @@ test('Init takes the venues in bytes 2 and 3 and the pools in order', () => {
   assert.equal(two.data.subarray(0, 8).toString('hex'), '0100010000000000');
   assert.throws(() => initPrice({priceProgram: PROGRAM, price: PRICE, pool: {...near, venue: 0}, baseMint: base, unit: 0, sampling, depth: 0}),
     /is no pool of venue 0/);
+});
+
+test('InitHop is built only for a listed wSOL / USDC pool', () => {
+  const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5, confCapBps: 500};
+  const request = {priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: fixtures['near.mintCoin'].address, unit: 0, sampling,
+    depth: 0, hopDepth: 0};
+  assert.deepEqual([solUsdc.address, HOP_POOLS[VENUE.whirlpool], HOP_POOLS[VENUE.raydiumClmm]],
+    [HOP_POOLS[VENUE.raydiumV4], fixtures['whirl.solusdc'].address, fixtures['clmm.solusdc'].address]);
+  // the same pool at another address, and a listed address under another exchange
+  for (const hop of [{...solUsdc, address: near.address}, {...solUsdc, venue: VENUE.whirlpool}]) {
+    assert.throws(() => initPrice({...request, hop}), /is no wSOL \/ USDC pool that the price program takes/);
+  }
 });
 
 test('unused places of two pools are filled with three programs in a fixed order', () => {

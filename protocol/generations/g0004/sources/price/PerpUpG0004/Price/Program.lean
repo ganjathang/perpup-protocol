@@ -604,6 +604,12 @@ those whose price the pool stores. -/
   Query.check (both (implies pump (head.hopVenue == Venue.whirlpool))
     (implies hopPump (head.venue == Venue.whirlpool))) errVenue
   checkConfig (either pump hopPump) 9
+  -- the second pool is one of the listed wSOL / USDC pools, each on its own exchange
+  let amm ← keyEqConst (.account 5) Ids.HOP_RAYDIUM
+  let whirl ← keyEqConst (.account 5) Ids.HOP_WHIRLPOOL
+  let clmm ← keyEqConst (.account 5) Ids.HOP_CLMM
+  Query.check (either (either (both (head.hopVenue == Venue.raydiumV4) amm) (both (head.hopVenue == Venue.whirlpool) whirl))
+    (both (head.hopVenue == Venue.raydiumClmm) clmm)) errHop
   let cpmm := head.venue == Venue.raydiumCpmm
   let coinAt := firstMintAt head.venue
   let pcAt := secondMintAt head.venue

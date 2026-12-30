@@ -48,6 +48,18 @@ def RAYDIUM_CLMM : Pubkey := ⟨0xb55dcf049ecad5a5, 0xb12ce32fba14b790, 0x22b792
 /-- Meteora DAMM v2, `cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG`. -/
 def METEORA_DAMM : Pubkey := ⟨0x9c157a6535212d09, 0x8edb706ab6d4872b, 0x20af6af79f385297, 0xed5af9383a06ed6c⟩
 
+/-! ### The wSOL / USDC pools of a hop
+
+The second pool of `InitHop` is one of these three, by address. A build for another cluster names that cluster's pools
+here, as it names its programs and USDC above. -/
+
+/-- Raydium AMM v4, `58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2`. -/
+def HOP_RAYDIUM : Pubkey := ⟨0xa66ea4672e476e3d, 0xe235fd9dab0bbdb4, 0xeac2596d1d2fc7b4, 0xf122ad7325945cb9⟩
+/-- Orca Whirlpool, `Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE`. -/
+def HOP_WHIRLPOOL : Pubkey := ⟨0x1d8d75d0d79036b2, 0xb4a9c7ce50898b5d, 0xbac6b5ffe89ac7d7, 0x5b933798a162bd0d⟩
+/-- Raydium CLMM, `3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv`. -/
+def HOP_CLMM : Pubkey := ⟨0xcbcea2bf6093312b, 0x0f9a4060a4b0c492, 0xb80013603f032804, 0x872e60f39cf9fcb3⟩
+
 /-! ### The Pyth sources: mint, feed id and push account belong together, and only these are served -/
 
 /-- `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`. -/

@@ -373,5 +373,7 @@ abbrev errWide : UInt64 := 1013
 abbrev errAccounts : UInt64 := 1014
 abbrev errVenue : UInt64 := 1015
 abbrev errDepth : UInt64 := 1016
+/-- The second pool of `InitHop` is none of the listed wSOL / USDC pools. -/
+abbrev errHop : UInt64 := 1017
 
 end PerpUpG0004.Price

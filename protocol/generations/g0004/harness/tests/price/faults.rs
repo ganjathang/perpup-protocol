@@ -50,6 +50,13 @@ fn faulty_readers_are_caught() {
     assert!(w.refresh(price, &pool, Some(&hop)).is_err());
     caught("cpmm_hop_venue");
 
+    // the list of second pools not asked: a pool at any address is taken
+    let mut w = changed_build("hop_list");
+    let first = w.real("fart");
+    let private = w.pool((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000));
+    w.init_hop(&first, &private, 0, WORKING).unwrap();
+    caught("hop_list");
+
     // the Oracle's time not asked: a pool that is not yet open is read
     let mut w = changed_build("whirl_oracle");
     let pool = w.whirl("trump", solana_address::Address::new_unique());

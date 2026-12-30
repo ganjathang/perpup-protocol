@@ -927,6 +927,8 @@ theorem initHop_bounded (slot time : UInt64) : (initHopHandler slot time).toUpda
       bind_bounded _ _ _ (checkActive_bounded _ _ 5 _ _ (fun is => (readVenue_long hopRead).2.2.1 (eq_of_beq is))
         (fun is => (readVenue_long hopRead).2.2.2 (eq_of_beq is))) fun _ _ =>
       bind_bounded _ _ _ trivial fun _ _ => bind_bounded _ _ _ (checkConfig_bounded _ 9) fun _ _ =>
+      bind_bounded _ _ _ trivial fun _ _ => bind_bounded _ _ _ trivial fun _ _ =>
+      bind_bounded _ _ _ trivial fun _ _ => bind_bounded _ _ _ trivial fun _ _ =>
       bind_bounded _ _ _ ⟨trivial, pool.first⟩ fun _ _ => bind_bounded _ _ _ ⟨trivial, pool.second⟩ fun _ _ =>
       bind_bounded _ _ _ pool.first fun _ _ => bind_bounded _ _ _ pool.second fun _ _ =>
       bind_bounded _ _ _ trivial fun _ _ => bind_bounded _ _ _ trivial fun _ _ =>

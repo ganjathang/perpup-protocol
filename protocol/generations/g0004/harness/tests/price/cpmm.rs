@@ -88,13 +88,16 @@ fn a_real_cpmm_pool_through_an_amm_v4_hop() {
 }
 
 #[test]
-fn an_amm_v4_pool_through_a_cpmm_hop_and_two_cpmm_pools() {
+fn an_amm_v4_and_a_cpmm_pool_through_the_listed_hop() {
     let mut w = World::new();
-    let hop = w.cpmm((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000));
+    let cpmm = w.cpmm((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000));
     let first = w.real("fart");
+    // a CPMM pool is none of the listed second pools
+    assert!(w.init_hop(&first, &cpmm, 0, WORKING).is_err());
+    let hop = w.hop_pool((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000));
     let price = w.init_hop(&first, &hop, 0, WORKING).unwrap();
     let d = w.data(price);
-    assert_eq!((d[233], d[234]), (V4, RAYDIUM_CPMM));
+    assert_eq!((d[233], d[234]), (V4, V4));
     let (coin, pc) = net_v4(&w, &first);
     let per_sol = coin as u128 * 10u128.pow(d[10] as u32) / pc as u128;
     assert_eq!(w.seen(price).mark as u128, per_sol * 100_000_000_000 / 1_000_000_000_000);
@@ -102,10 +105,10 @@ fn an_amm_v4_pool_through_a_cpmm_hop_and_two_cpmm_pools() {
     w.refresh(price, &first, Some(&hop)).unwrap();
     let two = w.real_cpmm("useless");
     let price = w.init_hop(&two, &hop, 0, WORKING).unwrap();
-    assert_eq!((w.data(price)[233], w.data(price)[234]), (RAYDIUM_CPMM, RAYDIUM_CPMM));
+    assert_eq!((w.data(price)[233], w.data(price)[234]), (RAYDIUM_CPMM, V4));
     w.rest();
     w.refresh(price, &two, Some(&hop)).unwrap();
-    println!("[price] two CPMM pools RefreshHop: {} CU, {} bytes", w.units, w.bytes);
+    println!("[price] CPMM and AMM v4 RefreshHop: {} CU, {} bytes", w.units, w.bytes);
 }
 
 /// The pool cases of the model, whose reserves and owed sums are those of either venue, with a CPMM pool as the first,
@@ -302,7 +305,7 @@ fn either_side_of_a_cpmm_pool_may_be_usdc_or_wsol() {
     let price = w.create_and(World::venue_data(WORKING, 0, &p, None), World::init_accounts(&p, None, base)).unwrap();
     assert_eq!((w.seen(price).mark, w.seen(price).reserve, w.data(price)[9]), (250_000, 1_000_000_000, 1));
     let first = w.cpmm((WSOL, 9), (base, 5), Reserves::of(1_000_000_000_000, 100_000_000_000));
-    let sol = w.cpmm((USDC, 6), (WSOL, 9), Reserves::of(1_000_000_000_000, 10_000_000_000_000));
+    let sol = w.hop_pool((USDC, 6), (WSOL, 9), Reserves::of(1_000_000_000_000, 10_000_000_000_000));
     let data = World::venue_data(WORKING, 0, &first, Some(&sol));
     let rest = World::init_accounts(&first, Some(&sol), base);
     let price = w.create_and(data, rest).unwrap();

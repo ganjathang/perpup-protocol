@@ -62,13 +62,14 @@ fn recorded_pools_against_usdc_and_through_sol() {
 
     let jup = w.dlmm("jupsol");
     let sol = w.dlmm("solusdc");
-    let account = w.init_hop(&jup, &sol, 3, WORKING).unwrap();
-    println!("[price] two DLMM InitHop: {} CU, {} bytes", w.units, w.bytes);
-    w.rest();
-    w.refresh(account, &jup, Some(&sol)).unwrap();
-    println!("[price] two DLMM RefreshHop: {} CU, {} bytes", w.units, w.bytes);
+    // a DLMM pool is none of the listed second pools
+    assert!(w.init_hop(&jup, &sol, 3, WORKING).is_err());
     let whirl = w.whirl("solusdc", SYSTEM);
-    w.init_hop(&jup, &whirl, 3, WORKING).unwrap();
+    let account = w.init_hop(&jup, &whirl, 3, WORKING).unwrap();
+    println!("[price] DLMM and Whirlpool InitHop: {} CU, {} bytes", w.units, w.bytes);
+    w.rest();
+    w.refresh(account, &jup, Some(&whirl)).unwrap();
+    println!("[price] DLMM and Whirlpool RefreshHop: {} CU, {} bytes", w.units, w.bytes);
 }
 
 #[test]

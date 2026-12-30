@@ -263,8 +263,18 @@ impl World {
 
     /// A pool of status 6 of these mints, with its vaults, LP mint and both mints.
     pub fn pool(&mut self, coin: (Address, u8), pc: (Address, u8), r: Reserves) -> Pool {
+        self.pool_at(Address::new_unique(), coin, pc, r)
+    }
+
+    /// A wSOL / USDC pool of AMM v4 at the listed address, which is what `InitHop` takes as its second pool.
+    pub fn hop_pool(&mut self, coin: (Address, u8), pc: (Address, u8), r: Reserves) -> Pool {
+        let listed = fixture("price_accounts.json")["pool.solusdc"]["address"].as_str().unwrap().parse().unwrap();
+        self.pool_at(listed, coin, pc, r)
+    }
+
+    fn pool_at(&mut self, at: Address, coin: (Address, u8), pc: (Address, u8), r: Reserves) -> Pool {
         let pool = Pool {
-            pool: Address::new_unique(), coin_vault: Address::new_unique(), pc_vault: Address::new_unique(),
+            pool: at, coin_vault: Address::new_unique(), pc_vault: Address::new_unique(),
             lp_mint: Address::new_unique(), coin_mint: coin.0, pc_mint: pc.0, venue: V4,
         };
         let mut data = vec![0; 752];
