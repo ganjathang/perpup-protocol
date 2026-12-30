@@ -70,7 +70,7 @@ export const CURRENT = {
   adds: (theirs, {buys, quantity}) => quantity > reducible(theirs, buys),
   /** A refusal whose words say more than its code. */
   declines: code => (code === LOOK_NEEDED ? 'the pool takes this close only with a new look of the pool price in the same '
-    + 'transaction, or 150 slots after the last look: send it again' : null),
+    + 'transaction, or more than 150 slots after the last look: send it again' : null),
   /** What a full fill leaves, known before the trade. The pool of this line says itself what it cannot take. */
   plan(node, pool, {state, before, theirs, order}) {
     const expected = afterFills(state, before, theirs, order, this.fills(theirs, order));
