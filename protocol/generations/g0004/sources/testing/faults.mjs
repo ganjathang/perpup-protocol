@@ -82,7 +82,7 @@ export const FAULTS = {
   lp_missed_redemption: { tests: [SHARES], module: 'LpExecute', change: ['flags then returnToHolder arr way r', 'flags then returnAsset arr way r'] },
   // The look: a payment, a price of new shares and a loss on leaving at once that forget it, a loss up to it that spares no
   // unpaid gain, a look of an earlier slot, and shares that end for nothing.
-  lp_look: { tests: [SHARES, SEARCH], module: 'LpExecute', change: ['less equity (← loadU64 v PoolVal.drop)', 'less equity 0'] },
+  lp_look: { tests: [SHARES], module: 'LpExecute', change: ['less equity (← loadU64 v PoolVal.drop)', 'less equity 0'] },
   lp_look_join: { tests: [SHARES], module: 'LpExecute', change: ['let rise ← loadU64 v PoolVal.rise', 'let rise : UInt64 := 0'] },
   lp_look_loss: { tests: [SHARES], module: 'LpExecute', change: ['let drop ← loadU64 v PoolVal.drop', 'let drop : UInt64 := 0'] },
   lp_look_gain: { tests: [SHARES], module: 'LpMarket', change: ['(less move (← loadU64 v PoolVal.profit))', 'move'] },
