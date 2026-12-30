@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {HOP_POOLS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, quoteDepth, swapFee,
+import {HOP_POOLS, QUOTE_MINTS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, quoteDepth, swapFee,
   refreshPrice} from './instructions/price.mjs';
 import {poolPrice, routeAllowed} from './instructions/pool-price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
@@ -472,4 +472,22 @@ test('the recorded DAMM v2 pools give a swap fee', () => {
   const fee = name => swapFee({venue: VENUE.meteoraDamm, data: Buffer.from(recorded[`dammv2.${name}`].data, 'hex')},
     at(1_767_000_000n, 500_000_000n));
   assert.deepEqual(['load', 'cred', 'edge'].map(fee), [150, 50, 4]);
+});
+
+test('a collateral other than the quote of the cluster\'s build gives no price and starts no account', () => {
+  const lpData = Buffer.alloc(82);
+  lpData[45] = 1;
+  const lpMint = {address: poolAccounts(pump('pumpusdc'))[3], owner: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', data: lpData};
+  const usdc = {...pump('pumpusdc'), vaults: pumpVaults('pumpusdc'), lpMint};
+  const request = {baseMint: account('pump.pumpusdc.baseMint'), pool: usdc, config: account('pump.config'), unit: 3,
+    time: 1_800_000_000, slot: 1};
+  // left out and the cluster's own quote: the price as without it
+  assert.deepEqual(poolPrice({...request, collateral: QUOTE_MINTS.usdc}), poolPrice(request));
+  assert.equal(poolPrice(request).reason, null);
+  assert.match(poolPrice({...request, collateral: QUOTE_MINTS.wsol}).reason, /collateral/);
+  const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5,
+    confCapBps: 500};
+  const start = {priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: PRICE, unit: 0, sampling};
+  assert.equal(initPrice({...start, collateral: QUOTE_MINTS.usdc}).data.length, initPrice(start).data.length);
+  assert.throws(() => initPrice({...start, collateral: QUOTE_MINTS.wsol}), /collateral/);
 });

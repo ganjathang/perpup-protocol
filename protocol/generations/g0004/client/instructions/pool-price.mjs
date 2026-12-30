@@ -7,7 +7,7 @@ import {TOKEN_PROGRAM} from '../addresses.mjs';
 import {unpack} from '../bytes.mjs';
 import {MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, WHIRLPOOL_PROGRAM, activeBin, binAmounts,
   checkHeld, checkLpMint, checkVaults, quoteAmount, quoteDepth, rangeFigures,
-  routeRefusal} from './price.mjs';
+  collateralRefusal, routeRefusal} from './price.mjs';
 
 const MIN_PRICE = 10_000n;
 const MAX_PRICE = 1_000_000_000_000n;
@@ -241,15 +241,16 @@ function decimalsOfBase(mint, pool) {
  * `hop` are `{address, venue, owner, data}` with `vaults` (the two, of every pool but a DLMM pool), `lpMint` (of an AMM
  * v4, CPMM or PumpSwap pool), `bins` (the bin array of a DLMM pool) and, only to know whether a new price account can be
  * opened, `oracle` (of a Whirlpool with adaptive fees). `config` is PumpSwap's, for one of its pools. `time` and `slot`
- * are the cluster's at that read.
+ * are the cluster's at that read. `collateral`, where given, is Core's stored collateral mint: another one than the
+ * cluster's quote gives no price.
  *
  * Gives `{price, depth, hopDepth, quoteAmount, hopQuoteAmount, reason: null}`, or `{price: null, reason}` where the program
  * would take no price. A least depth of a price account is not looked at here: compare it with `depth` and `hopDepth`,
  * never with the amounts.
  */
-export function poolPrice({baseMint, pool, hop, config, unit, time, slot}) {
+export function poolPrice({baseMint, pool, hop, config, unit, time, slot, collateral}) {
   try {
-    const refused = routeRefusal(pool, hop);
+    const refused = collateralRefusal(collateral) ?? routeRefusal(pool, hop);
     if (refused) refuse(refused);
     const quote = hop ? QUOTE_MINTS.wsol : QUOTE_MINTS.usdc;
     if (!pairOf(pool).includes(baseMint.address) || baseMint.address === quote) {

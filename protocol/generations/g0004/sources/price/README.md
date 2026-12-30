@@ -154,6 +154,9 @@ it to the stored prices of the recorded pools, to the unit, and to the program's
 harness finds or makes wrong with a pool, a base mint or a route (`harness/tests/price/client.rs`). The read holds both
 vaults of every pool but a DLMM pool, and the LP mint of an AMM v4, CPMM or PumpSwap pool.
 
+The quote is the cluster's (`sources/clusters.json`). `poolPrice` and `initPrice` take `collateral`, Core's stored
+collateral mint, and refuse a mint other than that quote: give it wherever a site is at hand.
+
 ## Raydium AMM v4, as read here
 
 From the public source (`raydium-io/raydium-amm`) and Mainnet accounts (`harness/fixtures/price_accounts.json`):
