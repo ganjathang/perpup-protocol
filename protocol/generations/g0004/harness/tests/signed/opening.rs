@@ -246,6 +246,46 @@ fn a_curve_opens_only_on_a_finished_price_account() {
     assert_eq!(later.curve(&site_a()).key(crv::PRICE_ACCOUNT), at);
 }
 
+/// SOL and JUP, from Mainnet's recorded publications: the account that `InitPyth` writes with the compiled age and
+/// confidence limit, 120 seconds and 500 bps, opens a curve; one with another limit opens none.
+#[test]
+fn a_curve_opens_on_a_new_pyth_price_account() {
+    let fixtures: serde_json::Value = serde_json::from_str(include_str!("../../fixtures/price_accounts.json")).unwrap();
+    let head = World::with_head(&[]);
+    for name in ["SOL", "JUP"] {
+        let found = &fixtures[format!("pyth.{name}")];
+        let text = |field: &str| found[field].as_str().unwrap();
+        let publication: Address = text("address").parse().unwrap();
+        let data: Vec<u8> = (0..text("data").len() / 2).map(|i| u8::from_str_radix(&text("data")[2 * i..2 * i + 2], 16).unwrap()).collect();
+        let mint: Address = if name == "SOL" { "So11111111111111111111111111111111111111112" }
+            else { "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" }.parse().unwrap();
+        let price = wallet(&format!("pyth price of {name}"));
+        OPENED.with_borrow_mut(|opened| opened.push((mint, 1, price.pubkey())));
+        for (conf_bps, taken) in [(200u64, false), (500, true)] {
+            let mut world = holding(&head, publication, data.clone(), text("owner").parse().unwrap());
+            let mut init = vec![4u8, 0, 0, 0, 0, 0, 0, 0];
+            init.extend_from_slice(mint.as_ref());
+            init.extend_from_slice(&120u64.to_le_bytes());
+            init.extend_from_slice(&conf_bps.to_le_bytes());
+            let mut create = 0u32.to_le_bytes().to_vec();
+            create.extend_from_slice(&world.rent(PRICE_SIZE).to_le_bytes());
+            create.extend_from_slice(&(PRICE_SIZE as u64).to_le_bytes());
+            create.extend_from_slice(feed().as_ref());
+            let start = [Instruction { program_id: SYSTEM, accounts: vec![ws(opener().pubkey()), ws(price.pubkey())], data: create },
+                Instruction { program_id: feed(), accounts: vec![ws(price.pubkey()), r(publication)], data: init }];
+            world.takes(&format!("{name}: the start with {conf_bps} bps"), &start, &[&opener(), &price]);
+            // built after the start: it writes a stand-in only where no account is
+            let open = ix_open(&mut world, &Site::at(mint, 0));
+            if taken {
+                world.takes(&format!("{name}: the opening"), &[compute_limit(1_400_000), open], &[&opener()]);
+                assert_eq!(world.curve(&Site::at(mint, 0)).key(crv::PRICE_ACCOUNT), price.pubkey(), "{name}");
+            } else {
+                world.refused_untouched(&format!("{name}: a limit of {conf_bps} bps"), &[open], &[&opener()], Expect::Code("Curve", ERR_SOURCE));
+            }
+        }
+    }
+}
+
 /// The same cases against builds that leave one check out each: every one of them opens a curve that the program refuses.
 #[test]
 fn faulty_openings_are_caught() {
