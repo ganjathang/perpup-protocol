@@ -180,10 +180,22 @@ structure PoolLeast {n : Nat} (specs : List (Fin n × AccountSpec (Fin n))) (poo
   coin : least specs coinVault = 165
   pc : least specs pcVault = 165
 
-theorem tokenOwned_bounded {n l : Nat} {x : Inputs (Fin n)} (account : Fin n) :
-    (tokenOwned (l := l) account).bounded x := by
-  unfold tokenOwned
-  exact bind_bounded _ _ _ trivial fun _ _ => trivial
+theorem checkHolding_bounded {n l : Nat} {x : Inputs (Fin n)} (vault : Fin n)
+    (long : 165 ≤ (UInt64.ofNat (x.acct vault).data.size).toNat) : (checkHolding (l := l) vault).bounded x := by
+  unfold checkHolding
+  refine bind_bounded _ _ _ trivial fun _ _ => bind_bounded _ _ _ trivial fun _ _ =>
+    bind_bounded _ _ _ trivial fun size read => ?_
+  obtain rfl := Except.ok.inj read
+  refine bind_bounded _ _ _ ?_ fun _ _ => trivial
+  change AccountRegion.fits _ _ _
+  unfold AccountRegion.fits
+  generalize UInt64.ofNat (x.acct vault).data.size = s at long ⊢
+  by_cases big : s > Ext.typeAt
+  · have := UInt64.lt_iff_toNat_lt.mp big
+    simp [pick, big, Ext.typeAt] at this ⊢
+    omega
+  · simp [pick, big]
+    omega
 
 /-- Steps through the reads of one reader of a pool. -/
 macro "pool_reads" p:ident q:ident r:ident lp:ident : tactic => `(tactic| repeat' first
@@ -203,9 +215,8 @@ macro "pool_reads" p:ident q:ident r:ident lp:ident : tactic => `(tactic| repeat
 /-- `pool_reads`, with the types of the two vaults. -/
 macro "cpmm_reads" p:ident q:ident r:ident lp:ident shapes:ident : tactic => `(tactic| repeat' first
   | with_reducible exact $lp _ (by decide)
-  | with_reducible exact ($shapes _ _ _).1
-  | with_reducible exact ($shapes _ _ _).2
-  | with_reducible exact tokenOwned_bounded _
+  | with_reducible exact $shapes.1
+  | with_reducible exact $shapes.2
   | exact trivial
   | exact $p _ _ (by decide) (by decide)
   | exact $q _ _ (by decide) (by decide)
@@ -272,11 +283,9 @@ theorem readCpmm_bounded {n l : Nat} {specs : List (Fin n × AccountSpec (Fin n)
     fun o w s h => fits_of_specs sat _ o w s (at_.pc ▸ h)
   have lp : ∀ o : UInt64, o.toNat + 32 ≤ 637 → (readLp (l := l) pool lpMint o).bounded x :=
     fun o h => readLp_bounded _ _ _ (p o 32 (by decide) h)
-  have shapes : ∀ (base : UInt64) (type_ : UInt8) (err : UInt64),
-      (checkShape (l := l) coinVault base type_ err).bounded x ∧ (checkShape (l := l) pcVault base type_ err).bounded x :=
-    fun base type_ err =>
-      ⟨checkShape_bounded base type_ err (by have := q 0 1 (by decide) (by decide); simpa [Fits, AccountRegion.fits] using this),
-        checkShape_bounded base type_ err (by have := r 0 1 (by decide) (by decide); simpa [Fits, AccountRegion.fits] using this)⟩
+  have shapes : (checkHolding (l := l) coinVault).bounded x ∧ (checkHolding (l := l) pcVault).bounded x :=
+    ⟨checkHolding_bounded _ (by have := q 0 165 (by decide) (by decide); simpa [Fits, AccountRegion.fits] using this),
+      checkHolding_bounded _ (by have := r 0 165 (by decide) (by decide); simpa [Fits, AccountRegion.fits] using this)⟩
   unfold readCpmm
   cpmm_reads p q r lp shapes
 
@@ -285,12 +294,10 @@ theorem checkVault_bounded {n l : Nat} {x : Inputs (Fin n)} (pool vault : Fin n)
     (mintFits : Fits x pool mint 32) : (checkVault (l := l) pool vault key mint).bounded x := by
   have v : ∀ (o : UInt64) (w : Nat), o.toNat + w ≤ 165 → Fits x vault o w :=
     fun o w h => Nat.le_trans h long
-  have shape : ∀ (base : UInt64) (type_ : UInt8) (err : UInt64), (checkShape (l := l) vault base type_ err).bounded x :=
-    fun base type_ err => checkShape_bounded base type_ err (by omega)
+  have holding : (checkHolding (l := l) vault).bounded x := checkHolding_bounded _ long
   unfold checkVault
   repeat' first
-    | with_reducible exact shape _ _ _
-    | with_reducible exact tokenOwned_bounded _
+    | with_reducible exact holding
     | exact trivial
     | exact ⟨trivial, keyFits⟩
     | exact v _ _ (by decide)

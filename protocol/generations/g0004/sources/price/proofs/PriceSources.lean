@@ -129,12 +129,19 @@ structure CpmmIs {n : Nat} (x : Inputs (Fin n)) (pool coinVault pcVault lpMint :
     netOf (byteArrayReadU64 (x.acct pcVault).data 64) (byteArrayReadU64 (x.acct pool).data 349)
       (byteArrayReadU64 (x.acct pool).data 365) (byteArrayReadU64 (x.acct pool).data 405)⟩
 
-theorem tokenOwned_ok {n l : Nat} {x : Inputs (Fin n)} {account : Fin n} {yes : Bool}
-    (h : (tokenOwned (l := l) account).eval x = .ok yes) (is : yes = true) :
-    (x.acct account).owner = Ids.TOKEN ∨ (x.acct account).owner = Ids.TOKEN_2022 := by
-  unfold tokenOwned at h
-  query_ok [readOwner] at h
-  simpa [← h, either_is, isKey_is] using is
+theorem checkHolding_ok {n l : Nat} {x : Inputs (Fin n)} {vault : Fin n} {u : Unit}
+    (h : (checkHolding (l := l) vault).eval x = .ok u) :
+    ((x.acct vault).owner = Ids.TOKEN ∨ (x.acct vault).owner = Ids.TOKEN_2022) ∧
+      Shaped x vault Tok.accountSize Ext.account := by
+  unfold checkHolding at h
+  query_ok [readOwner, Query.size] at h
+  simp only [either_is, both_is, isKey_is, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  obtain ⟨token, shape⟩ := h
+  refine ⟨token, ?_⟩
+  rcases shape with exact | ⟨new, longer, named⟩
+  · exact .inl exact
+  · have past : UInt64.ofNat (x.acct vault).data.size > 165 := by simpa [Ext.typeAt] using longer
+    exact .inr ⟨new, past, by simpa [pick, past, Ext.typeAt] using named⟩
 
 theorem readCpmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpMint : Fin n} {time : UInt64}
     {p : PoolSeen} (h : (readCpmm (l := l) pool coinVault pcVault lpMint time).eval x = .ok p) :
@@ -142,10 +149,10 @@ theorem readCpmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpM
   unfold readCpmm readLp at h
   simp only [both_is] at h
   query_ok [keyEqConst, Query.size] at h
-  obtain ⟨h1, s1, d, ⟨st, op⟩, k1, k2, o1, o2, _, e1, y1, _, e2, y2, h3, h4, v1, v2, m1, m2, _, ⟨lk, lo, _, ls, rfl⟩,
+  obtain ⟨h1, s1, d, ⟨st, op⟩, k1, k2, o1, o2, h3, h4, v1, v2, m1, m2, _, ⟨lk, lo, _, ls, rfl⟩,
     ⟨c1, c2⟩, same⟩ := h
-  exact ⟨h1, s1, d, st, op, k1, k2, o1, o2, tokenOwned_ok e1 y1, tokenOwned_ok e2 y2, v1, v2, checkShape_ok h3,
-    checkShape_ok h4, m1, m2, lk, lo, ls, UInt64.pos_iff_ne_zero.mp c1, UInt64.pos_iff_ne_zero.mp c2, same.symm⟩
+  exact ⟨h1, s1, d, st, op, k1, k2, o1, o2, (checkHolding_ok h3).1, (checkHolding_ok h4).1, v1, v2,
+    (checkHolding_ok h3).2, (checkHolding_ok h4).2, m1, m2, lk, lo, ls, UInt64.pos_iff_ne_zero.mp c1, UInt64.pos_iff_ne_zero.mp c2, same.symm⟩
 
 /-- A vault of a Whirlpool: the account that the pool names at `key`, an initialized token account, not frozen, of the
 mint that the pool names at `mint`. -/
@@ -159,9 +166,9 @@ structure VaultIs {n : Nat} (x : Inputs (Fin n)) (pool vault : Fin n) (key mint 
 theorem checkVault_ok {n l : Nat} {x : Inputs (Fin n)} {pool vault : Fin n} {key mint : UInt64} {u : Unit}
     (h : (checkVault (l := l) pool vault key mint).eval x = .ok u) : VaultIs x pool vault key.toNat mint.toNat := by
   unfold checkVault at h
-  query_ok [Query.size] at h
-  obtain ⟨is, _, owned, token, shape, state, of⟩ := h
-  exact ⟨is, tokenOwned_ok owned token, checkShape_ok shape, state, of⟩
+  query_ok [] at h
+  obtain ⟨is, holding, state, of⟩ := h
+  exact ⟨is, (checkHolding_ok holding).1, (checkHolding_ok holding).2, state, of⟩
 
 /-- The account at `pool` is an Orca Whirlpool with active liquidity, and the two vaults are its own. `p` is the ratio
 of its stored root (`Concentrated.ratioOfRoot`) with what the vaults hold less the protocol's fees. -/

@@ -113,11 +113,6 @@ certification of the two-pool `Init` small. -/
 @[inline] def isKey (a b : Pubkey) : Bool :=
   ((a.w0 ^^^ b.w0) ||| (a.w1 ^^^ b.w1) ||| (a.w2 ^^^ b.w2) ||| (a.w3 ^^^ b.w3)) == 0
 
-/-- The program that owns the account is SPL Token or Token-2022. -/
-@[inline] def tokenOwned (account : Fin n) : Query (Fin n) l Bool := do
-  let owner ← readOwner account
-  return either (isKey owner Ids.TOKEN) (isKey owner Ids.TOKEN_2022)
-
 /-- A token account or mint of exactly `base` bytes, or a longer one of Token-2022 whose byte 165 names it as `type_`. -/
 @[inline] def checkShape (account : Fin n) (base : UInt64) (type_ : UInt8) (err : UInt64) : Query (Fin n) l Unit := do
   let size ← Query.size account
@@ -125,6 +120,17 @@ certification of the two-pool `Init` small. -/
   -- byte 0 stands in where there is no byte 165
   let named ← Query.byte account (pick (size > Ext.typeAt) Ext.typeAt 0)
   Query.check (either (size == base) (both new (both (size > Ext.typeAt) (named == type_)))) err
+
+/-- A token account of SPL Token or Token-2022: of 165 bytes, or a longer one of Token-2022 that names itself one. The
+owner is read once for both, since each vault reader holds its own copy of these steps. -/
+@[inline] def checkHolding (vault : Fin n) : Query (Fin n) l Unit := do
+  let owner ← readOwner vault
+  let new := isKey owner Ids.TOKEN_2022
+  Query.check (either (isKey owner Ids.TOKEN) new) errVault
+  let size ← Query.size vault
+  -- byte 0 stands in where there is no byte 165
+  let named ← Query.byte vault (pick (size > Ext.typeAt) Ext.typeAt 0)
+  Query.check (either (size == Tok.accountSize) (both new (both (size > Ext.typeAt) (named == Ext.account)))) errVault
 
 /-- A CPMM pool, checked like `readPool`. A vault is a token account of the program that the pool names for that side,
 SPL Token or Token-2022, and may be longer than 165 bytes. Each side is the vault's amount less the protocol's, the
@@ -140,10 +146,8 @@ fund's and the creator's fees, which the pool holds for them. -/
   Query.check (← Query.same (.account pcVault) (.field pool Cpmm.vault1)) errVault
   Query.check (← Query.same (.owner coinVault) (.field pool Cpmm.program0)) errVault
   Query.check (← Query.same (.owner pcVault) (.field pool Cpmm.program1)) errVault
-  Query.check (← tokenOwned coinVault) errVault
-  Query.check (← tokenOwned pcVault) errVault
-  checkShape coinVault Tok.accountSize Ext.account errVault
-  checkShape pcVault Tok.accountSize Ext.account errVault
+  checkHolding coinVault
+  checkHolding pcVault
   Query.check ((← Query.byte coinVault Tok.state) == 1) errVault
   Query.check ((← Query.byte pcVault Tok.state) == 1) errVault
   Query.check (← Query.same (.field coinVault 0) (.field pool Cpmm.mint0)) errVault
@@ -160,8 +164,7 @@ fund's and the creator's fees, which the pool holds for them. -/
 that the pool names for that side. -/
 @[inline] def checkVault (pool vault : Fin n) (key mint : UInt64) : Query (Fin n) l Unit := do
   Query.check (← Query.same (.account vault) (.field pool key)) errVault
-  Query.check (← tokenOwned vault) errVault
-  checkShape vault Tok.accountSize Ext.account errVault
+  checkHolding vault
   Query.check ((← Query.byte vault Tok.state) == 1) errVault
   Query.check (← Query.same (.field vault 0) (.field pool mint)) errVault
 
