@@ -127,8 +127,15 @@ export function checkHeld(pool, held) {
     }
     return;
   }
-  if (STORED_ROOT[venue]) return;
-  for (const [side, vault] of held.entries()) {
+  if (!STORED_ROOT[venue]) checkVaults(pool, held);
+}
+
+/** Throws unless these are the pool's own two vaults, as the program asks of every pool but a DLMM pool, whose depth is
+ * not read from them and whose vaults it does not look at. */
+export function checkVaults(pool, vaults) {
+  const {address, venue, data} = pool;
+  const wrong = what => { throw new Error(`${what} is not that of the pool ${address}`); };
+  for (const [side, vault] of vaults.entries()) {
     const long = vault.owner === TOKEN_2022 && vault.data.length > 165 && vault.data[165] === 2;
     if (vault.address !== poolAccounts(pool)[side + 1]
       || !(vault.owner === TOKEN_PROGRAM || (vault.owner === TOKEN_2022 && venue !== VENUE.raydiumV4))
@@ -137,6 +144,19 @@ export function checkHeld(pool, held) {
       || unpack('key', vault.data, 0) !== unpack('key', data, MINTS[venue][side])) {
       wrong(side ? 'the second vault' : 'the first vault');
     }
+  }
+}
+
+/** Where each venue's LP mint is asked for and the program it is of; no other venue has one that is read. */
+const LP_PROGRAM = {[VENUE.raydiumV4]: TOKEN_PROGRAM, [VENUE.raydiumCpmm]: TOKEN_PROGRAM, [VENUE.pumpSwap]: TOKEN_2022};
+
+/** Throws unless this is the LP mint that the pool names, initialized and of the program that the pool's venue makes
+ * them with. A venue without an LP mint that a look reads takes none. */
+export function checkLpMint({address, venue, data}, lpMint) {
+  if (!LP_PROGRAM[venue]) return;
+  if (lpMint?.address !== unpack('key', data, POOL[venue].lpMint) || lpMint.owner !== LP_PROGRAM[venue]
+    || lpMint.data.length !== 82 || lpMint.data[45] !== 1) {
+    throw new Error(`the LP mint is not that of the pool ${address}`);
   }
 }
 

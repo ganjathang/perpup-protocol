@@ -131,28 +131,33 @@ fn only_a_stop_of_buying_or_selling_stops_the_look() {
     }
 }
 
+/// Each thing wrong with a PumpSwap pool.
+pub fn wrong() -> Vec<Case> {
+    vec![
+        ("pool owner", |p| p.pool, |a| a.owner = SYSTEM),
+        ("pool discriminator", |p| p.pool, |a| a.data[0] ^= 1),
+        ("base vault key", |p| p.pool, |a| a.data[139] ^= 1),
+        ("quote vault key", |p| p.pool, |a| a.data[171] ^= 1),
+        ("LP key", |p| p.pool, |a| a.data[107] ^= 1),
+        ("vault program", |p| p.coin_vault, |a| a.owner = SYSTEM),
+        ("vault frozen", |p| p.pc_vault, |a| a.data[108] = 2),
+        ("vault mint", |p| p.coin_vault, |a| a.data[0] ^= 1),
+        ("base gone", |p| p.coin_vault, |a| set(&mut a.data, 64, 0)),
+        ("fees above the vault", |p| p.pool, |a| set(&mut a.data, 271, u64::MAX)),
+        ("LP program", |p| p.lp_mint, |a| a.owner = SYSTEM),
+        ("LP length", |p| p.lp_mint, |a| a.data.push(0)),
+        ("LP not initialized", |p| p.lp_mint, |a| a.data[45] = 0),
+    ]
+}
+
 #[test]
 fn each_thing_wrong_with_a_pumpswap_pool_is_refused() {
     let mut w = World::new();
     let p = w.pump("pumpusdc");
     let price = w.init(&p, 3, WORKING).unwrap();
     w.rest();
-    let cases: [(&str, Address, fn(&mut solana_account::Account)); 13] = [
-        ("pool owner", p.pool, |a| a.owner = SYSTEM),
-        ("pool discriminator", p.pool, |a| a.data[0] ^= 1),
-        ("base vault key", p.pool, |a| a.data[139] ^= 1),
-        ("quote vault key", p.pool, |a| a.data[171] ^= 1),
-        ("LP key", p.pool, |a| a.data[107] ^= 1),
-        ("vault program", p.coin_vault, |a| a.owner = SYSTEM),
-        ("vault frozen", p.pc_vault, |a| a.data[108] = 2),
-        ("vault mint", p.coin_vault, |a| a.data[0] ^= 1),
-        ("base gone", p.coin_vault, |a| set(&mut a.data, 64, 0)),
-        ("fees above the vault", p.pool, |a| set(&mut a.data, 271, u64::MAX)),
-        ("LP program", p.lp_mint, |a| a.owner = SYSTEM),
-        ("LP length", p.lp_mint, |a| a.data.push(0)),
-        ("LP not initialized", p.lp_mint, |a| a.data[45] = 0),
-    ];
-    for (name, at, f) in cases {
+    for (name, which, f) in wrong() {
+        let at = which(&p);
         let account = w.svm.get_account(&at).unwrap();
         w.change(at, f);
         assert!(w.refresh(price, &p, None).is_err(), "{name}");

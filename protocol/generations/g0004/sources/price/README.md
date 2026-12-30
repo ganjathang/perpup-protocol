@@ -137,7 +137,9 @@ No size rule and no loss limit is in this program.
 
 `client/instructions/pool-price.mjs` gives from the accounts of one read what a look would store (`poolPrice`), with each
 pool's depth or the reason why there is no price, and says which pools make a source (`routeAllowed`). The harness holds
-it to the stored prices of the recorded pools, to the unit (`harness/tests/price/client.rs`).
+it to the stored prices of the recorded pools, to the unit, and to the program's yes or no for each thing that the
+harness finds or makes wrong with a pool, a base mint or a route (`harness/tests/price/client.rs`). The read holds both
+vaults of every pool but a DLMM pool, and the LP mint of an AMM v4, CPMM or PumpSwap pool.
 
 ## Raydium AMM v4, as read here
 
@@ -212,8 +214,8 @@ From the public IDL (`pump-fun/pump-public-docs`, `idl/pump_amm.json`) and Mainn
 - `GlobalConfig` `ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw`, in the shared place: a look is refused while its
   `disable_flags` (56) stop buying or selling (bit 3 or 4). Creating, depositing and withdrawing stopped do not.
 - A base mint with a `PermanentDelegate` is refused, as beside CPMM: the price is read from the vaults.
-- **Beside a PumpSwap pool the other pool of a hop is a Whirlpool** (error 1015 otherwise): one transaction has room
-  for no other pair built today.
+- **Beside a PumpSwap pool the other pool of a hop is a Whirlpool** (error 1015 otherwise). A SOL / USDC CLMM pool
+  would fit too, but by one byte of a transaction, which is no margin, and SOL has its Whirlpool.
 - An upgrade of PumpSwap's program can change or end the price.
 
 ## Meteora DLMM, as read here
@@ -248,7 +250,7 @@ Mainnet accounts (`harness/fixtures/price_accounts.json`, `clmm.*`):
 
 - `PoolState` is 1,544 bytes. It begins with the same eight bytes as a CPMM pool, the two accounts having the same name:
   the owner tells them apart. Mints at 73 and 105, vaults at 137 and 169, liquidity at 237, the square root of the price
-  of token 1 in token 0 at 253, 64 binary places.
+  at 253, token 1 per token 0, 64 binary places.
 - **Refused:** swaps stopped (bit 4 of the byte at 389); the time at 1,080 not yet past; no active liquidity.
 - The reserve figures are the vaults less the protocol's (309, 317) and the fund's fees (1,064, 1,072). They hold the
   positions' and the limit orders' tokens too, so they say what stands in the pool, not what trades at this price. The

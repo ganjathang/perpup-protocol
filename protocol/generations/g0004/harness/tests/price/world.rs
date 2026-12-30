@@ -66,6 +66,9 @@ pub const ORCA_WHIRLPOOL: u8 = 2;
 pub const PUMP_SWAP: u8 = 3;
 pub const METEORA_DLMM: u8 = 4;
 pub const RAYDIUM_CLMM: u8 = 5;
+
+/// One thing wrong with an account of a pool: its name, which account, and what is done to it.
+pub type Case = (&'static str, fn(&Pool) -> Address, fn(&mut Account));
 pub const PUMPSWAP: Address = Address::from_str_const("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA");
 pub const PUMP_CONFIG: Address = Address::from_str_const("ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw");
 pub const WHIRLPOOL: Address = Address::from_str_const("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");

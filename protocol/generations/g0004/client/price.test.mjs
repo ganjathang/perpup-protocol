@@ -343,7 +343,11 @@ test('a route is a pool against USDC, or one against wSOL with a wSOL / USDC poo
 });
 
 test('a pool that gives no price says why', () => {
-  const usdc = {...pump('pumpusdc'), vaults: pumpVaults('pumpusdc')};
+  // the LP mint of this pool is not recorded: one as the program asks it, at the key that the pool names
+  const lpData = Buffer.alloc(82);
+  lpData[45] = 1;
+  const lpMint = {address: poolAccounts(pump('pumpusdc'))[3], owner: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', data: lpData};
+  const usdc = {...pump('pumpusdc'), vaults: pumpVaults('pumpusdc'), lpMint};
   const request = {baseMint: account('pump.pumpusdc.baseMint'), pool: usdc, config: account('pump.config'), unit: 3,
     time: 1_800_000_000, slot: 1};
   const reason = change => {
@@ -367,6 +371,7 @@ test('a pool that gives no price says why', () => {
   const mint = {...request.baseMint, owner: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb', data: delegated};
   assert.match(poolPrice({...request, baseMint: mint}).reason, /permanent delegate/);
   assert.match(poolPrice({...request, unit: 19}).reason, /unit|range/);
+  assert.match(poolPrice({...request, pool: {...usdc, lpMint: undefined}}).reason, /LP mint/);
 });
 
 test('a CLMM pool takes its vaults, is read from its own root and gives its depth from its active liquidity', () => {
@@ -375,13 +380,15 @@ test('a CLMM pool takes its vaults, is read from its own root and gives its dept
   assert.deepEqual(poolAccounts(pool), [at(''), at('.vault0'), at('.vault1'), null]);
   const wide = from => pool.data.readBigUInt64LE(from) + (pool.data.readBigUInt64LE(from + 8) << 64n);
   assert.equal(quoteDepth(pool, false, []), (wide(237) * wide(253)) >> 64n);
-  const request = {baseMint: account('clmm.solusdc.mint0'), pool, unit: 3, time: 1_800_000_000, slot: 1};
+  const vaults = [0, 1].map(side => account(`clmm.solusdc.vault${side}`));
+  const request = {baseMint: account('clmm.solusdc.mint0'), pool: {...pool, vaults}, unit: 3, time: 1_800_000_000, slot: 1};
+  assert.match(poolPrice({...request, pool}).reason, /not every account/);
   const found = poolPrice(request);
   assert.equal(found.reason, null);
   assert.equal(found.depth, quoteDepth(pool, false, []));
   const stopped = Buffer.from(pool.data);
   stopped[389] |= 16;
-  assert.match(poolPrice({...request, pool: {...pool, data: stopped}}).reason, /closed/);
+  assert.match(poolPrice({...request, pool: {...request.pool, data: stopped}}).reason, /closed/);
   // the first bytes are a CPMM pool's: the owner says which it is
-  assert.match(poolPrice({...request, pool: {...pool, owner: PROGRAM}}).reason, /no pool of venue/);
+  assert.match(poolPrice({...request, pool: {...request.pool, owner: PROGRAM}}).reason, /no pool of venue/);
 });

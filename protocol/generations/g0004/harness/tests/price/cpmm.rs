@@ -151,7 +151,7 @@ fn cpmm_looks_match_the_model() {
 }
 
 /// A base of 6 decimals against USDC at $2 in a CPMM pool.
-fn pool(w: &mut World) -> Pool {
+pub fn pool(w: &mut World) -> Pool {
     let mut r = Reserves::of(1_000_000_000_300, 2_000_000_000_300);
     (r.owed_coin, r.owed_pc) = (300, 300);
     w.cpmm((Address::new_unique(), 6), (USDC, 6), r)
@@ -174,53 +174,53 @@ fn a_cpmm_pool_prices_without_what_it_holds_for_others() {
     }
 }
 
+/// Every word of a CPMM pool and of its accounts that `Init` checks, one wrong at a time.
+pub fn wrong() -> Vec<Case> {
+    vec![
+        ("pool of another program", |p| p.pool, |a| a.owner = Address::new_unique()),
+        ("pool of AMM v4", |p| p.pool, |a| a.owner = RAYDIUM),
+        ("another account of the program", |p| p.pool, |a| a.data[0] ^= 1),
+        ("pool of 636 bytes", |p| p.pool, |a| { a.data.pop(); }),
+        ("pool of 638 bytes", |p| p.pool, |a| a.data.push(0)),
+        ("swaps stopped", |p| p.pool, |a| a.data[329] = 4),
+        ("all stopped", |p| p.pool, |a| a.data[329] = 7),
+        ("not open yet", |p| p.pool, |a| set(&mut a.data, 373, u64::MAX)),
+        ("another vault 0 named", |p| p.pool, |a| a.data[72] ^= 1),
+        ("another vault 1 named", |p| p.pool, |a| a.data[104] ^= 1),
+        ("another program of vault 0", |p| p.pool, |a| a.data[232..264].copy_from_slice(TOKEN_2022.as_ref())),
+        ("another program of vault 1", |p| p.pool, |a| a.data[264..296].copy_from_slice(TOKEN_2022.as_ref())),
+        ("vault frozen", |p| p.pc_vault, |a| a.data[108] = 2),
+        ("vault not initialized", |p| p.coin_vault, |a| a.data[108] = 0),
+        ("vault of 164 bytes", |p| p.coin_vault, |a| { a.data.pop(); }),
+        ("vault of another mint", |p| p.coin_vault, |a| a.data[0] ^= 1),
+        ("other vault of another mint", |p| p.pc_vault, |a| a.data[0] ^= 1),
+        ("another LP mint named", |p| p.pool, |a| a.data[136] ^= 1),
+        ("LP mint not initialized", |p| p.lp_mint, |a| a.data[45] = 0),
+        ("LP mint of Token-2022", |p| p.lp_mint, |a| a.owner = TOKEN_2022),
+        ("LP mint of 83 bytes", |p| p.lp_mint, |a| a.data.push(0)),
+        ("another mint 0 named", |p| p.pool, |a| a.data[168] ^= 1),
+        ("base mint of another program", |p| p.coin_mint, |a| a.owner = Address::new_unique()),
+        ("base mint not initialized", |p| p.coin_mint, |a| a.data[45] = 0),
+        ("classic base mint of 83 bytes", |p| p.coin_mint, |a| a.data.push(0)),
+        ("base decimals differ", |p| p.coin_mint, |a| a.data[44] = 7),
+        ("base decimals of the pool differ", |p| p.pool, |a| a.data[331] = 7),
+        ("quote decimals wrong", |p| p.pool, |a| a.data[332] = 9),
+        ("empty side", |p| p.coin_vault, |a| set(&mut a.data, 64, 0)),
+        ("all held for others", |p| p.coin_vault, |a| set(&mut a.data, 64, 300)),
+        ("more held than there is", |p| p.pool, |a| set(&mut a.data, 405, u64::MAX)),
+        ("the sums wrap a word", |p| p.pool, |a| { set(&mut a.data, 341, u64::MAX); set(&mut a.data, 357, 2) }),
+    ]
+}
+
 #[test]
 fn what_init_refuses_of_a_cpmm_pool() {
     let mut w = World::new();
     let good = pool(&mut w);
     let base = good.coin_mint;
     w.init(&good, 0, WORKING).unwrap();
-    type Break = Box<dyn Fn(&mut World, &Pool)>;
-    let at = |which: fn(&Pool) -> Address, f: fn(&mut solana_account::Account)| -> Break {
-        Box::new(move |w: &mut World, p: &Pool| w.change(which(p), f))
-    };
-    let cases: Vec<(&str, Break)> = vec![
-        ("pool of another program", at(|p| p.pool, |a| a.owner = Address::new_unique())),
-        ("pool of AMM v4", at(|p| p.pool, |a| a.owner = RAYDIUM)),
-        ("another account of the program", at(|p| p.pool, |a| a.data[0] ^= 1)),
-        ("pool of 636 bytes", at(|p| p.pool, |a| { a.data.pop(); })),
-        ("pool of 638 bytes", at(|p| p.pool, |a| a.data.push(0))),
-        ("swaps stopped", at(|p| p.pool, |a| a.data[329] = 4)),
-        ("all stopped", at(|p| p.pool, |a| a.data[329] = 7)),
-        ("not open yet", at(|p| p.pool, |a| set(&mut a.data, 373, u64::MAX))),
-        ("another vault 0 named", at(|p| p.pool, |a| a.data[72] ^= 1)),
-        ("another vault 1 named", at(|p| p.pool, |a| a.data[104] ^= 1)),
-        ("another program of vault 0", at(|p| p.pool, |a| a.data[232..264].copy_from_slice(TOKEN_2022.as_ref()))),
-        ("another program of vault 1", at(|p| p.pool, |a| a.data[264..296].copy_from_slice(TOKEN_2022.as_ref()))),
-        ("vault frozen", at(|p| p.pc_vault, |a| a.data[108] = 2)),
-        ("vault not initialized", at(|p| p.coin_vault, |a| a.data[108] = 0)),
-        ("vault of 164 bytes", at(|p| p.coin_vault, |a| { a.data.pop(); })),
-        ("vault of another mint", at(|p| p.coin_vault, |a| a.data[0] ^= 1)),
-        ("other vault of another mint", at(|p| p.pc_vault, |a| a.data[0] ^= 1)),
-        ("another LP mint named", at(|p| p.pool, |a| a.data[136] ^= 1)),
-        ("LP mint not initialized", at(|p| p.lp_mint, |a| a.data[45] = 0)),
-        ("LP mint of Token-2022", at(|p| p.lp_mint, |a| a.owner = TOKEN_2022)),
-        ("LP mint of 83 bytes", at(|p| p.lp_mint, |a| a.data.push(0))),
-        ("another mint 0 named", at(|p| p.pool, |a| a.data[168] ^= 1)),
-        ("base mint of another program", at(|p| p.coin_mint, |a| a.owner = Address::new_unique())),
-        ("base mint not initialized", at(|p| p.coin_mint, |a| a.data[45] = 0)),
-        ("classic base mint of 83 bytes", at(|p| p.coin_mint, |a| a.data.push(0))),
-        ("base decimals differ", at(|p| p.coin_mint, |a| a.data[44] = 7)),
-        ("base decimals of the pool differ", at(|p| p.pool, |a| a.data[331] = 7)),
-        ("quote decimals wrong", at(|p| p.pool, |a| a.data[332] = 9)),
-        ("empty side", at(|p| p.coin_vault, |a| set(&mut a.data, 64, 0))),
-        ("all held for others", at(|p| p.coin_vault, |a| set(&mut a.data, 64, 300))),
-        ("more held than there is", at(|p| p.pool, |a| set(&mut a.data, 405, u64::MAX))),
-        ("the sums wrap a word", at(|p| p.pool, |a| { set(&mut a.data, 341, u64::MAX); set(&mut a.data, 357, 2) })),
-    ];
-    for (name, breaks) in &cases {
+    for (name, which, f) in wrong() {
         let p = pool(&mut w);
-        breaks(&mut w, &p);
+        w.change(which(&p), f);
         assert!(w.init(&p, 0, WORKING).is_err(), "{name}");
     }
     // deposits and withdrawals stopped do not stop swaps; an open time of now is open
@@ -311,7 +311,7 @@ fn either_side_of_a_cpmm_pool_may_be_usdc_or_wsol() {
 }
 
 /// The base side of a CPMM pool, its mint in the form of Token-2022 with `data`, and the vault and the pool told so.
-fn with_mint(w: &mut World, data: &[u8]) -> Pool {
+pub fn with_mint(w: &mut World, data: &[u8]) -> Pool {
     let p = w.cpmm((Address::new_unique(), 6), (USDC, 6), Reserves::of(1 << 40, 1 << 41));
     let mut data = data.to_vec();
     data[44] = 6;
@@ -325,7 +325,7 @@ fn with_mint(w: &mut World, data: &[u8]) -> Pool {
     p
 }
 
-fn mint_of(name: &str) -> Vec<u8> {
+pub fn mint_of(name: &str) -> Vec<u8> {
     let text = fixture("price_accounts.json")[name]["data"].as_str().unwrap().to_string();
     (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap()).collect()
 }

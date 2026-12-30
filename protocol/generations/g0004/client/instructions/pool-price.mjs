@@ -5,8 +5,8 @@
 // or a keeper does not copy the arithmetic. The harness holds it to the program's stored prices to the unit.
 import {TOKEN_PROGRAM} from '../addresses.mjs';
 import {unpack} from '../bytes.mjs';
-import {MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, activeBin, binAmounts, checkHeld, quoteDepth}
-  from './price.mjs';
+import {MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, WHIRLPOOL_PROGRAM, activeBin, binAmounts,
+  checkHeld, checkLpMint, checkVaults, quoteDepth} from './price.mjs';
 
 const MIN_PRICE = 10_000n;
 const MAX_PRICE = 1_000_000_000_000n;
@@ -81,6 +81,32 @@ function net(pool, owed) {
   });
 }
 
+/** What is held: the amount less each sum owed out of it in turn, 0 where one is more. */
+const heldOf = (amount, ...owed) => owed.reduce((left, sum) => left > sum ? left - sum : 0n, amount);
+
+/** A vault pool's reserve figure of the quote, or a stored-price pool's: what stands in its vaults for itself. A DLMM
+ * pool has none. */
+function quoteReserve(pool, side, sides) {
+  const {venue, data, vaults} = pool;
+  if (venue === VENUE.meteoraDlmm) return 0n;
+  if (venue === VENUE.pumpSwap) {
+    return side === 0 ? sides[0] : u64(vaults[1].data, 64) - u64(data, 271) - u64(data, 279);
+  }
+  if (!STORED_ROOT[venue]) return sides[side];
+  const owed = venue === VENUE.whirlpool ? [[85], [93]] : [[309, 1064], [317, 1072]];
+  return heldOf(u64(vaults[side].data, 64), ...owed[side].map(at => u64(data, at)));
+}
+
+/** The `Oracle` of a Whirlpool with adaptive fees, where the request names one: its own, and its opening time past. */
+function checkOracle({address, data, oracle}, time) {
+  if (!oracle || data.readUInt16LE(41) === data.readUInt16LE(43)) return;
+  if (oracle.owner !== WHIRLPOOL_PROGRAM || oracle.data.length !== 254
+    || oracle.data.subarray(0, 8).toString('hex') !== '8bc283b38cb3e5f4' || key(oracle.data, 8) !== address) {
+    refuse('the account is not the pool\'s Oracle');
+  }
+  if (u64(oracle.data, 40) > time) refuse('the pool is not open yet');
+}
+
 /** The sides of a pool that stores the root of its price, which gives none without active liquidity. */
 function storedRoot({venue, data}) {
   if (u128(data, STORED_ROOT[venue].liquidity) === 0n) refuse('the pool has no active liquidity');
@@ -103,14 +129,11 @@ const SIDES = {
     return storedRoot(pool);
   },
   [VENUE.whirlpool](pool, {time}) {
-    const {oracle} = pool;
-    if (oracle && pool.data.readUInt16LE(41) !== pool.data.readUInt16LE(43) && u64(oracle.data, 40) > time) {
-      refuse('the pool is not open yet');
-    }
+    checkOracle(pool, time);
     return storedRoot(pool);
   },
   [VENUE.pumpSwap](pool, {config}) {
-    if (config?.address !== PUMPSWAP_CONFIG) refuse('PumpSwap\'s configuration was not read');
+    if (config?.address !== PUMPSWAP_CONFIG || !(config.data.length > 56)) refuse('PumpSwap\'s configuration was not read');
     if (config.data[56] & 0x18) refuse('PumpSwap has stopped buying or selling');
     const [base, vault] = pool.vaults.map(account => u64(account.data, 64));
     const owed = u64(pool.data, 271);
@@ -135,17 +158,23 @@ const SIDES = {
   },
 };
 
-/** The sides and the quote depth of one pool, whose quote is `quote`. */
+/** The sides, the quote depth and the quote reserve of one pool, whose quote is `quote`. */
 function read(pool, quote, around) {
   const held = STORED_ROOT[pool.venue] ? [] : pool.venue === VENUE.meteoraDlmm ? [pool.bins] : pool.vaults;
-  if (!held || held.some(account => !account)) refuse('not every account of the pool was read');
+  const vaults = pool.venue === VENUE.meteoraDlmm ? [] : pool.vaults;
+  if ([held, vaults].some(accounts => !accounts || accounts.some(account => !account))) {
+    refuse('not every account of the pool was read');
+  }
   const quoteFirst = pairOf(pool)[0] === quote;
   let depth;
   try {
     checkHeld(pool, held);
+    if (STORED_ROOT[pool.venue]) checkVaults(pool, vaults);
+    checkLpMint(pool, pool.lpMint);
     const sides = SIDES[pool.venue](pool, around);
     depth = quoteDepth(pool, quoteFirst, held);
-    return {quote: sides[quoteFirst ? 0 : 1], other: sides[quoteFirst ? 1 : 0], depth};
+    const at = quoteFirst ? 0 : 1;
+    return {quote: sides[at], other: sides[1 - at], depth, reserve: quoteReserve(pool, at, sides)};
   } catch (error) {
     if (error instanceof Unusable) throw error;
     return refuse(error.message);
@@ -165,6 +194,22 @@ function checkDelegate(data) {
   }
 }
 
+/** The decimals that a pool of reserves names for its side of `mint`; the other venues name none. */
+function namedDecimals({venue, data}, mint) {
+  const side = MINTS[venue].findIndex(at => key(data, at) === mint);
+  if (venue === VENUE.raydiumV4) return Number(u64(data, 32 + 8 * side));
+  return venue === VENUE.raydiumCpmm ? data[331 + side] : undefined;
+}
+
+/** Each pool names the decimals that the program compiles in for its quote, and the hop for wSOL. */
+function checkQuoteDecimals(pool, hop) {
+  const {usdc, wsol} = QUOTE_MINTS;
+  const asked = hop ? [[pool, wsol, 9], [hop, wsol, 9], [hop, usdc, 6]] : [[pool, usdc, 6]];
+  if (asked.some(([of, mint, decimals]) => (namedDecimals(of, mint) ?? decimals) !== decimals)) {
+    refuse('the pool names other decimals than its quote has');
+  }
+}
+
 /** The base mint as `Init` asks it, for the pool that holds the base. Gives its decimals. */
 function decimalsOfBase(mint, pool) {
   const long = mint.data.length > 165 && mint.data[165] === 1;
@@ -177,9 +222,10 @@ function decimalsOfBase(mint, pool) {
     refuse('the token is not of the token program that the pool names');
   }
   const decimals = mint.data[44];
-  const named = pool.venue === VENUE.raydiumV4 ? Number(u64(pool.data, 32 + 8 * side))
-    : pool.venue === VENUE.raydiumCpmm ? pool.data[331 + side] : decimals;
-  if (named !== decimals) refuse('the pool names other decimals than the token has');
+  if ((namedDecimals(pool, mint.address) ?? decimals) !== decimals) {
+    refuse('the pool names other decimals than the token has');
+  }
+  if (decimals > 18) refuse('the token has more decimals than are read');
   return decimals;
 }
 
@@ -188,9 +234,10 @@ function decimalsOfBase(mint, pool) {
  * stores for these pools, and the depth of each pool in raw units of its quote (`quoteDepth`).
  *
  * All accounts are of one read. `baseMint`, `config` and the accounts of a pool are `{address, owner, data}`. `pool` and
- * `hop` are `{address, venue, owner, data}` with `vaults` (the two, for a pool with reserves), `bins` (the bin array of a
- * DLMM pool) and, only to know whether a new price account can be opened, `oracle` (of a Whirlpool with adaptive fees).
- * `config` is PumpSwap's, for one of its pools. `time` and `slot` are the cluster's at that read.
+ * `hop` are `{address, venue, owner, data}` with `vaults` (the two, of every pool but a DLMM pool), `lpMint` (of an AMM
+ * v4, CPMM or PumpSwap pool), `bins` (the bin array of a DLMM pool) and, only to know whether a new price account can be
+ * opened, `oracle` (of a Whirlpool with adaptive fees). `config` is PumpSwap's, for one of its pools. `time` and `slot`
+ * are the cluster's at that read.
  *
  * Gives `{price, depth, hopDepth, reason: null}`, or `{price: null, reason}` where the program would take no price. A
  * least depth of a price account is not looked at here: compare it with the depths.
@@ -205,12 +252,15 @@ export function poolPrice({baseMint, pool, hop, config, unit, time, slot}) {
     const around = {config, time: BigInt(time), slot: BigInt(slot)};
     const first = read(pool, quote, around);
     const second = hop && read(hop, QUOTE_MINTS.usdc, around);
+    checkQuoteDecimals(pool, hop);
     const exponent = decimalsOfBase(baseMint, pool) + unit;
     if (!(unit >= -9 && unit <= 18 && exponent >= 0 && exponent <= 19)) refuse('the unit does not fit the token');
     let price = first.quote * 10n ** BigInt(exponent) / first.other;
     if (second) {
       if (price >= WORD) refuse('the price is outside the range that is published');
       price = price * second.quote / second.other;
+      // the look states the first pool's reserve in USDC at the hop's price, in one word
+      if (first.reserve * second.quote / second.other >= WORD) refuse('the reserve is too large to be stated in USDC');
     }
     if (price < MIN_PRICE || price > MAX_PRICE) refuse('the price is outside the range that is published: another unit');
     return {price, depth: first.depth, hopDepth: second?.depth, reason: null};

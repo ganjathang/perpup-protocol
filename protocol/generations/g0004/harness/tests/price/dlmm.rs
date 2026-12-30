@@ -7,12 +7,12 @@ use solana_address::Address;
 
 const SYSTEM: Address = Address::from_str_const("11111111111111111111111111111111");
 
-fn active(w: &World, p: &Pool) -> i32 {
+pub fn active(w: &World, p: &Pool) -> i32 {
     i32::from_le_bytes(w.data(p.pool)[76..80].try_into().unwrap())
 }
 
 /// Where bin `id` stands in its array.
-fn place(id: i32) -> usize {
+pub fn place(id: i32) -> usize {
     56 + 144 * id.rem_euclid(70) as usize
 }
 
@@ -122,6 +122,21 @@ fn the_depth_is_the_active_bin_and_its_neighbour_on_the_quote_side_within_the_ar
     }
 }
 
+/// Each thing wrong with a DLMM pool and its bin array, which `lp_mint` names.
+pub fn wrong() -> Vec<Case> {
+    vec![
+        ("pool owner", |p| p.pool, |a| a.owner = SYSTEM),
+        ("pool discriminator", |p| p.pool, |a| a.data[0] ^= 1),
+        ("pool length", |p| p.pool, |a| a.data.push(0)),
+        ("disabled", |p| p.pool, |a| a.data[82] = 1),
+        ("array owner", |p| p.lp_mint, |a| a.owner = SYSTEM),
+        ("array discriminator", |p| p.lp_mint, |a| a.data[0] ^= 1),
+        ("array length", |p| p.lp_mint, |a| a.data.push(0)),
+        ("array of another pool", |p| p.lp_mint, |a| a.data[24] ^= 1),
+        ("array of another index", |p| p.lp_mint, |a| a.data[8] ^= 1),
+    ]
+}
+
 #[test]
 fn each_thing_wrong_with_a_dlmm_pool_is_refused() {
     let mut w = World::new();
@@ -131,18 +146,8 @@ fn each_thing_wrong_with_a_dlmm_pool_is_refused() {
     let here = place(active(&w, &p));
     let empty = w.data(p.lp_mint);
     assert!(word(&empty, here) | word(&empty, here + 8) != 0);
-    let cases: [(&str, Address, fn(&mut solana_account::Account)); 9] = [
-        ("pool owner", p.pool, |a| a.owner = SYSTEM),
-        ("pool discriminator", p.pool, |a| a.data[0] ^= 1),
-        ("pool length", p.pool, |a| a.data.push(0)),
-        ("disabled", p.pool, |a| a.data[82] = 1),
-        ("array owner", p.lp_mint, |a| a.owner = SYSTEM),
-        ("array discriminator", p.lp_mint, |a| a.data[0] ^= 1),
-        ("array length", p.lp_mint, |a| a.data.push(0)),
-        ("array of another pool", p.lp_mint, |a| a.data[24] ^= 1),
-        ("array of another index", p.lp_mint, |a| a.data[8] ^= 1),
-    ];
-    for (name, at, f) in cases {
+    for (name, which, f) in wrong() {
+        let at = which(&p);
         let account = w.svm.get_account(&at).unwrap();
         w.change(at, f);
         assert!(w.refresh(price, &p, None).is_err(), "{name}");

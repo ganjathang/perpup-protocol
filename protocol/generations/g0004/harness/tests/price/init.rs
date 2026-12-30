@@ -81,8 +81,36 @@ fn a_real_hop_through_wsol() {
 }
 
 /// A base of 6 decimals against USDC at $2.
-fn pool(w: &mut World) -> Pool {
+pub fn pool(w: &mut World) -> Pool {
     w.pool((Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000_000, 2_000_000_000_000))
+}
+
+/// Every word of an AMM v4 pool and of its accounts that `Init` checks, one wrong at a time.
+pub fn wrong() -> Vec<Case> {
+    vec![
+        ("pool of another program", |p| p.pool, |a| a.owner = Address::new_unique()),
+        ("pool not initialized", |p| p.pool, |a| a.data[0] = 0),
+        ("pool that may keep orders", |p| p.pool, |a| a.data[0] = 1),
+        ("pool disabled", |p| p.pool, |a| a.data[0] = 2),
+        ("pool waiting, not open", |p| p.pool, |a| { a.data[0] = 7; set(&mut a.data, 224, u64::MAX) }),
+        ("pool of 753 bytes", |p| p.pool, |a| a.data.push(0)),
+        ("another coin vault named", |p| p.pool, |a| a.data[336] ^= 1),
+        ("another pc vault named", |p| p.pool, |a| a.data[368] ^= 1),
+        ("vault not the token program's", |p| p.coin_vault, |a| a.owner = Address::new_unique()),
+        ("vault frozen", |p| p.pc_vault, |a| a.data[108] = 2),
+        ("vault of another mint", |p| p.coin_vault, |a| a.data[0] ^= 1),
+        ("another LP mint named", |p| p.pool, |a| a.data[464] ^= 1),
+        ("LP mint not initialized", |p| p.lp_mint, |a| a.data[45] = 0),
+        ("LP mint not the token program's", |p| p.lp_mint, |a| a.owner = Address::new_unique()),
+        ("base mint not the token program's", |p| p.coin_mint, |a| a.owner = Address::new_unique()),
+        ("base mint not initialized", |p| p.coin_mint, |a| a.data[45] = 0),
+        ("base decimals differ", |p| p.coin_mint, |a| a.data[44] = 7),
+        ("quote decimals wrong", |p| p.pool, |a| set(&mut a.data, 40, 9)),
+        ("empty side", |p| p.coin_vault, |a| set(&mut a.data, 64, 0)),
+        ("all owed", |p| p.pool, |a| set(&mut a.data, 200, u64::MAX)),
+        ("price below the range", |p| p.pc_vault, |a| set(&mut a.data, 64, 1_000)),
+        ("price above the range", |p| p.coin_vault, |a| set(&mut a.data, 64, 1)),
+    ]
 }
 
 #[test]
@@ -92,37 +120,9 @@ fn what_init_refuses() {
     let base = good.coin_mint;
     w.init(&good, 0, WORKING).unwrap();
     // every word of the pool and of its accounts that Init checks
-    type Break = Box<dyn Fn(&mut World, &Pool)>;
-    let at = |which: fn(&Pool) -> Address, f: fn(&mut solana_account::Account)| -> Break {
-        Box::new(move |w: &mut World, p: &Pool| w.change(which(p), f))
-    };
-    let cases: Vec<(&str, Break)> = vec![
-        ("pool of another program", at(|p| p.pool, |a| a.owner = Address::new_unique())),
-        ("pool not initialized", at(|p| p.pool, |a| a.data[0] = 0)),
-        ("pool that may keep orders", at(|p| p.pool, |a| a.data[0] = 1)),
-        ("pool disabled", at(|p| p.pool, |a| a.data[0] = 2)),
-        ("pool waiting, not open", at(|p| p.pool, |a| { a.data[0] = 7; set(&mut a.data, 224, u64::MAX) })),
-        ("pool of 753 bytes", at(|p| p.pool, |a| a.data.push(0))),
-        ("another coin vault named", at(|p| p.pool, |a| a.data[336] ^= 1)),
-        ("another pc vault named", at(|p| p.pool, |a| a.data[368] ^= 1)),
-        ("vault not the token program's", at(|p| p.coin_vault, |a| a.owner = Address::new_unique())),
-        ("vault frozen", at(|p| p.pc_vault, |a| a.data[108] = 2)),
-        ("vault of another mint", at(|p| p.coin_vault, |a| a.data[0] ^= 1)),
-        ("another LP mint named", at(|p| p.pool, |a| a.data[464] ^= 1)),
-        ("LP mint not initialized", at(|p| p.lp_mint, |a| a.data[45] = 0)),
-        ("LP mint not the token program's", at(|p| p.lp_mint, |a| a.owner = Address::new_unique())),
-        ("base mint not the token program's", at(|p| p.coin_mint, |a| a.owner = Address::new_unique())),
-        ("base mint not initialized", at(|p| p.coin_mint, |a| a.data[45] = 0)),
-        ("base decimals differ", at(|p| p.coin_mint, |a| a.data[44] = 7)),
-        ("quote decimals wrong", at(|p| p.pool, |a| set(&mut a.data, 40, 9))),
-        ("empty side", at(|p| p.coin_vault, |a| set(&mut a.data, 64, 0))),
-        ("all owed", at(|p| p.pool, |a| set(&mut a.data, 200, u64::MAX))),
-        ("price below the range", at(|p| p.pc_vault, |a| set(&mut a.data, 64, 1_000))),
-        ("price above the range", at(|p| p.coin_vault, |a| set(&mut a.data, 64, 1))),
-    ];
-    for (name, breaks) in &cases {
+    for (name, which, f) in wrong() {
         let p = pool(&mut w);
-        breaks(&mut w, &p);
+        w.change(which(&p), f);
         assert!(w.init(&p, 0, WORKING).is_err(), "{name}");
     }
     // the quote side must be USDC, the base mint one of the two sides

@@ -67,29 +67,34 @@ fn the_depth_is_what_the_active_liquidity_gives() {
     assert!(w.init_deep(&p, None, 3, (k + 1, 0)).is_err());
 }
 
+/// Each thing wrong with a CLMM pool.
+pub fn wrong() -> Vec<Case> {
+    vec![
+        ("pool owner", |p| p.pool, |a| a.owner = SYSTEM),
+        ("pool size", |p| p.pool, |a| a.data.push(0)),
+        ("pool discriminator", |p| p.pool, |a| a.data[0] ^= 1),
+        ("swaps stopped", |p| p.pool, |a| a.data[389] |= 16),
+        ("not open", |p| p.pool, |a| set(&mut a.data, 1080, u64::MAX >> 1)),
+        ("no liquidity", |p| p.pool, |a| a.data[237..253].fill(0)),
+        ("root below the range", |p| p.pool, |a| a.data[253..269].copy_from_slice(&0xffff_ffffu128.to_le_bytes())),
+        ("vault 0 key", |p| p.pool, |a| a.data[137] ^= 1),
+        ("vault 1 key", |p| p.pool, |a| a.data[169] ^= 1),
+        ("vault program", |p| p.coin_vault, |a| a.owner = SYSTEM),
+        ("vault length", |p| p.pc_vault, |a| a.data.push(0)),
+        ("vault frozen", |p| p.pc_vault, |a| a.data[108] = 2),
+        ("vault mint", |p| p.coin_vault, |a| a.data[0] ^= 1),
+        ("mint of the pool", |p| p.pool, |a| a.data[105] ^= 1),
+    ]
+}
+
 #[test]
 fn each_thing_wrong_with_a_clmm_pool_is_refused() {
     let mut w = World::new();
     let p = w.clmm("solusdc", SYSTEM);
     let price = w.init(&p, 3, WORKING).unwrap();
     w.rest();
-    let cases: [(&str, Address, fn(&mut solana_account::Account)); 14] = [
-        ("pool owner", p.pool, |a| a.owner = SYSTEM),
-        ("pool size", p.pool, |a| a.data.push(0)),
-        ("pool discriminator", p.pool, |a| a.data[0] ^= 1),
-        ("swaps stopped", p.pool, |a| a.data[389] |= 16),
-        ("not open", p.pool, |a| set(&mut a.data, 1080, u64::MAX >> 1)),
-        ("no liquidity", p.pool, |a| a.data[237..253].fill(0)),
-        ("root below the range", p.pool, |a| a.data[253..269].copy_from_slice(&0xffff_ffffu128.to_le_bytes())),
-        ("vault 0 key", p.pool, |a| a.data[137] ^= 1),
-        ("vault 1 key", p.pool, |a| a.data[169] ^= 1),
-        ("vault program", p.coin_vault, |a| a.owner = SYSTEM),
-        ("vault length", p.pc_vault, |a| a.data.push(0)),
-        ("vault frozen", p.pc_vault, |a| a.data[108] = 2),
-        ("vault mint", p.coin_vault, |a| a.data[0] ^= 1),
-        ("mint of the pool", p.pool, |a| a.data[105] ^= 1),
-    ];
-    for (name, at, f) in cases {
+    for (name, which, f) in wrong() {
+        let at = which(&p);
         let account = w.svm.get_account(&at).unwrap();
         w.change(at, f);
         assert!(w.refresh(price, &p, None).is_err(), "{name}");

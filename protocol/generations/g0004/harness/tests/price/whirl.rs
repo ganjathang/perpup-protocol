@@ -59,6 +59,17 @@ fn a_real_whirlpool_in_either_token_order() {
     println!("[price] two Whirlpools RefreshHop: {} CU, {} bytes", w.units, w.bytes);
 }
 
+/// Each thing wrong with the `Oracle` of a Whirlpool with adaptive fees.
+pub fn wrong_oracle() -> [(&'static str, fn(&mut solana_account::Account)); 5] {
+    [
+        ("owner", |a| a.owner = SYSTEM),
+        ("size", |a| a.data.push(0)),
+        ("discriminator", |a| a.data[0] ^= 1),
+        ("pool", |a| a.data[8] ^= 1),
+        ("enabled later", |a| set(&mut a.data, 40, u64::MAX >> 1)),
+    ]
+}
+
 #[test]
 fn a_whirlpool_with_adaptive_fees_names_its_oracle_at_init() {
     let mut w = World::new();
@@ -75,14 +86,7 @@ fn a_whirlpool_with_adaptive_fees_names_its_oracle_at_init() {
     let without = Pool { lp_mint: SYSTEM, ..trump };
     assert!(w.init(&without, 0, WORKING).is_err(), "no Oracle");
     let account = w.svm.get_account(&oracle).unwrap();
-    let cases: [(&str, fn(&mut solana_account::Account)); 5] = [
-        ("owner", |a| a.owner = SYSTEM),
-        ("size", |a| a.data.push(0)),
-        ("discriminator", |a| a.data[0] ^= 1),
-        ("pool", |a| a.data[8] ^= 1),
-        ("enabled later", |a| set(&mut a.data, 40, u64::MAX >> 1)),
-    ];
-    for (name, f) in cases {
+    for (name, f) in wrong_oracle() {
         w.change(oracle, f);
         assert!(w.init(&trump, 0, WORKING).is_err(), "{name}");
         w.svm.set_account(oracle, account.clone()).unwrap();
@@ -92,27 +96,32 @@ fn a_whirlpool_with_adaptive_fees_names_its_oracle_at_init() {
     w.init(&trump, 0, WORKING).unwrap();
 }
 
+/// Each thing wrong with a Whirlpool.
+pub fn wrong() -> Vec<Case> {
+    vec![
+        ("pool owner", |p| p.pool, |a| a.owner = SYSTEM),
+        ("pool size", |p| p.pool, |a| a.data.push(0)),
+        ("pool discriminator", |p| p.pool, |a| a.data[0] ^= 1),
+        ("no liquidity", |p| p.pool, |a| a.data[49..65].fill(0)),
+        ("root below the range", |p| p.pool, |a| a.data[65..81].copy_from_slice(&0xffff_ffffu128.to_le_bytes())),
+        ("root above the range", |p| p.pool, |a| a.data[65..81].copy_from_slice(&(1u128 << 96).to_le_bytes())),
+        ("vault A key", |p| p.pool, |a| a.data[133] ^= 1),
+        ("vault B key", |p| p.pool, |a| a.data[213] ^= 1),
+        ("vault program", |p| p.coin_vault, |a| a.owner = SYSTEM),
+        ("vault length", |p| p.pc_vault, |a| a.data.push(0)),
+        ("vault frozen", |p| p.pc_vault, |a| a.data[108] = 2),
+        ("vault mint", |p| p.coin_vault, |a| a.data[0] ^= 1),
+    ]
+}
+
 #[test]
 fn each_thing_wrong_with_a_whirlpool_is_refused() {
     let mut w = World::new();
     let p = w.whirl("solusdc", SYSTEM);
     let price = w.init(&p, 0, WORKING).unwrap();
     w.rest();
-    let cases: [(&str, Address, fn(&mut solana_account::Account)); 12] = [
-        ("pool owner", p.pool, |a| a.owner = SYSTEM),
-        ("pool size", p.pool, |a| a.data.push(0)),
-        ("pool discriminator", p.pool, |a| a.data[0] ^= 1),
-        ("no liquidity", p.pool, |a| a.data[49..65].fill(0)),
-        ("root below the range", p.pool, |a| a.data[65..81].copy_from_slice(&0xffff_ffffu128.to_le_bytes())),
-        ("root above the range", p.pool, |a| a.data[65..81].copy_from_slice(&(1u128 << 96).to_le_bytes())),
-        ("vault A key", p.pool, |a| a.data[133] ^= 1),
-        ("vault B key", p.pool, |a| a.data[213] ^= 1),
-        ("vault program", p.coin_vault, |a| a.owner = SYSTEM),
-        ("vault length", p.pc_vault, |a| a.data.push(0)),
-        ("vault frozen", p.pc_vault, |a| a.data[108] = 2),
-        ("vault mint", p.coin_vault, |a| a.data[0] ^= 1),
-    ];
-    for (name, at, f) in cases {
+    for (name, which, f) in wrong() {
+        let at = which(&p);
         let account = w.svm.get_account(&at).unwrap();
         w.change(at, f);
         assert!(w.refresh(price, &p, None).is_err(), "{name}");
