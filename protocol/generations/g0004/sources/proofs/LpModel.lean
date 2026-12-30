@@ -1656,8 +1656,11 @@ theorem dry_redemption {s : State} {r : Request} (hq : s.quote = 0) (some : s.eq
   have z : burnedFor s r = 0 := by unfold burnedFor; rw [hq]; exact no_quote_no_burn some
   simp [executeRedemption, redeemReturns, z]
 
-/-- **While enough is free a redemption is paid in full:** every share ends, for its whole part of the equity
-    at the worse of mark and look, less the exit fee. -/
+/-- **While enough is free the amounts are those of a redemption in full:** the shares to burn are all that were asked for, and
+    the payment is their whole part of the equity at the worse of mark and look, less the exit fee. The one premise is that
+    `quote` covers them at the mark. The statement is about these two amounts and does not say that the execution goes
+    through: the signed limits can still return the request, and so does a pool that has equity at the mark and nothing at
+    the look. -/
 theorem full_redemption {s : State} {r : Request} (enough : r.amount * s.equity ≤ s.quote * s.supply) :
     burnedFor s r = r.amount
       ∧ paymentFor s r = r.amount * s.worth / s.supply - feeOf (r.amount * s.worth / s.supply) r.amount s.supply := by
@@ -1750,7 +1753,10 @@ theorem forfeit_bounded {s : State} {r : Request} (h : redeemReturns s r = false
 /-- **Whoever holds every share gets all that the pool is worth, and not the buffer.** With the pool's money free
     and an execution that does not return the request, the last holder is paid the whole equity at the worse of mark and look,
     no share remains, and the buffer pot of the market is as before. A pool without a position moves nowhere up to the look
-    and pays the whole equity. -/
+    and pays the whole equity. The premises: the request is for every share, there are shares, the whole equity is free
+    (`money`), and the execution is accepted (`goes`). While anything is open in the market a reserve above zero stays, so a
+    pool with equity meets `money` only when nothing is open: the statement says nothing of a pool with equity that holds
+    a position. -/
 theorem last_holder {s : State} {r : Request} (all : r.amount = s.supply)
     (shares : 0 < s.supply) (money : s.equity ≤ s.quote) (goes : redeemReturns s r = false) (qo so : Bool) :
     paymentFor s r = s.worth ∧ (s.fall ≤ s.profit → s.worth = s.equity) ∧ (executeRedemption s r qo so).supply = 0
