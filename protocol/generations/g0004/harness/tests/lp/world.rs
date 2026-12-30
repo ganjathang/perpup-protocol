@@ -398,13 +398,13 @@ impl World {
     }
     #[track_caller]
     fn trade(&mut self, p: &Pool, user: &str, buys: bool, only_reduces: bool, quantity: u64) {
-        // a fill adds to the pool unless the pool holds the side that the taker trades against
-        if !self.position(p, p.portfolio).is_some_and(|l| l.raw > 0 && (l.side == 1) == buys) { self.checked(p); }
+        // every fill behind the check of its slot: an adding one needs it, a reducing one takes its look
+        self.checked(p);
         for k in [p.portfolio, portfolio_of(user)] { self.refresh(p, k); }
         let trade = self.ix_trade(p, user, buys, only_reduces, quantity);
         self.must(&[compute_limit(1_400_000), trade], &[&wallet(user)]);
     }
-    /// The matcher's `CheckMark`, which a fill that adds needs in its slot.
+    /// The matcher's `CheckMark`, which a fill that adds needs in its slot, and a reducing one after a recent look.
     fn ix_check(&self, p: &Pool) -> Instruction {
         Instruction { program_id: matcher_program(), data: vec![3], accounts: vec![w(p.matcher), r(p.portfolio), r(p.market), r(p.adapter), r(p.price())] }
     }

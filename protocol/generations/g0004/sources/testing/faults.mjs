@@ -21,7 +21,8 @@ const named = '(← add (← loadU64 c Crv.reserve) extra)';
     modules of the pool's shares: none of them imports `Graduate` or `Reserve`, so a fault there compiles it and `Program`
     alone. */
 const MODULES = { Curve: ['Open', 'Handover', 'Finalize', 'Program'], Wrapper: ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
-  'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'], Price: ['Math', 'Program'] };
+  'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'], Price: ['Math', 'Program'],
+  Matcher: ['Policy', 'Layout', 'Program'] };
 
 /** The tests of `harness/tests/<suite>.rs` that have to refuse or catch a fault, as `<suite>:<test>`. */
 const GRADUATION = 'graduation:faulty_wrappers_cannot_graduate';
@@ -31,6 +32,8 @@ const SHARES = 'lp:faulty_share_accounting_is_caught';
 const SEARCH = 'lp:the_search_sees_a_deposit_that_costs_the_others';
 const READERS = 'price:faulty_readers_are_caught';
 const OPENINGS = 'signed:faulty_openings_are_caught';
+const REDUCING = 'matcher:faulty_reducing_rules_are_caught';
+const inMatcher = (module, change) => ({ tests: [REDUCING], program: 'Matcher', module, change });
 /** One check of the price account that a curve opens on, left out. */
 const atOpening = line => ({ tests: [OPENINGS], program: 'Curve', module: 'Open', change: [line, 'pure ()'] });
 const inPrice = change => ({ tests: [READERS], program: 'Price', module: 'Program', change });
@@ -128,6 +131,12 @@ export const FAULTS = {
   depth: inPrice(['Query.Scalar.require (deepPool p ((s.state >>> 8) &&& 0xFF) s.unitWord) errDepth', 'Query.Scalar.require true errDepth']),
   depth_zero: inPrice(['Query.check (both ((head >>> 32) &&& 0xFF == 0) ((head >>> 40) &&& 0xFF == 0)) errParams',
     'Query.check true errParams']),
+  // the rule for a fill that reduces the pool: the wait, the worse of the two prices, the window and its own slot
+  look_wait: inMatcher('Policy', ['Scalar.require (!less || a.oldPrice != 0 || a.lookNow != 0 || a.lookRecent == 0) errLookNeeded',
+    'Scalar.require true errLookNeeded']),
+  look_worse: inMatcher('Policy', ['let away := Math.select64 (now != 0) (against mark look takerBuys) 0', 'let away := (0 : UInt64)']),
+  look_window: inMatcher('Program', ['slot - r.lookSlot <= Policy.LOOK_WAIT_SLOTS', 'slot - r.lookSlot < Policy.LOOK_WAIT_SLOTS']),
+  look_slot: inMatcher('Program', ['Math.select64 (r.lookSlot == slot) 1 0', 'Math.select64 (r.lookSlot != 0) 1 0']),
 };
 
 export const fileOf = name => FAULTS[name].module ?? 'Graduate';
@@ -143,6 +152,7 @@ export function apply(source, name) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const [name, directory] = process.argv.slice(2);
   if (!name) process.stdout.write(`${Object.keys(FAULTS).join('\n')}\n`);
+  else if (name === '--program') process.stdout.write(`${programOf(directory)}\n`);
   else {
     const [program, module] = [programOf(name), fileOf(name)];
     const file = join(directory, program, `${module}.lean`);

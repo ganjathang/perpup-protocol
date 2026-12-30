@@ -96,7 +96,8 @@ def gapOf (c : Checking) (away : UInt64) : UInt64 :=
 theorem check_computed (time : UInt64) (c : Checking) (slot : UInt64) (r : Recorded)
     (h : ((checkHandler time).compute c slot).eval = .ok r) :
     ∃ away, (distanceBps c.mark c.follower).eval = .ok away ∧
-      r = ⟨if Good c slot time then slot else 0, if Good c slot time then c.mark else 0, gapOf c away⟩ := by
+      r = ⟨if Good c slot time then slot else 0, if Good c slot time then c.mark else 0, gapOf c away,
+        if c.kind = 2 then 0 else c.spot, if c.kind = 2 then 0 else c.look >>> 16⟩ := by
   unfold checkHandler at h
   dsimp only at h
   obtain ⟨away, far, h⟩ := Scalar.eval_ok_bind.mp h
@@ -214,7 +215,8 @@ theorem kind_two (b : UInt8) : b.toUInt64 = 2 ↔ b = 2 := by
 def seenBy (d : Attempt PerpUpG0004.Matcher.entry 3 5) : Checking :=
   ⟨(marketOf d).markPrice, (marketOf d).lastOracleSlot, (adapterOf d).basePrice, (adapterOf d).baseTime,
     (byteArrayRead (d.c.acctOrEmpty (d.key 4)).data Price.kind.toNat).toUInt64, priceWord d Price.run &&& 0xFFFFFFFF,
-    priceWord d Price.mark, priceWord d Price.look, priceWord d Price.settled, (ctxOf d).halfSpread⟩
+    priceWord d Price.mark, priceWord d Price.look, priceWord d Price.settled, (ctxOf d).halfSpread,
+    priceWord d Price.spot⟩
 
 theorem good_iff (d : Attempt PerpUpG0004.Matcher.entry 3 5) :
     Good (seenBy d) d.c.slot d.c.unixTimestamp ↔ Checked d := by
@@ -224,15 +226,22 @@ theorem good_iff (d : Attempt PerpUpG0004.Matcher.entry 3 5) :
   exact ⟨fun ⟨⟨a, b, c⟩, e, f, g⟩ => ⟨a, c, b, e, f, g⟩, fun h => ⟨⟨h.slot, h.price, h.mark⟩, h.look, h.settled, h.young⟩⟩
 
 /-- **What an accepted `CheckMark` writes.** Its accounts are the pool's (`Bound`). It writes the slot of the clock and the
-mark of that market where the mark is `Checked`, and 0 and 0 where it is not, and the distance; everything else in the
-context stays, so do all other accounts, and it calls no program. -/
+mark of that market where the mark is `Checked`, and 0 and 0 where it is not, the distance, and in either case the price
+and the slot of the price account's last look (0 and 0 for a Pyth price); everything else in the context stays, so do all
+other accounts, and it calls no program. -/
 theorem check_records (d : Attempt PerpUpG0004.Matcher.entry 3 5) (ok : d.ok) :
     Bound d ∧ (∃ gap, ((marketOf d).markPrice.toNat ≤ MAX_PRICE.toNat → (priceWord d Price.mark).toNat ≤ MAX_PRICE.toNat →
         gap.toNat < 2 ^ 63) ∧
       ((Checked d ∧ Context.readBytes (d.account 0 (R := ByteArray) id).new.data =
-          { ctxOf d with checkSlot := d.c.slot, checkMark := (marketOf d).markPrice, checkGap := gap }) ∨
+          { ctxOf d with
+              checkSlot := d.c.slot, checkMark := (marketOf d).markPrice, checkGap := gap,
+              lookPrice := if isPyth d then 0 else priceWord d Price.spot,
+              lookSlot := if isPyth d then 0 else priceWord d Price.look >>> 16 }) ∨
         (¬ Checked d ∧ Context.readBytes (d.account 0 (R := ByteArray) id).new.data =
-          { ctxOf d with checkSlot := 0, checkMark := 0, checkGap := gap }))) ∧
+          { ctxOf d with
+              checkSlot := 0, checkMark := 0, checkGap := gap,
+              lookPrice := if isPyth d then 0 else priceWord d Price.spot,
+              lookSlot := if isPyth d then 0 else priceWord d Price.look >>> 16 }))) ∧
       (d.account 0 (R := ByteArray) id).OnlyDataChanges ∧ d.OnlyChanges [d.key 0] ∧ d.calls = [] := by
   obtain ⟨count, ran⟩ := ran_timed d _ table check_row ok (by decide) unique
   obtain ⟨_, _, specs, v, new, read, computed⟩ :=
@@ -257,10 +266,12 @@ theorem check_records (d : Attempt PerpUpG0004.Matcher.entry 3 5) (ok : d.ok) :
     obtain ⟨i, rfl⟩ := List.mem_ofFn.mp member
     exact List.mem_singleton.mpr rfl
   have bytes : (d.account 0 (R := ByteArray) id).new.data = applyWordsBytes (d.c.acctOrEmpty (d.key 0)).data
-      (Context.set [.checkSlot new'.slot, .checkMark new'.mark, .checkGap new'.gap]).words :=
+      (Context.set [.checkSlot new'.slot, .checkMark new'.mark, .checkGap new'.gap, .lookPrice new'.lookPrice,
+        .lookSlot new'.lookSlot]).words :=
     (congrArg ChainAcct.data data).trans (afterWrites_data _ _)
   have fields := Context.readBytes_set (d.c.acctOrEmpty (d.key 0)).data
-    [.checkSlot new'.slot, .checkMark new'.mark, .checkGap new'.gap] (Nat.le_of_eq record.2.symm)
+    [.checkSlot new'.slot, .checkMark new'.mark, .checkGap new'.gap, .lookPrice new'.lookPrice,
+      .lookSlot new'.lookSlot] (Nat.le_of_eq record.2.symm)
   rw [← bytes] at fields
   simp only [List.foldl_cons, List.foldl_nil, Context.Put.apply] at fields
   unfold checkHandler at read
@@ -293,12 +304,16 @@ theorem check_records (d : Attempt PerpUpG0004.Matcher.entry 3 5) (ok : d.ok) :
     by_cases good : Checked d
     · refine .inl ⟨good, ?_⟩
       have yes := (good_iff d).mpr good
+      have pyth : (seenBy d).kind = 2 ↔ isPyth d := kind_two _
       rw [is, ite_eq_left yes, ite_eq_left yes]
-      rfl
+      simp only [pyth]
+      try rfl
     · refine .inr ⟨good, ?_⟩
       have no := mt (good_iff d).mp good
+      have pyth : (seenBy d).kind = 2 ↔ isPyth d := kind_two _
       rw [is, ite_eq_right no, ite_eq_right no]
-      rfl
+      simp only [pyth]
+      try rfl
 
 /-! ### Over a history -/
 
@@ -390,7 +405,7 @@ theorem step_holds {dep : Deployment} (is : dep.entrypoint = PerpUpG0004.Matcher
   · have call := Attempt.ofStepAt step ⟨some_, op⟩ (Nat.le_of_eq count.symm)
     rw [is] at call
     obtain ⟨d, at_, -, -, -, -, ok, to, -⟩ := call
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, none, _, only, others⟩ := init_accepted d ok
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, none, _, _, _, only, others⟩ := init_accepted d ok
     by_cases here : k = d.key 0
     · have now := changed_committed d ok only
       rw [to, at_, ← here] at now

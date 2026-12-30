@@ -58,6 +58,10 @@ abbrev WARM_SAMPLES : UInt64 := 8
 
 /-- A fill that adds without a check of this slot and of the mark it is offered at. -/
 abbrev errMarkNotChecked : UInt64 := 1701
+/-- A fill that reduces the pool without a look of this slot, where the last recorded look is recent. -/
+abbrev errLookNeeded : UInt64 := 1702
+/-- For how many slots after a recorded look a fill that reduces the pool waits for a look of its own slot. -/
+abbrev LOOK_WAIT_SLOTS : UInt64 := 150
 
 /-- The half-spread of a fill that adds: the base and the distance of the price source from the mark, both in basis
 points. It is refused where that is wider than Core's band. -/
@@ -72,6 +76,9 @@ structure Ask where
   (takerBuys oldPrice makerSide qty mark bandBps makerContracts : UInt64)
   /- 1 if `CheckMark` accepted this mark in this slot, and the distance it recorded. -/
   (checked gapBps : UInt64)
+  /- The price of the last recorded look; 1 if that look is of this slot; 1 if one is recorded and at most
+  `LOOK_WAIT_SLOTS` old. -/
+  (lookPrice lookNow lookRecent : UInt64)
 
 structure Answer where
   (price qty : UInt64)
@@ -167,14 +174,30 @@ cost more, as each piece is rounded up. -/
     ((a.makerSide == SIDE_LONG.toUInt64 && a.takerBuys != 0) ||
       (a.makerSide == SIDE_SHORT.toUInt64 && a.takerBuys == 0))
 
+/-- How far `look` lies from `mark` on the taker's side of it: above for a buy, below for a sale, 0 on the other side
+and without a price. -/
+@[inline] def against (mark look takerBuys : UInt64) : UInt64 :=
+  Math.select64 (takerBuys != 0) (Math.select64 (mark < look) (look - mark) 0)
+    (Math.select64 (look == 0) 0 (Math.select64 (look < mark) (mark - look) 0))
+
+/-- The distance from the mark of a fill that reduces the pool: the half-spread `flat`, and with a look of this slot also
+as far as that look lies on the taker's side, at most `ticks` in all. -/
+@[inline] def reducing (mark flat ticks takerBuys look now : UInt64) : Scalar UInt64 := do
+  let base ← ticksUp mark flat
+  let away := Math.select64 (now != 0) (against mark look takerBuys) 0
+  let sum := base + Math.select64 (away <= ticks) away ticks
+  return Math.select64 (sum <= ticks) sum ticks
+
 /-- **The rule**, for whoever asks.
 
 * A fill that reduces the pool: up to what the pool holds, the half-spread from the mark, or the last price that fits.
+  With a look of this slot it is the worse for the taker of the mark and that look, the half-spread added. Without one it
+  is refused while the last recorded look is at most `LOOK_WAIT_SLOTS` old.
 * Any other fill: on the price line, up to the limit of `reach`, and only where the line's full distance, at least the
   half-spread, is a price in `1 .. MAX_PRICE`.
 * An old price: only fills that reduce the pool, at the mark.
 * A fill that adds needs a `CheckMark` of this slot at this mark, and its half-spread is wider by the distance that the
-  check recorded. A fill that reduces asks for neither.
+  check recorded. A fill that reduces asks for neither: the mark of its row need not be checked.
 
 No fill takes the pool through flat. -/
 @[inline] def quote (p : Pool) (a : Ask) : Scalar Answer := do
@@ -182,6 +205,7 @@ No fill takes the pool through flat. -/
   let less := reduces a
   Scalar.require (less || a.oldPrice == 0) PErr.oracleStale
   Scalar.require (less || a.checked != 0) errMarkNotChecked
+  Scalar.require (!less || a.oldPrice != 0 || a.lookNow != 0 || a.lookRecent == 0) errLookNeeded
   let wide := additionSpread p.halfSpread a.gapBps
   let cap ← capacity p.money p.depth a.mark
   let to := reach cap p.maxOi
@@ -193,7 +217,7 @@ No fill takes the pool through flat. -/
   let ceiling ← Scalar.mulDiv ticks BPS_DEN a.mark
   let flat := Math.select64 (p.halfSpread <= ceiling) p.halfSpread ceiling
   let distance ← Scalar.ite (a.oldPrice != 0) (Scalar.pure 0)
-    (Scalar.ite less (ticksUp a.mark flat)
+    (Scalar.ite less (reducing a.mark flat ticks a.takerBuys a.lookPrice a.lookNow)
       (curve a.mark to.knee p.baseCapacity wide p.skew p.slope ceiling held size))
   Scalar.require (less || (wide <= ceiling && distance <= priceRoom a.mark a.takerBuys)) PErr.execPriceClamp
   return ⟨Math.select64 (a.takerBuys != 0) (a.mark + distance) (a.mark - distance), size⟩

@@ -60,10 +60,10 @@ fn real_coin() -> (World, Pool, RealPool, u64) {
     let (mut world, p, rp) = World::real_graduated();
     for user in ["alice", "bob"] { world.trader(user, 100 * USDC); }
     let quantity = world.capacity(&p) / 16;
-    let out = world.real_fill(&p, &rp, "bob", false, 2 * quantity, true);
+    let out = world.real_fill(&p, &rp, "bob", false, 2 * quantity);
     measured_real("opening fill (look, record, crank, check, refresh, trade)", &out);
-    let out = world.real_fill(&p, &rp, "alice", true, quantity, false);
-    measured_real("reducing fill (look, record, crank, refresh, trade)", &out);
+    let out = world.real_fill(&p, &rp, "alice", true, quantity);
+    measured_real("reducing fill (look, record, crank, check, refresh, trade)", &out);
     // a reduction pays the pool's half-spread of 30 basis points on a pool price
     let mark = world.mark(&p);
     assert_eq!(world.u(p.matcher, 16), mark + (mark * 30).div_ceil(10_000), "at mark {mark}");
@@ -83,6 +83,32 @@ fn the_exit_client_alone_closes_an_adding_position_on_a_pool_price() {
     assert_eq!(price, world.now().0, "the client's own look");
     assert!(ixs.iter().any(|ix| ix.program_id == feed() && ix.data == [2]), "the price source's instruction");
     assert_eq!(world.contracts_of(&p, "alice"), 0);
+}
+
+/// A pool that takes no look holds back a close that reduces the pool for as long as the last look is at most 150 slots
+/// old. After that the exit client builds it without a look, and the pool takes it on the mark.
+#[test]
+fn a_close_goes_on_where_the_pool_takes_no_look_any_more() {
+    let (mut world, p, rp, quantity) = real_coin();
+    let coin = Coin { pool: p };
+    // the pool's status names no open pool from here on
+    let mut pool = world.data(rp.pool);
+    pool[0..8].copy_from_slice(&0u64.to_le_bytes());
+    world.put_input(rp.pool, RAYDIUM, pool);
+    world.one_slot_on();
+    // the half of bob's short that the pool offsets
+    let mut half = named_portfolio("bob");
+    half["amount"] = serde_json::json!(quantity.to_string());
+    half["limit"] = serde_json::json!("1000000000000");
+    let early = world.asks_client(coin, "bob", "close", half.clone());
+    let traded = early.is_ok_and(|ixs| ixs.iter().any(|ix| ix.program_id == core() && ix.data[0] == 23));
+    assert!(!traded, "a look of 1 to 150 slots ago");
+    world.pass(61);
+    let ixs = world.command(coin, "bob", "close", half);
+    assert!(ixs.iter().all(|ix| ix.program_id != feed()), "no look can be taken");
+    let out = world.sends("bob", &ixs);
+    assert!(out.accepted, "{} from {}", out.error, out.program);
+    assert_eq!((world.contracts_of(&p, "bob"), world.contracts_of(&p, "alice")), (quantity, quantity));
 }
 
 #[test]
@@ -126,9 +152,9 @@ fn a_fall_through_real_swaps_and_looks_is_liquidated_and_paid_out() {
     let notional = quantity / 2 * world.mark(&p) / 1_000_000;
     let paid = notional * 36 / 100 + more_fee(notional);
     world.trader("alice", paid);
-    let out = world.real_fill(&p, &rp, "bob", false, quantity, true);
+    let out = world.real_fill(&p, &rp, "bob", false, quantity);
     measured_real("bob opens short", &out);
-    let out = world.real_fill(&p, &rp, "alice", true, quantity / 2, false);
+    let out = world.real_fill(&p, &rp, "alice", true, quantity / 2);
     measured_real("alice opens long", &out);
     assert_eq!((world.contracts_of(&p, "alice"), world.contracts_of(&p, "bob")), (quantity / 2, quantity));
     let start = world.spot(&rp);
@@ -145,7 +171,7 @@ fn a_fall_through_real_swaps_and_looks_is_liquidated_and_paid_out() {
         // What the pool pays for a sale that adds to it, against its source, while the record is behind.
         if rounds % 8 == 0 {
             let mut taker = world.clone();
-            let out = taker.real_fill(&p, &rp, "carol", false, quantity / 4, true);
+            let out = taker.real_fill(&p, &rp, "carol", false, quantity / 4);
             if out.accepted {
                 taken += 1;
                 let price = taker.u(p.matcher, 16);

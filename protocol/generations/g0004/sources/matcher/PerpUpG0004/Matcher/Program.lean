@@ -24,8 +24,9 @@ writes only the answer, and Core accepts an answer only under the number that it
 `CheckMark` (op 3), accounts `context` (writable), the pool's portfolio, the market, its Adapter state and the price
 account that the Adapter reads. Nobody signs. It records the slot, the market's mark and the price source's distance
 from it, if the mark was taken in this slot from the round that the Adapter holds, that round is at most
-`MARK_MAX_AGE_SECONDS` old, and the price source may take additions; else it records zeros. It never refuses for what a
-price is, so a transaction with a reducing fill cannot fail through it. A trade that may add to the pool is: a look of
+`MARK_MAX_AGE_SECONDS` old, and the price source may take additions; else it records zeros. Whether or not it accepts the
+mark, it records the price and the slot of the pool's last look (0 and 0 for a Pyth price), which a reducing fill is
+quoted on. It never refuses for what a price is, so a transaction with a reducing fill cannot fail through it. A trade that may add to the pool is: a look of
 this slot at the price, the market's refresh, `CheckMark`, the trade.
 -/
 set_option autoImplicit false
@@ -63,7 +64,7 @@ abbrev initLen : UInt64 := 128
     let adapter ← argPubkey 96
     Query.check (Policy.settingsFit halfSpread skew slope maxOi baseCapacity) PErr.invalidParams
     -- the answer is empty until the first quote
-    return ⟨0, 0, 0, 0, 0, 0, 0, adapter, portfolio, marketId, depth, halfSpread, skew, slope, maxOi, baseCapacity⟩
+    return ⟨0, 0, 0, 0, 0, 0, 0, adapter, 0, 0, portfolio, marketId, depth, halfSpread, skew, slope, maxOi, baseCapacity⟩
   compute := fun r _ => Pure.pure r
   fields := fun _ _ _ r => Context.init r
   event := fun _ _ _ => ⟨0, 0, 0, 0, 0⟩
@@ -82,12 +83,13 @@ structure Seen where
   ask : Policy.Ask
   checkSlot : UInt64
   checkMark : UInt64
+  lookSlot : UInt64
 
 structure Quoted where
   (number price qty : UInt64)
 
 structure Recorded where
-  (slot mark gap : UInt64)
+  (slot mark gap lookPrice lookSlot : UInt64)
 
 @[inline] def contextSpec : AccountSpec (Fin 3) := Context.accountOf contextSize { writable := true }
 
@@ -119,11 +121,13 @@ structure Recorded where
     let pool : Policy.Pool :=
       ⟨money, ← Context.q.depth 0, ← Context.q.halfSpread 0, ← Context.q.skew 0, ← Context.q.slope 0,
         ← Context.q.maxOi 0, ← Context.q.baseCapacity 0⟩
-    return ⟨number, pool, ⟨takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts, 0, ← Context.q.checkGap 0⟩,
-      ← Context.q.checkSlot 0, ← Context.q.checkMark 0⟩
+    return ⟨number, pool, ⟨takerBuys, oldPrice, makerSide, qty, mark, bandBps, makerContracts, 0, ← Context.q.checkGap 0,
+      ← Context.q.lookPrice 0, 0, 0⟩, ← Context.q.checkSlot 0, ← Context.q.checkMark 0, ← Context.q.lookSlot 0⟩
   compute := fun r slot => do
     let checked := Math.select64 (r.checkSlot == slot) (Math.select64 (r.checkMark == r.ask.mark) 1 0) 0
-    let a ← Policy.quote r.pool { r.ask with checked := checked }
+    let now := Math.select64 (r.lookSlot == slot) 1 0
+    let recent := Math.select64 (r.lookSlot == 0) 0 (Math.select64 (slot - r.lookSlot <= Policy.LOOK_WAIT_SLOTS) 1 0)
+    let a ← Policy.quote r.pool { r.ask with checked := checked, lookNow := now, lookRecent := recent }
     return ⟨r.number, a.price, a.qty⟩
   fields := fun _ _ _ r => Context.set [.header 0, .seq r.number, .price r.price, .qty r.qty]
   event := fun _ now _ => ⟨2, now, 0, 0, 0⟩
@@ -155,12 +159,13 @@ namespace Price
   abbrev kind    : UInt64 := 8   -- 2 for a Pyth source
   abbrev run     : UInt64 := 12  -- spaced samples since the last silence
   abbrev mark    : UInt64 := 16  -- the follower of the price
+  abbrev spot    : UInt64 := 216 -- the price of the last look
   abbrev look    : UInt64 := 224 -- the last look: its slot << 16 and its distance from the follower
   abbrev settled : UInt64 := 296
 end Price
 
 structure Checking where
-  (mark lastSlot basePrice baseTime kind run follower look settled halfSpread : UInt64)
+  (mark lastSlot basePrice baseTime kind run follower look settled halfSpread spot : UInt64)
 
 /-- The distance from `mark` to `follower` in basis points, rounded up by at most one. -/
 @[inline] def distanceBps (mark follower : UInt64) : Scalar UInt64 := do
@@ -188,7 +193,7 @@ structure Checking where
     Query.check (← Query.same (.owner 4) (.field 3 Adp.feedOwner)) PErr.ownerMismatch
     return ⟨← Query.word 2 280, ← Query.word 2 288, ← Query.word 3 Adp.basePrice, ← Query.word 3 Adp.baseTime,
       (← Query.byte 4 Price.kind).toUInt64, (← Query.word 4 Price.run) &&& 0xFFFFFFFF, ← Query.word 4 Price.mark,
-      ← Query.word 4 Price.look, ← Query.word 4 Price.settled, ← Context.q.halfSpread 0⟩
+      ← Query.word 4 Price.look, ← Query.word 4 Price.settled, ← Context.q.halfSpread 0, ← Query.word 4 Price.spot⟩
   compute := fun c slot => do
     let pyth : Bool := c.kind == 2
     let away ← distanceBps c.mark c.follower
@@ -203,8 +208,11 @@ structure Checking where
     let most := Math.select64 pyth Policy.PYTH_MARK_MAX_AGE_SECONDS Policy.MARK_MAX_AGE_SECONDS
     let fresh := Math.select64 (age <= most) 1 (Math.select64 (0 - age <= 30) 1 0)
     let ok := Math.select64 (c.lastSlot == slot && c.basePrice == c.mark && c.mark != 0) 1 0 &&& looked &&& warm &&& fresh
-    return ⟨Math.select64 (ok != 0) slot 0, Math.select64 (ok != 0) c.mark 0, gap⟩
-  fields := fun _ _ _ r => Context.set [.checkSlot r.slot, .checkMark r.mark, .checkGap r.gap]
+    -- the look is recorded whether or not the mark is accepted, under its own slot and never under the clock's
+    return ⟨Math.select64 (ok != 0) slot 0, Math.select64 (ok != 0) c.mark 0, gap,
+      Math.select64 pyth 0 c.spot, Math.select64 pyth 0 (c.look >>> 16)⟩
+  fields := fun _ _ _ r => Context.set
+    [.checkSlot r.slot, .checkMark r.mark, .checkGap r.gap, .lookPrice r.lookPrice, .lookSlot r.lookSlot]
   event := fun _ slot r => ⟨3, slot, r.mark, r.gap, 0⟩
 
 def checkEntry (input : Ptr) : SolanaM Unit :=

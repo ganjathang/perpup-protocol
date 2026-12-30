@@ -8,7 +8,7 @@ import * as core from './instructions/core.mjs';
 import {lineOf} from './lines.mjs';
 import {SIDE} from './core-accounts.mjs';
 import {AROUND_TRADE} from './portfolio-assert.mjs';
-import {CORE_INSOLVENT, liquidation, behindPrices, need, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, unrefreshed, withdrawable, withPrices} from './refreshed.mjs';
+import {CORE_INSOLVENT, liquidation, behindPrices, need, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, sourceSteps, unrefreshed, withdrawable, withPrices} from './refreshed.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 function marketOf(found) {
@@ -48,8 +48,8 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   };
   let seen = await read([]);
   const held = line.holding(seen.mine, seen.state, market, site.dex);
-  // A close that the pool does not offset in full adds to it: the matcher checks the mark that the steps bring.
-  const check = line.markCheck(site, pool, {buys, theirs: seen.theirHolding, quantity: amount ?? held?.effective ?? 0n});
+  // The matcher checks the mark that the steps bring, and the look beside it.
+  const check = line.markCheck(site, pool);
   // What the pool holds against the order: the most that one reducing fill takes of it.
   const reducing = seen.theirHolding && (seen.theirHolding.side === SIDE.long) === buys ? seen.theirHolding.effective : 0n;
   const crosses = reducing > 0n && reducing < (amount ?? held?.effective ?? 0n);
@@ -81,7 +81,13 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
     [...check, ...fresh, ...without(new Set(), worst)]);
   const tried = await tryAt(limit);
   const steps = [...tried.prefix, ...check];
-  if (tried.code !== null) {
+  // Where the node takes a new look at this pool's price, the close is not built without it: the matcher would price it
+  // on an older state. A look that the node refuses by itself can stand in no transaction: then the matcher's rule
+  // decides, which takes the close on the mark once the last recorded look is older than its window.
+  const missing = sourceSteps(site, seen.steps).filter(step => step.keys[0].pubkey === pool.price)
+    .filter(look => !tried.prefix.includes(look));
+  const unlooked = missing.length > 0 && (await node.simulate(missing, wallet, [])).code !== null;
+  if (tried.code !== null || (missing.length && !unlooked)) {
     // The same order at any price tells whether the named limit alone stands in the way. It is only simulated, without the
     // assertions that would be signed beside it, so that their size does not hide the answer.
     const alone = worst => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio]);
@@ -93,6 +99,7 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
       throw refusal('this close does not fit in one transaction with the price it needs: send `price`, then `close` again'
         + (parts.length > 1 ? `, or close no more than ${parts[0]} contracts (--amount)` : ''));
     }
+    if (tried.code === null) throw forNow('the close is taken only without the new look of the pool price: send it again');
     throw forNow(old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`, parts.length > 1 ? {takes: parts[0]} : undefined);
   }
   const leavesOf = ({accounts}) => {
@@ -111,7 +118,9 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
     throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});
   }
   return Object.assign([...steps, ...fresh, ...without(new Set())],
-    {market, steps, refreshes, body: without, clears: expected.side === SIDE.none});
+    {market, steps, refreshes, body: without, clears: expected.side === SIDE.none,
+      adds: line.adds(theirHolding, {buys, quantity}),
+      ...(unlooked && {unlooked: 'no new look of the pool price can be taken: the pool goes by the last one'})});
 }
 
 /**

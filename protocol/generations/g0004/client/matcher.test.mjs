@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {ERROR, additionGap, afterPriceSteps, readPriceLook, MAX_PRICE, POS_SCALE, SIDE, capacity, initData, largestFill, poolCanFund, quote, requestBytes, settingsFit,
   workingSettings} from './matcher.mjs';
+import {CURRENT} from './lines.mjs';
+import {OP} from './matcher.mjs';
 import {cases} from './quote-cases.mjs';
 
 const ONE = POS_SCALE;
@@ -326,4 +328,16 @@ test('the gap behind a packet\'s own record and refresh is that of the mark one 
   assert.equal(first(10_000n, {activeLegs: 1n, oiLong: 1n, oiShort: 1n}), null);
   // A pool source: the packet's look is taken to read as the last one.
   assert.equal(after(100_500_000n, {kind: 0, settled: 1n, follower: 100_500_000n, look: 650n << 16n | 40n}), 40n);
+});
+
+test('every order of this line goes behind the mark check, and only a part beyond what the pool holds adds', () => {
+  const pool = Object.fromEntries(['matcherContext', 'portfolio', 'market', 'adapterState', 'price']
+    .map(name => [name, '11111111111111111111111111111111']));
+  const site = {matcherProgram: '11111111111111111111111111111111'};
+  const [check, ...more] = CURRENT.markCheck(site, pool);
+  assert.deepEqual([check.data[0], check.keys.length, more.length], [OP.checkMark, 5, 0]);
+  const theirs = {side: SIDE.short, effective: 10n};
+  assert.deepEqual([10n, 11n].map(quantity => CURRENT.adds(theirs, {buys: false, quantity})), [false, true]);
+  assert.deepEqual([10n, 11n].map(quantity => CURRENT.adds(theirs, {buys: true, quantity})), [true, true]);
+  assert.match(CURRENT.declines(1702), /new look of the pool price/);
 });

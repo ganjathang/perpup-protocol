@@ -113,20 +113,26 @@ pub struct Ask {
     pub buys: bool,
     pub units: u64,
     pub only_reduces: bool,
+    /// The taker's price limit; any price where none is named.
+    pub limit: Option<u64>,
 }
 
 pub fn buy(units: u64) -> Ask {
-    Ask { buys: true, units, only_reduces: false }
+    Ask { buys: true, units, only_reduces: false, limit: None }
 }
 
 pub fn sell(units: u64) -> Ask {
-    Ask { buys: false, units, only_reduces: false }
+    Ask { buys: false, units, only_reduces: false, limit: None }
 }
 
 impl Ask {
     /// The same, with Core holding the taker to a fill that only reduces.
     pub fn closing(self) -> Self {
         Ask { only_reduces: true, ..self }
+    }
+
+    pub fn limited(self, limit: u64) -> Self {
+        Ask { limit: Some(limit), ..self }
     }
 }
 
@@ -535,7 +541,7 @@ impl World {
         // every market that one of the two holds is passed, in the order of its number
         for m in self.markets.iter().filter(|m| **m == market || theirs.contains(m)) {
             let asked = *m == market;
-            let limit: u64 = if ask.buys { 1_000_000_000_000 } else { 1 };
+            let limit: u64 = ask.limit.filter(|_| asked).unwrap_or(if ask.buys { 1_000_000_000_000 } else { 1 });
             data.extend([(asked && ask.only_reduces) as u8, ask.buys as u8]);
             data.extend_from_slice(&(if asked { ask.units } else { 0 }).to_le_bytes());
             data.extend_from_slice(&limit.to_le_bytes());
@@ -572,5 +578,33 @@ impl World {
     pub fn matcher_units(&self) -> Vec<u64> {
         let name = format!("Program {MATCHER} consumed ");
         self.logs.iter().filter_map(|l| l.strip_prefix(&name)?.split(' ').next()?.parse().ok()).collect()
+    }
+}
+
+impl World {
+    /// Stands in for the look of a `CheckMark`: the pool price `price`, read `ago` slots before this one.
+    pub fn look(&mut self, price: u64, ago: u64) {
+        let mut account = self.svm.get_account(&self.context).unwrap();
+        account.data[88..96].copy_from_slice(&price.to_le_bytes());
+        account.data[96..104].copy_from_slice(&(self.slot - ago).to_le_bytes());
+        self.svm.set_account(self.context, account).unwrap();
+    }
+
+    /// A market in which the pool is short 100 of a taker, with more than 150 slots behind it.
+    pub fn with_a_position() -> (Self, Owner) {
+        let mut w = Self::new(1_500 * ONE, WORKING);
+        let taker = w.owner(5_000 * ONE);
+        w.wait(200);
+        w.price(w.markets[0], MARK);
+        w.fill(&taker, buy(100 * ONE)).unwrap();
+        (w, taker)
+    }
+
+    /// The price of a sale of 10 that reduces the pool, or the matcher's error. Nothing is kept of the fill.
+    pub fn closing_price(&mut self, taker: &Owner) -> Result<u64, String> {
+        let before = self.svm.clone();
+        let got = self.fill(taker, sell(10 * ONE).closing()).map(|quote| quote.price);
+        self.svm = before;
+        got
     }
 }

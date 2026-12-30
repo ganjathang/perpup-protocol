@@ -41,6 +41,68 @@ fn reducing_fills_are_always_quoted() {
     assert_eq!(w.position(pool.portfolio), 0);
 }
 
+/// What reduces the pool takes the look of its slot where that is worse for the taker than the mark, waits after a look 1
+/// to 150 slots old, and is priced on the mark after none or an older one. A wind-down asks for no look.
+#[test]
+fn a_reducing_fill_takes_the_look_of_its_slot() {
+    let (mut w, ann) = World::with_a_position();
+    let on_the_mark = Ok(MARK - SPREAD);
+    assert_eq!(w.closing_price(&ann), on_the_mark, "never looked");
+    w.look(MARK - 5_000, 0);
+    assert_eq!(w.closing_price(&ann), Ok(MARK - 5_000 - SPREAD), "the look is worse for the seller");
+    w.look(MARK + 5_000, 0);
+    assert_eq!(w.closing_price(&ann), on_the_mark, "the mark is worse for the seller");
+    w.look(0, 0);
+    assert_eq!(w.closing_price(&ann), on_the_mark, "a look that found no price");
+    for ago in [1, 2, 150] {
+        w.look(MARK - 5_000, ago);
+        let error = w.closing_price(&ann).unwrap_err();
+        assert!(error.contains("Custom(1702)"), "{ago}: {error}");
+        // the same look sent again is as old as it was
+        assert!(w.closing_price(&ann).unwrap_err().contains("Custom(1702)"), "{ago}");
+    }
+    w.look(MARK - 5_000, 151);
+    assert_eq!(w.closing_price(&ann), on_the_mark, "the look is older than the window");
+
+    w.wait(STALENESS + 1);
+    w.look(MARK - 5_000, 1);
+    let wind_down = w.core(vec![14], vec![AccountMeta::new(w.markets[0], false)]);
+    w.send(&[wind_down], &[]).unwrap();
+    assert_eq!(w.closing_price(&ann), Ok(MARK), "a wind-down is priced on the mark");
+}
+
+/// A close may be sent without assertions, as these fills are: what the order itself names and the market's own terms
+/// still hold it. The quantity is the most that is filled, the price limit refuses a worse price, "only reduce" never takes
+/// the taker past flat, and Core charges no trading fee to the one who closes, whatever the market's fee is.
+#[test]
+fn a_fill_alone_holds_the_quantity_the_limit_the_direction_and_the_fee() {
+    let (mut w, ann) = World::with_a_position();
+    let held = w.position(ann.portfolio);
+    assert_eq!(held, (100 * ONE) as i64);
+    let price = MARK - SPREAD;
+
+    // the limit: one tick above what the pool pays refuses, and nothing has moved
+    let error = w.fill(&ann, sell(10 * ONE).closing().limited(price + 1)).unwrap_err();
+    assert!(error.contains("InvalidArgument"), "{error}");
+    assert_eq!(w.position(ann.portfolio), held);
+
+    // the quantity, and no fee: all that the taker loses is the spread
+    assert!(w.of_market("tradeFeeBps") > 0);
+    let before = w.money(ann.portfolio);
+    let quote = w.fill(&ann, sell(10 * ONE).closing().limited(price)).unwrap();
+    assert_eq!((quote.qty, quote.price), (10 * ONE, price));
+    assert_eq!(w.position(ann.portfolio), held - (10 * ONE) as i64);
+    let spread = 10 * ONE * SPREAD / 1_000_000;
+    assert_eq!(before - w.money(ann.portfolio), spread);
+
+    // only reduce: an order above the position ends at flat, and behind it the same order is refused
+    let last = w.fill(&ann, sell(1_000 * ONE).closing()).unwrap();
+    assert_eq!(last.qty, 90 * ONE);
+    assert_eq!(w.position(ann.portfolio), 0);
+    assert!(w.fill(&ann, sell(10 * ONE).closing()).is_err());
+    assert_eq!(w.position(ann.portfolio), 0);
+}
+
 /// Two accounts of one person open against each other with `[11]`, and one of them hands its side to the pool with a
 /// close that Core enforces. The pool takes what an opening gets, at the price of an opening, and then nothing: two
 /// capacities at 232.25 basis points on average, against 31.5 for the first of them.
@@ -159,4 +221,24 @@ fn a_call_through_another_program_is_quoted_the_same() {
     assert_eq!(w.answer(), direct);
     assert_eq!(direct.qty, 200 * ONE);
     assert_eq!(w.position(w.pool.portfolio), 200 * ONE as i64);
+}
+
+/// The most that a portfolio holds is eight positions (`MAX_LEGS`). A close in one of them, with the refresh of all of
+/// them, is within a transaction's compute.
+#[test]
+fn a_close_with_eight_positions_is_within_the_compute_of_a_transaction() {
+    let (mut w, ann) = World::with_a_position();
+    let bob = w.owner(5_000 * ONE);
+    for _ in 0..7 {
+        let market = w.market();
+        let open = w.trade_in(market, &ann, &bob, ONE);
+        w.send(&[open], &[&ann.key, &bob.key]).unwrap();
+    }
+    assert_eq!(w.held(ann.portfolio).len(), 8);
+    let quote = w.fill(&ann, sell(10 * ONE).closing()).unwrap();
+    assert_eq!(quote.qty, 10 * ONE);
+    let units: u64 = w.logs.iter().filter_map(|line| line.strip_suffix(" compute units")?.split(" consumed ").nth(1)?
+        .split(" of ").next()?.parse::<u64>().ok()).sum();
+    println!("[cost] refreshes and a close with eight positions | CU at most {units}");
+    assert!(units <= 1_400_000);
 }

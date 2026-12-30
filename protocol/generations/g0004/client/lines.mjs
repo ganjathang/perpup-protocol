@@ -18,6 +18,8 @@ import {afterFills, holding} from './portfolio-assert.mjs';
 import {releasedAfter, releasedFill} from './released-fill.mjs';
 
 const STALE_FEED = 300;
+/** The matcher's refusal of a fill that reduces the pool behind a look of an earlier slot. */
+const LOOK_NEEDED = 1702;
 const byNumber = legs => [...legs].sort((a, b) => (a.number < b.number ? -1 : 1));
 const readonly = pubkey => ({pubkey, isSigner: false, isWritable: false});
 
@@ -55,16 +57,20 @@ export const CURRENT = {
     return held > 0n && held < quantity ? [held, quantity - held] : [quantity];
   },
   /**
-   * What goes between the price steps and the fills of this order. A fill that adds to the pool's position is taken only
-   * at a mark that the matcher has checked in its slot. An order that only reduces the pool needs nothing.
+   * What goes between the price steps and the fills of every order. A fill that adds to the pool's position is taken only
+   * at a mark that the matcher has checked in its slot. A fill that reduces it reads from the same check the last look of
+   * the pool price: a look of the slot prices it where that is worse than the mark, after a look 1 to 150 slots old it is
+   * refused.
    */
-  markCheck(site, pool, {buys, theirs, quantity}) {
-    if (quantity <= reducible(theirs, buys)) return [];
+  markCheck(site, pool) {
     return [checkMark({program: site.matcherProgram, context: pool.matcherContext, portfolio: pool.portfolio,
       market: pool.market, adapter: pool.adapterState, price: pool.price})];
   },
+  /** Whether part of this order adds to the pool's position. */
+  adds: (theirs, {buys, quantity}) => quantity > reducible(theirs, buys),
   /** A refusal whose words say more than its code. */
-  declines: () => null,
+  declines: code => (code === LOOK_NEEDED ? 'the pool takes this close only with a new look of the pool price in the same '
+    + 'transaction, or 150 slots after the last look: send it again' : null),
   /** What a full fill leaves, known before the trade. The pool of this line says itself what it cannot take. */
   plan(node, pool, {state, before, theirs, order}) {
     const expected = afterFills(state, before, theirs, order, this.fills(theirs, order));
@@ -114,6 +120,7 @@ export const RELEASED = {
     return {...built, keys: [...built.keys, ...others]};
   },
   markCheck: () => [],
+  adds: () => false,
   fills: (theirs, {quantity}) => [quantity],
   /** Its pool takes an order only at a price younger than a minute, and a market that ends none at all. */
   declines: code => (code === STALE_FEED ? 'the price is older than the minute the released pool trades at: close after a new price, '

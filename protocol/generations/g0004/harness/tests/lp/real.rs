@@ -134,13 +134,13 @@ impl World {
         measured_real("market start on a pool price", &out);
         (world, g.pool, rp)
     }
-    /// One fill in one transaction with what goes ahead of it: the look, record and crank, the matcher's check where
-    /// the fill adds to the pool, and Core's refresh of the portfolios that hold a position.
-    fn real_fill(&mut self, p: &Pool, rp: &RealPool, user: &str, buys: bool, quantity: u64, adds: bool) -> Outcome {
+    /// One fill in one transaction with what goes ahead of it: the look, record and crank, the matcher's check, and
+    /// Core's refresh of the portfolios that hold a position.
+    fn real_fill(&mut self, p: &Pool, rp: &RealPool, user: &str, buys: bool, quantity: u64) -> Outcome {
         self.pass(1);
         let mut ixs = vec![compute_limit(1_400_000)];
         ixs.extend(self.current(p, rp));
-        if adds { ixs.push(self.ix_check(p)); }
+        ixs.push(self.ix_check(p));
         for k in [p.portfolio, portfolio_of(user)] {
             if self.position(p, k).is_some() { ixs.push(self.ix_refresh(p, k)); }
         }

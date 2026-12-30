@@ -29,6 +29,9 @@ svm_struct Context marker "MRET" error Percolator.PErr.invalidMagic where
   | checkGap   : u64    @ 48
   -- the Adapter state of the pool's market, written by `Init`
   | adapter    : pubkey @ 56
+  -- written by `CheckMark` alone: the price and the slot of the pool's last look, 0 and 0 for a Pyth price
+  | lookPrice  : u64    @ 88
+  | lookSlot   : u64    @ 96
   | portfolio  : pubkey @ 144
   | marketId   : u64    @ 176
   | depth      : u64    @ 184

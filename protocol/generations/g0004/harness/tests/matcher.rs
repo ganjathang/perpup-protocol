@@ -30,3 +30,27 @@ mod splits;
 mod wallet;
 #[path = "matcher/world.rs"]
 mod world;
+
+/// Matchers with one branch of the rule for reducing fills changed (`sources/testing/faults.mjs`): each gives for one
+/// look what `exits::a_reducing_fill_takes_the_look_of_its_slot` expects another answer to.
+#[test]
+fn faulty_reducing_rules_are_caught() {
+    use world::{World, MARK, MATCHER};
+    // (the change, the look's price, its age, the sale's price on the changed build)
+    for (name, look, ago, wrong) in [
+        ("look_wait", MARK - 5_000, 1, MARK - 3_000),
+        ("look_worse", MARK - 5_000, 0, MARK - 3_000),
+        ("look_window", MARK - 5_000, 150, MARK - 3_000),
+        ("look_slot", MARK - 5_000, 1, MARK - 8_000),
+    ] {
+        println!("[changed build] {name}");
+        let path = format!("{}/fault_{name}.so", std::env::var("HARNESS_FAULTS").expect("HARNESS_FAULTS names no directory"));
+        let (mut w, ann) = World::with_a_position();
+        w.look(look, ago);
+        let right = w.closing_price(&ann);
+        assert_ne!(right.as_ref().ok(), Some(&wrong), "{name}: the scenario does not tell the two apart");
+        w.svm.add_program(MATCHER, &std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(w.closing_price(&ann), Ok(wrong), "{name}");
+        println!("[caught] {name}");
+    }
+}

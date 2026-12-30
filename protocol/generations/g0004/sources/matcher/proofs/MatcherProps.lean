@@ -23,18 +23,21 @@ open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 
 /-! ### The rule -/
 
-/-- The rule returns an error for one of four reasons only: an old price, a fill that adds without a check of its mark in
-its slot, nothing left to quote, or an adding fill whose price does not fit (`CutOff`), never for a number that does not
-fit. Single steps of the program may wrap on the way; `quote_cases` says that the result is exact. -/
+/-- The rule returns an error for one of five reasons only: an old price, a fill that adds without a check of its mark in
+its slot, nothing left to quote, an adding fill whose price does not fit (`CutOff`), or a reducing fill that waits for a
+look (`Waits`), never for a number that does not fit. Single steps of the program may wrap on the way; `quote_cases` says that the result is exact. -/
 theorem quote_refuses_only_age_check_room_or_price (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a)
     (e : UInt64) (refused : (quote p a).eval = .error e) :
     (e = PErr.oracleStale ∧ ¬ Reduces a ∧ a.oldPrice ≠ 0) ∨ (e = errMarkNotChecked ∧ ¬ Reduces a ∧ a.checked = 0) ∨
-      (e = PErr.oiLimitExceeded ∧ roomN p a = 0) ∨ (e = PErr.execPriceClamp ∧ CutOff p a) := by
-  rcases quote_cases p a f v with ⟨no, old, h⟩ | ⟨no, _, un, h⟩ | ⟨_, empty, h⟩ | ⟨_, _, cut, h⟩ | ⟨_, _, _, r, h, _⟩
+      (e = PErr.oiLimitExceeded ∧ roomN p a = 0) ∨ (e = PErr.execPriceClamp ∧ CutOff p a) ∨
+      (e = errLookNeeded ∧ Waits a) := by
+  rcases quote_cases p a f v with ⟨no, old, h⟩ | ⟨no, _, un, h⟩ | ⟨waits, h⟩ | ⟨_, _, empty, h⟩ | ⟨_, _, _, cut, h⟩ |
+    ⟨_, _, _, _, r, h, _⟩
   · exact .inl ⟨(Except.error.inj (h.symm.trans refused)).symm, no, old⟩
   · exact .inr (.inl ⟨(Except.error.inj (h.symm.trans refused)).symm, no, un⟩)
+  · exact .inr (.inr (.inr (.inr ⟨(Except.error.inj (h.symm.trans refused)).symm, waits⟩)))
   · exact .inr (.inr (.inl ⟨(Except.error.inj (h.symm.trans refused)).symm, empty⟩))
-  · exact .inr (.inr (.inr ⟨(Except.error.inj (h.symm.trans refused)).symm, cut⟩))
+  · exact .inr (.inr (.inr (.inl ⟨(Except.error.inj (h.symm.trans refused)).symm, cut⟩)))
   · rw [h] at refused; cases refused
 
 /-- **The last refusal**: a fill that adds to the pool, at a checked price that is not old and with something left to take,
@@ -42,9 +45,11 @@ is refused for its price exactly when the widened half-spread or the line's dist
 theorem cut_off_refused (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a)
     (young : a.oldPrice = 0) (seen : a.checked ≠ 0) (room : 0 < roomN p a) (cut : CutOff p a) :
     (quote p a).eval = .error PErr.execPriceClamp := by
-  rcases quote_cases p a f v with ⟨_, old, _⟩ | ⟨_, _, un, _⟩ | ⟨_, empty, _⟩ | ⟨_, _, _, h⟩ | ⟨_, _, no, _⟩
+  rcases quote_cases p a f v with ⟨_, old, _⟩ | ⟨_, _, un, _⟩ | ⟨waits, _⟩ | ⟨_, _, empty, _⟩ | ⟨_, _, _, _, h⟩ |
+    ⟨_, _, _, no, _⟩
   · exact absurd young old
   · exact absurd un seen
+  · exact absurd waits.1 cut.1
   · omega
   · exact h
   · exact absurd cut no
@@ -55,14 +60,27 @@ theorem quote_answer (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) (r :
     Allowed a ∧ 0 < roomN p a ∧ ¬ CutOff p a ∧ r.qty.toNat = sizeN p a ∧
       r.price.toNat = (if a.takerBuys ≠ 0 then a.mark.toNat + distanceN p a
         else a.mark.toNat - distanceN p a) := by
-  rcases quote_cases p a f v with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, _, _, h⟩ |
-    ⟨may, room, fits, s, h, q, pr⟩
+  rcases quote_cases p a f v with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | ⟨_, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, _, _, h⟩ |
+    ⟨may, _, room, fits, s, h, q, pr⟩
+  · rw [h] at ok; cases ok
   · rw [h] at ok; cases ok
   · rw [h] at ok; cases ok
   · rw [h] at ok; cases ok
   · rw [h] at ok; cases ok
   · cases Except.ok.inj (h.symm.trans ok)
     exact ⟨may, room, fits, q, pr⟩
+
+/-- What is quoted does not wait for a look. -/
+theorem quoted_not_waiting (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) (r : Answer)
+    (ok : (quote p a).eval = .ok r) : ¬ Waits a := by
+  rcases quote_cases p a f v with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | ⟨_, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, _, _, h⟩ |
+    ⟨_, no, _⟩
+  · rw [h] at ok; cases ok
+  · rw [h] at ok; cases ok
+  · rw [h] at ok; cases ok
+  · rw [h] at ok; cases ok
+  · rw [h] at ok; cases ok
+  · exact no
 
 /-- A quote is only given for a row that Core can send. -/
 theorem quote_valid (p : Pool) (a : Ask) (r : Answer) (g : GapFits a) (ok : (quote p a).eval = .ok r) :
@@ -162,32 +180,39 @@ theorem fitting_is_quoted_whole (p : Pool) (a : Ask) (f : SettingsFit p) (v : Va
   · obtain ⟨_, _, _, q, _⟩ := quote_answer p a f v r ok
     apply UInt64.toNat_inj.mp
     rw [q]; unfold sizeN; omega
-  · rcases quote_refuses_only_age_check_room_or_price p a f v _ refused with ⟨e, _⟩ | ⟨e, _⟩ | ⟨_, empty⟩ | ⟨e, _⟩
+  · rcases quote_refuses_only_age_check_room_or_price p a f v _ refused with
+      ⟨e, _⟩ | ⟨e, _⟩ | ⟨_, empty⟩ | ⟨e, _⟩ | ⟨e, _⟩
     · exact absurd e (by decide)
     · exact absurd e (by decide)
     · omega
     · exact absurd e (by decide)
+    · exact absurd e (by decide)
 
-/-- **A fill that reduces the pool is always quoted**: at any price age, without a check of the mark, at any capacity and any `maxOi`, for the asked
-quantity up to what the pool holds, at most the half-spread from the mark (rounded up to a tick). That it is quoted
-does not say that Core executes it. -/
-theorem reduce_always_quoted (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) (red : Reduces a) :
+/-- **A fill that reduces the pool is quoted unless it waits for a look**: at any price age, without a check of the mark,
+at any capacity and any `maxOi`, for the asked quantity up to what the pool holds, at most the half-spread from the mark
+(rounded up to a tick) and, with a look of its slot, what that look lies on the taker's side. That it is quoted does not
+say that Core executes it. -/
+theorem reduce_always_quoted (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) (red : Reduces a)
+    (now : ¬ Waits a) :
     ∃ r, (quote p a).eval = .ok r ∧ r.qty.toNat = min a.qty.toNat a.makerContracts.toNat ∧
       (r.price.toNat - a.mark.toNat) + (a.mark.toNat - r.price.toNat)
-        ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 := by
+        ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 + againstN a := by
   have room : roomN p a = a.makerContracts.toNat := by unfold roomN; rw [ite_eq_left red]
   have held := red.1
-  rcases quote_cases p a f v with ⟨no, _, _⟩ | ⟨no, _⟩ | ⟨_, empty, _⟩ | ⟨_, _, cut, _⟩ | ⟨_, some, _, r, h, q, pr⟩
+  rcases quote_cases p a f v with ⟨no, _, _⟩ | ⟨no, _⟩ | ⟨waits, _⟩ | ⟨_, _, empty, _⟩ | ⟨_, _, _, cut, _⟩ |
+    ⟨_, _, some, _, r, h, q, pr⟩
   · exact absurd red no
   · exact absurd red no
+  · exact absurd waits now
   · omega
   · exact absurd red cut.1
   refine ⟨r, h, by rw [q]; unfold sizeN; rw [room], ?_⟩
-  have far : distanceN p a ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 := by
+  have far : distanceN p a ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 + againstN a := by
     unfold distanceN
     split
     · exact Nat.zero_le _
-    exact Spec.ceil_mono (Nat.mul_le_mul_left _ (Nat.min_le_left _ _))
+    exact Nat.le_trans (Nat.min_le_right _ _)
+      (Nat.add_le_add_right (Spec.ceil_mono (Nat.mul_le_mul_left _ (Nat.min_le_left _ _))) _)
   have := distance_le p a v some
   have side := ticks_le_room a red
   unfold priceRoomN at side
@@ -196,6 +221,42 @@ theorem reduce_always_quoted (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid
   split <;> rename_i buys
   · omega
   · rw [ite_eq_right buys] at side; omega
+
+/-- **The worse of the mark and the look**: a quoted fill that reduces the pool at a price that is not old lies as far from
+the mark as the half-spread and, with a look of its slot, that look on the taker's side, and nowhere further than Core's
+band. -/
+theorem reducing_worse_of (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) (r : Answer) (red : Reduces a)
+    (young : a.oldPrice = 0) (ok : (quote p a).eval = .ok r) :
+    r.price.toNat = (if a.takerBuys ≠ 0 then a.mark.toNat + min (ticksN a) (baseN p a + againstN a)
+      else a.mark.toNat - min (ticksN a) (baseN p a + againstN a)) := by
+  obtain ⟨_, _, _, _, pr⟩ := quote_answer p a f v r ok
+  have is : distanceN p a = min (ticksN a) (baseN p a + againstN a) := by
+    unfold distanceN
+    rw [ite_eq_right (fun h : a.oldPrice ≠ 0 => h young), ite_eq_left red]
+  rw [pr, is]
+
+/-- **A reducing fill without the look that it needs is refused**: at a price that is not old, without a look of its slot,
+while the last recorded look is recent. -/
+theorem unlooked_refused (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) (waits : Waits a) :
+    (quote p a).eval = .error errLookNeeded := by
+  rcases quote_cases p a f v with ⟨no, _, _⟩ | ⟨no, _⟩ | ⟨_, h⟩ | ⟨_, no, _⟩ | ⟨_, no, _⟩ | ⟨_, no, _⟩
+  · exact absurd waits.1 no
+  · exact absurd waits.1 no
+  · exact h
+  · exact absurd waits no
+  · exact absurd waits no
+  · exact absurd waits no
+
+/-- **Without a recent look the mark is the price**: a fill that reduces the pool, where no look is recorded or the last
+one is older, is quoted at most the half-spread from the mark. -/
+theorem silent_pays_mark (p : Pool) (a : Ask) (f : SettingsFit p) (v : Valid a) (red : Reduces a)
+    (none_ : a.lookNow = 0) (old : a.lookRecent = 0) :
+    ∃ r, (quote p a).eval = .ok r ∧ r.qty.toNat = min a.qty.toNat a.makerContracts.toNat ∧
+      (r.price.toNat - a.mark.toNat) + (a.mark.toNat - r.price.toNat)
+        ≤ Spec.ceil (a.mark.toNat * p.halfSpread.toNat) 10000 := by
+  have none : againstN a = 0 := by unfold againstN awayN; rw [ite_eq_left none_]
+  have := reduce_always_quoted p a f v red (fun w => w.2.2.2 old)
+  rwa [none, Nat.add_zero] at this
 
 /-- **A fill that adds to the pool carries at least the half-spread and the recorded distance**, rounded up to a tick,
 against the taker, whatever the mark and whoever asks. -/
@@ -247,6 +308,7 @@ theorem gap_only_widens (p : Pool) (a b : Ask) (f : SettingsFit p) (g : GapFits 
     · refine Spec.delta_mono _ _ _ _ _ ?_
       show p.halfSpread.toNat + gap.toNat ≤ p.halfSpread.toNat + a.gapBps.toNat
       omega
+  have still : ¬ Waits a := quoted_not_waiting p a f va r ok
   have uncut : ¬ CutOff p { a with gapBps := gap } := fun cut => fits ⟨cut.1, by
     rcases cut.2 with h | h
     · refine .inl (Nat.lt_of_lt_of_le h ?_)
@@ -255,9 +317,11 @@ theorem gap_only_widens (p : Pool) (a b : Ask) (f : SettingsFit p) (g : GapFits 
     · exact .inr (Nat.lt_of_lt_of_le h near)⟩
   have may' : Allowed { a with gapBps := gap } := may
   have room' : 0 < roomN p { a with gapBps := gap } := room
-  rcases quote_cases p _ f vb with ⟨no, old, _⟩ | ⟨no, _, un, _⟩ | ⟨_, empty, _⟩ | ⟨_, _, cut, _⟩ | ⟨_, _, _, s, h, qs, ps⟩
+  rcases quote_cases p _ f vb with ⟨no, old, _⟩ | ⟨no, _, un, _⟩ | ⟨waits, _⟩ | ⟨_, _, empty, _⟩ | ⟨_, _, _, cut, _⟩ |
+    ⟨_, _, _, _, s, h, qs, ps⟩
   · exact absurd (may'.resolve_left no).1 old
   · exact absurd un (may'.resolve_left no).2
+  · exact absurd (show Waits a from waits) still
   · omega
   · exact absurd cut uncut
   refine ⟨s, h, UInt64.toNat_inj.mp (qs.trans q.symm), fun buys => ?_, fun sells => ?_⟩
@@ -395,13 +459,15 @@ theorem accepted_adding_is_checked (d : Attempt PerpUpG0004.Matcher.entry 2 3) (
   exact ⟨slot, mark, marked, old⟩
 
 /-- **Two accepted quotes agree**, whoever sent them and whatever else their transactions hold: with the same row, the same
-settings, the same money of the pool and, for a fill that adds, the same recorded distance, the context shows the same
-price and quantity. What is refused, and with which error, is `answer_depends_only_on_row_money_settings_check` and
-`caller_is_no_input`. -/
+settings, the same money of the pool, for a fill that adds the same recorded distance and for one that reduces the same
+look, the context shows the same price and quantity. What is refused, and with which error, is
+`answer_depends_only_on_row_money_settings_check` and `caller_is_no_input`. -/
 theorem accepted_quotes_agree (d e : Attempt PerpUpG0004.Matcher.entry 2 3) (okd : d.ok) (oke : e.ok)
     (row : rowOf d.ix = rowOf e.ix)
     (gap : Reduces (rowOf d.ix) ∨ (Context.readBytes (d.c.acctOrEmpty (d.key 0)).data).checkGap =
       (Context.readBytes (e.c.acctOrEmpty (e.key 0)).data).checkGap)
+    (look : Reduces (rowOf d.ix) → lookOf (d.c.acctOrEmpty (d.key 0)).data d.c.slot =
+      lookOf (e.c.acctOrEmpty (e.key 0)).data e.c.slot)
     (settings : settingsOf (d.c.acctOrEmpty (d.key 0)).data = settingsOf (e.c.acctOrEmpty (e.key 0)).data)
     (money : moneyOf (d.c.acctOrEmpty (d.key 1)).data = moneyOf (e.c.acctOrEmpty (e.key 1)).data) :
     (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).price =
@@ -415,19 +481,24 @@ theorem accepted_quotes_agree (d e : Attempt PerpUpG0004.Matcher.entry 2 3) (okd
     rw [settings, money] at quoted
     refine Except.ok.inj (quoted.symm.trans (Eq.trans ?_ quoted'))
     by_cases red : Reduces (rowOf d.ix)
-    · rw [reducing_needs_no_check _ _ _ _ red, reducing_needs_no_check _ _ _ _ (row ▸ red), row]
+    · rw [reducing_needs_no_check _ _ _ (e.c.acctOrEmpty (e.key 0)).data _ e.c.slot red (look red)]
+      unfold askOf
+      rw [row]
     · have one : ∀ (x : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : x.ok) (_ : ¬ Reduces (rowOf x.ix)),
           (checkOf (x.c.acctOrEmpty (x.key 0)).data x.c.slot (rowOf x.ix).mark).1 = 1 := by
         intro x ok adds
         obtain ⟨b, quoted, _⟩ := quote_accepted x ok
         exact (check_one _ _ _ (adding_is_checked _ (askOf x.ix (x.c.acctOrEmpty (x.key 0)).data x.c.slot) b
           (mt (reduces_row _ _ _).mp adds) quoted).2).2.2
-      have same : askOf d.ix (d.c.acctOrEmpty (d.key 0)).data d.c.slot =
-          askOf e.ix (e.c.acctOrEmpty (e.key 0)).data e.c.slot := by
-        unfold askOf
-        rw [one d okd red, one e oke (row ▸ red), row]
-        exact congrArg (fun g => ({ rowOf e.ix with checked := 1, gapBps := g } : Ask)) (gap.resolve_left red)
-      rw [same]
+      exact quote_adding _ _ _ (mt (reduces_row _ _ _).mp (row ▸ red))
+        (by show (rowOf d.ix).takerBuys = (rowOf e.ix).takerBuys; rw [row])
+        (by show (rowOf d.ix).oldPrice = (rowOf e.ix).oldPrice; rw [row])
+        (by show (rowOf d.ix).makerSide = (rowOf e.ix).makerSide; rw [row])
+        (by show (rowOf d.ix).qty = (rowOf e.ix).qty; rw [row])
+        (by show (rowOf d.ix).mark = (rowOf e.ix).mark; rw [row])
+        (by show (rowOf d.ix).bandBps = (rowOf e.ix).bandBps; rw [row])
+        (by show (rowOf d.ix).makerContracts = (rowOf e.ix).makerContracts; rw [row])
+        ((one d okd red).trans (one e oke (row ▸ red)).symm) (gap.resolve_left red)
   subst same
   have fields := Context.readBytes_set (d.c.acctOrEmpty (d.key 0)).data
     [.header 0, .seq (byteArrayReadU64 d.ix 8), .price a.price, .qty a.qty] (Nat.le_of_eq size.symm)
@@ -438,7 +509,7 @@ theorem accepted_quotes_agree (d e : Attempt PerpUpG0004.Matcher.entry 2 3) (okd
   rw [fields, fields']
   exact ⟨rfl, rfl⟩
 
-/-- **An accepted quote leaves the settings and the check as they were.** -/
+/-- **An accepted quote leaves the settings, the check and the look as they were.** -/
 theorem settings_stay (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
     settingsOf (d.account 0 (R := ByteArray) id).new.data = settingsOf (d.c.acctOrEmpty (d.key 0)).data ∧
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).portfolio =
@@ -448,7 +519,9 @@ theorem settings_stay (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
       (Context.readBytes (d.account 0 (R := ByteArray) id).new.data).adapter =
         (Context.readBytes (d.c.acctOrEmpty (d.key 0)).data).adapter ∧
       (∀ slot mark, checkOf (d.account 0 (R := ByteArray) id).new.data slot mark =
-        checkOf (d.c.acctOrEmpty (d.key 0)).data slot mark) := by
+        checkOf (d.c.acctOrEmpty (d.key 0)).data slot mark) ∧
+      (∀ slot, lookOf (d.account 0 (R := ByteArray) id).new.data slot =
+        lookOf (d.c.acctOrEmpty (d.key 0)).data slot) := by
   obtain ⟨a, quoted, data, _, _, _, size⟩ := quote_accepted d ok
   have fields := Context.readBytes_set (d.c.acctOrEmpty (d.key 0)).data
     [.header 0, .seq (byteArrayReadU64 d.ix 8), .price a.price, .qty a.qty] (by
@@ -456,9 +529,9 @@ theorem settings_stay (d : Attempt PerpUpG0004.Matcher.entry 2 3) (ok : d.ok) :
       omega)
   rw [← data] at fields
   simp only [List.foldl_cons, List.foldl_nil, Context.Put.apply] at fields
-  unfold settingsOf checkOf
+  unfold settingsOf checkOf lookOf
   rw [fields]
-  exact ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ => rfl⟩
 
 /-- **Whoever sends a quote**, with or without Core, an accepted call changes only the data of the context and calls no
 program. -/

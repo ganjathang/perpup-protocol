@@ -223,8 +223,8 @@ fn a_program_wallet_opens_an_account_pays_in_trades_and_withdraws() {
     assert_eq!(records[0], records[1], "the plain key and the program wallet end the same");
 }
 
-/// The same on a price account that the price program made: each fill has the look, the record, the crank and, where
-/// it adds, the matcher's check ahead of the wallet's own instruction.
+/// The same on a price account that the price program made: each fill has the look, the record, the crank and the
+/// matcher's check ahead of the wallet's own instruction.
 #[test]
 fn a_program_wallet_opens_and_closes_on_a_real_pool_price() {
     let (mut world, p, rp) = World::real_graduated();
@@ -235,12 +235,12 @@ fn a_program_wallet_opens_and_closes_on_a_real_pool_price() {
     let ix = core_ix([&[6][..], &paid.to_le_bytes()].concat(), world.collateral_accounts(holder));
     world.does("pay in collateral", holder, &[], ix, &[]);
     let quantity = world.capacity(&p) / 16;
-    let out = world.real_fill(&p, &rp, "bob", false, 2 * quantity, true);
+    let out = world.real_fill(&p, &rp, "bob", false, 2 * quantity);
     measured_real("another trader opens short", &out);
-    for (label, buys, adds) in [("program wallet opens long", true, false), ("program wallet closes, adding to the pool", false, true)] {
+    for (label, buys) in [("program wallet opens long", true), ("program wallet closes, adding to the pool", false)] {
         world.pass(1);
         let mut before: Vec<Instruction> = world.current(&p, &rp).into();
-        if adds { before.push(world.ix_check(&p)); }
+        before.push(world.ix_check(&p));
         for k in [p.portfolio, holder.portfolio()] {
             if world.position(&p, k).is_some() { before.push(world.ix_refresh(&p, k)); }
         }

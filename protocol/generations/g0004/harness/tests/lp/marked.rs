@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
-// A fill that adds to the pool's position needs a `CheckMark` of its slot at its mark; a fill that reduces needs none.
+// A fill that adds to the pool's position needs a `CheckMark` of its slot at its mark; a fill that reduces needs none
+// after no recent look.
 
 impl World {
     /// Changes one word of the pool's price account, as a later look of the price program would.
@@ -74,8 +75,10 @@ fn an_adding_fill_needs_the_check_of_its_slot_and_mark() {
     world.must(&[compute_limit(1_400_000), world.ix_trade(&p, "bob", true, false, quantity)], &[&wallet("bob")]);
 }
 
+/// A reducing fill asks neither a check of its mark nor a settled record. It waits while the recorded look is at most
+/// 150 slots old, and takes the mark after that.
 #[test]
-fn a_reducing_fill_reads_neither_the_check_nor_the_price() {
+fn a_reducing_fill_takes_the_mark_after_the_last_look_has_aged() {
     let (mut world, p, quantity) = marked();
     world.trade(&p, "alice", true, false, quantity);
     world.pass(30);
@@ -83,7 +86,12 @@ fn a_reducing_fill_reads_neither_the_check_nor_the_price() {
     for at in [296, 224] { world.set_price_word(&p, at, 0); }
     world.set_price_word(&p, 8, 6 << 16 | 1 << 24);
     for k in [p.portfolio, portfolio_of("alice")] { world.refresh(&p, k); }
-    world.must(&[compute_limit(1_400_000), world.ix_trade(&p, "alice", false, true, quantity)], &[&wallet("alice")]);
+    let close = [compute_limit(1_400_000), world.ix_trade(&p, "alice", false, true, quantity)];
+    let refused = send(&mut world.clone(), &[&wallet("alice")], &close);
+    assert!(!refused.accepted && refused.program == "Matcher", "{} from {}", refused.error, refused.program);
+    world.pass(61);
+    for k in [p.portfolio, portfolio_of("alice")] { world.refresh(&p, k); }
+    world.must(&close, &[&wallet("alice")]);
     assert!(world.position(&p, portfolio_of("alice")).is_none_or(|l| l.raw == 0));
 }
 

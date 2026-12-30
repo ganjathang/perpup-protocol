@@ -305,14 +305,21 @@ for module in Price{Runs,Step,Fields,Sources,Init,Bound,Cap,Word,History,Looks,S
 # Upstream's statements about calls of Core that the pool's share statements rely on, written out and proved from its theorems.
 prove CoreCalls
 
-# Programs with one place changed, Wrappers and Curves, that the harness expects to be refused or caught. Each copies the
-# program modules, which are complete by then, and compiles the changed ones again.
+# Programs with one place changed, Wrappers, Curves, the Matcher and the price program, that the harness expects to be
+# refused or caught. Each copies the sources of its program, which are complete by then, and compiles the changed ones
+# again. The matcher's modules lie in their own folder, so a Matcher fault is built from there alone.
 fault_build() (
   directory="$stage/faults/$1"
   mkdir -p "$directory/PerpUpG0004/"{Matcher,Register,Curve,Wrapper,Verifier,Price}
-  for module in $program_list; do
-    cp "$programs/PerpUpG0004/$module.lean" "$programs/PerpUpG0004/$module.olean" "$(dirname "$directory/PerpUpG0004/$module")/"
-  done
+  if [[ "$(node "$here/sources/testing/faults.mjs" --program "$1")" == Matcher ]]; then
+    for module in Policy Layout Program; do
+      cp "$stage/matcher/PerpUpG0004/Matcher/$module.olean" "$matcher/PerpUpG0004/Matcher/$module.lean" "$directory/PerpUpG0004/Matcher/"
+    done
+  else
+    for module in $program_list; do
+      cp "$programs/PerpUpG0004/$module.lean" "$programs/PerpUpG0004/$module.olean" "$(dirname "$directory/PerpUpG0004/$module")/"
+    done
+  fi
   modules="$(node "$here/sources/testing/faults.mjs" "$1" "$directory/PerpUpG0004")"
   program="${modules%% *}"
   modules="${modules#* }"
@@ -322,7 +329,7 @@ fault_build() (
   done
   cd "$upstream"
   entry=entrypoint
-  if [[ "$program" == Price ]]; then entry=entry; fi
+  if [[ "$program" == Price || "$program" == Matcher ]]; then entry=entry; fi
   "$svm/.lake/build/bin/lean-svm" build "PerpUpG0004.$program.Program" "PerpUpG0004.$program.$entry" \
     -o "$stage/components/faults/fault_$1.so" >"$directory/build.log" || { cat "$directory/build.log"; exit 1; }
 )
@@ -330,7 +337,13 @@ program_list="${program_modules[*]}"
 run mkdir -p "$stage/components/faults"
 faults="$(fault_list "$here/sources/testing/faults.mjs")"
 for fault in $faults; do
-  job "fault_$fault.so" "$programs_path" "$stage/components/faults/fault_$fault.so" '' "${program_imports# }" \
+  path="$programs_path"
+  needs="${program_imports# }"
+  if [[ "$(node "$here/sources/testing/faults.mjs" --program "$fault")" == Matcher ]]; then
+    path="$matcher_path"
+    needs='PerpUpG0004.Matcher.Policy PerpUpG0004.Matcher.Layout PerpUpG0004.Matcher.Program'
+  fi
+  job "fault_$fault.so" "$path" "$stage/components/faults/fault_$fault.so" '' "$needs" \
     "$here/sources/testing/faults.mjs" fault_build "$fault"
 done
 
@@ -359,7 +372,7 @@ check_inventory "$here/sources" "$programs/PerpUpG0004"
 
 if (( ! dry )); then
   export -f compile fault_build written
-  export here interface fixtures programs stage upstream svm work lean_path program_list
+  export here interface fixtures programs stage upstream svm work lean_path program_list matcher
   export PERPUP_STAGE="$stage" PERPUP_BASH="$BASH"
   PERPUP_LEAN_LIB="$(lean --print-libdir)"
   export PERPUP_LEAN_LIB

@@ -142,8 +142,11 @@ start is 761 bytes and the longest opening 755, or 925 behind the mark of the la
 ([`price-packets.test.mjs`](client/price-packets.test.mjs)).
 
 A fill that adds to the pool's position is taken only at a mark of its own slot, after the matcher's
-[`CheckMark`](sources/matcher/README.md); a fill that reduces it asks for nothing. Whether a fill adds depends on the
-pool and not on the trader: **a close that the pool does not offset is priced like an opening.** Without a current price
+[`CheckMark`](sources/matcher/README.md). A fill that reduces it, on a market priced from a pool, looks too: with a
+`CheckMark` of its slot it is priced at the worse of the mark and the look; where the last one was 1 to 150 slots before,
+it is refused (1702) until a new one; with none, or an older one, or an old price, it is priced on the mark
+([three limits](sources/matcher/README.md#reducing-fills-and-the-last-look)). Whether a
+fill adds depends on the pool and not on the trader: **a close that the pool does not offset is priced like an opening.** Without a current price
 such a close waits, at the latest until the market ends, which anyone may start 9001 slots after the last mark. The
 market's ceiling is the reservation's share of `D`'s ceiling and does not grow with deposits.
 
@@ -1167,7 +1170,7 @@ reading of Pyth's push account), the Adapter's record and the crank, each only w
 (`client/price-steps.mjs`). Where the node refuses the whole with them, as in a slot in which the market was cranked
 already and the source has moved since, the command goes with the source's look alone or without any price step, and so
 do the figures that a command reads before it is built. For your other markets it does so when their price is older than 64 slots. A close that
-adds to the pool also sends `CheckMark`.
+is filled against the pool sends `CheckMark` behind these steps.
 
 A pool price follows the pool in spaced samples. After a silence of more than 150 slots it publishes again with the
 fifth look, and takes additions with the ninth: `price` sends one such look, anyone may send it, and it is the one
@@ -1183,7 +1186,7 @@ waits for Pyth's next one.
 | Curve shares, curve open | sells to the curve | `sell --min` | nothing; shares that would be paid nothing need `--flags 1` | `curve_shares_leave_without_a_market`, `curve_dust_is_sold_only_when_the_holder_accepts_nothing` |
 | Shares of a full curve, market not started | reopens, then sells | `reopen`, `sell --min` | 600 s after the curve filled | `curve_shares_leave_without_a_market` |
 | Free trading money | withdraws what a refresh leaves free | `withdraw --portfolio` | a refresh of the portfolio that succeeds. With a position in a market whose last price is more than 9000 slots old, a new price or the start of its wind-down. What open positions need as initial margin waits until they are closed | `the_money_of_a_withdrawal_is_that_after_the_refresh` |
-| Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool; the command puts the price steps ahead, and `CheckMark` where the pool does not offset the position | `close --portfolio --limit` | such a close needs a current price; until then `close` sends the price steps alone. A refused close waits for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_beyond_what_the_pool_holds_is_two_fills`, `after_a_silence_the_exit_client_brings_the_pool_price_back_itself`, `a_position_on_a_cut_side_is_closed_in_full` |
+| Position, market running (`side` long: `--limit` is the lowest price you sell at; short: the highest you buy at) | closes against the pool; the command puts the price steps and `CheckMark` ahead | `close --portfolio --limit` | such a close needs a current price; until then `close` sends the price steps alone. A refused close waits for another price or for the end of the market, which anyone starts 9001 slots after the last price | `a_close_beyond_what_the_pool_holds_is_two_fills`, `after_a_silence_the_exit_client_brings_the_pool_price_back_itself`, `a_position_on_a_cut_side_is_closed_in_full` |
 | Position that cannot bear its loss | is liquidated | `liquidate --portfolio` | nothing | `an_insolvent_position_is_left_by_liquidation` |
 | Gain of a closed position | refreshes the losing portfolios, then withdraws | `refresh --portfolio`, `withdraw` | the losers' settled losses; `status` names one losing portfolio at a time and how many follow | `a_gain_that_waits_for_the_loser_is_told_and_paid`, `a_gain_behind_two_losers_is_paid_one_refresh_after_the_other` |
 | Position worth no contract after a cut | clears | `clear --portfolio` | nothing | `a_position_that_is_worth_nothing_is_cleared_not_sold` |
@@ -1644,15 +1647,15 @@ the real reader: it takes a written price record.
 
 | Path | Compute units | Bytes |
 | --- | --- | --- |
-| Market start on a pool price, the account looked at from its first look on | 151,807 | 1,008 |
-| Market start on a Pyth price | 147,307 | 1,008 |
-| Opening fill: look, record, crank, `CheckMark`, trade | 18,310 | 884 |
-| Reducing fill: look, record, crank, refresh, trade | 19,341 | 851 |
-| Adding close through the exit client, pool price | 24,126 | 914 |
-| Adding close through the exit client, Pyth price | 23,147 | 815 |
+| Market start on a pool price, the account looked at from its first look on | 136,906 | 1,008 |
+| Market start on a Pyth price | 139,906 | 1,008 |
+| Opening fill: look, record, crank, `CheckMark`, trade | 18,469 | 885 |
+| Reducing fill: look, record, crank, `CheckMark`, refresh, trade | 20,552 | 892 |
+| Adding close through the exit client, pool price | 24,286 | 915 |
+| Adding close through the exit client, Pyth price | 23,203 | 815 |
 | `price` after a silence: look, or look, record and crank | 2,887 and 7,506 | 448 and 588 |
 | Liquidation through the exit client, the market's price young | 2,956 | 314 |
-| Program wallet: opens, closes adding, is paid out | 19,441, 23,132, 2,619 | 822, 869, 398 |
+| Program wallet: opens, closes adding, is paid out | 20,652, 23,292, 2,619 | 863, 870, 398 |
 
 **The other suites write the price record and, where they build their own trades, the matcher's check** (`graduation/publisher.rs`,
 `lp/world.rs`, `matcher/world.rs`, `graduation/trader.rs`). They show what Core, the Wrapper and the matcher do with a

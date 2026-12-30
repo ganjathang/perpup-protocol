@@ -65,6 +65,11 @@ fn positions_in_two_markets_are_taken_over_and_the_first_market_closes() {
     }
     // What the loser keeps: a rest in the first market, and money that its margin needs until it is closed.
     assert_eq!(world.told(coin, "tom"), ["free trading money: - waits 107", "position: close waits"]);
+    // the written price stands for a look of this slot, which the client takes itself on a pool
+    let slot = world.now().0;
+    let mut data = world.data(p.price());
+    data[224..232].copy_from_slice(&(slot << 16).to_le_bytes());
+    world.put_price(p.price(), data);
     world.does(coin, "tom", "close", serde_json::json!({ "portfolio": tom.to_string(), "limit": "1" }));
     world.withdraws(coin, "tom");
     assert_eq!(world.told(coin, "sue"), ["free trading money: withdraw", "position: close waits", "position: close waits"]);

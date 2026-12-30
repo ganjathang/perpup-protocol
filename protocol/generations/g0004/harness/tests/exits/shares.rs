@@ -27,7 +27,7 @@ impl Holders {
         w.must(&[transfer], &[&wallet(from)]);
         let mut world = Self { w, p, rp };
         let mut quantity = world.w.u(p.market, 248);
-        while !world.w.real_fill(&p, &rp, "uma", buys, quantity, true).accepted { quantity = quantity * 9 / 10; }
+        while !world.w.real_fill(&p, &rp, "uma", buys, quantity).accepted { quantity = quantity * 9 / 10; }
         assert_eq!(world.w.position(&p, p.portfolio).map(|l| (l.side == 2, l.raw)), Some((buys, quantity)));
         world
     }
@@ -90,7 +90,7 @@ impl Holders {
         self.arrives();
         let (p, rp) = (self.p, self.rp);
         let (buys, held) = self.w.position(&p, portfolio_of("uma")).map(|l| (l.side == 2, l.raw)).unwrap();
-        let out = self.w.real_fill(&p, &rp, "uma", buys, held, false);
+        let out = self.w.real_fill(&p, &rp, "uma", buys, held);
         assert!(out.accepted, "{} from {}", out.error, out.program);
         for portfolio in [p.portfolio, portfolio_of("uma"), p.portfolio] { self.w.refresh(&p, portfolio); }
         for user in holders {

@@ -140,12 +140,14 @@ theorem close_has_room (s : Pool) (a : Ask) (f : SettingsFit s) (v : Valid a) {c
   by_cases red : Reduces a
   · refine ⟨fun refused => ?_, fun adds => absurd red adds⟩
     have some_ := red.1
-    rcases quote_refuses_only_age_check_room_or_price s a f v _ refused with ⟨e, _⟩ | ⟨e, _⟩ | ⟨_, empty⟩ | ⟨e, _⟩
+    rcases quote_refuses_only_age_check_room_or_price s a f v _ refused with
+      ⟨e, _⟩ | ⟨e, _⟩ | ⟨_, empty⟩ | ⟨e, _⟩ | ⟨e, _⟩
     · exact absurd e (by decide)
     · exact absurd e (by decide)
     · unfold roomN at empty
       rw [ite_eq_left red] at empty
       exact some_ empty
+    · exact absurd e (by decide)
     · exact absurd e (by decide)
   · obtain ⟨longs, shorts⟩ := same_side_within sane pool trader apart market
     have most := UInt64.le_iff_toNat_le.mp within.1

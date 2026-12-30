@@ -76,7 +76,7 @@ fn money_for(terms: Terms) -> u64 {
 }
 
 fn asks(buys: bool, units: u64) -> Ask {
-    Ask { buys, units, only_reduces: false }
+    Ask { buys, units, only_reduces: false, limit: None }
 }
 
 /// A refusal: the instruction that failed, the program in which it began and the error.
@@ -301,7 +301,7 @@ fn row(state: &mut State, label: &str, order: Order) -> Filled {
     };
     let pool_position = state.w.position(pool);
     let money = state.w.money(state.holder.portfolio);
-    let ask = Ask { buys: state.buys, units: order.units, only_reduces: order.only_reduces };
+    let ask = Ask { buys: state.buys, units: order.units, only_reduces: order.only_reduces, limit: None };
     let unlimited = if ask.buys { MAX_PRICE } else { 1 };
     let direct_price = expected(seen, state.terms, ask, unlimited).map(|(price, _)| price);
     let limit = match (order.limit, direct_price) {

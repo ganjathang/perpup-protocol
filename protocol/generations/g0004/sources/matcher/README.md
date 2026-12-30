@@ -11,14 +11,15 @@ no state besides settings written once. **In development, not deployed.**
 | --- | --- | --- |
 | `Init` (op 0) | context (writable, signer, fresh, 232 bytes) | Writes the pool's portfolio, its market's Adapter state, market number, depth risk `D`, half-spread `h`, slope `k`, slope above the capacity `s`, `maxOi` and the capacity at this time `C0` (not 0). No instruction changes them. |
 | `Quote` (op 2, sent by Core) | context (writable), the pool's portfolio, a third account that Core passes (the instructions sysvar) and the program does not read | Answers one row. Writes the first 32 bytes of the context, calls nothing. |
-| `CheckMark` (op 3) | context (writable), the pool's portfolio, its market, its Adapter state, the price account that the Adapter reads | Anyone. Records the slot, the mark and the gap in the context if the mark stands on the price record now; else records nothing. |
+| `CheckMark` (op 3) | context (writable), the pool's portfolio, its market, its Adapter state, the price account that the Adapter reads | Anyone. Records the slot, the mark and the gap in the context if the mark stands on the price record now; else records nothing. Either way it records the price and the slot of the pool's last look (0 and 0 for Pyth). |
 
 There is no owner, update or pause.
 
 ## Additions only at the current mark
 
 A fill that adds to the pool's position is quoted only after a `CheckMark` of the same slot whose mark is the row's
-(error 1701). A fill that reduces the pool reads neither the check nor the price account. Core still asks that the
+(error 1701). What a fill that reduces the pool reads of the check is [the last look](#reducing-fills-and-the-last-look)
+alone. Core still asks that the
 market's mark is young enough for any trade, and anyone can bring it there with the price program's instruction, the
 Adapter's record and its crank.
 
@@ -38,6 +39,29 @@ the same slot changes nothing for that check, also if the pool has moved; the ne
 the next slot the old check is worth nothing. Whoever wants the pool's state of the moment sends look, check and trade in
 one transaction.
 
+## Reducing fills and the last look
+
+`CheckMark` records the price of the pool's last look and that look's own slot (context bytes 88 and 96), whether or not
+it accepts the mark. A fill that reduces the pool, at a price that is not old:
+
+| The recorded look | The fill |
+| --- | --- |
+| of this slot | priced at the worse, for the taker, of the mark and the look, the half-spread from there, within Core's band |
+| 1 to 150 slots before (`Policy.LOOK_WAIT_SLOTS`) | refused, error 1702 |
+| older, or none (also every Pyth market) | priced on the mark |
+
+At an old price, which every row of a wind-down carries, it is filled at the mark and no look is asked. A packet that
+closes on a pool price is: the price program's look, the Adapter's record, its crank, `CheckMark`, the trade. The taker's
+signed price limit binds as before.
+
+Three limits:
+
+1. Where no `CheckMark` lands for 150 slots, a close is priced on the mark alone.
+2. A pool that no look can read for a while, because its venue pauses it, a vault is frozen or its own rule for a look is
+   not met, holds back closes on that market for 150 slots after the last look. Where others can bring about such a state
+   again and again, they stay held back. A trade that both sides sign (op 11) does not ask the matcher.
+3. A price account asks no least depth: a pool with very little left keeps moving the mark, by at most its cap a sample.
+
 ## The rule (`PerpUpG0004/Matcher/Policy.lean`)
 
 `E` is the pool's booked money (capital plus locked margin) as Core settled it before asking. `n` is the pool's position
@@ -46,7 +70,7 @@ the taker; the average of a fill is rounded outward to a price tick once.
 
 | Fill | Quantity | Distance |
 | --- | --- | --- |
-| Reduces the pool's position | up to `n` | `h` |
+| Reduces the pool's position | up to `n` | `h`, and with a look of the slot also what that look lies on the taker's side of the mark, within the band; after a look 1 to 150 slots old none |
 | Adds to the pool's position or starts one, also when the taker closes; after `CheckMark` | up to `maxOi - |n|` | the average of the line below over the contracts filled, with `h` plus the gap for `h` |
 | At an old price or in wind-down | only fills that reduce the pool | none: exactly the mark |
 
@@ -106,7 +130,7 @@ in this market. It leaves out the rounding of a side that was cut, additional ma
   least 30, and the opening also the gap, which does not show a move of the pool's source since the last look.
   After a pause of the price updates additions wait for a publication of at most 60 seconds (Pyth: 120), and after a
   silence of a pool source also for 8 samples. Fills that reduce the pool are quoted on the last mark until it is older
-  than the market's staleness limit, 9,000 slots.
+  than the market's staleness limit, 9,000 slots, and follow [the last look](#reducing-fills-and-the-last-look).
 - **Splitting can save a little.** At one mark and knee, two fills save less than a price tick per contract (proved) and
   can pay more than one, as each is rounded up. In real trades the spread of a fill is booked before the next is quoted.
   While `C` is below `maxOi` this moves the knee, and later pieces are a little cheaper: with the working values by at
@@ -121,7 +145,7 @@ in this market. It leaves out the rounding of a side that was cut, additional ma
 
 | Released | Here |
 | --- | --- |
-| Pause and exit cooldown, requested by the pool's owner | Nothing to request. Fills that reduce the pool are always quoted; a market that winds down takes no openings. |
+| Pause and exit cooldown, requested by the pool's owner | Nothing to request. Fills that reduce the pool are quoted unless they [wait for a look](#reducing-fills-and-the-last-look); a market that winds down takes no openings. |
 | Adaptive price (confidence, volatility, flow and impact terms) | A fixed half-spread and a price line in the position. At an old price nothing opens. Price confidence is checked where the oracle accepts a price. |
 | Capacity stored and refreshed from measured depth and equity | Read from the pool's money at every quote; only the depth risk is fixed at `Init`. |
 | Per-fill limit | None. The price is the average of the line from where the position starts to where it ends. |
@@ -135,7 +159,7 @@ in `PerpUpG0004/Matcher/`.
 | Id | Promise | Assumes | Implementation | Evidence | Open |
 | --- | --- | --- | --- | --- | --- |
 | M1 Same request, same answer | A key, a program, an opening and a close get the same price, quantity or refusal for the same row at the same pool; for a fill that adds, also in the same slot and after the same `CheckMark`. Core alone holds "only reduce". | A1, A2, A3, A5 | `quoteHandler`, `Policy.quote` | `caller_is_no_input`, `answer_is_the_rule`, `answer_depends_only_on_row_money_settings_check`, `accepted_quotes_agree` (call); `wallet.rs`, `settlement.rs`, `cases.rs` | That whole trades end the same is tested, not proved |
-| M2 Exit | A fill that reduces the pool is quoted at any price age and any capacity, at most the half-spread from the mark, rounded up to a tick. | A3, A4 | `Policy.quote` | `reduce_always_quoted` (rule); `exits.rs::reducing_fills_are_always_quoted` | For accepted calls tested, not proved |
+| M2 Exit | A fill that reduces the pool is quoted at any price age and any capacity, at most the half-spread from the mark, rounded up to a tick, and from the look of its slot where that is worse; it waits only 1 to 150 slots after a look. | A3, A4 | `Policy.quote` | `reduce_always_quoted`, `unlooked_refused`, `silent_pays_mark` (rule); `exits.rs::reducing_fills_are_always_quoted`, `a_reducing_fill_takes_the_look_of_its_slot` | For accepted calls tested, not proved |
 | M3 Price | No quote is better for the taker than the mark or outside Core's band, and one that adds to the pool pays at least the half-spread and the gap. | A3, A4 | `Policy.curve`, `Policy.quote` | `mark_or_better`, `adding_carries_half_spread`, `quote_cases` (rule); `cases.rs`, `limits.rs::the_last_marks_at_which_an_opening_is_quoted` | The working values are not calibrated |
 | M4 Size | One quote that adds leaves the pool within `maxOi`, the market's ceiling, whatever its money and the mark have become; the steep part starts at `min(C, maxOi)`. | A3, A4 | `Policy.reach` | `quote_size_bound` (rule), `close_has_room` (rule, with Core's records); `limits.rs::openings_add_up_to_the_limit_only`, `the_steep_part_starts_at_the_capacity` | Per quote, not over a history of trades |
 | M5 Reach of the price | At every price that the price program can publish, from its lowest, the whole room is quoted if half-spread and gap together fit Core's band, up to where a buyer's price would pass Core's highest; a fill that adds is quoted only after a `CheckMark` of its slot at that mark. | A3 | `Policy.ceilingTicks`, `Policy.quote` | `adding_quote_vouched`, `check_records` (call); `limits.rs::the_whole_room_is_quoted_at_the_lowest_published_price`, `the_last_marks_at_which_an_opening_is_quoted` | The reach is tested at the edges with the working values and the harness's band, not proved |
@@ -159,11 +183,14 @@ Neither that check nor these theorems prove the compiled binary.
 
 | Theorem | About | Statement |
 | --- | --- | --- |
-| `quote_refuses_only_age_check_room_or_price`, `cut_off_refused`, `quote_cases` | rule | Every row with a mark, band and quantity is quoted, or refused for an old price, an addition without a check, nothing left, or an adding fill whose price does not fit; the price is the line's exact average, rounded once. |
+| `quote_refuses_only_age_check_room_or_price`, `cut_off_refused`, `quote_cases` | rule | Every row with a mark, band and quantity is quoted, or refused for an old price, an addition without a check, a reducing fill that waits for a look, nothing left, or an adding fill whose price does not fit; the price is the line's exact average, rounded once. |
 | `adding_quote_vouched`, `accepted_adding_is_checked` | call | For an accepted quote that adds, the context names this slot and the row's mark as checked. If the state was reached from the program's deployment, an earlier `CheckMark` for this context in the same slot recorded them: the row's mark is the mark of the pool's market, taken in this slot from the Adapter's price, which was young; a pool's price account was looked at in this slot and is settled or warm. |
 | `check_records`, `check_vouched` | call | `CheckMark` takes the context's portfolio, market and Adapter state and the price account that this state names. It writes the clock's slot and that market's mark if all conditions hold, else 0 and 0, and the gap; nothing else. No other instruction names a checked mark, over any history. |
-| `answer_is_the_rule`, `answer_depends_only_on_row_money_settings_check` | call | Once the request's form and accounts pass, the answer or the error is the rule's, of the row, the pool's money, the settings and, for a fill that adds, whether its mark was checked in its slot, and the recorded gap. Two requests that agree in these get the same. |
-| `reducing_needs_no_check` | rule | A fill that reduces the pool gets the same answer whatever the context says about a check, at any slot. |
+| `answer_is_the_rule`, `answer_depends_only_on_row_money_settings_check` | call | Once the request's form and accounts pass, the answer or the error is the rule's, of the row, the pool's money, the settings and, for a fill that adds, whether its mark was checked in its slot, and the recorded gap, for one that reduces, the recorded look. Two requests that agree in these get the same. |
+| `reducing_needs_no_check` | rule | A fill that reduces the pool gets the same answer whatever the context says about an accepted mark: only the recorded look enters. |
+| `reducing_worse_of` | rule | A quoted fill that reduces the pool at a price that is not old lies from the mark by the half-spread and, with a look of its slot, that look on the taker's side, within Core's band. |
+| `unlooked_refused` | rule | At a price that is not old, a reducing fill without a look of its slot is refused (1702) while the last recorded look is recent. |
+| `silent_pays_mark` | rule | With no look recorded, or an older one, a reducing fill is quoted at most `h` from the mark. |
 | `caller_is_no_input`, `quote_runs_as_decided` | call | With the same request to the same two accounts of the pool in the same slot the program decides the same, refusals before the rule included, whoever signs and whatever the third account and those behind it hold; and a run whose accounts are parsed ends with that decision. |
 | `accepted_quotes_agree` | call | Two accepted quotes with the same row, settings and money, and for a fill that adds the same gap, show the same price and quantity in the context. |
 | `adding_carries_half_spread` | rule | Every quoted fill that adds is at least `h` plus the gap from the mark, rounded up to a tick, against the taker. |
@@ -174,7 +201,7 @@ Neither that check nor these theorems prove the compiled binary.
 | `fitting_is_quoted_whole`, `close_has_room` | rule | A fill that ends within `maxOi` is not refused or cut for its quantity. With the market's ceiling as `maxOi`, in a market within its ceiling whose records are sound, no close by another portfolio is refused for its quantity: one that adds to the pool is such a fill, and one that reduces the pool is quoted up to what the pool holds. |
 | `same_side_within`, `close_opens_nothing` | Core's records | Two portfolios hold on one side at most what the market counts there, also after a cut. A close opens nothing, so Core does not ask its ceiling. |
 | `split_saves_under_a_tick` | rule | At one mark, knee and gap, the one fill is dearer than two adding fills by less than a tick per contract; nothing bounds how much cheaper it is. |
-| `reduce_always_quoted` | rule | A fill that reduces the pool is quoted at any price age and capacity and without a check, at most `h` from the mark (rounded up to a tick). |
+| `reduce_always_quoted` | rule | A fill that reduces the pool and does not wait for a look is quoted at any price age and capacity and without an accepted mark, at most `h` from the mark (rounded up to a tick) and what a look of its slot lies on the taker's side. |
 | `init_accepted`, `settings_stay` | call | `Init` needs a fresh, signing account and settings that fit, writes what was sent and names no checked mark; an accepted quote leaves settings and check. |
 | `direct_call_writes_only_context` | call | Whoever calls `Quote`, only the context's data changes and no program is called. |
 

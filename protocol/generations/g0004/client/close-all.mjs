@@ -40,9 +40,8 @@ export async function closePackets(sites, node, wallet, {portfolio, limits}) {
     const ahead = [...parts.flatMap(({ix}) => ix.steps), ...parts.flatMap(({ix}) => ix.refreshes(gone))];
     return {instructions: [...once(ahead), ...bodies], closed};
   };
-  const adds = ({site, ix}) => ix.some(one => one.programId === site.matcherProgram);
-  // What reduces goes first: it frees margin.
-  const reducing = built.filter(one => one.ix.body && !adds(one));
+  // What only reduces goes first: it frees margin.
+  const reducing = built.filter(one => one.ix.body && !one.ix.adds);
   const same = (a, b) => ['core', 'wrapper', 'matcherProgram'].every(name => a[name] === b[name]);
   const shared = [];
   const apart = [];
