@@ -16,7 +16,7 @@ test('close-all takes a further market and one price limit for each', async () =
   const dir = mkdtempSync(join(tmpdir(), 'close-all-'));
   try {
     const config = join(dir, 'site.json');
-    writeFileSync(config, JSON.stringify({...site, epoch: 0, layout: 'g0004', terms: {target: '1000000', curveFee: 80, tradingFee: 10,
+    writeFileSync(config, JSON.stringify({...site, epoch: 0, layout: 'g0004', terms: {target: '2000000', curveFee: 80, tradingFee: 10,
       leverage: 3, priceAccount: key}}));
     const asked = more => run(['close-all', '--rpc', 'http://localhost:1', '--config', config, '--wallet', key, '--portfolio', key, ...more],
       {connectionOf: () => ({}), print: () => {}, note: () => {}});

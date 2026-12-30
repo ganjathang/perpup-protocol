@@ -113,7 +113,7 @@ fn the_ranges_hold_at_both_ends() {
     let world = World::with_head(&[]);
     let opener = opener();
     for terms in [
-        Offer { target: USDC_UNIT, ..OFFER }, Offer { target: 1_000_000 * USDC_UNIT, ..OFFER }, Offer { curve_fee: 80, ..OFFER },
+        Offer { target: 2 * USDC_UNIT, ..OFFER }, Offer { target: 1_000_000 * USDC_UNIT, ..OFFER }, Offer { curve_fee: 80, ..OFFER },
         Offer { curve_fee: 9_999, ..OFFER }, Offer { trading_fee: 10, ..OFFER }, Offer { trading_fee: 1_000, ..OFFER }, Offer { leverage: 2, ..OFFER },
     ] {
         let site = Site::with(named("mint A"), terms, 0);
@@ -122,7 +122,8 @@ fn the_ranges_hold_at_both_ends() {
         assert_eq!(terms_of(&world.curve(&site)), (terms, site.offer));
     }
     for terms in [
-        Offer { target: 0, ..OFFER }, Offer { target: USDC_UNIT - 1, ..OFFER }, Offer { target: USDC_UNIT + 1, ..OFFER },
+        Offer { target: 0, ..OFFER }, Offer { target: USDC_UNIT, ..OFFER }, Offer { target: 2 * USDC_UNIT - 1, ..OFFER },
+        Offer { target: 2 * USDC_UNIT + 1, ..OFFER },
         Offer { target: 1_000_000 * USDC_UNIT + 1, ..OFFER }, Offer { target: 1_000_001 * USDC_UNIT, ..OFFER }, Offer { target: u64::MAX, ..OFFER },
         Offer { curve_fee: 0, ..OFFER }, Offer { curve_fee: 79, ..OFFER }, Offer { curve_fee: 10_000, ..OFFER }, Offer { curve_fee: u16::MAX, ..OFFER },
         Offer { trading_fee: 0, ..OFFER }, Offer { trading_fee: 9, ..OFFER }, Offer { trading_fee: 1_001, ..OFFER }, Offer { trading_fee: u16::MAX, ..OFFER },

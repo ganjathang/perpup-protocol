@@ -94,7 +94,9 @@ abbrev TRADING_FEE_MIN_BPS : UInt16 := 10
 abbrev TRADING_FEE_MAX_BPS : UInt16 := 1000
 /-- One whole unit of the quote token. A target is a whole number of them. -/
 abbrev QUOTE_UNIT : UInt64 := 1000000
-abbrev TARGET_MIN : UInt64 := 1000000
+/-- Two units: the pool of a smaller curve could not hold the least margin that Core asks of a position with the fee of taking
+    it over (`Policy.LP_RESERVE_LEAST`). -/
+abbrev TARGET_MIN : UInt64 := 2000000
 abbrev TARGET_MAX : UInt64 := 1000000000000
 abbrev BUFFER_SEED_BPS : UInt64 := 80
 abbrev VIRTUAL_QUOTE_MULT : UInt64 := 19

@@ -466,12 +466,12 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
 - While anything is open, a redemption waits as long as the mark still runs after the price; a price that stands still is
   reached. A request can be got back after 1,500 slots, and a market without a price for more than 9,000 slots can be
   ended.
-- In small markets the least amount is what counts (`harness/tests/lp/least.rs`: targets of 1, 2, 3 and 15 USDC, both
-  leverages, the lowest and the highest trading fee, at the first price and after a fall by four fifths). From a target of
-  2 USDC on every close there goes through after all have taken what is free. A pool of 1 USDC holds less than the
-  least amount, so it pays nothing out while anything is open. What the pool takes at once can also close at once there
-  after the fees were split; a side as large as the ceiling, 0.1 USDC, needs 1.01 USDC for one close at the highest fee, so
-  it closes in parts.
+- In small markets the least amount is what counts (`harness/tests/lp/least.rs`: targets of 2, 3 and 15 USDC, both
+  leverages, the lowest and the highest trading fee, at the first price and after a fall by four fifths). Every
+  close there goes through after all have taken what is free. That is why the least target is 2 USDC: the pool of a
+  smaller curve would hold less than the least amount, and pay nothing out while anything is open.
+- The reserve is counted at the mark of the redemption. After a large rise of the price a small market can need more for
+  one whole close than was kept: then the close goes in parts or waits until the pool has new money.
 - What the reserve gives: positions that are opened or filled after others have left the pool can still close, also after
   the price has moved, in the states of `harness/tests/lp/left.rs`: with moves from a third to three times the price,
   and, where the coin had doubled or tripled before the positions were opened, at that price and at half of it. It is not
@@ -779,7 +779,7 @@ code of the model's reason and change nothing.
 | Test | What it runs |
 | --- | --- |
 | `the_curve_moves_money_as_its_model_does` | limits met and missed by one, one-unit trades, a stranger's sweep after gifts, sales of everything, an outside burn, a reset, an overtaken curve emptied by a sale and by a reset |
-| `a_curve_hands_over_what_its_model_does` | targets of 1, 10,000 and 1,000,000 USDC with curve fees of 80, 81, 100, 1,000 and 9,999 basis points from the first purchase over a reopening to the market and the last sweep; the capital at its limit, and a supply below the target |
+| `a_curve_hands_over_what_its_model_does` | targets of 2, 10,000 and 1,000,000 USDC with curve fees of 80, 81, 100, 1,000 and 9,999 basis points from the first purchase over a reopening to the market and the last sweep; the capital at its limit, and a supply below the target |
 | `the_client_and_the_harness_write_the_same_purchase` | the 35 bytes, written by both |
 
 ### Every trading fee, and more capital than the reserve
@@ -1264,7 +1264,7 @@ one for each set of terms, and nobody's key sets or changes terms: the Register 
 
 | Term | Range |
 | --- | --- |
-| target | 1 to 1,000,000 USDC, whole USDC (in base units a multiple of 1,000,000) |
+| target | 2 to 1,000,000 USDC, whole USDC (in base units a multiple of 1,000,000) |
 | curve fee | 80 to 9,999 basis points |
 | trading fee | 10 to 1,000 basis points |
 | leverage | 2 (margins of 50 and 25 percent) or 3 (33.34 and 16.67 percent) |

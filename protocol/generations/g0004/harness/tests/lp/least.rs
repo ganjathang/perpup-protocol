@@ -55,7 +55,7 @@ impl World {
 #[test]
 fn a_small_pool_keeps_what_a_close_needs() {
     let mut failed = vec![];
-    for target in [1, 2, 3, 15] {
+    for target in [2, 3, 15] {
         for leverage in [2, 3] {
             for fee in [10, 1_000] {
                 for whole in [false, true] {

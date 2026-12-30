@@ -197,7 +197,7 @@ fn the_taker_of_a_small_position_is_paid() {
     }
 }
 
-/// A pool of 1 USDC holds no more than the least amount that stays while anything is open; `least.rs` has it.
+/// The smallest market is one of 2 USDC; what stays in it while anything is open is in `least.rs`.
 #[test]
 fn one_contract_atom_leaves_a_small_pool_usable() {
     for target in [2u64, 20, 500] {
