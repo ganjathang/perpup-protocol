@@ -16,10 +16,16 @@ Raydium CLMM pool or a Meteora DAMM v2 pool, its **venue**: 0, 1, 2, 3, 4, 5 or 
 two of them the [least depths](#the-least-depth)), `Refresh` from the account. The two pools of one source may differ in
 it. A venue only decides how a pool is read; everything after it is the same.
 
-**The second pool of two is one of three, by address** (`Ids.lean`, error 1017 otherwise): Raydium AMM v4
+**The second pool of two is one of the cluster's listed pools, by address** (error 1017 otherwise). On Mainnet they are
+Raydium AMM v4
 `58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2`, Orca Whirlpool `Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE` and
-Raydium CLMM `3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv`. A build for another cluster names that cluster's pools.
-The first pool is still anybody's choice, within the rules below.
+Raydium CLMM `3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv`. The first pool is still anybody's choice, within the rules below.
+
+**One build is for one cluster.** [`../clusters.json`](../clusters.json) names, for Mainnet and for Devnet, every
+venue's program, the quote mint, the listed pools and the Pyth accounts; the build generates `Ids.lean` and the client's
+`price-cluster.mjs` from it (`PERPUP_CLUSTER`, `mainnet` if unset) and refuses a cluster with a missing or an unknown
+entry. Only the listed pools may be empty: Devnet has none, so there a source is one pool against USDC, or Pyth. The
+components carry the cluster's name in `cluster.log`, and the release checks take Mainnet's only.
 
 **Accounts.** A pool takes four places, whatever its venue: the pool, two vaults and the LP mint. Behind them stands
 one shared place for an account that both pools of a source may need: PumpSwap's configuration, named once however many
@@ -31,13 +37,12 @@ may be any that the instruction does not name elsewhere; the client takes progra
 price program, then Compute Budget, then the Token program.
 
 The price is in USDC millionths per `10^unit` whole tokens (`unit` from -9 to 18). The feed id is the base mint.
-For Pyth the base mint names the source: mint, feed id and push account (shard 0) are compiled in (`Ids.lean`),
+For Pyth the base mint names the source: mint, feed id and push account (shard 0) are compiled in,
 and no other combination is served.
 `PerpUpG0004/Price/Program.lean` lists accounts and data, `Layout.lean` the 304 bytes of the price account.
 
 **State.** Draft: compiled with certification, tested in the simulator, statements proved in Lean ([Proved](#proved)),
-no identity frozen, nothing deployed. The FEED is unchanged. `Ids.lean` holds Mainnet's keys; a build for Devnet needs
-other keys for both Raydium programs and USDC.
+no identity frozen, nothing deployed. The FEED is unchanged.
 
 ## The sampling rule of a pool source
 

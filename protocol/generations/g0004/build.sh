@@ -9,6 +9,8 @@
 # What imports nothing unfinished runs at the same time (schedule.mjs); PERPUP_JOBS and PERPUP_MEMORY_MB limit it,
 # by default to half the processors and half the memory. --dev does not repeat a step whose inputs are unchanged since
 # an earlier --dev run. It is not the release check: that is a run without it, which starts from clean outputs.
+# PERPUP_CLUSTER names the entry of sources/clusters.json whose addresses the price program compiles in; mainnet unless
+# named. The programs of another cluster go to a folder that carries its name, and cluster.log says which it is.
 # Writes outside this folder: the upstream checkout, a Lean toolchain if none is on PATH and the build files in the
 # work directory, and the programs with their certification logs in protocol/.build/generations/g0004/components/,
 # which the run replaces as a whole. A --dev run writes them to <work directory>/dev-components instead.
@@ -56,8 +58,13 @@ read_commit lean_pin next.toolchain.leanCommit
 read_version lean_version next.toolchain.lean
 upstream="$work/percolator-lean"
 svm="$upstream/.lake/packages/lean-svm"
-out="$protocol/.build/generations/g0004/components"
-if (( dev )); then out="$work/dev-components"; fi
+cluster="${PERPUP_CLUSTER:-mainnet}"
+# The manifest is checked before anything is built.
+node "$here/sources/cluster.mjs" client "$cluster" /dev/null
+suffix=''
+if [[ "$cluster" != mainnet ]]; then suffix="-$cluster"; fi
+out="$protocol/.build/generations/g0004/components$suffix"
+if (( dev )); then out="$work/dev-components$suffix"; fi
 stage="$work/draft-stage.XXXXXX"
 interface="$here/sources/interface"
 fixtures="$here/client/fixtures"
@@ -293,6 +300,7 @@ prove LpNoShare
 # The pool price program and the proofs about it. Its keys are Mainnet's and no identity of it is frozen.
 run mkdir -p "$programs/PerpUpG0004/Price"
 run cp "$price/PerpUpG0004/Price/"*.lean "$programs/PerpUpG0004/Price/"
+run node "$here/sources/cluster.mjs" lean "$cluster" "$programs/PerpUpG0004/Price/Ids.lean"
 for module in Ids Constants Layout Math Concentrated Program; do
   module_of "Price/$module"
   program_modules+=("Price/$module")
@@ -418,6 +426,8 @@ for program in percolator oracle_adapter matcher price register curve wrapper ve
   built+=("$program.so" "$program.log")
 done
 for fault in $faults; do built+=("faults/fault_$fault.so"); done
+built+=(cluster.log)
+if (( ! dry )); then printf '%s\n' "$cluster" >"$stage/components/cluster.log"; fi
 run publish "$stage/components" "$out" "${built[@]}"
 if (( dev && ! dry )); then
   echo 'DEVELOPMENT MODE: done. This was not the release check; run build.sh without --dev for that.'

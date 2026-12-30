@@ -7,14 +7,15 @@ import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from '../addresses.mjs';
 import {findProgramAddress, keyBytes} from '../../../../../client/lib/solana.mjs';
 import {pack, unpack} from '../bytes.mjs';
 import {payer, readonly, writable} from './metas.mjs';
+import {ADDRESSES} from './price-cluster.mjs';
 
 export const PRICE_OP = {init: 0, initHop: 1, refresh: 2, refreshHop: 3, initPyth: 4, refreshPyth: 5};
 /** The venue of a pool, as the price account keeps it at 233 and 234. */
 export const VENUE = {raydiumV4: 0, raydiumCpmm: 1, whirlpool: 2, pumpSwap: 3, meteoraDlmm: 4, raydiumClmm: 5,
   meteoraDamm: 6};
-export const PUMPSWAP_CONFIG = 'ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw';
-export const WHIRLPOOL_PROGRAM = 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc';
-export const DLMM_PROGRAM = 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo';
+export const PUMPSWAP_CONFIG = ADDRESSES.pumpSwapConfig;
+export const WHIRLPOOL_PROGRAM = ADDRESSES.whirlpool;
+export const DLMM_PROGRAM = ADDRESSES.meteoraDlmm;
 /** Where each venue's pool names its two vaults and its LP mint, `null` for a venue without one; "coin" and "pc" are the
  * pool's two tokens in its order. */
 const POOL = {
@@ -33,18 +34,18 @@ const POOL = {
 export const STORED_ROOT = {[VENUE.whirlpool]: {liquidity: 49, root: 65}, [VENUE.raydiumClmm]: {liquidity: 237, root: 253},
   [VENUE.meteoraDamm]: {liquidity: 360, root: 456}};
 
-export const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+export const TOKEN_2022 = ADDRESSES.token2022Program;
 /** The program that owns a venue's pools, and the first eight bytes of one; a Raydium AMM v4 pool has none. */
 const IDENTITY = {
-  [VENUE.raydiumV4]: {owner: '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8'},
-  [VENUE.raydiumCpmm]: {owner: 'CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C', discriminator: 'f7ede3f5d7c3de46'},
+  [VENUE.raydiumV4]: {owner: ADDRESSES.raydiumV4},
+  [VENUE.raydiumCpmm]: {owner: ADDRESSES.raydiumCpmm, discriminator: 'f7ede3f5d7c3de46'},
   [VENUE.whirlpool]: {owner: WHIRLPOOL_PROGRAM, discriminator: '3f95d10ce1806309'},
-  [VENUE.pumpSwap]: {owner: 'pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA', discriminator: 'f19a6d0411b16dbc'},
+  [VENUE.pumpSwap]: {owner: ADDRESSES.pumpSwap, discriminator: 'f19a6d0411b16dbc'},
   [VENUE.meteoraDlmm]: {owner: DLMM_PROGRAM, discriminator: '210b3162b565b10d'},
   // the account's name, and so its first bytes, are those of a CPMM pool: the owner tells them apart
-  [VENUE.raydiumClmm]: {owner: 'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK', discriminator: 'f7ede3f5d7c3de46'},
+  [VENUE.raydiumClmm]: {owner: ADDRESSES.raydiumClmm, discriminator: 'f7ede3f5d7c3de46'},
   // likewise, the first bytes of a DAMM v2 pool are those of a PumpSwap pool
-  [VENUE.meteoraDamm]: {owner: 'cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG', discriminator: 'f19a6d0411b16dbc'},
+  [VENUE.meteoraDamm]: {owner: ADDRESSES.meteoraDamm, discriminator: 'f19a6d0411b16dbc'},
 };
 const BIN_ARRAY = {size: 10136, discriminator: '5c8e5cdc059446b5'};
 
@@ -282,7 +283,7 @@ export const MINTS = {[VENUE.raydiumV4]: [400, 432], [VENUE.raydiumCpmm]: [168, 
   [VENUE.pumpSwap]: [43, 75], [VENUE.meteoraDlmm]: [88, 120], [VENUE.raydiumClmm]: [73, 105],
   [VENUE.meteoraDamm]: [168, 200]};
 /** The quote mints that the program compiles in. */
-export const QUOTE_MINTS = {usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', wsol: 'So11111111111111111111111111111111111111112'};
+export const QUOTE_MINTS = {usdc: ADDRESSES.usdc, wsol: ADDRESSES.wsol};
 
 /** The accounts beside the pool whose data its depth is read from: the two vaults of a pool with reserves, the bin array
  * of a DLMM pool, none where the pool stores its price (`STORED_ROOT`). */
@@ -291,12 +292,10 @@ export function depthAccounts(pool) {
   return poolAccounts(pool).slice(...(pool.venue === VENUE.meteoraDlmm ? [3, 4] : [1, 3]));
 }
 
-/** The wSOL / USDC pools that `InitHop` takes as its second pool, one for each of these exchanges (`Ids.lean`). */
-export const HOP_POOLS = {
-  [VENUE.raydiumV4]: '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2',
-  [VENUE.whirlpool]: 'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE',
-  [VENUE.raydiumClmm]: '3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv',
-};
+/** The wSOL / USDC pools that `InitHop` takes as its second pool on this cluster, by exchange (`Ids.lean`). A cluster may
+ * list none: only a pool against USDC, or Pyth, opens a price account there. */
+export const HOP_POOLS = Object.fromEntries(Object.entries(ADDRESSES.hop).filter(([, pool]) => pool !== null)
+  .map(([name, pool]) => [VENUE[name], pool]));
 
 /** `hop`, if `InitHop` takes it: the program takes no other second pool. */
 function listedHop(hop) {

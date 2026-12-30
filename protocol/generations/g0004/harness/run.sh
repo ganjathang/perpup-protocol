@@ -8,6 +8,11 @@ set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 # PERPUP_COMPONENTS, an absolute path, names other programs, for example <work directory>/dev-components.
 components="${PERPUP_COMPONENTS:-$here/../../../.build/generations/g0004/components}"
+# The fixtures are Mainnet's accounts: programs built for another cluster are refused.
+if [[ -f "$components/cluster.log" && "$(cat "$components/cluster.log")" != mainnet ]]; then
+  echo "$components holds programs built for $(cat "$components/cluster.log"), not for mainnet" >&2
+  exit 1
+fi
 export PERPUP_CORE_ELF="${PERPUP_CORE_ELF:-$components/percolator.so}"
 export PERPUP_ADAPTER_ELF="${PERPUP_ADAPTER_ELF:-$components/oracle_adapter.so}"
 export PERPUP_MATCHER_ELF="${PERPUP_MATCHER_ELF:-$components/matcher.so}"
