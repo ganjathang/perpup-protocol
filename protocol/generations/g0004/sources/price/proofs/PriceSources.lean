@@ -227,7 +227,8 @@ theorem readClmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool vaultA vaultB : Fin n
 
 /-- The account at `pool` is a Meteora DAMM v2 pool that is enabled, in a collect fee mode that is known and the layout
 that tracks its amounts, with liquidity, its root strictly inside its range and both amounts above 0, and the two vaults
-are its own. `p` is the ratio of its stored root, with the two amounts as its reserve and depth figures. -/
+are its own. `p` is the ratio of its stored root with the two amounts as its reserve figures, and as its depth figures the
+amounts (compounding) or what can be sold out of the range (`rangeDepths`), both above 0. -/
 structure DammIs {n : Nat} (x : Inputs (Fin n)) (pool vaultA vaultB : Fin n) (p : PoolSeen) : Prop where
   owner : (x.acct pool).owner = Ids.METEORA_DAMM
   size : UInt64.ofNat (x.acct pool).data.size = 1112
@@ -244,19 +245,26 @@ structure DammIs {n : Nat} (x : Inputs (Fin n)) (pool vaultA vaultB : Fin n) (p 
     (byteArrayReadU64 (x.acct pool).data 448) (byteArrayReadU64 (x.acct pool).data 440) = true
   hasA : 0 < byteArrayReadU64 (x.acct pool).data 680
   hasB : 0 < byteArrayReadU64 (x.acct pool).data 688
-  seen : ∃ r, (Concentrated.ratioOfRoot (byteArrayReadU64 (x.acct pool).data 464)
+  deep : 0 < p.coinDepth ∧ 0 < p.pcDepth
+  seen : ∃ r v, (Concentrated.ratioOfRoot (byteArrayReadU64 (x.acct pool).data 464)
       (byteArrayReadU64 (x.acct pool).data 456)).eval = .ok r ∧
+    (Concentrated.rangeDepths (byteArrayReadU64 (x.acct pool).data 368) (byteArrayReadU64 (x.acct pool).data 360)
+      (byteArrayReadU64 (x.acct pool).data 464) (byteArrayReadU64 (x.acct pool).data 456)
+      (byteArrayReadU64 (x.acct pool).data 432) (byteArrayReadU64 (x.acct pool).data 424)
+      (byteArrayReadU64 (x.acct pool).data 448) (byteArrayReadU64 (x.acct pool).data 440)).eval = .ok v ∧
     p = ⟨r.first, r.second, 0, 0, byteArrayReadU64 (x.acct pool).data 680, byteArrayReadU64 (x.acct pool).data 688,
-      byteArrayReadU64 (x.acct pool).data 680, byteArrayReadU64 (x.acct pool).data 688⟩
+      pick (byteArrayRead (x.acct pool).data 484 == 2) (byteArrayReadU64 (x.acct pool).data 680) v.first,
+      pick (byteArrayRead (x.acct pool).data 484 == 2) (byteArrayReadU64 (x.acct pool).data 688) v.second⟩
 
 theorem readDamm_ok {n l : Nat} {x : Inputs (Fin n)} {pool vaultA vaultB : Fin n} {p : PoolSeen}
     (h : (readDamm (l := l) pool vaultA vaultB).eval x = .ok p) : DammIs x pool vaultA vaultB p := by
   unfold readDamm at h
   simp only [both_is] at h
   query_ok [keyEqConst, Query.size] at h
-  obtain ⟨o, s, d, status, mode, layout, liquid, a, b, ⟨above, under⟩, ⟨hasA, hasB⟩, price, priced, rfl⟩ := h
-  exact ⟨o, s, d, status, mode, layout, liquid, checkVault_ok a, checkVault_ok b, above, under, hasA, hasB,
-    price, priced, rfl⟩
+  obtain ⟨o, s, d, status, mode, layout, liquid, a, b, ⟨above, under⟩, ⟨hasA, hasB⟩, price, priced, depth, deeped, deep,
+    rfl⟩ := h
+  exact ⟨o, s, d, status, mode, layout, liquid, checkVault_ok a, checkVault_ok b, above, under, hasA, hasB, deep,
+    price, depth, priced, deeped, rfl⟩
 
 /-- What the virtual quote amount and the fees of a PumpSwap pool add up to: the amount that prices the pool beyond
 what its quote vault holds for it. The program refuses a pool where this is not a word of 64 bits. -/

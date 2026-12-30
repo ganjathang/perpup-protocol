@@ -95,10 +95,13 @@ fn faulty_readers_are_caught() {
     w.init(&pool, 3, WORKING).unwrap();
     caught("damm_status");
 
-    // a DAMM v2 pool priced at the end of its range
+    // a DAMM v2 pool priced beyond the end of its range, where what is left up to the end wraps around
     let mut w = changed_build("damm_range");
     let pool = w.damm("cred", solana_address::Address::new_unique());
-    w.change(pool.pool, |a| a.data.copy_within(456..472, 440));
+    w.change(pool.pool, |a| {
+        let root = u128::from_le_bytes(a.data[456..472].try_into().unwrap());
+        a.data[440..456].copy_from_slice(&(root - 1).to_le_bytes());
+    });
     w.init(&pool, 3, WORKING).unwrap();
     caught("damm_range");
 
@@ -108,6 +111,19 @@ fn faulty_readers_are_caught() {
     w.clock(word(&w.data(pool.pool), 472) - 1, AFTER_DAMM.1);
     w.init(&pool, 3, WORKING).unwrap();
     caught("damm_open");
+
+    // the amount that a pool of one range keeps taken as its depth: the pool at the end of its range is read
+    let mut w = changed_build("damm_depth");
+    let pool = w.damm("edge", solana_address::Address::new_unique());
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("damm_depth");
+
+    // a kind of opening that is neither a slot nor a time read as a time
+    let mut w = changed_build("damm_kind");
+    let pool = w.damm("cred", solana_address::Address::new_unique());
+    w.change(pool.pool, |a| a.data[480] = 2);
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("damm_kind");
 
     // the protocol's fees left in the reserve
     let mut w = changed_build("whirl_owed");

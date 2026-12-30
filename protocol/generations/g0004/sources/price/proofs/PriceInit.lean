@@ -219,9 +219,10 @@ theorem checkOpen_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool ora
     exact .inr ⟨owner, size, discriminator, of, opened⟩
   · next same => exact .inl (by rw [← seed_, ← spacing_]; simpa using same)
 
-/-- When a DLMM pool opens: the slot or the time that it names is past. -/
+/-- When a DLMM pool opens: it names a slot (0) or a time (1), and that is past. -/
 def Activated {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) (slot time : UInt64) : Prop :=
-  byteArrayReadU64 (x.acct pool).data 816 ≤ (if byteArrayRead (x.acct pool).data 86 = 0 then slot else time)
+  byteArrayRead (x.acct pool).data 86 ≤ 1 ∧
+    byteArrayReadU64 (x.acct pool).data 816 ≤ (if byteArrayRead (x.acct pool).data 86 = 0 then slot else time)
 
 theorem checkActive_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool : Fin n} {slot time : UInt64} {u : Unit}
     (h : (checkActive (l := l) (venue == Venue.meteoraDlmm) (venue == Venue.meteoraDamm) pool slot time).eval x = .ok u)
@@ -234,9 +235,10 @@ theorem checkActive_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool :
   unfold Activated
   simpa [pick, Dlmm.activationPoint, Dlmm.activationType] using h
 
-/-- When a DAMM v2 pool opens: the slot or the time that it names is past. -/
+/-- When a DAMM v2 pool opens: it names a slot (0) or a time (1), and that is past. -/
 def Started {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) (slot time : UInt64) : Prop :=
-  byteArrayReadU64 (x.acct pool).data 472 ≤ (if byteArrayRead (x.acct pool).data 480 = 0 then slot else time)
+  byteArrayRead (x.acct pool).data 480 ≤ 1 ∧
+    byteArrayReadU64 (x.acct pool).data 472 ≤ (if byteArrayRead (x.acct pool).data 480 = 0 then slot else time)
 
 theorem checkStarted_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool : Fin n} {slot time : UInt64} {u : Unit}
     (h : (checkActive (l := l) (venue == Venue.meteoraDlmm) (venue == Venue.meteoraDamm) pool slot time).eval x = .ok u)

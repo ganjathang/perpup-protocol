@@ -107,6 +107,8 @@ export const FAULTS = {
   damm_status: inPrice(['Query.check ((← Query.byte pool Damm.status) == 0) errStatus', 'Query.check true errStatus']),
   damm_range: inPrice(['Query.check (both (below minHigh minLow rootHigh rootLow) (below rootHigh rootLow maxHigh maxLow)) errEmpty', 'Query.check true errEmpty']),
   damm_open: inPrice(['Query.branch (either dlmm damm) (do', 'Query.branch dlmm (do']),
+  damm_depth: inPrice(['let pcDepth := pick (mode == Damm.compounding) b ranged.second', 'let pcDepth := b']),
+  damm_kind: inPrice(['Query.check (kind <= 1) errStatus', 'Query.check true errStatus']),
   pump_fees: inPrice(['let held := quote - owed - creator', 'let held := quote - owed']),
   pump_flags: inPrice(['Query.check ((← Query.byte config Pump.flags) &&& Pump.noSwap == 0) errStatus', 'Query.check true errStatus']),
   pump_boost: inPrice(['base, held, base, held⟩', 'base, held, base, held + boost⟩']),

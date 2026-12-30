@@ -114,7 +114,7 @@ fn the_client_gives_the_price_that_each_recorded_pool_gives_the_program() {
     let whirl = w.whirl("solusdc", SYSTEM);
     let dlmm = w.dlmm("solusdc");
     let clmm = w.clmm("solusdc", SYSTEM);
-    let damm = w.damm("edge", SYSTEM);
+    let damm = w.damm("sol", SYSTEM);
     for (name, pool, unit) in
         [("v4", &v4, 3), ("whirlpool", &whirl, 3), ("dlmm", &dlmm, 3), ("clmm", &clmm, 3), ("damm", &damm, 3), ("v4", &v4, -3)]
     {
@@ -152,7 +152,7 @@ fn the_client_gives_the_price_that_each_recorded_pool_gives_the_program() {
 fn the_client_gives_the_same_price_with_the_tokens_of_a_pool_in_the_other_order() {
     let pools: [(&str, fn(&mut World) -> Pool); 8] = [
         ("clmm", |w| w.clmm("solusdc", SYSTEM)), ("damm met", |w| w.damm("met", SYSTEM)),
-        ("damm edge", |w| w.damm("edge", SYSTEM)),
+        ("damm sol", |w| w.damm("sol", SYSTEM)),
         ("v4", |w| w.real("solusdc")), ("cpmm", |w| w.real_cpmm("near")), ("whirlpool", |w| w.whirl("trump", SYSTEM)),
         ("pumpswap", |w| w.pump("pumpusdc")), ("dlmm", |w| w.dlmm("trump")),
     ];
@@ -275,9 +275,60 @@ fn the_client_opens_a_whirlpool_and_a_dlmm_pool_when_the_program_does() {
         }));
     }
 
+    // a kind of opening other than a slot or a time is not read, whatever it names
+    for (name, pool, unit, kind, from) in [("damm", &damm, 3, 480, 472), ("dlmm", &p, 3, 86, 816)] {
+        assert!(!changed(&mut w, &format!("{name}: unknown kind of opening"), pool, unit, pool.pool, |a| {
+            a.data[kind] = 2;
+            set(&mut a.data, from, 0);
+        }));
+    }
+
     let here = dlmm::place(dlmm::active(&w, &p));
     for (name, from) in [("empty bin", here), ("no price", here + 16)] {
         assert!(!changed(&mut w, name, &p, 3, p.lp_mint, |a| a.data[from..from + 16].fill(0)), "{name}");
+    }
+}
+
+/// The two ends of a DAMM v2 range, one and two steps inside them, and the largest liquidity: nothing wraps, and what
+/// the program takes the client takes.
+#[test]
+fn the_client_and_the_program_agree_at_the_ends_of_a_damm_range() {
+    let mut w = World::new();
+    let p = w.damm("cred", SYSTEM);
+    let data = w.data(p.pool);
+    let wide = |at: usize| u128::from_le_bytes(data[at..at + 16].try_into().unwrap());
+    let (root, liquidity) = (wide(456), wide(360));
+    let largest = u128::MAX;
+    // (name, liquidity, lowest root, highest root, taken, the largest exponent of a minimum of the quote, token B)
+    let cases = [
+        ("at the lowest", liquidity, root, wide(440), false, 0),
+        ("at the highest", liquidity, wide(424), root, false, 0),
+        ("one step above the lowest", liquidity, root - 1, wide(440), false, 0),
+        ("one step below the highest", liquidity, wide(424), root + 1, false, 0),
+        ("largest liquidity, one step above the lowest", largest, root - 1, wide(440), false, 0),
+        ("largest liquidity, two steps above the lowest", largest, root - 2, wide(440), true, 0),
+        ("largest liquidity, one step below the highest", largest, wide(424), root + 1, true, 61),
+        ("largest liquidity, the widest range", largest, 0, largest, true, 63),
+    ];
+    let price = w.init(&p, 3, WORKING).unwrap();
+    let ordinary = word(&w.data(price), 216);
+    for (name, l, low, high, taken, k) in cases {
+        let before = w.svm.clone();
+        w.change(p.pool, |a| {
+            for (at, value) in [(360, l), (424, low), (440, high)] {
+                a.data[at..at + 16].copy_from_slice(&value.to_le_bytes());
+            }
+        });
+        assert_eq!(agrees(&mut w, name, &p, None, 3), taken, "{name}");
+        if taken {
+            let opened = w.init(&p, 3, WORKING).unwrap();
+            assert_eq!(word(&w.data(opened), 216), ordinary, "{name}");
+            assert!(w.init_deep(&p, None, 3, (k, 0)).is_ok(), "{name}: {k}");
+            if k < 63 {
+                assert!(w.init_deep(&p, None, 3, (k + 1, 0)).is_err(), "{name}: {k}");
+            }
+        }
+        w.svm = before;
     }
 }
 
@@ -333,7 +384,7 @@ fn the_client_takes_the_routes_that_the_program_takes() {
     let hops = [
         ("v4", w.real("solusdc")), ("cpmm", w.cpmm((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000))),
         ("whirlpool", w.whirl("solusdc", SYSTEM)), ("dlmm", w.dlmm("solusdc")), ("clmm", w.clmm("solusdc", SYSTEM)),
-        ("damm", w.damm("edge", SYSTEM)),
+        ("damm", w.damm("sol", SYSTEM)),
     ];
     for (name, first) in &firsts {
         // BONK is so cheap that a larger unit fits it

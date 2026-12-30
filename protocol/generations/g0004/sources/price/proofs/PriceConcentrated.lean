@@ -977,6 +977,338 @@ theorem damm_inside {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : F
       stored (byteArrayReadU64 (x.acct pool).data 448) (byteArrayReadU64 (x.acct pool).data 440) :=
   ⟨(below_is ..).mp is.above, (below_is ..).mp is.under⟩
 
+/-! ### What can be sold out of one range -/
+
+/-- The leading 64 bits of a value that is not 0, times two to its length, are the value times `2^64` or less, and one
+step more in the leading bits is above it. -/
+theorem mantissa {hi lo : UInt64} (some_ : stored hi lo ≠ 0) :
+    2 ^ 63 ≤ (widened hi lo).top.toNat ∧
+      (widened hi lo).top.toNat * 2 ^ (widened hi lo).len.toNat ≤ stored hi lo * 2 ^ 64 ∧
+      stored hi lo * 2 ^ 64 < ((widened hi lo).top.toNat + 1) * 2 ^ (widened hi lo).len.toNat := by
+  obtain ⟨one, most, value, big⟩ := widened_is some_
+  have below := (widened hi lo).below.toNat_lt
+  unfold stored at value big
+  have shifted : stored hi lo * 2 ^ (128 - (widened hi lo).len.toNat) * 2 ^ (widened hi lo).len.toNat =
+      stored hi lo * 2 ^ 64 * 2 ^ 64 := by
+    rw [Nat.mul_assoc, Nat.mul_assoc, ← Nat.pow_add, ← Nat.pow_add,
+      show 128 - (widened hi lo).len.toNat + (widened hi lo).len.toNat = 64 + 64 by omega]
+  refine ⟨by omega, ?_, ?_⟩
+  · refine Nat.le_of_mul_le_mul_right ?_ (Nat.two_pow_pos 64)
+    rw [Nat.mul_right_comm, ← shifted]
+    exact Nat.mul_le_mul_right _ (by unfold stored; omega)
+  · refine Nat.lt_of_mul_lt_mul_right (a := 2 ^ 64) ?_
+    rw [← shifted, Nat.mul_right_comm ((widened hi lo).top.toNat + 1)]
+    exact Nat.mul_lt_mul_of_pos_right (by unfold stored; omega) (Nat.two_pow_pos _)
+
+/-- For one word the leading bits are the whole value. -/
+theorem word {x : UInt64} (some_ : x ≠ 0) :
+    (widened 0 x).len.toNat ≤ 64 ∧ 2 ^ 63 ≤ (widened 0 x).top.toNat ∧
+      (widened 0 x).top.toNat * 2 ^ (widened 0 x).len.toNat = x.toNat * 2 ^ 64 := by
+  have value_ : stored 0 x = x.toNat := by
+    unfold stored
+    rw [UInt64.toNat_zero, Nat.zero_mul, Nat.zero_add]
+  have nonzero : stored 0 x ≠ 0 := by
+    rw [value_]
+    exact fun h => some_ (UInt64.toNat_inj.mp (by rw [h, UInt64.toNat_zero]))
+  obtain ⟨one, most, value, _⟩ := widened_is nonzero
+  have short : (widened 0 x).len.toNat ≤ 64 := by
+    refine Nat.le_of_not_lt fun long => ?_
+    have := (widened_range nonzero).1
+    rw [value_] at this
+    have least : 2 ^ 64 ≤ 2 ^ ((widened 0 x).len.toNat - 1) := Nat.pow_le_pow_right (by decide) (by omega)
+    have := x.toNat_lt
+    omega
+  have none_ : (widened 0 x).below = 0 := by
+    have small : decide ((0 : UInt64) > 0) = false := by decide
+    simp only [widened, small, pick_false]
+  refine ⟨short, (mantissa nonzero).1, ?_⟩
+  unfold stored at value
+  rw [none_, UInt64.toNat_zero, Nat.add_zero, Nat.zero_mul, Nat.zero_add] at value
+  refine Nat.eq_of_mul_eq_mul_right (Nat.two_pow_pos 64) ?_
+  rw [Nat.mul_right_comm, value, Nat.mul_assoc, Nat.mul_assoc, ← Nat.pow_add, ← Nat.pow_add,
+    show 128 - (widened 0 x).len.toNat + (widened 0 x).len.toNat = 64 + 64 by omega]
+
+/-- The step of `quotient_le` on numbers alone: `a / 2^64 * 2^la` and `b / 2^64 * 2^lb` are two values, `a` and `b`
+their leading bits. -/
+theorem scaled {a b la lb m n U O k : Nat} (_small : k < 64) (aBig : 2 ^ 63 ≤ a) (bWord : b < 2 ^ 64)
+    (aValue : a * 2 ^ la = m * 2 ^ 64) (bValue : b * 2 ^ lb = n * 2 ^ 64)
+    (passes : k + (lb + U + (if a < b then 1 else 0)) ≤ la + O) : 2 ^ k * n * 2 ^ U ≤ m * 2 ^ O := by
+  refine Nat.le_of_mul_le_mul_right ?_ (Nat.two_pow_pos 64)
+  have left : 2 ^ k * n * 2 ^ U * 2 ^ 64 = b * 2 ^ (k + U + lb) := by
+    have moved : 2 ^ k * n * 2 ^ U * 2 ^ 64 = n * 2 ^ 64 * (2 ^ k * 2 ^ U) := by
+      generalize (2 : Nat) ^ 64 = W
+      ac_rfl
+    rw [moved, ← bValue, Nat.pow_add 2 (k + U), Nat.pow_add 2 k]
+    ac_rfl
+  have right : m * 2 ^ O * 2 ^ 64 = a * 2 ^ (la + O) := by
+    rw [Nat.mul_right_comm, ← aValue, Nat.pow_add, Nat.mul_assoc]
+  rw [left, right]
+  by_cases less : a < b
+  · rw [ite_eq_left less] at passes
+    refine Nat.le_trans (Nat.mul_le_mul_right _ (show b ≤ a * 2 by omega)) ?_
+    rw [Nat.mul_assoc, Nat.mul_comm 2, ← Nat.pow_succ]
+    exact Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) (by omega))
+  · rw [ite_eq_right less] at passes
+    exact Nat.mul_le_mul (by omega) (Nat.pow_le_pow_right (by decide) (by omega))
+
+/-- **The figure is never above the quotient**: if it is at least `2^k`, then `2^k * y * 2^under <= x * 2^over`. -/
+theorem quotient_le {x y over under : UInt64} (x0 : x ≠ 0) (y0 : y ≠ 0) (o : over.toNat ≤ 512) (u : under.toNat ≤ 512)
+    {k : Nat} (small : k < 64) (passes : 2 ^ k ≤ (quotientDepth x y over under).toNat) :
+    2 ^ k * y.toNat * 2 ^ under.toNat ≤ x.toNat * 2 ^ over.toNat := by
+  obtain ⟨xShort, xBig, xValue⟩ := word x0
+  obtain ⟨yShort, _, yValue⟩ := word y0
+  unfold quotientDepth at passes
+  dsimp only at passes
+  rw [power small] at passes
+  have above : ((widened 0 x).len + over).toNat = (widened 0 x).len.toNat + over.toNat := by
+    rw [UInt64.toNat_add]
+    omega
+  have below : ((widened 0 y).len + under + pick (decide ((widened 0 x).top < (widened 0 y).top)) 1 0).toNat =
+      (widened 0 y).len.toNat + under.toNat +
+        (if (widened 0 x).top.toNat < (widened 0 y).top.toNat then 1 else 0) := by
+    by_cases less : (widened 0 x).top < (widened 0 y).top
+    · rw [decide_eq_true less, pick_true, ite_eq_left (UInt64.lt_iff_toNat_lt.mp less), UInt64.toNat_add,
+        UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl]
+      omega
+    · rw [decide_eq_false less, pick_false, ite_eq_right (fun h => less (UInt64.lt_iff_toNat_lt.mpr h)),
+        UInt64.toNat_add, UInt64.toNat_add, UInt64.toNat_zero]
+      omega
+  rw [above, below] at passes
+  have yWord := (widened 0 y).top.toNat_lt
+  generalize (widened 0 x).top.toNat = a at *
+  generalize (widened 0 x).len.toNat = la at *
+  generalize (widened 0 y).top.toNat = b at *
+  generalize (widened 0 y).len.toNat = lb at *
+  generalize x.toNat = m at *
+  generalize y.toNat = n at *
+  generalize under.toNat = U at *
+  generalize over.toNat = O at *
+  exact scaled small xBig (by omega) xValue yValue passes
+
+/-- The difference of two numbers of 128 bits, as the program takes it word by word. -/
+theorem difference {ah al bh bl : UInt64} (le : stored bh bl ≤ stored ah al) :
+    stored (ah - bh - pick (decide (al < bl)) 1 0) (al - bl) = stored ah al - stored bh bl := by
+  have a := al.toNat_lt
+  have b := bl.toNat_lt
+  have c := ah.toNat_lt
+  have d := bh.toNat_lt
+  unfold stored at le ⊢
+  by_cases borrow : al < bl
+  · have := UInt64.lt_iff_toNat_lt.mp borrow
+    rw [decide_eq_true borrow, pick_true]
+    simp only [UInt64.toNat_sub, show (1 : UInt64).toNat = 1 from rfl]
+    omega
+  · have : ¬ al.toNat < bl.toNat := fun h => borrow (UInt64.lt_iff_toNat_lt.mpr h)
+    rw [decide_eq_false borrow, pick_false]
+    simp only [UInt64.toNat_sub, UInt64.toNat_zero]
+    omega
+
+/-- The product of two sets of leading bits, its upper word, stays below the product of the values. -/
+theorem upper_word {a b la lb x y : Nat} (left : a * 2 ^ la ≤ x * 2 ^ 64) (right : b * 2 ^ lb ≤ y * 2 ^ 64) :
+    a * b / 2 ^ 64 * 2 ^ (la + lb) ≤ x * y * 2 ^ 64 := by
+  refine Nat.le_of_mul_le_mul_right ?_ (Nat.two_pow_pos 64)
+  have part : a * b / 2 ^ 64 * 2 ^ 64 ≤ a * b := Nat.div_mul_le_self _ _
+  have whole := Nat.mul_le_mul left right
+  calc a * b / 2 ^ 64 * 2 ^ (la + lb) * 2 ^ 64
+      = a * b / 2 ^ 64 * 2 ^ 64 * 2 ^ (la + lb) := Nat.mul_right_comm _ _ _
+    _ ≤ a * b * 2 ^ (la + lb) := Nat.mul_le_mul_right _ part
+    _ = a * 2 ^ la * (b * 2 ^ lb) := by rw [Nat.pow_add]; ac_rfl
+    _ ≤ x * 2 ^ 64 * (y * 2 ^ 64) := whole
+    _ = x * y * 2 ^ 64 * 2 ^ 64 := by ac_rfl
+
+/-- What `rangeDepths` returns. -/
+theorem range_run (lh ll sh sl minh minl maxh maxl : UInt64) :
+    (rangeDepths lh ll sh sl minh minl maxh maxl).eval = .ok
+      ⟨quotientDepth
+          (DslArithU128.mulHi64 (widened lh ll).top
+            (widened (maxh - sh - pick (decide (maxl < sl)) 1 0) (maxl - sl)).top >>> 1)
+          ((DslArithU128.mulHi64 (widened sh sl).top (widened maxh maxl).top >>> 1) + 3)
+          ((widened lh ll).len + (widened (maxh - sh - pick (decide (maxl < sl)) 1 0) (maxl - sl)).len)
+          ((widened sh sl).len + (widened maxh maxl).len),
+        quotientDepth
+          (DslArithU128.mulHi64 (widened lh ll).top
+            (widened (sh - minh - pick (decide (sl < minl)) 1 0) (sl - minl)).top) 1
+          ((widened lh ll).len + (widened (sh - minh - pick (decide (sl < minl)) 1 0) (sl - minl)).len) 192⟩ := by
+  unfold rangeDepths
+  dsimp only
+  exact Scalar.eval_ok_bind.mpr ⟨_, DslArithU128.mulHi_eval _ _,
+    Scalar.eval_ok_bind.mpr ⟨_, DslArithU128.mulHi_eval _ _,
+      Scalar.eval_ok_bind.mpr ⟨_, DslArithU128.mulHi_eval _ _, rfl⟩⟩⟩
+
+/-- **The two figures of a range are never above what can be sold out of it.** With `l` the liquidity and `min < s < max`
+the roots: a second figure of at least `2^k` means `l * (s - min) >= 2^(k + 128)`, a first one means
+`2^k * s * max <= l * (max - s)`. -/
+theorem range_depths {lh ll sh sl minh minl maxh maxl : UInt64} (l0 : stored lh ll ≠ 0)
+    (above : stored minh minl < stored sh sl) (under : stored sh sl < stored maxh maxl) :
+    ∃ v, (rangeDepths lh ll sh sl minh minl maxh maxl).eval = .ok v ∧ ∀ k < 64,
+      (2 ^ k ≤ v.first.toNat →
+        2 ^ k * stored sh sl * stored maxh maxl ≤ stored lh ll * (stored maxh maxl - stored sh sl)) ∧
+      (2 ^ k ≤ v.second.toNat → 2 ^ (k + 128) ≤ stored lh ll * (stored sh sl - stored minh minl)) := by
+  have downIs := difference (Nat.le_of_lt above)
+  have upIs := difference (Nat.le_of_lt under)
+  have down0 : stored (sh - minh - pick (decide (sl < minl)) 1 0) (sl - minl) ≠ 0 := by
+    rw [downIs]
+    omega
+  have up0 : stored (maxh - sh - pick (decide (maxl < sl)) 1 0) (maxl - sl) ≠ 0 := by
+    rw [upIs]
+    omega
+  have s0 : stored sh sl ≠ 0 := by omega
+  have m0 : stored maxh maxl ≠ 0 := by omega
+  refine ⟨_, range_run .., fun k small => ?_⟩
+  obtain ⟨lBig, lLow, _⟩ := mantissa l0
+  obtain ⟨dBig, dLow, _⟩ := mantissa down0
+  obtain ⟨eBig, eLow, _⟩ := mantissa up0
+  obtain ⟨_, _, sUp⟩ := mantissa s0
+  obtain ⟨_, _, mUp⟩ := mantissa m0
+  rw [downIs] at dLow
+  rw [upIs] at eLow
+  have lLen := (widened_is l0).2.1
+  have dLen := (widened_is down0).2.1
+  have eLen := (widened_is up0).2.1
+  have sLen := (widened_is s0).2.1
+  have mLen := (widened_is m0).2.1
+  have sum : ∀ a b : UInt64, a.toNat ≤ 128 → b.toNat ≤ 128 → (a + b).toNat = a.toNat + b.toNat := fun a b x y => by
+    rw [UInt64.toNat_add]
+    omega
+  -- the product of two sets of leading bits keeps a word
+  have kept : ∀ a b : UInt64, 2 ^ 63 ≤ a.toNat → 2 ^ 63 ≤ b.toNat → 2 ^ 62 ≤ a.toNat * b.toNat / 2 ^ 64 :=
+    fun a b x y => (Nat.le_div_iff_mul_le (Nat.two_pow_pos 64)).mpr
+      (Nat.le_trans (by decide : 2 ^ 62 * 2 ^ 64 ≤ 2 ^ 63 * 2 ^ 63) (Nat.mul_le_mul x y))
+  refine ⟨fun passes => ?_, fun passes => ?_⟩
+  · dsimp only at passes
+    generalize hn : DslArithU128.mulHi64 (widened lh ll).top
+      (widened (maxh - sh - pick (decide (maxl < sl)) 1 0) (maxl - sl)).top = n at passes
+    generalize hd : DslArithU128.mulHi64 (widened sh sl).top (widened maxh maxl).top = d at passes
+    have nIs : n.toNat = (widened lh ll).top.toNat *
+        (widened (maxh - sh - pick (decide (maxl < sl)) 1 0) (maxl - sl)).top.toNat / 2 ^ 64 := by
+      rw [← hn]
+      exact DslArithU128.mulHi64_toNat _ _
+    have dIs : d.toNat = (widened sh sl).top.toNat * (widened maxh maxl).top.toNat / 2 ^ 64 := by
+      rw [← hd]
+      exact DslArithU128.mulHi64_toNat _ _
+    have nBig : 2 ^ 62 ≤ n.toNat := nIs ▸ kept _ _ lBig eBig
+    have nWord := n.toNat_lt
+    have dWord := d.toNat_lt
+    have half : (n >>> 1).toNat = n.toNat / 2 := by
+      rw [shr_is (by decide)]
+      rfl
+    have low : ((d >>> 1) + 3).toNat = d.toNat / 2 + 3 := by
+      rw [UInt64.toNat_add, shr_is (by decide), show (1 : UInt64).toNat = 1 from rfl,
+        show (3 : UInt64).toNat = 3 from rfl]
+      omega
+    have n0 : n >>> 1 ≠ 0 := fun h => by
+      have := congrArg UInt64.toNat h
+      rw [half, UInt64.toNat_zero] at this
+      omega
+    have d0 : (d >>> 1) + 3 ≠ 0 := fun h => by
+      have := congrArg UInt64.toNat h
+      rw [low, UInt64.toNat_zero] at this
+      omega
+    have le := quotient_le n0 d0 (by rw [sum _ _ lLen eLen]; omega) (by rw [sum _ _ sLen mLen]; omega) small passes
+    rw [sum _ _ lLen eLen, sum _ _ sLen mLen, half, low] at le
+    have numerator := upper_word lLow eLow
+    rw [← nIs] at numerator
+    have sWord := (widened sh sl).top.toNat_lt
+    have mWord := (widened maxh maxl).top.toNat_lt
+    have denominator : stored sh sl * stored maxh maxl * 2 ^ 64 * 2 ^ 64 ≤
+        2 * (d.toNat / 2 + 3) * 2 ^ 64 * 2 ^ ((widened sh sl).len.toNat + (widened maxh maxl).len.toNat) := by
+      have product := Nat.mul_le_mul (Nat.le_of_lt sUp) (Nat.le_of_lt mUp)
+      have part : (widened sh sl).top.toNat * (widened maxh maxl).top.toNat < (d.toNat + 1) * 2 ^ 64 := by
+        rw [dIs]
+        exact Nat.lt_mul_of_div_lt (Nat.lt_succ_self _) (Nat.two_pow_pos 64)
+      have step : ((widened sh sl).top.toNat + 1) * ((widened maxh maxl).top.toNat + 1) ≤
+          2 * (d.toNat / 2 + 3) * 2 ^ 64 := by
+        rw [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one]
+        omega
+      calc stored sh sl * stored maxh maxl * 2 ^ 64 * 2 ^ 64
+          = stored sh sl * 2 ^ 64 * (stored maxh maxl * 2 ^ 64) := by ac_rfl
+        _ ≤ _ := product
+        _ = ((widened sh sl).top.toNat + 1) * ((widened maxh maxl).top.toNat + 1) *
+              2 ^ ((widened sh sl).len.toNat + (widened maxh maxl).len.toNat) := by rw [Nat.pow_add]; ac_rfl
+        _ ≤ _ := Nat.mul_le_mul_right _ step
+    refine Nat.le_of_mul_le_mul_right (c := 2 ^ 64 * 2 ^ 64) ?_ (Nat.mul_pos (Nat.two_pow_pos 64) (Nat.two_pow_pos 64))
+    calc 2 ^ k * stored sh sl * stored maxh maxl * (2 ^ 64 * 2 ^ 64)
+        = 2 ^ k * (stored sh sl * stored maxh maxl * 2 ^ 64 * 2 ^ 64) := by ac_rfl
+      _ ≤ 2 ^ k * (2 * (d.toNat / 2 + 3) * 2 ^ 64 *
+            2 ^ ((widened sh sl).len.toNat + (widened maxh maxl).len.toNat)) := Nat.mul_le_mul_left _ denominator
+      _ = 2 ^ k * (d.toNat / 2 + 3) * 2 ^ ((widened sh sl).len.toNat + (widened maxh maxl).len.toNat) *
+            (2 * 2 ^ 64) := by ac_rfl
+      _ ≤ n.toNat / 2 * 2 ^ ((widened lh ll).len.toNat +
+            (widened (maxh - sh - pick (decide (maxl < sl)) 1 0) (maxl - sl)).len.toNat) * (2 * 2 ^ 64) :=
+          Nat.mul_le_mul_right _ le
+      _ = n.toNat / 2 * 2 * 2 ^ ((widened lh ll).len.toNat +
+            (widened (maxh - sh - pick (decide (maxl < sl)) 1 0) (maxl - sl)).len.toNat) * 2 ^ 64 := by ac_rfl
+      _ ≤ n.toNat * 2 ^ ((widened lh ll).len.toNat +
+            (widened (maxh - sh - pick (decide (maxl < sl)) 1 0) (maxl - sl)).len.toNat) * 2 ^ 64 :=
+          Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _))
+      _ ≤ stored lh ll * (stored maxh maxl - stored sh sl) * 2 ^ 64 * 2 ^ 64 := Nat.mul_le_mul_right _ numerator
+      _ = stored lh ll * (stored maxh maxl - stored sh sl) * (2 ^ 64 * 2 ^ 64) := Nat.mul_assoc _ _ _
+  · dsimp only at passes
+    generalize hn : DslArithU128.mulHi64 (widened lh ll).top
+      (widened (sh - minh - pick (decide (sl < minl)) 1 0) (sl - minl)).top = n at passes
+    have nIs : n.toNat = (widened lh ll).top.toNat *
+        (widened (sh - minh - pick (decide (sl < minl)) 1 0) (sl - minl)).top.toNat / 2 ^ 64 := by
+      rw [← hn]
+      exact DslArithU128.mulHi64_toNat _ _
+    have nBig : 2 ^ 62 ≤ n.toNat := nIs ▸ kept _ _ lBig dBig
+    have n0 : n ≠ 0 := fun h => by
+      rw [h, UInt64.toNat_zero] at nBig
+      omega
+    have le := quotient_le n0 (show (1 : UInt64) ≠ 0 by decide) (by rw [sum _ _ lLen dLen]; omega)
+      (show (192 : UInt64).toNat ≤ 512 by decide) small passes
+    rw [sum _ _ lLen dLen, show (1 : UInt64).toNat = 1 from rfl, show (192 : UInt64).toNat = 192 from rfl,
+      Nat.mul_one] at le
+    have numerator := upper_word lLow dLow
+    rw [← nIs] at numerator
+    refine Nat.le_of_mul_le_mul_right (c := 2 ^ 64 * 2 ^ 64) ?_ (Nat.mul_pos (Nat.two_pow_pos 64) (Nat.two_pow_pos 64))
+    calc 2 ^ (k + 128) * (2 ^ 64 * 2 ^ 64)
+        = 2 ^ k * 2 ^ 192 * 2 ^ 64 := by simp only [← Nat.pow_add]
+      _ ≤ n.toNat * 2 ^ ((widened lh ll).len.toNat +
+            (widened (sh - minh - pick (decide (sl < minl)) 1 0) (sl - minl)).len.toNat) * 2 ^ 64 :=
+          Nat.mul_le_mul_right _ le
+      _ ≤ stored lh ll * (stored sh sl - stored minh minl) * 2 ^ 64 * 2 ^ 64 := Nat.mul_le_mul_right _ numerator
+      _ = stored lh ll * (stored sh sl - stored minh minl) * (2 ^ 64 * 2 ^ 64) := Nat.mul_assoc _ _ _
+
+/-- **A DAMM v2 pool of one range that is read has at least one raw unit to sell out on each side**, by what its
+liquidity and its range give at the present root, and each depth figure is at most that amount. -/
+theorem damm_depth {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : Fin n} {p : PoolSeen}
+    (is : PriceSources.DammIs x pool vaultA vaultB p) (ranged : byteArrayRead (x.acct pool).data 484 ≠ 2) :
+    let l := stored (byteArrayReadU64 (x.acct pool).data 368) (byteArrayReadU64 (x.acct pool).data 360)
+    let s := stored (byteArrayReadU64 (x.acct pool).data 464) (byteArrayReadU64 (x.acct pool).data 456)
+    let low := stored (byteArrayReadU64 (x.acct pool).data 432) (byteArrayReadU64 (x.acct pool).data 424)
+    let high := stored (byteArrayReadU64 (x.acct pool).data 448) (byteArrayReadU64 (x.acct pool).data 440)
+    (∀ k < 64, (2 ^ k ≤ p.coinDepth.toNat → 2 ^ k * s * high ≤ l * (high - s)) ∧
+      (2 ^ k ≤ p.pcDepth.toNat → 2 ^ (k + 128) ≤ l * (s - low))) ∧
+      s * high ≤ l * (high - s) ∧ 2 ^ 128 ≤ l * (s - low) := by
+  intro l s low high
+  obtain ⟨r, v, _, deeped, same⟩ := is.seen
+  obtain ⟨above, under⟩ := damm_inside is
+  have l0 : l ≠ 0 := by
+    intro none_
+    have := (byteArrayReadU64 (x.acct pool).data 360).toNat_lt
+    unfold l stored at none_
+    have zero : byteArrayReadU64 (x.acct pool).data 368 = 0 ∧ byteArrayReadU64 (x.acct pool).data 360 = 0 :=
+      ⟨UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega),
+        UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega)⟩
+    exact is.liquidity (by rw [zero.1, zero.2]; rfl)
+  obtain ⟨v', ran, bounds⟩ := range_depths l0 above under
+  obtain rfl : v = v' := Except.ok.inj (deeped.symm.trans ran)
+  have not : (byteArrayRead (x.acct pool).data 484 == 2) = false := beq_eq_false_iff_ne.mpr ranged
+  have first : p.coinDepth = v.first := by rw [same, not]; rfl
+  have second : p.pcDepth = v.second := by rw [same, not]; rfl
+  have all : ∀ k < 64, (2 ^ k ≤ p.coinDepth.toNat → 2 ^ k * s * high ≤ l * (high - s)) ∧
+      (2 ^ k ≤ p.pcDepth.toNat → 2 ^ (k + 128) ≤ l * (s - low)) := by
+    rw [first, second]
+    exact bounds
+  have one : ∀ d : UInt64, 0 < d → 2 ^ 0 ≤ d.toNat := fun d h => by
+    have := UInt64.lt_iff_toNat_lt.mp h
+    rw [UInt64.toNat_zero] at this
+    exact this
+  have a := (all 0 (by decide)).1 (one _ is.deep.1)
+  have b := (all 0 (by decide)).2 (one _ is.deep.2)
+  rw [Nat.pow_zero, Nat.one_mul] at a
+  exact ⟨all, a, b⟩
+
 /-- **A DLMM pool is priced at the price that its active bin stores**, `price / 2^64`, at least 2: the ratio that the
 look takes is that of this number, with the rounding of `bin_is`. -/
 theorem dlmm_price {n : Nat} {x : Query.Inputs (Fin n)} {pool binArray : Fin n} {p : PoolSeen}

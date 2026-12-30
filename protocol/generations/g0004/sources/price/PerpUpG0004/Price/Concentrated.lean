@@ -131,4 +131,35 @@ two that is compared; below that the product is short of `2^128`, so no term of 
   let second ← productDepth lh ll rh rl (l.len + root.len)
   return ⟨inverseDepth l root, second⟩
 
+/-! ### What can be sold out of one range
+
+A Meteora DAMM v2 pool that is not compounding has one range of roots, from `min` to `max`, for all its liquidity `l`, a
+`u128` with 128 binary places against roots with 64. From the root `s` a swap can take out at most `l * (s - min) / 2^128`
+of the second token and `l * (max - s) / (s * max)` of the first (Meteora's SDK, `concentratedLiquidity.ts`). Each figure
+is a power of two that is never above that amount, from the leading 64 bits of the numbers, and 0 where the bound is
+below 1. -/
+
+/-- The largest power of two within `x / y * 2^(over - under)`, at most `2^63`, or 0. `x` and `y` are not 0. -/
+@[noinline] def quotientDepth (x y over under : UInt64) : UInt64 :=
+  let a := widened 0 x
+  let b := widened 0 y
+  let above := a.len + over
+  let below := b.len + under + pick (a.top < b.top) 1 0
+  let exponent := above - below
+  pick (above >= below) ((1 : UInt64) <<< pick (exponent < 63) exponent 63) 0
+
+/-- The two figures for `min < s < max` and `l` not 0, each number as its two words. Every product of leading words is
+rounded to the side that makes the figure smaller. -/
+@[inline] def rangeDepths (lh ll sh sl minh minl maxh maxl : UInt64) : Query.Scalar Depth := do
+  let l := widened lh ll
+  let root := widened sh sl
+  let highest := widened maxh maxl
+  let down := widened (sh - minh - pick (sl < minl) 1 0) (sl - minl)
+  let up := widened (maxh - sh - pick (maxl < sl) 1 0) (maxl - sl)
+  let second ← Query.Scalar.mulHi l.top down.top
+  let first ← Query.Scalar.mulHi l.top up.top
+  let under ← Query.Scalar.mulHi root.top highest.top
+  return ⟨quotientDepth (first >>> 1) ((under >>> 1) + 3) (l.len + up.len) (root.len + highest.len),
+    quotientDepth second 1 (l.len + down.len) 192⟩
+
 end PerpUpG0004.Price.Concentrated

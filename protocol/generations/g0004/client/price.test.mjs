@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
+import {rangeAmounts, rangeSellable, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
   refreshPrice} from './instructions/price.mjs';
 import {poolPrice, routeAllowed} from './instructions/pool-price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
@@ -393,18 +393,22 @@ test('a CLMM pool takes its vaults, is read from its own root and gives its dept
   assert.match(poolPrice({...request, pool: {...request.pool, owner: PROGRAM}}).reason, /no pool of venue/);
 });
 
-test('a DAMM v2 pool is priced from its stored root inside its range and gives what it keeps as its depth', () => {
+test('a DAMM v2 pool is priced from its stored root inside its range and gives what can be sold out of its range as its depth', () => {
   const pool = {...account('dammv2.cred'), venue: VENUE.meteoraDamm};
   const at = name => fixtures[`dammv2.cred${name}`].address;
   assert.deepEqual(poolAccounts(pool), [at(''), at('.vaultA'), at('.vaultB'), null]);
-  assert.equal(quoteDepth(pool, false, []), pool.data.readBigUInt64LE(688));
+  const wide = from => pool.data.readBigUInt64LE(from) + (pool.data.readBigUInt64LE(from + 8) << 64n);
+  assert.equal(quoteDepth(pool, false, []), wide(360) * (wide(456) - wide(424)) >> 128n);
   const vaults = ['.vaultA', '.vaultB'].map(side => account(`dammv2.cred${side}`));
   const request = {baseMint: account('dammv2.cred.mintA'), pool: {...pool, vaults}, unit: 3, time: 1_800_000_000,
     slot: 460_000_000};
   assert.match(poolPrice({...request, pool}).reason, /not every account/);
   const found = poolPrice(request);
   assert.equal(found.reason, null);
-  assert.equal(found.depth, pool.data.readBigUInt64LE(688));
+  assert.equal(found.depth, quoteDepth(pool, false, []));
+  for (const some of [[], vaults.slice(0, 1), [...vaults, vaults[0]]]) {
+    assert.match(poolPrice({...request, pool: {...request.pool, vaults: some}}).reason, /two vaults|second vault/);
+  }
   const changed = change => {
     const data = Buffer.from(pool.data);
     change(data);
@@ -417,4 +421,31 @@ test('a DAMM v2 pool is priced from its stored root inside its range and gives w
   assert.match(poolPrice({...request, slot: 1}).reason, /not open/);
   // the first bytes are a PumpSwap pool's: the owner says which it is
   assert.match(poolPrice({...request, pool: {...request.pool, owner: PROGRAM}}).reason, /no pool of venue/);
+});
+
+// `getAmountAFromLiquidityDeltaForConcentratedLiquidity` and `getAmountBFromLiquidityDeltaForConcentratedLiquidity` of
+// MeteoraAg/damm-v2-sdk (`src/math/liquidity/concentratedLiquidity.ts`), rounded down.
+const sdkAmountA = (lower, upper, liquidity) => liquidity * (upper - lower) / (lower * upper);
+const sdkAmountB = (lower, upper, liquidity) => liquidity * (upper - lower) >> 128n;
+
+test('what can be sold out of a DAMM v2 range is what Meteora\'s SDK calculates, and every vault pool needs both', () => {
+  const max = (1n << 128n) - 1n;
+  for (const name of ['met', 'pearl', 'cred', 'sol', 'edge']) {
+    const {data} = account(`dammv2.${name}`);
+    const wide = from => data.readBigUInt64LE(from) + (data.readBigUInt64LE(from + 8) << 64n);
+    const [root, low, high] = [wide(456), wide(424), wide(440)];
+    for (const [liquidity, from, to] of [[wide(360), low, high], [wide(360), root - 1n, high], [wide(360), low, root + 1n],
+      [max, root - 1n, high], [max, root - 2n, high], [max, 0n, max]]) {
+      const changed = Buffer.from(data);
+      for (const [at, value] of [[360, liquidity], [424, from], [440, to]]) {
+        changed.writeBigUInt64LE(value & ((1n << 64n) - 1n), at);
+        changed.writeBigUInt64LE(value >> 64n, at + 8);
+      }
+      const amounts = [sdkAmountA(root, to, liquidity), sdkAmountB(from, root, liquidity)];
+      assert.deepEqual(rangeAmounts(changed), amounts, name);
+      assert.equal(rangeSellable(changed), amounts.every(amount => amount > 0n), name);
+    }
+  }
+  const {data} = account('dammv2.edge');
+  assert.equal(rangeAmounts(data)[1], 0n);
 });

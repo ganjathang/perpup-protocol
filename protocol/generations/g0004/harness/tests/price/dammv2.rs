@@ -59,7 +59,7 @@ fn recorded_pools_of_each_mode() {
 #[test]
 fn two_damm_pools() {
     let mut w = World::new();
-    let sol = w.damm("edge", SYSTEM);
+    let sol = w.damm("sol", SYSTEM);
     let load = w.damm("load", TOKEN);
     assert_eq!(sol.coin_mint, WSOL);
     let price = w.init_hop(&load, &sol, 6, WORKING).unwrap();
@@ -72,17 +72,43 @@ fn two_damm_pools() {
     println!("[price] two DAMM v2 RefreshHop: {} CU, {} bytes", w.units, w.bytes);
 }
 
-/// The minima: the quote that the pool keeps, which lies between its price and the end of its range. The recorded SOL /
-/// USDC pool stands just above the lowest root of its range, so it keeps less than one USDC while its vault holds more.
+/// `a * b >> 128`, for the amounts of a range.
+fn upper(a: u128, b: u128) -> u128 {
+    let half = |x: u128| (x >> 64, x & u128::from(u64::MAX));
+    let ((a1, a0), (b1, b0)) = (half(a), half(b));
+    let (low, one, two) = (a0 * b0, a1 * b0, a0 * b1);
+    let middle = (low >> 64) + half(one).1 + half(two).1;
+    a1 * b1 + half(one).0 + half(two).0 + (middle >> 64)
+}
+
+/// The minima of a pool of one range: what can be sold out of it from the present root to the end of the range, here
+/// `liquidity x (root - lowest root)` of the quote, which the amount that the pool keeps can exceed.
 #[test]
-fn the_depth_is_what_the_pool_keeps() {
+fn the_depth_of_a_range_is_what_can_be_sold_out_of_it() {
+    let mut w = World::new();
+    for name in ["met", "pearl", "cred", "sol"] {
+        let p = w.damm(name, SYSTEM);
+        let data = w.data(p.pool);
+        let wide = |at: usize| u128::from_le_bytes(data[at..at + 16].try_into().unwrap());
+        let quote = upper(wide(360), wide(456) - wide(424));
+        assert!(quote <= u128::from(word(&data, 688)), "{name}");
+        let k = quote.ilog2() as u8;
+        w.init_deep(&p, None, 3, (k, 0)).unwrap();
+        assert!(w.init_deep(&p, None, 3, (k + 1, 0)).is_err(), "{name}");
+    }
+}
+
+/// The recorded SOL / USDC pool of the largest liquidity stands just above the lowest root of its range: it keeps less
+/// than one USDC, and nothing can be sold into it. It gives no price.
+#[test]
+fn a_pool_at_an_end_of_its_range_is_refused() {
     let mut w = World::new();
     let p = w.damm("edge", SYSTEM);
-    let quote = kept(&w, &p, USDC);
-    assert!(quote < word(&w.data(p.pc_vault), 64) / 1_000);
-    let k = quote.ilog2() as u8;
-    w.init_deep(&p, None, 3, (k, 0)).unwrap();
-    assert!(w.init_deep(&p, None, 3, (k + 1, 0)).is_err());
+    let data = w.data(p.pool);
+    let wide = |at: usize| u128::from_le_bytes(data[at..at + 16].try_into().unwrap());
+    assert!(word(&data, 688) > 0);
+    assert_eq!(upper(wide(360), wide(456) - wide(424)), 0);
+    assert!(w.init(&p, 3, WORKING).is_err());
 }
 
 /// The pool opens at the slot or the time that it names; `Init` waits for it.
@@ -107,6 +133,11 @@ fn init_waits_for_the_opening() {
 
 /// Each thing wrong with a DAMM v2 pool.
 pub fn wrong() -> Vec<Case> {
+    /// The end of the range at `at` one step from the root.
+    fn step(data: &mut [u8], at: usize, by: i128) {
+        let root = u128::from_le_bytes(data[456..472].try_into().unwrap());
+        data[at..at + 16].copy_from_slice(&root.wrapping_add_signed(by).to_le_bytes());
+    }
     /// The root in the place of the end of the range at `at`.
     fn meet(data: &mut [u8], at: usize) {
         let root: [u8; 16] = data[456..472].try_into().unwrap();
@@ -125,6 +156,8 @@ pub fn wrong() -> Vec<Case> {
         ("root at the highest", |p| p.pool, |a| meet(&mut a.data, 440)),
         ("root under the range", |p| p.pool, |a| a.data[424..440].fill(0xff)),
         ("root over the range", |p| p.pool, |a| a.data[440..456].fill(0)),
+        ("nothing to sell of token B", |p| p.pool, |a| step(&mut a.data, 424, -1)),
+        ("nothing to sell of token A", |p| p.pool, |a| step(&mut a.data, 440, 1)),
         ("no token A", |p| p.pool, |a| set(&mut a.data, 680, 0)),
         ("no token B", |p| p.pool, |a| set(&mut a.data, 688, 0)),
         ("vault A key", |p| p.pool, |a| a.data[232] ^= 1),

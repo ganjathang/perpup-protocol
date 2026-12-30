@@ -6,7 +6,7 @@
 import {TOKEN_PROGRAM} from '../addresses.mjs';
 import {unpack} from '../bytes.mjs';
 import {MINTS, PUMPSWAP_CONFIG, QUOTE_MINTS, STORED_ROOT, TOKEN_2022, VENUE, WHIRLPOOL_PROGRAM, activeBin, binAmounts,
-  checkHeld, checkLpMint, checkVaults, quoteDepth} from './price.mjs';
+  checkHeld, checkLpMint, checkVaults, quoteDepth, rangeSellable} from './price.mjs';
 
 const MIN_PRICE = 10_000n;
 const MAX_PRICE = 1_000_000_000_000n;
@@ -133,10 +133,12 @@ const SIDES = {
     const {data} = pool;
     if (data[481] !== 0) refuse('the pool is closed for swaps');
     if (data[484] > 2 || data[696] !== 1) refuse('the pool keeps its liquidity in a way that is not read');
-    if (u64(data, 472) > (data[480] === 0 ? slot : time)) refuse('the pool is not open yet');
+    if (data[480] > 1 || u64(data, 472) > (data[480] === 0 ? slot : time)) refuse('the pool is not open yet');
     const root = u128(data, 456);
     if (root <= u128(data, 424) || root >= u128(data, 440)) refuse('the price stands at an end of the pool\'s range');
-    if (u64(data, 680) === 0n || u64(data, 688) === 0n) refuse('a side of the pool is empty');
+    if (u64(data, 680) === 0n || u64(data, 688) === 0n || (data[484] !== 2 && !rangeSellable(data))) {
+      refuse('a side of the pool is empty');
+    }
     return storedRoot(pool);
   },
   [VENUE.whirlpool](pool, {time}) {
@@ -160,7 +162,7 @@ const SIDES = {
   },
   [VENUE.meteoraDlmm](pool, {time, slot}) {
     if (pool.data[82] !== 0) refuse('the pool is closed for swaps');
-    if (u64(pool.data, 816) > (pool.data[86] === 0 ? slot : time)) refuse('the pool is not open yet');
+    if (pool.data[86] > 1 || u64(pool.data, 816) > (pool.data[86] === 0 ? slot : time)) refuse('the pool is not open yet');
     const {offset} = activeBin(pool.data);
     if ([true, false].every(first => binAmounts(pool.data, pool.bins.data, offset, first) === 0n)) {
       refuse('the active bin is empty');

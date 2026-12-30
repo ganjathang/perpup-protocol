@@ -307,6 +307,7 @@ counted. There are no reserve figures, the bins around a price being no reserve,
 @[inline] def checkActive (dlmm damm : Bool) (pool : Fin n) (slot time : UInt64) : Query (Fin n) l Unit :=
   Query.branch (either dlmm damm) (do
     let kind ← Query.byte pool (pick damm Damm.activationType Dlmm.activationType)
+    Query.check (kind <= 1) errStatus
     Query.check ((← Query.word pool (pick damm Damm.activation Dlmm.activationPoint)) <= pick (kind == 0) slot time)
       errStatus) (Query.pure ())
 
@@ -339,15 +340,18 @@ tokens. Its vaults give the reserve figures less the protocol's and the fund's f
   either (aHigh < bHigh) (both (aHigh == bHigh) (aLow < bLow))
 
 /-- A Meteora DAMM v2 pool: the square of its stored root, in every collect fee mode that is known, and the two amounts
-that the pool keeps as its reserve and depth figures. The root has to stand inside the pool's own range: at an end of it
-the pool trades one way only, so that its price no longer says what the token costs. A compounding pool's range is all of
-`u128`. There are no LP tokens, so the burned share is 0. -/
+that the pool keeps as its reserve figures. The root has to stand inside the pool's own range: at an end of it the pool
+trades one way only, so that its price no longer says what the token costs. A compounding pool's range is all of `u128`,
+and its two amounts are its depth figures; of one range the depth figures are what can be sold out from the present root
+(`Concentrated.rangeDepths`), which the amounts can exceed. Both have to be above 0. There are no LP tokens, so the
+burned share is 0. -/
 @[inline] def readDamm (pool vaultA vaultB : Fin n) : Query (Fin n) l PoolSeen := do
   Query.check (← keyEqConst (.owner pool) Ids.METEORA_DAMM) errPool
   Query.check ((← Query.size pool) == Damm.size) errPool
   Query.check ((← Query.word pool 0) == Pump.discriminator) errPool
   Query.check ((← Query.byte pool Damm.status) == 0) errStatus
-  Query.check ((← Query.byte pool Damm.collectFee) <= Damm.lastMode) errStatus
+  let mode ← Query.byte pool Damm.collectFee
+  Query.check (mode <= Damm.compounding) errStatus
   Query.check ((← Query.byte pool Damm.layout) == Damm.tracked) errStatus
   let low ← Query.word pool Damm.liquidity
   let high ← Query.word pool (Damm.liquidity + 8)
@@ -365,7 +369,11 @@ the pool trades one way only, so that its price no longer says what the token co
   let b ← Query.word pool Damm.amountB
   Query.check (both (a > 0) (b > 0)) errEmpty
   let price ← (Concentrated.ratioOfRoot rootHigh rootLow).query
-  return ⟨price.first, price.second, 0, 0, a, b, a, b⟩
+  let ranged ← (Concentrated.rangeDepths high low rootHigh rootLow minHigh minLow maxHigh maxLow).query
+  let coinDepth := pick (mode == Damm.compounding) a ranged.first
+  let pcDepth := pick (mode == Damm.compounding) b ranged.second
+  Query.check (both (coinDepth > 0) (pcDepth > 0)) errEmpty
+  return ⟨price.first, price.second, 0, 0, a, b, coinDepth, pcDepth⟩
 
 /-- A pool by its venue. A venue that is not known is refused. A Whirlpool does not use its fourth place; a DLMM pool has
 the bin array of its active bin there and does not read its vaults. -/

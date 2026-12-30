@@ -160,10 +160,11 @@ namespace Damm
   abbrev activationType : UInt64 := 480
   /-- 0 for enabled. -/
   abbrev status         : UInt64 := 481
-  /-- 0 fees in both tokens, 1 in the second only, 2 compounding: the three modes that are read. -/
+  /-- 0 fees in both tokens, 1 in the second only, 2 compounding: the three modes that are read. The first two keep
+  their liquidity in one range, the last across all prices. -/
   abbrev collectFee     : UInt64 := 484
-  abbrev lastMode       : UInt8 := 2
-  /-- The tokens that the pool keeps for swaps and its positions. -/
+  abbrev compounding    : UInt8 := 2
+  /-- The tokens that the pool keeps for swaps and its positions, fees apart. -/
   abbrev amountA        : UInt64 := 680
   abbrev amountB        : UInt64 := 688
   abbrev layout         : UInt64 := 696

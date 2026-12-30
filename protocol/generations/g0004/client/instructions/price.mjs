@@ -140,6 +140,7 @@ export function checkHeld(pool, held) {
 export function checkVaults(pool, vaults) {
   const {address, venue, data} = pool;
   const wrong = what => { throw new Error(`${what} is not that of the pool ${address}`); };
+  if (vaults.length !== 2) throw new Error(`give the two vaults of the pool ${address}`);
   for (const [side, vault] of vaults.entries()) {
     const long = vault.owner === TOKEN_2022 && vault.data.length > 165 && vault.data[165] === 2;
     if (vault.address !== poolAccounts(pool)[side + 1]
@@ -176,10 +177,38 @@ export function binAmounts(pool, array, place, first) {
   return array.readBigUInt64LE(at + (first ? 0 : 8)) + waiting;
 }
 
+/** The liquidity, the root and the two ends of the range of a DAMM v2 pool, each of 128 bits. */
+const rangeOf = data => [360, 456, 424, 440].map(at => data.readBigUInt64LE(at) + (data.readBigUInt64LE(at + 8) << 64n));
+
+/** What can be sold out of the one range of a DAMM v2 pool from its present root, which has to stand inside it: of token A
+ * and of token B in raw units, rounded down, as Meteora's SDK calculates them. */
+export function rangeAmounts(data) {
+  const [liquidity, root, low, high] = rangeOf(data);
+  return [liquidity * (high - root) / (root * high), liquidity * (root - low) >> 128n];
+}
+
+/** Whether the program finds something to sell on both sides of that range: its bound from the leading 64 bits of each
+ * number (`rangeDepths`) is at least 1, which an amount of almost exactly 1 may miss. */
+export function rangeSellable(data) {
+  const [liquidity, root, low, high] = rangeOf(data);
+  const wide = value => {
+    const length = value.toString(2).length;
+    return {length, top: length >= 64 ? value >> BigInt(length - 64) : value << BigInt(64 - length)};
+  };
+  const [l, s, m, down, up] = [liquidity, root, high, root - low, high - root].map(wide);
+  const atLeastOne = (x, y, over, under) => {
+    const [a, b] = [wide(x), wide(y)];
+    return a.length + over >= b.length + under + (a.top < b.top ? 1 : 0);
+  };
+  return atLeastOne((l.top * up.top >> 64n) >> 1n, ((s.top * m.top >> 64n) >> 1n) + 3n, l.length + up.length,
+    s.length + m.length) && atLeastOne(l.top * down.top >> 64n, 1n, l.length + down.length, 192);
+}
+
 /**
  * The quote that stands at a pool's price now, in raw units, as the program measures it: what a pool with reserves holds
  * of the quote for itself, what the active liquidity of a Whirlpool or a CLMM pool gives at the current price, never its vaults, the amount that
- * a DAMM v2 pool keeps of it, and what the
+ * a compounding DAMM v2 pool keeps of it, what can
+ * be sold out of the one range of another (`rangeAmounts`), and what the
  * active bin of a DLMM pool and its neighbour on the quote's side hold of it. It is not what it costs to move the price,
  * and it can be withdrawn. `quoteFirst` says that the quote is the pool's first token. `pool` is `{address, venue, owner,
  * data}` and `held` the accounts that the depth is read from, `depthAccounts`, each `{address, owner, data}`; an account
@@ -189,7 +218,11 @@ export function quoteDepth(pool, quoteFirst, held) {
   checkHeld(pool, held);
   const {venue, data} = pool;
   const word = at => data.readBigUInt64LE(at);
-  if (venue === VENUE.meteoraDamm) return word(quoteFirst ? 680 : 688);
+  if (venue === VENUE.meteoraDamm) {
+    if (data[484] === 2) return word(quoteFirst ? 680 : 688);
+    const amount = rangeAmounts(data)[quoteFirst ? 0 : 1];
+    return amount < 1n << 64n ? amount : (1n << 64n) - 1n;
+  }
   if (STORED_ROOT[venue]) {
     const at = STORED_ROOT[venue];
     const liquidity = word(at.liquidity) + (word(at.liquidity + 8) << 64n);
