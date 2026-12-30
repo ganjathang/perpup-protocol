@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
-//! The least depth that the opener signs: what it costs to move a price now, `2^k` of the pool's quote.
+//! The least depth of a record, `2^k` of the pool's quote: what a look compares. `Init` records 0 only.
 use super::world::*;
 use solana_address::Address;
 
@@ -22,14 +22,23 @@ fn virtual_second(w: &World, p: &Pool) -> u128 {
 }
 
 #[test]
-fn a_reserve_pool_needs_the_quote_that_the_opener_named() {
+fn init_records_no_least_depth() {
+    let mut w = World::new();
+    let p = w.pool((Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000_000, 1_000_000_000_000));
+    for depths in [(1, 0), (39, 0), (64, 0), (0, 1)] {
+        assert!(w.init_deep(&p, None, 0, depths).is_err(), "{depths:?}");
+    }
+    let price = w.init_deep(&p, None, 0, (0, 0)).unwrap();
+    assert_eq!((w.data(price)[235], w.data(price)[236]), (0, 0));
+}
+
+#[test]
+fn a_reserve_pool_needs_the_quote_of_its_record() {
     let mut w = World::new();
     let p = w.pool((Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000_000, 1_000_000_000_000));
     let k = floor_log2(1_000_000_000_000);
-    assert!(w.init_deep(&p, None, 0, (k + 1, 0)).is_err());
-    assert!(w.init_deep(&p, None, 0, (64, 0)).is_err(), "an exponent above 63");
-    assert!(w.init_deep(&p, None, 0, (0, 1)).is_err(), "a hop minimum without a hop");
-    let price = w.init_deep(&p, None, 0, (k, 0)).unwrap();
+    assert!(w.init_least(&p, None, 0, (k + 1, 0)).is_err());
+    let price = w.init_least(&p, None, 0, (k, 0)).unwrap();
     assert_eq!(w.data(price)[235], k);
     w.rest();
     w.refresh(price, &p, None).unwrap();
@@ -48,8 +57,8 @@ fn a_whirlpool_needs_the_depth_of_its_active_liquidity_not_of_its_vaults() {
     let k = floor_log2(depth);
     let held = word(&w.data(p.pc_vault), 64);
     println!("[price] Whirlpool SOL/USDC: active depth {depth}, quote vault {held}");
-    assert!(w.init_deep(&p, None, 0, (k + 1, 0)).is_err());
-    let price = w.init_deep(&p, None, 0, (k, 0)).unwrap();
+    assert!(w.init_least(&p, None, 0, (k + 1, 0)).is_err());
+    let price = w.init_least(&p, None, 0, (k, 0)).unwrap();
     w.rest();
     w.refresh(price, &p, None).unwrap();
     // vaults emptied: the price and the depth stand
@@ -71,9 +80,9 @@ fn each_pool_of_a_hop_has_its_own_minimum_in_its_own_quote() {
     let first = w.pool((base, 6), (WSOL, 9), Reserves::of(1_000_000_000_000, 4_000_000_000_000));
     let hop = w.hop_pool((WSOL, 9), (USDC, 6), Reserves::of(8_000_000_000_000, 1_200_000_000_000));
     let (a, b) = (floor_log2(4_000_000_000_000), floor_log2(1_200_000_000_000));
-    assert!(w.init_deep(&first, Some(&hop), 0, (a + 1, b)).is_err());
-    assert!(w.init_deep(&first, Some(&hop), 0, (a, b + 1)).is_err());
-    let price = w.init_deep(&first, Some(&hop), 0, (a, b)).unwrap();
+    assert!(w.init_least(&first, Some(&hop), 0, (a + 1, b)).is_err());
+    assert!(w.init_least(&first, Some(&hop), 0, (a, b + 1)).is_err());
+    let price = w.init_least(&first, Some(&hop), 0, (a, b)).unwrap();
     assert_eq!((w.data(price)[235], w.data(price)[236]), (a, b));
     w.rest();
     w.refresh(price, &first, Some(&hop)).unwrap();
@@ -126,7 +135,7 @@ fn a_minimum_is_compared_exactly() {
     for (first, liquidity, root, k, deep) in cases {
         let mut w = World::new();
         let p = made(&mut w, first, liquidity, root);
-        let taken = w.init_deep(&p, None, 0, (k, 0));
+        let taken = w.init_least(&p, None, 0, (k, 0));
         assert_eq!(taken.is_ok(), deep, "first {first}, liquidity {liquidity}, root {root}, k {k}: {taken:?}");
     }
 }

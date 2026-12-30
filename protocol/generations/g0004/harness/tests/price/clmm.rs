@@ -63,8 +63,8 @@ fn the_depth_is_what_the_active_liquidity_gives() {
     let (liquidity, root) = (wide(237), wide(253));
     // both are below 2^64 and 2^63 here, so their product is a word of 128 bits
     let k = ((liquidity * root) >> 64).ilog2() as u8;
-    w.init_deep(&p, None, 3, (k, 0)).unwrap();
-    assert!(w.init_deep(&p, None, 3, (k + 1, 0)).is_err());
+    w.init_least(&p, None, 3, (k, 0)).unwrap();
+    assert!(w.init_least(&p, None, 3, (k + 1, 0)).is_err());
 }
 
 /// Each thing wrong with a CLMM pool.

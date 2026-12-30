@@ -18,6 +18,12 @@ fn caught(name: &str) {
 
 #[test]
 fn faulty_readers_are_caught() {
+    // an exponent of a least depth taken at `Init`: the program takes 0 only
+    let mut w = changed_build("depth_zero");
+    let pool = w.cpmm((solana_address::Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000_000, 2_000_000_000_000));
+    assert!(w.init_deep(&pool, None, 0, (1, 0)).is_ok());
+    caught("depth_zero");
+
     // a creator's fee left in the reserve: another price than the right one
     let mut w = changed_build("cpmm_creator_fee");
     let pool = w.cpmm((solana_address::Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000_000, 2_000_000_000_000));
@@ -166,7 +172,7 @@ fn faulty_readers_are_caught() {
         let virtual_ = i128::from_le_bytes(a.data[245..261].try_into().unwrap());
         a.data[245..261].copy_from_slice(&(virtual_ + 2 * real).to_le_bytes());
     });
-    w.init_deep(&pool, None, 3, (k, 0)).unwrap();
+    w.init_least(&pool, None, 3, (k, 0)).unwrap();
     caught("pump_boost");
 
     // another pool's bin array
@@ -192,7 +198,7 @@ fn faulty_readers_are_caught() {
         set(&mut a.data, 64, 1 << 30);
         set(&mut a.data, 72, 1 << 63);
     });
-    w.init_deep(&pool, None, 3, (31, 0)).unwrap();
+    w.init_least(&pool, None, 3, (31, 0)).unwrap();
     caught("dlmm_edge");
 
     // the bytes of a rewarded pool's bin counted as limit orders
@@ -215,7 +221,7 @@ fn faulty_readers_are_caught() {
     // the minimum not asked of a later look
     let mut w = changed_build("depth");
     let pool = w.pool((solana_address::Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000, 1 << 30));
-    let price = w.init_deep(&pool, None, 0, (30, 0)).unwrap();
+    let price = w.init_least(&pool, None, 0, (30, 0)).unwrap();
     w.reserves(&pool, Reserves::of(1_000_000, 1 << 20));
     w.rest();
     w.refresh(price, &pool, None).unwrap();

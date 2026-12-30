@@ -21,13 +21,15 @@ open PerpUpG0004.Price PerpUpG0004.PriceRuns PerpUpG0004.PriceStep PerpUpG0004.P
 /-! ### The data and the source -/
 
 /-- The data of `Init` and `InitHop`: 24 bytes, of which bytes 6 and 7 are zero. `unit` is byte 1, `venue` byte 2,
-`hopVenue` byte 3, `depth` byte 4 and `hopDepth` byte 5, both below 64, and `params` are the two words behind, within
+`hopVenue` byte 3, `depth` byte 4 and `hopDepth` byte 5, both 0, and `params` are the two words behind, within
 the bounds that `paramsFit` names. -/
 structure Asked (ix : ByteArray) (unit venue hopVenue depth hopDepth : UInt64) (params : Params) : Prop where
   size : UInt64.ofNat ix.size = 24
   rest : byteArrayReadU64 ix 0 >>> 48 = 0
   depth_is : depth = (byteArrayReadU64 ix 0 >>> 32) &&& 0xFF
   hopDepth_is : hopDepth = (byteArrayReadU64 ix 0 >>> 40) &&& 0xFF
+  depth_zero : depth = 0
+  hopDepth_zero : hopDepth = 0
   depth_fits : depth < 64
   hopDepth_fits : hopDepth < 64
   unit_is : unit = (byteArrayReadU64 ix 0 >>> 8) &&& 0xFF
@@ -41,11 +43,14 @@ theorem initData_ok {n : Nat} {x : Inputs (Fin n)} {head : Head} {params : Param
     (h : (initData (n := n)).eval x = .ok (head, params)) :
     Asked x.ix head.unit head.venue head.hopVenue head.depth head.hopDepth params := by
   unfold initData at h
-  simp only [both_is] at h
   query_ok [Query.arg] at h
-  obtain ⟨size, rest, ⟨narrow, hopNarrow⟩, fit, same⟩ := h
+  obtain ⟨size, rest, none_, fit, same⟩ := h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-  exact ⟨size, rest, rfl, rfl, narrow, hopNarrow, rfl, rfl, rfl, rfl, rfl, fit⟩
+  simp only [both_is, Bool.and_eq_true] at none_
+  have zero : (byteArrayReadU64 x.ix 0 >>> 32) &&& 0xFF = 0 := by exact eq_of_beq none_.1
+  have hopZero : (byteArrayReadU64 x.ix 0 >>> 40) &&& 0xFF = 0 := by exact eq_of_beq none_.2
+  exact ⟨size, rest, rfl, rfl, zero, hopZero, by show (byteArrayReadU64 x.ix 0 >>> 32) &&& 0xFF < 64; rw [zero]; decide,
+    by show (byteArrayReadU64 x.ix 0 >>> 40) &&& 0xFF < 64; rw [hopZero]; decide, rfl, rfl, rfl, rfl, rfl, fit⟩
 
 /-- Where the data of a pool of a venue names its two mints and their decimals: "coin" and "pc" of an AMM v4 pool,
 tokens 0 and 1 of a CPMM pool, tokens A and B of a Whirlpool, base and quote of a PumpSwap pool, tokens X and Y of a

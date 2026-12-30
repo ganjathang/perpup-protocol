@@ -277,13 +277,6 @@ export function quoteDepth(pool, quoteFirst, held) {
   return amount < LARGEST ? amount : LARGEST;
 }
 
-/** The exponent of the least depth that is proposed: the largest power of two within a quarter of today's depth, or 0 for
- * none where the depth is too small for one. The opener may choose another, up to 63. */
-export function proposedDepth(depth) {
-  const quarter = depth / 4n;
-  return quarter < 2n ? 0 : Math.min(63, quarter.toString(2).length - 1);
-}
-
 /** Where each venue's pool names its two tokens' mints, in its order. */
 export const MINTS = {[VENUE.raydiumV4]: [400, 432], [VENUE.raydiumCpmm]: [168, 200], [VENUE.whirlpool]: [101, 181],
   [VENUE.pumpSwap]: [43, 75], [VENUE.meteoraDlmm]: [88, 120], [VENUE.raydiumClmm]: [73, 105],
@@ -296,22 +289,6 @@ export const QUOTE_MINTS = {usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 export function depthAccounts(pool) {
   if (STORED_ROOT[pool.venue]) return [];
   return poolAccounts(pool).slice(...(pool.venue === VENUE.meteoraDlmm ? [3, 4] : [1, 3]));
-}
-
-/** The least depth of a pool as `Init` takes it: what the opener named, or else the proposal from today's depth. No
- * minimum is fixed for good without the opener saying so: where none can be proposed, 0 has to be named. */
-function minimumOf(pool, quote, named) {
-  if (named !== undefined) return named;
-  const held = pool.venue === VENUE.meteoraDlmm ? pool.bins && [pool.bins] : pool.vaults;
-  if (!STORED_ROOT[pool.venue] && !held) {
-    const what = pool.venue === VENUE.meteoraDlmm ? 'the bin array (pool.bins)' : 'the two vaults (pool.vaults)';
-    throw new Error(`give ${what} of ${pool.address}, or name its least depth, 0 for none`);
-  }
-  const [first, second] = MINTS[pool.venue].map(at => unpack('key', pool.data, at));
-  if (first !== quote && second !== quote) throw new Error(`${pool.address} is no pool against ${quote}`);
-  const proposed = proposedDepth(quoteDepth(pool, first === quote, held));
-  if (!proposed) throw new Error(`${pool.address} has too little depth for a minimum: name 0 to open it without one`);
-  return proposed;
 }
 
 /** The wSOL / USDC pools that `InitHop` takes as its second pool, one for each of these exchanges (`Ids.lean`). */
@@ -330,21 +307,14 @@ function listedHop(hop) {
 }
 
 /**
- * `depth` and `hopDepth` are the least quote depth of the pool and of the hop pool, each the exponent of a power of two
- * in that pool's raw quote units, 0 for none: see `quoteDepth` and `proposedDepth`. Below it the price account takes no
- * look. Fixed for good. Left out, each is proposed from the pool as it stands (the pool then needs its `owner`, a pool
- * with reserves `vaults`, its two vaults, and a DLMM pool `bins`, its bin array, each `{address, owner, data}` from the
- * same read as `data`); 0 is taken only when the opener names it.
- *
  * `Init` of one pool against USDC, or with `hop` (wSOL / USDC) `InitHop`. `price` is a new account of 304 bytes owned
- * by the program, and signs. `sampling` is fixed for good.
+ * by the program, and signs. `sampling` is fixed for good. No least depth is set: the program takes 0 only.
  */
-export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampling, depth, hopDepth}) => ({
+export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampling}) => ({
   programId: priceProgram,
   keys: [payer(price), ...sources(priceProgram, pool, listedHop(hop), true), readonly(baseMint)],
   data: pack(['u8', hop ? PRICE_OP.initHop : PRICE_OP.init], ['i8', unit], ['u8', pool.venue], ['u8', hop?.venue ?? 0],
-    ['u8', minimumOf(pool, hop ? QUOTE_MINTS.wsol : QUOTE_MINTS.usdc, depth)],
-    ['u8', hop ? minimumOf(hop, QUOTE_MINTS.usdc, hopDepth) : 0], ['bytes:2', [0, 0]],
+    ['bytes:4', [0, 0, 0, 0]],
     ...['restSlots', 'restSeconds', 'gapSlots', 'capBps', 'nMin', 'nInit', 'confFloorBps', 'confCapBps']
       .map(name => ['u16', sampling[name]])),
 });

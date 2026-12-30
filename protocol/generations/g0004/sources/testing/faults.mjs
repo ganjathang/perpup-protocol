@@ -126,6 +126,8 @@ export const FAULTS = {
   dlmm_edge: inPrice(['addUp at_.2 (pick under previous.2 0)⟩', 'addUp at_.2 previous.2⟩']),
   dlmm_orders: inPrice(['(both (kind == 0) (both first second))', '(kind == 0)']),
   depth: inPrice(['Query.Scalar.require (deepPool p ((s.state >>> 8) &&& 0xFF) s.unitWord) errDepth', 'Query.Scalar.require true errDepth']),
+  depth_zero: inPrice(['Query.check (both ((head >>> 32) &&& 0xFF == 0) ((head >>> 40) &&& 0xFF == 0)) errParams',
+    'Query.check true errParams']),
 };
 
 export const fileOf = name => FAULTS[name].module ?? 'Graduate';

@@ -545,6 +545,14 @@ impl World {
         self.create_and(data, Self::init_accounts(pool, hop, base))
     }
 
+    /// A price account whose record holds these least depths, and the answer of one look at it. `Init` records 0 only,
+    /// so the exponents are written into the record here: what a look compares is what stands there.
+    pub fn init_least(&mut self, pool: &Pool, hop: Option<&Pool>, unit: i8, depths: (u8, u8)) -> Result<Address, String> {
+        let price = self.init_deep(pool, hop, unit, (0, 0))?;
+        self.change(price, |a| (a.data[235], a.data[236]) = depths);
+        self.refresh(price, pool, hop).map(|_| price)
+    }
+
     /// The pool `pool.<name>` of the fixtures, loaded.
     pub fn real(&mut self, name: &str) -> Pool {
         self.load(&[&format!("pool.{name}"), &format!("{name}.")]);

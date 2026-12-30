@@ -86,8 +86,8 @@ fn the_depth_of_a_range_is_what_can_be_sold_out_of_it() {
         let quote = upper(wide(360), wide(456) - wide(424));
         assert!(quote <= u128::from(word(&data, 688)), "{name}");
         let k = quote.ilog2() as u8;
-        w.init_deep(&p, None, 3, (k, 0)).unwrap();
-        assert!(w.init_deep(&p, None, 3, (k + 1, 0)).is_err(), "{name}");
+        w.init_least(&p, None, 3, (k, 0)).unwrap();
+        assert!(w.init_least(&p, None, 3, (k + 1, 0)).is_err(), "{name}");
     }
 }
 

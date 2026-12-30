@@ -472,7 +472,8 @@ structure Head where
   Query.check ((← Query.ixLen) == 24) errData
   let head ← Query.arg 0
   Query.check (head >>> 48 == 0) errData
-  Query.check (both ((head >>> 32) &&& 0xFF < 64) ((head >>> 40) &&& 0xFF < 64)) errParams
+  -- no least depth is taken: bytes 4 and 5, the two exponents that the account records, are 0
+  Query.check (both ((head >>> 32) &&& 0xFF == 0) ((head >>> 40) &&& 0xFF == 0)) errParams
   let params : Params := ⟨← Query.arg 8, ← Query.arg 16⟩
   Query.check (paramsFit params) errParams
   return (⟨(head >>> 8) &&& 0xFF, (head >>> 16) &&& 0xFF, (head >>> 24) &&& 0xFF, (head >>> 32) &&& 0xFF,

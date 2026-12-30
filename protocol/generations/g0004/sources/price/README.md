@@ -12,8 +12,8 @@ layout that the Wrapper, the Adapter and the Verifier read in a price account of
 | The Pyth push account of SOL or of JUP, full verification | the published price, its publish time carried over | 4 | 5 |
 
 A pool is a Raydium AMM v4 pool, a Raydium CPMM pool, an Orca Whirlpool, a PumpSwap pool, a Meteora DLMM pool, a
-Raydium CLMM pool or a Meteora DAMM v2 pool, its **venue**: 0, 1, 2, 3, 4, 5 or 6, one byte per pool in the price account (233 and 234). `Init` takes it from the data (bytes 2 and 3; 4 and 5 are the
-[least depths](#the-least-depth), 6 and 7 are 0), `Refresh` from the account. The two pools of one source may differ in
+Raydium CLMM pool or a Meteora DAMM v2 pool, its **venue**: 0, 1, 2, 3, 4, 5 or 6, one byte per pool in the price account (233 and 234). `Init` takes it from the data (bytes 2 and 3; 4 to 7 are 0, the first
+two of them the [least depths](#the-least-depth)), `Refresh` from the account. The two pools of one source may differ in
 it. A venue only decides how a pool is read; everything after it is the same.
 
 **The second pool of two is one of three, by address** (`Ids.lean`, error 1017 otherwise): Raydium AMM v4
@@ -95,10 +95,12 @@ the spaced samples and 248 the slots that they cover, so that a page or a consum
 
 ## The least depth
 
-`Init` takes, for the pool and for the hop pool, an exponent `k` below 64: a least depth of `2^k` raw units of that
+A look can ask a least depth of the pool and of the hop pool: an exponent `k` below 64, `2^k` raw units of that
 pool's quote (USDC; wSOL for the first pool of a hop), 0 for none. The two are kept at 235 and 236 for the life of the
-account. **A look at a pool with less quote than that is refused (error 1016), and `Init` with it: a pool below its
-minimum gives no price until depth returns, so a market can end if it stays away.**
+account, and **`Init` takes 0 only** (bytes 4 and 5 of its data, error 1001 otherwise): no price account of this program
+asks a least depth, and no look is refused for how little quote a pool holds beyond what the venue's own reading
+requires. The comparison stays in the program (error 1016), and the harness holds it on records into which an exponent
+is written.
 
 **The figure is the quote found at the pool's price at that moment, on every exchange.** It is not the cost of moving the
 price, and it is no promise that the money stays: providers can withdraw it.
@@ -116,20 +118,8 @@ it for the first token of a Whirlpool or a CLMM pool (exactly the amount's own p
 DAMM v2 pool (at times one power lower). `quoteDepth` and the `depth` of `poolPrice` are that figure, so a minimum is met
 exactly where they reach it; what stands there is `quoteAmount`.
 
-The client proposes a quarter of today's depth, rounded down to a power of two (`quoteDepth`, `proposedDepth`), for
-every minimum that the opener leaves out; 0 is taken only when the opener names it, so where no positive minimum can be
-proposed it stops and asks. `status` and a refused `price` show
-each pool's depth now beside its minimum (`depthsOf`). The minimum says nothing about who owns the liquidity or how long it
-stays.
-
-**The minimum is asked look by look, and says nothing about the time between looks.** Liquidity that is added for one
-transaction and taken out in it meets the minimum of that look. With a minimum above what a pool holds at rest, every
-other look is refused and only looks of this kind are taken, so whoever adds that liquidity decides which prices the
-account sees ([a limit](#a-limit-who-looked)). A page or a reader should compare each minimum with the depth of the pool
-at rest.
-
-At the edge of a DLMM bin array the neighbour stands in another array and only the active bin counts. A look can then be
-refused for a minimum that the two bins would pass, until the active bin holds enough again or the price leaves it.
+`poolPrice` and `quoteDepth` give each pool's depth now, which a page or a reader can show and judge. It says nothing
+about who owns the liquidity, how long it stays or what it was between two looks.
 
 ## What a consumer gets
 
@@ -370,7 +360,7 @@ or `RefreshHop` in a reached chain.
 | `init_binds`, `initHop_binds`, `initPyth_binds` | accepted | The new account signed and names the pools or the push account that were passed, the base mint, unit and parameters. A pool is one of the base mint and USDC, or base mint and wSOL with wSOL and USDC, and `initHop_binds` says that this second one is a listed pool of its venue (`HopListed`). Anybody may choose the first pool, unit and parameters within the limits: that a pool is deep or its price fair is not said |
 | `fixed_stays`, `names_stay` | reached chain, any later chain | An opened account is never closed, and its kind, sides, decimals, unit, parameters, mint and sources never change |
 | `refresh_from_init`, `refreshHop_from_init`, `refreshPyth_from_init` | an accepted `Init` of the source's kind in a reached chain, and later in the same history (`Later`), with any instructions in between, an accepted refresh of the same price account | The refresh was passed the very pool, both pools or push account that this `Init` was passed |
-| `refresh_did`, `refreshHop_did`, `refreshPyth_did` | accepted, in any chain | The pool or push account is the one that the price account names, owned by the venue's program or the Pyth receiver. An AMM v4 pool (`PoolIs`) is in status 6, or 7 from its open time, with vaults and LP mint of the Token program; a CPMM pool (`CpmmIs`) has swaps allowed and open, vaults of the program it names, SPL Token or Token-2022, and an LP mint of the Token program; a Whirlpool (`WhirlIs`) is of its size and kind, has active liquidity, and the price is `ratioOfRoot` of its stored root; a PumpSwap pool (`PumpIs`) is of its kind, with vaults and an LP mint of its own and a boost from 0; a DLMM pool (`DlmmIs`) is enabled, and the bin array is Meteora's of this pool and of the index of its active bin, which is not empty; a CLMM pool (`ClmmIs`) has swaps allowed and open and active liquidity, and the price is `ratioOfRoot` of its stored root; a DAMM v2 pool (`DammIs`) is enabled, in a fee mode and layout that are read, with liquidity, its root inside its range two amounts above 0 and both depth figures above 0, and the price is `ratioOfRoot` of its stored root. Vaults and LP mint are those that the pool names, and the venue is the account's (`LegIs`). The keys are those of `Ids.lean`; that Raydium's program keeps its accounts as described [here](#raydium-amm-v4-as-read-here) is not part of it |
+| `refresh_did`, `refreshHop_did`, `refreshPyth_did` | accepted, in any chain | The pool or push account is the one that the price account names, owned by the venue's program or the Pyth receiver. An AMM v4 pool (`PoolIs`) is in status 6, or 7 from its open time, with vaults and LP mint of the Token program; a CPMM pool (`CpmmIs`) has swaps allowed and open, vaults of the program it names, SPL Token or Token-2022, and an LP mint of the Token program; a Whirlpool (`WhirlIs`) is of its size and kind, has active liquidity, and the price is `ratioOfRoot` of its stored root; a PumpSwap pool (`PumpIs`) is of its kind, with vaults and an LP mint of its own and a boost from 0; a DLMM pool (`DlmmIs`) is enabled, and the bin array is Meteora's of this pool and of the index of its active bin, which is not empty; a CLMM pool (`ClmmIs`) has swaps allowed and open and active liquidity, and the price is `ratioOfRoot` of its stored root; a DAMM v2 pool (`DammIs`) is enabled, in a fee mode and layout that are read, with liquidity, its root inside its range two amounts above 0 and both depth figures above 0, and the price is `ratioOfRoot` of its stored root. Vaults and LP mint are those that the pool names, and the venue is the account's (`LegIs`). The keys are those of the cluster that the program was built for; that Raydium's program keeps its accounts as described [here](#raydium-amm-v4-as-read-here) is not part of it |
 | `reached_sound` | reached | Every account of the program is all zero or opened, and a pool's state is `Sound`: `M` and pending value within 10,000 to 10^12, parameters within the limits, no pending slot ahead of the chain's, nothing published before the seeding |
 | `mark_capped`, `mark_toward` | look | `M` moves by at most `capBps` of itself, rounded down, toward the sample's value and never past it, and only with a sample. `M` and a published price stay within 10,000 to 10^12. The cap is per sample: how far `M` goes over many samples is not limited by it |
 | `look_is` | look | A look starts the run again (more than `gapSlots`), or is a sample (`restSlots` and `restSeconds` rested), or waits, and then `M`, run and the pending look's slot and time stay. `restSeconds` may be 0, `restSlots` not (`interval_is_there`). The time is the cluster's clock |
@@ -383,7 +373,7 @@ or `RefreshHop` in a reached chain.
 | `readInit_ok`, `readInitHop_ok`, `checkNoDelegate_ok` | an accepted `Init` or `InitHop` | Beside a CPMM pool no entry of the base mint is a `PermanentDelegate`, it has at most 8 (`NoDelegate`, over the entries as `mintEntries` reads them), and the mint is of the token program that the pool names for its side (`OfSide`). A Whirlpool with adaptive fees, as either pool, had its own `Oracle`, whose time had come (`Opened`, `readInitHop_opened`) |
 | `shared_not_read`, `sharedHop_not_read` | any accounts; no pool of the source is a PumpSwap pool | What a `Refresh` reads of the price account and the pools, and whether it is refused there, is the same whatever account stands in the shared place |
 | `whirlpool_fourth_not_read`, `whirlpool_fourth_not_read_hop`, `whirlpool_eighth_not_read_hop` | any accounts; the account names a Whirlpool as that pool | The same for a Whirlpool's fourth place, in a `Refresh` and for either leg of a `RefreshHop` |
-| `refresh_did`, `init_deep`, `initHop_deep`, `deep_is` | an accepted call | Every look that was accepted, the first included, passed the minima at 235 and 236: the depth figure of the quote side, which the flags name, is at least `2^k` for each `k` that is not 0. A `Refresh` or `RefreshHop` of a source with a PumpSwap pool passed the configuration check too |
+| `refresh_did`, `init_deep`, `initHop_deep`, `deep_is` | an accepted call | `Init` and `InitHop` were asked for no least depth (`depth_zero`, `hopDepth_zero`). A look passed the minima at 235 and 236: the depth figure of the quote side, which the flags name, is at least `2^k` for each `k` that is not 0, and an account that `Init` opened has none. A `Refresh` or `RefreshHop` of a source with a PumpSwap pool passed the configuration check too |
 | `whirl_depth` | a Whirlpool that was read, any `k` below 64 | Its figure passes `2^k` exactly if `liquidity / root >= 2^k`, or `liquidity x root >= 2^(k+64)`, the root with 64 binary places. That these are the reserves that a swap moves through is the venue's formula and not proved |
 | `clmm_depth` | a CLMM pool that was read, any `k` below 64 | The same as `whirl_depth` |
 | `damm_inside` | a DAMM v2 pool that was read | Its root is above the lowest and below the highest root of its range |

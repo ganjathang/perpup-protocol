@@ -329,9 +329,9 @@ fn the_client_and_the_program_agree_at_the_ends_of_a_damm_range() {
         if taken {
             let opened = w.init(&p, 3, WORKING).unwrap();
             assert_eq!(word(&w.data(opened), 216), ordinary, "{name}");
-            assert!(w.init_deep(&p, None, 3, (k, 0)).is_ok(), "{name}: {k}");
+            assert!(w.init_least(&p, None, 3, (k, 0)).is_ok(), "{name}: {k}");
             if k < 63 {
-                assert!(w.init_deep(&p, None, 3, (k + 1, 0)).is_err(), "{name}: {k}");
+                assert!(w.init_least(&p, None, 3, (k + 1, 0)).is_err(), "{name}: {k}");
             }
         }
         w.svm = before;
@@ -409,7 +409,7 @@ fn depth_is_the_programs(w: &mut World, name: &str, pool: &Pool, k: u8) -> (u64,
     let own = depth.checked_ilog2().unwrap_or(0) as u8;
     for k in [k, own, (own + 1).min(63)] {
         let before = w.svm.clone();
-        let taken = w.init_deep(pool, None, unit, (k, 0)).is_ok();
+        let taken = w.init_least(pool, None, unit, (k, 0)).is_ok();
         w.svm = before;
         assert_eq!(taken, depth >= 1 << k, "{name}: 2^{k}, the client's depth {depth}");
     }

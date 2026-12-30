@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {HOP_POOLS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
+import {HOP_POOLS, quoteAmount, rangeAmounts, rangeFigures, activeBin, binArrayAddress, PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, quoteDepth,
   refreshPrice} from './instructions/price.mjs';
 import {poolPrice, routeAllowed} from './instructions/pool-price.mjs';
 import {depthsOf, priceSource} from './price-steps.mjs';
@@ -35,23 +35,21 @@ test('a pool of either venue names the vaults and the LP mint that are its own',
 test('Init takes the venues in bytes 2 and 3 and the pools in order', () => {
   const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5, confCapBps: 500};
   const base = fixtures['near.mintCoin'].address;
-  const one = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: base, unit: -1, sampling, depth: 0});
+  const one = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: base, unit: -1, sampling});
   // the shared place is filled with the price program, which the packet names anyway
   assert.deepEqual(keys(one), [PRICE, ...poolAccounts(near), PROGRAM, base]);
   assert.equal(one.data.toString('hex'), '00ff0100000000001000040096003200' + '04005a000500f401');
   assert.deepEqual([one.keys[0].isSigner, one.keys[0].isWritable], [true, true]);
-  const two = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, hop: solUsdc, baseMint: base, unit: 0, sampling,
-    depth: 0, hopDepth: 0});
+  const two = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, hop: solUsdc, baseMint: base, unit: 0, sampling});
   assert.deepEqual(keys(two), [PRICE, ...poolAccounts(near), ...poolAccounts(solUsdc), PROGRAM, base]);
   assert.equal(two.data.subarray(0, 8).toString('hex'), '0100010000000000');
-  assert.throws(() => initPrice({priceProgram: PROGRAM, price: PRICE, pool: {...near, venue: 0}, baseMint: base, unit: 0, sampling, depth: 0}),
+  assert.throws(() => initPrice({priceProgram: PROGRAM, price: PRICE, pool: {...near, venue: 0}, baseMint: base, unit: 0, sampling}),
     /is no pool of venue 0/);
 });
 
 test('InitHop is built only for a listed wSOL / USDC pool', () => {
   const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5, confCapBps: 500};
-  const request = {priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: fixtures['near.mintCoin'].address, unit: 0, sampling,
-    depth: 0, hopDepth: 0};
+  const request = {priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: fixtures['near.mintCoin'].address, unit: 0, sampling};
   assert.deepEqual([solUsdc.address, HOP_POOLS[VENUE.whirlpool], HOP_POOLS[VENUE.raydiumClmm]],
     [HOP_POOLS[VENUE.raydiumV4], fixtures['whirl.solusdc'].address, fixtures['clmm.solusdc'].address]);
   // the same pool at another address, and a listed address under another exchange
@@ -135,40 +133,12 @@ test('the depth is the quote at the price: what a reserve pool holds, or a Whirl
   assert.equal(quoteDepth(sol, true, []), 1n << BigInt(((wide(49) << 64n) / wide(65)).toString(2).length - 1));
 });
 
-test('the proposed minimum is the largest power of two within a quarter of the depth', () => {
-  for (const [depth, k] of [[0n, 0], [7n, 0], [8n, 1], [4096n, 10], [4095n, 9], [1n << 90n, 63]]) {
-    assert.equal(proposedDepth(depth), k, `${depth}`);
-  }
-});
-
-test('Init writes the two exponents behind the venues', () => {
-  const at = name => fixtures[`whirl.${name}`].address;
+test('Init writes no least depth, behind the venues', () => {
   const whirl = name => ({...account(`whirl.${name}`), venue: VENUE.whirlpool});
   const request = {priceProgram: PROGRAM, price: PRICE, baseMint: pumpAt('troll.baseMint'), unit: 3, sampling: SAMPLING};
   const bytes = extra => [...initPrice({...request, ...extra}).data.subarray(0, 8)];
-  assert.deepEqual(bytes({pool: pump('troll'), hop: whirl('solusdc'), depth: 33, hopDepth: 41}),
-    [1, 3, 3, 2, 33, 41, 0, 0]);
-  assert.deepEqual(bytes({pool: pump('pumpusdc'), depth: 33, hopDepth: 41}), [0, 3, 3, 0, 33, 0, 0, 0]);
-});
-
-test('a minimum left out is a quarter of today\'s depth, and a reserve pool without its vaults is not opened', () => {
-  const amounts = pumpVaults('pumpusdc');
-  const request = {priceProgram: PROGRAM, price: PRICE, baseMint: pumpAt('pumpusdc.baseMint'), unit: 3, sampling: SAMPLING};
-  const usdc = {...pump('pumpusdc'), vaults: amounts};
-  assert.equal(initPrice({...request, pool: usdc}).data[4], proposedDepth(quoteDepth(usdc, false, amounts)));
-  assert.ok(initPrice({...request, pool: usdc}).data[4] > 0);
-  assert.equal(initPrice({...request, pool: pump('pumpusdc'), depth: 0}).data[4], 0);
-  assert.throws(() => initPrice({...request, pool: pump('pumpusdc')}), /name its least depth/);
-  // seven units hold no positive minimum: it is not dropped without a word
-  const holds = (at, amount) => {
-    const data = Buffer.from(amounts[1].data);
-    data.writeBigUInt64LE(at + amount, 64);
-    return {...pump('pumpusdc'), vaults: [amounts[0], {...amounts[1], data}]};
-  };
-  const fees = pump('pumpusdc').data.readBigUInt64LE(271) + pump('pumpusdc').data.readBigUInt64LE(279);
-  assert.throws(() => initPrice({...request, pool: holds(fees, 7n)}), /name 0 to open it without one/);
-  assert.equal(initPrice({...request, pool: holds(fees, 8n)}).data[4], 1);
-  assert.equal(initPrice({...request, pool: holds(fees, 7n), depth: 0}).data[4], 0);
+  assert.deepEqual(bytes({pool: pump('troll'), hop: whirl('solusdc')}), [1, 3, 3, 2, 0, 0, 0, 0]);
+  assert.deepEqual(bytes({pool: pump('pumpusdc')}), [0, 3, 3, 0, 0, 0, 0, 0]);
 });
 
 test('a price account\'s two minima stand beside the depth its pools have now', async () => {
@@ -247,9 +217,7 @@ test('the depth of a DLMM pool is the active bin and its neighbour on the quote 
   const request = {priceProgram: PROGRAM, price: PRICE, baseMint: dlmmAt('trump.mintX'), unit: 3, sampling: SAMPLING};
   const written = initPrice({...request, pool});
   assert.equal(written.data[2], VENUE.meteoraDlmm);
-  assert.equal(written.data[4], proposedDepth(depth(pool, false)));
-  const {bins, ...without} = pool;
-  assert.throws(() => initPrice({...request, pool: without}), /pool\.bins/);
+  assert.equal(written.data[4], 0);
 });
 
 test('limit orders count on their own side, in a pool that takes them', () => {

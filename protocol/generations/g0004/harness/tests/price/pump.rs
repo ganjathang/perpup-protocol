@@ -74,8 +74,8 @@ fn a_boosted_pool_is_taken_at_what_people_pay_and_its_depth_is_the_money_held() 
     let k = real.ilog2() as u8 + 1;
     let virtual_ = i128::from_le_bytes(w.data(p.pool)[245..261].try_into().unwrap());
     set_virtual(&mut w, &p, virtual_ + i128::from(real));
-    assert!(w.init_deep(&p, None, 3, (k, 0)).is_err(), "boost counted as depth");
-    let price = w.init_deep(&p, None, 3, (k - 1, 0)).unwrap();
+    assert!(w.init_least(&p, None, 3, (k, 0)).is_err(), "boost counted as depth");
+    let price = w.init_least(&p, None, 3, (k - 1, 0)).unwrap();
     assert_eq!(w.seen(price).reserve, real);
     assert_eq!(w.seen(price).mark, (u128::from(2 * real) * 1_000_000_000 / u128::from(base)) as u64);
 }

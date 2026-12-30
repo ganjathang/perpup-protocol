@@ -116,9 +116,9 @@ fn the_depth_is_the_active_bin_and_its_neighbour_on_the_quote_side_within_the_ar
             }
             stand(&mut w, &p, id, x, y, PRICE);
             let k = if counted { 31 } else { 30 };
-            let taken = w.init_deep(&p, None, 3, (k, 0));
+            let taken = w.init_least(&p, None, 3, (k, 0));
             assert!(taken.is_ok(), "first {first}, bin {id}: {taken:?}");
-            assert!(w.init_deep(&p, None, 3, (k + 1, 0)).is_err(), "first {first}, bin {id}");
+            assert!(w.init_least(&p, None, 3, (k + 1, 0)).is_err(), "first {first}, bin {id}");
         }
     }
 }
@@ -216,8 +216,8 @@ fn limit_orders_count_on_their_own_side_in_a_pool_that_takes_them() {
     order(&mut w, id - 1, 1 << 29, 1 << 29, 0);
     for (function, reward) in [(2, 1), (0, 0)] {
         kind(&mut w, function, reward);
-        w.init_deep(&p, None, 3, (31, 0)).unwrap();
-        assert!(w.init_deep(&p, None, 3, (32, 0)).is_err());
+        w.init_least(&p, None, 3, (31, 0)).unwrap();
+        assert!(w.init_least(&p, None, 3, (32, 0)).is_err());
     }
     for (function, reward) in [(0, 1), (1, 0), (3, 0)] {
         kind(&mut w, function, reward);
@@ -229,5 +229,5 @@ fn limit_orders_count_on_their_own_side_in_a_pool_that_takes_them() {
     order(&mut w, id, 1 << 29, 0, 1);
     order(&mut w, id - 1, 0, 0, 0);
     w.init(&p, 3, WORKING).unwrap();
-    assert!(w.init_deep(&p, None, 3, (1, 0)).is_err());
+    assert!(w.init_least(&p, None, 3, (1, 0)).is_err());
 }
