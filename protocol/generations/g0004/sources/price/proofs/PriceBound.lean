@@ -270,15 +270,17 @@ theorem init_deep (d : Attempt entry 0 7) (ok : d.ok) : ∃ b p,
   obtain ⟨_, _, _, enough, _, _⟩ := init_new d b p new a
   exact ⟨b, p, (readInit_ok a.read).1, enough⟩
 
-/-- The same for both pools of `InitHop`. -/
-theorem initHop_deep (d : Attempt entry 1 11) (ok : d.ok) : ∃ b p q first,
+/-- The same for both pools of `InitHop`. The flags say which side of each pool was its quote, and with that which of
+its two depths was compared. -/
+theorem initHop_deep (d : Attempt entry 1 11) (ok : d.ok) : ∃ b p q first hop,
     FirstPool (n := 4) d.inputs 10 d.c.unixTimestamp Ids.WSOL 9 first b p ∧
     LegIs d.inputs b.hopVenue 5 6 7 8 d.c.unixTimestamp q ∧
+    Sides b.hopVenue (dataOf d 5) Ids.WSOL Ids.USDC hop 9 6 ∧ b.flags = first ||| (hop <<< 1) ∧
     deepHop p q b.flags (withVenues 0 0 0 b.depth b.hopDepth) = true := by
   obtain ⟨⟨b, p, q⟩, new, a⟩ := initHop_accepted d ok
   obtain ⟨_, _, _, enough, _, _⟩ := initHop_new d b p q new a
-  obtain ⟨first, _, pool, hopPool, _⟩ := readInitHop_ok a.read
-  exact ⟨b, p, q, first, pool, hopPool, enough⟩
+  obtain ⟨first, hop, pool, hopPool, hopSides, flags, _⟩ := readInitHop_ok a.read
+  exact ⟨b, p, q, first, hop, pool, hopPool, hopSides, flags, enough⟩
 
 /-- `InitHop`: the same for two pools, the first of the base mint and wSOL, the second of wSOL and USDC. -/
 theorem initHop_binds (d : Attempt entry 1 11) (ok : d.ok) : ∃ b p q x first hop,

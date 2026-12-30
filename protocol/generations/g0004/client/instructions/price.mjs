@@ -98,19 +98,39 @@ export function proposedDepth(depth) {
   return quarter < 2n ? 0 : Math.min(63, quarter.toString(2).length - 1);
 }
 
+/** Where each venue's pool names its two tokens' mints, in its order. */
+const MINTS = {[VENUE.raydiumV4]: [400, 432], [VENUE.raydiumCpmm]: [168, 200], [VENUE.whirlpool]: [101, 181],
+  [VENUE.pumpSwap]: [43, 75]};
+/** The quote mints that the program compiles in. */
+export const QUOTE_MINTS = {usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', wsol: 'So11111111111111111111111111111111111111112'};
+
+/** The least depth of a pool as `Init` takes it: what the opener named, or else the proposal from today's depth. */
+function minimumOf(pool, quote, named) {
+  if (named !== undefined) return named;
+  if (pool.venue !== VENUE.whirlpool && !pool.vaults) {
+    throw new Error(`give the data of the two vaults of ${pool.address} (pool.vaults), or name its least depth, 0 for none`);
+  }
+  const [first, second] = MINTS[pool.venue].map(at => unpack('key', pool.data, at));
+  if (first !== quote && second !== quote) throw new Error(`${pool.address} is no pool against ${quote}`);
+  return proposedDepth(quoteDepth(pool, first === quote, pool.vaults));
+}
+
 /**
  * `depth` and `hopDepth` are the least quote depth of the pool and of the hop pool, each the exponent of a power of two
  * in that pool's raw quote units, 0 for none: see `quoteDepth` and `proposedDepth`. Below it the price account takes no
- * look. Fixed for good.
+ * look. Fixed for good. Left out, each is proposed from the pool as it stands (a pool with reserves then needs `vaults`,
+ * the data of its two vaults, beside `data`); 0 is taken only when the opener names it.
  *
  * `Init` of one pool against USDC, or with `hop` (wSOL / USDC) `InitHop`. `price` is a new account of 304 bytes owned
  * by the program, and signs. `sampling` is fixed for good.
  */
-export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampling, depth = 0, hopDepth = 0}) => ({
+export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampling, depth, hopDepth}) => ({
   programId: priceProgram,
   keys: [payer(price), ...sources(priceProgram, pool, hop, true), readonly(baseMint)],
   data: pack(['u8', hop ? PRICE_OP.initHop : PRICE_OP.init], ['i8', unit], ['u8', pool.venue], ['u8', hop?.venue ?? 0],
-    ['u8', depth], ['u8', hop ? hopDepth : 0], ['bytes:2', [0, 0]], ...['restSlots', 'restSeconds', 'gapSlots', 'capBps', 'nMin', 'nInit', 'confFloorBps', 'confCapBps']
+    ['u8', minimumOf(pool, hop ? QUOTE_MINTS.wsol : QUOTE_MINTS.usdc, depth)],
+    ['u8', hop ? minimumOf(hop, QUOTE_MINTS.usdc, hopDepth) : 0], ['bytes:2', [0, 0]],
+    ...['restSlots', 'restSeconds', 'gapSlots', 'capBps', 'nMin', 'nInit', 'confFloorBps', 'confCapBps']
       .map(name => ['u16', sampling[name]])),
 });
 

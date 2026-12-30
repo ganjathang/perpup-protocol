@@ -93,33 +93,42 @@ abbrev ROOM : UInt64 := 10
 
 /-! ### The depth at the current price -/
 
-/-- A value of 128 bits that is not 0, as `m * 2^e`: `m` from `2^63`, rounded down, and `e` a two's complement. -/
-structure Scaled where
-  (m e : UInt64)
+/-- A value of 128 bits that is not 0: its bits from the highest one on, as two words, and how many there are. -/
+structure Wide where
+  (top below len : UInt64)
 
-@[inline] def scaled (hi lo : UInt64) : Scaled :=
+@[inline] def widened (hi lo : UInt64) : Wide :=
   let big := hi > 0
   let top := pick big hi lo
   let z := lead top
-  ⟨leading top (pick big lo 0) z, pick big 64 0 - z⟩
-
-/-- `m * 2^e` as a word: rounded down, and the largest word where it is none. -/
-@[inline] def word (m e : UInt64) : UInt64 :=
-  let down := 0 - e
-  let small := pick (down < 64) (m >>> down) 0
-  let large := pick (e < 64) (pick ((m >>> (63 - e)) >>> 1 == 0) (m <<< e) 0xFFFFFFFFFFFFFFFF) 0xFFFFFFFFFFFFFFFF
-  pick (e >= 0x8000000000000000) small large
+  ⟨leading top (pick big lo 0) z, pick big (lo <<< z) 0, pick big 128 64 - z⟩
 
 /-- The quote that the price would move through from here if the active liquidity `l` reached on: of the first token
-`l / root`, of the second `l * root`, the root with 64 binary places. Both are rounded down. -/
+`l / root`, of the second `l * root`, the root with 64 binary places. Compared with a power of two of at most `2^63`,
+each says what the exact quotient or product says. `first` is the largest power of two within `l / root`, or 0;
+`second` is `l * root` rounded down, and the largest word where it is none. -/
 structure Depth where
   (first second : UInt64)
 
-@[inline] def depthOf (l root : Scaled) : Query.Scalar Depth := do
-  let second ← Query.Scalar.mulHi l.m root.m
-  -- the root's mantissa rounded up, so that the quotient is not above the exact one
-  let up := pick (root.m == 0xFFFFFFFFFFFFFFFF) root.m (root.m + 1)
-  let first ← Query.Scalar.mulDiv l.m 0x8000000000000000 up
-  return ⟨word first (l.e - root.e + 1), word second (l.e + root.e)⟩
+/-- The largest power of two within `l / root`, at most `2^63`: the exponent is the difference of the lengths, one less
+where the bits of `l`, from its highest one on, are below those of the root. -/
+@[inline] def inverseDepth (l root : Wide) : UInt64 :=
+  let less := either (l.top < root.top) (both (l.top == root.top) (l.below < root.below))
+  let above := l.len + 64
+  let under := root.len + pick less 1 0
+  let exponent := above - under
+  pick (above >= under) ((1 : UInt64) <<< pick (exponent < 63) exponent 63) 0
+
+/-- `l * root / 2^64` rounded down. Lengths of 129 bits and more are a product of `2^127` and more, above every power of
+two that is compared; below that the product is short of `2^128`, so no term of it is lost. -/
+@[inline] def productDepth (lh ll rh rl len : UInt64) : Query.Scalar UInt64 := do
+  let carried ← Query.Scalar.mulHi ll rl
+  return pick (len >= 129) 0xFFFFFFFFFFFFFFFF (carried + ll * rh + lh * rl)
+
+@[inline] def depthOf (lh ll rh rl : UInt64) : Query.Scalar Depth := do
+  let l := widened lh ll
+  let root := widened rh rl
+  let second ← productDepth lh ll rh rl (l.len + root.len)
+  return ⟨inverseDepth l root, second⟩
 
 end PerpUpG0004.Price.Concentrated

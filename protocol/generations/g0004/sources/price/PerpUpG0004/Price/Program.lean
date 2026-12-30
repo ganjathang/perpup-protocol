@@ -186,8 +186,7 @@ protocol's fees; there are no LP tokens, so the burned share is 0. -/
   let price ← (Concentrated.ratioOfRoot rootHigh rootLow).query
   let a := heldOf (← Query.word vaultA Tok.amount) (← Query.word pool Whirl.owedA)
   let b := heldOf (← Query.word vaultB Tok.amount) (← Query.word pool Whirl.owedB)
-  let depth ← (Concentrated.depthOf (Concentrated.scaled high low)
-    (Concentrated.scaled rootHigh rootLow)).query
+  let depth ← (Concentrated.depthOf high low rootHigh rootLow).query
   return ⟨price.first, price.second, 0, 0, a, b, depth.first, depth.second⟩
 
 /-- The LP mint of a PumpSwap pool: the one the pool names, a mint of Token-2022 of the base length, as PumpSwap makes
@@ -427,7 +426,6 @@ may be one of Token-2022. `cpmm` is set for the two venues whose price is read f
   let pump := head.venue == Venue.pumpSwap
   checkConfig pump 5
   -- no boost: what prices the pool is what it holds
-  Query.check (implies pump (p.pc == p.pcHeld)) errStatus
   let cpmm := head.venue == Venue.raydiumCpmm
   let coinAt := firstMintAt head.venue
   let pcAt := secondMintAt head.venue
@@ -462,7 +460,6 @@ may be one of Token-2022. `cpmm` is set for the two venues whose price is read f
   Query.check (both (implies pump (head.hopVenue == Venue.whirlpool))
     (implies hopPump (head.venue == Venue.whirlpool))) errVenue
   checkConfig (either pump hopPump) 9
-  Query.check (both (implies pump (p.pc == p.pcHeld)) (implies hopPump (q.pc == q.pcHeld))) errStatus
   let cpmm := head.venue == Venue.raydiumCpmm
   let coinAt := firstMintAt head.venue
   let pcAt := secondMintAt head.venue

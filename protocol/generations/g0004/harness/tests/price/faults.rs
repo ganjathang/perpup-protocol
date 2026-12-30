@@ -91,10 +91,16 @@ fn faulty_readers_are_caught() {
     w.init(&pool, 3, WORKING).unwrap();
     caught("pump_flags");
 
-    // a boosted pool taken
+    // the boost counted as depth
     let mut w = changed_build("pump_boost");
-    let pool = w.pump("cbucks");
-    w.init(&pool, 3, WORKING).unwrap();
+    let pool = w.pump("pumpusdc");
+    let real = i128::from(word(&w.data(pool.pc_vault), 64));
+    let k = real.ilog2() as u8 + 1;
+    w.change(pool.pool, |a| {
+        let virtual_ = i128::from_le_bytes(a.data[245..261].try_into().unwrap());
+        a.data[245..261].copy_from_slice(&(virtual_ + 2 * real).to_le_bytes());
+    });
+    w.init_deep(&pool, None, 3, (k, 0)).unwrap();
     caught("pump_boost");
 
     // the minimum not asked of a later look

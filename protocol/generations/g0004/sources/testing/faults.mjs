@@ -103,7 +103,7 @@ export const FAULTS = {
   whirl_owed: inPrice(['(← Query.word pool Whirl.owedB)', '0']),
   pump_fees: inPrice(['let held := quote - owed - creator', 'let held := quote - owed']),
   pump_flags: inPrice(['Query.check ((← Query.byte config Pump.flags) &&& Pump.noSwap == 0) errStatus', 'Query.check true errStatus']),
-  pump_boost: inPrice(['Query.check (implies pump (p.pc == p.pcHeld)) errStatus', 'Query.check true errStatus']),
+  pump_boost: inPrice(['base, held, base, held⟩', 'base, held, base, held + boost⟩']),
   depth: inPrice(['Query.Scalar.require (deepPool p ((s.state >>> 8) &&& 0xFF) s.unitWord) errDepth', 'Query.Scalar.require true errDepth']),
 };
 

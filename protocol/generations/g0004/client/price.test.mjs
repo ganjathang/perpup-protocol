@@ -8,7 +8,7 @@ import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
 import {PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
   refreshPrice} from './instructions/price.mjs';
-import {priceSource} from './price-steps.mjs';
+import {depthsOf, priceSource} from './price-steps.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('../harness/fixtures/price_accounts.json', import.meta.url)));
 const pool = (name, venue) => ({address: fixtures[`pool.${name}`].address, venue,
@@ -31,15 +31,16 @@ test('a pool of either venue names the vaults and the LP mint that are its own',
 test('Init takes the venues in bytes 2 and 3 and the pools in order', () => {
   const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5, confCapBps: 500};
   const base = fixtures['near.mintCoin'].address;
-  const one = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: base, unit: -1, sampling});
+  const one = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, baseMint: base, unit: -1, sampling, depth: 0});
   // the shared place is filled with the price program, which the packet names anyway
   assert.deepEqual(keys(one), [PRICE, ...poolAccounts(near), PROGRAM, base]);
   assert.equal(one.data.toString('hex'), '00ff0100000000001000040096003200' + '04005a000500f401');
   assert.deepEqual([one.keys[0].isSigner, one.keys[0].isWritable], [true, true]);
-  const two = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, hop: solUsdc, baseMint: base, unit: 0, sampling});
+  const two = initPrice({priceProgram: PROGRAM, price: PRICE, pool: near, hop: solUsdc, baseMint: base, unit: 0, sampling,
+    depth: 0, hopDepth: 0});
   assert.deepEqual(keys(two), [PRICE, ...poolAccounts(near), ...poolAccounts(solUsdc), PROGRAM, base]);
   assert.equal(two.data.subarray(0, 8).toString('hex'), '0100010000000000');
-  assert.throws(() => initPrice({priceProgram: PROGRAM, price: PRICE, pool: {...near, venue: 0}, baseMint: base, unit: 0, sampling}),
+  assert.throws(() => initPrice({priceProgram: PROGRAM, price: PRICE, pool: {...near, venue: 0}, baseMint: base, unit: 0, sampling, depth: 0}),
     /is no pool of venue 0/);
 });
 
@@ -133,4 +134,28 @@ test('Init writes the two exponents behind the venues', () => {
   assert.deepEqual(bytes({pool: pump('troll'), hop: whirl('solusdc'), depth: 33, hopDepth: 41}),
     [1, 3, 3, 2, 33, 41, 0, 0]);
   assert.deepEqual(bytes({pool: pump('pumpusdc'), depth: 33, hopDepth: 41}), [0, 3, 3, 0, 33, 0, 0, 0]);
+});
+
+test('a minimum left out is a quarter of today\'s depth, and a reserve pool without its vaults is not opened', () => {
+  const amounts = ['baseVault', 'quoteVault'].map(of => pumpData(`pumpusdc.${of}`));
+  const request = {priceProgram: PROGRAM, price: PRICE, baseMint: pumpAt('pumpusdc.baseMint'), unit: 3, sampling: SAMPLING};
+  const usdc = {...pump('pumpusdc'), vaults: amounts};
+  assert.equal(initPrice({...request, pool: usdc}).data[4], proposedDepth(quoteDepth(usdc, false, amounts)));
+  assert.ok(initPrice({...request, pool: usdc}).data[4] > 0);
+  assert.equal(initPrice({...request, pool: pump('pumpusdc'), depth: 0}).data[4], 0);
+  assert.throws(() => initPrice({...request, pool: pump('pumpusdc')}), /name its least depth/);
+});
+
+test('a price account\'s two minima stand beside the depth its pools have now', async () => {
+  const record = Buffer.alloc(304);
+  record.set(pack(['u8', 1]), 8);
+  record.set(pack(['key', pumpAt('pumpusdc')]), 136);
+  record.set(pack(['key', pumpAt('pumpusdc')]), 168);
+  record.set([VENUE.pumpSwap, VENUE.pumpSwap, 20, 63], 233);
+  const vault = at => pumpData(`pumpusdc.${at}`);
+  const byKey = new Map([[PRICE, {owner: PROGRAM, data: record}], [pumpAt('pumpusdc'), {data: pump('pumpusdc').data}],
+    [pumpAt('pumpusdc.baseVault'), {data: vault('baseVault')}], [pumpAt('pumpusdc.quoteVault'), {data: vault('quoteVault')}]]);
+  const found = await depthsOf({load: async keys => keys.map(key => byKey.get(key))}, PRICE);
+  const depth = quoteDepth(pump('pumpusdc'), false, [vault('baseVault'), vault('quoteVault')]);
+  assert.deepEqual(found.map(of => [of.depth, of.minimum]), [[depth, 1n << 20n], [depth, 1n << 63n]]);
 });

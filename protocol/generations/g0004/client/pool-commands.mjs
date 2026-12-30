@@ -10,7 +10,7 @@ import {SLIPPAGE_BPS, REDEEM_FLAGS, depositLimit, redemptionLimits, resolvedRede
 import {TOO_LARGE} from './packet.mjs';
 import {pricedAtLook} from './pool-snapshot.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
-import {priceSource} from './price-steps.mjs';
+import {depthLines, depthsOf, priceSource} from './price-steps.mjs';
 import {behindPrices, need, refusal, sourceSteps, withPrices} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
 import {MARK_BEHIND, NO_LOOK, refuseOther, requestFor, sameRequest} from './requests.mjs';
@@ -192,7 +192,7 @@ export const POOL_COMMANDS = {
     if (steps.length) return steps;
     const source = await priceSource(node, pool.price);
     throw refusal(source?.pyth ? 'the Pyth publication cannot be copied: it is too old, or not newer than the stored one'
-      : 'the pool cannot be looked at now: nothing to send');
+      : ['the pool cannot be looked at now: nothing to send', ...depthLines(await depthsOf(node, pool.price))].join('\n'));
   },
   redeem: async (site, node, wallet, {shares, held, minOut, flags, userQuote, userShares}, pool) => {
     const chosen = flags ?? 0;

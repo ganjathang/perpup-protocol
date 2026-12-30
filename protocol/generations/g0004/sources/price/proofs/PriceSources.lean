@@ -174,9 +174,8 @@ structure WhirlIs {n : Nat} (x : Inputs (Fin n)) (pool vaultA vaultB : Fin n) (p
   b : VaultIs x pool vaultB 213 181
   seen : ∃ r v, (Concentrated.ratioOfRoot (byteArrayReadU64 (x.acct pool).data 73)
       (byteArrayReadU64 (x.acct pool).data 65)).eval = .ok r ∧
-    (Concentrated.depthOf
-      (Concentrated.scaled (byteArrayReadU64 (x.acct pool).data 57) (byteArrayReadU64 (x.acct pool).data 49))
-      (Concentrated.scaled (byteArrayReadU64 (x.acct pool).data 73) (byteArrayReadU64 (x.acct pool).data 65))).eval
+    (Concentrated.depthOf (byteArrayReadU64 (x.acct pool).data 57) (byteArrayReadU64 (x.acct pool).data 49)
+      (byteArrayReadU64 (x.acct pool).data 73) (byteArrayReadU64 (x.acct pool).data 65)).eval
       = .ok v ∧
     p = ⟨r.first, r.second, 0, 0,
       heldOf (byteArrayReadU64 (x.acct vaultA).data 64) (byteArrayReadU64 (x.acct pool).data 85),
@@ -321,6 +320,7 @@ structure Refreshed (d : Attempt entry 2 6) (p : PoolSeen) (x : Looked) (r : Pri
   kind : byteArrayRead (dataOf d 0) 8 = kindPool
   source : d.key 1 = byteArrayReadPubkey (dataOf d 0) 136
   pool : LegIs d.inputs (venueIn (byteArrayReadU64 (dataOf d 0) 232) Venue.first) 1 2 3 4 d.c.unixTimestamp p
+  config : venueIn (byteArrayReadU64 (dataOf d 0) 232) Venue.first = Venue.pumpSwap → ConfigOpen d.inputs 5
   look : (lookPool p (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x
   deep : deepPool p (flagsIn (stateOf (dataOf d 0))) (byteArrayReadU64 (dataOf d 0) 232) = true
   step : Looks (stateOf (dataOf d 0)) x d.c.slot d.c.unixTimestamp r most low high
@@ -347,7 +347,7 @@ theorem refresh_did (d : Attempt entry 2 6) (ok : d.ok) :
   obtain ⟨_, enough, stepped_⟩ := Scalar.eval_ok_bind.mp computed
   obtain ⟨most, low, high, looks⟩ := stepped stepped_
   exact ⟨q, x, r, most, low, high, a, marker, (kindIs_ok kind).2, source,
-    pool, look, Scalar.eval_ok_require.mp enough, looks⟩
+    pool, fun is => checkConfig_ok t (beq_iff_eq.mpr is), look, Scalar.eval_ok_require.mp enough, looks⟩
 
 /-- What an accepted `RefreshHop` was: the same for the price account of two pools, with the two pools that it names. -/
 structure HopRefreshed (d : Attempt entry 3 10) (p q : PoolSeen) (x : Looked) (r : Price.Step) (most low high : UInt64) :
@@ -359,6 +359,8 @@ structure HopRefreshed (d : Attempt entry 3 10) (p q : PoolSeen) (x : Looked) (r
   hopSource : d.key 5 = byteArrayReadPubkey (dataOf d 0) 168
   pool : LegIs d.inputs (venueIn (byteArrayReadU64 (dataOf d 0) 232) Venue.first) 1 2 3 4 d.c.unixTimestamp p
   hopPool : LegIs d.inputs (venueIn (byteArrayReadU64 (dataOf d 0) 232) Venue.second) 5 6 7 8 d.c.unixTimestamp q
+  config : venueIn (byteArrayReadU64 (dataOf d 0) 232) Venue.first = Venue.pumpSwap ∨
+    venueIn (byteArrayReadU64 (dataOf d 0) 232) Venue.second = Venue.pumpSwap → ConfigOpen d.inputs 9
   look : (lookHop p q (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x
   deep : deepHop p q (flagsIn (stateOf (dataOf d 0))) (byteArrayReadU64 (dataOf d 0) 232) = true
   step : Looks (stateOf (dataOf d 0)) x d.c.slot d.c.unixTimestamp r most low high
@@ -387,7 +389,8 @@ theorem refreshHop_did (d : Attempt entry 3 10) (ok : d.ok) :
   obtain ⟨_, enough, stepped_⟩ := Scalar.eval_ok_bind.mp computed
   obtain ⟨most, low, high, looks⟩ := stepped stepped_
   exact ⟨p', q', x, r, most, low, high, a, marker, (kindIs_ok kind).2, source,
-    hopSource, pool, hopPool, look, Scalar.eval_ok_require.mp enough, looks⟩
+    hopSource, pool, hopPool, fun is => checkConfig_ok t (by rw [either_is, Bool.or_eq_true, beq_iff_eq, beq_iff_eq]; exact is), look,
+    Scalar.eval_ok_require.mp enough, looks⟩
 
 /-! ### `RefreshPyth` -/
 

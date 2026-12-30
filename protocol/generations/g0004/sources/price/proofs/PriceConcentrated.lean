@@ -2,6 +2,7 @@
 -- SPDX-FileCopyrightText: 2026 The PerpUp Authors
 import PerpUpG0004.Price.Concentrated
 import PerpUpG0004.PriceRound
+import PerpUpG0004.PriceSources
 
 /-!
 # The ratio of a pool with concentrated liquidity
@@ -15,6 +16,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith
 
 namespace PerpUpG0004.PriceConcentrated
 open PerpUpG0004.Price PerpUpG0004.Price.Concentrated
+open PerpUpG0004.PriceSources (either_is both_is)
 
 /-- The stored `u128` of two words. -/
 def stored (hi lo : UInt64) : Nat := hi.toNat * 2 ^ 64 + lo.toNat
@@ -614,6 +616,320 @@ theorem bin_refused {hi lo : UInt64} (outside : stored hi lo < 2) : (ratioOfBin 
   dsimp only
   rw [no]
   rfl
+
+/-- Two values from `2^127` to `2^128` under two powers of two: the one with the larger exponent is the larger, and at
+equal exponents the values decide. -/
+theorem shifts {m n : Nat} (mBig : 2 ^ 127 ≤ m) (mUp : m < 2 ^ 128) (nBig : 2 ^ 127 ≤ n) (nUp : n < 2 ^ 128)
+    (i j : Nat) : 2 ^ i * n ≤ 2 ^ j * m ↔ i + (if m < n then 1 else 0) ≤ j := by
+  have pos : ∀ e : Nat, 0 < (2 : Nat) ^ e := Nat.two_pow_pos
+  have double : ∀ e : Nat, (2 : Nat) ^ (e + 1) = 2 ^ e * 2 := fun e => Nat.pow_succ 2 e
+  have wide : (2 : Nat) ^ 128 = 2 ^ 127 * 2 := double 127
+  rcases Nat.lt_trichotomy i j with below | same | above
+  · obtain ⟨d, rfl⟩ : ∃ d, j = i + 1 + d := ⟨j - i - 1, by omega⟩
+    have left : n ≤ 2 ^ (1 + d) * m := by
+      refine Nat.le_trans (Nat.le_of_lt nUp) (Nat.le_trans ?_ (Nat.mul_le_mul_right m
+        (Nat.pow_le_pow_right (by decide) (Nat.le_add_right 1 d))))
+      rw [wide, Nat.mul_comm, Nat.pow_one]
+      exact Nat.mul_le_mul_left _ mBig
+    have holds : 2 ^ i * n ≤ 2 ^ (i + 1 + d) * m := by
+      rw [Nat.add_assoc, Nat.pow_add, Nat.mul_assoc]
+      exact Nat.mul_le_mul_left _ left
+    exact ⟨fun _ => by split <;> omega, fun _ => holds⟩
+  · subst same
+    rw [Nat.mul_le_mul_left_iff (pos i)]
+    split <;> omega
+  · have fails : ¬ 2 ^ i * n ≤ 2 ^ j * m := by
+      intro holds
+      obtain ⟨d, rfl⟩ : ∃ d, i = j + 1 + d := ⟨i - j - 1, by omega⟩
+      rw [Nat.add_assoc, Nat.pow_add, Nat.mul_assoc] at holds
+      have := Nat.le_of_mul_le_mul_left holds (pos j)
+      have twice : 2 * n ≤ 2 ^ (1 + d) * n := by
+        refine Nat.mul_le_mul_right n ?_
+        calc 2 = 2 ^ 1 := rfl
+          _ ≤ 2 ^ (1 + d) := Nat.pow_le_pow_right (by decide) (Nat.le_add_right 1 d)
+      omega
+    exact ⟨fun holds => absurd holds fails, fun le => by split at le <;> omega⟩
+
+/-- The power of two that `inverseDepth` gives is at least `2^k` exactly if the difference of the two is at least `k`. -/
+theorem power {above under : UInt64} {k : Nat} (small : k < 64) :
+    2 ^ k ≤ (pick (above >= under) ((1 : UInt64) <<< pick (above - under < 63) (above - under) 63) 0).toNat ↔
+      k + under.toNat ≤ above.toNat := by
+  by_cases le : under ≤ above
+  · have at_ := UInt64.le_iff_toNat_le.mp le
+    have difference := UInt64.toNat_sub_of_le _ _ le
+    rw [show decide (above ≥ under) = true from decide_eq_true le, pick_true]
+    have capped : (pick (above - under < 63) (above - under) 63).toNat = min (above.toNat - under.toNat) 63 := by
+      by_cases less : above - under < 63
+      · have := UInt64.lt_iff_toNat_lt.mp less
+        rw [show (63 : UInt64).toNat = 63 from rfl] at this
+        rw [decide_eq_true less, pick_true, difference]
+        omega
+      · have : ¬ (above - under).toNat < 63 := fun h => less (UInt64.lt_iff_toNat_lt.mpr h)
+        rw [decide_eq_false less, pick_false, show (63 : UInt64).toNat = 63 from rfl]
+        omega
+    have value : ((1 : UInt64) <<< pick (above - under < 63) (above - under) 63).toNat =
+        2 ^ min (above.toNat - under.toNat) 63 := by
+      rw [UInt64.toNat_shiftLeft, capped, show (1 : UInt64).toNat = 1 from rfl, Nat.shiftLeft_eq, Nat.one_mul,
+        Nat.mod_eq_of_lt (a := min _ 63) (by omega), Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) (by omega))]
+    rw [value, Nat.pow_le_pow_iff_right (by decide)]
+    omega
+  · have : ¬ under.toNat ≤ above.toNat := fun h => le (UInt64.le_iff_toNat_le.mpr h)
+    rw [show decide (above ≥ under) = false from decide_eq_false le, pick_false, UInt64.toNat_zero]
+    have := Nat.two_pow_pos k
+    omega
+
+/-! ### The depth at the current price -/
+
+/-- `widened` shifts a value of 128 bits up to its highest bit and counts its bits: the two words together are the
+value times `2^(128 - len)`, from `2^127` on. -/
+theorem widened_is {hi lo : UInt64} (some_ : stored hi lo ≠ 0) :
+    1 ≤ (widened hi lo).len.toNat ∧ (widened hi lo).len.toNat ≤ 128 ∧
+      stored (widened hi lo).top (widened hi lo).below = stored hi lo * 2 ^ (128 - (widened hi lo).len.toNat) ∧
+      2 ^ 127 ≤ stored (widened hi lo).top (widened hi lo).below := by
+  have loWord := lo.toNat_lt
+  by_cases zero : hi = 0
+  · have small : decide (hi > 0) = false := decide_eq_false (by rw [zero]; decide)
+    have low0 : lo ≠ 0 := by
+      intro none_
+      subst zero none_
+      exact some_ rfl
+    obtain ⟨width, from_, fits⟩ := lead_is low0
+    have bits := leading_is (low := 0) low0
+    simp only [widened, small, pick_false]
+    have z64 : (lead lo).toNat < 64 := by omega
+    have len : (64 - lead lo : UInt64).toNat = 64 - (lead lo).toNat :=
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [show (64 : UInt64).toNat = 64 from rfl]; omega))
+    obtain ⟨big, low, up⟩ := bits
+    have whole : stored lo 0 * 2 ^ (lead lo).toNat = lo.toNat * 2 ^ (lead lo).toNat * 2 ^ 64 := by
+      unfold stored
+      rw [UInt64.toNat_zero, Nat.add_zero, Nat.mul_right_comm]
+    rw [whole] at low up
+    have top : (leading lo 0 (lead lo)).toNat = lo.toNat * 2 ^ (lead lo).toNat := by
+      have a := Nat.le_of_mul_le_mul_right low (Nat.two_pow_pos 64)
+      have b := Nat.lt_of_mul_lt_mul_right up
+      omega
+    have value : stored (leading lo 0 (lead lo)) 0 = stored hi lo * 2 ^ (128 - (64 - (lead lo).toNat)) := by
+      rw [zero]
+      unfold stored
+      rw [top, UInt64.toNat_zero, Nat.zero_mul, Nat.zero_add, Nat.add_zero,
+        show 128 - (64 - (lead lo).toNat) = (lead lo).toNat + 64 by omega, Nat.pow_add, Nat.mul_assoc]
+    rw [len]
+    refine ⟨by omega, by omega, value, ?_⟩
+    unfold stored
+    rw [UInt64.toNat_zero, Nat.add_zero, show (127 : Nat) = 63 + 64 from rfl, Nat.pow_add]
+    exact Nat.mul_le_mul_right _ big
+  · have large : decide (hi > 0) = true := decide_eq_true (UInt64.pos_iff_ne_zero.mpr zero)
+    obtain ⟨width, from_, fits⟩ := lead_is zero
+    obtain ⟨big, low, up⟩ := leading_is (low := lo) zero
+    simp only [widened, large, pick_true]
+    have z64 : (lead hi).toNat < 64 := by omega
+    have len : (128 - lead hi : UInt64).toNat = 128 - (lead hi).toNat :=
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [show (128 : UInt64).toNat = 128 from rfl]; omega))
+    have below : (lo <<< lead hi).toNat = lo.toNat * 2 ^ (lead hi).toNat % 2 ^ 64 := by
+      rw [UInt64.toNat_shiftLeft, Nat.mod_eq_of_lt z64, Nat.shiftLeft_eq]
+    have value : stored (leading hi lo (lead hi)) (lo <<< lead hi) = stored hi lo * 2 ^ (lead hi).toNat := by
+      have same : stored hi lo * 2 ^ (lead hi).toNat % 2 ^ 64 = lo.toNat * 2 ^ (lead hi).toNat % 2 ^ 64 := by
+        unfold stored
+        rw [Nat.add_mul, Nat.mul_right_comm, Nat.mul_add_mod_self_right]
+      have quot : stored hi lo * 2 ^ (lead hi).toNat / 2 ^ 64 = (leading hi lo (lead hi)).toNat :=
+        Nat.div_eq_of_lt_le low up
+      conv => lhs; unfold stored
+      rw [below, ← same, ← quot]
+      exact Nat.div_add_mod' _ _
+    rw [len]
+    refine ⟨by omega, by omega, ?_, ?_⟩
+    · rw [value, show 128 - (128 - (lead hi).toNat) = (lead hi).toNat by omega]
+    · unfold stored
+      rw [show (127 : Nat) = 63 + 64 from rfl, Nat.pow_add]
+      exact Nat.le_trans (Nat.mul_le_mul_right _ big) (Nat.le_add_right _ _)
+
+/-- A value of 128 bits lies between the two powers of two that its length names. -/
+theorem widened_range {hi lo : UInt64} (some_ : stored hi lo ≠ 0) :
+    2 ^ ((widened hi lo).len.toNat - 1) ≤ stored hi lo ∧ stored hi lo < 2 ^ (widened hi lo).len.toNat := by
+  obtain ⟨one, most, value, big⟩ := widened_is some_
+  have below : stored (widened hi lo).top (widened hi lo).below < 2 ^ 128 := by
+    have := (widened hi lo).top.toNat_lt
+    have := (widened hi lo).below.toNat_lt
+    unfold stored
+    omega
+  rw [value] at big below
+  refine ⟨Nat.le_of_mul_le_mul_right ?_ (Nat.two_pow_pos (128 - (widened hi lo).len.toNat)),
+    Nat.lt_of_mul_lt_mul_right (a := 2 ^ (128 - (widened hi lo).len.toNat)) ?_⟩
+  · rw [← Nat.pow_add, show (widened hi lo).len.toNat - 1 + (128 - (widened hi lo).len.toNat) = 127 by omega]
+    exact big
+  · rw [← Nat.pow_add, show (widened hi lo).len.toNat + (128 - (widened hi lo).len.toNat) = 128 by omega]
+    exact below
+
+/-- **The depth of the first token**: it is at least `2^k` exactly if `l / root` is. -/
+theorem inverse_exact {lh ll rh rl : UInt64} (l0 : stored lh ll ≠ 0) (r0 : stored rh rl ≠ 0) {k : Nat} (small : k < 64) :
+    2 ^ k ≤ (inverseDepth (widened lh ll) (widened rh rl)).toNat ↔ 2 ^ k * stored rh rl ≤ stored lh ll * 2 ^ 64 := by
+  obtain ⟨a1, a128, lValue, lBig⟩ := widened_is l0
+  obtain ⟨b1, b128, rValue, rBig⟩ := widened_is r0
+  have lTop : stored (widened lh ll).top (widened lh ll).below < 2 ^ 128 := by
+    have := (widened lh ll).top.toNat_lt
+    have := (widened lh ll).below.toNat_lt
+    unfold stored
+    omega
+  have rTop : stored (widened rh rl).top (widened rh rl).below < 2 ^ 128 := by
+    have := (widened rh rl).top.toNat_lt
+    have := (widened rh rl).below.toNat_lt
+    unfold stored
+    omega
+  -- the words are compared as the numbers are
+  have less : either ((widened lh ll).top < (widened rh rl).top)
+        (both ((widened lh ll).top == (widened rh rl).top) ((widened lh ll).below < (widened rh rl).below)) = true ↔
+      stored (widened lh ll).top (widened lh ll).below < stored (widened rh rl).top (widened rh rl).below := by
+    have := (widened lh ll).below.toNat_lt
+    have := (widened rh rl).below.toNat_lt
+    rw [either_is, both_is]
+    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, UInt64.lt_iff_toNat_lt,
+      ← UInt64.toNat_inj]
+    unfold stored
+    omega
+  -- what the statement says, in the shifted values and one difference of lengths
+  have shifted : 2 ^ k * stored rh rl ≤ stored lh ll * 2 ^ 64 ↔
+      2 ^ (k + (widened rh rl).len.toNat) * stored (widened rh rl).top (widened rh rl).below ≤
+        2 ^ ((widened lh ll).len.toNat + 64) * stored (widened lh ll).top (widened lh ll).below := by
+    have left : 2 ^ (k + (widened rh rl).len.toNat) * stored (widened rh rl).top (widened rh rl).below =
+        2 ^ k * stored rh rl * 2 ^ 128 := by
+      rw [rValue, show (128 : Nat) = (widened rh rl).len.toNat + (128 - (widened rh rl).len.toNat) by omega,
+        Nat.pow_add, show (widened rh rl).len.toNat + (128 - (widened rh rl).len.toNat) -
+          (widened rh rl).len.toNat = 128 - (widened rh rl).len.toNat by omega, Nat.pow_add]
+      ac_rfl
+    have right : 2 ^ ((widened lh ll).len.toNat + 64) * stored (widened lh ll).top (widened lh ll).below =
+        stored lh ll * 2 ^ 64 * 2 ^ 128 := by
+      rw [lValue, show (128 : Nat) = (widened lh ll).len.toNat + (128 - (widened lh ll).len.toNat) by omega,
+        Nat.pow_add 2 (widened lh ll).len.toNat (128 - _), show (widened lh ll).len.toNat +
+          (128 - (widened lh ll).len.toNat) - (widened lh ll).len.toNat = 128 - (widened lh ll).len.toNat by omega,
+        Nat.pow_add 2 (widened lh ll).len.toNat 64]
+      ac_rfl
+    rw [left, right]
+    exact (Nat.mul_le_mul_right_iff (Nat.two_pow_pos 128)).symm
+  have compared : (2 ^ (k + (widened rh rl).len.toNat) * stored (widened rh rl).top (widened rh rl).below ≤
+        2 ^ ((widened lh ll).len.toNat + 64) * stored (widened lh ll).top (widened lh ll).below) ↔
+      k + (widened rh rl).len.toNat +
+          (if stored (widened lh ll).top (widened lh ll).below < stored (widened rh rl).top (widened rh rl).below
+            then 1 else 0) ≤ (widened lh ll).len.toNat + 64 := by
+    generalize stored (widened lh ll).top (widened lh ll).below = m at *
+    generalize stored (widened rh rl).top (widened rh rl).below = n at *
+    exact shifts lBig lTop rBig rTop _ _
+  have above : ((widened lh ll).len + 64).toNat = (widened lh ll).len.toNat + 64 := by
+    rw [UInt64.toNat_add, show (64 : UInt64).toNat = 64 from rfl]
+    omega
+  have under : ((widened rh rl).len + pick (either ((widened lh ll).top < (widened rh rl).top)
+        (both ((widened lh ll).top == (widened rh rl).top) ((widened lh ll).below < (widened rh rl).below))) 1 0).toNat =
+      (widened rh rl).len.toNat +
+        (if stored (widened lh ll).top (widened lh ll).below < stored (widened rh rl).top (widened rh rl).below
+          then 1 else 0) := by
+    by_cases below : stored (widened lh ll).top (widened lh ll).below < stored (widened rh rl).top (widened rh rl).below
+    · rw [less.mpr below, pick_true, ite_eq_left below, UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl]
+      omega
+    · rw [Bool.eq_false_iff.mpr (fun yes => below (less.mp yes)), pick_false, ite_eq_right below, UInt64.toNat_add,
+        UInt64.toNat_zero]
+      omega
+  rw [shifted, compared]
+  unfold inverseDepth
+  dsimp only
+  generalize (widened rh rl).len + pick (either _ _) 1 0 = u at *
+  generalize (widened lh ll).len + 64 = v at *
+  rw [show k + (widened rh rl).len.toNat + (if stored (widened lh ll).top (widened lh ll).below <
+      stored (widened rh rl).top (widened rh rl).below then 1 else 0) = k + u.toNat by omega, ← above]
+  exact power small
+
+/-- **The depth of the second token**: it is at least `2^k` exactly if `l * root / 2^64` is. -/
+theorem product_exact {lh ll rh rl : UInt64} (l0 : stored lh ll ≠ 0) (r0 : stored rh rl ≠ 0) :
+    ∃ d, (productDepth lh ll rh rl ((widened lh ll).len + (widened rh rl).len)).eval = .ok d ∧
+      ∀ k < 64, (2 ^ k ≤ d.toNat ↔ 2 ^ (k + 64) ≤ stored lh ll * stored rh rl) := by
+  obtain ⟨a1, a128, _, _⟩ := widened_is l0
+  obtain ⟨b1, b128, _, _⟩ := widened_is r0
+  obtain ⟨lLow, lUp⟩ := widened_range l0
+  obtain ⟨rLow, rUp⟩ := widened_range r0
+  have len : ((widened lh ll).len + (widened rh rl).len).toNat =
+      (widened lh ll).len.toNat + (widened rh rl).len.toNat := by
+    rw [UInt64.toNat_add]
+    omega
+  refine ⟨_, rfl, fun k small => ?_⟩
+  change 2 ^ k ≤ (pick ((widened lh ll).len + (widened rh rl).len ≥ 129) 0xFFFFFFFFFFFFFFFF
+    (DslArithU128.mulHi64 ll rl + ll * rh + lh * rl)).toNat ↔ _
+  by_cases long : 129 ≤ (widened lh ll).len.toNat + (widened rh rl).len.toNat
+  · have yes : decide ((widened lh ll).len + (widened rh rl).len ≥ 129) = true := decide_eq_true
+      (UInt64.le_iff_toNat_le.mpr (by rw [len]; exact long))
+    rw [yes, pick_true]
+    have left : 2 ^ k ≤ (0xFFFFFFFFFFFFFFFF : UInt64).toNat := by
+      have : 2 ^ k ≤ 2 ^ 63 := Nat.pow_le_pow_right (by decide) (by omega)
+      rw [show (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 18446744073709551615 from rfl]
+      omega
+    have right : 2 ^ (k + 64) ≤ stored lh ll * stored rh rl := by
+      refine Nat.le_trans (Nat.pow_le_pow_right (by decide)
+        (show k + 64 ≤ ((widened lh ll).len.toNat - 1) + ((widened rh rl).len.toNat - 1) by omega)) ?_
+      rw [Nat.pow_add]
+      exact Nat.mul_le_mul lLow rLow
+    exact ⟨fun _ => right, fun _ => left⟩
+  · have no : decide ((widened lh ll).len + (widened rh rl).len ≥ 129) = false := decide_eq_false
+      (fun yes => long (by have := UInt64.le_iff_toNat_le.mp yes; rw [len] at this; exact this))
+    rw [no, pick_false]
+    have short : stored lh ll * stored rh rl < 2 ^ 128 :=
+      Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt lUp rUp)
+        (by rw [← Nat.pow_add]; exact Nat.pow_le_pow_right (by decide) (by omega))
+    have value : (DslArithU128.mulHi64 ll rl + ll * rh + lh * rl).toNat =
+        stored lh ll * stored rh rl / 2 ^ 64 := by
+      have whole : stored lh ll * stored rh rl =
+          lh.toNat * rh.toNat * 2 ^ 128 + (lh.toNat * rl.toNat + ll.toNat * rh.toNat) * 2 ^ 64 +
+            ll.toNat * rl.toNat := by
+        unfold stored
+        rw [show (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 by rw [← Nat.pow_add]]
+        simp only [Nat.add_mul, Nat.mul_add]
+        ac_rfl
+      have high : lh.toNat * rh.toNat = 0 := by
+        rcases Nat.eq_zero_or_pos (lh.toNat * rh.toNat) with none_ | some_
+        · exact none_
+        · have : 2 ^ 128 ≤ lh.toNat * rh.toNat * 2 ^ 128 := Nat.le_mul_of_pos_left _ some_
+          omega
+      rw [high, Nat.zero_mul, Nat.zero_add] at whole
+      have quot : stored lh ll * stored rh rl / 2 ^ 64 =
+          lh.toNat * rl.toNat + ll.toNat * rh.toNat + ll.toNat * rl.toNat / 2 ^ 64 := by
+        rw [whole, Nat.add_comm, Nat.add_mul_div_right _ _ (Nat.two_pow_pos 64), Nat.add_comm]
+      have bound : stored lh ll * stored rh rl / 2 ^ 64 < 2 ^ 64 :=
+        (Nat.div_lt_iff_lt_mul (Nat.two_pow_pos 64)).mpr (by rw [← Nat.pow_add]; exact short)
+      rw [quot] at bound ⊢
+      simp only [UInt64.toNat_add, UInt64.toNat_mul, DslArithU128.mulHi64_toNat]
+      rw [Nat.mod_eq_of_lt (a := ll.toNat * rh.toNat) (by omega), Nat.mod_eq_of_lt (a := lh.toNat * rl.toNat) (by omega),
+        Nat.mod_eq_of_lt (a := ll.toNat * rl.toNat / 2 ^ 64 + ll.toNat * rh.toNat) (by omega),
+        Nat.mod_eq_of_lt (by omega)]
+      omega
+    rw [value, Nat.le_div_iff_mul_le (Nat.two_pow_pos 64), ← Nat.pow_add]
+
+/-- **A Whirlpool's two depths are compared exactly.** For every minimum `2^k` that can be asked: the depth of its first
+token passes it iff `l / root >= 2^k`, that of its second iff `l * root >= 2^(k + 64)`, the root with 64 binary places. -/
+theorem whirl_depth {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : Fin n} {p : PoolSeen}
+    (is : PriceSources.WhirlIs x pool vaultA vaultB p) {k : Nat} (small : k < 64) :
+    let l := stored (byteArrayReadU64 (x.acct pool).data 57) (byteArrayReadU64 (x.acct pool).data 49)
+    let root := stored (byteArrayReadU64 (x.acct pool).data 73) (byteArrayReadU64 (x.acct pool).data 65)
+    (2 ^ k ≤ p.coinDepth.toNat ↔ 2 ^ k * root ≤ l * 2 ^ 64) ∧ (2 ^ k ≤ p.pcDepth.toNat ↔ 2 ^ (k + 64) ≤ l * root) := by
+  intro l root
+  obtain ⟨r, v, priced, deeped, same⟩ := is.seen
+  have l0 : l ≠ 0 := by
+    intro none_
+    have low := (byteArrayReadU64 (x.acct pool).data 49).toNat_lt
+    have zero : byteArrayReadU64 (x.acct pool).data 57 = 0 ∧ byteArrayReadU64 (x.acct pool).data 49 = 0 := by
+      unfold l stored at none_
+      exact ⟨UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega),
+        UInt64.toNat_inj.mp (by rw [UInt64.toNat_zero]; omega)⟩
+    exact is.liquidity (by rw [zero.1, zero.2]; rfl)
+  have root0 : root ≠ 0 := by
+    intro none_
+    have refused := root_refused (hi := byteArrayReadU64 (x.acct pool).data 73)
+      (lo := byteArrayReadU64 (x.acct pool).data 65) (.inl (by rw [show stored _ _ = root from rfl, none_]; decide))
+    rw [refused] at priced
+    cases priced
+  obtain ⟨d, product, second⟩ := product_exact l0 root0
+  unfold depthOf at deeped
+  dsimp only at deeped
+  obtain ⟨d', ran, done⟩ := Scalar.eval_ok_bind.mp deeped
+  obtain rfl : d = d' := Except.ok.inj (product.symm.trans ran)
+  obtain rfl := Except.ok.inj done
+  rw [same]
+  exact ⟨inverse_exact l0 root0 small, second k small⟩
 
 /-! ### In the look -/
 

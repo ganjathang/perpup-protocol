@@ -15,9 +15,10 @@ fn virtual_second(w: &World, p: &Pool) -> u128 {
     let data = w.data(p.pool);
     let at = |from: usize| u128::from_le_bytes(data[from..from + 16].try_into().unwrap());
     let (liquidity, root) = (at(49), at(65));
-    // both below 2^96, so the product is taken in halves
-    (liquidity >> 32) * (root >> 32) + ((liquidity >> 32) * (root & 0xffff_ffff) >> 32)
-        + ((liquidity & 0xffff_ffff) * (root >> 32) >> 32)
+    // the product has up to 256 bits, so it is taken in halves of 64
+    let half = u128::from(u64::MAX);
+    let (lh, ll, rh, rl) = (liquidity >> 64, liquidity & half, root >> 64, root & half);
+    ((lh * rh) << 64) + lh * rl + ll * rh + ((ll * rl) >> 64)
 }
 
 #[test]
@@ -79,4 +80,53 @@ fn each_pool_of_a_hop_has_its_own_minimum_in_its_own_quote() {
     w.reserves(&hop, Reserves::of(8_000_000_000_000, (1 << b) - 1));
     w.rest();
     assert!(w.refresh(price, &first, Some(&hop)).is_err());
+}
+
+/// A Whirlpool with this liquidity and root. With `first` its quote is its first token: the recorded pool with its two
+/// tokens, vaults and owed fees exchanged.
+fn made(w: &mut World, first: bool, liquidity: u128, root: u128) -> Pool {
+    let mut p = w.whirl("solusdc", SYSTEM);
+    w.change(p.pool, |a| {
+        a.data[49..65].copy_from_slice(&liquidity.to_le_bytes());
+        a.data[65..81].copy_from_slice(&root.to_le_bytes());
+        if first {
+            for (x, y, length) in [(101, 181, 32), (133, 213, 32), (85, 93, 8)] {
+                for i in 0..length {
+                    a.data.swap(x + i, y + i);
+                }
+            }
+        }
+    });
+    if first {
+        std::mem::swap(&mut p.coin_vault, &mut p.pc_vault);
+        std::mem::swap(&mut p.coin_mint, &mut p.pc_mint);
+    }
+    p
+}
+
+/// One unit of liquidity on both sides of a minimum, in both directions, and the two cases of the review in which a
+/// cut mantissa answered wrongly.
+#[test]
+fn a_minimum_is_compared_exactly() {
+    const Q: u128 = 1 << 64;
+    let cases: [(bool, u128, u128, u8, bool); 10] = [
+        // quote the second token: liquidity * root / 2^64
+        (false, 1 << 40, Q, 40, true),
+        (false, (1 << 40) - 1, Q, 40, false),
+        (false, (1 << 40) - 1, Q, 39, true),
+        (false, (1 << 39) + 1, 2 * Q - 2, 40, true),
+        (false, 1 << 39, 2 * Q - 1, 40, false),
+        // quote the first token: liquidity * 2^64 / root
+        (true, 1 << 40, Q, 40, true),
+        (true, (1 << 40) - 1, Q, 40, false),
+        (true, (1 << 40) + 1, Q + 1, 40, true),
+        (true, Q - 1, 2 * Q - 1, 63, false),
+        (true, Q, 2 * Q - 1, 63, true),
+    ];
+    for (first, liquidity, root, k, deep) in cases {
+        let mut w = World::new();
+        let p = made(&mut w, first, liquidity, root);
+        let taken = w.init_deep(&p, None, 0, (k, 0));
+        assert_eq!(taken.is_ok(), deep, "first {first}, liquidity {liquidity}, root {root}, k {k}: {taken:?}");
+    }
 }

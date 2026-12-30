@@ -397,9 +397,9 @@ theorem readInit_ok {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {time : UInt
   unfold readInit at h
   rw [Query.query_bind] at h
   obtain ⟨⟨head, params⟩, data, h⟩ := h
-  simp only [both_is, either_is, implies_is] at h
+  simp only [both_is, either_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨one, q, pool, opens, _, _, pair, baseMint, owned, d, decs, other, dec, fits, same⟩ := h
+  obtain ⟨one, q, pool, opens, _, pair, baseMint, owned, d, decs, other, dec, fits, same⟩ := h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
   obtain ⟨program, state, free⟩ := checkBaseMint_ok (by rw [either_is]; exact baseMint)
   have decimals := decimalsOf_ok decs
@@ -441,7 +441,7 @@ theorem readInitHop_ok {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {time 
   obtain ⟨⟨head, params⟩, data, h⟩ := h
   simp only [both_is, either_is, implies_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨p', pool, q', hopPool, opens, hopOpens, _, _, _, pair, ⟨notUsdc, notSol⟩, hopPair, baseMint, owned, d, decs,
+  obtain ⟨p', pool, q', hopPool, opens, hopOpens, _, _, pair, ⟨notUsdc, notSol⟩, hopPair, baseMint, owned, d, decs,
     other, e, hopDecs, ⟨hopDec, hopOther⟩, dec, fits, same⟩ := h
   obtain ⟨rfl, both⟩ := Prod.mk.inj same
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
@@ -501,43 +501,43 @@ theorem readInitHop_opened {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {t
   obtain ⟨⟨head, params⟩, _, h⟩ := h
   simp only [both_is, either_is, implies_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨_, _, _, _, _, hopOpens, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
+  obtain ⟨_, _, _, _, _, hopOpens, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
   obtain ⟨rfl, _⟩ := Prod.mk.inj same
   exact checkOpen_ok hopOpens whirl
 
-/-- A PumpSwap pool at `Init`: its configuration was open, and it had no boost: what priced it is what it held. -/
+/-- A PumpSwap pool at `Init`: its configuration was open. -/
 theorem readInit_pump {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {time : UInt64}
     (h : (readInit time).eval x = .ok (b, p)) (pump : b.venue = Venue.pumpSwap) :
-    ConfigOpen x 5 ∧ p.pc = p.pcHeld := by
+    ConfigOpen x 5 := by
   unfold readInit at h
   rw [Query.query_bind] at h
   obtain ⟨⟨head, params⟩, _, h⟩ := h
-  simp only [both_is, either_is, implies_is] at h
+  simp only [both_is, either_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨_, _, _, _, config, unboosted, _, _, _, _, _, _, _, _, same⟩ := h
+  obtain ⟨_, _, _, _, config, _, _, _, _, _, _, _, _, same⟩ := h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
   have is : (head.venue == Venue.pumpSwap) = true := beq_iff_eq.mpr pump
-  exact ⟨checkConfig_ok config is, unboosted.resolve_left (by simp [is])⟩
+  exact checkConfig_ok config is
 
-/-- A PumpSwap pool of `InitHop` stood beside a Whirlpool, its configuration was open and it had no boost. -/
+/-- A PumpSwap pool of `InitHop` stood beside a Whirlpool, and its configuration was open. -/
 theorem readInitHop_pump {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {time : UInt64}
     (h : (readInitHop time).eval x = .ok (b, p, q)) :
-    (b.venue = Venue.pumpSwap → b.hopVenue = Venue.whirlpool ∧ p.pc = p.pcHeld) ∧
-      (b.hopVenue = Venue.pumpSwap → b.venue = Venue.whirlpool ∧ q.pc = q.pcHeld) ∧
+    (b.venue = Venue.pumpSwap → b.hopVenue = Venue.whirlpool) ∧
+      (b.hopVenue = Venue.pumpSwap → b.venue = Venue.whirlpool) ∧
       (b.venue = Venue.pumpSwap ∨ b.hopVenue = Venue.pumpSwap → ConfigOpen x 9) := by
   unfold readInitHop at h
   rw [Query.query_bind] at h
   obtain ⟨⟨head, params⟩, _, h⟩ := h
   simp only [both_is, either_is, implies_is] at h
   query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
-  obtain ⟨_, _, _, _, _, _, beside, config, unboosted, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
+  obtain ⟨_, _, _, _, _, _, beside, config, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
   obtain ⟨rfl, both⟩ := Prod.mk.inj same
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
   refine ⟨fun pump => ?_, fun pump => ?_, fun pump => checkConfig_ok config (by simpa using pump)⟩
   · have is : (head.venue == Venue.pumpSwap) = true := beq_iff_eq.mpr pump
-    exact ⟨beside.1.resolve_left (by simp [is]), unboosted.1.resolve_left (by simp [is])⟩
+    exact beside.1.resolve_left (by simp [is])
   · have is : (head.hopVenue == Venue.pumpSwap) = true := beq_iff_eq.mpr pump
-    exact ⟨beside.2.resolve_left (by simp [is]), unboosted.2.resolve_left (by simp [is])⟩
+    exact beside.2.resolve_left (by simp [is])
 
 /-- What an accepted `InitPyth` read: 56 bytes of data; an account of the Pyth receiver, fully verified; and one of the
 two pairs of mint, account and feed that are compiled in. -/

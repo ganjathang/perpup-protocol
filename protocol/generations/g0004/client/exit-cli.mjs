@@ -15,6 +15,7 @@ import {LAYOUT_LINES} from './deployments.mjs';
 import {closePackets} from './close-all.mjs';
 import {COMMANDS, OPTIONS, requireNamedMarket, siteForCommand, transaction} from './exits.mjs';
 import {holdings} from './holdings.mjs';
+import {depthLines, depthsOf} from './price-steps.mjs';
 import {marketsOf, selectMarket} from './markets.mjs';
 import {TOO_LARGE, UNITS, computeLimit, fits} from './packet.mjs';
 import {offerOfSite} from './site.mjs';
@@ -194,9 +195,11 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   const node = nodeOf(connection, {note, budget});
   const text = value => JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v), 2);
   if (command === 'status' || command === 'markets') {
-    const rows = command === 'markets' ? await marketsOf(site, node)
-      : await holdings(values.market === undefined ? site : await selectMarket(site, node, values.market), node, wallet);
+    const chosen = command === 'markets' || values.market === undefined ? site : await selectMarket(site, node, values.market);
+    const rows = command === 'markets' ? await marketsOf(site, node) : await holdings(chosen, node, wallet);
     print(text(rows));
+    // the depth of the pools behind the market's price, beside the least that its price account asks
+    if (command === 'status' && chosen.terms) depthLines(await depthsOf(node, chosen.terms.priceAccount)).forEach(line => note(line));
     // A node can leave accounts out of a list and say nothing: every answer is only what this node listed.
     note(`as listed by ${hostOf(values.rpc)}; a node can leave accounts out without saying so (--rpc asks another one)`);
     return 0;

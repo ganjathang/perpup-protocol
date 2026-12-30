@@ -50,15 +50,39 @@ fn recorded_pools_against_sol_and_usdc() {
 }
 
 #[test]
-fn a_boosted_pool_is_not_taken_and_a_later_boost_prices_without_adding_to_the_reserve() {
+fn a_boosted_pool_is_taken_at_what_people_pay_and_its_depth_is_the_money_held() {
     let mut w = World::new();
     let sol = w.whirl("solusdc", SYSTEM);
-    for name in ["solc", "cbucks"] {
+    for name in ["solc", "cbucks", "job"] {
         let p = w.pump(name);
-        assert!(boost(&w, &p) > 0, "{name}");
-        let taken = if p.pc_mint == USDC { w.init(&p, 3, WORKING) } else { w.init_hop(&p, &sol, 3, WORKING) };
-        assert!(taken.is_err(), "{name}");
+        let extra = u64::try_from(boost(&w, &p)).unwrap();
+        assert!(extra > 0, "{name}");
+        let real = held(&w, &p);
+        println!("[price] {name}: held {real}, boost {extra}");
+        if p.pc_mint == USDC {
+            let price = w.init(&p, 3, WORKING).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(w.seen(price).reserve, real, "{name}");
+        } else {
+            let price = w.init_hop(&p, &sol, 3, WORKING).unwrap_or_else(|e| panic!("{name}: {e}"));
+            w.rest();
+            w.refresh(price, &p, Some(&sol)).unwrap();
+        }
     }
+    // a minimum between the money held and the price's amount is refused: the boost is not depth
+    let p = w.pump("pumpusdc");
+    let (real, base) = (held(&w, &p), word(&w.data(p.coin_vault), 64));
+    let k = real.ilog2() as u8 + 1;
+    let virtual_ = i128::from_le_bytes(w.data(p.pool)[245..261].try_into().unwrap());
+    set_virtual(&mut w, &p, virtual_ + i128::from(real));
+    assert!(w.init_deep(&p, None, 3, (k, 0)).is_err(), "boost counted as depth");
+    let price = w.init_deep(&p, None, 3, (k - 1, 0)).unwrap();
+    assert_eq!(w.seen(price).reserve, real);
+    assert_eq!(w.seen(price).mark, (u128::from(2 * real) * 1_000_000_000 / u128::from(base)) as u64);
+}
+
+#[test]
+fn a_later_boost_prices_without_adding_to_the_reserve() {
+    let mut w = World::new();
     let p = w.pump("pumpusdc");
     let price = w.init(&p, 3, WORKING).unwrap();
     let before = w.seen(price);

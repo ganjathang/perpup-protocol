@@ -608,7 +608,7 @@ theorem init_bounded (slot time : UInt64) : (initHandler slot time).toUpdateN.Bo
   case refine_2 =>
     have pool := initReads sat (by decide) read
     refine bind_bounded _ _ _ (checkOpen_bounded sat _ 1 4 _ (by decide)) fun _ _ =>
-      bind_bounded _ _ _ (checkConfig_bounded _ 5) fun _ _ => bind_bounded _ _ _ trivial fun _ _ =>
+      bind_bounded _ _ _ (checkConfig_bounded _ 5) fun _ _ =>
       bind_bounded _ _ _ ⟨trivial, pool.first⟩ fun _ _ => bind_bounded _ _ _ ⟨trivial, pool.second⟩ fun _ _ =>
       bind_bounded _ _ _ pool.first fun _ _ => bind_bounded _ _ _ pool.second fun _ _ =>
       bind_bounded _ _ _ trivial fun _ _ =>
@@ -631,7 +631,6 @@ theorem initHop_bounded (slot time : UInt64) : (initHopHandler slot time).toUpda
     refine bind_bounded _ _ _ (checkOpen_bounded sat _ 1 4 _ (by decide)) fun _ _ =>
       bind_bounded _ _ _ (checkOpen_bounded sat _ 5 8 _ (by decide)) fun _ _ =>
       bind_bounded _ _ _ trivial fun _ _ => bind_bounded _ _ _ (checkConfig_bounded _ 9) fun _ _ =>
-      bind_bounded _ _ _ trivial fun _ _ =>
       bind_bounded _ _ _ ⟨trivial, pool.first⟩ fun _ _ => bind_bounded _ _ _ ⟨trivial, pool.second⟩ fun _ _ =>
       bind_bounded _ _ _ pool.first fun _ _ => bind_bounded _ _ _ pool.second fun _ _ =>
       bind_bounded _ _ _ trivial fun _ _ => bind_bounded _ _ _ trivial fun _ _ =>

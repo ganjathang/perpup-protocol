@@ -10,7 +10,7 @@ import {ADAPTER_SIZE, readAdapter} from './adapter-accounts.mjs';
 import {oracleAuthorityAddress} from './addresses.mjs';
 import {recordPrice} from './instructions/adapter.mjs';
 import * as lp from './instructions/lp.mjs';
-import {poolAccounts, refreshPrice, refreshPyth} from './instructions/price.mjs';
+import {poolAccounts, quoteDepth, refreshPrice, refreshPyth, VENUE} from './instructions/price.mjs';
 import {fields} from './records.mjs';
 
 const POLICY = Object.fromEntries(policyConstants().map(([name, value]) => [name, BigInt(value)]));
@@ -24,7 +24,7 @@ export const PRICE_RECORD = 1;
 export const OTHERS_AFTER_SLOTS = 64n;
 
 const RECORD = {magic: ['u64', 0], kind: ['u8', 8], publishTime: ['i64', 93], sourceA: ['key', 136], sourceB: ['key', 168],
-  venueA: ['u8', 233], venueB: ['u8', 234]};
+  venueA: ['u8', 233], venueB: ['u8', 234], flags: ['u8', 9], depth: ['u8', 235], hopDepth: ['u8', 236]};
 const PYTH_PUBLISHED = {publishTime: ['i64', 93]};
 
 /** The price account at `key` with the instruction of its source, or null when the account is no price record. */
@@ -45,8 +45,32 @@ export async function priceSource(node, key) {
   const at = {priceProgram: account.owner, price: key};
   const instruction = pyth ? refreshPyth({...at, source: record.sourceA})
     : refreshPrice({...at, pool: pools[0], hop: pools[1]});
-  return {pyth, record, instruction};
+  return {pyth, record, instruction, pools};
 }
+
+/**
+ * For each pool of the price account at `key`: its depth now and the least that the account asks, both in raw units of
+ * the pool's quote, the least 0n for none. Empty for a Pyth source and where the account or a pool cannot be read.
+ */
+export async function depthsOf(node, key) {
+  const source = await priceSource(node, key);
+  if (!source?.instruction || source.pyth) return [];
+  const found = [];
+  for (const [place, pool] of source.pools.entries()) {
+    const reserves = pool.venue !== VENUE.whirlpool;
+    const vaults = reserves ? await node.load(poolAccounts(pool).slice(1, 3)) : [];
+    if (vaults.some(vault => !vault)) return [];
+    const exponent = [source.record.depth, source.record.hopDepth][place];
+    // bit 0 of the flags says for the first pool, bit 1 for the hop, that the quote is the pool's first token
+    found.push({pool: pool.address, depth: quoteDepth(pool, (source.record.flags >> place & 1) === 1, vaults.map(vault => vault.data)),
+      minimum: exponent ? 1n << BigInt(exponent) : 0n});
+  }
+  return found;
+}
+
+/** `depthsOf` in words, one line for each pool. */
+export const depthLines = depths => depths.map(({pool, depth, minimum}) =>
+  `pool ${pool}: depth now ${depth}, least ${minimum || 'none'}${depth < minimum ? ': below it, no price until depth returns' : ''}`);
 
 /** Why the source gives no price that the programs take, or null. */
 async function tooOld(node, source, market, now) {

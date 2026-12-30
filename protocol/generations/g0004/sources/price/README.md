@@ -99,10 +99,11 @@ Depth is what it costs to move the price now:
 | Venue | Measured as |
 | --- | --- |
 | Raydium AMM v4, CPMM, PumpSwap | the quote that the pool holds for itself: the vault less what is owed out of it. A virtual quote amount does not count |
-| Orca Whirlpool | what the active liquidity gives at the current price, `liquidity x root` or `liquidity / root` (the virtual quote), rounded down. Never the vaults, which hold positions that are not active and uncollected fees. It is what the price would move through if that liquidity reached on: a position one tick spacing wide holds a small part of it |
+| Orca Whirlpool | what the active liquidity gives at the current price, `liquidity x root` or `liquidity / root` (the virtual quote), compared with the minimum exactly, neither rounded mantissas nor a division. Never the vaults, which hold positions that are not active and uncollected fees. It is what the price would move through if that liquidity reached on: a position one tick spacing wide holds a small part of it |
 
-The client proposes a quarter of today's depth, rounded down to a power of two (`quoteDepth`, `proposedDepth`), shows
-depth and minimum, and the opener may change it. The minimum says nothing about who owns the liquidity or how long it
+The client proposes a quarter of today's depth, rounded down to a power of two (`quoteDepth`, `proposedDepth`), for
+every minimum that the opener leaves out; 0 is taken only when the opener names it. `status` and a refused `price` show
+each pool's depth now beside its minimum (`depthsOf`). The minimum says nothing about who owns the liquidity or how long it
 stays.
 
 ## What a consumer gets
@@ -191,8 +192,9 @@ From the public IDL (`pump-fun/pump-public-docs`, `idl/pump_amm.json`) and Mainn
   fees, so the reserve figure is the quote vault less both, and the program writes the price side as that figure plus
   the **boost** `virtual + fees`, which is refused below 0 or above a word. On the recorded pools without a boost the
   virtual amount is exactly the fees' negative, so price and reserve are of the same amounts.
-- **`Init` takes no pool with a boost:** its price would rest on an amount that nobody can trade. A boost that appears
-  later enters the price, never the reserve figure or the depth.
+- **A boosted pool's price partly rests on an amount that nobody can take out, so its depth counts only the real
+  money:** the boost enters the price, as people trade at it, and never the reserve figure or the depth, at `Init` as at
+  every later look.
 - `GlobalConfig` `ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw`, in the shared place: a look is refused while its
   `disable_flags` (56) stop buying or selling (bit 3 or 4). Creating, depositing and withdrawing stopped do not.
 - A base mint with a `PermanentDelegate` is refused, as beside CPMM: the price is read from the vaults.
@@ -282,8 +284,9 @@ or `RefreshHop` in a reached chain.
 | `readInit_ok`, `readInitHop_ok`, `checkNoDelegate_ok` | an accepted `Init` or `InitHop` | Beside a CPMM pool no entry of the base mint is a `PermanentDelegate`, it has at most 8 (`NoDelegate`, over the entries as `mintEntries` reads them), and the mint is of the token program that the pool names for its side (`OfSide`). A Whirlpool with adaptive fees, as either pool, had its own `Oracle`, whose time had come (`Opened`, `readInitHop_opened`) |
 | `shared_not_read`, `sharedHop_not_read` | any accounts; no pool of the source is a PumpSwap pool | What a `Refresh` reads of the price account and the pools, and whether it is refused there, is the same whatever account stands in the shared place |
 | `whirlpool_fourth_not_read`, `whirlpool_fourth_not_read_hop`, `whirlpool_eighth_not_read_hop` | any accounts; the account names a Whirlpool as that pool | The same for a Whirlpool's fourth place, in a `Refresh` and for either leg of a `RefreshHop` |
-| `refresh_did`, `init_deep`, `initHop_deep`, `deep_is` | an accepted call | Every look that was accepted, the first included, passed the minima at 235 and 236: the quote depth is at least `2^k` for each `k` that is not 0. That the depth figure of a venue is what it costs to move its price is not proved |
-| `readInit_pump`, `readInitHop_pump` | an accepted `Init` or `InitHop` with a PumpSwap pool | The configuration was PumpSwap's and stopped neither side, the pool had no boost, and the other pool of a hop was a Whirlpool |
+| `refresh_did`, `init_deep`, `initHop_deep`, `deep_is` | an accepted call | Every look that was accepted, the first included, passed the minima at 235 and 236: the depth figure of the quote side, which the flags name, is at least `2^k` for each `k` that is not 0. A `Refresh` or `RefreshHop` of a source with a PumpSwap pool passed the configuration check too |
+| `whirl_depth` | a Whirlpool that was read, any `k` below 64 | Its figure passes `2^k` exactly if `liquidity / root >= 2^k`, or `liquidity x root >= 2^(k+64)`, the root with 64 binary places. That these are the reserves that a swap moves through is the venue's formula and not proved |
+| `readInit_pump`, `readInitHop_pump` | an accepted `Init` or `InitHop` with a PumpSwap pool | The configuration was PumpSwap's and stopped neither side, and the other pool of a hop was a Whirlpool |
 | `venues_kept` | any unit byte, two venue bytes and two depth bytes | A refresh takes from the word at 232 the venues and minima that `Init` put there |
 | `reserves_are`, `cpmm_reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt (AMM v4) or less the three fees (CPMM), exactly; a Whirlpool's held amounts are its vaults less the protocol's fees, 0 if those are more (`WhirlIs`). The burned share is rounded down and at most 10,000 |
 | `look_pool_is`, `look_hop_is` | the result of the function; the exponent, at most 19 (`exponent_of_state`) | Price and reserve as formulas, rounded down. With two pools the price is rounded down twice and lies less than `1 + usdc / sol` millionths below the exact quotient |
