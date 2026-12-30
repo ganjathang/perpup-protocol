@@ -11,6 +11,7 @@ mod price {
     mod arithmetic;
     mod client;
     mod clmm;
+    mod dammv2;
     mod cpmm;
     mod identity;
     mod history;

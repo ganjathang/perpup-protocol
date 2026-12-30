@@ -88,6 +88,27 @@ fn faulty_readers_are_caught() {
     assert_eq!(w.seen(price).reserve, held);
     caught("clmm_fund");
 
+    // a disabled DAMM v2 pool read
+    let mut w = changed_build("damm_status");
+    let pool = w.damm("cred", solana_address::Address::new_unique());
+    w.change(pool.pool, |a| a.data[481] = 1);
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("damm_status");
+
+    // a DAMM v2 pool priced at the end of its range
+    let mut w = changed_build("damm_range");
+    let pool = w.damm("cred", solana_address::Address::new_unique());
+    w.change(pool.pool, |a| a.data.copy_within(456..472, 440));
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("damm_range");
+
+    // a DAMM v2 pool priced before it opens
+    let mut w = changed_build("damm_open");
+    let pool = w.damm("cred", solana_address::Address::new_unique());
+    w.clock(word(&w.data(pool.pool), 472) - 1, AFTER_DAMM.1);
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("damm_open");
+
     // the protocol's fees left in the reserve
     let mut w = changed_build("whirl_owed");
     let pool = w.whirl("solusdc", solana_address::Address::new_unique());

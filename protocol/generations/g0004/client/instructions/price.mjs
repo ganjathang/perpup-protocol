@@ -10,7 +10,8 @@ import {payer, readonly, writable} from './metas.mjs';
 
 export const PRICE_OP = {init: 0, initHop: 1, refresh: 2, refreshHop: 3, initPyth: 4, refreshPyth: 5};
 /** The venue of a pool, as the price account keeps it at 233 and 234. */
-export const VENUE = {raydiumV4: 0, raydiumCpmm: 1, whirlpool: 2, pumpSwap: 3, meteoraDlmm: 4, raydiumClmm: 5};
+export const VENUE = {raydiumV4: 0, raydiumCpmm: 1, whirlpool: 2, pumpSwap: 3, meteoraDlmm: 4, raydiumClmm: 5,
+  meteoraDamm: 6};
 export const PUMPSWAP_CONFIG = 'ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw';
 export const WHIRLPOOL_PROGRAM = 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc';
 export const DLMM_PROGRAM = 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo';
@@ -25,10 +26,12 @@ const POOL = {
   // the program does not read the reserves of a DLMM pool; its fourth place is a bin array, below
   [VENUE.meteoraDlmm]: {size: 904, coinVault: 152, pcVault: 184, lpMint: null},
   [VENUE.raydiumClmm]: {size: 1544, coinVault: 137, pcVault: 169, lpMint: null},
+  [VENUE.meteoraDamm]: {size: 1112, coinVault: 232, pcVault: 264, lpMint: null},
 };
 /** Where a pool that stores its price keeps the active liquidity and the root, each of 128 bits. Its depth comes from
  * the pool alone, and its fourth place is not read by a look. */
-export const STORED_ROOT = {[VENUE.whirlpool]: {liquidity: 49, root: 65}, [VENUE.raydiumClmm]: {liquidity: 237, root: 253}};
+export const STORED_ROOT = {[VENUE.whirlpool]: {liquidity: 49, root: 65}, [VENUE.raydiumClmm]: {liquidity: 237, root: 253},
+  [VENUE.meteoraDamm]: {liquidity: 360, root: 456}};
 
 export const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 /** The program that owns a venue's pools, and the first eight bytes of one; a Raydium AMM v4 pool has none. */
@@ -40,6 +43,8 @@ const IDENTITY = {
   [VENUE.meteoraDlmm]: {owner: DLMM_PROGRAM, discriminator: '210b3162b565b10d'},
   // the account's name, and so its first bytes, are those of a CPMM pool: the owner tells them apart
   [VENUE.raydiumClmm]: {owner: 'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK', discriminator: 'f7ede3f5d7c3de46'},
+  // likewise, the first bytes of a DAMM v2 pool are those of a PumpSwap pool
+  [VENUE.meteoraDamm]: {owner: 'cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG', discriminator: 'f19a6d0411b16dbc'},
 };
 const BIN_ARRAY = {size: 10136, discriminator: '5c8e5cdc059446b5'};
 
@@ -173,7 +178,8 @@ export function binAmounts(pool, array, place, first) {
 
 /**
  * The quote that stands at a pool's price now, in raw units, as the program measures it: what a pool with reserves holds
- * of the quote for itself, what the active liquidity of a Whirlpool or a CLMM pool gives at the current price, never its vaults, and what the
+ * of the quote for itself, what the active liquidity of a Whirlpool or a CLMM pool gives at the current price, never its vaults, the amount that
+ * a DAMM v2 pool keeps of it, and what the
  * active bin of a DLMM pool and its neighbour on the quote's side hold of it. It is not what it costs to move the price,
  * and it can be withdrawn. `quoteFirst` says that the quote is the pool's first token. `pool` is `{address, venue, owner,
  * data}` and `held` the accounts that the depth is read from, `depthAccounts`, each `{address, owner, data}`; an account
@@ -183,6 +189,7 @@ export function quoteDepth(pool, quoteFirst, held) {
   checkHeld(pool, held);
   const {venue, data} = pool;
   const word = at => data.readBigUInt64LE(at);
+  if (venue === VENUE.meteoraDamm) return word(quoteFirst ? 680 : 688);
   if (STORED_ROOT[venue]) {
     const at = STORED_ROOT[venue];
     const liquidity = word(at.liquidity) + (word(at.liquidity + 8) << 64n);
@@ -217,7 +224,8 @@ export function proposedDepth(depth) {
 
 /** Where each venue's pool names its two tokens' mints, in its order. */
 export const MINTS = {[VENUE.raydiumV4]: [400, 432], [VENUE.raydiumCpmm]: [168, 200], [VENUE.whirlpool]: [101, 181],
-  [VENUE.pumpSwap]: [43, 75], [VENUE.meteoraDlmm]: [88, 120], [VENUE.raydiumClmm]: [73, 105]};
+  [VENUE.pumpSwap]: [43, 75], [VENUE.meteoraDlmm]: [88, 120], [VENUE.raydiumClmm]: [73, 105],
+  [VENUE.meteoraDamm]: [168, 200]};
 /** The quote mints that the program compiles in. */
 export const QUOTE_MINTS = {usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', wsol: 'So11111111111111111111111111111111111111112'};
 

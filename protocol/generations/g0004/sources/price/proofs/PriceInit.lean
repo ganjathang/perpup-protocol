@@ -51,11 +51,11 @@ theorem initData_ok {n : Nat} {x : Inputs (Fin n)} {head : Head} {params : Param
 tokens 0 and 1 of a CPMM pool, tokens A and B of a Whirlpool, base and quote of a PumpSwap pool, tokens X and Y of a
 DLMM pool, tokens 0 and 1 of a CLMM pool; of the last four no decimals are read from the pool. -/
 def firstMint (venue : UInt64) (pool : ByteArray) : Pubkey :=
-  byteArrayReadPubkey pool (if venue = Venue.raydiumClmm then 73 else if venue = Venue.meteoraDlmm then 88 else if venue = Venue.pumpSwap then 43
+  byteArrayReadPubkey pool (if venue = Venue.meteoraDamm then 168 else if venue = Venue.raydiumClmm then 73 else if venue = Venue.meteoraDlmm then 88 else if venue = Venue.pumpSwap then 43
     else if venue = Venue.whirlpool then 101
     else if venue = Venue.raydiumCpmm then 168 else 400)
 def secondMint (venue : UInt64) (pool : ByteArray) : Pubkey :=
-  byteArrayReadPubkey pool (if venue = Venue.raydiumClmm then 105 else if venue = Venue.meteoraDlmm then 120 else if venue = Venue.pumpSwap then 75
+  byteArrayReadPubkey pool (if venue = Venue.meteoraDamm then 200 else if venue = Venue.raydiumClmm then 105 else if venue = Venue.meteoraDlmm then 120 else if venue = Venue.pumpSwap then 75
     else if venue = Venue.whirlpool then 181
     else if venue = Venue.raydiumCpmm then 200 else 432)
 def firstDec (venue : UInt64) (pool : ByteArray) : UInt64 :=
@@ -71,7 +71,8 @@ def Pair (c0 c1 : Pubkey) (d0 d1 : UInt64) (base quote : Pubkey) (flag dec quote
 
 /-- A venue whose pools hold no decimals: the mints' are known. -/
 abbrev Unsized (venue : UInt64) : Prop :=
-  venue = Venue.whirlpool ∨ venue = Venue.pumpSwap ∨ venue = Venue.meteoraDlmm ∨ venue = Venue.raydiumClmm
+  venue = Venue.whirlpool ∨ venue = Venue.pumpSwap ∨ venue = Venue.meteoraDlmm ∨ venue = Venue.raydiumClmm ∨
+    venue = Venue.meteoraDamm
 
 /-- The pool data of a venue names `base` and `quote` as its two mints. `flag` is 1 if `base` is the second, and 0 if it
 is the first. A Raydium pool holds their decimals too; a Whirlpool and a PumpSwap pool hold none, so `dec` and
@@ -125,32 +126,36 @@ theorem sides {c0 c1 base quote : Pubkey} {d0 d1 quoteDec : UInt64}
 theorem firstMint_picked (venue : UInt64) (pool : ByteArray) :
     byteArrayReadPubkey pool (firstMintAt venue).toNat = firstMint venue pool := by
   unfold firstMint firstMintAt
+  by_cases d : venue = Venue.meteoraDamm
+  · simp [pick, d, Venue.meteoraDamm, Damm.mintA]
   by_cases r : venue = Venue.raydiumClmm
-  · simp [pick, r, Venue.raydiumClmm, Clmm.mint0]
+  · simp [pick, r, Venue.raydiumClmm, Venue.meteoraDamm, Clmm.mint0]
   by_cases m : venue = Venue.meteoraDlmm
-  · simp [pick, m, Venue.meteoraDlmm, Venue.raydiumClmm, Dlmm.mintX]
+  · simp [pick, m, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm, Dlmm.mintX]
   by_cases u : venue = Venue.pumpSwap
-  · simp [pick, u, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Pump.baseMint]
+  · simp [pick, u, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm, Pump.baseMint]
   by_cases w : venue = Venue.whirlpool
-  · simp [pick, w, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Whirl.mintA]
+  · simp [pick, w, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm, Whirl.mintA]
   by_cases c : venue = Venue.raydiumCpmm
-  · simp [pick, c, Venue.whirlpool, Venue.raydiumCpmm, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Cpmm.mint0]
-  · simp [pick, r, m, u, w, c, Pool.coinMint]
+  · simp [pick, c, Venue.whirlpool, Venue.raydiumCpmm, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm, Cpmm.mint0]
+  · simp [pick, d, r, m, u, w, c, Pool.coinMint]
 
 theorem secondMint_picked (venue : UInt64) (pool : ByteArray) :
     byteArrayReadPubkey pool (secondMintAt venue).toNat = secondMint venue pool := by
   unfold secondMint secondMintAt
+  by_cases d : venue = Venue.meteoraDamm
+  · simp [pick, d, Venue.meteoraDamm, Damm.mintB]
   by_cases r : venue = Venue.raydiumClmm
-  · simp [pick, r, Venue.raydiumClmm, Clmm.mint1]
+  · simp [pick, r, Venue.raydiumClmm, Venue.meteoraDamm, Clmm.mint1]
   by_cases m : venue = Venue.meteoraDlmm
-  · simp [pick, m, Venue.meteoraDlmm, Venue.raydiumClmm, Dlmm.mintY]
+  · simp [pick, m, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm, Dlmm.mintY]
   by_cases u : venue = Venue.pumpSwap
-  · simp [pick, u, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Pump.quoteMint]
+  · simp [pick, u, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm, Pump.quoteMint]
   by_cases w : venue = Venue.whirlpool
-  · simp [pick, w, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Whirl.mintB]
+  · simp [pick, w, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm, Whirl.mintB]
   by_cases c : venue = Venue.raydiumCpmm
-  · simp [pick, c, Venue.whirlpool, Venue.raydiumCpmm, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Cpmm.mint1]
-  · simp [pick, r, m, u, w, c, Pool.pcMint]
+  · simp [pick, c, Venue.whirlpool, Venue.raydiumCpmm, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm, Cpmm.mint1]
+  · simp [pick, d, r, m, u, w, c, Pool.pcMint]
 
 theorem decimalsOf_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool : Fin n} {second : Bool}
     {base quote : UInt64} {d : UInt64 × UInt64}
@@ -161,17 +166,19 @@ theorem decimalsOf_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool : 
   query_ok [] at h
   rw [← h]
   unfold firstDec secondDec
+  by_cases da : venue = Venue.meteoraDamm
+  · simp [pick, da, Unsized, Venue.meteoraDamm]
   by_cases r : venue = Venue.raydiumClmm
   · simp [pick, r, Unsized, Venue.raydiumClmm]
   by_cases m : venue = Venue.meteoraDlmm
   · simp [pick, m, Unsized, Venue.meteoraDlmm]
   by_cases w : venue = Venue.whirlpool
-  · simp [pick, w, Unsized, Venue.whirlpool, Venue.meteoraDlmm, Venue.raydiumClmm]
+  · simp [pick, w, Unsized, Venue.whirlpool, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm]
   by_cases u : venue = Venue.pumpSwap
-  · simp [pick, u, Unsized, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm]
+  · simp [pick, u, Unsized, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm]
   by_cases c : venue = Venue.raydiumCpmm
-  · simp [pick, c, Unsized, Venue.whirlpool, Venue.raydiumCpmm, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Cpmm.dec0, Cpmm.dec1]
-  · simp [pick, r, m, w, u, c, Unsized, Pool.coinDec, Pool.pcDec]
+  · simp [pick, c, Unsized, Venue.whirlpool, Venue.raydiumCpmm, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm, Venue.meteoraDamm, Cpmm.dec0, Cpmm.dec1]
+  · simp [pick, da, r, m, w, u, c, Unsized, Pool.coinDec, Pool.pcDec]
 
 /-- A `u16` of an account, as the program reads it. -/
 def twoBytes (d : ByteArray) (at_ : Nat) : UInt16 :=
@@ -217,21 +224,37 @@ def Activated {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) (slot time : UInt64)
   byteArrayReadU64 (x.acct pool).data 816 ≤ (if byteArrayRead (x.acct pool).data 86 = 0 then slot else time)
 
 theorem checkActive_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool : Fin n} {slot time : UInt64} {u : Unit}
-    (h : (checkActive (l := l) (venue == Venue.meteoraDlmm) pool slot time).eval x = .ok u)
+    (h : (checkActive (l := l) (venue == Venue.meteoraDlmm) (venue == Venue.meteoraDamm) pool slot time).eval x = .ok u)
     (dlmm : venue = Venue.meteoraDlmm) : Activated x pool slot time := by
   unfold checkActive at h
-  change (if (venue == Venue.meteoraDlmm) then _ else _ : Except _ Unit) = _ at h
-  rw [show (venue == Venue.meteoraDlmm) = true from beq_iff_eq.mpr dlmm, ite_eq_left rfl] at h
+  change (if (either (venue == Venue.meteoraDlmm) (venue == Venue.meteoraDamm)) then _ else _ : Except _ Unit) = _ at h
+  rw [show either (venue == Venue.meteoraDlmm) (venue == Venue.meteoraDamm) = true by rw [either_is, dlmm]; decide,
+    ite_eq_left rfl, show (venue == Venue.meteoraDamm) = false by rw [dlmm]; decide] at h
   query_ok [] at h
   unfold Activated
   simpa [pick, Dlmm.activationPoint, Dlmm.activationType] using h
 
+/-- When a DAMM v2 pool opens: the slot or the time that it names is past. -/
+def Started {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) (slot time : UInt64) : Prop :=
+  byteArrayReadU64 (x.acct pool).data 472 ≤ (if byteArrayRead (x.acct pool).data 480 = 0 then slot else time)
+
+theorem checkStarted_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool : Fin n} {slot time : UInt64} {u : Unit}
+    (h : (checkActive (l := l) (venue == Venue.meteoraDlmm) (venue == Venue.meteoraDamm) pool slot time).eval x = .ok u)
+    (damm : venue = Venue.meteoraDamm) : Started x pool slot time := by
+  unfold checkActive at h
+  change (if (either (venue == Venue.meteoraDlmm) (venue == Venue.meteoraDamm)) then _ else _ : Except _ Unit) = _ at h
+  rw [show either (venue == Venue.meteoraDlmm) (venue == Venue.meteoraDamm) = true by rw [either_is, damm]; decide,
+    ite_eq_left rfl, show (venue == Venue.meteoraDamm) = true by rw [damm]; decide] at h
+  query_ok [] at h
+  unfold Started
+  simpa [pick, Damm.activation, Damm.activationType] using h
+
 /-- The base mint at `Init`: of SPL Token and 82 bytes, or, beside a CPMM, PumpSwap or DLMM pool or a Whirlpool, of
-Token-2022. A CLMM pool is one of these too. -/
+Token-2022. A CLMM or DAMM v2 pool is one of these too. -/
 def BaseMint {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (mint : Fin n) : Prop :=
   (x.acct mint).owner = Ids.TOKEN ∧ UInt64.ofNat (x.acct mint).data.size = 82 ∨
   (venue = Venue.raydiumCpmm ∨ venue = Venue.pumpSwap ∨ venue = Venue.whirlpool ∨ venue = Venue.meteoraDlmm ∨
-    venue = Venue.raydiumClmm) ∧ (x.acct mint).owner = Ids.TOKEN_2022 ∧ Shaped x mint 82 1
+    venue = Venue.raydiumClmm ∨ venue = Venue.meteoraDamm) ∧ (x.acct mint).owner = Ids.TOKEN_2022 ∧ Shaped x mint 82 1
 
 /-- A base mint beside a CPMM pool is of the token program that the pool names for its side. -/
 def OfSide {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (pool mint : Fin n) : Prop :=
@@ -445,10 +468,10 @@ theorem readInit_ok {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {slot time :
       by_cases pc : x.key 6 = byteArrayReadPubkey (x.acct 1).data 200
       · rw [ite_eq_left pc]
         simpa [secondMint, pc, is, Venue.raydiumCpmm, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm,
-          Cpmm.program1] using same
+          Venue.meteoraDamm, Cpmm.program1] using same
       · rw [ite_eq_right pc]
         simpa [secondMint, pc, is, Venue.raydiumCpmm, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm,
-          Cpmm.program0] using same
+          Venue.meteoraDamm, Cpmm.program0] using same
   refine ⟨⟨asked, readVenue_ok pool, by trivial, by trivial, program, state, free,
     fun w => checkOpen_ok opens w, ofSide, ?_, dec, fits⟩, by trivial, by trivial, by trivial, by trivial⟩
   unfold Sides
@@ -510,10 +533,10 @@ theorem readInitHop_ok {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slot 
       by_cases pc : x.key 10 = byteArrayReadPubkey (x.acct 1).data 200
       · rw [ite_eq_left pc]
         simpa [secondMint, pc, is, Venue.raydiumCpmm, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm,
-          Cpmm.program1] using same
+          Venue.meteoraDamm, Cpmm.program1] using same
       · rw [ite_eq_right pc]
         simpa [secondMint, pc, is, Venue.raydiumCpmm, Venue.whirlpool, Venue.pumpSwap, Venue.meteoraDlmm, Venue.raydiumClmm,
-          Cpmm.program0] using same
+          Venue.meteoraDamm, Cpmm.program0] using same
   refine ⟨pick (decide (x.key 10 = secondMint head.venue (x.acct 1).data)) 1 0, _,
     ⟨initData_ok data, readVenue_ok pool, by trivial, by trivial, program, state, free,
       fun w => checkOpen_ok opens w, ofSide, ?_, dec, fits⟩,
@@ -551,6 +574,18 @@ theorem readInit_active {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {slot ti
   obtain ⟨rfl, _⟩ := Prod.mk.inj same
   exact checkActive_ok active dlmm
 
+/-- A DAMM v2 pool at `Init` was open for swaps. -/
+theorem readInit_started {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {slot time : UInt64}
+    (h : (readInit slot time).eval x = .ok (b, p)) (damm : b.venue = Venue.meteoraDamm) : Started x 1 slot time := by
+  unfold readInit at h
+  rw [Query.query_bind] at h
+  obtain ⟨⟨head, params⟩, _, h⟩ := h
+  simp only [both_is, either_is] at h
+  query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
+  obtain ⟨_, _, _, _, started, _, _, _, _, _, _, _, _, _, same⟩ := h
+  obtain ⟨rfl, _⟩ := Prod.mk.inj same
+  exact checkStarted_ok started damm
+
 /-- A DLMM pool of `InitHop` was open for swaps, whether it was the first pool or the hop. -/
 theorem readInitHop_active {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slot time : UInt64}
     (h : (readInitHop slot time).eval x = .ok (b, p, q)) :
@@ -564,6 +599,20 @@ theorem readInitHop_active {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {s
   obtain ⟨_, _, _, _, _, _, active, hopActive, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
   obtain ⟨rfl, _⟩ := Prod.mk.inj same
   exact ⟨checkActive_ok active, checkActive_ok hopActive⟩
+
+/-- A DAMM v2 pool of `InitHop` was open for swaps, whether it was the first pool or the hop. -/
+theorem readInitHop_started {x : Inputs (Fin 11)} {b : Bound} {p q : PoolSeen} {slot time : UInt64}
+    (h : (readInitHop slot time).eval x = .ok (b, p, q)) :
+    (b.venue = Venue.meteoraDamm → Started x 1 slot time) ∧
+      (b.hopVenue = Venue.meteoraDamm → Started x 5 slot time) := by
+  unfold readInitHop at h
+  rw [Query.query_bind] at h
+  obtain ⟨⟨head, params⟩, _, h⟩ := h
+  simp only [both_is, either_is, implies_is] at h
+  query_ok [keyEqConst, pubkeyFieldEqConst, readKey] at h
+  obtain ⟨_, _, _, _, _, _, started, hopStarted, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _, _, ⟨_, _⟩, _, _, same⟩ := h
+  obtain ⟨rfl, _⟩ := Prod.mk.inj same
+  exact ⟨checkStarted_ok started, checkStarted_ok hopStarted⟩
 
 /-- A PumpSwap pool at `Init`: its configuration was open. -/
 theorem readInit_pump {x : Inputs (Fin 7)} {b : Bound} {p : PoolSeen} {slot time : UInt64}

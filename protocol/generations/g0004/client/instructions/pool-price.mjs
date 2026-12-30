@@ -89,6 +89,7 @@ const heldOf = (amount, ...owed) => owed.reduce((left, sum) => left > sum ? left
 function quoteReserve(pool, side, sides) {
   const {venue, data, vaults} = pool;
   if (venue === VENUE.meteoraDlmm) return 0n;
+  if (venue === VENUE.meteoraDamm) return u64(data, side === 0 ? 680 : 688);
   if (venue === VENUE.pumpSwap) {
     return side === 0 ? sides[0] : u64(vaults[1].data, 64) - u64(data, 271) - u64(data, 279);
   }
@@ -126,6 +127,16 @@ const SIDES = {
   },
   [VENUE.raydiumClmm](pool, {time}) {
     if (pool.data[389] & 16 || time <= u64(pool.data, 1080)) refuse('the pool is closed for swaps');
+    return storedRoot(pool);
+  },
+  [VENUE.meteoraDamm](pool, {time, slot}) {
+    const {data} = pool;
+    if (data[481] !== 0) refuse('the pool is closed for swaps');
+    if (data[484] > 2 || data[696] !== 1) refuse('the pool keeps its liquidity in a way that is not read');
+    if (u64(data, 472) > (data[480] === 0 ? slot : time)) refuse('the pool is not open yet');
+    const root = u128(data, 456);
+    if (root <= u128(data, 424) || root >= u128(data, 440)) refuse('the price stands at an end of the pool\'s range');
+    if (u64(data, 680) === 0n || u64(data, 688) === 0n) refuse('a side of the pool is empty');
     return storedRoot(pool);
   },
   [VENUE.whirlpool](pool, {time}) {

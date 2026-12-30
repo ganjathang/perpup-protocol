@@ -225,6 +225,39 @@ theorem readClmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool vaultA vaultB : Fin n
   obtain ⟨o, s, d, ⟨status, open_⟩, liquid, a, b, price, priced, depth, deeped, rfl⟩ := h
   exact ⟨o, s, d, status, open_, liquid, checkVault_ok a, checkVault_ok b, price, depth, priced, deeped, rfl⟩
 
+/-- The account at `pool` is a Meteora DAMM v2 pool that is enabled, in a collect fee mode that is known and the layout
+that tracks its amounts, with liquidity, its root strictly inside its range and both amounts above 0, and the two vaults
+are its own. `p` is the ratio of its stored root, with the two amounts as its reserve and depth figures. -/
+structure DammIs {n : Nat} (x : Inputs (Fin n)) (pool vaultA vaultB : Fin n) (p : PoolSeen) : Prop where
+  owner : (x.acct pool).owner = Ids.METEORA_DAMM
+  size : UInt64.ofNat (x.acct pool).data.size = 1112
+  discriminator : byteArrayReadU64 (x.acct pool).data 0 = Pump.discriminator
+  status : byteArrayRead (x.acct pool).data 481 = 0
+  mode : byteArrayRead (x.acct pool).data 484 ≤ 2
+  layout : byteArrayRead (x.acct pool).data 696 = 1
+  liquidity : byteArrayReadU64 (x.acct pool).data 360 ||| byteArrayReadU64 (x.acct pool).data 368 ≠ 0
+  a : VaultIs x pool vaultA 232 168
+  b : VaultIs x pool vaultB 264 200
+  above : below (byteArrayReadU64 (x.acct pool).data 432) (byteArrayReadU64 (x.acct pool).data 424)
+    (byteArrayReadU64 (x.acct pool).data 464) (byteArrayReadU64 (x.acct pool).data 456) = true
+  under : below (byteArrayReadU64 (x.acct pool).data 464) (byteArrayReadU64 (x.acct pool).data 456)
+    (byteArrayReadU64 (x.acct pool).data 448) (byteArrayReadU64 (x.acct pool).data 440) = true
+  hasA : 0 < byteArrayReadU64 (x.acct pool).data 680
+  hasB : 0 < byteArrayReadU64 (x.acct pool).data 688
+  seen : ∃ r, (Concentrated.ratioOfRoot (byteArrayReadU64 (x.acct pool).data 464)
+      (byteArrayReadU64 (x.acct pool).data 456)).eval = .ok r ∧
+    p = ⟨r.first, r.second, 0, 0, byteArrayReadU64 (x.acct pool).data 680, byteArrayReadU64 (x.acct pool).data 688,
+      byteArrayReadU64 (x.acct pool).data 680, byteArrayReadU64 (x.acct pool).data 688⟩
+
+theorem readDamm_ok {n l : Nat} {x : Inputs (Fin n)} {pool vaultA vaultB : Fin n} {p : PoolSeen}
+    (h : (readDamm (l := l) pool vaultA vaultB).eval x = .ok p) : DammIs x pool vaultA vaultB p := by
+  unfold readDamm at h
+  simp only [both_is] at h
+  query_ok [keyEqConst, Query.size] at h
+  obtain ⟨o, s, d, status, mode, layout, liquid, a, b, ⟨above, under⟩, ⟨hasA, hasB⟩, price, priced, rfl⟩ := h
+  exact ⟨o, s, d, status, mode, layout, liquid, checkVault_ok a, checkVault_ok b, above, under, hasA, hasB,
+    price, priced, rfl⟩
+
 /-- What the virtual quote amount and the fees of a PumpSwap pool add up to: the amount that prices the pool beyond
 what its quote vault holds for it. The program refuses a pool where this is not a word of 64 bits. -/
 def boostOf {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) : UInt64 :=
@@ -391,14 +424,16 @@ def LegIs {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (pool coinVault pcVaul
   venue = Venue.whirlpool ∧ WhirlIs x pool coinVault pcVault p ∨
   venue = Venue.pumpSwap ∧ PumpIs x pool coinVault pcVault lpMint p ∨
   venue = Venue.meteoraDlmm ∧ DlmmIs x pool lpMint p ∨
-  venue = Venue.raydiumClmm ∧ ClmmIs x pool coinVault pcVault time p
+  venue = Venue.raydiumClmm ∧ ClmmIs x pool coinVault pcVault time p ∨
+  venue = Venue.meteoraDamm ∧ DammIs x pool coinVault pcVault p
 
 theorem readVenue_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool coinVault pcVault lpMint : Fin n}
     {time : UInt64} {p : PoolSeen} (h : (readVenue (l := l) venue pool coinVault pcVault lpMint time).eval x = .ok p) :
     LegIs x venue pool coinVault pcVault lpMint time p := by
   change (if (venue == Venue.raydiumV4) then _ else if (venue == Venue.raydiumCpmm) then _
     else if (venue == Venue.pumpSwap) then _ else if (venue == Venue.meteoraDlmm) then _
-    else if (venue == Venue.raydiumClmm) then _ else _ : Except _ PoolSeen) = _ at h
+    else if (venue == Venue.raydiumClmm) then _ else if (venue == Venue.meteoraDamm) then _
+    else _ : Except _ PoolSeen) = _ at h
   split at h
   · next is => exact .inl ⟨eq_of_beq is, readPool_ok h⟩
   split at h
@@ -408,7 +443,9 @@ theorem readVenue_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool coi
   split at h
   · next is => exact .inr (.inr (.inr (.inr (.inl ⟨eq_of_beq is, readDlmm_ok h⟩))))
   split at h
-  · next is => exact .inr (.inr (.inr (.inr (.inr ⟨eq_of_beq is, readClmm_ok h⟩))))
+  · next is => exact .inr (.inr (.inr (.inr (.inr (.inl ⟨eq_of_beq is, readClmm_ok h⟩)))))
+  split at h
+  · next is => exact .inr (.inr (.inr (.inr (.inr (.inr ⟨eq_of_beq is, readDamm_ok h⟩)))))
   · rw [Query.query_bind] at h
     obtain ⟨_, known, h⟩ := h
     exact .inr (.inr (.inl ⟨eq_of_beq (Query.check_ok.mp known), readWhirl_ok h⟩))

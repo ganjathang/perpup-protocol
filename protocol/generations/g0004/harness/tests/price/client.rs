@@ -3,7 +3,7 @@
 //! The client's `poolPrice` beside the program: from the accounts of one read it gives the very number that the look
 //! stores, for each exchange, for either order of a pool's tokens and through SOL.
 use super::world::*;
-use super::{clmm, cpmm, dlmm, init, pump, whirl};
+use super::{clmm, cpmm, dammv2, dlmm, init, pump, whirl};
 use serde_json::{json, Value};
 use solana_address::Address;
 
@@ -77,6 +77,8 @@ fn reversed(w: &mut World, p: &Pool) -> Pool {
         ORCA_WHIRLPOOL => &[(101, 181, 32), (133, 213, 32), (85, 93, 8)],
         PUMP_SWAP => &[(43, 75, 32), (139, 171, 32)],
         RAYDIUM_CLMM => &[(73, 105, 32), (137, 169, 32), (233, 234, 1), (309, 317, 8), (1064, 1072, 8)],
+        // the range stays: the price becomes its inverse, which the recorded range of all of `u128` holds too
+        METEORA_DAMM => &[(168, 200, 32), (232, 264, 32), (680, 688, 8)],
         _ => &[(88, 120, 32), (152, 184, 32)],
     };
     w.change(p.pool, |a| {
@@ -112,12 +114,16 @@ fn the_client_gives_the_price_that_each_recorded_pool_gives_the_program() {
     let whirl = w.whirl("solusdc", SYSTEM);
     let dlmm = w.dlmm("solusdc");
     let clmm = w.clmm("solusdc", SYSTEM);
-    for (name, pool, unit) in [("v4", &v4, 3), ("whirlpool", &whirl, 3), ("dlmm", &dlmm, 3), ("clmm", &clmm, 3), ("v4", &v4, -3)] {
+    let damm = w.damm("edge", SYSTEM);
+    for (name, pool, unit) in
+        [("v4", &v4, 3), ("whirlpool", &whirl, 3), ("dlmm", &dlmm, 3), ("clmm", &clmm, 3), ("damm", &damm, 3), ("v4", &v4, -3)]
+    {
         same(&mut w, name, pool, None, unit);
     }
     let pools = [
         ("cpmm", w.real_cpmm("near"), 3), ("whirlpool", w.whirl("trump", SYSTEM), 3), ("pumpswap", w.pump("pumpusdc"), 3),
-        ("dlmm", w.dlmm("trump"), 3),
+        ("dlmm", w.dlmm("trump"), 3), ("damm met", w.damm("met", SYSTEM), 3), ("damm pearl", w.damm("pearl", SYSTEM), 3),
+        ("damm cred", w.damm("cred", SYSTEM), 3),
     ];
     for (name, pool, unit) in &pools {
         same(&mut w, name, pool, None, *unit);
@@ -127,9 +133,13 @@ fn the_client_gives_the_price_that_each_recorded_pool_gives_the_program() {
         ("clmm", w.clmm("raysol", TOKEN)),
     ];
     for (name, pool) in &through {
-        for (hop_name, hop) in [("v4", &v4), ("whirlpool", &whirl), ("dlmm", &dlmm), ("clmm", &clmm)] {
+        for (hop_name, hop) in [("v4", &v4), ("whirlpool", &whirl), ("dlmm", &dlmm), ("clmm", &clmm), ("damm", &damm)] {
             same(&mut w, &format!("{name} through {hop_name}"), pool, Some(hop), 3);
         }
+    }
+    for name in ["load", "vlt"] {
+        let p = w.damm(name, TOKEN);
+        same(&mut w, name, &p, Some(&whirl), 6);
     }
     // beside PumpSwap the other pool is a Whirlpool; one with a boost too
     for name in ["troll", "solc"] {
@@ -140,8 +150,9 @@ fn the_client_gives_the_price_that_each_recorded_pool_gives_the_program() {
 
 #[test]
 fn the_client_gives_the_same_price_with_the_tokens_of_a_pool_in_the_other_order() {
-    let pools: [(&str, fn(&mut World) -> Pool); 6] = [
-        ("clmm", |w| w.clmm("solusdc", SYSTEM)),
+    let pools: [(&str, fn(&mut World) -> Pool); 8] = [
+        ("clmm", |w| w.clmm("solusdc", SYSTEM)), ("damm met", |w| w.damm("met", SYSTEM)),
+        ("damm edge", |w| w.damm("edge", SYSTEM)),
         ("v4", |w| w.real("solusdc")), ("cpmm", |w| w.real_cpmm("near")), ("whirlpool", |w| w.whirl("trump", SYSTEM)),
         ("pumpswap", |w| w.pump("pumpusdc")), ("dlmm", |w| w.dlmm("trump")),
     ];
@@ -205,7 +216,8 @@ fn changed(w: &mut World, name: &str, pool: &Pool, unit: i8, at: Address, f: imp
 /// Every refusal that the harness tries on each kind of pool, one thing wrong at a time.
 #[test]
 fn the_client_refuses_what_the_program_refuses_of_each_pool() {
-    let kinds: [(&str, fn(&mut World) -> Pool, Vec<Case>, i8); 6] = [
+    let kinds: [(&str, fn(&mut World) -> Pool, Vec<Case>, i8); 7] = [
+        ("damm", |w| w.damm("cred", SYSTEM), dammv2::wrong(), 3),
         ("v4", init::pool, init::wrong(), 0),
         ("cpmm", cpmm::pool, cpmm::wrong(), 0),
         ("whirlpool", |w| w.whirl("solusdc", SYSTEM), whirl::wrong(), 3),
@@ -255,6 +267,14 @@ fn the_client_opens_a_whirlpool_and_a_dlmm_pool_when_the_program_does() {
             set(&mut a.data, 816, u64::MAX);
         }));
     }
+    let damm = w.damm("cred", SYSTEM);
+    for kind in [0u8, 1] {
+        assert!(!changed(&mut w, "not open yet", &damm, 3, damm.pool, |a| {
+            a.data[480] = kind;
+            set(&mut a.data, 472, u64::MAX);
+        }));
+    }
+
     let here = dlmm::place(dlmm::active(&w, &p));
     for (name, from) in [("empty bin", here), ("no price", here + 16)] {
         assert!(!changed(&mut w, name, &p, 3, p.lp_mint, |a| a.data[from..from + 16].fill(0)), "{name}");
@@ -308,14 +328,16 @@ fn the_client_takes_the_routes_that_the_program_takes() {
     let firsts = [
         ("v4", w.real("fart")), ("cpmm", w.real_cpmm("useless")), ("whirlpool", w.whirl("bonksol", TOKEN)),
         ("pumpswap", w.pump("troll")), ("dlmm", w.dlmm("jupsol")), ("clmm", w.clmm("raysol", TOKEN)),
+        ("damm", w.damm("load", TOKEN)),
     ];
     let hops = [
         ("v4", w.real("solusdc")), ("cpmm", w.cpmm((WSOL, 9), (USDC, 6), Reserves::of(1_000_000_000_000, 100_000_000_000))),
         ("whirlpool", w.whirl("solusdc", SYSTEM)), ("dlmm", w.dlmm("solusdc")), ("clmm", w.clmm("solusdc", SYSTEM)),
+        ("damm", w.damm("edge", SYSTEM)),
     ];
     for (name, first) in &firsts {
         // BONK is so cheap that a larger unit fits it
-        let unit = if *name == "whirlpool" { 6 } else { 3 };
+        let unit = if ["whirlpool", "damm"].contains(name) { 6 } else { 3 };
         for (hop_name, hop) in &hops {
             let taken = agrees(&mut w, &format!("{name} through {hop_name}"), first, Some(hop), unit);
             assert_eq!(taken, *name != "pumpswap" || *hop_name == "whirlpool", "{name} through {hop_name}");

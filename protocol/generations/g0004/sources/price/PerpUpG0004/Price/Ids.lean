@@ -45,6 +45,9 @@ def METEORA_DLMM : Pubkey := ⟨0x26e884bc2fe1e904, 0xce0c64e2e9cc32c9, 0x92b073
 /-- Raydium CLMM, `CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK`. -/
 def RAYDIUM_CLMM : Pubkey := ⟨0xb55dcf049ecad5a5, 0xb12ce32fba14b790, 0x22b792c1c13f1359, 0x1e40b09cd307fd57⟩
 
+/-- Meteora DAMM v2, `cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG`. -/
+def METEORA_DAMM : Pubkey := ⟨0x9c157a6535212d09, 0x8edb706ab6d4872b, 0x20af6af79f385297, 0xed5af9383a06ed6c⟩
+
 /-! ### The Pyth sources: mint, feed id and push account belong together, and only these are served -/
 
 /-- `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`. -/

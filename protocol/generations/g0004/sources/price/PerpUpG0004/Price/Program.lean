@@ -16,8 +16,8 @@ import PerpUpG0004.Price.Concentrated
 
 No signer but the new account itself, no admin, no update of anything that `Init` binds. Anybody may call every
 instruction. One price account holds one source: a pool against USDC, two pools (coin / wSOL and wSOL / USDC), or a
-Pyth push account. Each pool is a Raydium AMM v4, Raydium CPMM, Raydium CLMM, Orca Whirlpool, PumpSwap or Meteora
-DLMM pool (the venue, `Layout.lean`); two pools of one price account may differ in it, and a PumpSwap pool of two stands beside a Whirlpool
+Pyth push account. Each pool is a Raydium AMM v4, Raydium CPMM, Raydium CLMM, Orca Whirlpool, PumpSwap, Meteora
+DLMM or Meteora DAMM v2 pool (the venue, `Layout.lean`); two pools of one price account may differ in it, and a PumpSwap pool of two stands beside a Whirlpool
 only. A venue only decides how a pool is read: every reader gives the same `PoolSeen`, and everything after it is one.
 
 A pool takes four **places**, whatever its venue: the pool, two vaults and the LP mint. Behind the places of the
@@ -302,11 +302,13 @@ counted. There are no reserve figures, the bins around a price being no reserve,
   return ⟨price.first, price.second, 0, 0, 0, 0, addUp at_.1 (pick above next.1 0),
     addUp at_.2 (pick under previous.2 0)⟩
 
-/-- A DLMM pool opens for swaps at a slot or a time that it names. `Init` asks that it is past; it does not come back. -/
-@[inline] def checkActive (dlmm : Bool) (pool : Fin n) (slot time : UInt64) : Query (Fin n) l Unit :=
-  Query.branch dlmm (do
-    let kind ← Query.byte pool Dlmm.activationType
-    Query.check ((← Query.word pool Dlmm.activationPoint) <= pick (kind == 0) slot time) errStatus) (Query.pure ())
+/-- A DLMM and a DAMM v2 pool open for swaps at a slot or a time that it names, each at its own place, 0 for a slot.
+`Init` asks that it is past; it does not come back. -/
+@[inline] def checkActive (dlmm damm : Bool) (pool : Fin n) (slot time : UInt64) : Query (Fin n) l Unit :=
+  Query.branch (either dlmm damm) (do
+    let kind ← Query.byte pool (pick damm Damm.activationType Dlmm.activationType)
+    Query.check ((← Query.word pool (pick damm Damm.activation Dlmm.activationPoint)) <= pick (kind == 0) slot time)
+      errStatus) (Query.pure ())
 
 /-- A Raydium CLMM pool: as a Whirlpool, the square of its stored root with the depth of its active liquidity, and no LP
 tokens. Its vaults give the reserve figures less the protocol's and the fund's fees. -/
@@ -332,6 +334,39 @@ tokens. Its vaults give the reserve figures less the protocol's and the fund's f
   let depth ← (Concentrated.depthOf high low rootHigh rootLow).query
   return ⟨price.first, price.second, 0, 0, a, b, depth.first, depth.second⟩
 
+/-- `a < b` of two numbers of 128 bits. -/
+@[inline] def below (aHigh aLow bHigh bLow : UInt64) : Bool :=
+  either (aHigh < bHigh) (both (aHigh == bHigh) (aLow < bLow))
+
+/-- A Meteora DAMM v2 pool: the square of its stored root, in every collect fee mode that is known, and the two amounts
+that the pool keeps as its reserve and depth figures. The root has to stand inside the pool's own range: at an end of it
+the pool trades one way only, so that its price no longer says what the token costs. A compounding pool's range is all of
+`u128`. There are no LP tokens, so the burned share is 0. -/
+@[inline] def readDamm (pool vaultA vaultB : Fin n) : Query (Fin n) l PoolSeen := do
+  Query.check (← keyEqConst (.owner pool) Ids.METEORA_DAMM) errPool
+  Query.check ((← Query.size pool) == Damm.size) errPool
+  Query.check ((← Query.word pool 0) == Pump.discriminator) errPool
+  Query.check ((← Query.byte pool Damm.status) == 0) errStatus
+  Query.check ((← Query.byte pool Damm.collectFee) <= Damm.lastMode) errStatus
+  Query.check ((← Query.byte pool Damm.layout) == Damm.tracked) errStatus
+  let low ← Query.word pool Damm.liquidity
+  let high ← Query.word pool (Damm.liquidity + 8)
+  Query.check (low ||| high != 0) errEmpty
+  checkVault pool vaultA Damm.vaultA Damm.mintA
+  checkVault pool vaultB Damm.vaultB Damm.mintB
+  let rootLow ← Query.word pool Damm.root
+  let rootHigh ← Query.word pool (Damm.root + 8)
+  let minLow ← Query.word pool Damm.rootMin
+  let minHigh ← Query.word pool (Damm.rootMin + 8)
+  let maxLow ← Query.word pool Damm.rootMax
+  let maxHigh ← Query.word pool (Damm.rootMax + 8)
+  Query.check (both (below minHigh minLow rootHigh rootLow) (below rootHigh rootLow maxHigh maxLow)) errEmpty
+  let a ← Query.word pool Damm.amountA
+  let b ← Query.word pool Damm.amountB
+  Query.check (both (a > 0) (b > 0)) errEmpty
+  let price ← (Concentrated.ratioOfRoot rootHigh rootLow).query
+  return ⟨price.first, price.second, 0, 0, a, b, a, b⟩
+
 /-- A pool by its venue. A venue that is not known is refused. A Whirlpool does not use its fourth place; a DLMM pool has
 the bin array of its active bin there and does not read its vaults. -/
 @[inline] def readVenue (venue : UInt64) (pool coinVault pcVault lpMint : Fin n) (time : UInt64) :
@@ -340,7 +375,8 @@ the bin array of its active bin there and does not read its vaults. -/
     Query.branch (venue == Venue.raydiumCpmm) (readCpmm pool coinVault pcVault lpMint time) <|
     Query.branch (venue == Venue.pumpSwap) (readPump pool coinVault pcVault lpMint) <|
     Query.branch (venue == Venue.meteoraDlmm) (readDlmm pool lpMint) <|
-    Query.branch (venue == Venue.raydiumClmm) (readClmm pool coinVault pcVault time) do
+    Query.branch (venue == Venue.raydiumClmm) (readClmm pool coinVault pcVault time) <|
+    Query.branch (venue == Venue.meteoraDamm) (readDamm pool coinVault pcVault) do
       Query.check (venue == Venue.whirlpool) errVenue
       readWhirl pool coinVault pcVault
 
@@ -448,19 +484,19 @@ are asked of a CPMM pool only; a PumpSwap pool ends before them. -/
   let first ← Query.byte pool (pick cpmm Cpmm.dec0 0)
   let second ← Query.byte pool (pick cpmm Cpmm.dec1 0)
   let mints := venue == Venue.whirlpool || venue == Venue.pumpSwap || venue == Venue.meteoraDlmm ||
-    venue == Venue.raydiumClmm
+    venue == Venue.raydiumClmm || venue == Venue.meteoraDamm
   return (pick mints (pick baseSecond quote base) (pick cpmm first.toUInt64 coin),
     pick mints (pick baseSecond base quote) (pick cpmm second.toUInt64 pc))
 
 /-- Where a pool of a venue holds the mint of its first and of its second side. -/
 @[inline] def firstMintAt (venue : UInt64) : UInt64 :=
-  pick (venue == Venue.raydiumClmm) Clmm.mint0 (pick (venue == Venue.meteoraDlmm) Dlmm.mintX
-    (pick (venue == Venue.pumpSwap) Pump.baseMint
-    (pick (venue == Venue.whirlpool) Whirl.mintA (pick (venue == Venue.raydiumCpmm) Cpmm.mint0 Pool.coinMint))))
+  pick (venue == Venue.meteoraDamm) Damm.mintA (pick (venue == Venue.raydiumClmm) Clmm.mint0
+    (pick (venue == Venue.meteoraDlmm) Dlmm.mintX (pick (venue == Venue.pumpSwap) Pump.baseMint
+    (pick (venue == Venue.whirlpool) Whirl.mintA (pick (venue == Venue.raydiumCpmm) Cpmm.mint0 Pool.coinMint)))))
 @[inline] def secondMintAt (venue : UInt64) : UInt64 :=
-  pick (venue == Venue.raydiumClmm) Clmm.mint1 (pick (venue == Venue.meteoraDlmm) Dlmm.mintY
-    (pick (venue == Venue.pumpSwap) Pump.quoteMint
-    (pick (venue == Venue.whirlpool) Whirl.mintB (pick (venue == Venue.raydiumCpmm) Cpmm.mint1 Pool.pcMint))))
+  pick (venue == Venue.meteoraDamm) Damm.mintB (pick (venue == Venue.raydiumClmm) Clmm.mint1
+    (pick (venue == Venue.meteoraDlmm) Dlmm.mintY (pick (venue == Venue.pumpSwap) Pump.quoteMint
+    (pick (venue == Venue.whirlpool) Whirl.mintB (pick (venue == Venue.raydiumCpmm) Cpmm.mint1 Pool.pcMint)))))
 
 /-! ### The extensions of a Token-2022 mint
 
@@ -499,10 +535,11 @@ not compile, so a mint with more entries is refused. -/
 
 /-- The venues whose pools store their price. -/
 @[inline] def storesPrice (venue : UInt64) : Bool :=
-  either (venue == Venue.whirlpool) (either (venue == Venue.meteoraDlmm) (venue == Venue.raydiumClmm))
+  either (venue == Venue.whirlpool)
+    (either (venue == Venue.meteoraDlmm) (either (venue == Venue.raydiumClmm) (venue == Venue.meteoraDamm)))
 
 /-- The base mint is initialized and is a mint of SPL Token, 82 bytes; beside a CPMM or PumpSwap pool or a Whirlpool it
-a DLMM or a CLMM pool may be one of Token-2022. `cpmm` is set for the two venues whose price is read from vaults, `whirl` for
+a DLMM, CLMM or DAMM v2 pool may be one of Token-2022. `cpmm` is set for the two venues whose price is read from vaults, `whirl` for
 those whose price the pool stores. -/
 @[inline] def checkBaseMint (cpmm whirl : Bool) (mint : Fin n) : Query (Fin n) l Unit := do
   let owner ← readOwner mint
@@ -520,7 +557,7 @@ those whose price the pool stores. -/
   Query.check (both (head.hopVenue == 0) (head.hopDepth == 0)) errData
   let p ← readVenue head.venue 1 2 3 4 time
   checkOpen (head.venue == Venue.whirlpool) 1 4 time
-  checkActive (head.venue == Venue.meteoraDlmm) 1 slot time
+  checkActive (head.venue == Venue.meteoraDlmm) (head.venue == Venue.meteoraDamm) 1 slot time
   let pump := head.venue == Venue.pumpSwap
   checkConfig pump 5
   let cpmm := head.venue == Venue.raydiumCpmm
@@ -551,8 +588,8 @@ those whose price the pool stores. -/
   let q ← readVenue head.hopVenue 5 6 7 8 time
   checkOpen (head.venue == Venue.whirlpool) 1 4 time
   checkOpen (head.hopVenue == Venue.whirlpool) 5 8 time
-  checkActive (head.venue == Venue.meteoraDlmm) 1 slot time
-  checkActive (head.hopVenue == Venue.meteoraDlmm) 5 slot time
+  checkActive (head.venue == Venue.meteoraDlmm) (head.venue == Venue.meteoraDamm) 1 slot time
+  checkActive (head.hopVenue == Venue.meteoraDlmm) (head.hopVenue == Venue.meteoraDamm) 5 slot time
   let pump := head.venue == Venue.pumpSwap
   let hopPump := head.hopVenue == Venue.pumpSwap
   -- beside a PumpSwap pool the other pool is a Whirlpool: one transaction has room for no other pair
@@ -927,6 +964,8 @@ def initEntry (input : Ptr) : SolanaM Unit := do
   unroll_entry (Handler.entryTimed (fun now => initHandler now.slot now.unixTime) Handler.getClockNow
     errAccounts input)
 
+-- every reader is inlined here twice: the compiler's own limit is too low for seven venues
+set_option maxHeartbeats 400000 in
 def initHopEntry (input : Ptr) : SolanaM Unit := do
   unroll_entry (Handler.entryTimed (fun now => initHopHandler now.slot now.unixTime) Handler.getClockNow
     errAccounts input)

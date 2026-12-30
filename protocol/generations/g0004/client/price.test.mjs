@@ -392,3 +392,29 @@ test('a CLMM pool takes its vaults, is read from its own root and gives its dept
   // the first bytes are a CPMM pool's: the owner says which it is
   assert.match(poolPrice({...request, pool: {...request.pool, owner: PROGRAM}}).reason, /no pool of venue/);
 });
+
+test('a DAMM v2 pool is priced from its stored root inside its range and gives what it keeps as its depth', () => {
+  const pool = {...account('dammv2.cred'), venue: VENUE.meteoraDamm};
+  const at = name => fixtures[`dammv2.cred${name}`].address;
+  assert.deepEqual(poolAccounts(pool), [at(''), at('.vaultA'), at('.vaultB'), null]);
+  assert.equal(quoteDepth(pool, false, []), pool.data.readBigUInt64LE(688));
+  const vaults = ['.vaultA', '.vaultB'].map(side => account(`dammv2.cred${side}`));
+  const request = {baseMint: account('dammv2.cred.mintA'), pool: {...pool, vaults}, unit: 3, time: 1_800_000_000,
+    slot: 460_000_000};
+  assert.match(poolPrice({...request, pool}).reason, /not every account/);
+  const found = poolPrice(request);
+  assert.equal(found.reason, null);
+  assert.equal(found.depth, pool.data.readBigUInt64LE(688));
+  const changed = change => {
+    const data = Buffer.from(pool.data);
+    change(data);
+    return poolPrice({...request, pool: {...request.pool, data}}).reason;
+  };
+  assert.match(changed(data => { data[481] = 1; }), /closed/);
+  assert.match(changed(data => { data[484] = 3; }), /not read/);
+  assert.match(changed(data => { data.copy(data, 424, 456, 472); }), /end of the pool's range/);
+  assert.match(changed(data => { data.writeBigUInt64LE(0n, 680); }), /empty/);
+  assert.match(poolPrice({...request, slot: 1}).reason, /not open/);
+  // the first bytes are a PumpSwap pool's: the owner says which it is
+  assert.match(poolPrice({...request, pool: {...request.pool, owner: PROGRAM}}).reason, /no pool of venue/);
+});

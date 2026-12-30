@@ -36,7 +36,7 @@ that none of them reads hold the state and the parameters. Fields marked (A) are
 | 216 | 8 | the price of the last look, not capped, in the unit of the published price: of the look that word 224 names. 0 for Pyth |
 | 224 | 8 | the last look: its slot << 16, and in the low 16 bits its distance from `M` in basis points, rounded up, at most 65,535. 0 for Pyth |
 | 232 | 1 | unit, a signed byte |
-| 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM, 2 Orca Whirlpool, 3 PumpSwap, 4 Meteora DLMM, 5 Raydium CLMM |
+| 233 | 1+1 | venue of the first pool and of the hop pool (`Venue`): 0 Raydium AMM v4, 1 Raydium CPMM, 2 Orca Whirlpool, 3 PumpSwap, 4 Meteora DLMM, 5 Raydium CLMM, 6 Meteora DAMM v2 |
 | 235 | 1+1 | least quote depth of the pool and of the hop pool (`Venue.depth`, `Venue.hopDepth`): an exponent `k` of `2^k` raw units of the quote, 0 for none |
 | 240 | 8 | gap: the last sample's distance from `M`, not capped, in units of the price |
 | 248 | 8 | the slots that the `run` samples cover |
@@ -115,6 +115,7 @@ namespace Venue
   abbrev pumpSwap : UInt64 := 3
   abbrev meteoraDlmm : UInt64 := 4
   abbrev raydiumClmm : UInt64 := 5
+  abbrev meteoraDamm : UInt64 := 6
 end Venue
 
 /-! ### Fields of a Raydium CLMM pool (`PoolState`, 1,544 bytes, packed)
@@ -138,6 +139,37 @@ namespace Clmm
   abbrev fund1     : UInt64 := 1072
   abbrev openTime  : UInt64 := 1080
 end Clmm
+
+/-! ### Fields of a Meteora DAMM v2 `Pool` (1,112 bytes)
+
+From the public IDL of `MeteoraAg/damm-v2-sdk` (`src/idl/cp_amm.json`, program 0.2.6). Its discriminator is that of a
+PumpSwap pool, the two accounts having the same name; the owner tells them apart. -/
+namespace Damm
+  abbrev size           : UInt64 := 1112
+  abbrev mintA          : UInt64 := 168
+  abbrev mintB          : UInt64 := 200
+  abbrev vaultA         : UInt64 := 232
+  abbrev vaultB         : UInt64 := 264
+  abbrev liquidity      : UInt64 := 360
+  /-- The range of the root; 0 and the largest number of 128 bits in a compounding pool. -/
+  abbrev rootMin        : UInt64 := 424
+  abbrev rootMax        : UInt64 := 440
+  abbrev root           : UInt64 := 456
+  abbrev activation     : UInt64 := 472
+  /-- 0 if `activation` is a slot, 1 if it is a time. -/
+  abbrev activationType : UInt64 := 480
+  /-- 0 for enabled. -/
+  abbrev status         : UInt64 := 481
+  /-- 0 fees in both tokens, 1 in the second only, 2 compounding: the three modes that are read. -/
+  abbrev collectFee     : UInt64 := 484
+  abbrev lastMode       : UInt8 := 2
+  /-- The tokens that the pool keeps for swaps and its positions. -/
+  abbrev amountA        : UInt64 := 680
+  abbrev amountB        : UInt64 := 688
+  abbrev layout         : UInt64 := 696
+  /-- The layout in which the pool keeps those two amounts, the only one that is read. -/
+  abbrev tracked        : UInt8 := 1
+end Damm
 
 /-! ### Fields of a Meteora DLMM `LbPair` (904 bytes) and of its `BinArray` (10,136 bytes)
 

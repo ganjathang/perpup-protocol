@@ -66,6 +66,10 @@ pub const ORCA_WHIRLPOOL: u8 = 2;
 pub const PUMP_SWAP: u8 = 3;
 pub const METEORA_DLMM: u8 = 4;
 pub const RAYDIUM_CLMM: u8 = 5;
+pub const METEORA_DAMM: u8 = 6;
+
+/// A slot and a time after the opening of every recorded DAMM v2 pool.
+pub const AFTER_DAMM: (u64, i64) = (460_000_000, 1_800_000_000);
 
 /// One thing wrong with an account of a pool: its name, which account, and what is done to it.
 pub type Case = (&'static str, fn(&Pool) -> Address, fn(&mut Account));
@@ -501,6 +505,24 @@ impl World {
         Pool {
             pool: at, coin_vault: key(137), pc_vault: key(169), lp_mint: filler, coin_mint: key(73),
             pc_mint: key(105), venue: RAYDIUM_CLMM,
+        }
+    }
+
+    /// The DAMM v2 pool `dammv2.<name>` of the fixtures, loaded, with its vaults and mints. `coin` and `pc` are its
+    /// tokens A and B. Its fourth place is not read: `filler` stands there. The clock moves past every pool's opening.
+    pub fn damm(&mut self, name: &str, filler: Address) -> Pool {
+        let prefix = format!("dammv2.{name}");
+        self.load(&[&prefix]);
+        let all = fixture("price_accounts.json");
+        let at: Address = all[&prefix]["address"].as_str().unwrap().parse().unwrap();
+        let data = self.data(at);
+        let key = |off: usize| Address::try_from(&data[off..off + 32]).unwrap();
+        if self.time < AFTER_DAMM.1 {
+            self.clock(AFTER_DAMM.0, AFTER_DAMM.1);
+        }
+        Pool {
+            pool: at, coin_vault: key(232), pc_vault: key(264), lp_mint: filler, coin_mint: key(168),
+            pc_mint: key(200), venue: METEORA_DAMM,
         }
     }
 

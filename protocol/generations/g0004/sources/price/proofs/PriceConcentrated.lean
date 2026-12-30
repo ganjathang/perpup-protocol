@@ -949,6 +949,34 @@ theorem clmm_depth {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : Fi
   rw [same]
   exact depths_exact small is.liquidity priced deeped
 
+theorem below_is (ah al bh bl : UInt64) : below ah al bh bl = true ↔ stored ah al < stored bh bl := by
+  unfold below stored
+  have a := al.toNat_lt
+  have b := bl.toNat_lt
+  simp only [either_is, both_is, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+  constructor
+  · rintro (less | ⟨same, less⟩)
+    · have := UInt64.lt_iff_toNat_lt.mp less
+      omega
+    · have := UInt64.lt_iff_toNat_lt.mp less
+      rw [same]
+      omega
+  · intro less
+    by_cases high : ah < bh
+    · exact .inl high
+    have : ¬ ah.toNat < bh.toNat := fun h => high (UInt64.lt_iff_toNat_lt.mpr h)
+    have same : ah.toNat = bh.toNat := by omega
+    exact .inr ⟨UInt64.toNat_inj.mp same, UInt64.lt_iff_toNat_lt.mpr (by omega)⟩
+
+/-- **A DAMM v2 pool that is read has its root strictly inside its own range.** -/
+theorem damm_inside {n : Nat} {x : Query.Inputs (Fin n)} {pool vaultA vaultB : Fin n} {p : PoolSeen}
+    (is : PriceSources.DammIs x pool vaultA vaultB p) :
+    stored (byteArrayReadU64 (x.acct pool).data 432) (byteArrayReadU64 (x.acct pool).data 424) <
+      stored (byteArrayReadU64 (x.acct pool).data 464) (byteArrayReadU64 (x.acct pool).data 456) ∧
+    stored (byteArrayReadU64 (x.acct pool).data 464) (byteArrayReadU64 (x.acct pool).data 456) <
+      stored (byteArrayReadU64 (x.acct pool).data 448) (byteArrayReadU64 (x.acct pool).data 440) :=
+  ⟨(below_is ..).mp is.above, (below_is ..).mp is.under⟩
+
 /-- **A DLMM pool is priced at the price that its active bin stores**, `price / 2^64`, at least 2: the ratio that the
 look takes is that of this number, with the rounding of `bin_is`. -/
 theorem dlmm_price {n : Nat} {x : Query.Inputs (Fin n)} {pool binArray : Fin n} {p : PoolSeen}
