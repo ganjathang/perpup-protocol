@@ -229,13 +229,13 @@ fn takes_the_loss_from_the_gain_first(replaced: &[(&str, &str)]) -> Amounts {
     let gross = part(shares, u64::try_from(i128::from(m.equity()) + m.moves).unwrap(), world.total(&p));
     Amounts { got: world.ends(&p, "carol", request).0, right, wrong: gross - (gross * 20).div_ceil(10_000) }
 }
-/// The look is that of the slot before.
+/// The look is that of the slot before. Carol executes, whom the bound on the look does not stop.
 fn takes_no_earlier_look(replaced: &[(&str, &str)]) -> Amounts {
     let (mut world, p, request, [wrong, _]) = loses_up_to_the_look(replaced, 0);
     world.set_price_word(&p, 224, (world.now().0 - 1) << 16);
     let cash = world.tokens(quote_of("carol"));
-    let ix = world.ix_execute(&p, request);
-    send(&mut world, &[], &[compute_limit(1_400_000), ix]);
+    let ix = world.ix_execute_by(&p, "carol", request);
+    send(&mut world, &[&wallet("carol")], &[compute_limit(1_400_000), ix]);
     Amounts { got: world.tokens(quote_of("carol")) - cash, right: 0, wrong }
 }
 /// The position has lost all of the equity at the look, and Carol accepts nothing: `got` is what she holds again.
