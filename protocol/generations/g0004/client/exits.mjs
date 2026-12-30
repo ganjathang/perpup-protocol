@@ -69,8 +69,9 @@ export function requireNamedMarket(site, command, market) {
 const NO_DEX = ['request-redeem', 'request-deposit', 'cancel', 'collect', 'collect-locked', 'wind-down'];
 const NO_DEX_CURRENT = ['clear', 'claim', 'resolve'];
 const takesDex = command => line => !(NO_DEX.includes(command) || (line === 'current' && NO_DEX_CURRENT.includes(command)));
-async function readFor(command, site, node) {
-  if (CURVE_ONLY.includes(command)) return {...await readCurveMoney(site, node), older: !isCurrent(site)};
+async function readFor(command, site, node, wallet, {userShares}) {
+  const sharesAt = shareMint => userShares ?? tokenAccountOf(wallet, shareMint);
+  if (CURVE_ONLY.includes(command)) return {...await readCurveMoney(site, node, command === 'sell' ? sharesAt : undefined), older: !isCurrent(site)};
   if (isCurrent(site) && PORTFOLIO_WIDE.includes(command)) {
     await checkDex(site, node);
     return {};
@@ -132,7 +133,7 @@ function sellOnCurve(site, wallet, {shares, held, minOut, flags, userQuote, user
  */
 export async function exitInstructions(site, node, wallet, command, args = {}) {
   site = await siteForCommand(site, node, command, args.market);
-  const found = await readFor(command, site, node);
+  const found = await readFor(command, site, node, wallet, args);
   return instructionsFor(site, node, wallet, command, args, found);
 }
 
@@ -150,9 +151,9 @@ async function instructionsFor(site, node, wallet, command, args, found) {
   }
   const userShares = args.userShares ?? tokenAccountOf(wallet, curve.shareMint);
   if (command === 'buy') return buyOnCurve(site, wallet, {...args, userQuote, userShares}, found);
+  if (command === 'sell') return sellOnCurve(site, wallet, {...args, held: balance(found.holder), userQuote, userShares}, found);
   const held = balance((await node.load([userShares]))[0]);
   const all = {...args, held, userQuote, userShares, named: {userQuote: args.userQuote, userShares: args.userShares}};
-  if (command === 'sell') return sellOnCurve(site, wallet, all, found);
   if (found.released) return releasedInstructions(site, node, wallet, command, all, found.released);
   if (!POOL_COMMANDS[command]) throw new Error(`${command} is a command of the released line: this pool locks no shares`);
   const pool = need(found.pool, 'the coin has no market');
@@ -176,7 +177,7 @@ export async function transaction(site, node, wallet, command, args = {}) {
 }
 
 async function build(site, node, wallet, command, args) {
-  const found = await readFor(command, site, node);
+  const found = await readFor(command, site, node, wallet, args);
   const rent = await rentTerms(node);
   if (found.pool) found.view = poolView(site, node, wallet, found.pool);
   const built = await instructionsFor(site, node, wallet, command, {...args, rent}, found);

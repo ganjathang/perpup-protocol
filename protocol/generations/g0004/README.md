@@ -1104,7 +1104,9 @@ Where burning the last shares would leave unpaid gain or buffer, the estimate ha
 The signed limits and `atCurrentMark` come from one reading of the pool, one simulation (`client/pool-snapshot.mjs`): the
 portfolio, the market, the price, the pool's record and the share supply. `pricedAt` names the mark and, where the shares are
 priced at a look, the look, with the slot of the look or else of the mark. The other figures are computed in the same way from one
-simulation or one answer of the node: what a curve or an ended market pays, a position with its market, the money to withdraw. While a pool priced from a
+simulation or one answer of the node: what a curve or an ended market pays, with the holder's shares where all are named, a
+position with its market, the money to withdraw. The payment of a released redemption is simulated into an account that the
+simulation opens empty; that needs the rent of a token account in the wallet, which is not spent. While a pool priced from a
 pool has a position, that simulation has to take the look itself: a look that is only stored gives no figures.
 Execution uses the pool and price at execution time. If the request has expired or the market has ended, the summary
 names the reason and the asset returned in full (USDC for deposits, shares for redemptions). Where a request cannot be
@@ -1116,8 +1118,10 @@ option that a command does not use is refused.
 
 With one request open, `execute`, `cancel` and `collect` take it. With several, name one with `--nonce` (from `status`).
 With `--nonce` they read the request at its address, so this also works where the node lists no accounts.
-A command stays with the request that it began with, told by its number, kind, amount and slot. If that is gone before the last
-transaction, the command stops and says so; it never goes on with another one.
+A command stays with the request that it began with, told by everything that its record says. The reading behind the figures
+shows the record again; if it is gone or another one by then, the command stops and says so, and never goes on with another.
+An execution names the request's address alone, so a request that its holder files anew under the same number between the
+showing and the landing is executed in its place: only the limits signed in that new request bound it then.
 `execute` pays the accounts that the request recorded and refuses an option that names others.
 
 ### Exit codes and recovery

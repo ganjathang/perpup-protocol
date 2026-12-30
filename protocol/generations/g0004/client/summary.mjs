@@ -14,7 +14,7 @@ import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
 import {depositPreview, redemptionPreview} from './pool-snapshot.mjs';
 import {REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
-import {OWN_EXECUTION, WAITING, executionReturnReason} from './requests.mjs';
+import {OWN_EXECUTION, WAITING, executionReturnReason, sameRequest} from './requests.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
 const key32 = (data, at) => unpack('key', data, at);
@@ -95,7 +95,10 @@ async function recordAt(site, node, kind, address) {
 const heldByRequest = record => `${record.amount} ${record.kind === REQUEST_KIND.deposit ? 'USDC base units' : 'shares'}`;
 
 async function requestAt(site, node, address, pool, known) {
-  const record = known?.address === address ? known : await recordAt(site, node, 'request', address);
+  const [account] = await node.load([address]);
+  const record = readRecord('request', account, site.wrapper);
+  if (known?.address === address) sameRequest(known, record);
+  if (!record) throw new Error(`there is no such request at ${address}`);
   if (record.pool !== pool) throw new Error(`the request at ${address} belongs to another pool`);
   return record;
 }
@@ -275,7 +278,7 @@ async function readsPrice(node, {programId, data, keys}) {
  * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
  * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
  * `snapshot()` is the pool's reading that the packet's limits were computed from (`pool-snapshot.mjs`), `record` the request as
- * it was read for the packet.
+ * it was chosen for the packet: a request that says anything else by now is not told, and nothing is signed.
  */
 export async function describe(site, node, instructions, {released = false, terms = null, overtaken = false, scope = {},
   marketState, snapshot, record} = {}) {

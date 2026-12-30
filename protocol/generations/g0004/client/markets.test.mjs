@@ -1525,6 +1525,87 @@ test('what a curve pays now is computed from one answer of the node', async () =
   assert.deepEqual([...new Set(told)].sort(), [...new Set([told[0], told.at(-1)])].sort());
 });
 
+test('what a holder gets for all shares is computed from the shares of the same answer', async () => {
+  const outcomes = {
+    sell: {graduated: false, set: (accounts, selected) => accounts.get(selected.curve).data.writeBigUInt64LE(5_000_000n, 200)},
+    redeem: {graduated: true, set: (accounts, selected) => {
+      accounts.get(selected.market).data[4] = 2;
+      accounts.get(selected.maker).data.writeBigUInt64LE(10_000_000n, 104);
+    }},
+    'request-redeem': {graduated: true, set: (accounts, selected) => accounts.get(selected.maker).data.writeBigUInt64LE(100_000_000n, 104)},
+    'request-redeem with a position': {graduated: true, set: (accounts, selected) => fundPosition(accounts, selected, 200n, 1_000n)},
+  };
+  for (const [name, {graduated, set}] of Object.entries(outcomes)) {
+    const command = name.split(' ')[0];
+    const told = [];
+    for (let from = 0; from <= ANSWERS; from += 1) {
+      const {accounts, markets: [selected], node} = world({graduated, supply: 1_000_000n});
+      set(accounts, selected);
+      const large = new Map([doubled(accounts, selected.shareMint, [36]), doubled(accounts, selected.userShares, [64])]);
+      if (!graduated) {
+        large.set(...doubled(accounts, selected.curve, [200]));
+        large.get(selected.curve).data.writeBigUInt64LE(accounts.get(selected.curve).data.readBigUInt64LE(192) - 1_000_000n, 192);
+      }
+      moves(node, large, from);
+      const args = command === 'request-redeem' ? {slippage: '100', nonce: 8} : {};
+      told.push(await transaction({...COIN, terms: selected.terms, epoch: selected.epoch}, node, WALLET, command, args)
+        .then(({summary}) => [summary.at(-1).shares, summary.at(-1).atCurrentMark.paymentUsdcBaseUnits].join(), error => error.message));
+    }
+    assert.match(told[0], command === 'request-redeem' ? /^2000000,[1-9]/ : /now 2000000 shares/, name);
+    assert.match(told.at(-1), command === 'request-redeem' ? /^1000000,[1-9]/ : /now 1000000 shares/, name);
+    assert.deepEqual([...new Set(told)].sort(), [told[0], told.at(-1)].sort(), name);
+  }
+});
+
+test('a summary tells the request that its own reading showed, or the command stops', async () => {
+  // Every field of a request that says what it is for: another value is another request, although its number is the same.
+  const others = {kind: [9, 0n, 1], flags: [10, 0n, 1], amount: [144, 300n], 'least payment': [152, 7n], 'slot of filing': [160, 77n], 'largest loss': [200, 5n]};
+  for (const [command, state] of [['execute', 0], ['cancel', 0], ['collect', 3]]) {
+    for (const positioned of command === 'execute' ? [true, false] : [false]) {
+      for (const [field, change] of Object.entries(command === 'collect' ? {owed: [184, 9n]} : others)) {
+        // Read as chosen `shown` times, then as another; or another one in the simulation alone.
+        for (const shown of positioned ? [1, 2, 'simulation'] : command === 'execute' ? [1, 2] : [1]) {
+          const {accounts, markets: [selected], node} = world({graduated: true, supply: 1_000_000n});
+          if (positioned) fundPosition(accounts, selected, 200n, 1_000n);
+          pendingRequest(accounts, selected);
+          accounts.set(ata(SITE.quoteMint), record(SOL_TOKEN_PROGRAM, 165, '', [[0, SITE.quoteMint], [32, WALLET]], [[108, 1, 1]]));
+          const at = pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(WALLET), le(8, 4));
+          const {owner, data} = accounts.get(at);
+          data[11] = state;
+          const other = Buffer.from(data);
+          le(change[1], change[2] ?? 8).copy(other, change[0]);
+          let reads = 0;
+          const {load, simulate} = node;
+          node.load = async keys => {
+            const late = keys.includes(at) && shown !== 'simulation' && reads++ >= shown;
+            return (await load(keys)).map((found, i) => (late && keys[i] === at ? {owner, data: other} : found));
+          };
+          node.simulate = async (instructions, wallet, addresses = []) => {
+            const answer = await simulate(instructions, wallet, addresses);
+            const late = shown === 'simulation' || reads >= shown;
+            return {...answer, accounts: answer.accounts.map((found, i) => (late && addresses[i] === at ? other : found))};
+          };
+          await assert.rejects(transaction(COIN, node, WALLET, command, {market: selected.market, nonce: 8}),
+            /request 8, which this command began with, is gone/, `${command} ${positioned} ${field} ${shown}`);
+        }
+      }
+    }
+  }
+});
+
+test('the part of a close that the pool takes is told only from the position that the same simulation starts with', async () => {
+  for (const [asserted, message] of [[null, /the pool takes 1 of these 100 contracts now/], [1450, /ask again/]]) {
+    const {markets: [selected], node} = world({graduated: true});
+    const simulate = node.simulate;
+    node.simulate = async (instructions, ...rest) => {
+      const first = instructions.findIndex(ix => ix.programId === SITE.wrapper && ix.data[0] === 17);
+      const trade = instructions.findIndex(ix => ix.programId === SITE.core && ix.data[0] === 23);
+      return asserted && first >= 0 && first < trade ? {code: asserted, accounts: []} : simulate(instructions, ...rest);
+    };
+    await assert.rejects(transaction(COIN, node, WALLET, 'close', {market: selected.market, portfolio: PORTFOLIO, limit: 1n}), message);
+  }
+});
+
 test('a position is told with the contracts and the mark of the state that its portfolio is told in', async () => {
   const {accounts, markets: [selected], node} = world({graduated: true});
   const simulate = node.simulate;

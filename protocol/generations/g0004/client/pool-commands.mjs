@@ -13,8 +13,8 @@ import {Incomplete, newest, readable} from './reads.mjs';
 import {priceSource} from './price-steps.mjs';
 import {behindPrices, need, refusal, sourceSteps, withPrices} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
-import {MARK_BEHIND, NO_LOOK, refuseOther, requestFor} from './requests.mjs';
-import {tokenAccountOf, usable} from './site.mjs';
+import {MARK_BEHIND, NO_LOOK, refuseOther, requestFor, sameRequest} from './requests.mjs';
+import {balance, readInputs, tokenAccountOf, usable} from './site.mjs';
 
 const U64 = (1n << 64n) - 1n;
 
@@ -133,6 +133,11 @@ export const POOL_COMMANDS = {
     if (!Number.isInteger(chosen) || chosen < 0 || chosen > (REDEEM_FLAGS.acceptZero | REDEEM_FLAGS.takeFree)) {
       throw new Error('--flags is 0 (in full or nothing), 1 (accept a payment of nothing), 2 (take what is free) or 3 (both)');
     }
+    if (shares === undefined && held > 0n) {
+      view.beside(userShares, account => {
+        if (balance(account) !== held) throw new Incomplete('the share account changed while the pool was read');
+      });
+    }
     const limits = await signedLimits(view, {shares: amount, minOut, maxForfeit, slippage});
     return Object.assign([lp.requestRedeem(pool, {user: wallet, userQuote, userShares, shares: amount, flags: chosen, ...limits,
       nonce: nonce ?? await freeNonce(site, node, pool, wallet), fund: encodedRent(rent, RECORD_SIZE.request)})], {limits});
@@ -147,6 +152,8 @@ export const POOL_COMMANDS = {
   execute: async (site, node, wallet, {nonce, choice, named}, pool, view) => {
     const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.pending, {nonce, choice});
     refuseOther('execute', named, record);
+    // The figures are those of this request only if the reading behind them shows it.
+    view.beside(record.address, account => sameRequest(record, readRecord('request', account, site.wrapper)));
     const prices = await view.prices();
     const execution = [lp.executeRequest(pool, {payer: wallet, request: record.address, record})];
     if (!prices.steps.length && !prices.old && !pricedAtLook(pool)) return execution;
@@ -188,10 +195,12 @@ export const POOL_COMMANDS = {
       : 'the pool cannot be looked at now: nothing to send');
   },
   redeem: async (site, node, wallet, {shares, held, minOut, flags, userQuote, userShares}, pool) => {
-    const amount = shares ?? held;
     const chosen = flags ?? 0;
+    let amount = shares ?? held;
     if (minOut === undefined) {
-      const found = resolvedRedemption(pool.inputs, await node.clock(), amount, {held: amount, flags: REDEEM_FLAGS.acceptZero});
+      const {inputs, others: [holder]} = await readInputs(site, node, pool, [userShares]);
+      amount = shares ?? balance(holder);
+      const found = resolvedRedemption(inputs, await node.clock(), amount, {held: amount, flags: REDEEM_FLAGS.acceptZero});
       const figure = found.waits ? found.waits.reason : `now ${amount} shares pay ${found.pay}`;
       throw new Error(`name the least you take (--min): ${figure}`);
     }

@@ -121,19 +121,27 @@ test('a claim of this line reads no market at all', async () => {
   assert.equal(claim.data.at(-1), 1);
 });
 
-test('the payment of a released redemption is told only while the account it is measured on stays the same', async () => {
+test('the payment of a released redemption is what one simulation pays into an account that it opens itself', async () => {
   const token = amount => {
     const data = Buffer.alloc(165);
     data.writeBigUInt64LE(amount, 64);
     data[108] = 1;
     return {owner: TOKEN_PROGRAM, data};
   };
-  const redeem = held => {
-    let reads = 0;
-    const node = {load: async () => [token(held[Math.min(reads++, held.length - 1)])], simulate: async () => ({code: null, accounts: [token(1_500n).data]})};
-    const args = {shares: 5n, userQuote: address(67), userShares: address(68)};
-    return endInstructions(SITE, node, WALLET, 'redeem', args, {...POOL_ACCOUNTS, tokenProgram: TOKEN_PROGRAM, record: {}});
+  // The account holds 1,000 in every read and 1,200 where the simulation starts, which pays 300.
+  const usual = address(67);
+  const redeem = codeOf => {
+    const node = {rent: async () => 2_039_280n, load: async keys => keys.map(() => token(1_000n)), simulate: async (instructions, _, addresses) => {
+      const opened = new Set(instructions.slice(0, -1).flatMap(ix => ix.keys.filter(key => key.isWritable).map(key => key.pubkey)));
+      const code = codeOf(opened.size > 0);
+      const paid = instructions.at(-1).keys.at(-1).pubkey;
+      return {code, accounts: addresses.map(key => token((opened.has(key) ? 0n : 1_200n) + (key === paid ? 300n : 0n)).data)};
+    }};
+    return endInstructions(SITE, node, WALLET, 'redeem', {shares: 5n, userQuote: usual, userShares: address(68)},
+      {...POOL_ACCOUNTS, quoteMint: address(66), tokenProgram: TOKEN_PROGRAM, record: {}});
   };
-  await assert.rejects(redeem([1_000n]), /now 5 shares pay 500$/);
-  await assert.rejects(redeem([1_000n, 1_200n]), /moved while the payment was simulated/);
+  await assert.rejects(redeem(() => null), /now 5 shares pay 300$/);
+  await assert.rejects(redeem(() => 1442), /redeem is refused now \(1442\)$/);
+  // The redemption itself passes, only the account to measure it on cannot be opened: no payment is told.
+  await assert.rejects(redeem(opens => (opens ? 1 : null)), /the payment cannot be told.*2039280 lamports/);
 });

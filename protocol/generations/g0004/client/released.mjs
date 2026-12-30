@@ -19,7 +19,8 @@ import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {lotRow} from './released-portfolio.mjs';
 import {refuseOther, requestFor, requestRows} from './requests.mjs';
 import {newest, readable} from './reads.mjs';
-import {heldBack, readReleasedPool, tokenAccountOf, tokenAccounts} from './site.mjs';
+import {need} from './refreshed.mjs';
+import {balance, heldBack, readReleasedPool, tokenAccountOf, tokenAccounts} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 /** The released line's redemption flags, and the slots from which its requests can only be returned. */
@@ -32,18 +33,20 @@ const PORTFOLIO = ['close', 'withdraw', 'refresh'];
 export const RELEASED_COMMANDS = ['request-redeem', 'execute', 'cancel', 'collect', 'collect-locked', ...PORTFOLIO, ...END_COMMANDS];
 
 /** What the redemption would give at the pool's refreshed state, by the released Wrapper's arithmetic. */
-async function figures(node, wallet, c, shares, flags) {
-  // The pool's record, its share supply, its portfolio and the market, all of one answer of the node or of one simulation.
-  const addresses = [c.pool, c.shareMint, c.market, c.portfolio];
-  let [record, mint, market, portfolio] = await node.load(addresses);
+async function figures(node, wallet, c, named, userShares, flags) {
+  // The pool's record, its share supply, its portfolio, the market and the holder's shares, all of one answer of the node or
+  // of one simulation.
+  const addresses = [c.pool, c.shareMint, c.market, c.portfolio, ...(named === undefined ? [userShares] : [])];
+  let [record, mint, market, portfolio, holder] = await node.load(addresses);
   let state = readMarket(market, c.core);
   if (state.state === 'active' && readPortfolio(portfolio, c.core)?.legs.length) {
     const {code, accounts} = await node.simulate([refreshPortfolio(c, c.portfolio)], wallet, addresses);
     if (code !== null) return `the figures cannot be told: the refresh of the pool could not be simulated (${code})`;
-    if (!addresses.every((_, i) => accounts[i])) return 'the figures cannot be told: the simulation does not show all accounts of the pool';
-    [record, mint, market, portfolio] = [record, mint, market, portfolio].map(({owner}, i) => ({owner, data: accounts[i]}));
+    if (!addresses.slice(0, 4).every((_, i) => accounts[i])) return 'the figures cannot be told: the simulation does not show all accounts of the pool';
+    [record, mint, market, portfolio, holder] = [record, mint, market, portfolio, holder].map((one, i) => one && {owner: one.owner, data: need(accounts[i], 'the simulated state cannot be read')});
     state = readMarket(market, c.core);
   }
+  const shares = named ?? balance(holder);
   const held = readPortfolio(portfolio, c.core);
   if (!held) return 'the figures cannot be told: the portfolio of the pool cannot be read';
   const values = poolValues({pool: readable(readReleasedPool(record, c.wrapper), 'a pool'), shareSupply: readMint(mint).supply, market: state, portfolio: held});
@@ -136,7 +139,7 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
     if (args.slippage !== undefined) throw new Error('a pool of the released line takes no --slippage: name --min and --max-forfeit');
     if (args.minOut === undefined || args.maxForfeit === undefined) {
       throw new Error('name the least you take (--min) and the most unpaid gain you give up (--max-forfeit): '
-        + `${await figures(node, wallet, c, shares, flags)}`);
+        + `${await figures(node, wallet, c, args.shares, userShares, flags)}`);
     }
     const requests = await mine(site, node, wallet, key, 'request');
     let nonce = args.nonce ?? 0;

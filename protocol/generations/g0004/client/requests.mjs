@@ -99,8 +99,16 @@ export function chooseRequest(records, state, nonce) {
     : `there is no such request: --nonce is one of ${numbers}`);
 }
 
-/** What tells a request from a later one of the same number. */
-const bindingOf = ({nonce, kind, amount, requestSlot}) => ({nonce, kind, amount, requestSlot});
+/** Everything that a request says and is owed: one that differs in any of it is another request of the same number. */
+const SAID = ['nonce', 'pool', 'user', 'kind', 'amount', 'minOut', 'maxForfeit', 'flags', 'requestSlot', 'requestTime', 'quoteAccount', 'shareAccount',
+  'state', 'owedQuote', 'owedShares'];
+const bindingOf = record => Object.fromEntries(SAID.map(name => [name, record[name]]));
+/** Stops unless `record` is the request that the command chose: `chosen` is its record or its binding. */
+export function sameRequest(chosen, record) {
+  if (record && SAID.every(name => record[name] === chosen[name])) return record;
+  throw new Error(`request ${chosen.nonce}, which this command began with, is gone or no longer in that state: somebody has executed, cancelled or `
+    + 'collected it. The command ends here and acts on no other request; `status` shows what is open');
+}
 
 /**
  * The request that a command acts on: the one of that number, or the only one in that state. `choice` keeps it for as long
@@ -111,11 +119,7 @@ export async function requestFor(choice = {}, state, nonce, {all, numbered}) {
   const {bound} = choice;
   const number = bound?.nonce ?? nonce;
   const records = number === undefined ? await all() : await numbered(number);
-  const same = record => Object.entries(bound).every(([name, value]) => record[name] === value);
-  if (bound && !records.some(record => record.state === state && same(record))) {
-    throw new Error(`request ${number}, which this command began with, is gone or no longer in that state: somebody has executed, cancelled or `
-      + 'collected it. The command ends here and acts on no other request; `status` shows what is open');
-  }
+  if (bound) sameRequest(bound, records[0]);
   const record = chooseRequest(records, state, number);
   choice.bound = bindingOf(record);
   choice.record = record;

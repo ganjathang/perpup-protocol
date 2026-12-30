@@ -8,6 +8,7 @@ import {readPrice, readShares} from './pool-accounts.mjs';
 import {LOOK_FAR, depositOutcome, lastShares, poolValues, redemptionOutcome} from './pool-values.mjs';
 import {Incomplete} from './reads.mjs';
 import {portfolioAfter, portfolioOf, pricesFor, refreshed} from './refreshed.mjs';
+import {readInputs} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 /** The kind of a price record that Pyth's publication fills: it has no looks. */
@@ -20,17 +21,22 @@ const LOOK_SLOT_SHIFT = 16n;
 
 /**
  * `prices()` are the price steps of the pool's market, `{steps, old}`, and `snapshot()` is the reading behind them, each
- * done once. A builder that signs only some of the steps names them with `behind(steps)` before the pool is read.
+ * done once. A builder that signs only some of the steps names them with `behind(steps)` before the pool is read. What a
+ * command took from the account at `address`, `beside(address, check)` holds against that account in the snapshot's own reading.
  */
 export function poolView(site, node, wallet, pool) {
-  let prices, snapshot;
+  let prices, snapshot, witness;
   const view = {
     prices: () => (prices ??= pricesOf(site, node, wallet, pool)),
     behind(steps, old = null) {
       if (snapshot) throw new Error('the pool has been read already');
       prices = Promise.resolve({steps, old});
     },
-    snapshot: () => (snapshot ??= poolSnapshot(site, node, wallet, pool, view.prices)),
+    beside(address, check) {
+      if (snapshot) throw new Error('the pool has been read already');
+      witness = {address, check};
+    },
+    snapshot: () => (snapshot ??= poolSnapshot(site, node, wallet, pool, view.prices, witness)),
   };
   return view;
 }
@@ -49,20 +55,27 @@ async function pricesOf(site, node, wallet, pool) {
  * While the pool has a position its shares are priced at a look of the execution's slot, so a look that is only stored
  * gives no figures: it has to be one of the same simulation.
  */
-async function poolSnapshot(site, node, wallet, pool, pricesOnce) {
+async function poolSnapshot(site, node, wallet, pool, pricesOnce, witness) {
   let {pool: record, shareSupply, portfolio, market, price} = pool.inputs;
   const unavailable = reason => Object.freeze({reason});
   if (pool.found.state !== 'active' || !portfolio || portfolio.dex !== pool.dex
       || portfolio.legs.length > 1 || portfolio.legs.some(leg => leg.market !== pool.market)) {
     return unavailable('the figures cannot be told in this state of the pool');
   }
+  const beside = witness ? [witness.address] : [];
   let look = null;
-  if (portfolio.legs.length) {
+  if (!portfolio.legs.length && witness) {
+    const {inputs, others} = await readInputs(site, node, pool, beside);
+    if (inputs.market.state !== 'active' || !inputs.portfolio || inputs.portfolio.legs.length) throw new Incomplete('the pool changed while it was read');
+    ({pool: record, shareSupply, portfolio, market, price} = inputs);
+    witness.check(others[0]);
+  } else if (portfolio.legs.length) {
     const before = await portfolioOf(site, node, pool.portfolio);
     const prices = await pricesOnce();
-    const now = await refreshed(site, node, wallet, [before], [pool.portfolio, pool.market, pool.price, pool.pool, pool.shareMint],
+    const now = await refreshed(site, node, wallet, [before], [pool.portfolio, pool.market, pool.price, pool.pool, pool.shareMint, ...beside],
       {own: pool.market, prices});
     if (now.code !== null) return unavailable(`the refresh of the pool could not be simulated (${now.code})`);
+    if (witness) witness.check(now.accounts[5]);
     // The reserve of the position goes by the mark that the same simulation leaves.
     portfolio = portfolioAfter(site, now.accounts[0]);
     market = lineOf(site).readMarket(now.accounts[1], site.core);
