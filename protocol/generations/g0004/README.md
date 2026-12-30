@@ -53,6 +53,13 @@ toolchain and pins are unchanged since an earlier `--dev` run. **It is not the r
 at any time. The tests of the build's own steps need no Lean:
 `node --test protocol/generations/g0004/schedule.test.mjs`.
 
+**Two kernels.** `PERPUP_REPLAY=1 build.sh ../g0004-build` exports the main theorems of each program with everything they rest
+on and checks them again with Lean's own kernel and with nanoda, a second implementation. The main theorems are the names in
+the tables of theorems in this file and in those of the [matcher](sources/matcher/README.md) and the
+[price program](sources/price/README.md); `replay_names.py` reads them there and refuses a name that no proof file declares. nanoda
+is pinned at `7aa17cf` in [replay.sh](../replay.sh), because the version that comes with Lean 4.36.0 runs out of stack on some of
+these proofs. Put that clean `nanoda_lib` checkout at `../g0004-build/nanoda`.
+
 `sources/testing/faults.mjs` lists the faulty Wrappers and Curves, each with the tests that have to refuse or catch it.
 `node protocol/generations/g0004/harness/faults.mjs` runs exactly these tests and fails if one of them does not run, or does
 not load and catch every fault that names it. A fault is caught when the test has met the refusal, or the wrong amount, that it

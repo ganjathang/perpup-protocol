@@ -11,6 +11,8 @@
 # an earlier --dev run. It is not the release check: that is a run without it, which starts from clean outputs.
 # PERPUP_CLUSTER names the entry of sources/clusters.json whose addresses the price program compiles in; mainnet unless
 # named. The programs of another cluster go to a folder that carries its name, and cluster.log says which it is.
+# With PERPUP_REPLAY=1 the main theorems of every program are then exported and checked again by two kernels, which needs a
+# clean nanoda_lib checkout at the pin of ../replay.sh in <work directory>/nanoda.
 # Writes outside this folder: the upstream checkout, a Lean toolchain if none is on PATH and the build files in the
 # work directory, and the programs with their certification logs in protocol/.build/generations/g0004/components/,
 # which the run replaces as a whole. A --dev run writes them to <work directory>/dev-components instead.
@@ -393,6 +395,18 @@ if (( ! dry )); then
   fi
   scheduled node "$here/schedule.mjs" "$plan" "$stage/logs"
 fi
+
+# The main theorems, one export for each program. The matcher's proofs have a staging folder of their own.
+replay() {
+  local program modules theorems path
+  python3 -B "$here/replay_names.py" "$here" >"$stage/replay.txt"
+  while IFS=$'\t' read -r program modules theorems; do
+    path="$programs_path"
+    if [[ "$program" == matcher ]]; then path="$matcher_path"; fi
+    LEAN_PATH="$path" "$here/../replay.sh" "$work/nanoda" "$work/replay" "$program" "$modules" "$theorems" </dev/null
+  done <"$stage/replay.txt"
+}
+if [[ "${PERPUP_REPLAY:-0}" == 1 ]]; then run replay; fi
 
 # The pin names the programs that it gives.
 pinned() {
