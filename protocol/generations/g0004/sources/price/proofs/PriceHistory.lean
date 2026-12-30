@@ -233,14 +233,15 @@ theorem exponent_iff (dec ub : UInt64) : exponentFits dec ub = true ↔
   omega
 
 /-- The venues stand above the unit's byte and do not reach it. -/
-theorem unit_byte (unit first second : UInt64) : withVenues unit first second &&& 0xFF = unit &&& 0xFF := by
+theorem unit_byte (unit first second depth hopDepth : UInt64) :
+    withVenues unit first second depth hopDepth &&& 0xFF = unit &&& 0xFF := by
   apply UInt64.toBitVec_inj.mp
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  simp only [withVenues, Venue.first, Venue.second, UInt64.toBitVec_and, UInt64.toBitVec_or,
+  simp only [withVenues, Venue.first, Venue.second, Venue.depth, Venue.hopDepth, UInt64.toBitVec_and, UInt64.toBitVec_or,
     UInt64.toBitVec_shiftLeft, BitVec.getLsbD_and, BitVec.getLsbD_or]
   by_cases low : i < 8
-  · simp [BitVec.getLsbD_shiftLeft, low, show i < 16 by omega]
+  · simp [BitVec.getLsbD_shiftLeft, low, show i < 16 by omega, show i < 24 by omega, show i < 32 by omega]
   · have none : (0xFF : UInt64).toBitVec.getLsbD i = false := by
       rw [show (0xFF : UInt64).toBitVec = BitVec.ofNat 64 (2 ^ 8 - 1) from rfl, BitVec.getLsbD_ofNat,
         Nat.testBit_two_pow_sub_one, decide_eq_false low, Bool.and_false]
@@ -277,7 +278,7 @@ theorem sound_after_init {a : ByteArray} (size : a.size = 304)
   refine ⟨⟨spot, spot, params, ?_, .inl seeded, UInt64.le_refl _, fun _ => ⟨read64_zero zero _, read64_zero zero _, ?_,
     read64_zero zero _⟩, .inl (read64_zero zero _), ?_⟩, run, seeded⟩
   · change exponentFits ((packed b.kind b.flags b.dec 0 0 >>> 16) &&& (0xFF : UInt64))
-      (biasedWord (withVenues b.unitByte b.venue b.hopVenue &&& 0xFF)) = true
+      (biasedWord (withVenues b.unitByte b.venue b.hopVenue b.depth b.hopDepth &&& 0xFF)) = true
     rw [decimals, mask_small dec, unit_byte, biased_mask]
     exact exponent
   · change (byteArrayReadU32 a 97).toUInt64 <<< 32 = 0

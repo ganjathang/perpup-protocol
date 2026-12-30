@@ -74,4 +74,35 @@ fn faulty_readers_are_caught() {
     let price = w.init(&pool, 0, WORKING).unwrap();
     assert_eq!(w.seen(price).reserve, held);
     caught("whirl_owed");
+
+    // the fees of a PumpSwap pool left in its quote
+    let mut w = changed_build("pump_fees");
+    let pool = w.pump("pumpusdc");
+    let held = word(&w.data(pool.pc_vault), 64);
+    w.change(pool.pool, |a| set(&mut a.data, 279, 1_000_000));
+    let price = w.init(&pool, 3, WORKING);
+    assert!(price.map_or(true, |p| w.seen(p).reserve > held - 1_000_000));
+    caught("pump_fees");
+
+    // the configuration's stop of selling not asked
+    let mut w = changed_build("pump_flags");
+    let pool = w.pump("pumpusdc");
+    w.change(PUMP_CONFIG, |a| a.data[56] = 0x18);
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("pump_flags");
+
+    // a boosted pool taken
+    let mut w = changed_build("pump_boost");
+    let pool = w.pump("cbucks");
+    w.init(&pool, 3, WORKING).unwrap();
+    caught("pump_boost");
+
+    // the minimum not asked of a later look
+    let mut w = changed_build("depth");
+    let pool = w.pool((solana_address::Address::new_unique(), 6), (USDC, 6), Reserves::of(1_000_000_000, 1 << 30));
+    let price = w.init_deep(&pool, None, 0, (30, 0)).unwrap();
+    w.reserves(&pool, Reserves::of(1_000_000, 1 << 20));
+    w.rest();
+    w.refresh(price, &pool, None).unwrap();
+    caught("depth");
 }

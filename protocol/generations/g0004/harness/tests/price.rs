@@ -14,9 +14,11 @@ mod price {
     mod history;
     mod init;
     mod market;
+    mod depth;
     mod pyth;
     mod replay;
     mod rules;
+    mod pump;
     mod whirl;
 }
 

@@ -6,7 +6,8 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {VENUE, filled, initPrice, openingAccount, poolAccounts, refreshPrice} from './instructions/price.mjs';
+import {PUMPSWAP_CONFIG, VENUE, filled, initPrice, openingAccount, poolAccounts, proposedDepth, quoteDepth,
+  refreshPrice} from './instructions/price.mjs';
 import {priceSource} from './price-steps.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('../harness/fixtures/price_accounts.json', import.meta.url)));
@@ -83,4 +84,53 @@ test('a Whirlpool takes its vaults, a filler in the fourth place, and at Init it
   assert.equal(refresh.keys.length, 10);
   assert.equal(new Set(refresh.keys.map(meta => meta.pubkey)).size, 10);
   assert.ok(!refresh.keys.some(meta => meta.pubkey === at('trump.oracle')));
+});
+
+const SAMPLING = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5,
+  confCapBps: 500};
+const pumpAt = name => fixtures[`pump.${name}`].address;
+const pumpData = name => Buffer.from(fixtures[`pump.${name}`].data, 'hex');
+const pump = name => ({address: pumpAt(name), venue: VENUE.pumpSwap, data: pumpData(name)});
+
+test('a PumpSwap pool names its vaults and LP mint, and the configuration stands in the shared place', () => {
+  assert.equal(PUMPSWAP_CONFIG, fixtures['pump.config'].address);
+  for (const name of ['pumpusdc', 'troll']) {
+    assert.deepEqual(poolAccounts(pump(name)),
+      [pumpAt(name), pumpAt(`${name}.baseVault`), pumpAt(`${name}.quoteVault`), pumpAt(`${name}.lpMint`)]);
+  }
+  assert.equal(poolAccounts({...pump('troll'), data: pumpData('troll').subarray(0, 286)}), null);
+  const whirl = {address: fixtures['whirl.solusdc'].address, venue: VENUE.whirlpool,
+    data: Buffer.from(fixtures['whirl.solusdc'].data, 'hex')};
+  const refresh = refreshPrice({priceProgram: PROGRAM, price: PRICE, pool: pump('troll'), hop: whirl});
+  assert.equal(keys(refresh).at(-1), PUMPSWAP_CONFIG);
+  assert.equal(new Set(keys(refresh)).size, refresh.keys.length);
+});
+
+test('the depth is the quote that moves the price: what a reserve pool holds, or a Whirlpool\'s active liquidity', () => {
+  const amounts = name => ['baseVault', 'quoteVault'].map(of => pumpData(`${name}.${of}`));
+  const troll = pump('troll');
+  const fees = troll.data.readBigUInt64LE(271) + troll.data.readBigUInt64LE(279);
+  assert.equal(quoteDepth(troll, false, amounts('troll')), amounts('troll')[1].readBigUInt64LE(64) - fees);
+  const whirl = Buffer.from(fixtures['whirl.solusdc'].data, 'hex');
+  const wide = at => whirl.readBigUInt64LE(at) + (whirl.readBigUInt64LE(at + 8) << 64n);
+  const sol = {venue: VENUE.whirlpool, data: whirl};
+  assert.equal(quoteDepth(sol, false), (wide(49) * wide(65)) >> 64n);
+  assert.equal(quoteDepth(sol, true), (wide(49) << 64n) / wide(65));
+});
+
+test('the proposed minimum is the largest power of two within a quarter of the depth', () => {
+  for (const [depth, k] of [[0n, 0], [7n, 0], [8n, 1], [4096n, 10], [4095n, 9], [1n << 90n, 63]]) {
+    assert.equal(proposedDepth(depth), k, `${depth}`);
+  }
+});
+
+test('Init writes the two exponents behind the venues', () => {
+  const at = name => fixtures[`whirl.${name}`].address;
+  const whirl = name => ({address: at(name), venue: VENUE.whirlpool,
+    data: Buffer.from(fixtures[`whirl.${name}`].data, 'hex')});
+  const request = {priceProgram: PROGRAM, price: PRICE, baseMint: pumpAt('troll.baseMint'), unit: 3, sampling: SAMPLING};
+  const bytes = extra => [...initPrice({...request, ...extra}).data.subarray(0, 8)];
+  assert.deepEqual(bytes({pool: pump('troll'), hop: whirl('solusdc'), depth: 33, hopDepth: 41}),
+    [1, 3, 3, 2, 33, 41, 0, 0]);
+  assert.deepEqual(bytes({pool: pump('pumpusdc'), depth: 33, hopDepth: 41}), [0, 3, 3, 0, 33, 0, 0, 0]);
 });

@@ -74,8 +74,8 @@ abbrev ROOM : UInt64 := 10
 /-- **From a square-root price** `hi * 2^64 + lo`, 64 binary places. Refused outside `2^32` to `2^96 - 1`, which holds the
     range of all three exchanges, 4,295,048,016 to 79,226,673,521,066,979,257,578,248,091. -/
 @[inline] def ratioOfRoot (hi lo : UInt64) : Query.Scalar Ratio := do
-  let big := hi != 0
-  Query.Scalar.require (pick big hi 0 < 0x100000000 && pick big 0x100000000 lo >= 0x100000000) errPrice
+  let big := hi > 0
+  Query.Scalar.require (both (pick big hi 0 < 0x100000000) (pick big 0x100000000 lo >= 0x100000000)) errPrice
   let top := pick big hi lo
   let z := lead top
   let s := leading top (pick big lo 0) z
@@ -85,10 +85,41 @@ abbrev ROOM : UInt64 := 10
 /-- **From a bin's price** `hi * 2^64 + lo`, 64 binary places. Every value is served but 0, which is no price, and 1,
     whose inverse `2^64` is no word. -/
 @[inline] def ratioOfBin (hi lo : UInt64) : Query.Scalar Ratio := do
-  let big := hi != 0
+  let big := hi > 0
   Query.Scalar.require (pick big 2 lo >= 2) errPrice
   let top := pick big hi lo
   let z := lead top
   ratioOf (leading top (pick big lo 0) z) (pick big z (z + 64))
+
+/-! ### The depth at the current price -/
+
+/-- A value of 128 bits that is not 0, as `m * 2^e`: `m` from `2^63`, rounded down, and `e` a two's complement. -/
+structure Scaled where
+  (m e : UInt64)
+
+@[inline] def scaled (hi lo : UInt64) : Scaled :=
+  let big := hi > 0
+  let top := pick big hi lo
+  let z := lead top
+  ⟨leading top (pick big lo 0) z, pick big 64 0 - z⟩
+
+/-- `m * 2^e` as a word: rounded down, and the largest word where it is none. -/
+@[inline] def word (m e : UInt64) : UInt64 :=
+  let down := 0 - e
+  let small := pick (down < 64) (m >>> down) 0
+  let large := pick (e < 64) (pick ((m >>> (63 - e)) >>> 1 == 0) (m <<< e) 0xFFFFFFFFFFFFFFFF) 0xFFFFFFFFFFFFFFFF
+  pick (e >= 0x8000000000000000) small large
+
+/-- The quote that the price would move through from here if the active liquidity `l` reached on: of the first token
+`l / root`, of the second `l * root`, the root with 64 binary places. Both are rounded down. -/
+structure Depth where
+  (first second : UInt64)
+
+@[inline] def depthOf (l root : Scaled) : Query.Scalar Depth := do
+  let second ← Query.Scalar.mulHi l.m root.m
+  -- the root's mantissa rounded up, so that the quotient is not above the exact one
+  let up := pick (root.m == 0xFFFFFFFFFFFFFFFF) root.m (root.m + 1)
+  let first ← Query.Scalar.mulDiv l.m 0x8000000000000000 up
+  return ⟨word first (l.e - root.e + 1), word second (l.e + root.e)⟩
 
 end PerpUpG0004.Price.Concentrated

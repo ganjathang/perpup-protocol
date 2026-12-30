@@ -66,9 +66,11 @@ variable {n l : Nat}
 /-- What every venue gives of a pool. The price is the ratio `pc / coin`: of a pool with reserves these are the reserves
 net of what the pool holds for others, of a pool with concentrated liquidity two words with that ratio and no amounts
 (`Concentrated.lean`). `coinHeld` and `pcHeld` are what stands in the pool's vaults net of the same, so that a reserve
-figure means the same on every exchange. The burned share is what the LP count exceeds the LP mint's supply by. -/
+figure means the same on every exchange. `coinDepth` and `pcDepth` say what it costs to move the price now, in each
+side's raw units: the held reserves of a pool with reserves, and what the active liquidity gives at the current price of a
+concentrated one, never its vaults. The burned share is what the LP count exceeds the LP mint's supply by. -/
 structure PoolSeen where
-  (coin pc lpCount supply coinHeld pcHeld : UInt64)
+  (coin pc lpCount supply coinHeld pcHeld coinDepth pcDepth : UInt64)
 
 /-- The LP mint of a pool with one, at the key that the pool names at `at_`: a mint of SPL Token. Gives its supply. -/
 @[inline] def readLp (pool lpMint : Fin n) (at_ : UInt64) : Query (Fin n) l UInt64 := do
@@ -104,15 +106,26 @@ structure PoolSeen where
   let owedCoin ← Query.word pool Pool.owedCoin
   let owedPc ← Query.word pool Pool.owedPc
   Query.check (coin > owedCoin && pc > owedPc) errEmpty
-  return ⟨coin - owedCoin, pc - owedPc, ← Query.word pool Pool.lpCount, supply, coin - owedCoin, pc - owedPc⟩
+  return ⟨coin - owedCoin, pc - owedPc, ← Query.word pool Pool.lpCount, supply, coin - owedCoin, pc - owedPc,
+    coin - owedCoin, pc - owedPc⟩
+
+/-- `a = b` in one comparison. Where two owners are allowed, reading the owner once and comparing it with this keeps the
+certification of the two-pool `Init` small. -/
+@[inline] def isKey (a b : Pubkey) : Bool :=
+  ((a.w0 ^^^ b.w0) ||| (a.w1 ^^^ b.w1) ||| (a.w2 ^^^ b.w2) ||| (a.w3 ^^^ b.w3)) == 0
+
+/-- The program that owns the account is SPL Token or Token-2022. -/
+@[inline] def tokenOwned (account : Fin n) : Query (Fin n) l Bool := do
+  let owner ← readOwner account
+  return either (isKey owner Ids.TOKEN) (isKey owner Ids.TOKEN_2022)
 
 /-- A token account or mint of exactly `base` bytes, or a longer one of Token-2022 whose byte 165 names it as `type_`. -/
 @[inline] def checkShape (account : Fin n) (base : UInt64) (type_ : UInt8) (err : UInt64) : Query (Fin n) l Unit := do
   let size ← Query.size account
-  let new ← keyEqConst (.owner account) Ids.TOKEN_2022
+  let new := isKey (← readOwner account) Ids.TOKEN_2022
   -- byte 0 stands in where there is no byte 165
   let named ← Query.byte account (pick (size > Ext.typeAt) Ext.typeAt 0)
-  Query.check (size == base || (new && size > Ext.typeAt && named == type_)) err
+  Query.check (either (size == base) (both new (both (size > Ext.typeAt) (named == type_)))) err
 
 /-- A CPMM pool, checked like `readPool`. A vault is a token account of the program that the pool names for that side,
 SPL Token or Token-2022, and may be longer than 165 bytes. Each side is the vault's amount less the protocol's, the
@@ -128,12 +141,8 @@ fund's and the creator's fees, which the pool holds for them. -/
   Query.check (← Query.same (.account pcVault) (.field pool Cpmm.vault1)) errVault
   Query.check (← Query.same (.owner coinVault) (.field pool Cpmm.program0)) errVault
   Query.check (← Query.same (.owner pcVault) (.field pool Cpmm.program1)) errVault
-  let coinClassic ← keyEqConst (.owner coinVault) Ids.TOKEN
-  let coinNew ← keyEqConst (.owner coinVault) Ids.TOKEN_2022
-  Query.check (coinClassic || coinNew) errVault
-  let pcClassic ← keyEqConst (.owner pcVault) Ids.TOKEN
-  let pcNew ← keyEqConst (.owner pcVault) Ids.TOKEN_2022
-  Query.check (pcClassic || pcNew) errVault
+  Query.check (← tokenOwned coinVault) errVault
+  Query.check (← tokenOwned pcVault) errVault
   checkShape coinVault Tok.accountSize Ext.account errVault
   checkShape pcVault Tok.accountSize Ext.account errVault
   Query.check ((← Query.byte coinVault Tok.state) == 1) errVault
@@ -145,16 +154,14 @@ fund's and the creator's fees, which the pool holds for them. -/
     (← Query.word pool Cpmm.fund0) (← Query.word pool Cpmm.creator0)
   let pc := netOf (← Query.word pcVault Tok.amount) (← Query.word pool Cpmm.protocol1)
     (← Query.word pool Cpmm.fund1) (← Query.word pool Cpmm.creator1)
-  Query.check (coin != 0 && pc != 0) errEmpty
-  return ⟨coin, pc, ← Query.word pool Cpmm.lpCount, supply, coin, pc⟩
+  Query.check (both (coin > 0) (pc > 0)) errEmpty
+  return ⟨coin, pc, ← Query.word pool Cpmm.lpCount, supply, coin, pc, coin, pc⟩
 
 /-- A vault of a Whirlpool: the account that the pool names, a token account of SPL Token or Token-2022, of the mint
 that the pool names for that side. -/
 @[inline] def checkVault (pool vault : Fin n) (key mint : UInt64) : Query (Fin n) l Unit := do
   Query.check (← Query.same (.account vault) (.field pool key)) errVault
-  let classic ← keyEqConst (.owner vault) Ids.TOKEN
-  let new ← keyEqConst (.owner vault) Ids.TOKEN_2022
-  Query.check (classic || new) errVault
+  Query.check (← tokenOwned vault) errVault
   checkShape vault Tok.accountSize Ext.account errVault
   Query.check ((← Query.byte vault Tok.state) == 1) errVault
   Query.check (← Query.same (.field vault 0) (.field pool mint)) errVault
@@ -179,7 +186,51 @@ protocol's fees; there are no LP tokens, so the burned share is 0. -/
   let price ← (Concentrated.ratioOfRoot rootHigh rootLow).query
   let a := heldOf (← Query.word vaultA Tok.amount) (← Query.word pool Whirl.owedA)
   let b := heldOf (← Query.word vaultB Tok.amount) (← Query.word pool Whirl.owedB)
-  return ⟨price.first, price.second, 0, 0, a, b⟩
+  let depth ← (Concentrated.depthOf (Concentrated.scaled high low)
+    (Concentrated.scaled rootHigh rootLow)).query
+  return ⟨price.first, price.second, 0, 0, a, b, depth.first, depth.second⟩
+
+/-- The LP mint of a PumpSwap pool: the one the pool names, a mint of Token-2022 of the base length, as PumpSwap makes
+them. -/
+@[inline] def readPumpLp (pool lpMint : Fin n) : Query (Fin n) l UInt64 := do
+  Query.check (← Query.same (.account lpMint) (.field pool Pump.lpMint)) errMint
+  Query.check (← keyEqConst (.owner lpMint) Ids.TOKEN_2022) errMint
+  Query.check ((← Query.size lpMint) == Tok.mintSize) errMint
+  Query.check ((← Query.byte lpMint Tok.initialized) == 1) errMint
+  Query.word lpMint Tok.supply
+
+/-- A PumpSwap pool. The first side is the base mint, the second the quote mint. The quote vault holds the protocol's
+and the creator's fees, which are not the pool's, and the pool prices with its virtual quote amount in place of them:
+the price side of the quote is the vault and the virtual amount, the reserve side the vault less the fees. The two
+differ by what the virtual amount exceeds the fees' negative, the boost, which is not below 0; `Init` takes only pools
+without one. -/
+@[inline] def readPump (pool baseVault quoteVault lpMint : Fin n) : Query (Fin n) l PoolSeen := do
+  Query.check (← keyEqConst (.owner pool) Ids.PUMPSWAP) errPool
+  Query.check ((← Query.word pool 0) == Pump.discriminator) errPool
+  checkVault pool baseVault Pump.baseVault Pump.baseMint
+  checkVault pool quoteVault Pump.quoteVault Pump.quoteMint
+  let supply ← readPumpLp pool lpMint
+  let base ← Query.word baseVault Tok.amount
+  let quote ← Query.word quoteVault Tok.amount
+  let owed ← Query.word pool Pump.protocolFees
+  let creator ← Query.word pool Pump.creatorFees
+  Query.check (both (base > 0) (both (quote > owed) (quote - owed > creator))) errEmpty
+  let held := quote - owed - creator
+  -- virtual + fees as an i128 of two words; the fees are less than the vault, so their sum is a word
+  let low ← Query.word pool Pump.virtualLow
+  let high ← Query.word pool Pump.virtualHigh
+  let boost := low + (owed + creator)
+  Query.check (high + pick (boost < low) 1 0 == 0) errStatus
+  Query.check (held + boost >= held) errPrice
+  return ⟨base, held + boost, ← Query.word pool Pump.lpCount, supply, base, held, base, held⟩
+
+/-- PumpSwap's configuration, read where a pool of the source is one of its pools: neither buying nor selling is
+stopped. It stands in the place that the pools share. -/
+@[inline] def checkConfig (needed : Bool) (config : Fin n) : Query (Fin n) l Unit :=
+  Query.branch needed (do
+    Query.check (← keyEqConst (.account config) Ids.PUMPSWAP_CONFIG) errStatus
+    Query.check ((← Query.size config) > Pump.flags) errStatus
+    Query.check ((← Query.byte config Pump.flags) &&& Pump.noSwap == 0) errStatus) (Query.pure ())
 
 /-- A Whirlpool with adaptive fees opens for swaps at the time that its `Oracle` names: before it, the root is what its
 creator set. `Init` asks for that account in the leg's fourth place; the time is written once, when the pool is made,
@@ -200,7 +251,8 @@ so no later look reads it. -/
 @[inline] def readVenue (venue : UInt64) (pool coinVault pcVault lpMint : Fin n) (time : UInt64) :
     Query (Fin n) l PoolSeen :=
   Query.branch (venue == Venue.raydiumV4) (readPool pool coinVault pcVault lpMint time) <|
-    Query.branch (venue == Venue.raydiumCpmm) (readCpmm pool coinVault pcVault lpMint time) do
+    Query.branch (venue == Venue.raydiumCpmm) (readCpmm pool coinVault pcVault lpMint time) <|
+    Query.branch (venue == Venue.pumpSwap) (readPump pool coinVault pcVault lpMint) do
       Query.check (venue == Venue.whirlpool) errVenue
       readWhirl pool coinVault pcVault
 
@@ -238,6 +290,18 @@ structure Looked where
   let burntHop ← burned q
   return ⟨spot, first, pick solPc q.coinHeld q.pcHeld, burntFirst ||| (burntHop <<< 16)⟩
 
+/-- A pool deep enough: at least `2^k` of its quote, or no minimum at `k = 0`. -/
+@[inline] def deep (depth k : UInt64) : Bool := depth >= pick (k == 0) 0 (1 <<< k)
+
+/-- The pool of a source against USDC has its least depth on the quote's side. `word` is the word at 232. -/
+@[inline] def deepPool (p : PoolSeen) (flags word : UInt64) : Bool :=
+  deep (pick (flags &&& 1 > 0) p.coinDepth p.pcDepth) (venueIn word Venue.depth)
+
+/-- Both pools of a hop have theirs: the first on its wSOL side, the second on its USDC side. -/
+@[inline] def deepHop (p q : PoolSeen) (flags word : UInt64) : Bool :=
+  ((pick (deep (pick (flags &&& 1 > 0) p.coinDepth p.pcDepth) (venueIn word Venue.depth)) 1 0 : UInt64) &&&
+    pick (deep (pick (flags &&& 2 > 0) q.coinDepth q.pcDepth) (venueIn word Venue.hopDepth)) 1 0) > 0
+
 /-- The exponent `decimals + unit` of a price, within a power of ten that fits a word. -/
 @[inline] def exponentOf (dec ub : UInt64) : UInt64 := dec + ub - 128
 @[inline] def exponentFits (dec ub : UInt64) : Bool := unitFits ub && dec <= 18 && dec + ub >= 128 && dec + ub <= 128 + MAX_EXP
@@ -266,41 +330,46 @@ structure Bound where
   poolA : Pubkey
   poolB : Pubkey
   look : Looked
-  (venue hopVenue : UInt64)
+  (venue hopVenue depth hopDepth : UInt64)
 
-/-- The unit byte and the two venues of the data of `Init` and `InitHop`. -/
+/-- The unit byte, the two venues and the two least depths of the data of `Init` and `InitHop`. -/
 structure Head where
-  (unit venue hopVenue : UInt64)
+  (unit venue hopVenue depth hopDepth : UInt64)
 
 @[inline] def initData : Query (Fin n) 24 (Head × Params) := do
   Query.check ((← Query.ixLen) == 24) errData
   let head ← Query.arg 0
-  Query.check (head >>> 32 == 0) errData
+  Query.check (head >>> 48 == 0) errData
+  Query.check (both ((head >>> 32) &&& 0xFF < 64) ((head >>> 40) &&& 0xFF < 64)) errParams
   let params : Params := ⟨← Query.arg 8, ← Query.arg 16⟩
   Query.check (paramsFit params) errParams
-  return (⟨(head >>> 8) &&& 0xFF, (head >>> 16) &&& 0xFF, (head >>> 24) &&& 0xFF⟩, params)
+  return (⟨(head >>> 8) &&& 0xFF, (head >>> 16) &&& 0xFF, (head >>> 24) &&& 0xFF, (head >>> 32) &&& 0xFF,
+    (head >>> 40) &&& 0xFF⟩, params)
 
 /-- The unit byte as `unit + 128`. -/
 @[inline] def biasedWord (byte : UInt64) : UInt64 := (byte ^^^ 0x80) &&& 0xFF
 
-/-- The decimals of the two sides of a pool: words of an AMM v4 pool, bytes of a CPMM pool. A Whirlpool holds none: its
-base's are `base`, its quote's `quote`, and `baseSecond` says which side is which. -/
+/-- The decimals of the two sides of a pool: words of an AMM v4 pool, bytes of a CPMM pool. A Whirlpool and a PumpSwap
+pool hold none: the base's are `base`, the quote's `quote`, and `baseSecond` says which side is which. The CPMM bytes
+are asked of a CPMM pool only; a PumpSwap pool ends before them. -/
 @[inline] def decimalsOf (venue : UInt64) (pool : Fin n) (baseSecond : Bool) (base quote : UInt64) :
     Query (Fin n) l (UInt64 × UInt64) := do
   let coin ← Query.word pool Pool.coinDec
   let pc ← Query.word pool Pool.pcDec
-  let first ← Query.byte pool Cpmm.dec0
-  let second ← Query.byte pool Cpmm.dec1
   let cpmm := venue == Venue.raydiumCpmm
-  let whirl := venue == Venue.whirlpool
-  return (pick whirl (pick baseSecond quote base) (pick cpmm first.toUInt64 coin),
-    pick whirl (pick baseSecond base quote) (pick cpmm second.toUInt64 pc))
+  let first ← Query.byte pool (pick cpmm Cpmm.dec0 0)
+  let second ← Query.byte pool (pick cpmm Cpmm.dec1 0)
+  let mints := venue == Venue.whirlpool || venue == Venue.pumpSwap
+  return (pick mints (pick baseSecond quote base) (pick cpmm first.toUInt64 coin),
+    pick mints (pick baseSecond base quote) (pick cpmm second.toUInt64 pc))
 
 /-- Where a pool of a venue holds the mint of its first and of its second side. -/
 @[inline] def firstMintAt (venue : UInt64) : UInt64 :=
-  pick (venue == Venue.whirlpool) Whirl.mintA (pick (venue == Venue.raydiumCpmm) Cpmm.mint0 Pool.coinMint)
+  pick (venue == Venue.pumpSwap) Pump.baseMint
+    (pick (venue == Venue.whirlpool) Whirl.mintA (pick (venue == Venue.raydiumCpmm) Cpmm.mint0 Pool.coinMint))
 @[inline] def secondMintAt (venue : UInt64) : UInt64 :=
-  pick (venue == Venue.whirlpool) Whirl.mintB (pick (venue == Venue.raydiumCpmm) Cpmm.mint1 Pool.pcMint)
+  pick (venue == Venue.pumpSwap) Pump.quoteMint
+    (pick (venue == Venue.whirlpool) Whirl.mintB (pick (venue == Venue.raydiumCpmm) Cpmm.mint1 Pool.pcMint))
 
 /-! ### The extensions of a Token-2022 mint
 
@@ -337,15 +406,14 @@ not compile, so a mint with more entries is refused. -/
   -- no delegate, and one more step leaves the walk where it stands
   Query.check (w != PASSED && more == w) errMint
 
-/-- The base mint is initialized and is a mint of SPL Token, 82 bytes; beside a CPMM pool or a Whirlpool it may be one
-of Token-2022. -/
+/-- The base mint is initialized and is a mint of SPL Token, 82 bytes; beside a CPMM or PumpSwap pool or a Whirlpool it
+may be one of Token-2022. `cpmm` is set for the two venues whose price is read from vaults. -/
 @[inline] def checkBaseMint (cpmm whirl : Bool) (mint : Fin n) : Query (Fin n) l Unit := do
-  let classic ← keyEqConst (.owner mint) Ids.TOKEN
-  let new ← keyEqConst (.owner mint) Ids.TOKEN_2022
-  Query.check (classic || ((cpmm || whirl) && new)) errMint
+  let owner ← readOwner mint
+  Query.check (either (isKey owner Ids.TOKEN) (both (either cpmm whirl) (isKey owner Ids.TOKEN_2022))) errMint
   checkShape mint Tok.mintSize Ext.mint errMint
   Query.check ((← Query.byte mint Tok.initialized) == 1) errMint
-  -- The price of a CPMM pool is a ratio of vault balances: an issuer who can take from a vault could set it. The mint
+  -- The price of a CPMM or PumpSwap pool is a ratio of vault balances: an issuer who can take from a vault could set it. The mint
   -- beside a Raydium AMM v4 pool has the base length, and a Whirlpool's price is stored, not read from its vaults.
   Query.branch cpmm (checkNoDelegate mint) (Query.pure ())
 
@@ -353,9 +421,13 @@ of Token-2022. -/
 @[inline] def readInit (time : UInt64) : Query (Fin 7) 24 (Bound × PoolSeen) := do
   let (head, params) ← initData
   let unitByte := head.unit
-  Query.check (head.hopVenue == 0) errData
+  Query.check (both (head.hopVenue == 0) (head.hopDepth == 0)) errData
   let p ← readVenue head.venue 1 2 3 4 time
   checkOpen (head.venue == Venue.whirlpool) 1 4 time
+  let pump := head.venue == Venue.pumpSwap
+  checkConfig pump 5
+  -- no boost: what prices the pool is what it holds
+  Query.check (implies pump (p.pc == p.pcHeld)) errStatus
   let cpmm := head.venue == Venue.raydiumCpmm
   let coinAt := firstMintAt head.venue
   let pcAt := secondMintAt head.venue
@@ -364,8 +436,9 @@ of Token-2022. -/
   let coinUsdc ← pubkeyFieldEqConst 1 coinAt Ids.USDC
   let pcUsdc ← pubkeyFieldEqConst 1 pcAt Ids.USDC
   Query.check ((isCoin && pcUsdc) || (isPc && coinUsdc)) errPair
-  checkBaseMint cpmm (head.venue == Venue.whirlpool) 6
-  Query.check (!cpmm || (← Query.same (.owner 6) (.field 1 (pick isPc Cpmm.program1 Cpmm.program0)))) errMint
+  checkBaseMint (either cpmm pump) (head.venue == Venue.whirlpool) 6
+  -- the offset is 0 where no CPMM pool names a program there
+  Query.check (!cpmm || (← Query.same (.owner 6) (.field 1 (pick cpmm (pick isPc Cpmm.program1 Cpmm.program0) 0)))) errMint
   let baseDec := (← Query.byte 6 Tok.decimals).toUInt64
   let (coinDec, pcDec) ← decimalsOf head.venue 1 isPc baseDec 6
   let dec := pick isPc pcDec coinDec
@@ -373,7 +446,7 @@ of Token-2022. -/
   Query.check (baseDec == dec) errMint
   Query.check (exponentFits dec (biasedWord unitByte)) errParams
   return (⟨unitByte, kindPool.toUInt64, pick isPc 1 0, dec, params, ← readKey 6, ← readKey 1, ⟨0, 0, 0, 0⟩,
-    ⟨0, 0, 0, 0⟩, head.venue, 0⟩, p)
+    ⟨0, 0, 0, 0⟩, head.venue, 0, head.depth, 0⟩, p)
 
 /-- Accounts 1 to 4 are the places of the pool against wSOL, 5 to 8 those of the wSOL / USDC pool, 10 the base mint. -/
 @[inline] def readInitHop (time : UInt64) : Query (Fin 11) 24 (Bound × PoolSeen × PoolSeen) := do
@@ -383,6 +456,13 @@ of Token-2022. -/
   let q ← readVenue head.hopVenue 5 6 7 8 time
   checkOpen (head.venue == Venue.whirlpool) 1 4 time
   checkOpen (head.hopVenue == Venue.whirlpool) 5 8 time
+  let pump := head.venue == Venue.pumpSwap
+  let hopPump := head.hopVenue == Venue.pumpSwap
+  -- beside a PumpSwap pool the other pool is a Whirlpool: one transaction has room for no other pair
+  Query.check (both (implies pump (head.hopVenue == Venue.whirlpool))
+    (implies hopPump (head.venue == Venue.whirlpool))) errVenue
+  checkConfig (either pump hopPump) 9
+  Query.check (both (implies pump (p.pc == p.pcHeld)) (implies hopPump (q.pc == q.pcHeld))) errStatus
   let cpmm := head.venue == Venue.raydiumCpmm
   let coinAt := firstMintAt head.venue
   let pcAt := secondMintAt head.venue
@@ -400,8 +480,8 @@ of Token-2022. -/
   let usdcIsCoin ← pubkeyFieldEqConst 5 hopCoinAt Ids.USDC
   let usdcIsPc ← pubkeyFieldEqConst 5 hopPcAt Ids.USDC
   Query.check ((solIsCoin && usdcIsPc) || (solIsPc && usdcIsCoin)) errPair
-  checkBaseMint cpmm (head.venue == Venue.whirlpool) 10
-  Query.check (!cpmm || (← Query.same (.owner 10) (.field 1 (pick isPc Cpmm.program1 Cpmm.program0)))) errMint
+  checkBaseMint (either cpmm pump) (head.venue == Venue.whirlpool) 10
+  Query.check (!cpmm || (← Query.same (.owner 10) (.field 1 (pick cpmm (pick isPc Cpmm.program1 Cpmm.program0) 0)))) errMint
   let baseDec := (← Query.byte 10 Tok.decimals).toUInt64
   let (coinDec, pcDec) ← decimalsOf head.venue 1 isPc baseDec 9
   let dec := pick isPc pcDec coinDec
@@ -411,7 +491,8 @@ of Token-2022. -/
   Query.check (baseDec == dec) errMint
   Query.check (exponentFits dec (biasedWord unitByte)) errParams
   let flags := pick isPc 1 0 ||| pick solIsPc 2 0
-  return (⟨unitByte, kindHop.toUInt64, flags, dec, params, ← readKey 10, ← readKey 1, ← readKey 5, ⟨0, 0, 0, 0⟩, head.venue, head.hopVenue⟩, p, q)
+  return (⟨unitByte, kindHop.toUInt64, flags, dec, params, ← readKey 10, ← readKey 1, ← readKey 5, ⟨0, 0, 0, 0⟩, head.venue, head.hopVenue, head.depth,
+    head.hopDepth⟩, p, q)
 
 /-- The words of a new account. The first look is `M` and the pending look; nothing is published. The account was
     created for this instruction, so every other byte is zero. -/
@@ -430,7 +511,7 @@ of Token-2022. -/
   Writes.put Off.counts b.params.counts <|
   putPubkey Off.sourceA b.poolA <|
   putPubkey Off.sourceB b.poolB <|
-  Writes.put Venue.word (withVenues b.unitByte b.venue b.hopVenue) <|
+  Writes.put Venue.word (withVenues b.unitByte b.venue b.hopVenue b.depth b.hopDepth) <|
   Writes.put Off.reserve b.look.reserve <|
   Writes.put Off.hopReserve b.look.hopReserve <|
   Writes.put Off.burned b.look.burnedBps <|
@@ -445,7 +526,7 @@ of Token-2022. -/
 
 /-! The specs ask what the smallest of the venues needs; each reader asks for its own exact sizes. -/
 
-@[inline] def poolSpec : AccountSpec (Fin n) := { minSize := Cpmm.size, errSize := errPool }
+@[inline] def poolSpec : AccountSpec (Fin n) := { minSize := Pump.minSize, errSize := errPool }
 @[inline] def vaultSpec : AccountSpec (Fin n) := { minSize := Tok.accountSize, errSize := errVault }
 @[inline] def baseMintSpec : AccountSpec (Fin n) := { minSize := Tok.mintSize, errSize := errMint }
 
@@ -455,6 +536,7 @@ of Token-2022. -/
   read := readInit time
   compute := fun (b, p) _ => do
     let look ← lookPool p b.flags (exponentOf b.dec (biasedWord b.unitByte))
+    Query.Scalar.require (deepPool p b.flags (withVenues 0 0 0 b.depth b.hopDepth)) errDepth
     Query.Scalar.require (priceFits look.spot) errPrice
     return { b with look := look }
   fields := fun _ _ _ b => initWrites slot time b
@@ -467,6 +549,7 @@ of Token-2022. -/
   read := readInitHop time
   compute := fun (b, p, q) _ => do
     let look ← lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))
+    Query.Scalar.require (deepHop p q b.flags (withVenues 0 0 0 b.depth b.hopDepth)) errDepth
     Query.Scalar.require (priceFits look.spot) errPrice
     return { b with look := look }
   fields := fun _ _ _ b => initWrites slot time b
@@ -577,6 +660,7 @@ structure Step where
   Query.check (← Query.same (.account 1) (.field 0 Off.sourceA)) errPool
   let venues ← Query.word 0 Venue.word
   let p ← readVenue (venueIn venues Venue.first) 1 2 3 4 time
+  checkConfig (venueIn venues Venue.first == Venue.pumpSwap) 5
   return (← readState, p)
 
 @[inline] def readRefreshHop (time : UInt64) : Query (Fin 10) 1 (State × PoolSeen × PoolSeen) := do
@@ -586,6 +670,7 @@ structure Step where
   let venues ← Query.word 0 Venue.word
   let p ← readVenue (venueIn venues Venue.first) 1 2 3 4 time
   let q ← readVenue (venueIn venues Venue.second) 5 6 7 8 time
+  checkConfig (either (venueIn venues Venue.first == Venue.pumpSwap) (venueIn venues Venue.second == Venue.pumpSwap)) 9
   return (← readState, p, q)
 
 /-- The exponent of an account that `Init` wrote. -/
@@ -597,6 +682,7 @@ structure Step where
   read := readRefresh time
   compute := fun (s, p) slot => do
     let x ← lookPool p ((s.state >>> 8) &&& 0xFF) (exponentIn s)
+    Query.Scalar.require (deepPool p ((s.state >>> 8) &&& 0xFF) s.unitWord) errDepth
     step s x slot time
   fields := fun _ _ _ r => stepWrites r
   event := fun _ slot r => ⟨2, r.mark, r.price, r.state, slot⟩
@@ -608,6 +694,7 @@ structure Step where
   read := readRefreshHop time
   compute := fun (s, p, q) slot => do
     let x ← lookHop p q ((s.state >>> 8) &&& 0xFF) (exponentIn s)
+    Query.Scalar.require (deepHop p q ((s.state >>> 8) &&& 0xFF) s.unitWord) errDepth
     step s x slot time
   fields := fun _ _ _ r => stepWrites r
   event := fun _ slot r => ⟨3, r.mark, r.price, r.state, slot⟩

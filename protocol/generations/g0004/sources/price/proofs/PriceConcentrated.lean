@@ -373,11 +373,13 @@ theorem ratioOf_is {m e : UInt64} {num den : Nat} (big : 2 ^ 62 ≤ m.toNat) (sm
       rw [power]
       exact Nat.pow_lt_pow_right (by decide) (by omega)
 
+theorem both_and (a b : Bool) : both a b = (a && b) := by cases a <;> cases b <;> decide
+
 /-! ### The two functions -/
 
 /-- The word with the highest bits, the one below it and the places that are missing above, for either size of a value. -/
 theorem sides {hi lo : UInt64} (some_ : stored hi lo ≠ 0) :
-    ∃ top low : UInt64, ∃ y : Nat, pick (hi != 0) hi lo = top ∧ pick (hi != 0) lo 0 = low ∧ top ≠ 0 ∧
+    ∃ top low : UInt64, ∃ y : Nat, pick (decide (hi > 0)) hi lo = top ∧ pick (decide (hi > 0)) lo 0 = low ∧ top ≠ 0 ∧
       stored top low * 2 ^ (lead top).toNat = stored hi lo * 2 ^ y ∧
       (hi ≠ 0 → y = (lead top).toNat) ∧ (hi = 0 → y = (lead top).toNat + 64) := by
   by_cases zero : hi = 0
@@ -388,7 +390,7 @@ theorem sides {hi lo : UInt64} (some_ : stored hi lo ≠ 0) :
       exact some_ rfl
     · unfold stored
       rw [UInt64.toNat_zero, Nat.zero_mul, Nat.zero_add, Nat.add_zero, Nat.pow_add, Nat.mul_right_comm, Nat.mul_assoc]
-  · have big : (hi != 0) = true := bne_iff_ne.mpr zero
+  · have big : decide (hi > 0) = true := decide_eq_true (UInt64.pos_iff_ne_zero.mpr zero)
     rw [big]
     exact ⟨hi, lo, (lead hi).toNat, rfl, rfl, zero, rfl, fun _ => rfl, fun no => absurd no zero⟩
 
@@ -424,18 +426,18 @@ theorem length_is {x y b : Nat} (low : 2 ^ 127 ≤ x * 2 ^ y) (up : x * 2 ^ y < 
 
 /-- The range check of a square root, in numbers. -/
 theorem root_range (hi lo : UInt64) :
-    (decide (pick (hi != 0) hi 0 < 0x100000000) && decide (pick (hi != 0) 0x100000000 lo ≥ 0x100000000)) = true ↔
+    (decide (pick (decide (hi > 0)) hi 0 < 0x100000000) && decide (pick (decide (hi > 0)) 0x100000000 lo ≥ 0x100000000)) = true ↔
       2 ^ 32 ≤ stored hi lo ∧ stored hi lo < 2 ^ 96 := by
   have word := lo.toNat_lt
   have limit : (0x100000000 : UInt64).toNat = 2 ^ 32 := by decide
   by_cases zero : hi = 0
   · subst zero
     have none_ : decide ((0 : UInt64) < 0x100000000) = true := by decide
-    rw [show ((0 : UInt64) != 0) = false from rfl, pick_false, pick_false, none_]
+    rw [show decide ((0 : UInt64) > 0) = false from by decide, pick_false, pick_false, none_]
     unfold stored
     rw [Bool.true_and, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le, limit, UInt64.toNat_zero]
     omega
-  · have big : (hi != 0) = true := bne_iff_ne.mpr zero
+  · have big : decide (hi > 0) = true := decide_eq_true (UInt64.pos_iff_ne_zero.mpr zero)
     have pos : 0 < hi.toNat := Nat.pos_of_ne_zero fun none_ => zero (UInt64.toNat_inj.mp none_)
     have whole : decide ((0x100000000 : UInt64) ≥ 0x100000000) = true := by decide
     rw [big, pick_true, pick_true, whole]
@@ -444,7 +446,7 @@ theorem root_range (hi lo : UInt64) :
     omega
 
 /-- The range check of a bin's price, in numbers. -/
-theorem bin_range (hi lo : UInt64) : decide (pick (hi != 0) 2 lo ≥ 2) = true ↔ 2 ≤ stored hi lo := by
+theorem bin_range (hi lo : UInt64) : decide (pick (decide (hi > 0)) 2 lo ≥ 2) = true ↔ 2 ≤ stored hi lo := by
   have two : (2 : UInt64).toNat = 2 := rfl
   by_cases zero : hi = 0
   · subst zero
@@ -452,7 +454,7 @@ theorem bin_range (hi lo : UInt64) : decide (pick (hi != 0) 2 lo ≥ 2) = true �
     unfold stored
     rw [decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le, two, UInt64.toNat_zero]
     omega
-  · have big : (hi != 0) = true := bne_iff_ne.mpr zero
+  · have big : decide (hi > 0) = true := decide_eq_true (UInt64.pos_iff_ne_zero.mpr zero)
     have pos : 0 < hi.toNat := Nat.pos_of_ne_zero fun none_ => zero (UInt64.toNat_inj.mp none_)
     rw [big]
     unfold stored
@@ -495,20 +497,20 @@ theorem root_is {hi lo : UInt64} (least : 2 ^ 32 ≤ stored hi lo) (most : store
   have small := (length_is low127 up128 (b := 32)).1 least
   have from_ := (length_is low127 up128 (b := 96)).2 most
   have word := hi_zero (hi := hi) (lo := lo)
-  have exponent : (pick (hi != 0) (z + z - 64) (z + z + 64)).toNat + 64 = 2 * y := by
+  have exponent : (pick (decide (hi > 0)) (z + z - 64) (z + z + 64)).toNat + 64 = 2 * y := by
     have twice : (z + z).toNat = 2 * z.toNat := by
       rw [UInt64.toNat_add]
       omega
     have sixty : (64 : UInt64).toNat = 64 := rfl
     by_cases zero : hi = 0
     · have at_ := short zero
-      rw [show (hi != 0) = false from bne_eq_false_iff_eq.mpr zero, pick_false, UInt64.toNat_add, twice, sixty]
+      rw [show decide (hi > 0) = false from decide_eq_false (by rw [zero]; decide), pick_false, UInt64.toNat_add, twice, sixty]
       omega
     · have at_ := large zero
-      rw [show (hi != 0) = true from bne_iff_ne.mpr zero, pick_true,
+      rw [show decide (hi > 0) = true from decide_eq_true (UInt64.pos_iff_ne_zero.mpr zero), pick_true,
         UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [twice, sixty]; omega)), twice, sixty]
       omega
-  generalize pick (hi != 0) (z + z - 64) (z + z + 64) = e at *
+  generalize pick (decide (hi > 0)) (z + z - 64) (z + z + 64) = e at *
   have square : (DslArithU128.mulHi64 s s).toNat = s.toNat * s.toNat / 2 ^ 64 := DslArithU128.mulHi64_toNat s s
   have mLow := Nat.div_mul_le_self (s.toNat * s.toNat) (2 ^ 64)
   have mUp := Nat.lt_div_mul_add (a := s.toNat * s.toNat) (b := 2 ^ 64) (by decide)
@@ -536,7 +538,7 @@ theorem root_is {hi lo : UInt64} (least : 2 ^ 32 ≤ stored hi lo) (most : store
       refine Nat.lt_of_not_le fun more => ?_
       have := Nat.pow_le_pow_left more 2
       omega
-  refine ⟨r, Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ((root_range hi lo).mpr ⟨least, most⟩),
+  refine ⟨r, Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr (by rw [both_and]; exact (root_range hi lo).mpr ⟨least, most⟩),
     Scalar.eval_ok_bind.mpr ⟨_, rfl, ok⟩⟩, ⟨fun from_ => above ?_, fun less => below ?_⟩, fun from_ less => room ?_ ?_⟩
   · have := half.1 (sq.1 from_)
     omega
@@ -550,13 +552,13 @@ theorem root_is {hi lo : UInt64} (least : 2 ^ 32 ≤ stored hi lo) (most : store
 /-- Every other root is refused. -/
 theorem root_refused {hi lo : UInt64} (outside : stored hi lo < 2 ^ 32 ∨ 2 ^ 96 ≤ stored hi lo) :
     (ratioOfRoot hi lo).eval = .error errPrice := by
-  have no : (decide (pick (hi != 0) hi 0 < 0x100000000) && decide (pick (hi != 0) 0x100000000 lo ≥ 0x100000000)) = false :=
+  have no : (decide (pick (decide (hi > 0)) hi 0 < 0x100000000) && decide (pick (decide (hi > 0)) 0x100000000 lo ≥ 0x100000000)) = false :=
     Bool.eq_false_iff.mpr fun yes => by
       have := (root_range hi lo).mp yes
       omega
   unfold ratioOfRoot
   dsimp only
-  rw [no]
+  rw [both_and, no]
   rfl
 
 /-- **From a bin's price.** Every value from 2 up gives a ratio, and it is that of the exact price `value / 2^64`, with the
@@ -577,14 +579,14 @@ theorem bin_is {hi lo : UInt64} (least : 2 ≤ stored hi lo) :
   have low127 : 2 ^ 127 ≤ stored hi lo * 2 ^ y := by omega
   have up128 : stored hi lo * 2 ^ y < 2 ^ 128 := by omega
   have small := (length_is low127 up128 (b := 1)).1 least
-  have exponent : (pick (hi != 0) z (z + 64)).toNat = y := by
+  have exponent : (pick (decide (hi > 0)) z (z + 64)).toNat = y := by
     by_cases zero : hi = 0
     · have at_ := short zero
       have sixty : (64 : UInt64).toNat = 64 := rfl
-      rw [show (hi != 0) = false from bne_eq_false_iff_eq.mpr zero, pick_false, UInt64.toNat_add, sixty]
+      rw [show decide (hi > 0) = false from decide_eq_false (by rw [zero]; decide), pick_false, UInt64.toNat_add, sixty]
       omega
-    · rw [show (hi != 0) = true from bne_iff_ne.mpr zero, pick_true, large zero]
-  generalize pick (hi != 0) z (z + 64) = e at *
+    · rw [show decide (hi > 0) = true from decide_eq_true (UInt64.pos_iff_ne_zero.mpr zero), pick_true, large zero]
+  generalize pick (decide (hi > 0)) z (z + 64) = e at *
   subst exponent
   have half := length_is low127 up128 (b := 64)
   have ends := length_is low127 up128 (b := 12)
@@ -605,7 +607,7 @@ theorem bin_is {hi lo : UInt64} (least : 2 ≤ stored hi lo) :
 
 /-- 0 and 1 are refused. -/
 theorem bin_refused {hi lo : UInt64} (outside : stored hi lo < 2) : (ratioOfBin hi lo).eval = .error errPrice := by
-  have no : decide (pick (hi != 0) 2 lo ≥ 2) = false := Bool.eq_false_iff.mpr fun yes => by
+  have no : decide (pick (decide (hi > 0)) 2 lo ≥ 2) = false := Bool.eq_false_iff.mpr fun yes => by
     have := (bin_range hi lo).mp yes
     omega
   unfold ratioOfBin
@@ -616,7 +618,7 @@ theorem bin_refused {hi lo : UInt64} (outside : stored hi lo < 2) : (ratioOfBin 
 /-! ### In the look -/
 
 /-- The ratio where the two reserves of a pool stand, with no LP count. -/
-def seen (r : Ratio) : PoolSeen := ⟨r.first, r.second, 0, 0, 0, 0⟩
+def seen (r : Ratio) : PoolSeen := ⟨r.first, r.second, 0, 0, 0, 0, 0, 0⟩
 
 /-- `quote / base` is within `2^-51` of `num / den`, on either side. An exact ratio, such as that of two reserves, is
 within it as well. -/

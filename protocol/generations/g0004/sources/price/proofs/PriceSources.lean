@@ -16,6 +16,18 @@ open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 namespace PerpUpG0004.PriceSources
 open PerpUpG0004.Price PerpUpG0004.PriceRuns PerpUpG0004.PriceStep
 
+/-! The conditions that the program joins without a branch. -/
+
+theorem either_is (a b : Bool) : either a b = (a || b) := by cases a <;> cases b <;> decide
+theorem both_is (a b : Bool) : both a b = (a && b) := by cases a <;> cases b <;> decide
+theorem implies_is (a b : Bool) : PerpUpG0004.Price.implies a b = (!a || b) := by cases a <;> cases b <;> decide
+
+theorem isKey_is (a b : Pubkey) : isKey a b = decide (a = b) := by
+  obtain ⟨a0, a1, a2, a3⟩ := a
+  obtain ⟨b0, b1, b2, b3⟩ := b
+  rw [Bool.eq_iff_iff]
+  simp [isKey, UInt64.or_eq_zero_iff, UInt64.xor_eq_zero_iff, and_assoc]
+
 /-- The account at `pool` is a Raydium AMM v4 pool that swaps and keeps no orders. The three accounts are its own: its
 two vaults, which are initialized token accounts of its two mints, not frozen, and its LP mint. `p` is what the program
 takes from them: of each vault the amount less what the pool owes to Raydium, which is above zero, and the two counts of
@@ -45,6 +57,8 @@ structure PoolIs {n : Nat} (x : Inputs (Fin n)) (pool coinVault pcVault lpMint :
     byteArrayReadU64 (x.acct pcVault).data 64 - byteArrayReadU64 (x.acct pool).data 200,
     byteArrayReadU64 (x.acct pool).data 720, byteArrayReadU64 (x.acct lpMint).data 36,
     byteArrayReadU64 (x.acct coinVault).data 64 - byteArrayReadU64 (x.acct pool).data 192,
+    byteArrayReadU64 (x.acct pcVault).data 64 - byteArrayReadU64 (x.acct pool).data 200,
+    byteArrayReadU64 (x.acct coinVault).data 64 - byteArrayReadU64 (x.acct pool).data 192,
     byteArrayReadU64 (x.acct pcVault).data 64 - byteArrayReadU64 (x.acct pool).data 200⟩
 
 theorem readPool_ok {n l : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpMint : Fin n} {time : UInt64}
@@ -64,11 +78,12 @@ def Shaped {n : Nat} (x : Inputs (Fin n)) (account : Fin n) (base : UInt64) (typ
 theorem checkShape_ok {n l : Nat} {x : Inputs (Fin n)} {account : Fin n} {base err : UInt64} {type_ : UInt8} {u : Unit}
     (h : (checkShape (l := l) account base type_ err).eval x = .ok u) : Shaped x account base type_ := by
   unfold checkShape at h
-  query_ok [keyEqConst, Query.size] at h
-  rcases (by simpa [Ext.typeAt] using h :
-      UInt64.ofNat (x.acct account).data.size = base ∨ _) with exact | ⟨⟨new, longer⟩, named⟩
+  query_ok [readOwner, Query.size] at h
+  simp only [either_is, both_is, isKey_is, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  rcases h with exact | ⟨new, longer, named⟩
   · exact .inl exact
-  · exact .inr ⟨new, longer, by simpa [pick, longer] using named⟩
+  · have past : UInt64.ofNat (x.acct account).data.size > 165 := by simpa [Ext.typeAt] using longer
+    exact .inr ⟨new, past, by simpa [pick, past, Ext.typeAt] using named⟩
 
 /-- The account at `pool` is a Raydium CPMM pool whose swaps are allowed and open. The three accounts are its own: its
 two vaults, which are initialized token accounts of its two mints, not frozen, each of the token program that the pool
@@ -108,17 +123,29 @@ structure CpmmIs {n : Nat} (x : Inputs (Fin n)) (pool coinVault pcVault lpMint :
     netOf (byteArrayReadU64 (x.acct coinVault).data 64) (byteArrayReadU64 (x.acct pool).data 341)
       (byteArrayReadU64 (x.acct pool).data 357) (byteArrayReadU64 (x.acct pool).data 397),
     netOf (byteArrayReadU64 (x.acct pcVault).data 64) (byteArrayReadU64 (x.acct pool).data 349)
+      (byteArrayReadU64 (x.acct pool).data 365) (byteArrayReadU64 (x.acct pool).data 405),
+    netOf (byteArrayReadU64 (x.acct coinVault).data 64) (byteArrayReadU64 (x.acct pool).data 341)
+      (byteArrayReadU64 (x.acct pool).data 357) (byteArrayReadU64 (x.acct pool).data 397),
+    netOf (byteArrayReadU64 (x.acct pcVault).data 64) (byteArrayReadU64 (x.acct pool).data 349)
       (byteArrayReadU64 (x.acct pool).data 365) (byteArrayReadU64 (x.acct pool).data 405)⟩
+
+theorem tokenOwned_ok {n l : Nat} {x : Inputs (Fin n)} {account : Fin n} {yes : Bool}
+    (h : (tokenOwned (l := l) account).eval x = .ok yes) (is : yes = true) :
+    (x.acct account).owner = Ids.TOKEN ∨ (x.acct account).owner = Ids.TOKEN_2022 := by
+  unfold tokenOwned at h
+  query_ok [readOwner] at h
+  simpa [← h, either_is, isKey_is] using is
 
 theorem readCpmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpMint : Fin n} {time : UInt64}
     {p : PoolSeen} (h : (readCpmm (l := l) pool coinVault pcVault lpMint time).eval x = .ok p) :
     CpmmIs x pool coinVault pcVault lpMint time p := by
   unfold readCpmm readLp at h
+  simp only [both_is] at h
   query_ok [keyEqConst, Query.size] at h
-  obtain ⟨h1, s1, d, ⟨st, op⟩, k1, k2, o1, o2, t1, t2, h3, h4, v1, v2, m1, m2, _, ⟨lk, lo, _, ls, rfl⟩, ⟨c1, c2⟩,
-    same⟩ := h
-  exact ⟨h1, s1, d, st, op, k1, k2, o1, o2, t1, t2, v1, v2, checkShape_ok h3, checkShape_ok h4, m1, m2, lk, lo, ls,
-    c1, c2, same.symm⟩
+  obtain ⟨h1, s1, d, ⟨st, op⟩, k1, k2, o1, o2, _, e1, y1, _, e2, y2, h3, h4, v1, v2, m1, m2, _, ⟨lk, lo, _, ls, rfl⟩,
+    ⟨c1, c2⟩, same⟩ := h
+  exact ⟨h1, s1, d, st, op, k1, k2, o1, o2, tokenOwned_ok e1 y1, tokenOwned_ok e2 y2, v1, v2, checkShape_ok h3,
+    checkShape_ok h4, m1, m2, lk, lo, ls, UInt64.pos_iff_ne_zero.mp c1, UInt64.pos_iff_ne_zero.mp c2, same.symm⟩
 
 /-- A vault of a Whirlpool: the account that the pool names at `key`, an initialized token account, not frozen, of the
 mint that the pool names at `mint`. -/
@@ -132,9 +159,9 @@ structure VaultIs {n : Nat} (x : Inputs (Fin n)) (pool vault : Fin n) (key mint 
 theorem checkVault_ok {n l : Nat} {x : Inputs (Fin n)} {pool vault : Fin n} {key mint : UInt64} {u : Unit}
     (h : (checkVault (l := l) pool vault key mint).eval x = .ok u) : VaultIs x pool vault key.toNat mint.toNat := by
   unfold checkVault at h
-  query_ok [keyEqConst, Query.size] at h
-  obtain ⟨is, token, shape, state, of⟩ := h
-  exact ⟨is, token, checkShape_ok shape, state, of⟩
+  query_ok [Query.size] at h
+  obtain ⟨is, _, owned, token, shape, state, of⟩ := h
+  exact ⟨is, tokenOwned_ok owned token, checkShape_ok shape, state, of⟩
 
 /-- The account at `pool` is an Orca Whirlpool with active liquidity, and the two vaults are its own. `p` is the ratio
 of its stored root (`Concentrated.ratioOfRoot`) with what the vaults hold less the protocol's fees. -/
@@ -145,38 +172,127 @@ structure WhirlIs {n : Nat} (x : Inputs (Fin n)) (pool vaultA vaultB : Fin n) (p
   liquidity : byteArrayReadU64 (x.acct pool).data 49 ||| byteArrayReadU64 (x.acct pool).data 57 ≠ 0
   a : VaultIs x pool vaultA 133 101
   b : VaultIs x pool vaultB 213 181
-  seen : ∃ r, (Concentrated.ratioOfRoot (byteArrayReadU64 (x.acct pool).data 73)
+  seen : ∃ r v, (Concentrated.ratioOfRoot (byteArrayReadU64 (x.acct pool).data 73)
       (byteArrayReadU64 (x.acct pool).data 65)).eval = .ok r ∧
+    (Concentrated.depthOf
+      (Concentrated.scaled (byteArrayReadU64 (x.acct pool).data 57) (byteArrayReadU64 (x.acct pool).data 49))
+      (Concentrated.scaled (byteArrayReadU64 (x.acct pool).data 73) (byteArrayReadU64 (x.acct pool).data 65))).eval
+      = .ok v ∧
     p = ⟨r.first, r.second, 0, 0,
       heldOf (byteArrayReadU64 (x.acct vaultA).data 64) (byteArrayReadU64 (x.acct pool).data 85),
-      heldOf (byteArrayReadU64 (x.acct vaultB).data 64) (byteArrayReadU64 (x.acct pool).data 93)⟩
+      heldOf (byteArrayReadU64 (x.acct vaultB).data 64) (byteArrayReadU64 (x.acct pool).data 93),
+      v.first, v.second⟩
 
 theorem readWhirl_ok {n l : Nat} {x : Inputs (Fin n)} {pool vaultA vaultB : Fin n} {p : PoolSeen}
     (h : (readWhirl (l := l) pool vaultA vaultB).eval x = .ok p) : WhirlIs x pool vaultA vaultB p := by
   unfold readWhirl at h
   query_ok [keyEqConst, Query.size] at h
-  obtain ⟨o, s, d, liquid, a, b, price, priced, rfl⟩ := h
-  exact ⟨o, s, d, liquid, checkVault_ok a, checkVault_ok b, price, priced, rfl⟩
+  obtain ⟨o, s, d, liquid, a, b, price, priced, depth, deeped, rfl⟩ := h
+  exact ⟨o, s, d, liquid, checkVault_ok a, checkVault_ok b, price, depth, priced, deeped, rfl⟩
+
+/-- What the virtual quote amount and the fees of a PumpSwap pool add up to: the amount that prices the pool beyond
+what its quote vault holds for it. The program refuses a pool where this is not a word of 64 bits. -/
+def boostOf {n : Nat} (x : Inputs (Fin n)) (pool : Fin n) : UInt64 :=
+  byteArrayReadU64 (x.acct pool).data 245 +
+    (byteArrayReadU64 (x.acct pool).data 271 + byteArrayReadU64 (x.acct pool).data 279)
+
+/-- What the quote vault of a PumpSwap pool holds less the protocol's and the creator's fees. -/
+def pumpHeld {n : Nat} (x : Inputs (Fin n)) (pool quoteVault : Fin n) : UInt64 :=
+  byteArrayReadU64 (x.acct quoteVault).data 64 - byteArrayReadU64 (x.acct pool).data 271 -
+    byteArrayReadU64 (x.acct pool).data 279
+
+/-- The account at `pool` is a PumpSwap pool, and the two vaults and the LP mint are its own. `p` prices the base vault
+against the quote vault's amount less the fees plus the boost, and states the reserve without the boost. -/
+structure PumpIs {n : Nat} (x : Inputs (Fin n)) (pool baseVault quoteVault lpMint : Fin n) (p : PoolSeen) : Prop where
+  owner : (x.acct pool).owner = Ids.PUMPSWAP
+  discriminator : byteArrayReadU64 (x.acct pool).data 0 = Pump.discriminator
+  base : VaultIs x pool baseVault 139 43
+  quote : VaultIs x pool quoteVault 171 75
+  lpKey : x.key lpMint = byteArrayReadPubkey (x.acct pool).data 107
+  lpToken : (x.acct lpMint).owner = Ids.TOKEN_2022
+  lpSize : UInt64.ofNat (x.acct lpMint).data.size = 82
+  lpState : byteArrayRead (x.acct lpMint).data 45 = 1
+  baseSome : byteArrayReadU64 (x.acct baseVault).data 64 ≠ 0
+  protocolBelow : byteArrayReadU64 (x.acct pool).data 271 < byteArrayReadU64 (x.acct quoteVault).data 64
+  creatorBelow : byteArrayReadU64 (x.acct pool).data 279 <
+    byteArrayReadU64 (x.acct quoteVault).data 64 - byteArrayReadU64 (x.acct pool).data 271
+  fits : byteArrayReadU64 (x.acct pool).data 253 +
+    pick (boostOf x pool < byteArrayReadU64 (x.acct pool).data 245) 1 0 = 0
+  noWrap : pumpHeld x pool quoteVault + boostOf x pool ≥ pumpHeld x pool quoteVault
+  seen : p = ⟨byteArrayReadU64 (x.acct baseVault).data 64, pumpHeld x pool quoteVault + boostOf x pool,
+    byteArrayReadU64 (x.acct pool).data 203, byteArrayReadU64 (x.acct lpMint).data 36,
+    byteArrayReadU64 (x.acct baseVault).data 64, pumpHeld x pool quoteVault,
+    byteArrayReadU64 (x.acct baseVault).data 64, pumpHeld x pool quoteVault⟩
+
+theorem readPumpLp_ok {n l : Nat} {x : Inputs (Fin n)} {pool lpMint : Fin n} {supply : UInt64}
+    (h : (readPumpLp (l := l) pool lpMint).eval x = .ok supply) :
+    x.key lpMint = byteArrayReadPubkey (x.acct pool).data 107 ∧
+      (x.acct lpMint).owner = Ids.TOKEN_2022 ∧
+      UInt64.ofNat (x.acct lpMint).data.size = 82 ∧ byteArrayRead (x.acct lpMint).data 45 = 1 ∧
+      supply = byteArrayReadU64 (x.acct lpMint).data 36 := by
+  unfold readPumpLp at h
+  query_ok [keyEqConst, Query.size] at h
+  obtain ⟨key, token, size, state, rfl⟩ := h
+  exact ⟨key, token, size, state, rfl⟩
+
+theorem readPump_ok {n l : Nat} {x : Inputs (Fin n)} {pool baseVault quoteVault lpMint : Fin n} {p : PoolSeen}
+    (h : (readPump (l := l) pool baseVault quoteVault lpMint).eval x = .ok p) :
+    PumpIs x pool baseVault quoteVault lpMint p := by
+  unfold readPump at h
+  simp only [both_is] at h
+  query_ok [keyEqConst, Query.size] at h
+  obtain ⟨o, d, a, b, supply, lp, ⟨nonzero, above, more⟩, fits, wrap, rfl⟩ := h
+  obtain ⟨key, token, size, state, rfl⟩ := readPumpLp_ok lp
+  exact ⟨o, d, checkVault_ok a, checkVault_ok b, key, token, size, state, UInt64.pos_iff_ne_zero.mp nonzero, above,
+    more, fits, wrap, rfl⟩
+
+/-- A minimum that a look passed: `2^k` of the pool's quote, where `k` is not 0. -/
+theorem deep_is {depth k : UInt64} (h : deep depth k = true) (small : k < 64) (some_ : k ≠ 0) :
+    2 ^ k.toNat ≤ depth.toNat := by
+  unfold deep at h
+  have zero : (k == 0) = false := beq_eq_false_iff_ne.mpr some_
+  have le : (1 : UInt64) <<< k ≤ depth := by simpa [pick, zero] using h
+  have narrow : k.toNat < 64 := by simpa using UInt64.lt_iff_toNat_lt.mp small
+  have := UInt64.le_iff_toNat_le.mp le
+  rwa [UInt64.toNat_shiftLeft, UInt64.toNat_one, Nat.mod_eq_of_lt narrow, Nat.shiftLeft_eq, Nat.one_mul,
+    Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) narrow)] at this
+
+/-- PumpSwap's configuration, where a source has one of its pools: it is that account and stops neither side. -/
+def ConfigOpen {n : Nat} (x : Inputs (Fin n)) (config : Fin n) : Prop :=
+  x.key config = Ids.PUMPSWAP_CONFIG ∧ byteArrayRead (x.acct config).data 56 &&& 0x18 = 0
+
+theorem checkConfig_ok {n l : Nat} {x : Inputs (Fin n)} {needed : Bool} {config : Fin n} {u : Unit}
+    (h : (checkConfig (l := l) needed config).eval x = .ok u) : needed = true → ConfigOpen x config := by
+  intro is
+  unfold checkConfig at h
+  change (if needed then _ else _ : Except _ Unit) = _ at h
+  rw [ite_eq_left is] at h
+  query_ok [keyEqConst, Query.size] at h
+  obtain ⟨key, _, open_⟩ := h
+  exact ⟨key, open_⟩
 
 /-- The pool of a leg and its accounts, as the venue of the leg says. -/
 def LegIs {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (pool coinVault pcVault lpMint : Fin n) (time : UInt64)
     (p : PoolSeen) : Prop :=
   venue = Venue.raydiumV4 ∧ PoolIs x pool coinVault pcVault lpMint time p ∨
   venue = Venue.raydiumCpmm ∧ CpmmIs x pool coinVault pcVault lpMint time p ∨
-  venue = Venue.whirlpool ∧ WhirlIs x pool coinVault pcVault p
+  venue = Venue.whirlpool ∧ WhirlIs x pool coinVault pcVault p ∨
+  venue = Venue.pumpSwap ∧ PumpIs x pool coinVault pcVault lpMint p
 
 theorem readVenue_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool coinVault pcVault lpMint : Fin n}
     {time : UInt64} {p : PoolSeen} (h : (readVenue (l := l) venue pool coinVault pcVault lpMint time).eval x = .ok p) :
     LegIs x venue pool coinVault pcVault lpMint time p := by
-  change (if (venue == Venue.raydiumV4) then _ else if (venue == Venue.raydiumCpmm) then _ else _ :
-    Except _ PoolSeen) = _ at h
+  change (if (venue == Venue.raydiumV4) then _ else if (venue == Venue.raydiumCpmm) then _
+    else if (venue == Venue.pumpSwap) then _ else _ : Except _ PoolSeen) = _ at h
   split at h
   · next is => exact .inl ⟨eq_of_beq is, readPool_ok h⟩
   split at h
   · next is => exact .inr (.inl ⟨eq_of_beq is, readCpmm_ok h⟩)
+  split at h
+  · next is => exact .inr (.inr (.inr ⟨eq_of_beq is, readPump_ok h⟩))
   · rw [Query.query_bind] at h
     obtain ⟨_, known, h⟩ := h
-    exact .inr (.inr ⟨eq_of_beq (Query.check_ok.mp known), readWhirl_ok h⟩)
+    exact .inr (.inr (.inl ⟨eq_of_beq (Query.check_ok.mp known), readWhirl_ok h⟩))
 
 /-! ### `Refresh` and `RefreshHop` -/
 
@@ -206,6 +322,7 @@ structure Refreshed (d : Attempt entry 2 6) (p : PoolSeen) (x : Looked) (r : Pri
   source : d.key 1 = byteArrayReadPubkey (dataOf d 0) 136
   pool : LegIs d.inputs (venueIn (byteArrayReadU64 (dataOf d 0) 232) Venue.first) 1 2 3 4 d.c.unixTimestamp p
   look : (lookPool p (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x
+  deep : deepPool p (flagsIn (stateOf (dataOf d 0))) (byteArrayReadU64 (dataOf d 0) 232) = true
   step : Looks (stateOf (dataOf d 0)) x d.c.slot d.c.unixTimestamp r most low high
 
 theorem refresh_did (d : Attempt entry 2 6) (ok : d.ok) :
@@ -219,16 +336,18 @@ theorem refresh_did (d : Attempt entry 2 6) (ok : d.ok) :
   rw [Query.query_bind] at read
   obtain ⟨_, kind, read⟩ := read
   query_ok [] at read
-  obtain ⟨source, q, pool, t, state, same⟩ := read
+  obtain ⟨source, q, pool, t, _, state, same⟩ := read
   replace pool := readVenue_ok pool
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
   obtain rfl := readState_ok state
   have computed := a.computed
-  change ((lookPool q _ _).bind fun x => step _ x d.c.slot d.c.unixTimestamp).eval = _ at computed
-  obtain ⟨x, look, stepped_⟩ := Scalar.eval_ok_bind.mp computed
+  change ((lookPool q _ _).bind fun x => (Scalar.require _ _).bind fun _ =>
+    step _ x d.c.slot d.c.unixTimestamp).eval = _ at computed
+  obtain ⟨x, look, computed⟩ := Scalar.eval_ok_bind.mp computed
+  obtain ⟨_, enough, stepped_⟩ := Scalar.eval_ok_bind.mp computed
   obtain ⟨most, low, high, looks⟩ := stepped stepped_
   exact ⟨q, x, r, most, low, high, a, marker, (kindIs_ok kind).2, source,
-    pool, look, looks⟩
+    pool, look, Scalar.eval_ok_require.mp enough, looks⟩
 
 /-- What an accepted `RefreshHop` was: the same for the price account of two pools, with the two pools that it names. -/
 structure HopRefreshed (d : Attempt entry 3 10) (p q : PoolSeen) (x : Looked) (r : Price.Step) (most low high : UInt64) :
@@ -241,6 +360,7 @@ structure HopRefreshed (d : Attempt entry 3 10) (p q : PoolSeen) (x : Looked) (r
   pool : LegIs d.inputs (venueIn (byteArrayReadU64 (dataOf d 0) 232) Venue.first) 1 2 3 4 d.c.unixTimestamp p
   hopPool : LegIs d.inputs (venueIn (byteArrayReadU64 (dataOf d 0) 232) Venue.second) 5 6 7 8 d.c.unixTimestamp q
   look : (lookHop p q (flagsIn (stateOf (dataOf d 0))) (exponentIn (stateOf (dataOf d 0)))).eval = .ok x
+  deep : deepHop p q (flagsIn (stateOf (dataOf d 0))) (byteArrayReadU64 (dataOf d 0) 232) = true
   step : Looks (stateOf (dataOf d 0)) x d.c.slot d.c.unixTimestamp r most low high
 
 theorem refreshHop_did (d : Attempt entry 3 10) (ok : d.ok) :
@@ -254,18 +374,20 @@ theorem refreshHop_did (d : Attempt entry 3 10) (ok : d.ok) :
   rw [Query.query_bind] at read
   obtain ⟨_, kind, read⟩ := read
   query_ok [] at read
-  obtain ⟨source, hopSource, p', pool, q', hopPool, t, state, same⟩ := read
+  obtain ⟨source, hopSource, p', pool, q', hopPool, t, _, state, same⟩ := read
   replace pool := readVenue_ok pool
   replace hopPool := readVenue_ok hopPool
   obtain ⟨rfl, both⟩ := Prod.mk.inj same
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj both
   obtain rfl := readState_ok state
   have computed := a.computed
-  change ((lookHop p' q' _ _).bind fun x => step _ x d.c.slot d.c.unixTimestamp).eval = _ at computed
-  obtain ⟨x, look, stepped_⟩ := Scalar.eval_ok_bind.mp computed
+  change ((lookHop p' q' _ _).bind fun x => (Scalar.require _ _).bind fun _ =>
+    step _ x d.c.slot d.c.unixTimestamp).eval = _ at computed
+  obtain ⟨x, look, computed⟩ := Scalar.eval_ok_bind.mp computed
+  obtain ⟨_, enough, stepped_⟩ := Scalar.eval_ok_bind.mp computed
   obtain ⟨most, low, high, looks⟩ := stepped stepped_
   exact ⟨p', q', x, r, most, low, high, a, marker, (kindIs_ok kind).2, source,
-    hopSource, pool, hopPool, look, looks⟩
+    hopSource, pool, hopPool, look, Scalar.eval_ok_require.mp enough, looks⟩
 
 /-! ### `RefreshPyth` -/
 

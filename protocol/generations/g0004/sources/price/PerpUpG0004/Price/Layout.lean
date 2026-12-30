@@ -105,13 +105,39 @@ namespace Venue
   abbrev word : UInt64 := Off.unit
   abbrev first : UInt64 := 8
   abbrev second : UInt64 := 16
-  /-- Byte 235, reserved for a least active depth that the opener chooses, a power of two, 0 for none: for venues whose
-  liquidity is concentrated. No venue read today uses it, and `Init` refuses data whose byte 4 is not 0. -/
+  /-- Bytes 235 and 236: the least quote depth of the pool and of the hop pool that the opener chose, each the exponent
+  `k` of a minimum of `2^k` raw units of that pool's quote, 0 for none. -/
   abbrev depth : UInt64 := 24
+  abbrev hopDepth : UInt64 := 32
   abbrev raydiumV4 : UInt64 := 0
   abbrev raydiumCpmm : UInt64 := 1
   abbrev whirlpool : UInt64 := 2
+  abbrev pumpSwap : UInt64 := 3
 end Venue
+
+/-! ### Fields of a PumpSwap `Pool` and of its `GlobalConfig`
+
+From the public IDL of `pump-fun/pump-public-docs` (`idl/pump_amm.json`). A pool is 300 or 301 bytes today and anybody
+can extend it, so a length from the last field on is taken. -/
+namespace Pump
+  abbrev minSize      : UInt64 := 287
+  /-- `account:Pool`, the first eight bytes. -/
+  abbrev discriminator : UInt64 := 0xbc6db111046d9af1
+  abbrev baseMint     : UInt64 := 43
+  abbrev quoteMint    : UInt64 := 75
+  abbrev lpMint       : UInt64 := 107
+  abbrev baseVault    : UInt64 := 139
+  abbrev quoteVault   : UInt64 := 171
+  abbrev lpCount      : UInt64 := 203
+  /-- `virtual_quote_reserves`, an `i128`: the price is that of the quote vault and this amount together. -/
+  abbrev virtualLow   : UInt64 := 245
+  abbrev virtualHigh  : UInt64 := 253
+  abbrev protocolFees : UInt64 := 271
+  abbrev creatorFees  : UInt64 := 279
+  /-- `GlobalConfig.disable_flags`: bit 3 stops buying, bit 4 selling. -/
+  abbrev flags        : UInt64 := 56
+  abbrev noSwap       : UInt8 := 0x18
+end Pump
 
 /-! ### Fields of an Orca Whirlpool (`Whirlpool`, 653 bytes, packed) and of its `Oracle`
 
@@ -138,9 +164,10 @@ namespace Whirl
   abbrev oracleEnabled : UInt64 := 40
 end Whirl
 
-/-- The word of the unit with the two venues. With both 0 it is the unit's byte. -/
-@[inline] def withVenues (unit first second : UInt64) : UInt64 :=
-  unit ||| (first <<< Venue.first) ||| (second <<< Venue.second)
+/-- The word of the unit with the two venues and the two least depths. With all of them 0 it is the unit's byte. -/
+@[inline] def withVenues (unit first second depth hopDepth : UInt64) : UInt64 :=
+  unit ||| (first <<< Venue.first) ||| (second <<< Venue.second) ||| (depth <<< Venue.depth) |||
+    (hopDepth <<< Venue.hopDepth)
 /-- The venue at `shift` of that word. -/
 @[inline] def venueIn (word shift : UInt64) : UInt64 := (word >>> shift) &&& 0xFF
 
@@ -243,5 +270,6 @@ abbrev errNotNewer : UInt64 := 1012
 abbrev errWide : UInt64 := 1013
 abbrev errAccounts : UInt64 := 1014
 abbrev errVenue : UInt64 := 1015
+abbrev errDepth : UInt64 := 1016
 
 end PerpUpG0004.Price

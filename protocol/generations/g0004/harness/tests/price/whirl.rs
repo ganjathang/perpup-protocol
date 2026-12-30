@@ -126,7 +126,8 @@ fn each_thing_wrong_with_a_whirlpool_is_refused() {
     });
     w.rest();
     w.refresh(price, &p, None).unwrap();
-    // fees above the vault leave nothing held, and the price stands
+    // fees above the vault leave nothing held: the reserve figure is what the pool holds, not its depth, which the
+    // active liquidity gives (`depth.rs`)
     w.change(p.pool, |a| set(&mut a.data, 93, u64::MAX));
     w.rest();
     w.refresh(price, &p, None).unwrap();

@@ -63,6 +63,9 @@ impl Reserves {
 pub const V4: u8 = 0;
 pub const RAYDIUM_CPMM: u8 = 1;
 pub const ORCA_WHIRLPOOL: u8 = 2;
+pub const PUMP_SWAP: u8 = 3;
+pub const PUMPSWAP: Address = Address::from_str_const("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA");
+pub const PUMP_CONFIG: Address = Address::from_str_const("ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw");
 pub const WHIRLPOOL: Address = Address::from_str_const("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
 
 /// The first eight bytes of a CPMM pool, `account:PoolState`.
@@ -365,13 +368,15 @@ impl World {
         Ok(key.pubkey())
     }
 
-    /// The places of the pools and the shared one, which no venue read today uses: the price program fills it.
+    /// The places of the pools and the shared one: PumpSwap's configuration where a pool is one of its, and otherwise
+    /// the price program, which the packet names anyway.
     pub fn places(pool: &Pool, hop: Option<&Pool>) -> Vec<AccountMeta> {
         let mut rest = pool.metas();
         if let Some(hop) = hop {
             rest.extend(hop.metas());
         }
-        rest.push(AccountMeta::new_readonly(PRICE, false));
+        let pump = [Some(pool), hop].iter().flatten().any(|p| p.venue == PUMP_SWAP);
+        rest.push(AccountMeta::new_readonly(if pump { PUMP_CONFIG } else { PRICE }, false));
         rest
     }
 
@@ -449,6 +454,30 @@ impl World {
             pool: at, coin_vault: key(133), pc_vault: key(213), lp_mint: oracle.unwrap_or(filler), coin_mint: key(101),
             pc_mint: key(181), venue: ORCA_WHIRLPOOL,
         }
+    }
+
+    /// The PumpSwap pool `pump.<name>` of the fixtures, loaded, with its vaults, mints and LP mint, and the
+    /// configuration. `coin` is its base and `pc` its quote.
+    pub fn pump(&mut self, name: &str) -> Pool {
+        let prefix = format!("pump.{name}");
+        self.load(&[&prefix, "pump.config"]);
+        let all = fixture("price_accounts.json");
+        let at: Address = all[&prefix]["address"].as_str().unwrap().parse().unwrap();
+        let data = self.data(at);
+        let key = |off: usize| Address::try_from(&data[off..off + 32]).unwrap();
+        Pool {
+            pool: at, coin_vault: key(139), pc_vault: key(171), lp_mint: key(107), coin_mint: key(43),
+            pc_mint: key(75), venue: PUMP_SWAP,
+        }
+    }
+
+    /// `Init`, or with `hop` `InitHop`, with these least depths.
+    pub fn init_deep(&mut self, pool: &Pool, hop: Option<&Pool>, unit: i8, depths: (u8, u8)) -> Result<Address, String> {
+        let quote = if hop.is_some() { WSOL } else { USDC };
+        let base = if pool.pc_mint == quote { pool.coin_mint } else { pool.pc_mint };
+        let mut data = Self::venue_data(WORKING, unit, pool, hop);
+        (data[4], data[5]) = depths;
+        self.create_and(data, Self::init_accounts(pool, hop, base))
     }
 
     /// The pool `pool.<name>` of the fixtures, loaded.

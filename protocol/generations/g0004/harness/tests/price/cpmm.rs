@@ -265,8 +265,8 @@ fn the_venue_is_the_pools_own() {
     let mut data = World::venue_data(WORKING, 0, &cpmm, None);
     data[3] = RAYDIUM_CPMM;
     assert!(w.create_and(data, World::init_accounts(&cpmm, None, cpmm.coin_mint)).is_err(), "hop venue of one pool");
-    // byte 4 is kept for a least active depth that no venue has yet; the bytes after it are zeros
-    for i in 4..8 {
+    // byte 5 is the hop's least depth, and there is no hop; the bytes after it are zeros
+    for i in 5..8 {
         let mut data = World::venue_data(WORKING, 0, &cpmm, None);
         data[i] = 1;
         assert!(w.create_and(data, World::init_accounts(&cpmm, None, cpmm.coin_mint)).is_err(), "byte {i}");

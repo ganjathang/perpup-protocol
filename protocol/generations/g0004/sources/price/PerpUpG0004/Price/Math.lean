@@ -23,6 +23,16 @@ abbrev RUN_MAX : UInt64 := 0xFFFFFFFF
 /-- A choice between two words, not inlined: the certifier follows selects between words only. -/
 @[noinline] def pick (c : Bool) (a b : UInt64) : UInt64 := if c then a else b
 
+/- Conditions joined without a branch: inlined, `&&`, `||`, `!` and `!=` become branches that pass a known `Bool` on,
+which the certifier of a large function does not follow. -/
+
+/-- `a or b` and `a and b` without a branch. -/
+@[inline] def either (a b : Bool) : Bool := ((pick a 1 0 : UInt64) ||| pick b 1 0) > 0
+@[inline] def both (a b : Bool) : Bool := ((pick a 1 0 : UInt64) &&& pick b 1 0) > 0
+
+/-- `b` wherever `a`, without a branch. -/
+@[inline] def implies (a b : Bool) : Bool := (pick a 1 0 : UInt64) <= pick b 1 0
+
 /-- `10^k` for `k <= 19`. -/
 @[noinline] def pow10 (k : UInt64) : UInt64 :=
   let p1 := pick (k &&& 1 != 0) 10 1

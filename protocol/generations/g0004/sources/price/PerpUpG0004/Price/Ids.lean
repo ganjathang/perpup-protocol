@@ -33,6 +33,12 @@ def TOKEN_2022 : Pubkey := ⟨0xde8f75eee1f6dd06, 0xdacd6ce4bc5d4218, 0x270db983
 /-- Orca Whirlpool, `whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc`. -/
 def WHIRLPOOL : Pubkey := ⟨0x5390908e5f68030e, 0x6aa7f5661c1258e4, 0xf8821ca16a70c7ed, 0xa979782b8f2a95aa⟩
 
+/-- PumpSwap, `pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA`, and its `GlobalConfig`,
+`ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw`. -/
+def PUMPSWAP : Pubkey := ⟨0x76c65e82fcde140c, 0x654065bb18082594, 0xb471d556318d29f4, 0x63a8e9180c09f8d4⟩
+
+def PUMPSWAP_CONFIG : Pubkey := ⟨0xaa551ffe44a60b89, 0xd314ecd2d21cf119, 0xf7eeea4b0a6e3b23, 0xd670e1218e85692b⟩
+
 /-! ### The Pyth sources: mint, feed id and push account belong together, and only these are served -/
 
 /-- `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`. -/

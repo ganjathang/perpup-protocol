@@ -10,7 +10,8 @@ import {payer, readonly, writable} from './metas.mjs';
 
 export const PRICE_OP = {init: 0, initHop: 1, refresh: 2, refreshHop: 3, initPyth: 4, refreshPyth: 5};
 /** The venue of a pool, as the price account keeps it at 233 and 234. */
-export const VENUE = {raydiumV4: 0, raydiumCpmm: 1, whirlpool: 2};
+export const VENUE = {raydiumV4: 0, raydiumCpmm: 1, whirlpool: 2, pumpSwap: 3};
+export const PUMPSWAP_CONFIG = 'ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw';
 export const WHIRLPOOL_PROGRAM = 'whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc';
 /** Where each venue's pool names its two vaults and its LP mint, `null` for a venue without one; "coin" and "pc" are the
  * pool's two tokens in its order. */
@@ -18,13 +19,15 @@ const POOL = {
   [VENUE.raydiumV4]: {size: 752, coinVault: 336, pcVault: 368, lpMint: 464},
   [VENUE.raydiumCpmm]: {size: 637, coinVault: 72, pcVault: 104, lpMint: 136},
   [VENUE.whirlpool]: {size: 653, coinVault: 133, pcVault: 213, lpMint: null},
+  // anybody can extend a PumpSwap pool, so a longer one is one too
+  [VENUE.pumpSwap]: {atLeast: 287, coinVault: 139, pcVault: 171, lpMint: 107},
 };
 
 /** The accounts of one pool `{address, venue, data}` in the order the program takes them, or null when the data is no
  * pool of the venue. */
 export function poolAccounts({address, venue, data}) {
   const layout = POOL[venue];
-  if (!layout || data.length !== layout.size) return null;
+  if (!layout || (layout.atLeast ? data.length < layout.atLeast : data.length !== layout.size)) return null;
   return [address, ...[layout.coinVault, layout.pcVault, layout.lpMint]
     .map(at => at === null ? null : unpack('key', data, at))];
 }
@@ -59,19 +62,55 @@ const placesOf = (pool, opening) => {
   if (!accounts) throw new Error(`${pool.address} is no pool of venue ${pool.venue}`);
   return opening ? accounts.map((account, place) => place === 3 ? account ?? openingAccount(pool) : account) : accounts;
 };
-/** The places of the pool and of the hop pool, and the shared one, which no venue read today uses. */
-const sources = (priceProgram, pool, hop, opening) =>
-  filled(priceProgram, [...placesOf(pool, opening), ...(hop ? placesOf(hop, opening) : []), null]).map(readonly);
+/** The places of the pool and of the hop pool, and the shared one, where a PumpSwap pool has its configuration. */
+const sources = (priceProgram, pool, hop, opening) => {
+  const shared = [pool, hop].some(of => of?.venue === VENUE.pumpSwap) ? PUMPSWAP_CONFIG : null;
+  return filled(priceProgram, [...placesOf(pool, opening), ...(hop ? placesOf(hop, opening) : []), shared]).map(readonly);
+};
 
 /**
+ * What it costs to move a pool's price now, in raw units of its quote, as the program measures it: what a pool with
+ * reserves holds of the quote for itself, and what a Whirlpool's active liquidity gives at the current price, never its
+ * vaults. `quoteFirst` says that the quote is the pool's first token. `vaults` are the data of its two vaults, which a
+ * Whirlpool does not need.
+ */
+export function quoteDepth({venue, data}, quoteFirst, vaults) {
+  const word = at => data.readBigUInt64LE(at);
+  if (venue === VENUE.whirlpool) {
+    const liquidity = word(49) + (word(57) << 64n);
+    const root = word(65) + (word(73) << 64n);
+    return quoteFirst ? (liquidity << 64n) / root : (liquidity * root) >> 64n;
+  }
+  const amount = vaults[quoteFirst ? 0 : 1].readBigUInt64LE(64);
+  if (venue === VENUE.raydiumV4) return amount - word(quoteFirst ? 192 : 200);
+  if (venue === VENUE.raydiumCpmm) {
+    const owed = quoteFirst ? [341, 357, 397] : [349, 365, 405];
+    return owed.reduce((left, at) => left - word(at), amount);
+  }
+  if (venue === VENUE.pumpSwap) return quoteFirst ? amount : amount - word(271) - word(279);
+  throw new Error(`no venue ${venue}`);
+}
+
+/** The exponent of the least depth that is proposed: the largest power of two within a quarter of today's depth, or 0 for
+ * none where the depth is too small for one. The opener may choose another, up to 63. */
+export function proposedDepth(depth) {
+  const quarter = depth / 4n;
+  return quarter < 2n ? 0 : Math.min(63, quarter.toString(2).length - 1);
+}
+
+/**
+ * `depth` and `hopDepth` are the least quote depth of the pool and of the hop pool, each the exponent of a power of two
+ * in that pool's raw quote units, 0 for none: see `quoteDepth` and `proposedDepth`. Below it the price account takes no
+ * look. Fixed for good.
+ *
  * `Init` of one pool against USDC, or with `hop` (wSOL / USDC) `InitHop`. `price` is a new account of 304 bytes owned
  * by the program, and signs. `sampling` is fixed for good.
  */
-export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampling}) => ({
+export const initPrice = ({priceProgram, price, pool, hop, baseMint, unit, sampling, depth = 0, hopDepth = 0}) => ({
   programId: priceProgram,
   keys: [payer(price), ...sources(priceProgram, pool, hop, true), readonly(baseMint)],
   data: pack(['u8', hop ? PRICE_OP.initHop : PRICE_OP.init], ['i8', unit], ['u8', pool.venue], ['u8', hop?.venue ?? 0],
-    ['bytes:4', [0, 0, 0, 0]], ...['restSlots', 'restSeconds', 'gapSlots', 'capBps', 'nMin', 'nInit', 'confFloorBps', 'confCapBps']
+    ['u8', depth], ['u8', hop ? hopDepth : 0], ['bytes:2', [0, 0]], ...['restSlots', 'restSeconds', 'gapSlots', 'capBps', 'nMin', 'nInit', 'confFloorBps', 'confCapBps']
       .map(name => ['u16', sampling[name]])),
 });
 

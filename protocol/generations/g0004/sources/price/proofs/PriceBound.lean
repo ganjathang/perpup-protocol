@@ -138,7 +138,7 @@ theorem exponent_at (a : ByteArray) (fs : Contract.Words) (i : Nat)
 theorem init_names (a : ByteArray) (size : a.size = 304) (slot time : UInt64) (b : Bound)
     (small : b.kind = 0 ∨ b.kind = 1) (few : b.flags = 0 ∨ b.flags = 1 ∨ b.flags = 2 ∨ b.flags = 3) :
     Names (applyWordsBytes a (initWrites slot time b).words) b.kind.toUInt8 b.flags.toUInt8 b.dec.toUInt8
-      (withVenues b.unitByte b.venue b.hopVenue) b.params b.mint b.poolA b.poolB := by
+      (withVenues b.unitByte b.venue b.hopVenue b.depth b.hopDepth) b.params b.mint b.poolA b.poolB := by
   rw [init_words]
   exact ⟨(DslLifecycle.applyWordsBytes_size _ _).trans size,
     word_at a _ 0 0 _ rfl (by omega) (by decide) rfl,
@@ -166,7 +166,7 @@ theorem init_names_with (a : ByteArray) (size : a.size = 304) (slot time : UInt6
     (first : b.poolA = poolA) (second : b.poolB = poolB) (small : kind = 0 ∨ kind = 1)
     (few : b.flags = 0 ∨ b.flags = 1 ∨ b.flags = 2 ∨ b.flags = 3) :
     Names (applyWordsBytes a (initWrites slot time { b with look := x }).words) kind.toUInt8 b.flags.toUInt8
-      b.dec.toUInt8 (withVenues b.unitByte b.venue b.hopVenue) b.params mint poolA poolB := by
+      b.dec.toUInt8 (withVenues b.unitByte b.venue b.hopVenue b.depth b.hopDepth) b.params mint poolA poolB := by
   subst kind_is mint_is first second
   exact init_names a size slot time { b with look := x } small few
 
@@ -201,15 +201,18 @@ theorem fresh_of {op : UInt8} {n : Nat} {d : Attempt entry op n} {i : Fin n}
 theorem init_new (d : Attempt entry 0 7) (b : Bound) (p : PoolSeen) (new : Bound)
     (a : Accepted d (initHandler d.c.slot d.c.unixTimestamp) (b, p) new) :
     ∃ x, (lookPool p b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
-      new = { b with look := x } ∧
+      deepPool p b.flags (withVenues 0 0 0 b.depth b.hopDepth) = true ∧ new = { b with look := x } ∧
       newData d 0 = applyWordsBytes (dataOf d 0) (initWrites d.c.slot d.c.unixTimestamp new).words := by
   have data := newData_is a
   rw [init_fields] at data
   have computed := a.computed
-  change ((lookPool p _ _).bind fun x => (Scalar.require _ _).bind fun _ => Scalar.pure _).eval = _ at computed
+  change ((lookPool p _ _).bind fun x => (Scalar.require _ _).bind fun _ => (Scalar.require _ _).bind fun _ =>
+    Scalar.pure _).eval = _ at computed
   obtain ⟨x, look, computed⟩ := Scalar.eval_ok_bind.mp computed
+  obtain ⟨_, enough, computed⟩ := Scalar.eval_ok_bind.mp computed
   obtain ⟨_, fits, computed⟩ := Scalar.eval_ok_bind.mp computed
-  exact ⟨x, look, Scalar.eval_ok_require.mp fits, (Except.ok.inj computed).symm, data⟩
+  exact ⟨x, look, Scalar.eval_ok_require.mp fits, Scalar.eval_ok_require.mp enough, (Except.ok.inj computed).symm,
+    data⟩
 
 /-- `Init`: the new account names the pool that was passed, which is a pool of the base mint and USDC, and the unit and
 the parameters of the data. `x` is the first look at the pool, and `M`. Its price is within the range. -/
@@ -219,31 +222,35 @@ theorem init_binds (d : Attempt entry 0 7) (ok : d.ok) : ∃ b p x,
     (lookPool p b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
     newData d 0 = applyWordsBytes (dataOf d 0) (initWrites d.c.slot d.c.unixTimestamp { b with look := x }).words ∧
     b.hopVenue = 0 ∧ Names (newData d 0) kindPool b.flags.toUInt8 b.dec.toUInt8
-      (withVenues b.unitByte b.venue 0) b.params (d.key 6) (d.key 1) ⟨0, 0, 0, 0⟩ := by
+      (withVenues b.unitByte b.venue 0 b.depth 0) b.params (d.key 6) (d.key 1) ⟨0, 0, 0, 0⟩ := by
   obtain ⟨⟨b, p⟩, new, a⟩ := init_accepted d ok
   have first : (0, freshSpec) ∈ (initHandler d.c.slot d.c.unixTimestamp).specs := List.Mem.head _
   have fresh := fresh_of (i := 0) (a.specs _ first)
-  obtain ⟨pool, kind, none, single⟩ := readInit_ok a.read
-  obtain ⟨x, look, fits, rfl, data⟩ := init_new d b p new a
+  obtain ⟨pool, kind, none, single, hopNone⟩ := readInit_ok a.read
+  obtain ⟨x, look, fits, _, rfl, data⟩ := init_new d b p new a
   refine ⟨b, p, x, fresh, kind, pool, look, fits, data, single, ?_⟩
   rw [data]
   have names := init_names_with (dataOf d 0) a.size d.c.slot d.c.unixTimestamp b x kind pool.mint pool.poolA none
     (.inl rfl) (pool.sides.flagged.imp_right .inl)
-  rw [show withVenues b.unitByte b.venue b.hopVenue = withVenues b.unitByte b.venue 0 by rw [single]] at names
+  rw [show withVenues b.unitByte b.venue b.hopVenue b.depth b.hopDepth = withVenues b.unitByte b.venue 0 b.depth 0 by
+    rw [single, hopNone]] at names
   exact names
 
 theorem initHop_new (d : Attempt entry 1 11) (b : Bound) (p q : PoolSeen) (new : Bound)
     (a : Accepted d (initHopHandler d.c.slot d.c.unixTimestamp) (b, p, q) new) :
     ∃ x, (lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
-      new = { b with look := x } ∧
+      deepHop p q b.flags (withVenues 0 0 0 b.depth b.hopDepth) = true ∧ new = { b with look := x } ∧
       newData d 0 = applyWordsBytes (dataOf d 0) (initWrites d.c.slot d.c.unixTimestamp new).words := by
   have data := newData_is a
   rw [initHop_fields] at data
   have computed := a.computed
-  change ((lookHop p q _ _).bind fun x => (Scalar.require _ _).bind fun _ => Scalar.pure _).eval = _ at computed
+  change ((lookHop p q _ _).bind fun x => (Scalar.require _ _).bind fun _ => (Scalar.require _ _).bind fun _ =>
+    Scalar.pure _).eval = _ at computed
   obtain ⟨x, look, computed⟩ := Scalar.eval_ok_bind.mp computed
+  obtain ⟨_, enough, computed⟩ := Scalar.eval_ok_bind.mp computed
   obtain ⟨_, fits, computed⟩ := Scalar.eval_ok_bind.mp computed
-  exact ⟨x, look, Scalar.eval_ok_require.mp fits, (Except.ok.inj computed).symm, data⟩
+  exact ⟨x, look, Scalar.eval_ok_require.mp fits, Scalar.eval_ok_require.mp enough, (Except.ok.inj computed).symm,
+    data⟩
 
 theorem hop_flags {first hop flags : UInt64} (one : first = 0 ∨ first = 1) (two : hop = 0 ∨ hop = 1)
     (is : flags = first ||| (hop <<< 1)) : flags = 0 ∨ flags = 1 ∨ flags = 2 ∨ flags = 3 := by
@@ -255,6 +262,24 @@ theorem hop_flags {first hop flags : UInt64} (one : first = 0 ∨ first = 1) (tw
       rw [h, k]
       decide
 
+/-- **An accepted `Init` passed the minimum** that it wrote: the pool's quote is at least `2^depth`, or `depth` is 0. -/
+theorem init_deep (d : Attempt entry 0 7) (ok : d.ok) : ∃ b p,
+    FirstPool (n := 0) d.inputs 6 d.c.unixTimestamp Ids.USDC 6 b.flags b p ∧
+    deepPool p b.flags (withVenues 0 0 0 b.depth b.hopDepth) = true := by
+  obtain ⟨⟨b, p⟩, new, a⟩ := init_accepted d ok
+  obtain ⟨_, _, _, enough, _, _⟩ := init_new d b p new a
+  exact ⟨b, p, (readInit_ok a.read).1, enough⟩
+
+/-- The same for both pools of `InitHop`. -/
+theorem initHop_deep (d : Attempt entry 1 11) (ok : d.ok) : ∃ b p q first,
+    FirstPool (n := 4) d.inputs 10 d.c.unixTimestamp Ids.WSOL 9 first b p ∧
+    LegIs d.inputs b.hopVenue 5 6 7 8 d.c.unixTimestamp q ∧
+    deepHop p q b.flags (withVenues 0 0 0 b.depth b.hopDepth) = true := by
+  obtain ⟨⟨b, p, q⟩, new, a⟩ := initHop_accepted d ok
+  obtain ⟨_, _, _, enough, _, _⟩ := initHop_new d b p q new a
+  obtain ⟨first, _, pool, hopPool, _⟩ := readInitHop_ok a.read
+  exact ⟨b, p, q, first, pool, hopPool, enough⟩
+
 /-- `InitHop`: the same for two pools, the first of the base mint and wSOL, the second of wSOL and USDC. -/
 theorem initHop_binds (d : Attempt entry 1 11) (ok : d.ok) : ∃ b p q x first hop,
     (d.inputs.signer 0 = true ∧ byteArrayReadU32 (dataOf d 0) 0 = 0) ∧ b.kind = 1 ∧
@@ -263,13 +288,13 @@ theorem initHop_binds (d : Attempt entry 1 11) (ok : d.ok) : ∃ b p q x first h
     b.flags = first ||| (hop <<< 1) ∧ d.key 10 ≠ Ids.USDC ∧ d.key 10 ≠ Ids.WSOL ∧
     (lookHop p q b.flags (exponentOf b.dec (biasedWord b.unitByte))).eval = .ok x ∧ priceFits x.spot = true ∧
     newData d 0 = applyWordsBytes (dataOf d 0) (initWrites d.c.slot d.c.unixTimestamp { b with look := x }).words ∧
-    Names (newData d 0) kindHop b.flags.toUInt8 b.dec.toUInt8 (withVenues b.unitByte b.venue b.hopVenue) b.params
+    Names (newData d 0) kindHop b.flags.toUInt8 b.dec.toUInt8 (withVenues b.unitByte b.venue b.hopVenue b.depth b.hopDepth) b.params
       (d.key 10) (d.key 1) (d.key 5) := by
   obtain ⟨⟨b, p, q⟩, new, a⟩ := initHop_accepted d ok
   have fresh_ : (0, freshSpec) ∈ (initHopHandler d.c.slot d.c.unixTimestamp).specs := List.Mem.head _
   have fresh := fresh_of (i := 0) (a.specs _ fresh_)
   obtain ⟨first, hop, pool, hopPool, hopSides, flags, kind, second, notUsdc, notSol⟩ := readInitHop_ok a.read
-  obtain ⟨x, look, fits, rfl, data⟩ := initHop_new d b p q new a
+  obtain ⟨x, look, fits, _, rfl, data⟩ := initHop_new d b p q new a
   have few := hop_flags pool.sides.flagged hopSides.flagged flags
   refine ⟨b, p, q, x, first, hop, fresh, kind, pool, hopPool, hopSides, flags, notUsdc, notSol, look,
     fits, data, ?_⟩
@@ -394,55 +419,75 @@ theorem refreshPyth_new {d : Attempt entry 5 2} {s : PythSeen} {r : PythStep} (h
   rw [refreshPyth_fields] at data
   exact data
 
-/-- What a later `Refresh` takes from the word of the unit and the venues is what `Init` put there: the venue of each
-pool, for venues that are bytes, as those of an accepted `Init` are. -/
-theorem venues_kept (unit first second : UInt64) (u : unit ≤ 0xFF) (a : first ≤ 0xFF) (b : second ≤ 0xFF) :
-    venueIn (withVenues unit first second) Venue.first = first ∧
-      venueIn (withVenues unit first second) Venue.second = second := by
-  have byte : ∀ v : UInt64, v ≤ 0xFF → ∀ i, 8 ≤ i → v.toBitVec.getLsbD i = false := by
-    intro v small i high
-    have bound : v.toBitVec.toNat < 2 ^ i := by
-      have h := UInt64.le_iff_toNat_le.mp small
-      have : (2 : Nat) ^ 8 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) high
-      have is : v.toBitVec.toNat = v.toNat := rfl
-      have most : (0xFF : UInt64).toNat = 255 := rfl
-      omega
-    rw [BitVec.getLsbD, Nat.testBit_lt_two_pow bound]
-  have mask : ∀ i, (0xFF : UInt64).toBitVec.getLsbD i = decide (i < 8) := by
-    intro i
-    rw [show (0xFF : UInt64).toBitVec = BitVec.ofNat 64 (2 ^ 8 - 1) from rfl, BitVec.getLsbD_ofNat,
-      Nat.testBit_two_pow_sub_one]
-    by_cases low : i < 8
-    · simp [low, show i < 64 by omega]
-    · simp [low]
-  constructor
+/-- The word of the unit, the venues and the depths as a number: each is a byte of its own. -/
+theorem withVenues_toNat (unit first second depth hopDepth : UInt64) (u : unit ≤ 0xFF) (a : first ≤ 0xFF)
+    (b : second ≤ 0xFF) (c : depth ≤ 0xFF) (e : hopDepth ≤ 0xFF) :
+    (withVenues unit first second depth hopDepth).toNat =
+      unit.toNat + 256 * first.toNat + 65536 * second.toNat + 16777216 * depth.toNat +
+        4294967296 * hopDepth.toNat := by
+  have most : ∀ v : UInt64, v ≤ 0xFF → v.toNat < 256 := by
+    intro v small
+    have h := UInt64.le_iff_toNat_le.mp small
+    have : (0xFF : UInt64).toNat = 255 := rfl
+    omega
+  have u := most _ u
+  have a := most _ a
+  have b := most _ b
+  have c := most _ c
+  have e := most _ e
+  -- or of a part below `2^k` and a part that is shifted by `k` is their sum
+  have put : ∀ (low high : Nat) (k : Nat), low < 2 ^ k → low ||| high <<< k = low + 2 ^ k * high := by
+    intro low high k below
+    rw [Nat.or_comm, Nat.shiftLeft_eq, Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt below, Nat.add_comm]
+  have shifted : ∀ (v k : UInt64), v.toNat < 256 → k.toNat ≤ 32 → (v <<< k).toNat = v.toNat <<< k.toNat := by
+    intro v k small narrow
+    rw [UInt64.toNat_shiftLeft, Nat.mod_eq_of_lt (show k.toNat < 64 by omega), Nat.mod_eq_of_lt]
+    rw [Nat.shiftLeft_eq]
+    calc v.toNat * 2 ^ k.toNat < 256 * 2 ^ k.toNat := Nat.mul_lt_mul_of_pos_right small (Nat.two_pow_pos _)
+      _ ≤ 256 * 2 ^ 32 := Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) narrow)
+      _ ≤ 2 ^ 64 := by decide
+  unfold withVenues
+  rw [UInt64.toNat_or, UInt64.toNat_or, UInt64.toNat_or, UInt64.toNat_or,
+    shifted first Venue.first a (by decide), shifted second Venue.second b (by decide),
+    shifted depth Venue.depth c (by decide), shifted hopDepth Venue.hopDepth e (by decide),
+    show Venue.first.toNat = 8 from rfl, show Venue.second.toNat = 16 from rfl, show Venue.depth.toNat = 24 from rfl,
+    show Venue.hopDepth.toNat = 32 from rfl]
+  rw [put unit.toNat first.toNat 8 (by omega), put _ second.toNat 16 (by omega), put _ depth.toNat 24 (by omega),
+    put _ hopDepth.toNat 32 (by omega)]
+
+/-- What a later `Refresh` takes from the word of the unit, the venues and the depths is what `Init` put there, for
+parts that are bytes, as those of an accepted `Init` are. -/
+theorem venues_kept (unit first second depth hopDepth : UInt64) (u : unit ≤ 0xFF) (a : first ≤ 0xFF)
+    (b : second ≤ 0xFF) (c : depth ≤ 0xFF) (e : hopDepth ≤ 0xFF) :
+    venueIn (withVenues unit first second depth hopDepth) Venue.first = first ∧
+      venueIn (withVenues unit first second depth hopDepth) Venue.second = second ∧
+      venueIn (withVenues unit first second depth hopDepth) Venue.depth = depth ∧
+      venueIn (withVenues unit first second depth hopDepth) Venue.hopDepth = hopDepth := by
+  have most : ∀ v : UInt64, v ≤ 0xFF → v.toNat < 256 := by
+    intro v small
+    have h := UInt64.le_iff_toNat_le.mp small
+    have : (0xFF : UInt64).toNat = 255 := rfl
+    omega
+  have word := withVenues_toNat unit first second depth hopDepth u a b c e
+  have byte : ∀ (w k : UInt64), k.toNat < 64 → (venueIn w k).toNat = w.toNat / 2 ^ k.toNat % 256 := by
+    intro w k narrow
+    unfold venueIn
+    rw [UInt64.toNat_and, UInt64.toNat_shiftRight, Nat.mod_eq_of_lt narrow, Nat.shiftRight_eq_div_pow,
+      show (0xFF : UInt64).toNat = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+  have u := most _ u
+  have a := most _ a
+  have b := most _ b
+  have c := most _ c
+  have e := most _ e
+  refine ⟨?_, ?_, ?_, ?_⟩
   all_goals
-    apply UInt64.toBitVec_inj.mp
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [venueIn, withVenues, Venue.first, Venue.second, UInt64.toBitVec_and, UInt64.toBitVec_or,
-      UInt64.toBitVec_shiftLeft, UInt64.toBitVec_shiftRight, BitVec.getLsbD_and, mask]
-  · by_cases low : i < 8
-    · have x : i < 64 := hi
-      have y : 8 + i < 64 := by omega
-      simp only [show (8 : UInt64).toBitVec % 64 = 8#64 from rfl,
-        show (16 : UInt64).toBitVec % 64 = 16#64 from rfl, BitVec.shiftLeft_eq', BitVec.ushiftRight_eq',
-        show (8#64).toNat = 8 from rfl, show (16#64).toNat = 16 from rfl, BitVec.getLsbD_ushiftRight,
-        BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, byte unit u (8 + i) (by omega), decide_eq_true y,
-        decide_eq_true (show 8 + i < 16 by omega), decide_eq_true low, decide_eq_false (show ¬ 8 + i < 8 by omega),
-        show 8 + i - 8 = i by omega, Bool.false_or, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
-        Bool.or_false, Bool.and_true]
-    · simp only [byte first a i (by omega), decide_eq_false low, Bool.and_false]
-  · by_cases low : i < 8
-    · have y : 16 + i < 64 := by omega
-      simp only [show (8 : UInt64).toBitVec % 64 = 8#64 from rfl,
-        show (16 : UInt64).toBitVec % 64 = 16#64 from rfl, BitVec.shiftLeft_eq', BitVec.ushiftRight_eq',
-        show (8#64).toNat = 8 from rfl, show (16#64).toNat = 16 from rfl, BitVec.getLsbD_ushiftRight,
-        BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, byte unit u (16 + i) (by omega),
-        byte first a (16 + i - 8) (by omega), decide_eq_true y, decide_eq_true low,
-        decide_eq_false (show ¬ 16 + i < 8 by omega), decide_eq_false (show ¬ 16 + i < 16 by omega),
-        show 16 + i - 16 = i by omega, Bool.false_or, Bool.not_false, Bool.true_and, Bool.and_false, Bool.and_true]
-    · simp only [byte second b i (by omega), decide_eq_false low, Bool.and_false]
+    apply UInt64.toNat_inj.mp
+    rw [byte _ _ (by decide), word]
+  · rw [show Venue.first.toNat = 8 from rfl]; omega
+  · rw [show Venue.second.toNat = 16 from rfl]; omega
+  · rw [show Venue.depth.toNat = 24 from rfl]; omega
+  · rw [show Venue.hopDepth.toNat = 32 from rfl]; omega
+
 /-! ### The price of a look -/
 
 /-- What a look writes at 216 and 224 stands there. -/
@@ -677,23 +722,68 @@ def withAccount {n : Nat} (x : Query.Inputs (Fin n)) (i : Fin n) (key : Pubkey) 
     writable := fun j => if j = i then writable else x.writable j
     signer := fun j => if j = i then signer else x.signer j }
 
-/-- **The shared place of a `Refresh` is not read**: whatever account stands there, what the look reads of the price
-account and the pool, and so all that it writes, is the same, and it is refused alike. No venue read today uses it. -/
-theorem shared_not_read (time : UInt64) (x : Query.Inputs (Fin 6)) (key : Pubkey) (acct : ChainAcct)
-    (writable signer : Bool) :
-    (readRefresh time).eval (withAccount x 5 key acct writable signer) = (readRefresh time).eval x := rfl
-
-/-- The same for two pools, whose shared place is the last. -/
-theorem sharedHop_not_read (time : UInt64) (x : Query.Inputs (Fin 10)) (key : Pubkey) (acct : ChainAcct)
-    (writable signer : Bool) :
-    (readRefreshHop time).eval (withAccount x 9 key acct writable signer) = (readRefreshHop time).eval x := rfl
-
 theorem bind_same {α β ε : Type} {a b : Except ε α} {f g : α → Except ε β} (first : a = b)
     (then_ : ∀ v, a = .ok v → f v = g v) : (a >>= f) = (b >>= g) := by
   subst first
   cases a with
   | error => rfl
   | ok v => exact then_ v rfl
+
+/-- What a `Refresh` reads, step by step. -/
+theorem readRefresh_steps (time : UInt64) (y : Query.Inputs (Fin 6)) : (readRefresh time).eval y =
+    ((kindIs (n := 5) (l := 1) kindPool).eval y >>= fun _ =>
+    (Query.same (l := 1) (.account 1) (.field 0 Off.sourceA)).eval y >>= fun named =>
+    (Query.check (ι := Fin 6) (l := 1) named errPool).eval y >>= fun _ =>
+    (Query.word (ι := Fin 6) (l := 1) 0 Venue.word).eval y >>= fun venues =>
+    (readVenue (l := 1) (venueIn venues Venue.first) 1 2 3 4 time).eval y >>= fun p =>
+    (checkConfig (l := 1) (venueIn venues Venue.first == Venue.pumpSwap) 5).eval y >>= fun _ =>
+    (readState (n := 5) (l := 1)).eval y >>= fun state => .ok (state, p)) := rfl
+
+/-- What a `RefreshHop` reads, step by step. -/
+theorem readRefreshHop_steps (time : UInt64) (y : Query.Inputs (Fin 10)) : (readRefreshHop time).eval y =
+    ((kindIs (n := 9) (l := 1) kindHop).eval y >>= fun _ =>
+    (Query.same (l := 1) (.account 1) (.field 0 Off.sourceA)).eval y >>= fun named =>
+    (Query.check (ι := Fin 10) (l := 1) named errPool).eval y >>= fun _ =>
+    (Query.same (l := 1) (.account 5) (.field 0 Off.sourceB)).eval y >>= fun hopNamed =>
+    (Query.check (ι := Fin 10) (l := 1) hopNamed errPool).eval y >>= fun _ =>
+    (Query.word (ι := Fin 10) (l := 1) 0 Venue.word).eval y >>= fun venues =>
+    (readVenue (l := 1) (venueIn venues Venue.first) 1 2 3 4 time).eval y >>= fun p =>
+    (readVenue (l := 1) (venueIn venues Venue.second) 5 6 7 8 time).eval y >>= fun q =>
+    (checkConfig (l := 1) (either (venueIn venues Venue.first == Venue.pumpSwap)
+      (venueIn venues Venue.second == Venue.pumpSwap)) 9).eval y >>= fun _ =>
+    (readState (n := 9) (l := 1)).eval y >>= fun state => .ok (state, p, q)) := rfl
+
+/-- **The shared place of a `Refresh` is not read without a PumpSwap pool**: whatever account stands there, what the
+look reads of the price account and the pool, and so all that it writes, is the same, and it is refused alike. A
+PumpSwap pool has its configuration there. -/
+theorem shared_not_read (time : UInt64) (x : Query.Inputs (Fin 6)) (key : Pubkey) (acct : ChainAcct)
+    (writable signer : Bool) (other : venueIn (byteArrayReadU64 (x.acct 0).data 232) Venue.first ≠ Venue.pumpSwap) :
+    (readRefresh time).eval (withAccount x 5 key acct writable signer) = (readRefresh time).eval x := by
+  rw [readRefresh_steps, readRefresh_steps]
+  refine bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun venues read =>
+    bind_same rfl fun _ _ => bind_same ?_ fun _ _ => rfl
+  have word : venues = byteArrayReadU64 (x.acct 0).data 232 := (Except.ok.inj read).symm
+  subst word
+  rw [show (venueIn (byteArrayReadU64 (x.acct 0).data 232) Venue.first == Venue.pumpSwap) = false from
+    beq_eq_false_iff_ne.mpr other]
+  rfl
+
+/-- The same for two pools, whose shared place is the last. -/
+theorem sharedHop_not_read (time : UInt64) (x : Query.Inputs (Fin 10)) (key : Pubkey) (acct : ChainAcct)
+    (writable signer : Bool) (first : venueIn (byteArrayReadU64 (x.acct 0).data 232) Venue.first ≠ Venue.pumpSwap)
+    (second : venueIn (byteArrayReadU64 (x.acct 0).data 232) Venue.second ≠ Venue.pumpSwap) :
+    (readRefreshHop time).eval (withAccount x 9 key acct writable signer) = (readRefreshHop time).eval x := by
+  rw [readRefreshHop_steps, readRefreshHop_steps]
+  refine bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun _ _ =>
+    bind_same rfl fun _ _ => bind_same rfl fun venues read => bind_same rfl fun _ _ => bind_same rfl fun _ _ =>
+    bind_same ?_ fun _ _ => rfl
+  have word : venues = byteArrayReadU64 (x.acct 0).data 232 := (Except.ok.inj read).symm
+  subst word
+  rw [show (venueIn (byteArrayReadU64 (x.acct 0).data 232) Venue.first == Venue.pumpSwap) = false from
+      beq_eq_false_iff_ne.mpr first,
+    show (venueIn (byteArrayReadU64 (x.acct 0).data 232) Venue.second == Venue.pumpSwap) = false from
+      beq_eq_false_iff_ne.mpr second]
+  rfl
 
 /-- **A Whirlpool's fourth place is not read by a `Refresh`**: where the price account names a Whirlpool as its first
 pool, whatever account stands in that place, the look reads the same of the price account and the pool. -/
@@ -706,6 +796,7 @@ theorem whirlpool_fourth_not_read (time : UInt64) (x : Query.Inputs (Fin 6)) (ke
       (Query.check (ι := Fin 6) (l := 1) named errPool).eval y >>= fun _ =>
       (Query.word (ι := Fin 6) (l := 1) 0 Venue.word).eval y >>= fun venues =>
       (readVenue (l := 1) (venueIn venues Venue.first) 1 2 3 4 time).eval y >>= fun p =>
+      (checkConfig (l := 1) (venueIn venues Venue.first == Venue.pumpSwap) 5).eval y >>= fun _ =>
       (readState (n := 5) (l := 1)).eval y >>= fun state => .ok (state, p)) := fun _ => rfl
   rw [shape, shape]
   refine bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun venues read =>
@@ -715,6 +806,30 @@ theorem whirlpool_fourth_not_read (time : UInt64) (x : Query.Inputs (Fin 6)) (ke
     rw [show (byteArrayReadU64 (x.acct 0).data 232) =
       byteArrayReadU64 ((withAccount x 4 key acct writable signer).acct 0).data 232 by rw [this]]
     exact (Except.ok.inj read).symm
+  subst word
+  rw [whirl]
+  rfl
+
+/-- The same for the first leg of a `RefreshHop`. -/
+theorem whirlpool_fourth_not_read_hop (time : UInt64) (x : Query.Inputs (Fin 10)) (key : Pubkey) (acct : ChainAcct)
+    (writable signer : Bool) (whirl : venueIn (byteArrayReadU64 (x.acct 0).data 232) Venue.first = Venue.whirlpool) :
+    (readRefreshHop time).eval (withAccount x 4 key acct writable signer) = (readRefreshHop time).eval x := by
+  rw [readRefreshHop_steps, readRefreshHop_steps]
+  refine bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun _ _ =>
+    bind_same rfl fun _ _ => bind_same rfl fun venues read => bind_same ?_ fun _ _ => rfl
+  have word : venues = byteArrayReadU64 (x.acct 0).data 232 := (Except.ok.inj read).symm
+  subst word
+  rw [whirl]
+  rfl
+
+/-- The same for the hop's leg. -/
+theorem whirlpool_eighth_not_read_hop (time : UInt64) (x : Query.Inputs (Fin 10)) (key : Pubkey) (acct : ChainAcct)
+    (writable signer : Bool) (whirl : venueIn (byteArrayReadU64 (x.acct 0).data 232) Venue.second = Venue.whirlpool) :
+    (readRefreshHop time).eval (withAccount x 8 key acct writable signer) = (readRefreshHop time).eval x := by
+  rw [readRefreshHop_steps, readRefreshHop_steps]
+  refine bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun _ _ =>
+    bind_same rfl fun _ _ => bind_same rfl fun venues read => bind_same rfl fun _ _ => bind_same ?_ fun _ _ => rfl
+  have word : venues = byteArrayReadU64 (x.acct 0).data 232 := (Except.ok.inj read).symm
   subst word
   rw [whirl]
   rfl

@@ -90,6 +90,10 @@ export const FAULTS = {
   whirl_oracle: inPrice(['Query.check ((← Query.word oracle Whirl.oracleEnabled) <= time) errStatus', 'Query.check true errStatus']),
   whirl_vault: inPrice(['Query.check (← Query.same (.account vault) (.field pool key)) errVault', 'Query.check true errVault']),
   whirl_owed: inPrice(['(← Query.word pool Whirl.owedB)', '0']),
+  pump_fees: inPrice(['let held := quote - owed - creator', 'let held := quote - owed']),
+  pump_flags: inPrice(['Query.check ((← Query.byte config Pump.flags) &&& Pump.noSwap == 0) errStatus', 'Query.check true errStatus']),
+  pump_boost: inPrice(['Query.check (implies pump (p.pc == p.pcHeld)) errStatus', 'Query.check true errStatus']),
+  depth: inPrice(['Query.Scalar.require (deepPool p ((s.state >>> 8) &&& 0xFF) s.unitWord) errDepth', 'Query.Scalar.require true errDepth']),
 };
 
 export const fileOf = name => FAULTS[name].module ?? 'Graduate';
