@@ -1742,6 +1742,14 @@ test('a close carries the new look of its price in every form it takes, through 
   assert.ok(!built.summary.some(line => line.binds), 'the table comes before the assertions are given up');
 });
 
+test('a new lookup table is funded as the one account that it is', async () => {
+  const made = sixPositions();
+  const {funding, summary} = await transaction(COIN, made.node, WALLET, 'lookup-table', {market: made.selected.market});
+  const added = summary.reduce((sum, {does}) => sum + Number(/^adds (\d+) addresses/.exec(does)?.[1] ?? 0), 0);
+  assert.ok(added > 0);
+  assert.deepEqual(funding.map(({lamports}) => lamports), [await made.node.rent(56 + 32 * added)]);
+});
+
 test('a look that does not fit and a source that gives none are two answers', async () => {
   const full = sixPositions({reducing: false});
   await assert.rejects(full.close(COIN), /does not fit in one transaction with the new look of the pool price/);
