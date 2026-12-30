@@ -131,9 +131,15 @@ need it settled. A redemption reads its publish time, posted slot and signed slo
 anything is open in the market, its price, which must be the market's mark, also when the pool has no position.
 
 The size of the market comes from the opener's choice, not from a depth. The offer names no size, so the programs
-take `D = 10 x` the curve's target (`Policy.openerDepth`). The offer names the price account, by its whole address, and
-the opening does not read it: it may be opened later, among the accounts of the coin with the compiled parameters. An
-offer that names an account which never gives a price has a curve that sells and buys back, and no market.
+take `D = 10 x` the curve's target (`Policy.openerDepth`). The offer names the price account, by its whole address, and **a
+curve opens only on a finished one**: a record of the price program of its size, which `Policy.recordDiff` accepts (the
+layout, version and compiled sampling parameters that a start writes) and which prices the coin of the offer. So the
+sources are fixed before anybody pays into the curve. The record need not be seeded or hold a price yet. A coin with no
+pool or Pyth account that the price program reads can open no curve. A finished account whose pools give no price, or
+stop giving one, has a curve that sells and buys back, and no market. Starting the account and opening the curve take two
+transactions for the longest pair of pools: together they are 1,234 bytes with a priority fee, two over the limit; the
+start is 761 bytes and the longest opening 755, or 925 behind the mark of the last market
+([`price-packets.test.mjs`](client/price-packets.test.mjs)).
 
 A fill that adds to the pool's position is taken only at a mark of its own slot, after the matcher's
 [`CheckMark`](sources/matcher/README.md); a fill that reduces it asks for nothing. Whether a fill adds depends on the
@@ -194,6 +200,7 @@ are in [its description](sources/matcher/README.md#proofs-proofs).
 | `hands_over_once` | **A curve hands its reserve over at most once and is finalized at most once.** For any number of accepted instructions of the Curve with one account as the curve, in any order and beginning with any phase: at most one is a `handover` and at most one a `finalize`; behind the `handover` the phase is handover or graduated, and behind the `finalize` graduated. The premise is the history `Lived`: each instruction finds the phase byte that the one before left |
 | `open_place`, `opens_once`, `open_from_loader` | An accepted `openCurve` found account 1 without data and at the canonical address of an offer and the epoch that its data names. The offer is the SHA-256 digest of the mark `PUOFFER2` and of the coin, the target, the curve fee, the trading fee, the leverage and the price account that the data name (`Offered`), computed in the run; no account and no byte of the data gives it. Two accepted ones of the same program for the same coin, terms and epoch were given the same account, and the second found it without data, too. So an offer and an epoch have one place for a curve record. That the record stays there between instructions is not part of it |
 | `open_stores`, `opened_with_signed` | **A curve opens with the terms that its opener signed and its address was made from, or not at all**, from the loader's state to the accounts as they are written back. After an accepted `openCurve` the data of account 1 is 688 bytes long and holds the coin (byte 1 of the instruction's data), the target (byte 59), the curve fee (67), the trading fee (69), the leverage (71), which is 2 or 3, the price account (72) and the offer, which is the digest of these six; the account's key is the canonical address of that offer and the epoch. That these words stand in the run's memory at the end is proved for any called programs. That they lie within the account's data needs one premise about the System program, `SystemSizes`: `createCurve`, begun with the accounts as they are at the start of the instruction, leaves the account with the 688 bytes that its `Allocate` orders. With the runtime model's own System program that is so, and with one that accepts and does nothing the account stays empty: `CurveTermsChecks.lean` executes both, which is a test, not a proof; that the state is one the premise speaks of is proved (`creating_met`). It speaks of the end of the instruction (`commitIx`); an account without lamports is removed at the end of the transaction. It says nothing about who signed, nor about the other words of the record |
+| `open_source`, `opened_on_source` | **A curve opens only on a finished price account of its coin.** After an accepted `openCurve`, from the loader's state: the account at position 13, as the instruction found it, has the address that the data name (72), which is the one that the record keeps; it is owned by the price program, 304 bytes long, names the coin of the curve, and `Policy.recordDiff` accepts its bytes. A market start reads the price account at the address that the curve record names, and a price account keeps its sources ([price program](sources/price/README.md#proved)) |
 | `accepted_in_use`, `record_in_place` | Every other accepted instruction of the Curve was given an account of that program with the length and mark of a record, whose key is an address of the offer and epoch that the record names. If an accepted `openCurve` of the same program was given an account with this key, the record names the offer and epoch of that opening, so its offer is the digest of the coin and terms that were signed then, and the key is their canonical address (`record_in_place`), under the assumption about addresses below |
 | `reservation_run`, `reserve_money` | An accepted `ReserveMarket` is cut before its accounts are created (`m`), after that (`n`) and at its call of the program in position 8 (`x`) (`ReserveRun`). Under the conditions below, from `m` to the end: accounts outside positions 0 to 4 that lie beside those keep their header except lamports and their first 4,104 data bytes. At the call, the words of the instruction block name account 8's key as the program, op 2, the ceiling that `reservedCeiling` returned (three quarters, rounded up), the policy's staleness bound and, as the one who gets the rent back, the payer's key as read after the accounts were created. The whole call is in `reserve_call` below |
 | `ten_of_entry`, `reserve_money_from_entry` | `reserve_money` with premises about the entry only: the checks before the creation call nobody and leave the list of the ten accounts as it was, so the statement holds from the entry to the end. The payer's key in the block is still the one read after the accounts were created |
@@ -849,6 +856,7 @@ changes nothing but the network fee. The most unpaid gain that a redemption give
 | Limit | Missed by one step |
 | --- | --- |
 | Curve: the terms of an opening | another target, curve fee, trading fee, coin or epoch than those of the given address: refused (1191) before an account is created. Each end of each range opens, one step beyond it is refused (1165) |
+| Curve: the price account of an opening | no account, another program's, one byte less or more, not started, another layout, sampling or version, another coin, or another address than the offer names: refused (1183). The same opening is taken once the account is finished |
 | Curve: least shares of a purchase | one share atom more: refused (1174) |
 | Curve: most USDC of a purchase, with fee and entry, for the smallest one, one in the middle and the one that fills the curve | one atom less: refused (1169) |
 | Curve: least payment of a sale, with the part of the pot | one atom more: refused (1178) |
@@ -1293,7 +1301,7 @@ one for each set of terms, and nobody's key sets or changes terms: the Register 
 | curve fee | 80 to 9,999 basis points |
 | trading fee | 10 to 1,000 basis points |
 | leverage | 2 (margins of 50 and 25 percent) or 3 (33.34 and 16.67 percent) |
-| price account | the address of a record of the price program; not read at the opening |
+| price account | the address of a finished record of the price program that prices the coin |
 
     offer = SHA-256("PUOFFER2" | coin, 32 bytes | target, u64 | curve fee, u16 | trading fee, u16 | leverage, u8
                     | price account, 32 bytes)                                                 85 bytes, little-endian

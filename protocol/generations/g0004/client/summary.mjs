@@ -42,7 +42,7 @@ function curveTerms(site, address, epoch, chosen, action) {
 }
 
 const CURVE = {
-  0: ({site, data, key, fund, terms}) => {
+  0: ({site, data, key, keys, fund, terms}) => {
     if (data.length !== OPENING_BYTES) throw new Error('an opening that does not name all its terms is not signed');
     const signed = termsOf({target: u64(data, 59), curveFee: BigInt(u16(data, 67)), tradingFee: BigInt(u16(data, 69)),
       leverage: BigInt(u8(data, 71)), priceAccount: key32(data, 72)});
@@ -52,7 +52,8 @@ const CURVE = {
     const [base, perByte] = [u64(data, 35), u64(data, 43)];
     for (const [what, size] of Object.entries(OPENING_SIZE)) fund(funds(what, size, base + perByte * BigInt(size)));
     const epoch = u16(data, 33);
-    if (key(1) !== curveAddresses(site.curve, offer, epoch).curve || key(9) !== slotAddress(site.register, offer) || key(11) !== coin) {
+    if (key(1) !== curveAddresses(site.curve, offer, epoch).curve || key(9) !== slotAddress(site.register, offer) || key(11) !== coin
+      || keys !== 14 || key(13) !== signed.priceAccount) {
       throw new Error('an opening whose accounts are not those of its terms is not signed');
     }
     if (epoch === 0) fund(funds("offer's slot", SLOT_SIZE, u64(data, 51)));

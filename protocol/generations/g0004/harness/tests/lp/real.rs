@@ -112,14 +112,14 @@ impl World {
     /// its own looks, then reserved and graduated.
     fn real_graduated() -> (Self, Pool, RealPool) { Self::real_graduated_on(false) }
     fn real_graduated_on(two: bool) -> (Self, Pool, RealPool) {
-        // the offer names the price account, which the price program opens later
+        // the offer names the price account, which the price program starts before the curve opens
         let (coin, account) = (named("mint A"), wallet("real price account").pubkey());
         OPENED.with_borrow_mut(|opened| { opened.retain(|(m, u, _)| (*m, *u) != (coin, 1)); opened.push((coin, 1, account)) });
         let mut world = Self::with_head(&[]);
         let site = site_a();
+        let rp = world.open_real_price(site.mint, two);
         world.run(|w| step_open_at(w, &site));
         world.run(|w| step_buy(w, &site, "alice", 10_000_000));
-        let rp = world.open_real_price(site.mint, two);
         // nInit is 90 spaced samples
         world.looks(&rp, 95);
         assert_eq!(world.u(rp.price, 73), 50_000_000, "the program published");

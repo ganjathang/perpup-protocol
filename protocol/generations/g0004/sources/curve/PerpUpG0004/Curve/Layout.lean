@@ -76,6 +76,11 @@ abbrev errSellZero : UInt64 := 1179
 abbrev errNotFrozen : UInt64 := 1180
 abbrev errReopenEarly : UInt64 := 1181
 abbrev errResetPhase : UInt64 := 1182
+/-- The price account of an opening is not a finished record of the price program for the coin. -/
+abbrev errSource : UInt64 := 1183
+/-- Of the price program's record: its length and where it names the coin that it prices. -/
+abbrev sourceSize : UInt64 := 304
+abbrev sourceCoin : UInt64 := 41
 abbrev errLedger : UInt64 := 1189
 abbrev errOverflow : UInt64 := 1190
 abbrev errCurve : UInt64 := 1191

@@ -57,8 +57,10 @@ fn ix_mark_resolved(site: &Site, release: Address, market: Address, pool: Addres
 
 // Curve
 
-/// The opening with the terms of `site`, which are signed here and give the address.
-fn ix_open(world: &World, site: &Site) -> Instruction {
+/// The opening with the terms of `site`, which are signed here and give the address. The price account that they name is
+/// there and finished before it.
+fn ix_open(world: &mut World, site: &Site) -> Instruction {
+    world.source(site.mint);
     let (base, per_byte) = world.rent_terms();
     let slot = world.data(slot_key(site.offer));
     // The curve that holds the slot, or the last market record.
@@ -71,7 +73,8 @@ fn ix_open(world: &World, site: &Site) -> Instruction {
     d.push(site.terms.leverage);
     d.extend(price_key(site.mint, 1).as_ref());
     curve_ix(d, vec![ws(opener().pubkey()), w(site.key), w(site.shares(0)), w(site.escrow()), w(site.fee_escrow()), r(quote()), r(TOKEN), r(SYSTEM),
-        r(config_key()), w(slot_key(site.offer)), r(register()), r(site.mint), last])
+        r(config_key()), w(slot_key(site.offer)), r(register()), r(site.mint), last,
+        r(price_key(site.mint, 1))])
 }
 /// What a buyer signs: the amount, the two limits, and the state of the curve that they saw.
 #[derive(Clone, Copy)]

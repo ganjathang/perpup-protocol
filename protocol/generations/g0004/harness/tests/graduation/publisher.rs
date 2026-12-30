@@ -71,6 +71,13 @@ impl World {
         // The record is an input of these suites, not state that their programs made.
         self.sim.set_constructed(at, Account { lamports: self.rent(data.len()), data, owner: feed(), executable: false, rent_epoch: 0 });
     }
+    /// What a curve opens on: a finished record in the mint's price account in unit 1. One that is there stays.
+    fn source(&mut self, mint: Address) {
+        let at = price_key(mint, 1);
+        if !self.data(at).is_empty() { return; }
+        let (slot, time) = self.now();
+        self.put_price(at, price_record(mint, 1, 1_000_000, 1_000, slot, slot, time));
+    }
     /// A round observed now, with a confidence of 0.1 %.
     fn round(&self, mint: Address, unit: i8, price: u64) -> Round {
         let (slot, time) = self.now();

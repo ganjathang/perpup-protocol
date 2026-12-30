@@ -2,12 +2,13 @@
 // SPDX-FileCopyrightText: 2026 The PerpUp Authors
 
 import assert from 'node:assert/strict';
+import {isKey} from './bytes.mjs';
 import test from 'node:test';
 import {decodeBase58} from '../../../../client/lib/solana.mjs';
 import {curveAddresses, marketRecordAddress, slotAddress} from './addresses.mjs';
 import {offerKey} from './offer.mjs';
-import {decodeMarketRecord, decodeMintSlot, hasNoShares, markEmptied, markResolved, newCurve, open as opening, sharesOfPool} from './reopen.mjs';
-import {SITE} from './exit-fixtures.mjs';
+import {decodeMarketRecord, decodeMintSlot, hasNoShares, markEmptied, markResolved, newCurve, open as openCurve, sharesOfPool} from './reopen.mjs';
+import {SITE, sourceRecord} from './exit-fixtures.mjs';
 import {describe} from './summary.mjs';
 
 const NOBODY = '11111111111111111111111111111111';
@@ -91,7 +92,11 @@ test('MarkEmptied names seven accounts and no signer', () => {
   assert.deepEqual([...ix.data], [13]);
 });
 
-const PLATFORM = {curve: SITE.curve, register: SITE.register, quoteMint: SITE.quoteMint, tokenProgram: SITE.tokenProgram};
+const PLATFORM = {curve: SITE.curve, register: SITE.register, quoteMint: SITE.quoteMint, tokenProgram: SITE.tokenProgram,
+  priceProgram: HELD};
+/** The opening with a finished source at the price account that it names, where it names one. */
+const opening = (platform, asked) => openCurve(platform, {...asked,
+  source: isKey(asked.priceAccount) ? sourceRecord(asked.priceAccount, asked.coin, platform.priceProgram) : null});
 const opened = {coin: SITE.mint, epoch: 0, payer: HELD, rentBase: 890_880n, rentPerByte: 6_960n, slotFund: 2_004_480n, lastInstance: null};
 
 /** The packet read by the layout of the Curve, without the client's own helpers. */
@@ -111,7 +116,8 @@ test('the packet of an opening carries the five terms, and its accounts are thos
   const ix = opening(PLATFORM, {...opened, ...terms});
   assert.deepEqual(readOpening(ix.data), {size: 104, opcode: 0, mint: decodeBase58(SITE.mint, 32).toString('hex'), epoch: 0, rentBase: 890_880n,
     rentPerByte: 6_960n, slotFund: 2_004_480n, target: 500_000_000n, curveFee: 95, tradingFee: 25, leverage: 3, priceAccount: decodeBase58(terms.priceAccount, 32).toString('hex')});
-  assert.equal(ix.keys.length, 13);
+  assert.equal(ix.keys.length, 14);
+  assert.deepEqual(ix.keys[13], {pubkey: terms.priceAccount, isSigner: false, isWritable: false});
   assert.deepEqual([1, 9, 11].map(i => ix.keys[i].pubkey), [curveAddresses(SITE.curve, OFFER, 0).curve, slotAddress(SITE.register, OFFER), SITE.mint]);
   // What is shown before signing is read out of that packet.
   const {summary, accounts} = await describe(SITE, {}, [ix], {terms});
@@ -129,7 +135,7 @@ test('an opening whose accounts belong to other terms, another coin or another e
     await assert.rejects(describe(SITE, {}, [{...ix, data: other.data}]), /accounts are not those of its terms/);
     await assert.rejects(describe(SITE, {}, [{...other, data: ix.data}]), /accounts are not those of its terms/);
   }
-  for (const i of [1, 9, 11]) {
+  for (const i of [1, 9, 11, 13]) {
     await assert.rejects(describe(SITE, {}, [{...ix, keys: ix.keys.with(i, {...ix.keys[i], pubkey: HELD})}]), /accounts are not those of its terms/);
   }
 });

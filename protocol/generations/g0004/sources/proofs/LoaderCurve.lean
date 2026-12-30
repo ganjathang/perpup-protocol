@@ -200,7 +200,7 @@ structure Tailed (x : Instr) (s : SvmState) (arr : UInt64) (n : Nat) : Prop wher
     with the list of accounts, the place of the data and the place of the program's id as arguments. Account 12 of `openCurve` may
     be account 7. -/
 inductive Served (x : Instr) : SvmStep Unit → Prop
-  | openCurve {s arr} : byteArrayRead x.data 0 = 0 → Given x s arr 13 104 aliasNoLastMarket →
+  | openCurve {s arr} : byteArrayRead x.data 0 = 0 → Given x s arr 14 104 aliasNoLastMarket →
       Served x (openCurve arr x.dataAt x.programAt s)
   | buy {s arr} : byteArrayRead x.data 0 = 2 → Given x s arr 10 35 noAlias → Served x (buy arr x.dataAt x.programAt s)
   | sell {s arr} : byteArrayRead x.data 0 = 3 → Given x s arr 9 18 noAlias → Served x (sell arr x.dataAt x.programAt s)
@@ -255,7 +255,7 @@ theorem trading (b : x.Small) {input arr : UInt64} {op : UInt8} (o : Opened x s 
   rw [load_then, load_then, o.block.data, o.block.program]
   split
   · rename_i c
-    rcases listed b (count := 13) (len := 104) (alias := aliasNoLastMarket) o (by decide) (by decide) (by decide)
+    rcases listed b (count := 14) (len := 104) (alias := aliasNoLastMarket) o (by decide) (by decide) (by decide)
       (openCurve arr x.dataAt x.programAt) with r | ⟨t, G, -, e⟩
     · exact .inl r
     · rw [e]; exact .inr (.openCurve (e0.symm.trans (eq_of_beq c)) G)

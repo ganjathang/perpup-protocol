@@ -28,7 +28,7 @@ abbrev aliasNoLastMarket : UInt64 := 12 * 256 + 7
   let data ← loadU64 input 16
   let program ← loadU64 input 32
   if op == 0 then
-    withAccounts input arr 13 104 aliasNoLastMarket
+    withAccounts input arr 14 104 aliasNoLastMarket
     openCurve arr data program
   else if op == 2 then
     withAccounts input arr 10 35 noAlias

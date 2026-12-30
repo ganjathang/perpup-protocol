@@ -5,6 +5,7 @@
   Opcode 0, Open (INTERFACE.md sections 0, 2.2 and 7.1).
 -/
 import PerpUpG0004.Curve.Token
+import PerpUpG0004.Policy
 
 open LeanSVM LeanSVM.CPI
 
@@ -12,10 +13,11 @@ namespace PerpUpG0004.Curve
 
 /-! Accounts: [0 payer S W, 1 curve W, 2 shareMint W, 3 escrow W, 4 feeEscrow W, 5 quote mint,
     6 token program, 7 system, 8 config, 9 mintSlot W, 10 Register program, 11 mint, 12 last
-    market record, overtaken funding curve W or system]. Data 104: coin @1, epoch @33, rentBase @35, rentPerByte @43,
+    market record, overtaken funding curve W or system, 13 price account]. Data 104: coin @1, epoch @33, rentBase @35, rentPerByte @43,
     slotFund @51, and the terms that the opener chose and signed: target @59, curve fee @67 and trading fee @69 in basis
     points, the market's leverage @71 and its price account @72, as they stand in the message of the offer. The price
-    account is not read here: it may be opened later. -/
+    account is account 13: a curve opens only on a finished record of the price program for its coin, so that the pools
+    or the Pyth account that the market will read are fixed before anybody can pay into the curve. -/
 
 @[noinline] def openAccounts (arr data : Ptr) : SolanaM Unit := do
   requireToken (← acc arr 6)
@@ -49,6 +51,17 @@ namespace PerpUpG0004.Curve
   SolanaM.require (trading >= TRADING_FEE_MIN_BPS && trading <= TRADING_FEE_MAX_BPS) errOpeningTerms
   let leverage ← loadU8 data 71
   SolanaM.require (leverage == 2 || leverage == 3) errOpeningTerms
+
+/-- Account 13 is the price account that the data names, and it is a finished record of the price program for the coin:
+    its owner, its length, the layout and the compiled parameters (`Policy.recordDiff`), which the program writes only
+    when it has accepted the sources, and the coin it prices. How many prices it has taken is not looked at. -/
+@[noinline] def openSource (source : AccountView) (data : Ptr) : SolanaM Unit := do
+  requireKey source (data + 72) errSource
+  SolanaM.require (← keyIs (AccountView.ownerPtr source) SOURCE_PROGRAM_0 SOURCE_PROGRAM_1 SOURCE_PROGRAM_2 SOURCE_PROGRAM_3) errSource
+  SolanaM.require ((← AccountView.dataLen source) == sourceSize) errSource
+  let e := AccountView.dataPtr source
+  SolanaM.require ((← Policy.recordDiff e) == 0) errSource
+  SolanaM.require (← pubkeyEq (e + sourceCoin) (data + 1)) errSource
 
 /-- The offer, `sha256("PUOFFER2" || coin || target || curve fee || trading fee || leverage || price account)`, 85 bytes, from the data of the
     instruction into `out`. Nobody hands a digest in. -/
@@ -175,6 +188,7 @@ namespace PerpUpG0004.Curve
   openAccounts arr data
   openMint (← acc arr 11)
   openingTerms data
+  openSource (← acc arr 13) data
   let new ← stackAlloc New.block
   offerOf data (new + New.offer)
   openPrepare arr data program new

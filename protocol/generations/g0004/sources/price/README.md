@@ -117,6 +117,12 @@ proposed it stops and asks. `status` and a refused `price` show
 each pool's depth now beside its minimum (`depthsOf`). The minimum says nothing about who owns the liquidity or how long it
 stays.
 
+**The minimum is asked look by look, and says nothing about the time between looks.** Liquidity that is added for one
+transaction and taken out in it meets the minimum of that look. With a minimum above what a pool holds at rest, every
+other look is refused and only looks of this kind are taken, so whoever adds that liquidity decides which prices the
+account sees ([a limit](#a-limit-who-looked)). A page or a reader should compare each minimum with the depth of the pool
+at rest.
+
 At the edge of a DLMM bin array the neighbour stands in another array and only the active bin counts. A look can then be
 refused for a minimum that the two bins would pass, until the active bin holds enough again or the price leaves it.
 

@@ -3,6 +3,7 @@
 
 import {SYSTEM_PROGRAM, configAddress, curveAddresses, shareMintAddress, slotAddress} from '../addresses.mjs';
 import {pack} from '../bytes.mjs';
+import {keyBytes} from '../../../../../client/lib/solana.mjs';
 import {offerKey, termsOf} from '../offer.mjs';
 import {purchaseData} from '../purchase.mjs';
 import {payer as paying, readonly, signer, writable} from './metas.mjs';
@@ -17,18 +18,49 @@ const trade = (platform, a, {user, userShares, userQuote}) => [
   signer(user), writable(a.curve), writable(a.shareMint), writable(userShares), readonly(platform.quoteMint), writable(a.escrow),
   writable(userQuote), writable(a.feeEscrow), readonly(platform.tokenProgram)];
 
+/** The sampling parameters that the Curve asks of a record of pools, and the age and confidence of one of Pyth
+ * (`Policy.recordDiff`): `restSlots`, `restSeconds`, `gapSlots`, `capBps`, then `nMin`, `nInit` and the floor and cap of the
+ * confidence, four numbers of 16 bits in each word; the age in seconds and the cap in basis points. */
+const POOL_RECORD = [14_074_393_080_889_360n, 140_737_509_836_062_724n];
+const PYTH_RECORD = [120n, 500n];
+
+/**
+ * Why no curve of `coin` opens with the price account `priceAccount`, or `null` if one does: the account has to be a
+ * finished record of the price program `priceProgram` for this coin, with the parameters that the market reads. `source` is
+ * what was read at that address, `{address, owner, data}`, or nothing where there is no account. It may still be warming
+ * up: how many prices it has taken is not looked at.
+ */
+export function sourceProblem(source, {priceProgram, priceAccount, coin}) {
+  if (!source || source.data.length === 0) return 'the price account does not exist yet: create and start it first';
+  const {address, owner, data} = source;
+  if (address !== priceAccount) return 'the account that was read is not the price account of these terms';
+  if (owner !== priceProgram || data.length !== 304) return 'the price account is not one of the price program';
+  if (data.readBigUInt64LE(0) !== 0xcdf47e9d6323f122n) return 'the price account is not finished: start it first';
+  const [timing, counts] = data[8] < 2 ? POOL_RECORD : PYTH_RECORD;
+  if (data.readUInt16LE(288) !== 3 || data[40] !== 1 || data.readUInt32LE(89) !== 0xfffffffa
+    || data.readBigUInt64LE(109) !== timing || data.readBigUInt64LE(117) !== counts) {
+    return 'the price account has another layout or other parameters than this market reads';
+  }
+  return data.subarray(41, 73).equals(keyBytes(coin)) ? null : 'the price account prices another coin';
+}
+
 /**
  * Opens the curve of `coin` with `{target, curveFee, tradingFee, leverage, priceAccount}`, which the opener chose. They are signed here, the Curve makes
- * the address from them, and nothing can change them later.
+ * the address from them, and nothing can change them later. `source` is the price account as it was read, or as the
+ * transaction before this one leaves it: the Curve opens only on a finished one of this coin (`sourceProblem`), and this
+ * throws with the reason otherwise. `platform.priceProgram` is the price program.
  */
-export function open(platform, {coin, epoch, payer, rentBase, rentPerByte, slotFund, lastInstance, holder, ...rest}) {
+export function open(platform, {coin, epoch, payer, rentBase, rentPerByte, slotFund, lastInstance, holder, source, ...rest}) {
   const terms = termsOf(rest);
+  const problem = sourceProblem(source, {priceProgram: platform.priceProgram, priceAccount: terms.priceAccount, coin});
+  if (problem) throw new Error(problem);
   const offer = offerKey({coin, ...terms});
   const a = accountsOf(platform, {offer, epoch});
   return instruction(platform, [
     paying(payer), writable(a.curve), writable(a.shareMint), writable(a.escrow), writable(a.feeEscrow), readonly(platform.quoteMint),
     readonly(platform.tokenProgram), readonly(SYSTEM_PROGRAM), readonly(configAddress(platform.register)), writable(slotAddress(platform.register, offer)),
     readonly(platform.register), readonly(coin), holder ? writable(holder) : readonly(lastInstance ?? SYSTEM_PROGRAM),
+    readonly(terms.priceAccount),
   ], ['u8', 0], ['key', coin], ['u16', epoch], ['u64', rentBase], ['u64', rentPerByte], ['u64', slotFund],
   ['u64', terms.target], ['u16', terms.curveFee], ['u16', terms.tradingFee],
   ['u8', terms.leverage], ['key', terms.priceAccount]);

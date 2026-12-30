@@ -133,11 +133,12 @@ fn a_newer_release_overtakes_one_offer_and_the_other_stays() {
     let again = Site::at(a.mint, 1);
     let opener = opener();
     // One curve collects for an offer at a time.
-    world.refused("the offer has its curve", ix_open(&world, &again), &[&opener], "Register", 1217);
+    let ix = ix_open(&mut world, &again);
+    world.refused("the offer has its curve", ix, &[&opener], "Register", 1217);
     let release = world.head();
     world.release(wrapper());
     // The curve that gives way is the one of the same offer.
-    let mut foreign = ix_open(&world, &again);
+    let mut foreign = ix_open(&mut world, &again);
     foreign.accounts[12] = w(b.key);
     world.refused("the curve of the other offer as the one that gives way", foreign, &[&opener], "Register", 1217);
 
@@ -170,11 +171,14 @@ fn epochs_count_for_each_offer() {
     let mut world = World::with_head(&[]);
     let (a, b) = (first(), second());
     let opener = opener();
-    world.refused("an offer begins with epoch 0", ix_open(&world, &Site::at(a.mint, 1)), &[&opener], "Register", 1216);
+    let ix = ix_open(&mut world, &Site::at(a.mint, 1));
+    world.refused("an offer begins with epoch 0", ix, &[&opener], "Register", 1216);
     world.modelled(|w| step_open_at(w, &a));
     world.release(wrapper());
-    world.refused("an epoch is not skipped", ix_open(&world, &Site::at(a.mint, 2)), &[&opener], "Register", 1217);
-    world.refused("epochs of another offer do not count", ix_open(&world, &Site::with(b.mint, LARGER, 1)), &[&opener], "Register", 1216);
+    let ix = ix_open(&mut world, &Site::at(a.mint, 2));
+    world.refused("an epoch is not skipped", ix, &[&opener], "Register", 1217);
+    let ix = ix_open(&mut world, &Site::with(b.mint, LARGER, 1));
+    world.refused("epochs of another offer do not count", ix, &[&opener], "Register", 1216);
     world.modelled(|w| step_open_at(w, &b));
     // A third offer that differs by one basis point.
     world.modelled(|w| step_open_at(w, &Site::with(a.mint, OTHER_FEE, 0)));

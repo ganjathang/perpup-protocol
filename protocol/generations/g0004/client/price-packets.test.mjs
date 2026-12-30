@@ -6,12 +6,16 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {compileLegacy, encodeBase58} from '../../../../client/lib/solana.mjs';
-import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
+import {COMPUTE_BUDGET_PROGRAM, SYSTEM_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
 import {recordPrice} from './instructions/adapter.mjs';
 import * as core from './instructions/core.mjs';
 import * as lp from './instructions/lp.mjs';
-import {readonly, writable} from './instructions/metas.mjs';
+import {open} from './instructions/curve.mjs';
+import {readonly, signer, writable} from './instructions/metas.mjs';
+import {offerKey} from './offer.mjs';
+import {markResolved} from './reopen.mjs';
+import {sourceRecord} from './exit-fixtures.mjs';
 import {PRICE_OP, filled} from './instructions/price.mjs';
 import {checkMark} from './matcher.mjs';
 import {UNITS, computeLimit} from './packet.mjs';
@@ -24,6 +28,9 @@ const [wallet, priceProgram, price, wrapper, coreProgram, dex, adapterProgram, a
   'share mint', 'portfolio', 'reward', 'fee', 'deposit escrow', 'share escrow', 'vault', 'quote mint', 'user',
   'user quote', 'user shares', 'request', 'config'].map(k);
 
+// The longest opening: alone, behind a mark of the last market, the start of its price account alone, and start and
+// opening in one, which is too long with a priority fee. The wallet sends two transactions then.
+const OPEN_BYTES = {alone: 755, marked: 925, start: 761, together: 1234};
 // The places that a pool of each kind takes, `null` for one that is not read. Only the first two kinds are read by the
 // program today; the others state the layout that their readers are to keep.
 const FOUR = ['pool', 'vault a', 'vault b', 'lp mint'];
@@ -90,4 +97,27 @@ test('every accepted pair of pool kinds fits the packet with a trade and with an
 
 test('PumpSwap beside a pool of four places does not fit an execution', () => {
   for (const [pair, size] of Object.entries(TOO_LONG)) assert.equal(bytes(execute(pair.split('+'))), size, pair);
+});
+
+test('the longest opening fits one packet after the start of its price account, not together with it', () => {
+  const coin = k('coin');
+  const [register, curve] = [k('register'), k('curve program')];
+  const platform = {curve, register, quoteMint, tokenProgram: TOKEN_PROGRAM, priceProgram};
+  const opened = open(platform, {coin, epoch: 1, payer: wallet, rentBase: 1n, rentPerByte: 1n, slotFund: 1n,
+    lastInstance: k('last market record'), target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n,
+    priceAccount: price, source: sourceRecord(price, coin, priceProgram)});
+  const ended = {offer: offerKey({coin, target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n,
+    priceAccount: price}), epoch: 0, verifier: k('verifier'), release: k('release'), market, pool, shareMint};
+  // PumpSwap beside a Whirlpool with adaptive fees: every place of both pools and the shared one
+  const places = [...FOUR.map(name => k(`pumpswap ${name}`)), ...['pool', 'vault a', 'vault b', 'oracle'].map(k), config];
+  const start = [{programId: SYSTEM_PROGRAM, keys: [signer(wallet), signer(price)],
+    data: pack(['u32', 0], ['u64', 1n], ['u64', 304n], ['key', priceProgram])},
+  {programId: priceProgram, keys: [signer(price), ...places.map(readonly), readonly(coin)],
+    data: Buffer.alloc(24, PRICE_OP.initHop)}];
+  const size = (instructions, signatures) =>
+    compileLegacy([computeLimit(UNITS), unitPrice, ...instructions], wallet, '1'.repeat(32)).message.length
+      + 1 + 64 * signatures;
+  const mark = markResolved(register, ended);
+  assert.deepEqual([size([opened], 1), size([mark, opened], 1), size(start, 2), size([...start, opened], 2)],
+    [OPEN_BYTES.alone, OPEN_BYTES.marked, OPEN_BYTES.start, OPEN_BYTES.together]);
 });

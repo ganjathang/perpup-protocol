@@ -10,9 +10,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {Keypair, compileLegacy, decodeBase58, encodeBase58, findProgramAddress} from '../../../../client/lib/solana.mjs';
-import {open} from './instructions/curve.mjs';
+import {open, sourceProblem} from './instructions/curve.mjs';
 import {nodeOf, parseSite, run} from './exit-cli.mjs';
-import {CONFIG as FIXTURE_CONFIG, SITE as FIXTURE_SITE, PORTFOLIO, address, connection, dex, portfolio} from './exit-fixtures.mjs';
+import {CONFIG as FIXTURE_CONFIG, SITE as FIXTURE_SITE, PORTFOLIO, address, connection, dex, portfolio, sourceRecord} from './exit-fixtures.mjs';
 import {COMMANDS, exitInstructions, missingAccounts, transaction} from './exits.mjs';
 import * as lp from './instructions/lp.mjs';
 import {UNITS, computeLimit, priorityFee} from './packet.mjs';
@@ -213,13 +213,38 @@ const shownTerms = (summary, market) => {
     [SITE.mint, market.curve, market.epoch, market.terms.target, market.terms.curveFee, market.terms.tradingFee]);
 };
 
+const SOURCE_PROGRAM = address(66);
+const priceRecord = at => sourceRecord(at, SITE.mint, SOURCE_PROGRAM);
+
+test('a curve opens only on a finished price account of its coin, and the reason is named', () => {
+  const priceAccount = address(42);
+  const asked = {priceProgram: SOURCE_PROGRAM, priceAccount, coin: SITE.mint};
+  const finished = priceRecord(priceAccount);
+  assert.equal(sourceProblem(finished, asked), null);
+  const changed = (at, value) => {
+    const data = Buffer.from(finished.data);
+    data[at] ^= value;
+    return {...finished, data};
+  };
+  for (const [source, reason] of [[null, /does not exist yet/], [{...finished, data: Buffer.alloc(0)}, /does not exist yet/],
+    [{...finished, address: address(43)}, /not the price account of these terms/], [{...finished, owner: SITE.curve}, /not one of/],
+    [{...finished, data: finished.data.subarray(1)}, /not one of/], [{...finished, data: Buffer.alloc(304)}, /not finished/],
+    ...[40, 89, 109, 117, 288].map(at => [changed(at, 1), /other parameters/]), [changed(41, 1), /another coin/]]) {
+    assert.match(sourceProblem(source, asked), reason);
+    assert.throws(() => open({...COIN, priceProgram: SOURCE_PROGRAM}, {coin: SITE.mint, epoch: 0, target: 500_000_000n,
+      curveFee: 95n, tradingFee: 25n, leverage: 3n, priceAccount, source, payer: WALLET, rentBase: 1n, rentPerByte: 2n,
+      slotFund: 3n}), reason);
+  }
+});
+
 test('opening, purchase and sale wire messages name their terms, limits and destinations for each offer', async () => {
   const {markets, node} = world();
   const userQuote = address(65);
   for (const market of markets) {
     const {epoch, terms, userShares} = market;
-    const site = {...COIN, terms, epoch};
-    const ix = open(site, {coin: SITE.mint, epoch, ...terms, payer: WALLET, rentBase: 1n, rentPerByte: 2n, slotFund: 3n});
+    const site = {...COIN, terms, epoch, priceProgram: SOURCE_PROGRAM};
+    const source = priceRecord(terms.priceAccount);
+    const ix = open(site, {coin: SITE.mint, epoch, ...terms, source, payer: WALLET, rentBase: 1n, rentPerByte: 2n, slotFund: 3n});
     const opening = fromMessage([ix], SITE.curve);
     assert.deepEqual(opening.data, Buffer.concat([Buffer.of(0), keyBytes(SITE.mint), le(epoch, 2), le(1, 8), le(2, 8), le(3, 8),
       le(terms.target, 8), le(terms.curveFee, 2), le(terms.tradingFee, 2), le(terms.leverage, 1), keyBytes(terms.priceAccount)]));

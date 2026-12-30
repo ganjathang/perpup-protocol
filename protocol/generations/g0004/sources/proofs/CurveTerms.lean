@@ -1121,6 +1121,8 @@ theorem open_stores {arr data program : UInt64} {n : Nat} {room : UInt64 → Nat
   obtain rfl := (reads k).symm
   have times := leverage_checked k
   clear k
+  past h
+  past h
   take_step new s2 al at h
   have n96 : New.block.toNat = 96 := rfl
   obtain ⟨e2, sp2, u2⟩ := alloc_ok (n := New.block) al (by decide) (by omega)
@@ -1249,9 +1251,9 @@ theorem opened_with_signed {x : Instr} {t : SvmState} (b : x.Small) (sizes : Sys
       · have : Curve.aliasNoLastMarket.toNat = 12 * 256 + 7 := rfl
         omega
     have place (i : UInt64) (l : i.toNat < 12) : s.readU64 (arr + 8 * i) = x.slot i.toNat := by
-      obtain ⟨j, -, e, fj, k⟩ := p.place i (by rw [o.accounts]; exact Nat.lt_succ_of_lt l)
+      obtain ⟨j, -, e, fj, k⟩ := p.place i (by rw [o.accounts]; omega)
       rw [e, first_same fj (first _ l) k]
-    have shows (i : UInt64) (l : i.toNat < 13) := p.shows i (by rw [o.accounts]; exact l)
+    have shows (i : UInt64) (l : i.toNat < 13) := p.shows i (by rw [o.accounts]; omega)
     have keys : CallRules.KeyApart s arr 1 [0, 2, 3, 4, 9] := by
       intro j m e
       have lj : j.toNat < 12 ∧ j.toNat ≠ 1 := by
@@ -1337,6 +1339,32 @@ theorem opened_with_signed {x : Instr} {t : SvmState} (b : x.Small) (sizes : Sys
       (named Crv.priceKey (by decide)).trans r.price, ?_, ?_⟩
     · rw [offer_]; exact offered
     · rw [offer_]; exact place1
+  | buying o | selling o | reopening o | sweeping o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
+
+open PerpUpG0004.Loader in
+/-- **A curve opens only on a finished price account for its coin**, from the loader's state. After every accepted `Open`
+    (opcode 0) the account at position 13, as the instruction found it, is one of the price program, of its length, at the
+    address that the data name from byte 72 on, which is the price account that the record keeps (`opened_with_signed`); it
+    prices the coin of the curve; and `recordDiff` accepts its bytes: the layout, the version and the compiled parameters of
+    a record that the price program has finished. -/
+theorem opened_on_source {x : Instr} {t : SvmState} (b : x.Small) (h : entrypoint ACC_MEM_LO x.state = .ok () t)
+    (op : byteArrayRead x.data 0 = 0) :
+    x.key 13 = byteArrayReadPubkey x.data 72 ∧
+      (x.account 13).owner = ⟨SOURCE_PROGRAM_0, SOURCE_PROGRAM_1, SOURCE_PROGRAM_2, SOURCE_PROGRAM_3⟩ ∧
+      (x.account 13).data.size = sourceSize.toNat ∧
+      byteArrayReadPubkey (x.account 13).data sourceCoin.toNat = byteArrayReadPubkey x.data 1 ∧
+      ∃ (s : SvmState) (at_ : UInt64), Policy.recordDiff at_ s = .ok 0 s ∧
+        ∀ o < (x.account 13).data.size, s.mem (at_ + UInt64.ofNat o) = byteArrayRead (x.account 13).data o := by
+  cases Loader.Curve.accepted_ready b h with
+  | @opening s arr o run p perm =>
+    have f := CurvePlace.open_source run
+    have sh : Shows x s (s.readU64 (arr + 8 * 13)) 13 := p.shows 13 (by rw [o.accounts]; decide)
+    have size : (x.account 13).data.size = sourceSize.toNat := by rw [← sh.size, f.size]
+    have coin : readPubkey s (x.dataAt + 1) = byteArrayReadPubkey x.data 1 := p.keeps.data_key b (by rw [o.bytes]; decide)
+    have price : readPubkey s (x.dataAt + 72) = byteArrayReadPubkey x.data 72 := p.keeps.data_key b (by rw [o.bytes]; decide)
+    have named := sh.name (o := sourceCoin) (by rw [size]; decide)
+    exact ⟨sh.key.symm.trans (f.key.trans price), sh.owner.symm.trans f.owner, size,
+      named.symm.trans (f.coin.trans coin), s, _, f.form, sh.bytes⟩
   | buying o | selling o | reopening o | sweeping o | resetting o | handing o | finalizing o => exact (o.other op (by decide)).elim
 
 end PerpUpG0004.CurveTerms

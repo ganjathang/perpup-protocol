@@ -149,6 +149,50 @@ instance (a : UInt64) : Reads (openMint a) := by only_reads [openMint, quoteKey]
 instance (a : UInt64) : Reads (absent a) := by only_reads [absent, systemKey]
 
 instance (a : UInt64) : Reads (openingTerms a) := by only_reads [openingTerms]
+instance (e : UInt64) : Reads (Policy.recordDiff e) := by only_reads [Policy.recordDiff]
+
+/-! ### The price account -/
+
+/-- The account at `a` in the state `s` is a finished record of the price program at the address that the data at `data` name,
+    and it prices the coin that they name. -/
+structure Finished (s : SvmState) (a data : UInt64) : Prop where
+  key : readPubkey s (a + 8) = readPubkey s (data + 72)
+  owner : readPubkey s (a + 40) = ⟨SOURCE_PROGRAM_0, SOURCE_PROGRAM_1, SOURCE_PROGRAM_2, SOURCE_PROGRAM_3⟩
+  size : s.readU64 (a + 80) = sourceSize
+  form : Policy.recordDiff (a + 88) s = .ok 0 s
+  coin : readPubkey s (a + 88 + sourceCoin) = readPubkey s (data + 1)
+
+theorem source_checked {a data : UInt64} {u : Unit} {s t : SvmState} (h : openSource a data s = .ok u t) :
+    Finished s a data ∧ t = s := by
+  unfold openSource at h
+  obtain ⟨_, s1, k, h1⟩ := bind_ok.mp h
+  obtain ⟨key, same⟩ := LpSteps.key_ok.mp k
+  obtain rfl := same.symm
+  obtain ⟨_, s2, own, h2⟩ := bind_ok.mp h1
+  obtain ⟨o, same⟩ := LpSteps.is_ok.mp own
+  obtain rfl := same.symm
+  obtain ⟨_, s3, q, h3⟩ := bind_ok.mp h2
+  obtain ⟨yes, same⟩ := require_ok.mp q
+  obtain rfl := same.symm
+  obtain ⟨_, s4, len, h4⟩ := bind_ok.mp h3
+  obtain ⟨l, same⟩ := len_ok.mp len
+  obtain rfl := same.symm
+  obtain ⟨_, s5, sized, h5⟩ := bind_ok.mp h4
+  obtain ⟨is, same⟩ := require_ok.mp sized
+  obtain rfl := same.symm
+  obtain ⟨d, s6, form, h6⟩ := bind_ok.mp h5
+  obtain rfl := (reads form).symm
+  obtain ⟨_, s7, zero, h7⟩ := bind_ok.mp h6
+  obtain ⟨z, same⟩ := require_ok.mp zero
+  obtain rfl := same.symm
+  obtain ⟨coin, same⟩ := LpSteps.equal_ok.mp h7
+  have z : d = 0 := by simpa using z
+  subst z
+  rw [o] at yes
+  rw [l] at is
+  exact ⟨⟨key, of_decide_eq_true yes, eq_of_beq is, form, coin⟩, same⟩
+
+instance (a data : UInt64) : Reads (openSource a data) := ⟨fun _ _ _ h => (source_checked h).2⟩
 
 /-! ### The offer -/
 
@@ -326,6 +370,26 @@ theorem open_offer {data new : UInt64} {u : Unit} {k : Nat} {s v t : SvmState} (
     show v.readU8 (data + 71) = s.readU8 (data + 71) from us.mem _ (by omega), us.key (by omega) (by omega)] at o
   exact ⟨o, ⟨fun x h => (m x (by omega) (.inr (by omega))).trans (us.mem x h), by omega, by omega, calls.trans us.calls⟩, by omega⟩
 
+/-- **An accepted `openCurve` found a finished record of the price program for the coin** at account 13, at the address that
+    its data name. -/
+theorem open_source {arr data program : UInt64} {u : Unit} {s t : SvmState} (h : openCurve arr data program s = .ok u t) :
+    Finished s (s.readU64 (arr + 8 * 13)) data := by
+  unfold openCurve at h
+  obtain ⟨_, s1, q1, h1⟩ := bind_ok.mp h
+  rw [reads q1] at h1
+  obtain ⟨_, s2, q2, h2⟩ := bind_ok.mp h1
+  rw [reads q2] at h2
+  obtain ⟨_, s3, q3, h3⟩ := bind_ok.mp h2
+  rw [reads q3] at h3
+  obtain ⟨_, s4, q4, h4⟩ := bind_ok.mp h3
+  rw [reads q4] at h4
+  obtain ⟨_, s5, q5, h5⟩ := bind_ok.mp h4
+  obtain ⟨e, same⟩ := LpSteps.acc_ok.mp q5
+  obtain rfl := same.symm
+  obtain ⟨_, s6, q6, -⟩ := bind_ok.mp h5
+  obtain rfl := e.symm
+  exact (source_checked q6).1
+
 /-- **An accepted `openCurve` found nothing at account 1, and account 1 stands at the canonical address** of the offer that
     its data make and of the epoch that they name. -/
 theorem open_place {arr data program : UInt64} {n : Nat} {u : Unit} {s t : SvmState} (h : openCurve arr data program s = .ok u t)
@@ -345,7 +409,11 @@ theorem open_place {arr data program : UInt64} {n : Nat} {u : Unit} {s t : SvmSt
   rw [reads q3] at h3
   obtain ⟨_, s4, q4, h4⟩ := bind_ok.mp h3
   rw [reads q4] at h4
-  obtain ⟨new, s5, al, h5⟩ := bind_ok.mp h4
+  obtain ⟨_, s8, q8, h8⟩ := bind_ok.mp h4
+  rw [reads q8] at h8
+  obtain ⟨_, s9, q9, h9⟩ := bind_ok.mp h8
+  rw [reads q9] at h9
+  obtain ⟨new, s5, al, h5⟩ := bind_ok.mp h9
   have n96 : New.block.toNat = 96 := rfl
   obtain ⟨e5, sp5, u5⟩ := alloc_ok (n := New.block) al (by decide) (by omega)
   rw [n96] at e5 u5
@@ -355,7 +423,7 @@ theorem open_place {arr data program : UInt64} {n : Nat} {u : Unit} {s t : SvmSt
   obtain ⟨offered, u6, n6⟩ := open_offer u5 q5 (by omega) nd n5.symm (by omega) top
   have r6 := u6.room; have l6 := u6.low
   obtain ⟨_, s7, q7, -⟩ := bind_ok.mp h6
-  clear h h1 h2 h3 h4 h5 h6 q1 q2 q3 q4 q5
+  clear h h1 h2 h3 h4 h5 h6 h8 h9 q1 q2 q3 q4 q5 q8 q9
   unfold openPrepare at q7
   obtain ⟨_, y0, k0, p0⟩ := bind_ok.mp q7
   obtain ⟨rfl, q⟩ := LpSteps.acc_ok.mp k0

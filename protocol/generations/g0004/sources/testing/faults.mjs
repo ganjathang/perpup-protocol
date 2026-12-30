@@ -20,7 +20,7 @@ const named = '(← add (← loadU64 c Crv.reserve) extra)';
 /** Modules in the order they are compiled; a changed one and all after it are compiled again. For the Wrapper these are the
     modules of the pool's shares: none of them imports `Graduate` or `Reserve`, so a fault there compiles it and `Program`
     alone. */
-const MODULES = { Curve: ['Handover', 'Finalize', 'Program'], Wrapper: ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
+const MODULES = { Curve: ['Open', 'Handover', 'Finalize', 'Program'], Wrapper: ['LpLayout', 'LpMath', 'LpRules', 'LpSupport', 'LpRecords', 'LpCalls', 'LpMarket', 'LpFees',
   'LpRequest', 'LpExecute', 'LpSettle', 'LpCollect', 'LpAssert', 'LpDispatch', 'Program'], Price: ['Math', 'Program'] };
 
 /** The tests of `harness/tests/<suite>.rs` that have to refuse or catch a fault, as `<suite>:<test>`. */
@@ -30,11 +30,19 @@ const CAPITAL = 'graduation:a_market_does_not_start_with_another_capital';
 const SHARES = 'lp:faulty_share_accounting_is_caught';
 const SEARCH = 'lp:the_search_sees_a_deposit_that_costs_the_others';
 const READERS = 'price:faulty_readers_are_caught';
+const OPENINGS = 'signed:faulty_openings_are_caught';
+/** One check of the price account that a curve opens on, left out. */
+const atOpening = line => ({ tests: [OPENINGS], program: 'Curve', module: 'Open', change: [line, 'pure ()'] });
 const inPrice = change => ({ tests: [READERS], program: 'Price', module: 'Program', change });
 
 /** Every fault with the tests that run it and the line it changes, in `Graduate` of the Wrapper if it names no other program or module.
     CI runs exactly these tests, and fails if one of them does not load and catch each fault that names it. */
 export const FAULTS = {
+  source_address: atOpening('requireKey source (data + 72) errSource'),
+  source_owner: atOpening('SolanaM.require (← keyIs (AccountView.ownerPtr source) SOURCE_PROGRAM_0 SOURCE_PROGRAM_1 SOURCE_PROGRAM_2 SOURCE_PROGRAM_3) errSource'),
+  source_size: atOpening('SolanaM.require ((← AccountView.dataLen source) == sourceSize) errSource'),
+  source_record: atOpening('SolanaM.require ((← Policy.recordDiff e) == 0) errSource'),
+  source_coin: atOpening('SolanaM.require (← pubkeyEq (e + sourceCoin) (data + 1)) errSource'),
   risk_high: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk + 1)'] },
   risk_low: { tests: [GRADUATION], change: [risk, 'storeU64 values Val.risk (risk - 1)'] },
   base_high: { tests: [GRADUATION], change: [base, 'storeU64 values Val.base (base + 1)'] },

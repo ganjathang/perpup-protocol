@@ -90,3 +90,16 @@ export function connection(accounts, {status = () => null, submit = () => {}, he
     sendRawTransaction: async wire => { calls.sent.push(wire); await submit(wire); },
   };
 }
+
+/** A finished record of pools for `coin`, as the price program `priceProgram` leaves it after `Init`, at `address`: what a
+ * curve opens on. */
+export function sourceRecord(address, coin, priceProgram) {
+  const data = Buffer.alloc(304);
+  data.writeBigUInt64LE(0xcdf47e9d6323f122n, 0);
+  data[40] = 1;
+  decodeBase58(coin, 32).copy(data, 41);
+  data.writeUInt32LE(0xfffffffa, 89);
+  [16, 4, 150, 50, 4, 90, 5, 500].forEach((value, i) => data.writeUInt16LE(value, 109 + 2 * i));
+  data.writeUInt16LE(3, 288);
+  return {address, owner: priceProgram, data};
+}

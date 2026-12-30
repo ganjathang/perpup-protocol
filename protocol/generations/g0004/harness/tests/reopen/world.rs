@@ -44,7 +44,7 @@ impl World {
         assert_eq!(self.total(p), 0);
     }
     /// The opening of `site`, paid and sent by `payer`.
-    fn ix_open_by(&self, site: &Site, payer: &Keypair) -> Instruction {
+    fn ix_open_by(&mut self, site: &Site, payer: &Keypair) -> Instruction {
         let mut ix = ix_open(self, site);
         ix.accounts[0] = ws(payer.pubkey());
         ix

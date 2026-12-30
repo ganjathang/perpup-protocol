@@ -80,9 +80,9 @@ pub fn records() -> (Address, Address) { (slot_key(site_a().offer), site_a().key
 /// The first opening of another coin, which creates its slot, and a purchase on the funding curve of `own_site` are taken;
 /// the same two with `slot` and `curve` in the places of the slot and the curve are returned.
 fn refusals(world: &World, own_site: &Site, slot: Address, curve: Address) -> [(bool, String, String); 2] {
-    let open = ix_open(world, &Site::new("mint C", 0));
-    let at_slot = open.accounts.iter().position(|a| a.pubkey == slot_key(Site::new("mint C", 0).offer)).unwrap();
     let mut funded = world.clone();
+    let open = ix_open(&mut funded, &Site::new("mint C", 0));
+    let at_slot = open.accounts.iter().position(|a| a.pubkey == slot_key(Site::new("mint C", 0).offer)).unwrap();
     funded.share_account("alice", world.curve(own_site).key(crv::SHARES));
     let world = &funded;
     let buy = ix_buy(world, own_site, "alice", 1_000_000);

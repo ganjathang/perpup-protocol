@@ -72,7 +72,8 @@ export function registerIds(keys = draft()) {
   return renamed(registerLean({ ...registerIdentities('draft'), CURVE_PROGRAM: keys.CURVE_PROGRAM, QUOTE_MINT: keys.QUOTE_MINT }, 0));
 }
 export function curveIds(keys = draft()) {
-  return renamed(curveLean({ ...curveIdentities('draft'), REGISTER_PROGRAM: keys.REGISTER_PROGRAM, QUOTE_MINT: keys.QUOTE_MINT }));
+  return renamed(curveLean({ ...curveIdentities('draft'), REGISTER_PROGRAM: keys.REGISTER_PROGRAM, QUOTE_MINT: keys.QUOTE_MINT,
+    SOURCE_PROGRAM: keys.PRICE_PROGRAM }));
 }
 
 const bytes = (name, key) => `pub const ${name}: [u8; 32] = [${[...key].join(', ')}];`;
