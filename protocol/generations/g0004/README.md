@@ -442,12 +442,12 @@ contracts of the position times the difference between the mark and the look, ro
 - A pool without a position, a price from Pyth, which has no looks, a market that is no longer running and
   `RedeemResolved` are priced as before.
 - If Core has already refreshed the market in this slot and the look moves the price, the mark cannot follow in the same
-  slot, and the execution is possible some slots later. After 1,500 slots a request can be returned without any price.
+  slot, and the execution is possible from the next slots on. After 1,500 slots a request can be returned without any price.
 
 - The client signs the amount times one setting, the slippage, 3 percent unless changed (`--slippage`, or an exact
-  `--max-loss`). With `--slippage` or its default it builds no deposit
-  while the pool needs more, and says how much. If it cannot read the pool's value, it signs amount times slippage
-  without this check, and the program holds that limit. An explicit `--max-loss` is signed as given.
+  `--max-loss`), and as the least number of shares what the deposit buys now less the same part (or an exact `--min`). With `--slippage` or its default it builds no deposit
+  while the pool needs more, and says how much. If it cannot read the pool's value, it asks for `--min`; with that named it
+  signs amount times slippage without this check, and the program holds that limit. An explicit `--max-loss` is signed as given.
 - The figure covers the unpaid gain, the buffer and the exit fee, at the values of the execution. Money that is added to
   the buffer after the signature counts.
 - It does not cover what happens afterwards: the pool's trading results move what a share is worth. Nor does it say when
@@ -1055,7 +1055,10 @@ position: the worst price you accept.
   and stops.
 - `request-redeem` and `request-deposit` sign one setting, the slippage: `--slippage`, in percent, 3 by default and at most 100.
 - `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times the slippage,
-  or `--max-loss`. See [the pool's shares](#the-pools-shares).
+  or `--max-loss`. It also signs the least number of shares: those of now less the slippage, or `--min`. No request is
+  built without a least amount. See [the pool's shares](#the-pools-shares).
+- `execute --send` first sends the price steps alone where the market is not at the newest price, up to eight times, and
+  then the look with the execution. Without `--send` it shows the first of these transactions.
 - With `V` the payment for the shares asked plus the unpaid gain they give up, at the values now, `request-redeem` signs
   a least payment of `V` less the slippage, rounded up, and a largest unpaid gain given up of the slippage's part of
   `V`, rounded down. Without `--slippage` the least payment is also at least 99% of the payment shown: that payment is

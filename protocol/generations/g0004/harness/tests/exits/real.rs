@@ -276,10 +276,11 @@ fn a_later_look_of_the_slot_changes_nothing_for_a_checked_quote() {
     assert!(after < before - before / 50, "a new check takes the new look: {after} against {before}");
 }
 
-/// The market was cranked in this slot and the source has moved since. No look of the slot can go ahead of the execution
-/// without leaving the price account and the market apart, and without one a pool with a position gives its shares no price.
+/// The market was cranked in this slot and the source has moved since: no look can go ahead of the execution without leaving
+/// the price account and the market apart. The client brings the price first, in transactions of their own, and nobody else
+/// has to send anything.
 #[test]
-fn an_execution_in_a_cranked_slot_goes_once_the_market_has_taken_the_price_of_a_look() {
+fn an_execution_behind_a_moved_price_brings_that_price_alone_first() {
     let (mut world, p, rp, _) = real_coin();
     let coin = Coin { pool: p };
     let args = serde_json::json!({ "nonce": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() });
@@ -292,10 +293,9 @@ fn an_execution_in_a_cranked_slot_goes_once_the_market_has_taken_the_price_of_a_
     let cranked = [world.ix_record(&p), world.ix_bring(&p)];
     world.must(&cranked, &[]);
     let execute = || serde_json::json!({ "nonce": 1 });
-    world.declines(coin, "alice", "execute", execute(), "the market has not taken the newest price of its source yet: send it again some slots later");
-    // the market takes a move of the price over the slots since its last crank: four are enough for this one
-    world.pass(generation_4_harness::seconds_of(4) + 1);
-    let ixs = world.command(coin, "alice", "execute", execute());
+    let args = world.brings_prices(coin, "alice", "execute", execute());
+    assert_eq!(args["pricesSent"], true, "the price goes before the execution");
+    let ixs = world.command(coin, "alice", "execute", args);
     let at = |program: Address, data: u8| ixs.iter().position(|ix| ix.program_id == program && ix.data[0] == data);
     let (look, execution) = (at(feed(), 2), at(wrapper(), 21));
     assert!(look.is_some() && look < execution, "the look and the execution in one transaction");

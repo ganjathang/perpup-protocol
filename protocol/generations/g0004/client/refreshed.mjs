@@ -7,6 +7,7 @@ import {lineOf} from './lines.mjs';
 import {TOO_LARGE, fits} from './packet.mjs';
 import {priceSteps} from './price-steps.mjs';
 import {present} from './reads.mjs';
+import {LATER} from './requests.mjs';
 
 /** Core's refusal of a portfolio that cannot bear its loss. Every other refusal says nothing about the portfolio. */
 export const CORE_INSOLVENT = 107;
@@ -89,7 +90,7 @@ export async function pricesFor(site, node, wallet, portfolios, own) {
  * `oversized` says so where no other one passes.
  */
 export async function behindPrices(site, node, wallet, steps, rest, addresses = [], whole = rest) {
-  const look = steps.filter(ix => ix.programId !== site.adapterProgram && ix.programId !== site.wrapper);
+  const look = sourceSteps(site, steps);
   let first, oversized = false;
   for (const prefix of [steps, look, []].filter((prefix, i, all) => !i || prefix.length < all[i - 1].length)) {
     if (!fits([...prefix, ...whole], wallet)) {
@@ -103,9 +104,6 @@ export async function behindPrices(site, node, wallet, steps, rest, addresses = 
   return oversized ? {...(first ?? {prefix: [], code: TOO_LARGE, accounts: []}), oversized} : first;
 }
 
-/** The mark is not at the newest price (1418), or a look would leave them apart and none can go ahead (1474). */
-const LATER = [1418, 1474];
-
 /** `rest` with what of the price steps the node takes ahead of it, or a plain refusal where it takes neither. */
 export async function withPrices(site, node, wallet, steps, rest, old) {
   if (!steps.length && !old) return rest;
@@ -113,8 +111,11 @@ export async function withPrices(site, node, wallet, steps, rest, old) {
   if (code === null) return [...prefix, ...rest];
   if (code === TOO_LARGE) throw refusal('the transaction does not fit in 1232 bytes');
   throw refusal(old ?? `the node refuses this now (${code}), with and without a new price`
-    + (LATER.includes(code) ? ': the market has not taken the newest price of its source yet: send it again some slots later' : ''));
+    + (LATER.includes(code) ? ': the market has not taken the newest price of its source yet: send `price` first, then this again' : ''));
 }
+
+/** The step of the price's own source, the look or the copy of a publication, without the record and the crank. */
+export const sourceSteps = (site, steps) => steps.filter(ix => ix.programId !== site.adapterProgram && ix.programId !== site.wrapper);
 
 /**
  * The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it, with the price steps that

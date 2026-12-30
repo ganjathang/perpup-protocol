@@ -9,9 +9,9 @@ import {RECORD_OWNER, RECORD_SIZE, REQUEST_KIND, REQUEST_STATE, readRecord} from
 import {SLIPPAGE_BPS, REDEEM_FLAGS, depositLimit, redemptionLimits, resolvedRedemption} from './pool-values.mjs';
 import {Incomplete, newest, readable} from './reads.mjs';
 import {priceSource} from './price-steps.mjs';
-import {need, refusal, withPrices} from './refreshed.mjs';
+import {behindPrices, need, refusal, sourceSteps, withPrices} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
-import {chooseRequest, refuseOther} from './requests.mjs';
+import {LATER, chooseRequest, refuseOther} from './requests.mjs';
 import {tokenAccountOf, usable} from './site.mjs';
 
 const U64 = (1n << 64n) - 1n;
@@ -57,15 +57,40 @@ async function signedLimits(view, {shares, minOut, maxForfeit, slippage}) {
   return {minOut: minOut ?? limits.minOut, maxForfeit: maxForfeit ?? limits.maxForfeit};
 }
 
-/** The limit that a deposit signs: its amount times the slippage, built only while the pool is within it. */
-async function signedLoss(view, amount, slippage) {
+/**
+ * The limits that a deposit signs: those named, and the others from the slippage. The largest loss is the amount times it,
+ * built only while the pool is within it; the least number of shares is what the deposit buys now less it, and has to be
+ * named where that is not known.
+ */
+async function depositLimits(view, {amount, minOut, maxLoss, slippage}) {
+  if (maxLoss !== undefined && slippage !== undefined) throw new Error('name --slippage or --max-loss, not both');
+  if (minOut !== undefined && maxLoss !== undefined) return {minOut, maxLoss};
   const bps = slippage === undefined ? SLIPPAGE_BPS : slippageBps(slippage);
-  const {values} = await view.snapshot();
-  // Without a figure the limit stands on its own: the program holds it.
-  if (!values) return amount * bps / 10_000n;
-  const {maxLoss, neededBps} = depositLimit(values, amount, bps);
-  if (neededBps !== null && neededBps > bps) throw new Error(`needs slippage of ${percent(neededBps)}`);
-  return maxLoss;
+  const {values, reason} = await view.snapshot();
+  const now = values ? depositLimit(values, amount, bps) : {maxLoss: amount * bps / 10_000n, neededBps: null, minOut: null, returnReason: reason};
+  if (maxLoss === undefined && now.neededBps !== null && now.neededBps > bps) throw new Error(`needs slippage of ${percent(now.neededBps)}`);
+  if (minOut === undefined && now.minOut === null) throw new Error(`name the least number of shares you take (--min): ${now.returnReason}`);
+  return {minOut: minOut ?? now.minOut, maxLoss: maxLoss ?? now.maxLoss};
+}
+
+const PRICES_FIRST = 'this transaction executes nothing, it only brings the market to the newest price of its source, so that a refused '
+  + 'execution cannot take that back. Send it, then send `execute` again';
+
+/**
+ * The execution behind a look, or `steps` alone first (`pricesFirst`) where the market has not taken the newest price: a
+ * refusal of a transaction that holds both would roll the price back with it, and the next one would meet the same. Once the
+ * caller has sent them (`pricesSent`) and the source has published again since, both go together if they pass.
+ */
+async function executionBehind(site, node, wallet, {steps, old}, execution, pricesSent) {
+  const look = sourceSteps(site, steps);
+  const now = steps.length || old ? await behindPrices(site, node, wallet, look, execution) : {prefix: [], code: null};
+  if (now.code === null) return {prefix: now.prefix, instructions: [...now.prefix, ...execution]};
+  const brings = steps.length > look.length;
+  const whole = brings ? await behindPrices(site, node, wallet, steps, execution) : now;
+  if (whole.code === null && pricesSent) return {prefix: whole.prefix, instructions: [...whole.prefix, ...execution]};
+  if (brings && (whole.code === null || LATER.includes(whole.code))) return {pricesFirst: PRICES_FIRST, instructions: steps};
+  throw refusal(old ?? `the node refuses this now (${whole.code}), with and without a new price`
+    + (LATER.includes(whole.code) ? ': the market has moved in this slot already: send it again in the next one' : ''));
 }
 
 /** A request read at the address that pool, wallet and number give has to say the same itself. */
@@ -104,21 +129,22 @@ export const POOL_COMMANDS = {
       nonce: nonce ?? await freeNonce(site, node, pool, wallet), fund: encodedRent(rent, RECORD_SIZE.request)})], {limits});
   },
   /** The way into the pool of a newer release: run `request-redeem` with that release's site left, then this one. */
-  'request-deposit': async (site, node, wallet, {amount, minOut = 0n, maxLoss, slippage, nonce, rent, userQuote, userShares}, pool, view) => {
+  'request-deposit': async (site, node, wallet, {amount, minOut, maxLoss, slippage, nonce, rent, userQuote, userShares}, pool, view) => {
     need(amount, 'a deposit needs an amount');
-    if (maxLoss !== undefined && slippage !== undefined) throw new Error('name --slippage or --max-loss, not both');
-    const limit = maxLoss ?? await signedLoss(view, amount, slippage);
-    return Object.assign([lp.requestDeposit(pool, {user: wallet, userQuote, userShares, amount, minOut, maxLoss: limit,
-      nonce: nonce ?? await freeNonce(site, node, pool, wallet), fund: encodedRent(rent, RECORD_SIZE.request)})], {limits: {minOut, maxLoss: limit}});
+    const limits = await depositLimits(view, {amount, minOut, maxLoss, slippage});
+    return Object.assign([lp.requestDeposit(pool, {user: wallet, userQuote, userShares, amount, ...limits,
+      nonce: nonce ?? await freeNonce(site, node, pool, wallet), fund: encodedRent(rent, RECORD_SIZE.request)})], {limits});
   },
-  execute: async (site, node, wallet, {nonce, named}, pool, view) => {
+  execute: async (site, node, wallet, {nonce, named, pricesSent = false}, pool, view) => {
     const record = await requestOf(site, node, wallet, pool, REQUEST_STATE.pending, nonce);
     refuseOther('execute', named, record);
-    const {steps, old} = await view.prices();
-    const built = await withPrices(site, node, wallet, steps, [lp.executeRequest(pool, {payer: wallet, request: record.address, record})], old);
+    const prices = await view.prices();
+    const {prefix, pricesFirst, instructions} = await executionBehind(site, node, wallet, prices,
+      [lp.executeRequest(pool, {payer: wallet, request: record.address, record})], pricesSent);
+    if (pricesFirst) return Object.assign([...instructions], {pricesFirst});
     // The figures are read behind the steps that go with the execution, and no others.
-    view.behind(built.slice(0, -1), old);
-    return built;
+    view.behind(prefix, prices.old);
+    return instructions;
   },
   /** The owner gets the asset back on the account named, else on the recorded one, else on the usual one. */
   cancel: async (site, node, wallet, {nonce, named}, pool) => {

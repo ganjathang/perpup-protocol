@@ -97,8 +97,9 @@ Harness runs with the built programs; they show the run states and nothing else 
 - **A deposit signs the most that leaving at once may cost**
   ([rule](../protocol/generations/g0004/README.md#the-pools-shares)). The figure covers the unpaid gain, the buffer and
   the exit fee at the values of the execution; above it, the deposit is not taken and waits. With `--slippage`, 3
-  percent by default, the exit client builds no deposit while the pool needs more. If it cannot read the pool's value,
-  it signs amount times slippage without this check, and the program holds that limit. An explicit `--max-loss` is
+  percent by default, the exit client builds no deposit while the pool needs more, and it signs a least number of shares
+  by the same part. If it cannot read the pool's value, it asks for that number (`--min`);
+  it then signs amount times slippage without this check, and the program holds that limit. An explicit `--max-loss` is
   signed as given. The figure does not cover trading results, later changes of the pool's value, or whether the money is
   free when you want it. A gift to the buffer can lift the figure above the signed one; the gift stays in the buffer.
 - In a running market, pricing a deposit or redemption needs a fresh, usable publication of the price account newer than the request, even when the pool is flat. For a redemption the price must also be Core's mark while anything is open in the market, by anybody; for a deposit, if the pool holds a position ([execution](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpExecute.lean), [check](../protocol/generations/g0004/sources/wrapper/PerpUpG0004/Wrapper/LpMarket.lean)). A source that nobody reads, or that cannot be read, stops this pricing. While the pool of a market priced from a pool holds a position, the execution also needs a look of its own slot, which anyone can take in the same transaction, and prices the shares at the worse of the mark and that look ([rule](../protocol/generations/g0004/README.md#the-pools-shares)). A look shows what the source says in that moment, not that this is the true price. A price from Pyth has no looks: while such a mark still follows its price, shares are priced at the mark. Fills that reduce the pool stay quoted on the stored mark until it is 9,000 slots old; additions wait.

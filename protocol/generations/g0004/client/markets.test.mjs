@@ -1125,7 +1125,10 @@ test('the limits that a request signs and the figures shown beside them are thos
         assert.deepEqual(snapshot.limits, {minOut: least, maxForfeit: most});
       } else {
         assert.ok(shown.atCurrentMark.lossOnLeavingAtOnceUsdcBaseUnits <= shown.maxLossUsdcBaseUnits);
-        assert.deepEqual(snapshot.limits, {minOut: 0n, maxLoss: shown.maxLossUsdcBaseUnits});
+        const {sharesMinted} = shown.atCurrentMark;
+        assert.ok(sharesMinted > 0n);
+        assert.equal(shown.leastShares, (sharesMinted * 97n + 99n) / 100n, 'never without a least number of shares');
+        assert.deepEqual(snapshot.limits, {minOut: shown.leastShares, maxLoss: shown.maxLossUsdcBaseUnits});
       }
       assert.ok(snapshot.values.equity > 0n && Object.isFrozen(snapshot));
     }
@@ -1165,7 +1168,9 @@ test('a look that is only stored prices no shares of a pool with a position', as
   const named = (await transaction(COIN, node, WALLET, 'request-redeem', {...args, minOut: 1n, maxForfeit: 1n})).summary.at(-1);
   assert.match(named.atCurrentMark.unavailable, reason);
   assert.equal(named.pricedAt, undefined);
-  const deposit = (await transaction(COIN, node, WALLET, 'request-deposit', {market: selected.market, nonce: 8, amount: 1_000n})).summary.at(-1);
+  const asks = {market: selected.market, nonce: 8, amount: 1_000n};
+  await assert.rejects(transaction(COIN, node, WALLET, 'request-deposit', asks), /name the least number of shares you take \(--min\).*cannot be looked at now/);
+  const deposit = (await transaction(COIN, node, WALLET, 'request-deposit', {...asks, minOut: 1n})).summary.at(-1);
   assert.match(deposit.atCurrentMark.unavailable, reason);
   const site = {...COIN, terms: selected.terms, epoch: selected.epoch};
   const liquidity = async () => (await holdings(site, node, WALLET)).find(row => row.holding === 'pool shares').liquidity;
@@ -1180,9 +1185,11 @@ test('a look that is only stored prices no shares of a pool with a position', as
 
 test('an execution never outgrows the packet by the token accounts that its owner does not have', async () => {
   const wireBytes = instructions => compileLegacy([computeLimit(UNITS), priorityFee(1_000_000n), ...instructions], WALLET, address(99)).message.length + 65;
-  for (const hop of [false, true]) {
+  // Behind a look alone, and with the record and the crank, where the source has published again since the price was brought.
+  for (const [hop, pricesSent] of [[false, false], [true, false], [false, true], [true, true]]) {
     for (const missing of [0, 1, 2]) {
       const {accounts, markets: [selected], node} = world({graduated: true});
+      if (pricesSent) answering(node, ({record}) => (record ? null : 1418));
       fundPosition(accounts, selected, 200n, 1_000n);
       lookable(accounts, selected, hop);
       const quote = ata(SITE.quoteMint), nonce = 8;
@@ -1192,17 +1199,17 @@ test('an execution never outgrows the packet by the token accounts that its owne
           [[9, 1, 1], [10, 2, 1], [12, nonce, 4], [144, 100n]]));
       const gone = [quote, selected.userShares].slice(0, missing).map(key => [key, accounts.get(key)]);
       for (const [key] of gone) accounts.delete(key);
-      const send = () => transaction(COIN, node, WALLET, 'execute', {market: selected.market, nonce});
+      const send = () => transaction(COIN, node, WALLET, 'execute', {market: selected.market, nonce, pricesSent});
       const executes = ({instructions}) => instructions.some(ix => ix.programId === SITE.wrapper && ix.data[0] === 21);
       const creates = ({instructions}) => instructions.filter(ix => ix.programId === ASSOCIATED_TOKEN_PROGRAM).length;
-      const label = `${hop ? 'two pools' : 'one pool'}, ${missing} missing`;
+      const label = `${hop ? 'two pools' : 'one pool'}, ${pricesSent ? 'all price steps' : 'a look'}, ${missing} missing`;
       const first = await send();
       console.log(`[measure] ${label}: ${wireBytes(first.instructions)} bytes${first.accountsFirst ? ', the accounts alone' : ''}`);
       assert.ok(wireBytes(first.instructions) <= 1_232, label);
       assert.equal(creates(first), missing, label);
       assert.equal(first.funding.length, missing, `${label}: the rent is told`);
       assert.equal(executes(first), !first.accountsFirst, label);
-      if (hop && missing === 2) assert.match(first.accountsFirst, /only creates your token accounts.*send `execute` again/);
+      if (hop && pricesSent && missing === 2) assert.match(first.accountsFirst, /only creates your token accounts.*send `execute` again/);
       for (const [key, account] of gone) accounts.set(key, account);
       const then = await send();
       assert.deepEqual([executes(then), creates(then), then.accountsFirst], [true, 0, undefined], label);
@@ -1236,6 +1243,9 @@ test('who executes the request of somebody else creates and pays no token accoun
   assert.equal((await missingAccounts(node, WALLET, mints, [execution])).length, 2);
 });
 
+/** A node's answer where the mark is behind the newest price. */
+const BEHIND = ({addresses = []} = {}) => ({err: {InstructionError: [1, {Custom: 1418}]}, logs: [], unitsConsumed: 1, accounts: addresses.map(() => null)});
+
 test('an execution that needs its accounts first sends them, and then the same command goes through', async t => {
   const {accounts, markets: [selected], rpc} = world({graduated: true});
   const signer = Keypair.generate();
@@ -1253,18 +1263,128 @@ test('an execution that needs its accounts first sends them, and then the same c
   const outcomes = new Map(), sent = [], printed = [];
   rpc.sendRawTransaction = async wire => {
     const programs = decodeMessage(wire.subarray(65)).map(ix => encodeBase58(ix.program));
-    sent.push(programs.includes(SITE.wrapper) ? 'execute' : 'accounts');
+    const execution = decodeMessage(wire.subarray(65)).some(ix => encodeBase58(ix.program) === SITE.wrapper && ix.data[0] === 21);
+    sent.push(execution ? 'execute' : programs.includes(ASSOCIATED_TOKEN_PROGRAM) ? 'accounts' : 'price');
     if (programs.includes(ASSOCIATED_TOKEN_PROGRAM)) for (const [key, account] of created) accounts.set(key, account);
     outcomes.set(encodeBase58(wire.subarray(1, 65)), {confirmationStatus: 'finalized', err: null});
   };
   const call = rpc.call;
-  rpc.call = async (method, params) => (method === 'getSignatureStatuses'
-    ? {context: {slot: 100}, value: [outcomes.get(params[0][0]) ?? null]} : call(method, params));
+  // The source publishes again before every execution, so that it needs all price steps.
+  rpc.call = async (method, params) => {
+    if (method === 'getSignatureStatuses') return {context: {slot: 100}, value: [outcomes.get(params[0][0]) ?? null]};
+    return call(method, params);
+  };
+  const simulate = rpc.simulate;
+  rpc.simulate = async (wire, options) => {
+    const asked = decodeMessage(wire.subarray(65)).map(ix => [encodeBase58(ix.program), ix.data[0]].join());
+    return asked.includes(`${SITE.wrapper},21`) && !asked.some(ix => ix.startsWith(SITE.adapterProgram)) ? BEHIND(options) : simulate(wire, options);
+  };
   const go = () => run(['execute', '--nonce', '8', '--market', selected.market, '--config', join(dir, 'site.json'), '--keypair', join(dir, 'key.json'),
     '--rpc', 'https://node.invalid', '--journal', join(dir, 'journal'), '--send'],
   {connectionOf: () => rpc, print: value => printed.push(JSON.parse(value)), note: () => {}, pollMs: 0, polls: 3});
   assert.equal(await go(), 0);
-  assert.match(printed[0].accountsFirst, /send `execute` again/);
+  assert.match(printed.find(one => one.accountsFirst).accountsFirst, /send `execute` again/);
   assert.equal(await go(), 0);
-  assert.deepEqual(sent, ['accounts', 'execute']);
+  assert.deepEqual(sent, ['price', 'accounts', 'price', 'execute']);
+});
+
+/** What a node answers whose market takes the price of its source only in a transaction of its own: `takes` says for the
+    programs and operations of a transaction whether it passes, as a refused code or null. */
+const answering = (node, codeOf) => {
+  const simulate = node.simulate;
+  node.simulate = async (instructions, wallet, addresses) => {
+    const has = (program, op) => instructions.some(ix => ix.programId === program && (op === undefined || ix.data[0] === op));
+    const code = has(SITE.wrapper, 21) ? codeOf({record: has(SITE.adapterProgram), look: has(PRICE_PROGRAM)}) : null;
+    return code === null ? simulate(instructions, wallet, addresses) : {code, accounts: []};
+  };
+};
+const pendingRequest = (accounts, selected, wallet = WALLET) => accounts.set(pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(wallet), le(8, 4)),
+  record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, wallet], [80, ata(SITE.quoteMint)], [112, selected.userShares]],
+    [[9, 1, 1], [10, 2, 1], [12, 8, 4], [144, 100n]]));
+const kinds = instructions => instructions.map(ix => (ix.programId === PRICE_PROGRAM ? 'look' : ix.programId === SITE.adapterProgram ? 'record'
+  : ix.programId === SITE.wrapper ? ({21: 'execution', 25: 'crank'})[ix.data[0]] ?? 'other' : 'other'));
+
+test('the price goes alone before an execution, so that a refusal cannot take it back', async () => {
+  const built = async (codeOf, args = {}) => {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    fundPosition(accounts, selected, 200n, 1_000n);
+    pendingRequest(accounts, selected);
+    answering(node, codeOf);
+    accounts.set(ata(SITE.quoteMint), record(SOL_TOKEN_PROGRAM, 165, '', [[0, SITE.quoteMint], [32, WALLET]], [[108, 1, 1]]));
+    const {instructions, pricesFirst, summary} = await transaction(COIN, node, WALLET, 'execute', {market: selected.market, nonce: 8, ...args});
+    return {steps: kinds(instructions), pricesFirst, does: summary.at(-1).does};
+  };
+  // The market is at its price: a look and the execution, and no step that a refusal would roll back.
+  const ready = await built(() => null);
+  assert.deepEqual([ready.steps, ready.pricesFirst], [['look', 'execution'], undefined]);
+  // It has to take the price first, whether one more step is enough for that or not.
+  for (const enough of [true, false]) {
+    const codeOf = ({record}) => (record && enough ? null : 1418);
+    const first = await built(codeOf);
+    assert.ok(!first.steps.includes('execution') && first.steps.includes('record'), `${enough}: ${first.steps}`);
+    assert.match(first.pricesFirst, /only brings the market to the newest price.*send `execute` again/);
+    const then = await built(codeOf, {pricesSent: true});
+    assert.equal(then.steps.includes('execution'), enough);
+    assert.equal(then.pricesFirst === undefined, enough);
+  }
+  // Another refusal is not helped by a price.
+  await assert.rejects(built(() => 1432), /the node refuses this now \(1432\)/);
+});
+
+test('one execute command brings the price, waits for it and then executes', async t => {
+  const {accounts, markets: [selected], rpc} = world({graduated: true});
+  const signer = Keypair.generate();
+  const owned = mint => findProgramAddress([signer.publicKey, SOL_TOKEN_PROGRAM, mint].map(keyBytes), ASSOCIATED_TOKEN_PROGRAM).address;
+  for (const mint of [SITE.quoteMint, selected.shareMint]) accounts.set(owned(mint), record(SOL_TOKEN_PROGRAM, 165, '', [[0, mint], [32, signer.publicKey]], [[108, 1, 1]]));
+  fundPosition(accounts, selected, 200n, 1_000n);
+  accounts.set(pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(signer.publicKey), le(8, 4)),
+    record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, signer.publicKey], [80, owned(SITE.quoteMint)], [112, owned(selected.shareMint)]],
+      [[9, 1, 1], [10, 2, 1], [12, 8, 4], [144, 100n]]));
+  const dir = mkdtempSync(join(tmpdir(), 'perpup-prices-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  writeFileSync(join(dir, 'site.json'), JSON.stringify(CONFIG));
+  writeFileSync(join(dir, 'key.json'), JSON.stringify([...signer.secretKey]), {mode: 0o600});
+  const outcomes = new Map(), printed = [], notes = [];
+  let sent = [], needed = 2;
+  const programsOf = message => decodeMessage(message).map(ix => [encodeBase58(ix.program), ix.data[0]]);
+  const executes = message => programsOf(message).some(([program, op]) => program === SITE.wrapper && op === 21);
+  rpc.sendRawTransaction = async wire => {
+    const execution = executes(wire.subarray(65));
+    sent.push(execution ? 'execute' : 'price');
+    if (!execution) needed -= 1;
+    outcomes.set(encodeBase58(wire.subarray(1, 65)), {confirmationStatus: 'finalized', err: null});
+  };
+  const call = rpc.call;
+  rpc.call = async (method, params) => {
+    if (method === 'getSignatureStatuses') return {context: {slot: 100}, value: [outcomes.get(params[0][0]) ?? null]};
+    return call(method, params);
+  };
+  const simulate = rpc.simulate;
+  rpc.simulate = async (wire, options) => (needed > 0 && executes(wire.subarray(65)) ? BEHIND(options) : simulate(wire, options));
+  const go = (...more) => run(['execute', '--nonce', '8', '--market', selected.market, '--config', join(dir, 'site.json'), '--keypair', join(dir, 'key.json'),
+    '--rpc', 'https://node.invalid', '--journal', join(dir, `journal-${needed}`), ...more],
+  {connectionOf: () => rpc, print: value => printed.push(JSON.parse(value)), note: value => notes.push(value), pollMs: 0, polls: 3});
+  assert.equal(await go(), 0);
+  assert.match(printed[0].pricesFirst, /executes nothing/);
+  assert.deepEqual(sent, []);
+  assert.equal(await go('--send'), 0);
+  assert.deepEqual(sent, ['price', 'price', 'execute']);
+  // A price that keeps running ahead ends the command after some rounds, and says what to do.
+  [sent, needed] = [[], 1_000];
+  assert.equal(await go('--send'), 1);
+  assert.deepEqual([new Set(sent), sent.length], [new Set(['price']), 8]);
+  assert.match(notes.at(-1), /send `execute` again/);
+});
+
+test('figures beside a request say when anybody but its owner has to wait for a nearer price', async () => {
+  for (const [lookPrice, waits] of [[2_500_000n, false], [25_000_000n, true]]) {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    fundPosition(accounts, selected, 200n, 1_000n);
+    accounts.get(selected.maker).data[137] = 1;
+    accounts.get(selected.price).data.writeBigUInt64LE(lookPrice, 216);
+    const {summary} = await transaction(COIN, node, WALLET, 'request-deposit', {market: selected.market, nonce: 8, amount: 1_000_000n, slippage: '100'});
+    const told = summary.at(-1).atCurrentMark.othersWait;
+    if (waits) assert.match(told, /too far from the mark for anybody but the owner.*its owner can execute it now/); else assert.equal(told, undefined);
+    assert.match(summary.at(-1).waiting, /near the mark; its owner can at any price within those limits/);
+  }
 });

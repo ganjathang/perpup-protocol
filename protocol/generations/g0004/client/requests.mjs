@@ -20,8 +20,11 @@ const returnSlot = record => record.requestSlot + POLICY.LP_PRICE_WINDOW_SLOTS;
 export const OWN_EXECUTION = 'Filled if it can be within the signed limits then, otherwise what you put in comes back.';
 
 /** What a pending request is while it cannot be filled as signed. */
-export const WAITING = 'While it cannot be filled within the signed limits, the request waits, at most 1,500 slots. Anyone can fill it once it can. '
-  + 'Its owner can get back what went in by executing it; anyone can return that once those slots are over or the market stops running.';
+export const WAITING = 'While it cannot be filled within the signed limits, the request waits, at most 1,500 slots. Anyone can fill it once it can, '
+  + 'as long as the price that the pool of the coin shows then is near the mark; its owner can at any price within those limits. Its owner can get back what went in by executing it; anyone can return that once those slots are over or the market stops running.';
+
+/** The mark is not at the newest price (1418), or a look would leave them apart and none can go ahead (1474). */
+export const LATER = [1418, 1474];
 
 /** Why execution returns the escrowed asset without pricing it. */
 export function executionReturnReason(marketState, record, slot) {
@@ -114,6 +117,7 @@ export async function nextStep(raw, record, clock, trial, window) {
     return {send: null, reason: 'the published price is too old or a movement limit is armed: execute once anyone has published a current one (`price`)'};
   }
   const code = await trial();
+  if (LATER.includes(code)) return {...step, reason: 'the market has not taken the newest price of its source yet: `execute` brings it there first'};
   return code === null ? step : {send: null, reason: `the execution is refused now (${code})`};
 }
 

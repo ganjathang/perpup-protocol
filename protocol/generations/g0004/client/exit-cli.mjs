@@ -30,6 +30,8 @@ const NUMBERS = {net: 'net', 'max-spend': 'maxSpend', 'min-shares': 'minShares',
   shares: 'shares', amount: 'amount', min: 'minOut', limit: 'limit', 'max-forfeit': 'maxForfeit', 'max-loss': 'maxLoss', 'max-rent': 'maxRent'};
 const ACCOUNTS = {'quote-account': 'userQuote', 'share-account': 'userShares'};
 const EXIT = {landed: 0, abandoned: 0, failed: 1, pending: 3};
+/** How often one `execute` brings the price before it leaves the rest to a later one. */
+const PRICE_ROUNDS = 8;
 /** The base fee of the one signature; no priority fee is added. */
 const FEE_LAMPORTS = 5_000n;
 const SMALL = ['nonce', 'lot', 'flags'];
@@ -59,9 +61,10 @@ const USAGE = `Usage: node exit-cli.mjs markets --rpc URL --config FILE
   [--send] [--again SIGNATURE] [--journal FILE] [--check-rpc URL] [--portfolio ADDRESS] [--shares N] [--amount N] [--min N] [--max-forfeit N] [--max-loss N] [--slippage PERCENT] [--limit PRICE] [--nonce N] [--lot N]
   [--flags N] [--quote-account ADDRESS] [--share-account ADDRESS] [--max-rent LAMPORTS]
 Both requests sign --slippage, a percentage (3 by default): a deposit at most that part of its amount as loss, or
-the exact --max-loss; a redemption from the payment and unpaid gain of now, or the exact --min and --max-forfeit for
-all the shares named. A request that cannot be filled within its limits waits, at most 1,500 slots: anyone can fill it,
-its owner gets back what went in by executing it, and anyone can return it after those slots or the running market.
+the exact --max-loss, and at least the shares of now less that part, or the exact --min; a redemption from the payment and unpaid gain of now, or the exact --min and --max-forfeit for
+all the shares named. A request that cannot be filled within its limits waits, at most 1,500 slots: anyone can fill it
+while the pool of the coin shows a price near the mark, its owner at any price within the limits; its owner gets back what went in by executing it, and anyone can return it after those slots or the running market.
+execute with --send brings the market to the newest price in a transaction of its own first where that is needed.
 A redemption takes what is free unless --flags says otherwise: 0 is in full or nothing, 1 accepts a payment of
 nothing, 2 takes what is free and returns the other shares, 3 is 1 and 2. A priced redemption leaves an exit fee in
 the pool; a redemption in an ended market pays none. In a pool of the released line --flags is 4 (all or nothing, the default),
@@ -202,15 +205,15 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
   for (const [option, name] of Object.entries(ACCOUNTS)) if (values[option] !== undefined) args[name] = values[option];
   for (const name of SMALL) if (values[name] !== undefined) args[name] = Number(values[name]);
   if (values.slippage !== undefined) args.slippage = values.slippage;
-  const prepare = async () => {
-    const {instructions, summary, funding, closesNothing, accountsFirst} = await transaction(site, node, wallet, command, args);
+  const prepare = async (more = {}) => {
+    const {instructions, summary, funding, closesNothing, accountsFirst, pricesFirst} = await transaction(site, node, wallet, command, {...args, ...more});
     const all = [computeLimit(UNITS), ...instructions];
     const {code, logs, unitsConsumed} = await simulate(connection, all, signer ?? {publicKey: wallet});
     const simulation = {code, unitsConsumed, logs: code === null ? [] : logs.slice(-8)};
     const told = [{does: 'allows compute units', units: UNITS}, ...summary];
     // What only goes ahead of the command is journaled by its own name, so that the command behind it is not held back.
-    return {instructions: all, simulation, summary: told, recorded: closesNothing ? 'price' : accountsFirst ? 'accounts' : command,
-      shown: {command, wallet, ...(closesNothing && {closesNothing}), ...(accountsFirst && {accountsFirst}), summary: told, funding, feeLamports: FEE_LAMPORTS}};
+    return {instructions: all, simulation, summary: told, pricesFirst, recorded: closesNothing || pricesFirst ? 'price' : accountsFirst ? 'accounts' : command,
+      shown: {command, wallet, ...(closesNothing && {closesNothing}), ...(accountsFirst && {accountsFirst}), ...(pricesFirst && {pricesFirst}), summary: told, funding, feeLamports: FEE_LAMPORTS}};
   };
   // Built once: each packet names the positions that the ones before it leave, so it is simulated when its turn has come.
   const packetsOf = async (sites, limits) => {
@@ -315,16 +318,22 @@ async function runCommand(argv, {connectionOf = url => new Connection(url), prin
         + `Nothing was sent. If you mean to do it once more, add --again ${done.signature}`);
     }
     if (!done && values.again) throw new Error('nothing of this command has landed yet: nothing was sent, leave --again out');
-    const {instructions, simulation, summary, shown, recorded} = await prepare();
-    if (simulation.code !== null) {
-      print(text({...shown, simulation, sent: false}));
-      return 1;
+    for (let round = 0; ; round += 1) {
+      const {instructions, simulation, summary, shown, recorded, pricesFirst} = await prepare(round ? {pricesSent: true} : {});
+      if (simulation.code !== null) {
+        print(text({...shown, simulation, sent: false}));
+        return 1;
+      }
+      print(text(shown));
+      const result = await sendJournaled(connection, journal, instructions, signer,
+        {command: recorded, args: action, summary: JSON.parse(text(summary)), ...waiting});
+      print(text({command, sent: true, ...result}));
+      if (!pricesFirst || EXIT[result.outcome]) return EXIT[result.outcome];
+      if (round + 1 === PRICE_ROUNDS) {
+        note(`the price was brought ${PRICE_ROUNDS} times and the market still follows it: send \`execute\` again`);
+        return 1;
+      }
     }
-    print(text(shown));
-    const result = await sendJournaled(connection, journal, instructions, signer,
-      {command: recorded, args: action, summary: JSON.parse(text(summary)), ...waiting});
-    print(text({command, sent: true, ...result}));
-    return EXIT[result.outcome];
   });
 }
 

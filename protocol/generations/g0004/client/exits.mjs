@@ -167,7 +167,8 @@ async function instructionsFor(site, node, wallet, command, args, found) {
  * created first. Where they do not fit beside the command and a priority fee, the transaction is theirs alone and
  * `accountsFirst` says so: the command is sent again after it. The rent is read once; `summary` and `funding` are read out
  * of the instructions themselves, and `args.maxRent` is the most rent in all. A command that values a pool gives `snapshot`,
- * the one reading that its signed `limits` and the figures of the summary both come from.
+ * the one reading that its signed `limits` and the figures of the summary both come from. Where `execute` gives
+ * `pricesFirst`, the transaction only brings the price: send it, then ask again with `args.pricesSent`.
  */
 export const transaction = (site, node, wallet, command, args = {}) =>
   again(node, () => build(site, node, wallet, command, args));
@@ -192,6 +193,7 @@ async function build(site, node, wallet, command, args) {
     ...(built.limits && !accountsFirst && {snapshot: Object.freeze({...await found.view.snapshot(), limits: Object.freeze(built.limits)})}),
     ...(accountsFirst && {accountsFirst: `this transaction only creates your token accounts, which do not fit beside \`${command}\`. `
       + `Send it, then send \`${command}\` again`}),
+    ...(built.pricesFirst && {pricesFirst: built.pricesFirst}),
     ...(built.closesNothing && {closesNothing: built.closesNothing})};
 }
 
