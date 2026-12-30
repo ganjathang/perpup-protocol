@@ -12,8 +12,9 @@ import {unpack} from './bytes.mjs';
 import {readPurchase} from './purchase.mjs';
 import {lotPayment} from './lots.mjs';
 import {RECORD_SIZE, REQUEST_KIND, readRecord} from './pool-accounts.mjs';
+import {depositPreview, redemptionPreview} from './pool-snapshot.mjs';
 import {REDEEM_EXIT_FEE_BPS, REDEEM_FLAGS, redemptionLimitsForBurn} from './pool-values.mjs';
-import {OWN_EXECUTION, WAITING, executionReturnReason} from './requests.mjs';
+import {OWN_EXECUTION, WAITING, executionReturnReason, sameRequest} from './requests.mjs';
 import {TOKEN_ACCOUNT_SIZE} from './site.mjs';
 
 const key32 = (data, at) => unpack('key', data, at);
@@ -93,13 +94,16 @@ async function recordAt(site, node, kind, address) {
 }
 const heldByRequest = record => `${record.amount} ${record.kind === REQUEST_KIND.deposit ? 'USDC base units' : 'shares'}`;
 
-async function requestAt(site, node, address, pool) {
-  const record = await recordAt(site, node, 'request', address);
+async function requestAt(site, node, address, pool, known) {
+  const [account] = await node.load([address]);
+  const record = readRecord('request', account, site.wrapper);
+  if (known?.address === address) sameRequest(known, record);
+  if (!record) throw new Error(`there is no such request at ${address}`);
   if (record.pool !== pool) throw new Error(`the request at ${address} belongs to another pool`);
   return record;
 }
 
-async function redemptionFields(limits, quote) {
+async function redemptionFields(limits, snapshot) {
   const {shares, minOut, maxForfeit, flags} = limits;
   const partial = (flags & REDEEM_FLAGS.takeFree) !== 0;
   const signed = {shares, burnedAtMostShares: shares, flags, redemptionMode: partial ? 'take what is free' : 'in full or nothing',
@@ -109,12 +113,20 @@ async function redemptionFields(limits, quote) {
   signed.waiting = WAITING;
   if (partial) signed.partialFillRule = 'Multiply each signed limit by shares burned / shares requested. '
     + 'Round the least payment up and the largest unpaid gain given up down.';
-  if (quote) {
-    const preview = await quote(limits);
+  if (snapshot) {
+    const {pricedAt, ...read} = await snapshot();
+    const preview = redemptionPreview(read, limits);
+    if (pricedAt) signed.pricedAt = pricedAt;
     signed.atCurrentMark = preview.sharesBurned > 0n
       ? {...preview, limitsForSharesBurned: redemptionLimitsForBurn(limits, preview.sharesBurned)} : preview;
   }
   return signed;
+}
+
+/** What a deposit within `limits` gives at the pool's snapshot, and where that was read. */
+async function depositFields(limits, snapshot) {
+  const {pricedAt, ...read} = await snapshot();
+  return {...(pricedAt && {pricedAt}), atCurrentMark: depositPreview(read, limits)};
 }
 
 /** The Wrapper's instructions. Those that the released line's table does not replace name the same accounts in the same
@@ -127,27 +139,27 @@ const WRAPPER = {
         burnedAtMostShares: shares, exitFeeBps: 0n, sharesKeptOnSuccess: 0n})});
   },
   9: ({site, key}) => step('settles the fees of the pool', {coin: site.mint, pool: key(0), market: key(1)}),
-  12: async ({site, data, key, keys, fund, released, quoteDeposit}) => {
+  12: async ({site, data, key, keys, fund, released, snapshot}) => {
     if (!released && (data.length !== 37 || keys !== 11)) throw new Error('a deposit request in another layout is not signed');
     fund(funds('request', RECORD_SIZE.request, u64(data, 21)));
     const record = {amount: u64(data, 1), minOut: u64(data, 9), ...(!released && {maxLoss: u64(data, 29)})};
     return step('asks to deposit', {coin: site.mint, pool: key(1), market: key(2), usdcBaseUnits: record.amount, from: key(5),
       leastShares: record.minOut, sharesTo: key(6), nonce: u32(data, 17), request: key(4),
       ...(!released && {maxLossUsdcBaseUnits: record.maxLoss, waiting: WAITING,
-        ...(quoteDeposit && {atCurrentMark: await quoteDeposit(record)})})});
+        ...(snapshot && await depositFields(record, snapshot))})});
   },
-  16: async ({site, data, key, keys, fund, quoteRedemption}) => {
+  16: async ({site, data, key, keys, fund, snapshot}) => {
     if (data.length !== 38 || keys !== 10 || u8(data, 17) > 3) throw new Error('a redemption request in another layout is not signed');
     const limits = {shares: u64(data, 1), minOut: u64(data, 9), flags: u8(data, 17), maxForfeit: u64(data, 22)};
     fund(funds('request', RECORD_SIZE.request, u64(data, 30)));
-    return step('asks to redeem', {coin: site.mint, pool: key(1), market: key(2), ...await redemptionFields(limits, quoteRedemption),
+    return step('asks to redeem', {coin: site.mint, pool: key(1), market: key(2), ...await redemptionFields(limits, snapshot),
       from: key(5), paidTo: key(6), sharesReturnedTo: key(5), nonce: u32(data, 18), request: key(4)});
   },
   17: ({key}) => step('asserts the position, or the transaction fails', {portfolio: key(0), market: key(1)}),
   25: ({key}) => step('brings the market to the price of this slot', {market: key(0)}),
-  21: async ({site, node, key, released, marketState, quoteRedemption, quoteDeposit}) => {
+  21: async ({site, node, key, released, marketState, snapshot, record: known}) => {
     const at = released ? 14 : 13;
-    const record = await requestAt(site, node, key(at), key(1));
+    const record = await requestAt(site, node, key(at), key(1), known);
     const fields = {coin: site.mint, pool: key(1), market: key(3), nonce: record.nonce,
       request: key(at), holds: heldByRequest(record), usdcTo: key(at + 2), sharesTo: key(at + 3)};
     const deposit = record.kind === REQUEST_KIND.deposit;
@@ -158,22 +170,22 @@ const WRAPPER = {
     // The signer of an execution is the first account. What the holder's own one does is decided by what holds then.
     const own = preview => preview?.returnReason && key(0) === record.user && {outcome: OWN_EXECUTION};
     if (deposit) {
-      const atCurrentMark = quoteDeposit && await quoteDeposit(record);
+      const priced = snapshot && await depositFields(record, snapshot);
       return step('executes a deposit request', {...fields,
         outcome: `At least ${record.minOut} shares, max loss ${record.maxForfeit} USDC base units, or the deposit back.`,
-        ...(atCurrentMark && {atCurrentMark}), ...own(atCurrentMark)});
+        ...priced, ...own(priced?.atCurrentMark)});
     }
-    const redemption = await redemptionFields({...record, shares: record.amount}, quoteRedemption);
+    const redemption = await redemptionFields({...record, shares: record.amount}, snapshot);
     return step('executes a request', {...fields, ...redemption, ...own(redemption.atCurrentMark)});
   },
-  22: async ({site, node, key, released}) => {
+  22: async ({site, node, key, released, record: known}) => {
     const at = released ? 5 : 4;
-    const record = await requestAt(site, node, key(at), key(1));
+    const record = await requestAt(site, node, key(at), key(1), known);
     return step('cancels a request', {coin: site.mint, pool: key(1), market: key(2), nonce: record.nonce,
       request: key(at), returns: heldByRequest(record), to: key(at + 3)});
   },
-  23: async ({site, node, key}) => {
-    const record = await requestAt(site, node, key(2), key(1));
+  23: async ({site, node, key, record: known}) => {
+    const record = await requestAt(site, node, key(2), key(1), known);
     return step('collects what a request owes', {coin: site.mint, pool: key(1), nonce: record.nonce,
       request: key(2), usdcBaseUnits: record.owedQuote, shares: record.owedShares, usdcTo: key(5), sharesTo: key(6)});
   },
@@ -265,9 +277,11 @@ async function readsPrice(node, {programId, data, keys}) {
 /**
  * `summary`, one entry for each instruction, and `accounts` that are created, with the lamports the packet names. An opening is
  * told only if its accounts are those of the terms in the packet, and if these are `terms`, where the caller names the chosen ones.
+ * `snapshot()` is the pool's reading that the packet's limits were computed from (`pool-snapshot.mjs`), `record` the request as
+ * it was chosen for the packet: a request that says anything else by now is not told, and nothing is signed.
  */
 export async function describe(site, node, instructions, {released = false, terms = null, overtaken = false, scope = {},
-  marketState, quoteRedemption, quoteDeposit} = {}) {
+  marketState, snapshot, record} = {}) {
   const summary = [];
   const accounts = [];
   const tables = new Map([[site.register, REGISTER], [site.curve, CURVE],
@@ -284,7 +298,7 @@ export async function describe(site, node, instructions, {released = false, term
     const read = tables.has(programId) || released || !await readsPrice(node, instruction) ? tables.get(programId)?.[data[0]]
       : PRICE_PROGRAM[data[0]];
     if (!read) throw new Error(`an instruction of ${programId} cannot be told, so it is not signed`);
-    const entry = await read({site, node, data, key, terms, overtaken, released, marketState, quoteRedemption, quoteDeposit,
+    const entry = await read({site, node, data, key, terms, overtaken, released, marketState, snapshot, record,
       keys: keys.length, fund: account => accounts.push(account)});
     summary.push({...scope, ...entry});
   }

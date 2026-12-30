@@ -87,6 +87,7 @@ impl Stopped {
         }
         assert!(world.now().0 <= self.since.0 + slots);
         at(&mut world, slots);
+        world.looked_at(&self.p);
         assert_eq!(world.u(self.p.market, mkt::LAST_ORACLE), self.since.0);
         world
     }

@@ -20,8 +20,13 @@ const returnSlot = record => record.requestSlot + POLICY.LP_PRICE_WINDOW_SLOTS;
 export const OWN_EXECUTION = 'Filled if it can be within the signed limits then, otherwise what you put in comes back.';
 
 /** What a pending request is while it cannot be filled as signed. */
-export const WAITING = 'While it cannot be filled within the signed limits, the request waits, at most 1,500 slots. Anyone can fill it once it can. '
-  + 'Its owner can get back what went in by executing it; anyone can return that once those slots are over or the market stops running.';
+export const WAITING = 'While it cannot be filled within the signed limits, the request waits, at most 1,500 slots. Anyone can fill it once it can, '
+  + 'as long as the price that the pool of the coin shows then is near the mark; its owner can at any price within those limits. Its owner can get back what went in by executing it; anyone can return that once those slots are over or the market stops running.';
+
+/** The mark is not at the newest price: the price steps bring it there. */
+export const MARK_BEHIND = 1418;
+/** There is no look of this slot, or it has no price: no price step but the look itself brings one. */
+export const NO_LOOK = 1474;
 
 /** Why execution returns the escrowed asset without pricing it. */
 export function executionReturnReason(marketState, record, slot) {
@@ -94,6 +99,33 @@ export function chooseRequest(records, state, nonce) {
     : `there is no such request: --nonce is one of ${numbers}`);
 }
 
+/** Everything that a request says and is owed: one that differs in any of it is another request of the same number. */
+const SAID = ['nonce', 'pool', 'user', 'kind', 'amount', 'minOut', 'maxForfeit', 'flags', 'requestSlot', 'requestTime', 'quoteAccount', 'shareAccount',
+  'state', 'owedQuote', 'owedShares'];
+const bindingOf = record => Object.fromEntries(SAID.map(name => [name, record[name]]));
+/** Stops unless `record` is the request that the command chose: `chosen` is its record or its binding. */
+export function sameRequest(chosen, record) {
+  if (record && SAID.every(name => record[name] === chosen[name])) return record;
+  throw new Error(`request ${chosen.nonce}, which this command began with, is gone or no longer in that state: somebody has executed, cancelled or `
+    + 'collected it. The command ends here and acts on no other request; `status` shows what is open');
+}
+
+/**
+ * The request that a command acts on: the one of that number, or the only one in that state. `choice` keeps it for as long
+ * as the command runs: `bound` tells it, `record` is what was read of it. A command that is bound to a request acts on that
+ * one or stops, whatever else is open by then. `all()` lists the wallet's requests and `numbered(nonce)` reads one.
+ */
+export async function requestFor(choice = {}, state, nonce, {all, numbered}) {
+  const {bound} = choice;
+  const number = bound?.nonce ?? nonce;
+  const records = number === undefined ? await all() : await numbered(number);
+  if (bound) sameRequest(bound, records[0]);
+  const record = chooseRequest(records, state, number);
+  choice.bound = bindingOf(record);
+  choice.record = record;
+  return record;
+}
+
 /** Execution and cancellation pay the accounts of the request; an option naming another is not silently dropped. */
 export function refuseOther(command, named, record, chosen) {
   for (const [name, option, recorded] of [['userQuote', '--quote-account', record.quoteAccount], ['userShares', '--share-account', record.shareAccount]]) {
@@ -105,6 +137,7 @@ export function refuseOther(command, named, record, chosen) {
 
 /**
  * When pricing or cancelling a request, recommend `execute` only if the published price can be used now and the trial passes.
+ * `trial()` gives `{code, reason, pricesFirst}`: the refusal or null, why, and whether the price has to go first.
  */
 export async function nextStep(raw, record, clock, trial, window) {
   const step = requestStep(raw, record, clock, window);
@@ -113,8 +146,9 @@ export async function nextStep(raw, record, clock, trial, window) {
   if (!isEvidenceUsable({price: readPrice(raw.price), mintRef: raw.mintRef && readReference(raw.mintRef)}, clock)) {
     return {send: null, reason: 'the published price is too old or a movement limit is armed: execute once anyone has published a current one (`price`)'};
   }
-  const code = await trial();
-  return code === null ? step : {send: null, reason: `the execution is refused now (${code})`};
+  const {code, reason, pricesFirst} = await trial();
+  if (pricesFirst) return {...step, reason: 'the market has not taken the newest price of its source yet: `execute` brings it there first'};
+  return code === null ? step : {send: null, reason: code === NO_LOOK ? reason : `the execution is refused now (${code})`};
 }
 
 /** One row of `holdings`. */

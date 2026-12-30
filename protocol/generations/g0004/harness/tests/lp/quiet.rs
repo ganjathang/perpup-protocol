@@ -80,6 +80,7 @@ impl World {
         late.crank(p);
         let (_, now) = late.now();
         late.clock(made + 1_499, now);
+        late.looks_again(p);
         late.refuses_a_stranger(p, request, user);
         late.clock(made + 1_500, now);
         let ix = late.ix_execute(p, request);
@@ -196,9 +197,10 @@ fn the_taker_of_a_small_position_is_paid() {
     }
 }
 
+/// The smallest market is one of 2 USDC; what stays in it while anything is open is in `least.rs`.
 #[test]
 fn one_contract_atom_leaves_a_small_pool_usable() {
-    for target in [1u64, 20, 500] {
+    for target in [2u64, 20, 500] {
         let (mut world, p) = World::market_at(target * USDC, 10);
         world.trader("tom", 1_000 * USDC);
         world.priced_round(&p);

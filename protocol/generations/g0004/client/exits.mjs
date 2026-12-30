@@ -8,22 +8,22 @@
 // accounts of a program of that size with `key` at `offset` as {address, owner, data}, lamports, {slot, now}, and {code, accounts}
 // with the data of the accounts behind the instructions.
 import * as releasedCurve from '../../g0003/client/instructions/curve.mjs';
-import {configAddress} from './addresses.mjs';
 import * as currentCurve from './instructions/curve.mjs';
 import {decodeConfig} from './curve-accounts.mjs';
 import {quotePurchase} from './curve-quote.mjs';
 import {sale} from './curve-sale.mjs';
 import {isCurrent, selectMarket} from './markets.mjs';
-import {POOL_COMMANDS, depositPreview, redemptionPreview} from './pool-commands.mjs';
+import {POOL_COMMANDS} from './pool-commands.mjs';
+import {poolView} from './pool-snapshot.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
-import {fits} from './packet.mjs';
+import {fits, priorityFee} from './packet.mjs';
 import {need, refusal} from './refreshed.mjs';
 import {RELEASED} from './lines.mjs';
 import {releasedInstructions} from './released.mjs';
 import {describe} from './summary.mjs';
 import {fundingOf, rentTerms} from './rent.mjs';
 import {again} from './reads.mjs';
-import {balance, checkDex, createTokenAccount, offerOfSite, readCurve, readSite, tokenAccountOf} from './site.mjs';
+import {balance, checkDex, createTokenAccount, offerOfSite, readCurveMoney, readSite, tokenAccountOf} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 export {createTokenAccount, readSite, tokenAccountOf} from './site.mjs';
@@ -69,8 +69,9 @@ export function requireNamedMarket(site, command, market) {
 const NO_DEX = ['request-redeem', 'request-deposit', 'cancel', 'collect', 'collect-locked', 'wind-down'];
 const NO_DEX_CURRENT = ['clear', 'claim', 'resolve'];
 const takesDex = command => line => !(NO_DEX.includes(command) || (line === 'current' && NO_DEX_CURRENT.includes(command)));
-async function readFor(command, site, node) {
-  if (CURVE_ONLY.includes(command)) return {curve: await readCurve(site, node), older: !isCurrent(site)};
+async function readFor(command, site, node, wallet, {userShares}) {
+  const sharesAt = shareMint => userShares ?? tokenAccountOf(wallet, shareMint);
+  if (CURVE_ONLY.includes(command)) return {...await readCurveMoney(site, node, command === 'sell' ? sharesAt : undefined), older: !isCurrent(site)};
   if (isCurrent(site) && PORTFOLIO_WIDE.includes(command)) {
     await checkDex(site, node);
     return {};
@@ -92,11 +93,10 @@ export async function siteForCommand(site, node, command, market) {
 const curveOf = site => (site.terms ? [currentCurve, {offer: offerOfSite(site), epoch: site.epoch}]
   : [releasedCurve, {mint: site.mint, epoch: site.epoch}]);
 
-async function buyOnCurve(site, node, wallet, {net, maxSpend, minShares, userQuote, userShares}, curve) {
+function buyOnCurve(site, wallet, {net, maxSpend, minShares, userQuote, userShares}, {curve, mint, config}) {
   if (net === undefined || maxSpend === undefined || minShares === undefined) {
     throw new Error('buy needs --net, --max-spend and --min-shares');
   }
-  const [mint, config] = await node.load([curve.shareMint, configAddress(site.register)]);
   const supply = need(mint && readMint(mint), 'the curve has no share mint').supply;
   let head = curve.headVersion;
   if (supply === 0n) {
@@ -113,9 +113,8 @@ async function buyOnCurve(site, node, wallet, {net, maxSpend, minShares, userQuo
 }
 
 /** A sale on the curve, with the least payment named; nothing for something only with flags 1. */
-async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, userQuote, userShares}, curve) {
+function sellOnCurve(site, wallet, {shares, held, minOut, flags, userQuote, userShares}, {curve, mint}) {
   const amount = shares ?? held;
-  const [mint] = await node.load([curve.shareMint]);
   const supply = need(mint && readMint(mint), 'the coin has no share mint').supply;
   if (amount <= 0n || amount > supply) throw new Error('there are not that many shares');
   const pays = sale(curve, supply, amount);
@@ -134,7 +133,7 @@ async function sellOnCurve(site, node, wallet, {shares, held, minOut, flags, use
  */
 export async function exitInstructions(site, node, wallet, command, args = {}) {
   site = await siteForCommand(site, node, command, args.market);
-  const found = await readFor(command, site, node);
+  const found = await readFor(command, site, node, wallet, args);
   return instructionsFor(site, node, wallet, command, args, found);
 }
 
@@ -151,41 +150,64 @@ async function instructionsFor(site, node, wallet, command, args, found) {
     return [reopen({curve: site.curve}, named)];
   }
   const userShares = args.userShares ?? tokenAccountOf(wallet, curve.shareMint);
-  if (command === 'buy') return buyOnCurve(site, node, wallet, {...args, userQuote, userShares}, curve);
+  if (command === 'buy') return buyOnCurve(site, wallet, {...args, userQuote, userShares}, found);
+  if (command === 'sell') return sellOnCurve(site, wallet, {...args, held: balance(found.holder), userQuote, userShares}, found);
   const held = balance((await node.load([userShares]))[0]);
   const all = {...args, held, userQuote, userShares, named: {userQuote: args.userQuote, userShares: args.userShares}};
-  if (command === 'sell') return sellOnCurve(site, node, wallet, all, curve);
   if (found.released) return releasedInstructions(site, node, wallet, command, all, found.released);
   if (!POOL_COMMANDS[command]) throw new Error(`${command} is a command of the released line: this pool locks no shares`);
-  return POOL_COMMANDS[command](site, node, wallet, all, need(found.pool, 'the coin has no market'));
+  const pool = need(found.pool, 'the coin has no market');
+  return POOL_COMMANDS[command](site, node, wallet, all, pool, found.view ?? poolView(site, node, wallet, pool));
 }
 
 /**
  * The whole transaction of a command: the wallet's own token accounts that it names and the chain does not have yet are
- * created first. The rent is read once; `summary` and `funding` are read out of the instructions themselves, and
- * `args.maxRent` is the most rent in all.
+ * created first. Where they do not fit beside the command and a priority fee, the transaction is theirs alone and
+ * `accountsFirst` says so: the command is sent again after it. The rent is read once; `summary` and `funding` are read out
+ * of the instructions themselves, and `args.maxRent` is the most rent in all. A command that values a pool gives `snapshot`,
+ * the one reading that its signed `limits` and the figures of the summary both come from. Where `execute` gives
+ * `pricesFirst`, the transaction only brings the price: send it, then ask again. `bound` is the request that the command
+ * acts on: with it as `args.bound` the next transaction acts on the same one or on none.
  */
-export const transaction = (site, node, wallet, command, args = {}) =>
-  again(node, () => build(site, node, wallet, command, args));
+export async function transaction(site, node, wallet, command, args = {}) {
+  site = await siteForCommand(site, node, command, args.market);
+  // Chosen once, also where the answers of the node make it read twice.
+  const choice = {bound: args.bound};
+  return again(node, () => build(site, node, wallet, command, {...args, choice}));
+}
 
 async function build(site, node, wallet, command, args) {
-  site = await siteForCommand(site, node, command, args.market);
-  const found = await readFor(command, site, node);
+  const found = await readFor(command, site, node, wallet, args);
   const rent = await rentTerms(node);
+  if (found.pool) found.view = poolView(site, node, wallet, found.pool);
   const built = await instructionsFor(site, node, wallet, command, {...args, rent}, found);
   const {curve, pool, released, older} = found;
-  const named = new Set(built.flatMap(instruction => instruction.keys.map(({pubkey}) => pubkey)));
-  const mints = [site.quoteMint, ...(curve ? [curve.shareMint] : [])].filter(mint => named.has(tokenAccountOf(wallet, mint)));
-  const existing = await node.load(mints.map(mint => tokenAccountOf(wallet, mint)));
-  const instructions = [...mints.filter((_, i) => !existing[i]).map(mint => createTokenAccount(wallet, mint)), ...built];
-  if (!fits(instructions, wallet)) throw refusal('the transaction does not fit in 1232 bytes: nothing is sent');
+  if (!fits(built, wallet)) throw refusal('the transaction does not fit in 1232 bytes: nothing is sent');
+  const missing = await missingAccounts(node, wallet, [site.quoteMint, ...(curve ? [curve.shareMint] : [])], built);
+  const accountsFirst = missing.length > 0 && !fits([priorityFee(0n), ...missing, ...built], wallet);
+  const instructions = accountsFirst ? missing : [...missing, ...built];
   const market = pool ?? released?.context;
   const scope = {coin: site.mint, ...(curve ? {curve: curve.key} : {dex: site.dex}),
     ...(market && {pool: market.pool, market: market.market})};
-  const quoteRedemption = pool && (limits => redemptionPreview(site, node, wallet, pool, limits));
-  const quoteDeposit = pool && (record => depositPreview(site, node, wallet, pool, record));
   const {summary, accounts} = await describe(site, node, instructions,
-    {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1, marketState: pool?.found.state, quoteRedemption, quoteDeposit});
+    {released: Boolean(released || older), scope, overtaken: curve?.overtaken === 1, marketState: pool?.found.state, snapshot: found.view?.snapshot, record: args.choice.record});
   return {instructions, summary, funding: await fundingOf(node, rent, accounts, args.maxRent),
+    ...(built.limits && !accountsFirst && {snapshot: Object.freeze({...await found.view.snapshot(), limits: Object.freeze(built.limits)})}),
+    ...(accountsFirst && {accountsFirst: `this transaction only creates your token accounts, which do not fit beside \`${command}\`. `
+      + `Send it, then send \`${command}\` again`}),
+    ...(args.choice.bound && {bound: args.choice.bound}),
+    ...(built.pricesFirst && {pricesFirst: built.pricesFirst}),
     ...(built.closesNothing && {closesNothing: built.closesNothing})};
+}
+
+/**
+ * The creation of those of the wallet's own associated token accounts that `instructions` name and the chain does not
+ * have. An account of somebody else is never among them: who executes for others pays for none, and what cannot be paid
+ * out stays owed to its holder, who collects it.
+ */
+export async function missingAccounts(node, wallet, mints, instructions) {
+  const named = new Set(instructions.flatMap(({keys}) => keys.map(({pubkey}) => pubkey)));
+  const own = mints.filter(mint => named.has(tokenAccountOf(wallet, mint)));
+  const existing = await node.load(own.map(mint => tokenAccountOf(wallet, mint)));
+  return own.filter((_, i) => !existing[i]).map(mint => createTokenAccount(wallet, mint));
 }

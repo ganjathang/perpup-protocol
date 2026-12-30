@@ -419,10 +419,36 @@ shares. Nothing is locked, set aside or settled later.
 `floor(m * (E + C) / (T + m))` less the exit fee. The difference to `C` is signed with the request as the most that may
 be lost; an execution that finds more does not take the deposit.
 
+**The worse of the mark and the look.** The published price follows its source in small steps, so the mark can still be on its
+way while the source already shows where it goes. In a market priced from a pool, while the pool has a position, the
+Wrapper therefore also reads the last look, which is the source's price without the limit per step. With `d` the
+contracts of the position times the difference between the mark and the look, rounded up:
+
+- Where the pool gains by the look, a deposit pays for that too: `B + d` stands for `B` in the formulas above.
+- Where it loses, a redemption is paid out of `max(0, min(E, E + R - d))`: the unpaid gain bears the loss first, as in
+  Core. The largest loss that a deposit signs is checked against the same figure.
+- How many shares a redemption burns, and the reserve, are counted at the mark as before.
+- If the pool has equity at the mark and nothing is left of it at the look, no share is burned; the request waits.
+- The look must be of the slot of the execution, and it must have a price (`1474`). Anybody can take it, in the same
+  transaction.
+- **Anybody but the user of a request executes it only near the mark**: a redemption while the loss that lowers its
+  payment is at most 0.2% of `E`, a deposit while the pool's gain up to the look is at most 0.2% of `E + R + B`, the part
+  that the exit fee takes. Farther away the request stays (`1473`) and waits for a nearer look, while its user executes it at
+  any look within the signed limits. So somebody else's execution costs a user at most about as much as the exit fee. After
+  a real move of the price others wait until the mark has followed: 80 to 90 seconds after 10%, about the whole
+  window of 1,500 slots after 30%. Whoever disturbs the price in every slot can hold off others' executions, not the user's own.
+- The client brings the price in transactions of its own, in every round, and only then sends the look with the execution:
+  refused together with them, the steps of the mark would be rolled back, and the next attempt would meet the same. Where the
+  pool cannot be looked at (`1474`) it says so and sends nothing: the record and the crank bring no look.
+- A pool without a position, a price from Pyth, which has no looks, a market that is no longer running and
+  `RedeemResolved` are priced as before.
+- If Core has already refreshed the market in this slot and the look moves the price, the mark cannot follow in the same
+  slot, and the execution is possible from the next slots on. After 1,500 slots a request can be returned without any price.
+
 - The client signs the amount times one setting, the slippage, 3 percent unless changed (`--slippage`, or an exact
-  `--max-loss`). With `--slippage` or its default it builds no deposit
-  while the pool needs more, and says how much. If it cannot read the pool's value, it signs amount times slippage
-  without this check, and the program holds that limit. An explicit `--max-loss` is signed as given.
+  `--max-loss`), and as the least number of shares what the deposit buys now less the same part (or an exact `--min`). With `--slippage` or its default it builds no deposit
+  while the pool needs more, and says how much. If it cannot read the pool's value, it asks for `--min`; with that named it
+  signs amount times slippage without this check, and the program holds that limit. An explicit `--max-loss` is signed as given.
 - The figure covers the unpaid gain, the buffer and the exit fee, at the values of the execution. Money that is added to
   the buffer after the signature counts.
 - It does not cover what happens afterwards: the pool's trading results move what a share is worth. Nor does it say when
@@ -439,7 +465,9 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
 - Free is `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets leave.
 - **The reserve.** While anything is open in the running market, it is the larger of four times the larger open side and
   two and a half times `R`, the market's ceiling per side (Core's `maxOi`), both at the mark and rounded up; the pool's own
-  position counts in its side. It is never less than 3.33 times `V`. With nothing open there is no reserve beyond that,
+  position counts in its side. It is then never less than 1.025642 USDC (`LP_RESERVE_LEAST`): Core takes no position with less
+  than 1 USDC of margin, whatever its size, and the rest is the highest trading fee on the largest value for which this
+  matters. It is never less than 3.33 times `V`. With nothing open there is no reserve beyond that,
   so everything is free. It holds also while the pool itself has no position, and then too a redemption is priced only at
   the mark that the evidence shows (`1418`). A figure that does not fit a 64-bit word counts as the largest one: nothing
   is free. The figure is rounded up twice, so it can be up to three base units above a single rounding. The matcher has no
@@ -447,12 +475,19 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
 - While anything is open, a redemption waits as long as the mark still runs after the price; a price that stands still is
   reached. A request can be got back after 1,500 slots, and a market without a price for more than 9,000 slots can be
   ended.
+- In small markets the least amount is what counts (`harness/tests/lp/least.rs`: targets of 2, 3 and 15 USDC, both
+  leverages, the lowest and the highest trading fee, at the first price and after a fall by four fifths). Every
+  close there goes through after all have taken what is free. That is why the least target is 2 USDC: the pool of a
+  smaller curve would hold less than the least amount, and pay nothing out while anything is open.
+- The reserve is counted at the mark of the redemption. After a large rise of the price a small market can need more for
+  one whole close than was kept: then the close goes in parts or waits until the pool has new money.
 - What the reserve gives: positions that are opened or filled after others have left the pool can still close, also after
   the price has moved, in the states of `harness/tests/lp/left.rs`: with moves from a third to three times the price,
   and, where the coin had doubled or tripled before the positions were opened, at that price and at half of it. It is not
   a proof for every state. In particular, where the price has risen after others left, a further rise can make a close
   go in parts or wait until the pool has more money. One small open position holds back the part of the ceiling.
-- Burned are `min(asked, floor(Q * T / E))` shares. Their payment is `floor(burned * E / T)` less an exit fee of 0.2%,
+- Burned are `min(asked, floor(Q * T / E))` shares. Their payment is `floor(burned * W / T)`, with `W` the smaller of `E` and
+  what the pool has at the look ([above](#the-pools-shares)), less an exit fee of 0.2%,
   rounded up. The fee stays in the pool and is the other holders'. With `--flags 2` or `3` the other shares go back to
   the holder.
 - The last shares of a pool pay no fee, because nobody would be left to own it. No fee is taken after the resolution, and
@@ -465,17 +500,17 @@ shares outstanding and `V` the value of the pool's position at the mark (its con
   the moment does not meet its limits, or not all of it is free for a request in full or nothing. Only its holder's
   execution then ends it, and what went in comes back. Anybody else's execution is refused with `1473` and changes
   nothing, so the request can still be filled, within the signed limits, by anyone's execution inside its window of
-  1,500 slots. After the window, or once the market is no longer running, anyone's execution returns it.
+  1,500 slots. It waits in the same way, for everybody but its user, while the look is too far from the mark. After the window, or once the market is no longer running, anyone's execution returns it.
 - `minOut` and `maxForfeit` are stated for the shares asked for and hold for the burned part in proportion. The least
   payment is `ceil(minOut * burned / asked)`, and the most unpaid gain given up is `floor(maxForfeit * burned / asked)`.
-- A pool with `E = 0` burns the shares of a request that accepts nothing.
+- A pool with `E = 0` at the mark burns the shares of a request that accepts nothing.
 - A request is priced within 1,500 slots of being made. At age 1,500 slots anyone can execute it to return the escrowed
   asset to the holder without pricing.
 - What is free goes to whoever executes first. **There is no date for the rest**: it becomes free when the pool's
   position or the open positions get smaller, when others deposit, when the pool gains, or when the market is resolved.
 
 The reserve, the pricing window and the exit fee are constants of the [policy](sources/policy/PerpUpG0004/Policy.lean)
-(`LP_RESERVE_OPEN_BPS`, `LP_RESERVE_CEILING_BPS`, `LP_RESERVE_POSITION_BPS`, `LP_PRICE_WINDOW_SLOTS`, `LP_EXIT_FEE_BPS`);
+(`LP_RESERVE_OPEN_BPS`, `LP_RESERVE_CEILING_BPS`, `LP_RESERVE_LEAST`, `LP_RESERVE_POSITION_BPS`, `LP_PRICE_WINDOW_SLOTS`, `LP_EXIT_FEE_BPS`);
 all but the last are working values.
 [`model/redeem.mjs`](model/redeem.mjs) states the rule by itself, with [vectors](model/redeem-vectors.json);
 [`harness/tests/lp/reserve.rs`](harness/tests/lp/reserve.rs) holds the compiled program against it. Opcodes 13 and 14 of
@@ -489,7 +524,8 @@ What the new Core changes:
   paid yet `R` and, while the market is active, the market's buffer `B`. A deposit pays `(F + margin + R + B)` per share and
   is not taken when leaving at once would lose more than signed. A redemption is paid from capital and margin; its part of `R` is
   given up within its stated limit.
-- A request is priced at the mark that the newest evidence shows.
+- A request is priced at the mark that the newest evidence shows, and at the look of its slot where that is worse for
+  whoever asks.
 - The reward pot is split four to one between the pool's capital and the treasury. The buffer pot is the pool's after the
   resolution, and only what is left of it then.
 - There is no capacity refresh and no pause; the matcher replaces both.
@@ -521,13 +557,17 @@ is a condition where a row says so.
 | Statement | About | What it says |
 | --- | --- | --- |
 | `paid_from_free` | program, `executePriced` | accepted redemption that pays: the payment is at most the pool's capital, and after it the equity still covers the initial margin and the reserve, each on its own. The reserve is the word that the program computed; the next rows say what it covers |
-| `reserve_left` | program, `executePriced` | accepted redemption that pays, with the figures read after Core's refresh and the fee settlement: **the equity that it leaves is at least the reserve.** While anything is open in an active market, that covers four times the larger open side and two and a half times the ceiling per side, both at the market's mark, for all amounts. It also covers 3.33 times the value of the pool's own position as the program computes it. That a later close finds enough money in the pool is tested in some states, not proved |
+| `reserve_left` | program, `executePriced` | accepted redemption that pays, with the figures read after Core's refresh and the fee settlement: **the equity that it leaves is at least the reserve.** While anything is open in an active market, that covers four times the larger open side and two and a half times the ceiling per side, both at the market's mark, for all amounts, and 1.025642 USDC. It also covers 3.33 times the value of the pool's own position as the program computes it. That a later close finds enough money in the pool is tested in some states, not proved |
+| `open_reserve_carries` | model | what stays while anything is open is at least the initial margin, Core's least margin included, of any position up to the larger open side, together with the fee for taking it, at every leverage and trading fee of an offer. For a side that was not cut, and before any later loss of the pool |
 | `no_reserve` | program, `executePriced` | accepted redemption: with no contract open in the market and no position in the pool's portfolio, in the same figures, the reserve is zero |
 | `redemption_at_mark`, `accepted_reserve` | program, `executePriced` | accepted redemption: **if anything is open in the market at the entry, the market's mark is the price in the price account**, also when the pool has no position. That Core's refresh, which follows, leaves the mark, the open sides and the market's status as they are is not proved. `accepted_reserve` joins this with the rows above for one run; its premises are that the run redeems and that no more shares are asked for than there are |
-| `worth_numbers` | program, `executePriced` | accepted redemption: the shares burned are the model's `burnable`, that is all of them, or as many as the free quote is worth, rounded down. The payment is their part of the equity after the fee settlement, rounded down, less the exit fee: 0.2% of it, rounded up, and nothing if the last shares end. **Shares burned and shares that go back or stay owed are together the shares asked for** |
+| `worth_numbers` | program, `executePriced` | accepted redemption: the shares burned are the model's `burnable`, that is all of them, or as many as the free quote is worth, rounded down. The payment is their part of what is left of the equity at the look (`worthOf`: the equity after the fee settlement less the drop), rounded down, less the exit fee: 0.2% of it, rounded up, and nothing if the last shares end. **Shares burned and shares that go back or stay owed are together the shares asked for** |
 | `no_dilution` | program, `executePriced` | accepted redemption: **the equity for each share that stays does not fall, the exit fee included.** The equity is capital and locked margin after the fee settlement. Core's later changes of the margin are not part of it |
+| `no_dilution_at_look` | program, `executePriced` | accepted redemption: **the same holds at the look**: the equity less the drop up to the look, for each share that stays, does not fall, for the same mark and the same look |
+| `priced_values_ok`, `Accepted.looked`, `Priced.fresh` | program, `readPriced`, `executePriced` | accepted redemption at a price, and accepted deposit that mints: **if the pool has a position and the price is not Pyth's, the last look was taken in the slot of the clock and has a price above zero**, both read in the price account at the entry. Rise and drop are the move that `lookMove` computes, on the side that `lookGains` names, the drop less the pending profit. Without a position, or with a Pyth price, both are zero. That a look shows the true price is not stated |
 | `signed_bounds` | program, `executePriced` | accepted redemption: the least payment and the most pending profit to give up were signed for all shares. For the burned part each holds at the same rate, as exact products. A payment of zero, and a part, are taken only with the holder's flag for it |
-| `Accepted.filled`, `Accepted.by_user`, `unfilled_refused` | program, `executePriced`, `executeRedemption` | **an accepted execution by anybody but the user of the request fills it**: it redeems within the signed terms, as the rows above say. If an accepted run gives the shares back at a price, the caller, account 0, is the user. A request that cannot be filled as signed, `unfilled`, ends the deciding function with error 1473 for anybody else, and the runtime discards what a refused instruction wrote. `unfilled`: all or nothing was asked for and not all is free, or no share would be burned, or a signed limit is missed |
+| `Accepted.filled`, `Accepted.by_user`, `unfilled_refused` | program, `executePriced`, `executeRedemption` | **an accepted execution by anybody but the user of the request fills it**: it redeems within the signed terms, as the rows above say. If an accepted run gives the shares back at a price, the caller, account 0, is the user. A request that cannot be filled as signed, `unfilled`, ends the deciding function with error 1473 for anybody else, and the runtime discards what a refused instruction wrote. `unfilled`: all or nothing was asked for and not all is free, or no share would be burned, or nothing is left at the look of a pool that has equity at the mark, or a signed limit is missed |
+| `Accepted.near` | program, `executePriced` | accepted redemption by anybody but the user of the request: `drop * 10,000 <= equity * 20` in the values that the run read, `drop` being the loss up to the look beyond the unpaid gain |
 | `redeemed_supply` | program, `executePriced` | accepted redemption: the supply falls by exactly the burned shares |
 | `owed_covered` | program, `executePriced` | accepted redemption whose payment stays owed, if the balance of the deposit escrow and the payment have a sum below 2^64: the escrow covers the pending deposits and the owed quote if it did before |
 | `redemption_model`, `Accepted.model` | program and model | accepted redemption: for every model state with the figures read after the fee settlement and the pool's amounts at the entry, the model's decision is to redeem too, with the same shares and payment, and it ends with the supply, capital, pending shares and owed amounts of the exit. Premise: equity and pending profit have a sum below 2^64. The reserve is one of the figures. It is not stated that the model's `step` accepts the request |
@@ -536,8 +576,10 @@ is a condition where a row says so.
 | `Accepted.unpriced`, `Accepted.late` | program, `executeLpRequest` | accepted run of a request without a price: it settles no fee and redeems nothing. **A request 1,500 slots old or older, or in a market that is not active, is only returned.** The slot is the one that the runtime gives when the program reads the clock |
 | `prices_timely` | program, `pricesRequest` | a request is priced only in an active market and less than 1,500 slots after it was made |
 | `redemption_passes` | program, `executeLpRequest` | accepted run: the request is closed, or it is the receipt for what stays owed. The run writes nothing but the pool, this request and the listed accounts |
+| `far_kept`, `stranger_near` | model, deposits and redemptions | a priced execution by anybody but the owner is refused where the look is too far from the mark, and an accepted one had a look near it |
 | `unfilled_kept`, `stranger_fills`, `unfilled_returned`, `late_returned` | model, deposits and redemptions | the step of a priced execution: a request that cannot be filled as signed is refused to anybody but its owner, who gets the asset back; so an accepted step of somebody else fills it. Once the window is over or the market is not active, whoever executes gives the asset back |
-| `last_holder` | model | the holder of every share, with the whole equity free, gets the whole equity, without a fee |
+| `last_holder` | model | an accepted execution for the holder of every share, with the whole equity free, pays the whole equity at the worse of the mark and the look, without a fee. Where the pool loses nothing up to the look beyond its unpaid gain, that is the whole equity |
+| `redemption_keeps`, `deposit_keeps` | model | a redemption or a deposit that is executed does not lower, for each share that stays, what the pool is worth at the worse of the mark and the look, nor what a joiner pays there, at an unchanged mark and look |
 | `scaled_exact` | program and model | `scaledUp` is the product divided and rounded up, or the largest word where that does not fit, for all amounts and a divisor above zero |
 | `reserve_exact`, `open_reserve_exact`, `available_exact`, `burned_exact`, `share_exact`, `fee_exact`, `forfeit_exact` | program and model | each 64-bit function of `LpMath.lean` computes the model's number: `burned_exact` if no more is free than the equity, `share_exact` and `forfeit_exact` for a part of a supply above zero, `forfeit_exact` also only if equity and unpaid gain have a sum below 2^64 |
 | `start_inv`, `run_inv` | model, every reachable state | the deposit escrow covers the pending deposits and the owed quote, the share escrow the pending and the owed shares, and each of the four is the sum over the requests |
@@ -552,7 +594,7 @@ are. `LpRedeemRuns.lean` has a stand-in that burns more, and that run is accepte
 
 | Statement | About | What it says |
 | --- | --- | --- |
-| `deposit_no_dilution` | arithmetic | the joiner paid at least the minted share, rounded up, of equity, unpaid gain and buffer; at most the unpaid gain arrives |
+| `deposit_no_dilution` | arithmetic | the joiner paid at least the minted share, rounded up, of equity, unpaid gain, buffer and the rise up to the look; at most the unpaid gain arrives |
 | `buffer_has_one_place`, `buffer_released_once` | model, every reachable state, and from the resolution on | the run starts with the buffer in the market's pot |
 | `cash_conserved`, `resolution_cash` | model, from the resolution on | the pool was not swept when the market was resolved |
 | `executeLpRequest_current` | program, `executePriced` | accepted run: the round was posted after the request and the evidence is current; with a position, the mark is the price |
@@ -582,10 +624,11 @@ are. `LpRedeemRuns.lean` has a stand-in that burns more, and that run is accepte
 | `payees_met` | program, the three instructions | none: the premises of these three statements hold together in a state of bytes. That runs are accepted, one of them a cancellation by somebody else that leaves a receipt, is evaluated by `#guard` in other states, not proved |
 | `deposit_orders` | program, `executeLpRequest` for a deposit | any run, from the start of the function: it orders at most these calls, in this sequence: if the request is priced, Core's Refresh, if any, and the calls of `settle_orders`; if shares are minted, Core's deposit of their cost out of the deposit escrow, account 17, and the mint of the shares; then one transfer of the rest of the request's amount from account 17 to account 15, naming the pool as signer. An amount of zero is no transfer. The shares are minted into account 16, or into account 18, the share escrow, if they stay owed. When the transfer or a mint into account 16 is ordered, that account was at the entry a token account of the quote mint or the share mint, by the keys of accounts 10 and 2, not frozen, whose authority is the user that the request records. What is not spent stays owed as a whole or not at all, and so do the shares. Accepted run (`Deposited`): the checks of `request_orders` hold at the entry, and the exit is as in the next row. If the request is priced, the program's steps up to the reading of the values lead from the entry to the state `Plan.values`, the values are read there, and shares and cost are what the program computes from them (`Bought`): the minted shares are those of `depositShares`, and if there are any, their cost is that of `depositCost`. If it is not priced, or it buys no share within its signed terms, nothing is minted and the whole amount goes back or stays owed; at a price this is so only if the caller is the user |
 | `Delivered` | program, the same | accepted run: the supply is that of the entry and the minted shares, and the capital that before the cost was added and the cost, both as 64-bit words. The pending deposits fall by the request's amount, the owed quote and the owed shares of the pool rise by what stays owed, as natural numbers. If nothing stays owed, the request is closed. Otherwise it is a receipt that is marked collectible, for the user that the request recorded, over the owed quote and the owed shares, one of them or both. **Under the premise about the Token program below also** (`balances`): supply and accounts 15, 16 and 18 have more by exactly the minted shares, the transferred rest, and the shares that each of the two received, as natural numbers; account 17 has less by the amount without the owed quote, as a 64-bit word |
-| `deposited_fair` | program, the same | accepted run: cost, transferred rest and owed quote are together the amount of the request. If shares are minted, they are at least what the request asks for, the cost is above zero and at most the amount, the values and the new total of shares fit 64 bits, and the shares are worth at most their cost: minted shares times equity, pending profit and buffer together is at most the cost times the total of shares. **What leaving at once would cost, the exit fee included, is at least one unit, at most the cost and at most the figure that the request signed** (`lossOf`). The figures are those of `Priced`: the supply, which is still that of the entry, capital and locked margin, the pending profit and the buffer, all in the state `Plan.values`, behind the fee settlement |
+| `deposited_fair` | program, the same | accepted run: cost, transferred rest and owed quote are together the amount of the request. If shares are minted, they are at least what the request asks for, the cost is above zero and at most the amount, the values and the new total of shares fit 64 bits, and the shares are worth at most their cost: minted shares times equity, pending profit, buffer and the rise up to the look together is at most the cost times the total of shares. **What leaving at once would cost, the exit fee included, is at least one unit, at most the cost and at most the figure that the request signed** (`lossOf`). The figures are those of `Priced`: the supply, which is still that of the entry, capital and locked margin, the pending profit, the buffer, and the rise and the drop up to a look of the same slot (`Look`), all in the state `Plan.values`, behind the fee settlement |
 | `deposited_by_user`, `unfilled_refused` | program, the same, and `executeDeposit` | accepted run that prices the request and mints nothing: the caller, account 0, is the user of the request. So **an execution by anybody else at a price takes the deposit within its signed terms**. If the values give no share or leaving at once would lose more than was signed, `executeDeposit` ends with error 1473 for anybody else |
-| `joined_no_dilution` | program, the same | accepted run that mints: **the equity for each share does not fall.** The equity that the run read behind the fee settlement times the shares afterwards is at most that equity and the cost, times the shares before. The supply grows by the minted shares without a wrap |
-| `loss_exact`, `loss_bounds`, `leaving_exact` | program's formulas and model | `exitLoss` computes the model's `lossOf`, which lies between one unit and the cost. If the pool then has the equity and the cost for the old and the minted shares, and enough of it is free, the formulas of a redemption burn all minted shares and pay the cost less `exitLoss`. This is about the formulas at unchanged values, not about two instructions in sequence |
+| `deposited_near` | program, the same | accepted priced deposit by anybody but the user of the request: `rise * 10,000 <= (equity + profit + buffer) * 20` in the values that the run read |
+| `joined_no_dilution` | program, the same | accepted run that mints: **the equity for each share does not fall.** The equity that the run read behind the fee settlement times the shares afterwards is at most that equity and the cost, times the shares before. The same holds for equity, pending profit, buffer and rise together. The supply grows by the minted shares without a wrap |
+| `loss_exact`, `loss_bounds`, `leaving_exact` | program's formulas and model | `exitLoss` computes the model's `lossOf`, which lies between one unit and the cost. If the pool then has the equity and the cost for the old and the minted shares, at the same drop up to the look, and enough of it is free, the formulas of a redemption burn all minted shares and pay the cost less `exitLoss`. This is about the formulas at unchanged values, not about two instructions in sequence |
 | `exact_model` | runtime model | none about the program: every runtime that answers the calls to the Token program as the built-in model of `lean-svm` does, whatever its other programs do, meets the premise `Exact` |
 | `deposit_met` | program, the same | none: the premises of `deposit_orders` and the one about the Token program hold together in a state of bytes, with the runtime's model of the Token program and a stand-in for Core. That runs are accepted, with the outcome of `Delivered`, is evaluated by `#guard`, not proved: for shares that are minted or owed, a rest that is sent or owed, both owed, and an amount that goes back or stays owed, with a price and without one |
 
@@ -748,7 +791,7 @@ code of the model's reason and change nothing.
 | Test | What it runs |
 | --- | --- |
 | `the_curve_moves_money_as_its_model_does` | limits met and missed by one, one-unit trades, a stranger's sweep after gifts, sales of everything, an outside burn, a reset, an overtaken curve emptied by a sale and by a reset |
-| `a_curve_hands_over_what_its_model_does` | targets of 1, 10,000 and 1,000,000 USDC with curve fees of 80, 81, 100, 1,000 and 9,999 basis points from the first purchase over a reopening to the market and the last sweep; the capital at its limit, and a supply below the target |
+| `a_curve_hands_over_what_its_model_does` | targets of 2, 10,000 and 1,000,000 USDC with curve fees of 80, 81, 100, 1,000 and 9,999 basis points from the first purchase over a reopening to the market and the last sweep; the capital at its limit, and a supply below the target |
 | `the_client_and_the_harness_write_the_same_purchase` | the 35 bytes, written by both |
 
 ### Every trading fee, and more capital than the reserve
@@ -809,6 +852,7 @@ changes nothing but the network fee. The most unpaid gain that a redemption give
 | Curve: least shares of a purchase | one share atom more: refused (1174) |
 | Curve: most USDC of a purchase, with fee and entry, for the smallest one, one in the middle and the one that fills the curve | one atom less: refused (1169) |
 | Curve: least payment of a sale, with the part of the pot | one atom more: refused (1178) |
+| Pool: a look too far from the mark for the request | anybody else's execution is refused (1473) and the request waits for a nearer look; its holder's execution is priced at that look within the signed limits, and after the pricing window anyone returns it |
 | Pool: least shares of a deposit, least payment of a redemption | anybody else's execution is refused (1473) and the request waits; its holder's execution, and anyone's after the pricing window or the running market, returns the whole deposit or all shares, and where the recorded account cannot receive them they stay in escrow to be collected |
 | Pool: least payment of a redemption out of an ended market | one atom more: refused (1430) |
 | Price limit of a trade through Core and the pool's matcher: opening and closing a part, long and short | one price tick tighter: refused by Core (`InvalidArgument`) |
@@ -1012,10 +1056,15 @@ position: the worst price you accept.
   and stops.
 - `request-redeem` and `request-deposit` sign one setting, the slippage: `--slippage`, in percent, 3 by default and at most 100.
 - `request-deposit` takes `--amount` and signs the most that leaving at once may cost: the amount times the slippage,
-  or `--max-loss`. See [the pool's shares](#the-pools-shares).
+  or `--max-loss`. It also signs the least number of shares: those of now less the slippage, or `--min`. No request is
+  built without a least amount. See [the pool's shares](#the-pools-shares).
+- `execute --send` first sends the price steps alone where the market is not at the newest price, and then the look with the
+  execution: at most eight transactions in all. Without `--send` it shows the first of them. Every other command sends one
+  transaction, `close-all` at most one for each market.
 - With `V` the payment for the shares asked plus the unpaid gain they give up, at the values now, `request-redeem` signs
   a least payment of `V` less the slippage, rounded up, and a largest unpaid gain given up of the slippage's part of
-  `V`, rounded down. Where the pool already takes more gain than that, the client says which slippage it needs.
+  `V`, rounded down. Without `--slippage` the least payment is also at least 99% of the payment shown: that payment is
+  already the one at the worse of the mark and the look. Where the pool already takes more gain than that, the client says which slippage it needs.
   `--min` and `--max-forfeit` set exact values.
 - A g0004 redemption request uses `--flags 2` by default: it takes what is free and sends the remaining shares back.
   `--flags 0` burns the requested shares only if it can pay in full. `--flags 1` accepts a payment of zero, and
@@ -1038,6 +1087,10 @@ position: the worst price you accept.
   opened anew, without `--again SIGNATURE`.
 - A transaction that would not fit the cluster's 1232 bytes is not sent to any node: the client takes fewer price steps,
   or says that it does not fit.
+- Your own token accounts that a command names and that do not exist yet are created with it: both requests create those
+  that their execution pays into. Where they do not fit beside a command and a priority fee, as beside a withdrawal
+  with the price steps of several markets, the transaction creates them alone and says so in `accountsFirst`; send the command again
+  after it. Executing for somebody else creates no account: what cannot be paid out stays owed, and its holder collects it.
 
 Before signing, the client prints one `summary` entry for each instruction. The summary identifies the coin and the
 curve or pool for a market command, or the portfolio and DEX for a portfolio-wide command. Amounts, limits, accounts
@@ -1048,6 +1101,13 @@ burned and kept, payment, fee, unpaid gain and buffer given up. It shows the lim
 for 1,000 shares with a minimum of 998 can pay 499 when 500 shares are burned. The buffer given up has no signed limit.
 Where burning the last shares would leave unpaid gain or buffer, the estimate has the plain fields `sharesToKeep` and
 `sharesToKeepCapped`. The preview gives the reason for an estimated return or an unavailable quote.
+The signed limits and `atCurrentMark` come from one reading of the pool, one simulation (`client/pool-snapshot.mjs`): the
+portfolio, the market, the price, the pool's record and the share supply. `pricedAt` names the mark and, where the shares are
+priced at a look, the look, with the slot of the look or else of the mark. The other figures are computed in the same way from one
+simulation or one answer of the node: what a curve or an ended market pays, with the holder's shares where all are named, a
+position with its market, the money to withdraw. The payment of a released redemption is simulated into an account that the
+simulation opens empty; that needs the rent of a token account in the wallet, which is not spent. While a pool priced from a
+pool has a position, that simulation has to take the look itself: a look that is only stored gives no figures.
 Execution uses the pool and price at execution time. If the request has expired or the market has ended, the summary
 names the reason and the asset returned in full (USDC for deposits, shares for redemptions). Where a request cannot be
 filled as signed, `atCurrentMark` names why and the summary says that the holder's execution gives back what went in. A direct redemption of an ended market charges no exit fee.
@@ -1058,6 +1118,10 @@ option that a command does not use is refused.
 
 With one request open, `execute`, `cancel` and `collect` take it. With several, name one with `--nonce` (from `status`).
 With `--nonce` they read the request at its address, so this also works where the node lists no accounts.
+A command stays with the request that it began with, told by everything that its record says. The reading behind the figures
+shows the record again; if it is gone or another one by then, the command stops and says so, and never goes on with another.
+An execution names the request's address alone, so a request that its holder files anew under the same number between the
+showing and the landing is executed in its place: only the limits signed in that new request bound it then.
 `execute` pays the accounts that the request recorded and refuses an option that names others.
 
 ### Exit codes and recovery
@@ -1225,7 +1289,7 @@ one for each set of terms, and nobody's key sets or changes terms: the Register 
 
 | Term | Range |
 | --- | --- |
-| target | 1 to 1,000,000 USDC, whole USDC (in base units a multiple of 1,000,000) |
+| target | 2 to 1,000,000 USDC, whole USDC (in base units a multiple of 1,000,000) |
 | curve fee | 80 to 9,999 basis points |
 | trading fee | 10 to 1,000 basis points |
 | leverage | 2 (margins of 50 and 25 percent) or 3 (33.34 and 16.67 percent) |

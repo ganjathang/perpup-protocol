@@ -33,11 +33,14 @@ impl World {
     fn execution(&self, p: &Pool, request: Address) -> Instruction { self.ix_execute(p, request) }
     fn cancellation(&self, p: &Pool, caller: Address, request: Address) -> Instruction { self.ix_cancel(p, caller, request) }
     fn collection(&self, p: &Pool, user: &str, request: Address) -> Instruction { self.ix_collect_request(p, user, request) }
-    /// A new price at the mark, taken in by the market, with the pool's position settled.
+    /// A new price at the mark, taken in by the market, with the pool's position settled and a look of this slot.
     fn priced(&mut self, p: &Pool) {
         self.priced_round(p);
         self.refresh(p, p.portfolio);
+        self.looks_again(p);
     }
+    /// This line's client makes a look at the price in the transaction that executes a request.
+    fn looked_at(&mut self, p: &Pool) { self.looks_again(p); }
     /// This line's matcher adds only after its check of the slot.
     fn checks_for(&mut self, p: &Pool) { self.mark_checked(p); }
     fn open_position(&self, p: &Pool, portfolio: Address) -> Option<Position> { self.position(p, portfolio).filter(|l| l.raw > 0) }

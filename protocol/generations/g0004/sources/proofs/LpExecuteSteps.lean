@@ -98,18 +98,20 @@ structure Outcome where
   owed : UInt64
   left : UInt64
 
-/-- What `n` shares get for the figures that the program has read: `T` shares, the equity `E` and the quote `Q` that is free. The
-    fee stays in the pool. -/
+/-- What `n` shares get for the figures that the program has read: `T` shares, the equity `E` and the quote `Q` that is free. How many
+    end is counted on the equity, and they are paid out of `W`, what is left of the equity at the look. The fee stays in the pool. -/
 def burnedOf (n T E Q : UInt64) : UInt64 := burnedShares n T E Q
-def payOf (n T E Q : UInt64) : UInt64 :=
-  shareOf (burnedOf n T E Q) E T - exitFee (shareOf (burnedOf n T E Q) E T) (burnedOf n T E Q) T
+def payOf (n T E W Q : UInt64) : UInt64 :=
+  shareOf (burnedOf n T E Q) W T - exitFee (shareOf (burnedOf n T E Q) W T) (burnedOf n T E Q) T
 
-/-- What the program has checked before it burns: `n` shares were asked for, `T` shares, the equity `E`, the profit `R` and the
-    quote `Q` that is free are the values at `v`. The signed bounds `minOut` and `maxForfeit` hold in proportion to the shares that
+/-- What the program has checked before it burns: `n` shares were asked for, `T` shares, the equity `E`, what is left of it at
+    the look `W`, the profit `R` and the quote `Q` that is free are the values at `v`. The signed bounds `minOut` and `maxForfeit` hold in proportion to the shares that
     are burned, as products of natural numbers. -/
-structure Decided (n minOut maxForfeit flags T E R Q : UInt64) (g : Outcome) : Prop where
+structure Decided (n minOut maxForfeit flags T E W R Q : UInt64) (g : Outcome) : Prop where
   calculated : g.burned = burnedOf n T E Q
-  payment : g.pay = payOf n T E Q
+  payment : g.pay = payOf n T E W Q
+  /-- Nothing is burned for a pool that has equity at the mark and none at the look. -/
+  worthy : W = 0 → E = 0
   some' : g.burned ≠ 0
   least : minOut.toNat * g.burned.toNat ≤ g.pay.toNat * n.toNat
   forfeit : (forfeitOf g.burned E R T).toNat * n.toNat ≤ maxForfeit.toNat * g.burned.toNat
@@ -120,13 +122,14 @@ structure Decided (n minOut maxForfeit flags T E R Q : UInt64) (g : Outcome) : P
 def scarce (n burned flags : UInt64) : Bool := decide (burned < n) && flags &&& flagTakeFree == 0
 
 /-- **The request cannot be filled as signed**, for the values at `v`: the holder asked for all or nothing and not all is free, or
-    the shares that would be burned miss a signed bound, or none would be. -/
+    the pool has equity at the mark and none at the look, or the shares that would be burned miss a signed bound, or none would be. -/
 def unfilled (s : SvmState) (arr v : UInt64) : Bool :=
   let n := askedFor s arr; let T := s.readU64 (v + PoolVal.total); let E := s.readU64 (v + PoolVal.equity)
+  let W := less E (s.readU64 (v + PoolVal.drop))
   let Q := s.readU64 (v + PoolVal.available); let flags := (s.readU8 (role s arr 13 + 88 + Req.flags)).toUInt64
-  scarce n (burnedOf n T E Q) flags ||
-    redemptionReturns n (burnedOf n T E Q) (payOf n T E Q) (forfeitOf (burnedOf n T E Q) E (s.readU64 (v + PoolVal.profit)) T)
-      (s.readU64 (role s arr 13 + 88 + Req.minOut)) (s.readU64 (role s arr 13 + 88 + Req.maxForfeit)) flags
+  scarce n (burnedOf n T E Q) flags || (W == 0 && E != 0 ||
+    redemptionReturns n (burnedOf n T E Q) (payOf n T E W Q) (forfeitOf (burnedOf n T E Q) E (s.readU64 (v + PoolVal.profit)) T)
+      (s.readU64 (role s arr 13 + 88 + Req.minOut)) (s.readU64 (role s arr 13 + 88 + Req.maxForfeit)) flags)
 
 /-- The caller, account 0, is the user of the request. -/
 abbrev ByUser (s : SvmState) (arr : UInt64) : Prop :=
@@ -139,7 +142,7 @@ structure Chosen (s : SvmState) (arr v : UInt64) (g : Outcome) : Prop where
   burned : g.burned = burnedOf (askedFor s arr) (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity))
     (s.readU64 (v + PoolVal.available))
   pay : g.pay = payOf (askedFor s arr) (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity))
-    (s.readU64 (v + PoolVal.available))
+    (less (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.drop))) (s.readU64 (v + PoolVal.available))
   returned : g.returned = unfilled s arr v
   user : g.returned = true → ByUser s arr
 
@@ -185,7 +188,8 @@ theorem execute_runs {s : SvmState} {arr way v : UInt64} (e : Entry s arr way v)
       (fun t => Chosen s arr v g ∧ (g.returned = true ∧ (∃ d y, Returning s t arr g.left d y) ∨
         g.returned = false ∧ Decided (askedFor s arr) (s.readU64 (role s arr 13 + 88 + Req.minOut))
           (s.readU64 (role s arr 13 + 88 + Req.maxForfeit)) (s.readU8 (role s arr 13 + 88 + Req.flags)).toUInt64
-          (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.profit))
+          (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity)) (less (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.drop)))
+          (s.readU64 (v + PoolVal.profit))
           (s.readU64 (v + PoolVal.available)) g ∧
           Granted s arr v g.pay g.burned g.owed g.left ∧ ∃ u y w x, Stages s t arr v g.pay g.burned g.owed g.left u y w x))
       (executeRedemption arr way (role s arr 13 + 88) v) s := by
@@ -202,7 +206,9 @@ theorem execute_runs {s : SvmState} {arr way v : UInt64} (e : Entry s arr way v)
   obtain ⟨rfl, q⟩ := load64_ok.mp l4
   obtain rfl := q.symm
   dsimp only
-  refine Runs.pass fun _ _ l1 => Runs.pass fun _ _ l2 => ?_
+  refine Runs.pass fun _ _ l0 => Runs.pass fun _ _ l1 => Runs.pass fun _ _ l2 => ?_
+  obtain ⟨rfl, q⟩ := load64_ok.mp l0
+  obtain rfl := q.symm
   obtain ⟨rfl, q⟩ := load64_ok.mp l1
   obtain rfl := q.symm
   obtain ⟨rfl, q⟩ := load8_ok.mp l2
@@ -212,13 +218,24 @@ theorem execute_runs {s : SvmState} {arr way v : UInt64} (e : Entry s arr way v)
     obtain ⟨left, h⟩ := holder_runs e
     exact ⟨⟨true, burnedOf (askedFor s arr) (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity))
         (s.readU64 (v + PoolVal.available)), payOf (askedFor s arr) (s.readU64 (v + PoolVal.total))
-        (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.available)), 0, left⟩, h.1, fun x t run =>
+        (s.readU64 (v + PoolVal.equity)) (less (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.drop)))
+        (s.readU64 (v + PoolVal.available)), 0, left⟩, h.1, fun x t run =>
       ⟨⟨rfl, rfl, (Bool.or_eq_true _ _ ▸ .inl short : (scarce _ _ _ || _) = true).symm, fun _ => (h.2 x t run).1⟩,
         .inl ⟨rfl, (h.2 x t run).2⟩⟩⟩
   rename_i enough
   have enough : scarce (askedFor s arr) (burnedOf (askedFor s arr) (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity))
       (s.readU64 (v + PoolVal.available))) (s.readU8 (role s arr 13 + 88 + Req.flags)).toUInt64 = false :=
     Bool.not_eq_true _ ▸ enough
+  split
+  · rename_i gone
+    obtain ⟨left, h⟩ := holder_runs e
+    exact ⟨⟨true, burnedOf (askedFor s arr) (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity))
+        (s.readU64 (v + PoolVal.available)), payOf (askedFor s arr) (s.readU64 (v + PoolVal.total))
+        (s.readU64 (v + PoolVal.equity)) (less (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.drop)))
+        (s.readU64 (v + PoolVal.available)), 0, left⟩, h.1, fun x t run =>
+      ⟨⟨rfl, rfl, (Bool.or_eq_true _ _ ▸ .inr (Bool.or_eq_true _ _ ▸ .inl gone) : (_ || (_ || redemptionReturns _ _ _ _ _ _ _)) = true).symm,
+        fun _ => (h.2 x t run).1⟩, .inl ⟨rfl, (h.2 x t run).2⟩⟩⟩
+  rename_i stays
   refine Runs.pass fun _ _ l3 => Runs.pass fun _ _ l4 => ?_
   obtain ⟨rfl, q⟩ := load64_ok.mp l3
   obtain rfl := q.symm
@@ -229,8 +246,9 @@ theorem execute_runs {s : SvmState} {arr way v : UInt64} (e : Entry s arr way v)
     obtain ⟨left, h⟩ := holder_runs e
     exact ⟨⟨true, burnedOf (askedFor s arr) (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity))
         (s.readU64 (v + PoolVal.available)), payOf (askedFor s arr) (s.readU64 (v + PoolVal.total))
-        (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.available)), 0, left⟩, h.1, fun x t run =>
-      ⟨⟨rfl, rfl, (Bool.or_eq_true _ _ ▸ .inr go : (_ || redemptionReturns _ _ _ _ _ _ _) = true).symm, fun _ => (h.2 x t run).1⟩,
+        (s.readU64 (v + PoolVal.equity)) (less (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.drop)))
+        (s.readU64 (v + PoolVal.available)), 0, left⟩, h.1, fun x t run =>
+      ⟨⟨rfl, rfl, (Bool.or_eq_true _ _ ▸ .inr (Bool.or_eq_true _ _ ▸ .inr go) : (_ || (_ || redemptionReturns _ _ _ _ _ _ _)) = true).symm, fun _ => (h.2 x t run).1⟩,
         .inl ⟨rfl, (h.2 x t run).2⟩⟩⟩
   · rename_i go
     have f5 (short : burnedOf (askedFor s arr) (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity))
@@ -243,9 +261,10 @@ theorem execute_runs {s : SvmState} {arr way v : UInt64} (e : Entry s arr way v)
     obtain ⟨f1, f2, f3, f4⟩ := LpModel.executed_redemption _ _ _ _ _ _ _ (Bool.not_eq_true _ ▸ go)
     obtain ⟨owed, left, h⟩ := redeem_runs (burned := burnedOf (askedFor s arr) (s.readU64 (v + PoolVal.total))
       (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.available))) (pay := payOf (askedFor s arr)
-      (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.available))) e
+      (s.readU64 (v + PoolVal.total)) (s.readU64 (v + PoolVal.equity)) (less (s.readU64 (v + PoolVal.equity)) (s.readU64 (v + PoolVal.drop)))
+      (s.readU64 (v + PoolVal.available))) e
     exact ⟨⟨false, _, _, owed, left⟩, h.1, fun x t run =>
-      ⟨⟨rfl, rfl, (Bool.or_eq_false_iff.mpr ⟨enough, Bool.not_eq_true _ ▸ go⟩).symm, fun q => nomatch q⟩, .inr ⟨rfl, ⟨rfl, rfl, f1, f2, f3, f4, f5⟩, h.2 x t run⟩⟩⟩
+      ⟨⟨rfl, rfl, (Bool.or_eq_false_iff.mpr ⟨enough, Bool.or_eq_false_iff.mpr ⟨Bool.not_eq_true _ ▸ stays, Bool.not_eq_true _ ▸ go⟩⟩).symm, fun q => nomatch q⟩, .inr ⟨rfl, ⟨rfl, rfl, fun z => Classical.byContradiction fun n => stays (by simp [z, n]), f1, f2, f3, f4, f5⟩, h.2 x t run⟩⟩⟩
 
 /-! ### A request that cannot be filled as signed -/
 
@@ -263,11 +282,15 @@ theorem unfilled_refused {s : SvmState} {arr way v : UInt64} (w : unfilled s arr
   unfold executeRedemption
   rw [bind_load64, bind_load64, bind_load64, bind_load64]
   dsimp only
-  rw [bind_load64, bind_load8]
+  rw [bind_load64, bind_load64, bind_load8]
   split
   · exact LpRuns.holder_only other
-  · rename_i enough
-    rw [Bool.eq_false_iff.mpr enough, Bool.false_or] at w
+  rename_i enough
+  rw [Bool.eq_false_iff.mpr enough, Bool.false_or] at w
+  split
+  · exact LpRuns.holder_only other
+  · rename_i stays
+    rw [Bool.eq_false_iff.mpr stays, Bool.false_or] at w
     rw [bind_load64, bind_load64, ite_eq_left w]
     exact LpRuns.holder_only other
 

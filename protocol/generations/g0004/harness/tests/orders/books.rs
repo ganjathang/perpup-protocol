@@ -20,6 +20,7 @@ const LEAST_MARGIN: u64 = 1_000_000;
 const POOL_FEE_BPS: u64 = 8_000;
 /// The reserve in basis points of the position's value, and the exit fee of a redemption (`Policy.lean`).
 const RESERVE_BPS: u64 = 33_300;
+const LEAST_RESERVE: u64 = 1_025_642;
 const OPEN_BPS: u64 = 40_000;
 const CEILING_BPS: u64 = 25_000;
 const EXIT_FEE_BPS: u64 = 20;
@@ -351,14 +352,14 @@ impl Books {
     pub fn ask(&mut self, who: usize) { let h = &mut self.holders[who]; h.asked = std::mem::take(&mut h.free); }
     pub fn cancel(&mut self, who: usize) { let h = &mut self.holders[who]; h.free = std::mem::take(&mut h.asked); }
     /// What stays in the first pool: for its own position, and while anything is open in its Active market four times the
-    /// larger open side or two and a half times the ceiling per side, at the mark, whichever is largest.
+    /// larger open side or two and a half times the ceiling per side, at the mark, whichever is largest, and at least the least.
     fn reserve(&self) -> u64 {
         let market = &self.markets[0];
         let value = |contracts| up(contracts, market.mark, 1_000_000);
         let own = up(value(self.contracts(TRADERS, 0)), RESERVE_BPS, BPS);
         let side = market.contracts[LONG].max(market.contracts[SHORT]);
         if market.phase != Phase::Active || side == 0 { return own; }
-        own.max(up(value(side), OPEN_BPS, BPS)).max(up(value(market.line.max_oi), CEILING_BPS, BPS))
+        own.max(up(value(side), OPEN_BPS, BPS)).max(up(value(market.line.max_oi), CEILING_BPS, BPS)).max(LEAST_RESERVE)
     }
     /// What is free is the money that Core lets leave, above the reserve. As many of the shares
     /// asked back as that covers are paid, less the exit fee; the others return to the holder.

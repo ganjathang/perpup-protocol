@@ -39,6 +39,9 @@ namespace PerpUpG0004.Wrapper
 
 /-! ### Pool values -/
 
+/-- `a - b`, or 0 where `b` is larger. -/
+@[inline] def less (a b : UInt64) : UInt64 := if a <= b then 0 else a - b
+
 /-- `ceil(a x b / d)` for a `d > 0`, and the largest word where that does not fit 64 bits: a reserve does not shrink
     by an overflow. -/
 @[noinline] def scaledUp (a b d : UInt64) : UInt64 :=
@@ -52,11 +55,12 @@ namespace PerpUpG0004.Wrapper
 
 /-- What stays in the pool while the market has an open position: the larger of `LP_RESERVE_OPEN_BPS` of the value of
     `side`, the larger open side, and `LP_RESERVE_CEILING_BPS` of the value of `ceiling`, the market's ceiling per side,
-    both at `mark`. -/
+    both at `mark`, and at least `LP_RESERVE_LEAST`. -/
 @[noinline] def openReserve (side ceiling mark : UInt64) : UInt64 :=
   let used := scaledUp (scaledUp side mark Policy.POS_SCALE) Policy.LP_RESERVE_OPEN_BPS Policy.BPS
   let room := scaledUp (scaledUp ceiling mark Policy.POS_SCALE) Policy.LP_RESERVE_CEILING_BPS Policy.BPS
-  if used < room then room else used
+  let held := if used < room then room else used
+  if held < Policy.LP_RESERVE_LEAST then Policy.LP_RESERVE_LEAST else held
 
 /-- `Q = max(0, min(free capital, E - reserve))`. Free capital is what Core lets the pool withdraw: its
     capital, as long as capital and locked margin together still cover `margin`. -/
@@ -82,6 +86,10 @@ namespace PerpUpG0004.Wrapper
   else
     let base := owed + buffer
     if base < owed then 0 else mintedShares amount minOut total base
+
+/-- The same where the pool gains `rise` from the mark to the look: a joiner pays for that too, like for the buffer. -/
+@[inline] def joinShares (amount minOut total equity profit buffer rise : UInt64) : UInt64 :=
+  if buffer + rise < buffer then 0 else depositShares amount minOut total equity profit (buffer + rise)
 
 /-- What the minted shares cost; the rest of the amount goes back. -/
 @[inline] def depositCost (minted base total : UInt64) : UInt64 := quotientUp minted base total
@@ -120,14 +128,18 @@ namespace PerpUpG0004.Wrapper
 /-! ### What a deposit costs who leaves at once -/
 
 /-- What `minted` shares, bought for `cost`, give up if they are redeemed at once: `cost` less the payment for
-    them out of the equity that the pool then has, `equity + cost`, at `total + minted` shares, exit fee
-    included. It values equity and not what is free: scarcity delays a payment and takes nothing from it.
-    A sum above 64 bits counts as the largest one, which makes the figure larger. -/
-@[noinline] def exitLoss (minted cost total equity : UInt64) : UInt64 :=
+    them out of the equity that the pool then has, `equity + cost` less the `drop` to the look, at `total + minted`
+    shares, exit fee included. It values equity and not what is free: scarcity delays a payment and takes nothing
+    from it. A sum above 64 bits counts as the largest one, which makes the figure larger. -/
+@[noinline] def exitLoss (minted cost total equity drop : UInt64) : UInt64 :=
   let after := total + minted
   let worth := equity + cost
-  let gross := quotient minted (if worth < equity then 0xffffffffffffffff else worth) after
+  let gross := quotient minted (less (if worth < equity then 0xffffffffffffffff else worth) drop) after
   cost - gross + exitFee gross minted after
+
+/-- Whether `move` is at most the exit fee's part of `worth`: `move x 10,000 <= worth x LP_EXIT_FEE_BPS`, exactly. -/
+@[inline] def withinExitFee (move worth : UInt64) : Bool :=
+  wideLe (productHigh move Policy.BPS) (move * Policy.BPS) (productHigh worth Policy.LP_EXIT_FEE_BPS) (worth * Policy.LP_EXIT_FEE_BPS)
 
 /-! ### Fees: four fifths to the liquidity providers, with a carry in ten-thousandths -/
 

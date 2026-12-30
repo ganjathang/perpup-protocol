@@ -212,7 +212,7 @@ impl Searcher<'_> {
         // In full or nothing, the limits are those of all shares, also while not all are free.
         let partial = flags & TAKE_FREE == 0 && kept != 0;
         let (pay, kept) = if partial {
-            let gross = part(shares, money.equity(), total);
+            let gross = part(shares, money.worth(), total);
             let fee = if shares == total { 0 } else { u64::try_from((u128::from(gross) * EXIT_FEE_BPS).div_ceil(10_000)).unwrap() };
             (gross - fee, 0)
         } else { (pay, kept) };
@@ -220,6 +220,7 @@ impl Searcher<'_> {
         let gross = part(burned, money.equity(), total);
         let forfeit = part(burned, money.equity() + money.profit, total) - gross;
         let returned = burned == 0
+            || money.equity() > 0 && money.worth() == 0
             || u128::from(pay) * u128::from(shares) < u128::from(min_out) * u128::from(burned)
             || pay == 0 && flags & ACCEPT_ZERO == 0
             || u128::from(forfeit) * u128::from(shares) > u128::from(max_forfeit) * u128::from(burned);
@@ -233,6 +234,11 @@ impl Searcher<'_> {
     fn executes(&mut self) {
         if self.shares.requests.is_empty() || self.active() && !self.shows_the_mark() { return; }
         let request = self.shares.requests[0];
+        // The source may show another price than the mark in the slot of the execution.
+        if self.active() {
+            let (mark, percent) = (self.world.mark(&self.p), self.draw.of(&[100, 100, 90, 98, 101, 120]));
+            self.world.looks_at(&self.p, (mark * percent / 100).max(1));
+        }
         let d = self.world.data(request);
         let user = *self.people.iter().find(|u| at(u) == key_at(&d, req::USER)).unwrap();
         let number = u32::from_le_bytes(d[req::NONCE..req::NONCE + 4].try_into().unwrap());
@@ -282,7 +288,8 @@ impl Searcher<'_> {
     fn within_the_signed_loss(&self, request: &[u8], user: &str, cash: u64, minted: u64, supply: u64) {
         if minted == 0 { return; }
         let cost = u64_at(request, 144) - (self.world.tokens(quote_of(user)) - cash);
-        let loss = lost_on_leaving(supply, self.world.money(&self.p).equity() - cost, minted, cost);
+        let m = self.world.money(&self.p);
+        let loss = lost_on_leaving(supply, Money { free: m.free - cost, ..m }, minted, cost);
         assert!(loss <= u64_at(request, 200), "{}: {loss} of {}", self.at("more than the signed loss"), u64_at(request, 200));
     }
     /// The market ends, however the run left it, and everybody takes the last share out.

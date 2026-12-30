@@ -377,7 +377,7 @@ inductive Reachable (target feeBps : Nat) : State → Prop
 
 /-- The settings an opening accepts (1165). -/
 structure ValidTerms (target feeBps : Nat) : Prop where
-  target : 1000000 ≤ target
+  target : 2000000 ≤ target
   fee : 80 ≤ feeBps ∧ feeBps ≤ 9999
 
 /-! ### Arithmetic -/

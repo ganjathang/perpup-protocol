@@ -99,11 +99,11 @@ test('refusals of the remaining steps', () => {
 });
 
 test('the entry is at most a fifth of the amount rounded up, which for one unit is one unit', () => {
-  const s = newCurve({target: USDC, curveFee: 100n});
+  const s = newCurve({target: 2n * USDC, curveFee: 100n});
   const buy = (state, net) => purchase(state, {net, maxSpend: U64_MAX, minShares: 0n, epoch: 0n, release: 1n});
-  const held = buy(s, 500_000n).state;
+  const held = buy(s, USDC).state;
   const {fee, entry, total, minted} = buy(held, 1n);
-  assert.deepEqual({pot: held.pot, fee, entry, total, minted}, {pot: 800n, fee: 1n, entry: 1n, total: 3n, minted: 199n});
+  assert.deepEqual({pot: held.pot, fee, entry, total, minted}, {pot: 1_600n, fee: 1n, entry: 1n, total: 3n, minted: 199n});
 });
 
 test('a sale just before the start can bring more than the same shares have in the capital after it', () => {
@@ -170,7 +170,7 @@ test('random lives keep the invariants after every step', () => {
   const r = random(0x9e3779b97f4a7c15n);
   const tally = {};
   for (let life = 0; life < 20_000; life += 1) {
-    const target = r.pick([1n, 7n, 10_000n, 1_000_000n]) * USDC;
+    const target = r.pick([2n, 7n, 10_000n, 1_000_000n]) * USDC;
     let s = newCurve({target, curveFee: r.pick([80n, 81n, 100n, 1_000n, 9_999n, 80n + r.below(9_920n)]), capBps: r.pick([2_000n, 2_000n, 500n, 10_000n])});
     let sent = {reserve: 0n, fees: 0n}, paid = 0n, received = 0n;
     for (let n = 0; n < 120 && !(s.overtaken && s.supply === 0n && s.reserve === 0n && s.buffer === 0n); n += 1) {
@@ -231,12 +231,12 @@ test('a sale pays the seller from the whole pot; the cap applies after the share
 });
 
 test('a step takes exactly its fields, each unsigned and inside its width, and nothing else', () => {
-  const s = newCurve({target: USDC, curveFee: 80n});
+  const s = newCurve({target: 2n * USDC, curveFee: 80n});
   const buy = {net: 1_000n, maxSpend: 1_008_000n, minShares: 0n, epoch: 0n, release: 1n};
   const held = purchase(s, buy).state;
   const retired = {maxSpend: 1_008_000n, minShares: 0n, epoch: 0n, termsVersion: 1n, release: 1n};
   assert.deepEqual(purchase(s, retired), {ok: false, refusal: 'malformed'});
-  assert.equal(replay({terms: {target: String(USDC), curveFee: '80'}, steps: [{step: 'purchase', args: retired}]}).steps[0].result.refusal, 'malformed');
+  assert.equal(replay({terms: {target: String(2n * USDC), curveFee: '80'}, steps: [{step: 'purchase', args: retired}]}).steps[0].result.refusal, 'malformed');
   const full = {purchase: buy, sale: {shares: 1n, minTotal: 0n, acceptZero: true}, burn: {shares: 1n}, donate: {reserve: 1n, fees: 1n},
     sweep: {}, reset: {}, newRelease: {}, takeover: {}, reopen: {}, handover: {}};
   assert.deepEqual(Object.keys(full).sort(), Object.keys(STEPS).sort());

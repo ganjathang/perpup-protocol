@@ -66,10 +66,10 @@ impl Pool {
 #[derive(Clone, Copy, Debug)]
 struct Position { place: u8, side: u8, raw: u64, profit: u64 }
 
-/// The pool's money as the Wrapper reads it, the value of its position at the mark, and what the open positions of the
-/// market hold back.
+/// The pool's money as the Wrapper reads it, the value of its position at the mark, what the open positions of the market
+/// hold back, and what the position gains, or loses below zero, from the mark to the last look.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Money { free: u64, locked: u64, profit: u64, buffer: u64, im: u64, value: u64, open: u64 }
+struct Money { free: u64, locked: u64, profit: u64, buffer: u64, im: u64, value: u64, open: u64, moves: i128 }
 impl Money {
     fn equity(&self) -> u64 { self.free + self.locked }
     /// What stays in the pool: for its own position, or for what is open in the market, whichever is larger.
@@ -79,13 +79,28 @@ impl Money {
         let free = if self.im > self.equity() { 0 } else { self.free.min(self.equity() - self.im) };
         free.min(self.equity().saturating_sub(self.reserve()))
     }
+    /// What the shares are paid from: the equity, less the loss up to the look that the unpaid gain does not cover.
+    fn worth(&self) -> u64 { self.worth_with(self.equity()) }
+    fn worth_with(&self, equity: u64) -> u64 {
+        let all = i128::from(equity) + i128::from(self.profit) + self.moves;
+        u64::try_from(all.clamp(0, i128::from(equity))).unwrap()
+    }
+    /// What a joiner pays for: equity, unpaid gain, buffer and a gain up to the look.
+    fn price(&self) -> u64 { self.equity() + self.profit + self.buffer + u64::try_from(self.moves.max(0)).unwrap() }
+    /// Whether anybody but its user may execute a deposit or a redemption at this look: what the way from the mark to it
+    /// costs the user is at most the exit fee's part of what the shares are priced from at the mark.
+    fn near(&self, deposit: bool) -> bool {
+        let within = |way: i128, base: u64| way.max(0) * 10_000 <= i128::from(base) * EXIT_FEE_BPS as i128;
+        if deposit { within(self.moves, self.equity() + self.profit + self.buffer) } else { within(-self.moves - i128::from(self.profit), self.equity()) }
+    }
 }
 
 /// What a redemption of `shares` out of `total` gives from the money `m`, if it takes what is free: the payment less the
-/// exit fee, and the shares that stay with the holder.
+/// exit fee, and the shares that stay with the holder. A pool with equity at the mark and none at the look ends no share.
 fn redeemed(m: Money, total: u64, shares: u64) -> (u64, u64) {
     let burned = if m.equity() == 0 { shares } else { shares.min(part(m.available(), total, m.equity())) };
-    let gross = part(burned, m.equity(), total);
+    if m.equity() > 0 && m.worth() == 0 { return (0, shares); }
+    let gross = part(burned, m.worth(), total);
     let fee = if burned == total { 0 } else { u64::try_from((u128::from(gross) * EXIT_FEE_BPS).div_ceil(10_000)).unwrap() };
     (gross - fee, shares - burned)
 }
@@ -114,16 +129,40 @@ impl World {
             buffer: if self.status(p) == 0 { self.u(p.market, mkt::BUFFER) } else { 0 },
             value: self.position_value(p),
             open: self.open_reserve(p),
+            moves: self.moves(p),
         }
     }
+    /// What the pool's position gains, or loses below zero, from the mark to the last look, rounded up. A Pyth price has
+    /// no looks.
+    fn moves(&self, p: &Pool) -> i128 {
+        let Some(l) = self.position(p, p.portfolio).filter(|l| l.side != 0) else { return 0 };
+        if !self.exists(p.market) || self.data(p.price())[8] == 2 { return 0; }
+        let (mark, look) = (self.mark(p), self.u(p.price(), 216));
+        let way = (i128::from(self.stands_for(p, p.portfolio)) * i128::from(mark.abs_diff(look)) + 999_999) / 1_000_000;
+        if (l.side == 1) == (look >= mark) { way } else { -way }
+    }
+    /// Stands in for a look of the price program in this slot: `price` is what its pool shows, and nothing is published.
+    fn looks_at(&mut self, p: &Pool, price: u64) {
+        let slot = self.now().0;
+        let mut data = self.data(p.price());
+        data[216..224].copy_from_slice(&price.to_le_bytes());
+        data[224..232].copy_from_slice(&(slot << 16).to_le_bytes());
+        self.put_price(p.price(), data);
+    }
+    /// A look of this slot at the price of the last one, unless this slot has one or the source has none.
+    fn looks_again(&mut self, p: &Pool) {
+        let (slot, last) = (self.now().0, self.u(p.price(), 224) >> 16);
+        if self.data(p.price())[8] != 2 && last != slot { self.looks_at(p, self.u(p.price(), 216)); }
+    }
     /// While anything is open in an Active market: four times the value of the larger open side or two and a half times
-    /// that of the ceiling per side, at the mark, each rounded up, and at most the largest word.
+    /// that of the ceiling per side, at the mark, each rounded up, and at most the largest word; and at least
+    /// Core's least margin with the fee of taking a position over.
     fn open_reserve(&self, p: &Pool) -> u64 {
         if !self.exists(p.market) || self.status(p) != 0 { return 0; }
         let side = self.u(p.market, 320).max(self.u(p.market, 328));
         if side == 0 { return 0; }
         let value = |count: u64| (u128::from(count) * u128::from(self.mark(p))).div_ceil(1_000_000).min(u128::from(MAX));
-        let held = (value(side) * 40_000).div_ceil(10_000).max((value(self.u(p.market, 248)) * 25_000).div_ceil(10_000));
+        let held = (value(side) * 40_000).div_ceil(10_000).max((value(self.u(p.market, 248)) * 25_000).div_ceil(10_000)).max(1_025_642);
         u64::try_from(held).unwrap_or(MAX)
     }
     /// The contracts that the units of the pool's position are worth, times the mark, each rounded up.
@@ -286,14 +325,19 @@ impl World {
         self.ok("RequestRedeem", self.ix_request_redeem(p, q), &[&wallet(q.user)]);
         p.request(at(q.user), q.nonce)
     }
+    /// Whose request it is.
+    fn user_of(&self, request: Address) -> &'static str {
+        let user = key_at(&self.data(request), req::USER);
+        ["alice", "bob", "carol", "uma", "tom", "una", "sue", "ida", "vera", "mallory"].into_iter().find(|n| at(n) == user).expect("a known holder")
+    }
     #[track_caller]
     fn executes(&mut self, p: &Pool, request: Address) -> Outcome {
+        self.looks_again(p);
         // The keeper first; what it cannot fill as signed the holder ends.
         let ix = self.ix_execute(p, request);
         let tried = send(&mut self.clone(), &[], &[compute_limit(1_400_000), ix.clone()]);
         if !tried.matches(&Expect::Code("Wrapper", 1473)) { return self.ok("ExecuteLpRequest", ix, &[]); }
-        let user = key_at(&self.data(request), req::USER);
-        let name = ["alice", "bob", "carol", "uma", "tom", "una", "sue", "ida", "vera", "mallory"].into_iter().find(|n| at(n) == user).expect("a known holder");
+        let name = self.user_of(request);
         let ix = self.ix_execute_by(p, name, request);
         self.ok("ExecuteLpRequest", ix, &[&wallet(name)])
     }

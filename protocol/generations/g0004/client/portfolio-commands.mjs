@@ -77,7 +77,7 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const assert = (mask, values) => line.assert(pool, portfolio, mask, values);
   const without = (closed, worst) => [assert(AROUND_TRADE.before, before), ...trades(closed, worst),
     assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
-  const tryAt = worst => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio],
+  const tryAt = worst => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio, market],
     [...check, ...fresh, ...without(new Set(), worst)]);
   const tried = await tryAt(limit);
   const steps = [...tried.prefix, ...check];
@@ -95,10 +95,17 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
     }
     throw forNow(old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`, parts.length > 1 ? {takes: parts[0]} : undefined);
   }
-  const simulated = need(tried.accounts[0], 'the simulated trade shows no portfolio');
-  const after = line.holding(portfolioAfter(site, {owner: site.core, data: simulated}), state, market, site.dex);
+  const leavesOf = ({accounts}) => {
+    const [mineThen, stateThen] = [0, 1].map(i => ({owner: site.core, data: need(accounts[i], 'the simulated trade does not show what it leaves')}));
+    return line.holding(portfolioAfter(site, mineThen), line.readMarket(stateThen, site.core), market, site.dex);
+  };
+  const after = leavesOf(tried);
   if (after.side !== expected.side || after.quantity !== expected.quantity) {
-    const takes = before.effective - after.effective;
+    // What the pool takes is told only of a simulation that itself holds the position against `before` ahead of the trade.
+    const bound = await node.simulate([...steps, ...fresh, assert(AROUND_TRADE.before, before), ...trades(new Set())], wallet, [portfolio, market]);
+    if (bound.code !== null) throw refusal('the position or the price moved in between: nothing is signed, ask again');
+    const left = leavesOf(bound);
+    const takes = before.effective - left.effective;
     // Never more than was asked for.
     if (takes <= 0n || takes >= quantity) throw refusal('the trade does not come out as told: nothing is signed, ask again');
     throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});

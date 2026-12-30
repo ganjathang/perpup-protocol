@@ -119,6 +119,7 @@ fn a_request_in_full_ends_by_payment_by_its_holder_or_after_the_window() {
     let (slot, now) = waits.now();
     assert!(slot <= made + 1_499, "{slot}");
     waits.clock(made + 1_499, now);
+    waits.looks_again(&p);
     waits.refused("at slot 1,499", waits.ix_execute(&p, request), &[], "Wrapper", ERR_NOT_FREE);
     waits.clock(made + 1_500, now);
     waits.executes(&p, request);

@@ -7,6 +7,7 @@ import {lineOf} from './lines.mjs';
 import {TOO_LARGE, fits} from './packet.mjs';
 import {priceSteps} from './price-steps.mjs';
 import {present} from './reads.mjs';
+import {MARK_BEHIND} from './requests.mjs';
 
 /** Core's refusal of a portfolio that cannot bear its loss. Every other refusal says nothing about the portfolio. */
 export const CORE_INSOLVENT = 107;
@@ -89,7 +90,7 @@ export async function pricesFor(site, node, wallet, portfolios, own) {
  * `oversized` says so where no other one passes.
  */
 export async function behindPrices(site, node, wallet, steps, rest, addresses = [], whole = rest) {
-  const look = steps.filter(ix => ix.programId !== site.adapterProgram && ix.programId !== site.wrapper);
+  const look = sourceSteps(site, steps);
   let first, oversized = false;
   for (const prefix of [steps, look, []].filter((prefix, i, all) => !i || prefix.length < all[i - 1].length)) {
     if (!fits([...prefix, ...whole], wallet)) {
@@ -109,15 +110,20 @@ export async function withPrices(site, node, wallet, steps, rest, old) {
   const {prefix, code} = await behindPrices(site, node, wallet, steps, rest);
   if (code === null) return [...prefix, ...rest];
   if (code === TOO_LARGE) throw refusal('the transaction does not fit in 1232 bytes');
-  throw refusal(old ?? `the node refuses this now (${code}), with and without a new price`);
+  throw refusal(old ?? `the node refuses this now (${code}), with and without a new price`
+    + (code === MARK_BEHIND ? ': the market has not taken the newest price of its source yet: send `price` first, then this again' : ''));
 }
+
+/** The step of the price's own source, the look or the copy of a publication, without the record and the crank. */
+export const sourceSteps = (site, steps) => steps.filter(ix => ix.programId !== site.adapterProgram && ix.programId !== site.wrapper);
 
 /**
  * The refusal of a refresh of the portfolios, or null and the accounts at `addresses` behind it, with the price steps that
- * went ahead of it. `after` comes behind the price steps and ahead of the refresh; `own` is the command's market.
+ * went ahead of it. `after` comes behind the price steps and ahead of the refresh; `own` is the command's market. `prices`
+ * are the steps of `pricesFor` where the caller has them.
  */
-export async function refreshed(site, node, wallet, portfolios, addresses, {own, after = []} = {}) {
-  const {steps: all, old} = await pricesFor(site, node, wallet, portfolios, own);
+export async function refreshed(site, node, wallet, portfolios, addresses, {own, after = [], prices} = {}) {
+  const {steps: all, old} = prices ?? await pricesFor(site, node, wallet, portfolios, own);
   const rest = [...after, ...portfolios.flatMap(portfolio => refresh(site, portfolio))];
   if (!all.length && !rest.length) {
     const accounts = await node.load(addresses);

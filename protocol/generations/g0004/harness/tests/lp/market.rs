@@ -14,13 +14,23 @@ impl World {
     /// settled, so that the pool's money is what the next instruction reads.
     fn positioned(price: u64) -> (Self, Pool) { Self::positioned_with(&[], price) }
     fn positioned_with(replaced: &[(&str, &str)], price: u64) -> (Self, Pool) {
-        let (mut world, p) = Self::graduated_with(replaced);
+        Self::graduated_with(replaced).takes_position(false, price)
+    }
+    /// The same with the pool long: Tom is short.
+    fn positioned_on(long: bool, price: u64) -> (Self, Pool) { Self::graduated().takes_position(long, price) }
+}
+trait Opposed { fn takes_position(self, long: bool, price: u64) -> (World, Pool); }
+impl Opposed for (World, Pool) {
+    fn takes_position(self, long: bool, price: u64) -> (World, Pool) {
+        let (mut world, p) = self;
         world.trader("tom", 1_000 * USDC);
-        world.trade(&p, "tom", true, false, world.capacity(&p));
+        world.trade(&p, "tom", !long, false, world.capacity(&p));
         if price != world.mark(&p) { world.mark_to(&p, price); }
         world.must(&[world.ix_settle_fees(&p)], &[]);
         (world, p)
     }
+}
+impl World {
     /// Tom closes; the pool and Tom are settled.
     fn closes(&mut self, p: &Pool) {
         self.priced_round(p);

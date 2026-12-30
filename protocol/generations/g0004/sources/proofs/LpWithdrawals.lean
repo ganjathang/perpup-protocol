@@ -422,8 +422,8 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
   refine only_bind (NoMint.none _) fun v a al => only_bind (NoMint.none _) fun _ _ l1 => only_bind (NoMint.none _) fun _ _ l2 =>
     only_bind (NoMint.none _) fun _ _ l3 => only_bind (NoMint.none _) fun _ _ l4 => only_bind (NoMint.none _) fun _ _ l5 =>
     only_bind (NoMint.none _) fun _ _ l6 => only_bind (NoMint.none _) fun _ _ l7 => only_bind (NoMint.none _) fun _ _ l8 => ?_
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
-  have n56 : PoolVal.block.toNat = 56 := rfl
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
+  have n72 : PoolVal.priced.toNat = 72 := rfl
   have hs := setting_ok al
   obtain rfl := (reads l1).symm
   obtain ⟨rfl, q⟩ := load8_ok.mp l2
@@ -443,7 +443,8 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
   obtain rfl := (reads lm).symm
   rw [ite_eq_right kinda, ite_eq_right kinda]
   refine only_bind (NoMint.none _) fun _ r rp => only_bind (NoMint.none _) fun _ _ l9 => only_bind (NoMint.none _) fun _ m sf =>
-    only_bind (NoMint.none _) fun _ z rv => ?_
+    only_bind (NoMint.none _) fun _ z rv => only_bind (NoMint.none _) fun _ _ nr => ?_
+  obtain rfl := (reads nr).symm
   rw [ite_eq_right kinda]
   have qa := us.room; have qa' := us.low
   have bs := LpPoolBlock.block_of i (by decide)
@@ -467,8 +468,11 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
     · exact Nat.le_refl _
     · exact c.ran.low
   have kept := LpExecuted.kept_fees i f us hs o fe
-  have vals := values_ok rv (by omega) (by
-    rw [show acct m (arr + 8) Blk.portfolio = role s arr 4 from (acct_role m arr _).trans (i.same rm 4 (by decide))]; exact ac 4 (by decide))
+  have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (n := 8) (by simp; omega)
+  have vals := (priced_values_ok rv (by omega) (by
+    rw [show acct m (arr + 8) Blk.portfolio = role s arr 4 from (acct_role m arr _).trans (i.same rm 4 (by decide))]; exact ac 4 (by decide)) (by
+    rw [show acct m (arr + 8) Blk.price = role s arr 5 from (acct_role m arr _).trans (i.same rm 5 (by decide))]; exact ac 5 (by decide))
+    (by omega) (by omega)).1
   have wv := vals.wrote
   have hz := setting_ok rv
   have low (y : UInt64) (l : ACC_MEM_LO.toNat ≤ y.toNat) : z.mem y = m.mem y := wv.mem y (.inr (by omega))
@@ -498,15 +502,18 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
   -- the decision, from the values on
   unfold executeRedemption
   refine only_bind (NoMint.none _) fun _ _ l1 => only_bind (NoMint.none _) fun _ _ l2 => only_bind (NoMint.none _) fun _ _ l3 =>
-    only_bind (NoMint.none _) fun _ _ l4 => ?_
+    only_bind (NoMint.none _) fun _ _ l4 => only_bind (NoMint.none _) fun _ _ l5 => ?_
   obtain rfl := (reads l1).symm
   obtain rfl := (reads l2).symm
   obtain rfl := (reads l3).symm
   obtain rfl := (reads l4).symm
+  obtain rfl := (reads l5).symm
   dsimp only
   refine only_bind (NoMint.none _) fun _ _ l1 => only_bind (NoMint.none _) fun _ _ l2 => ?_
   obtain rfl := (reads l1).symm
   obtain rfl := (reads l2).symm
+  split
+  · exact NoMint.none _
   split
   · exact NoMint.none _
   refine only_bind (NoMint.none _) fun _ _ l3 => only_bind (NoMint.none _) fun _ _ l4 => ?_

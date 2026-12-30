@@ -199,15 +199,15 @@ theorem block_back (i : Input s arr 19) (u : Uses k s e) (j : UInt64) (l : j.toN
   rw [LpPoolBlock.acct_role, LpPoolBlock.acct_role]
   exact i.same u.ran (j + 1) (by rw [plus (n := 1) (by simp; omega)]; simp; omega)
 
-theorem worth_back {g : Plan} {profit reserve : UInt64} (i : Input s arr 19) (u : Uses k s e) (h : Worth e arr g profit reserve) :
-    Worth s arr g profit reserve := by
+theorem worth_back {g : Plan} {profit reserve drop : UInt64} (i : Input s arr 19) (u : Uses k s e) (h : Worth e arr g profit reserve drop) :
+    Worth s arr g profit reserve drop := by
   have r2 : role e arr 2 = role s arr 2 := i.same u.ran 2 (by decide)
   have r4 : role e arr 4 = role s arr 4 := i.same u.ran 4 (by decide)
   have r14 : role e arr 13 = role s arr 13 := i.same u.ran 13 (by decide)
   have w (j o : UInt64) (l : j.toNat < 19) (l' : o.toNat ≤ 4096) := u.word (entry_near i j l).2 l'
   have b14 := u.byte (o := Req.flags) (entry_near i 13 (by decide)).2 (by decide)
   obtain ⟨⟨r, m, a, p⟩, ⟨r', m', a', p'⟩, c, d, f, q, v, x⟩ := h
-  unfold quoteOf equityOf askedFor flagsOf supplyOf LpFigures.marginOf LpFigures.initialOf at *
+  unfold worthOf quoteOf equityOf askedFor flagsOf supplyOf LpFigures.marginOf LpFigures.initialOf at *
   simp only [r2, r4, r14, w 2 _ (by decide) (show mintSupply.toNat ≤ 4096 by decide),
     w 13 _ (by decide) (show Req.amount.toNat ≤ 4096 by decide), w 13 _ (by decide) (show Req.minOut.toNat ≤ 4096 by decide),
     w 13 _ (by decide) (show Req.maxForfeit.toNat ≤ 4096 by decide), b14] at c d f q v x
@@ -265,8 +265,8 @@ theorem executed_back {g : Plan} (i : Input s arr 19) (u : Uses k s e) (h : Exec
     · rw [ra 16 (by decide), key 16 (by decide), u.name (near ax top).1 (by decide)]
       exact h4 n ⟨y, ly, qy.trans (ra y ly)⟩
 
-theorem result_back {g : Plan} {profit reserve : UInt64} (i : Input s arr 19) (u : Uses k s e)
-    (h : Result room e t arr g profit reserve) : Result room s t arr g profit reserve := by
+theorem result_back {g : Plan} {profit reserve drop : UInt64} (i : Input s arr 19) (u : Uses k s e)
+    (h : Result room e t arr g profit reserve drop) : Result room s t arr g profit reserve drop := by
   have e4 : askedFor e arr = askedFor s arr := by
     unfold askedFor
     rw [show role e arr 13 = role s arr 13 from i.same u.ran 13 (by decide)]
@@ -300,7 +300,7 @@ def Requested (room : UInt64 → Nat) (s t : SvmState) (arr program : UInt64) (w
     Uses 912 s e ∧
     match w with
     | .priced g => priced = true ∧ ∃ v z reserve, Traced e t arr way clock g v z ∧
-        Result room s t arr g (z.readU64 (v + PoolVal.profit)) reserve
+        Result room s t arr g (z.readU64 (v + PoolVal.profit)) reserve (z.readU64 (v + PoolVal.drop))
     | .unpriced owed => priced = false ∧ (owed = 0 ∨ owed = askedFor s arr) ∧
       ((owed ≠ askedFor s arr → KeyApart s arr 16 [1, 13]) → Returned room s t arr owed (fun q => q.toNat ≤ 4096) [])
 
@@ -403,7 +403,7 @@ theorem Accepted.late (h : Accepted room s t arr program)
   cases priced with
   | false => exact (h.unpriced ⟨way, r, clock, e, op⟩).2
   | true =>
-    obtain ⟨active, young⟩ := (opened_all op h.entry.input (by have := h.entry.stack; omega) h.entry.own).2 rfl
+    obtain ⟨active, young⟩ := (opened_all op h.entry.input (by have := h.entry.stack; omega) h.entry.own).2.1 rfl
     rcases late with x | x
     · exact absurd active x
     · have := x _ _ _ _ _ op
@@ -417,7 +417,7 @@ theorem Accepted.at_price (h : Accepted room s t arr program) (d : Decides s arr
       Makes (execution (acct s (arr + 8)) (role s arr) (askedFor s arr) g) (executeLpRequest arr program) s ∧
       opened arr program s = .ok (way, role s arr 13 + 88, clock, true) e ∧ Uses 912 s e ∧ Traced e t arr way clock g v z ∧
       (LpRedeemValue.Takes e arr clock true ∧ g.out.returned = true ∧ Returned room s t arr g.out.left Calm [3, 4, 7, 9] ∨
-        LpRedeemValue.Takes e arr clock false ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) reserve ∧
+        LpRedeemValue.Takes e arr clock false ∧ g.out.returned = false ∧ Worth s arr g (z.readU64 (v + PoolVal.profit)) reserve (z.readU64 (v + PoolVal.drop)) ∧
           Executed room s t arr g) := by
   obtain ⟨w, k⟩ := request_orders h.entry
   have r := k.2 _ _ h.run
@@ -436,6 +436,25 @@ theorem Accepted.at_price (h : Accepted room s t arr program) (d : Decides s arr
       · exact h.payees.quote
       · exact fun j m => h.payees.shares j (by revert j; simp)
       · exact fun j m => h.payees.shares j (by revert j; simp)
+
+/-- **A priced request to redeem from a pool with a position has a look of its slot.** `positioned` of the plan is what the program
+    read of the pool's position. If it is not 0 and the price account, account 5, is no Pyth price (kind 2), its last look has a price
+    above zero and was taken in the slot that the runtime has written to `clock` in the state `e` after the checks. Both words are
+    those of the entry. The key of the price account is none of the five that a refresh or a fee settlement may write. -/
+theorem Accepted.looked (h : Accepted room s t arr program) (d : Decides s arr program true)
+    (apart : KeyApart s arr 5 [1, 3, 4, 7, 9]) : ∃ g e way clock v z, opened arr program s = .ok (way, role s arr 13 + 88, clock, true) e ∧
+      Traced e t arr way clock g v z ∧ (g.positioned ≠ 0 → s.readU8 (role s arr 5 + 88 + Price.kind) ≠ 2 →
+        s.readU64 (role s arr 5 + 88 + Price.lookPrice) ≠ 0 ∧ s.readU64 (role s arr 5 + 88 + Price.look) >>> 16 = e.readU64 clock) := by
+  obtain ⟨-, g, e, way, clock, v, z, -, -, op, u, tr, -⟩ := h.at_price d
+  have i := h.entry.input
+  have low := i.low; have high := i.high
+  have place := (opened_all op i (by have := h.entry.stack; omega) h.entry.own).2.2
+  have r5 : role e arr 5 = role s arr 5 := i.same u.ran 5 (by decide)
+  have n5 := (entry_near i 5 (by decide)).2
+  refine ⟨g, e, way, clock, v, z, op, tr, fun holds pool => ?_⟩
+  have f := tr.fresh (i.keep u.ran) (apart_keep i u apart (by decide) (by decide)) place.1 (by omega) holds (by
+    rw [r5, u.byte n5 (by decide)]; exact pool)
+  rwa [r5, u.word n5 (by decide), u.word n5 (by decide)] at f
 
 end
 

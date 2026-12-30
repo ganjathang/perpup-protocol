@@ -120,6 +120,7 @@ def finals : List (UInt64 × UInt64) :=
    (base 3 + 88 + Mkt.rewardAccrued, 1003), (base 3 + 88 + Mkt.buffer, 0), (base 3 + 88 + Mkt.markPrice, 77),
      (base 5 + 88 + Price.price, 77),
    (base 5 + 88 + Price.postedSlot, 1000), (base 5 + 88 + Price.publishTime, 2000), (base 5 + 88 + Price.signedSlot, 1000),
+   (base 5 + 88 + Price.lookPrice, 77), (base 5 + 88 + Price.look, 65601536),
    (base 1 + 88 + Pool.feeCarry, 6000), (base 1 + 88 + Pool.treasuryHeld, 50), (base 1 + 88 + Pool.pendingRedeemShares, 300),
      (base 1 + 88 + Pool.pendingDepositQuote, 540), (base 1 + 88 + Pool.owedQuote, 60),
    (base 2 + 88 + mintSupply, 900), (base 4 + 88 + Pfl.capital, 5000), (base 4 + 88 + Pfl.lockedMm, 57), (base 4 + 88 + Pfl.im, 0),
@@ -128,7 +129,7 @@ def finals : List (UInt64 × UInt64) :=
    (base 7 + 88 + tokenAmount, 60), (base 9 + 88 + tokenAmount, 9000), (base 15 + 88 + tokenAmount, 40),
      (base 17 + 88 + tokenAmount, 600), (base 18 + 88 + tokenAmount, 700)]
 
-/-- An active market in which the pool has a position, and a pending request to redeem that must be served in full. -/
+/-- An active market in which the pool has a position, the last look of this slot at the mark, and a pending request to redeem that must be served in full. -/
 def patched (leg : UInt8) : SvmState :=
   ((((((built.writeU32 (base 3 + 88) marketMagic).writeU8 (base 3 + 88 + Mkt.status) 0).writeU8
     (base 4 + 88 + Pfl.legs + Leg.active) leg).writeU8

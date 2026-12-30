@@ -51,15 +51,16 @@ structure FeePlan where
 /-- `s` with the words of the pool that the fee settlement books; a market that is gone has none. -/
 def afterFees (s : SvmState) (pool : UInt64) (g : FeePlan) : SvmState := if g.later = marketGone then s else booked s pool g.reward
 
-/-- The figures of the model's state `x` are those that the program reads in `m`, with the pending profit `profit` and the
-    reserve `reserve`. -/
-structure Figures (x : LpModel.State) (m : SvmState) (a : UInt64 → UInt64) (profit reserve : UInt64) : Prop where
+/-- The figures of the model's state `x` are those that the program reads in `m`, with the pending profit `profit`, the
+    reserve `reserve` and the loss `drop` from the mark to the look that the profit does not cover. -/
+structure Figures (x : LpModel.State) (m : SvmState) (a : UInt64 → UInt64) (profit reserve drop : UInt64) : Prop where
   supply : x.supply = (supplyOf m a).toNat
   free : x.free = (capitalOf m (a 4)).toNat
   margin : x.margin = (marginOf m a).toNat
   initial : x.initial = (initialOf m a).toNat
   profit_ : x.profit = profit.toNat
   reserve_ : x.reserve = reserve.toNat
+  drop_ : x.drop = drop.toNat
 
 def Roles (n : Nat) (s : SvmState) (arr y : UInt64) : Prop := ∃ i : UInt64, i.toNat < n ∧ y = role s arr i
 def Among (s : SvmState) (arr : UInt64) (js : List UInt64) (y : UInt64) : Prop := ∃ j ∈ js, y = role s arr j

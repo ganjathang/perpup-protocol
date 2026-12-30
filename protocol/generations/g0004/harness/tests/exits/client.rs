@@ -64,6 +64,23 @@ impl World {
     fn command(&self, coin: Coin, user: &str, command: &str, args: serde_json::Value) -> Vec<Instruction> {
         self.asks_client(coin, user, command, args).unwrap_or_else(|e| panic!("{user} {command}: {e}"))
     }
+    /// Sends what the client puts ahead of the command, a slot apart, until it gives the command itself, and returns how often.
+    #[track_caller]
+    fn brings_prices(&mut self, coin: Coin, user: &str, command: &str, args: &serde_json::Value) -> usize {
+        for sent in 0..8 {
+            let mut asked = args.clone();
+            asked["userQuote"] = quote_of(user).to_string().into();
+            asked["userShares"] = shares_of(user, self.curve(&coin.pool.site).key(crv::SHARES)).to_string().into();
+            let answer = self.client(coin, user, Some(command), asked);
+            if !answer["pricesFirst"].is_string() { return sent; }
+            let ixs: Vec<Instruction> = answer["built"].as_array().unwrap().iter().map(client::built).collect();
+            assert!(ixs.iter().all(|ix| ix.program_id != wrapper() || ix.data[0] != 21), "{user} {command}: the price goes alone");
+            let out = self.sends(user, &ixs);
+            assert!(out.accepted, "{user} {command}, its price: {} from {}", out.error, out.program);
+            self.pass(1);
+        }
+        panic!("{user} {command}: the market does not take the price");
+    }
     /// The client refuses to build the command and says `why`.
     #[track_caller]
     fn declines(&self, coin: Coin, user: &str, command: &str, args: serde_json::Value, why: &str) {
@@ -79,6 +96,7 @@ impl World {
     /// The command, signed by the user. Returns what the user's quote account gained.
     #[track_caller]
     fn does(&mut self, coin: Coin, user: &str, command: &str, args: serde_json::Value) -> u64 {
+        if command == "execute" { self.brings_prices(coin, user, command, &args); }
         let ixs = self.command(coin, user, command, args);
         let cash = self.tokens(quote_of(user));
         let out = self.sends(user, &ixs);

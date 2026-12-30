@@ -7,7 +7,8 @@ import {encodeBase58} from '../../../../client/lib/solana.mjs';
 import {isKey, pack} from './bytes.mjs';
 
 export const USDC = 1_000_000n;
-export const TERM_RANGES = {target: [USDC, 1_000_000n * USDC], curveFee: [80n, 9_999n], tradingFee: [10n, 1_000n], leverage: [2n, 3n]};
+/** The least target is what a pool needs to hold Core's least margin with the fee of taking a position over. */
+export const TERM_RANGES = {target: [2n * USDC, 1_000_000n * USDC], curveFee: [80n, 9_999n], tradingFee: [10n, 1_000n], leverage: [2n, 3n]};
 /** The names of the terms: the numbers, each inside its range, and the price account of the market. */
 export const TERM_NAMES = [...Object.keys(TERM_RANGES), 'priceAccount'];
 

@@ -10,7 +10,7 @@ import {STEPS, U64_MAX, fullBuffer, newCurve} from './curve-money.mjs';
 import {USDC, offerId} from './offer.mjs';
 import {purchaseData} from './purchase.mjs';
 
-export const TARGETS = [1n, 10_000n, 1_000_000n].map(whole => whole * USDC);
+export const TARGETS = [2n, 10_000n, 1_000_000n].map(whole => whole * USDC);
 export const FEES = [80n, 81n, 100n, 1_000n, 9_999n];
 const COIN = 'So11111111111111111111111111111111111111112';
 
@@ -92,8 +92,8 @@ function tinyTrades() {
 
 /** The entry is rounded up, so a purchase of one unit can pay one unit of entry: its whole amount again. */
 function smallestEntry() {
-  const c = recorder('a purchase of one unit pays an entry of one unit', {target: USDC, curveFee: 100n});
-  c.buy(500_000n);
+  const c = recorder('a purchase of one unit pays an entry of one unit', {target: TARGETS[0], curveFee: 100n});
+  c.buy(USDC);
   c.buy(1n, {maxSpend: 2n});
   c.buy(1n, {maxSpend: 3n, minShares: 199n});
   return c.case();
@@ -149,7 +149,7 @@ function curveCases() {
   return [
     ...TARGETS.flatMap(target => FEES.map(fee => life(target, fee))),
     limits(), tinyTrades(), smallestEntry(), strangersSweep(),
-    soldOut('a sale of everything, smallest amounts', {target: USDC, curveFee: 80n}, 2n, 2n),
+    soldOut('a sale of everything, smallest amounts', {target: TARGETS[0], curveFee: 80n}, 2n, 2n),
     soldOut('a sale of everything, largest target and fee', {target: TARGETS[2], curveFee: 9_999n}, TARGETS[2] - 1n),
     emptied('last sale', {}),
     emptied('last sale after an outside burn', {burned: true}),

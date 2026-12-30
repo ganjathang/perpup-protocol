@@ -17,9 +17,10 @@ import {REQUEST_STATE} from './pool-accounts.mjs';
 import {ownRequest} from './pool-commands.mjs';
 import {PORTFOLIO_COMMANDS} from './portfolio-commands.mjs';
 import {lotRow} from './released-portfolio.mjs';
-import {chooseRequest, refuseOther, requestRows} from './requests.mjs';
+import {refuseOther, requestFor, requestRows} from './requests.mjs';
 import {newest, readable} from './reads.mjs';
-import {heldBack, readReleasedPool, tokenAccountOf, tokenAccounts} from './site.mjs';
+import {need} from './refreshed.mjs';
+import {balance, heldBack, readReleasedPool, tokenAccountOf, tokenAccounts} from './site.mjs';
 import {readMint} from './token-accounts.mjs';
 
 /** The released line's redemption flags, and the slots from which its requests can only be returned. */
@@ -32,21 +33,23 @@ const PORTFOLIO = ['close', 'withdraw', 'refresh'];
 export const RELEASED_COMMANDS = ['request-redeem', 'execute', 'cancel', 'collect', 'collect-locked', ...PORTFOLIO, ...END_COMMANDS];
 
 /** What the redemption would give at the pool's refreshed state, by the released Wrapper's arithmetic. */
-async function figures(node, wallet, c, shares, flags) {
-  const [mint, market] = await node.load([c.shareMint, c.market]);
+async function figures(node, wallet, c, named, userShares, flags) {
+  // The pool's record, its share supply, its portfolio, the market and the holder's shares, all of one answer of the node or
+  // of one simulation.
+  const addresses = [c.pool, c.shareMint, c.market, c.portfolio, ...(named === undefined ? [userShares] : [])];
+  let [record, mint, market, portfolio, holder] = await node.load(addresses);
   let state = readMarket(market, c.core);
-  const [portfolio] = await node.load([c.portfolio]);
-  let pool = portfolio;
   if (state.state === 'active' && readPortfolio(portfolio, c.core)?.legs.length) {
-    const {code, accounts} = await node.simulate([refreshPortfolio(c, c.portfolio)], wallet, [c.portfolio, c.market]);
+    const {code, accounts} = await node.simulate([refreshPortfolio(c, c.portfolio)], wallet, addresses);
     if (code !== null) return `the figures cannot be told: the refresh of the pool could not be simulated (${code})`;
-    if (!accounts[0] || !accounts[1]) return 'the figures cannot be told: the simulation shows no portfolio and market';
-    pool = {owner: c.core, data: accounts[0]};
-    state = readMarket({owner: c.core, data: accounts[1]}, c.core);
+    if (!addresses.slice(0, 4).every((_, i) => accounts[i])) return 'the figures cannot be told: the simulation does not show all accounts of the pool';
+    [record, mint, market, portfolio, holder] = [record, mint, market, portfolio, holder].map((one, i) => one && {owner: one.owner, data: need(accounts[i], 'the simulated state cannot be read')});
+    state = readMarket(market, c.core);
   }
-  const held = readPortfolio(pool, c.core);
+  const shares = named ?? balance(holder);
+  const held = readPortfolio(portfolio, c.core);
   if (!held) return 'the figures cannot be told: the portfolio of the pool cannot be read';
-  const values = poolValues({pool: c.record, shareSupply: readMint(mint).supply, market: state, portfolio: held});
+  const values = poolValues({pool: readable(readReleasedPool(record, c.wrapper), 'a pool'), shareSupply: readMint(mint).supply, market: state, portfolio: held});
   if (!values) return 'the figures cannot be told in this state of the pool';
   const {ordinary, total, equity, available, pendingProfit} = values;
   const paid = equity === 0n || ordinary * equity <= available * total ? shares
@@ -98,7 +101,7 @@ export async function releasedHoldings(site, node, wallet, {record, key, context
     found.push(await shareRow(site, node, wallet, c, market, clock, rent, shares));
   }
   for (const request of await mine(site, node, wallet, key, 'request')) {
-    const trial = async () => (await node.simulate([execution(site, c, key, wallet, request)], wallet, [request.address])).code;
+    const trial = () => node.simulate([execution(site, c, key, wallet, request)], wallet, [request.address]);
     found.push(...await requestRows({price, mintRef}, market.state, request.address, request, clock, trial, RELEASED_WINDOW));
   }
   const blockers = found.some(row => row.holding === 'pool shares') ? await endBlockers(site, node, c, market) : [];
@@ -116,16 +119,18 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
   if (END_COMMANDS.includes(command)) return endInstructions(site, node, wallet, command, args, c);
   if (PORTFOLIO.includes(command)) return PORTFOLIO_COMMANDS[command](site, node, wallet, {destination: userQuote, ...args}, {pool: c});
   if (command === 'collect-locked') {
+    const chosen = args.lot ?? args.choice?.lot;
     const lots = await mine(site, node, wallet, key, 'lot');
     // A lot is settled by the pool's lock epoch as it is now, not as it was before the lots were read.
     const [pool] = await node.load([key]);
     const {lockEpoch} = readable(readReleasedPool(pool, site.wrapper), 'a pool');
     const settled = lots
-      .filter(lot => lot.lock > 0n && !lot.used && lot.epoch < lockEpoch && (args.lot === undefined || lot.number === args.lot));
+      .filter(lot => lot.lock > 0n && !lot.used && lot.epoch < lockEpoch && (chosen === undefined || lot.number === chosen));
     if (settled.length !== 1) {
       throw new Error(settled.length ? `several lots are settled: name one with --lot (${settled.map(lot => lot.number).join(', ')})`
         : 'there is no settled lot to collect: status names what it waits for');
     }
+    if (args.choice) args.choice.lot = settled[0].number;
     return [lp.collectLocked(c, {holder: wallet, holderQuote: userQuote, epoch: settled[0].epoch, lot: settled[0].number})];
   }
   if (command === 'request-redeem') {
@@ -134,7 +139,7 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
     if (args.slippage !== undefined) throw new Error('a pool of the released line takes no --slippage: name --min and --max-forfeit');
     if (args.minOut === undefined || args.maxForfeit === undefined) {
       throw new Error('name the least you take (--min) and the most unpaid gain you give up (--max-forfeit): '
-        + `${await figures(node, wallet, c, shares, flags)}`);
+        + `${await figures(node, wallet, c, args.shares, userShares, flags)}`);
     }
     const requests = await mine(site, node, wallet, key, 'request');
     let nonce = args.nonce ?? 0;
@@ -145,8 +150,8 @@ export async function releasedInstructions(site, node, wallet, command, args, {r
       maxForfeit: args.maxForfeit, rentBase: rent.base, rentPerByte: rent.perByte})];
   }
   const state = command === 'collect' ? REQUEST_STATE.collectible : REQUEST_STATE.pending;
-  const records = args.nonce === undefined ? await mine(site, node, wallet, key, 'request') : await numbered(site, node, wallet, key, args.nonce);
-  const found = chooseRequest(records, state, args.nonce);
+  const found = await requestFor(args.choice, state, args.nonce, {all: () => mine(site, node, wallet, key, 'request'),
+    numbered: number => numbered(site, node, wallet, key, number)});
   const request = found.address;
   if (command === 'collect') return [lp.collectRequest(c, {owner: wallet, request, quoteAccount: userQuote, shareAccount: userShares})];
   const deposit = found.kind === 0;

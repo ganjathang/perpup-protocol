@@ -276,10 +276,11 @@ fn a_later_look_of_the_slot_changes_nothing_for_a_checked_quote() {
     assert!(after < before - before / 50, "a new check takes the new look: {after} against {before}");
 }
 
-/// The market was cranked in this slot and the source has moved since: the client's own price steps would leave the
-/// price account and the market apart, so the execution goes without them.
+/// The market was cranked in this slot and the source has moved since: no look can go ahead of the execution without leaving
+/// the price account and the market apart. The client brings the price first, in transactions of their own, and nobody else
+/// has to send anything.
 #[test]
-fn an_execution_in_a_cranked_slot_goes_without_its_own_price_steps() {
+fn an_execution_behind_a_moved_price_brings_that_price_alone_first() {
     let (mut world, p, rp, _) = real_coin();
     let coin = Coin { pool: p };
     let args = serde_json::json!({ "nonce": 1, "flags": 0, "minOut": "1", "maxForfeit": MAX.to_string() });
@@ -291,12 +292,14 @@ fn an_execution_in_a_cranked_slot_goes_without_its_own_price_steps() {
     world.pass(between_looks());
     let cranked = [world.ix_record(&p), world.ix_bring(&p)];
     world.must(&cranked, &[]);
-    let mark = world.u(rp.price, 73);
-    let ixs = world.command(coin, "alice", "execute", serde_json::json!({ "nonce": 1 }));
-    assert!(ixs.iter().all(|i| i.program_id != feed()), "no look of its own");
-    let with_look = [vec![world.ix_look(&rp)], ixs.clone()].concat();
-    assert!(!world.clone().sends("alice", &with_look).accepted, "behind a look of its own the execution is refused");
+    let args = serde_json::json!({ "nonce": 1 });
+    assert!(world.brings_prices(coin, "alice", "execute", &args) > 0, "the price goes before the execution");
+    let ixs = world.command(coin, "alice", "execute", args);
+    let at = |program: Address, data: u8| ixs.iter().position(|ix| ix.program_id == program && ix.data[0] == data);
+    let (look, execution) = (at(feed(), 2), at(wrapper(), 21));
+    assert!(look.is_some() && look < execution, "the look and the execution in one transaction");
+    assert!(at(adapter_program(), 2).is_none() && at(wrapper(), 25).is_none(), "and no step of the price that a refusal would roll back");
     let out = world.sends("alice", &ixs);
-    assert!(out.accepted, "{} from {}", out.error, out.program);
-    assert_eq!(world.u(rp.price, 73), mark);
+    measured_real("execution with a look", &out);
+    assert_eq!(world.u(rp.price, 224) >> 16, world.now().0, "the look of the execution");
 }

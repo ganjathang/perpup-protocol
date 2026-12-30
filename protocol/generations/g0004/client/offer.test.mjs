@@ -31,9 +31,9 @@ test('every term and the coin change the identity and each address', () => {
 });
 
 test('a term outside its range has no identity', () => {
-  const inside = [{target: USDC}, {target: 1_000_000n * USDC}, {curveFee: 80n}, {curveFee: 9_999n}, {tradingFee: 10n}, {tradingFee: 1_000n}, {leverage: 2n}, {leverage: 3n}];
+  const inside = [{target: 2n * USDC}, {target: 1_000_000n * USDC}, {curveFee: 80n}, {curveFee: 9_999n}, {tradingFee: 10n}, {tradingFee: 1_000n}, {leverage: 2n}, {leverage: 3n}];
   for (const one of inside) assert.equal(offerId({...terms, ...one}).length, 32);
-  const outside = [{target: 0n}, {target: USDC + 1n}, {target: 1_000_001n * USDC}, {curveFee: 79n}, {curveFee: 10_000n},
+  const outside = [{target: 0n}, {target: USDC}, {target: 2n * USDC - 1n}, {target: 2n * USDC + 1n}, {target: 1_000_001n * USDC}, {curveFee: 79n}, {curveFee: 10_000n},
     {tradingFee: 9n}, {tradingFee: 1_001n}, {curveFee: 100},
     {leverage: 1n}, {leverage: 4n}, {leverage: undefined}, {priceAccount: undefined}, {priceAccount: 'not an address'}];
   for (const one of outside) assert.throws(() => offerId({...terms, ...one}), RangeError);

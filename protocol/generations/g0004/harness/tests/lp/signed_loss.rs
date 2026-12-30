@@ -6,9 +6,10 @@
 
 use generation_4_harness::TRADING_FEE_BPS;
 
-/// What leaving at once with `minted` shares, bought for `cost`, loses in a pool that had `total` shares and `equity`.
-fn lost_on_leaving(total: u64, equity: u64, minted: u64, cost: u64) -> u64 {
-    let gross = part(minted, equity + cost, total + minted);
+/// What leaving at once with `minted` shares, bought for `cost`, loses in a pool that had `total` shares and the money `m`,
+/// at the worse of the mark and the look.
+fn lost_on_leaving(total: u64, m: Money, minted: u64, cost: u64) -> u64 {
+    let gross = part(minted, m.worth_with(m.equity() + cost), total + minted);
     cost - (gross - u64::try_from((u128::from(gross) * EXIT_FEE_BPS).div_ceil(10_000)).unwrap())
 }
 
@@ -16,10 +17,10 @@ impl World {
     /// The shares a deposit of `amount` executed now buys, what they cost and what leaving at once would lose.
     fn figure(&self, p: &Pool, amount: u64) -> (u64, u64, u64) {
         let m = self.expected_money(p).expect("a refresh");
-        let (total, base) = (self.total(p), m.equity() + m.profit + m.buffer);
+        let (total, base) = (self.total(p), m.price());
         let minted = part(amount, total, base);
         let cost = u64::try_from((u128::from(minted) * u128::from(base)).div_ceil(u128::from(total))).unwrap();
-        (minted, cost, lost_on_leaving(total, m.equity(), minted, cost))
+        (minted, cost, lost_on_leaving(total, m, minted, cost))
     }
     /// A curve of `target` of Alice's own coin that she buys alone, and its market. Returns the world before it too.
     fn market_of(target: u64) -> (World, World, Pool) {

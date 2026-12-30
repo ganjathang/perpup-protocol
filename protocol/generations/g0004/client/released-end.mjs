@@ -3,16 +3,20 @@
 
 // How the released line's market ends and its pool's shares are redeemed: wind-down, the positions cleared, resolved,
 // the gains claimed, the locked shares settled, then `RedeemResolved`. Each step that status names has been simulated.
+import {createHash} from 'node:crypto';
+import {encodeBase58, keyBytes} from '../../../../client/lib/solana.mjs';
 import {isOpen, portfoliosOf, readMarket, readPortfolio} from '../../g0003/client/core-accounts.mjs';
 import * as core from '../../g0003/client/instructions/liquidation.mjs';
 import * as lp from '../../g0003/client/instructions/lp.mjs';
 import {refreshMarket} from '../../g0003/client/instructions/market.mjs';
+import {SYSTEM_PROGRAM} from './addresses.mjs';
 import {withRefreshes} from './attempt.mjs';
+import {pack} from './bytes.mjs';
 import {RELEASED} from './lines.mjs';
 import {readable} from './reads.mjs';
-import {ownPortfolio, portfolioOf} from './refreshed.mjs';
+import {need, ownPortfolio, portfolioOf} from './refreshed.mjs';
 import {encodedRent} from './rent.mjs';
-import {balance, createTokenAccount} from './site.mjs';
+import {TOKEN_ACCOUNT_SIZE, balance, createTokenAccount} from './site.mjs';
 import {RECORD_SIZE} from './pool-accounts.mjs';
 
 /** What still stands between the market and its end among all portfolios of the DEX, with the command for each. */
@@ -28,14 +32,48 @@ export async function endBlockers(site, node, c, market) {
   });
 }
 
-/** The simulated payment of a redemption, or the refusal. */
+/** The seed of the account that a payment is measured on. It is opened in simulations alone. */
+const MEASURE_SEED = 'perpup payment';
+const [CREATE_WITH_SEED, INITIALIZE_TOKEN_ACCOUNT] = [3, 18];
+
+/** Opens an empty USDC account of the wallet's at an address that only the wallet can open: the two instructions. */
+function emptyAccount(c, wallet, lamports) {
+  const seed = Buffer.from(MEASURE_SEED);
+  const address = encodeBase58(createHash('sha256').update(keyBytes(wallet)).update(seed).update(keyBytes(c.tokenProgram)).digest());
+  const meta = (pubkey, isSigner, isWritable) => ({pubkey, isSigner, isWritable});
+  return {address, opens: [
+    {programId: SYSTEM_PROGRAM, keys: [meta(wallet, true, true), meta(address, false, true)],
+      data: Buffer.concat([pack(['u32', CREATE_WITH_SEED], ['key', wallet], ['u64', BigInt(seed.length)]), seed,
+        pack(['u64', lamports], ['u64', BigInt(TOKEN_ACCOUNT_SIZE)], ['key', c.tokenProgram])])},
+    {programId: c.tokenProgram, keys: [meta(address, false, true), meta(c.quoteMint, false, false)],
+      data: pack(['u8', INITIALIZE_TOKEN_ACCOUNT], ['key', wallet])}]};
+}
+
+/** What a holder's redemption is, without a least payment, for simulations. */
+const paysTo = (c, wallet, shares, userShares, holderQuote) =>
+  lp.redeemResolved(c, {holder: wallet, holderShares: userShares, holderQuote, shares, minOut: 0n, flags: 1});
+
+/** Whether the redemption passes now: the refusal or null. */
+async function redeemCode(node, wallet, c, shares, userShares, userQuote) {
+  const [there] = await node.load([userQuote]);
+  return (await node.simulate([...(there ? [] : [createTokenAccount(wallet, c.quoteMint)]), paysTo(c, wallet, shares, userShares, userQuote)], wallet, [])).code;
+}
+
+/**
+ * The simulated payment of a redemption, or the refusal. It goes to an account that the same simulation opens empty, so that
+ * what is there behind it is the payment: what an account held where a simulation starts, no other answer of a node tells.
+ */
 async function redemption(node, wallet, c, shares, userShares, userQuote) {
-  const [before] = await node.load([userQuote]);
-  const pays = lp.redeemResolved(c, {holder: wallet, holderShares: userShares, holderQuote: userQuote, shares, minOut: 0n, flags: 1});
-  const {code, accounts} = await node.simulate([...(before ? [] : [createTokenAccount(wallet, c.quoteMint)]), pays], wallet, [userQuote]);
-  if (code !== null) return {code};
-  if (!accounts[0]) throw new Error('the simulated state of your USDC account cannot be read, so no payment is told');
-  return {code, pay: balance({owner: c.tokenProgram, data: accounts[0]}) - balance(before)};
+  const lamports = await node.rent(TOKEN_ACCOUNT_SIZE);
+  const {address, opens} = emptyAccount(c, wallet, lamports);
+  const {code, accounts} = await node.simulate([...opens, paysTo(c, wallet, shares, userShares, address)], wallet, [address]);
+  if (code === null) {
+    return {code, pay: balance({owner: c.tokenProgram, data: need(accounts[0], 'the simulated payment cannot be read, so none is told')})};
+  }
+  const refused = await redeemCode(node, wallet, c, shares, userShares, userQuote);
+  if (refused !== null) return {code: refused};
+  throw new Error(`the redemption passes now, but the payment cannot be told (${code}): it is simulated into an account that the wallet opens, `
+    + `with ${lamports} lamports, which are not spent. Name the least you take (--min), or hold that much`);
 }
 
 /** The settlement of the locked shares with the price update and the refresh of the pool in front, as far as they pass. */
@@ -83,7 +121,7 @@ export async function endStep(site, node, wallet, c, market, args) {
   const send = first?.command ?? (market.state === 'active' ? 'wind-down' : market.state === 'windDown' ? 'resolve'
     : c.record.lockedShares > 0n ? 'settle-locked' : 'redeem');
   let code;
-  if (send === 'redeem') ({code} = await redemption(node, wallet, c, args.shares, args.userShares, args.userQuote));
+  if (send === 'redeem') code = await redeemCode(node, wallet, c, args.shares, args.userShares, args.userQuote);
   else {
     const ixs = await endInstructions(site, node, wallet, send, {...args, portfolio: first?.portfolio}, c);
     ({code} = await node.simulate(ixs, wallet, [c.market]));

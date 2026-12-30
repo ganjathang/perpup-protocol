@@ -81,7 +81,7 @@ def execution (P a : UInt64 → UInt64) (n : UInt64) (g : Plan) : List Calls :=
     for the values and the kind of the request. -/
 def valued (arr r clock : UInt64) : SolanaM (UInt64 × UInt8) := do
   let block := arr + 8
-  let v ← stackAlloc PoolVal.block
+  let v ← stackAlloc PoolVal.priced
   let e ← dataAt arr 5
   let kind ← loadU8 r Req.kind
   SolanaM.require (priceQualifies (← loadU64 e Price.postedSlot) (← loadU64 e Price.publishTime) (← loadU64 r Req.requestSlot)
@@ -97,7 +97,8 @@ def valued (arr r clock : UInt64) : SolanaM (UInt64 × UInt8) := do
 /-- What follows `valued` in the program. -/
 theorem priced_split (arr way r clock : UInt64) : executePriced arr way r clock = (do
     let x ← valued arr r clock
-    readValues (arr + 8) x.1
+    readPriced (arr + 8) x.1 clock
+    checkNear arr r x.1 x.2
     if x.2 == 0 then executeDeposit arr way r x.1 else executeRedemption arr way r x.1) := by
   unfold executePriced valued
   simp only [bind_assoc]
@@ -106,17 +107,24 @@ theorem priced_split (arr way r clock : UInt64) : executePriced arr way r clock 
     simp only [bne, k, bind_assoc, pure_bind, Bool.not_true, Bool.not_false, ite_true, Bool.false_eq_true, ite_false]
 
 /-- The run from `s` to `t` and the plan `g` belong together. The successful steps up to the reading of the values lead from `s` to
-    `g.values`, `readValues` leads from there to `z`, with the values at `v`, and the decision in `z` ends in `t`. The outcome is
+    `g.values`, `readPriced` leads from there to `z`, with the values at `v`, and the decision in `z` ends in `t`. The outcome is
     computed from the values at `v`. -/
 structure Traced (s t : SvmState) (arr way clock : UInt64) (g : Plan) (v : UInt64) (z : SvmState) : Prop where
   reached : valued arr (role s arr 13 + 88) clock s = .ok (v, s.readU8 (role s arr 13 + 88 + Req.kind)) g.values
-  read : readValues (arr + 8) v g.values = .ok () z
+  read : readPriced (arr + 8) v clock g.values = .ok () z
+  look : Look g.values z (arr + 8) v clock
   positioned : g.positioned = z.readU64 (v + PoolVal.positioned)
   chosen : Chosen z arr v g.out
   ended : executeRedemption arr way (role s arr 13 + 88) v z = .ok () t
   /-- The request, its user and the caller are in `z` those of the entry. -/
   request : role z arr 13 = role s arr 13
   user : ByUser z arr ↔ ByUser s arr
+  /-- Anybody but the user executes only near the mark. -/
+  near : ¬ ByUser s arr → (z.readU64 (v + PoolVal.drop)).toNat * 10000 ≤ (z.readU64 (v + PoolVal.equity)).toNat * 20
+  /-- The values lie below the stack of the entry, whose words the steps up to there leave, and so they do the price account. -/
+  below : v.toNat + 72 ≤ s.stackSp.toNat
+  kept : Ran 4096 s g.values
+  price : KeyApart s arr 5 [1, 3, 4, 7, 9] → Same (role s arr 5) s g.values
 
 /-- The entry fixes the state that the values are read in, the values, and the outcome but for what stays owed. -/
 theorem Traced.unique {s t t' z z' : SvmState} {arr way way' clock v v' : UInt64} {g g' : Plan} (a : Traced s t arr way clock g v z)
@@ -131,6 +139,22 @@ theorem Traced.unique {s t t' z z' : SvmState} {arr way way' clock v v' : UInt64
   subst q
   exact ⟨rfl, m, rfl, a.positioned.trans b.positioned.symm, a.chosen.unique b.chosen⟩
 
+/-- **A pool with a position is valued only at a look of the slot of the execution.** The price account, account 5, is no Pyth price
+    (kind 2): then the price of its last look is not 0, and that look was taken in the slot of the clock. Both are read as they
+    stand at the entry. -/
+theorem Traced.fresh {s t z : SvmState} {arr way clock v : UInt64} {g : Plan} (a : Traced s t arr way clock g v z) (i : Input s arr 19)
+    (apart : KeyApart s arr 5 [1, 3, 4, 7, 9]) (low : s.stackSp.toNat ≤ clock.toNat) (high : clock.toNat + 8 ≤ ACC_MEM_LO.toNat)
+    (holds : g.positioned ≠ 0) (pool : s.readU8 (role s arr 5 + 88 + Price.kind) ≠ 2) :
+    s.readU64 (role s arr 5 + 88 + Price.lookPrice) ≠ 0 ∧ s.readU64 (role s arr 5 + 88 + Price.look) >>> 16 = s.readU64 clock := by
+  have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
+  have e : acct g.values (arr + 8) Blk.price = role s arr 5 := (acct_role g.values arr Blk.price).trans (i.same a.kept 5 (by decide))
+  have p := a.price apart
+  have f := a.look.fresh (by rw [← a.positioned]; exact holds)
+  rw [e, p.word (i.acc 5 (by decide)) (by decide), p.word (i.acc 5 (by decide)) (by decide), LpAccounts.byte_at p (i.acc 5 (by decide)) (by decide),
+    a.kept.r64 low high] at f
+  have q := f pool
+  exact ⟨q.1, q.2 (Nat.le_trans a.below low) (by omega)⟩
+
 /-! ### What an accepted redemption has computed -/
 
 /-- The equity in the state `m`, as the program adds it, and the quote that is free above the reserve `reserve`. -/
@@ -138,17 +162,20 @@ def equityOf (m : SvmState) (a : UInt64 → UInt64) : UInt64 := capitalOf m (a 4
 def quoteOf (m : SvmState) (a : UInt64 → UInt64) (reserve : UInt64) : UInt64 :=
   availableQuote (capitalOf m (a 4)) (equityOf m a) (initialOf m a) reserve
 
+/-- What is left of the equity at the look, which is `drop` below the mark. -/
+def worthOf (m : SvmState) (a : UInt64 → UInt64) (drop : UInt64) : UInt64 := less (equityOf m a) drop
+
 /-- The payment and the shares that are burned, against the values in the state `g.values`; `profit` is the pending profit and
-    `reserve` the reserve that the program computes there. -/
-structure Worth (s : SvmState) (arr : UInt64) (g : Plan) (profit reserve : UInt64) : Prop where
+    `reserve` the reserve that the program computes there, and `drop` the loss from the mark to the look (`Traced.look`). -/
+structure Worth (s : SvmState) (arr : UInt64) (g : Plan) (profit reserve drop : UInt64) : Prop where
   read : Pending s g.values (arr + 8) profit
   reserved : Reserved s g.values (arr + 8) reserve
   /-- The refresh and the fee settlement leave the supply. -/
   shares : supplyOf g.values (role s arr) = supplyOf s (role s arr)
   equityFits : (capitalOf g.values (role s arr 4)).toNat + (marginOf g.values (role s arr)).toNat < 2 ^ 64
   decided : Decided (askedFor s arr) (s.readU64 (role s arr 13 + 88 + Req.minOut)) (s.readU64 (role s arr 13 + 88 + Req.maxForfeit))
-    (flagsOf s arr) (supplyOf g.values (role s arr)) (equityOf g.values (role s arr)) profit (quoteOf g.values (role s arr) reserve)
-    g.out
+    (flagsOf s arr) (supplyOf g.values (role s arr)) (equityOf g.values (role s arr)) (worthOf g.values (role s arr) drop) profit
+    (quoteOf g.values (role s arr) reserve) g.out
   /-- The payment stays owed as a whole or not at all, and so do the shares that are not burned. -/
   whole : g.out.owed = 0 ∨ g.out.owed = g.out.pay
   wholeLeft : g.out.left = 0 ∨ g.out.left = askedFor s arr - g.out.burned
@@ -472,12 +499,13 @@ end
 
 /-! ### The run -/
 
-/-- What an accepted run has done under the plan `g`, with the pending profit `profit` and the reserve `reserve`. -/
-def Result (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (g : Plan) (profit reserve : UInt64) : Prop :=
+/-- What an accepted run has done under the plan `g`, with the pending profit `profit`, the reserve `reserve` and the
+    drop `drop` up to the look. -/
+def Result (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (g : Plan) (profit reserve drop : UInt64) : Prop :=
   g.out.returned = true ∧ (g.out.left = 0 ∨ g.out.left = askedFor s arr) ∧
       ((g.out.left ≠ askedFor s arr → KeyApart s arr 16 [1, 3, 4, 7, 9, 13]) →
         Returned room s t arr g.out.left Calm [3, 4, 7, 9]) ∨
-    g.out.returned = false ∧ Worth s arr g profit reserve ∧ (Payee s arr (paidTo g.out.owed g.out.pay) →
+    g.out.returned = false ∧ Worth s arr g profit reserve drop ∧ (Payee s arr (paidTo g.out.owed g.out.pay) →
       (backOf s arr g ≠ 0 → Taker s arr (paidTo g.out.owed g.out.pay)) → Executed room s t arr g)
 
 /-- **The execution of a request to redeem.** Under the premises of `Start`, whether it fails or not, it makes the orders of
@@ -487,7 +515,7 @@ def Result (room : UInt64 → Nat) (s t : SvmState) (arr : UInt64) (g : Plan) (p
     of the owner's share account if shares are sent, `Executed` also that the account that is paid is a `Payee`. -/
 theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : SvmState} (e : Start room s arr way) :
     ∃ g : Plan, Runs (execution (acct s (arr + 8)) (role s arr) (askedFor s arr) g)
-      (fun t => ∃ v z reserve, Traced s t arr way clock g v z ∧ Result room s t arr g (z.readU64 (v + PoolVal.profit)) reserve)
+      (fun t => ∃ v z reserve, Traced s t arr way clock g v z ∧ Result room s t arr g (z.readU64 (v + PoolVal.profit)) reserve (z.readU64 (v + PoolVal.drop)))
       (executePriced arr way (role s arr 13 + 88) clock) s := by
   have lo : ACC_MEM_LO.toNat = 0x400000000 := rfl
   have i := e.input; have f := e.front; have stack := e.stack
@@ -500,8 +528,8 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
   refine Runs.pass fun v a al => Runs.pass fun _ _ l1 => Runs.pass fun _ _ l2 => Runs.pass fun _ _ l3 => Runs.pass fun _ _ l4 =>
     Runs.pass fun _ _ l5 => Runs.pass fun _ _ l6 =>
     Runs.pass fun _ _ l7 => Runs.pass fun _ _ l8 => ?_
-  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 56 ≤ _; omega)
-  have n56 : PoolVal.block.toNat = 56 := rfl
+  obtain ⟨ev, sv, us⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
+  have n72 : PoolVal.priced.toNat = 72 := rfl
   have hs := setting_ok al
   obtain rfl := (reads l1).symm
   obtain ⟨rfl, q⟩ := load8_ok.mp l2
@@ -533,11 +561,12 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
           (askedFor s arr - g.2.2.2.2.2.1.burned - g.2.2.2.2.2.1.left) g.2.2.2.2.2.1.pay g.2.2.2.2.2.1.owed))
       (fun t => ∃ v z reserve, Traced s t arr way clock ⟨place, g.1, g.2.1, g.2.2.1, g.2.2.2.1, g.2.2.2.2.1, g.2.2.2.2.2.1,
           g.2.2.2.2.2.2⟩ v z ∧ Result room s t arr ⟨place, g.1, g.2.1, g.2.2.1, g.2.2.2.1, g.2.2.2.2.1, g.2.2.2.2.2.1,
-          g.2.2.2.2.2.2⟩ (z.readU64 (v + PoolVal.profit)) reserve)
+          g.2.2.2.2.2.2⟩ (z.readU64 (v + PoolVal.profit)) reserve (z.readU64 (v + PoolVal.drop)))
       (do
         refreshPool (arr + 8) 0
         settleFees (arr + 8) (← dataAt arr 1)
-        readValues (arr + 8) v
+        readPriced (arr + 8) v clock
+        checkNear arr (role s arr 13 + 88) v (a.readU8 (role s arr 13 + 88 + Req.kind))
         if (a.readU8 (role s arr 13 + 88 + Req.kind) == 0) = true then executeDeposit arr way (role s arr 13 + 88) v
         else executeRedemption arr way (role s arr 13 + 88) v) a by
     obtain ⟨g, k⟩ := this
@@ -562,10 +591,11 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
         else redemption (acct s (arr + 8)) (role s arr) g.1 g.2.1.burned (askedFor s arr - g.2.1.burned - g.2.1.left) g.2.1.pay
           g.2.1.owed)
       (fun t => ∃ v z reserve, Traced s t arr way clock ⟨place, later, reward, lp, buffer, g.1, g.2.1, g.2.2⟩ v z ∧
-        Result room s t arr ⟨place, later, reward, lp, buffer, g.1, g.2.1, g.2.2⟩ (z.readU64 (v + PoolVal.profit)) reserve)
+        Result room s t arr ⟨place, later, reward, lp, buffer, g.1, g.2.1, g.2.2⟩ (z.readU64 (v + PoolVal.profit)) reserve (z.readU64 (v + PoolVal.drop)))
       (do
         settleFees (arr + 8) (AccountView.dataPtr (r.readU64 (arr + 8 * 1)))
-        readValues (arr + 8) v
+        readPriced (arr + 8) v clock
+        checkNear arr (role s arr 13 + 88) v (a.readU8 (role s arr 13 + 88 + Req.kind))
         if (a.readU8 (role s arr 13 + 88 + Req.kind) == 0) = true then executeDeposit arr way (role s arr 13 + 88) v
         else executeRedemption arr way (role s arr 13 + 88) v) r by
     obtain ⟨g, k⟩ := this
@@ -594,9 +624,13 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
     · exact c.ran.low
   have kept := kept_fees i f us hs o fe
   refine Runs.pass fun _ z rv => ?_
+  refine Runs.pass fun _ _ nr => ?_
+  obtain rfl := (reads nr).symm
   rw [ite_eq_right kinda]
   have sm (j : UInt64) (l : j.toNat < 12) : acct m (arr + 8) j = role s arr (j + 1) := (bs.same rm l).trans (named j l)
-  have V := values_ok rv (by omega) (by rw [sm _ (by decide)]; exact ac 4 (by decide))
+  have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (by simp; omega)
+  obtain ⟨V, look, -⟩ := priced_values_ok rv (by omega) (by rw [sm _ (by decide)]; exact ac 4 (by decide))
+    (by rw [sm _ (by decide)]; exact ac 5 (by decide)) (by omega) (by omega)
   have wv := V.wrote
   have vc := V.capital; have ve := V.equity; have vt := V.total; have fitE := V.equityFits
   obtain ⟨w', reserve, wm', wp', va⟩ := V.available
@@ -651,8 +685,13 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
     unfold ByUser
     rw [slotz 0 (by decide), slotz 13 (by decide), keptz.names _ ⟨0, by decide, rfl⟩,
       LpAccounts.name_at req (ac 13 (by decide)) (by decide)]
-  refine ⟨v, z, reserve, ⟨reach, rv, rfl, cho, run, slotz 13 (by decide), user⟩, ?_⟩
-  have block' {r : SvmState} (wr : ∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 56 ≤ a.toNat → r.mem a = m.mem a) (j : UInt64)
+  have price (k : KeyApart s arr 5 [1, 3, 4, 7, 9]) : Same (role s arr 5) s m :=
+    Same.trans (fun y my => afterFees_far s _ p1 (inside_far (i.apart 1 5 (by decide) (by decide)) (ne k (by simp)) my))
+      (kept.spares _ (ac 5 (by decide)) (fun j l => f.spaced j 5 l (by decide)) fun _ j mj => k j (List.mem_cons_of_mem _ mj))
+  refine ⟨v, z, reserve, ⟨reach, rv, look, rfl, cho, run, slotz 13 (by decide), user, fun other => ?_, by omega, rm, price⟩, ?_⟩
+  · have q := LpRuns.near_ok nr (by rw [← slotz 13 (by decide)]; exact fun e => other (user.mp e))
+    rwa [ite_eq_right (by simpa using kinda)] at q
+  have block' {r : SvmState} (wr : ∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 72 ≤ a.toNat → r.mem a = m.mem a) (j : UInt64)
       (l : j.toNat < 12) : acct r (arr + 8) j = acct s (arr + 8) j := by
     have ej : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega
     have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (by simp; omega)

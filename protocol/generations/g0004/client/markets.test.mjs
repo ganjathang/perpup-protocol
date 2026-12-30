@@ -13,9 +13,12 @@ import {Keypair, compileLegacy, decodeBase58, encodeBase58, findProgramAddress} 
 import {open} from './instructions/curve.mjs';
 import {nodeOf, parseSite, run} from './exit-cli.mjs';
 import {CONFIG as FIXTURE_CONFIG, SITE as FIXTURE_SITE, PORTFOLIO, address, connection, dex, portfolio} from './exit-fixtures.mjs';
-import {COMMANDS, exitInstructions, transaction} from './exits.mjs';
+import {COMMANDS, exitInstructions, missingAccounts, transaction} from './exits.mjs';
+import * as lp from './instructions/lp.mjs';
+import {UNITS, computeLimit, priorityFee} from './packet.mjs';
 import {holdings} from './holdings.mjs';
 import {marketsOf, selectMarket} from './markets.mjs';
+import {Incomplete} from './reads.mjs';
 import {describe} from './summary.mjs';
 
 const SOL_TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -97,6 +100,8 @@ function world({graduated = false, supply = 1_000n, offers = OFFERS} = {}) {
       accounts.set(at.market, record(SITE.core, 456, 0x50544b4d, [[16, SITE.dex], [144, at.pool]],
         [[8, marketId], [232, terms.tradingFee], [248, ceiling], [280, 2_500_000n], [264, 10_000n],
           [320, 100n], [328, 100n], [336, 100n], [344, 100n]]));
+      // The coin's pool shows the price of the mark.
+      accounts.set(price, record(PRICE_PROGRAM, 304, '', [], [[216, 2_500_000n]]));
       accounts.set(maker, portfolio(at.pool));
       const {data} = accounts.get(PORTFOLIO);
       const leg = 136 + i * 96;
@@ -125,7 +130,7 @@ function world({graduated = false, supply = 1_000n, offers = OFFERS} = {}) {
       const i = markets.findIndex(market => market.market === selected);
       data.writeBigUInt64LE(99n, 136 + i * 96 + 48);
     }
-    return {code: null, accounts: [data]};
+    return {code: null, accounts: addresses.map(key => (key === PORTFOLIO ? data : accounts.get(key).data))};
   };
   return {accounts, markets, node, rpc};
 }
@@ -171,18 +176,37 @@ function wireFlags(ix, signers, writable) {
   assert.deepEqual(indexes('writable'), writable);
 }
 
-function fundPosition(accounts, selected, rawBasis) {
+/** A pool with money and a position, `size` times the smallest figures: the least reserve is 1.025642 USDC. */
+function fundPosition(accounts, selected, contracts, size = 1n) {
+  const rawBasis = contracts * size;
   const {market, marketId, maker} = selected;
   const core = accounts.get(market).data;
   // The pool holds all that is open, and the market's ceiling holds nothing back: what stays is four times the position.
   for (const at of [320, 328, 336, 344]) core.writeBigUInt64LE(rawBasis, at);
   core.writeBigUInt64LE(0n, 248);
   const data = accounts.get(maker).data;
-  for (const [at, amount] of [[104, 2_400n], [112, 100n], [128, 250n], [144, marketId], [184, rawBasis]]) {
+  for (const [at, amount] of [[104, 2_400n * size], [112, 100n * size], [128, 250n * size], [144, marketId], [184, rawBasis]]) {
     data.writeBigUInt64LE(amount, at);
   }
   data[136] = data[137] = 1;
   putKey(data, 152, market);
+  lookable(accounts, selected);
+}
+
+const PRICE_MAGIC = createHash('sha256').update('account:PriceUpdateV2').digest().subarray(0, 8);
+/** The market has its Adapter, and its price record a pool that the node can look at. `hop`: a second pool between. */
+function lookable(accounts, {market, price, epoch}, hop = false) {
+  const adapter = address(100 + epoch);
+  putKey(accounts.get(market).data, 48, oracleAuthorityAddress(SITE.adapterProgram, adapter));
+  accounts.set(adapter, record(SITE.adapterProgram, 464, 0x5044414f, [[40, market], [72, price]]));
+  const {data} = accounts.get(price);
+  PRICE_MAGIC.copy(data);
+  data[8] = hop ? 1 : 0;
+  for (const [i, at] of [136, 168].slice(0, hop ? 2 : 1).entries()) {
+    const source = address(110 + 10 * epoch + 4 * i);
+    putKey(data, at, source);
+    accounts.set(source, record(address(109), 752, '', [336, 368, 464].map((offset, n) => [offset, address(111 + 10 * epoch + 4 * i + n)])));
+  }
 }
 const shownTerms = (summary, market) => {
   assert.deepEqual([summary.coin, summary.curve, summary.epoch, summary.targetUsdcBaseUnits, summary.curveFeeBps, summary.tradingFeeBps],
@@ -312,14 +336,14 @@ test('current request bytes bind both redemption modes and their limits to each 
   const maxForfeit = 27n;
   for (const [i, selected] of markets.entries()) {
     const {curve, pool, market, userShares, shareMint, shareEscrow} = selected;
-    fundPosition(accounts, selected, i === 0 ? 200n : 160n);
+    fundPosition(accounts, selected, i === 0 ? 200n : 160n, 1_000n);
     const requestKey = pda(SITE.wrapper, 'lprq', keyBytes(pool), keyBytes(WALLET), le(nonce, 4));
-    const partial = i === 0 ? [200n, 400n, 499n, 1n] : [360n, 240n, 898n, 2n];
+    const partial = i === 0 ? [200n, 400n, 499_000n, 1_000n] : [360n, 240n, 898_200n, 1_800n];
     for (const [flags, shares, minOut, expected] of [
-      [0, 150n, 250n, [150n, 0n, 374n, 1n]],
-      [0, 600n, 1_000n, [0n, 600n, 0n, 0n]],
-      [2, 600n, 1_000n, partial],
-      [2, 600n, 2_000n, [0n, 600n, 0n, 0n]],
+      [0, 150n, 250_000n, [150n, 0n, 374_250n, 750n]],
+      [0, 600n, 1_000_000n, [0n, 600n, 0n, 0n]],
+      [2, 600n, 1_000_000n, partial],
+      [2, 600n, 2_000_000n, [0n, 600n, 0n, 0n]],
     ]) {
       const {instructions, summary, funding} = await transaction(COIN, node, WALLET, 'request-redeem',
         {market: curve, shares, minOut, maxForfeit, nonce, flags});
@@ -349,53 +373,54 @@ test('current request bytes bind both redemption modes and their limits to each 
   for (const [i, {curve, pool, market}] of markets.entries()) {
     const row = rows.find(row => row.market === market);
     assert.deepEqual([row.pool, row.curve], [pool, curve]);
-    assert.deepEqual(row.liquidity, {freeUsdcBaseUnits: i === 0 ? 500n : 900n, reservedUsdcBaseUnits: i === 0 ? 2_000n : 1_600n,
-      poolEquityUsdcBaseUnits: 2_500n, positionValueUsdcBaseUnits: i === 0 ? 500n : 400n, markPrice: 2_500_000n});
+    assert.deepEqual(row.liquidity, {freeUsdcBaseUnits: i === 0 ? 500_000n : 900_000n, reservedUsdcBaseUnits: i === 0 ? 2_000_000n : 1_600_000n,
+      poolEquityUsdcBaseUnits: 2_500_000n, positionValueUsdcBaseUnits: i === 0 ? 500_000n : 400_000n, markPrice: 2_500_000n});
   }
 });
 
 test('execution shows the signed limits for the shares burned and returns all shares when it expires', async () => {
   const {accounts, markets: [other, selected], node} = world({graduated: true});
   const {pool, market, userShares} = selected;
-  fundPosition(accounts, selected, 50n);
+  fundPosition(accounts, selected, 50n, 10_000n);
   const maker = accounts.get(selected.maker).data;
-  maker.writeBigUInt64LE(1_000n, 104);
+  maker.writeBigUInt64LE(10_000_000n, 104);
   maker.writeBigUInt64LE(0n, 112);
-  maker.writeBigUInt64LE(3n, 200);
-  accounts.get(market).data.writeBigUInt64LE(17n, 392);
+  maker.writeBigUInt64LE(30_000n, 200);
+  accounts.get(market).data.writeBigUInt64LE(170_000n, 392);
   const nonce = 8;
   const request = pda(SITE.wrapper, 'lprq', keyBytes(pool), keyBytes(WALLET), le(nonce, 4));
   const pending = record(SITE.wrapper, 208, 'PULPRQ02', [[16, pool], [48, WALLET], [80, ata(SITE.quoteMint)], [112, userShares]],
-    [[9, 1, 1], [10, 2, 1], [12, nonce, 4], [144, 1_000n], [152, 998n], [160, 90n], [200, 3n]]);
+    [[9, 1, 1], [10, 2, 1], [12, nonce, 4], [144, 1_000n], [152, 9_980_000n], [160, 90n], [200, 30_000n]]);
   accounts.set(request, pending);
   await assert.rejects(transaction(COIN, node, WALLET, 'execute', {market: other.pool, nonce}), /no such request/);
   const args = {market, nonce};
   const {summary} = await transaction(COIN, node, WALLET, 'execute', args);
   const step = summary.at(-1);
   assert.deepEqual([step.coin, step.curve, step.pool, step.market, step.request], [SITE.mint, selected.curve, pool, market, request]);
-  assert.deepEqual(step.forAllRequestedShares, {leastUsdcBaseUnits: 998n, mostUnpaidGainGivenUpUsdcBaseUnits: 3n});
+  assert.deepEqual(step.forAllRequestedShares, {leastUsdcBaseUnits: 9_980_000n, mostUnpaidGainGivenUpUsdcBaseUnits: 30_000n});
   assert.equal(step.leastReceived, undefined);
   assert.equal(step.redemptionMode, 'take what is free');
-  assert.deepEqual(step.atCurrentMark, {freeNowUsdcBaseUnits: 500n, reservedUsdcBaseUnits: 500n, sharesBurned: 500n, sharesKept: 500n, paymentUsdcBaseUnits: 499n, exitFeeUsdcBaseUnits: 1n,
-    unpaidGainGivenUpUsdcBaseUnits: 1n, bufferGivenUpUsdcBaseUnits: 9n,
-    limitsForSharesBurned: {leastUsdcBaseUnits: 499n, mostUnpaidGainGivenUpUsdcBaseUnits: 1n}});
+  assert.deepEqual(step.atCurrentMark, {freeNowUsdcBaseUnits: 5_000_000n, reservedUsdcBaseUnits: 5_000_000n, sharesBurned: 500n, sharesKept: 500n, paymentUsdcBaseUnits: 4_990_000n, exitFeeUsdcBaseUnits: 10_000n,
+    unpaidGainGivenUpUsdcBaseUnits: 15_000n, bufferGivenUpUsdcBaseUnits: 85_000n,
+    limitsForSharesBurned: {leastUsdcBaseUnits: 4_990_000n, mostUnpaidGainGivenUpUsdcBaseUnits: 15_000n}});
 
   const returned = {sharesBurned: 0n, sharesKept: 1_000n, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
     unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n};
-  pending.data.writeBigUInt64LE(999n, 152);
+  pending.data.writeBigUInt64LE(9_980_001n, 152);
   const roundsUp = await transaction(COIN, node, WALLET, 'execute', args);
-  assert.deepEqual(roundsUp.summary.at(-1).atCurrentMark, {...returned, freeNowUsdcBaseUnits: 500n, reservedUsdcBaseUnits: 500n, returnReason: 'minimum missed'});
-  pending.data.writeBigUInt64LE(998n, 152);
+  assert.deepEqual(roundsUp.summary.at(-1).atCurrentMark, {...returned, freeNowUsdcBaseUnits: 5_000_000n, reservedUsdcBaseUnits: 5_000_000n, returnReason: 'minimum missed'});
+  pending.data.writeBigUInt64LE(9_980_000n, 152);
   pending.data[10] = 0;
   const fullOnly = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
   // The holder's own execution keeps the signed limits, and names both things it can do.
   assert.deepEqual([fullOnly.does, fullOnly.forAllRequestedShares, fullOnly.outcome], ['executes a request',
-    {leastUsdcBaseUnits: 998n, mostUnpaidGainGivenUpUsdcBaseUnits: 3n},
+    {leastUsdcBaseUnits: 9_980_000n, mostUnpaidGainGivenUpUsdcBaseUnits: 30_000n},
     'Filled if it can be within the signed limits then, otherwise what you put in comes back.']);
   assert.equal(fullOnly.atCurrentMark.returnReason, 'not all of it is free');
   // With a current price status suggests the execution, and says what it does.
-  const shown = record(PRICE_PROGRAM, 304, 0, [], [[93, 100n], [125, 100n], [208, 100n]]);
-  createHash('sha256').update('account:PriceUpdateV2').digest().copy(shown.data, 0, 0, 8);
+  const shown = record(PRICE_PROGRAM, 304, 0, [], [[93, 100n], [125, 100n], [208, 100n], [216, 2_500_000n]]);
+  accounts.get(selected.price).data.copy(shown.data, 136, 136, 168);
+  PRICE_MAGIC.copy(shown.data);
   const unpublished = accounts.get(selected.price), clock = node.clock;
   accounts.set(selected.price, shown);
   node.clock = async () => ({slot: 100n, now: 100n});
@@ -422,9 +447,9 @@ test('execution shows the signed limits for the shares burned and returns all sh
   accounts.set(selected.price, unpublished);
   if (!unpublished) accounts.delete(selected.price);
   pending.data[10] = 2;
-  maker.writeBigUInt64LE(240n, 184);
+  maker.writeBigUInt64LE(2_400_000n, 184);
   const nothingFree = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
-  assert.deepEqual(nothingFree.atCurrentMark, {...returned, freeNowUsdcBaseUnits: 0n, reservedUsdcBaseUnits: 1_998n, returnReason: 'nothing free'});
+  assert.deepEqual(nothingFree.atCurrentMark, {...returned, freeNowUsdcBaseUnits: 0n, reservedUsdcBaseUnits: 19_980_000n, returnReason: 'nothing free'});
   node.clock = async () => ({slot: 1_590n, now: 0n});
   const expired = (await transaction(COIN, node, WALLET, 'execute', args)).summary.at(-1);
   assert.deepEqual([expired.returns, expired.returnReason, expired.forAllRequestedShares, expired.atCurrentMark],
@@ -496,7 +521,7 @@ test('redemption previews name unpaid gain and buffer left by the last shares, e
   const signed = unnamed.summary.at(-1);
   const {leastUsdcBaseUnits: least, mostUnpaidGainGivenUpUsdcBaseUnits: most} = signed.forAllRequestedShares;
   const paid = signed.atCurrentMark.paymentUsdcBaseUnits;
-  assert.deepEqual([signed.flags, least, most], [2, (paid * 97n + 99n) / 100n, paid * 3n / 100n]);
+  assert.deepEqual([signed.flags, least, most], [2, (paid * 99n + 99n) / 100n, paid * 3n / 100n]);
   await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', {market, nonce, shares: 1_000n, minOut: 1n, maxForfeit: 1n, slippage: '1'}),
     /not both/);
   // No more than 100 percent, for either request.
@@ -1059,10 +1084,557 @@ test('a price limit is named as the reason also where the whole packet with its 
 
 test('the dry run of a redemption also tells what is free now', async () => {
   const {accounts, markets: [selected], node} = world({graduated: true});
-  fundPosition(accounts, selected, 240n);
+  fundPosition(accounts, selected, 240n, 1_000n);
   const site = {...COIN, terms: selected.terms, epoch: selected.epoch};
   const row = (await holdings(site, node, WALLET)).find(row => row.holding === 'pool shares');
   const {summary} = await transaction(site, node, WALLET, 'request-redeem', {shares: 600n, minOut: 1n, maxForfeit: 1_000_000n, nonce: 8, flags: 2});
   assert.equal(summary.at(-1).atCurrentMark.freeNowUsdcBaseUnits, row.liquidity.freeUsdcBaseUnits);
   assert.ok(row.liquidity.freeUsdcBaseUnits > 0n);
+});
+
+/** A node whose pool is shown another unpaid gain by every reading, the first one the smallest, and the readings it gave. */
+function moving(accounts, node, selected, gains) {
+  const simulate = node.simulate;
+  let reads = 0;
+  node.simulate = async (instructions, wallet, addresses) => {
+    if (!addresses.includes(selected.maker)) return simulate(instructions, wallet, addresses);
+    const pool = Buffer.from(accounts.get(selected.maker).data);
+    pool.writeBigUInt64LE(gains[Math.min(reads, gains.length - 1)], 104);
+    const price = Buffer.from(accounts.get(selected.price).data);
+    price.writeBigUInt64LE(BigInt(700 + reads) << 16n, 224);
+    reads += 1;
+    return {code: null, accounts: addresses.map(key => (key === selected.maker ? pool : key === selected.price ? price : accounts.get(key).data))};
+  };
+  return () => reads;
+}
+
+test('the limits that a request signs and the figures shown beside them are those of one reading of the pool', async () => {
+  for (const slippage of [undefined, '3']) {
+    for (const [command, named] of [['request-redeem', {shares: 100n}], ['request-deposit', {amount: 1_000_000n}]]) {
+      const {accounts, markets: [selected], node} = world({graduated: true});
+      fundPosition(accounts, selected, 200n, 1_000n);
+      const reads = moving(accounts, node, selected, [90_000_000n, 100_000_000n]);
+      const {summary, snapshot} = await transaction(COIN, node, WALLET, command, {market: selected.market, nonce: 8, slippage, ...named});
+      const shown = summary.at(-1);
+      assert.equal(reads(), 1, `${command} reads the pool once`);
+      assert.deepEqual(shown.pricedAt, {slot: 700n, markPrice: 2_500_000n, lookPrice: 2_500_000n});
+      assert.deepEqual(snapshot.pricedAt, shown.pricedAt);
+      if (command === 'request-redeem') {
+        const {leastUsdcBaseUnits: least, mostUnpaidGainGivenUpUsdcBaseUnits: most} = shown.forAllRequestedShares;
+        const paid = shown.atCurrentMark.paymentUsdcBaseUnits;
+        assert.equal(least, (paid * (slippage ? 97n : 99n) + 99n) / 100n);
+        assert.deepEqual(snapshot.limits, {minOut: least, maxForfeit: most});
+      } else {
+        assert.ok(shown.atCurrentMark.lossOnLeavingAtOnceUsdcBaseUnits <= shown.maxLossUsdcBaseUnits);
+        const {sharesMinted} = shown.atCurrentMark;
+        assert.ok(sharesMinted > 0n);
+        assert.equal(shown.leastShares, (sharesMinted * 97n + 99n) / 100n, 'never without a least number of shares');
+        assert.deepEqual(snapshot.limits, {minOut: shown.leastShares, maxLoss: shown.maxLossUsdcBaseUnits});
+      }
+      assert.ok(snapshot.values.equity > 0n && Object.isFrozen(snapshot));
+    }
+  }
+});
+
+test('status reads the pool once for its shares and its requests', async () => {
+  const {accounts, markets: [selected], node} = world({graduated: true});
+  fundPosition(accounts, selected, 200n, 1_000n);
+  const reads = moving(accounts, node, selected, [90_000_000n, 100_000_000n]);
+  for (const nonce of [8, 9]) {
+    accounts.set(pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(WALLET), le(nonce, 4)),
+      record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, WALLET], [80, ata(SITE.quoteMint)], [112, selected.userShares]],
+        [[9, 1, 1], [12, nonce, 4], [144, 100n]]));
+  }
+  const {data} = accounts.get(selected.price);
+  for (const [at, value] of [[93, 100n], [125, 100n], [208, 100n]]) data.writeBigUInt64LE(value, at);
+  node.clock = async () => ({slot: 100n, now: 100n});
+  const site = {...COIN, terms: selected.terms, epoch: selected.epoch};
+  const rows = await holdings(site, node, WALLET);
+  assert.equal(rows.filter(row => row.send === 'execute').length, 2);
+  assert.equal(reads(), 1);
+});
+
+test('a look that is only stored prices no shares of a pool with a position', async () => {
+  const {accounts, markets: [selected], node} = world({graduated: true});
+  fundPosition(accounts, selected, 200n, 1_000n);
+  accounts.get(selected.price).data.writeBigUInt64LE(99n << 16n, 224);
+  const simulate = node.simulate;
+  let looks = false;
+  node.simulate = async (instructions, wallet, addresses) => (!looks && instructions.some(ix => ix.programId === PRICE_PROGRAM)
+    ? {code: 1, accounts: []} : simulate(instructions, wallet, addresses));
+  const reason = /cannot be looked at now.*only at a look of the same slot: ask again/;
+  const args = {market: selected.market, nonce: 8, shares: 100n};
+  await assert.rejects(transaction(COIN, node, WALLET, 'request-redeem', args), reason);
+  // With named limits the request stands on its own, and no figure is told beside it.
+  const named = (await transaction(COIN, node, WALLET, 'request-redeem', {...args, minOut: 1n, maxForfeit: 1n})).summary.at(-1);
+  assert.match(named.atCurrentMark.unavailable, reason);
+  assert.equal(named.pricedAt, undefined);
+  const asks = {market: selected.market, nonce: 8, amount: 1_000n};
+  await assert.rejects(transaction(COIN, node, WALLET, 'request-deposit', asks), /name the least number of shares you take \(--min\).*cannot be looked at now/);
+  const deposit = (await transaction(COIN, node, WALLET, 'request-deposit', {...asks, minOut: 1n})).summary.at(-1);
+  assert.match(deposit.atCurrentMark.unavailable, reason);
+  const site = {...COIN, terms: selected.terms, epoch: selected.epoch};
+  const liquidity = async () => (await holdings(site, node, WALLET)).find(row => row.holding === 'pool shares').liquidity;
+  assert.match((await liquidity()).unavailable, reason);
+  // The record of a Pyth price has no looks and needs none.
+  accounts.get(selected.price).data[8] = 2;
+  assert.ok((await liquidity()).poolEquityUsdcBaseUnits > 0n);
+  accounts.get(selected.price).data[8] = 0;
+  looks = true;
+  assert.ok((await liquidity()).poolEquityUsdcBaseUnits > 0n);
+});
+
+test('an execution never outgrows the packet by the token accounts that its owner does not have', async () => {
+  const wireBytes = instructions => compileLegacy([computeLimit(UNITS), priorityFee(1_000_000n), ...instructions], WALLET, address(99)).message.length + 65;
+  for (const hop of [false, true]) {
+    for (const missing of [0, 1, 2]) {
+      const {accounts, markets: [selected], node} = world({graduated: true});
+      fundPosition(accounts, selected, 200n, 1_000n);
+      lookable(accounts, selected, hop);
+      const quote = ata(SITE.quoteMint), nonce = 8;
+      accounts.set(quote, record(SOL_TOKEN_PROGRAM, 165, '', [[0, SITE.quoteMint], [32, WALLET]], [[108, 1, 1]]));
+      accounts.set(pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(WALLET), le(nonce, 4)),
+        record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, WALLET], [80, quote], [112, selected.userShares]],
+          [[9, 1, 1], [10, 2, 1], [12, nonce, 4], [144, 100n]]));
+      const gone = [quote, selected.userShares].slice(0, missing).map(key => [key, accounts.get(key)]);
+      for (const [key] of gone) accounts.delete(key);
+      const send = () => transaction(COIN, node, WALLET, 'execute', {market: selected.market, nonce});
+      const executes = ({instructions}) => instructions.some(ix => ix.programId === SITE.wrapper && ix.data[0] === 21);
+      const creates = ({instructions}) => instructions.filter(ix => ix.programId === ASSOCIATED_TOKEN_PROGRAM).length;
+      const label = `${hop ? 'two pools' : 'one pool'}, ${missing} missing`;
+      const first = await send();
+      console.log(`[measure] ${label}: ${wireBytes(first.instructions)} bytes${first.accountsFirst ? ', the accounts alone' : ''}`);
+      assert.ok(wireBytes(first.instructions) <= 1_232, label);
+      assert.equal(creates(first), missing, label);
+      assert.equal(first.funding.length, missing, `${label}: the rent is told`);
+      assert.equal(executes(first), !first.accountsFirst, label);
+      if (first.accountsFirst) assert.match(first.accountsFirst, /only creates your token accounts.*send `execute` again/);
+      for (const [key, account] of gone) accounts.set(key, account);
+      const then = await send();
+      assert.deepEqual([executes(then), creates(then), then.accountsFirst], [true, 0, undefined], label);
+      assert.ok(wireBytes(then.instructions) <= 1_232, label);
+    }
+  }
+});
+
+test('both requests create the accounts that their execution pays into, within the packet', async () => {
+  for (const [command, named] of [['request-redeem', {shares: 100n, minOut: 1n, maxForfeit: 1n}], ['request-deposit', {amount: 1_000n, maxLoss: 30n}]]) {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    accounts.delete(selected.userShares);
+    const {instructions, accountsFirst} = await transaction(COIN, node, WALLET, command, {market: selected.market, nonce: 8, ...named});
+    const created = instructions.filter(ix => ix.programId === ASSOCIATED_TOKEN_PROGRAM).map(ix => ix.keys[1].pubkey);
+    assert.deepEqual([created, accountsFirst], [[ata(SITE.quoteMint), selected.userShares], undefined], command);
+    const bytes = compileLegacy([computeLimit(UNITS), priorityFee(1_000_000n), ...instructions], WALLET, address(99)).message.length + 65;
+    assert.ok(bytes <= 1_232, `${command}: ${bytes}`);
+  }
+});
+
+test('who executes the request of somebody else creates and pays no token account', async () => {
+  const {accounts, markets: [selected], node} = world({graduated: true});
+  const {pool, shareMint, market, maker, price, feeEscrow, shareEscrow} = selected;
+  const other = address(41 + 160);
+  const execution = lp.executeRequest({wrapper: SITE.wrapper, pool, shareMint, market, portfolio: maker, price, rewardRecipient: address(5), feeEscrow,
+    dex: SITE.dex, vault: SITE.vault, quoteMint: SITE.quoteMint, tokenProgram: SITE.tokenProgram, core: SITE.core, depositEscrow: address(6), shareEscrow},
+  {payer: other, request: address(7), record: {user: WALLET, quoteAccount: ata(SITE.quoteMint), shareAccount: selected.userShares}});
+  accounts.delete(selected.userShares);
+  const mints = [SITE.quoteMint, shareMint];
+  assert.deepEqual(await missingAccounts(node, other, mints, [execution]), []);
+  assert.equal((await missingAccounts(node, WALLET, mints, [execution])).length, 2);
+});
+
+test('token accounts that do not fit beside a command go ahead of it alone', async () => {
+  const seen = new Set();
+  for (let extra = 0; extra <= 6; extra += 1) {
+    const {accounts, markets: [selected, other], node} = world({graduated: true});
+    // The price steps of two markets take the room.
+    for (const market of [selected, other]) lookable(accounts, market, market === selected);
+    node.clock = async () => ({slot: 1_000n, now: 0n});
+    const {data} = accounts.get(PORTFOLIO);
+    for (let i = 0; i < extra; i += 1) {
+      const key = address(200 + i), leg = 136 + (2 + i) * 96;
+      const market = Buffer.from(accounts.get(other.market).data);
+      market.writeBigUInt64LE(BigInt(10 + i), 8);
+      accounts.set(key, {owner: SITE.core, data: market});
+      data[leg] = data[leg + 1] = 1;
+      data.writeBigUInt64LE(BigInt(10 + i), leg + 8);
+      putKey(data, leg + 16, key);
+      data.writeBigUInt64LE(100n, leg + 48);
+    }
+    accounts.delete(ata(SITE.quoteMint));
+    const {instructions, accountsFirst} = await transaction(COIN, node, WALLET, 'withdraw', {portfolio: PORTFOLIO, amount: 1n});
+    assert.ok(compileLegacy([computeLimit(UNITS), priorityFee(1n), ...instructions], WALLET, address(99)).message.length + 65 <= 1_232);
+    seen.add(Boolean(accountsFirst));
+    if (accountsFirst) {
+      assert.match(accountsFirst, /only creates your token accounts.*send `withdraw` again/);
+      assert.deepEqual(instructions.map(ix => ix.programId), [ASSOCIATED_TOKEN_PROGRAM]);
+    }
+  }
+  assert.deepEqual([...seen].sort(), [false, true]);
+});
+
+/** What a node answers whose market takes the price of its source only in a transaction of its own: `takes` says for the
+    programs and operations of a transaction whether it passes, as a refused code or null. */
+const answering = (node, codeOf) => {
+  const simulate = node.simulate;
+  node.simulate = async (instructions, wallet, addresses) => {
+    const has = (program, op) => instructions.some(ix => ix.programId === program && (op === undefined || ix.data[0] === op));
+    const code = has(SITE.wrapper, 21) ? codeOf({record: has(SITE.adapterProgram), look: has(PRICE_PROGRAM)}) : null;
+    return code === null ? simulate(instructions, wallet, addresses) : {code, accounts: []};
+  };
+};
+const pendingRequest = (accounts, selected, wallet = WALLET) => accounts.set(pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(wallet), le(8, 4)),
+  record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, wallet], [80, ata(SITE.quoteMint)], [112, selected.userShares]],
+    [[9, 1, 1], [10, 2, 1], [12, 8, 4], [144, 100n]]));
+const kinds = instructions => instructions.map(ix => (ix.programId === PRICE_PROGRAM ? 'look' : ix.programId === SITE.adapterProgram ? 'record'
+  : ix.programId === SITE.wrapper ? ({21: 'execution', 25: 'crank'})[ix.data[0]] ?? 'other' : 'other'));
+
+test('the price goes alone before an execution, so that a refusal cannot take it back', async () => {
+  const built = async (codeOf, args = {}) => {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    fundPosition(accounts, selected, 200n, 1_000n);
+    pendingRequest(accounts, selected);
+    answering(node, codeOf);
+    accounts.set(ata(SITE.quoteMint), record(SOL_TOKEN_PROGRAM, 165, '', [[0, SITE.quoteMint], [32, WALLET]], [[108, 1, 1]]));
+    const {instructions, pricesFirst, summary} = await transaction(COIN, node, WALLET, 'execute', {market: selected.market, nonce: 8, ...args});
+    return {steps: kinds(instructions), pricesFirst, does: summary.at(-1).does};
+  };
+  // The market is at its price: a look and the execution, and no step that a refusal would roll back.
+  const ready = await built(() => null);
+  assert.deepEqual([ready.steps, ready.pricesFirst], [['look', 'execution'], undefined]);
+  // It has to take the price first, whether one more step is enough for that or not.
+  for (const enough of [true, false]) {
+    const codeOf = ({record}) => (record && enough ? null : 1418);
+    const first = await built(codeOf);
+    assert.ok(!first.steps.includes('execution') && first.steps.includes('record'), `${enough}: ${first.steps}`);
+    assert.match(first.pricesFirst, /only brings the market to the newest price.*send `execute` again/);
+  }
+  // Another refusal is not helped by a price.
+  await assert.rejects(built(() => 1432), /the node refuses this now \(1432\)/);
+});
+
+/** The command line on a market whose price has to be brought `needed` times before an execution passes; `onSent` sees each transaction. */
+function commandLine(t, {needed = 0, nonces = [8], onSent = () => {}, codeOf = () => null} = {}) {
+  const {accounts, markets: [selected], rpc} = world({graduated: true});
+  const signer = Keypair.generate();
+  const owned = mint => findProgramAddress([signer.publicKey, SOL_TOKEN_PROGRAM, mint].map(keyBytes), ASSOCIATED_TOKEN_PROGRAM).address;
+  for (const mint of [SITE.quoteMint, selected.shareMint]) accounts.set(owned(mint), record(SOL_TOKEN_PROGRAM, 165, '', [[0, mint], [32, signer.publicKey]], [[108, 1, 1]]));
+  fundPosition(accounts, selected, 200n, 1_000n);
+  const at = nonce => pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(signer.publicKey), le(nonce, 4));
+  const request = (nonce, slot = 0n) => accounts.set(at(nonce), record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, signer.publicKey],
+    [80, owned(SITE.quoteMint)], [112, owned(selected.shareMint)]], [[9, 1, 1], [10, 2, 1], [12, nonce, 4], [144, 100n], [160, slot]]));
+  nonces.forEach(nonce => request(nonce));
+  const dir = mkdtempSync(join(tmpdir(), 'perpup-prices-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  writeFileSync(join(dir, 'site.json'), JSON.stringify(CONFIG));
+  writeFileSync(join(dir, 'key.json'), JSON.stringify([...signer.secretKey]), {mode: 0o600});
+  const outcomes = new Map();
+  const line = {accounts, selected, at, request, sent: [], printed: [], notes: [], needed};
+  const ops = wire => decodeMessage(wire.subarray(65)).map(ix => [encodeBase58(ix.program), ix.data[0]].join());
+  const executes = wire => ops(wire).includes(`${SITE.wrapper},21`);
+  rpc.sendRawTransaction = async wire => {
+    const steps = ops(wire);
+    line.sent.push(executes(wire) ? 'execute' : 'price');
+    assert.ok(!executes(wire) || !steps.some(step => step.startsWith(SITE.adapterProgram) || step === `${SITE.wrapper},25`), 'the price and the execution apart');
+    if (!executes(wire)) line.needed -= 1;
+    outcomes.set(encodeBase58(wire.subarray(1, 65)), {confirmationStatus: 'finalized', err: null});
+    onSent(line);
+  };
+  const call = rpc.call;
+  rpc.call = async (method, params) => (method === 'getSignatureStatuses' ? {context: {slot: 100}, value: [outcomes.get(params[0][0]) ?? null]} : call(method, params));
+  const simulate = rpc.simulate;
+  rpc.simulate = async (wire, options) => {
+    const code = codeOf(ops(wire)) ?? (line.needed > 0 && executes(wire) && !ops(wire).some(op => op.startsWith(SITE.adapterProgram)) ? 1418 : null);
+    return code === null ? simulate(wire, options) : refusedWith(code, options);
+  };
+  line.go = (command, ...more) => run([command, '--market', selected.market, '--config', join(dir, 'site.json'), '--keypair', join(dir, 'key.json'),
+    '--rpc', 'https://node.invalid', '--journal', join(dir, `journal-${line.needed}`), ...more],
+  {connectionOf: () => rpc, print: value => line.printed.push(JSON.parse(value)), note: value => line.notes.push(value), pollMs: 0, polls: 3});
+  return line;
+}
+const refusedWith = (code, {addresses = []} = {}) => ({err: {InstructionError: [1, {Custom: code}]}, logs: [], unitsConsumed: 1, accounts: addresses.map(() => null)});
+
+test('one execute command brings the price alone, as often as it takes, and then executes', async t => {
+  const line = commandLine(t, {needed: 2});
+  assert.equal(await line.go('execute'), 0);
+  assert.match(line.printed[0].pricesFirst, /executes nothing/);
+  assert.deepEqual(line.sent, []);
+  assert.equal(await line.go('execute', '--send'), 0);
+  assert.deepEqual(line.sent, ['price', 'price', 'execute']);
+  // A price that keeps running ahead ends the command at its limit, which the help names, and says what to do.
+  [line.sent, line.needed] = [[], 1_000];
+  assert.equal(await line.go('execute', '--send'), 1);
+  assert.deepEqual(line.sent, Array(8).fill('price'));
+  assert.match(line.notes.at(-1), /send `execute` again/);
+  await assert.rejects(run([]), /at most 8 transactions in all/);
+});
+
+test('an execution stays with the request that it began with, and stops when that is gone', async t => {
+  // Another request is the only one after the first price; or a new one has the same number.
+  const swaps = {'another number': line => { line.accounts.delete(line.at(8)); line.request(9); }, 'the same number again': line => line.request(8, 77n),
+    'none': line => line.accounts.delete(line.at(8))};
+  for (const [what, onSent] of Object.entries(swaps)) {
+    for (const named of [[], ['--nonce', '8']]) {
+      const line = commandLine(t, {needed: 1, onSent});
+      await assert.rejects(line.go('execute', '--send', ...named), /request 8, which this command began with, is gone.*acts on no other request/, what);
+      assert.deepEqual(line.sent, ['price'], what);
+    }
+  }
+  // A second open request does not stop the first one's execution, although the command names no number.
+  const line = commandLine(t, {needed: 1, onSent: one => one.request(9)});
+  assert.equal(await line.go('execute', '--send'), 0);
+  assert.deepEqual(line.sent, ['price', 'execute']);
+  assert.equal(line.printed.findLast(one => one.summary).summary.at(-1).nonce, 8);
+});
+
+test('a command that reads twice acts on the request that it chose first', async () => {
+  for (const [command, state] of [['execute', 0], ['cancel', 0], ['collect', 3]]) {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    accounts.set(ata(SITE.quoteMint), record(SOL_TOKEN_PROGRAM, 165, '', [[0, SITE.quoteMint], [32, WALLET]], [[108, 1, 1]]));
+    const at = nonce => pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(WALLET), le(nonce, 4));
+    const request = nonce => accounts.set(at(nonce), record(SITE.wrapper, 208, 'PULPRQ02', [[16, selected.pool], [48, WALLET], [80, ata(SITE.quoteMint)],
+      [112, selected.userShares]], [[9, 1, 1], [10, 2, 1], [11, state, 1], [12, nonce, 4], [144, 100n]]));
+    request(8);
+    const load = node.load;
+    let chosen = false, failed = false;
+    // The answer behind the choice does not fit; by then only another request is open.
+    node.load = async keys => {
+      if (chosen && !failed) {
+        failed = true;
+        accounts.delete(at(8));
+        request(9);
+        throw new Incomplete('the node gave half an answer');
+      }
+      chosen ||= keys.includes(at(8));
+      return load(keys);
+    };
+    await assert.rejects(transaction(COIN, node, WALLET, command, {market: selected.market}), /request 8, which this command began with, is gone/, command);
+    assert.ok(failed, command);
+  }
+});
+
+test('where the pool cannot be looked at, an execution sends nothing and says why', async t => {
+  // The source's own step is refused; the execution misses the look, or first the newest price.
+  for (const refused of [1474, 1418]) {
+    const codeOf = ops => (ops.includes(`${PRICE_PROGRAM},2`) ? 1 : ops.includes(`${SITE.wrapper},21`) ? refused : null);
+    const line = commandLine(t, {codeOf});
+    await assert.rejects(line.go('execute', '--send'), /cannot be looked at now.*1474.*nothing is sent/);
+    assert.deepEqual(line.sent, []);
+  }
+  // A look without a price is not helped by the record and the crank either.
+  const line = commandLine(t, {codeOf: ops => (ops.includes(`${SITE.wrapper},21`) ? 1474 : null)});
+  await assert.rejects(line.go('execute', '--send'), /shows no price.*nothing is sent/);
+  assert.deepEqual(line.sent, []);
+});
+
+test('status does not name an execution that has no look', async () => {
+  for (const [look, send, reason] of [[false, null, /cannot be looked at now/], [true, 'execute', /`execute` brings it there first/]]) {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    fundPosition(accounts, selected, 200n, 1_000n);
+    pendingRequest(accounts, selected);
+    const {data} = accounts.get(selected.price);
+    for (const [at, value] of [[93, 100n], [125, 100n], [208, 100n]]) data.writeBigUInt64LE(value, at);
+    node.clock = async () => ({slot: 100n, now: 100n});
+    answering(node, ({record}) => (look ? (record ? null : 1418) : 1474));
+    if (!look) {
+      const simulate = node.simulate;
+      node.simulate = async (instructions, ...rest) => (instructions.some(ix => ix.programId === PRICE_PROGRAM) ? {code: 1, accounts: []} : simulate(instructions, ...rest));
+    }
+    const site = {...COIN, terms: selected.terms, epoch: selected.epoch};
+    const row = (await holdings(site, node, WALLET)).find(found => found.holding === 'redemption request');
+    assert.equal(row.send, send);
+    assert.match(row.waits.reason, reason);
+  }
+});
+
+/**
+ * A node on which the accounts of `large` take the place of the present ones from its `from`th answer on. Figures out of
+ * one answer are those of one of the two states, whenever that is.
+ */
+function moves(node, large, from) {
+  let answers = 0;
+  const {load, simulate} = node;
+  node.load = async keys => {
+    const late = answers++ >= from;
+    return (await load(keys)).map((found, i) => (late && large.has(keys[i]) ? large.get(keys[i]) : found));
+  };
+  node.simulate = async (instructions, wallet, addresses = []) => {
+    const answer = await simulate(instructions, wallet, addresses);
+    if (!addresses.length) return answer;
+    const late = answers++ >= from;
+    return {...answer, accounts: answer.accounts.map((data, i) => (late && large.has(addresses[i]) ? large.get(addresses[i]).data : data))};
+  };
+}
+/** An account with the numbers at `offsets` doubled. */
+const doubled = (accounts, key, offsets) => {
+  const {owner, data} = accounts.get(key), then = Buffer.from(data);
+  for (const at of offsets) then.writeBigUInt64LE(2n * data.readBigUInt64LE(at), at);
+  return [key, {owner, data: then}];
+};
+/** More answers than any command here reads. */
+const ANSWERS = 24;
+
+test('every figure of a pool is computed from one answer of the node', async () => {
+  for (const positioned of [true, false]) {
+    const shown = new Set();
+    for (let from = 0; from <= ANSWERS; from += 1) {
+      const {accounts, markets: [selected], node} = world({graduated: true, supply: 1_000_000n});
+      if (positioned) fundPosition(accounts, selected, 200n, 1_000n);
+      else accounts.get(selected.maker).data.writeBigUInt64LE(10_000_000n, 104);
+      // Everything doubles, the shares as well: a deposit buys the same in both states.
+      moves(node, new Map([doubled(accounts, selected.maker, [104, 112, 128, 184]), doubled(accounts, selected.market, [320, 328, 336, 344, 392]),
+        doubled(accounts, selected.shareMint, [36])]), from);
+      const {summary} = await transaction({...COIN, terms: selected.terms, epoch: selected.epoch}, node, WALLET, 'request-deposit',
+        {nonce: 8, amount: 1_000_000n, slippage: '50'});
+      const {atCurrentMark: {sharesMinted}, leastShares, pricedAt} = summary.at(-1);
+      assert.equal(leastShares, (sharesMinted + 1n) / 2n);
+      assert.equal(pricedAt.markPrice, 2_500_000n);
+      shown.add(sharesMinted);
+    }
+    const sorted = [...shown].sort((a, b) => (a < b ? -1 : 1));
+    assert.ok(sorted.at(-1) - sorted[0] <= 1n, `${positioned ? 'with' : 'without'} a position: ${[...shown]}`);
+  }
+});
+
+test('the payment of an ended market is computed from one answer of the node', async () => {
+  const told = new Set();
+  for (let from = 0; from <= ANSWERS; from += 1) {
+    const {accounts, markets: [selected], node} = world({graduated: true, supply: 1_000_000n});
+    accounts.get(selected.market).data[4] = 2;
+    accounts.get(selected.maker).data.writeBigUInt64LE(10_000_000n, 104);
+    moves(node, new Map([doubled(accounts, selected.maker, [104]), doubled(accounts, selected.shareMint, [36])]), from);
+    await assert.rejects(transaction({...COIN, terms: selected.terms, epoch: selected.epoch}, node, WALLET, 'redeem', {shares: 500_000n}),
+      error => Boolean(told.add(error.message)));
+  }
+  assert.deepEqual([...told], ['name the least you take (--min): now 500000 shares pay 5000000']);
+});
+
+test('what a curve pays now is computed from one answer of the node', async () => {
+  const told = [];
+  for (let from = 0; from <= ANSWERS; from += 1) {
+    const {accounts, markets: [selected], node} = world({supply: 1_000_000n});
+    const {data} = accounts.get(selected.curve);
+    data.writeBigUInt64LE(5_000_000n, 200);
+    const large = new Map([doubled(accounts, selected.curve, [200]), doubled(accounts, selected.shareMint, [36])]);
+    large.get(selected.curve).data.writeBigUInt64LE(data.readBigUInt64LE(192) - 1_000_000n, 192);
+    moves(node, large, from);
+    await transaction({...COIN, terms: selected.terms, epoch: selected.epoch}, node, WALLET, 'sell', {shares: 1_000_000n})
+      .then(() => assert.fail('no minimum was named'), error => told.push(error.message));
+  }
+  assert.match(told[0], /now 1000000 shares are paid \d+/);
+  // Only the later and the earlier state are told, never a mixture.
+  assert.deepEqual([...new Set(told)].sort(), [...new Set([told[0], told.at(-1)])].sort());
+});
+
+test('what a holder gets for all shares is computed from the shares of the same answer', async () => {
+  const outcomes = {
+    sell: {graduated: false, set: (accounts, selected) => accounts.get(selected.curve).data.writeBigUInt64LE(5_000_000n, 200)},
+    redeem: {graduated: true, set: (accounts, selected) => {
+      accounts.get(selected.market).data[4] = 2;
+      accounts.get(selected.maker).data.writeBigUInt64LE(10_000_000n, 104);
+    }},
+    'request-redeem': {graduated: true, set: (accounts, selected) => accounts.get(selected.maker).data.writeBigUInt64LE(100_000_000n, 104)},
+    'request-redeem with a position': {graduated: true, set: (accounts, selected) => fundPosition(accounts, selected, 200n, 1_000n)},
+  };
+  for (const [name, {graduated, set}] of Object.entries(outcomes)) {
+    const command = name.split(' ')[0];
+    const told = [];
+    for (let from = 0; from <= ANSWERS; from += 1) {
+      const {accounts, markets: [selected], node} = world({graduated, supply: 1_000_000n});
+      set(accounts, selected);
+      const large = new Map([doubled(accounts, selected.shareMint, [36]), doubled(accounts, selected.userShares, [64])]);
+      if (!graduated) {
+        large.set(...doubled(accounts, selected.curve, [200]));
+        large.get(selected.curve).data.writeBigUInt64LE(accounts.get(selected.curve).data.readBigUInt64LE(192) - 1_000_000n, 192);
+      }
+      moves(node, large, from);
+      const args = command === 'request-redeem' ? {slippage: '100', nonce: 8} : {};
+      told.push(await transaction({...COIN, terms: selected.terms, epoch: selected.epoch}, node, WALLET, command, args)
+        .then(({summary}) => [summary.at(-1).shares, summary.at(-1).atCurrentMark.paymentUsdcBaseUnits].join(), error => error.message));
+    }
+    assert.match(told[0], command === 'request-redeem' ? /^2000000,[1-9]/ : /now 2000000 shares/, name);
+    assert.match(told.at(-1), command === 'request-redeem' ? /^1000000,[1-9]/ : /now 1000000 shares/, name);
+    assert.deepEqual([...new Set(told)].sort(), [told[0], told.at(-1)].sort(), name);
+  }
+});
+
+test('a summary tells the request that its own reading showed, or the command stops', async () => {
+  // Every field of a request that says what it is for: another value is another request, although its number is the same.
+  const others = {kind: [9, 0n, 1], flags: [10, 0n, 1], amount: [144, 300n], 'least payment': [152, 7n], 'slot of filing': [160, 77n], 'largest loss': [200, 5n]};
+  for (const [command, state] of [['execute', 0], ['cancel', 0], ['collect', 3]]) {
+    for (const positioned of command === 'execute' ? [true, false] : [false]) {
+      for (const [field, change] of Object.entries(command === 'collect' ? {owed: [184, 9n]} : others)) {
+        // Read as chosen `shown` times, then as another; or another one in the simulation alone.
+        for (const shown of positioned ? [1, 2, 'simulation'] : command === 'execute' ? [1, 2] : [1]) {
+          const {accounts, markets: [selected], node} = world({graduated: true, supply: 1_000_000n});
+          if (positioned) fundPosition(accounts, selected, 200n, 1_000n);
+          pendingRequest(accounts, selected);
+          accounts.set(ata(SITE.quoteMint), record(SOL_TOKEN_PROGRAM, 165, '', [[0, SITE.quoteMint], [32, WALLET]], [[108, 1, 1]]));
+          const at = pda(SITE.wrapper, 'lprq', keyBytes(selected.pool), keyBytes(WALLET), le(8, 4));
+          const {owner, data} = accounts.get(at);
+          data[11] = state;
+          const other = Buffer.from(data);
+          le(change[1], change[2] ?? 8).copy(other, change[0]);
+          let reads = 0;
+          const {load, simulate} = node;
+          node.load = async keys => {
+            const late = keys.includes(at) && shown !== 'simulation' && reads++ >= shown;
+            return (await load(keys)).map((found, i) => (late && keys[i] === at ? {owner, data: other} : found));
+          };
+          node.simulate = async (instructions, wallet, addresses = []) => {
+            const answer = await simulate(instructions, wallet, addresses);
+            const late = shown === 'simulation' || reads >= shown;
+            return {...answer, accounts: answer.accounts.map((found, i) => (late && addresses[i] === at ? other : found))};
+          };
+          await assert.rejects(transaction(COIN, node, WALLET, command, {market: selected.market, nonce: 8}),
+            /request 8, which this command began with, is gone/, `${command} ${positioned} ${field} ${shown}`);
+        }
+      }
+    }
+  }
+});
+
+test('the part of a close that the pool takes is told only from the position that the same simulation starts with', async () => {
+  for (const [asserted, message] of [[null, /the pool takes 1 of these 100 contracts now/], [1450, /ask again/]]) {
+    const {markets: [selected], node} = world({graduated: true});
+    const simulate = node.simulate;
+    node.simulate = async (instructions, ...rest) => {
+      const first = instructions.findIndex(ix => ix.programId === SITE.wrapper && ix.data[0] === 17);
+      const trade = instructions.findIndex(ix => ix.programId === SITE.core && ix.data[0] === 23);
+      return asserted && first >= 0 && first < trade ? {code: asserted, accounts: []} : simulate(instructions, ...rest);
+    };
+    await assert.rejects(transaction(COIN, node, WALLET, 'close', {market: selected.market, portfolio: PORTFOLIO, limit: 1n}), message);
+  }
+});
+
+test('a position is told with the contracts and the mark of the state that its portfolio is told in', async () => {
+  const {accounts, markets: [selected], node} = world({graduated: true});
+  const simulate = node.simulate;
+  node.simulate = async (instructions, wallet, addresses) => {
+    const answer = await simulate(instructions, wallet, addresses);
+    if (!addresses.includes(PORTFOLIO)) return answer;
+    // Behind the refresh the mark is another one and half the contracts of the side are gone.
+    return {...answer, accounts: answer.accounts.map((data, i) => {
+      if (addresses[i] !== selected.market) return data;
+      const then = Buffer.from(data);
+      then.writeBigUInt64LE(3_000_000n, 280);
+      for (const at of [320, 328]) then.writeBigUInt64LE(50n, at);
+      return then;
+    })};
+  };
+  const site = {...COIN, terms: selected.terms, epoch: selected.epoch};
+  const row = (await holdings(site, node, WALLET)).find(found => found.holding === 'position' && found.market === selected.market);
+  assert.deepEqual([row.markPrice, row.amount], [3_000_000n, 50n]);
+});
+
+test('figures beside a request say when anybody but its owner has to wait for a nearer price', async () => {
+  for (const [lookPrice, waits] of [[2_500_000n, false], [25_000_000n, true]]) {
+    const {accounts, markets: [selected], node} = world({graduated: true});
+    fundPosition(accounts, selected, 200n, 1_000n);
+    accounts.get(selected.maker).data[137] = 1;
+    accounts.get(selected.price).data.writeBigUInt64LE(lookPrice, 216);
+    const {summary} = await transaction(COIN, node, WALLET, 'request-deposit', {market: selected.market, nonce: 8, amount: 1_000_000n, slippage: '100'});
+    const told = summary.at(-1).atCurrentMark.othersWait;
+    if (waits) assert.match(told, /too far from the mark for anybody but the owner.*its owner can execute it now/); else assert.equal(told, undefined);
+    assert.match(summary.at(-1).waiting, /near the mark; its owner can at any price within those limits/);
+  }
 });

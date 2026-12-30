@@ -5,7 +5,7 @@ import {BOUNDARY} from '../model/redeem.mjs';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {SYSTEM_PROGRAM as ZERO_KEY} from './addresses.mjs';
-import {REDEEM_FLAGS, afterClaim, asFound, freeQuote, poolReserve, givenUp, lastShares, markAfterStep, markSteps, positionValue, redemptionLimits, redemptionOutcome, resolvedRedemption, settledFees} from './pool-values.mjs';
+import {REDEEM_FLAGS, afterClaim, asFound, freeQuote, poolReserve, givenUp, lastShares, lookMoves, markAfterStep, markSteps, positionValue, redemptionLimits, redemptionOutcome, resolvedRedemption, settledFees} from './pool-values.mjs';
 import {policyConstants} from '../sources/policy/commitment.mjs';
 
 test('a sum above 64 bits is not told as part of the buffer', () => {
@@ -125,17 +125,18 @@ test('a redemption is what the reference model says', () => {
   assert.equal(BigInt(reserveBps), BigInt(Object.fromEntries(policyConstants()).LP_RESERVE_POSITION_BPS));
   for (const found of cases) {
     const [capital, supply, contracts, mark, shares, minOut] = ['capital', 'supply', 'contracts', 'mark', 'shares', 'minOut'].map(name => BigInt(found[name]));
-    const own = {side: 1, rawBasis: contracts};
+    const own = {side: found.long ? 1 : 2, rawBasis: contracts};
     const [side, ceiling] = [BigInt(found.side), BigInt(found.ceiling)];
-    const market = {state: 'active', rawBasisLong: contracts, oiLong: contracts, oiShort: side, maxOi: ceiling, markPrice: mark};
+    const market = {state: 'active', rawBasisLong: contracts, oiLong: contracts, rawBasisShort: contracts, oiShort: contracts, maxOi: ceiling, markPrice: mark};
     const value = positionValue(market, contracts ? own : undefined);
-    const reserve = poolReserve({...market, oiLong: side}, value);
+    const reserve = poolReserve({...market, oiLong: side, oiShort: side}, value);
     const available = freeQuote({capital, equity: capital, margin: 0n, reserve});
     assert.equal(available, BigInt(found.expected.free), found.name);
-    const outcome = redemptionOutcome({total: supply, equity: capital, profit: 0n, buffer: 0n, available}, {shares, minOut, flags: found.flags, maxForfeit: 0n, byOwner: found.byOwner});
+    const moves = lookMoves(market, contracts ? own : undefined, {kind: 0, lookPrice: BigInt(found.look)});
+    const outcome = redemptionOutcome({total: supply, equity: capital, profit: 0n, buffer: 0n, available, moves}, {shares, minOut, flags: found.flags, maxForfeit: 0n, byOwner: found.byOwner});
     for (const name of ['burned', 'kept', 'gross', 'fee', 'pay']) assert.equal(outcome[name], BigInt(found.expected[name]), `${found.name}: ${name}`);
     assert.equal(outcome.returned, found.expected.returned !== null, found.name);
-    assert.equal(outcome.returnReason !== undefined, found.expected.returned !== null || found.expected.waits, found.name);
+    assert.equal(outcome.returnReason !== undefined || (outcome.far && !found.byOwner), found.expected.returned !== null || found.expected.waits, found.name);
     assert.equal(outcome.waits, found.expected.waits, found.name);
   }
 });
