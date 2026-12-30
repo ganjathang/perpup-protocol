@@ -228,7 +228,7 @@ theorem init_binds (d : Attempt entry 0 7) (ok : d.ok) : ∃ b p x,
   refine ⟨b, p, x, fresh, kind, pool, look, fits, data, single, ?_⟩
   rw [data]
   have names := init_names_with (dataOf d 0) a.size d.c.slot d.c.unixTimestamp b x kind pool.mint pool.poolA none
-    (.inl rfl) (pool.sides.elim (fun h => .inl h.1) fun h => .inr (.inl h.1))
+    (.inl rfl) (pool.sides.flagged.imp_right .inl)
   rw [show withVenues b.unitByte b.venue b.hopVenue = withVenues b.unitByte b.venue 0 by rw [single]] at names
   exact names
 
@@ -245,16 +245,14 @@ theorem initHop_new (d : Attempt entry 1 11) (b : Bound) (p q : PoolSeen) (new :
   obtain ⟨_, fits, computed⟩ := Scalar.eval_ok_bind.mp computed
   exact ⟨x, look, Scalar.eval_ok_require.mp fits, (Except.ok.inj computed).symm, data⟩
 
-theorem hop_flags {c0 c1 e0 e1 : Pubkey} {d0 d1 f0 f1 : UInt64} {base quote sol usdc : Pubkey}
-    {first dec quoteDec hop solDec usdcDec : UInt64} {flags : UInt64}
-    (one : Pair c0 c1 d0 d1 base quote first dec quoteDec) (two : Pair e0 e1 f0 f1 sol usdc hop solDec usdcDec)
+theorem hop_flags {first hop flags : UInt64} (one : first = 0 ∨ first = 1) (two : hop = 0 ∨ hop = 1)
     (is : flags = first ||| (hop <<< 1)) : flags = 0 ∨ flags = 1 ∨ flags = 2 ∨ flags = 3 := by
   rw [is]
   rcases one with h | h
   all_goals
     rcases two with k | k
     all_goals
-      rw [h.1, k.1]
+      rw [h, k]
       decide
 
 /-- `InitHop`: the same for two pools, the first of the base mint and wSOL, the second of wSOL and USDC. -/
@@ -272,7 +270,7 @@ theorem initHop_binds (d : Attempt entry 1 11) (ok : d.ok) : ∃ b p q x first h
   have fresh := fresh_of (i := 0) (a.specs _ fresh_)
   obtain ⟨first, hop, pool, hopPool, hopSides, flags, kind, second, notUsdc, notSol⟩ := readInitHop_ok a.read
   obtain ⟨x, look, fits, rfl, data⟩ := initHop_new d b p q new a
-  have few := hop_flags pool.sides hopSides flags
+  have few := hop_flags pool.sides.flagged hopSides.flagged flags
   refine ⟨b, p, q, x, first, hop, fresh, kind, pool, hopPool, hopSides, flags, notUsdc, notSol, look,
     fits, data, ?_⟩
   rw [data]
@@ -519,13 +517,13 @@ theorem call_leaves {op : UInt8} (known : op ≤ 5) (d : Attempt entry op (other
     obtain ⟨b, p, x, fresh, kind, pool, _, fits, data, _⟩ := init_binds d ok
     refine leaves a ?_ k
     rw [data]
-    exact .opened _ _ a.size fresh.2 (.inl kind) (pool.sides.elim (fun h => .inl h.1) fun h => .inr (.inl h.1))
+    exact .opened _ _ a.size fresh.2 (.inl kind) (pool.sides.flagged.imp_right .inl)
       pool.exponent pool.asked.fit fits
   · obtain ⟨_, _, a⟩ := initHop_accepted d ok
     obtain ⟨b, p, q, x, first, hop, fresh, kind, pool, _, hopSides, flags, _, _, _, fits, data, _⟩ := initHop_binds d ok
     refine leaves a ?_ k
     rw [data]
-    exact .opened _ _ a.size fresh.2 (.inr kind) (hop_flags pool.sides hopSides flags) pool.exponent pool.asked.fit
+    exact .opened _ _ a.size fresh.2 (.inr kind) (hop_flags pool.sides.flagged hopSides.flagged flags) pool.exponent pool.asked.fit
       fits
   · obtain ⟨p, x, r, most, low, high, h⟩ := refresh_did d ok
     refine leaves h.changes ?_ k
@@ -689,5 +687,36 @@ theorem shared_not_read (time : UInt64) (x : Query.Inputs (Fin 6)) (key : Pubkey
 theorem sharedHop_not_read (time : UInt64) (x : Query.Inputs (Fin 10)) (key : Pubkey) (acct : ChainAcct)
     (writable signer : Bool) :
     (readRefreshHop time).eval (withAccount x 9 key acct writable signer) = (readRefreshHop time).eval x := rfl
+
+theorem bind_same {α β ε : Type} {a b : Except ε α} {f g : α → Except ε β} (first : a = b)
+    (then_ : ∀ v, a = .ok v → f v = g v) : (a >>= f) = (b >>= g) := by
+  subst first
+  cases a with
+  | error => rfl
+  | ok v => exact then_ v rfl
+
+/-- **A Whirlpool's fourth place is not read by a `Refresh`**: where the price account names a Whirlpool as its first
+pool, whatever account stands in that place, the look reads the same of the price account and the pool. -/
+theorem whirlpool_fourth_not_read (time : UInt64) (x : Query.Inputs (Fin 6)) (key : Pubkey) (acct : ChainAcct)
+    (writable signer : Bool) (whirl : venueIn (byteArrayReadU64 (x.acct 0).data 232) Venue.first = Venue.whirlpool) :
+    (readRefresh time).eval (withAccount x 4 key acct writable signer) = (readRefresh time).eval x := by
+  have shape : ∀ y : Query.Inputs (Fin 6), (readRefresh time).eval y =
+      ((kindIs (n := 5) (l := 1) kindPool).eval y >>= fun _ =>
+      (Query.same (l := 1) (.account 1) (.field 0 Off.sourceA)).eval y >>= fun named =>
+      (Query.check (ι := Fin 6) (l := 1) named errPool).eval y >>= fun _ =>
+      (Query.word (ι := Fin 6) (l := 1) 0 Venue.word).eval y >>= fun venues =>
+      (readVenue (l := 1) (venueIn venues Venue.first) 1 2 3 4 time).eval y >>= fun p =>
+      (readState (n := 5) (l := 1)).eval y >>= fun state => .ok (state, p)) := fun _ => rfl
+  rw [shape, shape]
+  refine bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun _ _ => bind_same rfl fun venues read =>
+    bind_same ?_ fun _ _ => rfl
+  have word : venues = byteArrayReadU64 (x.acct 0).data 232 := by
+    have : (withAccount x 4 key acct writable signer).acct 0 = x.acct 0 := rfl
+    rw [show (byteArrayReadU64 (x.acct 0).data 232) =
+      byteArrayReadU64 ((withAccount x 4 key acct writable signer).acct 0).data 232 by rw [this]]
+    exact (Except.ok.inj read).symm
+  subst word
+  rw [whirl]
+  rfl
 
 end PerpUpG0004.PriceBound

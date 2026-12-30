@@ -616,7 +616,7 @@ theorem bin_refused {hi lo : UInt64} (outside : stored hi lo < 2) : (ratioOfBin 
 /-! ### In the look -/
 
 /-- The ratio where the two reserves of a pool stand, with no LP count. -/
-def seen (r : Ratio) : PoolSeen := ⟨r.first, r.second, 0, 0⟩
+def seen (r : Ratio) : PoolSeen := ⟨r.first, r.second, 0, 0, 0, 0⟩
 
 /-- `quote / base` is within `2^-51` of `num / den`, on either side. An exact ratio, such as that of two reserves, is
 within it as well. -/

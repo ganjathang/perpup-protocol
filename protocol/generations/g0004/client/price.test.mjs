@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {COMPUTE_BUDGET_PROGRAM, TOKEN_PROGRAM} from './addresses.mjs';
 import {pack} from './bytes.mjs';
-import {VENUE, filled, initPrice, poolAccounts, refreshPrice} from './instructions/price.mjs';
+import {VENUE, filled, initPrice, openingAccount, poolAccounts, refreshPrice} from './instructions/price.mjs';
 import {priceSource} from './price-steps.mjs';
 
 const fixtures = JSON.parse(readFileSync(new URL('../harness/fixtures/price_accounts.json', import.meta.url)));
@@ -62,4 +62,25 @@ test('a price record is looked at through the venues that it names', async () =>
   assert.equal(instruction.data.toString('hex'), '03');
   record[233] = VENUE.raydiumV4;
   assert.equal((await priceSource(node, PRICE)).instruction, null);
+});
+
+test('a Whirlpool takes its vaults, a filler in the fourth place, and at Init its Oracle there', () => {
+  const pool = name => ({address: fixtures[`whirl.${name}`].address, venue: VENUE.whirlpool,
+    data: Buffer.from(fixtures[`whirl.${name}`].data, 'hex')});
+  const at = name => fixtures[`whirl.${name}`].address;
+  const sol = pool('solusdc');
+  assert.deepEqual(poolAccounts(sol), [sol.address, at('solusdc.vaultA'), at('solusdc.vaultB'), null]);
+  assert.equal(openingAccount(sol), null);
+  const trump = pool('trump');
+  assert.equal(openingAccount(trump), at('trump.oracle'));
+  assert.equal(poolAccounts(trump)[3], null);
+  const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5,
+    confCapBps: 500};
+  const [price, priceProgram] = [PRICE, PROGRAM];
+  const init = initPrice({priceProgram, price, pool: trump, baseMint: at('trump.mintA'), unit: 0, sampling});
+  assert.equal(init.keys[4].pubkey, at('trump.oracle'));
+  const refresh = refreshPrice({priceProgram, price, pool: trump, hop: sol});
+  assert.equal(refresh.keys.length, 10);
+  assert.equal(new Set(refresh.keys.map(meta => meta.pubkey)).size, 10);
+  assert.ok(!refresh.keys.some(meta => meta.pubkey === at('trump.oracle')));
 });

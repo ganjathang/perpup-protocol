@@ -30,6 +30,9 @@ def RAYDIUM_CPMM : Pubkey := ⟨0x5259294f8b5a2aa9, 0x955bfd93aa502584, 0x930c92
 /-- Token-2022, `TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb`. -/
 def TOKEN_2022 : Pubkey := ⟨0xde8f75eee1f6dd06, 0xdacd6ce4bc5d4218, 0x270db9834dfc1ab6, 0xfc8ba1d828f9bdfe⟩
 
+/-- Orca Whirlpool, `whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc`. -/
+def WHIRLPOOL : Pubkey := ⟨0x5390908e5f68030e, 0x6aa7f5661c1258e4, 0xf8821ca16a70c7ed, 0xa979782b8f2a95aa⟩
+
 /-! ### The Pyth sources: mint, feed id and push account belong together, and only these are served -/
 
 /-- `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`. -/

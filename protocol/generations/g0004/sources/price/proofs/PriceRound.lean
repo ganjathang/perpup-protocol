@@ -121,13 +121,15 @@ theorem burned_is {p : PoolSeen} {b : UInt64} (h : (burned p).eval = .ok b) :
 /-- The two sides of a pool, by the flag of its base: the base's reserve and the quote's. -/
 def baseOf (p : PoolSeen) (onPc : Bool) : UInt64 := pick onPc p.pc p.coin
 def quoteOf (p : PoolSeen) (onPc : Bool) : UInt64 := pick onPc p.coin p.pc
+/-- What the vaults hold of the quote's side. -/
+def quoteHeld (p : PoolSeen) (onPc : Bool) : UInt64 := pick onPc p.coinHeld p.pcHeld
 
 /-- **One pool.** The price is `quote × 10^exp / base` rounded down, with the exponent of `exponent_is`; the reserve is
-the quote's, as it is; the burned share is that of `burned_is`. -/
+what the vaults hold of the quote; the burned share is that of `burned_is`. -/
 theorem look_pool_is {p : PoolSeen} {flags exp : UInt64} {x : Looked} (h : (lookPool p flags exp).eval = .ok x)
     (small : exp.toNat ≤ 19) :
     x.spot.toNat = (quoteOf p (flags &&& 1 != 0)).toNat * 10 ^ exp.toNat / (baseOf p (flags &&& 1 != 0)).toNat ∧
-    x.reserve = quoteOf p (flags &&& 1 != 0) ∧ x.hopReserve = 0 ∧ (burned p).eval = .ok x.burnedBps := by
+    x.reserve = quoteHeld p (flags &&& 1 != 0) ∧ x.hopReserve = 0 ∧ (burned p).eval = .ok x.burnedBps := by
   unfold lookPool at h
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨spot, price, burnt, share_, rfl⟩ := h
@@ -150,7 +152,7 @@ theorem two_floors {a b c d q z : Nat} (above : 0 < b) (low : q * b ≤ a) (up :
 
 /-- **Two pools.** The base's price in wSOL is rounded down, and that times the hop's price once more, so the result is
 never above the exact quotient, and below it by less than `1 + usdc / sol`. The
-first pool's reserve is its wSOL at the hop's price, rounded down; the hop's is its USDC. The low 16 bits of the shares
+first pool's reserve is what its vault holds of wSOL at the hop's price, rounded down; the hop's is what it holds of USDC. The low 16 bits of the shares
 are the first pool's and the next 16 the hop's. -/
 theorem look_hop_is {p q : PoolSeen} {flags exp : UInt64} {x : Looked} (h : (lookHop p q flags exp).eval = .ok x)
     (small : exp.toNat ≤ 19) :
@@ -161,7 +163,8 @@ theorem look_hop_is {p q : PoolSeen} {flags exp : UInt64} {x : Looked} (h : (loo
     x.spot.toNat = inSol * 10 ^ exp.toNat / base * usdc / sol ∧
     x.spot.toNat * (sol * base) ≤ inSol * 10 ^ exp.toNat * usdc ∧
     inSol * 10 ^ exp.toNat * usdc < (x.spot.toNat + 1) * (sol * base) + usdc * base ∧
-    x.reserve.toNat = inSol * usdc / sol ∧ x.hopReserve = quoteOf q (flags &&& 2 != 0) ∧
+    x.reserve.toNat = (quoteHeld p (flags &&& 1 != 0)).toNat * usdc / sol ∧
+    x.hopReserve = quoteHeld q (flags &&& 2 != 0) ∧
     ∃ a b, (burned p).eval = .ok a ∧ (burned q).eval = .ok b ∧ x.burnedBps = a ||| (b <<< 16) := by
   unfold lookHop at h
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h

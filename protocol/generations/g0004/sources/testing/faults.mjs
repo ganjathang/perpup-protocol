@@ -87,6 +87,9 @@ export const FAULTS = {
   cpmm_status: inPrice(['status &&& Cpmm.noSwap == 0 && time >= openTime', 'time >= openTime']),
   cpmm_vault: inPrice(['Query.check (← Query.same (.account coinVault) (.field pool Cpmm.vault0)) errVault', 'Query.check true errVault']),
   cpmm_hop_venue: inPrice(['readVenue (venueIn venues Venue.second) 5 6 7 8 time', 'readVenue (venueIn venues Venue.first) 5 6 7 8 time']),
+  whirl_oracle: inPrice(['Query.check ((← Query.word oracle Whirl.oracleEnabled) <= time) errStatus', 'Query.check true errStatus']),
+  whirl_vault: inPrice(['Query.check (← Query.same (.account vault) (.field pool key)) errVault', 'Query.check true errVault']),
+  whirl_owed: inPrice(['(← Query.word pool Whirl.owedB)', '0']),
 };
 
 export const fileOf = name => FAULTS[name].module ?? 'Graduate';

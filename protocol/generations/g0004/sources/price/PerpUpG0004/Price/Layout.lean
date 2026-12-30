@@ -110,7 +110,33 @@ namespace Venue
   abbrev depth : UInt64 := 24
   abbrev raydiumV4 : UInt64 := 0
   abbrev raydiumCpmm : UInt64 := 1
+  abbrev whirlpool : UInt64 := 2
 end Venue
+
+/-! ### Fields of an Orca Whirlpool (`Whirlpool`, 653 bytes, packed) and of its `Oracle`
+
+From `programs/whirlpool/src/state/whirlpool.rs` and `oracle.rs` of `orca-so/whirlpools`. -/
+namespace Whirl
+  abbrev size      : UInt64 := 653
+  /-- `account:Whirlpool`, the first eight bytes. -/
+  abbrev discriminator : UInt64 := 0x096380e10cd1953f
+  abbrev spacing   : UInt64 := 41
+  /-- Equal to the tick spacing for a pool with fixed fees, which has no `Oracle`. -/
+  abbrev tierSeed  : UInt64 := 43
+  abbrev liquidity : UInt64 := 49
+  abbrev root      : UInt64 := 65
+  abbrev owedA     : UInt64 := 85
+  abbrev owedB     : UInt64 := 93
+  abbrev mintA     : UInt64 := 101
+  abbrev vaultA    : UInt64 := 133
+  abbrev mintB     : UInt64 := 181
+  abbrev vaultB    : UInt64 := 213
+  abbrev oracleSize : UInt64 := 254
+  /-- `account:Oracle`. -/
+  abbrev oracleDiscriminator : UInt64 := 0xf4e5b38cb383c28b
+  abbrev oraclePool : UInt64 := 8
+  abbrev oracleEnabled : UInt64 := 40
+end Whirl
 
 /-- The word of the unit with the two venues. With both 0 it is the unit's byte. -/
 @[inline] def withVenues (unit first second : UInt64) : UInt64 :=

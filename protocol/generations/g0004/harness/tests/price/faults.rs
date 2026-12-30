@@ -49,4 +49,29 @@ fn faulty_readers_are_caught() {
     w.rest();
     assert!(w.refresh(price, &pool, Some(&hop)).is_err());
     caught("cpmm_hop_venue");
+
+    // the Oracle's time not asked: a pool that is not yet open is read
+    let mut w = changed_build("whirl_oracle");
+    let pool = w.whirl("trump", solana_address::Address::new_unique());
+    w.change(pool.lp_mint, |a| set(&mut a.data, 40, u64::MAX));
+    w.init(&pool, 0, WORKING).unwrap();
+    caught("whirl_oracle");
+
+    // a vault not asked: another account of the same mint gives the reserve
+    let mut w = changed_build("whirl_vault");
+    let pool = w.whirl("solusdc", solana_address::Address::new_unique());
+    let other = Pool { pc_vault: solana_address::Address::new_unique(), ..pool };
+    w.vault(other.pc_vault, pool.pc_mint, 7);
+    let price = w.init(&other, 0, WORKING).unwrap();
+    assert!(w.seen(price).reserve <= 7);
+    caught("whirl_vault");
+
+    // the protocol's fees left in the reserve
+    let mut w = changed_build("whirl_owed");
+    let pool = w.whirl("solusdc", solana_address::Address::new_unique());
+    let held = word(&w.data(pool.pc_vault), 64);
+    w.change(pool.pool, |a| set(&mut a.data, 93, 1_000_000));
+    let price = w.init(&pool, 0, WORKING).unwrap();
+    assert_eq!(w.seen(price).reserve, held);
+    caught("whirl_owed");
 }

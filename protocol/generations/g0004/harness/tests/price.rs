@@ -17,6 +17,7 @@ mod price {
     mod pyth;
     mod replay;
     mod rules;
+    mod whirl;
 }
 
 include!("price/faults.rs");

@@ -62,6 +62,8 @@ impl Reserves {
 /// The venue tags of the program (`Layout.lean`); the price account keeps them at 233 and 234.
 pub const V4: u8 = 0;
 pub const RAYDIUM_CPMM: u8 = 1;
+pub const ORCA_WHIRLPOOL: u8 = 2;
+pub const WHIRLPOOL: Address = Address::from_str_const("whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc");
 
 /// The first eight bytes of a CPMM pool, `account:PoolState`.
 pub const POOL_STATE: [u8; 8] = [0xf7, 0xed, 0xe3, 0xf5, 0xd7, 0xc3, 0xde, 0x46];
@@ -429,6 +431,23 @@ impl World {
         Pool {
             pool: at, coin_vault: key(72), pc_vault: key(104), lp_mint: key(136), coin_mint: key(168),
             pc_mint: key(200), venue: RAYDIUM_CPMM,
+        }
+    }
+
+    /// The Whirlpool `whirl.<name>` of the fixtures, loaded, with its vaults, mints and, where it has one, its
+    /// `Oracle`. `coin` and `pc` are its sides A and B. Its fourth place is not read: `filler` stands there, or the
+    /// `Oracle`, which `Init` asks for.
+    pub fn whirl(&mut self, name: &str, filler: Address) -> Pool {
+        let prefix = format!("whirl.{name}");
+        self.load(&[&prefix]);
+        let all = fixture("price_accounts.json");
+        let at: Address = all[&prefix]["address"].as_str().unwrap().parse().unwrap();
+        let oracle = all[format!("{prefix}.oracle")]["address"].as_str().map(|a| a.parse().unwrap());
+        let data = self.data(at);
+        let key = |off: usize| Address::try_from(&data[off..off + 32]).unwrap();
+        Pool {
+            pool: at, coin_vault: key(133), pc_vault: key(213), lp_mint: oracle.unwrap_or(filler), coin_mint: key(101),
+            pc_mint: key(181), venue: ORCA_WHIRLPOOL,
         }
     }
 

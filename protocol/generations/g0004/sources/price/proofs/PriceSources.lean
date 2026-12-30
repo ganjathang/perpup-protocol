@@ -43,14 +43,16 @@ structure PoolIs {n : Nat} (x : Inputs (Fin n)) (pool coinVault pcVault lpMint :
   pcAbove : byteArrayReadU64 (x.acct pool).data 200 < byteArrayReadU64 (x.acct pcVault).data 64
   seen : p = ⟨byteArrayReadU64 (x.acct coinVault).data 64 - byteArrayReadU64 (x.acct pool).data 192,
     byteArrayReadU64 (x.acct pcVault).data 64 - byteArrayReadU64 (x.acct pool).data 200,
-    byteArrayReadU64 (x.acct pool).data 720, byteArrayReadU64 (x.acct lpMint).data 36⟩
+    byteArrayReadU64 (x.acct pool).data 720, byteArrayReadU64 (x.acct lpMint).data 36,
+    byteArrayReadU64 (x.acct coinVault).data 64 - byteArrayReadU64 (x.acct pool).data 192,
+    byteArrayReadU64 (x.acct pcVault).data 64 - byteArrayReadU64 (x.acct pool).data 200⟩
 
 theorem readPool_ok {n l : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpMint : Fin n} {time : UInt64}
     {p : PoolSeen} (h : (readPool (l := l) pool coinVault pcVault lpMint time).eval x = .ok p) :
     PoolIs x pool coinVault pcVault lpMint time p := by
-  unfold readPool at h
+  unfold readPool readLp at h
   query_ok [keyEqConst, Query.size] at h
-  obtain ⟨h1, s1, s2, s3, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, ⟨h14, h15⟩, h16⟩ := h
+  obtain ⟨h1, s1, s2, s3, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, ⟨h11, h12, _, h13, rfl⟩, ⟨h14, h15⟩, h16⟩ := h
   exact ⟨h1, s1, s2, s3, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16.symm⟩
 
 /-- A token account or mint of exactly `base` bytes, or a longer one of Token-2022 whose byte 165 names it as
@@ -102,32 +104,79 @@ structure CpmmIs {n : Nat} (x : Inputs (Fin n)) (pool coinVault pcVault lpMint :
       (byteArrayReadU64 (x.acct pool).data 357) (byteArrayReadU64 (x.acct pool).data 397),
     netOf (byteArrayReadU64 (x.acct pcVault).data 64) (byteArrayReadU64 (x.acct pool).data 349)
       (byteArrayReadU64 (x.acct pool).data 365) (byteArrayReadU64 (x.acct pool).data 405),
-    byteArrayReadU64 (x.acct pool).data 333, byteArrayReadU64 (x.acct lpMint).data 36⟩
+    byteArrayReadU64 (x.acct pool).data 333, byteArrayReadU64 (x.acct lpMint).data 36,
+    netOf (byteArrayReadU64 (x.acct coinVault).data 64) (byteArrayReadU64 (x.acct pool).data 341)
+      (byteArrayReadU64 (x.acct pool).data 357) (byteArrayReadU64 (x.acct pool).data 397),
+    netOf (byteArrayReadU64 (x.acct pcVault).data 64) (byteArrayReadU64 (x.acct pool).data 349)
+      (byteArrayReadU64 (x.acct pool).data 365) (byteArrayReadU64 (x.acct pool).data 405)⟩
 
 theorem readCpmm_ok {n l : Nat} {x : Inputs (Fin n)} {pool coinVault pcVault lpMint : Fin n} {time : UInt64}
     {p : PoolSeen} (h : (readCpmm (l := l) pool coinVault pcVault lpMint time).eval x = .ok p) :
     CpmmIs x pool coinVault pcVault lpMint time p := by
-  unfold readCpmm at h
+  unfold readCpmm readLp at h
   query_ok [keyEqConst, Query.size] at h
-  obtain ⟨h1, s1, d, ⟨st, op⟩, k1, k2, o1, o2, t1, t2, h3, h4, v1, v2, m1, m2, lk, lo, ls, ⟨c1, c2⟩, same⟩ := h
+  obtain ⟨h1, s1, d, ⟨st, op⟩, k1, k2, o1, o2, t1, t2, h3, h4, v1, v2, m1, m2, _, ⟨lk, lo, _, ls, rfl⟩, ⟨c1, c2⟩,
+    same⟩ := h
   exact ⟨h1, s1, d, st, op, k1, k2, o1, o2, t1, t2, v1, v2, checkShape_ok h3, checkShape_ok h4, m1, m2, lk, lo, ls,
     c1, c2, same.symm⟩
+
+/-- A vault of a Whirlpool: the account that the pool names at `key`, an initialized token account, not frozen, of the
+mint that the pool names at `mint`. -/
+structure VaultIs {n : Nat} (x : Inputs (Fin n)) (pool vault : Fin n) (key mint : Nat) : Prop where
+  is : x.key vault = byteArrayReadPubkey (x.acct pool).data key
+  token : (x.acct vault).owner = Ids.TOKEN ∨ (x.acct vault).owner = Ids.TOKEN_2022
+  shape : Shaped x vault 165 2
+  state : byteArrayRead (x.acct vault).data 108 = 1
+  of : byteArrayReadPubkey (x.acct vault).data 0 = byteArrayReadPubkey (x.acct pool).data mint
+
+theorem checkVault_ok {n l : Nat} {x : Inputs (Fin n)} {pool vault : Fin n} {key mint : UInt64} {u : Unit}
+    (h : (checkVault (l := l) pool vault key mint).eval x = .ok u) : VaultIs x pool vault key.toNat mint.toNat := by
+  unfold checkVault at h
+  query_ok [keyEqConst, Query.size] at h
+  obtain ⟨is, token, shape, state, of⟩ := h
+  exact ⟨is, token, checkShape_ok shape, state, of⟩
+
+/-- The account at `pool` is an Orca Whirlpool with active liquidity, and the two vaults are its own. `p` is the ratio
+of its stored root (`Concentrated.ratioOfRoot`) with what the vaults hold less the protocol's fees. -/
+structure WhirlIs {n : Nat} (x : Inputs (Fin n)) (pool vaultA vaultB : Fin n) (p : PoolSeen) : Prop where
+  owner : (x.acct pool).owner = Ids.WHIRLPOOL
+  size : UInt64.ofNat (x.acct pool).data.size = 653
+  discriminator : byteArrayReadU64 (x.acct pool).data 0 = Whirl.discriminator
+  liquidity : byteArrayReadU64 (x.acct pool).data 49 ||| byteArrayReadU64 (x.acct pool).data 57 ≠ 0
+  a : VaultIs x pool vaultA 133 101
+  b : VaultIs x pool vaultB 213 181
+  seen : ∃ r, (Concentrated.ratioOfRoot (byteArrayReadU64 (x.acct pool).data 73)
+      (byteArrayReadU64 (x.acct pool).data 65)).eval = .ok r ∧
+    p = ⟨r.first, r.second, 0, 0,
+      heldOf (byteArrayReadU64 (x.acct vaultA).data 64) (byteArrayReadU64 (x.acct pool).data 85),
+      heldOf (byteArrayReadU64 (x.acct vaultB).data 64) (byteArrayReadU64 (x.acct pool).data 93)⟩
+
+theorem readWhirl_ok {n l : Nat} {x : Inputs (Fin n)} {pool vaultA vaultB : Fin n} {p : PoolSeen}
+    (h : (readWhirl (l := l) pool vaultA vaultB).eval x = .ok p) : WhirlIs x pool vaultA vaultB p := by
+  unfold readWhirl at h
+  query_ok [keyEqConst, Query.size] at h
+  obtain ⟨o, s, d, liquid, a, b, price, priced, rfl⟩ := h
+  exact ⟨o, s, d, liquid, checkVault_ok a, checkVault_ok b, price, priced, rfl⟩
 
 /-- The pool of a leg and its accounts, as the venue of the leg says. -/
 def LegIs {n : Nat} (x : Inputs (Fin n)) (venue : UInt64) (pool coinVault pcVault lpMint : Fin n) (time : UInt64)
     (p : PoolSeen) : Prop :=
   venue = Venue.raydiumV4 ∧ PoolIs x pool coinVault pcVault lpMint time p ∨
-  venue = Venue.raydiumCpmm ∧ CpmmIs x pool coinVault pcVault lpMint time p
+  venue = Venue.raydiumCpmm ∧ CpmmIs x pool coinVault pcVault lpMint time p ∨
+  venue = Venue.whirlpool ∧ WhirlIs x pool coinVault pcVault p
 
 theorem readVenue_ok {n l : Nat} {x : Inputs (Fin n)} {venue : UInt64} {pool coinVault pcVault lpMint : Fin n}
     {time : UInt64} {p : PoolSeen} (h : (readVenue (l := l) venue pool coinVault pcVault lpMint time).eval x = .ok p) :
     LegIs x venue pool coinVault pcVault lpMint time p := by
-  change (if (venue == Venue.raydiumV4) then _ else _ : Except _ PoolSeen) = _ at h
+  change (if (venue == Venue.raydiumV4) then _ else if (venue == Venue.raydiumCpmm) then _ else _ :
+    Except _ PoolSeen) = _ at h
   split at h
   · next is => exact .inl ⟨eq_of_beq is, readPool_ok h⟩
+  split at h
+  · next is => exact .inr (.inl ⟨eq_of_beq is, readCpmm_ok h⟩)
   · rw [Query.query_bind] at h
     obtain ⟨_, known, h⟩ := h
-    exact .inr ⟨eq_of_beq (Query.check_ok.mp known), readCpmm_ok h⟩
+    exact .inr (.inr ⟨eq_of_beq (Query.check_ok.mp known), readWhirl_ok h⟩)
 
 /-! ### `Refresh` and `RefreshHop` -/
 

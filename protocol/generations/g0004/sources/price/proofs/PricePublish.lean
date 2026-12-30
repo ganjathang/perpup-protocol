@@ -268,12 +268,12 @@ theorem opened_state {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (is :
   · obtain ⟨words, -, one⟩ := changes_one_account (op := 0) (by decide) d ok
     obtain ⟨b, p, x, blank, kind, pool, _, fits, data, _, names⟩ := init_binds d ok
     refine ⟨words, one, blank.2, ⟨names.size, names.marker⟩, by rw [names.kind]; decide, ?_⟩
-    exact counted one.size (.inl kind) (pool.sides.elim (fun h => .inl h.1) fun h => .inr (.inl h.1)) pool.exponent
+    exact counted one.size (.inl kind) (pool.sides.flagged.imp_right .inl) pool.exponent
       pool.asked.fit fits data
   · obtain ⟨words, -, one⟩ := changes_one_account (op := 1) (by decide) d ok
     obtain ⟨b, p, q, x, _, _, blank, kind, pool, _, sides, flags, _, _, _, fits, data, names⟩ := initHop_binds d ok
     refine ⟨words, one, blank.2, ⟨names.size, names.marker⟩, by rw [names.kind]; decide, ?_⟩
-    exact counted one.size (.inr kind) (hop_flags pool.sides sides flags) pool.exponent pool.asked.fit fits data
+    exact counted one.size (.inr kind) (hop_flags pool.sides.flagged sides.flagged flags) pool.exponent pool.asked.fit fits data
 
 theorem looked_one {op : UInt8} {n : Nat} (d : Attempt entry op (n + 1)) (is : op = 2 ∧ n = 5 ∨ op = 3 ∧ n = 9)
     (ok : d.ok) : ∃ words, ChangesOne d words := by

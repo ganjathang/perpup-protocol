@@ -7,17 +7,18 @@ layout that the Wrapper, the Adapter and the Verifier read in a price account of
 
 | Source | Price | `Init` | `Refresh` |
 | --- | --- | --- | --- |
-| One pool, quote USDC | reserves net of what the pool holds for others | 0 | 2 |
+| One pool, quote USDC | the ratio of the reserves net of what the pool holds for others, or the square of a stored root | 0 | 2 |
 | Two pools: coin / wSOL and wSOL / USDC | the product of the two | 1 | 3 |
 | The Pyth push account of SOL or of JUP, full verification | the published price, its publish time carried over | 4 | 5 |
 
-A pool is a Raydium AMM v4 or a Raydium CPMM pool, its **venue**: 0 or 1, one byte per pool in the price account (233
-and 234). `Init` takes it from the data (bytes 2 and 3; bytes 4 to 7 are 0), `Refresh` from the account. The two pools
+A pool is a Raydium AMM v4 pool, a Raydium CPMM pool or an Orca Whirlpool, its **venue**: 0, 1 or 2, one byte per
+pool in the price account (233 and 234). `Init` takes it from the data (bytes 2 and 3; bytes 4 to 7 are 0), `Refresh` from the account. The two pools
 of one source may differ in it. A venue only decides how a pool is read; everything after it is the same.
 
 **Accounts.** A pool takes four places, whatever its venue: the pool, two vaults and the LP mint. Behind them stands
-one shared place for an account that both pools of a source may need; neither venue read today does. A place that the
-venue does not use is not read, and the venues in the price account, not the caller, decide which those are. Its account
+one shared place for an account that both pools of a source may need; no venue read today does. A Whirlpool has no LP
+mint: its fourth place holds its `Oracle` at `Init`, if it has adaptive fees, and is not read otherwise. A place that
+is not used is not read, and the venues in the price account, not the caller, decide which those are. Its account
 may be any that the instruction does not name elsewhere; the client takes programs that the packet names anyway: the
 price program, then Compute Budget, then the Token program.
 
@@ -93,7 +94,7 @@ the spaced samples and 248 the slots that they cover, so that a page or a consum
 | 240, 280, 296 | gap, samples since the flag was lost, settled |
 | 216 | the price of the last look as the pools gave it, not capped, in the unit of the published price; for two pools the product. Written at every look, with 224; `Init` writes its first look's. 0 for Pyth |
 | 224 | the last look: `slot << 16` (the whole slot below 2^48), and its distance from `M` in basis points, rounded up, at most 65,535. Written at every look, unlike the gap (240), which is that of the last sample; the matcher's `CheckMark` asks for a look of its own slot. 0 for Pyth |
-| 256, 264 | net quote reserve in USDC millionths of the first pool and of the hop pool (0 with one pool) |
+| 256, 264 | what the vaults of the first pool and of the hop pool hold of the quote side, net of what is owed out of them, in USDC millionths (0 with one pool) |
 | 272, 274 | burned share of each pool's LP count in basis points: `(LP count - LP mint supply) / LP count` |
 
 Reserves and shares are written at every look. **They are spot values: a change of the pool inside one transaction
@@ -139,11 +140,28 @@ account or mint of Token-2022 must name its type at byte 165, a vault of SPL Tok
 mint is of the token program that the pool names for its side. An upgrade of the venue's program can change or end
 the price.
 
+## Orca Whirlpool, as read here
+
+From the public source (`orca-so/whirlpools`, `programs/whirlpool/src/state/whirlpool.rs` and `oracle.rs`) and Mainnet
+accounts (`harness/fixtures/price_accounts.json`, `whirl.*`):
+
+- `Whirlpool` is 653 bytes and begins with `account:Whirlpool`. It stores the square root of the price of the second
+  token (B) in the first (A), 64 binary places, at 65 (`sqrt_price`); its liquidity at 49; mints at 101 and 181, vaults
+  at 133 and 213, the protocol's fees owed at 85 and 93.
+- **Refused:** no active liquidity (49 is 0): a swap of nothing would move the root for nothing.
+- The reserve figures are the vaults less the protocol's fees. They say what stands in the pool, not what trades at this
+  price, and they hold liquidity providers' uncollected fees. The burned share is 0: positions are not LP tokens.
+- A pool whose fee tier (43) is not its tick spacing (41) has adaptive fees and an `Oracle`, which names the time from
+  which swaps are open. `Init` asks for it and refuses before that time; the time is written when the pool is made.
+- A vault is a token account of SPL Token or Token-2022. A base mint of Token-2022 is taken whatever its extensions:
+  the price is stored, not read from a vault.
+- An upgrade of Orca's program can change or end the price.
+
 ## Pools with concentrated liquidity: the arithmetic
 
 `Concentrated.lean` turns the price that such a pool stores into a ratio of two words, for the places of a pool's two
-reserves in `lookPool` and `lookHop`. **No instruction reads such a pool yet, and no part of the compiled program uses
-the file.**
+reserves in `lookPool` and `lookHop`. Today the Whirlpool reader uses `ratioOfRoot`; no other reader of such a pool is
+built.
 
 | Function | Stored value | Served | Exchanges |
 | --- | --- | --- | --- |
@@ -153,10 +171,10 @@ the file.**
 - Every other value is refused with error 1009.
 - The price is `second / first`, raw units of the second token for one of the first. From 1 up it is rounded down, below
   1 its inverse is; either is less than `2^-51` (4.4e-16) of it below the exact value.
-- **The two numbers are no amounts.** `reserve` and `hopReserve` of a look made from them say nothing and must be replaced
-  by a figure of the pool's liquidity. The LP count is 0, so the burned share is 0.
-- Both sides are below `2^54` for a price from `2^-52` to `2^52` (a bin: from 2^12 to 2^116 as stored), so the products of
-  `lookHop` fit a word while a wSOL unit is worth less than 1,024 USDC units, that is SOL below 1,024,000 USD.
+- **The two numbers are no amounts.** `reserve` and `hopReserve` of a look come from the vaults instead. The LP count
+  is 0, so the burned share is 0.
+- Both sides are below `2^54` for a price from `2^-52` to `2^52` (a bin: from 2^12 to 2^116 as stored). `lookHop`
+  divides a 128-bit product and refuses a quotient that does not fit a word, so nothing wraps (`look_hop_is`).
 - Compute, measured in the simulator on a certified test program with these two functions: `ratioOfRoot` at most 322 units
   from a price of 1 up and 435 below, `ratioOfBin` 282 and 381, the comparison of the result included.
 
@@ -208,7 +226,7 @@ or `RefreshHop` in a reached chain.
 | `init_binds`, `initHop_binds`, `initPyth_binds` | accepted | The new account signed and names the pools or the push account that were passed, the base mint, unit and parameters. A pool is one of the base mint and USDC, or base mint and wSOL with wSOL and USDC. Anybody may choose pool, unit and parameters within the limits: that a pool is deep or its price fair is not said |
 | `fixed_stays`, `names_stay` | reached chain, any later chain | An opened account is never closed, and its kind, sides, decimals, unit, parameters, mint and sources never change |
 | `refresh_from_init`, `refreshHop_from_init`, `refreshPyth_from_init` | an accepted `Init` of the source's kind in a reached chain, and later in the same history (`Later`), with any instructions in between, an accepted refresh of the same price account | The refresh was passed the very pool, both pools or push account that this `Init` was passed |
-| `refresh_did`, `refreshHop_did`, `refreshPyth_did` | accepted, in any chain | The pool or push account is the one that the price account names, owned by the venue's program or the Pyth receiver. An AMM v4 pool (`PoolIs`) is in status 6, or 7 from its open time, with vaults and LP mint of the Token program; a CPMM pool (`CpmmIs`) has swaps allowed and open, vaults of the program it names, SPL Token or Token-2022, and an LP mint of the Token program. Vaults and LP mint are those that the pool names, and the venue is the account's (`LegIs`). The keys are those of `Ids.lean`; that Raydium's program keeps its accounts as described [here](#raydium-amm-v4-as-read-here) is not part of it |
+| `refresh_did`, `refreshHop_did`, `refreshPyth_did` | accepted, in any chain | The pool or push account is the one that the price account names, owned by the venue's program or the Pyth receiver. An AMM v4 pool (`PoolIs`) is in status 6, or 7 from its open time, with vaults and LP mint of the Token program; a CPMM pool (`CpmmIs`) has swaps allowed and open, vaults of the program it names, SPL Token or Token-2022, and an LP mint of the Token program; a Whirlpool (`WhirlIs`) is of its size and kind, has active liquidity, and the price is `ratioOfRoot` of its stored root. Vaults and LP mint are those that the pool names, and the venue is the account's (`LegIs`). The keys are those of `Ids.lean`; that Raydium's program keeps its accounts as described [here](#raydium-amm-v4-as-read-here) is not part of it |
 | `reached_sound` | reached | Every account of the program is all zero or opened, and a pool's state is `Sound`: `M` and pending value within 10,000 to 10^12, parameters within the limits, no pending slot ahead of the chain's, nothing published before the seeding |
 | `mark_capped`, `mark_toward` | look | `M` moves by at most `capBps` of itself, rounded down, toward the sample's value and never past it, and only with a sample. `M` and a published price stay within 10,000 to 10^12. The cap is per sample: how far `M` goes over many samples is not limited by it |
 | `look_is` | look | A look starts the run again (more than `gapSlots`), or is a sample (`restSlots` and `restSeconds` rested), or waits, and then `M`, run and the pending look's slot and time stay. `restSeconds` may be 0, `restSlots` not (`interval_is_there`). The time is the cluster's clock |
@@ -218,10 +236,10 @@ or `RefreshHop` in a reached chain.
 | `has_past`, `past_counted` | any history `es` from a chain in which the program owned no account, a pool's price account at its end | `Past` lists the looks at the account among the instructions `es` that ran, in order, since the `Init` that opened it: every accepted refresh of it is in the list once, with its kind, and nothing else is. Such a list exists for every history, and run and seeding in the account are bounded by the counts in any such list |
 | `published_means` | the same history and list | Seeded: at some time `nInit` samples came in a row without a silence and without a cut by the cap. A run of `nMin`: at least so many samples since the last silence. A seeding outlasts a silence. Who sent the looks is not said |
 | `refresh_stores`, `refreshHop_stores` | accepted | 216 holds exactly the price that the look calculated from the very pools that the instruction was passed, and 224 the word of that look. Below slot 2^48 its upper bits are the slot of the call |
-| `readInit_ok`, `readInitHop_ok`, `checkNoDelegate_ok` | an accepted `Init` or `InitHop` | No entry of the base mint is a `PermanentDelegate`, and it has at most 8 (`NoDelegate`, over the entries as `mintEntries` reads them). Beside a CPMM pool the mint is of the token program that the pool names for its side (`OfSide`) |
-| `shared_not_read`, `sharedHop_not_read` | any accounts | What a `Refresh` reads of the price account and the pools, and whether it is refused there, is the same whatever account stands in the shared place |
+| `readInit_ok`, `readInitHop_ok`, `checkNoDelegate_ok` | an accepted `Init` or `InitHop` | Beside a CPMM pool no entry of the base mint is a `PermanentDelegate`, it has at most 8 (`NoDelegate`, over the entries as `mintEntries` reads them), and the mint is of the token program that the pool names for its side (`OfSide`). A Whirlpool with adaptive fees, as either pool, had its own `Oracle`, whose time had come (`Opened`, `readInitHop_opened`) |
+| `shared_not_read`, `sharedHop_not_read`, `whirlpool_fourth_not_read` | any accounts; the last where the account names a Whirlpool as its first pool | What a `Refresh` reads of the price account and the pools, and whether it is refused there, is the same whatever account stands in the shared place, or in a Whirlpool's fourth |
 | `venues_kept` | any unit byte and two venue bytes | A refresh takes from the word at 232 the venues that `Init` put there |
-| `reserves_are`, `cpmm_reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt (AMM v4) or less the three fees (CPMM), exactly. The burned share is rounded down and at most 10,000 |
+| `reserves_are`, `cpmm_reserves_are`, `burned_is` | accepted; the result of `burned` | Net reserves are vault less debt (AMM v4) or less the three fees (CPMM), exactly; a Whirlpool's held amounts are its vaults less the protocol's fees, 0 if those are more (`WhirlIs`). The burned share is rounded down and at most 10,000 |
 | `look_pool_is`, `look_hop_is` | the result of the function; the exponent, at most 19 (`exponent_of_state`) | Price and reserve as formulas, rounded down. With two pools the price is rounded down twice and lies less than `1 + usdc / sol` millionths below the exact quotient |
 | `pyth_is` | the result of `pythStep` | Price rounded down, confidence up, by the power of ten of `unit + 6 - places`. Publish time and slot are Pyth's. The publish time is not before the one stored, no older than `maxAge` and at most 30 seconds ahead of the clock. The slot is not after the chain's; it is not compared with the one stored. These are conditions of success: which updates are accepted is not said |
 | `confidence_is` | look | The confidence that `publication` names: this look's distance from the new `M`, raised to `confFloorBps`, then lowered to `confCapBps`, both of the new `M` and rounded down. A gap above the cap does not show in it |
