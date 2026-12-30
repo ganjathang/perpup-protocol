@@ -64,15 +64,15 @@ impl World {
         // `Init` in unit 1 with the compiled parameters
         let mut data = vec![0u8, 1, 0, 0, 0, 0, 0, 0];
         for value in PRICE_TIMING.iter().chain(&PRICE_COUNTS) { data.extend(value.to_le_bytes()); }
-        let accounts = vec![ws(rp.price), r(rp.pool), r(rp.coin_vault), r(rp.pc_vault), r(rp.lp_mint), r(mint)];
+        let accounts = vec![ws(rp.price), r(rp.pool), r(rp.coin_vault), r(rp.pc_vault), r(rp.lp_mint), r(feed()), r(mint)];
         let create = self.create_account(rp.price, PRICE_SIZE, feed());
         self.must(&[create, Instruction { program_id: feed(), data, accounts }], &[&account]);
         OPENED.with_borrow_mut(|opened| { opened.retain(|(m, u, _)| (*m, *u) != (mint, 1)); opened.push((mint, 1, rp.price)) });
         rp
     }
-    /// The price program's `Refresh`, which anyone sends.
+    /// The price program's `Refresh`, which anyone sends. Its fifth place is shared by the pools and filled by the program.
     fn ix_look(&self, rp: &RealPool) -> Instruction {
-        Instruction { program_id: feed(), data: vec![2], accounts: vec![w(rp.price), r(rp.pool), r(rp.coin_vault), r(rp.pc_vault), r(rp.lp_mint)] }
+        Instruction { program_id: feed(), data: vec![2], accounts: vec![w(rp.price), r(rp.pool), r(rp.coin_vault), r(rp.pc_vault), r(rp.lp_mint), r(feed())] }
     }
     /// `count` looks, each a full interval after the one before.
     #[track_caller]
