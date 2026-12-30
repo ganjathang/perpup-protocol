@@ -13,7 +13,7 @@ import {createTable, readTable, tableAddresses, tableAt, tableSize} from './clos
 import {recordPrice} from './instructions/adapter.mjs';
 import {PRICE_RECORD, priceSource} from './price-steps.mjs';
 import {AROUND_TRADE} from './portfolio-assert.mjs';
-import {CORE_INSOLVENT, liquidation, behindPrices, need, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, sourceSteps, unrefreshed, withdrawable, withPrices} from './refreshed.mjs';
+import {CORE_INSOLVENT, liquidation, behindPrices, need, ownPortfolio, portfolioAfter, portfolioOf, pricesFor, refresh, refusal, refreshed, unrefreshed, withdrawable, withPrices} from './refreshed.mjs';
 import {tokenAccountOf} from './site.mjs';
 
 function marketOf(found) {
@@ -82,45 +82,50 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
   const assert = (mask, values) => line.assert(pool, portfolio, mask, values);
   const without = (closed, worst) => [assert(AROUND_TRADE.before, before), ...trades(closed, worst),
     assert(AROUND_TRADE.after, {...expected, freeCapital: 0n})];
-  const tryAs = form => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set())], [portfolio, market],
-    [...check, ...fresh, ...form.body(new Set())], form.tables);
-  // The assertions stay while the packet holds them. Where it does not, a close that only reduces goes without them:
-  // the trade itself holds the quantity, the price limit and "only reduce". The market's lookup table is the last way.
-  let form = {body: without};
-  let tried = await tryAs(form);
+  // A close on a market priced from a pool carries the new look of that price: without it the matcher would price the
+  // close on an older state.
+  const source = check.length ? await priceSource(node, pool.price) : null;
+  const look = source && !source.pyth ? source.instruction : null;
+  const isLook = step => step.programId === look?.programId && step.keys[0].pubkey === pool.price;
+  // Two different answers. A look that the node refuses by itself can stand in no transaction: then the matcher's rule
+  // decides, which takes the close on the mark once the last recorded look is older than its window. Any other look has
+  // to be in the transaction, and where no form holds it that is what is said.
+  const sourceless = Boolean(look) && (await node.simulate([look], wallet, [])).code !== null;
+  const keeps = sourceless || !look ? () => true : prefix => prefix.some(isLook);
+  const ahead = !look || sourceless || seen.steps.some(isLook) ? seen.steps : [look, ...seen.steps];
   const reducing_ = check.length > 0 && !line.adds(theirHolding, {buys, quantity});
-  if (tried.oversized && reducing_) {
-    form = {body: trades, unasserted: true};
-    tried = await tryAs(form);
-  }
-  if (tried.oversized && check.length && site.lookupTable) {
-    form = {body: without, tables: [await readTable(node, site.lookupTable)]};
-    tried = await tryAs(form);
+  // Every form that may be signed, the ones that hold the assertions first. A close that only reduces can go without
+  // them, since the trade itself holds the quantity, the price limit and "only reduce".
+  const bodies = [{body: without}, ...(reducing_ ? [{body: trades, unasserted: true}] : [])];
+  const forms = bodies.flatMap(body => [body, ...(check.length && site.lookupTable ? [{...body, table: true}] : [])]);
+  let table;
+  // The first form whose packet holds what it has to carry, or the last one tried.
+  let lookup, form, tried;
+  for (const one of forms) {
+    form = one.table ? {...one, tables: [lookup ??= await readTable(node, site.lookupTable)]} : one;
+    tried = await behindPrices(site, node, wallet, ahead, [...check, ...fresh, ...trades(new Set())], [portfolio, market],
+      [...check, ...fresh, ...form.body(new Set())], form.tables, keeps);
+    if (tried.code === null || !tried.oversized) break;
   }
   const {tables} = form;
   const steps = [...tried.prefix, ...check];
-  // Where the node takes a new look at this pool's price, the close is not built without it: the matcher would price it
-  // on an older state. A look that the node refuses by itself can stand in no transaction: then the matcher's rule
-  // decides, which takes the close on the mark once the last recorded look is older than its window.
-  const missing = sourceSteps(site, seen.steps).filter(step => step.keys[0].pubkey === pool.price)
-    .filter(look => !tried.prefix.includes(look));
-  const unlooked = missing.length > 0 && (await node.simulate(missing, wallet, [])).code !== null;
-  if (tried.code !== null || (missing.length && !unlooked)) {
+  if (tried.code !== null) {
     // The same order at any price tells whether the named limit alone stands in the way. It is only simulated, without the
     // assertions that would be signed beside it, so that their size does not hide the answer.
-    const alone = worst => behindPrices(site, node, wallet, seen.steps, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio],
-      undefined, tables);
+    const alone = worst => behindPrices(site, node, wallet, ahead, [...check, ...fresh, ...trades(new Set(), worst)], [portfolio],
+      undefined, tables, keeps);
     if ((await alone(buys ? ANY_PRICE : 1n)).code === null && (await alone(limit)).code !== null) {
       throw refusal(`your price limit of ${limit} refuses this close: the pool ${buys ? 'asks more' : 'pays less'} now. `
         + 'Nothing is sent and the limit stays as you named it: name another --limit, or wait');
     }
     if (tried.oversized) {
-      throw refusal('this close does not fit in one transaction with the price it needs: name a lookup table of this market '
-        + '(`lookup-table` makes one, "lookupTable" in the configuration)'
+      throw refusal(`this close does not fit in one transaction with ${sourceless ? 'the price steps' : 'the new look of the pool price'}: `
+        + 'name a lookup table of this market (`lookup-table` makes one, "lookupTable" in the configuration)'
         + (parts.length > 1 ? `, or close no more than ${parts[0]} contracts (--amount)` : ''));
     }
-    if (tried.code === null) throw forNow('the close is taken only without the new look of the pool price: send it again');
-    throw forNow(old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`, parts.length > 1 ? {takes: parts[0]} : undefined);
+    const declined = old ?? line.declines(tried.code) ?? `the trade is refused (${tried.code}): the price limit, or the pool takes nothing now`;
+    throw forNow(sourceless ? `no new look of the pool price can be taken now, and without one: ${declined}` : declined,
+      parts.length > 1 ? {takes: parts[0]} : undefined);
   }
   const leavesOf = ({accounts}) => {
     const [mineThen, stateThen] = [0, 1].map(i => ({owner: site.core, data: need(accounts[i], 'the simulated trade does not show what it leaves')}));
@@ -138,12 +143,11 @@ async function closeNow(site, node, wallet, {portfolio, limit, amount}, found) {
     if (takes <= 0n || takes >= quantity) throw refusal('the trade does not come out as told: nothing is signed, ask again');
     throw refusal(`the pool takes ${takes} of these ${quantity} contracts now: name --amount ${takes}, or wait`, {takes});
   }
-  const taken = sourceSteps(site, tried.prefix).some(look => look.keys[0].pubkey === pool.price);
   return Object.assign([...steps, ...fresh, ...form.body(new Set())],
     {market, steps, refreshes, body: form.body, clears: expected.side === SIDE.none,
       adds: line.adds(theirHolding, {buys, quantity}), ...(tables && {tables}),
-      ...(check.length && !taken && {unlooked: 'no new look of the pool price goes with this close: the pool goes by the last '
-        + 'recorded one, and prices on the mark once that is older than 150 slots'}),
+      ...(sourceless && {unlooked: 'no new look of the pool price can be taken now: the pool goes by the last recorded one, '
+        + 'and prices on the mark once that is older than 150 slots'}),
       // What still holds the trade where no assertion does.
       ...(form.unasserted && {binds: [`at most ${quantity} contracts`, `no price worse than ${limit}`,
         'only reduces: never past flat', 'no trading fee: Core charges none for closing']})});

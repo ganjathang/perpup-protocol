@@ -3,6 +3,7 @@
 
 import {withJournal} from './journal.mjs';
 import {oracleAuthorityAddress} from './addresses.mjs';
+import {ALT_PROGRAM} from './close-table.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
@@ -1662,4 +1663,90 @@ test('figures beside a request say when anybody but its owner has to wait for a 
     if (waits) assert.match(told, /too far from the mark for anybody but the owner.*its owner can execute it now/); else assert.equal(told, undefined);
     assert.match(summary.at(-1).waiting, /near the mark; its owner can at any price within those limits/);
   }
+});
+
+/** A close of one of six positions on a price of two Raydium AMM v4 pools. `reducing`: the pool holds the other side, so
+ * that the close only takes it down. `sourceless`: a source that the node takes no new look of. */
+function sixPositions({reducing = true, sourceless = false} = {}) {
+  const made = world({graduated: true});
+  const {accounts, markets: [selected, other], node} = made;
+  const {data} = accounts.get(PORTFOLIO);
+  for (let i = 0; i < 4; i += 1) {
+    const key = address(120 + i);
+    const market = Buffer.from(accounts.get(other.market).data);
+    market.writeBigUInt64LE(BigInt(10 + i), 8);
+    accounts.set(key, {owner: SITE.core, data: market});
+    const leg = 136 + (2 + i) * 96;
+    data[leg] = 1;
+    data[leg + 1] = 1;
+    data.writeBigUInt64LE(BigInt(10 + i), leg + 8);
+    putKey(data, leg + 16, key);
+    data.writeBigUInt64LE(100n, leg + 48);
+  }
+  // the pool holds the other side of the position, so the close only takes it down
+  const held = accounts.get(selected.maker).data;
+  if (reducing) {
+    held[136] = 1;
+    held[137] = 2;
+    held.writeBigUInt64LE(selected.marketId, 144);
+    putKey(held, 152, selected.market);
+    held.writeBigUInt64LE(1_000n, 184);
+  }
+  const adapter = address(130);
+  const RAYDIUM_V4 = '675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8';
+  const [first, second] = [160, 161].map((n, i) => {
+    accounts.set(address(n), record(RAYDIUM_V4, 752, '', [336, 368, 464].map((at, j) => [at, address(170 + 3 * i + j)])));
+    return address(n);
+  });
+  putKey(accounts.get(selected.market).data, 48, oracleAuthorityAddress(SITE.adapterProgram, adapter));
+  accounts.set(adapter, record(SITE.adapterProgram, 464, 0x5044414f, [[40, selected.market], [72, selected.price]]));
+  accounts.set(selected.price, record(PRICE_PROGRAM, 304, '', [[136, first], [168, second]],
+    [[0, 0xcdf47e9d6323f122n], [8, 1, 1], [216, 2_500_000n]]));
+  node.clock = async () => ({slot: 1_000n, now: 0n});
+  const simulate = node.simulate;
+  node.simulate = (instructions, wallet, addresses) => {
+    if (instructions.some(ix => ix.programId === PRICE_PROGRAM)) {
+      if (sourceless) return {code: 30, accounts: []};
+      if (!instructions.some(ix => ix.programId === SITE.core && ix.data[0] === 23) && !addresses.length) return {code: null, accounts: []};
+    }
+    return simulate(instructions, wallet, addresses);
+  };
+  const close = site => transaction(site, node, WALLET, 'close', {market: selected.market, portfolio: PORTFOLIO, amount: 1n, limit: 101n});
+  const carries = built => built.instructions.some(ix => ix.programId === PRICE_PROGRAM);
+  return {...made, selected, close, carries};
+}
+
+/** `COIN` with the lookup table that the client itself makes for the market, at the address `address(200)`. */
+async function withTable({accounts, node, selected}) {
+  const {instructions} = await transaction(COIN, node, WALLET, 'lookup-table', {market: selected.market});
+  const listed = instructions.slice(1).flatMap(ix => Array.from({length: (ix.data.length - 12) / 32},
+    (_, i) => ix.data.subarray(12 + 32 * i, 44 + 32 * i)));
+  const head = Buffer.alloc(56);
+  head.writeUInt32LE(1, 0);
+  head.writeBigUInt64LE((1n << 64n) - 1n, 4);
+  accounts.set(address(200), {owner: ALT_PROGRAM, data: Buffer.concat([head, ...listed])});
+  return {...COIN, lookupTable: address(200)};
+}
+
+test('a close carries the new look of its price in every form it takes, through the table first', async () => {
+  const bare = sixPositions();
+  const without = await bare.close(COIN);
+  assert.ok(bare.carries(without), 'the look goes with the close');
+  assert.equal(without.unlooked, undefined);
+  // without a table the packet holds the look only where the two assertions go
+  assert.ok(without.summary.some(line => line.binds), JSON.stringify(without.summary, (_, v) => String(v)));
+  const tabled = sixPositions();
+  const built = await tabled.close(await withTable(tabled));
+  assert.ok(tabled.carries(built), 'the look goes with the close');
+  assert.equal(built.tables?.length, 1);
+  assert.ok(!built.summary.some(line => line.binds), 'the table comes before the assertions are given up');
+});
+
+test('a look that does not fit and a source that gives none are two answers', async () => {
+  const full = sixPositions({reducing: false});
+  await assert.rejects(full.close(COIN), /does not fit in one transaction with the new look of the pool price/);
+  const silent = sixPositions({sourceless: true});
+  const built = await silent.close(COIN);
+  assert.ok(!silent.carries(built));
+  assert.ok(built.summary.some(line => /no new look of the pool price can be taken now/.test(line.does ?? '')));
 });
