@@ -39,6 +39,28 @@ def slotKey : Words := (2505646504966813396, 7720578661972919592, 54447866699759
 def marketKey : Words := (1954822781723397054, 13142747415484549302, 4623733470769168578, 12347471852461985085)
 def releaseKey : Words := (9636273382013865565, 6930370687824140623, 9693475076106012819, 8611181837494060293)
 
+/- `curveKey` above is the address under the draft Curve. The handlers derive it under the Curve of the build, so
+   their runs below take it from the same hash, computed here. -/
+def curveHash : SolanaM Words := do
+  let s ← stackAlloc 232
+  storeU32 s 0 curveTag
+  storeU8 s 4 255
+  storeU16 s 6 0
+  storeKeyWords (s + 8) CURVE_PROGRAM_0 CURVE_PROGRAM_1 CURVE_PROGRAM_2 CURVE_PROGRAM_3
+  storeU64 s 40 0x446d6172676f7250
+  storeU64 s 48 0x6441646576697265
+  storeU32 s 56 0x73657264
+  storeU8 s 60 0x73
+  storeKeyWords (s + 64) 0x9999 1 2 3
+  part (s + 96) 0 s 4
+  part (s + 96) 1 (s + 64) 32
+  part (s + 96) 2 (s + 6) 2
+  part (s + 96) 3 (s + 4) 1
+  part (s + 96) 4 (s + 8) 32
+  part (s + 96) 5 (s + 40) 21
+  let _ ← sysSha256 (s + 96) 6 (s + 192)
+  return (← loadU64 (s + 192) 0, ← loadU64 (s + 192) 8, ← loadU64 (s + 192) 16, ← loadU64 (s + 192) 24)
+
 /- The first word of a serialized account: the signer flag is byte 1, the writable flag byte 2. -/
 def signer : UInt64 := 0x000100
 def writable : UInt64 := 0x010000
@@ -236,13 +258,21 @@ def after (r : SvmStep Unit) (check : SvmState → Bool) : Bool :=
   | .ok _ t => check t
   | .err _ _ => false
 
+def builtCurve : Words :=
+  match curveHash empty with
+  | .ok k _ => k
+  | .err _ _ => (0, 0, 0, 0)
+
+def reservingHere : SvmState := put reserving (key (base 0 + 8) builtCurve)
+def graduatingHere : SvmState := put graduating (key (base 0 + 8) builtCurve ++ key (base 4 + 136) builtCurve)
+
 /- The reservation creates the slot: the payer pays, the slot gets its magic and the signing curve. -/
-#guard after (reserveCurve arr data prog reserving) fun t =>
-  t.readU64 (base 3 + 88) == slotMagic && decide (readPubkey t (base 3 + 136) = readPubkey reserving (base 0 + 8)) &&
+#guard after (reserveCurve arr data prog reservingHere) fun t =>
+  t.readU64 (base 3 + 88) == slotMagic && decide (readPubkey t (base 3 + 136) = readPubkey reservingHere (base 0 + 8)) &&
     t.readU64 (base 3 + 72) == 2000000 && t.readU64 (base 3 + 80) == slotSize && t.readU64 (base 1 + 72) == 998000000
 
 /- The graduation creates the market record and frees the slot. -/
-#guard after (commitGraduation arr data prog graduating) fun t =>
+#guard after (commitGraduation arr data prog graduatingHere) fun t =>
   t.readU64 (base 5 + 88) == marketMagic && decide (readPubkey t (base 4 + 136) = Pubkey.zero) &&
     t.readU32 (base 4 + 100) == 1 && t.readU64 (base 5 + 72) == 3000000 && t.readU64 (base 5 + 80) == marketSize
 
