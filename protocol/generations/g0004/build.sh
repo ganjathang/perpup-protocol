@@ -10,7 +10,8 @@
 # by default to half the processors and half the memory. --dev does not repeat a step whose inputs are unchanged since
 # an earlier --dev run. It is not the release check: that is a run without it, which starts from clean outputs.
 # PERPUP_CLUSTER names the entry of sources/clusters.json whose addresses the price program compiles in; mainnet unless
-# named. The programs of another cluster go to a folder that carries its name, and cluster.log says which it is.
+# named. The programs of another cluster go to a folder that carries its name, cluster.log says which it is, and
+# client/ beside them is the client with that cluster's addresses.
 # Writes outside this folder: the upstream checkout, a Lean toolchain if none is on PATH and the build files in the
 # work directory, and the programs with their certification logs in protocol/.build/generations/g0004/components/,
 # which the run replaces as a whole. A --dev run writes them to <work directory>/dev-components instead.
@@ -59,8 +60,8 @@ read_version lean_version next.toolchain.lean
 upstream="$work/percolator-lean"
 svm="$upstream/.lake/packages/lean-svm"
 cluster="${PERPUP_CLUSTER:-mainnet}"
-# The manifest is checked before anything is built.
-node "$here/sources/cluster.mjs" client "$cluster" /dev/null
+# The manifest is checked before anything is built, and so is that the client of the cluster can be delivered.
+node "$here/sources/deliver.mjs" --check "$cluster"
 suffix=''
 if [[ "$cluster" != mainnet ]]; then suffix="-$cluster"; fi
 out="$protocol/.build/generations/g0004/components$suffix"
@@ -429,6 +430,8 @@ for fault in $faults; do built+=("faults/fault_$fault.so"); done
 built+=(cluster.log)
 if (( ! dry )); then printf '%s\n' "$cluster" >"$stage/components/cluster.log"; fi
 run publish "$stage/components" "$out" "${built[@]}"
+# The client that belongs to these programs: the one with the cluster's addresses.
+run node "$here/sources/deliver.mjs" "$cluster" "$out/client"
 if (( dev && ! dry )); then
   echo 'DEVELOPMENT MODE: done. This was not the release check; run build.sh without --dev for that.'
 fi

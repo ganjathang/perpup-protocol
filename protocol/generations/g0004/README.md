@@ -45,6 +45,12 @@ half the processors and in half the memory, set with `PERPUP_JOBS` and `PERPUP_M
 when it ends; the first failure names it, stops the others and fails the build. Only a run that ends without one
 replaces `components/`, as a whole and with exactly the seven programs, their logs and the faulty programs.
 
+The price program compiles the addresses of one cluster, `mainnet` unless `PERPUP_CLUSTER` names another entry of
+`sources/clusters.json`. The run then writes `client/` beside the programs: the client with that cluster's addresses
+(`sources/deliver.mjs`), which is the one that belongs to them. The client in this repository is Mainnet's. For another
+cluster's build, with `PERPUP_PRICE_ELF` naming its `price.so`, the harness test `the_delivered_client` shows that the
+delivered client opens that program on a pool of that cluster and that the other cluster's client does not.
+
 While working on the Lean files, `build.sh --dev ../g0004-build` does not repeat a step whose source, imports,
 toolchain and pins are unchanged since an earlier `--dev` run. **It is not the release check**: that is the run without
 `--dev`, which starts from clean outputs and is what CI runs. A `--dev` run writes its programs to

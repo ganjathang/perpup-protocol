@@ -6,6 +6,9 @@ use super::world::*;
 use super::{clmm, cpmm, dammv2, dlmm, init, pump, whirl};
 use serde_json::{json, Value};
 use solana_address::Address;
+use solana_instruction::{AccountMeta, Instruction};
+use solana_keypair::Keypair;
+use solana_signer::Signer;
 
 const SYSTEM: Address = Address::from_str_const("11111111111111111111111111111111");
 
@@ -561,4 +564,128 @@ fn the_client_takes_the_routes_that_the_program_takes() {
         assert!(!agrees(&mut w, &format!("{name} through SOL"), hop, Some(other), 3));
     }
     assert!(!agrees(&mut w, "a hop that is not SOL / USDC", &firsts[0].1, Some(&firsts[1].1), 3));
+}
+
+/// The components directory of the build under test: the price program, `cluster.log` and the delivered `client/`.
+fn components() -> std::path::PathBuf {
+    let elf = std::env::var("PERPUP_PRICE_ELF").expect("PERPUP_PRICE_ELF names no program");
+    std::path::PathBuf::from(elf).parent().expect("a directory").to_path_buf()
+}
+
+const DELIVERED: &str = "protocol/generations/g0004/client";
+
+/// What the client under `root` builds from these accounts to start a price account: its cluster's addresses, its
+/// `Init` instruction and the price that it computes.
+fn delivered(root: &std::path::Path, w: &World, price: Address, base: Address, pool: Option<&Pool>) -> Value {
+    let input = json!({
+        "priceProgram": PRICE.to_string(), "price": price.to_string(), "baseMint": pool.map(|_| account(w, base)),
+        "pool": pool.map(|p| of_pool(w, p)), "time": w.time, "slot": w.slot,
+    });
+    let script = r#"
+        const {readFileSync} = await import('node:fs');
+        const at = name => `file://${process.argv[1]}/instructions/${name}.mjs`;
+        const {ADDRESSES, CLUSTER} = await import(at('price-cluster'));
+        const parse = of => Array.isArray(of) ? of.map(parse) : of && typeof of === 'object'
+          ? Object.fromEntries(Object.entries(of).map(([k, v]) => [k, k === 'data' ? Buffer.from(v, 'hex') : parse(v)])) : of;
+        const request = parse(JSON.parse(readFileSync(0, 'utf8')));
+        const said = {cluster: CLUSTER, usdc: ADDRESSES.usdc, raydiumV4: ADDRESSES.raydiumV4};
+        if (request.pool) {
+          const {poolPrice} = await import(at('pool-price'));
+          const {initPrice} = await import(at('price'));
+          const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5, confCapBps: 500};
+          const unit = 0;
+          const found = poolPrice({baseMint: request.baseMint, pool: request.pool, unit, time: request.time, slot: request.slot,
+            collateral: ADDRESSES.usdc});
+          Object.assign(said, {price: found.price === undefined || found.price === null ? null : String(found.price), reason: found.reason});
+          const ix = initPrice({priceProgram: request.priceProgram, price: request.price, pool: request.pool,
+            baseMint: request.baseMint.address, unit, sampling, collateral: ADDRESSES.usdc});
+          said.ix = {programId: ix.programId, data: Buffer.from(ix.data).toString('hex'),
+            keys: ix.keys.map(k => [k.pubkey, k.isSigner, k.isWritable])};
+        }
+        console.log(JSON.stringify(said));
+    "#;
+    let mut child = std::process::Command::new("node").args(["--input-type=module", "-e", script])
+        .arg(root.join(DELIVERED))
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
+        .spawn().expect("node");
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), input.to_string().as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// A recorded Raydium AMM v4 pool against USDC as it would stand on another cluster: that cluster's exchange owns it,
+/// and that cluster's quote mint stands wherever Mainnet's stood.
+fn pool_of(w: &mut World, cluster: &Value) -> Pool {
+    let recorded = w.real("solusdc");
+    let to: [(Address, Address); 2] = [(RAYDIUM, cluster["raydiumV4"].as_str().unwrap().parse().unwrap()),
+        (USDC, cluster["usdc"].as_str().unwrap().parse().unwrap())];
+    let moved = |key: Address| to.iter().find(|(from, _)| *from == key).map_or(key, |(_, to)| *to);
+    for at in [recorded.pool, recorded.coin_vault, recorded.pc_vault, recorded.lp_mint, recorded.coin_mint, recorded.pc_mint] {
+        let mut found = w.svm.get_account(&at).expect("a recorded account");
+        for (from, new) in to {
+            let mut i = 0;
+            while i + 32 <= found.data.len() {
+                if found.data[i..i + 32] == *from.as_ref() {
+                    found.data[i..i + 32].copy_from_slice(new.as_ref());
+                    i += 32;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        w.put(moved(at), moved(found.owner), found.data);
+    }
+    Pool { coin_mint: moved(recorded.coin_mint), pc_mint: moved(recorded.pc_mint), ..recorded }
+}
+
+/// Sends the client's `Init` behind the creation of its account.
+fn start(w: &mut World, price: &Keypair, said: &Value) -> Result<(), String> {
+    let ix = &said["ix"];
+    let data = ix["data"].as_str().unwrap();
+    let instruction = Instruction {
+        program_id: ix["programId"].as_str().unwrap().parse().unwrap(),
+        accounts: ix["keys"].as_array().unwrap().iter().map(|k| AccountMeta {
+            pubkey: k[0].as_str().unwrap().parse().unwrap(), is_signer: k[1].as_bool().unwrap(), is_writable: k[2].as_bool().unwrap(),
+        }).collect(),
+        data: (0..data.len() / 2).map(|i| u8::from_str_radix(&data[2 * i..2 * i + 2], 16).unwrap()).collect(),
+    };
+    let create = w.create(price.pubkey(), 304, PRICE);
+    w.send(&[create, instruction], &[price])
+}
+
+/// The client that the build delivered opens the program of its own cluster, on a pool with that cluster's quote mint,
+/// and computes the price that the program stores. The client of the other cluster opens nothing on it.
+///
+/// Run it against the build of each cluster: `PERPUP_PRICE_ELF` names the program, and `cluster.log` and `client/`
+/// stand beside it.
+#[test]
+fn the_delivered_client_opens_the_program_of_its_cluster_and_no_other() {
+    let built = components();
+    let cluster = std::fs::read_to_string(built.join("cluster.log")).expect("cluster.log beside the price program");
+    let cluster = cluster.trim();
+    let other = if cluster == "mainnet" { "devnet" } else { "mainnet" };
+    let elsewhere = std::env::temp_dir().join(format!("perpup-client-{other}-{}", std::process::id()));
+    let out = std::process::Command::new("node")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../sources/deliver.mjs")).arg(other).arg(&elsewhere)
+        .output().expect("node");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    for (root, name, opens) in [(built.join("client"), cluster, true), (elsewhere.clone(), other, false)] {
+        let mut w = World::new();
+        let none = delivered(&root, &w, PRICE, PRICE, None);
+        assert_eq!(none["cluster"], name, "the client under {} is another cluster's", root.display());
+        let pool = pool_of(&mut w, &none);
+        let base = base_of(&pool, none["usdc"].as_str().unwrap().parse().unwrap());
+        let price = Keypair::new();
+        let said = delivered(&root, &w, price.pubkey(), base, Some(&pool));
+        let sent = start(&mut w, &price, &said);
+        if opens {
+            sent.unwrap_or_else(|e| panic!("{name} client on the {cluster} program: {e}"));
+            assert_eq!(Some(word(&w.data(price.pubkey()), 216).to_string().as_str()), said["price"].as_str(), "{said}");
+        } else {
+            let error = sent.expect_err("the program of another cluster takes nothing");
+            assert!(error.contains("Custom"), "{error}");
+        }
+    }
+    std::fs::remove_dir_all(elsewhere).unwrap();
 }
