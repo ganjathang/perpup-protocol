@@ -37,7 +37,7 @@ About the programs. Each holds for accepted runs or for what a run may order, un
 - The equity for each share that stays does not fall through a redemption, the exit fee included. It is the booked equity after the fee settlement; Core's later margin changes are not covered: `no_dilution`. The same holds for what is left of that equity at the look: `no_dilution_at_look`.
 - The signed least payment and the signed most gain to give up hold for the paid part in proportion, and a part or a payment of nothing is taken only if the holder allowed it: `signed_bounds`.
 - A request 1,500 slots old or older, or in a market that is not active, is only returned: `Accepted.late`.
-- An accepted execution at a price by anybody but the owner of the request fills it within its signed limits: `Accepted.filled` for a redemption, `deposited_by_user` for a deposit.
+- An accepted execution at a price by anybody but the owner of the request fills it within its signed limits: `Accepted.filled` for a redemption, `deposited_by_user` for a deposit. The way from the mark to the look then costs the owner at most the exit fee's part, 0.2%, of what the shares are priced from at the mark: `Accepted.near`, `deposited_near`.
 - Minted shares are worth at most their cost, at the equity, unpaid gain, buffer and rise up to the look that the execution read: `deposited_fair`. A deposit or redemption request orders exactly the named amount into its escrow: `deposit_takes`, `redeem_takes`.
 - A payout to a user is ordered only to an account of the entitled person, at the point of the run that the theorem names: `paid_or_owed`.
 - After any history of the Wrapper's instructions, on this pool or others, a pool names the same accounts as at its start and its release escrow has lost nothing, under the premises listed there: `fresh_stays`. No statement adds up payments over several instructions.
@@ -90,7 +90,9 @@ Harness runs with the built programs; they show the run states and nothing else 
   request takes what is free; in full or nothing is your choice. An exit fee of 0.2% of the payment stays in the pool,
   but not for the last shares and not after the resolution. The reserve limits what can leave, not what can be lost. A
   request that cannot be filled as signed waits, at most 1,500 slots: anyone's execution can still fill it within its
-  signed limits, its owner gets back what went in by executing it, and anybody else's execution is refused. Once those
+  signed limits while the look is near the mark, and its owner's at any look. After a move of the price of 10% others wait
+  80 to 90 seconds, after 30% about all of those slots, and somebody who disturbs the price in every slot can hold off
+  others' executions. Its owner gets back what went in by executing it, and anybody else's execution is refused. Once those
   slots are over, or the market stops running, anyone can return it. A position needs at least one USDC of margin.
 - **A deposit signs the most that leaving at once may cost**
   ([rule](../protocol/generations/g0004/README.md#the-pools-shares)). The figure covers the unpaid gain, the buffer and

@@ -270,9 +270,29 @@ fn counts_the_look_in_the_loss(replaced: &[(&str, &str)]) -> Amounts {
     Amounts { got: world.held(&p, "alice") - held, right: 0, wrong: minted }
 }
 
+/// Somebody else executes Carol's redemption at a look where the pool has lost a tenth of the mark, and Alice's deposit at one
+/// where it has gained as much: both requests stay.
+fn keeps_a_far_redemption(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p, request, [wrong, _]) = loses_up_to_the_look(replaced, 0);
+    let cash = world.tokens(quote_of("carol"));
+    let ix = world.ix_execute(&p, request);
+    send(&mut world, &[], &[compute_limit(1_400_000), ix]);
+    Amounts { got: world.tokens(quote_of("carol")) - cash, right: 0, wrong }
+}
+fn keeps_a_far_deposit(replaced: &[(&str, &str)]) -> Amounts {
+    let (mut world, p) = World::positioned_with(replaced, MARK);
+    let request = world.requests_deposit(&p, &deposit("alice", 100 * USDC));
+    world.priced_round(&p);
+    world.looks_at(&p, MARK - MARK / 10);
+    let (wrong, held) = (world.figure(&p, 100 * USDC).0, world.held(&p, "alice"));
+    let ix = world.ix_execute(&p, request);
+    send(&mut world, &[], &[compute_limit(1_400_000), ix]);
+    Amounts { got: world.held(&p, "alice") - held, right: 0, wrong }
+}
+
 #[test]
 fn faulty_share_accounting_is_caught() {
-    let cases: [(&str, fn(&[(&str, &str)]) -> Amounts); 25] = [
+    let cases: [(&str, fn(&[(&str, &str)]) -> Amounts); 27] = [
         ("lp_buffer", pays_for_the_buffer), ("lp_rounding", rounds_against_the_joiner),
         ("lp_early_buffer", keeps_the_buffer_while_running), ("lp_no_refresh", books_the_loss_first),
         ("lp_reserve", keeps_the_reserve), ("lp_exit_fee", keeps_the_fee), ("lp_last_fee", frees_the_last_share_of_the_fee),
@@ -284,6 +304,7 @@ fn faulty_share_accounting_is_caught() {
         ("lp_missed_redemption", keeps_a_missed_redemption),
         ("lp_look", pays_at_the_look), ("lp_look_join", pays_for_the_gain_up_to_the_look), ("lp_look_loss", counts_the_look_in_the_loss),
         ("lp_look_gain", takes_the_loss_from_the_gain_first), ("lp_look_slot", takes_no_earlier_look), ("lp_look_empty", ends_no_share_for_nothing),
+        ("lp_near", keeps_a_far_redemption), ("lp_near_way", keeps_a_far_deposit),
     ];
     for (fault, scenario) in cases {
         let built = scenario(&[]);

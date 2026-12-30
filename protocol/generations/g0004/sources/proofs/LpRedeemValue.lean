@@ -115,6 +115,13 @@ theorem Accepted.filled (h : Accepted room s t arr way clock) (other : ¬ ByUser
   · exact absurd (h.by_user b) other
   · exact b
 
+/-- **An execution by anybody else happens near the mark.** From the mark to the look the pool loses, beyond its unpaid gain, at
+    most the exit fee's part of its equity: `drop x 10,000 ≤ equity x 20`, in the values that the run read. -/
+theorem Accepted.near (h : Accepted room s t arr way clock) (other : ¬ ByUser s arr) : ∃ g v z, Follows s t arr way clock g v z ∧
+    (z.readU64 (v + PoolVal.drop)).toNat * 10000 ≤ (z.readU64 (v + PoolVal.equity)).toNat * 20 := by
+  obtain ⟨g, v, z, -, f, -⟩ := h.outcome
+  exact ⟨g, v, z, f, f.2.near other⟩
+
 /-! ### The numbers -/
 
 /-- What the burned shares are worth: their part of what is left of the equity at the look, rounded down. -/

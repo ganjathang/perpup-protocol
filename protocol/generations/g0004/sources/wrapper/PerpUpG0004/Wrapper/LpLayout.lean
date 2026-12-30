@@ -156,7 +156,8 @@ abbrev errCapital : UInt64 := 1467
 abbrev errBacking : UInt64 := 1468
 abbrev errEffective : UInt64 := 1469
 abbrev errPortfolio : UInt64 := 1472
-/-- The request cannot be filled as signed now; only its holder's execution ends it. -/
+/-- The request cannot be filled as signed now, or the look is too far from the mark for anybody but its holder; only the
+    holder's execution ends it. -/
 abbrev errNotFree : UInt64 := 1473
 abbrev errClock : UInt64 := 1470
 /-- The pool holds a position and its price source was not looked at in this slot. -/

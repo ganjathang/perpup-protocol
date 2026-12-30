@@ -88,6 +88,9 @@ export const FAULTS = {
   lp_look_gain: { tests: [SHARES], module: 'LpMarket', change: ['(less move (← loadU64 v PoolVal.profit))', 'move'] },
   lp_look_slot: { tests: [SHARES], module: 'LpMarket', change: ['>>> 16 == (← loadU64 clock 0)', '>>> 16 <= (← loadU64 clock 0)'] },
   lp_look_empty: { tests: [SHARES], module: 'LpExecute', change: ['else if worth == 0 && equity != 0 then', 'else if false then'] },
+  // The bound on the look for anybody but the user: left out, and asked for the way that costs the user nothing.
+  lp_near: { tests: [SHARES], module: 'LpExecute', change: ['  checkNear arr r v kind\n', ''] },
+  lp_near_way: { tests: [SHARES], module: 'LpExecute', change: ['  if kind == 0 then\n    let base', '  if kind != 0 then\n    let base'] },
   lp_window: { tests: [SHARES], module: 'LpRules', change: ['age < Policy.LP_PRICE_WINDOW_SLOTS', 'age < 411429'] },
 };
 

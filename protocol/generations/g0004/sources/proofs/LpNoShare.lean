@@ -87,7 +87,9 @@ theorem no_share_by_whole_deposit (h : LpDepositValue.Entry room s arr program) 
     obtain ⟨a, f⟩ := LpDeposited.entered i (by omega) op us c party h.deposits h.spaced h.lens (k.off 1 (by decide))
       (k.off 3 (by decide)) (k.off 4 (by decide)) (k.off 13 (by decide))
     rw [LpExecuted.priced_split]
-    refine only_bind (NoMint.none _) fun x z vl => only_bind (NoMint.none _) fun _ z' rv => ?_
+    refine only_bind (NoMint.none _) fun x z vl => only_bind (NoMint.none _) fun _ z' rv =>
+      only_bind (NoMint.none _) fun _ _ nr => ?_
+    obtain rfl := (PerpUpG0003.Steps.reads nr).symm
     have q := us.room; have q' := us.low
     obtain ⟨k0, fz, inside⟩ := LpDeposited.valued_front a f (by omega) vl
     have w1 := party.high

@@ -544,6 +544,9 @@ structure Priced (s m : SvmState) (arr clock v : UInt64) (z : SvmState) {amount 
   fresh : KeyApart s arr 5 [1, 3, 4, 7, 9] → z.readU64 (v + PoolVal.positioned) ≠ 0 → s.readU8 (role s arr 5 + 88 + Price.kind) ≠ 2 →
     s.readU64 (role s arr 5 + 88 + Price.lookPrice) ≠ 0 ∧ s.readU64 (role s arr 5 + 88 + Price.look) >>> 16 = m.readU64 clock
   bought : Bought s arr v z o
+  /-- Anybody but the user of the request executes only near the mark. -/
+  near : ¬ ByUser s arr → (z.readU64 (v + PoolVal.rise)).toNat * 10000 ≤ (z.readU64 (v + PoolVal.equity) +
+    z.readU64 (v + PoolVal.profit) + z.readU64 (v + PoolVal.buffer)).toNat * 20
 
 /-- What the orders of one run are made of. `priced` says whether the request is priced; if not, no share is minted. `place` to
     `buffer` belong to the refresh and the fee settlement; no statement below ties them to the accounts. `values` is the state
@@ -907,6 +910,7 @@ theorem deposit_orders (h : Entry room s arr program) : ∃ g : Plan (amountOf s
         (do
           let x ← valued arr (role s arr 13 + 88) clock
           readPriced (arr + 8) x.1 clock
+          checkNear arr (role s arr 13 + 88) x.1 x.2
           if x.2 == 0 then executeDeposit arr way (role s arr 13 + 88) x.1
           else executeRedemption arr way (role s arr 13 + 88) x.1) e by
       obtain ⟨g, k⟩ := all
@@ -934,6 +938,8 @@ theorem deposit_orders (h : Entry room s arr program) : ∃ g : Plan (amountOf s
     have kept := LpExecuted.kept_fees i front u (hc.trans hs) o fe
     dsimp only
     refine Runs.pass fun _ z rv => ?_
+    refine Runs.pass fun _ _ nr => ?_
+    obtain rfl := (reads nr).symm
     rw [ite_eq_left (show ((0 : UInt8) == 0) = true by decide)]
     have sm (j : UInt64) (l : j.toNat < 12) : acct m (arr + 8) j = role s arr (j + 1) := (bs.same rm l).trans (named j l)
     have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (n := 8) (by simp; omega)
@@ -978,10 +984,15 @@ theorem deposit_orders (h : Entry room s arr program) : ∃ g : Plan (amountOf s
     refine ⟨⟨m, o'⟩, Runs.imp run fun t ⟨bought, d⟩ => ⟨checked, ⟨e, way, clock, op, ?_⟩, by rwa [capz] at d⟩⟩
     rw [ite_eq_left rfl]
     refine ⟨c.stackSp, z, vl', rv, two, vt, ve, fitE,
-      ⟨w, fun y l => wm y (.inr (by omega)), fun j l => ?_, wp⟩, ⟨rb, mb, bf⟩, look, fresh, bought⟩
-    have ej : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega
-    have e9 : (arr + 8 + 8 * j).toNat = arr.toNat + 8 + 8 * j.toNat := by rw [plus (by omega), e8, ej]
-    exact (PerpUpG0003.Steps.read64_same (by omega) fun y b _ => wm y (.inr (by omega))).trans (bs.same rm l)
+      ⟨w, fun y l => wm y (.inr (by omega)), fun j l => ?_, wp⟩, ⟨rb, mb, bf⟩, look, fresh, bought, fun other => ?_⟩
+    · have ej : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega
+      have e9 : (arr + 8 + 8 * j).toNat = arr.toNat + 8 + 8 * j.toNat := by rw [plus (by omega), e8, ej]
+      exact (PerpUpG0003.Steps.read64_same (by omega) fun y b _ => wm y (.inr (by omega))).trans (bs.same rm l)
+    · have q := LpRuns.near_ok nr (fun e => other (by
+        rw [b.stage.slots 0 (by decide)] at e
+        change readPubkey z (role s arr 0 + 8) = _ at e
+        rwa [b.stage.names 0 (by decide), name_at (b.same 13 (by decide) (kn.off 13 (by decide))) (b.stage.acc (j := 13) (by decide)) (by decide)] at e))
+      rwa [ite_eq_left rfl] at q
 
 /-- **What an accepted deposit is worth.** If shares are minted, the request was priced, and shares and cost are `Fair` for the
     values that the run read. In every case cost, payment and debt are together the amount of the request. -/
@@ -1022,6 +1033,18 @@ theorem deposited_by_user {g : Plan (amountOf s arr)} (d : Deposited s t arr pro
   rw [ite_eq_left p] at r
   obtain ⟨v, z, -, -, q⟩ := r
   exact (q.bought.2 none).2
+
+/-- **An execution by anybody else happens near the mark.** From the mark to the look the pool gains at most the exit fee's part
+    of what a new share is priced from at the mark: `rise x 10,000 ≤ (equity + profit + buffer) x 20`, in the values that the run
+    read, as exact numbers. -/
+theorem deposited_near {g : Plan (amountOf s arr)} (d : Deposited s t arr program g) (p : g.priced = true)
+    (other : ¬ ByUser s arr) : ∃ clock v z, readPriced (arr + 8) v clock g.values = .ok () z ∧ Priced s g.values arr clock v z g.out ∧
+      (z.readU64 (v + PoolVal.rise)).toNat * 10000 ≤ ((z.readU64 (v + PoolVal.equity)).toNat +
+        (z.readU64 (v + PoolVal.profit)).toNat + (z.readU64 (v + PoolVal.buffer)).toNat) * 20 := by
+  obtain ⟨clock, v, z, rv, q, f⟩ := (deposited_fair d).1 fun none => other (deposited_by_user d p none)
+  refine ⟨clock, v, z, rv, q, Nat.le_trans (q.near other) (Nat.mul_le_mul_right _ ?_)⟩
+  rw [UInt64.toNat_add, UInt64.toNat_add]
+  exact Nat.le_trans (Nat.mod_le _ _) (Nat.add_le_add_right (Nat.mod_le _ _) _)
 
 /-- **A deposit that cannot be filled as signed stays.** `z` is the state behind the reading of the values, which stand at `v`. If
     they give no share, or leaving at once would lose more than was signed, whoever executes the request, except its user, is

@@ -180,6 +180,149 @@ fn a_pool_without_value_at_the_look_ends_no_share() {
     assert_eq!(world.ends(&p, "alice", join), (10 * USDC - cost, minted));
 }
 
+/// The farthest look, on the side of the mark that costs the user, at which the money of the pool lets others execute.
+fn last_near(world: &World, p: &Pool, deposit: bool, up: bool) -> u64 {
+    let at = |way: u64| if up { MARK + way } else { MARK - way };
+    let near = |way: u64| { let mut w = world.clone(); w.looks_at(p, at(way)); w.money(p).near(deposit) };
+    let (mut within, mut beyond) = (0, MARK / 2);
+    assert!(near(within) && !near(beyond));
+    while beyond - within > 1 { let middle = within + (beyond - within) / 2; if near(middle) { within = middle } else { beyond = middle } }
+    at(within)
+}
+
+/// Anybody executes a request while the way from the mark to the look costs its user no more than the exit fee's part of what
+/// the shares are priced from; farther away only the user does, at any look within the signed limits, and the request stays
+/// as it was. On the side that costs the user nothing there is no such bound.
+#[test]
+fn somebody_else_executes_only_near_the_mark_and_the_user_at_any_look() {
+    for long in [true, false] {
+        let (mut world, p) = World::positioned_on(long, MARK);
+        let (shares, amount) = (world.held(&p, "carol") / 4, 100 * USDC);
+        let requests = world.two_requests(&p, shares, amount);
+        for (deposit, user, request) in [(false, "carol", requests.0), (true, "alice", requests.1)] {
+            // A deposit pays for the pool's gain up to the look, a redemption for its loss.
+            let up = long == deposit;
+            let last = last_near(&world, &p, deposit, up);
+            let next = if up { last + 1 } else { last - 1 };
+            let (far, other_side) = if up { (MARK * 2, MARK / 2) } else { (MARK / 2, MARK * 2) };
+            for (look, others) in [(last, true), (next, false), (far, false), (other_side, true)] {
+                let label = format!("long {long}, deposit {deposit}, look {look}");
+                let mut w = world.clone();
+                w.looks_at(&p, look);
+                let was = w.data(request);
+                let told = if deposit { let (minted, cost, _) = w.figure(&p, amount); (amount - cost, minted) } else { w.redeems_for(&p, shares) };
+                let stranger = w.ix_execute(&p, request);
+                if others { w.clone().ok(&label, stranger, &[]); } else { w.refused(&label, stranger, &[], "Wrapper", ERR_NOT_FREE); }
+                assert!(w.data(request) == was, "{label}: the request stays");
+                let client = w.asked(&p, Some(request), serde_json::json!({}))["outcome"].clone();
+                assert_eq!(client["waits"].as_bool(), Some(!others), "{label}: {client}");
+                let before = (w.tokens(quote_of(user)), w.held(&p, user));
+                let own = w.ix_execute_by(&p, user, request);
+                w.ok(&label, own, &[&wallet(user)]);
+                assert_eq!((w.tokens(quote_of(user)) - before.0, w.held(&p, user) - before.1), told, "{label}: by its user");
+            }
+        }
+    }
+}
+
+/// The bound to the atom: with the look fixed, the pool's unpaid gain brings the cost of the way to one atom below the bound,
+/// to it and one above it.
+#[test]
+fn the_bound_on_the_look_holds_to_the_atom() {
+    for long in [true, false] {
+        let (mut world, p) = World::positioned_on(long, MARK);
+        let requests = { let shares = world.held(&p, "carol") / 4; world.two_requests(&p, shares, 100 * USDC) };
+        world.refresh(&p, p.portfolio);
+        for (deposit, request) in [(false, requests.0), (true, requests.1)] {
+            let up = long == deposit;
+            let mut w = world.clone();
+            w.looks_at(&p, if up { MARK + MARK / 10 } else { MARK - MARK / 10 });
+            let m = w.expected_money(&p).unwrap();
+            assert_eq!(m.profit, 0);
+            let way = u64::try_from(m.moves.abs()).unwrap();
+            // A redemption's cost is less by the gain; a deposit's base is more by it.
+            let gain = if deposit { way * 500 - m.equity() - m.buffer } else { way - m.equity() / 500 };
+            for (gain, others) in [(gain - 1, false), (gain, true), (gain + 1, true)] {
+                let mut w = w.clone();
+                w.owes_the_pool(&p, gain);
+                assert_eq!(w.expected_money(&p).unwrap().near(deposit), others);
+                let (label, ix) = (format!("long {long}, deposit {deposit}, gain {gain}"), w.ix_execute(&p, request));
+                if others { w.ok(&label, ix, &[]); } else { w.refused(&label, ix, &[], "Wrapper", ERR_NOT_FREE); }
+            }
+        }
+    }
+}
+
+/// A redemption that takes what is free: near the mark anybody ends the part, farther away nobody but its user.
+#[test]
+fn a_part_is_paid_by_others_only_near_the_mark() {
+    let (mut world, p) = World::positioned_on(false, MARK);
+    world.all_to_carol(&p);
+    let all = world.held(&p, "carol");
+    let request = world.requests_redemption(&p, &redemption("carol", all));
+    world.priced_round(&p);
+    let last = last_near(&world, &p, false, true);
+    world.looks_at(&p, last);
+    let mut near = world.clone();
+    let told = near.redeems_for(&p, all);
+    assert!(told.0 > 0 && told.1 > 0, "a part: {told:?}");
+    let (cash, ix) = (near.tokens(quote_of("carol")), near.ix_execute(&p, request));
+    near.ok("a part by somebody else", ix, &[]);
+    assert_eq!((near.tokens(quote_of("carol")) - cash, near.held(&p, "carol")), told);
+    world.looks_at(&p, last + 1);
+    world.refused("a part by somebody else", world.ix_execute(&p, request), &[], "Wrapper", ERR_NOT_FREE);
+    let told = world.redeems_for(&p, all);
+    let (cash, ix) = (world.tokens(quote_of("carol")), world.ix_execute_by(&p, "carol", request));
+    world.ok("a part by its user", ix, &[&wallet("carol")]);
+    assert_eq!((world.tokens(quote_of("carol")) - cash, world.held(&p, "carol")), told);
+}
+
+/// Far from the mark a request waits to the end of its pricing window; from there anybody returns it, without a price.
+#[test]
+fn a_request_that_waits_for_a_nearer_look_comes_back_after_the_window() {
+    let (world, p) = World::positioned_on(false, MARK);
+    for deposit in [false, true] {
+        let (mut w, amount) = (world.clone(), 100 * USDC);
+        let shares = w.held(&p, "carol") / 4;
+        let (held, cash) = (w.held(&p, "carol"), w.tokens(quote_of("alice")));
+        let requests = w.two_requests(&p, shares, amount);
+        let request = if deposit { requests.1 } else { requests.0 };
+        let made = u64_at(&w.data(request), 160);
+        let (slot, now) = w.now();
+        // The evidence of a round is young for less than 286 seconds of slots.
+        w.clock(made + 1_300, now + generation_4_harness::seconds_of(made + 1_300 - slot));
+        let mark = w.mark(&p);
+        w.next_round(&p, mark);
+        w.crank(&p);
+        let (_, now) = w.now();
+        let far = if deposit { mark - mark / 10 } else { mark + mark / 10 };
+        for (age, returned) in [(1_499, false), (1_500, true)] {
+            w.clock(made + age, now);
+            w.looks_at(&p, far);
+            let ix = w.ix_execute(&p, request);
+            if returned { w.ok("ExecuteLpRequest", ix, &[]); } else { w.refused("at slot 1,499", ix, &[], "Wrapper", ERR_NOT_FREE); }
+        }
+        if deposit { assert_eq!(w.tokens(quote_of("alice")), cash); } else { assert_eq!(w.held(&p, "carol"), held); }
+        assert!(!w.exists(request));
+    }
+}
+
+/// What is missing is named first: a mark at the price, then a look of this slot, then a look near the mark.
+#[test]
+fn the_bound_on_the_look_is_asked_last() {
+    let (mut world, p) = World::positioned_on(false, MARK);
+    let shares = world.held(&p, "carol") / 4;
+    let (leave, _) = world.two_requests(&p, shares, 100 * USDC);
+    world.looks_at(&p, MARK * 2);
+    world.refused("a far look", world.ix_execute(&p, leave), &[], "Wrapper", ERR_NOT_FREE);
+    let slot = world.now().0;
+    world.set_price_word(&p, 224, (slot - 1) << 16);
+    world.refused("a far look of the slot before", world.ix_execute(&p, leave), &[], "Wrapper", ERR_LOOK);
+    let shown = world.u(p.price(), 73);
+    world.set_price_word(&p, 73, shown + shown / 100);
+    world.refused("the mark behind the price", world.ix_execute(&p, leave), &[], "Wrapper", 1418);
+}
+
 /// Only a look of the executing slot counts, and only one with a price. The next look, whoever asks for it, serves.
 #[test]
 fn a_position_is_valued_only_at_a_look_of_the_same_slot() {

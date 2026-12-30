@@ -167,6 +167,7 @@ def executePricedWith (fees : Hole) (arr way r clock : UInt64) : SolanaM Unit :=
   refreshPool block 0
   fees block (← dataAt arr 1)
   readPriced block v clock
+  checkNear arr r v kind
   if kind == 0 then executeDeposit arr way r v else executeRedemption arr way r v
 
 /-- The checks and the choice between a price and the return are in one definition, `LpRequestSteps.opened`. -/

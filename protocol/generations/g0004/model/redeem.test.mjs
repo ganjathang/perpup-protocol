@@ -63,9 +63,9 @@ test('a redemption costs a remaining share nothing at the mark, at the look and 
     const mark = 1n + below(100_000_000n);
     const state = {capital: below(3_000n * USDC), locked: below(20n * USDC), contracts: below(20_000_000n), long: below(2n) === 0n, mark,
       look: 1n + below(2n * mark), profit: below(100n * USDC), supply: 1n + below(3_000n * USDC)};
-    const order = {shares: 1n + below(state.supply), flags: ACCEPT_ZERO | TAKE_FREE};
+    const order = {shares: 1n + below(state.supply), flags: ACCEPT_ZERO | TAKE_FREE, byOwner: true};
     const [found, plain] = [redemption(state, order), redemption({...state, look: mark}, order)];
-    if (found.waits) { returned++; continue; }
+    if (found.returned !== null) { returned++; continue; }
     const [equity, worth, left] = [state.capital + state.locked, worthAtLook(state), state.supply - found.burned];
     assert.ok(worth <= equity && found.pay <= plain.pay && found.burned === plain.burned && found.forfeit === plain.forfeit);
     lower += found.pay < plain.pay ? 1 : 0;
@@ -74,6 +74,24 @@ test('a redemption costs a remaining share nothing at the mark, at the look and 
     }
   }
   assert.ok(lower > 10_000 && returned > 100, `${lower} ${returned}`);
+});
+
+test('anybody but the holder pays a redemption no more than the exit fee below what it pays at the mark', () => {
+  const below = draws(80);
+  let near = 0, far = 0;
+  for (let i = 0; i < 100_000; i++) {
+    const mark = 1n + below(100_000_000n);
+    const way = 1n + mark / (1n + below(400n));
+    const state = {capital: below(3_000n * USDC), locked: below(20n * USDC), contracts: below(20_000_000n), long: below(2n) === 0n, mark,
+      look: larger(1n, mark + way - below(2n * way)), profit: below(2n) * below(20n * USDC), supply: 1n + below(3_000n * USDC)};
+    const order = {shares: 1n + below(state.supply), flags: ACCEPT_ZERO | TAKE_FREE};
+    const [other, own, plain] = [redemption(state, order), redemption(state, {...order, byOwner: true}), redemption({...state, look: mark}, order)];
+    if (other.waits) { far += own.returned === null ? 1 : 0; continue; }
+    near++;
+    assert.deepEqual([other.pay, other.burned], [own.pay, own.burned]);
+    assert.ok(other.pay * 10_000n + 20_000n >= plain.pay * 9_980n, `${other.pay} against ${plain.pay}`);
+  }
+  assert.ok(near > 10_000 && far > 1_000, `${near} ${far}`);
 });
 
 test('a smaller Q never burns more', () => {

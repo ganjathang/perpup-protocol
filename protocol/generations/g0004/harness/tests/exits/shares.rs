@@ -61,12 +61,18 @@ impl Holders {
         self.w.pass(between_looks());
         self.executes_now(request);
     }
+    /// By its user, who is not bound to a look near the mark.
     fn executes_now(&mut self, request: Address) {
+        let out = self.tries(request, Some(self.w.user_of(request)));
+        assert!(out.accepted, "{} from {}", out.error, out.program);
+    }
+    /// The same by `user`, or by somebody who has no part in the pool.
+    fn tries(&mut self, request: Address, user: Option<&str>) -> Outcome {
         let mut ixs = [vec![compute_limit(1_400_000)], self.brings()].concat();
         if self.w.position(&self.p, self.p.portfolio).is_some() { ixs.push(self.w.ix_refresh(&self.p, self.p.portfolio)); }
-        ixs.push(self.w.ix_execute(&self.p, request));
-        let out = send(&mut self.w, &[], &ixs);
-        assert!(out.accepted, "{} from {}", out.error, out.program);
+        ixs.push(match user { Some(user) => self.w.ix_execute_by(&self.p, user, request), None => self.w.ix_execute(&self.p, request) });
+        let signer = user.map(wallet);
+        send(&mut self.w, &signer.iter().collect::<Vec<_>>(), &ixs)
     }
     fn nonce(&self) -> u32 { u32::try_from(self.w.now().0).unwrap() }
     fn leaves(&mut self, user: &'static str) {
@@ -178,6 +184,115 @@ fn the_look_of_the_execution_prices_it_and_not_an_earlier_one_of_the_slot() {
         let behind = paid(Some(price));
         assert!(behind.abs_diff(alone) <= 1, "{behind} behind a look at {price}, {alone} alone");
     }
+}
+
+/// What a user is paid by somebody else's execution is at most the exit fee's part less than at the mark, whatever the exchange
+/// pool shows then and whatever least payment is signed; where it would be less, the request stays and its user ends it.
+#[test]
+fn what_somebody_else_executes_pays_as_at_the_mark_up_to_the_exit_fee() {
+    let (mut taken, mut waits) = (0, 0);
+    for short in [true, false] {
+        let mut start = Holders::full(short);
+        start.w.trader("mallory", 10_000 * USDC);
+        let mint = start.w.share_mint(&start.p);
+        start.w.share_account("mallory", mint);
+        for slack in [100, 300, 10_000] {
+            for (joins, user) in [(false, "carol"), (true, "mallory")] {
+                let mut run = start.clone();
+                let (p, amount) = (run.p, if joins { 5_000 * USDC } else { run.w.held(&run.p, user) / 2 });
+                let got = |w: &World| if joins { w.held(&p, user) } else { w.tokens(quote_of(user)) };
+                let mints = |w: &World| part(amount, w.total(&p), w.expected_money(&p).unwrap().price());
+                let shown = if joins { mints(&run.w) } else { run.w.redeems_for(&p, amount).0 };
+                let min_out = shown - part(shown, slack, 10_000);
+                let request = if joins { run.w.requests_deposit(&p, &Deposit { nonce: 1, min_out, max_loss: MAX, ..deposit(user, amount) }) }
+                    else { run.w.requests_redemption(&p, &Redemption { nonce: 1, min_out, ..redemption(user, amount) }) };
+                run.w.pass(between_looks());
+                let before = got(&run.w);
+                for bps in [0, 5, 50, 100, 200, 500, 1_000, 3_000, 9_000] {
+                    let mut other = run.clone();
+                    // The way of the exchange pool that costs the user: a deposit pays for what the pool gains.
+                    other.shows(moved(short, !joins, bps));
+                    let mut own = other.clone();
+                    // The mark that the same instructions leave, and what the request gives there.
+                    let mut level = other.clone();
+                    let out = other.tries(request, None);
+                    let label = format!("short {short}, deposit {joins}, {bps} bps, slack {slack}");
+                    if !out.accepted {
+                        assert!(out.matches(&Expect::Code("Wrapper", 1473)), "{label}: {} from {}", out.error, out.program);
+                        assert!(other.w.exists(request) && got(&other.w) == before, "{label}: the request stays");
+                        waits += 1;
+                        let out = own.tries(request, Some(user));
+                        assert!(out.accepted && !own.w.exists(request), "{label}: its user: {} from {}", out.error, out.program);
+                        continue;
+                    }
+                    taken += 1;
+                    let ixs = [vec![compute_limit(1_400_000)], level.brings()].concat();
+                    assert!(send(&mut level.w, &[], &ixs).accepted, "{label}");
+                    let mark = level.w.mark(&p);
+                    level.w.looks_at(&p, mark);
+                    let at_mark = if joins { mints(&level.w) } else { level.w.redeems_for(&p, amount).0 };
+                    let paid = got(&other.w) - before;
+                    assert!(paid + part(at_mark, 20, 10_000) + 2 >= at_mark, "{label}: {paid} against {at_mark} at the mark");
+                }
+            }
+        }
+    }
+    println!("[coverage] executions by somebody else: {taken} taken, {waits} wait");
+    assert!(taken >= 12 && waits >= 12, "{taken} {waits}");
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Move { Costs, Brings, Prices, Look, Slot, Leave, Join }
+
+/// Every order of up to five steps: the exchange pool moves either way, prices and looks are brought, slots pass, and a second
+/// wallet executes a redemption and a deposit of others. None of its executions pays less than the bound of the look allows.
+#[test]
+fn no_order_of_steps_lets_a_second_wallet_execute_far_from_the_mark() {
+    use Move::*;
+    let (mut taken, mut waits, mut orders) = (0, 0, 0);
+    for short in [true, false] {
+        let mut start = Holders::full(short);
+        start.w.trader("mallory", 10_000 * USDC);
+        let mint = start.w.share_mint(&start.p);
+        start.w.share_account("mallory", mint);
+        let p = start.p;
+        let half = start.w.held(&p, "carol") / 2;
+        let leave = start.w.requests_redemption(&p, &Redemption { nonce: 1, ..redemption("carol", half) });
+        let join = start.w.requests_deposit(&p, &Deposit { nonce: 2, max_loss: MAX, ..deposit("mallory", 5_000 * USDC) });
+        start.sample();
+        let mut stack = vec![(start, vec![])];
+        while let Some((run, done)) = stack.pop() {
+            for step in [Costs, Brings, Prices, Look, Slot, Leave, Join] {
+                // A second time only what can change something then.
+                if done.last() == Some(&step) || (step != Slot && step != Look && done.contains(&step)) { continue; }
+                let mut next = run.clone();
+                match step {
+                    Costs => next.shows(moved(short, true, 1_000)),
+                    Brings => next.shows(moved(short, false, 1_000)),
+                    Slot => next.w.pass(1),
+                    Prices => { let ixs = [vec![compute_limit(1_400_000)], next.brings()].concat(); if !send(&mut next.w, &[], &ixs).accepted { continue; } }
+                    Look => { let look = next.w.ix_look(&next.rp); if !send(&mut next.w, &[], &[look]).accepted { continue; } }
+                    Leave | Join => {
+                        let (request, deposit) = if step == Leave { (leave, false) } else { (join, true) };
+                        let m = next.w.expected_money(&p).unwrap();
+                        let ixs = [compute_limit(1_400_000), next.w.ix_execute_by(&p, "alice", request)];
+                        let out = send(&mut next.w, &[&wallet("alice")], &ixs);
+                        if out.accepted { assert!(m.near(deposit), "{short} {done:?} {step:?}: {m:?}"); taken += 1; }
+                        else {
+                            if out.matches(&Expect::Code("Wrapper", 1473)) { assert!(!m.near(deposit), "{short} {done:?} {step:?}: {m:?}"); waits += 1; }
+                            continue;
+                        }
+                    }
+                }
+                orders += 1;
+                let mut done = done.clone();
+                done.push(step);
+                if done.len() < 5 { stack.push((next, done)); }
+            }
+        }
+    }
+    println!("[coverage] {orders} orders: {taken} executions by a second wallet, {waits} wait for a nearer look");
+    assert!(taken > 100 && waits > 100, "{taken} {waits}");
 }
 
 /// The look, the record, the market at its new mark and the execution go in one transaction, for a price of one pool and of two.

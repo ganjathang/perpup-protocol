@@ -443,7 +443,8 @@ theorem no_share_by_priced_redemption (e : LpExecuted.Start room s arr way) (cor
   obtain rfl := (reads lm).symm
   rw [ite_eq_right kinda, ite_eq_right kinda]
   refine only_bind (NoMint.none _) fun _ r rp => only_bind (NoMint.none _) fun _ _ l9 => only_bind (NoMint.none _) fun _ m sf =>
-    only_bind (NoMint.none _) fun _ z rv => ?_
+    only_bind (NoMint.none _) fun _ z rv => only_bind (NoMint.none _) fun _ _ nr => ?_
+  obtain rfl := (reads nr).symm
   rw [ite_eq_right kinda]
   have qa := us.room; have qa' := us.low
   have bs := LpPoolBlock.block_of i (by decide)

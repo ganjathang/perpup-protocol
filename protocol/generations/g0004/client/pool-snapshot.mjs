@@ -5,7 +5,7 @@
 // simulates the pool a second time for the same transaction: two simulations can meet two prices.
 import {lineOf} from './lines.mjs';
 import {readPrice} from './pool-accounts.mjs';
-import {depositOutcome, lastShares, poolValues, redemptionOutcome} from './pool-values.mjs';
+import {LOOK_FAR, depositOutcome, lastShares, poolValues, redemptionOutcome} from './pool-values.mjs';
 import {portfolioAfter, portfolioOf, pricesFor, refreshed} from './refreshed.mjs';
 
 /** The kind of a price record that Pyth's publication fills: it has no looks. */
@@ -77,10 +77,10 @@ async function poolSnapshot(site, node, wallet, pool, pricesOnce) {
 /** A priced deposit at the values of `snapshot`, with the packet's limits applied. */
 export function depositPreview({values, reason}, record) {
   if (!values) return {unavailable: reason};
-  const {minted, cost, returned, loss, returnReason} = depositOutcome(values, {...record, maxLoss: record.maxForfeit ?? record.maxLoss});
+  const {minted, cost, returned, loss, far, returnReason} = depositOutcome(values, {...record, maxLoss: record.maxForfeit ?? record.maxLoss});
   return {sharesMinted: minted, costUsdcBaseUnits: cost, returnedUsdcBaseUnits: returned,
     ...(loss !== undefined && {lossOnLeavingAtOnceUsdcBaseUnits: loss}),
-    ...(returnReason && {returnReason})};
+    ...(returnReason && {returnReason}), ...(far && {othersWait: LOOK_FAR})};
 }
 
 /** The shares that keep a holder in the pool, where the last ones would leave something without one. */
@@ -95,12 +95,12 @@ export function redemptionPreview({values, reason}, limits) {
   if (!values || shares === 0n || shares > values.total) {
     return {unavailable: reason ?? 'the requested shares are outside the current supply'};
   }
-  const {burned, kept, pay, fee, givenUp, returnReason} = redemptionOutcome(values, limits);
+  const {burned, kept, pay, fee, givenUp, far, returnReason} = redemptionOutcome(values, limits);
   if (returnReason) {
     return {freeNowUsdcBaseUnits: values.available, reservedUsdcBaseUnits: values.reserve, sharesBurned: 0n, sharesKept: shares, paymentUsdcBaseUnits: 0n, exitFeeUsdcBaseUnits: 0n,
       unpaidGainGivenUpUsdcBaseUnits: 0n, bufferGivenUpUsdcBaseUnits: 0n, returnReason};
   }
   return {freeNowUsdcBaseUnits: values.available, reservedUsdcBaseUnits: values.reserve, sharesBurned: burned, sharesKept: kept, paymentUsdcBaseUnits: pay, exitFeeUsdcBaseUnits: fee,
     unpaidGainGivenUpUsdcBaseUnits: givenUp.unpaidProfit, bufferGivenUpUsdcBaseUnits: givenUp.buffer,
-    ...sharesToKeep(values, burned, shares)};
+    ...(far && {othersWait: LOOK_FAR}), ...sharesToKeep(values, burned, shares)};
 }

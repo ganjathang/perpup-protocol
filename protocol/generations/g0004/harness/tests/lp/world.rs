@@ -87,6 +87,12 @@ impl Money {
     }
     /// What a joiner pays for: equity, unpaid gain, buffer and a gain up to the look.
     fn price(&self) -> u64 { self.equity() + self.profit + self.buffer + u64::try_from(self.moves.max(0)).unwrap() }
+    /// Whether anybody but its user may execute a deposit or a redemption at this look: what the way from the mark to it
+    /// costs the user is at most the exit fee's part of what the shares are priced from at the mark.
+    fn near(&self, deposit: bool) -> bool {
+        let within = |way: i128, base: u64| way.max(0) * 10_000 <= i128::from(base) * EXIT_FEE_BPS as i128;
+        if deposit { within(self.moves, self.equity() + self.profit + self.buffer) } else { within(-self.moves - i128::from(self.profit), self.equity()) }
+    }
 }
 
 /// What a redemption of `shares` out of `total` gives from the money `m`, if it takes what is free: the payment less the
@@ -319,6 +325,11 @@ impl World {
         self.ok("RequestRedeem", self.ix_request_redeem(p, q), &[&wallet(q.user)]);
         p.request(at(q.user), q.nonce)
     }
+    /// Whose request it is.
+    fn user_of(&self, request: Address) -> &'static str {
+        let user = key_at(&self.data(request), req::USER);
+        ["alice", "bob", "carol", "uma", "tom", "una", "sue", "ida", "vera", "mallory"].into_iter().find(|n| at(n) == user).expect("a known holder")
+    }
     #[track_caller]
     fn executes(&mut self, p: &Pool, request: Address) -> Outcome {
         self.looks_again(p);
@@ -326,8 +337,7 @@ impl World {
         let ix = self.ix_execute(p, request);
         let tried = send(&mut self.clone(), &[], &[compute_limit(1_400_000), ix.clone()]);
         if !tried.matches(&Expect::Code("Wrapper", 1473)) { return self.ok("ExecuteLpRequest", ix, &[]); }
-        let user = key_at(&self.data(request), req::USER);
-        let name = ["alice", "bob", "carol", "uma", "tom", "una", "sue", "ida", "vera", "mallory"].into_iter().find(|n| at(n) == user).expect("a known holder");
+        let name = self.user_of(request);
         let ix = self.ix_execute_by(p, name, request);
         self.ok("ExecuteLpRequest", ix, &[&wallet(name)])
     }

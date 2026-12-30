@@ -11,6 +11,7 @@
 -/
 import PerpUpG0003.Steps
 import PerpUpG0004.Wrapper.LpExecute
+import PerpUpG0004.LpModel
 
 namespace PerpUpG0004.LpRuns
 open LeanSVM PerpUpG0003.Steps PerpUpG0004.Wrapper
@@ -28,6 +29,8 @@ instance (a : UInt64) : Reads (poolPlace a) := by only_reads [poolPlace]
 instance (a b : UInt64) : Reads (legAt a b) := by only_reads [legAt]
 instance (a : UInt64) : Reads (holdsPosition a) := by only_reads [holdsPosition]
 instance (a : UInt64) : Reads (checkOpenMark a) := by only_reads [checkOpenMark]
+instance (a b c : UInt64) (k : UInt8) : Reads (checkNear a b c k) := by only_reads [checkNear, keyAt]
+instance (a b c : UInt64) (k : UInt8) : Silent (checkNear a b c k) := by silent [checkNear, keyAt, acc]
 instance (a b : UInt64) : Reads (evidenceUsable a b) := by only_reads [evidenceUsable]
 instance (a b : UInt64) : Reads (overdue a b) := by only_reads [overdue]
 instance (a b c : UInt64) (d : Bool) : Reads (checkValuation a b c d) := by only_reads [checkValuation]
@@ -134,6 +137,8 @@ structure Priced (arr way r clock v : UInt64) (s a b c d t : SvmState) : Prop wh
   refreshed : refreshPool (arr + 8) 0 a = .ok () b
   settled : ∃ p, dataAt arr 1 b = .ok p b ∧ settleFees (arr + 8) p b = .ok () c
   read : readPriced (arr + 8) v clock c = .ok () d
+  /-- The look is near enough for this caller. -/
+  near : checkNear arr r v (s.readU8 (r + Req.kind)) d = .ok () d
   executed : (if s.readU8 (r + Req.kind) == 0 then executeDeposit arr way r v else executeRedemption arr way r v) d = .ok () t
   /-- A redemption has passed the check of the mark that counts for the reserve. -/
   marked : (s.readU8 (r + Req.kind) == 0) = false → checkOpenMark (arr + 8) a = .ok () a
@@ -202,7 +207,9 @@ theorem priced_ok {arr way r clock : UInt64} {s t : SvmState} (h : executePriced
     obtain rfl := (reads pool).symm
     obtain ⟨_, c, fees, h⟩ := bind_ok.mp h
     obtain ⟨_, d, values, h⟩ := bind_ok.mp h
-    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_left k]; exact h,
+    obtain ⟨_, _, near, h⟩ := bind_ok.mp h
+    obtain rfl := (reads near).symm
+    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, (by rw [← r8]; exact near), by rw [← r8, ite_eq_left k]; exact h,
       fun z => absurd ((r8 _ ▸ k).symm.trans z) (by decide), fun _ => steady⟩
   · have k' : (a.readU8 (r + Req.kind) != 0) = true := by simpa [bne] using k
     simp only [k, k', ite_true, Bool.false_eq_true, ite_false] at h
@@ -213,7 +220,9 @@ theorem priced_ok {arr way r clock : UInt64} {s t : SvmState} (h : executePriced
     obtain rfl := (reads pool).symm
     obtain ⟨_, c, fees, h⟩ := bind_ok.mp h
     obtain ⟨_, d, values, h⟩ := bind_ok.mp h
-    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, by rw [← r8, ite_eq_right k]; exact h,
+    obtain ⟨_, _, near, h⟩ := bind_ok.mp h
+    obtain rfl := (reads near).symm
+    exact ⟨v, a, b, c, d, mem, q, valued, fresh, ⟨p, pool, fees⟩, values, (by rw [← r8]; exact near), by rw [← r8, ite_eq_right k]; exact h,
       fun _ => marked, fun z => absurd (by rw [r8]; exact z) k⟩
 
 /-- **An execution prices a request only on current evidence.** The publication was posted after the request,
@@ -281,6 +290,61 @@ theorem redemption_at_mark {arr way r clock : UInt64} {s t : SvmState} (h : exec
     · exact absurd x z
     · exact absurd y z
   · exact e
+
+open LeanSVM.Verify in
+/-- An accepted `checkNear` of anybody but the user of the request: the `rise` of a deposit, or the `drop` of a redemption, is at
+    most the exit fee's part of what the shares are priced from. -/
+theorem near_ok {arr r v : UInt64} {kind : UInt8} {s t : SvmState} (h : checkNear arr r v kind s = .ok () t)
+    (other : readPubkey s (s.readU64 (arr + 8 * 0) + 8) ≠ readPubkey s (r + Req.user)) :
+    if kind = 0 then (s.readU64 (v + PoolVal.rise)).toNat * 10000 ≤
+        (s.readU64 (v + PoolVal.equity) + s.readU64 (v + PoolVal.profit) + s.readU64 (v + PoolVal.buffer)).toNat * 20
+      else (s.readU64 (v + PoolVal.drop)).toNat * 10000 ≤ (s.readU64 (v + PoolVal.equity)).toNat * 20 := by
+  have within {a b : UInt64} (w : withinExitFee a b = true) : a.toNat * 10000 ≤ b.toNat * 20 := by
+    unfold withinExitFee at w
+    rw [LpModel.products_exact] at w
+    exact of_decide_eq_true w
+  unfold checkNear at h
+  change (pubkeyEq (s.readU64 (arr + 8 * 0) + 8) (r + Req.user) >>= _) s = .ok () t at h
+  obtain ⟨_, _, q, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := (LeanSVM.Verify.pubkeyEq_ok_iff ..).mp q
+  obtain rfl := e.symm
+  rw [decide_eq_false other] at h
+  simp only [Bool.false_eq_true, ite_false] at h
+  obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+  obtain ⟨rfl, e⟩ := load64_ok.mp o
+  obtain rfl := e.symm
+  by_cases k : kind = 0
+  · subst k
+    simp only [beq_self_eq_true, ite_true] at h ⊢
+    obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+    obtain ⟨rfl, e⟩ := load64_ok.mp o
+    obtain rfl := e.symm
+    obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+    obtain ⟨rfl, e⟩ := load64_ok.mp o
+    obtain rfl := e.symm
+    obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+    obtain ⟨rfl, e⟩ := load64_ok.mp o
+    obtain rfl := e.symm
+    exact within (require_ok.mp h).1
+  · rw [ite_eq_right (by simpa using k)] at h
+    rw [ite_eq_right k]
+    obtain ⟨_, _, o, h⟩ := bind_ok.mp h
+    obtain ⟨rfl, e⟩ := load64_ok.mp o
+    obtain rfl := e.symm
+    exact within (require_ok.mp h).1
+
+open LeanSVM.Verify in
+/-- **Anybody but the user of a request executes it at a price only near the mark.** `d` is the state behind the reading of the
+    values, which stand at `v`: for a deposit `rise x 10,000 ≤ (equity + profit + buffer) x 20`, for a redemption
+    `drop x 10,000 ≤ equity x 20`. The sum is the 64-bit one; `LpDepositValue.deposited_near` has it as an exact number. -/
+theorem stranger_near {arr way r clock : UInt64} {s t : SvmState} (h : executePriced arr way r clock s = .ok () t) :
+    ∃ v a b c d, Priced arr way r clock v s a b c d t ∧
+      (readPubkey d (d.readU64 (arr + 8 * 0) + 8) ≠ readPubkey d (r + Req.user) →
+        if s.readU8 (r + Req.kind) = 0 then (d.readU64 (v + PoolVal.rise)).toNat * 10000 ≤
+            (d.readU64 (v + PoolVal.equity) + d.readU64 (v + PoolVal.profit) + d.readU64 (v + PoolVal.buffer)).toNat * 20
+          else (d.readU64 (v + PoolVal.drop)).toNat * 10000 ≤ (d.readU64 (v + PoolVal.equity)).toNat * 20) := by
+  obtain ⟨v, a, b, c, d, p⟩ := priced_ok h
+  exact ⟨v, a, b, c, d, p, near_ok p.near⟩
 
 /-- An accepted `callRefresh` ends in a call that the runtime accepted and recorded. -/
 theorem refresh_accepted {block : UInt64} {s t : SvmState} (h : callRefresh block s = .ok () t) :

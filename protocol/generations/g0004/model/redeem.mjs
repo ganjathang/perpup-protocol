@@ -64,6 +64,15 @@ export function worthAtLook(state) {
   return atLeastZero(min(equity, equity + profit + moves));
 }
 
+/**
+ * Whether a loss up to the look costs the shares more than the exit fee's part of the equity: then only the holder executes
+ * a redemption, and anybody else waits for a nearer look.
+ */
+export function farFromMark(state, policy = POLICY) {
+  const {capital, locked = 0n, profit = 0n, moves = moved(state)} = state;
+  return atLeastZero(-moves - profit) * BPS > (capital + locked) * policy.exitFeeBps;
+}
+
 /** What `burned` of `supply` shares are paid out of `state`. */
 function paid(state, burned, policy) {
   const {supply, profit = 0n} = state;
@@ -86,7 +95,7 @@ function missed({pay, forfeit}, burned, {shares, minOut = 0n, maxForfeit = U64, 
  * A priced redemption of `shares` out of `supply`. `profit` is the pool's unpaid gain. Where the request can be filled
  * as signed, `burned` shares end, `kept` go back to the holder, `pay` leaves the pool and `fee` stays in it. Where it
  * cannot, the answer names why: the holder's own execution (`byOwner`) has it in `returned` and all shares come back,
- * anybody else's `waits`: nothing happens and the request stays. How many shares end is counted at the mark, what they
+ * anybody else's `waits`, also where only the look is too far from the mark: nothing happens and the request stays. How many shares end is counted at the mark, what they
  * are paid at the worse of the mark and the look.
  */
 export function redemption(state, order, policy = POLICY) {
@@ -99,7 +108,7 @@ export function redemption(state, order, policy = POLICY) {
     ?? missed(paid(state, partial ? shares : burned, policy), partial ? shares : burned, order)
     ?? (partial ? 'not all of it is free' : null);
   return {free, burned, kept: shares - burned, ...paid(state, burned, policy), returned: byOwner ? broken : null,
-    waits: !byOwner && broken !== null};
+    waits: !byOwner && (broken !== null || farFromMark(state, policy))};
 }
 
 /* The reserve around the largest 64-bit word, the same for the client: counts and a mark whose figure does not fit. */
@@ -168,10 +177,14 @@ export const NAMED = [
   {name: 'one atom is free', state: open(0n, 1n, 132n, 330n * USDC + 1n), order: {shares: 1_000n * USDC, flags: ACCEPT_ZERO | TAKE_FREE}},
   ...[true, false].flatMap(long => [40_000_000n, 49_999_999n, 50_000_001n, 60_000_000n].map(look =>
     ({name: `the pool ${long ? 'long' : 'short'} 132, the look at ${look}`, state: {...pool(132n), long, look}, order: {shares: 1_000n * USDC, flags: TAKE_FREE}}))),
+  // 132 of 1,000 lose 2, the exit fee's part of all of it, on a way of 757,575 and a part of an atom.
+  ...[49_242_425n, 49_242_424n].flatMap(look => [false, true].map(byOwner =>
+    ({name: `the pool long 132, the look at ${look}${byOwner ? ', the holder executes' : ''}`, state: {...pool(132n), long: true, look},
+      order: {shares: 100n * USDC, byOwner}}))),
   {name: 'a loss to the look above the equity', state: {...pool(132n), long: false, look: 500_000_000n}, order: {shares: 100n * USDC, flags: ACCEPT_ZERO | TAKE_FREE}},
   {name: 'the same, the holder executes', state: {...pool(132n), long: false, look: 500_000_000n}, order: {shares: 100n * USDC, flags: ACCEPT_ZERO | TAKE_FREE, byOwner: true}},
-  {name: 'the least payment holds for what is paid at the look', state: {...pool(132n), long: true, look: 40_000_000n}, order: {shares: 100n * USDC, minOut: 97_165_280n}},
-  {name: 'the same, one atom more', state: {...pool(132n), long: true, look: 40_000_000n}, order: {shares: 100n * USDC, minOut: 97_165_281n}},
+  {name: 'the least payment holds for what is paid at the look', state: {...pool(132n), long: true, look: 40_000_000n}, order: {shares: 100n * USDC, minOut: 97_165_280n, byOwner: true}},
+  {name: 'the same, one atom more', state: {...pool(132n), long: true, look: 40_000_000n}, order: {shares: 100n * USDC, minOut: 97_165_281n, byOwner: true}},
   {name: 'a price that does not divide', state: pool(66n, 997_654_321n, 1_234_567_891n), order: {shares: 1_000_000_007n, flags: TAKE_FREE}},
 ];
 

@@ -453,6 +453,8 @@ theorem deposit_passes {arr program : UInt64} {s t : SvmState} {room : UInt64 �
     have w0 := f.words.low; have w1 := party.high
     have s1 := fz.goes.ran.room
     have fv := fz.values a (by omega) (by omega) rv
+    obtain ⟨_, _, nr, g2⟩ := bind_ok.mp g2
+    obtain rfl := (reads nr).symm
     rw [k0, ite_eq_left (by decide)] at g2
     exact deposit_ends a fv (by have := fv.goes.ran.room; omega) g2
   · exact returned_ends a f.wide (by omega) go

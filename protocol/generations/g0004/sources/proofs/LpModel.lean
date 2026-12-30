@@ -940,6 +940,11 @@ def executeRedemption (s : State) (r : Request) (quoteOk sharesOk : Bool) : Stat
 /-- Whether a request cannot be filled as signed. Then only its owner can execute it, who gets the asset back. -/
 def unfilled (s : State) (r : Request) : Bool := if r.deposit then depositReturns s r else redeemReturns s r
 
+/-- Whether the look is too far from the mark for anybody but the owner: the way there costs the owner more than the exit fee's
+    part of what the shares are priced from. -/
+def far (s : State) (r : Request) : Bool :=
+  if r.deposit then decide ((s.equity + s.profit + s.counted) * 20 < s.rise * 10000) else decide (s.equity * 20 < s.drop * 10000)
+
 /-- One step. The last two are not steps of this program: anybody can take them with the Token program or
     with Core. A refusal is `none`. Evidence, valuation and Core's freshness are given as flags. -/
 inductive Action
@@ -1006,7 +1011,7 @@ def step (s : State) : Action → Option State
       if r.pending = false then none
       else if executesPriced (s.phase = .active) age then
         if evidence = false then none
-        else if unfilled (LpModel.settleFees s) r = true ∧ caller ≠ r.owner then none
+        else if (unfilled (LpModel.settleFees s) r = true ∨ far (LpModel.settleFees s) r = true) ∧ caller ≠ r.owner then none
         else if r.deposit then some (executeDeposit (LpModel.settleFees s) r quoteOk sharesOk)
         else some (executeRedemption (LpModel.settleFees s) r quoteOk sharesOk)
       else some (giveBack s r (if r.deposit then quoteOk else sharesOk))
@@ -1717,6 +1722,20 @@ theorem stranger_fills {s t : State} {id caller : Nat} {r : Request} {age : UInt
     (e : step s (.execute id caller evidence age qo so) = some t) : unfilled (LpModel.settleFees s) r = false := by
   refine Bool.eq_false_iff.mpr fun w => ?_
   rw [unfilled_kept f priced w other] at e
+  cases e
+
+/-- **Where the look is too far from the mark, the request stays**: whoever else executes it at a price is refused. -/
+theorem far_kept {s : State} {id caller : Nat} {r : Request} {age : UInt64} {qo so evidence : Bool} (f : find s id = some r)
+    (priced : executesPriced (s.phase = .active) age = true) (w : far (LpModel.settleFees s) r = true)
+    (other : caller ≠ r.owner) : step s (.execute id caller evidence age qo so) = none := by
+  simp [step, f, priced, w, other]
+
+/-- **An accepted execution by somebody else costs the owner at most the exit fee's part** on the way from the mark to the look. -/
+theorem stranger_near {s t : State} {id caller : Nat} {r : Request} {age : UInt64} {qo so evidence : Bool} (f : find s id = some r)
+    (priced : executesPriced (s.phase = .active) age = true) (other : caller ≠ r.owner)
+    (e : step s (.execute id caller evidence age qo so) = some t) : far (LpModel.settleFees s) r = false := by
+  refine Bool.eq_false_iff.mpr fun w => ?_
+  rw [far_kept f priced w other] at e
   cases e
 
 /-- **When the window is over, or the market does not run any more, anybody can end it**: the asset goes back, whoever executes. -/

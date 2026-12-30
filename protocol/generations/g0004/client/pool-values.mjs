@@ -222,6 +222,21 @@ export function freeQuote({capital, equity, margin, reserve}) {
 /** The price of a deposit: all that a share is worth, the unpaid gain, the buffer and a gain up to the look included. */
 export const depositBase = ({equity, profit, buffer, moves = 0n}) => equity + profit + buffer + max0(moves);
 
+/** Why a request that could be filled as signed waits for its owner or for a later look. */
+export const LOOK_FAR = 'the price that the pool of the coin shows now is too far from the mark for anybody but the owner of the request: '
+  + 'its owner can execute it now, anybody else once the mark has followed';
+
+/**
+ * Whether anybody but its owner may execute a request at this look: what the way from the mark to it costs the owner is at
+ * most the exit fee's part of what the shares are priced from at the mark. A deposit pays for a gain of the pool up to the
+ * look, a redemption for a loss that the unpaid gain does not cover.
+ */
+export function othersMayExecute(values, deposit) {
+  const {equity, profit = 0n, buffer = 0n, moves = 0n} = values;
+  return deposit ? max0(moves) * POLICY.BPS <= (equity + profit + buffer) * REDEEM_EXIT_FEE_BPS
+    : max0(-moves - profit) * POLICY.BPS <= equity * REDEEM_EXIT_FEE_BPS;
+}
+
 /** What leaving at once with `minted` new shares, bought for `cost`, loses: the program's `exitLoss`. */
 export function exitLoss(values, minted, cost) {
   const after = values.total + minted;
@@ -238,11 +253,13 @@ export const PAYMENT_SLIPPAGE_BPS = 100n;
 /**
  * The most a deposit may lose by leaving at once, as signed: `amount` times the slippage, whatever the pool is like
  * now. `neededBps` is the slippage that the pool of `values` needs, or null where the deposit cannot be filled for
- * another reason. A limit below it is not built.
+ * another reason. A limit below it is not built. `minOut` is what the deposit mints now less the slippage, or null where
+ * it mints nothing now: then the least has to be named.
  */
 export function depositLimit(values, amount, slippageBps = SLIPPAGE_BPS) {
-  const {loss, returnReason} = depositOutcome(values, {amount, minOut: 0n});
-  return {maxLoss: amount * slippageBps / POLICY.BPS, neededBps: returnReason ? null : up(loss * POLICY.BPS, amount), returnReason};
+  const {minted, loss, returnReason} = depositOutcome(values, {amount, minOut: 0n});
+  return {maxLoss: amount * slippageBps / POLICY.BPS, neededBps: returnReason ? null : up(loss * POLICY.BPS, amount), returnReason,
+    minOut: returnReason ? null : up(minted * (POLICY.BPS - slippageBps), POLICY.BPS)};
 }
 
 /**
@@ -275,6 +292,7 @@ function limitsAt(values, shares, slippageBps) {
 /**
  * Shares minted and what they cost; zero shares where the deposit cannot be filled, for `returnReason`. Then its
  * holder's execution (`byOwner`) gives the whole amount back, and anybody else's is refused: the request `waits`.
+ * It also waits where only the look is too far from the mark for others (`far`).
  * `loss` is what leaving at once would lose; `maxLoss` is the signed limit, without which there is none to apply.
  */
 export function depositOutcome(values, {amount, minOut, maxLoss = U64, byOwner = false}) {
@@ -290,7 +308,8 @@ export function depositOutcome(values, {amount, minOut, maxLoss = U64, byOwner =
   const cost = (minted * base + total - 1n) / total;
   const loss = exitLoss(values, minted, cost);
   if (loss > maxLoss) return {...nothing('leaving at once costs more than signed'), loss};
-  return {minted, cost, returned: amount - cost, loss, waits: false};
+  const far = !othersMayExecute(values, true);
+  return {minted, cost, returned: amount - cost, loss, far, waits: far && !byOwner};
 }
 
 /**
@@ -342,7 +361,8 @@ export const NOTHING_AT_LOOK = 'nothing is left at the price that the pool of th
  * for a part at the same rate. `maxForfeit` bounds the unpaid gain only.
  *
  * `returnReason` says why the request cannot be filled as signed. Then its holder's execution (`byOwner`) gives all
- * shares back (`returned`), and anybody else's is refused: the request `waits`.
+ * shares back (`returned`), and anybody else's is refused: the request `waits`. It also waits where only the look is too
+ * far from the mark for others (`far`).
  */
 export function redemptionOutcome(values, {shares, minOut, flags, maxForfeit, byOwner = false}) {
   const {total, equity, available} = values;
@@ -358,8 +378,9 @@ export function redemptionOutcome(values, {shares, minOut, flags, maxForfeit, by
   const all = paid(tested);
   const missed = equity > 0n && worth === 0n ? NOTHING_AT_LOOK : redemptionReturnReason({burned: tested, pay: all.pay, unpaidProfit: all.givenUp.unpaidProfit}, {shares, minOut, flags, maxForfeit});
   const returnReason = missed ?? (partial ? NOT_ALL_FREE : null);
-  return {burned, kept: shares - burned, ...(partial ? paid(burned) : all), returned: returnReason !== null && byOwner,
-    waits: returnReason !== null && !byOwner, ...(returnReason && {returnReason})};
+  const far = returnReason === null && !othersMayExecute(values, false);
+  return {burned, kept: shares - burned, ...(partial ? paid(burned) : all), returned: returnReason !== null && byOwner, far,
+    waits: (returnReason !== null || far) && !byOwner, ...(returnReason && {returnReason})};
 }
 
 function redemptionReturnReason({burned, pay, unpaidProfit}, {shares, minOut, flags, maxForfeit}) {

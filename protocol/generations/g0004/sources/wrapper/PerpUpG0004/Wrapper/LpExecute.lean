@@ -158,6 +158,17 @@ abbrev executeAliases : UInt64 := 14
   else if redemptionReturns shares burned pay forfeit (← loadU64 r Req.minOut) (← loadU64 r Req.maxForfeit) flags then returnToHolder arr way r
   else redeem arr way v pay burned
 
+/-- The user of the request executes it at any look, within the signed terms. Anybody else does so only where the way from the
+    mark to the look costs that user no more than the exit fee's part of what the shares are priced from: the `drop` of a
+    redemption, the `rise` of a deposit. Otherwise the request stays. -/
+@[noinline] def checkNear (arr r v : Ptr) (kind : UInt8) : SolanaM Unit := do
+  if ← pubkeyEq (← keyAt arr 0) (r + Req.user) then return ()
+  let equity ← loadU64 v PoolVal.equity
+  if kind == 0 then
+    let base := equity + (← loadU64 v PoolVal.profit) + (← loadU64 v PoolVal.buffer)
+    SolanaM.require (withinExitFee (← loadU64 v PoolVal.rise) base) errNotFree
+  else SolanaM.require (withinExitFee (← loadU64 v PoolVal.drop) equity) errNotFree
+
 @[noinline] def executePriced (arr way r clock : Ptr) : SolanaM Unit := do
   let block := arr + 8
   let v ← stackAlloc PoolVal.priced
@@ -172,6 +183,7 @@ abbrev executeAliases : UInt64 := 14
   refreshPool block 0
   settleFees block (← dataAt arr 1)
   readPriced block v clock
+  checkNear arr r v kind
   if kind == 0 then executeDeposit arr way r v else executeRedemption arr way r v
 
 /-- Whether this execution prices the request. The one read of the clock is here, in an

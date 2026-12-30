@@ -137,6 +137,10 @@ namespace PerpUpG0004.Wrapper
   let gross := quotient minted (less (if worth < equity then 0xffffffffffffffff else worth) drop) after
   cost - gross + exitFee gross minted after
 
+/-- Whether `move` is at most the exit fee's part of `worth`: `move x 10,000 <= worth x LP_EXIT_FEE_BPS`, exactly. -/
+@[inline] def withinExitFee (move worth : UInt64) : Bool :=
+  wideLe (productHigh move Policy.BPS) (move * Policy.BPS) (productHigh worth Policy.LP_EXIT_FEE_BPS) (worth * Policy.LP_EXIT_FEE_BPS)
+
 /-! ### Fees: four fifths to the liquidity providers, with a carry in ten-thousandths -/
 
 /-- The split is exact because the policy's share is a whole number of fifths. -/

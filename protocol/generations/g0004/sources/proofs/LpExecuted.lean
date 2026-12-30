@@ -98,6 +98,7 @@ def valued (arr r clock : UInt64) : SolanaM (UInt64 × UInt8) := do
 theorem priced_split (arr way r clock : UInt64) : executePriced arr way r clock = (do
     let x ← valued arr r clock
     readPriced (arr + 8) x.1 clock
+    checkNear arr r x.1 x.2
     if x.2 == 0 then executeDeposit arr way r x.1 else executeRedemption arr way r x.1) := by
   unfold executePriced valued
   simp only [bind_assoc]
@@ -118,6 +119,8 @@ structure Traced (s t : SvmState) (arr way clock : UInt64) (g : Plan) (v : UInt6
   /-- The request, its user and the caller are in `z` those of the entry. -/
   request : role z arr 13 = role s arr 13
   user : ByUser z arr ↔ ByUser s arr
+  /-- Anybody but the user executes only near the mark. -/
+  near : ¬ ByUser s arr → (z.readU64 (v + PoolVal.drop)).toNat * 10000 ≤ (z.readU64 (v + PoolVal.equity)).toNat * 20
   /-- The values lie below the stack of the entry, whose words the steps up to there leave, and so they do the price account. -/
   below : v.toNat + 72 ≤ s.stackSp.toNat
   kept : Ran 4096 s g.values
@@ -563,6 +566,7 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
         refreshPool (arr + 8) 0
         settleFees (arr + 8) (← dataAt arr 1)
         readPriced (arr + 8) v clock
+        checkNear arr (role s arr 13 + 88) v (a.readU8 (role s arr 13 + 88 + Req.kind))
         if (a.readU8 (role s arr 13 + 88 + Req.kind) == 0) = true then executeDeposit arr way (role s arr 13 + 88) v
         else executeRedemption arr way (role s arr 13 + 88) v) a by
     obtain ⟨g, k⟩ := this
@@ -591,6 +595,7 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
       (do
         settleFees (arr + 8) (AccountView.dataPtr (r.readU64 (arr + 8 * 1)))
         readPriced (arr + 8) v clock
+        checkNear arr (role s arr 13 + 88) v (a.readU8 (role s arr 13 + 88 + Req.kind))
         if (a.readU8 (role s arr 13 + 88 + Req.kind) == 0) = true then executeDeposit arr way (role s arr 13 + 88) v
         else executeRedemption arr way (role s arr 13 + 88) v) r by
     obtain ⟨g, k⟩ := this
@@ -619,6 +624,8 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
     · exact c.ran.low
   have kept := kept_fees i f us hs o fe
   refine Runs.pass fun _ z rv => ?_
+  refine Runs.pass fun _ _ nr => ?_
+  obtain rfl := (reads nr).symm
   rw [ite_eq_right kinda]
   have sm (j : UInt64) (l : j.toNat < 12) : acct m (arr + 8) j = role s arr (j + 1) := (bs.same rm l).trans (named j l)
   have e8 : (arr + 8).toNat = arr.toNat + 8 := plus (by simp; omega)
@@ -681,7 +688,9 @@ theorem execution_orders {room : UInt64 → Nat} {arr way clock : UInt64} {s : S
   have price (k : KeyApart s arr 5 [1, 3, 4, 7, 9]) : Same (role s arr 5) s m :=
     Same.trans (fun y my => afterFees_far s _ p1 (inside_far (i.apart 1 5 (by decide) (by decide)) (ne k (by simp)) my))
       (kept.spares _ (ac 5 (by decide)) (fun j l => f.spaced j 5 l (by decide)) fun _ j mj => k j (List.mem_cons_of_mem _ mj))
-  refine ⟨v, z, reserve, ⟨reach, rv, look, rfl, cho, run, slotz 13 (by decide), user, by omega, rm, price⟩, ?_⟩
+  refine ⟨v, z, reserve, ⟨reach, rv, look, rfl, cho, run, slotz 13 (by decide), user, fun other => ?_, by omega, rm, price⟩, ?_⟩
+  · have q := LpRuns.near_ok nr (by rw [← slotz 13 (by decide)]; exact fun e => other (user.mp e))
+    rwa [ite_eq_right (by simpa using kinda)] at q
   have block' {r : SvmState} (wr : ∀ a : UInt64, a.toNat < v.toNat ∨ v.toNat + 72 ≤ a.toNat → r.mem a = m.mem a) (j : UInt64)
       (l : j.toNat < 12) : acct r (arr + 8) j = acct s (arr + 8) j := by
     have ej : (8 * j).toNat = 8 * j.toNat := by rw [UInt64.toNat_mul]; simp; omega

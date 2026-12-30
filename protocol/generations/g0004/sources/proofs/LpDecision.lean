@@ -53,6 +53,7 @@ def afterEvidence (arr way r clock v positioned : Ptr) (kind : UInt8) (market pr
   refreshPool (arr + 8) 0
   settleFees (arr + 8) (← dataAt arr 1)
   readPriced (arr + 8) v clock
+  checkNear arr r v kind
   if kind == 0 then executeDeposit arr way r v else executeRedemption arr way r v
 
 /-- **TH-23, the program.** `priceOrReturn` returns the asset, refuses with the code of the table, or goes

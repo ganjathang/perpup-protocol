@@ -492,9 +492,10 @@ theorem deposit_targets (i : Input s arr 19)
   obtain ⟨_, _, _, _, _, runs⟩ := LpDepositValue.valued_runs (clock := clock) (rq := role s arr 13 + 88) ie (by omega) fun y v al => by
     obtain ⟨-, -, ua⟩ := alloc_ok al (by decide) (by change 72 ≤ _; omega)
     rw [(us.trans ua).byte (near (i.acc 13 (by decide)) (by omega)).2 (by decide)]; exact kind
-  refine only_bind (runs.1.only _ fun c' m mem x' e' => ?_) fun x z vl => only_bind still fun _ z' rv => ?_
+  refine only_bind (runs.1.only _ fun c' m mem x' e' => ?_) fun x z vl => only_bind still fun _ z' rv => only_bind still fun _ _ nr => ?_
   · obtain ⟨q, mq, z⟩ := (Goes.append (opening_goes (List.mem_singleton.mpr rfl)) (fees_goes (List.mem_singleton.mpr rfl))) c' m mem x' e'
     exact ⟨12, by simp, by rw [← core]; exact List.mem_singleton.mp mq ▸ z⟩
+  obtain rfl := (reads nr).symm
   obtain ⟨k0, fz, inside⟩ := LpDeposited.valued_front a f (by omega) vl
   have s1 := fz.goes.ran.room
   have fv := fz.values a (by omega) (by omega) rv
