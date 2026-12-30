@@ -136,10 +136,10 @@ curve opens only on a finished one**: a record of the price program of its size,
 layout, version and compiled sampling parameters that a start writes) and which prices the coin of the offer. So the
 sources are fixed before anybody pays into the curve. The record need not be seeded or hold a price yet. A coin with no
 pool or Pyth account that the price program reads can open no curve. A finished account whose pools give no price, or
-stop giving one, has a curve that sells and buys back, and no market. Starting the account and opening the curve take two
-transactions for the longest pair of pools: together they are 1,234 bytes with a priority fee, two over the limit; the
-start is 761 bytes and the longest opening 755, or 925 behind the mark of the last market
-([`price-packets.test.mjs`](client/price-packets.test.mjs)).
+stop giving one, has a curve that sells and buys back, and no market. Starting the account and opening the curve go in
+one transaction, at most 1,202 bytes with a priority fee for every route that the price program takes. With the mark of
+the last market in the same transaction they are up to 1,372 bytes; the mark then goes first, alone (`openingTransactions`,
+[`price-packets.test.mjs`](client/price-packets.test.mjs)).
 
 A fill that adds to the pool's position is taken only at a mark of its own slot, after the matcher's
 [`CheckMark`](sources/matcher/README.md). A fill that reduces it, on a market priced from a pool, looks too: with a

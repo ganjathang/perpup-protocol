@@ -3,6 +3,7 @@
 // The bytes of the transactions that take a `Refresh` of a pool price, for the pairs of pool kinds. The legacy message
 // of the client has 1,232 bytes: a longer account list or one instruction more in one of these fails here.
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {compileLegacy, encodeBase58} from '../../../../client/lib/solana.mjs';
@@ -16,9 +17,9 @@ import {readonly, signer, writable} from './instructions/metas.mjs';
 import {offerKey} from './offer.mjs';
 import {markResolved} from './reopen.mjs';
 import {sourceRecord} from './exit-fixtures.mjs';
-import {PRICE_OP, filled} from './instructions/price.mjs';
+import {MINTS, PRICE_OP, QUOTE_MINTS, VENUE, filled, initPrice} from './instructions/price.mjs';
 import {checkMark} from './matcher.mjs';
-import {UNITS, computeLimit} from './packet.mjs';
+import {UNITS, computeLimit, fits, openingTransactions} from './packet.mjs';
 
 const k = name => encodeBase58(createHash('sha256').update(name).digest());
 const [wallet, priceProgram, price, wrapper, coreProgram, dex, adapterProgram, adapter, authority, market, matcher,
@@ -28,9 +29,9 @@ const [wallet, priceProgram, price, wrapper, coreProgram, dex, adapterProgram, a
   'share mint', 'portfolio', 'reward', 'fee', 'deposit escrow', 'share escrow', 'vault', 'quote mint', 'user',
   'user quote', 'user shares', 'request', 'config'].map(k);
 
-// The longest opening: alone, behind a mark of the last market, the start of its price account alone, and start and
-// opening in one, which is too long with a priority fee. The wallet sends two transactions then.
-const OPEN_BYTES = {alone: 755, marked: 925, start: 761, together: 1234};
+// The longest start of a price account with its opening, with a priority fee, and the same with the mark of the last
+// market, which then goes before them.
+const LONGEST = {opening: 1202, marked: 1372};
 // The places that a pool of each kind takes, `null` for one that is not read. Only the first two kinds are read by the
 // program today; the others state the layout that their readers are to keep.
 const FOUR = ['pool', 'vault a', 'vault b', 'lp mint'];
@@ -99,7 +100,34 @@ test('PumpSwap beside a pool of four places does not fit an execution', () => {
   for (const [pair, size] of Object.entries(TOO_LONG)) assert.equal(bytes(execute(pair.split('+'))), size, pair);
 });
 
-test('the longest opening fits one packet after the start of its price account, not together with it', () => {
+const usdcMint = QUOTE_MINTS.usdc;
+const hopAccounts = JSON.parse(readFileSync(new URL('../harness/fixtures/price_accounts.json', import.meta.url)));
+/** A listed second pool, as it is recorded from Mainnet. */
+const listed = (name, venue) => ({address: hopAccounts[name].address, venue,
+  data: Buffer.from(hopAccounts[name].data, 'hex')});
+const HOPS = {v4: listed('pool.solusdc', VENUE.raydiumV4), whirlpool: listed('whirl.solusdc', VENUE.whirlpool),
+  clmm: listed('clmm.solusdc', VENUE.raydiumClmm)};
+const FIRSTS = {v4: VENUE.raydiumV4, cpmm: VENUE.raydiumCpmm, whirlpool: VENUE.whirlpool, pumpswap: VENUE.pumpSwap,
+  dlmm: VENUE.meteoraDlmm, clmm: VENUE.raydiumClmm, dammv2: VENUE.meteoraDamm};
+/** A first pool of `venue` against `quote` whose every account is one more key of the packet: a Whirlpool has adaptive
+ * fees and so its `Oracle`. */
+const first = (kind, quote, coin) => {
+  const venue = FIRSTS[kind];
+  const data = Buffer.alloc(1544);
+  const [one, two] = MINTS[venue];
+  data.set(pack(['key', coin]), one);
+  data.set(pack(['key', quote]), two);
+  const vaults = {[VENUE.raydiumV4]: [336, 368, 464], [VENUE.raydiumCpmm]: [72, 104, 136], [VENUE.whirlpool]: [133, 213],
+    [VENUE.pumpSwap]: [139, 171, 107], [VENUE.meteoraDlmm]: [152, 184], [VENUE.raydiumClmm]: [137, 169],
+    [VENUE.meteoraDamm]: [232, 264]}[venue];
+  vaults.forEach((at, place) => data.set(pack(['key', k(`${kind} account ${place}`)]), at));
+  if (venue === VENUE.whirlpool) data.writeUInt16LE(64, 41);
+  const size = {[VENUE.raydiumV4]: 752, [VENUE.raydiumCpmm]: 637, [VENUE.whirlpool]: 653, [VENUE.pumpSwap]: 301,
+    [VENUE.meteoraDlmm]: 904, [VENUE.raydiumClmm]: 1544, [VENUE.meteoraDamm]: 1112}[venue];
+  return {address: k(`${kind} pool`), venue, data: data.subarray(0, size)};
+};
+
+test('the start of a price account and the opening fit one transaction for every route that the program takes', () => {
   const coin = k('coin');
   const [register, curve] = [k('register'), k('curve program')];
   const platform = {curve, register, quoteMint, tokenProgram: TOKEN_PROGRAM, priceProgram};
@@ -108,16 +136,31 @@ test('the longest opening fits one packet after the start of its price account, 
     priceAccount: price, source: sourceRecord(price, coin, priceProgram)});
   const ended = {offer: offerKey({coin, target: 500_000_000n, curveFee: 95n, tradingFee: 25n, leverage: 3n,
     priceAccount: price}), epoch: 0, verifier: k('verifier'), release: k('release'), market, pool, shareMint};
-  // PumpSwap beside a Whirlpool with adaptive fees: every place of both pools and the shared one
-  const places = [...FOUR.map(name => k(`pumpswap ${name}`)), ...['pool', 'vault a', 'vault b', 'oracle'].map(k), config];
-  const start = [{programId: SYSTEM_PROGRAM, keys: [signer(wallet), signer(price)],
-    data: pack(['u32', 0], ['u64', 1n], ['u64', 304n], ['key', priceProgram])},
-  {programId: priceProgram, keys: [signer(price), ...places.map(readonly), readonly(coin)],
-    data: Buffer.alloc(24, PRICE_OP.initHop)}];
+  const mark = markResolved(register, ended);
+  const create = {programId: SYSTEM_PROGRAM, keys: [signer(wallet), signer(price)],
+    data: pack(['u32', 0], ['u64', 1n], ['u64', 304n], ['key', priceProgram])};
+  const sampling = {restSlots: 16, restSeconds: 4, gapSlots: 150, capBps: 50, nMin: 4, nInit: 90, confFloorBps: 5,
+    confCapBps: 500};
   const size = (instructions, signatures) =>
     compileLegacy([computeLimit(UNITS), unitPrice, ...instructions], wallet, '1'.repeat(32)).message.length
       + 1 + 64 * signatures;
-  const mark = markResolved(register, ended);
-  assert.deepEqual([size([opened], 1), size([mark, opened], 1), size(start, 2), size([...start, opened], 2)],
-    [OPEN_BYTES.alone, OPEN_BYTES.marked, OPEN_BYTES.start, OPEN_BYTES.together]);
+  const routes = Object.keys(FIRSTS).flatMap(kind => [[kind, null], ...Object.keys(HOPS).map(hop => [kind, hop])])
+    .filter(([kind, hop]) => kind !== 'pumpswap' || !hop || hop === 'whirlpool');
+  const longest = {opening: 0, marked: 0};
+  for (const [kind, hop] of routes) {
+    const start = [create, initPrice({priceProgram, price, pool: first(kind, hop ? QUOTE_MINTS.wsol : usdcMint, coin),
+      hop: hop ? HOPS[hop] : undefined, baseMint: coin, unit: 3, sampling})];
+    assert.deepEqual(openingTransactions(start, [opened], wallet), [[...start, opened]], `${kind} ${hop}`);
+    const marked = size([...start, mark, opened], 2);
+    assert.deepEqual(openingTransactions(start, [opened], wallet, [mark]),
+      marked <= 1232 ? [[...start, mark, opened]] : [[mark], [...start, opened]], `${kind} ${hop} with a mark`);
+    longest.opening = Math.max(longest.opening, size([...start, opened], 2));
+    longest.marked = Math.max(longest.marked, marked);
+  }
+  assert.equal(routes.length, 26);
+  assert.deepEqual(longest, LONGEST);
+  // where they do not fit together they go one after the other
+  const long = {programId: priceProgram, keys: Array.from({length: 30}, (_, i) => readonly(k(`further ${i}`))),
+    data: Buffer.alloc(1)};
+  assert.deepEqual(openingTransactions([long], [opened], wallet), [[long], [opened]]);
 });
